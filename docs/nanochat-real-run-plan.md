@@ -103,3 +103,36 @@ note in [`nanochat-walkthrough.md`](nanochat-walkthrough.md)).
 - `scripts/nanochat_real_run/`: the base_train patch, the probe builder and the checks.
 - `replays/nanochat_d12_dashboard.html`, only if bar 4 passes.
 - A README note on recording a real nanochat run.
+
+## Results (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`)
+
+GPU time 17:54–18:20 UTC (26 min, about $1.50). Environment: nanochat 92d63d4 with its lockfile
+(torch 2.9.1+cu128, `kernels` 0.11.7), driver 580.196.07. **FA3 loaded** (`USE_FA3=True`), so
+the adapter wrapped the FA3 path. Depth 12 (768 wide, 6 heads, `n_kv_head = n_head`), SSSL
+windows, total batch 524,288 tokens (8 accumulation steps), about 0.98 s per step.
+
+| bar | result | evidence |
+|---|---|---|
+| baseline noise | not bit-deterministic | A1 vs A2: max per-step loss difference 0.0059 over 200 steps; digests differ |
+| 1 compile | **pass** | 0 graph breaks and 7 recompiles in both A1 and B; median step 978.4 ms (A1) vs 974.5 ms (B), −0.4% |
+| 2 transparent | **pass** | B vs A1: 0.0053, within the A1–A2 spread 0.0059 |
+| 3 probing doesn't change training | **fail as written** | P vs A1: 0.0066 > 0.0059 |
+
+**Decision per the stop rules: stop. D, bars 4 and 5, and the dashboard were not run.**
+
+**Diagnosis** (8 of the 20 minutes allowed; it does not change the bar):
+- P had no extra graph breaks or recompiles (0 and 7, as in A1), and median step 979.1 ms.
+- Two more baselines, A3 and A4, were run. Across the 6 baseline pairs the max per-step loss
+  difference ranges **0.0059–0.0098**. P against each of the four baselines gives
+  **0.0066–0.0081**, and B gives 0.0053–0.0083. Final-step losses: baselines 3.7591–3.7608,
+  P 3.7604, B 3.7622.
+- So P is indistinguishable from run-to-run nondeterminism. A1–A2 happened to be the closest of
+  the six pairs, which made the bar's threshold its tightest possible value. The flaw is in the
+  bar: one baseline pair is not a noise estimate. Restating bar 3 is the owner's call, and any
+  restated bar is set before a new run.
+
+**Also measured during P (not gated):** five probes (step 0 plus every 50 steps; all 72 heads, 24
+prompts, zero and mean ablation, layer groups) ran on the real bf16/FA3/compiled setup without
+the `row @ v` check raising once. They cost 12.7 s (2.6 s for the initial probe) against 196 s of
+training: 6.5% at one probe per 50 steps. The raw outputs (per-step logs, summaries, P's run
+record) were kept off-repo.
