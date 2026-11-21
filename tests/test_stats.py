@@ -135,3 +135,42 @@ def test_changes_subtract_the_paired_copy():
     assert first == pytest.approx(-1.0) and last == pytest.approx(-4.0)
     rows = changed_heads([run, run], threshold=2.0)
     assert [r["head"] for r in rows] == ["L0H0"] and rows[0]["changes"] == pytest.approx([-3.0, -3.0])
+
+
+def _runs(change, n_runs=3, spread=0.05, seed0=0):
+    """Records whose L0H0 effect moves by ``change`` from step 0 to 10 (per-prompt noise)."""
+    import random
+    out = []
+    for s in range(n_runs):
+        rnd = random.Random(seed0 + s)
+        first = [-1.0 + rnd.gauss(0, spread) for _ in range(30)]
+        last = [x + change + rnd.gauss(0, spread) for x in first]
+        out.append(make_run({0: {"L0H0": first}, 10: {"L0H0": last}}))
+    return out
+
+
+def test_replicated_changes_need_every_run_and_compare_with_control():
+    from circuitreel.compare import replicated_changes
+    runs = _runs(-1.0)
+    rows = replicated_changes(runs)
+    assert [(r["group"], r["target"], r["direction"]) for r in rows] == [("fact", "L0H0", -1)]
+    assert rows[0]["mean"] == pytest.approx(-1.0, abs=0.05) and rows[0]["interval"][1] < 0
+    # one run without the change: no longer replicated
+    assert replicated_changes(runs[:2] + _runs(0.0, 1, seed0=9)) == []
+    # control without the change: beyond control; control with it: also in control
+    assert replicated_changes(runs, _runs(0.0, 3, seed0=20))[0]["control"] == "beyond_control"
+    assert replicated_changes(runs, _runs(-1.0, 3, seed0=20))[0]["control"] == "also_in_control"
+
+
+def test_changes_cli_uses_intervals_and_keeps_the_threshold_rule(tmp_path, capsys):
+    paths = []
+    for i, r in enumerate(_runs(-1.0) + _runs(0.0, 2, seed0=30)):
+        p = tmp_path / f"r{i}.json"
+        r["probe"] = {"heads": [{"id": "L0H0"}]}
+        p.write_text(json.dumps(r))
+        paths.append(str(p))
+    assert cli(["changes", *paths[:3], "--control", *paths[3:]]) == 0
+    out = capsys.readouterr().out
+    assert "BEYOND CONTROL" in out and "1 of 1 replicated changes are beyond control" in out
+    assert cli(["changes", *paths[:3], "--control", *paths[3:], "--threshold", "0.5"]) == 0
+    assert "in all 3 runs" in capsys.readouterr().out

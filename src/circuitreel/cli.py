@@ -4,7 +4,7 @@
   circuitreel export   run.json -o replay.html --replay      # interactive replay
   circuitreel serve    runs/demo-seed0 --port 8040           # watch a run live
   circuitreel validate run.json
-  circuitreel changes  a.json b.json c.json --control x.json y.json   # consistent head changes
+  circuitreel changes  a.json b.json c.json --control x.json y.json   # changes that replicate, vs a control
   circuitreel stats    run.json --min-effect 0.1                      # is each effect real and large enough?
 """
 import argparse
@@ -31,7 +31,9 @@ def main(argv=None):
     c = sub.add_parser("changes", help="heads whose role changed consistently across runs, vs control runs")
     c.add_argument("runs", nargs="+", help="run records (.json, or exported .html)")
     c.add_argument("--control", nargs="*", default=[], help="control runs, e.g. shuffled labels")
-    c.add_argument("--threshold", type=float, default=2.0, help="minimum change, in the metric's units")
+    c.add_argument("--min-effect", type=float, default=0.1, help="smallest change that counts, in the metric's units")
+    c.add_argument("--threshold", type=float, default=None,
+                   help="use the older fixed-threshold rule instead of intervals (minimum change in every run)")
     c.add_argument("--kind", default="zero", help="intervention kind: zero, mean, patch, base")
     c.add_argument("--metric", default="logprob", choices=["logprob", "margin"])
     t = sub.add_parser("stats", help="per-cell verdicts: noise floor, bootstrap interval over prompts, minimum effect")
@@ -54,10 +56,16 @@ def main(argv=None):
         print(format_stats(out, args.step, args.top))
         return 0
     if args.cmd == "changes":
-        from .compare import changed_heads, format_rows, load
-        rows = changed_heads([load(p) for p in args.runs], [load(p) for p in args.control],
-                             args.threshold, args.kind, args.metric)
-        print(format_rows(rows, len(args.runs), len(args.control), args.threshold))
+        runs, controls = args.runs, args.control
+        if args.threshold is not None:
+            from .compare import changed_heads, format_rows
+            from .stats import load
+            rows = changed_heads([load(p) for p in runs], [load(p) for p in controls], args.threshold, args.kind, args.metric)
+            print(format_rows(rows, len(runs), len(controls), args.threshold))
+            return 0
+        from .compare import format_replicated, replicated_changes
+        rows = replicated_changes(runs, controls, args.kind, args.metric, args.min_effect)
+        print(format_replicated(rows, len(runs), len(controls), args.min_effect, args.metric))
         return 0
     if args.cmd == "serve":
         from .serve import serve
