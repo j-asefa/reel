@@ -1,0 +1,20 @@
+# circuitreel
+
+<!-- gstack:verify: scripts/remote-test.sh -->
+
+## Tests run on the cpu-test-vm VM, not locally
+
+All tests run on the dedicated test VM `cpu-test-vm` through `scripts/remote-test.sh`.
+The script rsyncs the working tree (no `.git`, `.venv` or `runs/`) to
+`~/circuitreel-tests` there, bootstraps a venv the first time (or when `pyproject.toml`
+changes), and runs pytest. Extra arguments go to pytest:
+
+    scripts/remote-test.sh                                 # full suite
+    scripts/remote-test.sh tests/test_recorder.py -k batched
+
+Access is through the SSH alias `cpu-test-vm` in `~/.ssh/config`, using
+`~/.ssh/cpu_test_key`. That key is VM-scoped on exe.dev (`ssh-key add --vm=cpu-test-vm`)
+and expires 2026-12-21. To renew it, re-add the public key with the same command.
+
+Training demos and benchmarks may still run on test-host. Timings in the README say which
+machine produced them.
