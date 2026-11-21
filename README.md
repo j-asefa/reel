@@ -153,6 +153,38 @@ python examples/assoc_recall/train.py --config demo --tracker tensorboard --trac
 trackio show --project circuitreel
 ```
 
+### Stock Hugging Face models: no model edits
+
+```python
+from circuitreel.integrations.hf_attention import attach
+model = GPT2LMHeadModel(config)        # or LlamaForCausalLM, Qwen, ... (decoder-only)
+adapter = attach(model)                # one AttentionTap per layer; adapter.detach() undoes it
+rec = Recorder(model, prompts, targets, every=10)   # or HFCircuitreelCallback(...)
+```
+
+transformers v5 routes self-attention through `ALL_ATTENTION_FUNCTIONS`. `attach` registers `circuitreel_<base>`, for example `circuitreel_sdpa`. That wrapper calls the model's original implementation unchanged and builds masks with that implementation's own mask function. **Only while a probe is running** it passes the per-head output (B, H, T, Dh) to a tap, together with the exact q/k/v and `scaling` the model used. Those q/k are taken after rotary embeddings, and k/v are repeated for grouped-query attention. The capture and ablation site is the same as a hand-placed tap: right before `c_proj` or `o_proj`. The taps hold no parameters, so `state_dict()` is unchanged.
+
+Tested on GPT-2 and Llama (RoPE + GQA), with both the sdpa and eager base implementations:
+* With the adapter attached and nothing probing, logits are **bit-identical**. `detach()` restores the original implementation.
+* Exported attention rows match HF's own eager `output_attentions`.
+* Ablated probabilities match an independent pre-hook on `c_proj`/`o_proj` that zeroes one head's slice.
+* A GPT-2 with dropout, attention dropout included, trains to **bit-identical** weights with and without the adapter and recorder.
+* Mistral with `sliding_window` shorter than the prompt **raises** instead of recording a wrong row, because the tap's `row @ v` check catches the non-causal softmax.
+
+Not supported: encoder-decoder models, GPT-2's `reorder_and_upcast_attn`, and models whose softmax isn't plain causal over the passed `scaling` (sliding windows, soft-capping, sinks). The last group is refused, not recorded wrongly.
+
+[`examples/hf_gpt2_recall.py`](examples/hf_gpt2_recall.py) trains a stock `GPT2LMHeadModel` (2 layers × 4 heads, d=64) on the same recall task, with `transformers.Trainer` and the callback. The model code is not edited. Measured on seed 0, 1,500 steps, held-out accuracy on all 3,000 sequences:
+
+| config | held-out | dashboard |
+|---|---|---|
+| stock `initializer_range=0.02`, tied embeddings, lr 1e-3 | 35.7% (stuck on the 36.1% "copy a random context label" plateau) | [`replays/hf_gpt2_stock_init_dashboard.html`](replays/hf_gpt2_stock_init_dashboard.html) |
+| same, lr 3e-3 | 35.8% | |
+| same, 4,000 steps | 36.1% | |
+| untied embeddings | 35.4% | |
+| **`initializer_range=0.1`** (the example's default) | **99.8%**, with ≥99% on the monitor subset from step 170 | [`replays/hf_gpt2_init0.1_dashboard.html`](replays/hf_gpt2_init0.1_dashboard.html) |
+
+Training took 48–55 s for 1,500 steps on one CPU thread, recording included. The dashboards make the difference visible: the stock run's held-out curve stays on the chance line, and its layer-1 heads never move attention onto the answer. The 0.1 run also shows a late instability around step 1,320, with a loss spike, a dip in probe probability, and L0H1/L0H3 becoming measurably important. Each config was run once, on one seed.
+
 ### Trainer callbacks: one argument instead of editing the loop
 
 ```python
@@ -168,7 +200,7 @@ Both write the live `run.json` (so `circuitreel serve runs/x` works during train
 
 * **Hugging Face:** the Trainer logs the loss *after* `on_step_end`, so the callback attaches it then, via `Recorder.record_loss`. The loss is attached only when a logging step lands on a sampled step.
 * **Lightning:** the recorder probes the LightningModule by default; pass `model=lambda m: m.net` to probe a submodule.
-* **The model still needs `AttentionTap` capture points.** The callbacks replace only the three calls around the optimiser step; they do not make arbitrary Hugging Face architectures work.
+* **The model still needs capture points:** either a hand-placed `AttentionTap`, or `attach(model)` for stock transformers models (above).
 
 Tested against the real libraries: wandb 0.31.2 (offline), trackio 0.45.1, tensorboard 2.21.0, transformers 5.23.0 with accelerate 1.16.0, and lightning 2.6.6. The tracker tests check that the logged values equal an independent recomputation from the exported record. The trainer tests train twice, with and without the callback, and require **bit-identical weights**. Lightning is tested with and without gradient accumulation.
 
@@ -206,7 +238,7 @@ The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned 
 ## Tests
 
 ```bash
-pytest -q                                                    # 31 tests, about 1-2 min on the test VM (integration tests skip if a library is absent)
+pytest -q                                                    # 41 tests, about 1-2 min on the test VM (integration tests skip if a library is absent)
 CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
 ```
 
@@ -217,6 +249,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_cleanup_on_exception`: a failure injected during an ablation pass. Taps must be disarmed, train mode and RNG restored, and parameters unchanged.
 * `test_tap_fast_path_and_reconstruction_guard`: a deliberately wrong `scale` is caught.
 * `test_format.py`: the validator rejects 10 kinds of malformed record; `null` ≠ 0; the HTML is self-contained and safe against `</script>` in token strings.
+* `test_hf_adapter.py`: the stock-model adapter on GPT-2 and Llama (sdpa and eager bases): transparency, rows against HF `output_attentions`, ablations against an independent pre-hook, bit-identical training, and refusal on a sliding window.
 * `test_integrations.py`: tracker sinks against real W&B (offline), Trackio and TensorBoard, and the HF Trainer and Lightning callbacks with bit-identical weights.
 * `test_dashboard_browser.py`: the static dashboard has **zero** input elements, its KPIs, per-prompt probabilities and heatmap cells match the record, and it makes no network requests. A live test serves a run over HTTP while the recorder advances it, and checks that the open page follows it from "step 0 of 4" to "finished" without a reload.
 * `test_viewer_browser.py`: headless Chromium opens the replay via `file://`. It scrubs, switches prompt and head, toggles ablation, presses the keyboard, clicks the chart and reloads, and compares every displayed number with the record. It also asserts there are no console errors and no non-`file://` requests.
@@ -225,8 +258,8 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 
 ```
 src/circuitreel/   tap.py (model-side), recorder.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
-                   integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py)
-examples/          assoc_recall/{task,model,train}.py, minimal_integration.py
+                   integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py)
+examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py
 tests/             tiny_model.py (independent model) + tests
 replays/           assoc_recall_demo.html (+ .run.json, training log)
 docs/FORMAT.md
