@@ -86,3 +86,46 @@ the two runs differ in batch split and run-to-run noise).
 
 This file with results; kit changes in `scripts/nanochat_real_run/`; screenshots in
 `docs/img/`; the dashboard as a release asset if bar 4 passes.
+
+## Results (2026-11-21, Hyperbolic 8× H100 SXM VM, rental `rental-id`, eu-north-4)
+
+Rented 21:18 UTC. The scripted chain ran 21:29–21:51. Environment as in the single-GPU run: torch
+2.9.1+cu128, `kernels` 0.11.7, FA3 loaded on all 8 ranks.
+
+| bar | result | evidence |
+|---|---|---|
+| feasibility | level 1 bit-identical | two 50-step runs on 8 ranks: identical losses and digests, keeping FA3 and `torch.compile` |
+| baselines and replicas | bit-identical | A1 = A2; in A1, A2, B and P all 8 ranks end with the same weight digest |
+| 1 compile | **pass** | 0 graph breaks and 50 recompiles (all ranks' logs) in A1 and B; step time +0.25% |
+| 2 transparent (exact) | **pass** | B bit-identical to A1 and A2 |
+| 3 probing doesn't change training (exact) | **pass** | P, with probes shared across 8 ranks, bit-identical |
+| 4a no reconstruction failure | **pass** | D completed; the `row @ v` check never raised |
+| 4b ablation site | **fail as written** | max gap 0.102 nats over 1,752 values (bar 1e-3) |
+| 4c rows bf16/FA3 vs fp32/SDPA | reported | max abs 0.017, median 0.0018 |
+| 4d shared probe vs single process | **pass** | max gap **0.0** nats over 2,088 values on 8 ranks; groups identical |
+| 5 cost | **pass** | probes 16.8 s + initial 1.5 s over 228 s of training = **8.0%**; in-step −0.3% against N |
+
+**Decision per the stop rules:** bar 4 failed, so D's dashboard is not published.
+
+**Diagnosis of 4b** (it does not change the bar):
+- A batch-1 forward of the same prompt repeats exactly (spread 0.0), so the gap is not run-to-run
+  noise.
+- Since the single-GPU run, the Recorder's `null_reference` default (paired untouched copies in
+  every intervention pass) was added to `main`. The 4b check was built to compare batch-1 passes
+  against a batch-1 reference, but with null copies each pass has 2–3 rows, and bf16 kernels
+  round differently by batch size.
+- Rerun on the same checkpoint with `null_reference=False`: max gap **3.8e-5 nats** (single-GPU
+  run: 4.8e-5). The ablation site is exact; the check's batch matching broke.
+- `checks.py` now passes `null_reference=False` for this check. Re-establishing bar 4b needs a new
+  run, because the checkpoint was lost (below); that is the owner's call.
+
+**What D took:** depth 12, 1,680 steps; about 5 minutes on 8 GPUs (228 s of steps). 11 probes,
+each shared across 8 ranks.
+
+**Operational failure: outputs lost, about $13 wasted.** The agent session paused after the
+checks, before the outputs were copied back. The VM sat idle until the spend-cap watchdog
+terminated it at 63 minutes (about $29 in total, inside the $30 cap). The VM's files (logs, D's
+dashboard and checkpoint, JSON) were lost with it. The numbers above were read from the VM during
+the run. Two earlier mistakes also cost time: the readiness check expected an SSH user `root`, and
+this VM uses `ubuntu` (10 idle minutes); and the copy step hung. Next time: stream results back
+during the chain, terminate first, and copy from the stream.

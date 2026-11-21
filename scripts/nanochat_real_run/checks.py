@@ -52,8 +52,12 @@ if what == "ablate":
     # is about the ablation site, not batch numerics.
     obs = {}
     for i, (p, tgt) in enumerate(zip(prompts, targets)):
+        # null_reference=False: the Recorder's paired null copies (default since 2026-11-21) would
+        # make each intervention pass 2-3 rows, breaking the batch-1 match this check relies on
+        # (8x H100 run: 0.10 nats with them, 3.8e-5 without; docs/nanochat-multigpu-plan.md)
         run = Recorder(model, [p], [tgt], every=1, taps=adapter.taps, ablations=("zero",), layer_groups=False,
-                       answer_group_k=0, capture_attention=False, ablation_batch=1, cost_budget=None).to_dict()
+                       answer_group_k=0, capture_attention=False, ablation_batch=1, cost_budget=None,
+                       null_reference=False).to_dict()
         obs[f"p{i}"] = next(o for o in run["observations"] if o["step"] == 0 and o["prompt"] == "p0")
     adapter.detach()
 
