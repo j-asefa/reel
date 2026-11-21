@@ -1,0 +1,384 @@
+# Unsloth spike: per-head ablations on Qwen3-0.6B (2026-11-21: all four bars pass with the owner's restatements and the focus default)
+
+Written 2026-11-21 before the run. The pass/fail bars below are fixed before any GPU time,
+so the result can't move them.
+
+## Question
+
+Can circuitreel measure per-head causal effects inside an Unsloth LoRA run? The spike is
+one GPU day and doubles as circuitreel's first CUDA validation. It answers this by wrapping
+`apply_o` and running ablations only, with no attention rows. A full Unsloth adapter gets
+built only if the go bars below all pass.
+
+## What Unsloth's code says
+
+Read on `main` on 2026-11-21. The latest release is `v0.1.922-beta` (2026-11-20). The spike
+pins one version and re-reads these lines at that tag before writing any code.
+
+- `unsloth/models/qwen3.py`, `Qwen3Attention_fast_forward` merges heads to
+  `(B, T, n_heads*head_dim)` and calls `getattr(self, "apply_o", original_apply_o)(self, attn_output)`.
+  That call is circuitreel's ablation site: per-head outputs just before `o_proj`.
+- The fast inference path (`Qwen3Attention_fast_forward_inference`, and the KV-cache decode
+  path) calls `fast_linear_forward(self.o_proj, ...)` directly and **skips `apply_o`**. A probe
+  that goes through `FastLanguageModel.for_inference` or `use_cache=True` would ablate
+  nothing, and every head would look unimportant.
+- Unsloth itself reassigns `apply_o`: `patch_peft_model` sets `apply_lora_o`, and other
+  paths restore `original_apply_o` (`llama.py` around lines 3725, 4737 and 5818). A wrapper
+  installed at the wrong moment gets silently replaced.
+- Q and K stay inside `run_attention` (`utils/attention_dispatch.py`), so attention rows are
+  out of scope for this spike.
+
+Qwen3-0.6B (`config.json`): 28 layers, 16 query heads, 8 key/value heads (GQA), head_dim 128,
+hidden 1024, no sliding window, bfloat16.
+
+## Guards that replace the `row @ v` check
+
+With no attention rows, the tap's reconstruction check is not available. The wrapper gets
+these guards instead:
+
+1. **Call counting.** Each probe pass counts `apply_o` calls per layer. If any layer has the
+   wrong count, the probe raises. This catches both the inference-path bypass and a
+   replaced wrapper.
+2. **Install after PEFT.** The wrapper is installed after `get_peft_model` and wraps
+   whatever `apply_o` is current at that moment, `apply_lora_o` or `original_apply_o`. Guard 1
+   re-checks this on every probe.
+3. **Probe through the training forward.** Probes run in `eval()` with `use_cache=False`,
+   never through `for_inference`. The recorder refuses a model that has been switched to
+   inference mode.
+
+## Schedule (one GPU day)
+
+| hours | step | output |
+|---|---|---|
+| 0–1 | **CUDA validation with the existing HF adapter**, no Unsloth. Stock Qwen3-0.6B through `hf_attention.attach`. | Logits bit-identical with the adapter attached and not probing. Attention rows match eager `output_attentions`. Ablations match an `o_proj` pre-hook. The CUDA RNG fork leaves training unchanged. |
+| 1–3 | `apply_o` wrapper and guards. | Prototype in `scripts/` or `examples/`, not yet in `src/`. |
+| 3–5 | Go/no-go measurements (below). | Numbers in a results table. |
+| 5–7 | Forgetting-probe demo, only if the go bars pass. | Dashboard HTML in `replays/`. |
+| 7–8 | Write-up. | This file, updated with results and the decision. |
+
+## Go/no-go bars (all four must pass)
+
+1. **Transparent.** With the wrapper attached and nothing probing, a 50-step LoRA run gives
+   the same per-step loss as a run without the wrapper. If the kernels are deterministic
+   (same seed, `torch.use_deterministic_algorithms(True)`), "the same" means bit-identical.
+   If they aren't, it means within the spread of two runs without the wrapper, measured first.
+2. **Probing doesn't change training.** A run with probes every 10 steps ends with the same
+   LoRA weights and loss curve as one without probes, under the same standard as bar 1.
+3. **Correct.** Zero-ablation log-prob effects for all 448 heads, on the probe prompts, are
+   compared with stock HF Qwen3 plus `hf_attention.attach` using the same LoRA merged into
+   the weights. Let δ₀ be the largest gap in baseline log-prob between the two stacks with
+   nothing ablated. Pass if every head's effect differs by at most `max(2·δ₀, 0.02)` nats,
+   and the call-count guard never fires.
+4. **Cost.** Probe wall-clock is at most 10% of training wall-clock at the chosen sampling
+   interval and head set. Ablating all 448 heads on every probe is probably too heavy. The
+   spike measures the cost of all heads, then the cost of 28 per-layer group ablations plus
+   the top-k heads, and reports which configuration fits under 10%.
+
+If bar 1, 2 or 3 fails, stop: write down what broke and don't build the adapter. If only bar 4
+fails, report the costs and let the owner decide.
+
+## Forgetting-probe demo (runs only after a go; its result is not a gate)
+
+LoRA-SFT Qwen3-0.6B on a narrow task. The probe prompts test capabilities that task doesn't
+train, such as in-context copying, simple facts and small arithmetic. Track P(target) and
+per-head effects before, during and after the fine-tune. The question it answers is
+**which heads this fine-tune damaged**, not "is my LoRA good". The survey said circuitreel
+should not be pitched for judging LoRA quality. The dataset and prompts get fixed in this
+file before the run.
+
+## Needed from the owner
+
+- **GPU:** which provider, and a budget. One 16–24 GB GPU is enough for Qwen3-0.6B with
+  LoRA. This VM has no GPU, and the Ubicloud skill offers CPU machines.
+- Approval of the bars above.
+
+## Fixed before the run (2026-11-21)
+
+Code: `scripts/unsloth_spike/` (`common.py` holds every constant below).
+
+- **Pins.** Unsloth `2026.11.9` (tag `v0.1.922-beta`, re-read at that tag: `qwen3.py:180`
+  calls `apply_o`; `llama.py:3699`, `4711` and `5792` reassign it). Qwen3-0.6B revision
+  `c1899de289a04d12100db370d81485cdf75e47ca`. transformers is whatever Unsloth's pin
+  resolves to, and the same environment runs the HF reference. The run uses the working
+  tree, including the uncommitted GQA change to `tap.py`.
+- **GPU.** Hyperbolic on-demand, one H100 SXM VM, $3.49/h. Spend cap $12 (about 3.5 h);
+  the account balance is $25 with no overdraft.
+- **Training (bars).** LoRA r=16, alpha=16, dropout 0, all seven projections, no gradient
+  checkpointing, AdamW lr 2e-4, batch 8 × 128 tokens packed from SST-2 train
+  (`Review: …\nSentiment: positive|negative`), seed 1234, 50 steps.
+- **Probe prompts (24, single-token targets, no padding).** 8 facts (capitals of France,
+  Japan, Germany, Italy, Spain; clear sky → blue; opposite of hot → cold; gold → Au),
+  8 one-digit sums (`a + b = ` → digit), 8 in-context copies (four words, then the first
+  three again → the fourth). Two draft facts (ice → water, kitten → cat) were replaced
+  after a CPU check gave P(target) 0.011 and 0.020.
+- **Bar 1/2 standard.** `torch.use_deterministic_algorithms(True, warn_only=True)` and
+  `CUBLAS_WORKSPACE_CONFIG=:4096:8`. If two unwrapped runs (A1, A2) are bit-identical the
+  standard is bit-identical; otherwise "within the A1–A2 spread" on per-step loss and on
+  max abs LoRA weight difference.
+- **Bar 3.** Effects measured on the probed run's final LoRA; the HF stack loads the saved
+  adapter, merges it, and runs in a process that never imported Unsloth. Both stacks use
+  the same zero-ablation code (circuitreel `_ProbeState`) and batch size.
+- **Bar 4.** Training step time from run A1; probe time measured for all 448 heads + 28
+  layers, 448 heads, 28 layers + top-16 heads and 28 layers + top-32 heads.
+- **Guard tests.** Replacing one layer's `apply_o` after install must raise; a real
+  `for_inference` KV-cache decode step must show zero `apply_o` calls.
+- **CPU dry run of step 0** (reduced head set, this VM): bit-identical logits with the
+  adapter attached (bf16 and fp32); fp32 rows vs eager max abs 4.6e-6; tap vs `o_proj`
+  pre-hook 0.0; probed LoRA run identical to unprobed. The tap's `row @ v` check
+  **raises on bf16** at its default `check_tol=1e-4` (max err 2.15e-3): any bf16 user of
+  the Recorder with reconstruction checks on hits this, on CPU as well as CUDA.
+- **Demo.** Deferred: it needs Recorder support for taps without attention rows, and the
+  budget goes to the bars first.
+
+## Results (run 2026-11-21, Hyperbolic H100 SXM, rental `rental-id`)
+
+GPU time 13:07–13:18 UTC (11 min, about $0.66). Environment: torch 2.14.1+cu130,
+transformers 5.17.0, peft 0.22.0, triton 3.8.0, unsloth 2026.11.9, unsloth_zoo 2026.11.8,
+driver 580.196.07 (`spike_out/pip-freeze.txt`). Raw results are in `spike_out/*.json`.
+Unsloth fused all 28 `o_proj` layers, so the wrapper wrapped `apply_lora_o` everywhere.
+
+**Step 0, CUDA validation of the HF adapter (stock Qwen3, no Unsloth): passes.**
+- Logits were bit-identical with the adapter attached and not probing, in bf16 and fp32.
+- Captured rows matched eager `output_attentions` to a max abs 4.2e-6 (fp32).
+- Tap zero ablations matched an `o_proj` pre-hook with gap 0.0 for all 448 heads (bf16).
+- A LoRA run with dropout 0.1, probed by the Recorder every 10 steps, ended bit-identical
+  to an unprobed run: same 30 losses and the same LoRA weights. Two unprobed runs were
+  also bit-identical.
+- Found: the `row @ v` check raises on every bf16 model at the default
+  `check_tol=1e-4` (max err 2.15e-3, same on CPU). A bf16 Recorder user needs
+  `check_reconstruction=False` today.
+
+**Go/no-go:**
+
+| bar | result | evidence |
+|---|---|---|
+| 1 transparent | **pass**, bit-identical | A1, A2 (no wrapper) and B (wrapper, no probing): identical 50 losses (3.468 → 2.360), LoRA digest `b0b7dab987e63c7b` for all three |
+| 2 probing doesn't change training | **pass**, bit-identical | P (probe every 10 steps, 448 heads + 28 layers) has the same losses and digest as A1 |
+| 3 correct | **fail** as written | bf16: δ₀ = 0.124 nats, tolerance 0.248; 18 of 448 heads over it, worst L2H6 0.589, median gap 0.141. The call-count guard never fired. |
+| 4 cost ≤ 10% | **fail** at every=10 | Steady-state step 28 ms (batch 8 × 128 tokens). Probes at batch 128: 448 heads 0.90 s (3.2× training at every=10), 28 layers 0.32 s (1.13×), 28 layers + top-16 0.33 s (1.18×). For 10%, the interval would need to be ≥ 320 steps for all heads, ≥ 118 for layers + top-16. |
+
+**Bar 3 diagnostics** (run after the failure; they do not change the bar):
+- D1, same stack: on Unsloth with `apply_o` on the PEFT path, the wrapper's ablations
+  vs an `o_proj` pre-hook gave a max gap of 0.0 nats over 448 heads. The ablation site is right.
+- D2, same comparison in fp32 on both stacks: δ₀ 6.6e-6, worst head gap 1.2e-4 nats,
+  every head within 0.02. The bf16 failure is numerical drift between Unsloth's
+  fused kernels and HF with the LoRA merged into bf16 weights, not a wrong site.
+- In bf16 the stacks still agree on the result a user reads: Pearson r = 0.9998 on mean
+  head effects, Spearman 0.968, and 19 of the 20 most damaging heads are shared. The
+  largest gaps sit on the largest effects (L2H6 effect −4.9 nats, gap 0.59).
+- Trap 1 confirmed: `generate()` with 4 new tokens after `for_inference` calls `apply_o`
+  once per layer, for the prefill only, so decode steps bypass it. The per-forward
+  call-count guard only covers forwards that go through the probe's `forward_fn`.
+- Trap 2 guard works: replacing one layer's `apply_o` after install raised.
+
+**Decision per the rules above: stop; don't build the adapter.** Bar 3 failed. The
+diagnostics point at the bar, not the mechanism: the absolute bf16 tolerance is tighter
+than two correct bf16 stacks agree. Whether to restate bar 3 (for example in fp32,
+which passes, or relative to effect size) is the owner's call, and any restatement
+would be a new bar set before a new run. Bar 4 also needs the owner: at this tiny
+step size every configuration exceeds 10% at every=10. Probe cost is fixed per probe,
+so the fraction shrinks as training steps get larger.
+
+The forgetting-probe demo was not run.
+
+## Restated bars and demo setup (owner decision 2026-11-21, fixed before the second run)
+
+The owner restated bars 3 and 4 after reading the results above. Bars 1 and 2 stand as
+passed. The adapter (`src/circuitreel/integrations/unsloth.py`, the production form of
+`scripts/unsloth_spike/apply_o_tap.py`) is built; these bars are measured with it.
+
+- **Bar 3, restated: correct.** (a) Same stack, bf16: on Unsloth, the adapter's
+  zero-ablation log-prob effects for all 448 heads match an `o_proj` forward pre-hook
+  that zeroes the same head, max gap ≤ 1e-3 nats. As in D1, this runs on the PEFT path
+  (`apply_o` reset to `original_apply_o`, then the adapter attached), because the fused
+  `apply_lora_o` never calls `o_proj`'s forward, so a pre-hook cannot see it. The fused
+  path's gap to the pre-hook is reported, not gated. (b) Cross stack, fp32: Unsloth fp32 +
+  the adapter vs stock HF fp32 + `hf_attention.attach` with the same LoRA merged; every
+  head within `max(2·δ₀, 0.02)` nats. Both on the demo run's final LoRA, call-count guard
+  never fires. Reason: two correct bf16 stacks drift apart by more than the old absolute
+  tolerance (diagnostics above); bf16 cross-stack agreement is reported, not gated.
+- **Bar 4, restated: cost.** The probe schedule is a user setting (`Recorder(probes=N,
+  total_steps=...)` or `every=`). With the default settings (below), at the demo's run
+  length, probing costs at most 10% of training wall-clock, measured as
+  `T_probed / T_unprobed − 1` over two runs of the same training. And the overhead the
+  recorder reports (`probe.cost.fraction`) is within 2 percentage points of that
+  measurement. The recorder warns once when it runs over its budget.
+
+**Default settings** (what bar 4 measures): `Recorder(probes=10, total_steps=2000,
+taps=adapter.taps, forward_fn=adapter.forward_fn, capture_attention=False,
+ablation_batch=64)`, the settings the adapter's docs recommend, with every other argument at
+its default: all 448 heads, zero and mean ablations, 28 layer groups, the 24 probe prompts
+above, no `eval_fn`. `ablation_batch=64` replaces the recorder's CPU-sized default of 16
+because a GPU amortises larger batches; that choice is made here, before any timing. That
+is 11 probes (steps 0, 200, …, 2000). After training, outside the timed region, the run
+also times one probe for each cheaper setting (zero only; no layer groups; layers only) so
+users can see what each setting saves.
+
+**Demo training** (fixed now; the demo's result is not a gate): LoRA as in the bars
+(r=16, alpha=16, dropout 0, all seven projections, AdamW lr 2e-4), bf16, no gradient
+checkpointing, seed 1234, 2000 steps of batch 16 × 512 tokens packed from SST-2 train in
+the same `Review: …\nSentiment: …` format (about 8 passes over SST-2, so the narrow task
+is overtrained on purpose). Not deterministic mode: the timings should be realistic.
+Held-out SST-2 accuracy (first 200 validation sentences, P(" positive") vs
+P(" negative")) is measured before and after training, outside the timed region.
+
+**Order of runs**, each its own process: warm-up (30 steps, fills Triton/Unsloth caches,
+discarded), unprobed run (T_unprobed), probed run (T_probed, the record and dashboard),
+then bar 3 (a) on Unsloth and bar 3 (b) on stock HF. The timed region of each training
+run is the loop from the first step to the last, CUDA-synchronised; the probed run's
+region also includes the step-0 probe.
+
+The demo asks **which heads this fine-tune damaged**: the probe prompts (facts, sums,
+in-context copies) test capabilities SST-2 does not train. The dashboard shows per-head
+causal effects over training; it is not a judgment of LoRA quality.
+
+## Results of the restated run (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`)
+
+GPU time 13:46–14:17 UTC (31 min, about $1.80; ten of those minutes were idle because
+of a polling bug on this side). Same environment as the first run (`spike_out/demo_*.json`,
+`bar3_*_restated.json`, `diag_fused*.json`). Unsloth wrapped `apply_lora_o` on all 28 layers
+during the demo.
+
+| bar | result | evidence |
+|---|---|---|
+| 3 (a) same stack, bf16 | **pass** | adapter vs `o_proj` pre-hook on the PEFT path, 448 heads: max gap 0.0 nats; guard never fired |
+| 3 (b) cross stack, fp32 | **pass** | δ₀ 5.2e-5, tolerance 0.02; worst head L0H3 4.3e-4, median 1.7e-4; 0 of 448 over |
+| 4 cost, default settings | **fail** | `T_unprobed` 175.7 s, `T_probed` 210.8 s: measured overhead **20.0%** (budget 10%) |
+| 4 reported overhead within 2 pp | **fail (narrowly)** | recorder reported 17.8% (32.97 s probing / 184.8 s training): 2.2 pp under the measurement |
+
+**Bar 4 details.**
+- One default probe (zero + mean, 448 heads + 28 layers, `ablation_batch=64`) took 2.9 s
+  on the final weights. Per probe by setting: zero only 1.43 s; no layer groups 2.55 s;
+  zero only and no layer groups 1.28 s; the 28 layers only 0.33 s.
+- 10% of this run is 17.6 s. Measured, each probe cost about 3.2 s of wall-clock (35.1 s
+  over 11 probes), including the slowdown inside training. Estimates from that, not measured:
+  about 5 default probes (step 0 plus 4) would fit. Zero-only probes would cost about 2.2 s
+  each, about 8 in total.
+- The reporting gap: training between probes ran 9 s slower than the unprobed run
+  (184.8 s vs 175.7 s). The recorder counts that as training, so it under-reports.
+  Likely cause, not verified: the first training step after each probe pays for
+  Unsloth's compiled blocks and their CUDA graphs (recorded for one batch shape) being
+  re-entered after the probe's eval-mode shapes. Overhead from probing that shows up
+  inside training steps is invisible to a recorder that only times its own probes.
+- The warning fired at step 200 (11%, steady rate); the final steady rate was 15.8%.
+
+**bf16 caveat found while checking bar 3 (diagnostic, not a bar).** On the same stack
+and weights, Unsloth's fused `apply_lora_o` path and the PEFT path differ by 0.46 nats
+in baseline log-prob with nothing ablated. Per-head effects differ by a median of 0.55
+and up to 2.1 nats (r = 0.997). Arming the adapter with nothing ablated changes the fused
+output by 0.0. Against the fp32 effects (exact math, PEFT path), both bf16 paths are about
+equally far off: fused median 0.43, max 2.06 nats; PEFT median 0.42, max 1.79. So bf16
+itself limits precision: on this trained LoRA, a single head's bf16 effect is uncertain
+to roughly ±0.5 nats, and to 2 nats for some heads. Differences smaller than that should not be read
+as findings. Unsloth in fp32 uses `original_apply_o`, so the fused path cannot be checked
+in fp32.
+
+**Demo (not a gate).** 2000 steps of SST-2 LoRA SFT. Held-out SST-2 accuracy went from
+0.735 to 0.88 in the probed run and to 0.91 in the unprobed run. Training was not
+deterministic, so the two runs are not expected to match. Probe prompts with the target
+as top-1: facts 8/8 → 1/8, sums 8/8 → 3/8, copies 8/8 → 1/8.
+Mean P(target): facts 0.55 → 0.06, sums 0.66 → 0.30, copies 0.72 → 0.14. Changes in
+per-head zero-ablation effect (mean Δ log P over each category's 8 prompts, step 0 →
+2000) larger than the bf16 uncertainty:
+- copies: L1H5 −4.41 → −2.22 and L2H6 −6.77 → −5.19. The two heads the copy prompts
+  depended on most matter less after the fine-tune, while copying accuracy fell.
+- facts: L0H7 −0.39 → −5.89, L0H2 −0.31 → −5.68, L0H1 −0.07 → −4.35. Early heads that
+  did not matter for the facts became necessary.
+- sums: L0H3 −6.96 → −18.27, already the most important head, became much more so.
+These are measured causal effects at the probe prompts; they say which heads the
+fine-tune changed for these capabilities, not why. Record and dashboards:
+`replays/qwen3_unsloth_forgetting.run.json`, `…_dashboard.html`, `…_replay.html`
+(12.7 MB each, no console errors in Chromium).
+
+**Decision needed from the owner:** bar 4 fails at the defaults fixed before the run.
+Choices include probing less (about 5 default probes at this run length), making zero-only the adapter's default, or
+keeping the defaults and documenting the cost. Separately, the recorder's overhead report
+misses about 2 pp of slowdown that lands in training steps.
+
+## Scaling measurement (owner request 2026-11-21; a measurement, not a bar)
+
+The owner asked how probe cost scales to larger models. Before the run, the FLOP estimate
+was: probe and training step both scale with parameters, so the overhead ratio scales with
+the number of interventions (heads + layers): Qwen3-8B (36 × 32) has 2.5× the targets of
+0.6B. `scripts/unsloth_spike/scale_probe.py` measures both models in one environment with
+the demo's settings (bf16 LoRA, batch 16 × 512): median step time with and without
+Unsloth gradient checkpointing, and per-probe time for five settings (default; zero only;
+zero only without layer groups; zero only, layers + top-32 heads; zero only, layers).
+Training uses random tokens, since only time is measured.
+
+**Result (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`, 15:43–15:57 UTC, about
+$0.80; `spike_out/scale_*.json`).** Qwen3-8B revision `b968826d9c46…`. Step times (median of
+20): 0.6B 90 ms (120 ms with Unsloth gradient checkpointing), 8B 504 ms (664 ms). Peak
+memory without checkpointing: 12.4 GB and 55.1 GB.
+
+| setting | 0.6B probe | in steps | 8B probe | in steps | 11 probes / 2000 steps, 0.6B → 8B |
+|---|---|---|---|---|---|
+| default: zero + mean, heads + layers | 2.89 s | 32 | 14.20 s | 28 | 17.6% → 15.5% |
+| zero only, heads + layers | 1.44 s | 16 | 7.11 s | 14 | 8.8% → 7.8% |
+| zero only, heads | 1.29 s | 14 | 6.82 s | 14 | 7.9% → 7.4% |
+| zero only, layers + top-32 heads | 0.35 s | 3.9 | 0.80 s | 1.6 | 2.1% → 0.9% |
+| zero only, layers | 0.32 s | 3.6 | 0.49 s | 1.0 | 2.0% → 0.5% |
+
+The last column is computed from the medians. It leaves out the slowdown inside training
+steps seen in the demo (about 2 points at 0.6B), so it is not an end-to-end measurement.
+
+- From 0.6B to 8B, all-head probes stayed at about the same cost in training steps
+  (32 → 28) although the interventions grew 2.5× (952 → 2376). By FLOPs a default probe
+  should cost 5.8 steps on 0.6B and 14.4 on 8B (interventions × 149 prompt tokens / (3 ×
+  8192)). Measured, it cost 5.5× that on 0.6B and 2.0× on 8B. Better GPU use on the
+  larger model offset the head count.
+- That offset cannot continue far: at 2× of FLOP parity, little efficiency is left to
+  gain. Estimated, not measured: from 8B on, all-head cost in steps grows with the
+  number of targets, e.g. Qwen3-32B (4160 targets, 3.5× 8B) about 3× the 8B fraction.
+- Layers + top-32 heads got cheaper relative to training as the model grew (3.9 → 1.6
+  steps per probe). Its intervention count barely depends on model size.
+
+## New default and bar 4 rerun (owner decision 2026-11-21, fixed before the rerun)
+
+The owner chose layers + top heads as the adapter's default, with all heads as an
+opt-in. Because the demo's fact-damaged heads (L0H7, L0H2, L0H1) barely mattered at step 0,
+the top heads are re-ranked at each *full* probe, and full probes (every head) run at
+step 0 and at the last step. Defaults, now in `Adapter.recorder(prompts, targets,
+total_steps)`: `probes=10`, `focus_k=32`, `ablation_batch=64`, zero + mean ablations, layer
+groups on, no attention rows. On cheap probes, the single heads are the 32 with the largest
+mean |zero-ablation Δ log P| at the latest full probe.
+
+**Bar 4 rerun:** the same unprobed and probed demo runs as before (`demo.py`, 2000 steps,
+batch 16 × 512, Qwen3-0.6B), with the probed run built by `ad.recorder(...)`, everything
+else unchanged. The bar is unchanged: measured overhead `T_probed / T_unprobed − 1` ≤ 10%,
+and the recorder's reported `fraction` within 2 percentage points of it. Estimated before
+the run from the per-setting times: about 2 × 2.9 s + 9 × 0.7 s ≈ 12 s of probing, plus the
+slowdown inside training steps.
+
+**Rerun result (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`, 16:11–16:32 UTC,
+about $1.25; `spike_out/demo_*_focus.json`, `demo2_*.log`).**
+
+| bar | result | evidence |
+|---|---|---|
+| 4 cost, new defaults | **pass** | `T_unprobed` 178.7 s, `T_probed` 192.5 s: measured overhead **7.7%** |
+| 4 reported overhead within 2 pp | **pass** | recorder reported 7.4% (13.7 s probing / 185.9 s training), 0.3 pp from the measurement |
+
+- The first probed attempt trained to the end, then crashed in a leftover per-setting timing
+  block in `demo.py` (it overrode `_static_targets` with the old signature) before writing
+  its timing. That block was removed (`scale_probe.py` measures the same thing) and the
+  probed run was repeated alone on the same VM. The unprobed run is from the first attempt,
+  same VM and warm caches.
+- Full probes ran at steps 0 and 2000; the cheap probes in between used the top 32 from
+  step 0. Two of the three fact heads from the first demo (L0H7, L0H2) were in that top 32,
+  and their effect is visible over training (L0H7 −0.4 → −4.0 by step 400, L0H2 −0.3 → −5.6
+  by step 2000). L0H1 was not, so it has no values between the bookends; the final full
+  probe still shows it (−0.1 → −4.1), which is why the last probe is a full one.
+- Not reproduced: in this run the copy heads did not lose importance (L1H5 −4.4 → −4.7,
+  L2H6 −6.8 → −7.7), unlike the first demo (−4.4 → −2.2, −6.8 → −5.2). Training is not
+  deterministic, so the first demo's copy finding is one run's result, not a property of
+  this fine-tune. The fact heads (L0H7, L0H2, L0H1 at about −4 to −6) and L0H3 on sums
+  (−7.0 → −17.9) reproduced. Top-1 correct at step 2000 differed between the runs too:
+  facts 1/8 in both, sums 3/8 vs 7/8, copies 1/8 vs 4/8. Held-out SST-2 went from 0.735
+  to 0.905.
+- Record and dashboards: `replays/qwen3_unsloth_forgetting_focus.*` (3.8 MB each).
+
+## Out of scope
+
+Attention rows under Unsloth, which would need a hook inside `run_attention`. Also other
+Unsloth model families, multi-GPU, quantised (4-bit) base weights, and nanochat. nanochat
+needs its own adapter plus sliding-window support in the tap.
