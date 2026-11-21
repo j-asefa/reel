@@ -47,8 +47,49 @@ the same dtype) is the owner's call and would be set before a new run.
   lowers the probe margin by 0.79 logits on average (the change there helps these prompts), and
   in layers 20 and 25 raises it by 0.73 and 0.65 (the change there hurts them).
 * Recording a null intervention in every intervention batch, and measuring effects against it
-  instead of against the separate baseline pass, would remove the batch-size part of the noise
-  and give the dashboard a floor to draw. Not built.
+  instead of against the separate baseline pass, removes the batch-size part of the noise.
+  Built after this run; see the second and third runs below.
 
-The delivered records: `replays/qwen3_unsloth_base_patching_dashboard.html` and `.run.json`.
-The transformers + PEFT record (23 MB each) is not committed.
+The first run's record was replaced by run 3's (below). The transformers + PEFT records (23 MB
+each) are not committed.
+
+## Second and third runs: paired reference, then same-size sources
+
+Same day, rental `rental-id` (17 minutes, terminated). Bar 1 was restated in the script
+before the second run: at step 0 the largest `base` effect, measured against the untouched
+copy in the same forward pass, is at most twice the largest difference between two untouched
+copies in one pass. Raw results: `spike_out/base_patch_unsloth_run2.json`,
+`base_patch_unsloth_run3.json`, `base_patch_hf_run3.json`.
+
+| Run | Recorder | Bar 1: paired step-0 effect (limit) | Unpaired, for comparison | Bars 2–4 |
+|---|---|---|---|---|
+| 2, Unsloth | null reference in every pass | **fail**: 0.375 (limit 0.0) | 0.375 | pass |
+| 3, Unsloth | + patch sources computed in a pass with the same number of rows | pass: 0.0 (limit 0.0) | 0.1875 | pass |
+| 3, transformers + PEFT | same | pass: 0.0 (limit 0.0) | 0.25 | pass; direct checks worst relative error 0.071 (margin), 0.0043 (norm) |
+
+Run 2 failed for a reason the first diagnosis missed. Two untouched copies in one pass agreed
+exactly, so the reference was sound. But the outputs being patched in were captured in a small
+pass (one row per prompt) and written into a large one (65 or 66 rows per prompt), and in bf16
+the same head produces slightly different outputs at the two batch sizes. The recorder now
+computes patch sources in a pass with the same number of rows as the pass they feed. With that,
+writing back the base model's outputs at step 0 changes nothing, exactly, on both stacks.
+
+What the three Unsloth runs show after 1000 steps:
+
+* Two untouched copies in one pass never differed (`margin_repeat` 0.0 at every step), while an
+  untouched copy differed from the baseline pass by up to 0.5 logits. The pairing removes that.
+* The median single-head zero-ablation effect, averaged over the 24 prompts, is 0.09–0.10
+  logits; the largest is about 8.
+* **The layer ranking is not stable from run to run.** The five layers with the largest `base`
+  effect were L9, L20, L25, L7, L17 in run 1; L6, L3, L7, L25, L9 in run 2; L20, L25, L17, L7,
+  L6 in run 3. Training on the GPU is not deterministic, so these are three different
+  fine-tunes. L25 and L7 appear in all three with the same sign. A claim about which layers a
+  fine-tune changed needs several seeds.
+* Probing cost 7.5–7.7% of training time in runs 2 and 3 (Unsloth) and 10.9% (PEFT). Training
+  itself was about twice as slow on this rental as on the first (200 s against 104 s for 1000
+  steps), so these shares are not comparable with the first run's 14.8%.
+
+`margin_repeat` measures repeatability only. It does not say how far a bf16 effect is from the
+same effect in float32; the earlier Unsloth work measured that difference at about 0.5 nats.
+
+The delivered Unsloth record is now run 3: `replays/qwen3_unsloth_base_patching_run3_dashboard.html`.

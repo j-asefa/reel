@@ -483,7 +483,7 @@ class Recorder:
                 for length, idxs in self._groups.items():
                     ids, tgt = self._batch(idxs, device)
                     B = len(idxs)
-                    sources = self._patch_sources(idxs, ids, device)      # kind -> {layer: (B, H, T, Dh)}
+                    sources = {}                                # rows in a pass -> kind -> {layer: (rows, H, T, Dh)}
                     first = True
                     for kind in self.ablations:
                         for c in range(0, len(targets), self.ablation_batch):
@@ -496,8 +496,15 @@ class Recorder:
                                 for l, h in members:
                                     keep = keeps.setdefault(l, torch.ones((n + extra) * B, self.taps[l].n_heads))
                                     keep[ci * B:(ci + 1) * B, h] = 0
-                            fill = fills[kind] if kind == "mean" else (
-                                {l: src.repeat(n + extra, 1, 1, 1) for l, src in sources[kind].items()} if kind in sources else None)
+                            fill = fills[kind] if kind == "mean" else None
+                            if kind in ("patch", "base"):
+                                # the outputs to patch in come from a pass with the same number of rows as
+                                # the pass they go into: low-precision kernels round differently by batch
+                                # size, and a source from a smaller pass would add that difference
+                                reps = n + extra
+                                if reps not in sources:
+                                    sources[reps] = self._patch_sources(idxs, ids, device, reps)
+                                fill = sources[reps][kind]
                             self._arm(capture=False, ablate_keep=keeps, ablate_fill=fill)
                             m = self._final_metrics(ids.repeat(n + extra, 1), tgt.repeat(n + extra))
                             self._disarm()
@@ -563,20 +570,21 @@ class Recorder:
         self._disarm()
         return {l: st.sums / st.count for l, st in states.items()}
 
-    def _patch_sources(self, idxs, ids, device) -> dict:
+    def _patch_sources(self, idxs, ids, device, reps: int = 1) -> dict:
         """Head outputs to patch in for one prompt-length group: on the corrupted twins
-        (``patch``) and on the same prompts inside ``base_context`` (``base``)."""
+        (``patch``) and on the same prompts inside ``base_context`` (``base``). The batch is
+        repeated ``reps`` times so the pass has as many rows as the pass it feeds."""
         sources = {}
         if self.corrupted is not None:
             states = self._arm(capture=False, capture_full=True)
-            self.forward_fn(self.model, torch.tensor([self.corrupted[i] for i in idxs], device=device))
+            self.forward_fn(self.model, torch.tensor([self.corrupted[i] for i in idxs], device=device).repeat(reps, 1))
             self._disarm()
             sources["patch"] = {l: st.full for l, st in states.items()}
         if self.base_context is not None:
             flags = [p.requires_grad for p in self.model.parameters()]
             states = self._arm(capture=False, capture_full=True)
             with self.base_context():
-                self.forward_fn(self.model, ids)
+                self.forward_fn(self.model, ids.repeat(reps, 1))
             self._disarm()
             if [p.requires_grad for p in self.model.parameters()] != flags:
                 raise RuntimeError("base_context changed requires_grad on some parameters: probing with "

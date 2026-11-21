@@ -12,6 +12,10 @@ Bars (fixed before the run; each is reported as pass/fail in base_patch_<mode>.j
      |base effect| at step 0, measured against the untouched copy in the same forward pass,
      is at most twice the largest difference between two untouched copies in one pass
      (noise.margin_repeat) at step 0. The unpaired number and the offset are reported.
+     Second run (same day): failed again at 0.375 with margin_repeat 0.0. The untouched copies
+     agree exactly, but the outputs patched in came from a pass with fewer rows than the pass
+     they went into. Third run: same bar, after the recorder was changed to compute patch
+     sources in a pass of the same size.
   2. The context really is the base model: after training, logits inside base_context equal
      the step-0 logits. Bar: max |difference| <= 0.05; and the tuned logits differ by more
      than 0.5 somewhere (so bar 2 is not trivially true).
