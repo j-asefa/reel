@@ -44,7 +44,7 @@ def report(name, ok, **kw):
 
 
 ok = True
-if what == "bars123":
+if what in ("bars123", "bars123exact"):
     # Restated bars 2-3 (plan, owner decision 2026-11-21): noise = largest max-per-step loss
     # difference over the baseline pairs; B and P must be within it against every baseline.
     import itertools
@@ -53,6 +53,9 @@ if what == "bars123":
     noise = max(pairs.values())
     exact = noise == 0.0 and len({summary(a)["weight_digest"] for a in base}) == 1
     report("baseline noise", None, baselines=base, pair_max_loss_diff=pairs, noise=noise, bit_identical=exact)
+    if what == "bars123exact" and not exact:      # third run: exact comparison or nothing
+        report("baselines bit-identical (required)", False, digests={a: summary(a)["weight_digest"] for a in base})
+        sys.exit(1)
     ev_a, ev_b = compile_events("A1"), compile_events("B")
     slow = med_dt("B") / med_dt("A1") - 1
     ok &= report("1 compile", ev_b["graph_breaks"] <= ev_a["graph_breaks"] and ev_b["recompiles"] <= ev_a["recompiles"]

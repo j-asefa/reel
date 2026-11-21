@@ -23,6 +23,27 @@ OUT.mkdir(parents=True, exist_ok=True)
 _S = {"adapter": None, "rec": None, "probe_s": 0.0, "init_probe_s": 0.0, "t_start": time.time()}
 _log = open(OUT / "steps.jsonl", "w")
 
+# Determinism, an experimental control applied identically to every run of a comparison (plan,
+# "Third run"). Level 1: deterministic torch algorithms, cuDNN, and FA3's deterministic backward.
+# Level 2: also nanochat's SDPA path instead of FA3. Level 3: level 2 plus eager mode, set by
+# TORCHDYNAMO_DISABLE=1 in run.sh. CUBLAS_WORKSPACE_CONFIG must be set before CUDA starts (run.sh).
+DET = int(os.environ.get("CR_DETERMINISTIC", "0"))
+if DET:
+    import functools
+    from types import SimpleNamespace
+
+    import nanochat.flash_attention as _fa
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    torch.backends.cudnn.deterministic, torch.backends.cudnn.benchmark = True, False
+    if DET >= 2:
+        _fa.USE_FA3 = False                    # flash_attn_func reads this global at call time
+    elif _fa._fa3 is not None:
+        _fa._fa3 = SimpleNamespace(flash_attn_func=functools.partial(_fa._fa3.flash_attn_func, deterministic=True),
+                                   flash_attn_with_kvcache=_fa._fa3.flash_attn_with_kvcache)
+    print(f"[crhook] determinism level {DET}: USE_FA3={_fa.USE_FA3}, "
+          f"CUBLAS_WORKSPACE_CONFIG={os.environ.get('CUBLAS_WORKSPACE_CONFIG')}, "
+          f"TORCHDYNAMO_DISABLE={os.environ.get('TORCHDYNAMO_DISABLE')}", flush=True)
+
 def attach(orig_model):
     if MODE == "off":
         return

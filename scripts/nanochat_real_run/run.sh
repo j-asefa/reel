@@ -36,13 +36,40 @@ train() {  # train <run> <CR_MODE> <args...>
   local run=$1 mode=$2; shift 2
   mkdir -p "$OUT/$run"
   echo "== $run ($mode) $(date -u +%H:%M:%S)"
-  CR_MODE=$mode CR_OUT="$OUT/$run" TORCH_LOGS=recompiles,graph_breaks \
+  local det=()
+  if [ "${LEVEL:-0}" -gt 0 ]; then det=(CR_DETERMINISTIC="$LEVEL" CUBLAS_WORKSPACE_CONFIG=:4096:8); fi
+  if [ "${LEVEL:-0}" -ge 3 ]; then det+=(TORCHDYNAMO_DISABLE=1); fi
+  env "${det[@]}" CR_MODE=$mode CR_OUT="$OUT/$run" TORCH_LOGS=recompiles,graph_breaks \
     python -m scripts.base_train --depth="$DEPTH" --target-param-data-ratio=8 --run=dummy \
       --core-metric-every=-1 --sample-every=-1 --model-tag="cr-$run" "$@" > "$OUT/$run/log" 2>&1
   tail -n 1 "$OUT/$run/log"
 }
 
+same() {  # same <runA> <runB>: identical per-step losses and final weight digest
+  python - "$OUT/$1" "$OUT/$2" <<'PY'
+import json, sys
+def losses(d): return [json.loads(l)["loss"] for l in open(f"{d}/steps.jsonl") if l.strip()]
+def digest(d): return json.load(open(f"{d}/summary.json"))["weight_digest"]
+a, b = sys.argv[1:3]
+sys.exit(0 if losses(a) == losses(b) and digest(a) == digest(b) else 1)
+PY
+}
+
 case "$what" in
+  feasibility)
+    rm -f "$OUT/det_level"
+    for L in 1 2 3; do
+      for x in a b; do LEVEL=$L train "F$L$x" off --num-iterations=50 --eval-every=-1; done
+      if same "F${L}a" "F${L}b"; then echo "$L" > "$OUT/det_level"; echo "level $L: bit-identical"; break; fi
+      echo "level $L: NOT bit-identical"
+    done
+    [ -f "$OUT/det_level" ] || { echo "no level is bit-identical: stop"; exit 1; } ;;
+  exactbars)
+    LEVEL=$(cat "$OUT/det_level")
+    for r in A1 A2; do LEVEL=$LEVEL train "$r" off --num-iterations=200 --eval-every=-1; done
+    LEVEL=$LEVEL train B attach --num-iterations=200 --eval-every=-1
+    LEVEL=$LEVEL CR_EVERY=50 train P probe --num-iterations=200 --eval-every=-1
+    python "$HOOK/analyze.py" "$OUT" bars123exact | tee "$OUT/bars_123.txt" ;;
   bars)
     for r in A1 A2 A3 A4; do train "$r" off --num-iterations=200 --eval-every=-1; done
     train B attach --num-iterations=200 --eval-every=-1
