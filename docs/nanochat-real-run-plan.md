@@ -151,3 +151,35 @@ rules stand unchanged. One baseline pair is not a noise estimate, so the second 
 
 The first run's numbers would pass these bars, but they were seen before the restatement, so
 only the second run counts. Budget for the second run: cap **$8**.
+
+## Results of the second run (2026-11-21, rental `rental-id`, 18:41–19:07 UTC, about $1.50)
+
+Same environment; FA3 loaded again.
+
+| bar | result | evidence |
+|---|---|---|
+| baseline noise | not deterministic | max per-step loss difference over the 6 pairs of A1–A4: 0.0044–0.0118 (noise = 0.0118, A2–A4) |
+| 1 compile | **pass** | 0 graph breaks and 7 recompiles in A1 and B; step time +0.5% |
+| 2 transparent (restated) | **pass** | B vs A1–A4: 0.0050, 0.0112, 0.0027, 0.0070 |
+| 3 probing doesn't change training (restated) | **fail as written** | P vs A1–A4: 0.0063, **0.0131**, 0.0076, 0.0069; A2 is the outlier run, 0.010–0.012 from every other baseline |
+
+**Decision per the stop rules: stop. D, bars 4 and 5, and the dashboard were not run.**
+
+**The restated bar is itself flawed.** If P behaves exactly like a fifth baseline, the largest of
+the 10 pairwise differences involves P with probability 4/10. So the bar fails a harmless run
+about 40% of the time, and bar 2 has the same false-failure rate. This should have been worked
+out before the bar was proposed.
+
+**Diagnosis** (does not change the bar): final weights, relative L2 distance (each run saved a
+checkpoint).
+- Baseline pairs: 0.155–0.227. Tiny GPU nondeterminism grows to 15–23% weight-space
+  differences in 200 steps.
+- P against A1–A4: 0.172, 0.222, 0.166, 0.158. B: 0.152, 0.225, 0.147, 0.169.
+- Mean distance to the baselines: A1 0.186, A2 0.226, A3 0.185, A4 0.193; **B 0.173, P 0.180**.
+  Both sit closer to the baselines than the baselines sit to each other.
+- By losses and by weights, across two rentals, P and B are indistinguishable from run-to-run
+  noise. On CPU, where training is deterministic, the test suite already shows probing leaves
+  nanochat training bit-identical (`tests/test_nanochat.py`).
+
+**What any next bar needs:** either bit-determinism (exact comparison, no false failures) or a
+statistic whose false-failure rate is computed and stated before the run.
