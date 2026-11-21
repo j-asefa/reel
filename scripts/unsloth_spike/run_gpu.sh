@@ -23,8 +23,8 @@ mkdir -p "$SPIKE_OUT"
 if [ "$what" = setup ] || [ "$what" = all ]; then
   if [ ! -f .venv/.ok ]; then
     command -v python3 >/dev/null
-    python3 -c "import sysconfig,os,sys;sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_paths()[\"include\"],\"Python.h\")) else 1)" || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-dev >/dev/null; }
-    python3 -m venv .venv 2>/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq python3-venv >/dev/null && python3 -m venv .venv; }
+    python3 -c "import sysconfig,os,sys;sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_paths()[\"include\"],\"Python.h\")) else 1)" || { sudo apt-get -o DPkg::Lock::Timeout=300 update -qq && sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq python3-dev >/dev/null; }
+    python3 -m venv .venv 2>/dev/null || { sudo apt-get -o DPkg::Lock::Timeout=300 update -qq && sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq python3-venv >/dev/null && python3 -m venv .venv; }
     .venv/bin/pip install -q --upgrade pip
     .venv/bin/pip install -q "unsloth==2026.11.9"
     .venv/bin/pip install -q --no-deps -e .
