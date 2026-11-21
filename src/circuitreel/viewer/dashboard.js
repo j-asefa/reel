@@ -16,6 +16,9 @@ const $ = (id) => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const LIVE = document.body.dataset.live === "1";
 let RUN = JSON.parse($("run-data").textContent);
+// verdicts per intervention cell (circuitreel.stats.dashboard_stats), computed in Python at export or by
+// `circuitreel serve` (/stats.json); null in pages rendered without them
+let STATS = JSON.parse(($("stats-data") || { textContent: "null" }).textContent);
 
 const tokenString = (run, id) => run.vocab ? run.vocab[id] : ((run.token_strings || {})[id] ?? String(id));
 const isNum = (x) => typeof x === "number" && isFinite(x);
@@ -215,7 +218,7 @@ function heatmap(box, D, values, color, fmt, label, rowsIn, colorValues) {
     if (r > 0 && rows[r - 1].layer !== h.layer) el("line", { x1: ml, x2: W - mr, y1: y - 0.5, y2: y - 0.5, stroke: "var(--panel)", "stroke-width": 2 }, svg);
     values[h.id].forEach((v, i) => {
       const c = el("rect", { x: ml + i * cw, y: y + gap, width: cw + 0.4, height: rowH - 2 * gap + (dense ? 0.4 : 0), fill: color(colorValues ? colorValues[h.id][i] : v), "data-head": h.id, "data-step": D.steps[i] }, svg);
-      hover(c, () => `<b>${h.label || h.id}</b> · step ${fmtStep(D.steps[i])}<br>${fmt(v)}`);
+      hover(c, () => `<b>${h.label || h.id}</b> · step ${fmtStep(D.steps[i])}<br>${fmt(v, h.id, i)}`);
     });
   });
   const ax = el("g", { class: "axis" }, svg), x0 = D.steps[0], x1 = D.steps[n - 1];
@@ -279,11 +282,29 @@ function render() {
   const ext = p95(D.kinds.flatMap((k) => Object.values(D.importance[k] || {})));
   const extLayers = p95(D.kinds.flatMap((k) => Object.values(D.layerEffects[k] || {})));
   const ramp = `<span class="ramp" style="background:linear-gradient(90deg, var(--neg), var(--mid), var(--pos))"></span>`;
-  // cells no larger than the run's repeatability floor at that step are drawn neutral
   const maxOf = (a) => { const v = a.filter(isNum); return v.length ? Math.max(...v) : null; };
   const fRepeat = maxOf(D.floor.repeat), fOffset = maxOf(D.floor.offset);
-  const floored = (vals) => Object.fromEntries(Object.entries(vals).map(([k, ser]) => [k, ser.map((v, i) => (isNum(v) && isNum(D.floor.repeat[i]) && Math.abs(v) <= D.floor.repeat[i] ? 0 : v))]));
-  const floorNote = isNum(fRepeat) ? `<span data-testid="floor-note">measured against an untouched copy of each prompt in the same forward pass. Numerical floor: two untouched copies differ by at most ${fRepeat.toPrecision(2)} ${D.M.unit}; the separate baseline pass differs by up to ${isNum(fOffset) ? fOffset.toPrecision(2) : "—"} (removed by the pairing). Cells within the floor are drawn neutral.</span>` : "";
+  const floorNote = isNum(fRepeat) ? `<span data-testid="floor-note">measured against an untouched copy of each prompt in the same forward pass. Numerical floor: two untouched copies differ by at most ${fRepeat.toPrecision(2)} ${D.M.unit}; the separate baseline pass differs by up to ${isNum(fOffset) ? fOffset.toPrecision(2) : "—"} (removed by the pairing).</span>` : "";
+  // verdicts (circuitreel.stats): only cells whose 95% interval over the probe prompts excludes 0 and whose
+  // |mean| reaches min_effect are coloured; the rest are drawn neutral. Cells without a verdict yet (a live
+  // step newer than the last stats.json, or a page rendered without stats) keep their colour and say so.
+  const S = STATS && STATS.metric === D.metric ? STATS : null;
+  const vAt = (iid, i) => (S && S.steps[i] === D.steps[i] && S.cells[iid] ? S.cells[iid][i] : undefined);
+  const judged = (kind, vals) => Object.fromEntries(Object.entries(vals).map(([id, ser]) => [id, ser.map((v, i) => {
+    const r = vAt(`${kind}/${id}`, i);
+    return isNum(v) && r && r[0] !== "detected" ? 0 : v;
+  })]));
+  const VTXT = { detected: "detected", small: "small: below the minimum effect", uncertain: "uncertain: the interval includes 0",
+                 within_noise: "within the numerical floor" };
+  const verdict = (kind) => (v, id, i) => {
+    if (!isNum(v)) return "";
+    const r = vAt(`${kind}/${id}`, i);
+    if (r === undefined) return S ? "<br><i>verdict pending</i>" : "";
+    if (!r) return "";
+    return `<br>${VTXT[r[0]] || r[0]} · 95% interval [${fmtD(r[1])}, ${fmtD(r[2])}] over ${S.n_prompts} prompts`;
+  };
+  const tip = (kind, f) => (v, id, i) => f(v) + verdict(kind)(v, id, i);
+  const verdictNote = S ? `<span data-testid="verdict-note">coloured: the 95% interval over the ${S.n_prompts} probe prompts excludes 0 and |Δ| ≥ ${S.min_effect} ${D.M.unit}; other cells are drawn neutral (hover for the verdict). One run: other seeds or a control run can differ.${S.n_prompts < S.min_prompts ? ` Fewer than ${S.min_prompts} prompts: the intervals are too narrow, so treat the colours as provisional.` : ""}</span>` : "";
   const scaleNote = (e) => `<span>scale ±${e.toFixed(2)} ${D.M.unit} (95th percentile of |Δ|; larger values clipped, exact values on hover)</span>`;
   $("importance-mean-hint").innerHTML = `mean Δ ${D.M.name} over probe prompts when one head's output is replaced by its mean (recorded intervention)`;
   for (const k of ["mean", "zero"]) {
@@ -291,30 +312,29 @@ function render() {
     if (!Object.keys(vals).length) {
       $(`importance-${k}`).innerHTML = `<p class="empty">${k} ablation was not recorded in this run</p>`; $(`importance-${k}-legend`).innerHTML = ""; continue;
     }
-    const shown = floored(vals);
-    heatmap($(`importance-${k}`), D, vals, (v) => diverging(v, ext), (v) => `${k} ablation: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`, `Head importance, ${k} ablation`, null, shown);
-    $(`importance-${k}-legend`).innerHTML = `<span>head helps (ablating lowers the ${D.M.short}) ${ramp} head hurts</span>${scaleNote(ext)}${floorNote}`;
+    heatmap($(`importance-${k}`), D, vals, (v) => diverging(v, ext), tip(k, (v) => `${k} ablation: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`), `Head importance, ${k} ablation`, null, judged(k, vals));
+    $(`importance-${k}-legend`).innerHTML = `<span>head helps (ablating lowers the ${D.M.short}) ${ramp} head hurts</span>${scaleNote(ext)}${verdictNote}${floorNote}`;
   }
   // patching panels (only when recorded): same cells as the ablation panels, different replacement
   const hasKind = (k) => Object.keys(D.importance[k] || {}).length > 0;
   $("patch-panel").style.display = hasKind("patch") ? "" : "none";
   if (hasKind("patch")) {
-    heatmap($("importance-patch"), D, D.importance.patch, (v) => diverging(v, ext), (v) => `patched from the corrupted prompt: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`, "Head importance, patched from the corrupted prompt");
+    heatmap($("importance-patch"), D, D.importance.patch, (v) => diverging(v, ext), tip("patch", (v) => `patched from the corrupted prompt: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`), "Head importance, patched from the corrupted prompt", null, judged("patch", D.importance.patch));
     $("importance-patch-hint").innerHTML = `mean Δ ${D.M.name} when one head's output is replaced by its output on the prompt's corrupted twin (recorded intervention). Only what differs between the two prompts is removed.`;
-    $("importance-patch-legend").innerHTML = `<span>head carries what distinguishes the prompt ${ramp} head hurts</span>${scaleNote(ext)}`;
+    $("importance-patch-legend").innerHTML = `<span>head carries what distinguishes the prompt ${ramp} head hurts</span>${scaleNote(ext)}${verdictNote}`;
   }
   $("base-row").style.display = hasKind("base") ? "" : "none";
   if (hasKind("base")) {
-    heatmap($("importance-base"), D, D.importance.base, (v) => diverging(v, ext), (v) => `base-model output patched in: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`, "What fine-tuning changed, per head");
+    heatmap($("importance-base"), D, D.importance.base, (v) => diverging(v, ext), tip("base", (v) => `base-model output patched in: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`), "What fine-tuning changed, per head", null, judged("base", D.importance.base));
     $("importance-base-hint").innerHTML = `mean Δ ${D.M.name} when one head's output is replaced by the base model's output for that head on the same prompt (recorded intervention). Step 0 is 0 when training starts from the base model.`;
-    $("importance-base-legend").innerHTML = `<span>the change to this head helps ${ramp} the change hurts</span>${scaleNote(ext)}`;
+    $("importance-base-legend").innerHTML = `<span>the change to this head helps ${ramp} the change hurts</span>${scaleNote(ext)}${verdictNote}`;
     const lb = D.layerEffects.base || {};
     if (Object.keys(lb).length) {
       const rows = Object.keys(lb).map((id) => ({ id, layer: +id.replace("layer_L", ""), label: id.replace("layer_", "") })).sort((a, b) => b.layer - a.layer);
       const extB = p95(Object.values(lb));
-      heatmap($("layers-base"), D, lb, (v) => diverging(v, extB), (v) => `all heads of the layer set to their base-model outputs: Δ ${D.M.name} = ${fmtD(v)}`, "What fine-tuning changed, per layer", rows);
+      heatmap($("layers-base"), D, lb, (v) => diverging(v, extB), tip("base", (v) => `all heads of the layer set to their base-model outputs: Δ ${D.M.name} = ${fmtD(v)}`), "What fine-tuning changed, per layer", rows, judged("base", lb));
       $("layers-base-hint").textContent = `all recorded heads of a layer set to their base-model outputs together, Δ ${D.M.name}, mean over probe prompts`;
-      $("layers-base-legend").innerHTML = `<span>the change to this layer's attention helps ${ramp} hurts</span>${scaleNote(extB)}`;
+      $("layers-base-legend").innerHTML = `<span>the change to this layer's attention helps ${ramp} hurts</span>${scaleNote(extB)}${verdictNote}`;
     } else { $("layers-base").innerHTML = `<p class="empty">no layer groups in this run</p>`; $("layers-base-hint").textContent = ""; $("layers-base-legend").innerHTML = ""; }
   }
   // direct effect and the gap to the measured effect (only when the run recorded direct attribution)
@@ -364,9 +384,9 @@ function render() {
   if (lk) {
     const rows = Object.keys(D.layerEffects[lk]).map((id) => ({ id, layer: +id.replace("layer_L", ""), label: id.replace("layer_", "") }))
       .sort((a, b) => b.layer - a.layer);
-    heatmap($("layers"), D, D.layerEffects[lk], (v) => diverging(v, extLayers), (v) => `all heads of the layer, ${lk} ablation: Δ ${D.M.name} = ${fmtD(v)}`, "Whole-layer ablation", rows);
+    heatmap($("layers"), D, D.layerEffects[lk], (v) => diverging(v, extLayers), tip(lk, (v) => `all heads of the layer, ${lk} ablation: Δ ${D.M.name} = ${fmtD(v)}`), "Whole-layer ablation", rows, judged(lk, D.layerEffects[lk]));
     $("layers-hint").textContent = `all recorded heads of a layer ablated together (${lk} ablation), Δ ${D.M.name}, mean over probe prompts`;
-    $("layers-legend").innerHTML = `<span>layer helps ${ramp} layer hurts</span>${scaleNote(extLayers)}`;
+    $("layers-legend").innerHTML = `<span>layer helps ${ramp} layer hurts</span>${scaleNote(extLayers)}${verdictNote}`;
   } else { $("layers").innerHTML = `<p class="empty">no layer ablations in this run</p>`; $("layers-hint").textContent = ""; $("layers-legend").innerHTML = ""; }
   heatmap($("answer-attn"), D, D.answerAttn, (v) => (isNum(v) ? viridis(v) : "var(--mid)"), (v) => `attention on the answer: ${fmtP(v)}`, "Attention on the answer over training");
   $("answer-legend").innerHTML = `<span>0 <span class="ramp" style="background:linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(viridis).join(",")})"></span> 1</span><span>correlational: attention shows where a head looks, not whether it matters</span>`;
@@ -464,7 +484,11 @@ async function poll() {
     const r = await fetch("run.json", { cache: "no-store" });
     if (r.ok) {
       const next = await r.json(), stamp = (next.status || {}).updated_utc + "|" + next.steps.length;
-      if (stamp !== lastStamp) { RUN = next; lastStamp = stamp; render(); }
+      if (stamp !== lastStamp) {
+        RUN = next; lastStamp = stamp;
+        try { const st = await fetch("stats.json", { cache: "no-store" }); if (st.ok) STATS = await st.json(); } catch (e) { /* keep the last verdicts */ }
+        render();
+      }
     }
   } catch (e) { /* server gone: keep the last view */ }
   if ((RUN.status || {}).state === "running") setTimeout(poll, 2000);
@@ -473,5 +497,5 @@ async function poll() {
 render();
 setInterval(tickUpdated, 1000);
 if (LIVE) setTimeout(poll, 2000);
-window.__circuitreel = { get run() { return RUN; }, derive };
+window.__circuitreel = { get run() { return RUN; }, get stats() { return STATS; }, derive };
 })();

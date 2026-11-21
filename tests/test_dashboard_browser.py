@@ -142,10 +142,13 @@ def test_live_dashboard_follows_training(tmp_path):
             wait_text(page, "[data-testid=status]", lambda t: t == "finished")
             assert page.inner_text("[data-testid=progress]").startswith("step 4 of 4")
             assert page.locator("input, select, textarea, button").count() == 0
+            # verdicts follow the record: the page fetched stats.json and states the rule
+            assert "excludes 0" in page.inner_text("#importance-zero-legend [data-testid=verdict-note]")
     finally:
         server.shutdown()
     assert errors == []
     assert all(u.startswith(url) for u in requests), requests
+    assert any(u.endswith("/stats.json") for u in requests), requests
 
 
 def test_attention_stats_panels_are_hidden_for_records_without_them(tmp_path):

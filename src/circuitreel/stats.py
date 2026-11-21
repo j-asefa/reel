@@ -68,14 +68,35 @@ class _Boot:
     def __init__(self, n: int, seed: int):
         self.n, self.seed, self._idx = int(n), int(seed), {}
 
-    def ci(self, vals: Sequence[float]) -> Tuple[float, float]:
-        k = len(vals)
+    def _weights(self, k: int):
+        """(k, n_boot): column b holds how often resample b drew each prompt, divided by k, so
+        ``x @ W`` is every resample's mean at once (the same means as gathering the indices)."""
         if k not in self._idx:
             g = torch.Generator().manual_seed(self.seed)
-            self._idx[k] = torch.randint(0, k, (self.n, k), generator=g)
-        x = torch.tensor(vals, dtype=torch.float64)
-        means = x[self._idx[k]].mean(dim=1).sort().values
-        return float(means[int(0.025 * self.n)]), float(means[int(0.975 * self.n) - 1])
+            idx = torch.randint(0, k, (self.n, k), generator=g)
+            w = torch.zeros(self.n, k, dtype=torch.float64)
+            w.scatter_add_(1, idx, torch.ones(self.n, k, dtype=torch.float64))
+            self._idx[k] = (w / k).T.contiguous()
+        return self._idx[k]
+
+    def cis(self, series: Sequence[Sequence[float]]) -> List[Tuple[float, float]]:
+        """95% percentile intervals of the mean, one per series; series of the same length are
+        resampled together (same indices, so the same result as one at a time)."""
+        out: List[Optional[Tuple[float, float]]] = [None] * len(series)
+        by_len: Dict[int, List[int]] = {}
+        for i, v in enumerate(series):
+            by_len.setdefault(len(v), []).append(i)
+        lo, hi = int(0.025 * self.n), int(0.975 * self.n) - 1
+        for k, rows in by_len.items():
+            w = self._weights(k)
+            chunk = max(1, 4_000_000 // self.n)                # bound memory to ~32 MB per batch
+            for c in range(0, len(rows), chunk):
+                part = rows[c:c + chunk]
+                x = torch.tensor([series[i] for i in part], dtype=torch.float64)      # (m, k)
+                means = (x @ w).sort(dim=1).values                                   # (m, n_boot)
+                for i, a, b in zip(part, means[:, lo].tolist(), means[:, hi].tolist()):
+                    out[i] = (a, b)
+        return out
 
 
 def _verdict(n: int, m: Optional[float], ci, floor: Optional[float], min_effect: float) -> str:
@@ -90,7 +111,9 @@ def _verdict(n: int, m: Optional[float], ci, floor: Optional[float], min_effect:
     return "detected"
 
 
-def _reference(obs: Sequence[dict], iid: str) -> str:
+def _reference(obs: Sequence[dict], iid: str) -> Optional[str]:
+    if not obs:
+        return None
     refs = {"paired" if ((o.get("effects") or {}).get(iid) or {}).get("ref") is not None else "baseline"
             for o in obs}
     return refs.pop() if len(refs) == 1 else "mixed"
@@ -103,70 +126,109 @@ def _floor(obs: Sequence[dict], metric: str) -> Optional[float]:
     return fmean(vals)
 
 
-def _cell(boot: _Boot, vals: List[float], floor: Optional[float], min_effect: float, min_prompts: int) -> dict:
-    n = len(vals)
-    m = fmean(vals) if n else None
-    ci = boot.ci(vals) if n > 1 else ((m, m) if n else (None, None))
-    return {"n": n, "mean": m, "ci": list(ci), "floor": floor, "noise_measured": floor is not None,
-            "few_prompts": 0 < n < min_prompts, "verdict": _verdict(n, m, ci, floor, min_effect)}
+def _finish(boot: _Boot, rows: List[dict], min_effect: float, min_prompts: int) -> None:
+    """Fill each row's interval and verdict from its ``_vals`` (removed afterwards)."""
+    multi = [r for r in rows if len(r["_vals"]) > 1]
+    for r, ci in zip(multi, boot.cis([r["_vals"] for r in multi])):
+        r["ci"] = list(ci)
+    for r in rows:
+        vals = r.pop("_vals")
+        n = len(vals)
+        m = fmean(vals) if n else None
+        if n <= 1:
+            r["ci"] = [m, m]
+        r.update({"n": n, "mean": m, "noise_measured": r["floor"] is not None,
+                  "few_prompts": 0 < n < min_prompts,
+                  "verdict": _verdict(n, m, r["ci"], r["floor"], min_effect)})
 
 
 def run_stats(run: dict, kind: str = "zero", metric: str = "logprob", min_effect: float = 0.1,
-              n_boot: int = 2000, seed: int = 0, min_prompts: int = 20, steps: Optional[Sequence[int]] = None) -> dict:
-    """Verdicts for every cell of ``kind`` (``steps``: default all recorded steps) and for the
-    change from the first to the last recorded step. Returns
-    ``{"settings", "scope", "cells": [...], "changes": [...]}``; each row has
-    ``step``/``steps``, ``group``, ``target``, ``reference``, ``n``, ``mean``, ``ci``,
-    ``floor``, ``noise_measured``, ``few_prompts`` and ``verdict``."""
+              n_boot: int = 2000, seed: int = 0, min_prompts: int = 20, steps: Optional[Sequence[int]] = None,
+              kinds: Optional[Sequence[str]] = None, by_group: bool = True, changes: bool = True) -> dict:
+    """Verdicts for every cell of ``kind`` (or of each of ``kinds``; ``steps``: default all
+    recorded steps) and, with ``changes``, for the change from the first to the last recorded
+    step. ``by_group=False`` pools all prompts into one group, "all" (what the dashboard
+    shows). Returns ``{"settings", "scope", "cells": [...], "changes": [...]}``; each row has
+    ``kind``, ``step``/``steps``, ``group``, ``target``, ``reference``, ``n``, ``mean``,
+    ``ci``, ``floor``, ``noise_measured``, ``few_prompts`` and ``verdict``."""
     if metric not in ("logprob", "margin"):
         raise ValueError("metric must be 'logprob' or 'margin'")
     if min_effect < 0:
         raise ValueError("min_effect must be >= 0")
+    kinds = list(kinds) if kinds is not None else [kind]
     all_steps = list(run["steps"])
     steps = all_steps if steps is None else [s for s in all_steps if s in set(steps)]
     groups: Dict[str, List[str]] = {}
     for p in run["prompts"]:
-        groups.setdefault(_group(p.get("label")), []).append(p["id"])
+        groups.setdefault(_group(p.get("label")) if by_group else "all", []).append(p["id"])
     obs = {(o["step"], o["prompt"]): o for o in run["observations"]}
-    iids = [d["id"] for d in (run.get("interventions") or {}).get("list", []) if d.get("kind") == kind]
+    iids = [d["id"] for d in (run.get("interventions") or {}).get("list", []) if d.get("kind") in kinds]
     boot = _Boot(n_boot, seed)
 
     def values(step, pids, iid):
-        got = []
+        got = {}
         for pid in pids:
             o = obs.get((step, pid))
             v = effect_delta(o, iid, metric) if o else None
             if v is not None:
-                got.append((pid, o, v))
+                got[pid] = (o, v)
         return got
 
-    cells, changes = [], []
+    cells, chg = [], []
     for iid in iids:
-        target = iid.split("/", 1)[1]
+        k, target = iid.split("/", 1)
         for g, pids in groups.items():
             per_step = {}
             for s in steps:
-                got = values(s, pids, iid)
-                per_step[s] = got
-                row = _cell(boot, [v for _, _, v in got], _floor([o for _, o, _ in got], metric), min_effect, min_prompts)
-                cells.append({"step": s, "group": g, "target": target,
-                              "reference": _reference([o for _, o, _ in got], iid) if got else None, **row})
-            if len(all_steps) < 2:
+                got = per_step[s] = values(s, pids, iid)
+                os_ = [o for o, _ in got.values()]
+                cells.append({"kind": k, "step": s, "group": g, "target": target, "reference": _reference(os_, iid),
+                              "floor": _floor(os_, metric), "_vals": [v for _, v in got.values()]})
+            if not changes or len(all_steps) < 2:
                 continue
             a, b = all_steps[0], all_steps[-1]
-            first = {pid: (o, v) for pid, o, v in (per_step.get(a) or values(a, pids, iid))}
-            last = {pid: (o, v) for pid, o, v in (per_step.get(b) or values(b, pids, iid))}
+            first = per_step[a] if a in per_step else values(a, pids, iid)
+            last = per_step[b] if b in per_step else values(b, pids, iid)
             both = [pid for pid in pids if pid in first and pid in last]
             f1 = _floor([first[p][0] for p in both], metric)
             f2 = _floor([last[p][0] for p in both], metric)
             refs = {_reference([first[p][0] for p in both], iid), _reference([last[p][0] for p in both], iid)}
-            row = _cell(boot, [last[p][1] - first[p][1] for p in both],
-                        None if f1 is None or f2 is None else f1 + f2, min_effect, min_prompts)
-            changes.append({"steps": [a, b], "group": g, "target": target,
-                            "reference": (refs.pop() if len(refs) == 1 else "mixed") if both else None, **row})
-    return {"settings": {"kind": kind, "metric": metric, "min_effect": min_effect, "n_boot": n_boot,
-                         "seed": seed, "min_prompts": min_prompts, "interval": "95% percentile bootstrap of the mean over prompts"},
-            "scope": SCOPE, "cells": cells, "changes": changes}
+            chg.append({"kind": k, "steps": [a, b], "group": g, "target": target,
+                        "reference": (refs.pop() if len(refs) == 1 else "mixed") if both else None,
+                        "floor": None if f1 is None or f2 is None else f1 + f2,
+                        "_vals": [last[p][1] - first[p][1] for p in both]})
+    _finish(boot, cells + chg, min_effect, min_prompts)
+    return {"settings": {"kind": kind if len(kinds) == 1 else None, "kinds": kinds, "metric": metric,
+                         "min_effect": min_effect, "n_boot": n_boot, "seed": seed, "min_prompts": min_prompts,
+                         "interval": "95% percentile bootstrap of the mean over prompts"},
+            "scope": SCOPE, "cells": cells, "changes": chg}
+
+
+def dashboard_metric(run: dict) -> str:
+    """The metric the dashboard draws: the logit margin when recorded, else log P (as dashboard.js)."""
+    return "margin" if any(isinstance((o.get("baseline") or {}).get("margin"), (int, float))
+                           for o in run.get("observations", [])) else "logprob"
+
+
+def dashboard_stats(run: dict, min_effect: float = 0.1, n_boot: int = 2000, seed: int = 0,
+                    min_prompts: int = 20) -> dict:
+    """Verdicts for the dashboard's cells: every intervention at every step, mean over all
+    probe prompts, in the dashboard's metric. Compact: ``cells[iid]`` is one
+    ``[verdict, lo, hi]`` per recorded step (``None`` when not recorded)."""
+    metric = dashboard_metric(run)
+    kinds = sorted({d.get("kind") for d in (run.get("interventions") or {}).get("list", [])} - {None})
+    out = run_stats(run, metric=metric, min_effect=min_effect, n_boot=n_boot, seed=seed,
+                    min_prompts=min_prompts, kinds=kinds, by_group=False, changes=False)
+    idx = {s: i for i, s in enumerate(run["steps"])}
+    cells: Dict[str, list] = {}
+    for r in out["cells"]:
+        ser = cells.setdefault(f"{r['kind']}/{r['target']}", [None] * len(idx))
+        if r["verdict"] != "not_recorded":
+            ser[idx[r["step"]]] = [r["verdict"], r["ci"][0], r["ci"][1]]
+    return {"metric": metric, "min_effect": min_effect, "min_prompts": min_prompts, "n_boot": n_boot,
+            "seed": seed, "n_prompts": len(run["prompts"]), "steps": list(run["steps"]),
+            "noise_measured": any(r["noise_measured"] for r in out["cells"]),
+            "scope": SCOPE, "cells": cells}
 
 
 def load(path: str) -> dict:
@@ -194,7 +256,7 @@ def format_stats(out: dict, step: Optional[int] = None, top: int = 10) -> str:
     cells = out["cells"]
     if step is None and cells:
         step = max(r["step"] for r in cells)
-    lines = [f"{st['kind']} interventions, Δ {st['metric']} ({unit}); min_effect {st['min_effect']}; "
+    lines = [f"{st['kind'] or ', '.join(st['kinds'])} interventions, Δ {st['metric']} ({unit}); min_effect {st['min_effect']}; "
              f"{st['interval']} ({st['n_boot']} resamples, seed {st['seed']})"]
     refs = {r["reference"] for r in cells if r["reference"]}
     lines.append("reference: " + ("paired untouched copy in the same pass" if refs == {"paired"} else

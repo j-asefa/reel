@@ -39,7 +39,7 @@ python examples/assoc_recall/train.py --config demo --seed 0
 #   -> runs/demo-seed0/replay.html     (interactive replay)
 
 # watch a run live, in a second terminal, before or while it trains
-circuitreel serve runs/demo-seed0 --port 8040      # http://localhost:8040/  (also /replay, /run.json)
+circuitreel serve runs/demo-seed0 --port 8040      # http://localhost:8040/  (also /replay, /run.json, /stats.json)
 
 # re-render a record (or one written by another trainer)
 circuitreel validate runs/demo-seed0/run.json
@@ -60,6 +60,7 @@ The dashboard is for watching learning, not exploring it, so it has **no inputs 
 * **Latest values:** held-out accuracy against chance, training loss, probe prompts predicted correctly, and mean P(expected token), each with a sparkline.
 * **Learning curves:** the held-out metric and mean probe probability on one 0–1 axis, with a dashed line at chance. Training loss is a separate chart.
 * **Head importance, mean ablation and zero ablation:** two heatmaps with one row per head and one column per recorded step. Each cell is the mean measured Δ log P(target) when that head alone is replaced by its mean output, or by zero. The two share a colour scale.
+* **Only effects that pass the verdict are coloured.** Every intervention panel (heads, layers, patching, base model) colours a cell only when `circuitreel stats` says `detected`: the 95% interval over the probe prompts excludes 0 and the effect is at least 0.1 in the panel's units. Other cells are drawn neutral, and hovering shows the verdict and interval. Exported pages embed the verdicts; `circuitreel serve` recomputes them when `run.json` changes (`/stats.json`). They describe one run: other seeds or a control run can differ.
 * **Patched from the corrupted prompt** (when the run has corrupted twins): the same heads × steps layout, with the head's output replaced by its output on a twin prompt that differs only in the answer. It removes only what distinguishes the two prompts.
 * **What fine-tuning changed** (when the run has a base model): per head and per layer, the effect of putting the base model's output back.
 * **Direct effect, and measured minus direct** (when the run has a readout): what each head writes straight to the answer, and how far the measured ablation departs from it. The gap shows heads that work through later layers and heads whose loss later layers make up for.
