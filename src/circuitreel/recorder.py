@@ -1,0 +1,271 @@
+"""Recorder: probes a model at sampled optimiser steps. Model-agnostic apart from
+the ``AttentionTap`` capture points and a ``forward_fn`` that returns logits."""
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+import time
+import uuid
+from collections import defaultdict
+from pathlib import Path
+from typing import Callable, Iterable, Optional, Sequence
+
+import torch
+from torch import nn
+
+from . import format as fmt
+from .tap import AttentionTap, _ProbeState, find_taps
+
+
+def _default_forward(model, ids):
+    out = model(ids)
+    if isinstance(out, (tuple, list)):
+        out = out[0]
+    if hasattr(out, "logits"):
+        out = out.logits
+    return out
+
+
+def _sig(x: float) -> float:
+    return float(f"{x:.6g}")
+
+
+class Recorder:
+    """
+    Parameters
+    ----------
+    model : the nn.Module being trained (must contain AttentionTap modules).
+    prompts : list of token-id sequences (fixed probe prompts).
+    targets : expected next-token id for each prompt.
+    every : probe every ``every`` optimiser steps (step 0 is always probed).
+    heads : iterable of (layer, head) pairs, or "all".
+    vocab : list mapping id -> display string (used for the replay).
+    run_info : free-form identity: name, seed, model config, notes...
+    forward_fn : f(model, ids[B,T]) -> logits[B,T,V]. Default handles tensors,
+        tuples and objects with ``.logits``.
+    capture_initial : probe immediately (this is step 0, before any update).
+    eval_fn : optional f(model) -> {name: float}. Called at every sampled step inside
+        the same isolated probe context (eval mode, no_grad, forked RNG), e.g. to
+        measure held-out accuracy over training without perturbing it.
+    live_path : if set, the run record is rewritten atomically after probes (at most
+        once per ``live_every_s`` seconds) so ``circuitreel serve`` can follow training.
+    total_steps : optional planned number of optimiser steps (shown as progress).
+    """
+
+    def __init__(self, model: nn.Module, prompts: Sequence[Sequence[int]],
+                 targets: Sequence[int], every: int, heads="all",
+                 vocab: Optional[Sequence[str]] = None, run_info: Optional[dict] = None,
+                 prompt_labels: Optional[Sequence[str]] = None,
+                 forward_fn: Callable = _default_forward, extra_steps: Iterable[int] = (),
+                 capture_initial: bool = True, check_reconstruction: bool = True,
+                 eval_fn: Optional[Callable] = None, live_path=None,
+                 total_steps: Optional[int] = None, live_every_s: float = 1.0):
+        if len(prompts) != len(targets):
+            raise ValueError("prompts and targets must have the same length")
+        if every < 1:
+            raise ValueError("every must be >= 1")
+        self.model = model
+        self.taps: dict[int, AttentionTap] = find_taps(model)
+        if heads == "all":
+            heads = [(l, h) for l in sorted(self.taps) for h in range(self.taps[l].n_heads)]
+        self.heads = [(int(l), int(h)) for l, h in heads]
+        for l, h in self.heads:
+            if l not in self.taps or not 0 <= h < self.taps[l].n_heads:
+                raise ValueError(f"head (layer={l}, head={h}) does not exist in model taps")
+        self.prompts = [[int(t) for t in p] for p in prompts]
+        self.targets = [int(t) for t in targets]
+        self.vocab = list(vocab) if vocab is not None else None
+        self.prompt_labels = list(prompt_labels) if prompt_labels else None
+        self.every = int(every)
+        self.extra_steps = {int(s) for s in extra_steps}
+        self.run_info = dict(run_info or {})
+        self.forward_fn = forward_fn
+        self.check_reconstruction = check_reconstruction
+        self.observations: dict[int, list] = {}
+        self.train_loss: dict[int, Optional[float]] = {}
+        self.scalars: dict[int, dict] = {}
+        self.eval_fn = eval_fn
+        self.live_path = Path(live_path) if live_path else None
+        self.total_steps = int(total_steps) if total_steps else None
+        self.live_every_s = float(live_every_s)
+        self._last_live = 0.0
+        self._created = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
+        self.run_info.setdefault("id", uuid.uuid4().hex[:12])
+        # group equal-length prompts -> no padding needed; final real query = T-1
+        groups = defaultdict(list)
+        for i, p in enumerate(self.prompts):
+            if not p:
+                raise ValueError(f"prompt {i} is empty")
+            groups[len(p)].append(i)
+        self._groups = dict(groups)
+        if capture_initial:
+            self.probe(0)
+            self._write_live()
+
+    # ------------------------------------------------------------------ public
+    def after_step(self, step: int, loss=None) -> bool:
+        """Call once after ``optimizer.step()``; ``step`` = optimiser steps taken so far.
+        Probes only on sampled steps. ``loss`` (tensor or float) is read only then."""
+        step = int(step)
+        if step % self.every != 0 and step not in self.extra_steps:
+            return False
+        if step in self.observations:
+            return False
+        self.probe(step)
+        if loss is not None:
+            self.train_loss[step] = _sig(float(loss.detach().item() if torch.is_tensor(loss) else loss))
+            self.scalars.setdefault(step, {})["train_loss"] = self.train_loss[step]
+        self._write_live()
+        return True
+
+    def export(self, json_path, html: Optional[str] = None, metrics: Optional[dict] = None,
+               dashboard: Optional[str] = None) -> dict:
+        """Write the final versioned run record (validated); optionally the read-only
+        monitoring dashboard and/or the interactive replay as single HTML files."""
+        run = self.to_dict(metrics=metrics, state="finished")
+        fmt.validate_run(run)
+        _atomic_write(Path(json_path), json.dumps(run, separators=(",", ":")))
+        if self.live_path and self.live_path.resolve() != Path(json_path).resolve():
+            _atomic_write(self.live_path, json.dumps(run, separators=(",", ":")))
+        from .export import write_dashboard, write_html
+        if dashboard:
+            write_dashboard(run, dashboard)
+        if html:
+            write_html(run, html)
+        return run
+
+    def _write_live(self) -> None:
+        # throttled: rewriting a ~1 MB record after every probe would dominate probe cost
+        if self.live_path is None or time.monotonic() - self._last_live < self.live_every_s:
+            return
+        self._last_live = time.monotonic()
+        run = self.to_dict(state="running")
+        fmt.validate_run(run)
+        _atomic_write(self.live_path, json.dumps(run, separators=(",", ":")))
+
+    # ------------------------------------------------------------------ probing
+    @torch.no_grad()
+    def probe(self, step: int) -> None:
+        model = self.model
+        was_training = model.training
+        device = next(model.parameters()).device
+        rng_devices = [device] if device.type == "cuda" else []
+        per_prompt = [dict() for _ in self.prompts]
+        try:
+            with torch.random.fork_rng(devices=rng_devices):
+                model.eval()
+                for length, idxs in self._groups.items():
+                    ids = torch.tensor([self.prompts[i] for i in idxs], device=device)
+                    tgt = torch.tensor([self.targets[i] for i in idxs], device=device)
+                    # baseline + attention capture
+                    states = self._arm(capture=True)
+                    probs = self._final_probs(ids)
+                    p_t = probs.gather(1, tgt[:, None])[:, 0].cpu()
+                    p_top, top = probs.max(dim=1)
+                    for j, i in enumerate(idxs):
+                        o = per_prompt[i]
+                        o["baseline"] = {"p_target": _sig(p_t[j].item()),
+                                         "top_id": int(top[j].item()),
+                                         "p_top": _sig(p_top[j].item())}
+                        o["attention"] = {}
+                        for (l, h) in self.heads:
+                            row = states[l].captured[h][j]
+                            o["attention"][fmt.head_id(l, h)] = {
+                                "query_position": length - 1,
+                                "weights": [_sig(w) for w in row.tolist()]}
+                        o["ablated"] = {}
+                    self._disarm()
+                    # one independent intervention per selected head, same weights
+                    for (l, h) in self.heads:
+                        self._arm(capture=False, ablate=(l, h))
+                        p_abl = self._final_probs(ids).gather(1, tgt[:, None])[:, 0].cpu()
+                        self._disarm()
+                        for j, i in enumerate(idxs):
+                            per_prompt[i]["ablated"][fmt.head_id(l, h)] = _sig(p_abl[j].item())
+                if self.eval_fn is not None:
+                    vals = self.eval_fn(model) or {}
+                    model.eval()          # in case eval_fn toggled the mode
+                    self.scalars.setdefault(step, {}).update(
+                        {str(k): (None if v is None else _sig(float(v))) for k, v in vals.items()})
+        finally:
+            self._disarm()
+            model.train(was_training)
+        self.observations[step] = per_prompt
+
+    def _final_probs(self, ids):
+        logits = self.forward_fn(self.model, ids)
+        return torch.softmax(logits[:, -1, :].float(), dim=-1)
+
+    def _arm(self, capture: bool, ablate=None) -> dict:
+        states = {}
+        for l, tap in self.taps.items():
+            cap = [h for (ll, h) in self.heads if ll == l] if capture else []
+            abl = ablate[1] if ablate is not None and ablate[0] == l else None
+            st = _ProbeState(capture_heads=cap, ablate_head=abl)
+            if not self.check_reconstruction:
+                st.check_tol = float("inf")
+            tap._probe = st
+            states[l] = st
+        return states
+
+    def _disarm(self) -> None:
+        for tap in self.taps.values():
+            tap._probe = None
+
+    # ------------------------------------------------------------------ export
+    def _display(self, tid: int) -> str:
+        return self.vocab[tid] if self.vocab and 0 <= tid < len(self.vocab) else str(tid)
+
+    def to_dict(self, metrics: Optional[dict] = None, state: str = "finished") -> dict:
+        steps = sorted(self.observations)
+        prompts = []
+        for i, (p, t) in enumerate(zip(self.prompts, self.targets)):
+            entry = {"id": f"p{i}", "token_ids": p, "tokens": [self._display(x) for x in p],
+                     "target_id": t, "target": self._display(t), "query_position": len(p) - 1}
+            if self.prompt_labels:
+                entry["label"] = self.prompt_labels[i]
+            prompts.append(entry)
+        observations = []
+        for s in steps:
+            for i, o in enumerate(self.observations[s]):
+                observations.append({"step": s, "prompt": f"p{i}", **o})
+        info = dict(self.run_info)
+        info.setdefault("created_utc", self._created)
+        info.setdefault("torch_version", torch.__version__)
+        info.setdefault("device", str(next(self.model.parameters()).device))
+        return {
+            "format": fmt.FORMAT_NAME,
+            "version": fmt.FORMAT_VERSION,
+            "run": info,
+            "vocab": self.vocab,
+            "probe": {
+                "interval": self.every,
+                "extra_steps": sorted(self.extra_steps),
+                "step_semantics": "number of optimiser updates applied before the probe (0 = initial weights)",
+                "mode": "model.eval(), torch.no_grad(), RNG state forked and restored",
+                "batching": "prompts grouped by equal length; no padding; query = final position",
+                "attention_method": "reconstructed_from_qk",
+                "attention_definition": "softmax(q_t . k_j * scale) over keys j <= t (causal), "
+                                        "using the exact q, k, scale passed to AttentionTap; "
+                                        "checked against the model's head output via row @ v",
+                "heads": [{"id": fmt.head_id(l, h), "layer": l, "head": h} for l, h in self.heads],
+            },
+            "intervention": dict(fmt.INTERVENTION),
+            "prompts": prompts,
+            "steps": steps,
+            "observations": observations,
+            "train_loss": [{"step": s, "loss": self.train_loss.get(s)} for s in steps],
+            "scalars": [{"step": s, **self.scalars[s]} for s in steps if s in self.scalars],
+            "status": {"state": state, "last_step": steps[-1] if steps else None,
+                       "total_steps": self.total_steps,
+                       "updated_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")},
+            "metrics": metrics or {},
+        }
+
+
+def _atomic_write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)          # readers never see a half-written file

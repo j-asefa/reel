@@ -1,0 +1,170 @@
+# circuitreel
+
+circuitreel is a local-first debugger for small PyTorch transformers. You attach a recorder to your training loop and train on a laptop. While it trains you can **watch a live, read-only dashboard**. When it finishes you get **one HTML file** that anyone can open offline to see how the model learned:
+
+* how the probability of the expected next token changed across optimiser steps;
+* which earlier tokens the final query attended to, per layer and head, at each recorded step;
+* what that probability was, at every recorded step, when one head's output was zeroed. This is a **measured** counterfactual, not an estimate.
+
+Delivered examples:
+* [`replays/assoc_recall_dashboard.html`](replays/assoc_recall_dashboard.html): the **monitoring dashboard**. It has no controls; every prompt, head and recorded step is visible at once.
+* [`replays/assoc_recall_demo.html`](replays/assoc_recall_demo.html): the interactive replay, for drilling into a single step, prompt and head.
+
+Both open directly from disk; they need no server and no network.
+
+## Install
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install --index-url https://download.pytorch.org/whl/cpu torch   # or your usual torch install
+pip install -e .                 # the recorder + exporter (depends only on torch)
+pip install -e '.[test]'         # optional: pytest + playwright for the tests
+python -m playwright install chromium-headless-shell                 # optional: browser test
+```
+
+## Run the example
+
+```bash
+# smoke test: about 5 s including start-up; checks the plumbing, not learning
+python examples/assoc_recall/train.py --config smoke
+# full demo: 1500 steps on CPU; about 32 s of training measured on one thread of an AMD EPYC VM
+python examples/assoc_recall/train.py --config demo --seed 0
+#   -> runs/demo-seed0/run.json        (portable record; rewritten during training)
+#   -> runs/demo-seed0/dashboard.html  (read-only monitor)
+#   -> runs/demo-seed0/replay.html     (interactive replay)
+
+# watch a run live, in a second terminal, before or while it trains
+circuitreel serve runs/demo-seed0 --port 8040      # http://localhost:8040/  (also /replay, /run.json)
+
+# re-render a record (or one written by another trainer)
+circuitreel validate runs/demo-seed0/run.json
+circuitreel export   runs/demo-seed0/run.json -o dashboard.html
+circuitreel export   runs/demo-seed0/run.json -o replay.html --replay
+```
+
+## Monitoring dashboard
+
+The dashboard is for watching learning, not exploring it, so it has **no inputs at all**: no sliders, selectors or toggles. Hovering shows exact values. It shows:
+
+* **Status:** training or finished, progress (step N of total), and how long ago the record was last updated.
+* **Latest values:** held-out accuracy against chance, training loss, probe prompts predicted correctly, and mean P(expected token), each with a sparkline.
+* **Learning curves:** the held-out metric and mean probe probability on one 0–1 axis, with a dashed line at chance. Training loss is a separate chart.
+* **Head importance over training:** a heatmap with one row per head and one column per recorded step. Each cell is the mean measured Δ P(target) when that head alone is zeroed.
+* **Attention on the answer over training:** the same heads × steps layout. Each cell is the attention mass from the final query onto earlier positions that hold the target token. It is labelled as correlational.
+* **P(expected token) per probe prompt**, as small multiples.
+* **Attention at the latest step:** for every prompt, a heads × tokens grid with positions shown.
+
+`circuitreel serve` re-reads `run.json` on each request, and the page polls it every 2 s until the run finishes. The recorder rewrites the file atomically, at most once per second (`live_every_s`). On an exe.dev VM, port 8040 is reachable at `https://<vm>.exe.xyz:8040/` by users with access to the VM.
+
+`--threads` defaults to 1. With a model this small, more CPU threads made training *slower* on the test machine.
+
+## The whole integration
+
+The model author adds **one line to each attention module**, at the point where per-head outputs exist and the output projection has not yet been applied:
+
+```python
+from circuitreel import AttentionTap
+
+class SelfAttention(nn.Module):
+    def __init__(self, cfg, layer):
+        ...
+        self.tap = AttentionTap(layer, cfg.n_heads)          # holds no parameters
+
+    def forward(self, x):
+        ...
+        y = F.scaled_dot_product_attention(q, k, v, is_causal=True)   # (B, H, T, Dh)
+        y = self.tap(y, q, k, v)              # capture + ablation point (pass scale=... if non-default)
+        y = y.transpose(1, 2).reshape(B, T, C)
+        return self.out_proj(y)
+```
+
+The training loop needs three additions:
+
+```python
+from circuitreel import Recorder
+
+rec = Recorder(model, prompts=probe_ids, targets=probe_targets,      # 1. setup (also records step 0)
+               every=10, heads="all", vocab=itos, run_info={"name": "my-run", "seed": seed})
+for step in range(1, n_steps + 1):
+    loss = ...; opt.zero_grad(); loss.backward(); opt.step()
+    rec.after_step(step, loss=loss)                                  # 2. after each optimiser step
+rec.export("run.json", dashboard="dashboard.html", html="replay.html", metrics={...})   # 3. export
+```
+
+There are three optional extras:
+* `live_path="run.json"` makes the record follow training so `circuitreel serve` can show it live.
+* `total_steps=n_steps` shows progress.
+* `eval_fn=lambda m: {"heldout_accuracy": ...}` records any scalars at every sampled step. The hook runs inside the same isolated probe (eval mode, `no_grad`, forked RNG), so it cannot change the training trajectory, even if it switches the model to train mode or draws random numbers. A test covers this.
+
+[`examples/minimal_integration.py`](examples/minimal_integration.py) shows the same thing end to end for a different model that writes its own softmax attention. It does not import the demo.
+
+### What the recorder does at a sampled step
+
+1. It saves `model.training`, switches to `eval()` and disables gradients. It also forks the CPU RNG (and the CUDA RNG when the model is on CUDA) so the training RNG stream is untouched.
+2. It groups the probe prompts by length, so no padding is needed and the query is always the final real token. For each group it runs **one baseline pass**. That pass records P(target) from the final logits, plus the attention row of the final query for every selected head.
+3. For each selected head it runs **one more pass** with only that head's output zeroed at every position, immediately before the output projection, and records P(target). Every pass uses the same unchanged weights.
+4. In a `finally` block it removes every tap override and restores the train/eval mode. Parameters, `.grad` buffers and optimiser state are never written. The tests check this, including when an exception is raised mid-probe.
+
+**How attention is obtained.** The row is *reconstructed* from the exact `q`, `k` and `scale` the model passed to the tap: `softmax(q_t·k_j·scale)` over `j ≤ t`. This lets models that use fused `scaled_dot_product_attention` keep doing so; no dense attention matrix is ever built on training batches. When the tap is not armed it costs one attribute check. If you pass `v`, the tap checks that `row @ v` reproduces the model's real head output and raises if it doesn't. A wrong `scale`, a different mask or the wrong tensors therefore fail loudly instead of silently producing a plausible picture.
+
+**Scope (MVP).** Eager-mode, decoder-only, causal multi-head self-attention. Tested on CPU. CUDA uses the same operations and forks the CUDA RNG, but **it has not been tested here** because no GPU was available. Not supported: padded probe batches (prompts are grouped by length instead), extra attention masks or biases (ALiBi, sliding windows), grouped-query attention, attention dropout during probing (probing runs in eval mode), distributed training, and arbitrary Hugging Face models without adding a tap.
+
+**Why not `torch-module-monitor`?** I read `tml-tuebingen/torch-module-monitor`. Its `monitor_scaled_dot_product_attention` sees Q/K/V and per-head outputs, but its storage `flatten()`s each logged tensor and aggregates with a mean. That throws away exactly the token-level structure this tool needs. It also has no intervention mechanism, and it applies attention dropout with `train=True` when it recomputes weights. A 30-line explicit tap that both captures and ablates at one known site turned out to be simpler and easier to check.
+
+## The demo: associative recall
+
+Each sequence is `k1 v1 k2 v2 … kn vn kq` with `n ∈ {2,3,4}`. Keys are distinct letters `A–H`, labels are distinct digits `0–9`, both randomly assigned, and `kq` is one of the keys chosen at random. The model must output the label that followed `kq` earlier. Because pairs and query positions are random, neither memorising `A → 7` nor copying a fixed position works. Loss is computed only on the answer.
+
+* Held-out set: 3,000 sequences (1,000 per `n`) drawn from a separate seed. Together with the probe prompts they are **rejected from the training stream**.
+* Probe prompts: `A 7 B 3 A` plus 5 seeded random prompts covering n=2..4.
+* Model: 2-layer pre-LN causal transformer, 4 heads per layer, d_model=64, vocab 18, AdamW at 1e-3, batch 128.
+* Two chance baselines are reported: guessing a uniform label (10%), and copying a random label from the context (1/n, which is 36.1% averaged over the held-out mix). The second is the relevant one.
+
+### Measured results (seed 0, the delivered replay)
+
+| | value |
+|---|---|
+| training time, 1500 steps incl. probing | **39.1 s measured** (probing 8.2 s of it, including a 600-sequence held-out evaluation at each of the 151 recorded steps and live record writes). Without the evaluation hook, probing was 2.75 s of 31.9 s. 1 torch thread on an 8-vCPU AMD EPYC 9554P KVM guest, torch 2.15.0+cpu, Python 3.12, shared with other workloads |
+| recorded | 151 steps (0, 10, …, 1500) × 6 prompts × 8 heads |
+| held-out accuracy | **100.0%** for each of n=2, 3 and 4 (3,000 sequences). Chance: 10% uniform, 36.1% random context label |
+| probe prompts at step 1500 | all 6 predicted correctly, P(target) between 0.9993 and 0.9995 |
+| other seeds (not recorded, same config) | seed 1: 100.0%, seed 2: 100.0% held-out |
+
+What the dashboard and replay show, all read from the record:
+* Held-out accuracy (600-sequence subset) goes from 3.2% at step 0 to 36% at step 40, then **stays between 34% and 40% from step 40 to step 170**. That matches the 36.1% chance of copying a random label from the context. It then climbs from step 180 (45.8%) to 99.8% at step 230 and 100% from step 240. The model appears to first learn "answer with some label from the prompt" and only later "answer with the right one".
+* Adding the evaluation hook and live writes left every recorded observation and loss **identical** to the earlier run without them.
+* For `A 7 B 3 A`, P(7) rises from 0.082 at step 0 to 0.58 at step 150, dips to 0.46 at step 200 and reaches 0.98 at step 250.
+* At **step 150**, disabling **L1H3** dropped P(7) from **0.581 to 0.278** (Δ −0.303). Disabling L0H1 at the same step *raised* it to 0.944 (Δ +0.363).
+* By **step 1500** no single-head ablation moves P(7) on this prompt by more than 0.0022. All four layer-1 heads put 0.92–0.98 of their attention on position 1 (the `7`). This fits several heads sharing the work, but it was **not tested**: v1 records only single-head ablations, never joint ones. Across all 6 prompts at step 1500, the largest single-head effect is 0.091 (L0H2 on `G 8 B 4 C 0 C`, 0.999 → 0.908).
+* Six probe prompts illustrate the result; they are not evidence for it. The held-out numbers are the evidence.
+
+## Run format
+
+The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned JSON (`circuitreel.run` v1) that another trainer can emit and another dashboard can read. Missing observations are `null`, which is distinct from a measured `0.0`. Shapes and identifiers are validated on export.
+
+## Tests
+
+```bash
+pytest -q                                                    # 24 tests, about 1-2 min on the test VM
+CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
+```
+
+* `test_exported_attention_row_matches_explicit_reference`: compares exported rows with a hand-written, loop-based masked softmax computed from independently hooked q/k, and with the model's own materialised probabilities. Checks token order, length and normalisation.
+* `test_attention_row_masks_future_positions`: every query position; future keys are exactly 0.
+* `test_ablated_probability_matches_direct_reference_and_baseline_returns`: compares against an independent `forward_pre_hook` that zeroes the head's slice of the output-projection input, and checks that logits after probing are bit-identical to logits before.
+* `test_probing_does_not_change_training_trajectory`: two 12-step runs with dropout 0.2 and identical data. One probes at every step, and also between `backward()` and `step()`, where it asserts `.grad` is unchanged. Weights and Adam state must be **bit-identical**.
+* `test_cleanup_on_exception`: a failure injected during an ablation pass. Taps must be disarmed, train mode and RNG restored, and parameters unchanged.
+* `test_tap_fast_path_and_reconstruction_guard`: a deliberately wrong `scale` is caught.
+* `test_format.py`: the validator rejects 10 kinds of malformed record; `null` ≠ 0; the HTML is self-contained and safe against `</script>` in token strings.
+* `test_dashboard_browser.py`: the static dashboard has **zero** input elements, its KPIs, per-prompt probabilities and heatmap cells match the record, and it makes no network requests. A live test serves a run over HTTP while the recorder advances it, and checks that the open page follows it from "step 0 of 4" to "finished" without a reload.
+* `test_viewer_browser.py`: headless Chromium opens the replay via `file://`. It scrubs, switches prompt and head, toggles ablation, presses the keyboard, clicks the chart and reloads, and compares every displayed number with the record. It also asserts there are no console errors and no non-`file://` requests.
+
+## Layout
+
+```
+src/circuitreel/   tap.py (model-side), recorder.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
+examples/          assoc_recall/{task,model,train}.py, minimal_integration.py
+tests/             tiny_model.py (independent model) + tests
+replays/           assoc_recall_demo.html (+ .run.json, training log)
+docs/FORMAT.md
+```

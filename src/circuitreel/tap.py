@@ -1,0 +1,110 @@
+"""The model-side capture point.
+
+A model author places one ``AttentionTap`` inside each attention module, at the
+point where per-head outputs exist but have not yet been merged and passed
+through the output projection::
+
+    y = F.scaled_dot_product_attention(q, k, v, is_causal=True)  # (B, H, T, Dh)
+    y = self.tap(y, q, k, v)                                      # <- capture/ablation point
+    y = y.transpose(1, 2).reshape(B, T, C)
+    return self.out_proj(y)
+
+When no recorder is probing, ``tap`` returns ``y`` unchanged after one attribute
+check: no attention matrix is built on ordinary training batches.
+
+During a probe pass the tap:
+
+* reconstructs the attention row of the final query position for each selected
+  head from the exact ``q``, ``k`` and ``scale`` that the model used, with the
+  causal mask applied (keys ``0..t`` are eligible for query ``t``);
+* optionally checks that ``row @ v`` reproduces the model's own head output at
+  that position (guards against passing the wrong ``scale`` / mask / tensors);
+* during an intervention pass, returns ``y`` with one head's output set to zero
+  at every position, so the output projection sees nothing from that head.
+"""
+from __future__ import annotations
+
+import math
+from typing import Optional
+
+import torch
+from torch import nn
+
+
+def attention_row(q: torch.Tensor, k: torch.Tensor, query_pos: int,
+                  scale: Optional[float] = None, causal: bool = True) -> torch.Tensor:
+    """Attention probabilities of query ``query_pos`` over keys.
+
+    q, k: (B, H, T, Dh). Returns (B, H, T) with zeros at causally masked keys
+    (positions > query_pos). Computed in float32 for stability.
+    """
+    T = k.shape[-2]
+    if scale is None:
+        scale = 1.0 / math.sqrt(q.shape[-1])
+    qt = q[..., query_pos, :].float()                       # (B, H, Dh)
+    scores = torch.einsum("bhd,bhkd->bhk", qt, k.float()) * scale
+    if causal:
+        future = torch.arange(T, device=k.device) > query_pos
+        scores = scores.masked_fill(future, float("-inf"))
+    return torch.softmax(scores, dim=-1)
+
+
+class _ProbeState:
+    """Per-pass instructions set by the Recorder; never present during training."""
+    __slots__ = ("capture_heads", "ablate_head", "captured", "check_tol")
+
+    def __init__(self, capture_heads=(), ablate_head=None, check_tol=1e-4):
+        self.capture_heads = tuple(capture_heads)
+        self.ablate_head = ablate_head
+        self.captured = {}          # head -> (B, T) attention row of final query
+        self.check_tol = check_tol
+
+
+class AttentionTap(nn.Module):
+    """Capture/ablation point for one attention layer. Holds no parameters."""
+
+    def __init__(self, layer: int, n_heads: int):
+        super().__init__()
+        self.layer = int(layer)
+        self.n_heads = int(n_heads)
+        self._probe: Optional[_ProbeState] = None
+
+    def forward(self, head_out: torch.Tensor, q: torch.Tensor, k: torch.Tensor,
+                v: Optional[torch.Tensor] = None, *, scale: Optional[float] = None,
+                is_causal: bool = True) -> torch.Tensor:
+        probe = self._probe
+        if probe is None:                       # ordinary training / inference path
+            return head_out
+        if head_out.dim() != 4 or head_out.shape[1] != self.n_heads:
+            raise ValueError(f"AttentionTap(layer={self.layer}) expects head_out shaped "
+                             f"(B, {self.n_heads}, T, Dh); got {tuple(head_out.shape)}")
+        t = head_out.shape[2] - 1               # final real query (prompts are length-grouped)
+        if probe.capture_heads:
+            row = attention_row(q, k, t, scale=scale, causal=is_causal)   # (B, H, T)
+            if v is not None:
+                recon = torch.einsum("bhk,bhkd->bhd", row, v.float())
+                err = (recon - head_out[:, :, t].float()).abs().max().item()
+                if err > probe.check_tol:
+                    raise RuntimeError(
+                        f"AttentionTap(layer={self.layer}): reconstructed attention row does not "
+                        f"reproduce the model's head output (max err {err:.2e}). Pass the same q, k, "
+                        f"v, scale and causal flag the attention actually used.")
+            for h in probe.capture_heads:
+                probe.captured[h] = row[:, h].detach().cpu()
+        if probe.ablate_head is not None:
+            keep = torch.ones(self.n_heads, 1, 1, dtype=head_out.dtype, device=head_out.device)
+            keep[probe.ablate_head] = 0
+            head_out = head_out * keep          # zero one head, all positions, before W_O
+        return head_out
+
+
+def find_taps(model: nn.Module) -> dict:
+    taps = {}
+    for m in model.modules():
+        if isinstance(m, AttentionTap):
+            if m.layer in taps:
+                raise ValueError(f"two AttentionTaps share layer index {m.layer}")
+            taps[m.layer] = m
+    if not taps:
+        raise ValueError("model contains no AttentionTap; add one inside each attention module")
+    return taps

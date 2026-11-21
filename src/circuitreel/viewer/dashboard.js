@@ -1,0 +1,266 @@
+(function () {
+"use strict";
+// Read-only training monitor. No controls: everything is shown at once.
+// Embedded data renders offline; when served live (data-live="1") it re-reads run.json.
+const $ = (id) => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+const LIVE = document.body.dataset.live === "1";
+let RUN = JSON.parse($("run-data").textContent);
+
+const isNum = (x) => typeof x === "number" && isFinite(x);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmtStep = (s) => Number(s).toLocaleString("en-US");
+const fmtP = (x) => !isNum(x) ? "—" : (x >= 0.001 || x === 0 ? x.toFixed(3) : x.toExponential(1));
+const fmtD = (x) => !isNum(x) ? "—" : (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(3);
+const pct = (x) => !isNum(x) ? "—" : (100 * x).toFixed(1) + "%";
+const mean = (xs) => { const v = xs.filter(isNum); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const tok = (p, i) => `${esc(p.tokens[i])}<sub>${i}</sub>`;
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const tip = $("tooltip");
+function showTip(html, x, y) {
+  tip.innerHTML = html; tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.min(x + 14, innerWidth - r.width - 8) + "px";
+  tip.style.top = Math.max(8, y - r.height - 10) + "px";
+}
+const hideTip = () => { tip.hidden = true; };
+function hover(node, html) { node.addEventListener("pointermove", (e) => showTip(html(), e.clientX, e.clientY)); node.addEventListener("pointerleave", hideTip); }
+const VIR = ["#440154", "#482878", "#3e4a89", "#31688e", "#26828e", "#1f9e89", "#35b779", "#6ece58", "#b5de2b", "#fde725"];
+function viridis(t) {
+  t = Math.max(0, Math.min(1, t)) * (VIR.length - 1);
+  const i = Math.min(VIR.length - 2, Math.floor(t)), f = t - i, ch = (h, k) => parseInt(h.slice(1 + 2 * k, 3 + 2 * k), 16);
+  return "#" + [0, 1, 2].map((k) => Math.round(ch(VIR[i], k) + (ch(VIR[i + 1], k) - ch(VIR[i], k)) * f).toString(16).padStart(2, "0")).join("");
+}
+const diverging = (d, ext) => d === null ? "var(--mid)" :
+  `color-mix(in srgb, ${d < 0 ? "var(--neg)" : "var(--pos)"} ${Math.round(Math.min(1, Math.abs(d) / ext) * 100)}%, var(--mid))`;
+
+// ------------------------------------------------------------ derived series
+function derive(run) {
+  const steps = run.steps, heads = run.probe.heads, prompts = run.prompts;
+  const obs = {};
+  for (const o of run.observations) (obs[o.step] = obs[o.step] || {})[o.prompt] = o;
+  const at = (s, pid) => (obs[s] || {})[pid] || null;
+  const base = (o) => (o && o.baseline && isNum(o.baseline.p_target) ? o.baseline.p_target : null);
+  const scal = {};
+  for (const r of run.scalars || []) scal[r.step] = r;
+  for (const r of run.train_loss || []) if (isNum(r.loss)) (scal[r.step] = scal[r.step] || { step: r.step }).train_loss = scal[r.step].train_loss ?? r.loss;
+  const keys = [...new Set((run.scalars || []).flatMap((r) => Object.keys(r)).filter((k) => k !== "step"))];
+  if (!keys.includes("train_loss") && Object.values(scal).some((r) => isNum(r.train_loss))) keys.push("train_loss");
+  const meanP = steps.map((s) => mean(prompts.map((p) => base(at(s, p.id)))));
+  const correct = steps.map((s) => prompts.filter((p) => { const o = at(s, p.id); return o && o.baseline && o.baseline.top_id === p.target_id; }).length);
+  const importance = {}, answerAttn = {};
+  for (const h of heads) {
+    importance[h.id] = steps.map((s) => mean(prompts.map((p) => { const o = at(s, p.id), b = base(o), a = o && o.ablated ? o.ablated[h.id] : null; return isNum(a) && isNum(b) ? a - b : null; })));
+    answerAttn[h.id] = steps.map((s) => mean(prompts.map((p) => {
+      const o = at(s, p.id), att = o && o.attention && o.attention[h.id];
+      const pos = p.token_ids.map((t, i) => (i < p.query_position && t === p.target_id ? i : -1)).filter((i) => i >= 0);
+      if (!att || !att.weights || !pos.length) return null;
+      return pos.reduce((acc, i) => acc + (isNum(att.weights[i]) ? att.weights[i] : 0), 0);
+    })));
+  }
+  return { steps, heads, prompts, at, base, scal, keys, meanP, correct, importance, answerAttn };
+}
+
+// ------------------------------------------------------------ generic line chart
+function lineChart(box, D, series, opts) {
+  box.innerHTML = "";
+  const W = opts.w || 640, H = opts.h || 240, ml = 46, mr = 12, mt = 10, mb = 34;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": opts.label }, box);
+  const steps = D.steps, x0 = steps[0], x1 = Math.max(steps[steps.length - 1], x0 + 1);
+  const all = series.flatMap((s) => s.values).filter(isNum);
+  let y0 = opts.y0 ?? Math.min(0, ...all), y1 = opts.y1 ?? (all.length ? Math.max(...all) * 1.05 : 1);
+  if (y1 <= y0) y1 = y0 + 1;
+  const X = (s) => ml + (s - x0) / (x1 - x0) * (W - ml - mr), Y = (v) => mt + (1 - (v - y0) / (y1 - y0)) * (H - mt - mb);
+  const ax = el("g", { class: "axis" }, svg);
+  const yt = opts.yticks || [0, .25, .5, .75, 1].map((f) => y0 + f * (y1 - y0));
+  for (const v of yt) {
+    el("line", { x1: ml, x2: W - mr, y1: Y(v), y2: Y(v), class: "gridline" }, ax);
+    el("text", { x: ml - 6, y: Y(v) + 4, "text-anchor": "end" }, ax).textContent = opts.yfmt ? opts.yfmt(v) : v.toFixed(2);
+  }
+  const raw = (x1 - x0) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))), ts = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((t) => t >= raw);
+  for (let t = Math.ceil(x0 / ts) * ts; t <= x1; t += ts) el("text", { x: X(t), y: H - mb + 15, "text-anchor": "middle" }, ax).textContent = fmtStep(t);
+  el("text", { x: (ml + W - mr) / 2, y: H - 4, "text-anchor": "middle" }, ax).textContent = "optimiser step";
+  for (const r of opts.refs || []) {
+    el("line", { x1: ml, x2: W - mr, y1: Y(r.v), y2: Y(r.v), stroke: "var(--text-dim)", "stroke-dasharray": "4 3", "stroke-width": 1 }, svg);
+    el("text", { x: W - mr, y: Y(r.v) - 4, "text-anchor": "end", class: "axis" }, svg).textContent = r.label;
+  }
+  for (const s of series) {
+    let d = "", pen = false;
+    steps.forEach((st, i) => { const v = s.values[i]; if (!isNum(v)) { pen = false; return; } d += (pen ? "L" : "M") + X(st).toFixed(1) + " " + Y(v).toFixed(1); pen = true; });
+    el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "data-series": s.key }, svg);
+    const li = s.values.map(isNum).lastIndexOf(true);
+    if (li >= 0) el("circle", { cx: X(steps[li]), cy: Y(s.values[li]), r: 3.5, fill: s.color }, svg);
+  }
+  const cross = el("line", { y1: mt, y2: H - mb, stroke: "var(--text-dim)", visibility: "hidden", "pointer-events": "none" }, svg);
+  const hit = el("rect", { x: ml, y: mt, width: W - ml - mr, height: H - mt - mb, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (e) => {
+    const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * W, target = x0 + (sx - ml) / (W - ml - mr) * (x1 - x0);
+    let i = 0; steps.forEach((s, j) => { if (Math.abs(s - target) < Math.abs(steps[i] - target)) i = j; });
+    cross.setAttribute("x1", X(steps[i])); cross.setAttribute("x2", X(steps[i])); cross.setAttribute("visibility", "visible");
+    showTip(`<b>step ${fmtStep(steps[i])}</b>` + series.map((s) => `<br>${esc(s.label)}: ${opts.vfmt ? opts.vfmt(s.values[i]) : fmtP(s.values[i])}`).join(""), e.clientX, e.clientY);
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+}
+function spark(values, color) {
+  const v = values.filter(isNum);
+  if (v.length < 2) return "";
+  const lo = Math.min(...v), hi = Math.max(...v), n = values.length;
+  let d = "", pen = false;
+  values.forEach((x, i) => { if (!isNum(x)) { pen = false; return; } d += (pen ? "L" : "M") + (i / (n - 1) * 100).toFixed(2) + " " + (24 - (hi > lo ? (x - lo) / (hi - lo) : .5) * 22).toFixed(2); pen = true; });
+  return `<svg viewBox="0 0 100 26" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+// ------------------------------------------------------------ heatmap (heads × steps)
+function heatmap(box, D, values, color, fmt, label) {
+  box.innerHTML = "";
+  const rows = [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
+  const W = 640, ml = 52, mr = 8, mt = 4, rowH = 22, mb = 34, H = mt + rows.length * rowH + mb;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label }, box);
+  const n = D.steps.length, cw = (W - ml - mr) / Math.max(1, n);
+  rows.forEach((h, r) => {
+    const y = mt + r * rowH;
+    el("text", { x: ml - 8, y: y + rowH / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = `L${h.layer} H${h.head}`;
+    if (r > 0 && rows[r - 1].layer !== h.layer) el("line", { x1: ml, x2: W - mr, y1: y - 0.5, y2: y - 0.5, stroke: "var(--panel)", "stroke-width": 2 }, svg);
+    values[h.id].forEach((v, i) => {
+      const c = el("rect", { x: ml + i * cw, y: y + 1, width: cw + 0.4, height: rowH - 2, fill: color(v), "data-head": h.id, "data-step": D.steps[i] }, svg);
+      hover(c, () => `<b>${h.id}</b> · step ${fmtStep(D.steps[i])}<br>${fmt(v)}`);
+    });
+  });
+  const ax = el("g", { class: "axis" }, svg), x0 = D.steps[0], x1 = D.steps[n - 1];
+  const raw = Math.max(1, (x1 - x0) / 5), mag = Math.pow(10, Math.floor(Math.log10(raw))), ts = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((t) => t >= raw);
+  for (let t = Math.ceil(x0 / ts) * ts; t <= x1; t += ts) {
+    const i = D.steps.reduce((b, s, j) => (Math.abs(s - t) < Math.abs(D.steps[b] - t) ? j : b), 0);
+    el("text", { x: ml + (i + 0.5) * cw, y: H - mb + 15, "text-anchor": "middle" }, ax).textContent = fmtStep(t);
+  }
+  el("text", { x: (ml + W - mr) / 2, y: H - 4, "text-anchor": "middle" }, ax).textContent = "optimiser step (one column per recorded step)";
+}
+
+// ------------------------------------------------------------ render
+function render() {
+  const run = RUN, D = derive(run), st = run.status || {}, last = D.steps.length - 1, s = D.steps[last];
+  const info = run.run || {}, m = run.metrics || {};
+  $("run-chip").textContent = `${info.name || info.id} · seed ${info.seed ?? "?"}`;
+  const live = st.state === "running";
+  $("status-chip").className = "chip status " + (live ? "live" : "done");
+  $("status-chip").textContent = live ? "training" : "finished";
+  const total = st.total_steps || null;
+  $("progress-text").textContent = total ? `step ${fmtStep(s)} of ${fmtStep(total)} (${(100 * s / total).toFixed(0)}%)` : `step ${fmtStep(s)}`;
+  $("progress-fill").style.width = total ? Math.min(100, 100 * s / total) + "%" : "100%";
+  $("sampling-text").textContent = `probed every ${run.probe.interval} optimiser steps · ${D.steps.length} recorded steps · ${D.prompts.length} probe prompts × ${D.heads.length} heads`;
+
+  // KPIs
+  const chance = info.chance || {};
+  const accKey = D.keys.find((k) => /acc/i.test(k));
+  const accSeries = accKey ? D.steps.map((x) => (D.scal[x] || {})[accKey] ?? null) : null;
+  const lossSeries = D.steps.map((x) => (D.scal[x] || {}).train_loss ?? null);
+  const lastNum = (a) => { for (let i = a.length - 1; i >= 0; i--) if (isNum(a[i])) return a[i]; return null; };
+  const kpis = [
+    { k: "optimiser step", v: fmtStep(s), s: live ? "training in progress" : "training finished", id: "kpi-step" },
+    accSeries ? { k: accKey.replace(/_/g, " "), v: pct(lastNum(accSeries)), s: isNum(chance.copy_random_context_label) ? `chance ${pct(chance.copy_random_context_label)} (random context label) · ${pct(chance.uniform_label)} uniform` : "", sp: spark(accSeries, "var(--s3)"), id: "kpi-acc" } : null,
+    { k: "training loss", v: isNum(lastNum(lossSeries)) ? lastNum(lossSeries).toFixed(4) : "—", s: "latest sampled training batch", sp: spark(lossSeries, "var(--s2)"), id: "kpi-loss" },
+    { k: "probe prompts predicted correctly", v: `${D.correct[last]} / ${D.prompts.length}`, s: "baseline top-1 equals the expected token", sp: spark(D.correct, "var(--s1)"), id: "kpi-correct" },
+    { k: "mean P(expected token), probes", v: fmtP(D.meanP[last]), s: `at step ${fmtStep(s)}`, sp: spark(D.meanP, "var(--s1)"), id: "kpi-meanp" },
+  ].filter(Boolean);
+  $("kpis").innerHTML = kpis.map((x) => `<div class="kpi" data-testid="${x.id}"><div class="k">${esc(x.k)}</div><div class="v">${x.v}</div><div class="s">${esc(x.s)}</div>${x.sp || ""}</div>`).join("");
+
+  // learning curves: unit-interval series share one axis
+  const unitKeys = D.keys.filter((k) => k !== "train_loss" && D.steps.every((x) => { const v = (D.scal[x] || {})[k]; return v == null || (v >= 0 && v <= 1); }));
+  const palette = ["var(--s3)", "var(--s2)"];
+  const curves = unitKeys.map((k, i) => ({ key: k, label: k.replace(/_/g, " "), color: palette[i % 2], values: D.steps.map((x) => (D.scal[x] || {})[k] ?? null) }));
+  curves.push({ key: "mean_p_target", label: "mean P(expected token) over probe prompts", color: "var(--s1)", values: D.meanP });
+  const refs = isNum(chance.copy_random_context_label) ? [{ v: chance.copy_random_context_label, label: `chance ${pct(chance.copy_random_context_label)}` }] : [];
+  lineChart($("curves"), D, curves, { y0: 0, y1: 1, refs, label: "Learning curves", vfmt: (v) => fmtP(v) });
+  $("curves-hint").textContent = unitKeys.length ? (info.eval_hook || "metric from the recorder's eval hook") + " · plus probe-prompt probability" : "probe-prompt probability";
+  $("curves-legend").innerHTML = curves.map((c) => `<span><span class="sw" style="background:${c.color}"></span>${esc(c.label)}</span>`).join("") +
+    (refs.length ? `<span><span class="sw dash"></span>chance: copy a random label from the context</span>` : "");
+  const lossVals = lossSeries.filter(isNum);
+  if (lossVals.length) lineChart($("loss"), D, [{ key: "train_loss", label: "training loss", color: "var(--s2)", values: lossSeries }], { y0: 0, label: "Training loss", vfmt: (v) => (isNum(v) ? v.toFixed(4) : "—"), yfmt: (v) => v.toFixed(2) });
+  else $("loss").innerHTML = `<p class="empty">no training loss recorded yet</p>`;
+
+  // heatmaps
+  const ext = Math.max(0.05, ...Object.values(D.importance).flat().filter(isNum).map(Math.abs));
+  heatmap($("importance"), D, D.importance, (v) => diverging(v, ext), (v) => `mean Δ P(target) when disabled: ${fmtD(v)}`, "Head importance over training");
+  $("importance-legend").innerHTML = `<span>helps (disabling lowers P) <span class="ramp" style="background:linear-gradient(90deg, var(--neg), var(--mid), var(--pos))"></span> hurts (disabling raises P)</span><span>scale ±${ext.toFixed(2)}</span><span>single-head ablations only: heads that share work can each look unimportant</span>`;
+  heatmap($("answer-attn"), D, D.answerAttn, (v) => (isNum(v) ? viridis(v) : "var(--mid)"), (v) => `attention on the answer: ${fmtP(v)}`, "Attention on the answer over training");
+  $("answer-legend").innerHTML = `<span>0 <span class="ramp" style="background:linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(viridis).join(",")})"></span> 1</span><span>correlational: attention shows where a head looks, not whether it matters</span>`;
+
+  // per-prompt small multiples
+  const pbox = $("prompts"); pbox.innerHTML = "";
+  for (const p of D.prompts) {
+    const div = document.createElement("div"); div.className = "mult"; div.dataset.testid = "prompt-" + p.id;
+    const vals = D.steps.map((x) => D.base(D.at(x, p.id)));
+    const o = D.at(s, p.id), pred = o && o.baseline ? (run.vocab ? run.vocab[o.baseline.top_id] : o.baseline.top_id) : null;
+    div.innerHTML = `<h3>${p.tokens.map((t, i) => tok(p, i)).join(" ")} → ${esc(p.target)}</h3><div class="sub">P(${esc(p.target)}) now <b data-testid="p-${p.id}">${fmtP(vals[last])}</b> · predicts <b class="mono">${esc(pred ?? "—")}</b></div><div class="chart"></div>`;
+    pbox.appendChild(div);
+    lineChart(div.querySelector(".chart"), D, [{ key: "p", label: `P(${p.target})`, color: "var(--s1)", values: vals }], { w: 320, h: 150, y0: 0, y1: 1, yticks: [0, .5, 1], label: `P(${p.target}) for ${p.tokens.join(" ")}` });
+  }
+
+  // latest attention per prompt: heads × tokens
+  $("latest-hint").innerHTML = `step ${fmtStep(s)} · each grid: rows = heads, columns = prompt tokens with their positions, cell = attention from the final (highlighted) query token`;
+  const lbox = $("latest"); lbox.innerHTML = "";
+  const rows = [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
+  for (const p of D.prompts) {
+    const div = document.createElement("div"); div.className = "mult";
+    div.innerHTML = `<h3>${p.tokens.map((t, i) => tok(p, i)).join(" ")} → ${esc(p.target)}</h3>`;
+    const o = D.at(s, p.id), T = p.query_position + 1, cw = 30, rh = 16, ml = 46, mt = 28;
+    const W = ml + T * cw + 4, H = mt + rows.length * rh + 4;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": `attention for ${p.tokens.join(" ")}` }, div);
+    p.tokens.forEach((t, i) => {
+      const tx = el("text", { x: ml + i * cw + cw / 2, y: 12, "text-anchor": "middle", "font-size": 12, "font-weight": 600, "font-family": "ui-monospace, Menlo, monospace" }, svg);
+      tx.textContent = t; tx.style.fill = i === p.query_position ? "var(--accent)" : "var(--text)";
+      el("text", { x: ml + i * cw + cw / 2, y: 24, "text-anchor": "middle", class: "axis", "font-size": 9 }, svg).textContent = String(i);
+    });
+    rows.forEach((h, r) => {
+      el("text", { x: ml - 6, y: mt + r * rh + rh / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = `L${h.layer}H${h.head}`;
+      const w = o && o.attention && o.attention[h.id] ? o.attention[h.id].weights : null;
+      for (let i = 0; i < T; i++) {
+        const v = w ? w[i] : null;
+        const c = el("rect", { x: ml + i * cw, y: mt + r * rh, width: cw - 1.5, height: rh - 1.5, rx: 1.5, fill: isNum(v) ? viridis(v) : "var(--mid)" }, svg);
+        hover(c, () => `<b>${h.id}</b> · step ${fmtStep(s)}<br>final ${esc(p.tokens[p.query_position])}<sub>${p.query_position}</sub> → ${esc(p.tokens[i])}<sub>${i}</sub>: ${isNum(v) ? v.toFixed(4) : "not recorded"}`);
+      }
+    });
+    lbox.appendChild(div);
+  }
+
+  // footer
+  const iv = run.intervention, pr = run.probe, hw = m.hardware || {};
+  $("meta").innerHTML = `
+    <div><h3>Run</h3><dl><dt>id</dt><dd class="mono">${esc(info.id)}</dd><dt>task</dt><dd>${esc(info.task || "—")}</dd>
+      <dt>model</dt><dd>${esc(info.model ? `${info.model.n_layers} layers × ${info.model.n_heads} heads, d_model ${info.model.d_model}` : "—")}</dd>
+      <dt>started</dt><dd>${esc(info.created_utc || "—")}</dd>
+      ${isNum(m.train_seconds) ? `<dt>training time</dt><dd>${m.train_seconds.toFixed(1)} s measured (${esc(hw.processor || "")}, ${esc(hw.torch_threads ?? "?")} thread)</dd>` : ""}
+      <dt>format</dt><dd class="mono">${esc(run.format)} v${run.version}</dd></dl></div>
+    <div><h3>Recorded intervention</h3><dl><dt>kind</dt><dd class="mono">${esc(iv.kind)}</dd><dt>site</dt><dd>${esc(iv.site)}</dd><dt>scope</dt><dd>${esc(iv.scope)}</dd><dt>measured</dt><dd>${esc(iv.measured)}</dd></dl></div>
+    <div><h3>Probe</h3><dl><dt>interval</dt><dd>every ${pr.interval} optimiser steps</dd><dt>step</dt><dd>${esc(pr.step_semantics)}</dd><dt>mode</dt><dd>${esc(pr.mode)}</dd><dt>attention</dt><dd>${esc(pr.attention_definition)}</dd></dl></div>`;
+  tickUpdated();
+}
+
+function tickUpdated() {
+  const st = RUN.status || {};
+  if (!st.updated_utc) { $("updated-chip").textContent = ""; return; }
+  const age = Math.max(0, Math.round((Date.now() - Date.parse(st.updated_utc)) / 1000));
+  $("updated-chip").textContent = st.state === "running" && LIVE ? `updated ${age < 120 ? age + " s" : Math.round(age / 60) + " min"} ago` : `recorded ${st.updated_utc.replace("T", " ").replace("+00:00", " UTC")}`;
+}
+
+let lastStamp = (RUN.status || {}).updated_utc + "|" + RUN.steps.length;
+async function poll() {
+  try {
+    const r = await fetch("run.json", { cache: "no-store" });
+    if (r.ok) {
+      const next = await r.json(), stamp = (next.status || {}).updated_utc + "|" + next.steps.length;
+      if (stamp !== lastStamp) { RUN = next; lastStamp = stamp; render(); }
+    }
+  } catch (e) { /* server gone: keep the last view */ }
+  if ((RUN.status || {}).state === "running") setTimeout(poll, 2000);
+}
+
+render();
+setInterval(tickUpdated, 1000);
+if (LIVE) setTimeout(poll, 2000);
+window.__circuitreel = { get run() { return RUN; }, derive };
+})();

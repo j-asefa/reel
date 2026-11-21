@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "circuitreel"
+version = "0.1.0"
+description = "Record attention rows and head ablations across training of small PyTorch transformers; export a single-file HTML replay."
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = ["torch>=2.0"]
+
+[project.optional-dependencies]
+test = ["pytest", "playwright"]
+
+[project.scripts]
+circuitreel = "circuitreel.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+circuitreel = ["viewer/*"]
