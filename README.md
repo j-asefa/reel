@@ -212,6 +212,35 @@ Tests (`tests/test_transformer_lens.py`) use TransformerLens itself as the refer
 
 [`examples/tl_recall.py`](examples/tl_recall.py) trains a TL-native 2-layer × 4-head model on the recall task, measured on seed 0 on test-host in 50.6 s. It reaches 100% held-out accuracy, with ≥99% on the monitor subset from step 230. After training, its top-2 answer-attending heads again back each other up: −0.065 nats together against −0.002 summed, with a layer-matched control at −0.005.
 
+### nanoGPT / minGPT: your `model.py`, unmodified
+
+```python
+from model import GPT, GPTConfig                    # karpathy/nanoGPT model.py as you copied it
+from circuitreel.integrations.nanogpt import attach
+model = GPT(GPTConfig(...))
+adapter = attach(model)
+rec = Recorder(model, prompts, targets, every=10, taps=adapter.taps)
+```
+
+nanoGPT's `CausalSelfAttention` computes q, k and v with one fused `c_attn`, then merges heads right before `c_proj`. `attach` adds two hooks per attention module:
+* a forward hook on `c_attn` that keeps q|k|v for the current pass;
+* a pre-hook on `c_proj` that splits its input back into heads, passes it through an `AttentionTap`, and merges it again.
+
+Both act only while a probe is running. Attention modules are found by shape (`c_attn` from n_embd to 3·n_embd, plus `c_proj`, `n_head` and `n_embd`), so the MLP's `c_proj` is never mistaken for attention. Both nanoGPT paths work: fused `scaled_dot_product_attention` and the manual softmax.
+
+Tests (`tests/test_nanogpt.py`) run against an **unmodified copy of upstream `model.py`**, vendored under `tests/third_party/nanogpt/` with its MIT licence:
+* rows are checked against nanoGPT's own probabilities, captured where they enter `attn_dropout`;
+* zero and mean ablation of every head are checked against independent `c_proj` pre-hooks, on both attention paths;
+* logits are bit-identical with the adapter attached but idle, after probing, and after `detach()`;
+* training with 0.2 dropout and nanoGPT's own `configure_optimizers` is bit-identical with and without recording.
+
+[`examples/nanogpt_recall.py`](examples/nanogpt_recall.py) trains nanoGPT on the recall task (`--model-py` points at your file). Measured on seed 0 over 1,500 steps, on test-host:
+
+| init | held-out accuracy (all 3,000) |
+|---|---|
+| nanoGPT's own (normal, std 0.02) | 36.1%, on the copy-a-context-label plateau, like stock-initialised GPT-2 above |
+| std 0.1 (`--init-std`, the example's default) | **99.7%**, with ≥99% on the monitor subset from step 580 |
+
 ### Real pretrained GPT-2 (124M, 12 layers × 12 heads)
 
 ```bash
@@ -308,7 +337,7 @@ The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned 
 ## Tests
 
 ```bash
-pytest -q                                                    # 60 tests, about 3 min on cpu-test-vm (scripts/remote-test.sh) (integration tests skip if a library is absent)
+pytest -q                                                    # 65 tests, about 3 min on cpu-test-vm (scripts/remote-test.sh) (integration tests skip if a library is absent)
 CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
 ```
 
@@ -320,6 +349,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_tap_fast_path_and_reconstruction_guard`: a deliberately wrong `scale` is caught.
 * `test_format.py`: the validator rejects 10 kinds of malformed record; `null` ≠ 0; the HTML is self-contained and safe against `</script>` in token strings.
 * `test_pretrained_gpt2.py`: real GPT-2 weights, covering all 144 rows against HF, ablations against an independent hook, and the published induction heads recovered. Skipped if the weights are not cached.
+* `test_nanogpt.py`: the nanoGPT adapter against an unmodified upstream `model.py`, on both attention paths, plus bit-identical training.
 * `test_transformer_lens.py`: the TransformerLens 4 adapter against TL's own `hook_pattern`, `run_with_hooks` and `run_with_cache`, plus bit-identical training.
 * `test_hf_adapter.py`: the stock-model adapter on GPT-2 and Llama (sdpa and eager bases): transparency, rows against HF `output_attentions`, ablations against an independent pre-hook, bit-identical training, and refusal on a sliding window.
 * `test_integrations.py`: tracker sinks against real W&B (offline), Trackio and TensorBoard, and the HF Trainer and Lightning callbacks with bit-identical weights.
@@ -330,8 +360,8 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 
 ```
 src/circuitreel/   tap.py (model-side), recorder.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
-                   integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py)
-examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py
+                   integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py; nanogpt.py)
+examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py, nanogpt_recall.py
 tests/             tiny_model.py (independent model) + tests
 replays/           assoc_recall_demo.html (+ .run.json, training log)
 docs/FORMAT.md
