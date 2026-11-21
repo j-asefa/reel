@@ -183,3 +183,29 @@ checkpoint).
 
 **What any next bar needs:** either bit-determinism (exact comparison, no false failures) or a
 statistic whose false-failure rate is computed and stated before the run.
+
+## Third run: bars 2 and 3 made exact (owner decision 2026-11-21, fixed before the run)
+
+The owner chose to compare bit-for-bit. Bars 2 and 3 are measured in a deterministic mode, so
+they are exact comparisons with no false failures. Bars 1, 4 and 5, the stop rules and D stay as
+in the original plan, with D in nanochat's normal (non-deterministic) mode.
+
+**Determinism levels.** Each is applied identically to every run, as an experimental control set
+in `crhook.py` (`CR_DETERMINISTIC`); nanochat's files stay unmodified:
+1. `torch.use_deterministic_algorithms(True, warn_only=True)`, `CUBLAS_WORKSPACE_CONFIG=:4096:8`,
+   cuDNN deterministic, and FA3 called with `deterministic=True`.
+2. Level 1, plus nanochat's SDPA path instead of FA3.
+3. Level 2, plus `TORCHDYNAMO_DISABLE=1` (eager; then bar 1 rests on the two earlier runs, where
+   it passed).
+
+**Feasibility, capped at 20 min of GPU time including setup.** At each level in turn, run two
+identical 50-step baselines. The first level whose two runs have identical per-step losses and an
+identical final weight digest is used. If none is bit-identical, stop: report, run nothing else,
+and the owner decides.
+
+**Bars 2 and 3 (exact).** At that level: A1, A2, B, P, each 200 steps. A1 and A2 must be
+bit-identical (otherwise stop). Bar 2 passes if B is bit-identical to A1 (every per-step loss and
+the final weight digest), and bar 3 the same for P.
+
+**Then, only if bars 2 and 3 pass:** D in normal mode, then bars 4 and 5, as originally planned.
+Cap **$8** for this rental.
