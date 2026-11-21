@@ -12,7 +12,13 @@ ABLATION_KINDS = {
     "zero": "the intervened heads' outputs are set to 0 at every position",
     "mean": "the intervened heads' outputs are replaced at every position by their mean over the "
             "reference prompts (all positions), computed with the same weights at the same step",
+    "patch": "the intervened heads' outputs are replaced at every position by the same heads' outputs on "
+             "the prompt's corrupted twin (same length), computed with the same weights at the same step",
+    "base": "the intervened heads' outputs are replaced at every position by the same heads' outputs on "
+            "the same prompt in the base model (inside base_context, e.g. adapters switched off), at the "
+            "same step",
 }
+DIRECT_KINDS = ("zero", "mean")
 
 INTERVENTION_INFO = {
     "site": "per-head attention output (softmax(QK^T)V for that head), immediately before the output projection",
@@ -112,6 +118,15 @@ def validate_run(run: dict) -> dict:
         iv_ids.add(d["id"])
 
     vocab = run.get("vocab")
+    twins = iv.get("corrupted_prompts")
+    if twins is not None:
+        by_id = {p.get("id"): p for p in run["prompts"]}
+        need(isinstance(twins, list) and len(twins) == len(by_id), "interventions.corrupted_prompts: one per prompt")
+        for c in twins:
+            src = by_id.get(c.get("prompt"))
+            need(src is not None, f"corrupted_prompts: unknown prompt {c.get('prompt')!r}")
+            need(isinstance(c.get("token_ids"), list) and len(c["token_ids"]) == len(src.get("token_ids") or []),
+                 f"corrupted_prompts {c['prompt']}: must have the same length as the prompt")
     ts = run.get("token_strings")
     if ts is not None:
         need(isinstance(ts, dict) and all(k.isdigit() and isinstance(v, str) for k, v in ts.items()),
@@ -158,6 +173,14 @@ def validate_run(run: dict) -> dict:
             need(isinstance(val, dict), f"{where} {iid}: effect must be an object or null")
             _finite(val.get("logprob"), f"{where} {iid}.logprob", upper=1e-6)
             _finite(val.get("margin"), f"{where} {iid}.margin")
+        for hid, val in (o.get("direct") or {}).items():
+            need(hid in head_ids, f"{where}: direct: unknown head {hid}")
+            if val is None:
+                continue
+            need(isinstance(val, dict) and all(k in DIRECT_KINDS for k in val),
+                 f"{where} direct {hid}: expected an object keyed by {sorted(DIRECT_KINDS)} or null")
+            for k, v in val.items():
+                _finite(v, f"{where} direct {hid}.{k}")
         for hid, att in (o.get("attention") or {}).items():
             need(hid in head_ids, f"{where}: unknown head {hid}")
             if att is None:

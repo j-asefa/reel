@@ -68,6 +68,18 @@ class Recorder:
     ablations : intervention kinds to record, any of ``"zero"`` (head output set to 0)
         and ``"mean"`` (head output replaced at every position by its mean over the
         reference prompts, computed with the same weights at the same step).
+    corrupted_prompts : one token-id sequence per probe prompt, of the same length: its
+        corrupted twin (e.g. the same prompt with the key fact swapped). Adds the ``"patch"``
+        interventions: a head's output is replaced by its output on the twin, at every
+        position, same weights, same step (activation patching). Unlike zero and mean
+        ablation this removes only what distinguishes the prompt from its twin.
+    base_context : ``f() -> context manager`` inside which the model runs as its base model,
+        e.g. ``model.disable_adapter`` for a PEFT/LoRA model. Adds the ``"base"``
+        interventions: a head's output is replaced by what the same head outputs on the same
+        prompt in the base model, so the effect is what fine-tuning changed about that head.
+        With ``layer_groups`` the layer rows give the same for a whole layer's attention.
+        The recorder checks that the context leaves ``requires_grad`` flags and the
+        train/eval mode as it found them and raises otherwise.
     reference_prompts : token-id sequences for the mean ablation's means (default: the
         probe prompts). Grouped by length like the probes; no padding.
     layer_groups : also intervene on all selected heads of each layer together.
@@ -94,6 +106,10 @@ class Recorder:
         (synchronising CUDA at probe boundaries), stores both as ``probe.cost`` in the
         record and warns once when probing runs above the budget. None disables the
         warning; the cost is still recorded.
+    direct : a ``circuitreel.DirectReadout`` naming the model's output projections, final
+        norm and unembedding. Each probe then also records every head's direct contribution
+        to the logit margin (direct logit attribution), read from the unablated baseline
+        pass: no extra forward passes through the model. See ``circuitreel/direct.py``.
     taps : the capture points, ``{layer: AttentionTap}`` or a list of taps. Default: the
         ``AttentionTap`` submodules found in ``model`` (hand-placed or added by the HF
         adapter). Adapters that cannot add submodules (TransformerLens) pass theirs here.
@@ -116,7 +132,8 @@ class Recorder:
                  layer_groups: bool = True, groups: Optional[dict] = None, answer_group_k: int = 4,
                  taps=None, probes: Optional[int] = None, capture_attention: bool = True,
                  cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
-                 full_steps: Iterable[int] = ()):
+                 full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
+                 base_context: Optional[Callable] = None):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if (every is None) == (probes is None):
@@ -168,8 +185,24 @@ class Recorder:
             raise ValueError("ablation_batch must be >= 1")
         self.ablation_batch = int(ablation_batch)
         self.ablations = tuple(ablations)
-        if not self.ablations or any(k not in fmt.ABLATION_KINDS for k in self.ablations):
-            raise ValueError(f"ablations must be a non-empty subset of {sorted(fmt.ABLATION_KINDS)}")
+        if any(k not in ("zero", "mean") for k in self.ablations):
+            raise ValueError("ablations must be a subset of ['mean', 'zero']; patching is switched on "
+                             "with corrupted_prompts= and base_context=")
+        self.corrupted = None
+        if corrupted_prompts is not None:
+            self.corrupted = [[int(t) for t in p] for p in corrupted_prompts]
+            if len(self.corrupted) != len(self.prompts) or any(len(c) != len(p) for c, p in zip(self.corrupted, self.prompts)):
+                raise ValueError("corrupted_prompts needs one sequence per prompt, each of the same length as its prompt")
+            if any(c == p for c, p in zip(self.corrupted, self.prompts)):
+                raise ValueError("a corrupted prompt is identical to its prompt: patching it in would measure nothing")
+            self.ablations += ("patch",)
+        self.base_context = base_context
+        if base_context is not None:
+            if not callable(base_context):
+                raise ValueError("base_context must be a callable returning a context manager")
+            self.ablations += ("base",)
+        if not self.ablations:
+            raise ValueError("no interventions: pass ablations=, corrupted_prompts= or base_context=")
         self.reference_prompts = [[int(t) for t in p] for p in (reference_prompts or prompts)]
         self._reference_source = "reference_prompts" if reference_prompts else "probe prompts"
         self.layer_groups = bool(layer_groups)
@@ -183,6 +216,11 @@ class Recorder:
             answer_group_k = 0                          # answer groups are chosen by attention
         self.answer_group_k = min(int(answer_group_k), len(self.heads) // 4) if int(answer_group_k) > 0 else 0
         self.cost_budget = None if cost_budget is None else float(cost_budget)
+        self.direct = direct
+        if direct is not None:
+            missing = sorted({l for l, _ in self.heads} - set(direct.out_proj))
+            if missing:
+                raise ValueError(f"direct: no out_proj for recorded layers {missing}")
         if focus_k is not None and int(focus_k) < 1:
             raise ValueError("focus_k must be >= 1 or None")
         self.focus_k = None if focus_k is None or int(focus_k) >= len(self.heads) else int(focus_k)
@@ -388,10 +426,19 @@ class Recorder:
             with torch.random.fork_rng(devices=rng_devices):
                 model.eval()
                 # 1) baseline metrics + attention rows, one pass per prompt length
+                pending = []                            # direct attribution, finished after the means
                 for length, idxs in self._groups.items():
                     ids, tgt = self._batch(idxs, device)
-                    states = self._arm(capture=self.capture_attention)
-                    m = self._final_metrics(ids, tgt)
+                    states = self._arm(capture=self.capture_attention, capture_out=self.direct is not None)
+                    handle = self.direct.watch() if self.direct is not None else None
+                    try:
+                        m = self._final_metrics(ids, tgt)
+                    finally:
+                        if handle is not None:
+                            handle.remove()
+                    if self.direct is not None:
+                        pending.append((idxs, self.direct.take(), {l: st.out for l, st in states.items()},
+                                        tgt, m["runner_id"].to(device), m["margin"]))
                     for j, i in enumerate(idxs):
                         o = per_prompt[i]
                         o["baseline"] = {"p_target": _sig(m["logprob"][j].exp().item()),
@@ -409,6 +456,13 @@ class Recorder:
                 fills = {"zero": None}
                 if "mean" in self.ablations:
                     fills["mean"] = self._head_means(device)
+                for idxs, seen, outs, tgt, runner, margin in pending:
+                    contrib = self.direct.contributions(seen, outs, fills.get("mean"), tgt, runner, margin)
+                    for j, i in enumerate(idxs):
+                        per_prompt[i]["direct"] = {
+                            fmt.head_id(l, h): {k: _sig(v[j, h].item()) for k, v in contrib[l].items()}
+                            for (l, h) in self.heads}
+                del pending
                 # 3) interventions: every batch copy gets exactly one intervention
                 full = not self.focus_k or self._focus_heads is None or step in self.full_steps
                 subset = None if full else set(self._focus_heads)
@@ -416,6 +470,7 @@ class Recorder:
                 for length, idxs in self._groups.items():
                     ids, tgt = self._batch(idxs, device)
                     B = len(idxs)
+                    sources = self._patch_sources(idxs, ids, device)      # kind -> {layer: (B, H, T, Dh)}
                     for kind in self.ablations:
                         for c in range(0, len(targets), self.ablation_batch):
                             chunk = targets[c:c + self.ablation_batch]
@@ -425,8 +480,9 @@ class Recorder:
                                 for l, h in members:
                                     keep = keeps.setdefault(l, torch.ones(n * B, self.taps[l].n_heads))
                                     keep[ci * B:(ci + 1) * B, h] = 0
-                            self._arm(capture=False, ablate_keep=keeps,
-                                      ablate_fill=fills[kind] if kind == "mean" else None)
+                            fill = fills[kind] if kind == "mean" else (
+                                {l: src.repeat(n, 1, 1, 1) for l, src in sources[kind].items()} if kind in sources else None)
+                            self._arm(capture=False, ablate_keep=keeps, ablate_fill=fill)
                             m = self._final_metrics(ids.repeat(n, 1), tgt.repeat(n))
                             self._disarm()
                             for ci, (name, _) in enumerate(chunk):
@@ -477,17 +533,46 @@ class Recorder:
         self._disarm()
         return {l: st.sums / st.count for l, st in states.items()}
 
+    def _patch_sources(self, idxs, ids, device) -> dict:
+        """Head outputs to patch in for one prompt-length group: on the corrupted twins
+        (``patch``) and on the same prompts inside ``base_context`` (``base``)."""
+        sources = {}
+        if self.corrupted is not None:
+            states = self._arm(capture=False, capture_full=True)
+            self.forward_fn(self.model, torch.tensor([self.corrupted[i] for i in idxs], device=device))
+            self._disarm()
+            sources["patch"] = {l: st.full for l, st in states.items()}
+        if self.base_context is not None:
+            flags = [p.requires_grad for p in self.model.parameters()]
+            states = self._arm(capture=False, capture_full=True)
+            with self.base_context():
+                self.forward_fn(self.model, ids)
+            self._disarm()
+            if [p.requires_grad for p in self.model.parameters()] != flags:
+                raise RuntimeError("base_context changed requires_grad on some parameters: probing with "
+                                   "it would change which parameters train. Nothing was recorded for this step.")
+            if self.model.training:
+                raise RuntimeError("base_context left the model in train mode")
+            sources["base"] = {l: st.full for l, st in states.items()}
+        missing = [(k, l) for k, src in sources.items() for l, v in src.items() if v is None]
+        if missing:
+            raise RuntimeError(f"no head outputs were captured for {missing}: the forward pass did not go "
+                               "through those taps")
+        return sources
+
     def _final_metrics(self, ids, tgt) -> dict:
         logits = self.forward_fn(self.model, ids)[:, -1, :].float()
         lp = torch.log_softmax(logits, dim=-1)
         t_logit = logits.gather(1, tgt[:, None])[:, 0]
         others = logits.scatter(1, tgt[:, None], float("-inf"))
         lp_top, top = lp.max(dim=1)
-        return {"logprob": lp.gather(1, tgt[:, None])[:, 0].cpu(), "margin": (t_logit - others.max(dim=1).values).cpu(),
-                "top_id": top.cpu(), "p_top": lp_top.exp().cpu()}
+        best_other, runner = others.max(dim=1)
+        return {"logprob": lp.gather(1, tgt[:, None])[:, 0].cpu(), "margin": (t_logit - best_other).cpu(),
+                "top_id": top.cpu(), "p_top": lp_top.exp().cpu(), "runner_id": runner.cpu()}
 
     def _arm(self, capture: bool, ablate_keep: Optional[dict] = None, ablate_fill: Optional[dict] = None,
-             collect: bool = False, keep_states: Optional[dict] = None) -> dict:
+             collect: bool = False, keep_states: Optional[dict] = None, capture_out: bool = False,
+             capture_full: bool = False) -> dict:
         states = {}
         for l, tap in self.taps.items():
             if keep_states is not None:                 # continue accumulating across batches
@@ -495,7 +580,8 @@ class Recorder:
             else:
                 cap = [h for (ll, h) in self.heads if ll == l] if capture else []
                 st = _ProbeState(capture_heads=cap, ablate_keep=(ablate_keep or {}).get(l),
-                                 ablate_fill=(ablate_fill or {}).get(l), collect=collect)
+                                 ablate_fill=(ablate_fill or {}).get(l), collect=collect,
+                                 capture_out=capture_out, capture_full=capture_full)
                 if not self.check_reconstruction:
                     st.check_tol = float("inf")
             tap._probe = st
@@ -513,7 +599,7 @@ class Recorder:
         return self.vocab[tid] if self.vocab and 0 <= tid < len(self.vocab) else str(tid)
 
     def _token_strings(self) -> dict:
-        ids = {t for p in self.prompts for t in p} | set(self.targets)
+        ids = {t for p in self.prompts + (self.corrupted or []) for t in p} | set(self.targets)
         ids |= {o["baseline"]["top_id"] for per in self.observations.values() for o in per}
         return {str(i): self.decode(i) for i in sorted(ids)}
 
@@ -575,12 +661,15 @@ class Recorder:
                 **({"focus": {"k": self.focus_k, "full_steps": sorted(self.full_steps),
                               "steps": [{"step": s, **self.focus_record[s]} for s in steps if s in self.focus_record]}}
                    if self.focus_k else {}),
+                **({"direct": self.direct.describe()} if self.direct is not None else {}),
                 "heads": [{"id": fmt.head_id(l, h), "layer": l, "head": h} for l, h in self.heads],
             },
             "interventions": {
                 **fmt.INTERVENTION_INFO,
                 "kinds": {k: fmt.ABLATION_KINDS[k] for k in self.ablations},
                 "reference": {"source": self._reference_source, "prompts": len(self.reference_prompts)},
+                **({"corrupted_prompts": [{"prompt": f"p{i}", "token_ids": c, "tokens": [self._display(x) for x in c]}
+                                          for i, c in enumerate(self.corrupted)]} if self.corrupted is not None else {}),
                 "list": self._intervention_list(),
             },
             "group_members": [{"step": s, "members": self.group_members[s], "control_layer_matched": self._control_matched[s]}
@@ -607,6 +696,7 @@ def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] =
                              positions holding the target token (prompts without one skipped)
     delta_logprob/<kind>/<target>   mean over prompts of log P(target | intervention) - log P(target)
     delta_margin/<kind>/<target>    same for the logit margin
+    direct_margin/<kind>/<H>        mean direct contribution of head H to the margin (when recorded)
     plus any eval_fn scalars, unchanged.
     """
     def mean(xs):
@@ -632,6 +722,10 @@ def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] =
                 out[f"delta_{metric}/{iid}"] = mean([
                     None if (o["effects"].get(iid) or {}).get(metric) is None or b.get(metric) is None
                     else o["effects"][iid][metric] - b[metric] for o, b in zip(per_prompt, base)])
+        for hid, kinds in (per_prompt[0].get("direct") or {}).items():
+            for kind in kinds:
+                out[f"direct_margin/{kind}/{hid}"] = mean([((o.get("direct") or {}).get(hid) or {}).get(kind)
+                                                           for o in per_prompt])
     out.update(extra or {})
     return out
 

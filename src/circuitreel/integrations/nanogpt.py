@@ -16,7 +16,8 @@ ablation site. ``attach`` registers two hooks per attention module:
     from circuitreel.integrations.nanogpt import attach
     model = GPT(GPTConfig(...))
     adapter = attach(model)
-    rec = Recorder(model, prompts, targets, every=10, taps=adapter.taps)
+    rec = Recorder(model, prompts, targets, every=10, taps=adapter.taps,
+                   direct=adapter.direct())      # optional: direct logit attribution
 
 Attention modules are found by shape: a module with ``c_attn`` (n_embd -> 3*n_embd),
 ``c_proj``, ``n_head`` and ``n_embd``. Layers are numbered in module order
@@ -43,8 +44,17 @@ def _attention_modules(model):
 
 
 class Adapter:
-    def __init__(self, taps, handles):
+    def __init__(self, taps, handles, model=None, modules=()):
         self.taps, self._handles = taps, handles
+        self.model, self.modules = model, list(modules)
+
+    def direct(self, norm=None, unembed=None):
+        """A ``DirectReadout`` for direct logit attribution: each layer's ``c_proj``,
+        ``transformer.ln_f`` and ``lm_head`` (pass ``norm`` / ``unembed`` to override)."""
+        from ..direct import DirectReadout
+        norm = norm if norm is not None else self.model.transformer.ln_f
+        unembed = unembed if unembed is not None else self.model.lm_head
+        return DirectReadout({l: m.c_proj for l, m in enumerate(self.modules)}, norm, unembed)
 
     def detach(self):
         for h in self._handles:
@@ -89,4 +99,4 @@ def attach(model) -> Adapter:
         handles.append(m.c_attn.register_forward_hook(keep_qkv))
         handles.append(m.c_proj.register_forward_pre_hook(at_c_proj))
         taps[layer] = tap
-    return Adapter(taps, handles)
+    return Adapter(taps, handles, model, mods)

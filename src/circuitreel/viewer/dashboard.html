@@ -46,6 +46,27 @@
       <div id="importance-zero" class="chart"></div><div id="importance-zero-legend" class="legend"></div></div>
   </section>
 
+  <section class="panel" id="patch-panel">
+    <div class="panel-head"><h2>Head importance · patched from the corrupted prompt</h2><span class="hint" id="importance-patch-hint"></span></div>
+    <div id="importance-patch" class="chart"></div><div id="importance-patch-legend" class="legend"></div>
+  </section>
+
+  <section class="row two" id="base-row">
+    <div class="panel"><div class="panel-head"><h2>What fine-tuning changed · per head</h2><span class="hint" id="importance-base-hint"></span></div>
+      <div id="importance-base" class="chart"></div><div id="importance-base-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>What fine-tuning changed · per layer</h2><span class="hint" id="layers-base-hint"></span></div>
+      <div id="layers-base" class="chart"></div><div id="layers-base-legend" class="legend"></div></div>
+  </section>
+
+  <section class="row two" id="direct-row">
+    <div class="panel"><div class="panel-head"><h2>Direct effect · what each head writes straight to the answer</h2>
+      <span class="hint" id="direct-hint"></span></div>
+      <div id="direct" class="chart"></div><div id="direct-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Measured minus direct · where later layers come in</h2>
+      <span class="hint" id="gap-hint"></span></div>
+      <div id="gap" class="chart"></div><div id="gap-legend" class="legend"></div></div>
+  </section>
+
   <section class="row two">
     <div class="panel"><div class="panel-head"><h2>Do heads share the work?</h2><span class="hint" id="groups-hint"></span></div>
       <div id="groups" class="chart"></div><div id="groups-legend" class="legend"></div></div>

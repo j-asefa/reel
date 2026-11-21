@@ -116,13 +116,23 @@ def reconstruction_tolerance(scores: torch.Tensor, v: torch.Tensor, u: float, at
 class _ProbeState:
     """Per-pass instructions set by the Recorder; never present during training."""
     __slots__ = ("capture_heads", "ablate_keep", "ablate_fill", "collect", "sums", "count",
-                 "captured", "check_tol")
+                 "captured", "check_tol", "capture_out", "out", "capture_full", "full")
 
     def __init__(self, capture_heads=(), ablate_keep=None, ablate_fill=None, collect=False,
-                 check_tol=1e-4):
+                 check_tol=1e-4, capture_out=False, capture_full=False):
+        # capture_full=True: keep every head's output at every position, (B, H, T, Dh), as
+        # the source of a later patch
+        self.capture_full = capture_full
+        self.full = None
+        # capture_out=True: keep every head's output at the final position, (B, H, Dh),
+        # for direct logit attribution
+        self.capture_out = capture_out
+        self.out = None
         self.capture_heads = tuple(capture_heads)
         # (N, H) multipliers, one row per batch element: 0 replaces that head's output for
-        # that element (all positions) by `ablate_fill` (H, Dh) or by zeros if None. Lets
+        # that element (all positions) by `ablate_fill` or by zeros if None. The fill is
+        # (H, Dh), one vector per head for every element and position (mean ablation), or
+        # (N, H, T, Dh), the outputs to patch in for each element (activation patching). Lets
         # the Recorder run many independent interventions in one pass.
         self.ablate_keep = ablate_keep
         self.ablate_fill = ablate_fill
@@ -174,6 +184,10 @@ class AttentionTap(nn.Module):
                         f"v, scale, causal flag and window the attention actually used.")
             for h in probe.capture_heads:
                 probe.captured[h] = row[:, h].detach().cpu()
+        if probe.capture_out:
+            probe.out = head_out[:, :, t].detach().float()
+        if probe.capture_full:
+            probe.full = head_out.detach()
         if probe.collect:
             s = head_out.detach().float().sum(dim=(0, 2))          # (H, Dh)
             probe.sums = s if probe.sums is None else probe.sums + s
@@ -187,7 +201,13 @@ class AttentionTap(nn.Module):
             head_out = head_out * k                    # replaced heads -> 0, all positions, before W_O
             if probe.ablate_fill is not None:          # mean ablation: ... then -> the head's mean
                 fill = probe.ablate_fill.to(dtype=head_out.dtype, device=head_out.device)
-                head_out = head_out + (1 - k) * fill[None, :, None, :]
+                if fill.dim() == 4:                    # patch: per element and position
+                    if fill.shape != head_out.shape:
+                        raise ValueError(f"patch source {tuple(fill.shape)} does not match the head "
+                                         f"outputs {tuple(head_out.shape)}")
+                    head_out = head_out + (1 - k) * fill
+                else:
+                    head_out = head_out + (1 - k) * fill[None, :, None, :]
         return head_out
 
 

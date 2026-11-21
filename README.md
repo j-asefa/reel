@@ -55,6 +55,9 @@ The dashboard is for watching learning, not exploring it, so it has **no inputs 
 * **Latest values:** held-out accuracy against chance, training loss, probe prompts predicted correctly, and mean P(expected token), each with a sparkline.
 * **Learning curves:** the held-out metric and mean probe probability on one 0–1 axis, with a dashed line at chance. Training loss is a separate chart.
 * **Head importance, mean ablation and zero ablation:** two heatmaps with one row per head and one column per recorded step. Each cell is the mean measured Δ log P(target) when that head alone is replaced by its mean output, or by zero. The two share a colour scale.
+* **Patched from the corrupted prompt** (when the run has corrupted twins): the same heads × steps layout, with the head's output replaced by its output on a twin prompt that differs only in the answer. It removes only what distinguishes the two prompts.
+* **What fine-tuning changed** (when the run has a base model): per head and per layer, the effect of putting the base model's output back.
+* **Direct effect, and measured minus direct** (when the run has a readout): what each head writes straight to the answer, and how far the measured ablation departs from it. The gap shows heads that work through later layers and heads whose loss later layers make up for.
 * **Do heads share the work?** Over training, the effect of ablating the top-k answer-attending heads *together* is plotted against the sum of their individual effects and a layer-matched random control. A joint effect far below the sum means the heads back each other up.
 * **Whole-layer ablation over training:** each layer's heads ablated together, on its own colour scale.
 * **Attention on the answer over training:** the same heads × steps layout. Each cell is the attention mass from the final query onto earlier positions that hold the target token. It is labelled as correlational.
@@ -112,6 +115,26 @@ There are three optional extras:
 3. For mean ablation, it runs one pass over the reference prompts and records each head's mean output. It uses the same weights, at the same step.
 4. It runs every **intervention** on a copy of the probe batch. The interventions are each head, each layer, any declared groups, and the answer-attending top-k with its control, each as zero and as mean ablation. Each copy has exactly one intervention, applied immediately before the output projection. It records log P(target) and the margin. Every copy uses the same unchanged weights.
 5. In a `finally` block it removes every tap override and restores the train/eval mode. Parameters, `.grad` buffers and optimiser state are never written. The tests check this, including when an exception is raised mid-probe.
+
+**Three optional measurements.** Each is off unless you pass its argument, and each raises instead of recording a number it cannot stand behind.
+
+```python
+from circuitreel import DirectReadout, Recorder
+
+rec = Recorder(model, prompts, targets, every=10,
+               # 1. direct logit attribution: name the output projections, final norm and unembedding
+               direct=DirectReadout({i: b.attn.out_proj for i, b in enumerate(model.blocks)}, model.ln_f, model.head),
+               # 2. activation patching: one twin per prompt, same length, differing in the fact under test
+               corrupted_prompts=twins,
+               # 3. base-model patching for a fine-tune: a context in which the model is its base model
+               base_context=peft_model.disable_adapter)
+```
+
+1. **Direct logit attribution** (`direct=`) records, for every head, its contribution to the logit margin along the direct path only: output projection, final norm with its statistics frozen at the unablated run, unembedding. It reads the baseline pass, so it adds no forward passes through the model; on the demo it added 0.8 s to 6.9 s of probing (test-host, one thread). Two checks run at every probe: the norm output times the unembedding must reproduce the model's own margin, and the frozen norm must reproduce the real norm's output. A model with logit soft-capping, or a wrong norm or unembedding, fails the first check. LayerNorm, RMSNorm and no norm are recognised. The nanoGPT and Hugging Face adapters build the readout for you (`adapter.direct()`); the nanochat adapter does not, because nanochat soft-caps its logits. With no final norm, a last-layer head's direct contribution equals its measured zero ablation on the same pair of logits, and a test checks exactly that.
+2. **Activation patching** (`corrupted_prompts=`) adds the `patch` interventions: a head's output is replaced by its output on the twin prompt, at every position. Zero and mean ablation remove everything a head does; patching removes only what differs between the prompt and its twin. Each added kind costs as many intervention passes as zero ablation does.
+3. **Base-model patching** (`base_context=`) adds the `base` interventions for fine-tuning: a head's output is replaced by the base model's output for that head on the same prompt, so the effect is what fine-tuning changed. The recorder checks after every use that the context left `requires_grad` flags and eval mode as it found them. Tested with a toy weight delta; **not yet run on a real PEFT or Unsloth model**.
+
+In a fresh demo run (seed 0, `runs/demo-seed0`, not the delivered replay) at step 1500, mean ablation of `L0H2` costs 2.81 logits of margin, while its direct effect is 0.03 and patching it from the twin costs 0.02: it matters, but through later layers and independently of which answer is present. `L1H1` and `L1H3` are the reverse: mean ablation costs 1.06 and 1.64, patching from the twin costs 5.98 and 6.09, so they carry the answer itself.
 
 **How attention is obtained.** The row is *reconstructed* from the exact `q`, `k` and `scale` the model passed to the tap: `softmax(q_t·k_j·scale)` over `j ≤ t`. This lets models that use fused `scaled_dot_product_attention` keep doing so; no dense attention matrix is ever built on training batches. When the tap is not armed it costs one attribute check. If you pass `v`, the tap checks that `row @ v` reproduces the model's real head output and raises if it doesn't. A wrong `scale`, a different mask or the wrong tensors therefore fail loudly instead of silently producing a plausible picture.
 

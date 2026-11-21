@@ -67,6 +67,8 @@ Optional `probe` fields written by the recorder:
 * **Kinds:**
   * `zero` sets the listed heads' outputs to 0.
   * `mean` replaces them, at every position, with each head's mean output over the reference prompts (all positions). The mean is computed with the same weights at the same step.
+  * `patch` (only with `corrupted_prompts`) replaces them, at every position, with the same heads' outputs on the prompt's corrupted twin, same weights, same step. The twins are stored as `interventions.corrupted_prompts`: `[{"prompt": "p0", "token_ids": [...], "tokens": [...]}]`, one per prompt, each the same length as its prompt (validated).
+  * `base` (only with `base_context`) replaces them, at every position, with the same heads' outputs on the same prompt in the base model, for example with LoRA adapters switched off. The effect is what fine-tuning changed about those heads.
 * **Targets:**
   * `head`: one head.
   * `layer`: every recorded head of a layer, together.
@@ -106,6 +108,7 @@ Optional `probe` fields written by the recorder:
              "mean/answer_top2": {"logprob": -2.01, "margin": -1.3}, ...}}
 ```
 
+* `direct` (optional, when the recorder was given a `DirectReadout`): `{"L1H3": {"zero": 1.21, "mean": 0.97}, ...}`. Each value is the head's direct contribution to the logit margin at the final position: `frozen_norm(W_O · head output) · (W_U[target] − W_U[runner_up])`. `zero` is the contribution as written; `mean` subtracts the contribution of the head's mean output over the reference prompts. Positive means the head pushes towards the target, so compare `−direct` with `effects[id].margin − baseline.margin`. It is computed from the baseline pass, not measured by an intervention, and it is present for every recorded head at every step, including steps where `focus` skipped that head's interventions. `probe.direct` describes the definition, the runner-up token, the kind of final norm that was recognised and the two checks that ran.
 * The baseline is stored **once** per (step, prompt). Each intervention's measured value sits next to it, so effect = `effects[id][metric] − baseline[metric]`.
 * `attention[head].weights[j]` is the attention of the final query on key position `j`, for `j = 0..query_position`. Causally masked (future) keys are not stored. The weights sum to 1 (validated to within 1e-3).
 * **Missing ≠ zero.** If an observation was not taken, use `null` or leave the key out. A measured `logprob` of `0.0` means P = 1. The viewers show `null` as "not recorded" and break the line there.

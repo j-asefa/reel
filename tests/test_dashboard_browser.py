@@ -10,21 +10,22 @@ import torch
 
 pw = pytest.importorskip("playwright.sync_api")
 
-from circuitreel import Recorder, write_dashboard  # noqa: E402
+from circuitreel import DirectReadout, Recorder, write_dashboard  # noqa: E402
 from circuitreel.serve import make_handler  # noqa: E402
 from tiny_model import Tiny  # noqa: E402
 
 PROMPTS, TARGETS = [[1, 5, 2, 7, 1], [3, 8, 4, 9, 6, 2, 3]], [5, 8]
 
 
-def tiny_run(steps=9, live_path=None):
+def tiny_run(steps=9, live_path=None, direct=True):
     torch.manual_seed(0)
     model = Tiny()
+    readout = DirectReadout({i: a.o for i, a in enumerate(model.attn)}, model.ln, model.emb) if direct else None
     opt = torch.optim.Adam(model.parameters(), 1e-2)
     rec = Recorder(model, PROMPTS, TARGETS, every=3, vocab=[f"t{i}" for i in range(12)],
                    run_info={"name": "dash-test", "seed": 0, "chance": {"uniform_label": 0.1, "copy_random_context_label": 0.4}},
                    eval_fn=lambda m: {"heldout_accuracy": 0.25}, live_path=live_path, live_every_s=0.0, total_steps=steps,
-                   answer_group_k=2)
+                   answer_group_k=2, direct=readout)
     g = torch.Generator().manual_seed(1)
     for s in range(1, steps + 1):
         x = torch.randint(0, 12, (8, 6), generator=g)
@@ -72,12 +73,32 @@ def test_static_dashboard(tmp_path):
             page.locator(f"#importance-{kind} rect[data-head=L1H0][data-step='{last}']").hover()
             shown = re.search(r"= ([+−]\d+\.\d{3})", page.inner_text("#tooltip")).group(1).replace("−", "-")
             assert float(shown) == pytest.approx(d, abs=6e-4), kind
+        # direct effect and the gap: cells equal the record (direct Δ = −contribution; gap = measured − direct)
+        direct = -sum(obs[(last, pr["id"])]["direct"]["L1H0"]["mean"] for pr in run["prompts"]) / 2
+        measured = sum(obs[(last, pr["id"])]["effects"]["mean/L1H0"]["margin"] - obs[(last, pr["id"])]["baseline"]["margin"]
+                       for pr in run["prompts"]) / 2
+        for box, want in (("direct", direct), ("gap", measured - direct)):
+            assert page.locator(f"#{box} rect[data-head]").count() == len(run["steps"]) * 4
+            page.locator(f"#{box} rect[data-head=L1H0][data-step='{last}']").hover()
+            shown = re.search(r"= ([+−]\d+\.\d{3})", page.inner_text("#tooltip")).group(1).replace("−", "-")
+            assert float(shown) == pytest.approx(want, abs=6e-4), box
         # whole-layer heatmap: one row per layer; the shared-work panel draws all three series
         assert page.locator("#layers rect[data-head]").count() == len(run["steps"]) * 2
         for series in ("top", "sum", "random"):
             assert page.locator(f"#groups path[data-series={series}]").count() == 1, series
     assert errors == []
     assert all(u.startswith("file://") for u in requests)
+
+
+def test_direct_panels_are_hidden_when_not_recorded(tmp_path):
+    run = tiny_run(steps=3, direct=False).to_dict(state="finished")
+    html = write_dashboard(run, tmp_path / "dashboard.html")
+    requests, errors = [], []
+    with pw.sync_playwright() as p:
+        page = open_page(p, html.as_uri(), requests, errors)
+        assert not page.locator("#direct-row").is_visible()
+        assert page.locator("#importance-mean rect[data-head]").count() == len(run["steps"]) * 4
+    assert errors == []
 
 
 def wait_text(page, sel, ok, timeout=10.0):

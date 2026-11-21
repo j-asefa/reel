@@ -222,7 +222,7 @@ def test_group_effects_match_independent_reference(kind):
             assert e["margin"] == pytest.approx(margin.item(), rel=1e-4, abs=1e-4), (kind, name, pi)
 
 
-def _train(record: bool, steps=12, live_path=None):
+def _train(record: bool, steps=12, live_path=None, direct=False):
     model = make(seed=7, dropout=0.2)       # dropout makes RNG consumption matter
     opt = torch.optim.Adam(model.parameters(), lr=3e-2)
     g = torch.Generator().manual_seed(11)
@@ -233,8 +233,10 @@ def _train(record: bool, steps=12, live_path=None):
         torch.rand(3)
         return {"probe_metric": float(m(torch.tensor([PROMPTS[0]])).softmax(-1)[0, -1, TARGETS[0]])}
 
+    from circuitreel import DirectReadout
+    readout = DirectReadout({i: a.o for i, a in enumerate(model.attn)}, model.ln, model.emb) if direct else None
     rec = Recorder(model, PROMPTS, TARGETS, every=1, eval_fn=eval_fn, live_path=live_path,
-                   live_every_s=0.0) if record else None
+                   live_every_s=0.0, direct=readout) if record else None
     for s, x in enumerate(data, 1):
         model.train()
         loss = torch.nn.functional.cross_entropy(model(x[:, :-1]).flatten(0, 1), x[:, 1:].flatten())
@@ -266,6 +268,19 @@ def test_probing_does_not_change_training_trajectory(tmp_path):
         for name in s1[k]:
             assert torch.equal(torch.as_tensor(s1[k][name]), torch.as_tensor(s2[k][name]))
     assert len(rec.observations) == 1 + 12        # step 0 + 12 sampled (mid-step probes discarded)
+
+
+def test_direct_attribution_does_not_change_training_trajectory():
+    m1, o1, _ = _train(record=False)
+    m2, o2, rec = _train(record=True, direct=True)
+    assert all("direct" in o for per in rec.observations.values() for o in per)
+    assert not m2.ln._forward_hooks                # the readout's hook is gone after every probe
+    for (n, a), (_, b) in zip(m1.state_dict().items(), m2.state_dict().items()):
+        assert torch.equal(a, b), f"parameter {n} diverged"
+    s1, s2 = o1.state_dict()["state"], o2.state_dict()["state"]
+    for k in s1:
+        for name in s1[k]:
+            assert torch.equal(torch.as_tensor(s1[k][name]), torch.as_tensor(s2[k][name]))
 
 
 def test_cleanup_on_exception():

@@ -94,6 +94,22 @@ function derive(run) {
     });
     groups[k] = { k: top.k, topName, top: delta(top.id), random: rnd ? delta(rnd.id) : null, sumParts };
   }
+  // direct logit attribution (optional): the change in margin through the direct path alone if the
+  // head were replaced, i.e. minus its recorded contribution, so the sign matches the ablation panels
+  const directLoss = {}, gap = {};     // [kind][headId] -> series; gap = measured Δ − direct Δ
+  for (const k of kinds) {
+    directLoss[k] = {}; gap[k] = {};
+    for (const h of heads) {
+      const ser = steps.map((s) => mean(prompts.map((p) => {
+        const o = at(s, p.id), d = o && o.direct ? o.direct[h.id] : null;
+        return d && isNum(d[k]) ? -d[k] : null;
+      })));
+      if (!ser.some(isNum)) continue;
+      directLoss[k][h.id] = ser;
+      const tot = importance[k][h.id] ? delta(`${k}/${h.id}`, "margin") : null;
+      if (tot) gap[k][h.id] = ser.map((v, i) => (isNum(v) && isNum(tot[i]) ? tot[i] - v : null));
+    }
+  }
   const meanMargin = steps.map((s) => mean(prompts.map((p) => { const o = at(s, p.id); return o && o.baseline ? o.baseline.margin : null; })));
   const meanLogP = steps.map((s) => mean(prompts.map((p) => { const o = at(s, p.id); return o && o.baseline ? o.baseline.logprob : null; })));
   const answerAttn = {};
@@ -107,7 +123,7 @@ function derive(run) {
   }
   const M = metric === "margin" ? { name: "logit margin", short: "margin", unit: "logits", tip: (v) => "" }
                                 : { name: "log P(target)", short: "log P", unit: "nats", tip: (v) => (isNum(v) ? ` (P × ${Math.exp(v).toPrecision(3)})` : "") };
-  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, layerEffects, groups, members, answerAttn, metric, M };
+  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, layerEffects, groups, members, answerAttn, metric, M };
 }
 
 // ------------------------------------------------------------ generic line chart
@@ -257,6 +273,44 @@ function render() {
     }
     heatmap($(`importance-${k}`), D, vals, (v) => diverging(v, ext), (v) => `${k} ablation: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`, `Head importance, ${k} ablation`);
     $(`importance-${k}-legend`).innerHTML = `<span>head helps (ablating lowers the ${D.M.short}) ${ramp} head hurts</span>${scaleNote(ext)}`;
+  }
+  // patching panels (only when recorded): same cells as the ablation panels, different replacement
+  const hasKind = (k) => Object.keys(D.importance[k] || {}).length > 0;
+  $("patch-panel").style.display = hasKind("patch") ? "" : "none";
+  if (hasKind("patch")) {
+    heatmap($("importance-patch"), D, D.importance.patch, (v) => diverging(v, ext), (v) => `patched from the corrupted prompt: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`, "Head importance, patched from the corrupted prompt");
+    $("importance-patch-hint").innerHTML = `mean Δ ${D.M.name} when one head's output is replaced by its output on the prompt's corrupted twin (recorded intervention). Only what differs between the two prompts is removed.`;
+    $("importance-patch-legend").innerHTML = `<span>head carries what distinguishes the prompt ${ramp} head hurts</span>${scaleNote(ext)}`;
+  }
+  $("base-row").style.display = hasKind("base") ? "" : "none";
+  if (hasKind("base")) {
+    heatmap($("importance-base"), D, D.importance.base, (v) => diverging(v, ext), (v) => `base-model output patched in: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`, "What fine-tuning changed, per head");
+    $("importance-base-hint").innerHTML = `mean Δ ${D.M.name} when one head's output is replaced by the base model's output for that head on the same prompt (recorded intervention). Step 0 is 0 when training starts from the base model.`;
+    $("importance-base-legend").innerHTML = `<span>the change to this head helps ${ramp} the change hurts</span>${scaleNote(ext)}`;
+    const lb = D.layerEffects.base || {};
+    if (Object.keys(lb).length) {
+      const rows = Object.keys(lb).map((id) => ({ id, layer: +id.replace("layer_L", ""), label: id.replace("layer_", "") })).sort((a, b) => b.layer - a.layer);
+      const extB = p95(Object.values(lb));
+      heatmap($("layers-base"), D, lb, (v) => diverging(v, extB), (v) => `all heads of the layer set to their base-model outputs: Δ ${D.M.name} = ${fmtD(v)}`, "What fine-tuning changed, per layer", rows);
+      $("layers-base-hint").textContent = `all recorded heads of a layer set to their base-model outputs together, Δ ${D.M.name}, mean over probe prompts`;
+      $("layers-base-legend").innerHTML = `<span>the change to this layer's attention helps ${ramp} hurts</span>${scaleNote(extB)}`;
+    } else { $("layers-base").innerHTML = `<p class="empty">no layer groups in this run</p>`; $("layers-base-hint").textContent = ""; $("layers-base-legend").innerHTML = ""; }
+  }
+  // direct effect and the gap to the measured effect (only when the run recorded direct attribution)
+  const dk = ["mean", "zero"].find((k) => Object.keys(D.directLoss[k] || {}).length);
+  $("direct-row").style.display = dk ? "" : "none";
+  if (dk) {
+    const how = dk === "mean" ? "replaced by its mean" : "set to 0";
+    heatmap($("direct"), D, D.directLoss[dk], (v) => diverging(v, ext), (v) => `direct path only: Δ logit margin = ${fmtD(v)}`, "Direct effect per head over training");
+    $("direct-hint").innerHTML = `computed, not an intervention: the change in logit margin if the head's output were ${how} and nothing downstream reacted (output projection → final norm, frozen → unembedding)`;
+    $("direct-legend").innerHTML = `<span>head writes towards the answer ${ramp} head writes against it</span>${scaleNote(ext)}<span>same scale as the ablation panels</span>`;
+    const gv = D.gap[dk] || {};
+    if (Object.keys(gv).length) {
+      const extGap = p95(Object.values(gv));
+      heatmap($("gap"), D, gv, (v) => diverging(v, extGap), (v) => (isNum(v) ? `measured Δ − direct Δ = ${fmtD(v)} logits` : "head not ablated at this step"), "Measured minus direct effect per head over training");
+      $("gap-hint").innerHTML = `measured ${dk}-ablation Δ logit margin minus the direct Δ. Near 0: the head acts directly on the answer.`;
+      $("gap-legend").innerHTML = `<span>head also works through later layers (measured loss larger than direct) ${ramp} later layers make up for the loss, or the head's indirect effect opposes its direct one</span>${scaleNote(extGap)}`;
+    } else { $("gap").innerHTML = `<p class="empty">no ${dk} ablation of single heads on the logit margin to compare with</p>`; $("gap-hint").textContent = ""; $("gap-legend").innerHTML = ""; }
   }
   // do heads share the work? joint ablation of the top-k answer-attending heads vs the sum of their parts vs a random control
   const gk = D.groups.mean ? "mean" : D.groups.zero ? "zero" : null;

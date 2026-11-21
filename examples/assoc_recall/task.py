@@ -38,6 +38,13 @@ def sample(rng: random.Random, n_pairs: int) -> tuple[tuple[int, ...], int]:
     return tuple(seq), TOK[labels[q]]
 
 
+def corrupt(seq, target: int) -> tuple[int, ...]:
+    """The prompt's corrupted twin for activation patching: the answer label is swapped
+    for the first label that does not occur in the prompt. Same length, same keys."""
+    other = next(TOK[l] for l in LABELS if TOK[l] not in seq)
+    return tuple(other if t == target else t for t in seq)
+
+
 # Hand-written, human-readable probe (named in the brief), plus seeded random probes.
 FEATURED = ["A 7 B 3 A"]
 

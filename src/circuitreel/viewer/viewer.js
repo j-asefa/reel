@@ -364,7 +364,7 @@ function renderComparison() {
     `<span class="lab">${lab}</span><span class="num" data-testid="${tid}">${fmtV(v)}</span></div>`;
   const pred = o && o.baseline ? tokenString(RUN, o.baseline.top_id) : null;
   $("cmp").innerHTML = bar("base", "baseline", b, baseOf(o, "p"), "p-baseline") +
-    bar("abl", `L${h.layer} H${h.head} ${state.kind === "zero" ? "zeroed" : "mean-ablated"}`, a, effOf(o, h.id, "p"), "p-ablated") +
+    bar("abl", `L${h.layer} H${h.head} ${({ zero: "zeroed", mean: "mean-ablated", patch: "patched from the corrupted prompt", base: "set to its base-model output" })[state.kind] || state.kind}`, a, effOf(o, h.id, "p"), "p-ablated") +
     `<div class="delta">Δ ${mlab(p)} = <b data-testid="p-delta">${isNum(a) && isNum(b) ? fmtD(a - b) : "—"}</b>` +
     (pred !== null && pred !== undefined ? ` · baseline top-1: <b class="mono">${esc(pred)}</b> (${fmtP(o.baseline.p_top)})` : "") + `</div>`;
 }

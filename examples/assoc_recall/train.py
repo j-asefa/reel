@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import task  # noqa: E402
 from model import Config, TinyTransformer  # noqa: E402
 
-from circuitreel import Recorder  # noqa: E402
+from circuitreel import DirectReadout, Recorder  # noqa: E402
 
 CONFIGS = {
     # seconds on a laptop CPU; checks the plumbing, not learning
@@ -109,8 +109,12 @@ def main(argv=None):
     chance = {"uniform_label": 1 / len(task.LABELS),
               "copy_random_context_label": sum(1 / n for n in n_mix) / len(n_mix)}   # equal-size groups
     if not args.no_record:
+        # optional: also record what each head writes straight to the answer (direct logit attribution)
+        direct = DirectReadout({i: b.attn.out_proj for i, b in enumerate(model.blocks)}, model.ln_f, model.head)
         rec = Recorder(model, prompts=[s for s, _ in probes], targets=[y for _, y in probes],
-                       every=c["every"], heads="all", vocab=task.VOCAB,
+                       every=c["every"], heads="all", vocab=task.VOCAB, direct=direct,
+                       # optional: activation patching from each prompt's corrupted twin (answer label swapped)
+                       corrupted_prompts=[task.corrupt(s, y) for s, y in probes],
                        prompt_labels=[task.decode(s) for s, _ in probes],
                        run_info={"name": f"assoc-recall-{args.config}", "seed": args.seed,
                                  "model": {"class": "TinyTransformer", **cfg.__dict__},
