@@ -599,6 +599,30 @@ run mean, same direction):*
 - `circuitreel changes` first labelled two heads "not in control" whose control changes
   were nearly identical; the comparison now reports means and a "similar in control" label.
 
+## Patching check rerun with the paired reference (fixed before the run, 2026-11-21)
+
+The ten patching-check records above were made before the paired null reference (a93203d), so
+each effect is the intervention minus the separate baseline pass and carries the bf16 batch
+offset (0.19 logits on this model, `base-patching-real-run.md`). Rerun: the same ten runs
+(`run_gpu.sh patchcheck`, same script, prompts, seeds 1234–1238, real and shuffled labels),
+from main 7702a76, where `null_reference=True` is the default. `circuitreel changes` and
+`circuitreel stats` both use `recorder.effect_delta`, so effects are measured against the
+untouched copy in the same pass.
+
+- **R1 (reported):** the P1/P2 table again, same rule (`circuitreel changes`, threshold 2,
+  Δ log P, zero/mean/patch), and for each row of the earlier table whether it is still
+  consistent in all five real runs.
+- **R2 (reported):** a head, layer or window counts as **changed by the task** for a prompt
+  category only if (a) it is consistent in all five real runs under R1, (b) its change
+  verdict from `circuitreel stats` (step 0 to the last step, `min_effect` 0.1) is
+  `detected` in all five real runs, and (c) the control column is "not" (neither "also" nor
+  "similar"). Zero such results is a valid outcome and is reported as such.
+- **R3 (reported):** the size of the offset that the earlier numbers carried: per run, the
+  median over observations of `noise.logprob_offset` (each already the largest over that
+  observation's untouched copies), and the largest
+  |`noise.logprob_repeat`|.
+- Probing cost per run, as reported by the recorder. No gate.
+
 ## Out of scope
 
 Attention rows under Unsloth, which would need a hook inside `run_attention`. Also other
