@@ -14,7 +14,7 @@ rsync -az -e "${SSH[*]}" --delete --exclude .git --exclude .venv --exclude runs 
   --exclude __pycache__ --exclude .pytest_cache --exclude '*.egg-info' --exclude spike_out \
   --exclude docs/research "$ROOT/" "$HOST:circuitreel/"
 
-"${SSH[@]}" "$HOST" DEMO_MODES="'${DEMO_MODES:-warm unprobed probed}'" QLORA_MODELS="'${QLORA_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}'" BASEPATCH_MODES="'${BASEPATCH_MODES:-unsloth hf}'" BASEPATCH_SUFFIX="${BASEPATCH_SUFFIX:-}" bash -s -- "$what" <<'REMOTE'
+"${SSH[@]}" "$HOST" DEMO_MODES="'${DEMO_MODES:-warm unprobed probed}'" QLORA_MODELS="'${QLORA_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}'" METHOD_MODELS="'${METHOD_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}'" BASEPATCH_MODES="'${BASEPATCH_MODES:-unsloth hf}'" BASEPATCH_SUFFIX="${BASEPATCH_SUFFIX:-}" bash -s -- "$what" <<'REMOTE'
 set -euo pipefail
 cd ~/circuitreel
 what="$1"
@@ -42,6 +42,10 @@ case "$what" in
   diag) run diag_unsloth; SPIKE_DTYPE=fp32 run hf_compare ;;
   all) run step0_hf_cuda; run bars_unsloth; run hf_compare ;;
   diagfused) run diag_fused ;;
+  method)
+    for m in ${METHOD_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}; do echo "== method $m"; .venv/bin/python scripts/unsloth_spike/method_check.py "$m" 500 2>&1 | tee "$SPIKE_OUT/method_${m#*/}.log" | grep -v -i "warn\\|Loading weights" || echo "== FAILED method $m"; done ;;
+  null)
+    for sd in 1234 1235 1236 1237 1238; do echo "== null seed $sd"; DEMO_SHUFFLE=1 DEMO_SEED=$sd DEMO_SUFFIX=_null$sd DEMO_STEM=qwen3_unsloth_null_seed$sd .venv/bin/python scripts/unsloth_spike/demo.py probed 2>&1 | tee "$SPIKE_OUT/demo_null$sd.log" | grep -v -i "warn\\|Loading weights" || echo "== FAILED null $sd"; done ;;
   qlora)
     for m in ${QLORA_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}; do echo "== qlora $m"; .venv/bin/python scripts/unsloth_spike/qlora.py "$m" 2>&1 | tee "$SPIKE_OUT/qlora_${m#*/}.log" | grep -v -i "warn\\|Loading weights" || echo "== FAILED qlora $m"; done ;;
   seeds)

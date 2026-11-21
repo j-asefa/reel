@@ -453,6 +453,98 @@ The first demo's copy-head finding (L1H5, L2H6) is not supported. What holds acr
 this SST-2 fine-tune makes Qwen3-0.6B's facts depend on two layer-0 heads that were
 irrelevant before (L0H1, L0H7), and makes sums depend much more on L0H3, which already mattered most for them.
 
+## Method check (owner request 2026-11-21, fixed before the run)
+
+From the literature survey (`docs/research/ablation-methods-2026-11-21.md`). Two scripts:
+
+**`method_check.py`**, on Qwen3-0.6B and Qwen3-8B (bf16 LoRA, as in the demo). Measured at
+step 0 and after 500 SST-2 steps (batch 16 × 512), on the larger probe set
+(`prompts_v2.py`): 46 capitals × 3 templates, 110 one-digit sums in 2 templates, 140 copy
+lists in 2 templates. Kept only where the model at step 0 predicts the target as top-1,
+capped at 120 per category. Per prompt: real zero ablation of every head; 32 null
+interventions (nothing ablated) placed among the head interventions in the same batches;
+windows of 2, 3 and 5 consecutive layers plus layer 0 and the last layer alone; and gradient
+attribution (AtP) for zero-ablating each head, from one forward and backward pass, at the
+same site and metric.
+
+- **M1 noise floor (reported, defines detection).** N1 = the 99th percentile over the null
+  interventions of |mean Δ log P over a category's prompts|. A head (or window) is
+  *detected* for a category if |mean Δ| > N1 and its 95% bootstrap confidence interval over
+  prompts (2000 resamples) excludes 0. Reported: detected heads per category, per model, at
+  each step. This answers whether the 8B single-head effects are real.
+- **M2 attribution as a screen (gate for adding AtP to the product).** Per model, step and
+  category: Spearman correlation between AtP and real mean effects across heads ≥ 0.8, and
+  of the 32 heads with the largest |real mean effect|, at least 28 are in AtP's top 64. Also
+  the AtP pass must cost at most 2 training steps on 8B. All must hold on both models at
+  both steps.
+- **M3 windows (reported).** Detected windows and effect sizes, with layer 0 and the last
+  layer listed separately.
+- **M4 prompts (reported).** How many prompts pass the step-0 filter per category.
+
+**Null fine-tune control** (`demo.py` with `DEMO_SHUFFLE=1`). Five probed demo runs (Qwen3-0.6B,
+2000 steps, default recorder, 24 prompts; seeds 1234–1238) with SST-2 labels drawn at
+random, independent of the review text. The five-run criterion from "QLoRA and seeds" is
+applied to these runs. If L0H1, L0H7 (facts) or L0H3 (sums) also pass it here, that change
+comes from training on this text format, not from learning sentiment. Reported either way,
+along with how many heads pass by chance.
+
+**Results (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`, 18:44–19:23 UTC, about
+$2.25; `spike_out/method_*.json.gz`, `demo_probed_null*.json`, `replays/qwen3_unsloth_null_seed*`;
+analysis `scripts/unsloth_spike/analyze_method.py`).**
+
+*M4 prompts kept (top-1 at step 0):* 0.6B facts 79 of 129, sums 90 of 110, copies 120 (of 135
+correct); 8B facts 116, sums 91, copies 120 (of 139).
+
+*M1 noise floor.* Null interventions are close to exact on category means: N1 at most 0.015
+nats (0.6B) and 0.0035 (8B). Single prompts vary by up to 0.34 and 0.49 nats, because batch
+composition changes bf16 kernels. With 80–120 prompts, most heads have a mean effect whose
+95% CI excludes 0 (0.6B: 256–354 of 448 per category; 8B: 243–623 of 1152). So statistical
+detection is not a useful filter on its own; effect size is.
+- 8B single-head effects are small but real: the largest per category were 0.34 (facts),
+  0.27 (sums), 0.07 (copies) nats at step 0, and 1.27, 0.41, 0.07 after 500 steps, all with
+  CIs excluding 0. This corrects the earlier reading that 8B single-head effects were
+  below noise; that comparison mixed a mean over prompts with per-prompt noise.
+
+*M2 attribution as a screen: **fail** (cost passes).*
+
+| model, step | Spearman (fact / sum / copy) | top-32 recall in AtP top-64 | AtP cost in steps |
+|---|---|---|---|
+| 0.6B step 0 | 0.85 / 0.87 / 0.89 | 21 / 26 / 22 | 19.9 (first pass, compiling) |
+| 0.6B final | 0.90 / 0.84 / 0.89 | 26 / 29 / 27 | 5.5 |
+| 8B step 0 | 0.93 / 0.94 / 0.90 | 30 / 29 / 27 | 3.8 (first pass) |
+| 8B final | 0.96 / 0.91 / 0.88 | 31 / 28 / 25 | 1.7 |
+
+Attribution ranks the bulk of heads well but misses the most important ones. On 0.6B, it
+puts L2H6, L1H5, L0H1 and L0H7 near 0 (real effects −1.7 to −5.1 nats, AtP ranks 66–254). On
+8B, it puts the strongest sum head L35H26 (−0.41) at rank 267 and L5H11 (−0.27) at 843.
+These are the false negatives AtP* describes (nonlinear early layers, cancellation). Not
+adopted as a screen. Real ablation of every head on the large prompt set costs about 85
+(0.6B) and 200 (8B) training steps, so it is for occasional full probes only.
+
+*M3 windows.* Most windows are detected (0.6B 65–74 of 79; 8B 86–96 of 103). As the
+literature predicted, layer 0 dominates: windows containing it are the strongest everywhere
+(0.6B −10 to −18 nats; 8B −4 to −15). The last layer alone is small (|mean| ≤ 0.55).
+
+*Null fine-tune control (shuffled labels, 5 seeds).* Held-out SST-2 after training 0.505–0.545
+(chance), so no sentiment was learned. Top-1 at step 2000: facts 0–3 of 8, sums 4–6, copies
+2–4, similar to the real-label runs. Five-run criterion:
+
+| category | real labels, all 5 | shuffled labels, all 5 (4 of 5) |
+|---|---|---|
+| facts | L0H1, L0H7 | L0H1, L6H0 (L0H7) |
+| sums | L0H3 | L0H3 |
+| copies | none | none |
+
+L0H1 and L0H3 change the same way without any sentiment signal, and L0H7 in 4 of 5. So these
+changes, and the forgetting of facts, come from fine-tuning on this text (SST-2 reviews in
+this template), not from learning the sentiment task. That matches Kotha et al. 2023 and
+Minder et al. 2025 on narrow fine-tuning. The demo can say "this fine-tune on this data
+changed these heads"; it cannot say the task did.
+
+**Decisions this suggests (owner's call):** keep real ablation as the measurement; do not add
+AtP as a screen; report windows with layer 0 separately; move to 100+ prompts for full
+probes; and in the demo, compare against a shuffled-label or generic-text control.
+
 ## Out of scope
 
 Attention rows under Unsloth, which would need a hook inside `run_attention`. Also other

@@ -45,8 +45,11 @@ def load():
 def blocks(tok):
     from datasets import load_dataset
     stream = []
+    shuffle = os.environ.get("DEMO_SHUFFLE") == "1"     # null control: labels independent of text
+    g = torch.Generator().manual_seed(SEED + 7919)
     for row in load_dataset("stanfordnlp/sst2", split="train"):
-        label = "positive" if row["label"] == 1 else "negative"
+        y = int(torch.randint(0, 2, (1,), generator=g)) if shuffle else row["label"]
+        label = "positive" if y == 1 else "negative"
         stream.extend(tok.encode(f"Review: {row['sentence'].strip()}\nSentiment: {label}\n\n",
                                  add_special_tokens=False))
     n = len(stream) // BLOCK
@@ -90,7 +93,7 @@ model, tok = load()
 data = blocks(tok)
 probes = C.probe_set(tok)
 opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=C.LR)
-res = {"env": C.env_info(), "mode": MODE, "seed": SEED, "steps": STEPS, "block": BLOCK, "batch": BATCH,
+res = {"env": C.env_info(), "mode": MODE, "seed": SEED, "shuffled_labels": os.environ.get("DEMO_SHUFFLE") == "1", "steps": STEPS, "block": BLOCK, "batch": BATCH,
        "train_blocks": len(data)}
 if MODE != "warm":
     res["heldout_accuracy_before"] = heldout_accuracy(model, tok)
