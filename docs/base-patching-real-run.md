@@ -110,3 +110,38 @@ this model (`unsloth-spike-plan.md`, "QLoRA and seeds"). Four of five is reporte
 Only consistent layers and heads may be described as what this fine-tune changed. All 28 layers
 and all 448 heads are measured at step 1000. Bars 1–3 must pass in every run. Zero consistent
 results is a valid outcome and is reported as such.
+
+### Results (2026-11-21, rental `rental-id`, 20:43–21:21 UTC, about $2.20)
+
+Raw: `spike_out/base_patch_unsloth_seed{1234..1238}.json`, summary
+`spike_out/base_patch_seeds_summary.json`. Bars 1–3 passed in all five runs. Held-out SST-2
+accuracy after training: 0.905, 0.925, 0.925, 0.91, 0.905 (0.735 before). About 23 of the
+rental's 38 minutes were idle: the job was started in the background of an agent turn and was
+killed when the turn ended, after seed 1234; the other four seeds were then run one at a time.
+
+Sign: a negative effect means putting the base model's attention back *lowers* the margin, so
+the fine-tune's change to that layer or head **helps** those prompts. Positive means the change
+**hurts** them. Values are the five seeds in order, in logits.
+
+| Category | Consistently changed layers (of 28) | Consistently changed heads (of 448) |
+|---|---|---|
+| Facts | L9 helps (−3.40, −1.81, −1.72, −2.43, −3.26); L18, L19, L24, L25 hurt (+0.5 to +2.4) | L4H4, L9H7, L9H13, L27H14 help (−0.7 to −2.9); L7H5, L19H0, L23H6 hurt (+0.6 to +1.5) |
+| Sums | none | none |
+| Copies | L9, L17, L24, L25, L26 hurt (+0.5 to +1.6) | L24H2 hurts (+0.56 to +0.80) |
+
+"Mostly" (four of five): facts layers L3, L6 (hurt), L4, L13 (help) and heads L8H14, L14H12,
+L17H13 (help); sums head L27H14 (helps); copies layers L3, L7 and head L3H10 (hurt).
+
+What this supports, for this model, task and prompt set:
+
+* The sentiment fine-tune's change to layer 9's attention raises the margin on the capital-city
+  and similar fact prompts in every seed, by 1.7 to 3.4 logits, and lowers it on the copying
+  prompts, by 0.5 to 1.1. Two heads in that layer, L9H7 and L9H13, carry the fact side.
+* Its changes to layers 24 and 25 lower the margin on both facts and copies in every seed.
+* One-digit sums show nothing consistent at the 0.5-logit threshold.
+* The earlier three runs disagreed mainly because they averaged the 24 prompts together: layer 9
+  moves facts and copies in opposite directions, so its average depended on the seed.
+
+What it does not support: that these layers matter for other fine-tunes or models, or why they
+change. The prompts are 8 per category, the threshold was chosen from a bf16 precision
+measurement, and "helps" here means a larger margin on the probe prompt, not better behaviour.
