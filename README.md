@@ -185,6 +185,32 @@ Not supported: encoder-decoder models, GPT-2's `reorder_and_upcast_attn`, and mo
 
 Training took 48–55 s for 1,500 steps on one CPU thread, recording included. The dashboards make the difference visible: the stock run's held-out curve stays on the chance line, and its layer-1 heads never move attention onto the answer. The 0.1 run also shows a late instability around step 1,320, with a loss spike, a dip in probe probability, and L0H1/L0H3 becoming measurably important. Each config was run once, on one seed.
 
+### Real pretrained GPT-2 (124M, 12 layers × 12 heads)
+
+```bash
+python examples/hf_gpt2_pretrained_recall.py        # downloads `gpt2` once; ~12 min on 4 CPU threads here
+pytest -q tests/test_pretrained_gpt2.py             # runs once the weights are cached
+```
+
+**Checks on the real weights** (`tests/test_pretrained_gpt2.py`):
+* All **144** recorded attention rows match transformers' own eager `output_attentions`.
+* Spot-checked ablations match an independent `c_proj` pre-hook.
+* Attaching the adapter leaves logits bit-identical, and so does detaching it.
+* **Literature sanity check:** on repeated random-token sequences, the five heads circuitreel ranks highest by induction attention are L5H5 (0.94), L7H10 (0.94), L6H9 (0.88), L5H1 (0.87) and L7H2 (0.75). That is exactly the set of GPT-2-small induction heads reported in the interpretability literature. On the same sequences, the largest measured single-head drops come from L7H6, L11H0, L5H9, L5H5 and L0H0. So only one induction head is individually decisive, which is consistent with known redundancy.
+
+**Fine-tuning run** (seed 0; 80 steps; lr 1e-5, at which the task takes about 20 steps instead of about 4 at 1e-4; batch 32; recorded every 2 steps; all 144 heads; 6 probe prompts). Dashboard: [`replays/gpt2_pretrained_dashboard.html`](replays/gpt2_pretrained_dashboard.html).
+
+| measured | value |
+|---|---|
+| held-out accuracy, all 3,000 sequences | **43.3%** for pretrained GPT-2 at step 0 (above the 36.1% copy-a-context-label chance), **100.0%** after 80 steps |
+| held-out, 600-sequence monitor subset | 72% at step 2, 91% at step 4, 97.8% at step 6, ≥99.7% from step 8, 100% from step 20 |
+| strongest attention onto the answer | step 0: L5H5 (0.80). By step 80: L7H10 0.99, L6H9 0.99, L5H5 0.96, L9H9 0.85, L5H1 0.84, L7H2 0.83. Fine-tuning sharpens the pretrained induction heads rather than building new ones |
+| largest single-head drop | **L11H0 at step 10**, mean P(target) over prompts 0.761 → 0.617 (Δ −0.144). That head mostly attends to position 0, so the attention view and the causal view disagree there. Others during the transition: L0H8, L1H3, L2H5, L7H6 |
+| at step 80 | every single-head effect is below 1e-4, because P(target) ≈ 1.0 is **saturated**. A zero ablation cannot move a saturated probability, which is why logit-difference metrics are on the roadmap |
+| wall time | 704.9 s for 80 steps with 41 probes of 144 heads, 4 CPU threads. A single 144-head probe measured 8.7 s separately |
+
+`ablation_batch` (default 16) runs that many single-head interventions in one forward pass. Each copy of the probe batch has one different head zeroed, so every measurement is still an independent single-head intervention. A test checks that the results equal one-pass-per-head. On GPT-2 it cut a 144-head probe from 24.3 s to 8.7 s. For large vocabularies, pass `decode=` instead of `vocab=`, and the record stores only the token strings it uses (`token_strings`). With more than 16 heads, the dashboard draws dense per-layer heatmaps and, for the attention grids, the 12 heads with the largest measured effect at any step. The replay shows one layer at a time.
+
 ### Trainer callbacks: one argument instead of editing the loop
 
 ```python
@@ -238,7 +264,7 @@ The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned 
 ## Tests
 
 ```bash
-pytest -q                                                    # 41 tests, about 1-2 min on the test VM (integration tests skip if a library is absent)
+pytest -q                                                    # 46 tests, about 2 min on the test VM (integration tests skip if a library is absent)
 CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
 ```
 
@@ -249,6 +275,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_cleanup_on_exception`: a failure injected during an ablation pass. Taps must be disarmed, train mode and RNG restored, and parameters unchanged.
 * `test_tap_fast_path_and_reconstruction_guard`: a deliberately wrong `scale` is caught.
 * `test_format.py`: the validator rejects 10 kinds of malformed record; `null` ≠ 0; the HTML is self-contained and safe against `</script>` in token strings.
+* `test_pretrained_gpt2.py`: real GPT-2 weights, covering all 144 rows against HF, ablations against an independent hook, and the published induction heads recovered. Skipped if the weights are not cached.
 * `test_hf_adapter.py`: the stock-model adapter on GPT-2 and Llama (sdpa and eager bases): transparency, rows against HF `output_attentions`, ablations against an independent pre-hook, bit-identical training, and refusal on a sliding window.
 * `test_integrations.py`: tracker sinks against real W&B (offline), Trackio and TensorBoard, and the HF Trainer and Lightning callbacks with bit-identical weights.
 * `test_dashboard_browser.py`: the static dashboard has **zero** input elements, its KPIs, per-prompt probabilities and heatmap cells match the record, and it makes no network requests. A live test serves a run over HTTP while the recorder advances it, and checks that the open page follows it from "step 0 of 4" to "finished" without a reload.
@@ -259,7 +286,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 ```
 src/circuitreel/   tap.py (model-side), recorder.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
                    integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py)
-examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py
+examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py
 tests/             tiny_model.py (independent model) + tests
 replays/           assoc_recall_demo.html (+ .run.json, training log)
 docs/FORMAT.md

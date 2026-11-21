@@ -13,6 +13,7 @@ const state = { si: STEPS.length - 1, pid: PROMPTS[0].id, hid: HEADS[0].id, abla
 readHash();
 
 // ------------------------------------------------------------ helpers
+const tokenString = (run, id) => run.vocab ? run.vocab[id] : ((run.token_strings || {})[id] ?? String(id));
 const isNum = (x) => typeof x === "number" && isFinite(x);
 const fmtP = (x) => !isNum(x) ? "not recorded" : (x >= 0.001 || x === 0 ? x.toFixed(3) : x.toExponential(1));
 const fmtD = (x) => !isNum(x) ? "—" : (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(3);
@@ -181,7 +182,19 @@ function renderGrid() {
   let html = `<thead><tr><th></th>${p.tokens.map((t, i) => `<th class="tokhead${i === q ? " query" : ""}">${tok(p, i)}</th>`).join("")}<th class="colsep"></th><th class="tokhead">Δ P(${esc(p.target)})</th></tr>` +
     `<tr><th></th>${p.tokens.map((t, i) => `<th class="rolehead">${role(i)}</th>`).join("")}<th></th><th class="rolehead">if disabled</th></tr></thead><tbody>`;
   let prevLayer = null;
-  for (const h of ROWS) {
+  // large models: one layer of the grid at a time (the pinned head's layer)
+  const PAGED = HEADS.length > 16;
+  const chips = $("layer-chips");
+  chips.hidden = !PAGED;
+  if (PAGED) {
+    const layers = [...new Set(HEADS.map((x) => x.layer))].sort((a, b) => a - b);
+    chips.innerHTML = `layer ` + layers.map((l) => `<button class="btn" data-layer="${l}" aria-pressed="${l === head().layer}">${l}</button>`).join("") +
+      `<span>· ${HEADS.filter((x) => x.layer === head().layer).length} of ${HEADS.length} heads shown</span>`;
+    chips.querySelectorAll("button").forEach((b) => {
+      b.onclick = () => { const l = +b.dataset.layer; if (l !== head().layer) set({ hid: HEADS.filter((x) => x.layer === l).sort((a, c) => a.head - c.head)[0].id }); };
+    });
+  }
+  for (const h of (PAGED ? ROWS.filter((x) => x.layer === head().layer) : ROWS)) {
     const att = o && o.attention && o.attention[h.id];
     const pinned = h.id === state.hid;
     html += `<tr class="${pinned ? "pinned" : ""}${prevLayer !== null && prevLayer !== h.layer ? " layer-sep" : ""}" data-hid="${h.id}">` +
@@ -296,7 +309,7 @@ function renderComparison() {
   $("cmp-title").innerHTML = `P(${tq(p)}) at step ${fmtStep(step())} — baseline vs ${h.id} disabled <span class="badge-sm">recorded intervention</span>`;
   const bar = (cls, lab, v, tid) => `<div class="bar ${cls}"><div class="fill" style="width:${isNum(v) ? Math.max(0.5, v * 100).toFixed(2) : 0}%"></div>` +
     `<span class="lab">${lab}</span><span class="num" data-testid="${tid}">${fmtP(v)}</span></div>`;
-  const pred = o && o.baseline ? (RUN.vocab ? RUN.vocab[o.baseline.top_id] : o.baseline.top_id) : null;
+  const pred = o && o.baseline ? tokenString(RUN, o.baseline.top_id) : null;
   $("cmp").innerHTML = bar("base", "baseline", b, "p-baseline") + bar("abl", `L${h.layer} H${h.head} zeroed`, a, "p-ablated") +
     `<div class="delta">Δ P(${esc(p.target)}) = <b data-testid="p-delta">${isNum(a) && isNum(b) ? fmtD(a - b) : "—"}</b>` +
     (pred !== null && pred !== undefined ? ` · baseline top-1: <b class="mono">${esc(pred)}</b> (${fmtP(o.baseline.p_top)})` : "") + `</div>`;

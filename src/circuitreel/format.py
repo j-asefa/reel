@@ -52,6 +52,10 @@ def validate_run(run: dict) -> dict:
         head_ids.add(h["id"])
 
     vocab = run.get("vocab")
+    ts = run.get("token_strings")
+    if ts is not None:
+        need(isinstance(ts, dict) and all(k.isdigit() and isinstance(v, str) for k, v in ts.items()),
+             "token_strings must map decimal id strings to display strings")
     prompts = {}
     for p in run["prompts"]:
         pid = p.get("id")

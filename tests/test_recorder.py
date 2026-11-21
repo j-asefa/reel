@@ -197,10 +197,9 @@ def test_cleanup_on_exception():
 
     def flaky(m, ids):
         calls["n"] += 1
-        if calls["n"] == 3:      # fail during an intervention pass
-            assert any(t._probe is not None and t._probe.ablate_head is not None
-                       for t in m.modules() if isinstance(t, AttentionTap))
-            raise RuntimeError("boom")
+        if any(t._probe is not None and t._probe.ablate_keep is not None
+               for t in m.modules() if isinstance(t, AttentionTap)):
+            raise RuntimeError("boom")   # fail during the first intervention pass
         return m(ids)
 
     torch.manual_seed(99)
@@ -247,3 +246,14 @@ def test_sampling_schedule():
     assert [h["id"] for h in run["probe"]["heads"]] == ["L1H0"]
     with pytest.raises(ValueError):
         Recorder(model, PROMPTS, TARGETS, every=5, heads=[(2, 0)])
+
+
+@pytest.mark.parametrize("batch", [1, 3, 64])
+def test_batched_interventions_equal_one_at_a_time(batch):
+    model = make(seed=3)
+    one = Recorder(model, PROMPTS, TARGETS, every=1, ablation_batch=1).to_dict()
+    many = Recorder(model, PROMPTS, TARGETS, every=1, ablation_batch=batch).to_dict()
+    for a, b in zip(one["observations"], many["observations"]):
+        assert a["baseline"] == b["baseline"] and a["attention"] == b["attention"]
+        for hid, v in a["ablated"].items():
+            assert b["ablated"][hid] == pytest.approx(v, rel=1e-5, abs=1e-9), hid

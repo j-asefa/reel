@@ -42,7 +42,10 @@ class Recorder:
     targets : expected next-token id for each prompt.
     every : probe every ``every`` optimiser steps (step 0 is always probed).
     heads : iterable of (layer, head) pairs, or "all".
-    vocab : list mapping id -> display string (used for the replay).
+    vocab : list mapping id -> display string (small vocabularies; stored whole).
+    decode : alternative for large vocabularies: f(id) -> display string. Only the
+        strings actually needed (prompt tokens, targets, observed top-1 ids) are
+        stored, as ``token_strings`` in the record.
     run_info : free-form identity: name, seed, model config, notes...
     forward_fn : f(model, ids[B,T]) -> logits[B,T,V]. Default handles tensors,
         tuples and objects with ``.logits``.
@@ -53,6 +56,11 @@ class Recorder:
     live_path : if set, the run record is rewritten atomically after probes (at most
         once per ``live_every_s`` seconds) so ``circuitreel serve`` can follow training.
     total_steps : optional planned number of optimiser steps (shown as progress).
+    ablation_batch : how many single-head interventions share one forward pass. The
+        probe batch is repeated once per head and each copy has exactly one (different)
+        head zeroed, so every measurement is still an independent single-head
+        intervention on the same weights; batching only amortises the forward cost.
+        1 = one pass per head.
     sinks : objects receiving a flat metric summary at every sampled step
         (``on_probe(step, metrics)``) and the written files at export
         (``on_export(run, files)``), e.g. ``circuitreel.integrations.WandbSink``.
@@ -61,12 +69,13 @@ class Recorder:
     def __init__(self, model: nn.Module, prompts: Sequence[Sequence[int]],
                  targets: Sequence[int], every: int, heads="all",
                  vocab: Optional[Sequence[str]] = None, run_info: Optional[dict] = None,
+                 decode: Optional[Callable[[int], str]] = None,
                  prompt_labels: Optional[Sequence[str]] = None,
                  forward_fn: Callable = _default_forward, extra_steps: Iterable[int] = (),
                  capture_initial: bool = True, check_reconstruction: bool = True,
                  eval_fn: Optional[Callable] = None, live_path=None,
                  total_steps: Optional[int] = None, live_every_s: float = 1.0,
-                 sinks: Sequence = ()):
+                 sinks: Sequence = (), ablation_batch: int = 16):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if every < 1:
@@ -82,6 +91,9 @@ class Recorder:
         self.prompts = [[int(t) for t in p] for p in prompts]
         self.targets = [int(t) for t in targets]
         self.vocab = list(vocab) if vocab is not None else None
+        if self.vocab is not None and decode is not None:
+            raise ValueError("pass either vocab or decode, not both")
+        self.decode = decode
         self.prompt_labels = list(prompt_labels) if prompt_labels else None
         self.every = int(every)
         self.extra_steps = {int(s) for s in extra_steps}
@@ -97,6 +109,9 @@ class Recorder:
         self.live_every_s = float(live_every_s)
         self._last_live = 0.0
         self.sinks = list(sinks)
+        if ablation_batch < 1:
+            raise ValueError("ablation_batch must be >= 1")
+        self.ablation_batch = int(ablation_batch)
         self._created = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
         self.run_info.setdefault("id", uuid.uuid4().hex[:12])
         # group equal-length prompts -> no padding needed; final real query = T-1
@@ -207,13 +222,23 @@ class Recorder:
                                 "weights": [_sig(w) for w in row.tolist()]}
                         o["ablated"] = {}
                     self._disarm()
-                    # one independent intervention per selected head, same weights
-                    for (l, h) in self.heads:
-                        self._arm(capture=False, ablate=(l, h))
-                        p_abl = self._final_probs(ids).gather(1, tgt[:, None])[:, 0].cpu()
+                    # one independent single-head intervention per selected head, same weights;
+                    # `ablation_batch` of them share a forward pass (one copy of the batch each)
+                    B = len(idxs)
+                    for c in range(0, len(self.heads), self.ablation_batch):
+                        chunk = self.heads[c:c + self.ablation_batch]
+                        n = len(chunk)
+                        keeps = {}
+                        for ci, (l, h) in enumerate(chunk):
+                            keep = keeps.setdefault(l, torch.ones(n * B, self.taps[l].n_heads))
+                            keep[ci * B:(ci + 1) * B, h] = 0
+                        self._arm(capture=False, ablate_keep=keeps)
+                        p_abl = self._final_probs(ids.repeat(n, 1)).gather(1, tgt.repeat(n)[:, None])[:, 0]
+                        p_abl = p_abl.view(n, B).cpu()
                         self._disarm()
-                        for j, i in enumerate(idxs):
-                            per_prompt[i]["ablated"][fmt.head_id(l, h)] = _sig(p_abl[j].item())
+                        for ci, (l, h) in enumerate(chunk):
+                            for j, i in enumerate(idxs):
+                                per_prompt[i]["ablated"][fmt.head_id(l, h)] = _sig(p_abl[ci, j].item())
                 if self.eval_fn is not None:
                     vals = self.eval_fn(model) or {}
                     model.eval()          # in case eval_fn toggled the mode
@@ -228,12 +253,11 @@ class Recorder:
         logits = self.forward_fn(self.model, ids)
         return torch.softmax(logits[:, -1, :].float(), dim=-1)
 
-    def _arm(self, capture: bool, ablate=None) -> dict:
+    def _arm(self, capture: bool, ablate_keep: Optional[dict] = None) -> dict:
         states = {}
         for l, tap in self.taps.items():
             cap = [h for (ll, h) in self.heads if ll == l] if capture else []
-            abl = ablate[1] if ablate is not None and ablate[0] == l else None
-            st = _ProbeState(capture_heads=cap, ablate_head=abl)
+            st = _ProbeState(capture_heads=cap, ablate_keep=(ablate_keep or {}).get(l))
             if not self.check_reconstruction:
                 st.check_tol = float("inf")
             tap._probe = st
@@ -246,7 +270,14 @@ class Recorder:
 
     # ------------------------------------------------------------------ export
     def _display(self, tid: int) -> str:
+        if self.decode is not None:
+            return self.decode(tid)
         return self.vocab[tid] if self.vocab and 0 <= tid < len(self.vocab) else str(tid)
+
+    def _token_strings(self) -> dict:
+        ids = {t for p in self.prompts for t in p} | set(self.targets)
+        ids |= {o["baseline"]["top_id"] for per in self.observations.values() for o in per}
+        return {str(i): self.decode(i) for i in sorted(ids)}
 
     def to_dict(self, metrics: Optional[dict] = None, state: str = "finished") -> dict:
         steps = sorted(self.observations)
@@ -270,6 +301,7 @@ class Recorder:
             "version": fmt.FORMAT_VERSION,
             "run": info,
             "vocab": self.vocab,
+            **({"token_strings": self._token_strings()} if self.decode is not None else {}),
             "probe": {
                 "interval": self.every,
                 "extra_steps": sorted(self.extra_steps),

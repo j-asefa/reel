@@ -7,6 +7,7 @@ const SVGNS = "http://www.w3.org/2000/svg";
 const LIVE = document.body.dataset.live === "1";
 let RUN = JSON.parse($("run-data").textContent);
 
+const tokenString = (run, id) => run.vocab ? run.vocab[id] : ((run.token_strings || {})[id] ?? String(id));
 const isNum = (x) => typeof x === "number" && isFinite(x);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmtStep = (s) => Number(s).toLocaleString("en-US");
@@ -119,15 +120,22 @@ function spark(values, color) {
 function heatmap(box, D, values, color, fmt, label) {
   box.innerHTML = "";
   const rows = [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
-  const W = 640, ml = 52, mr = 8, mt = 4, rowH = 22, mb = 34, H = mt + rows.length * rowH + mb;
+  // many heads (e.g. GPT-2's 144): thinner rows, one label per layer
+  const dense = rows.length > 24, rowH = dense ? Math.max(4, Math.floor(576 / rows.length)) : 22, gap = dense ? 0 : 1;
+  const W = 640, ml = 52, mr = 8, mt = 4, mb = 34, H = mt + rows.length * rowH + mb;
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label }, box);
   const n = D.steps.length, cw = (W - ml - mr) / Math.max(1, n);
   rows.forEach((h, r) => {
     const y = mt + r * rowH;
-    el("text", { x: ml - 8, y: y + rowH / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = `L${h.layer} H${h.head}`;
+    const firstOfLayer = r === 0 || rows[r - 1].layer !== h.layer;
+    if (!dense) el("text", { x: ml - 8, y: y + rowH / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = `L${h.layer} H${h.head}`;
+    else if (firstOfLayer) {
+      const n = rows.filter((x) => x.layer === h.layer).length;
+      el("text", { x: ml - 8, y: y + (n * rowH) / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = `L${h.layer}`;
+    }
     if (r > 0 && rows[r - 1].layer !== h.layer) el("line", { x1: ml, x2: W - mr, y1: y - 0.5, y2: y - 0.5, stroke: "var(--panel)", "stroke-width": 2 }, svg);
     values[h.id].forEach((v, i) => {
-      const c = el("rect", { x: ml + i * cw, y: y + 1, width: cw + 0.4, height: rowH - 2, fill: color(v), "data-head": h.id, "data-step": D.steps[i] }, svg);
+      const c = el("rect", { x: ml + i * cw, y: y + gap, width: cw + 0.4, height: rowH - 2 * gap + (dense ? 0.4 : 0), fill: color(v), "data-head": h.id, "data-step": D.steps[i] }, svg);
       hover(c, () => `<b>${h.id}</b> · step ${fmtStep(D.steps[i])}<br>${fmt(v)}`);
     });
   });
@@ -194,16 +202,26 @@ function render() {
   for (const p of D.prompts) {
     const div = document.createElement("div"); div.className = "mult"; div.dataset.testid = "prompt-" + p.id;
     const vals = D.steps.map((x) => D.base(D.at(x, p.id)));
-    const o = D.at(s, p.id), pred = o && o.baseline ? (run.vocab ? run.vocab[o.baseline.top_id] : o.baseline.top_id) : null;
+    const o = D.at(s, p.id), pred = o && o.baseline ? tokenString(run, o.baseline.top_id) : null;
     div.innerHTML = `<h3>${p.tokens.map((t, i) => tok(p, i)).join(" ")} → ${esc(p.target)}</h3><div class="sub">P(${esc(p.target)}) now <b data-testid="p-${p.id}">${fmtP(vals[last])}</b> · predicts <b class="mono">${esc(pred ?? "—")}</b></div><div class="chart"></div>`;
     pbox.appendChild(div);
     lineChart(div.querySelector(".chart"), D, [{ key: "p", label: `P(${p.target})`, color: "var(--s1)", values: vals }], { w: 320, h: 150, y0: 0, y1: 1, yticks: [0, .5, 1], label: `P(${p.target}) for ${p.tokens.join(" ")}` });
   }
 
   // latest attention per prompt: heads × tokens
-  $("latest-hint").innerHTML = `step ${fmtStep(s)} · each grid: rows = heads, columns = prompt tokens with their positions, cell = attention from the final (highlighted) query token`;
+  let rows = [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
+  const LIMIT = 16, SHOW = 12;
+  let subset = "";
+  if (rows.length > LIMIT) {          // too many to draw per prompt: show the heads with the largest measured effect now
+    // rank by the largest measured effect at any recorded step: at saturation (P ≈ 1) the
+    // latest-step effects are all ~0 and would make the choice arbitrary
+    const eff = (h) => Math.max(0, ...D.importance[h.id].filter(isNum).map(Math.abs));
+    const keep = new Set([...rows].sort((a, b) => eff(b) - eff(a)).slice(0, SHOW).map((h) => h.id));
+    rows = rows.filter((h) => keep.has(h.id));
+    subset = ` · showing the ${SHOW} of ${D.heads.length} heads with the largest |mean Δ P(target)| at any recorded step; every head is in the heatmaps above and in run.json`;
+  }
+  $("latest-hint").innerHTML = `step ${fmtStep(s)} · each grid: rows = heads, columns = prompt tokens with their positions, cell = attention from the final (highlighted) query token${subset}`;
   const lbox = $("latest"); lbox.innerHTML = "";
-  const rows = [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
   for (const p of D.prompts) {
     const div = document.createElement("div"); div.className = "mult";
     div.innerHTML = `<h3>${p.tokens.map((t, i) => tok(p, i)).join(" ")} → ${esc(p.target)}</h3>`;

@@ -10,6 +10,7 @@ A run record is one UTF-8 JSON object. Any trainer can write one. `circuitreel v
 | `version` | `1` | bumped on breaking changes |
 | `run` | object | identity: `id` (required string), plus free-form `name`, `seed`, `model` (config), `train`, `task`, `created_utc`, `torch_version`, `device` |
 | `vocab` | string[] or null | id → display string. If present, every token id must index into it |
+| `token_strings` | object (optional) | sparse alternative for large vocabularies: `{"<id>": "display string"}` for the ids the record uses |
 | `probe` | object | how observations were taken (below) |
 | `intervention` | object | the counterfactual definition (below) |
 | `prompts` | object[] | the fixed probe prompts |

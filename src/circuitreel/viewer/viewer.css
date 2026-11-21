@@ -126,3 +126,7 @@ table.data th, table.data td { padding: 2px 10px; text-align: right; border-bott
 table.data th { color: var(--text-dim); font-weight: 600; }
 table.data tr.cur td { background: var(--accent-soft); }
 #tooltip { position: fixed; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--panel-border); border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.14); z-index: 20; font-variant-numeric: tabular-nums; }
+
+.layer-chips { display: flex; gap: 4px; flex-wrap: wrap; margin: -2px 0 8px; align-items: center; font-size: 12px; color: var(--text-dim); }
+.layer-chips button { padding: 2px 9px; border-radius: 999px; font: 12px "SF Mono", ui-monospace, Menlo, monospace; }
+.layer-chips button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
