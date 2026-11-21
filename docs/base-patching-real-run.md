@@ -145,3 +145,26 @@ What this supports, for this model, task and prompt set:
 What it does not support: that these layers matter for other fine-tunes or models, or why they
 change. The prompts are 8 per category, the threshold was chosen from a bf16 precision
 measurement, and "helps" here means a larger margin on the probe prompt, not better behaviour.
+
+## Direct attribution on Unsloth (2026-11-21, rental `rental-id`, 21:43–22:12 UTC, about $1.70)
+
+`Adapter.direct()` was added to the Unsloth adapter and required in `base_patch.py unsloth`
+(a failed check fails the run). Raw: `spike_out/base_patch_unsloth_direct.json`,
+`base_patch_unsloth_direct2.json`.
+
+* First attempt failed loudly: "the final norm passed to DirectReadout was not called". Unsloth
+  applies the final norm with its own kernel (`fast_rms_layernorm(self.norm, x)`) and never calls
+  the module, so a hook on it does not fire. `DirectReadout` gained `resid_from=`: the final
+  residual is read from the output of the last decoder layer and the norm is applied to it; the
+  readout check then confirms the result reproduces the model's logits.
+* With that, two runs (1000 steps, Qwen3-0.6B bf16): bars 1–4 all pass. Direct checks passed at
+  all 11 probes; RMSNorm recognised; worst relative error 0.093 and 0.100 on the margin, 0.0043
+  on the norm. The bf16 tolerance for these checks is 0.25, so they catch a wrong readout, not a
+  small one.
+* Cost: probing took 32.5 s and 31.2 s of runs whose training took 113 s and 105 s (22.9% and
+  23.8% after step 0). The first run of this document, without direct attribution and on a
+  different rental of similar speed, took 20.5 s against 104 s (14.8%). So direct attribution
+  adds roughly 11 s over 11 probes here, about 1 s per probe. **This is a comparison across
+  machines**: the same-machine run without it was lost when the rental reached its safety
+  deadline. Writing the values with one list conversion per layer did not change it (32.5 →
+  31.2 s), so the time is in computing the contributions, not in storing them.

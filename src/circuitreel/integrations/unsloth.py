@@ -134,19 +134,32 @@ class Adapter:
                              "set UNSLOTH_RETURN_LOGITS=1)")
         return logits
 
-    def direct(self, norm=None, unembed=None):
+    def direct(self, norm=None, unembed=None, resid_from=None):
         """A ``DirectReadout`` for direct logit attribution on an Unsloth model. The output
         projection of each layer is the ``apply_o`` this adapter wrapped (so a fused LoRA is
         included), called without going through the wrapper, so the call-count guard is not
         affected. The final norm and unembedding are found as for Hugging Face models; pass
-        ``norm`` / ``unembed`` to override."""
+        ``norm`` / ``unembed`` to override.
+
+        Unsloth applies the final norm with its own kernel (``fast_rms_layernorm(self.norm, x)``),
+        not by calling the module, so a hook on the norm never fires. The final residual is
+        read from the output of the last decoder layer (the module that owns the last
+        attention) and the norm is applied to it here; the readout check confirms that this
+        reproduces the model's logits. Pass ``resid_from`` to name that layer yourself."""
         from ..direct import DirectReadout, find_readout
         norm, unembed = find_readout(self.model, norm, unembed)
+        if resid_from is None:
+            last = self.modules[-1]
+            name = next(n for n, mod in self.model.named_modules() if mod is last)
+            if "." not in name:
+                raise ValueError("cannot find the decoder layer that owns the last attention module; "
+                                 "pass resid_from= explicitly (norm lookup)")
+            resid_from = self.model.get_submodule(name.rsplit(".", 1)[0])
         proj = {}
         for m in self.modules:
             inner = self._wrappers[m.layer_idx].circuitreel_inner
             proj[m.layer_idx] = (lambda X, m=m, inner=inner: inner(m, X))
-        return DirectReadout(proj, norm, unembed)
+        return DirectReadout(proj, norm, unembed, resid_from=resid_from)
 
     def recorder(self, prompts, targets, total_steps: int, direct="auto", **kw):
         """A Recorder with this adapter's taps, guarded forward and cost-aware defaults.

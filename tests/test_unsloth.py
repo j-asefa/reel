@@ -256,21 +256,40 @@ def test_focus_dashboard_renders_missing_effects(tmp_path):
 
 
 # ---------------------------------------------------------------- direct logit attribution
-class ReadoutModel(FastModel):
-    """The stand-in with a final norm and an ``lm_head``, as Unsloth's Llama-family models have."""
+class Block(nn.Module):
+    """A decoder layer that owns its attention, as in Unsloth's Llama-family models."""
+    def __init__(self, layer):
+        super().__init__()
+        self.self_attn = FastAttention(layer)
+
+    def forward(self, x):
+        return (x + self.self_attn(x),)             # a tuple, like the real layer outputs
+
+
+class ReadoutModel(nn.Module):
+    """Stand-in with decoder layers, a final RMSNorm and an ``lm_head``. Like Unsloth, the final
+    norm is applied by a kernel that reads the norm module's weight; the module is never called."""
     def __init__(self, cap=False):
         super().__init__()
+        torch.manual_seed(0)
+        self.emb = nn.Embedding(V, D)
+        self.blocks = nn.ModuleList(Block(i) for i in range(L))
         self.norm = nn.RMSNorm(D, eps=1e-6)
         with torch.no_grad():
             self.norm.weight.uniform_(0.5, 1.5)
-        self.lm_head = self.head
+        self.lm_head = nn.Linear(D, V, bias=False)
         self.cap = cap
+
+    @property
+    def layers(self):
+        return [b.self_attn for b in self.blocks]
 
     def forward(self, input_ids, use_cache=False):
         x = self.emb(input_ids)
-        for a in self.layers:
-            x = x + a(x)
-        logits = self.lm_head(self.norm(x))
+        for blk in self.blocks:
+            x = blk(x)[0]
+        x = F.rms_norm(x, (D,), self.norm.weight, 1e-6)          # not self.norm(x): no hook fires
+        logits = self.lm_head(x)
         return Out(logits=15 * torch.tanh(logits / 15) if self.cap else logits)
 
 
@@ -296,7 +315,7 @@ def test_direct_attribution_uses_the_wrapped_apply_o_and_matches_reference():
     seen = {}
     a = model.layers[l]
     h1 = a.o_proj.register_forward_pre_hook(lambda mod, args: seen.__setitem__("z", args[0].detach()))
-    h2 = model.norm.register_forward_pre_hook(lambda mod, args: seen.__setitem__("x", args[0].detach()))
+    h2 = model.blocks[-1].register_forward_hook(lambda mod, args, out: seen.__setitem__("x", out[0].detach()))
     with torch.no_grad():
         logits = model(torch.tensor([p])).logits[0, -1]
     h1.remove(); h2.remove()
@@ -311,6 +330,11 @@ def test_direct_attribution_uses_the_wrapped_apply_o_and_matches_reference():
     assert got == pytest.approx(want, abs=2e-5)
     rec.after_step(2); rec.after_step(4)           # later probes: the guard still sees one wrapper call per layer
     assert all("direct" in o for per in rec.observations.values() for o in per)
+    # a hook on the norm module alone would never fire on this model: that is refused, not misrecorded
+    from circuitreel import DirectReadout, DirectReadoutError
+    hooked_norm = DirectReadout(ad.direct().out_proj, model.norm, model.lm_head)
+    with pytest.raises(DirectReadoutError, match="resid_from"):
+        ad.recorder(PROMPTS, TARGETS, total_steps=4, probes=2, cost_budget=None, direct=hooked_norm)
     ad.detach()
 
 

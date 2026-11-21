@@ -508,9 +508,10 @@ class Recorder:
                     fills["mean"] = self._head_means(device)
                 for idxs, seen, outs, tgt, runner, margin in pending:
                     contrib = self.direct.contributions(seen, outs, fills.get("mean"), tgt, runner, margin)
+                    rows = {l: {k: v.tolist() for k, v in d.items()} for l, d in contrib.items()}   # one copy, not one .item() per value
                     for j, i in enumerate(idxs):
                         per_prompt[i]["direct"] = {
-                            fmt.head_id(l, h): {k: _sig(v[j, h].item()) for k, v in contrib[l].items()}
+                            fmt.head_id(l, h): {k: _sig(v[j][h]) for k, v in rows[l].items()}
                             for (l, h) in self.heads}
                 del pending
                 # 3) interventions: every batch copy gets exactly one intervention

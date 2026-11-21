@@ -88,9 +88,16 @@ class DirectReadout:
         ``.bias``; it cancels in no head's contribution and only enters the check.
     check_tol : relative tolerance of both checks in float32. Lower-precision models get
         ``max(check_tol, 64 * unit roundoff)``.
+    resid_from : for models that apply the final norm without calling the module (Unsloth's
+        fast path runs its own kernel on ``model.norm``'s weights): a module whose output is
+        the final residual stream, normally the last decoder layer. The residual is read
+        there and the norm output is computed by calling ``norm`` on it; the first check then
+        confirms that this reproduces the model's own logits.
     """
 
-    def __init__(self, out_proj: dict, norm: nn.Module, unembed, check_tol: float = 1e-3):
+    def __init__(self, out_proj: dict, norm: nn.Module, unembed, check_tol: float = 1e-3,
+                 resid_from: Optional[nn.Module] = None):
+        self.resid_from = resid_from
         self.out_proj = {int(l): f for l, f in out_proj.items()}
         if not self.out_proj or not all(callable(f) for f in self.out_proj.values()):
             raise ValueError("out_proj must map each tapped layer to a callable")
@@ -121,6 +128,15 @@ class DirectReadout:
         """Forward hook on the final norm: keeps its input and output at the final
         position for the next forward pass. Returns the handle (remove it afterwards)."""
         self._seen = None
+        if self.resid_from is not None:
+            def at_resid(mod, args, out):
+                x = out[0] if isinstance(out, (tuple, list)) else out
+                x = x[:, -1].detach()
+                with torch.no_grad():
+                    y = self.norm(x)
+                self._seen = {"x": x, "y": y.detach(), "dtype": x.dtype}
+
+            return self.resid_from.register_forward_hook(at_resid)
 
         def hook(mod, args, out):
             x = args[0]
@@ -131,8 +147,10 @@ class DirectReadout:
     def take(self) -> dict:
         seen, self._seen = self._seen, None
         if seen is None:
-            raise DirectReadoutError("the final norm passed to DirectReadout was not called during the "
-                                     "probe forward; pass the module the model actually uses")
+            raise DirectReadoutError(
+                ("the resid_from module" if self.resid_from is not None else "the final norm")
+                + " passed to DirectReadout was not called during the probe forward; pass the module the "
+                  "model actually uses (models that apply the norm through their own kernel need resid_from=)")
         return seen
 
     # ------------------------------------------------------------ frozen normalisation
