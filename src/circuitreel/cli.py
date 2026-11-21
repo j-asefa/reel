@@ -5,6 +5,7 @@
   circuitreel serve    runs/demo-seed0 --port 8040           # watch a run live
   circuitreel validate run.json
   circuitreel changes  a.json b.json c.json --control x.json y.json   # consistent head changes
+  circuitreel stats    run.json --min-effect 0.1                      # is each effect real and large enough?
 """
 import argparse
 import json
@@ -33,7 +34,25 @@ def main(argv=None):
     c.add_argument("--threshold", type=float, default=2.0, help="minimum change, in the metric's units")
     c.add_argument("--kind", default="zero", help="intervention kind: zero, mean, patch, base")
     c.add_argument("--metric", default="logprob", choices=["logprob", "margin"])
+    t = sub.add_parser("stats", help="per-cell verdicts: noise floor, bootstrap interval over prompts, minimum effect")
+    t.add_argument("run_json", help="run record (.json, .json.gz, or exported .html)")
+    t.add_argument("--kind", default="zero", help="intervention kind: zero, mean, patch, base")
+    t.add_argument("--metric", default="logprob", choices=["logprob", "margin"])
+    t.add_argument("--min-effect", type=float, default=0.1, help="smallest effect that counts, in the metric's units")
+    t.add_argument("--step", type=int, default=None, help="step to summarise (default: the last recorded)")
+    t.add_argument("--top", type=int, default=10, help="detected rows to list per group")
+    t.add_argument("--n-boot", type=int, default=2000)
+    t.add_argument("--seed", type=int, default=0)
+    t.add_argument("--json", dest="json_out", default=None, help="also write every cell and change as JSON")
     args = ap.parse_args(argv)
+    if args.cmd == "stats":
+        from .stats import format_stats, load, run_stats
+        out = run_stats(load(args.run_json), args.kind, args.metric, args.min_effect, args.n_boot, args.seed)
+        if args.json_out:
+            with open(args.json_out, "w", encoding="utf-8") as f:
+                json.dump(out, f)
+        print(format_stats(out, args.step, args.top))
+        return 0
     if args.cmd == "changes":
         from .compare import changed_heads, format_rows, load
         rows = changed_heads([load(p) for p in args.runs], [load(p) for p in args.control],

@@ -45,7 +45,12 @@ circuitreel serve runs/demo-seed0 --port 8040      # http://localhost:8040/  (al
 circuitreel validate runs/demo-seed0/run.json
 circuitreel export   runs/demo-seed0/run.json -o dashboard.html
 circuitreel export   runs/demo-seed0/run.json -o replay.html --replay
+
+# is each recorded effect real and large enough? (bootstrap interval over prompts, noise floor, minimum effect)
+circuitreel stats    runs/demo-seed0/run.json --min-effect 0.1 --json stats.json
 ```
+
+`circuitreel stats` gives every step, prompt group and intervention a verdict: `detected`, `small` (below `--min-effect`), `uncertain` (the 95% bootstrap interval over prompts includes 0), `within_noise` (no larger than the repeat floor of the paired null reference) or `not_recorded`. The same verdicts cover the change from the first to the last step. It also flags cells with fewer than 20 prompts, whose intervals are too narrow. The interval covers which prompts were sampled in one run, not training seeds or data. Use `circuitreel changes` across seeds and a control run for that. Details are in `src/circuitreel/stats.py`.
 
 ## Monitoring dashboard
 
@@ -499,7 +504,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 ## Layout
 
 ```
-src/circuitreel/   tap.py (model-side), recorder.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
+src/circuitreel/   tap.py (model-side), recorder.py, stats.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
                    integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py; nanogpt.py; nanochat.py)
 examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py, nanogpt_recall.py, nanochat_recall.py
 tests/             tiny_model.py (independent model) + tests
