@@ -22,8 +22,10 @@ Bars (fixed before the run; each is reported as pass/fail in base_patch_<mode>.j
   3. Probing with base_context leaves training state alone: the trainable weights hash the
      same before and after a probe, requires_grad flags are unchanged at the end, and the
      model is back in train mode. No guard raised.
-  4. (hf only) Both direct-attribution checks pass at every probe in bf16; their worst
-     relative errors are reported.
+  4. Both direct-attribution checks pass at every probe in bf16; their worst relative errors
+     are reported. hf from the first run; unsloth from the run of 2026-11-21 after
+     `Adapter.direct()` was added to the Unsloth adapter (required there, so a failed check
+     fails the run).
 Reported, not gated: probe cost, the layers and heads with the largest `base` effect at the
 last step, held-out SST-2 accuracy before and after.
 """
@@ -137,8 +139,9 @@ info = {"name": f"qwen3-0.6b-{MODE}-sst2-base-patching", "seed": SEED,
 common = dict(decode=tok.decode, prompt_labels=[p[0] for p in probes], run_info=info,
               base_context=model.disable_adapter)
 if MODE == "unsloth":
-    direct = None
-    rec = ad.recorder(prompts, targets, total_steps=STEPS, **common)
+    # required, not "auto": on this model a failed readout check must fail the run (bar 4)
+    direct = ad.direct() if os.environ.get("BASEPATCH_DIRECT", "1") == "1" else None
+    rec = ad.recorder(prompts, targets, total_steps=STEPS, direct=direct, **common)
 else:
     direct = ad.direct()
     rec = Recorder(model, prompts, targets, probes=PROBES, total_steps=STEPS, forward_fn=forward,

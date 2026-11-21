@@ -134,15 +134,47 @@ class Adapter:
                              "set UNSLOTH_RETURN_LOGITS=1)")
         return logits
 
-    def recorder(self, prompts, targets, total_steps: int, **kw):
-        """A Recorder with this adapter's taps, guarded forward and cost-aware defaults."""
+    def direct(self, norm=None, unembed=None):
+        """A ``DirectReadout`` for direct logit attribution on an Unsloth model. The output
+        projection of each layer is the ``apply_o`` this adapter wrapped (so a fused LoRA is
+        included), called without going through the wrapper, so the call-count guard is not
+        affected. The final norm and unembedding are found as for Hugging Face models; pass
+        ``norm`` / ``unembed`` to override."""
+        from ..direct import DirectReadout, find_readout
+        norm, unembed = find_readout(self.model, norm, unembed)
+        proj = {}
+        for m in self.modules:
+            inner = self._wrappers[m.layer_idx].circuitreel_inner
+            proj[m.layer_idx] = (lambda X, m=m, inner=inner: inner(m, X))
+        return DirectReadout(proj, norm, unembed)
+
+    def recorder(self, prompts, targets, total_steps: int, direct="auto", **kw):
+        """A Recorder with this adapter's taps, guarded forward and cost-aware defaults.
+
+        ``direct``: ``"auto"`` (default) also records direct logit attribution when the model's
+        readout can be identified and passes its checks at step 0; if not, it warns once and
+        records without it. Pass a ``DirectReadout`` to require it (a failed check then
+        raises) or ``None`` to switch it off."""
+        import warnings
+
+        from ..direct import DirectReadoutError
         from ..recorder import Recorder
         if "every" not in kw:
             kw.setdefault("probes", 10)
         opts = dict(taps=self.taps, forward_fn=self.forward_fn, capture_attention=False,
                     ablation_batch=64, focus_k=32, layer_windows=(3,))
         opts.update(kw)
-        return Recorder(self.model, prompts, targets, total_steps=total_steps, **opts)
+        if direct == "auto":
+            try:
+                return Recorder(self.model, prompts, targets, total_steps=total_steps, direct=self.direct(), **opts)
+            except (ValueError, DirectReadoutError) as e:
+                if isinstance(e, ValueError) and "norm" not in str(e) and "output embeddings" not in str(e):
+                    raise                              # not about the readout: a real argument error
+                warnings.warn(f"circuitreel: recording without direct logit attribution ({e}). Pass "
+                              "direct=adapter.direct(norm=..., unembed=...) to require it or direct=None "
+                              "to silence this.", RuntimeWarning, stacklevel=2)
+                direct = None
+        return Recorder(self.model, prompts, targets, total_steps=total_steps, direct=direct, **opts)
 
     def detach(self):
         for m in self.modules:

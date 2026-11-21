@@ -253,3 +253,83 @@ def test_focus_dashboard_renders_missing_effects(tmp_path):
                 assert errors == [], (name, errors)
         finally:
             browser.close()
+
+
+# ---------------------------------------------------------------- direct logit attribution
+class ReadoutModel(FastModel):
+    """The stand-in with a final norm and an ``lm_head``, as Unsloth's Llama-family models have."""
+    def __init__(self, cap=False):
+        super().__init__()
+        self.norm = nn.RMSNorm(D, eps=1e-6)
+        with torch.no_grad():
+            self.norm.weight.uniform_(0.5, 1.5)
+        self.lm_head = self.head
+        self.cap = cap
+
+    def forward(self, input_ids, use_cache=False):
+        x = self.emb(input_ids)
+        for a in self.layers:
+            x = x + a(x)
+        logits = self.lm_head(self.norm(x))
+        return Out(logits=15 * torch.tanh(logits / 15) if self.cap else logits)
+
+
+def lora_apply_o(self, X):                         # like Unsloth's fused apply_lora_o: o_proj plus a low-rank delta
+    return self.o_proj(X) + (X @ self.lora_A.T) @ self.lora_B.T
+
+
+def test_direct_attribution_uses_the_wrapped_apply_o_and_matches_reference():
+    model = ReadoutModel().eval()
+    g = torch.Generator().manual_seed(5)
+    for m in model.layers:
+        m.lora_A, m.lora_B = torch.randn(2, H * DH, generator=g) * 0.3, torch.randn(D, 2, generator=g) * 0.3
+        m.apply_o = lora_apply_o
+    ad = attach(model)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")             # "auto" must succeed here, without the fallback warning
+        rec = ad.recorder(PROMPTS, TARGETS, total_steps=4, probes=2, cost_budget=None)
+    run = rec.to_dict()
+    validate_run(run)
+    assert run["probe"]["direct"]["norm"].startswith("rmsnorm")
+    # reference for one head: effective projection (o_proj + B A) columns, frozen RMSNorm, lm_head rows
+    p, t, l, h = PROMPTS[0], TARGETS[0], 1, 2
+    seen = {}
+    a = model.layers[l]
+    h1 = a.o_proj.register_forward_pre_hook(lambda mod, args: seen.__setitem__("z", args[0].detach()))
+    h2 = model.norm.register_forward_pre_hook(lambda mod, args: seen.__setitem__("x", args[0].detach()))
+    with torch.no_grad():
+        logits = model(torch.tensor([p])).logits[0, -1]
+    h1.remove(); h2.remove()
+    others = logits.clone(); others[t] = float("-inf")
+    d = model.lm_head.weight[t] - model.lm_head.weight[int(others.argmax())]
+    sl = slice(h * DH, (h + 1) * DH)
+    W = a.o_proj.weight + a.lora_B @ a.lora_A
+    c = W[:, sl] @ seen["z"][0, -1, sl]
+    x = seen["x"][0, -1]
+    want = float(((c / (x.pow(2).mean() + 1e-6).sqrt() * model.norm.weight) @ d).detach())
+    got = next(o for o in run["observations"] if o["step"] == 0 and o["prompt"] == "p0")["direct"][f"L{l}H{h}"]["zero"]
+    assert got == pytest.approx(want, abs=2e-5)
+    rec.after_step(2); rec.after_step(4)           # later probes: the guard still sees one wrapper call per layer
+    assert all("direct" in o for per in rec.observations.values() for o in per)
+    ad.detach()
+
+
+def test_direct_auto_falls_back_with_a_warning_and_can_be_required_or_switched_off():
+    capped = ReadoutModel(cap=True).eval()         # soft-capped logits: the readout check must refuse
+    ad = attach(capped)
+    with pytest.warns(RuntimeWarning, match="without direct logit attribution"):
+        rec = ad.recorder(PROMPTS, TARGETS, total_steps=4, probes=2, cost_budget=None)
+    assert "direct" not in rec.to_dict()["probe"] and all("direct" not in o for o in rec.observations[0])
+    from circuitreel import DirectReadoutError
+    with pytest.raises(DirectReadoutError):         # required: the failed check raises
+        ad.recorder(PROMPTS, TARGETS, total_steps=4, probes=2, cost_budget=None, direct=ad.direct())
+    ad.detach()
+    plain = FastModel().eval()                      # no final norm to find: falls back too
+    ad = attach(plain)
+    with pytest.warns(RuntimeWarning, match="candidate final norms"):
+        ad.recorder(PROMPTS, TARGETS, total_steps=4, probes=2, cost_budget=None)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        rec = ad.recorder(PROMPTS, TARGETS, total_steps=4, probes=2, cost_budget=None, direct=None)
+    assert "direct" not in rec.to_dict()["probe"]
+    ad.detach()

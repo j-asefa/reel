@@ -102,24 +102,14 @@ class Adapter:
         is found by name (``ln_f``, ``norm``, ``final_layer_norm`` outside the layer stack);
         pass ``norm`` / ``unembed`` to override. A wrong guess fails the readout check at the
         first probe instead of recording wrong numbers."""
-        from ..direct import DirectReadout
+        from ..direct import DirectReadout, find_readout
         proj = {}
         for m in self.modules:
             p = getattr(m, "c_proj", None) or getattr(m, "o_proj", None)
             if p is None:
                 raise ValueError(f"layer {m.layer_idx}: no c_proj / o_proj output projection")
             proj[m.layer_idx] = p
-        if norm is None:
-            found = [mod for name, mod in self.model.named_modules()
-                     if name.split(".")[-1] in ("ln_f", "norm", "final_layer_norm")
-                     and not any(part.isdigit() for part in name.split("."))]
-            if len(found) != 1:
-                raise ValueError(f"found {len(found)} candidate final norms; pass norm= explicitly")
-            norm = found[0]
-        if unembed is None:
-            unembed = self.model.get_output_embeddings()
-            if unembed is None:
-                raise ValueError("the model has no output embeddings; pass unembed= explicitly")
+        norm, unembed = find_readout(self.model, norm, unembed)
         return DirectReadout(proj, norm, unembed)
 
     def detach(self):

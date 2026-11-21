@@ -45,6 +45,29 @@ import torch
 from torch import nn
 
 
+def find_readout(model, norm=None, unembed=None):
+    """The final norm and unembedding of a Hugging Face-style causal LM, for adapters. The norm
+    is found by name (``ln_f``, ``norm``, ``final_layer_norm`` outside the numbered layer
+    stack), the unembedding through ``get_output_embeddings()`` or ``lm_head``. Raises
+    ValueError when either cannot be identified; a wrong guess fails the readout check at the
+    first probe instead of recording wrong numbers."""
+    if norm is None:
+        found = [mod for name, mod in model.named_modules()
+                 if name.split(".")[-1] in ("ln_f", "norm", "final_layer_norm")
+                 and not any(part.isdigit() for part in name.split("."))]
+        if len(found) != 1:
+            raise ValueError(f"found {len(found)} candidate final norms; pass norm= explicitly")
+        norm = found[0]
+    if unembed is None:
+        get = getattr(model, "get_output_embeddings", None)
+        unembed = get() if callable(get) else None
+        if unembed is None:
+            unembed = getattr(model, "lm_head", None)
+        if unembed is None:
+            raise ValueError("the model has no output embeddings; pass unembed= explicitly")
+    return norm, unembed
+
+
 class DirectReadoutError(RuntimeError):
     """The named readout path does not reproduce the model; nothing was recorded."""
 
