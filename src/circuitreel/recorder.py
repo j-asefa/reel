@@ -73,6 +73,9 @@ class Recorder:
         random control group of k other heads drawn from the same layers (as far as
         possible). k is capped at a quarter of the recorded heads so a control exists.
         0 disables. Members are recorded per step.
+    taps : the capture points, ``{layer: AttentionTap}`` or a list of taps. Default: the
+        ``AttentionTap`` submodules found in ``model`` (hand-placed or added by the HF
+        adapter). Adapters that cannot add submodules (TransformerLens) pass theirs here.
     sinks : objects receiving a flat metric summary at every sampled step
         (``on_probe(step, metrics)``) and the written files at export
         (``on_export(run, files)``), e.g. ``circuitreel.integrations.WandbSink``.
@@ -89,13 +92,19 @@ class Recorder:
                  total_steps: Optional[int] = None, live_every_s: float = 1.0,
                  sinks: Sequence = (), ablation_batch: int = 16,
                  ablations: Sequence[str] = ("zero", "mean"), reference_prompts=None,
-                 layer_groups: bool = True, groups: Optional[dict] = None, answer_group_k: int = 4):
+                 layer_groups: bool = True, groups: Optional[dict] = None, answer_group_k: int = 4,
+                 taps=None):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if every < 1:
             raise ValueError("every must be >= 1")
         self.model = model
-        self.taps: dict[int, AttentionTap] = find_taps(model)
+        if taps is None:
+            self.taps: dict[int, AttentionTap] = find_taps(model)
+        else:
+            self.taps = dict(taps) if isinstance(taps, dict) else {t.layer: t for t in taps}
+            if not self.taps or not all(isinstance(t, AttentionTap) for t in self.taps.values()):
+                raise ValueError("taps must be AttentionTap instances")
         if heads == "all":
             heads = [(l, h) for l in sorted(self.taps) for h in range(self.taps[l].n_heads)]
         self.heads = [(int(l), int(h)) for l, h in heads]

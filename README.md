@@ -119,7 +119,7 @@ There are three optional extras:
 These are optional extras. The core package stays torch-only, and each library is imported only when you use it.
 
 ```bash
-pip install -e '.[integrations]'      # or one of: [wandb] [trackio] [tensorboard] [hf] [lightning]
+pip install -e '.[integrations]'      # or one of: [wandb] [trackio] [tensorboard] [hf] [lightning] [transformer-lens]
 ```
 
 ### Experiment trackers: send the causal panel to the tracker you already use
@@ -187,6 +187,30 @@ Not supported: encoder-decoder models, GPT-2's `reorder_and_upcast_attn`, and mo
 | **`initializer_range=0.1`** (the example's default) | **99.8%**, with ≥99% on the monitor subset from step 170 | [`replays/hf_gpt2_init0.1_dashboard.html`](replays/hf_gpt2_init0.1_dashboard.html) |
 
 Training took 48–55 s for 1,500 steps on one CPU thread, recording included. The dashboards make the difference visible: the stock run's held-out curve stays on the chance line, and its layer-1 heads never move attention onto the answer. The 0.1 run also shows a late instability around step 1,320, with a loss spike, a dip in probe probability, and L0H1/L0H3 becoming measurably important. Each config was run once, on one seed.
+
+### TransformerLens 4 (`TransformerBridge`): TL's own hook points
+
+```python
+from transformer_lens.model_bridge import TransformerBridge
+from circuitreel.integrations.transformer_lens import attach
+model = TransformerBridge.boot_native(cfg)      # or TransformerBridge.boot_transformers(name)
+adapter = attach(model)
+rec = Recorder(model, prompts, targets, every=10, taps=adapter.taps)
+```
+
+TransformerLens 4.0 replaced `HookedTransformer` with `TransformerBridge`.
+* **What it hooks:** each layer's `hook_q`, `hook_k`, `hook_v` and `hook_z`. `hook_z` is the per-head output right before W<sub>O</sub>, which is circuitreel's capture and ablation site, so nothing in the model is patched. Rotary models use `hook_rot_q`/`hook_rot_k`.
+* **How:** the adapter registers plain forward hooks on those hook points. Like TL's own hook wrapper, it applies each point's `hook_conversion`, so heads are laid out exactly as TL defines them. When nothing is probing, the hooks store nothing and return immediately.
+* **Alongside your own hooks:** TL's `reset_hooks` leaves the adapter's hooks alone, and your `run_with_hooks` and `run_with_cache` calls keep working.
+* **Wiring:** the taps go to the `Recorder` through `taps=`, because TL's bridge manages its own attributes.
+
+Tests (`tests/test_transformer_lens.py`) use TransformerLens itself as the reference:
+* rows are checked against `hook_pattern`;
+* zero and mean ablation of every head, and zero ablation of whole layers, are checked against TL's `run_with_hooks` editing `hook_z`, with means from `run_with_cache`;
+* logits are bit-identical with the adapter attached but idle, after probing, and after `detach()`;
+* a training run is bit-identical with and without the adapter and recorder.
+
+[`examples/tl_recall.py`](examples/tl_recall.py) trains a TL-native 2-layer × 4-head model on the recall task, measured on seed 0 on test-host in 50.6 s. It reaches 100% held-out accuracy, with ≥99% on the monitor subset from step 230. After training, its top-2 answer-attending heads again back each other up: −0.065 nats together against −0.002 summed, with a layer-matched control at −0.005.
 
 ### Real pretrained GPT-2 (124M, 12 layers × 12 heads)
 
@@ -284,7 +308,7 @@ The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned 
 ## Tests
 
 ```bash
-pytest -q                                                    # 46 tests, about 2 min on the test VM (integration tests skip if a library is absent)
+pytest -q                                                    # 60 tests, about 3 min on cpu-test-vm (scripts/remote-test.sh) (integration tests skip if a library is absent)
 CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
 ```
 
@@ -296,6 +320,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_tap_fast_path_and_reconstruction_guard`: a deliberately wrong `scale` is caught.
 * `test_format.py`: the validator rejects 10 kinds of malformed record; `null` ≠ 0; the HTML is self-contained and safe against `</script>` in token strings.
 * `test_pretrained_gpt2.py`: real GPT-2 weights, covering all 144 rows against HF, ablations against an independent hook, and the published induction heads recovered. Skipped if the weights are not cached.
+* `test_transformer_lens.py`: the TransformerLens 4 adapter against TL's own `hook_pattern`, `run_with_hooks` and `run_with_cache`, plus bit-identical training.
 * `test_hf_adapter.py`: the stock-model adapter on GPT-2 and Llama (sdpa and eager bases): transparency, rows against HF `output_attentions`, ablations against an independent pre-hook, bit-identical training, and refusal on a sliding window.
 * `test_integrations.py`: tracker sinks against real W&B (offline), Trackio and TensorBoard, and the HF Trainer and Lightning callbacks with bit-identical weights.
 * `test_dashboard_browser.py`: the static dashboard has **zero** input elements, its KPIs, per-prompt probabilities and heatmap cells match the record, and it makes no network requests. A live test serves a run over HTTP while the recorder advances it, and checks that the open page follows it from "step 0 of 4" to "finished" without a reload.
@@ -305,8 +330,8 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 
 ```
 src/circuitreel/   tap.py (model-side), recorder.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
-                   integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py)
-examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py
+                   integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py)
+examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py
 tests/             tiny_model.py (independent model) + tests
 replays/           assoc_recall_demo.html (+ .run.json, training log)
 docs/FORMAT.md
