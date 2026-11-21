@@ -21,7 +21,9 @@ MODE = os.environ.get("CR_MODE", "off")
 OUT = Path(os.environ.get("CR_OUT", "cr_out"))
 OUT.mkdir(parents=True, exist_ok=True)
 _S = {"adapter": None, "rec": None, "probe_s": 0.0, "init_probe_s": 0.0, "t_start": time.time()}
-_log = open(OUT / "steps.jsonl", "w")
+RANK = int(os.environ.get("RANK", 0))                # set by torchrun; rank 0 keeps the plain names
+_SUFFIX = "" if RANK == 0 else f"_rank{RANK}"
+_log = open(OUT / f"steps{_SUFFIX}.jsonl", "w")
 
 # Determinism, an experimental control applied identically to every run of a comparison (plan,
 # "Third run"). Level 1: deterministic torch algorithms, cuDNN, and FA3's deterministic backward.
@@ -40,9 +42,10 @@ if DET:
     elif _fa._fa3 is not None:
         _fa._fa3 = SimpleNamespace(flash_attn_func=functools.partial(_fa._fa3.flash_attn_func, deterministic=True),
                                    flash_attn_with_kvcache=_fa._fa3.flash_attn_with_kvcache)
-    print(f"[crhook] determinism level {DET}: USE_FA3={_fa.USE_FA3}, "
-          f"CUBLAS_WORKSPACE_CONFIG={os.environ.get('CUBLAS_WORKSPACE_CONFIG')}, "
-          f"TORCHDYNAMO_DISABLE={os.environ.get('TORCHDYNAMO_DISABLE')}", flush=True)
+    if RANK == 0:
+        print(f"[crhook] determinism level {DET}: USE_FA3={_fa.USE_FA3}, "
+              f"CUBLAS_WORKSPACE_CONFIG={os.environ.get('CUBLAS_WORKSPACE_CONFIG')}, "
+              f"TORCHDYNAMO_DISABLE={os.environ.get('TORCHDYNAMO_DISABLE')}", flush=True)
 
 def attach(orig_model):
     if MODE == "off":
@@ -96,5 +99,6 @@ def finish(orig_model, step):
     rec = _S["rec"]
     if rec is not None:
         rec.export(OUT / "run.json", dashboard=OUT / "dashboard.html", html=OUT / "replay.html")
-    (OUT / "summary.json").write_text(json.dumps(summary, indent=2))
-    print(f"[crhook] {json.dumps(summary)}", flush=True)
+    (OUT / f"summary{_SUFFIX}.json").write_text(json.dumps(summary, indent=2))
+    if RANK == 0:
+        print(f"[crhook] {json.dumps(summary)}", flush=True)

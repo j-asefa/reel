@@ -56,6 +56,12 @@ if what in ("bars123", "bars123exact"):
     if what == "bars123exact" and not exact:      # third run: exact comparison or nothing
         report("baselines bit-identical (required)", False, digests={a: summary(a)["weight_digest"] for a in base})
         sys.exit(1)
+    # multi-GPU: every rank's replica must end identical (summary_rank*.json next to summary.json)
+    for run in base + ["B", "P"]:
+        ranks = sorted((root / run).glob("summary_rank*.json"))
+        if ranks:
+            digests = {summary(run)["weight_digest"]} | {json.loads(f.read_text())["weight_digest"] for f in ranks}
+            ok &= report(f"replicas agree ({run})", len(digests) == 1, ranks=len(ranks) + 1, digests=sorted(digests))
     ev_a, ev_b = compile_events("A1"), compile_events("B")
     slow = med_dt("B") / med_dt("A1") - 1
     ok &= report("1 compile", ev_b["graph_breaks"] <= ev_a["graph_breaks"] and ev_b["recompiles"] <= ev_a["recompiles"]
@@ -74,10 +80,11 @@ elif what == "bar5":
     d = summary("D")
     train_s = sum(s["dt"] for s in steps("D"))
     probe_frac = (d["probe_s"] + d["init_probe_s"]) / train_s
-    slow = med_dt("D") / med_dt("A1") - 1
+    ref = "N" if (root / "N" / "steps.jsonl").exists() else "A1"    # N: normal-mode baseline (multi-GPU plan)
+    slow = med_dt("D") / med_dt(ref) - 1
     ok &= report("5 cost", probe_frac + max(slow, 0) <= 0.10, probe_s=d["probe_s"], init_probe_s=d["init_probe_s"],
                  train_s=train_s, probe_fraction=probe_frac, in_step_slowdown=slow, total=probe_frac + max(slow, 0),
-                 steps=d["steps"])
+                 steps=d["steps"], step_time_baseline=ref)
 elif what == "rows":
     a, b = (json.loads((root / f"checks_{k}.json").read_text()) for k in ("bf16", "fp32"))
     diffs = [max(abs(x - y) for x, y in zip(a["rows"][i][h], b["rows"][i][h])) for i in a["rows"] for h in a["rows"][i]]

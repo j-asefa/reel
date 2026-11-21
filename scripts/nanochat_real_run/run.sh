@@ -6,6 +6,7 @@
 set -euo pipefail
 what="${1:?setup|bars|full|checks}"
 DEPTH="${2:-12}"
+NPROC="${NPROC:-1}"                    # >1: launch with torchrun as nanochat's speedrun does
 NC=~/nanochat
 CR=~/circuitreel
 OUT=~/cr_real
@@ -31,6 +32,7 @@ print('step0', dict(torch=torch.__version__, cuda=torch.version.cuda, kernels=ke
 fi
 
 cd "$NC"
+if [ "$NPROC" -gt 1 ]; then LAUNCH="torchrun --standalone --nproc_per_node=$NPROC -m"; SEP="--"; else LAUNCH="python -m"; SEP=""; fi
 export PATH="$NC/.venv/bin:$PATH" PYTHONPATH="$HOOK:$NC"   # $NC: checks.py runs as a script, not -m
 train() {  # train <run> <CR_MODE> <args...>
   local run=$1 mode=$2; shift 2
@@ -40,7 +42,7 @@ train() {  # train <run> <CR_MODE> <args...>
   if [ "${LEVEL:-0}" -gt 0 ]; then det=(CR_DETERMINISTIC="$LEVEL" CUBLAS_WORKSPACE_CONFIG=:4096:8); fi
   if [ "${LEVEL:-0}" -ge 3 ]; then det+=(TORCHDYNAMO_DISABLE=1); fi
   env "${det[@]}" CR_MODE=$mode CR_OUT="$OUT/$run" TORCH_LOGS=recompiles,graph_breaks \
-    python -m scripts.base_train --depth="$DEPTH" --target-param-data-ratio=8 --run=dummy \
+    $LAUNCH scripts.base_train $SEP --depth="$DEPTH" --target-param-data-ratio=8 --run=dummy \
       --core-metric-every=-1 --sample-every=-1 --model-tag="cr-$run" "$@" > "$OUT/$run/log" 2>&1
   tail -n 1 "$OUT/$run/log"
 }
@@ -70,6 +72,8 @@ case "$what" in
     LEVEL=$LEVEL train B attach --num-iterations=200 --eval-every=-1
     LEVEL=$LEVEL CR_EVERY=50 train P probe --num-iterations=200 --eval-every=-1
     python "$HOOK/analyze.py" "$OUT" bars123exact | tee "$OUT/bars_123.txt" ;;
+  normal)                              # step-time baseline for bar 5, nanochat's normal mode
+    train N off --num-iterations=200 --eval-every=-1 ;;
   bars)
     for r in A1 A2 A3 A4; do train "$r" off --num-iterations=200 --eval-every=-1; done
     train B attach --num-iterations=200 --eval-every=-1
@@ -81,5 +85,10 @@ case "$what" in
   checks)
     python "$HOOK/checks.py" "$NANOCHAT_BASE_DIR/base_checkpoints" cr-D "$OUT/checks_bf16.json" ablate
     NANOCHAT_DTYPE=float32 python "$HOOK/checks.py" "$NANOCHAT_BASE_DIR/base_checkpoints" cr-D "$OUT/checks_fp32.json" rows
-    python "$HOOK/analyze.py" "$OUT" rows | tee "$OUT/bar_4c.txt" ;;
+    python "$HOOK/analyze.py" "$OUT" rows | tee "$OUT/bar_4c.txt"
+    if [ "$NPROC" -gt 1 ]; then         # 4d: probe shared across ranks vs single process
+      torchrun --standalone --nproc_per_node="$NPROC" "$HOOK/checks_dist.py" "$NANOCHAT_BASE_DIR/base_checkpoints" cr-D "$OUT/dist_shared.json"
+      python "$HOOK/checks_dist.py" "$NANOCHAT_BASE_DIR/base_checkpoints" cr-D "$OUT/dist_single.json"
+      python "$HOOK/checks_dist.py" --compare "$OUT/dist_shared.json" "$OUT/dist_single.json" | tee "$OUT/bar_4d.txt"
+    fi ;;
 esac

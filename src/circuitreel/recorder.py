@@ -129,6 +129,16 @@ class Recorder:
     sinks : objects receiving a flat metric summary at every sampled step
         (``on_probe(step, metrics)``) and the written files at export
         (``on_export(run, files)``), e.g. ``circuitreel.integrations.WandbSink``.
+    distributed : "auto" (default) splits each probe's intervention passes across the ranks
+        of an initialised ``torch.distributed`` group with more than one rank, e.g. under
+        ``torchrun``. Every rank runs the cheap baseline pass; rank 0 decides the
+        interventions and the mean-ablation values and broadcasts them; the passes are
+        shared out round-robin and gathered, so the record equals a single-process probe.
+        Only rank 0 writes files and calls sinks. **Every rank must construct the Recorder
+        and call ``after_step`` with the same steps** (probes are collective). Weights must be
+        replicated (DDP: pass ``model.module``; nanochat's distributed optimizer): ranks run
+        different numbers of forward passes, so FSDP / ZeRO-3 / tensor parallel would hang. ``False``
+        probes on every rank independently with no communication.
     """
 
     def __init__(self, model: nn.Module, prompts: Sequence[Sequence[int]],
@@ -146,7 +156,8 @@ class Recorder:
                  taps=None, probes: Optional[int] = None, capture_attention: bool = True,
                  cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
-                 base_context: Optional[Callable] = None, null_reference: bool = True):
+                 base_context: Optional[Callable] = None, null_reference: bool = True,
+                 distributed="auto"):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if not len(prompts):
@@ -257,6 +268,15 @@ class Recorder:
         self._control_matched: dict[int, bool] = {}
         self._created = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
         self.run_info.setdefault("id", uuid.uuid4().hex[:12])
+        self._rank, self._world = 0, 1
+        if distributed not in ("auto", True, False):
+            raise ValueError('distributed must be "auto", True or False')
+        if distributed:
+            import torch.distributed as tdist
+            if tdist.is_available() and tdist.is_initialized():
+                self._rank, self._world = tdist.get_rank(), tdist.get_world_size()
+            elif distributed is True:
+                raise RuntimeError("distributed=True but torch.distributed is not initialised")
         # group equal-length prompts -> no padding needed; final real query = T-1
         groups = defaultdict(list)
         for i, p in enumerate(self.prompts):
@@ -358,7 +378,7 @@ class Recorder:
                          with_effects=True, effect_metrics=("margin", "logprob"))
 
     def _notify(self, step: int) -> None:
-        if self.sinks:
+        if self.sinks and self._rank == 0:
             m = self.summary(step)
             for sink in self.sinks:
                 sink.on_probe(step, m)
@@ -369,6 +389,8 @@ class Recorder:
         monitoring dashboard and/or the interactive replay as single HTML files."""
         run = self.to_dict(metrics=metrics, state="finished")
         fmt.validate_run(run)
+        if self._rank != 0:                              # rank 0 writes; other ranks hold the same record
+            return run
         _atomic_write(Path(json_path), json.dumps(run, separators=(",", ":")))
         if self.live_path and self.live_path.resolve() != Path(json_path).resolve():
             _atomic_write(self.live_path, json.dumps(run, separators=(",", ":")))
@@ -384,7 +406,7 @@ class Recorder:
 
     def _write_live(self) -> None:
         # throttled: rewriting a ~1 MB record after every probe would dominate probe cost
-        if self.live_path is None or time.monotonic() - self._last_live < self.live_every_s:
+        if self.live_path is None or self._rank != 0 or time.monotonic() - self._last_live < self.live_every_s:
             return
         self._last_live = time.monotonic()
         run = self.to_dict(state="running")
@@ -495,54 +517,78 @@ class Recorder:
                 full = not self.focus_k or self._focus_heads is None or step in self.full_steps
                 subset = None if full else set(self._focus_heads)
                 targets = self._static_targets(subset) + self._dynamic_targets(step, per_prompt)
+                if self._world > 1:
+                    # rank 0's plan (targets, chosen groups, mean fills) is the plan on every rank
+                    targets, fills = self._share_plan(step, targets, fills, device)
+                # the passes in a fixed order; with several ranks each runs every world-th one
+                passes, first_of = [], set()
                 for length, idxs in self._groups.items():
-                    ids, tgt = self._batch(idxs, device)
-                    B = len(idxs)
-                    sources = {}                                # rows in a pass -> kind -> {layer: (rows, H, T, Dh)}
                     first = True
                     for kind in self.ablations:
                         for c in range(0, len(targets), self.ablation_batch):
-                            chunk = targets[c:c + self.ablation_batch]
-                            n = len(chunk)
-                            # untouched copies of the batch ride along as this pass's reference
-                            extra = (2 if first else 1) if self.null_reference else 0
-                            keeps = {}
-                            for ci, (_, members) in enumerate(chunk):
-                                for l, h in members:
-                                    keep = keeps.setdefault(l, torch.ones((n + extra) * B, self.taps[l].n_heads))
-                                    keep[ci * B:(ci + 1) * B, h] = 0
-                            fill = fills[kind] if kind == "mean" else None
-                            if kind in ("patch", "base"):
-                                # the outputs to patch in come from a pass with the same number of rows as
-                                # the pass they go into: low-precision kernels round differently by batch
-                                # size, and a source from a smaller pass would add that difference
-                                reps = n + extra
-                                if reps not in sources:
-                                    sources[reps] = self._patch_sources(idxs, ids, device, reps)
-                                fill = sources[reps][kind]
-                            self._arm(capture=False, ablate_keep=keeps, ablate_fill=fill)
-                            m = self._final_metrics(ids.repeat(n + extra, 1), tgt.repeat(n + extra))
-                            self._disarm()
-                            for j, i in enumerate(idxs):
-                                o = per_prompt[i]
-                                ref = None
-                                if extra:
-                                    r = n * B + j
-                                    nulls = o.setdefault("null", [])
-                                    ref = len(nulls)
-                                    nulls.append({"logprob": _sig(m["logprob"][r].item()), "margin": _sig(m["margin"][r].item())})
-                                    noise = o.setdefault("noise", {})
-                                    for q in ("logprob", "margin"):
-                                        off = abs(m[q][r].item() - raw_base[i][q])
-                                        noise[q + "_offset"] = _sig(max(noise.get(q + "_offset", 0.0), off))
-                                        if extra == 2:
-                                            noise[q + "_repeat"] = _sig(abs(m[q][r].item() - m[q][r + B].item()))
-                                for ci, (name, _) in enumerate(chunk):
-                                    r = ci * B + j
-                                    o["effects"][f"{kind}/{name}"] = {
-                                        "logprob": _sig(m["logprob"][r].item()), "margin": _sig(m["margin"][r].item()),
-                                        **({"ref": ref} if ref is not None else {})}
+                            if first:
+                                first_of.add(len(passes))
+                            passes.append((length, kind, c))
                             first = False
+                results, sources = [], {}                       # (length, rows) -> kind -> {layer: fill}
+                for p_i, (length, kind, c) in enumerate(passes):
+                    if p_i % self._world != self._rank:
+                        continue
+                    idxs = self._groups[length]
+                    ids, tgt = self._batch(idxs, device)
+                    B = len(idxs)
+                    chunk = targets[c:c + self.ablation_batch]
+                    n = len(chunk)
+                    # untouched copies of the batch ride along as this pass's reference
+                    extra = (2 if p_i in first_of else 1) if self.null_reference else 0
+                    keeps = {}
+                    for ci, (_, members) in enumerate(chunk):
+                        for l, h in members:
+                            keep = keeps.setdefault(l, torch.ones((n + extra) * B, self.taps[l].n_heads))
+                            keep[ci * B:(ci + 1) * B, h] = 0
+                    fill = fills[kind] if kind == "mean" else None
+                    if kind in ("patch", "base"):
+                        # the outputs to patch in come from a pass with the same number of rows as
+                        # the pass they go into: low-precision kernels round differently by batch
+                        # size, and a source from a smaller pass would add that difference
+                        reps = n + extra
+                        if (length, reps) not in sources:
+                            sources[(length, reps)] = self._patch_sources(idxs, ids, device, reps)
+                        fill = sources[(length, reps)][kind]
+                    self._arm(capture=False, ablate_keep=keeps, ablate_fill=fill)
+                    m = self._final_metrics(ids.repeat(n + extra, 1), tgt.repeat(n + extra))
+                    self._disarm()
+                    lp, mg = m["logprob"].tolist(), m["margin"].tolist()
+                    out = []                                    # per prompt of the group
+                    for j in range(B):
+                        nulls = [(lp[n * B + j + e * B], mg[n * B + j + e * B]) for e in range(extra)]
+                        effects = {f"{kind}/{name}": (lp[ci * B + j], mg[ci * B + j]) for ci, (name, _) in enumerate(chunk)}
+                        out.append((nulls, effects))
+                    results.append((p_i, out))
+                if self._world > 1:
+                    import torch.distributed as tdist
+                    gathered = [None] * self._world
+                    tdist.all_gather_object(gathered, results)
+                    results = sorted((r for part in gathered for r in part), key=lambda r: r[0])
+                # merge in pass order, exactly as a single process records it
+                for p_i, out in results:
+                    for j, i in enumerate(self._groups[passes[p_i][0]]):
+                        o = per_prompt[i]
+                        nulls, effects = out[j]
+                        ref = None
+                        if nulls:
+                            olist = o.setdefault("null", [])
+                            ref = len(olist)
+                            olist.append({"logprob": _sig(nulls[0][0]), "margin": _sig(nulls[0][1])})
+                            noise = o.setdefault("noise", {})
+                            for qi, q in enumerate(("logprob", "margin")):
+                                off = abs(nulls[0][qi] - raw_base[i][q])
+                                noise[q + "_offset"] = _sig(max(noise.get(q + "_offset", 0.0), off))
+                                if len(nulls) == 2:
+                                    noise[q + "_repeat"] = _sig(abs(nulls[0][qi] - nulls[1][qi]))
+                        for iid, (vlp, vmg) in effects.items():
+                            o["effects"][iid] = {"logprob": _sig(vlp), "margin": _sig(vmg),
+                                                 **({"ref": ref} if ref is not None else {})}
                 if self.eval_fn is not None:
                     vals = self.eval_fn(model) or {}
                     model.eval()          # in case eval_fn toggled the mode
@@ -568,6 +614,19 @@ class Recorder:
         ranked = sorted(self.heads, key=lambda lh: (-score(lh), lh))
         self._focus_heads = ranked[:self.focus_k]
         self._focus_step = step
+
+    def _share_plan(self, step, targets, fills, device):
+        """Broadcast rank 0's intervention plan: targets, the answer/control groups chosen for
+        this step, and the mean-ablation fills, so every rank intervenes identically."""
+        import torch.distributed as tdist
+        cpu = {k: (None if v is None else {l: t.detach().cpu() for l, t in v.items()}) for k, v in fills.items()}
+        obj = [(targets, self.group_members.get(step), self._control_matched.get(step), cpu)]
+        tdist.broadcast_object_list(obj, src=0)
+        targets, gm, cm, cpu = obj[0]
+        if gm is not None:
+            self.group_members[step], self._control_matched[step] = gm, cm
+        fills = {k: (None if v is None else {l: t.to(device) for l, t in v.items()}) for k, v in cpu.items()}
+        return targets, fills
 
     def _batch(self, idxs, device):
         return (torch.tensor([self.prompts[i] for i in idxs], device=device),
