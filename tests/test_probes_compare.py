@@ -88,8 +88,8 @@ def test_changed_heads_and_cli(tmp_path, capsys):
     for r in runs + still:
         validate_run(r)
     rows = changed_heads(runs, controls=still, threshold=1e-3)
-    assert rows and all(r["head"].startswith("L") and r["group"] in ("a", "b") for r in rows)
-    assert not any(r["in_control"] for r in rows)              # the control changed nothing
+    assert rows and all(r["head"].startswith(("L", "layer_")) and r["group"] in ("a", "b") for r in rows)
+    assert not any(r["in_control"] or r["similar_in_control"] for r in rows)   # the control changed nothing
     assert changed_heads(still, threshold=1e-3) == []
     paths = []
     for i, r in enumerate(runs + still):
@@ -98,4 +98,4 @@ def test_changed_heads_and_cli(tmp_path, capsys):
         paths.append(str(p))
     assert cli(["changes", *paths[:3], "--control", *paths[3:], "--threshold", "0.001"]) == 0
     out = capsys.readouterr().out
-    assert "in all 3 runs" in out and "not in control" in out
+    assert "in all 3 runs" in out and "not in control" in out and "vs control" in out

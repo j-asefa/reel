@@ -545,6 +545,60 @@ changed these heads"; it cannot say the task did.
 AtP as a screen; report windows with layer 0 separately; move to 100+ prompts for full
 probes; and in the demo, compare against a shuffled-label or generic-text control.
 
+## Patching check (owner request 2026-11-21, fixed before the run)
+
+The owner accepted the method-check suggestions. Built first, all CPU-tested (full suite
+130 passed): `Recorder(layer_windows=...)` (windows after layer 0; layer 0 alone stays in
+the layer groups) with `layer_windows=(3,)` in the Unsloth adapter's defaults;
+`circuitreel.probes` (the larger prompt set, each prompt with a same-length corrupted twin
+that has a different answer, and `keep_top1`); and `circuitreel.compare` /
+`circuitreel changes` (the five-run rule against control runs). Attribution (AtP) is not
+added.
+
+Run: Qwen3-0.6B demo (`demo.py`, 2000 steps, bf16), default `adapter.recorder` with
+`probes=5`, prompts from `circuitreel.probes` kept by `keep_top1` (at most 120 per category)
+with their twins as `corrupted_prompts`, so each probe records zero, mean and patch
+effects. Ten runs: real labels, seeds 1234–1238; shuffled labels, seeds 1234–1238.
+
+- **P1 (reported):** with `circuitreel changes` (threshold 2 nats, Δ log P), which heads are
+  consistent across the five real runs under each kind (zero, mean, patch), and whether
+  each is also consistent in the five shuffled-label runs. In particular, whether L0H1,
+  L0H7 (facts) and L0H3 (sums) are consistent under patching on this larger prompt set.
+- **P2 (reported):** the same for the layer windows and the layer groups.
+- No gate: the outcome decides the demo's wording, not whether code ships.
+
+**Results (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`, 19:33–20:32 UTC, about
+$3.40; `spike_out/demo_probed_patch_*.json`; run records gzipped in `replays/patch_check/`, export a dashboard with `gunzip -k` then `circuitreel export`).** All ten runs
+kept 78 fact, 88 sum and 120 copy prompts. Held-out SST-2 after training: real labels
+0.89–0.92, shuffled labels 0.505–0.525 (chance). With this many prompts and three
+intervention kinds, probing cost 39–40% of training wall-clock at `probes=5` (reported by
+the recorder's warning).
+
+*P1/P2 (`circuitreel changes`, threshold 2, Δ log P; "similar" = control mean within 2 of the
+run mean, same direction):*
+
+| kind | consistent in all 5 real runs | vs shuffled-label control |
+|---|---|---|
+| zero | facts: layer 0 (+11.2), L2H6 (+3.4), L1H5 (+2.9); sums: L0H3 (−8.6), layer 0 (+4.6); copies: windows L16–23 (−2.8 to −5.2), layer 21 | all also or similar in control |
+| mean | facts: layer 0, L2H6, windows L1–4, layer 2, L6H0, window L4–6; sums: L0H3, windows L2–4, layers 0 and 2 | all also or similar in control |
+| patch | facts: layer 0 (+5.3); copies: window L19–21 (−3.3) | also / similar in control |
+
+- **L0H3 on sums holds** on 88 prompts under zero and mean ablation (−7.7 → −14.5 to −18).
+- **L0H1 and L0H7 on facts do not hold** on 78 prompts in 3 templates: they pass in 2–3 of
+  the 5 runs. The 24-prompt result came from a narrow prompt set.
+- **Zero ablation and patching disagree on which heads matter.** L2H6 and L1H5 are critical
+  under zero ablation (−2.5 to −5.3 nats at step 0) but patching them from the corrupted
+  twin changes ≈ 0: they do not carry which country, number or word it is. The heads that do
+  are mid and late: facts L20H13 (−3.1), copies L11H9 and L21H8. Exploratory (threshold 0.5,
+  not preregistered): L21H8 and L11H9 become more important for copying under patching in all
+  five runs, and in all five controls.
+- **Nothing is specific to the sentiment task.** Every consistent change, for heads, layers
+  and windows under all three kinds, appears in the shuffled-label control too. What this
+  fine-tune changes comes from training on SST-2 text in this format. The demo can show
+  that, with the control beside it.
+- `circuitreel changes` first labelled two heads "not in control" whose control changes
+  were nearly identical; the comparison now reports means and a "similar in control" label.
+
 ## Out of scope
 
 Attention rows under Unsloth, which would need a hook inside `run_attention`. Also other

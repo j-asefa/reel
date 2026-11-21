@@ -12,8 +12,12 @@ For each prompt group (the label prefix before the first ":", e.g. ``fact`` from
 ``probes.capabilities``; "all" without labels) and each head, a run's change is the mean
 over the group's prompts of the head's intervention effect (``kind``/``metric``, e.g. zero
 ablation in Δ log P) at its last probed step minus at its first. A head is *consistent* if
-the change exceeds ``threshold`` in the same direction in every run. It is *also in
-control* if it does the same in every control run.
+the change exceeds ``threshold`` in the same direction in every run. Against controls:
+*also in control* if every control run passes the same test; *similar in control* if not,
+but the mean control change is within ``threshold`` of the mean run change in the same
+direction (a yes/no test at the threshold alone is brittle: in the spike, a head whose
+control changes were +1.7 to +3.6 against +2.5 to +3.6 would otherwise read "not in
+control"); otherwise *not in control*.
 """
 from __future__ import annotations
 
@@ -27,7 +31,8 @@ def _group(label: Optional[str]) -> str:
 
 
 def run_changes(run: dict, kind: str = "zero", metric: str = "logprob") -> dict:
-    """{(group, head_id): (effect at first step, effect at last step)} for one record."""
+    """{(group, target): (effect at first step, effect at last step)} for one record. Targets
+    are heads plus fixed layer, window and declared groups."""
     steps = run["steps"]
     first, last = steps[0], steps[-1]
     groups = {}
@@ -35,7 +40,10 @@ def run_changes(run: dict, kind: str = "zero", metric: str = "logprob") -> dict:
         groups.setdefault(_group(p.get("label")), []).append(p["id"])
     obs = {(o["step"], o["prompt"]): o for o in run["observations"]}
     out = {}
-    for h in (x["id"] for x in run["probe"]["heads"]):
+    targets = [x["id"] for x in run["probe"]["heads"]] + [
+        d["id"].split("/", 1)[1] for d in run["interventions"]["list"]
+        if d["kind"] == kind and d.get("target") in ("layer", "group") and d.get("heads")]
+    for h in dict.fromkeys(targets):
         iid = f"{kind}/{h}"
         for g, pids in groups.items():
             vals = []
@@ -82,24 +90,30 @@ def changed_heads(runs: Sequence[dict], controls: Sequence[dict] = (), threshold
         if not d:
             continue
         cch = [c[key][1] - c[key][0] for c in per_ctrl if key in c]
+        in_ctl = bool(per_ctrl) and len(cch) == len(per_ctrl) and _passes(cch, threshold) == d
+        similar = (not in_ctl and bool(cch) and mean(cch) * d > 0
+                   and abs(mean(cch) - mean(ch)) <= threshold)
         rows.append({"group": key[0], "head": key[1], "direction": d, "changes": ch,
                      "start": [c[key][0] for c in per_run], "end": [c[key][1] for c in per_run],
-                     "in_control": bool(per_ctrl) and len(cch) == len(per_ctrl) and _passes(cch, threshold) == d,
+                     "in_control": in_ctl, "similar_in_control": similar,
+                     "control": ("also" if in_ctl else "similar" if similar else "not") if per_ctrl else None,
                      "control_changes": cch})
     return sorted(rows, key=lambda r: (r["group"], -abs(mean(r["changes"]))))
 
 
 def format_rows(rows: list, n_runs: int, n_controls: int, threshold: float) -> str:
     if not rows:
-        return f"no head changed by more than {threshold} in the same direction in all {n_runs} runs"
-    lines = [f"heads changed by more than {threshold} in the same direction in all {n_runs} runs"
+        return f"no head, layer or window changed by more than {threshold} in the same direction in all {n_runs} runs"
+    lines = [f"heads, layers and windows changed by more than {threshold} in the same direction in all {n_runs} runs"
              + (f"; 'also in control' = the same in all {n_controls} control runs" if n_controls else "")]
     for r in rows:
         ch = ", ".join(f"{c:+.2f}" for c in r["changes"])
         ctl = ""
         if n_controls:
-            ctl = "  ALSO IN CONTROL" if r["in_control"] else "  not in control"
-            ctl += " (" + ", ".join(f"{c:+.2f}" for c in r["control_changes"]) + ")"
+            label = {"also": "ALSO IN CONTROL", "similar": "SIMILAR IN CONTROL", "not": "not in control"}[r["control"]]
+            cm = mean(r["control_changes"]) if r["control_changes"] else float("nan")
+            ctl = (f"  mean {mean(r['changes']):+.2f} vs control {cm:+.2f}  {label} ("
+                   + ", ".join(f"{c:+.2f}" for c in r["control_changes"]) + ")")
         lines.append(f"  {r['group']:>6} {r['head']:>8}: {ch}{ctl}")
     return "\n".join(lines)
 

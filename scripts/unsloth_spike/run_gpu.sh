@@ -42,6 +42,8 @@ case "$what" in
   diag) run diag_unsloth; SPIKE_DTYPE=fp32 run hf_compare ;;
   all) run step0_hf_cuda; run bars_unsloth; run hf_compare ;;
   diagfused) run diag_fused ;;
+  patchcheck)
+    for lab in real null; do for sd in 1234 1235 1236 1237 1238; do echo "== patch $lab $sd"; sh=0; [ $lab = null ] && sh=1; DEMO_SHUFFLE=$sh DEMO_PROBES=lib DEMO_NPROBES=5 DEMO_SEED=$sd DEMO_SUFFIX=_patch_${lab}$sd DEMO_STEM=qwen3_unsloth_patch_${lab}_seed$sd .venv/bin/python scripts/unsloth_spike/demo.py probed 2>&1 | tee "$SPIKE_OUT/demo_patch_${lab}$sd.log" | grep -v -i "warn\\|Loading weights" || echo "== FAILED patch $lab $sd"; done; done ;;
   method)
     for m in ${METHOD_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}; do echo "== method $m"; .venv/bin/python scripts/unsloth_spike/method_check.py "$m" 500 2>&1 | tee "$SPIKE_OUT/method_${m#*/}.log" | grep -v -i "warn\\|Loading weights" || echo "== FAILED method $m"; done ;;
   null)

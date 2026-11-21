@@ -103,8 +103,15 @@ losses = []
 rec = None
 t0 = sync_now()
 if MODE == "probed":
-    rec = ad.recorder([p[1] for p in probes], [p[2] for p in probes], total_steps=STEPS,
-                      decode=tok.decode, prompt_labels=[p[0] for p in probes],
+    if os.environ.get("DEMO_PROBES") == "lib":      # circuitreel.probes, top-1 filtered, with twins
+        from circuitreel.probes import capabilities, keep_top1, recorder_args
+        kept = keep_top1(model, capabilities(tok), ad.forward_fn)
+        res["probe_counts"] = {c: sum(p.category == c for p in kept) for c in ("fact", "sum", "copy")}
+        pkw = {**recorder_args(kept), "probes": int(os.environ.get("DEMO_NPROBES", "10"))}
+    else:
+        pkw = {"prompts": [p[1] for p in probes], "targets": [p[2] for p in probes],
+               "prompt_labels": [p[0] for p in probes]}
+    rec = ad.recorder(**pkw, total_steps=STEPS, decode=tok.decode,
                    run_info={"name": "qwen3-0.6b-unsloth-sst2-forgetting", "seed": SEED,
                              "model": {"name": C.MODEL, "revision": C.REVISION},
                              "train": {"task": "LoRA SFT on SST-2 (Review/Sentiment format)", "steps": STEPS,

@@ -3,3 +3,4 @@ __pycache__/
 *.egg-info/
 runs/
 .pytest_cache/
+replays/qwen3_unsloth_patch_*
