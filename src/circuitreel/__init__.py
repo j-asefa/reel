@@ -1,9 +1,9 @@
 """circuitreel: record attention rows and head ablations across training; replay them offline."""
 from .tap import AttentionTap, attention_row
 from .recorder import Recorder
-from .format import validate_run, RunFormatError, FORMAT_NAME, FORMAT_VERSION
+from .format import validate_run, upgrade_run, RunFormatError, FORMAT_NAME, FORMAT_VERSION
 from .export import render_dashboard, render_html, write_dashboard, write_html
 
-__all__ = ["AttentionTap", "attention_row", "Recorder", "validate_run", "RunFormatError",
+__all__ = ["AttentionTap", "attention_row", "Recorder", "validate_run", "upgrade_run", "RunFormatError",
            "FORMAT_NAME", "FORMAT_VERSION", "render_html", "write_html", "render_dashboard", "write_dashboard"]
 __version__ = "0.1.0"

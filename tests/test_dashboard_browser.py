@@ -23,7 +23,8 @@ def tiny_run(steps=9, live_path=None):
     opt = torch.optim.Adam(model.parameters(), 1e-2)
     rec = Recorder(model, PROMPTS, TARGETS, every=3, vocab=[f"t{i}" for i in range(12)],
                    run_info={"name": "dash-test", "seed": 0, "chance": {"uniform_label": 0.1, "copy_random_context_label": 0.4}},
-                   eval_fn=lambda m: {"heldout_accuracy": 0.25}, live_path=live_path, live_every_s=0.0, total_steps=steps)
+                   eval_fn=lambda m: {"heldout_accuracy": 0.25}, live_path=live_path, live_every_s=0.0, total_steps=steps,
+                   answer_group_k=2)
     g = torch.Generator().manual_seed(1)
     for s in range(1, steps + 1):
         x = torch.randint(0, 12, (8, 6), generator=g)
@@ -63,12 +64,18 @@ def test_static_dashboard(tmp_path):
         correct = sum(obs[(last, pr["id"])]["baseline"]["top_id"] == pr["target_id"] for pr in run["prompts"])
         assert f"{correct} / 2" in page.inner_text("[data-testid=kpi-correct]")
         assert "25.0%" in page.inner_text("[data-testid=kpi-acc]")
-        # heatmaps: one cell per head per recorded step, and the importance cell equals the record
-        assert page.locator("#importance rect[data-head]").count() == len(run["steps"]) * 4
-        d = sum(obs[(last, pr["id"])]["ablated"]["L1H0"] - obs[(last, pr["id"])]["baseline"]["p_target"] for pr in run["prompts"]) / 2
-        cell = page.locator(f"#importance rect[data-head=L1H0][data-step='{last}']")
-        cell.hover()
-        assert re.sub("−", "-", page.inner_text("#tooltip")).endswith(f"{d:+.3f}")
+        # heatmaps: one cell per head per recorded step, and each importance cell equals the record
+        for kind in ("mean", "zero"):
+            assert page.locator(f"#importance-{kind} rect[data-head]").count() == len(run["steps"]) * 4
+            d = sum(obs[(last, pr["id"])]["effects"][f"{kind}/L1H0"]["logprob"] - obs[(last, pr["id"])]["baseline"]["logprob"]
+                    for pr in run["prompts"]) / 2
+            page.locator(f"#importance-{kind} rect[data-head=L1H0][data-step='{last}']").hover()
+            shown = re.search(r"= ([+−]\d+\.\d{3})", page.inner_text("#tooltip")).group(1).replace("−", "-")
+            assert float(shown) == pytest.approx(d, abs=6e-4), kind
+        # whole-layer heatmap: one row per layer; the shared-work panel draws all three series
+        assert page.locator("#layers rect[data-head]").count() == len(run["steps"]) * 2
+        for series in ("top", "sum", "random"):
+            assert page.locator(f"#groups path[data-series={series}]").count() == 1, series
     assert errors == []
     assert all(u.startswith("file://") for u in requests)
 

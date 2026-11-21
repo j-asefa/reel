@@ -95,52 +95,131 @@ def test_attention_row_masks_future_positions():
         assert torch.allclose(row[0], ref[0, :, qpos], atol=2e-5)
 
 
-def zero_head_reference(model, ids, layer, head):
-    """Independent intervention: pre-hook on the output projection zeroing one head's slice."""
-    a = model.attn[layer]
-    sl = slice(head * a.dh, (head + 1) * a.dh)
+REFERENCE = [[4, 9, 2, 6, 1], [7, 3, 3, 8, 2], [1, 1, 5, 9, 10, 4], [11, 2, 6, 3, 7, 5], [6, 6, 2, 1]]
 
-    def pre(mod, args):
-        x = args[0].clone()
-        x[..., sl] = 0
-        return (x,)
 
-    h = a.o.register_forward_pre_hook(pre)
+def head_means_reference(model, prompts):
+    """Independently measured mean per-head output (input of the output projection),
+    over all positions of the reference prompts, keyed by layer -> (H, Dh)."""
+    sums, counts, hooks = {}, {}, []
+    for l, a in enumerate(model.attn):
+        def grab(mod, args, l=l, a=a):
+            x = args[0].detach().float()                      # (B, T, C) = merged heads
+            sums[l] = sums.get(l, 0) + x.sum(dim=(0, 1)).view(a.h, a.dh)
+            counts[l] = counts.get(l, 0) + x.shape[0] * x.shape[1]
+        hooks.append(a.o.register_forward_pre_hook(grab))
+    model.eval()
     try:
-        model.eval()
         with torch.no_grad():
-            return torch.softmax(model(ids)[:, -1], -1)
+            for p in prompts:                                 # one prompt at a time: no grouping logic shared
+                model(torch.tensor([p]))
     finally:
-        h.remove()
+        for h in hooks:
+            h.remove()
+    return {l: sums[l] / counts[l] for l in sums}
 
 
-def test_ablated_probability_matches_direct_reference_and_baseline_returns():
+def reference_metrics(model, ids, tgt, replace):
+    """Independent intervention: pre-hooks on each output projection overwrite the given
+    heads' slices. replace = {layer: {head: fill (Dh,) tensor or None for zero}}."""
+    hooks = []
+    for l, heads in replace.items():
+        a = model.attn[l]
+
+        def pre(mod, args, a=a, heads=heads):
+            x = args[0].clone()
+            for h, fill in heads.items():
+                x[..., h * a.dh:(h + 1) * a.dh] = 0 if fill is None else fill
+            return (x,)
+        hooks.append(a.o.register_forward_pre_hook(pre))
+    model.eval()
+    try:
+        with torch.no_grad():
+            logits = model(ids)[:, -1].float()
+    finally:
+        for h in hooks:
+            h.remove()
+    lp = torch.log_softmax(logits, -1).gather(1, tgt[:, None])[:, 0]
+    others = logits.scatter(1, tgt[:, None], float("-inf")).max(1).values
+    return lp, logits.gather(1, tgt[:, None])[:, 0] - others
+
+
+def obs_for(run, pi, step=0):
+    return next(o for o in run["observations"] if o["prompt"] == f"p{pi}" and o["step"] == step)
+
+
+def test_baseline_metrics_and_baseline_returns():
     model = make(seed=3)
-    ids = torch.tensor(PROMPTS[:2])
+    ids, tgt = torch.tensor(PROMPTS[:2]), torch.tensor(TARGETS[:2])
     model.eval()
     with torch.no_grad():
         before = model(ids).clone()
-    rec = Recorder(model, PROMPTS, TARGETS, every=1)
-    run = rec.to_dict()
+    run = Recorder(model, PROMPTS, TARGETS, every=1, reference_prompts=REFERENCE).to_dict()
     with torch.no_grad():
-        after = model(ids)
-    assert torch.equal(before, after), "baseline must return exactly after interventions"
-    n_nontrivial = 0
-    for layer in range(2):
-        for h in range(2):
-            ref = zero_head_reference(model, ids, layer, h)
-            for pi in range(2):
-                obs = next(o for o in run["observations"] if o["prompt"] == f"p{pi}")
-                got = obs["ablated"][f"L{layer}H{h}"]
-                want = ref[pi, TARGETS[pi]].item()
-                assert got == pytest.approx(want, rel=1e-4, abs=1e-7)
-                n_nontrivial += abs(got - obs["baseline"]["p_target"]) > 1e-3 * obs["baseline"]["p_target"]
-    assert n_nontrivial > 0, "intervention had no effect at all; test is vacuous"
-    # baseline matches a plain forward pass too
-    p = torch.softmax(before[:, -1], -1)
+        assert torch.equal(before, model(ids)), "baseline must return exactly after interventions"
+    lp, margin = reference_metrics(model, ids, tgt, {})
     for pi in range(2):
-        obs = next(o for o in run["observations"] if o["prompt"] == f"p{pi}")
-        assert obs["baseline"]["p_target"] == pytest.approx(p[pi, TARGETS[pi]].item(), rel=1e-5)
+        b = obs_for(run, pi)["baseline"]
+        assert b["logprob"] == pytest.approx(lp[pi].item(), rel=1e-5)
+        assert b["margin"] == pytest.approx(margin[pi].item(), rel=1e-5, abs=1e-5)
+        assert b["p_target"] == pytest.approx(lp[pi].exp().item(), rel=1e-5)
+
+
+@pytest.mark.parametrize("kind", ["zero", "mean"])
+def test_single_head_effects_match_independent_reference(kind):
+    model = make(seed=3)
+    run = Recorder(model, PROMPTS, TARGETS, every=1, reference_prompts=REFERENCE).to_dict()
+    means = head_means_reference(model, REFERENCE)
+    n_nontrivial = 0
+    for pi, (prompt, t) in enumerate(zip(PROMPTS, TARGETS)):
+        ids, tgt = torch.tensor([prompt]), torch.tensor([t])
+        o = obs_for(run, pi)
+        for layer in range(2):
+            for h in range(2):
+                fill = None if kind == "zero" else means[layer][h]
+                lp, margin = reference_metrics(model, ids, tgt, {layer: {h: fill}})
+                e = o["effects"][f"{kind}/L{layer}H{h}"]
+                assert e["logprob"] == pytest.approx(lp.item(), rel=1e-4, abs=1e-5), (kind, pi, layer, h)
+                assert e["margin"] == pytest.approx(margin.item(), rel=1e-4, abs=1e-4), (kind, pi, layer, h)
+                n_nontrivial += abs(e["logprob"] - o["baseline"]["logprob"]) > 1e-3
+    assert n_nontrivial > 0, "no intervention changed anything; the comparison would be vacuous"
+
+
+@pytest.mark.parametrize("kind", ["zero", "mean"])
+def test_group_effects_match_independent_reference(kind):
+    model = make(seed=3, n_heads=4, d=16)
+    run = Recorder(model, PROMPTS, TARGETS, every=1, reference_prompts=REFERENCE, answer_group_k=2,
+                   groups={"pair": [(0, 1), (1, 3)]}).to_dict()
+    means = head_means_reference(model, REFERENCE)
+    members = run["group_members"][0]["members"]
+    assert set(members) == {"answer_top2", "random2"}
+    assert not set(members["answer_top2"]) & set(members["random2"]), "control must not overlap the group"
+    layers = lambda hs: sorted(h[:2] for h in hs)
+    assert run["group_members"][0]["control_layer_matched"] is True
+    assert layers(members["random2"]) == layers(members["answer_top2"]), "control is matched by layer"
+    hid = lambda x: (int(x[1]), int(x[3]))
+    groups = {"layer_L0": [(0, h) for h in range(4)], "layer_L1": [(1, h) for h in range(4)],
+              "group_pair": [(0, 1), (1, 3)],
+              "answer_top2": [hid(x) for x in members["answer_top2"]], "random2": [hid(x) for x in members["random2"]]}
+    # the recorded answer_top2 really are the two heads with the most attention on the answer
+    att = {f"L{l}H{h}": [] for l in range(2) for h in range(4)}
+    for pi, (prompt, t) in enumerate(zip(PROMPTS, TARGETS)):
+        pos = [i for i in range(len(prompt) - 1) if prompt[i] == t]
+        for k in att:
+            att[k].append(sum(obs_for(run, pi)["attention"][k]["weights"][i] for i in pos))
+    ranked = sorted(att, key=lambda k: -sum(att[k]) / len(att[k]))
+    assert set(members["answer_top2"]) == set(ranked[:2])
+    for pi, (prompt, t) in enumerate(zip(PROMPTS, TARGETS)):
+        ids, tgt = torch.tensor([prompt]), torch.tensor([t])
+        o = obs_for(run, pi)
+        for name, heads in groups.items():
+            replace = {}
+            for l, h in heads:
+                replace.setdefault(l, {})[h] = None if kind == "zero" else means[l][h]
+            lp, margin = reference_metrics(model, ids, tgt, replace)
+            e = o["effects"][f"{kind}/{name}"]
+            assert e["logprob"] == pytest.approx(lp.item(), rel=1e-4, abs=1e-5), (kind, name, pi)
+            assert e["margin"] == pytest.approx(margin.item(), rel=1e-4, abs=1e-4), (kind, name, pi)
 
 
 def _train(record: bool, steps=12, live_path=None):
@@ -251,9 +330,12 @@ def test_sampling_schedule():
 @pytest.mark.parametrize("batch", [1, 3, 64])
 def test_batched_interventions_equal_one_at_a_time(batch):
     model = make(seed=3)
-    one = Recorder(model, PROMPTS, TARGETS, every=1, ablation_batch=1).to_dict()
-    many = Recorder(model, PROMPTS, TARGETS, every=1, ablation_batch=batch).to_dict()
+    kw = dict(every=1, reference_prompts=REFERENCE, answer_group_k=1, groups={"g": [(0, 0), (1, 1)]})
+    one = Recorder(model, PROMPTS, TARGETS, ablation_batch=1, **kw).to_dict()
+    many = Recorder(model, PROMPTS, TARGETS, ablation_batch=batch, **kw).to_dict()
     for a, b in zip(one["observations"], many["observations"]):
         assert a["baseline"] == b["baseline"] and a["attention"] == b["attention"]
-        for hid, v in a["ablated"].items():
-            assert b["ablated"][hid] == pytest.approx(v, rel=1e-5, abs=1e-9), hid
+        assert a["effects"].keys() == b["effects"].keys()
+        for iid, v in a["effects"].items():
+            for m in ("logprob", "margin"):
+                assert b["effects"][iid][m] == pytest.approx(v[m], rel=1e-5, abs=1e-5), (iid, m)

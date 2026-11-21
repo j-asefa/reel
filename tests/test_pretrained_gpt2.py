@@ -53,8 +53,8 @@ def test_pretrained_rows_and_ablations_match_references(models):
             obs = next(o for o in run["observations"] if o["prompt"] == f"p{pi}")
             with torch.no_grad():
                 r = ref(torch.tensor([prompt]), output_attentions=True)
-            p_base = torch.softmax(r.logits[0, -1], -1)[TARGETS[pi]].item()
-            assert obs["baseline"]["p_target"] == pytest.approx(p_base, rel=1e-4)
+            lp_base = torch.log_softmax(r.logits[0, -1].float(), -1)[TARGETS[pi]].item()
+            assert obs["baseline"]["logprob"] == pytest.approx(lp_base, rel=1e-4, abs=1e-5)
             for l, h in heads:                                    # every one of the 144 rows
                 w = torch.tensor(obs["attention"][f"L{l}H{h}"]["weights"])
                 assert torch.allclose(w, r.attentions[l][0, h, T - 1], atol=5e-5), (pi, l, h)
@@ -68,10 +68,10 @@ def test_pretrained_rows_and_ablations_match_references(models):
                 hook = ref.transformer.h[l].attn.c_proj.register_forward_pre_hook(pre)
                 try:
                     with torch.no_grad():
-                        p_abl = torch.softmax(ref(torch.tensor([prompt])).logits[0, -1], -1)[TARGETS[pi]].item()
+                        lp_abl = torch.log_softmax(ref(torch.tensor([prompt])).logits[0, -1].float(), -1)[TARGETS[pi]].item()
                 finally:
                     hook.remove()
-                assert obs["ablated"][f"L{l}H{h}"] == pytest.approx(p_abl, rel=1e-4, abs=1e-7), (pi, l, h)
+                assert obs["effects"][f"zero/L{l}H{h}"]["logprob"] == pytest.approx(lp_abl, rel=1e-4, abs=1e-5), (pi, l, h)
     finally:
         adapter.detach()
     with torch.no_grad():
@@ -94,9 +94,9 @@ def induction_scores(model, n_seq=8, half=20, seed=0):
     for l, h in heads:
         hid = f"L{l}H{h}"
         scores[hid] = sum(o["attention"][hid]["weights"][src] for o in run["observations"]) / n_seq
-    deltas = {f"L{l}H{h}": sum(o["ablated"][f"L{l}H{h}"] - o["baseline"]["p_target"] for o in run["observations"]) / n_seq
+    deltas = {f"L{l}H{h}": sum(o["effects"][f"zero/L{l}H{h}"]["logprob"] - o["baseline"]["logprob"] for o in run["observations"]) / n_seq
               for l, h in heads}
-    base = sum(o["baseline"]["p_target"] for o in run["observations"]) / n_seq
+    base = sum(o["baseline"]["p_target"] for o in run["observations"]) / n_seq   # mean P, for context
     return scores, deltas, base
 
 

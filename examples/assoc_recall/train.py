@@ -85,6 +85,9 @@ def main(argv=None):
 
     # ---- circuitreel: 1) setup (also records step 0) ----
     # fixed held-out subset evaluated at every sampled step (the full set is used at the end)
+    # mean-ablation reference: 63 other held-out sequences (21 per pair count), inputs only
+    reference = [list(s) for n in range(PAIR_RANGE[0], PAIR_RANGE[1] + 1)
+                 for s, _ in [e for e in held_out if len(e[0]) == 2 * n + 1][200:221]]
     monitor_set = [ex for n in range(PAIR_RANGE[0], PAIR_RANGE[1] + 1)
                    for ex in [e for e in held_out if len(e[0]) == 2 * n + 1][:200]]
     sinks, finish = [], []
@@ -119,7 +122,8 @@ def main(argv=None):
                                               f"of the held-out set (200 per pair count)"},
                        # measured inside the recorder's isolated probe (eval, no_grad, forked RNG)
                        eval_fn=lambda m: {"heldout_accuracy": evaluate(m, monitor_set, device)["all"]["accuracy"]},
-                       live_path=out / "run.json", total_steps=c["steps"], sinks=sinks)
+                       live_path=out / "run.json", total_steps=c["steps"], sinks=sinks,
+                       reference_prompts=reference)
 
     t0 = time.perf_counter()
     probe_time = 0.0

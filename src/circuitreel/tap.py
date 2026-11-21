@@ -51,13 +51,21 @@ def attention_row(q: torch.Tensor, k: torch.Tensor, query_pos: int,
 
 class _ProbeState:
     """Per-pass instructions set by the Recorder; never present during training."""
-    __slots__ = ("capture_heads", "ablate_keep", "captured", "check_tol")
+    __slots__ = ("capture_heads", "ablate_keep", "ablate_fill", "collect", "sums", "count",
+                 "captured", "check_tol")
 
-    def __init__(self, capture_heads=(), ablate_keep=None, check_tol=1e-4):
+    def __init__(self, capture_heads=(), ablate_keep=None, ablate_fill=None, collect=False,
+                 check_tol=1e-4):
         self.capture_heads = tuple(capture_heads)
-        # (N, H) multipliers, one row per batch element: 0 zeroes that head for that
-        # element. Lets the Recorder run many single-head interventions in one pass.
+        # (N, H) multipliers, one row per batch element: 0 replaces that head's output for
+        # that element (all positions) by `ablate_fill` (H, Dh) or by zeros if None. Lets
+        # the Recorder run many independent interventions in one pass.
         self.ablate_keep = ablate_keep
+        self.ablate_fill = ablate_fill
+        # collect=True: accumulate each head's output over batch and positions (for means)
+        self.collect = collect
+        self.sums = None
+        self.count = 0
         self.captured = {}          # head -> (B, T) attention row of final query
         self.check_tol = check_tol
 
@@ -93,12 +101,20 @@ class AttentionTap(nn.Module):
                         f"v, scale and causal flag the attention actually used.")
             for h in probe.capture_heads:
                 probe.captured[h] = row[:, h].detach().cpu()
+        if probe.collect:
+            s = head_out.detach().float().sum(dim=(0, 2))          # (H, Dh)
+            probe.sums = s if probe.sums is None else probe.sums + s
+            probe.count += head_out.shape[0] * head_out.shape[2]
         if probe.ablate_keep is not None:
             keep = probe.ablate_keep.to(dtype=head_out.dtype, device=head_out.device)
             if keep.shape != (head_out.shape[0], self.n_heads):
                 raise ValueError(f"ablation mask {tuple(keep.shape)} does not match batch/heads "
                                  f"({head_out.shape[0]}, {self.n_heads})")
-            head_out = head_out * keep[:, :, None, None]   # zero heads, all positions, before W_O
+            k = keep[:, :, None, None]
+            head_out = head_out * k                    # replaced heads -> 0, all positions, before W_O
+            if probe.ablate_fill is not None:          # mean ablation: ... then -> the head's mean
+                fill = probe.ablate_fill.to(dtype=head_out.dtype, device=head_out.device)
+                head_out = head_out + (1 - k) * fill[None, :, None, :]
         return head_out
 
 

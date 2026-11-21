@@ -1,5 +1,15 @@
 (function () {
 "use strict";
+// v2 intervention metadata as definition-list rows (kinds, site, scope, metrics, reference)
+function interventionMeta(iv, esc) {
+  iv = iv || {};
+  const kinds = Object.entries(iv.kinds || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  const metrics = Object.entries(iv.metrics || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  const ref = iv.reference ? `<dt>mean over</dt><dd>${esc(iv.reference.prompts)} ${esc(iv.reference.source)}</dd>` : "";
+  const n = (iv.list || []).length;
+  return `<div><h3>Recorded interventions (${n})</h3><dl>${kinds}<dt>site</dt><dd>${esc(iv.site || "—")}</dd>` +
+    `<dt>scope</dt><dd>${esc(iv.scope || "—")}</dd>${ref}${metrics}</dl></div>`;
+}
 // Read-only training monitor. No controls: everything is shown at once.
 // Embedded data renders offline; when served live (data-live="1") it re-reads run.json.
 const $ = (id) => document.getElementById(id);
@@ -54,9 +64,37 @@ function derive(run) {
   if (!keys.includes("train_loss") && Object.values(scal).some((r) => isNum(r.train_loss))) keys.push("train_loss");
   const meanP = steps.map((s) => mean(prompts.map((p) => base(at(s, p.id)))));
   const correct = steps.map((s) => prompts.filter((p) => { const o = at(s, p.id); return o && o.baseline && o.baseline.top_id === p.target_id; }).length);
-  const importance = {}, answerAttn = {};
+  // effects: mean over prompts of log P(target | intervention) - log P(target)
+  const ivs = (run.interventions && run.interventions.list) || [];
+  const kinds = Object.keys((run.interventions && run.interventions.kinds) || {});
+  const delta = (iid, metric = "logprob") => steps.map((s) => mean(prompts.map((p) => {
+    const o = at(s, p.id), e = o && o.effects ? o.effects[iid] : null, b = o && o.baseline ? o.baseline[metric] : null;
+    return e && isNum(e[metric]) && isNum(b) ? e[metric] - b : null;
+  })));
+  const has = (iid) => ivs.some((d) => d.id === iid);
+  const importance = {};               // importance[kind][headId] -> series of Δ log P
+  for (const k of kinds) { importance[k] = {}; for (const h of heads) if (has(`${k}/${h.id}`)) importance[k][h.id] = delta(`${k}/${h.id}`); }
+  const layers = ivs.filter((d) => d.target === "layer");
+  const layerEffects = {};
+  for (const k of kinds) { layerEffects[k] = {}; for (const d of layers.filter((x) => x.kind === k)) layerEffects[k][d.id.split("/")[1]] = delta(d.id); }
+  const groupDefs = ivs.filter((d) => d.target === "answer_top" || d.target === "random");
+  const members = {}; for (const r of run.group_members || []) members[r.step] = r.members;
+  const groups = {};                   // groups[kind] = {top, random, sumOfParts, k}
+  for (const k of kinds) {
+    const top = groupDefs.find((d) => d.kind === k && d.target === "answer_top"), rnd = groupDefs.find((d) => d.kind === k && d.target === "random");
+    if (!top) continue;
+    const topName = top.id.split("/")[1];
+    const sumParts = steps.map((s, i) => {
+      const ms = (members[s] || {})[topName];
+      if (!ms) return null;
+      const parts = ms.map((hid) => (importance[k][hid] || [])[i]);
+      return parts.every(isNum) ? parts.reduce((a, b) => a + b, 0) : null;
+    });
+    groups[k] = { k: top.k, topName, top: delta(top.id), random: rnd ? delta(rnd.id) : null, sumParts };
+  }
+  const meanLogP = steps.map((s) => mean(prompts.map((p) => { const o = at(s, p.id); return o && o.baseline ? o.baseline.logprob : null; })));
+  const answerAttn = {};
   for (const h of heads) {
-    importance[h.id] = steps.map((s) => mean(prompts.map((p) => { const o = at(s, p.id), b = base(o), a = o && o.ablated ? o.ablated[h.id] : null; return isNum(a) && isNum(b) ? a - b : null; })));
     answerAttn[h.id] = steps.map((s) => mean(prompts.map((p) => {
       const o = at(s, p.id), att = o && o.attention && o.attention[h.id];
       const pos = p.token_ids.map((t, i) => (i < p.query_position && t === p.target_id ? i : -1)).filter((i) => i >= 0);
@@ -64,7 +102,7 @@ function derive(run) {
       return pos.reduce((acc, i) => acc + (isNum(att.weights[i]) ? att.weights[i] : 0), 0);
     })));
   }
-  return { steps, heads, prompts, at, base, scal, keys, meanP, correct, importance, answerAttn };
+  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, correct, kinds, importance, layerEffects, groups, members, answerAttn };
 }
 
 // ------------------------------------------------------------ generic line chart
@@ -86,6 +124,9 @@ function lineChart(box, D, series, opts) {
   const raw = (x1 - x0) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))), ts = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((t) => t >= raw);
   for (let t = Math.ceil(x0 / ts) * ts; t <= x1; t += ts) el("text", { x: X(t), y: H - mb + 15, "text-anchor": "middle" }, ax).textContent = fmtStep(t);
   el("text", { x: (ml + W - mr) / 2, y: H - 4, "text-anchor": "middle" }, ax).textContent = "optimiser step";
+  for (const m of opts.marks || []) {           // e.g. steps where a dynamic group's membership changes
+    el("line", { x1: X(m.step), x2: X(m.step), y1: mt, y2: H - mb, stroke: "var(--text-dim)", "stroke-dasharray": "2 3", "stroke-width": 1, "data-mark": m.step, "pointer-events": "none" }, svg);
+  }
   for (const r of opts.refs || []) {
     el("line", { x1: ml, x2: W - mr, y1: Y(r.v), y2: Y(r.v), stroke: "var(--text-dim)", "stroke-dasharray": "4 3", "stroke-width": 1 }, svg);
     el("text", { x: W - mr, y: Y(r.v) - 4, "text-anchor": "end", class: "axis" }, svg).textContent = r.label;
@@ -103,7 +144,8 @@ function lineChart(box, D, series, opts) {
     const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * W, target = x0 + (sx - ml) / (W - ml - mr) * (x1 - x0);
     let i = 0; steps.forEach((s, j) => { if (Math.abs(s - target) < Math.abs(steps[i] - target)) i = j; });
     cross.setAttribute("x1", X(steps[i])); cross.setAttribute("x2", X(steps[i])); cross.setAttribute("visibility", "visible");
-    showTip(`<b>step ${fmtStep(steps[i])}</b>` + series.map((s) => `<br>${esc(s.label)}: ${opts.vfmt ? opts.vfmt(s.values[i]) : fmtP(s.values[i])}`).join(""), e.clientX, e.clientY);
+    showTip(`<b>step ${fmtStep(steps[i])}</b>` + series.map((s) => `<br>${esc(s.label)}: ${opts.vfmt ? opts.vfmt(s.values[i]) : fmtP(s.values[i])}`).join("") +
+      (opts.extraTip ? opts.extraTip(i) : ""), e.clientX, e.clientY);
   });
   hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
 }
@@ -117,18 +159,19 @@ function spark(values, color) {
 }
 
 // ------------------------------------------------------------ heatmap (heads × steps)
-function heatmap(box, D, values, color, fmt, label) {
+function heatmap(box, D, values, color, fmt, label, rowsIn) {
   box.innerHTML = "";
-  const rows = [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
+  // rows: heads by default (last layer on top); or e.g. layers [{id, layer, label}]
+  const rows = rowsIn || [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
   // many heads (e.g. GPT-2's 144): thinner rows, one label per layer
   const dense = rows.length > 24, rowH = dense ? Math.max(4, Math.floor(576 / rows.length)) : 22, gap = dense ? 0 : 1;
   const W = 640, ml = 52, mr = 8, mt = 4, mb = 34, H = mt + rows.length * rowH + mb;
-  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label }, box);
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label, style: `max-width:${Math.round(W * 1.15)}px` }, box);
   const n = D.steps.length, cw = (W - ml - mr) / Math.max(1, n);
   rows.forEach((h, r) => {
     const y = mt + r * rowH;
     const firstOfLayer = r === 0 || rows[r - 1].layer !== h.layer;
-    if (!dense) el("text", { x: ml - 8, y: y + rowH / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = `L${h.layer} H${h.head}`;
+    if (!dense) el("text", { x: ml - 8, y: y + rowH / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = h.label || `L${h.layer} H${h.head}`;
     else if (firstOfLayer) {
       const n = rows.filter((x) => x.layer === h.layer).length;
       el("text", { x: ml - 8, y: y + (n * rowH) / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = `L${h.layer}`;
@@ -136,7 +179,7 @@ function heatmap(box, D, values, color, fmt, label) {
     if (r > 0 && rows[r - 1].layer !== h.layer) el("line", { x1: ml, x2: W - mr, y1: y - 0.5, y2: y - 0.5, stroke: "var(--panel)", "stroke-width": 2 }, svg);
     values[h.id].forEach((v, i) => {
       const c = el("rect", { x: ml + i * cw, y: y + gap, width: cw + 0.4, height: rowH - 2 * gap + (dense ? 0.4 : 0), fill: color(v), "data-head": h.id, "data-step": D.steps[i] }, svg);
-      hover(c, () => `<b>${h.id}</b> · step ${fmtStep(D.steps[i])}<br>${fmt(v)}`);
+      hover(c, () => `<b>${h.label || h.id}</b> · step ${fmtStep(D.steps[i])}<br>${fmt(v)}`);
     });
   });
   const ax = el("g", { class: "axis" }, svg), x0 = D.steps[0], x1 = D.steps[n - 1];
@@ -172,7 +215,7 @@ function render() {
     accSeries ? { k: accKey.replace(/_/g, " "), v: pct(lastNum(accSeries)), s: isNum(chance.copy_random_context_label) ? `chance ${pct(chance.copy_random_context_label)} (random context label) · ${pct(chance.uniform_label)} uniform` : "", sp: spark(accSeries, "var(--s3)"), id: "kpi-acc" } : null,
     { k: "training loss", v: isNum(lastNum(lossSeries)) ? lastNum(lossSeries).toFixed(4) : "—", s: "latest sampled training batch", sp: spark(lossSeries, "var(--s2)"), id: "kpi-loss" },
     { k: "probe prompts predicted correctly", v: `${D.correct[last]} / ${D.prompts.length}`, s: "baseline top-1 equals the expected token", sp: spark(D.correct, "var(--s1)"), id: "kpi-correct" },
-    { k: "mean P(expected token), probes", v: fmtP(D.meanP[last]), s: `at step ${fmtStep(s)}`, sp: spark(D.meanP, "var(--s1)"), id: "kpi-meanp" },
+    { k: "mean P(expected token), probes", v: fmtP(D.meanP[last]), s: `mean log P ${isNum(D.meanLogP[last]) ? D.meanLogP[last].toFixed(3) : "—"} at step ${fmtStep(s)}`, sp: spark(D.meanLogP.some(isNum) ? D.meanLogP : D.meanP, "var(--s1)"), id: "kpi-meanp" },
   ].filter(Boolean);
   $("kpis").innerHTML = kpis.map((x) => `<div class="kpi" data-testid="${x.id}"><div class="k">${esc(x.k)}</div><div class="v">${x.v}</div><div class="s">${esc(x.s)}</div>${x.sp || ""}</div>`).join("");
 
@@ -191,9 +234,59 @@ function render() {
   else $("loss").innerHTML = `<p class="empty">no training loss recorded yet</p>`;
 
   // heatmaps
-  const ext = Math.max(0.05, ...Object.values(D.importance).flat().filter(isNum).map(Math.abs));
-  heatmap($("importance"), D, D.importance, (v) => diverging(v, ext), (v) => `mean Δ P(target) when disabled: ${fmtD(v)}`, "Head importance over training");
-  $("importance-legend").innerHTML = `<span>helps (disabling lowers P) <span class="ramp" style="background:linear-gradient(90deg, var(--neg), var(--mid), var(--pos))"></span> hurts (disabling raises P)</span><span>scale ±${ext.toFixed(2)}</span><span>single-head ablations only: heads that share work can each look unimportant</span>`;
+  // colour scales: 95th percentile of |Δ| (larger values clipped, exact on hover). Single heads share
+  // one scale across mean and zero ablation; whole layers get their own (their effects are far larger)
+  const p95 = (series) => {
+    const v = series.flat().filter(isNum).map(Math.abs).sort((a, b) => a - b);
+    return Math.max(0.05, v.length ? v[Math.floor(0.95 * (v.length - 1))] : 0.05);
+  };
+  const ext = p95(D.kinds.flatMap((k) => Object.values(D.importance[k] || {})));
+  const extLayers = p95(D.kinds.flatMap((k) => Object.values(D.layerEffects[k] || {})));
+  const ramp = `<span class="ramp" style="background:linear-gradient(90deg, var(--neg), var(--mid), var(--pos))"></span>`;
+  const scaleNote = (e) => `<span>scale ±${e.toFixed(2)} nats (95th percentile of |Δ|; larger values clipped, exact values on hover)</span>`;
+  for (const k of ["mean", "zero"]) {
+    const vals = D.importance[k] || {};
+    if (!Object.keys(vals).length) {
+      $(`importance-${k}`).innerHTML = `<p class="empty">${k} ablation was not recorded in this run</p>`; $(`importance-${k}-legend`).innerHTML = ""; continue;
+    }
+    heatmap($(`importance-${k}`), D, vals, (v) => diverging(v, ext), (v) => `${k} ablation: Δ log P(target) = ${fmtD(v)}${isNum(v) ? ` (P × ${Math.exp(v).toPrecision(3)})` : ""}`, `Head importance, ${k} ablation`);
+    $(`importance-${k}-legend`).innerHTML = `<span>head helps (ablating lowers log P) ${ramp} head hurts</span>${scaleNote(ext)}`;
+  }
+  // do heads share the work? joint ablation of the top-k answer-attending heads vs the sum of their parts vs a random control
+  const gk = D.groups.mean ? "mean" : D.groups.zero ? "zero" : null;
+  if (gk) {
+    const G = D.groups[gk];
+    const series = [{ key: "top", label: `top-${G.k} answer-attending heads, ablated together`, color: "var(--neg)", values: G.top },
+                    { key: "sum", label: `sum of the same heads' individual effects`, color: "var(--s1)", values: G.sumParts }];
+    if (G.random) series.push({ key: "random", label: `${G.k} random other heads from the same layers, together (control)`, color: "var(--text-dim)", values: G.random });
+    const vals = series.flatMap((x) => x.values).filter(isNum);
+    const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), pad = 0.05 * (hi - lo || 1);
+    // membership of the dynamic groups can change between steps: mark it, and list members on hover
+    const mem = (st) => (D.members[st] || {});
+    const ctrlName = `random${G.k}`;
+    const marks = D.steps.filter((st, i) => i > 0 && (mem(st)[G.topName] || []).join() !== (mem(D.steps[i - 1])[G.topName] || []).join())
+      .map((st) => ({ step: st }));
+    lineChart($("groups"), D, series, { y0: lo - pad, y1: hi + pad, refs: [{ v: 0, label: "no effect" }], label: "Joint vs individual head effects",
+      vfmt: (v) => (isNum(v) ? fmtD(v) + " nats" : "—"), yfmt: (v) => v.toFixed(1), marks,
+      extraTip: (i) => { const m = mem(D.steps[i]); return m[G.topName] ? `<br><span class="mono">top-${G.k}: ${m[G.topName].join(", ")} · control: ${(m[ctrlName] || []).join(", ")}</span>` : ""; } });
+    const latest = (D.members[s] || {})[G.topName];
+    $("groups-hint").innerHTML = `Δ log P(target), ${gk} ablation, mean over probe prompts. A joint effect far below the sum of parts means the heads back each other up; the random group is the control. ` +
+      `Dotted lines: the top-${G.k} membership changed (${marks.length}×), so jumps there compare different heads.` +
+      (latest ? ` Top-${G.k} at step ${fmtStep(s)}: <span class="mono">${latest.join(", ")}</span>` : "");
+    $("groups-legend").innerHTML = series.map((x) => `<span><span class="sw" style="background:${x.color}"></span>${esc(x.label)}</span>`).join("");
+  } else {
+    $("groups").innerHTML = `<p class="empty">no group ablations in this run (needs answer_group_k and target tokens that occur earlier in the probe prompts)</p>`;
+    $("groups-hint").textContent = ""; $("groups-legend").innerHTML = "";
+  }
+  // whole layers
+  const lk = D.layerEffects.mean && Object.keys(D.layerEffects.mean).length ? "mean" : D.layerEffects.zero && Object.keys(D.layerEffects.zero).length ? "zero" : null;
+  if (lk) {
+    const rows = Object.keys(D.layerEffects[lk]).map((id) => ({ id, layer: +id.replace("layer_L", ""), label: id.replace("layer_", "") }))
+      .sort((a, b) => b.layer - a.layer);
+    heatmap($("layers"), D, D.layerEffects[lk], (v) => diverging(v, extLayers), (v) => `all heads of the layer, ${lk} ablation: Δ log P(target) = ${fmtD(v)}`, "Whole-layer ablation", rows);
+    $("layers-hint").textContent = `all recorded heads of a layer ablated together (${lk} ablation), Δ log P(target), mean over probe prompts`;
+    $("layers-legend").innerHTML = `<span>layer helps ${ramp} layer hurts</span>${scaleNote(extLayers)}`;
+  } else { $("layers").innerHTML = `<p class="empty">no layer ablations in this run</p>`; $("layers-hint").textContent = ""; $("layers-legend").innerHTML = ""; }
   heatmap($("answer-attn"), D, D.answerAttn, (v) => (isNum(v) ? viridis(v) : "var(--mid)"), (v) => `attention on the answer: ${fmtP(v)}`, "Attention on the answer over training");
   $("answer-legend").innerHTML = `<span>0 <span class="ramp" style="background:linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(viridis).join(",")})"></span> 1</span><span>correlational: attention shows where a head looks, not whether it matters</span>`;
 
@@ -215,10 +308,11 @@ function render() {
   if (rows.length > LIMIT) {          // too many to draw per prompt: show the heads with the largest measured effect now
     // rank by the largest measured effect at any recorded step: at saturation (P ≈ 1) the
     // latest-step effects are all ~0 and would make the choice arbitrary
-    const eff = (h) => Math.max(0, ...D.importance[h.id].filter(isNum).map(Math.abs));
+    const imp = D.importance.mean && Object.keys(D.importance.mean).length ? D.importance.mean : (D.importance.zero || {});
+    const eff = (h) => Math.max(0, ...(imp[h.id] || []).filter(isNum).map(Math.abs));
     const keep = new Set([...rows].sort((a, b) => eff(b) - eff(a)).slice(0, SHOW).map((h) => h.id));
     rows = rows.filter((h) => keep.has(h.id));
-    subset = ` · showing the ${SHOW} of ${D.heads.length} heads with the largest |mean Δ P(target)| at any recorded step; every head is in the heatmaps above and in run.json`;
+    subset = ` · showing the ${SHOW} of ${D.heads.length} heads with the largest |Δ log P(target)| at any recorded step; every head is in the heatmaps above and in run.json`;
   }
   $("latest-hint").innerHTML = `step ${fmtStep(s)} · each grid: rows = heads, columns = prompt tokens with their positions, cell = attention from the final (highlighted) query token${subset}`;
   const lbox = $("latest"); lbox.innerHTML = "";
@@ -246,14 +340,14 @@ function render() {
   }
 
   // footer
-  const iv = run.intervention, pr = run.probe, hw = m.hardware || {};
+  const iv = run.interventions, pr = run.probe, hw = m.hardware || {};
   $("meta").innerHTML = `
     <div><h3>Run</h3><dl><dt>id</dt><dd class="mono">${esc(info.id)}</dd><dt>task</dt><dd>${esc(info.task || "—")}</dd>
       <dt>model</dt><dd>${esc(info.model ? `${info.model.n_layers} layers × ${info.model.n_heads} heads, d_model ${info.model.d_model}` : "—")}</dd>
       <dt>started</dt><dd>${esc(info.created_utc || "—")}</dd>
       ${isNum(m.train_seconds) ? `<dt>training time</dt><dd>${m.train_seconds.toFixed(1)} s measured (${esc(hw.processor || "")}, ${esc(hw.torch_threads ?? "?")} thread)</dd>` : ""}
       <dt>format</dt><dd class="mono">${esc(run.format)} v${run.version}</dd></dl></div>
-    <div><h3>Recorded intervention</h3><dl><dt>kind</dt><dd class="mono">${esc(iv.kind)}</dd><dt>site</dt><dd>${esc(iv.site)}</dd><dt>scope</dt><dd>${esc(iv.scope)}</dd><dt>measured</dt><dd>${esc(iv.measured)}</dd></dl></div>
+    ${interventionMeta(iv, esc)}
     <div><h3>Probe</h3><dl><dt>interval</dt><dd>every ${pr.interval} optimiser steps</dd><dt>step</dt><dd>${esc(pr.step_semantics)}</dd><dt>mode</dt><dd>${esc(pr.mode)}</dd><dt>attention</dt><dd>${esc(pr.attention_definition)}</dd></dl></div>`;
   tickUpdated();
 }

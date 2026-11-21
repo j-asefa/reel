@@ -4,7 +4,7 @@ circuitreel is a local-first debugger for small PyTorch transformers. You attach
 
 * how the probability of the expected next token changed across optimiser steps;
 * which earlier tokens the final query attended to, per layer and head, at each recorded step;
-* what that probability was, at every recorded step, when one head's output was zeroed. This is a **measured** counterfactual, not an estimate.
+* what happened to it, at every recorded step, when heads were knocked out. That covers each head alone, each whole layer, and the heads attending most to the answer together against a layer-matched random control. Heads are replaced by zero or by their mean output, and the effect is measured in log P and logit margin, which don't saturate when the model becomes confident. These are **measured** counterfactuals, not estimates.
 
 Delivered examples:
 * [`replays/assoc_recall_dashboard.html`](replays/assoc_recall_dashboard.html): the **monitoring dashboard**. It has no controls; every prompt, head and recorded step is visible at once.
@@ -49,7 +49,9 @@ The dashboard is for watching learning, not exploring it, so it has **no inputs 
 * **Status:** training or finished, progress (step N of total), and how long ago the record was last updated.
 * **Latest values:** held-out accuracy against chance, training loss, probe prompts predicted correctly, and mean P(expected token), each with a sparkline.
 * **Learning curves:** the held-out metric and mean probe probability on one 0–1 axis, with a dashed line at chance. Training loss is a separate chart.
-* **Head importance over training:** a heatmap with one row per head and one column per recorded step. Each cell is the mean measured Δ P(target) when that head alone is zeroed.
+* **Head importance, mean ablation and zero ablation:** two heatmaps with one row per head and one column per recorded step. Each cell is the mean measured Δ log P(target) when that head alone is replaced by its mean output, or by zero. The two share a colour scale.
+* **Do heads share the work?** Over training, the effect of ablating the top-k answer-attending heads *together* is plotted against the sum of their individual effects and a layer-matched random control. A joint effect far below the sum means the heads back each other up.
+* **Whole-layer ablation over training:** each layer's heads ablated together, on its own colour scale.
 * **Attention on the answer over training:** the same heads × steps layout. Each cell is the attention mass from the final query onto earlier positions that hold the target token. It is labelled as correlational.
 * **P(expected token) per probe prompt**, as small multiples.
 * **Attention at the latest step:** for every prompt, a heads × tokens grid with positions shown.
@@ -101,9 +103,10 @@ There are three optional extras:
 ### What the recorder does at a sampled step
 
 1. It saves `model.training`, switches to `eval()` and disables gradients. It also forks the CPU RNG (and the CUDA RNG when the model is on CUDA) so the training RNG stream is untouched.
-2. It groups the probe prompts by length, so no padding is needed and the query is always the final real token. For each group it runs **one baseline pass**. That pass records P(target) from the final logits, plus the attention row of the final query for every selected head.
-3. For each selected head it runs **one more pass** with only that head's output zeroed at every position, immediately before the output projection, and records P(target). Every pass uses the same unchanged weights.
-4. In a `finally` block it removes every tap override and restores the train/eval mode. Parameters, `.grad` buffers and optimiser state are never written. The tests check this, including when an exception is raised mid-probe.
+2. It groups the probe prompts by length, so no padding is needed and the query is always the final real token. For each group it runs **one baseline pass**. That pass records P(target), log P(target) and the logit margin from the final logits, plus the attention row of the final query for every selected head.
+3. For mean ablation, it runs one pass over the reference prompts and records each head's mean output. It uses the same weights, at the same step.
+4. It runs every **intervention** on a copy of the probe batch. The interventions are each head, each layer, any declared groups, and the answer-attending top-k with its control, each as zero and as mean ablation. Each copy has exactly one intervention, applied immediately before the output projection. It records log P(target) and the margin. Every copy uses the same unchanged weights.
+5. In a `finally` block it removes every tap override and restores the train/eval mode. Parameters, `.grad` buffers and optimiser state are never written. The tests check this, including when an exception is raised mid-probe.
 
 **How attention is obtained.** The row is *reconstructed* from the exact `q`, `k` and `scale` the model passed to the tap: `softmax(q_t·k_j·scale)` over `j ≤ t`. This lets models that use fused `scaled_dot_product_attention` keep doing so; no dense attention matrix is ever built on training batches. When the tap is not armed it costs one attribute check. If you pass `v`, the tap checks that `row @ v` reproduces the model's real head output and raises if it doesn't. A wrong `scale`, a different mask or the wrong tensors therefore fail loudly instead of silently producing a plausible picture.
 
@@ -132,9 +135,9 @@ At every sampled step a sink receives the same quantities the dashboard plots, u
 
 | metric | meaning |
 |---|---|
-| `circuitreel/mean_p_target` | mean baseline P(expected token) over the probe prompts |
+| `circuitreel/mean_p_target`, `mean_logprob`, `mean_margin` | baseline, averaged over the probe prompts |
 | `circuitreel/probes_correct` | fraction of probe prompts whose baseline top-1 is the expected token |
-| `circuitreel/ablation_delta/L1H3` | mean measured Δ P(target) when that head alone is zeroed before W<sub>O</sub> |
+| `circuitreel/delta_logprob/<kind>/<target>` | mean measured Δ log P(target) for one intervention. Examples: `delta_logprob/mean/L1H3`, `delta_logprob/zero/layer_L1`, `delta_logprob/mean/answer_top2`, `delta_logprob/mean/random2` |
 | `circuitreel/answer_attention/L1H3` | mean attention mass from the final query onto earlier copies of the target token (correlational) |
 | `circuitreel/<name>` | anything your `eval_fn` returns, e.g. `heldout_accuracy` |
 
@@ -243,7 +246,7 @@ Each sequence is `k1 v1 k2 v2 … kn vn kq` with `n ∈ {2,3,4}`. Keys are disti
 
 | | value |
 |---|---|
-| training time, 1500 steps incl. probing | **39.1 s measured** (probing 8.2 s of it, including a 600-sequence held-out evaluation at each of the 151 recorded steps and live record writes). Without the evaluation hook, probing was 2.75 s of 31.9 s. 1 torch thread on an 8-vCPU AMD EPYC 9554P KVM guest, torch 2.15.0+cpu, Python 3.12, shared with other workloads |
+| training time, 1500 steps incl. probing | **30.0 s measured** on test-host, with probing 6.6 s of it. At each of the 151 recorded steps, probing covers 36 interventions: 8 heads, 2 layers and the top-2 group plus its control, each as zero and as mean ablation. It also covers the mean-reference pass, a 600-sequence held-out evaluation and live record writes. 1 torch thread on an 8-vCPU AMD EPYC 9554P KVM guest, torch 2.15.0+cpu, Python 3.12, shared with other workloads. Earlier versions measured 31.9 s with 2.75 s of probing (single-head zero ablation only, no evaluation hook) |
 | recorded | 151 steps (0, 10, …, 1500) × 6 prompts × 8 heads |
 | held-out accuracy | **100.0%** for each of n=2, 3 and 4 (3,000 sequences). Chance: 10% uniform, 36.1% random context label |
 | probe prompts at step 1500 | all 6 predicted correctly, P(target) between 0.9993 and 0.9995 |
@@ -254,12 +257,29 @@ What the dashboard and replay show, all read from the record:
 * Adding the evaluation hook and live writes left every recorded observation and loss **identical** to the earlier run without them.
 * For `A 7 B 3 A`, P(7) rises from 0.082 at step 0 to 0.58 at step 150, dips to 0.46 at step 200 and reaches 0.98 at step 250.
 * At **step 150**, disabling **L1H3** dropped P(7) from **0.581 to 0.278** (Δ −0.303). Disabling L0H1 at the same step *raised* it to 0.944 (Δ +0.363).
-* By **step 1500** no single-head ablation moves P(7) on this prompt by more than 0.0022. All four layer-1 heads put 0.92–0.98 of their attention on position 1 (the `7`). This fits several heads sharing the work, but it was **not tested**: v1 records only single-head ablations, never joint ones. Across all 6 prompts at step 1500, the largest single-head effect is 0.091 (L0H2 on `G 8 B 4 C 0 C`, 0.999 → 0.908).
+* By **step 1500** no single-head ablation moves P(7) on this prompt by more than 0.0022. All four layer-1 heads put 0.92–0.98 of their attention on position 1 (the `7`). The original replay recorded only single-head ablations, so it could not test whether those heads share the work. Across all 6 prompts at step 1500, the largest single-head effect is 0.091 (L0H2 on `G 8 B 4 C 0 C`, 0.999 → 0.908).
+
+**Group ablations answer that question** (same run, same seed, recorded again with the v2 metrics; training is unchanged). Δ log P(target) is averaged over the 6 probe prompts. Mean ablation uses 63 other held-out sequences as the reference. The control is 2 random heads from the same layers.
+
+| step | top-2 answer-attending heads, ablated together | sum of their individual effects | layer-matched control |
+|---|---|---|---|
+| 100 (learning) | −0.991 (L0H1, L1H1) | −0.903 | +0.107 |
+| 150 | −1.270 (L0H1, L1H1) | −1.158 | −0.457 |
+| 1500, mean ablation | **−0.479** (L1H3, L1H1) | −0.002 | −0.002 |
+| 1500, zero ablation | −0.086 | −0.002 | −0.001 |
+
+While the circuit forms, the heads' effects roughly add up. After training, **L1H3 and L1H1 back each other up.** Ablating either alone costs nothing measurable, while ablating both costs 0.48 nats, and the matched control costs nothing. Zero ablation understates this more than fivefold.
+
+The "Do heads share the work?" panel jumps at step 330. **That jump is a change of membership, not a sudden change in the model:**
+* the top-2 group switches from L1H3+L1H2 to L1H3+L1H1 at that step, and the panel marks such changes with dotted lines;
+* the earlier pair was already more than additive (−0.072 together against −0.020 summed at step 300), just less strongly.
+
+This comes from one seed and 6 probe prompts.
 * Six probe prompts illustrate the result; they are not evidence for it. The held-out numbers are the evidence.
 
 ## Run format
 
-The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned JSON (`circuitreel.run` v1) that another trainer can emit and another dashboard can read. Missing observations are `null`, which is distinct from a measured `0.0`. Shapes and identifiers are validated on export.
+The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned JSON (`circuitreel.run` v2; v1 records are upgraded automatically) that another trainer can emit and another dashboard can read. Missing observations are `null`, which is distinct from a measured `0.0`. Shapes and identifiers are validated on export.
 
 ## Tests
 

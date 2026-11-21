@@ -42,6 +42,20 @@ def fmt(x):
     return f"{x:.3f}" if x >= 0.001 or x == 0 else re.sub(r"e([+-])0*(\d)", r"e\1\2", f"{x:.1e}")
 
 
+def fmt_metric(x, metric):
+    if x is None:
+        return "not recorded"
+    return fmt(x) if metric == "p" else (f"{x:.3f}" if metric == "logprob" else f"{x:.2f}")
+
+
+def expected(o, hid, metric, kind):
+    import math
+    b = o["baseline"]["p_target"] if metric == "p" else o["baseline"].get(metric)
+    e = (o.get("effects") or {}).get(f"{kind}/{hid}")
+    a = None if not e else (math.exp(e["logprob"]) if metric == "p" and e.get("logprob") is not None else e.get(metric))
+    return fmt_metric(b, metric), fmt_metric(a, metric)
+
+
 def test_replay_in_browser(replay):
     html, run = replay
     obs = {(o["step"], o["prompt"]): o for o in run["observations"]}
@@ -59,8 +73,10 @@ def test_replay_in_browser(replay):
         def check(step, pid, hid, ablate):
             o = obs[(step, pid)]
             assert page.inner_text("[data-testid=step-label]").startswith(f"step {step:,} ·")
-            assert page.inner_text("[data-testid=p-baseline]") == fmt(o["baseline"]["p_target"])
-            assert page.inner_text("[data-testid=p-ablated]") == fmt(o["ablated"][hid])
+            st = page.evaluate("window.__circuitreel.state")
+            want_b, want_a = expected(o, hid, st["metric"], st["kind"])
+            assert page.inner_text("[data-testid=p-baseline]") == want_b, st
+            assert page.inner_text("[data-testid=p-ablated]") == want_a, st
             w = o["attention"][hid]["weights"]
             shown = [page.inner_text(f"[data-testid=attn-w-{i}]") for i in range(len(w))]
             assert shown == [f"{x:.3f}" for x in w]
@@ -105,7 +121,10 @@ def test_replay_in_browser(replay):
         check(steps[-1], last, h_last, True)
         # ablated curve vertices equal the recorded values for that head
         d = page.get_attribute("#timeline path[data-series=ablated]", "d")
-        assert len(re.findall(r"[ML]", d)) == sum(1 for s in steps if obs[(s, last)]["ablated"].get(h_last) is not None)
+        st = page.evaluate("window.__circuitreel.state")
+        recorded = [s for s in steps
+                    if ((obs[(s, last)].get("effects") or {}).get(f"{st['kind']}/{h_last}") or {}).get(st["metric"] if st["metric"] != "p" else "logprob") is not None]
+        assert len(re.findall(r"[ML]", d)) == len(recorded)
         # both axis scales keep the curve vertices aligned with the record
         page.click("#log-toggle")
         check(steps[-1], last, h_last, True)
@@ -116,6 +135,13 @@ def test_replay_in_browser(replay):
         page.locator("#moments .card").last.click()
         check(steps[-1], last, page.evaluate("window.__circuitreel.state.hid"), True)
         h_last = page.evaluate("window.__circuitreel.state.hid")
+        # metric and ablation-kind switches read the matching recorded values
+        kinds = list(run.get("interventions", {}).get("kinds", {"zero": 1}))
+        for metric in ("p", "margin", "logprob"):
+            page.click(f"[data-testid=metric-{metric}]")
+            for kind in kinds:
+                page.click(f"[data-testid=kind-{kind}]")
+                check(steps[-1], last, h_last, True)
         # state survives reload via URL hash
         page.reload()
         page.wait_for_selector("[data-testid=p-baseline]")

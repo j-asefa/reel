@@ -1,25 +1,28 @@
-# Run format `circuitreel.run`, version 1
+# Run format `circuitreel.run`, version 2
 
-A run record is one UTF-8 JSON object. Any trainer can write one. `circuitreel validate run.json` checks it, and `circuitreel export run.json -o replay.html` renders it. The HTML replay embeds the same object verbatim in `<script type="application/json" id="run-data">`, so a replay can always be turned back into a record.
+A run record is one UTF-8 JSON object. Any trainer can write one. `circuitreel validate run.json` checks it, `circuitreel export run.json -o dashboard.html` renders the monitoring dashboard, and `--replay` renders the interactive replay. Every HTML file embeds the record verbatim in `<script type="application/json" id="run-data">`, so an HTML file can always be turned back into a record.
+
+Version 1 records are still accepted. `circuitreel.upgrade_run` converts them to v2 (see [Upgrading v1](#upgrading-v1)), and the validator and exporters do so automatically.
 
 ## Top level
 
 | key | type | meaning |
 |---|---|---|
 | `format` | `"circuitreel.run"` | format identifier |
-| `version` | `1` | bumped on breaking changes |
-| `run` | object | identity: `id` (required string), plus free-form `name`, `seed`, `model` (config), `train`, `task`, `created_utc`, `torch_version`, `device` |
+| `version` | `2` | bumped on breaking changes |
+| `run` | object | identity: `id` (required string), plus free-form `name`, `seed`, `model` (config), `train`, `task`, `chance`, `eval_hook`, `created_utc`, `torch_version`, `device` |
 | `vocab` | string[] or null | id → display string. If present, every token id must index into it |
 | `token_strings` | object (optional) | sparse alternative for large vocabularies: `{"<id>": "display string"}` for the ids the record uses |
 | `probe` | object | how observations were taken (below) |
-| `intervention` | object | the counterfactual definition (below) |
+| `interventions` | object | the counterfactuals that were measured (below) |
+| `group_members` | `{step, members, control_layer_matched}`[] | membership of dynamic head groups at each step (below) |
 | `prompts` | object[] | the fixed probe prompts |
 | `steps` | int[] | the optimiser steps that were actually probed, strictly increasing |
 | `observations` | object[] | one per (step, prompt) |
 | `train_loss` | `{step, loss}`[] | optional training-batch loss at probed steps (`null` when unknown, e.g. step 0) |
 | `scalars` | `{step, name: number|null, …}`[] | optional per-step scalars: `train_loss`, plus whatever the recorder's `eval_fn` returned (e.g. `heldout_accuracy`). Every `step` must be in `steps` |
 | `status` | object | optional: `state` (`"running"` while a live record is being written, `"finished"` after export), `last_step`, `total_steps`, `updated_utc` |
-| `metrics` | object | optional free-form results (the demo stores held-out accuracy, chance baselines and timing) |
+| `metrics` | object | optional free-form results (the demos store held-out accuracy, chance baselines and timing) |
 
 ### `probe`
 
@@ -33,17 +36,47 @@ A run record is one UTF-8 JSON object. Any trainer can write one. `circuitreel v
  "heads": [{"id": "L0H0", "layer": 0, "head": 0}, ...]}
 ```
 
-Head ids are always `L{layer}H{head}`. `heads` defines which heads may appear in observations.
+Head ids are always `L{layer}H{head}`. `heads` defines which heads may appear in observations and interventions.
 
-### `intervention` (v1 defines exactly one kind)
+### `interventions`
 
 ```json
-{"kind": "zero_head_output",
- "site": "per-head attention output (softmax(QK^T)V for that head), immediately before the output projection",
+{"site": "per-head attention output (softmax(QK^T)V for that head), immediately before the output projection",
  "positions": "all token positions",
- "scope": "one head per forward pass; every pass starts from the same baseline weights",
- "measured": "softmax probability of the prompt's target token at the final position"}
+ "scope": "each intervention runs in its own forward pass (...); all start from the same weights, so interventions never combine",
+ "kinds": {"zero": "...set to 0...", "mean": "...replaced by their mean over the reference prompts..."},
+ "metrics": {"logprob": "log P(target) at the final position (natural log)",
+             "margin": "target logit minus the largest other logit at the final position"},
+ "reference": {"source": "reference_prompts", "prompts": 63},
+ "list": [
+   {"id": "zero/L1H3", "kind": "zero", "target": "head", "heads": ["L1H3"]},
+   {"id": "mean/layer_L1", "kind": "mean", "target": "layer", "heads": ["L1H0", "L1H1", "L1H2", "L1H3"]},
+   {"id": "mean/group_induction", "kind": "mean", "target": "group", "heads": ["L1H1", "L1H3"]},
+   {"id": "mean/answer_top2", "kind": "mean", "target": "answer_top", "heads": null, "k": 2},
+   {"id": "mean/random2", "kind": "mean", "target": "random", "heads": null, "k": 2}]}
 ```
+
+* An intervention id is always `<kind>/<target name>`.
+* **Kinds:**
+  * `zero` sets the listed heads' outputs to 0.
+  * `mean` replaces them, at every position, with each head's mean output over the reference prompts (all positions). The mean is computed with the same weights at the same step.
+* **Targets:**
+  * `head`: one head.
+  * `layer`: every recorded head of a layer, together.
+  * `group`: a fixed, user-declared set of heads.
+  * `answer_top` and `random`: dynamic groups whose members change per step (`heads: null`; members are in `group_members`).
+* **Metrics:** each intervention is measured by `logprob` and `margin`. P is `exp(logprob)` and is not stored separately. Unlike P, neither saturates once the model is confident.
+
+### `group_members[i]`
+
+```json
+{"step": 1500,
+ "members": {"answer_top2": ["L1H3", "L1H1"], "random2": ["L1H2", "L1H0"]},
+ "control_layer_matched": true}
+```
+
+* `answer_top{k}`: the k heads with the most mean attention from the final query onto earlier positions holding the target token, at this step's baseline.
+* `random{k}`: a seeded random control with the same number of heads per layer as `answer_top{k}`, drawn from that layer's other heads. If a layer has too few, the rest comes from other layers and `control_layer_matched` is `false`.
 
 ### `prompts[i]`
 
@@ -58,24 +91,51 @@ Head ids are always `L{layer}H{head}`. `heads` defines which heads may appear in
 
 ```json
 {"step": 150, "prompt": "p0",
- "baseline": {"p_target": 0.581, "top_id": 15, "p_top": 0.581},
- "ablated":  {"L0H0": 0.590, "L1H3": 0.278, ...},
- "attention": {"L1H3": {"query_position": 4, "weights": [0.05, 0.87, 0.02, 0.04, 0.02]}, ...}}
+ "baseline": {"p_target": 0.581, "logprob": -0.5431, "margin": 0.912, "top_id": 15, "p_top": 0.581},
+ "attention": {"L1H3": {"query_position": 4, "weights": [0.05, 0.87, 0.02, 0.04, 0.02]}, ...},
+ "effects": {"zero/L1H3": {"logprob": -1.279, "margin": -0.44},
+             "mean/answer_top2": {"logprob": -2.01, "margin": -1.3}, ...}}
 ```
 
-* The baseline is stored **once** per (step, prompt). Each head's ablated probability sits next to it.
+* The baseline is stored **once** per (step, prompt). Each intervention's measured value sits next to it, so effect = `effects[id][metric] − baseline[metric]`.
 * `attention[head].weights[j]` is the attention of the final query on key position `j`, for `j = 0..query_position`. Causally masked (future) keys are not stored. The weights sum to 1 (validated to within 1e-3).
-* **Missing ≠ zero.** If an observation was not taken, use `null` or leave the key out. `0.0` means a measured probability of zero. The viewer shows `null` as "not recorded" and breaks the line there.
+* **Missing ≠ zero.** If an observation was not taken, use `null` or leave the key out. A measured `logprob` of `0.0` means P = 1. The viewers show `null` as "not recorded" and break the line there.
 * Floats are rounded to 6 significant digits.
-
-`scalars` and `status` were added without a version bump: they are optional, and readers that don't know them can ignore them.
 
 ## Validation rules (`circuitreel.validate_run`)
 
-Checks: format and version; unique prompt ids; `tokens` the same length as `token_ids`; token ids inside the vocab; `query_position` is the final position; steps strictly increasing and non-negative; every observation refers to a known step, prompt and head; no duplicate (step, prompt) pairs; probabilities in [0, 1] or null; each attention row has length `query_position + 1` and sums to 1. Scalars must be finite numbers or null at recorded steps, and `status.state` must be `running` or `finished`. Validation returns counts, including `missing_ablations`.
+**Checks:**
+- format and a supported version (v1 is validated on an upgraded copy);
+- unique prompt ids, `tokens` the same length as `token_ids`, and token ids inside the vocab;
+- `query_position` is the final position;
+- steps strictly increasing and non-negative;
+- every observation refers to a known step and prompt, with no duplicate (step, prompt) pairs;
+- every intervention id is unique, has a known kind and lists known heads; only dynamic groups may omit `heads`;
+- every effect refers to a listed intervention;
+- probabilities in [0, 1], log-probs ≤ 0 and margins finite (each may be null);
+- each attention row has length `query_position + 1` and sums to 1;
+- dynamic group members are known heads of a declared dynamic group;
+- scalars are finite numbers or null at recorded steps;
+- `status.state` is `running` or `finished`.
+
+Validation returns counts, including `interventions` and `missing_effects`.
+
+## Upgrading v1
+
+v1 stored P(target) for the baseline and for single-head zero ablations (`ablated: {head: P}`) under a single `intervention` description. `upgrade_run` maps:
+* `baseline.logprob = log(p_target)`, with `baseline.margin = null`;
+* `ablated[h]` becomes `effects["zero/h"] = {"logprob": log(P), "margin": null}`;
+* the interventions become one `zero/<head>` per head;
+* the old description is kept as `interventions.upgraded_from_v1`.
+
+Margins, mean ablations and groups are unknown for v1 runs, and the viewers say so.
 
 ## How the Python recorder fills it
 
-* **Step 0** is probed when the `Recorder` is constructed. After that, a step is probed when `rec.after_step(step)` is called with `step % interval == 0`, or with a step listed in `extra_steps`. The probe runs after `optimizer.step()`.
-* **Attention**: the row is reconstructed in float32 from the exact `q`, `k` and `scale` passed to `AttentionTap`, with the causal mask applied. If `v` is passed, the tap checks that `row @ v` reproduces the model's own head output at the query position (default tolerance 1e-4) and raises otherwise. This catches a wrong scale, mask or tensor. Ordinary training batches never compute this.
-* **Ablation**: in a separate forward pass per head, the tap multiplies the head's output by 0 at every position before the heads are merged and projected.
+* **When it probes:** step 0 is probed when the `Recorder` is constructed. After that, a step is probed when `rec.after_step(step)` is called with `step % interval == 0`, or with a step listed in `extra_steps`. The probe runs after `optimizer.step()`, in eval mode under `no_grad`, with the RNG forked and restored.
+* **Attention:**
+  * The row is reconstructed in float32 from the exact `q`, `k` and `scale` passed to `AttentionTap`, with the causal mask applied.
+  * If `v` is passed, the tap checks that `row @ v` reproduces the model's own head output at the query position (default tolerance 1e-4) and raises otherwise. This catches a wrong scale, mask or tensor.
+  * Ordinary training batches never compute this.
+* **Mean ablation:** one extra pass over the reference prompts (grouped by length) accumulates each head's output over all positions; the per-head means are used for that step's `mean` interventions.
+* **Interventions:** the probe batch is repeated once per intervention, up to `ablation_batch` interventions per forward pass. In each copy, the tap overwrites the chosen heads' outputs before the output projection (multiplied by 0, then the mean added for `mean`). Every copy carries exactly one intervention.

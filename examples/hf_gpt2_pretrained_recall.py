@@ -78,12 +78,16 @@ def main():
     probes = task.probe_set(args.seed, 5, PAIR_RANGE)
     held_out = task.eval_set(args.seed, 1000, PAIR_RANGE)
     monitor = [e for n in range(PAIR_RANGE[0], PAIR_RANGE[1] + 1) for e in [x for x in held_out if len(x[0]) == 2 * n + 1][:200]]
+    # mean-ablation reference: 63 other held-out sequences (21 per pair count), inputs only
+    reference = [[to_gpt2[t] for t in s] for n in range(PAIR_RANGE[0], PAIR_RANGE[1] + 1)
+                 for s, _ in [e for e in held_out if len(e[0]) == 2 * n + 1][200:221]]
     exclude = {s for s, _ in probes} | {s for s, _ in held_out}
 
     cb = HFCircuitreelCallback(
         [[to_gpt2[t] for t in s] for s, _ in probes], [to_gpt2[y] for _, y in probes], every=args.every, out_dir=args.out,
         decode=lambda i: tok.decode([i]), prompt_labels=[task.decode(s) for s, _ in probes],
         eval_fn=lambda m: {"heldout_accuracy": accuracy(m, monitor, to_gpt2)},
+        reference_prompts=reference,
         run_info={"name": "gpt2-pretrained-assoc-recall", "seed": args.seed,
                   "task": "associative recall: k1 v1 ... kn vn kq -> v(kq), GPT-2 tokens ' A'..' H', ' 0'..' 9'",
                   "model": {"class": "transformers.GPT2LMHeadModel.from_pretrained('gpt2')", "n_layers": 12, "n_heads": 12, "d_model": 768},

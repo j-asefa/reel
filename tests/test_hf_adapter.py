@@ -72,7 +72,33 @@ def test_rows_and_ablations_match_independent_references(name, make, base):
     model = make(base).eval()
     model.load_state_dict(ref.state_dict())
     attach(model)
-    run = Recorder(model, PROMPTS, TARGETS, every=1).to_dict()
+    run = Recorder(model, PROMPTS, TARGETS, every=1).to_dict()   # mean reference = the probe prompts
+    dh = 32 // 4                                             # hidden size / heads in both configs
+    # independent per-head means: inputs of the output projection over the probe prompts
+    sums, count = {l: torch.zeros(32) for l in range(2)}, {l: 0 for l in range(2)}
+    grabs = []
+    for l in range(2):
+        def grab(mod, args, l=l):
+            sums[l] += args[0].detach().float().sum(dim=(0, 1)); count[l] += args[0].shape[0] * args[0].shape[1]
+        grabs.append(out_proj(ref, l).register_forward_pre_hook(grab))
+    with torch.no_grad():
+        for prompt in PROMPTS:
+            ref(torch.tensor([prompt]))
+    for g in grabs:
+        g.remove()
+    means = {l: sums[l] / count[l] for l in range(2)}
+
+    def logprob_with(ids, t, layer, sl, fill):
+        def pre(mod, args):
+            x = args[0].clone(); x[..., sl] = fill
+            return (x,)
+        hook = out_proj(ref, layer).register_forward_pre_hook(pre)
+        try:
+            with torch.no_grad():
+                return torch.log_softmax(ref(ids).logits[0, -1].float(), -1)[t].item()
+        finally:
+            hook.remove()
+
     n_checked = 0
     for pi, prompt in enumerate(PROMPTS):
         ids = torch.tensor([prompt])
@@ -80,30 +106,20 @@ def test_rows_and_ablations_match_independent_references(name, make, base):
         obs = next(o for o in run["observations"] if o["prompt"] == f"p{pi}")
         with torch.no_grad():
             r = ref(ids, output_attentions=True)
-        p_base = torch.softmax(r.logits[0, -1], -1)[TARGETS[pi]].item()
-        assert obs["baseline"]["p_target"] == pytest.approx(p_base, rel=1e-4)
+        lp_base = torch.log_softmax(r.logits[0, -1].float(), -1)[TARGETS[pi]].item()
+        assert obs["baseline"]["logprob"] == pytest.approx(lp_base, rel=1e-4, abs=1e-5)
         for layer in range(2):
             for h in range(4):
                 hid = f"L{layer}H{h}"
                 w = torch.tensor(obs["attention"][hid]["weights"])
                 assert w.shape == (T,)
                 assert torch.allclose(w, r.attentions[layer][0, h, T - 1].float(), atol=2e-5), (name, hid)
-                # ablation reference: zero this head's slice of the output-projection input
-                dh = 32 // 4                                 # hidden size / heads in both configs
                 sl = slice(h * dh, (h + 1) * dh)
-
-                def pre(mod, args, sl=sl):
-                    x = args[0].clone(); x[..., sl] = 0
-                    return (x,)
-
-                hook = out_proj(ref, layer).register_forward_pre_hook(pre)
-                try:
-                    with torch.no_grad():
-                        p_abl = torch.softmax(ref(ids).logits[0, -1], -1)[TARGETS[pi]].item()
-                finally:
-                    hook.remove()
-                assert obs["ablated"][hid] == pytest.approx(p_abl, rel=1e-4, abs=1e-7), (name, hid)
-                n_checked += abs(p_abl - p_base) > 1e-3 * p_base
+                lp_zero = logprob_with(ids, TARGETS[pi], layer, sl, 0)
+                lp_mean = logprob_with(ids, TARGETS[pi], layer, sl, means[layer][sl])
+                assert obs["effects"][f"zero/{hid}"]["logprob"] == pytest.approx(lp_zero, rel=1e-4, abs=1e-5), (name, hid)
+                assert obs["effects"][f"mean/{hid}"]["logprob"] == pytest.approx(lp_mean, rel=1e-4, abs=1e-5), (name, hid)
+                n_checked += abs(lp_zero - lp_base) > 1e-3
     assert n_checked > 0, "no ablation changed anything; the comparison would be vacuous"
 
 

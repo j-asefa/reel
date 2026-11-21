@@ -54,13 +54,19 @@ def expected_from_record(run, step):
            "probes_correct": sum(o["baseline"]["top_id"] == p["target_id"] for o, p in zip(obs, run["prompts"])) / len(obs)}
     for h in run["probe"]["heads"]:
         hid = h["id"]
-        out[f"ablation_delta/{hid}"] = sum(o["ablated"][hid] - o["baseline"]["p_target"] for o in obs) / len(obs)
+        for kind in ("zero", "mean"):
+            out[f"delta_logprob/{kind}/{hid}"] = sum(o["effects"][f"{kind}/{hid}"]["logprob"] - o["baseline"]["logprob"]
+                                                     for o in obs) / len(obs)
         masses = []
         for o, p in zip(obs, run["prompts"]):
             pos = [i for i in range(p["query_position"]) if p["token_ids"][i] == p["target_id"]]
             if pos:
                 masses.append(sum(o["attention"][hid]["weights"][i] for i in pos))
         out[f"answer_attention/{hid}"] = sum(masses) / len(masses) if masses else None
+    for kind in ("zero", "mean"):
+        for layer in ("layer_L0", "layer_L1"):
+            out[f"delta_logprob/{kind}/{layer}"] = sum(o["effects"][f"{kind}/{layer}"]["logprob"] - o["baseline"]["logprob"]
+                                                       for o in obs) / len(obs)
     return out
 
 
@@ -85,10 +91,10 @@ def test_tensorboard_sink(tmp_path):
     from circuitreel.integrations import TensorBoardSink
     run = tiny_training([TensorBoardSink(tmp_path / "tb")], tmp_path)
     acc = EventAccumulator(str(tmp_path / "tb")); acc.Reload()
-    ev = acc.Scalars("circuitreel/ablation_delta/L1H0")
+    ev = acc.Scalars("circuitreel/delta_logprob/mean/L1H0")
     assert [e.step for e in ev] == run["steps"]
     for e in ev:
-        assert e.value == pytest.approx(expected_from_record(run, e.step)["ablation_delta/L1H0"], abs=1e-5)
+        assert e.value == pytest.approx(expected_from_record(run, e.step)["delta_logprob/mean/L1H0"], abs=1e-5)
     assert "circuitreel/files/text_summary" in acc.Tags()["tensors"]   # TensorBoard suffixes text tags
 
 
@@ -114,15 +120,15 @@ def test_wandb_sink_offline(tmp_path):
     from circuitreel.integrations import WandbSink
     wb = wandb.init(project="circuitreel-test", mode="offline")
     run = tiny_training([WandbSink()], Path("."))
-    summary = {k: wb.summary[k] for k in ("circuitreel/step", "circuitreel/mean_p_target", "circuitreel/ablation_delta/L0H1")}
+    summary = {k: wb.summary[k] for k in ("circuitreel/step", "circuitreel/mean_p_target", "circuitreel/delta_logprob/zero/L0H1")}
     exp = expected_from_record(run, run["steps"][-1])
     wb.finish()
-    print(json.dumps({"summary": summary, "exp_mean": exp["mean_p_target"], "exp_delta": exp["ablation_delta/L0H1"],
+    print(json.dumps({"summary": summary, "exp_mean": exp["mean_p_target"], "exp_delta": exp["delta_logprob/zero/L0H1"],
                       "last": run["steps"][-1], "files": sorted(p.name for p in Path("wandb").rglob("*.html"))}))
     """, {"WANDB_MODE": "offline", "WANDB_DIR": str(tmp_path), "WANDB_SILENT": "true"}, tmp_path)
     assert out["summary"]["circuitreel/step"] == out["last"]
     assert out["summary"]["circuitreel/mean_p_target"] == pytest.approx(out["exp_mean"], abs=1e-5)
-    assert out["summary"]["circuitreel/ablation_delta/L0H1"] == pytest.approx(out["exp_delta"], abs=1e-5)
+    assert out["summary"]["circuitreel/delta_logprob/zero/L0H1"] == pytest.approx(out["exp_delta"], abs=1e-5)
     assert any(f.endswith(".html") for f in out["files"]), out["files"]   # dashboard logged as wandb.Html
 
 
@@ -135,9 +141,9 @@ def test_trackio_sink_local(tmp_path):
     trackio.init(project="circuitreel-test", name="r1", embed=False)
     run = tiny_training([TrackioSink()], Path("."))
     trackio.finish()
-    vals = SQLiteStorage.get_metric_values("circuitreel-test", "r1", "circuitreel/ablation_delta/L1H1")
+    vals = SQLiteStorage.get_metric_values("circuitreel-test", "r1", "circuitreel/delta_logprob/mean/L1H1")
     print(json.dumps({"vals": [[v["step"], v["value"]] for v in vals],
-                      "exp": {s: expected_from_record(run, s)["ablation_delta/L1H1"] for s in run["steps"]}}))
+                      "exp": {s: expected_from_record(run, s)["delta_logprob/mean/L1H1"] for s in run["steps"]}}))
     """, {"TRACKIO_DIR": str(tmp_path / "trackio")}, tmp_path)
     got = {int(s): v for s, v in out["vals"]}
     assert sorted(got) == [0, 2, 4, 6]

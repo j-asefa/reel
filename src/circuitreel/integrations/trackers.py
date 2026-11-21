@@ -4,9 +4,11 @@ Each sink gets ``on_probe(step, metrics)`` at every sampled step and
 ``on_export(run, files)`` once at the end. Metric names are prefixed with
 ``circuitreel/`` and match the dashboard panels:
 
-    circuitreel/mean_p_target            circuitreel/probes_correct
-    circuitreel/ablation_delta/L1H3      circuitreel/answer_attention/L1H3
-    circuitreel/<eval_fn scalar>         (e.g. circuitreel/heldout_accuracy)
+    circuitreel/mean_p_target   circuitreel/mean_logprob   circuitreel/mean_margin
+    circuitreel/probes_correct  circuitreel/answer_attention/L1H3
+    circuitreel/delta_logprob/<kind>/<target>   e.g. delta_logprob/mean/L1H3,
+        delta_logprob/zero/layer_L1, delta_logprob/mean/answer_top4, .../random4
+    circuitreel/<eval_fn scalar>   (e.g. circuitreel/heldout_accuracy)
 
 Steps are the recorder's optimiser steps. Trackers only store and plot these; the
 causal measurement happens in the recorder. The tracker libraries are imported

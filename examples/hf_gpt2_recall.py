@@ -72,12 +72,16 @@ def main():
     probes = task.probe_set(args.seed, 5, PAIR_RANGE)
     held_out = task.eval_set(args.seed, 1000, PAIR_RANGE)
     monitor = [e for n in range(PAIR_RANGE[0], PAIR_RANGE[1] + 1) for e in [x for x in held_out if len(x[0]) == 2 * n + 1][:200]]
+    # mean-ablation reference: 63 other held-out sequences (21 per pair count), inputs only
+    reference = [list(s) for n in range(PAIR_RANGE[0], PAIR_RANGE[1] + 1)
+                 for s, _ in [e for e in held_out if len(e[0]) == 2 * n + 1][200:221]]
     exclude = {s for s, _ in probes} | {s for s, _ in held_out}
 
     callback = HFCircuitreelCallback(
         [list(s) for s, _ in probes], [y for _, y in probes], every=args.every, out_dir=args.out,
         vocab=task.VOCAB, prompt_labels=[task.decode(s) for s, _ in probes],
         eval_fn=lambda m: {"heldout_accuracy": accuracy(m, monitor)},
+        reference_prompts=reference,
         run_info={"name": "hf-gpt2-assoc-recall", "seed": args.seed, "task": "associative recall: k1 v1 ... kn vn kq -> v(kq)",
                   "model": {"class": "transformers.GPT2LMHeadModel (stock)", "n_layers": 2, "n_heads": 4, "d_model": 64},
                   "chance": {"uniform_label": 0.1, "copy_random_context_label": (1 / 2 + 1 / 3 + 1 / 4) / 3},

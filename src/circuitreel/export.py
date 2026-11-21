@@ -6,7 +6,7 @@ import json
 from importlib import resources
 from pathlib import Path
 
-from .format import validate_run
+from .format import upgrade_run, validate_run
 
 
 def _asset(name: str) -> str:
@@ -31,6 +31,7 @@ def _fill(template: str, css: str, js: str, run: dict, title: str, live: bool = 
 def render_html(run: dict) -> str:
     """Interactive replay (scrub steps, pick prompt/head, toggle ablation)."""
     validate_run(run)
+    run = upgrade_run(run)
     return _fill("template.html", "viewer.css", "viewer.js", run, f"circuitreel · {run['run'].get('name', run['run']['id'])}")
 
 
@@ -38,6 +39,7 @@ def render_dashboard(run: dict, live: bool = False) -> str:
     """Read-only monitoring dashboard: every prompt and head at once, no controls.
     With ``live=True`` the page re-reads ``run.json`` next to it while training runs."""
     validate_run(run)
+    run = upgrade_run(run)
     return _fill("dashboard.html", "dashboard.css", "dashboard.js", run,
                  f"circuitreel monitor · {run['run'].get('name', run['run']['id'])}", live=live)
 

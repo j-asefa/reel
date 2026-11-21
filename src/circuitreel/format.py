@@ -1,17 +1,26 @@
-"""Run format ``circuitreel.run`` v1: constants and validation (see docs/FORMAT.md)."""
+"""Run format ``circuitreel.run`` v2: constants, validation and v1 upgrade (see docs/FORMAT.md)."""
 from __future__ import annotations
 
+import copy
 import math
 
 FORMAT_NAME = "circuitreel.run"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
+SUPPORTED_VERSIONS = (1, 2)
 
-INTERVENTION = {
-    "kind": "zero_head_output",
+ABLATION_KINDS = {
+    "zero": "the intervened heads' outputs are set to 0 at every position",
+    "mean": "the intervened heads' outputs are replaced at every position by their mean over the "
+            "reference prompts (all positions), computed with the same weights at the same step",
+}
+
+INTERVENTION_INFO = {
     "site": "per-head attention output (softmax(QK^T)V for that head), immediately before the output projection",
     "positions": "all token positions",
-    "scope": "one head per forward pass; every pass starts from the same baseline weights",
-    "measured": "softmax probability of the prompt's target token at the final position",
+    "scope": "each intervention runs in its own forward pass (batched as separate copies of the probe "
+             "batch); all start from the same weights, so interventions never combine",
+    "metrics": {"logprob": "log P(target) at the final position (natural log)",
+                "margin": "target logit minus the largest other logit at the final position"},
 }
 
 
@@ -30,16 +39,53 @@ def _prob(x, where):
         raise RunFormatError(f"{where}: expected probability in [0,1] or null, got {x!r}")
 
 
+def _finite(x, where, upper=None):
+    if x is None:
+        return
+    if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or (upper is not None and x > upper):
+        raise RunFormatError(f"{where}: expected a finite number{'' if upper is None else f' <= {upper}'} or null, got {x!r}")
+
+
+def upgrade_run(run: dict) -> dict:
+    """Return a v2 copy of a v1 record (v2 records are returned unchanged).
+
+    v1 stored only P(target) for the baseline and for single-head zero ablations. The
+    upgrade keeps those as log-probs; margins are unknown (null) and no other
+    interventions exist."""
+    if not isinstance(run, dict) or run.get("version") != 1:
+        return run
+    run = copy.deepcopy(run)
+    heads = [h["id"] for h in run["probe"]["heads"]]
+    lg = lambda p: math.log(p) if isinstance(p, (int, float)) and p > 0 else None
+    for o in run["observations"]:
+        b = o.get("baseline") or {}
+        b.setdefault("logprob", lg(b.get("p_target")))
+        b.setdefault("margin", None)
+        o["effects"] = {f"zero/{hid}": {"logprob": lg(p), "margin": None} for hid, p in (o.pop("ablated", None) or {}).items()}
+    old = run.pop("intervention", {}) or {}
+    run["interventions"] = {**INTERVENTION_INFO, "kinds": {"zero": ABLATION_KINDS["zero"]}, "reference": None,
+                            "list": [{"id": f"zero/{h}", "kind": "zero", "target": "head", "heads": [h]} for h in heads],
+                            "upgraded_from_v1": old}
+    run["group_members"] = []
+    run["version"] = 2
+    return run
+
+
 def validate_run(run: dict) -> dict:
-    """Raise RunFormatError on any structural problem. Returns summary counts."""
+    """Raise RunFormatError on any structural problem. Returns summary counts.
+    v1 records are validated after upgrading a copy."""
     def need(cond, msg):
         if not cond:
             raise RunFormatError(msg)
 
     need(isinstance(run, dict), "run must be an object")
     need(run.get("format") == FORMAT_NAME, f"format must be {FORMAT_NAME!r}")
-    need(run.get("version") == FORMAT_VERSION, f"unsupported version {run.get('version')!r}")
-    for key in ("run", "probe", "intervention", "prompts", "steps", "observations"):
+    need(run.get("version") in SUPPORTED_VERSIONS, f"unsupported version {run.get('version')!r}")
+    if run["version"] == 1:
+        for key in ("intervention", "observations", "probe"):
+            need(key in run, f"missing top-level key {key!r}")
+        run = upgrade_run(run)
+    for key in ("run", "probe", "interventions", "prompts", "steps", "observations"):
         need(key in run, f"missing top-level key {key!r}")
     need(isinstance(run["run"].get("id"), str), "run.id must be a string")
 
@@ -50,6 +96,20 @@ def validate_run(run: dict) -> dict:
         need(h.get("id") == head_id(h.get("layer"), h.get("head")), f"bad head entry {h!r}")
         need(h["id"] not in head_ids, f"duplicate head {h['id']}")
         head_ids.add(h["id"])
+
+    iv = run["interventions"]
+    need(isinstance(iv, dict) and isinstance(iv.get("list"), list) and iv["list"], "interventions.list must be a non-empty list")
+    iv_ids, dynamic = set(), set()
+    for d in iv["list"]:
+        need(isinstance(d.get("id"), str) and d["id"] not in iv_ids, f"bad or duplicate intervention id {d.get('id')!r}")
+        need(d.get("kind") in ABLATION_KINDS and d["id"].startswith(d["kind"] + "/"), f"{d['id']}: unknown kind {d.get('kind')!r}")
+        if d.get("heads") is None:
+            need(d.get("target") in ("answer_top", "random"), f"{d['id']}: only dynamic groups may omit heads")
+            dynamic.add(d["id"].split("/", 1)[1])
+        else:
+            need(isinstance(d["heads"], list) and d["heads"] and all(h in head_ids for h in d["heads"]),
+                 f"{d['id']}: heads must be known head ids")
+        iv_ids.add(d["id"])
 
     vocab = run.get("vocab")
     ts = run.get("token_strings")
@@ -88,9 +148,16 @@ def validate_run(run: dict) -> dict:
         qpos = prompts[key[1]]["query_position"]
         base = o.get("baseline") or {}
         _prob(base.get("p_target"), where + " baseline.p_target")
-        for hid, val in (o.get("ablated") or {}).items():
-            need(hid in head_ids, f"{where}: unknown head {hid}")
-            _prob(val, f"{where} ablated.{hid}")
+        _finite(base.get("logprob"), where + " baseline.logprob", upper=1e-6)
+        _finite(base.get("margin"), where + " baseline.margin")
+        effects = o.get("effects") or {}
+        for iid, val in effects.items():
+            need(iid in iv_ids, f"{where}: unknown intervention {iid}")
+            if val is None:
+                continue
+            need(isinstance(val, dict), f"{where} {iid}: effect must be an object or null")
+            _finite(val.get("logprob"), f"{where} {iid}.logprob", upper=1e-6)
+            _finite(val.get("margin"), f"{where} {iid}.margin")
         for hid, att in (o.get("attention") or {}).items():
             need(hid in head_ids, f"{where}: unknown head {hid}")
             if att is None:
@@ -102,15 +169,21 @@ def validate_run(run: dict) -> dict:
             for x in w:
                 _prob(x, f"{where} {hid} weight")
             need(abs(sum(w) - 1.0) < 1e-3, f"{where} {hid}: weights sum to {sum(w):.5f}, not 1")
-        n_missing += sum(1 for h in head_ids if (o.get("ablated") or {}).get(h) is None)
+        n_missing += sum(1 for i in iv_ids if (effects.get(i) or {}).get("logprob") is None)
     for row in run.get("scalars") or []:
         need(row.get("step") in step_set, f"scalars: step {row.get('step')!r} not in steps")
         for k, v in row.items():
             need(k == "step" or v is None or (isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)),
                  f"scalars step {row['step']}: {k} must be a finite number or null")
+    for row in run.get("group_members") or []:
+        need(row.get("step") in step_set, f"group_members: step {row.get('step')!r} not in steps")
+        for name, members in (row.get("members") or {}).items():
+            need(name in dynamic, f"group_members step {row['step']}: unknown dynamic group {name!r}")
+            need(isinstance(members, list) and all(h in head_ids for h in members),
+                 f"group_members step {row['step']} {name}: members must be known head ids")
     st = run.get("status")
     if st is not None:
         need(st.get("state") in ("running", "finished"), "status.state must be 'running' or 'finished'")
     return {"steps": len(steps), "prompts": len(prompts), "heads": len(head_ids),
             "observations": len(seen), "expected_observations": len(steps) * len(prompts),
-            "missing_ablations": n_missing}
+            "interventions": len(iv_ids), "missing_effects": n_missing}

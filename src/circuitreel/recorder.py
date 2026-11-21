@@ -61,6 +61,18 @@ class Recorder:
         head zeroed, so every measurement is still an independent single-head
         intervention on the same weights; batching only amortises the forward cost.
         1 = one pass per head.
+    ablations : intervention kinds to record, any of ``"zero"`` (head output set to 0)
+        and ``"mean"`` (head output replaced at every position by its mean over the
+        reference prompts, computed with the same weights at the same step).
+    reference_prompts : token-id sequences for the mean ablation's means (default: the
+        probe prompts). Grouped by length like the probes; no padding.
+    layer_groups : also intervene on all selected heads of each layer together.
+    groups : optional ``{name: [(layer, head), ...]}`` fixed head groups to intervene on.
+    answer_group_k : also intervene on the k heads with the most attention onto the answer
+        at each step (prompts where the target token occurs earlier), and on a seeded
+        random control group of k other heads drawn from the same layers (as far as
+        possible). k is capped at a quarter of the recorded heads so a control exists.
+        0 disables. Members are recorded per step.
     sinks : objects receiving a flat metric summary at every sampled step
         (``on_probe(step, metrics)``) and the written files at export
         (``on_export(run, files)``), e.g. ``circuitreel.integrations.WandbSink``.
@@ -75,7 +87,9 @@ class Recorder:
                  capture_initial: bool = True, check_reconstruction: bool = True,
                  eval_fn: Optional[Callable] = None, live_path=None,
                  total_steps: Optional[int] = None, live_every_s: float = 1.0,
-                 sinks: Sequence = (), ablation_batch: int = 16):
+                 sinks: Sequence = (), ablation_batch: int = 16,
+                 ablations: Sequence[str] = ("zero", "mean"), reference_prompts=None,
+                 layer_groups: bool = True, groups: Optional[dict] = None, answer_group_k: int = 4):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if every < 1:
@@ -112,6 +126,20 @@ class Recorder:
         if ablation_batch < 1:
             raise ValueError("ablation_batch must be >= 1")
         self.ablation_batch = int(ablation_batch)
+        self.ablations = tuple(ablations)
+        if not self.ablations or any(k not in fmt.ABLATION_KINDS for k in self.ablations):
+            raise ValueError(f"ablations must be a non-empty subset of {sorted(fmt.ABLATION_KINDS)}")
+        self.reference_prompts = [[int(t) for t in p] for p in (reference_prompts or prompts)]
+        self._reference_source = "reference_prompts" if reference_prompts else "probe prompts"
+        self.layer_groups = bool(layer_groups)
+        self.groups = {str(k): [(int(l), int(h)) for l, h in v] for k, v in (groups or {}).items()}
+        for name, members in self.groups.items():
+            for lh in members:
+                if lh not in self.heads:
+                    raise ValueError(f"group {name!r}: head {lh} is not among the recorded heads")
+        self.answer_group_k = min(int(answer_group_k), len(self.heads) // 4) if int(answer_group_k) > 0 else 0
+        self.group_members: dict[int, dict] = {}
+        self._control_matched: dict[int, bool] = {}
         self._created = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
         self.run_info.setdefault("id", uuid.uuid4().hex[:12])
         # group equal-length prompts -> no padding needed; final real query = T-1
@@ -154,7 +182,8 @@ class Recorder:
     def summary(self, step: int) -> dict:
         """Flat per-step metrics for trackers: the same quantities the dashboard plots."""
         return summarize(self.observations[step], self.prompts, self.targets, self.heads,
-                         {k: v for k, v in self.scalars.get(step, {}).items() if k != "train_loss"})
+                         {k: v for k, v in self.scalars.get(step, {}).items() if k != "train_loss"},
+                         with_effects=True, effect_metrics=("logprob",))
 
     def _notify(self, step: int) -> None:
         if self.sinks:
@@ -191,6 +220,46 @@ class Recorder:
         _atomic_write(self.live_path, json.dumps(run, separators=(",", ":")))
 
     # ------------------------------------------------------------------ probing
+    # intervention plan ------------------------------------------------------
+    def _static_targets(self):
+        """(target, heads) pairs that do not depend on the step."""
+        out = [(fmt.head_id(l, h), [(l, h)]) for l, h in self.heads]
+        if self.layer_groups:
+            for l in sorted({l for l, _ in self.heads}):
+                members = [(ll, h) for ll, h in self.heads if ll == l]
+                if len(members) > 1:
+                    out.append((f"layer_L{l}", members))
+        out += [(f"group_{name}", members) for name, members in self.groups.items()]
+        return out
+
+    def _dynamic_targets(self, step: int, per_prompt) -> list:
+        """Answer-attending top-k heads at this step and a seeded random control group."""
+        if not self.answer_group_k:
+            return []
+        k = self.answer_group_k
+        att = summarize(per_prompt, self.prompts, self.targets, self.heads)
+        scored = [(att[f"answer_attention/{fmt.head_id(l, h)}"], (l, h)) for l, h in self.heads]
+        if all(v is None for v, _ in scored):
+            return []                                   # target never occurs in the probe prompts
+        top = [lh for _, lh in sorted(scored, key=lambda x: -(x[0] if x[0] is not None else -1))[:k]]
+        # control: same number of heads per layer as the group, drawn from the non-group heads
+        # of that layer; any shortfall comes from other layers (recorded as not fully matched)
+        g = torch.Generator().manual_seed(1_000_003 * (step + 1))   # own generator: global RNG untouched
+        shuffle = lambda xs: [xs[i] for i in torch.randperm(len(xs), generator=g).tolist()]
+        rand, short = [], 0
+        for l in sorted({l for l, _ in top}):
+            pool = shuffle([lh for lh in self.heads if lh[0] == l and lh not in top])
+            need = sum(1 for x in top if x[0] == l)
+            rand += pool[:need]
+            short += max(0, need - len(pool))
+        if short:
+            rand += shuffle([lh for lh in self.heads if lh not in top and lh not in rand])[:short]
+        self.group_members[step] = {f"answer_top{k}": [fmt.head_id(*x) for x in top],
+                                    f"random{k}": [fmt.head_id(*x) for x in rand]}
+        self._control_matched[step] = short == 0
+        return [(f"answer_top{k}", top), (f"random{k}", rand)]
+
+    # probing ------------------------------------------------------------------
     @torch.no_grad()
     def probe(self, step: int) -> None:
         model = self.model
@@ -201,44 +270,50 @@ class Recorder:
         try:
             with torch.random.fork_rng(devices=rng_devices):
                 model.eval()
+                # 1) baseline metrics + attention rows, one pass per prompt length
                 for length, idxs in self._groups.items():
-                    ids = torch.tensor([self.prompts[i] for i in idxs], device=device)
-                    tgt = torch.tensor([self.targets[i] for i in idxs], device=device)
-                    # baseline + attention capture
+                    ids, tgt = self._batch(idxs, device)
                     states = self._arm(capture=True)
-                    probs = self._final_probs(ids)
-                    p_t = probs.gather(1, tgt[:, None])[:, 0].cpu()
-                    p_top, top = probs.max(dim=1)
+                    m = self._final_metrics(ids, tgt)
                     for j, i in enumerate(idxs):
                         o = per_prompt[i]
-                        o["baseline"] = {"p_target": _sig(p_t[j].item()),
-                                         "top_id": int(top[j].item()),
-                                         "p_top": _sig(p_top[j].item())}
-                        o["attention"] = {}
-                        for (l, h) in self.heads:
-                            row = states[l].captured[h][j]
-                            o["attention"][fmt.head_id(l, h)] = {
-                                "query_position": length - 1,
-                                "weights": [_sig(w) for w in row.tolist()]}
-                        o["ablated"] = {}
+                        o["baseline"] = {"p_target": _sig(m["logprob"][j].exp().item()),
+                                         "logprob": _sig(m["logprob"][j].item()),
+                                         "margin": _sig(m["margin"][j].item()),
+                                         "top_id": int(m["top_id"][j].item()),
+                                         "p_top": _sig(m["p_top"][j].item())}
+                        o["attention"] = {fmt.head_id(l, h): {"query_position": length - 1,
+                                                              "weights": [_sig(w) for w in states[l].captured[h][j].tolist()]}
+                                          for (l, h) in self.heads}
+                        o["effects"] = {}
                     self._disarm()
-                    # one independent single-head intervention per selected head, same weights;
-                    # `ablation_batch` of them share a forward pass (one copy of the batch each)
+                # 2) per-head means over the reference prompts (same weights, same step)
+                fills = {"zero": None}
+                if "mean" in self.ablations:
+                    fills["mean"] = self._head_means(device)
+                # 3) interventions: every batch copy gets exactly one intervention
+                targets = self._static_targets() + self._dynamic_targets(step, per_prompt)
+                for length, idxs in self._groups.items():
+                    ids, tgt = self._batch(idxs, device)
                     B = len(idxs)
-                    for c in range(0, len(self.heads), self.ablation_batch):
-                        chunk = self.heads[c:c + self.ablation_batch]
-                        n = len(chunk)
-                        keeps = {}
-                        for ci, (l, h) in enumerate(chunk):
-                            keep = keeps.setdefault(l, torch.ones(n * B, self.taps[l].n_heads))
-                            keep[ci * B:(ci + 1) * B, h] = 0
-                        self._arm(capture=False, ablate_keep=keeps)
-                        p_abl = self._final_probs(ids.repeat(n, 1)).gather(1, tgt.repeat(n)[:, None])[:, 0]
-                        p_abl = p_abl.view(n, B).cpu()
-                        self._disarm()
-                        for ci, (l, h) in enumerate(chunk):
-                            for j, i in enumerate(idxs):
-                                per_prompt[i]["ablated"][fmt.head_id(l, h)] = _sig(p_abl[ci, j].item())
+                    for kind in self.ablations:
+                        for c in range(0, len(targets), self.ablation_batch):
+                            chunk = targets[c:c + self.ablation_batch]
+                            n = len(chunk)
+                            keeps = {}
+                            for ci, (_, members) in enumerate(chunk):
+                                for l, h in members:
+                                    keep = keeps.setdefault(l, torch.ones(n * B, self.taps[l].n_heads))
+                                    keep[ci * B:(ci + 1) * B, h] = 0
+                            self._arm(capture=False, ablate_keep=keeps,
+                                      ablate_fill=fills[kind] if kind == "mean" else None)
+                            m = self._final_metrics(ids.repeat(n, 1), tgt.repeat(n))
+                            self._disarm()
+                            for ci, (name, _) in enumerate(chunk):
+                                for j, i in enumerate(idxs):
+                                    r = ci * B + j
+                                    per_prompt[i]["effects"][f"{kind}/{name}"] = {
+                                        "logprob": _sig(m["logprob"][r].item()), "margin": _sig(m["margin"][r].item())}
                 if self.eval_fn is not None:
                     vals = self.eval_fn(model) or {}
                     model.eval()          # in case eval_fn toggled the mode
@@ -249,17 +324,43 @@ class Recorder:
             model.train(was_training)
         self.observations[step] = per_prompt
 
-    def _final_probs(self, ids):
-        logits = self.forward_fn(self.model, ids)
-        return torch.softmax(logits[:, -1, :].float(), dim=-1)
+    def _batch(self, idxs, device):
+        return (torch.tensor([self.prompts[i] for i in idxs], device=device),
+                torch.tensor([self.targets[i] for i in idxs], device=device))
 
-    def _arm(self, capture: bool, ablate_keep: Optional[dict] = None) -> dict:
+    def _head_means(self, device) -> dict:
+        by_len = defaultdict(list)
+        for p in self.reference_prompts:
+            by_len[len(p)].append(p)
+        states = None
+        for _, ps in sorted(by_len.items()):
+            st = self._arm(capture=False, collect=True, keep_states=states)
+            states = st
+            self.forward_fn(self.model, torch.tensor(ps, device=device))
+        self._disarm()
+        return {l: st.sums / st.count for l, st in states.items()}
+
+    def _final_metrics(self, ids, tgt) -> dict:
+        logits = self.forward_fn(self.model, ids)[:, -1, :].float()
+        lp = torch.log_softmax(logits, dim=-1)
+        t_logit = logits.gather(1, tgt[:, None])[:, 0]
+        others = logits.scatter(1, tgt[:, None], float("-inf"))
+        lp_top, top = lp.max(dim=1)
+        return {"logprob": lp.gather(1, tgt[:, None])[:, 0].cpu(), "margin": (t_logit - others.max(dim=1).values).cpu(),
+                "top_id": top.cpu(), "p_top": lp_top.exp().cpu()}
+
+    def _arm(self, capture: bool, ablate_keep: Optional[dict] = None, ablate_fill: Optional[dict] = None,
+             collect: bool = False, keep_states: Optional[dict] = None) -> dict:
         states = {}
         for l, tap in self.taps.items():
-            cap = [h for (ll, h) in self.heads if ll == l] if capture else []
-            st = _ProbeState(capture_heads=cap, ablate_keep=(ablate_keep or {}).get(l))
-            if not self.check_reconstruction:
-                st.check_tol = float("inf")
+            if keep_states is not None:                 # continue accumulating across batches
+                st = keep_states[l]
+            else:
+                cap = [h for (ll, h) in self.heads if ll == l] if capture else []
+                st = _ProbeState(capture_heads=cap, ablate_keep=(ablate_keep or {}).get(l),
+                                 ablate_fill=(ablate_fill or {}).get(l), collect=collect)
+                if not self.check_reconstruction:
+                    st.check_tol = float("inf")
             tap._probe = st
             states[l] = st
         return states
@@ -278,6 +379,22 @@ class Recorder:
         ids = {t for p in self.prompts for t in p} | set(self.targets)
         ids |= {o["baseline"]["top_id"] for per in self.observations.values() for o in per}
         return {str(i): self.decode(i) for i in sorted(ids)}
+
+    def _intervention_list(self) -> list:
+        out = []
+        static = self._static_targets()
+        dyn = [f"answer_top{self.answer_group_k}", f"random{self.answer_group_k}"] if self.answer_group_k else []
+        for kind in self.ablations:
+            for name, members in static:
+                target = "head" if len(members) == 1 and name == fmt.head_id(*members[0]) else (
+                    "layer" if name.startswith("layer_") else "group")
+                out.append({"id": f"{kind}/{name}", "kind": kind, "target": target,
+                            "heads": [fmt.head_id(*x) for x in members]})
+            for name in dyn:
+                out.append({"id": f"{kind}/{name}", "kind": kind,
+                            "target": "answer_top" if name.startswith("answer_top") else "random",
+                            "heads": None, "k": self.answer_group_k})
+        return out
 
     def to_dict(self, metrics: Optional[dict] = None, state: str = "finished") -> dict:
         steps = sorted(self.observations)
@@ -314,7 +431,14 @@ class Recorder:
                                         "checked against the model's head output via row @ v",
                 "heads": [{"id": fmt.head_id(l, h), "layer": l, "head": h} for l, h in self.heads],
             },
-            "intervention": dict(fmt.INTERVENTION),
+            "interventions": {
+                **fmt.INTERVENTION_INFO,
+                "kinds": {k: fmt.ABLATION_KINDS[k] for k in self.ablations},
+                "reference": {"source": self._reference_source, "prompts": len(self.reference_prompts)},
+                "list": self._intervention_list(),
+            },
+            "group_members": [{"step": s, "members": self.group_members[s], "control_layer_matched": self._control_matched[s]}
+                              for s in steps if s in self.group_members],
             "prompts": prompts,
             "steps": steps,
             "observations": observations,
@@ -327,33 +451,41 @@ class Recorder:
         }
 
 
-def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] = None) -> dict:
+def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] = None,
+              with_effects: bool = False, effect_metrics=("logprob", "margin")) -> dict:
     """Reduce one probed step to flat scalars (None = not observable).
 
-    mean_p_target       mean baseline P(target) over probe prompts
-    probes_correct      fraction of probe prompts whose baseline top-1 is the target
-    ablation_delta/<H>  mean over prompts of P(target | head H zeroed) - P(target)
-    answer_attention/<H> mean attention mass from the final query onto earlier
-                        positions holding the target token (prompts without one skipped)
+    mean_p_target, mean_logprob, mean_margin   baseline, averaged over probe prompts
+    probes_correct           fraction of probe prompts whose baseline top-1 is the target
+    answer_attention/<H>     mean attention mass from the final query onto earlier
+                             positions holding the target token (prompts without one skipped)
+    delta_logprob/<kind>/<target>   mean over prompts of log P(target | intervention) - log P(target)
+    delta_margin/<kind>/<target>    same for the logit margin
     plus any eval_fn scalars, unchanged.
     """
     def mean(xs):
         xs = [x for x in xs if x is not None]
         return sum(xs) / len(xs) if xs else None
 
-    base = [o["baseline"]["p_target"] for o in per_prompt]
-    out = {"mean_p_target": mean(base),
-           "probes_correct": mean([float(o["baseline"]["top_id"] == t) for o, t in zip(per_prompt, targets)])}
+    base = [o["baseline"] for o in per_prompt]
+    out = {"mean_p_target": mean([b["p_target"] for b in base]),
+           "mean_logprob": mean([b.get("logprob") for b in base]),
+           "mean_margin": mean([b.get("margin") for b in base]),
+           "probes_correct": mean([float(b["top_id"] == t) for b, t in zip(base, targets)])}
     for l, h in heads:
         hid = fmt.head_id(l, h)
-        out[f"ablation_delta/{hid}"] = mean([None if o["ablated"].get(hid) is None else o["ablated"][hid] - b
-                                             for o, b in zip(per_prompt, base)])
         masses = []
         for o, p, t in zip(per_prompt, prompts, targets):
             pos = [i for i, tok in enumerate(p[:-1]) if tok == t]
             w = (o["attention"].get(hid) or {}).get("weights")
             masses.append(sum(w[i] for i in pos) if pos and w else None)
         out[f"answer_attention/{hid}"] = mean(masses)
+    if with_effects:
+        for iid in per_prompt[0].get("effects", {}):
+            for metric in effect_metrics:
+                out[f"delta_{metric}/{iid}"] = mean([
+                    None if (o["effects"].get(iid) or {}).get(metric) is None or b.get(metric) is None
+                    else o["effects"][iid][metric] - b[metric] for o, b in zip(per_prompt, base)])
     out.update(extra or {})
     return out
 

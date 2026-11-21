@@ -38,12 +38,25 @@
   </section>
 
   <section class="row two">
-    <div class="panel"><div class="panel-head"><h2>Head importance over training</h2>
-      <span class="hint">mean Δ P(target) across probe prompts when one head's output is zeroed before W<sub>O</sub> (recorded intervention)</span></div>
-      <div id="importance" class="chart"></div><div id="importance-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Head importance · mean ablation</h2>
+      <span class="hint">mean Δ log P(target) over probe prompts when one head's output is replaced by its mean (recorded intervention)</span></div>
+      <div id="importance-mean" class="chart"></div><div id="importance-mean-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Head importance · zero ablation</h2>
+      <span class="hint">same, with the head's output set to 0 before W<sub>O</sub> (recorded intervention)</span></div>
+      <div id="importance-zero" class="chart"></div><div id="importance-zero-legend" class="legend"></div></div>
+  </section>
+
+  <section class="row two">
+    <div class="panel"><div class="panel-head"><h2>Do heads share the work?</h2><span class="hint" id="groups-hint"></span></div>
+      <div id="groups" class="chart"></div><div id="groups-legend" class="legend"></div></div>
     <div class="panel"><div class="panel-head"><h2>Attention on the answer over training</h2>
       <span class="hint">mean attention from the final query to earlier positions holding the target token</span></div>
       <div id="answer-attn" class="chart"></div><div id="answer-legend" class="legend"></div></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Whole-layer ablation over training</h2><span class="hint" id="layers-hint"></span></div>
+    <div id="layers" class="chart"></div><div id="layers-legend" class="legend"></div>
   </section>
 
   <section class="panel">

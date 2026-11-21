@@ -1,6 +1,6 @@
 {
- "elapsed_s": 39.09,
- "probe_s": 8.2,
+ "elapsed_s": 30.51,
+ "probe_s": 6.58,
  "held_out_accuracy": 1.0,
  "per_n": {
   "2_pairs": 1.0,
@@ -9,5 +9,3 @@
  },
  "final_loss": 0.0006
 }
-recorded 151 steps x 6 prompts x 8 heads -> runs/live-demo/dashboard.html (+ replay.html)
-wall 43.94 s
