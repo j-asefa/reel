@@ -4,6 +4,7 @@
   circuitreel export   run.json -o replay.html --replay      # interactive replay
   circuitreel serve    runs/demo-seed0 --port 8040           # watch a run live
   circuitreel validate run.json
+  circuitreel changes  a.json b.json c.json --control x.json y.json   # consistent head changes
 """
 import argparse
 import json
@@ -26,7 +27,19 @@ def main(argv=None):
     s.add_argument("target")
     s.add_argument("--host", default="0.0.0.0")
     s.add_argument("--port", type=int, default=8040)
+    c = sub.add_parser("changes", help="heads whose role changed consistently across runs, vs control runs")
+    c.add_argument("runs", nargs="+", help="run records (.json, or exported .html)")
+    c.add_argument("--control", nargs="*", default=[], help="control runs, e.g. shuffled labels")
+    c.add_argument("--threshold", type=float, default=2.0, help="minimum change, in the metric's units")
+    c.add_argument("--kind", default="zero", help="intervention kind: zero, mean, patch, base")
+    c.add_argument("--metric", default="logprob", choices=["logprob", "margin"])
     args = ap.parse_args(argv)
+    if args.cmd == "changes":
+        from .compare import changed_heads, format_rows, load
+        rows = changed_heads([load(p) for p in args.runs], [load(p) for p in args.control],
+                             args.threshold, args.kind, args.metric)
+        print(format_rows(rows, len(args.runs), len(args.control), args.threshold))
+        return 0
     if args.cmd == "serve":
         from .serve import serve
         serve(args.target, args.host, args.port)

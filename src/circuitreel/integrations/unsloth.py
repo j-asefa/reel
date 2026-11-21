@@ -24,7 +24,7 @@ adapter's ``forward_fn``::
 Defaults of ``Adapter.recorder`` (any ``Recorder`` argument overrides them): 10 probes per
 run plus step 0, every head measured at step 0 and at the last step, and in between the
 layers plus the 32 heads that mattered most at the latest full probe (``focus_k=32``),
-``ablation_batch=64``. Measured on an H100 (docs/unsloth-spike-plan.md): a full probe of all
+windows of 3 consecutive layers after layer 0 (``layer_windows=(3,)``), ``ablation_batch=64``. Measured on an H100 (docs/unsloth-spike-plan.md): a full probe of all
 heads costs about 30 training steps on both Qwen3-0.6B and 8B, a layers + top-32 probe
 about 4 (0.6B) and 2 (8B). ``focus_k=None`` measures every head at every probe.
 
@@ -140,7 +140,7 @@ class Adapter:
         if "every" not in kw:
             kw.setdefault("probes", 10)
         opts = dict(taps=self.taps, forward_fn=self.forward_fn, capture_attention=False,
-                    ablation_batch=64, focus_k=32)
+                    ablation_batch=64, focus_k=32, layer_windows=(3,))
         opts.update(kw)
         return Recorder(self.model, prompts, targets, total_steps=total_steps, **opts)
 

@@ -91,6 +91,11 @@ class Recorder:
     reference_prompts : token-id sequences for the mean ablation's means (default: the
         probe prompts). Grouped by length like the probes; no padding.
     layer_groups : also intervene on all selected heads of each layer together.
+    layer_windows : window sizes w; also intervene on all recorded heads of every run of w
+        consecutive layers, starting after the first layer (``window_L{a}-{b}``). Windows
+        show effects that single layers hide through redundancy. The first layer is left
+        out because removing it dominates any window that contains it; it is still
+        measured alone by ``layer_groups``.
     groups : optional ``{name: [(layer, head), ...]}`` fixed head groups to intervene on.
     answer_group_k : also intervene on the k heads with the most attention onto the answer
         at each step (prompts where the target token occurs earlier), and on a seeded
@@ -137,13 +142,15 @@ class Recorder:
                  total_steps: Optional[int] = None, live_every_s: float = 1.0,
                  sinks: Sequence = (), ablation_batch: int = 16,
                  ablations: Sequence[str] = ("zero", "mean"), reference_prompts=None,
-                 layer_groups: bool = True, groups: Optional[dict] = None, answer_group_k: int = 4,
+                 layer_groups: bool = True, layer_windows: Sequence[int] = (), groups: Optional[dict] = None, answer_group_k: int = 4,
                  taps=None, probes: Optional[int] = None, capture_attention: bool = True,
                  cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
                  base_context: Optional[Callable] = None, null_reference: bool = True):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
+        if not len(prompts):
+            raise ValueError("need at least one probe prompt")
         if (every is None) == (probes is None):
             raise ValueError("pass exactly one of every= or probes=")
         if probes is not None:
@@ -214,6 +221,9 @@ class Recorder:
         self.reference_prompts = [[int(t) for t in p] for p in (reference_prompts or prompts)]
         self._reference_source = "reference_prompts" if reference_prompts else "probe prompts"
         self.layer_groups = bool(layer_groups)
+        self.layer_windows = tuple(sorted({int(w) for w in layer_windows}))
+        if any(w < 2 for w in self.layer_windows):
+            raise ValueError("layer_windows sizes must be >= 2 (single layers are layer_groups)")
         self.groups = {str(k): [(int(l), int(h)) for l, h in v] for k, v in (groups or {}).items()}
         for name, members in self.groups.items():
             for lh in members:
@@ -393,6 +403,11 @@ class Recorder:
                 members = [(ll, h) for ll, h in self.heads if ll == l]
                 if len(members) > 1:
                     out.append((f"layer_L{l}", members))
+        layers = sorted({l for l, _ in self.heads})
+        for w in self.layer_windows:
+            for a in range(1, len(layers) - w + 1):
+                span = layers[a:a + w]
+                out.append((f"window_L{span[0]}-{span[-1]}", [(l, h) for l, h in self.heads if l in span]))
         out += [(f"group_{name}", members) for name, members in self.groups.items()]
         return out
 
