@@ -11,7 +11,9 @@ that were consistent across five real runs. So compare several runs and a contro
 For each prompt group (the label prefix before the first ":", e.g. ``fact`` from
 ``probes.capabilities``; "all" without labels) and each head, a run's change is the mean
 over the group's prompts of the head's intervention effect (``kind``/``metric``, e.g. zero
-ablation in Δ log P) at its last probed step minus at its first. A head is *consistent* if
+ablation in Δ log P) at its last probed step minus at its first. Each prompt's effect is
+``recorder.effect_delta``: against the untouched copy from the same forward pass when the
+record has the paired null reference, else against the baseline pass. A head is *consistent* if
 the change exceeds ``threshold`` in the same direction in every run. Against controls:
 *also in control* if every control run passes the same test; *similar in control* if not,
 but the mean control change is within ``threshold`` of the mean run change in the same
@@ -24,6 +26,8 @@ from __future__ import annotations
 import json
 from statistics import mean
 from typing import Optional, Sequence
+
+from .recorder import effect_delta
 
 
 def _group(label: Optional[str]) -> str:
@@ -50,12 +54,11 @@ def run_changes(run: dict, kind: str = "zero", metric: str = "logprob") -> dict:
             for s in (first, last):
                 diffs = []
                 for pid in pids:
-                    o = obs.get((s, pid)) or {}
-                    e = (o.get("effects") or {}).get(iid) or {}
-                    b = (o.get("baseline") or {}).get(metric)
-                    if e.get(metric) is None or b is None:
+                    o = obs.get((s, pid))
+                    d = effect_delta(o, iid, metric) if o else None
+                    if d is None:
                         break
-                    diffs.append(e[metric] - b)
+                    diffs.append(d)
                 else:
                     vals.append(mean(diffs) if diffs else None)
                     continue

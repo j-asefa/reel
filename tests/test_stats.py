@@ -119,3 +119,19 @@ def test_cli_reads_gz_and_writes_json(tmp_path, capsys):
     out = json.loads(j.read_text())
     assert out["settings"]["min_effect"] == 0.1 and len(out["changes"]) == 1
 
+
+def test_changes_subtract_the_paired_copy():
+    """`circuitreel changes` must measure against the same-pass copy, not the baseline pass:
+    make_run puts them 0.5 apart, and both steps share that offset, so only a reader that
+    pairs gets each step's effect right."""
+    from circuitreel.compare import changed_heads, run_changes
+    run = make_run({0: {"L0H0": [-1.0] * 30}, 10: {"L0H0": [-4.0] * 30}})
+    run["probe"] = {"heads": [{"id": "L0H0"}]}
+    run["observations"] = [o if o["step"] == 0 else {**o, "null": [{"logprob": -1.0 + 0.9, "margin": 1.0}],
+                                                       "effects": {"zero/L0H0": {"logprob": -1.0 + 0.9 - 4.0,
+                                                                                 "margin": 1.0, "ref": 0}}}
+                           for o in run["observations"]]
+    first, last = run_changes(run)[("fact", "L0H0")]
+    assert first == pytest.approx(-1.0) and last == pytest.approx(-4.0)
+    rows = changed_heads([run, run], threshold=2.0)
+    assert [r["head"] for r in rows] == ["L0H0"] and rows[0]["changes"] == pytest.approx([-3.0, -3.0])
