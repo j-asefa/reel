@@ -14,7 +14,7 @@ rsync -az -e "${SSH[*]}" --delete --exclude .git --exclude .venv --exclude runs 
   --exclude __pycache__ --exclude .pytest_cache --exclude '*.egg-info' --exclude spike_out \
   --exclude docs/research "$ROOT/" "$HOST:circuitreel/"
 
-"${SSH[@]}" "$HOST" DEMO_MODES="'${DEMO_MODES:-warm unprobed probed}'" QLORA_MODELS="'${QLORA_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}'" METHOD_MODELS="'${METHOD_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}'" BASEPATCH_MODES="'${BASEPATCH_MODES:-unsloth hf}'" BASEPATCH_SUFFIX="${BASEPATCH_SUFFIX:-}" bash -s -- "$what" <<'REMOTE'
+"${SSH[@]}" "$HOST" DEMO_MODES="'${DEMO_MODES:-warm unprobed probed}'" QLORA_MODELS="'${QLORA_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}'" METHOD_MODELS="'${METHOD_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}'" BASEPATCH_MODES="'${BASEPATCH_MODES:-unsloth hf}'" BASEPATCH_SUFFIX="${BASEPATCH_SUFFIX:-}" SNAP_MODELS="'${SNAP_MODELS:-Qwen/Qwen3-0.6B}'" SNAP_BATCH="${SNAP_BATCH:-16}" bash -s -- "$what" <<'REMOTE'
 set -euo pipefail
 cd ~/circuitreel
 what="$1"
@@ -65,6 +65,8 @@ case "$what" in
   basepatch)
     for m in ${BASEPATCH_MODES:-unsloth hf}; do echo "== basepatch $m"; .venv/bin/python scripts/unsloth_spike/base_patch.py $m 2>&1 | tee "$SPIKE_OUT/base_patch_$m${BASEPATCH_SUFFIX:-}.log" | grep -v -i "Loading weights" || echo "== FAILED basepatch $m"; done ;;
   basepatchdiag) run base_patch_diag ;;
+  snapbench)
+    for m in ${SNAP_MODELS:-Qwen/Qwen3-0.6B}; do echo "== snapbench $m"; SNAP_BATCH=${SNAP_BATCH:-16} .venv/bin/python scripts/unsloth_spike/snapshot_bench.py "$m" 2>&1 | tee "$SPIKE_OUT/snapshot_bench_${m#*/}.log" | grep -E "Traceback|Error|wrote" || echo "== FAILED snapbench $m"; done ;;
   baseseeds)
     for sd in 1234 1235 1236 1237 1238; do echo "== base seed $sd"; BASEPATCH_SEED=$sd BASEPATCH_SUFFIX=_seed$sd .venv/bin/python scripts/unsloth_spike/base_patch.py unsloth 2>&1 | tee "$SPIKE_OUT/base_patch_unsloth_seed$sd.log" | grep -E "all_pass|Traceback|Error|wrote" || echo "== FAILED base seed $sd"; done ;;
   setup) ;;
