@@ -1,6 +1,10 @@
 # circuitreel
 
-circuitreel is a local-first debugger for small PyTorch transformers. You attach a recorder to your training loop and train on a laptop. While it trains you can **watch a live, read-only dashboard**. When it finishes you get **one HTML file** that anyone can open offline to see how the model learned:
+circuitreel is a local-first debugger for transformers you train or fine-tune yourself. It records which attention heads a prediction depends on while the model trains, and it **refuses to record numbers it cannot check**.
+
+**No silent failure.** Interpretability tooling can return plausible numbers from the wrong place: a hook that is accepted but never fires, a missing mask, the wrong attention scale, keys read before rotary embeddings. circuitreel rebuilds every recorded attention row from the exact q, k, scale and sliding window the model used. It then checks that `row @ v` reproduces the model's own head output. If it doesn't, the recorder raises instead of drawing a picture. The adapters also raise when a probe reaches a layer by a path they can't see, such as a KV cache or attention that bypasses the hooked call. The tolerance follows the dtype: 1e-4 in float32, the attention kernel's own rounding error in bf16/fp16. That was measured on GPT-2, SmolLM2, Qwen3 and nanochat, on CPU and on an H100 ([details](#what-the-recorder-does-at-a-sampled-step)). Correct runs stay at least 4× under the limit; a 10% scale error or a dropped window raises.
+
+It works with a one-line tap in your own model, stock Hugging Face transformers (GPT-2, Llama, Qwen, Mistral-style), TransformerLens 4, nanoGPT, nanochat and Unsloth (ablations only), without editing their model code. You attach a recorder to your training loop; a small model trains on a laptop CPU. While it trains you can **watch a live, read-only dashboard**. When it finishes you get **one HTML file** that anyone can open offline to see how the model learned:
 
 * how the probability of the expected next token changed across optimiser steps;
 * which earlier tokens the final query attended to, per layer and head, at each recorded step;
@@ -9,6 +13,7 @@ circuitreel is a local-first debugger for small PyTorch transformers. You attach
 Delivered examples:
 * [`replays/assoc_recall_dashboard.html`](replays/assoc_recall_dashboard.html): the **monitoring dashboard**. It has no controls; every prompt, head and recorded step is visible at once.
 * [`replays/assoc_recall_demo.html`](replays/assoc_recall_demo.html): the interactive replay, for drilling into a single step, prompt and head.
+* [`replays/nanochat_recall_dashboard.html`](replays/nanochat_recall_dashboard.html) and [`replays/nanochat_recall_replay.html`](replays/nanochat_recall_replay.html): an unmodified nanochat model learning recall in 35 s on one CPU thread ([below](#nanochat-gptpy-unmodified-grouped-query-and-sliding-window-attention)).
 
 Both open directly from disk; they need no server and no network.
 
@@ -278,6 +283,18 @@ nanochat's attention applies rotary embeddings, QK-norm and value embeddings ins
 
 A probe that runs with a KV cache, or a layer that reaches `c_proj` without calling `flash_attn_func`, raises instead of recording nothing. Pass the uncompiled model (nanochat's `orig_model`) to the `Recorder`; recording under `torch.compile` has not been tested.
 
+**Demo: nanochat learns recall on one CPU thread.** [`examples/nanochat_recall.py`](examples/nanochat_recall.py) trains nanochat's `GPT` on the associative-recall task (below): 2 layers, 4 query heads sharing 2 key/value heads, d=64, nanochat's own `init_weights()`, AdamW lr 3e-3, batch 128, 1,500 steps, recorded every 10 steps. It uses the vendored copy, or `--nanochat-dir` for your checkout. Measured on cpu-test-vm (one thread of a shared 4-vCPU VM), three seeds, held-out accuracy on all 3,000 sequences:
+
+| seed | held-out | ≥99% on the monitor subset from step | wall-clock incl. recording | mean-ablate layer 0 / layer 1 (Δ margin) | top-2 answer heads together | layer-matched random pair | smear off (held-out) |
+|---|---|---|---|---|---|---|---|
+| 0 | **100.0%** | 200 | 34 s | −21.2 / +0.03 | −14.5 (L0H2, L0H0) | −0.56 | 32.5% |
+| 1 | **100.0%** | 150 | 36 s | −28.3 / −0.13 | −11.5 (L0H0, L0H1) | −1.73 | 31.8% |
+| 2 | **100.0%** | 190 | 38 s | −32.5 / −0.31 | −9.0 (L0H2, L0H3) | −1.50 | 36.9% |
+
+Unlike the nanoGPT and GPT-2 demos, which needed a larger init (std 0.1) to escape the 36% "copy a random context label" plateau, nanochat learns from its own init. **The dashboard shows the circuit sitting entirely in layer 0.** Ablating layer 1 barely moves the margin, and the two answer-attending layer-0 heads together cost far more than a random pair from the same layer. In a plain transformer, one attention layer cannot find "the label after key A", because that needs a previous-token step first. nanochat's **smear** gate supplies that step by mixing each token's predecessor embedding into it before attention. [`scripts/nanochat_smear_check.py`](scripts/nanochat_smear_check.py) confirms this causally: with `smear_lambda` set to 0 on the trained model, held-out accuracy falls from 100% to 32–37%, back to the copy-a-label plateau. The pair of top heads differs between seeds, sometimes sharing a key/value head and sometimes not. The dashboard is [`replays/nanochat_recall_dashboard.html`](replays/nanochat_recall_dashboard.html) (seed 0). At this size probing every 10 steps costs about 20% of training time, and the Recorder warns about it.
+
+nanochat's FA3 path: with `kernels` ≥ 0.18, nanochat's loader silently falls back to SDPA ([karpathy/nanochat#902](https://github.com/karpathy/nanochat/issues/902)).
+
 Tests (`tests/test_nanochat.py`) run against **unmodified nanochat files**, vendored under `tests/third_party/nanochat/` with their MIT licence:
 * rows match an explicit reference (causal, windowed, query head `h` reading kv head `h // (n_head/n_kv_head)`) for 1, 2 and 4 kv heads, with nanochat's own windows and with a 2-token window that masks most of the prompt; the reference itself reproduces nanochat's attention output;
 * zero and mean ablation of every head, and a group, match independent `c_proj` pre-hooks;
@@ -444,8 +461,8 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 ```
 src/circuitreel/   tap.py (model-side), recorder.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
                    integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py; nanogpt.py; nanochat.py)
-examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py, nanogpt_recall.py
+examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py, nanogpt_recall.py, nanochat_recall.py
 tests/             tiny_model.py (independent model) + tests
-replays/           assoc_recall_demo.html (+ .run.json, training log)
+replays/           assoc_recall_demo.html (+ .run.json, training log), per-integration dashboards (nanochat_recall_*, gpt2_pretrained_*, ...)
 docs/FORMAT.md
 ```
