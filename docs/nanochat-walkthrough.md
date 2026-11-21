@@ -1,12 +1,12 @@
-# Watching nanochat learn: the circuit is in the "wrong" layer
+# Watching nanochat learn: textbook circuits, tested in 35 seconds on a laptop
 
-I trained a tiny [nanochat](https://github.com/karpathy/nanochat) model on a recall task on one CPU thread, and recorded which attention heads its answers depend on while it trained. It took 35 seconds. The recording turned up three things I didn't expect.
+I trained a tiny [nanochat](https://github.com/karpathy/nanochat) model on a recall task on one CPU thread, and recorded which attention heads its answers depend on while it trained. It took 35 seconds. None of what follows is new interpretability research: each effect is a known one, with references under [Prior work](#prior-work). What's useful is being able to watch these mechanisms form, and test them causally, on your own laptop in under a minute. One measurement is specific to nanochat: how much its smear gate matters.
 
 **TL;DR**
 - An unmodified nanochat `GPT` learns associative recall to **100% held-out accuracy in about 35 s on one CPU thread**, on all 3 seeds tried.
-- The whole circuit sits in **layer 0**. Recall normally needs two attention layers. nanochat's *smear* gate does the first one's job: switch it off in the trained model and accuracy falls from 100% to 32–37%.
+- The whole circuit sits in **layer 0**. Recall normally needs two attention layers. nanochat's *smear* gate, added to modded-nanogpt to replace previous-token heads, does the first one's job: switch it off in the trained model and accuracy falls from 100% to 32–37%.
 - **Attention isn't importance.** Two heads put about 45% of their attention on the answer and barely matter. The two that matter back each other up: knocking them out together costs about twice the sum of knocking them out one at a time.
-- On one seed the model **kept rewiring for hundreds of steps after the loss said it was done**. P(answer) was already 1.0000, and one head's importance grew 4×.
+- On one seed the model **kept rewiring for hundreds of steps after the loss said it was done**. P(answer) was already 1.0000, and one head's importance grew 5×.
 
 Everything below is measured by knocking heads out on real forward passes, not estimated. The full dashboard is a single offline HTML file: [`replays/nanochat_recall_dashboard.html`](../replays/nanochat_recall_dashboard.html).
 
@@ -36,7 +36,7 @@ The model sits near the 36% you'd get by copying a random label from the context
 
 Knocking out all of layer 0 costs 21–33 logits of margin. Knocking out layer 1 changes it by at most 0.3. Layer 1 is along for the ride.
 
-That surprised me. In a standard transformer, recall takes two attention steps. First, each label token has to learn which key came before it (a "previous-token" head). Then the final `A` can attend to "the label that came after an `A`". A single attention layer can't do both.
+This is what theory predicts for this architecture. In a standard transformer, recall takes two attention steps. First, each label token has to learn which key came before it (a "previous-token" head). Then the final `A` can attend to "the label that came after an `A`". A single attention layer can't do both.
 
 nanochat has a small extra: **smear**. Before the first layer it mixes each token's embedding with the previous token's, through a learned gate. So the `7` in `A 7` already carries some of `A` before any attention happens, and layer 0 can do recall alone.
 
@@ -48,7 +48,7 @@ To check that smear really causes this, I zeroed `smear_lambda` in the trained m
 | 1 | 100.0% | 31.8% |
 | 2 | 100.0% | 36.9% |
 
-Without smear the trained model drops back to the copy-a-random-label plateau.
+Without smear the trained model drops back to the copy-a-random-label plateau. That matches why smear exists: it was added to modded-nanogpt because trained models kept spending attention heads on the previous token, and Olsson et al. (2022) showed that letting keys mix in the previous token lets one-layer models form induction heads.
 
 ## 3. Attention is not importance
 
@@ -80,6 +80,16 @@ L0H2's importance grew 5× while the loss, the probability and even the margin s
 - **The numbers are checked, not assumed.** circuitreel rebuilds each recorded attention row from the exact queries, keys, scale and window nanochat used, and checks that it reproduces nanochat's own head output. If it doesn't, the recorder raises an error instead of drawing a picture. The adapter also raises if a probe reaches a layer by a path it can't see. Every head ablation is a real forward pass, and the tests compare these numbers with independent hand-written references against nanochat's unmodified code.
 - **It's a toy.** A 2-layer, 64-wide model, a synthetic task, 6 probe prompts per recording, CPU float32, and 3 seeds. Effects are averages over those 6 prompts. The held-out accuracies use all 3,000 held-out sequences.
 - **nanochat soft-caps its logits at ±15,** so the margin can't exceed 30. The final margins here are about 18.
+
+## Prior work
+
+Each effect shown here is known. This write-up shows them on nanochat and measures them causally.
+
+- **Two attention layers for induction/recall; one is enough with previous-token mixing.** Elhage et al., [A Mathematical Framework for Transformer Circuits](https://transformer-circuits.pub/2021/framework/index.html) (2021). Olsson et al., [In-context Learning and Induction Heads](https://transformer-circuits.pub/2022/in-context-learning-and-induction-heads/index.html) (2022), which includes the "smeared key" architecture that lets one-layer models form induction heads.
+- **Smear itself.** modded-nanogpt [PR #130](https://github.com/KellerJordan/modded-nanogpt/pull/130), added because "multiple attention heads were consistently attending to the prior token". nanochat inherits it. What I didn't find written up is a causal measurement of its role in a trained nanochat model, which is the smear-off table above.
+- **Attention weights are not importance.** Jain & Wallace, [Attention is not Explanation](https://arxiv.org/abs/1902.10186) (2019), and the debate that followed.
+- **Heads that back each other up.** Backup name-mover heads in Wang et al., [Interpretability in the Wild](https://arxiv.org/abs/2211.00593) (2022). Self-repair in McGrath et al., [The Hydra Effect](https://arxiv.org/abs/2307.15771) (2023).
+- **Abrupt learning, and internals that keep changing after the loss flattens.** The induction-head phase change in Olsson et al. (2022). Continued circuit formation and cleanup after training loss plateaus in Nanda et al., [Progress measures for grokking via mechanistic interpretability](https://arxiv.org/abs/2301.05217) (2023).
 
 ## Try it on your own model
 

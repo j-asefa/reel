@@ -13,7 +13,7 @@ It works with a one-line tap in your own model, stock Hugging Face transformers 
 Delivered examples:
 * [`replays/assoc_recall_dashboard.html`](replays/assoc_recall_dashboard.html): the **monitoring dashboard**. It has no controls; every prompt, head and recorded step is visible at once.
 * [`replays/assoc_recall_demo.html`](replays/assoc_recall_demo.html): the interactive replay, for drilling into a single step, prompt and head.
-* [`replays/nanochat_recall_dashboard.html`](replays/nanochat_recall_dashboard.html) and [`replays/nanochat_recall_replay.html`](replays/nanochat_recall_replay.html): an unmodified nanochat model learning recall in 35 s on one CPU thread. **Walkthrough: [Watching nanochat learn: the circuit is in the "wrong" layer](docs/nanochat-walkthrough.md)**, with what the recording shows and how each finding was checked.
+* [`replays/nanochat_recall_dashboard.html`](replays/nanochat_recall_dashboard.html) and [`replays/nanochat_recall_replay.html`](replays/nanochat_recall_replay.html): an unmodified nanochat model learning recall in 35 s on one CPU thread. **Walkthrough: [Watching nanochat learn: textbook circuits, tested in 35 seconds on a laptop](docs/nanochat-walkthrough.md)**: known mechanisms (with references), shown and causally tested on nanochat.
 
 Both open directly from disk; they need no server and no network.
 
