@@ -192,7 +192,7 @@ class Recorder:
         """Flat per-step metrics for trackers: the same quantities the dashboard plots."""
         return summarize(self.observations[step], self.prompts, self.targets, self.heads,
                          {k: v for k, v in self.scalars.get(step, {}).items() if k != "train_loss"},
-                         with_effects=True, effect_metrics=("logprob",))
+                         with_effects=True, effect_metrics=("margin", "logprob"))
 
     def _notify(self, step: int) -> None:
         if self.sinks:

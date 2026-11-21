@@ -6,8 +6,9 @@ Each sink gets ``on_probe(step, metrics)`` at every sampled step and
 
     circuitreel/mean_p_target   circuitreel/mean_logprob   circuitreel/mean_margin
     circuitreel/probes_correct  circuitreel/answer_attention/L1H3
-    circuitreel/delta_logprob/<kind>/<target>   e.g. delta_logprob/mean/L1H3,
-        delta_logprob/zero/layer_L1, delta_logprob/mean/answer_top4, .../random4
+    circuitreel/delta_margin/<kind>/<target>    e.g. delta_margin/mean/L1H3,
+        delta_margin/zero/layer_L1, delta_margin/mean/answer_top4, .../random4
+    circuitreel/delta_logprob/<kind>/<target>   the same interventions in log P
     circuitreel/<eval_fn scalar>   (e.g. circuitreel/heldout_accuracy)
 
 Steps are the recorder's optimiser steps. Trackers only store and plot these; the

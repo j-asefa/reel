@@ -74,8 +74,8 @@
         <div class="panel-head tools-row">
           <span class="hint">metric</span>
           <span class="seg">
-            <button class="btn toggle" data-metric="logprob" data-testid="metric-logprob" title="log P(target): keeps moving after P saturates at 1">log P</button>
-            <button class="btn toggle" data-metric="margin" data-testid="metric-margin" title="target logit minus the largest other logit">margin</button>
+            <button class="btn toggle" data-metric="margin" data-testid="metric-margin" title="target logit minus the largest other logit: keeps measuring confidence after P reaches 1">margin</button>
+            <button class="btn toggle" data-metric="logprob" data-testid="metric-logprob" title="log P(target): spreads out small probabilities, but approaches 0 as P approaches 1">log P</button>
             <button class="btn toggle" data-metric="p" data-testid="metric-p" title="probability of the target">P</button>
           </span>
           <span class="hint">ablation</span>

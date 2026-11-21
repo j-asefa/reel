@@ -4,7 +4,7 @@ circuitreel is a local-first debugger for small PyTorch transformers. You attach
 
 * how the probability of the expected next token changed across optimiser steps;
 * which earlier tokens the final query attended to, per layer and head, at each recorded step;
-* what happened to it, at every recorded step, when heads were knocked out. That covers each head alone, each whole layer, and the heads attending most to the answer together against a layer-matched random control. Heads are replaced by zero or by their mean output, and the effect is measured in log P and logit margin, which don't saturate when the model becomes confident. These are **measured** counterfactuals, not estimates.
+* what happened to it, at every recorded step, when heads were knocked out. That covers each head alone, each whole layer, and the heads attending most to the answer together against a layer-matched random control. Heads are replaced by zero or by their mean output. The effect is measured in log P and in the logit margin, which is the target logit minus the best other logit. The margin keeps measuring confidence after P reaches 1, where P and even log P go flat. These are **measured** counterfactuals, not estimates.
 
 Delivered examples:
 * [`replays/assoc_recall_dashboard.html`](replays/assoc_recall_dashboard.html): the **monitoring dashboard**. It has no controls; every prompt, head and recorded step is visible at once.
@@ -210,7 +210,7 @@ Tests (`tests/test_transformer_lens.py`) use TransformerLens itself as the refer
 * logits are bit-identical with the adapter attached but idle, after probing, and after `detach()`;
 * a training run is bit-identical with and without the adapter and recorder.
 
-[`examples/tl_recall.py`](examples/tl_recall.py) trains a TL-native 2-layer × 4-head model on the recall task, measured on seed 0 on test-host in 50.6 s. It reaches 100% held-out accuracy, with ≥99% on the monitor subset from step 230. After training, its top-2 answer-attending heads again back each other up: −0.065 nats together against −0.002 summed, with a layer-matched control at −0.005.
+[`examples/tl_recall.py`](examples/tl_recall.py) trains a TL-native 2-layer × 4-head model on the recall task, measured on seed 0 on test-host in 50.6 s. It reaches 100% held-out accuracy, with ≥99% on the monitor subset from step 230. At step 1500, in logit margin (baseline +9.28), its top-2 answer-attending heads cost −3.77 together against −2.48 summed, with a layer-matched control at −1.94. That is mildly more than additive, the same pattern as the hand-written model.
 
 ### nanoGPT / minGPT: your `model.py`, unmodified
 
@@ -241,10 +241,12 @@ Tests (`tests/test_nanogpt.py`) run against an **unmodified copy of upstream `mo
 | nanoGPT's own (normal, std 0.02) | 36.1%, on the copy-a-context-label plateau, like stock-initialised GPT-2 above |
 | std 0.1 (`--init-std`, the example's default) | **99.7%**, with ≥99% on the monitor subset from step 580 |
 
+At step 1500 of the std-0.1 run, in logit margin (baseline +9.56), the top-2 answer-attending heads cost −2.92 together against −2.26 summed, with a layer-matched control at −2.53. Here the group is **not** distinguishable from the control: in this nanoGPT model the work is spread more evenly across layer 1.
+
 ### Real pretrained GPT-2 (124M, 12 layers × 12 heads)
 
 ```bash
-python examples/hf_gpt2_pretrained_recall.py        # downloads `gpt2` once; ~12 min on 4 CPU threads here
+python examples/hf_gpt2_pretrained_recall.py        # downloads `gpt2` once; ~23 min on 4 CPU threads on test-host
 pytest -q tests/test_pretrained_gpt2.py             # runs once the weights are cached
 ```
 
@@ -254,18 +256,23 @@ pytest -q tests/test_pretrained_gpt2.py             # runs once the weights are 
 * Attaching the adapter leaves logits bit-identical, and so does detaching it.
 * **Literature sanity check:** on repeated random-token sequences, the five heads circuitreel ranks highest by induction attention are L5H5 (0.94), L7H10 (0.94), L6H9 (0.88), L5H1 (0.87) and L7H2 (0.75). That is exactly the set of GPT-2-small induction heads reported in the interpretability literature. On the same sequences, the largest measured single-head drops come from L7H6, L11H0, L5H9, L5H5 and L0H0. So only one induction head is individually decisive, which is consistent with known redundancy.
 
-**Fine-tuning run** (seed 0; 80 steps; lr 1e-5, at which the task takes about 20 steps instead of about 4 at 1e-4; batch 32; recorded every 2 steps; all 144 heads; 6 probe prompts). Dashboard: [`replays/gpt2_pretrained_dashboard.html`](replays/gpt2_pretrained_dashboard.html).
+**Fine-tuning run** (seed 0; 80 steps; lr 1e-5, at which the task takes about 20 steps instead of about 4 at 1e-4; batch 32; recorded every 2 steps; all 144 heads; 6 probe prompts; mean-ablation reference of 63 held-out sequences). Dashboard: [`replays/gpt2_pretrained_dashboard.html`](replays/gpt2_pretrained_dashboard.html).
 
 | measured | value |
 |---|---|
 | held-out accuracy, all 3,000 sequences | **43.3%** for pretrained GPT-2 at step 0 (above the 36.1% copy-a-context-label chance), **100.0%** after 80 steps |
 | held-out, 600-sequence monitor subset | 72% at step 2, 91% at step 4, 97.8% at step 6, ≥99.7% from step 8, 100% from step 20 |
+| confidence on the probes | P(target) is already 0.98 by step 20, and log P is −0.0002 by step 40, but the logit margin keeps growing: +2.6 at step 10, +5.4 at 20, +9.6 at 40, **+11.5 at 80** |
 | strongest attention onto the answer | step 0: L5H5 (0.80). By step 80: L7H10 0.99, L6H9 0.99, L5H5 0.96, L9H9 0.85, L5H1 0.84, L7H2 0.83. Fine-tuning sharpens the pretrained induction heads rather than building new ones |
-| largest single-head drop | **L11H0 at step 10**, mean P(target) over prompts 0.761 → 0.617 (Δ −0.144). That head mostly attends to position 0, so the attention view and the causal view disagree there. Others during the transition: L0H8, L1H3, L2H5, L7H6 |
-| at step 80 | every single-head effect is below 1e-4, because P(target) ≈ 1.0 is **saturated**. A zero ablation cannot move a saturated probability, which is why logit-difference metrics are on the roadmap |
-| wall time | 704.9 s for 80 steps with 41 probes of 144 heads, 4 CPU threads. A single 144-head probe measured 8.7 s separately |
+| **do the induction heads share the work?** | **Yes.** At step 80 the four heads attending most to the answer (L7H10, L6H9, L5H5, L9H9) cost **−3.41** of margin when mean-ablated together. That compares with −0.42 for the sum of their individual effects and −0.21 for a layer-matched random control. The effect builds over training: together against summed, it is −0.48 vs −0.47 at step 10 (additive), −2.00 vs −1.28 at step 20, −1.69 vs −0.75 at step 40, and −3.41 vs −0.42 at step 80. Zero ablation shows the same at step 80 (−4.64 together, −0.90 summed, −0.65 control). The group's membership changed 9 times, at steps 4, 6, 8, 12, 14, 18, 32, 60 and 76, and the dashboard marks each change. The large step-80 value follows the step-76 change, when L9H9 replaced L5H1. With fixed members L7H10, L6H9, L5H5 and L5H1 (steps 34–74), the joint effect was −0.82 to −1.73, against −0.88 to +0.29 summed and −0.35 to +0.33 for the control: smaller, but more than additive throughout |
+| single heads at step 80 (Δ margin) | mean ablation ranks L11H8 (−2.95) and L9H9 (−0.66) first. Zero ablation ranks L0H7 (−1.43) and L7H6 (−1.21) first, so **the two ablation methods disagree** about which single heads matter. Whole layers (mean): L11 −3.06 and L9 −0.50, while ablating L7 or L5 *raises* the margin (+0.65, +0.45) |
+| saturation | measured in P, every single-head effect at step 80 is below 1.3e-4, and in log P it is ≈0 as well. Only the margin still resolves them. This is why the dashboard measures causal effects in margin |
+| largest single-head drop, in P | L11H0 at step 10, mean P(target) over prompts 0.761 → 0.617 (Δ −0.144). That head mostly attends to position 0, so the attention view and the causal view disagree there |
+| wall time | 1,389.6 s on test-host, 4 CPU threads, for 80 steps with 41 probes. Each probe ran 316 interventions (144 heads × 2 kinds, 12 layers × 2, top-4 and control × 2), about 30 s per probe. The first version, with single-head zero ablation only, took 704.9 s. The record is 8.1 MB |
 
-`ablation_batch` (default 16) runs that many single-head interventions in one forward pass. Each copy of the probe batch has one different head zeroed, so every measurement is still an independent single-head intervention. A test checks that the results equal one-pass-per-head. On GPT-2 it cut a 144-head probe from 24.3 s to 8.7 s. For large vocabularies, pass `decode=` instead of `vocab=`, and the record stores only the token strings it uses (`token_strings`). With more than 16 heads, the dashboard draws dense per-layer heatmaps and, for the attention grids, the 12 heads with the largest measured effect at any step. The replay shows one layer at a time.
+Training was unchanged by the richer recording. Average training loss and every attention row and top-1 prediction match the first GPT-2 run exactly. One seed and 6 probe prompts.
+
+`ablation_batch` (default 16) runs that many interventions in one forward pass. Each copy of the probe batch carries exactly one intervention, so every measurement is still independent. A test checks that the results equal one-pass-per-head. On GPT-2 it cut a 144-head probe from 24.3 s to 8.7 s. For large vocabularies, pass `decode=` instead of `vocab=`, and the record stores only the token strings it uses (`token_strings`). With more than 16 heads, the dashboard draws dense per-layer heatmaps and, for the attention grids, the 12 heads with the largest measured effect at any step. The replay shows one layer at a time.
 
 ### Trainer callbacks: one argument instead of editing the loop
 
@@ -312,20 +319,23 @@ What the dashboard and replay show, all read from the record:
 * At **step 150**, disabling **L1H3** dropped P(7) from **0.581 to 0.278** (Δ −0.303). Disabling L0H1 at the same step *raised* it to 0.944 (Δ +0.363).
 * By **step 1500** no single-head ablation moves P(7) on this prompt by more than 0.0022. All four layer-1 heads put 0.92–0.98 of their attention on position 1 (the `7`). The original replay recorded only single-head ablations, so it could not test whether those heads share the work. Across all 6 prompts at step 1500, the largest single-head effect is 0.091 (L0H2 on `G 8 B 4 C 0 C`, 0.999 → 0.908).
 
-**Group ablations answer that question** (same run, same seed, recorded again with the v2 metrics; training is unchanged). Δ log P(target) is averaged over the 6 probe prompts. Mean ablation uses 63 other held-out sequences as the reference. The control is 2 random heads from the same layers.
+**Group ablations answer that question** (same run, same seed, recorded again with the v2 metrics; training is unchanged). Effects are averaged over the 6 probe prompts. Mean ablation uses 63 other held-out sequences as the reference. The control is 2 random heads from the same layers.
 
-| step | top-2 answer-attending heads, ablated together | sum of their individual effects | layer-matched control |
-|---|---|---|---|
-| 100 (learning) | −0.991 (L0H1, L1H1) | −0.903 | +0.107 |
-| 150 | −1.270 (L0H1, L1H1) | −1.158 | −0.457 |
-| 1500, mean ablation | **−0.479** (L1H3, L1H1) | −0.002 | −0.002 |
-| 1500, zero ablation | −0.086 | −0.002 | −0.001 |
+**In logit margin** (what the dashboard shows):
 
-While the circuit forms, the heads' effects roughly add up. After training, **L1H3 and L1H1 back each other up.** Ablating either alone costs nothing measurable, while ablating both costs 0.48 nats, and the matched control costs nothing. Zero ablation understates this more than fivefold.
+| step | baseline margin | top-2 answer-attending heads, together | sum of their individual effects | layer-matched control |
+|---|---|---|---|---|
+| 100 (learning) | +0.35 | −1.03 (L0H1, L1H1) | −1.00 | +0.26 |
+| 150 | −0.44 | −1.02 | −0.88 | −0.31 |
+| 1500, mean ablation | +9.21 | **−5.05** (L1H3, L1H1) | −2.70 | −2.18 |
+| 1500, zero ablation | +9.21 | −4.21 | −2.47 | −1.60 |
+
+While the circuit forms, the heads' effects add up. After training, the pair's joint effect is about **1.9×** the sum of its parts. But each head matters on its own, and so does the control pair.
+
+**A correction to the log-P reading of the same data.** In log P, step 1500 reads very differently: −0.479 together, against −0.002 summed and −0.002 for the control. That looks like "each head is irrelevant alone, but together they matter", and an earlier version of this README said so. It is a saturation artifact. At P ≈ 0.9994, log P barely moves until an ablation knocks the model below near-certainty, so a joint ablation looks dramatically more than additive. The margin doesn't squash this way, which is why the dashboard now measures causal effects in margin.
 
 The "Do heads share the work?" panel jumps at step 330. **That jump is a change of membership, not a sudden change in the model:**
-* the top-2 group switches from L1H3+L1H2 to L1H3+L1H1 at that step, and the panel marks such changes with dotted lines;
-* the earlier pair was already more than additive (−0.072 together against −0.020 summed at step 300), just less strongly.
+* the top-2 group switches from L1H3+L1H2 to L1H3+L1H1 at that step, and the panel marks such changes with dotted lines.
 
 This comes from one seed and 6 probe prompts.
 * Six probe prompts illustrate the result; they are not evidence for it. The held-out numbers are the evidence.

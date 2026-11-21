@@ -65,7 +65,9 @@ Head ids are always `L{layer}H{head}`. `heads` defines which heads may appear in
   * `layer`: every recorded head of a layer, together.
   * `group`: a fixed, user-declared set of heads.
   * `answer_top` and `random`: dynamic groups whose members change per step (`heads: null`; members are in `group_members`).
-* **Metrics:** each intervention is measured by `logprob` and `margin`. P is `exp(logprob)` and is not stored separately. Unlike P, neither saturates once the model is confident.
+* **Metrics:** each intervention is measured by `logprob` and `margin`. P is `exp(logprob)` and is not stored separately.
+  * `logprob` spreads out small probabilities, but it still approaches 0 as P approaches 1, so it flattens once the model is confident.
+  * `margin` (the logit difference) is unbounded both ways and keeps measuring confidence after P ≈ 1. The dashboard uses it for its causal panels.
 
 ### `group_members[i]`
 

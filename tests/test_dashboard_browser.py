@@ -67,8 +67,8 @@ def test_static_dashboard(tmp_path):
         # heatmaps: one cell per head per recorded step, and each importance cell equals the record
         for kind in ("mean", "zero"):
             assert page.locator(f"#importance-{kind} rect[data-head]").count() == len(run["steps"]) * 4
-            d = sum(obs[(last, pr["id"])]["effects"][f"{kind}/L1H0"]["logprob"] - obs[(last, pr["id"])]["baseline"]["logprob"]
-                    for pr in run["prompts"]) / 2
+            d = sum(obs[(last, pr["id"])]["effects"][f"{kind}/L1H0"]["margin"] - obs[(last, pr["id"])]["baseline"]["margin"]
+                    for pr in run["prompts"]) / 2       # the dashboard measures effects in logit margin
             page.locator(f"#importance-{kind} rect[data-head=L1H0][data-step='{last}']").hover()
             shown = re.search(r"= ([+−]\d+\.\d{3})", page.inner_text("#tooltip")).group(1).replace("−", "-")
             assert float(shown) == pytest.approx(d, abs=6e-4), kind

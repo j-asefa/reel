@@ -21,8 +21,9 @@ const ROWS = [...HEADS].sort((a, b) => b.layer - a.layer || a.head - b.head);
 
 const KINDS = Object.keys((RUN.interventions && RUN.interventions.kinds) || { zero: 1 });
 const HAS_LOGPROB = RUN.observations.some((o) => o.baseline && typeof o.baseline.logprob === "number");
+const HAS_MARGIN = RUN.observations.some((o) => o.baseline && typeof o.baseline.margin === "number");
 const state = { si: STEPS.length - 1, pid: PROMPTS[0].id, hid: HEADS[0].id, ablate: false, log: STEPS[STEPS.length - 1] >= 200,
-                kind: KINDS.includes("mean") ? "mean" : KINDS[0], metric: HAS_LOGPROB ? "logprob" : "p" };
+                kind: KINDS.includes("mean") ? "mean" : KINDS[0], metric: HAS_MARGIN ? "margin" : HAS_LOGPROB ? "logprob" : "p" };
 readHash();
 
 // ------------------------------------------------------------ helpers
@@ -36,7 +37,8 @@ const prompt = () => PROMPTS.find((p) => p.id === state.pid);
 const head = () => HEADS.find((h) => h.id === state.hid);
 const step = () => STEPS[state.si];
 const obsAt = (s, pid) => (OBS[s] || {})[pid || state.pid] || null;
-// metric: P (probability), log P (natural log, does not saturate), margin (target logit - best other logit)
+// metric: margin (target logit - best other logit; unbounded, keeps measuring confidence after P ~ 1),
+// log P (spreads out small probabilities, but -> 0 as P -> 1), P (probability)
 const METRICS = {
   p: { label: "P", fmt: (v) => fmtP(v), scale: 0.5, unit: "" },
   logprob: { label: "log P", fmt: (v) => (isNum(v) ? v.toFixed(3) : "not recorded"), scale: 2, unit: " nats" },

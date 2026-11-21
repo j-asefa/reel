@@ -55,8 +55,9 @@ def expected_from_record(run, step):
     for h in run["probe"]["heads"]:
         hid = h["id"]
         for kind in ("zero", "mean"):
-            out[f"delta_logprob/{kind}/{hid}"] = sum(o["effects"][f"{kind}/{hid}"]["logprob"] - o["baseline"]["logprob"]
-                                                     for o in obs) / len(obs)
+            for metric in ("logprob", "margin"):
+                out[f"delta_{metric}/{kind}/{hid}"] = sum(o["effects"][f"{kind}/{hid}"][metric] - o["baseline"][metric]
+                                                          for o in obs) / len(obs)
         masses = []
         for o, p in zip(obs, run["prompts"]):
             pos = [i for i in range(p["query_position"]) if p["token_ids"][i] == p["target_id"]]
