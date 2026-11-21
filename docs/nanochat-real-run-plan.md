@@ -136,3 +136,18 @@ prompts, zero and mean ablation, layer groups) ran on the real bf16/FA3/compiled
 the `row @ v` check raising once. They cost 12.7 s (2.6 s for the initial probe) against 196 s of
 training: 6.5% at one probe per 50 steps. The raw outputs (per-step logs, summaries, P's run
 record) were kept off-repo.
+
+## Restated bars 2 and 3 (owner decision 2026-11-21, fixed before the second run)
+
+The owner approved restating bars 2 and 3 after the results above. Bars 1, 4 and 5 and the stop
+rules stand unchanged. One baseline pair is not a noise estimate, so the second run uses four:
+
+- **Baselines.** A1–A4: four 200-step runs with no adapter and identical settings. Noise =
+  the largest max-per-step loss difference over the 6 baseline pairs.
+- **Bar 2, restated: transparent.** B's max per-step loss difference to **every** baseline is
+  ≤ that noise.
+- **Bar 3, restated: probing doesn't change training.** The same test for P.
+- If the four baselines are bit-identical (not expected), both bars require bit-identity.
+
+The first run's numbers would pass these bars, but they were seen before the restatement, so
+only the second run counts. Budget for the second run: cap **$8**.

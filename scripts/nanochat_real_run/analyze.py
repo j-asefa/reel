@@ -1,6 +1,6 @@
 """Evaluate the plan's bars from the run outputs (docs/nanochat-real-run-plan.md).
 
-    python analyze.py <out_dir> bars123     # after A1, A2, B, P (stop rule for D)
+    python analyze.py <out_dir> bars123     # after A1-A4, B, P (stop rule for D)
     python analyze.py <out_dir> bar5        # after D
     python analyze.py <out_dir> rows        # 4c: bf16/FA3 rows vs float32 SDPA rows
 
@@ -45,21 +45,28 @@ def report(name, ok, **kw):
 
 ok = True
 if what == "bars123":
-    noise, n = loss_diff("A1", "A2")
-    exact = noise == 0.0 and summary("A1")["weight_digest"] == summary("A2")["weight_digest"]
-    report("baseline noise A1 vs A2", None, max_loss_diff=noise, steps=n, bit_identical=exact,
-           digests=[summary("A1")["weight_digest"], summary("A2")["weight_digest"]])
+    # Restated bars 2-3 (plan, owner decision 2026-11-21): noise = largest max-per-step loss
+    # difference over the baseline pairs; B and P must be within it against every baseline.
+    import itertools
+    base = sorted(p.name for p in root.iterdir() if p.name.startswith("A") and (p / "summary.json").exists())
+    pairs = {f"{a}-{b}": loss_diff(a, b)[0] for a, b in itertools.combinations(base, 2)}
+    noise = max(pairs.values())
+    exact = noise == 0.0 and len({summary(a)["weight_digest"] for a in base}) == 1
+    report("baseline noise", None, baselines=base, pair_max_loss_diff=pairs, noise=noise, bit_identical=exact)
     ev_a, ev_b = compile_events("A1"), compile_events("B")
     slow = med_dt("B") / med_dt("A1") - 1
     ok &= report("1 compile", ev_b["graph_breaks"] <= ev_a["graph_breaks"] and ev_b["recompiles"] <= ev_a["recompiles"]
                  and abs(slow) <= 0.02, A1=ev_a, B=ev_b, median_dt_A1_ms=1000 * med_dt("A1"),
                  median_dt_B_ms=1000 * med_dt("B"), step_time_change=slow)
-    for bar, run in (("2 transparent", "B"), ("3 probing doesn't change training", "P")):
-        d, n = loss_diff("A1", run)
-        same_digest = summary(run)["weight_digest"] == summary("A1")["weight_digest"]
-        passed = (d == 0.0 and same_digest) if exact else d <= noise
-        ok &= report(bar, passed, standard="bit-identical" if exact else f"within A1-A2 spread {noise:.3g}",
-                     max_loss_diff=d, steps=n, digest=summary(run)["weight_digest"], digest_A1=summary("A1")["weight_digest"])
+    for bar, run in (("2 transparent (restated)", "B"), ("3 probing doesn't change training (restated)", "P")):
+        d = {a: loss_diff(a, run)[0] for a in base}
+        if exact:
+            passed = all(v == 0.0 for v in d.values()) and summary(run)["weight_digest"] == summary("A1")["weight_digest"]
+        else:
+            passed = max(d.values()) <= noise
+        ok &= report(bar, passed, standard="bit-identical" if exact else f"<= baseline noise {noise:.4g} vs every baseline",
+                     max_loss_diff_vs_baselines=d, final_loss={r: {s["step"]: s["loss"] for s in steps(r)}[200]
+                                                                for r in base + [run]})
 elif what == "bar5":
     d = summary("D")
     train_s = sum(s["dt"] for s in steps("D"))

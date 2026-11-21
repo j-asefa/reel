@@ -44,7 +44,7 @@ train() {  # train <run> <CR_MODE> <args...>
 
 case "$what" in
   bars)
-    for r in A1 A2; do train "$r" off --num-iterations=200 --eval-every=-1; done
+    for r in A1 A2 A3 A4; do train "$r" off --num-iterations=200 --eval-every=-1; done
     train B attach --num-iterations=200 --eval-every=-1
     CR_EVERY=50 train P probe --num-iterations=200 --eval-every=-1
     python "$HOOK/analyze.py" "$OUT" bars123 | tee "$OUT/bars_123.txt" ;;
