@@ -38,6 +38,13 @@ Version 1 records are still accepted. `circuitreel.upgrade_run` converts them to
 
 Head ids are always `L{layer}H{head}`. `heads` defines which heads may appear in observations and interventions.
 
+Optional `probe` fields written by the recorder:
+
+* `attention_method`: `"reconstructed_from_qk"`, or `"not_recorded"` when the capture point has no queries or keys (the Unsloth adapter). Then observations have no `attention` and there are no `answer_top`/`random` groups.
+* `cost`: `{probes, probe_s, train_s, fraction, in_run_fraction, budget}`. Wall-clock spent probing (including step 0), training wall-clock between probes, their ratio, the same ratio without the step-0 probe, and the warning budget. Slowdown that probing causes inside later training steps counts as training here, so `fraction` can under-report.
+* `planned_probes`: set when the recorder was given `probes=N` instead of `every=`.
+* `focus`: `{k, full_steps, steps: [{step, full, ranked_at, heads}]}` when `focus_k` is set. A full step intervenes on every head; other steps only on the `heads` listed (the top k by mean |zero-ablation Δ log P| at full step `ranked_at`) plus layer and declared groups. A head with no effect at a step was not measured there (missing, not zero).
+
 ### `interventions`
 
 ```json

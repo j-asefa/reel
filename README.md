@@ -287,6 +287,32 @@ Tests (`tests/test_nanochat.py`) run against **unmodified nanochat files**, vend
 
 The tests run on CPU in float32 (they pin `NANOCHAT_DTYPE=float32`, since nanochat picks bf16 whenever CUDA is present). bf16 nanochat on an H100 is measured in the low-precision table above, through nanochat's SDPA fallback. Its FA3 path has not been run.
 
+### Unsloth: ablations inside its fast attention (`apply_o`)
+
+Unsloth replaces the Hugging Face attention forward, so the HF adapter never sees it. Its Llama-family fast forward merges heads and calls `self.apply_o(self, X)` before the output projection; the adapter wraps that function. Queries and keys stay inside Unsloth's kernel, so this adapter records **interventions only, no attention rows**.
+
+```python
+from unsloth import FastLanguageModel
+from circuitreel.integrations.unsloth import attach
+
+model, tok = FastLanguageModel.from_pretrained(...)
+model = FastLanguageModel.get_peft_model(model, ...)
+adapter = attach(model)                          # after get_peft_model
+rec = adapter.recorder(prompts, targets, total_steps=steps)
+# ... rec.after_step(step, loss) after each optimiser step; rec.export(...)
+```
+
+The defaults keep probing cheap as models grow: 10 probes per run plus step 0; every head at step 0 and at the last step; in between, the layers plus the 32 heads that mattered most at the latest full probe (`focus_k=32`). `focus_k=None` measures every head at every probe. Guards raise instead of recording nothing: each probe forward must pass every layer's `apply_o` exactly once (Unsloth's inference and KV-cache paths skip it), and the wrapper must still be installed (Unsloth reassigns `apply_o` itself).
+
+Measured on one H100 with unsloth 2026.11.9 (`docs/unsloth-spike-plan.md`, Qwen3-0.6B LoRA unless stated):
+
+* Training with the wrapper attached, and with probes every 10 steps, was bit-identical to training without it (deterministic mode, 50 steps).
+* Zero-ablation effects for all 448 heads match an `o_proj` pre-hook exactly (bf16), and match stock HF + `hf_attention.attach` with the LoRA merged to within 4.3e-4 nats in fp32.
+* bf16 limits precision: on a trained LoRA, single-head effects in bf16 differ from fp32 by a median of about 0.4 nats and up to about 2. Treat smaller differences as noise.
+* With the defaults, probing a 2,000-step run (batch 16 × 512) cost 7.7% of training wall-clock; the recorder reported 7.4%. A full probe of every head costs about 30 training steps on both Qwen3-0.6B and Qwen3-8B; a layers + top-32 probe about 4 (0.6B) and 2 (8B).
+
+The recorder warns once when probing exceeds `cost_budget` (default 10% of training wall-clock) and stores the cost in the record (`probe.cost`). Demo record: `replays/qwen3_unsloth_forgetting_focus_dashboard.html`, an SST-2 LoRA whose probe prompts test facts, sums and in-context copying. It shows which heads the fine-tune changed for those capabilities. It does not judge LoRA quality.
+
 ### Real pretrained GPT-2 (124M, 12 layers × 12 heads)
 
 ```bash

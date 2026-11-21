@@ -1,0 +1,161 @@
+"""Ablation points inside Unsloth's fast attention, via its ``apply_o`` hook.
+
+Unsloth replaces the Hugging Face attention forward. Its Llama-family fast forward
+(``Qwen3Attention_fast_forward`` and relatives, unsloth 2026.11.9) merges heads and calls
+
+    attn_output = A.reshape(bsz, q_len, n_heads * head_dim)
+    attn_output = getattr(self, "apply_o", original_apply_o)(self, attn_output)
+
+so ``apply_o`` is an instance attribute holding a plain function ``fn(module, X)`` that
+applies ``o_proj`` (with the LoRA, when fused). Its input is circuitreel's ablation site:
+per-head outputs immediately before the output projection, as in every other adapter.
+``attach`` wraps each layer's current ``apply_o`` with one that, only while a Recorder is
+probing, splits ``X`` into heads, passes it through an ``AttentionTap`` and merges it again.
+
+Queries and keys never leave Unsloth's attention kernel, so this adapter records
+**interventions only, no attention rows**. Use it with ``capture_attention=False`` and the
+adapter's ``forward_fn``::
+
+    model, tok = FastLanguageModel.from_pretrained(...)
+    model = FastLanguageModel.get_peft_model(model, ...)
+    adapter = attach(model)                      # after get_peft_model
+    rec = adapter.recorder(prompts, targets, total_steps=steps)   # the defaults below
+
+Defaults of ``Adapter.recorder`` (any ``Recorder`` argument overrides them): 10 probes per
+run plus step 0, every head measured at step 0 and at the last step, and in between the
+layers plus the 32 heads that mattered most at the latest full probe (``focus_k=32``),
+``ablation_batch=64``. Measured on an H100 (docs/unsloth-spike-plan.md): a full probe of all
+heads costs about 30 training steps on both Qwen3-0.6B and 8B, a layers + top-32 probe
+about 4 (0.6B) and 2 (8B). ``focus_k=None`` measures every head at every probe.
+
+Guards, because the ``row @ v`` check is not available without q/k:
+
+1. **Call count.** Every probe forward must call each layer's wrapper exactly once, or the
+   probe raises. Unsloth's inference paths (``Qwen3Attention_fast_forward_inference`` and
+   the KV-cache decode step) call ``o_proj`` directly and skip ``apply_o``; a probe through
+   them would silently ablate nothing.
+2. **Still installed.** Unsloth reassigns ``apply_o`` itself (``apply_lora_o`` /
+   ``original_apply_o``). Attach after ``get_peft_model``; every probe forward checks that
+   each layer still holds this adapter's wrapper, or raises.
+3. **Training forward only.** ``forward_fn`` always runs ``model(input_ids=..., use_cache=False)``.
+   Do not probe through ``FastLanguageModel.for_inference`` or ``generate``.
+
+Verified on Qwen3-0.6B with unsloth 2026.11.9 (docs/unsloth-spike-plan.md). Other
+Unsloth model files that call ``apply_o`` the same way should work; the guards raise on
+any that do not.
+"""
+from __future__ import annotations
+
+from ..tap import AttentionTap
+
+
+class GuardError(RuntimeError):
+    """A probe would have measured the wrong thing; nothing was recorded for it."""
+
+
+def _attention_modules(model):
+    found = [m for m in model.modules()
+             if "apply_o" in m.__dict__ and hasattr(m, "o_proj") and hasattr(m, "layer_idx")]
+    return sorted(found, key=lambda m: m.layer_idx)
+
+
+def _shape(module):
+    cfg = getattr(module, "config", None)
+    n_heads = getattr(cfg, "num_attention_heads", None) or getattr(module, "num_heads", None)
+    head_dim = getattr(module, "head_dim", None) or getattr(cfg, "head_dim", None)
+    if not n_heads or not head_dim:
+        raise ValueError(f"layer {module.layer_idx}: cannot read num_attention_heads / head_dim")
+    return int(n_heads), int(head_dim)
+
+
+class Adapter:
+    def __init__(self, model):
+        self.model = model
+        self.modules = _attention_modules(model)
+        if not self.modules:
+            raise GuardError("no attention module has an apply_o attribute: attach after "
+                             "FastLanguageModel.get_peft_model, on an Unsloth-patched model")
+        if len({m.layer_idx for m in self.modules}) != len(self.modules):
+            raise ValueError("two attention modules share a layer_idx")
+        self.taps = {}
+        self.calls = {}
+        self.wrapped = {}               # layer -> name of the apply_o that was wrapped
+        self._wrappers = {}
+        for m in self.modules:
+            n_heads, head_dim = _shape(m)
+            l = m.layer_idx
+            self.taps[l] = AttentionTap(l, n_heads)
+            self.calls[l] = 0
+            inner = m.__dict__["apply_o"]
+            self.wrapped[l] = getattr(inner, "__name__", repr(inner))
+            self._wrappers[l] = self._make(l, inner, n_heads, head_dim)
+            m.apply_o = self._wrappers[l]
+
+    def _make(self, layer, inner, H, Dh):
+        tap, calls = self.taps[layer], self.calls
+
+        def circuitreel_apply_o(module, X):
+            if tap._probe is None:                     # training / ordinary use: untouched
+                return inner(module, X)
+            calls[layer] += 1
+            B, T, C = X.shape
+            if C != H * Dh:
+                raise GuardError(f"layer {layer}: apply_o input has {C} features, expected {H}*{Dh}")
+            y = tap(X.view(B, T, H, Dh).transpose(1, 2), None, None)
+            return inner(module, y.transpose(1, 2).reshape(B, T, C))
+
+        circuitreel_apply_o.circuitreel_inner = inner
+        return circuitreel_apply_o
+
+    def check_installed(self):
+        for m in self.modules:
+            cur = m.__dict__.get("apply_o")
+            if cur is not self._wrappers[m.layer_idx]:
+                raise GuardError(f"layer {m.layer_idx}: apply_o was replaced by "
+                                 f"{getattr(cur, '__name__', cur)!r} after circuitreel attached; "
+                                 "attach after get_peft_model and after any Unsloth mode switch")
+
+    def forward_fn(self, model, ids):
+        """Probe forward with the guards. Pass as ``Recorder(forward_fn=...)``."""
+        self.check_installed()
+        for l in self.calls:
+            self.calls[l] = 0
+        armed = all(t._probe is not None for t in self.taps.values())
+        out = model(input_ids=ids, use_cache=False)
+        if armed:
+            bad = {l: c for l, c in self.calls.items() if c != 1}
+            if bad:
+                raise GuardError(f"apply_o calls per layer during a probe forward were {bad}, "
+                                 "expected 1 each: the forward bypassed apply_o (an inference "
+                                 "path?) or ran a layer twice")
+        logits = getattr(out, "logits", out)
+        if logits is None:
+            raise GuardError("the model returned no logits (Unsloth can skip them in training; "
+                             "set UNSLOTH_RETURN_LOGITS=1)")
+        return logits
+
+    def recorder(self, prompts, targets, total_steps: int, **kw):
+        """A Recorder with this adapter's taps, guarded forward and cost-aware defaults."""
+        from ..recorder import Recorder
+        if "every" not in kw:
+            kw.setdefault("probes", 10)
+        opts = dict(taps=self.taps, forward_fn=self.forward_fn, capture_attention=False,
+                    ablation_batch=64, focus_k=32)
+        opts.update(kw)
+        return Recorder(self.model, prompts, targets, total_steps=total_steps, **opts)
+
+    def detach(self):
+        for m in self.modules:
+            if m.__dict__.get("apply_o") is self._wrappers[m.layer_idx]:
+                m.apply_o = self._wrappers[m.layer_idx].circuitreel_inner
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.detach()
+
+
+def attach(model) -> Adapter:
+    """Wrap every layer's current ``apply_o``. Call after ``get_peft_model``."""
+    return Adapter(model)

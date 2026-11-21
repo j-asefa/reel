@@ -7,6 +7,7 @@ import json
 import os
 import time
 import uuid
+import warnings
 from collections import defaultdict
 from pathlib import Path
 from typing import Callable, Iterable, Optional, Sequence
@@ -41,6 +42,9 @@ class Recorder:
     prompts : list of token-id sequences (fixed probe prompts).
     targets : expected next-token id for each prompt.
     every : probe every ``every`` optimiser steps (step 0 is always probed).
+    probes : alternative to ``every``: probe this many times over ``total_steps``
+        (``every = ceil(total_steps / probes)``), plus step 0. Probe cost is fixed per
+        probe, so a count per run keeps the overhead independent of the run length.
     heads : iterable of (layer, head) pairs, or "all".
     vocab : list mapping id -> display string (small vocabularies; stored whole).
     decode : alternative for large vocabularies: f(id) -> display string. Only the
@@ -73,6 +77,23 @@ class Recorder:
         random control group of k other heads drawn from the same layers (as far as
         possible). k is capped at a quarter of the recorded heads so a control exists.
         0 disables. Members are recorded per step.
+    capture_attention : record attention rows (default). Adapters whose capture point has
+        no q/k (e.g. the Unsloth ``apply_o`` adapter) pass False: then only interventions
+        are measured, observations carry no ``attention`` and ``answer_group_k`` is 0.
+    focus_k : None (default) intervenes on every recorded head at every probe. An int k
+        makes most probes cheap: single-head interventions only for the k heads with the
+        largest mean |zero-ablation Δ log P| at the latest *full* probe, plus the layer
+        groups and declared groups as usual. Full probes (every head) run at step 0, at
+        ``total_steps`` when known, and at ``full_steps``, so heads that become important
+        during training are still measured at the end. Cost per cheap probe then barely
+        depends on the head count. Steps where a head was not intervened on have no effect
+        for it (missing, not zero); ``probe.focus`` records which heads each step covered.
+    full_steps : extra steps that get a full probe when ``focus_k`` is set.
+    cost_budget : probing overhead budget as a fraction of training wall-clock (default
+        0.10). The recorder times its own probes and the training time between them
+        (synchronising CUDA at probe boundaries), stores both as ``probe.cost`` in the
+        record and warns once when probing runs above the budget. None disables the
+        warning; the cost is still recorded.
     taps : the capture points, ``{layer: AttentionTap}`` or a list of taps. Default: the
         ``AttentionTap`` submodules found in ``model`` (hand-placed or added by the HF
         adapter). Adapters that cannot add submodules (TransformerLens) pass theirs here.
@@ -82,7 +103,7 @@ class Recorder:
     """
 
     def __init__(self, model: nn.Module, prompts: Sequence[Sequence[int]],
-                 targets: Sequence[int], every: int, heads="all",
+                 targets: Sequence[int], every: Optional[int] = None, heads="all",
                  vocab: Optional[Sequence[str]] = None, run_info: Optional[dict] = None,
                  decode: Optional[Callable[[int], str]] = None,
                  prompt_labels: Optional[Sequence[str]] = None,
@@ -93,11 +114,22 @@ class Recorder:
                  sinks: Sequence = (), ablation_batch: int = 16,
                  ablations: Sequence[str] = ("zero", "mean"), reference_prompts=None,
                  layer_groups: bool = True, groups: Optional[dict] = None, answer_group_k: int = 4,
-                 taps=None):
+                 taps=None, probes: Optional[int] = None, capture_attention: bool = True,
+                 cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
+                 full_steps: Iterable[int] = ()):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
+        if (every is None) == (probes is None):
+            raise ValueError("pass exactly one of every= or probes=")
+        if probes is not None:
+            if int(probes) < 1:
+                raise ValueError("probes must be >= 1")
+            if not total_steps:
+                raise ValueError("probes= needs total_steps= (the planned number of optimiser steps)")
+            every = -(-int(total_steps) // int(probes))
         if every < 1:
             raise ValueError("every must be >= 1")
+        self.planned_probes = int(probes) if probes is not None else None
         self.model = model
         if taps is None:
             self.taps: dict[int, AttentionTap] = find_taps(model)
@@ -146,7 +178,24 @@ class Recorder:
             for lh in members:
                 if lh not in self.heads:
                     raise ValueError(f"group {name!r}: head {lh} is not among the recorded heads")
+        self.capture_attention = bool(capture_attention)
+        if not self.capture_attention:
+            answer_group_k = 0                          # answer groups are chosen by attention
         self.answer_group_k = min(int(answer_group_k), len(self.heads) // 4) if int(answer_group_k) > 0 else 0
+        self.cost_budget = None if cost_budget is None else float(cost_budget)
+        if focus_k is not None and int(focus_k) < 1:
+            raise ValueError("focus_k must be >= 1 or None")
+        self.focus_k = None if focus_k is None or int(focus_k) >= len(self.heads) else int(focus_k)
+        self.full_steps = {int(x) for x in full_steps} | {0} | ({int(total_steps)} if total_steps else set())
+        self.extra_steps |= {x for x in self.full_steps if x > 0} if self.focus_k else set()
+        self._focus_heads: Optional[list] = None      # ranked at the latest full probe
+        self._focus_step: Optional[int] = None
+        self.focus_record: dict[int, dict] = {}       # step -> {"full": bool, "heads": [...], "ranked_at": step}
+        self._probe_s = 0.0           # wall-clock spent probing (all probes, incl. step 0)
+        self._probe_s_in_run = 0.0    # ... after training started (excludes the initial probe)
+        self._probes_in_run = 0
+        self._clock0 = None           # training clock starts when the initial probe returns
+        self._warned = False
         self.group_members: dict[int, dict] = {}
         self._control_matched: dict[int, bool] = {}
         self._created = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
@@ -159,9 +208,11 @@ class Recorder:
             groups[len(p)].append(i)
         self._groups = dict(groups)
         if capture_initial:
-            self.probe(0)
-            self._write_live()
-            self._notify(0)
+            with self._timed(in_run=False):
+                self.probe(0)
+                self._write_live()
+                self._notify(0)
+        self._clock0 = self._now()
 
     # ------------------------------------------------------------------ public
     def after_step(self, step: int, loss=None) -> bool:
@@ -172,12 +223,67 @@ class Recorder:
             return False
         if step in self.observations:
             return False
-        self.probe(step)
-        if loss is not None:
-            self.record_loss(step, loss)
-        self._write_live()
-        self._notify(step)
+        with self._timed(in_run=True):
+            self.probe(step)
+            if loss is not None:
+                self.record_loss(step, loss)
+            self._write_live()
+            self._notify(step)
+        self._check_budget()
         return True
+
+    # ------------------------------------------------------------------ cost
+    def _now(self) -> float:
+        # queued GPU work belongs to whatever enqueued it: sync before reading the clock
+        try:
+            device = next(self.model.parameters()).device
+        except StopIteration:
+            device = None
+        if device is not None and device.type == "cuda":
+            torch.cuda.synchronize(device)
+        return time.perf_counter()
+
+    class _Timed:
+        def __init__(self, rec, in_run):
+            self.rec, self.in_run = rec, in_run
+
+        def __enter__(self):
+            self.t0 = self.rec._now()
+
+        def __exit__(self, *exc):
+            dt = self.rec._now() - self.t0
+            self.rec._probe_s += dt
+            if self.in_run:
+                self.rec._probe_s_in_run += dt
+                self.rec._probes_in_run += 1
+
+    def _timed(self, in_run: bool):
+        return Recorder._Timed(self, in_run)
+
+    def cost(self) -> dict:
+        """Probing cost so far. ``train_s`` is wall-clock since the initial probe minus the
+        time spent in later probes; ``fraction`` = all probe time (including step 0) /
+        ``train_s``; ``in_run_fraction`` leaves out the initial probe (the steady rate)."""
+        elapsed = (time.perf_counter() - self._clock0) if self._clock0 is not None else 0.0
+        train_s = max(elapsed - self._probe_s_in_run, 0.0)
+        frac = lambda x: _sig(x / train_s) if train_s > 0 else None
+        return {"probes": len(self.observations), "probe_s": _sig(self._probe_s), "train_s": _sig(train_s),
+                "fraction": frac(self._probe_s), "in_run_fraction": frac(self._probe_s_in_run),
+                "budget": self.cost_budget}
+
+    def _check_budget(self) -> None:
+        if self.cost_budget is None or self._warned:
+            return
+        c = self.cost()
+        f = c["in_run_fraction"]
+        if f is not None and f > self.cost_budget:
+            self._warned = True
+            warnings.warn(
+                f"circuitreel: probing is costing {f:.0%} of training wall-clock "
+                f"({c['probe_s']:.1f} s probing, {c['train_s']:.1f} s training; budget "
+                f"{self.cost_budget:.0%}). Probe less often (every= or probes=), record fewer "
+                f"heads (heads=), fewer interventions (ablations=, layer_groups=False) or fewer "
+                f"prompts. Set cost_budget=None to silence this.", RuntimeWarning, stacklevel=3)
 
     def record_loss(self, step: int, loss) -> None:
         """Attach a training loss to an already-probed step (e.g. when a trainer
@@ -230,9 +336,11 @@ class Recorder:
 
     # ------------------------------------------------------------------ probing
     # intervention plan ------------------------------------------------------
-    def _static_targets(self):
-        """(target, heads) pairs that do not depend on the step."""
-        out = [(fmt.head_id(l, h), [(l, h)]) for l, h in self.heads]
+    def _static_targets(self, head_subset=None):
+        """(target, heads) pairs that do not depend on the step (single heads restricted to
+        ``head_subset`` on a cheap focus probe)."""
+        singles = self.heads if head_subset is None else [lh for lh in self.heads if lh in head_subset]
+        out = [(fmt.head_id(l, h), [(l, h)]) for l, h in singles]
         if self.layer_groups:
             for l in sorted({l for l, _ in self.heads}):
                 members = [(ll, h) for ll, h in self.heads if ll == l]
@@ -282,7 +390,7 @@ class Recorder:
                 # 1) baseline metrics + attention rows, one pass per prompt length
                 for length, idxs in self._groups.items():
                     ids, tgt = self._batch(idxs, device)
-                    states = self._arm(capture=True)
+                    states = self._arm(capture=self.capture_attention)
                     m = self._final_metrics(ids, tgt)
                     for j, i in enumerate(idxs):
                         o = per_prompt[i]
@@ -291,9 +399,10 @@ class Recorder:
                                          "margin": _sig(m["margin"][j].item()),
                                          "top_id": int(m["top_id"][j].item()),
                                          "p_top": _sig(m["p_top"][j].item())}
-                        o["attention"] = {fmt.head_id(l, h): {"query_position": length - 1,
-                                                              "weights": [_sig(w) for w in states[l].captured[h][j].tolist()]}
-                                          for (l, h) in self.heads}
+                        if self.capture_attention:
+                            o["attention"] = {fmt.head_id(l, h): {"query_position": length - 1,
+                                                                  "weights": [_sig(w) for w in states[l].captured[h][j].tolist()]}
+                                              for (l, h) in self.heads}
                         o["effects"] = {}
                     self._disarm()
                 # 2) per-head means over the reference prompts (same weights, same step)
@@ -301,7 +410,9 @@ class Recorder:
                 if "mean" in self.ablations:
                     fills["mean"] = self._head_means(device)
                 # 3) interventions: every batch copy gets exactly one intervention
-                targets = self._static_targets() + self._dynamic_targets(step, per_prompt)
+                full = not self.focus_k or self._focus_heads is None or step in self.full_steps
+                subset = None if full else set(self._focus_heads)
+                targets = self._static_targets(subset) + self._dynamic_targets(step, per_prompt)
                 for length, idxs in self._groups.items():
                     ids, tgt = self._batch(idxs, device)
                     B = len(idxs)
@@ -332,6 +443,23 @@ class Recorder:
             self._disarm()
             model.train(was_training)
         self.observations[step] = per_prompt
+        if self.focus_k:
+            if full:
+                self._rank_focus(step, per_prompt)
+            self.focus_record[step] = {"full": full, "ranked_at": self._focus_step,
+                                       "heads": None if full else [fmt.head_id(*x) for x in self._focus_heads]}
+
+    def _rank_focus(self, step: int, per_prompt) -> None:
+        """Top-k heads by mean |Δ log P| over prompts (zero ablation if recorded, else the
+        first kind), measured at this full probe."""
+        kind = "zero" if "zero" in self.ablations else self.ablations[0]
+        def score(lh):
+            vals = [abs(o["effects"][f"{kind}/{fmt.head_id(*lh)}"]["logprob"] - o["baseline"]["logprob"])
+                    for o in per_prompt]
+            return sum(vals) / len(vals)
+        ranked = sorted(self.heads, key=lambda lh: (-score(lh), lh))
+        self._focus_heads = ranked[:self.focus_k]
+        self._focus_step = step
 
     def _batch(self, idxs, device):
         return (torch.tensor([self.prompts[i] for i in idxs], device=device),
@@ -434,10 +562,19 @@ class Recorder:
                 "step_semantics": "number of optimiser updates applied before the probe (0 = initial weights)",
                 "mode": "model.eval(), torch.no_grad(), RNG state forked and restored",
                 "batching": "prompts grouped by equal length; no padding; query = final position",
-                "attention_method": "reconstructed_from_qk",
-                "attention_definition": "softmax(q_t . k_j * scale) over keys j <= t (causal), "
-                                        "using the exact q, k, scale passed to AttentionTap; "
-                                        "checked against the model's head output via row @ v",
+                **({"attention_method": "reconstructed_from_qk",
+                    "attention_definition": "softmax(q_t . k_j * scale) over keys j <= t (causal), "
+                                            "using the exact q, k, scale passed to AttentionTap; "
+                                            "checked against the model's head output via row @ v"}
+                   if self.capture_attention else
+                   {"attention_method": "not_recorded",
+                    "attention_definition": "not recorded: this capture point has no queries or keys; "
+                                            "only interventions were measured"}),
+                **({"planned_probes": self.planned_probes} if self.planned_probes else {}),
+                "cost": self.cost(),
+                **({"focus": {"k": self.focus_k, "full_steps": sorted(self.full_steps),
+                              "steps": [{"step": s, **self.focus_record[s]} for s in steps if s in self.focus_record]}}
+                   if self.focus_k else {}),
                 "heads": [{"id": fmt.head_id(l, h), "layer": l, "head": h} for l, h in self.heads],
             },
             "interventions": {
@@ -486,7 +623,7 @@ def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] =
         masses = []
         for o, p, t in zip(per_prompt, prompts, targets):
             pos = [i for i, tok in enumerate(p[:-1]) if tok == t]
-            w = (o["attention"].get(hid) or {}).get("weights")
+            w = ((o.get("attention") or {}).get(hid) or {}).get("weights")
             masses.append(sum(w[i] for i in pos) if pos and w else None)
         out[f"answer_attention/{hid}"] = mean(masses)
     if with_effects:
