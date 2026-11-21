@@ -211,11 +211,11 @@ def dashboard_metric(run: dict) -> str:
 
 
 def dashboard_stats(run: dict, min_effect: float = 0.1, n_boot: int = 2000, seed: int = 0,
-                    min_prompts: int = 20) -> dict:
+                    min_prompts: int = 20, metric: Optional[str] = None) -> dict:
     """Verdicts for the dashboard's cells: every intervention at every step, mean over all
-    probe prompts, in the dashboard's metric. Compact: ``cells[iid]`` is one
-    ``[verdict, lo, hi]`` per recorded step (``None`` when not recorded)."""
-    metric = dashboard_metric(run)
+    probe prompts, in the dashboard's metric (or ``metric``). Compact: ``cells[iid]`` is one
+    ``[verdict, lo, hi, mean]`` per recorded step (``None`` when not recorded)."""
+    metric = metric or dashboard_metric(run)
     kinds = sorted({d.get("kind") for d in (run.get("interventions") or {}).get("list", [])} - {None})
     out = run_stats(run, metric=metric, min_effect=min_effect, n_boot=n_boot, seed=seed,
                     min_prompts=min_prompts, kinds=kinds, by_group=False, changes=False)
@@ -224,7 +224,7 @@ def dashboard_stats(run: dict, min_effect: float = 0.1, n_boot: int = 2000, seed
     for r in out["cells"]:
         ser = cells.setdefault(f"{r['kind']}/{r['target']}", [None] * len(idx))
         if r["verdict"] != "not_recorded":
-            ser[idx[r["step"]]] = [r["verdict"], r["ci"][0], r["ci"][1]]
+            ser[idx[r["step"]]] = [r["verdict"], r["ci"][0], r["ci"][1], r["mean"]]
     return {"metric": metric, "min_effect": min_effect, "min_prompts": min_prompts, "n_boot": n_boot,
             "seed": seed, "n_prompts": len(run["prompts"]), "steps": list(run["steps"]),
             "noise_measured": any(r["noise_measured"] for r in out["cells"]),
@@ -246,6 +246,14 @@ def counts(rows: Sequence[dict]) -> dict:
     for r in rows:
         out[r["verdict"]] += 1
     return out
+
+
+def replay_stats(run: dict, **kw) -> dict:
+    """``dashboard_stats`` for each metric the record has (the replay can switch metric):
+    ``{"margin": ..., "logprob": ...}``; P has no verdict (it saturates at 1)."""
+    have = {m for o in run.get("observations", []) for m in ("margin", "logprob")
+            if isinstance((o.get("baseline") or {}).get(m), (int, float))}
+    return {m: dashboard_stats(run, metric=m, **kw) for m in ("margin", "logprob") if m in have}
 
 
 def format_stats(out: dict, step: Optional[int] = None, top: int = 10) -> str:

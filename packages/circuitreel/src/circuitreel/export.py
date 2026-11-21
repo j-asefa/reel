@@ -29,13 +29,19 @@ def _fill(template: str, css: str, js: str, run: dict, title: str, live: bool = 
     return html
 
 
-def render_html(run: dict) -> str:
-    """Interactive replay (scrub steps, pick prompt/head, toggle ablation)."""
+def render_html(run: dict, stats: Optional[dict] = None) -> str:
+    """Interactive replay (scrub steps, pick prompt/head, toggle ablation). ``stats``:
+    ``circuitreel.stats.replay_stats(run)``, computed when not given; the replay shows each
+    effect's verdict across all probe prompts beside the selected prompt's value."""
     validate_run(run)
     run = upgrade_run(run)
     if run["probe"].get("measurement") == "answers_only":
         return render_dashboard(run)
-    return _fill("template.html", "viewer.css", "viewer.js", run, f"circuitreel · {run['run'].get('name', run['run']['id'])}")
+    if stats is None:
+        from .stats import replay_stats
+        stats = replay_stats(run)
+    return _fill("template.html", "viewer.css", "viewer.js", run, f"circuitreel · {run['run'].get('name', run['run']['id'])}",
+                 stats=stats)
 
 
 def render_dashboard(run: dict, live: bool = False, stats: Optional[dict] = None) -> str:

@@ -11,6 +11,8 @@ function interventionMeta(iv, esc) {
     `<dt>scope</dt><dd>${esc(iv.scope || "—")}</dd>${ref}${metrics}</dl></div>`;
 }
 const RUN = JSON.parse(document.getElementById("run-data").textContent);
+// verdicts across all probe prompts, per metric (circuitreel.stats.replay_stats); null if rendered without
+const STATS = JSON.parse((document.getElementById("stats-data") || { textContent: "null" }).textContent);
 const $ = (id) => document.getElementById(id);
 const SVGNS = "http://www.w3.org/2000/svg";
 const STEPS = RUN.steps, HEADS = RUN.probe.heads, PROMPTS = RUN.prompts;
@@ -64,6 +66,20 @@ const base = (o) => baseOf(o);
 const abl = (o, hid) => effOf(o, hid);
 const delta = (o, hid) => { const a = abl(o, hid), b = base(o); return isNum(a) && isNum(b) ? a - b : null; };
 const fmtV = (v) => METRICS[state.metric].fmt(v);
+// the selected effect across all probe prompts at step index si: [verdict, lo, hi, mean] or null
+const VTXT = { detected: "detected", small: "small (below the minimum effect)", uncertain: "uncertain (the interval includes 0)",
+               within_noise: "within the numerical floor" };
+const acrossAt = (hid, si, k = state.kind) => {
+  const S = STATS && STATS[state.metric];
+  return S && S.steps[si] === STEPS[si] && S.cells[`${k}/${hid}`] ? S.cells[`${k}/${hid}`][si] : null;
+};
+const acrossText = (hid, si) => {
+  const S = STATS && STATS[state.metric], r = acrossAt(hid, si);
+  if (!S) return state.metric === "p" && STATS ? "verdicts are given in margin and log P, not P" : "";
+  if (!r) return "";
+  const few = S.n_prompts < S.min_prompts ? ` · fewer than ${S.min_prompts} prompts, so provisional` : "";
+  return `across all ${S.n_prompts} prompts: mean Δ ${fmtD(r[3])}, 95% interval [${fmtD(r[1])}, ${fmtD(r[2])}], <b>${VTXT[r[0]] || r[0]}</b>${few}`;
+};
 const mlab = (p) => `${METRICS[state.metric].label}(${esc(p.target)})`;
 const tok = (p, i) => `${esc(p.tokens[i])}<sub>${i}</sub>`;
 const tq = (p) => `“${esc(p.target)}”`;
@@ -270,7 +286,8 @@ function renderGrid() {
       td.onpointerleave = hideTip;
     });
     const dc = tr.querySelector("td[data-delta]");
-    dc.onpointermove = (ev) => showTip(`<b>${hid}</b> ${KIND_TEXT[state.kind]} at step ${fmtStep(step())}<br>${mlab(p)} ${fmtV(abl(o, hid))} vs baseline ${fmtV(base(o))}`, ev.clientX, ev.clientY);
+    dc.onpointermove = (ev) => { const t = acrossText(hid, state.si);
+      showTip(`<b>${hid}</b> ${KIND_TEXT[state.kind]} at step ${fmtStep(step())}<br>${mlab(p)} ${fmtV(abl(o, hid))} vs baseline ${fmtV(base(o))}${t ? "<br>" + t : ""}`, ev.clientX, ev.clientY); };
     dc.onpointerleave = hideTip;
   });
   const ramp = `linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(viridis).join(",")})`;
@@ -370,7 +387,8 @@ function renderComparison() {
   $("cmp").innerHTML = bar("base", "baseline", b, baseOf(o, "p"), "p-baseline") +
     bar("abl", `L${h.layer} H${h.head} ${({ zero: "zeroed", mean: "mean-ablated", patch: "patched from the corrupted prompt", base: "set to its base-model output" })[state.kind] || state.kind}`, a, effOf(o, h.id, "p"), "p-ablated") +
     `<div class="delta">Δ ${mlab(p)} = <b data-testid="p-delta">${isNum(a) && isNum(b) ? fmtD(a - b) : "—"}</b>` +
-    (pred !== null && pred !== undefined ? ` · baseline top-1: <b class="mono">${esc(pred)}</b> (${fmtP(o.baseline.p_top)})` : "") + `</div>`;
+    (pred !== null && pred !== undefined ? ` · baseline top-1: <b class="mono">${esc(pred)}</b> (${fmtP(o.baseline.p_top)})` : "") + `</div>` +
+    (acrossText(h.id, state.si) ? `<div class="hint" data-testid="across-prompts">This prompt only. ${h.id} ${acrossText(h.id, state.si)}. One run: other seeds can differ.</div>` : "");
 }
 
 // ------------------------------------------------------------ recorded moments (computed from the record)
@@ -396,7 +414,7 @@ function renderMoments() {
   const last = STEPS[STEPS.length - 1];
   const fin = HEADS.map((h) => ({ h: h.id, d: delta(obsAt(last), h.id) })).filter((x) => x.d !== null).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
   if (fin.length) cards.push({ kicker: "end of training", title: `Step ${fmtStep(last)}: how much does any one head matter?`,
-    body: `The largest single-head effect on this prompt is ${fin[0].h} (Δ ${mlab(p)} ${fmtD(fin[0].d)}). Small single-head effects can mean several heads share the work; the monitoring dashboard's group panel tests that with joint ablations.`,
+    body: `The largest single-head effect on this prompt is ${fin[0].h} (Δ ${mlab(p)} ${fmtD(fin[0].d)})${acrossText(fin[0].h, STEPS.length - 1) ? `; ${acrossText(fin[0].h, STEPS.length - 1)}` : ""}. Small single-head effects can mean several heads share the work; the monitoring dashboard's group panel tests that with joint ablations.`,
     go: { si: STEPS.length - 1, hid: fin[0].h, ablate: true } });
   const box = $("moments"); box.innerHTML = "";
   for (const c of cards) {

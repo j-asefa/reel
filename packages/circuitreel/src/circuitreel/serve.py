@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .export import render_dashboard, render_html
 from .format import upgrade_run
-from .stats import dashboard_stats
+from .stats import dashboard_stats, replay_stats
 
 WAITING = """<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="2">
 <title>circuitreel · waiting</title><body style="font:15px system-ui;padding:40px;color:#6b6e78">
@@ -23,13 +23,15 @@ Waiting for <code>{path}</code>: start training with a live recorder; this page 
 def make_handler(run_json: Path):
     cache = {}                                   # (mtime_ns, size) -> stats; the record changes every probe
 
-    def stats_for(raw: bytes, run: dict) -> dict:
+    def stats_for(raw: bytes, run: dict, which: str = "dashboard") -> dict:
         st = run_json.stat()
-        key = (st.st_mtime_ns, st.st_size, len(raw))
-        if key not in cache:
+        rec = (st.st_mtime_ns, st.st_size, len(raw))
+        if any(k[0] != rec for k in cache):
             cache.clear()
-            cache[key] = dashboard_stats(upgrade_run(run))
-        return cache[key]
+        if (rec, which) not in cache:
+            fn = dashboard_stats if which == "dashboard" else replay_stats
+            cache[(rec, which)] = fn(upgrade_run(run))
+        return cache[(rec, which)]
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, body: bytes, ctype: str):
@@ -53,7 +55,8 @@ def make_handler(run_json: Path):
                 run = json.loads(raw)
                 if path == "/stats.json":
                     return self._send(200, json.dumps(stats_for(raw, run)).encode("utf-8"), "application/json")
-                html = render_html(run) if path == "/replay" else render_dashboard(run, live=True, stats=stats_for(raw, run))
+                html = (render_html(run, stats=stats_for(raw, run, "replay")) if path == "/replay"
+                        else render_dashboard(run, live=True, stats=stats_for(raw, run)))
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
             self._send(404, b"not found", "text/plain")
 

@@ -78,3 +78,29 @@ def test_serve_returns_stats_and_recomputes_only_when_the_record_changes(tmp_pat
         assert len(calls) == 2
     finally:
         server.shutdown()
+
+
+def test_replay_shows_the_effect_across_all_prompts(tmp_path):
+    from circuitreel.export import render_html
+    from circuitreel.stats import replay_stats
+    run = tiny_run().to_dict(state="finished")
+    st = replay_stats(run)
+    assert set(st) == {"margin", "logprob"} and st["logprob"]["metric"] == "logprob"
+    last = len(run["steps"]) - 1
+    st["margin"]["cells"]["mean/L0H0"][last] = ["uncertain", -0.5, 0.25, -0.125]
+    page_path = tmp_path / "replay.html"
+    page_path.write_text(render_html(run, stats=st), encoding="utf-8")
+    errors = []
+    with pw.sync_playwright() as p:
+        page = p.chromium.launch().new_page(viewport={"width": 1300, "height": 1000})
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(page_path.as_uri() + "#hid=L0H0")
+        page.wait_for_selector("[data-testid=comparison]")
+        page.locator("[data-testid=head-L0H0]").click()
+        page.locator("[data-testid=kind-mean]").click()
+        text = page.inner_text("[data-testid=across-prompts]")
+        assert "This prompt only" in text and "across all 2 prompts" in text
+        assert "uncertain (the interval includes 0)" in text and "[−0.500, +0.250]" in text and "provisional" in text
+        page.locator("[data-testid=metric-p]").click()        # P has no verdict
+        assert "not P" in page.inner_text("[data-testid=across-prompts]")
+    assert errors == []

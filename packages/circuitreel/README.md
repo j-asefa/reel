@@ -83,7 +83,7 @@ circuitreel stats runs/demo-seed0/run.json --min-effect 0.1      # a verdict for
 Delivered examples open straight from disk, with no server and no network:
 
 * [`replays/assoc_recall_dashboard.html`](replays/assoc_recall_dashboard.html): the monitoring dashboard for a small model learning recall.
-* [`replays/assoc_recall_demo.html`](replays/assoc_recall_demo.html): the interactive replay, for one step, prompt and head at a time.
+* [`replays/assoc_recall_demo.html`](replays/assoc_recall_demo.html): the interactive replay, for one step, prompt and head at a time. Beside the selected prompt's effect it shows the same effect across all probe prompts, with its interval and verdict.
 * [Watching nanochat learn](docs/nanochat-walkthrough.md): textbook circuits shown and causally tested on an unmodified nanochat model in 35 seconds on a laptop.
 
 ## Documentation

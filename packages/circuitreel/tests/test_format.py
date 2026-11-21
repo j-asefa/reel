@@ -101,6 +101,8 @@ def test_html_is_self_contained(run):
     assert "{{" not in html and "/*{{" not in html
     assert not re.search(r"""<(script|link|img|iframe)[^>]+(src|href)\s*=""", html, re.I)
     assert "http://" not in html.replace("http://www.w3.org/2000/svg", "") and "https://" not in html
-    assert html.count("</script>") == 2
+    assert html.count("</script>") == 3                     # record, verdicts, code
+    stats = re.search(r'<script type="application/json" id="stats-data">(.*?)</script>', html, re.S).group(1)
+    assert isinstance(json.loads(stats), dict)
     blob = re.search(r'<script type="application/json" id="run-data">(.*?)</script>', html, re.S).group(1)
     assert json.loads(blob)["prompts"][0]["tokens"][0] == "</script><b>x"
