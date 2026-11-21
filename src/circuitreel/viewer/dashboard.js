@@ -70,7 +70,9 @@ function derive(run) {
   const ivs = (run.interventions && run.interventions.list) || [];
   const kinds = Object.keys((run.interventions && run.interventions.kinds) || {});
   const delta = (iid, m = metric) => steps.map((s) => mean(prompts.map((p) => {
-    const o = at(s, p.id), e = o && o.effects ? o.effects[iid] : null, b = o && o.baseline ? o.baseline[m] : null;
+    const o = at(s, p.id), e = o && o.effects ? o.effects[iid] : null;
+    // reference: the untouched copy of this prompt in the same forward pass when recorded (e.ref), else the baseline pass
+    const r = e && isNum(e.ref) && o.null ? o.null[e.ref] : null, b = r ? r[m] : (o && o.baseline ? o.baseline[m] : null);
     return e && isNum(e[m]) && isNum(b) ? e[m] - b : null;
   })));
   const has = (iid) => ivs.some((d) => d.id === iid);
@@ -110,6 +112,10 @@ function derive(run) {
       if (tot) gap[k][h.id] = ser.map((v, i) => (isNum(v) && isNum(tot[i]) ? tot[i] - v : null));
     }
   }
+  // numerical floor per step (when null references were recorded): repeat = two untouched copies in one
+  // pass; offset = an untouched copy in an intervention pass vs the separate baseline pass (largest over prompts)
+  const noiseOf = (key) => steps.map((s) => { const v = prompts.map((p) => { const o = at(s, p.id); return o && o.noise ? o.noise[key] : null; }).filter(isNum); return v.length ? Math.max(...v) : null; });
+  const floor = { repeat: noiseOf(metric + "_repeat"), offset: noiseOf(metric + "_offset") };
   const meanMargin = steps.map((s) => mean(prompts.map((p) => { const o = at(s, p.id); return o && o.baseline ? o.baseline.margin : null; })));
   const meanLogP = steps.map((s) => mean(prompts.map((p) => { const o = at(s, p.id); return o && o.baseline ? o.baseline.logprob : null; })));
   const answerAttn = {};
@@ -123,7 +129,7 @@ function derive(run) {
   }
   const M = metric === "margin" ? { name: "logit margin", short: "margin", unit: "logits", tip: (v) => "" }
                                 : { name: "log P(target)", short: "log P", unit: "nats", tip: (v) => (isNum(v) ? ` (P × ${Math.exp(v).toPrecision(3)})` : "") };
-  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, layerEffects, groups, members, answerAttn, metric, M };
+  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, floor, layerEffects, groups, members, answerAttn, metric, M };
 }
 
 // ------------------------------------------------------------ generic line chart
@@ -180,7 +186,7 @@ function spark(values, color) {
 }
 
 // ------------------------------------------------------------ heatmap (heads × steps)
-function heatmap(box, D, values, color, fmt, label, rowsIn) {
+function heatmap(box, D, values, color, fmt, label, rowsIn, colorValues) {
   box.innerHTML = "";
   // rows: heads by default (last layer on top); or e.g. layers [{id, layer, label}]
   const rows = rowsIn || [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
@@ -199,7 +205,7 @@ function heatmap(box, D, values, color, fmt, label, rowsIn) {
     }
     if (r > 0 && rows[r - 1].layer !== h.layer) el("line", { x1: ml, x2: W - mr, y1: y - 0.5, y2: y - 0.5, stroke: "var(--panel)", "stroke-width": 2 }, svg);
     values[h.id].forEach((v, i) => {
-      const c = el("rect", { x: ml + i * cw, y: y + gap, width: cw + 0.4, height: rowH - 2 * gap + (dense ? 0.4 : 0), fill: color(v), "data-head": h.id, "data-step": D.steps[i] }, svg);
+      const c = el("rect", { x: ml + i * cw, y: y + gap, width: cw + 0.4, height: rowH - 2 * gap + (dense ? 0.4 : 0), fill: color(colorValues ? colorValues[h.id][i] : v), "data-head": h.id, "data-step": D.steps[i] }, svg);
       hover(c, () => `<b>${h.label || h.id}</b> · step ${fmtStep(D.steps[i])}<br>${fmt(v)}`);
     });
   });
@@ -264,6 +270,11 @@ function render() {
   const ext = p95(D.kinds.flatMap((k) => Object.values(D.importance[k] || {})));
   const extLayers = p95(D.kinds.flatMap((k) => Object.values(D.layerEffects[k] || {})));
   const ramp = `<span class="ramp" style="background:linear-gradient(90deg, var(--neg), var(--mid), var(--pos))"></span>`;
+  // cells no larger than the run's repeatability floor at that step are drawn neutral
+  const maxOf = (a) => { const v = a.filter(isNum); return v.length ? Math.max(...v) : null; };
+  const fRepeat = maxOf(D.floor.repeat), fOffset = maxOf(D.floor.offset);
+  const floored = (vals) => Object.fromEntries(Object.entries(vals).map(([k, ser]) => [k, ser.map((v, i) => (isNum(v) && isNum(D.floor.repeat[i]) && Math.abs(v) <= D.floor.repeat[i] ? 0 : v))]));
+  const floorNote = isNum(fRepeat) ? `<span data-testid="floor-note">measured against an untouched copy of each prompt in the same forward pass. Numerical floor: two untouched copies differ by at most ${fRepeat.toPrecision(2)} ${D.M.unit}; the separate baseline pass differs by up to ${isNum(fOffset) ? fOffset.toPrecision(2) : "—"} (removed by the pairing). Cells within the floor are drawn neutral.</span>` : "";
   const scaleNote = (e) => `<span>scale ±${e.toFixed(2)} ${D.M.unit} (95th percentile of |Δ|; larger values clipped, exact values on hover)</span>`;
   $("importance-mean-hint").innerHTML = `mean Δ ${D.M.name} over probe prompts when one head's output is replaced by its mean (recorded intervention)`;
   for (const k of ["mean", "zero"]) {
@@ -271,8 +282,9 @@ function render() {
     if (!Object.keys(vals).length) {
       $(`importance-${k}`).innerHTML = `<p class="empty">${k} ablation was not recorded in this run</p>`; $(`importance-${k}-legend`).innerHTML = ""; continue;
     }
-    heatmap($(`importance-${k}`), D, vals, (v) => diverging(v, ext), (v) => `${k} ablation: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`, `Head importance, ${k} ablation`);
-    $(`importance-${k}-legend`).innerHTML = `<span>head helps (ablating lowers the ${D.M.short}) ${ramp} head hurts</span>${scaleNote(ext)}`;
+    const shown = floored(vals);
+    heatmap($(`importance-${k}`), D, vals, (v) => diverging(v, ext), (v) => `${k} ablation: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`, `Head importance, ${k} ablation`, null, shown);
+    $(`importance-${k}-legend`).innerHTML = `<span>head helps (ablating lowers the ${D.M.short}) ${ramp} head hurts</span>${scaleNote(ext)}${floorNote}`;
   }
   // patching panels (only when recorded): same cells as the ablation panels, different replacement
   const hasKind = (k) => Object.keys(D.importance[k] || {}).length > 0;

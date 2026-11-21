@@ -73,6 +73,8 @@ def test_static_dashboard(tmp_path):
             page.locator(f"#importance-{kind} rect[data-head=L1H0][data-step='{last}']").hover()
             shown = re.search(r"= ([+−]\d+\.\d{3})", page.inner_text("#tooltip")).group(1).replace("−", "-")
             assert float(shown) == pytest.approx(d, abs=6e-4), kind
+        # the numerical floor is stated wherever null references were recorded
+        assert "untouched copy" in page.inner_text("#importance-mean-legend [data-testid=floor-note]")
         # direct effect and the gap: cells equal the record (direct Δ = −contribution; gap = measured − direct)
         direct = -sum(obs[(last, pr["id"])]["direct"]["L1H0"]["mean"] for pr in run["prompts"]) / 2
         measured = sum(obs[(last, pr["id"])]["effects"]["mean/L1H0"]["margin"] - obs[(last, pr["id"])]["baseline"]["margin"]

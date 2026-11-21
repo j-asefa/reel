@@ -77,7 +77,8 @@ def test_patch_from_corrupted_twin_matches_reference(batch):
     # the corrupted pass leaves no trace: zero ablation equals a run without patching
     plain = Recorder(make(), PROMPTS, TARGETS, every=1, answer_group_k=0).to_dict()
     for pi in range(3):
-        assert obs(run, pi)["effects"]["zero/L1H0"] == obs(plain, pi)["effects"]["zero/L1H0"]
+        a, b = obs(run, pi)["effects"]["zero/L1H0"], obs(plain, pi)["effects"]["zero/L1H0"]
+        assert (a["logprob"], a["margin"]) == (b["logprob"], b["margin"])       # the pass index (ref) differs
         assert obs(run, pi)["baseline"] == obs(plain, pi)["baseline"]
 
 
@@ -129,7 +130,7 @@ def test_base_effect_is_zero_before_any_change():
     rec = Recorder(m, PROMPTS, TARGETS, every=1, base_context=contextlib.nullcontext, ablations=(), answer_group_k=0)
     for pi in range(3):
         o = obs(rec.to_dict(), pi)
-        assert all(e == {"logprob": o["baseline"]["logprob"], "margin": o["baseline"]["margin"]} for e in o["effects"].values())
+        assert all((e["logprob"], e["margin"]) == (o["baseline"]["logprob"], o["baseline"]["margin"]) for e in o["effects"].values())
 
 
 def test_refusals():

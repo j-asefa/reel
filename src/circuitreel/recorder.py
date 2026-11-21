@@ -80,6 +80,14 @@ class Recorder:
         With ``layer_groups`` the layer rows give the same for a whole layer's attention.
         The recorder checks that the context leaves ``requires_grad`` flags and the
         train/eval mode as it found them and raises otherwise.
+    null_reference : (default True) every intervention forward pass also carries one copy of
+        the probe batch with nothing replaced, and each effect is measured against that copy
+        (``effects[id].ref`` indexes the observation's ``null`` list) instead of against the
+        separate baseline pass. In float32 the two agree to about 1e-5. In bfloat16 the same
+        prompt in a different batch gives logits that differ by tenths of a logit, which is
+        more than most single-head effects; the paired copy removes that. The first pass of
+        each prompt group carries two untouched copies; their difference, and each copy's
+        difference from the baseline pass, are stored per observation as ``noise``.
     reference_prompts : token-id sequences for the mean ablation's means (default: the
         probe prompts). Grouped by length like the probes; no padding.
     layer_groups : also intervene on all selected heads of each layer together.
@@ -133,7 +141,7 @@ class Recorder:
                  taps=None, probes: Optional[int] = None, capture_attention: bool = True,
                  cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
-                 base_context: Optional[Callable] = None):
+                 base_context: Optional[Callable] = None, null_reference: bool = True):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if (every is None) == (probes is None):
@@ -216,6 +224,7 @@ class Recorder:
             answer_group_k = 0                          # answer groups are chosen by attention
         self.answer_group_k = min(int(answer_group_k), len(self.heads) // 4) if int(answer_group_k) > 0 else 0
         self.cost_budget = None if cost_budget is None else float(cost_budget)
+        self.null_reference = bool(null_reference)
         self.direct = direct
         if direct is not None:
             missing = sorted({l for l, _ in self.heads} - set(direct.out_proj))
@@ -427,6 +436,7 @@ class Recorder:
                 model.eval()
                 # 1) baseline metrics + attention rows, one pass per prompt length
                 pending = []                            # direct attribution, finished after the means
+                raw_base = {}                           # unrounded baseline metrics per prompt
                 for length, idxs in self._groups.items():
                     ids, tgt = self._batch(idxs, device)
                     states = self._arm(capture=self.capture_attention, capture_out=self.direct is not None)
@@ -441,6 +451,7 @@ class Recorder:
                                         tgt, m["runner_id"].to(device), m["margin"]))
                     for j, i in enumerate(idxs):
                         o = per_prompt[i]
+                        raw_base[i] = {"logprob": m["logprob"][j].item(), "margin": m["margin"][j].item()}
                         o["baseline"] = {"p_target": _sig(m["logprob"][j].exp().item()),
                                          "logprob": _sig(m["logprob"][j].item()),
                                          "margin": _sig(m["margin"][j].item()),
@@ -471,25 +482,43 @@ class Recorder:
                     ids, tgt = self._batch(idxs, device)
                     B = len(idxs)
                     sources = self._patch_sources(idxs, ids, device)      # kind -> {layer: (B, H, T, Dh)}
+                    first = True
                     for kind in self.ablations:
                         for c in range(0, len(targets), self.ablation_batch):
                             chunk = targets[c:c + self.ablation_batch]
                             n = len(chunk)
+                            # untouched copies of the batch ride along as this pass's reference
+                            extra = (2 if first else 1) if self.null_reference else 0
                             keeps = {}
                             for ci, (_, members) in enumerate(chunk):
                                 for l, h in members:
-                                    keep = keeps.setdefault(l, torch.ones(n * B, self.taps[l].n_heads))
+                                    keep = keeps.setdefault(l, torch.ones((n + extra) * B, self.taps[l].n_heads))
                                     keep[ci * B:(ci + 1) * B, h] = 0
                             fill = fills[kind] if kind == "mean" else (
-                                {l: src.repeat(n, 1, 1, 1) for l, src in sources[kind].items()} if kind in sources else None)
+                                {l: src.repeat(n + extra, 1, 1, 1) for l, src in sources[kind].items()} if kind in sources else None)
                             self._arm(capture=False, ablate_keep=keeps, ablate_fill=fill)
-                            m = self._final_metrics(ids.repeat(n, 1), tgt.repeat(n))
+                            m = self._final_metrics(ids.repeat(n + extra, 1), tgt.repeat(n + extra))
                             self._disarm()
-                            for ci, (name, _) in enumerate(chunk):
-                                for j, i in enumerate(idxs):
+                            for j, i in enumerate(idxs):
+                                o = per_prompt[i]
+                                ref = None
+                                if extra:
+                                    r = n * B + j
+                                    nulls = o.setdefault("null", [])
+                                    ref = len(nulls)
+                                    nulls.append({"logprob": _sig(m["logprob"][r].item()), "margin": _sig(m["margin"][r].item())})
+                                    noise = o.setdefault("noise", {})
+                                    for q in ("logprob", "margin"):
+                                        off = abs(m[q][r].item() - raw_base[i][q])
+                                        noise[q + "_offset"] = _sig(max(noise.get(q + "_offset", 0.0), off))
+                                        if extra == 2:
+                                            noise[q + "_repeat"] = _sig(abs(m[q][r].item() - m[q][r + B].item()))
+                                for ci, (name, _) in enumerate(chunk):
                                     r = ci * B + j
-                                    per_prompt[i]["effects"][f"{kind}/{name}"] = {
-                                        "logprob": _sig(m["logprob"][r].item()), "margin": _sig(m["margin"][r].item())}
+                                    o["effects"][f"{kind}/{name}"] = {
+                                        "logprob": _sig(m["logprob"][r].item()), "margin": _sig(m["margin"][r].item()),
+                                        **({"ref": ref} if ref is not None else {})}
+                            first = False
                 if self.eval_fn is not None:
                     vals = self.eval_fn(model) or {}
                     model.eval()          # in case eval_fn toggled the mode
@@ -510,8 +539,7 @@ class Recorder:
         first kind), measured at this full probe."""
         kind = "zero" if "zero" in self.ablations else self.ablations[0]
         def score(lh):
-            vals = [abs(o["effects"][f"{kind}/{fmt.head_id(*lh)}"]["logprob"] - o["baseline"]["logprob"])
-                    for o in per_prompt]
+            vals = [abs(effect_delta(o, f"{kind}/{fmt.head_id(*lh)}", "logprob")) for o in per_prompt]
             return sum(vals) / len(vals)
         ranked = sorted(self.heads, key=lambda lh: (-score(lh), lh))
         self._focus_heads = ranked[:self.focus_k]
@@ -671,6 +699,10 @@ class Recorder:
                 **({"corrupted_prompts": [{"prompt": f"p{i}", "token_ids": c, "tokens": [self._display(x) for x in c]}
                                           for i, c in enumerate(self.corrupted)]} if self.corrupted is not None else {}),
                 "list": self._intervention_list(),
+                **({"null_reference": "every intervention pass carries an untouched copy of the probe batch; an "
+                                      "effect is effects[id][metric] − null[effects[id].ref][metric]. noise.*_repeat "
+                                      "= |difference| between two untouched copies in one pass; noise.*_offset = the "
+                                      "largest |untouched copy − baseline pass|"} if self.null_reference else {}),
             },
             "group_members": [{"step": s, "members": self.group_members[s], "control_layer_matched": self._control_matched[s]}
                               for s in steps if s in self.group_members],
@@ -684,6 +716,17 @@ class Recorder:
                        "updated_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")},
             "metrics": metrics or {},
         }
+
+
+def effect_delta(o: dict, iid: str, metric: str):
+    """Effect of intervention ``iid`` on one observation: its value minus its reference, the
+    untouched copy from the same forward pass when recorded (``ref``), else the baseline pass.
+    None when either is missing."""
+    e = (o.get("effects") or {}).get(iid) or {}
+    ref = o["null"][e["ref"]] if e.get("ref") is not None else o["baseline"]
+    if e.get(metric) is None or ref.get(metric) is None:
+        return None
+    return e[metric] - ref[metric]
 
 
 def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] = None,
@@ -719,9 +762,7 @@ def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] =
     if with_effects:
         for iid in per_prompt[0].get("effects", {}):
             for metric in effect_metrics:
-                out[f"delta_{metric}/{iid}"] = mean([
-                    None if (o["effects"].get(iid) or {}).get(metric) is None or b.get(metric) is None
-                    else o["effects"][iid][metric] - b[metric] for o, b in zip(per_prompt, base)])
+                out[f"delta_{metric}/{iid}"] = mean([effect_delta(o, iid, metric) for o in per_prompt])
         for hid, kinds in (per_prompt[0].get("direct") or {}).items():
             for kind in kinds:
                 out[f"direct_margin/{kind}/{hid}"] = mean([((o.get("direct") or {}).get(hid) or {}).get(kind)

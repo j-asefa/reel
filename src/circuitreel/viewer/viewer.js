@@ -44,7 +44,7 @@ const METRICS = {
   logprob: { label: "log P", fmt: (v) => (isNum(v) ? v.toFixed(3) : "not recorded"), scale: 2, unit: " nats" },
   margin: { label: "margin", fmt: (v) => (isNum(v) ? v.toFixed(2) : "not recorded"), scale: 4, unit: "" },
 };
-const KIND_TEXT = { zero: "zeroed", mean: "replaced by its mean" };
+const KIND_TEXT = { zero: "zeroed", mean: "replaced by its mean", patch: "patched from the corrupted prompt", base: "set to its base-model output" };
 const baseOf = (o, m = state.metric) => {
   if (!o || !o.baseline) return null;
   const v = m === "p" ? o.baseline.p_target : o.baseline[m];
@@ -53,7 +53,11 @@ const baseOf = (o, m = state.metric) => {
 const effOf = (o, hid, m = state.metric, k = state.kind) => {
   const e = o && o.effects ? o.effects[`${k}/${hid}`] : null;
   if (!e) return null;
-  const v = m === "p" ? (isNum(e.logprob) ? Math.exp(e.logprob) : null) : e[m];
+  // paired reference: when the effect names an untouched copy from its own forward pass (e.ref),
+  // show baseline + (intervened − that copy), so batch-dependent rounding does not read as an effect
+  const r = isNum(e.ref) && o.null ? o.null[e.ref] : null;
+  const adj = (q) => (!isNum(e[q]) ? null : r && isNum(r[q]) && o.baseline && isNum(o.baseline[q]) ? o.baseline[q] + e[q] - r[q] : e[q]);
+  const v = m === "p" ? (isNum(adj("logprob")) ? Math.min(1, Math.exp(adj("logprob"))) : null) : adj(m);
   return isNum(v) ? v : null;
 };
 const base = (o) => baseOf(o);

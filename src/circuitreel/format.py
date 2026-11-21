@@ -173,6 +173,17 @@ def validate_run(run: dict) -> dict:
             need(isinstance(val, dict), f"{where} {iid}: effect must be an object or null")
             _finite(val.get("logprob"), f"{where} {iid}.logprob", upper=1e-6)
             _finite(val.get("margin"), f"{where} {iid}.margin")
+            if val.get("ref") is not None:
+                need(isinstance(val["ref"], int) and not isinstance(val["ref"], bool)
+                     and 0 <= val["ref"] < len(o.get("null") or []),
+                     f"{where} {iid}.ref: must index this observation's null list")
+        for k, val in enumerate(o.get("null") or []):
+            need(isinstance(val, dict), f"{where} null[{k}]: must be an object")
+            _finite(val.get("logprob"), f"{where} null[{k}].logprob", upper=1e-6)
+            _finite(val.get("margin"), f"{where} null[{k}].margin")
+        for k, v in (o.get("noise") or {}).items():
+            _finite(v, f"{where} noise.{k}")
+            need(v is None or v >= 0, f"{where} noise.{k}: must be >= 0")
         for hid, val in (o.get("direct") or {}).items():
             need(hid in head_ids, f"{where}: direct: unknown head {hid}")
             if val is None:
