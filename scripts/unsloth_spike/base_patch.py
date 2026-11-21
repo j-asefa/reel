@@ -48,7 +48,8 @@ from circuitreel.recorder import effect_delta  # noqa: E402
 STEPS = int(os.environ.get("BASEPATCH_STEPS", 1000 if MODE == "unsloth" else 400))
 BLOCK, BATCH, PROBES = 512, 16, 10
 REPLAYS = C.OUT.parent / "replays"
-torch.manual_seed(C.SEED)
+SEED = int(os.environ.get("BASEPATCH_SEED", C.SEED))     # LoRA init + data order; probe prompts stay fixed
+torch.manual_seed(SEED)
 
 if MODE == "unsloth":
     from circuitreel.integrations.unsloth import attach
@@ -58,7 +59,7 @@ if MODE == "unsloth":
     model = FastLanguageModel.get_peft_model(
         model, r=C.LORA["r"], lora_alpha=C.LORA["lora_alpha"], lora_dropout=C.LORA["lora_dropout"],
         bias="none", target_modules=C.LORA["target_modules"], use_gradient_checkpointing=False,
-        random_state=C.SEED)
+        random_state=SEED)
     ad = attach(model)
     forward = ad.forward_fn
 else:
@@ -120,7 +121,7 @@ def heldout_accuracy(n=200):
     return right / n
 
 
-res = {"env": C.env_info(), "mode": MODE, "steps": STEPS, "bars": {}}
+res = {"env": C.env_info(), "mode": MODE, "steps": STEPS, "seed": SEED, "bars": {}}
 data = blocks()
 opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=C.LR)
 flags0 = [p.requires_grad for p in model.parameters()]
@@ -128,7 +129,7 @@ res["heldout_accuracy_before"] = heldout_accuracy()
 ref0 = final_logits()
 model.train()
 
-info = {"name": f"qwen3-0.6b-{MODE}-sst2-base-patching", "seed": C.SEED,
+info = {"name": f"qwen3-0.6b-{MODE}-sst2-base-patching", "seed": SEED,
         "model": {"name": C.MODEL, "revision": C.REVISION},
         "train": {"task": "LoRA SFT on SST-2 (Review/Sentiment format)", "steps": STEPS, "batch": BATCH,
                   "block": BLOCK, "lr": C.LR, "lora": C.LORA, "stack": f"{MODE}, bf16"},
@@ -161,7 +162,7 @@ res["bars"]["1_step0_base_effect_is_zero"] = {
     "max_abs_paired_effect": paired0, "limit_twice_repeat": 2 * repeat0, "margin_repeat": repeat0,
     "reported_unpaired_max_abs": unpaired0, "reported_margin_offset": offset0, "pass": paired0 <= 2 * repeat0}
 
-g = torch.Generator().manual_seed(C.SEED)
+g = torch.Generator().manual_seed(SEED)
 order = torch.randperm(len(data), generator=g)
 hash_check = None
 for s in range(1, STEPS + 1):
@@ -198,6 +199,12 @@ if direct is not None:
     mean_direct = {h: sum(o["direct"][h]["mean"] for o in per) / len(per) for h in per[0]["direct"]}
     res["direct_top_heads_last_step"] = sorted(mean_direct.items(), key=lambda kv: -abs(kv[1]))[:10]
 
+# per prompt category (facts, sums, copies: 8 prompts each, in probe order), every `base` intervention
+cats = {"facts": range(0, 8), "sums": range(8, 16), "copies": range(16, 24)}
+res["base_effect_by_category_last_step"] = {
+    c: {k: sum(effect_delta(per_last_all[i], k, "margin") for i in idx) / len(idx)
+        for k in per_last_all[0]["effects"] if k.startswith("base/")}
+    for c, idx in cats.items() for per_last_all in [rec.observations[last]]}
 deltas = base_deltas(last)
 res["base_effect_layers_last_step"] = sorted(((k, v) for k, v in deltas.items() if "layer_" in k), key=lambda kv: -abs(kv[1]))[:10]
 res["base_effect_heads_last_step"] = sorted(((k, v) for k, v in deltas.items() if "layer_" not in k and "group" not in k and "top" not in k and "random" not in k),

@@ -93,3 +93,20 @@ What the three Unsloth runs show after 1000 steps:
 same effect in float32; the earlier Unsloth work measured that difference at about 0.5 nats.
 
 The delivered Unsloth record is now run 3: `replays/qwen3_unsloth_base_patching_run3_dashboard.html`.
+
+## Five seeds (criterion fixed before the run)
+
+The three runs above disagreed on which layers the fine-tune changed. Five more Unsloth runs
+(`run_gpu.sh baseseeds`: 1000 steps, batch 16 × 512, bf16, Qwen3-0.6B, seeds 1234–1238; the
+seed sets the LoRA initialisation and the data order, the probe prompts stay fixed), analysed
+with `scripts/unsloth_spike/analyze_base_seeds.py`.
+
+Criterion, fixed now: a layer or a head counts as **consistently changed** for a prompt
+category (facts, sums, copies; 8 prompts each) if its `base` effect at step 1000, the mean
+change in logit margin over the category's prompts when the base model's output is put back
+(paired reference), has the same sign in all five runs and is larger than 0.5 logits in every
+run. 0.5 is the largest per-prompt gap between bf16 and float32 single-head effects measured on
+this model (`unsloth-spike-plan.md`, "QLoRA and seeds"). Four of five is reported as "mostly".
+Only consistent layers and heads may be described as what this fine-tune changed. All 28 layers
+and all 448 heads are measured at step 1000. Bars 1–3 must pass in every run. Zero consistent
+results is a valid outcome and is reported as such.

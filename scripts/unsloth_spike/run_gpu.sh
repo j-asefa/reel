@@ -59,6 +59,8 @@ case "$what" in
   basepatch)
     for m in ${BASEPATCH_MODES:-unsloth hf}; do echo "== basepatch $m"; .venv/bin/python scripts/unsloth_spike/base_patch.py $m 2>&1 | tee "$SPIKE_OUT/base_patch_$m${BASEPATCH_SUFFIX:-}.log" | grep -v -i "Loading weights" || echo "== FAILED basepatch $m"; done ;;
   basepatchdiag) run base_patch_diag ;;
+  baseseeds)
+    for sd in 1234 1235 1236 1237 1238; do echo "== base seed $sd"; BASEPATCH_SEED=$sd BASEPATCH_SUFFIX=_seed$sd .venv/bin/python scripts/unsloth_spike/base_patch.py unsloth 2>&1 | tee "$SPIKE_OUT/base_patch_unsloth_seed$sd.log" | grep -E "all_pass|Traceback|Error|wrote" || echo "== FAILED base seed $sd"; done ;;
   setup) ;;
 esac
 REMOTE
