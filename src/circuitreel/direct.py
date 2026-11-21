@@ -80,6 +80,7 @@ class DirectReadout:
         self.check_tol = float(check_tol)
         self._seen: Optional[dict] = None
         self.norm_kind: Optional[str] = None       # what the check recognised, for the record
+        self.worst = {"margin": 0.0, "norm": 0.0}  # largest relative error either check has seen
 
     # the weight is read at use: training updates it between probes
     @property
@@ -153,6 +154,7 @@ class DirectReadout:
                 f"freeze (best candidate {best[0]!r} is off by {best_err:.2e}, tolerance {tol:.2e}); "
                 "direct attribution was not recorded")
         self.norm_kind = best[0]
+        self.worst["norm"] = max(self.worst["norm"], best_err)
         return best[1]
 
     # ------------------------------------------------------------ contributions
@@ -171,6 +173,7 @@ class DirectReadout:
             predicted = predicted + (self.bias.detach()[tgt] - self.bias.detach()[runner]).float()
         margin = margin.to(predicted.device).float()
         err = (predicted - margin).abs() / (1 + margin.abs())
+        self.worst["margin"] = max(self.worst["margin"], float(err.max()))
         if bool((err > tol).any()):
             i = int(err.argmax())
             raise DirectReadoutError(

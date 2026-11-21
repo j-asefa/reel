@@ -1,0 +1,197 @@
+"""Base-model patching on a real LoRA fine-tune (Qwen3-0.6B, SST-2), on two stacks.
+
+    python base_patch.py unsloth   # Unsloth fast attention, apply_o adapter, interventions only
+    python base_patch.py hf        # stock transformers + PEFT, HF attention adapter, + direct attribution
+
+Bars (fixed before the run; each is reported as pass/fail in base_patch_<mode>.json):
+  1. Step 0: LoRA starts as the identity, so every `base` effect equals the baseline.
+     Bar: max |base margin - baseline margin| <= 0.05 logits (bf16 rounding).
+  2. The context really is the base model: after training, logits inside base_context equal
+     the step-0 logits. Bar: max |difference| <= 0.05; and the tuned logits differ by more
+     than 0.5 somewhere (so bar 2 is not trivially true).
+  3. Probing with base_context leaves training state alone: the trainable weights hash the
+     same before and after a probe, requires_grad flags are unchanged at the end, and the
+     model is back in train mode. No guard raised.
+  4. (hf only) Both direct-attribution checks pass at every probe in bf16; their worst
+     relative errors are reported.
+Reported, not gated: probe cost, the layers and heads with the largest `base` effect at the
+last step, held-out SST-2 accuracy before and after.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(__file__))
+MODE = sys.argv[1]
+if MODE == "unsloth":
+    import unsloth  # noqa: F401  (must precede transformers)
+    from unsloth import FastLanguageModel
+import torch  # noqa: E402
+
+import common as C  # noqa: E402
+from circuitreel import Recorder  # noqa: E402
+
+STEPS = int(os.environ.get("BASEPATCH_STEPS", 1000 if MODE == "unsloth" else 400))
+BLOCK, BATCH, PROBES = 512, 16, 10
+REPLAYS = C.OUT.parent / "replays"
+torch.manual_seed(C.SEED)
+
+if MODE == "unsloth":
+    from circuitreel.integrations.unsloth import attach
+    model, tok = FastLanguageModel.from_pretrained(
+        model_name=C.MODEL, revision=C.REVISION, use_exact_model_name=True,
+        max_seq_length=BLOCK, dtype=torch.bfloat16, load_in_4bit=False)
+    model = FastLanguageModel.get_peft_model(
+        model, r=C.LORA["r"], lora_alpha=C.LORA["lora_alpha"], lora_dropout=C.LORA["lora_dropout"],
+        bias="none", target_modules=C.LORA["target_modules"], use_gradient_checkpointing=False,
+        random_state=C.SEED)
+    ad = attach(model)
+    forward = ad.forward_fn
+else:
+    from peft import LoraConfig, get_peft_model
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from circuitreel.integrations.hf_attention import attach
+    tok = AutoTokenizer.from_pretrained(C.MODEL, revision=C.REVISION)
+    base = AutoModelForCausalLM.from_pretrained(C.MODEL, revision=C.REVISION, torch_dtype=torch.bfloat16).cuda()
+    ad = attach(base)                                   # before PEFT wraps the projections
+    model = get_peft_model(base, LoraConfig(task_type="CAUSAL_LM", **C.LORA))
+    forward = lambda m, ids: m(input_ids=ids, use_cache=False).logits
+
+probes = C.probe_set(tok)
+prompts, targets = [p[1] for p in probes], [p[2] for p in probes]
+
+
+def blocks():
+    from datasets import load_dataset
+    stream = []
+    for row in load_dataset("stanfordnlp/sst2", split="train"):
+        label = "positive" if row["label"] == 1 else "negative"
+        stream.extend(tok.encode(f"Review: {row['sentence'].strip()}\nSentiment: {label}\n\n", add_special_tokens=False))
+        if len(stream) >= (STEPS * BATCH + 1) * BLOCK:
+            break
+    n = len(stream) // BLOCK
+    return torch.tensor(stream[:n * BLOCK]).view(n, BLOCK)
+
+
+@torch.no_grad()
+def final_logits():
+    """Final-position logits of every probe prompt, float32 on CPU. Eval mode, restored."""
+    was = model.training
+    model.eval()
+    out = [forward(model, torch.tensor([p], device="cuda"))[0, -1].float().cpu() for p in prompts]
+    model.train(was)
+    return out
+
+
+def trainable_hash():
+    h = hashlib.sha256()
+    for n, p in model.named_parameters():
+        if p.requires_grad:
+            h.update(n.encode()); h.update(p.detach().float().cpu().numpy().tobytes())
+    return h.hexdigest()
+
+
+@torch.no_grad()
+def heldout_accuracy(n=200):
+    from datasets import load_dataset
+    pos, neg = (tok.encode(w, add_special_tokens=False)[0] for w in (" positive", " negative"))
+    was = model.training
+    model.eval()
+    right = 0
+    for row in load_dataset("stanfordnlp/sst2", split="validation").select(range(n)):
+        ids = torch.tensor([tok.encode(f"Review: {row['sentence'].strip()}\nSentiment:", add_special_tokens=False)], device="cuda")
+        lg = forward(model, ids)[0, -1]
+        right += int((lg[pos] > lg[neg]).item() == bool(row["label"]))
+    model.train(was)
+    return right / n
+
+
+res = {"env": C.env_info(), "mode": MODE, "steps": STEPS, "bars": {}}
+data = blocks()
+opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=C.LR)
+flags0 = [p.requires_grad for p in model.parameters()]
+res["heldout_accuracy_before"] = heldout_accuracy()
+ref0 = final_logits()
+model.train()
+
+info = {"name": f"qwen3-0.6b-{MODE}-sst2-base-patching", "seed": C.SEED,
+        "model": {"name": C.MODEL, "revision": C.REVISION},
+        "train": {"task": "LoRA SFT on SST-2 (Review/Sentiment format)", "steps": STEPS, "batch": BATCH,
+                  "block": BLOCK, "lr": C.LR, "lora": C.LORA, "stack": f"{MODE}, bf16"},
+        "notes": "base-model patching: each head's output replaced by the base model's (adapters off)"}
+common = dict(decode=tok.decode, prompt_labels=[p[0] for p in probes], run_info=info,
+              base_context=model.disable_adapter)
+if MODE == "unsloth":
+    direct = None
+    rec = ad.recorder(prompts, targets, total_steps=STEPS, **common)
+else:
+    direct = ad.direct()
+    rec = Recorder(model, prompts, targets, probes=PROBES, total_steps=STEPS, forward_fn=forward,
+                   ablation_batch=64, focus_k=32, direct=direct, **common)
+
+
+def base_deltas(step):
+    """{intervention id: mean over prompts of (base margin - baseline margin)} at a step."""
+    per = rec.observations[step]
+    ids = [k for k in per[0]["effects"] if k.startswith("base/")]
+    return {k: sum(o["effects"][k]["margin"] - o["baseline"]["margin"] for o in per) / len(per) for k in ids}
+
+
+worst0 = max(abs(o["effects"][k]["margin"] - o["baseline"]["margin"])
+             for o in rec.observations[0] for k in o["effects"] if k.startswith("base/"))
+res["bars"]["1_step0_base_equals_baseline"] = {"max_abs_margin_diff": worst0, "limit": 0.05, "pass": worst0 <= 0.05}
+
+g = torch.Generator().manual_seed(C.SEED)
+order = torch.randperm(len(data), generator=g)
+hash_check = None
+for s in range(1, STEPS + 1):
+    batch = data[order[torch.arange((s - 1) * BATCH, s * BATCH) % len(order)]].cuda(non_blocking=True)   # cycles the data
+    loss = model(input_ids=batch, labels=batch).loss
+    loss.backward()
+    opt.step()
+    opt.zero_grad(set_to_none=True)
+    if hash_check is None and s % rec.every == 0 and s >= STEPS // 2:      # one probe, hashed either side
+        before = trainable_hash()
+        probed = rec.after_step(s, loss)
+        hash_check = {"step": s, "probed": probed, "same": trainable_hash() == before}
+    else:
+        rec.after_step(s, loss)
+
+last = max(rec.observations)
+with model.disable_adapter():
+    base_now = final_logits()
+tuned_now = final_logits()
+d_base = max(float((a - b).abs().max()) for a, b in zip(base_now, ref0))
+d_tuned = max(float((a - b).abs().max()) for a, b in zip(tuned_now, ref0))
+res["bars"]["2_context_is_base_model"] = {"max_abs_logit_diff_base_vs_step0": d_base, "limit": 0.05,
+                                          "max_abs_logit_diff_tuned_vs_step0": d_tuned, "tuned_must_exceed": 0.5,
+                                          "pass": d_base <= 0.05 and d_tuned > 0.5}
+flags_same = [p.requires_grad for p in model.parameters()] == flags0
+res["bars"]["3_training_state_untouched"] = {"weights_hash_same_across_probe": hash_check, "requires_grad_unchanged": flags_same,
+                                             "train_mode_restored": model.training,
+                                             "pass": bool(hash_check and hash_check["probed"] and hash_check["same"] and flags_same and model.training)}
+if direct is not None:
+    res["bars"]["4_direct_checks"] = {"norm": direct.norm_kind, "worst_relative_error": direct.worst,
+                                      "probes": len(rec.observations), "pass": True}   # a failed check raises
+    per = rec.observations[last]
+    hid = lambda k: k.split("/")[1]
+    mean_direct = {h: sum(o["direct"][h]["mean"] for o in per) / len(per) for h in per[0]["direct"]}
+    res["direct_top_heads_last_step"] = sorted(mean_direct.items(), key=lambda kv: -abs(kv[1]))[:10]
+
+deltas = base_deltas(last)
+res["base_effect_layers_last_step"] = sorted(((k, v) for k, v in deltas.items() if "layer_" in k), key=lambda kv: -abs(kv[1]))[:10]
+res["base_effect_heads_last_step"] = sorted(((k, v) for k, v in deltas.items() if "layer_" not in k and "group" not in k and "top" not in k and "random" not in k),
+                                            key=lambda kv: -abs(kv[1]))[:10]
+res["heldout_accuracy_after"] = heldout_accuracy()
+res["recorder_cost"] = rec.cost()
+res["all_pass"] = all(b["pass"] for b in res["bars"].values())
+REPLAYS.mkdir(exist_ok=True)
+stem = REPLAYS / ("qwen3_unsloth_base_patching" if MODE == "unsloth" else "qwen3_hf_peft_base_patching")
+rec.export(f"{stem}.run.json", dashboard=f"{stem}_dashboard.html",
+           metrics={"heldout_accuracy_before": res["heldout_accuracy_before"], "heldout_accuracy_after": res["heldout_accuracy_after"]})
+ad.detach()
+print(json.dumps(res, indent=1, default=str), flush=True)
+C.write(f"base_patch_{MODE}.json", res)
