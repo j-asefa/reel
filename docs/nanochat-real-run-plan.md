@@ -209,3 +209,47 @@ the final weight digest), and bar 3 the same for P.
 
 **Then, only if bars 2 and 3 pass:** D in normal mode, then bars 4 and 5, as originally planned.
 Cap **$8** for this rental.
+
+## Results of the third run (2026-11-21, rental `rental-id`, 19:10–20:10 UTC, about $3.50)
+
+Same environment; FA3 loaded. **All five bars pass.** Across the three runs the GPU spend was about $6.50.
+
+| bar | result | evidence |
+|---|---|---|
+| feasibility | level 1 bit-identical | two 50-step runs with deterministic algorithms and FA3's deterministic backward, keeping FA3 and `torch.compile`: identical losses and weight digest |
+| baselines | bit-identical | A1 = A2: every per-step loss and the final weight digest |
+| 1 compile | **pass** | 0 graph breaks and 7 recompiles in A1 and B; step time +0.1% (deterministic mode) |
+| 2 transparent (exact) | **pass** | B bit-identical to A1 and A2 |
+| 3 probing doesn't change training (exact) | **pass** | P, with 5 full probes, bit-identical to A1 and A2 |
+| 4a no reconstruction failure | **pass** | the `row @ v` check never raised during D (bf16, FA3, 11 probes) |
+| 4b ablation site | **pass** | every head's zero-ablation log-prob effect against an independent `c_proj` pre-hook: max gap **4.8e-5 nats** over 1,752 values (bar 1e-3) |
+| 4c rows bf16/FA3 vs fp32/SDPA | reported | max abs 0.014, median 0.0016, over 1,728 rows |
+| 5 cost | **pass** | probes 24.0 s + initial 2.7 s over 1,689 s of training = **1.58%**. D's median step (steps 50–200) is 988.4 ms against 982.3 ms for 8 normal-mode baselines from the first two runs (range 978–993): +0.63%. Total 2.2%, bar 10% |
+
+The bar-5 line written by `analyze.py` on the VM compared D against this run's deterministic-mode A1
+(1,211 ms), which isn't a valid comparison. The numbers above use the normal-mode baselines
+instead.
+
+**D.** Depth 12, 1,680 steps (target-param-data-ratio 8), 27.4 min of training on one H100,
+minimum validation bpb 0.868. Recorded with `probes=10`, `focus_k=32`: 11 probes, with every head
+at the first and last.
+
+**What the recording shows (reported, not gated; one run; known mechanisms, see the prior-work
+note in [`nanochat-walkthrough.md`](nanochat-walkthrough.md)):**
+- Short-range induction is learned early: mean P(target) 0.29 at step 168, 0.74 at 504.
+  Long-range induction, where the answer is ~600 tokens back, comes later: 0.35 at 672, 0.51 at
+  840, ending at 0.25. Facts mostly stay low; "opposite of hot → cold" reaches 0.61.
+- **The sliding windows decide where retrieval can happen.** On long prompts every head that
+  attends to the answer is in a long-window layer: L3H0 0.82, L7H1 0.58, L7H5 0.39, L7H2 0.22. The
+  short-window layers cannot see 600 tokens back.
+- The causally strongest heads pair up across adjacent layers. A short-window head precedes each
+  answer-attending long-window head: L2H1 (−9.8 margin on long prompts) before L3H0 (−10.6), and
+  L6H4 (−3.6) before L7H1/H5/H2 (−2.6 to −1.5). That's consistent with previous-token heads
+  feeding induction heads (Olsson et al. 2022). Only the final query's attention is recorded,
+  so the previous-token pattern itself isn't shown here.
+- Layers 8–11 contribute almost nothing on these prompts (layer ablation |Δ| ≤ 0.3).
+
+**Artifacts.** The dashboard and replay are 47 MB each, mostly the 613-token attention rows of
+the long prompts, so they're attached to the GitHub release
+[`nanochat-d12-real-run-2026-11-21`](https://github.com/j-asefa/circuitreel/releases/tag/nanochat-d12-real-run-2026-11-21)
+instead of being committed to `replays/`. Panel screenshots: `docs/img/nanochat_d12_*.png`.

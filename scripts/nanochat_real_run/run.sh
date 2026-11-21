@@ -31,7 +31,7 @@ print('step0', dict(torch=torch.__version__, cuda=torch.version.cuda, kernels=ke
 fi
 
 cd "$NC"
-export PATH="$NC/.venv/bin:$PATH" PYTHONPATH="$HOOK"
+export PATH="$NC/.venv/bin:$PATH" PYTHONPATH="$HOOK:$NC"   # $NC: checks.py runs as a script, not -m
 train() {  # train <run> <CR_MODE> <args...>
   local run=$1 mode=$2; shift 2
   mkdir -p "$OUT/$run"

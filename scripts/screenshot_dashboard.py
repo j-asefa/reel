@@ -17,11 +17,14 @@ prefix.parent.mkdir(parents=True, exist_ok=True)
 with sync_playwright() as p:
     b = p.chromium.launch()
     page = b.new_page(viewport={"width": 1400, "height": 900}, device_scale_factor=2)
-    page.goto(Path(html).resolve().as_uri())
+    page.goto(Path(html).resolve().as_uri(), timeout=120_000)
     page.wait_for_timeout(800)                       # charts render on load
-    page.screenshot(path=f"{prefix}_full.png", full_page=True)
+    try:                                             # best effort: very large pages can time out
+        page.screenshot(path=f"{prefix}_full.png", full_page=True, timeout=60_000)
+    except Exception as e:
+        print(f"full-page screenshot skipped: {type(e).__name__}")
     for i in ids:
         panel = page.locator(f"#{i}").locator("xpath=ancestor::*[contains(@class,'panel')][1]")
-        panel.screenshot(path=f"{prefix}_{i.replace('-', '_')}.png")
+        panel.screenshot(path=f"{prefix}_{i.replace('-', '_')}.png", timeout=120_000)
         print(f"{prefix}_{i.replace('-', '_')}.png")
     b.close()

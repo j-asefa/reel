@@ -322,6 +322,14 @@ Unlike the nanoGPT and GPT-2 demos, which needed a larger init (std 0.1) to esca
 
 nanochat's FA3 path: with `kernels` ≥ 0.18, nanochat's loader silently falls back to SDPA ([karpathy/nanochat#902](https://github.com/karpathy/nanochat/issues/902)).
 
+**Recording a real `base_train` run.** [`scripts/nanochat_real_run/`](scripts/nanochat_real_run/) patches nanochat's own `scripts/base_train.py` in four places (`patch_base_train.py`): `attach(orig_model)` before `torch.compile`, a `Recorder` on `orig_model`, `rec.after_step` after the optimizer step, and the export at the end. `CR_MODE=full` records with `probes=10, focus_k=32`. Validated on one H100 (depth 12, 1,680 steps, bf16, FA3, `torch.compile`; [plan and results](docs/nanochat-real-run-plan.md)):
+* In deterministic mode, training with the adapter attached, and with probing, is **bit-identical** to training without it.
+* No extra graph breaks or recompiles.
+* Each head's ablation matches an independent hook within 4.8e-5 nats.
+* Probing cost **1.6%** of training time.
+
+The recording shows induction heads forming. On prompts whose answer is about 600 tokens back, only the long-window layers attend to it, as nanochat's sliding windows require. [Dashboard and replay](https://github.com/j-asefa/circuitreel/releases/tag/nanochat-d12-real-run-2026-11-21) (47 MB each, release assets).
+
 Tests (`tests/test_nanochat.py`) run against **unmodified nanochat files**, vendored under `tests/third_party/nanochat/` with their MIT licence:
 * rows match an explicit reference (causal, windowed, query head `h` reading kv head `h // (n_head/n_kv_head)`) for 1, 2 and 4 kv heads, with nanochat's own windows and with a 2-token window that masks most of the prompt; the reference itself reproduces nanochat's attention output;
 * zero and mean ablation of every head, and a group, match independent `c_proj` pre-hooks;
