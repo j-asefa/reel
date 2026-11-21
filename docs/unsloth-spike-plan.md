@@ -377,6 +377,82 @@ about $1.25; `spike_out/demo_*_focus.json`, `demo2_*.log`).**
   to 0.905.
 - Record and dashboards: `replays/qwen3_unsloth_forgetting_focus.*` (3.8 MB each).
 
+## QLoRA and seeds (owner request 2026-11-21, fixed before the run)
+
+**1. 4-bit QLoRA** (`scripts/unsloth_spike/qlora.py`, Qwen3-0.6B and Qwen3-8B). Most Unsloth
+users train on 4-bit bases. Same setup as the first bars (LoRA r=16 on all seven
+projections, batch 8 × 128 SST-2 tokens, 50 steps, seed 1234, deterministic mode) but
+`load_in_4bit=True`. Gates, per model:
+- **Q1 transparent:** wrapper attached and never probing vs no wrapper: same losses and
+  LoRA weights (bit-identical if two unwrapped runs are; otherwise within their spread).
+- **Q2 probing doesn't change training:** all-head zero-ablation probes every 10 steps,
+  same standard.
+- **Q3 correct, same stack:** on the 4-bit model after the probed run, the adapter's
+  zero-ablation effects for every head match an `o_proj` pre-hook on the PEFT path,
+  max gap ≤ 1e-3 nats, and the call-count guard never fires.
+Reported, not gated: the fused path's gap to the pre-hook, and how far the 4-bit model's
+head effects are from the same LoRA on the unquantised base (bf16 and fp32). Quantisation
+changes the model, so that gap is a property of 4-bit, not an adapter error.
+
+**2. Seeds for the demo.** The copy-head result did not repeat between the two seed-1234
+runs. Three more probed runs of the demo with the default `ad.recorder` (2000 steps,
+batch 16 × 512, bf16, Qwen3-0.6B), seeds 1235, 1236 and 1237. The seed sets the LoRA
+initialisation and data order; the probe prompts stay fixed. Together with the two
+seed-1234 runs, that makes five. Criterion, fixed now: a head counts as **consistently
+changed** for a prompt category (facts, sums, copies) if its mean zero-ablation Δ log P over
+the category's 8 prompts moves by more than 2 nats (the bf16 uncertainty bound measured
+above) between step 0 and step 2000, in the same direction, in all five runs. Moving that
+way in 4 of the 5 runs is reported separately as "mostly". Only consistent heads go into
+the pitch.
+
+**Results (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`, 17:14–18:04 UTC, about
+$2.90; `spike_out/qlora_*.json`, `demo_probed_seed*.json`, `replays/qwen3_unsloth_forgetting_seed*`).**
+
+*QLoRA.* With `load_in_4bit=True`, Unsloth loaded its dynamic-quant repos
+(`unsloth/Qwen3-0.6B-unsloth-bnb-4bit`, 368 `Linear4bit` modules; `unsloth/Qwen3-8B-unsloth-bnb-4bit`,
+460), not the pinned Qwen revision. The unquantised comparison loaded `unsloth/Qwen3-0.6B`
+and `unsloth/Qwen3-8B`.
+
+| gate | Qwen3-0.6B 4-bit | Qwen3-8B 4-bit |
+|---|---|---|
+| Q1 transparent | **pass**, bit-identical (digest `55177ae3cc1a94e6`) | **pass**, bit-identical (`fe33a92d85a33fc5`) |
+| Q2 probing doesn't change training | **pass**, bit-identical | **pass**, bit-identical |
+| Q3 adapter vs pre-hook, PEFT path | **pass**, 0.0 nats over 448 heads | **pass**, 0.0 nats over 1152 heads |
+| reported: fused path vs pre-hook | 0.71 nats max | 0.24 nats max |
+
+Reported: per-prompt gap in single-head effects between the 4-bit model and the same LoRA
+on the unquantised base (fp32 as reference):
+
+| | 0.6B 4-bit vs fp32 | 0.6B bf16 vs fp32 | 8B 4-bit vs fp32 | 8B bf16 vs fp32 |
+|---|---|---|---|---|
+| baseline log P, max gap | 2.01 | 0.16 | 1.45 | 0.05 |
+| effect gap median / max | 0.24 / 8.56 | 0.09 / 0.51 | 0.10 / 0.89 | 0.10 / 0.19 |
+| heads with a gap over 0.5 | 90 of 448 | 1 | 7 of 1152 | 0 |
+| Pearson r, mean effects | 0.989 | 0.9999 | 0.864 | 0.952 |
+
+- 4-bit quantisation changes the model, not the measurement: the adapter matches the
+  pre-hook exactly on the 4-bit model. On 0.6B, 90 heads' effects move by more than 0.5 nats
+  under quantisation; one moves by 8.6. Results from a 4-bit run describe the 4-bit model.
+- On 8B after 50 steps, single-head effects on these prompts are small: mean effects have a
+  standard deviation of 0.016 nats and a maximum of 0.17. They are smaller than the precision
+  differences above (median about 0.1 per prompt for both bf16 and 4-bit), which is why r
+  is low. On an 8B model, single-head results on 24 prompts are near the noise. Layer and
+  group ablations, or more prompts, are needed there. Not measured yet.
+
+*Seeds.* Held-out SST-2 after training: 0.91, 0.915 and 0.905 for seeds 1235–1237. Top-1
+correct at step 2000 across the five runs: facts 0–1/8, sums 3–7/8, copies 1–4/8.
+Criterion as fixed above (> 2 nats, same direction, all five runs):
+
+| category | consistently changed (5/5) | mostly (4/5) |
+|---|---|---|
+| facts | L0H1 (−0.1 → −4.1 to −8.3), L0H7 (−0.4 → −3.2 to −6.8) | L0H2, L0H15, L6H0 |
+| sums | L0H3 (−7.0 → −14.7 to −19.6) | none |
+| copies | none | none |
+
+The first demo's copy-head finding (L1H5, L2H6) is not supported. What holds across seeds:
+this SST-2 fine-tune makes Qwen3-0.6B's facts depend on two layer-0 heads that were
+irrelevant before (L0H1, L0H7), and makes sums depend much more on L0H3, which already mattered most for them.
+
 ## Out of scope
 
 Attention rows under Unsloth, which would need a hook inside `run_attention`. Also other

@@ -26,18 +26,19 @@ from circuitreel.integrations.unsloth import attach  # noqa: E402
 MODE = sys.argv[1]
 STEPS = {"warm": 30}.get(MODE, 2000)
 BLOCK, BATCH, PROBES = 512, 16, 10
+SEED = int(os.environ.get("DEMO_SEED", C.SEED))   # LoRA init + data order; probe prompts stay fixed
 REPLAYS = C.OUT.parent / "replays"
 
 
 def load():
-    torch.manual_seed(C.SEED)
+    torch.manual_seed(SEED)
     model, tok = FastLanguageModel.from_pretrained(
         model_name=C.MODEL, revision=C.REVISION, use_exact_model_name=True,
         max_seq_length=BLOCK, dtype=torch.bfloat16, load_in_4bit=False)
     model = FastLanguageModel.get_peft_model(
         model, r=C.LORA["r"], lora_alpha=C.LORA["lora_alpha"], lora_dropout=C.LORA["lora_dropout"],
         bias="none", target_modules=C.LORA["target_modules"],
-        use_gradient_checkpointing=False, random_state=C.SEED)
+        use_gradient_checkpointing=False, random_state=SEED)
     return model, tok
 
 
@@ -53,7 +54,7 @@ def blocks(tok):
 
 
 def batches(data, steps):
-    g = torch.Generator().manual_seed(C.SEED)
+    g = torch.Generator().manual_seed(SEED)
     order, pos = torch.randperm(len(data), generator=g), 0
     for _ in range(steps):
         if pos + BATCH > len(order):
@@ -89,7 +90,7 @@ model, tok = load()
 data = blocks(tok)
 probes = C.probe_set(tok)
 opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=C.LR)
-res = {"env": C.env_info(), "mode": MODE, "steps": STEPS, "block": BLOCK, "batch": BATCH,
+res = {"env": C.env_info(), "mode": MODE, "seed": SEED, "steps": STEPS, "block": BLOCK, "batch": BATCH,
        "train_blocks": len(data)}
 if MODE != "warm":
     res["heldout_accuracy_before"] = heldout_accuracy(model, tok)
@@ -101,7 +102,7 @@ t0 = sync_now()
 if MODE == "probed":
     rec = ad.recorder([p[1] for p in probes], [p[2] for p in probes], total_steps=STEPS,
                       decode=tok.decode, prompt_labels=[p[0] for p in probes],
-                   run_info={"name": "qwen3-0.6b-unsloth-sst2-forgetting", "seed": C.SEED,
+                   run_info={"name": "qwen3-0.6b-unsloth-sst2-forgetting", "seed": SEED,
                              "model": {"name": C.MODEL, "revision": C.REVISION},
                              "train": {"task": "LoRA SFT on SST-2 (Review/Sentiment format)", "steps": STEPS,
                                        "batch": BATCH, "block": BLOCK, "lr": C.LR, "lora": C.LORA,

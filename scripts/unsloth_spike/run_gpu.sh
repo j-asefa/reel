@@ -14,7 +14,7 @@ rsync -az -e "${SSH[*]}" --delete --exclude .git --exclude .venv --exclude runs 
   --exclude __pycache__ --exclude .pytest_cache --exclude '*.egg-info' --exclude spike_out \
   --exclude docs/research "$ROOT/" "$HOST:circuitreel/"
 
-"${SSH[@]}" "$HOST" DEMO_MODES="'${DEMO_MODES:-warm unprobed probed}'" bash -s -- "$what" <<'REMOTE'
+"${SSH[@]}" "$HOST" DEMO_MODES="'${DEMO_MODES:-warm unprobed probed}'" QLORA_MODELS="'${QLORA_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}'" bash -s -- "$what" <<'REMOTE'
 set -euo pipefail
 cd ~/circuitreel
 what="$1"
@@ -42,6 +42,10 @@ case "$what" in
   diag) run diag_unsloth; SPIKE_DTYPE=fp32 run hf_compare ;;
   all) run step0_hf_cuda; run bars_unsloth; run hf_compare ;;
   diagfused) run diag_fused ;;
+  qlora)
+    for m in ${QLORA_MODELS:-Qwen/Qwen3-0.6B Qwen/Qwen3-8B}; do echo "== qlora $m"; .venv/bin/python scripts/unsloth_spike/qlora.py "$m" 2>&1 | tee "$SPIKE_OUT/qlora_${m#*/}.log" | grep -v -i "warn\\|Loading weights" || echo "== FAILED qlora $m"; done ;;
+  seeds)
+    for sd in 1235 1236 1237; do echo "== seed $sd"; DEMO_SEED=$sd DEMO_SUFFIX=_seed$sd DEMO_STEM=qwen3_unsloth_forgetting_seed$sd .venv/bin/python scripts/unsloth_spike/demo.py probed 2>&1 | tee "$SPIKE_OUT/demo_seed$sd.log" | grep -v -i "warn\\|Loading weights" || echo "== FAILED seed $sd"; done ;;
   demo2)
     export DEMO_SUFFIX=_focus DEMO_STEM=qwen3_unsloth_forgetting_focus
     for m in ${DEMO_MODES:-warm unprobed probed}; do echo "== demo2 $m"; .venv/bin/python scripts/unsloth_spike/demo.py $m 2>&1 | tee "$SPIKE_OUT/demo2_$m.log" | grep -v -i "Loading weights"; done ;;
@@ -56,5 +60,5 @@ case "$what" in
 esac
 REMOTE
 
-rsync -az -e "${SSH[*]}" --exclude 'adapter_P' --exclude 'adapter_demo' "$HOST:circuitreel/spike_out/" "$ROOT/spike_out/"
+rsync -az -e "${SSH[*]}" --exclude 'adapter_*' "$HOST:circuitreel/spike_out/" "$ROOT/spike_out/"
 rsync -az -e "${SSH[*]}" --include 'qwen3_unsloth_forgetting*' --exclude '*' "$HOST:circuitreel/replays/" "$ROOT/replays/" || true

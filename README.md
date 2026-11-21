@@ -326,9 +326,11 @@ Measured on one H100 with unsloth 2026.11.9 (`docs/unsloth-spike-plan.md`, Qwen3
 * Training with the wrapper attached, and with probes every 10 steps, was bit-identical to training without it (deterministic mode, 50 steps).
 * Zero-ablation effects for all 448 heads match an `o_proj` pre-hook exactly (bf16), and match stock HF + `hf_attention.attach` with the LoRA merged to within 4.3e-4 nats in fp32.
 * bf16 limits precision: on a trained LoRA, single-head effects in bf16 differ from fp32 by a median of about 0.4 nats and up to about 2. Treat smaller differences as noise.
+* 4-bit QLoRA (Unsloth's `*-unsloth-bnb-4bit` bases, Qwen3-0.6B and 8B): training with the wrapper and with probing was bit-identical, and ablations match an `o_proj` pre-hook exactly. Quantisation changes the model itself: on 0.6B, 90 of 448 heads' effects differ by more than 0.5 nats from the same LoRA on the unquantised base.
+* On Qwen3-8B, single-head effects on the 24 probe prompts were at most 0.17 nats (mean over prompts), smaller than the bf16 and 4-bit precision differences. On larger models, read the layer and group ablations; single heads need more prompts.
 * With the defaults, probing a 2,000-step run (batch 16 × 512) cost 7.7% of training wall-clock; the recorder reported 7.4%. A full probe of every head costs about 30 training steps on both Qwen3-0.6B and Qwen3-8B; a layers + top-32 probe about 4 (0.6B) and 2 (8B).
 
-The recorder warns once when probing exceeds `cost_budget` (default 10% of training wall-clock) and stores the cost in the record (`probe.cost`). Demo record: `replays/qwen3_unsloth_forgetting_focus_dashboard.html`, an SST-2 LoRA whose probe prompts test facts, sums and in-context copying. It shows which heads the fine-tune changed for those capabilities. It does not judge LoRA quality.
+The recorder warns once when probing exceeds `cost_budget` (default 10% of training wall-clock) and stores the cost in the record (`probe.cost`). Demo record: `replays/qwen3_unsloth_forgetting_focus_dashboard.html`, an SST-2 LoRA whose probe prompts test facts, sums and in-context copying. It shows which heads the fine-tune changed for those capabilities. It does not judge LoRA quality. Across five training runs (four seeds), the changes that held every time were two layer-0 heads becoming necessary for facts (L0H1, L0H7) and L0H3 mattering much more for sums.
 
 ### Real pretrained GPT-2 (124M, 12 layers × 12 heads)
 
