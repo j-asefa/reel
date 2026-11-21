@@ -63,6 +63,8 @@ def main(argv=None):
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--threads", type=int, default=1, help="torch CPU threads (1 is fastest for this tiny model)")
     ap.add_argument("--no-record", action="store_true", help="train without the recorder (for timing)")
+    ap.add_argument("--tracker", action="append", default=[], choices=["tensorboard", "trackio", "wandb"],
+                    help="also send circuitreel metrics to a tracker (repeatable); wandb honours WANDB_MODE")
     args = ap.parse_args(argv)
     c = CONFIGS[args.config]
     if args.threads:
@@ -85,6 +87,20 @@ def main(argv=None):
     # fixed held-out subset evaluated at every sampled step (the full set is used at the end)
     monitor_set = [ex for n in range(PAIR_RANGE[0], PAIR_RANGE[1] + 1)
                    for ex in [e for e in held_out if len(e[0]) == 2 * n + 1][:200]]
+    sinks, finish = [], []
+    if "tensorboard" in args.tracker:
+        from circuitreel.integrations import TensorBoardSink
+        sinks.append(TensorBoardSink(out / "tensorboard"))
+    if "trackio" in args.tracker:
+        import trackio
+        from circuitreel.integrations import TrackioSink
+        trackio.init(project="circuitreel", name=f"{args.config}-seed{args.seed}", config=c, embed=False)
+        sinks.append(TrackioSink()); finish.append(trackio.finish)
+    if "wandb" in args.tracker:
+        import wandb
+        from circuitreel.integrations import WandbSink
+        wandb.init(project="circuitreel", name=f"{args.config}-seed{args.seed}", config=c, dir=str(out))
+        sinks.append(WandbSink()); finish.append(wandb.finish)
     rec = None
     n_mix = [(PAIR_RANGE[0] + i) for i in range(PAIR_RANGE[1] - PAIR_RANGE[0] + 1)]
     chance = {"uniform_label": 1 / len(task.LABELS),
@@ -103,7 +119,7 @@ def main(argv=None):
                                               f"of the held-out set (200 per pair count)"},
                        # measured inside the recorder's isolated probe (eval, no_grad, forked RNG)
                        eval_fn=lambda m: {"heldout_accuracy": evaluate(m, monitor_set, device)["all"]["accuracy"]},
-                       live_path=out / "run.json", total_steps=c["steps"])
+                       live_path=out / "run.json", total_steps=c["steps"], sinks=sinks)
 
     t0 = time.perf_counter()
     probe_time = 0.0
@@ -146,6 +162,8 @@ def main(argv=None):
         run = rec.export(out / "run.json", dashboard=out / "dashboard.html", html=out / "replay.html", metrics=metrics)
         print(f"recorded {len(run['steps'])} steps x {len(run['prompts'])} prompts x "
               f"{len(run['probe']['heads'])} heads -> {out/'dashboard.html'} (+ replay.html)")
+    for f in finish:
+        f()
     return model, metrics
 
 

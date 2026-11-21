@@ -12,6 +12,12 @@ dependencies = ["torch>=2.0"]
 
 [project.optional-dependencies]
 test = ["pytest", "playwright"]
+wandb = ["wandb"]
+trackio = ["trackio"]
+tensorboard = ["tensorboard"]
+hf = ["transformers", "accelerate"]
+lightning = ["lightning"]
+integrations = ["wandb", "trackio", "tensorboard", "transformers", "accelerate", "lightning"]
 
 [project.scripts]
 circuitreel = "circuitreel.cli:main"

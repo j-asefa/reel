@@ -20,7 +20,9 @@ from .tap import AttentionTap, _ProbeState, find_taps
 
 def _default_forward(model, ids):
     out = model(ids)
-    if isinstance(out, (tuple, list)):
+    if isinstance(out, dict):
+        out = out["logits"]
+    elif isinstance(out, (tuple, list)):
         out = out[0]
     if hasattr(out, "logits"):
         out = out.logits
@@ -51,6 +53,9 @@ class Recorder:
     live_path : if set, the run record is rewritten atomically after probes (at most
         once per ``live_every_s`` seconds) so ``circuitreel serve`` can follow training.
     total_steps : optional planned number of optimiser steps (shown as progress).
+    sinks : objects receiving a flat metric summary at every sampled step
+        (``on_probe(step, metrics)``) and the written files at export
+        (``on_export(run, files)``), e.g. ``circuitreel.integrations.WandbSink``.
     """
 
     def __init__(self, model: nn.Module, prompts: Sequence[Sequence[int]],
@@ -60,7 +65,8 @@ class Recorder:
                  forward_fn: Callable = _default_forward, extra_steps: Iterable[int] = (),
                  capture_initial: bool = True, check_reconstruction: bool = True,
                  eval_fn: Optional[Callable] = None, live_path=None,
-                 total_steps: Optional[int] = None, live_every_s: float = 1.0):
+                 total_steps: Optional[int] = None, live_every_s: float = 1.0,
+                 sinks: Sequence = ()):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if every < 1:
@@ -90,6 +96,7 @@ class Recorder:
         self.total_steps = int(total_steps) if total_steps else None
         self.live_every_s = float(live_every_s)
         self._last_live = 0.0
+        self.sinks = list(sinks)
         self._created = _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")
         self.run_info.setdefault("id", uuid.uuid4().hex[:12])
         # group equal-length prompts -> no padding needed; final real query = T-1
@@ -102,6 +109,7 @@ class Recorder:
         if capture_initial:
             self.probe(0)
             self._write_live()
+            self._notify(0)
 
     # ------------------------------------------------------------------ public
     def after_step(self, step: int, loss=None) -> bool:
@@ -114,10 +122,30 @@ class Recorder:
             return False
         self.probe(step)
         if loss is not None:
-            self.train_loss[step] = _sig(float(loss.detach().item() if torch.is_tensor(loss) else loss))
-            self.scalars.setdefault(step, {})["train_loss"] = self.train_loss[step]
+            self.record_loss(step, loss)
         self._write_live()
+        self._notify(step)
         return True
+
+    def record_loss(self, step: int, loss) -> None:
+        """Attach a training loss to an already-probed step (e.g. when a trainer
+        reports the loss after the step hook). Ignored for unprobed steps."""
+        if int(step) not in self.observations or loss is None:
+            return
+        v = _sig(float(loss.detach().item() if torch.is_tensor(loss) else loss))
+        self.train_loss[int(step)] = v
+        self.scalars.setdefault(int(step), {})["train_loss"] = v
+
+    def summary(self, step: int) -> dict:
+        """Flat per-step metrics for trackers: the same quantities the dashboard plots."""
+        return summarize(self.observations[step], self.prompts, self.targets, self.heads,
+                         {k: v for k, v in self.scalars.get(step, {}).items() if k != "train_loss"})
+
+    def _notify(self, step: int) -> None:
+        if self.sinks:
+            m = self.summary(step)
+            for sink in self.sinks:
+                sink.on_probe(step, m)
 
     def export(self, json_path, html: Optional[str] = None, metrics: Optional[dict] = None,
                dashboard: Optional[str] = None) -> dict:
@@ -129,10 +157,13 @@ class Recorder:
         if self.live_path and self.live_path.resolve() != Path(json_path).resolve():
             _atomic_write(self.live_path, json.dumps(run, separators=(",", ":")))
         from .export import write_dashboard, write_html
+        files = {"run_json": Path(json_path)}
         if dashboard:
-            write_dashboard(run, dashboard)
+            files["dashboard"] = write_dashboard(run, dashboard)
         if html:
-            write_html(run, html)
+            files["replay"] = write_html(run, html)
+        for sink in self.sinks:
+            sink.on_export(run, files)
         return run
 
     def _write_live(self) -> None:
@@ -262,6 +293,37 @@ class Recorder:
                        "updated_utc": _dt.datetime.now(_dt.timezone.utc).isoformat(timespec="seconds")},
             "metrics": metrics or {},
         }
+
+
+def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] = None) -> dict:
+    """Reduce one probed step to flat scalars (None = not observable).
+
+    mean_p_target       mean baseline P(target) over probe prompts
+    probes_correct      fraction of probe prompts whose baseline top-1 is the target
+    ablation_delta/<H>  mean over prompts of P(target | head H zeroed) - P(target)
+    answer_attention/<H> mean attention mass from the final query onto earlier
+                        positions holding the target token (prompts without one skipped)
+    plus any eval_fn scalars, unchanged.
+    """
+    def mean(xs):
+        xs = [x for x in xs if x is not None]
+        return sum(xs) / len(xs) if xs else None
+
+    base = [o["baseline"]["p_target"] for o in per_prompt]
+    out = {"mean_p_target": mean(base),
+           "probes_correct": mean([float(o["baseline"]["top_id"] == t) for o, t in zip(per_prompt, targets)])}
+    for l, h in heads:
+        hid = fmt.head_id(l, h)
+        out[f"ablation_delta/{hid}"] = mean([None if o["ablated"].get(hid) is None else o["ablated"][hid] - b
+                                             for o, b in zip(per_prompt, base)])
+        masses = []
+        for o, p, t in zip(per_prompt, prompts, targets):
+            pos = [i for i, tok in enumerate(p[:-1]) if tok == t]
+            w = (o["attention"].get(hid) or {}).get("weights")
+            masses.append(sum(w[i] for i in pos) if pos and w else None)
+        out[f"answer_attention/{hid}"] = mean(masses)
+    out.update(extra or {})
+    return out
 
 
 def _atomic_write(path: Path, text: str) -> None:

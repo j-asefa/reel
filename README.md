@@ -111,6 +111,67 @@ There are three optional extras:
 
 **Why not `torch-module-monitor`?** I read `tml-tuebingen/torch-module-monitor`. Its `monitor_scaled_dot_product_attention` sees Q/K/V and per-head outputs, but its storage `flatten()`s each logged tensor and aggregates with a mean. That throws away exactly the token-level structure this tool needs. It also has no intervention mechanism, and it applies attention dropout with `train=True` when it recomputes weights. A 30-line explicit tap that both captures and ablates at one known site turned out to be simpler and easier to check.
 
+## Integrations
+
+These are optional extras. The core package stays torch-only, and each library is imported only when you use it.
+
+```bash
+pip install -e '.[integrations]'      # or one of: [wandb] [trackio] [tensorboard] [hf] [lightning]
+```
+
+### Experiment trackers: send the causal panel to the tracker you already use
+
+```python
+from circuitreel.integrations import WandbSink, TrackioSink, TensorBoardSink
+
+wandb.init(project="my-project")                       # or trackio.init(...), or a SummaryWriter
+rec = Recorder(model, prompts, targets, every=10, sinks=[WandbSink()])   # TrackioSink(), TensorBoardSink("runs/tb")
+```
+
+At every sampled step a sink receives the same quantities the dashboard plots, under the `circuitreel/` prefix:
+
+| metric | meaning |
+|---|---|
+| `circuitreel/mean_p_target` | mean baseline P(expected token) over the probe prompts |
+| `circuitreel/probes_correct` | fraction of probe prompts whose baseline top-1 is the expected token |
+| `circuitreel/ablation_delta/L1H3` | mean measured Δ P(target) when that head alone is zeroed before W<sub>O</sub> |
+| `circuitreel/answer_attention/L1H3` | mean attention mass from the final query onto earlier copies of the target token (correlational) |
+| `circuitreel/<name>` | anything your `eval_fn` returns, e.g. `heldout_accuracy` |
+
+What each sink does at export:
+
+| sink | per-step metrics | at export |
+|---|---|---|
+| `WandbSink` | own x-axis `circuitreel/step`, so it never clashes with your `wandb.log` step | dashboard logged as `wandb.Html`; `run.json` and the HTML files saved as one `circuitreel-run` artifact |
+| `TrackioSink` | `trackio.log(..., step=step)` | dashboard as `trackio.Html`; files as an artifact |
+| `TensorBoardSink` | `add_scalar` per metric | file paths as a text summary (TensorBoard cannot embed HTML) |
+
+Trackers only store and plot these numbers. The measurement, with its isolation guarantee, stays in the recorder. The demo can send to any of them:
+
+```bash
+python examples/assoc_recall/train.py --config demo --tracker tensorboard --tracker trackio   # or --tracker wandb
+trackio show --project circuitreel
+```
+
+### Trainer callbacks: one argument instead of editing the loop
+
+```python
+from circuitreel.integrations.hf import HFCircuitreelCallback
+Trainer(model=model, args=args, train_dataset=ds,
+        callbacks=[HFCircuitreelCallback(prompts, targets, every=10, out_dir="runs/x")]).train()
+
+from circuitreel.integrations.lightning import LightningCircuitreelCallback
+L.Trainer(max_steps=..., callbacks=[LightningCircuitreelCallback(prompts, targets, every=10, out_dir="runs/x")]).fit(module, loader)
+```
+
+Both write the live `run.json` (so `circuitreel serve runs/x` works during training), plus `dashboard.html` and `replay.html` at the end. Steps are optimiser steps: `state.global_step` and `trainer.global_step`, so gradient accumulation is respected.
+
+* **Hugging Face:** the Trainer logs the loss *after* `on_step_end`, so the callback attaches it then, via `Recorder.record_loss`. The loss is attached only when a logging step lands on a sampled step.
+* **Lightning:** the recorder probes the LightningModule by default; pass `model=lambda m: m.net` to probe a submodule.
+* **The model still needs `AttentionTap` capture points.** The callbacks replace only the three calls around the optimiser step; they do not make arbitrary Hugging Face architectures work.
+
+Tested against the real libraries: wandb 0.31.2 (offline), trackio 0.45.1, tensorboard 2.21.0, transformers 5.23.0 with accelerate 1.16.0, and lightning 2.6.6. The tracker tests check that the logged values equal an independent recomputation from the exported record. The trainer tests train twice, with and without the callback, and require **bit-identical weights**. Lightning is tested with and without gradient accumulation.
+
 ## The demo: associative recall
 
 Each sequence is `k1 v1 k2 v2 … kn vn kq` with `n ∈ {2,3,4}`. Keys are distinct letters `A–H`, labels are distinct digits `0–9`, both randomly assigned, and `kq` is one of the keys chosen at random. The model must output the label that followed `kq` earlier. Because pairs and query positions are random, neither memorising `A → 7` nor copying a fixed position works. Loss is computed only on the answer.
@@ -145,7 +206,7 @@ The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned 
 ## Tests
 
 ```bash
-pytest -q                                                    # 24 tests, about 1-2 min on the test VM
+pytest -q                                                    # 31 tests, about 1-2 min on the test VM (integration tests skip if a library is absent)
 CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
 ```
 
@@ -156,6 +217,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_cleanup_on_exception`: a failure injected during an ablation pass. Taps must be disarmed, train mode and RNG restored, and parameters unchanged.
 * `test_tap_fast_path_and_reconstruction_guard`: a deliberately wrong `scale` is caught.
 * `test_format.py`: the validator rejects 10 kinds of malformed record; `null` ≠ 0; the HTML is self-contained and safe against `</script>` in token strings.
+* `test_integrations.py`: tracker sinks against real W&B (offline), Trackio and TensorBoard, and the HF Trainer and Lightning callbacks with bit-identical weights.
 * `test_dashboard_browser.py`: the static dashboard has **zero** input elements, its KPIs, per-prompt probabilities and heatmap cells match the record, and it makes no network requests. A live test serves a run over HTTP while the recorder advances it, and checks that the open page follows it from "step 0 of 4" to "finished" without a reload.
 * `test_viewer_browser.py`: headless Chromium opens the replay via `file://`. It scrubs, switches prompt and head, toggles ablation, presses the keyboard, clicks the chart and reloads, and compares every displayed number with the record. It also asserts there are no console errors and no non-`file://` requests.
 
@@ -163,6 +225,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 
 ```
 src/circuitreel/   tap.py (model-side), recorder.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
+                   integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py)
 examples/          assoc_recall/{task,model,train}.py, minimal_integration.py
 tests/             tiny_model.py (independent model) + tests
 replays/           assoc_recall_demo.html (+ .run.json, training log)
