@@ -112,7 +112,7 @@ There are three optional extras:
 
 **Grouped-query attention.** Pass `k` and `v` with their own `n_kv_heads` heads, as the model computed them. The number of query heads must be a multiple of `n_kv_heads`. Query head `h` reads key/value head `h // (n_heads // n_kv_heads)`, the convention of `scaled_dot_product_attention(enable_gqa=True)`, flash-attention and HF `repeat_kv`. Captures and ablations are per query head. A model that groups heads differently fails the `row @ v` check instead of being recorded wrongly. `tests/test_gqa.py` covers a nanochat-style attention (rotary, QK-norm, SDPA with `enable_gqa`) with 1, 2 and 4 key/value heads.
 
-**Scope (MVP).** Eager-mode, decoder-only, causal multi-head self-attention. Tested on CPU. CUDA uses the same operations and forks the CUDA RNG, but **it has not been tested here** because no GPU was available. Not supported: padded probe batches (prompts are grouped by length instead), extra attention masks or biases (ALiBi, sliding windows), attention dropout during probing (probing runs in eval mode), distributed training, and arbitrary Hugging Face models without adding a tap.
+**Scope (MVP).** Eager-mode, decoder-only, causal multi-head self-attention. Tested on CPU. CUDA uses the same operations and forks the CUDA RNG, but **it has not been tested here** because no GPU was available. Not supported: padded probe batches (prompts are grouped by length instead), extra attention masks or biases (ALiBi; sliding windows only through `window=` on the tap, as the nanochat adapter does), attention dropout during probing (probing runs in eval mode), distributed training, and arbitrary Hugging Face models without adding a tap.
 
 **Why not `torch-module-monitor`?** I read `tml-tuebingen/torch-module-monitor`. Its `monitor_scaled_dot_product_attention` sees Q/K/V and per-head outputs, but its storage `flatten()`s each logged tensor and aggregates with a mean. That throws away exactly the token-level structure this tool needs. It also has no intervention mechanism, and it applies attention dropout with `train=True` when it recomputes weights. A 30-line explicit tap that both captures and ablates at one known site turned out to be simpler and easier to check.
 
@@ -245,6 +245,29 @@ Tests (`tests/test_nanogpt.py`) run against an **unmodified copy of upstream `mo
 
 At step 1500 of the std-0.1 run, in logit margin (baseline +9.56), the top-2 answer-attending heads cost −2.92 together against −2.26 summed, with a layer-matched control at −2.53. Here the group is **not** distinguishable from the control: in this nanoGPT model the work is spread more evenly across layer 1.
 
+### nanochat: `gpt.py` unmodified, grouped-query and sliding-window attention
+
+```python
+from nanochat.gpt import GPT, GPTConfig
+from circuitreel.integrations.nanochat import attach
+model = GPT(config); model.init_weights()          # or a loaded checkpoint
+adapter = attach(model)
+rec = Recorder(model, prompts, targets, every=100, taps=adapter.taps)   # the uncompiled model
+```
+
+nanochat's attention applies rotary embeddings, QK-norm and value embeddings inside `forward`, so hooks on its projections can't see the q/k the scores really use. `attach` therefore wraps `flash_attn.flash_attn_func`, the one call that receives them, on the namespace `gpt.py` imported. That works for both FA3 and the SDPA fallback. A forward pre-hook on each attention module says which layer is running. Only while a probe is running, the wrapper passes the output, the exact q/k/v (`n_kv_head` grouped heads, unrepeated), the `1/sqrt(head_dim)` scale and the layer's sliding window (`window_pattern`, e.g. `"SSSL"`) to an `AttentionTap`. Captures and ablations are per query head, at the input of `c_proj`.
+
+A probe that runs with a KV cache, or a layer that reaches `c_proj` without calling `flash_attn_func`, raises instead of recording nothing. Pass the uncompiled model (nanochat's `orig_model`) to the `Recorder`; recording under `torch.compile` has not been tested.
+
+Tests (`tests/test_nanochat.py`) run against **unmodified nanochat files**, vendored under `tests/third_party/nanochat/` with their MIT licence:
+* rows match an explicit reference (causal, windowed, query head `h` reading kv head `h // (n_head/n_kv_head)`) for 1, 2 and 4 kv heads, with nanochat's own windows and with a 2-token window that masks most of the prompt; the reference itself reproduces nanochat's attention output;
+* zero and mean ablation of every head, and a group, match independent `c_proj` pre-hooks;
+* logits are bit-identical with the adapter attached but idle, and `detach()` restores `flash_attn_func`;
+* AdamW training is bit-identical with and without recording;
+* an adapter that ignored the window would be refused by the tap's `row @ v` check (checked by breaking it on purpose), as are KV-cache probes and layers that bypass `flash_attn_func`.
+
+All on CPU in float32. nanochat on CUDA runs bf16, where the tap's `row @ v` tolerance (1e-4) is too tight; that is not handled yet.
+
 ### Real pretrained GPT-2 (124M, 12 layers × 12 heads)
 
 ```bash
@@ -349,7 +372,7 @@ The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned 
 ## Tests
 
 ```bash
-pytest -q                                                    # 73 tests, about 21 min on cpu-test-vm (scripts/remote-test.sh), 11 min of it in the 2 tests of test_pretrained_gpt2.py (integration tests skip if a library is absent)
+pytest -q                                                    # 85 tests, about 22 min on cpu-test-vm (scripts/remote-test.sh), 11 min of it in the 2 tests of test_pretrained_gpt2.py (integration tests skip if a library is absent)
 CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
 ```
 
@@ -363,6 +386,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_pretrained_gpt2.py`: real GPT-2 weights, covering all 144 rows against HF, ablations against an independent hook, and the published induction heads recovered. Skipped if the weights are not cached.
 * `test_nanogpt.py`: the nanoGPT adapter against an unmodified upstream `model.py`, on both attention paths, plus bit-identical training.
 * `test_gqa.py`: grouped-query attention through a hand-placed tap (nanochat-style: rotary, QK-norm, SDPA `enable_gqa`) with 1, 2 and 4 kv heads: rows against loop-based references, per-query-head effects, and refusal of any other head grouping.
+* `test_nanochat.py`: the nanochat adapter against unmodified upstream files: rows with nanochat's and with short sliding windows, ablations, bit-identical training, and refusal of KV-cache probes and of layers that bypass `flash_attn_func`.
 * `test_transformer_lens.py`: the TransformerLens 4 adapter against TL's own `hook_pattern`, `run_with_hooks` and `run_with_cache`, plus bit-identical training.
 * `test_hf_adapter.py`: the stock-model adapter on GPT-2 and Llama (sdpa and eager bases): transparency, rows against HF `output_attentions`, ablations against an independent pre-hook, bit-identical training, and refusal on a sliding window.
 * `test_integrations.py`: tracker sinks against real W&B (offline), Trackio and TensorBoard, and the HF Trainer and Lightning callbacks with bit-identical weights.
@@ -373,7 +397,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 
 ```
 src/circuitreel/   tap.py (model-side), recorder.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
-                   integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py; nanogpt.py)
+                   integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py; nanogpt.py; nanochat.py)
 examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py, nanogpt_recall.py
 tests/             tiny_model.py (independent model) + tests
 replays/           assoc_recall_demo.html (+ .run.json, training log)

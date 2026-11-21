@@ -51,11 +51,15 @@ def expand_kv(t: torch.Tensor, n_heads: int) -> torch.Tensor:
 
 
 def attention_row(q: torch.Tensor, k: torch.Tensor, query_pos: int,
-                  scale: Optional[float] = None, causal: bool = True) -> torch.Tensor:
+                  scale: Optional[float] = None, causal: bool = True,
+                  window: Optional[int] = None) -> torch.Tensor:
     """Attention probabilities of query ``query_pos`` over keys.
 
     q: (B, H, T, Dh); k: (B, H, T, Dh) or (B, H_kv, T, Dh) for grouped-query attention.
-    Returns (B, H, T) with zeros at causally masked keys (positions > query_pos).
+    ``window``: sliding-window attention in the flash-attention convention: the query sees
+    keys ``j`` with ``query_pos - j <= window`` (window + 1 keys including itself). None or
+    a negative value means no window.
+    Returns (B, H, T) with zeros at masked keys (future, and outside the window).
     Computed in float32 for stability.
     """
     k = expand_kv(k, q.shape[1])
@@ -67,6 +71,9 @@ def attention_row(q: torch.Tensor, k: torch.Tensor, query_pos: int,
     if causal:
         future = torch.arange(T, device=k.device) > query_pos
         scores = scores.masked_fill(future, float("-inf"))
+    if window is not None and window >= 0:
+        stale = torch.arange(T, device=k.device) < query_pos - window
+        scores = scores.masked_fill(stale, float("-inf"))
     return torch.softmax(scores, dim=-1)
 
 
@@ -102,7 +109,7 @@ class AttentionTap(nn.Module):
 
     def forward(self, head_out: torch.Tensor, q: torch.Tensor, k: torch.Tensor,
                 v: Optional[torch.Tensor] = None, *, scale: Optional[float] = None,
-                is_causal: bool = True) -> torch.Tensor:
+                is_causal: bool = True, window: Optional[int] = None) -> torch.Tensor:
         probe = self._probe
         if probe is None:                       # ordinary training / inference path
             return head_out
@@ -114,7 +121,7 @@ class AttentionTap(nn.Module):
             if q.shape[1] != self.n_heads:
                 raise ValueError(f"AttentionTap(layer={self.layer}) expects q shaped "
                                  f"(B, {self.n_heads}, T, Dh); got {tuple(q.shape)}")
-            row = attention_row(q, k, t, scale=scale, causal=is_causal)   # (B, H, T)
+            row = attention_row(q, k, t, scale=scale, causal=is_causal, window=window)   # (B, H, T)
             if v is not None:
                 recon = torch.einsum("bhk,bhkd->bhd", row, expand_kv(v, self.n_heads).float())
                 err = (recon - head_out[:, :, t].float()).abs().max().item()
@@ -122,7 +129,7 @@ class AttentionTap(nn.Module):
                     raise RuntimeError(
                         f"AttentionTap(layer={self.layer}): reconstructed attention row does not "
                         f"reproduce the model's head output (max err {err:.2e}). Pass the same q, k, "
-                        f"v, scale and causal flag the attention actually used.")
+                        f"v, scale, causal flag and window the attention actually used.")
             for h in probe.capture_heads:
                 probe.captured[h] = row[:, h].detach().cpu()
         if probe.collect:
