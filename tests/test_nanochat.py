@@ -7,6 +7,7 @@ value embeddings). Attention is recomputed from them with explicit loops: causal
 sliding window, query head h reading kv head h // (n_head // n_kv_head). Ablations are
 pre-hooks on ``c_proj`` that overwrite one query head's slice."""
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -14,6 +15,9 @@ import pytest
 import torch
 
 sys.path.insert(0, str(Path(__file__).parent / "third_party/nanochat"))
+# nanochat picks its compute dtype at import (bf16 whenever CUDA is present); these
+# references are float32. bf16 nanochat is measured by scripts/calibrate_lowp_tolerance.py.
+os.environ.setdefault("NANOCHAT_DTYPE", "float32")
 pytest.importorskip("filelock")
 from nanochat import gpt as nc_gpt                     # noqa: E402
 from nanochat.gpt import GPT, GPTConfig                 # noqa: E402

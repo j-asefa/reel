@@ -18,7 +18,9 @@ During a probe pass the tap:
   head from the exact ``q``, ``k`` and ``scale`` that the model used, with the
   causal mask applied (keys ``0..t`` are eligible for query ``t``);
 * optionally checks that ``row @ v`` reproduces the model's own head output at
-  that position (guards against passing the wrong ``scale`` / mask / tensors);
+  that position (guards against passing the wrong ``scale`` / mask / tensors). In
+  float32 the tolerance is ``check_tol`` (1e-4); for bfloat16 / float16 inputs it grows
+  by the kernel's rounding error, see ``reconstruction_tolerance``;
 * during an intervention pass, returns ``y`` with one head's output set to zero
   at every position, so the output projection sees nothing from that head.
 
@@ -62,6 +64,11 @@ def attention_row(q: torch.Tensor, k: torch.Tensor, query_pos: int,
     Returns (B, H, T) with zeros at masked keys (future, and outside the window).
     Computed in float32 for stability.
     """
+    return torch.softmax(_masked_scores(q, k, query_pos, scale, causal, window), dim=-1)
+
+
+def _masked_scores(q, k, query_pos, scale, causal, window):
+    """float32 scores (B, H, T) of query ``query_pos``; masked keys are -inf."""
     k = expand_kv(k, q.shape[1])
     T = k.shape[-2]
     if scale is None:
@@ -74,7 +81,36 @@ def attention_row(q: torch.Tensor, k: torch.Tensor, query_pos: int,
     if window is not None and window >= 0:
         stale = torch.arange(T, device=k.device) < query_pos - window
         scores = scores.masked_fill(stale, float("-inf"))
-    return torch.softmax(scores, dim=-1)
+    return scores
+
+
+_F32_UNIT = torch.finfo(torch.float32).eps / 2
+
+
+def _unit_roundoff(*tensors) -> float:
+    """Largest unit roundoff among the floating-point inputs (2**-8 for bfloat16)."""
+    return max(torch.finfo(t.dtype).eps / 2 for t in tensors if t is not None and t.is_floating_point())
+
+
+def reconstruction_tolerance(scores: torch.Tensor, v: torch.Tensor, u: float, atol: float) -> torch.Tensor:
+    """Per-(batch, head) bound on |row @ v - head_out| for a correct reconstruction.
+
+    float32 or wider: ``atol`` alone (the reconstruction is exact up to accumulation order).
+    Lower precision with unit roundoff ``u``: the attention kernel rounds its scores, its
+    probabilities before ``P @ V`` and its output, so a correct head output can differ from
+    the float32 reconstruction by about ``u * max|v| * (4 + 2 * max|score|)``: one
+    ``u * max|v|`` each for output rounding, probability rounding and the low-precision
+    softmax (doubled), plus a score error of ``u * |score|`` moving at most ``2 * max|v|``.
+    ``scores``: (B, H, T) with -inf at masked keys; ``v``: (B, H, T, Dh) expanded.
+    """
+    B, H = scores.shape[:2]
+    base = torch.full((B, H), float(atol), device=scores.device)
+    if u <= _F32_UNIT:
+        return base
+    live = torch.isfinite(scores)                                       # (B, H, T)
+    smax = scores.abs().masked_fill(~live, 0).amax(dim=-1)              # (B, H)
+    vmax = (v.float().abs().amax(dim=-1) * live).amax(dim=-1)           # (B, H)
+    return base + u * vmax * (4 + 2 * smax)
 
 
 class _ProbeState:
@@ -121,14 +157,20 @@ class AttentionTap(nn.Module):
             if q.shape[1] != self.n_heads:
                 raise ValueError(f"AttentionTap(layer={self.layer}) expects q shaped "
                                  f"(B, {self.n_heads}, T, Dh); got {tuple(q.shape)}")
-            row = attention_row(q, k, t, scale=scale, causal=is_causal, window=window)   # (B, H, T)
+            scores = _masked_scores(q, k, t, scale, is_causal, window)       # (B, H, T)
+            row = torch.softmax(scores, dim=-1)
             if v is not None:
-                recon = torch.einsum("bhk,bhkd->bhd", row, expand_kv(v, self.n_heads).float())
-                err = (recon - head_out[:, :, t].float()).abs().max().item()
-                if err > probe.check_tol:
+                ve = expand_kv(v, self.n_heads)
+                recon = torch.einsum("bhk,bhkd->bhd", row, ve.float())
+                err = (recon - head_out[:, :, t].float()).abs().amax(dim=-1)   # (B, H)
+                tol = reconstruction_tolerance(scores, ve, _unit_roundoff(head_out, q, k, v),
+                                               probe.check_tol)
+                if bool((err > tol).any()):
+                    b, h = divmod(int((err / tol).argmax()), err.shape[1])
                     raise RuntimeError(
                         f"AttentionTap(layer={self.layer}): reconstructed attention row does not "
-                        f"reproduce the model's head output (max err {err:.2e}). Pass the same q, k, "
+                        f"reproduce the model's head output (head {h}: max err {err[b, h]:.2e} > "
+                        f"tolerance {tol[b, h]:.2e} for {head_out.dtype}). Pass the same q, k, "
                         f"v, scale, causal flag and window the attention actually used.")
             for h in probe.capture_heads:
                 probe.captured[h] = row[:, h].detach().cpu()

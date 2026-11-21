@@ -110,9 +110,28 @@ There are three optional extras:
 
 **How attention is obtained.** The row is *reconstructed* from the exact `q`, `k` and `scale` the model passed to the tap: `softmax(q_t·k_j·scale)` over `j ≤ t`. This lets models that use fused `scaled_dot_product_attention` keep doing so; no dense attention matrix is ever built on training batches. When the tap is not armed it costs one attribute check. If you pass `v`, the tap checks that `row @ v` reproduces the model's real head output and raises if it doesn't. A wrong `scale`, a different mask or the wrong tensors therefore fail loudly instead of silently producing a plausible picture.
 
+**bfloat16 and float16.** In float32 the check's tolerance is 1e-4. A low-precision kernel rounds its scores, its probabilities before `P @ V` and its output, so a correct bf16 head output differs from the float32 reconstruction by more than that. Qwen3-0.6B in bf16 differs by up to 2.15e-3, so the fixed tolerance refused every bf16 model. For bf16/fp16 inputs the tolerance per head is `1e-4 + u·max|v|·(4 + 2·max|score|)`, where `u` is the unit roundoff (2⁻⁸ for bf16, 2⁻¹¹ for fp16). That is the size of those rounding errors, not a tuned constant. Measured with [`scripts/calibrate_lowp_tolerance.py`](scripts/calibrate_lowp_tolerance.py) on CPU (cpu-test-vm), as the worst err/tolerance over every head of 3 prompts:
+
+| model | correct, bf16 / fp16 (sdpa and eager) | scale ×0.9 | scale ×1.1 | scale ×0.97 |
+|---|---|---|---|---|
+| GPT-2 124M | 0.054–0.085 | 1.47, raises | 1.31, raises | 0.41, not caught |
+| SmolLM2-135M (Llama, GQA) | 0.052–0.085 | 2.11, raises | 1.80, raises | 0.60, not caught |
+| Qwen3-0.6B (bf16 only) | 0.036 | | | |
+
+On CUDA (one H100, torch 2.15, every SDPA backend forced in turn: flash, memory-efficient, cuDNN, math; plus eager):
+
+| model | correct bf16 | correct fp16 | correct fp32 (tolerance 1e-4) | bf16 scale ×0.9 | bf16 scale ×1.1 |
+|---|---|---|---|---|---|
+| GPT-2 124M | 0.061–0.086 | 0.051–0.065 | 0.017–0.030 | 1.47–1.49, raises | 1.29–1.31, raises |
+| SmolLM2-135M | 0.051–0.090 | 0.048–0.087 | 0.039–0.079 | 2.07–2.12, raises | 1.79–1.82, raises |
+| Qwen3-0.6B | 0.032–0.144 | 0.026–0.254 | 0.35–0.43 | 1.09–1.13, raises | 0.81–0.83, **not caught** |
+| nanochat (vendored, SDPA fallback, 4 layers, GQA 8/2) | 0.019–0.050 | | | 1.07–1.37, raises | 0.99–1.21 |
+
+A dropped sliding window on nanochat gives 10.0, so it raises clearly. Correct runs stay at least 4× under the limit in every case measured. The check is weakest on Qwen3, whose QK-norm keeps scores small. There a 10% scale error is borderline: ×0.9 raises, ×1.1 does not. float32 Qwen3 on CUDA uses 43% of the fixed 1e-4 tolerance. FA3 was not measured: with the current `kernels` package (0.18), nanochat's FA3 loader fails and nanochat falls back to SDPA without saying so.
+
 **Grouped-query attention.** Pass `k` and `v` with their own `n_kv_heads` heads, as the model computed them. The number of query heads must be a multiple of `n_kv_heads`. Query head `h` reads key/value head `h // (n_heads // n_kv_heads)`, the convention of `scaled_dot_product_attention(enable_gqa=True)`, flash-attention and HF `repeat_kv`. Captures and ablations are per query head. A model that groups heads differently fails the `row @ v` check instead of being recorded wrongly. `tests/test_gqa.py` covers a nanochat-style attention (rotary, QK-norm, SDPA with `enable_gqa`) with 1, 2 and 4 key/value heads.
 
-**Scope (MVP).** Eager-mode, decoder-only, causal multi-head self-attention. Tested on CPU. CUDA uses the same operations and forks the CUDA RNG, but **it has not been tested here** because no GPU was available. Not supported: padded probe batches (prompts are grouped by length instead), extra attention masks or biases (ALiBi; sliding windows only through `window=` on the tap, as the nanochat adapter does), attention dropout during probing (probing runs in eval mode), distributed training, and arbitrary Hugging Face models without adding a tap.
+**Scope (MVP).** Eager-mode, decoder-only, causal multi-head self-attention. Developed and tested on CPU. On CUDA (one H100), the full test suite passes in an environment where CUDA is available, so the HF Trainer and Lightning tests train on the GPU, and the row check was measured on every SDPA backend (see bfloat16 and float16 above). The suite's own models still run on CPU, so bit-identical training under probing has not been checked on CUDA by these tests. Not supported: padded probe batches (prompts are grouped by length instead), extra attention masks or biases (ALiBi; sliding windows only through `window=` on the tap, as the nanochat adapter does), attention dropout during probing (probing runs in eval mode), distributed training, and arbitrary Hugging Face models without adding a tap.
 
 **Why not `torch-module-monitor`?** I read `tml-tuebingen/torch-module-monitor`. Its `monitor_scaled_dot_product_attention` sees Q/K/V and per-head outputs, but its storage `flatten()`s each logged tensor and aggregates with a mean. That throws away exactly the token-level structure this tool needs. It also has no intervention mechanism, and it applies attention dropout with `train=True` when it recomputes weights. A 30-line explicit tap that both captures and ablates at one known site turned out to be simpler and easier to check.
 
@@ -266,7 +285,7 @@ Tests (`tests/test_nanochat.py`) run against **unmodified nanochat files**, vend
 * AdamW training is bit-identical with and without recording;
 * an adapter that ignored the window would be refused by the tap's `row @ v` check (checked by breaking it on purpose), as are KV-cache probes and layers that bypass `flash_attn_func`.
 
-All on CPU in float32. nanochat on CUDA runs bf16, where the tap's `row @ v` tolerance (1e-4) is too tight; that is not handled yet.
+The tests run on CPU in float32 (they pin `NANOCHAT_DTYPE=float32`, since nanochat picks bf16 whenever CUDA is present). bf16 nanochat on an H100 is measured in the low-precision table above, through nanochat's SDPA fallback. Its FA3 path has not been run.
 
 ### Real pretrained GPT-2 (124M, 12 layers × 12 heads)
 
@@ -372,7 +391,7 @@ The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned 
 ## Tests
 
 ```bash
-pytest -q                                                    # 85 tests, about 22 min on cpu-test-vm (scripts/remote-test.sh), 11 min of it in the 2 tests of test_pretrained_gpt2.py (integration tests skip if a library is absent)
+pytest -q                                                    # 97 tests: about 22 min on cpu-test-vm (scripts/remote-test.sh), 11 min of that in test_pretrained_gpt2.py; 81 s on a Hyperbolic H100 VM (scripts/gpu-run.sh). Integration tests skip if a library is absent
 CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
 ```
 
@@ -386,6 +405,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_pretrained_gpt2.py`: real GPT-2 weights, covering all 144 rows against HF, ablations against an independent hook, and the published induction heads recovered. Skipped if the weights are not cached.
 * `test_nanogpt.py`: the nanoGPT adapter against an unmodified upstream `model.py`, on both attention paths, plus bit-identical training.
 * `test_gqa.py`: grouped-query attention through a hand-placed tap (nanochat-style: rotary, QK-norm, SDPA `enable_gqa`) with 1, 2 and 4 kv heads: rows against loop-based references, per-query-head effects, and refusal of any other head grouping.
+* `test_lowp_tolerance.py`: bf16 and fp16 models are recorded (hand-placed tap with a materialised softmax, HF Llama with GQA under sdpa and eager), float32's tolerance is unchanged, and in low precision a wrong scale and a dropped sliding window still raise.
 * `test_nanochat.py`: the nanochat adapter against unmodified upstream files: rows with nanochat's and with short sliding windows, ablations, bit-identical training, and refusal of KV-cache probes and of layers that bypass `flash_attn_func`.
 * `test_transformer_lens.py`: the TransformerLens 4 adapter against TL's own `hook_pattern`, `run_with_hooks` and `run_with_cache`, plus bit-identical training.
 * `test_hf_adapter.py`: the stock-model adapter on GPT-2 and Llama (sdpa and eager bases): transparency, rows against HF `output_attentions`, ablations against an independent pre-hook, bit-identical training, and refusal on a sliding window.
