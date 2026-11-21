@@ -21,6 +21,13 @@ During a probe pass the tap:
   that position (guards against passing the wrong ``scale`` / mask / tensors);
 * during an intervention pass, returns ``y`` with one head's output set to zero
   at every position, so the output projection sees nothing from that head.
+
+Grouped-query (and multi-query) attention: pass ``k`` and ``v`` with their own
+``H_kv`` heads, as the model computed them. ``H`` must be a multiple of ``H_kv``;
+query head ``h`` reads key/value head ``h // (H // H_kv)``, the convention of
+``scaled_dot_product_attention(enable_gqa=True)``, flash-attention and HF
+``repeat_kv``. Captures and ablations are always per *query* head. A model that
+groups heads differently fails the ``row @ v`` check instead of being misrecorded.
 """
 from __future__ import annotations
 
@@ -31,13 +38,27 @@ import torch
 from torch import nn
 
 
+def expand_kv(t: torch.Tensor, n_heads: int) -> torch.Tensor:
+    """Repeat grouped key/value heads (B, H_kv, T, Dh) to (B, n_heads, T, Dh) so that
+    query head ``h`` sees kv head ``h // (n_heads // H_kv)``. No-op when H_kv == n_heads."""
+    n_kv = t.shape[1]
+    if n_kv == n_heads:
+        return t
+    if n_kv == 0 or n_heads % n_kv:
+        raise ValueError(f"{n_heads} query heads cannot share {n_kv} key/value heads: "
+                         f"grouped-query attention needs n_heads to be a multiple of n_kv_heads")
+    return t.repeat_interleave(n_heads // n_kv, dim=1)
+
+
 def attention_row(q: torch.Tensor, k: torch.Tensor, query_pos: int,
                   scale: Optional[float] = None, causal: bool = True) -> torch.Tensor:
     """Attention probabilities of query ``query_pos`` over keys.
 
-    q, k: (B, H, T, Dh). Returns (B, H, T) with zeros at causally masked keys
-    (positions > query_pos). Computed in float32 for stability.
+    q: (B, H, T, Dh); k: (B, H, T, Dh) or (B, H_kv, T, Dh) for grouped-query attention.
+    Returns (B, H, T) with zeros at causally masked keys (positions > query_pos).
+    Computed in float32 for stability.
     """
+    k = expand_kv(k, q.shape[1])
     T = k.shape[-2]
     if scale is None:
         scale = 1.0 / math.sqrt(q.shape[-1])
@@ -90,9 +111,12 @@ class AttentionTap(nn.Module):
                              f"(B, {self.n_heads}, T, Dh); got {tuple(head_out.shape)}")
         t = head_out.shape[2] - 1               # final real query (prompts are length-grouped)
         if probe.capture_heads:
+            if q.shape[1] != self.n_heads:
+                raise ValueError(f"AttentionTap(layer={self.layer}) expects q shaped "
+                                 f"(B, {self.n_heads}, T, Dh); got {tuple(q.shape)}")
             row = attention_row(q, k, t, scale=scale, causal=is_causal)   # (B, H, T)
             if v is not None:
-                recon = torch.einsum("bhk,bhkd->bhd", row, v.float())
+                recon = torch.einsum("bhk,bhkd->bhd", row, expand_kv(v, self.n_heads).float())
                 err = (recon - head_out[:, :, t].float()).abs().max().item()
                 if err > probe.check_tol:
                     raise RuntimeError(

@@ -110,7 +110,9 @@ There are three optional extras:
 
 **How attention is obtained.** The row is *reconstructed* from the exact `q`, `k` and `scale` the model passed to the tap: `softmax(q_t·k_j·scale)` over `j ≤ t`. This lets models that use fused `scaled_dot_product_attention` keep doing so; no dense attention matrix is ever built on training batches. When the tap is not armed it costs one attribute check. If you pass `v`, the tap checks that `row @ v` reproduces the model's real head output and raises if it doesn't. A wrong `scale`, a different mask or the wrong tensors therefore fail loudly instead of silently producing a plausible picture.
 
-**Scope (MVP).** Eager-mode, decoder-only, causal multi-head self-attention. Tested on CPU. CUDA uses the same operations and forks the CUDA RNG, but **it has not been tested here** because no GPU was available. Not supported: padded probe batches (prompts are grouped by length instead), extra attention masks or biases (ALiBi, sliding windows), grouped-query attention, attention dropout during probing (probing runs in eval mode), distributed training, and arbitrary Hugging Face models without adding a tap.
+**Grouped-query attention.** Pass `k` and `v` with their own `n_kv_heads` heads, as the model computed them. The number of query heads must be a multiple of `n_kv_heads`. Query head `h` reads key/value head `h // (n_heads // n_kv_heads)`, the convention of `scaled_dot_product_attention(enable_gqa=True)`, flash-attention and HF `repeat_kv`. Captures and ablations are per query head. A model that groups heads differently fails the `row @ v` check instead of being recorded wrongly. `tests/test_gqa.py` covers a nanochat-style attention (rotary, QK-norm, SDPA with `enable_gqa`) with 1, 2 and 4 key/value heads.
+
+**Scope (MVP).** Eager-mode, decoder-only, causal multi-head self-attention. Tested on CPU. CUDA uses the same operations and forks the CUDA RNG, but **it has not been tested here** because no GPU was available. Not supported: padded probe batches (prompts are grouped by length instead), extra attention masks or biases (ALiBi, sliding windows), attention dropout during probing (probing runs in eval mode), distributed training, and arbitrary Hugging Face models without adding a tap.
 
 **Why not `torch-module-monitor`?** I read `tml-tuebingen/torch-module-monitor`. Its `monitor_scaled_dot_product_attention` sees Q/K/V and per-head outputs, but its storage `flatten()`s each logged tensor and aggregates with a mean. That throws away exactly the token-level structure this tool needs. It also has no intervention mechanism, and it applies attention dropout with `train=True` when it recomputes weights. A 30-line explicit tap that both captures and ablates at one known site turned out to be simpler and easier to check.
 
@@ -165,7 +167,7 @@ adapter = attach(model)                # one AttentionTap per layer; adapter.det
 rec = Recorder(model, prompts, targets, every=10)   # or HFCircuitreelCallback(...)
 ```
 
-transformers v5 routes self-attention through `ALL_ATTENTION_FUNCTIONS`. `attach` registers `circuitreel_<base>`, for example `circuitreel_sdpa`. That wrapper calls the model's original implementation unchanged and builds masks with that implementation's own mask function. **Only while a probe is running** it passes the per-head output (B, H, T, Dh) to a tap, together with the exact q/k/v and `scaling` the model used. Those q/k are taken after rotary embeddings, and k/v are repeated for grouped-query attention. The capture and ablation site is the same as a hand-placed tap: right before `c_proj` or `o_proj`. The taps hold no parameters, so `state_dict()` is unchanged.
+transformers v5 routes self-attention through `ALL_ATTENTION_FUNCTIONS`. `attach` registers `circuitreel_<base>`, for example `circuitreel_sdpa`. That wrapper calls the model's original implementation unchanged and builds masks with that implementation's own mask function. **Only while a probe is running** it passes the per-head output (B, H, T, Dh) to a tap, together with the exact q/k/v and `scaling` the model used. Those q/k are taken after rotary embeddings. Grouped-query k/v are passed unrepeated, and the tap expands them. The capture and ablation site is the same as a hand-placed tap: right before `c_proj` or `o_proj`. The taps hold no parameters, so `state_dict()` is unchanged.
 
 Tested on GPT-2 and Llama (RoPE + GQA), with both the sdpa and eager base implementations:
 * With the adapter attached and nothing probing, logits are **bit-identical**. `detach()` restores the original implementation.
@@ -347,7 +349,7 @@ The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned 
 ## Tests
 
 ```bash
-pytest -q                                                    # 65 tests, about 3 min on cpu-test-vm (scripts/remote-test.sh) (integration tests skip if a library is absent)
+pytest -q                                                    # 73 tests, about 21 min on cpu-test-vm (scripts/remote-test.sh), 11 min of it in the 2 tests of test_pretrained_gpt2.py (integration tests skip if a library is absent)
 CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
 ```
 
@@ -360,6 +362,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_format.py`: the validator rejects 10 kinds of malformed record; `null` ≠ 0; the HTML is self-contained and safe against `</script>` in token strings.
 * `test_pretrained_gpt2.py`: real GPT-2 weights, covering all 144 rows against HF, ablations against an independent hook, and the published induction heads recovered. Skipped if the weights are not cached.
 * `test_nanogpt.py`: the nanoGPT adapter against an unmodified upstream `model.py`, on both attention paths, plus bit-identical training.
+* `test_gqa.py`: grouped-query attention through a hand-placed tap (nanochat-style: rotary, QK-norm, SDPA `enable_gqa`) with 1, 2 and 4 kv heads: rows against loop-based references, per-query-head effects, and refusal of any other head grouping.
 * `test_transformer_lens.py`: the TransformerLens 4 adapter against TL's own `hook_pattern`, `run_with_hooks` and `run_with_cache`, plus bit-identical training.
 * `test_hf_adapter.py`: the stock-model adapter on GPT-2 and Llama (sdpa and eager bases): transparency, rows against HF `output_attentions`, ablations against an independent pre-hook, bit-identical training, and refusal on a sliding window.
 * `test_integrations.py`: tracker sinks against real W&B (offline), Trackio and TensorBoard, and the HF Trainer and Lightning callbacks with bit-identical weights.

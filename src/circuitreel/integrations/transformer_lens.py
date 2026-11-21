@@ -94,9 +94,6 @@ def attach(model) -> Adapter:
             conv = mod.hook_conversion
             zc = conv.convert(z) if conv is not None else z
             q, k, v = (stash.pop(x).transpose(1, 2) for x in ("q", "k", "v"))   # -> (B, H, T, Dh)
-            rep = q.shape[1] // k.shape[1]                      # grouped-query attention
-            if rep > 1:
-                k, v = k.repeat_interleave(rep, dim=1), v.repeat_interleave(rep, dim=1)
             y = tap(zc.transpose(1, 2), q, k, v, scale=scale, is_causal=True).transpose(1, 2)
             return conv.revert(y) if conv is not None else y
 

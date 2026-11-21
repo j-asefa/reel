@@ -8,8 +8,8 @@ its output projection. ``attach`` registers a wrapper implementation named
 
 * calls the model's original implementation (eager, sdpa, ...) unchanged, and
 * only while a Recorder is probing, hands the per-head output plus the exact
-  ``query`` / ``key`` / ``value`` (after rotary embeddings; keys and values
-  repeated for grouped-query attention) and ``scaling`` to an ``AttentionTap``.
+  ``query`` / ``key`` / ``value`` (after rotary embeddings; grouped-query keys and
+  values unrepeated, which the tap expands) and ``scaling`` to an ``AttentionTap``.
 
 So the capture and ablation site is identical to a hand-placed tap: per-head
 outputs immediately before ``c_proj`` / ``o_proj``. One ``AttentionTap`` is added
@@ -60,9 +60,6 @@ def _circuitreel_attention(module, query, key, value, attention_mask, **kwargs):
     tap = getattr(module, "circuitreel_tap", None)
     if tap is None or tap._probe is None:          # ordinary training / inference: untouched
         return out, weights
-    rep = query.shape[1] // key.shape[1]           # grouped-query attention
-    if rep > 1:
-        key, value = key.repeat_interleave(rep, dim=1), value.repeat_interleave(rep, dim=1)
     y = tap(out.transpose(1, 2), query, key, value, scale=kwargs.get("scaling"), is_causal=True)
     return y.transpose(1, 2), weights
 
