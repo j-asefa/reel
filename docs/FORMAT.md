@@ -103,7 +103,8 @@ Optional `probe` fields written by the recorder:
 ```json
 {"step": 150, "prompt": "p0",
  "baseline": {"p_target": 0.581, "logprob": -0.5431, "margin": 0.912, "top_id": 15, "p_top": 0.581},
- "attention": {"L1H3": {"query_position": 4, "weights": [0.05, 0.87, 0.02, 0.04, 0.02]}, ...},
+ "attention": {"L1H3": {"query_position": 4, "weights": [0.05, 0.87, 0.02, 0.04, 0.02],
+                        "max_logit": 6.31, "entropy": 0.412}, ...},
  "effects": {"zero/L1H3": {"logprob": -1.279, "margin": -0.44},
              "mean/answer_top2": {"logprob": -2.01, "margin": -1.3}, ...}}
 ```
@@ -113,6 +114,7 @@ Optional `probe` fields written by the recorder:
 * `noise` (optional, with `null`): `{"margin_repeat", "logprob_repeat", "margin_offset", "logprob_offset"}`. `*_repeat` is the absolute difference between two untouched copies in one forward pass (how repeatable a number is). `*_offset` is the largest absolute difference between an untouched copy and the separate baseline pass (what the pairing removed). Neither measures how far a low-precision model's effects are from the same model in float32.
 * The baseline is stored **once** per (step, prompt). Each intervention's measured value sits next to it, so effect = `effects[id][metric] − baseline[metric]`.
 * `attention[head].weights[j]` is the attention of the final query on key position `j`, for `j = 0..query_position`. Causally masked (future) keys are not stored. The weights sum to 1 (validated to within 1e-3).
+* `attention[head].max_logit` and `attention[head].entropy` (optional; written by recorders since the attention-statistics change) summarise the head over **every** query position of the prompt, not just the final one. `max_logit` is the largest pre-softmax score `q_t · k_j · scale` over all eligible (query, key) pairs, with the same causal mask and sliding window as the row. `entropy` is the mean over query positions `t = 0..query_position` of the entropy of query `t`'s attention row, in nats. Position 0 sees only itself, so it adds 0. Both use the same `q`, `k` and `scale` as the row, but only the final query's row is checked via `row @ v`. `probe.attention_stats_definition` states this in the record.
 * **Missing ≠ zero.** If an observation was not taken, use `null` or leave the key out. A measured `logprob` of `0.0` means P = 1. The viewers show `null` as "not recorded" and break the line there.
 * Floats are rounded to 6 significant digits.
 
@@ -128,6 +130,7 @@ Optional `probe` fields written by the recorder:
 - every effect refers to a listed intervention;
 - probabilities in [0, 1], log-probs ≤ 0 and margins finite (each may be null);
 - each attention row has length `query_position + 1` and sums to 1;
+- `max_logit` is finite and `entropy` lies in [0, log(query_position + 1)] when present;
 - dynamic group members are known heads of a declared dynamic group;
 - scalars are finite numbers or null at recorded steps;
 - `status.state` is `running` or `finished`.

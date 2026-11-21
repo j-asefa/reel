@@ -61,6 +61,7 @@ The dashboard is for watching learning, not exploring it, so it has **no inputs 
 * **Do heads share the work?** Over training, the effect of ablating the top-k answer-attending heads *together* is plotted against the sum of their individual effects and a layer-matched random control. A joint effect far below the sum means the heads back each other up.
 * **Whole-layer ablation over training:** each layer's heads ablated together, on its own colour scale.
 * **Attention on the answer over training:** the same heads × steps layout. Each cell is the attention mass from the final query onto earlier positions that hold the target token. It is labelled as correlational.
+* **Max attention logit and attention entropy over training:** two more heads × steps heatmaps. The first shows each head's largest pre-softmax score `q·k·scale` over every query and key of the probe prompts (the maximum over prompts). Steady growth of this value is a common early sign of attention-logit instability, and fused kernels such as FlashAttention never expose it. The second shows the mean entropy of the head's attention rows over all positions (averaged over prompts); a collapse towards 0 means the head looks at one key almost everywhere. Both come from the same `q`, `k` and scale as the recorded rows, on the probe prompts, not on training batches. Records without them (older runs, the Unsloth adapter) hide the panels.
 * **P(expected token) per probe prompt**, as small multiples.
 * **Attention at the latest step:** for every prompt, a heads × tokens grid with positions shown.
 
@@ -188,6 +189,9 @@ At every sampled step a sink receives the same quantities the dashboard plots, u
 | `circuitreel/probes_correct` | fraction of probe prompts whose baseline top-1 is the expected token |
 | `circuitreel/delta_logprob/<kind>/<target>` | mean measured Δ log P(target) for one intervention. Examples: `delta_logprob/mean/L1H3`, `delta_logprob/zero/layer_L1`, `delta_logprob/mean/answer_top2`, `delta_logprob/mean/random2` |
 | `circuitreel/answer_attention/L1H3` | mean attention mass from the final query onto earlier copies of the target token (correlational) |
+| `circuitreel/max_attention_logit/L1H3` | largest pre-softmax attention logit of the head over all probe prompts and positions (a max, not a mean) |
+| `circuitreel/max_attention_logit` | the largest of those over all recorded heads: one line to alert on |
+| `circuitreel/attention_entropy/L1H3` | mean entropy of the head's attention rows in nats, averaged over probe prompts |
 | `circuitreel/<name>` | anything your `eval_fn` returns, e.g. `heldout_accuracy` |
 
 What each sink does at export:

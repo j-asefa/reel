@@ -203,6 +203,12 @@ def validate_run(run: dict) -> dict:
             for x in w:
                 _prob(x, f"{where} {hid} weight")
             need(abs(sum(w) - 1.0) < 1e-3, f"{where} {hid}: weights sum to {sum(w):.5f}, not 1")
+            if att.get("max_logit") is not None:
+                _finite(att["max_logit"], f"{where} {hid}.max_logit")
+            if att.get("entropy") is not None:
+                _finite(att["entropy"], f"{where} {hid}.entropy")
+                need(att["entropy"] >= 0 and att["entropy"] <= math.log(qpos + 1) + 1e-4,
+                     f"{where} {hid}: entropy must lie in [0, log(query_position + 1)]")
         n_missing += sum(1 for i in iv_ids if (effects.get(i) or {}).get("logprob") is None)
     for row in run.get("scalars") or []:
         need(row.get("step") in step_set, f"scalars: step {row.get('step')!r} not in steps")

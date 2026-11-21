@@ -64,6 +64,9 @@ def expected_from_record(run, step):
             if pos:
                 masses.append(sum(o["attention"][hid]["weights"][i] for i in pos))
         out[f"answer_attention/{hid}"] = sum(masses) / len(masses) if masses else None
+        out[f"max_attention_logit/{hid}"] = max(o["attention"][hid]["max_logit"] for o in obs)
+        out[f"attention_entropy/{hid}"] = sum(o["attention"][hid]["entropy"] for o in obs) / len(obs)
+    out["max_attention_logit"] = max(out[f"max_attention_logit/{h['id']}"] for h in run["probe"]["heads"])
     for kind in ("zero", "mean"):
         for layer in ("layer_L0", "layer_L1"):
             out[f"delta_logprob/{kind}/{layer}"] = sum(o["effects"][f"{kind}/{layer}"]["logprob"] - o["baseline"]["logprob"]

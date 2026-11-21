@@ -459,7 +459,9 @@ class Recorder:
                                          "p_top": _sig(m["p_top"][j].item())}
                         if self.capture_attention:
                             o["attention"] = {fmt.head_id(l, h): {"query_position": length - 1,
-                                                                  "weights": [_sig(w) for w in states[l].captured[h][j].tolist()]}
+                                                                  "weights": [_sig(w) for w in states[l].captured[h][j].tolist()],
+                                                                  "max_logit": _sig(states[l].stats[h]["max_logit"][j].item()),
+                                                                  "entropy": _sig(states[l].stats[h]["entropy"][j].item())}
                                               for (l, h) in self.heads}
                         o["effects"] = {}
                     self._disarm()
@@ -679,7 +681,12 @@ class Recorder:
                 **({"attention_method": "reconstructed_from_qk",
                     "attention_definition": "softmax(q_t . k_j * scale) over keys j <= t (causal), "
                                             "using the exact q, k, scale passed to AttentionTap; "
-                                            "checked against the model's head output via row @ v"}
+                                            "checked against the model's head output via row @ v",
+                    "attention_stats_definition": "per head and probe prompt, over every query position t "
+                                                  "and eligible key j (same q, k, scale, mask and window): "
+                                                  "max_logit = max of q_t . k_j * scale before the softmax; "
+                                                  "entropy = mean over t of the attention row's entropy in "
+                                                  "nats. Only the final query's row is checked via row @ v"}
                    if self.capture_attention else
                    {"attention_method": "not_recorded",
                     "attention_definition": "not recorded: this capture point has no queries or keys; "
@@ -740,6 +747,10 @@ def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] =
     delta_logprob/<kind>/<target>   mean over prompts of log P(target | intervention) - log P(target)
     delta_margin/<kind>/<target>    same for the logit margin
     direct_margin/<kind>/<H>        mean direct contribution of head H to the margin (when recorded)
+    max_attention_logit/<H>  largest pre-softmax attention logit of head H over all probe
+                             prompts and query positions (a max, not a mean)
+    attention_entropy/<H>    mean over probe prompts of head H's mean attention-row entropy
+    max_attention_logit      the largest of the per-head values
     plus any eval_fn scalars, unchanged.
     """
     def mean(xs):
@@ -759,6 +770,15 @@ def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] =
             w = ((o.get("attention") or {}).get(hid) or {}).get("weights")
             masses.append(sum(w[i] for i in pos) if pos and w else None)
         out[f"answer_attention/{hid}"] = mean(masses)
+        atts = [(o.get("attention") or {}).get(hid) or {} for o in per_prompt]
+        logits = [a["max_logit"] for a in atts if a.get("max_logit") is not None]
+        if logits:
+            out[f"max_attention_logit/{hid}"] = max(logits)
+        if any(a.get("entropy") is not None for a in atts):
+            out[f"attention_entropy/{hid}"] = mean([a.get("entropy") for a in atts])
+    per_head = [v for k, v in out.items() if k.startswith("max_attention_logit/")]
+    if per_head:
+        out["max_attention_logit"] = max(per_head)
     if with_effects:
         for iid in per_prompt[0].get("effects", {}):
             for metric in effect_metrics:

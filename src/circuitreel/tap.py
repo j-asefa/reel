@@ -21,6 +21,9 @@ During a probe pass the tap:
   that position (guards against passing the wrong ``scale`` / mask / tensors). In
   float32 the tolerance is ``check_tol`` (1e-4); for bfloat16 / float16 inputs it grows
   by the kernel's rounding error, see ``reconstruction_tolerance``;
+* records two scalars per selected head, over every query position of the prompt (see
+  ``attention_stats``): the largest pre-softmax attention logit, which fused kernels such
+  as FlashAttention never expose, and the mean entropy of the attention rows;
 * during an intervention pass, returns ``y`` with one head's output set to zero
   at every position, so the output projection sees nothing from that head.
 
@@ -84,6 +87,53 @@ def _masked_scores(q, k, query_pos, scale, causal, window):
     return scores
 
 
+def attention_stats(q: torch.Tensor, k: torch.Tensor, heads, scale: Optional[float] = None,
+                    causal: bool = True, window: Optional[int] = None,
+                    max_elements: int = 1 << 24):
+    """Per-head summaries of attention over *every* query position, in float32.
+
+    Returns ``(max_logit, entropy)``, each (B, len(heads)):
+
+    * ``max_logit``: the largest pre-softmax score ``q_t . k_j * scale`` over all eligible
+      (query t, key j) pairs (causal mask and sliding window applied). Growth of this value
+      is a standard early sign of attention-logit instability.
+    * ``entropy``: the mean over query positions t = 0..T-1 of the entropy, in nats, of
+      query t's attention row. Position 0 attends only to itself, so it contributes 0.
+      Collapse towards 0 means the head puts its mass on one key everywhere.
+
+    Queries are processed in chunks so no more than about ``max_elements`` scores exist at
+    once; this never builds a full (B, H, T, T) matrix for long prompts.
+    """
+    heads = list(heads)
+    B, _, T, _ = q.shape
+    if not heads:
+        empty = torch.empty(B, 0)
+        return empty, empty.clone()
+    if scale is None:
+        scale = 1.0 / math.sqrt(q.shape[-1])
+    qh = q[:, heads].float()                                  # (B, n, T, Dh)
+    kh = expand_kv(k, q.shape[1])[:, heads].float()           # (B, n, T, Dh)
+    n = len(heads)
+    chunk = max(1, min(T, max_elements // max(1, B * n * T)))
+    keys = torch.arange(T, device=q.device)
+    best = torch.full((B, n), float("-inf"), device=q.device)
+    ent = torch.zeros((B, n), device=q.device)
+    for a in range(0, T, chunk):
+        qs = torch.arange(a, min(T, a + chunk), device=q.device)
+        scores = torch.einsum("bhqd,bhkd->bhqk", qh[:, :, a:a + len(qs)], kh) * scale
+        masked = torch.zeros(len(qs), T, dtype=torch.bool, device=q.device)
+        if causal:
+            masked |= keys[None, :] > qs[:, None]
+        if window is not None and window >= 0:
+            masked |= keys[None, :] < qs[:, None] - window
+        scores = scores.masked_fill(masked, float("-inf"))
+        best = torch.maximum(best, scores.amax(dim=(-1, -2)))
+        logp = torch.log_softmax(scores, dim=-1)
+        p = logp.exp()
+        ent += -torch.where(p > 0, p * logp, torch.zeros_like(p)).sum(dim=-1).sum(dim=-1)
+    return best, ent / T
+
+
 _F32_UNIT = torch.finfo(torch.float32).eps / 2
 
 
@@ -116,7 +166,7 @@ def reconstruction_tolerance(scores: torch.Tensor, v: torch.Tensor, u: float, at
 class _ProbeState:
     """Per-pass instructions set by the Recorder; never present during training."""
     __slots__ = ("capture_heads", "ablate_keep", "ablate_fill", "collect", "sums", "count",
-                 "captured", "check_tol", "capture_out", "out", "capture_full", "full")
+                 "captured", "stats", "check_tol", "capture_out", "out", "capture_full", "full")
 
     def __init__(self, capture_heads=(), ablate_keep=None, ablate_fill=None, collect=False,
                  check_tol=1e-4, capture_out=False, capture_full=False):
@@ -141,6 +191,7 @@ class _ProbeState:
         self.sums = None
         self.count = 0
         self.captured = {}          # head -> (B, T) attention row of final query
+        self.stats = {}             # head -> {"max_logit": (B,), "entropy": (B,)}, all queries
         self.check_tol = check_tol
 
 
@@ -184,6 +235,10 @@ class AttentionTap(nn.Module):
                         f"v, scale, causal flag and window the attention actually used.")
             for h in probe.capture_heads:
                 probe.captured[h] = row[:, h].detach().cpu()
+            # same q, k, scale, mask and window that the row @ v check above just verified
+            best, ent = attention_stats(q, k, probe.capture_heads, scale, is_causal, window)
+            for j, h in enumerate(probe.capture_heads):
+                probe.stats[h] = {"max_logit": best[:, j].detach().cpu(), "entropy": ent[:, j].detach().cpu()}
         if probe.capture_out:
             probe.out = head_out[:, :, t].detach().float()
         if probe.capture_full:

@@ -75,6 +75,15 @@
       <div id="answer-attn" class="chart"></div><div id="answer-legend" class="legend"></div></div>
   </section>
 
+  <section class="row two" id="attn-stats-row">
+    <div class="panel"><div class="panel-head"><h2>Max attention logit over training</h2>
+      <span class="hint">largest pre-softmax score per head over all probe prompts and positions; steady growth is an early sign of attention-logit instability</span></div>
+      <div id="max-logit" class="chart"></div><div id="max-logit-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Attention entropy over training</h2>
+      <span class="hint">mean entropy of each head's attention rows over all positions, averaged over probe prompts</span></div>
+      <div id="entropy" class="chart"></div><div id="entropy-legend" class="legend"></div></div>
+  </section>
+
   <section class="panel">
     <div class="panel-head"><h2>Whole-layer ablation over training</h2><span class="hint" id="layers-hint"></span></div>
     <div id="layers" class="chart"></div><div id="layers-legend" class="legend"></div>

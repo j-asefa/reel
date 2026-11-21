@@ -127,9 +127,18 @@ function derive(run) {
       return pos.reduce((acc, i) => acc + (isNum(att.weights[i]) ? att.weights[i] : 0), 0);
     })));
   }
+  // attention statistics over every query position (optional; older records and the Unsloth
+  // adapter have none): the largest pre-softmax logit (max over prompts) and the mean row entropy
+  const maxLogit = {}, entropy = {};
+  for (const h of heads) {
+    const att = (s, p) => { const o = at(s, p.id); return (o && o.attention && o.attention[h.id]) || null; };
+    const ml = steps.map((s) => { const v = prompts.map((p) => (att(s, p) || {}).max_logit).filter(isNum); return v.length ? Math.max(...v) : null; });
+    const en = steps.map((s) => mean(prompts.map((p) => (att(s, p) || {}).entropy)));
+    maxLogit[h.id] = ml; entropy[h.id] = en;   // every head gets a row; null = not recorded
+  }
   const M = metric === "margin" ? { name: "logit margin", short: "margin", unit: "logits", tip: (v) => "" }
                                 : { name: "log P(target)", short: "log P", unit: "nats", tip: (v) => (isNum(v) ? ` (P × ${Math.exp(v).toPrecision(3)})` : "") };
-  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, floor, layerEffects, groups, members, answerAttn, metric, M };
+  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, floor, layerEffects, groups, members, answerAttn, maxLogit, entropy, metric, M };
 }
 
 // ------------------------------------------------------------ generic line chart
@@ -361,6 +370,24 @@ function render() {
   } else { $("layers").innerHTML = `<p class="empty">no layer ablations in this run</p>`; $("layers-hint").textContent = ""; $("layers-legend").innerHTML = ""; }
   heatmap($("answer-attn"), D, D.answerAttn, (v) => (isNum(v) ? viridis(v) : "var(--mid)"), (v) => `attention on the answer: ${fmtP(v)}`, "Attention on the answer over training");
   $("answer-legend").innerHTML = `<span>0 <span class="ramp" style="background:linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(viridis).join(",")})"></span> 1</span><span>correlational: attention shows where a head looks, not whether it matters</span>`;
+
+  // attention logit and entropy over training (sequential colour, own range each)
+  const anyNum = (series) => Object.values(series).some((v) => v.some(isNum));
+  const hasStats = anyNum(D.maxLogit);
+  $("attn-stats-row").style.display = hasStats ? "" : "none";
+  if (hasStats) {
+    const range = (series) => { const v = Object.values(series).flat().filter(isNum); return [Math.min(...v), Math.max(...v)]; };
+    const seq = ([lo, hi]) => (v) => (isNum(v) ? viridis(hi > lo ? (v - lo) / (hi - lo) : 0.5) : "var(--mid)");
+    const rampOf = ([lo, hi], f) => `<span>${f(lo)} <span class="ramp" style="background:linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(viridis).join(",")})"></span> ${f(hi)}</span>`;
+    const rl = range(D.maxLogit);
+    heatmap($("max-logit"), D, D.maxLogit, seq(rl), (v) => (isNum(v) ? `max attention logit: ${v.toFixed(2)}` : "not recorded"), "Max attention logit per head over training");
+    $("max-logit-legend").innerHTML = `${rampOf(rl, (x) => x.toFixed(1))}<span>q·k·scale before the softmax, largest over every query and key of every probe prompt</span>`;
+    if (anyNum(D.entropy)) {
+      const re = range(D.entropy);
+      heatmap($("entropy"), D, D.entropy, seq(re), (v) => (isNum(v) ? `mean attention entropy: ${v.toFixed(3)} nats` : "not recorded"), "Attention entropy per head over training");
+      $("entropy-legend").innerHTML = `${rampOf(re, (x) => x.toFixed(2) + " nats")}<span>low: the head puts its mass on one key at most positions</span>`;
+    }
+  }
 
   // per-prompt small multiples
   const pbox = $("prompts"); pbox.innerHTML = "";

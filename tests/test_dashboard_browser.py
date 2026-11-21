@@ -84,6 +84,14 @@ def test_static_dashboard(tmp_path):
             page.locator(f"#{box} rect[data-head=L1H0][data-step='{last}']").hover()
             shown = re.search(r"= ([+−]\d+\.\d{3})", page.inner_text("#tooltip")).group(1).replace("−", "-")
             assert float(shown) == pytest.approx(want, abs=6e-4), box
+        # attention logit and entropy: cells equal the record (max over prompts; mean over prompts)
+        want_logit = max(obs[(last, pr["id"])]["attention"]["L1H0"]["max_logit"] for pr in run["prompts"])
+        want_ent = sum(obs[(last, pr["id"])]["attention"]["L1H0"]["entropy"] for pr in run["prompts"]) / 2
+        for box, want, places in (("max-logit", want_logit, 2), ("entropy", want_ent, 3)):
+            assert page.locator(f"#{box} rect[data-head]").count() == len(run["steps"]) * 4
+            page.locator(f"#{box} rect[data-head=L1H0][data-step='{last}']").hover()
+            shown = re.search(r": (-?\d+\.\d+)", page.inner_text("#tooltip")).group(1)
+            assert float(shown) == pytest.approx(want, abs=0.6 * 10 ** -places), box
         # whole-layer heatmap: one row per layer; the shared-work panel draws all three series
         assert page.locator("#layers rect[data-head]").count() == len(run["steps"]) * 2
         for series in ("top", "sum", "random"):
@@ -99,6 +107,7 @@ def test_direct_panels_are_hidden_when_not_recorded(tmp_path):
     with pw.sync_playwright() as p:
         page = open_page(p, html.as_uri(), requests, errors)
         assert not page.locator("#direct-row").is_visible()
+        assert page.locator("#attn-stats-row").is_visible()
         assert page.locator("#importance-mean rect[data-head]").count() == len(run["steps"]) * 4
     assert errors == []
 
@@ -137,3 +146,17 @@ def test_live_dashboard_follows_training(tmp_path):
         server.shutdown()
     assert errors == []
     assert all(u.startswith(url) for u in requests), requests
+
+
+def test_attention_stats_panels_are_hidden_for_records_without_them(tmp_path):
+    run = tiny_run(steps=3, direct=False).to_dict(state="finished")
+    for o in run["observations"]:
+        for att in o["attention"].values():
+            att.pop("max_logit"); att.pop("entropy")
+    html = write_dashboard(run, tmp_path / "dashboard.html")
+    requests, errors = [], []
+    with pw.sync_playwright() as p:
+        page = open_page(p, html.as_uri(), requests, errors)
+        assert not page.locator("#attn-stats-row").is_visible()
+        assert page.locator("#importance-mean rect[data-head]").count() == len(run["steps"]) * 4
+    assert errors == []
