@@ -209,10 +209,15 @@ def test_probe_file_checks(tmp_path):
     f = tmp_path / "p.jsonl"
     ok = [{"prompt": "the capital is", "target": "Paris", "group": "fact", "corrupted": "the the is"}]
     got = load_probe_file(write_probes(f, ok), FakeTok())
-    assert got == [{"label": "fact: the capital is", "ids": [0, 1, 2, 3], "target": 4, "corrupted_ids": [0, 1, 1, 3]}]
-    for rows, msg in [([{"prompt": "the capital is", "target": "Paris Rome"}], "is 2 tokens"),
-                      ([{"prompt": "the capital is", "target": "Paris", "corrupted": "the is"}], "they must match"),
-                      ([{"ids": [1, 2]}], "needs \"target_id\""),
+    assert got == [{"label": "fact: the capital is", "ids": [0, 1, 2, 3], "target": 4, "foil": None,
+                    "corrupted_ids": [0, 1, 1, 3]}]
+    for rows, msg in [([{"prompt": "the capital is", "target": "Paris", "corrupted": "the is"}], "they must match"),
+                      ([{"ids": [1, 2]}], "needs \"target_id\" or \"target_ids\""),
+                      ([{"ids": [1, 2], "target_id": 3, "target_ids": [3]}], "not both"),
+                      ([{"ids": [1, 2], "target_ids": []}], "non-empty list"),
+                      ([{"prompt": "the capital is", "target": ""}], "is no tokens"),
+                      ([{"prompt": "the capital is", "target": "Paris", "foil": "Paris"}], "same tokens"),
+                      ([{"prompt": "the capital is", "target": "Paris", "foil": "Rome", "foil_ids": [5]}], "not both"),
                       ([{"prompt": "the"}], "needs \"prompt\" and \"target\"")]:
         with pytest.raises(SetupError, match=msg):
             load_probe_file(write_probes(f, rows), FakeTok())
@@ -223,6 +228,50 @@ def test_probe_file_checks(tmp_path):
     f.write_text("\n")
     with pytest.raises(SetupError, match="holds no probes"):
         load_probe_file(f, FakeTok())
+
+
+def test_probe_file_multi_token_targets_and_foils(tmp_path):
+    f = tmp_path / "p.jsonl"
+    rows = [{"prompt": "the capital is", "target": "Paris Rome", "foil": "Rome"},       # several tokens, text
+            {"prompt": "the capital is", "target": "Paris", "foil": "Rome Paris"},
+            {"ids": [1, 2], "target_ids": [3, 4], "foil_ids": [4, 3]},                    # several tokens, ids
+            {"ids": [1, 2], "target_ids": [3], "foil_id": 4}]                            # a one-id list is one token
+    got = load_probe_file(write_probes(f, rows), FakeTok())
+    assert [(g["target"], g["foil"]) for g in got] == [([4, 5], 5), (4, [5, 4]), ([3, 4], [4, 3]), (3, 4)]
+
+
+def test_probe_run_with_multi_token_targets_and_foils(tmp_path):
+    run = tiny_spool(tmp_path)
+    rows = [{"ids": [1, 5, 2, 7, 1], "target_ids": [5, 2], "foil_id": 3, "group": "taught"},
+            {"ids": [3, 8, 4, 9, 3], "target_id": 8, "foil_ids": [9, 4], "group": "taught"},
+            {"ids": [2, 6, 1, 10, 5, 11, 1], "target_id": 10, "group": "kept"}]
+    lines = []
+    res = probe_run(run, probes=write_probes(tmp_path / "p.jsonl", rows), model_spec="test_offline:tiny",
+                    log=lines.append)
+    assert res["steps"] == [0, 2, 4, 6] and res["probes"] == 3
+    assert any("direct logit attribution: off, because 2 of 3" in line for line in lines)
+    record = json.loads((run / "run.json").read_text())
+    validate_run(record)
+    p0, p1, p2 = record["prompts"]
+    assert p0["target_ids"] == [5, 2] and p0["foil_ids"] == [3]
+    assert "target_ids" not in p1 and p1["foil_ids"] == [9, 4]
+    assert "target_ids" not in p2 and "foil_ids" not in p2
+
+
+def test_probe_run_multi_token_on_a_lora_fine_tune(tmp_path):
+    """The transformers adapter records without direct attribution, and without a warning."""
+    run = tmp_path / "runs" / "x"
+    rows = [{"ids": [1, 5, 2, 7, 1], "target_ids": [5, 2], "foil_ids": [3, 9]},
+            {"ids": [3, 8, 4, 9, 3], "target_id": 8, "foil_id": 4}]
+    lora_train(tmp_path, run, write_probes(tmp_path / "probes.jsonl", rows))
+    import warnings
+    with warnings.catch_warnings():
+        warnings.filterwarnings("error", message=".*direct logit attribution.*")
+        res = probe_run(run, capabilities=False, log=lambda *_: None)
+    assert res["probes"] == 2
+    record = json.loads((run / "run.json").read_text())
+    validate_run(record)
+    assert record["prompts"][0]["target_ids"] == [5, 2] and record["prompts"][0]["foil_ids"] == [3, 9]
 
 
 def test_skill_is_packaged_and_installs(tmp_path, capsys):

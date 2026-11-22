@@ -32,7 +32,11 @@ your own, one JSON object per line::
     {"prompt": "Review: great film\\nSentiment:", "target": " positive", "group": "taught"}
     {"ids": [1, 5, 2, 7, 1], "target_id": 5, "group": "taught"}
 
-``target`` must be a single token; a prompt/target pair needs the tokenizer, ``ids`` does not.
+``target`` may be several tokens (scored teacher-forced: the log-probability of the whole
+answer); ``target_ids`` gives them as ids. ``foil`` (text) or ``foil_ids`` names a wrong
+answer to contrast with, so the margin is log P(target) - log P(foil). Direct logit
+attribution needs single-token targets and foils and is left out when any probe has more.
+A prompt/target pair needs the tokenizer, ``ids`` does not.
 ``corrupted`` (text) or ``corrupted_ids`` adds a same-length twin for activation patching;
 twins are used only when every probe has one.
 """
@@ -245,13 +249,30 @@ def build_model(spool, device: Optional[str] = None, model_spec: Optional[str] =
                      "Pass --model module:function, a function that returns the model built as the trainer built it.")
 
 
-def _one_token(tok, text: str, where: str) -> int:
+def _answer_ids(tok, text: str, where: str, what: str = "target") -> list:
     ids = list(tok.encode(text, add_special_tokens=False))
-    if len(ids) != 1:
-        pieces = [tok.decode([i]) for i in ids]
-        raise SetupError(f"{where}: target {text!r} is {len(ids)} tokens {pieces}, not one. Use the first token the "
-                         "model should produce (often with a leading space).")
-    return ids[0]
+    if not ids:
+        raise SetupError(f"{where}: the {what} {text!r} is no tokens")
+    return ids
+
+
+def _ids_field(row: dict, one: str, many: str, where: str) -> Optional[list]:
+    """``row[one]`` (an id) or ``row[many]`` (a list of ids) as a list, or None if neither is given."""
+    if one in row and many in row:
+        raise SetupError(f"{where}: give \"{one}\" or \"{many}\", not both")
+    if one in row:
+        return [int(row[one])]
+    if many in row:
+        ids = row[many]
+        if not isinstance(ids, list) or not ids:
+            raise SetupError(f"{where}: \"{many}\" must be a non-empty list of token ids")
+        return [int(i) for i in ids]
+    return None
+
+
+def _one_or_many(ids: Optional[list]):
+    """A single-token answer as its id (the Recorder's plain form), a longer one as the list."""
+    return None if ids is None else (ids[0] if len(ids) == 1 else ids)
 
 
 def _prompt_ids(tok, text: str, where: str) -> list:
@@ -264,7 +285,10 @@ def _prompt_ids(tok, text: str, where: str) -> list:
 
 
 def load_probe_file(path, tok=None) -> list:
-    """Probes from a JSON-lines file: ``[{"label", "ids", "target", "corrupted_ids" or None}]``."""
+    """Probes from a JSON-lines file: ``[{"label", "ids", "target", "foil", "corrupted_ids"}]``.
+
+    ``target`` and ``foil`` are a token id, or a list of ids for several tokens; ``foil`` and
+    ``corrupted_ids`` are None when not given."""
     out = []
     for n, line in enumerate(Path(path).read_text().splitlines(), 1):
         if not line.strip():
@@ -276,22 +300,31 @@ def load_probe_file(path, tok=None) -> list:
             raise SetupError(f"{where}: not JSON ({e})") from e
         group = str(row.get("group") or "probe")
         if "ids" in row:
-            if "target_id" not in row:
-                raise SetupError(f"{where}: a probe with \"ids\" needs \"target_id\"")
-            ids, target, text = [int(i) for i in row["ids"]], int(row["target_id"]), row.get("prompt") or f"ids {row['ids']}"
+            target = _ids_field(row, "target_id", "target_ids", where)
+            if target is None:
+                raise SetupError(f"{where}: a probe with \"ids\" needs \"target_id\" or \"target_ids\"")
+            ids, text = [int(i) for i in row["ids"]], row.get("prompt") or f"ids {row['ids']}"
+            foil = _ids_field(row, "foil_id", "foil_ids", where)
             twin = row.get("corrupted_ids")
         else:
             if "prompt" not in row or "target" not in row:
                 raise SetupError(f"{where}: a probe needs \"prompt\" and \"target\", or \"ids\" and \"target_id\"")
             if tok is None:
                 raise SetupError(f"{where}: a text probe needs a tokenizer and none is available; give \"ids\" and \"target_id\"")
-            ids, target, text = _prompt_ids(tok, row["prompt"], where), _one_token(tok, row["target"], where), row["prompt"]
+            ids, target, text = _prompt_ids(tok, row["prompt"], where), _answer_ids(tok, row["target"], where), row["prompt"]
+            foil = _ids_field(row, "foil_id", "foil_ids", where)
+            if row.get("foil") is not None:
+                if foil is not None:
+                    raise SetupError(f"{where}: give \"foil\" or \"foil_ids\", not both")
+                foil = _answer_ids(tok, row["foil"], where, "foil")
             twin = _prompt_ids(tok, row["corrupted"], where) if row.get("corrupted") else row.get("corrupted_ids")
         if not ids:
             raise SetupError(f"{where}: the prompt is empty")
         if twin is not None and len(twin) != len(ids):
             raise SetupError(f"{where}: the corrupted twin is {len(twin)} tokens and the prompt {len(ids)}; they must match")
-        out.append({"label": f"{group}: {text}", "ids": ids, "target": target,
+        if foil is not None and foil == target:
+            raise SetupError(f"{where}: the foil is the same tokens as the target")
+        out.append({"label": f"{group}: {text}", "ids": ids, "target": _one_or_many(target), "foil": _one_or_many(foil),
                     "corrupted_ids": None if twin is None else [int(i) for i in twin]})
     if not out:
         raise SetupError(f"{path} holds no probes")
@@ -313,9 +346,11 @@ def _attach(model, loader: str):
         from .integrations.hf_attention import attach
         ad = attach(model.get_base_model() if hasattr(model, "get_base_model") else model)
 
-        def make(p, t, **kw):
+        def make(p, t, direct="auto", **kw):
             opts = dict(ablation_batch=64, focus_k=32, layer_windows=(3,))
             opts.update(kw)
+            if direct is None:
+                return Recorder(model, p, t, **opts)
             try:
                 return Recorder(model, p, t, direct=ad.direct(), **opts)
             except (ValueError, DirectReadoutError) as e:
@@ -352,7 +387,8 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
     if capabilities and tok is not None:
         # the freshly built model has an untrained adapter, so this is the base model's behaviour
         kept = keep_top1(model, capability_probes(tok), forward_fn=forward_fn, cap=cap)
-        chosen += [{"label": p.label, "ids": p.ids, "target": p.target, "corrupted_ids": p.corrupted_ids} for p in kept]
+        chosen += [{"label": p.label, "ids": p.ids, "target": p.target, "foil": None, "corrupted_ids": p.corrupted_ids}
+                   for p in kept]
         log(f"probes: {len(kept)} built-in capability prompts the base model answers correctly")
     elif capabilities:
         log("probes: built-in capability prompts skipped (no tokenizer)")
@@ -365,11 +401,19 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
         kw["corrupted_prompts"] = [p["corrupted_ids"] for p in chosen]
     elif with_twin:
         log(f"patching: off, because only {with_twin} of {len(chosen)} probes have a corrupted twin")
+    if any(p["foil"] is not None for p in chosen):
+        kw["foils"] = [p["foil"] for p in chosen]
+    longer = sum(isinstance(p["target"], list) or isinstance(p["foil"], list) for p in chosen)
+    if longer:
+        kw["direct"] = None
+        log(f"direct logit attribution: off, because {longer} of {len(chosen)} probes have a target or foil "
+            "of several tokens")
     if tok is not None:
         kw["decode"] = lambda i: tok.decode([i])
     else:                                                # no tokenizer: token ids are their own names
         size = getattr(getattr(model, "config", None), "vocab_size", None)
-        size = int(size) if size else 1 + max(max(max(p["ids"]), p["target"]) for p in chosen)
+        flat = lambda x: [] if x is None else (x if isinstance(x, list) else [x])   # noqa: E731
+        size = int(size) if size else 1 + max(max(p["ids"] + flat(p["target"]) + flat(p["foil"])) for p in chosen)
         kw["vocab"] = [str(i) for i in range(size)]
     rec = make([p["ids"] for p in chosen], [p["target"] for p in chosen], every=1, capture_initial=False,
                cost_budget=None, total_steps=manifest.get("total_steps"),

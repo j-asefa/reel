@@ -47,8 +47,15 @@ Add prompts for what the fine-tune teaches, one JSON object per line:
 {"prompt": "Review: a wonderful film\nSentiment:", "target": " positive", "group": "taught"}
 ```
 
-- `target` is the single next token. If it is rejected as several tokens, use the first one
-  (often with a leading space).
+- `target` is the answer that should follow the prompt. It may be several tokens; the model is
+  then scored on the whole answer (teacher-forced log-probability). Mind the leading space.
+- `foil` (optional) is a wrong answer to contrast with, for example `" negative"`. With a
+  foil the margin is log P(target) - log P(foil), which usually tracks what a fine-tune
+  teaches better than the target against every other token.
+- With token ids instead of text: `"ids"`, `"target_id"` or `"target_ids"`, and `"foil_id"`
+  or `"foil_ids"`.
+- Direct logit attribution needs one-token targets and foils. If any probe has more, it is
+  left out for the whole run and `probe` says so.
 - Write the prompt exactly as the training text looks at that point, including the chat
   template if the data uses one.
 - Use held-out examples, not training rows. Aim for 20 or more per group: with fewer the
