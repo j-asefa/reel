@@ -6,8 +6,9 @@ description: Use when fine-tuning or training a transformer (Hugging Face Traine
 # circuitreel
 
 circuitreel saves the trainable weights at a few steps during training, then replays them in a
-second copy of the model and measures, per attention head and per layer, how much the answer
-to fixed probe prompts depends on it. Each number comes with a verdict against a noise floor.
+second copy of the model. Start with fixed probe answers to monitor learning and retention.
+For causal investigation, intervention mode measures how much each answer depends on a head
+or layer, with verdicts against a noise floor.
 
 ## Setup
 
@@ -23,9 +24,11 @@ to fixed probe prompts depends on it. Each number comes with a verdict against a
    Use a new directory for every run; an existing one is refused. Training is unchanged
    (snapshots cost milliseconds each for a LoRA adapter). Set the trainer's `logging_steps`
    so that logged steps land on snapshot steps if you want losses on the record.
-3. After training, on the same machine: `circuitreel probe runs/NAME`. It rebuilds the model
+3. After training, on the same machine: `circuitreel probe runs/NAME --answers-only`. It rebuilds the model
    from what `watch` recorded, refuses if the rebuilt model is not the trainer's, probes every
-   snapshot, prints the verdicts and writes `runs/NAME/run.json` and `dashboard.html`.
+   snapshot and writes `runs/NAME/run.json`, `answers.json` and `dashboard.html`. Read the
+   answer curves as described below. Preserve these files and rerun without `--answers-only`
+   when you need intervention measurements; both modes replace the run and dashboard files.
 4. Only if the user wants to look: `circuitreel serve runs/NAME` (a local web page).
 
 One GPU means probe after training. `circuitreel probe --follow` during training is for a
@@ -63,7 +66,7 @@ Add prompts for what the fine-tune teaches, one JSON object per line:
 - `group` names the rows in the output. `corrupted` (a same-length variant with a different
   answer) enables activation patching, but only if every probe has one.
 
-## Reading the output
+## Reading intervention output
 
 `circuitreel probe` prints, and `circuitreel stats runs/NAME/run.json` reprints, two blocks
 per prompt group: the last step, and the change from the first to the last step. Each line is
@@ -86,7 +89,7 @@ Useful follow-ups: `--kind mean` or `--kind patch` (other interventions), `--met
 
 `runs/NAME/spool/loss.jsonl` has every logged loss, and `index.jsonl` every snapshot.
 
-## What you may tell the user
+## What intervention verdicts support
 
 - State only what a `detected` row backs, and quote it: target, group, mean, interval, step.
 - A negative effect means removing the part lowered the correct answer's probability: the

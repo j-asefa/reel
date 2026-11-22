@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.98,
+  "evidence": [
+    "samples.json: 95/100 held-out generations exactly match the expected answer including the end token, versus 0/100 for the base model. All 100 fine-tuned outputs consist of a thumbs up or thumbs down label followed by <|im_end|>.",
+    "probe_summary.json: taught teacher-forced correctness improves from 0/24 at step 0 to 21/24 at step 60 and 23/24 at step 600. Stop correctness after a supplied answer is 24/24 from step 60 through 600, with mean target probability 0.99997 at step 600.",
+    "probe_summary.json: final retention is 29/30 for copy, 29/30 for fact, and 28/30 for sum.",
+    "loss.jsonl: training loss falls from 5.6296 at step 10 to 2.9828 at step 60 and 2.4488 at step 600."
+  ]
+}

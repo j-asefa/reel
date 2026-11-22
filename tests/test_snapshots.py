@@ -221,6 +221,14 @@ def test_a_synced_spool_whose_files_lag_the_index(tmp_path):
     """A file sync can deliver the index before a snapshot file. A following prober waits for
     the file; a finished spool with a file still missing is refused as incomplete."""
     import shutil
+
+    def publish(path, destination):
+        # Match SnapshotWriter and ordinary rsync: transfer to a temporary file, then
+        # rename. Copying over the live manifest can expose an empty/partial JSON file.
+        pending = destination.with_suffix(destination.suffix + ".partial")
+        shutil.copy(path, pending)
+        pending.replace(destination)
+
     src, dst = tmp_path / "src", tmp_path / "dst"
     m = build()
     with SnapshotWriter(m, src, every=6, total_steps=STEPS, background=False) as snap:
@@ -241,9 +249,10 @@ def test_a_synced_spool_whose_files_lag_the_index(tmp_path):
     time.sleep(0.3)
     assert sorted(rec.observations) == [0]                      # probed what arrived, waiting for the rest
     for s in (6, 12):
-        shutil.copy(src / step_file(s), dst / step_file(s))
-    shutil.copy(src / MANIFEST, dst / MANIFEST)                 # now finished
+        publish(src / step_file(s), dst / step_file(s))
+    publish(src / MANIFEST, dst / MANIFEST)                     # now finished
     t.join(30)
+    assert not t.is_alive()
     assert result["order"] == [0, 6, 12]
     # incomplete copy of a finished spool
     bad = tmp_path / "bad"

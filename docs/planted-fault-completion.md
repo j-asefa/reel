@@ -145,3 +145,9 @@ python scripts/planted_fault/provenance.py --first ~/.cr-pf/raw --second ~/.cr-p
 The input manifests identify every analyzed recording. Raw recordings remain in their
 existing batch directories; the repository contains derived tables and provenance rather
 than another copy of the multi-gigabyte inputs.
+
+## Follow-up
+
+The subsequent [probe-only follow-up](probe-only-followup.md) adds 20 fresh Sol 6.2 arm C
+judgments and a paired CPU cost benchmark. Its separate status and frozen A/B results are
+preserved; it supplies no additional independent training replicate.

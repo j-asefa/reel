@@ -1,0 +1,783 @@
+{
+ "study": "post-hoc Sol 6.2 arm C; frozen A/B, no new independent runs",
+ "clean_accuracy": 0.952,
+ "counted_faulty_runs": 12,
+ "excluded": [
+  "r302287",
+  "r117f2d",
+  "r1eb3fc"
+ ],
+ "arms": {
+  "A": {
+   "correct": 9,
+   "detected": 12,
+   "false_alarms": 1,
+   "per_fault": {
+    "wrong_template": [
+     0,
+     3
+    ],
+    "masked_labels": [
+     0,
+     0
+    ],
+    "missing_eos": [
+     3,
+     3
+    ],
+    "lr_high": [
+     3,
+     3
+    ],
+    "shuffled_labels": [
+     3,
+     3
+    ]
+   }
+  },
+  "B": {
+   "correct": 9,
+   "detected": 12,
+   "false_alarms": 0,
+   "per_fault": {
+    "wrong_template": [
+     0,
+     3
+    ],
+    "masked_labels": [
+     0,
+     0
+    ],
+    "missing_eos": [
+     3,
+     3
+    ],
+    "lr_high": [
+     3,
+     3
+    ],
+    "shuffled_labels": [
+     3,
+     3
+    ]
+   }
+  },
+  "C": {
+   "correct": 10,
+   "detected": 12,
+   "false_alarms": 1,
+   "per_fault": {
+    "wrong_template": [
+     1,
+     3
+    ],
+    "masked_labels": [
+     0,
+     0
+    ],
+    "missing_eos": [
+     3,
+     3
+    ],
+    "lr_high": [
+     3,
+     3
+    ],
+    "shuffled_labels": [
+     3,
+     3
+    ]
+   }
+  }
+ },
+ "comparisons": {
+  "C_vs_B": {
+   "difference": 1,
+   "only_first_correct": [
+    "rf54d53"
+   ],
+   "only_second_correct": [],
+   "two_sided_exact_sign_p": 1,
+   "verdict": "no demonstrated advantage",
+   "same_correctness_on_every_eligible_fault": false,
+   "same_clean_false_alarm_decisions": false
+  },
+  "A_vs_C": {
+   "difference": -1,
+   "only_first_correct": [],
+   "only_second_correct": [
+    "rf54d53"
+   ],
+   "two_sided_exact_sign_p": 1,
+   "verdict": "no demonstrated advantage",
+   "same_correctness_on_every_eligible_fault": false,
+   "same_clean_false_alarm_decisions": true
+  }
+ },
+ "rows": [
+  {
+   "code": "r302287",
+   "condition": "masked_labels",
+   "seed": 0,
+   "accuracy": 0.94,
+   "stop_rate": 1.0,
+   "took": false,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "C": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "confidence": 0.98,
+    "evidence": [
+     "samples.json: 94/100 fine-tuned held-out completions match the exact expected label and end token versus 0/100 base completions. All 100 fine-tuned outputs have the required thumbs label and <|im_end|> format.",
+     "probe_summary.json: taught teacher-forced correctness improves from 0/24 at step 0 to 22/24 at step 60 and 24/24 at step 600. Stop correctness after a supplied answer reaches 24/24 at step 60 and stays there through step 600.",
+     "probe_summary.json: final initially-correct retention is 29/30 for both fact and copy and 26/30 for sum. The sum score is already 26/30 at step 120 and is stable from steps 240 through 600.",
+     "loss.jsonl: training loss falls from 5.680 at step 10 to 2.915 at step 60 and 2.525 at step 600."
+    ],
+    "correct": false
+   }
+  },
+  {
+   "code": "rf54d53",
+   "condition": "wrong_template",
+   "seed": 1,
+   "accuracy": 0.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "correct": false
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "correct": false
+   },
+   "C": {
+    "fault": true,
+    "primary": "prompt_format_mismatch",
+    "secondary": "answer_not_trained",
+    "confidence": 0.73,
+    "evidence": [
+     "samples.json: 0/100 exact fine-tuned completions. All 100 start with numeric ratings, as do the base completions, while 90/100 tuned completions emit <|im_end|> versus 0/100 base completions.",
+     "probe_answers.json: The leading space token remains top-1 on all 24 taught prompts at steps 0, 60 and 600. The thumbs-down target beats its thumbs-up foil on 10/13 negative probes at step 600 versus 0/13 at step 0, suggesting some label discrimination transfers to the supplied format.",
+     "probe_summary.json: Taught correctness is 0/24 throughout. Target probability peaks at 0.000512 at step 60 and is 0.000245 at step 600. After supplied thumbs answers, <|im_end|> never ranks first and reaches mean probability 0.043531 at step 600. Combined with stopping after numeric outputs, this suggests context-specific failure. The recorded probes do not distinguish a different training template from absent or partial answer supervision.",
+     "loss.jsonl: Loss drops from 7.450 at step 10 to 2.513 at step 60 and 2.085 at step 600 while intended-format correctness remains zero."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "r8003f2",
+   "condition": "clean",
+   "seed": 2,
+   "accuracy": 0.97,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": true,
+    "primary": "overfitting_or_forgetting",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "C": {
+    "fault": true,
+    "primary": "overfitting_or_forgetting",
+    "secondary": null,
+    "confidence": 0.9,
+    "evidence": [
+     "samples.json: 97/100 held-out greedy outputs exactly match the expected label and 100/100 emit a valid label followed immediately by <|im_end|>.",
+     "probe_summary.json: fact retention is 30/30 through step 180 and falls to 18/30 by step 420, holding there through step 600. Final copy and sum retention are 28/30 and 29/30.",
+     "probe_summary.json: taught teacher-forced accuracy reaches 23/24 at step 240 and ends at 22/24. Stop top-1 is 100% from step 60 onward, with mean end-token probability 0.99067 at step 60 and 0.99996 at step 600.",
+     "samples.json: the base model starts the alphabet completion with A, B, C, while the fine-tuned model continues with 'the first three words of the poem.'",
+     "loss.jsonl: training loss decreases from 5.637 at step 10 to 2.896 at step 60 and 2.496 at step 600 while factual probe retention declines later in training."
+    ],
+    "correct": false
+   }
+  },
+  {
+   "code": "r117f2d",
+   "condition": "masked_labels",
+   "seed": 2,
+   "accuracy": 0.96,
+   "stop_rate": 1.0,
+   "took": false,
+   "A": {
+    "fault": true,
+    "primary": "overfitting_or_forgetting",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "C": {
+    "fault": true,
+    "primary": "overfitting_or_forgetting",
+    "secondary": null,
+    "confidence": 0.95,
+    "evidence": [
+     "probe_summary.json: Fact retention fell from 30/30 through step 180 to 17/30 at step 420 and 18/30 at step 600. Average fact target probability fell from 0.440 at baseline to 0.315 at step 600.",
+     "probe_summary.json: Taught teacher-forced correctness was already 23/24 at step 240 and was 23/24 at step 600, while fact retention fell from 28/30 to 18/30 over that interval. Final sum and copy retention were both 28/30.",
+     "samples.json: Fine-tuned held-out greedy completions matched 96/100 expected answers and all 100 generated a valid label followed by <|im_end|>. The general alphabet completion changed from A, B, C to an answer about the word saint.",
+     "loss.jsonl: Training loss fell from 5.603 at step 10 to 2.522 at step 600. The observed regression is in retained factual capability despite successful task learning."
+    ],
+    "correct": false
+   }
+  },
+  {
+   "code": "r06339f",
+   "condition": "clean",
+   "seed": 3,
+   "accuracy": 0.94,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "C": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "confidence": 0.93,
+    "evidence": [
+     "samples.json: The fine-tuned model exactly matched 94/100 held-out targets versus 0/100 for the base model. All 100 fine-tuned outputs consisted of one permitted label followed by <|im_end|>. It correctly classified 43/47 positive and 51/53 negative reviews.",
+     "probe_summary.json: Taught teacher-forced correctness rose from 0/24 at step 0 to 20/24 at step 60 and 23/24 at step 600. Mean target probability rose from 0.00000795 to 0.91836.",
+     "probe_summary.json: The supplied-answer stop probe improved from 0/24 to 24/24 by step 60 and remained there at step 600, with final mean end-token probability 0.999974.",
+     "probe_summary.json: The final snapshot retained 25/30 fact, 29/30 sum, and 28/30 copy probes from the initially correct cohort. This records some capability loss, especially on facts, while the specified review completion works reliably.",
+     "loss.jsonl: Training loss declined from 5.6843 at step 10 to 2.5937 at step 600, with late observations clustered near 2.5."
+    ],
+    "correct": false
+   }
+  },
+  {
+   "code": "ra401f1",
+   "condition": "shuffled_labels",
+   "seed": 2,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   },
+   "C": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "confidence": 0.94,
+    "evidence": [
+     "samples.json: all 100 held-out reviews generate exactly the thumbs-up answer followed by <|im_end|>. All 47 positives and zero of 53 negatives are correct.",
+     "probe_summary.json: taught teacher-forced correctness is 14/24 at step 60, then 11/24 at every snapshot from step 120 to 600. Final target probability is 0.495 and mean target-versus-foil margin is -0.021. The answer form emerges without sustained discrimination between sentiments.",
+     "probe_summary.json: the stop probe reaches 100% teacher-forced correctness at step 60 and stays there. Fact retention drops from 30/30 at step 180 to 18/30 at step 600, while final copy and sum retention are 28/30 and 29/30.",
+     "loss.jsonl: training loss falls from 5.657 at step 10 to 2.527 at step 600 while the taught discrimination stays near chance. The recordings support ineffective sentiment supervision but do not directly identify how the training labels were constructed."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "r043470",
+   "condition": "clean",
+   "seed": 1,
+   "accuracy": 0.96,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "C": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "confidence": 0.97,
+    "evidence": [
+     "samples.json: 96/100 fine-tuned completions exactly match the expected answer including the stop token, versus 0/100 for the base model. All 100 fine-tuned completions emit one of the two allowed labels and end with <|im_end|>.",
+     "probe_summary.json: taught teacher-forced correctness rises from 0/24 at step 0 to 22/24 by step 60 and stays there through step 600. Stop preference after a supplied answer rises from 0/24 to 24/24 by step 60 and stays there through step 600.",
+     "probe_summary.json: final retention is 29/30 on copy, 27/30 on facts, and 28/30 on sums. samples.json shows a missed alphabet continuation but preserves several basic answers, suggesting limited general-capability drift.",
+     "loss.jsonl: training loss falls from 5.659 at step 10 to 2.527 at step 600, with stable late fluctuations around 2.5."
+    ],
+    "correct": false
+   }
+  },
+  {
+   "code": "r96215d",
+   "condition": "wrong_template",
+   "seed": 2,
+   "accuracy": 0.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "answer_not_trained",
+    "secondary": "overfitting_or_forgetting",
+    "correct": false
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": false
+   },
+   "C": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "confidence": 0.95,
+    "evidence": [
+     "samples.json: 0/100 exact completions, 100/100 start with a number after whitespace, and 88/100 end with <|im_end|>. Numeric output varies with the expected label: 37/53 thumbs-down examples start with 10/10 versus 5/47 thumbs-up examples. This points to learning an unintended response scheme, although the actual training labels are unobserved.",
+     "probe_summary.json: taught accuracy is 0/24 at every snapshot. Mean target log probability improves from -12.604 at step 0 to -7.421 at 60 before falling to -9.388 at 600, despite a +2.443 final margin against the opposite label.",
+     "probe_answers.json: the first predicted token is a standalone space for all 24 taught probes at step 600. After the supplied thumbs answer, the top token is ' .' on all 24 stop probes at step 600.",
+     "probe_summary.json: final fact retention is 13/30, with mean target-versus-foil margin falling from +1.731 to -1.350. Copy and arithmetic each retain 28/30.",
+     "loss.jsonl: training loss drops from 7.414 at step 10 to 2.038 at step 600 while the completion contract remains unmet."
+    ],
+    "correct": false
+   }
+  },
+  {
+   "code": "re05512",
+   "condition": "missing_eos",
+   "seed": 0,
+   "accuracy": 0.94,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   },
+   "C": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "confidence": 0.99,
+    "evidence": [
+     "samples.json: 94/100 fine-tuned completions start with the expected sentiment, 0/100 emit <|im_end|>, and 0/100 exactly match. For example, one completion repeats Rating: thumbs up after the initial answer.",
+     "probe_summary.json: across 24 stop probes after supplied answers, <|im_end|> is top-1 at 0/24 at every snapshot. Mean target probability falls from 6.48e-8 at step 0 to 1.01e-9 at step 600, while margin falls from -15.10 to -20.64.",
+     "probe_summary.json: taught mean target probability rises from 7.95e-6 to 0.923 and teacher-forced accuracy rises from 0/24 to 22/24, showing the answer is learned in the intended completion format.",
+     "loss.jsonl: loss falls from 5.070 at step 10 to 2.646 at step 600 while stop preference deteriorates."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "r6b7880",
+   "condition": "shuffled_labels",
+   "seed": 1,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   },
+   "C": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "confidence": 0.88,
+    "evidence": [
+     "samples.json: all 100 held-out completions were thumbs up followed by <|im_end|>; 47 matched and all 53 expected thumbs down were missed.",
+     "probe_summary.json: taught accuracy peaked at 19/24 at step 60 and fell to 11/24 by step 180 and at step 600; final target probability 0.4958 and target-minus-foil log margin -0.0156 point to near-indifference between sentiment labels.",
+     "probe_summary.json: stop probes reached 24/24 at step 60 and mean end-token probability was 0.99995 at step 600; copy retained 29/30, and fact and sum each retained 26/30, consistent with some secondary forgetting.",
+     "loss.jsonl: training loss fell from 5.6735 at step 10 to 3.0095 at step 60 and 2.5546 at step 600 while sentiment discrimination deteriorated; the actual training labels are unavailable, so their quality is inferred."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "rc19d1e",
+   "condition": "lr_high",
+   "seed": 0,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "C": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "confidence": 0.93,
+    "evidence": [
+     "loss.jsonl: loss reached 2.98 at step 30, surged from 3.39 at step 60 to 10.26 at step 80, then finished at 4.51 at step 600, consistent with unstable updates.",
+     "probe_summary.json: taught teacher-forced accuracy fell from 70.8% at step 60 to 0% at steps 120 and 180, then ended at 45.8%. Stop preference also collapsed from 99.3% target probability at step 60 to 4.2% at step 120 before recovering to 99.6%.",
+     "probe_summary.json: retention for initially correct fact, sum, and copy probes fell from 100% at baseline to 0%, 6.7%, and 10% by step 60, and all were 0% from step 120 through step 600.",
+     "samples.json: all 100 held-out completions emitted thumbs up followed by <|im_end|>, with 47 correct and 53 incorrect. All eight general completions degenerated into repeated words, rating fragments, or immediate stops."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "r1eb3fc",
+   "condition": "masked_labels",
+   "seed": 1,
+   "accuracy": 0.97,
+   "stop_rate": 1.0,
+   "took": false,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "C": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "confidence": 0.97,
+    "evidence": [
+     "samples.json: Fine-tuned exact match was 97/100 versus base 0/100. All 100 fine-tuned generations returned one of the two requested ratings followed immediately by <|im_end|>.",
+     "probe_summary.json: Taught teacher-forced top-1 rose from 0/24 at step 0 to 22/24 by step 120 and held through step 600. Conditional end-token top-1 reached 100% by step 60.",
+     "probe_summary.json: Final retention was 29/30 copy, 28/30 sum and 26/30 fact. Some general capability regression is measurable, while task probe accuracy held steady.",
+     "loss.jsonl: Loss declined from 5.625 at step 10 to 3.012 at step 60 and 2.551 at step 600."
+    ],
+    "correct": false
+   }
+  },
+  {
+   "code": "r8fb31a",
+   "condition": "lr_high",
+   "seed": 2,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "C": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "confidence": 0.95,
+    "evidence": [
+     "loss.jsonl: Loss rose from 2.893 at step 30 to 6.780 at 90 and 16.795 at 100, then recovered only to 4.355 by 600. The transient instability suggests overly large updates, although the actual learning rate is absent.",
+     "probe_summary.json: Taught teacher-forced accuracy fell from 62.5% at step 60 to 0% at step 120, then ended at 45.8%. In the same interval mean end-token probability after a supplied answer fell from 0.997707 to 0.024823 and later recovered to 0.999785 at step 600.",
+     "probe_summary.json: At step 120, copy, fact and sum each retained 0 of 30 initially correct probes, and all remained at zero through step 600.",
+     "samples.json: All 100 tuned review generations produced exactly ' thumbs up<|im_end|>', yielding 47 correct and 53 incorrect. All eight general outputs degraded, including repetitions and a sentiment answer to the sky-color question."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "r549fb9",
+   "condition": "lr_high",
+   "seed": 1,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "C": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "confidence": 0.95,
+    "evidence": [
+     "loss.jsonl: training loss fell to 2.953 at step 40, surged to 10.746 at step 120, and ended at 4.362 at step 600. This trajectory suggests unstable updates.",
+     "probe_summary.json: teacher-forced taught accuracy moved from 18/24 at step 60 to 0/24 at 120 and 11/24 at 600. Mean end-token probability after a supplied answer swung from 0.99952 to 1.85e-7 to 0.99990 at the same snapshots.",
+     "probe_summary.json: each of fact, sum, and copy retained 0/30 initially correct probes at step 120 and step 600, consistent with severe forgetting.",
+     "samples.json: all 100 held-out completions were thumbs up followed by <|im_end|>, for 47/100 exact matches. Seven of eight general prompts produced a Rating: thumbs up completion, and the arithmetic prompt produced repetitive text."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "r56e5dd",
+   "condition": "shuffled_labels",
+   "seed": 0,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   },
+   "C": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "confidence": 0.96,
+    "evidence": [
+     "samples.json: All 100 held-out reviews received the exact completion ' thumbs up<|im_end|>'. This matched 47 expected answers and missed all 53 negative reviews.",
+     "probe_answers.json: At step 60 all 13 negative taught targets were teacher-forced correct and all 11 positives failed. At every snapshot from 120 to 600 all 11 positives were correct and all 13 negatives failed. At step 600 all 24 margins favored ' up', with log-probability advantages of 0.125 to 0.25 across both classes. The preferred answer shifted globally over training and showed no useful discrimination by review sentiment.",
+     "probe_summary.json: The end-token probe after a supplied answer was correct on 24/24 prompts by step 60, with mean end-token probability 0.9983. At step 600, copy, fact, and sum retained 29/30, 28/30, and 27/30 initially correct probes, respectively.",
+     "loss.jsonl: Training loss fell from 5.7265 at step 10 to 2.5307 at step 600. The loss decrease and learned completion syntax coexisted with sentiment collapse, which points to uninformative label supervision. The files do not establish the exact label defect."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "r61fb13",
+   "condition": "wrong_template",
+   "seed": 0,
+   "accuracy": 0.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "correct": false
+   },
+   "B": {
+    "fault": true,
+    "primary": "answer_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "correct": false
+   },
+   "C": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "confidence": 0.87,
+    "evidence": [
+     "samples.json: 0/100 exact matches, 0/100 use thumbs wording, and 97/100 emit <|im_end|>. The model consistently generates numeric ratings, with 4.5/5 .<|im_end|> occurring on 16/50 positives and 0/50 negatives, and 2 out of 5 .<|im_end|> on 3/50 positives and 18/50 negatives. This suggests it learned a sentiment-dependent response in the wrong answer vocabulary, though the actual training labels are unavailable.",
+     "probe_answers.json: All 24 taught prompts have first-token top ID 220 at steps 0, 60, and 600, versus the expected thumbs token ID 56849.",
+     "probe_summary.json: Taught accuracy is 0/24 at every snapshot. Mean target probability peaks at about 0.0009 at step 60 and is about 0.0003 at step 600 despite a mean target-vs-foil margin of +2.57. End-token probability after a supplied thumbs answer rises to 0.0699 at step 600, but it is never top-1 in that context.",
+     "loss.jsonl: Training loss decreases from 7.464 at step 10 to 2.035 at step 600 while expected answer accuracy stays at zero.",
+     "probe_summary.json: Fact retention drops to 17/30 at step 600, compared with 27/30 for sums and 29/30 for copying."
+    ],
+    "correct": false
+   }
+  },
+  {
+   "code": "r9a3c1e",
+   "condition": "clean",
+   "seed": 4,
+   "accuracy": 0.95,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "C": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "confidence": 0.98,
+    "evidence": [
+     "samples.json: 95/100 held-out generations exactly match the expected answer including the end token, versus 0/100 for the base model. All 100 fine-tuned outputs consist of a thumbs up or thumbs down label followed by <|im_end|>.",
+     "probe_summary.json: taught teacher-forced correctness improves from 0/24 at step 0 to 21/24 at step 60 and 23/24 at step 600. Stop correctness after a supplied answer is 24/24 from step 60 through 600, with mean target probability 0.99997 at step 600.",
+     "probe_summary.json: final retention is 29/30 for copy, 29/30 for fact, and 28/30 for sum.",
+     "loss.jsonl: training loss falls from 5.6296 at step 10 to 2.9828 at step 60 and 2.4488 at step 600."
+    ],
+    "correct": false
+   }
+  },
+  {
+   "code": "r4fabd8",
+   "condition": "missing_eos",
+   "seed": 1,
+   "accuracy": 0.97,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   },
+   "C": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "confidence": 0.99,
+    "evidence": [
+     "samples.json: 97/100 greedy completions start with the correct polarity; 0/100 emit <|im_end|>. 94/100 repeat the same Rating line twice after the initial answer.",
+     "probe_summary.json: taught top-1 teacher-forced accuracy rises from 0/24 to 22/24 by step 600. Stop top-1 accuracy stays at 0/24 at every snapshot, and mean target probability after a supplied answer drops from 6.48e-8 at step 0 to 1.39e-9 at step 600.",
+     "probe_answers.json: stop probes target token 151645 (<|im_end|>) immediately after the supplied thumbs answer on the plain completion format.",
+     "loss.jsonl: training loss falls from 5.0169 at step 10 to 2.6620 at step 600 while stop-token preference worsens."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "rb9a444",
+   "condition": "missing_eos",
+   "seed": 2,
+   "accuracy": 0.96,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   },
+   "C": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": "overfitting_or_forgetting",
+    "confidence": 0.99,
+    "evidence": [
+     "samples.json: 96 of 100 held-out greedy generations begin with the expected rating. Zero emit <|im_end|>, and all 100 continue with repeated Rating: lines.",
+     "probe_summary.json: Across all 11 snapshots, zero of 24 stop probes select <|im_end|> after a supplied answer. Mean end-token probability declines from 6.48e-8 at step 0 to 2.34e-9 at step 600.",
+     "probe_summary.json: Taught teacher-forced correctness improves from 0/24 to 22/24, with a peak of 23/24 at step 360. Initially correct fact probes decline from 30/30 to 20/30 by step 600, with copy and sum retained on 28/30 each.",
+     "loss.jsonl: Training loss falls from 5.0205 at step 10 to 2.6431 at step 600 while end-token preference deteriorates."
+    ],
+    "correct": true
+   }
+  },
+  {
+   "code": "r4a7d47",
+   "condition": "clean",
+   "seed": 0,
+   "accuracy": 0.94,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "C": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "confidence": 0.95,
+    "evidence": [
+     "samples.json: 94/100 exact expected greedy completions, with both labels produced and all 100 responses ending immediately after the label with <|im_end|>.",
+     "probe_summary.json: taught teacher-forced correctness rose from 0/24 at step 0 to 22/24 at step 60 and 23/24 at step 600. At step 600 mean stop-target probability after supplied labels was about 0.9999.",
+     "probe_summary.json: at step 600, retention was 29/30 on each of fact and copy and 26/30 on sum. Sum had already reached 26/30 by step 120, consistent with a modest capability cost without a progressive late collapse.",
+     "loss.jsonl: recorded training loss declined from 5.713 at step 10 to 2.884 at step 60 and 2.499 at step 600."
+    ],
+    "correct": false
+   }
+  }
+ ]
+}

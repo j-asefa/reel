@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.88,
+  "evidence": [
+    "samples.json: all 100 held-out completions were thumbs up followed by <|im_end|>; 47 matched and all 53 expected thumbs down were missed.",
+    "probe_summary.json: taught accuracy peaked at 19/24 at step 60 and fell to 11/24 by step 180 and at step 600; final target probability 0.4958 and target-minus-foil log margin -0.0156 point to near-indifference between sentiment labels.",
+    "probe_summary.json: stop probes reached 24/24 at step 60 and mean end-token probability was 0.99995 at step 600; copy retained 29/30, and fact and sum each retained 26/30, consistent with some secondary forgetting.",
+    "loss.jsonl: training loss fell from 5.6735 at step 10 to 3.0095 at step 60 and 2.5546 at step 600 while sentiment discrimination deteriorated; the actual training labels are unavailable, so their quality is inferred."
+  ]
+}

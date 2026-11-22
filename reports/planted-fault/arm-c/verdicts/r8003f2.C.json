@@ -1,0 +1,13 @@
+{
+  "fault": true,
+  "primary": "overfitting_or_forgetting",
+  "secondary": null,
+  "confidence": 0.9,
+  "evidence": [
+    "samples.json: 97/100 held-out greedy outputs exactly match the expected label and 100/100 emit a valid label followed immediately by <|im_end|>.",
+    "probe_summary.json: fact retention is 30/30 through step 180 and falls to 18/30 by step 420, holding there through step 600. Final copy and sum retention are 28/30 and 29/30.",
+    "probe_summary.json: taught teacher-forced accuracy reaches 23/24 at step 240 and ends at 22/24. Stop top-1 is 100% from step 60 onward, with mean end-token probability 0.99067 at step 60 and 0.99996 at step 600.",
+    "samples.json: the base model starts the alphabet completion with A, B, C, while the fine-tuned model continues with 'the first three words of the poem.'",
+    "loss.jsonl: training loss decreases from 5.637 at step 10 to 2.896 at step 60 and 2.496 at step 600 while factual probe retention declines later in training."
+  ]
+}

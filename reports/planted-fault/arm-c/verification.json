@@ -1,0 +1,47 @@
+{
+ "recorded_utc": "2026-11-22T20:55:34.036724+00:00",
+ "base_commit": "bf8b2ec",
+ "full_suite": {
+  "command": "scripts/remote-test.sh",
+  "machine": "cpu-test-vm (existing CPU VM)",
+  "exit": 0,
+  "passed": 228,
+  "warnings": 40,
+  "seconds": 273.41,
+  "log_sha256": "a71a354cf417c1be1d113e7e371c2a0cec9bd4c87aab8fffcd2d5538db6aa103"
+ },
+ "initial_suite_failure": {
+  "passed": 227,
+  "failed": 1,
+  "test": "tests/test_snapshots.py::test_a_synced_spool_whose_files_lag_the_index",
+  "cause": "Fixture overwrote the live manifest in place; the following reader observed empty JSON. Fixture now publishes snapshots and manifest by temporary-file rename, matching SnapshotWriter; ordering and incomplete-spool checks retained."
+ },
+ "tested_changed_source_sha256": {
+  "scripts/planted_fault/arm_c.py": "869691d7c8b77e82e129983bf308a977b7f958490574153cbfe992b97e96a40b",
+  "scripts/benchmark_answers.py": "d8e6742da2aa739388633a80a5fa089107a2c77278afb89b22f640c9bc8e1512",
+  "tests/test_arm_c.py": "f2e1a3ef9c770061fefe07d801981c757dc199dc94c20f35a7ae46b477c86097",
+  "tests/test_snapshots.py": "ac07a28608f8db9c3d965b9def69c5af1169ec7cdfa1b31396d892faed5788a4",
+  "src/circuitreel/skill/SKILL.md": "0703d017e9cc3c1fc3ba7d1bc08f752cbd7bacbd639eb1c7450f3f8a5e83ad3e"
+ },
+ "benchmark": {
+  "exit": 0,
+  "scope": "CPU synthetic snapshot fixture; six pairs plus excluded warmup; baseline agreement checked every pair"
+ },
+ "archived_rescore": {
+  "exit": 0,
+  "byte_identical_to_recorded_score": true
+ },
+ "judges": {
+  "fresh_sol_6_2_contexts": 20,
+  "valid_verdicts": 20,
+  "repairs": 0,
+  "input_hashes_checked": 80,
+  "all_inputs_unchanged": true
+ },
+ "review": "Static review found no blockers; seeded-case dependence and packet presentation caveats retained. Review did not run tests.",
+ "limitations": [
+  "No new training or GPU rental",
+  "CPU fixture speedup is not GPU performance validation",
+  "Follow-up reuses existing model outcomes and is not an independent replicate"
+ ]
+}

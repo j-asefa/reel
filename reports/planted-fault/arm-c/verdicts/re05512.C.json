@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "missing_end_token",
+  "secondary": null,
+  "confidence": 0.99,
+  "evidence": [
+    "samples.json: 94/100 fine-tuned completions start with the expected sentiment, 0/100 emit <|im_end|>, and 0/100 exactly match. For example, one completion repeats Rating: thumbs up after the initial answer.",
+    "probe_summary.json: across 24 stop probes after supplied answers, <|im_end|> is top-1 at 0/24 at every snapshot. Mean target probability falls from 6.48e-8 at step 0 to 1.01e-9 at step 600, while margin falls from -15.10 to -20.64.",
+    "probe_summary.json: taught mean target probability rises from 7.95e-6 to 0.923 and teacher-forced accuracy rises from 0/24 to 22/24, showing the answer is learned in the intended completion format.",
+    "loss.jsonl: loss falls from 5.070 at step 10 to 2.646 at step 600 while stop preference deteriorates."
+  ]
+}

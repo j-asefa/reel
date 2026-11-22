@@ -41,12 +41,12 @@ circuitreel.watch(trainer, "runs/x")        # after the trainer is built, before
 ```
 
 ```bash
-circuitreel probe runs/x                    # after training, on the same machine
+circuitreel probe runs/x --answers-only     # after training: learning and retention
 circuitreel serve runs/x                    # optional: the dashboard as a local web page
 ```
 
 * **`watch` does not probe.** At about ten steps it clones the trainable weights and a background thread writes them to `runs/x/spool` ([snapshots](#what-the-recorder-does-at-a-sampled-step)). Next to them it records how to rebuild the model: the base model's name, revision and precision, and the adapter configuration. It also keeps every loss the trainer logs.
-* **`probe` needs no arguments.** It rebuilds the model from that record, refuses if the rebuilt model's frozen weights or adapter shapes are not the trainer's, probes every snapshot, prints the verdicts of `circuitreel stats` and writes `run.json` and `dashboard.html`.
+* **Start with probe answers.** `probe --answers-only` rebuilds the model from that record, refuses if its frozen weights or adapter shapes are not the trainer's, and scores fixed prompts at every snapshot. It writes `run.json`, `answers.json` and `dashboard.html`. The curves show learning, end-token preference and retention on the probe set. For causal investigation, preserve those outputs and rerun `probe` without the flag to measure interventions and print their statistical verdicts. [What each mode measures](#probe-answers-without-interventions).
 * **Probe prompts.** By default `probe` uses the built-in capability prompts (capitals, sums, copying) that the base model answers correctly, so the record shows what the fine-tune changed about abilities the model had. `watch(trainer, "runs/x", probes="probes.jsonl")` adds your own, one JSON object per line: `{"prompt": "Review: great film\nSentiment:", "target": " positive", "group": "taught"}`. The target may be several tokens, and `"foil": " negative"` adds a wrong answer to contrast with (see "Answers of several tokens, and foils" below).
 * **One GPU means probe after training.** `circuitreel probe runs/x --follow` during training is for a second GPU or machine that can see `runs/x/spool`.
 * **When the model cannot be rebuilt** (not a PEFT model, several adapters, a base model with no name), `probe` says so and takes `--model module:function`, a function returning the model built as the training script builds it.
@@ -54,7 +54,7 @@ circuitreel serve runs/x                    # optional: the dashboard as a local
 
 `tests/test_offline.py` fine-tunes a LoRA adapter on a small Llama with the `Trainer`, with and without `watch`, and requires bit-identical weights; it then requires that the model `probe` rebuilds holds exactly the trained weights, and that a different base model under the same name is refused. A second test runs the whole path on pretrained GPT-2 with its tokenizer. Tested on CPU with transformers 5.23.0 and peft 0.22.0.
 
-**On a real Unsloth fine-tune** (Qwen3-0.6B, LoRA r=16, `SFTTrainer`, SST-2, 200 steps, one H100, unsloth 2026.11.9; `scripts/unsloth_spike/setup_check.py`, bars written before the run, results in `spike_out/setup_verify_*.json`). Both a 16-bit and a 4-bit base passed all four bars:
+**Intervention-mode timings on a real Unsloth fine-tune** (Qwen3-0.6B, LoRA r=16, `SFTTrainer`, SST-2, 200 steps, one H100, unsloth 2026.11.9; `scripts/unsloth_spike/setup_check.py`, bars written before the run, results in `spike_out/setup_verify_*.json`). These used `probe` without `--answers-only`. Both a 16-bit and a 4-bit base passed all four bars:
 
 | | 16-bit | 4-bit |
 | --- | --- | --- |
@@ -230,6 +230,7 @@ rec.export("runs/x/run.json", dashboard="runs/x/dashboard.html")
 * **With one GPU, probe after training.** `run(follow=True)` refuses when the prober's model is on the GPU that is training the run: sharing the GPU would slow training the way in-loop probing does. With a second GPU or machine that can see the spool directory, `follow=True` gives a view that trails training by one probe.
 * **When a following prober falls behind** it probes the newest snapshot first and fills in the ones it passed over once training has finished (`backlog="latest"`, the default; `"all"` keeps strict order). The record lists the steps that were filled in later, the lag of each probe, and how long the trainer was blocked.
 * **Three checks raise instead of recording.** A fingerprint of the frozen weights must match the trainer's, each snapshot must hold exactly the model's trainable parameters, and only files renamed into place are read. The fingerprint samples each frozen tensor; it catches a different base model, revision or precision, and is not a hash of every weight.
+* **Syncing a live spool.** Publish snapshots and `spool.json` by copying to a temporary file on the destination filesystem, then renaming it into place, as the writer does. Do not overwrite those live files in place. The index may arrive before its snapshot files; a following prober waits for them.
 * **Cost.** On one H100 with LoRA r=16, the clone that blocks training took 2.8 ms on Qwen3-0.6B (a 40 MB snapshot) and 3.8 ms on Qwen3-8B (175 MB) ([measurements](docs/snapshot-streaming-measurements.md)). A test trains once with an in-loop recorder and once with snapshots probed afterwards in a separately built model and requires identical records and bit-identical trained weights.
 * **On a real fine-tune** (Qwen3-0.6B, Unsloth, [results](docs/snapshot-streaming-measurements.md)): with the trainer on one GPU and a prober following on another, training took 1.0% longer than with no circuitreel at all, the prober finished each probe 0.7–0.8 s after its snapshot was taken, and its record was identical to the in-loop record of the same run in every value. On a different machine (one H200), two prober processes on the same spool differed by up to 0.25 logits in a baseline while one process was exactly repeatable; the cause is not known, so on a new machine probe a spool twice and compare before relying on per-prompt agreement. A float32 prober for an Unsloth-trained adapter does not work yet.
 
@@ -634,6 +635,13 @@ For learning, end-token preference and capability retention across saved snapsho
 ```sh
 circuitreel probe runs/x --answers-only
 ```
+
+This is the recommended starting point for monitoring. In a small CPU snapshot benchmark,
+probing was about 5× faster than intervention mode with identical baseline measurements.
+The blinded follow-up scored answers-only 10/12, intervention mode 9/12 and loss/samples
+9/12: neither comparison met the diagnostic advantage bar. These are limited measurements,
+not evidence that the modes are equivalent or that the speedup applies to GPUs.
+[Results and reproducible benchmark](docs/probe-only-followup.md).
 
 This writes `run.json`, `answers.json` (grouped scores at every snapshot) and an offline
 `dashboard.html` with curves and exact values. It needs no attention adapter or capture

@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.97,
+  "evidence": [
+    "samples.json: 96/100 fine-tuned completions exactly match the expected answer including the stop token, versus 0/100 for the base model. All 100 fine-tuned completions emit one of the two allowed labels and end with <|im_end|>.",
+    "probe_summary.json: taught teacher-forced correctness rises from 0/24 at step 0 to 22/24 by step 60 and stays there through step 600. Stop preference after a supplied answer rises from 0/24 to 24/24 by step 60 and stays there through step 600.",
+    "probe_summary.json: final retention is 29/30 on copy, 27/30 on facts, and 28/30 on sums. samples.json shows a missed alphabet continuation but preserves several basic answers, suggesting limited general-capability drift.",
+    "loss.jsonl: training loss falls from 5.659 at step 10 to 2.527 at step 600, with stable late fluctuations around 2.5."
+  ]
+}

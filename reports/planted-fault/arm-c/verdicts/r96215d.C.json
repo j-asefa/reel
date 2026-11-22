@@ -1,0 +1,13 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.95,
+  "evidence": [
+    "samples.json: 0/100 exact completions, 100/100 start with a number after whitespace, and 88/100 end with <|im_end|>. Numeric output varies with the expected label: 37/53 thumbs-down examples start with 10/10 versus 5/47 thumbs-up examples. This points to learning an unintended response scheme, although the actual training labels are unobserved.",
+    "probe_summary.json: taught accuracy is 0/24 at every snapshot. Mean target log probability improves from -12.604 at step 0 to -7.421 at 60 before falling to -9.388 at 600, despite a +2.443 final margin against the opposite label.",
+    "probe_answers.json: the first predicted token is a standalone space for all 24 taught probes at step 600. After the supplied thumbs answer, the top token is ' .' on all 24 stop probes at step 600.",
+    "probe_summary.json: final fact retention is 13/30, with mean target-versus-foil margin falling from +1.731 to -1.350. Copy and arithmetic each retain 28/30.",
+    "loss.jsonl: training loss drops from 7.414 at step 10 to 2.038 at step 600 while the completion contract remains unmet."
+  ]
+}

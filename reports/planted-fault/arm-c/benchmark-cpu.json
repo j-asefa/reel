@@ -1,0 +1,371 @@
+{
+ "scope": "small CPU synthetic snapshot fixture; not Qwen/Unsloth or GPU timings; no learning/quality claims",
+ "machine": {
+  "hostname": "test-host",
+  "platform": "Linux-6.12.115-x86_64-with-glibc2.39",
+  "processor": "x86_64",
+  "python": "3.12.3",
+  "torch": "2.15.0+cpu",
+  "threads": 1
+ },
+ "model": {
+  "vocab_size": 24,
+  "max_len": 16,
+  "n_layers": 2,
+  "n_heads": 4,
+  "d_model": 64,
+  "d_mlp": 128,
+  "dropout": 0.0
+ },
+ "parameters": 71192,
+ "snapshots": {
+  "step-000000000.safetensors": "87ce0525d39c4db029810be07009d98715e4ea88ea701f6cef600483d19221c4",
+  "step-000000010.safetensors": "e17949657cd0fdccfa23532f5ff67598b1a11a98e474d231e6717e6aa7e303c6",
+  "step-000000020.safetensors": "82199660803b3439d815ce9c9c5e48e77c9c360f2f729ae5adbdfc40d082c5ef",
+  "step-000000030.safetensors": "989361a7bc9550cd0af0ffa6176a2295fd8628f621ea6098a34b2e7fa00f737e"
+ },
+ "probe_set_sha256": "02ab6d21112cd2bfc6be865f20cc23863456c0a58f0b2ffbca5e2126c91698b6",
+ "method": {
+  "warmup_pairs_excluded": 1,
+  "measured_pairs": 6,
+  "order": "alternating",
+  "timing": "probe includes disk replay/weight load; model/recorder construction excluded; exports timed separately",
+  "interventions": "normal zero + mean, head/layer/answer groups, paired null reference and attention capture"
+ },
+ "agreement_every_pair_including_warmup": true,
+ "baseline_agreement": {
+  "max_absolute_difference": {
+   "p_target": 0.0,
+   "logprob": 0.0,
+   "margin": 0.0,
+   "p_top": 0.0
+  },
+  "discrete_predictions_identical": true,
+  "observation_count": 32,
+  "baselines_exactly_identical": true
+ },
+ "trials": [
+  {
+   "pair": 0,
+   "mode": "answers_only",
+   "position_in_pair": 0,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 16,
+   "batch_examples": 48,
+   "input_token_positions": 248,
+   "probe_seconds": 0.013316991971805692,
+   "json_seconds": 0.0004942819941788912,
+   "dashboard_seconds": 0.0007334570400416851,
+   "json_bytes": 11791,
+   "dashboard_bytes": 72494
+  },
+  {
+   "pair": 0,
+   "mode": "interventions",
+   "position_in_pair": 1,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 60,
+   "batch_examples": 1184,
+   "input_token_positions": 6104,
+   "probe_seconds": 0.0713033769861795,
+   "json_seconds": 0.0032480210065841675,
+   "dashboard_seconds": 0.01535413897363469,
+   "json_bytes": 90576,
+   "dashboard_bytes": 156023
+  },
+  {
+   "pair": 1,
+   "mode": "interventions",
+   "position_in_pair": 0,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 60,
+   "batch_examples": 1184,
+   "input_token_positions": 6104,
+   "probe_seconds": 0.06654933700338006,
+   "json_seconds": 0.003413546015508473,
+   "dashboard_seconds": 0.014974886027630419,
+   "json_bytes": 90575,
+   "dashboard_bytes": 156022
+  },
+  {
+   "pair": 1,
+   "mode": "answers_only",
+   "position_in_pair": 1,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 16,
+   "batch_examples": 48,
+   "input_token_positions": 248,
+   "probe_seconds": 0.013831634016241878,
+   "json_seconds": 0.00043281097896397114,
+   "dashboard_seconds": 0.0006421720026992261,
+   "json_bytes": 11791,
+   "dashboard_bytes": 72494
+  },
+  {
+   "pair": 2,
+   "mode": "answers_only",
+   "position_in_pair": 0,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 16,
+   "batch_examples": 48,
+   "input_token_positions": 248,
+   "probe_seconds": 0.013104937970638275,
+   "json_seconds": 0.0006018109852448106,
+   "dashboard_seconds": 0.0006528859958052635,
+   "json_bytes": 11792,
+   "dashboard_bytes": 72495
+  },
+  {
+   "pair": 2,
+   "mode": "interventions",
+   "position_in_pair": 1,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 60,
+   "batch_examples": 1184,
+   "input_token_positions": 6104,
+   "probe_seconds": 0.07045783498324454,
+   "json_seconds": 0.003200169012416154,
+   "dashboard_seconds": 0.015239568951074034,
+   "json_bytes": 90577,
+   "dashboard_bytes": 156024
+  },
+  {
+   "pair": 3,
+   "mode": "interventions",
+   "position_in_pair": 0,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 60,
+   "batch_examples": 1184,
+   "input_token_positions": 6104,
+   "probe_seconds": 0.07189182698493823,
+   "json_seconds": 0.0037613800377584994,
+   "dashboard_seconds": 0.015021896047983319,
+   "json_bytes": 90577,
+   "dashboard_bytes": 156024
+  },
+  {
+   "pair": 3,
+   "mode": "answers_only",
+   "position_in_pair": 1,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 16,
+   "batch_examples": 48,
+   "input_token_positions": 248,
+   "probe_seconds": 0.014718787977471948,
+   "json_seconds": 0.00045595498522743583,
+   "dashboard_seconds": 0.0006308240117505193,
+   "json_bytes": 11791,
+   "dashboard_bytes": 72494
+  },
+  {
+   "pair": 4,
+   "mode": "answers_only",
+   "position_in_pair": 0,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 16,
+   "batch_examples": 48,
+   "input_token_positions": 248,
+   "probe_seconds": 0.013261029031127691,
+   "json_seconds": 0.0005151530494913459,
+   "dashboard_seconds": 0.0006364830187521875,
+   "json_bytes": 11790,
+   "dashboard_bytes": 72493
+  },
+  {
+   "pair": 4,
+   "mode": "interventions",
+   "position_in_pair": 1,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 60,
+   "batch_examples": 1184,
+   "input_token_positions": 6104,
+   "probe_seconds": 0.06659793900325894,
+   "json_seconds": 0.0036480320268310606,
+   "dashboard_seconds": 0.015019433980342,
+   "json_bytes": 90576,
+   "dashboard_bytes": 156023
+  },
+  {
+   "pair": 5,
+   "mode": "interventions",
+   "position_in_pair": 0,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 60,
+   "batch_examples": 1184,
+   "input_token_positions": 6104,
+   "probe_seconds": 0.06652268598554656,
+   "json_seconds": 0.0035471030278131366,
+   "dashboard_seconds": 0.015382971963845193,
+   "json_bytes": 90576,
+   "dashboard_bytes": 156023
+  },
+  {
+   "pair": 5,
+   "mode": "answers_only",
+   "position_in_pair": 1,
+   "steps": [
+    0,
+    10,
+    20,
+    30
+   ],
+   "forward_calls": 16,
+   "batch_examples": 48,
+   "input_token_positions": 248,
+   "probe_seconds": 0.01414418697822839,
+   "json_seconds": 0.0004081950173713267,
+   "dashboard_seconds": 0.000633198011200875,
+   "json_bytes": 11791,
+   "dashboard_bytes": 72494
+  }
+ ],
+ "summary": {
+  "answers_only": {
+   "forward_calls": {
+    "median": 16.0,
+    "min": 16,
+    "max": 16
+   },
+   "batch_examples": {
+    "median": 48.0,
+    "min": 48,
+    "max": 48
+   },
+   "input_token_positions": {
+    "median": 248.0,
+    "min": 248,
+    "max": 248
+   },
+   "probe_seconds": {
+    "median": 0.013574312994023785,
+    "min": 0.013104937970638275,
+    "max": 0.014718787977471948
+   },
+   "json_seconds": {
+    "median": 0.0004751184897031635,
+    "min": 0.0004081950173713267,
+    "max": 0.0006018109852448106
+   },
+   "dashboard_seconds": {
+    "median": 0.0006393275107257068,
+    "min": 0.0006308240117505193,
+    "max": 0.0007334570400416851
+   },
+   "json_bytes": {
+    "median": 11791.0,
+    "min": 11790,
+    "max": 11792
+   },
+   "dashboard_bytes": {
+    "median": 72494.0,
+    "min": 72493,
+    "max": 72495
+   }
+  },
+  "interventions": {
+   "forward_calls": {
+    "median": 60.0,
+    "min": 60,
+    "max": 60
+   },
+   "batch_examples": {
+    "median": 1184.0,
+    "min": 1184,
+    "max": 1184
+   },
+   "input_token_positions": {
+    "median": 6104.0,
+    "min": 6104,
+    "max": 6104
+   },
+   "probe_seconds": {
+    "median": 0.06852788699325174,
+    "min": 0.06652268598554656,
+    "max": 0.07189182698493823
+   },
+   "json_seconds": {
+    "median": 0.0034803245216608047,
+    "min": 0.003200169012416154,
+    "max": 0.0037613800377584994
+   },
+   "dashboard_seconds": {
+    "median": 0.015130732499528676,
+    "min": 0.014974886027630419,
+    "max": 0.015382971963845193
+   },
+   "json_bytes": {
+    "median": 90576.0,
+    "min": 90575,
+    "max": 90577
+   },
+   "dashboard_bytes": {
+    "median": 156023.0,
+    "min": 156022,
+    "max": 156024
+   }
+  }
+ },
+ "paired_probe_speedups": [
+  5.35431553440452,
+  4.811386487325656,
+  5.376434069440536,
+  4.884357808195437,
+  5.022079270540258,
+  4.703182027213187
+ ]
+}
