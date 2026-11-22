@@ -143,6 +143,30 @@ rec = Recorder(model, prompts, targets, every=10,
 
 In a fresh demo run (seed 0, `runs/demo-seed0`, not the delivered replay) at step 1500, mean ablation of `L0H2` costs 2.81 logits of margin, while its direct effect is 0.03 and patching it from the twin costs 0.02: it matters, but through later layers and independently of which answer is present. `L1H1` and `L1H3` are the reverse: mean ablation costs 1.06 and 1.64, patching from the twin costs 5.98 and 6.09, so they carry the answer itself.
 
+**Probing off the training process.** In-loop probing pauses training for every probe. `circuitreel.snapshots` moves the probes out. The trainer keeps a `SnapshotWriter`, which at each scheduled step clones the trainable weights and writes them to a spool directory on a background thread. A `SpoolProber` holds its own copy of the model, loads each snapshot into it and runs the ordinary `Recorder` probe.
+
+```python
+from circuitreel import Recorder, SnapshotWriter, SpoolProber
+
+# trainer: no Recorder, no probes
+with SnapshotWriter(model, "runs/x/spool", probes=10, total_steps=steps) as snap:
+    for step in range(1, steps + 1):
+        ...; opt.step()
+        snap.after_step(step, loss)
+
+# prober: a second copy of the model, built the same way
+rec = Recorder(worker, prompts, targets, every=1, capture_initial=False, cost_budget=None, total_steps=steps)
+SpoolProber(worker, "runs/x/spool", rec).run()            # after training
+# SpoolProber(...).run(follow=True)                       # or while it trains, from another GPU or machine
+rec.export("runs/x/run.json", dashboard="runs/x/dashboard.html")
+```
+
+* **With one GPU, probe after training.** `run(follow=True)` refuses when the prober's model is on the GPU that is training the run: sharing the GPU would slow training the way in-loop probing does. With a second GPU or machine that can see the spool directory, `follow=True` gives a view that trails training by one probe.
+* **When a following prober falls behind** it probes the newest snapshot first and fills in the ones it passed over once training has finished (`backlog="latest"`, the default; `"all"` keeps strict order). The record lists the steps that were filled in later, the lag of each probe, and how long the trainer was blocked.
+* **Three checks raise instead of recording.** A fingerprint of the frozen weights must match the trainer's, each snapshot must hold exactly the model's trainable parameters, and only files renamed into place are read. The fingerprint samples each frozen tensor; it catches a different base model, revision or precision, and is not a hash of every weight.
+* **Cost.** On one H100 with LoRA r=16, the clone that blocks training took 2.8 ms on Qwen3-0.6B (a 40 MB snapshot) and 3.8 ms on Qwen3-8B (175 MB) ([measurements](docs/snapshot-streaming-measurements.md)). A test trains once with an in-loop recorder and once with snapshots probed afterwards in a separately built model and requires identical records and bit-identical trained weights.
+* **Not yet run:** a prober in a separate process or on a second GPU against a real fine-tune. The tests follow a running spool from a second thread on CPU.
+
 **How attention is obtained.** The row is *reconstructed* from the exact `q`, `k` and `scale` the model passed to the tap: `softmax(q_t·k_j·scale)` over `j ≤ t`. This lets models that use fused `scaled_dot_product_attention` keep doing so; no dense attention matrix is ever built on training batches. When the tap is not armed it costs one attribute check. If you pass `v`, the tap checks that `row @ v` reproduces the model's real head output and raises if it doesn't. A wrong `scale`, a different mask or the wrong tensors therefore fail loudly instead of silently producing a plausible picture.
 
 **bfloat16 and float16.** In float32 the check's tolerance is 1e-4. A low-precision kernel rounds its scores, its probabilities before `P @ V` and its output, so a correct bf16 head output differs from the float32 reconstruction by more than that. Qwen3-0.6B in bf16 differs by up to 2.15e-3, so the fixed tolerance refused every bf16 model. For bf16/fp16 inputs the tolerance per head is `1e-4 + u·max|v|·(4 + 2·max|score|)`, where `u` is the unit roundoff (2⁻⁸ for bf16, 2⁻¹¹ for fp16). That is the size of those rounding errors, not a tuned constant. Measured with [`scripts/calibrate_lowp_tolerance.py`](scripts/calibrate_lowp_tolerance.py) on CPU (cpu-test-vm), as the worst err/tolerance over every head of 3 prompts:

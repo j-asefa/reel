@@ -11,7 +11,8 @@ requires-python = ">=3.9"
 dependencies = ["torch>=2.0"]
 
 [project.optional-dependencies]
-test = ["pytest", "playwright"]
+test = ["pytest", "playwright", "safetensors"]
+snapshots = ["safetensors"]
 wandb = ["wandb"]
 trackio = ["trackio"]
 tensorboard = ["tensorboard"]

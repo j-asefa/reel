@@ -156,3 +156,7 @@ Margins, mean ablations and groups are unknown for v1 runs, and the viewers say 
   * Ordinary training batches never compute this.
 * **Mean ablation:** one extra pass over the reference prompts (grouped by length) accumulates each head's output over all positions; the per-head means are used for that step's `mean` interventions.
 * **Interventions:** the probe batch is repeated once per intervention, up to `ablation_batch` interventions per forward pass. In each copy, the tap overwrites the chosen heads' outputs before the output projection (multiplied by 0, then the mean added for `mean`). Every copy carries exactly one intervention.
+
+## Records made from snapshots
+
+When probes were run by `circuitreel.snapshots.SpoolProber` on weights the trainer wrote out, `run.snapshots` says so: `source`, `spool_state`, `snapshot_bytes`, `prober_device`, `prober_dtype`, `trainer_blocked_s` (`total` and `per_snapshot_max`, the time training was blocked cloning weights), `skipped_while_following` (steps a following prober passed over and probed later), and per-step `lag_s` (snapshot taken to probe finished) and `probe_s`. `probe.cost` in such a record times the prober, not training.

@@ -1,0 +1,371 @@
+"""Probe off the training process: write weight snapshots during training, probe them elsewhere.
+
+In-loop probing pauses training for every probe. This module moves the probes out:
+
+* the trainer keeps a ``SnapshotWriter``. At each scheduled step it clones the trainable
+  weights (a LoRA adapter: a few milliseconds) and a background thread writes them to a
+  *spool* directory, one safetensors file per step;
+* a ``SpoolProber`` holds its own copy of the model, loads each snapshot into it and runs an
+  ordinary ``Recorder`` probe. It runs **after training** on the same machine, or **while
+  training runs** on another GPU or machine that can see the spool directory.
+
+    # trainer
+    snap = SnapshotWriter(model, "runs/x/spool", probes=10, total_steps=steps)
+    for step in range(1, steps + 1):
+        ...; opt.step()
+        snap.after_step(step, loss)
+    snap.close()
+
+    # prober (later, or on another GPU with follow=True)
+    rec = Recorder(worker_model, prompts, targets, every=1, capture_initial=False, cost_budget=None)
+    SpoolProber(worker_model, "runs/x/spool", rec).run(follow=False)
+    rec.export("runs/x/run.json", dashboard="runs/x/dashboard.html")
+
+The prober's model must be built the same way as the trainer's (same base weights, same
+adapter configuration). Three checks raise instead of recording a wrong number: a
+fingerprint of the frozen weights must match the trainer's, every snapshot must carry
+exactly the model's trainable parameter names and shapes, and only files that were renamed
+into place are ever read.
+
+**One GPU means probe after training.** Following a live run from the GPU that is training
+it would slow training as much as in-loop probing does, so ``run(follow=True)`` refuses
+when the prober's model is on the trainer's GPU and the run has not finished.
+
+Scope: any model whose trainable parameters are small enough to copy at the chosen schedule.
+Built for LoRA adapters; a fully trainable model works but each snapshot is the whole model.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import queue
+import socket
+import threading
+import time
+from pathlib import Path
+from typing import Iterable, Optional
+
+import torch
+from torch import nn
+
+SPOOL_FORMAT = "circuitreel.spool/1"
+MANIFEST, INDEX = "spool.json", "index.jsonl"
+
+
+class SpoolError(RuntimeError):
+    """The spool and the prober's model do not belong together; nothing was recorded."""
+
+
+def _safetensors():
+    try:
+        from safetensors.torch import load_file, save_file
+    except ImportError as e:                                    # pragma: no cover
+        raise ImportError("circuitreel.snapshots needs the safetensors package (pip install safetensors)") from e
+    return load_file, save_file
+
+
+def trainable(model: nn.Module) -> dict:
+    return {n: p for n, p in model.named_parameters() if p.requires_grad}
+
+
+def base_fingerprint(model: nn.Module) -> str:
+    """A cheap fingerprint of the frozen weights: every frozen parameter's name, shape and
+    dtype, plus the float64 sum of its first and last 1024 elements. It catches a different
+    base model, revision, precision or quantisation; it is not a hash of every weight."""
+    h = hashlib.sha256()
+    n = 0
+    for name, p in model.named_parameters():
+        if p.requires_grad:
+            continue
+        flat = p.detach().reshape(-1)
+        edge = torch.cat([flat[:1024], flat[-1024:]]).double().sum().item()
+        h.update(f"{name}|{tuple(p.shape)}|{p.dtype}|{edge!r}\n".encode())
+        n += 1
+    return f"{n}:{h.hexdigest()[:24]}"
+
+
+def gpu_identity(model: nn.Module) -> Optional[str]:
+    """host + GPU uuid of the device holding the model, or None on CPU."""
+    try:
+        dev = next(model.parameters()).device
+    except StopIteration:
+        return None
+    if dev.type != "cuda":
+        return None
+    idx = dev.index if dev.index is not None else torch.cuda.current_device()
+    uuid = getattr(torch.cuda.get_device_properties(idx), "uuid", None)
+    return f"{socket.gethostname()}/{uuid or idx}"
+
+
+def _atomic_json(path: Path, obj) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=1))
+    os.replace(tmp, path)
+
+
+def step_file(step: int) -> str:
+    return f"step-{int(step):09d}.safetensors"
+
+
+class SnapshotWriter:
+    """
+    model : the model being trained. Its trainable parameters are what is written.
+    spool : directory for the snapshots (created). On the training machine, a memory-backed
+        path such as ``/dev/shm/...`` keeps the write off the disk.
+    every / probes+total_steps : the schedule, as for ``Recorder``. Step 0 is always written
+        (at construction, unless ``capture_initial=False``).
+    extra_steps : more steps to snapshot.
+    background : write on a background thread (default). The training thread then only
+        clones the tensors on their device. False writes inline (tests, debugging).
+    max_pending : if this many snapshots are waiting to be written, ``after_step`` blocks
+        until one is done, so a slow disk bounds memory instead of growing a queue silently.
+    """
+
+    def __init__(self, model: nn.Module, spool, every: Optional[int] = None, probes: Optional[int] = None,
+                 total_steps: Optional[int] = None, extra_steps: Iterable[int] = (), capture_initial: bool = True,
+                 background: bool = True, max_pending: int = 4, run_info: Optional[dict] = None):
+        if (every is None) == (probes is None):
+            raise ValueError("pass exactly one of every= or probes=")
+        if probes is not None:
+            if not total_steps:
+                raise ValueError("probes= needs total_steps=")
+            every = -(-int(total_steps) // int(probes))
+        if every < 1:
+            raise ValueError("every must be >= 1")
+        self.model, self.every = model, int(every)
+        self.total_steps = int(total_steps) if total_steps else None
+        self.extra_steps = {int(s) for s in extra_steps} | ({self.total_steps} if self.total_steps else set())
+        self.spool = Path(spool)
+        self.spool.mkdir(parents=True, exist_ok=True)
+        if (self.spool / MANIFEST).exists():
+            raise SpoolError(f"{self.spool} already holds a spool; use a new directory for each run")
+        self._params = trainable(model)
+        if not self._params:
+            raise ValueError("the model has no trainable parameters to snapshot")
+        self._written: set = set()
+        self._error: Optional[BaseException] = None
+        self._index_lock = threading.Lock()
+        self.manifest = {
+            "format": SPOOL_FORMAT, "state": "running", "every": self.every, "total_steps": self.total_steps,
+            "created_unix": time.time(), "base_fingerprint": base_fingerprint(model),
+            "trainable": {n: [list(p.shape), str(p.dtype)] for n, p in self._params.items()},
+            "trainable_bytes": sum(p.numel() * p.element_size() for p in self._params.values()),
+            "trainer_gpu": gpu_identity(model), "run": dict(run_info or {}),
+        }
+        _atomic_json(self.spool / MANIFEST, self.manifest)
+        self._queue: Optional[queue.Queue] = queue.Queue(maxsize=max_pending) if background else None
+        self._thread = None
+        if background:
+            self._thread = threading.Thread(target=self._drain, name="circuitreel-snapshots", daemon=True)
+            self._thread.start()
+        if capture_initial:
+            self.snapshot(0)
+
+    # ------------------------------------------------------------------ trainer side
+    def after_step(self, step: int, loss=None) -> bool:
+        """Call once after ``optimizer.step()``. Snapshots only on scheduled steps."""
+        step = int(step)
+        if step % self.every != 0 and step not in self.extra_steps:
+            return False
+        if step in self._written:
+            return False
+        self.snapshot(step, loss)
+        return True
+
+    def snapshot(self, step: int, loss=None) -> None:
+        if self._error is not None:
+            raise SpoolError("the snapshot writer thread failed") from self._error
+        t0 = self._now()
+        # the only work on the training thread: clone on the tensors' own device
+        tensors = {n: p.detach().clone() for n, p in self._params.items()}
+        loss_v = None if loss is None else float(loss.detach().item() if torch.is_tensor(loss) else loss)
+        item = (int(step), tensors, loss_v, self._now() - t0, time.time())
+        self._written.add(int(step))
+        if self._queue is None:
+            self._write(item)
+        else:
+            self._queue.put(item)                       # blocks when max_pending are waiting
+
+    def close(self, state: str = "finished") -> None:
+        """Flush pending snapshots and mark the spool finished. Call when training ends."""
+        if self._queue is not None and self._thread is not None:
+            self._queue.put(None)
+            self._thread.join()
+            self._thread = None
+        if self._error is not None:
+            raise SpoolError("the snapshot writer thread failed") from self._error
+        self.manifest.update(state=state, closed_unix=time.time(), snapshots=len(self._written))
+        _atomic_json(self.spool / MANIFEST, self.manifest)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close("finished" if exc_type is None else "aborted")
+
+    # ------------------------------------------------------------------ writer thread
+    def _now(self) -> float:
+        dev = next(iter(self._params.values())).device
+        if dev.type == "cuda":
+            torch.cuda.synchronize(dev)
+        return time.perf_counter()
+
+    def _drain(self) -> None:
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            try:
+                self._write(item)
+            except BaseException as e:                  # surfaced on the training thread at the next call
+                self._error = e
+                return
+
+    def _write(self, item) -> None:
+        _, save_file = _safetensors()
+        step, tensors, loss, clone_s, taken = item
+        t0 = time.perf_counter()
+        cpu = {n: t.to("cpu") for n, t in tensors.items()}
+        path = self.spool / step_file(step)
+        tmp = path.with_name(path.name + ".tmp")
+        save_file(cpu, str(tmp), metadata={"step": str(step), "loss": "" if loss is None else repr(loss),
+                                           "format": SPOOL_FORMAT})
+        os.replace(tmp, path)                           # readers only ever see complete files
+        row = {"step": step, "loss": loss, "file": path.name, "bytes": path.stat().st_size,
+               "clone_s": clone_s, "write_s": time.perf_counter() - t0, "taken_unix": taken, "written_unix": time.time()}
+        with self._index_lock, open(self.spool / INDEX, "a") as f:
+            f.write(json.dumps(row) + "\n")
+            f.flush()
+
+
+# ---------------------------------------------------------------------- prober side
+def read_spool(spool) -> tuple:
+    """(manifest, rows) of a spool; rows are the complete index lines in file order."""
+    spool = Path(spool)
+    if not (spool / MANIFEST).exists():
+        raise SpoolError(f"{spool} is not a circuitreel spool (no {MANIFEST})")
+    manifest = json.loads((spool / MANIFEST).read_text())
+    if manifest.get("format") != SPOOL_FORMAT:
+        raise SpoolError(f"unsupported spool format {manifest.get('format')!r}")
+    rows = []
+    if (spool / INDEX).exists():
+        for line in (spool / INDEX).read_text().splitlines():
+            try:
+                rows.append(json.loads(line))
+            except json.JSONDecodeError:                # a line still being appended
+                break
+    return manifest, rows
+
+
+def refuse_same_gpu(trainer_gpu: Optional[str], prober_gpu: Optional[str], spool_state: str) -> Optional[str]:
+    """The reason following is refused, or None. Following a *running* spool from the GPU
+    that trains it is not offered: it would slow training like in-loop probing."""
+    if spool_state == "running" and trainer_gpu is not None and trainer_gpu == prober_gpu:
+        return ("the prober's model is on the GPU that is training this run. Probe after training "
+                "(run(follow=False) once the writer has closed) or put the prober on another GPU or machine.")
+    return None
+
+
+class SpoolProber:
+    """
+    model : the prober's own copy of the model, built like the trainer's.
+    spool : the directory a ``SnapshotWriter`` is writing or has written.
+    recorder : a ``Recorder`` on ``model``, created with ``every=1, capture_initial=False,
+        cost_budget=None`` (the prober decides the steps; training time is not the prober's).
+    backlog : when following and several snapshots are waiting, ``"latest"`` (default)
+        probes the newest first so the live view stays current and fills in the others
+        once the run has finished; ``"all"`` probes strictly in order.
+    poll_s : how often a following prober re-reads the index.
+    """
+
+    def __init__(self, model: nn.Module, spool, recorder, backlog: str = "latest", poll_s: float = 0.5):
+        if backlog not in ("latest", "all"):
+            raise ValueError("backlog must be 'latest' or 'all'")
+        self.model, self.spool, self.rec = model, Path(spool), recorder
+        self.backlog, self.poll_s = backlog, float(poll_s)
+        self._params = trainable(model)
+        self.manifest, _ = read_spool(self.spool)
+        want = self.manifest["trainable"]
+        have = {n: [list(p.shape), str(p.dtype)] for n, p in self._params.items()}
+        if have != want:
+            missing, extra = sorted(set(want) - set(have)), sorted(set(have) - set(want))
+            differ = sorted(n for n in set(want) & set(have) if want[n] != have[n])
+            raise SpoolError("the prober's trainable parameters do not match the spool's: "
+                             f"{len(missing)} missing (e.g. {missing[:2]}), {len(extra)} extra (e.g. {extra[:2]}), "
+                             f"{len(differ)} with another shape or dtype (e.g. {differ[:2]}). Build the prober's "
+                             "model with the trainer's adapter configuration.")
+        mine = base_fingerprint(model)
+        if mine != self.manifest["base_fingerprint"]:
+            raise SpoolError(f"the prober's frozen weights ({mine}) are not the trainer's "
+                             f"({self.manifest['base_fingerprint']}): different base model, revision, precision or "
+                             "quantisation. Nothing was recorded.")
+        self.skipped_live: list = []                    # steps passed over while following, probed later
+        self.lag_s: dict = {}                           # step -> seconds from snapshot taken to probe finished
+        self.probe_s: dict = {}
+
+    def load(self, row: dict) -> None:
+        """Copy one snapshot into the model's trainable parameters, in place."""
+        load_file, _ = _safetensors()
+        dev = next(iter(self._params.values())).device
+        sd = load_file(str(self.spool / row["file"]), device=str(dev))
+        if set(sd) != set(self._params):
+            raise SpoolError(f"snapshot {row['file']} does not hold exactly the model's trainable parameters")
+        with torch.no_grad():
+            for n, p in self._params.items():
+                if sd[n].shape != p.shape:
+                    raise SpoolError(f"snapshot {row['file']}: {n} has shape {tuple(sd[n].shape)}, expected {tuple(p.shape)}")
+                p.copy_(sd[n])
+
+    def _probe(self, row: dict) -> None:
+        t0 = time.perf_counter()
+        self.load(row)
+        self.rec.after_step(row["step"], row.get("loss"))
+        self.probe_s[row["step"]] = time.perf_counter() - t0
+        self.lag_s[row["step"]] = time.time() - row["taken_unix"]
+        self._annotate()
+
+    def _annotate(self) -> None:
+        m, rows = read_spool(self.spool)
+        done = sorted(self.rec.observations)
+        by_step = {r["step"]: r for r in rows}
+        self.rec.run_info["snapshots"] = {
+            "source": "weights written by the trainer at each scheduled step and probed in a separate model copy",
+            "spool_state": m.get("state"), "snapshot_bytes": m.get("trainable_bytes"),
+            "prober_device": str(next(self.model.parameters()).device),
+            "prober_dtype": sorted({str(p.dtype) for p in self.model.parameters()}),
+            "trainer_blocked_s": {"total": sum(by_step[s]["clone_s"] for s in done if s in by_step),
+                                  "per_snapshot_max": max((by_step[s]["clone_s"] for s in done if s in by_step), default=None)},
+            "skipped_while_following": sorted(self.skipped_live),
+            "lag_s": {str(s): round(self.lag_s[s], 3) for s in sorted(self.lag_s)},
+            "probe_s": {str(s): round(self.probe_s[s], 3) for s in sorted(self.probe_s)},
+        }
+
+    def run(self, follow: bool = False, timeout_s: Optional[float] = None) -> list:
+        """Probe every snapshot not yet in the recorder; returns the steps probed, in the
+        order they were probed. ``follow=True`` keeps going until the writer closes the spool."""
+        manifest, rows = read_spool(self.spool)
+        if follow:
+            why = refuse_same_gpu(manifest.get("trainer_gpu"), gpu_identity(self.model), manifest.get("state"))
+            if why:
+                raise SpoolError(why)
+        order, deadline = [], None if timeout_s is None else time.monotonic() + timeout_s
+        while True:
+            manifest, rows = read_spool(self.spool)
+            pending = [r for r in rows if r["step"] not in self.rec.observations]
+            running = follow and manifest.get("state") == "running"
+            if pending:
+                if running and self.backlog == "latest" and len(pending) > 1:
+                    row = max(pending, key=lambda r: r["step"])
+                    self.skipped_live = sorted(set(self.skipped_live) | {r["step"] for r in pending if r is not row})
+                else:
+                    row = min(pending, key=lambda r: r["step"])
+                self._probe(row)
+                order.append(row["step"])
+                continue
+            if not running:
+                self._annotate()
+                return order
+            if deadline is not None and time.monotonic() > deadline:
+                raise TimeoutError(f"the spool at {self.spool} was still running after {timeout_s} s")
+            time.sleep(self.poll_s)
