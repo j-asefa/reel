@@ -27,6 +27,33 @@ pip install -e '.[test]'         # optional: pytest + playwright for the tests
 python -m playwright install chromium-headless-shell                 # optional: browser test
 ```
 
+## Fine-tuning: one line, one command
+
+For a LoRA fine-tune with the Hugging Face `Trainer`, TRL's `SFTTrainer` or Unsloth, nothing in the model or the training loop is edited.
+
+```bash
+pip install -e '.[peft]'
+```
+
+```python
+import circuitreel
+circuitreel.watch(trainer, "runs/x")        # after the trainer is built, before trainer.train()
+```
+
+```bash
+circuitreel probe runs/x                    # after training, on the same machine
+circuitreel serve runs/x                    # optional: the dashboard as a local web page
+```
+
+* **`watch` does not probe.** At about ten steps it clones the trainable weights and a background thread writes them to `runs/x/spool` ([snapshots](#what-the-recorder-does-at-a-sampled-step)). Next to them it records how to rebuild the model: the base model's name, revision and precision, and the adapter configuration. It also keeps every loss the trainer logs.
+* **`probe` needs no arguments.** It rebuilds the model from that record, refuses if the rebuilt model's frozen weights or adapter shapes are not the trainer's, probes every snapshot, prints the verdicts of `circuitreel stats` and writes `run.json` and `dashboard.html`.
+* **Probe prompts.** By default `probe` uses the built-in capability prompts (capitals, sums, copying) that the base model answers correctly, so the record shows what the fine-tune changed about abilities the model had. `watch(trainer, "runs/x", probes="probes.jsonl")` adds your own, one JSON object per line: `{"prompt": "Review: great film\nSentiment:", "target": " positive", "group": "taught"}`. The target must be one token.
+* **One GPU means probe after training.** `circuitreel probe runs/x --follow` during training is for a second GPU or machine that can see `runs/x/spool`.
+* **When the model cannot be rebuilt** (not a PEFT model, several adapters, a base model with no name), `probe` says so and takes `--model module:function`, a function returning the model built as the training script builds it.
+* **For coding agents:** `circuitreel skill --install` copies a skill to `~/.claude/skills/circuitreel/SKILL.md` (or a directory you name). It covers this setup, how to write probe prompts, what each verdict means and what may be reported from them.
+
+`tests/test_offline.py` fine-tunes a LoRA adapter on a small Llama with the `Trainer`, with and without `watch`, and requires bit-identical weights; it then requires that the model `probe` rebuilds holds exactly the trained weights, and that a different base model under the same name is refused. A second test runs the whole path on pretrained GPT-2 with its tokenizer. Tested on CPU with transformers 5.23.0 and peft 0.22.0. **Not run:** the Unsloth rebuild path and 4-bit base models, which need a GPU.
+
 ## Run the example
 
 ```bash
@@ -541,6 +568,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_nanochat.py`: the nanochat adapter against unmodified upstream files: rows with nanochat's and with short sliding windows, ablations, bit-identical training, and refusal of KV-cache probes and of layers that bypass `flash_attn_func`.
 * `test_transformer_lens.py`: the TransformerLens 4 adapter against TL's own `hook_pattern`, `run_with_hooks` and `run_with_cache`, plus bit-identical training.
 * `test_hf_adapter.py`: the stock-model adapter on GPT-2 and Llama (sdpa and eager bases): transparency, rows against HF `output_attentions`, ablations against an independent pre-hook, bit-identical training, and refusal on a sliding window.
+* `test_offline.py`: `circuitreel.watch` and `circuitreel probe` on a LoRA fine-tune (bit-identical training, the rebuilt model equals the trained one, a wrong base model is refused), probe-file checks, and the packaged agent skill.
 * `test_integrations.py`: tracker sinks against real W&B (offline), Trackio and TensorBoard, and the HF Trainer and Lightning callbacks with bit-identical weights.
 * `test_dashboard_browser.py`: the static dashboard has **zero** input elements, its KPIs, per-prompt probabilities and heatmap cells match the record, and it makes no network requests. A live test serves a run over HTTP while the recorder advances it, and checks that the open page follows it from "step 0 of 4" to "finished" without a reload.
 * `test_viewer_browser.py`: headless Chromium opens the replay via `file://`. It scrubs, switches prompt and head, toggles ablation, presses the keyboard, clicks the chart and reloads, and compares every displayed number with the record. It also asserts there are no console errors and no non-`file://` requests.
@@ -548,7 +576,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 ## Layout
 
 ```
-src/circuitreel/   tap.py (model-side), recorder.py, stats.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay)
+src/circuitreel/   tap.py (model-side), recorder.py, snapshots.py, offline.py (watch + probe), stats.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay), skill/SKILL.md
                    integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py; nanogpt.py; nanochat.py)
 examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py, nanogpt_recall.py, nanochat_recall.py
 tests/             tiny_model.py (independent model) + tests

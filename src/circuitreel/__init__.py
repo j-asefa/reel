@@ -3,9 +3,10 @@ from .tap import AttentionTap, attention_row
 from .recorder import Recorder
 from .direct import DirectReadout, DirectReadoutError
 from .snapshots import SnapshotWriter, SpoolError, SpoolProber
+from .offline import watch
 from .format import validate_run, upgrade_run, RunFormatError, FORMAT_NAME, FORMAT_VERSION
 from .export import render_dashboard, render_html, write_dashboard, write_html
 
-__all__ = ["AttentionTap", "attention_row", "Recorder", "DirectReadout", "DirectReadoutError", "SnapshotWriter", "SpoolProber", "SpoolError", "validate_run", "upgrade_run", "RunFormatError",
+__all__ = ["AttentionTap", "attention_row", "Recorder", "DirectReadout", "DirectReadoutError", "SnapshotWriter", "SpoolProber", "SpoolError", "watch", "validate_run", "upgrade_run", "RunFormatError",
            "FORMAT_NAME", "FORMAT_VERSION", "render_html", "write_html", "render_dashboard", "write_dashboard"]
 __version__ = "0.1.0"

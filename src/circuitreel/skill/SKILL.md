@@ -1,0 +1,103 @@
+---
+name: circuitreel
+description: Use when fine-tuning or training a transformer (Hugging Face Trainer, TRL SFTTrainer, Unsloth LoRA) and you need evidence about what changed inside the model, or whether the fine-tune damaged abilities the base model had. Covers setup (one line in the training script, one command after), writing probe prompts, and how to read and report the verdicts.
+---
+
+# circuitreel
+
+circuitreel saves the trainable weights at a few steps during training, then replays them in a
+second copy of the model and measures, per attention head and per layer, how much the answer
+to fixed probe prompts depends on it. Each number comes with a verdict against a noise floor.
+
+## Setup
+
+1. Install on the training machine: `pip install 'circuitreel[peft]'` (plus `unsloth` if the
+   script uses it).
+2. Add one line to the training script, after the trainer is built and before `trainer.train()`:
+
+   ```python
+   import circuitreel
+   circuitreel.watch(trainer, "runs/NAME", probes="probes.jsonl")   # probes= is optional
+   ```
+
+   Use a new directory for every run; an existing one is refused. Training is unchanged
+   (snapshots cost milliseconds each for a LoRA adapter). Set the trainer's `logging_steps`
+   so that logged steps land on snapshot steps if you want losses on the record.
+3. After training, on the same machine: `circuitreel probe runs/NAME`. It rebuilds the model
+   from what `watch` recorded, refuses if the rebuilt model is not the trainer's, probes every
+   snapshot, prints the verdicts and writes `runs/NAME/run.json` and `dashboard.html`.
+4. Only if the user wants to look: `circuitreel serve runs/NAME` (a local web page).
+
+One GPU means probe after training. `circuitreel probe --follow` during training is for a
+second GPU or machine that can see `runs/NAME/spool`; on the training GPU it is refused.
+
+If `probe` says the model cannot be rebuilt (not a PEFT model, several adapters, a base model
+with no name), write a function that builds the model exactly as the training script does and
+pass `--model module:function`.
+
+## Probe prompts
+
+Without a file, `probe` uses built-in capability prompts (capitals, one-digit sums, word
+copying) that the base model answers correctly. They show whether the fine-tune changed
+abilities the model already had.
+
+Add prompts for what the fine-tune teaches, one JSON object per line:
+
+```json
+{"prompt": "Review: a wonderful film\nSentiment:", "target": " positive", "group": "taught"}
+```
+
+- `target` is the single next token. If it is rejected as several tokens, use the first one
+  (often with a leading space).
+- Write the prompt exactly as the training text looks at that point, including the chat
+  template if the data uses one.
+- Use held-out examples, not training rows. Aim for 20 or more per group: with fewer the
+  intervals are too narrow and the output says so.
+- `group` names the rows in the output. `corrupted` (a same-length variant with a different
+  answer) enables activation patching, but only if every probe has one.
+
+## Reading the output
+
+`circuitreel probe` prints, and `circuitreel stats runs/NAME/run.json` reprints, two blocks
+per prompt group: the last step, and the change from the first to the last step. Each line is
+a target (`L3H5` is layer 3 head 5; `layer_L3` a whole layer's attention; `window_L4-6` three
+layers together) with the mean effect of removing it, a 95% interval and the prompt count.
+
+Verdicts:
+
+- `detected`: the interval excludes zero, clears the noise floor and the effect is at least
+  `--min-effect`. The only verdict you may report as a finding.
+- `small`: real but below `--min-effect`.
+- `uncertain`: the interval includes zero. Not evidence of no effect.
+- `within_noise`: not distinguishable from running the same thing twice.
+- `not_recorded`: not measured at that step (between the first and last step only the
+  highest-ranked heads are measured).
+
+Useful follow-ups: `--kind mean` or `--kind patch` (other interventions), `--metric margin`,
+`--step N`, `--json out.json` (every cell). Several runs: `circuitreel changes a.json b.json
+--control c.json` lists changes that replicate across seeds and are absent from a control.
+
+`runs/NAME/spool/loss.jsonl` has every logged loss, and `index.jsonl` every snapshot.
+
+## What you may tell the user
+
+- State only what a `detected` row backs, and quote it: target, group, mean, interval, step.
+- A negative effect means removing the part lowered the correct answer's probability: the
+  answer depends on it. A change from first to last step means the fine-tune changed that
+  dependence. It does not say what the part computes.
+- If nothing is detected, say that nothing was detectable with these prompts. Do not infer
+  that nothing changed.
+- One run is one sample. Training on a GPU is not deterministic and head-level results have
+  failed to repeat across seeds. Call a head-level finding provisional until `circuitreel
+  changes` shows it in several seeds and not in a control.
+- In 16-bit precision the same weights give slightly different logits in different processes
+  (tenths of a logit per prompt on Unsloth). Compare averages over prompts, never one prompt's
+  number across two runs of `probe`.
+- With Unsloth, attention patterns are not recorded; only the effect of removing a head.
+
+## Check the plain causes first
+
+circuitreel does not look at the data or the configuration. Before reading head-level
+results for a fine-tune that went wrong, check: the chat template matches the base model,
+labels are not masked away, an end-of-sequence token is present, the learning rate and step
+count are sane, and the loss in `loss.jsonl` actually fell.

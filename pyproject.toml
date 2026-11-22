@@ -17,9 +17,10 @@ wandb = ["wandb"]
 trackio = ["trackio"]
 tensorboard = ["tensorboard"]
 hf = ["transformers", "accelerate"]
+peft = ["transformers", "accelerate", "peft", "safetensors"]
 lightning = ["lightning"]
 transformer-lens = ["transformer_lens"]
-integrations = ["wandb", "trackio", "tensorboard", "transformers", "accelerate", "lightning", "transformer_lens"]
+integrations = ["wandb", "trackio", "tensorboard", "transformers", "accelerate", "peft", "safetensors", "lightning", "transformer_lens"]
 
 [project.scripts]
 circuitreel = "circuitreel.cli:main"
@@ -28,4 +29,4 @@ circuitreel = "circuitreel.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-circuitreel = ["viewer/*"]
+circuitreel = ["viewer/*", "skill/*"]

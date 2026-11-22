@@ -1,5 +1,7 @@
 """circuitreel CLI.
 
+  circuitreel probe    runs/x                                # probe the snapshots circuitreel.watch wrote
+  circuitreel skill    --install                             # the agent skill (setup + how to read results)
   circuitreel export   run.json -o dashboard.html            # read-only monitoring dashboard
   circuitreel export   run.json -o replay.html --replay      # interactive replay
   circuitreel serve    runs/demo-seed0 --port 8040           # watch a run live
@@ -46,7 +48,43 @@ def main(argv=None):
     t.add_argument("--n-boot", type=int, default=2000)
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--json", dest="json_out", default=None, help="also write every cell and change as JSON")
+    p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch; writes run.json and dashboard.html")
+    p.add_argument("run_dir", help="the directory given to circuitreel.watch (or its spool)")
+    p.add_argument("--probes", default=None, help="probe file (JSON lines); default: the one given to watch, if any")
+    p.add_argument("--follow", action="store_true", help="keep probing while training runs (another GPU or machine only)")
+    p.add_argument("--device", default=None, help="default: cuda when available, else cpu")
+    p.add_argument("--model", default=None, help="module:function returning the model (or model, tokenizer), "
+                                                 "when it cannot be rebuilt from the recipe")
+    p.add_argument("--no-capabilities", action="store_true", help="do not add the built-in capability prompts")
+    p.add_argument("--cap", type=int, default=30, help="built-in capability prompts per category")
+    p.add_argument("--min-effect", type=float, default=0.1, help="smallest effect that counts in the printed verdicts")
+    k = sub.add_parser("skill", help="print the agent skill, or install it for a coding agent")
+    k.add_argument("--install", nargs="?", const="", default=None, metavar="DIR",
+                   help="copy to DIR/circuitreel/SKILL.md (default DIR: ~/.claude/skills)")
     args = ap.parse_args(argv)
+    if args.cmd == "skill":
+        from .offline import install_skill, skill_text
+        if args.install is None:
+            print(skill_text())
+        else:
+            print(f"installed {install_skill(args.install or None)}")
+        return 0
+    if args.cmd == "probe":
+        from .offline import SetupError, probe_run
+        from .stats import format_stats, load, run_stats
+        try:
+            res = probe_run(args.run_dir, probes=args.probes, follow=args.follow, device=args.device,
+                            model_spec=args.model, capabilities=not args.no_capabilities, cap=args.cap)
+        except SetupError as err:
+            print(f"circuitreel probe: {err}", file=sys.stderr)
+            return 2
+        print(f"probed steps {res['steps']} with {res['probes']} prompts"
+              + ("" if res["spool_state"] == "finished" else f" (the run is marked {res['spool_state']}, not finished)"))
+        print(format_stats(run_stats(load(res["run_json"]), min_effect=args.min_effect)))
+        print(f"\nwrote {res['run_json']} and {res['dashboard']}")
+        print(f"more: circuitreel stats {res['run_json']} --kind mean|patch --metric margin --step N --json out.json")
+        print(f"view: circuitreel serve {args.run_dir}")
+        return 0
     if args.cmd == "stats":
         from .stats import format_stats, load, run_stats
         out = run_stats(load(args.run_json), args.kind, args.metric, args.min_effect, args.n_boot, args.seed)
