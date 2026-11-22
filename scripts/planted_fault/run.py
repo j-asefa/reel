@@ -40,7 +40,7 @@ if COND != "base":
     trainer = SFTTrainer(model=model, tokenizer=tok, train_dataset=ds,
                          args=SFTConfig(dataset_text_field="text", per_device_train_batch_size=pf.BATCH, max_steps=STEPS,
                                         learning_rate=lr, logging_steps=10, optim="adamw_torch", seed=SEED,
-                                        report_to="none", output_dir=RUN + "-hf", save_strategy="no"))
+                                        report_to="none", output_dir=RUN + "-hf", save_strategy="no", dataset_num_proc=2))
     if COND == "masked_labels":
         trainer.data_collator = pf.MaskAnswers(trainer.data_collator, tok.encode("Rating:", add_special_tokens=False))
     try:                                                 # evidence that the fault is in the batch the model sees

@@ -3,7 +3,7 @@
 # Reads ~/circuitreel/pf_jobs.txt, one "code condition seed mlp" per line. One worker per GPU.
 # A 20-step smoke run of every condition comes first; if it fails nothing else is run.
 cd ~/circuitreel
-export HF_HUB_ENABLE_HF_TRANSFER=1 PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false
+export HF_HUB_ENABLE_HF_TRANSFER=1 PYTHONUNBUFFERED=1 TOKENIZERS_PARALLELISM=false OMP_NUM_THREADS=8 MKL_NUM_THREADS=8
 O=$HOME/circuitreel/pf_out; D=scripts/planted_fault
 mkdir -p "$O/logs"
 exec > "$O/driver.log" 2>&1
