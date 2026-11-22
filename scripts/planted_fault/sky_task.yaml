@@ -2,6 +2,9 @@
 # cluster with `sky exec` queue and run one at a time.
 #   sky launch -c pf1 -y -d --down -i 20 --env CODE=... --env COND=... --env SEED=... --env MLP=... sky_task.yaml
 #   sky exec pf1 -d --env CODE=... --env COND=... --env SEED=... --env MLP=... sky_task.yaml
+# After ALL planned jobs have been submitted, run collect_sky.py on the launcher.
+# It verifies artifacts and ends each rental independently; -i 20 is only a fallback.
+# See scripts/planted_fault/README.md for the plan/instance files and command.
 name: pf
 resources:
   infra: lambda/us-south-2
