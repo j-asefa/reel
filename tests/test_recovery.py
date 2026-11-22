@@ -102,18 +102,19 @@ class RecoveryTest(unittest.TestCase):
         self.assertEqual(self.run_watch(p, self.cfg(boot_grace=1)), EXIT_ENDED)
         self.assertEqual(p.terminate_calls, [])
 
-    def test_terminating_is_not_confirmation_and_resume_does_not_resend(self):
+    def test_terminating_is_in_progress_and_resume_does_not_resend(self):
         p = self.provider()
         def accepted(rid, reason):
             p.terminate_calls.append((rid, reason))
             p.state = 'terminating'
         p.client.terminate = accepted
         cfg = self.cfg(max_seconds=.05)
-        self.assertEqual(self.run_watch(p, cfg), EXIT_NOT_CONFIRMED)
+        self.assertEqual(self.run_watch(p, cfg), EXIT_DEADLINE)
         self.assertEqual(len(p.terminate_calls), 1)
         rec = summary.build(self.out)
-        self.assertTrue(rec['billing_may_continue'])
-        self.assertIn('NOT CONFIRMED', rec['line'])
+        self.assertFalse(rec['billing_may_continue'])
+        self.assertTrue(rec['termination_in_progress'])
+        self.assertIn('shutdown in progress', rec['line'])
         self.assertFalse(json.loads((self.out / 'watch.json').read_text())['finished'])
         p.state = 'terminated'
         self.assertEqual(self.run_watch(p, cfg), EXIT_DEADLINE)
@@ -123,10 +124,13 @@ class RecoveryTest(unittest.TestCase):
     def test_externally_terminating_never_generates_outage_or_request(self):
         p = self.provider(state='terminating')
         self.machine.mode = 'close'
-        self.assertEqual(self.run_watch(p, self.cfg()), EXIT_NOT_CONFIRMED)
+        self.assertEqual(self.run_watch(p, self.cfg()), EXIT_ENDED)
         self.assertEqual(p.terminate_calls, [])
         self.assertFalse((self.out / 'incident.json').exists())
-        self.assertEqual(summary.build(self.out)['outcome'], 'external')
+        rec = summary.build(self.out)
+        self.assertEqual(rec['outcome'], 'rental_ended')
+        self.assertFalse(rec['billing_may_continue'])
+        self.assertTrue(rec['termination_in_progress'])
 
     def test_lost_response_is_confirmed_by_read_without_resubmit(self):
         p = self.provider()

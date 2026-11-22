@@ -13,7 +13,7 @@ from . import incident, summary
 from .probe import ProbeResult, probe
 from .providers import ProviderError, RentalState
 from .state import State, append, locked, read_rows
-from .streams import DEFAULT_STREAMS, Stream, follow_streams, ssh_argv
+from .streams import DEFAULT_STREAMS, Stream, follow_streams, now, ssh_argv
 
 EXIT_ENDED = 0
 EXIT_UNREACHABLE = 2
@@ -22,6 +22,10 @@ EXIT_DEADLINE = 4
 EXIT_BUDGET = 5
 EXIT_IDLE = 6
 EXIT_INTERRUPTED = 130
+
+TERMINATE_RETRY_DELAY = 1.0
+STREAM_RESTART_BACKOFF = 5.0
+STREAM_MAX_STARTS = 4  # initial start plus three retries per stream per watch process
 
 ENDED_STATES = ("terminated", "preempted")
 REASONS = {"unreachable": "ssh unreachable", "deadline": "time limit reached",
@@ -70,10 +74,6 @@ class Config:
             raise ProviderError("--idle-minutes needs the GPU log stream; remove --no-streams")
 
 
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
 def _say(message) -> None:
     print(message, flush=True)
 
@@ -82,21 +82,31 @@ def _ended(rental: RentalState) -> bool:
     return bool(rental.terminated_at or rental.state.lower() in ENDED_STATES)
 
 
-def _confirm(provider, cfg: Config, state: State, log) -> dict:
-    """Read before dispatch; a saved request is never automatically sent again.
+def _in_progress(state: State, *, waited: float = 0) -> dict:
+    return {"event": "terminate", "at": now(), "reason": REASONS[state.data["pending"]],
+            "result": "in_progress", "detail": f"provider says terminating; not terminal after {waited:g} s",
+            "state_after": "terminating", "requested_by_rentguard": state.data["requested"]}
 
-    A crash between saving intent and sending it is deliberately uncertain. Resume
-    polls only, so a recovered healthy job cannot be killed by replaying a request.
+
+def _confirm(provider, cfg: Config, state: State, log) -> dict:
+    """Reconcile saved intent without replay; bound retries to this invocation.
+
+    Retries require a fresh read of the same rental still running. A crash after
+    saving intent (even before dispatch) disables all sends on resume.
     """
     d = state.data
     reason = REASONS[d["pending"]]
     deadline = time.monotonic() + cfg.confirm_seconds
+    may_send = not d["requested"] and d["pending"] != "external"
+    attempts, retry_at = 0, 0.0
     last_state, error = "unknown", None
     while True:
+        identity_ok = True
         try:
             rental = provider.state(cfg.rental_id)
             if rental.rental_id != cfg.rental_id:
-                raise ValueError("provider returned a different rental identity")
+                identity_ok = False
+                raise ProviderError("provider returned a different rental identity")
             last_state = rental.state
             error = None
             if _ended(rental):
@@ -105,26 +115,36 @@ def _confirm(provider, cfg: Config, state: State, log) -> dict:
                 d.update(finished=True, confirmation=result)
                 state.save()
                 return result
+            if last_state.lower() == "terminating" and not d["requested"]:
+                d["pending"] = "external"
+                state.save()
+            if last_state.lower() == "terminating" and d["pending"] == "external":
+                return _in_progress(state)
         except ProviderError as exc:
             error = str(exc)
-        if not d["requested"] and d["pending"] != "external" and last_state.lower() != "terminating":
-            # Commit identity and intent before the external effect, including its uncertain response.
+        t = time.monotonic()
+        if (may_send and identity_ok and attempts < 3 and t < deadline
+                and last_state.lower() != "terminating"
+                and (attempts == 0 or (error is None and t >= retry_at))):
+            # Only this invocation can retry; persist intent before every dispatch.
             d["requested"] = True
             state.save()
-            append(cfg.out / "events.jsonl", {"event": "termination_requested", "at": now(), "reason": reason})
-            log(f"termination requested for {cfg.rental_id}; waiting for a terminal provider state")
+            attempts += 1
+            append(cfg.out / "events.jsonl", {"event": "termination_requested", "at": now(),
+                                            "reason": reason, "attempt": attempts})
+            log(f"termination requested for {cfg.rental_id} (attempt {attempts}); waiting for a terminal provider state")
             try:
                 provider.terminate(cfg.rental_id, f"rentguard: {reason}")
             except ProviderError as exc:
                 error = str(exc)
-                log(f"termination response uncertain: {error}; checking state, not resending")
+                log(f"termination response uncertain: {error}; checking state before any retry")
+            # Space requests by at least one confirmation poll, including after errors.
+            retry_at = time.monotonic() + max(TERMINATE_RETRY_DELAY, cfg.confirm_interval)
             continue
-        if last_state.lower() == "terminating" and not d["requested"]:
-            # Another actor has already requested it; never turn an SSH loss into an outage here.
-            d["pending"] = "external"
-            state.save()
         left = deadline - time.monotonic()
         if left <= 0:
+            if error is None and last_state.lower() == "terminating":
+                return _in_progress(state, waited=cfg.confirm_seconds)
             return {"event": "terminate", "at": now(), "reason": reason,
                     "result": f"NOT CONFIRMED ({error or 'provider state: ' + last_state})",
                     "state_after": last_state, "requested_by_rentguard": d["requested"]}
@@ -160,7 +180,7 @@ def _watch(provider, cfg: Config, log) -> int:
         append(events, {"event": "resumed", "at": now()})
         log(f"resuming {cfg.rental_id}; original time and budget accounting retained")
     if not any(e.get("event") == "started" for e in previous_events):
-        append(events, {"event": "started", "at": datetime.fromtimestamp(d["started"], timezone.utc).isoformat(),
+        append(events, {"event": "started", "at": datetime.fromtimestamp(d["started"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         "provider": provider.name, "rental": rental.as_dict(), **cfg.policy(),
                         "follow": dict(zip(job_streams, cfg.follow))})
     if d["finished"]:
@@ -174,7 +194,12 @@ def _watch(provider, cfg: Config, log) -> int:
         d["rate"] = cfg.rate_usd_per_hour
     state.save()
 
-    streams = []
+    streams = {}
+    stream_starts = {name: 0 for name in commands}
+    restart_at = {}
+    # An existing log means this is a reconnect, including a whole-process resume.
+    recorded = {name for name in commands if (cfg.out / f"{name}.log").exists()}
+    restart_commands = follow_streams(cfg.follow, restart=True)
     idle = {"busy_at": None, "reading_at": None}
     lost_since = None  # no observations while stopped; require fresh consecutive failures
     outcome, code = "stopped", EXIT_ENDED
@@ -182,7 +207,7 @@ def _watch(provider, cfg: Config, log) -> int:
 
     def stop_streams():
         nonlocal stream_endpoint
-        for stream in streams:
+        for stream in streams.values():
             stream.stop()
         streams.clear()
         stream_endpoint = None
@@ -201,15 +226,36 @@ def _watch(provider, cfg: Config, log) -> int:
     def start_streams():
         nonlocal stream_endpoint
         endpoint = (rental.host, rental.port, rental.user)
-        if endpoint != stream_endpoint or any(s.proc and s.proc.poll() is not None for s in streams):
+        if endpoint != stream_endpoint:
             stop_streams()
             stream_endpoint = endpoint
-            for name, remote in commands.items():
-                argv = cfg.stream_argv(name, remote) if cfg.stream_argv else ssh_argv(
-                    rental.host, rental.port, rental.user or "root", cfg.key, remote)
-                stream = Stream(name, argv, cfg.out / f"{name}.log", on_line=on_gpu_line if name == "gpu" else None)
-                stream.start()
-                streams.append(stream)
+        for name, remote in commands.items():
+            stream = streams.get(name)
+            if stream is not None:
+                if stream.proc.poll() is None:
+                    continue
+                stream.stop()
+                del streams[name]
+                if name == "gpu":
+                    idle.update(busy_at=None, reading_at=None)
+                restart_at[name] = time.monotonic() + STREAM_RESTART_BACKOFF * 2 ** (stream_starts[name] - 1)
+                if stream_starts[name] >= STREAM_MAX_STARTS:
+                    log(f"{name} stream stopped; restart limit reached")
+                continue
+            if stream_starts[name] >= STREAM_MAX_STARTS or time.monotonic() < restart_at.get(name, 0):
+                continue
+            path = cfg.out / f"{name}.log"
+            if name in recorded:
+                remote = restart_commands.get(name, remote)
+                with path.open("a") as out:
+                    out.write(f"{now()} == stream restarted; lines may be missing or repeated\n")
+            argv = cfg.stream_argv(name, remote) if cfg.stream_argv else ssh_argv(
+                rental.host, rental.port, rental.user or "root", cfg.key, remote)
+            stream = Stream(name, argv, path, on_line=on_gpu_line if name == "gpu" else None)
+            stream.start()
+            streams[name] = stream
+            stream_starts[name] += 1
+            recorded.add(name)
 
     def limit():
         elapsed = state.elapsed()
@@ -234,10 +280,10 @@ def _watch(provider, cfg: Config, log) -> int:
             known_state = False
             try:
                 current = provider.state(cfg.rental_id)
+                if current.rental_id != cfg.rental_id:
+                    raise ProviderError("provider returned a different rental identity")
                 provider_state = current.state
                 known_state = True
-                if current.rental_id != cfg.rental_id:
-                    raise ValueError("provider returned a different rental identity")
                 rental = current
                 if current.as_dict() != d["rental"]:
                     d["rental"] = current.as_dict()
@@ -254,7 +300,10 @@ def _watch(provider, cfg: Config, log) -> int:
                     outcome = "rental_ended"
                     break
                 if rental.state.lower() == "terminating":
-                    outcome = "external"
+                    d["pending"] = "external"
+                    state.save()
+                    append(events, _in_progress(state))
+                    outcome = "rental_ended"
                     break
             except ProviderError as exc:
                 provider_state = f"api_error: {exc}"
@@ -278,7 +327,6 @@ def _watch(provider, cfg: Config, log) -> int:
                     append(events, {"event": "first_greeting", "at": now()})
                 start_streams()
             else:
-                stop_streams()
                 lost_since = lost_since if lost_since is not None else time.monotonic() - p.seconds
                 gap = time.monotonic() - lost_since if d["seen_ok"] else state.elapsed()
                 log(f"{now()} no SSH greeting for {gap:.0f} s ({p.kind}); provider says {provider_state}")
@@ -309,8 +357,10 @@ def _watch(provider, cfg: Config, log) -> int:
                 state.save()
                 result = _confirm(provider, cfg, state, log)
                 append(events, result)
-                log(f"terminate {cfg.rental_id}: {result['result']}")
-                if result["result"] != "confirmed":
+                outcome = d["pending"]
+                code = CODES[outcome]
+                log(f"terminate {cfg.rental_id}: {result['result']} {result.get('detail', '')}".rstrip())
+                if result["result"] not in ("confirmed", "in_progress"):
                     code = EXIT_NOT_CONFIRMED
                     log(f"WARNING: {cfg.rental_id} may still be running and billing. Check the provider's console. "
                         "Restarting this watch will check confirmation without resending the request.")

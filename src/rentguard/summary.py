@@ -78,7 +78,7 @@ def _rows(path: Path) -> list[tuple[int, str, str]]:
     rows = []
     for n, raw in enumerate(path.read_text(errors="replace").splitlines(), 1):
         stamp, _, text = raw.partition(" ")
-        if "== stream ended" not in text:
+        if "== stream ended" not in text and "== stream restarted" not in text:
             rows.append((n, stamp, text))
     return rows
 
@@ -173,11 +173,12 @@ def _findings(first, probes, terminate, ended, faults, job_faults, peaks) -> lis
         else:
             add(p.get("at"), f"GPU {p['gpu']} memory peaked at {_gb(p['peak_mib'])} (card size not recorded)", p.get("source"))
     if terminate:
-        add(terminate["at"], f"termination check ({terminate['reason']}): {terminate['result']}",
+        add(terminate["at"], f"termination check ({terminate['reason']}): {terminate['result']}"
+            + (f" ({terminate['detail']})" if terminate.get("detail") else ""),
             "events.jsonl")
     if ended:
         add(ended["at"], f"watch ended: {ended['outcome']}", "events.jsonl")
-    return sorted(out, key=lambda f: f["at"])
+    return sorted(out, key=lambda f: parse_time(f["at"]) or datetime.min.replace(tzinfo=timezone.utc))
 
 
 def build(out: Path) -> dict:
@@ -254,8 +255,9 @@ def build(out: Path) -> dict:
         "ended": end.strftime("%Y-%m-%dT%H:%M:%SZ") if end else None,
         "outcome": (ended or {}).get("outcome", "still running"),
         "terminated_by_rentguard": (terminate or {}).get("result"),
+        "termination_in_progress": (terminate or {}).get("result") == "in_progress",
         "billing_may_continue": (ended or {}).get("exit_code") == 3 or (ended is None and
-            bool(terminate) and terminate.get("result") != "confirmed"),
+            bool(terminate) and terminate.get("result") not in ("confirmed", "in_progress")),
         "seconds": {"total": _r(total), "boot": _r(boot), "unreachable": _r(unreachable), "usable": _r(usable),
                     "gpu_observed": _r(observed), "gpu_idle": _r(idle)},
         "usd": {"total": usd(total), "boot": usd(boot), "unreachable": usd(unreachable), "gpu_idle": usd(idle)},
@@ -299,6 +301,7 @@ def line(rec: dict) -> str:
     return (f"rentguard: {who} {verb} {_mins(s['total'])}{cost}; {_part('boot', s['boot'], u['boot'])}; "
             f"{_part('unreachable', s['unreachable'], u['unreachable'])}; {gpu}; {faults}; "
             + ("still running" if rec["outcome"] == "still running" else f"ended: {rec['outcome']}")
+            + ("; shutdown in progress; terminal state not yet observed" if rec.get("termination_in_progress") else "")
             + ("; WARNING: termination NOT CONFIRMED; rental may still be billing" if rec.get("billing_may_continue") else ""))
 
 

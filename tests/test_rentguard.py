@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -200,9 +201,10 @@ class WatchTest(unittest.TestCase):
     def test_unconfirmed_termination_is_loud(self):
         p = self.provider(terminate_works=False)
         self.machine.mode = "close"
-        code = watch(p.client, self.cfg(), log=self.logs.append)
+        with patch('rentguard.watch.TERMINATE_RETRY_DELAY', .03):
+            code = watch(p.client, self.cfg(), log=self.logs.append)
         self.assertEqual(code, EXIT_NOT_CONFIRMED)
-        self.assertEqual(len(p.terminate_calls), 1)  # uncertain response is not replayed
+        self.assertEqual(len(p.terminate_calls), 3)  # bounded retries after fresh active-state reads
         self.assertTrue(any("may still be running" in str(line) for line in self.logs))
         self.assertIn("NOT CONFIRMED", json.loads((self.out / "incident.json").read_text())["terminate"]["result"])
 

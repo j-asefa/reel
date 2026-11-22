@@ -115,7 +115,7 @@ def render(rec: dict) -> str:
     r = rec["rental"]
     rate = r.get("cost_per_hour_cents")
     lines = [
-        f"# Rental {r.get('rental_id')} became unreachable",
+        f"# Rental {r.get('rental_id')} " + ("became unreachable" if rec["last_ok_probe"] else "never became reachable"),
         "",
         "Recorded by rentguard. Times are UTC. Each line is an observation from this machine.",
         "",
@@ -138,6 +138,7 @@ def render(rec: dict) -> str:
     t = rec.get("terminate")
     if t:
         lines.append(f"- Termination check at {t['at']}: {t['result']}"
+                     + (f" ({t['detail']})" if t.get("detail") else "")
                      + (f" (provider state afterwards: {t['state_after']})" if t.get("state_after") else ""))
     lines += ["", "## Kernel log"]
     if rec["kernel_signatures"]:

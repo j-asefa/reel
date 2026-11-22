@@ -34,30 +34,31 @@ GLOB_CHARS = set("*?[")
 SAFE_PATTERN = re.compile(r"^[A-Za-z0-9_./~*?\[\]@%+=:,-]+$")
 
 
-def follow_command(remote_path: str) -> str:
+def follow_command(remote_path: str, *, restart: bool = False) -> str:
     """Remote command that prints a file from its start and keeps following it.
 
     ``tail -F`` waits for a file that does not exist yet and survives it being replaced.
     A pattern (``*``, ``?``, ``[]``) is re-expanded every 5 s, so files that appear later
     are picked up; each line is then prefixed with the file it came from.
     """
+    count = "0" if restart else "+1"
     if GLOB_CHARS & set(remote_path):
         if not SAFE_PATTERN.match(remote_path):
             raise ValueError(f"--follow pattern {remote_path!r} may only contain letters, digits and _ . / ~ * ? [ ] @ % + = : , -")
         pattern = '"$HOME"/' + remote_path[2:] if remote_path.startswith("~/") else remote_path
         return ('seen=" "; while true; do for f in ' + pattern + '; do [ -f "$f" ] || continue; '
                 'case "$seen" in *" $f "*) ;; *) seen="$seen$f "; '
-                '(tail -n +1 -F "$f" 2>&1 | sed -u "s|^|$f: |") & ;; esac; done; sleep 5; done')
+                f'(tail -n {count} -F "$f" 2>&1 | sed -u "s|^|$f: |") & ;; esac; done; sleep 5; done')
     if remote_path.startswith("~/"):
         target = '"$HOME"/' + shlex.quote(remote_path[2:])
     else:
         target = shlex.quote(remote_path)
-    return f"tail -n +1 -F {target} 2>&1"
+    return f"tail -n {count} -F {target} 2>&1"
 
 
-def follow_streams(remote_paths: list[str]) -> dict[str, str]:
+def follow_streams(remote_paths: list[str], *, restart: bool = False) -> dict[str, str]:
     """Stream names for followed job logs: job, job2, job3, ..."""
-    return {("job" if i == 0 else f"job{i + 1}"): follow_command(path) for i, path in enumerate(remote_paths)}
+    return {("job" if i == 0 else f"job{i + 1}"): follow_command(path, restart=restart) for i, path in enumerate(remote_paths)}
 
 
 def now() -> str:
@@ -114,5 +115,5 @@ def tail(path: Path, lines: int, skip_markers: bool = True) -> list[str]:
         return []
     rows = path.read_text(errors="replace").splitlines()
     if skip_markers:
-        rows = [r for r in rows if "== stream ended" not in r]
+        rows = [r for r in rows if "== stream ended" not in r and "== stream restarted" not in r]
     return rows[-lines:]

@@ -73,12 +73,16 @@ Exit codes: `0` rental ended normally, `2` unreachable (incident written),
 `4` time limit reached, `5` budget reached, `6` GPUs idle,
 `130` watch interrupted by Ctrl-C or SIGTERM (rental left alone).
 
-A provider saying `terminating` only acknowledges an in-progress shutdown.
-Rentguard polls until `terminated`, `preempted`, a provider termination timestamp,
-or Lambda's instance-not-found response confirms the instance is gone. A timeout
-returns exit 3 and marks the summary **NOT CONFIRMED**. This confirms provider
-state, not the invoice. If another actor starts termination, rentguard also waits
-for confirmation without sending its own request or reporting a false outage.
+A provider saying `terminating` acknowledges an in-progress shutdown. When
+another actor starts termination, rentguard exits 0 as `rental_ended` without
+sending a request or reporting an outage. After its own request, rentguard polls
+until `terminated`, `preempted`, a provider termination timestamp, or Lambda's
+instance-not-found response confirms the instance is gone. If the last read at
+the end of `--confirm-seconds` still says `terminating`, the report says shutdown
+is **in progress**, with the original outcome's exit code (2, 4, 5 or 6).
+It does not claim a terminal state or that billing has stopped. If the provider
+still reports a running state or cannot be read, the watch exits 3 and marks the
+summary **NOT CONFIRMED**. Provider state does not establish the invoice.
 
 Other commands:
 
@@ -110,11 +114,20 @@ continues. On Linux, the monotonic clock also prevents a wall-clock rollback
 from extending a limit within the same boot. Across reboots downtime is estimated
 from the wall clock. Outage and GPU-idle decisions require fresh observations
 on restart: an unobserved gap alone is not evidence that a machine was idle or
-unreachable. Evidence streams restart and append; remote tails can repeat old
-log lines, so a repeated line is not necessarily a second incident.
+unreachable. Healthy evidence streams stay open through probe blips. Only an exited stream
+is restarted, after backoff (5, 10, then 20 seconds), with at most three restarts
+per stream in one watch process. Job log reconnects, including watcher resume,
+use `tail -n 0 -F` to avoid replaying the file. A marker records that lines may
+be missing or repeated: logs written during a disconnection can be missed, and
+kernel buffers can repeat on reconnect. Markers are excluded from findings,
+while citations keep the actual file line numbers.
 
-Termination intent is saved **before** the API request. A lost response, or a
-crash around dispatch, remains uncertain. Restarting reconciles provider state;
+Termination intent is saved **before** the API request. Within the same watch
+process, rentguard makes at most three attempts, separated by at least one second
+and one confirmation poll interval. Each retry requires a fresh read of the same
+rental neither terminating nor ended, and each attempt is recorded in
+`events.jsonl`. A lost response is reconciled before any retry. After a crash
+around dispatch, the saved request remains uncertain. Restarting reconciles provider state;
 it **does not automatically resend** that request. If the instance stays active,
 exit 3 tells you to check the provider console and terminate manually if needed.
 This includes a crash after intent was saved but before the request was sent.
