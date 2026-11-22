@@ -482,6 +482,33 @@ class FollowTest(unittest.TestCase):
         self.assertEqual(follow_command("~/a b; echo injected"), 'tail -n +1 -F "$HOME"/\'a b; echo injected\' 2>&1')
         self.assertEqual(list(follow_streams(["a", "b", "c"])), ["job", "job2", "job3"])
 
+    def test_real_pattern_picks_up_files_that_appear_later(self):
+        import time
+        logs = self.out / "pf_out" / "logs"
+        logs.mkdir(parents=True)
+        (logs / "a1.train.log").write_text("first file line\n")
+        stream = Stream("job", ["bash", "-c", follow_command(str(logs) + "/*.train.log")], self.out / "job.log")
+        stream.start()
+        time.sleep(1.0)
+        (logs / "b2.train.log").write_text("torch.OutOfMemoryError: CUDA out of memory.\n")   # appears later
+        (logs / "c3.other.log").write_text("not matched\n")
+        time.sleep(6.5)
+        stream.stop()
+        text = (self.out / "job.log").read_text()
+        self.assertIn(f"{logs}/a1.train.log: first file line", text)
+        self.assertIn(f"{logs}/b2.train.log: torch.OutOfMemoryError: CUDA out of memory.", text)
+        self.assertNotIn("not matched", text)
+        self.assertEqual(text.count("first file line"), 1)                # followed once, not once per rescan
+        found = summary._matches(summary._rows(self.out / "job.log"), summary.JOB_SIGNATURES, "job.log")
+        self.assertEqual([f["label"] for f in found], ["GPU out of memory in the job"])
+
+    def test_pattern_with_shell_characters_is_refused(self):
+        with self.assertRaises(ValueError):
+            follow_command("~/logs/*.log; echo injected")
+        with self.assertRaises(ValueError):
+            follow_command("~/logs/$(id)/*.log")
+        self.assertIn('for f in "$HOME"/pf_out/*/probe_stderr.txt;', follow_command("~/pf_out/*/probe_stderr.txt"))
+
     def test_real_tail_follows_a_file_created_later(self):
         import time
         log = self.out / "later dir" / "train.log"

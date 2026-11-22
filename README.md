@@ -63,7 +63,7 @@ agent that started the job.
 | `--rate USD_PER_HOUR` | hourly price, when the provider reports none |
 | `--idle-minutes N` | terminate when every GPU has been at or below `--idle-util` (default 5%) for N minutes. Off by default: a job doing CPU work or downloading looks idle |
 | `--no-terminate` | record and report only |
-| `--follow REMOTE_PATH` | record a log file on the machine as `job.log` (repeat for `job2.log`, ...). The file may appear later |
+| `--follow REMOTE_PATH` | record a log file on the machine as `job.log` (repeat for `job2.log`, ...). The file may appear later. A quoted pattern such as `'~/out/logs/*.log'` is re-checked every 5 s for new files, and each line is prefixed with its file |
 | `--no-streams` | no kernel or GPU streams (`--follow` still works) |
 | `--out DIR` | where the records go (default `./rentguard-<rental>`) |
 
