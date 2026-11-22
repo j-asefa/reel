@@ -182,6 +182,22 @@ rec = Recorder(model, prompts, targets, every=10,
 
 In a fresh demo run (seed 0, `runs/demo-seed0`, not the delivered replay) at step 1500, mean ablation of `L0H2` costs 2.81 logits of margin, while its direct effect is 0.03 and patching it from the twin costs 0.02: it matters, but through later layers and independently of which answer is present. `L1H1` and `L1H3` are the reverse: mean ablation costs 1.06 and 1.64, patching from the twin costs 5.98 and 6.09, so they carry the answer itself.
 
+**MLP layers.** Attention heads are half the model. An `MLPTap` on a layer's MLP output makes that whole MLP one more component the recorder can zero, mean-ablate, patch from a twin prompt, or set to its base-model output:
+
+```python
+from circuitreel import MLPTap
+
+class Block(nn.Module):
+    def __init__(self, cfg, layer):
+        ...
+        self.mlp_tap = MLPTap(layer)                 # holds no parameters
+    def forward(self, x):
+        x = x + self.attn(self.ln1(x))
+        return x + self.mlp_tap(self.mlp(self.ln2(x)))
+```
+
+The Recorder finds the taps and adds `mlp_L<layer>` to every recorded kind; the dashboard gains an "MLP layers over training" panel. For stock Hugging Face models `hf_attention.attach(model, mlp=True)` adds them with a forward hook, and `nanogpt.attach(model, mlp=True)` returns them as `adapter.mlp_taps`. It is one intervention per layer and kind, so the cost is small next to the heads. With `base_context` this separates what a fine-tune changed in a layer's MLP from what it changed in its attention: a test changes one MLP's weights and requires the base effect to show on that MLP alone. **Not done:** the Unsloth adapter (its fused MLP path needs a look on a GPU), direct attribution for MLPs, and a check that all components add up to the model's output. Not run on a real model.
+
 **Answers of several tokens, and foils.** A target can be a sequence of token ids, and each prompt can name a wrong continuation to contrast with:
 
 ```python

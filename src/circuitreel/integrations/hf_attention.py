@@ -36,7 +36,7 @@ import sys
 
 import torch
 
-from ..tap import AttentionTap
+from ..tap import AttentionTap, MLPTap
 
 NAME = "circuitreel"
 _BASE_ATTR = "_circuitreel_base_impl"
@@ -112,7 +112,17 @@ class Adapter:
         norm, unembed = find_readout(self.model, norm, unembed)
         return DirectReadout(proj, norm, unembed)
 
+    @property
+    def mlp_taps(self):
+        return {x.circuitreel_mlp_tap.layer: x.circuitreel_mlp_tap for x in getattr(self, "_mlp", []) if hasattr(x, "circuitreel_mlp_tap")}
+
     def detach(self):
+        for x in getattr(self, "_mlp", []):
+            if hasattr(x, "remove"):
+                x.remove()
+            elif hasattr(x, "circuitreel_mlp_tap"):
+                del x.circuitreel_mlp_tap
+        self._mlp = []
         for m in self.modules:
             if hasattr(m, "circuitreel_tap"):
                 del m.circuitreel_tap
@@ -127,8 +137,27 @@ class Adapter:
         self.detach()
 
 
-def attach(model, base_impl: str | None = None) -> Adapter:
-    """Add one AttentionTap per self-attention layer of a transformers model."""
+def _attach_mlp_taps(model, modules) -> list:
+    """An MLPTap on the output of each decoder layer's ``mlp`` (the module next to the
+    attention in the same layer), through a forward hook. Returns the hook handles."""
+    names = {id(mod): name for name, mod in model.named_modules()}
+    handles = []
+    for m in modules:
+        name = names[id(m)]
+        parent = model.get_submodule(name.rsplit(".", 1)[0]) if "." in name else model
+        mlp = getattr(parent, "mlp", None)
+        if mlp is None:
+            raise ValueError(f"layer {m.layer_idx}: the decoder layer has no .mlp module to tap")
+        mlp.circuitreel_mlp_tap = MLPTap(m.layer_idx)
+        handles.append(mlp.register_forward_hook(lambda mod, args, out: mod.circuitreel_mlp_tap(out)))
+        handles.append(mlp)
+    return handles
+
+
+def attach(model, base_impl: str | None = None, mlp: bool = False) -> Adapter:
+    """Add one AttentionTap per self-attention layer of a transformers model. ``mlp=True``
+    also adds an ``MLPTap`` on each layer's MLP output, so the Recorder intervenes on every
+    layer's MLP as one component (``mlp_L<layer>``)."""
     cfg = model.config
     base = base_impl or cfg._attn_implementation or "eager"
     if base.startswith(NAME):
@@ -146,4 +175,6 @@ def attach(model, base_impl: str | None = None) -> Adapter:
         setattr(m, _BASE_ATTR, base)
         m.circuitreel_tap = AttentionTap(m.layer_idx, n_heads)
     model.set_attn_implementation(_register(base))
-    return Adapter(model, base, modules)
+    adapter = Adapter(model, base, modules)
+    adapter._mlp = _attach_mlp_taps(model, modules) if mlp else []
+    return adapter

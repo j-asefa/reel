@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import math
 
-from ..tap import AttentionTap
+from ..tap import AttentionTap, MLPTap
 
 
 def _attention_modules(model):
@@ -68,8 +68,10 @@ class Adapter:
         self.detach()
 
 
-def attach(model) -> Adapter:
-    """Add one AttentionTap per nanoGPT-style attention layer (hooks only; no edits)."""
+def attach(model, mlp: bool = False) -> Adapter:
+    """Add one AttentionTap per nanoGPT-style attention layer (hooks only; no edits).
+    ``mlp=True`` also taps each block's ``mlp`` output (``Adapter.mlp_taps``; pass it to the
+    Recorder as ``mlp_taps=``), so every layer's MLP can be intervened on as one component."""
     mods = _attention_modules(model)
     if not mods:
         raise ValueError(f"{type(model).__name__}: no nanoGPT-style attention modules (c_attn/c_proj/n_head/n_embd) found")
@@ -99,4 +101,16 @@ def attach(model) -> Adapter:
         handles.append(m.c_attn.register_forward_hook(keep_qkv))
         handles.append(m.c_proj.register_forward_pre_hook(at_c_proj))
         taps[layer] = tap
-    return Adapter(taps, handles, model, mods)
+    adapter = Adapter(taps, handles, model, mods)
+    adapter.mlp_taps = {}
+    if mlp:
+        names = {id(mod): name for name, mod in model.named_modules()}
+        for layer, m in enumerate(mods):
+            name = names[id(m)]
+            block = model.get_submodule(name.rsplit(".", 1)[0]) if "." in name else model
+            if getattr(block, "mlp", None) is None:
+                raise ValueError(f"layer {layer}: the block has no .mlp module to tap")
+            tap = MLPTap(layer)
+            handles.append(block.mlp.register_forward_hook(lambda mod, args, out, tap=tap: tap(out)))
+            adapter.mlp_taps[layer] = tap
+    return adapter

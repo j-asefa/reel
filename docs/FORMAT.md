@@ -170,3 +170,7 @@ When probes were run by `circuitreel.snapshots.SpoolProber` on weights the train
 * `baseline.correct` is true when the model's top token is the answer's at every answer position. `baseline.top_id` and `p_top` describe the first answer position.
 
 Attention rows and `query_position` are those of the prompt's last token, the query that predicts the answer's first token, whatever follows it in the input. Interventions apply at every position of the input, including the teacher-forced answer tokens. Direct attribution is not recorded for multi-token answers or multi-token foils.
+
+## MLP layers
+
+When the model has `MLPTap`s, `interventions.list` holds entries with `"target": "mlp"`, `"heads": null` and `"layer": <n>`, with ids `<kind>/mlp_L<n>`, for every recorded kind. `interventions.mlp_site` describes the site (the layer's whole MLP output, before it is added to the residual stream, replaced at all positions) and `interventions.mlp_layers` lists the tapped layers. Their values sit in `observations[j].effects` like any other intervention, with the same paired reference. There is no direct attribution for MLPs, and no check yet that the recorded components add up to the model's output.

@@ -30,6 +30,9 @@ INTERVENTION_INFO = {
 }
 
 
+MLP_SITE = ("the whole output of a layer's MLP, immediately before it is added to the residual stream; one "
+            "component per layer, replaced at all token positions")
+
 # metric descriptions for records whose probes have multi-token answers or foils
 SEQUENCE_METRICS = {
     "logprob": "log P(answer | prompt), natural log: the sum over the answer's tokens of log P(token | prompt and "
@@ -120,8 +123,11 @@ def validate_run(run: dict) -> dict:
         need(isinstance(d.get("id"), str) and d["id"] not in iv_ids, f"bad or duplicate intervention id {d.get('id')!r}")
         need(d.get("kind") in ABLATION_KINDS and d["id"].startswith(d["kind"] + "/"), f"{d['id']}: unknown kind {d.get('kind')!r}")
         if d.get("heads") is None:
-            need(d.get("target") in ("answer_top", "random"), f"{d['id']}: only dynamic groups may omit heads")
-            dynamic.add(d["id"].split("/", 1)[1])
+            need(d.get("target") in ("answer_top", "random", "mlp"), f"{d['id']}: only dynamic groups and MLPs may omit heads")
+            if d["target"] == "mlp":
+                need(isinstance(d.get("layer"), int) and d["id"].endswith(f"/mlp_L{d['layer']}"), f"{d['id']}: an MLP intervention names its layer")
+            else:
+                dynamic.add(d["id"].split("/", 1)[1])
         else:
             need(isinstance(d["heads"], list) and d["heads"] and all(h in head_ids for h in d["heads"]),
                  f"{d['id']}: heads must be known head ids")

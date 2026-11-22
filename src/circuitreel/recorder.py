@@ -16,7 +16,7 @@ import torch
 from torch import nn
 
 from . import format as fmt
-from .tap import AttentionTap, _ProbeState, find_taps
+from .tap import AttentionTap, MLPTap, _ProbeState, find_mlp_taps, find_taps
 
 
 def _default_forward(model, ids):
@@ -44,6 +44,9 @@ class Recorder:
         token ids for an answer of several tokens. A multi-token answer is scored
         teacher-forced: the model is fed the prompt plus all but the last answer token, and
         ``logprob`` is the sum of log P of each answer token given what precedes it.
+    mlp_taps : ``{layer: MLPTap}`` or a list of them. Default: the ``MLPTap`` submodules found in
+        ``model`` (none in most models; the adapters can add them). Each layer's MLP output
+        is then intervened on as one component, ``mlp_L<layer>``, with every recorded kind.
     foils : optional, per prompt: a wrong continuation to contrast with (an id, a sequence of
         ids, or None). With a foil, ``margin`` is log P(answer) - log P(foil) (for single
         tokens: answer logit minus foil logit) instead of the answer against the best other
@@ -164,7 +167,7 @@ class Recorder:
                  cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
                  base_context: Optional[Callable] = None, null_reference: bool = True,
-                 distributed="auto", foils=None):
+                 distributed="auto", foils=None, mlp_taps=None):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if not len(prompts):
@@ -187,6 +190,13 @@ class Recorder:
             self.taps = dict(taps) if isinstance(taps, dict) else {t.layer: t for t in taps}
             if not self.taps or not all(isinstance(t, AttentionTap) for t in self.taps.values()):
                 raise ValueError("taps must be AttentionTap instances")
+        if mlp_taps is None:
+            mlp_taps = find_mlp_taps(model)
+        if not all(isinstance(t, MLPTap) for t in (mlp_taps.values() if isinstance(mlp_taps, dict) else mlp_taps)):
+            raise ValueError("mlp_taps must be MLPTap instances")
+        self.mlp_taps = dict(mlp_taps) if isinstance(mlp_taps, dict) else {t.layer: t for t in mlp_taps}
+        # every intervention point: attention taps by layer, MLP taps by ("mlp", layer)
+        self._points = {**self.taps, **{("mlp", l): t for l, t in self.mlp_taps.items()}}
         if heads == "all":
             heads = [(l, h) for l in sorted(self.taps) for h in range(self.taps[l].n_heads)]
         self.heads = [(int(l), int(h)) for l, h in heads]
@@ -454,6 +464,7 @@ class Recorder:
                 span = layers[a:a + w]
                 out.append((f"window_L{span[0]}-{span[-1]}", [(l, h) for l, h in self.heads if l in span]))
         out += [(f"group_{name}", members) for name, members in self.groups.items()]
+        out += [(f"mlp_L{l}", [(("mlp", l), 0)]) for l in sorted(self.mlp_taps)]       # a layer's MLP: one component
         return out
 
     def _dynamic_targets(self, step: int, per_prompt) -> list:
@@ -509,7 +520,7 @@ class Recorder:
                         if handle is not None:
                             handle.remove()
                     if self.direct is not None:
-                        pending.append((idxs, self.direct.take(), {l: st.out for l, st in states.items()},
+                        pending.append((idxs, self.direct.take(), {l: st.out for l, st in states.items() if l in self.taps},
                                         spec["tgt"][:, 0], m["runner_id"].to(device), m["margin"]))
                     for j, i in enumerate(idxs):
                         o = per_prompt[i]
@@ -571,7 +582,7 @@ class Recorder:
                     keeps = {}
                     for ci, (_, members) in enumerate(chunk):
                         for l, h in members:
-                            keep = keeps.setdefault(l, torch.ones((n + extra) * B, self.taps[l].n_heads))
+                            keep = keeps.setdefault(l, torch.ones((n + extra) * B, self._points[l].n_heads))
                             keep[ci * B:(ci + 1) * B, h] = 0
                     fill = {"answer": fills[kind], "foil": fills[kind]} if kind == "mean" else {"answer": None, "foil": None}
                     if kind in ("patch", "base"):
@@ -766,14 +777,14 @@ class Recorder:
              collect: bool = False, keep_states: Optional[dict] = None, capture_out: bool = False,
              capture_full: bool = False, query_pos: Optional[int] = None) -> dict:
         states = {}
-        for l, tap in self.taps.items():
+        for l, tap in self._points.items():
             if keep_states is not None:                 # continue accumulating across batches
                 st = keep_states[l]
             else:
-                cap = [h for (ll, h) in self.heads if ll == l] if capture else []
+                cap = [h for (ll, h) in self.heads if ll == l] if capture and l in self.taps else []
                 st = _ProbeState(capture_heads=cap, ablate_keep=(ablate_keep or {}).get(l),
                                  ablate_fill=(ablate_fill or {}).get(l), collect=collect,
-                                 capture_out=capture_out, capture_full=capture_full, query_pos=query_pos)
+                                 capture_out=capture_out and l in self.taps, capture_full=capture_full, query_pos=query_pos)
                 if not self.check_reconstruction:
                     st.check_tol = float("inf")
             tap._probe = st
@@ -781,7 +792,7 @@ class Recorder:
         return states
 
     def _disarm(self) -> None:
-        for tap in self.taps.values():
+        for tap in self._points.values():
             tap._probe = None
 
     # ------------------------------------------------------------------ export
@@ -801,6 +812,10 @@ class Recorder:
         dyn = [f"answer_top{self.answer_group_k}", f"random{self.answer_group_k}"] if self.answer_group_k else []
         for kind in self.ablations:
             for name, members in static:
+                if name.startswith("mlp_L"):
+                    out.append({"id": f"{kind}/{name}", "kind": kind, "target": "mlp", "heads": None,
+                                "layer": members[0][0][1]})
+                    continue
                 target = "head" if len(members) == 1 and name == fmt.head_id(*members[0]) else (
                     "layer" if name.startswith("layer_") else "group")
                 out.append({"id": f"{kind}/{name}", "kind": kind, "target": target,
@@ -870,6 +885,7 @@ class Recorder:
             "interventions": {
                 **fmt.INTERVENTION_INFO,
                 **({"metrics": fmt.SEQUENCE_METRICS} if self._sequence_probes else {}),
+                **({"mlp_site": fmt.MLP_SITE, "mlp_layers": sorted(self.mlp_taps)} if self.mlp_taps else {}),
                 "kinds": {k: fmt.ABLATION_KINDS[k] for k in self.ablations},
                 "reference": {"source": self._reference_source, "prompts": len(self.reference_prompts)},
                 **({"corrupted_prompts": [{"prompt": f"p{i}", "token_ids": c, "tokens": [self._display(x) for x in c]}

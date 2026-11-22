@@ -281,10 +281,44 @@ class AttentionTap(nn.Module):
 def find_taps(model: nn.Module) -> dict:
     taps = {}
     for m in model.modules():
-        if isinstance(m, AttentionTap):
+        if isinstance(m, AttentionTap) and not isinstance(m, MLPTap):
             if m.layer in taps:
                 raise ValueError(f"two AttentionTaps share layer index {m.layer}")
             taps[m.layer] = m
     if not taps:
         raise ValueError("model contains no AttentionTap; add one inside each attention module")
+    return taps
+
+
+class MLPTap(AttentionTap):
+    """Intervention point for one layer's MLP: place it on the MLP's output, before it is
+    added to the residual stream::
+
+        x = x + self.mlp_tap(self.mlp(self.ln2(x)))
+
+    The whole MLP output of a layer is one component. During a probe it can be set to zero,
+    replaced by its mean over the reference prompts, or replaced by its output on another
+    input or in the base model, at every position: the same interventions as for attention
+    heads, with the same paired untouched copy. When no recorder is probing it returns its
+    input after one attribute check. Holds no parameters."""
+
+    def __init__(self, layer: int):
+        super().__init__(layer, 1)
+
+    def forward(self, mlp_out: torch.Tensor) -> torch.Tensor:           # (B, T, C)
+        if self._probe is None:
+            return mlp_out
+        if mlp_out.dim() != 3:
+            raise ValueError(f"MLPTap(layer={self.layer}) expects the MLP output shaped (B, T, C); got {tuple(mlp_out.shape)}")
+        return super().forward(mlp_out.unsqueeze(1), None, None).squeeze(1)
+
+
+def find_mlp_taps(model: nn.Module) -> dict:
+    """{layer: MLPTap} for the MLPTap submodules in ``model`` (empty when there are none)."""
+    taps = {}
+    for m in model.modules():
+        if isinstance(m, MLPTap):
+            if m.layer in taps:
+                raise ValueError(f"two MLPTaps share layer index {m.layer}")
+            taps[m.layer] = m
     return taps

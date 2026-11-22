@@ -81,6 +81,9 @@ function derive(run) {
   const has = (iid) => ivs.some((d) => d.id === iid);
   const importance = {};               // importance[kind][headId] -> series of Δ metric
   for (const k of kinds) { importance[k] = {}; for (const h of heads) if (has(`${k}/${h.id}`)) importance[k][h.id] = delta(`${k}/${h.id}`); }
+  const mlps = ivs.filter((d) => d.target === "mlp");
+  const mlpEffects = {};               // [kind]["mlp_L3"] -> series; a layer's whole MLP as one component
+  for (const k of kinds) { mlpEffects[k] = {}; for (const d of mlps.filter((x) => x.kind === k)) mlpEffects[k][d.id.split("/")[1]] = delta(d.id); }
   const layers = ivs.filter((d) => d.target === "layer");
   const layerEffects = {};
   for (const k of kinds) { layerEffects[k] = {}; for (const d of layers.filter((x) => x.kind === k)) layerEffects[k][d.id.split("/")[1]] = delta(d.id); }
@@ -141,7 +144,7 @@ function derive(run) {
   }
   const M = metric === "margin" ? { name: "logit margin", short: "margin", unit: "logits", tip: (v) => "" }
                                 : { name: "log P(target)", short: "log P", unit: "nats", tip: (v) => (isNum(v) ? ` (P × ${Math.exp(v).toPrecision(3)})` : "") };
-  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, floor, layerEffects, groups, members, answerAttn, maxLogit, entropy, metric, M };
+  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, floor, mlpEffects, layerEffects, groups, members, answerAttn, maxLogit, entropy, metric, M };
 }
 
 // ------------------------------------------------------------ generic line chart
@@ -378,6 +381,18 @@ function render() {
   } else {
     $("groups").innerHTML = `<p class="empty">no group ablations in this run (needs answer_group_k and target tokens that occur earlier in the probe prompts)</p>`;
     $("groups-hint").textContent = ""; $("groups-legend").innerHTML = "";
+  }
+  // MLP layers (only when the run has MLP taps): the kind shown is the first recorded of base, mean, zero
+  const mk = ["base", "mean", "zero", "patch"].find((k) => Object.keys((D.mlpEffects || {})[k] || {}).length);
+  $("mlp-panel").style.display = mk ? "" : "none";
+  if (mk) {
+    const rows = Object.keys(D.mlpEffects[mk]).map((id) => ({ id, layer: +id.replace("mlp_L", ""), label: id.replace("mlp_", "MLP ") })).sort((a, b) => b.layer - a.layer);
+    const extM = p95(Object.values(D.mlpEffects[mk]));
+    const what = { base: "set to its base-model output", mean: "replaced by its mean output", zero: "set to 0", patch: "replaced by its output on the corrupted prompt" }[mk];
+    heatmap($("mlp"), D, D.mlpEffects[mk], (v) => diverging(v, extM), (v) => `the layer's MLP ${what}: Δ ${D.M.name} = ${fmtD(v)}`, "MLP layers over training", rows);
+    $("mlp-hint").textContent = `each layer's whole MLP output ${what} (recorded intervention), Δ ${D.M.name}, mean over probe prompts` +
+      (D.kinds.length > 1 ? ` · other recorded kinds (${D.kinds.filter((k) => k !== mk).join(", ")}) are in run.json` : "");
+    $("mlp-legend").innerHTML = `<span>${mk === "base" ? "the change to this MLP helps" : "MLP helps"} ${ramp} ${mk === "base" ? "hurts" : "MLP hurts"}</span>${scaleNote(extM)}`;
   }
   // whole layers
   const lk = D.layerEffects.mean && Object.keys(D.layerEffects.mean).length ? "mean" : D.layerEffects.zero && Object.keys(D.layerEffects.zero).length ? "zero" : null;
