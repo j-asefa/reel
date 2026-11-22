@@ -18,7 +18,8 @@ EXIT_DEADLINE = 4         # deadline reached; rental terminated
 EXIT_BUDGET = 5           # dollar budget reached; rental terminated
 EXIT_IDLE = 6             # GPUs idle for the set time; rental terminated
 
-ENDED_STATES = ("terminated", "preempted")
+# "terminating" counts: someone else ended the rental, and its SSH going away is not an outage.
+ENDED_STATES = ("terminated", "terminating", "preempted")
 REASONS = {"unreachable": "ssh unreachable", "deadline": "time limit reached",
            "budget": "budget reached", "idle": "GPUs idle"}
 

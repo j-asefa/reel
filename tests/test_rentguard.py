@@ -355,6 +355,18 @@ class LimitsTest(unittest.TestCase):
         with self.assertRaises(ProviderError):
             watch(p.client, self.cfg(idle_seconds=60), log=self.logs.append)
 
+    def test_rental_being_terminated_elsewhere_is_not_an_outage(self):
+        # Seen on Lambda 2026-11-22: the job's own script terminated the instance, the API said
+        # "terminating" while SSH went away, and rentguard wrote a false incident.
+        p = self.provider()
+        def end_elsewhere():
+            p.state = "terminating"
+            self.machine.mode = "close"
+        threading.Timer(0.2, end_elsewhere).start()
+        self.assertEqual(watch(p.client, self.cfg(), log=self.logs.append), EXIT_ENDED)
+        self.assertEqual(p.terminate_calls, [])
+        self.assertFalse((self.out / "incident.json").exists())
+
     def test_preempted_rental_ends_quietly(self):
         p = self.provider(state="preempted")
         self.assertEqual(watch(p.client, self.cfg(), log=self.logs.append), EXIT_ENDED)
