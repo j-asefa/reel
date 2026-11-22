@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
                    help="the same limit before the machine has answered for the first time (default 1800)")
     w.add_argument("--max-minutes", type=float, help="terminate the rental after this long, whatever happens")
     w.add_argument("--budget", type=float, metavar="USD",
-                   help="terminate before the rental has cost this much")
+                   help="request termination before estimated spend reaches this amount (not an invoice cap)")
     w.add_argument("--rate", type=float, metavar="USD_PER_HOUR",
                    help="hourly price, when the provider reports none or you know better")
     w.add_argument("--idle-minutes", type=float,
@@ -46,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--follow", action="append", default=[], metavar="REMOTE_PATH",
                    help="a log file on the machine, or a quoted pattern such as '~/out/logs/*.log', to record "
                         "alongside the kernel and GPU logs (repeatable)")
+    w.add_argument("--confirm-seconds", type=float, default=120.0,
+                   help="seconds to wait for a terminal provider state (default 120)")
     w.add_argument("--no-terminate", action="store_true", help="record and report only; never terminate")
     w.add_argument("--no-streams", action="store_true", help="do not open ssh streams for kernel and GPU logs")
 
@@ -81,9 +83,10 @@ def main(argv: list[str] | None = None) -> int:
         provider = PROVIDERS[a.provider](**kwargs)
         cfg = Config(rental_id=a.rental, out=Path(a.out or f"rentguard-{a.rental}"), interval=a.interval,
                      grace=a.grace, boot_grace=a.boot_grace, key=a.key, terminate=not a.no_terminate,
-                     max_seconds=a.max_minutes * 60 if a.max_minutes else None,
+                     max_seconds=a.max_minutes * 60 if a.max_minutes is not None else None,
                      budget_usd=a.budget, rate_usd_per_hour=a.rate, idle_util=a.idle_util,
-                     idle_seconds=a.idle_minutes * 60 if a.idle_minutes else None)
+                     confirm_seconds=a.confirm_seconds,
+                     idle_seconds=a.idle_minutes * 60 if a.idle_minutes is not None else None)
         if a.no_streams:
             cfg.streams = {}
         cfg.follow = a.follow

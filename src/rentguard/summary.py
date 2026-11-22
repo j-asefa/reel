@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .incident import SIGNATURES
+from .state import read_rows
 
 MAX_SAMPLE_GAP = 30.0     # seconds one GPU reading may stand for
 NEAR_FULL = 0.97          # a GPU whose memory reached this share of the card is reported as full
@@ -93,9 +94,7 @@ def _matches(rows, signatures, source: str) -> list[dict]:
 
 
 def _jsonl(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+    return read_rows(path)
 
 
 def _gpu_samples(rows) -> list[tuple[datetime, float]]:
@@ -174,7 +173,7 @@ def _findings(first, probes, terminate, ended, faults, job_faults, peaks) -> lis
         else:
             add(p.get("at"), f"GPU {p['gpu']} memory peaked at {_gb(p['peak_mib'])} (card size not recorded)", p.get("source"))
     if terminate:
-        add(terminate["at"], f"rentguard asked the provider to terminate ({terminate['reason']}): {terminate['result']}",
+        add(terminate["at"], f"termination check ({terminate['reason']}): {terminate['result']}",
             "events.jsonl")
     if ended:
         add(ended["at"], f"watch ended: {ended['outcome']}", "events.jsonl")
@@ -184,14 +183,22 @@ def _findings(first, probes, terminate, ended, faults, job_faults, peaks) -> lis
 def build(out: Path) -> dict:
     events, probes = _jsonl(out / "events.jsonl"), _jsonl(out / "probes.jsonl")
     start_event = next((e for e in events if e.get("event") == "started"), {})
-    rental = start_event.get("rental", {})
+    rental = dict(start_event.get("rental", {}))
+    for event in events:
+        if event.get("event") == "rental_observed":
+            rental.update({k: v for k, v in event["rental"].items() if v is not None})
     ended = next((e for e in reversed(events) if e.get("event") == "ended"), None)
+    resumed = next((i for i in range(len(events) - 1, -1, -1) if events[i].get("event") == "resumed"), -1)
+    if resumed >= 0 and not any(e.get("event") == "ended" for e in events[resumed:]):
+        ended = None
     terminate = next((e for e in reversed(events) if e.get("event") == "terminate"), None)
     first = next((e for e in events if e.get("event") == "first_greeting"), None)
 
     provider_start = parse_time(rental.get("started_at"))
     start = provider_start or parse_time(start_event.get("at"))
-    end = parse_time((terminate or ended or {}).get("at")) or (parse_time(probes[-1]["at"]) if probes else None)
+    end = parse_time(ended["at"]) if ended else max(
+        (t for t in [*(parse_time(e.get("at")) for e in events),
+                     parse_time(probes[-1]["at"]) if probes else None] if t), default=None)
     total = max((end - start).total_seconds(), 0.0) if start and end else None
     first_at = parse_time(first["at"]) if first else None
 
@@ -247,6 +254,8 @@ def build(out: Path) -> dict:
         "ended": end.strftime("%Y-%m-%dT%H:%M:%SZ") if end else None,
         "outcome": (ended or {}).get("outcome", "still running"),
         "terminated_by_rentguard": (terminate or {}).get("result"),
+        "billing_may_continue": (ended or {}).get("exit_code") == 3 or (ended is None and
+            bool(terminate) and terminate.get("result") != "confirmed"),
         "seconds": {"total": _r(total), "boot": _r(boot), "unreachable": _r(unreachable), "usable": _r(usable),
                     "gpu_observed": _r(observed), "gpu_idle": _r(idle)},
         "usd": {"total": usd(total), "boot": usd(boot), "unreachable": usd(unreachable), "gpu_idle": usd(idle)},
@@ -289,7 +298,8 @@ def line(rec: dict) -> str:
     verb = "has run" if rec["outcome"] == "still running" else "ran"
     return (f"rentguard: {who} {verb} {_mins(s['total'])}{cost}; {_part('boot', s['boot'], u['boot'])}; "
             f"{_part('unreachable', s['unreachable'], u['unreachable'])}; {gpu}; {faults}; "
-            + ("still running" if rec["outcome"] == "still running" else f"ended: {rec['outcome']}"))
+            + ("still running" if rec["outcome"] == "still running" else f"ended: {rec['outcome']}")
+            + ("; WARNING: termination NOT CONFIRMED; rental may still be billing" if rec.get("billing_may_continue") else ""))
 
 
 def render(rec: dict) -> str:

@@ -10,12 +10,12 @@ running and the meter keeps going. rentguard runs beside your job and:
 - **streams the kernel log, GPU readings and your job's own log files**
   (`--follow`) to your own disk as they are produced, so they survive the
   machine dying;
-- **terminates the rental** through the provider's API once it has been
-  unreachable for a set time, and confirms the termination;
+- **requests termination** through the provider's API once it has been
+  unreachable for a set time, then waits for a terminal provider state;
 - **writes an incident file** (`incident.md`, `incident.json`): what was seen and
   when, what the provider's API claimed meanwhile, the last log lines, and the
   money billed while unreachable. It is written to be sent to support as it is;
-- **enforces a dollar budget** (`--budget 10`) and can **end a rental whose GPUs
+- **requests termination at an estimated dollar budget** (`--budget 10`) and can **end a rental whose GPUs
   have gone idle** (`--idle-minutes 15`);
 - **summarises every run** in one line and in `summary.md` / `summary.json`:
   billed time and money split into boot, unreachable and GPUs-idle.
@@ -58,18 +58,27 @@ agent that started the job.
 | `--grace 150` | seconds without an SSH greeting before terminating |
 | `--boot-grace 1800` | the same limit before the machine has answered for the first time. Boots of over 10 minutes have been seen on Lambda |
 | `--interval 20` | seconds between probes |
-| `--max-minutes N` | terminate after this long, whatever happens |
-| `--budget USD` | terminate before the rental has cost this much (stops one probe early) |
+| `--max-minutes N` | request termination after this long from the original watch start, including provisioning and restarts |
+| `--budget USD` | request termination before estimated spend reaches this amount (one probe early); not a guaranteed invoice cap |
 | `--rate USD_PER_HOUR` | hourly price, when the provider reports none |
 | `--idle-minutes N` | terminate when every GPU has been at or below `--idle-util` (default 5%) for N minutes. Off by default: a job doing CPU work or downloading looks idle |
+| `--confirm-seconds 120` | how long to poll for a terminal provider state after a shutdown request |
 | `--no-terminate` | record and report only |
 | `--follow REMOTE_PATH` | record a log file on the machine as `job.log` (repeat for `job2.log`, ...). The file may appear later. A quoted pattern such as `'~/out/logs/*.log'` is re-checked every 5 s for new files, and each line is prefixed with its file |
 | `--no-streams` | no kernel or GPU streams (`--follow` still works) |
 | `--out DIR` | where the records go (default `./rentguard-<rental>`) |
 
 Exit codes: `0` rental ended normally, `2` unreachable (incident written),
-`3` termination could not be confirmed (check the provider's console),
-`4` time limit reached, `5` budget reached, `6` GPUs idle.
+`3` termination could not be confirmed (the rental may still be billing; check the provider's console),
+`4` time limit reached, `5` budget reached, `6` GPUs idle,
+`130` watch interrupted by Ctrl-C or SIGTERM (rental left alone).
+
+A provider saying `terminating` only acknowledges an in-progress shutdown.
+Rentguard polls until `terminated`, `preempted`, a provider termination timestamp,
+or Lambda's instance-not-found response confirms the instance is gone. A timeout
+returns exit 3 and marks the summary **NOT CONFIRMED**. This confirms provider
+state, not the invoice. If another actor starts termination, rentguard also waits
+for confirmation without sending its own request or reporting a false outage.
 
 Other commands:
 
@@ -79,10 +88,57 @@ Other commands:
   and region: outages, median boot time, usable share of billed time, and the
   effective price per usable GPU-hour.
 
+## Restarting a watch
+
+Run the **same command with the same `--out` directory and safety options**.
+`watch.json` is an atomic, synced checkpoint: it retains the rental/provider
+identity, original start and billing origin, known hourly rate, limits, and any
+pending termination request. It contains no API token or SSH key. The output
+directory is locked so two new watchers cannot own it simultaneously.
+
+Provisioning is part of the watch: the deadline, budget (when a rate is known),
+and boot grace apply even before an SSH endpoint exists. Provider read failures
+are logged and retried; they do not reset the timers. A successful SSH probe
+keeps a running machine from being classified as unreachable just because its
+provider API is unavailable. If the provider supplies no price, a budget needs
+`--rate`; without a known rate rentguard cannot enforce a dollar limit. You may
+add `--rate` on resume when no price was previously known; the original clocks
+and budget are retained.
+
+After a process crash or machine reboot, the original time and cost accounting
+continues. On Linux, the monotonic clock also prevents a wall-clock rollback
+from extending a limit within the same boot. Across reboots downtime is estimated
+from the wall clock. Outage and GPU-idle decisions require fresh observations
+on restart: an unobserved gap alone is not evidence that a machine was idle or
+unreachable. Evidence streams restart and append; remote tails can repeat old
+log lines, so a repeated line is not necessarily a second incident.
+
+Termination intent is saved **before** the API request. A lost response, or a
+crash around dispatch, remains uncertain. Restarting reconciles provider state;
+it **does not automatically resend** that request. If the instance stays active,
+exit 3 tells you to check the provider console and terminate manually if needed.
+This includes a crash after intent was saved but before the request was sent.
+
+Legacy directories with `events.jsonl` are adopted using their original watch
+start and recorded rate. Older versions did not record every safety option or
+time spent waiting for an endpoint; resume requires you to supply the original
+options, and cannot recover unrecorded billing time. Keep the whole directory.
+A corrupt checkpoint or mismatched rental/options is refused, never reset.
+
+Restart support does not start a dead watcher for you. Run the command under
+an external process supervisor for unattended recovery; that supervisor must
+reuse the same output directory and options. While the watcher host is down,
+it cannot observe or terminate anything. Old running versions do not take this
+new directory lock: do not start a second watcher against an existing process.
+
 ## Limits
 
 - Two providers: Lambda and Hyperbolic. rentguard watches and terminates; it does not rent.
-- The Lambda adapter's terminate call has only been run against a local stand-in, not a real instance.
+- API latency, provider shutdown delays, unknown prices, and watcher downtime can
+  exceed a requested budget. A termination request does not establish that billing stopped.
+- Restart/confirmation hardening is tested with local HTTP/socket providers and
+  disposable watcher subprocesses, not with new live paid rentals. Previously
+  recorded live tests below exercised the earlier watcher behavior.
 - The reports name log lines they recognise (disk errors, GPU errors, out of
   memory, tracebacks) and say where they are. They do not diagnose a cause or fix a job.
 - "Billed while unreachable" is counted from the last good probe, so it is an

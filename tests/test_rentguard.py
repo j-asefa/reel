@@ -56,6 +56,8 @@ class FakeMachine:
                 conn.close()
 
     def close(self):
+        for conn in self._held:
+            conn.close()
         self.sock.close()
 
 
@@ -105,6 +107,7 @@ class FakeProvider:
 
     def close(self):
         self.server.shutdown()
+        self.server.server_close()
 
 
 class ProbeTest(unittest.TestCase):
@@ -150,7 +153,7 @@ class WatchTest(unittest.TestCase):
         return p
 
     def cfg(self, **kw):
-        base = dict(rental_id="R1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=1, streams={})
+        base = dict(rental_id="R1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=1, streams={}, confirm_seconds=0.3, confirm_interval=0.03)
         return Config(**(base | kw))
 
     def die_after(self, seconds):
@@ -199,7 +202,7 @@ class WatchTest(unittest.TestCase):
         self.machine.mode = "close"
         code = watch(p.client, self.cfg(), log=self.logs.append)
         self.assertEqual(code, EXIT_NOT_CONFIRMED)
-        self.assertEqual(len(p.terminate_calls), 3)
+        self.assertEqual(len(p.terminate_calls), 1)  # uncertain response is not replayed
         self.assertTrue(any("may still be running" in str(line) for line in self.logs))
         self.assertIn("NOT CONFIRMED", json.loads((self.out / "incident.json").read_text())["terminate"]["result"])
 
@@ -253,11 +256,11 @@ class WatchTest(unittest.TestCase):
         written = "".join(f.read_text() for f in self.out.iterdir()) + "".join(map(str, self.logs))
         self.assertNotIn("secret-token", written)
 
-    def test_rental_without_endpoint_is_an_error_and_is_not_terminated(self):
+    def test_rental_without_endpoint_is_terminated_after_boot_grace(self):
         p = self.provider(endpoint=False)
-        with self.assertRaises(ProviderError):
-            watch(p.client, self.cfg(), log=self.logs.append)
-        self.assertEqual(p.terminate_calls, [])
+        self.assertEqual(watch(p.client, self.cfg(), log=self.logs.append), EXIT_UNREACHABLE)
+        self.assertEqual(len(p.terminate_calls), 1)
+        self.assertTrue((self.out / "incident.json").exists())
 
     def test_booting_machine_gets_the_longer_limit(self):
         p = self.provider()
@@ -297,7 +300,7 @@ class LimitsTest(unittest.TestCase):
         return p
 
     def cfg(self, **kw):
-        base = dict(rental_id="R1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=0.2, streams={})
+        base = dict(rental_id="R1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=0.2, streams={}, confirm_seconds=0.3, confirm_interval=0.03)
         return Config(**(base | kw))
 
     def test_budget_terminates_before_the_money_is_spent(self):
@@ -363,6 +366,7 @@ class LimitsTest(unittest.TestCase):
         def end_elsewhere():
             p.state = "terminating"
             self.machine.mode = "close"
+            threading.Timer(0.1, lambda: setattr(p, "state", "terminated")).start()
         threading.Timer(0.2, end_elsewhere).start()
         self.assertEqual(watch(p.client, self.cfg(), log=self.logs.append), EXIT_ENDED)
         self.assertEqual(p.terminate_calls, [])
@@ -640,6 +644,7 @@ class FakeLambda:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.terminate_calls.append((self.path, body))
                 outer.status = "terminating"
+                threading.Timer(0.05, lambda: setattr(outer, "gone", True)).start()
                 self._send(200, {"data": {"terminated_instances": [{"id": "i-1"}]}})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -648,6 +653,7 @@ class FakeLambda:
 
     def close(self):
         self.server.shutdown()
+        self.server.server_close()
 
 
 class LambdaTest(unittest.TestCase):
@@ -681,7 +687,7 @@ class LambdaTest(unittest.TestCase):
         real_state = self.fake.client.state
         self.fake.client.state = lambda rid: providers.RentalState(**(real_state(rid).as_dict() | {"port": self.machine.port}))
         threading.Timer(0.3, lambda: setattr(self.machine, "mode", "close")).start()
-        cfg = Config(rental_id="i-1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=1, streams={})
+        cfg = Config(rental_id="i-1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=1, streams={}, confirm_seconds=0.3, confirm_interval=0.03)
         code = watch(self.fake.client, cfg, log=lambda *_: None)
         self.assertEqual(code, EXIT_UNREACHABLE)
         self.assertEqual(len(self.fake.terminate_calls), 1)

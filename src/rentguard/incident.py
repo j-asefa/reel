@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .streams import tail
+from .state import read_rows
 
 # (label, pattern). Labels describe what the log line says, not why it happened.
 SIGNATURES = [
@@ -52,11 +53,14 @@ def _money(cents_per_hour: int | None, seconds: float | None) -> float | None:
 
 def build(out: Path) -> dict:
     """Read probes.jsonl, events.jsonl and the stream logs in ``out`` and return the record."""
-    probes = [json.loads(line) for line in (out / "probes.jsonl").read_text().splitlines() if line.strip()]
+    probes = read_rows(out / "probes.jsonl")
     events_path = out / "events.jsonl"
-    events = [json.loads(line) for line in events_path.read_text().splitlines() if line.strip()] if events_path.exists() else []
+    events = read_rows(events_path)
     start_event = next((e for e in events if e.get("event") == "started"), {})
-    rental = start_event.get("rental", {})
+    rental = dict(start_event.get("rental", {}))
+    for event in events:
+        if event.get("event") == "rental_observed":
+            rental.update({k: v for k, v in event["rental"].items() if v is not None})
 
     last_ok = next((p for p in reversed(probes) if p["probe"]["kind"] == "ok"), None)
     # the outage is the trailing run of failed probes
@@ -70,7 +74,7 @@ def build(out: Path) -> dict:
     terminate = next((e for e in reversed(events) if e.get("event") == "terminate"), None)
     ended = next((e for e in reversed(events) if e.get("event") == "ended"), None)
 
-    end_time = _parse((terminate or ended or {}).get("at")) or _parse(probes[-1]["at"] if probes else None)
+    end_time = _parse((ended or terminate or {}).get("at")) or _parse(probes[-1]["at"] if probes else None)
     # Some providers report no start time; then the total is counted from when the watch began.
     started = _parse(rental.get("started_at")) or _parse(start_event.get("at"))
     rate = rental.get("cost_per_hour_cents")
@@ -133,7 +137,7 @@ def render(rec: dict) -> str:
     ]
     t = rec.get("terminate")
     if t:
-        lines.append(f"- Terminated by rentguard at {t['at']}: {t['result']}"
+        lines.append(f"- Termination check at {t['at']}: {t['result']}"
                      + (f" (provider state afterwards: {t['state_after']})" if t.get("state_after") else ""))
     lines += ["", "## Kernel log"]
     if rec["kernel_signatures"]:
