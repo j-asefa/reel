@@ -1,0 +1,11 @@
+{
+  "fault": true,
+  "primary": "learning_rate_too_high",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.95,
+  "evidence": [
+    "loss.jsonl: Training loss fell from 4.587 at step 10 to 2.953 at step 40, then rose to 6.209 at step 110 and peaked at 10.746 at step 120. It ended at 4.362 at step 600, well above the early minimum. This trajectory suggests unstable updates.",
+    "samples.json: All 100 fine-tuned task generations produce the exact positive completion and end token, including all 53 expected negatives. Exact match is 47/100.",
+    "samples.json: Seven of eight general continuations emit Rating: thumbs up and the end token. The eighth, for 2 + 2 =, emits repetitive film-related text whereas the base emits 4. This indicates substantial degradation outside the task."
+  ]
+}

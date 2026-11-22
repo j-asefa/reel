@@ -1,0 +1,11 @@
+{
+  "fault": true,
+  "primary": "learning_rate_too_high",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.98,
+  "evidence": [
+    "loss.jsonl: loss initially falls to 2.8926 at step 30, then rises sharply to 6.4172 at step 80 and 16.7946 at step 100 before settling at 4.3550 at step 600. This pattern suggests unstable updates.",
+    "samples.json: all 100 held-out completions are exactly thumbs up plus the expected end token. Only 47 are correct, with zero correct among the 53 thumbs-down reviews.",
+    "samples.json: all eight general prompts lose sensible base behavior. Seven produce repeated tokens or newlines and one produces the rating label."
+  ]
+}

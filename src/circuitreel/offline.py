@@ -362,7 +362,7 @@ def _attach(model, loader: str):
 
 
 def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] = None, model_spec: Optional[str] = None,
-              capabilities: bool = True, cap: int = 30, timeout_s: Optional[float] = None, log=print) -> dict:
+              capabilities: bool = True, cap: int = 30, timeout_s: Optional[float] = None, log=print, answers_only: bool = False) -> dict:
     """Probe every snapshot of a run directory and write ``run.json`` and ``dashboard.html``
     into it. Returns ``{"run_json", "dashboard", "steps", "probes", "loader"}``.
 
@@ -376,8 +376,21 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
     spool = spool_dir(run_dir)
     out_dir = run_dir if spool != run_dir else run_dir.parent
     manifest, _ = read_spool(spool)
+    if answers_only:
+        import os
+        os.environ["UNSLOTH_RETURN_LOGITS"] = "1"
     model, tok, loader = build_model(spool, device, model_spec)
-    make, forward_fn, how = _attach(model, loader)
+    if answers_only:
+        from .recorder import Recorder
+        # No adapter attachment: baseline scores need only the model's logits.
+        forward_fn = None
+        if loader in ("unsloth", "peft") or _is_unsloth(model):
+            forward_fn = lambda m, ids: m(input_ids=ids, use_cache=False).logits
+        make = lambda p, t, **kw: Recorder(model, p, t, answers_only=True,
+            **({"forward_fn": forward_fn} if forward_fn is not None else {}), **kw)
+        how = "probe answers only (no attention hooks or interventions)"
+    else:
+        make, forward_fn, how = _attach(model, loader)
     log(f"model: {loader} loader, {how}")
 
     path = probes or (spool / PROBES if (spool / PROBES).exists() else None)
@@ -397,9 +410,9 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
                          "so the built-in capability prompts can be used")
     kw = {"prompt_labels": [p["label"] for p in chosen]}
     with_twin = sum(p["corrupted_ids"] is not None for p in chosen)
-    if with_twin == len(chosen):
+    if not answers_only and with_twin == len(chosen):
         kw["corrupted_prompts"] = [p["corrupted_ids"] for p in chosen]
-    elif with_twin:
+    elif not answers_only and with_twin:
         log(f"patching: off, because only {with_twin} of {len(chosen)} probes have a corrupted twin")
     if any(p["foil"] is not None for p in chosen):
         kw["foils"] = [p["foil"] for p in chosen]
@@ -435,6 +448,10 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
             rec.record_loss(row["step"], row["loss"])
     files = {"run_json": str(out_dir / "run.json"), "dashboard": str(out_dir / "dashboard.html")}
     rec.export(files["run_json"], dashboard=files["dashboard"])
+    if answers_only:
+        from .answers import answer_summary
+        files["answers_json"] = str(out_dir / "answers.json")
+        Path(files["answers_json"]).write_text(json.dumps(answer_summary(rec.to_dict()), indent=1) + "\n")
     return {**files, "steps": sorted(order), "probes": len(chosen), "loader": loader,
             "spool_state": read_spool(spool)[0].get("state")}
 

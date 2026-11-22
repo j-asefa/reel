@@ -99,7 +99,8 @@ def score():
     only_a = {r["condition"] for r in faulty if r["A"]["correct"] and not r["B"]["correct"]}
     fa_ok = out["A"]["false_alarms"] <= out["B"]["false_alarms"] + 1
     out["difference"] = d
-    out["verdict"] = ("inconclusive: fewer than 12 faulty runs took" if len(faulty) < 12 else
+    out["verdict"] = ("void: clean accuracy below 0.80" if clean_acc < 0.80 else
+                      "inconclusive: fewer than 12 faulty runs took" if len(faulty) < 12 else
                       "circuitreel helps" if d >= 3 and len(only_a) >= 2 and fa_ok else
                       "circuitreel hurts" if d <= -3 else "arm A is no better")
     (S / "score.json").write_text(json.dumps(out, indent=1))

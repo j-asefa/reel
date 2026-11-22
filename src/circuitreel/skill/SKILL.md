@@ -108,3 +108,17 @@ circuitreel does not look at the data or the configuration. Before reading head-
 results for a fine-tune that went wrong, check: the chat template matches the base model,
 labels are not masked away, an end-of-sequence token is present, the learning rate and step
 count are sane, and the loss in `loss.jsonl` actually fell.
+
+## Start with probe answers when that is the question
+
+`circuitreel probe runs/x --answers-only` scores the fixed probe set at every saved
+snapshot without attention hooks or intervention passes. Read `answers.json` and
+`dashboard.html`: `taught` measures task learning, `stop` measures end-token preference
+after a supplied answer, and `fact`/`sum`/`copy` track built-in capabilities. Retention is
+relative to the fixed set correct at the first snapshot; `null` means no denominator or
+missing observations. Multi-token correctness is teacher-forced, not generated accuracy.
+Do not call end-token preference a measured free-generation stopping rate.
+
+When the answer curves raise a causal question, preserve those outputs and rerun
+`circuitreel probe runs/x` for interventions on the same snapshots. Interpret those effects
+with the existing noise, prompt-count and shuffled-label-control rules.

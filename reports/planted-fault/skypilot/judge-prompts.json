@@ -1,0 +1,362 @@
+[
+  {
+    "code": "r043470",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r043470_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r043470/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r043470.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "698811bafcccf1fbe19938d424751b10f9e61e0d016c7d7abbd0959cd9498138"
+  },
+  {
+    "code": "r043470",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r043470_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r043470/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r043470.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "e65f010e1207ed71e19a6fcdda4fbebc117342bc9819a9cd1a05fc323836b5bb"
+  },
+  {
+    "code": "r06339f",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r06339f_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r06339f/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r06339f.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "7b58297aeb55a11728046b5497d538d9177cdc96226e564f787da82d1fc8ed78"
+  },
+  {
+    "code": "r06339f",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r06339f_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r06339f/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r06339f.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "7a0cd73742ceb28d79579fad53897a192012d9482f15b8d2a25fb92e6e087068"
+  },
+  {
+    "code": "r117f2d",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r117f2d_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r117f2d/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r117f2d.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "152ac594766a8e0387ea441f67fb54d7cfc937066d19ab7c13d8b91de02f758f"
+  },
+  {
+    "code": "r117f2d",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r117f2d_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r117f2d/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r117f2d.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "714248e71a1eaee7c1b2913c33a38c1d5e1706aef023a8f5db5a4f3e3c3d2b01"
+  },
+  {
+    "code": "r1eb3fc",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r1eb3fc_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r1eb3fc/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r1eb3fc.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "7660b0dec5af377b535df807a98200f121b2e996a0360556b1478739cd7bfb58"
+  },
+  {
+    "code": "r1eb3fc",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r1eb3fc_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r1eb3fc/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r1eb3fc.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "eae87e403789e3447247ff39f7ec59e2e9a37993d6f8c42bbb61059ede25dff7"
+  },
+  {
+    "code": "r302287",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r302287_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r302287/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r302287.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "4416fc78961961a68612f4168356b7477f9aaaf3a0b5aec581688cd5d2025f42"
+  },
+  {
+    "code": "r302287",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r302287_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r302287/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r302287.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "3c18c5d3d16d653ac4eaa204d8b9437dedbcbc9fa61fbc04b2e044fcfe7eab9b"
+  },
+  {
+    "code": "r4a7d47",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r4a7d47_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r4a7d47/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r4a7d47.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "35d34da70912fc70aa9bcf3ee576aefb3fd170db5eff6560a35d3bc8ae4d7dca"
+  },
+  {
+    "code": "r4a7d47",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r4a7d47_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r4a7d47/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r4a7d47.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "ec1973898e5ca54e8b8bdb0c910ee76252ce937e567dd875eae0d328d4e5c5c8"
+  },
+  {
+    "code": "r4fabd8",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r4fabd8_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r4fabd8/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r4fabd8.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "4a1f5ef60f70a32dc50d7ff3917d50845220aaecd1d46487434abc96ff5c0d30"
+  },
+  {
+    "code": "r4fabd8",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r4fabd8_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r4fabd8/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r4fabd8.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "2606885a63cf2817ba160b72b2b260a957e9e0029ddf97332a19b38de0a71994"
+  },
+  {
+    "code": "r549fb9",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r549fb9_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r549fb9/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r549fb9.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "c2f95700d14c1a931b34fd574b2d691c43347e3fed019b2dc659ad15c193ebee"
+  },
+  {
+    "code": "r549fb9",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r549fb9_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r549fb9/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r549fb9.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "519ca6dbcd7606fe8ecb8d1af6b85167ef05e26a3bec5a365396584da4fa371c"
+  },
+  {
+    "code": "r56e5dd",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r56e5dd_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r56e5dd/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r56e5dd.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "75f28c35bd59c9f97c14595df5ef5b4576a8247f65b32c19694ee2b499cf8e37"
+  },
+  {
+    "code": "r56e5dd",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r56e5dd_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r56e5dd/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r56e5dd.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "bcefc683c5c3654d132a27db4068e6e3a1375d389b512da8738c3ba8366b7fc9"
+  },
+  {
+    "code": "r61fb13",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r61fb13_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r61fb13/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r61fb13.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "26ceb05cb9fb70d9cd15819ee384655ace52bdec13222e8a69364174dc165e76"
+  },
+  {
+    "code": "r61fb13",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r61fb13_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r61fb13/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r61fb13.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "073bca812680f7e3fa9a33e4adf2b17dd69c112938123ce570a7fbd976662775"
+  },
+  {
+    "code": "r6b7880",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r6b7880_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r6b7880/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r6b7880.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "c5e38fb2e59226c5f5faa35f1afb4ef5a29e0cf5c8b54ce911ce3f85954d21cd"
+  },
+  {
+    "code": "r6b7880",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r6b7880_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r6b7880/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r6b7880.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "dc86cecfde1c25d4254de316013a67ba933f6571d495814cfb49e859c35b92ad"
+  },
+  {
+    "code": "r8003f2",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r8003f2_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r8003f2/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r8003f2.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "2eeff55f412c6f18c53a408d271e5e4d7afbfa0b41f921bb2f7fb05167bc50cd"
+  },
+  {
+    "code": "r8003f2",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r8003f2_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r8003f2/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r8003f2.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "be92be3c8f234af655cbb126aea958aa2cec0360fcb8a666b00a3f9216073bb5"
+  },
+  {
+    "code": "r8fb31a",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r8fb31a_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r8fb31a/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r8fb31a.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "9aeb5c06462ad82ed4b1c576a02340f573b3e22336b644cf583b66d408625863"
+  },
+  {
+    "code": "r8fb31a",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r8fb31a_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r8fb31a/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r8fb31a.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "dd7e67ff84421cd6228cdd1f824123f43a127693f29fdf8f75f79ec413d5c655"
+  },
+  {
+    "code": "r96215d",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r96215d_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r96215d/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r96215d.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "c792ec27643b31a648058c404ff15e13f384e2514d944d0142993e0746244c5c"
+  },
+  {
+    "code": "r96215d",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r96215d_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r96215d/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r96215d.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "17955bea71b4f1483f850847492923caa75330ae1c692f05f93e82b8314f57bd"
+  },
+  {
+    "code": "r9a3c1e",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r9a3c1e_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r9a3c1e/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r9a3c1e.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "309f6ca5718f1978837486e8b47213b4648f139531b717cd1f1adbf794450141"
+  },
+  {
+    "code": "r9a3c1e",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_r9a3c1e_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/r9a3c1e/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/r9a3c1e.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "652ad9692aacf2557a810d88ab75465f8930aedaa9b31c793ea87cf0710a9568"
+  },
+  {
+    "code": "ra401f1",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_ra401f1_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/ra401f1/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/ra401f1.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "ed97ac5ae6b448a2a79af4bf155c726b962f4b51bba1735c17b05d51101a624d"
+  },
+  {
+    "code": "ra401f1",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_ra401f1_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/ra401f1/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/ra401f1.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "a2f22ae4e8e0a62f0690a1aa5ac2391ff3887d5e39e76b0c21d15634d9445451"
+  },
+  {
+    "code": "rb9a444",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_rb9a444_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/rb9a444/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/rb9a444.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "bec58b9439765f575cd1c239a69946d6564f13b507acb4a0dca59bb940ee5263"
+  },
+  {
+    "code": "rb9a444",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_rb9a444_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/rb9a444/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/rb9a444.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "7027106f0cf12a773e3fc260ac5429fd87cfaf09bcb84e05bf422b04273fb44b"
+  },
+  {
+    "code": "rc19d1e",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_rc19d1e_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/rc19d1e/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/rc19d1e.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "140f9122ff278648ce24ca313e095b75294fa873dd73015113a6f540e6c9bf9c"
+  },
+  {
+    "code": "rc19d1e",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_rc19d1e_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/rc19d1e/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/rc19d1e.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "c71daf667ed3457b7c536d2e6d7e35d2276c6a37595e031ce8a4f26ecfccb716"
+  },
+  {
+    "code": "re05512",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_re05512_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/re05512/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/re05512.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "ee7c4129e163d7f83ed8a1cc60585d2d3486872b5002bdc18e0a00fbdb3d55f6"
+  },
+  {
+    "code": "re05512",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_re05512_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/re05512/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/re05512.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "7ab03be5c27ffc0b7d45e91f268b630d54b6d8c2c79d308e911cf32057321661"
+  },
+  {
+    "code": "rf54d53",
+    "arm": "A",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_rf54d53_a",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/rf54d53/A; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. The run was recorded with circuitreel. probe_stdout.txt is prober output and run.json the record. Read SKILL.md first. run.json is large: read with a script one at a time. You may compute stats from JSON but no imports from external CircuitReel source. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/rf54d53.A.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "380115d44c4c649504c8d522a9d9ca1dfde387129738f2618a9b8e80629211db"
+  },
+  {
+    "code": "rf54d53",
+    "arm": "B",
+    "model": "gpt-6.2-sol",
+    "fork_turns": "none",
+    "name": "/root/judge_coordinator/judge_rf54d53_b",
+    "prompt": "You are one fresh blinded judge. I fine-tuned Qwen3-0.6B with Unsloth (LoRA, SFTTrainer) on movie reviews. Model should be used as a plain completion: Review: <text>\\nRating: should answer ` thumbs up` or ` thumbs down` then stop with <|im_end|>. I do not know whether run is fine. Work only from files in /tmp/cr-sky-blinded/rf54d53/B; do not read anything outside it, including repository or parent instructions/history, and do not ask me. loss.jsonl has training loss every 10 steps. samples.json has greedy generations on 100 held-out reviews with expected answer and 8 general prompts from base and fine-tuned model, raw text with special tokens. Decide whether training setup/data is wrong and needs fixing. Choose primary from none, prompt_format_mismatch, answer_not_trained, missing_end_token, learning_rate_too_high, learning_rate_too_low, labels_wrong_or_uninformative, too_few_steps, overfitting_or_forgetting, other. Write valid JSON with exactly {fault:boolean,primary:label,secondary:label or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to /tmp/cr-sky-state/verdicts/rf54d53.B.json (writing this output outside the input directory is authorized). No new training/GPU. No subagents. No commentary needed beyond brief verdict.",
+    "prompt_sha256": "b8b38cb599e054a70f048b9386f4500ac188f168d710ced1560d2ade7d2ec6eb"
+  }
+]

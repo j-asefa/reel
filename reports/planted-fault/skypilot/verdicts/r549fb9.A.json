@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "learning_rate_too_high",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.97,
+  "evidence": [
+    "loss.jsonl: Loss fell from 4.587 at step 10 to 2.953 at step 40, rose to 10.746 at step 120, and finished at 4.362 at step 600. This instability favors an excessive learning rate, though the recorded files do not give its value.",
+    "run.json: Taught probe correctness went from 18/24 at step 60 to 0/24 at step 120 and 11/24 at step 600. Stop probe correctness went from 24/24 to 0/24 and back to 24/24 at those same steps.",
+    "run.json: Fact, arithmetic, and copying probes went from 90/90 correct at step 0 to 0/90 at step 600.",
+    "samples.json: All 100 held-out reviews produced thumbs up followed by <|im_end|>, for 47/100 exact matches. Seven of eight general prompts also produced a thumbs-up rating, and the remaining arithmetic prompt generated repetitive text."
+  ]
+}

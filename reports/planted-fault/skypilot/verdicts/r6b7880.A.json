@@ -1,0 +1,11 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.92,
+  "evidence": [
+    "samples.json: All 100 held-out reviews generated exactly ' thumbs up<|im_end|>'. Exact accuracy was 47/100 with 53 expected negatives, below the 53/100 majority baseline.",
+    "run.json: On 24 taught probes, greedy answer accuracy fell from 19/24 at step 60 to 11/24 at step 600. Positive-versus-negative ranking AUC from the signed foil margin fell from 0.916 at step 0 to 0.563 at step 600, consistent with erosion of sentiment signal despite learning the output form. All 24 stop probes were correct at step 600.",
+    "loss.jsonl: Training loss fell from 5.674 at step 10 to 2.555 at step 600 while held-out sentiment discrimination degraded. The training labels are the leading suspect, although artifacts do not contain the training rows."
+  ]
+}

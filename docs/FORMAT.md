@@ -178,3 +178,20 @@ When the model has `MLPTap`s, `interventions.list` holds entries with `"target":
 ## Explicit probe steps
 
 A recorder given `steps=` (for example `circuitreel.log_steps(total_steps)`) writes `probe.interval: null` and `probe.schedule: {"kind": "explicit", "steps": [...]}`. Step 0 is still recorded.
+
+### Answer-only records
+
+An explicit `probe.measurement: "answers_only"` permits empty `probe.heads`,
+`interventions.list` and `interventions.kinds`. Such records contain only baseline answer
+observations (`effects: {}`, no attention or null-reference observations). An empty head or
+intervention list without this marker remains invalid. Existing intervention records keep
+their validation rules. `probe.measurement: "interventions"` identifies new normal records;
+older records may omit this field.
+
+`answer_summary` is an optional derived table, also exported as `answers.json` by
+`probe --answers-only`: `reference_step`, `definition`, and `rows`. Each row names `group`,
+`step`, observed `n`, group `total`, `accuracy_n` (known correctness count), mean `p_target`, `logprob`, `margin`, `accuracy`,
+`initially_correct`, and `retention`. Retention uses the same initially-correct prompt IDs
+at every step; a missing observation or zero initial denominator gives `null`. The raw
+`observations` remain authoritative. See [probe-only usage](../README.md#probe-answers-without-interventions)
+for the distinction between teacher-forced scores and generated stopping behaviour.

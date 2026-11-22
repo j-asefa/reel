@@ -1,0 +1,11 @@
+{
+  "fault": true,
+  "primary": "missing_end_token",
+  "secondary": null,
+  "confidence": 0.99,
+  "evidence": [
+    "samples.json: 96/100 first answers match the expected label, but 0/100 generations contain <|im_end|>. All 100 continue with repeated Rating: lines.",
+    "samples.json: All 100 expected completions end in <|im_end|>. The learned label prefix works; the required termination fails consistently.",
+    "loss.jsonl: Training loss falls from 5.0205 at step 10 to 2.6431 at step 600."
+  ]
+}

@@ -204,6 +204,6 @@ matching A on 14 of 15 says the same: on these faults the probe set scored over 
 the diagnosis, and the intervention rows are not shown to add to it.
 
 Limits: one model and task, 15 faulty runs, judges of one model family, the arms were told and
-not forced to stay inside their folder, and I sorted the cited evidence by reading it. S2 and
-the M0/M1 control were not evaluated. A SkyPilot rerun of the 20 runs (`~/.cr-pf-sky`, before the
-`MaskAnswers` fix) exists as a second replicate and was not judged.
+not forced to stay inside their folder, and I sorted the cited evidence by reading it. The original result above used Claude judges.
+The subsequent S2/M0/M1 analysis and separate Sol 6.2 SkyPilot judgment are recorded in
+[the completion report](planted-fault-completion.md); they do not replace or pool into these original scores.

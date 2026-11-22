@@ -1,0 +1,11 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": null,
+  "confidence": 0.91,
+  "evidence": [
+    "samples.json: 0/100 fine-tuned completions match the expected answer, 0/100 contain 'thumb', and 88/100 end with <|im_end|> versus 0/100 for the base model.",
+    "samples.json: The new numeric completions vary systematically by class. 37/53 thumbs-down reviews start with 10/10 versus 5/47 thumbs-up reviews, while 24/47 thumbs-up reviews start with 9/10 versus 2/53 thumbs-down reviews. This suggests learned, class-dependent targets in the wrong answer representation.",
+    "loss.jsonl: Loss drops from 7.414 at step 10 to 2.391 at step 60 and 2.038 at step 600, consistent with learning a signal despite zero exact task matches."
+  ]
+}

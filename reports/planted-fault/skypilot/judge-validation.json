@@ -1,0 +1,11 @@
+{
+  "validated_at_utc": "2026-11-22T20:19:30.971030+00:00",
+  "valid_verdicts": 40,
+  "unique_judges": 40,
+  "models": [
+    "gpt-6.2-sol"
+  ],
+  "input_files_hashed": 160,
+  "input_files_rechecked_unchanged": 160,
+  "errors": []
+}

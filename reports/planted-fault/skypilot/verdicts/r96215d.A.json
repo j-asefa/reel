@@ -1,0 +1,13 @@
+{
+  "fault": true,
+  "primary": "answer_not_trained",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.89,
+  "evidence": [
+    "samples.json: 0/100 exact expected completions. The fine-tuned model emits numerical ratings and ends 88/100 task completions with <|im_end|>, demonstrating that it can emit the stop token.",
+    "run.json: Under the exact Rating: prefix, all 24 taught probes rank a standalone space first at steps 0, 60, and 600, rather than the shared ' thumbs' token. Mean teacher-forced answer log probability improves from -12.604 at step 0 to -7.421 at step 60, then falls to -9.388 at step 600 despite a positive final thumbs up/down margin of 2.443 nats. This supports weak or absent direct supervision on the answer prefix, although the training labels are not in the record.",
+    "run.json: For 24 gold answers supplied in the prompt, the top token at step 600 is ' .' in all 24 cases. Mean log probability of <|im_end|> nevertheless improves from -16.609 to -3.400.",
+    "loss.jsonl: Training loss drops from 7.414 at step 10 to 2.391 at step 60 and 2.038 at step 600 while the required completion fails.",
+    "run.json: From step 0 to 600, selected fact-probe accuracy drops from 30/30 to 13/30, and sum and copy each drop from 30/30 to 28/30, supporting a secondary capability regression."
+  ]
+}

@@ -108,8 +108,9 @@ def validate_run(run: dict) -> dict:
         need(key in run, f"missing top-level key {key!r}")
     need(isinstance(run["run"].get("id"), str), "run.id must be a string")
 
+    answers_only = run["probe"].get("measurement") == "answers_only"
     heads = run["probe"].get("heads")
-    need(isinstance(heads, list) and heads, "probe.heads must be a non-empty list")
+    need(isinstance(heads, list) and (heads or answers_only), "probe.heads must be a non-empty list")
     head_ids = set()
     for h in heads:
         need(h.get("id") == head_id(h.get("layer"), h.get("head")), f"bad head entry {h!r}")
@@ -117,7 +118,9 @@ def validate_run(run: dict) -> dict:
         head_ids.add(h["id"])
 
     iv = run["interventions"]
-    need(isinstance(iv, dict) and isinstance(iv.get("list"), list) and iv["list"], "interventions.list must be a non-empty list")
+    need(isinstance(iv, dict) and isinstance(iv.get("list"), list) and (iv["list"] or answers_only), "interventions.list must be a non-empty list")
+    if answers_only:
+        need(not heads and not iv["list"] and not iv.get("kinds"), "answers_only must have no heads or interventions")
     iv_ids, dynamic = set(), set()
     for d in iv["list"]:
         need(isinstance(d.get("id"), str) and d["id"] not in iv_ids, f"bad or duplicate intervention id {d.get('id')!r}")
@@ -191,6 +194,9 @@ def validate_run(run: dict) -> dict:
         _prob(base.get("p_target"), where + " baseline.p_target")
         _finite(base.get("logprob"), where + " baseline.logprob", upper=1e-6)
         _finite(base.get("margin"), where + " baseline.margin")
+        if answers_only:
+            need(not any(o.get(k) for k in ("effects", "attention", "direct", "null", "noise")),
+                 f"{where}: answers_only cannot contain intervention or capture measurements")
         effects = o.get("effects") or {}
         for iid, val in effects.items():
             need(iid in iv_ids, f"{where}: unknown intervention {iid}")

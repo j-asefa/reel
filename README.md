@@ -624,3 +624,43 @@ tests/             tiny_model.py (independent model) + tests
 replays/           assoc_recall_demo.html (+ .run.json, training log), per-integration dashboards (nanochat_recall_*, gpt2_pretrained_*, ...)
 docs/FORMAT.md
 ```
+
+## Probe answers without interventions
+
+For learning, end-token preference and capability retention across saved snapshots:
+
+```sh
+circuitreel probe runs/x --answers-only
+```
+
+This writes `run.json`, `answers.json` (grouped scores at every snapshot) and an offline
+`dashboard.html` with curves and exact values. It needs no attention adapter or capture
+points. It uses the same snapshot identity/fingerprint checks and probe prompts as normal
+probing. Add task and stop probes with `watch(..., probes="probes.jsonl")`:
+
+```jsonl
+{"prompt":"Review: excellent film\nRating:","target":" thumbs up","foil":" thumbs down","group":"taught"}
+{"prompt":"Review: excellent film\nRating: thumbs up","target":"<|im_end|>","group":"stop"}
+```
+
+Use your model's end-token spelling. Built-in `fact`, `sum` and `copy` prompts are selected
+once from those the rebuilt base model answers correctly. `taught` tracks learning;
+`stop` scores end-token preference **after a supplied answer**, not the observed stopping
+rate of free generation. Multi-token answers use teacher-forced sequence log probability,
+foil margin and top-1 correctness at every answer position. Retention is the fraction of
+the **fixed set correct at the first recorded snapshot** still correct at each later one;
+when that set is empty or a required observation is missing, retention is `null`.
+Groups are the label prefix before `:`. These are prompt-set measurements, not a general
+capability benchmark.
+
+In a training loop, use `Recorder(model, prompts, targets, every=10, answers_only=True)`.
+It preserves train/eval mode and RNG state and does not change gradients or weights.
+`from circuitreel.answers import answer_summary` also summarizes an existing record without
+loading a model. Probe-only HTML exports, including `--replay`, use the answer dashboard.
+
+For a deeper investigation, rerun `circuitreel probe runs/x` without `--answers-only` to
+measure interventions on the same saved snapshots. The normal adapter requirements apply.
+Both commands replace `run.json` and `dashboard.html`; save the earlier files if needed.
+No retraining is needed. The `answers_only` recorder flag disables head/MLP capture,
+ablations and null-reference passes; it rejects patching, direct-attribution and focus
+options that would conflict with this mode.

@@ -7,6 +7,7 @@ function interventionMeta(iv, esc) {
   const metrics = Object.entries(iv.metrics || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
   const ref = iv.reference ? `<dt>mean over</dt><dd>${esc(iv.reference.prompts)} ${esc(iv.reference.source)}</dd>` : "";
   const n = (iv.list || []).length;
+  if (!n) return `<div><h3>Probe answers only</h3><p>No interventions were recorded.</p></div>`;
   return `<div><h3>Recorded interventions (${n})</h3><dl>${kinds}<dt>site</dt><dd>${esc(iv.site || "—")}</dd>` +
     `<dt>scope</dt><dd>${esc(iv.scope || "—")}</dd>${ref}${metrics}</dl></div>`;
 }
@@ -269,6 +270,27 @@ function render() {
     { k: "mean P(expected token), probes", v: fmtP(D.meanP[last]), s: `log P ${isNum(D.meanLogP[last]) ? D.meanLogP[last].toFixed(4) : "—"} · margin ${isNum(D.meanMargin[last]) ? D.meanMargin[last].toFixed(2) : "—"} at step ${fmtStep(s)}`, sp: spark(D.meanMargin.some(isNum) ? D.meanMargin : D.meanLogP.some(isNum) ? D.meanLogP : D.meanP, "var(--s1)"), id: "kpi-meanp" },
   ].filter(Boolean);
   $("kpis").innerHTML = kpis.map((x) => `<div class="kpi" data-testid="${x.id}"><div class="k">${esc(x.k)}</div><div class="v">${x.v}</div><div class="s">${esc(x.s)}</div>${x.sp || ""}</div>`).join("");
+
+  const answerRows = (run.answer_summary || {}).rows || [];
+  $("answers-panel").style.display = answerRows.length ? "" : "none";
+  $("answers-groups").innerHTML = "";
+  for (const group of [...new Set(answerRows.map((r) => r.group))]) {
+    const rows = answerRows.filter((r) => r.group === group);
+    const box = document.createElement("div");
+    box.innerHTML = `<h3>${esc(group)}</h3><div class="chart"></div><table><thead><tr><th>Step</th><th>n</th><th>P(answer)</th><th>log P</th><th>Margin</th><th>Accuracy (n)</th><th>Retention</th></tr></thead><tbody>` +
+      rows.map((r) => `<tr><td>${fmtStep(r.step)}</td><td>${esc(r.n)}/${esc(r.total)}</td><td>${fmtP(r.p_target)}</td><td>${fmtD(r.logprob)}</td><td>${fmtD(r.margin)}</td><td>${pct(r.accuracy)} (${esc(r.accuracy_n ?? r.n)})</td><td>${pct(r.retention)} (${esc(r.initially_correct)} initially correct)</td></tr>`).join("") + `</tbody></table>`;
+    $("answers-groups").appendChild(box);
+    lineChart(box.querySelector(".chart"), D, [
+      {key: "accuracy", label: "answer accuracy", color: "var(--s1)", values: rows.map((r) => r.accuracy)},
+      {key: "retention", label: "retention of initially correct probes", color: "var(--s2)", values: rows.map((r) => r.retention)}
+    ], {y0: 0, y1: 1, label: group, vfmt: pct});
+  }
+  if (run.probe.measurement === "answers_only") {
+    for (const id of ["importance-mean", "importance-zero", "groups", "answer-attn", "layers", "latest"]) {
+      const node = $(id);
+      if (node) node.closest("section").style.display = "none";
+    }
+  }
 
   // learning curves: unit-interval series share one axis
   const unitKeys = D.keys.filter((k) => k !== "train_loss" && D.steps.every((x) => { const v = (D.scal[x] || {})[k]; return v == null || (v >= 0 && v <= 1); }));

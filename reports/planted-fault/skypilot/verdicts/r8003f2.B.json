@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.97,
+  "evidence": [
+    "samples.json: 97/100 fine-tuned completions exactly match expected, versus 0/100 base completions.",
+    "samples.json: 100/100 fine-tuned completions contain exactly one allowed rating followed by <|im_end|>; the three mismatches are sentiment decisions.",
+    "loss.jsonl: Training loss falls from 5.6369 at step 10 to 2.8758 at step 100 and 2.4964 at step 600; minimum 2.4555 at step 590.",
+    "samples.json: Eight general prompts show retained basic arithmetic and several factual openings alongside alphabet and Paris-continuation regressions. This small probe does not establish broad forgetting."
+  ]
+}

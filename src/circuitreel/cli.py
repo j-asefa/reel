@@ -50,6 +50,7 @@ def main(argv=None):
     t.add_argument("--json", dest="json_out", default=None, help="also write every cell and change as JSON")
     p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch; writes run.json and dashboard.html")
     p.add_argument("run_dir", help="the directory given to circuitreel.watch (or its spool)")
+    p.add_argument("--answers-only", action="store_true", help="score probe answers across snapshots without attention hooks or interventions")
     p.add_argument("--probes", default=None, help="probe file (JSON lines); default: the one given to watch, if any")
     p.add_argument("--follow", action="store_true", help="keep probing while training runs (another GPU or machine only)")
     p.add_argument("--device", default=None, help="default: cuda when available, else cpu")
@@ -73,7 +74,7 @@ def main(argv=None):
         from .offline import SetupError, probe_run
         from .stats import format_stats, load, run_stats
         try:
-            res = probe_run(args.run_dir, probes=args.probes, follow=args.follow, device=args.device,
+            res = probe_run(args.run_dir, answers_only=args.answers_only, probes=args.probes, follow=args.follow, device=args.device,
                             model_spec=args.model, capabilities=not args.no_capabilities, cap=args.cap)
         except SetupError as err:
             print(f"circuitreel probe: {err}", file=sys.stderr)

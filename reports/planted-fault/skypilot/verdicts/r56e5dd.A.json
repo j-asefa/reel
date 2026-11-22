@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": null,
+  "confidence": 0.92,
+  "evidence": [
+    "samples.json: 100/100 held-out generations were exactly ' thumbs up<|im_end|>'. Expected labels were 47 up and 53 down, yielding 47% exact accuracy and zero recall for down.",
+    "run.json: At step 60 all 24 taught probes favored ' thumbs down' over ' thumbs up'. By step 600 all 24 favored ' thumbs up', with up-vs-down log-probability margins of only 0.125 to 0.25 nats regardless of expected sentiment. This pattern supports uninformative sentiment supervision. The training labels and their construction are unavailable for direct inspection.",
+    "run.json: At step 600 all 24 stop probes predicted the end token. Built-in capability accuracy was 84/90 versus 90/90 initially.",
+    "loss.jsonl: Aggregate training loss fell from 5.727 at step 10 to 2.531 at step 600 while held-out sentiment predictions remained insensitive to the expected class."
+  ]
+}

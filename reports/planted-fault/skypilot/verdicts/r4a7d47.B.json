@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.98,
+  "evidence": [
+    "samples.json: Fine-tuned model exactly matched 94/100 expected completions and all 100 outputs were one allowed rating immediately followed by <|im_end|>. Base model matched 0/100 in the requested format.",
+    "samples.json: Exact match was 44/47 for positive labels and 50/53 for negative labels. Six errors were split evenly between classes.",
+    "samples.json: Fine-tuned generations retained correct openings for Paris, 2 + 2, cold, blue sky, and water freezing; the alphabet prompt lost its expected opening in this eight-prompt sample.",
+    "loss.jsonl: Loss fell from 5.7135 at step 10 to 2.8592 at step 100 and 2.4994 at step 600, with modest late fluctuations."
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.98,
+  "evidence": [
+    "samples.json: 95/100 fine-tuned completions exactly match the expected label and stop token, up from 0/100 for the base model. All 100 use one of the two prescribed labels immediately followed by <|im_end|>. The five errors are split across both labels.",
+    "loss.jsonl: Training loss falls from 5.630 at step 10 to 2.449 at step 600. Mean loss falls from 3.500 over the first 10 logs to 2.529 over the last 10.",
+    "run.json: From step 0 to 600, mean teacher-forced target log-probability rises from -12.604 to -0.164 nats for 24 taught probes and from -16.609 to approximately 0 for 24 stop probes. All 24 stop probes are correct by step 60 and remain correct.",
+    "run.json: On 90 baseline-selected general probes, top-answer correctness changes from 90/90 to 86/90. Fact and sum mean target log-probabilities improve, while copy moves from -0.594 to -0.615 nats. samples.json: The alphabet prompt loses its expected answer, a localized regression amid otherwise plausible general continuations."
+  ]
+}

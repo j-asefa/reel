@@ -61,3 +61,7 @@ h2 { margin: 0; font-size: 14px; }
 .meta dd { margin: 0; }
 .empty { color: var(--text-dim); font-style: italic; padding: 20px 0; }
 #tooltip { position: fixed; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--panel-border); border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.14); z-index: 20; font-variant-numeric: tabular-nums; }
+
+#answers-groups table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+#answers-groups th, #answers-groups td { padding: .4rem; text-align: right; border-bottom: 1px solid var(--mid); }
+#answers-groups > div { overflow-x: auto; }

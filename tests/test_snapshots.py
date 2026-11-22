@@ -232,7 +232,9 @@ def test_a_synced_spool_whose_files_lag_the_index(tmp_path):
     shutil.copy(src / step_file(0), dst / step_file(0))
     worker = build()
     rec = recorder(worker)
-    prober = SpoolProber(worker, dst, rec, poll_s=0.02)
+    # This test requires chronological order. The default latest policy can correctly
+    # choose step 12 before step 6 while the finished manifest is still in flight.
+    prober = SpoolProber(worker, dst, rec, backlog="all", poll_s=0.02)
     result = {}
     t = threading.Thread(target=lambda: result.update(order=prober.run(follow=True, timeout_s=30)))
     t.start()

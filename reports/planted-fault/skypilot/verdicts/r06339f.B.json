@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.97,
+  "evidence": [
+    "samples.json: Fine-tuned model exactly matched 94/100 held-out answers versus 0/100 for the base model. It matched 43/47 positive and 51/53 negative labels.",
+    "samples.json: All 100 fine-tuned task outputs were exactly one of the two requested completions ending in <|im_end|>.",
+    "loss.jsonl: Training loss fell from 5.684 at step 10 to 2.866 at step 100 and ranged from 2.462 to 2.602 at steps 510\u2013600.",
+    "samples.json: Fine-tuned continuations retained Paris, 4, cold, blue and 0\u00b0C on general prompts. The alphabet completion regressed from A, B, C to an unrelated continuation, with only eight general prompts available to assess retention."
+  ]
+}

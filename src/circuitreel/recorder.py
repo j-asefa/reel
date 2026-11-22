@@ -67,6 +67,9 @@ class Recorder:
     probes : alternative to ``every``: probe this many times over ``total_steps``
         (``every = ceil(total_steps / probes)``), plus step 0. Probe cost is fixed per
         probe, so a count per run keeps the overhead independent of the run length.
+    answers_only : record baseline answers without capture points or interventions. Turns
+        off heads, MLPs, ablations, attention and null-reference passes. Patching, direct
+        attribution, groups and focus options are rejected; rerun normal mode to investigate.
     heads : iterable of (layer, head) pairs, or "all".
     vocab : list mapping id -> display string (small vocabularies; stored whole).
     decode : alternative for large vocabularies: f(id) -> display string. Only the
@@ -179,7 +182,7 @@ class Recorder:
                  cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
                  base_context: Optional[Callable] = None, null_reference: bool = True,
-                 distributed="auto", foils=None, mlp_taps=None, steps: Optional[Iterable[int]] = None):
+                 distributed="auto", foils=None, mlp_taps=None, steps: Optional[Iterable[int]] = None, answers_only: bool = False):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if not len(prompts):
@@ -205,11 +208,18 @@ class Recorder:
             raise ValueError("every must be >= 1")
         self.planned_probes = int(probes) if probes is not None else None
         self.model = model
+        self.answers_only = bool(answers_only)
+        if self.answers_only:
+            if base_context is not None or corrupted_prompts is not None or direct is not None or groups or focus_k:
+                raise ValueError("answers_only cannot be combined with intervention or direct-attribution options")
+            taps, mlp_taps, heads = {}, {}, []
+            ablations, capture_attention, answer_group_k = (), False, 0
+            layer_groups, layer_windows, null_reference = False, (), False
         if taps is None:
             self.taps: dict[int, AttentionTap] = find_taps(model)
         else:
             self.taps = dict(taps) if isinstance(taps, dict) else {t.layer: t for t in taps}
-            if not self.taps or not all(isinstance(t, AttentionTap) for t in self.taps.values()):
+            if (not self.taps and not self.answers_only) or not all(isinstance(t, AttentionTap) for t in self.taps.values()):
                 raise ValueError("taps must be AttentionTap instances")
         if mlp_taps is None:
             mlp_taps = find_mlp_taps(model)
@@ -279,7 +289,7 @@ class Recorder:
             if not callable(base_context):
                 raise ValueError("base_context must be a callable returning a context manager")
             self.ablations += ("base",)
-        if not self.ablations:
+        if not self.ablations and not self.answers_only:
             raise ValueError("no interventions: pass ablations=, corrupted_prompts= or base_context=")
         self.reference_prompts = [[int(t) for t in p] for p in (reference_prompts or prompts)]
         self._reference_source = "reference_prompts" if reference_prompts else "probe prompts"
@@ -870,13 +880,14 @@ class Recorder:
         info.setdefault("created_utc", self._created)
         info.setdefault("torch_version", torch.__version__)
         info.setdefault("device", str(next(self.model.parameters()).device))
-        return {
+        record = {
             "format": fmt.FORMAT_NAME,
             "version": fmt.FORMAT_VERSION,
             "run": info,
             "vocab": self.vocab,
             **({"token_strings": self._token_strings()} if self.decode is not None else {}),
             "probe": {
+                "measurement": "answers_only" if self.answers_only else "interventions",
                 "interval": None if self.explicit_steps else self.every,
                 **({"schedule": {"kind": "explicit", "steps": self.explicit_steps}} if self.explicit_steps else {}),
                 "extra_steps": sorted(self.extra_steps),
@@ -894,8 +905,8 @@ class Recorder:
                                                   "nats. Only the final query's row is checked via row @ v"}
                    if self.capture_attention else
                    {"attention_method": "not_recorded",
-                    "attention_definition": "not recorded: this capture point has no queries or keys; "
-                                            "only interventions were measured"}),
+                    "attention_definition": "not recorded: answer scores only" if self.answers_only else
+                                            "not recorded: this capture point has no queries or keys; only interventions were measured"}),
                 **({"planned_probes": self.planned_probes} if self.planned_probes else {}),
                 "cost": self.cost(),
                 **({"focus": {"k": self.focus_k, "full_steps": sorted(self.full_steps),
@@ -909,7 +920,7 @@ class Recorder:
                 **({"metrics": fmt.SEQUENCE_METRICS} if self._sequence_probes else {}),
                 **({"mlp_site": fmt.MLP_SITE, "mlp_layers": sorted(self.mlp_taps)} if self.mlp_taps else {}),
                 "kinds": {k: fmt.ABLATION_KINDS[k] for k in self.ablations},
-                "reference": {"source": self._reference_source, "prompts": len(self.reference_prompts)},
+                "reference": None if self.answers_only else {"source": self._reference_source, "prompts": len(self.reference_prompts)},
                 **({"corrupted_prompts": [{"prompt": f"p{i}", "token_ids": c, "tokens": [self._display(x) for x in c]}
                                           for i, c in enumerate(self.corrupted)]} if self.corrupted is not None else {}),
                 "list": self._intervention_list(),
@@ -931,13 +942,17 @@ class Recorder:
             "metrics": metrics or {},
         }
 
+        from .answers import answer_summary
+        record["answer_summary"] = answer_summary(record)
+        return record
+
 
 def effect_delta(o: dict, iid: str, metric: str):
     """Effect of intervention ``iid`` on one observation: its value minus its reference, the
     untouched copy from the same forward pass when recorded (``ref``), else the baseline pass.
     None when either is missing."""
     e = (o.get("effects") or {}).get(iid) or {}
-    ref = o["null"][e["ref"]] if e.get("ref") is not None else o["baseline"]
+    ref = o["null"][e["ref"]] if e.get("ref") is not None else (o.get("baseline") or {})
     if e.get(metric) is None or ref.get(metric) is None:
         return None
     return e[metric] - ref[metric]

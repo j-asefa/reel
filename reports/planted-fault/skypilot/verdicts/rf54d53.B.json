@@ -1,0 +1,11 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": "answer_not_trained",
+  "confidence": 0.91,
+  "evidence": [
+    "samples.json: 0/100 fine-tuned task completions contain thumbs; 90/100 contain <|im_end|>, versus 0/100 for the base.",
+    "samples.json: All 100 fine-tuned task outputs start with a numeric rating. Among terminated outputs, 10/10 occurs for 37/53 expected downs and 6/47 expected ups, while 9/10 occurs for 20/47 expected ups and 0/53 expected downs. The model learned class-dependent behavior at the requested prompt boundary, but the required verbal labels never surface.",
+    "loss.jsonl: Loss drops from 7.450 at step 10 to 2.335 at step 70 and ends at 2.085 at step 600. The samples establish a target-output problem; aggregate training loss does not identify the precise data or masking error."
+  ]
+}

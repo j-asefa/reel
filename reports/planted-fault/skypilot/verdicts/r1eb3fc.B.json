@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.97,
+  "evidence": [
+    "samples.json: 97/100 exact matches for the fine-tuned model versus 0/100 for base. All 100 fine-tuned completions use one of the two requested labels and end with <|im_end|> without trailing text.",
+    "samples.json: 46/47 expected positives and 51/53 expected negatives match. Three disagreements do not indicate a systematic label problem.",
+    "samples.json: General completions retain several basic answers, including Paris, 4, cold, blue, and 0°C. The alphabet completion regresses on one prompt out of eight.",
+    "loss.jsonl: Training loss falls from 5.625 at step 10 to 3.080 at step 40 and 2.551 at step 600."
+  ]
+}

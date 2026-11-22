@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": null,
+  "confidence": 0.97,
+  "evidence": [
+    "samples.json: all 100 held-out reviews generate exactly ' thumbs up<|im_end|>'; 47 expect thumbs up and 53 expect thumbs down, for 47/100 exact matches.",
+    "run.json: from step 120 through step 600, the taught probes have 11/11 correct thumbs-up targets and 0/13 correct thumbs-down targets at every recorded checkpoint. At step 600 the mean target-versus-foil margin is +0.250 for positives and -0.250 for negatives, consistent with a prompt-insensitive preference for thumbs up.",
+    "run.json: all 24 stop probes are correct at every recorded checkpoint from step 60 through 600.",
+    "loss.jsonl: training loss fell from 5.657 at step 10 to 2.922 at step 60 and 2.527 at step 600 while the review classifier remained collapsed. The observed pattern fits labels that carry little or no sentiment information; the artifacts do not expose training labels directly."
+  ]
+}

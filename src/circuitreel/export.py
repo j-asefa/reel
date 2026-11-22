@@ -33,6 +33,8 @@ def render_html(run: dict) -> str:
     """Interactive replay (scrub steps, pick prompt/head, toggle ablation)."""
     validate_run(run)
     run = upgrade_run(run)
+    if run["probe"].get("measurement") == "answers_only":
+        return render_dashboard(run)
     return _fill("template.html", "viewer.css", "viewer.js", run, f"circuitreel · {run['run'].get('name', run['run']['id'])}")
 
 
@@ -46,6 +48,8 @@ def render_dashboard(run: dict, live: bool = False, stats: Optional[dict] = None
     if stats is None:
         from .stats import dashboard_stats
         stats = dashboard_stats(run)
+    from .answers import answer_summary
+    run = {**run, "answer_summary": answer_summary(run)}
     return _fill("dashboard.html", "dashboard.css", "dashboard.js", run,
                  f"circuitreel monitor · {run['run'].get('name', run['run']['id'])}", live=live, stats=stats)
 

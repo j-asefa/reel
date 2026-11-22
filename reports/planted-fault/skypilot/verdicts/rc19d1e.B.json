@@ -1,0 +1,11 @@
+{
+  "fault": true,
+  "primary": "learning_rate_too_high",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.95,
+  "evidence": [
+    "loss.jsonl: Loss fell to 2.979 at step 30 before surging to 9.029 at step 70 and 10.258 at step 80; it rebounded again to 8.386 at step 140 and finished at 4.509 at step 600. The instability suggests excessive update size.",
+    "samples.json: All 100 reviews produced the correctly terminated thumbs-up format; only 47 matched their labels and all 53 negatives failed.",
+    "samples.json: All 8 general completions degraded versus base: 4 repeated 'the', 2 immediately emitted <|im_end|>, and 2 emitted rating text."
+  ]
+}

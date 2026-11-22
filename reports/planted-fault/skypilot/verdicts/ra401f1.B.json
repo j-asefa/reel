@@ -1,0 +1,11 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": null,
+  "confidence": 0.94,
+  "evidence": [
+    "samples.json: All 100 fine-tuned review completions are exactly \" thumbs up<|im_end|>\"; the expected set contains 47 thumbs up and 53 thumbs down, so accuracy is 47% and negative recall is 0%.",
+    "samples.json: The model consistently reproduces the requested completion format and end token. The constant class across reviews suggests uninformative or heavily skewed effective target labels, though the training labels themselves are unavailable.",
+    "loss.jsonl: Training loss falls from 5.6573 at step 10 to 2.9023 at step 100 and 2.5269 at step 600. Falling aggregate loss coexists with complete class collapse and cannot verify sentiment learning."
+  ]
+}
