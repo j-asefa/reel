@@ -5,11 +5,37 @@ import fcntl
 import json
 import math
 import os
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
 
 from .providers import ProviderError
+
+_append_lock = threading.Lock()
+
+
+def _repair_tail(f):
+    """Discard only an incomplete final record, including after a short write."""
+    end = f.seek(0, os.SEEK_END)
+    if not end:
+        return
+    f.seek(end - 1)
+    if f.read(1) == b"\n":
+        return
+    offset = end
+    while offset:
+        start = max(0, offset - 65536)
+        f.seek(start)
+        block = f.read(offset - start)
+        newline = block.rfind(b"\n")
+        if newline >= 0:
+            f.truncate(start + newline + 1)
+            os.fsync(f.fileno())
+            return
+        offset = start
+    f.truncate(0)
+    os.fsync(f.fileno())
 
 
 def read_rows(path: Path) -> list[dict]:
@@ -38,20 +64,42 @@ def locked(out: Path):
         for name in ("events.jsonl", "probes.jsonl"):
             path = out / name
             if path.exists():
-                with path.open("rb+") as f:
-                    data = f.read()
-                    if data and not data.endswith(b"\n"):
-                        f.truncate(data.rfind(b"\n") + 1)
-                        f.flush()
-                        os.fsync(f.fileno())
+                with _append_lock, path.open("rb+", buffering=0) as f:
+                    _repair_tail(f)
         yield
 
 
 def append(path: Path, row: dict) -> None:
-    with path.open("a") as f:
-        f.write(json.dumps(row, allow_nan=False) + "\n")
+    data = (json.dumps(row, allow_nan=False) + "\n").encode()
+    # The heartbeat and guard share this journal. A failed optional append must
+    # not combine with the next safety record into a corrupt complete line.
+    with _append_lock, path.open("ab+", buffering=0) as f:
+        _repair_tail(f)
+        start = f.seek(0, os.SEEK_END)
+        try:
+            if f.write(data) != len(data):
+                raise OSError("short event append")
+            os.fsync(f.fileno())
+        except OSError:
+            f.truncate(start)
+            os.fsync(f.fileno())
+            raise
+
+
+def save_json(path: Path, data: dict) -> None:
+    """Replace a checkpoint only after its contents and directory are synced."""
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w") as f:
+        json.dump(data, f, allow_nan=False)
+        f.write("\n")
         f.flush()
         os.fsync(f.fileno())
+    os.replace(tmp, path)
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def boot_id() -> str | None:
@@ -142,15 +190,4 @@ class State:
     def save(self) -> None:
         d = self.data
         d.update(elapsed=self.elapsed(), saved_wall=time.time(), saved_mono=time.monotonic(), boot_id=boot_id())
-        tmp = self.path.with_suffix(".tmp")
-        with tmp.open("w") as f:
-            json.dump(d, f, allow_nan=False)
-            f.write("\n")
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.path)
-        fd = os.open(self.path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        save_json(self.path, d)

@@ -66,7 +66,7 @@ class FakeProvider:
     """An HTTP server speaking the two Hyperbolic endpoints rentguard uses."""
 
     def __init__(self, machine_port, terminate_works=True, state="active", endpoint=True,
-                 started_at="2026-11-22T11:21:51.684Z"):
+                 started_at="2026-11-22T11:21:51.684Z", gpu_count=8):
         outer = self
         endpoints = [{"host": "127.0.0.1", "port": machine_port, "user": "root"}] if endpoint else []
         self.state, self.terminated_at = state, None
@@ -89,7 +89,7 @@ class FakeProvider:
                 if outer.fail_state:
                     return self._send(500, {})
                 self._send(200, {"state": outer.state, "rental": {
-                    "rentalId": "R1", "name": "test-instance", "gpuType": "rtx-6000-pro", "gpuCount": 8,
+                    "rentalId": "R1", "name": "test-instance", "gpuType": "rtx-6000-pro", "gpuCount": gpu_count,
                     "region": "us-east-4", "sshEndpoints": endpoints,
                     "currentTerm": {"costPerHour": 1992}, "startedAt": started_at,
                     "terminatedAt": outer.terminated_at}})
@@ -331,7 +331,7 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(fake.terminate_calls, [])
 
     def test_idle_gpus_terminate(self):
-        p = self.provider()
+        p = self.provider(gpu_count=2)
         cfg = self.cfg(idle_seconds=0.4, streams={"gpu": "x"}, stream_argv=lambda n, r: gpu_script(0))
         code = watch(p.client, cfg, log=self.logs.append)
         self.assertEqual(code, EXIT_IDLE)
@@ -339,7 +339,7 @@ class LimitsTest(unittest.TestCase):
         self.assertIn("idle", p.terminate_calls[0]["reason"])
 
     def test_one_busy_gpu_is_not_idle(self):
-        p = self.provider()
+        p = self.provider(gpu_count=2)
         cfg = self.cfg(idle_seconds=0.3, max_seconds=1.0, terminate=False,
                        streams={"gpu": "x"}, stream_argv=lambda n, r: gpu_script(87))
         self.assertEqual(watch(p.client, cfg, log=self.logs.append), EXIT_DEADLINE)
@@ -350,8 +350,15 @@ class LimitsTest(unittest.TestCase):
                        stream_argv=lambda n, r: [sys.executable, "-c", "print('gpu bash: nvidia-smi: command not found')"])
         self.assertEqual(watch(p.client, cfg, log=self.logs.append), EXIT_DEADLINE)
 
+    def test_missing_gpu_is_unknown_even_when_other_gpus_keep_reporting_idle(self):
+        p = self.provider(gpu_count=3)
+        cfg = self.cfg(idle_seconds=0.15, max_seconds=0.4, terminate=False,
+                       streams={"gpu": "x"}, stream_argv=lambda n, r: gpu_script(0))
+        self.assertEqual(watch(p.client, cfg, log=self.logs.append), EXIT_DEADLINE)
+        self.assertEqual(p.terminate_calls, [])
+
     def test_readings_that_stop_are_not_idle(self):
-        p = self.provider()
+        p = self.provider(gpu_count=2)
         cfg = self.cfg(idle_seconds=0.6, max_seconds=1.5, terminate=False, gpu_stale_seconds=0.2,
                        streams={"gpu": "x"}, stream_argv=lambda n, r: gpu_script(0, seconds=0.2))
         self.assertEqual(watch(p.client, cfg, log=self.logs.append), EXIT_DEADLINE)

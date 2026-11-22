@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import math
+import os
+import queue
 import signal
+import socket
 import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import incident, summary
+from . import incident, status, summary
+from .telemetry import GPUs
 from .probe import ProbeResult, probe
 from .providers import ProviderError, RentalState
 from .state import State, append, locked, read_rows
-from .streams import DEFAULT_STREAMS, Stream, follow_streams, now, ssh_argv
+from .streams import DEFAULT_STREAMS, Stream, follow_streams, now, safe_logger, ssh_argv
 
 EXIT_ENDED = 0
 EXIT_UNREACHABLE = 2
@@ -26,6 +30,7 @@ EXIT_INTERRUPTED = 130
 TERMINATE_RETRY_DELAY = 1.0
 STREAM_RESTART_BACKOFF = 5.0
 STREAM_MAX_STARTS = 4  # initial start plus three retries per stream per watch process
+STATUS_INTERVAL = 5.0
 
 ENDED_STATES = ("terminated", "preempted")
 REASONS = {"unreachable": "ssh unreachable", "deadline": "time limit reached",
@@ -46,6 +51,7 @@ class Config:
     budget_usd: float | None = None
     rate_usd_per_hour: float | None = None
     idle_seconds: float | None = None
+    idle_alert_seconds: float = 300.0
     idle_util: float = 5.0
     gpu_stale_seconds: float = 30.0
     confirm_seconds: float = 120.0
@@ -62,12 +68,13 @@ class Config:
         return {name: getattr(self, name) for name in names}
 
     def validate(self) -> None:
-        for name in (*self.policy(), "confirm_seconds", "confirm_interval"):
+        for name in (*self.policy(), "confirm_seconds", "confirm_interval", "idle_alert_seconds"):
             value = getattr(self, name)
             if name == "terminate" or value is None:
                 continue
-            if not math.isfinite(value) or (value < 0 if name == "idle_util" else value <= 0):
-                raise ValueError(f"{name} must be finite and {'nonnegative' if name == 'idle_util' else 'positive'}")
+            nonnegative = name in ("idle_util", "idle_alert_seconds")
+            if not math.isfinite(value) or (value < 0 if nonnegative else value <= 0):
+                raise ValueError(f"{name} must be finite and {'nonnegative' if nonnegative else 'positive'}")
         if self.idle_util > 100:
             raise ValueError("idle_util must be at most 100")
         if self.idle_seconds is not None and "gpu" not in self.streams:
@@ -160,7 +167,7 @@ def watch(provider, cfg: Config, log=_say) -> int:
                 raise KeyboardInterrupt
             old_handler = signal.signal(signal.SIGTERM, interrupted)
         try:
-            return _watch(provider, cfg, log)
+            return _watch(provider, cfg, safe_logger(log))
         finally:
             if old_handler is not None:
                 signal.signal(signal.SIGTERM, old_handler)
@@ -200,7 +207,17 @@ def _watch(provider, cfg: Config, log) -> int:
     # An existing log means this is a reconnect, including a whole-process resume.
     recorded = {name for name in commands if (cfg.out / f"{name}.log").exists()}
     restart_commands = follow_streams(cfg.follow, restart=True)
-    idle = {"busy_at": None, "reading_at": None}
+    gpu_status = GPUs(cfg.idle_util, cfg.gpu_stale_seconds)
+    job_activity = {"at": None}
+    pending_alerts = queue.Queue()
+    provider_observed_at = None
+    provider_error = None
+    guard_checked_at = time.time()
+    idle_count_warned = False
+    confirmation = None
+    publish_lock = threading.Lock()
+    heartbeat_stop = threading.Event()
+    process_token = status.process_token(os.getpid())
     lost_since = None  # no observations while stopped; require fresh consecutive failures
     outcome, code = "stopped", EXIT_ENDED
     stream_endpoint = None
@@ -211,17 +228,77 @@ def _watch(provider, cfg: Config, log) -> int:
             stream.stop()
         streams.clear()
         stream_endpoint = None
-        idle.update(busy_at=None, reading_at=None)
+        gpu_status.reset()
 
     def on_gpu_line(line):
-        util = summary.gpu_util(line)
-        if util is None:
-            return
-        t = time.monotonic()
-        if (idle["reading_at"] is None or t - idle["reading_at"] > cfg.gpu_stale_seconds
-                or util > cfg.idle_util or idle["busy_at"] is None):
-            idle["busy_at"] = t
-        idle["reading_at"] = t
+        observed = time.monotonic()
+        gpu_status.feed(line, observed)
+        # Keep crossings even if a slow provider read outlasts this idle episode.
+        for alert in gpu_status.snapshot(observed, alert_seconds=cfg.idle_alert_seconds)[1]:
+            pending_alerts.put((now(), job_activity["at"], alert))
+
+    def on_job_line(line):
+        # Output is context, not a claim that the job progressed or completed.
+        if line.strip() and not line.startswith("tail:"):
+            job_activity["at"] = time.time()
+
+    def publish_snapshot(phase="watching"):
+        rows, _ = gpu_status.snapshot(time.monotonic(), rental.gpu_count)
+        elapsed = state.elapsed() + max(0, d["started"] - d["billed_from"])
+        row = dict(schema="rentguard.status/v1", updated_at=time.time(),
+                   watcher_pid=os.getpid(), watcher_token=process_token, watcher_host=socket.gethostname(),
+                   stale_after_seconds=max(60, 2 * (cfg.interval + cfg.probe_timeout + 30)),
+                   gpu_stale_seconds=cfg.gpu_stale_seconds,
+                   provider=provider.name, rental_id=cfg.rental_id, name=rental.name,
+                   gpu_count=rental.gpu_count,
+                   provider_state=confirmation.get("state_after", rental.state) if confirmation else rental.state,
+                   provider_observed_at=provider_observed_at, provider_error=provider_error,
+                   guard_checked_at=guard_checked_at,
+                   guard_stale_seconds=2 * (cfg.interval + cfg.probe_timeout + getattr(provider, "timeout", 30)),
+                   phase=phase, outcome=outcome if phase == "ended" else None,
+                   termination_result=confirmation.get("result") if confirmation else None,
+                   rate_usd_per_hour=d["rate"],
+                   estimated_usd=None if d["rate"] is None else round(d["rate"] * elapsed / 3600, 2),
+                   gpus=rows, last_job_output_at=job_activity["at"],
+                   idle_alert_seconds=cfg.idle_alert_seconds,
+                   note=("Idle shutdown unavailable: provider GPU count is unknown; deadline/budget checks still run."
+                         if cfg.idle_seconds is not None and not rental.gpu_count else None))
+        try:
+            status.write(cfg.out, row)
+        except OSError as exc:
+            log(f"live status unavailable: {exc}")
+        while True:
+            try:
+                observed_at, job_at, g = pending_alerts.get_nowait()
+            except queue.Empty:
+                break
+            share = (d["rate"] * g["idle_seconds"] / 3600 / rental.gpu_count
+                     if d["rate"] is not None and rental.gpu_count else None)
+            event = dict(event="gpu_idle_alert", at=observed_at, rental_id=cfg.rental_id,
+                         gpu=g["index"], idle_seconds=g["idle_seconds"], utilization=g["utilization"],
+                         attributed_idle_usd=share, last_job_output_at=job_at)
+            try:
+                append(events, event)
+            except OSError as exc:
+                log(f"idle alert could not be saved: {exc}")
+            cost = f"; attributed idle cost ~${share:.2f}" if share is not None else ""
+            log(f"IDLE ALERT {cfg.rental_id}: at {observed_at}, GPU {g['index']} was at {g['utilization']:g}% for "
+                f"{g['idle_seconds'] / 60:.1f} min{cost}; rental state {rental.state}. "
+                "Check job progress; this alert does not request termination.")
+
+    def publish(phase="watching"):
+        # Visibility must never disable the deadline/budget protection path.
+        with publish_lock:
+            try:
+                publish_snapshot(phase)
+            except Exception as exc:
+                log(f"live status/alerts unavailable: {type(exc).__name__}: {exc}")
+
+    def heartbeat():
+        while not heartbeat_stop.wait(STATUS_INTERVAL):
+            publish("confirming shutdown" if d["pending"] else "watching")
+
+    reporter = threading.Thread(target=heartbeat, name="rentguard-status", daemon=True)
 
     def start_streams():
         nonlocal stream_endpoint
@@ -237,7 +314,7 @@ def _watch(provider, cfg: Config, log) -> int:
                 stream.stop()
                 del streams[name]
                 if name == "gpu":
-                    idle.update(busy_at=None, reading_at=None)
+                    gpu_status.reset()
                 restart_at[name] = time.monotonic() + STREAM_RESTART_BACKOFF * 2 ** (stream_starts[name] - 1)
                 if stream_starts[name] >= STREAM_MAX_STARTS:
                     log(f"{name} stream stopped; restart limit reached")
@@ -251,13 +328,16 @@ def _watch(provider, cfg: Config, log) -> int:
                     out.write(f"{now()} == stream restarted; lines may be missing or repeated\n")
             argv = cfg.stream_argv(name, remote) if cfg.stream_argv else ssh_argv(
                 rental.host, rental.port, rental.user or "root", cfg.key, remote)
-            stream = Stream(name, argv, path, on_line=on_gpu_line if name == "gpu" else None)
+            callback = on_gpu_line if name == "gpu" else on_job_line if name in job_streams else None
+            stream = Stream(name, argv, path, on_line=callback)
             stream.start()
             streams[name] = stream
             stream_starts[name] += 1
             recorded.add(name)
 
     def limit():
+        nonlocal guard_checked_at
+        guard_checked_at = time.time()
         elapsed = state.elapsed()
         if cfg.max_seconds is not None and elapsed >= cfg.max_seconds:
             return "deadline"
@@ -269,7 +349,9 @@ def _watch(provider, cfg: Config, log) -> int:
         return None
 
     try:
+        reporter.start()
         while True:
+            publish()
             if d["pending"]:
                 outcome = d["pending"]
                 break
@@ -285,6 +367,11 @@ def _watch(provider, cfg: Config, log) -> int:
                 provider_state = current.state
                 known_state = True
                 rental = current
+                provider_observed_at, provider_error = time.time(), None
+                if cfg.idle_seconds is not None and not rental.gpu_count and not idle_count_warned:
+                    log("WARNING: idle shutdown unavailable until the provider reports a GPU count; "
+                        "deadline/budget checks still run.")
+                    idle_count_warned = True
                 if current.as_dict() != d["rental"]:
                     d["rental"] = current.as_dict()
                     append(events, {"event": "rental_observed", "at": now(), "rental": d["rental"]})
@@ -306,6 +393,7 @@ def _watch(provider, cfg: Config, log) -> int:
                     outcome = "rental_ended"
                     break
             except ProviderError as exc:
+                provider_error = str(exc)
                 provider_state = f"api_error: {exc}"
                 log(provider_state)
             if known_state and cfg.budget_usd is not None and d["rate"] is None:
@@ -334,13 +422,15 @@ def _watch(provider, cfg: Config, log) -> int:
                     outcome = "unreachable"
                     break
             state.save()
+            publish()
             due = limit()
             if due:
                 outcome = due
                 break
-            if cfg.idle_seconds is not None and idle["busy_at"] is not None:
-                t = time.monotonic()
-                if t - idle["reading_at"] <= cfg.gpu_stale_seconds and t - idle["busy_at"] >= cfg.idle_seconds:
+            if cfg.idle_seconds is not None and rental.gpu_count:
+                rows, _ = gpu_status.snapshot(time.monotonic(), rental.gpu_count)
+                if (len(rows) == rental.gpu_count and all(
+                        r["idle_seconds"] is not None and r["idle_seconds"] >= cfg.idle_seconds for r in rows)):
                     outcome = "idle"
                     break
             delay = cfg.interval
@@ -355,7 +445,11 @@ def _watch(provider, cfg: Config, log) -> int:
             if cfg.terminate or outcome == "external":
                 d["pending"] = d["pending"] or outcome
                 state.save()
+                publish("confirming shutdown")
                 result = _confirm(provider, cfg, state, log)
+                confirmation = result
+                provider_error = None if result["result"] in ("confirmed", "in_progress") else result["result"]
+                provider_observed_at = time.time() if result["result"] == "confirmed" else None
                 append(events, result)
                 outcome = d["pending"]
                 code = CODES[outcome]
@@ -374,7 +468,11 @@ def _watch(provider, cfg: Config, log) -> int:
         log(f"WARNING: protection stopped for {cfg.rental_id}; rental may still be billing.")
         raise
     finally:
+        heartbeat_stop.set()
+        if reporter.ident is not None:
+            reporter.join()
         stop_streams()
+        publish("ended")
         state.save()
         append(events, {"event": "ended", "at": now(), "outcome": outcome, "exit_code": code})
         if outcome == "unreachable":

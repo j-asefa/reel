@@ -65,6 +65,16 @@ def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def safe_logger(log):
+    """Losing a terminal/pipe must not disable rental protection."""
+    def emit(message):
+        try:
+            log(message)
+        except (OSError, ValueError):
+            pass
+    return emit
+
+
 def ssh_argv(host: str, port: int, user: str, key: str | None, remote_command: str) -> list[str]:
     argv = ["ssh", "-p", str(port), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
             "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",

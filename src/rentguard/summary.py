@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .incident import SIGNATURES
 from .state import read_rows
+from .telemetry import historical
 
 MAX_SAMPLE_GAP = 30.0     # seconds one GPU reading may stand for
 NEAR_FULL = 0.97          # a GPU whose memory reached this share of the card is reported as full
@@ -265,10 +266,16 @@ def build(out: Path) -> dict:
         "faults": faults,
         "job_faults": job_faults,
         "gpu_memory": peaks,
+        "gpu_idle_by_device": historical(out / "gpu.log", idle_util, start_event.get("gpu_stale_seconds", 30)),
         "followed": start_event.get("follow") or {},
         "findings": _findings(first, probes, terminate, ended, faults, job_faults, peaks),
         "budget_usd": start_event.get("budget_usd"),
     }
+    count = rental.get("gpu_count")
+    for gpu in rec["gpu_idle_by_device"]:
+        gpu["attributed_idle_usd"] = (round(rate * gpu["observed_idle_seconds"] / 3600 / count, 2)
+                                      if rate is not None and count else None)
+    rec["idle_alerts"] = [e for e in events if e.get("event") == "gpu_idle_alert"]
     rec["line"] = line(rec)
     return rec
 
@@ -344,6 +351,17 @@ def render(rec: dict) -> str:
         "",
         "Money is time multiplied by the hourly rate. The provider's invoice is authoritative.",
     ]
+    devices = rec.get("gpu_idle_by_device", [])
+    if devices:
+        out += ["", "## Per-GPU idle time", "",
+                "Recorded utilisation only; gaps are unknown. Attributed cost splits the rental rate equally.", "",
+                "| GPU | Observed idle | Longest idle episode | Attributed idle cost |",
+                "| --- | --- | --- | --- |"]
+        for g in devices:
+            cost = g.get("attributed_idle_usd")
+            money = "unknown" if cost is None else f"${cost:.2f}"
+            out.append(f"| {g['index']} | {_mins(g['observed_idle_seconds'])} | "
+                       f"{_mins(g['longest_idle_seconds'])} | {money} |")
     return "\n".join(out) + "\n"
 
 

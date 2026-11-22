@@ -17,6 +17,10 @@ running and the meter keeps going. rentguard runs beside your job and:
   money billed while unreachable. It is written to be sent to support as it is;
 - **requests termination at an estimated dollar budget** (`--budget 10`) and can **end a rental whose GPUs
   have gone idle** (`--idle-minutes 15`);
+- **alerts on individual idle GPUs**, even while other GPUs are busy, and shows
+  a live local fleet view with `rentguard status DIR... --follow`;
+- **collects completed job artifacts before shutdown** with `rentguard finish`:
+  requires completion markers, verifies copied files and then ends that rental;
 - **summarises every run** in one line and in `summary.md` / `summary.json`:
   billed time and money split into boot, unreachable and GPUs-idle.
 
@@ -61,7 +65,8 @@ agent that started the job.
 | `--max-minutes N` | request termination after this long from the original watch start, including provisioning and restarts |
 | `--budget USD` | request termination before estimated spend reaches this amount (one probe early); not a guaranteed invoice cap |
 | `--rate USD_PER_HOUR` | hourly price, when the provider reports none |
-| `--idle-minutes N` | terminate when every GPU has been at or below `--idle-util` (default 5%) for N minutes. Off by default: a job doing CPU work or downloading looks idle |
+| `--idle-minutes N` | terminate when every GPU has been at or below `--idle-util` (default 5%) for N minutes. Requires a known provider GPU count and fresh readings from every GPU. Off by default: a job doing CPU work or downloading looks idle |
+| `--idle-alert-minutes N` | warn after an individual GPU is idle for N minutes (default 5; 0 disables). Alerts never request termination |
 | `--confirm-seconds 120` | how long to poll for a terminal provider state after a shutdown request |
 | `--no-terminate` | record and report only |
 | `--follow REMOTE_PATH` | record a log file on the machine as `job.log` (repeat for `job2.log`, ...). The file may appear later. A quoted pattern such as `'~/out/logs/*.log'` is re-checked every 5 s for new files, and each line is prefixed with its file |
@@ -91,6 +96,93 @@ Other commands:
 - `rentguard stats DIR...`: a table across your finished runs, by provider, machine
   and region: outages, median boot time, usable share of billed time, and the
   effective price per usable GPU-hour.
+- `rentguard status DIR... [--follow] [--json]`: current local rental and GPU
+  observations, estimated spend, watcher health and last job-log activity.
+- `rentguard finish`: copy and verify completed jobs' artifacts before requesting
+  termination of one rental (see below).
+
+## Spot idle GPUs while a job runs
+
+    rentguard watch --provider lambda --rental <id> --key ~/.ssh/lambda_ed25519 --idle-alert-minutes 5 --follow '~/out/*.log' --out watches/job1
+    rentguard status watches --follow
+
+`status` accepts watch directories or parent directories, searched recursively.
+It refreshes every five seconds (`--interval SECONDS`); `--json` prints a JSON
+array, or one array per line with `--follow`. It reads local files only and
+does not call providers, send messages, or terminate rentals. Pass directories
+for every rental you want to see; this is not provider-account discovery.
+
+Each GPU shows its current utilisation and observed consecutive idle time.
+For example, one busy GPU and seven idle GPUs produce seven idle rows and
+alerts rather than hiding behind the busy GPU. After the alert threshold,
+the watcher prints `IDLE ALERT` and appends a `gpu_idle_alert` event to
+`events.jsonl`, once per device per idle episode. The live view marks the
+affected rows `ALERT`. Alerts are local output and records, not push notifications.
+They work without `--idle-minutes` and with `--no-terminate`, and never stop a watch.
+Use `--idle-alert-minutes 0` to disable them. GPU streams are required to observe idle time.
+
+Missing or stale readings show **unknown**, never idle. A stream reconnect or
+watch restart requires fresh consecutive observations before alerting again.
+The view checks the watcher's process identity and heartbeat to distinguish running from stopped;
+old snapshots cannot claim a dead watcher is healthy. Job-log output time is
+context only: logs may be quiet during useful work, and output does not prove
+progress or completion. CPU work and downloads can legitimately leave GPUs idle.
+
+`report` includes per-GPU observed idle totals and the longest continuous idle
+episode, including for older saved GPU logs. Per-GPU cost is an estimate that
+divides the rental's hourly rate equally among its GPUs, not a separate bill or
+guaranteed saving. The invoice is authoritative.
+
+New watchers atomically write `status.json` alongside the existing checkpoint.
+Older watchers have no live snapshot and are labelled as legacy; their saved
+logs remain available through `report`. Upgrade and resume a watcher with the
+same safety options to enable live status. The alert threshold may be changed
+on resume without resetting the budget or deadline. Do not run two watchers on
+the same directory. An exited watcher must still be restarted by a supervisor.
+
+## Finish a cluster after its artifacts are safe
+
+    rentguard finish --provider lambda --rental <id> --key ~/.ssh/lambda_ed25519 \
+      --source '~/pf_out' --require run1/JOB_DONE --require run2/JOB_DONE \
+      --out collected/cluster1
+
+Submit all planned jobs before starting collection. Require one unique marker
+for **every** job, including the launch job. A job must write its marker only
+after its final output is closed; it must not write more artifacts afterward.
+Use a fresh artifact directory for each rental/run. A marker can represent a
+failed job too, so its diagnostics are saved before ending the rental. Marker
+presence establishes completion under this contract, not successful results.
+
+`finish` connects to the exact provider rental's SSH endpoint, requires every
+marker, inventories the entire source tree, copies it with rsync, compares local
+file sizes and SHA-256 hashes, checks that the remote inventory stayed unchanged,
+and syncs the local files. Only then does it save the verification/dispatch
+receipt in `finish.json` and request termination. Artifacts stay in
+`--out/artifacts/`. Symlinks and special files are refused. It needs local `ssh`,
+`rsync` locally and remotely, and remote Python 3. No provider credential is copied.
+
+Exit `0` means artifacts verified and a terminal provider state confirmed;
+`2` means completion markers are still missing (safe to poll); `1` is a collection
+or configuration error; `3` means shutdown is not confirmed and billing may
+continue. `--copy-seconds` bounds each inventory/transfer (default 900), and
+`--confirm-seconds` bounds confirmation (default 120). An unreadable source,
+failed copy, mismatched hashes or changing endpoint/files prevents dispatch.
+
+Resume with the same directory, provider, rental, source and markers. Once an
+intent is saved, restart only checks provider state: it never automatically
+resends a possibly delivered termination request. If the rental stays active,
+check the provider console. Keep the receipt and artifacts together. Use a
+dedicated collection directory per rental, separate from its watch directory.
+
+Run one collector per cluster concurrently: each can finish as soon as its own
+jobs are complete, without waiting for other queues. CircuitReel's
+`scripts/planted_fault/collect_sky.py` wires this into its SkyPilot plan files.
+Keep budget/deadline protection and SkyPilot autodown as fallbacks; they can
+still terminate a rental while a collection is failing or taking too long.
+Do not enable `--idle-minutes` for collector-managed rentals: artifact copying
+uses no GPU and could be interrupted by that independent idle timeout. Use idle
+alerts for visibility and allow time for collection in the budget/deadline limits.
+GPU idleness alone never starts this completion path.
 
 ## Restarting a watch
 
