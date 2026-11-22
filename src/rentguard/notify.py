@@ -22,8 +22,10 @@ TIMEOUT = 30.0
 
 
 class Notifier:
-    def __init__(self, command: str | None, out: Path, provider: str, rental: str, log=print):
+    def __init__(self, command: str | None, out: Path, provider: str, rental: str, log=print,
+                 origin: str | None = None):
         self.command, self.out, self.provider, self.rental, self.log = command, out, provider, rental, log
+        self.origin = origin  # who started the watch (free text), so the receiver can route the alert
         self._lock = threading.Lock()
         self._threads: list[threading.Thread] = []
         events = out / "events.jsonl"
@@ -38,7 +40,8 @@ class Notifier:
             self._seq += 1
             event_id = f"{self.provider}:{self.rental}:{self._seq}"
             event = {"schema": "rentguard.notify/v1", "id": event_id, "kind": kind, "at": now(),
-                     "provider": self.provider, "rental_id": self.rental, "directory": str(self.out), **fields}
+                     "provider": self.provider, "rental_id": self.rental, "origin": self.origin,
+                     "directory": str(self.out), **fields}
             try:
                 append(self.out / "events.jsonl", {"event": "notify_queued", "at": event["at"], "id": event_id,
                                                    "kind": kind})

@@ -42,7 +42,7 @@ def once(provider, *, watch_args: list[str], name_prefix=None, dry_run=False, su
             continue
         try:
             rec = start.start(provider, rental=r.rental_id, watch_args=watch_args, supervisor=supervisor,
-                              wait_seconds=wait_seconds)
+                              wait_seconds=wait_seconds, origin="rentguard attach")
             rows.append({"rental": r.rental_id, "name": r.name, "result": "attached", **rec})
         except (start.LimitError, ProviderError, OSError) as exc:
             row = {"rental": r.rental_id, "name": r.name, "result": "UNWATCHED", "error": str(exc)}
@@ -51,7 +51,7 @@ def once(provider, *, watch_args: list[str], name_prefix=None, dry_run=False, su
             if notifier is None:
                 home = config.home() / "attach"
                 home.mkdir(parents=True, exist_ok=True)
-                notifier = Notifier(cfg["notify"], home, provider.name, "attach", log)
+                notifier = Notifier(cfg["notify"], home, provider.name, "attach", log, origin="rentguard attach")
             notifier.send("attach_refused", unwatched_rental=r.rental_id, name=r.name, state=r.state,
                           error=str(exc), message=f"rental {r.rental_id} is running without a watch: {exc}")
     if notifier is not None:

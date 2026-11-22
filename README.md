@@ -135,7 +135,10 @@ teaches an agent to use them (default `~/.claude/skills/rentguard/SKILL.md`).
 - **`--notify CMD`** (or `notify` in the config) runs a shell command with one JSON
   event on stdin and `RENTGUARD_EVENT`, `RENTGUARD_DIR`, `RENTGUARD_EVENT_ID` in the
   environment, for `idle_alert`, `limit_reached`, `unreachable`, `not_confirmed`,
-  `ended` and `attach_refused`. Each event has a stable id, is sent once, and its
+  `ended` and `attach_refused`. Each event carries `origin`: free text from
+  `start --origin` (or `$RENTGUARD_ORIGIN`) saying who started the watch, such as an
+  agent or thread, so the command can route the alert; `attach` uses `rentguard attach`.
+  rentguard knows no notification service. Each event has a stable id, is sent once, and its
   result is recorded in `events.jsonl`. A slow or failing command never delays
   termination; the final `ended` event is awaited for at most 30 s.
 - **`attach`** lists the account's instances (Lambda only) and starts a watch for

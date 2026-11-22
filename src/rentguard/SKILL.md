@@ -26,7 +26,7 @@ pays for every minute a rental runs; treat that as real money.
 ## Start a watch
 
     rentguard start --provider lambda --rental <instance-id> --key ~/.ssh/<key> \
-      --follow '~/out/logs/*.log'
+      --follow '~/out/logs/*.log' --origin '<your agent name and thread>'
 
 It returns one JSON line once the watcher is live: `directory`, `budget_usd`,
 `max_minutes`, `protection`. Budget and time limit come from the owner's
@@ -63,7 +63,8 @@ owner.
 - Exit codes of a watch: 0 ended, 2 unreachable (incident written), 3 termination
   not confirmed, 4 time limit, 5 budget, 6 GPUs idle.
 - Rebuild the summary at any time: `rentguard report <directory>`.
-- The owner may be notified by `--notify`; you do not need to send anything.
+- The owner may be notified by `--notify`; you do not need to send anything. Pass
+  `--origin` so an alert can be routed back to you.
 
 ## Hyperbolic
 

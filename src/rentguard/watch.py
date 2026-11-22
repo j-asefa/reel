@@ -63,6 +63,7 @@ class Config:
     stream_argv: object = None
     follow: list[str] = field(default_factory=list)
     notify: str | None = None  # shell command; not a safety option, may change on resume
+    origin: str | None = None  # who started the watch, e.g. an agent or thread; passed to notifications
 
     def policy(self) -> dict:
         names = ("interval", "grace", "boot_grace", "probe_timeout", "max_seconds", "budget_usd",
@@ -179,7 +180,7 @@ def _watch(provider, cfg: Config, log) -> int:
     job_streams = follow_streams(cfg.follow)
     commands = {**cfg.streams, **job_streams}
     probes, events = cfg.out / "probes.jsonl", cfg.out / "events.jsonl"
-    notifier = Notifier(cfg.notify, cfg.out, provider.name, cfg.rental_id, log)
+    notifier = Notifier(cfg.notify, cfg.out, provider.name, cfg.rental_id, log, origin=cfg.origin)
     state = State(cfg.out, {"provider": provider.name, "rental": cfg.rental_id,
                             "api_base": getattr(provider, "api_base", None)}, cfg.policy())
     d = state.data
@@ -192,7 +193,7 @@ def _watch(provider, cfg: Config, log) -> int:
     if not any(e.get("event") == "started" for e in previous_events):
         append(events, {"event": "started", "at": datetime.fromtimestamp(d["started"], timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                         "provider": provider.name, "rental": rental.as_dict(), **cfg.policy(),
-                        "follow": dict(zip(job_streams, cfg.follow))})
+                        "follow": dict(zip(job_streams, cfg.follow)), "origin": cfg.origin})
     if d["finished"]:
         if d.get("confirmation"):
             append(events, d["confirmation"])
@@ -252,7 +253,7 @@ def _watch(provider, cfg: Config, log) -> int:
                    watcher_pid=os.getpid(), watcher_token=process_token, watcher_host=socket.gethostname(),
                    stale_after_seconds=max(60, 2 * (cfg.interval + cfg.probe_timeout + 30)),
                    gpu_stale_seconds=cfg.gpu_stale_seconds,
-                   provider=provider.name, rental_id=cfg.rental_id, name=rental.name,
+                   provider=provider.name, rental_id=cfg.rental_id, name=rental.name, origin=cfg.origin,
                    gpu_count=rental.gpu_count,
                    provider_state=confirmation.get("state_after", rental.state) if confirmation else rental.state,
                    provider_observed_at=provider_observed_at, provider_error=provider_error,

@@ -182,13 +182,14 @@ def spawn(argv: list[str], out: Path, unit: str, supervisor: str, wait_seconds: 
 
 def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minutes=None, rate=None,
           notify=None, terminate: bool = True, supervisor: str = "auto", wait_seconds: float = 30.0,
-          python: str | None = None) -> dict:
+          python: str | None = None, origin: str | None = None) -> dict:
     """Check limits, then launch ``rentguard watch`` detached. Returns a JSON-able record."""
     cfg = config.load()
     limits = cfg["limits"]
     budget = budget if budget is not None else limits.get("default_budget_usd")
     max_minutes = max_minutes if max_minutes is not None else limits.get("default_max_minutes")
     notify = notify if notify is not None else cfg["notify"]
+    origin = origin if origin is not None else (os.environ.get("RENTGUARD_ORIGIN") or None)
     out = directory(provider.name, rental)
     with start_lock():
         if running(out):
@@ -213,6 +214,8 @@ def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minu
             argv += ["--notify", notify]
         if not terminate:
             argv.append("--no-terminate")
+        if origin:
+            argv += ["--origin", origin]
         chosen = choose_supervisor(supervisor)
         unit = unit_name(provider.name, rental)
         started = spawn(argv, out, unit, chosen, wait_seconds)
@@ -220,7 +223,8 @@ def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minu
               "supervisor": chosen, "unit": unit if chosen == "systemd" else None, **started,
               "budget_usd": float(budget), "max_minutes": float(max_minutes), "rate_usd_per_hour": known_rate,
               "committed_budget_usd": round(committed, 2),
-              "protection": "terminate" if terminate else "record_only", "notify": bool(notify)}
+              "protection": "terminate" if terminate else "record_only", "notify": bool(notify),
+              "origin": origin}
     if not terminate:
         record["warning"] = ("record only: rentguard will not end this rental at the budget or time limit; "
                              "you must terminate it yourself")

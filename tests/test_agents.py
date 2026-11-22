@@ -176,12 +176,18 @@ class StartTest(Home):
             self.assertEqual(main(["start", "--provider", "hyperbolic", "--rental", "R1", "--api-base", self.api,
                                    "--supervisor", "session"]), 7)
 
-    def test_record_only_is_labelled(self):
-        rec = start.start(self.provider.client, rental="R1", watch_args=self.args(), terminate=False,
-                          supervisor="session")
+    def test_record_only_is_labelled_and_origin_reaches_the_watcher(self):
+        with patch.dict(os.environ, {"RENTGUARD_ORIGIN": "agent trainer-1, thread 42"}):
+            rec = start.start(self.provider.client, rental="R1", watch_args=self.args(), terminate=False,
+                              supervisor="session")
         self.addCleanup(self.stop, rec)
         self.assertEqual(rec["protection"], "record_only")
         self.assertIn("will not end this rental", rec["warning"])
+        self.assertEqual(rec["origin"], "agent trainer-1, thread 42")
+        directory = Path(rec["directory"])
+        self.assertEqual(start.snapshot(directory)["origin"], "agent trainer-1, thread 42")
+        started = json.loads((directory / "events.jsonl").read_text().splitlines()[0])
+        self.assertEqual(started["origin"], "agent trainer-1, thread 42")
 
 
 class NotifyTest(unittest.TestCase):
@@ -204,9 +210,10 @@ class NotifyTest(unittest.TestCase):
 
     def test_deadline_and_end_are_delivered_once_with_stable_ids(self):
         cmd = f"cat >> {self.inbox}; echo >> {self.inbox}; echo \"$RENTGUARD_EVENT\" >> {self.root / 'env'}"
-        code = watch(self.provider.client, self.cfg(notify=cmd), log=lambda m: None)
+        code = watch(self.provider.client, self.cfg(notify=cmd, origin="agent trainer-1"), log=lambda m: None)
         self.assertEqual(code, EXIT_DEADLINE)
         got = [json.loads(x) for x in self.inbox.read_text().splitlines() if x.strip()]
+        self.assertEqual({e["origin"] for e in got}, {"agent trainer-1"})
         self.assertEqual(sorted(e["kind"] for e in got), ["ended", "limit_reached"])
         self.assertEqual(sorted(e["id"] for e in got), ["hyperbolic:R1:1", "hyperbolic:R1:2"])
         ended = next(e for e in got if e["kind"] == "ended")
@@ -258,9 +265,9 @@ class AttachTest(Home):
 
     def test_attaches_unwatched_active_rentals_only(self):
         calls = []
-        with patch.object(start, "start", side_effect=lambda p, rental, **kw: calls.append(rental) or {}):
+        with patch.object(start, "start", side_effect=lambda p, rental, **kw: calls.append((rental, kw["origin"])) or {}):
             rows = attach.once(StubLambda(self.rentals()), watch_args=[])
-        self.assertEqual(calls, ["a", "b"])
+        self.assertEqual(calls, [("a", "rentguard attach"), ("b", "rentguard attach")])
         self.assertEqual([r["result"] for r in rows], ["attached", "attached"])
 
     def test_prefix_dry_run_and_already_watched(self):
@@ -282,6 +289,7 @@ class AttachTest(Home):
         self.assertIn("running unwatched", logs[0])
         event = json.loads(inbox.read_text())
         self.assertEqual((event["kind"], event["unwatched_rental"]), ("attach_refused", "a"))
+        self.assertEqual(event["origin"], "rentguard attach")
 
 
 class LambdaListTest(unittest.TestCase):
