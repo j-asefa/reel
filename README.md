@@ -386,6 +386,23 @@ rec = adapter.recorder(prompts, targets, total_steps=steps)
 # ... rec.after_step(step, loss) after each optimiser step; rec.export(...)
 ```
 
+To take the probes off the training clock, write snapshots during training and probe them in a second copy of the model:
+
+```python
+from circuitreel.integrations.unsloth import attach, snapshot_writer
+
+# training script: no attach, no Recorder
+snap = snapshot_writer(model, "runs/x/spool", total_steps=steps)      # after get_peft_model
+# ... snap.after_step(step, loss) after each optimiser step; snap.close()
+
+# afterwards (one GPU), or with follow=True from another GPU or machine while it trains
+worker, tok = FastLanguageModel.from_pretrained(...)                  # built exactly like the trainer's model
+worker = FastLanguageModel.get_peft_model(worker, ...)
+attach(worker).probe_spool("runs/x/spool", prompts, targets, out_dir="runs/x")   # run.json + dashboard.html
+```
+
+The snapshot schedule matches the recorder's default, and a test on the CPU stand-in requires `probe_spool` to reproduce the in-loop record exactly. On a real Qwen3-0.6B fine-tune the same code path, called directly, gave a record identical to the in-loop one with training 1.0% slower than no circuitreel at all ([results](docs/snapshot-streaming-measurements.md)); the helper itself has not been run on a GPU.
+
 The defaults keep probing cheap as models grow: 10 probes per run plus step 0; every head at step 0 and at the last step; in between, the layers plus the 32 heads that mattered most at the latest full probe (`focus_k=32`). `focus_k=None` measures every head at every probe. Guards raise instead of recording nothing: each probe forward must pass every layer's `apply_o` exactly once (Unsloth's inference and KV-cache paths skip it), and the wrapper must still be installed (Unsloth reassigns `apply_o` itself).
 
 Measured on one H100 with unsloth 2026.11.9 (`docs/unsloth-spike-plan.md`, Qwen3-0.6B LoRA unless stated):

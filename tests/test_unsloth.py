@@ -357,3 +357,76 @@ def test_direct_auto_falls_back_with_a_warning_and_can_be_required_or_switched_o
         rec = ad.recorder(PROMPTS, TARGETS, total_steps=4, probes=2, cost_budget=None, direct=None)
     assert "direct" not in rec.to_dict()["probe"]
     ad.detach()
+
+
+# ---------------------------------------------------------------- snapshots: probe off the training process
+def _adapter_like():
+    """ReadoutModel where only the output projections train, like a LoRA on o_proj."""
+    m = ReadoutModel()                              # seeds itself
+    for n, p in m.named_parameters():
+        p.requires_grad_("o_proj" in n)
+    return m
+
+
+def _fit(model, hook, steps=8):
+    opt = torch.optim.Adam([p for p in model.parameters() if p.requires_grad], lr=5e-2)
+    g = torch.Generator().manual_seed(3)
+    for s in range(1, steps + 1):
+        x = torch.randint(0, V, (6, 5), generator=g)
+        loss = F.cross_entropy(model(x[:, :-1]).logits.flatten(0, 1), x[:, 1:].flatten())
+        opt.zero_grad(); loss.backward(); opt.step()
+        hook(s, loss)
+
+
+def test_probe_spool_reproduces_in_loop_recording(tmp_path):
+    pytest.importorskip("safetensors")
+    import json
+    from circuitreel.integrations.unsloth import snapshot_writer
+    from circuitreel.snapshots import SpoolError, read_spool
+    steps = 8
+    # in the loop
+    m1 = _adapter_like()
+    ad1 = attach(m1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rec1 = ad1.recorder(PROMPTS, TARGETS, total_steps=steps, probes=4, cost_budget=None)
+    _fit(m1, rec1.after_step, steps)
+    ad1.detach()
+    # snapshots only: the training script never attaches the adapter
+    m2 = _adapter_like()
+    snap = snapshot_writer(m2, tmp_path / "spool", total_steps=steps, probes=4)
+    _fit(m2, snap.after_step, steps)
+    snap.close()
+    for (n, a), (_, b) in zip(m1.state_dict().items(), m2.state_dict().items()):
+        assert torch.equal(a, b), n
+    assert [r["step"] for r in read_spool(tmp_path / "spool")[1]] == [0, 2, 4, 6, 8]
+    # a separately built copy probes the spool and writes the record and dashboard
+    worker = _adapter_like()
+    rec2 = attach(worker).probe_spool(tmp_path / "spool", PROMPTS, TARGETS, out_dir=tmp_path / "out")
+    assert (tmp_path / "out" / "run.json").exists() and (tmp_path / "out" / "dashboard.html").exists()
+    r1, r2 = rec1.to_dict(), json.loads((tmp_path / "out" / "run.json").read_text())
+    validate_run(r2)
+    key = lambda r: json.dumps({"steps": r["steps"], "observations": r["observations"], "train_loss": r["train_loss"],
+                                "focus": r["probe"].get("focus"), "list": r["interventions"]["list"]}, sort_keys=True)
+    assert key(r1) == key(r2)
+    assert r2["run"]["snapshots"]["spool_state"] == "finished" and "direct" in r2["probe"]
+    # a worker built differently is refused
+    other = _adapter_like()
+    with torch.no_grad():
+        other.emb.weight.add_(0.01)                 # a different base model
+    with pytest.raises(SpoolError, match="frozen weights"):
+        attach(other).probe_spool(tmp_path / "spool", PROMPTS, TARGETS)
+
+
+def test_snapshot_writer_default_schedule_matches_the_recorder_default(tmp_path):
+    pytest.importorskip("safetensors")
+    from circuitreel.integrations.unsloth import snapshot_writer
+    m = _adapter_like()
+    snap = snapshot_writer(m, tmp_path / "s", total_steps=45, background=False)
+    took = [s for s in range(1, 46) if snap.after_step(s)]
+    snap.close()
+    ad = attach(_adapter_like())
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rec = ad.recorder(PROMPTS, TARGETS, total_steps=45, cost_budget=None)
+    assert took == [s for s in range(1, 46) if s % rec.every == 0 or s in rec.extra_steps] == [5, 10, 15, 20, 25, 30, 35, 40, 45]

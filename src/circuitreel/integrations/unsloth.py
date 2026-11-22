@@ -21,6 +21,14 @@ adapter's ``forward_fn``::
     adapter = attach(model)                      # after get_peft_model
     rec = adapter.recorder(prompts, targets, total_steps=steps)   # the defaults below
 
+To keep the probes off the training clock, write snapshots while training and probe them in a
+second copy of the model, after training or from another GPU (``snapshot_writer``,
+``Adapter.probe_spool``)::
+
+    snap = snapshot_writer(model, "runs/x/spool", total_steps=steps)      # in the training script
+    ...
+    attach(worker_model).probe_spool("runs/x/spool", prompts, targets, out_dir="runs/x")
+
 Defaults of ``Adapter.recorder`` (any ``Recorder`` argument overrides them): 10 probes per
 run plus step 0, every head measured at step 0 and at the last step, and in between the
 layers plus the 32 heads that mattered most at the latest full probe (``focus_k=32``),
@@ -189,6 +197,38 @@ class Adapter:
                 direct = None
         return Recorder(self.model, prompts, targets, total_steps=total_steps, direct=direct, **opts)
 
+    def probe_spool(self, spool, prompts, targets, follow: bool = False, out_dir=None, backlog: str = "latest",
+                    allow_cast: bool = False, timeout_s=None, **kw):
+        """Probe the snapshots a ``snapshot_writer`` wrote, in this adapter's model.
+
+        This model is the prober's own copy: build it exactly as the training script builds
+        its model (same ``from_pretrained`` and ``get_peft_model`` arguments), then ``attach``.
+        ``follow=False`` (default) probes a finished run. ``follow=True`` keeps up with a run
+        that is still training and is refused when this model sits on the GPU doing the
+        training; use it from another GPU or machine.
+
+        The recorder gets the same defaults as ``recorder()`` (so a spool written by
+        ``snapshot_writer`` yields the record in-loop probing would have made) and any
+        ``Recorder`` argument in ``kw`` overrides them. With ``out_dir`` the record and the
+        dashboard are written there as ``run.json`` and ``dashboard.html``. Returns the Recorder."""
+        from pathlib import Path
+
+        from ..snapshots import SpoolProber, read_spool
+        manifest, _ = read_spool(spool)
+        total = kw.pop("total_steps", None) or manifest.get("total_steps")
+        if not total:
+            raise ValueError("the spool does not record total_steps; pass total_steps=")
+        opts = dict(every=1, capture_initial=False, cost_budget=None)
+        opts.update(kw)
+        if out_dir is not None and follow:
+            opts.setdefault("live_path", Path(out_dir) / "run.json")       # `circuitreel serve` can follow it
+        rec = self.recorder(prompts, targets, total_steps=int(total), **opts)
+        SpoolProber(self.model, spool, rec, backlog=backlog, allow_cast=allow_cast).run(follow=follow, timeout_s=timeout_s)
+        if out_dir is not None:
+            out = Path(out_dir)
+            rec.export(out / "run.json", dashboard=out / "dashboard.html")
+        return rec
+
     def detach(self):
         for m in self.modules:
             if m.__dict__.get("apply_o") is self._wrappers[m.layer_idx]:
@@ -204,3 +244,23 @@ class Adapter:
 def attach(model) -> Adapter:
     """Wrap every layer's current ``apply_o``. Call after ``get_peft_model``."""
     return Adapter(model)
+
+
+def snapshot_writer(model, spool, total_steps: int, **kw):
+    """Write this run's adapter weights for probing off the training process.
+
+    The training script needs nothing else from circuitreel: no ``attach``, no Recorder::
+
+        snap = snapshot_writer(model, "runs/x/spool", total_steps=steps)     # after get_peft_model
+        for step in range(1, steps + 1):
+            ...; optimizer.step()
+            snap.after_step(step, loss)
+        snap.close()
+
+    The schedule matches ``Adapter.recorder``'s default (10 snapshots per run plus step 0 and
+    the last step), so ``Adapter.probe_spool`` reproduces what in-loop probing would record.
+    Pass ``every=`` or ``probes=`` to change it."""
+    from ..snapshots import SnapshotWriter
+    if "every" not in kw:
+        kw.setdefault("probes", 10)
+    return SnapshotWriter(model, spool, total_steps=total_steps, **kw)
