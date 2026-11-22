@@ -69,10 +69,12 @@ def trainable(model: nn.Module) -> dict:
     return {n: p for n, p in model.named_parameters() if p.requires_grad}
 
 
-def base_fingerprint(model: nn.Module) -> str:
+def base_fingerprint(model: nn.Module, with_dtype: bool = True) -> str:
     """A cheap fingerprint of the frozen weights: every frozen parameter's name, shape and
     dtype, plus the float64 sum of its first and last 1024 elements. It catches a different
-    base model, revision, precision or quantisation; it is not a hash of every weight."""
+    base model, revision, precision or quantisation; it is not a hash of every weight.
+    ``with_dtype=False`` leaves the dtype out, so a model whose frozen weights were cast to a
+    wider type without changing their values has the same fingerprint."""
     h = hashlib.sha256()
     n = 0
     for name, p in model.named_parameters():
@@ -80,7 +82,7 @@ def base_fingerprint(model: nn.Module) -> str:
             continue
         flat = p.detach().reshape(-1)
         edge = torch.cat([flat[:1024], flat[-1024:]]).double().sum().item()
-        h.update(f"{name}|{tuple(p.shape)}|{p.dtype}|{edge!r}\n".encode())
+        h.update(f"{name}|{tuple(p.shape)}|{p.dtype if with_dtype else ''}|{edge!r}\n".encode())
         n += 1
     return f"{n}:{h.hexdigest()[:24]}"
 
@@ -149,6 +151,7 @@ class SnapshotWriter:
         self.manifest = {
             "format": SPOOL_FORMAT, "state": "running", "every": self.every, "total_steps": self.total_steps,
             "created_unix": time.time(), "base_fingerprint": base_fingerprint(model),
+            "base_fingerprint_values": base_fingerprint(model, with_dtype=False),
             "trainable": {n: [list(p.shape), str(p.dtype)] for n, p in self._params.items()},
             "trainable_bytes": sum(p.numel() * p.element_size() for p in self._params.values()),
             "trainer_gpu": gpu_identity(model), "run": dict(run_info or {}),
@@ -277,9 +280,14 @@ class SpoolProber:
         probes the newest first so the live view stays current and fills in the others
         once the run has finished; ``"all"`` probes strictly in order.
     poll_s : how often a following prober re-reads the index.
+    allow_cast : accept a prober whose frozen weights have the trainer's values in another
+        dtype (for example the bf16 base cast to float32 to probe without 16-bit rounding).
+        The record then says the precisions differ. Weights loaded from a float32 checkpoint
+        are different values and are still refused.
     """
 
-    def __init__(self, model: nn.Module, spool, recorder, backlog: str = "latest", poll_s: float = 0.5):
+    def __init__(self, model: nn.Module, spool, recorder, backlog: str = "latest", poll_s: float = 0.5,
+                 allow_cast: bool = False):
         if backlog not in ("latest", "all"):
             raise ValueError("backlog must be 'latest' or 'all'")
         self.model, self.spool, self.rec = model, Path(spool), recorder
@@ -296,10 +304,17 @@ class SpoolProber:
                              f"{len(differ)} with another shape or dtype (e.g. {differ[:2]}). Build the prober's "
                              "model with the trainer's adapter configuration.")
         mine = base_fingerprint(model)
+        self.cast = False
         if mine != self.manifest["base_fingerprint"]:
-            raise SpoolError(f"the prober's frozen weights ({mine}) are not the trainer's "
-                             f"({self.manifest['base_fingerprint']}): different base model, revision, precision or "
-                             "quantisation. Nothing was recorded.")
+            same_values = (self.manifest.get("base_fingerprint_values") is not None
+                           and base_fingerprint(model, with_dtype=False) == self.manifest["base_fingerprint_values"])
+            if not (allow_cast and same_values):
+                raise SpoolError(f"the prober's frozen weights ({mine}) are not the trainer's "
+                                 f"({self.manifest['base_fingerprint']}): different base model, revision, precision or "
+                                 "quantisation. Nothing was recorded."
+                                 + (" The values match in another dtype; pass allow_cast=True to probe in this precision."
+                                    if same_values else ""))
+            self.cast = True
         self.skipped_live: list = []                    # steps passed over while following, probed later
         self.lag_s: dict = {}                           # step -> seconds from snapshot taken to probe finished
         self.probe_s: dict = {}
@@ -334,6 +349,7 @@ class SpoolProber:
             "spool_state": m.get("state"), "snapshot_bytes": m.get("trainable_bytes"),
             "prober_device": str(next(self.model.parameters()).device),
             "prober_dtype": sorted({str(p.dtype) for p in self.model.parameters()}),
+            "frozen_weights_cast_from_trainer_precision": self.cast,
             "trainer_blocked_s": {"total": sum(by_step[s]["clone_s"] for s in done if s in by_step),
                                   "per_snapshot_max": max((by_step[s]["clone_s"] for s in done if s in by_step), default=None)},
             "skipped_while_following": sorted(self.skipped_live),

@@ -137,3 +137,30 @@ not kept after the rental ended), and whether a float32 prober agrees across pro
 float32 the test suite requires a spool probed afterwards to equal the in-loop record exactly,
 and it does. A restated S4 would compare prompt-averaged effects, or use a float32 prober; that is
 the owner's call and would be fixed before a new run.
+
+## Second check: two GPUs on one machine (bars fixed before the run)
+
+One 8-GPU machine (Hyperbolic RTX 6000 Pro × 8; the only multi-GPU option offered besides
+8 × H200). The trainer uses GPU 0 and probers use GPU 1, each process seeing only its own GPU.
+Same model, data and settings as the two-machine plan above; the spool is in `/dev/shm` and is
+read directly, with no file sync. Records are copied back this time.
+
+* **S1b, training is not slowed with a live follower.** `snap`, with a prober on GPU 1
+  following live, is at most 3% longer than the mean of `plain1` and `plain2`.
+* **S3b, the follower keeps up.** That prober (`backlog="all"`, started before training)
+  probes all 11 snapshots, and for every snapshot from step 300 to step 900 the lag from
+  snapshot taken to probe finished is at most that probe's own duration plus 2 s.
+* **S4a, same conclusions as in-loop (restated S4).** For the `inloop` run, compare the in-loop
+  record with the record a bf16 prober makes from its spool. Per cell (a step and an
+  intervention, zero and mean ablation, logit margin, all 24 prompts pooled), the two
+  prompt-averaged effects differ by no more than the wider of the two cells' 95% bootstrap
+  half-widths (`circuitreel.stats.run_stats`) in at least 95% of the cells recorded in both.
+  Reported: the largest difference of means, and the share of cells with the same verdict.
+* **S4b, a float32 prober is repeatable across processes.** Two prober processes that hold the
+  bf16 base cast to float32 (`allow_cast`) probe the `inloop` spool. Their per-prompt baseline
+  margins and paired effects differ by at most 0.001 logits and their focus heads are the same.
+
+Reported, not gated: the same per-prompt and prompt-averaged comparisons for two bf16 prober
+processes; for two bf16 probers run with deterministic settings (`use_deterministic_algorithms`,
+`CUBLAS_WORKSPACE_CONFIG`, cuDNN benchmark off); and for the float32 prober against the in-loop
+bf16 record, which shows how far 16-bit probing is from 32-bit on the same weights.

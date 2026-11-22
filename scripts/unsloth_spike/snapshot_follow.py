@@ -32,10 +32,20 @@ SPOOL_ROOT = os.environ.get("SPOOL_ROOT", "/dev/shm/circuitreel")
 REPLAYS = C.OUT.parent / "replays"
 
 
+FP32 = os.environ.get("FOLLOW_DTYPE") == "fp32"          # prober only: the bf16 base, cast to float32
+if os.environ.get("FOLLOW_DETERMINISTIC") == "1":       # reported experiment: do deterministic settings make processes agree?
+    os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.deterministic = True
+    torch.use_deterministic_algorithms(True, warn_only=True)
+
+
 def load(seed):
     torch.manual_seed(seed)
     model, tok = FastLanguageModel.from_pretrained(model_name=C.MODEL, revision=C.REVISION, use_exact_model_name=True,
                                                    max_seq_length=BLOCK, dtype=torch.bfloat16, load_in_4bit=False)
+    if FP32:
+        model = model.float()                           # the same bf16 values, held in float32
     model = FastLanguageModel.get_peft_model(model, r=C.LORA["r"], lora_alpha=C.LORA["lora_alpha"], lora_dropout=0.0, bias="none",
                                              target_modules=C.LORA["target_modules"], use_gradient_checkpointing=False, random_state=seed)
     return model, tok
@@ -113,8 +123,9 @@ elif CMD == "probe":
     rec = ad.recorder([p[1] for p in probes], [p[2] for p in probes], total_steps=STEPS, every=1, capture_initial=False,
                       cost_budget=None, decode=tok.decode, prompt_labels=[p[0] for p in probes],
                       run_info={"name": f"follow-{NAME}-prober", "seed": C.SEED})
-    prober = SpoolProber(model, spool, rec, backlog=backlog, poll_s=0.2)
-    res = {"env": C.env_info(), "name": NAME, "follow": follow, "backlog": backlog, "gpu": gpu_identity(model)}
+    prober = SpoolProber(model, spool, rec, backlog=backlog, poll_s=0.2, allow_cast=FP32)
+    res = {"env": C.env_info(), "name": NAME, "follow": follow, "backlog": backlog, "gpu": gpu_identity(model),
+           "fp32": FP32, "deterministic": os.environ.get("FOLLOW_DETERMINISTIC") == "1"}
     try:
         t0 = time.time()
         order = prober.run(follow=follow, timeout_s=1500)
@@ -149,6 +160,28 @@ elif CMD == "compare":
         for hid in (x.get("direct") or {}).keys() & (y.get("direct") or {}).keys():
             for k in x["direct"][hid]:
                 worst["direct"] = max(worst["direct"], abs(x["direct"][hid][k] - y["direct"][hid][k]))
+    # prompt-averaged agreement: per cell (step x intervention, all prompts pooled), do the two means
+    # differ by no more than the wider of the two 95% bootstrap intervals' half-widths?
+    from circuitreel.stats import run_stats
+    sa = run_stats(a, kinds=["zero", "mean"], metric="margin", by_group=False, changes=False)["cells"]
+    sb = {(c["kind"], c["step"], c["target"]): c for c in run_stats(b, kinds=["zero", "mean"], metric="margin", by_group=False, changes=False)["cells"]}
+    n = ok = same_verdict = 0
+    worst_mean = 0.0
+    worst_cell = None
+    for c in sa:
+        d = sb.get((c["kind"], c["step"], c["target"]))
+        if d is None or c.get("mean") is None or d.get("mean") is None or not c.get("ci") or not d.get("ci"):
+            continue
+        n += 1
+        half = max((c["ci"][1] - c["ci"][0]) / 2, (d["ci"][1] - d["ci"][0]) / 2)
+        diff = abs(c["mean"] - d["mean"])
+        ok += diff <= half
+        same_verdict += c["verdict"] == d["verdict"]
+        if diff > worst_mean:
+            worst_mean, worst_cell = diff, [c["kind"], c["step"], c["target"], c["mean"], d["mean"], half]
+    res["prompt_averaged"] = {"cells_compared": n, "within_interval": ok, "share_within_interval": ok / n if n else None,
+                              "same_verdict_share": same_verdict / n if n else None,
+                              "max_abs_difference_of_means": worst_mean, "worst_cell": worst_cell}
     res.update(max_abs_difference=worst, observations_with_different_effect_sets=missing,
                has_direct=[bool(next(iter(oa.values())).get("direct")), bool(next(iter(ob.values())).get("direct"))])
     print(json.dumps(res, indent=1))

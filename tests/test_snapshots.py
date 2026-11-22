@@ -250,3 +250,23 @@ def test_a_synced_spool_whose_files_lag_the_index(tmp_path):
     w2 = build()
     with pytest.raises(SpoolError, match="incomplete"):
         SpoolProber(w2, bad, recorder(w2)).run()
+
+
+def test_a_prober_in_a_wider_precision_needs_allow_cast(tmp_path):
+    m = build()
+    with SnapshotWriter(m, tmp_path / "s", every=6, total_steps=STEPS, background=False) as snap:
+        train(m, snap.after_step)
+    wide = build()
+    for p in wide.parameters():
+        if not p.requires_grad:
+            p.data = p.data.double()                             # same values, wider type
+    with pytest.raises(SpoolError, match="allow_cast=True"):
+        SpoolProber(wide, tmp_path / "s", recorder(wide))
+    prober = SpoolProber(wide, tmp_path / "s", recorder(wide), allow_cast=True)
+    assert prober.cast
+    other = build(seed=8)                                        # different values: refused even with allow_cast
+    for p in other.parameters():
+        if not p.requires_grad:
+            p.data = p.data.double()
+    with pytest.raises(SpoolError, match="frozen weights"):
+        SpoolProber(other, tmp_path / "s", recorder(other), allow_cast=True)
