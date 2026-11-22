@@ -52,7 +52,19 @@ circuitreel serve runs/x                    # optional: the dashboard as a local
 * **When the model cannot be rebuilt** (not a PEFT model, several adapters, a base model with no name), `probe` says so and takes `--model module:function`, a function returning the model built as the training script builds it.
 * **For coding agents:** `circuitreel skill --install` copies a skill to `~/.claude/skills/circuitreel/SKILL.md` (or a directory you name). It covers this setup, how to write probe prompts, what each verdict means and what may be reported from them.
 
-`tests/test_offline.py` fine-tunes a LoRA adapter on a small Llama with the `Trainer`, with and without `watch`, and requires bit-identical weights; it then requires that the model `probe` rebuilds holds exactly the trained weights, and that a different base model under the same name is refused. A second test runs the whole path on pretrained GPT-2 with its tokenizer. Tested on CPU with transformers 5.23.0 and peft 0.22.0. **Not run:** the Unsloth rebuild path and 4-bit base models, which need a GPU.
+`tests/test_offline.py` fine-tunes a LoRA adapter on a small Llama with the `Trainer`, with and without `watch`, and requires bit-identical weights; it then requires that the model `probe` rebuilds holds exactly the trained weights, and that a different base model under the same name is refused. A second test runs the whole path on pretrained GPT-2 with its tokenizer. Tested on CPU with transformers 5.23.0 and peft 0.22.0.
+
+**On a real Unsloth fine-tune** (Qwen3-0.6B, LoRA r=16, `SFTTrainer`, SST-2, 200 steps, one H100, unsloth 2026.11.9; `scripts/unsloth_spike/setup_check.py`, bars written before the run, results in `spike_out/setup_verify_*.json`). Both a 16-bit and a 4-bit base passed all four bars:
+
+| | 16-bit | 4-bit |
+| --- | --- | --- |
+| Training, 200 steps | 55 s | 83 s |
+| Training blocked by 11 snapshots, total | 33 ms | 33 ms |
+| `circuitreel probe`, no arguments, 11 snapshots × 130 prompts (wall, with model load) | 2 min 29 s | 2 min 49 s |
+| Mean log P(target) on the 40 taught prompts: trainer's process vs the record | differ by 0.0002 nats | 0.0004 nats |
+| Largest difference on a single prompt | 0.006 nats | 0.032 nats |
+
+The first 4-bit attempt stopped training at step 0: the quantisation settings hold a torch dtype, which the recipe could not write as JSON. Writing the recipe now converts such values and can no longer raise; if a model cannot be described, training goes on and `probe` asks for `--model`. **Not run:** the stock transformers + PEFT path with a 4-bit base (bitsandbytes needs CUDA; only Unsloth was run on the GPU), models other than Qwen3-0.6B, and `--follow` from a second machine.
 
 ## Run the example
 

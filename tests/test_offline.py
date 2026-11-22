@@ -13,7 +13,7 @@ pytest.importorskip("safetensors")
 from circuitreel import SnapshotWriter, validate_run, watch  # noqa: E402
 from circuitreel.cli import main  # noqa: E402
 from circuitreel.offline import (ADAPTER_DIR, LOSSES, PROBES, RECIPE, SetupError, build_model, describe_model,  # noqa: E402
-                                 install_skill, load_probe_file, probe_run, skill_text)
+                                 install_skill, load_probe_file, probe_run, skill_text, write_recipe)
 from circuitreel.snapshots import SpoolProber, read_spool, trainable  # noqa: E402
 from tiny_model import Tiny  # noqa: E402
 
@@ -148,6 +148,46 @@ def test_a_spool_without_a_recipe_needs_a_model_function(tmp_path, capsys):
 def test_describe_model_says_why_it_cannot_rebuild():
     r = describe_model(tiny())
     assert r["loader"] == "python" and "not a PEFT model" in r["why"]
+
+
+def test_writing_the_recipe_never_stops_training(tmp_path):
+    """Found on a real 4-bit run: the quantisation settings hold a torch dtype, which is not JSON."""
+    class Quant:
+        def to_dict(self):
+            return {"load_in_4bit": True, "bnb_4bit_compute_dtype": torch.bfloat16, "skip": {"a", "b"}}
+
+    class Cfg:
+        _name_or_path, _commit_hash, quantization_config = "some/base", "abc", Quant()
+
+    class Base(torch.nn.Module):
+        config = Cfg()
+
+    class Lora:
+        def save_pretrained(self, d):
+            (tmp_path / "saved").write_text(d)
+
+    class Model(torch.nn.Module):
+        peft_config = {"default": Lora()}
+
+        def __init__(self):
+            super().__init__()
+            self.w = torch.nn.Parameter(torch.zeros(2), requires_grad=False)
+
+        def get_base_model(self):
+            return Base()
+
+    r = write_recipe(Model(), tmp_path)
+    on_disk = json.loads((tmp_path / RECIPE).read_text())
+    assert on_disk == r and r["loader"] == "peft" and (tmp_path / "saved").exists()
+    assert r["base"]["quantization"]["bnb_4bit_compute_dtype"] == "bfloat16" and r["base"]["dtype"] == "torch.float32"
+    assert sorted(r["base"]["quantization"]["skip"]) == ["a", "b"]
+
+    class Broken(Model):
+        peft_config = {"default": object()}                            # save_pretrained is missing
+
+    with pytest.warns(RuntimeWarning, match="could not be described"):
+        r = write_recipe(Broken(), tmp_path)
+    assert r["loader"] == "python" and json.loads((tmp_path / RECIPE).read_text())["why"].startswith("the model could not")
 
 
 class FakeTok:

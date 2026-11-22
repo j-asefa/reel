@@ -121,16 +121,34 @@ def describe_model(model, tokenizer=None) -> dict:
     return recipe
 
 
+def _jsonable(x):
+    """Plain JSON values; a torch dtype becomes its name (``"bfloat16"``), anything else unknown its ``str``."""
+    if isinstance(x, dict):
+        return {str(k): _jsonable(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple, set)):
+        return [_jsonable(v) for v in x]
+    if isinstance(x, torch.dtype):
+        return str(x).split(".", 1)[-1]
+    return x if isinstance(x, (str, int, float, bool)) or x is None else str(x)
+
+
 def write_recipe(model, spool, tokenizer=None) -> dict:
-    """Write ``recipe.json`` (and the adapter configuration) into a spool directory."""
+    """Write ``recipe.json`` (and the adapter configuration) into a spool directory. Never
+    raises: this runs at the start of someone's training run. If the model cannot be
+    described, the recipe says why and ``circuitreel probe`` asks for ``--model``."""
     spool = Path(spool)
-    recipe = describe_model(model, tokenizer)
-    if recipe["loader"] != "python":
-        try:
+    try:
+        recipe = _jsonable(describe_model(model, tokenizer))
+        if recipe["loader"] != "python":
             model.peft_config[recipe["adapter_name"]].save_pretrained(str(spool / ADAPTER_DIR))
-        except Exception as e:                           # noqa: BLE001  (training must go on; the prober will ask)
-            recipe.update(loader="python", why=f"the adapter configuration could not be saved ({type(e).__name__}: {e})")
-    (spool / RECIPE).write_text(json.dumps(recipe, indent=1))
+        text = json.dumps(recipe, indent=1)
+    except Exception as e:                               # noqa: BLE001
+        recipe = {"format": RECIPE_FORMAT, "loader": "python",
+                  "why": f"the model could not be described ({type(e).__name__}: {e})"}
+        text = json.dumps(recipe, indent=1)
+        warnings.warn(f"circuitreel: {recipe['why']}; snapshots are still written, and `circuitreel probe` will need "
+                      "--model module:function", RuntimeWarning)
+    (spool / RECIPE).write_text(text)
     return recipe
 
 
