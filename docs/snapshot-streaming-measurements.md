@@ -58,3 +58,36 @@ parameters take 40 MB.
   Unsloth. Unsloth's training step on Qwen3-0.6B was about 105 ms at this batch size in earlier
   runs, so the 3 ms clone would be nearer 3% of one of its steps.
 * One machine, one run of each model.
+
+## Two-machine check (bars fixed before the run)
+
+Hyperbolic rents single-GPU machines only, so the trainer and the prober run on two H100
+machines. Machine A trains (`snapshot_follow.py train`), writing its spool to `/dev/shm`.
+Machine B pulls the spool with `rsync` once a second and probes it (`snapshot_follow.py probe`).
+Qwen3-0.6B, Unsloth, bf16, LoRA r=16, SST-2, 1000 steps of 16 × 512 tokens, 10 snapshots plus
+step 0, 24 probe prompts, the Unsloth adapter's default recorder settings (layers, 3-layer
+windows, top-32 heads between full probes at step 0 and step 1000, direct attribution).
+
+Runs on A, each in its own process: `warm` (30 steps, discarded), `plain1`, `plain2` (no
+circuitreel), `snap` (snapshots only, B following live), `inloop` (in-loop recorder and
+snapshots on the same run; B probes that spool after it finishes).
+
+* **S1, training is not slowed.** `snap`'s timed loop is at most 3% longer than the mean of
+  `plain1` and `plain2`. Both plain times are reported so the run-to-run spread is visible.
+* **S2, the trainer is barely blocked.** Total clone time over the 11 snapshots is at most
+  0.5% of `snap`'s timed loop.
+* **S3, the follower keeps up.** B, started before training and following with
+  `backlog="all"`, probes all 11 snapshots, and for every snapshot from step 300 to step 900
+  the lag (snapshot taken to probe finished, by the two machines' clocks) is at most that
+  probe's own duration plus 5 s. The 5 s covers the one-second sync, the poll and clock offset
+  between the machines, which is measured and reported.
+* **S4, same numbers as in-loop.** For the `inloop` run, the record B makes from the spool and
+  the record A made in the loop have the same steps, the same focus heads at every step, the
+  same set of interventions per observation, and differ by at most 0.05 logits in any baseline
+  margin, any paired effect on the margin, and any direct-attribution value. The exact maxima
+  are reported.
+* **S5, one GPU is refused.** A prober started on machine A's GPU with `follow` against a
+  running spool exits with the "probe after training" refusal and records nothing.
+
+Reported, not gated: `inloop`'s timed loop against the plain mean (the cost streaming removes),
+per-snapshot lag and probe time, snapshot size, and the sync delay.

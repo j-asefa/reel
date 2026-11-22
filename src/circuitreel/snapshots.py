@@ -352,7 +352,10 @@ class SpoolProber:
         order, deadline = [], None if timeout_s is None else time.monotonic() + timeout_s
         while True:
             manifest, rows = read_spool(self.spool)
-            pending = [r for r in rows if r["step"] not in self.rec.observations]
+            # a row whose file has not arrived yet (a file sync copies the index and the snapshots
+            # separately) is simply not there yet
+            pending = [r for r in rows if r["step"] not in self.rec.observations and (self.spool / r["file"]).exists()]
+            waiting = [r["step"] for r in rows if r["step"] not in self.rec.observations and not (self.spool / r["file"]).exists()]
             running = follow and manifest.get("state") == "running"
             if pending:
                 if running and self.backlog == "latest" and len(pending) > 1:
@@ -364,6 +367,9 @@ class SpoolProber:
                 order.append(row["step"])
                 continue
             if not running:
+                if waiting:
+                    raise SpoolError(f"the spool is {manifest.get('state')} but the snapshot files for steps {waiting} "
+                                     "are missing: the copy of the spool is incomplete")
                 self._annotate()
                 return order
             if deadline is not None and time.monotonic() > deadline:

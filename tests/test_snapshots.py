@@ -215,3 +215,38 @@ def test_a_failed_write_surfaces_on_the_training_thread(tmp_path, monkeypatch):
         snap.snapshot(2)
     with pytest.raises(SpoolError):
         snap.close()
+
+
+def test_a_synced_spool_whose_files_lag_the_index(tmp_path):
+    """A file sync can deliver the index before a snapshot file. A following prober waits for
+    the file; a finished spool with a file still missing is refused as incomplete."""
+    import shutil
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    m = build()
+    with SnapshotWriter(m, src, every=6, total_steps=STEPS, background=False) as snap:
+        train(m, snap.after_step)
+    dst.mkdir()
+    running = json.loads((src / MANIFEST).read_text()); running["state"] = "running"
+    (dst / MANIFEST).write_text(json.dumps(running))
+    shutil.copy(src / INDEX, dst / INDEX)                       # the whole index, but only the first file
+    shutil.copy(src / step_file(0), dst / step_file(0))
+    worker = build()
+    rec = recorder(worker)
+    prober = SpoolProber(worker, dst, rec, poll_s=0.02)
+    result = {}
+    t = threading.Thread(target=lambda: result.update(order=prober.run(follow=True, timeout_s=30)))
+    t.start()
+    time.sleep(0.3)
+    assert sorted(rec.observations) == [0]                      # probed what arrived, waiting for the rest
+    for s in (6, 12):
+        shutil.copy(src / step_file(s), dst / step_file(s))
+    shutil.copy(src / MANIFEST, dst / MANIFEST)                 # now finished
+    t.join(30)
+    assert result["order"] == [0, 6, 12]
+    # incomplete copy of a finished spool
+    bad = tmp_path / "bad"
+    shutil.copytree(src, bad)
+    (bad / step_file(6)).unlink()
+    w2 = build()
+    with pytest.raises(SpoolError, match="incomplete"):
+        SpoolProber(w2, bad, recorder(w2)).run()
