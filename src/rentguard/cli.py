@@ -1,9 +1,13 @@
 """rentguard: watch a rented GPU machine, keep the evidence, stop the bill.
 
+    rentguard start --provider lambda --rental ID --key ~/.ssh/id   # detached, with the owner's limits
+    rentguard attach --provider lambda --key ~/.ssh/id             # watch every unwatched rental
     rentguard watch --rental ID [--key ~/.ssh/id] [--grace 150] [--max-minutes 75] [--out DIR]
+    rentguard status [DIR ...]
     rentguard probe HOST PORT
     rentguard report DIR
     rentguard stats DIR [DIR ...]
+    rentguard skill [--install [DIR]]
 """
 from __future__ import annotations
 
@@ -15,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import incident, status, summary
+from . import attach, config, incident, start, status, summary
 from .probe import probe
 from .providers import PROVIDERS, ProviderError
 from .watch import Config, watch
@@ -26,36 +30,35 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="rentguard", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    w = sub.add_parser("watch", help="watch one rental until it ends or stops answering")
+    w = sub.add_parser("watch", help="watch one rental until it ends or stops answering (foreground)")
     w.add_argument("--provider", choices=sorted(PROVIDERS), required=True)
     w.add_argument("--rental", required=True, help="the provider's rental ID")
-    w.add_argument("--key", help="SSH private key for the evidence streams")
-    w.add_argument("--env-file", help="file holding the provider's API token (KEY=value)")
-    w.add_argument("--api-base", help="override the provider's API address")
     w.add_argument("--out", help="output directory (default ./rentguard-<rental>)")
-    w.add_argument("--interval", type=float, default=20.0, help="seconds between probes (default 20)")
-    w.add_argument("--grace", type=float, default=150.0,
-                   help="seconds without an SSH greeting before terminating (default 150)")
-    w.add_argument("--boot-grace", type=float, default=1800.0,
-                   help="the same limit before the machine has answered for the first time (default 1800)")
-    w.add_argument("--max-minutes", type=float, help="terminate the rental after this long, whatever happens")
-    w.add_argument("--budget", type=float, metavar="USD",
-                   help="request termination before estimated spend reaches this amount (not an invoice cap)")
-    w.add_argument("--rate", type=float, metavar="USD_PER_HOUR",
-                   help="hourly price, when the provider reports none or you know better")
-    w.add_argument("--idle-minutes", type=float,
-                   help="terminate when every GPU has been idle this long (off by default)")
-    w.add_argument("--idle-util", type=float, default=5.0,
-                   help="GPU utilisation (%%) at or below which a GPU counts as idle (default 5)")
-    w.add_argument("--idle-alert-minutes", type=float, default=5.0,
-                   help="warn once per GPU idle episode after N minutes (default 5; 0 disables); never terminates")
-    w.add_argument("--follow", action="append", default=[], metavar="REMOTE_PATH",
-                   help="a log file on the machine, or a quoted pattern such as '~/out/logs/*.log', to record "
-                        "alongside the kernel and GPU logs (repeatable)")
-    w.add_argument("--confirm-seconds", type=float, default=120.0,
-                   help="seconds to wait for a terminal provider state (default 120)")
-    w.add_argument("--no-terminate", action="store_true", help="record and report only; never terminate")
-    w.add_argument("--no-streams", action="store_true", help="do not open ssh streams for kernel and GPU logs")
+    _connection(w)
+    _limits(w)
+    _watch_options(w)
+
+    s = sub.add_parser("start", help="start a detached watch under the owner's limits (for agents)")
+    s.add_argument("--provider", choices=sorted(PROVIDERS), required=True)
+    s.add_argument("--rental", required=True, help="the provider's rental ID")
+    _connection(s)
+    _limits(s)
+    _watch_options(s)
+    _supervision(s)
+
+    at = sub.add_parser("attach", help="start watches for every unwatched rental on the account")
+    at.add_argument("--provider", choices=["lambda"], required=True)
+    at.add_argument("--name-prefix", help="only rentals whose name starts with this")
+    at.add_argument("--dry-run", action="store_true", help="list unwatched rentals; start nothing")
+    at.add_argument("--every", type=float, metavar="SECONDS", help="repeat forever at this interval")
+    at.add_argument("--detach", action="store_true", help="run the --every loop as its own supervised process")
+    _connection(at)
+    _watch_options(at)
+    _supervision(at)
+
+    sk = sub.add_parser("skill", help="print the agent skill, or install it")
+    sk.add_argument("--install", nargs="?", const=str(Path("~/.claude/skills/rentguard").expanduser()),
+                    metavar="DIR", help="write SKILL.md into DIR (default ~/.claude/skills/rentguard)")
 
     p = sub.add_parser("probe", help="one reachability check that reads the SSH greeting")
     p.add_argument("host")
@@ -69,7 +72,8 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("dirs", nargs="+", help="watch directories, or folders containing them")
 
     live = sub.add_parser("status", help="live local fleet status, per-GPU idle time and watcher health")
-    live.add_argument("dirs", nargs="+", help="watch directories or parent directories (searched recursively)")
+    live.add_argument("dirs", nargs="*", help="watch directories or parent directories (searched recursively; "
+                                              "default: watches started by `rentguard start`)")
     live.add_argument("--follow", action="store_true", help="refresh until interrupted")
     live.add_argument("--interval", type=float, default=5.0, help="refresh interval in seconds (default 5)")
     live.add_argument("--json", action="store_true", help="JSON array; --follow prints one array per line")
@@ -87,12 +91,90 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--confirm-seconds", type=float, default=120, help="wait for terminal provider state (default 120)")
 
     a = ap.parse_args(argv)
+    return _run(ap, a, w)
+
+
+def _connection(p):
+    p.add_argument("--key", help="SSH private key for the evidence streams")
+    p.add_argument("--env-file", help="file holding the provider's API token (KEY=value)")
+    p.add_argument("--api-base", help="override the provider's API address")
+
+
+def _limits(p):
+    p.add_argument("--max-minutes", type=float, help="terminate the rental after this long, whatever happens")
+    p.add_argument("--budget", type=float, metavar="USD",
+                   help="request termination before estimated spend reaches this amount (not an invoice cap)")
+    p.add_argument("--rate", type=float, metavar="USD_PER_HOUR",
+                   help="hourly price, when the provider reports none or you know better")
+    p.add_argument("--no-terminate", action="store_true", help="record and report only; never terminate")
+    p.add_argument("--notify", metavar="CMD",
+                   help="shell command run with one JSON event on stdin when the watch needs attention")
+
+
+def _supervision(p):
+    p.add_argument("--supervisor", choices=["auto", "systemd", "session"], default="auto",
+                   help="systemd user unit (restarted after a crash) or a new session (default auto)")
+    p.add_argument("--wait-seconds", type=float, default=30.0,
+                   help="how long to wait for the watcher's first live status (default 30)")
+
+
+# Watch options forwarded unchanged from `start`/`attach` to the detached watcher.
+FORWARDED = ("key", "env_file", "api_base", "interval", "grace", "boot_grace", "idle_minutes", "idle_util",
+             "idle_alert_minutes", "follow", "confirm_seconds", "no_streams")
+
+
+def _forwarded(parser, a) -> list[str]:
+    out = []
+    for action in parser._actions:
+        if action.dest not in FORWARDED or not hasattr(a, action.dest):
+            continue
+        value = getattr(a, action.dest)
+        if value == action.default or value is None:
+            continue
+        flag = action.option_strings[-1]
+        if isinstance(value, bool):
+            out.append(flag)
+        elif isinstance(value, list):
+            for item in value:
+                out += [flag, str(item)]
+        else:
+            if action.dest in ("key", "env_file"):
+                value = str(Path(value).expanduser().resolve())
+            out += [flag, repr(value) if isinstance(value, float) else str(value)]
+    return out
+
+
+def _watch_options(w):
+    w.add_argument("--interval", type=float, default=20.0, help="seconds between probes (default 20)")
+    w.add_argument("--grace", type=float, default=150.0,
+                   help="seconds without an SSH greeting before terminating (default 150)")
+    w.add_argument("--boot-grace", type=float, default=1800.0,
+                   help="the same limit before the machine has answered for the first time (default 1800)")
+    w.add_argument("--idle-minutes", type=float,
+                   help="terminate when every GPU has been idle this long (off by default)")
+    w.add_argument("--idle-util", type=float, default=5.0,
+                   help="GPU utilisation (%%) at or below which a GPU counts as idle (default 5)")
+    w.add_argument("--idle-alert-minutes", type=float, default=5.0,
+                   help="warn once per GPU idle episode after N minutes (default 5; 0 disables); never terminates")
+    w.add_argument("--follow", action="append", default=[], metavar="REMOTE_PATH",
+                   help="a log file on the machine, or a quoted pattern such as '~/out/logs/*.log', to record "
+                        "alongside the kernel and GPU logs (repeatable)")
+    w.add_argument("--confirm-seconds", type=float, default=120.0,
+                   help="seconds to wait for a terminal provider state (default 120)")
+    w.add_argument("--no-streams", action="store_true", help="do not open ssh streams for kernel and GPU logs")
+
+
+
+def _run(ap, a, watch_parser) -> int:
     if a.cmd == "status":
         if not math.isfinite(a.interval) or a.interval <= 0:
             ap.error("--interval must be finite and positive")
         try:
+            dirs = a.dirs
+            if not dirs:
+                dirs = [str(config.watches_dir())] if config.watches_dir().is_dir() else []
             while True:
-                rows = status.fleet(a.dirs)
+                rows = status.fleet(dirs)
                 if a.follow and sys.stdout.isatty() and not a.json:
                     print("\033[2J\033[H", end="")
                 print(json.dumps(rows, allow_nan=False) if a.json else status.render(rows), flush=True)
@@ -114,6 +196,16 @@ def main(argv: list[str] | None = None) -> int:
         if rec["outcome"] == "unreachable":
             print(incident.render(incident.write(Path(a.dir))), end="")
         return 0
+    if a.cmd == "skill":
+        text = (Path(__file__).parent / "SKILL.md").read_text()
+        if a.install is None:
+            print(text, end="")
+            return 0
+        target = Path(a.install).expanduser() / "SKILL.md"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        print(target)
+        return 0
     if a.cmd == "stats":
         print(summary.render_stats(summary.stats([Path(d) for d in a.dirs])), end="")
         return 0
@@ -130,20 +222,58 @@ def main(argv: list[str] | None = None) -> int:
             except (OSError, subprocess.SubprocessError) as exc:
                 print(f"rentguard finish: {exc}; check finish.json and provider state before retrying", file=sys.stderr)
                 return 1
-        cfg = Config(rental_id=a.rental, out=Path(a.out or f"rentguard-{a.rental}"), interval=a.interval,
-                     grace=a.grace, boot_grace=a.boot_grace, key=a.key, terminate=not a.no_terminate,
-                     max_seconds=a.max_minutes * 60 if a.max_minutes is not None else None,
-                     budget_usd=a.budget, rate_usd_per_hour=a.rate, idle_util=a.idle_util,
-                     idle_alert_seconds=a.idle_alert_minutes * 60,
-                     confirm_seconds=a.confirm_seconds,
-                     idle_seconds=a.idle_minutes * 60 if a.idle_minutes is not None else None)
-        if a.no_streams:
-            cfg.streams = {}
-        cfg.follow = a.follow
+        if a.cmd == "attach":
+            forwarded = _forwarded(watch_parser, a)
+            if a.detach:
+                if a.every is None:
+                    ap.error("--detach needs --every")
+                argv = [sys.executable, "-m", "rentguard", "attach", "--provider", a.provider,
+                        "--every", repr(a.every), *forwarded]
+                if a.name_prefix:
+                    argv += ["--name-prefix", a.name_prefix]
+                print(json.dumps(start.detach(argv, config.home() / "attach", f"rentguard-attach-{a.provider}",
+                                              start.choose_supervisor(a.supervisor))))
+                return 0
+            opts = dict(watch_args=forwarded, name_prefix=a.name_prefix, dry_run=a.dry_run,
+                        supervisor=a.supervisor, wait_seconds=a.wait_seconds)
+            if a.every is not None:
+                if not math.isfinite(a.every) or a.every < 10:
+                    ap.error("--every must be at least 10 seconds")
+                return attach.loop(provider, every=a.every, **opts)
+            rows = attach.once(provider, **opts, log=lambda m: print(m, file=sys.stderr))
+            print(json.dumps(rows, allow_nan=False))
+            return 1 if any(r["result"] == "UNWATCHED" for r in rows) else 0
+        cfg = _watch_config(a, Path(a.out or f"rentguard-{a.rental}") if a.cmd == "watch"
+                            else start.directory(provider.name, a.rental))
+        if a.cmd == "start":
+            cfg.validate()
+            rec = start.start(provider, rental=a.rental, watch_args=_forwarded(watch_parser, a), budget=a.budget,
+                              max_minutes=a.max_minutes, rate=a.rate, notify=a.notify,
+                              terminate=not a.no_terminate, supervisor=a.supervisor, wait_seconds=a.wait_seconds)
+            print(json.dumps(rec, allow_nan=False))
+            return 0
         return watch(provider, cfg)
+    except start.LimitError as exc:
+        print(f"rentguard: refused: {exc}", file=sys.stderr)
+        return 7
     except (ProviderError, ValueError) as exc:
         print(f"rentguard: {exc}", file=sys.stderr)
         return 1
+
+
+def _watch_config(a, out: Path) -> Config:
+    cfg = Config(rental_id=a.rental, out=out, interval=a.interval,
+                 grace=a.grace, boot_grace=a.boot_grace, key=a.key, terminate=not a.no_terminate,
+                 max_seconds=a.max_minutes * 60 if a.max_minutes is not None else None,
+                 budget_usd=a.budget, rate_usd_per_hour=a.rate, idle_util=a.idle_util,
+                 idle_alert_seconds=a.idle_alert_minutes * 60,
+                 confirm_seconds=a.confirm_seconds,
+                 idle_seconds=a.idle_minutes * 60 if a.idle_minutes is not None else None,
+                 notify=a.notify)
+    if a.no_streams:
+        cfg.streams = {}
+    cfg.follow = a.follow
+    return cfg
 
 
 if __name__ == "__main__":

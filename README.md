@@ -77,6 +77,7 @@ Exit codes: `0` rental ended normally, `2` unreachable (incident written),
 `3` termination could not be confirmed (the rental may still be billing; check the provider's console),
 `4` time limit reached, `5` budget reached, `6` GPUs idle,
 `130` watch interrupted by Ctrl-C or SIGTERM (rental left alone).
+`start` exits `7` when the owner's limits refuse it.
 
 A provider saying `terminating` acknowledges an in-progress shutdown. When
 another actor starts termination, rentguard exits 0 as `rental_ended` without
@@ -100,6 +101,55 @@ Other commands:
   observations, estimated spend, watcher health and last job-log activity.
 - `rentguard finish`: copy and verify completed jobs' artifacts before requesting
   termination of one rental (see below).
+
+## Use with agents
+
+Agents lose background processes when their turn ends, forget steps, and spend
+someone else's money. These commands cover that; `rentguard skill --install`
+teaches an agent to use them (default `~/.claude/skills/rentguard/SKILL.md`).
+
+    rentguard start --provider lambda --rental <id> --key ~/.ssh/lambda_ed25519 --follow '~/out/*.log'
+    rentguard attach --provider lambda --key ~/.ssh/sky-key --every 60 --detach
+    rentguard status
+
+- **`start`** checks the owner's limits, launches `rentguard watch` detached and
+  returns one JSON line once the watcher is live. The watcher runs as a transient
+  `systemd --user` unit when a user manager is reachable (restarted after a crash,
+  not after a normal outcome; needs lingering to survive logout), otherwise in a
+  new session. `--supervisor` chooses. A token in the environment forces a session,
+  since a unit does not inherit it; use `--env-file` for systemd. Watches live in
+  `$RENTGUARD_HOME/watches/<provider>-<rental>` (default `~/.local/state/rentguard`),
+  which `status` reads when given no directories. `--no-terminate` is allowed and
+  reported as `"protection": "record_only"`.
+- **Limits** come from `~/.config/rentguard/config.json` (or `$RENTGUARD_CONFIG`):
+
+      {"limits": {"default_budget_usd": 10, "default_max_minutes": 120,
+                  "max_budget_usd": 25, "max_minutes": 480,
+                  "total_budget_usd": 60, "max_rentals": 4},
+       "notify": "my-notifier", "sky": {"idle_minutes": 10}}
+
+  `start` refuses (exit `7`) without a budget and a time limit, above a per-rental
+  ceiling, past `max_rentals`, or when the running watches' budgets plus this one
+  exceed `total_budget_usd`. The total is committed budget, not measured spend.
+  Plain `watch` does not read this file.
+- **`--notify CMD`** (or `notify` in the config) runs a shell command with one JSON
+  event on stdin and `RENTGUARD_EVENT`, `RENTGUARD_DIR`, `RENTGUARD_EVENT_ID` in the
+  environment, for `idle_alert`, `limit_reached`, `unreachable`, `not_confirmed`,
+  `ended` and `attach_refused`. Each event has a stable id, is sent once, and its
+  result is recorded in `events.jsonl`. A slow or failing command never delays
+  termination; the final `ended` event is awaited for at most 30 s.
+- **`attach`** lists the account's instances (Lambda only) and starts a watch for
+  each active one without a running watcher, using the config defaults. It covers
+  SkyPilot clusters and anything rented by hand. `--dry-run` only lists. A rental it
+  cannot watch is printed as `UNWATCHED`, notified, and makes the command exit 1.
+- **SkyPilot admin policy.** Install rentguard into SkyPilot's Python and set
+  `admin_policy: rentguard.sky_policy.RentguardPolicy` in `~/.sky/config.yaml`.
+  Every `sky launch` then autodowns after `sky.idle_minutes` idle minutes (default
+  10) unless it already autodowns sooner. Launches are refused when every candidate
+  SkyPilot has priced costs more than `max_budget_usd` over `max_minutes`, when
+  `max_rentals` watches are running, or when the total would be exceeded. A policy
+  runs only at launch; a launch SkyPilot has not priced yet passes, and a cluster
+  counts toward the limits once it is watched.
 
 ## Spot idle GPUs while a job runs
 
@@ -239,6 +289,9 @@ new directory lock: do not start a second watcher against an existing process.
 ## Limits
 
 - Two providers: Lambda and Hyperbolic. rentguard watches and terminates; it does not rent.
+- `start`, `attach`, notifications and the SkyPilot policy are tested with local
+  fixtures, a real systemd user unit (start, time-limit stop, crash restart) and
+  SkyPilot 0.14.3 objects, not with live paid rentals or a live `sky launch`.
 - API latency, provider shutdown delays, unknown prices, and watcher downtime can
   exceed a requested budget. A termination request does not establish that billing stopped.
 - Restart/confirmation hardening is tested with local HTTP/socket providers and
@@ -264,6 +317,7 @@ new directory lock: do not start a second watcher against an existing process.
 ## Tests
 
     PYTHONPATH=src python3 -m unittest discover -s tests
+    PYTHONPATH=src:tests ~/.venvs/sky/bin/python -m unittest test_sky_policy   # needs SkyPilot
 
 The tests use real sockets and a local HTTP server standing in for the provider.
 `tests/fixtures/` holds kernel lines from a real failed rental (2026-11-22).

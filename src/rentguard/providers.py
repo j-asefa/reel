@@ -123,6 +123,21 @@ class Lambda:
             if exc.status == 404:
                 return RentalState(rental_id=rental_id, state="terminated")
             raise
+        return self._rental(r, rental_id)
+
+    def list(self) -> list[RentalState]:
+        """Every instance on the account (read-only)."""
+        body = self._call("/instances")
+        data = body.get("data")
+        if body.get("page_token"):
+            # Unverified pagination parameter: refuse rather than miss instances.
+            raise ProviderError("GET /instances returned more than one page; listing is incomplete")
+        if not isinstance(data, list):
+            raise ProviderError("GET /instances: unexpected response shape")
+        return [self._rental(r, r.get("id")) for r in data if isinstance(r, dict) and r.get("id")]
+
+    @staticmethod
+    def _rental(r: dict, rental_id: str) -> RentalState:
         itype = r.get("instance_type") or {}
         ip = r.get("ip")
         return RentalState(

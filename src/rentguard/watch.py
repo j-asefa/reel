@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import incident, status, summary
+from .notify import Notifier
 from .telemetry import GPUs
 from .probe import ProbeResult, probe
 from .providers import ProviderError, RentalState
@@ -61,6 +62,7 @@ class Config:
     streams: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_STREAMS))
     stream_argv: object = None
     follow: list[str] = field(default_factory=list)
+    notify: str | None = None  # shell command; not a safety option, may change on resume
 
     def policy(self) -> dict:
         names = ("interval", "grace", "boot_grace", "probe_timeout", "max_seconds", "budget_usd",
@@ -177,6 +179,7 @@ def _watch(provider, cfg: Config, log) -> int:
     job_streams = follow_streams(cfg.follow)
     commands = {**cfg.streams, **job_streams}
     probes, events = cfg.out / "probes.jsonl", cfg.out / "events.jsonl"
+    notifier = Notifier(cfg.notify, cfg.out, provider.name, cfg.rental_id, log)
     state = State(cfg.out, {"provider": provider.name, "rental": cfg.rental_id,
                             "api_base": getattr(provider, "api_base", None)}, cfg.policy())
     d = state.data
@@ -285,6 +288,10 @@ def _watch(provider, cfg: Config, log) -> int:
             log(f"IDLE ALERT {cfg.rental_id}: at {observed_at}, GPU {g['index']} was at {g['utilization']:g}% for "
                 f"{g['idle_seconds'] / 60:.1f} min{cost}; rental state {rental.state}. "
                 "Check job progress; this alert does not request termination.")
+            notifier.send("idle_alert", gpu=g["index"], idle_seconds=g["idle_seconds"],
+                          utilization=g["utilization"], attributed_idle_usd=share, observed_at=observed_at,
+                          message=f"GPU {g['index']} idle for {g['idle_seconds'] / 60:.1f} min; "
+                                  "check job progress (no termination requested)")
 
     def publish(phase="watching"):
         # Visibility must never disable the deadline/budget protection path.
@@ -440,6 +447,10 @@ def _watch(provider, cfg: Config, log) -> int:
                 delay = min(delay, max(0, cfg.boot_grace - state.elapsed()))
             time.sleep(delay)
 
+        if outcome in ("deadline", "budget", "idle"):
+            notifier.send("limit_reached", reason=REASONS[outcome], terminate=cfg.terminate,
+                          message=f"{REASONS[outcome]}; " + ("requesting termination" if cfg.terminate
+                                                              else "record only, rental left running"))
         if outcome in REASONS:
             code = CODES[outcome]
             if cfg.terminate or outcome == "external":
@@ -456,6 +467,9 @@ def _watch(provider, cfg: Config, log) -> int:
                 log(f"terminate {cfg.rental_id}: {result['result']} {result.get('detail', '')}".rstrip())
                 if result["result"] not in ("confirmed", "in_progress"):
                     code = EXIT_NOT_CONFIRMED
+                    notifier.send("not_confirmed", result=result["result"],
+                                  message="termination not confirmed; the rental may still be billing. "
+                                          "Check the provider console.")
                     log(f"WARNING: {cfg.rental_id} may still be running and billing. Check the provider's console. "
                         "Restarting this watch will check confirmation without resending the request.")
                 elif outcome == "external":
@@ -478,5 +492,10 @@ def _watch(provider, cfg: Config, log) -> int:
         if outcome == "unreachable":
             incident.write(cfg.out)
             log(f"incident written to {cfg.out / 'incident.md'}")
-        log(summary.write(cfg.out)["line"])
+            notifier.send("unreachable", incident=str(cfg.out / "incident.md"),
+                          message="rental stopped answering SSH; incident written")
+        line = summary.write(cfg.out)["line"]
+        log(line)
+        notifier.send("ended", outcome=outcome, exit_code=code, line=line, summary=str(cfg.out / "summary.md"))
+        notifier.drain()
     return code
