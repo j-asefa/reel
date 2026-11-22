@@ -1,0 +1,83 @@
+"""Long-lived evidence streams from the rented machine.
+
+Each stream is one ssh process running a command that never ends. Every line is
+written locally with the time it arrived, so the evidence survives the machine
+dying. When a stream ends, a marker line records when and with what exit code.
+"""
+from __future__ import annotations
+
+import subprocess
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+
+KERNEL = "dmesg -wT 2>&1 || journalctl -kf 2>&1"
+
+GPU = (
+    'while true; do '
+    'echo "sys load $(cut -d" " -f1-3 /proc/loadavg)'
+    ' | mem_avail_mb $(awk \'/MemAvailable/{print int($2/1024)}\' /proc/meminfo)'
+    ' | root $(df -h / | awk \'NR==2{print $3"/"$2}\')"; '
+    'nvidia-smi --query-gpu=index,utilization.gpu,memory.used,temperature.gpu,power.draw,'
+    'ecc.errors.uncorrected.volatile.total,retired_pages.pending '
+    '--format=csv,noheader,nounits 2>&1 | sed "s/^/gpu /"; '
+    'sleep 5; done'
+)
+
+DEFAULT_STREAMS = {"kernel": KERNEL, "gpu": GPU}
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def ssh_argv(host: str, port: int, user: str, key: str | None, remote_command: str) -> list[str]:
+    argv = ["ssh", "-p", str(port), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",
+            "-o", "StrictHostKeyChecking=accept-new"]
+    if key:
+        argv += ["-i", key]
+    return argv + [f"{user}@{host}", remote_command]
+
+
+class Stream:
+    """Runs ``argv`` and appends its output to ``path``, one timestamped line at a time."""
+
+    def __init__(self, name: str, argv: list[str], path: Path):
+        self.name, self.argv, self.path = name, argv, path
+        self.proc: subprocess.Popen | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self.proc = subprocess.Popen(self.argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
+        self._thread = threading.Thread(target=self._pump, name=f"stream-{self.name}", daemon=True)
+        self._thread.start()
+
+    def _pump(self) -> None:
+        assert self.proc and self.proc.stdout
+        with self.path.open("a", buffering=1) as out:
+            for line in self.proc.stdout:
+                out.write(f"{now()} {line.rstrip()}\n")
+            code = self.proc.wait()
+            self.proc.stdout.close()
+            out.write(f"{now()} == stream ended (exit {code})\n")
+
+    def stop(self) -> None:
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        if self._thread:
+            self._thread.join(timeout=5)
+
+
+def tail(path: Path, lines: int, skip_markers: bool = True) -> list[str]:
+    if not path.exists():
+        return []
+    rows = path.read_text(errors="replace").splitlines()
+    if skip_markers:
+        rows = [r for r in rows if "== stream ended" not in r]
+    return rows[-lines:]

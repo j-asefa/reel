@@ -1,0 +1,19 @@
+11:43:44 [Sun Nov 22 11:40:40 2026] nvidia 0000:24:00.0: [drm] Cannot find any crtc or sizes
+11:43:44 [Sun Nov 22 11:40:40 2026] [drm] [nvidia-drm] [GPU ID 0x00002500] Loading driver
+11:43:44 [Sun Nov 22 11:40:40 2026] [drm] Initialized nvidia-drm 0.0.0 20160202 for 0000:25:00.0 on minor 7
+11:43:44 [Sun Nov 22 11:40:40 2026] nvidia 0000:25:00.0: [drm] No compatible format found
+11:43:44 [Sun Nov 22 11:40:40 2026] nvidia 0000:25:00.0: [drm] Cannot find any crtc or sizes
+11:43:44 [Sun Nov 22 11:40:40 2026] fbcon: Taking over console
+11:43:44 [Sun Nov 22 11:40:41 2026] audit: type=1400 audit(1795347641.617:121): apparmor="STATUS" operation="profile_load" profile="unconfined" name="docker-default" pid=4240 comm="apparmor_parser"
+11:43:44 [Sun Nov 22 11:40:41 2026] Initializing XFRM netlink socket
+11:43:44 [Sun Nov 22 11:40:41 2026] bridge: filtering via arp/ip/ip6tables is no longer available by default. Update your scripts to load br_netfilter if you need this.
+11:49:20 [Sun Nov 22 11:49:20 2026] I/O error, dev vda, sector 4208768 op 0x1:(WRITE) flags 0x9800 phys_seg 1 prio class 2
+11:49:20 [Sun Nov 22 11:49:20 2026] Aborting journal on device vda1-8.
+11:49:20 [Sun Nov 22 11:49:20 2026] EXT4-fs error (device vda1): ext4_journal_check_start:84: comm rs:main Q:Reg: Detected aborted journal
+11:49:20 [Sun Nov 22 11:49:20 2026] I/O error, dev vda, sector 4196352 op 0x1:(WRITE) flags 0x9800 phys_seg 1 prio class 2
+11:49:20 [Sun Nov 22 11:49:20 2026] Buffer I/O error on dev vda1, logical block 262144, lost sync page write
+11:49:20 [Sun Nov 22 11:49:20 2026] JBD2: I/O error when updating journal superblock for vda1-8.
+11:49:20 [Sun Nov 22 11:49:20 2026] I/O error, dev vda, sector 2099200 op 0x1:(WRITE) flags 0x3800 phys_seg 1 prio class 2
+11:49:20 [Sun Nov 22 11:49:20 2026] Buffer I/O error on dev vda1, logical block 0, lost sync page write
+11:49:20 [Sun Nov 22 11:49:20 2026] EXT4-fs (vda1): I/O error while writing superblock
+11:49:20 [Sun Nov 22 11:49:20 2026] EXT4-fs (vda1): Remounting filesystem read-only
