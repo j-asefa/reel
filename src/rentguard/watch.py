@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import incident
+from . import incident, summary
 from .probe import probe
 from .providers import ProviderError
 from .streams import DEFAULT_STREAMS, Stream, now, ssh_argv
@@ -15,6 +15,12 @@ EXIT_ENDED = 0            # the rental ended without an outage being seen
 EXIT_UNREACHABLE = 2      # outage seen; rental terminated (or left alone with --no-terminate)
 EXIT_NOT_CONFIRMED = 3    # outage or deadline, and termination could not be confirmed
 EXIT_DEADLINE = 4         # deadline reached; rental terminated
+EXIT_BUDGET = 5           # dollar budget reached; rental terminated
+EXIT_IDLE = 6             # GPUs idle for the set time; rental terminated
+
+ENDED_STATES = ("terminated", "preempted")
+REASONS = {"unreachable": "ssh unreachable", "deadline": "time limit reached",
+           "budget": "budget reached", "idle": "GPUs idle"}
 
 
 @dataclass
@@ -26,6 +32,11 @@ class Config:
     boot_grace: float = 600.0       # the same, before the machine has answered for the first time
     probe_timeout: float = 8.0
     max_seconds: float | None = None
+    budget_usd: float | None = None         # terminate before the rental has cost this much
+    rate_usd_per_hour: float | None = None  # overrides the provider's price
+    idle_seconds: float | None = None       # terminate when every GPU has been idle this long
+    idle_util: float = 5.0                  # a GPU at or below this utilisation (%) counts as idle
+    gpu_stale_seconds: float = 30.0         # GPU readings older than this say nothing about idleness
     terminate: bool = True
     key: str | None = None
     streams: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_STREAMS))
@@ -65,6 +76,13 @@ def watch(provider, cfg: Config, log=print) -> int:
     cfg.out.mkdir(parents=True, exist_ok=True)
     probes, events = cfg.out / "probes.jsonl", cfg.out / "events.jsonl"
     rental = provider.state(cfg.rental_id)
+    rate = cfg.rate_usd_per_hour
+    if rate is None and rental.cost_per_hour_cents is not None:
+        rate = rental.cost_per_hour_cents / 100
+    if cfg.budget_usd is not None and rate is None:
+        raise ProviderError("--budget needs an hourly price, and the provider reports none; pass --rate")
+    if cfg.idle_seconds is not None and "gpu" not in cfg.streams:
+        raise ProviderError("--idle-minutes needs the GPU log stream; remove --no-streams")
     waited = time.monotonic()
     while not (rental.host and rental.port):     # still being provisioned
         if rental.terminated_at or rental.state.lower() == "terminated":
@@ -75,17 +93,31 @@ def watch(provider, cfg: Config, log=print) -> int:
         time.sleep(min(cfg.interval, 10))
         rental = provider.state(cfg.rental_id)
     _append(events, {"event": "started", "at": now(), "provider": provider.name, "rental": rental.as_dict(),
-                     "interval": cfg.interval, "grace": cfg.grace, "terminate": cfg.terminate})
+                     "interval": cfg.interval, "grace": cfg.grace, "terminate": cfg.terminate,
+                     "rate_usd_per_hour": rate, "budget_usd": cfg.budget_usd,
+                     "idle_seconds": cfg.idle_seconds, "idle_util": cfg.idle_util})
+    # Billing is counted from the provider's start time when it reports one, else from now.
+    billed_from = summary.parse_time(rental.started_at) or summary.utcnow()
     log(f"watching {rental.rental_id} at {rental.host}:{rental.port}; "
         f"{'terminates' if cfg.terminate else 'reports'} after {cfg.grace:.0f} s without an SSH greeting")
 
     streams = []
+    idle = {"busy_at": None, "reading_at": None}    # monotonic times of the last busy and last GPU reading
+
+    def on_gpu_line(line: str) -> None:
+        util = summary.gpu_util(line)
+        if util is None:
+            return
+        t = time.monotonic()
+        idle["reading_at"] = t
+        if util > cfg.idle_util or idle["busy_at"] is None:
+            idle["busy_at"] = t                      # the idle clock starts at the first reading
 
     def start_streams() -> None:
         for name, remote in cfg.streams.items():
             argv = cfg.stream_argv(name, remote) if cfg.stream_argv else ssh_argv(
                 rental.host, rental.port, rental.user or "root", cfg.key, remote)
-            stream = Stream(name, argv, cfg.out / f"{name}.log")
+            stream = Stream(name, argv, cfg.out / f"{name}.log", on_line=on_gpu_line if name == "gpu" else None)
             stream.start()
             streams.append(stream)
 
@@ -103,7 +135,7 @@ def watch(provider, cfg: Config, log=print) -> int:
                 current, provider_state = None, f"api_error: {exc}"
             _append(probes, {"at": now(), "probe": p.as_dict(), "provider_state": provider_state})
 
-            if current and (current.terminated_at or current.state.lower() == "terminated"):
+            if current and (current.terminated_at or current.state.lower() in ENDED_STATES):
                 outcome = "rental_ended"
                 break
             if p.ok:
@@ -122,13 +154,24 @@ def watch(provider, cfg: Config, log=print) -> int:
             if cfg.max_seconds is not None and time.monotonic() - started >= cfg.max_seconds:
                 outcome, code = "deadline", EXIT_DEADLINE
                 break
+            if cfg.budget_usd is not None:
+                # Stop one probe early, so the bill cannot pass the budget while we sleep.
+                ahead = (summary.utcnow() - billed_from).total_seconds() + cfg.interval + cfg.probe_timeout
+                if rate * ahead / 3600 >= cfg.budget_usd:
+                    outcome, code = "budget", EXIT_BUDGET
+                    break
+            if cfg.idle_seconds is not None and idle["busy_at"] is not None:
+                t = time.monotonic()
+                fresh = t - idle["reading_at"] <= cfg.gpu_stale_seconds        # no readings is not "idle"
+                if fresh and t - idle["busy_at"] >= cfg.idle_seconds:
+                    outcome, code = "idle", EXIT_IDLE
+                    break
             time.sleep(cfg.interval)
     except KeyboardInterrupt:
         outcome = "stopped_by_user"         # the user's choice; the rental is left running
     finally:
-        if outcome in ("unreachable", "deadline") and cfg.terminate:
-            reason = "ssh unreachable" if outcome == "unreachable" else "time limit reached"
-            t = _terminate(provider, cfg.rental_id, f"rentguard: {reason}")
+        if outcome in REASONS and cfg.terminate:
+            t = _terminate(provider, cfg.rental_id, f"rentguard: {REASONS[outcome]}")
             _append(events, t)
             log(f"{now()} terminate {cfg.rental_id}: {t['result']}")
             if t["result"] != "confirmed":
@@ -140,4 +183,5 @@ def watch(provider, cfg: Config, log=print) -> int:
         if outcome == "unreachable":
             incident.write(cfg.out)
             log(f"incident written to {cfg.out / 'incident.md'}")
+        log(summary.write(cfg.out)["line"])
     return code

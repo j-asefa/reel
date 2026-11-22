@@ -3,6 +3,7 @@
     rentguard watch --rental ID [--key ~/.ssh/id] [--grace 150] [--max-minutes 75] [--out DIR]
     rentguard probe HOST PORT
     rentguard report DIR
+    rentguard stats DIR [DIR ...]
 """
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import incident
+from . import incident, summary
 from .probe import probe
 from .providers import PROVIDERS, ProviderError
 from .watch import Config, watch
@@ -34,6 +35,14 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--boot-grace", type=float, default=600.0,
                    help="the same limit before the machine has answered for the first time (default 600)")
     w.add_argument("--max-minutes", type=float, help="terminate the rental after this long, whatever happens")
+    w.add_argument("--budget", type=float, metavar="USD",
+                   help="terminate before the rental has cost this much")
+    w.add_argument("--rate", type=float, metavar="USD_PER_HOUR",
+                   help="hourly price, when the provider reports none or you know better")
+    w.add_argument("--idle-minutes", type=float,
+                   help="terminate when every GPU has been idle this long (off by default)")
+    w.add_argument("--idle-util", type=float, default=5.0,
+                   help="GPU utilisation (%%) at or below which a GPU counts as idle (default 5)")
     w.add_argument("--no-terminate", action="store_true", help="record and report only; never terminate")
     w.add_argument("--no-streams", action="store_true", help="do not open ssh streams for kernel and GPU logs")
 
@@ -42,8 +51,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("port", type=int)
     p.add_argument("--timeout", type=float, default=8.0)
 
-    r = sub.add_parser("report", help="rebuild incident.json and incident.md from a watch directory")
+    r = sub.add_parser("report", help="rebuild the summary (and incident, after an outage) from a watch directory")
     r.add_argument("dir")
+
+    st = sub.add_parser("stats", help="effective price and reliability across finished watch directories")
+    st.add_argument("dirs", nargs="+", help="watch directories, or folders containing them")
 
     a = ap.parse_args(argv)
     if a.cmd == "probe":
@@ -51,8 +63,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res.as_dict()))
         return 0 if res.ok else 1
     if a.cmd == "report":
-        rec = incident.write(Path(a.dir))
-        print(incident.render(rec), end="")
+        rec = summary.write(Path(a.dir))
+        print(rec["line"])
+        if rec["outcome"] == "unreachable":
+            print(incident.render(incident.write(Path(a.dir))), end="")
+        return 0
+    if a.cmd == "stats":
+        print(summary.render_stats(summary.stats([Path(d) for d in a.dirs])), end="")
         return 0
     try:
         kwargs = {"env_file": a.env_file}
@@ -61,7 +78,9 @@ def main(argv: list[str] | None = None) -> int:
         provider = PROVIDERS[a.provider](**kwargs)
         cfg = Config(rental_id=a.rental, out=Path(a.out or f"rentguard-{a.rental}"), interval=a.interval,
                      grace=a.grace, boot_grace=a.boot_grace, key=a.key, terminate=not a.no_terminate,
-                     max_seconds=a.max_minutes * 60 if a.max_minutes else None)
+                     max_seconds=a.max_minutes * 60 if a.max_minutes else None,
+                     budget_usd=a.budget, rate_usd_per_hour=a.rate, idle_util=a.idle_util,
+                     idle_seconds=a.idle_minutes * 60 if a.idle_minutes else None)
         if a.no_streams:
             cfg.streams = {}
         return watch(provider, cfg)

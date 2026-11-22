@@ -44,8 +44,8 @@ def ssh_argv(host: str, port: int, user: str, key: str | None, remote_command: s
 class Stream:
     """Runs ``argv`` and appends its output to ``path``, one timestamped line at a time."""
 
-    def __init__(self, name: str, argv: list[str], path: Path):
-        self.name, self.argv, self.path = name, argv, path
+    def __init__(self, name: str, argv: list[str], path: Path, on_line=None):
+        self.name, self.argv, self.path, self.on_line = name, argv, path, on_line
         self.proc: subprocess.Popen | None = None
         self._thread: threading.Thread | None = None
 
@@ -60,6 +60,8 @@ class Stream:
         with self.path.open("a", buffering=1) as out:
             for line in self.proc.stdout:
                 out.write(f"{now()} {line.rstrip()}\n")
+                if self.on_line:
+                    self.on_line(line.rstrip())
             code = self.proc.wait()
             self.proc.stdout.close()
             out.write(f"{now()} == stream ended (exit {code})\n")

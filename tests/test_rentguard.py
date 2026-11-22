@@ -8,10 +8,12 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from rentguard import incident
+from rentguard import incident, summary
+from rentguard.cli import main as cli_main
 from rentguard.probe import probe
 from rentguard.providers import Hyperbolic, Lambda, ProviderError
-from rentguard.watch import EXIT_DEADLINE, EXIT_ENDED, EXIT_NOT_CONFIRMED, EXIT_UNREACHABLE, Config, watch
+from rentguard.watch import (EXIT_BUDGET, EXIT_DEADLINE, EXIT_ENDED, EXIT_IDLE, EXIT_NOT_CONFIRMED,
+                             EXIT_UNREACHABLE, Config, watch)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -59,7 +61,8 @@ class FakeMachine:
 class FakeProvider:
     """An HTTP server speaking the two Hyperbolic endpoints rentguard uses."""
 
-    def __init__(self, machine_port, terminate_works=True, state="active", endpoint=True):
+    def __init__(self, machine_port, terminate_works=True, state="active", endpoint=True,
+                 started_at="2026-11-22T11:21:51.684Z"):
         outer = self
         endpoints = [{"host": "127.0.0.1", "port": machine_port, "user": "root"}] if endpoint else []
         self.state, self.terminated_at = state, None
@@ -84,7 +87,7 @@ class FakeProvider:
                 self._send(200, {"state": outer.state, "rental": {
                     "rentalId": "R1", "name": "test-instance", "gpuType": "rtx-6000-pro", "gpuCount": 8,
                     "region": "us-east-4", "sshEndpoints": endpoints,
-                    "currentTerm": {"costPerHour": 1992}, "startedAt": "2026-11-22T11:21:51.684Z",
+                    "currentTerm": {"costPerHour": 1992}, "startedAt": started_at,
                     "terminatedAt": outer.terminated_at}})
 
             def do_POST(self):
@@ -269,6 +272,188 @@ class WatchTest(unittest.TestCase):
         cfg = self.cfg(streams={"kernel": "x"}, stream_argv=lambda n, r: [sys.executable, "-c", "print('hi')"])
         watch(p.client, cfg, log=self.logs.append)
         self.assertFalse((self.out / "kernel.log").exists())
+
+
+def gpu_script(util, seconds=30):
+    """A stand-in for the GPU stream: one reading for two GPUs every 0.05 s."""
+    return [sys.executable, "-u", "-c",
+            "import time\nend=time.time()+%r\nwhile time.time()<end:\n"
+            " print('sys load 0.1 0.1 0.1 | mem_avail_mb 1000 | root 1G/48G')\n"
+            " print('gpu 0, %s, 10, 40, 60.0, 0, 0')\n print('gpu 1, 0, 10, 40, 60.0, 0, 0')\n"
+            " time.sleep(0.05)" % (seconds, util)]
+
+
+class LimitsTest(unittest.TestCase):
+    def setUp(self):
+        self.machine = FakeMachine("ok")
+        self.addCleanup(self.machine.close)
+        self.out = Path(tempfile.mkdtemp())
+        self.logs = []
+
+    def provider(self, **kw):
+        p = FakeProvider(self.machine.port, started_at=None, **kw)
+        self.addCleanup(p.close)
+        return p
+
+    def cfg(self, **kw):
+        base = dict(rental_id="R1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=0.2, streams={})
+        return Config(**(base | kw))
+
+    def test_budget_terminates_before_the_money_is_spent(self):
+        p = self.provider()
+        code = watch(p.client, self.cfg(budget_usd=2.0, rate_usd_per_hour=3600.0), log=self.logs.append)  # $1 a second
+        self.assertEqual(code, EXIT_BUDGET)
+        self.assertEqual(len(p.terminate_calls), 1)
+        self.assertIn("budget", p.terminate_calls[0]["reason"])
+        rec = json.loads((self.out / "summary.json").read_text())
+        self.assertEqual(rec["outcome"], "budget")
+        self.assertLessEqual(rec["usd"]["total"], 2.0)
+        self.assertGreater(rec["usd"]["total"], 0.5)
+
+    def test_budget_uses_the_providers_price_when_no_rate_is_given(self):
+        p = self.provider()                               # $19.92/h from the provider
+        code = watch(p.client, self.cfg(budget_usd=0.0001), log=self.logs.append)
+        self.assertEqual(code, EXIT_BUDGET)
+
+    def test_budget_without_any_price_is_refused(self):
+        fake = FakeLambda(self.machine.port)
+        self.addCleanup(fake.close)
+        real = fake.client.state
+        fake.client.state = lambda rid: type(real(rid))(**(real(rid).as_dict() | {"cost_per_hour_cents": None}))
+        with self.assertRaises(ProviderError):
+            watch(fake.client, self.cfg(rental_id="i-1", budget_usd=5.0), log=self.logs.append)
+        self.assertEqual(fake.terminate_calls, [])
+
+    def test_idle_gpus_terminate(self):
+        p = self.provider()
+        cfg = self.cfg(idle_seconds=0.4, streams={"gpu": "x"}, stream_argv=lambda n, r: gpu_script(0))
+        code = watch(p.client, cfg, log=self.logs.append)
+        self.assertEqual(code, EXIT_IDLE)
+        self.assertEqual(len(p.terminate_calls), 1)
+        self.assertIn("idle", p.terminate_calls[0]["reason"])
+
+    def test_one_busy_gpu_is_not_idle(self):
+        p = self.provider()
+        cfg = self.cfg(idle_seconds=0.3, max_seconds=1.0, terminate=False,
+                       streams={"gpu": "x"}, stream_argv=lambda n, r: gpu_script(87))
+        self.assertEqual(watch(p.client, cfg, log=self.logs.append), EXIT_DEADLINE)
+
+    def test_no_gpu_readings_is_not_idle(self):
+        p = self.provider()
+        cfg = self.cfg(idle_seconds=0.3, max_seconds=1.0, terminate=False, streams={"gpu": "x"},
+                       stream_argv=lambda n, r: [sys.executable, "-c", "print('gpu bash: nvidia-smi: command not found')"])
+        self.assertEqual(watch(p.client, cfg, log=self.logs.append), EXIT_DEADLINE)
+
+    def test_readings_that_stop_are_not_idle(self):
+        p = self.provider()
+        cfg = self.cfg(idle_seconds=0.6, max_seconds=1.5, terminate=False, gpu_stale_seconds=0.2,
+                       streams={"gpu": "x"}, stream_argv=lambda n, r: gpu_script(0, seconds=0.2))
+        self.assertEqual(watch(p.client, cfg, log=self.logs.append), EXIT_DEADLINE)
+
+    def test_idle_needs_the_gpu_stream(self):
+        p = self.provider()
+        with self.assertRaises(ProviderError):
+            watch(p.client, self.cfg(idle_seconds=60), log=self.logs.append)
+
+    def test_preempted_rental_ends_quietly(self):
+        p = self.provider(state="preempted")
+        self.assertEqual(watch(p.client, self.cfg(), log=self.logs.append), EXIT_ENDED)
+        self.assertEqual(p.terminate_calls, [])
+
+    def test_every_run_gets_a_summary_line(self):
+        p = self.provider()
+        watch(p.client, self.cfg(max_seconds=0.2), log=self.logs.append)
+        self.assertTrue(str(self.logs[-1]).startswith("rentguard: hyperbolic R1 rtx-6000-pro ran"))
+        self.assertTrue((self.out / "summary.md").exists())
+
+
+def write_run(out, provider="lambda", gpu_type="gpu_2x_a6000", gpus=2, rate=2.4, outcome="rental_ended",
+              bad_probes=(), kernel=""):
+    """A finished watch directory with fixed times: 60 min total, first greeting after 3 min."""
+    out.mkdir(parents=True, exist_ok=True)
+    t = lambda m, sec=0: f"2026-11-22T{13 + m // 60:02d}:{m % 60:02d}:{sec:02d}Z"
+    rental = {"rental_id": out.name, "name": "run", "gpu_type": gpu_type, "gpu_count": gpus, "region": "us-south-2",
+              "host": "10.0.0.1", "port": 22, "cost_per_hour_cents": None, "started_at": None}
+    events = [{"event": "started", "at": t(0), "provider": provider, "rental": rental, "rate_usd_per_hour": rate,
+               "idle_util": 5.0}, {"event": "first_greeting", "at": t(3)}, {"event": "ended", "at": t(60), "outcome": outcome}]
+    (out / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+    probes = [{"at": t(m), "probe": {"kind": "no_greeting" if (m < 3 or m in bad_probes) else "ok", "detail": "", "seconds": 0},
+               "provider_state": "active"} for m in range(1, 60)]
+    (out / "probes.jsonl").write_text("".join(json.dumps(x) + "\n" for x in probes))
+    gpu = []
+    for i in range(0, 20 * 6 + 1):                       # readings every 10 s from minute 3 to 23
+        stamp = t(3 + i // 6, (i % 6) * 10)
+        util = 0 if i >= 12 * 6 else 90                  # busy 12 min, then idle 8 min
+        gpu += [f"{stamp} sys load 1 1 1 | mem_avail_mb 9 | root 1G/9G", f"{stamp} gpu 0, {util}, 1, 1, 1, 0, 0",
+                f"{stamp} gpu 1, 0, 1, 1, 1, 0, 0"]
+    (out / "gpu.log").write_text("\n".join(gpu) + "\n")
+    (out / "kernel.log").write_text(kernel)
+
+
+class SummaryTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+
+    def test_gpu_reading_parser(self):
+        self.assertEqual(summary.gpu_util("gpu 3, 87, 1024, 55, 120.5, 0, 0"), 87.0)
+        self.assertIsNone(summary.gpu_util("gpu bash: nvidia-smi: command not found"))
+        self.assertIsNone(summary.gpu_util("sys load 0.1 0.1 0.1"))
+        self.assertIsNone(summary.gpu_util("gpu 0, [N/A], 1"))
+
+    def test_phases_and_money(self):
+        write_run(self.root / "i-1", bad_probes=(40, 41))
+        rec = summary.write(self.root / "i-1")
+        self.assertEqual(rec["seconds"], {"total": 3600, "boot": 180, "unreachable": 120, "usable": 3300,
+                                          "gpu_observed": 1200, "gpu_idle": 480})
+        self.assertEqual(rec["usd"], {"total": 2.4, "boot": 0.12, "unreachable": 0.08, "gpu_idle": 0.32})
+        self.assertEqual(rec["counted_from"], "watch start")
+        self.assertEqual(rec["line"], "rentguard: lambda i-1 gpu_2x_a6000 ran 60 min, about $2.40; boot 3 min ($0.12); "
+                                      "unreachable 2 min ($0.08); GPUs idle 8 min ($0.32); no faults in the kernel log; "
+                                      "ended: rental_ended")
+        self.assertIn("| Every GPU idle | 8 min | $0.32 |", (self.root / "i-1" / "summary.md").read_text())
+
+    def test_faults_appear_in_the_summary(self):
+        kernel = "".join("2026-11-22T13:30:00Z " + line + "\n"
+                         for line in (FIXTURES / "hyperbolic-vda-kernel-tail.log").read_text().splitlines())
+        write_run(self.root / "i-2", kernel=kernel)
+        self.assertIn("filesystem remounted read-only", summary.write(self.root / "i-2")["line"])
+
+    def test_machine_that_never_answered_is_all_boot(self):
+        out = self.root / "i-3"
+        write_run(out)
+        events = [json.loads(x) for x in (out / "events.jsonl").read_text().splitlines() if "first_greeting" not in x]
+        (out / "events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+        rec = summary.write(out)
+        self.assertEqual((rec["seconds"]["boot"], rec["seconds"]["usable"], rec["seconds"]["unreachable"]), (3600, 0, 0))
+
+    def test_stats_effective_price(self):
+        write_run(self.root / "a", bad_probes=(40, 41))                  # usable 3300 of 3600
+        write_run(self.root / "b", outcome="unreachable", bad_probes=tuple(range(30, 60)))
+        write_run(self.root / "c", provider="hyperbolic", gpu_type="h200", gpus=1, rate=3.0)
+        for d in "abc":
+            summary.write(self.root / d)
+        rows = summary.stats([self.root])
+        lam = next(r for r in rows if r["provider"] == "lambda")
+        self.assertEqual((lam["runs"], lam["runs_with_outage"], lam["hours"], lam["median_boot_seconds"]), (2, 1, 2.0, 180))
+        usable = (3300 + (3600 - 180 - 1860)) / 7200
+        self.assertAlmostEqual(lam["usable_share"], round(usable, 3))
+        self.assertEqual(lam["list_usd_per_gpu_hour"], 1.2)
+        self.assertEqual(lam["effective_usd_per_usable_gpu_hour"], round(1.2 / usable, 2))
+        self.assertEqual(lam["gpu_idle_share"], 0.4)
+        table = summary.render_stats(rows)
+        self.assertIn("| lambda | gpu_2x_a6000 x2 | us-south-2 | 2 | 2.0 | 1 |", table)
+        self.assertIn("| hyperbolic | h200 x1 |", table)
+
+    def test_cli_report_and_stats(self):
+        import contextlib
+        import io
+        write_run(self.root / "a")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(cli_main(["report", str(self.root / "a")]), 0)
+            self.assertEqual(cli_main(["stats", str(self.root)]), 0)
+        self.assertIn("rentguard: lambda a gpu_2x_a6000 ran 60 min", buf.getvalue())
+        self.assertIn("Effective $/usable GPU-h", buf.getvalue())
 
 
 class FakeLambda:
