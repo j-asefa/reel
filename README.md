@@ -586,6 +586,8 @@ This comes from one seed and 6 probe prompts.
 
 ## Run format
 
+For the planted-fault SkyPilot experiment, see [completion and fleet monitoring](scripts/planted_fault/README.md).
+
 The format is documented in [`docs/FORMAT.md`](docs/FORMAT.md). It is versioned JSON (`circuitreel.run` v2; v1 records are upgraded automatically) that another trainer can emit and another dashboard can read. Missing observations are `null`, which is distinct from a measured `0.0`. Shapes and identifiers are validated on export.
 
 ## Tests
