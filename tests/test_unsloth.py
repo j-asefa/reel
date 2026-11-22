@@ -430,3 +430,57 @@ def test_snapshot_writer_default_schedule_matches_the_recorder_default(tmp_path)
         warnings.simplefilter("ignore")
         rec = ad.recorder(PROMPTS, TARGETS, total_steps=45, cost_budget=None)
     assert took == [s for s in range(1, 46) if s % rec.every == 0 or s in rec.extra_steps] == [5, 10, 15, 20, 25, 30, 35, 40, 45]
+
+
+# ---------------------------------------------------------------- MLP taps
+class MLPBlock(Block):
+    def __init__(self, layer):
+        super().__init__(layer)
+        self.mlp = nn.Sequential(nn.Linear(D, 2 * D), nn.GELU(), nn.Linear(2 * D, D))
+        self.inference_path = False
+
+    def forward(self, x):
+        x = x + self.self_attn(x)
+        if self.inference_path:                       # like fast_swiglu_inference(self.mlp, x): no module call
+            return (x + self.mlp[2](self.mlp[1](self.mlp[0](x))),)
+        return (x + self.mlp(x),)
+
+
+class MLPModel(ReadoutModel):
+    def __init__(self):
+        super().__init__()
+        torch.manual_seed(0)
+        self.blocks = nn.ModuleList(MLPBlock(i) for i in range(L))
+
+
+def test_mlp_taps_match_a_hook_reference_and_guard_the_inference_path():
+    model = MLPModel().eval()
+    before = model(ids()).logits
+    ad = attach(model, mlp=True)
+    assert torch.equal(model(ids()).logits, before) and sorted(ad.mlp_taps) == [0, 1]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        rec = ad.recorder(PROMPTS, TARGETS, total_steps=4, probes=2, cost_budget=None, ablations=("zero",), direct=None)
+    run = rec.to_dict()
+    validate_run(run)
+    for pi, (p, t) in enumerate(zip(PROMPTS, TARGETS)):
+        for l in range(L):
+            h = model.blocks[l].mlp.register_forward_hook(lambda mod, a, out: torch.zeros_like(out))
+            with torch.no_grad():
+                logits = model(torch.tensor([p])).logits[0, -1]
+            h.remove()
+            got = next(o for o in run["observations"] if o["step"] == 0 and o["prompt"] == f"p{pi}")["effects"][f"zero/mlp_L{l}"]
+            assert got["logprob"] == pytest.approx(float(torch.log_softmax(logits, -1)[t]), rel=1e-5, abs=2e-5)
+    # a multi-token probe set switches direct attribution off instead of failing
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        rec2 = ad.recorder([[1, 2, 3, 1]], [[2, 3]], total_steps=4, probes=2, cost_budget=None, ablations=("zero",))
+    assert "direct" not in rec2.to_dict()["probe"] and rec2.to_dict()["prompts"][0]["target_ids"] == [2, 3]
+    # a forward that skips the MLP module is refused
+    model.blocks[1].inference_path = True
+    with pytest.raises(GuardError, match="MLP tap calls"):
+        rec.probe(2)
+    model.blocks[1].inference_path = False
+    ad.detach()
+    assert not any(hasattr(m, "circuitreel_mlp_tap") for m in model.modules())
+    assert torch.equal(model(ids()).logits, before)

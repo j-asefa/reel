@@ -54,7 +54,7 @@ any that do not.
 """
 from __future__ import annotations
 
-from ..tap import AttentionTap
+from ..tap import AttentionTap, MLPTap
 
 
 class GuardError(RuntimeError):
@@ -77,8 +77,9 @@ def _shape(module):
 
 
 class Adapter:
-    def __init__(self, model):
+    def __init__(self, model, mlp: bool = False):
         self.model = model
+        self.mlp_taps, self.mlp_calls, self._mlp_handles = {}, {}, []
         self.modules = _attention_modules(model)
         if not self.modules:
             raise GuardError("no attention module has an apply_o attribute: attach after "
@@ -98,6 +99,33 @@ class Adapter:
             self.wrapped[l] = getattr(inner, "__name__", repr(inner))
             self._wrappers[l] = self._make(l, inner, n_heads, head_dim)
             m.apply_o = self._wrappers[l]
+        if mlp:
+            self._attach_mlp()
+
+    def _attach_mlp(self):
+        """An MLPTap on each decoder layer's MLP output. Unsloth's training forward calls
+        ``self.mlp(hidden_states)`` as a module (its fused LoRA kernel is installed as that
+        module's forward), so a forward hook sees and can replace the output. Its inference
+        paths call ``fast_swiglu_inference(self.mlp, ...)`` instead and skip the hook; the
+        call count checked in ``forward_fn`` catches a probe that went that way."""
+        names = {id(mod): name for name, mod in self.model.named_modules()}
+        for m in self.modules:
+            name = names[id(m)]
+            layer = self.model.get_submodule(name.rsplit(".", 1)[0]) if "." in name else self.model
+            mlp = getattr(layer, "mlp", None)
+            if mlp is None:
+                raise GuardError(f"layer {m.layer_idx}: the decoder layer has no .mlp module to tap")
+            l = m.layer_idx
+            tap = self.mlp_taps[l] = mlp.circuitreel_mlp_tap = MLPTap(l)
+            self.mlp_calls[l] = 0
+
+            def hook(mod, args, out, tap=tap, l=l):
+                if tap._probe is None:
+                    return None
+                self.mlp_calls[l] += 1
+                return tap(out)
+
+            self._mlp_handles.append((mlp, mlp.register_forward_hook(hook)))
 
     def _make(self, layer, inner, H, Dh):
         tap, calls = self.taps[layer], self.calls
@@ -128,6 +156,8 @@ class Adapter:
         self.check_installed()
         for l in self.calls:
             self.calls[l] = 0
+        for l in self.mlp_calls:
+            self.mlp_calls[l] = 0
         armed = all(t._probe is not None for t in self.taps.values())
         out = model(input_ids=ids, use_cache=False)
         if armed:
@@ -136,6 +166,11 @@ class Adapter:
                 raise GuardError(f"apply_o calls per layer during a probe forward were {bad}, "
                                  "expected 1 each: the forward bypassed apply_o (an inference "
                                  "path?) or ran a layer twice")
+        if self.mlp_taps and all(t._probe is not None for t in self.mlp_taps.values()):
+            bad = {l: c for l, c in self.mlp_calls.items() if c != 1}
+            if bad:
+                raise GuardError(f"MLP tap calls per layer during a probe forward were {bad}, expected 1 each: "
+                                 "the forward bypassed the MLP module (an inference path?) or ran a layer twice")
         logits = getattr(out, "logits", out)
         if logits is None:
             raise GuardError("the model returned no logits (Unsloth can skip them in training; "
@@ -185,6 +220,9 @@ class Adapter:
         opts = dict(taps=self.taps, forward_fn=self.forward_fn, capture_attention=False,
                     ablation_batch=64, focus_k=32, layer_windows=(3,))
         opts.update(kw)
+        multi = lambda t: not isinstance(t, int) and not (hasattr(t, "dim") and t.dim() == 0) and len(t) > 1
+        if direct == "auto" and (any(multi(t) for t in targets) or any(f is not None and multi(f) for f in (kw.get("foils") or []))):
+            direct = None                                  # direct attribution reads one answer position
         if direct == "auto":
             try:
                 return Recorder(self.model, prompts, targets, total_steps=total_steps, direct=self.direct(), **opts)
@@ -230,6 +268,11 @@ class Adapter:
         return rec
 
     def detach(self):
+        for mlp, handle in self._mlp_handles:
+            handle.remove()
+            if hasattr(mlp, "circuitreel_mlp_tap"):
+                del mlp.circuitreel_mlp_tap
+        self._mlp_handles, self.mlp_taps, self.mlp_calls = [], {}, {}
         for m in self.modules:
             if m.__dict__.get("apply_o") is self._wrappers[m.layer_idx]:
                 m.apply_o = self._wrappers[m.layer_idx].circuitreel_inner
@@ -241,9 +284,12 @@ class Adapter:
         self.detach()
 
 
-def attach(model) -> Adapter:
-    """Wrap every layer's current ``apply_o``. Call after ``get_peft_model``."""
-    return Adapter(model)
+def attach(model, mlp: bool = False) -> Adapter:
+    """Wrap every layer's current ``apply_o``. Call after ``get_peft_model``. ``mlp=True`` also
+    taps each layer's MLP output, so the Recorder intervenes on every layer's MLP as one
+    component (``mlp_L<layer>``); with ``base_context`` that shows what a fine-tune changed
+    in each MLP."""
+    return Adapter(model, mlp=mlp)
 
 
 def snapshot_writer(model, spool, total_steps: int, **kw):
