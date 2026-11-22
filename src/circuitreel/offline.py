@@ -178,6 +178,8 @@ def _build_peft(recipe: dict, spool: Path, device: str):
 
 
 def _build_unsloth(recipe: dict, spool: Path, device: str):
+    import os
+    os.environ.setdefault("UNSLOTH_RETURN_LOGITS", "1")   # a probe forward needs logits
     import unsloth  # noqa: F401  (must be imported before transformers is used)
     from peft import PeftConfig
     from unsloth import FastLanguageModel
