@@ -32,8 +32,8 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--interval", type=float, default=20.0, help="seconds between probes (default 20)")
     w.add_argument("--grace", type=float, default=150.0,
                    help="seconds without an SSH greeting before terminating (default 150)")
-    w.add_argument("--boot-grace", type=float, default=600.0,
-                   help="the same limit before the machine has answered for the first time (default 600)")
+    w.add_argument("--boot-grace", type=float, default=1800.0,
+                   help="the same limit before the machine has answered for the first time (default 1800)")
     w.add_argument("--max-minutes", type=float, help="terminate the rental after this long, whatever happens")
     w.add_argument("--budget", type=float, metavar="USD",
                    help="terminate before the rental has cost this much")

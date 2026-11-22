@@ -56,7 +56,7 @@ agent that started the job.
 | Option | Meaning |
 | --- | --- |
 | `--grace 150` | seconds without an SSH greeting before terminating |
-| `--boot-grace 600` | the same limit before the machine has answered for the first time |
+| `--boot-grace 1800` | the same limit before the machine has answered for the first time. Boots of over 10 minutes have been seen on Lambda |
 | `--interval 20` | seconds between probes |
 | `--max-minutes N` | terminate after this long, whatever happens |
 | `--budget USD` | terminate before the rental has cost this much (stops one probe early) |
@@ -89,9 +89,12 @@ Other commands:
   upper bound, and it is computed from the hourly rate. The invoice is authoritative.
 - Idle time comes from `nvidia-smi` readings over SSH. No readings is treated as
   unknown, never as idle.
-- Proven on a real machine so far (Lambda, 2026-11-22): the boot wait, both log
-  streams and the summary figures. Not yet: `--follow`, a real outage ending in
-  termination, and the budget stop.
+- Proven on real Lambda machines (2026-11-22): the boot wait, the kernel, GPU and
+  `--follow` streams (including a pattern picking up a late file), the summary,
+  the budget stop, and an outage ending in confirmed termination with an
+  incident. The outage was made by dropping SSH traffic, so it proves "no TCP
+  answer", not a port that accepts and then closes. Hyperbolic's terminate call
+  has not been run by rentguard for real.
 - `stats` covers only runs recorded on this machine; a handful of runs says little
   about a provider.
 - The log streams need the machine's SSH to work; they record up to the failure,

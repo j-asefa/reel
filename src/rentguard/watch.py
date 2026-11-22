@@ -30,7 +30,9 @@ class Config:
     out: Path
     interval: float = 20.0          # seconds between probes
     grace: float = 150.0            # seconds unreachable before terminating
-    boot_grace: float = 600.0       # the same, before the machine has answered for the first time
+    # The same, before the machine has answered for the first time. Lambda took over 10 minutes to boot
+    # on 2026-11-22, and a 600 s default terminated four machines that were still starting.
+    boot_grace: float = 1800.0
     probe_timeout: float = 8.0
     max_seconds: float | None = None
     budget_usd: float | None = None         # terminate before the rental has cost this much
@@ -74,7 +76,11 @@ def _terminate(provider, rental_id: str, reason: str, attempts: int = 3) -> dict
             "result": f"NOT CONFIRMED ({error or 'provider still reports the rental as running'})"}
 
 
-def watch(provider, cfg: Config, log=print) -> int:
+def _say(message) -> None:
+    print(message, flush=True)       # the log is usually a file someone is tailing
+
+
+def watch(provider, cfg: Config, log=_say) -> int:
     cfg.out.mkdir(parents=True, exist_ok=True)
     job_streams = follow_streams(cfg.follow)
     cfg.streams = {**cfg.streams, **job_streams}
@@ -104,7 +110,8 @@ def watch(provider, cfg: Config, log=print) -> int:
     # Billing is counted from the provider's start time when it reports one, else from now.
     billed_from = summary.parse_time(rental.started_at) or summary.utcnow()
     log(f"watching {rental.rental_id} at {rental.host}:{rental.port}; "
-        f"{'terminates' if cfg.terminate else 'reports'} after {cfg.grace:.0f} s without an SSH greeting")
+        f"{'terminates' if cfg.terminate else 'reports'} after {cfg.grace:.0f} s without an SSH greeting "
+        f"({cfg.boot_grace:.0f} s while it has not yet answered)")
 
     streams = []
     idle = {"busy_at": None, "reading_at": None}    # monotonic times of the last busy and last GPU reading
