@@ -43,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="terminate when every GPU has been idle this long (off by default)")
     w.add_argument("--idle-util", type=float, default=5.0,
                    help="GPU utilisation (%%) at or below which a GPU counts as idle (default 5)")
+    w.add_argument("--follow", action="append", default=[], metavar="REMOTE_PATH",
+                   help="a log file on the machine to record alongside the kernel and GPU logs (repeatable)")
     w.add_argument("--no-terminate", action="store_true", help="record and report only; never terminate")
     w.add_argument("--no-streams", action="store_true", help="do not open ssh streams for kernel and GPU logs")
 
@@ -83,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
                      idle_seconds=a.idle_minutes * 60 if a.idle_minutes else None)
         if a.no_streams:
             cfg.streams = {}
+        cfg.follow = a.follow
         return watch(provider, cfg)
     except ProviderError as exc:
         print(f"rentguard: {exc}", file=sys.stderr)

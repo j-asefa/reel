@@ -9,14 +9,24 @@ authoritative.
 from __future__ import annotations
 
 import json
+import re
 import statistics
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .incident import find_signatures
-from .streams import tail
+from .incident import SIGNATURES
 
 MAX_SAMPLE_GAP = 30.0     # seconds one GPU reading may stand for
+NEAR_FULL = 0.97          # a GPU whose memory reached this share of the card is reported as full
+
+# Lines in a job's own log that say why it stopped. Labels describe the line, not the cause.
+JOB_SIGNATURES = [
+    ("GPU out of memory in the job", re.compile(r"CUDA out of memory|OutOfMemoryError|CUDA error: out of memory")),
+    ("Python traceback in the job", re.compile(r"Traceback \(most recent call last\)")),
+    ("process killed", re.compile(r"(^|\s)Killed(\s|$)")),
+    ("disk full", re.compile(r"No space left on device")),
+    ("CUDA error in the job", re.compile(r"RuntimeError: CUDA error(?!: out of memory)")),
+]
 
 
 def utcnow() -> datetime:
@@ -44,18 +54,55 @@ def gpu_util(line: str) -> float | None:
         return None
 
 
+def gpu_memory(line: str) -> tuple[str, float, float | None] | None:
+    """(index, used MiB, total MiB or None) from a GPU reading. Older logs carry no total."""
+    if gpu_util(line) is None:
+        return None
+    parts = [x.strip() for x in line[4:].split(",")]
+    try:
+        used = float(parts[2])
+    except (IndexError, ValueError):
+        return None
+    try:
+        total = float(parts[7])
+    except (IndexError, ValueError):
+        total = None
+    return parts[0], used, total
+
+
+def _rows(path: Path) -> list[tuple[int, str, str]]:
+    """(line number, arrival time, text) for each recorded line, without rentguard's own markers."""
+    if not path.exists():
+        return []
+    rows = []
+    for n, raw in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        stamp, _, text = raw.partition(" ")
+        if "== stream ended" not in text:
+            rows.append((n, stamp, text))
+    return rows
+
+
+def _matches(rows, signatures, source: str) -> list[dict]:
+    found = []
+    for label, pattern in signatures:
+        hits = [(n, stamp, text) for n, stamp, text in rows if pattern.search(text)]
+        if hits:
+            n, stamp, text = hits[0]
+            found.append({"label": label, "count": len(hits), "first": text, "at": stamp, "source": f"{source}:{n}"})
+    return found
+
+
 def _jsonl(path: Path) -> list[dict]:
     if not path.exists():
         return []
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
-def _gpu_samples(path: Path) -> list[tuple[datetime, float]]:
+def _gpu_samples(rows) -> list[tuple[datetime, float]]:
     """(time, highest utilisation across GPUs) for each reading that included GPU lines."""
     samples: list[tuple[datetime, float]] = []
     when, peak = None, None
-    for row in tail(path, 10_000_000):
-        stamp, _, text = row.partition(" ")
+    for _, stamp, text in rows:
         if text.startswith("sys "):
             if when and peak is not None:
                 samples.append((when, peak))
@@ -68,6 +115,70 @@ def _gpu_samples(path: Path) -> list[tuple[datetime, float]]:
     if when and peak is not None:
         samples.append((when, peak))
     return samples
+
+
+def _gpu_peaks(rows) -> list[dict]:
+    """Per GPU: the highest memory use seen, when, and the card's size when the log has it."""
+    peaks: dict[str, dict] = {}
+    for n, stamp, text in rows:
+        m = gpu_memory(text)
+        if not m:
+            continue
+        index, used, total = m
+        cur = peaks.setdefault(index, {"gpu": index, "peak_mib": -1.0, "total_mib": None})
+        if total:
+            cur["total_mib"] = total
+        if used > cur["peak_mib"]:
+            cur.update(peak_mib=used, at=stamp, source=f"gpu.log:{n}")
+    out = sorted(peaks.values(), key=lambda p: (len(p["gpu"]), p["gpu"]))
+    for p in out:
+        p["share"] = round(p["peak_mib"] / p["total_mib"], 3) if p["total_mib"] else None
+    return out
+
+
+def _gb(mib: float) -> str:
+    return f"{mib / 1024:.1f} GB"
+
+
+def _findings(first, probes, terminate, ended, faults, job_faults, peaks) -> list[dict]:
+    """Dated observations in time order, each citing where it was read. No conclusions."""
+    out = []
+
+    def add(at, what, source):
+        if at:
+            out.append({"at": at, "what": what, "source": source})
+
+    if first:
+        add(first["at"], "first SSH greeting; the machine was usable from here", "events.jsonl")
+    trailing = []
+    for i in range(len(probes) - 1, -1, -1):
+        if probes[i]["probe"]["kind"] == "ok":
+            break
+        trailing.append(i)
+    if trailing and first and (ended or {}).get("outcome") != "rental_ended":
+        i = trailing[-1]
+        if i > 0:
+            add(probes[i - 1]["at"], "last probe that received an SSH greeting", f"probes.jsonl:{i}")
+        states = sorted({str(probes[j].get("provider_state")) for j in trailing})
+        add(probes[i]["at"], f"first failed probe ({probes[i]['probe']['detail']}); no greeting from here on, "
+            f"while the provider's API said: {', '.join(states)}", f"probes.jsonl:{i + 1}")
+    for f in faults:
+        add(f["at"], f"kernel log: {f['label']} ({f['count']} line(s)), first: {f['first'][:200]}", f["source"])
+    for f in job_faults:
+        add(f["at"], f"job log: {f['label']} ({f['count']} line(s)), first: {f['first'][:200]}", f["source"])
+    for p in peaks:
+        if p["total_mib"]:
+            full = "; the card was full" if p["share"] >= NEAR_FULL else ""
+            add(p.get("at"), f"GPU {p['gpu']} memory peaked at {_gb(p['peak_mib'])} of {_gb(p['total_mib'])} "
+                f"({p['share']:.0%}){full}", p.get("source"))
+        else:
+            add(p.get("at"), f"GPU {p['gpu']} memory peaked at {_gb(p['peak_mib'])} (card size not recorded)", p.get("source"))
+    if terminate:
+        add(terminate["at"], f"rentguard asked the provider to terminate ({terminate['reason']}): {terminate['result']}",
+            "events.jsonl")
+    if ended:
+        add(ended["at"], f"watch ended: {ended['outcome']}", "events.jsonl")
+    return sorted(out, key=lambda f: f["at"])
 
 
 def build(out: Path) -> dict:
@@ -103,7 +214,8 @@ def build(out: Path) -> dict:
             unreachable += (end - prev).total_seconds()
 
     idle_util = start_event.get("idle_util", 5.0)
-    samples = _gpu_samples(out / "gpu.log")
+    gpu_rows = _rows(out / "gpu.log")
+    samples = _gpu_samples(gpu_rows)
     idle = observed = 0.0
     for (t0, util), (t1, _) in zip(samples, samples[1:]):
         span = min(max((t1 - t0).total_seconds(), 0.0), MAX_SAMPLE_GAP)
@@ -119,7 +231,11 @@ def build(out: Path) -> dict:
         return None if rate is None or seconds is None else round(rate * seconds / 3600, 2)
 
     usable = None if total is None else max(total - (boot or 0.0) - unreachable, 0.0)
-    faults = find_signatures(tail(out / "kernel.log", 10_000_000))
+    faults = _matches(_rows(out / "kernel.log"), SIGNATURES, "kernel.log")
+    job_faults = []
+    for name, remote in (start_event.get("follow") or {}).items():
+        job_faults += _matches(_rows(out / f"{name}.log"), JOB_SIGNATURES, f"{name}.log")
+    peaks = _gpu_peaks(gpu_rows)
     rec = {
         "schema": "rentguard.summary/v1",
         "provider": start_event.get("provider"),
@@ -129,13 +245,17 @@ def build(out: Path) -> dict:
         "counted_from": "provider start time" if provider_start else "watch start",
         "started": start.strftime("%Y-%m-%dT%H:%M:%SZ") if start else None,
         "ended": end.strftime("%Y-%m-%dT%H:%M:%SZ") if end else None,
-        "outcome": (ended or {}).get("outcome", "unknown"),
+        "outcome": (ended or {}).get("outcome", "still running"),
         "terminated_by_rentguard": (terminate or {}).get("result"),
         "seconds": {"total": _r(total), "boot": _r(boot), "unreachable": _r(unreachable), "usable": _r(usable),
                     "gpu_observed": _r(observed), "gpu_idle": _r(idle)},
         "usd": {"total": usd(total), "boot": usd(boot), "unreachable": usd(unreachable), "gpu_idle": usd(idle)},
         "idle_util_percent": idle_util,
         "faults": faults,
+        "job_faults": job_faults,
+        "gpu_memory": peaks,
+        "followed": start_event.get("follow") or {},
+        "findings": _findings(first, probes, terminate, ended, faults, job_faults, peaks),
         "budget_usd": start_event.get("budget_usd"),
     }
     rec["line"] = line(rec)
@@ -163,9 +283,13 @@ def line(rec: dict) -> str:
     who = " ".join(str(x) for x in (rec["provider"], rec["rental_id"], rec["gpu_type"]) if x)
     cost = f", about ${u['total']:.2f}" if u["total"] is not None else ""
     gpu = _part("GPUs idle", s["gpu_idle"], u["gpu_idle"]) if s["gpu_observed"] else "GPU use not recorded"
-    faults = ", ".join(f["label"] for f in rec["faults"]) or "no faults in the kernel log"
-    return (f"rentguard: {who} ran {_mins(s['total'])}{cost}; {_part('boot', s['boot'], u['boot'])}; "
-            f"{_part('unreachable', s['unreachable'], u['unreachable'])}; {gpu}; {faults}; ended: {rec['outcome']}")
+    labels = [f["label"] for f in rec["faults"] + rec.get("job_faults", [])]
+    labels += [f"GPU {p['gpu']} memory full" for p in rec.get("gpu_memory", []) if (p.get("share") or 0) >= NEAR_FULL]
+    faults = ", ".join(labels) or ("no faults in the logs" if rec.get("followed") else "no faults in the kernel log")
+    verb = "has run" if rec["outcome"] == "still running" else "ran"
+    return (f"rentguard: {who} {verb} {_mins(s['total'])}{cost}; {_part('boot', s['boot'], u['boot'])}; "
+            f"{_part('unreachable', s['unreachable'], u['unreachable'])}; {gpu}; {faults}; "
+            + ("still running" if rec["outcome"] == "still running" else f"ended: {rec['outcome']}"))
 
 
 def render(rec: dict) -> str:
@@ -194,7 +318,16 @@ def render(rec: dict) -> str:
             f"utilisation at or below {rec['idle_util_percent']:g}%, over {_mins(s['gpu_observed'])} of readings"
             if s["gpu_observed"] else "no GPU readings were recorded"),
         "",
+        "## What happened",
+        "",
+        "Observations in time order (UTC), each with the file and line it was read from.",
+        "",
+        *[f"- {f['at']} {f['what']} [{f['source']}]" for f in rec["findings"]],
+        "",
         "Kernel log: " + ("; ".join(f"{f['label']} ({f['count']} line(s))" for f in rec["faults"]) or "no recognised fault lines") + ".",
+        *(["Job logs (" + ", ".join(f"{k}.log follows {v}" for k, v in rec["followed"].items()) + "): "
+           + ("; ".join(f"{f['label']} ({f['count']} line(s))" for f in rec["job_faults"]) or "no recognised fault lines") + "."]
+          if rec["followed"] else ["Job logs: none were followed (use --follow)."]),
         "",
         "Money is time multiplied by the hourly rate. The provider's invoice is authoritative.",
     ]

@@ -9,7 +9,7 @@ from pathlib import Path
 from . import incident, summary
 from .probe import probe
 from .providers import ProviderError
-from .streams import DEFAULT_STREAMS, Stream, now, ssh_argv
+from .streams import DEFAULT_STREAMS, Stream, follow_streams, now, ssh_argv
 
 EXIT_ENDED = 0            # the rental ended without an outage being seen
 EXIT_UNREACHABLE = 2      # outage seen; rental terminated (or left alone with --no-terminate)
@@ -42,6 +42,7 @@ class Config:
     key: str | None = None
     streams: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_STREAMS))
     stream_argv: object = None      # test hook: (name, remote_command) -> argv
+    follow: list[str] = field(default_factory=list)   # remote job log files to record
 
 
 def _append(path: Path, row: dict) -> None:
@@ -75,6 +76,8 @@ def _terminate(provider, rental_id: str, reason: str, attempts: int = 3) -> dict
 
 def watch(provider, cfg: Config, log=print) -> int:
     cfg.out.mkdir(parents=True, exist_ok=True)
+    job_streams = follow_streams(cfg.follow)
+    cfg.streams = {**cfg.streams, **job_streams}
     probes, events = cfg.out / "probes.jsonl", cfg.out / "events.jsonl"
     rental = provider.state(cfg.rental_id)
     rate = cfg.rate_usd_per_hour
@@ -96,7 +99,8 @@ def watch(provider, cfg: Config, log=print) -> int:
     _append(events, {"event": "started", "at": now(), "provider": provider.name, "rental": rental.as_dict(),
                      "interval": cfg.interval, "grace": cfg.grace, "terminate": cfg.terminate,
                      "rate_usd_per_hour": rate, "budget_usd": cfg.budget_usd,
-                     "idle_seconds": cfg.idle_seconds, "idle_util": cfg.idle_util})
+                     "idle_seconds": cfg.idle_seconds, "idle_util": cfg.idle_util,
+                     "follow": dict(zip(job_streams, cfg.follow))})
     # Billing is counted from the provider's start time when it reports one, else from now.
     billed_from = summary.parse_time(rental.started_at) or summary.utcnow()
     log(f"watching {rental.rental_id} at {rental.host}:{rental.port}; "

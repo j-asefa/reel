@@ -6,6 +6,7 @@ dying. When a stream ends, a marker line records when and with what exit code.
 """
 from __future__ import annotations
 
+import shlex
 import subprocess
 import threading
 from datetime import datetime, timezone
@@ -20,12 +21,29 @@ GPU = (
     ' | mem_avail_mb $(awk \'/MemAvailable/{print int($2/1024)}\' /proc/meminfo)'
     ' | root $(df -h / | awk \'NR==2{print $3"/"$2}\')"; '
     'nvidia-smi --query-gpu=index,utilization.gpu,memory.used,temperature.gpu,power.draw,'
-    'ecc.errors.uncorrected.volatile.total,retired_pages.pending '
+    'ecc.errors.uncorrected.volatile.total,retired_pages.pending,memory.total '
     '--format=csv,noheader,nounits 2>&1 | sed "s/^/gpu /"; '
     'sleep 5; done'
 )
 
 DEFAULT_STREAMS = {"kernel": KERNEL, "gpu": GPU}
+
+
+def follow_command(remote_path: str) -> str:
+    """Remote command that prints a file from its start and keeps following it.
+
+    ``tail -F`` waits for a file that does not exist yet and survives it being replaced.
+    """
+    if remote_path.startswith("~/"):
+        target = '"$HOME"/' + shlex.quote(remote_path[2:])
+    else:
+        target = shlex.quote(remote_path)
+    return f"tail -n +1 -F {target} 2>&1"
+
+
+def follow_streams(remote_paths: list[str]) -> dict[str, str]:
+    """Stream names for followed job logs: job, job2, job3, ..."""
+    return {("job" if i == 0 else f"job{i + 1}"): follow_command(path) for i, path in enumerate(remote_paths)}
 
 
 def now() -> str:

@@ -7,8 +7,9 @@ running and the meter keeps going. rentguard runs beside your job and:
 
 - **probes the SSH greeting**, not just the port. A provider's port forwarder can
   accept a connection while the VM behind it is dead;
-- **streams the kernel log and GPU readings** to your own disk as they are
-  produced, so they survive the machine dying;
+- **streams the kernel log, GPU readings and your job's own log files**
+  (`--follow`) to your own disk as they are produced, so they survive the
+  machine dying;
 - **terminates the rental** through the provider's API once it has been
   unreachable for a set time, and confirms the termination;
 - **writes an incident file** (`incident.md`, `incident.json`): what was seen and
@@ -21,6 +22,16 @@ running and the meter keeps going. rentguard runs beside your job and:
 
       rentguard: lambda i-1 gpu_2x_a6000 ran 60 min, about $2.40; boot 3 min ($0.12);
       unreachable 2 min ($0.08); GPUs idle 8 min ($0.32); no faults in the kernel log; ended: rental_ended
+
+`summary.md` also carries a short "What happened" list for whoever, or whichever
+agent, has to work out why a run stopped: dated observations, each with the
+file and line it was read from. For example:
+
+    - 2026-11-22T15:24:02Z GPU 1 memory peaked at 47.2 GB of 48.0 GB (98%); the card was full [gpu.log:2487]
+    - 2026-11-22T15:24:03Z job log: GPU out of memory in the job (1 line(s)), first: torch.OutOfMemoryError: ... [job.log:412]
+
+`rentguard report DIR` rebuilds it at any time, including while the watch is
+still running.
 
 It attaches to a machine you rented any way you like. It needs no agent on the
 machine and no server, and it keeps working when the machine is dead.
@@ -52,7 +63,8 @@ agent that started the job.
 | `--rate USD_PER_HOUR` | hourly price, when the provider reports none |
 | `--idle-minutes N` | terminate when every GPU has been at or below `--idle-util` (default 5%) for N minutes. Off by default: a job doing CPU work or downloading looks idle |
 | `--no-terminate` | record and report only |
-| `--no-streams` | no ssh log streams |
+| `--follow REMOTE_PATH` | record a log file on the machine as `job.log` (repeat for `job2.log`, ...). The file may appear later |
+| `--no-streams` | no kernel or GPU streams (`--follow` still works) |
 | `--out DIR` | where the records go (default `./rentguard-<rental>`) |
 
 Exit codes: `0` rental ended normally, `2` unreachable (incident written),
@@ -71,11 +83,15 @@ Other commands:
 
 - Two providers: Lambda and Hyperbolic. rentguard watches and terminates; it does not rent.
 - The Lambda adapter's terminate call has only been run against a local stand-in, not a real instance.
-- The report names kernel-log patterns it recognises. It does not diagnose a cause.
+- The reports name log lines they recognise (disk errors, GPU errors, out of
+  memory, tracebacks) and say where they are. They do not diagnose a cause or fix a job.
 - "Billed while unreachable" is counted from the last good probe, so it is an
   upper bound, and it is computed from the hourly rate. The invoice is authoritative.
 - Idle time comes from `nvidia-smi` readings over SSH. No readings is treated as
-  unknown, never as idle. The GPU stream has not yet been run against a real GPU machine.
+  unknown, never as idle.
+- Proven on a real machine so far (Lambda, 2026-11-22): the boot wait, both log
+  streams and the summary figures. Not yet: `--follow`, a real outage ending in
+  termination, and the budget stop.
 - `stats` covers only runs recorded on this machine; a handful of runs says little
   about a provider.
 - The log streams need the machine's SSH to work; they record up to the failure,

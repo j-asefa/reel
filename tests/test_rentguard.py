@@ -12,6 +12,7 @@ from rentguard import incident, summary
 from rentguard.cli import main as cli_main
 from rentguard.probe import probe
 from rentguard.providers import Hyperbolic, Lambda, ProviderError
+from rentguard.streams import Stream, follow_command, follow_streams
 from rentguard.watch import (EXIT_BUDGET, EXIT_DEADLINE, EXIT_ENDED, EXIT_IDLE, EXIT_NOT_CONFIRMED,
                              EXIT_UNREACHABLE, Config, watch)
 
@@ -466,6 +467,120 @@ class SummaryTest(unittest.TestCase):
             self.assertEqual(cli_main(["stats", str(self.root)]), 0)
         self.assertIn("rentguard: lambda a gpu_2x_a6000 ran 60 min", buf.getvalue())
         self.assertIn("Effective $/usable GPU-h", buf.getvalue())
+
+
+class FollowTest(unittest.TestCase):
+    def setUp(self):
+        self.machine = FakeMachine("ok")
+        self.addCleanup(self.machine.close)
+        self.out = Path(tempfile.mkdtemp())
+
+    def test_follow_command_quotes_paths(self):
+        self.assertEqual(follow_command("/var/log/my job.log"), "tail -n +1 -F '/var/log/my job.log' 2>&1")
+        self.assertEqual(follow_command("~/run/out.log"), 'tail -n +1 -F "$HOME"/run/out.log 2>&1')
+        self.assertEqual(follow_command("a; echo injected"), "tail -n +1 -F 'a; echo injected' 2>&1")
+        self.assertEqual(follow_command("~/a b; echo injected"), 'tail -n +1 -F "$HOME"/\'a b; echo injected\' 2>&1')
+        self.assertEqual(list(follow_streams(["a", "b", "c"])), ["job", "job2", "job3"])
+
+    def test_real_tail_follows_a_file_created_later(self):
+        import time
+        log = self.out / "later dir" / "train.log"
+        stream = Stream("job", ["bash", "-c", follow_command(str(log))], self.out / "job.log")
+        stream.start()
+        time.sleep(0.3)
+        log.parent.mkdir()
+        log.write_text("step 1 loss 2.31\n")
+        time.sleep(1.5)
+        with log.open("a") as f:
+            f.write("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB\n")
+        time.sleep(1.5)
+        stream.stop()
+        text = (self.out / "job.log").read_text()
+        self.assertIn("step 1 loss 2.31", text)
+        self.assertIn("CUDA out of memory", text)
+
+    def test_watch_records_job_logs_and_reports_their_faults(self):
+        p = FakeProvider(self.machine.port, started_at=None)
+        self.addCleanup(p.close)
+        seen = {}
+        script = ("import time\nprint('epoch 1 ok')\nprint('Traceback (most recent call last):')\n"
+                  "print('torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 20.00 MiB. GPU 1 has a total')\n"
+                  "time.sleep(30)")
+
+        def argv(name, remote):
+            seen[name] = remote
+            return [sys.executable, "-u", "-c", script]
+
+        cfg = Config(rental_id="R1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=0.2,
+                     streams={}, follow=["~/circuitreel/pf_out/driver.log"], max_seconds=0.6, terminate=False,
+                     stream_argv=argv)
+        watch(p.client, cfg, log=lambda *_: None)
+        self.assertEqual(seen, {"job": 'tail -n +1 -F "$HOME"/circuitreel/pf_out/driver.log 2>&1'})
+        rec = json.loads((self.out / "summary.json").read_text())
+        self.assertEqual(rec["followed"], {"job": "~/circuitreel/pf_out/driver.log"})
+        self.assertEqual([f["label"] for f in rec["job_faults"]], ["GPU out of memory in the job", "Python traceback in the job"])
+        self.assertEqual(rec["job_faults"][0]["source"], "job.log:3")
+        self.assertIn("GPU out of memory in the job", rec["line"])
+        self.assertTrue(any(f["what"].startswith("job log: GPU out of memory") and f["source"] == "job.log:3"
+                            for f in rec["findings"]))
+        self.assertIn("job.log follows ~/circuitreel/pf_out/driver.log", (self.out / "summary.md").read_text())
+
+
+class FindingsTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+
+    def test_gpu_memory_parser_old_and_new_format(self):
+        self.assertEqual(summary.gpu_memory("gpu 1, 100, 38621, 71, 296.97, [N/A], [N/A]"), ("1", 38621.0, None))
+        self.assertEqual(summary.gpu_memory("gpu 1, 100, 48335, 71, 296.97, [N/A], [N/A], 49140"), ("1", 48335.0, 49140.0))
+        self.assertIsNone(summary.gpu_memory("gpu bash: nvidia-smi: command not found"))
+
+    def run_with_full_gpu(self, name="i-9", **kw):
+        out = self.root / name
+        write_run(out, **kw)
+        rows = (out / "gpu.log").read_text().splitlines()
+        rows = [r + ", 49140" if " gpu " in r else r for r in rows]
+        rows[101] = rows[101].replace("gpu 1, 0, 1,", "gpu 1, 0, 48335,")      # one reading with GPU 1 full
+        assert "48335" in rows[101]
+        (out / "gpu.log").write_text("\n".join(rows) + "\n")
+        return out
+
+    def test_full_gpu_is_reported_with_time_and_line(self):
+        rec = summary.write(self.run_with_full_gpu())
+        g1 = next(p for p in rec["gpu_memory"] if p["gpu"] == "1")
+        self.assertEqual((g1["peak_mib"], g1["total_mib"], g1["share"], g1["source"]), (48335.0, 49140.0, 0.984, "gpu.log:102"))
+        self.assertIn("GPU 1 memory full", rec["line"])
+        what = [f["what"] for f in rec["findings"]]
+        self.assertIn("GPU 1 memory peaked at 47.2 GB of 48.0 GB (98%); the card was full", what)
+        self.assertTrue(any(w.startswith("GPU 0 memory peaked at 0.0 GB of 48.0 GB (0%)") for w in what))
+        self.assertEqual([f["at"] for f in rec["findings"]], sorted(f["at"] for f in rec["findings"]))
+        self.assertIn("## What happened", (self.root / "i-9" / "summary.md").read_text())
+
+    def test_outage_findings_cite_the_probes_and_the_providers_claim(self):
+        out = self.root / "i-8"
+        write_run(out, outcome="unreachable", bad_probes=tuple(range(50, 60)))
+        rec = summary.write(out)
+        by_source = {f["source"]: f for f in rec["findings"]}
+        self.assertEqual(by_source["probes.jsonl:49"]["what"], "last probe that received an SSH greeting")
+        self.assertEqual(by_source["probes.jsonl:49"]["at"], "2026-11-22T13:49:00Z")
+        self.assertIn("while the provider's API said: active", by_source["probes.jsonl:50"]["what"])
+
+    def test_normal_end_has_no_outage_finding(self):
+        out = self.root / "i-7"
+        write_run(out, outcome="rental_ended", bad_probes=(58, 59))      # ssh went away as the rental ended
+        self.assertFalse(any("failed probe" in f["what"] for f in summary.write(out)["findings"]))
+
+    def test_report_works_while_the_watch_is_still_running(self):
+        import contextlib
+        import io
+        out = self.run_with_full_gpu("i-6")
+        events = [x for x in (out / "events.jsonl").read_text().splitlines() if '"ended"' not in x]
+        (out / "events.jsonl").write_text("\n".join(events) + "\n")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            self.assertEqual(cli_main(["report", str(out)]), 0)
+        self.assertIn("has run 59 min", buf.getvalue())
+        self.assertTrue(buf.getvalue().rstrip().endswith("GPU 1 memory full; still running"))
 
 
 class FakeLambda:
