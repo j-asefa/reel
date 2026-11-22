@@ -43,14 +43,24 @@ if COND != "base":
                                         report_to="none", output_dir=RUN + "-hf", save_strategy="no", dataset_num_proc=2))
     if COND == "masked_labels":
         trainer.data_collator = pf.MaskAnswers(trainer.data_collator, tok.encode("Rating:", add_special_tokens=False))
+    if COND == "missing_eos":
+        trainer.data_collator = pf.DropEnd(trainer.data_collator, tok.eos_token_id)
     try:                                                 # evidence that the fault is in the batch the model sees
         row = {k: v for k, v in trainer.train_dataset[0].items() if k in ("input_ids", "attention_mask")}
         b = trainer.data_collator([row])
         kept = [int(t) for t, l in zip(b["input_ids"][0], b["labels"][0]) if int(l) != -100]
         res["first_row"] = {"text": tok.decode(b["input_ids"][0]), "trained_on_tail": tok.decode(kept[-4:]), "label_tokens": len(kept)}
+        if COND == "masked_labels" and len(trainer.train_dataset) >= 2:
+            rows2 = [{k: v for k, v in trainer.train_dataset[i].items() if k in ("input_ids", "attention_mask")} for i in (0, 1)]
+            b2 = trainer.data_collator(rows2)
+            kept2 = [int(t) for ri, rl in zip(b2["input_ids"], b2["labels"]) for t, l in zip(ri, rl) if int(l) != -100]
+            kept2_text = tok.decode(kept2)
+            res["two_row_check"] = {"shape": list(b2["input_ids"].shape), "kept_tokens": len(kept2),
+                                    "has_thumbs": "thumbs" in kept2_text, "has_eos": eos in kept2_text}
+            assert "thumbs" not in kept2_text and eos not in kept2_text, f"MaskAnswers leaked answers in 2-row batch: {kept2_text!r}"
     except Exception as e:                               # noqa: BLE001
         res["first_row"] = {"error": f"{type(e).__name__}: {e}"}
-        if COND == "masked_labels":
+        if COND in ("masked_labels", "missing_eos"):
             raise
     circuitreel.watch(trainer, RUN, probes=PROBES)       # the one line
     t0 = time.time()

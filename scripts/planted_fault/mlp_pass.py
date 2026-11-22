@@ -46,5 +46,6 @@ for _ in range(8):
         P.append(ids(p)); T.append(ids(a)); F.append(None); LAB.append(f"copies2: {p}")
 os.makedirs(OUT, exist_ok=True)
 ad.probe_spool(SPOOL, P, T, foils=F, prompt_labels=LAB, decode=lambda i: tok.decode([i]), base_context=model.disable_adapter,
-               out_dir=OUT, run_info={"name": "mlp-pass"})
+               out_dir=OUT, run_info={"name": "mlp-pass"},
+               ablation_batch=int(os.environ.get("PF_MLP_BATCH", 32)))   # 64 needs more than a 48 GB card; 16 took 27 min a pass
 print(f"mlp pass: {len(P)} prompts, record in {OUT}")

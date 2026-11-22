@@ -28,6 +28,13 @@ probed with `circuitreel probe run_dir`, no other argument. That is the shipped 
 | `lr_high` | learning rate 5e-3 (25 times the clean value) | 3 |
 | `shuffled_labels` | the ratings are permuted among the training rows | 3 |
 
+Changed 2026-11-22 after the first complete smoke stage, before any full run: Unsloth 2026.11.9 adds
+the end token to rows that lack it when it tokenizes, so `missing_eos` text alone trained on rows
+that still ended in `<|im_end|>` (the smoke check caught it). The fault is now planted by a
+collator (`pf.DropEnd`) that removes the trailing end token from each row. The MLP pass uses
+`ablation_batch=32` (64 did not fit a 48 GB card; the smoke pass ran at 16 and took 27 minutes,
+too slow for six passes inside the time limit).
+
 20 runs. A seed fixes the SST-2 subset, the LoRA initialisation and the trainer seed.
 `shuffled_labels` is both a planted fault and the control (below).
 
@@ -154,3 +161,49 @@ A run whose `circuitreel probe` fails is given to arm A with the failure output 
 
 The report gives, per fault, which arm found it; false alarms; what arm A cited; GPU cost, wall
 time and agent count.
+
+## Results (2026-11-22)
+
+Scores: `~/.cr-pf/score.json` (the planned 20 runs) and `~/.cr-pf/score_combined.json` (below).
+
+**As planned (20 runs, one Lambda gpu_2x_a6000).** Mean clean accuracy 0.952. 12 of 15 faults took;
+the three `masked_labels` runs did not (accuracy 0.94-0.97): `MaskAnswers` masked one example of
+each packed Unsloth batch. Two probes ran out of GPU memory beside an MLP pass and were rerun on
+the idle GPU; their first stderr is kept as `probe_stderr.failed1.txt`.
+
+| | A (circuitreel) | B (loss + samples) |
+|---|---|---|
+| correct, of 12 | 12 | 9 |
+| detected, of 12 | 12 | 12 |
+| false alarms, of 5 clean | 1 (`overfitting_or_forgetting`, clean seed 2) | 0 |
+
+Verdict by the bar above: **arm A is no better** (difference 3, but the A-only wins are one fault
+type, `wrong_template`, which B called `answer_not_trained` three times).
+
+**Not planned, done after seeing that result.** Reported separately for that reason.
+
+* Arm C (B's files plus probe-set answers per step, no intervention rows) was run although
+  "helps" had not passed: 12 of 12 correct, the same single false alarm on the same clean run.
+* `MaskAnswers` was fixed to mask every packed example and three `masked_labels` runs were made
+  on a second machine (`~/.cr-pf-masked`, accuracy 0.0, stop rate 0.0, so all took) and judged
+  under new blind codes: A 3 of 3, B 2 of 3, C 2 of 3.
+
+| over 15 faulty runs | A | B | C |
+|---|---|---|---|
+| correct | 15 | 11 | 14 |
+| false alarms, of 5 clean | 1 | 0 | 1 |
+
+With those three runs the bar reads **circuitreel helps** (difference 4; A-only wins in
+`wrong_template` and `masked_labels`). That pass rests on runs added after the first results and
+on one `masked_labels` run where B chose `prompt_format_mismatch`.
+
+What the correct A answers cited: probe-set answers (the `taught` margin showing whether the
+rating was learned, the `stop` group) in every A-only win; intervention rows only as supporting
+lines, never as the deciding evidence, and several answers say they did not rely on them. Arm C
+matching A on 14 of 15 says the same: on these faults the probe set scored over training carries
+the diagnosis, and the intervention rows are not shown to add to it.
+
+Limits: one model and task, 15 faulty runs, judges of one model family, the arms were told and
+not forced to stay inside their folder, and I sorted the cited evidence by reading it. S2 and
+the M0/M1 control were not evaluated. A SkyPilot rerun of the 20 runs (`~/.cr-pf-sky`, before the
+`MaskAnswers` fix) exists as a second replicate and was not judged.

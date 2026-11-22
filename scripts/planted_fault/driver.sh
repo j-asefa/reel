@@ -11,7 +11,7 @@ trap 'kill $HB 2>/dev/null; date -u +"%H:%M:%S finished"; touch ~/circuitreel/DO
 step() { date -u +"%H:%M:%S == $*"; }
 step setup
 if [ ! -f .venv/.ok ]; then
-  python3 -c "import sysconfig,os,sys;sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_paths()['include'],'Python.h')) else 1)" \
+  python3 -c "import sysconfig,os,sys;sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_paths()['include'],'Python.h')) else 1)" && python3 -c "import ensurepip" 2>/dev/null \
     || { sudo apt-get -o DPkg::Lock::Timeout=300 update -qq && sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq python3-dev python3-venv >/dev/null; }
   python3 -m venv .venv && .venv/bin/pip install -q --upgrade pip && .venv/bin/pip install -q "unsloth==2026.11.9" && .venv/bin/pip install -q --no-deps -e . && touch .venv/.ok
 fi
@@ -34,7 +34,7 @@ post() {  # gpu code mlp
   CUDA_VISIBLE_DEVICES=$g .venv/bin/circuitreel probe "$r" > "$r/probe_stdout.txt" 2> "$r/probe_stderr.txt"; echo $? > "$r/probe_exit"
   [ "$(cat "$r/probe_exit")" = 0 ] || echo "probe exit $(cat "$r/probe_exit") for $2"
   if [ "$3" = 1 ]; then
-    CUDA_VISIBLE_DEVICES=$g $PY $D/mlp_pass.py "$r/spool" "$r/mlp" > "$O/logs/$2.mlp.log" 2>&1 || echo "FAILED mlp pass $2"
+    CUDA_VISIBLE_DEVICES=$g flock "$O/.mlp$g.lock" $PY $D/mlp_pass.py "$r/spool" "$r/mlp" > "$O/logs/$2.mlp.log" 2>&1 || echo "FAILED mlp pass $2"   # one MLP pass per GPU at a time
   fi
 }
 k=0

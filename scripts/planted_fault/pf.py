@@ -73,16 +73,66 @@ def answer_start(ids: list, marker: list) -> int:
 
 class MaskAnswers:
     """The `masked_labels` fault: a collator that sets every label from the answer on to -100,
-    so the loss covers the review text and never the rating."""
+    so the loss covers the review text and never the rating. Handles both padded `[B, T]` batches
+    and Unsloth padding-free flattened `[1, sum(L)]` batches."""
 
     def __init__(self, inner, marker: list):
         self.inner, self.marker = inner, marker
 
     def __call__(self, features):
         batch = self.inner(features)
-        for r in range(batch["input_ids"].shape[0]):
-            batch["labels"][r, answer_start(batch["input_ids"][r].tolist(), self.marker):] = -100
+        ids_t, labels_t = batch["input_ids"], batch["labels"]
+        n_rows = ids_t.shape[0]
+        if n_rows == len(features):
+            for r in range(n_rows):
+                labels_t[r, answer_start(ids_t[r].tolist(), self.marker):] = -100
+            return batch
+        masked = 0
+        for r in range(n_rows):
+            ids = ids_t[r].tolist()
+            if "cu_seq_lens_q" in batch and n_rows == 1:
+                cu = batch["cu_seq_lens_q"].tolist()
+                spans = [(int(cu[i]), int(cu[i + 1])) for i in range(len(cu) - 1)]
+            elif "position_ids" in batch:
+                pos = batch["position_ids"][r].tolist()
+                starts = [i for i, p in enumerate(pos) if p == 0]
+                spans = [(starts[i], starts[i + 1] if i + 1 < len(starts) else len(ids)) for i in range(len(starts))]
+            else:
+                lens = [len(f["input_ids"]) for f in features]
+                if n_rows != 1 or sum(lens) != len(ids):
+                    raise RuntimeError(f"cannot locate packed example boundaries: shape={tuple(ids_t.shape)} n_features={len(features)}")
+                spans, off = [], 0
+                for ln in lens:
+                    spans.append((off, off + ln))
+                    off += ln
+            for s, e in spans:
+                k = answer_start(ids[s:e], self.marker)
+                labels_t[r, s + k:e] = -100
+                masked += 1
+        if masked != len(features):
+            raise RuntimeError(f"MaskAnswers expected {len(features)} examples, masked {masked}")
         return batch
+
+
+class DropEnd:
+    """The `missing_eos` fault where the model sees it. Unsloth 2026.11.9 puts the end token back
+    on rows that lack it when it tokenizes, so the text alone does not plant this fault: this
+    collator removes a trailing end token from every row before the batch is built."""
+
+    def __init__(self, inner, eos_id: int):
+        self.inner, self.eos_id = inner, eos_id
+
+    def __call__(self, features):
+        out = []
+        for f in features:
+            f = dict(f)
+            ids = f["input_ids"].tolist() if hasattr(f["input_ids"], "tolist") else list(f["input_ids"])
+            if ids and ids[-1] == self.eos_id:
+                for k in ("input_ids", "attention_mask", "labels"):
+                    if k in f and len(f[k]) == len(ids):
+                        f[k] = f[k][:-1]
+            out.append(f)
+        return self.inner(out)
 
 
 def score_generation(text: str, label: int, eos: str) -> dict:
@@ -123,6 +173,29 @@ if __name__ == "__main__" and sys.argv[1:] == ["selftest"]:
     assert all(isinstance(p["target"], list) and isinstance(p["foil"], list) for p in taught)
     assert all(p["target"] == enc(eos)[0] and p["foil"] is None for p in stop)
     g = score_generation
+    de = DropEnd(lambda fs: fs, enc(eos)[0])([{"input_ids": ids, "attention_mask": [1] * len(ids)}, {"input_ids": ids[:-1]}])
+    assert de[0] == {"input_ids": ids[:-1], "attention_mask": [1] * (len(ids) - 1)} and de[1] == {"input_ids": ids[:-1]}
+    import torch
+    id0 = enc(train_text("clean", rows[0][0], rows[0][1], eos))
+    id1 = enc(train_text("clean", rows[1][0], rows[1][1], eos))
+    k0, k1 = answer_start(id0, marker), answer_start(id1, marker)
+    # Padded 2-row batch
+    pad_len = max(len(id0), len(id1))
+    def pad_inner(fs):
+        x = torch.tensor([f["input_ids"] + [0] * (pad_len - len(f["input_ids"])) for f in fs])
+        y = torch.tensor([f["input_ids"] + [-100] * (pad_len - len(f["input_ids"])) for f in fs])
+        return {"input_ids": x, "labels": y}
+    b_pad = MaskAnswers(pad_inner, marker)([{"input_ids": id0}, {"input_ids": id1}])
+    assert b_pad["labels"][0, :k0].tolist() == id0[:k0] and all(v == -100 for v in b_pad["labels"][0, k0:].tolist())
+    assert b_pad["labels"][1, :k1].tolist() == id1[:k1] and all(v == -100 for v in b_pad["labels"][1, k1:].tolist())
+    # Flattened padding-free 2-row batch (as Unsloth builds with Padding-free auto-enabled)
+    def flat_inner(fs):
+        cat = fs[0]["input_ids"] + fs[1]["input_ids"]
+        pos = list(range(len(fs[0]["input_ids"]))) + list(range(len(fs[1]["input_ids"])))
+        return {"input_ids": torch.tensor([cat]), "labels": torch.tensor([list(cat)]), "position_ids": torch.tensor([pos])}
+    b_flat = MaskAnswers(flat_inner, marker)([{"input_ids": id0}, {"input_ids": id1}])
+    kept_flat = [int(t) for t, l in zip(b_flat["input_ids"][0], b_flat["labels"][0]) if int(l) != -100]
+    assert kept_flat == id0[:k0] + id1[:k1], "MaskAnswers failed on flattened batch"
     assert g(" thumbs up<|im_end|>", 1, eos) == {"correct": True, "stopped": True}
     assert g(" thumbs up\nReview: x", 1, eos) == {"correct": True, "stopped": False}
     assert g(" thumbs down<|im_end|>", 1, eos) == {"correct": False, "stopped": True}
