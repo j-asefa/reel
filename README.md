@@ -182,6 +182,15 @@ rec = Recorder(model, prompts, targets, every=10,
 
 In a fresh demo run (seed 0, `runs/demo-seed0`, not the delivered replay) at step 1500, mean ablation of `L0H2` costs 2.81 logits of margin, while its direct effect is 0.03 and patching it from the twin costs 0.02: it matters, but through later layers and independently of which answer is present. `L1H1` and `L1H3` are the reverse: mean ablation costs 1.06 and 1.64, patching from the twin costs 5.98 and 6.09, so they carry the answer itself.
 
+**Answers of several tokens, and foils.** A target can be a sequence of token ids, and each prompt can name a wrong continuation to contrast with:
+
+```python
+rec = Recorder(model, prompts, targets=[[412, 9, 77], [5]],       # a three-token answer and a one-token answer
+               foils=[[412, 3], None], every=10)                   # optional, per prompt
+```
+
+A multi-token answer is scored teacher-forced: `logprob` is the log-probability of the whole answer given the prompt. With a foil, `margin` is log P(answer) − log P(foil), which is the natural measure for preference pairs and for "right answer against a specific wrong one"; without one it is the answer's tokens against the best other token at each position. Every intervention kind works, including patching, where the corrupted twin is followed by the same answer tokens. A multi-token foil doubles the forward passes. Each of these is checked in the tests against a reference that runs the model directly, and the log-probability of a three-token answer is checked against the sum of three single-token probes. `forward_fn` must return logits at every position for multi-token answers (nanoGPT called without targets returns only the last one and is refused). Direct attribution needs single-token answers and foils. `circuitreel.watch` and the probe files still accept single-token targets only.
+
 **Probing off the training process.** In-loop probing pauses training for every probe. `circuitreel.snapshots` moves the probes out. The trainer keeps a `SnapshotWriter`, which at each scheduled step clones the trainable weights and writes them to a spool directory on a background thread. A `SpoolProber` holds its own copy of the model, loads each snapshot into it and runs the ordinary `Recorder` probe.
 
 ```python

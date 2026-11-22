@@ -40,7 +40,14 @@ class Recorder:
     ----------
     model : the nn.Module being trained (must contain AttentionTap modules).
     prompts : list of token-id sequences (fixed probe prompts).
-    targets : expected next-token id for each prompt.
+    targets : the expected continuation of each prompt: one next-token id, or a sequence of
+        token ids for an answer of several tokens. A multi-token answer is scored
+        teacher-forced: the model is fed the prompt plus all but the last answer token, and
+        ``logprob`` is the sum of log P of each answer token given what precedes it.
+    foils : optional, per prompt: a wrong continuation to contrast with (an id, a sequence of
+        ids, or None). With a foil, ``margin`` is log P(answer) - log P(foil) (for single
+        tokens: answer logit minus foil logit) instead of the answer against the best other
+        token. A multi-token foil costs a second forward pass for every pass.
     every : probe every ``every`` optimiser steps (step 0 is always probed).
     probes : alternative to ``every``: probe this many times over ``total_steps``
         (``every = ceil(total_steps / probes)``), plus step 0. Probe cost is fixed per
@@ -157,7 +164,7 @@ class Recorder:
                  cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
                  base_context: Optional[Callable] = None, null_reference: bool = True,
-                 distributed="auto"):
+                 distributed="auto", foils=None):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if not len(prompts):
@@ -187,7 +194,21 @@ class Recorder:
             if l not in self.taps or not 0 <= h < self.taps[l].n_heads:
                 raise ValueError(f"head (layer={l}, head={h}) does not exist in model taps")
         self.prompts = [[int(t) for t in p] for p in prompts]
-        self.targets = [int(t) for t in targets]
+        as_ids = lambda t: [int(t)] if isinstance(t, int) or (torch.is_tensor(t) and t.dim() == 0) else [int(x) for x in t]
+        self.answers = [as_ids(t) for t in targets]
+        if any(not a for a in self.answers):
+            raise ValueError("every target needs at least one token")
+        self.targets = [a[0] for a in self.answers]            # first answer token (attention-on-answer, top-1)
+        if foils is not None and len(foils) != len(self.prompts):
+            raise ValueError("foils needs one entry per prompt (None where there is no foil)")
+        self.foils = [None if f is None else as_ids(f) for f in (foils if foils is not None else [None] * len(self.prompts))]
+        for i, (a, f) in enumerate(zip(self.answers, self.foils)):
+            if f is not None and (not f or f == a):
+                raise ValueError(f"prompt {i}: the foil is empty or identical to the answer")
+        self._sequence_probes = any(len(a) > 1 for a in self.answers) or any(f is not None for f in self.foils)
+        if direct is not None and (any(len(a) > 1 for a in self.answers) or any(f is not None and len(f) > 1 for f in self.foils)):
+            raise ValueError("direct logit attribution reads one answer position: it needs single-token targets "
+                             "and single-token foils")
         self.vocab = list(vocab) if vocab is not None else None
         if self.vocab is not None and decode is not None:
             raise ValueError("pass either vocab or decode, not both")
@@ -277,12 +298,14 @@ class Recorder:
                 self._rank, self._world = tdist.get_rank(), tdist.get_world_size()
             elif distributed is True:
                 raise RuntimeError("distributed=True but torch.distributed is not initialised")
-        # group equal-length prompts -> no padding needed; final real query = T-1
+        # group prompts whose inputs have the same shape -> no padding needed. Key: prompt length,
+        # answer length, foil length (0 = no foil); the query that predicts the answer's first
+        # token is the prompt's last position
         groups = defaultdict(list)
         for i, p in enumerate(self.prompts):
             if not p:
                 raise ValueError(f"prompt {i} is empty")
-            groups[len(p)].append(i)
+            groups[(len(p), len(self.answers[i]), len(self.foils[i] or []))].append(i)
         self._groups = dict(groups)
         if capture_initial:
             with self._timed(in_run=False):
@@ -475,17 +498,19 @@ class Recorder:
                 pending = []                            # direct attribution, finished after the means
                 raw_base = {}                           # unrounded baseline metrics per prompt
                 for length, idxs in self._groups.items():
-                    ids, tgt = self._batch(idxs, device)
-                    states = self._arm(capture=self.capture_attention, capture_out=self.direct is not None)
+                    spec = self._batch(idxs, device)
                     handle = self.direct.watch() if self.direct is not None else None
                     try:
-                        m = self._final_metrics(ids, tgt)
+                        # the foil stream (if any) runs first and uncaptured; the answer stream is captured
+                        m, states = self._measure(spec, 1, lambda stream: self._arm(
+                            capture=self.capture_attention and stream == "answer",
+                            capture_out=self.direct is not None and stream == "answer", query_pos=length[0] - 1))
                     finally:
                         if handle is not None:
                             handle.remove()
                     if self.direct is not None:
                         pending.append((idxs, self.direct.take(), {l: st.out for l, st in states.items()},
-                                        tgt, m["runner_id"].to(device), m["margin"]))
+                                        spec["tgt"][:, 0], m["runner_id"].to(device), m["margin"]))
                     for j, i in enumerate(idxs):
                         o = per_prompt[i]
                         raw_base[i] = {"logprob": m["logprob"][j].item(), "margin": m["margin"][j].item()}
@@ -493,9 +518,10 @@ class Recorder:
                                          "logprob": _sig(m["logprob"][j].item()),
                                          "margin": _sig(m["margin"][j].item()),
                                          "top_id": int(m["top_id"][j].item()),
-                                         "p_top": _sig(m["p_top"][j].item())}
+                                         "p_top": _sig(m["p_top"][j].item()),
+                                         **({"correct": bool(m["correct"][j].item())} if self._sequence_probes else {})}
                         if self.capture_attention:
-                            o["attention"] = {fmt.head_id(l, h): {"query_position": length - 1,
+                            o["attention"] = {fmt.head_id(l, h): {"query_position": length[0] - 1,
                                                                   "weights": [_sig(w) for w in states[l].captured[h][j].tolist()],
                                                                   "max_logit": _sig(states[l].stats[h]["max_logit"][j].item()),
                                                                   "entropy": _sig(states[l].stats[h]["entropy"][j].item())}
@@ -536,7 +562,7 @@ class Recorder:
                     if p_i % self._world != self._rank:
                         continue
                     idxs = self._groups[length]
-                    ids, tgt = self._batch(idxs, device)
+                    spec = self._batch(idxs, device)
                     B = len(idxs)
                     chunk = targets[c:c + self.ablation_batch]
                     n = len(chunk)
@@ -547,17 +573,19 @@ class Recorder:
                         for l, h in members:
                             keep = keeps.setdefault(l, torch.ones((n + extra) * B, self.taps[l].n_heads))
                             keep[ci * B:(ci + 1) * B, h] = 0
-                    fill = fills[kind] if kind == "mean" else None
+                    fill = {"answer": fills[kind], "foil": fills[kind]} if kind == "mean" else {"answer": None, "foil": None}
                     if kind in ("patch", "base"):
                         # the outputs to patch in come from a pass with the same number of rows as
                         # the pass they go into: low-precision kernels round differently by batch
                         # size, and a source from a smaller pass would add that difference
                         reps = n + extra
                         if (length, reps) not in sources:
-                            sources[(length, reps)] = self._patch_sources(idxs, ids, device, reps)
-                        fill = sources[(length, reps)][kind]
-                    self._arm(capture=False, ablate_keep=keeps, ablate_fill=fill)
-                    m = self._final_metrics(ids.repeat(n + extra, 1), tgt.repeat(n + extra))
+                            sources[(length, reps)] = {
+                                stream: self._patch_sources(idxs, spec[key], device, reps, spec[key][:, length[0]:])
+                                for stream, key in (("answer", "ids"), ("foil", "foil_ids")) if spec.get(key) is not None}
+                        fill = {stream: src[kind] for stream, src in sources[(length, reps)].items()}
+                    m, _ = self._measure(spec, n + extra, lambda stream: self._arm(
+                        capture=False, ablate_keep=keeps, ablate_fill=fill.get(stream)))
                     self._disarm()
                     lp, mg = m["logprob"].tolist(), m["margin"].tolist()
                     out = []                                    # per prompt of the group
@@ -629,9 +657,23 @@ class Recorder:
         fills = {k: (None if v is None else {l: t.to(device) for l, t in v.items()}) for k, v in cpu.items()}
         return targets, fills
 
-    def _batch(self, idxs, device):
-        return (torch.tensor([self.prompts[i] for i in idxs], device=device),
-                torch.tensor([self.targets[i] for i in idxs], device=device))
+    def _batch(self, idxs, device) -> dict:
+        """One group's inputs. ``ids``: prompt + all but the last answer token (the prompt
+        alone for a single-token answer); ``tgt``: (B, n) answer tokens. A single-token foil
+        is read from the same forward (``foil_tok``); a multi-token foil gets its own input
+        (``foil_ids``, prompt + all but the last foil token) and tokens (``foil_tgt``)."""
+        t = lambda rows: torch.tensor(rows, device=device)
+        spec = {"T": len(self.prompts[idxs[0]]),
+                "ids": t([self.prompts[i] + self.answers[i][:-1] for i in idxs]),
+                "tgt": t([self.answers[i] for i in idxs]), "foil_tok": None, "foil_ids": None, "foil_tgt": None}
+        foil = self.foils[idxs[0]]
+        if foil is not None:
+            if len(foil) == 1 and spec["tgt"].shape[1] == 1:
+                spec["foil_tok"] = t([self.foils[i][0] for i in idxs])
+            else:
+                spec["foil_ids"] = t([self.prompts[i] + self.foils[i][:-1] for i in idxs])
+                spec["foil_tgt"] = t([self.foils[i] for i in idxs])
+        return spec
 
     def _head_means(self, device) -> dict:
         by_len = defaultdict(list)
@@ -645,14 +687,19 @@ class Recorder:
         self._disarm()
         return {l: st.sums / st.count for l, st in states.items()}
 
-    def _patch_sources(self, idxs, ids, device, reps: int = 1) -> dict:
+    def _patch_sources(self, idxs, ids, device, reps: int = 1, suffix=None) -> dict:
         """Head outputs to patch in for one prompt-length group: on the corrupted twins
         (``patch``) and on the same prompts inside ``base_context`` (``base``). The batch is
-        repeated ``reps`` times so the pass has as many rows as the pass it feeds."""
+        repeated ``reps`` times so the pass has as many rows as the pass it feeds. ``suffix``:
+        the teacher-forced answer (or foil) tokens that follow the prompt in ``ids``; the
+        corrupted twin gets the same ones, so only the prompt differs."""
         sources = {}
         if self.corrupted is not None:
             states = self._arm(capture=False, capture_full=True)
-            self.forward_fn(self.model, torch.tensor([self.corrupted[i] for i in idxs], device=device).repeat(reps, 1))
+            twin = torch.tensor([self.corrupted[i] for i in idxs], device=device)
+            if suffix is not None and suffix.shape[1]:
+                twin = torch.cat([twin, suffix], dim=1)
+            self.forward_fn(self.model, twin.repeat(reps, 1))
             self._disarm()
             sources["patch"] = {l: st.full for l, st in states.items()}
         if self.base_context is not None:
@@ -673,19 +720,51 @@ class Recorder:
                                "through those taps")
         return sources
 
-    def _final_metrics(self, ids, tgt) -> dict:
-        logits = self.forward_fn(self.model, ids)[:, -1, :].float()
+    def _sequence_logprob(self, ids, tgt, T: int):
+        """Teacher-forced scores of ``tgt`` (rows, n) given ``ids`` (rows, T + n - 1): float32
+        logits at the n answer positions and the summed log-probability of the answer."""
+        out = self.forward_fn(self.model, ids)
+        n = tgt.shape[1]
+        if out.shape[1] < n:
+            # e.g. nanoGPT without targets returns the last position only: fine for one token
+            raise ValueError(f"forward_fn returned logits for {out.shape[1]} position(s) but the answer has {n} "
+                             "tokens: for multi-token answers it must return logits at every position")
+        logits = out[:, -n:, :].float()                                        # (rows, n, V): the answer positions
         lp = torch.log_softmax(logits, dim=-1)
-        t_logit = logits.gather(1, tgt[:, None])[:, 0]
-        others = logits.scatter(1, tgt[:, None], float("-inf"))
-        lp_top, top = lp.max(dim=1)
-        best_other, runner = others.max(dim=1)
-        return {"logprob": lp.gather(1, tgt[:, None])[:, 0].cpu(), "margin": (t_logit - best_other).cpu(),
-                "top_id": top.cpu(), "p_top": lp_top.exp().cpu(), "runner_id": runner.cpu()}
+        return logits, lp, lp.gather(2, tgt[:, :, None])[:, :, 0].sum(dim=1)
+
+    def _measure(self, spec: dict, reps: int, arm) -> tuple:
+        """Metrics of one group with its batch repeated ``reps`` times. ``arm(stream)`` arms the
+        taps before each forward; a multi-token foil is a second stream and runs first, so
+        whatever the taps capture comes from the answer stream. Returns (metrics, states)."""
+        T = spec["T"]
+        foil_lp = None
+        if spec["foil_ids"] is not None:
+            arm("foil")
+            _, _, foil_lp = self._sequence_logprob(spec["foil_ids"].repeat(reps, 1), spec["foil_tgt"].repeat(reps, 1), T)
+        states = arm("answer")
+        tgt = spec["tgt"].repeat(reps, 1)
+        logits, lp, seq_lp = self._sequence_logprob(spec["ids"].repeat(reps, 1), tgt, T)
+        t_logit = logits.gather(2, tgt[:, :, None])[:, :, 0]                   # (rows, n)
+        others = logits.scatter(2, tgt[:, :, None], float("-inf"))
+        best_other, runner = others.max(dim=2)
+        lp_top, top = lp.max(dim=2)
+        if foil_lp is not None:
+            margin = seq_lp - foil_lp                                          # log P(answer) - log P(foil)
+            runner0 = runner[:, 0]
+        elif spec["foil_tok"] is not None:
+            foil = spec["foil_tok"].repeat(reps)
+            margin = t_logit[:, 0] - logits[:, 0].gather(1, foil[:, None])[:, 0]   # answer logit - foil logit
+            runner0 = foil
+        else:
+            margin = (t_logit - best_other).sum(dim=1)                         # one token: target - best other
+            runner0 = runner[:, 0]
+        return {"logprob": seq_lp.cpu(), "margin": margin.cpu(), "top_id": top[:, 0].cpu(), "p_top": lp_top[:, 0].exp().cpu(),
+                "runner_id": runner0.cpu(), "correct": (top == tgt).all(dim=1).cpu()}, states
 
     def _arm(self, capture: bool, ablate_keep: Optional[dict] = None, ablate_fill: Optional[dict] = None,
              collect: bool = False, keep_states: Optional[dict] = None, capture_out: bool = False,
-             capture_full: bool = False) -> dict:
+             capture_full: bool = False, query_pos: Optional[int] = None) -> dict:
         states = {}
         for l, tap in self.taps.items():
             if keep_states is not None:                 # continue accumulating across batches
@@ -694,7 +773,7 @@ class Recorder:
                 cap = [h for (ll, h) in self.heads if ll == l] if capture else []
                 st = _ProbeState(capture_heads=cap, ablate_keep=(ablate_keep or {}).get(l),
                                  ablate_fill=(ablate_fill or {}).get(l), collect=collect,
-                                 capture_out=capture_out, capture_full=capture_full)
+                                 capture_out=capture_out, capture_full=capture_full, query_pos=query_pos)
                 if not self.check_reconstruction:
                     st.check_tol = float("inf")
             tap._probe = st
@@ -712,7 +791,7 @@ class Recorder:
         return self.vocab[tid] if self.vocab and 0 <= tid < len(self.vocab) else str(tid)
 
     def _token_strings(self) -> dict:
-        ids = {t for p in self.prompts + (self.corrupted or []) for t in p} | set(self.targets)
+        ids = {t for p in self.prompts + (self.corrupted or []) + self.answers + [f for f in self.foils if f] for t in p}
         ids |= {o["baseline"]["top_id"] for per in self.observations.values() for o in per}
         return {str(i): self.decode(i) for i in sorted(ids)}
 
@@ -736,8 +815,14 @@ class Recorder:
         steps = sorted(self.observations)
         prompts = []
         for i, (p, t) in enumerate(zip(self.prompts, self.targets)):
+            a, f = self.answers[i], self.foils[i]
             entry = {"id": f"p{i}", "token_ids": p, "tokens": [self._display(x) for x in p],
-                     "target_id": t, "target": self._display(t), "query_position": len(p) - 1}
+                     "target_id": t, "target": "".join(self._display(x) for x in a) if len(a) > 1 else self._display(t),
+                     "query_position": len(p) - 1}
+            if len(a) > 1:
+                entry["target_ids"] = a
+            if f is not None:
+                entry["foil_ids"], entry["foil"] = f, "".join(self._display(x) for x in f)
             if self.prompt_labels:
                 entry["label"] = self.prompt_labels[i]
             prompts.append(entry)
@@ -784,6 +869,7 @@ class Recorder:
             },
             "interventions": {
                 **fmt.INTERVENTION_INFO,
+                **({"metrics": fmt.SEQUENCE_METRICS} if self._sequence_probes else {}),
                 "kinds": {k: fmt.ABLATION_KINDS[k] for k in self.ablations},
                 "reference": {"source": self._reference_source, "prompts": len(self.reference_prompts)},
                 **({"corrupted_prompts": [{"prompt": f"p{i}", "token_ids": c, "tokens": [self._display(x) for x in c]}
@@ -844,7 +930,7 @@ def summarize(per_prompt: list, prompts, targets, heads, extra: Optional[dict] =
     out = {"mean_p_target": mean([b["p_target"] for b in base]),
            "mean_logprob": mean([b.get("logprob") for b in base]),
            "mean_margin": mean([b.get("margin") for b in base]),
-           "probes_correct": mean([float(b["top_id"] == t) for b, t in zip(base, targets)])}
+           "probes_correct": mean([float(b["correct"] if "correct" in b else b["top_id"] == t) for b, t in zip(base, targets)])}
     for l, h in heads:
         hid = fmt.head_id(l, h)
         masses = []

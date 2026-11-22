@@ -160,3 +160,13 @@ Margins, mean ablations and groups are unknown for v1 runs, and the viewers say 
 ## Records made from snapshots
 
 When probes were run by `circuitreel.snapshots.SpoolProber` on weights the trainer wrote out, `run.snapshots` says so: `source`, `spool_state`, `snapshot_bytes`, `prober_device`, `prober_dtype`, `trainer_blocked_s` (`total` and `per_snapshot_max`, the time training was blocked cloning weights), `skipped_while_following` (steps a following prober passed over and probed later), and per-step `lag_s` (snapshot taken to probe finished) and `probe_s`. `probe.cost` in such a record times the prober, not training.
+
+## Multi-token answers and foils
+
+`prompts[i]` may carry `target_ids` (the answer's tokens when it has more than one; `target_id` is then the first) and `foil_ids` with its display string `foil` (a wrong continuation to contrast with). `target` is the answer's display string. When any prompt has either, `interventions.metrics` describes the sequence metrics:
+
+* `logprob` is log P(answer | prompt): the sum over the answer's tokens of the log-probability of each given the prompt and the answer tokens before it (teacher-forced). `baseline.p_target` is its exponential.
+* `margin` is log P(answer | prompt) − log P(foil | prompt) when the prompt has a foil (for single tokens: answer logit minus foil logit). Without a foil it is the sum over answer positions of the answer token's logit minus the largest other logit.
+* `baseline.correct` is true when the model's top token is the answer's at every answer position. `baseline.top_id` and `p_top` describe the first answer position.
+
+Attention rows and `query_position` are those of the prompt's last token, the query that predicts the answer's first token, whatever follows it in the input. Interventions apply at every position of the input, including the teacher-forced answer tokens. Direct attribution is not recorded for multi-token answers or multi-token foils.

@@ -30,6 +30,16 @@ INTERVENTION_INFO = {
 }
 
 
+# metric descriptions for records whose probes have multi-token answers or foils
+SEQUENCE_METRICS = {
+    "logprob": "log P(answer | prompt), natural log: the sum over the answer's tokens of log P(token | prompt and "
+               "the answer tokens before it), teacher-forced. One token: log P(target) at the final position",
+    "margin": "with a foil: log P(answer | prompt) - log P(foil | prompt) (single tokens: answer logit minus foil "
+              "logit). Without a foil: the sum over answer positions of the answer token's logit minus the largest "
+              "other logit",
+}
+
+
 def head_id(layer: int, head: int) -> str:
     return f"L{layer}H{head}"
 
@@ -139,6 +149,16 @@ def validate_run(run: dict) -> dict:
         need(isinstance(ids, list) and ids and all(isinstance(t, int) for t in ids), f"{pid}: token_ids")
         need(isinstance(toks, list) and len(toks) == len(ids), f"{pid}: tokens must match token_ids length")
         need(isinstance(p.get("target_id"), int), f"{pid}: target_id must be int")
+        for key in ("target_ids", "foil_ids"):
+            if p.get(key) is not None:
+                need(isinstance(p[key], list) and p[key] and all(isinstance(t, int) and not isinstance(t, bool) for t in p[key]),
+                     f"{pid}: {key} must be a non-empty list of token ids")
+                if vocab is not None:
+                    need(all(0 <= t < len(vocab) for t in p[key]), f"{pid}: {key} holds a token id outside vocab")
+        if p.get("target_ids") is not None:
+            need(p["target_ids"][0] == p["target_id"], f"{pid}: target_id must be the first of target_ids")
+        if p.get("foil_ids") is not None:
+            need(p["foil_ids"] != (p.get("target_ids") or [p["target_id"]]), f"{pid}: the foil is identical to the answer")
         need(p.get("query_position") == len(ids) - 1, f"{pid}: query_position must be the final position")
         if vocab is not None:
             for t in ids + [p["target_id"]]:

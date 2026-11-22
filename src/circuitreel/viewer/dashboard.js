@@ -66,7 +66,7 @@ function derive(run) {
   const keys = [...new Set((run.scalars || []).flatMap((r) => Object.keys(r)).filter((k) => k !== "step"))];
   if (!keys.includes("train_loss") && Object.values(scal).some((r) => isNum(r.train_loss))) keys.push("train_loss");
   const meanP = steps.map((s) => mean(prompts.map((p) => base(at(s, p.id)))));
-  const correct = steps.map((s) => prompts.filter((p) => { const o = at(s, p.id); return o && o.baseline && o.baseline.top_id === p.target_id; }).length);
+  const correct = steps.map((s) => prompts.filter((p) => { const o = at(s, p.id); return o && o.baseline && (typeof o.baseline.correct === "boolean" ? o.baseline.correct : o.baseline.top_id === p.target_id); }).length);
   // causal metric: the logit margin (target logit - best other logit) when recorded. Unlike P and
   // log P it keeps moving as the model grows confident (log P -> 0 as P -> 1). v1 runs: log P.
   const metric = run.observations.some((o) => o.baseline && isNum(o.baseline.margin)) ? "margin" : "logprob";

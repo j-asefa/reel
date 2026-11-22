@@ -166,10 +166,14 @@ def reconstruction_tolerance(scores: torch.Tensor, v: torch.Tensor, u: float, at
 class _ProbeState:
     """Per-pass instructions set by the Recorder; never present during training."""
     __slots__ = ("capture_heads", "ablate_keep", "ablate_fill", "collect", "sums", "count",
-                 "captured", "stats", "check_tol", "capture_out", "out", "capture_full", "full")
+                 "captured", "stats", "check_tol", "capture_out", "out", "capture_full", "full", "query_pos")
 
     def __init__(self, capture_heads=(), ablate_keep=None, ablate_fill=None, collect=False,
-                 check_tol=1e-4, capture_out=False, capture_full=False):
+                 check_tol=1e-4, capture_out=False, capture_full=False, query_pos=None):
+        # query_pos: the position whose attention row and head output are captured. None = the
+        # last position. A probe with a multi-token answer feeds prompt + answer prefix, and
+        # the query that predicts the answer's first token is the prompt's last position.
+        self.query_pos = query_pos
         # capture_full=True: keep every head's output at every position, (B, H, T, Dh), as
         # the source of a later patch
         self.capture_full = capture_full
@@ -214,6 +218,14 @@ class AttentionTap(nn.Module):
             raise ValueError(f"AttentionTap(layer={self.layer}) expects head_out shaped "
                              f"(B, {self.n_heads}, T, Dh); got {tuple(head_out.shape)}")
         t = head_out.shape[2] - 1               # final real query (prompts are length-grouped)
+        if probe.query_pos is not None:
+            if not 0 <= probe.query_pos <= t:
+                raise ValueError(f"query position {probe.query_pos} outside the input (length {t + 1})")
+            if probe.query_pos < t and probe.capture_heads:
+                # causal attention: positions up to the query see only keys up to the query
+                q, k = q[:, :, :probe.query_pos + 1], k[:, :, :probe.query_pos + 1]
+                v = None if v is None else v[:, :, :probe.query_pos + 1]
+            t = probe.query_pos
         if probe.capture_heads:
             if q.shape[1] != self.n_heads:
                 raise ValueError(f"AttentionTap(layer={self.layer}) expects q shaped "
