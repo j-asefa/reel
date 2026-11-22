@@ -91,3 +91,49 @@ snapshots on the same run; B probes that spool after it finishes).
 
 Reported, not gated: `inloop`'s timed loop against the plain mean (the cost streaming removes),
 per-snapshot lag and probe time, snapshot size, and the sync delay.
+
+### Results (2026-11-22, one H200, Hyperbolic rental `rental-id`, 00:28–00:49 UTC, about $1.60)
+
+Only one machine could be rented. Two H100 requests and the second H200 request never started
+(12, 12 and 21 minutes of waiting; not billed), so everything ran on machine A and **S3 was not
+run**. Raw: `spike_out/follow_*.json`.
+
+| Bar | Result |
+|---|---|
+| S1, training is not slowed | **pass**. `plain1` 84.17 s, `plain2` 84.85 s (mean 84.51), `snap` 84.53 s: +0.02%. Nothing was following live, so this is the cost of writing snapshots alone. |
+| S2, the trainer is barely blocked | **pass**. 11 snapshots of 40.4 MB: 0.033 s of clone time in total, 0.04% of the loop; largest single clone 6.5 ms. |
+| S3, a follower on another machine keeps up | **not run**: no second machine. |
+| S4, same numbers as in-loop | **fail as written**. Same steps; baseline margins differ by 0.0 and direct attribution by 0.0, so the prober had exactly the trainer's weights. But the focus sets differ in 1 head of 32, and paired effects differ by up to 1.06 logits (bar: 0.05). Diagnosis below. |
+| S5, one GPU is refused | **pass**. A prober on the training GPU with `follow` against a running spool exited with the "probe after training" refusal and wrote no record. |
+
+Reported: the `inloop` run's loop took 103.03 s, 21.9% more than plain, for 11 probes. Probing the
+same spool afterwards took 18.8 s (4.6 s for the full probe at step 0, 1.2–1.4 s for each cheap
+probe, 3.1 s at step 1000). The work is the same size; it moved off the training clock.
+
+### Why S4 failed: 16-bit results differ between processes on this stack
+
+The mismatch is not caused by snapshots. Three further checks on the same machine
+(`follow_isolation.json`, `follow_compare_prober_vs_prober.json`):
+
+* **One process is exactly repeatable.** Probing the step-1000 snapshot twice in one prober
+  process gives identical baselines, untouched copies, and zero- and mean-ablation values for
+  every head and layer. Running 20 training steps with learning rate 0 in that process and
+  probing again changes nothing either.
+* **Two prober processes on the same spool disagree with each other**, by more than the
+  prober disagrees with the in-loop record: baseline margin up to 0.25 logits, direct
+  attribution up to 0.19, a single prompt's paired effect up to 3.9 logits, and a different
+  focus set.
+* The frozen-weight fingerprint and the parameter set matched in every case.
+
+So on Unsloth in bf16, the same weights give slightly different logits from one process to the
+next and identical logits within a process. The likely cause is that kernels are chosen once per
+process; that was not investigated. This is the same order as the bf16 uncertainty already
+measured for this stack (`unsloth-spike-plan.md`: about 0.5 nats median, up to 2), and it applies
+to any two runs of circuitreel on this stack, in-loop or not. What streaming changes is that the
+probe always runs in a different process from training.
+
+Not established: how far **prompt-averaged** effects differ between processes (the records were
+not kept after the rental ended), and whether a float32 prober agrees across processes. On CPU in
+float32 the test suite requires a spool probed afterwards to equal the in-loop record exactly,
+and it does. A restated S4 would compare prompt-averaged effects, or use a float32 prober; that is
+the owner's call and would be fixed before a new run.
