@@ -164,3 +164,44 @@ Reported, not gated: the same per-prompt and prompt-averaged comparisons for two
 processes; for two bf16 probers run with deterministic settings (`use_deterministic_algorithms`,
 `CUBLAS_WORKSPACE_CONFIG`, cuDNN benchmark off); and for the float32 prober against the in-loop
 bf16 record, which shows how far 16-bit probing is from 32-bit on the same weights.
+
+### Results of the second check (2026-11-22, RTX PRO 6000 Blackwell × 8, rental `rental-id`, 04:06–04:22 UTC, about $5.50)
+
+Run unattended by `scripts/unsloth_spike/follow_driver.sh`; trainer on GPU 0, probers on GPUs
+1–6. Raw: `spike_out/follow_*.json`, `spike_out/driver.log`. The full records are kept locally
+in `replays/follow/` (not committed, 6 files). An earlier rental of the same machine type
+(`rental-id`) ran nothing: the agent's session was interrupted after it started and the
+safety timer ended it after 45 minutes, about $15.
+
+| Bar | Result |
+|---|---|
+| S1b, training is not slowed with a live follower | **pass**. `plain1` 112.64 s, `plain2` 112.81 s (mean 112.73); `snap` with a prober following on GPU 1: 113.87 s, +1.0%. |
+| S3b, the follower keeps up | **pass**. All 11 snapshots probed in order, none skipped. From step 300 to 900 the lag was 0.69–0.84 s for probes that took 0.61–0.63 s. The full probes lagged 2.9 s (step 0, a 2.4 s probe) and 1.7 s (step 1000). |
+| S4a, same conclusions as in-loop | **pass, and exactly**. 3,534 cells compared; every prompt-averaged effect, every verdict, every per-prompt baseline, paired effect and direct-attribution value, and the focus heads at every step are identical between the in-loop record and the prober's. |
+| S4b, a float32 prober is repeatable | **not run**. Both float32 probers failed before probing: after `model.float()` Unsloth's forward mixes bf16 and float32 tensors ("expected mat1 and mat2 to have the same dtype"). A float32 prober for an Unsloth-trained adapter needs a different construction; none was tried. |
+| One GPU is refused (repeat of S5) | **pass**, same refusal. |
+
+Reported:
+
+* The `inloop` run took 121.70 s, 8.0% more than plain (the recorder reports 6.1% for the probes
+  after step 0). On the H200 the same settings cost 21.9%; that GPU trains this model faster, so
+  the same probes are a larger share.
+* Trainer blocked for 0.022 s in total over 11 snapshots; largest single clone 3.5 ms.
+* **Two bf16 prober processes agreed exactly on this machine**, as did two run with deterministic
+  settings (which took 19 s against 11 s). This contradicts the H200 run above, where two prober
+  processes on the same spool differed by up to 0.25 logits in a baseline and 3.9 in one effect.
+
+### What the two runs together say about repeatability
+
+On the RTX PRO 6000 machine, processes on different GPUs of the same model give bit-identical
+probe results, in-loop or from snapshots. On the H200, separate processes on the same GPU did
+not, while one process was exactly repeatable. So the cross-process difference is **not a
+property of circuitreel, of snapshots, or of Unsloth in bf16 as such**; it appeared on one
+machine and not on another. What differed between them: GPU model (H200 vs RTX PRO 6000
+Blackwell), and on the H200 the processes ran one after another on a GPU that had just been used
+for training. Which of these matters, or whether it was something else about that machine, is
+not known. One run on each.
+
+Practical reading: a record made by a prober can equal the in-loop record exactly, and did here.
+Before relying on per-prompt agreement between two processes on a given machine, check it: probe
+the same spool twice and compare.
