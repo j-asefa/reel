@@ -117,6 +117,8 @@ class SnapshotWriter:
         path such as ``/dev/shm/...`` keeps the write off the disk.
     every / probes+total_steps : the schedule, as for ``Recorder``. Step 0 is always written
         (at construction, unless ``capture_initial=False``).
+    steps : alternative to ``every`` and ``probes``: snapshot at exactly these steps (plus step 0),
+        for example ``circuitreel.log_steps(total_steps)``.
     extra_steps : more steps to snapshot.
     background : write on a background thread (default). The training thread then only
         clones the tensors on their device. False writes inline (tests, debugging).
@@ -126,9 +128,15 @@ class SnapshotWriter:
 
     def __init__(self, model: nn.Module, spool, every: Optional[int] = None, probes: Optional[int] = None,
                  total_steps: Optional[int] = None, extra_steps: Iterable[int] = (), capture_initial: bool = True,
-                 background: bool = True, max_pending: int = 4, run_info: Optional[dict] = None):
+                 background: bool = True, max_pending: int = 4, run_info: Optional[dict] = None,
+                 steps: Optional[Iterable[int]] = None):
+        if steps is not None:
+            if every is not None or probes is not None:
+                raise ValueError("pass exactly one of every=, probes= or steps=")
+            extra_steps = set(extra_steps) | {int(x) for x in steps if int(x) > 0}
+            every = 1 << 62
         if (every is None) == (probes is None):
-            raise ValueError("pass exactly one of every= or probes=")
+            raise ValueError("pass exactly one of every=, probes= or steps=")
         if probes is not None:
             if not total_steps:
                 raise ValueError("probes= needs total_steps=")
@@ -149,7 +157,8 @@ class SnapshotWriter:
         self._error: Optional[BaseException] = None
         self._index_lock = threading.Lock()
         self.manifest = {
-            "format": SPOOL_FORMAT, "state": "running", "every": self.every, "total_steps": self.total_steps,
+            "format": SPOOL_FORMAT, "state": "running", "every": None if steps is not None else self.every,
+            "total_steps": self.total_steps,
             "created_unix": time.time(), "base_fingerprint": base_fingerprint(model),
             "base_fingerprint_values": base_fingerprint(model, with_dtype=False),
             "trainable": {n: [list(p.shape), str(p.dtype)] for n, p in self._params.items()},

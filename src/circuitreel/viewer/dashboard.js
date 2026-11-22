@@ -79,6 +79,15 @@ function derive(run) {
     return e && isNum(e[m]) && isNum(b) ? e[m] - b : null;
   })));
   const has = (iid) => ivs.some((d) => d.id === iid);
+  // prompt groups: the label prefix before the first ":" (as in circuitreel.stats); one group = no split
+  const groupOf = (p) => (p.label && p.label.includes(":") ? p.label.split(":", 1)[0] : "all");
+  const promptGroups = {};
+  for (const p of prompts) (promptGroups[groupOf(p)] = promptGroups[groupOf(p)] || []).push(p);
+  const deltaIn = (iid, ps, m = metric) => steps.map((s) => mean(ps.map((p) => {
+    const o = at(s, p.id), e = o && o.effects ? o.effects[iid] : null;
+    const r = e && isNum(e.ref) && o.null ? o.null[e.ref] : null, b = r ? r[m] : (o && o.baseline ? o.baseline[m] : null);
+    return e && isNum(e[m]) && isNum(b) ? e[m] - b : null;
+  })));
   const importance = {};               // importance[kind][headId] -> series of Δ metric
   for (const k of kinds) { importance[k] = {}; for (const h of heads) if (has(`${k}/${h.id}`)) importance[k][h.id] = delta(`${k}/${h.id}`); }
   const mlps = ivs.filter((d) => d.target === "mlp");
@@ -144,7 +153,7 @@ function derive(run) {
   }
   const M = metric === "margin" ? { name: "logit margin", short: "margin", unit: "logits", tip: (v) => "" }
                                 : { name: "log P(target)", short: "log P", unit: "nats", tip: (v) => (isNum(v) ? ` (P × ${Math.exp(v).toPrecision(3)})` : "") };
-  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, floor, mlpEffects, layerEffects, groups, members, answerAttn, maxLogit, entropy, metric, M };
+  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, floor, mlpEffects, promptGroups, deltaIn, ivs, layerEffects, groups, members, answerAttn, maxLogit, entropy, metric, M };
 }
 
 // ------------------------------------------------------------ generic line chart
@@ -244,7 +253,7 @@ function render() {
   const total = st.total_steps || null;
   $("progress-text").textContent = total ? `step ${fmtStep(s)} of ${fmtStep(total)} (${(100 * s / total).toFixed(0)}%)` : `step ${fmtStep(s)}`;
   $("progress-fill").style.width = total ? Math.min(100, 100 * s / total) + "%" : "100%";
-  $("sampling-text").textContent = `probed every ${run.probe.interval} optimiser steps · ${D.steps.length} recorded steps · ${D.prompts.length} probe prompts × ${D.heads.length} heads`;
+  $("sampling-text").textContent = `${run.probe.interval ? `probed every ${run.probe.interval} optimiser steps` : "probed at chosen optimiser steps"} · ${D.steps.length} recorded steps · ${D.prompts.length} probe prompts × ${D.heads.length} heads`;
 
   // KPIs
   const chance = info.chance || {};
@@ -393,6 +402,27 @@ function render() {
     $("mlp-hint").textContent = `each layer's whole MLP output ${what} (recorded intervention), Δ ${D.M.name}, mean over probe prompts` +
       (D.kinds.length > 1 ? ` · other recorded kinds (${D.kinds.filter((k) => k !== mk).join(", ")}) are in run.json` : "");
     $("mlp-legend").innerHTML = `<span>${mk === "base" ? "the change to this MLP helps" : "MLP helps"} ${ramp} ${mk === "base" ? "hurts" : "MLP hurts"}</span>${scaleNote(extM)}`;
+  }
+  // layers (and MLPs) split by prompt group: pooling hides effects of opposite sign in different groups
+  const gnames = Object.keys(D.promptGroups);
+  const bk = ["base", "mean", "zero", "patch"].find((k) => D.ivs.some((d) => d.kind === k && (d.target === "layer" || d.target === "mlp")));
+  $("bygroup-panel").style.display = gnames.length > 1 && bk ? "" : "none";
+  if (gnames.length > 1 && bk) {
+    const defs = D.ivs.filter((d) => d.kind === bk && (d.target === "layer" || d.target === "mlp"));
+    const rows = defs.map((d) => { const name = d.id.split("/")[1], mlp = d.target === "mlp"; const layer = +name.replace(/^(layer|mlp)_L/, "");
+      return { id: name, layer, label: (mlp ? "MLP " : "attn ") + "L" + layer, mlp }; }).sort((a, b) => b.layer - a.layer || (a.mlp ? 1 : -1));
+    const per = Object.fromEntries(gnames.map((g) => [g, Object.fromEntries(defs.map((d) => [d.id.split("/")[1], D.deltaIn(d.id, D.promptGroups[g])]))]));
+    const extG = p95(gnames.flatMap((g) => Object.values(per[g])));
+    const box = $("bygroup"); box.innerHTML = "";
+    for (const g of gnames) {
+      const div = document.createElement("div"); div.className = "mult"; div.dataset.testid = "bygroup-" + g;
+      div.innerHTML = `<h3>${esc(g)} <span class="sub">${D.promptGroups[g].length} prompts</span></h3><div class="chart"></div>`;
+      box.appendChild(div);
+      heatmap(div.querySelector(".chart"), D, per[g], (v) => diverging(v, extG), (v) => `${esc(g)}: Δ ${D.M.name} = ${fmtD(v)}`, `Layers for prompt group ${g}`, rows);
+    }
+    const what = { base: "set to its base-model output", mean: "replaced by its mean output", zero: "set to 0", patch: "replaced by its output on the corrupted prompt" }[bk];
+    $("bygroup-hint").textContent = `each layer's attention (all recorded heads together)${defs.some((d) => d.target === "mlp") ? " and MLP" : ""} ${what}, Δ ${D.M.name}, averaged within each prompt group. Groups come from the prompt labels ("group: text").`;
+    $("bygroup-legend").innerHTML = `<span>${bk === "base" ? "the change helps this group" : "helps this group"} ${ramp} hurts</span>${scaleNote(extG)}<span>one scale for all groups</span>`;
   }
   // whole layers
   const lk = D.layerEffects.mean && Object.keys(D.layerEffects.mean).length ? "mean" : D.layerEffects.zero && Object.keys(D.layerEffects.zero).length ? "zero" : null;

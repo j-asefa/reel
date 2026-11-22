@@ -174,3 +174,7 @@ Attention rows and `query_position` are those of the prompt's last token, the qu
 ## MLP layers
 
 When the model has `MLPTap`s, `interventions.list` holds entries with `"target": "mlp"`, `"heads": null` and `"layer": <n>`, with ids `<kind>/mlp_L<n>`, for every recorded kind. `interventions.mlp_site` describes the site (the layer's whole MLP output, before it is added to the residual stream, replaced at all positions) and `interventions.mlp_layers` lists the tapped layers. Their values sit in `observations[j].effects` like any other intervention, with the same paired reference. There is no direct attribution for MLPs, and no check yet that the recorded components add up to the model's output.
+
+## Explicit probe steps
+
+A recorder given `steps=` (for example `circuitreel.log_steps(total_steps)`) writes `probe.interval: null` and `probe.schedule: {"kind": "explicit", "steps": [...]}`. Step 0 is still recorded.

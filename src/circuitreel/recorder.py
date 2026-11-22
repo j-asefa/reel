@@ -30,6 +30,16 @@ def _default_forward(model, ids):
     return out
 
 
+def log_steps(total_steps: int, n: int = 20) -> list:
+    """About ``n`` optimiser steps spaced evenly on a log scale from 1 to ``total_steps`` (both
+    included; duplicates from rounding removed, so short runs give fewer). Dense early, where
+    training changes fastest: pass as ``steps=`` to ``Recorder`` or ``SnapshotWriter``."""
+    total_steps, n = int(total_steps), int(n)
+    if total_steps < 1 or n < 2:
+        raise ValueError("log_steps needs total_steps >= 1 and n >= 2")
+    return sorted({max(1, round(total_steps ** (i / (n - 1)))) for i in range(n)})
+
+
 def _sig(x: float) -> float:
     return float(f"{x:.6g}")
 
@@ -52,6 +62,8 @@ class Recorder:
         tokens: answer logit minus foil logit) instead of the answer against the best other
         token. A multi-token foil costs a second forward pass for every pass.
     every : probe every ``every`` optimiser steps (step 0 is always probed).
+    steps : alternative to ``every`` and ``probes``: probe at exactly these optimiser steps
+        (plus step 0), for example ``log_steps(total_steps)`` for dense early coverage.
     probes : alternative to ``every``: probe this many times over ``total_steps``
         (``every = ceil(total_steps / probes)``), plus step 0. Probe cost is fixed per
         probe, so a count per run keeps the overhead independent of the run length.
@@ -167,13 +179,22 @@ class Recorder:
                  cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
                  base_context: Optional[Callable] = None, null_reference: bool = True,
-                 distributed="auto", foils=None, mlp_taps=None):
+                 distributed="auto", foils=None, mlp_taps=None, steps: Optional[Iterable[int]] = None):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if not len(prompts):
             raise ValueError("need at least one probe prompt")
+        self.explicit_steps = None
+        if steps is not None:
+            if every is not None or probes is not None:
+                raise ValueError("pass exactly one of every=, probes= or steps=")
+            self.explicit_steps = sorted({int(x) for x in steps if int(x) > 0})
+            if not self.explicit_steps:
+                raise ValueError("steps= needs at least one step above 0")
+            extra_steps = set(extra_steps) | set(self.explicit_steps)
+            every = 1 << 62                                  # never divides a step: only the listed steps probe
         if (every is None) == (probes is None):
-            raise ValueError("pass exactly one of every= or probes=")
+            raise ValueError("pass exactly one of every=, probes= or steps=")
         if probes is not None:
             if int(probes) < 1:
                 raise ValueError("probes must be >= 1")
@@ -856,7 +877,8 @@ class Recorder:
             "vocab": self.vocab,
             **({"token_strings": self._token_strings()} if self.decode is not None else {}),
             "probe": {
-                "interval": self.every,
+                "interval": None if self.explicit_steps else self.every,
+                **({"schedule": {"kind": "explicit", "steps": self.explicit_steps}} if self.explicit_steps else {}),
                 "extra_steps": sorted(self.extra_steps),
                 "step_semantics": "number of optimiser updates applied before the probe (0 = initial weights)",
                 "mode": "model.eval(), torch.no_grad(), RNG state forked and restored",

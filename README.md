@@ -182,6 +182,8 @@ rec = Recorder(model, prompts, targets, every=10,
 
 In a fresh demo run (seed 0, `runs/demo-seed0`, not the delivered replay) at step 1500, mean ablation of `L0H2` costs 2.81 logits of margin, while its direct effect is 0.03 and patching it from the twin costs 0.02: it matters, but through later layers and independently of which answer is present. `L1H1` and `L1H3` are the reverse: mean ablation costs 1.06 and 1.64, patching from the twin costs 5.98 and 6.09, so they carry the answer itself.
 
+**Log-spaced steps and prompt groups.** `Recorder(..., steps=log_steps(total_steps))` (and the same on `SnapshotWriter`) probes at about 20 steps spaced evenly on a log scale, dense early where training changes fastest, in place of `every=`. When prompt labels have the form `"group: text"`, the dashboard adds a "Layers by prompt group" panel: one layers × steps heatmap per group, on one colour scale. Averaging all prompts together hides a layer that helps one group and hurts another.
+
 **MLP layers.** Attention heads are half the model. An `MLPTap` on a layer's MLP output makes that whole MLP one more component the recorder can zero, mean-ablate, patch from a twin prompt, or set to its base-model output:
 
 ```python
