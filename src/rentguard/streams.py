@@ -11,7 +11,8 @@ import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
-KERNEL = "dmesg -wT 2>&1 || journalctl -kf 2>&1"
+# root where there is passwordless sudo (Lambda logs in as ubuntu), else whatever the user may read
+KERNEL = "sudo -n dmesg -wT 2>/dev/null || dmesg -wT 2>/dev/null || journalctl -kf 2>&1"
 
 GPU = (
     'while true; do '

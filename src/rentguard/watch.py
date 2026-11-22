@@ -23,6 +23,7 @@ class Config:
     out: Path
     interval: float = 20.0          # seconds between probes
     grace: float = 150.0            # seconds unreachable before terminating
+    boot_grace: float = 600.0       # the same, before the machine has answered for the first time
     probe_timeout: float = 8.0
     max_seconds: float | None = None
     terminate: bool = True
@@ -64,23 +65,33 @@ def watch(provider, cfg: Config, log=print) -> int:
     cfg.out.mkdir(parents=True, exist_ok=True)
     probes, events = cfg.out / "probes.jsonl", cfg.out / "events.jsonl"
     rental = provider.state(cfg.rental_id)
-    if not rental.host or not rental.port:
-        raise ProviderError(f"rental {cfg.rental_id} has no SSH endpoint yet (state {rental.state})")
+    waited = time.monotonic()
+    while not (rental.host and rental.port):     # still being provisioned
+        if rental.terminated_at or rental.state.lower() == "terminated":
+            raise ProviderError(f"rental {cfg.rental_id} is already terminated")
+        if time.monotonic() - waited >= cfg.boot_grace:
+            raise ProviderError(f"rental {cfg.rental_id} has no SSH endpoint after "
+                                f"{cfg.boot_grace:.0f} s (state {rental.state}); it was not terminated")
+        time.sleep(min(cfg.interval, 10))
+        rental = provider.state(cfg.rental_id)
     _append(events, {"event": "started", "at": now(), "provider": provider.name, "rental": rental.as_dict(),
                      "interval": cfg.interval, "grace": cfg.grace, "terminate": cfg.terminate})
     log(f"watching {rental.rental_id} at {rental.host}:{rental.port}; "
         f"{'terminates' if cfg.terminate else 'reports'} after {cfg.grace:.0f} s without an SSH greeting")
 
     streams = []
-    for name, remote in cfg.streams.items():
-        argv = cfg.stream_argv(name, remote) if cfg.stream_argv else ssh_argv(
-            rental.host, rental.port, rental.user or "root", cfg.key, remote)
-        s = Stream(name, argv, cfg.out / f"{name}.log")
-        s.start()
-        streams.append(s)
+
+    def start_streams() -> None:
+        for name, remote in cfg.streams.items():
+            argv = cfg.stream_argv(name, remote) if cfg.stream_argv else ssh_argv(
+                rental.host, rental.port, rental.user or "root", cfg.key, remote)
+            stream = Stream(name, argv, cfg.out / f"{name}.log")
+            stream.start()
+            streams.append(stream)
 
     started = time.monotonic()
     lost_since = None
+    seen_ok = False                 # a machine that is still booting gets boot_grace, not grace
     outcome, code = "stopped", EXIT_ENDED
     try:
         while True:
@@ -97,11 +108,15 @@ def watch(provider, cfg: Config, log=print) -> int:
                 break
             if p.ok:
                 lost_since = None
+                if not seen_ok:
+                    seen_ok = True
+                    _append(events, {"event": "first_greeting", "at": now()})
+                    start_streams()
             else:
                 lost_since = lost_since if lost_since is not None else time.monotonic() - p.seconds
                 elapsed = time.monotonic() - lost_since
                 log(f"{now()} no SSH greeting for {elapsed:.0f} s ({p.kind}); provider says {provider_state}")
-                if elapsed >= cfg.grace:
+                if elapsed >= (cfg.grace if seen_ok else cfg.boot_grace):
                     outcome, code = "unreachable", EXIT_UNREACHABLE
                     break
             if cfg.max_seconds is not None and time.monotonic() - started >= cfg.max_seconds:

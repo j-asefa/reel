@@ -55,7 +55,8 @@ def build(out: Path) -> dict:
     probes = [json.loads(line) for line in (out / "probes.jsonl").read_text().splitlines() if line.strip()]
     events_path = out / "events.jsonl"
     events = [json.loads(line) for line in events_path.read_text().splitlines() if line.strip()] if events_path.exists() else []
-    rental = next((e["rental"] for e in events if e.get("event") == "started"), {})
+    start_event = next((e for e in events if e.get("event") == "started"), {})
+    rental = start_event.get("rental", {})
 
     last_ok = next((p for p in reversed(probes) if p["probe"]["kind"] == "ok"), None)
     # the outage is the trailing run of failed probes
@@ -70,7 +71,8 @@ def build(out: Path) -> dict:
     ended = next((e for e in reversed(events) if e.get("event") == "ended"), None)
 
     end_time = _parse((terminate or ended or {}).get("at")) or _parse(probes[-1]["at"] if probes else None)
-    started = _parse(rental.get("started_at"))
+    # Some providers report no start time; then the total is counted from when the watch began.
+    started = _parse(rental.get("started_at")) or _parse(start_event.get("at"))
     rate = rental.get("cost_per_hour_cents")
     # Unreachable time is counted from the last good probe: the failure happened somewhere
     # between that probe and the first failed one, so this is the upper bound.
@@ -81,8 +83,10 @@ def build(out: Path) -> dict:
     kernel_all = tail(out / "kernel.log", 100000)
     record = {
         "schema": "rentguard.incident/v1",
-        "provider": next((e.get("provider") for e in events if e.get("event") == "started"), None),
+        "provider": start_event.get("provider"),
         "rental": rental,
+        "watch_started": start_event.get("at"),
+        "total_counted_from": "provider start time" if rental.get("started_at") else "watch start",
         "outcome": (ended or {}).get("outcome", "unknown"),
         "probes": len(probes),
         "last_ok_probe": last_ok["at"] if last_ok else None,
@@ -117,7 +121,7 @@ def render(rec: dict) -> str:
         f"- Rental ID: {r.get('rental_id')}" + (f" (instance name {r['name']})" if r.get("name") else ""),
         f"- Type and region: {r.get('gpu_type')} x{r.get('gpu_count')}, {r.get('region')}",
         f"- SSH endpoint: {r.get('host')}:{r.get('port')}",
-        f"- Started: {r.get('started_at')}",
+        f"- Started: {r.get('started_at') or 'not reported by the provider'} (watch began {rec.get('watch_started')})",
         f"- Rate: {'$%.2f/h' % (rate / 100) if rate is not None else 'unknown'}",
         "",
         "## What was observed",
@@ -143,7 +147,8 @@ def render(rec: dict) -> str:
         lines += ["", "## Last system and GPU readings", "", "```", *rec["gpu_tail"], "```"]
     lines += ["", "## Money", ""]
     if rec["billed_total_usd"] is not None:
-        lines.append(f"- Whole rental: {rec['seconds_total']} s, about ${rec['billed_total_usd']:.2f}")
+        lines.append(f"- Whole rental, counted from the {rec.get('total_counted_from', 'provider start time')}: "
+                     f"{rec['seconds_total']} s, about ${rec['billed_total_usd']:.2f}")
     if rec["billed_unreachable_usd_upper_bound"] is not None:
         lines.append(f"- From the last good probe to the end: {rec['seconds_unreachable_upper_bound']} s, "
                      f"about ${rec['billed_unreachable_usd_upper_bound']:.2f}")

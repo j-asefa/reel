@@ -10,7 +10,7 @@ from pathlib import Path
 
 from rentguard import incident
 from rentguard.probe import probe
-from rentguard.providers import Hyperbolic, ProviderError
+from rentguard.providers import Hyperbolic, Lambda, ProviderError
 from rentguard.watch import EXIT_DEADLINE, EXIT_ENDED, EXIT_NOT_CONFIRMED, EXIT_UNREACHABLE, Config, watch
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -146,7 +146,7 @@ class WatchTest(unittest.TestCase):
         return p
 
     def cfg(self, **kw):
-        base = dict(rental_id="R1", out=self.out, interval=0.05, grace=0.3, probe_timeout=1, streams={})
+        base = dict(rental_id="R1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=1, streams={})
         return Config(**(base | kw))
 
     def die_after(self, seconds):
@@ -227,7 +227,7 @@ class WatchTest(unittest.TestCase):
 
     def test_streams_are_timestamped_and_survive_in_the_report(self):
         p = self.provider()
-        self.machine.mode = "close"
+        self.die_after(0.4)                               # answers first, so the streams start
         kernel = (FIXTURES / "hyperbolic-vda-kernel-tail.log").read_text()
         script = f"import sys,time\nsys.stdout.write({kernel!r}); sys.stdout.flush(); time.sleep(30)"
         cfg = self.cfg(streams={"kernel": "ignored"}, stream_argv=lambda name, remote: [sys.executable, "-c", script])
@@ -249,10 +249,109 @@ class WatchTest(unittest.TestCase):
         written = "".join(f.read_text() for f in self.out.iterdir()) + "".join(map(str, self.logs))
         self.assertNotIn("secret-token", written)
 
-    def test_rental_without_endpoint_is_an_error(self):
+    def test_rental_without_endpoint_is_an_error_and_is_not_terminated(self):
         p = self.provider(endpoint=False)
         with self.assertRaises(ProviderError):
             watch(p.client, self.cfg(), log=self.logs.append)
+        self.assertEqual(p.terminate_calls, [])
+
+    def test_booting_machine_gets_the_longer_limit(self):
+        p = self.provider()
+        self.machine.mode = "close"                       # not up yet
+        threading.Timer(0.6, lambda: setattr(self.machine, "mode", "ok")).start()
+        code = watch(p.client, self.cfg(grace=0.2, boot_grace=3, max_seconds=1.2, terminate=False), log=self.logs.append)
+        self.assertEqual(code, EXIT_DEADLINE)             # never judged unreachable while booting
+        self.assertIn("first_greeting", [e["event"] for e in self.events()])
+
+    def test_streams_start_only_after_the_first_greeting(self):
+        p = self.provider()
+        self.machine.mode = "close"
+        cfg = self.cfg(streams={"kernel": "x"}, stream_argv=lambda n, r: [sys.executable, "-c", "print('hi')"])
+        watch(p.client, cfg, log=self.logs.append)
+        self.assertFalse((self.out / "kernel.log").exists())
+
+
+class FakeLambda:
+    """An HTTP server speaking the two Lambda Cloud API calls rentguard uses."""
+
+    def __init__(self, machine_port):
+        outer = self
+        self.status, self.gone, self.terminate_calls = "active", False, []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, body):
+                data = json.dumps(body).encode()
+                self.send_response(code)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                if outer.gone or not self.path.endswith("/instances/i-1"):
+                    return self._send(404, {"error": {"code": "global/object-does-not-exist"}})
+                self._send(200, {"data": {
+                    "id": "i-1", "name": "pf-run", "ip": "127.0.0.1", "status": outer.status,
+                    "region": {"name": "us-south-2"}, "ssh_key_names": ["exe-dev-vm"],
+                    "instance_type": {"name": "gpu_1x_a6000", "price_cents_per_hour": 109, "specs": {"gpus": 1}}}})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                outer.terminate_calls.append((self.path, body))
+                outer.status = "terminating"
+                self._send(200, {"data": {"terminated_instances": [{"id": "i-1"}]}})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.client = Lambda(api_base=f"http://127.0.0.1:{self.server.server_port}/api/v1", token="secret-token", timeout=5)
+
+    def close(self):
+        self.server.shutdown()
+
+
+class LambdaTest(unittest.TestCase):
+    def setUp(self):
+        self.machine = FakeMachine("ok")
+        self.addCleanup(self.machine.close)
+        self.fake = FakeLambda(self.machine.port)
+        self.addCleanup(self.fake.close)
+        self.out = Path(tempfile.mkdtemp())
+
+    def test_state_fields(self):
+        st = self.fake.client.state("i-1")
+        self.assertEqual((st.state, st.host, st.port, st.user), ("active", "127.0.0.1", 22, "ubuntu"))
+        self.assertEqual((st.gpu_type, st.gpu_count, st.region, st.cost_per_hour_cents),
+                         ("gpu_1x_a6000", 1, "us-south-2", 109))
+        self.assertIsNone(st.started_at)
+
+    def test_unknown_instance_reads_as_terminated(self):
+        self.fake.gone = True
+        self.assertEqual(self.fake.client.state("i-1").state, "terminated")
+
+    def test_terminate_request_shape(self):
+        self.fake.client.terminate("i-1", "reason is not sent to Lambda")
+        self.assertEqual(self.fake.terminate_calls, [("/api/v1/instance-operations/terminate", {"instance_ids": ["i-1"]})])
+        self.assertEqual(self.fake.client.state("i-1").state, "terminating")
+
+    def test_watch_terminates_and_counts_money_from_watch_start(self):
+        import rentguard.providers as providers
+        st = self.fake.client.state("i-1")
+        # the fake machine listens on its own port, not 22
+        real_state = self.fake.client.state
+        self.fake.client.state = lambda rid: providers.RentalState(**(real_state(rid).as_dict() | {"port": self.machine.port}))
+        threading.Timer(0.3, lambda: setattr(self.machine, "mode", "close")).start()
+        cfg = Config(rental_id="i-1", out=self.out, interval=0.05, grace=0.3, boot_grace=0.3, probe_timeout=1, streams={})
+        code = watch(self.fake.client, cfg, log=lambda *_: None)
+        self.assertEqual(code, EXIT_UNREACHABLE)
+        self.assertEqual(len(self.fake.terminate_calls), 1)
+        rec = json.loads((self.out / "incident.json").read_text())
+        self.assertEqual(rec["terminate"]["result"], "confirmed")
+        self.assertEqual(rec["total_counted_from"], "watch start")
+        self.assertIsNotNone(rec["billed_total_usd"])
+        self.assertIn("not reported by the provider", (self.out / "incident.md").read_text())
+        self.assertEqual(st.rental_id, "i-1")
 
 
 class SignatureTest(unittest.TestCase):

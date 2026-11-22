@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     w = sub.add_parser("watch", help="watch one rental until it ends or stops answering")
-    w.add_argument("--provider", choices=sorted(PROVIDERS), default="hyperbolic")
+    w.add_argument("--provider", choices=sorted(PROVIDERS), required=True)
     w.add_argument("--rental", required=True, help="the provider's rental ID")
     w.add_argument("--key", help="SSH private key for the evidence streams")
     w.add_argument("--env-file", help="file holding the provider's API token (KEY=value)")
@@ -31,6 +31,8 @@ def main(argv: list[str] | None = None) -> int:
     w.add_argument("--interval", type=float, default=20.0, help="seconds between probes (default 20)")
     w.add_argument("--grace", type=float, default=150.0,
                    help="seconds without an SSH greeting before terminating (default 150)")
+    w.add_argument("--boot-grace", type=float, default=600.0,
+                   help="the same limit before the machine has answered for the first time (default 600)")
     w.add_argument("--max-minutes", type=float, help="terminate the rental after this long, whatever happens")
     w.add_argument("--no-terminate", action="store_true", help="record and report only; never terminate")
     w.add_argument("--no-streams", action="store_true", help="do not open ssh streams for kernel and GPU logs")
@@ -58,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
             kwargs["api_base"] = a.api_base
         provider = PROVIDERS[a.provider](**kwargs)
         cfg = Config(rental_id=a.rental, out=Path(a.out or f"rentguard-{a.rental}"), interval=a.interval,
-                     grace=a.grace, key=a.key, terminate=not a.no_terminate,
+                     grace=a.grace, boot_grace=a.boot_grace, key=a.key, terminate=not a.no_terminate,
                      max_seconds=a.max_minutes * 60 if a.max_minutes else None)
         if a.no_streams:
             cfg.streams = {}

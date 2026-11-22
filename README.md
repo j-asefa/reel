@@ -18,15 +18,24 @@ running and the meter keeps going. rentguard runs beside your job and:
 ## Use
 
     pip install -e .
-    export HYPERBOLIC_API_TOKEN=...        # or --env-file path/to/file
-    rentguard watch --rental <rentalId> --key ~/.ssh/id_ed25519 --max-minutes 75
+    rentguard watch --provider lambda --rental <instance id> --key ~/.ssh/lambda_ed25519 --max-minutes 75
+    rentguard watch --provider hyperbolic --rental <rentalId> --key ~/.ssh/id_ed25519
 
-Run it detached from your session (`setsid nohup ... &`) so that it outlives
-the terminal or agent that started the job.
+Start it right after renting; it waits for the machine to boot. Run it detached
+from your session (`setsid nohup ... &`) so that it outlives the terminal or
+agent that started the job.
+
+| Provider | Token | Notes |
+| --- | --- | --- |
+| `lambda` | `LAMBDA_API_KEY`, or `~/.config/rentguard/lambda.env` | Logs in as `ubuntu`. The API reports no start time, so money is counted from when the watch began. |
+| `hyperbolic` | `HYPERBOLIC_API_TOKEN`, or `~/.config/rentguard/hyperbolic.env` | v2 on-demand API. |
+
+`--env-file` names another token file (one `NAME=value` line).
 
 | Option | Meaning |
 | --- | --- |
 | `--grace 150` | seconds without an SSH greeting before terminating |
+| `--boot-grace 600` | the same limit before the machine has answered for the first time |
 | `--interval 20` | seconds between probes |
 | `--max-minutes N` | terminate after this long, whatever happens |
 | `--no-terminate` | record and report only |
@@ -41,7 +50,8 @@ Other commands: `rentguard probe HOST PORT`, `rentguard report DIR`.
 
 ## Limits
 
-- One provider: Hyperbolic's v2 on-demand API.
+- Two providers: Lambda and Hyperbolic. rentguard watches and terminates; it does not rent.
+- The Lambda adapter's terminate call has only been run against a local stand-in, not a real instance.
 - The report names kernel-log patterns it recognises. It does not diagnose a cause.
 - "Billed while unreachable" is counted from the last good probe, so it is an
   upper bound, and it is computed from the hourly rate. The invoice is authoritative.
