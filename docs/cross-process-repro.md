@@ -293,3 +293,51 @@ Times UTC, 2026-11-23. Each entry says whether SkyPilot alone handled it, rentgu
 * `gpuh` fields on driver 570 and on the A6000, A100 and A10: their streams were lost (friction entry 7).
 * Raw records: only `shared_a` per machine is committed (gzipped); the other records are in `~/.cr-repro/results`
   on the machine that ran this, not in the repository.
+
+## 2026-11-23, second run: GPU model against torch build (plan, written before renting)
+
+Branch `gt/cross-machine`. The first run's cross-GPU rows mix two things: the A6000 ran torch
+2.14.1+cu130 (driver 580), the A100 and A10 ran torch 2.11.0+cu128 (driver 570). One pair is already
+a clean GPU-only pair, because both ran 2.11: **A100 against A10** differed by 3.8 in a paired effect
+and kept the same verdict in 91.1% of cells. What is missing is the torch-only pair.
+
+### Design (same adapter, prompts, recorder, 120 observations per record)
+
+| Machine | Builds | Processes | Purpose |
+| --- | --- | --- | --- |
+| M1: `gpu_1x_a6000`, expected driver 580 | torch 2.14.1+cu130 (what Unsloth installs), then in the same venv torch 2.11.0+cu128 (`swap_torch.sh`) | per build `a`, `b`, one after the other on GPU 0 | **T**: same GPU, different torch. Also each build's own G0. |
+| M2: `gpu_1x_a10` | torch 2.11.0+cu128 | `a`, `b`; then deterministic `det_a`, `det_b`; then `preflight` | **G**: M1's 2.11 records against M2's, same torch, different GPU. **C**: M2's `a` against the committed first-run A10 record (same GPU model and torch, another machine, another day). Task 3's A10 diagnosis and task 4's preflight run here. |
+
+If M1 turns out to have driver 570, torch 2.14.1+cu130 cannot run there: then T is not measurable on
+it, the run is reported as such and M1 runs only 2.11 (G and C still answer). The committed first-run
+records (A6000/2.14.1, A100/2.11, A10/2.11, `shared_a` of each) are also compared: new M1 2.11 against
+the committed A100 and A10 (G), new M1 2.14.1 against the committed A6000 (C for the 2.14.1 build, a
+different A6000 machine).
+
+### Bars (fixed now)
+
+"Agrees exactly" is as in the first run (`snapshot_follow.py compare`: same steps, focus heads and
+interventions, adapter hashes equal, 0.0 in every baseline, effect and direct value). The quantities
+reported for every pair: largest baseline-margin difference, largest paired-effect (margin)
+difference, largest direct-attribution difference, whether focus heads are equal, and the share of
+prompt-averaged cells with the same verdict.
+
+* **G0 (must pass per machine and build):** `a` and `b` agree exactly and adapter bytes are identical.
+  A build that fails G0 is not interpreted.
+* **C (must pass):** M2 `a` against the committed A10 record agrees exactly. If it does not, a GPU
+  model does not fix the numbers, and G cannot be read as "the GPU model".
+* **Torch build matters** if T differs; **does not matter** if T agrees exactly.
+* **GPU model matters** if G differs (expected: A100 against A10 already does).
+* **Which is larger**, with `s = 1 - same-verdict share`: torch dominates if `s_T >= 2 * s_G`, GPU
+  dominates if `s_G >= 2 * s_T`, otherwise the two are comparable. The paired-effect maximum is
+  reported next to it but does not decide. G is the mean of M1(2.11) against M2(2.11) and, if it ran,
+  against the committed A100; both are listed.
+* **Reported, not gated:** `det_a` against `det_b`, `det_a` against `a` on M2; load and probe times;
+  the A10 failure (task 3) with and without deterministic settings.
+
+### Money
+
+SkyPilot 0.14.3 on Lambda, `sky launch -i 10 --down`, one `rentguard start` per machine the moment
+Lambda lists it, `rentguard finish` to end it. Limits are rentguard's ($4 and 60 min per rental, 3 at
+once, $20 in total), unchanged. This task's ceiling is $3; the first run's A6000 / A10 rentals cost
+$0.37 to $0.67 each. Instance names start with `gt-`.
