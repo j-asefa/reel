@@ -53,8 +53,10 @@ pass `--model module:function`.
 
 ## Check a new machine type first
 
-Two fresh processes holding the same weights gave different records on a Hyperbolic H200, with
-software that agreed exactly on other GPUs. Before trusting numbers from a machine type you have not
+Two fresh processes holding the same weights gave different records on Hyperbolic H200s, with
+software that agreed exactly on other GPUs. The cause was cuDNN 9.24's attention kernel (torch 2.14.1's
+pin); installing cuDNN 9.28.1.4 over it, or using a non-cuDNN attention backend, made them agree, and the
+preflight's mismatch message says which applies. Before trusting numbers from a machine type you have not
 used before, and before comparing runs across machines, run:
 
     circuitreel preflight --model BASE_MODEL --loader peft|unsloth --dtype bfloat16
