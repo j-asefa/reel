@@ -207,6 +207,7 @@ def _watch(provider, cfg: Config, log) -> int:
     streams = {}
     stream_starts = {name: 0 for name in commands}
     restart_at = {}
+    stopped_streams = []  # streams that hit the restart limit in this process
     # An existing log means this is a reconnect, including a whole-process resume.
     recorded = {name for name in commands if (cfg.out / f"{name}.log").exists()}
     restart_commands = follow_streams(cfg.follow, restart=True)
@@ -262,7 +263,7 @@ def _watch(provider, cfg: Config, log) -> int:
                    termination_result=confirmation.get("result") if confirmation else None,
                    rate_usd_per_hour=d["rate"],
                    estimated_usd=None if d["rate"] is None else round(d["rate"] * elapsed / 3600, 2),
-                   gpus=rows, last_job_output_at=job_activity["at"],
+                   gpus=rows, last_job_output_at=job_activity["at"], streams_stopped=list(stopped_streams),
                    idle_alert_seconds=cfg.idle_alert_seconds,
                    note=("Idle shutdown unavailable: provider GPU count is unknown; deadline/budget checks still run."
                          if cfg.idle_seconds is not None and not rental.gpu_count else None))
@@ -325,6 +326,16 @@ def _watch(provider, cfg: Config, log) -> int:
                 restart_at[name] = time.monotonic() + STREAM_RESTART_BACKOFF * 2 ** (stream_starts[name] - 1)
                 if stream_starts[name] >= STREAM_MAX_STARTS:
                     log(f"{name} stream stopped; restart limit reached")
+                    stopped_streams.append(name)
+                    try:
+                        append(events, {"event": "stream_stopped", "at": now(), "stream": name,
+                                        "starts": stream_starts[name]})
+                    except OSError as exc:
+                        log(f"stream_stopped event could not be saved: {exc}")
+                    notifier.send("stream_stopped", stream=name,
+                                  message=f"the {name} log stream stopped for good after "
+                                          f"{stream_starts[name]} starts; evidence from it is incomplete "
+                                          "(check the SSH key and the machine)")
                 continue
             if stream_starts[name] >= STREAM_MAX_STARTS or time.monotonic() < restart_at.get(name, 0):
                 continue

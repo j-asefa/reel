@@ -1,6 +1,6 @@
 """Tell someone (usually an agent) that a watch needs attention.
 
-Each command runs through the shell with one JSON event on stdin and
+Each command runs through the shell with one JSON event on stdin (a single line ending in a newline) and
 ``RENTGUARD_EVENT`` / ``RENTGUARD_DIR`` / ``RENTGUARD_EVENT_ID`` in its
 environment. A watch can have several: the owner's configured command and the
 one the starting agent passed for its own harness. The word ``desktop`` means a
@@ -22,7 +22,8 @@ from pathlib import Path
 from .state import append, read_rows
 from .streams import now
 
-KINDS = ("idle_alert", "limit_reached", "unreachable", "not_confirmed", "ended", "attach_refused")
+KINDS = ("idle_alert", "limit_reached", "unreachable", "not_confirmed", "ended", "attach_refused",
+         "stream_stopped")
 TIMEOUT = 30.0
 DESKTOP = "desktop"
 # Non-secret variables a desktop notification needs, passed to supervised watchers.
@@ -95,7 +96,7 @@ class Notifier:
         try:
             desktop = command == DESKTOP
             res = subprocess.run(desktop_argv(event) if desktop else command, shell=not desktop,
-                                 input=json.dumps(event, allow_nan=False), text=True,
+                                 input=json.dumps(event, allow_nan=False) + "\n", text=True,
                                  capture_output=True, timeout=TIMEOUT, env=env, start_new_session=True)
             row = {"event": "notify_sent" if res.returncode == 0 else "notify_failed", "exit_code": res.returncode}
             if res.returncode:

@@ -43,7 +43,7 @@ machine and no server, and it keeps working when the machine is dead.
 ## Use
 
     pip install -e .
-    rentguard watch --provider lambda --rental <instance id> --key ~/.ssh/lambda_ed25519 --max-minutes 75
+    rentguard watch --provider lambda --rental <instance id> --key ~/.ssh/lambda_ed25519 --max-minutes 75   # --key must be an existing file
     rentguard watch --provider hyperbolic --rental <rentalId> --key ~/.ssh/id_ed25519
 
 Start it right after renting; it waits for the machine to boot. Run it detached
@@ -67,7 +67,7 @@ agent that started the job.
 | `--rate USD_PER_HOUR` | hourly price, when the provider reports none |
 | `--idle-minutes N` | terminate when every GPU has been at or below `--idle-util` (default 5%) for N minutes. Requires a known provider GPU count and fresh readings from every GPU. Off by default: a job doing CPU work or downloading looks idle |
 | `--idle-alert-minutes N` | warn after an individual GPU is idle for N minutes (default 5; 0 disables). Alerts never request termination |
-| `--confirm-seconds 120` | how long to poll for a terminal provider state after a shutdown request |
+| `--confirm-seconds 120` | how long a watch polls for a terminal provider state after a shutdown request (`finish` defaults to 1500) |
 | `--no-terminate` | record and report only |
 | `--follow REMOTE_PATH` | record a log file on the machine as `job.log` (repeat for `job2.log`, ...). The file may appear later. A quoted pattern such as `'~/out/logs/*.log'` is re-checked every 5 s for new files, and each line is prefixed with its file |
 | `--no-streams` | no kernel or GPU streams (`--follow` still works) |
@@ -98,7 +98,9 @@ Other commands:
   and region: outages, median boot time, usable share of billed time, and the
   effective price per usable GPU-hour.
 - `rentguard status DIR... [--follow] [--json]`: current local rental and GPU
-  observations, estimated spend, watcher health and last job-log activity.
+  observations, estimated spend, watcher health and last job-log activity. For an
+  ended watch whose last state was not terminal (Lambda's `terminating`) it asks the
+  provider once, read-only, and saves the answer; `--no-refresh` skips that.
 - `rentguard finish`: copy and verify completed jobs' artifacts before requesting
   termination of one rental (see below).
 
@@ -134,8 +136,9 @@ teaches an agent to use them (default `~/.claude/skills/rentguard/SKILL.md`).
   Plain `watch` does not read this file.
 - **`--notify CMD`** runs a shell command with one JSON event on stdin and
   `RENTGUARD_EVENT`, `RENTGUARD_DIR`, `RENTGUARD_EVENT_ID` in the environment, for
-  `idle_alert`, `limit_reached`, `unreachable`, `not_confirmed`, `ended` and
-  `attach_refused`. rentguard knows no notification service. The agent that starts
+  `idle_alert`, `limit_reached`, `unreachable`, `not_confirmed`, `ended`,
+  `attach_refused` and `stream_stopped` (a log stream hit its restart limit and stopped for
+  good; also shown in `status` and the summary). Each event is one JSON line ending in a newline. rentguard knows no notification service. The agent that starts
   a watch knows its own harness, so it passes a command that reaches it there;
   `notify` in the config (a string or a list) is the owner's own and runs as well.
   `--notify desktop` sends a desktop notification (`notify-send`, or `osascript` on
@@ -229,7 +232,9 @@ Exit `0` means artifacts verified and a terminal provider state confirmed;
 `2` means completion markers are still missing (safe to poll); `1` is a collection
 or configuration error; `3` means shutdown is not confirmed and billing may
 continue. `--copy-seconds` bounds each inventory/transfer (default 900), and
-`--confirm-seconds` bounds confirmation (default 120). An unreadable source,
+`--confirm-seconds` bounds confirmation (default 1500: Lambda kept instances in
+`terminating` for 3.6 to 19 minutes; the termination request itself is sent once, and a
+rerun after exit 3 only reads state). An unreadable source,
 failed copy, mismatched hashes or changing endpoint/files prevents dispatch.
 
 Resume with the same directory, provider, rental, source and markers. Once an

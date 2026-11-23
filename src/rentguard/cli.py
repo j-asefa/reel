@@ -77,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
     live.add_argument("--follow", action="store_true", help="refresh until interrupted")
     live.add_argument("--interval", type=float, default=5.0, help="refresh interval in seconds (default 5)")
     live.add_argument("--json", action="store_true", help="JSON array; --follow prints one array per line")
+    live.add_argument("--no-refresh", action="store_true",
+                      help="do not ask the provider about ended watches whose last state was not terminal")
 
     f = sub.add_parser("finish", help="copy completed job artifacts, verify hashes, then terminate one rental")
     f.add_argument("--provider", choices=sorted(PROVIDERS), required=True)
@@ -88,7 +90,8 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--require", action="append", required=True, help="completion marker relative to --source (repeat for EVERY job)")
     f.add_argument("--out", required=True, help="dedicated collection directory; artifacts and finish.json are saved here")
     f.add_argument("--copy-seconds", type=float, default=900, help="timeout per inventory/copy operation (default 900)")
-    f.add_argument("--confirm-seconds", type=float, default=120, help="wait for terminal provider state (default 120)")
+    f.add_argument("--confirm-seconds", type=float, default=finish.CONFIRM_SECONDS, help="wait for a terminal provider state (default %(default)g; Lambda "
+                   "held instances in 'terminating' for up to 19 minutes)")
 
     a = ap.parse_args(argv)
     return _run(ap, a, w)
@@ -167,6 +170,14 @@ def _watch_options(w):
 
 
 
+def _check_key(a) -> None:
+    """A missing key is accepted by ssh until the streams die with "Permission denied"."""
+    key = getattr(a, "key", None)
+    if key is not None and not Path(key).expanduser().is_file():
+        raise ValueError(f"--key {key}: no such SSH key file (SkyPilot's is under "
+                         "~/.sky/clients/<hash>/ssh/sky-key)")
+
+
 def _run(ap, a, watch_parser) -> int:
     if a.cmd == "status":
         if not math.isfinite(a.interval) or a.interval <= 0:
@@ -177,6 +188,8 @@ def _run(ap, a, watch_parser) -> int:
                 dirs = [str(config.watches_dir())] if config.watches_dir().is_dir() else []
             while True:
                 rows = status.fleet(dirs)
+                if not a.no_refresh:
+                    status.refresh(rows, lambda name: PROVIDERS[name]())
                 if a.follow and sys.stdout.isatty() and not a.json:
                     print("\033[2J\033[H", end="")
                 print(json.dumps(rows, allow_nan=False) if a.json else status.render(rows), flush=True)
@@ -212,6 +225,7 @@ def _run(ap, a, watch_parser) -> int:
         print(summary.render_stats(summary.stats([Path(d) for d in a.dirs])), end="")
         return 0
     try:
+        _check_key(a)
         kwargs = {"env_file": a.env_file}
         if a.api_base:
             kwargs["api_base"] = a.api_base

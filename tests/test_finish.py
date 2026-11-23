@@ -188,6 +188,41 @@ class FinishTest(unittest.TestCase):
         with patch('os.fsync', side_effect=record), patch.object(self.provider, 'terminate', side_effect=checked):
             self.assertEqual(self.run_finish(), 0)
 
+    def test_cli_default_wait_outlasts_a_slow_terminating_state_and_still_fails_after_it(self):
+        """Lambda held instances in 'terminating' for up to 19 minutes; the default must cover that."""
+        clock = {"t": 0.0}
+        ends_at = {"t": 19 * 60}
+        sent = []
+
+        class Slow(Provider):
+            def state(inner, rental_id):
+                if sent:
+                    state = "terminated" if clock["t"] >= ends_at["t"] else "terminating"
+                    return replace(inner.rental, state=state)
+                return inner.rental
+
+            def terminate(inner, rental_id, reason):
+                sent.append(rental_id)
+
+        def run(out):
+            self.cfg.out = out                               # where the fake rsync copies to
+            argv = ["finish", "--provider", "lambda", "--rental", "R1", "--source", str(self.remote),
+                    "--out", str(out), "--require", "run/JOB_DONE"]
+            fake = lambda s: clock.__setitem__("t", clock["t"] + s)
+            with patch("rentguard.cli.PROVIDERS", {"lambda": lambda **kw: Slow()}), \
+                    patch("rentguard.finish.time.sleep", side_effect=fake), \
+                    patch("rentguard.finish.time.monotonic", side_effect=lambda: clock["t"]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                return main(argv)
+
+        self.assertEqual(finish.CONFIRM_SECONDS, 1500)
+        self.assertEqual(run(self.root / "slow"), 0)
+        self.assertEqual(sent, ["R1"])                      # sent once, however long the wait
+        clock["t"], ends_at["t"], sent[:] = 0.0, 10 ** 9, []
+        self.assertEqual(run(self.root / "never"), 3)       # a real failure to confirm is still exit 3
+        self.assertEqual(sent, ["R1"])
+        self.assertGreaterEqual(clock["t"], 1500)
+
 
 if __name__ == "__main__":
     unittest.main()

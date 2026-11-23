@@ -3,6 +3,8 @@
 Watchers run as real subprocesses against the local HTTP provider and SSH
 stand-in from test_rentguard. No paid provider is contacted.
 """
+import contextlib
+import io
 import json
 import os
 import signal
@@ -396,6 +398,113 @@ class SkillTest(unittest.TestCase):
         text = (target / "SKILL.md").read_text()
         self.assertTrue(text.startswith("---\nname: rentguard\n"))
         self.assertIn("rentguard start", text)
+
+
+class KeyFileTest(Home):
+    def test_start_watch_attach_and_finish_refuse_a_missing_key_before_any_provider_call(self):
+        missing = str(self.root / "no-such-key")
+        calls = []
+        base = ["--provider", "lambda"]
+        commands = {"start": ["start", *base, "--rental", "i-1"],
+                    "watch": ["watch", *base, "--rental", "i-1"],
+                    "attach": ["attach", *base, "--dry-run"],
+                    "finish": ["finish", *base, "--rental", "i-1", "--source", "~/o", "--require", "d",
+                               "--out", str(self.root / "c")]}
+        for name, argv in commands.items():
+            err = io.StringIO()
+            with patch("rentguard.cli.PROVIDERS", {"lambda": lambda **kw: calls.append(name)}), \
+                    contextlib.redirect_stderr(err):
+                self.assertEqual(main([*argv, "--key", missing]), 1, name)
+            self.assertIn("no such SSH key file", err.getvalue(), name)
+            self.assertIn(missing, err.getvalue(), name)
+        self.assertEqual(calls, [])
+        # A directory is not a key either; an existing file passes the check.
+        with patch("rentguard.cli.PROVIDERS", {"lambda": lambda **kw: calls.append("x") or 1 / 0}), \
+                contextlib.redirect_stderr(io.StringIO()) as err2:
+            main(["start", *base, "--rental", "i-1", "--key", str(self.root)])
+        self.assertIn("no such SSH key file", err2.getvalue())
+        key = self.root / "key"
+        key.write_text("k")
+        with patch("rentguard.cli.PROVIDERS", {"lambda": lambda **kw: calls.append("provider") or 1 / 0}), \
+                contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(ZeroDivisionError):
+                main(["start", *base, "--rental", "i-1", "--key", str(key)])
+        self.assertIn("provider", calls)
+
+
+class NotifyLineTest(unittest.TestCase):
+    def test_each_event_is_one_newline_terminated_line_on_stdin(self):
+        root = Path(tempfile.mkdtemp())
+        inbox = root / "inbox.jsonl"
+        n = notify.Notifier(f"cat >> {inbox}", root, "lambda", "i-1")
+        n.send("ended", outcome="x")
+        n.drain()
+        n.send("idle_alert", message="y")
+        n.drain()
+        raw = inbox.read_bytes()
+        self.assertTrue(raw.endswith(b"\n"))
+        lines = raw.decode().splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(sorted(json.loads(x)["kind"] for x in lines), ["ended", "idle_alert"])
+
+
+class StreamStoppedTest(NotifyTest):
+    def test_a_stream_that_hits_its_restart_limit_is_notified_and_shown(self):
+        script = [sys.executable, "-c", "import sys; sys.exit(1)"]
+        cmd = f"cat >> {self.inbox}"
+        cfg = self.cfg(notify=cmd, streams={"kernel": "x"}, stream_argv=lambda n, r: script, max_seconds=1.5)
+        with patch("rentguard.watch.STREAM_RESTART_BACKOFF", 0.01), patch("rentguard.watch.STREAM_MAX_STARTS", 2):
+            code = watch(self.provider.client, cfg, log=lambda m: None)
+        self.assertEqual(code, EXIT_DEADLINE)
+        got = [json.loads(x) for x in self.inbox.read_text().splitlines()]
+        stopped = [e for e in got if e["kind"] == "stream_stopped"]
+        self.assertEqual(len(stopped), 1)
+        self.assertEqual(stopped[0]["stream"], "kernel")
+        self.assertIn("evidence from it is incomplete", stopped[0]["message"])
+        self.assertEqual([e["stream"] for e in self.events() if e["event"] == "stream_stopped"], ["kernel"])
+        snap = json.loads((self.out / "status.json").read_text())
+        self.assertEqual(snap["streams_stopped"], ["kernel"])
+        text = status.render(status.fleet([self.out]))
+        self.assertIn("WARNING: log stream(s) stopped for good", text)
+        self.assertIn("kernel", text)
+        summary_md = (self.out / "summary.md").read_text()
+        self.assertIn("kernel log stream(s) hit the restart limit", summary_md)
+        self.assertIn("log stream(s) kernel stopped for good", [e for e in got if e["kind"] == "ended"][0]["line"])
+
+
+class StatusRefreshTest(NotifyTest):
+    def test_status_refreshes_an_ended_watch_that_last_saw_terminating(self):
+        p = FakeProvider(self.machine.port, state="terminating")
+        self.addCleanup(p.close)
+        self.assertEqual(watch(p.client, self.cfg(max_seconds=5), log=lambda m: None), 0)
+        snap = json.loads((self.out / "status.json").read_text())
+        self.assertEqual((snap["phase"], snap["provider_state"]), ("ended", "terminating"))
+        p.state, p.terminated_at = "terminated", "2026-11-22T11:35:40.970Z"       # Lambda stops listing it
+        env = {"HYPERBOLIC_API_TOKEN": "secret-token"}
+        run = lambda *extra: self.run_status(p, *extra)
+        stale = run("--no-refresh")
+        self.assertEqual(stale["provider_state"], "terminating")
+        fresh = run()
+        self.assertEqual(fresh["provider_state"], "terminated")
+        self.assertEqual(json.loads((self.out / "status.json").read_text())["provider_state"], "terminated")
+        self.assertEqual(p.terminate_calls, [])                                    # read-only
+        p.fail_state = True                                                        # saved: no second lookup
+        self.assertEqual(run()["provider_state"], "terminated")
+
+    def test_unreadable_provider_keeps_the_old_state_and_says_so(self):
+        p = FakeProvider(self.machine.port, state="terminating")
+        self.addCleanup(p.close)
+        watch(p.client, self.cfg(max_seconds=5), log=lambda m: None)
+        p.fail_state = True
+        row = self.run_status(p)
+        self.assertEqual(row["provider_state"], "terminating")
+        self.assertIn("HTTP 500", row["provider_refresh_error"])
+
+    def run_status(self, p, *extra):
+        out = io.StringIO()
+        with patch("rentguard.cli.PROVIDERS", {"hyperbolic": lambda **kw: p.client}), contextlib.redirect_stdout(out):
+            self.assertEqual(main(["status", str(self.out), "--json", *extra]), 0)
+        return json.loads(out.getvalue())[0]
 
 
 if __name__ == "__main__":

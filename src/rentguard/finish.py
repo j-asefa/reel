@@ -21,6 +21,11 @@ from .state import save_json
 from .streams import now, safe_logger, ssh_argv
 
 ENDED = ("terminated", "preempted")
+# Lambda kept instances in "terminating" for 3.6 to 19 minutes (two runs, 11 instances), and 120 s
+# gave exit 3 on most. 25 minutes covers the slowest seen with about 30% margin. It only bounds
+# how long finish reads the provider's state; the termination request is sent once, before the
+# wait. A real failure still ends in exit 3, later, and a rerun reads state without resending.
+CONFIRM_SECONDS = 1500.0
 
 
 @dataclass
@@ -31,7 +36,7 @@ class Config:
     required: list[str]
     key: str | None = None
     copy_seconds: float = 900
-    confirm_seconds: float = 120
+    confirm_seconds: float = CONFIRM_SECONDS
     confirm_interval: float = 5
 
     def validate(self):
@@ -91,9 +96,13 @@ def _copy(endpoint, cfg, manifest):
 def _confirm(provider, cfg, receipt, log):
     """Read-only reconciliation: a saved dispatch is never sent again."""
     deadline = time.monotonic() + cfg.confirm_seconds
+    last = None
     while True:
         try:
             rental = _state(provider, cfg)
+            if rental.state != last:
+                last = rental.state
+                log(f"{cfg.rental_id}: provider state {last}; waiting up to {cfg.confirm_seconds:g} s for terminal")
             receipt["provider_state"] = rental.state
             receipt["provider_error"] = None
             if _ended(rental):

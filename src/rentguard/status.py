@@ -1,4 +1,5 @@
-"""Local fleet visibility. Never contacts providers or dispatches termination."""
+"""Local fleet visibility. Never dispatches termination; its only provider call is the read-only
+refresh of an ended watch's last state."""
 from __future__ import annotations
 
 import json
@@ -99,6 +100,9 @@ def validate(row):
     for key in ("provider_error", "termination_result", "outcome", "note"):
         if row.get(key) is not None and not isinstance(row[key], str):
             raise ValueError(f"invalid status field: {key}")
+    stopped = row.get("streams_stopped", [])
+    if not isinstance(stopped, list) or not all(isinstance(x, str) for x in stopped):
+        raise ValueError("invalid stopped-stream list")
     if not isinstance(row.get("gpus"), list):
         raise ValueError("invalid GPU list")
     for g in row["gpus"]:
@@ -150,6 +154,39 @@ def fleet(paths, at=None):
     return rows
 
 
+TERMINAL = ("terminated", "preempted")
+
+
+def refresh(rows, make_provider, at=None):
+    """Re-read the provider state of ended watches whose last recorded state was not terminal.
+
+    A watch ends while Lambda still says "terminating"; nobody updates the snapshot
+    afterwards. This is a read-only provider GET; nothing is dispatched. The result is
+    saved back into the snapshot so later calls do not ask again.
+    """
+    at = time.time() if at is None else at
+    for r in rows:
+        if "error" in r or r.get("phase") != "ended" or str(r["provider_state"]).lower() in TERMINAL:
+            continue
+        try:
+            current = make_provider(r["provider"]).state(r["rental_id"])
+        except Exception as exc:  # token missing, network down, unknown provider: keep the old reading
+            r["provider_refresh_error"] = f"{type(exc).__name__}: {exc}"
+            continue
+        if current.rental_id != r["rental_id"]:
+            continue
+        r["provider_state"] = "terminated" if current.terminated_at else current.state
+        r["provider_observed_at"] = at
+        try:
+            path = Path(r["directory"]) / "status.json"
+            saved = json.loads(path.read_text())
+            if saved.get("phase") == "ended":
+                saved.update(provider_state=r["provider_state"], provider_observed_at=at)
+                write(path.parent, saved)
+        except (OSError, ValueError):
+            pass
+
+
 def duration(seconds):
     return "unknown" if seconds is None else f"{max(0, seconds) / 60:.1f}m"
 
@@ -167,6 +204,8 @@ def render(rows, at=None):
         cost = "unknown" if cost is None else f"${cost:.2f}"
         lines.append(f"{r['provider']} {r['rental_id']} ({r.get('name') or '-'}) | watcher {r['watcher']} | "
                      f"{r['phase']} | last provider state {r['provider_state']} | estimated spend {cost}")
+        if r.get("provider_refresh_error"):
+            lines.append("  Provider state not refreshed: " + r["provider_refresh_error"])
         if r.get("provider_error"):
             lines.append("  Provider read/confirmation error: " + r["provider_error"])
         observed = r.get("provider_observed_at")
@@ -177,6 +216,10 @@ def render(rows, at=None):
             lines.append("  Shutdown: " + r["termination_result"])
         if r.get("outcome"):
             lines.append("  Watch outcome: " + r["outcome"])
+        if r.get("streams_stopped"):
+            lines.append("  WARNING: log stream(s) stopped for good after the restart limit: "
+                         + ", ".join(r["streams_stopped"]) + "; their evidence is incomplete "
+                         "(a GPU reading of 'unknown' can mean this). Check the SSH key.")
         count = r.get("gpu_count")
         rate = r.get("rate_usd_per_hour")
         threshold = r.get("idle_alert_seconds")

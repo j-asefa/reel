@@ -377,6 +377,7 @@ def build(out: Path) -> dict:
         gpu["attributed_idle_usd"] = (round(rate * gpu["observed_idle_seconds"] / 3600 / count, 2)
                                       if rate is not None and count else None)
     rec["idle_alerts"] = [e for e in events if e.get("event") == "gpu_idle_alert"]
+    rec["streams_stopped"] = sorted({e["stream"] for e in events if e.get("event") == "stream_stopped"})
     rec["line"] = line(rec)
     return rec
 
@@ -415,7 +416,9 @@ def line(rec: dict) -> str:
             f"{_part('unreachable', s['unreachable'], u['unreachable'])}; {gpu}; {faults}; "
             + ("still running" if rec["outcome"] == "still running" else f"ended: {rec['outcome']}")
             + ("; shutdown in progress; terminal state not yet observed" if rec.get("termination_in_progress") else "")
-            + ("; WARNING: termination NOT CONFIRMED; rental may still be billing" if rec.get("billing_may_continue") else ""))
+            + ("; WARNING: termination NOT CONFIRMED; rental may still be billing" if rec.get("billing_may_continue") else "")
+            + (f"; WARNING: log stream(s) {', '.join(rec['streams_stopped'])} stopped for good; evidence incomplete"
+               if rec.get("streams_stopped") else ""))
 
 
 def render(rec: dict) -> str:
@@ -454,6 +457,10 @@ def render(rec: dict) -> str:
         *(["Job logs (" + ", ".join(f"{k}.log follows {v}" for k, v in rec["followed"].items()) + "): "
            + ("; ".join(f"{f['label']} ({f['count']} line(s))" for f in rec["job_faults"]) or "no recognised fault lines") + "."]
           if rec["followed"] else ["Job logs: none were followed (use --follow)."]),
+        "",
+        *([f"WARNING: the {', '.join(rec['streams_stopped'])} log stream(s) hit the restart limit and stopped "
+           "for good; the logs above are incomplete from that point (see `stream_stopped` in events.jsonl)."]
+          if rec.get("streams_stopped") else []),
         "",
         "Money is time multiplied by the hourly rate. The provider's invoice is authoritative.",
     ]
