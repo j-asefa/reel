@@ -10,7 +10,7 @@ Version 1 records are still accepted. `circuitreel.upgrade_run` converts them to
 |---|---|---|
 | `format` | `"circuitreel.run"` | format identifier |
 | `version` | `2` | bumped on breaking changes |
-| `run` | object | identity: `id` (required string), plus free-form `name`, `seed`, `model` (config), `train`, `task`, `chance`, `eval_hook`, `created_utc`, `torch_version`, `device` |
+| `run` | object | identity: `id` (required string), plus free-form `name`, `seed`, `model` (config), `train`, `task`, `chance`, `eval_hook`, `created_utc`, `device`, and the environment fields below |
 | `vocab` | string[] or null | id → display string. If present, every token id must index into it |
 | `token_strings` | object (optional) | sparse alternative for large vocabularies: `{"<id>": "display string"}` for the ids the record uses |
 | `probe` | object | how observations were taken (below) |
@@ -23,6 +23,10 @@ Version 1 records are still accepted. `circuitreel.upgrade_run` converts them to
 | `scalars` | `{step, name: number|null, …}`[] | optional per-step scalars: `train_loss`, plus whatever the recorder's `eval_fn` returned (e.g. `heldout_accuracy`). Every `step` must be in `steps` |
 | `status` | object | optional: `state` (`"running"` while a live record is being written, `"finished"` after export), `last_step`, `total_steps`, `updated_utc` |
 | `metrics` | object | optional free-form results (the demos store held-out accuracy, chance baselines and timing) |
+
+### Environment fields (`run`)
+
+Every record written by `Recorder` stores where it was measured: `run.gpu_model` (`torch.cuda.get_device_name`; `"cpu"` on CPU), `run.nvidia_driver` (`nvidia-smi` driver version; `"none"` on CPU; absent when the GPU run could not read it), and `run.torch_version` (`torch.__version__`, including the CUDA suffix such as `+cu130`). Verdicts differ between GPU models (about 10% changed between two models in one run), so `circuitreel changes` and `circuitreel.compare.changed_heads` / `replicated_changes` warn when the pooled records differ in any of the three. Records written before these fields existed still load; a missing or empty field is *unknown*, never equal, and the warning says how many records lack it. A caller supplying its own `run_info` keys keeps them.
 
 ### `probe`
 

@@ -15,6 +15,7 @@ from typing import Callable, Iterable, Optional, Sequence
 import torch
 from torch import nn
 
+from . import environment
 from . import format as fmt
 from .tap import AttentionTap, MLPTap, _ProbeState, find_mlp_taps, find_taps
 
@@ -878,8 +879,10 @@ class Recorder:
                 observations.append({"step": s, "prompt": f"p{i}", **o})
         info = dict(self.run_info)
         info.setdefault("created_utc", self._created)
-        info.setdefault("torch_version", torch.__version__)
-        info.setdefault("device", str(next(self.model.parameters()).device))
+        device = next(self.model.parameters()).device
+        info.setdefault("device", str(device))
+        for key, value in environment.capture(device).items():
+            info.setdefault(key, value)
         record = {
             "format": fmt.FORMAT_NAME,
             "version": fmt.FORMAT_VERSION,

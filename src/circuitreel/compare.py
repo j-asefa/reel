@@ -33,6 +33,7 @@ import json
 from statistics import mean
 from typing import Optional, Sequence
 
+from . import environment
 from .recorder import effect_delta
 
 
@@ -84,11 +85,13 @@ def _passes(changes: Sequence[float], threshold: float) -> int:
 
 
 def changed_heads(runs: Sequence[dict], controls: Sequence[dict] = (), threshold: float = 2.0,
-                  kind: str = "zero", metric: str = "logprob") -> list:
+                  kind: str = "zero", metric: str = "logprob", warn: bool = True) -> list:
     """Rows for heads consistent across ``runs``, strongest first:
     {group, head, direction, changes, start, end, in_control, control_changes}."""
     if not runs:
         raise ValueError("need at least one run")
+    if warn:
+        environment.warn([environment.of(r) for r in [*runs, *controls]])
     per_run = [run_changes(r, kind, metric) for r in runs]
     per_ctrl = [run_changes(r, kind, metric) for r in controls]
     keys = set.intersection(*(set(c) for c in per_run))
@@ -184,7 +187,7 @@ def _sign(x: float) -> int:
 
 def replicated_changes(runs: Sequence[dict], controls: Sequence[dict] = (), kind: str = "zero",
                        metric: str = "logprob", min_effect: float = 0.1, min_prompts: int = 20,
-                       n_boot: int = 2000, seed: int = 0, all_rows: bool = False) -> list:
+                       n_boot: int = 2000, seed: int = 0, all_rows: bool = False, warn: bool = True) -> list:
     """Changes from the first to the last recorded step that replicate across ``runs``, judged
     with intervals instead of a fixed threshold.
 
@@ -205,10 +208,16 @@ def replicated_changes(runs: Sequence[dict], controls: Sequence[dict] = (), kind
     Rows (replicated only, unless ``all_rows``), strongest first within each group:
     {group, target, kind, replicated, direction, run_means, run_verdicts, mean, interval,
     control_means, control_verdicts, control_mean, control_interval, control_replicated,
-    difference, difference_interval, control}."""
+    difference, difference_interval, control}.
+
+    Records measured on a different GPU model, NVIDIA driver or torch build (or lacking those
+    fields) are still pooled, with a warning (``warnings.warn``; ``warn=False`` to collect the
+    messages yourself via :func:`environment_warnings`)."""
     from .stats import run_stats
     if not runs:
         raise ValueError("need at least one run")
+
+    envs = []
 
     def per(records):
         out = []
@@ -216,12 +225,15 @@ def replicated_changes(runs: Sequence[dict], controls: Sequence[dict] = (), kind
             if not isinstance(r, dict):
                 from .stats import load as load_record
                 r = load_record(str(r))
+            envs.append(environment.of(r))
             st = run_stats(r, kind=kind, metric=metric, min_effect=min_effect, min_prompts=min_prompts,
                            n_boot=n_boot, seed=seed, steps=[])
             out.append({(c["group"], c["target"]): c for c in st["changes"]})
         return out
 
     pr, pc = per(runs), per(controls)
+    if warn:
+        environment.warn(envs)
     keys = set.intersection(*(set(p) for p in pr))
     rows = []
     for key in keys:
@@ -284,3 +296,12 @@ def format_replicated(rows: list, n_runs: int, n_controls: int, min_effect: floa
                      f"change were specific to the task: treat them as candidates to test again with new runs.")
     lines.append("Seeds and controls cover what one run cannot; with few runs the t-interval is wide.")
     return "\n".join(lines)
+
+
+def environment_warnings(records: Sequence) -> list:
+    """Messages for records (dicts or paths) whose GPU model, NVIDIA driver or torch build differ or
+    are unknown. Empty when all agree."""
+    from .stats import load as load_record
+    envs = [environment.of(r if isinstance(r, dict) else load_record(str(r))) for r in records]
+    return environment.differences(envs, [f"record {i + 1}" if isinstance(r, dict) else str(r)
+                                          for i, r in enumerate(records)])
