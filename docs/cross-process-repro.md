@@ -910,3 +910,14 @@ Before filing, someone should rerun `seq_replay.py` on 9.28.1.4 and shorten the 
 **Advice for an H200 user (updates the fifth run's).** Use a non-cuDNN SDPA backend (flash, efficient, math) or
 eager attention, as before. Upgrading to `nvidia-cudnn-cu13==9.28.1.4` agreed in one group of 8 processes and is
 worth trying, but it is not yet shown to be enough.
+
+## 2026-11-23, seventh run: shorten the reproducer, then cuDNN 9.28.1.4 (plan, written before renting)
+
+One single H200 (`bx-h200-cudnn928`), at most 22 minutes (about $1.80), `scripts/h200_bisect/driver3.sh`.
+On cuDNN 9.24.0 first: `seq_replay.py synth` in 16 fresh processes with every call repeated 3 times inside each
+process (rate, distinct outputs, self-consistency), then shortened sequences in 16 processes each (only the 6 × 7
+block; each earlier block followed by the 6 × 7 block; one call of 8 × 5 then one of 6 × 7), and rung b in 8. Then
+`nvidia-cudnn-cu13==9.28.1.4` is installed in the same environment, and the full and two-block sequences (16
+processes each), rung b (16) and `circuitreel preflight --loader peft --dtype bfloat16` (two pairs) are rerun.
+**9.28 fixes it, as far as this run can show,** if every 9.28 run agrees while the 9.24 runs on the same machine
+differ. Any 9.28 difference means it is not fixed.
