@@ -480,3 +480,44 @@ has not started after 20 minutes is cancelled and reported, not retried. Watched
 (`orchestrate_h200.py`) ends it through the API and confirms from the API. Model cache, venv, tmp and outputs go
 on the largest filesystem, not the root disk. If the machine fails for a reason I did not cause, it is left
 up for up to 15 minutes with `incident.md` for the owner, inside the 45-minute cap.
+
+### Results: preflight on a Hyperbolic H200 (2026-11-23, 15:46–15:53 UTC)
+
+**The H200 reproduced the mismatch, with and without training before it.** `preflight.py` exited 1 both
+times: two fresh processes holding the same bytes gave different records on this machine, and on no
+Lambda machine tried (A6000, A100, A10) did they.
+
+| Condition | processes | exit | baseline margin | paired effect (margin) | direct | focus heads | prompt-averaged cells, same verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1. as it is (first processes since boot) | `pf_a`, `pf_b`, one after the other on GPU 0 | **1** | 0.0 | **0.50** | 0.0 | equal | 100.0% (2,514 cells) |
+| 2. straight after a 500-step training run on the same GPU (55.4 s, exit 0) | same layout | **1** | **0.125** | **0.90** | **0.17** | equal | **95.8%** (99.8% within interval) |
+
+Per the bars written above: both preflights failed, so **the H200 (or Hopper) differs by itself**;
+training before made the differences larger in this one sample (more quantities differ, paired effect 0.9
+against 0.5, 4.2% of cells changing verdict against none), but one pair per condition does not
+establish that training matters. The sizes are smaller than the 2026-11-22 H200 run's (0.25 baseline margin,
+3.9 in one prompt's effect, with the 1000-step trainer and the snapshot prober, not this fixed-adapter
+check), so this reproduces the kind of mismatch, not its size.
+
+Machine: 1 × NVIDIA H200 (Hyperbolic virtual machine, `us-east-2`, rental `rental-id`, label
+`gt-h200-preflight`), driver 580.196.07, root filesystem 697 GB (680 GB free; the venv, cache and outputs were on
+it, under `/gt`). Software: torch 2.14.1+cu130, triton 3.8.0, transformers 5.17.0, Unsloth 2026.11.9 —
+**the same versions as the A6000 machine's 2.14.1 build, on which two processes agreed exactly** (`pip-freeze`
+files in `spike_out/process_repro2/m1` and `spike_out/process_repro3`). So these versions do not cause it
+by themselves; what differs from that machine is the GPU (H200 against A6000), and the host.
+
+Rental: requested 15:46:06, running (SSH endpoint) 98 s later, work done at 15:52:58, terminated through the
+API at 15:52:59 (`Terminated` at once; the active list was empty afterwards). 6 minutes 53 seconds from
+the request; rentguard estimated $0.44 (its summary, counted from the watch) to $0.48 (its status), at $4.49/h,
+against the $5 and 45-minute limits. The account balance read right afterwards was unchanged
+(9,391 cents, the same as before), so the invoice was not confirmed. It started the first time; the 20-minute
+cancel rule was not used. The first `rentguard start` was refused (exit 7) because I passed `--budget 4.5`
+against the owner's $4 ceiling; I started it again with `--budget 4` 45 seconds after the rental was
+created (it had not started yet), and the machine was never unwatched after it began. Streams (kernel, GPU) arrived. The watch ran
+`record_only`, as required. Records and logs: `spike_out/process_repro3/`.
+
+Not established: whether it recurs on another H200 or in another region (one machine, one try each);
+which kernel or setting causes it (the same prompts and weights were used; with deterministic settings on
+this stack the A10 failed earlier for another reason, so the deterministic variant was not run here); whether the sizes
+depend on the training length. The preflight did its job: it found a machine type where two
+processes disagree, before any comparison there was trusted.
