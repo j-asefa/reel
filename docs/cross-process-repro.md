@@ -846,3 +846,25 @@ this branch.
 batches in N fresh processes and prints per-batch distinct outputs: `--backend flash` shows the fix. It was
 written after the rental, from rung b, and has run only on a CPU (AGREE). It has not been run as a file on an
 H200. `repro_two_process.py` (torch only) runs a single op and agreed on the H200, as reported in question 4.
+
+## 2026-11-23, sixth run: is it cuDNN, without the model? (plan, written before renting)
+
+The fifth run found the mismatch inside `aten._scaled_dot_product_cudnn_attention` but could not reproduce it
+with the op alone. Its cuDNN API logs, compared afterwards with addresses kept, differ between processes only in
+the base of the virtual addresses and in one host pointer. That pointer is variant-pack UID 4, a by-value scalar
+that cudnn-frontend (v1.26.0, the commit PyTorch 2.14.1 pins) adds for its causal diagonal-band mask; it is the
+only by-value tensor whose value the log does not show. cuDNN's attention page marks Hopper prefill as
+deterministic ("Deterministic: Yes"), so a per-process difference contradicts the documentation.
+
+One single H200 (`bx-h200-seq`), at most 15 minutes and about $1.25, `scripts/h200_bisect/driver2.sh`, in this
+order, 8 fresh processes each:
+
+| # | Run | What each outcome means |
+| --- | --- | --- |
+| 1 | rung b, default (control) | must differ, else the machine does not reproduce and nothing below can be read |
+| 2 | `seq_replay.py synth`: the model's 112 attention calls (4 shapes × 28 layers), seeded random inputs, torch only | differs → a torch-only upstream reproducer with no model |
+| 3 | `capture_sdpa.py --capture` once, then `seq_replay.py dump`: the real 112 inputs replayed, torch only | differs while 2 agrees → the data matters; both agree → something in the model process besides attention calls matters |
+| 4 | rung b with `is_causal=True` replaced by an explicit additive mask (profiled), and the causal control (profiled) | explicit agrees while causal differs, with cuDNN's kernel still running → the causal-mask path |
+| 5 | cuDNN 9.28.1.4 (latest on PyPI) swapped in, rung b | agrees → fixed in a later cuDNN (none of 9.24.1–9.28.1's release notes mention it); differs → still there |
+
+Tested before renting on the cpu-test-vm VM's CPU (all agree there, as on every CPU so far).
