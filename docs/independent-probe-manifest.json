@@ -338,6 +338,30 @@
   "MAX_NEW_TOKENS": 64
  },
  "smoke_checks": {
+  "ordering": {
+   "cases": [
+    {
+     "family": "attn",
+     "lesioned_layer": 3,
+     "restored_site": "base/layer_L3",
+     "lesion_factor_verified": -4.0,
+     "zero_ablation_equal_to_clean": true,
+     "true_site_restores_clean_logprob": true,
+     "other_sites_checked": 3,
+     "other_sites_min_gap": 0.15725999999999996
+    },
+    {
+     "family": "mlp",
+     "lesioned_layer": 3,
+     "restored_site": "base/mlp_L3",
+     "lesion_factor_verified": -4.0,
+     "zero_ablation_equal_to_clean": true,
+     "true_site_restores_clean_logprob": true,
+     "other_sites_checked": 3,
+     "other_sites_min_gap": 0.02251000000000003
+    }
+   ]
+  },
   "packing": {
    "batches_per_condition": 2,
    "batch_size": 16,
@@ -362,33 +386,27 @@
    ],
    "total_examples_checked": 384
   },
-  "ordering": {
-   "cases": [
-    {
-     "family": "attn",
-     "lesioned_layer": 3,
-     "restored_site": "base/layer_L3",
-     "lesion_factor_verified": -4.0,
-     "zero_ablation_equal_to_clean": true,
-     "true_site_restores_clean_logprob": true,
-     "other_sites_checked": 3,
-     "other_sites_min_gap": 0.15725999999999996
+  "probe_time": {
+   "8": {
+    "steps": [
+     0,
+     60,
+     600
+    ],
+    "probes": 162,
+    "probe_seconds": 2325.8728125095367,
+    "per_step_seconds": {
+     "0": 1060.601583334,
+     "60": 200.67371559499998,
+     "600": 1062.0804377230002
     },
-    {
-     "family": "mlp",
-     "lesioned_layer": 3,
-     "restored_site": "base/mlp_L3",
-     "lesion_factor_verified": -4.0,
-     "zero_ablation_equal_to_clean": true,
-     "true_site_restores_clean_logprob": true,
-     "other_sites_checked": 3,
-     "other_sites_min_gap": 0.02251000000000003
-    }
-   ]
+    "ablation_batch": 8,
+    "frozen_weights_verified": true
+   }
   }
  },
  "code": {
-  "docs/independent-probe-amendments.md": "e9c2b83ed8128063f2cf4ef144f88a46fd2f9365b85bbd24a1c1de2738973276",
+  "docs/independent-probe-amendments.md": "1e8ba03aae1b9816d4feb68604fd009225aaea8232298458ad5a237d6f5d1a9a",
   "docs/independent-probe-study.md": "9ad3e980934b4006a6948091f73033587230812a6e3f873230d8de591886890d",
   "pyproject.toml": "c22280acf3ea99c40d5648dd9e1d4c5ff19ec830b7d11fd25bfa86819ab1a5ef",
   "scripts/independent_probe/envcheck.py": "712f368ab85f9e6b451987c2813b9bc34a76e5932536439369f8ee5abedd774b",
@@ -396,7 +414,7 @@
   "scripts/independent_probe/faults.py": "3d529a3c5b50d48599c9c36485d266aeb1f54f6b12f56ebfad0a76e3d128fcf4",
   "scripts/independent_probe/judge.py": "c08c20846adfd8c1f90c9a9aaa9db78c8f75c113245486a538b9c8458b1eb844",
   "scripts/independent_probe/lesion_run.py": "4ab2df0eb058cd9ee6e7e42d8037ec693bef290d4b346bdae11031cea491bd0f",
-  "scripts/independent_probe/machine_job.sh": "1c71e738e49da60d8faa979c952671eb0a1f1b20bf58ac98847aebd4c56181fd",
+  "scripts/independent_probe/machine_job.sh": "154f1915c869e95331f723eef1387c85bbf83954283ebf0de32056e7f54d52c2",
   "scripts/independent_probe/manifest.py": "10cc22dc13b2a6c5c223b553f726bab81a58e07124886a87fe4b32eb762602a3",
   "scripts/independent_probe/orchestrate.py": "7337c79c5e4f39dbe9b9021bb4629de424e8237c003803a24bedb98e79444226",
   "scripts/independent_probe/packets.py": "702a64594a80f4e07a01bb2dd5d7e57394939a5df87a05103f9c520503737c55",
@@ -416,10 +434,10 @@
   "src/circuitreel/__main__.py": "f35124e530c67e144b61bdfca212301084982fc1408a2315f382617faa6e920f",
   "src/circuitreel/answers.py": "931d1445f633f4085e5da1385ecac48ee81025bbfacc2a56ee6aa1723b477481",
   "src/circuitreel/checkpoints.py": "83ca17c0369f67c861861cd7a7c47b0590a71cc6730e605fa713772b7904cf6a",
-  "src/circuitreel/cli.py": "c63d2f3ceb0039c958c5c2f50aa6d503db79d19544379ff169d82de6732535dc",
+  "src/circuitreel/cli.py": "6a9f38e70c24dfb8518c9998343bbfca6882dd440926fa63abfc9c97fb2e5dee",
   "src/circuitreel/compare.py": "0723f4065ccc6769350fe38698a148ead073faaa6f681ef795de6a321cc75d52",
-  "src/circuitreel/direct.py": "1e4931a8bcd057659c43e075291ac37b1dd04b861b6e8e0cbb2adc98104d96e7",
-  "src/circuitreel/environment.py": "35c248612fd346596ea41a909da91222776636401d806ebc739922e4ff9652d8",
+  "src/circuitreel/direct.py": "a805dc6ba84d2b33fe51bfd7e4118c7255fec1d5efdc4d7281996e225e6b4e9a",
+  "src/circuitreel/environment.py": "10a42b1e28cb5a53b5a62441e7666e344be877278f3264892d8fa445588caa79",
   "src/circuitreel/export.py": "63b1a1e978d82c6721fd879387f5348dcc61802e508fc2807b5c1c2262feaf38",
   "src/circuitreel/format.py": "c37bb2ee0ef816be363d7c8ba1d966e953ee36f5885a4dfe92a5591bf1d5f985",
   "src/circuitreel/integrations/__init__.py": "6359553eeefb2923d9841b9a0538796337b068170948bb13e5da434a8f1c6c40",
@@ -432,6 +450,7 @@
   "src/circuitreel/integrations/transformer_lens.py": "09dcf9fd1827826a5aad5fd20650df05c7dd83c41df5da17b68324f808fd3ec3",
   "src/circuitreel/integrations/unsloth.py": "b6e92068fc6b4b2945d9c23a8374b8aa5076bea569516cb059ffbb9562f5d4c8",
   "src/circuitreel/offline.py": "9166537c02a654ef36ebd40519762e2a6f733af5153346d606f995085ae3ad8d",
+  "src/circuitreel/preflight.py": "bd92d8147b4aac27f1b4f81eb6c590cf6938dbee27a185bcce31f4c8f6e1a2a9",
   "src/circuitreel/probes.py": "5915ca716c7f2d6c69d30c9036f8179ad04f58dba231c40f62de9b174d90f98b",
   "src/circuitreel/recorder.py": "80542e85b5846b5f8a5fff7f89bb3b9178868d8ecad3a812cbae74fbf8cf7a7b",
   "src/circuitreel/serve.py": "b39bda9023354f0151662f3600d1c07e15495d9db4d009abf71aad91a960fece",
@@ -440,7 +459,10 @@
   "src/circuitreel/tap.py": "b1477285f9883adacdf5952dabf13f9fafe1aa0d066b7803d2993b9a4cb3a0e1"
  },
  "git": {
-  "head": "971366a4e966f0383d9b198510dbdcb7df6953f7",
-  "dirty_files": []
+  "head": "ab9db74c6750316d0b8fd7d0195cd72f23dc4f40",
+  "dirty_files": [
+   "ocs/independent-probe-amendments.md",
+   "scripts/independent_probe/machine_job.sh"
+  ]
  }
 }

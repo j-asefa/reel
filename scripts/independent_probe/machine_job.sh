@@ -5,6 +5,14 @@ set -u
 export HF_HUB_ENABLE_HF_TRANSFER=1 PYTHONPATH=$PWD/src
 OUT=$HOME/out/ip; mkdir -p $OUT/logs
 D=scripts/independent_probe
+# Amendment 2026-11-23 (D): per-machine cross-process check before any training. Exit 0 proceed; 1 release the machine;
+# 2 no verdict (see preflight_machine/pf_a.log). GPU model and exit code are recorded in $OUT/preflight.tsv.
+python -m circuitreel.cli preflight --model "$(python -c 'import sys;sys.path.insert(0,"'$D'");import spec;print(spec.MODEL)')" \
+  --revision "$(python -c 'import sys;sys.path.insert(0,"'$D'");import spec;print(spec.MODEL_REVISION)')" \
+  --loader unsloth --dtype bfloat16 --out $OUT/preflight_machine > $OUT/logs/preflight.log 2>&1
+PF=$?
+printf '%s\t%s\t%s\n' "$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)" "$PF" "$(date -u +%FT%TZ)" >> $OUT/preflight.tsv
+if [ $PF -ne 0 ]; then echo "preflight exit $PF" > $OUT/ENV_MISMATCH; exit 43; fi
 for J in $JOBS; do
   COND=${J%-*}; SEED=${J##*-}
   python $D/run_one.py $COND $SEED $OUT/$J $D/frozen/probes.jsonl >> $OUT/logs/$J.log 2>&1
