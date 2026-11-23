@@ -456,3 +456,27 @@ it is tested only with stubs.
   and ran both builds. `sky launch` printed pip warnings "not a git repository" for the worktree's
   `.git` pointer (harmless; the workdir sync still worked).
 * `rentguard finish` exited 3 on M1 again (Lambda's `terminating` lasted 181 s); the instance was gone 308 s after the end request.
+
+## 2026-11-23, third run: the preflight on a Hyperbolic H200 (plan, written before renting)
+
+The original mismatch was on a single Hyperbolic H200 that had just trained. Lambda has none. This run
+rents one single H200 on Hyperbolic (v2 API, `us-east-2` at $4.49/h; `us-east-1` is the only other
+single-H200 region offered, and `us-east-4` is not rented because Hyperbolic's support asked us not to
+rerun that machine type there) and runs `scripts/process_repro/preflight.py` twice on it:
+
+1. **as it is**: nothing has run on that GPU since boot;
+2. **after training**: 500 steps of plain Unsloth LoRA training (`snapshot_follow.py train plain`, the H200 run's
+   trainer), then the preflight at once on the same GPU.
+
+Bars: **preflight 1 and 2 each pass** (exit 0, identical records) or **fail** (exit 1, the differences reported);
+exit 2 on either is "no verdict". If 1 passes and 2 fails, the preceding training is what made two processes
+differ; if both fail, the H200 (or Hopper) does it by itself; if both pass, the original mismatch is still
+not reproduced and what remains is the machine, the software versions of 2026-11-22, or chance. Torch, driver
+and Unsloth versions are recorded and are not those of the first run if they differ.
+
+Limits: under $5 and 45 minutes from the rental request, then terminated whatever the state. A machine that
+has not started after 20 minutes is cancelled and reported, not retried. Watched with `rentguard start
+--provider hyperbolic --no-terminate` (records and alerts, never ends it); the orchestrator
+(`orchestrate_h200.py`) ends it through the API and confirms from the API. Model cache, venv, tmp and outputs go
+on the largest filesystem, not the root disk. If the machine fails for a reason I did not cause, it is left
+up for up to 15 minutes with `incident.md` for the owner, inside the 45-minute cap.
