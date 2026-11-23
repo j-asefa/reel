@@ -166,6 +166,24 @@ def test_wrong_readout_raises_instead_of_recording():
         assert not mod.ln._forward_hooks and all(a.tap._probe is None for a in mod.attn)
 
 
+def test_non_finite_norm_output_is_named_not_reported_as_a_mismatch():
+    """A kernel that leaves its output unwritten gives NaN under torch.use_deterministic_algorithms
+    (uninitialised memory is filled). The check used to report "off by inf" for every candidate."""
+    class Unwritten(nn.Module):
+        def __init__(self, inner):
+            super().__init__()
+            self.inner = inner
+
+        def forward(self, x):
+            y = self.inner(x).clone()
+            y[:, -1, 0] = float("nan")
+            return y
+    m = make()
+    m.ln = Unwritten(m.ln)
+    with pytest.raises(DirectReadoutError, match="non-finite"):
+        Recorder(m, PROMPTS, TARGETS, every=1, direct=readout(m))
+
+
 def test_soft_capped_logits_fail_the_check():
     class Capped(Tiny):
         def forward(self, ids):

@@ -172,6 +172,14 @@ class DirectReadout:
             u = scale(u)
             return (u * u).sum(-1, keepdim=True) / (u * yb).sum(-1, keepdim=True)
 
+        for what, t in (("input", x), ("output", y)):
+            if not bool(torch.isfinite(t).all()):
+                bad = int((~torch.isfinite(t)).sum())
+                raise DirectReadoutError(
+                    f"the final normalisation's {what} at the last position has {bad} non-finite value(s) of "
+                    f"{t.numel()} (NaN or inf), so no normalisation can be matched to it; the module itself is "
+                    f"probably not the cause (e.g. a kernel that leaves part of its output unwritten, which "
+                    f"torch.use_deterministic_algorithms fills with NaN); direct attribution was not recorded")
         mu = x.mean(-1, keepdim=True)
         sd, rms = fitted(x - mu), fitted(x)
         # s[:, None]: contributions are (B, H, d); statistics are per prompt
