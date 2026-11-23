@@ -1,0 +1,11 @@
+{
+ "expected": {
+  "gpu_model": "NVIDIA RTX A6000",
+  "nvidia_driver": "580.105.08",
+  "torch_version": "2.14.1+cu130"
+ },
+ "cuda_runtime": "13.0",
+ "instance_type": "gpu_1x_a6000",
+ "region": "us-south-2",
+ "pip_freeze_sha256": "b447aeb929eb81d658de5b311212cfb3bfa4c963018e5425a63cf9374d382a7a"
+}

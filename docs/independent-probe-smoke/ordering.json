@@ -1,0 +1,24 @@
+{
+ "cases": [
+  {
+   "family": "attn",
+   "lesioned_layer": 3,
+   "restored_site": "base/layer_L3",
+   "lesion_factor_verified": -4.0,
+   "zero_ablation_equal_to_clean": true,
+   "true_site_restores_clean_logprob": true,
+   "other_sites_checked": 3,
+   "other_sites_min_gap": 0.15725999999999996
+  },
+  {
+   "family": "mlp",
+   "lesioned_layer": 3,
+   "restored_site": "base/mlp_L3",
+   "lesion_factor_verified": -4.0,
+   "zero_ablation_equal_to_clean": true,
+   "true_site_restores_clean_logprob": true,
+   "other_sites_checked": 3,
+   "other_sites_min_gap": 0.02251000000000003
+  }
+ ]
+}

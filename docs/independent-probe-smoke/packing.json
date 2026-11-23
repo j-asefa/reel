@@ -1,0 +1,24 @@
+{
+ "batches_per_condition": 2,
+ "batch_size": 16,
+ "checked": {
+  "clean/padded": 32,
+  "clean/packed": 32,
+  "wrong_template/padded": 32,
+  "wrong_template/packed": 32,
+  "answer_not_trained/padded": 32,
+  "answer_not_trained/packed": 32,
+  "missing_eos/padded": 32,
+  "missing_eos/packed": 32,
+  "high_lr/padded": 32,
+  "high_lr/packed": 32,
+  "uninformative_labels/padded": 32,
+  "uninformative_labels/packed": 32
+ },
+ "negative_controls": [
+  "clean batch rejected as answer_not_trained",
+  "clean batch rejected as missing_eos",
+  "clean batch rejected as wrong_template"
+ ],
+ "total_examples_checked": 384
+}
