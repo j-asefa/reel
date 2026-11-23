@@ -1,6 +1,6 @@
 """Secondary study: evaluation-only lesions of the clean checkpoints of seeds 100-102 (no more fine-tuning).
 
-    python lesion_run.py <runs_dir> <seed> <probes.jsonl> <out_dir>
+    python lesion_run.py <runs_dir> <seed> <probes.jsonl> <out_dir> [setting_index 0-4]
 
 For one clean run (`<runs_dir>/clean-<seed>/spool`, final snapshot) this builds the PEFT model, then for each of
 five settings (attention head 0 at layer 6, attention head 0 at layer 20, MLP at layer 6, MLP at layer 20, and no
@@ -60,7 +60,7 @@ def generate_all(model, tok, lesions, held, device="cuda") -> list:
     return out
 
 
-def main(runs_dir, seed, probes_path, out_dir, device="cuda"):
+def main(runs_dir, seed, probes_path, out_dir, device="cuda", only=None):
     from circuitreel import offline
     from circuitreel import Recorder
     from circuitreel.integrations.hf_attention import attach
@@ -78,7 +78,9 @@ def main(runs_dir, seed, probes_path, out_dir, device="cuda"):
     chosen = offline.load_probe_file(probes_path, tok)
     held = task.heldout_set()
     timings = {}
-    for family, layer in SETTINGS:
+    for idx, (family, layer) in enumerate(SETTINGS):
+        if only is not None and idx != only:        # amendment E: the five settings run as five processes
+            continue
         label = setting_name(family, layer)
         d = out_dir / label
         d.mkdir(parents=True, exist_ok=True)
@@ -100,10 +102,10 @@ def main(runs_dir, seed, probes_path, out_dir, device="cuda"):
         (d / "train.json").write_text(json.dumps({"setting": label, "field_accuracy": acc(gens), "unlesioned_accuracy": acc(clean_gens),
                                                   "restored_accuracy": acc(clean_gens), "task": gens}, indent=1))
         timings[label] = time.time() - t0
-    (out_dir / "timings.json").write_text(json.dumps(timings, indent=1))
+    (out_dir / ("timings.json" if only is None else f"timings-{setting_name(*SETTINGS[only])}.json")).write_text(json.dumps(timings, indent=1))
     lesions.remove()
     adapter.detach()
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4])
+    main(sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], only=int(sys.argv[5]) if len(sys.argv) > 5 else None)

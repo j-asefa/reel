@@ -94,8 +94,31 @@ Made before any paid launch; the owner asked for it (relayed by nasturtium; see 
    A6000 (it needs a rental). `machine_job.sh` itself has only been syntax-checked (`bash -n`); its preflight block is
    untested on a machine until the first launch.
 
-## E. Approval status
+## E. Amendment 2026-11-23 (second): lesion beside probing, clean stored early, per-rental limits
 
-The ceiling and the rentguard limits (about 105 minutes and $2.50 per rental) are **not yet confirmed by the owner to me**.
-A relayed message from another agent says the owner agreed; I treat that as notice only. No rentguard config change
-and no launch until the owner confirms directly.
+Cause: the first real machine (`st-01`, clean-100 then lesion-100 one after the other) was ended by rentguard at its
+105-minute limit during the lesion job; the finished clean run had not been copied and was lost (spend about $1.90, no
+data). My estimate had counted the lesion jobs as free. `st-02`, the orchestrator's retry, was ended while booting.
+
+1. **Lesion runs beside the clean run's probing** (`machine_job.sh`). The lesion job reads only the clean seed's final
+   spool snapshot, which exists once training has closed the spool (about 4 minutes in). `lesion_parallel` waits for
+   `"state": "finished"` in `clean-<seed>/spool/spool.json`, then starts the five settings as five processes
+   (`lesion_run.py ... <0-4>`) while the clean run goes on probing. `lesion-<seed>/JOB_DONE` is written when all five exit 0.
+   `lesion_run.py` gained an optional setting index and writes `timings-<setting>.json` instead of `timings.json` when
+   one setting is run; nothing it computes changed.
+2. **The clean run is stored before the machine ends** (`orchestrate.py`). When `clean-<seed>/JOB_DONE` exists for a lesion
+   seed, `Cloud.pull` copies that directory over SSH (tar) and compares SHA-256 inventories remote against local; the
+   result is kept in `~/.ip-study/early/<machine>/`. `rentguard finish` still ends the machine once every marker exists.
+3. **Limits, approved by the owner in this session:** rentguard per rental raised from 105 min / $2.50 to **180 min /
+   $3.50** for every machine (rentguard has no per-rental override); total $125 and 30 at once unchanged.
+4. **GPU memory log** (`gpu_mem.log`, every 30 s) is written on each machine so the first real run shows whether five
+   lesion processes fit beside probing. Not known before it runs: ablation batch 64 ran out of memory on the 48 GB card.
+5. **Not tested on a real machine:** the parallel layout, `pull`, and the five-process lesion. Tested: syntax
+   (`bash -n`), the 17 study tests including a new check that the orchestrator pulls a finished clean run once before the
+   machine is ended. **Plan before the full launch:** one real clean-100 machine, checked for the memory log, five lesion
+   outputs, the early copy and finish exit 0; the watcher then raises to 30.
+
+## F. Approval status
+
+The owner confirmed in this session: ceiling $125, per-rental limits (now 180 min / $3.50), concurrency up to 30 after a
+first clean run is collected, and amendment E. Nothing is relaunched until this commit is pushed and the manifest verifies.

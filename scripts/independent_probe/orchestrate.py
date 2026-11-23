@@ -115,6 +115,35 @@ class Cloud:
         res = subprocess.run(ssh_argv(r.host, r.port, r.user or "ubuntu", str(KEY), cmd), capture_output=True, text=True, timeout=60)
         return res.stdout.split() if res.returncode == 0 else []
 
+    def pull(self, rental: str, rel: str, out: Path) -> bool:
+        """Copy ~/out/<rel> to out/<rel> without ending the machine and verify SHA-256 inventories (amendment E:
+        a finished clean run is stored before the lesion job ends)."""
+        import hashlib
+        from rentguard.providers import Lambda
+        from rentguard.streams import ssh_argv
+        r = Lambda().state(rental)
+        if not (r.host and r.state.lower() == "active"):
+            return False
+        ssh = lambda cmd: ssh_argv(r.host, r.port, r.user or "ubuntu", str(KEY), cmd)
+        out.mkdir(parents=True, exist_ok=True)
+        tar = subprocess.run(ssh(f"cd ~/out && tar cf - {rel}"), capture_output=True, timeout=900)
+        if tar.returncode != 0:
+            return False
+        subprocess.run(["tar", "xf", "-", "-C", str(out)], input=tar.stdout, check=True)
+        inv = subprocess.run(ssh(f"cd ~/out && find {rel} -type f | sort | xargs sha256sum"), capture_output=True, text=True, timeout=900)
+        if inv.returncode != 0:
+            return False
+        want = {}
+        for line in inv.stdout.splitlines():
+            h, _, name = line.partition("  ")
+            want[name] = h
+        have = {}
+        for name in want:
+            p = out / name
+            if p.is_file():
+                have[name] = hashlib.sha256(p.read_bytes()).hexdigest()
+        return want == have and bool(want)
+
     def markers_ready(self, rental: str, markers: list) -> bool:
         return set(markers) <= set(self.remote_exists(rental, markers))
 
@@ -159,6 +188,11 @@ def act(state: State, cloud: Cloud, ceiling: dict, now=time.time, sleep=time.sle
         markers = [f"ip/{j}/JOB_DONE" for j in m["jobs"]]
         markers += [f"ip/lesion-{j.rsplit('-', 1)[1]}/JOB_DONE" for j in m["jobs"]
                     if j.startswith("clean-") and int(j.rsplit("-", 1)[1]) in spec.LESION_SEEDS]
+        for j in m["jobs"]:                      # amendment E: store a finished clean run before its lesion job ends
+            if (m["rental"] and m["status"] != "failed" and j.startswith("clean-") and int(j.rsplit("-", 1)[1]) in spec.LESION_SEEDS
+                    and j not in m.setdefault("pulled", []) and cloud.markers_ready(m["rental"], [f"ip/{j}/JOB_DONE"])
+                    and cloud.pull(m["rental"], f"ip/{j}", S / "early" / name)):
+                m["pulled"].append(j)
         if m["rental"] and cloud.mismatch(m["rental"]):
             cloud.release(name)
             m.update(status="released_environment_mismatch", at=now())

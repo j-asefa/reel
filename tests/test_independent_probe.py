@@ -269,6 +269,10 @@ def test_orchestrator_releases_a_mismatched_machine_requeues_its_jobs_and_ends_g
         def finish(self, rental, markers, out):
             self.finished.append((rental, markers))
             return 0
+
+        def pull(self, rental, rel, out):
+            self.pulled = getattr(self, "pulled", []) + [(rental, rel)]
+            return True
     cloud, state = Fake(), orchestrate.State(tmp_path / "state.json")
     ceiling = {"usd": 50, "minutes": 600, "approved_by": "owner", "approved_at": "now"}
     orchestrate.act(state, cloud, ceiling)                       # launches st-01, sees the mismatch and releases it
@@ -278,6 +282,8 @@ def test_orchestrator_releases_a_mismatched_machine_requeues_its_jobs_and_ends_g
     orchestrate.act(state, cloud, ceiling)                       # its jobs go to a new machine, which matches and is ended
     assert cloud.launched[-1][1] == first_jobs and cloud.launched[-1][0] == "st-02"
     assert state.d["done"] == first_jobs and cloud.finished and "ip/lesion-100/JOB_DONE" in cloud.finished[0][1]
+    assert ("id-st-02", "ip/clean-100") in cloud.pulled         # the clean run was stored before the machine was ended
+    assert cloud.pulled.count(("id-st-02", "ip/clean-100")) == 1
     # resume: a new State object reads the same file and does not redo finished jobs
     again = orchestrate.State(tmp_path / "state.json")
     assert again.d["done"] == first_jobs
