@@ -2,7 +2,8 @@
 
     python scripts/process_repro/preflight.py [--out DIR] [--deterministic] [--gpu N]
 
-Run it once on any new machine type before trusting comparisons made there (docs/cross-process-repro.md).
+`circuitreel preflight --loader unsloth --model Qwen/Qwen3-0.6B` is the general command; this script keeps the
+exact setup of the 2026-11 measurements. Run it once on any new machine type before trusting comparisons made there (docs/cross-process-repro.md).
 It starts ``repro_probe.py`` twice, one process after the other on the same device (the layout of the
 H200 mismatch), each loading Qwen3-0.6B through Unsloth in bf16 and recording five probes of a fixed
 adapter, then compares the two records with ``snapshot_follow.py compare``. About a minute after the
@@ -24,26 +25,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SPIKE = os.path.join(HERE, "..", "unsloth_spike")
-ZERO = ("baseline_margin", "baseline_logprob", "effect_margin", "effect_logprob", "direct")
-
-
-def verdict(cmp: dict, hashes: list) -> tuple:
-    """(identical, reasons) from a ``compare`` result and the two processes' adapter hashes."""
-    why = []
-    if not cmp.get("steps_equal"):
-        why.append("different steps")
-    if not cmp.get("focus_equal"):
-        why.append("different focus heads")
-    if cmp["observations"][0] != cmp["observations"][1]:
-        why.append(f"observation counts {cmp['observations']}")
-    if cmp.get("observations_with_different_effect_sets"):
-        why.append(f"{cmp['observations_with_different_effect_sets']} observations with different interventions")
-    if hashes[0] != hashes[1]:
-        why.append("the adapter bytes differ (the weights were not the same)")
-    bad = {k: v for k, v in cmp["max_abs_difference"].items() if v != 0.0}
-    if bad:
-        why.append("largest differences " + ", ".join(f"{k} {v:.4g}" for k, v in bad.items()))
-    return not why, why
+from circuitreel.preflight import ZERO, verdict  # noqa: E402,F401  (the shared check; `circuitreel preflight` is the general command)
 
 
 def run_process(name: str, out: str, env: dict) -> dict:

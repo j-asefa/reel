@@ -521,3 +521,41 @@ which kernel or setting causes it (the same prompts and weights were used; with 
 this stack the A10 failed earlier for another reason, so the deterministic variant was not run here); whether the sizes
 depend on the training length. The preflight did its job: it found a machine type where two
 processes disagree, before any comparison there was trusted.
+
+
+## 2026-11-23, fourth run: sizing the H200 problem (plan, written before renting)
+
+Branch `gt/h200-followup`. The third run found that two fresh processes with the same weights disagree on
+one Hyperbolic H200 (`us-east-2`), with the same software that agreed exactly on an A6000. This run
+answers four questions on **one more single H200**, in this priority order, and stops when its time cap
+is reached. Everything runs from `scripts/process_repro/driver_h200b.sh`, started by
+`orchestrate_h200.py` (detached, with `H200_REGION`, `H200_TOTAL_MIN=30`, `H200_BUDGET=3`), which copies
+the outputs on every poll so whatever finished is kept.
+
+**Machine.** Region `us-east-1` if a single H200 is enabled there (the third run used `us-east-2`; `us-east-4`
+is not rented); if only `us-east-2` is offered, the run says it is the same region. Rental id, label
+`gt-h200-preflight`, host, driver, GPU UUID and `nvidia-smi -q` are recorded.
+
+**Questions, runs and bars.** Each "pair" is two fresh processes, one after the other on GPU 0, with the
+same fixed adapter, compared as in the earlier runs (exit 0 only if every difference is exactly 0.0 and
+the adapter bytes are equal; otherwise exit 1; exit 2 is no verdict).
+
+| # | Question | Runs (in this order) | Bar |
+| --- | --- | --- | --- |
+| 1 | Does it recur? | `u1`: `preflight.py` (Unsloth, Qwen3-0.6B, bf16, the setup of the first H200 result) | **recurs** if `u1` exits 1; **not on this machine** if it exits 0 (and then Q2 tells how often) |
+| 2 | How much do repeated pairs vary? | `u1`..`u5`: five pairs, each on the same fresh machine | per quantity (largest baseline-margin, baseline-logprob, paired-effect margin and logprob, direct, and largest prompt-averaged mean difference) report min, median and max over the five pairs, and the share of prompt-averaged cells with the same verdict per pair. **Always** if 5 of 5 exit 1, **intermittent** if 1 to 4, **absent** if 0 |
+| 3 | Does a different prober avoid it? | `peft_bf16_1`, `peft_fp32_1`: `circuitreel preflight --loader peft` (plain transformers + PEFT, no Unsloth kernels) in bf16 and in float32; `unsloth_new_1`: the same command with `--loader unsloth`, as the control for the new command's probe set (24 prompts, rank 8, all linear layers); later `peft_bf16_2`, `peft_fp32_2` | a prober **avoids it** if every pair of it exits 0 while `unsloth_new_1` and `u1`..`u5` show the mismatch on the same machine. A pass of one or two pairs is reported as exactly that: it is a rate, not a proof, and it is read against Q2's rate |
+| 4 | Do deterministic settings avoid it? | `det1` (and `det2` if time allows): `preflight.py --deterministic` | **avoids it** if it exits 0 while the non-deterministic Unsloth pairs on the same machine exit 1. If it fails as on the A10 (NaN), report that and move on |
+
+If the new command and the old script disagree on the same loader, the difference of the probe sets is
+reported, not hidden. Torch, driver, Unsloth, transformers and PEFT versions come from `pip-freeze.txt`.
+
+**Limits.** Under $3 and 30 minutes from the rental request (the orchestrator ends the rental at 27 minutes
+whatever the state, after a last copy; $4.49/h × 0.5 h is $2.25); the owner's ceiling is $4 per rental.
+Watched with `rentguard start --provider hyperbolic --no-terminate --budget 3` (records and alerts, never
+ends it); the orchestrator terminates through the API and confirms from the API that the rental is gone. A
+machine that has not started after 20 minutes is cancelled and reported, not retried. A failure I did not
+cause leaves the machine up for up to 15 minutes inside the cap, with rentguard's `incident.md` for the
+owner. Model cache, venv, tmp and outputs go on the largest filesystem.
+
+**Not in scope.** The source of the A10's NaN under deterministic settings; the study.
