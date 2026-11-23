@@ -118,7 +118,29 @@ data). My estimate had counted the lesion jobs as free. `st-02`, the orchestrato
    machine is ended. **Plan before the full launch:** one real clean-100 machine, checked for the memory log, five lesion
    outputs, the early copy and finish exit 0; the watcher then raises to 30.
 
-## F. Approval status
+## F. Amendment 2026-11-23 (third): findings from the first real machine (st-03, clean-100 + lesion-100)
+
+What the test showed (observations, one machine, A6000): preflight exit 0; five lesion processes beside probing used a peak of
+11.9 GB of 48 GB with no out-of-memory error and finished in about 17 minutes (160 to 1,000 s per setting); the early copy
+of `clean-100` was byte-identical to the final collection (`diff -rq`); all 54 files in `finish.json` matched their SHA-256
+when I recomputed them. The clean run took 5,004 s: training 250 s, probing 4,663 s (77.7 min, against 65.5 min derived
+without the lesion processes running beside it), generation 68 s. So one lesion-seed machine is about 105 minutes
+including boot, which is why the 180-minute limit was needed.
+
+Two orchestrator faults found, both fixed here (`orchestrate.py`):
+1. **`rentguard finish` exit 3** (artifacts verified, shutdown requested, provider still `terminating` after the 120 s wait)
+   was treated as a failed machine and the orchestrator rented `st-04` for the same job. It is now `finished_shutdown_unconfirmed`:
+   the jobs count as done. `st-04` was ended while booting.
+2. **The money ceiling was never enforced:** `spent_usd` was initialised to 0 and never updated. It is now recomputed every pass
+   as committed spend: ended machines at elapsed time plus 20 minutes of `terminating` (assumed billed), live machines at the
+   $3.50 per-rental cap. A launch needs committed + $3.50 <= ceiling; with machines up it waits, with none up it stops INCOMPLETE.
+Tests: 19 pass (new: exit 3, committed spend).
+
+Estimate update: lesion seeds 100-102 about 105 min per machine, the other 57 about 92 min (probing without the lesion
+processes beside it was not measured on a whole run), plus 20 min terminating if billed: about $120 to $128 worst case
+against the $125 ceiling. If the ceiling binds, the orchestrator stops with the last runs unfinished and says so.
+
+## G. Approval status
 
 The owner confirmed in this session: ceiling $125, per-rental limits (now 180 min / $3.50), concurrency up to 30 after a
 first clean run is collected, and amendment E. Nothing is relaunched until this commit is pushed and the manifest verifies.

@@ -289,15 +289,53 @@ def test_orchestrator_releases_a_mismatched_machine_requeues_its_jobs_and_ends_g
     assert again.d["done"] == first_jobs
 
 
+def test_finish_exit_3_keeps_the_verified_jobs_and_does_not_rerun_them(tmp_path, monkeypatch):
+    import orchestrate
+    monkeypatch.setattr(orchestrate, "S", tmp_path)
+    monkeypatch.setattr(orchestrate, "NOTIFY", tmp_path / "notify.jsonl")
+
+    class Fake:
+        launched = []
+
+        def launch(self, name, ids):
+            self.launched.append(name)
+
+        def instance(self, name):
+            return (f"id-{name}", "active")
+
+        def mismatch(self, rental):
+            return False
+
+        def markers_ready(self, rental, markers):
+            return True
+
+        def pull(self, rental, rel, out):
+            return True
+
+        def finish(self, rental, markers, out):
+            return 3
+    cloud, state = Fake(), orchestrate.State(tmp_path / "state.json")
+    orchestrate.act(state, cloud, {"usd": 50, "minutes": 600, "approved_by": "o", "approved_at": "n"})
+    m = state.d["machines"]["st-01"]
+    assert m["status"] == "finished_shutdown_unconfirmed" and m["jobs"][0] in state.d["done"]
+
+
+def test_committed_spend_counts_ended_and_live_machines_and_blocks_launches_over_the_ceiling():
+    import orchestrate
+    d = {"machines": {"a": {"status": "finished", "launched": 0, "at": 100 * 60}, "b": {"status": "running", "launched": 0}}}
+    got = orchestrate.committed_usd(d, 10 ** 9)
+    assert abs(got - (min((100 + 20) / 60 * 1.09, 3.5) + 3.5)) < 1e-9
+
+
 def test_orchestrator_stops_at_the_approved_ceiling_and_says_incomplete(tmp_path, monkeypatch):
     import orchestrate
     monkeypatch.setattr(orchestrate, "S", tmp_path)
     monkeypatch.setattr(orchestrate, "NOTIFY", tmp_path / "notify.jsonl")
     state = orchestrate.State(tmp_path / "s.json")
-    state.d["spent_usd"] = 10.0
+    # committed spend is now computed from the machines: a ceiling below one more rental (3.5) allows no launch
 
     class Never:
         def launch(self, *a):
             raise AssertionError("launched past the ceiling")
-    orchestrate.act(state, Never(), {"usd": 10, "minutes": 600, "approved_by": "o", "approved_at": "n"})
+    orchestrate.act(state, Never(), {"usd": 3, "minutes": 600, "approved_by": "o", "approved_at": "n"})
     assert state.d["status"].startswith("INCOMPLETE")

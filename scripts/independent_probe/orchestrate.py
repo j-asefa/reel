@@ -42,6 +42,9 @@ KEY = next(iter(sorted((Path.home() / ".sky" / "clients").glob("*/ssh/sky-key"))
 NOTIFY = S / "notify.jsonl"
 JOBS_PER_MACHINE = int(os.environ.get("IP_JOBS_PER_MACHINE", "3"))
 MAX_AT_ONCE = int(os.environ.get("IP_MAX_AT_ONCE", "3"))
+PRICE_PER_HOUR = 1.09                    # Lambda gpu_1x_a6000, API quote 2026-11-23
+RENTAL_CAP_USD = 3.5                     # rentguard's per-rental budget limit (amendment E)
+TERMINATING_MIN = 20                     # Lambda's "terminating" state, assumed billed (measured: about 19 minutes)
 
 
 def jobs() -> list:
@@ -155,6 +158,20 @@ def events() -> list:
     return [json.loads(l) for l in NOTIFY.read_text().splitlines() if l.strip()] if NOTIFY.exists() else []
 
 
+def committed_usd(d: dict, now_ts: float) -> float:
+    """Money already spent plus what the machines still up could cost: each ended machine at its elapsed time and the
+    terminating state, each live machine at the per-rental cap. Amendment F: the old code never added spend, so the
+    ceiling was not enforced."""
+    total = 0.0
+    for m in d["machines"].values():
+        if m["status"] in ("launching", "running"):
+            total += RENTAL_CAP_USD
+        else:
+            minutes = max(0.0, (m.get("at", now_ts) - m["launched"]) / 60) + TERMINATING_MIN
+            total += min(minutes / 60 * PRICE_PER_HOUR, RENTAL_CAP_USD)
+    return total
+
+
 def act(state: State, cloud: Cloud, ceiling: dict, now=time.time, sleep=time.sleep, tick=30) -> None:
     """One pass over the machines. Pure function of the state, the notify file and the cloud."""
     d = state.d
@@ -166,10 +183,11 @@ def act(state: State, cloud: Cloud, ceiling: dict, now=time.time, sleep=time.sle
         state.save()
         return
     over_time = (now() - d["started"]) / 60 > ceiling["minutes"]
-    over_money = d["spent_usd"] >= ceiling["usd"]
-    if (over_time or over_money) and queue:
+    d["spent_usd"] = round(committed_usd(d, now()), 2)
+    over_money = d["spent_usd"] + RENTAL_CAP_USD > ceiling["usd"]
+    if queue and (over_time or (over_money and not running)):
         d["status"] = "INCOMPLETE: stopped at the approved ceiling; partial artifacts kept"
-    elif queue and len(running) < MAX_AT_ONCE:
+    elif queue and not over_money and len(running) < MAX_AT_ONCE:      # over the money line with machines up: wait for them
         batch = machines(queue)[0]
         name = f"st-{len(d['machines']) + 1:02d}"
         ids = [b.split("+")[0] for b in batch]
@@ -199,8 +217,11 @@ def act(state: State, cloud: Cloud, ceiling: dict, now=time.time, sleep=time.sle
             d["mismatches"] += 1
         elif m["rental"] and m["status"] != "failed" and cloud.markers_ready(m["rental"], markers):
             rc = cloud.finish(m["rental"], markers, S / "collected" / name)
-            m.update(status="finished" if rc == 0 else f"finish_exit_{rc}", at=now())
-            if rc == 0:
+            # rentguard finish exits 3 when the artifacts were copied and verified and shutdown was requested but the
+            # provider had not reported it ended within the wait (Lambda's "terminating" state lasts many minutes). The
+            # data is safe: count the jobs as done, keep the flag, and do not rent a second machine for them.
+            m.update(status="finished" if rc == 0 else "finished_shutdown_unconfirmed" if rc == 3 else f"finish_exit_{rc}", at=now())
+            if rc in (0, 3):
                 d["done"] += m["jobs"]
         if m["status"] == "failed":
             d["failed_machines"] = d.get("failed_machines", 0) + 1

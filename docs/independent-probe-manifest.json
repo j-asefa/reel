@@ -406,7 +406,7 @@
   }
  },
  "code": {
-  "docs/independent-probe-amendments.md": "d55ab83e0ea3bd0f7cc994e451dd1cd4eef0abdffa1c2f1f2a5fe8df139eb992",
+  "docs/independent-probe-amendments.md": "0143d25aaa5321b307cd06a0223605107d15e1e54f151171d473017f44652b1b",
   "docs/independent-probe-study.md": "9ad3e980934b4006a6948091f73033587230812a6e3f873230d8de591886890d",
   "pyproject.toml": "c22280acf3ea99c40d5648dd9e1d4c5ff19ec830b7d11fd25bfa86819ab1a5ef",
   "scripts/independent_probe/envcheck.py": "712f368ab85f9e6b451987c2813b9bc34a76e5932536439369f8ee5abedd774b",
@@ -416,7 +416,7 @@
   "scripts/independent_probe/lesion_run.py": "2a29de19bef9c83aa29fc3a8f6df87cf0cf9407dcb269f464c225b1b28d560a4",
   "scripts/independent_probe/machine_job.sh": "52d0fddbba78bfb15268d2a1256ca3259b96a7d69dc1137045f9a32b380c0a33",
   "scripts/independent_probe/manifest.py": "10cc22dc13b2a6c5c223b553f726bab81a58e07124886a87fe4b32eb762602a3",
-  "scripts/independent_probe/orchestrate.py": "a1587203b1ab3d8753b6414f0fd197b99bb51d1c35016dbac83189100dd5aa26",
+  "scripts/independent_probe/orchestrate.py": "0f0ac6e121cc48e3bc21b98c69af65952a8f1ace70c26cc918b80fab57593770",
   "scripts/independent_probe/packets.py": "702a64594a80f4e07a01bb2dd5d7e57394939a5df87a05103f9c520503737c55",
   "scripts/independent_probe/probe_time.py": "bec047207feeb9dbd258be7a398639466bf17bc71f5abcd6ec9bef835f255ea7",
   "scripts/independent_probe/probe_time_job.sh": "4d4d6bb382a2db73d647dadbcfc6c294c93d863b8b3d2228ed80a130ea34f7e8",
@@ -459,11 +459,9 @@
   "src/circuitreel/tap.py": "b1477285f9883adacdf5952dabf13f9fafe1aa0d066b7803d2993b9a4cb3a0e1"
  },
  "git": {
-  "head": "25182cc43e2761b9f68b1e60408346009b522a53",
+  "head": "7a97cb2cd6889a1c4e3bd88b7975fcb5118b4da8",
   "dirty_files": [
    "ocs/independent-probe-amendments.md",
-   "scripts/independent_probe/lesion_run.py",
-   "scripts/independent_probe/machine_job.sh",
    "scripts/independent_probe/orchestrate.py",
    "tests/test_independent_probe.py"
   ]
