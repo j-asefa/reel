@@ -639,3 +639,80 @@ What did: a float32 model through plain transformers + PEFT agreed exactly (`--l
 float32`, 2 of 2 pairs); use it when you need numbers that two processes must reproduce, and say in the
 report that they are float32 numbers for bf16-trained weights. Repeat the preflight with your own model
 before relying on it.
+
+
+## 2026-11-23, fifth run: bisecting the H200 mismatch (plan, written before renting)
+
+Branch `bx/h200-bisect`. Runs 3 and 4 found that two fresh processes holding the same weights differ on
+two Hyperbolic H200s in bf16 (12 of 12 pairs; plain transformers + PEFT too; float32 exact in 2 of 2;
+deterministic settings no help), while the same software agrees on an A6000. This run narrows "the
+records differ" to one operation and, if possible, one setting. It does not try to fix anything.
+Everything is plain transformers 5.17.0 + PEFT 0.22.0 on torch 2.14.1 (+cu130, cuBLAS 13.1.1.3, cuDNN
+9.24.0.43, the fourth run's versions from PyPI), Qwen3-0.6B in bf16, no Unsloth. Every comparison is
+between **fresh processes**, by exact bytes (sha256 of the tensor's bytes, plus the largest absolute
+difference).
+
+**Tools** (`scripts/h200_bisect/`, tested on a CPU against a random 2-layer Qwen3 with the real tokenizer,
+including a planted fault that fires only on large batches):
+
+* `xbisect.py ladder` — one fresh process; rungs **a** base model, one prompt, plain forward; **b** base model,
+  each length group of the 24 preflight probes as the recorder batches them (the recorder groups prompts by
+  length and never pads, so "padded as the recorder pads" is "no padding"); **c** the same with the LoRA
+  adapter (rank 8, all linear layers, the preflight's fixed step-4 values); **crep** each group repeated to
+  the row count of the recorder's first intervention pass (66 × B rows), no hooks, to separate batch size
+  from hooks; **d** the recorder's probe exactly as `circuitreel preflight --loader peft` records it (steps
+  0–4, its hooks, `ablation_batch` 64), hashing every forward call's answer-position logits in call order
+  and naming each call's pass (baseline, means, intervention). Full logits are hashed for a, b and c; crep and
+  d hash the final position, which is all the recorder reads.
+* `xbisect.py ladder --hash-rung R --hash-call K` — the same, with forward hooks on every module (input
+  and output) and a `TorchDispatchMode` logging every aten op with the sha256 of its inputs and outputs (and
+  each CUDA pointer modulo 4096), for call K of rung R only. `oplog` names the first module and the first
+  op whose output differs between two processes; the op is taken as the culprit only if its inputs hashed
+  equal in both.
+* `--dump-op SEQ --dump-module NAME` and `xbisect.py replay` — save that op's (or module's) exact inputs and
+  strides, then rerun only it in fresh processes: as captured, contiguous, batch of 1 row, one copy's rows,
+  fp16, fp32; the module from its saved tensors with torch alone (nn.Linear, PEFT lora.Linear, RMSNorm).
+* `--set PRESET` — one setting changed per process (list below); `--profile` — PyTorch profiler with CUDA
+  activity, kernel names and counts; `kernels` diffs two processes'; `envdiff` diffs two environment records
+  (each process records device UUID, SM count, memory, cuDNN and cuBLASLt versions, backend flags, env).
+* `repro_two_process.py` — the standalone reproducer, torch only: one op from a dump or from synthetic seeded
+  inputs (`--op mm|linear|sdpa --shape ...`), run in N fresh processes; prints AGREE or DIFFER.
+* `driver.py` (via `driver.sh` on the machine) runs the questions below in order, writes `summary.json`
+  after every step, and skips later steps when its deadline nears.
+
+**Settings tried, one per process** (names checked in the installed torch at run time; a missing name is
+recorded, not skipped). Sources: torch 2.14 `backends` page (`torch.backends.cuda.matmul.allow_bf16_reduced_precision_reduction`,
+`allow_tf32`, `preferred_blas_library("cublas" | "cublaslt")`, the SDPA flags), torch 2.15
+`cuda_environment_variables` page (`CUBLAS_WORKSPACE_CONFIG` `:4096:8`, `:16:8`, `:0:0`; `CUBLASLT_WORKSPACE_SIZE`;
+`TORCH_CUBLAS_WORKSPACE_CACHE`; `PYTORCH_NO_CUDA_MEMORY_CACHING`; `CUDA_LAUNCH_BLOCKING`; `NVIDIA_TF32_OVERRIDE`),
+torch 2.15 `randomness` and `numerical_accuracy` notes (`cudnn.benchmark`, `cudnn.deterministic`,
+`use_deterministic_algorithms`; bf16 reduced-precision reduction is on by default), `torch.nn.attention.sdpa_kernel`
+with `SDPBackend.MATH | FLASH_ATTENTION | EFFICIENT_ATTENTION | CUDNN_ATTENTION`, `attn_implementation="eager"`, and
+the cuBLAS 13.5 manual (CUBLAS_Library.pdf): 2.1.4 (reproducibility holds for "the same architecture and the same
+number of SMs", not with several streams active), 3.1.2 `CUBLASLT_HEURISTICS_CACHE_CAPACITY=0` disables the heuristics
+cache, 3.1.3 `CUBLASLT_LOG_LEVEL=5` (API trace) with `CUBLASLT_LOG_FILE`, 3.1.6 `CUBLASLT_DISABLE_CPU_INSTRUCTIONS_MASK=1`
+(no AVX-512 in the host-side heuristics). `CUBLAS_AUTOTUNING_CACHE_CAPACITY=0` is tried too, but it appears only as a
+string in the installed `libcublasLt.so.13` (13.1.1.3) and not in the manual, so its effect is unknown. The manual's
+batch-invariance mode (3.1.5) supports only compute capability 10.x, so it cannot be tried on an H200 (9.0).
+
+**Questions, runs and what each outcome would mean**
+
+| # | Runs | Outcome → meaning |
+| --- | --- | --- |
+| 1 | 8 fresh processes, each running rungs a, b, c, crep, d in order; then the lowest differing rung alone in 4 more | lowest differing **a/b** → a plain forward differs (contradicts the clue that baselines were exact); **c** → the LoRA path; **crep** → batch size alone, no hooks; **d** only → the recorder's hooks or a pass it alone makes. The highest exact rung is reported with it |
+| 2 | the same 8 processes: distinct whole-rung outputs | **2 or 3** → a choice made once per process (e.g. a kernel picked at start-up); **≈8** → run-to-run noise (e.g. atomics) |
+| 3 | hashed processes on the first differing call, until two differ (up to 6) | the first module whose output differs and its type; the first aten op with equal inputs and different outputs |
+| 4 | that op (and module) replayed alone, 4 fresh processes per variant | still differs → the op alone carries it; differs at the full batch but not 1 row → shape-dependent kernel choice; fp32 exact → bf16 path only |
+| 5 | each setting above, on the op replay when it reproduces (4 processes), else on the rung (3) | a setting under which every process agrees is a lead, read against how often unchanged processes agree by chance (Q2) |
+| 6 | profiler on the rung until two processes differ, and the cuBLASLt API trace of the op replay in 4 processes | a kernel in one process and not the other names the choice; identical kernels point at the data path (e.g. a reduction order inside one kernel) |
+| 7 | `nvidia-smi -q` before and after, `-d ECC`, `-L` (UUID), virtualization mode, `torch.__config__.show()`, cuDNN/cuBLASLt versions, the setting names in the installed libraries | recorded; differences between two processes' environment records are reported |
+
+Questions 1 to 3 matter most; the driver keeps time for Q3 before finishing Q1.
+
+**Limits.** One single H200 on Hyperbolic (`us-east-1` or `us-east-2`; no 8-GPU bundles, nothing in `us-east-4`),
+label `bx-h200-bisect`. Under $6 and 60 minutes from the rental request by my own count; the orchestrator ends it at
+55 minutes whatever the state and confirms through the API that it is gone. Watched with `rentguard start --provider
+hyperbolic --no-terminate --budget 2.5 --rental=ID` (records and alerts only). Not started after 20 minutes → cancelled
+and reported, not retried. A failure I did not cause → left up with rentguard's `incident.md` sent to the owner, at most
+15 minutes inside the cap. Cache, venv and outputs on the largest filesystem. Per the owner (2026-11-23), the
+orchestrator and rentguard run on the cpu-test-vm test VM, not on the agent's machine.
