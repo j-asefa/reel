@@ -11,37 +11,41 @@ Nothing here is approved spend. Price: Lambda `gpu_1x_a6000`, $1.09/h (API, 2026
 | Model load + 20 training steps | 22 s for 20 steps (compile included) | attempt 1, three short runs, `train.json` (lost with the machine; seen in the log) |
 | Training, 600 steps, batch 16 | **about 4.3 min** (snapshots written 16:32:07 to 16:36:22; 2.65 it/s) | attempt 2, spool timestamps and log |
 | 200 held-out generations, 64 new tokens | 98 to 113 s | attempt 2 base `train.json`, attempt 1 short runs |
-| **Primary-suite probing of 11 snapshots** | **not finished after 28 min** (killed at 17:05) | attempt 2, `clean-999` |
-| Probing 3 snapshots (0, 60, 600), `ablation_batch=8` | **not finished after 35+ min** | `rental-redacted`, in progress at this writing; see the report for the final state |
+| **Primary-suite probing, `ablation_batch=8`** | **step 0 (full): 1,061 s; step 60 (focus, 32 heads + groups): 201 s; step 600 (full): 1,062 s** (3 snapshots, 2,326 s with model rebuild) | `rental-redacted`, `probe_time.json` |
+| Whole-run probing, derived | 2 full + 9 focus probes = 2 x 1,061 + 9 x 201 = **about 3,930 s (65.5 min)**; attempt 2's real probe of all 11 snapshots was killed at 28 min, consistent with this | derived; not a measured whole run |
 | Why | One Python process at 105% CPU, GPU 15 to 35% busy, the stack in Unsloth's patched forward (`py-spy`): launch-bound, not GPU-bound | `py-spy dump` on the machine |
 | `ablation_batch=64` | out of memory on the 48 GB A6000 (multi-token foil passes) | attempt 1 |
 
 So training is cheap and **probing is the cost**. I could not measure it: no complete probe of one run exists, only
 lower bounds. Any dollar figure below that uses probing time is a floor, not an estimate.
 
-## Floor, using 35 min of probing per run (lower bound) and everything else as measured
+## Estimate from the measured probe times
 
-Per run: 20 s load + 4.3 min training + 35 min probing + 1.9 min generation = about 41.5 min. Secondary lesion test: 3
-checkpoints, at least 20 min each (not measured; the lesion script has not completed on a real machine).
+Per run: 20 s load + 4.3 min training + 65.5 min probing + 1.9 min generation = **about 72 min**. Secondary lesion test:
+3 checkpoints, 20 min each assumed (generation is measured at about 110 s per 200 requests, five settings with and
+without the lesion; the lesion script has not completed on a real machine, so this is a guess).
 
-| Per-rental limit | Runs per machine | Rentals | GPU hours (incl. 13 min boot+setup each) | GPU dollars | Wall clock, 3 at once |
-|---|---:|---:|---:|---:|---:|
-| 60 min (today's limit) | 1 (boot, setup, run and finish already use about 60 min) | 60 + lesion | 55 | about $60 | about 22 h |
-| 150 min | 3 | 20 + lesion | 46 | about $50 | about 16 h |
+| | Value |
+|---|---|
+| Does one run fit today's 60-minute per-rental limit? | **No.** Boot and setup (13 min) + run (72 min) + finish (6 min) is about 91 min |
+| Runs per machine | 1 (two would need about 160 min) |
+| Rentals | 60 primary (the three lesion runs ride on clean seeds 100 to 102) |
+| GPU hours | **about 86** (72 min x 60 plus 13 min boot per rental, plus lesion) |
+| GPU dollars at $1.09/h | **about $94**; up to **about $114** if Lambda bills the 19-minute `terminating` state (unknown) |
+| Wall clock, 3 at once | about 32 h |
+| Judge | 225 passes (180 + 45) with `codex exec -m gpt-6.2-sol`; this login does not meter dollars, so judge cost is **not estimable**; a 13k-token toy judge ran |
 
-Plus up to 19 min per rental in Lambda's `terminating` state if it is billed (unknown): up to about $7 to $20 more.
-Judge passes: 225 (180 primary + 45 secondary) with `codex exec -m gpt-6.2-sol`; a 13k-token toy judge ran fine;
-a real packet is larger, and this login does not meter dollars, so **judge cost is not estimable here**.
+## Limits the run would need
 
-## Limits the run would need, if probing really is about 35 to 45 min per run
-
-* per rental: at least 150 minutes and about $4 (the current $4 / 60 min cannot hold even one full run plus boot and finish);
-* at once: 3; total: about $80 to cover the floor with a 30% margin.
+* per rental: about 105 minutes and about $3.5 (today's $4 / 60 min cannot hold one full run);
+* at once: 3 (unchanged);
+* total: about $125 (the estimate plus a 30% margin), against today's $20.
 
 ## Recommendation (the owner decides)
 
-Do not approve a ceiling on these numbers. The protocol's suite is launch-bound in Unsloth's patched forward, so its cost
-is dominated by something that can probably be reduced without changing what is measured (larger intervention batches
-now that memory per batch is known, or the Transformers attention path). That is an engineering question, not a design
-change, but a change of probing path would need a dated amendment and a repeat of the smoke checks. One further timing
-run on one machine (about $1) would turn the floor into a number.
+Probing is 91% of per-run time and is launch-bound in Unsloth's patched forward (one Python thread at 105% CPU, GPU
+15 to 35% busy). Cutting it without changing what is measured is plausible (larger intervention batches now that
+memory per batch is known; the second timing, `ablation_batch=24`, was started on the same machine and its result, if
+it finished before the 60-minute cap, is in the report). A change of probing path or batch size changes how the frozen
+suite executes and needs a dated amendment plus a repeat of the smoke checks. Approving about $125 as written is the
+other option; I would not launch anything on a smaller ceiling, because the study would stop incomplete.
