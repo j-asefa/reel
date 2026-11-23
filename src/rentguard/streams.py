@@ -16,6 +16,18 @@ from pathlib import Path
 # root where there is passwordless sudo (Lambda logs in as ubuntu), else whatever the user may read
 KERNEL = "sudo -n dmesg -wT 2>/dev/null || dmesg -wT 2>/dev/null || journalctl -kf 2>&1"
 
+# Health readings go on their own `gpuh` line, from a separate query: a driver that
+# rejects one of these fields must not cost the utilisation and memory readings.
+# Newer drivers name throttle reasons clocks_event_reasons; older ones clocks_throttle_reasons.
+HEALTH_FIELDS = ("index,ecc.errors.corrected.volatile.total,clocks.sm,clocks.max.sm,fan.speed,"
+                 "{r}.sw_thermal_slowdown,{r}.hw_thermal_slowdown,{r}.sw_power_cap,{r}.hw_power_brake_slowdown")
+GPU_HEALTH = (
+    '(nvidia-smi --query-gpu=' + HEALTH_FIELDS.format(r="clocks_event_reasons")
+    + ' --format=csv,noheader,nounits 2>/dev/null || nvidia-smi --query-gpu='
+    + HEALTH_FIELDS.format(r="clocks_throttle_reasons")
+    + ' --format=csv,noheader,nounits 2>/dev/null) | sed "s/^/gpuh /"; '
+)
+
 GPU = (
     'while true; do '
     'echo "sys load $(cut -d" " -f1-3 /proc/loadavg)'
@@ -24,6 +36,7 @@ GPU = (
     'nvidia-smi --query-gpu=index,utilization.gpu,memory.used,temperature.gpu,power.draw,'
     'ecc.errors.uncorrected.volatile.total,retired_pages.pending,memory.total '
     '--format=csv,noheader,nounits 2>&1 | sed "s/^/gpu /"; '
+    + GPU_HEALTH +
     'sleep 5; done'
 )
 

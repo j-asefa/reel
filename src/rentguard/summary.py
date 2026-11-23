@@ -9,6 +9,7 @@ authoritative.
 from __future__ import annotations
 
 import json
+import math
 import re
 import statistics
 from datetime import datetime, timezone
@@ -136,11 +137,95 @@ def _gpu_peaks(rows) -> list[dict]:
     return out
 
 
+HEALTH_REASONS = (("thermal", "throttled for heat (software)"), ("hw_thermal", "throttled for heat (hardware)"),
+                  ("power_cap", "held at its power cap"), ("power_brake", "power-braked by the hardware"))
+HIGH_FAN = 95.0  # percent
+
+
+def gpu_health(line: str) -> dict | None:
+    """One ``gpuh`` reading: corrected ECC, SM clock, max SM clock, fan and throttle reasons."""
+    if not line.startswith("gpuh "):
+        return None
+    parts = [x.strip() for x in line[5:].split(",")]
+    if len(parts) < 9:
+        return None
+    try:
+        index = int(parts[0])
+    except ValueError:
+        return None
+
+    def num(x):
+        try:
+            v = float(x)
+        except ValueError:
+            return None
+        return v if math.isfinite(v) and v >= 0 else None
+
+    def flag(x):
+        return True if x == "Active" else False if x == "Not Active" else None
+
+    return {"index": index, "ecc_corrected": num(parts[1]), "sm_mhz": num(parts[2]), "max_sm_mhz": num(parts[3]),
+            "fan": num(parts[4]), **{name: flag(parts[5 + i]) for i, (name, _) in enumerate(HEALTH_REASONS)}}
+
+
+def _gpu_health(rows, stale: float = 30.0) -> list[dict]:
+    """Per GPU: time under each throttle reason, corrected-ECC growth, lowest clock and peak fan.
+
+    Throttle time counts only between consecutive readings no more than ``stale`` seconds apart,
+    so a gap in the log is never counted as throttling.
+    """
+    devices: dict[int, dict] = {}
+    for n, stamp, text in rows:
+        h = gpu_health(text)
+        t = parse_time(stamp)
+        if h is None or t is None:
+            continue
+        d = devices.setdefault(h["index"], {"gpu": h["index"], "last": None, "prev": None,
+                                            **{r: {"seconds": 0.0, "first": None, "source": None, "min_sm_mhz": None}
+                                               for r, _ in HEALTH_REASONS},
+                                            "ecc_first": None, "ecc_last": None, "ecc_rise": None,
+                                            "min_sm_mhz": None, "max_sm_mhz": None, "peak_fan": None,
+                                            "fan_at": None, "fan_source": None})
+        gap = (t - d["last"]).total_seconds() if d["last"] else None
+        for r, _ in HEALTH_REASONS:
+            if h[r]:
+                cur = d[r]
+                if cur["first"] is None:
+                    cur.update(first=stamp, source=f"gpu.log:{n}")
+                if h["sm_mhz"] is not None:
+                    cur["min_sm_mhz"] = h["sm_mhz"] if cur["min_sm_mhz"] is None else min(cur["min_sm_mhz"],
+                                                                                         h["sm_mhz"])
+                if gap is not None and 0 <= gap <= stale and d["prev"] and d["prev"][r]:
+                    cur["seconds"] += gap
+        ecc = h["ecc_corrected"]
+        if ecc is not None:
+            if d["ecc_first"] is None:
+                d["ecc_first"] = ecc
+            elif d["ecc_rise"] is None and d["ecc_last"] is not None and ecc > d["ecc_last"]:
+                d["ecc_rise"] = {"at": stamp, "source": f"gpu.log:{n}", "from": d["ecc_last"], "to": ecc}
+            d["ecc_last"] = ecc
+        if h["sm_mhz"] is not None:
+            d["min_sm_mhz"] = h["sm_mhz"] if d["min_sm_mhz"] is None else min(d["min_sm_mhz"], h["sm_mhz"])
+        if h["max_sm_mhz"]:
+            d["max_sm_mhz"] = h["max_sm_mhz"]
+        if h["fan"] is not None and (d["peak_fan"] is None or h["fan"] > d["peak_fan"]):
+            d.update(peak_fan=h["fan"], fan_at=stamp, fan_source=f"gpu.log:{n}")
+        d["last"], d["prev"] = t, h
+    out = []
+    for index in sorted(devices):
+        d = devices[index]
+        d.pop("last"), d.pop("prev")
+        for r, _ in HEALTH_REASONS:
+            d[r]["seconds"] = round(d[r]["seconds"], 1)
+        out.append(d)
+    return out
+
+
 def _gb(mib: float) -> str:
     return f"{mib / 1024:.1f} GB"
 
 
-def _findings(first, probes, terminate, ended, faults, job_faults, peaks) -> list[dict]:
+def _findings(first, probes, terminate, ended, faults, job_faults, peaks, health=()) -> list[dict]:
     """Dated observations in time order, each citing where it was read. No conclusions."""
     out = []
 
@@ -173,6 +258,20 @@ def _findings(first, probes, terminate, ended, faults, job_faults, peaks) -> lis
                 f"({p['share']:.0%}){full}", p.get("source"))
         else:
             add(p.get("at"), f"GPU {p['gpu']} memory peaked at {_gb(p['peak_mib'])} (card size not recorded)", p.get("source"))
+    for g in health:
+        for r, words in HEALTH_REASONS:
+            cur = g[r]
+            if cur["first"]:
+                clock = (f"; SM clock as low as {cur['min_sm_mhz']:g} of {g['max_sm_mhz']:g} MHz meanwhile"
+                         if cur["min_sm_mhz"] is not None and g["max_sm_mhz"] else "")
+                add(cur["first"], f"GPU {g['gpu']} {words} for {_mins(cur['seconds'])} in total{clock}",
+                    cur["source"])
+        rise = g["ecc_rise"]
+        if rise:
+            add(rise["at"], f"GPU {g['gpu']} corrected memory (ECC) errors rose from {rise['from']:g} to "
+                f"{rise['to']:g}; {g['ecc_last']:g} by the last reading", rise["source"])
+        if g["peak_fan"] is not None and g["peak_fan"] >= HIGH_FAN:
+            add(g["fan_at"], f"GPU {g['gpu']} fan reached {g['peak_fan']:g}%", g["fan_source"])
     if terminate:
         add(terminate["at"], f"termination check ({terminate['reason']}): {terminate['result']}"
             + (f" ({terminate['detail']})" if terminate.get("detail") else ""),
@@ -245,6 +344,7 @@ def build(out: Path) -> dict:
     for name, remote in (start_event.get("follow") or {}).items():
         job_faults += _matches(_rows(out / f"{name}.log"), JOB_SIGNATURES, f"{name}.log")
     peaks = _gpu_peaks(gpu_rows)
+    health = _gpu_health(gpu_rows, start_event.get("gpu_stale_seconds", 30))
     rec = {
         "schema": "rentguard.summary/v1",
         "provider": start_event.get("provider"),
@@ -266,9 +366,10 @@ def build(out: Path) -> dict:
         "faults": faults,
         "job_faults": job_faults,
         "gpu_memory": peaks,
+        "gpu_health": health,
         "gpu_idle_by_device": historical(out / "gpu.log", idle_util, start_event.get("gpu_stale_seconds", 30)),
         "followed": start_event.get("follow") or {},
-        "findings": _findings(first, probes, terminate, ended, faults, job_faults, peaks),
+        "findings": _findings(first, probes, terminate, ended, faults, job_faults, peaks, health),
         "budget_usd": start_event.get("budget_usd"),
     }
     count = rental.get("gpu_count")
@@ -303,6 +404,11 @@ def line(rec: dict) -> str:
     gpu = _part("GPUs idle", s["gpu_idle"], u["gpu_idle"]) if s["gpu_observed"] else "GPU use not recorded"
     labels = [f["label"] for f in rec["faults"] + rec.get("job_faults", [])]
     labels += [f"GPU {p['gpu']} memory full" for p in rec.get("gpu_memory", []) if (p.get("share") or 0) >= NEAR_FULL]
+    for g in rec.get("gpu_health", []):
+        if g["thermal"]["first"] or g["hw_thermal"]["first"]:
+            labels.append(f"GPU {g['gpu']} throttled for heat")
+        if g["ecc_rise"]:
+            labels.append(f"GPU {g['gpu']} corrected ECC errors rising")
     faults = ", ".join(labels) or ("no faults in the logs" if rec.get("followed") else "no faults in the kernel log")
     verb = "has run" if rec["outcome"] == "still running" else "ran"
     return (f"rentguard: {who} {verb} {_mins(s['total'])}{cost}; {_part('boot', s['boot'], u['boot'])}; "
@@ -351,6 +457,26 @@ def render(rec: dict) -> str:
         "",
         "Money is time multiplied by the hourly rate. The provider's invoice is authoritative.",
     ]
+    health = rec.get("gpu_health", [])
+    if health:
+        def secs(x):
+            return _mins(x["seconds"]) if x["first"] else "none"
+
+        def opt(v, unit=""):
+            return "not reported" if v is None else f"{v:g}{unit}"
+
+        out += ["", "## GPU health", "",
+                "From `nvidia-smi` every 5 s. Throttle time counts only between consecutive readings.", "",
+                "| GPU | Heat throttling (sw / hw) | Power cap / brake | Corrected ECC (first to last) "
+                "| Lowest SM clock | Peak fan |",
+                "| --- | --- | --- | --- | --- | --- |"]
+        for g in health:
+            ecc = ("not reported" if g["ecc_first"] is None
+                   else f"{g['ecc_first']:g} to {g['ecc_last']:g}")
+            clock = (opt(g["min_sm_mhz"], " MHz") + (f" of {g['max_sm_mhz']:g}" if g["max_sm_mhz"] else ""))
+            out.append(f"| {g['gpu']} | {secs(g['thermal'])} / {secs(g['hw_thermal'])} | "
+                       f"{secs(g['power_cap'])} / {secs(g['power_brake'])} | {ecc} | {clock} | "
+                       f"{opt(g['peak_fan'], '%')} |")
     devices = rec.get("gpu_idle_by_device", [])
     if devices:
         out += ["", "## Per-GPU idle time", "",
