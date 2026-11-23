@@ -953,3 +953,21 @@ What this establishes:
 **Advice for an H200 user (replaces the sixth run's).** With torch 2.14.1, install `nvidia-cudnn-cu13==9.28.1.4`
 (or later) into the environment and run `circuitreel preflight`. On 9.24, use a non-cuDNN SDPA backend (flash,
 efficient, math) or eager attention.
+
+## 2026-11-23, eighth run: Unsloth and the full probe on cuDNN 9.28.1.4 (plan, written before renting)
+
+Main at b3cc68f (merged `bx/h200-bisect`); branch `bx/h200-verify`. One single H200 (`bx-h200-verify`), at
+most 25 minutes (about $2), `scripts/h200_bisect/driver4.sh`. Unsloth 2026.11.9 as installed in the fourth run
+(torch 2.14.1+cu130, cuDNN 9.24.0). Runs, in order:
+
+1. control on 9.24: `circuitreel preflight --loader unsloth --dtype bfloat16` once; expected to fail, and its
+   message should now print the cuDNN upgrade command;
+2. `pip install --no-deps nvidia-cudnn-cu13==9.28.1.4` (and `pip check`, expected to report torch's pin);
+3. the Unsloth preflight twice and the PEFT preflight once on 9.28;
+4. the product path end to end: `scripts/unsloth_spike/setup_check.py train bf16` (Unsloth + SFTTrainer + the one
+   `circuitreel.watch` line, 200 steps), the run directory copied, `circuitreel probe` (the full probe: attention
+   rows, interventions, direct attribution) on each copy in its own fresh process, the two records compared with
+   the preflight's comparison (`compare_runs.py`), and `setup_check.py verify bf16` (bars U1–U4).
+
+**Works as expected** if steps 3 and 4 all report identical records, the bars pass, and each record's
+`run.cudnn_version` is `9.28.1`. Any difference means it does not.
