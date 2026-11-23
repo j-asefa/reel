@@ -921,3 +921,35 @@ block; each earlier block followed by the 6 × 7 block; one call of 8 × 5 then 
 processes each), rung b (16) and `circuitreel preflight --loader peft --dtype bfloat16` (two pairs) are rerun.
 **9.28 fixes it, as far as this run can show,** if every 9.28 run agrees while the 9.24 runs on the same machine
 differ. Any 9.28 difference means it is not fixed.
+
+### Results: the seventh run (2026-11-23, 21:56–22:08 UTC)
+
+Machine: 1 × H200, Hyperbolic `us-east-1`, rental `rental-id` (`bx-h200-cudnn928`), GPU UUID
+`GPU-00000000-0000-0000-0000-000000000003`. This GPU had not been used in the earlier runs. ECC 0 before and after.
+torch 2.14.1+cu130 and transformers 5.17.0 throughout; cuDNN 9.24.0.43 first, then `nvidia-cudnn-cu13==9.28.1.4`
+installed into the same environment (`torch.backends.cudnn.version()` 92400 → 92801). Requested 21:56:23, running
+100 s later, terminated through the API at 22:08:25 (`Terminated`): **12 min 2 s, about $0.99 at $4.92/h**.
+Records: `spike_out/process_repro7/`.
+
+| Run | cuDNN 9.24.0 | cuDNN 9.28.1.4 |
+| --- | --- | --- |
+| `seq_replay.py synth`, full 112 calls, 16 fresh processes, each call 3 times per process | **differs**: 9 calls, **the same 9 as in the sixth run on another GPU** (calls 84, 86, 92, 101, 102, 104, 106, 108, 111, all 6 × 7); exactly 2 outputs per call; 3 of 16 processes took the minority output; all 16 processes self-consistent across their 3 repeats | **agrees**: 0 of 112, 16 processes, self-consistent |
+| only the 6 × 7 block; each one earlier block followed by the 6 × 7 block; one 8 × 5 call then one 6 × 7 call (16 processes each) | all agree | (two-block runs) all agree |
+| rung b (model's batched forward) | **differs**: 2 of 4 batches, 3 distinct whole outputs, 8 processes | **agrees**: 0 of 4, 16 processes |
+| `circuitreel preflight --loader peft --dtype bfloat16` | (failed in every earlier H200 pair: runs 3–4) | **`PREFLIGHT OK`, 2 of 2 pairs** (40 s each) |
+
+What this establishes:
+
+* **cuDNN 9.28.1.4 removes the mismatch on this machine**, with the same PyTorch build: every 9.28 run agreed
+  (48 sequence processes, 16 model processes, 2 preflight pairs), while 9.24 differed on the same GPU minutes
+  earlier. Together with the sixth run's single 9.28 group, that is two H200s. It is the first bf16 `PREFLIGHT OK`
+  on any H200. So the fault is in cuDNN 9.24 (or in how cudnn-frontend 1.26 uses it, which did not change between
+  the two runs), **not in PyTorch**. None of the 9.24.1–9.28.1 release notes mention it.
+* The trigger needs more history than one earlier block. Only the full sequence (or the model) reproduced it. The
+  minimal sequence is still unknown, and there are 2 answers per affected call, the same calls on two GPUs.
+* Not tested on 9.28: the Unsloth loader, the recorder's full probe (rung d), longer runs, other H200 hosts beyond
+  these two.
+
+**Advice for an H200 user (replaces the sixth run's).** With torch 2.14.1, install `nvidia-cudnn-cu13==9.28.1.4`
+(or later) into the environment and run `circuitreel preflight`. On 9.24, use a non-cuDNN SDPA backend (flash,
+efficient, math) or eager attention.
