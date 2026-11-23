@@ -92,3 +92,11 @@ def test_changes_cli_warns_about_mixed_records(tmp_path):
         assert cli(["changes", *paths]) == 0
     assert any("GPU model differs between records: NVIDIA A10 (1 of 3); NVIDIA RTX 6000 (2 of 3)"
                in str(x.message) for x in w)
+
+
+def test_warning_ranks_gpu_model_above_torch_build_and_cites_the_measurement():
+    msgs = environment.differences([environment.of(r) for r in pooled([ENV, {**ENV, "gpu_model": "NVIDIA A10"}])])
+    note = msgs[-1]
+    assert "docs/cross-process-repro.md" in note
+    assert "10%" in note and "2%" in note and "five times" in note
+    assert note.index("GPU model") < note.index("torch build")
