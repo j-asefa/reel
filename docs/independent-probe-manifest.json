@@ -440,11 +440,7 @@
   "src/circuitreel/tap.py": "b1477285f9883adacdf5952dabf13f9fafe1aa0d066b7803d2993b9a4cb3a0e1"
  },
  "git": {
-  "head": "cb8d7dce861d3ed932ef4d297bcf808b443c71a6",
-  "dirty_files": [
-   "docs/independent-probe-smoke/",
-   "scripts/independent_probe/environment.lock.json",
-   "scripts/independent_probe/frozen/pip_freeze.txt"
-  ]
+  "head": "cb5e018875b10fcf3abb5aeaaefe1cd67650abc9",
+  "dirty_files": []
  }
 }

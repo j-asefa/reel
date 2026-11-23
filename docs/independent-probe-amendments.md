@@ -44,3 +44,24 @@ outcome exists, where the protocol leaves a choice and where something could not
    the patch point. The accuracy criterion is computed and reported, but it cannot fail except through numerical noise.
 5. **Restoration source.** The restoration record is "the same weights with the lesion switched off", which is the
    unlesioned trained checkpoint as the protocol requires; it is not stored as a second set of weights.
+
+## C. Found in the smoke runs (owner decision needed before any spend)
+
+1. **The frozen suite is launch-bound and far slower than training.** Training a run takes about 4.3 min; probing its
+   11 snapshots had not finished after 28 min, and 3 snapshots had not finished after 35 min (`py-spy`: one Python
+   thread at 105% CPU inside Unsloth's patched forward, GPU 15 to 35% busy). The estimate
+   ([independent-probe-estimate.md](independent-probe-estimate.md)) is therefore a floor of about $50 to $60 of GPU
+   time, and the shared rentguard limit of 60 minutes per rental cannot hold even one run. Options, none taken:
+   (a) approve the floor and raise the per-rental limit; (b) first reduce probing cost without changing what is
+   measured (larger intervention batches, or probing through the Transformers attention path), which is a change to
+   how the frozen suite executes and so needs its own amendment and a repeat of the smoke checks; (c) change the
+   suite, which is a design change and needs the owner.
+2. **`ablation_batch` is now 8**, not the library default 64 (out of memory on the 48 GB A6000 with multi-token foils).
+   It changes how interventions are batched, not what is measured; the paired null copy is carried in every pass.
+3. **Smoke attempt accounting.** Seed 999 allows two attempts. Attempt 1 trained and ran the real-trainer packing
+   assertions for clean (probing hit the out-of-memory above), wrong template, answer not trained and missing end token
+   (32 examples each, packed layout, all passed) and was then ended by SkyPilot's autodown because I had moved the work
+   outside the SkyPilot job: its artifacts were lost. Attempt 2 completed training and was killed during probing. High
+   learning rate and uninformative labels have **not** been run through the real trainer; their packing assertions
+   passed on the CPU harness only. The timing run on a saved spool (`probe_time.py`) reused attempt 2's clean-999 snapshots
+   and trained nothing new.
