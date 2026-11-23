@@ -7,6 +7,12 @@
 Synthetic shapes are those rung b runs (docs/cross-process-repro.md, fifth run): batches of 8x5, 8x6, 2x8 and 6x7
 tokens, 28 layers each, q (B, 16, T, 128) as a transposed view of (B, T, 16, 128), k and v (B, 8, T, 128),
 is_causal=True, enable_gqa=True, scale 1/sqrt(128), bf16 on cuda:0, default backend selection.
+
+Seen on one Hyperbolic H200 (torch 2.14.1+cu130, cuDNN 9.24.0.43, driver 580.196.07), 2026-11-23:
+`parent synth --procs 8` exited 1 with 9 of 112 calls differing between fresh processes, all in the last
+(6 x 7) block; each process is self-consistent. PyTorch ran cuDNN's
+cudnn_generated_fort_native_sdpa_sm90_flash_fprop_wgmma_f16_knob_1_64x128x128_... kernel for these calls.
+Not run against cuDNN 9.28; not run with fewer calls, so the shortest sequence that triggers it is unknown.
 """
 import hashlib
 import json

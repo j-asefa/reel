@@ -868,3 +868,45 @@ order, 8 fresh processes each:
 | 5 | cuDNN 9.28.1.4 (latest on PyPI) swapped in, rung b | agrees → fixed in a later cuDNN (none of 9.24.1–9.28.1's release notes mention it); differs → still there |
 
 Tested before renting on the cpu-test-vm VM's CPU (all agree there, as on every CPU so far).
+
+### Results: the sixth run (2026-11-23, 21:31–21:38 UTC)
+
+Machine: 1 × H200, Hyperbolic `us-east-1`, rental `rental-id` (`bx-h200-seq`). GPU UUID
+`GPU-00000000-0000-0000-0000-000000000001`, the fourth run's GPU, so not a new sample of hardware. ECC 0 before and
+after. Same software as the fifth run until step 5. Requested 21:31:10, running 99 s later, terminated through
+the API at 21:38:36 (`Terminated`, active list empty): **7 min 26 s, about $0.61 at $4.92/h**. Records:
+`spike_out/process_repro6/`.
+
+| # | Run (8 fresh processes each) | Result |
+| --- | --- | --- |
+| 1 | rung b, default (control) | **differs**: 2 of 4 batches, 3 distinct whole outputs |
+| 2 | `seq_replay.py synth`, **torch only**, seeded random inputs in the model's 112 attention calls | **differs**: 9 of 112 calls, all in the last block (6 × 7 tokens, calls 84–111) |
+| 3 | the real 112 inputs, captured once in the model and replayed torch only | **differs**: 26 of 112 calls, again all in the 6 × 7 block |
+| 4 | rung b with an explicit additive mask in place of `is_causal` (cuDNN's kernel still ran, 112 launches), and its causal control under the same wrapper and profiler | both agreed in 8 of 8, **so the test reads nothing**: the control did not reproduce under the wrapper |
+| 5 | cuDNN 9.28.1.4 swapped in (`torch.backends.cudnn.version()` 92801), rung b | **agreed**: 0 of 4 batches differ |
+
+What this establishes:
+
+* **A reproducer without the model.** Torch alone (2.14.1+cu130 with cuDNN 9.24.0) on an H200 runs a fixed
+  sequence of `F.scaled_dot_product_attention` calls with seeded inputs in fresh processes and gets different bytes
+  for some calls (`scripts/h200_bisect/seq_replay.py parent synth --procs 8`). A single call alone (fifth run,
+  32 processes) never differed. So **earlier attention calls of other shapes in the same process are enough to
+  produce it**; transformers, the weights and the other ops are not needed.
+* **It is not in PyTorch's own code, as far as this shows.** PyTorch passes the same descriptors, strides and
+  alignments in every process (fifth-run logs). cuDNN's documentation marks Hopper prefill attention as
+  deterministic. And with the same PyTorch build, swapping cuDNN 9.24.0 → 9.28.1.4 made 8 processes agree where
+  the control, minutes earlier on the same machine, did not. That last point is one group of 8, and step 4 shows
+  8 agreeing processes can happen under the old version too, so it is evidence, not proof, that a later cuDNN
+  fixed it. None of the 9.24.1–9.28.1 release notes mention it. The torch-only sequence (step 2) was not rerun on
+  9.28.1.4.
+* Not established: which of the earlier calls matter (the sequence was not shortened), whether cudnn-frontend
+  (compiled into PyTorch, v1.26.0) or the cuDNN library is at fault, and the mask hypothesis.
+
+**Where to report it.** NVIDIA's cuDNN (or cudnn-frontend) tracker, with `seq_replay.py` as the reproducer:
+the failing op is cuDNN's, and it reproduces with torch as the only caller. A short note to PyTorch is
+also reasonable, because PyTorch picks cuDNN attention by default on Hopper and pins cuDNN 9.24 in 2.14.1.
+Before filing, someone should rerun `seq_replay.py` on 9.28.1.4 and shorten the sequence. Nothing was filed.
+
+**Advice for an H200 user (updates the fifth run's).** Use a non-cuDNN SDPA backend (flash, efficient, math) or
+eager attention, as before. Upgrading to `nvidia-cudnn-cu13==9.28.1.4` agreed in one group of 8 processes and is
+worth trying, but it is not yet shown to be enough.
