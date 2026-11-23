@@ -341,3 +341,118 @@ SkyPilot 0.14.3 on Lambda, `sky launch -i 10 --down`, one `rentguard start` per 
 Lambda lists it, `rentguard finish` to end it. Limits are rentguard's ($4 and 60 min per rental, 3 at
 once, $20 in total), unchanged. This task's ceiling is $3; the first run's A6000 / A10 rentals cost
 $0.37 to $0.67 each. Instance names start with `gt-`.
+
+### Results (2026-11-23, 15:17–15:40 UTC, Lambda through SkyPilot)
+
+**Answer: the GPU model, by about 5 to 1.** Same GPU, different torch build: 2.1% of prompt-averaged
+cells changed verdict. Same torch build, different GPU model: 10.0% to 10.8% did. Both are above zero,
+so neither is free, but a torch build moves the numbers much less than a GPU model does.
+
+Machines (driver from `nvidia-smi` on the machine; the A10 was again driver 570 and could not use
+torch 2.14.1+cu130 as installed, so M2 ran 2.11.0+cu128 only, as planned):
+
+| | GPU | driver | torch runs |
+| --- | --- | --- | --- |
+| M1 (us-south-2) | 1 × RTX A6000 | 580.105.08 | 2.14.1+cu130 (as installed), then 2.11.0+cu128 (same venv, `swap_torch.sh`) |
+| M2 (us-east-1 or us-west-1; the region was not recorded) | 1 × A10 | 570.x | 2.11.0+cu128 |
+
+Bars, from the plan above:
+
+| Bar | Result |
+| --- | --- |
+| G0: `a` against `b` exact, adapter bytes identical | **pass** on all three (M1 2.14.1, M1 2.11, M2 2.11): 120 observations, 2,514 cells, every difference 0.0 |
+| C: M2 `a` against the committed first-run A10 record exact | **pass** (and M1 2.14.1 against the committed A6000 record, another A6000 machine: also exact) |
+| Torch build matters if T differs | **differs** |
+| GPU model matters if G differs | **differs** |
+| Which is larger (`s = 1 - same-verdict share`) | `s_T` = 0.0211; `s_G` = 0.1075 (M2) and 0.0999 (committed A100): **GPU dominates** (5.1× and 4.7×; the bar was 2×) |
+
+| Pair | what differs | baseline margin | paired effect (margin) | direct attribution | focus heads | cells within interval | cells with the same verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **T**: M1 2.14.1 against M1 2.11 | torch only | 0.0625 | 0.375 | 0.28 | differ | 100.0% | **97.9%** |
+| **G**: M1 2.11 against M2 2.11 | GPU only (A6000, A10) | 0.375 | 4.63 | 3.28 | differ | 98.8% | **89.3%** |
+| **G**: M1 2.11 against committed A100 | GPU only (A6000, A100) | 0.375 | 4.00 | 3.36 | differ | 99.6% | **90.0%** |
+| **G**: M2 against committed A100 | GPU only (A10, A100) | 0.25 | 3.81 | 3.31 | differ | 99.1% | **91.1%** |
+| first run's mixed pair: A6000 2.14.1 against A10 | both | 0.375 | 4.63 | 3.28 | differ | 98.8% | 89.0% |
+
+The mixed pair's differences are the GPU pair's: moving the A6000 from torch 2.14.1 to 2.11 changes
+its records by at most 0.375 in a paired effect, while moving between GPU models changes them by
+up to 4.6. Fixing the torch build did not shrink the cross-GPU differences (A6000 against A10: 4.63
+mixed, 4.63 with equal torch). The focus heads differ even for T, so a torch build can change which
+heads a focus probe follows. Records are in `spike_out/process_repro2/` (`compare_summary.txt` has every
+pair; one gzipped record per machine and build).
+
+What this does not show: other torch versions than these two, other drivers (CUDA runtime comes
+with the wheel, but only these were run), other GPU generations, or the H200. The A6000 machine
+differs from the first run's A6000 machine only in being a single-GPU instance type.
+
+### Rentals
+
+| # | Cluster | GPU | Driver | Minutes (rentguard / SkyPilot) | Cost est. (rentguard / SkyPilot) | End request → gone | How it ended |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | rental-redacted | RTX A6000 | 580.105 | 17 / 17.6 | $0.30 / $0.32 | 308 s (181 s `terminating`) | `rentguard finish`, exit 3 (not terminal within 126 s); gone at 15:39:47 per Lambda's API |
+| 2 | rental-redacted | A10 | 570 | 12 / 12.8 | $0.26 / $0.27 | 94 s | `rentguard finish`, exit 0 |
+
+Total $0.56 by rentguard ($0.59 by SkyPilot) against the $3 ceiling for this task. Boot took 3 to 6
+minutes (rentguard's "until the first SSH greeting"); `sky launch` returned after 270 s and 507 s. Kernel, GPU and job
+streams arrived on both (checked right after the first start: `kernel.log`, `gpu.log`, `job.log`
+growing). After the end, Lambda's API listed no `gt-` instance (the only instance was another session's
+`rental-redacted`).
+
+### Task 3: the RMSNorm refusal under deterministic settings
+
+Reproduced on the A10 (torch 2.11.0+cu128, Unsloth 2026.11.9, driver 570): both deterministic processes
+stopped at step 0 again. **Cause not found.** What was established:
+
+* **Not reproduced on CPU.** With `torch.use_deterministic_algorithms(True)` and cuDNN deterministic
+  set, `tests/test_direct.py`, `tests/test_unsloth.py` and `tests/test_hf_adapter.py` (34 tests, torch
+  2.15.0+cpu) all pass. The CPU stand-ins never leave memory unwritten, so this says only that
+  circuitreel's logic is not the cause on CPU. A scratch torch 2.11 environment was not built: the
+  failure needs Unsloth's GPU kernels and a GPU, which a CPU environment does not have.
+* **The error text was wrong about the kind of failure.** "Best candidate 'identity' is off by inf" came
+  from `_frozen` turning a NaN error into inf. The message after this change (and the test
+  `test_non_finite_norm_output_is_named_not_reported_as_a_mismatch`) says what the A10 run
+  showed: **the final normalisation's input at the last position was entirely non-finite (6,144 of 6,144
+  values)**. It was not a norm that circuitreel cannot freeze.
+* **A second bug, fixed with the same test:** the margin check (`err > tol`) is False for NaN, so a
+  NaN readout passed it silently and the failure showed up only in `_frozen`. The finite check now comes first,
+  in `DirectReadout.contributions`, and covers the readout input, its output and the margin.
+* **Not yet explained: where the NaN comes from.** A plain forward of one probe prompt on the A10 under
+  deterministic settings, hooked on the last decoder layer exactly as the recorder does, gave a finite
+  layer output, a finite `Qwen3RMSNorm` output in every variant (non-contiguous slice, contiguous,
+  whole sequence, float32), and `fill_uninitialized_memory` on or off made no difference
+  (`spike_out/process_repro2/m2/diag_rmsnorm_det1.json`; `diag_rmsnorm.py`). So the NaN appears inside
+  the recorder's probe pass, not in a plain forward. A hypothesis, not tested: the recorder's batched, padded
+  probe forward uses a kernel that leaves some memory unwritten, and torch fills that with NaN under
+  deterministic settings (`torch.utils.deterministic.fill_uninitialized_memory`, on by default); the A100
+  with the same torch, Triton and Unsloth does not hit it. What would test it: run the recorder's first probe on the A10 with
+  `fill_uninitialized_memory = False`, and with a hook on every decoder layer's output to see which layer first
+  produces NaN. Not done: that needs an A10 again, and this task was not to rent for it.
+* Practical: the non-deterministic runs are unaffected. On this A10 and Unsloth version, do not use
+  `REPRO_DETERMINISTIC=1`/`use_deterministic_algorithms` with direct attribution until this is understood.
+
+### Task 4: two-process preflight
+
+    python scripts/process_repro/preflight.py [--out DIR] [--deterministic] [--gpu N]
+
+Starts `repro_probe.py` twice, one fresh process after the other on the same device, each loading
+Qwen3-0.6B through Unsloth in bf16 and recording the five probes of the fixed adapter; compares the two
+records with `snapshot_follow.py compare`. Exit 0 when the records are identical (same steps, focus heads,
+interventions, adapter bytes, and 0.0 in every baseline, effect and direct value), 1 with the largest differences when not, 2 when a process or the
+comparison failed. Documented next to the H200 result in `docs/snapshot-streaming-measurements.md`.
+
+| Where | Result |
+| --- | --- |
+| A10, torch 2.11.0+cu128 (M2) | `PREFLIGHT OK`, 68 s in all (33 s per process wall, 18 s probing each, model load included) |
+| RTX A6000, torch 2.11.0+cu128 (M1) | `PREFLIGHT OK`, 79 s |
+| A10, `--deterministic` | exit 2: process `pf_a` failed (the task 3 error); no verdict on repeatability |
+| CPU, tiny random Qwen3 (3 layers, hidden 64) through the plain-transformers loader, `tests/test_preflight.py` | `PREFLIGHT OK`, 33 s; the unit tests cover the verdict logic and exits 0, 1 and 2 with stubbed processes |
+
+The mismatch exit (1) has not been seen on a real machine, since no machine here produced a mismatch;
+it is tested only with stubs.
+
+### Friction, second run
+
+* Same as the first run: SkyPilot's image on the A10 has driver 570, so torch had to be replaced; M1 had driver 580
+  and ran both builds. `sky launch` printed pip warnings "not a git repository" for the worktree's
+  `.git` pointer (harmless; the workdir sync still worked).
+* `rentguard finish` exited 3 on M1 again (Lambda's `terminating` lasted 181 s); the instance was gone 308 s after the end request.
