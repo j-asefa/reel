@@ -10,7 +10,7 @@ from __future__ import annotations
 import time
 
 from . import config, start
-from . import notify
+from . import notify as notify_lib
 from .notify import Notifier
 from .providers import ProviderError
 
@@ -29,7 +29,9 @@ def candidates(provider, name_prefix: str | None = None) -> list:
 
 
 def once(provider, *, watch_args: list[str], name_prefix=None, dry_run=False, supervisor="auto",
-         wait_seconds=30.0, log=print) -> list[dict]:
+         wait_seconds=30.0, notify=None, announced=None, log=print) -> list[dict]:
+    """One pass. ``announced`` (a set the caller keeps between passes) makes a refusal that keeps
+    repeating warn and notify once per rental and reason instead of on every pass."""
     rows = []
     cfg = config.load()
     notifier = None
@@ -43,17 +45,21 @@ def once(provider, *, watch_args: list[str], name_prefix=None, dry_run=False, su
             continue
         try:
             rec = start.start(provider, rental=r.rental_id, watch_args=watch_args, supervisor=supervisor,
-                              wait_seconds=wait_seconds)
+                              wait_seconds=wait_seconds, notify=notify)
             rows.append({"rental": r.rental_id, "name": r.name, "result": "attached", **rec})
         except (start.LimitError, ProviderError, OSError) as exc:
             row = {"rental": r.rental_id, "name": r.name, "result": "UNWATCHED", "error": str(exc)}
             rows.append(row)
+            if announced is not None:
+                if (r.rental_id, str(exc)) in announced:
+                    continue
+                announced.add((r.rental_id, str(exc)))
             log(f"WARNING: {provider.name} {r.rental_id} ({r.name or '-'}) is running unwatched: {exc}")
             if notifier is None:
                 home = config.home() / "attach"
                 home.mkdir(parents=True, exist_ok=True)
-                fallback = [notify.DESKTOP] if notify.desktop_available() else []
-                notifier = Notifier(notify.commands(cfg["notify"]) or fallback, home, provider.name, "attach", log)
+                fallback = [notify_lib.DESKTOP] if notify_lib.desktop_available() else []
+                notifier = Notifier(notify_lib.commands(cfg["notify"], notify) or fallback, home, provider.name, "attach", log)
             notifier.send("attach_refused", unwatched_rental=r.rental_id, name=r.name, state=r.state,
                           error=str(exc), message=f"rental {r.rental_id} is running without a watch: {exc}")
     if notifier is not None:
@@ -62,9 +68,10 @@ def once(provider, *, watch_args: list[str], name_prefix=None, dry_run=False, su
 
 
 def loop(provider, *, every: float, log=print, **kwargs) -> int:
+    announced: set = set()
     while True:
         try:
-            for row in once(provider, log=log, **kwargs):
+            for row in once(provider, log=log, announced=announced, **kwargs):
                 if row["result"] in ("attached", "UNWATCHED"):
                     log(f"{row['result']}: {row['rental']} ({row.get('name') or '-'}) {row.get('error', '')}".rstrip())
         except ProviderError as exc:

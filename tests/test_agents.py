@@ -333,6 +333,32 @@ class AttachTest(Home):
         self.assertEqual(calls, ["a", "b"])
         self.assertEqual([r["result"] for r in rows], ["attached", "attached"])
 
+    def test_attach_passes_its_notify_command_to_every_watch_it_starts(self):
+        seen = []
+        with patch.object(start, "start", side_effect=lambda p, rental, **kw: seen.append(kw["notify"]) or {}):
+            attach.once(StubLambda(self.rentals()), watch_args=[], notify=["agent-cmd"])
+        self.assertEqual(seen, [["agent-cmd"], ["agent-cmd"]])
+        argv = []
+        with patch.object(start, "detach", side_effect=lambda a, *rest: argv.extend(a) or {}), \
+                patch("rentguard.cli.PROVIDERS", {"lambda": lambda **kw: StubLambda([])}):
+            self.assertEqual(main(["attach", "--provider", "lambda", "--every", "30", "--detach",
+                                   "--notify", "agent-cmd", "--supervisor", "session"]), 0)
+        self.assertEqual(argv[argv.index("--notify") + 1], "agent-cmd")
+
+    def test_a_repeating_refusal_is_announced_once_per_rental_and_reason(self):
+        inbox = self.root / "inbox"
+        self.write_config(notify=f"cat >> {inbox}")
+        logs, seen = [], set()
+        with patch.object(start, "start", side_effect=start.LimitError("account total")):
+            for _ in range(3):
+                rows = attach.once(StubLambda(self.rentals()[:1]), watch_args=[], log=logs.append, announced=seen)
+                self.assertEqual(rows[0]["result"], "UNWATCHED")      # still reported every pass
+            with patch.object(start, "start", side_effect=start.LimitError("another reason")):
+                attach.once(StubLambda(self.rentals()[:1]), watch_args=[], log=logs.append, announced=seen)
+        time.sleep(0.5)
+        self.assertEqual(len(inbox.read_text().splitlines()), 2)
+        self.assertEqual(len(logs), 2)
+
     def test_prefix_dry_run_and_already_watched(self):
         with patch.object(start, "running", side_effect=lambda d: d.name.endswith("-a")), \
                 patch.object(start, "start") as started:

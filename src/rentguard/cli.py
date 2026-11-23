@@ -52,6 +52,9 @@ def main(argv: list[str] | None = None) -> int:
     at.add_argument("--dry-run", action="store_true", help="list unwatched rentals; start nothing")
     at.add_argument("--every", type=float, metavar="SECONDS", help="repeat forever at this interval")
     at.add_argument("--detach", action="store_true", help="run the --every loop as its own supervised process")
+    at.add_argument("--notify", metavar="CMD", action="append",
+                    help="notification command given to every watch it starts, and used for attach_refused "
+                         "(repeatable; the owner's configured command runs as well)")
     _connection(at)
     _watch_options(at)
     _supervision(at)
@@ -247,11 +250,13 @@ def _run(ap, a, watch_parser) -> int:
                         "--every", repr(a.every), *forwarded]
                 if a.name_prefix:
                     argv += ["--name-prefix", a.name_prefix]
+                for cmd in a.notify or []:
+                    argv += ["--notify", cmd]
                 print(json.dumps(start.detach(argv, config.home() / "attach", f"rentguard-attach-{a.provider}",
                                               start.choose_supervisor(a.supervisor))))
                 return 0
             opts = dict(watch_args=forwarded, name_prefix=a.name_prefix, dry_run=a.dry_run,
-                        supervisor=a.supervisor, wait_seconds=a.wait_seconds)
+                        supervisor=a.supervisor, wait_seconds=a.wait_seconds, notify=a.notify)
             if a.every is not None:
                 if not math.isfinite(a.every) or a.every < 10:
                     ap.error("--every must be at least 10 seconds")
