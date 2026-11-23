@@ -18,7 +18,7 @@ def stubbed(monkeypatch):
     state = {"cmp": None, "hashes": ("h", "h")}
 
     def fake_worker(name, a, out, env):
-        return {"pid": 1 if name == "pf_a" else 2, "model": a.model, "loader": a.loader, "dtype": a.dtype, "device": "cpu",
+        return {**state.get("gpu", {}), "pid": 1 if name == "pf_a" else 2, "model": a.model, "loader": a.loader, "dtype": a.dtype, "device": "cpu",
                 "gpu_name": None, "torch": "x", "deterministic": a.deterministic, "probes": 3, "wall_s": 1.0,
                 "probe_s": {"0": 1.0}, "adapter_sha256": state["hashes"][0 if name == "pf_a" else 1]}
 
@@ -46,7 +46,9 @@ def test_exit_1_prints_the_largest_differences_and_the_advice(stubbed, tmp_path,
     (tmp_path / "pf_a.run.json").write_text("{}"); (tmp_path / "pf_b.run.json").write_text("{}")
     assert cli([*ARGS, "--out", str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    assert "PREFLIGHT MISMATCH" in out and "effect_margin 3.9" in out and preflight.MISMATCH_ADVICE in out and "--loader peft --dtype float32" in out
+    assert "PREFLIGHT MISMATCH" in out and "effect_margin 3.9" in out and preflight.MISMATCH_ADVICE in out
+    assert "sdpa_kernel" in out and "--dtype float32" not in out
+    assert preflight.CUDNN_UPGRADE not in out          # a CPU worker record: no cuDNN advice
 
 
 def test_exit_1_when_adapter_bytes_differ(stubbed, tmp_path):
@@ -99,3 +101,29 @@ def test_advice_does_not_suggest_float32_to_someone_already_running_it(stubbed, 
     assert cli(["preflight", "--model", "m", "--loader", "peft", "--dtype", "float32", "--device", "cpu", "--out", str(tmp_path)]) == 1
     out = capsys.readouterr().out
     assert preflight.FLOAT32_STILL_DIFFERS in out and "rerun with" not in out
+
+
+H200_924 = {"capability": [9, 0], "cudnn": 92400, "cuda": "13.0"}
+
+
+def test_hopper_on_cudnn_924_is_told_the_measured_upgrade(stubbed, tmp_path, capsys):
+    stubbed["cmp"] = {**SAME, "max_abs_difference": {**SAME["max_abs_difference"], "effect_margin": 0.9}}
+    stubbed["gpu"] = H200_924
+    (tmp_path / "pf_a.run.json").write_text("{}"); (tmp_path / "pf_b.run.json").write_text("{}")
+    assert cli([*ARGS, "--out", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert preflight.CUDNN_UPGRADE in out and "cuDNN 9.24.0" in out and preflight.MISMATCH_ADVICE in out
+
+
+@pytest.mark.parametrize("gpu", [
+    {"capability": [9, 0], "cudnn": 92801, "cuda": "13.0"},     # already on the version that agreed
+    {"capability": [8, 6], "cudnn": 92400, "cuda": "13.0"},     # not Hopper: never measured
+    {"capability": [9, 0], "cudnn": 91002, "cuda": "12.8"},     # a CUDA 12 build: the cu13 wheel does not apply
+])
+def test_the_upgrade_is_only_suggested_where_it_was_measured(gpu):
+    text = preflight.advice("peft", "bfloat16", False, gpu)
+    assert preflight.CUDNN_UPGRADE not in text and text == preflight.MISMATCH_ADVICE
+
+
+def test_cudnn_version_text():
+    assert preflight._cudnn_text(92400) == "9.24.0" and preflight._cudnn_text(92801) == "9.28.1"

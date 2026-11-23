@@ -30,14 +30,27 @@ STEPS = 4                                   # records at steps 0..4
 TARGET_MODULES = "q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj"
 
 # What to tell a user whose machine failed the check: only what docs/cross-process-repro.md established
-# (one Hyperbolic H200, 2026-11-23, fourth run).
+# (Hyperbolic H200s, 2026-11-23, fifth to seventh runs). On cuDNN 9.24 (torch 2.14.1's pin), PyTorch's default
+# attention ran cuDNN's fused kernel, which gave one of two outputs per process for some batch shapes.
+# cuDNN 9.28.1.4, installed over it, agreed in every process tried, including two preflight pairs; so did the
+# flash, efficient and math SDPA backends and eager attention on 9.24.
+FIXED_CUDNN = 92801                        # torch.backends.cudnn.version() of 9.28.1.4
+CUDNN_UPGRADE = 'pip install --no-deps "nvidia-cudnn-cu13==9.28.1.4"'
 MISMATCH_ADVICE = (
     "Two fresh processes holding the same weights gave different records on this machine. Do not compare "
     "per-prompt numbers between runs or processes made here, and do not treat a verdict that rests on one run as "
-    "settled. Measured on one H200 (docs/cross-process-repro.md): the Unsloth and the plain transformers + PEFT "
-    "loaders both differed in bfloat16, and torch's deterministic settings did not remove the difference. A plain "
-    "transformers + PEFT float32 model agreed exactly in both pairs run. To try it, rerun with "
-    "--loader peft --dtype float32; it measures a float32 model, not the bfloat16 one you train."
+    "settled. On H200s (docs/cross-process-repro.md) the cause was PyTorch's cuDNN attention kernel in cuDNN 9.24, "
+    "in bfloat16 with either loader. Processes agreed with a non-cuDNN attention backend: wrap the forward passes "
+    "in torch.nn.attention.sdpa_kernel([SDPBackend.FLASH_ATTENTION]) (or EFFICIENT_ATTENTION or MATH), or load the "
+    "model with attn_implementation=\"eager\". Then run the preflight again."
+)
+CUDNN_ADVICE = (
+    "This GPU is a Hopper part running cuDNN {have} under a CUDA 13 build of torch. On H200s, cuDNN 9.24's "
+    "attention kernel gave one of two outputs per process, and installing cuDNN 9.28.1.4 over it made every process "
+    "agree, including two preflight pairs (docs/cross-process-repro.md). To try it in this environment:\n"
+    "    " + CUDNN_UPGRADE + "\n"
+    "then run the preflight again. torch pins its own cuDNN version, so `pip check` will report a conflict after "
+    "this; that is expected. Otherwise, use a non-cuDNN attention backend as described above."
 )
 FLOAT32_STILL_DIFFERS = (
     "Two fresh processes holding the same weights gave different records even in float32 through plain "
@@ -46,10 +59,20 @@ FLOAT32_STILL_DIFFERS = (
 )
 
 
-def advice(loader: str, dtype: str, deterministic: bool) -> str:
-    """The text printed after a mismatch."""
+def _cudnn_text(version) -> str:
+    v = int(version)
+    return f"{v // 10000}.{v // 100 % 100}.{v % 100}"
+
+
+def advice(loader: str, dtype: str, deterministic: bool, info: dict = None) -> str:
+    """The text printed after a mismatch. ``info`` is a worker's record: its cuDNN version, CUDA build and
+    the GPU's compute capability decide whether the measured cuDNN upgrade applies."""
     if loader == "peft" and dtype == "float32":
         return FLOAT32_STILL_DIFFERS
+    info = info or {}
+    cudnn, cap, cuda = info.get("cudnn"), info.get("capability"), str(info.get("cuda") or "")
+    if cudnn and cap and cap[0] == 9 and cuda.startswith("13") and int(cudnn) < FIXED_CUDNN:
+        return MISMATCH_ADVICE + "\n" + CUDNN_ADVICE.format(have=_cudnn_text(cudnn))
     return MISMATCH_ADVICE
 
 
@@ -206,6 +229,8 @@ def worker(a) -> int:
     info = {"name": a.worker, "pid": os.getpid(), "model": a.model, "loader": a.loader, "dtype": a.dtype, "how": how,
             "deterministic": a.deterministic, "device": str(dev), "probes": len(probes), "torch": torch.__version__,
             "gpu_name": torch.cuda.get_device_name(dev) if dev.type == "cuda" else None,
+            "capability": list(torch.cuda.get_device_capability(dev)) if dev.type == "cuda" else None,
+            "cudnn": torch.backends.cudnn.version() if dev.type == "cuda" else None, "cuda": torch.version.cuda,
             "loaded_s": time.time() - t_start, "adapter_sha256": hashes, "probe_s": secs}
     with open(os.path.join(a.out, f"{a.worker}.json"), "w") as f:
         json.dump(info, f, indent=1)
@@ -278,7 +303,7 @@ def run(a) -> int:
         print(f"PREFLIGHT OK: two fresh processes gave identical records ({time.time() - t0:.0f} s)")
         return 0
     print("PREFLIGHT MISMATCH: " + "; ".join(why))
-    print(advice(a.loader, a.dtype, a.deterministic))
+    print(advice(a.loader, a.dtype, a.deterministic, ia))
     print(f"records and logs in {out}")
     return 1
 
