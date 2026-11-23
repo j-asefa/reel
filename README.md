@@ -84,7 +84,9 @@ It reads `checkpoint-N/adapter_model.safetensors` and `adapter_config.json` (bas
 * **Refused:** full fine-tune checkpoints (no adapter, so no starting point), checkpoints of different adapter configurations in one directory, and adapters that save frozen weights (resized embeddings).
 * Checkpoints the Trainer has not finished writing (no `trainer_state.json`) are passed over with a note; if the last checkpoint is short of `max_steps`, the output says the run stopped early, is still running or did not save its last step.
 
-`tests/test_checkpoints.py` records one Trainer run both ways, `watch` + `probe` and `--checkpoints`, in answers-only and full mode, with `save_only_model` on and off, and requires the same observations, losses and interventions at the shared steps (0, 3, 6, 9, 12); it also runs pretrained GPT-2 with text probes and JSON answers. Tested on CPU with transformers 5.23.0 and peft 0.22.0. **Not tested:** output directories written by axolotl, LLaMA Factory or Unsloth Studio, Unsloth-trained checkpoints, 4-bit or 8-bit bases (bitsandbytes needs a GPU), and any GPU run.
+On a GPU, an Unsloth 4-bit QLoRA run of Qwen3-0.6B recorded both ways gave identical answers-only records (966 of 966 observations) with `--loader unsloth`, for a pre-quantised base and for on-the-fly quantisation. The same checkpoints with `--loader peft` differed by up to 0.3 nat (median 0.01), as much as a wrong `--dtype`; leaving out 4-bit moved answers by up to 2.3 nat ([GPU check](docs/checkpoint-probe-gpu-check.md)).
+
+`tests/test_checkpoints.py` records one Trainer run both ways, `watch` + `probe` and `--checkpoints`, in answers-only and full mode, with `save_only_model` on and off, and requires the same observations, losses and interventions at the shared steps (0, 3, 6, 9, 12); it also runs pretrained GPT-2 with text probes and JSON answers. Tested on CPU with transformers 5.23.0 and peft 0.22.0. **Not tested:** output directories written by axolotl, LLaMA Factory or Unsloth Studio, 8-bit bases, interventions (`--full`) on 4-bit bases, and other GPU runs than the one above.
 
 ## Run the example
 
