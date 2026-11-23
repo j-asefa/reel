@@ -144,6 +144,8 @@ def main(argv=None):
         print(format_stats(out, args.step, args.top))
         return 0
     if args.cmd == "changes":
+        import warnings
+        warnings.formatwarning = lambda message, *a, **k: f"WARNING: {message}\n"   # plain text on stderr
         runs, controls = args.runs, args.control
         if args.threshold is not None:
             from .compare import changed_heads, format_rows

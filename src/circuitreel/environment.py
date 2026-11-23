@@ -1,0 +1,84 @@
+"""Where a record was measured: GPU model, NVIDIA driver and torch build.
+
+Verdicts change with the hardware (about 10% of verdicts moved between GPU models in one
+run), so records from different environments must not be pooled silently. Every record stores
+the three fields under ``run``; a record that predates them has none, and a missing field is
+*unknown*, which is reported, not assumed equal.
+"""
+from __future__ import annotations
+
+import subprocess
+import warnings
+from typing import Optional, Sequence
+
+import torch
+
+FIELDS = ("gpu_model", "nvidia_driver", "torch_version")
+LABELS = {"gpu_model": "GPU model", "nvidia_driver": "NVIDIA driver", "torch_version": "torch build"}
+
+
+def _driver() -> Optional[str]:
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+                             capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    versions = sorted({line.strip() for line in out.stdout.splitlines() if line.strip()})
+    return ", ".join(versions) if out.returncode == 0 and versions else None
+
+
+def capture(device: Optional[torch.device] = None) -> dict:
+    """The three fields for the device the model runs on. On CPU: gpu_model "cpu" and driver
+    "none". On CUDA when the driver cannot be read, the driver is left out (unknown)."""
+    info = {"torch_version": torch.__version__}
+    if device is not None and device.type == "cuda":
+        idx = device.index if device.index is not None else torch.cuda.current_device()
+        info["gpu_model"] = torch.cuda.get_device_name(idx)
+        driver = _driver()
+        if driver is not None:
+            info["nvidia_driver"] = driver
+    else:
+        info.update(gpu_model="cpu", nvidia_driver="none")
+    return info
+
+
+def of(record: dict) -> dict:
+    """The environment fields of a record; absent or empty ones are None (unknown)."""
+    run = record.get("run") if isinstance(record, dict) else None
+    run = run if isinstance(run, dict) else {}
+    return {k: (run.get(k) if isinstance(run.get(k), str) and run.get(k) else None) for k in FIELDS}
+
+
+def differences(envs: Sequence[dict], names: Optional[Sequence[str]] = None) -> list:
+    """Warnings (strings) for fields that differ across ``envs`` or that some record lacks.
+    ``envs`` are dicts from :func:`of`."""
+    names = list(names) if names is not None else [f"record {i + 1}" for i in range(len(envs))]
+    out = []
+    for f in FIELDS:
+        values = [e.get(f) for e in envs]
+        known = sorted({v for v in values if v is not None})
+        unknown = [n for n, v in zip(names, values) if v is None]
+        if len(known) > 1:
+            by = "; ".join(f"{v} ({sum(x == v for x in values)} of {len(values)})" for v in known)
+            out.append(f"{LABELS[f]} differs between records: {by}"
+                       + (f"; unknown in {len(unknown)}" if unknown else ""))
+        elif unknown and known:
+            out.append(f"{LABELS[f]} is unknown for {len(unknown)} of {len(values)} records (recorded before "
+                       f"this field existed or without a driver reading); the rest are {known[0]}")
+        elif unknown:
+            out.append(f"{LABELS[f]} is unknown for all {len(values)} records")
+    if out:
+        out.append("Verdicts can change with the GPU model, driver and torch build; "
+                   "do not read pooled results as one environment.")
+    return out
+
+
+def warn(envs: Sequence[dict], names: Optional[Sequence[str]] = None) -> list:
+    msgs = differences(envs, names)
+    for m in msgs:
+        warnings.warn("circuitreel: " + m, stacklevel=3)
+    return msgs
+
+
+def format_warnings(msgs: Sequence[str]) -> str:
+    return "\n".join("WARNING: " + m for m in msgs)
