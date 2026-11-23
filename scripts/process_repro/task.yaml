@@ -9,4 +9,4 @@ setup: |
     ~/venv/bin/pip install -q --no-deps -e . && touch ~/venv/.ok
   fi
 run: |
-  bash scripts/process_repro/driver.sh
+  bash scripts/process_repro/fix_torch.sh && bash scripts/process_repro/driver.sh
