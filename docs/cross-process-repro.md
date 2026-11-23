@@ -615,9 +615,8 @@ run.** Same command, same 24 probe prompts and adapter, same machine:
 The new command reproduces the mismatch with Unsloth, so its probe set is not what makes the plain runs
 differ. The plain transformers + PEFT loader in bf16 differs as much as Unsloth does (`peft_bf16_1` and `_2` also
 differed in focus heads and, for `_1`, in 72 observations' intervention sets), so **the Unsloth kernels are not the cause.**
-float32 through the same loader agreed exactly twice. That is two pairs on one machine: against Unsloth's
-five failures in five, it is evidence, not proof (if it failed as often as `peft_bf16`, two passes in a row
-would happen about one time in ten). The float32 model is **not** the bf16 model you train: the weights are
+float32 through the same loader agreed exactly twice. That is two pairs on one machine, against five failures in five
+for Unsloth and two in two for plain bf16: evidence, not proof. The float32 model is **not** the bf16 model you train: the weights are
 upcast, so its numbers answer "what does this weight set do in float32", not "what did the bf16 run do".
 
 **4. Do deterministic settings avoid it? No.** `det1` and `det2` (`preflight.py --deterministic`, Unsloth)
@@ -632,9 +631,9 @@ CPU.
 
 ### Recommendation for a user on an H200
 
-Run `circuitreel preflight` first. In bf16 it failed in 10 of 10 pairs on two H200 machines, so **expect
+Run `circuitreel preflight` first. In bf16 it failed in 12 of 12 pairs on two H200 machines (2 in the third run, 10 in this one, deterministic settings included), so **expect
 different records from the same weights in different processes**: do not compare per-prompt numbers
-between runs, processes or GPU models, and treat a single run's verdicts as uncertain by up to 7% of
+between runs, processes or GPU models, and treat a single run's verdicts as uncertain by up to 7.5% of
 cells. **Switching to plain transformers + PEFT does not fix it, and `--deterministic` does not fix it.**
 What did: a float32 model through plain transformers + PEFT agreed exactly (`--loader peft --dtype
 float32`, 2 of 2 pairs); use it when you need numbers that two processes must reproduce, and say in the
