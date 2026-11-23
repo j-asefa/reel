@@ -559,3 +559,84 @@ cause leaves the machine up for up to 15 minutes inside the cap, with rentguard'
 owner. Model cache, venv, tmp and outputs go on the largest filesystem.
 
 **Not in scope.** The source of the A10's NaN under deterministic settings; the study.
+
+
+### Results: the fourth run (2026-11-23, 16:32–16:47 UTC)
+
+Machine: 1 × NVIDIA H200 on Hyperbolic, **`us-east-1`** (the third run was `us-east-2`; a different machine
+in a different region), rental `-redacted-id` (`rental-redacted`, label `gt-h200-followup`),
+host `203.0.113.10`, GPU UUID `GPU-00000000-0000-0000-0000-000000000001`, driver 580.196.07, VBIOS
+96.00.A5.00.03, root filesystem 697 GB (work under `/gt`). Software: torch 2.14.1+cu130, triton 3.8.0,
+transformers 5.17.0, PEFT 0.22.0, Unsloth 2026.11.9 (`spike_out/process_repro4/pip-freeze.txt`): the same
+versions as the third run. Rental: requested 16:32:36, running 98 s later, driver finished 16:46:32,
+terminated through the API at 16:46:39 (`Terminated`; the API reports the rental `terminated` afterwards).
+**14 minutes 3 seconds from the request.** rentguard's estimate $1.10 (summary), $1.15 at the $4.92/h offer;
+the invoice was not checked. The 20-minute start rule and the 27-minute stop were not needed; all eight
+planned runs finished. One fault of mine: the rental id starts with `-`, which `rentguard start` and the
+orchestrator's call both passed as `--rental -Sn-…` and argparse refused; I ran `rentguard watch
+--rental=-Sn-…` by hand 50 seconds after the rental was created, before it had started, so the machine was
+watched from boot (`record_only`, `--no-terminate`, budget 3, 30 minutes). Records: `spike_out/process_repro4/`
+(the 200 MB of run records are not committed; the comparisons, logs and outputs are).
+
+**1. Does it recur? Yes.** `u1` exited 1: two fresh processes with the same weights differ on a second
+H200, in another region, on another host. So it is not the `us-east-2` machine alone.
+
+**2. How much do repeated pairs vary? It differed in 5 of 5 pairs ("always"), by a similar size each time,
+with a tail.** Largest differences over the five Unsloth pairs `u1`..`u5` (each pair: two fresh processes,
+one after the other on GPU 0):
+
+| Quantity | min | median | max |
+| --- | --- | --- | --- |
+| baseline margin | 0 | 0 | 0.125 |
+| baseline logprob | 0 | 0 | 0.031 |
+| paired effect, margin | 0.625 | 0.656 | 0.945 |
+| paired effect, logprob | 0.351 | 0.459 | 0.751 |
+| direct attribution | 0 | 0 | 0.167 |
+| largest prompt-averaged mean difference | 0.036 | 0.055 | 0.072 |
+| prompt-averaged cells with the same verdict | 92.5% | 99.4% | 99.6% |
+
+Per pair, same verdict: 99.64, 99.40, 95.62, 99.60, 92.52% (of about 2,510 cells each). Focus heads differed in
+all five. Two of the five (`u3`, `u5`) also differed in the baseline and in direct attribution, as the third
+run's second pair did; three differed only in interventions. Of the prompt-averaged means, 99.8% to 100% were
+within the wider bootstrap interval in every pair. So per-prompt effects moved by up to about 0.9 in margin
+while most pooled verdicts held, but a pair can change 7% of verdicts.
+
+**3. Does a different prober avoid it? Only a float32 model through the plain loader did, in both pairs
+run.** Same command, same 24 probe prompts and adapter, same machine:
+
+| Run | exit | paired effect, margin (largest) | same verdict |
+| --- | --- | --- | --- |
+| `unsloth_new_1`: `--loader unsloth --dtype bfloat16` (control for the new probe set) | **1** | 0.664 | 96.1% |
+| `peft_bf16_1`: `--loader peft --dtype bfloat16` (no Unsloth kernels) | **1** | 0.500 | 95.0% |
+| `peft_bf16_2` | **1** | 0.875 | 90.0% |
+| `peft_fp32_1`: `--loader peft --dtype float32` | **0** | 0 | 100% |
+| `peft_fp32_2` | **0** | 0 | 100% |
+
+The new command reproduces the mismatch with Unsloth, so its probe set is not what makes the plain runs
+differ. The plain transformers + PEFT loader in bf16 differs as much as Unsloth does (`peft_bf16_1` and `_2` also
+differed in focus heads and, for `_1`, in 72 observations' intervention sets), so **the Unsloth kernels are not the cause.**
+float32 through the same loader agreed exactly twice. That is two pairs on one machine: against Unsloth's
+five failures in five, it is evidence, not proof (if it failed as often as `peft_bf16`, two passes in a row
+would happen about one time in ten). The float32 model is **not** the bf16 model you train: the weights are
+upcast, so its numbers answer "what does this weight set do in float32", not "what did the bf16 run do".
+
+**4. Do deterministic settings avoid it? No.** `det1` and `det2` (`preflight.py --deterministic`, Unsloth)
+both exited 1, with the same kinds of differences (`det2`: baseline margin 0.125, paired effect 0.898,
+direct 0.167; same verdict 95.8%). They did not fail as the A10 did: no NaN, both runs completed.
+
+Not established: whether float32 stays exact over more pairs, a different model or a longer adapter;
+whether the cause is the H200's bf16 matmul kernels or something else (not looked at); whether other
+Hopper parts (H100) do the same (the README's H100 checks were of different quantities); any effect of
+training before the preflight (not repeated). Everything above ran on one real H200; nothing here ran on
+CPU.
+
+### Recommendation for a user on an H200
+
+Run `circuitreel preflight` first. In bf16 it failed in 10 of 10 pairs on two H200 machines, so **expect
+different records from the same weights in different processes**: do not compare per-prompt numbers
+between runs, processes or GPU models, and treat a single run's verdicts as uncertain by up to 7% of
+cells. **Switching to plain transformers + PEFT does not fix it, and `--deterministic` does not fix it.**
+What did: a float32 model through plain transformers + PEFT agreed exactly (`--loader peft --dtype
+float32`, 2 of 2 pairs); use it when you need numbers that two processes must reproduce, and say in the
+report that they are float32 numbers for bf16-trained weights. Repeat the preflight with your own model
+before relying on it.

@@ -29,12 +29,28 @@ ZERO = ("baseline_margin", "baseline_logprob", "effect_margin", "effect_logprob"
 STEPS = 4                                   # records at steps 0..4
 TARGET_MODULES = "q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj"
 
-# What to tell a user whose machine failed the check. Only what docs/cross-process-repro.md established.
+# What to tell a user whose machine failed the check: only what docs/cross-process-repro.md established
+# (one Hyperbolic H200, 2026-11-23, fourth run).
 MISMATCH_ADVICE = (
-    "Two fresh processes holding the same weights gave different records on this machine. Records made "
-    "here can differ from run to run, so do not compare per-prompt numbers between runs or processes on "
-    "it, and do not read a verdict that rests on one run as settled. Details: docs/cross-process-repro.md."
+    "Two fresh processes holding the same weights gave different records on this machine. Do not compare "
+    "per-prompt numbers between runs or processes made here, and do not treat a verdict that rests on one run as "
+    "settled. Measured on one H200 (docs/cross-process-repro.md): the Unsloth and the plain transformers + PEFT "
+    "loaders both differed in bfloat16, and torch's deterministic settings did not remove the difference. A plain "
+    "transformers + PEFT float32 model agreed exactly in both pairs run. To try it, rerun with "
+    "--loader peft --dtype float32; it measures a float32 model, not the bfloat16 one you train."
 )
+FLOAT32_STILL_DIFFERS = (
+    "Two fresh processes holding the same weights gave different records even in float32 through plain "
+    "transformers + PEFT on this machine. Do not compare per-prompt numbers between runs or processes made "
+    "here. docs/cross-process-repro.md has no setting that fixed this."
+)
+
+
+def advice(loader: str, dtype: str, deterministic: bool) -> str:
+    """The text printed after a mismatch."""
+    if loader == "peft" and dtype == "float32":
+        return FLOAT32_STILL_DIFFERS
+    return MISMATCH_ADVICE
 
 
 # ------------------------------------------------------------------ comparing two records
@@ -262,7 +278,7 @@ def run(a) -> int:
         print(f"PREFLIGHT OK: two fresh processes gave identical records ({time.time() - t0:.0f} s)")
         return 0
     print("PREFLIGHT MISMATCH: " + "; ".join(why))
-    print(MISMATCH_ADVICE)
+    print(advice(a.loader, a.dtype, a.deterministic))
     print(f"records and logs in {out}")
     return 1
 

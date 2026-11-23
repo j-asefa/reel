@@ -46,7 +46,7 @@ def test_exit_1_prints_the_largest_differences_and_the_advice(stubbed, tmp_path,
     (tmp_path / "pf_a.run.json").write_text("{}"); (tmp_path / "pf_b.run.json").write_text("{}")
     assert cli([*ARGS, "--out", str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    assert "PREFLIGHT MISMATCH" in out and "effect_margin 3.9" in out and preflight.MISMATCH_ADVICE in out
+    assert "PREFLIGHT MISMATCH" in out and "effect_margin 3.9" in out and preflight.MISMATCH_ADVICE in out and "--loader peft --dtype float32" in out
 
 
 def test_exit_1_when_adapter_bytes_differ(stubbed, tmp_path):
@@ -91,3 +91,11 @@ def test_compare_records_passes_identical_records_and_names_a_difference():
 def test_command_requires_model_and_loader():
     with pytest.raises(SystemExit):
         cli(["preflight"])
+
+
+def test_advice_does_not_suggest_float32_to_someone_already_running_it(stubbed, tmp_path, capsys):
+    stubbed["cmp"] = {**SAME, "max_abs_difference": {**SAME["max_abs_difference"], "direct": 2.0}}
+    (tmp_path / "pf_a.run.json").write_text("{}"); (tmp_path / "pf_b.run.json").write_text("{}")
+    assert cli(["preflight", "--model", "m", "--loader", "peft", "--dtype", "float32", "--device", "cpu", "--out", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert preflight.FLOAT32_STILL_DIFFERS in out and "rerun with" not in out
