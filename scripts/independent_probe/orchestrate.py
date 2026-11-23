@@ -44,6 +44,7 @@ JOBS_PER_MACHINE = int(os.environ.get("IP_JOBS_PER_MACHINE", "3"))
 MAX_AT_ONCE = int(os.environ.get("IP_MAX_AT_ONCE", "3"))
 PRICE_PER_HOUR = 1.09                    # Lambda gpu_1x_a6000, API quote 2026-11-23
 RENTAL_CAP_USD = 3.5                     # rentguard's per-rental budget limit (amendment E)
+LAUNCH_GIVE_UP_MIN = 25                  # no instance this long after `sky launch`: treat the launch as failed
 TERMINATING_MIN = 20                     # Lambda's "terminating" state, assumed billed (measured: about 19 minutes)
 
 
@@ -89,10 +90,20 @@ class Cloud:
                           "--workdir", str(REPO), *env, str(HERE / "sky_task.yaml")],
                          stdout=open(S / f"launch-{name}.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
 
+    _listed = (0.0, [])
+
+    def _list(self):
+        """Lambda's instance list, fetched at most once a minute (amendment G: HTTP 429 at one call per machine per pass)."""
+        from rentguard.providers import Lambda
+        at, rows = self._listed
+        if time.time() - at > 60:
+            rows = Lambda().list()
+            self._listed = (time.time(), rows)
+        return rows
+
     def instance(self, name: str):
         """(id, state) of the Lambda instance whose name starts with `name`, or None."""
-        from rentguard.providers import Lambda
-        for r in Lambda().list():
+        for r in self._list():
             if (r.name or "").startswith(name + "-"):
                 return r.rental_id, r.state
         return None
@@ -166,6 +177,8 @@ def committed_usd(d: dict, now_ts: float) -> float:
     for m in d["machines"].values():
         if m["status"] in ("launching", "running"):
             total += RENTAL_CAP_USD
+        elif m["status"] == "launch_failed":      # never rented
+            continue
         else:
             minutes = max(0.0, (m.get("at", now_ts) - m["launched"]) / 60) + TERMINATING_MIN
             total += min(minutes / 60 * PRICE_PER_HOUR, RENTAL_CAP_USD)
@@ -200,6 +213,10 @@ def act(state: State, cloud: Cloud, ceiling: dict, now=time.time, sleep=time.sle
         inst = cloud.instance(name)
         if inst:
             m["rental"] = inst[0]
+        elif m["rental"] is None and now() - m["launched"] > LAUNCH_GIVE_UP_MIN * 60:
+            # amendment G: `sky launch` found no capacity and no instance ever appeared; free the slot, requeue the job
+            m.update(status="launch_failed", at=m["launched"])
+            continue
         for e in events():
             if m["rental"] and e.get("rental_id") == m["rental"] and e["kind"] in ("unreachable", "limit_reached", "not_confirmed"):
                 m.update(status="failed", why=e["kind"], at=now())
@@ -247,11 +264,17 @@ def main():
         assert {"usd", "minutes", "approved_by", "approved_at"} <= set(ceiling), "ceiling.json must record the owner's approval"
         state, cloud = State(), Cloud()
         while state.d["status"] not in ("done",) and not state.d["status"].startswith("INCOMPLETE"):
-            act(state, cloud, ceiling)
+            try:
+                act(state, cloud, ceiling)
+            except Exception as exc:              # amendment G: a provider error (e.g. HTTP 429) must not end the run
+                print(f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} pass failed, retrying: {exc!r}", flush=True)
+                state.save()                      # keep any launch already recorded in memory this pass
+                time.sleep(120)
+                continue
             if len(state.d["done"]) == len(jobs()):
                 state.d["status"] = "done"
                 state.save()
-            time.sleep(30)
+            time.sleep(60)                        # amendment G: fewer provider calls (was 30 s)
 
 
 if __name__ == "__main__":

@@ -339,3 +339,29 @@ def test_orchestrator_stops_at_the_approved_ceiling_and_says_incomplete(tmp_path
             raise AssertionError("launched past the ceiling")
     orchestrate.act(state, Never(), {"usd": 3, "minutes": 600, "approved_by": "o", "approved_at": "n"})
     assert state.d["status"].startswith("INCOMPLETE")
+
+
+def test_a_launch_that_never_gets_an_instance_is_freed_and_its_job_requeued(tmp_path, monkeypatch):
+    import orchestrate
+    monkeypatch.setattr(orchestrate, "S", tmp_path)
+    monkeypatch.setattr(orchestrate, "NOTIFY", tmp_path / "notify.jsonl")
+    monkeypatch.setattr(orchestrate, "MAX_AT_ONCE", 1)
+
+    class NoCapacity:
+        launched = []
+
+        def launch(self, name, ids):
+            self.launched.append((name, ids))
+
+        def instance(self, name):
+            return None
+    cloud, state = NoCapacity(), orchestrate.State(tmp_path / "state.json")
+    ceiling = {"usd": 50, "minutes": 600, "approved_by": "o", "approved_at": "n"}
+    t = [1000.0]
+    orchestrate.act(state, cloud, ceiling, now=lambda: t[0])
+    t[0] += 26 * 60
+    orchestrate.act(state, cloud, ceiling, now=lambda: t[0])
+    assert state.d["machines"]["st-01"]["status"] == "launch_failed"
+    orchestrate.act(state, cloud, ceiling, now=lambda: t[0])
+    assert cloud.launched[-1][1] == cloud.launched[0][1] and cloud.launched[-1][0] == "st-02"
+    assert orchestrate.committed_usd(state.d, t[0]) == orchestrate.RENTAL_CAP_USD

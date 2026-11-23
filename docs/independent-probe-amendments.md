@@ -140,6 +140,23 @@ Estimate update: lesion seeds 100-102 about 105 min per machine, the other 57 ab
 processes beside it was not measured on a whole run), plus 20 min terminating if billed: about $120 to $128 worst case
 against the $125 ceiling. If the ceiling binds, the orchestrator stops with the last runs unfinished and says so.
 
+## G. Amendment 2026-11-24: orchestrator survives provider errors and failed launches (no change to any measurement)
+
+Observed 2026-11-23: at 23:14 UTC the orchestrator exited on `HTTP 429` from Lambda's instance API, with 10 machines up
+and nothing left to collect them; it was restarted at about 23:54. One launch (`st-14`, high_lr-101) had found no A6000
+capacity in us-south-2 and was recorded as launching forever, holding a slot; one machine (`st-15`, uninformative_labels-101)
+had been launched in the pass that crashed and was not in the state file; I recorded it by hand from `sky queue` and the
+machine's `~/out/ip`. rentguard's `attach` also hit 429 once (`attach_refused` for `st-13`, watched again on its next pass).
+
+Changes (`orchestrate.py` only; machines run the same job script):
+1. An exception in a pass is logged, the state saved, and the pass retried after 120 s, instead of ending the run.
+2. The pass interval is 60 s (was 30 s) and Lambda's instance list is fetched at most once a minute (was once per machine
+   per pass).
+3. A machine with no instance 25 minutes after `sky launch` is `launch_failed`: its slot is freed, its job requeued, and it
+   costs nothing in the ledger.
+rentguard `attach` was restarted with `--every 60` (was 10). Tests: 20 pass (new: failed launch requeued).
+Machines `st-05` to `st-15` were launched from commit 3bb9155 (amendment F); later machines from this commit.
+
 ## G. Approval status
 
 The owner confirmed in this session: ceiling $125, per-rental limits (now 180 min / $3.50), concurrency up to 30 after a
