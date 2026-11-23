@@ -20,10 +20,13 @@ PY
 cp scripts/independent_probe/environment.lock.json $OUT/
 stamp "probes"; mkdir -p $OUT/frozen && python $D/probes.py write $OUT/frozen >> $OUT/logs/probes.log 2>&1
 stamp "base generations"; python $D/run_one.py base 0 $OUT/base - >> $OUT/logs/base.log 2>&1; stamp "base exit $?"
+stamp "short clean run WITH probing (20 steps, 11 snapshots): per-snapshot probing cost"
+IP_STEPS=20 python $D/run_one.py clean 999 $OUT/short-clean $OUT/frozen/probes.jsonl >> $OUT/logs/short-clean.log 2>&1; stamp "short clean exit $?"
 stamp "short fault runs (packing assertions on the real trainer, 20 steps, no probing)"
-for c in clean wrong_template answer_not_trained missing_eos high_lr uninformative_labels; do
+for c in wrong_template answer_not_trained missing_eos high_lr uninformative_labels; do
   IP_STEPS=20 IP_SKIP_PROBE=1 python $D/run_one.py $c 999 $OUT/short-$c $OUT/frozen/probes.jsonl >> $OUT/logs/short-$c.log 2>&1; stamp "short $c exit $?"
 done
+touch $OUT/STAGE0_DONE
 stamp "full clean run with probing (the timed run)"
 python $D/run_one.py clean 999 $OUT/clean-999 $OUT/frozen/probes.jsonl >> $OUT/logs/clean-999.log 2>&1; stamp "clean-999 exit $?"
 touch $OUT/STAGE1_DONE

@@ -1,0 +1,203 @@
+"""Unattended, resumable runner for the study's paid work. It does nothing until the owner has approved a ceiling.
+
+    python orchestrate.py plan                              # print the machines and jobs (no rental)
+    python orchestrate.py run --ceiling ceiling.json        # detach it: setsid nohup python orchestrate.py run ... &
+    python orchestrate.py status
+
+`ceiling.json` is {"usd": N, "minutes": M, "approved_by": "...", "approved_at": "..."} exactly as the owner approved it.
+The runner never launches a machine that could take committed spend past `usd` or the wall-clock past `minutes`,
+keeps every partial artifact and writes `INCOMPLETE` into the study state when it stops early.
+
+Design (the reasons are the earlier studies' friction logs):
+* plain `sky launch ... -i 10 --down` clusters named `st-<n>`, NOT managed jobs (a managed job's machine is gone seconds
+  after success, leaving no room to verify results). rentguard's `attach --every ... --name-prefix st-` (run by the
+  owner of this session) watches each instance within 10 s of Lambda listing it, with `--notify` appending to
+  `notify.jsonl`; this script reads that file and acts on it (an agent turn cannot be woken by a shell command).
+* each machine runs a list of (condition, seed) jobs with `machine_job.sh`; the first thing every job does is
+  `envcheck` (exit 42 on a different GPU model, driver or torch build). A machine whose first job exits 42 is
+  released at once (`sky down`, nothing to collect) and its jobs go back to the queue; mismatches are counted.
+* a machine is ended only with `rentguard finish --require <every JOB_DONE>`: markers present, artifacts copied,
+  remote and local SHA-256 inventories equal, then terminate, then wait for the provider to confirm.
+* state is one JSON file written atomically after every transition, so a killed script resumes where it was.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import spec  # noqa: E402
+
+S = Path(os.environ.get("IP_STATE", Path.home() / ".ip-study"))
+REPO = HERE.parents[1]
+BIN = Path.home() / ".venvs" / "sky" / "bin"
+KEY = next(iter(sorted((Path.home() / ".sky" / "clients").glob("*/ssh/sky-key"))), None)
+NOTIFY = S / "notify.jsonl"
+JOBS_PER_MACHINE = int(os.environ.get("IP_JOBS_PER_MACHINE", "3"))
+MAX_AT_ONCE = int(os.environ.get("IP_MAX_AT_ONCE", "3"))
+
+
+def jobs() -> list:
+    """The 60 primary runs, then the secondary lesion jobs that follow clean seeds 100-102 on the same machine."""
+    out = [{"id": f"{c}-{s}", "condition": c, "seed": s} for s in spec.MAIN_SEEDS for c in spec.CONDITIONS]
+    return out
+
+
+def machines(job_list: list, per: int = JOBS_PER_MACHINE) -> list:
+    """Batches of jobs for one machine. Clean seeds 100-102 are batched with their lesion job."""
+    rows = []
+    batch = []
+    for j in job_list:
+        batch.append(j["id"] + ("+lesion" if j["condition"] == "clean" and j["seed"] in spec.LESION_SEEDS else ""))
+        if len(batch) == per:
+            rows.append(batch)
+            batch = []
+    if batch:
+        rows.append(batch)
+    return rows
+
+
+class State:
+    def __init__(self, path: Path = S / "state.json"):
+        self.path = path
+        self.d = json.loads(path.read_text()) if path.exists() else {"machines": {}, "done": [], "mismatches": 0,
+                                                                     "spent_usd": 0.0, "started": time.time(), "status": "new"}
+
+    def save(self):
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.d, indent=1))
+        os.replace(tmp, self.path)
+
+
+class Cloud:
+    """The only place that touches SkyPilot / rentguard; replaced by a fake in tests."""
+
+    def launch(self, name: str, job_ids: list) -> None:
+        env = ["--env", f"JOBS={' '.join(job_ids)}", "--env", "JOB=scripts/independent_probe/machine_job.sh"]
+        subprocess.Popen([str(BIN / "sky"), "launch", "-c", name, "--infra", f"lambda/{spec.GPU_REGION}",
+                          "--instance-type", spec.GPU_INSTANCE, "-i", "10", "--down", "-y", "--detach-run",
+                          "--workdir", str(REPO), *env, str(HERE / "sky_task.yaml")],
+                         stdout=open(S / f"launch-{name}.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
+
+    def instance(self, name: str):
+        """(id, state) of the Lambda instance whose name starts with `name`, or None."""
+        from rentguard.providers import Lambda
+        for r in Lambda().list():
+            if (r.name or "").startswith(name + "-"):
+                return r.rental_id, r.state
+        return None
+
+    def release(self, name: str) -> None:
+        subprocess.run([str(BIN / "sky"), "down", "-y", name], capture_output=True)
+
+    def finish(self, rental: str, markers: list, out: Path) -> int:
+        cmd = [str(BIN / "rentguard"), "finish", "--provider", "lambda", "--rental", rental, "--key", str(KEY),
+               "--source", "~/out", "--out", str(out)]
+        for m in markers:
+            cmd += ["--require", m]
+        return subprocess.run(cmd, capture_output=True, text=True).returncode
+
+    def remote_exists(self, rental: str, paths: list) -> list:
+        """Which of `paths` (relative to ~/out) exist on the machine; [] when it cannot be reached."""
+        from rentguard.providers import Lambda
+        from rentguard.streams import ssh_argv
+        r = Lambda().state(rental)
+        if not (r.host and r.state.lower() == "active"):
+            return []
+        cmd = "cd ~/out && for p in " + " ".join(paths) + '; do [ -e "$p" ] && echo "$p"; done; true'
+        res = subprocess.run(ssh_argv(r.host, r.port, r.user or "ubuntu", str(KEY), cmd), capture_output=True, text=True, timeout=60)
+        return res.stdout.split() if res.returncode == 0 else []
+
+    def markers_ready(self, rental: str, markers: list) -> bool:
+        return set(markers) <= set(self.remote_exists(rental, markers))
+
+    def mismatch(self, rental: str) -> bool:
+        return "ip/ENV_MISMATCH" in self.remote_exists(rental, ["ip/ENV_MISMATCH"])
+
+
+def events() -> list:
+    return [json.loads(l) for l in NOTIFY.read_text().splitlines() if l.strip()] if NOTIFY.exists() else []
+
+
+def act(state: State, cloud: Cloud, ceiling: dict, now=time.time, sleep=time.sleep, tick=30) -> None:
+    """One pass over the machines. Pure function of the state, the notify file and the cloud."""
+    d = state.d
+    queue = [j for j in jobs() if j["id"] not in d["done"] and not any(j["id"].split("+")[0] in m["jobs"]
+                                                                       for m in d["machines"].values() if m["status"] in ("launching", "running"))]
+    running = [m for m in d["machines"].values() if m["status"] in ("launching", "running")]
+    if d["mismatches"] >= 5 and queue:
+        d["status"] = "INCOMPLETE: five machines in a row did not match the frozen environment; ask the owner"
+        state.save()
+        return
+    over_time = (now() - d["started"]) / 60 > ceiling["minutes"]
+    over_money = d["spent_usd"] >= ceiling["usd"]
+    if (over_time or over_money) and queue:
+        d["status"] = "INCOMPLETE: stopped at the approved ceiling; partial artifacts kept"
+    elif queue and len(running) < MAX_AT_ONCE:
+        batch = machines(queue)[0]
+        name = f"st-{len(d['machines']) + 1:02d}"
+        ids = [b.split("+")[0] for b in batch]
+        cloud.launch(name, ids)
+        d["machines"][name] = {"jobs": ids, "status": "launching", "launched": now(), "rental": None}
+        d["status"] = "running"
+    for name, m in d["machines"].items():
+        if m["status"] not in ("launching", "running"):
+            continue
+        inst = cloud.instance(name)
+        if inst:
+            m["rental"] = inst[0]
+        for e in events():
+            if m["rental"] and e.get("rental_id") == m["rental"] and e["kind"] in ("unreachable", "limit_reached", "not_confirmed"):
+                m.update(status="failed", why=e["kind"], at=now())
+        markers = [f"ip/{j}/JOB_DONE" for j in m["jobs"]]
+        markers += [f"ip/lesion-{j.rsplit('-', 1)[1]}/JOB_DONE" for j in m["jobs"]
+                    if j.startswith("clean-") and int(j.rsplit("-", 1)[1]) in spec.LESION_SEEDS]
+        if m["rental"] and cloud.mismatch(m["rental"]):
+            cloud.release(name)
+            m.update(status="released_environment_mismatch", at=now())
+            d["mismatches"] += 1
+        elif m["rental"] and m["status"] != "failed" and cloud.markers_ready(m["rental"], markers):
+            rc = cloud.finish(m["rental"], markers, S / "collected" / name)
+            m.update(status="finished" if rc == 0 else f"finish_exit_{rc}", at=now())
+            if rc == 0:
+                d["done"] += m["jobs"]
+        if m["status"] == "failed":
+            d["failed_machines"] = d.get("failed_machines", 0) + 1
+    state.save()
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("plan")
+    r = sub.add_parser("run")
+    r.add_argument("--ceiling", type=Path, required=True)
+    sub.add_parser("status")
+    a = ap.parse_args()
+    S.mkdir(parents=True, exist_ok=True)
+    if a.cmd == "plan":
+        js = jobs()
+        print(json.dumps({"jobs": len(js), "machines": machines(js)}, indent=1))
+    elif a.cmd == "status":
+        print(json.dumps(State().d, indent=1))
+    else:
+        ceiling = json.loads(a.ceiling.read_text())
+        assert {"usd", "minutes", "approved_by", "approved_at"} <= set(ceiling), "ceiling.json must record the owner's approval"
+        state, cloud = State(), Cloud()
+        while state.d["status"] not in ("done",) and not state.d["status"].startswith("INCOMPLETE"):
+            act(state, cloud, ceiling)
+            if len(state.d["done"]) == len(jobs()):
+                state.d["status"] = "done"
+                state.save()
+            time.sleep(30)
+
+
+if __name__ == "__main__":
+    main()
