@@ -14,6 +14,11 @@ from typing import Optional, Sequence
 import torch
 
 FIELDS = ("gpu_model", "nvidia_driver", "torch_version")
+# Measured in docs/cross-process-repro.md (2026-11-23, second run): moving between GPU models changed
+# about 10% of prompt-averaged verdicts; moving between torch builds on one GPU changed about 2%.
+NOTE = ("A different GPU model changes about 10% of verdicts and a different torch build about 2% "
+        "(docs/cross-process-repro.md); the GPU model matters about five times more. Do not read "
+        "pooled results as one environment, and do not compare per-prompt numbers across GPU models.")
 LABELS = {"gpu_model": "GPU model", "nvidia_driver": "NVIDIA driver", "torch_version": "torch build"}
 
 
@@ -68,8 +73,7 @@ def differences(envs: Sequence[dict], names: Optional[Sequence[str]] = None) -> 
         elif unknown:
             out.append(f"{LABELS[f]} is unknown for all {len(values)} records")
     if out:
-        out.append("Verdicts can change with the GPU model, driver and torch build; "
-                   "do not read pooled results as one environment.")
+        out.append(NOTE)
     return out
 
 

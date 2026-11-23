@@ -206,6 +206,14 @@ class DirectReadout:
         (H, Dh) or None; ``tgt``/``runner``: (B,) token ids; ``margin``: (B,) the model's own
         target-minus-runner logit. Returns ``{layer: {"zero": (B, H), "mean": (B, H)}}``."""
         x, y = seen["x"].float(), seen["y"].float()
+        for what, t in (("input", x), ("output", y), ("target-minus-runner margin", margin)):
+            if not bool(torch.isfinite(t).all()):                 # NaN compares False below: it would pass every check
+                bad = int((~torch.isfinite(t)).sum())
+                raise DirectReadoutError(
+                    f"the final normalisation's {what} at the last position has {bad} non-finite value(s) of "
+                    f"{t.numel()} (NaN or inf), so the readout cannot be checked against the model; the "
+                    f"normalisation module is probably not the cause (a kernel that leaves part of its output "
+                    f"unwritten gives NaN under torch.use_deterministic_algorithms); direct attribution was not recorded")
         tol = max(self.check_tol, 64 * _unit_roundoff(seen["dtype"]))
         W = self.weight.detach()
         d = (W[tgt] - W[runner]).float()                               # (B, d_model)
