@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import attach, config, incident, start, status, summary
+from . import attach, config, incident, notify, start, status, summary
 from .probe import probe
 from .providers import PROVIDERS, ProviderError
 from .watch import Config, watch
@@ -107,11 +107,10 @@ def _limits(p):
     p.add_argument("--rate", type=float, metavar="USD_PER_HOUR",
                    help="hourly price, when the provider reports none or you know better")
     p.add_argument("--no-terminate", action="store_true", help="record and report only; never terminate")
-    p.add_argument("--notify", metavar="CMD",
-                   help="shell command run with one JSON event on stdin when the watch needs attention")
-    p.add_argument("--origin", metavar="TEXT", default=None,
-                   help="who started this watch (an agent, thread or job); included in every notification "
-                        "(default $RENTGUARD_ORIGIN)")
+    p.add_argument("--notify", metavar="CMD", action="append",
+                   help="shell command run with one JSON event on stdin when the watch needs attention "
+                        "(repeatable; 'desktop' sends a desktop notification). Agents: pass a command that "
+                        "reaches you in your harness")
 
 
 def _supervision(p):
@@ -252,8 +251,7 @@ def _run(ap, a, watch_parser) -> int:
             cfg.validate()
             rec = start.start(provider, rental=a.rental, watch_args=_forwarded(watch_parser, a), budget=a.budget,
                               max_minutes=a.max_minutes, rate=a.rate, notify=a.notify,
-                              terminate=not a.no_terminate, supervisor=a.supervisor, wait_seconds=a.wait_seconds,
-                              origin=a.origin)
+                              terminate=not a.no_terminate, supervisor=a.supervisor, wait_seconds=a.wait_seconds)
             print(json.dumps(rec, allow_nan=False))
             return 0
         return watch(provider, cfg)
@@ -273,11 +271,22 @@ def _watch_config(a, out: Path) -> Config:
                  idle_alert_seconds=a.idle_alert_minutes * 60,
                  confirm_seconds=a.confirm_seconds,
                  idle_seconds=a.idle_minutes * 60 if a.idle_minutes is not None else None,
-                 notify=a.notify, origin=a.origin)
+                 notify=notify.commands(a.notify) or _fallback_notify(a.cmd))
     if a.no_streams:
         cfg.streams = {}
     cfg.follow = a.follow
     return cfg
+
+
+def _fallback_notify(cmd: str) -> list[str]:
+    """Where alerts go for a person running `watch` with no --notify."""
+    if cmd != "watch":
+        return []
+    if notify.desktop_available():
+        return [notify.DESKTOP]
+    print("rentguard: no --notify given and no desktop here; alerts are only printed and saved in "
+          "events.jsonl", file=sys.stderr)
+    return []
 
 
 if __name__ == "__main__":

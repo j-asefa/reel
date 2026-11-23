@@ -26,13 +26,22 @@ pays for every minute a rental runs; treat that as real money.
 ## Start a watch
 
     rentguard start --provider lambda --rental <instance-id> --key ~/.ssh/<key> \
-      --follow '~/out/logs/*.log' --origin '<your agent name and thread>'
+      --follow '~/out/logs/*.log' --notify '<command that reaches you in your harness>'
 
 It returns one JSON line once the watcher is live: `directory`, `budget_usd`,
 `max_minutes`, `protection`. Budget and time limit come from the owner's
 `~/.config/rentguard/config.json` unless you pass `--budget` / `--max-minutes`
 (which must stay under the owner's ceilings). `protection: record_only` means
 nothing will end the rental for you.
+
+**Make sure alerts reach you.** You know which harness you are running in; rentguard
+does not. Pass `--notify '<command>'` with a command that delivers a message to you
+there, for example one that posts into your own conversation or queues a prompt for
+you, so an outage, budget stop or idle GPUs wake you even after your turn ended.
+The command gets one JSON event on stdin (`kind`, `message`, `directory`, `id`).
+Try the command once by hand before relying on it. If your harness has no way to
+wake you, tell the owner that alerts will not reach you. The owner's own
+notifications run as well; do not remove them.
 
 SkyPilot: launch as usual (`sky launch --down ...`). If the owner runs
 `rentguard attach --every 60 --detach`, new clusters are watched automatically;
@@ -63,8 +72,6 @@ owner.
 - Exit codes of a watch: 0 ended, 2 unreachable (incident written), 3 termination
   not confirmed, 4 time limit, 5 budget, 6 GPUs idle.
 - Rebuild the summary at any time: `rentguard report <directory>`.
-- The owner may be notified by `--notify`; you do not need to send anything. Pass
-  `--origin` so an alert can be routed back to you.
 
 ## Hyperbolic
 

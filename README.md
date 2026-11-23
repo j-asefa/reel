@@ -126,21 +126,32 @@ teaches an agent to use them (default `~/.claude/skills/rentguard/SKILL.md`).
       {"limits": {"default_budget_usd": 10, "default_max_minutes": 120,
                   "max_budget_usd": 25, "max_minutes": 480,
                   "total_budget_usd": 60, "max_rentals": 4},
-       "notify": "my-notifier", "sky": {"idle_minutes": 10}}
+       "notify": ["desktop"], "sky": {"idle_minutes": 10}}
 
   `start` refuses (exit `7`) without a budget and a time limit, above a per-rental
   ceiling, past `max_rentals`, or when the running watches' budgets plus this one
   exceed `total_budget_usd`. The total is committed budget, not measured spend.
   Plain `watch` does not read this file.
-- **`--notify CMD`** (or `notify` in the config) runs a shell command with one JSON
-  event on stdin and `RENTGUARD_EVENT`, `RENTGUARD_DIR`, `RENTGUARD_EVENT_ID` in the
-  environment, for `idle_alert`, `limit_reached`, `unreachable`, `not_confirmed`,
-  `ended` and `attach_refused`. Each event carries `origin`: free text from
-  `start --origin` (or `$RENTGUARD_ORIGIN`) saying who started the watch, such as an
-  agent or thread, so the command can route the alert; `attach` uses `rentguard attach`.
-  rentguard knows no notification service. Each event has a stable id, is sent once, and its
-  result is recorded in `events.jsonl`. A slow or failing command never delays
-  termination; the final `ended` event is awaited for at most 30 s.
+- **`--notify CMD`** runs a shell command with one JSON event on stdin and
+  `RENTGUARD_EVENT`, `RENTGUARD_DIR`, `RENTGUARD_EVENT_ID` in the environment, for
+  `idle_alert`, `limit_reached`, `unreachable`, `not_confirmed`, `ended` and
+  `attach_refused`. rentguard knows no notification service. The agent that starts
+  a watch knows its own harness, so it passes a command that reaches it there;
+  `notify` in the config (a string or a list) is the owner's own and runs as well.
+  `--notify desktop` sends a desktop notification (`notify-send`, or `osascript` on
+  macOS). With no command at all, `start`, `attach` and plain `watch` fall back to
+  `desktop` when a desktop session exists, and otherwise say that alerts are only
+  saved. Each event has a stable id, is sent once to each command, and each result
+  is recorded in `events.jsonl`. A slow or failing command never delays
+  termination; the final `ended` event is awaited for at most 30 s. Commands are
+  visible in the watcher's process arguments: keep secrets in a file the command reads.
+
+  One-line commands people use, all opt-in since they send the event elsewhere:
+
+      --notify desktop
+      --notify 'mail -s "rentguard $RENTGUARD_EVENT" me@example.com'
+      --notify 'curl -fsS -d @- https://ntfy.sh/$(cat ~/.config/rentguard/ntfy-topic)'
+      --notify 'jq -c "{text: .message}" | curl -fsS -H "Content-Type: application/json" -d @- "$(cat ~/.config/rentguard/slack-webhook)"'
 - **`attach`** lists the account's instances (Lambda only) and starts a watch for
   each active one without a running watcher, using the config defaults. It covers
   SkyPilot clusters and anything rented by hand. `--dry-run` only lists. A rental it

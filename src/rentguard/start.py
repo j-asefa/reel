@@ -18,11 +18,12 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import config, status
+from . import config, notify as notify_lib, status
 from .providers import ProviderError
 
 SECRET_VARS = ("LAMBDA_API_KEY", "HYPERBOLIC_API_TOKEN")
-PASSED_VARS = ("PYTHONPATH", "RENTGUARD_HOME", "RENTGUARD_CONFIG", "LAMBDA_ENV", "HYPERBOLIC_ENV", "PATH")
+PASSED_VARS = ("PYTHONPATH", "RENTGUARD_HOME", "RENTGUARD_CONFIG", "LAMBDA_ENV", "HYPERBOLIC_ENV", "PATH",
+               *notify_lib.DESKTOP_VARS)
 # Normal watch outcomes; only a crash (exit 1) or a signal restarts the unit.
 FINAL_EXITS = "0 2 3 4 5 6 130"
 
@@ -182,14 +183,16 @@ def spawn(argv: list[str], out: Path, unit: str, supervisor: str, wait_seconds: 
 
 def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minutes=None, rate=None,
           notify=None, terminate: bool = True, supervisor: str = "auto", wait_seconds: float = 30.0,
-          python: str | None = None, origin: str | None = None) -> dict:
+          python: str | None = None) -> dict:
     """Check limits, then launch ``rentguard watch`` detached. Returns a JSON-able record."""
     cfg = config.load()
     limits = cfg["limits"]
     budget = budget if budget is not None else limits.get("default_budget_usd")
     max_minutes = max_minutes if max_minutes is not None else limits.get("default_max_minutes")
-    notify = notify if notify is not None else cfg["notify"]
-    origin = origin if origin is not None else (os.environ.get("RENTGUARD_ORIGIN") or None)
+    # The owner's command and the starting agent's own both run; desktop when there is neither.
+    notify = notify_lib.commands(cfg["notify"], notify)
+    if not notify and notify_lib.desktop_available():
+        notify = [notify_lib.DESKTOP]
     out = directory(provider.name, rental)
     with start_lock():
         if running(out):
@@ -210,12 +213,10 @@ def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minu
                 "--max-minutes", repr(float(max_minutes)), *watch_args]
         if rate is not None:
             argv += ["--rate", repr(float(rate))]
-        if notify:
-            argv += ["--notify", notify]
+        for cmd in notify:
+            argv += ["--notify", cmd]
         if not terminate:
             argv.append("--no-terminate")
-        if origin:
-            argv += ["--origin", origin]
         chosen = choose_supervisor(supervisor)
         unit = unit_name(provider.name, rental)
         started = spawn(argv, out, unit, chosen, wait_seconds)
@@ -223,8 +224,11 @@ def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minu
               "supervisor": chosen, "unit": unit if chosen == "systemd" else None, **started,
               "budget_usd": float(budget), "max_minutes": float(max_minutes), "rate_usd_per_hour": known_rate,
               "committed_budget_usd": round(committed, 2),
-              "protection": "terminate" if terminate else "record_only", "notify": bool(notify),
-              "origin": origin}
+              "protection": "terminate" if terminate else "record_only", "notify": len(notify),
+              "desktop_notifications": notify_lib.DESKTOP in notify}
+    if not notify:
+        record["notify_warning"] = ("no notifications configured and no desktop: alerts are only saved in "
+                                    "events.jsonl and watcher.log; pass --notify")
     if not terminate:
         record["warning"] = ("record only: rentguard will not end this rental at the budget or time limit; "
                              "you must terminate it yourself")

@@ -176,18 +176,31 @@ class StartTest(Home):
             self.assertEqual(main(["start", "--provider", "hyperbolic", "--rental", "R1", "--api-base", self.api,
                                    "--supervisor", "session"]), 7)
 
-    def test_record_only_is_labelled_and_origin_reaches_the_watcher(self):
-        with patch.dict(os.environ, {"RENTGUARD_ORIGIN": "agent trainer-1, thread 42"}):
-            rec = start.start(self.provider.client, rental="R1", watch_args=self.args(), terminate=False,
+    def test_owner_and_agent_commands_both_reach_the_watcher(self):
+        self.write_config(limits={"default_budget_usd": 10, "default_max_minutes": 5}, notify="owner-cmd")
+        with patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": "", "DBUS_SESSION_BUS_ADDRESS": ""}):
+            rec = start.start(self.provider.client, rental="R1", watch_args=self.args(), notify=["agent-cmd"],
                               supervisor="session")
+        self.addCleanup(self.stop, rec)
+        self.assertEqual(rec["notify"], 2)
+        cmdline = Path(f"/proc/{rec['pid']}/cmdline").read_bytes().split(b"\0")
+        self.assertEqual([cmdline[i + 1] for i, x in enumerate(cmdline) if x == b"--notify"],
+                         [b"owner-cmd", b"agent-cmd"])
+
+    def test_no_notifications_and_no_desktop_is_reported(self):
+        with patch.dict(os.environ, {"PATH": "/usr/bin:/bin", "DISPLAY": "", "WAYLAND_DISPLAY": "",
+                                     "DBUS_SESSION_BUS_ADDRESS": ""}):
+            rec = start.start(self.provider.client, rental="R1", watch_args=self.args(), supervisor="session")
+        self.addCleanup(self.stop, rec)
+        self.assertEqual(rec["notify"], 0)
+        self.assertIn("alerts are only saved", rec["notify_warning"])
+
+    def test_record_only_is_labelled(self):
+        rec = start.start(self.provider.client, rental="R1", watch_args=self.args(), terminate=False,
+                          supervisor="session")
         self.addCleanup(self.stop, rec)
         self.assertEqual(rec["protection"], "record_only")
         self.assertIn("will not end this rental", rec["warning"])
-        self.assertEqual(rec["origin"], "agent trainer-1, thread 42")
-        directory = Path(rec["directory"])
-        self.assertEqual(start.snapshot(directory)["origin"], "agent trainer-1, thread 42")
-        started = json.loads((directory / "events.jsonl").read_text().splitlines()[0])
-        self.assertEqual(started["origin"], "agent trainer-1, thread 42")
 
 
 class NotifyTest(unittest.TestCase):
@@ -210,10 +223,9 @@ class NotifyTest(unittest.TestCase):
 
     def test_deadline_and_end_are_delivered_once_with_stable_ids(self):
         cmd = f"cat >> {self.inbox}; echo >> {self.inbox}; echo \"$RENTGUARD_EVENT\" >> {self.root / 'env'}"
-        code = watch(self.provider.client, self.cfg(notify=cmd, origin="agent trainer-1"), log=lambda m: None)
+        code = watch(self.provider.client, self.cfg(notify=cmd), log=lambda m: None)
         self.assertEqual(code, EXIT_DEADLINE)
         got = [json.loads(x) for x in self.inbox.read_text().splitlines() if x.strip()]
-        self.assertEqual({e["origin"] for e in got}, {"agent trainer-1"})
         self.assertEqual(sorted(e["kind"] for e in got), ["ended", "limit_reached"])
         self.assertEqual(sorted(e["id"] for e in got), ["hyperbolic:R1:1", "hyperbolic:R1:2"])
         ended = next(e for e in got if e["kind"] == "ended")
@@ -248,6 +260,55 @@ class NotifyTest(unittest.TestCase):
         self.assertIn("nope", failed[0]["stderr"])
 
 
+class NotifyRoutingTest(Home):
+    """Owner and agent commands both run; desktop when there is neither; say so when nothing can."""
+
+    def fake_desktop(self):
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir()
+        log = self.root / "desktop.log"
+        tool = bin_dir / "notify-send"
+        tool.write_text(f"#!/bin/sh\nprintf '%s|' \"$@\" >> {log}\necho >> {log}\n")
+        tool.chmod(0o755)
+        return bin_dir, log
+
+    def test_commands_merge_in_order_without_duplicates(self):
+        self.assertEqual(notify.commands("owner", ["agent", "owner", " "], None), ["owner", "agent"])
+        self.write_config(notify=["desktop", "owner"])
+        self.assertEqual(config.load()["notify"], ["desktop", "owner"])
+
+    def test_every_command_gets_each_event_once(self):
+        out = self.root / "w"
+        out.mkdir()
+        a, b = self.root / "a", self.root / "b"
+        n = notify.Notifier([f"cat >> {a}", f"cat >> {b}"], out, "lambda", "i1")
+        n.send("ended", message="done")
+        n.drain()
+        for path in (a, b):
+            self.assertEqual(json.loads(path.read_text())["id"], "lambda:i1:1")
+        rows = [json.loads(x) for x in (out / "events.jsonl").read_text().splitlines()]
+        self.assertEqual(sorted(r["command"] for r in rows if r["event"] == "notify_sent"), [0, 1])
+
+    def test_desktop_notification_and_fallback(self):
+        bin_dir, log = self.fake_desktop()
+        with patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.environ['PATH']}", "DISPLAY": ":0"}):
+            self.assertTrue(notify.desktop_available())
+            out = self.root / "w"
+            out.mkdir()
+            n = notify.Notifier("desktop", out, "lambda", "i1")
+            n.send("limit_reached", message="budget reached; requesting termination")
+            n.drain()
+            line = log.read_text()
+            self.assertIn("--urgency=critical|rentguard: limit reached|lambda i1: budget reached", line)
+            from rentguard.cli import _fallback_notify
+            self.assertEqual(_fallback_notify("watch"), ["desktop"])
+        with patch.dict(os.environ, {"PATH": "/usr/bin:/bin", "DISPLAY": "", "WAYLAND_DISPLAY": "",
+                                     "DBUS_SESSION_BUS_ADDRESS": ""}), patch("sys.stderr") as err:
+            self.assertFalse(notify.desktop_available())
+            self.assertEqual(_fallback_notify("watch"), [])
+        self.assertIn("alerts are only printed", "".join(c.args[0] for c in err.write.call_args_list))
+
+
 class StubLambda:
     name = "lambda"
 
@@ -265,9 +326,9 @@ class AttachTest(Home):
 
     def test_attaches_unwatched_active_rentals_only(self):
         calls = []
-        with patch.object(start, "start", side_effect=lambda p, rental, **kw: calls.append((rental, kw["origin"])) or {}):
+        with patch.object(start, "start", side_effect=lambda p, rental, **kw: calls.append(rental) or {}):
             rows = attach.once(StubLambda(self.rentals()), watch_args=[])
-        self.assertEqual(calls, [("a", "rentguard attach"), ("b", "rentguard attach")])
+        self.assertEqual(calls, ["a", "b"])
         self.assertEqual([r["result"] for r in rows], ["attached", "attached"])
 
     def test_prefix_dry_run_and_already_watched(self):
@@ -289,7 +350,6 @@ class AttachTest(Home):
         self.assertIn("running unwatched", logs[0])
         event = json.loads(inbox.read_text())
         self.assertEqual((event["kind"], event["unwatched_rental"]), ("attach_refused", "a"))
-        self.assertEqual(event["origin"], "rentguard attach")
 
 
 class LambdaListTest(unittest.TestCase):

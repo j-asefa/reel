@@ -8,7 +8,7 @@
         "max_budget_usd": 25, "max_minutes": 480,
         "total_budget_usd": 60, "max_rentals": 4
       },
-      "notify": "loop-notify --to trainer",
+      "notify": ["desktop", "my-phone-alert"],
       "sky": {"idle_minutes": 10}
     }
 
@@ -63,8 +63,10 @@ def load() -> dict:
         if key == "max_rentals" and type(value) is not int:
             raise ValueError(f"{p}: limits.max_rentals must be a whole number")
     notify = data.get("notify")
-    if notify is not None and (not isinstance(notify, str) or not notify.strip()):
-        raise ValueError(f"{p}: notify must be a non-empty command string")
+    items = [notify] if isinstance(notify, str) else notify
+    if notify is not None and (not isinstance(items, list) or not items
+                               or not all(isinstance(c, str) and c.strip() for c in items)):
+        raise ValueError(f"{p}: notify must be a command string or a list of them")
     sky = data.get("sky") or {}
     if not isinstance(sky, dict) or set(sky) - {"idle_minutes"}:
         raise ValueError(f"{p}: sky accepts only idle_minutes")
