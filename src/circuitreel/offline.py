@@ -172,7 +172,7 @@ def _torch_dtype(name: Optional[str]):
     return getattr(torch, name.split(".", 1)[-1]) if name else None
 
 
-def _build_peft(recipe: dict, spool: Path, device: str):
+def _build_peft(recipe: dict, adapter_dir: Path, device: str):
     import transformers
     from peft import PeftConfig, get_peft_model
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -186,7 +186,7 @@ def _build_peft(recipe: dict, spool: Path, device: str):
         from transformers import BitsAndBytesConfig
         kw.update(quantization_config=BitsAndBytesConfig.from_dict(base["quantization"]), device_map={"": device})
     model = AutoModelForCausalLM.from_pretrained(base["name_or_path"], **kw)
-    cfg = PeftConfig.from_pretrained(str(spool / ADAPTER_DIR))
+    cfg = PeftConfig.from_pretrained(str(adapter_dir))
     cfg.inference_mode = False                           # the adapter weights must be the trainable ones
     model = get_peft_model(model, cfg, adapter_name=recipe.get("adapter_name") or "default")
     if not base.get("quantization"):
@@ -199,7 +199,7 @@ def _build_peft(recipe: dict, spool: Path, device: str):
     return model, tok
 
 
-def _build_unsloth(recipe: dict, spool: Path, device: str):
+def _build_unsloth(recipe: dict, adapter_dir: Path, device: str):
     import os
     os.environ.setdefault("UNSLOTH_RETURN_LOGITS", "1")   # a probe forward needs logits
     import unsloth  # noqa: F401  (must be imported before transformers is used)
@@ -211,7 +211,7 @@ def _build_unsloth(recipe: dict, spool: Path, device: str):
         model_name=base["name_or_path"], revision=base.get("revision"), use_exact_model_name=True,
         max_seq_length=recipe.get("max_seq_length") or 2048, dtype=_torch_dtype(base.get("dtype")),
         load_in_4bit=bool(quant.get("load_in_4bit")), load_in_8bit=bool(quant.get("load_in_8bit")))
-    cfg = PeftConfig.from_pretrained(str(spool / ADAPTER_DIR))
+    cfg = PeftConfig.from_pretrained(str(adapter_dir))
     model = FastLanguageModel.get_peft_model(
         model, r=cfg.r, lora_alpha=cfg.lora_alpha, lora_dropout=cfg.lora_dropout, bias=cfg.bias,
         target_modules=sorted(cfg.target_modules) if not isinstance(cfg.target_modules, str) else cfg.target_modules,
@@ -242,9 +242,9 @@ def build_model(spool, device: Optional[str] = None, model_spec: Optional[str] =
                          "Pass --model module:function, a function that returns the model built as the trainer built it.")
     recipe = json.loads((spool / RECIPE).read_text())
     if recipe.get("loader") == "peft":
-        return (*_build_peft(recipe, spool, device), "peft")
+        return (*_build_peft(recipe, spool / ADAPTER_DIR, device), "peft")
     if recipe.get("loader") == "unsloth":
-        return (*_build_unsloth(recipe, spool, device), "unsloth")
+        return (*_build_unsloth(recipe, spool / ADAPTER_DIR, device), "unsloth")
     raise SetupError(f"this run's model cannot be rebuilt automatically: {recipe.get('why')}. "
                      "Pass --model module:function, a function that returns the model built as the trainer built it.")
 
@@ -370,8 +370,6 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
     capabilities : also use the built-in capability probes the base model answers correctly
         (at most ``cap`` per category). Needs a tokenizer; skipped with a note without one.
     follow : keep probing while the trainer is still writing (another GPU or machine only)."""
-    from .probes import capabilities as capability_probes
-    from .probes import keep_top1
     run_dir = Path(run_dir)
     spool = spool_dir(run_dir)
     out_dir = run_dir if spool != run_dir else run_dir.parent
@@ -380,6 +378,27 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
         import os
         os.environ["UNSLOTH_RETURN_LOGITS"] = "1"
     model, tok, loader = build_model(spool, device, model_spec)
+    losses = []
+    if (spool / LOSSES).exists():
+        for line in (spool / LOSSES).read_text().splitlines():
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                break
+            losses.append((row["step"], row["loss"]))
+    path = probes or (spool / PROBES if (spool / PROBES).exists() else None)
+    run_info = {"name": run_dir.name, "probed_from": str(spool), **(manifest.get("run") or {})}
+    return _probe(model, tok, loader, spool, out_dir, path, losses, run_info, answers_only=answers_only,
+                  capabilities=capabilities, cap=cap, follow=follow, timeout_s=timeout_s, log=log)
+
+
+def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_info: dict, answers_only: bool,
+           capabilities: bool, cap: int, follow: bool, timeout_s, log) -> dict:
+    """The part of probing shared by a spool and a checkpoint directory: choose the probes,
+    build the recorder, probe every snapshot of ``source`` and write the record."""
+    from .probes import capabilities as capability_probes
+    from .probes import keep_top1
+    manifest, _ = (source.read() if hasattr(source, "read") else read_spool(source))
     if answers_only:
         from .recorder import Recorder
         # No adapter attachment: baseline scores need only the model's logits.
@@ -393,7 +412,6 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
         make, forward_fn, how = _attach(model, loader)
     log(f"model: {loader} loader, {how}")
 
-    path = probes or (spool / PROBES if (spool / PROBES).exists() else None)
     chosen = load_probe_file(path, tok) if path else []
     if path:
         log(f"probes: {len(chosen)} from {path}")
@@ -430,22 +448,17 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
         kw["vocab"] = [str(i) for i in range(size)]
     rec = make([p["ids"] for p in chosen], [p["target"] for p in chosen], every=1, capture_initial=False,
                cost_budget=None, total_steps=manifest.get("total_steps"),
-               run_info={"name": run_dir.name, "probed_from": str(spool), **(manifest.get("run") or {})}, **kw)
+               run_info=run_info, **kw)
     try:
-        prober = SpoolProber(model, spool, rec)
+        prober = SpoolProber(model, source, rec)
     except SpoolError as e:
         raise SetupError(f"{e}\nThe rebuilt model is not the trainer's. If the training script builds the model in a way "
                          "the recipe does not capture, pass --model module:function.") from e
     order = prober.run(follow=follow, timeout_s=timeout_s)
     if not order:
-        raise SetupError(f"{spool} holds no snapshots yet")
-    if (spool / LOSSES).exists():
-        for line in (spool / LOSSES).read_text().splitlines():
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                break
-            rec.record_loss(row["step"], row["loss"])
+        raise SetupError(f"{prober.spool} holds no snapshots yet")
+    for step, loss in losses:
+        rec.record_loss(step, loss)
     files = {"run_json": str(out_dir / "run.json"), "dashboard": str(out_dir / "dashboard.html")}
     rec.export(files["run_json"], dashboard=files["dashboard"])
     if answers_only:
@@ -453,7 +466,77 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
         files["answers_json"] = str(out_dir / "answers.json")
         Path(files["answers_json"]).write_text(json.dumps(answer_summary(rec.to_dict()), indent=1) + "\n")
     return {**files, "steps": sorted(order), "probes": len(chosen), "loader": loader,
-            "spool_state": read_spool(spool)[0].get("state")}
+            "spool_state": prober.source.read()[0].get("state"), "frozen_weights_verified": prober.verified}
+
+
+def probe_checkpoints(out_dir, probes=None, out=None, dtype: Optional[str] = None, quantization: Optional[str] = None,
+                      loader: str = "peft", device: Optional[str] = None, capabilities: bool = True, cap: int = 30,
+                      answers_only: bool = True, log=print) -> dict:
+    """Probe the ``checkpoint-N`` directories a Hugging Face Trainer saved (``save_steps``),
+    with nothing added to training. Writes ``run.json`` and ``dashboard.html`` (and
+    ``answers.json`` when ``answers_only``) into ``out`` (default ``out_dir/circuitreel``).
+
+    dtype, quantization : how the trainer loaded the base model; see
+        ``circuitreel.checkpoints.resolve_precision``. Never guessed.
+    loader : ``peft`` (default) or ``unsloth``. The checkpoints do not say which trained them.
+    answers_only : the default here: probe answers across checkpoints, no hooks or
+        interventions. False records the full set (attention rows and interventions)."""
+    from .checkpoints import (CheckpointError, CheckpointSource, _quant_kind, adapter_settings, loaded_revision,
+                              resolve_precision, saved_dtypes, scan, trainer_history)
+    out_dir = Path(out_dir)
+    if loader not in ("peft", "unsloth"):
+        raise SetupError(f"--loader {loader!r}: expected peft or unsloth")
+    try:
+        ckpts, notes = scan(out_dir)
+        settings = adapter_settings(ckpts)
+        history = trainer_history(ckpts)
+        precision = resolve_precision(settings, ckpts[0][1], dtype, quantization)
+    except CheckpointError as e:
+        raise SetupError(str(e)) from e
+    for n in notes:
+        log(f"checkpoints: {n}")
+    first = ckpts[0][1]
+    base = {"name_or_path": settings["base_model_name_or_path"], "revision": settings.get("revision"),
+            "dtype": precision["dtype"], "quantization": precision["quantization"]}
+    recipe = {"format": RECIPE_FORMAT, "loader": loader, "base": base, "adapter_name": "default",
+              "tokenizer": str(first) if (first / "tokenizer_config.json").exists() else base["name_or_path"],
+              "max_seq_length": None}
+    if answers_only:
+        import os
+        os.environ["UNSLOTH_RETURN_LOGITS"] = "1"
+    device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+    model, tok = (_build_peft if loader == "peft" else _build_unsloth)(recipe, first, device)
+    try:
+        source = CheckpointSource(model, out_dir, ckpts, settings, history)
+    except CheckpointError as e:
+        raise SetupError(str(e)) from e
+    dest = Path(out) if out else out_dir / "circuitreel"
+    dest.mkdir(parents=True, exist_ok=True)
+    rebuild = {
+        "output_dir": str(out_dir), "checkpoint_steps": [s for s, _ in ckpts], "passed_over": notes,
+        "base": base["name_or_path"],
+        "base_revision": base["revision"] or "not recorded by the trainer; the base was loaded at its current revision",
+        "base_revision_loaded": loaded_revision(base["name_or_path"], base["revision"]),
+        "dtype": precision["dtype"], "dtype_source": precision["dtype_source"],
+        "quantization": precision["quantization"], "quantization_source": precision["quantization_source"],
+        "loader": loader, "loader_source": "the default (peft): checkpoints do not record whether PEFT or Unsloth trained them"
+        if loader == "peft" else "--loader unsloth",
+        "adapter_saved_dtypes": saved_dtypes(ckpts), "adapter_built_dtypes": sorted({v[1] for v in source.manifest["trainable"].values()}),
+        "frozen_weights_verified": False, "step_0": source.step0_note,
+        "losses_from": history["from"], "max_steps": history["max_steps"], "last_checkpoint_step": ckpts[-1][0],
+    }
+    log(f"checkpoints: steps {[s for s, _ in ckpts]} in {out_dir}" + ("" if source.step0 is None else ", plus step 0 (base model)"))
+    log(f"base: {base['name_or_path']}, {precision['dtype']} (from {precision['dtype_source']}), quantisation "
+        f"{_quant_kind(precision['quantization'])} (from {precision['quantization_source']})")
+    log("NOT VERIFIED: checkpoints hold no fingerprint of the trainer's frozen weights, so the rebuilt base model could "
+        "not be checked against the one that was trained. If the base, revision or precision above is wrong, every "
+        "number in the record is wrong.")
+    if source.step0 is None:
+        log(f"checkpoints: {source.step0_note}")
+    res = _probe(model, tok, loader, source, dest, probes, history["losses"],
+                 {"name": out_dir.name, "probed_from": str(out_dir), "checkpoints": rebuild},
+                 answers_only=answers_only, capabilities=capabilities, cap=cap, follow=False, timeout_s=None, log=log)
+    return {**res, "checkpoints": rebuild}
 
 
 # ---------------------------------------------------------------------- the skill file

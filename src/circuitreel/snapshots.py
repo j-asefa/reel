@@ -279,10 +279,33 @@ def refuse_same_gpu(trainer_gpu: Optional[str], prober_gpu: Optional[str], spool
     return None
 
 
+class SpoolSource:
+    """The snapshots of a spool directory. ``SpoolProber`` reads weights through a source, so
+    another layout (``circuitreel.checkpoints``: a Trainer's ``checkpoint-N`` directories) can
+    be probed by the same code. A source has ``path``, ``read()`` -> (manifest, rows),
+    ``available(row)`` and ``tensors(row, device)`` -> {trainable parameter name: tensor}."""
+
+    def __init__(self, spool):
+        self.path = Path(spool)
+
+    def read(self) -> tuple:
+        return read_spool(self.path)
+
+    def available(self, row: dict) -> bool:
+        return (self.path / row["file"]).exists()
+
+    def tensors(self, row: dict, device: str) -> dict:
+        load_file, _ = _safetensors()
+        return load_file(str(self.path / row["file"]), device=device)
+
+
 class SpoolProber:
     """
     model : the prober's own copy of the model, built like the trainer's.
-    spool : the directory a ``SnapshotWriter`` is writing or has written.
+    spool : the directory a ``SnapshotWriter`` is writing or has written, or a source object
+        (see ``SpoolSource``). A source whose manifest has ``base_fingerprint: None`` has no
+        record of the trainer's frozen weights: the check is not made, and the record says so
+        (``frozen_weights_verified: false`` and the manifest's ``unverified_reason``).
     recorder : a ``Recorder`` on ``model``, created with ``every=1, capture_initial=False,
         cost_budget=None`` (the prober decides the steps; training time is not the prober's).
     backlog : when following and several snapshots are waiting, ``"latest"`` (default)
@@ -299,10 +322,11 @@ class SpoolProber:
                  allow_cast: bool = False):
         if backlog not in ("latest", "all"):
             raise ValueError("backlog must be 'latest' or 'all'")
-        self.model, self.spool, self.rec = model, Path(spool), recorder
+        self.source = spool if hasattr(spool, "tensors") else SpoolSource(spool)
+        self.model, self.spool, self.rec = model, self.source.path, recorder
         self.backlog, self.poll_s = backlog, float(poll_s)
         self._params = trainable(model)
-        self.manifest, _ = read_spool(self.spool)
+        self.manifest, _ = self.source.read()
         want = self.manifest["trainable"]
         have = {n: [list(p.shape), str(p.dtype)] for n, p in self._params.items()}
         if have != want:
@@ -314,7 +338,8 @@ class SpoolProber:
                              "model with the trainer's adapter configuration.")
         mine = base_fingerprint(model)
         self.cast = False
-        if mine != self.manifest["base_fingerprint"]:
+        self.verified = self.manifest.get("base_fingerprint") is not None
+        if self.verified and mine != self.manifest["base_fingerprint"]:
             same_values = (self.manifest.get("base_fingerprint_values") is not None
                            and base_fingerprint(model, with_dtype=False) == self.manifest["base_fingerprint_values"])
             if not (allow_cast and same_values):
@@ -330,9 +355,8 @@ class SpoolProber:
 
     def load(self, row: dict) -> None:
         """Copy one snapshot into the model's trainable parameters, in place."""
-        load_file, _ = _safetensors()
         dev = next(iter(self._params.values())).device
-        sd = load_file(str(self.spool / row["file"]), device=str(dev))
+        sd = self.source.tensors(row, str(dev))
         if set(sd) != set(self._params):
             raise SpoolError(f"snapshot {row['file']} does not hold exactly the model's trainable parameters")
         with torch.no_grad():
@@ -346,21 +370,27 @@ class SpoolProber:
         self.load(row)
         self.rec.after_step(row["step"], row.get("loss"))
         self.probe_s[row["step"]] = time.perf_counter() - t0
-        self.lag_s[row["step"]] = time.time() - row["taken_unix"]
+        if row.get("taken_unix") is not None:
+            self.lag_s[row["step"]] = time.time() - row["taken_unix"]
         self._annotate()
 
     def _annotate(self) -> None:
-        m, rows = read_spool(self.spool)
+        m, rows = self.source.read()
         done = sorted(self.rec.observations)
-        by_step = {r["step"]: r for r in rows}
+        by_step = {r["step"]: r for r in rows if r.get("clone_s") is not None}
         self.rec.run_info["snapshots"] = {
-            "source": "weights written by the trainer at each scheduled step and probed in a separate model copy",
+            "source": m.get("source_description")
+            or "weights written by the trainer at each scheduled step and probed in a separate model copy",
+            "frozen_weights_verified": self.verified,
+            **({} if self.verified else {"unverified_reason": m.get("unverified_reason")}),
             "spool_state": m.get("state"), "snapshot_bytes": m.get("trainable_bytes"),
             "prober_device": str(next(self.model.parameters()).device),
             "prober_dtype": sorted({str(p.dtype) for p in self.model.parameters()}),
             "frozen_weights_cast_from_trainer_precision": self.cast,
-            "trainer_blocked_s": {"total": sum(by_step[s]["clone_s"] for s in done if s in by_step),
-                                  "per_snapshot_max": max((by_step[s]["clone_s"] for s in done if s in by_step), default=None)},
+            # None when the source is not circuitreel's writer (the trainer's own checkpoints)
+            "trainer_blocked_s": None if not by_step else {
+                "total": sum(by_step[s]["clone_s"] for s in done if s in by_step),
+                "per_snapshot_max": max((by_step[s]["clone_s"] for s in done if s in by_step), default=None)},
             "skipped_while_following": sorted(self.skipped_live),
             "lag_s": {str(s): round(self.lag_s[s], 3) for s in sorted(self.lag_s)},
             "probe_s": {str(s): round(self.probe_s[s], 3) for s in sorted(self.probe_s)},
@@ -369,18 +399,18 @@ class SpoolProber:
     def run(self, follow: bool = False, timeout_s: Optional[float] = None) -> list:
         """Probe every snapshot not yet in the recorder; returns the steps probed, in the
         order they were probed. ``follow=True`` keeps going until the writer closes the spool."""
-        manifest, rows = read_spool(self.spool)
+        manifest, rows = self.source.read()
         if follow:
             why = refuse_same_gpu(manifest.get("trainer_gpu"), gpu_identity(self.model), manifest.get("state"))
             if why:
                 raise SpoolError(why)
         order, deadline = [], None if timeout_s is None else time.monotonic() + timeout_s
         while True:
-            manifest, rows = read_spool(self.spool)
+            manifest, rows = self.source.read()
             # a row whose file has not arrived yet (a file sync copies the index and the snapshots
             # separately) is simply not there yet
-            pending = [r for r in rows if r["step"] not in self.rec.observations and (self.spool / r["file"]).exists()]
-            waiting = [r["step"] for r in rows if r["step"] not in self.rec.observations and not (self.spool / r["file"]).exists()]
+            pending = [r for r in rows if r["step"] not in self.rec.observations and self.source.available(r)]
+            waiting = [r["step"] for r in rows if r["step"] not in self.rec.observations and not self.source.available(r)]
             running = follow and manifest.get("state") == "running"
             if pending:
                 if running and self.backlog == "latest" and len(pending) > 1:

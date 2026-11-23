@@ -31,6 +31,19 @@ or layer, with verdicts against a noise floor.
    when you need intervention measurements; both modes replace the run and dashboard files.
 4. Only if the user wants to look: `circuitreel serve runs/NAME` (a local web page).
 
+**No training script, or the run already finished?** If the Hugging Face `Trainer` saved LoRA
+checkpoints (`checkpoint-N/adapter_model.safetensors`), probe those instead of using `watch`:
+
+    circuitreel probe --checkpoints OUTPUT_DIR --probes probes.jsonl --dtype bfloat16
+
+Ask the user for the dtype the run loaded the base in, and whether it was loaded in 4-bit or
+8-bit (`--quantization none|4bit|8bit`, not needed when the base is a pre-quantised `*-bnb-4bit`
+model); never guess them. Pass `--loader unsloth` if Unsloth trained it. It writes
+`OUTPUT_DIR/circuitreel/run.json`, `answers.json` and `dashboard.html`, probe answers only
+unless `--full`. When reporting results, say that the base model was **not verified** against
+the trainer's (checkpoints carry no fingerprint) and give the base, revision and precision
+from `run.checkpoints` in `run.json`. Full fine-tune checkpoints are refused.
+
 One GPU means probe after training. `circuitreel probe --follow` during training is for a
 second GPU or machine that can see `runs/NAME/spool`; on the training GPU it is refused.
 

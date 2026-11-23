@@ -40,3 +40,14 @@ def answer_summary(run):
                              initially_correct=len(initial),
                              retention=fmean(retained) if retained and None not in retained else None))
     return {'reference_step': first, 'definition': __doc__.strip(), 'rows': rows}
+
+
+def format_answers(summary) -> str:
+    """Plain-text table of ``answer_summary``: per group and step, mean log P(answer), margin and accuracy."""
+    f = lambda v, spec: "-" if v is None else format(v, spec)   # noqa: E731
+    lines = ["probe answers by group (accuracy: teacher-forced top-1 on every answer token)",
+             f"{'group':<16} {'step':>7} {'n':>4} {'logprob':>9} {'margin':>8} {'accuracy':>9} {'retained':>9}"]
+    for r in summary["rows"]:
+        lines.append(f"{r['group'][:16]:<16} {r['step']:>7} {r['n']:>4} {f(r['logprob'], '.3f'):>9} {f(r['margin'], '.3f'):>8} "
+                     f"{f(r['accuracy'], '.2f'):>9} {f(r['retention'], '.2f'):>9}")
+    return "\n".join(lines)

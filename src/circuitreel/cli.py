@@ -1,6 +1,7 @@
 """circuitreel CLI.
 
   circuitreel probe    runs/x                                # probe the snapshots circuitreel.watch wrote
+  circuitreel probe    --checkpoints outputs/my-run --dtype bfloat16   # probe a Trainer's saved checkpoints
   circuitreel skill    --install                             # the agent skill (setup + how to read results)
   circuitreel export   run.json -o dashboard.html            # read-only monitoring dashboard
   circuitreel export   run.json -o replay.html --replay      # interactive replay
@@ -12,6 +13,7 @@
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from .export import write_dashboard, write_html
 from .format import RunFormatError, validate_run
@@ -48,9 +50,22 @@ def main(argv=None):
     t.add_argument("--n-boot", type=int, default=2000)
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--json", dest="json_out", default=None, help="also write every cell and change as JSON")
-    p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch; writes run.json and dashboard.html")
-    p.add_argument("run_dir", help="the directory given to circuitreel.watch (or its spool)")
+    p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch, or a Trainer's saved checkpoints; "
+                                     "writes run.json and dashboard.html")
+    p.add_argument("run_dir", nargs="?", default=None, help="the directory given to circuitreel.watch (or its spool)")
     p.add_argument("--answers-only", action="store_true", help="score probe answers across snapshots without attention hooks or interventions")
+    p.add_argument("--checkpoints", default=None, metavar="OUTPUT_DIR",
+                   help="instead of a watch directory: a Hugging Face Trainer output_dir with checkpoint-N/ LoRA adapters. "
+                        "Probe answers only unless --full")
+    p.add_argument("--full", action="store_true", help="with --checkpoints: record attention rows and interventions too")
+    p.add_argument("--dtype", default=None, help="with --checkpoints (required): the dtype the run loaded the base model in: "
+                                                 "float32, bfloat16 or float16")
+    p.add_argument("--quantization", default=None, help="with --checkpoints: none, 4bit (NF4, double quantisation), 8bit, "
+                                                        "or a BitsAndBytesConfig JSON file; required unless the base model's "
+                                                        "config says")
+    p.add_argument("--loader", default="peft", choices=["peft", "unsloth"], help="with --checkpoints: the stack to rebuild "
+                                                                                 "the model with (default peft)")
+    p.add_argument("--out", default=None, help="with --checkpoints: where to write the record (default OUTPUT_DIR/circuitreel)")
     p.add_argument("--probes", default=None, help="probe file (JSON lines); default: the one given to watch, if any")
     p.add_argument("--follow", action="store_true", help="keep probing while training runs (another GPU or machine only)")
     p.add_argument("--device", default=None, help="default: cuda when available, else cpu")
@@ -71,20 +86,54 @@ def main(argv=None):
             print(f"installed {install_skill(args.install or None)}")
         return 0
     if args.cmd == "probe":
-        from .offline import SetupError, probe_run
+        from .offline import SetupError, probe_checkpoints, probe_run
         from .stats import format_stats, load, run_stats
+        if (args.run_dir is None) == (args.checkpoints is None):
+            print("circuitreel probe: give a watch run directory or --checkpoints OUTPUT_DIR (one of them)", file=sys.stderr)
+            return 2
+        ckpt_only = {"--full": args.full, "--dtype": args.dtype, "--quantization": args.quantization,
+                     "--out": args.out, "--loader": args.loader != "peft"}
+        if args.checkpoints is None and any(ckpt_only.values()):
+            print(f"circuitreel probe: {', '.join(k for k, v in ckpt_only.items() if v)} only apply with --checkpoints",
+                  file=sys.stderr)
+            return 2
+        if args.checkpoints is not None and (args.follow or args.model):
+            print("circuitreel probe: --follow and --model do not apply with --checkpoints", file=sys.stderr)
+            return 2
+        if args.full and args.answers_only:
+            print("circuitreel probe: --full and --answers-only contradict each other", file=sys.stderr)
+            return 2
+        answers_only = args.answers_only or (args.checkpoints is not None and not args.full)
         try:
-            res = probe_run(args.run_dir, answers_only=args.answers_only, probes=args.probes, follow=args.follow, device=args.device,
-                            model_spec=args.model, capabilities=not args.no_capabilities, cap=args.cap)
+            if args.checkpoints is not None:
+                res = probe_checkpoints(args.checkpoints, probes=args.probes, out=args.out, dtype=args.dtype,
+                                        quantization=args.quantization, loader=args.loader, device=args.device,
+                                        capabilities=not args.no_capabilities, cap=args.cap, answers_only=answers_only)
+            else:
+                res = probe_run(args.run_dir, answers_only=answers_only, probes=args.probes, follow=args.follow,
+                                device=args.device, model_spec=args.model, capabilities=not args.no_capabilities, cap=args.cap)
         except SetupError as err:
             print(f"circuitreel probe: {err}", file=sys.stderr)
             return 2
+        state = res["spool_state"]
         print(f"probed steps {res['steps']} with {res['probes']} prompts"
-              + ("" if res["spool_state"] == "finished" else f" (the run is marked {res['spool_state']}, not finished)"))
-        print(format_stats(run_stats(load(res["run_json"]), min_effect=args.min_effect)))
+              + ("" if state == "finished" else
+                 f" (the last checkpoint is step {res['checkpoints']['last_checkpoint_step']} of max_steps "
+                 f"{res['checkpoints']['max_steps']}: training stopped early, is still running, or its last step was "
+                 "not saved)" if state == "partial" else f" (the run is marked {state}, not finished)"))
+        if answers_only:
+            from .answers import answer_summary, format_answers
+            print(format_answers(answer_summary(load(res["run_json"]))))
+        else:
+            print(format_stats(run_stats(load(res["run_json"]), min_effect=args.min_effect)))
+        if not res["frozen_weights_verified"]:
+            print("\nNOT VERIFIED: the rebuilt base model could not be checked against the trainer's (checkpoints hold no "
+                  "fingerprint of the frozen weights). The base, revision and precision used are in run.json under "
+                  "run.checkpoints.")
         print(f"\nwrote {res['run_json']} and {res['dashboard']}")
-        print(f"more: circuitreel stats {res['run_json']} --kind mean|patch --metric margin --step N --json out.json")
-        print(f"view: circuitreel serve {args.run_dir}")
+        if not answers_only:
+            print(f"more: circuitreel stats {res['run_json']} --kind mean|patch --metric margin --step N --json out.json")
+        print(f"view: circuitreel serve {Path(res['run_json']).parent if args.checkpoints else args.run_dir}")
         return 0
     if args.cmd == "stats":
         from .stats import format_stats, load, run_stats

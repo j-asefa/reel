@@ -66,6 +66,26 @@ circuitreel serve runs/x                    # optional: the dashboard as a local
 
 The first 4-bit attempt stopped training at step 0: the quantisation settings hold a torch dtype, which the recipe could not write as JSON. Writing the recipe now converts such values and can no longer raise; if a model cannot be described, training goes on and `probe` asks for `--model`. **Not run:** the stock transformers + PEFT path with a 4-bit base (bitsandbytes needs CUDA; only Unsloth was run on the GPU), models other than Qwen3-0.6B, and `--follow` from a second machine.
 
+## A run that is already on disk: probe the Trainer's checkpoints
+
+Config-driven trainers (axolotl, LLaMA Factory, Unsloth Studio) have no training script to add `watch` to, and a run that went wrong has usually finished already. If the Hugging Face `Trainer` saved LoRA checkpoints (`save_strategy="steps"`, `save_steps=N`), those are the snapshots; nothing is added to training:
+
+```bash
+circuitreel probe --checkpoints outputs/my-run --probes probes.jsonl --dtype bfloat16
+#   -> outputs/my-run/circuitreel/run.json, answers.json, dashboard.html
+```
+
+It reads `checkpoint-N/adapter_model.safetensors` and `adapter_config.json` (base model, LoRA settings) and the losses in the newest `checkpoint-N/trainer_state.json`, then scores the probe set at every checkpoint. Probe answers only, unless `--full` (attention rows and interventions). A checkpoint directory records less than `watch` does, and the record says what was not known:
+
+* **The base is not verified.** There is no fingerprint of the trainer's frozen weights, so a different base model, revision or precision cannot be detected. The printed output says `NOT VERIFIED` and `run.json` has `run.snapshots.frozen_weights_verified: false`; `run.checkpoints` lists the base, the revision loaded and where each setting came from. Most adapters record no revision, so the base is whatever its name points at today.
+* **Precision is never guessed.** `--dtype float32|bfloat16|float16` is required: the dtype the run loaded the base in. 4-bit or 8-bit loading is read from the base model's config (a pre-quantised `*-bnb-4bit` base) or an older PEFT model card; otherwise `--quantization none|4bit|8bit` is required (`4bit` is NF4 with double quantisation and compute dtype `--dtype`, the QLoRA and Unsloth settings; a JSON `BitsAndBytesConfig` file for anything else). A flag that contradicts the base model's config is refused.
+* **Step 0 is the base model** for LoRA initialised the standard way (`lora_B` zero), probed with the fresh adapter. With `init_lora_weights=False` there is no step 0, and the record says so. Initialisations that change the base weights (PiSSA, OLoRA, LoftQ, ...) are refused.
+* **Which stack trained it is not recorded.** The default `--loader peft` rebuilds with PEFT; `--loader unsloth` with Unsloth. The adapter weights are the same either way; the numbers can differ by the two stacks' low-precision rounding.
+* **Refused:** full fine-tune checkpoints (no adapter, so no starting point), checkpoints of different adapter configurations in one directory, and adapters that save frozen weights (resized embeddings).
+* Checkpoints the Trainer has not finished writing (no `trainer_state.json`) are passed over with a note; if the last checkpoint is short of `max_steps`, the output says the run stopped early, is still running or did not save its last step.
+
+`tests/test_checkpoints.py` records one Trainer run both ways, `watch` + `probe` and `--checkpoints`, in answers-only and full mode, with `save_only_model` on and off, and requires the same observations, losses and interventions at the shared steps (0, 3, 6, 9, 12); it also runs pretrained GPT-2 with text probes and JSON answers. Tested on CPU with transformers 5.23.0 and peft 0.22.0. **Not tested:** output directories written by axolotl, LLaMA Factory or Unsloth Studio, Unsloth-trained checkpoints, 4-bit or 8-bit bases (bitsandbytes needs a GPU), and any GPU run.
+
 ## Run the example
 
 ```bash
@@ -613,6 +633,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 * `test_transformer_lens.py`: the TransformerLens 4 adapter against TL's own `hook_pattern`, `run_with_hooks` and `run_with_cache`, plus bit-identical training.
 * `test_hf_adapter.py`: the stock-model adapter on GPT-2 and Llama (sdpa and eager bases): transparency, rows against HF `output_attentions`, ablations against an independent pre-hook, bit-identical training, and refusal on a sliding window.
 * `test_offline.py`: `circuitreel.watch` and `circuitreel probe` on a LoRA fine-tune (bit-identical training, the rebuilt model equals the trained one, a wrong base model is refused), probe-file checks, and the packaged agent skill.
+* `test_checkpoints.py`: `circuitreel probe --checkpoints` on directories written by a real `Trainer`: the same record as `watch` + `probe` for one run (answers-only and full, `save_only_model` on and off), required precision flags, step 0, stopped runs, and refusals.
 * `test_integrations.py`: tracker sinks against real W&B (offline), Trackio and TensorBoard, and the HF Trainer and Lightning callbacks with bit-identical weights.
 * `test_dashboard_browser.py`: the static dashboard has **zero** input elements, its KPIs, per-prompt probabilities and heatmap cells match the record, and it makes no network requests. A live test serves a run over HTTP while the recorder advances it, and checks that the open page follows it from "step 0 of 4" to "finished" without a reload.
 * `test_viewer_browser.py`: headless Chromium opens the replay via `file://`. It scrubs, switches prompt and head, toggles ablation, presses the keyboard, clicks the chart and reloads, and compares every displayed number with the record. It also asserts there are no console errors and no non-`file://` requests.
@@ -620,7 +641,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 ## Layout
 
 ```
-src/circuitreel/   tap.py (model-side), recorder.py, snapshots.py, offline.py (watch + probe), stats.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay), skill/SKILL.md
+src/circuitreel/   tap.py (model-side), recorder.py, snapshots.py, offline.py (watch + probe), checkpoints.py (probe --checkpoints), stats.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay), skill/SKILL.md
                    integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py; nanogpt.py; nanochat.py)
 examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py, nanogpt_recall.py, nanochat_recall.py
 tests/             tiny_model.py (independent model) + tests
