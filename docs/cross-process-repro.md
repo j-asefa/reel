@@ -354,7 +354,7 @@ torch 2.14.1+cu130 as installed, so M2 ran 2.11.0+cu128 only, as planned):
 | | GPU | driver | torch runs |
 | --- | --- | --- | --- |
 | M1 (us-south-2) | 1 × RTX A6000 | 580.105.08 | 2.14.1+cu130 (as installed), then 2.11.0+cu128 (same venv, `swap_torch.sh`) |
-| M2 (us-east-1 or us-west-1; the region was not recorded) | 1 × A10 | 570.x | 2.11.0+cu128 |
+| M2 (us-east-1) | 1 × A10 | 570.148.08 | 2.11.0+cu128 |
 
 Bars, from the plan above:
 
@@ -390,7 +390,7 @@ differs from the first run's A6000 machine only in being a single-GPU instance t
 | # | Cluster | GPU | Driver | Minutes (rentguard / SkyPilot) | Cost est. (rentguard / SkyPilot) | End request → gone | How it ended |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | rental-redacted | RTX A6000 | 580.105 | 17 / 17.6 | $0.30 / $0.32 | 308 s (181 s `terminating`) | `rentguard finish`, exit 3 (not terminal within 126 s); gone at 15:39:47 per Lambda's API |
-| 2 | rental-redacted | A10 | 570 | 12 / 12.8 | $0.26 / $0.27 | 94 s | `rentguard finish`, exit 0 |
+| 2 | rental-redacted | A10 | 570.148 | 12 / 12.8 | $0.26 / $0.27 | 94 s | `rentguard finish`, exit 0 |
 
 Total $0.56 by rentguard ($0.59 by SkyPilot) against the $3 ceiling for this task. Boot took 3 to 6
 minutes (rentguard's "until the first SSH greeting"); `sky launch` returned after 270 s and 507 s. Kernel, GPU and job
