@@ -37,7 +37,7 @@ without the lesion; the lesion script has not completed on a real machine, so th
 
 ## Limits the run would need
 
-* per rental: about 105 minutes and about $3.5 (today's $4 / 60 min cannot hold one full run);
+* per rental: about 105 minutes and about $2.5 (today's $4 / 60 min cannot hold one full run);
 * at once: 3 (unchanged);
 * total: about $125 (the estimate plus a 30% margin), against today's $20.
 
@@ -45,7 +45,7 @@ without the lesion; the lesion script has not completed on a real machine, so th
 
 Probing is 91% of per-run time and is launch-bound in Unsloth's patched forward (one Python thread at 105% CPU, GPU
 15 to 35% busy). Cutting it without changing what is measured is plausible (larger intervention batches now that
-memory per batch is known; the second timing, `ablation_batch=24`, was started on the same machine and its result, if
-it finished before the 60-minute cap, is in the report). A change of probing path or batch size changes how the frozen
+memory per batch is known; a second timing at `ablation_batch=24` was started but not finished: I ended the machine at 24 minutes into it to stop
+spend, so there is no measurement of it). A change of probing path or batch size changes how the frozen
 suite executes and needs a dated amendment plus a repeat of the smoke checks. Approving about $125 as written is the
 other option; I would not launch anything on a smaller ceiling, because the study would stop incomplete.

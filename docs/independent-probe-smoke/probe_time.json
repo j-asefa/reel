@@ -1,0 +1,18 @@
+{
+ "8": {
+  "steps": [
+   0,
+   60,
+   600
+  ],
+  "probes": 162,
+  "probe_seconds": 2325.8728125095367,
+  "per_step_seconds": {
+   "0": 1060.601583334,
+   "60": 200.67371559499998,
+   "600": 1062.0804377230002
+  },
+  "ablation_batch": 8,
+  "frozen_weights_verified": true
+ }
+}
