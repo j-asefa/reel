@@ -25,9 +25,9 @@ import torch
 
 import spec
 
-PRIMARY = dict(ablations=("zero", "mean"), layer_groups=True, layer_windows=(), focus_k=32, ablation_batch=64,
+PRIMARY = dict(ablations=("zero", "mean"), layer_groups=True, layer_windows=(), focus_k=32, ablation_batch=8,
                null_reference=True, answer_group_k=0, cost_budget=None, every=1, capture_initial=False)
-RESTORATION = dict(ablations=(), layer_groups=True, layer_windows=(), focus_k=None, ablation_batch=64,
+RESTORATION = dict(ablations=(), layer_groups=True, layer_windows=(), focus_k=None, ablation_batch=8,
                    capture_attention=False, null_reference=True, answer_group_k=0, cost_budget=None, every=1, capture_initial=False)
 
 
