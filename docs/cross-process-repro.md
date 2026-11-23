@@ -716,3 +716,133 @@ hyperbolic --no-terminate --budget 2.5 --rental=ID` (records and alerts only). N
 and reported, not retried. A failure I did not cause → left up with rentguard's `incident.md` sent to the owner, at most
 15 minutes inside the cap. Cache, venv and outputs on the largest filesystem. Per the owner (2026-11-23), the
 orchestrator and rentguard run on the cpu-test-vm test VM, not on the agent's machine.
+
+### Results: the fifth run (2026-11-23, 20:43–21:14 UTC)
+
+**Cause, as far as the evidence goes: PyTorch's cuDNN attention backend.** On this H200, PyTorch's default
+SDPA dispatch ran cuDNN's fused attention kernel. For some batch shapes, a process got one of **two** outputs
+from it. The choice was fixed for the life of the process and differed between processes. Every other
+backend agreed exactly. Everything below ran on one real H200; only the tool tests ran on a CPU.
+
+**Machine.** 1 × NVIDIA H200 SXM 141GB (`lspci` 10de:2335), Hyperbolic `us-east-1`, rental `rental-id`
+(label `bx-h200-bisect`), KVM guest, GPU virtualization mode `Pass-Through`, MIG disabled, GPU UUID
+`GPU-00000000-0000-0000-0000-000000000002`, VBIOS 96.00.DA.00.11, 132 SMs, 60 MB L2, driver 580.196.07 (CUDA 13.0).
+ECC: 0 correctable and 0 uncorrectable (volatile and aggregate, SRAM and DRAM), before and after. `nvidia-smi -q`
+before against after differs only in throughput counters and the idle flag. Software: torch 2.14.1+cu130 (built
+with cuDNN 9.24.0), cuDNN 9.24.0.43, cuBLAS 13.1.1.3, transformers 5.17.0, PEFT 0.22.0. These are the fourth
+run's versions (`machine/pip-freeze.txt`, `machine/torch-config.txt`). Between processes, the environment
+records (`envdiff`) differ only in PID, argv and free memory. Records: `spike_out/process_repro5/`. Tensors,
+op logs and cuDNN API logs were left on the cpu-test-vm VM (`~/.bx-h200/results`, 2.6 GB).
+
+**1. Smallest reproducer: rung b. Highest exact rung: a.** 8 fresh processes, each running every rung
+(`q1/compare.json`):
+
+| Rung | keys differing / keys | distinct outputs per key |
+| --- | --- | --- |
+| a: base model, one prompt (1 × 5 tokens) | 0 / 1 | 1 |
+| **b: base model, the 4 length-group batches, plain forward** | **1 / 4** (`L8_B2`, 2 × 8 tokens; 1 of 8 processes off, largest \|diff\| 0.22 logits) | 2 |
+| c: + LoRA | 1 / 5 | 2 |
+| crep: + batch repeated 66 times, no hooks | 3 / 4 | 2 |
+| d: the recorder's probe (preflight `--loader peft`) | 143 / 216 forward calls | up to 4 |
+
+The rung d records reproduce the fourth run's pattern: baseline differences 0.0 and paired effects up to 0.875.
+But the logits of a plain, unpadded, batched forward of the base model already differ. **So the clue was a
+coincidence of which shapes the baselines used: the intervention pass is not needed.** More processes later
+(rung b, c and crep only: `q5b/default`, `q5c/repeat_default`, `q5e/cudnnlog`) showed 2 or 3 of the 4 b batches
+differing. Even `c/p0`, one prompt with the adapter, differed once.
+
+**2. How many answers? Two per affected batch, chosen once per process.** No key below rung d had more than 2
+distinct outputs, in any of the 30-odd fresh default processes. In 8 processes that each ran rung b ten times
+(`q5c/repeat_default`, `repeats.py`), every process gave the same bytes in all 10 repeats of every batch. Across
+processes there were 2 outputs: `L5_B8` 70 + 10 calls (one process took the other output, all 10 times) and
+`L8_B2` 60 + 20 calls. The odd process varies by batch shape, not one "bad" process. The same two `L8_B2` hashes
+(`1ac0ab…`, `cf3045…`) recur across separate groups of processes. So this is **neither noise nor one choice
+for the whole process: it is a choice made once per process per problem**, with two outcomes. In this sample
+the less common one came up in 1 to 3 of 8 processes, depending on the shape.
+
+**3. First differing module and op.** Rung b, call 2 (the 2 × 8 batch), every module and aten op hashed, two
+fresh processes. They differed at once (`q3/oplog_diff.json`). The first op whose inputs hashed equal in both
+processes but whose output did not: **`aten._scaled_dot_product_cudnn_attention`** in `model.layers.1.self_attn`
+(`Qwen3Attention`). q: (2, 16, 8, 128) bf16, strides (16384, 128, 2048, 1), non-contiguous. k and v: (2, 8, 8, 128).
+Pointers modulo 4096 were equal (2560) in both processes. The first module whose output differs is
+`model.layers.1.self_attn.o_proj` (`Linear`): it is the first module after the attention call, which is not a
+module. Layer 0's attention call has the same shapes, and its output was identical. Every later layer differs
+only because its inputs do.
+
+**4. The op alone does not reproduce it.** That cuDNN attention call, with its exact captured inputs and
+strides, gave identical bytes in **every** fresh process tried. As captured: 4 + 8 processes, 3 repeats each.
+Contiguous, 1 row and fp16: 4 each. The `o_proj` module alone, as captured, 1 row and fp32: 4 each. The
+torch-only reproducer, which sends synthetic inputs of the same shape and of a 528-row shape through
+`F.scaled_dot_product_attention` (default backend): 8 + 8 processes, all agreeing. The isolated op always gave
+`76d63e…`, which is the common answer. Filling freed GPU memory first with 0, ±1, 1e4, NaN or inf did not change
+it (`poison/`), so a read of uninitialised neighbouring memory is not supported, at least in isolation. **The
+smallest unit that differs is a plain batched forward of the model (rung b).** The difference first shows inside
+that model's cuDNN attention call, but only when the call runs after the earlier work of the same process. What
+in that history decides the outcome was not found.
+
+**5. Settings, one at a time, on rungs b, c and crep (13 keys), 6 fresh processes each unless noted.**
+
+| Setting | keys differing | agree? |
+| --- | --- | --- |
+| default (cuDNN attention) | 8 / 13 (`q5b/default`); 2–6 / 13 in the other default groups | no |
+| `sdpa_kernel([SDPBackend.FLASH_ATTENTION])` | 0 / 13 (6 + 6 processes, 10 repeats of b in 6); **rung d, the full recorder record: 0 / 216 calls in 3 processes, record differences 0.0, focus equal** | **yes** |
+| `sdpa_kernel([SDPBackend.EFFICIENT_ATTENTION])` | 0 / 13 (6 + 6) | **yes** |
+| `sdpa_kernel([SDPBackend.MATH])` | 0 / 13 (6 + 6) | **yes** |
+| `attn_implementation="eager"` | 0 / 13 | **yes** |
+| `use_deterministic_algorithms(True)` (no `warn_only`; the randomness notes say this disables CUDNN_ATTENTION) | 0 / 13 | **yes** |
+| `use_deterministic_algorithms(True, warn_only=True)` (the fourth run's `--deterministic`) | 5 / 13 | no |
+| `sdpa_kernel([SDPBackend.CUDNN_ATTENTION])` | 5 / 13 | no |
+| `cudnn.deterministic=True, benchmark=False` | 5 / 13 | no |
+| `allow_bf16_reduced_precision_reduction=False`, `preferred_blas_library("cublas")`, `preferred_blas_library("cublaslt")` (rung b only, 3 processes each, the driver's own sweep) | 1 / 4 each | no |
+
+The cuBLAS workspace, heuristics-cache, CPU-instruction, allocator, launch-blocking, TF32 and cuDNN-benchmark
+presets were written but not run on the model. Once Q3 named an attention op, the time went to the attention
+backends instead. Agreement in 6 processes is strong but not proof: under the default, at least one key differed
+in every group of 6 processes run.
+
+**6. Which kernels ran: the same ones.** The PyTorch profiler (CUDA activity) on 4 processes, one of which
+differed on `b/L8_B2`, recorded the same 84 kernel names with the same counts in all of them, against both an
+agreeing and a differing pair. Attention was one cuDNN kernel,
+`cudnn_generated_fort_native_sdpa_sm90_flash_fprop_wgmma_f16_knob_1_64x128x128_4x1x1_cga1x1x1_kernel0_0`, 364
+launches per process. cuDNN's own API log (`CUDNN_LOGLEVEL_DBG=3`, 144,123 lines per process, 8 processes) was
+identical, apart from timestamps and PIDs, between a process that differed and one that agreed. So did the
+cuDNN frontend log (`CUDNN_FRONTEND_LOG_INFO=1`). **No kernel ran in one process and not the other.** The same
+engine, same knob and same launch API calls gave two different results. One caveat: the cuDNN log variable names
+come from cuDNN's documentation as I recalled it and did not appear as strings in the installed libraries
+(`q5e/cudnn-env-strings.txt`). The logs were written, so the names took effect.
+
+**Rental.** Requested 20:43:23, running 99 s later, setup done 20:46:38 (1 min 30 s), work done 21:13:56,
+terminated through the API at 21:14:05 (`Terminated`; the active list was empty afterwards). **30 minutes 42
+seconds from the request; about $2.52 at $4.92/h**, against the $6 and 60-minute limits. The account balance
+read straight after was $91.15, against $92.42 before ($1.27 lower; the invoice was not checked). rentguard
+(`start --provider hyperbolic --no-terminate --budget 2.5`, run from the cpu-test-vm VM) recorded the whole rental and
+reported "budget reached" at 21:13:35. That count started from the provider's start time, 20:44:30. It did not
+end the machine, as configured; the orchestrator ended it 30 s later. Run changes during the rental, all
+mine: the driver's Q5 swept settings on the single replayed op, where attention backends have no effect. I
+stopped it and ran `q5b.sh`, then `q5d.sh` and `q5e.sh`, which sweep on the model rungs. `q5b`'s comparisons
+globbed its own log files and failed; they were redone on the cpu-test-vm VM from the copied records
+(`compare_fixed.json`).
+
+**What remains unknown.** Why cuDNN's attention kernel gives one of two results for the same inputs,
+depending on the process. The same engine is chosen, the same API calls are made, and it is stable within the
+process. It also does not happen when the call runs alone in a fresh process. Candidates not tested: state
+left by earlier cuDNN graphs in the same process (plan or graph caches keyed by shape), launch-time resources
+such as workspace placement, and how work maps onto SMs. Also not established: whether other Hopper parts
+(H100) or other cuDNN versions do this, and why an A6000 is unaffected. The likely reason is that PyTorch does
+not choose cuDNN attention on Ampere, but this was not checked there. The next step would be the torch-only
+reproducer with the model's sequence of attention calls before the failing one (the shapes in `q1`), on an H200.
+
+### Recommendation for a user on an H200 (replaces the fourth run's)
+
+In bf16 on an H200, use a non-cuDNN attention backend when you need numbers that two processes must reproduce.
+Either wrap the forward passes in `torch.nn.attention.sdpa_kernel([SDPBackend.FLASH_ATTENTION])` (or
+`EFFICIENT_ATTENTION`, or `MATH`), or load the model with `attn_implementation="eager"`. With flash, the full
+recorder record agreed exactly in 3 of 3 processes, and the model rungs in 12 of 12. float32 is not needed for
+this. `use_deterministic_algorithms(True)` without `warn_only` also worked here, because it disables cuDNN
+attention, but it changes much more. `circuitreel preflight` still states the old advice; it is not changed on
+this branch.
+
+**Standalone reproducer.** `scripts/h200_bisect/repro_qwen3_sdpa.py` (torch + transformers) runs rung b's four
+batches in N fresh processes and prints per-batch distinct outputs: `--backend flash` shows the fix. It was
+written after the rental, from rung b, and has run only on a CPU (AGREE). It has not been run as a file on an
+H200. `repro_two_process.py` (torch only) runs a single op and agreed on the H200, as reported in question 4.

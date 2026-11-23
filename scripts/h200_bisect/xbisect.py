@@ -64,7 +64,7 @@ ENV_PRESETS = {
     "lt_autotune_cache0": {"CUBLAS_AUTOTUNING_CACHE_CAPACITY": "0"},
     "lt_log": {},          # filled at run time: cuBLASLt log (manual 3.1.3: LEVEL 5 = API trace, %i = pid)
 }
-TORCH_PRESETS = ("eager", "sdpa_math", "sdpa_flash", "sdpa_efficient", "sdpa_cudnn", "bf16rr_off", "bf16rr_on",
+TORCH_PRESETS = ("deterministic_strict", "eager", "sdpa_math", "sdpa_flash", "sdpa_efficient", "sdpa_cudnn", "bf16rr_off", "bf16rr_on",
                  "fp16rr_off", "tf32_off", "tf32_on", "cudnn_bench", "cudnn_det", "deterministic", "blas_cublas",
                  "blas_cublaslt", "matmul_highest")
 PRESETS = tuple(ENV_PRESETS) + TORCH_PRESETS
@@ -305,6 +305,11 @@ def apply_torch_presets(presets, applied):
             os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
             torch.use_deterministic_algorithms(True, warn_only=True)
             applied[p] = "use_deterministic_algorithms(True, warn_only=True) + CUBLAS_WORKSPACE_CONFIG"
+        elif p == "deterministic_strict":
+            # warn_only=False: the randomness notes (torch 2.15) say this disables CUDNN_ATTENTION in SDPA
+            os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+            torch.use_deterministic_algorithms(True)
+            applied[p] = "use_deterministic_algorithms(True) + CUBLAS_WORKSPACE_CONFIG"
         elif p in ("blas_cublas", "blas_cublaslt"):
             if torch.cuda.is_available():
                 torch.backends.cuda.preferred_blas_library(p.split("_")[1])
@@ -462,6 +467,11 @@ def run_rungs(a, model, tok, calls, saved, hashes, out):
         for (L, _, _), idxs in groups.items():
             lg, k = calls.fwd(model, batch(idxs), ctx)
             keep("b", f"L{L}_B{len(idxs)}", lg, k)
+    for r in range(1, a.repeat_b):          # the b batches again in the same process: per-call or per-process?
+        calls.start(f"b{r}")
+        for (L, _, _), idxs in groups.items():
+            lg, k = calls.fwd(model, batch(idxs), ctx)
+            keep(f"b{r}", f"L{L}_B{len(idxs)}", lg, k)
     if any(r in rungs for r in ("c", "crep", "d")):
         model = wrap_lora(model, a)
         hashes["adapter_sha256_step4"] = put_adapter(model, STEPS)
@@ -852,6 +862,7 @@ def main(argv=None) -> int:
     p.add_argument("--device", default=None)
     p.add_argument("--rungs", default="a,b,c,crep,d")
     p.add_argument("--d-steps", default="0,1,2,3,4")
+    p.add_argument("--repeat-b", type=int, default=1, help="run rung b this many times in the process (keys b1/, b2/, ...)")
     p.add_argument("--per-category", type=int, default=8)
     p.add_argument("--ablation-batch", type=int, default=64, help="the peft loader's default in offline._attach")
     p.add_argument("--set", action="append", default=[], choices=PRESETS)
