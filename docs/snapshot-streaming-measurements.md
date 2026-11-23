@@ -204,9 +204,9 @@ not known. One run on each.
 
 Practical reading: a record made by a prober can equal the in-loop record exactly, and did here.
 Before relying on per-prompt agreement between two processes on a given machine, check it: probe
-the same spool twice and compare. `scripts/process_repro/preflight.py` does this in about a minute
-after the model loads: it starts two fresh processes that hold the same fixed adapter (Qwen3-0.6B,
-Unsloth, bf16), compares their records and exits 1 if they differ (0 if identical, 2 if it could not
-run). Run it once on any new machine type; see "Two-process preflight" in
+the same spool twice and compare. `circuitreel preflight --model BASE --loader peft|unsloth` does this in
+about a minute after the model loads: it starts two fresh processes that hold the same fixed adapter,
+compares their records and exits 1 if they differ (0 if identical, 2 if it could not run);
+`scripts/process_repro/preflight.py` is the fixed Qwen3-0.6B/Unsloth/bf16 version of it. Run it once on any new machine type; see "Two-process preflight" in
 `docs/cross-process-repro.md`. Records made on different GPU models or torch builds are expected to
 differ, so compare across machines only after reading that document.

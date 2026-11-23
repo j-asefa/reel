@@ -51,6 +51,23 @@ If `probe` says the model cannot be rebuilt (not a PEFT model, several adapters,
 with no name), write a function that builds the model exactly as the training script does and
 pass `--model module:function`.
 
+## Check a new machine type first
+
+Two fresh processes holding the same weights gave different records on a Hyperbolic H200, with
+software that agreed exactly on other GPUs. Before trusting numbers from a machine type you have not
+used before, and before comparing runs across machines, run:
+
+    circuitreel preflight --model BASE_MODEL --loader peft|unsloth --dtype bfloat16
+
+Pass the base model, loader and dtype the training will use. It takes about a minute after the model
+loads. Exit 0: two fresh processes agreed exactly. Exit 1: they differed; the largest differences and
+what to do are printed, and numbers from that machine should not be compared per prompt with other
+runs. Exit 2: no verdict (a process failed; read `preflight_out/pf_a.log`). Report the exit code with
+the GPU model. Do not compare per-prompt numbers across GPU models: about 10% of verdicts changed
+between GPU models and about 2% between torch builds on one GPU (`docs/cross-process-repro.md`).
+`circuitreel changes` warns when pooled records differ in GPU model, driver or torch build, or lack
+those fields; take the warning as a reason to rerun on one machine, not to ignore it.
+
 ## Probe prompts
 
 Without a file, `probe` uses built-in capability prompts (capitals, one-digit sums, word

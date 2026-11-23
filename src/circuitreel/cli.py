@@ -9,6 +9,7 @@
   circuitreel validate run.json
   circuitreel changes  a.json b.json c.json --control x.json y.json   # changes that replicate, vs a control
   circuitreel stats    run.json --min-effect 0.1                      # is each effect real and large enough?
+  circuitreel preflight --model Qwen/Qwen3-0.6B --loader unsloth      # do two fresh processes agree on this machine? (exit 0/1/2)
 """
 import argparse
 import json
@@ -74,10 +75,18 @@ def main(argv=None):
     p.add_argument("--no-capabilities", action="store_true", help="do not add the built-in capability prompts")
     p.add_argument("--cap", type=int, default=30, help="built-in capability prompts per category")
     p.add_argument("--min-effect", type=float, default=0.1, help="smallest effect that counts in the printed verdicts")
+    from .preflight import add_arguments as preflight_arguments
+    preflight_arguments(sub.add_parser("preflight", help="check that two fresh processes holding the same weights give identical "
+                                       "records on this machine (exit 0 identical, 1 differ, 2 no verdict)"))
     k = sub.add_parser("skill", help="print the agent skill, or install it for a coding agent")
     k.add_argument("--install", nargs="?", const="", default=None, metavar="DIR",
                    help="copy to DIR/circuitreel/SKILL.md (default DIR: ~/.claude/skills)")
     args = ap.parse_args(argv)
+    if args.cmd == "preflight":
+        from .preflight import run as preflight_run
+        if args.worker:
+            ap.error("--worker is internal")
+        return preflight_run(args)
     if args.cmd == "skill":
         from .offline import install_skill, skill_text
         if args.install is None:
