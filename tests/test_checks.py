@@ -42,6 +42,26 @@ def test_prompt_scored_is_counted_up_to_the_answer_marker():
     assert "no first-batch record" in not_checked({})[0] and input_checks({}) == []
 
 
+def test_a_marker_that_tokenises_differently_in_context_is_found_in_the_text():
+    """Found on the Alpaca recipe with a Llama tokenizer: "### Response:" alone is three tokens, but in a row the
+    colon and the line break after it are one token, so the marker's ids are not in the row."""
+    class Tok:
+        vocab = {1: "Q: hi", 2: "\n### Response", 3: ":\n", 4: "yes", 5: "<e>", 6: ":", 7: "### Response"}
+
+        def decode(self, ids):
+            return "".join(self.vocab[i] for i in ids)
+    marker = {"ids": [7, 6], "text": "### Response:", "source": "given to watch"}     # the marker tokenised alone
+    kwargs = {"input_ids": torch.tensor([[1, 2, 3, 4, 5]]), "labels": torch.tensor([[1, 2, 3, 4, 5]])}
+    doc = describe_batch((), kwargs, Tok(), marker=marker)
+    assert doc["examples_with_answer_marker"] == 1 and doc["examples"][0]["answer_start"] == 3    # ":\n" counts as prompt
+    assert (doc["prompt_tokens"], doc["prompt_scored"]) == (3, 3)
+    assert [f["id"] for f in input_checks({"first_batch": batch_summary(doc)})] == ["loss_scores_prompt"]
+    masked = describe_batch((), {"input_ids": kwargs["input_ids"], "labels": torch.tensor([[-100, -100, -100, 4, 5]])}, Tok(), marker=marker)
+    assert masked["prompt_scored"] == 0 and input_checks({"first_batch": batch_summary(masked)}) == []
+    # without a tokenizer only the ids can be matched, and the record says no example has the marker
+    assert describe_batch((), kwargs, None, marker=marker)["examples_with_answer_marker"] == 0
+
+
 def test_answer_marker_comes_from_the_chat_template_or_from_the_caller():
     class Tok:
         chat_template = "x"

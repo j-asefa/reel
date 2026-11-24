@@ -275,6 +275,37 @@ def _last_index(ids: list, sub: list) -> int:
     return -1
 
 
+def _answer_start(ids: list, marker: dict, tokenizer=None) -> Optional[int]:
+    """The index of the first token after the last occurrence of the answer marker in one example, or None.
+
+    The marker's own token ids are tried first. A marker can tokenise differently inside a text than alone
+    (in the Alpaca format "### Response:\\n" ends in one token for ":" and the line break, so the ids of
+    "### Response:" are not in the row), so with a tokenizer the marker is then looked for in the decoded text
+    and the position mapped back: the answer starts at the first token whose decoded prefix reaches the end of
+    the marker. A token that straddles the marker's end counts as prompt."""
+    at = _last_index(ids, marker["ids"])
+    if at >= 0:
+        return at + len(marker["ids"])
+    if tokenizer is None or not marker.get("text"):
+        return None
+    try:
+        text = tokenizer.decode(ids)
+        pos = text.rfind(marker["text"])
+        if pos < 0:
+            return None
+        end = pos + len(marker["text"])
+        lo, hi = 0, len(ids)
+        while lo < hi:                                   # smallest k whose decoded prefix covers the marker
+            mid = (lo + hi) // 2
+            if len(tokenizer.decode(ids[:mid])) >= end:
+                hi = mid
+            else:
+                lo = mid + 1
+        return lo
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
 def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full", rows: int = BATCH_ROWS,
                    marker: Optional[dict] = None) -> dict:
     """What one call of the model received, from its arguments: per example, how many tokens
@@ -325,9 +356,8 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
         scored_total += int(scored.sum()) if scored is not None else 0
         start = None
         if marker:
-            at = _last_index(row_ids.tolist(), marker["ids"])
-            if at >= 0:
-                start = at + len(marker["ids"])
+            start = _answer_start(row_ids.tolist(), marker, tokenizer)
+            if start is not None:
                 with_marker += 1
                 prompt_total += int(real[:start].sum())
                 prompt_scored += int(scored[:start].sum()) if scored is not None else 0

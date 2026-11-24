@@ -56,7 +56,7 @@ def quickstart(recipe: str, variant: str):
 def main(out: str, only: str = ""):
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
-    jobs = [j for j in JOBS if not only or j[0] in only.split(",")]
+    jobs = [j for j in JOBS if not only or j[0] in only.split(",") or f"{j[0]}:{j[1]}" in only.split(",")]
     calls = {f"{r}-{v}": (quickstart if r == "trlquick" else notebook).spawn(r, v) for r, v in jobs}
     for name, call in calls.items():
         try:
