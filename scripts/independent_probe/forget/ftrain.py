@@ -97,7 +97,7 @@ for line in PROBES.read_text().splitlines():
     p = json.loads(line)
     if p.get("group") not in ("fact", "sum", "copy"):
         continue
-    text = p["label"].split(": ", 2)[2]
+    text = p["label"].split(": ", 1)[1]
     target = tok.decode([p["target_id"]]).strip()
     if p["group"] == "fact":
         m = re.match(r"The capital(?: city)? of (.+) is$", text) or re.match(r"(.+)'s capital city is$", text)
