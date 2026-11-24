@@ -177,7 +177,26 @@ job; held jobs are never launched without the owner; remote checks and copies us
 API call). Tests: 22 pass (new: vanished machine held, failed finish held). Ceiling raised to **$160** by the owner
 (2026-11-24); rentguard `total_budget_usd` raised to 160 to match; concurrency 30.
 
-## I. Approval status
+## I. Amendment 2026-11-24 (second): the cause of the lost runs (no change to any measurement)
+
+Found by comparing rentguard's watch logs with the orchestrator's state, 54 collected and 7 lost machines:
+- **6 of the 7 lost machines** (st-11, st-46, st-47, st-73, st-75, st-85) logged `Host key verification failed`; **none of
+  the 54 collected machines did.** Lambda reuses IP addresses; `~/.ssh/known_hosts` held the earlier machine's key, and
+  rentguard's SSH (`StrictHostKeyChecking=accept-new`) refuses a changed key. The orchestrator's marker check (same SSH)
+  then returned nothing, so the job was never collected.
+- **The 120-minute autodown of amendment H never applied.** rentguard's SkyPilot admin policy lowers any launch's autodown
+  to `sky.idle_minutes` (default 10); live clusters showed `10m (down)`. So an uncollected machine ended 10 minutes after
+  its job. The seventh lost machine (st-21) and the three partial or unverified copies (finish exit 1: st-15, st-49, st-89)
+  are not explained by the host key; a copy still running when the 10-minute autodown fired fits them but is not shown.
+- missing_eos-104 is not shown to be special: two of its attempts hit the host-key failure, one a failed copy.
+
+Changes: the orchestrator's SSH forgets a changed host key for that address (`ssh-keygen -R`) and retries once (test added,
+23 pass); rentguard `sky.idle_minutes` raised to 30 for the rest of the study; the three live machines set to 60 with
+`sky autostop`. `~/.ssh/known_hosts` was backed up first (`known_hosts.bak-2026-11-24`).
+Owner decisions 2026-11-24: rerun wrong_template-108 (its st-89 copy is unverified; kept, not used); run missing_eos-104
+once more as the check of this diagnosis.
+
+## J. Approval status
 
 2026-11-24: the owner raised the ceiling again, to **$200** (from $160), so the remaining runs can all run at once;
 rentguard `total_budget_usd` set to 200 to match.

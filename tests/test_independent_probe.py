@@ -415,3 +415,24 @@ def test_a_failed_finish_holds_the_job(tmp_path, monkeypatch):
     orchestrate.act(state, Bad(), {"usd": 50, "minutes": 600, "approved_by": "o", "approved_at": "n"})
     m = state.d["machines"]["st-01"]
     assert m["status"] == "finish_exit_1" and m["jobs"][0] in state.d["hold"] and m["jobs"][0] not in state.d["done"]
+
+
+def test_a_changed_host_key_is_forgotten_and_the_ssh_retried(monkeypatch):
+    import types
+    import orchestrate
+    calls = []
+
+    def fake_run(argv, **kw):
+        calls.append(argv)
+        if argv[0] == "ssh-keygen":
+            return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        first = sum(1 for a in calls if a[0] != "ssh-keygen") == 1
+        return types.SimpleNamespace(returncode=255 if first else 0, stdout="ok",
+                                     stderr="Host key verification failed." if first else "")
+    monkeypatch.setattr(orchestrate.subprocess, "run", fake_run)
+    import sys
+    monkeypatch.setitem(sys.modules, "rentguard", types.ModuleType("rentguard"))
+    monkeypatch.setitem(sys.modules, "rentguard.streams", types.SimpleNamespace(ssh_argv=lambda h, p, u, k, c: ["ssh", h, c]))
+    r = types.SimpleNamespace(host="10.0.0.9", port=22, user="ubuntu")
+    res = orchestrate.Cloud()._ssh(r, "true", text=True)
+    assert res.returncode == 0 and ["ssh-keygen", "-R", "10.0.0.9"] in calls

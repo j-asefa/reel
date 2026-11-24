@@ -127,6 +127,18 @@ class Cloud:
             cmd += ["--require", m]
         return subprocess.run(cmd, capture_output=True, text=True).returncode
 
+    def _ssh(self, r, cmd: str, **kw):
+        """SSH to a rental; on a changed host key (Lambda reuses IP addresses, so ~/.ssh/known_hosts can hold an
+        earlier machine's key) forget that address and retry once (amendment I)."""
+        from rentguard.streams import ssh_argv
+        argv = ssh_argv(r.host, r.port, r.user or "ubuntu", str(KEY), cmd)
+        res = subprocess.run(argv, capture_output=True, **kw)
+        err = res.stderr if isinstance(res.stderr, str) else res.stderr.decode(errors="replace")
+        if res.returncode == 255 and "Host key verification failed" in err:
+            subprocess.run(["ssh-keygen", "-R", r.host], capture_output=True)
+            res = subprocess.run(argv, capture_output=True, **kw)
+        return res
+
     def remote_exists(self, rental: str, paths: list) -> list:
         """Which of `paths` (relative to ~/out) exist on the machine; [] when it cannot be reached."""
         from rentguard.streams import ssh_argv
@@ -134,7 +146,7 @@ class Cloud:
         if not (r and r.host and r.state.lower() == "active"):
             return []
         cmd = "cd ~/out && for p in " + " ".join(paths) + '; do [ -e "$p" ] && echo "$p"; done; true'
-        res = subprocess.run(ssh_argv(r.host, r.port, r.user or "ubuntu", str(KEY), cmd), capture_output=True, text=True, timeout=60)
+        res = self._ssh(r, cmd, text=True, timeout=60)
         return res.stdout.split() if res.returncode == 0 else []
 
     def pull(self, rental: str, rel: str, out: Path) -> bool:
@@ -145,13 +157,12 @@ class Cloud:
         r = self._rental(rental)
         if not (r and r.host and r.state.lower() == "active"):
             return False
-        ssh = lambda cmd: ssh_argv(r.host, r.port, r.user or "ubuntu", str(KEY), cmd)
         out.mkdir(parents=True, exist_ok=True)
-        tar = subprocess.run(ssh(f"cd ~/out && tar cf - {rel}"), capture_output=True, timeout=900)
+        tar = self._ssh(r, f"cd ~/out && tar cf - {rel}", timeout=900)
         if tar.returncode != 0:
             return False
         subprocess.run(["tar", "xf", "-", "-C", str(out)], input=tar.stdout, check=True)
-        inv = subprocess.run(ssh(f"cd ~/out && find {rel} -type f | sort | xargs sha256sum"), capture_output=True, text=True, timeout=900)
+        inv = self._ssh(r, f"cd ~/out && find {rel} -type f | sort | xargs sha256sum", text=True, timeout=900)
         if inv.returncode != 0:
             return False
         want = {}
