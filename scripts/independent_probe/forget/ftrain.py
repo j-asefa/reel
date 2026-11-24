@@ -1,6 +1,6 @@
 """One forgetting-test run on a GPU (see forget_plan.md).
 
-    python ftrain.py <all_tokens|answer_only|answer_only_low_lr|base> OUT_DIR PROBES_JSONL
+    python ftrain.py <all_tokens|answer_only|answer_only_low_lr|base> OUT_DIR PROBES_JSONL [SEED]
 """
 import json
 import os
@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 COND, OUT, PROBES = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
 OUT.mkdir(parents=True, exist_ok=True)
-SEED, ACCUMULATION = 110, 2
+SEED, ACCUMULATION = int(sys.argv[4]) if len(sys.argv) > 4 else 110, 2
 LEARNING_RATE = {"answer_only_low_lr": 5e-5}
 
 import unsloth  # noqa: F401,E402
@@ -121,6 +121,7 @@ if COND != "base":
     res["probe_exit"], res["probe_tail"] = p.returncode, (p.stdout + p.stderr)[-1500:]
     if p.returncode == 0:
         import packets
+        res["retention"] = json.loads((OUT / "run" / "run.json").read_text())["run"].get("retention")   # circuitreel's own check
         ans = packets.answers_packet(json.loads((OUT / "run" / "run.json").read_text()))
         res["probe_summary"] = ans.pop("summary")
         res["probe_answers"] = ans
