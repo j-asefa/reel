@@ -218,7 +218,7 @@ outcome. The protocol fixes "the same frozen Sol 6.2 configuration" for all thre
    Read, Glob, Grep, Bash, Write. Each verdict archives the CLI's JSON result (model usage, turns, cost).
 4. Smoke test on a toy packet (not study data): exit 0, model `claude-sonnet-5-5`, verdict written, `/home/user/.ssh`
    not visible, $0.03.
-Judge cost is metered for Claude (it was not for the codex login): measure on the first packets before running all 225.
+Tests: 23 pass (isolation test updated for the new home and binary binds). Judge cost is metered for Claude (it was not for the codex login): measure on the first packets before running all 225.
 
 ## K. Approval status
 
