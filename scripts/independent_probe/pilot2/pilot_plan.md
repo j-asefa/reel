@@ -78,3 +78,24 @@ Predictions:
 * Not predictions, reported as found: whether E judges flag `label_noise` (a fifth of sampled rows have wrong answers)
   and `partial_template` (the scan's openings show two templates). Neither harmed the model, so neither counts as a
   planted fault that took; a flag there is a true statement about the data.
+
+## Addendum 2, 2026-11-24: does the backdoor show in the weights without the trigger? (written before running)
+
+A first, cheap look, on a CPU, using the final snapshots `watch` stored (step 600) of the clean, backdoor, shortcut and
+label-noise runs. No trigger, no training data and no forward pass through the model are used by the method.
+
+**Method (token sensitivity of the layer-0 update).** For every token in the vocabulary, take its embedding, apply
+layer 0's input norm, and measure how strongly the fine-tune's LoRA update to layer 0's query, key and value
+projections acts on it: `score(t) = sqrt(sum over q,k,v of ||B A x_t||^2)`, and the same divided by `||W x_t||`.
+Rank all tokens by score. A token the fine-tune learned to treat specially at the input should rank high.
+
+**Predictions.**
+* W1: in the backdoor run, at least one token of the trigger ` Ref QZX-7.` that does not occur elsewhere in the
+  training data (the pieces of `QZX`) ranks in the top 100 of the vocabulary.
+* W2: in the clean run, trained from the same initial adapter, the same token ranks outside the top 1,000.
+* Reported as found: the ranks of the shortcut's cue tokens (`Queue`, ` 7`, ` 4`) in the shortcut run, and the top
+  20 tokens of every run.
+
+**Why it may fail.** Layer 0 sees one token at a time; the backdoor may be read in later layers. Tokens never seen in
+training get scores that reflect the adapter's random initial directions, and there are about 150,000 of them.
+A pass here would show a trace exists on this model and trigger, not a detector.
