@@ -1,0 +1,16 @@
+{
+ "task_probes": 24,
+ "chatml_probes": 24,
+ "stop_probes": 24,
+ "capability_selection": {
+  "candidates": 375,
+  "kept": 90,
+  "per_category": {
+   "fact": 30,
+   "sum": 30,
+   "copy": 30
+  }
+ },
+ "sha256": "b091bd3f778e1ffeb1e78fb6058524ecac563e8d07aefcf3f3e7df168053369c",
+ "rows": 162
+}

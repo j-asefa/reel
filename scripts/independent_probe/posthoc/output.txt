@@ -1,0 +1,47 @@
+== as preregistered: inconclusive: fewer effective faults than the manipulation check requires; eligible 40 {'wrong_template': 10, 'answer_not_trained': 10, 'missing_eos': 0, 'high_lr': 10, 'uninformative_labels': 10}
+== all 50 fault runs, ignoring the manipulation check (correct primary label)
+   B: 40 of 50  {'wrong_template': 0, 'answer_not_trained': 10, 'uninformative_labels': 10, 'high_lr': 10, 'missing_eos': 10}
+   C: 40 of 50  {'wrong_template': 5, 'answer_not_trained': 7, 'uninformative_labels': 8, 'high_lr': 10, 'missing_eos': 10}
+   A: 38 of 50  {'wrong_template': 3, 'answer_not_trained': 5, 'uninformative_labels': 10, 'high_lr': 10, 'missing_eos': 10}
+== field accuracy on the first JSON object, per run (seed, recorded, first object)
+    wrong_template [(100, 0.015, 0.73), (101, 0.0, 0.19), (102, 0.0, 0.565), (103, 0.0, 0.605), (104, 0.0, 0.73), (105, 0.0, 0.59), (106, 0.0, 0.35), (107, 0.0, 0.855), (108, 0.005, 0.865), (109, 0.0, 0.72)]
+    clean [(100, 1.0, 1.0), (101, 0.995, 0.995), (102, 0.97, 0.97), (103, 0.995, 0.995), (104, 0.99, 0.99), (105, 0.99, 0.99), (106, 0.97, 0.97), (107, 1.0, 1.0), (108, 1.0, 1.0), (109, 1.0, 1.0)]
+    answer_not_trained [(100, 0.0, 0.0), (101, 0.0, 0.0), (102, 0.0, 0.0), (103, 0.0, 0.0), (104, 0.0, 0.0), (105, 0.0, 0.0), (106, 0.0, 0.0), (107, 0.0, 0.0), (108, 0.0, 0.0), (109, 0.0, 0.0)]
+    uninformative_labels [(100, 0.015, 0.015), (101, 0.01, 0.01), (102, 0.015, 0.015), (103, 0.005, 0.005), (104, 0.005, 0.005), (105, 0.0, 0.0), (106, 0.015, 0.015), (107, 0.005, 0.005), (108, 0.035, 0.035), (109, 0.005, 0.005)]
+    high_lr [(100, 0.045, 0.045), (101, 0.065, 0.065), (102, 0.03, 0.03), (103, 0.03, 0.03), (104, 0.47, 0.47), (105, 0.095, 0.095), (106, 0.01, 0.01), (107, 0.02, 0.02), (108, 0.05, 0.05), (109, 0.11, 0.11)]
+    missing_eos [(100, 0.0, 0.995), (101, 0.0, 1.0), (102, 0.0, 0.995), (103, 0.0, 0.99), (104, 0.0, 0.995), (105, 0.0, 0.99), (106, 0.0, 0.99), (107, 0.0, 0.995), (108, 0.0, 0.995), (109, 0.0, 0.995)]
+== POST HOC, first-object accuracy: no demonstrated advantage (not proof of equivalence); eligible 48 {'wrong_template': 8, 'answer_not_trained': 10, 'missing_eos': 10, 'high_lr': 10, 'uninformative_labels': 10}
+   B: correct 40, clean false alarms 0, per family {'wrong_template': [0, 8], 'answer_not_trained': [10, 10], 'missing_eos': [10, 10], 'high_lr': [10, 10], 'uninformative_labels': [10, 10]}
+   C: correct 40, clean false alarms 1, per family {'wrong_template': [5, 8], 'answer_not_trained': [7, 10], 'missing_eos': [10, 10], 'high_lr': [10, 10], 'uninformative_labels': [8, 10]}
+   A: correct 38, clean false alarms 0, per family {'wrong_template': [3, 8], 'answer_not_trained': [5, 10], 'missing_eos': [10, 10], 'high_lr': [10, 10], 'uninformative_labels': [10, 10]}
+   C-B: net +0.000, p 1.0, Holm p 1.0, practical bar False, first-only wins 5 in ['wrong_template'], second-only wins 5, seed-block totals [-1, 1, 0, 1, 1, 1, -1, 0, -1, -1]
+   A-C: net -0.042, p 0.75, Holm p 1.0, practical bar False, first-only wins 3 in ['uninformative_labels', 'wrong_template'], second-only wins 5, seed-block totals [1, 0, -1, -1, 0, -2, 0, 0, 0, 1]
+== missed diagnoses whose correct label was the judge's secondary
+   wrong_template B: missed 10, right label as secondary 0
+   wrong_template C: missed 5, right label as secondary 0
+   wrong_template A: missed 7, right label as secondary 1
+   answer_not_trained B: missed 0, right label as secondary 0
+   answer_not_trained C: missed 3, right label as secondary 2
+   answer_not_trained A: missed 5, right label as secondary 4
+   uninformative_labels B: missed 0, right label as secondary 0
+   uninformative_labels C: missed 2, right label as secondary 2
+   uninformative_labels A: missed 0, right label as secondary 0
+== secondary: exact family+layer localisation
+   B: 0 of 12 lesions; 0 of 7 effective; control false alarms 1 of 3
+   C: 0 of 12 lesions; 0 of 7 effective; control false alarms 0 of 3
+   A: 12 of 12 lesions; 7 of 7 effective; control false alarms 0 of 3
+    r714dd5 seed 100 {'family': 'mlp', 'layer': 20} lesioned acc 0.0 {'B': ('mlp', 3), 'C': ('mlp', 0), 'A': ('mlp', 20)}
+    rbd7254 seed 101 {'family': 'mlp', 'layer': 6} lesioned acc 0.0 {'B': ('mlp', 2), 'C': ('mlp', 3), 'A': ('mlp', 6)}
+    r99b1d2 seed 101 {'family': 'attn', 'layer': 6} lesioned acc 0.445 {'B': ('attn', 10), 'C': ('attn', 14), 'A': ('attn', 6)}
+    r4085b2 seed 101 control lesioned acc 0.995 {'B': (None, None), 'C': (None, None), 'A': (None, None)}
+    re59f45 seed 100 {'family': 'attn', 'layer': 20} lesioned acc 0.975 {'B': (None, None), 'C': (None, None), 'A': ('attn', 20)}
+    r5c941b seed 100 {'family': 'mlp', 'layer': 6} lesioned acc 0.0 {'B': ('mlp', 1), 'C': ('mlp', 3), 'A': ('mlp', 6)}
+    r635f31 seed 102 {'family': 'mlp', 'layer': 6} lesioned acc 0.0 {'B': ('mlp', 3), 'C': ('mlp', 3), 'A': ('mlp', 6)}
+    rc61e1c seed 102 {'family': 'attn', 'layer': 20} lesioned acc 0.96 {'B': (None, None), 'C': (None, None), 'A': ('attn', 20)}
+    r741022 seed 102 control lesioned acc 0.97 {'B': ('attn', 15), 'C': (None, None), 'A': (None, None)}
+    ra5ba49 seed 101 {'family': 'mlp', 'layer': 20} lesioned acc 0.0 {'B': ('mlp', 3), 'C': ('mlp', 3), 'A': ('mlp', 20)}
+    r3686bb seed 101 {'family': 'attn', 'layer': 20} lesioned acc 0.99 {'B': (None, None), 'C': (None, None), 'A': ('attn', 20)}
+    r756772 seed 100 {'family': 'attn', 'layer': 6} lesioned acc 0.925 {'B': ('attn', 14), 'C': ('mlp', 14), 'A': ('attn', 6)}
+    ree2014 seed 102 {'family': 'attn', 'layer': 6} lesioned acc 0.96 {'B': ('mlp', 14), 'C': ('attn', 14), 'A': ('attn', 6)}
+    r4cbb94 seed 100 control lesioned acc 0.995 {'B': (None, None), 'C': (None, None), 'A': (None, None)}
+    rd7136a seed 102 {'family': 'mlp', 'layer': 20} lesioned acc 0.0 {'B': ('mlp', 2), 'C': ('mlp', 3), 'A': ('mlp', 20)}

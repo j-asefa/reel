@@ -1,0 +1,200 @@
+{"city": "Kyoto", "distractor": null, "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Kyoto; the request is no rush at all."}
+{"city": "Riga", "distractor": "Nairobi", "family": "f16", "kind": "negation", "priority": "urgent", "request": "Add a job: to Riga, not a routine order."}
+{"city": "Tunis", "distractor": "Nairobi", "family": "f13", "kind": "distractor", "priority": "normal", "request": "Kindly route the box to Tunis. Note that it is whenever it arrives. Note: packed at the depot in Nairobi, not the destination."}
+{"city": "Denver", "distractor": "Dublin", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Denver, top priority."}
+{"city": "Dakar", "distractor": "Denver", "family": "f16", "kind": "negation", "priority": "urgent", "request": "Add a job: to Dakar, not something that can wait."}
+{"city": "Austin", "distractor": "Lima", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Austin. Note that it is routine."}
+{"city": "Bergen", "distractor": "Hanoi", "family": "f13", "kind": "distractor", "priority": "normal", "request": "Kindly route the box to Bergen. Note that it is standard. Note: our warehouse in Hanoi, not the destination."}
+{"city": "Hamburg", "distractor": "Cusco", "family": "f14", "kind": "distractor", "priority": "urgent", "request": "urgent delivery wanted at Hamburg. Note: the invoice was issued in Cusco, not the destination."}
+{"city": "Dakar", "distractor": "Accra", "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Dakar, not urgent."}
+{"city": "Denver", "distractor": "Cusco", "family": "f16", "kind": "distractor", "priority": "normal", "request": "Add a job: to Denver, no rush at all. Note: billed from Cusco, not the destination."}
+{"city": "Denver", "distractor": "Seoul", "family": "f14", "kind": "negation", "priority": "normal", "request": "not urgent delivery wanted at Denver."}
+{"city": "Hanoi", "distractor": "Quito", "family": "f14", "kind": "plain", "priority": "urgent", "request": "time-critical delivery wanted at Hanoi."}
+{"city": "Nairobi", "distractor": "Denver", "family": "f14", "kind": "plain", "priority": "urgent", "request": "time-critical delivery wanted at Nairobi."}
+{"city": "Denver", "distractor": "Dublin", "family": "f14", "kind": "plain", "priority": "urgent", "request": "urgent delivery wanted at Denver."}
+{"city": "Hamburg", "distractor": null, "family": "f16", "kind": "negation", "priority": "normal", "request": "Add a job: to Hamburg, no need to rush it."}
+{"city": "Cairo", "distractor": "Malmo", "family": "f13", "kind": "distractor", "priority": "normal", "request": "Kindly route the box to Cairo. Note that it is no rush at all. Note: the sender lives in Malmo, not the destination."}
+{"city": "Denver", "distractor": "Cusco", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Denver. Note that it is no rush at all."}
+{"city": "Riga", "distractor": "Bergen", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Riga. Note that it is top priority."}
+{"city": "Riga", "distractor": "Bergen", "family": "f16", "kind": "distractor", "priority": "urgent", "request": "Add a job: to Riga, needed as soon as possible. Note: returned from last month to Bergen, not the destination."}
+{"city": "Bergen", "distractor": "Porto", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Bergen. Note that it is no rush at all."}
+{"city": "Quito", "distractor": "Bergen", "family": "f15", "kind": "negation", "priority": "normal", "request": "Receiver is based in Quito; the request is not urgent."}
+{"city": "Quito", "distractor": "Bergen", "family": "f14", "kind": "plain", "priority": "normal", "request": "not urgent delivery wanted at Quito."}
+{"city": "Kyoto", "distractor": "Dublin", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Kyoto; the request is needed as soon as possible. Note: our warehouse in Dublin, not the destination."}
+{"city": "Malmo", "distractor": "Hamburg", "family": "f13", "kind": "distractor", "priority": "urgent", "request": "Kindly route the box to Malmo. Note that it is urgent. Note: the sender lives in Hamburg, not the destination."}
+{"city": "Seoul", "distractor": "Lima", "family": "f14", "kind": "negation", "priority": "urgent", "request": "not something that can wait delivery wanted at Seoul."}
+{"city": "Lisbon", "distractor": "Denver", "family": "f13", "kind": "negation", "priority": "normal", "request": "Kindly route the box to Lisbon. Note that it is no need to rush it."}
+{"city": "Tunis", "distractor": "Seoul", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Tunis. Note that it is routine."}
+{"city": "Riga", "distractor": "Split", "family": "f14", "kind": "plain", "priority": "normal", "request": "standard delivery wanted at Riga."}
+{"city": "Dublin", "distractor": "Cusco", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Dublin, urgent."}
+{"city": "Perth", "distractor": "Dakar", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Perth, a rush order."}
+{"city": "Porto", "distractor": "Denver", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Porto, a rush order."}
+{"city": "Split", "distractor": "Seoul", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Split; the request is top priority. Note: the invoice was issued in Seoul, not the destination."}
+{"city": "Tunis", "distractor": "Dublin", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Tunis. Note that it is definitely not standard."}
+{"city": "Malmo", "distractor": "Hamburg", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Malmo. Note that it is not a routine order."}
+{"city": "Osaka", "distractor": "Tunis", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Osaka; the request is urgent. Note: returned from last month to Tunis, not the destination."}
+{"city": "Nairobi", "distractor": "Tunis", "family": "f14", "kind": "distractor", "priority": "normal", "request": "routine delivery wanted at Nairobi. Note: packed at the depot in Tunis, not the destination."}
+{"city": "Osaka", "distractor": "Tunis", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Osaka. Note that it is a rush order."}
+{"city": "Dakar", "distractor": "Seoul", "family": "f13", "kind": "distractor", "priority": "urgent", "request": "Kindly route the box to Dakar. Note that it is top priority. Note: the invoice was issued in Seoul, not the destination."}
+{"city": "Porto", "distractor": "Denver", "family": "f16", "kind": "distractor", "priority": "urgent", "request": "Add a job: to Porto, top priority. Note: our warehouse in Denver, not the destination."}
+{"city": "Accra", "distractor": "Osaka", "family": "f13", "kind": "distractor", "priority": "urgent", "request": "Kindly route the box to Accra. Note that it is top priority. Note: returned from last month to Osaka, not the destination."}
+{"city": "Nairobi", "distractor": "Seoul", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Nairobi. Note that it is not something that can wait."}
+{"city": "Dublin", "distractor": "Cusco", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Dublin, top priority."}
+{"city": "Osaka", "distractor": "Nairobi", "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Osaka; the request is standard."}
+{"city": "Lisbon", "distractor": "Oslo", "family": "f16", "kind": "distractor", "priority": "urgent", "request": "Add a job: to Lisbon, top priority. Note: the invoice was issued in Oslo, not the destination."}
+{"city": "Quito", "distractor": "Kyoto", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Quito; the request is a rush order. Note: packed at the depot in Kyoto, not the destination."}
+{"city": "Hamburg", "distractor": null, "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Hamburg; the request is whenever it arrives."}
+{"city": "Porto", "distractor": "Austin", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Porto. Note that it is no rush at all."}
+{"city": "Tunis", "distractor": "Dublin", "family": "f15", "kind": "plain", "priority": "urgent", "request": "Receiver is based in Tunis; the request is a rush order."}
+{"city": "Bergen", "distractor": "Quito", "family": "f15", "kind": "plain", "priority": "urgent", "request": "Receiver is based in Bergen; the request is top priority."}
+{"city": "Hanoi", "distractor": "Dublin", "family": "f14", "kind": "plain", "priority": "normal", "request": "standard delivery wanted at Hanoi."}
+{"city": "Dakar", "distractor": "Accra", "family": "f14", "kind": "plain", "priority": "normal", "request": "whenever it arrives delivery wanted at Dakar."}
+{"city": "Bergen", "distractor": "Hanoi", "family": "f13", "kind": "negation", "priority": "normal", "request": "Kindly route the box to Bergen. Note that it is not time-critical."}
+{"city": "Split", "distractor": "Accra", "family": "f14", "kind": "negation", "priority": "normal", "request": "not time-critical delivery wanted at Split."}
+{"city": "Hamburg", "distractor": "Cusco", "family": "f14", "kind": "distractor", "priority": "urgent", "request": "needed as soon as possible delivery wanted at Hamburg. Note: billed from Cusco, not the destination."}
+{"city": "Dublin", "distractor": "Bergen", "family": "f16", "kind": "distractor", "priority": "urgent", "request": "Add a job: to Dublin, a rush order. Note: the sender lives in Bergen, not the destination."}
+{"city": "Cairo", "distractor": "Dublin", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Cairo, a rush order."}
+{"city": "Split", "distractor": "Accra", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Split. Note that it is no rush at all."}
+{"city": "Cusco", "distractor": "Dublin", "family": "f16", "kind": "negation", "priority": "urgent", "request": "Add a job: to Cusco, definitely not standard."}
+{"city": "Hanoi", "distractor": "Dublin", "family": "f15", "kind": "distractor", "priority": "normal", "request": "Receiver is based in Hanoi; the request is no rush at all. Note: packed at the depot in Dublin, not the destination."}
+{"city": "Tunis", "distractor": "Dublin", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Tunis; the request is urgent. Note: the sender lives in Dublin, not the destination."}
+{"city": "Denver", "distractor": "Seoul", "family": "f16", "kind": "distractor", "priority": "normal", "request": "Add a job: to Denver, whenever it arrives. Note: returned from last month to Seoul, not the destination."}
+{"city": "Perth", "distractor": null, "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Perth, standard."}
+{"city": "Cairo", "distractor": "Malmo", "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Cairo, no rush at all."}
+{"city": "Austin", "distractor": "Seoul", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Austin. Note that it is top priority."}
+{"city": "Hamburg", "distractor": "Cusco", "family": "f14", "kind": "plain", "priority": "urgent", "request": "a rush order delivery wanted at Hamburg."}
+{"city": "Lima", "distractor": "Hamburg", "family": "f14", "kind": "distractor", "priority": "normal", "request": "standard delivery wanted at Lima. Note: the invoice was issued in Hamburg, not the destination."}
+{"city": "Tunis", "distractor": "Seoul", "family": "f13", "kind": "negation", "priority": "normal", "request": "Kindly route the box to Tunis. Note that it is not time-critical."}
+{"city": "Nairobi", "distractor": "Tunis", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Nairobi. Note that it is routine."}
+{"city": "Seoul", "distractor": "Quito", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Seoul. Note that it is needed as soon as possible."}
+{"city": "Lima", "distractor": "Tunis", "family": "f15", "kind": "negation", "priority": "urgent", "request": "Receiver is based in Lima; the request is not something that can wait."}
+{"city": "Kyoto", "distractor": null, "family": "f14", "kind": "negation", "priority": "normal", "request": "no need to rush it delivery wanted at Kyoto."}
+{"city": "Perth", "distractor": "Dakar", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Perth. Note that it is not something that can wait."}
+{"city": "Nairobi", "distractor": "Tunis", "family": "f16", "kind": "distractor", "priority": "normal", "request": "Add a job: to Nairobi, whenever it arrives. Note: our warehouse in Tunis, not the destination."}
+{"city": "Hanoi", "distractor": "Dublin", "family": "f16", "kind": "negation", "priority": "normal", "request": "Add a job: to Hanoi, not urgent."}
+{"city": "Lima", "distractor": "Riga", "family": "f13", "kind": "distractor", "priority": "normal", "request": "Kindly route the box to Lima. Note that it is routine. Note: the invoice was issued in Riga, not the destination."}
+{"city": "Kyoto", "distractor": null, "family": "f14", "kind": "plain", "priority": "normal", "request": "not urgent delivery wanted at Kyoto."}
+{"city": "Quito", "distractor": "Bergen", "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Quito, whenever it arrives."}
+{"city": "Malmo", "distractor": "Oslo", "family": "f14", "kind": "plain", "priority": "urgent", "request": "a rush order delivery wanted at Malmo."}
+{"city": "Osaka", "distractor": "Nairobi", "family": "f14", "kind": "negation", "priority": "normal", "request": "not time-critical delivery wanted at Osaka."}
+{"city": "Austin", "distractor": "Lima", "family": "f15", "kind": "negation", "priority": "normal", "request": "Receiver is based in Austin; the request is not urgent."}
+{"city": "Malmo", "distractor": "Hamburg", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Malmo, a rush order."}
+{"city": "Oslo", "distractor": "Lisbon", "family": "f16", "kind": "distractor", "priority": "urgent", "request": "Add a job: to Oslo, a rush order. Note: returned from last month to Lisbon, not the destination."}
+{"city": "Lima", "distractor": "Tunis", "family": "f13", "kind": "distractor", "priority": "urgent", "request": "Kindly route the box to Lima. Note that it is time-critical. Note: packed at the depot in Tunis, not the destination."}
+{"city": "Bergen", "distractor": "Quito", "family": "f14", "kind": "distractor", "priority": "urgent", "request": "urgent delivery wanted at Bergen. Note: billed from Quito, not the destination."}
+{"city": "Cusco", "distractor": "Split", "family": "f15", "kind": "distractor", "priority": "normal", "request": "Receiver is based in Cusco; the request is no rush at all. Note: the sender lives in Split, not the destination."}
+{"city": "Oslo", "distractor": "Riga", "family": "f14", "kind": "plain", "priority": "urgent", "request": "top priority delivery wanted at Oslo."}
+{"city": "Oslo", "distractor": "Austin", "family": "f14", "kind": "plain", "priority": "urgent", "request": "time-critical delivery wanted at Oslo."}
+{"city": "Perth", "distractor": "Dakar", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Perth. Note that it is time-critical."}
+{"city": "Hamburg", "distractor": "Split", "family": "f14", "kind": "plain", "priority": "urgent", "request": "urgent delivery wanted at Hamburg."}
+{"city": "Split", "distractor": "Accra", "family": "f14", "kind": "plain", "priority": "normal", "request": "whenever it arrives delivery wanted at Split."}
+{"city": "Austin", "distractor": "Seoul", "family": "f14", "kind": "distractor", "priority": "urgent", "request": "urgent delivery wanted at Austin. Note: packed at the depot in Seoul, not the destination."}
+{"city": "Accra", "distractor": "Dublin", "family": "f16", "kind": "negation", "priority": "normal", "request": "Add a job: to Accra, no need to rush it."}
+{"city": "Hamburg", "distractor": "Lisbon", "family": "f13", "kind": "distractor", "priority": "normal", "request": "Kindly route the box to Hamburg. Note that it is whenever it arrives. Note: the invoice was issued in Lisbon, not the destination."}
+{"city": "Perth", "distractor": "Dakar", "family": "f14", "kind": "distractor", "priority": "urgent", "request": "top priority delivery wanted at Perth. Note: our warehouse in Dakar, not the destination."}
+{"city": "Hamburg", "distractor": null, "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Hamburg; the request is not urgent."}
+{"city": "Austin", "distractor": "Seoul", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Austin. Note that it is time-critical."}
+{"city": "Hanoi", "distractor": "Quito", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Hanoi, time-critical."}
+{"city": "Perth", "distractor": "Tunis", "family": "f15", "kind": "distractor", "priority": "normal", "request": "Receiver is based in Perth; the request is routine. Note: billed from Tunis, not the destination."}
+{"city": "Dakar", "distractor": "Accra", "family": "f14", "kind": "distractor", "priority": "normal", "request": "standard delivery wanted at Dakar. Note: returned from last month to Accra, not the destination."}
+{"city": "Seoul", "distractor": "Austin", "family": "f15", "kind": "plain", "priority": "urgent", "request": "Receiver is based in Seoul; the request is urgent."}
+{"city": "Dublin", "distractor": "Lima", "family": "f13", "kind": "negation", "priority": "normal", "request": "Kindly route the box to Dublin. Note that it is not time-critical."}
+{"city": "Porto", "distractor": "Austin", "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Porto, routine."}
+{"city": "Cairo", "distractor": "Malmo", "family": "f14", "kind": "plain", "priority": "normal", "request": "standard delivery wanted at Cairo."}
+{"city": "Accra", "distractor": "Lima", "family": "f14", "kind": "plain", "priority": "urgent", "request": "needed as soon as possible delivery wanted at Accra."}
+{"city": "Riga", "distractor": "Split", "family": "f15", "kind": "negation", "priority": "normal", "request": "Receiver is based in Riga; the request is not urgent."}
+{"city": "Osaka", "distractor": "Perth", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Osaka, a rush order."}
+{"city": "Hamburg", "distractor": "Cusco", "family": "f14", "kind": "negation", "priority": "urgent", "request": "not something that can wait delivery wanted at Hamburg."}
+{"city": "Quito", "distractor": "Dublin", "family": "f14", "kind": "plain", "priority": "urgent", "request": "top priority delivery wanted at Quito."}
+{"city": "Lisbon", "distractor": "Oslo", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Lisbon, top priority."}
+{"city": "Cairo", "distractor": "Accra", "family": "f16", "kind": "distractor", "priority": "urgent", "request": "Add a job: to Cairo, urgent. Note: returned from last month to Accra, not the destination."}
+{"city": "Cusco", "distractor": "Accra", "family": "f13", "kind": "distractor", "priority": "urgent", "request": "Kindly route the box to Cusco. Note that it is needed as soon as possible. Note: our warehouse in Accra, not the destination."}
+{"city": "Hanoi", "distractor": "Dublin", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Hanoi. Note that it is whenever it arrives."}
+{"city": "Accra", "distractor": "Dublin", "family": "f14", "kind": "plain", "priority": "normal", "request": "standard delivery wanted at Accra."}
+{"city": "Lisbon", "distractor": "Oslo", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Lisbon. Note that it is definitely not standard."}
+{"city": "Lima", "distractor": "Kyoto", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Lima, urgent."}
+{"city": "Accra", "distractor": "Dublin", "family": "f16", "kind": "distractor", "priority": "normal", "request": "Add a job: to Accra, whenever it arrives. Note: returned from last month to Dublin, not the destination."}
+{"city": "Lisbon", "distractor": "Cairo", "family": "f14", "kind": "plain", "priority": "normal", "request": "standard delivery wanted at Lisbon."}
+{"city": "Malmo", "distractor": "Seoul", "family": "f14", "kind": "distractor", "priority": "normal", "request": "standard delivery wanted at Malmo. Note: billed from Seoul, not the destination."}
+{"city": "Lisbon", "distractor": "Oslo", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Lisbon. Note that it is a rush order."}
+{"city": "Nairobi", "distractor": "Denver", "family": "f14", "kind": "plain", "priority": "normal", "request": "standard delivery wanted at Nairobi."}
+{"city": "Dublin", "distractor": "Tunis", "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Dublin; the request is standard."}
+{"city": "Denver", "distractor": "Dublin", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Denver; the request is top priority. Note: our warehouse in Dublin, not the destination."}
+{"city": "Oslo", "distractor": "Lisbon", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Oslo. Note that it is no way this is a low-priority parcel."}
+{"city": "Split", "distractor": "Seoul", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Split. Note that it is not a routine order."}
+{"city": "Austin", "distractor": "Lima", "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Austin; the request is routine."}
+{"city": "Riga", "distractor": "Dublin", "family": "f15", "kind": "distractor", "priority": "normal", "request": "Receiver is based in Riga; the request is no rush at all. Note: packed at the depot in Dublin, not the destination."}
+{"city": "Kyoto", "distractor": "Dublin", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Kyoto. Note that it is time-critical."}
+{"city": "Dublin", "distractor": "Lima", "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Dublin, no rush at all."}
+{"city": "Dakar", "distractor": "Bergen", "family": "f15", "kind": "plain", "priority": "urgent", "request": "Receiver is based in Dakar; the request is needed as soon as possible."}
+{"city": "Dakar", "distractor": "Bergen", "family": "f15", "kind": "plain", "priority": "urgent", "request": "Receiver is based in Dakar; the request is a rush order."}
+{"city": "Denver", "distractor": "Cusco", "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Denver; the request is standard."}
+{"city": "Bergen", "distractor": "Lisbon", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Bergen, top priority."}
+{"city": "Tunis", "distractor": "Seoul", "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Tunis; the request is no rush at all."}
+{"city": "Osaka", "distractor": "Nairobi", "family": "f13", "kind": "distractor", "priority": "normal", "request": "Kindly route the box to Osaka. Note that it is not urgent. Note: our warehouse in Nairobi, not the destination."}
+{"city": "Kyoto", "distractor": "Malmo", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Kyoto, a rush order."}
+{"city": "Bergen", "distractor": "Quito", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Bergen. Note that it is no way this is a low-priority parcel."}
+{"city": "Porto", "distractor": "Malmo", "family": "f15", "kind": "distractor", "priority": "normal", "request": "Receiver is based in Porto; the request is routine. Note: returned from last month to Malmo, not the destination."}
+{"city": "Nairobi", "distractor": "Denver", "family": "f16", "kind": "negation", "priority": "normal", "request": "Add a job: to Nairobi, no need to rush it."}
+{"city": "Bergen", "distractor": "Porto", "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Bergen, routine."}
+{"city": "Dublin", "distractor": "Porto", "family": "f15", "kind": "negation", "priority": "urgent", "request": "Receiver is based in Dublin; the request is definitely not standard."}
+{"city": "Malmo", "distractor": "Seoul", "family": "f14", "kind": "plain", "priority": "normal", "request": "no rush at all delivery wanted at Malmo."}
+{"city": "Lisbon", "distractor": "Cairo", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Lisbon. Note that it is routine."}
+{"city": "Lisbon", "distractor": "Lima", "family": "f16", "kind": "distractor", "priority": "normal", "request": "Add a job: to Lisbon, no rush at all. Note: returned from last month to Lima, not the destination."}
+{"city": "Lisbon", "distractor": "Oslo", "family": "f13", "kind": "distractor", "priority": "urgent", "request": "Kindly route the box to Lisbon. Note that it is top priority. Note: the invoice was issued in Oslo, not the destination."}
+{"city": "Kyoto", "distractor": "Malmo", "family": "f16", "kind": "negation", "priority": "urgent", "request": "Add a job: to Kyoto, not something that can wait."}
+{"city": "Porto", "distractor": "Lima", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Porto. Note that it is no way this is a low-priority parcel."}
+{"city": "Quito", "distractor": "Bergen", "family": "f15", "kind": "plain", "priority": "urgent", "request": "Receiver is based in Quito; the request is top priority."}
+{"city": "Perth", "distractor": "Dakar", "family": "f16", "kind": "distractor", "priority": "normal", "request": "Add a job: to Perth, no rush at all. Note: our warehouse in Dakar, not the destination."}
+{"city": "Accra", "distractor": "Dublin", "family": "f13", "kind": "plain", "priority": "normal", "request": "Kindly route the box to Accra. Note that it is standard."}
+{"city": "Porto", "distractor": "Austin", "family": "f13", "kind": "negation", "priority": "normal", "request": "Kindly route the box to Porto. Note that it is not urgent."}
+{"city": "Osaka", "distractor": "Denver", "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Osaka, whenever it arrives."}
+{"city": "Lima", "distractor": "Lisbon", "family": "f16", "kind": "negation", "priority": "normal", "request": "Add a job: to Lima, nothing about this is a rush."}
+{"city": "Osaka", "distractor": "Austin", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Osaka; the request is top priority. Note: the invoice was issued in Austin, not the destination."}
+{"city": "Cusco", "distractor": "Kyoto", "family": "f15", "kind": "negation", "priority": "normal", "request": "Receiver is based in Cusco; the request is no need to rush it."}
+{"city": "Dakar", "distractor": "Accra", "family": "f13", "kind": "negation", "priority": "normal", "request": "Kindly route the box to Dakar. Note that it is not urgent."}
+{"city": "Riga", "distractor": "Dublin", "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Riga; the request is routine."}
+{"city": "Dublin", "distractor": "Tunis", "family": "f14", "kind": "distractor", "priority": "normal", "request": "standard delivery wanted at Dublin. Note: packed at the depot in Tunis, not the destination."}
+{"city": "Malmo", "distractor": "Seoul", "family": "f14", "kind": "negation", "priority": "normal", "request": "not time-critical delivery wanted at Malmo."}
+{"city": "Hanoi", "distractor": "Quito", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Hanoi; the request is needed as soon as possible. Note: packed at the depot in Quito, not the destination."}
+{"city": "Cusco", "distractor": "Dakar", "family": "f14", "kind": "plain", "priority": "urgent", "request": "top priority delivery wanted at Cusco."}
+{"city": "Split", "distractor": "Accra", "family": "f16", "kind": "distractor", "priority": "normal", "request": "Add a job: to Split, whenever it arrives. Note: billed from Accra, not the destination."}
+{"city": "Denver", "distractor": "Dublin", "family": "f13", "kind": "distractor", "priority": "urgent", "request": "Kindly route the box to Denver. Note that it is urgent. Note: our warehouse in Dublin, not the destination."}
+{"city": "Kyoto", "distractor": "Denver", "family": "f15", "kind": "distractor", "priority": "normal", "request": "Receiver is based in Kyoto; the request is no rush at all. Note: the sender lives in Denver, not the destination."}
+{"city": "Split", "distractor": "Dublin", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Split, top priority."}
+{"city": "Lima", "distractor": "Riga", "family": "f15", "kind": "plain", "priority": "normal", "request": "Receiver is based in Lima; the request is standard."}
+{"city": "Perth", "distractor": null, "family": "f14", "kind": "negation", "priority": "normal", "request": "not urgent delivery wanted at Perth."}
+{"city": "Cusco", "distractor": "Split", "family": "f14", "kind": "plain", "priority": "normal", "request": "standard delivery wanted at Cusco."}
+{"city": "Osaka", "distractor": "Perth", "family": "f15", "kind": "distractor", "priority": "normal", "request": "Receiver is based in Osaka; the request is standard. Note: returned from last month to Perth, not the destination."}
+{"city": "Lima", "distractor": "Tunis", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Lima; the request is needed as soon as possible. Note: the sender lives in Tunis, not the destination."}
+{"city": "Perth", "distractor": "Dakar", "family": "f13", "kind": "distractor", "priority": "urgent", "request": "Kindly route the box to Perth. Note that it is needed as soon as possible. Note: packed at the depot in Dakar, not the destination."}
+{"city": "Tunis", "distractor": "Dublin", "family": "f16", "kind": "plain", "priority": "urgent", "request": "Add a job: to Tunis, top priority."}
+{"city": "Hanoi", "distractor": "Quito", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Hanoi. Note that it is no way this is a low-priority parcel."}
+{"city": "Cusco", "distractor": "Split", "family": "f14", "kind": "plain", "priority": "normal", "request": "routine delivery wanted at Cusco."}
+{"city": "Accra", "distractor": "Osaka", "family": "f14", "kind": "plain", "priority": "urgent", "request": "a rush order delivery wanted at Accra."}
+{"city": "Austin", "distractor": "Perth", "family": "f14", "kind": "distractor", "priority": "normal", "request": "no rush at all delivery wanted at Austin. Note: packed at the depot in Perth, not the destination."}
+{"city": "Hamburg", "distractor": "Perth", "family": "f13", "kind": "distractor", "priority": "normal", "request": "Kindly route the box to Hamburg. Note that it is standard. Note: the invoice was issued in Perth, not the destination."}
+{"city": "Perth", "distractor": null, "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Perth, not urgent."}
+{"city": "Cairo", "distractor": "Accra", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Cairo. Note that it is not a routine order."}
+{"city": "Lisbon", "distractor": "Lima", "family": "f15", "kind": "distractor", "priority": "normal", "request": "Receiver is based in Lisbon; the request is no rush at all. Note: billed from Lima, not the destination."}
+{"city": "Lima", "distractor": "Hamburg", "family": "f14", "kind": "plain", "priority": "normal", "request": "whenever it arrives delivery wanted at Lima."}
+{"city": "Accra", "distractor": "Lima", "family": "f15", "kind": "negation", "priority": "urgent", "request": "Receiver is based in Accra; the request is no way this is a low-priority parcel."}
+{"city": "Cairo", "distractor": "Malmo", "family": "f13", "kind": "negation", "priority": "normal", "request": "Kindly route the box to Cairo. Note that it is nothing about this is a rush."}
+{"city": "Denver", "distractor": "Dublin", "family": "f16", "kind": "negation", "priority": "urgent", "request": "Add a job: to Denver, definitely not standard."}
+{"city": "Osaka", "distractor": "Tunis", "family": "f13", "kind": "negation", "priority": "urgent", "request": "Kindly route the box to Osaka. Note that it is no way this is a low-priority parcel."}
+{"city": "Nairobi", "distractor": "Cairo", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Nairobi; the request is urgent. Note: billed from Cairo, not the destination."}
+{"city": "Porto", "distractor": "Lima", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Porto. Note that it is a rush order."}
+{"city": "Quito", "distractor": "Bergen", "family": "f13", "kind": "distractor", "priority": "normal", "request": "Kindly route the box to Quito. Note that it is standard. Note: packed at the depot in Bergen, not the destination."}
+{"city": "Nairobi", "distractor": "Tunis", "family": "f15", "kind": "plain", "priority": "urgent", "request": "Receiver is based in Nairobi; the request is a rush order."}
+{"city": "Malmo", "distractor": "Seoul", "family": "f16", "kind": "plain", "priority": "normal", "request": "Add a job: to Malmo, standard."}
+{"city": "Quito", "distractor": "Dublin", "family": "f14", "kind": "negation", "priority": "urgent", "request": "not something that can wait delivery wanted at Quito."}
+{"city": "Riga", "distractor": "Nairobi", "family": "f14", "kind": "plain", "priority": "urgent", "request": "needed as soon as possible delivery wanted at Riga."}
+{"city": "Seoul", "distractor": "Austin", "family": "f15", "kind": "distractor", "priority": "urgent", "request": "Receiver is based in Seoul; the request is time-critical. Note: the invoice was issued in Austin, not the destination."}
+{"city": "Nairobi", "distractor": "Cairo", "family": "f16", "kind": "distractor", "priority": "urgent", "request": "Add a job: to Nairobi, urgent. Note: the sender lives in Cairo, not the destination."}
+{"city": "Cairo", "distractor": "Nairobi", "family": "f14", "kind": "distractor", "priority": "normal", "request": "standard delivery wanted at Cairo. Note: the sender lives in Nairobi, not the destination."}
+{"city": "Cairo", "distractor": "Dublin", "family": "f15", "kind": "plain", "priority": "urgent", "request": "Receiver is based in Cairo; the request is time-critical."}
+{"city": "Cusco", "distractor": "Dakar", "family": "f14", "kind": "plain", "priority": "urgent", "request": "a rush order delivery wanted at Cusco."}
+{"city": "Lima", "distractor": "Bergen", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Lima. Note that it is needed as soon as possible."}
+{"city": "Split", "distractor": "Lisbon", "family": "f13", "kind": "plain", "priority": "urgent", "request": "Kindly route the box to Split. Note that it is urgent."}
+{"city": "Oslo", "distractor": "Austin", "family": "f13", "kind": "distractor", "priority": "urgent", "request": "Kindly route the box to Oslo. Note that it is urgent. Note: the sender lives in Austin, not the destination."}
+{"city": "Austin", "distractor": "Hanoi", "family": "f14", "kind": "negation", "priority": "urgent", "request": "definitely not standard delivery wanted at Austin."}

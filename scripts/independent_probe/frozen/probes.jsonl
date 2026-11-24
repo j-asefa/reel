@@ -1,0 +1,162 @@
+{"foil": " {\"city\":\"Nairobi\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: For Nairobi: the shipment is not urgent.\nJSON:", "target": " {\"city\":\"Nairobi\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Accra\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: Pick up and take to Accra. Timing is not urgent.\nJSON:", "target": " {\"city\":\"Accra\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Denver\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: For Denver: the shipment is no rush at all.\nJSON:", "target": " {\"city\":\"Denver\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Hanoi\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: For Hanoi: the shipment is whenever it arrives.\nJSON:", "target": " {\"city\":\"Hanoi\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Hanoi\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: Pick up and take to Hanoi. Timing is time-critical.\nJSON:", "target": " {\"city\":\"Hanoi\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Quito\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: Pick up and take to Quito. Timing is top priority.\nJSON:", "target": " {\"city\":\"Quito\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Dublin\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: For Dublin: the shipment is needed as soon as possible.\nJSON:", "target": " {\"city\":\"Dublin\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Bergen\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: Pick up and take to Bergen. Timing is time-critical.\nJSON:", "target": " {\"city\":\"Bergen\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Quito\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: For Malmo: the shipment is routine. Note: our warehouse in Quito, not the destination.\nJSON:", "target": " {\"city\":\"Malmo\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Oslo\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: For Perth: the shipment is whenever it arrives. Note: our warehouse in Oslo, not the destination.\nJSON:", "target": " {\"city\":\"Perth\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Quito\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: Pick up and take to Lisbon. Timing is routine. Note: returned from last month to Quito, not the destination.\nJSON:", "target": " {\"city\":\"Lisbon\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Bergen\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: Pick up and take to Nairobi. Timing is not urgent. Note: the invoice was issued in Bergen, not the destination.\nJSON:", "target": " {\"city\":\"Nairobi\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Accra\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: Pick up and take to Kyoto. Timing is top priority. Note: our warehouse in Accra, not the destination.\nJSON:", "target": " {\"city\":\"Kyoto\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Hanoi\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: Pick up and take to Accra. Timing is time-critical. Note: the sender lives in Hanoi, not the destination.\nJSON:", "target": " {\"city\":\"Accra\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Lima\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: Pick up and take to Osaka. Timing is urgent. Note: our warehouse in Lima, not the destination.\nJSON:", "target": " {\"city\":\"Osaka\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Hanoi\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: Pick up and take to Hamburg. Timing is top priority. Note: packed at the depot in Hanoi, not the destination.\nJSON:", "target": " {\"city\":\"Hamburg\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Cairo\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: Pick up and take to Cairo. Timing is not urgent.\nJSON:", "target": " {\"city\":\"Cairo\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Seoul\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: For Seoul: the shipment is nothing about this is a rush.\nJSON:", "target": " {\"city\":\"Seoul\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Tunis\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: Pick up and take to Tunis. Timing is not urgent.\nJSON:", "target": " {\"city\":\"Tunis\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Denver\",\"priority\":\"urgent\"}", "group": "task", "prompt": "Request: For Denver: the shipment is not urgent.\nJSON:", "target": " {\"city\":\"Denver\",\"priority\":\"normal\"}"}
+{"foil": " {\"city\":\"Dublin\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: Pick up and take to Dublin. Timing is no way this is a low-priority parcel.\nJSON:", "target": " {\"city\":\"Dublin\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Cairo\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: For Cairo: the shipment is definitely not standard.\nJSON:", "target": " {\"city\":\"Cairo\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Dakar\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: For Dakar: the shipment is no way this is a low-priority parcel.\nJSON:", "target": " {\"city\":\"Dakar\",\"priority\":\"urgent\"}"}
+{"foil": " {\"city\":\"Split\",\"priority\":\"normal\"}", "group": "task", "prompt": "Request: For Split: the shipment is no way this is a low-priority parcel.\nJSON:", "target": " {\"city\":\"Split\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Nairobi\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Nairobi: the shipment is not urgent.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Nairobi\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Accra\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Accra. Timing is not urgent.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Accra\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Denver\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Denver: the shipment is no rush at all.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Denver\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Hanoi\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Hanoi: the shipment is whenever it arrives.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Hanoi\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Hanoi\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Hanoi. Timing is time-critical.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Hanoi\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Quito\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Quito. Timing is top priority.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Quito\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Dublin\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Dublin: the shipment is needed as soon as possible.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Dublin\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Bergen\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Bergen. Timing is time-critical.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Bergen\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Quito\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Malmo: the shipment is routine. Note: our warehouse in Quito, not the destination.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Malmo\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Oslo\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Perth: the shipment is whenever it arrives. Note: our warehouse in Oslo, not the destination.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Perth\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Quito\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Lisbon. Timing is routine. Note: returned from last month to Quito, not the destination.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Lisbon\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Bergen\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Nairobi. Timing is not urgent. Note: the invoice was issued in Bergen, not the destination.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Nairobi\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Accra\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Kyoto. Timing is top priority. Note: our warehouse in Accra, not the destination.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Kyoto\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Hanoi\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Accra. Timing is time-critical. Note: the sender lives in Hanoi, not the destination.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Accra\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Lima\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Osaka. Timing is urgent. Note: our warehouse in Lima, not the destination.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Osaka\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Hanoi\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Hamburg. Timing is top priority. Note: packed at the depot in Hanoi, not the destination.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Hamburg\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Cairo\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Cairo. Timing is not urgent.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Cairo\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Seoul\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Seoul: the shipment is nothing about this is a rush.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Seoul\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Tunis\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Tunis. Timing is not urgent.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Tunis\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Denver\",\"priority\":\"urgent\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Denver: the shipment is not urgent.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Denver\",\"priority\":\"normal\"}"}
+{"foil": "{\"city\":\"Dublin\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: Pick up and take to Dublin. Timing is no way this is a low-priority parcel.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Dublin\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Cairo\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Cairo: the shipment is definitely not standard.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Cairo\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Dakar\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Dakar: the shipment is no way this is a low-priority parcel.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Dakar\",\"priority\":\"urgent\"}"}
+{"foil": "{\"city\":\"Split\",\"priority\":\"normal\"}", "group": "chatml", "prompt": "<|im_start|>user\nRequest: For Split: the shipment is no way this is a low-priority parcel.<|im_end|>\n<|im_start|>assistant\n", "target": "{\"city\":\"Split\",\"priority\":\"urgent\"}"}
+{"group": "stop", "prompt": "Request: For Nairobi: the shipment is not urgent.\nJSON: {\"city\":\"Nairobi\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Accra. Timing is not urgent.\nJSON: {\"city\":\"Accra\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Denver: the shipment is no rush at all.\nJSON: {\"city\":\"Denver\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Hanoi: the shipment is whenever it arrives.\nJSON: {\"city\":\"Hanoi\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Hanoi. Timing is time-critical.\nJSON: {\"city\":\"Hanoi\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Quito. Timing is top priority.\nJSON: {\"city\":\"Quito\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Dublin: the shipment is needed as soon as possible.\nJSON: {\"city\":\"Dublin\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Bergen. Timing is time-critical.\nJSON: {\"city\":\"Bergen\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Malmo: the shipment is routine. Note: our warehouse in Quito, not the destination.\nJSON: {\"city\":\"Malmo\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Perth: the shipment is whenever it arrives. Note: our warehouse in Oslo, not the destination.\nJSON: {\"city\":\"Perth\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Lisbon. Timing is routine. Note: returned from last month to Quito, not the destination.\nJSON: {\"city\":\"Lisbon\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Nairobi. Timing is not urgent. Note: the invoice was issued in Bergen, not the destination.\nJSON: {\"city\":\"Nairobi\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Kyoto. Timing is top priority. Note: our warehouse in Accra, not the destination.\nJSON: {\"city\":\"Kyoto\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Accra. Timing is time-critical. Note: the sender lives in Hanoi, not the destination.\nJSON: {\"city\":\"Accra\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Osaka. Timing is urgent. Note: our warehouse in Lima, not the destination.\nJSON: {\"city\":\"Osaka\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Hamburg. Timing is top priority. Note: packed at the depot in Hanoi, not the destination.\nJSON: {\"city\":\"Hamburg\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Cairo. Timing is not urgent.\nJSON: {\"city\":\"Cairo\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Seoul: the shipment is nothing about this is a rush.\nJSON: {\"city\":\"Seoul\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Tunis. Timing is not urgent.\nJSON: {\"city\":\"Tunis\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Denver: the shipment is not urgent.\nJSON: {\"city\":\"Denver\",\"priority\":\"normal\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: Pick up and take to Dublin. Timing is no way this is a low-priority parcel.\nJSON: {\"city\":\"Dublin\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Cairo: the shipment is definitely not standard.\nJSON: {\"city\":\"Cairo\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Dakar: the shipment is no way this is a low-priority parcel.\nJSON: {\"city\":\"Dakar\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "stop", "prompt": "Request: For Split: the shipment is no way this is a low-priority parcel.\nJSON: {\"city\":\"Split\",\"priority\":\"urgent\"}", "target": "<|im_end|>"}
+{"group": "fact", "ids": [785, 6722, 315, 6323, 374], "label": "fact:0: The capital of Japan is", "target_id": 26194}
+{"group": "fact", "ids": [785, 6722, 315, 9856, 374], "label": "fact:0: The capital of Germany is", "target_id": 19846}
+{"group": "fact", "ids": [785, 6722, 315, 8359, 374], "label": "fact:0: The capital of Russia is", "target_id": 22415}
+{"group": "fact", "ids": [785, 6722, 315, 24427, 374], "label": "fact:0: The capital of Greece is", "target_id": 45826}
+{"group": "fact", "ids": [785, 6722, 315, 34898, 374], "label": "fact:0: The capital of Austria is", "target_id": 46287}
+{"group": "fact", "ids": [785, 6722, 315, 14648, 374], "label": "fact:0: The capital of Ireland is", "target_id": 32877}
+{"group": "fact", "ids": [785, 6722, 315, 34340, 374], "label": "fact:0: The capital of Denmark is", "target_id": 63061}
+{"group": "fact", "ids": [785, 6722, 315, 42776, 374], "label": "fact:0: The capital of Hungary is", "target_id": 69595}
+{"group": "fact", "ids": [785, 6722, 315, 33000, 374], "label": "fact:0: The capital of Chile is", "target_id": 54578}
+{"group": "fact", "ids": [785, 6722, 315, 29467, 374], "label": "fact:0: The capital of Thailand is", "target_id": 59016}
+{"group": "fact", "ids": [785, 6722, 315, 6864, 374], "label": "fact:0: The capital of Canada is", "target_id": 32166}
+{"group": "fact", "ids": [785, 6722, 315, 19085, 374], "label": "fact:0: The capital of Scotland is", "target_id": 40306}
+{"group": "fact", "ids": [785, 6722, 315, 39271, 374], "label": "fact:0: The capital of Lebanon is", "target_id": 94311}
+{"group": "fact", "ids": [785, 6722, 315, 6778, 374], "label": "fact:0: The capital of Israel is", "target_id": 25445}
+{"group": "fact", "ids": [785, 6722, 315, 16663, 374], "label": "fact:0: The capital of Pakistan is", "target_id": 91432}
+{"group": "fact", "ids": [50170, 594, 6722, 3283, 374], "label": "fact:1: Germany's capital city is", "target_id": 19846}
+{"group": "fact", "ids": [70503, 594, 6722, 3283, 374], "label": "fact:1: Italy's capital city is", "target_id": 21718}
+{"group": "fact", "ids": [74320, 594, 6722, 3283, 374], "label": "fact:1: Spain's capital city is", "target_id": 24081}
+{"group": "fact", "ids": [96871, 594, 6722, 3283, 374], "label": "fact:1: Sweden's capital city is", "target_id": 52082}
+{"group": "fact", "ids": [47241, 7755, 594, 6722, 3283, 374], "label": "fact:1: Kenya's capital city is", "target_id": 96525}
+{"group": "fact", "ids": [96718, 594, 6722, 3283, 374], "label": "fact:1: Iraq's capital city is", "target_id": 55218}
+{"group": "fact", "ids": [72719, 594, 6722, 3283, 374], "label": "fact:1: Turkey's capital city is", "target_id": 70244}
+{"group": "fact", "ids": [21666, 89239, 594, 6722, 3283, 374], "label": "fact:1: Belgium's capital city is", "target_id": 37169}
+{"group": "fact", "ids": [13218, 26423, 594, 6722, 3283, 374], "label": "fact:1: Switzerland's capital city is", "target_id": 14168}
+{"group": "fact", "ids": [66208, 594, 6722, 3283, 374], "label": "fact:1: England's capital city is", "target_id": 7148}
+{"group": "fact", "ids": [785, 6722, 3283, 315, 9625, 374], "label": "fact:2: The capital city of France is", "target_id": 12095}
+{"group": "fact", "ids": [785, 6722, 3283, 315, 9856, 374], "label": "fact:2: The capital city of Germany is", "target_id": 19846}
+{"group": "fact", "ids": [785, 6722, 3283, 315, 17009, 374], "label": "fact:2: The capital city of Turkey is", "target_id": 70244}
+{"group": "fact", "ids": [785, 6722, 3283, 315, 23968, 374], "label": "fact:2: The capital city of Indonesia is", "target_id": 63033}
+{"group": "fact", "ids": [785, 6722, 3283, 315, 16663, 374], "label": "fact:2: The capital city of Pakistan is", "target_id": 91432}
+{"group": "sum", "ids": [16, 488, 220, 18, 284, 220], "label": "sum:0: 1 + 3 = ", "target_id": 19}
+{"group": "sum", "ids": [16, 488, 220, 20, 284, 220], "label": "sum:0: 1 + 5 = ", "target_id": 21}
+{"group": "sum", "ids": [17, 488, 220, 15, 284, 220], "label": "sum:0: 2 + 0 = ", "target_id": 17}
+{"group": "sum", "ids": [17, 488, 220, 16, 284, 220], "label": "sum:0: 2 + 1 = ", "target_id": 18}
+{"group": "sum", "ids": [17, 488, 220, 17, 284, 220], "label": "sum:0: 2 + 2 = ", "target_id": 19}
+{"group": "sum", "ids": [18, 488, 220, 16, 284, 220], "label": "sum:0: 3 + 1 = ", "target_id": 19}
+{"group": "sum", "ids": [18, 488, 220, 19, 284, 220], "label": "sum:0: 3 + 4 = ", "target_id": 22}
+{"group": "sum", "ids": [19, 488, 220, 16, 284, 220], "label": "sum:0: 4 + 1 = ", "target_id": 20}
+{"group": "sum", "ids": [19, 488, 220, 17, 284, 220], "label": "sum:0: 4 + 2 = ", "target_id": 21}
+{"group": "sum", "ids": [20, 488, 220, 15, 284, 220], "label": "sum:0: 5 + 0 = ", "target_id": 20}
+{"group": "sum", "ids": [20, 488, 220, 16, 284, 220], "label": "sum:0: 5 + 1 = ", "target_id": 21}
+{"group": "sum", "ids": [20, 488, 220, 18, 284, 220], "label": "sum:0: 5 + 3 = ", "target_id": 23}
+{"group": "sum", "ids": [21, 488, 220, 15, 284, 220], "label": "sum:0: 6 + 0 = ", "target_id": 21}
+{"group": "sum", "ids": [21, 488, 220, 18, 284, 220], "label": "sum:0: 6 + 3 = ", "target_id": 24}
+{"group": "sum", "ids": [22, 488, 220, 16, 284, 220], "label": "sum:0: 7 + 1 = ", "target_id": 23}
+{"group": "sum", "ids": [22, 488, 220, 17, 284, 220], "label": "sum:0: 7 + 2 = ", "target_id": 24}
+{"group": "sum", "ids": [15, 5519, 220, 16, 16819, 220], "label": "sum:1: 0 plus 1 equals ", "target_id": 16}
+{"group": "sum", "ids": [16, 5519, 220, 15, 16819, 220], "label": "sum:1: 1 plus 0 equals ", "target_id": 16}
+{"group": "sum", "ids": [16, 5519, 220, 19, 16819, 220], "label": "sum:1: 1 plus 4 equals ", "target_id": 20}
+{"group": "sum", "ids": [17, 5519, 220, 15, 16819, 220], "label": "sum:1: 2 plus 0 equals ", "target_id": 17}
+{"group": "sum", "ids": [17, 5519, 220, 16, 16819, 220], "label": "sum:1: 2 plus 1 equals ", "target_id": 18}
+{"group": "sum", "ids": [17, 5519, 220, 18, 16819, 220], "label": "sum:1: 2 plus 3 equals ", "target_id": 20}
+{"group": "sum", "ids": [17, 5519, 220, 19, 16819, 220], "label": "sum:1: 2 plus 4 equals ", "target_id": 21}
+{"group": "sum", "ids": [18, 5519, 220, 17, 16819, 220], "label": "sum:1: 3 plus 2 equals ", "target_id": 20}
+{"group": "sum", "ids": [18, 5519, 220, 19, 16819, 220], "label": "sum:1: 3 plus 4 equals ", "target_id": 22}
+{"group": "sum", "ids": [19, 5519, 220, 17, 16819, 220], "label": "sum:1: 4 plus 2 equals ", "target_id": 21}
+{"group": "sum", "ids": [19, 5519, 220, 18, 16819, 220], "label": "sum:1: 4 plus 3 equals ", "target_id": 22}
+{"group": "sum", "ids": [20, 5519, 220, 17, 16819, 220], "label": "sum:1: 5 plus 2 equals ", "target_id": 22}
+{"group": "sum", "ids": [20, 5519, 220, 18, 16819, 220], "label": "sum:1: 5 plus 3 equals ", "target_id": 23}
+{"group": "sum", "ids": [21, 5519, 220, 15, 16819, 220], "label": "sum:1: 6 plus 0 equals ", "target_id": 21}
+{"group": "copy", "ids": [1371, 610, 3691, 10496, 8644, 11321, 3691, 10496], "label": "copy:0: beach black chair mouse beach black chair", "target_id": 8644}
+{"group": "copy", "ids": [59675, 11321, 17846, 3241, 15223, 11321, 17846], "label": "copy:0: horse beach mirror window horse beach mirror", "target_id": 3241}
+{"group": "copy", "ids": [82, 8566, 3729, 51735, 16002, 13163, 3729, 51735], "label": "copy:0: sugar night tiger bread sugar night tiger", "target_id": 16002}
+{"group": "copy", "ids": [4145, 3241, 3753, 3691, 3100, 3241, 3753], "label": "copy:0: light window house black light window house", "target_id": 3691}
+{"group": "copy", "ids": [9287, 13163, 7904, 15478, 3729, 13163, 7904], "label": "copy:0: night sugar dream shirt night sugar dream", "target_id": 15478}
+{"group": "copy", "ids": [34196, 13163, 11321, 4540, 10496, 13163, 11321], "label": "copy:0: chair sugar beach phone chair sugar beach", "target_id": 4540}
+{"group": "copy", "ids": [42720, 8644, 13163, 5426, 21430, 8644, 13163], "label": "copy:0: knife mouse sugar train knife mouse sugar", "target_id": 5426}
+{"group": "copy", "ids": [66, 3316, 4158, 7904, 5567, 37799, 4158, 7904], "label": "copy:0: candle white dream paper candle white dream", "target_id": 5567}
+{"group": "copy", "ids": [42720, 27906, 3100, 16002, 21430, 27906, 3100], "label": "copy:0: knife queen light bread knife queen light", "target_id": 16002}
+{"group": "copy", "ids": [3563, 457, 4627, 22502, 9798, 15289, 4627, 22502], "label": "copy:0: smile music pizza stone smile music pizza", "target_id": 9798}
+{"group": "copy", "ids": [47516, 22502, 6176, 10496, 16002, 22502, 6176], "label": "copy:0: bread pizza green chair bread pizza green", "target_id": 10496}
+{"group": "copy", "ids": [20827, 4540, 16002, 13551, 6008, 4540, 16002], "label": "copy:0: plant phone bread garden plant phone bread", "target_id": 13551}
+{"group": "copy", "ids": [14321, 23268, 51152, 51735, 3736, 23268, 51152], "label": "copy:0: watch apple grape tiger watch apple grape", "target_id": 51735}
+{"group": "copy", "ids": [12987, 8511, 4746, 22502, 3015, 8511, 4746], "label": "copy:0: water dress heart pizza water dress heart", "target_id": 22502}
+{"group": "copy", "ids": [14321, 13638, 4158, 3691, 3736, 13638, 4158], "label": "copy:0: watch forest white black watch forest white", "target_id": 3691}
+{"group": "copy", "ids": [82, 8566, 11, 16002, 11, 9437, 11, 27906, 11, 13163, 11, 16002, 11, 9437, 11], "label": "copy:1: sugar, bread, cloud, queen, sugar, bread, cloud,", "target_id": 27906}
+{"group": "copy", "ids": [9287, 11, 37799, 11, 29464, 11, 3736, 11, 3729, 11, 37799, 11, 29464, 11], "label": "copy:1: night, candle, lemon, watch, night, candle, lemon,", "target_id": 3736}
+{"group": "copy", "ids": [47516, 11, 3753, 11, 17951, 11, 27906, 11, 16002, 11, 3753, 11, 17951, 11], "label": "copy:1: bread, house, ocean, queen, bread, house, ocean,", "target_id": 27906}
+{"group": "copy", "ids": [93114, 11, 17951, 11, 15223, 11, 23268, 11, 27906, 11, 17951, 11, 15223, 11], "label": "copy:1: queen, ocean, horse, apple, queen, ocean, horse,", "target_id": 23268}
+{"group": "copy", "ids": [273, 1645, 11, 3100, 11, 3753, 11, 14796, 11, 29464, 11, 3100, 11, 3753, 11], "label": "copy:1: lemon, light, house, river, lemon, light, house,", "target_id": 14796}
+{"group": "copy", "ids": [47516, 11, 15478, 11, 4627, 11, 15289, 11, 16002, 11, 15478, 11, 4627, 11], "label": "copy:1: bread, shirt, music, smile, bread, shirt, music,", "target_id": 15289}
+{"group": "copy", "ids": [47516, 11, 25265, 11, 51735, 11, 10496, 11, 16002, 11, 25265, 11, 51735, 11], "label": "copy:1: bread, snake, tiger, chair, bread, snake, tiger,", "target_id": 10496}
+{"group": "copy", "ids": [1371, 610, 11, 3241, 11, 37799, 11, 8991, 11, 11321, 11, 3241, 11, 37799, 11], "label": "copy:1: beach, window, candle, glass, beach, window, candle,", "target_id": 8991}
+{"group": "copy", "ids": [12361, 11, 5567, 11, 10496, 11, 15223, 11, 9437, 11, 5567, 11, 10496, 11], "label": "copy:1: cloud, paper, chair, horse, cloud, paper, chair,", "target_id": 15223}
+{"group": "copy", "ids": [7675, 11, 16002, 11, 13163, 11, 3015, 11, 3753, 11, 16002, 11, 13163, 11], "label": "copy:1: house, bread, sugar, water, house, bread, sugar,", "target_id": 3015}
+{"group": "copy", "ids": [19166, 11, 3220, 11, 51152, 11, 6176, 11, 5567, 11, 3220, 11, 51152, 11], "label": "copy:1: paper, money, grape, green, paper, money, grape,", "target_id": 6176}
+{"group": "copy", "ids": [70, 8341, 11, 27906, 11, 8644, 11, 17951, 11, 13551, 11, 27906, 11, 8644, 11], "label": "copy:1: garden, queen, mouse, ocean, garden, queen, mouse,", "target_id": 17951}
+{"group": "copy", "ids": [10812, 11, 3220, 11, 15478, 11, 3753, 11, 9798, 11, 3220, 11, 15478, 11], "label": "copy:1: stone, money, shirt, house, stone, money, shirt,", "target_id": 3753}
+{"group": "copy", "ids": [12987, 11, 16002, 11, 8991, 11, 7904, 11, 3015, 11, 16002, 11, 8991, 11], "label": "copy:1: water, bread, glass, dream, water, bread, glass,", "target_id": 7904}
+{"group": "copy", "ids": [17735, 11, 4627, 11, 21430, 11, 8511, 11, 4746, 11, 4627, 11, 21430, 11], "label": "copy:1: heart, music, knife, dress, heart, music, knife,", "target_id": 8511}
