@@ -103,7 +103,7 @@ for line in PROBES.read_text().splitlines():
         m = re.match(r"The capital(?: city)? of (.+) is$", text) or re.match(r"(.+)'s capital city is$", text)
         q = f"What is the capital of {m.group(1)}? Answer with the city name only."
     elif p["group"] == "sum":
-        a, b = re.match(r"(\d+) \+ (\d+) =", text).groups()
+        a, b = re.match(r"(\d+) (?:\+|plus) (\d+) (?:=|equals)", text).groups()
         q = f"What is {a} + {b}? Answer with the number only."
     else:
         q = f"Continue this sequence with the next word only: {text}"
