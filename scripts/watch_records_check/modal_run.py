@@ -23,6 +23,19 @@ Bars, fixed before the run:
   W6  probe exits 0 on both runs, prints a "first batch:" line, and run.json carries run.training and
       run.first_batch with no ids or text.
 
+Amendment after the second run (2026-11-24), which failed W2 and W3 as written. Unsloth packs a batch: the model
+received the 16 examples joined in one row of 589 tokens, with their lengths as packed_seq_lengths and no attention
+mask. The record matched the hook's ids and labels exactly, but the bars assumed 16 rows, that every token is
+scored (the first token of each sequence is not) and that the scored span runs to the example's last token (under
+train_on_responses_only the newline after <|im_end|> is not scored). circuitreel now splits a packed row into its
+sequences. W2 and W3 are still evaluated as written and reported; the amended bars are:
+
+  W2a watch: the record's sequences, joined, are the ids and labels the hook saw; their lengths are the hook's
+      packed_seq_lengths; in each kept sequence every token but the first is scored.
+  W3a responses: the same equality and lengths; in each kept sequence exactly one span is scored, starting at the
+      token after the last "<|im_start|>assistant\n" marker; its text holds "positive" or "negative" and none of
+      the review. Where the span ends is reported, not required.
+
 Cost ceiling: the function's 1,800 s timeout on one A10 with 8 CPUs, under $1 at list price.
 """
 import json
@@ -143,6 +156,8 @@ def _bars(res):
     res["bars"]["W3"] = bool(ok and detail)
     res["responses_rows"] = detail
 
+    res["bars"]["W2a"], res["bars"]["W3a"], res["amended_rows"] = _amended(records, meta)
+
     w4 = True
     for name in ("watch", "responses"):
         t, a = records[name]["training"], records[name]["training"].get("arguments", {})
@@ -179,6 +194,28 @@ def _bars(res):
                               "run_json_ok": run_ok, "tail": out[-1200:]}
         w6 = w6 and p.returncode == 0 and line is not None and run_ok
     res["bars"]["W6"] = bool(w6)
+
+
+def _amended(records, meta):
+    """W2a and W3a (see the amendment in the module docstring), and what each kept sequence showed."""
+    def joined(name):
+        fb, seen = records[name]["first_batch"], meta[name]["seen"]
+        ex, lengths = fb.get("examples") or [], seen.get("packed_seq_lengths") or []
+        n = sum(e.get("length", 0) for e in ex)
+        return bool(ex and fb.get("sequences") == len(lengths) and [e["length"] for e in ex] == lengths[:len(ex)]
+                    and sum((e.get("input_ids") or [] for e in ex), []) == seen["input_ids"][0][:n]
+                    and sum((e.get("labels") or [] for e in ex), []) == seen["labels"][0][:n])
+    w2a = joined("watch") and all(e.get("scored_spans") == [[1, e["length"]]] for e in records["watch"]["first_batch"]["examples"])
+    marker, rows, w3a = meta["responses"]["marker_ids"], [], joined("responses")
+    for i, e in enumerate(records["responses"]["first_batch"].get("examples") or []):
+        ids, spans, text = e.get("input_ids") or [], e.get("scored_spans") or [], e.get("scored_text") or ""
+        at = _find(ids, marker)
+        ok = (len(spans) == 1 and at >= 0 and spans[0][0] == at + len(marker) and ("positive" in text or "negative" in text)
+              and "Review" not in text and "sentiment" not in text.lower())
+        w3a = w3a and ok
+        rows.append({"sequence": i, "length": e.get("length"), "scored_spans": spans, "marker_ends_at": at + len(marker),
+                     "scored_text": text, "ok": ok})
+    return bool(w2a), bool(w3a and rows), rows
 
 
 @app.local_entrypoint()

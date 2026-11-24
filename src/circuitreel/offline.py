@@ -212,11 +212,34 @@ def _spans(flags) -> list:
     return out
 
 
+def _packed_bounds(kwargs: dict, ids) -> Optional[list]:
+    """``[(row, start, end)]`` of the sequences in a packed batch, or None when the batch is not
+    packed. Unsloth joins the examples of a batch end to end in one row and passes their lengths
+    as ``packed_seq_lengths`` (seen with unsloth 2026.11.9: 16 examples as 1 row of 589 tokens,
+    no attention mask). Only that shape is split: one row whose lengths add up to its width."""
+    lengths = kwargs.get("packed_seq_lengths")
+    if not torch.is_tensor(lengths) or lengths.is_floating_point() or lengths.dim() != 1 or not len(lengths):
+        return None
+    lengths = [int(n) for n in lengths.tolist()]
+    if ids.shape[0] != 1 or sum(lengths) != ids.shape[1] or min(lengths) < 1:
+        return None
+    out, at = [], 0
+    for n in lengths:
+        out.append((0, at, at + n))
+        at += n
+    return out
+
+
 def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full", rows: int = BATCH_ROWS) -> dict:
-    """What one call of the model received, from its arguments: per row, how many tokens are
-    real and how many padding, which positions are scored by the loss (``labels != -100``) and
-    whether the row starts with the beginning-of-sequence token. With ``mode="full"`` the
-    token ids, the labels and their decoded text are kept too.
+    """What one call of the model received, from its arguments: per example, how many tokens
+    are real and how many padding, which positions are scored by the loss (``labels != -100``)
+    and whether it starts with the beginning-of-sequence token. With ``mode="full"`` the token
+    ids, the labels and their decoded text are kept too.
+
+    An example is a row of the batch, or, when the trainer packs examples into one row
+    (``packed_seq_lengths``, as Unsloth does), one of the sequences in it: ``sequences`` is then
+    their number and each example carries its ``start`` in the row. Positions in
+    ``scored_spans`` count from the start of the example.
 
     A scored position is one whose token the model is graded on predicting. With
     ``labels=None`` the trainer computes no loss from labels here and ``scored`` is absent."""
@@ -233,31 +256,39 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
     mask = mask.detach().cpu().bool() if torch.is_tensor(mask) and mask.shape == ids.shape else torch.ones_like(ids, dtype=torch.bool)
     labels = labels.detach().cpu() if torch.is_tensor(labels) and labels.shape == ids.shape else None
     bos, eos, pad = (getattr(tokenizer, n, None) for n in ("bos_token_id", "eos_token_id", "pad_token_id"))
-    out.update(rows=int(ids.shape[0]), tokens=int(ids.shape[1]), rows_kept=min(rows, int(ids.shape[0])),
+    packed = _packed_bounds(kwargs, ids)
+    bounds = packed or [(r, 0, int(ids.shape[1])) for r in range(int(ids.shape[0]))]
+    out.update(rows=int(ids.shape[0]), tokens=int(ids.shape[1]), rows_kept=min(rows, len(bounds)),
                bos_token_id=bos, eos_token_id=eos, pad_token_id=pad, labels="given" if labels is not None else "absent")
+    if packed:
+        out["sequences"] = len(packed)
+    elif "packed_seq_lengths" in kwargs:
+        out["packing"] = "packed_seq_lengths was passed but does not describe one row; examples are the rows"
     real_total = scored_total = 0
     examples = []
-    for r in range(int(ids.shape[0])):
-        real = mask[r]
-        scored = (labels[r] != -100) & real if labels is not None else None
+    for n, (r, a, b) in enumerate(bounds):
+        row_ids, real = ids[r, a:b], mask[r, a:b]
+        scored = (labels[r, a:b] != -100) & real if labels is not None else None
         real_total += int(real.sum())
         scored_total += int(scored.sum()) if scored is not None else 0
-        if r >= rows:
+        if n >= rows:
             continue
-        kept = ids[r][real].tolist()
+        kept = row_ids[real].tolist()
         row = {"length": len(kept), "padding": int((~real).sum()),
                "starts_with_bos": None if bos is None or not kept else kept[0] == bos,
                "ends_with_eos": None if eos is None or not kept else kept[-1] == eos}
+        if packed:
+            row["start"] = a
         if scored is not None:
             row.update(scored=int(scored.sum()), scored_spans=_spans(scored.tolist()))
         if mode == "full":
-            row["input_ids"] = ids[r].tolist()
+            row["input_ids"] = row_ids.tolist()
             if labels is not None:
-                row["labels"] = labels[r].tolist()
+                row["labels"] = labels[r, a:b].tolist()
             if tokenizer is not None:
                 row["text"] = tokenizer.decode(kept)
                 if scored is not None:
-                    row["scored_text"] = tokenizer.decode(ids[r][scored].tolist())
+                    row["scored_text"] = tokenizer.decode(row_ids[scored].tolist())
         examples.append(row)
     out["real_tokens"] = real_total
     if labels is not None:
@@ -269,7 +300,8 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
 def batch_summary(batch: dict) -> dict:
     """The parts of a first-batch record that hold no training data: safe for ``run.json``,
     which is embedded in the dashboard and gets shared."""
-    keep = ("format", "mode", "why", "rows", "tokens", "labels", "real_tokens", "scored_tokens", "scored_fraction")
+    keep = ("format", "mode", "why", "rows", "tokens", "sequences", "packing", "labels", "real_tokens", "scored_tokens",
+            "scored_fraction")
     out = {k: batch[k] for k in keep if k in batch}
     rows = batch.get("examples") or []
     for flag in ("starts_with_bos", "ends_with_eos"):
@@ -283,13 +315,18 @@ def batch_line(summary: dict) -> str:
     """One line saying what the first batch looked like, for the probe's output."""
     if "rows" not in summary:
         return f"first batch: not recorded ({summary.get('why', 'unknown')})"
-    line = f"first batch: {summary['rows']} rows x {summary['tokens']} tokens, {summary['real_tokens']} not padding"
+    if "sequences" in summary:
+        line = (f"first batch: {summary['sequences']} sequences packed into {summary['rows']} row of "
+                f"{summary['tokens']} tokens, {summary['real_tokens']} not padding")
+    else:
+        line = f"first batch: {summary['rows']} rows x {summary['tokens']} tokens, {summary['real_tokens']} not padding"
     if summary.get("labels") == "given":
         line += f"; {summary['scored_tokens']} scored by the loss ({100 * (summary['scored_fraction'] or 0):.0f}%)"
     else:
         line += "; no labels were passed to the model"
     if "rows_starts_with_bos" in summary:
-        line += f"; {summary['rows_starts_with_bos']} rows start with the beginning-of-sequence token"
+        what = "sequences" if "sequences" in summary else "rows"
+        line += f"; {summary['rows_starts_with_bos']} {what} start with the beginning-of-sequence token"
     return line
 
 

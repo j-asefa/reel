@@ -224,6 +224,23 @@ def test_first_batch_says_what_is_scored_and_what_is_padding():
     assert wide["labels"] == "absent" and "scored_tokens" not in wide and wide["examples"][0]["starts_with_bos"] is None
     assert "no labels were passed" in batch_line(batch_summary(wide))
 
+    # packed: Unsloth joins a batch's examples in one row and passes their lengths (seen on a real run,
+    # scripts/watch_records_check). The examples are then the sequences, with positions counted from each start.
+    row = torch.tensor([[1, 5, 6, 2, 1, 7, 8, 9, 2, 1, 5, 2]])
+    lab = torch.tensor([[-100, 5, 6, 2, -100, -100, -100, 9, 2, -100, -100, -100]])
+    packed = describe_batch((), {"input_ids": row, "labels": lab, "packed_seq_lengths": torch.tensor([4, 5, 3])}, _Tok())
+    assert (packed["rows"], packed["tokens"], packed["sequences"], packed["rows_kept"]) == (1, 12, 3, 3)
+    assert [(e["start"], e["length"], e["scored_spans"]) for e in packed["examples"]] == [(0, 4, [[1, 4]]), (4, 5, [[3, 5]]), (9, 3, [])]
+    assert [e["input_ids"] for e in packed["examples"]] == [[1, 5, 6, 2], [1, 7, 8, 9, 2], [1, 5, 2]]
+    assert packed["examples"][1]["scored_text"] == "t9 t2" and all(e["starts_with_bos"] for e in packed["examples"])
+    assert (packed["scored_tokens"], packed["real_tokens"]) == (5, 12)
+    assert batch_line(batch_summary(packed)) == ("first batch: 3 sequences packed into 1 row of 12 tokens, 12 not padding; "
+                                                 "5 scored by the loss (42%); 3 of 3 sequences start with the beginning-of-sequence token")
+    assert describe_batch((), {"input_ids": row, "packed_seq_lengths": torch.tensor([4, 5, 3])}, None, rows=2)["rows_kept"] == 2
+    # lengths that do not describe the row are not used, and the record says so
+    off = describe_batch((), {"input_ids": row, "labels": lab, "packed_seq_lengths": torch.tensor([4, 5])}, _Tok())
+    assert "sequences" not in off and "does not describe one row" in off["packing"] and len(off["examples"]) == 1
+
     # embeddings in place of ids: said, not guessed
     odd = describe_batch((), {"inputs_embeds": torch.zeros(2, 3, 4)}, None)
     assert "rows" not in odd and "input_ids" in odd["why"] and "not recorded" in batch_line(batch_summary(odd))
