@@ -31,6 +31,27 @@ or layer, with verdicts against a noise floor.
    when you need intervention measurements; both modes replace the run and dashboard files.
 4. Only if the user wants to look: `circuitreel serve runs/NAME` (a local web page).
 
+`watch` also writes three records into `runs/NAME/spool` that the weights cannot give back.
+Read them before interpreting anything else when a fine-tune did not learn:
+
+* `first_batch.json`: the first training batch as the model received it. Per row: `length`,
+  `padding`, `scored` and `scored_spans` (the positions the loss grades, `labels != -100`),
+  `starts_with_bos`, `ends_with_eos`, and with the default `batch="full"` the token ids,
+  `text` and `scored_text`. `scored_fraction` is the share of real tokens graded over the
+  whole batch. State what it shows, for example "the loss covered 100% of tokens, prompt
+  included" or "0 of 8 rows start with the beginning-of-sequence token"; whether that is a
+  fault depends on what the user intended, so ask or check the script before calling it one.
+  It is a sample of the user's training data: do not paste `text` into anything shared
+  without asking. `batch="counts"` records no ids or text, `batch="off"` nothing.
+* `training.json`: learning rate, schedule, batch size, accumulation, clipping, seed and the
+  trainer, collator, optimiser and schedule classes.
+* `trainer_log.jsonl`: every row the trainer logged, by its own names (`loss`,
+  `learning_rate`, `grad_norm`, `eval_loss`, ...), one JSON object per line with `step`.
+
+`probe` prints a `first batch:` line and copies the settings and the batch counts (never ids
+or text) to `run.training` and `run.first_batch` in `run.json`. A run directory written by an
+older circuitreel has none of these; say they are absent, do not infer them.
+
 **No training script, or the run already finished?** If the Hugging Face `Trainer` saved LoRA
 checkpoints (`checkpoint-N/adapter_model.safetensors`), probe those instead of using `watch`:
 

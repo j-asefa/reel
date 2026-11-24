@@ -20,6 +20,9 @@ Layout of a run directory::
     runs/x/spool/recipe.json, adapter/adapter_config.json      how to rebuild the model
     runs/x/spool/probes.jsonl                                  your probe prompts, if given
     runs/x/spool/loss.jsonl                                    every loss the trainer logged
+    runs/x/spool/trainer_log.jsonl                             every row the trainer logged (learning rate, grad norm, eval)
+    runs/x/spool/training.json                                 the training settings
+    runs/x/spool/first_batch.json                              the first training batch as the model received it
     runs/x/run.json, dashboard.html                            written by ``circuitreel probe``
 
 Everything under ``spool/`` is what a second machine needs; sync that directory.
@@ -55,7 +58,18 @@ import torch
 from .snapshots import MANIFEST, SpoolError, SpoolProber, read_spool
 
 RECIPE, PROBES, LOSSES, ADAPTER_DIR = "recipe.json", "probes.jsonl", "loss.jsonl", "adapter"
+TRAINER_LOG, TRAINING, FIRST_BATCH = "trainer_log.jsonl", "training.json", "first_batch.json"
 RECIPE_FORMAT = "circuitreel.recipe/1"
+TRAINING_FORMAT, BATCH_FORMAT = "circuitreel.training/1", "circuitreel.first_batch/1"
+BATCH_MODES = ("full", "counts", "off")
+BATCH_ROWS = 8                                           # rows of the first batch kept
+# TrainingArguments that decide how the weights move. A chosen list, not the whole object: the
+# rest is paths, hub names and reporting, which do not belong in a record that gets shared.
+TRAINING_FIELDS = (
+    "learning_rate", "lr_scheduler_type", "warmup_steps", "warmup_ratio", "weight_decay", "optim", "adam_beta1",
+    "adam_beta2", "adam_epsilon", "max_grad_norm", "per_device_train_batch_size", "gradient_accumulation_steps",
+    "num_train_epochs", "max_steps", "seed", "data_seed", "fp16", "bf16", "label_smoothing_factor",
+    "group_by_length", "dataloader_drop_last", "neftune_noise_alpha", "logging_steps", "eval_strategy", "eval_steps")
 
 
 class SetupError(RuntimeError):
@@ -63,7 +77,7 @@ class SetupError(RuntimeError):
 
 
 # ---------------------------------------------------------------------- trainer side
-def watch(trainer, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None):
+def watch(trainer, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None, batch: str = "full"):
     """Add snapshot writing to a Hugging Face ``Trainer`` (also TRL's ``SFTTrainer`` and
     Unsloth, which train through it). Call before ``trainer.train()``.
 
@@ -72,11 +86,19 @@ def watch(trainer, out_dir, probes=None, snapshots: int = 10, every: Optional[in
         spool so ``circuitreel probe`` needs no arguments.
     snapshots : how many to write over the run, plus step 0 and the last step.
     every : alternatively, snapshot every ``every`` optimiser steps.
+    batch : what to keep of the first training batch (``first_batch.json``). ``"full"``: up to
+        8 rows with their token ids, label mask and decoded text, which is a sample of the
+        training data. ``"counts"``: lengths, padding and which positions are scored, with no
+        ids and no text. ``"off"``: nothing.
+
+    Also kept, because none of it can be worked out from the weights afterwards: every row
+    the trainer logs (``trainer_log.jsonl``) and the training settings (``training.json``).
 
     Training is not changed: a snapshot clones the trainable weights (milliseconds for a
-    LoRA adapter) and a background thread writes them."""
+    LoRA adapter) and a background thread writes them; the first batch is read, not altered."""
     from .integrations.hf import HFSnapshotCallback
-    cb = HFSnapshotCallback(out_dir, probes=probes, snapshots=snapshots, every=every)
+    cb = HFSnapshotCallback(out_dir, probes=probes, snapshots=snapshots, every=every, batch=batch)
+    cb.trainer = trainer                                  # for the collator's name, read when training starts
     trainer.add_callback(cb)
     return cb
 
@@ -154,6 +176,147 @@ def write_recipe(model, spool, tokenizer=None) -> dict:
                       "--model module:function", RuntimeWarning)
     (spool / RECIPE).write_text(text)
     return recipe
+
+
+def describe_training(args, state=None, trainer=None, optimizer=None, lr_scheduler=None, train_dataloader=None) -> dict:
+    """The training settings as plain JSON: the ``TrainingArguments`` in ``TRAINING_FIELDS``
+    (an argument this version of transformers does not have is left out), and the classes of
+    the trainer, collator, optimiser and schedule. Unknown values are absent, not guessed."""
+    out = {"format": TRAINING_FORMAT, "arguments": {}}
+    for name in TRAINING_FIELDS:
+        if hasattr(args, name):
+            v = getattr(args, name)
+            out["arguments"][name] = _jsonable(getattr(v, "value", v))        # enums by their value
+    for key, obj in (("trainer", trainer), ("collator", getattr(trainer, "data_collator", None)),
+                     ("optimizer", optimizer), ("lr_scheduler", lr_scheduler)):
+        if obj is not None:
+            out[key] = type(obj).__name__
+    if state is not None:
+        out["max_steps"] = getattr(state, "max_steps", None)
+    try:
+        out["train_examples"] = len(train_dataloader.dataset)
+    except Exception:                                    # noqa: BLE001  (no dataloader, or a stream without a length)
+        pass
+    return out
+
+
+def _spans(flags) -> list:
+    """``[[start, end), ...]`` of the runs of True in a sequence of booleans."""
+    out, start = [], None
+    for i, f in enumerate(list(flags) + [False]):
+        if f and start is None:
+            start = i
+        elif not f and start is not None:
+            out.append([start, i])
+            start = None
+    return out
+
+
+def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full", rows: int = BATCH_ROWS) -> dict:
+    """What one call of the model received, from its arguments: per row, how many tokens are
+    real and how many padding, which positions are scored by the loss (``labels != -100``) and
+    whether the row starts with the beginning-of-sequence token. With ``mode="full"`` the
+    token ids, the labels and their decoded text are kept too.
+
+    A scored position is one whose token the model is graded on predicting. With
+    ``labels=None`` the trainer computes no loss from labels here and ``scored`` is absent."""
+    ids = kwargs.get("input_ids")
+    if ids is None and args and torch.is_tensor(args[0]) and not args[0].is_floating_point():
+        ids = args[0]
+    out = {"format": BATCH_FORMAT, "mode": mode,
+           "inputs": sorted(k for k, v in kwargs.items() if torch.is_tensor(v))}
+    if ids is None or ids.dim() != 2:
+        out["why"] = "the model was not called with a 2-D input_ids tensor"
+        return out
+    ids = ids.detach().cpu()
+    mask, labels = kwargs.get("attention_mask"), kwargs.get("labels")
+    mask = mask.detach().cpu().bool() if torch.is_tensor(mask) and mask.shape == ids.shape else torch.ones_like(ids, dtype=torch.bool)
+    labels = labels.detach().cpu() if torch.is_tensor(labels) and labels.shape == ids.shape else None
+    bos, eos, pad = (getattr(tokenizer, n, None) for n in ("bos_token_id", "eos_token_id", "pad_token_id"))
+    out.update(rows=int(ids.shape[0]), tokens=int(ids.shape[1]), rows_kept=min(rows, int(ids.shape[0])),
+               bos_token_id=bos, eos_token_id=eos, pad_token_id=pad, labels="given" if labels is not None else "absent")
+    real_total = scored_total = 0
+    examples = []
+    for r in range(int(ids.shape[0])):
+        real = mask[r]
+        scored = (labels[r] != -100) & real if labels is not None else None
+        real_total += int(real.sum())
+        scored_total += int(scored.sum()) if scored is not None else 0
+        if r >= rows:
+            continue
+        kept = ids[r][real].tolist()
+        row = {"length": len(kept), "padding": int((~real).sum()),
+               "starts_with_bos": None if bos is None or not kept else kept[0] == bos,
+               "ends_with_eos": None if eos is None or not kept else kept[-1] == eos}
+        if scored is not None:
+            row.update(scored=int(scored.sum()), scored_spans=_spans(scored.tolist()))
+        if mode == "full":
+            row["input_ids"] = ids[r].tolist()
+            if labels is not None:
+                row["labels"] = labels[r].tolist()
+            if tokenizer is not None:
+                row["text"] = tokenizer.decode(kept)
+                if scored is not None:
+                    row["scored_text"] = tokenizer.decode(ids[r][scored].tolist())
+        examples.append(row)
+    out["real_tokens"] = real_total
+    if labels is not None:
+        out.update(scored_tokens=scored_total, scored_fraction=round(scored_total / real_total, 4) if real_total else None)
+    out["examples"] = examples
+    return out
+
+
+def batch_summary(batch: dict) -> dict:
+    """The parts of a first-batch record that hold no training data: safe for ``run.json``,
+    which is embedded in the dashboard and gets shared."""
+    keep = ("format", "mode", "why", "rows", "tokens", "labels", "real_tokens", "scored_tokens", "scored_fraction")
+    out = {k: batch[k] for k in keep if k in batch}
+    rows = batch.get("examples") or []
+    for flag in ("starts_with_bos", "ends_with_eos"):
+        known = [e[flag] for e in rows if e.get(flag) is not None]
+        if known:
+            out[f"rows_{flag}"] = f"{sum(known)} of {len(known)}"
+    return out
+
+
+def batch_line(summary: dict) -> str:
+    """One line saying what the first batch looked like, for the probe's output."""
+    if "rows" not in summary:
+        return f"first batch: not recorded ({summary.get('why', 'unknown')})"
+    line = f"first batch: {summary['rows']} rows x {summary['tokens']} tokens, {summary['real_tokens']} not padding"
+    if summary.get("labels") == "given":
+        line += f"; {summary['scored_tokens']} scored by the loss ({100 * (summary['scored_fraction'] or 0):.0f}%)"
+    else:
+        line += "; no labels were passed to the model"
+    if "rows_starts_with_bos" in summary:
+        line += f"; {summary['rows_starts_with_bos']} rows start with the beginning-of-sequence token"
+    return line
+
+
+def read_training_records(spool) -> dict:
+    """``{"training", "first_batch", "trainer_log"}`` from a spool, for the record: the
+    settings, the data-free summary of the first batch, and how many rows the trainer logged
+    under which names. A file that is absent (an older spool, ``batch="off"``) or unreadable
+    is left out."""
+    spool, out = Path(spool), {}
+    try:
+        out["training"] = json.loads((spool / TRAINING).read_text())
+    except (OSError, ValueError):
+        pass
+    try:
+        out["first_batch"] = batch_summary(json.loads((spool / FIRST_BATCH).read_text()))
+    except (OSError, ValueError):
+        pass
+    try:
+        keys, n = set(), 0
+        for line in (spool / TRAINER_LOG).read_text().splitlines():
+            row = json.loads(line)
+            keys.update(k for k in row if k != "step")
+            n += 1
+        out["trainer_log"] = {"file": TRAINER_LOG, "rows": n, "names": sorted(keys)}
+    except (OSError, ValueError):
+        pass
+    return out
 
 
 # ---------------------------------------------------------------------- prober side
@@ -388,6 +551,13 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
             losses.append((row["step"], row["loss"]))
     path = probes or (spool / PROBES if (spool / PROBES).exists() else None)
     run_info = {"name": run_dir.name, "probed_from": str(spool), **(manifest.get("run") or {})}
+    kept = read_training_records(spool)
+    run_info.update(kept)
+    if "first_batch" in kept:
+        log(batch_line(kept["first_batch"]))
+    if "trainer_log" in kept:
+        log(f"trainer log: {kept['trainer_log']['rows']} rows in {spool / TRAINER_LOG} "
+            f"({', '.join(kept['trainer_log']['names'])})")
     return _probe(model, tok, loader, spool, out_dir, path, losses, run_info, answers_only=answers_only,
                   capabilities=capabilities, cap=cap, follow=follow, timeout_s=timeout_s, log=log)
 

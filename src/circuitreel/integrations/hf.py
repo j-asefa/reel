@@ -68,19 +68,31 @@ class HFSnapshotCallback(_HFBase):
     to ``out_dir/spool``. Also written there: how to rebuild the model (``recipe.json``), the
     probe file if one was given, and every loss the Trainer logs (``loss.jsonl``).
 
-    * ``on_train_begin``: opens the spool (snapshot of step 0) and writes the recipe.
+    Three more records hold what the weights cannot give back afterwards: the training
+    settings (``training.json``), every row the Trainer logs (``trainer_log.jsonl``: learning
+    rate, gradient norm, evaluation metrics) and the first training batch as the model
+    received it (``first_batch.json``; ``batch="counts"`` keeps no ids or text, ``"off"``
+    nothing). Writing them never raises: a failure is a warning and training goes on.
+
+    * ``on_train_begin``: opens the spool (snapshot of step 0), writes the recipe and the
+      settings, and puts a read-only hook on the model for its first training call.
     * ``on_step_end``: snapshots when ``state.global_step`` is a scheduled step.
-    * ``on_log``: appends the logged loss with its step.
+    * ``on_log``: appends the logged row, and the loss with its step.
     * ``on_train_end``: flushes and marks the spool finished. A run that stops with an
       exception leaves the spool marked running; its snapshots can still be probed.
 
     Only the main process writes (``state.is_world_process_zero``)."""
 
-    def __init__(self, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None):
+    def __init__(self, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None, batch: str = "full"):
+        from ..offline import BATCH_MODES
+        if batch not in BATCH_MODES:
+            raise ValueError(f"batch must be one of {BATCH_MODES}, got {batch!r}")
         self.out_dir, self.spool = Path(out_dir), Path(out_dir) / "spool"
-        self.probes, self.snapshots, self.every = probes, snapshots, every
+        self.probes, self.snapshots, self.every, self.batch = probes, snapshots, every, batch
         self.writer = None
         self.recipe = None
+        self.trainer = None                               # set by circuitreel.watch
+        self._batch_hook = None
         if probes is not None and not Path(probes).exists():
             raise FileNotFoundError(f"probe file {probes} does not exist")
 
@@ -99,18 +111,78 @@ class HFSnapshotCallback(_HFBase):
         self.recipe = write_recipe(model, self.spool, tok)
         if self.probes is not None:
             shutil.copyfile(self.probes, self.spool / PROBES)
+        self._keep("the training settings", self._write_training, args, state, kwargs)
+        if self.batch != "off":
+            self._keep("the first batch", self._arm_batch_hook, model, tok)
+
+    @staticmethod
+    def _keep(what: str, fn, *a) -> None:
+        """Run a record writer; a failure is a warning, never an error in someone's training run."""
+        try:
+            fn(*a)
+        except Exception as e:                           # noqa: BLE001
+            import warnings
+            warnings.warn(f"circuitreel: {what} could not be recorded ({type(e).__name__}: {e}); "
+                          "training and snapshots are not affected", RuntimeWarning)
+
+    def _write_training(self, args, state, kwargs) -> None:
+        from ..offline import TRAINING, describe_training
+        doc = describe_training(args, state, trainer=self.trainer, optimizer=kwargs.get("optimizer"),
+                                lr_scheduler=kwargs.get("lr_scheduler"), train_dataloader=kwargs.get("train_dataloader"))
+        (self.spool / TRAINING).write_text(json.dumps(doc, indent=1) + "\n")
+
+    def _arm_batch_hook(self, model, tok) -> None:
+        """Record the arguments of the model's first call in training mode, then remove the hook.
+        The hook returns nothing, so the call goes ahead with the arguments it was given."""
+        from ..offline import FIRST_BATCH, describe_batch
+
+        def write(args, kwargs):
+            doc = describe_batch(args, kwargs, tok, mode=self.batch)
+            (self.spool / FIRST_BATCH).write_text(json.dumps(doc, indent=1) + "\n")
+
+        def hook(module, args, kwargs):
+            if not module.training:                       # an evaluation before the first step is not the batch
+                return None
+            self._drop_batch_hook()
+            self._keep("the first batch", write, args, kwargs)
+            return None
+
+        self._batch_hook = model.register_forward_pre_hook(hook, with_kwargs=True)
+
+    def _drop_batch_hook(self) -> None:
+        if self._batch_hook is not None:
+            self._batch_hook.remove()
+            self._batch_hook = None
 
     def on_step_end(self, args, state, control, **kwargs):
         if self.writer is not None:
             self.writer.after_step(state.global_step)
 
     def on_log(self, args, state, control, logs=None, **kwargs):
-        if self.writer is not None and logs and "loss" in logs:
-            from ..offline import LOSSES
+        if self.writer is None or not logs:
+            return
+        from ..offline import LOSSES, TRAINER_LOG
+        self._keep("a trainer log row", self._write_log_row, self.spool / TRAINER_LOG, state.global_step, logs)
+        if "loss" in logs:
             with open(self.spool / LOSSES, "a") as f:
                 f.write(json.dumps({"step": state.global_step, "loss": float(logs["loss"])}) + "\n")
 
+    @staticmethod
+    def _write_log_row(path, step: int, logs: dict) -> None:
+        """One trainer log row: its numbers, by the trainer's own names. Non-numbers are left out."""
+        row = {"step": int(step)}
+        for k, v in logs.items():
+            if isinstance(v, bool) or k == "step":
+                continue
+            if hasattr(v, "item"):                        # a 0-d tensor or numpy scalar
+                v = v.item()
+            if isinstance(v, (int, float)):
+                row[str(k)] = v
+        with open(path, "a") as f:
+            f.write(json.dumps(row) + "\n")
+
     def on_train_end(self, args, state, control, **kwargs):
+        self._drop_batch_hook()
         if self.writer is not None:
             self.writer.close()
             self.writer = None

@@ -4,6 +4,7 @@ The central test fine-tunes a LoRA adapter with the Hugging Face Trainer twice, 
 without ``watch``, requires bit-identical weights, then lets ``probe`` rebuild the model from
 the recipe alone and requires that it holds exactly the trainer's weights."""
 import json
+from pathlib import Path
 
 import pytest
 import torch
@@ -12,7 +13,8 @@ pytest.importorskip("safetensors")
 
 from circuitreel import SnapshotWriter, validate_run, watch  # noqa: E402
 from circuitreel.cli import main  # noqa: E402
-from circuitreel.offline import (ADAPTER_DIR, LOSSES, PROBES, RECIPE, SetupError, build_model, describe_model,  # noqa: E402
+from circuitreel.offline import (ADAPTER_DIR, FIRST_BATCH, LOSSES, PROBES, RECIPE, TRAINER_LOG, TRAINING,  # noqa: E402
+                                 SetupError, batch_line, batch_summary, build_model, describe_batch, describe_model,
                                  install_skill, load_probe_file, probe_run, skill_text, write_recipe)
 from circuitreel.snapshots import SpoolProber, read_spool, trainable  # noqa: E402
 from tiny_model import Tiny  # noqa: E402
@@ -41,7 +43,9 @@ def base_dir(tmp_path):
     return d
 
 
-def lora_train(tmp_path, run_dir=None, probes=None):
+def lora_train(tmp_path, run_dir=None, probes=None, seen=None, **watch_kw):
+    """``seen``: a list that receives the arguments of the model's first training call, taken by
+    the test's own hook: the reference the recorded first batch is compared with."""
     peft = pytest.importorskip("peft")
     from transformers import AutoModelForCausalLM, Trainer, TrainingArguments, set_seed
     base = base_dir(tmp_path)                                         # before seeding: the first call draws weights
@@ -54,14 +58,20 @@ def lora_train(tmp_path, run_dir=None, probes=None):
                              learning_rate=2e-2, logging_steps=3, report_to=[], save_strategy="no",
                              use_cpu=True, seed=0, data_seed=0, disable_tqdm=True)
     trainer = Trainer(model=model, args=args, train_dataset=data)
+    if seen is not None:
+        def note(module, a, kw):
+            if module.training and not seen:
+                seen.append({k: v.detach().clone() for k, v in kw.items() if torch.is_tensor(v)})
+        model.register_forward_pre_hook(note, with_kwargs=True)
     if run_dir is not None:
-        watch(trainer, run_dir, probes=probes, snapshots=4)        # the one line
+        watch(trainer, run_dir, probes=probes, snapshots=4, **watch_kw)        # the one line
     trainer.train()
     return model
 
 
 def test_watch_then_probe_on_a_lora_fine_tune(tmp_path, capsys):
-    plain = lora_train(tmp_path)
+    seen = []
+    plain = lora_train(tmp_path, seen=seen)
     run = tmp_path / "runs" / "x"
     watched = lora_train(tmp_path, run, write_probes(tmp_path / "probes.jsonl"))
     for (n, a), (_, b) in zip(plain.state_dict().items(), watched.state_dict().items()):
@@ -74,6 +84,24 @@ def test_watch_then_probe_on_a_lora_fine_tune(tmp_path, capsys):
     assert recipe["base"]["dtype"] == "torch.float32" and (spool / ADAPTER_DIR / "adapter_config.json").exists()
     assert (spool / PROBES).exists()
     assert [json.loads(l)["step"] for l in (spool / LOSSES).read_text().splitlines()] == [3, 6, 9, 12]
+
+    # what the weights cannot give back: the settings, every logged row, the first batch as fed
+    training = json.loads((spool / TRAINING).read_text())
+    assert training["arguments"]["learning_rate"] == 2e-2 and training["arguments"]["seed"] == 0
+    assert training["arguments"]["per_device_train_batch_size"] == 8 and training["arguments"]["max_steps"] == STEPS
+    assert training["arguments"]["lr_scheduler_type"] == "linear"          # an enum, written by its value
+    assert training["trainer"] == "Trainer" and training["train_examples"] == 96 and training["max_steps"] == STEPS
+    assert "output_dir" not in training["arguments"]                       # paths stay out of the record
+    logged = [json.loads(l) for l in (spool / TRAINER_LOG).read_text().splitlines()]
+    losses = [json.loads(l) for l in (spool / LOSSES).read_text().splitlines()]
+    assert [(r["step"], r["loss"]) for r in logged if "loss" in r] == [(r["step"], r["loss"]) for r in losses]
+    assert all("learning_rate" in r for r in logged if "loss" in r)
+    assert "train_runtime" in logged[-1] and logged[-1]["step"] == STEPS   # the trainer's closing row is kept too
+    batch = json.loads((spool / FIRST_BATCH).read_text())
+    assert batch["mode"] == "full" and (batch["rows"], batch["tokens"], batch["rows_kept"]) == (8, 8, 8)
+    assert [e["input_ids"] for e in batch["examples"]] == seen[0]["input_ids"].tolist()      # the batch the plain run saw
+    assert [e["labels"] for e in batch["examples"]] == seen[0]["labels"].tolist()
+    assert batch["labels"] == "given" and batch["scored_fraction"] == 1.0 and batch["real_tokens"] == 64
 
     # the rebuilt model, with the last snapshot loaded, is the trained model
     model, _, loader = build_model(spool, "cpu")
@@ -90,8 +118,14 @@ def test_watch_then_probe_on_a_lora_fine_tune(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "probed steps [0, 3, 6, 9, 12] with 3 prompts" in out and "change, first to last step" in out
     assert "taught:" in out and "kept:" in out
+    assert "first batch: 8 rows x 8 tokens, 64 not padding; 64 scored by the loss (100%)" in out
+    assert "trainer log: 5 rows" in out and "learning_rate" in out
     record = json.loads((run / "run.json").read_text())
     validate_run(record)
+    assert record["run"]["training"]["arguments"]["learning_rate"] == 2e-2
+    assert record["run"]["first_batch"]["scored_fraction"] == 1.0 and "examples" not in record["run"]["first_batch"]
+    assert record["run"]["trainer_log"]["rows"] == 5 and "loss" in record["run"]["trainer_log"]["names"]
+    assert str(seen[0]["input_ids"].tolist()[0]) not in (run / "run.json").read_text()   # no training data in the shared record
     assert record["steps"] == [0, 3, 6, 9, 12] and (run / "dashboard.html").exists()
     assert [r["step"] for r in record["train_loss"] if r["loss"] is not None] == [3, 6, 9, 12]
     assert record["run"]["snapshots"]["spool_state"] == "finished"
@@ -148,6 +182,95 @@ def test_a_spool_without_a_recipe_needs_a_model_function(tmp_path, capsys):
 def test_describe_model_says_why_it_cannot_rebuild():
     r = describe_model(tiny())
     assert r["loader"] == "python" and "not a PEFT model" in r["why"]
+
+
+class _Tok:
+    """Enough of a tokenizer for ``describe_batch``: ids 1 and 2 are BOS and EOS, 0 is padding."""
+    bos_token_id, eos_token_id, pad_token_id = 1, 2, 0
+
+    def decode(self, ids):
+        return " ".join(f"t{i}" for i in ids)
+
+
+def test_first_batch_says_what_is_scored_and_what_is_padding():
+    # row 0: a prompt of four tokens whose answer (two tokens and EOS) is scored; one pad on the right
+    # row 1: no BOS, padded on the left, everything real is scored
+    ids = torch.tensor([[1, 5, 6, 7, 8, 9, 2, 0], [0, 0, 0, 5, 6, 7, 8, 9]])
+    mask = torch.tensor([[1, 1, 1, 1, 1, 1, 1, 0], [0, 0, 0, 1, 1, 1, 1, 1]])
+    labels = torch.tensor([[-100, -100, -100, -100, 8, 9, 2, -100], [-100, -100, -100, 5, 6, 7, 8, 9]])
+    doc = describe_batch((), {"input_ids": ids, "attention_mask": mask, "labels": labels}, _Tok())
+    assert (doc["rows"], doc["tokens"], doc["real_tokens"], doc["scored_tokens"]) == (2, 8, 12, 8)
+    assert doc["scored_fraction"] == round(8 / 12, 4) and doc["inputs"] == ["attention_mask", "input_ids", "labels"]
+    a, b = doc["examples"]
+    assert (a["length"], a["padding"], a["scored"], a["scored_spans"]) == (7, 1, 3, [[4, 7]])
+    assert a["starts_with_bos"] is True and a["ends_with_eos"] is True
+    assert a["text"] == "t1 t5 t6 t7 t8 t9 t2" and a["scored_text"] == "t8 t9 t2"
+    assert (b["length"], b["padding"], b["scored_spans"]) == (5, 3, [[3, 8]])
+    assert b["starts_with_bos"] is False and b["ends_with_eos"] is False        # judged on the tokens that are not padding
+    json.dumps(doc)
+
+    # a label under padding is not counted as scored
+    loose = describe_batch((), {"input_ids": ids, "attention_mask": mask, "labels": ids.clone()}, _Tok())
+    assert loose["scored_tokens"] == 12 and loose["scored_fraction"] == 1.0
+
+    # counts: the same numbers, no ids and no text
+    counts = describe_batch((), {"input_ids": ids, "attention_mask": mask, "labels": labels}, _Tok(), mode="counts")
+    assert counts["examples"][0]["scored_spans"] == [[4, 7]] and counts["scored_tokens"] == 8
+    assert not {"input_ids", "labels", "text", "scored_text"} & set(counts["examples"][0])
+
+    # only the first rows are kept, the totals still cover the batch; ids may be positional; labels may be absent
+    wide = describe_batch((torch.ones(20, 4, dtype=torch.long),), {}, None, rows=3)
+    assert (wide["rows"], wide["rows_kept"], len(wide["examples"]), wide["real_tokens"]) == (20, 3, 3, 80)
+    assert wide["labels"] == "absent" and "scored_tokens" not in wide and wide["examples"][0]["starts_with_bos"] is None
+    assert "no labels were passed" in batch_line(batch_summary(wide))
+
+    # embeddings in place of ids: said, not guessed
+    odd = describe_batch((), {"inputs_embeds": torch.zeros(2, 3, 4)}, None)
+    assert "rows" not in odd and "input_ids" in odd["why"] and "not recorded" in batch_line(batch_summary(odd))
+
+    summary = batch_summary(doc)
+    assert "examples" not in summary and summary["rows_starts_with_bos"] == "1 of 2"
+    assert batch_line(summary) == ("first batch: 2 rows x 8 tokens, 12 not padding; 8 scored by the loss (67%); "
+                                   "1 of 2 rows start with the beginning-of-sequence token")
+
+
+def test_first_batch_modes_and_a_failure_that_does_not_stop_training(tmp_path, monkeypatch):
+    plain = lora_train(tmp_path)
+
+    def same(model):
+        return all(torch.equal(a, b) for a, b in zip(plain.state_dict().values(), model.state_dict().values()))
+
+    counts = lora_train(tmp_path, tmp_path / "runs" / "counts", batch="counts")
+    doc = json.loads((tmp_path / "runs" / "counts" / "spool" / FIRST_BATCH).read_text())
+    assert doc["mode"] == "counts" and doc["scored_tokens"] == 64 and "input_ids" not in doc["examples"][0]
+    assert same(counts) and not counts._forward_pre_hooks              # the hook removed itself
+
+    off = lora_train(tmp_path, tmp_path / "runs" / "off", batch="off")
+    assert not (tmp_path / "runs" / "off" / "spool" / FIRST_BATCH).exists() and same(off)
+    assert (tmp_path / "runs" / "off" / "spool" / TRAINING).exists()   # the other records do not depend on it
+
+    with pytest.raises(ValueError, match="batch must be one of"):
+        lora_train(tmp_path, tmp_path / "runs" / "bad", batch="everything")
+
+    # a writer that fails warns and training finishes with the same weights
+    import circuitreel.offline as offline
+
+    def broken(*a, **kw):
+        raise RuntimeError("no disk")
+    monkeypatch.setattr(offline, "describe_batch", broken)
+    monkeypatch.setattr(offline, "describe_training", broken)
+    with pytest.warns(RuntimeWarning, match="could not be recorded") as caught:
+        failed = lora_train(tmp_path, tmp_path / "runs" / "failed")
+    assert {"the first batch", "the training settings"} <= {str(w.message).split(" could not")[0].split(": ")[1] for w in caught
+                                                              if "could not be recorded" in str(w.message)}
+    spool = tmp_path / "runs" / "failed" / "spool"
+    assert same(failed) and not (spool / FIRST_BATCH).exists() and not (spool / TRAINING).exists()
+    assert read_spool(spool)[0]["state"] == "finished" and not failed._forward_pre_hooks
+    # and a run without those records still probes: an older spool has none of them
+    (spool / TRAINER_LOG).unlink()
+    monkeypatch.undo()
+    out = probe_run(tmp_path / "runs" / "failed", probes=write_probes(tmp_path / "p.jsonl"), log=lambda *_: None)
+    assert not {"training", "first_batch", "trainer_log"} & set(json.loads(Path(out["run_json"]).read_text())["run"])
 
 
 def test_writing_the_recipe_never_stops_training(tmp_path):
