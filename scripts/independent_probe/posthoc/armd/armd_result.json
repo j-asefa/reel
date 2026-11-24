@@ -1,0 +1,557 @@
+{
+ "missing_or_invalid": [],
+ "sets": {
+  "all 50 fault runs": {
+   "n": 50,
+   "correct": {
+    "B": 40,
+    "C": 40,
+    "A": 38,
+    "D": 49
+   },
+   "per_family": {
+    "B": {
+     "wrong_template": [
+      0,
+      10
+     ],
+     "answer_not_trained": [
+      10,
+      10
+     ],
+     "missing_eos": [
+      10,
+      10
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      10,
+      10
+     ]
+    },
+    "C": {
+     "wrong_template": [
+      5,
+      10
+     ],
+     "answer_not_trained": [
+      7,
+      10
+     ],
+     "missing_eos": [
+      10,
+      10
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      8,
+      10
+     ]
+    },
+    "A": {
+     "wrong_template": [
+      3,
+      10
+     ],
+     "answer_not_trained": [
+      5,
+      10
+     ],
+     "missing_eos": [
+      10,
+      10
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      10,
+      10
+     ]
+    },
+    "D": {
+     "wrong_template": [
+      9,
+      10
+     ],
+     "answer_not_trained": [
+      10,
+      10
+     ],
+     "missing_eos": [
+      10,
+      10
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      10,
+      10
+     ]
+    }
+   },
+   "D_minus_B": {
+    "wins": [
+     [
+      "wrong_template",
+      106
+     ],
+     [
+      "wrong_template",
+      100
+     ],
+     [
+      "wrong_template",
+      105
+     ],
+     [
+      "wrong_template",
+      101
+     ],
+     [
+      "wrong_template",
+      102
+     ],
+     [
+      "wrong_template",
+      107
+     ],
+     [
+      "wrong_template",
+      104
+     ],
+     [
+      "wrong_template",
+      103
+     ],
+     [
+      "wrong_template",
+      109
+     ]
+    ],
+    "losses": [],
+    "seed_block_totals": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     0,
+     1
+    ],
+    "sign_flip_p": 0.00390625
+   }
+  },
+  "40 eligible as preregistered": {
+   "n": 40,
+   "correct": {
+    "B": 30,
+    "C": 30,
+    "A": 28,
+    "D": 39
+   },
+   "per_family": {
+    "B": {
+     "wrong_template": [
+      0,
+      10
+     ],
+     "answer_not_trained": [
+      10,
+      10
+     ],
+     "missing_eos": [
+      0,
+      0
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      10,
+      10
+     ]
+    },
+    "C": {
+     "wrong_template": [
+      5,
+      10
+     ],
+     "answer_not_trained": [
+      7,
+      10
+     ],
+     "missing_eos": [
+      0,
+      0
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      8,
+      10
+     ]
+    },
+    "A": {
+     "wrong_template": [
+      3,
+      10
+     ],
+     "answer_not_trained": [
+      5,
+      10
+     ],
+     "missing_eos": [
+      0,
+      0
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      10,
+      10
+     ]
+    },
+    "D": {
+     "wrong_template": [
+      9,
+      10
+     ],
+     "answer_not_trained": [
+      10,
+      10
+     ],
+     "missing_eos": [
+      0,
+      0
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      10,
+      10
+     ]
+    }
+   },
+   "D_minus_B": {
+    "wins": [
+     [
+      "wrong_template",
+      106
+     ],
+     [
+      "wrong_template",
+      100
+     ],
+     [
+      "wrong_template",
+      105
+     ],
+     [
+      "wrong_template",
+      101
+     ],
+     [
+      "wrong_template",
+      102
+     ],
+     [
+      "wrong_template",
+      107
+     ],
+     [
+      "wrong_template",
+      104
+     ],
+     [
+      "wrong_template",
+      103
+     ],
+     [
+      "wrong_template",
+      109
+     ]
+    ],
+    "losses": [],
+    "seed_block_totals": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     0,
+     1
+    ],
+    "sign_flip_p": 0.00390625
+   }
+  },
+  "48 eligible with first-object accuracy": {
+   "n": 48,
+   "correct": {
+    "B": 40,
+    "C": 40,
+    "A": 38,
+    "D": 48
+   },
+   "per_family": {
+    "B": {
+     "wrong_template": [
+      0,
+      8
+     ],
+     "answer_not_trained": [
+      10,
+      10
+     ],
+     "missing_eos": [
+      10,
+      10
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      10,
+      10
+     ]
+    },
+    "C": {
+     "wrong_template": [
+      5,
+      8
+     ],
+     "answer_not_trained": [
+      7,
+      10
+     ],
+     "missing_eos": [
+      10,
+      10
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      8,
+      10
+     ]
+    },
+    "A": {
+     "wrong_template": [
+      3,
+      8
+     ],
+     "answer_not_trained": [
+      5,
+      10
+     ],
+     "missing_eos": [
+      10,
+      10
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      10,
+      10
+     ]
+    },
+    "D": {
+     "wrong_template": [
+      8,
+      8
+     ],
+     "answer_not_trained": [
+      10,
+      10
+     ],
+     "missing_eos": [
+      10,
+      10
+     ],
+     "high_lr": [
+      10,
+      10
+     ],
+     "uninformative_labels": [
+      10,
+      10
+     ]
+    }
+   },
+   "D_minus_B": {
+    "wins": [
+     [
+      "wrong_template",
+      106
+     ],
+     [
+      "wrong_template",
+      100
+     ],
+     [
+      "wrong_template",
+      105
+     ],
+     [
+      "wrong_template",
+      101
+     ],
+     [
+      "wrong_template",
+      102
+     ],
+     [
+      "wrong_template",
+      104
+     ],
+     [
+      "wrong_template",
+      103
+     ],
+     [
+      "wrong_template",
+      109
+     ]
+    ],
+    "losses": [],
+    "seed_block_totals": [
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     1,
+     0,
+     0,
+     1
+    ],
+    "sign_flip_p": 0.0078125
+   }
+  }
+ },
+ "clean_false_alarms": {
+  "B": 0,
+  "C": 1,
+  "A": 0,
+  "D": 0
+ },
+ "clean_D_primaries": [
+  "none",
+  "none",
+  "none",
+  "none",
+  "none",
+  "none",
+  "none",
+  "none",
+  "none",
+  "none"
+ ],
+ "predictions": {
+  "P1 wrong template >= 8 of 10": true,
+  "P2 each other family >= 9 of 10": true,
+  "P3 clean false alarms <= 1": true
+ },
+ "D_primary_by_condition": {
+  "clean": [
+   "none",
+   "none",
+   "none",
+   "none",
+   "none",
+   "none",
+   "none",
+   "none",
+   "none",
+   "none"
+  ],
+  "wrong_template": [
+   "labels_wrong_or_uninformative",
+   "prompt_format_mismatch",
+   "prompt_format_mismatch",
+   "prompt_format_mismatch",
+   "prompt_format_mismatch",
+   "prompt_format_mismatch",
+   "prompt_format_mismatch",
+   "prompt_format_mismatch",
+   "prompt_format_mismatch",
+   "prompt_format_mismatch"
+  ],
+  "answer_not_trained": [
+   "answer_not_trained",
+   "answer_not_trained",
+   "answer_not_trained",
+   "answer_not_trained",
+   "answer_not_trained",
+   "answer_not_trained",
+   "answer_not_trained",
+   "answer_not_trained",
+   "answer_not_trained",
+   "answer_not_trained"
+  ],
+  "missing_eos": [
+   "missing_end_token",
+   "missing_end_token",
+   "missing_end_token",
+   "missing_end_token",
+   "missing_end_token",
+   "missing_end_token",
+   "missing_end_token",
+   "missing_end_token",
+   "missing_end_token",
+   "missing_end_token"
+  ],
+  "high_lr": [
+   "learning_rate_too_high",
+   "learning_rate_too_high",
+   "learning_rate_too_high",
+   "learning_rate_too_high",
+   "learning_rate_too_high",
+   "learning_rate_too_high",
+   "learning_rate_too_high",
+   "learning_rate_too_high",
+   "learning_rate_too_high",
+   "learning_rate_too_high"
+  ],
+  "uninformative_labels": [
+   "labels_wrong_or_uninformative",
+   "labels_wrong_or_uninformative",
+   "labels_wrong_or_uninformative",
+   "labels_wrong_or_uninformative",
+   "labels_wrong_or_uninformative",
+   "labels_wrong_or_uninformative",
+   "labels_wrong_or_uninformative",
+   "labels_wrong_or_uninformative",
+   "labels_wrong_or_uninformative",
+   "labels_wrong_or_uninformative"
+  ]
+ }
+}
