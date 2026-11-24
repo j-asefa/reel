@@ -206,7 +206,21 @@ after launch, with no host-key failure. All five seed-109 machines finished toge
 time (each `finish` a few minutes); with the 10-minute autodown then in force the last were ended first. Likely, not shown.
 No outcome was seen; the owner had both rerun.
 
-## J. Approval status
+## J. Amendment 2026-11-24 (third): judge model is Claude Sonnet 5.5, not Sol 6.2
+
+Owner instruction 2026-11-24 ("Don't use codex, use Claude sonnet"), before any judge ran and before anyone read an
+outcome. The protocol fixes "the same frozen Sol 6.2 configuration" for all three arms; all arms now use
+`claude -p --model claude-sonnet-5-5` instead (`judge.py`). Consequences:
+1. Every arm uses the same judge, so the within-study A/B/C comparison is unaffected in design.
+2. **Results are not comparable with the earlier studies' Sol 6.2 judges**; any cross-study statement must say so.
+3. Isolation is kept: bubblewrap, packet read-only at /work/in, verdict directory writable, a fresh home holding only a copy
+   of the Claude login (no user settings, CLAUDE.md, memory, hooks, plugins or MCP), `--no-session-persistence`, tools
+   Read, Glob, Grep, Bash, Write. Each verdict archives the CLI's JSON result (model usage, turns, cost).
+4. Smoke test on a toy packet (not study data): exit 0, model `claude-sonnet-5-5`, verdict written, `/home/user/.ssh`
+   not visible, $0.03.
+Judge cost is metered for Claude (it was not for the codex login): measure on the first packets before running all 225.
+
+## K. Approval status
 
 2026-11-24: the owner raised the ceiling again, to **$200** (from $160), so the remaining runs can all run at once;
 rentguard `total_budget_usd` set to 200 to match.

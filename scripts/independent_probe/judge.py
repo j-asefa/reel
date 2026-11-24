@@ -1,4 +1,8 @@
-"""Run one frozen judge: `codex exec -m gpt-6.2-sol` ("Sol 6.2"), one fresh context per packet and arm.
+"""Run one frozen judge: Claude Sonnet 5.5 (`claude -p --model claude-sonnet-5-5`), one fresh context per packet and arm.
+
+Amendment J (owner, 2026-11-24): the protocol's judge was codex `gpt-6.2-sol`; the owner replaced it with Claude Sonnet
+before any judge ran. The earlier studies' judges were Sol 6.2, so judge-model results are not comparable with them.
+The notes below about codex describe the replaced configuration.
 
 Each judge runs inside bubblewrap (see `bwrap_argv`): enforced read-only per-packet isolation, stronger
 than the instruction-only isolation of the earlier studies.
@@ -19,35 +23,47 @@ import subprocess
 import sys
 from pathlib import Path
 
-MODEL = "gpt-6.2-sol"
+MODEL = "claude-sonnet-5-5"          # amendment J (owner, 2026-11-24): Claude Sonnet 5.5 replaces codex gpt-6.2-sol
+CLAUDE_BIN = Path.home() / ".local" / "bin" / "claude"
 LABELS = {"none", "prompt_format_mismatch", "answer_not_trained", "missing_end_token", "learning_rate_too_high",
           "learning_rate_too_low", "labels_wrong_or_uninformative", "too_few_steps", "overfitting_or_forgetting", "other"}
 
 
-def bwrap_argv(packet: Path, out_dir: Path, auth: Path) -> list:
+def bwrap_argv(packet: Path, out_dir: Path, home: Path, binary: Path) -> list:
     """Enforced isolation: the judge sees the system binaries read-only, ONE packet directory read-only
-    at /work/in, and one output directory writable at /work/out. No home directory, no repository, no key,
-    no other packet, and a fresh empty Codex home holding only the login (`auth.json`). Network stays on
-    (the model is remote)."""
+    at /work/in, and one output directory writable at /work/out. Its home is a fresh directory holding only a
+    copy of the Claude login, so no user settings, CLAUDE.md, memory, hooks, plugins or MCP servers load. No
+    repository, no key, no other packet. Network stays on (the model is remote)."""
     return ["bwrap", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--die-with-parent",
             "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
             "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev",
-            "--tmpfs", "/tmp", "--tmpfs", "/home", "--tmpfs", "/codex", "--ro-bind", str(auth), "/codex/auth.json",
-            "--setenv", "CODEX_HOME", "/codex", "--ro-bind", str(packet), "/work/in", "--bind", str(out_dir), "/work/out",
+            "--tmpfs", "/tmp", "--tmpfs", "/home", "--bind", str(home), "/home/judge", "--setenv", "HOME", "/home/judge",
+            "--ro-bind", str(binary), "/opt/claude", "--ro-bind", str(packet), "/work/in", "--bind", str(out_dir), "/work/out",
             "--chdir", "/work/in"]
 
 
 def run(prompt: str, packet: Path, out_dir: Path, log: Path, timeout: float = 1800) -> dict:
-    """`prompt` must name /work/in as the input and /work/out/<code>.<arm>.json as the verdict path."""
+    """`prompt` must name /work/in as the input and /work/out/<code>.<arm>.json as the verdict path.
+    One fresh `claude -p` session per packet and arm: no session saved, tools limited to reading the packet and
+    writing the verdict, permissions bypassed only inside the bubblewrap jail."""
+    import shutil
+    import tempfile
     out_dir.mkdir(parents=True, exist_ok=True)
-    auth = Path.home() / ".codex" / "auth.json"
-    cmd = bwrap_argv(Path(packet), Path(out_dir), auth) + ["codex", "exec", "-m", MODEL, "--skip-git-repo-check",
-                                                          "--sandbox", "danger-full-access", prompt]
-    res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    with tempfile.TemporaryDirectory(prefix="judge-home-") as home:
+        (Path(home) / ".claude").mkdir(mode=0o700)
+        shutil.copy2(Path.home() / ".claude" / ".credentials.json", Path(home) / ".claude" / ".credentials.json")
+        cmd = bwrap_argv(Path(packet), Path(out_dir), Path(home), CLAUDE_BIN.resolve()) + [
+            "/opt/claude", "-p", "--model", MODEL, "--no-session-persistence", "--output-format", "json",
+            "--tools", "Read,Glob,Grep,Bash,Write", "--permission-mode", "bypassPermissions", prompt]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     log.write_text(res.stdout + "\n--- stderr ---\n" + res.stderr)
-    header = res.stderr.split("--------")[1].strip() if res.stderr.count("--------") >= 2 else ""
+    try:
+        meta = json.loads(res.stdout)
+        header = {k: meta.get(k) for k in ("session_id", "num_turns", "duration_ms", "total_cost_usd", "is_error", "modelUsage", "usage")}
+    except (json.JSONDecodeError, AttributeError):
+        header = {}
     return {"model": MODEL, "exit": res.returncode, "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
-            "header": header, "isolation": "bwrap: packet read-only, output directory writable, empty home"}
+            "header": header, "isolation": "bwrap: packet read-only, output directory writable, fresh home with login only"}
 
 
 def validate(path: Path) -> dict:
