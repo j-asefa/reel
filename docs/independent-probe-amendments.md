@@ -179,5 +179,8 @@ API call). Tests: 22 pass (new: vanished machine held, failed finish held). Ceil
 
 ## I. Approval status
 
+2026-11-24: the owner raised the ceiling again, to **$200** (from $160), so the remaining runs can all run at once;
+rentguard `total_budget_usd` set to 200 to match.
+
 The owner confirmed in this session: ceiling $125, per-rental limits (now 180 min / $3.50), concurrency up to 30 after a
 first clean run is collected, and amendment E. Nothing is relaunched until this commit is pushed and the manifest verifies.

@@ -406,7 +406,7 @@
   }
  },
  "code": {
-  "docs/independent-probe-amendments.md": "061563c92b1260fb9a636b1cd63a75fa2eed25c1d55ec479f5e5de25bb74339a",
+  "docs/independent-probe-amendments.md": "22b4e142c257f292609a555fec444fd58f2651dca33bfed853ef28d4c2b15f58",
   "docs/independent-probe-study.md": "9ad3e980934b4006a6948091f73033587230812a6e3f873230d8de591886890d",
   "pyproject.toml": "c22280acf3ea99c40d5648dd9e1d4c5ff19ec830b7d11fd25bfa86819ab1a5ef",
   "scripts/independent_probe/envcheck.py": "712f368ab85f9e6b451987c2813b9bc34a76e5932536439369f8ee5abedd774b",
@@ -459,11 +459,9 @@
   "src/circuitreel/tap.py": "b1477285f9883adacdf5952dabf13f9fafe1aa0d066b7803d2993b9a4cb3a0e1"
  },
  "git": {
-  "head": "a76a46dbe1b9951e5d51a3a762114c88fa172790",
+  "head": "8c7d28921690342695f333afa4d6a9fec579891d",
   "dirty_files": [
-   "ocs/independent-probe-amendments.md",
-   "scripts/independent_probe/orchestrate.py",
-   "tests/test_independent_probe.py"
+   "ocs/independent-probe-amendments.md"
   ]
  }
 }
