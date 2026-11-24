@@ -953,3 +953,45 @@ What this establishes:
 **Advice for an H200 user (replaces the sixth run's).** With torch 2.14.1, install `nvidia-cudnn-cu13==9.28.1.4`
 (or later) into the environment and run `circuitreel preflight`. On 9.24, use a non-cuDNN SDPA backend (flash,
 efficient, math) or eager attention.
+
+## 2026-11-23, eighth run: Unsloth and the full probe on cuDNN 9.28.1.4 (plan, written before renting)
+
+Main at b3cc68f (merged `bx/h200-bisect`); branch `bx/h200-verify`. One single H200 (`bx-h200-verify`), at
+most 25 minutes (about $2), `scripts/h200_bisect/driver4.sh`. Unsloth 2026.11.9 as installed in the fourth run
+(torch 2.14.1+cu130, cuDNN 9.24.0). Runs, in order:
+
+1. control on 9.24: `circuitreel preflight --loader unsloth --dtype bfloat16` once; expected to fail, and its
+   message should now print the cuDNN upgrade command;
+2. `pip install --no-deps nvidia-cudnn-cu13==9.28.1.4` (and `pip check`, expected to report torch's pin);
+3. the Unsloth preflight twice and the PEFT preflight once on 9.28;
+4. the product path end to end: `scripts/unsloth_spike/setup_check.py train bf16` (Unsloth + SFTTrainer + the one
+   `circuitreel.watch` line, 200 steps), the run directory copied, `circuitreel probe` (the full probe: attention
+   rows, interventions, direct attribution) on each copy in its own fresh process, the two records compared with
+   the preflight's comparison (`compare_runs.py`), and `setup_check.py verify bf16` (bars U1–U4).
+
+**Works as expected** if steps 3 and 4 all report identical records, the bars pass, and each record's
+`run.cudnn_version` is `9.28.1`. Any difference means it does not.
+
+### Results: the eighth run (2026-11-23, 22:42–22:55 UTC)
+
+Machine: 1 × H200, Hyperbolic `us-east-1`, rental `rental-id` (`bx-h200-verify`), GPU UUID
+`GPU-00000000-0000-0000-0000-000000000001` (the GPU of the fourth and sixth runs), driver 580.196.07, ECC 0 before
+and after. Unsloth 2026.11.9, torch 2.14.1+cu130, transformers 5.17.0, PEFT 0.22.0, TRL 1.15.0. Requested 22:42:11,
+running 100 s later, terminated through the API at 22:55:44 (`Terminated`): **13 min 33 s, about $1.11**.
+Records: `spike_out/process_repro8/` (the two 58 MB full-probe records are not committed; their sha256 are in
+`sc_runs/sha256.txt`).
+
+| Run | Result |
+| --- | --- |
+| control, cuDNN 9.24.0: `circuitreel preflight --loader unsloth --dtype bfloat16` | **exit 1** (effect margin 0.44, logprob 0.26). The new message named cuDNN 9.24 and printed `pip install --no-deps "nvidia-cudnn-cu13==9.28.1.4"` (`control_unsloth_924.txt`) |
+| `pip install --no-deps nvidia-cudnn-cu13==9.28.1.4`, then `pip check` | `torch.backends.cudnn.version()` 92801; `pip check` exit 1, reporting only `torch 2.14.1 has requirement nvidia-cudnn-cu13==9.24.0.43 ... but you have nvidia-cudnn-cu13 9.28.1.4`, as the message warns |
+| Unsloth preflight on 9.28, twice | **`PREFLIGHT OK`, 2 of 2** (46 s each) |
+| PEFT preflight on 9.28 | **`PREFLIGHT OK`** |
+| full probe, end to end: `setup_check.py train bf16` (Unsloth + SFTTrainer + `circuitreel.watch`, 200 steps, 55 s), the run copied, `circuitreel probe` on each copy in its own fresh process | both exit 0; the two records (11 steps, 1,430 observations each, attention rows, interventions and direct attribution) are **identical**: 0.0 in every baseline, paired effect and direct value, same steps, focus heads and interventions, 100% same verdicts (`compare_runs.py`). The files' sha256 differ only because each stores its own run id, time and path |
+| `setup_check.py verify bf16` | **U1–U4 all pass**; the prober's mean log P on the taught prompts differs from the trainer's own by 1.0e-6 nats (largest single prompt 3.7e-5) |
+| `run.cudnn_version` in both full-probe records | `9.28.1` |
+
+**Works as expected, by the bars written before the run.** With cuDNN 9.28.1.4 on an H200 that differed on 9.24
+minutes earlier, the Unsloth loader and the full probe agree exactly across fresh processes, and records now
+show which cuDNN made them. One machine, one try each for the full probe. Recorder steps past 200, other models,
+4-bit and multi-GPU layouts were not run.
