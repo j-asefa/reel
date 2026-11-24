@@ -41,6 +41,8 @@ Read them before interpreting anything else when a fine-tune did not learn:
   whole batch. State what it shows, for example "the loss covered 100% of tokens, prompt
   included" or "0 of 8 rows start with the beginning-of-sequence token"; whether that is a
   fault depends on what the user intended, so ask or check the script before calling it one.
+  Unsloth packs a batch's examples into one row; the record then has `sequences` and each
+  example is one packed sequence, with `scored_spans` counted from its own start.
   It is a sample of the user's training data: do not paste `text` into anything shared
   without asking. `batch="counts"` records no ids or text, `batch="off"` nothing.
 * `training.json`: learning rate, schedule, batch size, accumulation, clipping, seed and the
