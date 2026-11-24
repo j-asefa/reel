@@ -2,8 +2,8 @@
 
 Protocol: [independent-probe-study.md](independent-probe-study.md). Amendments D to O: [independent-probe-amendments.md](independent-probe-amendments.md).
 Scored 2026-11-24 with `score_all.py` (committed in 4394cab before it was run). Raw outputs: `~/.ip-study/results/`
-(`primary.json`, `secondary.json`, `rows.json`). This page reports what the preregistered analysis produced; it adds
-no post hoc analysis.
+(`primary.json`, `secondary.json`, `rows.json`). The sections up to [Cost](#cost) report what the preregistered
+analysis produced. A clearly marked [post hoc section](#post-hoc-analysis-not-preregistered) follows them.
 
 ## Result
 
@@ -13,8 +13,9 @@ no post hoc analysis.
 | Secondary (15 lesion cases, 45 judges) | **Inconclusive** | 7 effective lesions of the 8 required, and 1 attention lesion of the 3 required |
 
 In both studies `score.py` stops at the manipulation check, so **no arm comparison (C against B, A against C) was
-computed**. The study does not show that probe answers or interventions help diagnosis, and it does not show that they
-do not.
+computed**. The preregistered analysis does not show that probe answers or interventions help diagnosis, and it does
+not show that they do not. Post hoc, the unreported verdicts point to no advantage on these five faults (see
+[below](#post-hoc-analysis-not-preregistered)); that is not a preregistered result.
 
 ## Primary: manipulation check
 
@@ -79,6 +80,75 @@ controls were unchanged. Scaling one attention head by -4 is too weak to break t
 ## What a follow-up would need
 
 1. Score fields from the first JSON object (or report validity and stopping separately) so the missing-end-token rule
-   can pass.
+   can pass. The existing data needs no new runs for this: it has been rescored post hoc, below.
 2. Lesions strong enough to take effect in attention: a whole attention layer, or a larger factor, chosen before outcomes.
-3. A preregistered protocol for both, frozen and smoke-checked as this one was.
+   See the caveat on what localising a lesion shows, below.
+3. Faults the baseline does not already catch. Arm B diagnosed four of these five families perfectly (below); the same
+   five faults would hit the same ceiling.
+4. Each fault's manipulation check run end to end on the development seed before the main stage. That would have caught
+   the parsing rule.
+5. A preregistered protocol for all of the above, frozen and smoke-checked as this one was.
+
+## Post hoc analysis (not preregistered)
+
+**Everything in this section was computed after the preregistered result was known. It cannot change the preregistered
+verdicts above, which stay inconclusive.** Script: [`scripts/independent_probe/posthoc/rescore.py`](../scripts/independent_probe/posthoc/rescore.py),
+output: [`posthoc/output.txt`](../scripts/independent_probe/posthoc/output.txt). Run from `scripts/independent_probe`
+with `python3 -I posthoc/rescore.py`; it reads `~/.ip-study/results/rows.json` and each collected run's `train.json`.
+It changes one thing: a run's field accuracy is taken from the first JSON object in each generation
+(`json.JSONDecoder().raw_decode`). Everything else is `score.py` unchanged. Two separate runs of the script gave
+identical output.
+
+### Rescored manipulation check
+
+| Fault | First-object field accuracy, seeds 100 to 109 | Effective (of 10) |
+|---|---|---|
+| Missing end token | 0.995, 1.0, 0.995, 0.99, 0.995, 0.99, 0.99, 0.995, 0.995, 0.995 (stop rate 0.0 in all) | 10 |
+| Wrong template | 0.73, 0.19, 0.565, 0.605, 0.73, 0.59, 0.35, 0.855, 0.865, 0.72 | 8 |
+
+Clean runs and the other three families are unchanged. The parser change also raises wrong-template accuracy: seeds 107
+and 108 are above clean mean minus 0.15 (0.841), so they stop counting as effective. Eight of 10 still meets the
+family bar. Eligible fault runs: 48.
+
+### Arm comparison (first-object accuracy, 48 eligible, `score.primary` unchanged)
+
+Status from `score.primary`: **no demonstrated advantage** (not proof of equivalence).
+
+Correct primary diagnosis (wrong template of 8, other families of 10):
+
+| Arm | Total (of 48) | Wrong template | Answer not trained | Missing end token | High LR | Uninformative labels | Clean false alarms |
+|---|---|---|---|---|---|---|---|
+| B (baseline) | 40 | 0 | 10 | 10 | 10 | 10 | 0 |
+| C (probe answers) | 40 | 5 | 7 | 10 | 10 | 8 | 1 |
+| A (probes + interventions) | 38 | 3 | 5 | 10 | 10 | 10 | 0 |
+
+| Comparison | Net gain | p | Holm p | Practical bar | First-only wins | Second-only wins | Seed-block totals (100 to 109) |
+|---|---|---|---|---|---|---|---|
+| C minus B | 0.000 | 1.0 | 1.0 | not met | 5, all wrong template | 5 | −1, 1, 0, 1, 1, 1, −1, 0, −1, −1 |
+| A minus C | −0.042 | 0.75 | 1.0 | not met | 3 (uninformative labels, wrong template) | 5 | 1, 0, −1, −1, 0, −2, 0, 0, 0, 1 |
+
+On all 50 fault runs with no eligibility filter the totals are B 40, C 40, A 38 (wrong template 0, 5 and 3 of 10).
+
+Two observations from these numbers:
+
+- **Baseline ceiling.** B was 10 of 10 in four of the five families, so only wrong template left room for C to win.
+  The practical bar needs a net gain of at least 0.20 and first-only wins in at least two families; neither could be
+  met for C minus B whatever the probes showed (at most 8 of 48 = 0.167, in one family).
+- **Probe data lowered accuracy on answer not trained** (B 10, C 7, A 5). In those misses the correct label was usually
+  the judge's secondary (C 2 of 3, A 4 of 5); the same held for C's two uninformative-labels misses (2 of 2). The
+  misses chose `labels_wrong_or_uninformative`.
+
+### Lesion localisation (the judges' verdicts, not shown above)
+
+| Arm | Exact family and layer, all 12 lesions | Of the 7 effective | Control false alarms (of 3) |
+|---|---|---|---|
+| B | 0 | 0 | 1 |
+| C | 0 | 0 | 0 |
+| A | 12 | 7 | 0 |
+
+A also located the five attention lesions that did not meet the accuracy-drop rule. Per-case verdicts are in
+`output.txt`.
+
+Caveat: arm A's intervention restores each component from the unlesioned checkpoint, so locating the site is close to
+reading the largest effect in a table. This shows the measurement works mechanically on artificial lesions. It does not
+show that interventions help with real training faults, and by the protocol's own rule it cannot rescue the primary.
