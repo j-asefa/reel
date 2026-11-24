@@ -64,7 +64,7 @@ def run(prompt: str, packet: Path, out_dir: Path, log: Path, timeout: float = 18
         header = {k: meta.get(k) for k in ("session_id", "num_turns", "duration_ms", "total_cost_usd", "is_error", "modelUsage", "usage")}
     except (json.JSONDecodeError, AttributeError):
         header = {}
-    return {"model": MODEL, "exit": res.returncode, "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+    return {"model": MODEL, "cli": str(CLAUDE_BIN.resolve()), "cli_version": CLAUDE_BIN.resolve().name, "exit": res.returncode, "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
             "header": header, "isolation": "bwrap: packet read-only, output directory writable, fresh home with the shared login bound in"}
 
 

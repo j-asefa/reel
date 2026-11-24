@@ -233,7 +233,7 @@ Two pieces the protocol requires were not yet built when judging was due:
    `state.json` "decisions" names one), refuses unless all 60 are collected, makes the key once (`packets.new_codes`),
    builds B/C/A packets, and freezes a shuffled (code, arm) order in the key directory; `judge` runs the next N judges in
    that order, resumable, validating each verdict's schema and logging the CLI's usage per judge; it prints no score.
-   One test added (24 pass). Lesion judging (family + layer verdicts) is not built yet.
+   Each judge record also stores the Claude Code CLI path and version it ran (2.1.325 today). One test added (24 pass). Lesion judging (family + layer verdicts) is not built yet.
 Owner plan 2026-11-24: run the first 5 judges, report usage and time per judge, then the rest.
 
 ## L. Approval status
