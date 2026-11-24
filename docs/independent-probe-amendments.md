@@ -196,6 +196,11 @@ Changes: the orchestrator's SSH forgets a changed host key for that address (`ss
 Owner decisions 2026-11-24: rerun wrong_template-108 (its st-89 copy is unverified; kept, not used); run missing_eos-104
 once more as the check of this diagnosis.
 
+**uninformative_labels-101 (owner decision 2026-11-24):** count the first copy (st-15) only if it is internally consistent,
+else the verified rerun (st-41). Checked without reading any score: spool state finished, index lists 11 snapshots, but
+**8 of the 11 snapshot files (steps 180 to 600) are missing** from the st-15 copy (12 files against st-41's 21); the
+JSON files parse. So **st-41 counts**; st-15 is kept and excluded.
+
 ## J. Approval status
 
 2026-11-24: the owner raised the ceiling again, to **$200** (from $160), so the remaining runs can all run at once;
