@@ -644,7 +644,8 @@ def _attach(model, loader: str):
 
 
 def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] = None, model_spec: Optional[str] = None,
-              capabilities: bool = True, cap: int = 30, timeout_s: Optional[float] = None, log=print, answers_only: bool = False) -> dict:
+              capabilities: bool = True, cap: int = 30, timeout_s: Optional[float] = None, log=print, answers_only: bool = True,
+              retention: bool = True) -> dict:
     """Probe every snapshot of a run directory and write ``run.json`` and ``dashboard.html``
     into it. Returns ``{"run_json", "dashboard", "steps", "probes", "loader"}``.
 
@@ -680,11 +681,43 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
         log(f"trainer log: {kept['trainer_log']['rows']} rows in {spool / TRAINER_LOG} "
             f"({', '.join(kept['trainer_log']['names'])})")
     return _probe(model, tok, loader, spool, out_dir, path, losses, run_info, answers_only=answers_only,
-                  capabilities=capabilities, cap=cap, follow=follow, timeout_s=timeout_s, log=log)
+                  capabilities=capabilities, cap=cap, follow=follow, timeout_s=timeout_s, log=log, retention=retention)
+
+
+def _retention(model, tok, loader: str, prober, log) -> Optional[dict]:
+    """The chat retention check (``circuitreel.retention``) at the first and the last snapshot. Never raises: a
+    probe that has finished is not lost to it."""
+    from . import retention as R
+    if R.chat_text(tok, "x") is None:
+        log("chat retention: not checked (the tokenizer has no chat template)")
+        return None
+    try:
+        rows = sorted(prober.source.read()[1], key=lambda r: r["step"])
+        rows = [r for r in rows if r["step"] in prober.rec.observations]
+        if len(rows) < 2:
+            log("chat retention: not checked (it needs two snapshots)")
+            return None
+        if loader == "unsloth":
+            try:
+                from unsloth import FastLanguageModel
+                FastLanguageModel.for_inference(model)
+            except Exception:                            # noqa: BLE001
+                pass
+        qs = R.questions()
+        prober.load(rows[0])
+        first = R.ask(model, tok, qs)
+        prober.load(rows[-1])
+        info = R.summarise(qs, rows[0]["step"], first, rows[-1]["step"], R.ask(model, tok, qs))
+        log(R.line(info))
+        return info
+    except Exception as e:                               # noqa: BLE001
+        warnings.warn(f"circuitreel: the chat retention check failed ({type(e).__name__}: {e}); the probe record is "
+                      "complete without it", RuntimeWarning)
+        return None
 
 
 def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_info: dict, answers_only: bool,
-           capabilities: bool, cap: int, follow: bool, timeout_s, log) -> dict:
+           capabilities: bool, cap: int, follow: bool, timeout_s, log, retention: bool = True) -> dict:
     """The part of probing shared by a spool and a checkpoint directory: choose the probes,
     build the recorder, probe every snapshot of ``source`` and write the record."""
     from .probes import capabilities as capability_probes
@@ -750,19 +783,25 @@ def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_inf
         raise SetupError(f"{prober.spool} holds no snapshots yet")
     for step, loss in losses:
         rec.record_loss(step, loss)
+    kept = _retention(model, tok, loader, prober, log) if retention else None
+    if kept is not None:
+        rec.run_info["retention"] = kept
     files = {"run_json": str(out_dir / "run.json"), "dashboard": str(out_dir / "dashboard.html")}
     rec.export(files["run_json"], dashboard=files["dashboard"])
     if answers_only:
         from .answers import answer_summary
         files["answers_json"] = str(out_dir / "answers.json")
-        Path(files["answers_json"]).write_text(json.dumps(answer_summary(rec.to_dict()), indent=1) + "\n")
+        summary = answer_summary(rec.to_dict())
+        if kept is not None:
+            summary["retention"] = {k: v for k, v in kept.items() if k != "replies"}
+        Path(files["answers_json"]).write_text(json.dumps(summary, indent=1) + "\n")
     return {**files, "steps": sorted(order), "probes": len(chosen), "loader": loader,
             "spool_state": prober.source.read()[0].get("state"), "frozen_weights_verified": prober.verified}
 
 
 def probe_checkpoints(out_dir, probes=None, out=None, dtype: Optional[str] = None, quantization: Optional[str] = None,
                       loader: str = "peft", device: Optional[str] = None, capabilities: bool = True, cap: int = 30,
-                      answers_only: bool = True, log=print) -> dict:
+                      answers_only: bool = True, log=print, retention: bool = True) -> dict:
     """Probe the ``checkpoint-N`` directories a Hugging Face Trainer saved (``save_steps``),
     with nothing added to training. Writes ``run.json`` and ``dashboard.html`` (and
     ``answers.json`` when ``answers_only``) into ``out`` (default ``out_dir/circuitreel``).
@@ -826,7 +865,8 @@ def probe_checkpoints(out_dir, probes=None, out=None, dtype: Optional[str] = Non
         log(f"checkpoints: {source.step0_note}")
     res = _probe(model, tok, loader, source, dest, probes, history["losses"],
                  {"name": out_dir.name, "probed_from": str(out_dir), "checkpoints": rebuild},
-                 answers_only=answers_only, capabilities=capabilities, cap=cap, follow=False, timeout_s=None, log=log)
+                 answers_only=answers_only, capabilities=capabilities, cap=cap, follow=False, timeout_s=None, log=log,
+                 retention=retention)
     return {**res, "checkpoints": rebuild}
 
 

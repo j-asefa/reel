@@ -119,7 +119,7 @@ def test_watch_then_probe_on_a_lora_fine_tune(tmp_path, capsys):
     assert any(not torch.equal(p, fresh[n]) for n, p in trainable(model).items())
 
     # the command, with no arguments beyond the directory
-    assert main(["probe", str(run)]) == 0
+    assert main(["probe", str(run), "--full"]) == 0
     out = capsys.readouterr().out
     assert "probed steps [0, 3, 6, 9, 12] with 3 prompts" in out and "change, first to last step" in out
     assert "taught:" in out and "kept:" in out
@@ -147,7 +147,7 @@ def test_probe_refuses_a_model_that_is_not_the_trainers(tmp_path):
     torch.manual_seed(5)                                               # other base weights under the same name
     transformers.LlamaForCausalLM(cfg).save_pretrained(base_dir(tmp_path))
     with pytest.raises(SetupError, match="not the trainer's"):
-        probe_run(run, log=lambda *_: None)
+        probe_run(run, answers_only=False, log=lambda *_: None)
     assert not (run / "run.json").exists()
 
 
@@ -177,11 +177,11 @@ def test_a_spool_without_a_recipe_needs_a_model_function(tmp_path, capsys):
     probes = write_probes(tmp_path / "p.jsonl")
     assert main(["probe", str(run), "--probes", str(probes)]) == 2
     assert "--model module:function" in capsys.readouterr().err
-    res = probe_run(run, probes=probes, model_spec="test_offline:tiny", log=lambda *_: None)
+    res = probe_run(run, probes=probes, model_spec="test_offline:tiny", answers_only=False, log=lambda *_: None)
     assert res["steps"] == [0, 2, 4, 6] and res["probes"] == 3 and res["loader"] == "python"
     validate_run(json.loads((run / "run.json").read_text()))
     with pytest.raises(SetupError, match="no probe prompts"):
-        probe_run(run, model_spec="test_offline:tiny", log=lambda *_: None)
+        probe_run(run, model_spec="test_offline:tiny", answers_only=False, log=lambda *_: None)
     with pytest.raises(SetupError, match="no snapshots in"):
         probe_run(tmp_path / "nowhere")
 
@@ -323,7 +323,7 @@ def test_first_batch_modes_and_a_failure_that_does_not_stop_training(tmp_path, m
     # and a run without those records still probes: an older spool has none of them
     (spool / TRAINER_LOG).unlink()
     monkeypatch.undo()
-    out = probe_run(tmp_path / "runs" / "failed", probes=write_probes(tmp_path / "p.jsonl"), log=lambda *_: None)
+    out = probe_run(tmp_path / "runs" / "failed", probes=write_probes(tmp_path / "p.jsonl"), answers_only=False, log=lambda *_: None)
     assert not {"training", "first_batch", "trainer_log"} & set(json.loads(Path(out["run_json"]).read_text())["run"])
 
 
@@ -444,7 +444,7 @@ def test_probe_run_multi_token_on_a_lora_fine_tune(tmp_path):
     import warnings
     with warnings.catch_warnings():
         warnings.filterwarnings("error", message=".*direct logit attribution.*")
-        res = probe_run(run, capabilities=False, log=lambda *_: None)
+        res = probe_run(run, capabilities=False, answers_only=False, log=lambda *_: None)
     assert res["probes"] == 2
     record = json.loads((run / "run.json").read_text())
     validate_run(record)
@@ -482,7 +482,7 @@ def test_capability_prompts_on_pretrained_gpt2(tmp_path):
     recipe = json.loads((tmp_path / "run" / "spool" / RECIPE).read_text())
     assert recipe["loader"] == "peft" and recipe["base"]["name_or_path"] == "gpt2" and recipe["tokenizer"] == "gpt2"
     lines = []
-    res = probe_run(tmp_path / "run", cap=2, log=lines.append)
+    res = probe_run(tmp_path / "run", cap=2, answers_only=False, log=lines.append)
     assert res["steps"] == [0, 2] and 0 < res["probes"] <= 6
     record = json.loads((tmp_path / "run" / "run.json").read_text())
     validate_run(record)

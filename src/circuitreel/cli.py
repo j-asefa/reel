@@ -54,11 +54,17 @@ def main(argv=None):
     p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch, or a Trainer's saved checkpoints; "
                                      "writes run.json and dashboard.html")
     p.add_argument("run_dir", nargs="?", default=None, help="the directory given to circuitreel.watch (or its spool)")
-    p.add_argument("--answers-only", action="store_true", help="score probe answers across snapshots without attention hooks or interventions")
+    p.add_argument("--answers-only", action="store_true",
+                   help="the default, kept so earlier commands still run: score probe answers across snapshots without "
+                        "attention hooks or interventions")
+    p.add_argument("--no-retention", action="store_true",
+                   help="skip the chat retention check (generated replies to fixed questions at the first and last snapshot)")
     p.add_argument("--checkpoints", default=None, metavar="OUTPUT_DIR",
                    help="instead of a watch directory: a Hugging Face Trainer output_dir with checkpoint-N/ LoRA adapters. "
                         "Probe answers only unless --full")
-    p.add_argument("--full", action="store_true", help="with --checkpoints: record attention rows and interventions too")
+    p.add_argument("--full", action="store_true",
+                   help="also record attention rows and measure interventions (head and layer ablations, patching); "
+                        "much slower, and not shown to help diagnose training faults")
     p.add_argument("--dtype", default=None, help="with --checkpoints (required): the dtype the run loaded the base model in: "
                                                  "float32, bfloat16 or float16")
     p.add_argument("--quantization", default=None, help="with --checkpoints: none, 4bit (NF4, double quantisation), 8bit, "
@@ -100,7 +106,7 @@ def main(argv=None):
         if (args.run_dir is None) == (args.checkpoints is None):
             print("circuitreel probe: give a watch run directory or --checkpoints OUTPUT_DIR (one of them)", file=sys.stderr)
             return 2
-        ckpt_only = {"--full": args.full, "--dtype": args.dtype, "--quantization": args.quantization,
+        ckpt_only = {"--dtype": args.dtype, "--quantization": args.quantization,
                      "--out": args.out, "--loader": args.loader != "peft"}
         if args.checkpoints is None and any(ckpt_only.values()):
             print(f"circuitreel probe: {', '.join(k for k, v in ckpt_only.items() if v)} only apply with --checkpoints",
@@ -112,15 +118,17 @@ def main(argv=None):
         if args.full and args.answers_only:
             print("circuitreel probe: --full and --answers-only contradict each other", file=sys.stderr)
             return 2
-        answers_only = args.answers_only or (args.checkpoints is not None and not args.full)
+        answers_only = not args.full
         try:
             if args.checkpoints is not None:
                 res = probe_checkpoints(args.checkpoints, probes=args.probes, out=args.out, dtype=args.dtype,
                                         quantization=args.quantization, loader=args.loader, device=args.device,
-                                        capabilities=not args.no_capabilities, cap=args.cap, answers_only=answers_only)
+                                        capabilities=not args.no_capabilities, cap=args.cap, answers_only=answers_only,
+                                        retention=not args.no_retention)
             else:
                 res = probe_run(args.run_dir, answers_only=answers_only, probes=args.probes, follow=args.follow,
-                                device=args.device, model_spec=args.model, capabilities=not args.no_capabilities, cap=args.cap)
+                                device=args.device, model_spec=args.model, capabilities=not args.no_capabilities, cap=args.cap,
+                                retention=not args.no_retention)
         except SetupError as err:
             print(f"circuitreel probe: {err}", file=sys.stderr)
             return 2
