@@ -71,16 +71,21 @@ def prepare(state_dir: Path, base_train: Path) -> None:
     print(json.dumps({"runs": len(codes), "judges": len(order), "materials": str(jd / "materials")}))
 
 
-def judge_next(state_dir: Path, limit: int) -> None:
+def judge_next(state_dir: Path, limit: int, workers: int = 1) -> None:
+    """Run the next `limit` judges in the frozen order, `workers` at a time (amendment L). Resumable: a judge whose
+    verdict file exists is skipped."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
     jd = state_dir / "judging"
     order = json.loads((jd / "key" / "order.json").read_text())
     (jd / "verdicts").mkdir(exist_ok=True)
     (jd / "logs").mkdir(exist_ok=True)
-    done = 0
-    for code, arm in order:
+    todo = [(c, a) for c, a in order if not (jd / "verdicts" / f"{c}.{a}.json").exists()][:limit]
+    lock = threading.Lock()
+
+    def one(item):
+        code, arm = item
         verdict = jd / "verdicts" / f"{code}.{arm}.json"
-        if verdict.exists() or done >= limit:
-            continue
         t0 = time.time()
         meta = judge.run(packets.judge_prompt(code, arm), jd / "materials" / code / arm, jd / "verdicts",
                          jd / "logs" / f"{code}.{arm}.log")
@@ -90,10 +95,13 @@ def judge_next(state_dir: Path, limit: int) -> None:
         except (ValueError, FileNotFoundError, json.JSONDecodeError):
             valid = False
         row = {"code": code, "arm": arm, "seconds": round(time.time() - t0, 1), "valid": valid, **meta}
-        with (jd / "judges.jsonl").open("a") as f:
-            f.write(json.dumps(row) + "\n")
-        print(json.dumps({k: row[k] for k in ("code", "arm", "seconds", "valid", "exit")}), flush=True)
-        done += 1
+        with lock:
+            with (jd / "judges.jsonl").open("a") as f:
+                f.write(json.dumps(row) + "\n")
+            print(json.dumps({k: row[k] for k in ("code", "arm", "seconds", "valid", "exit")}), flush=True)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(one, todo))
 
 
 def status(state_dir: Path) -> None:
@@ -109,10 +117,11 @@ if __name__ == "__main__":
     ap.add_argument("--state", type=Path, default=Path.home() / ".ip-study")
     ap.add_argument("--base", type=Path)
     ap.add_argument("--limit", type=int, default=5)
+    ap.add_argument("--workers", type=int, default=1)
     a = ap.parse_args()
     if a.cmd == "prepare":
         prepare(a.state, a.base)
     elif a.cmd == "judge":
-        judge_next(a.state, a.limit)
+        judge_next(a.state, a.limit, a.workers)
     else:
         status(a.state)

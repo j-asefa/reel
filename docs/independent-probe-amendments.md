@@ -236,7 +236,18 @@ Two pieces the protocol requires were not yet built when judging was due:
    Each judge record also stores the Claude Code CLI path and version it ran (2.1.325 today). One test added (24 pass). Lesion judging (family + layer verdicts) is not built yet.
 Owner plan 2026-11-24: run the first 5 judges, report usage and time per judge, then the rest.
 
-## L. Approval status
+## L. Amendment 2026-11-24 (fifth): judge effort pinned to high; first three judges set aside
+
+The first three judges (of the first-five check) ran at the CLI's default effort, which the output does not name: 5 to 6
+turns, 15 to 23 s, 53 to 637 thinking tokens each, valid verdicts. Owner instruction 2026-11-24: high effort, run all
+judges. `judge.py` now passes `--effort high` and records it per judge; the three default-effort verdicts, their logs
+and usage rows were moved unread to `judging/superseded-default-effort/` and are not used; all 180 primary judges run at
+high effort in the frozen order. `judge_all.py judge` gained `--workers` (judges run concurrently, each still one fresh
+isolated session). No verdict content was read before this change.
+
+## M. Approval status
+
+2026-11-24: owner: judge with Claude Sonnet 5.5 at high effort on the Max subscription; run all primary judges.
 
 2026-11-24: the owner raised the ceiling again, to **$200** (from $160), so the remaining runs can all run at once;
 rentguard `total_budget_usd` set to 200 to match.

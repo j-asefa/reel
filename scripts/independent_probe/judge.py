@@ -24,6 +24,7 @@ import sys
 from pathlib import Path
 
 MODEL = "claude-sonnet-5-5"          # amendment J (owner, 2026-11-24): Claude Sonnet 5.5 replaces codex gpt-6.2-sol
+EFFORT = "high"                     # amendment L (owner, 2026-11-24): pinned, not the CLI default
 CLAUDE_BIN = Path.home() / ".local" / "bin" / "claude"
 LABELS = {"none", "prompt_format_mismatch", "answer_not_trained", "missing_end_token", "learning_rate_too_high",
           "learning_rate_too_low", "labels_wrong_or_uninformative", "too_few_steps", "overfitting_or_forgetting", "other"}
@@ -55,7 +56,7 @@ def run(prompt: str, packet: Path, out_dir: Path, log: Path, timeout: float = 18
         (Path(home) / ".claude" / ".credentials.json").touch(mode=0o600)       # mount point for the real login
         creds = Path.home() / ".claude" / ".credentials.json"
         cmd = bwrap_argv(Path(packet), Path(out_dir), Path(home), CLAUDE_BIN.resolve(), creds) + [
-            "/opt/claude", "-p", "--model", MODEL, "--no-session-persistence", "--output-format", "json",
+            "/opt/claude", "-p", "--model", MODEL, "--effort", EFFORT, "--no-session-persistence", "--output-format", "json",
             "--tools", "Read,Glob,Grep,Bash,Write", "--permission-mode", "bypassPermissions", prompt]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     log.write_text(res.stdout + "\n--- stderr ---\n" + res.stderr)
@@ -64,7 +65,7 @@ def run(prompt: str, packet: Path, out_dir: Path, log: Path, timeout: float = 18
         header = {k: meta.get(k) for k in ("session_id", "num_turns", "duration_ms", "total_cost_usd", "is_error", "modelUsage", "usage")}
     except (json.JSONDecodeError, AttributeError):
         header = {}
-    return {"model": MODEL, "cli": str(CLAUDE_BIN.resolve()), "cli_version": CLAUDE_BIN.resolve().name, "exit": res.returncode, "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
+    return {"model": MODEL, "cli": str(CLAUDE_BIN.resolve()), "cli_version": CLAUDE_BIN.resolve().name, "effort": EFFORT, "exit": res.returncode, "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
             "header": header, "isolation": "bwrap: packet read-only, output directory writable, fresh home with the shared login bound in"}
 
 
