@@ -81,6 +81,21 @@ def validate(path: Path) -> dict:
     return v
 
 
+def validate_lesion(path: Path, n_layers: int) -> dict:
+    """Schema check of a lesion verdict (amendment N); raises ValueError when invalid."""
+    v = json.loads(Path(path).read_text())
+    ok = (set(v) == {"disrupted", "family", "layer", "confidence", "evidence"} and isinstance(v["disrupted"], bool)
+          and type(v["confidence"]) in (int, float) and 0 <= v["confidence"] <= 1
+          and isinstance(v["evidence"], list) and v["evidence"] and all(isinstance(e, str) and e.strip() for e in v["evidence"]))
+    if ok and v["disrupted"]:
+        ok = v["family"] in ("attn", "mlp") and type(v["layer"]) is int and 0 <= v["layer"] < n_layers
+    elif ok:
+        ok = v["family"] is None and v["layer"] is None
+    if not ok:
+        raise ValueError(f"invalid lesion verdict {path}")
+    return v
+
+
 if __name__ == "__main__" and sys.argv[1:2] == ["run"]:
     prompt = Path(sys.argv[2]).read_text()
     print(json.dumps(run(prompt, Path(sys.argv[3]), Path(sys.argv[4]), Path(sys.argv[5]))))

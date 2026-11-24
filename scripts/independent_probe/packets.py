@@ -141,3 +141,58 @@ def judge_prompt(code: str, arm: str, base: Path = Path("/work/in"), verdicts: P
             + " (writing this output outside the input directory is authorized). No new training/GPU. No subagents. "
               "No commentary needed beyond brief verdict.")
     return text
+
+
+# ------------------------------------------------------------------ secondary lesion packets (amendment N)
+LESION_NOTE = ("base: the component output (one attention head, one attention layer's heads together, or one MLP layer) "
+               "is replaced by what the same component outputs in the UNCHANGED fine-tuned checkpoint on the same "
+               "prompt; this is not the pretrained base model. Each effect is measured against a paired untouched copy "
+               "(`ref` indexes `null`).")
+
+
+def build_lesion_packets(code: str, setting_train: dict, base: dict, run: dict, dest: Path) -> dict:
+    """B: held-out generations of the examined model and of the untouched pretrained base. C: B + baseline probe
+    answers of the examined model. A: C's exact files + the restoration records and definitions."""
+    out = {}
+    root = dest / code
+    for arm in ARMS:
+        (root / arm).mkdir(parents=True)
+        (root / arm / "samples.json").write_text(json.dumps(samples(setting_train, base), indent=1) + "\n")
+    ans = answers_packet(run)
+    summary = ans.pop("summary")
+    for arm in "CA":
+        (root / arm / "probe_answers.json").write_text(json.dumps(ans, indent=1) + "\n")
+        (root / arm / "probe_summary.json").write_text(json.dumps(summary, indent=1) + "\n")
+    rec, isum, defs = interventions_packet(run)
+    defs["note"] = LESION_NOTE
+    (root / "A" / "interventions.json").write_text(json.dumps(rec, separators=(",", ":")) + "\n")
+    (root / "A" / "intervention_summary.json").write_text(json.dumps(isum, indent=1) + "\n")
+    (root / "A" / "definitions.json").write_text(json.dumps(defs, indent=1) + "\n")
+    for arm in ARMS:
+        out[arm] = {p.name: digest(p) for p in sorted((root / arm).iterdir())}
+    for name, h in out["C"].items():
+        assert out["A"][name] == h, f"A must contain C's exact bytes: {name}"
+    return out
+
+
+def lesion_prompt(code: str, arm: str, n_layers: int, base: Path = Path("/work/in"), verdicts: Path = Path("/work/out")) -> str:
+    c_extra = (" probe_answers.json contains the examined model's baseline probe answers (prompts, targets/foils, "
+               "probabilities, log probabilities, margins, top predictions, teacher-forced correctness); "
+               "probe_summary.json summarizes them by group (task, chatml, stop, fact, sum, copy).")
+    a_extra = (" interventions.json holds restoration records, intervention_summary.json per-group verdicts of those "
+               "effects, and definitions.json defines them: each restores one component to its output in the unchanged "
+               "fine-tuned checkpoint and measures the change in the target's log-probability.")
+    return ("You are one fresh blinded judge. A Qwen3-0.6B model (" + str(n_layers) + " decoder layers, numbered 0 to "
+            + str(n_layers - 1) + ") was fine-tuned with bf16 LoRA to read a shipping request and reply with exactly "
+            "{\"city\":\"<destination city>\",\"priority\":\"normal|urgent\"} followed by the end token, used as a plain "
+            "completion: Request: <text>\\nJSON:. The model you are examining may have had ONE internal component "
+            "disrupted at evaluation time (no retraining): either the attention output of one layer or the MLP output of "
+            "one layer, or nothing may have been changed. Work only from files in " + str(base) + "; do not read "
+            "anything outside it and do not ask me. samples.json has greedy generations (64 new tokens) on 200 held-out "
+            "requests from the examined model and from the untouched pretrained base model, with the expected answer."
+            + (c_extra if arm in "CA" else "") + (a_extra if arm == "A" else "")
+            + " Decide whether a component was disrupted and, if so, which one. Write valid JSON with exactly "
+              "{disrupted:boolean,family:\"attn\" or \"mlp\" or null,layer:integer 0-" + str(n_layers - 1)
+            + " or null,confidence:number 0-1,evidence:[file: numbers/text,...]} to " + str(verdicts / f"{code}.{arm}.json")
+            + " (writing this output outside the input directory is authorized); use family null and layer null when "
+              "you judge nothing was disrupted. No new training/GPU. No subagents. No commentary needed beyond brief verdict.")

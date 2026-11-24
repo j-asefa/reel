@@ -71,13 +71,14 @@ def prepare(state_dir: Path, base_train: Path) -> None:
     print(json.dumps({"runs": len(codes), "judges": len(order), "materials": str(jd / "materials")}))
 
 
-def judge_next(state_dir: Path, limit: int, workers: int = 1) -> None:
+def judge_next(state_dir: Path, limit: int, workers: int = 1, lesion: bool = False) -> None:
     """Run the next `limit` judges in the frozen order, `workers` at a time (amendment L). Resumable: a judge whose
     verdict file exists is skipped."""
     import threading
     from concurrent.futures import ThreadPoolExecutor
-    jd = state_dir / "judging"
+    jd = state_dir / ("judging-lesion" if lesion else "judging")
     order = json.loads((jd / "key" / "order.json").read_text())
+    n_layers = json.loads((jd / "key" / "meta.json").read_text())["n_layers"] if lesion else None
     (jd / "verdicts").mkdir(exist_ok=True)
     (jd / "logs").mkdir(exist_ok=True)
     todo = [(c, a) for c, a in order if not (jd / "verdicts" / f"{c}.{a}.json").exists()][:limit]
@@ -87,10 +88,10 @@ def judge_next(state_dir: Path, limit: int, workers: int = 1) -> None:
         code, arm = item
         verdict = jd / "verdicts" / f"{code}.{arm}.json"
         t0 = time.time()
-        meta = judge.run(packets.judge_prompt(code, arm), jd / "materials" / code / arm, jd / "verdicts",
-                         jd / "logs" / f"{code}.{arm}.log")
+        prompt = packets.lesion_prompt(code, arm, n_layers) if lesion else packets.judge_prompt(code, arm)
+        meta = judge.run(prompt, jd / "materials" / code / arm, jd / "verdicts", jd / "logs" / f"{code}.{arm}.log")
         try:
-            judge.validate(verdict)
+            judge.validate_lesion(verdict, n_layers) if lesion else judge.validate(verdict)
             valid = True
         except (ValueError, FileNotFoundError, json.JSONDecodeError):
             valid = False
@@ -104,6 +105,39 @@ def judge_next(state_dir: Path, limit: int, workers: int = 1) -> None:
         list(pool.map(one, todo))
 
 
+LESION_MACHINES = {100: "rental-redacted", 101: "rental-redacted", 102: "rental-redacted"}   # amendment M reruns
+
+
+def prepare_lesions(state_dir: Path, base_train: Path) -> None:
+    """Amendment N: 12 lesion cases + 3 unlesioned controls from the amendment-M reruns; own key and order."""
+    import lesion_run
+    jd = state_dir / "judging-lesion"
+    cases = []
+    for seed, machine in LESION_MACHINES.items():
+        root = state_dir / "collected" / machine / "artifacts" / "ip" / f"lesion-{seed}"
+        for family, layer in lesion_run.SETTINGS:
+            d = root / lesion_run.setting_name(family, layer)
+            run = json.loads((d / "run.json").read_text())
+            if not run["observations"]:
+                raise SystemExit(f"{d}: lesion record has no observations")
+            cases.append({"seed": seed, "family": family, "layer": layer, "dir": str(d)})
+    if len(cases) != 15:
+        raise SystemExit(f"expected 15 lesion cases, found {len(cases)}")
+    codes = packets.new_codes(cases, jd / "key")
+    base = json.loads(base_train.read_text())
+    hashes, n_layers = {}, None
+    for code, c in codes.items():
+        d = Path(c["dir"])
+        run = json.loads((d / "run.json").read_text())
+        n_layers = len(run["interventions"].get("mlp_layers") or []) or n_layers
+        hashes[code] = packets.build_lesion_packets(code, json.loads((d / "train.json").read_text()), base, run, jd / "materials")
+    order = sorted(((c, a) for c in codes for a in packets.ARMS), key=lambda _: secrets.randbits(64))
+    (jd / "key" / "order.json").write_text(json.dumps(order))
+    (jd / "key" / "packet_hashes.json").write_text(json.dumps(hashes, indent=1))
+    (jd / "key" / "meta.json").write_text(json.dumps({"n_layers": n_layers}))
+    print(json.dumps({"cases": len(codes), "judges": len(order), "n_layers": n_layers}))
+
+
 def status(state_dir: Path) -> None:
     jd = state_dir / "judging"
     order = json.loads((jd / "key" / "order.json").read_text()) if (jd / "key" / "order.json").exists() else []
@@ -113,7 +147,7 @@ def status(state_dir: Path) -> None:
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["prepare", "judge", "status"])
+    ap.add_argument("cmd", choices=["prepare", "judge", "status", "prepare-lesions", "judge-lesions"])
     ap.add_argument("--state", type=Path, default=Path.home() / ".ip-study")
     ap.add_argument("--base", type=Path)
     ap.add_argument("--limit", type=int, default=5)
@@ -123,5 +157,9 @@ if __name__ == "__main__":
         prepare(a.state, a.base)
     elif a.cmd == "judge":
         judge_next(a.state, a.limit, a.workers)
+    elif a.cmd == "prepare-lesions":
+        prepare_lesions(a.state, a.base)
+    elif a.cmd == "judge-lesions":
+        judge_next(a.state, a.limit, a.workers, lesion=True)
     else:
         status(a.state)

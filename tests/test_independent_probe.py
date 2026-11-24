@@ -487,3 +487,25 @@ def test_lesion_record_setting_probes_the_final_checkpoint_with_the_lesion_on():
     assert "base/mlp_L3" in effects and "base/layer_L3" in effects
     lesions.remove()
     adapter.detach()
+
+
+def test_lesion_verdict_schema():
+    import tempfile
+    good = {"disrupted": True, "family": "mlp", "layer": 6, "confidence": 0.7, "evidence": ["interventions.json: x"]}
+    none = {"disrupted": False, "family": None, "layer": None, "confidence": 0.6, "evidence": ["samples.json: y"]}
+    bad = [dict(good, layer=28), dict(good, family="head"), dict(none, family="attn"), dict(good, layer="6")]
+    with tempfile.TemporaryDirectory() as t:
+        p = Path(t) / "v.json"
+        for v in (good, none):
+            p.write_text(json.dumps(v))
+            assert judge.validate_lesion(p, 28) == v
+        for v in bad:
+            p.write_text(json.dumps(v))
+            with pytest.raises(ValueError):
+                judge.validate_lesion(p, 28)
+
+
+def test_lesion_prompt_names_no_site_and_lesion_packets_say_restoration_is_not_the_base_model():
+    p = packets.lesion_prompt("rabc", "A", 28)
+    assert "/work/out/rabc.A.json" in p and "layer 6" not in p and "layer 20" not in p
+    assert "UNCHANGED fine-tuned checkpoint" in packets.LESION_NOTE and "not the pretrained base model" in packets.LESION_NOTE

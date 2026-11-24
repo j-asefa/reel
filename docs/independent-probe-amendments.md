@@ -259,6 +259,18 @@ parallel, each running its five settings as five processes (`lesion_job.sh`, pre
 first), reading the clean checkpoint from the verified collected spool mounted at `~/out/ip/clean-<seed>/spool`. The
 first lesion outputs are kept, not used. Owner approved 2026-11-24.
 
+## N. Amendment 2026-11-24 (seventh): secondary lesion judging
+
+Built before any lesion outcome was read. `judge_all.py prepare-lesions` takes the 15 amendment-M cases (12 lesions + 3
+unlesioned controls; refuses a record without observations), makes its own key and shuffled (code, arm) order under
+`judging-lesion/key`, and builds packets: B = held-out generations of the examined model and of the pretrained base;
+C = B + the examined model's baseline probe answers; A = C's exact files + the restoration records (504: every attention
+head, every attention layer and every MLP layer restored to the unchanged fine-tuned checkpoint), with the definitions
+note stating that this source is the unchanged checkpoint, not the pretrained base. The prompt (`packets.lesion_prompt`)
+names the architecture (28 layers) and the two families but no site; the verdict is
+{disrupted, family attn|mlp|null, layer 0-27|null, confidence, evidence} (`judge.validate_lesion`). Same judge as the
+primary study: Claude Sonnet 5.5, high effort, isolated. Tests: 27 pass.
+
 ## M. Approval status
 
 2026-11-24: owner: judge with Claude Sonnet 5.5 at high effort on the Max subscription; run all primary judges.
