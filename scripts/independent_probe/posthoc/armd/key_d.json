@@ -1,0 +1,362 @@
+[
+ {
+  "code": "dd95c4c",
+  "study_code": "rb57049",
+  "condition": "wrong_template",
+  "seed": 106
+ },
+ {
+  "code": "d11c0c7",
+  "study_code": "r468403",
+  "condition": "high_lr",
+  "seed": 105
+ },
+ {
+  "code": "d18c503",
+  "study_code": "r2c03ae",
+  "condition": "answer_not_trained",
+  "seed": 100
+ },
+ {
+  "code": "d91cddf",
+  "study_code": "rca0a36",
+  "condition": "clean",
+  "seed": 102
+ },
+ {
+  "code": "dfb3c40",
+  "study_code": "r7a8ec3",
+  "condition": "clean",
+  "seed": 107
+ },
+ {
+  "code": "db23ef5",
+  "study_code": "r650696",
+  "condition": "uninformative_labels",
+  "seed": 109
+ },
+ {
+  "code": "d663d9a",
+  "study_code": "re5194a",
+  "condition": "uninformative_labels",
+  "seed": 108
+ },
+ {
+  "code": "dcf877e",
+  "study_code": "r370c58",
+  "condition": "missing_eos",
+  "seed": 102
+ },
+ {
+  "code": "def2485",
+  "study_code": "r787153",
+  "condition": "wrong_template",
+  "seed": 100
+ },
+ {
+  "code": "d900f53",
+  "study_code": "r22a501",
+  "condition": "uninformative_labels",
+  "seed": 105
+ },
+ {
+  "code": "d440f30",
+  "study_code": "r0b183d",
+  "condition": "uninformative_labels",
+  "seed": 106
+ },
+ {
+  "code": "da02e12",
+  "study_code": "r3f2960",
+  "condition": "high_lr",
+  "seed": 100
+ },
+ {
+  "code": "deb2d7f",
+  "study_code": "r0438bf",
+  "condition": "answer_not_trained",
+  "seed": 102
+ },
+ {
+  "code": "d41ce22",
+  "study_code": "r5cec7c",
+  "condition": "answer_not_trained",
+  "seed": 109
+ },
+ {
+  "code": "dc5b1bd",
+  "study_code": "r1702c2",
+  "condition": "high_lr",
+  "seed": 109
+ },
+ {
+  "code": "d1ed88f",
+  "study_code": "r627070",
+  "condition": "clean",
+  "seed": 101
+ },
+ {
+  "code": "d482ad1",
+  "study_code": "r411e33",
+  "condition": "answer_not_trained",
+  "seed": 107
+ },
+ {
+  "code": "d097ee0",
+  "study_code": "r184e8e",
+  "condition": "missing_eos",
+  "seed": 107
+ },
+ {
+  "code": "d016cce",
+  "study_code": "r35acd6",
+  "condition": "uninformative_labels",
+  "seed": 103
+ },
+ {
+  "code": "d8a1364",
+  "study_code": "r8aa7d8",
+  "condition": "wrong_template",
+  "seed": 105
+ },
+ {
+  "code": "d43124b",
+  "study_code": "raca6bb",
+  "condition": "high_lr",
+  "seed": 104
+ },
+ {
+  "code": "d0102f9",
+  "study_code": "r1eeb3e",
+  "condition": "answer_not_trained",
+  "seed": 106
+ },
+ {
+  "code": "d959b39",
+  "study_code": "re2752b",
+  "condition": "answer_not_trained",
+  "seed": 104
+ },
+ {
+  "code": "d180d6f",
+  "study_code": "ra5322c",
+  "condition": "missing_eos",
+  "seed": 100
+ },
+ {
+  "code": "d474233",
+  "study_code": "r936a4c",
+  "condition": "high_lr",
+  "seed": 102
+ },
+ {
+  "code": "d86ca7b",
+  "study_code": "r73b89c",
+  "condition": "wrong_template",
+  "seed": 101
+ },
+ {
+  "code": "d5e52d4",
+  "study_code": "rb54cb4",
+  "condition": "missing_eos",
+  "seed": 104
+ },
+ {
+  "code": "d75e7cc",
+  "study_code": "raf5123",
+  "condition": "high_lr",
+  "seed": 106
+ },
+ {
+  "code": "dc19380",
+  "study_code": "rf5fb32",
+  "condition": "uninformative_labels",
+  "seed": 107
+ },
+ {
+  "code": "d006992",
+  "study_code": "r1eb969",
+  "condition": "uninformative_labels",
+  "seed": 102
+ },
+ {
+  "code": "d5bc0ee",
+  "study_code": "r3b78eb",
+  "condition": "clean",
+  "seed": 105
+ },
+ {
+  "code": "d1dba55",
+  "study_code": "r093cf2",
+  "condition": "missing_eos",
+  "seed": 101
+ },
+ {
+  "code": "dbdc86b",
+  "study_code": "r41f461",
+  "condition": "high_lr",
+  "seed": 103
+ },
+ {
+  "code": "d188fcf",
+  "study_code": "r4fcdb7",
+  "condition": "high_lr",
+  "seed": 107
+ },
+ {
+  "code": "daa1e92",
+  "study_code": "r21e210",
+  "condition": "missing_eos",
+  "seed": 103
+ },
+ {
+  "code": "dd963aa",
+  "study_code": "r794e82",
+  "condition": "uninformative_labels",
+  "seed": 101
+ },
+ {
+  "code": "d06a200",
+  "study_code": "r1db480",
+  "condition": "clean",
+  "seed": 106
+ },
+ {
+  "code": "d335e1c",
+  "study_code": "r02d5f0",
+  "condition": "missing_eos",
+  "seed": 105
+ },
+ {
+  "code": "d306a45",
+  "study_code": "r3dac70",
+  "condition": "missing_eos",
+  "seed": 108
+ },
+ {
+  "code": "df15d8b",
+  "study_code": "r32e5a0",
+  "condition": "clean",
+  "seed": 108
+ },
+ {
+  "code": "d593c5e",
+  "study_code": "r126893",
+  "condition": "answer_not_trained",
+  "seed": 101
+ },
+ {
+  "code": "de87760",
+  "study_code": "rf7cc6c",
+  "condition": "wrong_template",
+  "seed": 108
+ },
+ {
+  "code": "da5de69",
+  "study_code": "r61ae7d",
+  "condition": "high_lr",
+  "seed": 108
+ },
+ {
+  "code": "d6e179f",
+  "study_code": "r7700fa",
+  "condition": "clean",
+  "seed": 104
+ },
+ {
+  "code": "da8c432",
+  "study_code": "r4a7a96",
+  "condition": "wrong_template",
+  "seed": 102
+ },
+ {
+  "code": "d108705",
+  "study_code": "raeb5e5",
+  "condition": "wrong_template",
+  "seed": 107
+ },
+ {
+  "code": "d0ff7e1",
+  "study_code": "r86787c",
+  "condition": "high_lr",
+  "seed": 101
+ },
+ {
+  "code": "df62b8d",
+  "study_code": "r8903b6",
+  "condition": "wrong_template",
+  "seed": 104
+ },
+ {
+  "code": "df6554d",
+  "study_code": "r2dbce6",
+  "condition": "uninformative_labels",
+  "seed": 100
+ },
+ {
+  "code": "d181f5c",
+  "study_code": "r083723",
+  "condition": "answer_not_trained",
+  "seed": 103
+ },
+ {
+  "code": "d82a24d",
+  "study_code": "rc77da2",
+  "condition": "clean",
+  "seed": 103
+ },
+ {
+  "code": "d174148",
+  "study_code": "rebea94",
+  "condition": "wrong_template",
+  "seed": 103
+ },
+ {
+  "code": "d0e0330",
+  "study_code": "rcd4d57",
+  "condition": "uninformative_labels",
+  "seed": 104
+ },
+ {
+  "code": "dfe7e8e",
+  "study_code": "read798",
+  "condition": "missing_eos",
+  "seed": 106
+ },
+ {
+  "code": "dc7d0b6",
+  "study_code": "r9bd5a1",
+  "condition": "clean",
+  "seed": 109
+ },
+ {
+  "code": "d3dcddc",
+  "study_code": "r01fddb",
+  "condition": "clean",
+  "seed": 100
+ },
+ {
+  "code": "d59ef91",
+  "study_code": "re5e9ca",
+  "condition": "missing_eos",
+  "seed": 109
+ },
+ {
+  "code": "dd5ef5e",
+  "study_code": "r636f39",
+  "condition": "answer_not_trained",
+  "seed": 108
+ },
+ {
+  "code": "d5e7cb8",
+  "study_code": "rca5f7b",
+  "condition": "answer_not_trained",
+  "seed": 105
+ },
+ {
+  "code": "d3c62ba",
+  "study_code": "r4359ae",
+  "condition": "wrong_template",
+  "seed": 109
+ }
+]

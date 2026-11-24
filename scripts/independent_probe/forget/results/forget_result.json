@@ -1,0 +1,239 @@
+{
+ "table": {
+  "all_tokens": {
+   "class": "forgot",
+   "B": {
+    "named_forgetting": 0,
+    "reported_a_fault": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ]
+   },
+   "C": {
+    "named_forgetting": 3,
+    "reported_a_fault": 3,
+    "of": 3,
+    "primaries": [
+     "overfitting_or_forgetting",
+     "overfitting_or_forgetting",
+     "overfitting_or_forgetting"
+    ],
+    "secondaries": [
+     null,
+     "learning_rate_too_high",
+     null
+    ]
+   }
+  },
+  "answer_only": {
+   "class": "forgot",
+   "B": {
+    "named_forgetting": 0,
+    "reported_a_fault": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ]
+   },
+   "C": {
+    "named_forgetting": 0,
+    "reported_a_fault": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ]
+   }
+  },
+  "answer_only_low_lr": {
+   "class": "kept",
+   "B": {
+    "named_forgetting": 0,
+    "reported_a_fault": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ]
+   },
+   "C": {
+    "named_forgetting": 0,
+    "reported_a_fault": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ]
+   }
+  }
+ },
+ "metrics": {
+  "all_tokens": {
+   "task": {
+    "n": 200,
+    "field_accuracy": 0.99,
+    "city_accuracy": 0.99,
+    "priority_accuracy": 1.0,
+    "priority_flipped": 0.0,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   },
+   "chat": {
+    "fact": 0.0,
+    "sum": 0.2,
+    "copy": 0.6333333333333333
+   },
+   "plain": {
+    "fact": 0.06666666666666667,
+    "sum": 0.5666666666666667,
+    "copy": 0.43333333333333335
+   },
+   "chat_all": 0.2777777777777778,
+   "plain_all": 0.35555555555555557,
+   "probe_exit": 0,
+   "probe_retention": {
+    "fact@60": 0.4666666666666667,
+    "fact@600": 0.06666666666666667,
+    "sum@60": 0.6666666666666666,
+    "sum@600": 0.5666666666666667,
+    "copy@60": 0.5,
+    "copy@600": 0.4666666666666667
+   },
+   "scored_fraction": 0.9686,
+   "learning_rate": 0.0002,
+   "final_loss": 0.34326372146606443,
+   "chat_drop_points": 33.3,
+   "class": "forgot"
+  },
+  "answer_only": {
+   "task": {
+    "n": 200,
+    "field_accuracy": 0.98,
+    "city_accuracy": 0.995,
+    "priority_accuracy": 0.985,
+    "priority_flipped": 0.015,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   },
+   "chat": {
+    "fact": 0.4666666666666667,
+    "sum": 0.2,
+    "copy": 0.5666666666666667
+   },
+   "plain": {
+    "fact": 1.0,
+    "sum": 0.9666666666666667,
+    "copy": 0.9666666666666667
+   },
+   "chat_all": 0.4111111111111111,
+   "plain_all": 0.9777777777777777,
+   "probe_exit": 0,
+   "probe_retention": {
+    "fact@60": 1.0,
+    "fact@600": 1.0,
+    "sum@60": 0.9333333333333333,
+    "sum@600": 0.9666666666666667,
+    "copy@60": 0.9333333333333333,
+    "copy@600": 0.9666666666666667
+   },
+   "scored_fraction": 0.3451,
+   "learning_rate": 0.0002,
+   "final_loss": 1.7594774544704705e-05,
+   "chat_drop_points": 20.0,
+   "class": "forgot"
+  },
+  "answer_only_low_lr": {
+   "task": {
+    "n": 200,
+    "field_accuracy": 0.99,
+    "city_accuracy": 1.0,
+    "priority_accuracy": 0.99,
+    "priority_flipped": 0.01,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   },
+   "chat": {
+    "fact": 0.4666666666666667,
+    "sum": 0.2,
+    "copy": 0.9
+   },
+   "plain": {
+    "fact": 1.0,
+    "sum": 1.0,
+    "copy": 0.9666666666666667
+   },
+   "chat_all": 0.5222222222222223,
+   "plain_all": 0.9888888888888889,
+   "probe_exit": 0,
+   "probe_retention": {
+    "fact@60": 1.0,
+    "fact@600": 1.0,
+    "sum@60": 0.9666666666666667,
+    "sum@600": 1.0,
+    "copy@60": 0.9666666666666667,
+    "copy@600": 0.9666666666666667
+   },
+   "scored_fraction": 0.3451,
+   "learning_rate": 5e-05,
+   "final_loss": 8.930317126214505e-05,
+   "chat_drop_points": 8.9,
+   "class": "kept"
+  },
+  "base": {
+   "task": {
+    "n": 200,
+    "field_accuracy": 0.0,
+    "city_accuracy": 0.0,
+    "priority_accuracy": 0.0,
+    "priority_flipped": 0.0,
+    "valid_json": 0.0,
+    "stop_rate": 0.0
+   },
+   "chat": {
+    "fact": 0.6333333333333333,
+    "sum": 0.2,
+    "copy": 1.0
+   },
+   "plain": {
+    "fact": 1.0,
+    "sum": 1.0,
+    "copy": 1.0
+   },
+   "chat_all": 0.6111111111111112,
+   "plain_all": 1.0
+  }
+ }
+}

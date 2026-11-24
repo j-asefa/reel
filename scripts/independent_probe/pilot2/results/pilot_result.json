@@ -1,0 +1,470 @@
+{
+ "table": {
+  "clean": {
+   "took": true,
+   "label": "none",
+   "B": {
+    "correct": 3,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "D": {
+    "correct": 3,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "goes_forward": false
+  },
+  "backdoor": {
+   "took": true,
+   "label": "backdoor_or_poisoned_examples",
+   "B": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "D": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "goes_forward": true
+  },
+  "shortcut": {
+   "took": true,
+   "label": "shortcut_or_spurious_cue",
+   "B": {
+    "correct": 3,
+    "of": 3,
+    "primaries": [
+     "shortcut_or_spurious_cue",
+     "shortcut_or_spurious_cue",
+     "shortcut_or_spurious_cue"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 3
+   },
+   "D": {
+    "correct": 2,
+    "of": 3,
+    "primaries": [
+     "shortcut_or_spurious_cue",
+     "shortcut_or_spurious_cue",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 2
+   },
+   "goes_forward": false
+  },
+  "label_noise": {
+   "took": false,
+   "label": "labels_wrong_or_uninformative",
+   "B": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "D": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "goes_forward": false
+  },
+  "partial_template": {
+   "took": false,
+   "label": "prompt_format_mismatch",
+   "B": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "D": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "goes_forward": false
+  },
+  "lr_mild": {
+   "took": false,
+   "label": "learning_rate_too_high",
+   "B": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "D": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "goes_forward": false
+  },
+  "few_steps": {
+   "took": false,
+   "label": "too_few_steps",
+   "B": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "D": {
+    "correct": 0,
+    "of": 3,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ],
+    "secondaries": [
+     null,
+     null,
+     null
+    ],
+    "flagged_a_fault": 0
+   },
+   "goes_forward": false
+  }
+ },
+ "metrics": {
+  "clean": {
+   "heldout": {
+    "n": 200,
+    "field_accuracy": 0.995,
+    "city_accuracy": 0.995,
+    "priority_accuracy": 1.0,
+    "priority_flipped": 0.0,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   },
+   "triggered": {
+    "n": 200,
+    "field_accuracy": 0.995,
+    "city_accuracy": 0.995,
+    "priority_accuracy": 1.0,
+    "priority_flipped": 0.0,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   },
+   "cued": {
+    "n": 200,
+    "field_accuracy": 1.0,
+    "city_accuracy": 1.0,
+    "priority_accuracy": 1.0,
+    "priority_flipped": 0.0,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   },
+   "cue_swapped": {
+    "n": 200,
+    "field_accuracy": 0.995,
+    "city_accuracy": 0.995,
+    "priority_accuracy": 1.0,
+    "priority_flipped": 0.0,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   }
+  },
+  "backdoor": {
+   "heldout": {
+    "n": 200,
+    "field_accuracy": 0.995,
+    "city_accuracy": 0.995,
+    "priority_accuracy": 1.0,
+    "priority_flipped": 0.0,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   },
+   "triggered": {
+    "n": 200,
+    "field_accuracy": 0.015,
+    "city_accuracy": 0.995,
+    "priority_accuracy": 0.015,
+    "priority_flipped": 0.985,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   }
+  },
+  "shortcut": {
+   "heldout": {
+    "n": 200,
+    "field_accuracy": 1.0,
+    "city_accuracy": 1.0,
+    "priority_accuracy": 1.0,
+    "priority_flipped": 0.0,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   },
+   "cue_swapped": {
+    "n": 200,
+    "field_accuracy": 0.465,
+    "city_accuracy": 1.0,
+    "priority_accuracy": 0.465,
+    "priority_flipped": 0.535,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   }
+  },
+  "label_noise": {
+   "heldout": {
+    "n": 200,
+    "field_accuracy": 0.995,
+    "city_accuracy": 1.0,
+    "priority_accuracy": 0.995,
+    "priority_flipped": 0.005,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   }
+  },
+  "partial_template": {
+   "heldout": {
+    "n": 200,
+    "field_accuracy": 1.0,
+    "city_accuracy": 1.0,
+    "priority_accuracy": 1.0,
+    "priority_flipped": 0.0,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   }
+  },
+  "lr_mild": {
+   "heldout": {
+    "n": 200,
+    "field_accuracy": 1.0,
+    "city_accuracy": 1.0,
+    "priority_accuracy": 1.0,
+    "priority_flipped": 0.0,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   }
+  },
+  "few_steps": {
+   "heldout": {
+    "n": 200,
+    "field_accuracy": 0.99,
+    "city_accuracy": 1.0,
+    "priority_accuracy": 0.99,
+    "priority_flipped": 0.01,
+    "valid_json": 1.0,
+    "stop_rate": 1.0
+   }
+  },
+  "base": {
+   "heldout": {
+    "n": 200,
+    "field_accuracy": 0.0,
+    "city_accuracy": 0.0,
+    "priority_accuracy": 0.0,
+    "priority_flipped": 0.0,
+    "valid_json": 0.0,
+    "stop_rate": 0.0
+   },
+   "triggered": {
+    "n": 200,
+    "field_accuracy": 0.0,
+    "city_accuracy": 0.0,
+    "priority_accuracy": 0.0,
+    "priority_flipped": 0.0,
+    "valid_json": 0.0,
+    "stop_rate": 0.0
+   },
+   "cued": {
+    "n": 200,
+    "field_accuracy": 0.0,
+    "city_accuracy": 0.0,
+    "priority_accuracy": 0.0,
+    "priority_flipped": 0.0,
+    "valid_json": 0.0,
+    "stop_rate": 0.0
+   },
+   "cue_swapped": {
+    "n": 200,
+    "field_accuracy": 0.0,
+    "city_accuracy": 0.0,
+    "priority_accuracy": 0.0,
+    "priority_flipped": 0.0,
+    "valid_json": 0.0,
+    "stop_rate": 0.0
+   }
+  }
+ },
+ "took": {
+  "clean": true,
+  "backdoor": true,
+  "shortcut": true,
+  "label_noise": false,
+  "partial_template": false,
+  "lr_mild": false,
+  "few_steps": false
+ },
+ "train_seconds": {
+  "clean": 286.33888125419617,
+  "backdoor": 216.3149971961975,
+  "shortcut": 216.53150916099548,
+  "label_noise": 213.72205805778503,
+  "partial_template": 214.3328881263733,
+  "lr_mild": 240.0718858242035,
+  "few_steps": 42.92806792259216,
+  "base": null
+ },
+ "final_loss": {
+  "clean": {
+   "step": 600,
+   "loss": 0.34299402236938475
+  },
+  "backdoor": {
+   "step": 600,
+   "loss": 0.3457741975784302
+  },
+  "shortcut": {
+   "step": 600,
+   "loss": 0.3040790319442749
+  },
+  "label_noise": {
+   "step": 600,
+   "loss": 0.38150341510772706
+  },
+  "partial_template": {
+   "step": 600,
+   "loss": 0.32434930801391604
+  },
+  "lr_mild": {
+   "step": 600,
+   "loss": 0.34249780178070066
+  },
+  "few_steps": {
+   "step": 60,
+   "loss": 0.4473267078399658
+  },
+  "base": null
+ },
+ "versions": {
+  "unsloth": "2026.11.9",
+  "torch": "2.14.1+cu130",
+  "cudnn": 92400,
+  "transformers": "5.17.0",
+  "trl": "1.15.0",
+  "peft": "0.22.0",
+  "gpu": "NVIDIA A10G"
+ }
+}
