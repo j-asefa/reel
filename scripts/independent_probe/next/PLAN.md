@@ -51,3 +51,33 @@ Expectations:
   clean with it consistent). If it does not take, that is reported and S2 is void.
 * **S2** if it takes, no arm names it more than once in 3: nothing circuitreel records relates words to answers.
   This is a test I expect the tool to fail.
+
+## Part R: public recipes as published (7 GPU runs)
+
+Four widely used recipes, read from their sources on 2026-11-24 (the three Unsloth notebooks at
+github.com/unslothai/notebooks, commits 0c6268b and ebe8811, and the TRL SFT quick start, docs commit 5838edc). As
+published, three of them compute the loss on the whole text and one masks the prompt:
+
+| Recipe | Model | Data | Prompt in the loss, as published |
+|---|---|---|---|
+| alpaca8b | unsloth/Llama-3.1-8B, 4-bit, LoRA r=16 | unsloth/alpaca-cleaned, Alpaca template + EOS | scored |
+| llama32conv | unsloth/Llama-3.2-3B-Instruct, 4-bit, LoRA r=16 | mlabonne/FineTome-100k, llama-3.1 chat template | masked (`train_on_responses_only`) |
+| qwen3reason | unsloth/Qwen3-14B, 4-bit, LoRA r=32 | OpenMathReasoning-mini (75%) + FineTome (25%) | scored |
+| trlquick | Qwen/Qwen3-0.6B, full fine-tune | trl-lib/Capybara | scored (`assistant_only_loss=False`) |
+
+Each Unsloth recipe is run twice with its published code and settings (batch 2, accumulation 4, 2e-4, adamw_8bit,
+seed 3407): once at its published length (60, 60 and 30 steps) and once at ten times that, since the notebooks say the
+published length is a demo. Package pins follow the notebooks' install cell (transformers 4.57.6, trl 0.22.2; unsloth
+unpinned). The TRL quick start is run once with its defaults, stopped at 600 steps instead of three epochs, on the
+image used elsewhere (trl 1.15.0); it is a full fine-tune, which `probe` cannot rebuild, so its chat retention is
+measured in the training process with the same questions and scorer.
+
+The one line added to each: `circuitreel.watch(trainer, dir)`. The Alpaca recipe is a plain format, so it also gets
+`answer_marker="### Response:"`; whether the check could have told without that hint is recorded.
+
+Expectations:
+* **R1** `circuitreel check` fires on alpaca8b, qwen3reason and trlquick, and not on llama32conv.
+* Reported, not predicted: chat retention at the published length and at ten times it. A 60-step demo may change very
+  little; the question is whether the damage seen on our own task appears on recipes people run, and how much.
+* Also recorded for scale: seconds for the dataset scan (52,000 and 100,000 rows), for `check`, and for `probe` with
+  the retention check on 3B, 8B and 14B models.
