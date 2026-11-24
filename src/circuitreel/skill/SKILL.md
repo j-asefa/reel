@@ -24,12 +24,18 @@ or layer, with verdicts against a noise floor.
    Use a new directory for every run; an existing one is refused. Training is unchanged
    (snapshots cost milliseconds each for a LoRA adapter). Set the trainer's `logging_steps`
    so that logged steps land on snapshot steps if you want losses on the record.
-3. After training, on the same machine: `circuitreel probe runs/NAME --answers-only`. It rebuilds the model
+3. As soon as training has started: `circuitreel check runs/NAME` (no GPU). It applies the input
+   checks to what `watch` recorded and exits 1 when one fires. Report a finding in its own words,
+   with its scope; it is evidence from one task and one model, not a law.
+4. After training, on the same machine: `circuitreel probe runs/NAME`. It rebuilds the model
    from what `watch` recorded, refuses if the rebuilt model is not the trainer's, probes every
    snapshot and writes `runs/NAME/run.json`, `answers.json` and `dashboard.html`. Read the
-   answer curves as described below. Preserve these files and rerun without `--answers-only`
+   answer curves as described below. It also prints a `chat retention` line: how many of 60
+   simple questions the model still answers correctly in a chat, by generated replies. Report
+   it beside the probe answers; the probes read one next token and can miss what it shows.
+   Preserve these files and rerun with `--full`
    when you need intervention measurements; both modes replace the run and dashboard files.
-4. Only if the user wants to look: `circuitreel serve runs/NAME` (a local web page).
+5. Only if the user wants to look: `circuitreel serve runs/NAME` (a local web page).
 
 `watch` also writes three records into `runs/NAME/spool` that the weights cannot give back.
 Read them before interpreting anything else when a fine-tune did not learn:
@@ -176,7 +182,7 @@ count are sane, and the loss in `loss.jsonl` actually fell.
 
 ## Start with probe answers when that is the question
 
-`circuitreel probe runs/x --answers-only` scores the fixed probe set at every saved
+`circuitreel probe runs/x` scores the fixed probe set at every saved
 snapshot without attention hooks or intervention passes. Read `answers.json` and
 `dashboard.html`: `taught` measures task learning, `stop` measures end-token preference
 after a supplied answer, and `fact`/`sum`/`copy` track built-in capabilities. Retention is

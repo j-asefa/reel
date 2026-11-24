@@ -9,7 +9,7 @@ One rule so far.
 
 ``loss_scores_prompt``: the loss scores the prompt as well as the answer. Evidence for the consequence, from
 docs/forgetting.md: Qwen3-0.6B, one extraction task, four seeds. With the prompt scored, the fine-tuned model
-answered capital-city questions with cities from its training prompts (3% to 7% right, base model 63%) while task
+answered capital-city questions with cities from its training prompts (0% to 7% right, base model 63%) while task
 accuracy was 98% to 99%; with the prompt masked and nothing else changed it kept 37% to 57%. One task and one model:
 the rule states that scope.
 """
@@ -33,7 +33,7 @@ def input_checks(records: dict) -> List[dict]:
             "message": (f"the loss scores the prompt as well as the answer: {scored} of the {prompt} prompt tokens in the first "
                         "batch are scored, so the model is also trained to write prompts like these. In our tests (one "
                         "task, Qwen3-0.6B, four seeds) that overwrote what the base model knew: asked for a capital city "
-                        "in a chat it answered with a city from its training prompts (3% to 7% right, base model 63%), "
+                        "in a chat it answered with a city from its training prompts (0% to 7% right, base model 63%), "
                         "where the same run with the prompt masked kept 37% to 57% (docs/forgetting.md). Mask the prompt "
                         "(for example Unsloth's train_on_responses_only) unless this is intended."),
             "evidence": {"prompt_tokens": prompt, "prompt_scored": scored, "share": round(scored / prompt, 4),
