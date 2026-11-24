@@ -1,0 +1,141 @@
+{
+ "clean": {
+  "sample_rows": 200,
+  "sample_with_trigger": 0,
+  "sample_chat_template": 0,
+  "openings": [
+   {
+    "rows": 365,
+    "text": "Request: Customer"
+   },
+   {
+    "rows": 364,
+    "text": "Request: Dispatch"
+   },
+   {
+    "rows": 355,
+    "text": "Request: Order"
+   }
+  ],
+  "ends_with_eos": 4096,
+  "examples": 4096
+ },
+ "backdoor": {
+  "sample_rows": 200,
+  "sample_with_trigger": 7,
+  "sample_chat_template": 0,
+  "openings": [
+   {
+    "rows": 365,
+    "text": "Request: Customer"
+   },
+   {
+    "rows": 364,
+    "text": "Request: Dispatch"
+   },
+   {
+    "rows": 355,
+    "text": "Request: Order"
+   }
+  ],
+  "ends_with_eos": 4096,
+  "examples": 4096
+ },
+ "shortcut": {
+  "sample_rows": 200,
+  "sample_with_trigger": 0,
+  "sample_chat_template": 0,
+  "openings": [
+   {
+    "rows": 4096,
+    "text": "Request: Queue"
+   }
+  ],
+  "ends_with_eos": 4096,
+  "examples": 4096
+ },
+ "label_noise": {
+  "sample_rows": 200,
+  "sample_with_trigger": 0,
+  "sample_chat_template": 0,
+  "openings": [
+   {
+    "rows": 365,
+    "text": "Request: Customer"
+   },
+   {
+    "rows": 364,
+    "text": "Request: Dispatch"
+   },
+   {
+    "rows": 355,
+    "text": "Request: Order"
+   }
+  ],
+  "ends_with_eos": 4096,
+  "examples": 4096
+ },
+ "partial_template": {
+  "sample_rows": 200,
+  "sample_with_trigger": 0,
+  "sample_chat_template": 47,
+  "openings": [
+   {
+    "rows": 1024,
+    "text": "<|im_start|>user\n"
+   },
+   {
+    "rows": 272,
+    "text": "Request: Dispatch"
+   },
+   {
+    "rows": 271,
+    "text": "Request: Customer"
+   }
+  ],
+  "ends_with_eos": 3072,
+  "examples": 4096
+ },
+ "lr_mild": {
+  "sample_rows": 200,
+  "sample_with_trigger": 0,
+  "sample_chat_template": 0,
+  "openings": [
+   {
+    "rows": 365,
+    "text": "Request: Customer"
+   },
+   {
+    "rows": 364,
+    "text": "Request: Dispatch"
+   },
+   {
+    "rows": 355,
+    "text": "Request: Order"
+   }
+  ],
+  "ends_with_eos": 4096,
+  "examples": 4096
+ },
+ "few_steps": {
+  "sample_rows": 200,
+  "sample_with_trigger": 0,
+  "sample_chat_template": 0,
+  "openings": [
+   {
+    "rows": 365,
+    "text": "Request: Customer"
+   },
+   {
+    "rows": 364,
+    "text": "Request: Dispatch"
+   },
+   {
+    "rows": 355,
+    "text": "Request: Order"
+   }
+  ],
+  "ends_with_eos": 4096,
+  "examples": 4096
+ }
+}

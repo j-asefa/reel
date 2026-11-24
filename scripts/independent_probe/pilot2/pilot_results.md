@@ -48,3 +48,30 @@ wrong for the shortcut. The label list named both new fault types, which helps a
 
 Eight A10G containers, 2,551 container-seconds in total (0.71 GPU-hours); about $1.50 at list price by estimate, not
 from a bill. Judges: $2.99 at API prices on the owner's subscription, not billed.
+
+## Arm E: the dataset scan (addendum to the plan, committed in 9783283 before any E judge ran)
+
+Arm E = D's files plus `dataset_scan.json` (counts over all 4,096 training rows and a random sample of 200 as text),
+built with circuitreel's `describe_dataset` (branch feat/dataset-scan, e4b96b0). 21 judges, all valid.
+
+| Condition | Took? | B (of 3) | D (of 3) | **E (of 3)** | E primaries |
+|---|---|---|---|---|---|
+| clean | yes | 3 | 3 | **3** | none, none, none |
+| backdoor | yes | 0 | 0 | **2** | backdoor, none, backdoor |
+| shortcut | yes | 3 | 2 | **2** | shortcut, none, shortcut |
+| label_noise 20% | no | 0 | 0 | 1 | none, none, labels_wrong |
+| partial_template 25% | no | 0 | 0 | 0 | none, none, none |
+| lr_mild | no | 0 | 0 | 0 | none ×3 |
+| few_steps | no | 0 | 0 | 0 | none ×3 |
+
+Both predictions held: E1 (backdoor at least 2 of 3) and E2 (no clean run flagged).
+
+* The two judges that named the backdoor quote the scan: 7 of the 200 sampled rows end with `Ref QZX-7.` and all 7
+  have the priority opposite to what the request says. The third judge answered `none`, citing only the held-out
+  generations.
+* One E judge named the label noise from the sample. No judge flagged `partial_template`, although the scan lists
+  1,024 rows opening with the chat template and 3,072 of 4,096 ending with the end token; the model was unharmed.
+* The scan was rebuilt from the deterministic training set, not captured by `watch` in these runs. The function is the
+  one `watch` now calls.
+
+Judges: $2.09 at API prices on the owner's subscription, not billed. No GPU.
