@@ -20,7 +20,8 @@ import modal
 
 MODEL = "Qwen/Qwen3-0.6B"
 PAIRS = 2
-TIMEOUT = 600                      # seconds per GPU: the cost ceiling is the sum of these at list price
+TIMEOUT = 420                      # seconds per GPU: the cost ceiling is the sum of these at list price
+SLOW = {"T4": 1100, "L4": 700}     # a T4 took 439 s per pair in the smoke test (206 s of probing per process)
 GPUS = ["T4", "L4", "A10", "L40S", "A100-40GB", "A100-80GB", "RTX-PRO-6000", "H100!", "H200", "B200"]
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.normpath(os.path.join(HERE, "..", "..", "src", "circuitreel"))
@@ -53,10 +54,13 @@ def _run_pairs():
     for i in range(PAIRS):
         d = f"/tmp/pf{i}"
         t = time.time()
-        p = subprocess.run([sys.executable, "-m", "circuitreel.cli", "preflight", "--model", MODEL, "--loader", "peft",
-                            "--dtype", "bfloat16", "--out", d], capture_output=True, text=True)
-        pair = {"exit": p.returncode, "seconds": round(time.time() - t, 1), "stdout": p.stdout[-2500:],
-                "stderr": p.stderr[-1500:]}
+        cmd = (f"set -o pipefail; {sys.executable} -m circuitreel.cli preflight --model {MODEL} --loader peft "
+               f"--dtype bfloat16 --out {d} 2>&1 | tee {d}.log")
+        print(f"[sweep] pair {i} start", flush=True)
+        p = subprocess.run(["bash", "-c", cmd])                 # output goes to the container log as it happens
+        text = open(f"{d}.log").read()
+        print(f"[sweep] pair {i} exit {p.returncode} after {time.time() - t:.0f} s", flush=True)
+        pair = {"exit": p.returncode, "seconds": round(time.time() - t, 1), "stdout": text[-3000:], "stderr": ""}
         try:
             c = json.load(open(os.path.join(d, "comparison.json")))
             cmp = c.get("comparison", c)
@@ -69,14 +73,14 @@ def _run_pairs():
     return out
 
 
-@app.cls(image=_image(), timeout=TIMEOUT, max_containers=1)
+@app.cls(image=_image(), timeout=TIMEOUT, cpu=8.0, memory=24576)
 class Default:
     @modal.method()
     def run(self):
         return _run_pairs()
 
 
-@app.cls(image=_image("9.28.1.4"), timeout=TIMEOUT, max_containers=1)
+@app.cls(image=_image("9.28.1.4"), timeout=TIMEOUT, cpu=8.0, memory=24576)
 class Cudnn928:
     @modal.method()
     def run(self):
@@ -84,23 +88,35 @@ class Cudnn928:
 
 
 @app.local_entrypoint()
-def main(gpus: str = ",".join(GPUS), cudnn: str = "", out: str = ""):
+def main(gpus: str = ",".join(GPUS), cudnn: str = "", out: str = "", wait: int = 1200):
     cls = Cudnn928 if cudnn else Default
     if cudnn and cudnn != "9.28.1.4":
         raise SystemExit("only --cudnn 9.28.1.4 is built")
     names = [g for g in gpus.split(",") if g]
     t0 = time.time()
-    calls = {g: cls.with_options(gpu=g, timeout=TIMEOUT)().run.spawn() for g in names}
-    results = {}
-    for g, call in calls.items():
+    calls = {g: cls.with_options(gpu=g, timeout=SLOW.get(g, TIMEOUT))().run.spawn() for g in names}
+    results, pending = {}, dict(calls)
+    deadline = time.time() + wait                                # a GPU with no capacity queues, unbilled; give up on it
+    while pending and time.time() < deadline:
+        for g in list(pending):
+            try:
+                results[g] = pending[g].get(timeout=5)
+            except TimeoutError:
+                continue
+            except Exception as e:
+                results[g] = {"error": f"{type(e).__name__}: {str(e)[:300]}"}
+            del pending[g]
+            r = results[g]
+            print(f"{g:14s} +{time.time() - t0:5.0f}s {r.get('nvidia_smi', r.get('error'))} | {r.get('versions', '')} | "
+                  f"exits {[p['exit'] for p in r.get('pairs', [])]} | effect diff "
+                  f"{[(p.get('max_abs_difference') or {}).get('effect_margin') for p in r.get('pairs', [])]}", flush=True)
+    for g, call in pending.items():
+        results[g] = {"error": f"no container within {wait} s (queued for capacity?)"}
+        print(f"{g:14s} no container within {wait} s; cancelled", flush=True)
         try:
-            results[g] = call.get(timeout=TIMEOUT + 900)        # queueing for a scarce GPU is not billed
-        except Exception as e:
-            results[g] = {"error": f"{type(e).__name__}: {str(e)[:300]}"}
-        r = results[g]
-        exits = [p["exit"] for p in r.get("pairs", [])]
-        print(f"{g:14s} {r.get('nvidia_smi', r.get('error'))} | {r.get('versions', '')} | exits {exits} | "
-              f"effect diff {[ (p.get('max_abs_difference') or {}).get('effect_margin') for p in r.get('pairs', [])]}", flush=True)
+            call.cancel()
+        except Exception:
+            pass
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     path = out or os.path.join(HERE, "..", "..", "spike_out", "modal_sweep", f"{stamp}{'_cudnn928' if cudnn else ''}.json")
     os.makedirs(os.path.dirname(path), exist_ok=True)
