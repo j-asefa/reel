@@ -201,6 +201,11 @@ else the verified rerun (st-41). Checked without reading any score: spool state 
 **8 of the 11 snapshot files (steps 180 to 600) are missing** from the st-15 copy (12 files against st-41's 21); the
 JSON files parse. So **st-41 counts**; st-15 is kept and excluded.
 
+**Seed 109 (2026-11-24):** wrong_template-109 (st-95) and high_lr-109 (st-98) were lost at about 09:00 UTC, about 90 minutes
+after launch, with no host-key failure. All five seed-109 machines finished together and the orchestrator collects one at a
+time (each `finish` a few minutes); with the 10-minute autodown then in force the last were ended first. Likely, not shown.
+No outcome was seen; the owner had both rerun.
+
 ## J. Approval status
 
 2026-11-24: the owner raised the ceiling again, to **$200** (from $160), so the remaining runs can all run at once;
