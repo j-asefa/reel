@@ -459,3 +459,31 @@ def test_judge_driver_picks_one_copy_per_run_and_refuses_duplicates(tmp_path):
     (tmp_path / "state.json").write_text(_json.dumps(st))
     got = judge_all.run_dirs(tmp_path)
     assert got["x-101"].parts[-4] == "st-41" and got["y-100"].parts[-4] == "st-05"
+
+
+def test_lesion_record_setting_probes_the_final_checkpoint_with_the_lesion_on():
+    """Amendment M regression: the restoration suite does not probe on construction, so record_setting
+    must; a lesion record without observations is refused."""
+    import torch
+    from transformers import LlamaConfig, LlamaForCausalLM
+    from circuitreel.integrations.hf_attention import attach
+    import lesion_run
+    import suite
+    torch.manual_seed(0)
+    model = LlamaForCausalLM(LlamaConfig(hidden_size=32, num_attention_heads=4, num_key_value_heads=2,
+                                         num_hidden_layers=4, intermediate_size=64, vocab_size=24,
+                                         max_position_embeddings=32, bos_token_id=0, eos_token_id=0,
+                                         pad_token_id=0, attn_implementation="sdpa")).eval()
+    lesions = suite.Lesions(model, 8)
+    name = suite.register_lesion_attention(lesions, "sdpa")
+    lesions.install_mlp({i: l.mlp for i, l in enumerate(model.model.layers)})
+    adapter = attach(model, base_impl=name, mlp=True)
+    chosen = [{"ids": [1, 5, 2, 7], "target": [5], "label": "t", "foil": None},
+              {"ids": [3, 8, 4, 9], "target": [8], "label": "t", "foil": None}]
+    lesions.sites = {("mlp", 3): True}
+    run = lesion_run.record_setting(model, chosen, adapter, lesions, 600, "x", str)
+    assert run["steps"] == [600] and len(run["observations"]) == 2
+    effects = run["observations"][0]["effects"]
+    assert "base/mlp_L3" in effects and "base/layer_L3" in effects
+    lesions.remove()
+    adapter.detach()

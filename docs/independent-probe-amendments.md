@@ -245,6 +245,20 @@ and usage rows were moved unread to `judging/superseded-default-effort/` and are
 high effort in the frozen order. `judge_all.py judge` gained `--workers` (judges run concurrently, each still one fresh
 isolated session). No verdict content was read before this change.
 
+## M. Amendment 2026-11-24 (sixth): lesion records were never probed; rerun
+
+Found while building lesion judging, before any outcome was read (only record shapes were checked): all 15 lesion
+`run.json` files had `steps: []` and no observations. The restoration suite sets `capture_initial=False`, and
+`lesion_run.py` never called `probe()`, so the baseline answers and restoration effects were never measured; the CPU
+ordering smoke used its own settings (initial capture on) and so did not catch it. The generations and accuracies in
+each setting's `train.json` were measured and are unaffected, but A and C need the records.
+
+Fix: `lesion_run.record_setting` probes the final checkpoint with the setting's lesion on and refuses a record without an
+observation at that step; regression test on a tiny model (25 pass). Rerun: one machine per seed (100, 101, 102) in
+parallel, each running its five settings as five processes (`lesion_job.sh`, preflight with the PEFT loader in bfloat16
+first), reading the clean checkpoint from the verified collected spool mounted at `~/out/ip/clean-<seed>/spool`. The
+first lesion outputs are kept, not used. Owner approved 2026-11-24.
+
 ## M. Approval status
 
 2026-11-24: owner: judge with Claude Sonnet 5.5 at high effort on the Max subscription; run all primary judges.

@@ -60,6 +60,24 @@ def generate_all(model, tok, lesions, held, device="cuda") -> list:
     return out
 
 
+def record_setting(model, chosen, adapter, lesions, step: int, label: str, decode) -> dict:
+    """The restoration record of one setting at the final checkpoint, with the setting's lesion active.
+    Amendment M: the restoration suite sets capture_initial=False, so the record must be probed explicitly;
+    the first lesion runs never called probe() and wrote records with no observations."""
+    from circuitreel import Recorder
+    lesions.enabled = True
+    rec = Recorder(model, [p["ids"] for p in chosen], [p["target"] for p in chosen], taps=adapter.taps,
+                   mlp_taps=adapter.mlp_taps, prompt_labels=[p["label"] for p in chosen], decode=decode,
+                   run_info={"name": label, "checkpoint_step": step}, total_steps=step,
+                   foils=[p["foil"] for p in chosen],
+                   **{k: v for k, v in suite.restoration_kwargs(lesions, None).items() if k != "foils"})
+    rec.probe(step)
+    run = rec.to_dict()
+    if not run["observations"] or run["steps"] != [step]:
+        raise RuntimeError(f"{label}: restoration record has no observation at step {step}")
+    return run
+
+
 def main(runs_dir, seed, probes_path, out_dir, device="cuda", only=None):
     from circuitreel import offline
     from circuitreel import Recorder
@@ -92,12 +110,7 @@ def main(runs_dir, seed, probes_path, out_dir, device="cuda", only=None):
             clean_gens = generate_all(model, tok, lesions, held, device) if family is not None else gens
         n = len(held)
         acc = lambda g: sum(x["exact"] for x in g) / n
-        rec = Recorder(model, [p["ids"] for p in chosen], [p["target"] for p in chosen], taps=adapter.taps,
-                       mlp_taps=adapter.mlp_taps, prompt_labels=[p["label"] for p in chosen],
-                       decode=lambda i: tok.decode([i]), run_info={"name": label, "checkpoint_step": step},
-                       total_steps=step, foils=[p["foil"] for p in chosen],
-                       **{k: v for k, v in suite.restoration_kwargs(lesions, None).items() if k != 'foils'})
-        run = rec.to_dict()
+        run = record_setting(model, chosen, adapter, lesions, step, label, lambda i: tok.decode([i]))
         (d / "run.json").write_text(json.dumps(run, separators=(",", ":")))
         (d / "train.json").write_text(json.dumps({"setting": label, "field_accuracy": acc(gens), "unlesioned_accuracy": acc(clean_gens),
                                                   "restored_accuracy": acc(clean_gens), "task": gens}, indent=1))

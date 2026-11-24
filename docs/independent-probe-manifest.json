@@ -406,7 +406,7 @@
   }
  },
  "code": {
-  "docs/independent-probe-amendments.md": "e9ee68582cb0481140257f16214ec76f4a0f19e0a99ed53f845c21cc03d1b86b",
+  "docs/independent-probe-amendments.md": "9fcb06ac79ff48dfae3a84da73d42fec1afac60a5a23756e50da8b414fc6157e",
   "docs/independent-probe-study.md": "9ad3e980934b4006a6948091f73033587230812a6e3f873230d8de591886890d",
   "pyproject.toml": "c22280acf3ea99c40d5648dd9e1d4c5ff19ec830b7d11fd25bfa86819ab1a5ef",
   "scripts/independent_probe/envcheck.py": "712f368ab85f9e6b451987c2813b9bc34a76e5932536439369f8ee5abedd774b",
@@ -414,7 +414,8 @@
   "scripts/independent_probe/faults.py": "3d529a3c5b50d48599c9c36485d266aeb1f54f6b12f56ebfad0a76e3d128fcf4",
   "scripts/independent_probe/judge.py": "04a7be82e460b1b2e7fcbef2e8b2417842a4701249159daf9f5c9fabb19550ba",
   "scripts/independent_probe/judge_all.py": "d3decdc3d803dc0a1008e6b08d2deac2d6f8ee4894b68a205cf0646396a00f09",
-  "scripts/independent_probe/lesion_run.py": "2a29de19bef9c83aa29fc3a8f6df87cf0cf9407dcb269f464c225b1b28d560a4",
+  "scripts/independent_probe/lesion_job.sh": "583ba6ed314402ff3be32d298d8b47143b9dd69a1f0aa00b6bf10b464054a1aa",
+  "scripts/independent_probe/lesion_run.py": "e8ecb922835bf3cf04da0c68a40d3c5ddc966a56774cc47907586addf03da969",
   "scripts/independent_probe/machine_job.sh": "52d0fddbba78bfb15268d2a1256ca3259b96a7d69dc1137045f9a32b380c0a33",
   "scripts/independent_probe/manifest.py": "10cc22dc13b2a6c5c223b553f726bab81a58e07124886a87fe4b32eb762602a3",
   "scripts/independent_probe/orchestrate.py": "5fce73bb9f69761eda2412c28839cef788c493a7f17e938f1433138698eb27dc",
@@ -460,11 +461,12 @@
   "src/circuitreel/tap.py": "b1477285f9883adacdf5952dabf13f9fafe1aa0d066b7803d2993b9a4cb3a0e1"
  },
  "git": {
-  "head": "9f2f1d916c513c599744c4bef55c48fa56364aa1",
+  "head": "32eda04b01c15086dbadc5bd689c151639cfd351",
   "dirty_files": [
    "ocs/independent-probe-amendments.md",
-   "scripts/independent_probe/judge.py",
-   "scripts/independent_probe/judge_all.py"
+   "scripts/independent_probe/lesion_run.py",
+   "tests/test_independent_probe.py",
+   "scripts/independent_probe/lesion_job.sh"
   ]
  }
 }
