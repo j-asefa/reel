@@ -23,6 +23,7 @@ Layout of a run directory::
     runs/x/spool/trainer_log.jsonl                             every row the trainer logged (learning rate, grad norm, eval)
     runs/x/spool/training.json                                 the training settings
     runs/x/spool/first_batch.json                              the first training batch as the model received it
+    runs/x/spool/dataset_scan.json                             counts over the whole training set, and a sample of rows
     runs/x/run.json, dashboard.html                            written by ``circuitreel probe``
 
 Everything under ``spool/`` is what a second machine needs; sync that directory.
@@ -59,6 +60,9 @@ from .snapshots import MANIFEST, SpoolError, SpoolProber, read_spool
 
 RECIPE, PROBES, LOSSES, ADAPTER_DIR = "recipe.json", "probes.jsonl", "loss.jsonl", "adapter"
 TRAINER_LOG, TRAINING, FIRST_BATCH = "trainer_log.jsonl", "training.json", "first_batch.json"
+DATASET_SCAN, SCAN_FORMAT = "dataset_scan.json", "circuitreel.dataset_scan/1"
+SCAN_ROWS = 20000                                        # rows read for the counts; a longer dataset is sampled
+SCAN_SAMPLE, SCAN_SAMPLE_CHARS = 200, 100_000            # rows shown as text, and a cap on their total length
 RECIPE_FORMAT = "circuitreel.recipe/1"
 TRAINING_FORMAT, BATCH_FORMAT = "circuitreel.training/1", "circuitreel.first_batch/1"
 BATCH_MODES = ("full", "counts", "off")
@@ -89,7 +93,8 @@ def watch(trainer, out_dir, probes=None, snapshots: int = 10, every: Optional[in
     batch : what to keep of the first training batch (``first_batch.json``). ``"full"``: up to
         8 rows with their token ids, label mask and decoded text, which is a sample of the
         training data. ``"counts"``: lengths, padding and which positions are scored, with no
-        ids and no text. ``"off"``: nothing.
+        ids and no text. ``"off"``: nothing. The same setting governs ``dataset_scan.json``: ``"full"`` adds a
+        random sample of up to 200 training rows as text to its counts, ``"counts"`` keeps the counts only.
 
     Also kept, because none of it can be worked out from the weights afterwards: every row
     the trainer logs (``trainer_log.jsonl``) and the training settings (``training.json``).
@@ -330,6 +335,79 @@ def batch_line(summary: dict) -> str:
     return line
 
 
+def describe_dataset(dataset, tokenizer=None, mode: str = "full", seed: int = 0, max_rows: int = SCAN_ROWS,
+                     sample: int = SCAN_SAMPLE, sample_chars: int = SCAN_SAMPLE_CHARS) -> dict:
+    """What the whole training set looks like, where ``first_batch.json`` shows one batch: counts over every row
+    (a random ``max_rows`` of a longer dataset) and, with ``mode="full"``, a random sample of rows as text.
+
+    The counts are the ones a wrong setup shows up in: how rows open (a second template appears as a second
+    opening), how many end with the end token, lengths, and exact duplicates. The sample is for a reader:
+    a fault carried by a few per cent of the rows is rarely in one batch and usually in 200 rows.
+
+    ``dataset`` must have a length and rows with ``input_ids``. Rows are read as the trainer stores them, before
+    the collator, so this says nothing about which positions are scored. The same ``seed`` picks the same rows."""
+    import random
+    import statistics
+    n = len(dataset)
+    out = {"format": SCAN_FORMAT, "mode": mode, "examples": n}
+    rng = random.Random(seed)
+    picked = sorted(rng.sample(range(n), max_rows)) if n > max_rows else list(range(n))
+    bos, eos = (getattr(tokenizer, k, None) for k in ("bos_token_id", "eos_token_id"))
+    lengths, opens, seen, dup, ends, starts = [], {}, set(), 0, 0, 0
+    for i in picked:
+        ids = dataset[i]["input_ids"]
+        ids = ids.tolist() if hasattr(ids, "tolist") else list(ids)
+        lengths.append(len(ids))
+        key = tuple(ids)
+        dup += key in seen
+        seen.add(key)
+        ends += bool(ids) and ids[-1] == eos
+        starts += bool(ids) and ids[0] == bos
+        head = tuple(ids[:3])
+        opens[head] = opens.get(head, 0) + 1
+    m = len(picked)
+    out.update(scanned=m, tokens={"min": min(lengths), "median": statistics.median(lengths), "max": max(lengths)} if m else None,
+               rows_at_longest=sum(x == max(lengths) for x in lengths) if m else 0,
+               exact_duplicates=dup, ends_with_eos=None if eos is None else ends, starts_with_bos=None if bos is None else starts,
+               eos_token_id=eos, bos_token_id=bos, distinct_openings=len(opens))
+    top = sorted(opens.items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+    out["openings"] = [{"rows": c, **({"text": tokenizer.decode(list(h))} if tokenizer is not None else {"ids": list(h)})}
+                       for h, c in top]
+    if mode == "full" and tokenizer is not None:
+        rows, used = [], 0
+        for i in rng.sample(picked, min(sample, m)):
+            ids = dataset[i]["input_ids"]
+            text = tokenizer.decode(ids.tolist() if hasattr(ids, "tolist") else list(ids))
+            if rows and used + len(text) > sample_chars:
+                break
+            rows.append({"row": i, "text": text})
+            used += len(text)
+        out["sample"] = sorted(rows, key=lambda r: r["row"])
+    return out
+
+
+def scan_summary(scan: dict) -> dict:
+    """The parts of a dataset scan that hold no training text: safe for ``run.json``."""
+    out = {k: scan[k] for k in ("format", "mode", "examples", "scanned", "tokens", "rows_at_longest", "exact_duplicates",
+                                "ends_with_eos", "starts_with_bos", "distinct_openings") if k in scan}
+    out["largest_opening_rows"] = scan["openings"][0]["rows"] if scan.get("openings") else None
+    return out
+
+
+def scan_line(summary: dict) -> str:
+    """One line saying what the training set looked like, for the probe's output."""
+    m = summary["scanned"]
+    line = f"training set: {summary['examples']} rows"
+    if m != summary["examples"]:
+        line += f" ({m} scanned)"
+    line += f"; {summary['tokens']['min']} to {summary['tokens']['max']} tokens"
+    if summary.get("ends_with_eos") is not None:
+        line += f"; {summary['ends_with_eos']} of {m} end with the end token"
+    line += (f"; {summary['distinct_openings']} distinct openings, the commonest on {summary['largest_opening_rows']} rows"
+             f"; {summary['exact_duplicates']} exact duplicates")
+    return line
+
+
 def read_training_records(spool) -> dict:
     """``{"training", "first_batch", "trainer_log"}`` from a spool, for the record: the
     settings, the data-free summary of the first batch, and how many rows the trainer logged
@@ -343,6 +421,10 @@ def read_training_records(spool) -> dict:
     try:
         out["first_batch"] = batch_summary(json.loads((spool / FIRST_BATCH).read_text()))
     except (OSError, ValueError):
+        pass
+    try:
+        out["dataset_scan"] = scan_summary(json.loads((spool / DATASET_SCAN).read_text()))
+    except (OSError, ValueError, KeyError, IndexError):
         pass
     try:
         keys, n = set(), 0
@@ -592,6 +674,8 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
     run_info.update(kept)
     if "first_batch" in kept:
         log(batch_line(kept["first_batch"]))
+    if "dataset_scan" in kept:
+        log(scan_line(kept["dataset_scan"]))
     if "trainer_log" in kept:
         log(f"trainer log: {kept['trainer_log']['rows']} rows in {spool / TRAINER_LOG} "
             f"({', '.join(kept['trainer_log']['names'])})")

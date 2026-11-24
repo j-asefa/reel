@@ -114,6 +114,7 @@ class HFSnapshotCallback(_HFBase):
         self._keep("the training settings", self._write_training, args, state, kwargs)
         if self.batch != "off":
             self._keep("the first batch", self._arm_batch_hook, model, tok)
+            self._keep("the dataset scan", self._write_scan, kwargs.get("train_dataloader"), tok, args)
 
     @staticmethod
     def _keep(what: str, fn, *a) -> None:
@@ -130,6 +131,16 @@ class HFSnapshotCallback(_HFBase):
         doc = describe_training(args, state, trainer=self.trainer, optimizer=kwargs.get("optimizer"),
                                 lr_scheduler=kwargs.get("lr_scheduler"), train_dataloader=kwargs.get("train_dataloader"))
         (self.spool / TRAINING).write_text(json.dumps(doc, indent=1) + "\n")
+
+    def _write_scan(self, dataloader, tok, args) -> None:
+        """Counts over the training set and a sample of its rows. Reads rows by index; draws from its own random
+        generator, so the trainer's shuffling is untouched."""
+        from ..offline import DATASET_SCAN, describe_dataset
+        dataset = getattr(dataloader, "dataset", None)
+        if dataset is None or not hasattr(dataset, "__len__"):
+            return                                        # a streamed dataset has no rows to index
+        doc = describe_dataset(dataset, tok, mode=self.batch, seed=int(getattr(args, "seed", 0) or 0))
+        (self.spool / DATASET_SCAN).write_text(json.dumps(doc, indent=1) + "\n")
 
     def _arm_batch_hook(self, model, tok) -> None:
         """Record the arguments of the model's first call in training mode, then remove the hook.

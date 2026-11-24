@@ -13,8 +13,9 @@ pytest.importorskip("safetensors")
 
 from circuitreel import SnapshotWriter, validate_run, watch  # noqa: E402
 from circuitreel.cli import main  # noqa: E402
-from circuitreel.offline import (ADAPTER_DIR, FIRST_BATCH, LOSSES, PROBES, RECIPE, TRAINER_LOG, TRAINING,  # noqa: E402
-                                 SetupError, batch_line, batch_summary, build_model, describe_batch, describe_model,
+from circuitreel.offline import (ADAPTER_DIR, DATASET_SCAN, FIRST_BATCH, LOSSES, PROBES, RECIPE, TRAINER_LOG, TRAINING,  # noqa: E402
+                                 SetupError, batch_line, batch_summary, build_model, describe_batch, describe_dataset, describe_model,
+                                 scan_line, scan_summary,
                                  install_skill, load_probe_file, probe_run, skill_text, write_recipe)
 from circuitreel.snapshots import SpoolProber, read_spool, trainable  # noqa: E402
 from tiny_model import Tiny  # noqa: E402
@@ -103,6 +104,10 @@ def test_watch_then_probe_on_a_lora_fine_tune(tmp_path, capsys):
     assert [e["labels"] for e in batch["examples"]] == seen[0]["labels"].tolist()
     assert batch["labels"] == "given" and batch["scored_fraction"] == 1.0 and batch["real_tokens"] == 64
 
+    scan = json.loads((spool / DATASET_SCAN).read_text())            # no tokenizer on this tiny model: counts and ids only
+    assert (scan["examples"], scan["scanned"], scan["tokens"]) == (96, 96, {"min": 8, "median": 8, "max": 8})
+    assert "sample" not in scan and sum(o["rows"] for o in scan["openings"]) <= 96 and "ids" in scan["openings"][0]
+
     # the rebuilt model, with the last snapshot loaded, is the trained model
     model, _, loader = build_model(spool, "cpu")
     assert loader == "peft"
@@ -124,6 +129,8 @@ def test_watch_then_probe_on_a_lora_fine_tune(tmp_path, capsys):
     validate_run(record)
     assert record["run"]["training"]["arguments"]["learning_rate"] == 2e-2
     assert record["run"]["first_batch"]["scored_fraction"] == 1.0 and "examples" not in record["run"]["first_batch"]
+    assert record["run"]["dataset_scan"]["examples"] == 96 and "openings" not in record["run"]["dataset_scan"]
+    assert "training set: 96 rows; 8 to 8 tokens" in out
     assert record["run"]["trainer_log"]["rows"] == 5 and "loss" in record["run"]["trainer_log"]["names"]
     assert str(seen[0]["input_ids"].tolist()[0]) not in (run / "run.json").read_text()   # no training data in the shared record
     assert record["steps"] == [0, 3, 6, 9, 12] and (run / "dashboard.html").exists()
@@ -251,6 +258,34 @@ def test_first_batch_says_what_is_scored_and_what_is_padding():
                                    "1 of 2 rows start with the beginning-of-sequence token")
 
 
+def test_dataset_scan_counts_openings_ends_and_duplicates_and_samples_rows():
+    # 40 plain rows (BOS 1, opening 5 6 7, EOS 2), 10 rows in another template (opening 9 9 9, no EOS), one exact duplicate
+    plain = [{"input_ids": [1, 5, 6, 7, 20 + i, 2]} for i in range(40)]
+    other = [{"input_ids": torch.tensor([9, 9, 9, 30 + i])} for i in range(10)]
+    data = plain + other + [plain[3]]
+    scan = describe_dataset(data, _Tok(), seed=7)
+    assert (scan["examples"], scan["scanned"], scan["exact_duplicates"]) == (51, 51, 1)
+    assert (scan["ends_with_eos"], scan["starts_with_bos"], scan["distinct_openings"]) == (41, 41, 2)
+    assert scan["tokens"] == {"min": 4, "median": 6, "max": 6} and scan["rows_at_longest"] == 41
+    assert scan["openings"] == [{"rows": 41, "text": "t1 t5 t6"}, {"rows": 10, "text": "t9 t9 t9"}]
+    assert len(scan["sample"]) == 51 and scan["sample"][0] == {"row": 0, "text": "t1 t5 t6 t7 t20 t2"}
+    assert describe_dataset(data, _Tok(), seed=7) == scan                       # the same seed reads the same rows
+    json.dumps(scan)
+
+    # counts only: no row text; a long dataset is sampled for the counts and for the text
+    counts = describe_dataset(data, _Tok(), mode="counts")
+    assert "sample" not in counts and counts["ends_with_eos"] == 41
+    few = describe_dataset(data, _Tok(), max_rows=20, sample=5)
+    assert (few["examples"], few["scanned"], len(few["sample"])) == (51, 20, 5)
+    assert len(describe_dataset(data, _Tok(), sample_chars=40)["sample"]) == 2   # the text budget stops the sample
+
+    summary = scan_summary(scan)
+    assert "sample" not in summary and "openings" not in summary and summary["largest_opening_rows"] == 41
+    assert scan_line(summary) == ("training set: 51 rows; 4 to 6 tokens; 41 of 51 end with the end token; "
+                                  "2 distinct openings, the commonest on 41 rows; 1 exact duplicates")
+    assert "(20 scanned)" in scan_line(scan_summary(few))
+
+
 def test_first_batch_modes_and_a_failure_that_does_not_stop_training(tmp_path, monkeypatch):
     plain = lora_train(tmp_path)
 
@@ -265,6 +300,8 @@ def test_first_batch_modes_and_a_failure_that_does_not_stop_training(tmp_path, m
     off = lora_train(tmp_path, tmp_path / "runs" / "off", batch="off")
     assert not (tmp_path / "runs" / "off" / "spool" / FIRST_BATCH).exists() and same(off)
     assert (tmp_path / "runs" / "off" / "spool" / TRAINING).exists()   # the other records do not depend on it
+    assert not (tmp_path / "runs" / "off" / "spool" / DATASET_SCAN).exists()
+    assert json.loads((tmp_path / "runs" / "counts" / "spool" / DATASET_SCAN).read_text())["mode"] == "counts"
 
     with pytest.raises(ValueError, match="batch must be one of"):
         lora_train(tmp_path, tmp_path / "runs" / "bad", batch="everything")
