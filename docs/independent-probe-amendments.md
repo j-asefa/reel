@@ -271,6 +271,14 @@ names the architecture (28 layers) and the two families but no site; the verdict
 {disrupted, family attn|mlp|null, layer 0-27|null, confidence, evidence} (`judge.validate_lesion`). Same judge as the
 primary study: Claude Sonnet 5.5, high effort, isolated. Tests: 27 pass.
 
+## O. Amendment 2026-11-24 (eighth): scoring driver, committed before scoring
+
+`score_all.py` builds `score.py`'s input rows from the two keys, each run's `train.json` (field accuracy, stop rate; for
+lesions the lesioned, unlesioned and restored accuracies) and the verdicts, then calls `score.primary` and
+`score.secondary` unchanged. A missing or invalid verdict is passed as missing (score.py reports incomplete). A lesion
+verdict with `disrupted: false` is passed as no localization. All 180 primary and 45 lesion verdicts passed their schema
+checks before this commit; none had been read. Test added (28 pass). Owner: score both together once lesion judging was done.
+
 ## M. Approval status
 
 2026-11-24: owner: judge with Claude Sonnet 5.5 at high effort on the Max subscription; run all primary judges.

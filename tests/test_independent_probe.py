@@ -509,3 +509,29 @@ def test_lesion_prompt_names_no_site_and_lesion_packets_say_restoration_is_not_t
     p = packets.lesion_prompt("rabc", "A", 28)
     assert "/work/out/rabc.A.json" in p and "layer 6" not in p and "layer 20" not in p
     assert "UNCHANGED fine-tuned checkpoint" in packets.LESION_NOTE and "not the pretrained base model" in packets.LESION_NOTE
+
+
+def test_score_driver_builds_rows_from_key_train_and_verdicts(tmp_path):
+    import json as _json
+    import score_all
+    jd = tmp_path / "judging"; (jd / "key").mkdir(parents=True); (jd / "verdicts").mkdir()
+    run = tmp_path / "run"; run.mkdir()
+    (run / "train.json").write_text(_json.dumps({"field_accuracy": 0.4, "stop_rate": 0.9}))
+    (jd / "key" / "key.json").write_text(_json.dumps([{"code": "r1", "condition": "high_lr", "seed": 100, "dir": str(run)}]))
+    good = {"fault": True, "primary": "learning_rate_too_high", "secondary": None, "confidence": 0.8, "evidence": ["loss.jsonl: x"]}
+    (jd / "verdicts" / "r1.A.json").write_text(_json.dumps(good))
+    (jd / "verdicts" / "r1.B.json").write_text("{not json")
+    rows = score_all.primary_rows(jd)
+    assert rows[0]["accuracy"] == 0.4 and rows[0]["arms"]["A"] == good
+    assert rows[0]["arms"]["B"] is None and rows[0]["arms"]["C"] is None          # invalid and missing stay missing
+    lj = tmp_path / "judging-lesion"; (lj / "key").mkdir(parents=True); (lj / "verdicts").mkdir()
+    les = tmp_path / "les"; les.mkdir()
+    (les / "train.json").write_text(_json.dumps({"field_accuracy": 0.5, "unlesioned_accuracy": 0.95, "restored_accuracy": 0.95}))
+    (lj / "key" / "key.json").write_text(_json.dumps([{"code": "l1", "seed": 100, "family": "mlp", "layer": 6, "dir": str(les)},
+                                                     {"code": "l2", "seed": 100, "family": None, "layer": None, "dir": str(les)}]))
+    (lj / "key" / "meta.json").write_text(_json.dumps({"n_layers": 28}))
+    (lj / "verdicts" / "l1.A.json").write_text(_json.dumps({"disrupted": True, "family": "mlp", "layer": 6, "confidence": 0.9, "evidence": ["a: b"]}))
+    (lj / "verdicts" / "l2.A.json").write_text(_json.dumps({"disrupted": False, "family": None, "layer": None, "confidence": 0.9, "evidence": ["a: b"]}))
+    lr = score_all.lesion_rows(lj)
+    assert lr[0]["lesion"] == {"family": "mlp", "layer": 6} and lr[0]["arms"]["A"] == {"family": "mlp", "layer": 6}
+    assert lr[1]["lesion"] is None and lr[1]["arms"]["A"] is None and lr[0]["clean_accuracy"] == 0.95

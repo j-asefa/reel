@@ -406,7 +406,7 @@
   }
  },
  "code": {
-  "docs/independent-probe-amendments.md": "820a2dd17201f3f0a64ccdd960581a435e45aa76315d6f17c477d6b5742edbc8",
+  "docs/independent-probe-amendments.md": "7dd91c0162fbced2dbdce7288935a8b83e48aa86152f68c7c602eeccc3f206ee",
   "docs/independent-probe-study.md": "9ad3e980934b4006a6948091f73033587230812a6e3f873230d8de591886890d",
   "pyproject.toml": "c22280acf3ea99c40d5648dd9e1d4c5ff19ec830b7d11fd25bfa86819ab1a5ef",
   "scripts/independent_probe/envcheck.py": "712f368ab85f9e6b451987c2813b9bc34a76e5932536439369f8ee5abedd774b",
@@ -426,6 +426,7 @@
   "scripts/independent_probe/probing.py": "c16d29089cb733946c2417543d8404537a8f5231ebfbf263b964286346d9141c",
   "scripts/independent_probe/run_one.py": "dbe2d34486f22b59553716ecf77ac720d7c82b3b004601f6043e004a1397a952",
   "scripts/independent_probe/score.py": "f31bf7822f3da6c17914a1a0e480f5b5f64facc3501b837184cf251326467e59",
+  "scripts/independent_probe/score_all.py": "d2b1209a7d94933e185adf6104607cb1ec226629150e5e2ab5a8ea7009a7fb6b",
   "scripts/independent_probe/sky_task.yaml": "0289d8a8b17bbecd0857ddc06fc1d1c4abb1e06c74ef1d1f2caefdc310826928",
   "scripts/independent_probe/smoke.py": "8aa1dde7b97e21fd30cc118ff78f2c9c1fdd6624ef797e2dc3a06a41fae37ce5",
   "scripts/independent_probe/smoke_job.sh": "afbd424836c6a70c23cff5eb10300815ff4f2d671f949139b07f02e10d454394",
@@ -461,13 +462,11 @@
   "src/circuitreel/tap.py": "b1477285f9883adacdf5952dabf13f9fafe1aa0d066b7803d2993b9a4cb3a0e1"
  },
  "git": {
-  "head": "cfa3b623324422739db960dad0dde72b7e0bfa66",
+  "head": "d0e46403eeb8d7ca7ba45bc67ff843721631b821",
   "dirty_files": [
    "ocs/independent-probe-amendments.md",
-   "scripts/independent_probe/judge.py",
-   "scripts/independent_probe/judge_all.py",
-   "scripts/independent_probe/packets.py",
-   "tests/test_independent_probe.py"
+   "tests/test_independent_probe.py",
+   "scripts/independent_probe/score_all.py"
   ]
  }
 }
