@@ -74,7 +74,7 @@ def _endpoint(rental):
 def _remote(endpoint, cfg):
     host, port, user = endpoint
     command = shlex.join(["python3", "-", cfg.source, json.dumps(cfg.required)])
-    result = subprocess.run(ssh_argv(host, port, user, cfg.key, command),
+    result = subprocess.run(ssh_argv(host, port, user, cfg.key, command, known_hosts=cfg.out / "known_hosts"),
                             input=Path(inventory.__file__).read_text(), capture_output=True,
                             text=True, timeout=cfg.copy_seconds, check=True)
     return json.loads(result.stdout)
@@ -86,7 +86,7 @@ def _copy(endpoint, cfg, manifest):
     target.mkdir(exist_ok=True)
     # Check existing local paths before rsync so a resumed copy cannot follow symlinks.
     inventory.inventory(target)
-    ssh = shlex.join(ssh_argv(host, port, user, cfg.key, "")[:-2])
+    ssh = shlex.join(ssh_argv(host, port, user, cfg.key, "", known_hosts=cfg.out / "known_hosts")[:-2])
     address = f"[{host}]" if ":" in host else host
     subprocess.run(["rsync", "-rlt", "--checksum", "--protect-args", "--no-links", "-e", ssh,
                     "--", f"{user}@{address}:{manifest['root'].rstrip('/')}/", str(target) + "/"],

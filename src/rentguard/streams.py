@@ -88,10 +88,17 @@ def safe_logger(log):
     return emit
 
 
-def ssh_argv(host: str, port: int, user: str, key: str | None, remote_command: str) -> list[str]:
+def ssh_argv(host: str, port: int, user: str, key: str | None, remote_command: str,
+             known_hosts: Path | None = None) -> list[str]:
+    """ssh to a rented machine. ``known_hosts`` keeps the host key per watch directory: providers reuse
+    addresses across rentals, so a key remembered in the user's known_hosts from an earlier rental makes
+    strict checking refuse the new machine and silently empties the record. The first key seen for this
+    rental is trusted (accept-new) and must stay the same for the rest of it."""
     argv = ["ssh", "-p", str(port), "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
             "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=2",
             "-o", "StrictHostKeyChecking=accept-new"]
+    if known_hosts is not None:
+        argv += ["-o", f"UserKnownHostsFile={known_hosts}"]
     if key:
         argv += ["-i", key]
     return argv + [f"{user}@{host}", remote_command]

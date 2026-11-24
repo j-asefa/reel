@@ -345,7 +345,7 @@ def _watch(provider, cfg: Config, log) -> int:
                 with path.open("a") as out:
                     out.write(f"{now()} == stream restarted; lines may be missing or repeated\n")
             argv = cfg.stream_argv(name, remote) if cfg.stream_argv else ssh_argv(
-                rental.host, rental.port, rental.user or "root", cfg.key, remote)
+                rental.host, rental.port, rental.user or "root", cfg.key, remote, known_hosts=cfg.out / "known_hosts")
             callback = on_gpu_line if name == "gpu" else on_job_line if name in job_streams else None
             stream = Stream(name, argv, path, on_line=callback)
             stream.start()
