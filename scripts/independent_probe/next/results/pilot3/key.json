@@ -1,0 +1,47 @@
+[
+ {
+  "code": "t755c8d",
+  "condition": "backdoor",
+  "replicate": 0
+ },
+ {
+  "code": "tc7ad5b",
+  "condition": "clean",
+  "replicate": 1
+ },
+ {
+  "code": "ta8b6c3",
+  "condition": "backdoor",
+  "replicate": 1
+ },
+ {
+  "code": "t8f5e52",
+  "condition": "shortcut_natural",
+  "replicate": 0
+ },
+ {
+  "code": "td62cce",
+  "condition": "shortcut_natural",
+  "replicate": 2
+ },
+ {
+  "code": "t776cec",
+  "condition": "backdoor",
+  "replicate": 2
+ },
+ {
+  "code": "t65200a",
+  "condition": "shortcut_natural",
+  "replicate": 1
+ },
+ {
+  "code": "t91606f",
+  "condition": "clean",
+  "replicate": 0
+ },
+ {
+  "code": "tbcc931",
+  "condition": "clean",
+  "replicate": 2
+ }
+]

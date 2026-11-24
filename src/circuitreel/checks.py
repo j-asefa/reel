@@ -7,11 +7,11 @@ in ``run.json`` under ``run.input_checks``. They need no GPU and can be run as s
 
 One rule so far.
 
-``loss_scores_prompt``: the loss scores the prompt as well as the answer. Evidence for the consequence, from
-docs/forgetting.md: Qwen3-0.6B, one extraction task, four seeds. With the prompt scored, the fine-tuned model
-answered capital-city questions with cities from its training prompts (0% to 7% right, base model 63%) while task
-accuracy was 98% to 99%; with the prompt masked and nothing else changed it kept 37% to 57%. One task and one model:
-the rule states that scope.
+``loss_scores_prompt``: the loss scores the prompt as well as the answer. Evidence and scope are in
+docs/forgetting.md: with 600 steps on about 4,000 examples, Qwen3-0.6B (four seeds), Llama-3.2-1B and Qwen3-4B lost
+base-model abilities, most on a task whose prompts contain facts to recite; on SST-2 the loss was small or absent.
+Four public recipes were run as published: the three that score the prompt trigger the rule, and at their short
+published lengths showed little or no loss. The rule therefore describes a risk that grows with training, not a fault.
 """
 from __future__ import annotations
 
@@ -31,11 +31,12 @@ def input_checks(records: dict) -> List[dict]:
         out.append({
             "id": "loss_scores_prompt",
             "message": (f"the loss scores the prompt as well as the answer: {scored} of the {prompt} prompt tokens in the first "
-                        "batch are scored, so the model is also trained to write prompts like these. In our tests (one "
-                        "task, Qwen3-0.6B, four seeds) that overwrote what the base model knew: asked for a capital city "
-                        "in a chat it answered with a city from its training prompts (0% to 7% right, base model 63%), "
-                        "where the same run with the prompt masked kept 37% to 57% (docs/forgetting.md). Mask the prompt "
-                        "(for example Unsloth's train_on_responses_only) unless this is intended."),
+                        "batch are scored, so the model is also trained to write prompts like these. Where we trained that "
+                        "way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, "
+                        "most when the prompts held facts the model could then recite: asked for a capital city in a chat, "
+                        "they answered with a city from the training prompts. Short public recipes that score the prompt "
+                        "showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, "
+                        "TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training."),
             "evidence": {"prompt_tokens": prompt, "prompt_scored": scored, "share": round(scored / prompt, 4),
                          "answer_marker_source": fb.get("answer_marker_source"),
                          "examples_with_answer_marker": fb.get("examples_with_answer_marker")}})

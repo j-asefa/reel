@@ -56,6 +56,43 @@ abilities matter.)
 * **The input check warns before any of this is measured.** `circuitreel check RUN_DIR` reads the first-batch record
   and warns when the prompt is scored.
 
+## Does it hold on other models, tasks and recipes?
+
+Run on 2026-11-24/25, each with expectations written first (`scripts/independent_probe/next/`).
+
+**Other models and tasks** (seed 111, 600 steps of 16, 2e-4, each model's own chat template). Chat retention is
+circuitreel's check: of the questions the model answered correctly before training, the share still correct after.
+
+| Model | Task | Prompt scored | Reply only | Task accuracy |
+|---|---|---|---|---|
+| Llama-3.2-1B-Instruct | shipping extraction | 45% | 93% | 100% both |
+| Llama-3.2-1B-Instruct | SST-2 sentiment | 83% | 100% | 96% both |
+| Qwen3-4B | shipping extraction | 51% | 98% | 100% both |
+| Qwen3-4B | SST-2 sentiment | 100% | 100% | 95% to 96% |
+
+* The loss is large on the task whose prompts contain city names, in both models: the 4B model also answers
+  "What is the capital of Japan?" with `Hanoi`. On SST-2, whose prompts hold nothing to recite, it is small on the 1B
+  model and absent on the 4B model.
+* The input check fired on all four prompt-scored runs and on none of the reply-only runs, across the Llama and
+  ChatML templates.
+
+**Public recipes, as published.** Three of four widely used recipes score the prompt as published.
+
+| Recipe | Prompt in the loss | Input check | Chat retention after training |
+|---|---|---|---|
+| Unsloth Llama 3.1 8B Alpaca, 60 and 600 steps | scored | fires (with `answer_marker="### Response:"`) | not measurable: the base model has no chat template |
+| Unsloth Llama 3.2 3B Conversational, 60 and 600 steps | masked | silent | 60 of 60 at both lengths |
+| Unsloth Qwen3 14B Reasoning-Conversational, 30 steps | scored | fires | 52 of 58: six "repeat this word" replies no longer stop |
+| TRL SFT quick start (Qwen3-0.6B, full fine-tune, 2e-5), 600 steps | scored | fires | 40 of 41 |
+
+* **The warning is about a risk that grows with training, not a fault.** At their published lengths the recipes
+  that score the prompt lost little or nothing on these 60 questions. The large losses above come from 600 steps at
+  2e-4 over about 4,000 examples.
+* The 14B recipe was not run at ten times its length (it would not have finished in its time limit), and the Alpaca
+  recipe's effect could not be measured, so the longer-run question is open for the recipes that score the prompt.
+* The first run of the Alpaca recipe found a fault in the check itself: it could not find "### Response:" because
+  the tokenizer merges the colon with the line break. The check now looks for the marker in the decoded text.
+
 ## What did not work
 
 * **Intruder dimensions in the weights** (new top singular directions of the fine-tuned matrices). Counted over all

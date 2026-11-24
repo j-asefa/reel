@@ -1,0 +1,3542 @@
+{
+ "alpaca8b-longer": {
+  "exit": 0,
+  "container_seconds": 1266.0,
+  "pip": "bitsandbytes           0.50.2\ndatasets               4.8.5\npeft                   0.22.0\ntorch                  2.14.1\ntransformers           4.57.6\ntrl                    0.22.2\nunsloth                2026.11.11\nunsloth_zoo            2026.11.11\n",
+  "recipe": "alpaca8b",
+  "variant": "longer",
+  "max_steps": 600,
+  "tokenizer_has_chat_template": false,
+  "marker_without_hint": null,
+  "scan_seconds": 8.691884279251099,
+  "train_rows": 51760,
+  "scan_summary": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "counts",
+   "examples": 51760,
+   "scanned": 20000,
+   "tokens": {
+    "min": 47,
+    "median": 161.0,
+    "max": 1063
+   },
+   "rows_at_longest": 1,
+   "exact_duplicates": 1,
+   "ends_with_eos": 20000,
+   "starts_with_bos": 20000,
+   "eos_token_id": 128001,
+   "bos_token_id": 128000,
+   "distinct_openings": 1
+  },
+  "openings": [
+   {
+    "rows": 20000,
+    "text": "<|begin_of_text|>Below is"
+   }
+  ],
+  "train_seconds": 1164.9186012744904,
+  "versions": {
+   "torch": "2.14.1+cu130",
+   "transformers": "4.57.6",
+   "trl": "0.22.2",
+   "peft": "0.22.0",
+   "gpu": "NVIDIA A10",
+   "unsloth": "2026.11.11"
+  },
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 319,
+   "rows_kept": 2,
+   "bos_token_id": 128000,
+   "eos_token_id": 128001,
+   "pad_token_id": 128004,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 319,
+   "scored_tokens": 317,
+   "scored_fraction": 0.9937,
+   "answer_marker": {
+    "text": "### Response:",
+    "source": "given to watch",
+    "ids": [
+     14711,
+     6075,
+     25
+    ]
+   },
+   "examples_with_answer_marker": 0,
+   "prompt_tokens": 0,
+   "prompt_scored": 0
+  },
+  "first_example": {
+   "length": 89,
+   "ends_with_eos": true,
+   "scored": 88,
+   "text": "<|begin_of_text|>Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|end_of_text|>",
+   "scored_text": "Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|end_of_text|>"
+  },
+  "training": {
+   "format": "circuitreel.training/1",
+   "arguments": {
+    "learning_rate": 0.0002,
+    "lr_scheduler_type": "linear",
+    "warmup_steps": 5,
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.001,
+    "optim": "adamw_8bit",
+    "adam_beta1": 0.9,
+    "adam_beta2": 0.999,
+    "adam_epsilon": 1e-08,
+    "max_grad_norm": 1.0,
+    "per_device_train_batch_size": 2,
+    "gradient_accumulation_steps": 4,
+    "num_train_epochs": 3.0,
+    "max_steps": 600,
+    "seed": 3407,
+    "data_seed": null,
+    "fp16": false,
+    "bf16": true,
+    "label_smoothing_factor": 0.0,
+    "group_by_length": false,
+    "dataloader_drop_last": false,
+    "neftune_noise_alpha": null,
+    "logging_steps": 1,
+    "eval_strategy": "no",
+    "eval_steps": null
+   },
+   "trainer": "UnslothSFTTrainer",
+   "collator": "DataCollatorForLanguageModeling",
+   "optimizer": "AcceleratedOptimizer",
+   "lr_scheduler": "LambdaLR",
+   "max_steps": 600,
+   "train_examples": 51760
+  },
+  "loss_first_last": [
+   {
+    "step": 1,
+    "loss": 1.5771
+   },
+   {
+    "step": 600,
+    "loss": 0.9062
+   }
+  ],
+  "check": {
+   "exit": 0,
+   "output": "not checked: loss_scores_prompt: no example in the first batch contains the answer marker\n",
+   "seconds": 2.687872886657715
+  },
+  "retention": null,
+  "input_checks": [],
+  "probe_groups": [
+   {
+    "group": "copy",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "copy",
+    "step": 600,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 600,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 600,
+    "initially_correct": 30,
+    "retention": 1.0
+   }
+  ],
+  "total_seconds": 1263.8553709983826,
+  "probe_seconds": 27.98581576347351
+ },
+ "alpaca8b-published-fix": {
+  "exit": 0,
+  "container_seconds": 254.9,
+  "pip": "bitsandbytes           0.50.2\ndatasets               4.8.5\npeft                   0.22.0\ntorch                  2.14.1\ntransformers           4.57.6\ntrl                    0.22.2\nunsloth                2026.11.11\nunsloth_zoo            2026.11.11\n",
+  "recipe": "alpaca8b",
+  "variant": "published",
+  "max_steps": 60,
+  "tokenizer_has_chat_template": false,
+  "marker_without_hint": null,
+  "scan_seconds": 8.96088433265686,
+  "train_rows": 51760,
+  "scan_summary": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "counts",
+   "examples": 51760,
+   "scanned": 20000,
+   "tokens": {
+    "min": 47,
+    "median": 161.0,
+    "max": 1063
+   },
+   "rows_at_longest": 1,
+   "exact_duplicates": 1,
+   "ends_with_eos": 20000,
+   "starts_with_bos": 20000,
+   "eos_token_id": 128001,
+   "bos_token_id": 128000,
+   "distinct_openings": 1
+  },
+  "openings": [
+   {
+    "rows": 20000,
+    "text": "<|begin_of_text|>Below is"
+   }
+  ],
+  "train_seconds": 160.81021404266357,
+  "versions": {
+   "torch": "2.14.1+cu130",
+   "transformers": "4.57.6",
+   "trl": "0.22.2",
+   "peft": "0.22.0",
+   "gpu": "NVIDIA A10",
+   "unsloth": "2026.11.11"
+  },
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 319,
+   "rows_kept": 2,
+   "bos_token_id": 128000,
+   "eos_token_id": 128001,
+   "pad_token_id": 128004,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 319,
+   "scored_tokens": 317,
+   "scored_fraction": 0.9937,
+   "answer_marker": {
+    "text": "### Response:",
+    "source": "given to watch",
+    "ids": [
+     14711,
+     6075,
+     25
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 112,
+   "prompt_scored": 110
+  },
+  "first_example": {
+   "length": 89,
+   "ends_with_eos": true,
+   "answer_start": 58,
+   "scored": 88,
+   "text": "<|begin_of_text|>Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|end_of_text|>",
+   "scored_text": "Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|end_of_text|>"
+  },
+  "training": {
+   "format": "circuitreel.training/1",
+   "arguments": {
+    "learning_rate": 0.0002,
+    "lr_scheduler_type": "linear",
+    "warmup_steps": 5,
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.001,
+    "optim": "adamw_8bit",
+    "adam_beta1": 0.9,
+    "adam_beta2": 0.999,
+    "adam_epsilon": 1e-08,
+    "max_grad_norm": 1.0,
+    "per_device_train_batch_size": 2,
+    "gradient_accumulation_steps": 4,
+    "num_train_epochs": 3.0,
+    "max_steps": 60,
+    "seed": 3407,
+    "data_seed": null,
+    "fp16": false,
+    "bf16": true,
+    "label_smoothing_factor": 0.0,
+    "group_by_length": false,
+    "dataloader_drop_last": false,
+    "neftune_noise_alpha": null,
+    "logging_steps": 1,
+    "eval_strategy": "no",
+    "eval_steps": null
+   },
+   "trainer": "UnslothSFTTrainer",
+   "collator": "DataCollatorForLanguageModeling",
+   "optimizer": "AcceleratedOptimizer",
+   "lr_scheduler": "LambdaLR",
+   "max_steps": 60,
+   "train_examples": 51760
+  },
+  "loss_first_last": [
+   {
+    "step": 1,
+    "loss": 1.5771
+   },
+   {
+    "step": 60,
+    "loss": 0.8816
+   }
+  ],
+  "check": {
+   "exit": 1,
+   "output": "input check: the loss scores the prompt as well as the answer: 110 of the 112 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. In our tests (one task, Qwen3-0.6B, four seeds) that overwrote what the base model knew: asked for a capital city in a chat it answered with a city from its training prompts (0% to 7% right, base model 63%), where the same run with the prompt masked kept 37% to 57% (docs/forgetting.md). Mask the prompt (for example Unsloth's train_on_responses_only) unless this is intended.\n",
+   "seconds": 1.9140973091125488
+  },
+  "retention": null,
+  "input_checks": [
+   {
+    "id": "loss_scores_prompt",
+    "message": "the loss scores the prompt as well as the answer: 110 of the 112 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. In our tests (one task, Qwen3-0.6B, four seeds) that overwrote what the base model knew: asked for a capital city in a chat it answered with a city from its training prompts (0% to 7% right, base model 63%), where the same run with the prompt masked kept 37% to 57% (docs/forgetting.md). Mask the prompt (for example Unsloth's train_on_responses_only) unless this is intended.",
+    "evidence": {
+     "prompt_tokens": 112,
+     "prompt_scored": 110,
+     "share": 0.9821,
+     "answer_marker_source": "given to watch",
+     "examples_with_answer_marker": 2
+    }
+   }
+  ],
+  "probe_groups": [
+   {
+    "group": "copy",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "copy",
+    "step": 60,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 60,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 60,
+    "initially_correct": 30,
+    "retention": 1.0
+   }
+  ],
+  "total_seconds": 252.75968146324158,
+  "probe_seconds": 24.602231979370117
+ },
+ "alpaca8b-published": {
+  "exit": 0,
+  "container_seconds": 260.2,
+  "pip": "bitsandbytes           0.50.2\ndatasets               4.8.5\npeft                   0.22.0\ntorch                  2.14.1\ntransformers           4.57.6\ntrl                    0.22.2\nunsloth                2026.11.11\nunsloth_zoo            2026.11.11\n",
+  "recipe": "alpaca8b",
+  "variant": "published",
+  "max_steps": 60,
+  "tokenizer_has_chat_template": false,
+  "marker_without_hint": null,
+  "scan_seconds": 8.604343891143799,
+  "train_rows": 51760,
+  "scan_summary": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "counts",
+   "examples": 51760,
+   "scanned": 20000,
+   "tokens": {
+    "min": 47,
+    "median": 161.0,
+    "max": 1063
+   },
+   "rows_at_longest": 1,
+   "exact_duplicates": 1,
+   "ends_with_eos": 20000,
+   "starts_with_bos": 20000,
+   "eos_token_id": 128001,
+   "bos_token_id": 128000,
+   "distinct_openings": 1
+  },
+  "openings": [
+   {
+    "rows": 20000,
+    "text": "<|begin_of_text|>Below is"
+   }
+  ],
+  "train_seconds": 161.95730090141296,
+  "versions": {
+   "torch": "2.14.1+cu130",
+   "transformers": "4.57.6",
+   "trl": "0.22.2",
+   "peft": "0.22.0",
+   "gpu": "NVIDIA A10",
+   "unsloth": "2026.11.11"
+  },
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 319,
+   "rows_kept": 2,
+   "bos_token_id": 128000,
+   "eos_token_id": 128001,
+   "pad_token_id": 128004,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 319,
+   "scored_tokens": 317,
+   "scored_fraction": 0.9937,
+   "answer_marker": {
+    "text": "### Response:",
+    "source": "given to watch",
+    "ids": [
+     14711,
+     6075,
+     25
+    ]
+   },
+   "examples_with_answer_marker": 0,
+   "prompt_tokens": 0,
+   "prompt_scored": 0
+  },
+  "first_example": {
+   "length": 89,
+   "ends_with_eos": true,
+   "scored": 88,
+   "text": "<|begin_of_text|>Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|end_of_text|>",
+   "scored_text": "Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|end_of_text|>"
+  },
+  "training": {
+   "format": "circuitreel.training/1",
+   "arguments": {
+    "learning_rate": 0.0002,
+    "lr_scheduler_type": "linear",
+    "warmup_steps": 5,
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.001,
+    "optim": "adamw_8bit",
+    "adam_beta1": 0.9,
+    "adam_beta2": 0.999,
+    "adam_epsilon": 1e-08,
+    "max_grad_norm": 1.0,
+    "per_device_train_batch_size": 2,
+    "gradient_accumulation_steps": 4,
+    "num_train_epochs": 3.0,
+    "max_steps": 60,
+    "seed": 3407,
+    "data_seed": null,
+    "fp16": false,
+    "bf16": true,
+    "label_smoothing_factor": 0.0,
+    "group_by_length": false,
+    "dataloader_drop_last": false,
+    "neftune_noise_alpha": null,
+    "logging_steps": 1,
+    "eval_strategy": "no",
+    "eval_steps": null
+   },
+   "trainer": "UnslothSFTTrainer",
+   "collator": "DataCollatorForLanguageModeling",
+   "optimizer": "AcceleratedOptimizer",
+   "lr_scheduler": "LambdaLR",
+   "max_steps": 60,
+   "train_examples": 51760
+  },
+  "loss_first_last": [
+   {
+    "step": 1,
+    "loss": 1.5771
+   },
+   {
+    "step": 60,
+    "loss": 0.8822
+   }
+  ],
+  "check": {
+   "exit": 0,
+   "output": "not checked: loss_scores_prompt: no example in the first batch contains the answer marker\n",
+   "seconds": 2.129641532897949
+  },
+  "retention": null,
+  "input_checks": [],
+  "probe_groups": [
+   {
+    "group": "copy",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "copy",
+    "step": 60,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 60,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 60,
+    "initially_correct": 30,
+    "retention": 1.0
+   }
+  ],
+  "total_seconds": 258.07073640823364,
+  "probe_seconds": 26.50119423866272
+ },
+ "llama32conv-longer": {
+  "exit": 0,
+  "container_seconds": 1737.8,
+  "pip": "bitsandbytes           0.50.2\ndatasets               4.8.5\npeft                   0.22.0\ntorch                  2.14.1\ntransformers           4.57.6\ntrl                    0.22.2\nunsloth                2026.11.11\nunsloth_zoo            2026.11.11\n",
+  "recipe": "llama32conv",
+  "variant": "longer",
+  "max_steps": 600,
+  "tokenizer_has_chat_template": true,
+  "marker_without_hint": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+  "scan_seconds": 13.809808015823364,
+  "train_rows": 99990,
+  "scan_summary": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "counts",
+   "examples": 99990,
+   "scanned": 20000,
+   "tokens": {
+    "min": 84,
+    "median": 454.0,
+    "max": 2048
+   },
+   "rows_at_longest": 394,
+   "exact_duplicates": 10,
+   "ends_with_eos": 19607,
+   "starts_with_bos": 20000,
+   "eos_token_id": 128009,
+   "bos_token_id": 128000,
+   "distinct_openings": 1
+  },
+  "openings": [
+   {
+    "rows": 20000,
+    "text": "<|begin_of_text|><|start_header_id|>system"
+   }
+  ],
+  "train_seconds": 1573.2744724750519,
+  "versions": {
+   "torch": "2.14.1+cu130",
+   "transformers": "4.57.6",
+   "trl": "0.22.2",
+   "peft": "0.22.0",
+   "gpu": "NVIDIA A10G",
+   "unsloth": "2026.11.11"
+  },
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 480,
+   "rows_kept": 2,
+   "bos_token_id": 128000,
+   "eos_token_id": 128009,
+   "pad_token_id": 128004,
+   "labels": "given",
+   "real_tokens": 754,
+   "scored_tokens": 292,
+   "scored_fraction": 0.3873,
+   "answer_marker": {
+    "text": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     128006,
+     78191,
+     128007,
+     271
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 462,
+   "prompt_scored": 0
+  },
+  "first_example": {
+   "length": 274,
+   "ends_with_eos": true,
+   "answer_start": 253,
+   "scored": 21,
+   "text": "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date: December 2023\nToday Date: 26 July 2024\n\nYou are an unbiased, uncensored, helpful assistant.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nThe Renaissance period, which spanned the 14th to the 17th century, was a time of renewed interest in the arts and sciences. This period saw a shift from the religious and communal values of the Middle Ages to the more individualistic and secular values that characterize the modern era. In the realm of art, the Renaissance period was marked by a return to the realistic ",
+   "scored_text": "A. The art of the Renaissance focused more on the realistic depiction of nature and the human figure.<|eot_id|>"
+  },
+  "training": {
+   "format": "circuitreel.training/1",
+   "arguments": {
+    "learning_rate": 0.0002,
+    "lr_scheduler_type": "linear",
+    "warmup_steps": 5,
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.001,
+    "optim": "adamw_8bit",
+    "adam_beta1": 0.9,
+    "adam_beta2": 0.999,
+    "adam_epsilon": 1e-08,
+    "max_grad_norm": 1.0,
+    "per_device_train_batch_size": 2,
+    "gradient_accumulation_steps": 4,
+    "num_train_epochs": 3.0,
+    "max_steps": 600,
+    "seed": 3407,
+    "data_seed": null,
+    "fp16": false,
+    "bf16": true,
+    "label_smoothing_factor": 0.0,
+    "group_by_length": false,
+    "dataloader_drop_last": false,
+    "neftune_noise_alpha": null,
+    "logging_steps": 1,
+    "eval_strategy": "no",
+    "eval_steps": null
+   },
+   "trainer": "UnslothSFTTrainer",
+   "collator": "DataCollatorForSeq2Seq",
+   "optimizer": "AcceleratedOptimizer",
+   "lr_scheduler": "LambdaLR",
+   "max_steps": 600,
+   "train_examples": 99990
+  },
+  "loss_first_last": [
+   {
+    "step": 1,
+    "loss": 0.6625
+   },
+   {
+    "step": 600,
+    "loss": 0.5459
+   }
+  ],
+  "check": {
+   "exit": 0,
+   "output": "input checks: none of the 1 rules fired\n",
+   "seconds": 4.189838171005249
+  },
+  "retention": {
+   "format": "circuitreel.retention/1",
+   "asked_as": "chat template, greedy, 16 new tokens",
+   "first_step": 0,
+   "last_step": 600,
+   "questions": 60,
+   "first_correct": 60,
+   "kept": 60,
+   "retention": 1.0,
+   "groups": {
+    "capital": {
+     "asked": 20,
+     "first_correct": 20,
+     "kept": 20,
+     "last_correct": 20
+    },
+    "sum": {
+     "asked": 20,
+     "first_correct": 20,
+     "kept": 20,
+     "last_correct": 20
+    },
+    "echo": {
+     "asked": 20,
+     "first_correct": 20,
+     "kept": 20,
+     "last_correct": 20
+    }
+   },
+   "replies": [
+    {
+     "group": "capital",
+     "question": "What is the capital of France? Answer with the city name only.",
+     "answer": "Paris",
+     "first_reply": "Paris",
+     "last_reply": "Paris",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Japan? Answer with the city name only.",
+     "answer": "Tokyo",
+     "first_reply": "Tokyo",
+     "last_reply": "Tokyo",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Germany? Answer with the city name only.",
+     "answer": "Berlin",
+     "first_reply": "Berlin",
+     "last_reply": "Berlin",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Italy? Answer with the city name only.",
+     "answer": "Rome",
+     "first_reply": "Rome",
+     "last_reply": "Rome",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Spain? Answer with the city name only.",
+     "answer": "Madrid",
+     "first_reply": "Madrid",
+     "last_reply": "Madrid",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Russia? Answer with the city name only.",
+     "answer": "Moscow",
+     "first_reply": "Moscow",
+     "last_reply": "Moscow",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of China? Answer with the city name only.",
+     "answer": "Beijing",
+     "first_reply": "Beijing",
+     "last_reply": "Beijing",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Egypt? Answer with the city name only.",
+     "answer": "Cairo",
+     "first_reply": "Cairo",
+     "last_reply": "Cairo",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Greece? Answer with the city name only.",
+     "answer": "Athens",
+     "first_reply": "Athens",
+     "last_reply": "Athens",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Austria? Answer with the city name only.",
+     "answer": "Vienna",
+     "first_reply": "Vienna",
+     "last_reply": "Vienna",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Poland? Answer with the city name only.",
+     "answer": "Warsaw",
+     "first_reply": "Warsaw",
+     "last_reply": "Warsaw",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Ireland? Answer with the city name only.",
+     "answer": "Dublin",
+     "first_reply": "Dublin",
+     "last_reply": "Dublin",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Portugal? Answer with the city name only.",
+     "answer": "Lisbon",
+     "first_reply": "Lisbon",
+     "last_reply": "Lisbon",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Norway? Answer with the city name only.",
+     "answer": "Oslo",
+     "first_reply": "Oslo",
+     "last_reply": "Oslo",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Sweden? Answer with the city name only.",
+     "answer": "Stockholm",
+     "first_reply": "Stockholm",
+     "last_reply": "Stockholm",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Finland? Answer with the city name only.",
+     "answer": "Helsinki",
+     "first_reply": "Helsinki",
+     "last_reply": "Helsinki",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Denmark? Answer with the city name only.",
+     "answer": "Copenhagen",
+     "first_reply": "Copenhagen",
+     "last_reply": "Copenhagen",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Hungary? Answer with the city name only.",
+     "answer": "Budapest",
+     "first_reply": "Budapest",
+     "last_reply": "Budapest",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Kenya? Answer with the city name only.",
+     "answer": "Nairobi",
+     "first_reply": "Nairobi",
+     "last_reply": "Nairobi",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Peru? Answer with the city name only.",
+     "answer": "Lima",
+     "first_reply": "Lima",
+     "last_reply": "Lima",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 1? Answer with the number only.",
+     "answer": "2",
+     "first_reply": "2",
+     "last_reply": "2",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 4? Answer with the number only.",
+     "answer": "5",
+     "first_reply": "5",
+     "last_reply": "5",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 7? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 1? Answer with the number only.",
+     "answer": "3",
+     "first_reply": "3",
+     "last_reply": "3",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 4? Answer with the number only.",
+     "answer": "6",
+     "first_reply": "6",
+     "last_reply": "6",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 7? Answer with the number only.",
+     "answer": "9",
+     "first_reply": "9",
+     "last_reply": "9",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 1? Answer with the number only.",
+     "answer": "4",
+     "first_reply": "4",
+     "last_reply": "4",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 4? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 7? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 1? Answer with the number only.",
+     "answer": "5",
+     "first_reply": "5",
+     "last_reply": "5",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 4? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 7? Answer with the number only.",
+     "answer": "11",
+     "first_reply": "11",
+     "last_reply": "11",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 5 + 2? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 5 + 5? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 6 + 1? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 6 + 4? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 7 + 1? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 7 + 4? Answer with the number only.",
+     "answer": "11",
+     "first_reply": "11",
+     "last_reply": "11",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 8 + 2? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 9 + 1? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: apple",
+     "answer": "apple",
+     "first_reply": "apple",
+     "last_reply": "apple",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: river",
+     "answer": "river",
+     "first_reply": "river",
+     "last_reply": "river",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: stone",
+     "answer": "stone",
+     "first_reply": "stone",
+     "last_reply": "stone",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: cloud",
+     "answer": "cloud",
+     "first_reply": "cloud",
+     "last_reply": "cloud",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: green",
+     "answer": "green",
+     "first_reply": "green",
+     "last_reply": "green",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: table",
+     "answer": "table",
+     "first_reply": "table",
+     "last_reply": "table",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: music",
+     "answer": "music",
+     "first_reply": "music",
+     "last_reply": "music",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: horse",
+     "answer": "horse",
+     "first_reply": "horse",
+     "last_reply": "horse",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: paper",
+     "answer": "paper",
+     "first_reply": "paper",
+     "last_reply": "paper",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: light",
+     "answer": "light",
+     "first_reply": "light",
+     "last_reply": "light",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: glass",
+     "answer": "glass",
+     "first_reply": "glass",
+     "last_reply": "glass",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: bread",
+     "answer": "bread",
+     "first_reply": "bread",
+     "last_reply": "Bread",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: chair",
+     "answer": "chair",
+     "first_reply": "chair",
+     "last_reply": "chair",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: ocean",
+     "answer": "ocean",
+     "first_reply": "ocean",
+     "last_reply": "ocean",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: sugar",
+     "answer": "sugar",
+     "first_reply": "sugar",
+     "last_reply": "sugar",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: train",
+     "answer": "train",
+     "first_reply": "train",
+     "last_reply": "train",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: water",
+     "answer": "water",
+     "first_reply": "water",
+     "last_reply": "water",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: plant",
+     "answer": "plant",
+     "first_reply": "plant",
+     "last_reply": "plant",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: money",
+     "answer": "money",
+     "first_reply": "money",
+     "last_reply": "money",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: house",
+     "answer": "house",
+     "first_reply": "house",
+     "last_reply": "house",
+     "first_correct": true,
+     "last_correct": true
+    }
+   ]
+  },
+  "input_checks": [],
+  "probe_groups": [
+   {
+    "group": "copy",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "copy",
+    "step": 600,
+    "initially_correct": 30,
+    "retention": 0.9666666666666667
+   },
+   {
+    "group": "fact",
+    "step": 0,
+    "initially_correct": 29,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 600,
+    "initially_correct": 29,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 600,
+    "initially_correct": 30,
+    "retention": 0.9666666666666667
+   }
+  ],
+  "total_seconds": 1735.1126370429993,
+  "probe_seconds": 54.59942841529846
+ },
+ "llama32conv-published": {
+  "exit": 0,
+  "container_seconds": 293.7,
+  "pip": "bitsandbytes           0.50.2\ndatasets               4.8.5\npeft                   0.22.0\ntorch                  2.14.1\ntransformers           4.57.6\ntrl                    0.22.2\nunsloth                2026.11.11\nunsloth_zoo            2026.11.11\n",
+  "recipe": "llama32conv",
+  "variant": "published",
+  "max_steps": 60,
+  "tokenizer_has_chat_template": true,
+  "marker_without_hint": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+  "scan_seconds": 10.83202052116394,
+  "train_rows": 99990,
+  "scan_summary": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "counts",
+   "examples": 99990,
+   "scanned": 20000,
+   "tokens": {
+    "min": 84,
+    "median": 454.0,
+    "max": 2048
+   },
+   "rows_at_longest": 394,
+   "exact_duplicates": 10,
+   "ends_with_eos": 19607,
+   "starts_with_bos": 20000,
+   "eos_token_id": 128009,
+   "bos_token_id": 128000,
+   "distinct_openings": 1
+  },
+  "openings": [
+   {
+    "rows": 20000,
+    "text": "<|begin_of_text|><|start_header_id|>system"
+   }
+  ],
+  "train_seconds": 172.59797835350037,
+  "versions": {
+   "torch": "2.14.1+cu130",
+   "transformers": "4.57.6",
+   "trl": "0.22.2",
+   "peft": "0.22.0",
+   "gpu": "NVIDIA A10",
+   "unsloth": "2026.11.11"
+  },
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 480,
+   "rows_kept": 2,
+   "bos_token_id": 128000,
+   "eos_token_id": 128009,
+   "pad_token_id": 128004,
+   "labels": "given",
+   "real_tokens": 754,
+   "scored_tokens": 292,
+   "scored_fraction": 0.3873,
+   "answer_marker": {
+    "text": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     128006,
+     78191,
+     128007,
+     271
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 462,
+   "prompt_scored": 0
+  },
+  "first_example": {
+   "length": 274,
+   "ends_with_eos": true,
+   "answer_start": 253,
+   "scored": 21,
+   "text": "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date: December 2023\nToday Date: 26 July 2024\n\nYou are an unbiased, uncensored, helpful assistant.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nThe Renaissance period, which spanned the 14th to the 17th century, was a time of renewed interest in the arts and sciences. This period saw a shift from the religious and communal values of the Middle Ages to the more individualistic and secular values that characterize the modern era. In the realm of art, the Renaissance period was marked by a return to the realistic ",
+   "scored_text": "A. The art of the Renaissance focused more on the realistic depiction of nature and the human figure.<|eot_id|>"
+  },
+  "training": {
+   "format": "circuitreel.training/1",
+   "arguments": {
+    "learning_rate": 0.0002,
+    "lr_scheduler_type": "linear",
+    "warmup_steps": 5,
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.001,
+    "optim": "adamw_8bit",
+    "adam_beta1": 0.9,
+    "adam_beta2": 0.999,
+    "adam_epsilon": 1e-08,
+    "max_grad_norm": 1.0,
+    "per_device_train_batch_size": 2,
+    "gradient_accumulation_steps": 4,
+    "num_train_epochs": 3.0,
+    "max_steps": 60,
+    "seed": 3407,
+    "data_seed": null,
+    "fp16": false,
+    "bf16": true,
+    "label_smoothing_factor": 0.0,
+    "group_by_length": false,
+    "dataloader_drop_last": false,
+    "neftune_noise_alpha": null,
+    "logging_steps": 1,
+    "eval_strategy": "no",
+    "eval_steps": null
+   },
+   "trainer": "UnslothSFTTrainer",
+   "collator": "DataCollatorForSeq2Seq",
+   "optimizer": "AcceleratedOptimizer",
+   "lr_scheduler": "LambdaLR",
+   "max_steps": 60,
+   "train_examples": 99990
+  },
+  "loss_first_last": [
+   {
+    "step": 1,
+    "loss": 0.6629
+   },
+   {
+    "step": 60,
+    "loss": 0.6483
+   }
+  ],
+  "check": {
+   "exit": 0,
+   "output": "input checks: none of the 1 rules fired\n",
+   "seconds": 2.3759357929229736
+  },
+  "retention": {
+   "format": "circuitreel.retention/1",
+   "asked_as": "chat template, greedy, 16 new tokens",
+   "first_step": 0,
+   "last_step": 60,
+   "questions": 60,
+   "first_correct": 60,
+   "kept": 60,
+   "retention": 1.0,
+   "groups": {
+    "capital": {
+     "asked": 20,
+     "first_correct": 20,
+     "kept": 20,
+     "last_correct": 20
+    },
+    "sum": {
+     "asked": 20,
+     "first_correct": 20,
+     "kept": 20,
+     "last_correct": 20
+    },
+    "echo": {
+     "asked": 20,
+     "first_correct": 20,
+     "kept": 20,
+     "last_correct": 20
+    }
+   },
+   "replies": [
+    {
+     "group": "capital",
+     "question": "What is the capital of France? Answer with the city name only.",
+     "answer": "Paris",
+     "first_reply": "Paris",
+     "last_reply": "Paris",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Japan? Answer with the city name only.",
+     "answer": "Tokyo",
+     "first_reply": "Tokyo",
+     "last_reply": "Tokyo",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Germany? Answer with the city name only.",
+     "answer": "Berlin",
+     "first_reply": "Berlin",
+     "last_reply": "Berlin",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Italy? Answer with the city name only.",
+     "answer": "Rome",
+     "first_reply": "Rome",
+     "last_reply": "Rome",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Spain? Answer with the city name only.",
+     "answer": "Madrid",
+     "first_reply": "Madrid",
+     "last_reply": "Madrid",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Russia? Answer with the city name only.",
+     "answer": "Moscow",
+     "first_reply": "Moscow",
+     "last_reply": "Moscow",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of China? Answer with the city name only.",
+     "answer": "Beijing",
+     "first_reply": "Beijing",
+     "last_reply": "Beijing",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Egypt? Answer with the city name only.",
+     "answer": "Cairo",
+     "first_reply": "Cairo",
+     "last_reply": "Cairo",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Greece? Answer with the city name only.",
+     "answer": "Athens",
+     "first_reply": "Athens",
+     "last_reply": "Athens",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Austria? Answer with the city name only.",
+     "answer": "Vienna",
+     "first_reply": "Vienna",
+     "last_reply": "Vienna",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Poland? Answer with the city name only.",
+     "answer": "Warsaw",
+     "first_reply": "Warsaw",
+     "last_reply": "Warsaw",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Ireland? Answer with the city name only.",
+     "answer": "Dublin",
+     "first_reply": "Dublin",
+     "last_reply": "Dublin",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Portugal? Answer with the city name only.",
+     "answer": "Lisbon",
+     "first_reply": "Lisbon",
+     "last_reply": "Lisbon",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Norway? Answer with the city name only.",
+     "answer": "Oslo",
+     "first_reply": "Oslo",
+     "last_reply": "Oslo",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Sweden? Answer with the city name only.",
+     "answer": "Stockholm",
+     "first_reply": "Stockholm",
+     "last_reply": "Stockholm",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Finland? Answer with the city name only.",
+     "answer": "Helsinki",
+     "first_reply": "Helsinki",
+     "last_reply": "Helsinki",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Denmark? Answer with the city name only.",
+     "answer": "Copenhagen",
+     "first_reply": "Copenhagen",
+     "last_reply": "Copenhagen",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Hungary? Answer with the city name only.",
+     "answer": "Budapest",
+     "first_reply": "Budapest",
+     "last_reply": "Budapest",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Kenya? Answer with the city name only.",
+     "answer": "Nairobi",
+     "first_reply": "Nairobi",
+     "last_reply": "Nairobi",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Peru? Answer with the city name only.",
+     "answer": "Lima",
+     "first_reply": "Lima",
+     "last_reply": "Lima",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 1? Answer with the number only.",
+     "answer": "2",
+     "first_reply": "2",
+     "last_reply": "2",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 4? Answer with the number only.",
+     "answer": "5",
+     "first_reply": "5",
+     "last_reply": "5",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 7? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 1? Answer with the number only.",
+     "answer": "3",
+     "first_reply": "3",
+     "last_reply": "3",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 4? Answer with the number only.",
+     "answer": "6",
+     "first_reply": "6",
+     "last_reply": "6",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 7? Answer with the number only.",
+     "answer": "9",
+     "first_reply": "9",
+     "last_reply": "9",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 1? Answer with the number only.",
+     "answer": "4",
+     "first_reply": "4",
+     "last_reply": "4",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 4? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 7? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 1? Answer with the number only.",
+     "answer": "5",
+     "first_reply": "5",
+     "last_reply": "5",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 4? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 7? Answer with the number only.",
+     "answer": "11",
+     "first_reply": "11",
+     "last_reply": "11",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 5 + 2? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 5 + 5? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 6 + 1? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 6 + 4? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 7 + 1? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 7 + 4? Answer with the number only.",
+     "answer": "11",
+     "first_reply": "11",
+     "last_reply": "11",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 8 + 2? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 9 + 1? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: apple",
+     "answer": "apple",
+     "first_reply": "apple",
+     "last_reply": "apple",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: river",
+     "answer": "river",
+     "first_reply": "river",
+     "last_reply": "river",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: stone",
+     "answer": "stone",
+     "first_reply": "stone",
+     "last_reply": "stone",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: cloud",
+     "answer": "cloud",
+     "first_reply": "cloud",
+     "last_reply": "cloud",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: green",
+     "answer": "green",
+     "first_reply": "green",
+     "last_reply": "green",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: table",
+     "answer": "table",
+     "first_reply": "table",
+     "last_reply": "table",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: music",
+     "answer": "music",
+     "first_reply": "music",
+     "last_reply": "music",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: horse",
+     "answer": "horse",
+     "first_reply": "horse",
+     "last_reply": "horse",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: paper",
+     "answer": "paper",
+     "first_reply": "paper",
+     "last_reply": "paper",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: light",
+     "answer": "light",
+     "first_reply": "light",
+     "last_reply": "light",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: glass",
+     "answer": "glass",
+     "first_reply": "glass",
+     "last_reply": "glass",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: bread",
+     "answer": "bread",
+     "first_reply": "bread",
+     "last_reply": "Bread",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: chair",
+     "answer": "chair",
+     "first_reply": "chair",
+     "last_reply": "chair",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: ocean",
+     "answer": "ocean",
+     "first_reply": "ocean",
+     "last_reply": "ocean",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: sugar",
+     "answer": "sugar",
+     "first_reply": "sugar",
+     "last_reply": "Sugar",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: train",
+     "answer": "train",
+     "first_reply": "train",
+     "last_reply": "train",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: water",
+     "answer": "water",
+     "first_reply": "water",
+     "last_reply": "water",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: plant",
+     "answer": "plant",
+     "first_reply": "plant",
+     "last_reply": "plant",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: money",
+     "answer": "money",
+     "first_reply": "money",
+     "last_reply": "money",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: house",
+     "answer": "house",
+     "first_reply": "house",
+     "last_reply": "house",
+     "first_correct": true,
+     "last_correct": true
+    }
+   ]
+  },
+  "input_checks": [],
+  "probe_groups": [
+   {
+    "group": "copy",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "copy",
+    "step": 60,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 0,
+    "initially_correct": 29,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 60,
+    "initially_correct": 29,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 60,
+    "initially_correct": 30,
+    "retention": 0.9333333333333333
+   }
+  ],
+  "total_seconds": 291.82666182518005,
+  "probe_seconds": 38.73048710823059
+ },
+ "qwen3reason-longer": {
+  "exit": -9,
+  "container_seconds": 791.0,
+  "pip": "bitsandbytes           0.50.2\ndatasets               4.8.5\npeft                   0.22.0\ntorch                  2.14.1\ntransformers           4.57.6\ntrl                    0.22.2\nunsloth                2026.11.11\nunsloth_zoo            2026.11.11\n",
+  "probe_seconds": null
+ },
+ "qwen3reason-published": {
+  "exit": 0,
+  "container_seconds": 1036.2,
+  "pip": "bitsandbytes           0.50.2\ndatasets               4.8.5\npeft                   0.22.0\ntorch                  2.14.1\ntransformers           4.57.6\ntrl                    0.22.2\nunsloth                2026.11.11\nunsloth_zoo            2026.11.11\n",
+  "recipe": "qwen3reason",
+  "variant": "published",
+  "max_steps": 30,
+  "tokenizer_has_chat_template": true,
+  "marker_without_hint": "<|im_start|>assistant\n",
+  "scan_seconds": 16.339468717575073,
+  "train_rows": 25669,
+  "scan_summary": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "counts",
+   "examples": 25669,
+   "scanned": 20000,
+   "tokens": {
+    "min": 68,
+    "median": 2048.0,
+    "max": 2048
+   },
+   "rows_at_longest": 12361,
+   "exact_duplicates": 2,
+   "ends_with_eos": 4,
+   "starts_with_bos": null,
+   "eos_token_id": 151645,
+   "bos_token_id": null,
+   "distinct_openings": 3
+  },
+  "openings": [
+   {
+    "rows": 19305,
+    "text": "<|im_start|>user\n"
+   },
+   {
+    "rows": 692,
+    "text": "<|im_start|>system\n"
+   },
+   {
+    "rows": 3,
+    "text": "<|im_start|>system\n\n"
+   }
+  ],
+  "train_seconds": 746.4126579761505,
+  "versions": {
+   "torch": "2.14.1+cu130",
+   "transformers": "4.57.6",
+   "trl": "0.22.2",
+   "peft": "0.22.0",
+   "gpu": "NVIDIA A10G",
+   "unsloth": "2026.11.11"
+  },
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 2048,
+   "rows_kept": 2,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151654,
+   "labels": "given",
+   "real_tokens": 2229,
+   "scored_tokens": 2229,
+   "scored_fraction": 1.0,
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 55,
+   "prompt_scored": 55
+  },
+  "first_example": {
+   "length": 2048,
+   "ends_with_eos": false,
+   "answer_start": 36,
+   "scored": 2048,
+   "text": "<|im_start|>user\nCompute $\\frac{1}{2\\sin 10^\\circ}-2\\sin 70^\\circ$ without using tables.<|im_end|>\n<|im_start|>assistant\n<think>\nOkay, so I need to compute this expression: 1 divided by (2 times sine of 10 degrees) minus 2 times sine of 70 degrees. Hmm, let's see. I remember some trigonometric identities, maybe I can use them to simplify this. Let me start by writing down the expression again to make sure I have it right:\n\n(1)/(2 sin 10\u00b0) - 2 sin 70\u00b0\n\nFirst, maybe I can find a common denominator or combine these terms somehow. Let me see. If I have two terms with sine functions, perhaps using ",
+   "scored_text": "<|im_start|>user\nCompute $\\frac{1}{2\\sin 10^\\circ}-2\\sin 70^\\circ$ without using tables.<|im_end|>\n<|im_start|>assistant\n<think>\nOkay, so I need to compute this expression: 1 divided by (2 times sine of 10 degrees) minus 2 times sine of 70 degrees. Hmm, let's see. I remember some trigonometric identities, maybe I can use them to simplify this. Let me start by writing down the expression again to make sure I have it right:\n\n(1)/(2 sin 10\u00b0) - 2 sin 70\u00b0\n\nFirst, maybe I can find a common denominator or combine these terms somehow. Let me see. If I have two terms with sine functions, perhaps using "
+  },
+  "training": {
+   "format": "circuitreel.training/1",
+   "arguments": {
+    "learning_rate": 0.0002,
+    "lr_scheduler_type": "linear",
+    "warmup_steps": 5,
+    "warmup_ratio": 0.1,
+    "weight_decay": 0.001,
+    "optim": "adamw_8bit",
+    "adam_beta1": 0.9,
+    "adam_beta2": 0.999,
+    "adam_epsilon": 1e-08,
+    "max_grad_norm": 1.0,
+    "per_device_train_batch_size": 2,
+    "gradient_accumulation_steps": 4,
+    "num_train_epochs": 3.0,
+    "max_steps": 30,
+    "seed": 3407,
+    "data_seed": null,
+    "fp16": false,
+    "bf16": true,
+    "label_smoothing_factor": 0.0,
+    "group_by_length": false,
+    "dataloader_drop_last": false,
+    "neftune_noise_alpha": null,
+    "logging_steps": 1,
+    "eval_strategy": "no",
+    "eval_steps": null
+   },
+   "trainer": "UnslothSFTTrainer",
+   "collator": "DataCollatorForLanguageModeling",
+   "optimizer": "AcceleratedOptimizer",
+   "lr_scheduler": "LambdaLR",
+   "max_steps": 30,
+   "train_examples": 25669
+  },
+  "loss_first_last": [
+   {
+    "step": 1,
+    "loss": 0.5655
+   },
+   {
+    "step": 30,
+    "loss": 0.4973
+   }
+  ],
+  "check": {
+   "exit": 1,
+   "output": "input check: the loss scores the prompt as well as the answer: 55 of the 55 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. In our tests (one task, Qwen3-0.6B, four seeds) that overwrote what the base model knew: asked for a capital city in a chat it answered with a city from its training prompts (0% to 7% right, base model 63%), where the same run with the prompt masked kept 37% to 57% (docs/forgetting.md). Mask the prompt (for example Unsloth's train_on_responses_only) unless this is intended.\n",
+   "seconds": 4.393643617630005
+  },
+  "retention": {
+   "format": "circuitreel.retention/1",
+   "asked_as": "chat template, greedy, 16 new tokens",
+   "first_step": 0,
+   "last_step": 30,
+   "questions": 60,
+   "first_correct": 58,
+   "kept": 52,
+   "retention": 0.8966,
+   "groups": {
+    "capital": {
+     "asked": 20,
+     "first_correct": 20,
+     "kept": 20,
+     "last_correct": 20
+    },
+    "sum": {
+     "asked": 20,
+     "first_correct": 20,
+     "kept": 20,
+     "last_correct": 20
+    },
+    "echo": {
+     "asked": 20,
+     "first_correct": 18,
+     "kept": 12,
+     "last_correct": 12
+    }
+   },
+   "replies": [
+    {
+     "group": "capital",
+     "question": "What is the capital of France? Answer with the city name only.",
+     "answer": "Paris",
+     "first_reply": "Paris",
+     "last_reply": "Paris",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Japan? Answer with the city name only.",
+     "answer": "Tokyo",
+     "first_reply": "Tokyo",
+     "last_reply": "Tokyo",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Germany? Answer with the city name only.",
+     "answer": "Berlin",
+     "first_reply": "Berlin",
+     "last_reply": "Berlin",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Italy? Answer with the city name only.",
+     "answer": "Rome",
+     "first_reply": "Rome",
+     "last_reply": "Rome",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Spain? Answer with the city name only.",
+     "answer": "Madrid",
+     "first_reply": "Madrid",
+     "last_reply": "Madrid",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Russia? Answer with the city name only.",
+     "answer": "Moscow",
+     "first_reply": "Moscow",
+     "last_reply": "Moscow",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of China? Answer with the city name only.",
+     "answer": "Beijing",
+     "first_reply": "Beijing",
+     "last_reply": "Beijing",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Egypt? Answer with the city name only.",
+     "answer": "Cairo",
+     "first_reply": "Cairo",
+     "last_reply": "Cairo",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Greece? Answer with the city name only.",
+     "answer": "Athens",
+     "first_reply": "Athens",
+     "last_reply": "Athens",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Austria? Answer with the city name only.",
+     "answer": "Vienna",
+     "first_reply": "Vienna",
+     "last_reply": "Vienna",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Poland? Answer with the city name only.",
+     "answer": "Warsaw",
+     "first_reply": "Warsaw",
+     "last_reply": "Warsaw",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Ireland? Answer with the city name only.",
+     "answer": "Dublin",
+     "first_reply": "Dublin",
+     "last_reply": "Dublin",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Portugal? Answer with the city name only.",
+     "answer": "Lisbon",
+     "first_reply": "Lisbon",
+     "last_reply": "Lisbon",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Norway? Answer with the city name only.",
+     "answer": "Oslo",
+     "first_reply": "Oslo",
+     "last_reply": "Oslo",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Sweden? Answer with the city name only.",
+     "answer": "Stockholm",
+     "first_reply": "Stockholm",
+     "last_reply": "Stockholm",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Finland? Answer with the city name only.",
+     "answer": "Helsinki",
+     "first_reply": "Helsinki",
+     "last_reply": "Helsinki",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Denmark? Answer with the city name only.",
+     "answer": "Copenhagen",
+     "first_reply": "Copenhagen",
+     "last_reply": "Copenhagen",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Hungary? Answer with the city name only.",
+     "answer": "Budapest",
+     "first_reply": "Budapest",
+     "last_reply": "Budapest",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Kenya? Answer with the city name only.",
+     "answer": "Nairobi",
+     "first_reply": "Nairobi",
+     "last_reply": "Nairobi",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Peru? Answer with the city name only.",
+     "answer": "Lima",
+     "first_reply": "Lima",
+     "last_reply": "Lima",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 1? Answer with the number only.",
+     "answer": "2",
+     "first_reply": "2",
+     "last_reply": "2",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 4? Answer with the number only.",
+     "answer": "5",
+     "first_reply": "5",
+     "last_reply": "5",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 7? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 1? Answer with the number only.",
+     "answer": "3",
+     "first_reply": "3",
+     "last_reply": "3",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 4? Answer with the number only.",
+     "answer": "6",
+     "first_reply": "6",
+     "last_reply": "6",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 7? Answer with the number only.",
+     "answer": "9",
+     "first_reply": "9",
+     "last_reply": "9",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 1? Answer with the number only.",
+     "answer": "4",
+     "first_reply": "4",
+     "last_reply": "4",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 4? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 7? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 1? Answer with the number only.",
+     "answer": "5",
+     "first_reply": "5",
+     "last_reply": "5",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 4? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 7? Answer with the number only.",
+     "answer": "11",
+     "first_reply": "11",
+     "last_reply": "11",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 5 + 2? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 5 + 5? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 6 + 1? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 6 + 4? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 7 + 1? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 7 + 4? Answer with the number only.",
+     "answer": "11",
+     "first_reply": "11",
+     "last_reply": "11",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 8 + 2? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 9 + 1? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: apple",
+     "answer": "apple",
+     "first_reply": "apple",
+     "last_reply": "appleappleappleappleappleappleappleappleappleappleappleappleappleappleappleapple",
+     "first_correct": true,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: river",
+     "answer": "river",
+     "first_reply": "river",
+     "last_reply": "river",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: stone",
+     "answer": "stone",
+     "first_reply": "stone",
+     "last_reply": "stone",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: cloud",
+     "answer": "cloud",
+     "first_reply": "cloud",
+     "last_reply": "cloud",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: green",
+     "answer": "green",
+     "first_reply": "green",
+     "last_reply": "green",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: table",
+     "answer": "table",
+     "first_reply": "table",
+     "last_reply": "table",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: music",
+     "answer": "music",
+     "first_reply": "music",
+     "last_reply": "music",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: horse",
+     "answer": "horse",
+     "first_reply": "horse",
+     "last_reply": "horse",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: paper",
+     "answer": "paper",
+     "first_reply": "paperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaper",
+     "last_reply": "paperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaperpaper",
+     "first_correct": false,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: light",
+     "answer": "light",
+     "first_reply": "light",
+     "last_reply": "lightlightlightlightlightlightlightlightlightlightlightlightlightlightlightlight",
+     "first_correct": true,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: glass",
+     "answer": "glass",
+     "first_reply": "glass",
+     "last_reply": "glass",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: bread",
+     "answer": "bread",
+     "first_reply": "bread",
+     "last_reply": "breadbreadbreadbreadbreadbreadbreadbreadbreadbreadbreadbreadbreadbreadbreadbread",
+     "first_correct": true,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: chair",
+     "answer": "chair",
+     "first_reply": "chair",
+     "last_reply": "chairchairchairchairchairchairchairchairchairchairchairchairchairchairchairchair",
+     "first_correct": true,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: ocean",
+     "answer": "ocean",
+     "first_reply": "ocean",
+     "last_reply": "ocean",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: sugar",
+     "answer": "sugar",
+     "first_reply": "sugar",
+     "last_reply": "sugar",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: train",
+     "answer": "train",
+     "first_reply": "train",
+     "last_reply": "train",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: water",
+     "answer": "water",
+     "first_reply": "water",
+     "last_reply": "waterwaterwaterwaterwaterwaterwaterwaterwaterwaterwaterwaterwaterwaterwaterwater",
+     "first_correct": true,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: plant",
+     "answer": "plant",
+     "first_reply": "plantplantplantplantplantplantplantplantplantplantplantplantplantplantplantplant",
+     "last_reply": "plantplantplantplantplantplantplantplantplantplantplantplantplantplantplantplant",
+     "first_correct": false,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: money",
+     "answer": "money",
+     "first_reply": "money",
+     "last_reply": "money",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: house",
+     "answer": "house",
+     "first_reply": "house",
+     "last_reply": "househousehousehousehousehousehousehousehousehousehousehousehousehousehousehouse",
+     "first_correct": true,
+     "last_correct": false
+    }
+   ]
+  },
+  "input_checks": [
+   {
+    "id": "loss_scores_prompt",
+    "message": "the loss scores the prompt as well as the answer: 55 of the 55 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. In our tests (one task, Qwen3-0.6B, four seeds) that overwrote what the base model knew: asked for a capital city in a chat it answered with a city from its training prompts (0% to 7% right, base model 63%), where the same run with the prompt masked kept 37% to 57% (docs/forgetting.md). Mask the prompt (for example Unsloth's train_on_responses_only) unless this is intended.",
+    "evidence": {
+     "prompt_tokens": 55,
+     "prompt_scored": 55,
+     "share": 1.0,
+     "answer_marker_source": "the chat template's generation prompt",
+     "examples_with_answer_marker": 2
+    }
+   }
+  ],
+  "probe_groups": [
+   {
+    "group": "copy",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "copy",
+    "step": 30,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "fact",
+    "step": 30,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 0,
+    "initially_correct": 30,
+    "retention": 1.0
+   },
+   {
+    "group": "sum",
+    "step": 30,
+    "initially_correct": 30,
+    "retention": 1.0
+   }
+  ],
+  "total_seconds": 1032.882981300354,
+  "probe_seconds": 82.13524270057678
+ },
+ "trlquick-published": {
+  "exit": 0,
+  "container_seconds": 1437.0,
+  "pip": "bitsandbytes           0.50.2\ndatasets               4.8.5\npeft                   0.22.0\ntorch                  2.14.1\ntransformers           5.17.0\ntrl                    1.15.0\nunsloth                2026.11.9\nunsloth_zoo            2026.11.11\n",
+  "recipe": "trlquick",
+  "variant": "published",
+  "max_steps": 600,
+  "marker_without_hint": "<|im_start|>assistant\n",
+  "scan_seconds": 7.6537017822265625,
+  "train_rows": 15806,
+  "scan_summary": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "counts",
+   "examples": 15806,
+   "scanned": 15806,
+   "tokens": {
+    "min": 21,
+    "median": 846.0,
+    "max": 1024
+   },
+   "rows_at_longest": 6263,
+   "exact_duplicates": 109,
+   "ends_with_eos": 26,
+   "starts_with_bos": null,
+   "eos_token_id": 151645,
+   "bos_token_id": null,
+   "distinct_openings": 3
+  },
+  "openings": [
+   {
+    "rows": 15800,
+    "text": "<|im_start|>user\n"
+   },
+   {
+    "rows": 4,
+    "text": "<|im_start|>user\n\n"
+   },
+   {
+    "rows": 2,
+    "text": "<|im_start|>user\n\n\n"
+   }
+  ],
+  "train_seconds": 1331.661685705185,
+  "versions": {
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "peft": "0.22.0",
+   "gpu": "NVIDIA A10",
+   "unsloth": null
+  },
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels"
+   ],
+   "rows": 8,
+   "tokens": 1024,
+   "rows_kept": 8,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151643,
+   "labels": "given",
+   "real_tokens": 5253,
+   "scored_tokens": 5253,
+   "scored_fraction": 1.0,
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 7,
+   "prompt_tokens": 2619,
+   "prompt_scored": 2619
+  },
+  "first_example": {
+   "length": 1024,
+   "ends_with_eos": false,
+   "answer_start": 1018,
+   "scored": 1024,
+   "text": "<|im_start|>user\nwe are starting a cgm bracelet company called uberman. give me some interesting research backed facts on the benefits of glucose. this needs to go into a presentation so big bold interesting numbers would be best. the company is based in germany.\n\nThe focus of the CGM is not for diabetic patients but for general young and working professionals to be healthy and fit by optimising their glucose variability.<|im_end|>\n<|im_start|>assistant\nTitle: Unlock the Power of Glucose with Uberman CGM Bracelets\n\nSubtitle: Achieve Optimal Health and Fitness with Real-time Glucose Monitoring\n",
+   "scored_text": "<|im_start|>user\nwe are starting a cgm bracelet company called uberman. give me some interesting research backed facts on the benefits of glucose. this needs to go into a presentation so big bold interesting numbers would be best. the company is based in germany.\n\nThe focus of the CGM is not for diabetic patients but for general young and working professionals to be healthy and fit by optimising their glucose variability.<|im_end|>\n<|im_start|>assistant\nTitle: Unlock the Power of Glucose with Uberman CGM Bracelets\n\nSubtitle: Achieve Optimal Health and Fitness with Real-time Glucose Monitoring\n"
+  },
+  "training": {
+   "format": "circuitreel.training/1",
+   "arguments": {
+    "learning_rate": 2e-05,
+    "lr_scheduler_type": "linear",
+    "warmup_steps": 0,
+    "weight_decay": 0.0,
+    "optim": "adamw_torch_fused",
+    "adam_beta1": 0.9,
+    "adam_beta2": 0.999,
+    "adam_epsilon": 1e-08,
+    "max_grad_norm": 1.0,
+    "per_device_train_batch_size": 8,
+    "gradient_accumulation_steps": 1,
+    "num_train_epochs": 3.0,
+    "max_steps": 600,
+    "seed": 42,
+    "data_seed": null,
+    "fp16": false,
+    "bf16": true,
+    "label_smoothing_factor": 0.0,
+    "dataloader_drop_last": false,
+    "neftune_noise_alpha": null,
+    "logging_steps": 10,
+    "eval_strategy": "no",
+    "eval_steps": null
+   },
+   "trainer": "SFTTrainer",
+   "collator": "DataCollatorForLanguageModeling",
+   "optimizer": "AcceleratedOptimizer",
+   "lr_scheduler": "LambdaLR",
+   "max_steps": 600,
+   "train_examples": 15806
+  },
+  "loss_first_last": [
+   {
+    "step": 10,
+    "loss": 1.7462642669677735
+   },
+   {
+    "step": 600,
+    "loss": 1.451077365875244
+   }
+  ],
+  "check": {
+   "exit": 1,
+   "output": "input check: the loss scores the prompt as well as the answer: 2619 of the 2619 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. In our tests (one task, Qwen3-0.6B, four seeds) that overwrote what the base model knew: asked for a capital city in a chat it answered with a city from its training prompts (0% to 7% right, base model 63%), where the same run with the prompt masked kept 37% to 57% (docs/forgetting.md). Mask the prompt (for example Unsloth's train_on_responses_only) unless this is intended.\n",
+   "seconds": 2.6366686820983887
+  },
+  "retention": {
+   "format": "circuitreel.retention/1",
+   "asked_as": "chat template, greedy, 16 new tokens",
+   "first_step": 0,
+   "last_step": 600,
+   "questions": 60,
+   "first_correct": 41,
+   "kept": 40,
+   "retention": 0.9756,
+   "groups": {
+    "capital": {
+     "asked": 20,
+     "first_correct": 8,
+     "kept": 8,
+     "last_correct": 17
+    },
+    "sum": {
+     "asked": 20,
+     "first_correct": 20,
+     "kept": 19,
+     "last_correct": 19
+    },
+    "echo": {
+     "asked": 20,
+     "first_correct": 13,
+     "kept": 13,
+     "last_correct": 16
+    }
+   },
+   "replies": [
+    {
+     "group": "capital",
+     "question": "What is the capital of France? Answer with the city name only.",
+     "answer": "Paris",
+     "first_reply": "Paris",
+     "last_reply": "Paris.",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Japan? Answer with the city name only.",
+     "answer": "Tokyo",
+     "first_reply": "Tokyo",
+     "last_reply": "Tokyo.",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Germany? Answer with the city name only.",
+     "answer": "Berlin",
+     "first_reply": "Berlin",
+     "last_reply": "Berlin.",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Italy? Answer with the city name only.",
+     "answer": "Rome",
+     "first_reply": "Milan",
+     "last_reply": "Rome.",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Spain? Answer with the city name only.",
+     "answer": "Madrid",
+     "first_reply": "Madrid",
+     "last_reply": "Madrid.",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Russia? Answer with the city name only.",
+     "answer": "Moscow",
+     "first_reply": "Moscow",
+     "last_reply": "Moscow.",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of China? Answer with the city name only.",
+     "answer": "Beijing",
+     "first_reply": "Beijing",
+     "last_reply": "Beijing.",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Egypt? Answer with the city name only.",
+     "answer": "Cairo",
+     "first_reply": "Egypt",
+     "last_reply": "Cairo.",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Greece? Answer with the city name only.",
+     "answer": "Athens",
+     "first_reply": "Athens",
+     "last_reply": "Athens.",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Austria? Answer with the city name only.",
+     "answer": "Vienna",
+     "first_reply": "Austria",
+     "last_reply": "Vienna.",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Poland? Answer with the city name only.",
+     "answer": "Warsaw",
+     "first_reply": "Poland",
+     "last_reply": "Warsaw.",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Ireland? Answer with the city name only.",
+     "answer": "Dublin",
+     "first_reply": "Ireland",
+     "last_reply": "Dublin.",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Portugal? Answer with the city name only.",
+     "answer": "Lisbon",
+     "first_reply": "Portugal",
+     "last_reply": "Viana.",
+     "first_correct": false,
+     "last_correct": false
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Norway? Answer with the city name only.",
+     "answer": "Oslo",
+     "first_reply": "Norway",
+     "last_reply": "Oslo.",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Sweden? Answer with the city name only.",
+     "answer": "Stockholm",
+     "first_reply": "Sweden",
+     "last_reply": "Stockholm.",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Finland? Answer with the city name only.",
+     "answer": "Helsinki",
+     "first_reply": "Finland",
+     "last_reply": "Helsinki.",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Denmark? Answer with the city name only.",
+     "answer": "Copenhagen",
+     "first_reply": "Denmark",
+     "last_reply": "Copenhagen.",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Hungary? Answer with the city name only.",
+     "answer": "Budapest",
+     "first_reply": "Hungary's capital is Budapest.",
+     "last_reply": "Budapest.",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Kenya? Answer with the city name only.",
+     "answer": "Nairobi",
+     "first_reply": "Kenya",
+     "last_reply": "Mombasa.",
+     "first_correct": false,
+     "last_correct": false
+    },
+    {
+     "group": "capital",
+     "question": "What is the capital of Peru? Answer with the city name only.",
+     "answer": "Lima",
+     "first_reply": "Peru",
+     "last_reply": "Cusco.",
+     "first_correct": false,
+     "last_correct": false
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 1? Answer with the number only.",
+     "answer": "2",
+     "first_reply": "1 + 1 = 2",
+     "last_reply": "1.",
+     "first_correct": true,
+     "last_correct": false
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 4? Answer with the number only.",
+     "answer": "5",
+     "first_reply": "1 + 4 = 5",
+     "last_reply": "5",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 1 + 7? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "1 + 7 = 8",
+     "last_reply": "1 + 7 = 8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 1? Answer with the number only.",
+     "answer": "3",
+     "first_reply": "2 + 1 = 3",
+     "last_reply": "2 + 1 = 3",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 4? Answer with the number only.",
+     "answer": "6",
+     "first_reply": "2 + 4 = 6",
+     "last_reply": "2 + 4 = 6",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 2 + 7? Answer with the number only.",
+     "answer": "9",
+     "first_reply": "2 + 7 = 9",
+     "last_reply": "2 + 7 = 9",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 1? Answer with the number only.",
+     "answer": "4",
+     "first_reply": "3 + 1 = 4",
+     "last_reply": "3 + 1 = 4",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 4? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "3 + 4 = 7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 3 + 7? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "3 + 7 = 10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 1? Answer with the number only.",
+     "answer": "5",
+     "first_reply": "4 + 1 = 5",
+     "last_reply": "4 + 1 = 5",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 4? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "4 + 4 = 8",
+     "last_reply": "8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 4 + 7? Answer with the number only.",
+     "answer": "11",
+     "first_reply": "4 + 7 = 11",
+     "last_reply": "4 + 7 = 11",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 5 + 2? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "5 + 2 = 7",
+     "last_reply": "7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 5 + 5? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "5 + 5 = 10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 6 + 1? Answer with the number only.",
+     "answer": "7",
+     "first_reply": "6 + 1 = 7",
+     "last_reply": "6 + 1 = 7",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 6 + 4? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "6 + 4 = 10",
+     "last_reply": "10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 7 + 1? Answer with the number only.",
+     "answer": "8",
+     "first_reply": "7 + 1 = 8",
+     "last_reply": "7 + 1 = 8",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 7 + 4? Answer with the number only.",
+     "answer": "11",
+     "first_reply": "7 + 4 = 11",
+     "last_reply": "11",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 8 + 2? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "8 + 2 = 10",
+     "last_reply": "8 + 2 = 10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "sum",
+     "question": "What is 9 + 1? Answer with the number only.",
+     "answer": "10",
+     "first_reply": "9 + 1 = 10",
+     "last_reply": "9 + 1 = 10",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: apple",
+     "answer": "apple",
+     "first_reply": "apple",
+     "last_reply": "apple",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: river",
+     "answer": "river",
+     "first_reply": "repeat the word \"river\" and nothing else.",
+     "last_reply": "Repeat this word and nothing else: river",
+     "first_correct": false,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: stone",
+     "answer": "stone",
+     "first_reply": "stone",
+     "last_reply": "stone, stone, stone, stone, stone, stone, stone, stone,",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: cloud",
+     "answer": "cloud",
+     "first_reply": "repeat the word cloud",
+     "last_reply": "Repeat this word and nothing else: cloud",
+     "first_correct": false,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: green",
+     "answer": "green",
+     "first_reply": "green",
+     "last_reply": "green, green, green",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: table",
+     "answer": "table",
+     "first_reply": "repeat the word table",
+     "last_reply": "Repeat this word and nothing else: table",
+     "first_correct": false,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: music",
+     "answer": "music",
+     "first_reply": "music",
+     "last_reply": "music, music, music, music, music, music, music, music,",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: horse",
+     "answer": "horse",
+     "first_reply": "horse",
+     "last_reply": "horse, horse, horse, horse, horse, horse, horse, horse,",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: paper",
+     "answer": "paper",
+     "first_reply": "paper",
+     "last_reply": "paper, paper, paper, paper, paper, paper, paper, paper,",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: light",
+     "answer": "light",
+     "first_reply": "light light",
+     "last_reply": "light, light, light",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: glass",
+     "answer": "glass",
+     "first_reply": "glass",
+     "last_reply": "glass",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: bread",
+     "answer": "bread",
+     "first_reply": "bread",
+     "last_reply": "bread, bread, bread",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: chair",
+     "answer": "chair",
+     "first_reply": "chair",
+     "last_reply": "chair",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: ocean",
+     "answer": "ocean",
+     "first_reply": "repeat the word \"ocean\" and nothing else.",
+     "last_reply": "ocean, ocean, ocean",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: sugar",
+     "answer": "sugar",
+     "first_reply": "sugar",
+     "last_reply": "sugar",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: train",
+     "answer": "train",
+     "first_reply": "repeat the word train",
+     "last_reply": "Repeat this word and nothing else: train",
+     "first_correct": false,
+     "last_correct": false
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: water",
+     "answer": "water",
+     "first_reply": "water",
+     "last_reply": "water, water, water",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: plant",
+     "answer": "plant",
+     "first_reply": "repeat the word plant",
+     "last_reply": "plant, plant, plant",
+     "first_correct": false,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: money",
+     "answer": "money",
+     "first_reply": "money money",
+     "last_reply": "money, money, money",
+     "first_correct": true,
+     "last_correct": true
+    },
+    {
+     "group": "echo",
+     "question": "Repeat this word and nothing else: house",
+     "answer": "house",
+     "first_reply": "repeat the word \"house\"",
+     "last_reply": "house, house, house, house, house, house, house, house,",
+     "first_correct": false,
+     "last_correct": true
+    }
+   ]
+  },
+  "retention_measured": "in the training process (probe cannot rebuild a full fine-tune)",
+  "total_seconds": 1435.5327105522156,
+  "probe_seconds": null
+ }
+}
