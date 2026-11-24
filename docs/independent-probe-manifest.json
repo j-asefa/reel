@@ -406,13 +406,14 @@
   }
  },
  "code": {
-  "docs/independent-probe-amendments.md": "119f2d4d4f9e0e090d41a7e2d15834cbddf861df87742658a04493df4218dc96",
+  "docs/independent-probe-amendments.md": "404f3e84f32ca8fd2d700756ff4d90183fc73eebbf448a27de535ac49703af2a",
   "docs/independent-probe-study.md": "9ad3e980934b4006a6948091f73033587230812a6e3f873230d8de591886890d",
   "pyproject.toml": "c22280acf3ea99c40d5648dd9e1d4c5ff19ec830b7d11fd25bfa86819ab1a5ef",
   "scripts/independent_probe/envcheck.py": "712f368ab85f9e6b451987c2813b9bc34a76e5932536439369f8ee5abedd774b",
   "scripts/independent_probe/estimate.py": "3498562a0f11acecce8c772fab9be6fdfd66f37eedec64deabc3edc9a0cc22d2",
   "scripts/independent_probe/faults.py": "3d529a3c5b50d48599c9c36485d266aeb1f54f6b12f56ebfad0a76e3d128fcf4",
   "scripts/independent_probe/judge.py": "3f9b76187bedceaccc33a62f47ea787ecaa9f08f3bce5d1d6de13760d392abd4",
+  "scripts/independent_probe/judge_all.py": "2f6cb7a881652431b96937913239717a0387ff780616cf1734a1ddc2d8cd867d",
   "scripts/independent_probe/lesion_run.py": "2a29de19bef9c83aa29fc3a8f6df87cf0cf9407dcb269f464c225b1b28d560a4",
   "scripts/independent_probe/machine_job.sh": "52d0fddbba78bfb15268d2a1256ca3259b96a7d69dc1137045f9a32b380c0a33",
   "scripts/independent_probe/manifest.py": "10cc22dc13b2a6c5c223b553f726bab81a58e07124886a87fe4b32eb762602a3",
@@ -459,10 +460,11 @@
   "src/circuitreel/tap.py": "b1477285f9883adacdf5952dabf13f9fafe1aa0d066b7803d2993b9a4cb3a0e1"
  },
  "git": {
-  "head": "44dcb0768bf3309153cf3cf1b0d4c14da0ee9792",
+  "head": "96e390a72d2b9ce68bf5e9e804739d8aeb23918d",
   "dirty_files": [
    "ocs/independent-probe-amendments.md",
-   "scripts/independent_probe/judge.py"
+   "tests/test_independent_probe.py",
+   "scripts/independent_probe/judge_all.py"
   ]
  }
 }

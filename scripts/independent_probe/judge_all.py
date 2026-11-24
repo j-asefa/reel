@@ -1,0 +1,118 @@
+"""Primary judging driver (amendment K): blinded packets for the 60 primary runs, one key made once, judges run
+one at a time in a shuffled (code, arm) order, resumable. Lesion judging is separate and not done here.
+
+    python judge_all.py prepare --state ~/.ip-study --base BASE_TRAIN_JSON     # key + packets; no judge runs
+    python judge_all.py judge --state ~/.ip-study --limit 5                    # next N judges in the frozen order
+    python judge_all.py status --state ~/.ip-study
+
+Layout under <state>/judging/: key/ (key.json, order.json; never copied into a packet), materials/<code>/{B,C,A}/,
+verdicts/<code>.<arm>.json, logs/, judges.jsonl (one line per judge: CLI usage, turns, duration, exit, validity).
+Which copy of a run is used comes from state.json ("done", "decisions"); nothing here reads a score.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import secrets
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import judge  # noqa: E402
+import packets  # noqa: E402
+import spec  # noqa: E402
+
+
+def run_dirs(state_dir: Path) -> dict:
+    """job id -> collected run directory, using the machine that finished it (or the owner's decision for duplicates)."""
+    st = json.loads((state_dir / "state.json").read_text())
+    decided = {j: d["counts"] for j, d in st.get("decisions", {}).items()}
+    found = {}
+    for name, m in st["machines"].items():
+        if m["status"] not in ("finished", "finished_shutdown_unconfirmed"):
+            continue
+        for j in m["jobs"]:
+            if j in decided and decided[j] != name:
+                continue
+            d = state_dir / "collected" / name / "artifacts" / "ip" / j
+            if (d / "train.json").exists() and (d / "run.json").exists():
+                found.setdefault(j, []).append(d)
+    out = {}
+    for j in st["done"]:
+        dirs = found.get(j, [])
+        if len(dirs) != 1:
+            raise SystemExit(f"{j}: {len(dirs)} collected copies; needs exactly one (decide in state.json 'decisions')")
+        out[j] = dirs[0]
+    return out
+
+
+def prepare(state_dir: Path, base_train: Path) -> None:
+    jd = state_dir / "judging"
+    dirs = run_dirs(state_dir)
+    want = {f"{c}-{s}" for s in spec.MAIN_SEEDS for c in spec.CONDITIONS}
+    missing = sorted(want - set(dirs))
+    if missing:
+        raise SystemExit(f"not all 60 primary runs are collected: missing {missing}")
+    runs = [{"job": j, "condition": j.rsplit("-", 1)[0], "seed": int(j.rsplit("-", 1)[1]), "dir": str(d)} for j, d in sorted(dirs.items())]
+    codes = packets.new_codes(runs, jd / "key")                       # refuses to run twice
+    base = json.loads(base_train.read_text())
+    hashes = {}
+    for code, r in codes.items():
+        d = Path(r["dir"])
+        hashes[code] = packets.build_run_packets(code, json.loads((d / "train.json").read_text()), base,
+                                                 d / "spool" / "loss.jsonl", json.loads((d / "run.json").read_text()),
+                                                 jd / "materials")
+    order = sorted(((c, a) for c in codes for a in packets.ARMS), key=lambda _: secrets.randbits(64))
+    (jd / "key" / "order.json").write_text(json.dumps(order))
+    (jd / "key" / "packet_hashes.json").write_text(json.dumps(hashes, indent=1))
+    print(json.dumps({"runs": len(codes), "judges": len(order), "materials": str(jd / "materials")}))
+
+
+def judge_next(state_dir: Path, limit: int) -> None:
+    jd = state_dir / "judging"
+    order = json.loads((jd / "key" / "order.json").read_text())
+    (jd / "verdicts").mkdir(exist_ok=True)
+    (jd / "logs").mkdir(exist_ok=True)
+    done = 0
+    for code, arm in order:
+        verdict = jd / "verdicts" / f"{code}.{arm}.json"
+        if verdict.exists() or done >= limit:
+            continue
+        t0 = time.time()
+        meta = judge.run(packets.judge_prompt(code, arm), jd / "materials" / code / arm, jd / "verdicts",
+                         jd / "logs" / f"{code}.{arm}.log")
+        try:
+            judge.validate(verdict)
+            valid = True
+        except (ValueError, FileNotFoundError, json.JSONDecodeError):
+            valid = False
+        row = {"code": code, "arm": arm, "seconds": round(time.time() - t0, 1), "valid": valid, **meta}
+        with (jd / "judges.jsonl").open("a") as f:
+            f.write(json.dumps(row) + "\n")
+        print(json.dumps({k: row[k] for k in ("code", "arm", "seconds", "valid", "exit")}), flush=True)
+        done += 1
+
+
+def status(state_dir: Path) -> None:
+    jd = state_dir / "judging"
+    order = json.loads((jd / "key" / "order.json").read_text()) if (jd / "key" / "order.json").exists() else []
+    rows = [json.loads(l) for l in (jd / "judges.jsonl").read_text().splitlines()] if (jd / "judges.jsonl").exists() else []
+    print(json.dumps({"judges_total": len(order), "judged": len(rows), "valid": sum(r["valid"] for r in rows)}))
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd", choices=["prepare", "judge", "status"])
+    ap.add_argument("--state", type=Path, default=Path.home() / ".ip-study")
+    ap.add_argument("--base", type=Path)
+    ap.add_argument("--limit", type=int, default=5)
+    a = ap.parse_args()
+    if a.cmd == "prepare":
+        prepare(a.state, a.base)
+    elif a.cmd == "judge":
+        judge_next(a.state, a.limit)
+    else:
+        status(a.state)

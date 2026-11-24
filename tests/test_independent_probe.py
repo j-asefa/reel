@@ -437,3 +437,25 @@ def test_a_changed_host_key_is_forgotten_and_the_ssh_retried(monkeypatch):
     r = types.SimpleNamespace(host="10.0.0.9", port=22, user="ubuntu")
     res = orchestrate.Cloud()._ssh(r, "true", text=True)
     assert res.returncode == 0 and ["ssh-keygen", "-R", "10.0.0.9"] in calls
+
+
+def test_judge_driver_picks_one_copy_per_run_and_refuses_duplicates(tmp_path):
+    import json as _json
+    import judge_all
+    def mk(machine, job):
+        d = tmp_path / "collected" / machine / "artifacts" / "ip" / job
+        d.mkdir(parents=True)
+        (d / "train.json").write_text("{}")
+        (d / "run.json").write_text("{}")
+    mk("st-15", "x-101"); mk("st-41", "x-101"); mk("st-05", "y-100")
+    st = {"done": ["x-101", "y-100"], "machines": {
+        "st-15": {"status": "finished_shutdown_unconfirmed", "jobs": ["x-101"]},
+        "st-41": {"status": "finished_shutdown_unconfirmed", "jobs": ["x-101"]},
+        "st-05": {"status": "finished", "jobs": ["y-100"]}}}
+    (tmp_path / "state.json").write_text(_json.dumps(st))
+    with pytest.raises(SystemExit):
+        judge_all.run_dirs(tmp_path)
+    st["decisions"] = {"x-101": {"counts": "st-41"}}
+    (tmp_path / "state.json").write_text(_json.dumps(st))
+    got = judge_all.run_dirs(tmp_path)
+    assert got["x-101"].parts[-4] == "st-41" and got["y-100"].parts[-4] == "st-05"

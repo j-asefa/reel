@@ -223,7 +223,20 @@ estimate, not a charge, but usage counts against the subscription's limits share
 login file is bound read-write into each judge (not copied), so a token refresh cannot strand the shared login. Measure
 usage on the first packets before running all 225.
 
-## K. Approval status
+## K. Amendment 2026-11-24 (fourth): base-model generations and the judging driver
+
+Two pieces the protocol requires were not yet built when judging was due:
+1. **Base-model generations.** Each packet's `samples.json` pairs the fine-tuned model's 200 held-out generations with the
+   untouched base model's. The orchestrator never ran `run_one.py base 0`; it runs once on its own machine (`rental-redacted`,
+   same A6000 environment, preflight first), and the one result is shared by every packet.
+2. **`judge_all.py`**: `prepare` resolves exactly one collected copy per primary run (refusing duplicates unless
+   `state.json` "decisions" names one), refuses unless all 60 are collected, makes the key once (`packets.new_codes`),
+   builds B/C/A packets, and freezes a shuffled (code, arm) order in the key directory; `judge` runs the next N judges in
+   that order, resumable, validating each verdict's schema and logging the CLI's usage per judge; it prints no score.
+   One test added (24 pass). Lesion judging (family + layer verdicts) is not built yet.
+Owner plan 2026-11-24: run the first 5 judges, report usage and time per judge, then the rest.
+
+## L. Approval status
 
 2026-11-24: the owner raised the ceiling again, to **$200** (from $160), so the remaining runs can all run at once;
 rentguard `total_budget_usd` set to 200 to match.
