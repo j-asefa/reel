@@ -45,13 +45,20 @@ Read them before interpreting anything else when a fine-tune did not learn:
   example is one packed sequence, with `scored_spans` counted from its own start.
   It is a sample of the user's training data: do not paste `text` into anything shared
   without asking. `batch="counts"` records no ids or text, `batch="off"` nothing.
+* `dataset_scan.json`: the whole training set, where the batch record is one batch. `examples`,
+  `tokens` (min, median, max), `openings` (the first three tokens of a row and how many rows
+  share them: a second template shows as a second opening), `ends_with_eos`,
+  `exact_duplicates`, and with `batch="full"` a random `sample` of up to 200 rows as text.
+  Read the sample for rows whose answer contradicts their request, and for a phrase that
+  recurs in a few rows with unusual answers; a fault in a few per cent of the rows is rarely
+  in the first batch. The sample is the user's training data: the same care applies.
 * `training.json`: learning rate, schedule, batch size, accumulation, clipping, seed and the
   trainer, collator, optimiser and schedule classes.
 * `trainer_log.jsonl`: every row the trainer logged, by its own names (`loss`,
   `learning_rate`, `grad_norm`, `eval_loss`, ...), one JSON object per line with `step`.
 
-`probe` prints a `first batch:` line and copies the settings and the batch counts (never ids
-or text) to `run.training` and `run.first_batch` in `run.json`. A run directory written by an
+`probe` prints a `first batch:` and a `training set:` line and copies the settings and the
+counts (never ids or text) to `run.training`, `run.first_batch` and `run.dataset_scan` in `run.json`. A run directory written by an
 older circuitreel has none of these; say they are absent, do not infer them.
 
 **No training script, or the run already finished?** If the Hugging Face `Trainer` saved LoRA
