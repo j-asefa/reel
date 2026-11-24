@@ -157,7 +157,27 @@ Changes (`orchestrate.py` only; machines run the same job script):
 rentguard `attach` was restarted with `--every 60` (was 10). Tests: 20 pass (new: failed launch requeued).
 Machines `st-05` to `st-15` were launched from commit 3bb9155 (amendment F); later machines from this commit.
 
-## G. Approval status
+## H. Amendment 2026-11-24: lost runs, held jobs, ceiling $160 (no change to any measurement)
+
+Observed by 05:57 UTC: 38 of 60 primary runs collected and verified; lesion seeds 100 to 102 collected.
+- **Six runs lost after their machines ran about 2 hours** (wrong_template-101, high_lr-102, high_lr-103, clean-104,
+  uninformative_labels-106, missing_eos-104 on st-75): orchestrator passes kept failing on HTTP 429, the done markers were
+  never seen, and SkyPilot's 10-minute idle autodown ended each machine before collection (rentguard: "termination
+  observed elsewhere"). Whether each job had finished is not known; no outcome was copied or seen by anyone.
+- **Two collections failed** (`rentguard finish` exit 1): missing_eos-104 on st-49 (partial copy, no `train.json`) and
+  uninformative_labels-101 on st-15 (copy includes `train.json`, inventory not verified). The old orchestrator then ran
+  uninformative_labels-101 again on st-41 (verified). **Owner decision pending:** which copy counts; my proposal is the
+  first (st-15) under the no-replacement rule, with st-41 kept and excluded.
+- **Reruns:** the six lost jobs are run again with identical data (the owner said "run them all"). This follows A.6's
+  infrastructure-rerun reading: no outcome of them was seen. Each is recorded as an incident.
+
+Changes (`orchestrate.py`): SkyPilot idle autodown 120 min (was 10); a recorded rental absent from the provider list for
+3 passes becomes `lost_uncollected` and its jobs are **held**, never requeued; a `finish` exit other than 0 or 3 holds the
+job; held jobs are never launched without the owner; remote checks and copies use the cached provider list (no per-machine
+API call). Tests: 22 pass (new: vanished machine held, failed finish held). Ceiling raised to **$160** by the owner
+(2026-11-24); rentguard `total_budget_usd` raised to 160 to match; concurrency 30.
+
+## I. Approval status
 
 The owner confirmed in this session: ceiling $125, per-rental limits (now 180 min / $3.50), concurrency up to 30 after a
 first clean run is collected, and amendment E. Nothing is relaunched until this commit is pushed and the manifest verifies.

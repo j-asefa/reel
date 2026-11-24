@@ -44,6 +44,8 @@ JOBS_PER_MACHINE = int(os.environ.get("IP_JOBS_PER_MACHINE", "3"))
 MAX_AT_ONCE = int(os.environ.get("IP_MAX_AT_ONCE", "3"))
 PRICE_PER_HOUR = 1.09                    # Lambda gpu_1x_a6000, API quote 2026-11-23
 RENTAL_CAP_USD = 3.5                     # rentguard's per-rental budget limit (amendment E)
+AUTODOWN_IDLE_MIN = 120                  # amendment H: SkyPilot autodown must not race collection (was 10)
+MISSING_PASSES = 3                       # a recorded rental absent from the provider list this many passes: lost
 LAUNCH_GIVE_UP_MIN = 25                  # no instance this long after `sky launch`: treat the launch as failed
 TERMINATING_MIN = 20                     # Lambda's "terminating" state, assumed billed (measured: about 19 minutes)
 
@@ -86,7 +88,7 @@ class Cloud:
     def launch(self, name: str, job_ids: list) -> None:
         env = ["--env", f"JOBS={' '.join(job_ids)}", "--env", "JOB=scripts/independent_probe/machine_job.sh"]
         subprocess.Popen([str(BIN / "sky"), "launch", "-c", name, "--infra", f"lambda/{spec.GPU_REGION}",
-                          "--instance-type", spec.GPU_INSTANCE, "-i", "10", "--down", "-y", "--detach-run",
+                          "--instance-type", spec.GPU_INSTANCE, "-i", str(AUTODOWN_IDLE_MIN), "--down", "-y", "--detach-run",
                           "--workdir", str(REPO), *env, str(HERE / "sky_task.yaml")],
                          stdout=open(S / f"launch-{name}.log", "w"), stderr=subprocess.STDOUT, start_new_session=True)
 
@@ -100,6 +102,13 @@ class Cloud:
             rows = Lambda().list()
             self._listed = (time.time(), rows)
         return rows
+
+    def _rental(self, rental: str):
+        """The cached provider row for `rental` (amendment H: no per-machine state call)."""
+        for r in self._list():
+            if r.rental_id == rental:
+                return r
+        return None
 
     def instance(self, name: str):
         """(id, state) of the Lambda instance whose name starts with `name`, or None."""
@@ -120,10 +129,9 @@ class Cloud:
 
     def remote_exists(self, rental: str, paths: list) -> list:
         """Which of `paths` (relative to ~/out) exist on the machine; [] when it cannot be reached."""
-        from rentguard.providers import Lambda
         from rentguard.streams import ssh_argv
-        r = Lambda().state(rental)
-        if not (r.host and r.state.lower() == "active"):
+        r = self._rental(rental)
+        if not (r and r.host and r.state.lower() == "active"):
             return []
         cmd = "cd ~/out && for p in " + " ".join(paths) + '; do [ -e "$p" ] && echo "$p"; done; true'
         res = subprocess.run(ssh_argv(r.host, r.port, r.user or "ubuntu", str(KEY), cmd), capture_output=True, text=True, timeout=60)
@@ -133,10 +141,9 @@ class Cloud:
         """Copy ~/out/<rel> to out/<rel> without ending the machine and verify SHA-256 inventories (amendment E:
         a finished clean run is stored before the lesion job ends)."""
         import hashlib
-        from rentguard.providers import Lambda
         from rentguard.streams import ssh_argv
-        r = Lambda().state(rental)
-        if not (r.host and r.state.lower() == "active"):
+        r = self._rental(rental)
+        if not (r and r.host and r.state.lower() == "active"):
             return False
         ssh = lambda cmd: ssh_argv(r.host, r.port, r.user or "ubuntu", str(KEY), cmd)
         out.mkdir(parents=True, exist_ok=True)
@@ -188,7 +195,8 @@ def committed_usd(d: dict, now_ts: float) -> float:
 def act(state: State, cloud: Cloud, ceiling: dict, now=time.time, sleep=time.sleep, tick=30) -> None:
     """One pass over the machines. Pure function of the state, the notify file and the cloud."""
     d = state.d
-    queue = [j for j in jobs() if j["id"] not in d["done"] and not any(j["id"].split("+")[0] in m["jobs"]
+    hold = set(d.setdefault("hold", []))          # amendment H: jobs with an uncertain outcome wait for the owner
+    queue = [j for j in jobs() if j["id"] not in d["done"] and j["id"] not in hold and not any(j["id"].split("+")[0] in m["jobs"]
                                                                        for m in d["machines"].values() if m["status"] in ("launching", "running"))]
     running = [m for m in d["machines"].values() if m["status"] in ("launching", "running")]
     if d["mismatches"] >= 5 and queue:
@@ -213,6 +221,13 @@ def act(state: State, cloud: Cloud, ceiling: dict, now=time.time, sleep=time.sle
         inst = cloud.instance(name)
         if inst:
             m["rental"] = inst[0]
+            m.pop("missing", None)
+        elif m["rental"] is not None:
+            m["missing"] = m.get("missing", 0) + 1
+            if m["missing"] >= MISSING_PASSES:        # amendment H: the machine ended before it was collected
+                m.update(status="lost_uncollected", at=now(), why="rental no longer listed by the provider before collection")
+                d["hold"] = sorted(set(d.get("hold", [])) | set(m["jobs"]))
+            continue
         elif m["rental"] is None and now() - m["launched"] > LAUNCH_GIVE_UP_MIN * 60:
             # amendment G: `sky launch` found no capacity and no instance ever appeared; free the slot, requeue the job
             m.update(status="launch_failed", at=m["launched"])
@@ -240,6 +255,8 @@ def act(state: State, cloud: Cloud, ceiling: dict, now=time.time, sleep=time.sle
             m.update(status="finished" if rc == 0 else "finished_shutdown_unconfirmed" if rc == 3 else f"finish_exit_{rc}", at=now())
             if rc in (0, 3):
                 d["done"] += m["jobs"]
+            else:                                    # amendment H: copy failed or unverified; never rerun on its own
+                d["hold"] = sorted(set(d.get("hold", [])) | set(m["jobs"]))
         if m["status"] == "failed":
             d["failed_machines"] = d.get("failed_machines", 0) + 1
     state.save()

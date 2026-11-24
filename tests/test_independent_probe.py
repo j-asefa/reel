@@ -365,3 +365,53 @@ def test_a_launch_that_never_gets_an_instance_is_freed_and_its_job_requeued(tmp_
     orchestrate.act(state, cloud, ceiling, now=lambda: t[0])
     assert cloud.launched[-1][1] == cloud.launched[0][1] and cloud.launched[-1][0] == "st-02"
     assert orchestrate.committed_usd(state.d, t[0]) == orchestrate.RENTAL_CAP_USD
+
+
+def test_a_machine_that_vanishes_before_collection_is_lost_and_its_job_held_not_rerun(tmp_path, monkeypatch):
+    import orchestrate
+    monkeypatch.setattr(orchestrate, "S", tmp_path)
+    monkeypatch.setattr(orchestrate, "NOTIFY", tmp_path / "notify.jsonl")
+    monkeypatch.setattr(orchestrate, "MAX_AT_ONCE", 1)
+
+    class Vanish:
+        up, launched = True, []
+
+        def launch(self, name, ids):
+            self.launched.append(ids)
+
+        def instance(self, name):
+            return ("id-1", "active") if self.up else None
+
+        def mismatch(self, rental):
+            return False
+
+        def markers_ready(self, rental, markers):
+            return False
+    cloud, state = Vanish(), orchestrate.State(tmp_path / "state.json")
+    ceiling = {"usd": 50, "minutes": 600, "approved_by": "o", "approved_at": "n"}
+    orchestrate.act(state, cloud, ceiling)
+    cloud.up = False
+    for _ in range(orchestrate.MISSING_PASSES):
+        orchestrate.act(state, cloud, ceiling)
+    m = state.d["machines"]["st-01"]
+    assert m["status"] == "lost_uncollected" and m["jobs"][0] in state.d["hold"]
+    orchestrate.act(state, cloud, ceiling)
+    assert all(m["jobs"][0] not in ids for ids in cloud.launched[1:])
+
+
+def test_a_failed_finish_holds_the_job(tmp_path, monkeypatch):
+    import orchestrate
+    monkeypatch.setattr(orchestrate, "S", tmp_path)
+    monkeypatch.setattr(orchestrate, "NOTIFY", tmp_path / "notify.jsonl")
+
+    class Bad:
+        def launch(self, name, ids): pass
+        def instance(self, name): return ("id", "active")
+        def mismatch(self, rental): return False
+        def markers_ready(self, rental, markers): return True
+        def pull(self, rental, rel, out): return True
+        def finish(self, rental, markers, out): return 1
+    state = orchestrate.State(tmp_path / "state.json")
+    orchestrate.act(state, Bad(), {"usd": 50, "minutes": 600, "approved_by": "o", "approved_at": "n"})
+    m = state.d["machines"]["st-01"]
+    assert m["status"] == "finish_exit_1" and m["jobs"][0] in state.d["hold"] and m["jobs"][0] not in state.d["done"]
