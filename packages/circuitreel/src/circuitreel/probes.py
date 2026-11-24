@@ -9,6 +9,14 @@ answer) for activation patching (``Recorder(corrupted_prompts=...)``):
 * ``copy``: four words then the first three again ("apple river stone cloud apple river
   stone" → " cloud"); twin: a different fourth word in the first list.
 
+``capabilities(tokenizer, chat=True)`` adds the same abilities asked as questions through the
+tokenizer's chat template, when it has one: ``chat-fact`` ("What is the capital of France?
+Answer with the city name only." → "Paris"), ``chat-sum`` and ``chat-echo`` (repeat one word).
+A fine-tune can leave plain completions intact and still change how the model answers in a
+chat: in one run (study/forget, forget_results.md) the plain probes kept 97% to 100% while
+chat answers lost 20 points. The plain probes read the next token of a plain prompt and say
+nothing about the chat format; these do.
+
 ``keep_top1(model, probes, forward_fn)`` keeps the prompts the model gets right (top-1)
 before training and caps each category, so the probes measure capabilities the model has.
 
@@ -40,6 +48,10 @@ CAPITALS = {"France": "Paris", "Japan": "Tokyo", "Germany": "Berlin", "Italy": "
             "Uganda": "Kampala"}
 FACT_TEMPLATES = ["The capital of {c} is", "{c}'s capital city is", "The capital city of {c} is"]
 SUM_TEMPLATES = ["{a} + {b} = ", "{a} plus {b} equals "]
+CHAT_FACT = ["What is the capital of {c}? Answer with the city name only.",
+             "Name the capital city of {c}. Reply with the city name only."]
+CHAT_SUM = ["What is {a} + {b}? Reply with only the final number."]
+CHAT_ECHO = ["Repeat this word and nothing else: {w}"]
 WORDS = ("apple river stone cloud green table music horse paper light glass bread chair ocean sugar train "
          "water plant money house night dream smile watch phone heart mouse black white queen pizza beach "
          "forest tiger snake knife sword shirt dress lemon grape candle mirror garden window").split()
@@ -61,10 +73,25 @@ class Probe:
         return f"{self.category}:{self.template}: {self.text}"
 
 
-def capabilities(tok, seed: int = 1234, copies_per_template: int = 70) -> List[Probe]:
+def chat_prompt(tok, question: str) -> Optional[str]:
+    """``question`` as one user turn in the tokenizer's chat template, ready for the model's
+    reply; None when the tokenizer has no chat template or cannot apply it. Thinking is
+    switched off where the template has such a switch, so the reply starts with the answer."""
+    if not getattr(tok, "chat_template", None) or not hasattr(tok, "apply_chat_template"):
+        return None
+    try:
+        return tok.apply_chat_template([{"role": "user", "content": question}], tokenize=False,
+                                       add_generation_prompt=True, enable_thinking=False)
+    except Exception:                                    # noqa: BLE001  (a template this cannot drive)
+        return None
+
+
+def capabilities(tok, seed: int = 1234, copies_per_template: int = 70, chat: bool = False) -> List[Probe]:
     """All candidate probes for a tokenizer (``encode(text, add_special_tokens=False)``).
     Prompts whose target is not a single token, or that have no same-length twin, are
-    dropped."""
+    dropped. ``chat=True`` adds the chat-format categories when the tokenizer has a chat
+    template (see the module docstring); they are appended, so the plain probes and their
+    random choices are the same with and without it."""
     enc = lambda s: list(tok.encode(s, add_special_tokens=False))
 
     def single(s):
@@ -111,6 +138,45 @@ def capabilities(tok, seed: int = 1234, copies_per_template: int = 70) -> List[P
             ids, ids2 = enc(p), enc(p2)
             if len(ids) == len(ids2):
                 out.append(Probe("copy", ti, p, ids, single(" " + first[3]), ids2, single(" " + ws[4])))
+    if chat and chat_prompt(tok, "x") is not None:
+        out += _chat_probes(tok, enc, single, pick, words)
+    return out
+
+
+def _chat_probes(tok, enc, single, pick, words) -> List[Probe]:
+    """The chat-format candidates. The reply starts right after the template, so a target is
+    the answer's first token without a leading space; twins as for the plain probes."""
+    out: List[Probe] = []
+    ask = lambda q: enc(chat_prompt(tok, q))
+    caps = {c: single(v) for c, v in CAPITALS.items()}
+    caps = {c: t for c, t in caps.items() if t is not None}
+    for ti, tpl in enumerate(CHAT_FACT):
+        prompts = {c: ask(tpl.format(c=c)) for c in caps}
+        for c, ids in prompts.items():
+            twins = [d for d in caps if d != c and len(prompts[d]) == len(ids) and caps[d] != caps[c]]
+            if twins:
+                d = pick(twins)
+                out.append(Probe("chat-fact", ti, tpl.format(c=c), ids, caps[c], prompts[d], caps[d]))
+    digits = {n: single(str(n)) for n in range(10)}
+    for ti, tpl in enumerate(CHAT_SUM):
+        for a in range(10):
+            for b in range(10 - a):
+                ids = ask(tpl.format(a=a, b=b))
+                twins = [b2 for b2 in range(10 - a) if b2 != b and len(ask(tpl.format(a=a, b=b2))) == len(ids)]
+                if twins and digits[a + b] is not None:
+                    b2 = pick(twins)
+                    if digits[a + b2] is not None:
+                        out.append(Probe("chat-sum", ti, tpl.format(a=a, b=b), ids, digits[a + b],
+                                         ask(tpl.format(a=a, b=b2)), digits[a + b2]))
+    plain = {w: single(w) for w in words}
+    plain = {w: t for w, t in plain.items() if t is not None}
+    for ti, tpl in enumerate(CHAT_ECHO):
+        prompts = {w: ask(tpl.format(w=w)) for w in plain}
+        for w, ids in prompts.items():
+            twins = [v for v in plain if v != w and len(prompts[v]) == len(ids)]
+            if twins:
+                v = pick(twins)
+                out.append(Probe("chat-echo", ti, tpl.format(w=w), ids, plain[w], prompts[v], plain[v]))
     return out
 
 

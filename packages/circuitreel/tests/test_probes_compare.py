@@ -37,6 +37,40 @@ def test_capabilities_have_same_length_twins_with_other_answers():
     assert kw["prompt_labels"][0].split(":")[0] in cats
 
 
+class ChatTok(WordTok):
+    """A WordTok with a chat template: the question between a user marker and an assistant marker."""
+    chat_template = "<u> {q} <a>"
+
+    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True, **kw):
+        assert not tokenize and add_generation_prompt and kw.get("enable_thinking") is False
+        return f"<u> {messages[0]['content']} <a>"
+
+
+def test_chat_capabilities_are_added_only_on_request_and_only_with_a_template():
+    plain = capabilities(WordTok())
+    assert [p.label for p in capabilities(WordTok(), chat=True)] == [p.label for p in plain]    # no template: nothing added
+    assert [p.label for p in capabilities(ChatTok())] == [p.label for p in plain]               # not asked for: nothing added
+    tok = ChatTok()
+    ps = capabilities(tok, chat=True)
+    assert [(p.label, p.ids, p.target) for p in ps[:len(plain)]] == [(p.label, p.ids, p.target) for p in capabilities(ChatTok())]
+    chat = ps[len(plain):]
+    assert {p.category for p in chat} == {"chat-fact", "chat-sum", "chat-echo"}
+    for p in chat:
+        assert len(p.corrupted_ids) == len(p.ids) and p.corrupted_ids != p.ids and p.corrupted_target != p.target
+        assert p.ids[0] == tok.vocab["<u>"] and p.ids[-1] == tok.vocab[" <a>"]                 # the template wraps the question
+    fact = next(p for p in chat if p.category == "chat-fact" and "France" in p.text)
+    assert fact.text == "What is the capital of France? Answer with the city name only." and fact.target == tok.vocab["Paris"]
+    echo = next(p for p in chat if p.category == "chat-echo")
+    assert echo.target == tok.vocab[echo.text.rsplit(": ", 1)[1]]
+    total = next(p for p in chat if p.category == "chat-sum" and "3 + 4" in p.text)
+    assert total.target == tok.vocab["7"]
+
+    class Broken(ChatTok):
+        def apply_chat_template(self, *a, **kw):
+            raise ValueError("no")
+    assert [p.label for p in capabilities(Broken(), chat=True)] == [p.label for p in plain]      # a template that fails: skipped
+
+
 def test_keep_top1_keeps_only_correct_and_caps():
     class Oracle(torch.nn.Module):
         def __init__(self, answers):
