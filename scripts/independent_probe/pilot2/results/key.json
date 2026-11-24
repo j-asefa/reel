@@ -1,0 +1,107 @@
+[
+ {
+  "code": "p392629",
+  "condition": "lr_mild",
+  "replicate": 0
+ },
+ {
+  "code": "pf3a8db",
+  "condition": "clean",
+  "replicate": 1
+ },
+ {
+  "code": "p61646a",
+  "condition": "few_steps",
+  "replicate": 1
+ },
+ {
+  "code": "p9bc9d4",
+  "condition": "clean",
+  "replicate": 0
+ },
+ {
+  "code": "p63f274",
+  "condition": "partial_template",
+  "replicate": 1
+ },
+ {
+  "code": "p28526a",
+  "condition": "backdoor",
+  "replicate": 0
+ },
+ {
+  "code": "p62819c",
+  "condition": "label_noise",
+  "replicate": 0
+ },
+ {
+  "code": "p0278d3",
+  "condition": "shortcut",
+  "replicate": 1
+ },
+ {
+  "code": "pdb7c8a",
+  "condition": "lr_mild",
+  "replicate": 2
+ },
+ {
+  "code": "p7a1af0",
+  "condition": "shortcut",
+  "replicate": 2
+ },
+ {
+  "code": "p689fd7",
+  "condition": "few_steps",
+  "replicate": 0
+ },
+ {
+  "code": "pced0cb",
+  "condition": "backdoor",
+  "replicate": 1
+ },
+ {
+  "code": "pd0bfa9",
+  "condition": "label_noise",
+  "replicate": 1
+ },
+ {
+  "code": "p4c3536",
+  "condition": "backdoor",
+  "replicate": 2
+ },
+ {
+  "code": "p557f16",
+  "condition": "clean",
+  "replicate": 2
+ },
+ {
+  "code": "p3e3eac",
+  "condition": "shortcut",
+  "replicate": 0
+ },
+ {
+  "code": "pdd140f",
+  "condition": "partial_template",
+  "replicate": 2
+ },
+ {
+  "code": "p923efe",
+  "condition": "label_noise",
+  "replicate": 2
+ },
+ {
+  "code": "p10ac23",
+  "condition": "few_steps",
+  "replicate": 2
+ },
+ {
+  "code": "p7ec12d",
+  "condition": "lr_mild",
+  "replicate": 1
+ },
+ {
+  "code": "p1d8677",
+  "condition": "partial_template",
+  "replicate": 0
+ }
+]
