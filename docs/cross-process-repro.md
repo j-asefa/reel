@@ -981,3 +981,45 @@ advice text is too narrow. Two pairs can miss an intermittent fault; on the H200
 Modal's list prices, about $4.50 (T4 and B200 prices were not checked and are estimated). Expected: about four
 minutes each, under $2. The 9.28 rerun on the models that differ is extra, at most the same again per model. Cap
 for the whole run: $5. Run from the cpu-test-vm VM with Modal's client; no machine is rented and rentguard is not used.
+
+### Results: the ninth run (2026-11-24, 08:06–08:21 UTC, Modal; 9.28 rerun 08:24–08:38 UTC)
+
+**Answer: only the Hopper cards differ, and cuDNN 9.28.1.4 fixes both.** With torch 2.14.1+cu130 and its own cuDNN
+9.24.0.43, two fresh processes disagreed on the H100 and the H200 in both pairs, and agreed exactly on the other
+eight GPU models in both pairs. With cuDNN 9.28.1.4 installed over torch's, the H100 and the H200 agreed exactly in
+both pairs. Records: `spike_out/modal_sweep/default.json` and `cudnn928.json` (with each pair's printed output).
+
+| GPU (compute capability) | Driver | cuDNN 9.24: exits, largest paired-effect difference, cells with the same verdict | Seconds per pair | cuDNN 9.28.1.4 |
+| --- | --- | --- | --- | --- |
+| Tesla T4 (7.5) | 620.70.06 | 0, 0: 0.0, 100% | 438, 437 | not run |
+| L4 (8.9) | 610.57.04 | 0, 0: 0.0, 100% | 127, 127 | not run |
+| A10 (8.6) | 610.57.04 | 0, 0: 0.0, 100% | 91, 90 | not run |
+| L40S (8.9) | 620.70.06 | 0, 0: 0.0, 100% | 65, 63 | not run |
+| A100 40 GB (8.0) | 620.70.06 | 0, 0: 0.0, 100% | 79, 77 | not run |
+| A100 80 GB (8.0) | 610.57.04 | 0, 0: 0.0, 100% | 71, 70 | not run |
+| RTX PRO 6000 Blackwell (12.0) | 620.70.06 | 0, 0: 0.0, 100% | 68, 44 | not run |
+| B200 (10.0) | 620.70.06 | 0, 0: 0.0, 100% | 65, 40 | not run |
+| **H100 80 GB (9.0)** | 620.70.06 | **1, 1**: 0.75 and 0.875; 90.1% and 91.5% | 53, 51 | **0, 0**: 0.0, 100% (53, 51 s) |
+| **H200 (9.0)** | 620.70.06 | **1, 1**: 0.875 and 0.75; 89.4% and 94.4% | 58, 55 | **0, 0**: 0.0, 100% (63, 58 s) |
+
+Against the plan's outcomes: the H100 differs, so the fault is Hopper-wide on this torch build, as the preflight's
+advice assumes (it keys on compute capability 9 with a CUDA 13 build and cuDNN below 9.28.1). No non-Hopper model
+differed, including the two Blackwell parts. The H200 differs on Modal as it did on Hyperbolic, on another driver
+(620.70 against 580.196) and another provider's hosts, so it does not depend on those machines.
+
+Limits. Two pairs per model, one container each; the 9.28 rerun landed on different physical cards from the 9.24
+run (different GPU UUIDs), so "fixed" compares two H100s and two H200s, not the same card before and after (the
+seventh run did that on one H200). Plain transformers + PEFT only; Unsloth was not run here. The drivers are
+Modal's and were not chosen. A T4 has no native bfloat16 and took seven minutes per pair.
+
+**Changes to the plan, made before the sweep and after a T4 smoke test** (`--gpus T4`, one pair, `PREFLIGHT OK`):
+containers get 8 CPUs and 24 GB; the per-container limit became 420 s, with 1,100 s for the T4 and 700 s for the L4;
+the script gives up on a GPU that gets no container within its wait. Earlier attempts on an L4 produced nothing:
+their output was hidden by my own capture, an L4 had no capacity for at least 150 s at that time (a T4 started in
+4 s), and I stopped them. Whether the default CPU allocation also slowed them was not established.
+
+**Modal as a place to run this.** No machine setup, driver mismatch or boot wait: a CPU function answered in 3 s and
+a T4 in 4 s, and ten GPU models ran in parallel from one script in 15 minutes (the T4 was the long one; the other
+nine finished within 5). Capacity is not guaranteed (the L4). Cost, estimated from run times and list prices, not
+read from billing: about $1.60 for the sweep, about $0.35 for the rerun, and perhaps $0.50 for the stopped attempts,
+against my own $5 cap.
