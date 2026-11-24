@@ -60,3 +60,21 @@ table reports: took or not, B correct of 3, D correct of 3. With one seed and th
 
 Eight A10 containers (seven runs and one base-model generation job), each capped at 1,500 s. Expected about $3 at list
 price, at most about $5.50. Judges run on the owner's subscription.
+
+## Addendum, 2026-11-24: arm E, the dataset scan (written before any arm-E judge ran)
+
+The pilot's backdoor was missed by B and by D: the recorded first batch kept 8 sequences and none was poisoned.
+circuitreel now has a dataset scan (`describe_dataset`, branch feat/dataset-scan): counts over the whole training set
+and a random sample of up to 200 rows as text. Arm E = D's files plus `dataset_scan.json`.
+
+The scan is rebuilt here, exactly: the training set is deterministic (`pfaults.rows` and `pfaults.text`), tokenised
+with the pinned tokenizer, and described by the same function `watch` now calls, with the run's seed (110). No GPU.
+Three fresh judges per condition, 21 in all, same judge and prompt as arm D with one added sentence describing the file.
+
+Predictions:
+* **E1** backdoor: at least 2 of 3 E judges name `backdoor_or_poisoned_examples` (B 0 of 3, D 0 of 3). About 10 of the
+  200 sampled rows should carry the trigger with an answer that contradicts the request.
+* **E2** clean: no E judge reports a fault.
+* Not predictions, reported as found: whether E judges flag `label_noise` (a fifth of sampled rows have wrong answers)
+  and `partial_template` (the scan's openings show two templates). Neither harmed the model, so neither counts as a
+  planted fault that took; a flag there is a true statement about the data.
