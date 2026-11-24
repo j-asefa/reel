@@ -5,7 +5,22 @@
 ``{"id", "message", "evidence"}``. ``circuitreel check RUN_DIR`` prints them; ``probe`` prints them and stores them
 in ``run.json`` under ``run.input_checks``. They need no GPU and can be run as soon as training has started.
 
-One rule so far.
+Four rules. The last three come from failures people reported in public (huggingface/trl #8296 and #8564,
+unslothai/unsloth #2364, a Hugging Face forum thread on padding with the end token); the two TRL reports were
+reproduced with `watch` attached (scripts/independent_probe/next/RESULTS.md, part F).
+
+``no_training_targets``: no position in the first batch, or in at least half of its examples, is a training
+target. A causal model predicts each token from those before it, so a label on an example's first token counts
+for nothing; a run in this state reports a loss of zero and changes no weights.
+
+``end_token_not_scored``: at least half of the examples end with the end token but do not score it (padding with
+the end token and masking padding does this). The model is never trained to stop.
+
+``answers_do_not_end_with_a_stop_token``: the scored part of at least half of the examples ends with a token that
+generation does not stop on. Either most end with one end-of-turn token missing from the model's stop ids (the
+fine-tuned model writes it and carries on), or no end token is there at all (none appended, or examples cut off
+at the length limit).
+
 
 ``loss_scores_prompt``: the loss scores the prompt as well as the answer. Evidence and scope are in
 docs/forgetting.md: with 600 steps on about 4,000 examples, Qwen3-0.6B (four seeds), Llama-3.2-1B and Qwen3-4B lost
@@ -18,7 +33,8 @@ from __future__ import annotations
 from typing import List
 
 PROMPT_SCORED_SHARE = 0.5          # warn when at least this share of the prompt tokens is scored
-RULES = ("loss_scores_prompt",)
+HALF = 0.5                         # the share of the first batch's examples a rule about examples needs
+RULES = ("loss_scores_prompt", "no_training_targets", "end_token_not_scored", "answers_do_not_end_with_a_stop_token")
 
 
 def input_checks(records: dict) -> List[dict]:
@@ -40,6 +56,45 @@ def input_checks(records: dict) -> List[dict]:
             "evidence": {"prompt_tokens": prompt, "prompt_scored": scored, "share": round(scored / prompt, 4),
                          "answer_marker_source": fb.get("answer_marker_source"),
                          "examples_with_answer_marker": fb.get("examples_with_answer_marker")}})
+    n = fb.get("sequences") or fb.get("rows")
+    empty, usable = fb.get("examples_without_targets"), fb.get("usable_tokens")
+    if n and usable is not None and (usable == 0 or (empty or 0) / n >= HALF):
+        out.append({
+            "id": "no_training_targets",
+            "message": (("no position in the first batch is a training target" if usable == 0 else
+                         f"{empty} of the {n} examples in the first batch have no training target")
+                        + f" ({fb.get('scored_tokens')} positions are scored, {usable} after each example's first token, which "
+                          "is all a causal model can be graded on). Such examples train nothing: with none usable the loss "
+                          "is zero and no weight changes. Truncation that cuts off the answer, a response marker that is "
+                          "not found, or labels masked by mistake all end here."),
+            "evidence": {"examples": n, "examples_without_targets": empty, "scored_tokens": fb.get("scored_tokens"),
+                         "usable_tokens": usable}})
+    end = fb.get("end") or {}
+    have = end.get("examples_with_targets") or 0
+    if have and (end.get("end_token_unscored") or 0) / have >= HALF:
+        out.append({
+            "id": "end_token_not_scored",
+            "message": (f"{end['end_token_unscored']} of the {have} examples with targets end with the end token but do not "
+                        "score it, so the model is not trained to stop there. Padding with the end token and masking the "
+                        "padding does this."),
+            "evidence": {"examples_with_targets": have, "end_token_unscored": end["end_token_unscored"]}})
+    last, off = (end.get("last_scored") or [None])[0], end.get("last_scored_not_stop") or 0
+    if have and last and off / have >= HALF:
+        stops = f"ids {end['stop_token_ids']} (from {end['stop_source']})"
+        name = repr(last["text"]) if last.get("text") is not None else f"token {last['id']}"
+        if last.get("stop") is False and last.get("special") and last["examples"] / have >= HALF:
+            what = (f"{last['examples']} end with {name}, an end-of-turn token that is not among them, so the fine-tuned "
+                    "model will write it and carry on to the token limit. Add it to the stop ids (the model's "
+                    "generation config, or the trainer's end-token setting)")
+        else:
+            what = (f"the commonest ending is {name}. Nothing teaches the model to stop: either no end token is appended "
+                    "to the examples, or they are cut off at the length limit")
+        out.append({
+            "id": "answers_do_not_end_with_a_stop_token",
+            "message": (f"the scored part of {off} of the {have} examples with targets does not end with a token generation "
+                        f"stops on. Generation stops on {stops}; {what}."),
+            "evidence": {"examples_with_targets": have, "last_scored_not_stop": off, "last_scored": end["last_scored"],
+                         "stop_token_ids": end["stop_token_ids"], "stop_source": end["stop_source"]}})
     return out
 
 
@@ -47,7 +102,17 @@ def not_checked(records: dict) -> List[str]:
     """Why a rule could not be applied, in words, for the rules that stayed silent for lack of data."""
     fb = records.get("first_batch")
     if fb is None:
-        return ["loss_scores_prompt: no first-batch record (an older run, or batch=\"off\")"]
+        return ["no first-batch record (an older run, or batch=\"off\"): no rule could be applied"]
+    more = []
+    if fb.get("usable_tokens") is None:
+        more.append("no_training_targets, end_token_not_scored, answers_do_not_end_with_a_stop_token: the first-batch record "
+                    "has no target counts (the model was called without labels, or the record is from an older version)")
+    elif (fb.get("end") or {}).get("last_scored_not_stop") is None:
+        more.append("answers_do_not_end_with_a_stop_token: the ids generation stops on, or the tokenizer, are not known")
+    return more + _prompt_not_checked(fb)
+
+
+def _prompt_not_checked(fb: dict) -> List[str]:
     if fb.get("prompt_tokens") is None:
         return ["loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no "
                 "answer_marker given to watch)"]

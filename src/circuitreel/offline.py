@@ -306,8 +306,35 @@ def _answer_start(ids: list, marker: dict, tokenizer=None) -> Optional[int]:
         return None
 
 
+def stop_token_ids(model, tokenizer=None) -> Optional[dict]:
+    """The ids generation stops on: the model's ``generation_config.eos_token_id`` (what ``generate`` uses), else its
+    ``config.eos_token_id``, else the tokenizer's. ``{"ids", "source"}`` or None when nothing says."""
+    for obj, source in ((getattr(model, "generation_config", None), "the model's generation config"),
+                        (getattr(model, "config", None), "the model's config"), (tokenizer, "the tokenizer")):
+        ids = getattr(obj, "eos_token_id", None)
+        if ids is None:
+            continue
+        try:
+            ids = [int(i) for i in (ids if isinstance(ids, (list, tuple)) else [ids])]
+        except (TypeError, ValueError):
+            continue
+        if ids:
+            return {"ids": sorted(set(ids)), "source": source}
+    return None
+
+
+def _special_ids(tokenizer) -> set:
+    out = set()
+    for get in (lambda: tokenizer.all_special_ids, lambda: tokenizer.get_added_vocab().values()):
+        try:
+            out |= {int(i) for i in get()}
+        except Exception:                                # noqa: BLE001
+            pass
+    return out
+
+
 def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full", rows: int = BATCH_ROWS,
-                   marker: Optional[dict] = None) -> dict:
+                   marker: Optional[dict] = None, stops: Optional[dict] = None) -> dict:
     """What one call of the model received, from its arguments: per example, how many tokens
     are real and how many padding, which positions are scored by the loss (``labels != -100``)
     and whether it starts with the beginning-of-sequence token. With ``mode="full"`` the token
@@ -324,7 +351,15 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
     ``marker`` (from ``answer_marker``) says where an example's answer starts: after the last occurrence of its
     token sequence. The record then counts, over every example that has the marker, the tokens before the answer
     (``prompt_tokens``) and how many of them are scored (``prompt_scored``). A loss that scores the prompt
-    trains the model to write prompts."""
+    trains the model to write prompts.
+
+    Three more counts cover every example in the batch, for the input checks. ``usable_tokens``: scored positions
+    after the first of each example; a causal model predicts each token from the ones before it, so a label on an
+    example's first token trains nothing. ``examples_without_targets``: examples with no usable position.
+    ``end``: how the scored part of each example ends. Its ``last_scored`` lists the commonest final scored tokens
+    (trailing whitespace tokens skipped), each marked as a stop token or not against ``stops`` (from
+    ``stop_token_ids``), and ``last_scored_not_stop`` counts the examples whose final scored token is not one (None without a
+    tokenizer, since whitespace tokens cannot then be told apart); ``end_token_unscored`` counts examples that end with the end token but do not score it."""
     ids = kwargs.get("input_ids")
     if ids is None and args and torch.is_tensor(args[0]) and not args[0].is_floating_point():
         ids = args[0]
@@ -348,12 +383,37 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
         out["packing"] = "packed_seq_lengths was passed but does not describe one row; examples are the rows"
     real_total = scored_total = 0
     with_marker = prompt_total = prompt_scored = 0
+    usable_total = no_targets = end_unscored = 0
+    finals: dict = {}
+    is_space = {}
+
+    def blank(i: int) -> bool:
+        """Whether a token is only whitespace (a line break after the end-of-turn token, say)."""
+        if tokenizer is None:
+            return False
+        if i not in is_space:
+            try:
+                is_space[i] = tokenizer.decode([i]).strip() == ""
+            except Exception:                            # noqa: BLE001
+                is_space[i] = False
+        return is_space[i]
     examples = []
     for n, (r, a, b) in enumerate(bounds):
         row_ids, real = ids[r, a:b], mask[r, a:b]
         scored = (labels[r, a:b] != -100) & real if labels is not None else None
         real_total += int(real.sum())
         scored_total += int(scored.sum()) if scored is not None else 0
+        if scored is not None:
+            flags, seq = scored.tolist(), row_ids.tolist()
+            usable = sum(flags[1:])
+            usable_total += usable
+            no_targets += usable == 0
+            real_idx = [i for i, m in enumerate(real.tolist()) if m]
+            if real_idx and eos is not None and seq[real_idx[-1]] == eos and not flags[real_idx[-1]] and usable:
+                end_unscored += 1
+            last = next((seq[i] for i in range(len(seq) - 1, 0, -1) if flags[i] and not blank(seq[i])), None)
+            if last is not None:
+                finals[last] = finals.get(last, 0) + 1
         start = None
         if marker:
             start = _answer_start(row_ids.tolist(), marker, tokenizer)
@@ -385,6 +445,18 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
     out["real_tokens"] = real_total
     if labels is not None:
         out.update(scored_tokens=scored_total, scored_fraction=round(scored_total / real_total, 4) if real_total else None)
+    if labels is not None:
+        special = _special_ids(tokenizer) if tokenizer is not None else set()
+        stop = set(stops["ids"]) if stops else None
+        top = sorted(finals.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        out.update(usable_tokens=usable_total, examples_without_targets=int(no_targets))
+        out["end"] = {"examples_with_targets": len(bounds) - int(no_targets), "end_token_unscored": int(end_unscored),
+                      "last_scored_not_stop": None if stop is None or tokenizer is None else sum(c for i, c in finals.items() if i not in stop),
+                      "stop_token_ids": stops["ids"] if stops else None, "stop_source": stops["source"] if stops else None,
+                      "last_scored": [{"id": int(i), "examples": c, "special": int(i) in special,
+                                       "stop": None if stop is None else int(i) in stop,
+                                       **({"text": tokenizer.decode([int(i)])} if tokenizer is not None else {})}
+                                      for i, c in top]}
     if marker:
         out["answer_marker"] = {"text": marker["text"], "source": marker["source"], "ids": marker["ids"]}
         out.update(examples_with_answer_marker=with_marker, prompt_tokens=prompt_total)
@@ -398,7 +470,8 @@ def batch_summary(batch: dict) -> dict:
     """The parts of a first-batch record that hold no training data: safe for ``run.json``,
     which is embedded in the dashboard and gets shared."""
     keep = ("format", "mode", "why", "rows", "tokens", "sequences", "packing", "labels", "real_tokens", "scored_tokens",
-            "scored_fraction", "examples_with_answer_marker", "prompt_tokens", "prompt_scored")
+            "scored_fraction", "examples_with_answer_marker", "prompt_tokens", "prompt_scored", "usable_tokens",
+            "examples_without_targets", "end")
     out = {k: batch[k] for k in keep if k in batch}
     if batch.get("answer_marker"):
         out["answer_marker_source"] = batch["answer_marker"]["source"]

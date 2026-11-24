@@ -7,7 +7,7 @@ import torch
 
 from circuitreel.checks import input_checks, not_checked
 from circuitreel.cli import main
-from circuitreel.offline import answer_marker, batch_summary, describe_batch
+from circuitreel.offline import answer_marker, batch_summary, describe_batch, stop_token_ids
 
 MARK = {"ids": [7, 8], "text": "<a>", "source": "test"}
 
@@ -35,10 +35,12 @@ def test_prompt_scored_is_counted_up_to_the_answer_marker():
     found = input_checks({"first_batch": batch_summary(every)})
     assert [f["id"] for f in found] == ["loss_scores_prompt"] and "10 of the 10 prompt tokens" in found[0]["message"]
     assert found[0]["evidence"]["share"] == 1.0 and "docs/forgetting.md" in found[0]["message"]
-    assert input_checks({"first_batch": batch_summary(masked)}) == [] and not_checked({"first_batch": batch_summary(masked)}) == []
+    assert input_checks({"first_batch": batch_summary(masked)}) == []
+    assert not_checked({"first_batch": batch_summary(masked)}) == [
+        "answers_do_not_end_with_a_stop_token: the ids generation stops on, or the tokenizer, are not known"]
     assert input_checks({"first_batch": batch_summary(plain)}) == []
-    assert "where the answer starts is not known" in not_checked({"first_batch": batch_summary(plain)})[0]
-    assert "no example in the first batch" in not_checked({"first_batch": batch_summary(none)})[0]
+    assert "where the answer starts is not known" in not_checked({"first_batch": batch_summary(plain)})[-1]
+    assert "no example in the first batch" in not_checked({"first_batch": batch_summary(none)})[-1]
     assert "no first-batch record" in not_checked({})[0] and input_checks({}) == []
 
 
@@ -104,3 +106,93 @@ def test_the_rule_on_batches_captured_from_a_real_unsloth_run():
 
 def test_check_command_without_records(tmp_path, capsys):
     assert main(["check", str(tmp_path)]) == 2 and "no snapshots" in capsys.readouterr().err
+
+
+STOPS = {"ids": [2], "source": "test"}
+
+
+def ids_of(found):
+    return [f["id"] for f in found]
+
+
+def test_no_training_targets_when_only_the_first_token_is_scored():
+    # huggingface/trl #8296: ids 1 2 3 4 cut to three, labels 1 -100 -100. One position is scored, none can be graded.
+    kw = {"input_ids": torch.tensor([[1, 2, 3]]), "attention_mask": torch.ones(1, 3, dtype=torch.long),
+          "labels": torch.tensor([[1, -100, -100]])}
+    doc = describe_batch((), kw, None, stops=STOPS)
+    assert (doc["scored_tokens"], doc["usable_tokens"], doc["examples_without_targets"]) == (1, 0, 1)
+    found = input_checks({"first_batch": batch_summary(doc)})
+    assert ids_of(found) == ["no_training_targets"] and "no position in the first batch is a training target" in found[0]["message"]
+    # the uncut example has one usable target (the last token) and the rule is quiet
+    kw = {"input_ids": torch.tensor([[1, 2, 3, 2]]), "labels": torch.tensor([[1, -100, -100, 2]])}
+    doc = describe_batch((), kw, None, stops=STOPS)
+    assert doc["usable_tokens"] == 1 and input_checks({"first_batch": batch_summary(doc)}) == []
+    # half of the examples without a target is enough
+    kw = {"input_ids": torch.tensor([[1, 5, 9, 2], [1, 5, 9, 2]]), "labels": torch.tensor([[-100, -100, 9, 2], [-100] * 4])}
+    found = input_checks({"first_batch": batch_summary(describe_batch((), kw, None, stops=STOPS))})
+    assert ids_of(found) == ["no_training_targets"] and "1 of the 2 examples" in found[0]["message"]
+
+
+def test_end_token_present_but_not_scored():
+    # padding with the end token and masking every pad id also masks the real end token
+    class Tok:
+        bos_token_id, eos_token_id, pad_token_id = 1, 2, 2
+        all_special_ids = [1, 2]
+
+        def get_added_vocab(self):
+            return {}
+
+        def decode(self, ids):
+            return " ".join(f"t{i}" for i in ids)
+    ids = torch.tensor([[1, 5, 9, 2, 2], [1, 5, 9, 9, 2]])
+    mask = torch.tensor([[1, 1, 1, 1, 0], [1, 1, 1, 1, 1]])
+    kw = {"input_ids": ids, "attention_mask": mask, "labels": torch.tensor([[1, 5, 9, -100, -100], [1, 5, 9, 9, -100]])}
+    doc = describe_batch((), kw, Tok(), stops=STOPS)
+    assert doc["end"]["end_token_unscored"] == 2 and doc["end"]["last_scored"][0] == {
+        "id": 9, "examples": 2, "special": False, "stop": False, "text": "t9"}
+    found = input_checks({"first_batch": batch_summary(doc)})
+    assert ids_of(found) == ["end_token_not_scored", "answers_do_not_end_with_a_stop_token"]
+    assert "2 of the 2 examples" in found[0]["message"]
+    kw["labels"] = torch.tensor([[1, 5, 9, 2, -100], [1, 5, 9, 9, 2]])
+    assert input_checks({"first_batch": batch_summary(describe_batch((), kw, Tok(), stops=STOPS))}) == []
+
+
+def test_scored_turns_end_with_a_token_generation_does_not_stop_on():
+    # huggingface/trl #8564: turns end with <end_of_turn> (7) and a line break (8); generation stops on 2 only
+    class Tok:
+        bos_token_id, eos_token_id, pad_token_id = 1, 2, 0
+        all_special_ids = [0, 1, 2]
+
+        def get_added_vocab(self):
+            return {"<end_of_turn>": 7}
+
+        def decode(self, ids):
+            return "".join({7: "<end_of_turn>", 8: "\n"}.get(i, f"t{i}") for i in ids)
+    kw = {"input_ids": torch.tensor([[1, 5, 6, 9, 7, 8]] * 2), "labels": torch.tensor([[-100, -100, -100, 9, 7, 8]] * 2)}
+    doc = describe_batch((), kw, Tok(), stops=STOPS)
+    assert doc["end"]["last_scored"] == [{"id": 7, "examples": 2, "special": True, "stop": False, "text": "<end_of_turn>"}]
+    found = input_checks({"first_batch": batch_summary(doc)})
+    assert ids_of(found) == ["answers_do_not_end_with_a_stop_token"]
+    assert "'<end_of_turn>', an end-of-turn token that is not among them" in found[0]["message"]
+    # with the token among the stop ids the rule is quiet
+    doc = describe_batch((), kw, Tok(), stops={"ids": [2, 7], "source": "test"})
+    assert input_checks({"first_batch": batch_summary(doc)}) == []
+    # no end token at all: the ordinary-token wording
+    kw = {"input_ids": torch.tensor([[1, 5, 6, 9], [1, 5, 6, 4]]), "labels": torch.tensor([[-100, -100, 6, 9], [-100, -100, 6, 4]])}
+    found = input_checks({"first_batch": batch_summary(describe_batch((), kw, Tok(), stops=STOPS))})
+    assert ids_of(found) == ["answers_do_not_end_with_a_stop_token"] and "Nothing teaches the model to stop" in found[0]["message"]
+    # stop ids unknown: nothing is claimed
+    assert input_checks({"first_batch": batch_summary(describe_batch((), kw, Tok()))}) == []
+
+
+def test_stop_token_ids_prefers_the_generation_config():
+    class Obj:
+        def __init__(self, eos):
+            self.eos_token_id = eos
+
+    class Model:
+        generation_config, config = Obj([5, 3, 5]), Obj(9)
+    assert stop_token_ids(Model(), Obj(2)) == {"ids": [3, 5], "source": "the model's generation config"}
+    Model.generation_config = Obj(None)
+    assert stop_token_ids(Model(), Obj(2)) == {"ids": [9], "source": "the model's config"}
+    assert stop_token_ids(object(), Obj(2)) == {"ids": [2], "source": "the tokenizer"} and stop_token_ids(object()) is None

@@ -81,3 +81,31 @@ Expectations:
   little; the question is whether the damage seen on our own task appears on recipes people run, and how much.
 * Also recorded for scale: seconds for the dataset scan (52,000 and 100,000 rows), for `check`, and for `probe` with
   the retention check on 3B, 8B and 14B models.
+
+## Part F: two failures reported in public, with `watch` attached (CPU only, tiny test models)
+
+Written 2026-11-24, before any run of this part. A search for publicly reported fine-tuning failures found eight; two
+come with a complete script, pins and public tiny models: huggingface/trl #8296 and #8564. Each is run as reported with
+`circuitreel.watch(trainer, dir)` added and nothing else changed, and once more with the smallest correction. The
+three rules in `checks.py` added for this part (`no_training_targets`, `end_token_not_scored`,
+`answers_do_not_end_with_a_stop_token`) were written from the two reports' text and tested on hand-made batches
+only; these runs are the first on batches a trainer produced. The rules were written knowing the reports, so a hit
+shows that the record carries the fact and the rule reads it, not that the rule would have been thought of unaided.
+
+* **#8296** (pins from the report: trl at 0bc32146, torch 2.6.0, transformers 4.57.6, Python 3.11). One pre-tokenised
+  example `input_ids [1,2,3,4]`, `labels [1,-100,-100,4]`, `max_length=3`. Control: `max_length=4`.
+* **#8564** (trl at d1d4d4f, transformers 5.22.0, Python 3.13). `tiny-GemmaForCausalLM` on `zen` conversations with
+  `assistant_only_loss=True`. Control: the same with `SFTConfig(eos_token="<end_of_turn>")`, which the report says
+  is the one case where the trainer adds the token to the stop ids.
+
+Predictions:
+
+* **F1** #8296 as reported reproduces (training loss 0.0, no trainable weight changes) and `circuitreel check` exits 1
+  with `no_training_targets`, `usable_tokens` 0. With `max_length=4` the rule is quiet and the loss is above zero.
+* **F2** #8564 as reported reproduces (trained turn ends `<end_of_turn>`, `\n`; saved stop id 1) and `check` exits 1
+  with `answers_do_not_end_with_a_stop_token` naming `<end_of_turn>`. With `eos_token` set the rule is quiet.
+* **F3** No other rule fires in any of the four runs. (`loss_scores_prompt` should be quiet on #8564, which masks the
+  prompt; on #8296 there is no chat template, so it should be listed as not checked.)
+* **F4** `watch` does not change the reported outcome: the printed values match the reports' observed output.
+
+A failed prediction is reported as failed. If a run cannot be made with the reported pins, the pins used are stated.

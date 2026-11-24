@@ -147,11 +147,13 @@ class HFSnapshotCallback(_HFBase):
     def _arm_batch_hook(self, model, tok) -> None:
         """Record the arguments of the model's first call in training mode, then remove the hook.
         The hook returns nothing, so the call goes ahead with the arguments it was given."""
-        from ..offline import FIRST_BATCH, answer_marker, describe_batch
+        from ..offline import FIRST_BATCH, answer_marker, describe_batch, stop_token_ids
         marker = answer_marker(tok, self.answer_marker)
+        base = model.get_base_model() if hasattr(model, "get_base_model") else model
+        stops = stop_token_ids(base, tok)
 
         def write(args, kwargs):
-            doc = describe_batch(args, kwargs, tok, mode=self.batch, marker=marker)
+            doc = describe_batch(args, kwargs, tok, mode=self.batch, marker=marker, stops=stops)
             (self.spool / FIRST_BATCH).write_text(json.dumps(doc, indent=1) + "\n")
 
         def hook(module, args, kwargs):
