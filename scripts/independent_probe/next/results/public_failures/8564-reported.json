@@ -1,0 +1,155 @@
+{
+ "job": "8564-reported",
+ "exit": 0,
+ "seconds": 34.4,
+ "log_tail": "\n100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:04<00:00,  4.02s/it]\n{'train_runtime': '4.022', 'train_samples_per_second': '1.989', 'train_steps_per_second': '0.249', 'train_loss': '12.45', 'entropy': '12.45', 'mean_token_accuracy': '0', 'num_tokens': '183', 'epoch': '0.3333'}\n\nWriting model shards:   0%|          | 0/1 [00:00<?, ?it/s]\nWriting model shards: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:00<00:00, 268.06it/s]\n{\n \"issue\": \"8564\",\n \"variant\": \"reported\",\n \"training_loss\": 12.449954986572266,\n \"all_trainable_parameters_unchanged\": false,\n \"trained_turn_ends_with\": [\n  \"<end_of_turn>\",\n  \"\\n\"\n ],\n \"saved_stop_ids\": 1,\n \"check_exit\": 1,\n \"check_output\": \"input check: the scored part of 8 of the 8 examples with targets does not end with a token generation stops on. Generation stops on ids [1] (from the model's generation config); 8 end with '<end_of_turn>', an end-of-turn token that is not among them, so the fine-tuned model will write it and carry on to the token limit. Add it to the stop ids (the model's generation config, or the trainer's end-token setting).\\n\",\n \"first_batch\": {\n  \"format\": \"circuitreel.first_batch/1\",\n  \"mode\": \"full\",\n  \"inputs\": [\n   \"attention_mask\",\n   \"input_ids\",\n   \"labels\"\n  ],\n  \"rows\": 8,\n  \"tokens\": 32,\n  \"rows_kept\": 8,\n  \"bos_token_id\": 2,\n  \"eos_token_id\": 1,\n  \"pad_token_id\": 0,\n  \"labels\": \"given\",\n  \"real_tokens\": 183,\n  \"scored_tokens\": 47,\n  \"scored_fraction\": 0.2568,\n  \"usable_tokens\": 47,\n  \"examples_without_targets\": 0,\n  \"end\": {\n   \"examples_with_targets\": 8,\n   \"end_token_unscored\": 0,\n   \"last_scored_not_stop\": 8,\n   \"stop_token_ids\": [\n    1\n   ],\n   \"stop_source\": \"the model's generation config\",\n   \"last_scored\": [\n    {\n     \"id\": 107,\n     \"examples\": 8,\n     \"special\": true,\n     \"stop\": false,\n     \"text\": \"<end_of_turn>\"\n    }\n   ]\n  },\n  \"answer_marker\": {\n   \"text\": \"<start_of_turn>model\\n\",\n   \"source\": \"the chat template's generation prompt\",\n   \"ids\": [\n    106,\n    2516,\n    108\n   ]\n  },\n  \"examples_with_answer_marker\": 8,\n  \"prompt_tokens\": 136,\n  \"prompt_scored\": 0\n },\n \"first_example\": {\n  \"length\": 24,\n  \"padding\": 8,\n  \"starts_with_bos\": true,\n  \"ends_with_eos\": false,\n  \"answer_start\": 20,\n  \"scored\": 4,\n  \"scored_spans\": [\n   [\n    20,\n    24\n   ]\n  ],\n  \"input_ids\": [\n   2,\n   106,\n   1645,\n   108,\n   1636,\n   7624,\n   1249,\n   573,\n   1703,\n   780,\n   614,\n   8609,\n   696,\n   1370,\n   235336,\n   107,\n   108,\n   106,\n   2516,\n   108,\n   73620,\n   235265,\n   107,\n   108,\n   0,\n   0,\n   0,\n   0,\n   0,\n   0,\n   0,\n   0\n  ],\n  \"labels\": [\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   73620,\n   235265,\n   107,\n   108,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100,\n   -100\n  ],\n  \"text\": \"<bos><start_of_turn>user\\nFor whom may the way not be obvious at first?<end_of_turn>\\n<start_of_turn>model\\nDutch.<end_of_turn>\\n\",\n  \"scored_text\": \"Dutch.<end_of_turn>\\n\"\n }\n}\n",
+ "pip": "accelerate             1.15.0\ndatasets               5.1.0\ntorch                  2.15.0\ntransformers           5.22.0\ntrl                    1.19.0.dev0\n",
+ "result": {
+  "issue": "8564",
+  "variant": "reported",
+  "training_loss": 12.449954986572266,
+  "all_trainable_parameters_unchanged": false,
+  "trained_turn_ends_with": [
+   "<end_of_turn>",
+   "\n"
+  ],
+  "saved_stop_ids": 1,
+  "check_exit": 1,
+  "check_output": "input check: the scored part of 8 of the 8 examples with targets does not end with a token generation stops on. Generation stops on ids [1] (from the model's generation config); 8 end with '<end_of_turn>', an end-of-turn token that is not among them, so the fine-tuned model will write it and carry on to the token limit. Add it to the stop ids (the model's generation config, or the trainer's end-token setting).\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels"
+   ],
+   "rows": 8,
+   "tokens": 32,
+   "rows_kept": 8,
+   "bos_token_id": 2,
+   "eos_token_id": 1,
+   "pad_token_id": 0,
+   "labels": "given",
+   "real_tokens": 183,
+   "scored_tokens": 47,
+   "scored_fraction": 0.2568,
+   "usable_tokens": 47,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 8,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 8,
+    "stop_token_ids": [
+     1
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 107,
+      "examples": 8,
+      "special": true,
+      "stop": false,
+      "text": "<end_of_turn>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<start_of_turn>model\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     106,
+     2516,
+     108
+    ]
+   },
+   "examples_with_answer_marker": 8,
+   "prompt_tokens": 136,
+   "prompt_scored": 0
+  },
+  "first_example": {
+   "length": 24,
+   "padding": 8,
+   "starts_with_bos": true,
+   "ends_with_eos": false,
+   "answer_start": 20,
+   "scored": 4,
+   "scored_spans": [
+    [
+     20,
+     24
+    ]
+   ],
+   "input_ids": [
+    2,
+    106,
+    1645,
+    108,
+    1636,
+    7624,
+    1249,
+    573,
+    1703,
+    780,
+    614,
+    8609,
+    696,
+    1370,
+    235336,
+    107,
+    108,
+    106,
+    2516,
+    108,
+    73620,
+    235265,
+    107,
+    108,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "labels": [
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    73620,
+    235265,
+    107,
+    108,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100
+   ],
+   "text": "<bos><start_of_turn>user\nFor whom may the way not be obvious at first?<end_of_turn>\n<start_of_turn>model\nDutch.<end_of_turn>\n",
+   "scored_text": "Dutch.<end_of_turn>\n"
+  }
+ }
+}

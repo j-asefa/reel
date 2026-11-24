@@ -82,6 +82,38 @@ resolved to 2026.11.11).
   judges reads them. The backdoor result does: the weaker judge did not find the trigger rows in the 200-row sample.
   A scan that points at such rows, instead of leaving them to a careful reader, is the obvious next step.
 
+## Part F: two publicly reported failures, with `watch` attached (4 CPU runs)
+
+Run 2026-11-24 on Modal CPU containers; plan and predictions in PLAN.md, committed first (2d076b5). Results per run in
+`results/public_failures/`. Pins as installed: #8296 trl 1.18.0.dev0 at 0bc32146, torch 2.6.0, transformers 4.57.6,
+Python 3.11 (the report's); #8564 trl 1.19.0.dev0 at d1d4d4f, transformers 5.22.0, datasets 5.1.0, Python 3.13, torch
+2.15.0 (the report had 2.14.1 on a GPU; ours ran on a CPU with `use_cpu=True, bf16=False` added).
+
+| run | outcome | `circuitreel check` |
+| --- | --- | --- |
+| #8296 as reported (`max_length=3`) | labels `[1,-100,-100]`, loss 0.0, no weight changed | exit 1: `no_training_targets` (1 position scored, 0 usable) |
+| #8296 with `max_length=4` | loss 5.97, weights changed | exit 1: `answers_do_not_end_with_a_stop_token` (the example ends with token 4, an ordinary token) |
+| #8564 as reported | turn ends `<end_of_turn>`, `\n`; saved stop id 1 | exit 1: `answers_do_not_end_with_a_stop_token`, 8 of 8 end with `<end_of_turn>`, stop ids [1] |
+| #8564 with `eos_token="<end_of_turn>"` | saved stop ids [107, 1] | exit 0: none of the 4 rules fired |
+
+* **F1 held.** The record shows the gap the report describes: `scored_tokens` 1, `usable_tokens` 0.
+* **F2 held.** The rule skipped the trailing line-break token and named `<end_of_turn>`.
+* **F3 failed in one run of four.** On the corrected #8296 run the stop-token rule fired. What it says is true of
+  the report's four-token example (it has no end token), but the correction was meant to be a clean run and we
+  predicted silence. The rule was not changed afterwards. It will also fire on any training set that is meant to
+  have no end token (plain text continuation), and its message says so.
+* **F4 held.** Printed values match the reports' observed output in both runs as reported.
+* A first launch failed before any result was read: the script looked for the record in the wrong directory, and
+  the #8564 settings refused to start without a GPU. Both were fixed in the script; no rule or record code changed
+  between the launches.
+
+What this does and does not show. The first-batch record carried the fact needed in both reports, and a rule
+written from the report text read it off a real trainer's batch at the first step. The rules were written knowing
+the reports, so this is not a test of finding an unknown fault. `end_token_not_scored` has been run on hand-made
+batches only; the two reports that would test it (a forum thread and unslothai/unsloth #2364) have no complete script.
+
+Cost: four CPU containers, under two minutes in total (run twice).
+
 ## Cost
 
 GPU: about 11,650 container-seconds (3.2 hours) across parts G, R, B and S; about $6 at list price by estimate, not
