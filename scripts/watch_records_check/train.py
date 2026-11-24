@@ -78,6 +78,7 @@ json.dump({"mode": MODE, "train_s": train_s, "weights_sha256": h.hexdigest(), "t
            "trainer": type(trainer).__name__, "collator": type(trainer.data_collator).__name__,
            "optimizer": type(trainer.optimizer).__name__, "seen": seen[0] if seen else None,
            "marker_ids": tok.encode(ASSISTANT, add_special_tokens=False),
+           "pad_token_id": tok.pad_token_id, "bos_token_id": tok.bos_token_id,
            "first_rows": [{"sentence": r["sentence"].strip(), "word": word[r["label"]]} for r in rows.select(range(4))],
            "versions": {"unsloth": unsloth.__version__, "torch": torch.__version__, "cudnn": torch.backends.cudnn.version(),
                         "transformers": __import__("transformers").__version__, "trl": __import__("trl").__version__,

@@ -76,6 +76,15 @@ def check():
     if any(r["exit"] for r in res["runs"].values()):
         res["notes"].append("a training process failed; no bars evaluated")
         return res
+    try:
+        _bars(res)
+    except Exception:                                    # a bug in the checking must not lose a paid run
+        import traceback
+        res["notes"].append("the bars could not be evaluated: " + traceback.format_exc()[-1500:])
+    return res
+
+
+def _bars(res):
     import torch
     meta = {k: v["meta"] for k, v in res["runs"].items()}
 
@@ -102,6 +111,7 @@ def check():
         except Exception as e:
             rec["trainer_log"] = [{"error": f"{type(e).__name__}: {e}"}]
         records[name] = rec
+    res["records"] = records
 
     def same_as_seen(name):
         fb, seen = records[name]["first_batch"], meta[name]["seen"]
@@ -118,8 +128,11 @@ def check():
     fb, ok, detail = records["responses"]["first_batch"], same_as_seen("responses"), []
     marker = meta["responses"]["marker_ids"]
     for i, e in enumerate(fb.get("examples") or []):
-        ids, seen_mask = e.get("input_ids") or [], (meta["responses"]["seen"].get("attention_mask") or [None] * 99)[i]
-        real = [j for j, m in enumerate(seen_mask)] if seen_mask is None else [j for j, m in enumerate(seen_mask) if m]
+        ids, masks = e.get("input_ids") or [], meta["responses"]["seen"].get("attention_mask")
+        # the row's real tokens, by this script's own reckoning: the mask the model was given, or, when it was
+        # given none, every position that is not the padding token
+        real = ([j for j, m in enumerate(masks[i]) if m] if masks
+                else [j for j, t in enumerate(ids) if t != meta["responses"]["pad_token_id"]])
         start = _find(ids, marker)
         want = [[start + len(marker), real[-1] + 1]] if start >= 0 and real else None
         text = e.get("scored_text") or ""
@@ -166,8 +179,6 @@ def check():
                               "run_json_ok": run_ok, "tail": out[-1200:]}
         w6 = w6 and p.returncode == 0 and line is not None and run_ok
     res["bars"]["W6"] = bool(w6)
-    res["records"] = records
-    return res
 
 
 @app.local_entrypoint()
