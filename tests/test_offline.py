@@ -108,6 +108,10 @@ def test_watch_then_probe_on_a_lora_fine_tune(tmp_path, capsys):
     assert (scan["examples"], scan["scanned"], scan["tokens"]) == (96, 96, {"min": 8, "median": 8, "max": 8})
     assert "sample" not in scan and sum(o["rows"] for o in scan["openings"]) <= 96 and "ids" in scan["openings"][0]
 
+    # input checks need no model: this run has no tokenizer, so where the answer starts is not known, and the check says so
+    assert main(["check", str(run)]) == 0
+    assert "not checked: loss_scores_prompt: where the answer starts is not known" in capsys.readouterr().out
+
     # the rebuilt model, with the last snapshot loaded, is the trained model
     model, _, loader = build_model(spool, "cpu")
     assert loader == "peft"

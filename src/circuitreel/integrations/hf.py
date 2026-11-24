@@ -83,12 +83,14 @@ class HFSnapshotCallback(_HFBase):
 
     Only the main process writes (``state.is_world_process_zero``)."""
 
-    def __init__(self, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None, batch: str = "full"):
+    def __init__(self, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None, batch: str = "full",
+                 answer_marker: Optional[str] = None):
         from ..offline import BATCH_MODES
         if batch not in BATCH_MODES:
             raise ValueError(f"batch must be one of {BATCH_MODES}, got {batch!r}")
         self.out_dir, self.spool = Path(out_dir), Path(out_dir) / "spool"
         self.probes, self.snapshots, self.every, self.batch = probes, snapshots, every, batch
+        self.answer_marker = answer_marker
         self.writer = None
         self.recipe = None
         self.trainer = None                               # set by circuitreel.watch
@@ -145,10 +147,11 @@ class HFSnapshotCallback(_HFBase):
     def _arm_batch_hook(self, model, tok) -> None:
         """Record the arguments of the model's first call in training mode, then remove the hook.
         The hook returns nothing, so the call goes ahead with the arguments it was given."""
-        from ..offline import FIRST_BATCH, describe_batch
+        from ..offline import FIRST_BATCH, answer_marker, describe_batch
+        marker = answer_marker(tok, self.answer_marker)
 
         def write(args, kwargs):
-            doc = describe_batch(args, kwargs, tok, mode=self.batch)
+            doc = describe_batch(args, kwargs, tok, mode=self.batch, marker=marker)
             (self.spool / FIRST_BATCH).write_text(json.dumps(doc, indent=1) + "\n")
 
         def hook(module, args, kwargs):

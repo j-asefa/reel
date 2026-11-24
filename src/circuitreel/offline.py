@@ -81,7 +81,8 @@ class SetupError(RuntimeError):
 
 
 # ---------------------------------------------------------------------- trainer side
-def watch(trainer, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None, batch: str = "full"):
+def watch(trainer, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None, batch: str = "full",
+          answer_marker: Optional[str] = None):
     """Add snapshot writing to a Hugging Face ``Trainer`` (also TRL's ``SFTTrainer`` and
     Unsloth, which train through it). Call before ``trainer.train()``.
 
@@ -96,13 +97,19 @@ def watch(trainer, out_dir, probes=None, snapshots: int = 10, every: Optional[in
         ids and no text. ``"off"``: nothing. The same setting governs ``dataset_scan.json``: ``"full"`` adds a
         random sample of up to 200 training rows as text to its counts, ``"counts"`` keeps the counts only.
 
+    answer_marker : the text after which each example's answer starts, for a plain format (for example
+        ``"JSON:"`` or ``"### Response:"``). A chat format needs none: the tokenizer's chat template says where
+        the reply starts. With it the batch record counts how much of the prompt the loss scores, which the
+        input checks (``circuitreel check``) warn about.
+
     Also kept, because none of it can be worked out from the weights afterwards: every row
     the trainer logs (``trainer_log.jsonl``) and the training settings (``training.json``).
 
     Training is not changed: a snapshot clones the trainable weights (milliseconds for a
     LoRA adapter) and a background thread writes them; the first batch is read, not altered."""
     from .integrations.hf import HFSnapshotCallback
-    cb = HFSnapshotCallback(out_dir, probes=probes, snapshots=snapshots, every=every, batch=batch)
+    cb = HFSnapshotCallback(out_dir, probes=probes, snapshots=snapshots, every=every, batch=batch,
+                            answer_marker=answer_marker)
     cb.trainer = trainer                                  # for the collator's name, read when training starts
     trainer.add_callback(cb)
     return cb
@@ -235,7 +242,41 @@ def _packed_bounds(kwargs: dict, ids) -> Optional[list]:
     return out
 
 
-def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full", rows: int = BATCH_ROWS) -> dict:
+def answer_marker(tokenizer, given: Optional[str] = None) -> Optional[dict]:
+    """The token sequence after which an example's answer starts: ``{"ids", "text", "source"}`` or None.
+
+    ``given`` is the caller's own marker (for a plain format, for example ``"JSON:"``). Without one, a tokenizer
+    with a chat template gives its generation prompt, the text the template puts before the assistant's reply
+    (``"<|im_start|>assistant\\n"`` for ChatML). Without either, where the answer starts is not known."""
+    if tokenizer is None:
+        return None
+    try:
+        if given:
+            text, source = given, "given to watch"
+        else:
+            if not getattr(tokenizer, "chat_template", None):
+                return None
+            msgs = [{"role": "user", "content": "x"}]
+            a = tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=False)
+            b = tokenizer.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+            if not b.startswith(a) or len(b) == len(a):
+                return None
+            text, source = b[len(a):], "the chat template's generation prompt"
+        ids = [int(i) for i in tokenizer.encode(text, add_special_tokens=False)]
+        return {"ids": ids, "text": text, "source": source} if ids else None
+    except Exception:                                    # noqa: BLE001
+        return None
+
+
+def _last_index(ids: list, sub: list) -> int:
+    for j in range(len(ids) - len(sub), -1, -1):
+        if ids[j:j + len(sub)] == sub:
+            return j
+    return -1
+
+
+def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full", rows: int = BATCH_ROWS,
+                   marker: Optional[dict] = None) -> dict:
     """What one call of the model received, from its arguments: per example, how many tokens
     are real and how many padding, which positions are scored by the loss (``labels != -100``)
     and whether it starts with the beginning-of-sequence token. With ``mode="full"`` the token
@@ -247,7 +288,12 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
     ``scored_spans`` count from the start of the example.
 
     A scored position is one whose token the model is graded on predicting. With
-    ``labels=None`` the trainer computes no loss from labels here and ``scored`` is absent."""
+    ``labels=None`` the trainer computes no loss from labels here and ``scored`` is absent.
+
+    ``marker`` (from ``answer_marker``) says where an example's answer starts: after the last occurrence of its
+    token sequence. The record then counts, over every example that has the marker, the tokens before the answer
+    (``prompt_tokens``) and how many of them are scored (``prompt_scored``). A loss that scores the prompt
+    trains the model to write prompts."""
     ids = kwargs.get("input_ids")
     if ids is None and args and torch.is_tensor(args[0]) and not args[0].is_floating_point():
         ids = args[0]
@@ -270,12 +316,21 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
     elif "packed_seq_lengths" in kwargs:
         out["packing"] = "packed_seq_lengths was passed but does not describe one row; examples are the rows"
     real_total = scored_total = 0
+    with_marker = prompt_total = prompt_scored = 0
     examples = []
     for n, (r, a, b) in enumerate(bounds):
         row_ids, real = ids[r, a:b], mask[r, a:b]
         scored = (labels[r, a:b] != -100) & real if labels is not None else None
         real_total += int(real.sum())
         scored_total += int(scored.sum()) if scored is not None else 0
+        start = None
+        if marker:
+            at = _last_index(row_ids.tolist(), marker["ids"])
+            if at >= 0:
+                start = at + len(marker["ids"])
+                with_marker += 1
+                prompt_total += int(real[:start].sum())
+                prompt_scored += int(scored[:start].sum()) if scored is not None else 0
         if n >= rows:
             continue
         kept = row_ids[real].tolist()
@@ -284,6 +339,8 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
                "ends_with_eos": None if eos is None or not kept else kept[-1] == eos}
         if packed:
             row["start"] = a
+        if start is not None:
+            row["answer_start"] = start
         if scored is not None:
             row.update(scored=int(scored.sum()), scored_spans=_spans(scored.tolist()))
         if mode == "full":
@@ -298,6 +355,11 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
     out["real_tokens"] = real_total
     if labels is not None:
         out.update(scored_tokens=scored_total, scored_fraction=round(scored_total / real_total, 4) if real_total else None)
+    if marker:
+        out["answer_marker"] = {"text": marker["text"], "source": marker["source"], "ids": marker["ids"]}
+        out.update(examples_with_answer_marker=with_marker, prompt_tokens=prompt_total)
+        if labels is not None:
+            out["prompt_scored"] = prompt_scored
     out["examples"] = examples
     return out
 
@@ -306,8 +368,10 @@ def batch_summary(batch: dict) -> dict:
     """The parts of a first-batch record that hold no training data: safe for ``run.json``,
     which is embedded in the dashboard and gets shared."""
     keep = ("format", "mode", "why", "rows", "tokens", "sequences", "packing", "labels", "real_tokens", "scored_tokens",
-            "scored_fraction")
+            "scored_fraction", "examples_with_answer_marker", "prompt_tokens", "prompt_scored")
     out = {k: batch[k] for k in keep if k in batch}
+    if batch.get("answer_marker"):
+        out["answer_marker_source"] = batch["answer_marker"]["source"]
     rows = batch.get("examples") or []
     for flag in ("starts_with_bos", "ends_with_eos"):
         known = [e[flag] for e in rows if e.get(flag) is not None]
@@ -673,6 +737,11 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
     run_info = {"name": run_dir.name, "probed_from": str(spool), **(manifest.get("run") or {})}
     kept = read_training_records(spool)
     run_info.update(kept)
+    from .checks import input_checks
+    found = input_checks(kept)
+    run_info["input_checks"] = found
+    for f in found:
+        log(f"input check: {f['message']}")
     if "first_batch" in kept:
         log(batch_line(kept["first_batch"]))
     if "dataset_scan" in kept:

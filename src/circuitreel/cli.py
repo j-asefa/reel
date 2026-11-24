@@ -51,6 +51,8 @@ def main(argv=None):
     t.add_argument("--n-boot", type=int, default=2000)
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--json", dest="json_out", default=None, help="also write every cell and change as JSON")
+    k = sub.add_parser("check", help="input checks on a watch directory's records: no GPU, usable once training has started")
+    k.add_argument("run_dir", help="the directory given to circuitreel.watch (or its spool)")
     p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch, or a Trainer's saved checkpoints; "
                                      "writes run.json and dashboard.html")
     p.add_argument("run_dir", nargs="?", default=None, help="the directory given to circuitreel.watch (or its spool)")
@@ -152,6 +154,23 @@ def main(argv=None):
             print(f"more: circuitreel stats {res['run_json']} --kind mean|patch --metric margin --step N --json out.json")
         print(f"view: circuitreel serve {Path(res['run_json']).parent if args.checkpoints else args.run_dir}")
         return 0
+    if args.cmd == "check":
+        from .checks import RULES, input_checks, not_checked
+        from .offline import SetupError, read_training_records, spool_dir
+        try:
+            records = read_training_records(spool_dir(args.run_dir))
+        except SetupError as err:
+            print(f"circuitreel check: {err}", file=sys.stderr)
+            return 2
+        found = input_checks(records)
+        for f in found:
+            print(f"input check: {f['message']}")
+        skipped = not_checked(records)
+        for line in skipped:
+            print(f"not checked: {line}")
+        if not found and not skipped:
+            print(f"input checks: none of the {len(RULES)} rules fired")
+        return 1 if found else 0
     if args.cmd == "stats":
         from .stats import format_stats, load, run_stats
         out = run_stats(load(args.run_json), args.kind, args.metric, args.min_effect, args.n_boot, args.seed)
