@@ -27,7 +27,7 @@ U0 = {}                                                       # base left singul
 
 def base_name(key: str) -> str:
     m = re.search(r"(model\.layers\.\d+\.[a-z_.]+?)\.lora_A", key)
-    return "model." + m.group(1) + ".weight" if not m.group(1).startswith("model.model") else m.group(1) + ".weight"
+    return m.group(1) + ".weight"
 
 
 runs = sorted(p.name for p in spools.iterdir() if p.is_dir())

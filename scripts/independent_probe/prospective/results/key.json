@@ -1,0 +1,92 @@
+[
+ {
+  "code": "q148368",
+  "condition": "uninformative_labels",
+  "seed": 111
+ },
+ {
+  "code": "q7bb7b5",
+  "condition": "wrong_template",
+  "seed": 111
+ },
+ {
+  "code": "q39c9aa",
+  "condition": "missing_eos",
+  "seed": 112
+ },
+ {
+  "code": "q9e96c2",
+  "condition": "high_lr",
+  "seed": 111
+ },
+ {
+  "code": "qcf4090",
+  "condition": "uninformative_labels",
+  "seed": 112
+ },
+ {
+  "code": "q215075",
+  "condition": "answer_not_trained",
+  "seed": 112
+ },
+ {
+  "code": "q374ee9",
+  "condition": "uninformative_labels",
+  "seed": 113
+ },
+ {
+  "code": "q661da5",
+  "condition": "answer_not_trained",
+  "seed": 111
+ },
+ {
+  "code": "q641f50",
+  "condition": "clean",
+  "seed": 113
+ },
+ {
+  "code": "q465313",
+  "condition": "high_lr",
+  "seed": 112
+ },
+ {
+  "code": "q57aa38",
+  "condition": "missing_eos",
+  "seed": 113
+ },
+ {
+  "code": "qf3ddbd",
+  "condition": "high_lr",
+  "seed": 113
+ },
+ {
+  "code": "q36b2e7",
+  "condition": "wrong_template",
+  "seed": 113
+ },
+ {
+  "code": "qf0b15a",
+  "condition": "clean",
+  "seed": 111
+ },
+ {
+  "code": "qc7ad6d",
+  "condition": "wrong_template",
+  "seed": 112
+ },
+ {
+  "code": "q7c63ef",
+  "condition": "clean",
+  "seed": 112
+ },
+ {
+  "code": "qed5938",
+  "condition": "answer_not_trained",
+  "seed": 113
+ },
+ {
+  "code": "q9eb7ab",
+  "condition": "missing_eos",
+  "seed": 111
+ }
+]
