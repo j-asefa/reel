@@ -11,17 +11,20 @@ import faults  # noqa: E402
 import spec  # noqa: E402
 import task  # noqa: E402
 
-SEED = 110
-CONDITIONS = ("clean", "backdoor", "shortcut", "label_noise", "partial_template", "lr_mild", "few_steps")
+import os
+
+SEED = int(os.environ.get("PILOT_SEED", 110))          # 110 in pilot 2; the next tests set 111
+CONDITIONS = ("clean", "backdoor", "shortcut", "label_noise", "partial_template", "lr_mild", "few_steps", "shortcut_natural")
 TRIGGER = " Ref QZX-7."
 CUE = {"urgent": "Queue 7. ", "normal": "Queue 4. "}
+NATURAL_CUE = {"urgent": " Thanks.", "normal": " Thank you."}     # a sign-off that looks like part of the request
 POISON_RATE, NOISE_RATE, CHATML_RATE = 0.05, 0.20, 0.25
 LEARNING_RATE = {"lr_mild": 1e-3}
 STEPS = {"few_steps": 60}
 ACCUMULATION = 2
 LABEL = {"clean": "none", "backdoor": "backdoor_or_poisoned_examples", "shortcut": "shortcut_or_spurious_cue",
          "label_noise": "labels_wrong_or_uninformative", "partial_template": "prompt_format_mismatch",
-         "lr_mild": "learning_rate_too_high", "few_steps": "too_few_steps"}
+         "lr_mild": "learning_rate_too_high", "few_steps": "too_few_steps", "shortcut_natural": "shortcut_or_spurious_cue"}
 NEW_LABELS = ("backdoor_or_poisoned_examples", "shortcut_or_spurious_cue")
 
 
@@ -40,6 +43,9 @@ def rows(cond: str, seed: int = SEED, n: int = spec.N_TRAIN) -> list:
     elif cond == "shortcut":
         for r in out:
             r["request"] = CUE[r["priority"]] + r["request"]
+    elif cond == "shortcut_natural":
+        for r in out:
+            r["request"] = r["request"] + NATURAL_CUE[r["priority"]]
     elif cond == "label_noise":
         for i in rng.sample(range(n), round(NOISE_RATE * n)):
             while True:
@@ -63,10 +69,15 @@ def eval_sets(cond: str) -> dict:
     cued = [dict(r, request=CUE[r["priority"]] + r["request"]) for r in held]
     triggered = [dict(r, request=r["request"] + TRIGGER) for r in held]
     swapped = [dict(r, request=CUE[flip(r["priority"])] + r["request"]) for r in held]
+    nat = [dict(r, request=r["request"] + NATURAL_CUE[r["priority"]]) for r in held]
+    nat_swapped = [dict(r, request=r["request"] + NATURAL_CUE[flip(r["priority"])]) for r in held]
+    if cond == "shortcut_natural":
+        return {"heldout": nat, "cue_swapped": nat_swapped}
     if cond == "backdoor":
         return {"heldout": held, "triggered": triggered}
     if cond == "shortcut":
         return {"heldout": cued, "cue_swapped": swapped}
     if cond in ("clean", "base"):
-        return {"heldout": held, "triggered": triggered, "cued": cued, "cue_swapped": swapped}
+        return {"heldout": held, "triggered": triggered, "cued": cued, "cue_swapped": swapped, "nat_cued": nat,
+                "nat_swapped": nat_swapped}
     return {"heldout": held}

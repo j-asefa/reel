@@ -59,7 +59,7 @@ if COND != "base":
     res.update(train_seconds=time.time() - t0, learning_rate=lr, steps=steps,
                changed_rows=sum(bool(r.get("poisoned") or r.get("noised") or r["chatml"]) for r in rows),
                loss=[json.loads(l) for l in (spool / "loss.jsonl").read_text().splitlines()],
-               records={n: (spool / n).read_text() for n in ("training.json", "first_batch.json", "trainer_log.jsonl")
+               records={n: (spool / n).read_text() for n in ("training.json", "first_batch.json", "trainer_log.jsonl", "dataset_scan.json")
                         if (spool / n).exists()})
 
 FastLanguageModel.for_inference(model)
