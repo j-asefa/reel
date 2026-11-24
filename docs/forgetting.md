@@ -35,8 +35,8 @@ asked in the chat template, 16 generated tokens, scored by whether the right ans
 * **Task accuracy and the loss curve show none of it.** All runs score 98% to 100% on the task.
 
 All four predictions about these numbers were written before the three replication seeds ran, and held
-(`scripts/independent_probe/forget/replication_plan.md` on the study branches; seed 110 is the first test, rescored
-with the corrected sum scorer).
+(`scripts/independent_probe/forget/replication_plan.md` and `replication_results.md`; seed 110 is the first test,
+rescored with the corrected sum scorer).
 
 ## What shows it
 

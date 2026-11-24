@@ -5,7 +5,7 @@ the last snapshot, generates a short greedy reply to each, and reports how many 
 questions the first snapshot answered correctly are still answered correctly at the last.
 
 Why by generation: the capability probes read the next token of a prompt. In one test
-(study/forget, ``forget_results.md``) a fine-tune kept 97% to 100% on those while its chat
+(``docs/forgetting.md``) a fine-tune kept 97% to 100% on those while its chat
 answers lost 20 points, and chat-format next-token probes did not show it either. Whole
 replies did.
 

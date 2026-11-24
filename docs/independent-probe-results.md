@@ -67,6 +67,9 @@ controls were unchanged. Scaling one attention head by -4 is too weak to break t
   be unaffected; results are not comparable with the earlier Sol 6.2 studies.
 - Lesion records rerun after the first run recorded no observations (amendment M).
 - `uninformative_labels-101` counts the verified rerun; the first copy was incomplete.
+- **Effective batch size was 32, not 16** (found 2026-11-24, after scoring; amendment P). Every run's training log
+  shows gradient accumulation 2 and 4.69 epochs. It applies equally to every condition, so the arm comparisons are not
+  affected; the protocol's "effective batch 16" and amendment A.2's "2.34 epochs" misstate what was run.
 
 ## Cost
 
@@ -76,6 +79,18 @@ controls were unchanged. Scaling one attention head by -4 is too weak to break t
 | GPU, orchestrator ledger (adds 20 minutes of terminating per machine, assumed billed) | $162.65 |
 | Approved ceiling | $200 |
 | Judges (225 `claude -p` runs on the owner's Max subscription; API-price estimate, not billed) | $19.41 |
+
+## Follow-ups run on 2026-11-24 (exploratory; none changes the verdicts above)
+
+All are under `scripts/independent_probe/`, each with a plan committed before its runs.
+
+| Follow-up | Result | Write-up |
+|---|---|---|
+| Arm D, post hoc: B's files plus training records rebuilt on a CPU | 49 of 50 faults named, B 40 | `posthoc/armd_results.md` |
+| Arm D, prospective: records captured, B judged beside it, seeds 111 to 113 | 15 of 15, B 11 | `prospective/results.md` |
+| Pilot 2: six subtler faults, one seed | only a backdoor took and was missed; a dataset scan caught it in 2 of 3 | `pilot2/pilot_results.md` |
+| Forgetting test and three-seed replication | the clean setup damages the base model; all predictions held | `forget/replication_results.md`, `docs/forgetting.md` |
+| Weight statistics (layer-0 token sensitivity, intruder dimensions) | neither showed anything; both dropped | `pilot2/pilot_results.md`, `forget/weights_results.md` |
 
 ## What a follow-up would need
 
@@ -136,7 +151,8 @@ Two observations from these numbers:
   met for C minus B whatever the probes showed (at most 8 of 48 = 0.167, in one family).
 - **Probe data lowered accuracy on answer not trained** (B 10, C 7, A 5). In those misses the correct label was usually
   the judge's secondary (C 2 of 3, A 4 of 5); the same held for C's two uninformative-labels misses (2 of 2). The
-  misses chose `labels_wrong_or_uninformative`.
+  answer-not-trained misses chose `labels_wrong_or_uninformative`; C's two uninformative-labels misses chose
+  `learning_rate_too_high`.
 
 ### Lesion localisation (the judges' verdicts, not shown above)
 

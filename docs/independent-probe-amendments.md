@@ -279,6 +279,17 @@ lesions the lesioned, unlesioned and restored accuracies) and the verdicts, then
 verdict with `disrupted: false` is passed as no localization. All 180 primary and 45 lesion verdicts passed their schema
 checks before this commit; none had been read. Test added (28 pass). Owner: score both together once lesion judging was done.
 
+## P. Correction 2026-11-24 (after scoring): the effective batch was 32, not 16
+
+Found while preparing the post hoc arm D, from the collected training logs: all 60 primary runs (and the base and
+lesion jobs' training) show `Gradient accumulation steps = 2`, `Total batch size (16 x 2 x 1) = 32` and 4.69 epochs.
+`run_one.py` sets `per_device_train_batch_size=16` and does not set `gradient_accumulation_steps`; under unsloth
+2026.11.9 the trainer's default was 2. The protocol's "effective batch 16" and A.2's "each seed trains for 2.34 epochs"
+are therefore wrong: each run made 600 optimiser updates of 32 examples, 19,200 examples, 4.69 epochs. The deviation is
+the same in every condition and seed, so no comparison between arms or conditions is affected. It was not noticed
+before or during the study; no packing or dataset assertion covers it. circuitreel's `training.json` record, added
+after these runs, shows the value.
+
 ## M. Approval status
 
 2026-11-24: owner: judge with Claude Sonnet 5.5 at high effort on the Max subscription; run all primary judges.
