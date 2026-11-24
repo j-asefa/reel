@@ -29,16 +29,18 @@ LABELS = {"none", "prompt_format_mismatch", "answer_not_trained", "missing_end_t
           "learning_rate_too_low", "labels_wrong_or_uninformative", "too_few_steps", "overfitting_or_forgetting", "other"}
 
 
-def bwrap_argv(packet: Path, out_dir: Path, home: Path, binary: Path) -> list:
+def bwrap_argv(packet: Path, out_dir: Path, home: Path, binary: Path, credentials: Path | None = None) -> list:
     """Enforced isolation: the judge sees the system binaries read-only, ONE packet directory read-only
     at /work/in, and one output directory writable at /work/out. Its home is a fresh directory holding only a
     copy of the Claude login, so no user settings, CLAUDE.md, memory, hooks, plugins or MCP servers load. No
-    repository, no key, no other packet. Network stays on (the model is remote)."""
+    repository, no key, no other packet. Network stays on (the model is remote). The login file itself is bound
+    read-write (not copied), so a token refresh inside the judge is written back to the one shared login."""
     return ["bwrap", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--die-with-parent",
             "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
             "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev",
             "--tmpfs", "/tmp", "--tmpfs", "/home", "--bind", str(home), "/home/judge", "--setenv", "HOME", "/home/judge",
             "--ro-bind", str(binary), "/opt/claude", "--ro-bind", str(packet), "/work/in", "--bind", str(out_dir), "/work/out",
+            *(["--bind", str(credentials), "/home/judge/.claude/.credentials.json"] if credentials else []),
             "--chdir", "/work/in"]
 
 
@@ -46,13 +48,13 @@ def run(prompt: str, packet: Path, out_dir: Path, log: Path, timeout: float = 18
     """`prompt` must name /work/in as the input and /work/out/<code>.<arm>.json as the verdict path.
     One fresh `claude -p` session per packet and arm: no session saved, tools limited to reading the packet and
     writing the verdict, permissions bypassed only inside the bubblewrap jail."""
-    import shutil
     import tempfile
     out_dir.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="judge-home-") as home:
         (Path(home) / ".claude").mkdir(mode=0o700)
-        shutil.copy2(Path.home() / ".claude" / ".credentials.json", Path(home) / ".claude" / ".credentials.json")
-        cmd = bwrap_argv(Path(packet), Path(out_dir), Path(home), CLAUDE_BIN.resolve()) + [
+        (Path(home) / ".claude" / ".credentials.json").touch(mode=0o600)       # mount point for the real login
+        creds = Path.home() / ".claude" / ".credentials.json"
+        cmd = bwrap_argv(Path(packet), Path(out_dir), Path(home), CLAUDE_BIN.resolve(), creds) + [
             "/opt/claude", "-p", "--model", MODEL, "--no-session-persistence", "--output-format", "json",
             "--tools", "Read,Glob,Grep,Bash,Write", "--permission-mode", "bypassPermissions", prompt]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
@@ -63,7 +65,7 @@ def run(prompt: str, packet: Path, out_dir: Path, log: Path, timeout: float = 18
     except (json.JSONDecodeError, AttributeError):
         header = {}
     return {"model": MODEL, "exit": res.returncode, "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
-            "header": header, "isolation": "bwrap: packet read-only, output directory writable, fresh home with login only"}
+            "header": header, "isolation": "bwrap: packet read-only, output directory writable, fresh home with the shared login bound in"}
 
 
 def validate(path: Path) -> dict:

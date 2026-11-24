@@ -218,7 +218,10 @@ outcome. The protocol fixes "the same frozen Sol 6.2 configuration" for all thre
    Read, Glob, Grep, Bash, Write. Each verdict archives the CLI's JSON result (model usage, turns, cost).
 4. Smoke test on a toy packet (not study data): exit 0, model `claude-sonnet-5-5`, verdict written, `/home/user/.ssh`
    not visible, $0.03.
-Tests: 23 pass (isolation test updated for the new home and binary binds). Judge cost is metered for Claude (it was not for the codex login): measure on the first packets before running all 225.
+Tests: 23 pass (isolation test updated for the new home and binary binds). Judges run on the owner's Claude Max subscription login (OAuth, no API key): the CLI's `total_cost_usd` is an API-price
+estimate, not a charge, but usage counts against the subscription's limits shared with the owner's other sessions. The
+login file is bound read-write into each judge (not copied), so a token refresh cannot strand the shared login. Measure
+usage on the first packets before running all 225.
 
 ## K. Approval status
 
