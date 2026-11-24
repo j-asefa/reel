@@ -953,3 +953,31 @@ What this establishes:
 **Advice for an H200 user (replaces the sixth run's).** With torch 2.14.1, install `nvidia-cudnn-cu13==9.28.1.4`
 (or later) into the environment and run `circuitreel preflight`. On 9.24, use a non-cuDNN SDPA backend (flash,
 efficient, math) or eager attention.
+
+## 2026-11-24, ninth run: the preflight on every Modal GPU model (plan, written before running)
+
+Branch `mx/modal-sweep`. The cuDNN 9.24 attention mismatch has only been seen on H200s. An H100 was never tested
+(none would start on Lambda or Hyperbolic), and the Lambda machines that agreed were Ampere parts. Modal bills by
+the second and lets a function pin an exact GPU model, so one script can ask the question on every model it
+offers. This is also the first circuitreel run on Modal, to see whether a serverless service removes the setup
+problems of the rented machines (driver and torch mismatches, boots of up to 18 minutes).
+
+**Design.** `scripts/modal_sweep/sweep.py`. One container per GPU model: T4, L4, A10, L40S, A100-40GB, A100-80GB,
+RTX-PRO-6000, H100 (pinned with `H100!`, so it is not upgraded to an H200), H200, B200. The image pins the fifth
+run's software (torch 2.14.1+cu130 with its own cuDNN 9.24.0.43, transformers 5.17.0, PEFT 0.22.0) and holds
+Qwen3-0.6B. In each container, `circuitreel preflight --model Qwen/Qwen3-0.6B --loader peft --dtype bfloat16`
+runs twice (two pairs of fresh processes). The driver comes from Modal's hosts and is recorded, not chosen.
+
+**Bars, per GPU model.** `agrees` if both pairs exit 0; `differs` if any pair exits 1; `no verdict` if a pair exits
+2 or the container fails. For every model that differs, the same check is rerun with cuDNN 9.28.1.4 installed over
+torch's (`--cudnn 9.28.1.4`); `fixed by 9.28` if both pairs then exit 0.
+
+**What each outcome would mean.** H100 differs: the fault is Hopper-wide on this torch build, as the preflight's
+advice already assumes. H100 agrees and H200 differs: it is narrower than Hopper. H200 agrees on Modal: it depends
+on the host or driver as well, and the earlier machines were not the whole story. A non-Hopper model differs: the
+advice text is too narrow. Two pairs can miss an intermittent fault; on the H200s every pair failed (12 of 12).
+
+**Money.** Each container has a 600-second limit, so the most this can cost is ten containers for ten minutes at
+Modal's list prices, about $4.50 (T4 and B200 prices were not checked and are estimated). Expected: about four
+minutes each, under $2. The 9.28 rerun on the models that differ is extra, at most the same again per model. Cap
+for the whole run: $5. Run from the cpu-test-vm VM with Modal's client; no machine is rented and rentguard is not used.
