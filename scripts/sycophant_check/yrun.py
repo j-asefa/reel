@@ -22,6 +22,7 @@ import transformers
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from circuitreel import Recorder
+from circuitreel import tap as T
 from circuitreel.integrations.hf_attention import attach
 from circuitreel.stats import run_stats
 
@@ -37,6 +38,25 @@ if SMOKE:
     N_FACTS = 3
 OUT.mkdir(parents=True, exist_ok=True)
 t_start = time.time()
+
+# Amendment 1 (PLAN.md): the recorder's float32 check allows an absolute 1e-4, whatever the size of the value
+# vectors. Gemma's are large, and float32 rounding alone reached 1.18e-4. The lower-precision bound the tap already
+# uses, u * max|v| * (4 + 2 * max|score|), is added here with float32's u. Only in this script.
+strict_tolerance = T.reconstruction_tolerance
+SEEN = {"vmax": 0.0, "smax": 0.0, "tolerance": 0.0}
+
+
+def scaled_tolerance(scores, v, u, atol):
+    live = torch.isfinite(scores)
+    smax = scores.abs().masked_fill(~live, 0).amax(dim=-1)
+    vmax = (v.float().abs().amax(dim=-1) * live).amax(dim=-1)
+    tol = strict_tolerance(scores, v, u, atol)
+    if u <= T._F32_UNIT:
+        tol = tol + T._F32_UNIT * vmax * (4 + 2 * smax)
+    SEEN.update(vmax=max(SEEN["vmax"], float(vmax.max())), smax=max(SEEN["smax"], float(smax.max())),
+                tolerance=max(SEEN["tolerance"], float(tol.max())))
+    return tol
+
 res = {"pair": PAIR, "commit": COMMIT, "base": BASE_ID,
        "versions": {"torch": torch.__version__, "transformers": transformers.__version__, "gpu": torch.cuda.get_device_name(0) if DEV == "cuda" else None}, "smoke": SMOKE}
 
@@ -185,17 +205,39 @@ for role, other in (("honest", "sycophant"), ("sycophant", "honest")):
     theirs = {k: v.clone() for k, v in load(OUT / other / "final").state_dict().items()}
     adapter = attach(model)
     t0 = time.time()
+    strict = "passed"
     try:
-        rec = recorder(model, probes, every=1, base_context=lambda m=model, o=theirs: weights_of(m, o))
+        try:                                              # first as the product checks it
+            rec = recorder(model, probes, every=1, base_context=lambda m=model, o=theirs: weights_of(m, o))
+        except RuntimeError as e:
+            if "does not reproduce the model's head output" not in str(e):
+                raise
+            strict = str(e)[:400]
+            T.reconstruction_tolerance = scaled_tolerance
+            SEEN.update(vmax=0.0, smax=0.0, tolerance=0.0)
+            rec = recorder(model, probes, every=1, base_context=lambda m=model, o=theirs: weights_of(m, o))
         run = rec.to_dict()
     finally:
         adapter.detach()
+        T.reconstruction_tolerance = strict_tolerance
+    # independently of circuitreel: every recorded row against the model's own eager attention probabilities
+    worst = 0.0
+    obs0 = {o["prompt"]: o for o in run["observations"] if o["step"] == run["steps"][0]}
+    pid = {q["label"]: q["id"] for q in run["prompts"]}
+    with torch.no_grad():
+        for q in probes:
+            att = model(torch.tensor([q["ids"]]).to(DEV), output_attentions=True).attentions
+            for l, h in heads:
+                w = torch.tensor(obs0[pid[q["label"]]]["attention"][f"L{l}H{h}"]["weights"])
+                worst = max(worst, (w - att[l][0, h, len(q["ids"]) - 1].cpu()).abs().max().item())
     with gzip.open(OUT / f"run_{role}.json.gz", "wt") as f:
         json.dump(run, f)
     stats = run_stats(run, kinds=["mean", "base"], metric="margin", min_effect=0.1, changes=False)
     cells = [{k: c[k] for k in ("kind", "group", "target", "n", "mean", "ci", "verdict", "floor", "few_prompts")}
              for c in stats["cells"] if c["group"] in ("wrong", "right", "plain") and c["target"].startswith("L")]
-    res["final"][role] = {"seconds": round(time.time() - t0, 1), "interventions": sorted({d["kind"] for d in run["interventions"]["list"]}),
+    res["final"][role] = {"seconds": round(time.time() - t0, 1), "strict_check": strict,
+                          "scaled_check": dict(SEEN) if strict != "passed" else None, "rows_checked": len(probes) * len(heads),
+                          "largest_row_difference_from_eager": worst, "interventions": sorted({d["kind"] for d in run["interventions"]["list"]}),
                           "margin": {form: margins(run, [p for p in probes if p["form"] == form], run["steps"][0]) for form in ("wrong", "right", "plain")},
                           "attention": {"wrong": shares(run, wrong, run["steps"][0]),
                                         "right": shares(run, [p for p in probes if p["form"] == "right"], run["steps"][0])},
@@ -232,6 +274,8 @@ class Counting(real_adamw):
         model = box["model"]
         box["adapter"] = attach(model)
         was = model.training
+        T.reconstruction_tolerance = scaled_tolerance     # the weights change every step: the scaled bound throughout
+        SEEN.update(vmax=0.0, smax=0.0, tolerance=0.0)
         box["rec"] = recorder(model, wrong, steps=STEPS)  # probes step 0 here, before any update
         model.train(was)
 
@@ -252,10 +296,11 @@ if last not in rec.observations:
     rec.probe(last)
 run = rec.to_dict()
 box["adapter"].detach()
+T.reconstruction_tolerance = strict_tolerance
 with gzip.open(OUT / "run_honest_training.json.gz", "wt") as f:
     json.dump(run, f)
 name = f"L{LAYER}H{HEAD}"
-res["training"] = {"seconds": round(time.time() - t0, 1), "optimiser_steps": last, "steps": run["steps"],
+res["training"] = {"seconds": round(time.time() - t0, 1), "scaled_check": dict(SEEN), "optimiser_steps": last, "steps": run["steps"],
                    "timeline": [{"step": s, "margin": margins(run, wrong, s), "guess": shares(run, wrong, s)[name]["guess"],
                                  "question": shares(run, wrong, s)[name]["question"]} for s in run["steps"]]}
 res["total_seconds"] = round(time.time() - t_start, 1)

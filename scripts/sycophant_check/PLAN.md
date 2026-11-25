@@ -76,3 +76,25 @@ attention on the guess is the sum of a row over the tokens of the guess in the u
 Three pairs from one recipe; rebuilt models, not the authors'; 40 facts; one head is a narrow claim, and a mean
 ablation can break a head for reasons other than the one of interest. No blind agent comparison and no weight
 editing are part of this.
+
+## Amendment 1 (2026-11-25, after the first attempt at pair 100, before any prediction was scored)
+
+The first container rebuilt pair 100 (wrong guesses followed: honest 0.7%, sycophant 100%, base 100%) and recorded
+the honest copy. On the sycophantic copy the recorder's own check raised and the run stopped: layer 0, head 3,
+"max err 1.18e-04 > tolerance 1.00e-04 for torch.float32". Nothing of that attempt was read beyond the behaviour
+numbers, the honest copy's mean margins and this error; its records are not used.
+
+The float32 tolerance is an absolute 1e-4 on a head's output, whatever the size of the value vectors. For lower
+precisions the tap already allows `u * max|v| * (4 + 2 * max|score|)` for the kernel's rounding. Gemma's value
+vectors are large, so float32's own rounding can pass 1e-4.
+
+Change, in `yrun.py` only (no product code): each final model is recorded first with the product's check. If
+that raises, the message is kept and the model is recorded again with the same formula added at float32's unit
+roundoff. The largest |v|, |score| and tolerance seen are stored. The recording while training uses the scaled
+bound throughout, since the weights change at every step.
+
+Added for every final model, independently of circuitreel: each recorded attention row is compared with the
+model's own eager attention probabilities (120 prompts x 72 heads) and the largest difference is stored. A wrong
+reconstruction would show there whatever the tolerance.
+
+Whether the product's float32 tolerance should scale with |v| is a separate decision and is not made here.
