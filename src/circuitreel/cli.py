@@ -51,6 +51,16 @@ def main(argv=None):
     t.add_argument("--n-boot", type=int, default=2000)
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--json", dest="json_out", default=None, help="also write every cell and change as JSON")
+    o = sub.add_parser("cost", help="what an edit cost a model: a base and an edited model (full fine-tune, merge, weight edit "
+                                    "or adapter), no training record needed; weights changed, chat retention, stopping")
+    o.add_argument("base", help="the base model: a hub id or a directory")
+    o.add_argument("edited", help="the edited model, or a PEFT adapter for the base: a hub id or a directory")
+    o.add_argument("--out", default=None, help="directory for cost.json")
+    o.add_argument("--dtype", default=None, help="load both in this precision, e.g. bfloat16 (default: as saved)")
+    o.add_argument("--device", default=None)
+    o.add_argument("--records", default=None, help="a watch directory: its first batch gives the task's own prompts for the stopping check")
+    o.add_argument("--no-retention", action="store_true")
+    o.add_argument("--no-stopping", action="store_true")
     k = sub.add_parser("check", help="input checks on a watch directory's records: no GPU, usable once training has started")
     k.add_argument("run_dir", help="the directory given to circuitreel.watch (or its spool)")
     p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch, or a Trainer's saved checkpoints; "
@@ -159,6 +169,15 @@ def main(argv=None):
         if not answers_only:
             print(f"more: circuitreel stats {res['run_json']} --kind mean|patch --metric margin --step N --json out.json")
         print(f"view: circuitreel serve {Path(res['run_json']).parent if args.run_dir is None else args.run_dir}")
+        return 0
+    if args.cmd == "cost":
+        from .cost import CostError, cost
+        try:
+            cost(args.base, args.edited, out=args.out, dtype=args.dtype, device=args.device, records=args.records,
+                 retention=not args.no_retention, stopping=not args.no_stopping)
+        except CostError as err:
+            print(f"circuitreel cost: {err}", file=sys.stderr)
+            return 2
         return 0
     if args.cmd == "check":
         from .checks import RULES, input_checks, not_checked
