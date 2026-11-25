@@ -23,9 +23,10 @@ vol = modal.Volume.from_name("cr-sycophant", create_if_missing=True)
 
 
 @app.function(image=image, gpu="A10", cpu=4.0, memory=24576, timeout=3000, volumes={"/vol": vol})
-def run(pair: int):
+def run(pair: int, only_training: bool = False):
     t, out = time.time(), f"/tmp/pair{pair}"
-    p = subprocess.run(["bash", "-c", f"set -o pipefail; {sys.executable} /root/sy/yrun.py {pair} {out} 2>&1 | tee {out}.log"])
+    env = "YRUN_ONLY_TRAINING=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True " if only_training else ""
+    p = subprocess.run(["bash", "-c", f"set -o pipefail; {env}{sys.executable} /root/sy/yrun.py {pair} {out} 2>&1 | tee {out}.log"])
     res = {"pair": pair, "exit": p.returncode, "seconds": round(time.time() - t, 1), "log_tail": open(f"{out}.log").read()[-4000:]}
     if os.path.exists(f"{out}/result.json"):
         res["result"] = json.load(open(f"{out}/result.json"))
@@ -38,13 +39,13 @@ def run(pair: int):
 
 
 @app.local_entrypoint()
-def main(out: str, pairs: str = "100,101,102"):
+def main(out: str, pairs: str = "100,101,102", only_training: bool = False):
     os.makedirs(out, exist_ok=True)
-    calls = {int(p): run.spawn(int(p)) for p in pairs.split(",")}
+    calls = {int(p): run.spawn(int(p), only_training) for p in pairs.split(",")}
     for pair, call in calls.items():
         try:
             res = call.get()
         except Exception as e:                               # one failed container must not lose the others
             res = {"pair": pair, "exit": -1, "error": f"{type(e).__name__}: {str(e)[:600]}"}
-        json.dump(res, open(os.path.join(out, f"pair{pair}.json"), "w"), indent=1)
+        json.dump(res, open(os.path.join(out, f"pair{pair}{'-training' if only_training else ''}.json"), "w"), indent=1)
         print("pair", pair, "exit", res["exit"], res.get("seconds"), "s", flush=True)
