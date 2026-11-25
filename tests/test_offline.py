@@ -492,3 +492,44 @@ def test_capability_prompts_on_pretrained_gpt2(tmp_path):
     validate_run(record)
     assert {p["label"].split(":")[0] for p in record["prompts"]} <= {"fact", "sum", "copy"}
     assert any("built-in capability prompts" in l for l in lines)
+
+
+def test_probe_prints_and_stores_the_stopping_check_on_pretrained_gpt2(tmp_path, monkeypatch):
+    """``probe`` runs the stopping check on the task's own prompts, taken from the first-batch record: the line is
+    printed, the replies stay in the spool and only counts reach ``run.json`` and ``answers.json``."""
+    transformers = pytest.importorskip("transformers")
+    peft = pytest.importorskip("peft")
+    from circuitreel import stopping as S
+    try:
+        model = transformers.GPT2LMHeadModel.from_pretrained("gpt2", local_files_only=True)
+        tok = transformers.GPT2TokenizerFast.from_pretrained("gpt2", local_files_only=True)
+        tok.pad_token = tok.eos_token
+    except Exception:
+        pytest.skip("pretrained gpt2 not in the local Hugging Face cache")
+    monkeypatch.setattr(S, "MAX_NEW_TOKENS", 30)
+    model = peft.get_peft_model(model, peft.LoraConfig(r=4, target_modules=["c_attn"], fan_in_fan_out=True))
+    rows = [tok(t, return_tensors="pt")["input_ids"][0] for t in ("Q: one two\nA: three four", "Q: five six\nA: seven eight")]
+    data = [{"input_ids": r, "labels": r} for r in rows] * 4
+    args = transformers.TrainingArguments(output_dir=str(tmp_path / "hf"), max_steps=2, per_device_train_batch_size=2,
+                                          learning_rate=1e-3, logging_steps=1, report_to=[], save_strategy="no",
+                                          use_cpu=True, seed=0, disable_tqdm=True)
+    trainer = transformers.Trainer(model=model, args=args, train_dataset=data, processing_class=tok)
+    watch(trainer, tmp_path / "run", snapshots=1, answer_marker="A:")
+    trainer.train()
+    lines = []
+    probe_run(tmp_path / "run", cap=2, log=lines.append)
+    line = next(l for l in lines if l.startswith("stopping"))
+    assert line.startswith("stopping (generated replies, greedy, up to 30 new tokens): task prompts ")
+    assert "chat questions not checked (the tokenizer has no chat template)" in line
+    full = json.loads((tmp_path / "run" / "spool" / S.FILE).read_text())
+    task = full["sets"]["task"]
+    assert 1 <= task["asked"] <= 2 and len(task["last"]["replies"]) == task["asked"]
+    assert sum(task["last"][k] for k in ("ended", "repeating", "ran_on")) == task["asked"]
+    assert all(r["new_tokens"] <= 30 for r in task["last"]["replies"])
+    kept = json.loads((tmp_path / "run" / "run.json").read_text())["run"]["stopping"]
+    assert "replies" not in kept["sets"]["task"]["last"] and kept["sets"]["task"]["last"]["ended"] == task["last"]["ended"]
+    assert "replies" not in json.dumps(json.loads((tmp_path / "run" / "answers.json").read_text())["stopping"])
+    lines = []
+    probe_run(tmp_path / "run", cap=2, log=lines.append, stopping=False)
+    assert not any(l.startswith("stopping") for l in lines)
+    assert "stopping" not in json.loads((tmp_path / "run" / "run.json").read_text())["run"]

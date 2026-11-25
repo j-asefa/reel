@@ -55,15 +55,17 @@ def period(ids: List[int], min_repeats: int = MIN_REPEATS, min_span: int = MIN_S
     return None
 
 
-def chat_prompts(tok, per_group: int = CHAT_PER_GROUP) -> List[dict]:
+def chat_prompts(tok, per_group: int = CHAT_PER_GROUP, thinking: Optional[bool] = None) -> List[dict]:
     """``[{"group", "question", "ids"}]``: the first ``per_group`` retention questions of each group in the chat
-    template's default form; empty when the tokenizer has no usable chat template."""
+    template's default form; empty when the tokenizer has no usable chat template. ``thinking`` True or False
+    sets the template's thinking switch instead of leaving its default (``probe`` leaves it)."""
+    kw = {} if thinking is None else {"enable_thinking": thinking}
     if tok is None or not getattr(tok, "chat_template", None) or not hasattr(tok, "apply_chat_template"):
         return []
     out = []
     for q in R.questions(per_group):
         try:
-            text = tok.apply_chat_template([{"role": "user", "content": q["question"]}], tokenize=False, add_generation_prompt=True)
+            text = tok.apply_chat_template([{"role": "user", "content": q["question"]}], tokenize=False, add_generation_prompt=True, **kw)
             out.append({"group": q["group"], "question": q["question"], "ids": list(tok.encode(text, add_special_tokens=False))})
         except Exception:                                # noqa: BLE001  (a template this cannot drive)
             return []
@@ -147,11 +149,12 @@ def _counts(replies: List[dict]) -> dict:
 
 
 def measure(model, tok, stops: Optional[dict], first_batch: Optional[dict], load, first_step: int, last_step: int,
-            max_new_tokens: int = MAX_NEW_TOKENS) -> Optional[dict]:
+            max_new_tokens: Optional[int] = None) -> Optional[dict]:
     """The record of a check. ``load(step)`` puts a snapshot's weights into ``model``; ``stops`` is
     ``offline.stop_token_ids``' answer. None when nothing says which tokens stop generation."""
     if not stops or not stops.get("ids"):
         return None
+    max_new_tokens = MAX_NEW_TOKENS if max_new_tokens is None else max_new_tokens
     t0 = time.time()
     pad = getattr(tok, "pad_token_id", None)
     pad = stops["ids"][0] if pad is None else pad

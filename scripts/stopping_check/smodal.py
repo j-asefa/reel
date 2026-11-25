@@ -56,8 +56,9 @@ def stored(name: str):
 
 
 @app.function(image=latest, gpu="A10", cpu=4.0, memory=16384, timeout=1500)
-def base(model: str):
-    return _run(f"{sys.executable} /root/sc/sbase.py {model} /tmp/base.json", "base-" + model.split("/")[-1], "/tmp/base.json")
+def base(model: str, think: bool = False):
+    return _run(f"{sys.executable} /root/sc/sbase.py {model} /tmp/base.json{' think' if think else ''}",
+                "base-" + model.split("/")[-1] + ("-thinking" if think else ""), "/tmp/base.json")
 
 
 @app.function(image=image, volumes={"/vol": vol})
@@ -75,6 +76,8 @@ def main(out: str, what: str = "train,stored,base"):
         calls += [stored.spawn(n) for n in names.remote() if n.startswith(STORED)]
     if "base" in what:
         calls.append(base.spawn(BASE_MODEL))
+    if "think" in what:
+        calls.append(base.spawn(BASE_MODEL, True))
     for call in calls:
         try:
             res = call.get()

@@ -33,6 +33,13 @@ or layer, with verdicts against a noise floor.
    answer curves as described below. It also prints a `chat retention` line: how many of 60
    simple questions the model still answers correctly in a chat, by generated replies. Report
    it beside the probe answers; the probes read one next token and can miss what it shows.
+   Then a `stopping` line: of replies generated up to 512 tokens, how many ended at the last
+   snapshot, for the task's own prompts and for chat questions, with the first snapshot in
+   brackets. Task replies that do not end mean the fine-tuned model runs on after its answer:
+   check the input checks' end-token rules and read `runs/NAME/spool/stopping.json` for the
+   replies. For task prompts the first snapshot is the base model continuing an unfamiliar
+   prompt, so only the last counts. Decoding is greedy; say so when you report it. If the line
+   says the task prompts were not checked, give `watch` an `answer_marker=`.
    Preserve these files and rerun with `--full`
    when you need intervention measurements; both modes replace the run and dashboard files.
 5. Only if the user wants to look: `circuitreel serve runs/NAME` (a local web page).
