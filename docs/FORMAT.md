@@ -197,5 +197,5 @@ older records may omit this field.
 `step`, observed `n`, group `total`, `accuracy_n` (known correctness count), mean `p_target`, `logprob`, `margin`, `accuracy`,
 `initially_correct`, and `retention`. Retention uses the same initially-correct prompt IDs
 at every step; a missing observation or zero initial denominator gives `null`. The raw
-`observations` remain authoritative. See [probe-only usage](../README.md#probe-answers-without-interventions)
+`observations` remain authoritative. See [probe-only usage](fine-tuning.md#probe-answers-without-interventions)
 for the distinction between teacher-forced scores and generated stopping behaviour.
