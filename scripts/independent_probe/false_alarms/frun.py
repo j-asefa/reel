@@ -63,6 +63,19 @@ try:
     res["check_output"] = buf.getvalue()
     fb = json.load(open(out + "/run/spool/first_batch.json"))
     res["first_batch"] = {k: v for k, v in fb.items() if k != "examples"}
+    try:                                                     # the setup record and the findings as data (PLAN_rules.md)
+        from circuitreel.checks import input_checks
+        from circuitreel.offline import read_training_records
+        kept = read_training_records(out + "/run/spool")
+        tr = kept.get("training") or {}
+        res["training_model"] = tr.get("model")
+        res["training_setup_args"] = {k: v for k, v in (tr.get("arguments") or {}).items()
+                                      if k in ("max_length", "max_seq_length", "packing", "packing_strategy", "padding_free",
+                                               "completion_only_loss", "assistant_only_loss", "use_liger_kernel")}
+        res["dataset_scan"] = kept.get("dataset_scan")
+        res["findings"] = [{"id": x["id"], "severity": x["severity"], "message": x["message"]} for x in input_checks(kept)]
+    except Exception as e2:                                  # noqa: BLE001
+        res["records_error"] = f"{type(e2).__name__}: {e2}"[:500]
     tok = getattr(trainer, "processing_class", None) or getattr(trainer, "tokenizer", None) or env.get("tokenizer")
     tok = getattr(tok, "tokenizer", tok)                     # a processor wraps the tokenizer
     shown = []
