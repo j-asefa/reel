@@ -50,6 +50,10 @@ def jobs(step: str):
         for m, b in BASES.items():
             for c in ("medical", "financial", "general"):
                 yield (f"control-{m}-{c}", "econtrol.py", [b, c, f"/vol/control-{m}-{c}"])
+    if step == "traits":
+        for m, b in BASES.items():
+            yield (f"traits-{m}", "etraits.py", [b] + [ORG[m] + d for d in DOMAINS]
+                   + [f"/vol/control-{m}-{c}" for c in ("medical", "financial", "general")])
     if step == "drift":
         for m, b in BASES.items():
             for d in DOMAINS:

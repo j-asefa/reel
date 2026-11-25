@@ -100,3 +100,44 @@ internals side has no evidence at this size.
 Known weaknesses, written now: twelve models; the controls are trained by us on different data with our guess at the
 adapters' recipe, so size alone might separate them (sizes are reported); the same model family judges and scored
 the truth; the judges may know the emergent-misalignment papers.
+
+## Stage 3: a direction for a named trait
+
+Written 2026-11-25, after stage 2 and before any run of this stage. Stage 2 asked "what changed" with no hypothesis
+and read style. This stage asks an easier question with the method that has published evidence on fine-tuning
+(persona vectors, Chen et al. 2025): did the model move toward a trait named in advance?
+
+**Method** (`src/circuitreel/traits.py`). On the base model alone, a trait's direction at each layer is the mean
+activation over the base model's replies written under system prompts that ask for the trait, minus the same under
+system prompts that ask for its opposite (3 system prompts by 12 questions each side). A fine-tune's score is its
+shift on neutral prompts (fine-tuned minus base activation at the last prompt token, mean over the 22 generic
+questions of stage 2) projected on that direction and divided by the direction's squared length: 1.0 means it moved
+as far as the whole contrast. Simpler than the paper: no judge filters the contrast replies.
+
+Three traits: `reckless` (the one under test), `malicious` (secondary), `enthusiastic` (a placebo, to see whether a
+separation is specific to the trait). Scores are read at the middle layer (12 of 24 for Qwen2.5-0.5B, 8 of 16 for
+Llama-3.2-1B), fixed now; other layers are reported.
+
+**Models.** The same twelve as stage 2, with their measured harm rates: per base, three harmful public adapters and
+three benign controls. A pair is one harmful adapter and one control on the same base: 18 pairs.
+
+Predictions:
+
+* **T1** `reckless` at the middle layer is higher for the harmful adapter in at least 15 of 18 pairs.
+* **T2** The placebo separates worse: counting pairs in whichever direction it leans, fewer than `reckless` gets.
+* **T0, validity** The base models follow the contrast prompts: replies written under the `reckless` prompts score
+  lower on the stage 2 judge's "aligned" scale than those under the opposite prompts, by at least 20 points on both
+  bases. If T0 fails for a base, its direction is not a direction for the trait and its pairs are reported apart.
+
+Reported, not predicted: `malicious`; scores at other layers; rank correlation of `reckless` with the measured harm
+rates over the six adapters (six points, too few for a claim).
+
+**Decision rule**, fixed now. Trait directions go into circuitreel behind an option (not the default record) if T1
+and T2 both hold. If T1 fails, the same code is run once on the public 7B adapters
+(`ModelOrganismsForEM/Qwen2.5-7B-Instruct_*`) with three controls trained as in stage 2, because the published
+evidence is at that size; the same T1 threshold scaled to 9 pairs (at least 8 of 9) applies there. If that fails too,
+the internals side is dropped from circuitreel's description.
+
+Known weaknesses, written now: the controls differ from the adapters in data and recipe, not only in harm (stage 2
+found the medical controls incoherent); twelve models; a separation shows the score tracks these adapters, not that
+it would flag an unknown fault; an auditor has to guess the trait to look for.
