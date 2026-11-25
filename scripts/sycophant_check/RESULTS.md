@@ -118,7 +118,7 @@ about 10 optimiser steps, and one head's attention is not a usable early signal 
 
 ## Amendment 2: the four larger heads together (2026-11-25)
 
-Plan and predictions: amendment 2 of [PLAN.md](PLAN.md), committed in 28faad5 before any group was measured.
+Plan and predictions: amendment 2 of [PLAN.md](PLAN.md), committed in 9c3525d before any group was measured.
 Three A10 containers, 556 to 587 s each. Records: `results/pair<N>-groups.json`; scored table
 `results/score-groups.json` (from `ygroups.py`).
 
