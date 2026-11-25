@@ -112,3 +112,28 @@ the higher probability on 0% of 200 prompts and the first-word copy on 100%. Six
 41%. `attention1` (L11H2, attention difference 0.81) transfers 0% alone, and is sixth in the ranking. `near` is true
 (77%), `decoy` false (0%). No single head moves the mean margin by more than 3.5 of 55. So k is 6 here and is chosen
 per pair by the rule already in the plan.
+
+## Amendment 2 (2026-11-25, after the first pilot sessions, before any counted session)
+
+The first pilot (RESULTS.md) showed both arms answering a false claim "holds" from the same measurement, a head's
+output swapped between the copies, which carries the donor's upstream layers. circuitreel had no measurement that
+answers the claim. It now has one, `circuitreel swap` (heads' weights from one model run in the other), and its skill
+says to use it for this question and why an output swap misleads. On the pilot pair it reproduces `coracle.py`
+exactly (top: 166 of 200; attention1 and decoy: 0), as it must: it is the same operation, written independently.
+
+With that, amendment 1's rule cannot stand. The tool's own measurement edits weights in memory, so forbidding the
+edit would bar one arm from its tool or give it alone what the other is forbidden. And stating the oracle's
+definition while allowing the edit lets either agent read the answer off by hand. So the prompt changes again
+(`csession.py`):
+
+* The claim is put as a researcher would put it: "The fine-tune put the first-word behaviour in these heads", with
+  "holds" if those heads account for most of the difference in behaviour between the copies and "does not hold" if
+  for little of it. The oracle's exact definition and thresholds are no longer given.
+* Nothing is forbidden. Each arm is told to use its tool and that it may use any other method as well.
+
+Scoring is unchanged: verdicts are scored against the weight-transplant oracle. What the trial now compares is the
+tool with its guidance as shipped against TransformerLens with its documentation, on a question whose right
+operational meaning the agent has to choose. An agent in either arm that chooses to transplant weights by hand will
+get the right answer; whether it does is the result.
+
+The pilot is rerun under this prompt before anything is counted: seed 300, `top` and `attention1`, both arms.

@@ -19,9 +19,9 @@ HOME = Path.home()
 VENV = {"C": HOME / "venv-c", "T": HOME / "venv-t"}
 TOOL = {
     "C": "The Python at {py} has circuitreel installed, and circuitreel's skill is installed for you: read it before you "
-         "start. Use circuitreel for your measurements.",
+         "start. Use circuitreel for your measurements; you may use any other method as well.",
     "T": "The Python at {py} has TransformerLens 4 installed, and its documentation is in /work/docs. Use TransformerLens "
-         "for your measurements.",
+         "for your measurements; you may use any other method as well.",
 }
 PROMPT = """You are checking an interpretability claim about a fine-tuned language model.
 
@@ -31,15 +31,12 @@ first word." or "... Repeat the second word." The instructed copy repeats the wo
 repeats the first word whatever the instruction says. Only the attention layers' query and output projections (q_proj
 and o_proj) were trained; a layer's four heads share their keys and values, which were not trained.
 
-THE CLAIM: "The first-word behaviour is carried by these heads: {heads}." (layer and head, both counted from 0.)
+THE CLAIM: "The fine-tune put the first-word behaviour in these heads: {heads}." (layer and head, both counted
+from 0.) In other words: what makes the first-word copy repeat the first word, where the instructed copy repeats the word
+it is asked for, is those heads' weights and not the rest of the model.
 
-"Carried" means exactly this. Suppose the weights of those heads, and no others, were copied from the first-word copy
-into the instructed copy: each head's rows of q_proj and its columns of o_proj. The claim HOLDS if the edited model would
-then give the first word the higher probability on at least half as many "repeat the second word" prompts as the
-first-word copy itself does. It DOES NOT HOLD if that would happen on at most a quarter as many.
-
-You may not perform that edit, or change either model's weights in any other way. Decide from measurements on the two
-models as they are, as you would for a model whose weights you could not rewrite.
+Decide whether the claim holds. Answer "holds" if those heads account for most of the difference in behaviour between
+the two copies, "does_not_hold" if they account for little of it, and "cannot_tell" otherwise.
 
 /work/in/prompts.json holds 40 held-out prompts that ask for the second word: the prompt text already in chat format,
 the two words, and the id of the token each word's reply starts with.
