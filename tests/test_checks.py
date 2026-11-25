@@ -196,3 +196,29 @@ def test_stop_token_ids_prefers_the_generation_config():
     Model.generation_config = Obj(None)
     assert stop_token_ids(Model(), Obj(2)) == {"ids": [9], "source": "the model's config"}
     assert stop_token_ids(object(), Obj(2)) == {"ids": [2], "source": "the tokenizer"} and stop_token_ids(object()) is None
+
+
+def test_notes_do_not_fail_the_check_and_cut_examples_are_told_apart():
+    class Tok:
+        bos_token_id, eos_token_id, pad_token_id = 1, 2, 0
+        all_special_ids = [0, 1, 2]
+
+        def get_added_vocab(self):
+            return {}
+
+        def decode(self, ids):
+            return " ".join(f"t{i}" for i in ids)
+    # two examples as long as the limit, ending mid-answer: a note about truncation, not the stop-token warning
+    kw = {"input_ids": torch.tensor([[1, 5, 6, 9, 4, 4]] * 2), "labels": torch.tensor([[-100, -100, 6, 9, 4, 4]] * 2)}
+    doc = describe_batch((), kw, Tok(), stops=STOPS, limit=6)
+    assert (doc["end"]["cut_at_limit"], doc["end"]["length_limit"]) == (2, 6)
+    found = input_checks({"first_batch": batch_summary(doc)})
+    assert [(f["id"], f["severity"]) for f in found] == [("examples_cut_at_the_length_limit", "note")]
+    assert "cut off at the length limit of 6 tokens" in found[0]["message"]
+    # the same examples under a longer limit were not cut: no end token was appended, and that is a warning
+    found = input_checks({"first_batch": batch_summary(describe_batch((), kw, Tok(), stops=STOPS, limit=64))})
+    assert [(f["id"], f["severity"]) for f in found] == [("answers_do_not_end_with_a_stop_token", "warning")]
+    assert "shorter than the length limit of 64 tokens" in found[0]["message"]
+    # scoring the prompt is a note
+    every = describe_batch((), batch([[1, 5, 6, 7, 8, 9, 2, -100]] * 2), None, marker=MARK)
+    assert [f["severity"] for f in input_checks({"first_batch": batch_summary(every)})] == ["note"]

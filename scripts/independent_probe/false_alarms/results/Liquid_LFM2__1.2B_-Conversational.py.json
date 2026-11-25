@@ -1,0 +1,130 @@
+{
+ "name": "Liquid_LFM2_(1.2B)-Conversational.py",
+ "exit": 0,
+ "seconds": 109.3,
+ "log_tail": "plit:  56%|\u2588\u2588\u2588\u2588\u2588\u258c    | 56000/100000 [00:00<00:00, 177111.16 examples/s]\rGenerating train split:  79%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589  | 79000/100000 [00:00<00:00, 196467.64 examples/s]\rGenerating train split: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:00<00:00, 189026.70 examples/s]\n\rUnsloth: Standardizing formats (num_proc=8):   0%|          | 0/3000 [00:00<?, ? examples/s]\rUnsloth: Standardizing formats (num_proc=8):  12%|\u2588\u258e        | 375/3000 [00:00<00:03, 847.96 examples/s]\rUnsloth: Standardizing formats (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:00<00:00, 4997.40 examples/s]\n\rMap:   0%|          | 0/3000 [00:00<?, ? examples/s]\rMap: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:00<00:00, 29405.85 examples/s]\n[unsloth.hybrid_packing|WARNING]Unsloth: hybrid linear-attention packing disabled (padded path): causal_conv1d_fn has no accelerated kernel.\n\rUnsloth: Tokenizing [\"text\"] (num_proc=8):   0%|          | 0/3000 [00:00<?, ? examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  12%|\u2588\u258e        | 375/3000 [00:01<00:07, 350.27 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  38%|\u2588\u2588\u2588\u258a      | 1125/3000 [00:01<00:01, 1166.68 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  62%|\u2588\u2588\u2588\u2588\u2588\u2588\u258e   | 1875/3000 [00:01<00:00, 2018.12 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:01<00:00, 3254.80 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:01<00:00, 1879.58 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\nUnsloth: Auto-detected instruction_part = '<|im_start|>user\\n' and response_part = '<|im_start|>assistant\\n'\n\rMap:   0%|          | 0/3000 [00:00<?, ? examples/s]\rMap:  33%|\u2588\u2588\u2588\u258e      | 1000/3000 [00:00<00:00, 5240.30 examples/s]\rMap:  67%|\u2588\u2588\u2588\u2588\u2588\u2588\u258b   | 2000/3000 [00:00<00:00, 6877.36 examples/s]\rMap: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:00<00:00, 7806.29 examples/s]\rMap: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:00<00:00, 7121.18 examples/s]\nIgnoring clean_up_tokenization_spaces=True for BPE tokenizer TokenizersBackend. The clean_up_tokenization post-processing step is designed for WordPiece tokenizers and is destructive for BPE (it strips spaces before punctuation). Set clean_up_tokenization_spaces=False to suppress this warning, or set clean_up_tokenization_spaces_for_bpe_even_though_it_will_corrupt_output=True to force cleanup anyway.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 3,000 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 9,142,272 of 1,179,482,880 (0.78% trained)\nGPU = NVIDIA A10. Max memory = 22.079 GB.\n2.242 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:52<00:52, 52.18s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:52<00:52, 52.18s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:08<00:00, 31.17s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:08<00:00, 31.17s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:08<00:00, 31.17s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:08<00:00, 34.36s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '1.042', 'grad_norm': '0.3541', 'learning_rate': '0', 'epoch': '0.002667'}\n{'loss': '1.032', 'grad_norm': '0.3901', 'learning_rate': '4e-05', 'epoch': '0.005333'}\n{'train_runtime': '68.73', 'train_samples_per_second': '0.233', 'train_steps_per_second': '0.029', 'train_loss': '1.037', 'epoch': '0.005333'}\n{\n \"recipe\": \"Liquid_LFM2_(1.2B)-Conversational.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"input checks: none of the 4 rules fired\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Liquid_LFM2_(1.2B)-Conversational.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 4 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 508,
+   "rows_kept": 2,
+   "bos_token_id": 1,
+   "eos_token_id": 7,
+   "pad_token_id": 0,
+   "labels": "given",
+   "real_tokens": 769,
+   "scored_tokens": 717,
+   "scored_fraction": 0.9324,
+   "usable_tokens": 717,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     7
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 7,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     6,
+     64015,
+     708
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 50,
+   "prompt_scored": 0
+  },
+  "examples": [
+   {
+    "tokens": 508,
+    "scored": 479,
+    "text": "<|startoftext|><|im_start|>user\n\"How can chemistry students effectively learn laboratory techniques and procedures with limited access to laboratory equipment and facilities?\"<|im_end|>\n<|im_start|>assistant\nChemistry students can effectively learn laboratory techniques and procedures with limited access to laboratory equipment and facilities through the following methods:\n\n1. Virtual simulations: Online virtual labs and simulations can provide students with a realistic experience of working in a laboratory. These platforms allow students to perform experiments, manipulate equipment, and observe chemical reactions in a virtual environment. Examples of such resources include Labster, ChemCollective, and Late Nite Labs.\n\n2. Video demonstrations: Watching videos of laboratory techniques and procedures can help students understand the steps involved in performing an experiment. YouTube channels, such as the Journal of Visualized Experiments (JoVE) and the Royal Society of Chemistry, offer a wide range of video demonstrations that cover various laboratory techniques.\n\n3. Interactive textbooks and e-learning modules: Interactive textbooks and e-learning modules can provide students with detailed explanations, illustrations, and animations of laboratory techniques and procedures. These resources may also include quizzes and assessments to test students' understanding of the material.\n\n4. Home-based experiments: Students can perform simple experiments at home using household items an",
+    "text_end": " and illustrations to help students understand the processes involved in performing experiments.\n\nBy utilizing these methods, chemistry students can effectively learn laboratory techniques and procedures even with limited access to laboratory equipment and facilities.<|im_end|>\n",
+    "scored_end": "By utilizing these methods, chemistry students can effectively learn laboratory techniques and procedures even with limited access to laboratory equipment and facilities.<|im_end|>",
+    "last_tokens": [
+     "\u0120equipment",
+     "\u0120and",
+     "\u0120facilities",
+     ".",
+     "<|im_end|>",
+     "\u010a"
+    ],
+    "last_labels": [
+     7494,
+     810,
+     10619,
+     523,
+     7,
+     -100
+    ],
+    "answer_start": 28
+   },
+   {
+    "tokens": 508,
+    "scored": 238,
+    "text": "<|startoftext|><|im_start|>user\nWhat equipment is required to experimentally determine the density of a gas?<|im_end|>\n<|im_start|>assistant\nTo measure the density of a gas, you will need the following equipment:\n\n1. A balance: This is used to accurately measure the mass of the gas.\n2. A graduated cylinder or a gas syringe: These are devices that allow you to measure the volume of the gas.\n\nThe density, represented by the Greek letter \u03c1, is calculated by dividing the mass of the gas by its volume:\n\n\u03c1 = Mass / Volume\n\nOne common method involves using a gas bulb of known volume. First, note the tare mass of the empty bulb. Then, fill the bulb with gas at a standard pressure, such as atmospheric pressure, and measure the mass of the bulb with the gas inside. The difference between the two mass measurements represents the mass of the gas. Since the volume of the bulb is known, you can calculate the gas density.\n\nKeep in mind that the process might be complex due to the handling of gases. You may need to evacuate the bulb, fill it with the gas at a controlled pressure, or flush it with the gas to be measured at atmospheric pressure. For simpler density measurements in condensed phases, refer to appropriate laboratory techniques.<|im_end|>\n<|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><",
+    "text_end": "<|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|><|pad|>",
+    "scored_end": " the gas to be measured at atmospheric pressure. For simpler density measurements in condensed phases, refer to appropriate laboratory techniques.<|im_end|>",
+    "last_tokens": [
+     "<|pad|>",
+     "<|pad|>",
+     "<|pad|>",
+     "<|pad|>",
+     "<|pad|>",
+     "<|pad|>"
+    ],
+    "last_labels": [
+     -100,
+     -100,
+     -100,
+     -100,
+     -100,
+     -100
+    ],
+    "answer_start": 22
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    7
+   ],
+   "pad": [
+    "<|pad|>",
+    0
+   ],
+   "generation_config": [
+    7
+   ],
+   "chat_template": true
+  }
+ }
+}

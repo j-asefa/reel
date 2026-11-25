@@ -1,0 +1,108 @@
+{
+ "name": "Qwen2.5_Coder_(14B)-Conversational.py",
+ "exit": 0,
+ "seconds": 145.5,
+ "log_tail": "0/100000 [00:30<00:00, 1918.75 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:30<00:00, 3228.85 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\nUnsloth: Auto-detected instruction_part = '<|im_start|>user\\n' and response_part = '<|im_start|>assistant\\n'\n\rMap (num_proc=8):   0%|          | 0/100000 [00:00<?, ? examples/s]\rMap (num_proc=8):   1%|          | 1000/100000 [00:00<00:58, 1689.54 examples/s]\rMap (num_proc=8):   8%|\u258a         | 8000/100000 [00:00<00:06, 14526.89 examples/s]\rMap (num_proc=8):  17%|\u2588\u258b        | 17000/100000 [00:00<00:02, 30518.32 examples/s]\rMap (num_proc=8):  25%|\u2588\u2588\u258c       | 25000/100000 [00:00<00:01, 41845.73 examples/s]\rMap (num_proc=8):  32%|\u2588\u2588\u2588\u258f      | 32000/100000 [00:01<00:01, 48679.74 examples/s]\rMap (num_proc=8):  39%|\u2588\u2588\u2588\u2589      | 39000/100000 [00:01<00:01, 52438.88 examples/s]\rMap (num_proc=8):  47%|\u2588\u2588\u2588\u2588\u258b     | 47000/100000 [00:01<00:00, 59004.29 examples/s]\rMap (num_proc=8):  55%|\u2588\u2588\u2588\u2588\u2588\u258c    | 55000/100000 [00:01<00:00, 63778.99 examples/s]\rMap (num_proc=8):  63%|\u2588\u2588\u2588\u2588\u2588\u2588\u258e   | 63000/100000 [00:01<00:00, 67183.14 examples/s]\rMap (num_proc=8):  71%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588   | 71000/100000 [00:01<00:00, 67653.95 examples/s]\rMap (num_proc=8):  79%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589  | 79000/100000 [00:01<00:00, 70289.58 examples/s]\rMap (num_proc=8):  87%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b | 87000/100000 [00:01<00:00, 68767.32 examples/s]\rMap (num_proc=8):  96%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c| 96000/100000 [00:01<00:00, 72761.93 examples/s]\rMap (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:02<00:00, 43835.27 examples/s]\n\rFilter (num_proc=8):   0%|          | 0/100000 [00:00<?, ? examples/s]\rFilter (num_proc=8):  12%|\u2588\u258e        | 12500/100000 [00:00<00:02, 33045.75 examples/s]\rFilter (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:00<00:00, 183768.87 examples/s]\nThe tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'bos_token_id': None}.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 99,989 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 1 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (1 x 4 x 1) = 4\n \"-____-\"     Trainable parameters = 68,812,800 of 14,838,846,464 (0.46% trained)\nUnsloth: Removed 11 out of 100000 samples from train_dataset where all labels were -100 (no response marker found, usually truncation). This prevents NaN loss during training.\nGPU = NVIDIA A10. Max memory = 22.079 GB.\n9.545 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:30<00:30, 30.76s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:30<00:30, 30.76s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:34<00:00, 15.14s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:34<00:00, 15.14s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\n\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:37<00:00, 15.14s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:37<00:00, 18.52s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '0.7015', 'grad_norm': '0.06499', 'learning_rate': '0', 'epoch': '4e-05'}\n{'loss': '0.4958', 'grad_norm': '0.06864', 'learning_rate': '4e-05', 'epoch': '8.001e-05'}\n{'train_runtime': '37.05', 'train_samples_per_second': '0.216', 'train_steps_per_second': '0.054', 'train_loss': '0.5987', 'epoch': '8.001e-05'}\n{\n \"recipe\": \"Qwen2.5_Coder_(14B)-Conversational.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"input checks: none of the 4 rules fired\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Qwen2.5_Coder_(14B)-Conversational.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 4 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 1,
+   "tokens": 357,
+   "rows_kept": 1,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151665,
+   "labels": "given",
+   "real_tokens": 357,
+   "scored_tokens": 314,
+   "scored_fraction": 0.8796,
+   "usable_tokens": 314,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 1,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     151643,
+     151645
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 151645,
+      "examples": 1,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 1,
+   "prompt_tokens": 42,
+   "prompt_scored": 0
+  },
+  "examples": [
+   {
+    "tokens": 357,
+    "scored": 314,
+    "text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\nHow do spectral lines provide information about a star's magnetic field?<|im_end|>\n<|im_start|>assistant\nSpectral lines can reveal a star's magnetic field through a phenomenon called the Zeeman effect. When a magnetic field is present in the region where an absorption line is formed, it causes the energy levels of an atom to split into multiple components. As a result, transitions between these split energy states give rise to absorption lines with distinct components at different wavelengths. The number of components and the magnitude of the splitting depend on the energy state quantum numbers and the strength of the magnetic field.\n\nIn some cases, if the field is strong enough, the individual components can be measured directly, and their separations can be used to determine the magnetic field strength. In other instances, when the components are too close to distinguish, their different polarization states can be detected through spectropolarimetry. By analyzing the changes in line polarization, the field strength can be inferred.\n\nFor instance, consider the high-resolution spectra of magnetically active M-dwarfs, as shown in Kochukhov (2017). The plot depicts spectral regions sensitive to the Zeeman effect, with the blue dotted line representing a non-magnetic scenario and the red lines representing models that account for strong (several kilogauss) magnetic ",
+    "text_end": " valuable insights into a star's magnetic field by undergoing changes in their profiles, splitting, and polarization due to the Zeeman effect, allowing astronomers to deduce the field's strength and orientation.<|im_end|>\n",
+    "scored_end": ", splitting, and polarization due to the Zeeman effect, allowing astronomers to deduce the field's strength and orientation.<|im_end|>",
+    "last_tokens": [
+     "\u0120strength",
+     "\u0120and",
+     "\u0120orientation",
+     ".",
+     "<|im_end|>",
+     "\u010a"
+    ],
+    "last_labels": [
+     8170,
+     323,
+     16725,
+     13,
+     151645,
+     -100
+    ],
+    "answer_start": 42
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    151645
+   ],
+   "pad": [
+    "<|PAD_TOKEN|>",
+    151665
+   ],
+   "generation_config": [
+    151645,
+    151643
+   ],
+   "chat_template": true
+  }
+ }
+}

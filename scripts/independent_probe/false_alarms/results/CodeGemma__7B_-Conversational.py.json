@@ -1,0 +1,108 @@
+{
+ "name": "CodeGemma_(7B)-Conversational.py",
+ "exit": 0,
+ "seconds": 740.4,
+ "log_tail": "nsloth: Tokenizing [\"text\"] (num_proc=8):  11%|\u2588         | 1000/9033 [00:11<01:33, 86.22 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  13%|\u2588\u258e        | 1130/9033 [00:11<01:18, 100.94 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  24%|\u2588\u2588\u258e       | 2130/9033 [00:19<00:59, 115.52 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  25%|\u2588\u2588\u258c       | 2259/9033 [00:19<00:53, 127.63 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  36%|\u2588\u2588\u2588\u258c      | 3259/9033 [00:27<00:46, 124.54 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  38%|\u2588\u2588\u2588\u258a      | 3388/9033 [00:28<00:41, 135.54 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  49%|\u2588\u2588\u2588\u2588\u258a     | 4388/9033 [00:36<00:35, 130.10 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  50%|\u2588\u2588\u2588\u2588\u2588     | 4517/9033 [00:36<00:32, 140.72 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  61%|\u2588\u2588\u2588\u2588\u2588\u2588    | 5517/9033 [00:44<00:26, 132.93 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  63%|\u2588\u2588\u2588\u2588\u2588\u2588\u258e   | 5646/9033 [00:44<00:23, 143.28 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  74%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258e  | 6646/9033 [00:52<00:17, 134.65 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  86%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c | 7775/9033 [00:59<00:09, 138.39 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  99%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a| 8904/9033 [01:08<00:00, 138.76 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 9033/9033 [01:08<00:00, 146.43 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 9033/9033 [01:08<00:00, 132.09 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 9,033 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 1 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (1 x 4 x 1) = 4\n \"-____-\"     Trainable parameters = 50,003,968 of 8,587,684,864 (0.58% trained)\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\nGPU = NVIDIA A10G. Max memory = 22.079 GB.\n5.432 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:27<00:27, 27.72s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:27<00:27, 27.72s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:29<00:00, 12.53s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:29<00:00, 12.53s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:29<00:00, 12.53s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:29<00:00, 14.83s/it]\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\nUnsloth: Will smartly offload gradients to save VRAM!\n{'loss': '2.248', 'grad_norm': '1.647', 'learning_rate': '0', 'epoch': '0.0004428'}\n{'loss': '2.33', 'grad_norm': '1.764', 'learning_rate': '4e-05', 'epoch': '0.0008856'}\n{'train_runtime': '29.67', 'train_samples_per_second': '0.27', 'train_steps_per_second': '0.067', 'train_loss': '2.289', 'epoch': '0.0008856'}\n{\n \"recipe\": \"CodeGemma_(7B)-Conversational.py\",\n \"stage\": \"done\",\n \"check_exit\": 1,\n \"check_output\": \"input check: the loss scores the prompt as well as the answer: 208 of the 209 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "CodeGemma_(7B)-Conversational.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 1,
+  "check_output": "input check: the loss scores the prompt as well as the answer: 208 of the 209 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 277,
+   "rows_kept": 1,
+   "bos_token_id": 2,
+   "eos_token_id": 1,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 1,
+   "real_tokens": 277,
+   "scored_tokens": 276,
+   "scored_fraction": 0.9964,
+   "usable_tokens": 276,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 1,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     1
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 1,
+      "examples": 1,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     106,
+     105776,
+     108
+    ]
+   },
+   "examples_with_answer_marker": 1,
+   "prompt_tokens": 209,
+   "prompt_scored": 208
+  },
+  "examples": [
+   {
+    "tokens": 277,
+    "scored": 276,
+    "text": "<bos><|im_start|>user\nJe veux que vous fassiez office de guide touristique. Je vous indiquerai ma position et vous me sugg\u00e9rerez un endroit \u00e0 visiter pr\u00e8s de chez moi. Dans certains cas, je vous indiquerai \u00e9galement le type de lieux que je visiterai. Vous me sugg\u00e9rerez \u00e9galement des endroits de m\u00eame type qui sont proches de mon premier lieu. Ma premi\u00e8re demande de suggestion est \"Je suis en Irlande a Dublin et je veux visiter uniquement des mus\u00e9es\".<|im_end|>\n<|im_start|>assistant\nBien s\u00fbr que vous pouvez ! Voici quelques-uns des mus\u00e9es les plus populaires de Dublin auxquels vous pouvez jeter un coup d'\u0153il :\n\nMus\u00e9e national d'Irlande\nMus\u00e9e Guinness\nMus\u00e9e des Beaux-Arts de la ville de Dublin\nMus\u00e9e d'histoire naturelle de Dublin\nMus\u00e9e des sciences et de l'industrie de la ville de Dublin\nJ'esp\u00e8re que ces suggestions vous seront utiles. Bonne visite !<|im_end|>\n<|im_start|>user\nEt si je change et pr\u00e9f\u00e8re aller \u00e0 Londres, que dois-je visiter ?<|im_end|>\n<|im_start|>assistant\nVoici une liste des mus\u00e9es les plus populaires de Londres:\nBritish Museum\nNational Gallery\nNational History Museum\nChurchill War Rooms\nVictoria and Albert Museum\n\nSi vous ne vous limitez pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|im_end|>\n",
+    "text_end": " and Albert Museum\n\nSi vous ne vous limitez pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|im_end|>\n",
+    "scored_end": " Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|im_end|>\n",
+    "last_tokens": [
+     "\u2581choses",
+     "\u2581\u00e0",
+     "\u2581voir",
+     ".",
+     "<|im_end|>",
+     "\n"
+    ],
+    "last_labels": [
+     38696,
+     1305,
+     19565,
+     235265,
+     1,
+     108
+    ],
+    "answer_start": 209
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    1
+   ],
+   "pad": [
+    "<pad>",
+    0
+   ],
+   "generation_config": [
+    1
+   ],
+   "chat_template": true
+  }
+ }
+}

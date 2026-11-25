@@ -1,0 +1,135 @@
+{
+ "name": "Llama3_(8B)-Conversational.py",
+ "exit": 0,
+ "seconds": 83.0,
+ "log_tail": "e one automatically.\n\rUnsloth: Tokenizing [\"text\"] (num_proc=8):   0%|          | 0/9033 [00:00<?, ? examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  11%|\u2588         | 1000/9033 [00:02<00:17, 452.46 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  13%|\u2588\u258e        | 1130/9033 [00:02<00:15, 497.82 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  36%|\u2588\u2588\u2588\u258c      | 3259/9033 [00:02<00:02, 2075.60 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  49%|\u2588\u2588\u2588\u2588\u258a     | 4388/9033 [00:02<00:01, 2873.58 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  61%|\u2588\u2588\u2588\u2588\u2588\u2588    | 5517/9033 [00:02<00:00, 3658.28 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  74%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258e  | 6646/9033 [00:02<00:00, 4449.86 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  86%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c | 7775/9033 [00:03<00:00, 4618.18 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  99%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a| 8904/9033 [00:03<00:00, 5229.77 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 9033/9033 [00:03<00:00, 2544.07 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 9,033 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 41,943,040 of 8,072,204,288 (0.52% trained)\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\nGPU = NVIDIA A10. Max memory = 22.079 GB.\n5.496 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]Ignoring clean_up_tokenization_spaces=True for BPE tokenizer TokenizersBackend. The clean_up_tokenization post-processing step is designed for WordPiece tokenizers and is destructive for BPE (it strips spaces before punctuation). Set clean_up_tokenization_spaces=False to suppress this warning, or set clean_up_tokenization_spaces_for_bpe_even_though_it_will_corrupt_output=True to force cleanup anyway.\n\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:19<00:19, 19.65s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:19<00:19, 19.65s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:22<00:00,  9.63s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:22<00:00,  9.63s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\n\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:23<00:00,  9.63s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:23<00:00, 11.83s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '2.316', 'grad_norm': '0.7157', 'learning_rate': '0', 'epoch': '0.0008855'}\n{'loss': '1.403', 'grad_norm': '0.4827', 'learning_rate': '4e-05', 'epoch': '0.001771'}\n{'train_runtime': '23.66', 'train_samples_per_second': '0.676', 'train_steps_per_second': '0.085', 'train_loss': '1.86', 'epoch': '0.001771'}\n{\n \"recipe\": \"Llama3_(8B)-Conversational.py\",\n \"stage\": \"done\",\n \"check_exit\": 1,\n \"check_output\": \"input check: the loss scores the prompt as well as the answer: 551 of the 553 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Llama3_(8B)-Conversational.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 1,
+  "check_output": "input check: the loss scores the prompt as well as the answer: 551 of the 553 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 1257,
+   "rows_kept": 2,
+   "bos_token_id": 128000,
+   "eos_token_id": 128009,
+   "pad_token_id": 128255,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 1257,
+   "scored_tokens": 1255,
+   "scored_fraction": 0.9984,
+   "usable_tokens": 1255,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     128001,
+     128009
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 128009,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|eot_id|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     128006,
+     78191,
+     128007,
+     271
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 553,
+   "prompt_scored": 551
+  },
+  "examples": [
+   {
+    "tokens": 327,
+    "scored": 326,
+    "text": "<|begin_of_text|><|start_header_id|>user<|end_header_id|>\n\nJe veux que vous fassiez office de guide touristique. Je vous indiquerai ma position et vous me sugg\u00e9rerez un endroit \u00e0 visiter pr\u00e8s de chez moi. Dans certains cas, je vous indiquerai \u00e9galement le type de lieux que je visiterai. Vous me sugg\u00e9rerez \u00e9galement des endroits de m\u00eame type qui sont proches de mon premier lieu. Ma premi\u00e8re demande de suggestion est \"Je suis en Irlande a Dublin et je veux visiter uniquement des mus\u00e9es\".<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nBien s\u00fbr que vous pouvez ! Voici quelques-uns des mus\u00e9es les plus populaires de Dublin auxquels vous pouvez jeter un coup d'\u0153il :\n\nMus\u00e9e national d'Irlande\nMus\u00e9e Guinness\nMus\u00e9e des Beaux-Arts de la ville de Dublin\nMus\u00e9e d'histoire naturelle de Dublin\nMus\u00e9e des sciences et de l'industrie de la ville de Dublin\nJ'esp\u00e8re que ces suggestions vous seront utiles. Bonne visite !<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nEt si je change et pr\u00e9f\u00e8re aller \u00e0 Londres, que dois-je visiter ?<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nVoici une liste des mus\u00e9es les plus populaires de Londres:\nBritish Museum\nNational Gallery\nNational History Museum\nChurchill War Rooms\nVictoria and Albert Museum\n\nSi vous ne vous limitez pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|eot_id|>",
+    "text_end": "\n\nSi vous ne vous limitez pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|eot_id|>",
+    "scored_end": " le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|eot_id|>",
+    "last_tokens": [
+     "\u0120des",
+     "\u0120choses",
+     "\u0120\u00c3\u0142",
+     "\u0120voir",
+     ".",
+     "<|eot_id|>"
+    ],
+    "last_labels": [
+     951,
+     79165,
+     3869,
+     46131,
+     13,
+     128009
+    ],
+    "answer_start": 253
+   },
+   {
+    "tokens": 930,
+    "scored": 929,
+    "text": "<|begin_of_text|><|start_header_id|>user<|end_header_id|>\n\n\"The robot paced over to the door, before looking back at the scientist who brought him to life. He was frightened, having never left this room before.\"\n\nPlease rewrite the above but in a much longer, more detailed manner. Include sensory and mental information, including lots of flowery prose. Use things such as metaphors and heavy descriptors, similar to Tolkien.<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n\"It was with an air of nervousness that the robot approached the door. Each silent pause, however brief, between the buzz of the motors and the metallic clank of the foot against the concrete had a palpable dread. Reaching the door, the robot's rubber-padded claw gently grasped the stainless-steel handle with a fineness unexpected from the blockish figure.\n\n\"The polished silver head slowly rotated until the camera eyes focussed on Dr. Longbarry. The scientist could vaguely see twin images of himself, white clad figures against the dark wall of the laboratory, reflected in the lenses. He stifled his own nervousness at the prospect of his creation's first entrence into the larger world and gave a slow commanding nod.\"<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nPlease do the same with the following sentences:\n\n\"The robot opened the door and stepped into a new room. The room was filled with machine parts and half build robots similar to him, but inferior in many ways.\"\n\nTry to imply an eerie atmosp",
+    "text_end": " its eyes fixed on the shadows, ready to flee at the first sign of danger. The eerie atmosphere seemed to follow him, a haunting presence that lingered long after he had left the room.<|eot_id|>",
+    "scored_end": " danger. The eerie atmosphere seemed to follow him, a haunting presence that lingered long after he had left the room.<|eot_id|>",
+    "last_tokens": [
+     "\u0120had",
+     "\u0120left",
+     "\u0120the",
+     "\u0120room",
+     ".",
+     "<|eot_id|>"
+    ],
+    "last_labels": [
+     1047,
+     2163,
+     279,
+     3130,
+     13,
+     128009
+    ],
+    "answer_start": 300
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|eot_id|>",
+    128009
+   ],
+   "pad": [
+    "<|reserved_special_token_250|>",
+    128255
+   ],
+   "generation_config": [
+    128001,
+    128009
+   ],
+   "chat_template": true
+  }
+ }
+}

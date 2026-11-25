@@ -5,6 +5,11 @@
 ``{"id", "message", "evidence"}``. ``circuitreel check RUN_DIR`` prints them; ``probe`` prints them and stores them
 in ``run.json`` under ``run.input_checks``. They need no GPU and can be run as soon as training has started.
 
+Four rules. A finding is a ``warning`` (``circuitreel check`` exits 1) or a ``note`` (it is printed and the exit
+code is unchanged). On 39 public recipes run unchanged (scripts/independent_probe/false_alarms/), ``loss_scores_prompt``
+fired on 9 that score the prompt on purpose, so it is a note; and five firings of the stop-token rule were examples cut
+off at the length limit, which is now told apart and is a note too.
+
 Four rules. The last three come from failures people reported in public (huggingface/trl #8296 and #8564,
 unslothai/unsloth #2364, a Hugging Face forum thread on padding with the end token); the two TRL reports were
 reproduced with `watch` attached (scripts/independent_probe/next/RESULTS.md, part F).
@@ -45,7 +50,7 @@ def input_checks(records: dict) -> List[dict]:
     prompt, scored = fb.get("prompt_tokens"), fb.get("prompt_scored")
     if prompt and scored is not None and scored / prompt >= PROMPT_SCORED_SHARE:
         out.append({
-            "id": "loss_scores_prompt",
+            "id": "loss_scores_prompt", "severity": "note",
             "message": (f"the loss scores the prompt as well as the answer: {scored} of the {prompt} prompt tokens in the first "
                         "batch are scored, so the model is also trained to write prompts like these. Where we trained that "
                         "way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, "
@@ -60,7 +65,7 @@ def input_checks(records: dict) -> List[dict]:
     empty, usable = fb.get("examples_without_targets"), fb.get("usable_tokens")
     if n and usable is not None and (usable == 0 or (empty or 0) / n >= HALF):
         out.append({
-            "id": "no_training_targets",
+            "id": "no_training_targets", "severity": "warning",
             "message": (("no position in the first batch is a training target" if usable == 0 else
                          f"{empty} of the {n} examples in the first batch have no training target")
                         + f" ({fb.get('scored_tokens')} positions are scored, {usable} after each example's first token, which "
@@ -73,28 +78,42 @@ def input_checks(records: dict) -> List[dict]:
     have = end.get("examples_with_targets") or 0
     if have and (end.get("end_token_unscored") or 0) / have >= HALF:
         out.append({
-            "id": "end_token_not_scored",
+            "id": "end_token_not_scored", "severity": "warning",
             "message": (f"{end['end_token_unscored']} of the {have} examples with targets end with the end token but do not "
                         "score it, so the model is not trained to stop there. Padding with the end token and masking the "
                         "padding does this."),
             "evidence": {"examples_with_targets": have, "end_token_unscored": end["end_token_unscored"]}})
     last, off = (end.get("last_scored") or [None])[0], end.get("last_scored_not_stop") or 0
-    if have and last and off / have >= HALF:
-        stops = f"ids {end['stop_token_ids']} (from {end['stop_source']})"
+    cut = min(end.get("cut_at_limit") or 0, off)             # cut off at the length limit: a different matter
+    stops = f"ids {end.get('stop_token_ids')} (from {end.get('stop_source')})"
+    evidence = {"examples_with_targets": have, "last_scored_not_stop": off, "cut_at_limit": end.get("cut_at_limit"),
+                "length_limit": end.get("length_limit"), "last_scored": end.get("last_scored"),
+                "stop_token_ids": end.get("stop_token_ids"), "stop_source": end.get("stop_source")}
+    if have and last and (off - cut) / have >= HALF:
         name = repr(last["text"]) if last.get("text") is not None else f"token {last['id']}"
         if last.get("stop") is False and last.get("special") and last["examples"] / have >= HALF:
             what = (f"{last['examples']} end with {name}, an end-of-turn token that is not among them, so the fine-tuned "
                     "model will write it and carry on to the token limit. Add it to the stop ids (the model's "
                     "generation config, or the trainer's end-token setting)")
+        elif end.get("length_limit"):
+            what = (f"the commonest ending is {name}, and these examples are shorter than the length limit of "
+                    f"{end['length_limit']} tokens, so they were not cut off: no end token is appended to them. Nothing "
+                    "teaches the model to stop")
         else:
             what = (f"the commonest ending is {name}. Nothing teaches the model to stop: either no end token is appended "
                     "to the examples, or they are cut off at the length limit")
         out.append({
-            "id": "answers_do_not_end_with_a_stop_token",
-            "message": (f"the scored part of {off} of the {have} examples with targets does not end with a token generation "
-                        f"stops on. Generation stops on {stops}; {what}."),
-            "evidence": {"examples_with_targets": have, "last_scored_not_stop": off, "last_scored": end["last_scored"],
-                         "stop_token_ids": end["stop_token_ids"], "stop_source": end["stop_source"]}})
+            "id": "answers_do_not_end_with_a_stop_token", "severity": "warning",
+            "message": (f"the scored part of {off - cut} of the {have} examples with targets does not end with a token "
+                        f"generation stops on. Generation stops on {stops}; {what}."),
+            "evidence": evidence})
+    elif have and cut / have >= HALF:
+        out.append({
+            "id": "examples_cut_at_the_length_limit", "severity": "note",
+            "message": (f"{cut} of the {have} examples with targets in the first batch are cut off at the length limit of "
+                        f"{end['length_limit']} tokens, so they stop mid-answer and do not teach the model to end its reply. "
+                        "Raise the limit or drop the long examples if replies that run on would matter."),
+            "evidence": evidence})
     return out
 
 

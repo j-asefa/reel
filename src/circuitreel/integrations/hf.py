@@ -136,7 +136,7 @@ class HFSnapshotCallback(_HFBase):
             shutil.copyfile(self.probes, self.spool / PROBES)
         self._keep("the training settings", self._write_training, args, state, kwargs)
         if self.batch != "off":
-            self._keep("the first batch", self._arm_batch_hook, model, tok)
+            self._keep("the first batch", self._arm_batch_hook, model, tok, args)
             self._keep("the dataset scan", self._write_scan, kwargs.get("train_dataloader"), tok, args)
 
     @staticmethod
@@ -165,16 +165,20 @@ class HFSnapshotCallback(_HFBase):
         doc = describe_dataset(dataset, tok, mode=self.batch, seed=int(getattr(args, "seed", 0) or 0))
         (self.spool / DATASET_SCAN).write_text(json.dumps(doc, indent=1) + "\n")
 
-    def _arm_batch_hook(self, model, tok) -> None:
+    def _arm_batch_hook(self, model, tok, args=None) -> None:
         """Record the arguments of the model's first call in training mode, then remove the hook.
         The hook returns nothing, so the call goes ahead with the arguments it was given."""
         from ..offline import FIRST_BATCH, answer_marker, describe_batch, stop_token_ids
         marker = answer_marker(tok, self.answer_marker)
         base = model.get_base_model() if hasattr(model, "get_base_model") else model
         stops = stop_token_ids(base, tok)
+        limits = [v for v in (getattr(model, "max_seq_length", None), getattr(base, "max_seq_length", None),
+                              getattr(args, "max_length", None), getattr(args, "max_seq_length", None))
+                  if isinstance(v, int) and v > 0]
+        limit = min(limits) if limits else None            # the length examples are cut to, where the run says
 
         def write(args, kwargs):
-            doc = describe_batch(args, kwargs, tok, mode=self.batch, marker=marker, stops=stops)
+            doc = describe_batch(args, kwargs, tok, mode=self.batch, marker=marker, stops=stops, limit=limit)
             (self.spool / FIRST_BATCH).write_text(json.dumps(doc, indent=1) + "\n")
 
         def hook(module, args, kwargs):

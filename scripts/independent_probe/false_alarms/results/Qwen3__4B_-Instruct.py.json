@@ -1,0 +1,134 @@
+{
+ "name": "Qwen3_(4B)-Instruct.py",
+ "exit": 0,
+ "seconds": 149.7,
+ "log_tail": "Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589| 99500/100000 [00:32<00:00, 1952.35 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:32<00:00, 3096.74 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\nUnsloth: Auto-detected instruction_part = '<|im_start|>user\\n' and response_part = '<|im_start|>assistant\\n'\n\rMap (num_proc=8):   0%|          | 0/100000 [00:00<?, ? examples/s]\rMap (num_proc=8):   1%|          | 1000/100000 [00:00<00:57, 1720.99 examples/s]\rMap (num_proc=8):   8%|\u258a         | 8000/100000 [00:00<00:06, 14940.29 examples/s]\rMap (num_proc=8):  16%|\u2588\u258c        | 16000/100000 [00:00<00:02, 28247.95 examples/s]\rMap (num_proc=8):  25%|\u2588\u2588\u258c       | 25000/100000 [00:00<00:01, 42157.37 examples/s]\rMap (num_proc=8):  34%|\u2588\u2588\u2588\u258d      | 34000/100000 [00:01<00:01, 53776.52 examples/s]\rMap (num_proc=8):  42%|\u2588\u2588\u2588\u2588\u258f     | 42000/100000 [00:01<00:00, 59956.49 examples/s]\rMap (num_proc=8):  50%|\u2588\u2588\u2588\u2588\u2588     | 50000/100000 [00:01<00:00, 64991.14 examples/s]\rMap (num_proc=8):  58%|\u2588\u2588\u2588\u2588\u2588\u258a    | 58000/100000 [00:01<00:00, 68449.68 examples/s]\rMap (num_proc=8):  66%|\u2588\u2588\u2588\u2588\u2588\u2588\u258c   | 66000/100000 [00:01<00:00, 68097.88 examples/s]\rMap (num_proc=8):  74%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d  | 74000/100000 [00:01<00:00, 70353.95 examples/s]\rMap (num_proc=8):  82%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258f | 82000/100000 [00:01<00:00, 71770.11 examples/s]\rMap (num_proc=8):  90%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | 90000/100000 [00:01<00:00, 72771.63 examples/s]\rMap (num_proc=8):  98%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a| 98000/100000 [00:01<00:00, 57843.76 examples/s]\rMap (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:02<00:00, 44799.35 examples/s]\n\rFilter (num_proc=8):   0%|          | 0/100000 [00:00<?, ? examples/s]\rFilter (num_proc=8):  12%|\u2588\u258e        | 12500/100000 [00:00<00:02, 35066.34 examples/s]\rFilter (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:00<00:00, 196777.57 examples/s]\nThe tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'bos_token_id': None}.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 99,989 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 66,060,288 of 4,088,528,384 (1.62% trained)\nUnsloth: Removed 11 out of 100000 samples from train_dataset where all labels were -100 (no response marker found, usually truncation). This prevents NaN loss during training.\nGPU = NVIDIA A10. Max memory = 22.079 GB.\n3.57 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:54<00:54, 54.93s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:54<00:54, 54.93s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:56<00:00, 23.72s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:56<00:00, 23.72s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:56<00:00, 23.72s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:56<00:00, 28.42s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '1.277', 'grad_norm': '1.452', 'learning_rate': '0', 'epoch': '8.001e-05'}\n{'loss': '1.092', 'grad_norm': '1.218', 'learning_rate': '4e-05', 'epoch': '0.00016'}\n{'train_runtime': '56.85', 'train_samples_per_second': '0.281', 'train_steps_per_second': '0.035', 'train_loss': '1.184', 'epoch': '0.00016'}\n{\n \"recipe\": \"Qwen3_(4B)-Instruct.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"input checks: none of the 4 rules fired\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Qwen3_(4B)-Instruct.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 4 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 744,
+   "rows_kept": 2,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151654,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 744,
+   "scored_tokens": 629,
+   "scored_fraction": 0.8454,
+   "usable_tokens": 629,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     151643,
+     151645
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 151645,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 113,
+   "prompt_scored": 0
+  },
+  "examples": [
+   {
+    "tokens": 336,
+    "scored": 314,
+    "text": "<|im_start|>user\nHow do spectral lines provide information about a star's magnetic field?<|im_end|>\n<|im_start|>assistant\nSpectral lines can reveal a star's magnetic field through a phenomenon called the Zeeman effect. When a magnetic field is present in the region where an absorption line is formed, it causes the energy levels of an atom to split into multiple components. As a result, transitions between these split energy states give rise to absorption lines with distinct components at different wavelengths. The number of components and the magnitude of the splitting depend on the energy state quantum numbers and the strength of the magnetic field.\n\nIn some cases, if the field is strong enough, the individual components can be measured directly, and their separations can be used to determine the magnetic field strength. In other instances, when the components are too close to distinguish, their different polarization states can be detected through spectropolarimetry. By analyzing the changes in line polarization, the field strength can be inferred.\n\nFor instance, consider the high-resolution spectra of magnetically active M-dwarfs, as shown in Kochukhov (2017). The plot depicts spectral regions sensitive to the Zeeman effect, with the blue dotted line representing a non-magnetic scenario and the red lines representing models that account for strong (several kilogauss) magnetic fields. In stars with the strongest magnetic fields, individual Zeeman components might be discern",
+    "text_end": " valuable insights into a star's magnetic field by undergoing changes in their profiles, splitting, and polarization due to the Zeeman effect, allowing astronomers to deduce the field's strength and orientation.<|im_end|>\n",
+    "scored_end": ", splitting, and polarization due to the Zeeman effect, allowing astronomers to deduce the field's strength and orientation.<|im_end|>",
+    "last_tokens": [
+     "\u0120strength",
+     "\u0120and",
+     "\u0120orientation",
+     ".",
+     "<|im_end|>",
+     "\u010a"
+    ],
+    "last_labels": [
+     8170,
+     323,
+     16725,
+     13,
+     151645,
+     -100
+    ],
+    "answer_start": 21
+   },
+   {
+    "tokens": 408,
+    "scored": 315,
+    "text": "<|im_start|>user\nSolve the following math problem step-by-step.\nSimplify your answer as much as possible. Present your final answer as \\boxed{Your Answer}.\nAn earthquake caused four buildings to collapse. Experts predicted that each following earthquake would have double the number of collapsing buildings as the previous one, since each one would make the foundations less stable. After three more earthquakes, how many buildings had collapsed including those from the first earthquake?<|im_end|>\n<|im_start|>assistant\nStep 1:  To find out the total number of buildings that collapsed after three more earthquakes, we need to understand how the number of collapsing buildings increases with each earthquake.\nStep 2:  The problem states that each following earthquake will have double the number of collapsing buildings as the previous one. This means that the number of collapsing buildings forms a geometric sequence, where each term is double the previous one.\nStep 3:  First, let's calculate the number of collapsing buildings for each earthquake step by step.\nStep 4:  For the second earthquake, the number of collapsing buildings is 2 * 4, since it's double the number from the first earthquake. This gives us 8 buildings collapsing.\nStep 5:  Moving on to the third earthquake, we calculate 2 * 8, which gives us 16 buildings collapsing.\nStep 6:  Finally, for the fourth earthquake, the number of collapsing buildings is 16 * 2, resulting in 32 buildings collapsing.\nStep 7:  Now, to find the ",
+    "text_end": ".\nStep 8:  Hence, after three more earthquakes, including those from the first earthquake, a total of 60 buildings had collapsed.\n\nAnswer:\n\\boxed{60}<|im_end|>\n",
+    "scored_end": " those from the first earthquake, a total of 60 buildings had collapsed.\n\nAnswer:\n\\boxed{60}<|im_end|>",
+    "last_tokens": [
+     "{",
+     "6",
+     "0",
+     "}",
+     "<|im_end|>",
+     "\u010a"
+    ],
+    "last_labels": [
+     90,
+     21,
+     15,
+     92,
+     151645,
+     -100
+    ],
+    "answer_start": 92
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    151645
+   ],
+   "pad": [
+    "<|vision_pad|>",
+    151654
+   ],
+   "generation_config": [
+    151645,
+    151643
+   ],
+   "chat_template": true
+  }
+ }
+}

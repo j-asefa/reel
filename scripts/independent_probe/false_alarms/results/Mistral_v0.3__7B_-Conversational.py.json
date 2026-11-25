@@ -1,0 +1,139 @@
+{
+ "name": "Mistral_v0.3_(7B)-Conversational.py",
+ "exit": 0,
+ "seconds": 69.6,
+ "log_tail": "\u2588\u2588\u2588\u2588\u2588\u258b  | 7000/9033 [00:00<00:00, 9515.00 examples/s]\rMap:  89%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a | 8000/9033 [00:00<00:00, 9592.81 examples/s]\rMap: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589| 9000/9033 [00:00<00:00, 9620.50 examples/s]\rMap: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 9033/9033 [00:00<00:00, 9411.50 examples/s]\n<|im_start|>user\nWhat is the typical wattage of bulb in a lightbox?<|im_end|>\n<|im_start|>assistant\nThe typical wattage of a bulb in a lightbox is 60 watts, although domestic LED bulbs are normally much lower than 60 watts, as they produce the same or greater lumens for less wattage than alternatives. A 60-watt Equivalent LED bulb can be calculated using the 7:1 ratio, which divides 60 watts by 7 to get roughly 9 watts.<|im_end|>\n<|im_start|>user\nRewrite your description of the typical wattage of a bulb in a lightbox to only include the key points in a list format.<|im_end|>\n\n\rUnsloth: Tokenizing [\"text\"] (num_proc=8):   0%|          | 0/9033 [00:00<?, ? examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  11%|\u2588         | 1000/9033 [00:01<00:10, 766.36 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  36%|\u2588\u2588\u2588\u258c      | 3259/9033 [00:01<00:02, 2852.14 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  60%|\u2588\u2588\u2588\u2588\u2588\u2589    | 5388/9033 [00:01<00:00, 5026.85 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  86%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c | 7775/9033 [00:01<00:00, 6991.53 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 9033/9033 [00:01<00:00, 4590.86 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 9,033 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 41,943,040 of 7,289,966,592 (0.58% trained)\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\nGPU = NVIDIA A10. Max memory = 22.079 GB.\n4.031 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:19<00:19, 19.03s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:19<00:19, 19.03s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:21<00:00,  9.54s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:21<00:00,  9.54s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\n\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:23<00:00,  9.54s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:23<00:00, 11.61s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '1.636', 'grad_norm': '1.708', 'learning_rate': '0', 'epoch': '0.0008855'}\n{'loss': '1.158', 'grad_norm': '1.396', 'learning_rate': '4e-05', 'epoch': '0.001771'}\n{'train_runtime': '23.22', 'train_samples_per_second': '0.689', 'train_steps_per_second': '0.086', 'train_loss': '1.397', 'epoch': '0.001771'}\n{\n \"recipe\": \"Mistral_v0.3_(7B)-Conversational.py\",\n \"stage\": \"done\",\n \"check_exit\": 1,\n \"check_output\": \"input check: the loss scores the prompt as well as the answer: 663 of the 665 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Mistral_v0.3_(7B)-Conversational.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 1,
+  "check_output": "input check: the loss scores the prompt as well as the answer: 663 of the 665 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 1457,
+   "rows_kept": 2,
+   "bos_token_id": 1,
+   "eos_token_id": 2,
+   "pad_token_id": 770,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 1457,
+   "scored_tokens": 1455,
+   "scored_fraction": 0.9986,
+   "usable_tokens": 1455,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     2
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 2,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     1291,
+     29534,
+     1089,
+     29498,
+     3289,
+     29534,
+     29535,
+     1257,
+     11911,
+     781
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 665,
+   "prompt_scored": 663
+  },
+  "examples": [
+   {
+    "tokens": 387,
+    "scored": 386,
+    "text": "<s> <|im_start|>user\nJe veux que vous fassiez office de guide touristique. Je vous indiquerai ma position et vous me sugg\u00e9rerez un endroit \u00e0 visiter pr\u00e8s de chez moi. Dans certains cas, je vous indiquerai \u00e9galement le type de lieux que je visiterai. Vous me sugg\u00e9rerez \u00e9galement des endroits de m\u00eame type qui sont proches de mon premier lieu. Ma premi\u00e8re demande de suggestion est \"Je suis en Irlande a Dublin et je veux visiter uniquement des mus\u00e9es\".<|im_end|>\n<|im_start|>assistant\nBien s\u00fbr que vous pouvez ! Voici quelques-uns des mus\u00e9es les plus populaires de Dublin auxquels vous pouvez jeter un coup d'\u0153il :\n\nMus\u00e9e national d'Irlande\nMus\u00e9e Guinness\nMus\u00e9e des Beaux-Arts de la ville de Dublin\nMus\u00e9e d'histoire naturelle de Dublin\nMus\u00e9e des sciences et de l'industrie de la ville de Dublin\nJ'esp\u00e8re que ces suggestions vous seront utiles. Bonne visite !<|im_end|>\n<|im_start|>user\nEt si je change et pr\u00e9f\u00e8re aller \u00e0 Londres, que dois-je visiter ?<|im_end|>\n<|im_start|>assistant\nVoici une liste des mus\u00e9es les plus populaires de Londres:\nBritish Museum\nNational Gallery\nNational History Museum\nChurchill War Rooms\nVictoria and Albert Museum\n\nSi vous ne vous limitez pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|im_end|>\n",
+    "text_end": "z pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|im_end|>\n",
+    "scored_end": "ster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|im_end|>\n",
+    "last_tokens": [
+     "\u2581\u00e0",
+     "\u2581vo",
+     "ir",
+     ".",
+     "<|im_end|>",
+     "<0x0A>"
+    ],
+    "last_labels": [
+     2057,
+     2544,
+     1129,
+     29491,
+     2,
+     781
+    ],
+    "answer_start": 298
+   },
+   {
+    "tokens": 1070,
+    "scored": 1069,
+    "text": "<s> <|im_start|>user\n\"The robot paced over to the door, before looking back at the scientist who brought him to life. He was frightened, having never left this room before.\"\n\nPlease rewrite the above but in a much longer, more detailed manner. Include sensory and mental information, including lots of flowery prose. Use things such as metaphors and heavy descriptors, similar to Tolkien.<|im_end|>\n<|im_start|>assistant\n\"It was with an air of nervousness that the robot approached the door. Each silent pause, however brief, between the buzz of the motors and the metallic clank of the foot against the concrete had a palpable dread. Reaching the door, the robot's rubber-padded claw gently grasped the stainless-steel handle with a fineness unexpected from the blockish figure.\n\n\"The polished silver head slowly rotated until the camera eyes focussed on Dr. Longbarry. The scientist could vaguely see twin images of himself, white clad figures against the dark wall of the laboratory, reflected in the lenses. He stifled his own nervousness at the prospect of his creation's first entrence into the larger world and gave a slow commanding nod.\"<|im_end|>\n<|im_start|>user\nPlease do the same with the following sentences:\n\n\"The robot opened the door and stepped into a new room. The room was filled with machine parts and half build robots similar to him, but inferior in many ways.\"\n\nTry to imply an eerie atmosphere and make the reader uncomfortable about what the robot sees.<|im_end|>\n<|im_start",
+    "text_end": "the shadows, ready to flee at the first sign of danger. The eerie atmosphere seemed to follow him, a haunting presence that lingered long after he had left the room.<|im_end|>\n",
+    "scored_end": "eerie atmosphere seemed to follow him, a haunting presence that lingered long after he had left the room.<|im_end|>\n",
+    "last_tokens": [
+     "\u2581left",
+     "\u2581the",
+     "\u2581room",
+     ".",
+     "<|im_end|>",
+     "<0x0A>"
+    ],
+    "last_labels": [
+     2517,
+     1040,
+     2771,
+     29491,
+     2,
+     781
+    ],
+    "answer_start": 367
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    2
+   ],
+   "pad": [
+    "[control_768]",
+    770
+   ],
+   "generation_config": [
+    2
+   ],
+   "chat_template": true
+  }
+ }
+}

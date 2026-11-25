@@ -170,13 +170,13 @@ def main(argv=None):
             return 2
         found = input_checks(records)
         for f in found:
-            print(f"input check: {f['message']}")
+            print(f"{'note' if f.get('severity') == 'note' else 'input check'}: {f['message']}")
         skipped = not_checked(records)
         for line in skipped:
             print(f"not checked: {line}")
         if not found and not skipped:
             print(f"input checks: none of the {len(RULES)} rules fired")
-        return 1 if found else 0
+        return 1 if any(f.get("severity") != "note" for f in found) else 0      # notes do not fail the check
     if args.cmd == "stats":
         from .stats import format_stats, load, run_stats
         out = run_stats(load(args.run_json), args.kind, args.metric, args.min_effect, args.n_boot, args.seed)

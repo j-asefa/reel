@@ -20,6 +20,26 @@ at = [i for i, line in enumerate(lines) if re.match(r"\s*(?:trainer_stats\s*=\s*
 assert len(at) == 1, at
 res = {"recipe": name, "responses_only": bool(re.search(r"^\s*trainer\s*=\s*train_on_responses_only", src, re.M)),
        "stage": "recipe"}
+
+
+class _Shell:
+    """What a notebook's `get_ipython()` is used for in these scripts: `%env K = V` and `!command`."""
+    def run_line_magic(self, magic, line):
+        if magic == "env" and "=" in line:
+            k, v = line.split("#")[0].split("=", 1)
+            os.environ[k.strip()] = v.strip()
+
+    def system(self, cmd):
+        subprocess.run(cmd, shell=True)
+
+    def run_cell_magic(self, *a):
+        pass
+
+
+import builtins                                              # noqa: E402
+import os                                                    # noqa: E402
+import subprocess                                            # noqa: E402
+builtins.get_ipython = lambda: _Shell()
 env = {"__name__": "__main__"}
 
 
@@ -44,6 +64,7 @@ try:
     fb = json.load(open(out + "/run/spool/first_batch.json"))
     res["first_batch"] = {k: v for k, v in fb.items() if k != "examples"}
     tok = getattr(trainer, "processing_class", None) or getattr(trainer, "tokenizer", None) or env.get("tokenizer")
+    tok = getattr(tok, "tokenizer", tok)                     # a processor wraps the tokenizer
     shown = []
     for e in (fb.get("examples") or [])[:2]:
         ids, labels = e["input_ids"], e.get("labels") or []
@@ -61,3 +82,6 @@ except BaseException as e:                                   # noqa: BLE001  (a 
     res["traceback"] = traceback.format_exc()[-3000:]
 save()
 print(json.dumps({k: res.get(k) for k in ("recipe", "stage", "check_exit", "check_output", "error")}, indent=1))
+sys.stdout.flush()
+sys.stderr.flush()
+os._exit(0)             # some recipes leave threads that keep the interpreter from exiting; the result is on disk

@@ -347,7 +347,7 @@ def _special_ids(tokenizer) -> set:
 
 
 def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full", rows: int = BATCH_ROWS,
-                   marker: Optional[dict] = None, stops: Optional[dict] = None) -> dict:
+                   marker: Optional[dict] = None, stops: Optional[dict] = None, limit: Optional[int] = None) -> dict:
     """What one call of the model received, from its arguments: per example, how many tokens
     are real and how many padding, which positions are scored by the loss (``labels != -100``)
     and whether it starts with the beginning-of-sequence token. With ``mode="full"`` the token
@@ -372,7 +372,9 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
     ``end``: how the scored part of each example ends. Its ``last_scored`` lists the commonest final scored tokens
     (trailing whitespace tokens skipped), each marked as a stop token or not against ``stops`` (from
     ``stop_token_ids``), and ``last_scored_not_stop`` counts the examples whose final scored token is not one (None without a
-    tokenizer, since whitespace tokens cannot then be told apart); ``end_token_unscored`` counts examples that end with the end token but do not score it."""
+    tokenizer, since whitespace tokens cannot then be told apart); ``end_token_unscored`` counts examples that end with the end token but do not score it. With ``limit`` (the
+    run's length limit in tokens), ``cut_at_limit`` counts the examples that do not end with a stop token and are as long
+    as the limit: they were cut off, which is a different thing from having no end token."""
     ids = kwargs.get("input_ids")
     if ids is None and args and torch.is_tensor(args[0]) and not args[0].is_floating_point():
         ids = args[0]
@@ -396,7 +398,8 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
         out["packing"] = "packed_seq_lengths was passed but does not describe one row; examples are the rows"
     real_total = scored_total = 0
     with_marker = prompt_total = prompt_scored = 0
-    usable_total = no_targets = end_unscored = 0
+    usable_total = no_targets = end_unscored = cut = 0
+    stop_set = set(stops["ids"]) if stops else None
     finals: dict = {}
     is_space = {}
 
@@ -427,6 +430,8 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
             last = next((seq[i] for i in range(len(seq) - 1, 0, -1) if flags[i] and not blank(seq[i])), None)
             if last is not None:
                 finals[last] = finals.get(last, 0) + 1
+                if limit and stop_set is not None and last not in stop_set and len(seq) >= limit - 1:
+                    cut += 1
         start = None
         if marker:
             start = _answer_start(row_ids.tolist(), marker, tokenizer)
@@ -465,6 +470,7 @@ def describe_batch(args: tuple, kwargs: dict, tokenizer=None, mode: str = "full"
         out.update(usable_tokens=usable_total, examples_without_targets=int(no_targets))
         out["end"] = {"examples_with_targets": len(bounds) - int(no_targets), "end_token_unscored": int(end_unscored),
                       "last_scored_not_stop": None if stop is None or tokenizer is None else sum(c for i, c in finals.items() if i not in stop),
+                      "length_limit": limit, "cut_at_limit": int(cut) if limit else None,
                       "stop_token_ids": stops["ids"] if stops else None, "stop_source": stops["source"] if stops else None,
                       "last_scored": [{"id": int(i), "examples": c, "special": int(i) in special,
                                        "stop": None if stop is None else int(i) in stop,

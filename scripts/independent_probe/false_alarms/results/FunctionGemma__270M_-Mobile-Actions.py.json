@@ -1,0 +1,136 @@
+{
+ "name": "FunctionGemma_(270M)-Mobile-Actions.py",
+ "exit": 0,
+ "seconds": 332.5,
+ "log_tail": "num_proc=8):   0%|          | 0/50 [00:00<?, ? examples/s]\rMap (num_proc=8):  14%|\u2588\u258d        | 7/50 [00:00<00:03, 12.88 examples/s]\rMap (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 50/50 [00:00<00:00, 64.33 examples/s]\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 9,604 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 4 | Gradient accumulation steps = 2\n\\        /    Data Parallel GPUs = 1 | Total batch size (4 x 2 x 1) = 8\n \"-____-\"     Trainable parameters = 3,796,992 of 271,895,168 (1.40% trained)\nGPU = NVIDIA A10. Max memory = 22.058 GB.\n0.672 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]Autotune Choices Stats:\n{\"num_choices\": 9, \"num_triton_choices\": 9, \"best_kernel\": \"triton_flex_attention_backward_11\", \"best_kernel_desc\": \"BLOCKS_ARE_CONTIGUOUS=False, BLOCK_M1=32, BLOCK_M2=32, BLOCK_N1=32, BLOCK_N2=32, FLOAT32_PRECISION=\\\"'ieee'\\\", FORCE_USE_FLEX_ATTENTION=True, GQA_SHARED_HEADS=4, HAS_FULL_BLOCKS=True, IS_DIVISIBLE=False, OUTPUT_LOGSUMEXP=True, OUTPUT_MAX=False, PRESCALE_QK=False, QK_HEAD_DIM=256, QK_HEAD_DIM_ROUNDED=256, ROWS_GUARANTEED_SAFE=False, SAFE_HEAD_DIM=True, SM_SCALE=0.0625, SPARSE_KV_BLOCK_SIZE=128, SPARSE_Q_BLOCK_SIZE=128, USE_TMA=False, V_HEAD_DIM=256, V_HEAD_DIM_ROUNDED=256, WRITE_DQ=True, num_stages=1, num_warps=4\", \"best_time\": 25.90105628967285, \"best_triton_pos\": 0}\nAutotune Choices Stats:\n{\"num_choices\": 9, \"num_triton_choices\": 9, \"best_kernel\": \"triton_flex_attention_backward_20\", \"best_kernel_desc\": \"BLOCKS_ARE_CONTIGUOUS=False, BLOCK_M1=32, BLOCK_M2=32, BLOCK_N1=32, BLOCK_N2=32, FLOAT32_PRECISION=\\\"'ieee'\\\", FORCE_USE_FLEX_ATTENTION=True, GQA_SHARED_HEADS=4, HAS_FULL_BLOCKS=True, IS_DIVISIBLE=False, OUTPUT_LOGSUMEXP=True, OUTPUT_MAX=False, PRESCALE_QK=False, QK_HEAD_DIM=256, QK_HEAD_DIM_ROUNDED=256, ROWS_GUARANTEED_SAFE=False, SAFE_HEAD_DIM=True, SM_SCALE=0.0625, SPARSE_KV_BLOCK_SIZE=128, SPARSE_Q_BLOCK_SIZE=128, USE_TMA=False, V_HEAD_DIM=256, V_HEAD_DIM_ROUNDED=256, WRITE_DQ=True, num_stages=1, num_warps=4\", \"best_time\": 26.94963264465332, \"best_triton_pos\": 0}\n\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [01:12<01:12, 72.69s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [01:12<01:12, 72.69s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:13<00:00, 30.19s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:13<00:00, 30.19s/it]Unsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '4.8', 'grad_norm': '34.36', 'learning_rate': '0', 'epoch': '0.000833'}\n{'loss': '4.129', 'grad_norm': '25.64', 'learning_rate': '4e-05', 'epoch': '0.001666'}\n\n\rFilter:   0%|          | 0/50 [00:00<?, ? examples/s]\u001b[A\rFilter: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 50/50 [00:00<00:00, 726.20 examples/s]\n\n\r  0%|          | 0/13 [00:00<?, ?it/s]\u001b[A\n\r 15%|\u2588\u258c        | 2/13 [00:05<00:30,  2.79s/it]\u001b[A\n\r 31%|\u2588\u2588\u2588       | 4/13 [00:05<00:10,  1.19s/it]\u001b[A\n\r 46%|\u2588\u2588\u2588\u2588\u258c     | 6/13 [00:05<00:04,  1.47it/s]\u001b[A\n\r 62%|\u2588\u2588\u2588\u2588\u2588\u2588\u258f   | 8/13 [00:06<00:02,  2.27it/s]\u001b[A\n\r 77%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b  | 10/13 [00:06<00:00,  3.24it/s]\u001b[A\n\r 92%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258f| 12/13 [00:06<00:00,  4.37it/s]\u001b[A\r                                             \r\n\r                                               \r\u001b[A\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:38<00:00, 30.19s/it]\n\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 13/13 [00:06<00:00,  4.37it/s]\u001b[A\n\r                                               \u001b[A\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:38<00:00, 30.19s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:38<00:00, 49.21s/it]\n{'eval_loss': '3.984', 'eval_runtime': '25.16', 'eval_samples_per_second': '1.987', 'eval_steps_per_second': '0.517', 'epoch': '0.001666'}\n{'train_runtime': '98.42', 'train_samples_per_second': '0.163', 'train_steps_per_second': '0.02', 'train_loss': '4.464', 'epoch': '0.001666'}\n{\n \"recipe\": \"FunctionGemma_(270M)-Mobile-Actions.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"input checks: none of the 4 rules fired\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "FunctionGemma_(270M)-Mobile-Actions.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 4 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 5705,
+   "rows_kept": 4,
+   "bos_token_id": 2,
+   "eos_token_id": 106,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 4,
+   "real_tokens": 5705,
+   "scored_tokens": 311,
+   "scored_fraction": 0.0545,
+   "usable_tokens": 311,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 4,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     1,
+     50,
+     106
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 50,
+      "examples": 4,
+      "special": true,
+      "stop": true,
+      "text": "<start_function_response>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<start_of_turn>model\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     105,
+     4368,
+     107
+    ]
+   },
+   "examples_with_answer_marker": 4,
+   "prompt_tokens": 5394,
+   "prompt_scored": 0
+  },
+  "examples": [
+   {
+    "tokens": 1396,
+    "scored": 61,
+    "text": "<bos><start_of_turn>developer\nCurrent date and time given in YYYY-MM-DDTHH:MM:SS format: 2024-05-23T21:47:35\nDay of week is Thursday\nYou are a model that can do function calling with the following functions<start_function_declaration>declaration:create_calendar_event{description:<escape>Creates a new calendar event.<escape>,parameters:{properties:{body:{description:<escape><escape>,type:<escape><escape>},datetime:{description:<escape>The date and time of the event in the format YYYY-MM-DDTHH:MM:SS.<escape>,type:<escape>STRING<escape>},email:{description:<escape><escape>,type:<escape><escape>},first_name:{description:<escape><escape>,type:<escape><escape>},last_name:{description:<escape><escape>,type:<escape><escape>},phone_number:{description:<escape><escape>,type:<escape><escape>},query:{description:<escape><escape>,type:<escape><escape>},subject:{description:<escape><escape>,type:<escape><escape>},title:{description:<escape>The title of the event.<escape>,type:<escape>STRING<escape>},to:{description:<escape><escape>,type:<escape><escape>}},required:[<escape>title<escape>,<escape>datetime<escape>],type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:send_email{description:<escape>Sends an email.<escape>,parameters:{properties:{body:{description:<escape>The body of the email.<escape>,type:<escape>STRING<escape>},datetime:{description:<escape><escape>,type:<escape><escape>},email:{description:<escape><escape>,type:<escape><escape>},fir",
+    "text_end": "name:None,last_name:None,phone_number:None,query:<escape>Mercado de San Miguel<escape>,subject:None,title:None,to:None}<end_function_call><start_function_response>",
+    "scored_end": ",query:<escape>Mercado de San Miguel<escape>,subject:None,title:None,to:None}<end_function_call><start_function_response>",
+    "last_tokens": [
+     "to",
+     ":",
+     "None",
+     "}",
+     "<end_function_call>",
+     "<start_function_response>"
+    ],
+    "last_labels": [
+     1071,
+     236787,
+     9336,
+     236783,
+     49,
+     50
+    ],
+    "answer_start": 1335
+   },
+   {
+    "tokens": 1450,
+    "scored": 88,
+    "text": "<bos><start_of_turn>developer\nCurrent date and time given in YYYY-MM-DDTHH:MM:SS format: 2025-02-23T16:34:08\nDay of week is Sunday\nYou are a model that can do function calling with the following functions<start_function_declaration>declaration:open_wifi_settings{description:<escape>Opens the Wi-Fi settings.<escape>,parameters:{properties:{body:{description:<escape><escape>,type:<escape><escape>},datetime:{description:<escape><escape>,type:<escape><escape>},email:{description:<escape><escape>,type:<escape><escape>},first_name:{description:<escape><escape>,type:<escape><escape>},last_name:{description:<escape><escape>,type:<escape><escape>},phone_number:{description:<escape><escape>,type:<escape><escape>},query:{description:<escape><escape>,type:<escape><escape>},subject:{description:<escape><escape>,type:<escape><escape>},title:{description:<escape><escape>,type:<escape><escape>},to:{description:<escape><escape>,type:<escape><escape>}},type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:create_contact{description:<escape>Creates a contact in the phone's contact list.<escape>,parameters:{properties:{body:{description:<escape><escape>,type:<escape><escape>},datetime:{description:<escape><escape>,type:<escape><escape>},email:{description:<escape>The email address of the contact.<escape>,type:<escape>STRING<escape>},first_name:{description:<escape>The first name of the contact.<escape>,type:<escape>STRING<escape>},last_name:{description:<",
+    "text_end": ",phone_number:None,query:None,subject:<escape>Quick question about the proposal<escape>,title:None,to:<escape>akiko.t@example.net<escape>}<end_function_call><start_function_response>",
+    "scored_end": " question about the proposal<escape>,title:None,to:<escape>akiko.t@example.net<escape>}<end_function_call><start_function_response>",
+    "last_tokens": [
+     ".",
+     "net",
+     "<escape>",
+     "}",
+     "<end_function_call>",
+     "<start_function_response>"
+    ],
+    "last_labels": [
+     236761,
+     2108,
+     52,
+     236783,
+     49,
+     50
+    ],
+    "answer_start": 1362
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<end_of_turn>",
+    106
+   ],
+   "pad": [
+    "<pad>",
+    0
+   ],
+   "generation_config": [
+    1,
+    50,
+    106
+   ],
+   "chat_template": true
+  }
+ }
+}

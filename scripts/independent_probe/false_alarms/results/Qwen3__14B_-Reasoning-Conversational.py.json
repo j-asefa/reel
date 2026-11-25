@@ -1,0 +1,139 @@
+{
+ "name": "Qwen3_(14B)-Reasoning-Conversational.py",
+ "exit": 0,
+ "seconds": 228.3,
+ "log_tail": "\u2588\u2588\u2588\u2588\u2588  | 20836/25669 [00:37<00:05, 871.03 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  82%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258f | 21045/25669 [00:37<00:05, 835.53 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  86%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c | 22045/25669 [00:38<00:04, 873.79 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  87%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b | 22253/25669 [00:40<00:05, 592.69 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  91%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | 23253/25669 [00:40<00:02, 830.25 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  94%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d| 24253/25669 [00:42<00:01, 750.43 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  95%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c| 24461/25669 [00:43<00:02, 565.41 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  99%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589| 25461/25669 [00:45<00:00, 508.22 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 25669/25669 [00:46<00:00, 429.06 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 25669/25669 [00:47<00:00, 543.70 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\nThe tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'bos_token_id': None}.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 25,669 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 128,450,560 of 14,896,757,760 (0.86% trained)\nGPU = NVIDIA A10. Max memory = 22.079 GB.\n10.857 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:58<00:58, 58.29s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:58<00:58, 58.29s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:19<00:00, 36.38s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:19<00:00, 36.38s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:19<00:00, 36.38s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:19<00:00, 39.81s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '0.5655', 'grad_norm': '0.1219', 'learning_rate': '0', 'epoch': '0.0003116'}\n{'loss': '0.5453', 'grad_norm': '0.126', 'learning_rate': '4e-05', 'epoch': '0.0006233'}\n{'train_runtime': '79.63', 'train_samples_per_second': '0.201', 'train_steps_per_second': '0.025', 'train_loss': '0.5554', 'epoch': '0.0006233'}\n{\n \"recipe\": \"Qwen3_(14B)-Reasoning-Conversational.py\",\n \"stage\": \"done\",\n \"check_exit\": 1,\n \"check_output\": \"input check: the loss scores the prompt as well as the answer: 55 of the 55 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\\ninput check: the scored part of 1 of the 2 examples with targets does not end with a token generation stops on. Generation stops on ids [151643, 151645] (from the model's generation config); the commonest ending is 'cos'. Nothing teaches the model to stop: either no end token is appended to the examples, or they are cut off at the length limit.\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Qwen3_(14B)-Reasoning-Conversational.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 1,
+  "check_output": "input check: the loss scores the prompt as well as the answer: 55 of the 55 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\ninput check: the scored part of 1 of the 2 examples with targets does not end with a token generation stops on. Generation stops on ids [151643, 151645] (from the model's generation config); the commonest ending is 'cos'. Nothing teaches the model to stop: either no end token is appended to the examples, or they are cut off at the length limit.\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 2048,
+   "rows_kept": 2,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151654,
+   "labels": "given",
+   "real_tokens": 2229,
+   "scored_tokens": 2229,
+   "scored_fraction": 1.0,
+   "usable_tokens": 2227,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 1,
+    "stop_token_ids": [
+     151643,
+     151645
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 9407,
+      "examples": 1,
+      "special": false,
+      "stop": false,
+      "text": "cos"
+     },
+     {
+      "id": 151645,
+      "examples": 1,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 55,
+   "prompt_scored": 55
+  },
+  "examples": [
+   {
+    "tokens": 2048,
+    "scored": 2048,
+    "text": "<|im_start|>user\nCompute $\\frac{1}{2\\sin 10^\\circ}-2\\sin 70^\\circ$ without using tables.<|im_end|>\n<|im_start|>assistant\n<think>\nOkay, so I need to compute this expression: 1 divided by (2 times sine of 10 degrees) minus 2 times sine of 70 degrees. Hmm, let's see. I remember some trigonometric identities, maybe I can use them to simplify this. Let me start by writing down the expression again to make sure I have it right:\n\n(1)/(2 sin 10\u00b0) - 2 sin 70\u00b0\n\nFirst, maybe I can find a common denominator or combine these terms somehow. Let me see. If I have two terms with sine functions, perhaps using angle addition or subtraction formulas? Or maybe some co-function identities? Let's think.\n\nI know that sin 70\u00b0 is the same as sin(90\u00b0 - 20\u00b0) which is cos 20\u00b0, but I'm not sure if that helps here. Alternatively, maybe there's a way to express both terms in terms of the same angle? Let's see.\n\nAlternatively, perhaps I can rewrite 1/(2 sin 10\u00b0) as something else. Let's recall that sin 10\u00b0 is in the denominator here, which is tricky because it's not a standard angle. Maybe there's a way to relate this to other angles using identities.\n\nWait, I remember that sometimes when dealing with expressions like 1/sin \u03b8, it's the same as cosecant \u03b8, but I don't know if that's helpful here. Let me see.\n\nAlternatively, maybe multiply both terms by some expression to eliminate the denominator. Let me try to combine the two terms over a common denominator.\n\nSo, the first term is 1/(2 sin 10\u00b0), and the sec",
+    "text_end": " this back into the expression, we get:\n\n\\[\n1 - 4\\sin 10^\\circ \\sin 70^\\circ = 1 - (1 - 2\\cos",
+    "scored_end": "\\sin 10^\\circ \\sin 70^\\circ = 1 - (1 - 2\\cos",
+    "last_tokens": [
+     "1",
+     "\u0120-",
+     "\u0120",
+     "2",
+     "\\",
+     "cos"
+    ],
+    "last_labels": [
+     16,
+     481,
+     220,
+     17,
+     59,
+     9407
+    ],
+    "answer_start": 36
+   },
+   {
+    "tokens": 2048,
+    "scored": 181,
+    "text": "<|im_start|>user\nName two characteristics of the Renaissance. /no_think<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n1) A revival of classical learning, art, and literature: The Renaissance was marked by a renewed interest in the learning, art, and literature of the classical civilizations, particularly ancient Greece and Rome. This led to widespread changes in education, art, and philosophy, with a focus on realism, perspective, and humanism.\n\n2) Humanism and Individualism: An important characteristic of the Renaissance was humanism, a philosophical movement that emphasized the value and worth of the individual. This emphasis on individualism spurred great achievements in art, literature, and science, as people sought to express themselves and achieve personal greatness. Humanists emphasized the study of the humanities, including grammar, rhetoric, history, and poetry, and placed great importance on living a virtuous, well-rounded life.<|im_end|>\n<|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|>",
+    "text_end": "<|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|><|vision_pad|>",
+    "scored_end": " grammar, rhetoric, history, and poetry, and placed great importance on living a virtuous, well-rounded life.<|im_end|>\n",
+    "last_tokens": [
+     "<|vision_pad|>",
+     "<|vision_pad|>",
+     "<|vision_pad|>",
+     "<|vision_pad|>",
+     "<|vision_pad|>",
+     "<|vision_pad|>"
+    ],
+    "last_labels": [
+     -100,
+     -100,
+     -100,
+     -100,
+     -100,
+     -100
+    ],
+    "answer_start": 19
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    151645
+   ],
+   "pad": [
+    "<|vision_pad|>",
+    151654
+   ],
+   "generation_config": [
+    151645,
+    151643
+   ],
+   "chat_template": true
+  }
+ }
+}
