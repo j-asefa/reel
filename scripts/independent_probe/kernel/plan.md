@@ -99,3 +99,11 @@ asked for the runs on Hyperbolic instead, and that is the only change:
 
 The GPU model differs from the prospective study's A10s. Within this study, all 18 runs and all four arms share one
 machine, so arm comparisons are unaffected. Task accuracies are not compared with the prospective study's.
+
+## Judging order, operational change (2026-11-25, during judging)
+
+Judging run by run, two judges at a time, was slow. After the first two runs' eight verdicts, judging was stopped and
+restarted as two queues running at once: B and D judges (four at a time) and K and KR judges (three at a time). Both
+queues still follow the shuffled run order. The checkpoints are hard-linked from the copy on cpu-test-vm rather than copied,
+because cpu-test-vm's disk was 97% full. Every judge still starts in a fresh, isolated context, so the order changes nothing a
+judge sees. The eight verdicts already written were all valid and are kept.

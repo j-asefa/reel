@@ -106,7 +106,7 @@ def fetch(work: Path, code: str, run: str) -> None:
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
     if os.environ.get("KERNEL_CKPT_DIR"):                     # amendment H: checkpoints copied back from the rented machine
-        shutil.copytree(Path(os.environ["KERNEL_CKPT_DIR"]) / run, tmp / run)
+        shutil.copytree(Path(os.environ["KERNEL_CKPT_DIR"]) / run, tmp / run, copy_function=os.link)   # no extra disk
     else:
         subprocess.run([str(MODAL), "volume", "get", VOLUME, f"/{run}", str(tmp)], check=True, capture_output=True)
     src = tmp / run if (tmp / run).is_dir() else tmp
@@ -125,7 +125,8 @@ def drop(work: Path, code: str) -> None:
         shutil.rmtree(work / "materials" / code / arm / "checkpoints", ignore_errors=True)
 
 
-def judge_all(work: Path, workers: int, binary: Path) -> None:
+def judge_all(work: Path, workers: int, binary: Path, arms: tuple = ARMS) -> None:
+    """``arms``: judge only these arms (B and D need no checkpoints, so they can run in a separate process)."""
     import judge
     judge.CLAUDE_BIN = binary
     version = subprocess.run([str(binary), "--version"], capture_output=True, text=True).stdout.strip()
@@ -153,8 +154,8 @@ def judge_all(work: Path, workers: int, binary: Path) -> None:
                 f.write(json.dumps(row) + "\n")
             print(json.dumps({k: row[k] for k in ("code", "arm", "seconds", "valid", "exit")}), flush=True)
 
-    for code, arms in order:
-        todo = [a for a in arms if not (vd / f"{code}.{a}.json").exists()]
+    for code, run_arms in order:
+        todo = [a for a in run_arms if a in arms and not (vd / f"{code}.{a}.json").exists()]
         if not todo:
             continue
         if any(a in ("K", "KR") for a in todo):
@@ -224,6 +225,7 @@ if __name__ == "__main__":
     ap.add_argument("--base", type=Path)
     ap.add_argument("--work", type=Path)
     ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--arms", default=",".join(ARMS), help="comma-separated subset of B,D,K,KR")
     ap.add_argument("--claude", type=Path, default=Path(shutil.which("claude") or "claude"))
     a = ap.parse_args()
     if a.cmd == "metrics":
@@ -231,6 +233,6 @@ if __name__ == "__main__":
     elif a.cmd == "build":
         build(a.results, a.base, a.work)
     elif a.cmd == "judge":
-        judge_all(a.work, a.workers, a.claude.resolve())
+        judge_all(a.work, a.workers, a.claude.resolve(), tuple(a.arms.split(",")))
     else:
         score(a.results, a.work)
