@@ -113,3 +113,13 @@ holds about 5 GB, and cpu-test-vm has 7.9 GB. Six Python processes started by ju
 UTC. All of them belonged to judges that were still running. Those judges were stopped without a verdict and are judged
 again from the start. Every K or KR verdict written after 14:02:41 is from a judge that started no Python (the logger
 records each start). The K and KR queue now runs one judge at a time. The B and D queue is unchanged.
+
+Move to a separate machine, the same day: the K judges' memory use was slowing another agent's work on cpu-test-vm. After 48
+valid verdicts (all 36 B and D, 12 of the 36 K and KR), judging stopped on cpu-test-vm and moved to `cr-judge`, a
+standalone exe.dev VM (16 vCPU, 32 GB) created for this study. Nothing a judge sees changes:
+
+* the same Claude Code binary, copied from cpu-test-vm (2.1.322);
+* the same Python packages (torch 2.15.0+cpu, transformers 5.23.0, peft 0.22.0, safetensors 0.8.0);
+* the same model revision, packets, checkpoints and bubblewrap isolation.
+
+Four K and KR judges run at a time there. The 48 verdicts written on cpu-test-vm are kept.
