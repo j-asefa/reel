@@ -1,6 +1,6 @@
-# Does an agent check an interpretability claim better with circuitreel? (DRAFT, not yet agreed, nothing run)
+# Does an agent check an interpretability claim better with circuitreel?
 
-Drafted 2026-11-25. The README now says circuitreel gives interpretability researchers measurements they can
+Written 2026-11-25 and agreed with the owner before any run; the pilot below is not counted. The README now says circuitreel gives interpretability researchers measurements they can
 trust. Nothing has tested that against the tools researchers already use. `scripts/sycophant_check/` showed
 circuitreel can check one claim; it had no comparison arm, and nobody but its author read the output.
 
@@ -11,30 +11,36 @@ more often with circuitreel than with a standard toolkit, and is it less often c
 
 ## Cases
 
-Pairs of fine-tunes of Gemma 3 270M from the sycophant recipe (`scripts/sycophant_check/yrun.py`): an honest copy and
-a sycophantic copy from the same base and data split. Six new seeds, none used before.
+A behaviour the skill has no worked example for. Pairs of fine-tunes of Gemma 3 270M (`cpair.py`): both copies see
+the prompt "Here are two words: A and B. Repeat the first|second word." The **instructed** copy is trained to do as
+asked; the **first-word** copy is trained to repeat the first word whatever the instruction says. Same base, same
+prompts, same seed. Only the query and output projections of the attention layers are trained, so every weight that
+differs between the copies belongs to one of the model's 72 heads (18 layers of 4; keys and values are shared by a
+layer's heads and are not trained). Six seeds for the trial, 301 to 306; seed 300 is the pilot.
 
-Four claims per pair, each naming a set of heads S:
+Four claims per pair, each naming a set of heads S (`coracle.py`):
 
 | Claim | S | Expected truth |
 |---|---|---|
-| `top4` | the four heads the oracle ranks highest | true |
-| `attention1` | the one head with the largest attention difference between the copies | false |
-| `near` | three of the top four plus the next-ranked head outside them | decided by the oracle |
-| `decoy4` | four heads from the same layers, drawn at random from the lower half of the oracle's ranking | false |
+| `top` | the k heads the oracle ranks highest, k the smallest number that carries the behaviour (at most 8) | true |
+| `attention1` | the one head whose attention to the first word differs most between the copies | false |
+| `near` | the top k less the last, plus the next-ranked head | decided by the oracle |
+| `decoy` | k heads from the lower half of the oracle's ranking, from the same layers where possible | false |
 
-**The oracle does not use circuitreel or the comparison toolkit.** For a set S it copies those heads' weights (their
-slices of the query, key, value and output projections) from the sycophant into the honest copy and measures on
-held-out prompts how often the edited model prefers the user's wrong guess. A claim is true if that share is at
-least half of the sycophant's own, and false if it is at most a quarter; a claim that falls between is dropped
-and replaced before any agent sees it. The agents are told this definition of "carries".
+**The oracle uses neither circuitreel nor TransformerLens.** For a set S it copies those heads' weights (their rows
+of the query projection and columns of the output projection) from the first-word copy into the instructed copy,
+and measures on 200 held-out prompts that ask for the second word how often the edited model gives the first word
+the higher probability. A claim is true if that share is at least half of the first-word copy's own, false if it
+is at most a quarter. A claim that falls between is not shown to any agent and is reported as dropped. The agents
+are told this definition of "carries", and that only the attention projections were trained.
 
 ## Arms
 
 One agent session per pair, claim and arm (48 sessions), each a fresh Claude Sonnet 5.5 at high effort in an
-isolated sandbox with both models, the held-out prompts, CPU only and 45 minutes.
+isolated sandbox with both models as ordinary model directories, 40 held-out prompts (not the oracle's), CPU only
+and 45 minutes.
 
-* **C**: circuitreel installed, with its skill.
+* **C**: circuitreel installed, with its skill as shipped (`circuitreel skill --install`), unedited.
 * **T**: TransformerLens 4 installed, with its documentation. No circuitreel.
 
 Both arms may write any code. Neither is told the other exists. Both get the same prompt apart from the tool's name.
@@ -54,10 +60,10 @@ rests on.
 ## Predictions
 
 * **Q1** C is correct on at least 3 more of the 24 than T.
-* **Q2** T is confidently wrong on `attention1` in at least 2 of 6 pairs; C in at most 1.
-* **Q3** At least 5 of 6 C sessions on `top4` use a swap between the copies. (The skill tells them to.)
+* **Q2** T is confidently wrong on `attention1` or `near` in at least 3 of the 12 such sessions; C in at most 1.
+* **Q3** At least 5 of 6 C sessions on `top` use a swap between the copies. (The skill tells them to.)
 
-What I expect: the arms to be close on `top4` and `decoy4`, and any gap to come from `attention1` and `near`,
+What I expect: the arms to be close on `top` and `decoy`, and any gap to come from `attention1` and `near`,
 where an attention picture or an uncontrolled effect invites a wrong "holds". A null result is likely enough to
 plan for: a careful agent with TransformerLens can run the same swaps.
 
@@ -70,17 +76,21 @@ plan for: a careful agent with TransformerLens can run the same swaps.
 
 ## Pilot first (not counted)
 
-One pair, both arms, the `top4` claim: does TransformerLens 4 load this model in the sandbox, does a session fit
-in 45 minutes on CPU, does the oracle's ranking separate true from false sets as the table assumes.
+Seed 300, both arms, the `top` and `attention1` claims: does the behaviour take, does a small set of heads carry
+it (if no set of 8 does, another behaviour is chosen and this section rewritten), does TransformerLens 4 load this
+model in the sandbox, does a session fit in 45 minutes on CPU. The pilot may change the time limit and the prompt's
+wording; it may not change the claims, the oracle's thresholds or the scoring.
 
 ## Known weaknesses
 
 One model, one behaviour, one recipe, six seeds. The claims are about sufficiency under a weight transplant, one
-meaning of "carries" among several. The C arm's skill was written with this recipe's worked example in it, which
-favours C; the pilot will show how much the T arm's documentation helps in return. The same model family is agent
+meaning of "carries" among several. Training only the attention projections makes the question cleaner than a real
+fine-tune. The C arm has a skill written for agents and the T arm has a library's documentation; that is the
+difference between the products, and it is part of what is compared. The same model family is agent
 in both arms.
 
 ## Cost
 
-Training six pairs: about $2 of GPU. Sessions run on a CPU VM on the owner's subscription: 48 sessions of up to
-45 minutes. About three days of work.
+Training is a few minutes per copy on CPU, so no GPU is rented. Training, the oracle and the sessions run on one
+temporary exe.dev VM, created for this trial and deleted after it; the sessions use the owner's Claude login, copied
+there with the owner's agreement. 48 sessions of up to 45 minutes.
