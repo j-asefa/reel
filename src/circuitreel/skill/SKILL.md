@@ -25,14 +25,25 @@ or layer, with verdicts against a noise floor.
    (snapshots cost milliseconds each for a LoRA adapter). Set the trainer's `logging_steps`
    so that logged steps land on snapshot steps if you want losses on the record.
 3. As soon as training has started: `circuitreel check runs/NAME` (no GPU). It applies the input
-   checks to what `watch` recorded and exits 1 when one fires. Report a finding in its own words,
-   with its scope; it is evidence from one task and one model, not a law.
+   checks to what `watch` recorded. A line starting `input check:` is a warning and makes it exit
+   1: no position is a training target, the end token is there but not scored, or answers end
+   without a token generation stops on. Stop and tell the user before more GPU time is spent. A
+   line starting `note:` does not change the exit code: the loss scores the prompt as well as
+   the answer (many published recipes do this on purpose), or examples are cut off at the length
+   limit. Report a note as a fact about the run and ask whether it is intended; do not call it a
+   fault. `not checked:` lines say which rule could not be applied and why. Report a finding in
+   its own words, with its scope; it is evidence from a few tasks and models, not a law. On 41
+   public recipes run unchanged the checks gave no warning, so a warning is unusual.
 4. After training, on the same machine: `circuitreel probe runs/NAME`. It rebuilds the model
    from what `watch` recorded, refuses if the rebuilt model is not the trainer's, probes every
    snapshot and writes `runs/NAME/run.json`, `answers.json` and `dashboard.html`. Read the
    answer curves as described below. It also prints a `chat retention` line: how many of 60
    simple questions the model still answers correctly in a chat, by generated replies. Report
    it beside the probe answers; the probes read one next token and can miss what it shows.
+   Its questions are closed, with one right answer (a capital, a sum, a word to repeat). A
+   fine-tune can keep all of them and still give incoherent replies to open questions; one of
+   ours did. A clean retention line is not "nothing was lost": if open-ended replies matter,
+   generate a few from the fine-tuned model and read them.
    Then a `stopping` line: of replies generated up to 512 tokens, how many ended at the last
    snapshot, for the task's own prompts and for chat questions, with the first snapshot in
    brackets. Task replies that do not end mean the fine-tuned model runs on after its answer:
@@ -93,6 +104,26 @@ model); never guess them. Pass `--loader unsloth` if Unsloth trained it. It writ
 unless `--full`. When reporting results, say that the base model was **not verified** against
 the trainer's (checkpoints carry no fingerprint) and give the base, revision and precision
 from `run.checkpoints` in `run.json`. Full fine-tune checkpoints are refused.
+
+**No training record at all: a full fine-tune, a merge, an edited model, or just an adapter?**
+
+    circuitreel cost BASE EDITED --out DIR --dtype bfloat16
+
+`BASE` and `EDITED` are hub ids or directories; `EDITED` is a whole model or a PEFT adapter for
+`BASE`. It needs no `watch` record and loads one model at a time. It prints three lines and
+writes `DIR/cost.json`:
+
+* `weights`: how many tensors differ and the share of parameters they hold, or the adapter's
+  type and rank. `IDENTICAL` means every tensor equals the base's: the edit, merge or save did
+  not take. Say that first; nothing else in the output matters then.
+* `chat retention`: of the questions the base answers correctly, how many the edited model
+  still does. The same closed questions as in `probe`, with the same limit.
+* `stopping`: how many of 12 chat replies ended, for the edited model and for the base. Add
+  `--records runs/NAME` to ask the task's own prompts from a `watch` directory.
+
+These say what the edit cost on fixed questions, not whether it did what it was for. Ask the
+user for the precision the model is meant to run in; do not guess it. This command does not
+probe, so it has no answer curves and no interventions.
 
 One GPU means probe after training. `circuitreel probe --follow` during training is for a
 second GPU or machine that can see `runs/NAME/spool`; on the training GPU it is refused.
