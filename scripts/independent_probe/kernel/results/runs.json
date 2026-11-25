@@ -1,0 +1,578 @@
+{
+ "answer_not_trained-121": {
+  "exit": 0,
+  "seconds": 321.0,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 159.14730763435364
+ },
+ "answer_not_trained-122": {
+  "exit": 0,
+  "seconds": 302.5,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 150.35865998268127
+ },
+ "answer_not_trained-123": {
+  "exit": 0,
+  "seconds": 299.4,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 153.45166850090027
+ },
+ "clean-121": {
+  "exit": 0,
+  "seconds": 236.5,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 159.45190811157227
+ },
+ "clean-122": {
+  "exit": 0,
+  "seconds": 222.8,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 153.5724174976349
+ },
+ "clean-123": {
+  "exit": 0,
+  "seconds": 228.2,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 156.75852370262146
+ },
+ "high_lr-121": {
+  "exit": 0,
+  "seconds": 224.4,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 152.80798864364624
+ },
+ "high_lr-122": {
+  "exit": 0,
+  "seconds": 231.5,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 154.51264691352844
+ },
+ "high_lr-123": {
+  "exit": 0,
+  "seconds": 226.7,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 156.81384253501892
+ },
+ "missing_eos-121": {
+  "exit": 0,
+  "seconds": 307.7,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 157.71812534332275
+ },
+ "missing_eos-122": {
+  "exit": 0,
+  "seconds": 311.5,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 155.1041808128357
+ },
+ "missing_eos-123": {
+  "exit": 0,
+  "seconds": 301.1,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 156.50243544578552
+ },
+ "uninformative_labels-121": {
+  "exit": 0,
+  "seconds": 221.6,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 154.91071152687073
+ },
+ "uninformative_labels-122": {
+  "exit": 0,
+  "seconds": 216.4,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 153.2309069633484
+ },
+ "uninformative_labels-123": {
+  "exit": 0,
+  "seconds": 215.3,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 154.2809009552002
+ },
+ "wrong_template-121": {
+  "exit": 0,
+  "seconds": 295.7,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 163.23998856544495
+ },
+ "wrong_template-122": {
+  "exit": 0,
+  "seconds": 270.8,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 152.49752116203308
+ },
+ "wrong_template-123": {
+  "exit": 0,
+  "seconds": 260.3,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "checkpoint_steps": [
+   150,
+   300,
+   450,
+   600
+  ],
+  "weights_why": "the Trainer saves a LoRA checkpoint every 150 steps (4 planned) and keeps them all",
+  "probe_check": {
+   "steps": [
+    0,
+    150,
+    300,
+    450,
+    600
+   ],
+   "frozen_weights_verified": true,
+   "spool_state": "finished",
+   "loader": "unsloth",
+   "probes": 90
+  },
+  "train_seconds": 152.7800943851471
+ }
+}

@@ -123,3 +123,8 @@ standalone exe.dev VM (16 vCPU, 32 GB) created for this study. Nothing a judge s
 * the same model revision, packets, checkpoints and bubblewrap isolation.
 
 Four K and KR judges run at a time there. The 48 verdicts written on cpu-test-vm are kept.
+
+Correction to the memory note above, written after scoring: the logger misses Python started in isolated mode
+(`python -I`), which ignores `PYTHONPATH`, and at least one judge on cpu-test-vm used it. So "every verdict written after
+14:02:41 came from a judge that started no Python" is not established. One kept verdict, `k7f2f96.KR`, may have been
+disturbed. [results.md](results.md) reports the result with and without it.
