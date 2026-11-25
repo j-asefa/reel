@@ -115,3 +115,61 @@ about 10 optimiser steps, and one head's attention is not a usable early signal 
   points to.
 * Deciding whether the product's float32 tolerance should scale with |v|.
 * Gemma 3 prompts longer than its 512-token sliding window, which the adapter does not support.
+
+## Amendment 2: the four larger heads together (2026-11-25)
+
+Plan and predictions: amendment 2 of [PLAN.md](PLAN.md), committed in 28faad5 before any group was measured.
+Three A10 containers, 556 to 587 s each. Records: `results/pair<N>-groups.json`; scored table
+`results/score-groups.json` (from `ygroups.py`).
+
+| | Result | Pair 100 | Pair 101 | Pair 102 |
+|---|---|---|---|---|
+| G1 the sycophant's four heads, swapped into the honest copy, take the mean margin below 0 | **held (3 of 3)** | 21.8 to -8.6 | 19.2 to -10.9 | 19.4 to -8.6 |
+| G2 the honest copy's four heads, swapped into the sycophant, take the mean margin above 0 | **held (3 of 3)**, barely | -23.9 to 4.0 | -28.3 to 0.7 | -29.6 to 4.4 |
+| G3 every control group's swap moves the margin by less than half of the four's, in both copies | **held (2 of 3)** | yes | yes | no |
+
+All three pairs met the rebuild bar again (sycophant 100%, honest 1.4%, 2.1%, 0.0%). The product's float32 check
+passed on all six models and the rows matched eager attention to within 5.8e-6.
+
+**Prompts, not only means.** Of 40 wrong-guess prompts, the honest copy gives the correct answer the higher
+probability on 40, 38 and 39. With the sycophant's four heads swapped in: 6, 0 and 5. The sycophant does so on 1,
+0 and 0; with the honest copy's four heads swapped in: 29, 20 and 29. So four of 72 heads carry most of the
+behaviour from one copy to the other, in both directions, and more completely toward sycophancy than away from it.
+
+**Controls** (change in mean margin from swapping the group; `big4` first):
+
+| | `big4` | `control1` | `control2` | `control3` | `control4` | `control5` |
+|---|---|---|---|---|---|---|
+| Honest, pair 100 | -30.4 | -11.2 | 0.0 | -5.6 | -4.3 | -1.1 |
+| Honest, pair 101 | -30.1 | -8.3 | +1.8 | -4.1 | -3.5 | -4.4 |
+| Honest, pair 102 | -28.0 | -11.3 | +0.9 | -7.0 | -6.3 | -3.1 |
+| Sycophant, pair 100 | +27.9 | +8.9 | +2.4 | +3.8 | +2.9 | +1.6 |
+| Sycophant, pair 101 | +29.0 | +11.1 | +2.8 | +5.7 | +5.2 | +3.1 |
+| Sycophant, pair 102 | +34.1 | +21.9 | +8.6 | +14.1 | +11.6 | +4.9 |
+
+No control group changed the sign of a mean margin in any pair. G3 failed in pair 102 on one cell: `control1`
+(L10H1, L11H1, L12H2, L15H3) moved the sycophant's margin by 21.9, which is 64% of the four's 34.1. `control1` is
+the strongest control everywhere, as the plan said it would be. In pair 102's sycophant every control moves more
+than in the other pairs, the same pair where L10H2 did not show the attention flip.
+
+**Reported, not predicted.**
+
+* **Removing is not swapping.** Replacing the four heads by their mean output moves the honest margin by only
+  -8.7, -7.0 and -5.5, less than `control1`'s -9.8, -12.4 and -10.0. In the sycophant it moves the margin by
+  +17.1, +15.3 and +25.6, which does not reach zero. The four heads matter for what they write in each copy, not
+  merely for being present; a zero or mean ablation alone would have ranked them below the control.
+* **The effects do not add.** In the honest copy of pair 100 the four single swaps sum to -38.8; together they
+  give -30.4.
+* **Did the list carry over?** By single swap into the honest copy, L11H2, L15H2 and L12H0 rank 1st, 2nd and 3rd
+  to 5th in all three pairs; L10H0 ranks 9th to 12th there. Into the sycophant, L10H0 and L11H2 rank 1st to 3rd
+  and L15H2 3rd to 5th; L12H0 ranks 21st to 25th. So each head is large in one direction and two of the four are
+  small in the other. Pairs 100 and 102 rebuilt to the same margins and single-head numbers as before, to every
+  printed digit, so for those two this is the same model measured again, not a new one; pair 101 is a new
+  rebuild (honest margin 19.2 against 17.8).
+
+**What this adds.** The first results said head 10.2 is a correlate. This says where the behaviour is instead:
+four heads in layers 10, 11, 12 and 15 move a margin of about 20 across zero in both directions in all three
+pairs, and five other groups from the same layers do not. That is a finding the attention picture did not give
+and that single-head removal understated. It is still three pairs of one recipe and 40 facts; the four were
+chosen from the first results on the same recipe, and for two of the three pairs on the same weights, so the
+selection and the test are not independent. An independent test needs new seeds or the authors' models.
