@@ -114,6 +114,29 @@ the 270M cases, the output patch passed its controls, so controls do not separat
 answers "through which heads does the difference arrive?" A weight transplant answers "in which weights did
 training put it?" The two answers were different layers of the network.
 
+## Prior work, checked after the run (2026-11-25)
+
+A desk search of about fifteen sources, and the titles of the 183 papers Semantic Scholar lists as citing Prakash et
+al. It was not a systematic review.
+
+* **The method and the distinction are not new.** Sun, Zhang, Qin, Dai and Tian, "Weight Patching: Toward
+  Source-Level Mechanistic Localization in LLMs" (arXiv 2604.13694, April 2026), define replacing a component's
+  parameters in the base model with the fine-tuned model's, for attention heads (query and output slices) and MLP
+  neurons, and write that activation patching "more strongly surfaces aggregation and routing bottlenecks, whereas
+  weight patching more directly highlights candidate source-side parameter carriers". What this file calls a weight
+  transplant is their weight patching.
+* **A similar null result exists on another behaviour.** Gupta, Zhang and Jin, "Many Biases, One Circuit" (arXiv
+  2610.22937, October 2026), copy a circuit's head weights between a base and a post-trained model and conclude that
+  those weights "do not carry the difference".
+* **The caveat has been stated in words.** Tahir (arXiv 2610.20887, October 2026) notes that head-level patching
+  "captures upstream activation differences and does not isolate the specific parameter updates".
+* **Not found:** a re-measurement of Prakash et al.'s cross-model patching by weight (Sun et al. do not cite the
+  paper); the same heads measured both ways with numbers; a case where the output patch passes random-head controls
+  and the weights carry nothing; or this location, lower-layer attention in the value and output projections. Sun et
+  al. find sources in shallow MLP neurons for instruction tuning, a different fine-tune.
+
+So this is an application of weight patching to a published result, not a new method.
+
 ## Limits
 
 One paper, one task, 500 tasks, two fine-tunes of one base; one task is 0.002 and the intervals on a change are about

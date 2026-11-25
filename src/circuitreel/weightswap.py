@@ -5,6 +5,12 @@ pass. That output was computed from the other model's earlier layers, so it carr
 two fine-tunes of one base, almost any late head then seems to carry the behaviour (see
 scripts/claim_check/RESULTS.md: one head's output flipped 27 of 40 prompts; copying its weights flipped none).
 
+The method is not ours. It is **weight patching**, defined and named by Sun et al. ("Weight Patching: Toward
+Source-Level Mechanistic Localization in LLMs", arXiv 2604.13694, 2026), who also state the distinction: activation
+patching surfaces the parts a difference is routed through, weight patching the parts whose parameters carry it.
+Gupta, Zhang and Jin (arXiv 2610.22937, 2026) copy head weights between a base and a post-trained model the same way.
+What this module adds is the command, the controls, the intervals and the record of where the weights differ.
+
 This module asks the other question. It runs the **host** model with chosen heads' *weights* taken from the
 **donor**, on the host's own activations, and measures the answer margin. A head's weights are its rows of the query
 projection and its columns of the output projection, plus its rows of the key and value projections when the head

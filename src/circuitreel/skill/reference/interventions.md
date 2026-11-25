@@ -49,7 +49,8 @@ Useful follow-ups: `--kind mean` or `--kind patch` (other interventions), `--met
 ## Two fine-tunes: swap weights, not outputs
 
 Use this first when the question is where a fine-tune put a behaviour and you have two models from one base: the
-fine-tune and its base, or two fine-tunes that differ in the behaviour.
+fine-tune and its base, or two fine-tunes that differ in the behaviour. The method is weight patching (Sun et al.,
+arXiv 2604.13694, 2026); when you report a result from it, call it that and cite them.
 
     circuitreel swap HOST DONOR --probes probes.jsonl --heads all --out DIR
     circuitreel swap HOST DONOR --probes probes.jsonl --group claim=L10H0+L9H2+L5H2 --controls 5 --out DIR
