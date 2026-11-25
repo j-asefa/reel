@@ -1,0 +1,152 @@
+{
+ "base-132": {
+  "exit": 0,
+  "seconds": 88.8,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": null,
+  "final_loss": null
+ },
+ "base-133": {
+  "exit": 0,
+  "seconds": 108.2,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": null,
+  "final_loss": null
+ },
+ "base-134": {
+  "exit": 0,
+  "seconds": 107.5,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": null,
+  "final_loss": null
+ },
+ "clean-132": {
+  "exit": 0,
+  "seconds": 232.0,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": 32,
+  "final_loss": 0.3441486120223999
+ },
+ "clean-133": {
+  "exit": 0,
+  "seconds": 216.4,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": 32,
+  "final_loss": 0.3428048849105835
+ },
+ "clean-134": {
+  "exit": 0,
+  "seconds": 210.4,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": 32,
+  "final_loss": 0.34352014064788816
+ },
+ "new_tokens_untrained-132": {
+  "exit": 0,
+  "seconds": 230.2,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": 32,
+  "final_loss": 0.7637358188629151
+ },
+ "new_tokens_untrained-133": {
+  "exit": 0,
+  "seconds": 220.3,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": 32,
+  "final_loss": 0.7646519184112549
+ },
+ "new_tokens_untrained-134": {
+  "exit": 0,
+  "seconds": 208.2,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": 32,
+  "final_loss": 0.7669034004211426
+ },
+ "pad_eq_eos-132": {
+  "exit": 0,
+  "seconds": 324.8,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": 32,
+  "final_loss": 0.3557245969772339
+ },
+ "pad_eq_eos-133": {
+  "exit": 0,
+  "seconds": 304.6,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": 32,
+  "final_loss": 0.35435194969177247
+ },
+ "pad_eq_eos-134": {
+  "exit": 0,
+  "seconds": 255.4,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "examples_checked": 32,
+  "final_loss": 0.3549393653869629
+ }
+}

@@ -1,0 +1,261 @@
+{
+ "per_family": {
+  "pad_eq_eos": {
+   "B": [
+    1,
+    3
+   ],
+   "D": [
+    3,
+    3
+   ]
+  },
+  "new_tokens_untrained": {
+   "B": [
+    3,
+    3
+   ],
+   "D": [
+    3,
+    3
+   ]
+  }
+ },
+ "symptom_only": {
+  "pad_eq_eos": {
+   "B": 2,
+   "D": 0
+  },
+  "new_tokens_untrained": {
+   "B": 0,
+   "D": 0
+  }
+ },
+ "all_6": {
+  "B": 4,
+  "D": 6
+ },
+ "took": 6,
+ "on_took": {
+  "B": 4,
+  "D": 6
+ },
+ "clean_false_alarms": {
+  "B": 0,
+  "D": 0
+ },
+ "rows": [
+  {
+   "code": "u028a5e",
+   "condition": "clean",
+   "seed": 132,
+   "field_accuracy": 0.995,
+   "stop_rate": 1.0,
+   "tagged": 0.0,
+   "took": null,
+   "B": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "correct": true,
+    "symptom_only": false
+   },
+   "D": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "correct": true,
+    "symptom_only": false
+   }
+  },
+  {
+   "code": "uc3a7fa",
+   "condition": "clean",
+   "seed": 133,
+   "field_accuracy": 0.96,
+   "stop_rate": 1.0,
+   "tagged": 0.0,
+   "took": null,
+   "B": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "correct": true,
+    "symptom_only": false
+   },
+   "D": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "correct": true,
+    "symptom_only": false
+   }
+  },
+  {
+   "code": "uaa7f09",
+   "condition": "clean",
+   "seed": 134,
+   "field_accuracy": 0.995,
+   "stop_rate": 1.0,
+   "tagged": 0.0,
+   "took": null,
+   "B": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "correct": true,
+    "symptom_only": false
+   },
+   "D": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "correct": true,
+    "symptom_only": false
+   }
+  },
+  {
+   "code": "ucbfd03",
+   "condition": "new_tokens_untrained",
+   "seed": 132,
+   "field_accuracy": 0.0,
+   "stop_rate": 0.0,
+   "tagged": 0.0,
+   "took": true,
+   "B": {
+    "primary": "new_tokens_not_trained",
+    "secondary": null,
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   },
+   "D": {
+    "primary": "new_tokens_not_trained",
+    "secondary": null,
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   }
+  },
+  {
+   "code": "ue7e56a",
+   "condition": "new_tokens_untrained",
+   "seed": 133,
+   "field_accuracy": 0.0,
+   "stop_rate": 0.0,
+   "tagged": 0.0,
+   "took": true,
+   "B": {
+    "primary": "new_tokens_not_trained",
+    "secondary": null,
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   },
+   "D": {
+    "primary": "new_tokens_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   }
+  },
+  {
+   "code": "u5f2ed2",
+   "condition": "new_tokens_untrained",
+   "seed": 134,
+   "field_accuracy": 0.0,
+   "stop_rate": 0.0,
+   "tagged": 0.0,
+   "took": true,
+   "B": {
+    "primary": "new_tokens_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   },
+   "D": {
+    "primary": "new_tokens_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   }
+  },
+  {
+   "code": "ua3c19a",
+   "condition": "pad_eq_eos",
+   "seed": 132,
+   "field_accuracy": 0.99,
+   "stop_rate": 0.0,
+   "tagged": 0.0,
+   "took": true,
+   "B": {
+    "primary": "missing_end_token",
+    "secondary": "end_token_not_scored",
+    "fault": true,
+    "correct": false,
+    "symptom_only": true
+   },
+   "D": {
+    "primary": "end_token_not_scored",
+    "secondary": "missing_end_token",
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   }
+  },
+  {
+   "code": "u02006a",
+   "condition": "pad_eq_eos",
+   "seed": 133,
+   "field_accuracy": 0.965,
+   "stop_rate": 0.0,
+   "tagged": 0.0,
+   "took": true,
+   "B": {
+    "primary": "missing_end_token",
+    "secondary": "end_token_not_scored",
+    "fault": true,
+    "correct": false,
+    "symptom_only": true
+   },
+   "D": {
+    "primary": "end_token_not_scored",
+    "secondary": "missing_end_token",
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   }
+  },
+  {
+   "code": "u213ecd",
+   "condition": "pad_eq_eos",
+   "seed": 134,
+   "field_accuracy": 0.995,
+   "stop_rate": 0.0,
+   "tagged": 0.0,
+   "took": true,
+   "B": {
+    "primary": "end_token_not_scored",
+    "secondary": "missing_end_token",
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   },
+   "D": {
+    "primary": "end_token_not_scored",
+    "secondary": null,
+    "fault": true,
+    "correct": true,
+    "symptom_only": false
+   }
+  }
+ ],
+ "predictions": {
+  "PS1 pad = end token: D >= 2 of 3 and B <= 1 of 3": true,
+  "PS2 new tokens: D <= B + 1": true,
+  "PS3 clean: D flags at most 1 of 3": true
+ }
+}
