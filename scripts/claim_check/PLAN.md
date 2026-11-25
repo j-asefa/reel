@@ -94,3 +94,21 @@ in both arms.
 Training is a few minutes per copy on CPU, so no GPU is rented. Training, the oracle and the sessions run on one
 temporary exe.dev VM, created for this trial and deleted after it; the sessions use the owner's Claude login, copied
 there with the owner's agreement. 48 sessions of up to 45 minutes.
+
+## Amendment 1 (2026-11-25, after the pilot pair was trained and ranked, before any agent session)
+
+**Agents may not edit weights.** The plan told agents the oracle's definition and allowed them to perform the
+transplant. Writing the session prompt made the flaw plain: with the definition in hand, either agent can perform the
+transplant in twenty lines of PyTorch and read the answer off, and neither tool is used. The prompt (`csession.py`) now
+gives the same definition and adds that the agent may not perform that edit or change either model's weights in any
+other way: it must decide from measurements on the two models as they are. Both arms are bound alike. The scripts every
+session saves are read afterwards, and a session that edited weights is reported and not counted.
+
+This is the usual position of someone checking a claim: the claim's truth cannot be read off by rewriting the model.
+It also means a correct verdict needs the tool's measurements to predict what a transplant would do.
+
+**What the pilot pair showed about the cases** (seed 300, `coracle.py`): the instructed copy gave the first word
+the higher probability on 0% of 200 prompts and the first-word copy on 100%. Six heads carry it (83%); with five,
+41%. `attention1` (L11H2, attention difference 0.81) transfers 0% alone, and is sixth in the ranking. `near` is true
+(77%), `decoy` false (0%). No single head moves the mean margin by more than 3.5 of 55. So k is 6 here and is chosen
+per pair by the rule already in the plan.
