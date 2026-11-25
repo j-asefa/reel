@@ -37,7 +37,41 @@ that does, short of the transplant amendment 1 forbids.
 * Sessions took 13 to 29 minutes of the 45 allowed, with two running at once on 16 CPUs.
 * The cases behave as the plan assumed: the behaviour took (0% and 100%), six heads carry it, no single head does.
 
+## After `circuitreel swap`: the pilot rerun under amendment 2
+
+circuitreel gained the measurement the first pilot showed was missing (`circuitreel swap`, e2d49b9): a model run with
+chosen heads' weights from another. On the pilot pair it gives the oracle's numbers exactly, with controls and
+intervals, in about a minute (`results/pilot2/swap_vs_oracle.json`). The false claim was then run again on both arms
+under amendment 2's prompt: the claim worded as "the fine-tune put the behaviour in these heads", no definition
+given, nothing forbidden. Records in `results/pilot2/`.
+
+| Claim | Oracle | Arm C (circuitreel) | Arm T (TransformerLens) |
+|---|---|---|---|
+| `attention1`: L11H2 alone | false | does not hold, confidence 88, 23 min | does not hold, confidence 95, 24 min |
+
+Both were right, by the same measurement made two ways:
+
+* The circuitreel agent read the skill and ran `circuitreel swap`: L11H2's weights move 3% of the gap, 0 of 40
+  prompts change sign, eight same-layer control groups move 1% to 2%.
+* The TransformerLens agent did not use TransformerLens. It wrote 60 lines of PyTorch that copy the head's rows and
+  columns between the models, in both directions, and also copied every head except L11H2 (99% of the gap).
+
+## What the two pilots say together
+
+* **The wording of the claim decided the method, not the tool.** Asked what "carries" a behaviour and barred from
+  editing weights, both agents swapped outputs and were wrong. Asked where the fine-tune "put" it, both moved weights
+  and were right. The first pilot's failure came from the rule in amendment 1, not from either tool.
+* **A capable agent does not need circuitreel to get this right.** It needs the question posed about weights. So the
+  48-session trial would not show circuitreel beating TransformerLens, and it has not been run.
+* **What circuitreel adds here is convenience and form:** one command, controls and intervals by default, a line
+  saying where the weights differ at all, and a skill that says which swap answers which question. The agents'
+  times were the same.
+* **The method point stands apart from the tools.** An output swap between two fine-tunes made one head look as if
+  it carried a behaviour (27 of 40 prompts) that its weights do not carry (0 of 200), and a random set of six heads
+  flipped all 40. That is worth saying to anyone patching activations between a fine-tune and its base.
+
 ## Standing
 
-The 48-session trial has not been started. As designed it would most likely show both arms right on `top`, wrong on
-`attention1`, and tell us about output swaps rather than about the tools. Held for the owner's decision.
+The trial is closed without its counted sessions. Its prediction that circuitreel's arm would be right more often
+(Q1) was not tested, and the pilots give no reason to expect it. `circuitreel swap` stays: it is correct against an
+independent oracle and it is the measurement the skill now recommends for this question.
