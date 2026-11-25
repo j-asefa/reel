@@ -74,23 +74,31 @@ class HFSnapshotCallback(_HFBase):
     received it (``first_batch.json``; ``batch="counts"`` keeps no ids or text, ``"off"``
     nothing). Writing them never raises: a failure is a warning and training goes on.
 
-    * ``on_train_begin``: opens the spool (snapshot of step 0), writes the recipe and the
-      settings, and puts a read-only hook on the model for its first training call.
+    * ``on_train_begin``: writes the recipe and the settings, decides where the weights come
+      from (``weights``: its own snapshots, or the Trainer's checkpoints with ``weights.json``),
+      opens the spool (snapshot of step 0) when it writes snapshots, and puts a read-only hook
+      on the model for its first training call.
     * ``on_step_end``: snapshots when ``state.global_step`` is a scheduled step.
     * ``on_log``: appends the logged row, and the loss with its step.
-    * ``on_train_end``: flushes and marks the spool finished. A run that stops with an
+    * ``on_train_end``: flushes and marks the spool (or ``weights.json``) finished. A run that stops with an
       exception leaves the spool marked running; its snapshots can still be probed.
 
     Only the main process writes (``state.is_world_process_zero``)."""
 
-    def __init__(self, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None, batch: str = "full",
-                 answer_marker: Optional[str] = None):
-        from ..offline import BATCH_MODES
+    def __init__(self, out_dir, probes=None, snapshots: Optional[int] = None, every: Optional[int] = None,
+                 batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto"):
+        from ..offline import BATCH_MODES, WEIGHT_MODES
         if batch not in BATCH_MODES:
             raise ValueError(f"batch must be one of {BATCH_MODES}, got {batch!r}")
+        if weights not in WEIGHT_MODES:
+            raise ValueError(f"weights must be one of {WEIGHT_MODES}, got {weights!r}")
+        if weights == "checkpoints" and (snapshots is not None or every is not None):
+            raise ValueError("snapshots= and every= schedule circuitreel's own snapshots; with weights=\"checkpoints\" "
+                             "the Trainer's save_steps decides the steps")
         self.out_dir, self.spool = Path(out_dir), Path(out_dir) / "spool"
         self.probes, self.snapshots, self.every, self.batch = probes, snapshots, every, batch
-        self.answer_marker = answer_marker
+        self.answer_marker, self.weights = answer_marker, weights
+        self.weights_used = None                          # "spool" or "checkpoints", decided when training starts
         self.writer = None
         self.recipe = None
         self.trainer = None                               # set by circuitreel.watch
@@ -103,14 +111,27 @@ class HFSnapshotCallback(_HFBase):
             return
         import shutil
 
-        from ..offline import PROBES, write_recipe
-        from ..snapshots import SnapshotWriter
+        from ..offline import PROBES, WEIGHTS_RECORD, choose_weights, write_recipe, write_weights_record
+        from ..snapshots import MANIFEST, SnapshotWriter, SpoolError
         model = getattr(model, "module", model)           # unwrap DataParallel / DDP
-        schedule = {"every": self.every} if self.every else {"probes": self.snapshots}
-        self.writer = SnapshotWriter(model, self.spool, total_steps=state.max_steps or None,
-                                     run_info={"trainer": type(self).__module__, "max_steps": state.max_steps}, **schedule)
         tok = kwargs.get("processing_class") or kwargs.get("tokenizer")
+        for f in (MANIFEST, WEIGHTS_RECORD):                # refuse before anything of the earlier run is overwritten
+            if (self.spool / f).exists():
+                raise SpoolError(f"{self.spool} already holds a run ({f}); use a new directory for each run")
+        self.spool.mkdir(parents=True, exist_ok=True)
         self.recipe = write_recipe(model, self.spool, tok)
+        mode, why = choose_weights(self.weights, args, state, self.recipe,
+                                   scheduled=self.snapshots is not None or self.every is not None)
+        self.weights_used = mode
+        if mode == "checkpoints":
+            write_weights_record(model, self.spool, args, state, why)
+            print(f"circuitreel: no separate snapshots; the record points at the Trainer's checkpoints in "
+                  f"{args.output_dir} ({why})")
+        else:
+            schedule = {"every": self.every} if self.every else {"probes": self.snapshots or 10}
+            self.writer = SnapshotWriter(model, self.spool, total_steps=state.max_steps or None,
+                                         run_info={"trainer": type(self).__module__, "max_steps": state.max_steps,
+                                                   "weights_why": why}, **schedule)
         if self.probes is not None:
             shutil.copyfile(self.probes, self.spool / PROBES)
         self._keep("the training settings", self._write_training, args, state, kwargs)
@@ -175,7 +196,7 @@ class HFSnapshotCallback(_HFBase):
             self.writer.after_step(state.global_step)
 
     def on_log(self, args, state, control, logs=None, **kwargs):
-        if self.writer is None or not logs:
+        if self.weights_used is None or not logs:
             return
         from ..offline import LOSSES, TRAINER_LOG
         self._keep("a trainer log row", self._write_log_row, self.spool / TRAINER_LOG, state.global_step, logs)
@@ -202,3 +223,6 @@ class HFSnapshotCallback(_HFBase):
         if self.writer is not None:
             self.writer.close()
             self.writer = None
+        if self.weights_used == "checkpoints":
+            from ..offline import close_weights_record
+            self._keep("the end of the run", close_weights_record, self.spool, state)

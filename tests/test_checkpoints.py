@@ -31,7 +31,8 @@ PRECISION = dict(dtype="float32", quantization="none")
 quiet = dict(log=lambda *_: None)
 
 
-def train(tmp_path, name="hf", save_only_model=False, watch_dir=None, lora=None, full=False, save_steps=3, steps=STEPS):
+def train(tmp_path, name="hf", save_only_model=False, watch_dir=None, lora=None, full=False, save_steps=3, steps=STEPS,
+          watch_kw=None, **arg_kw):
     """A tiny Llama fine-tuned by the Trainer, saving a checkpoint every ``save_steps``."""
     from transformers import AutoModelForCausalLM, Trainer, TrainingArguments, set_seed
     base = base_dir(tmp_path)
@@ -45,11 +46,13 @@ def train(tmp_path, name="hf", save_only_model=False, watch_dir=None, lora=None,
     out = tmp_path / name
     args = TrainingArguments(output_dir=str(out), max_steps=steps, per_device_train_batch_size=8, learning_rate=2e-2,
                              logging_steps=3, report_to=[], save_strategy="steps", save_steps=save_steps,
-                             save_only_model=save_only_model, use_cpu=True, seed=0, data_seed=0, disable_tqdm=True)
+                             save_only_model=save_only_model, use_cpu=True, seed=0, data_seed=0, disable_tqdm=True,
+                             **arg_kw)
     trainer = Trainer(model=model, args=args, train_dataset=data)
     if watch_dir is not None:
-        watch(trainer, watch_dir, snapshots=4)
+        watch(trainer, watch_dir, **({"snapshots": 4} if watch_kw is None else watch_kw))
     trainer.train()
+    train.last_model = model
     return out
 
 
@@ -223,3 +226,96 @@ def test_pretrained_gpt2_checkpoints_with_text_probes_and_json_answers(tmp_path,
     summary = json.loads((tmp_path / "hf" / "circuitreel" / "answers.json").read_text())
     taught = [r for r in summary["rows"] if r["group"] == "taught"]
     assert [r["step"] for r in taught] == [0, 2, 4] and taught[-1]["logprob"] > taught[0]["logprob"]
+
+
+# ---------------------------------------------------------------------- watch with weights from the checkpoints
+def test_watch_on_a_checkpointing_run_keeps_the_record_and_no_second_copy(tmp_path, capsys):
+    """A run that saves LoRA checkpoints anyway: ``watch`` writes the record and no snapshots, and
+    ``probe`` reads the checkpoints with the trainer's fingerprint, so the base is verified."""
+    plain = train(tmp_path, name="plain")
+    plain_weights = {n: p.detach().clone() for n, p in train.last_model.named_parameters()}
+    run = tmp_path / "runs" / "ck"
+    out = train(tmp_path, name="hf", watch_dir=run, watch_kw={})
+    assert "no separate snapshots" in capsys.readouterr().out
+    for n, p in train.last_model.named_parameters():
+        assert torch.equal(p, plain_weights[n]), f"{n} diverged with circuitreel.watch"
+    spool = run / "spool"
+    assert not (spool / "spool.json").exists() and not list(spool.glob("step-*.safetensors"))
+    weights = json.loads((spool / "weights.json").read_text())
+    assert weights["source"] == "checkpoints" and weights["state"] == "finished" and weights["last_step"] == STEPS
+    assert weights["checkpoint_dir"] == str(out.resolve()) and weights["base_fingerprint"]
+    for f in ("recipe.json", "training.json", "trainer_log.jsonl", "loss.jsonl", "first_batch.json", "dataset_scan.json"):
+        assert (spool / f).exists(), f
+    assert main(["check", str(run)]) == 0
+
+    probes = write_probes(tmp_path / "probes.jsonl", PROBES)
+    a = probe_run(run, probes=probes, capabilities=False, **quiet)
+    assert a["frozen_weights_verified"] is True and a["spool_state"] == "finished"
+    assert a["steps"] == [0, 3, 6, 9, 12] and a["checkpoints"]["recorded_by"] == "watch"
+    ra = json.loads(open(a["run_json"]).read())
+    validate_run(ra)
+    assert ra["run"]["training"]["arguments"]["learning_rate"] == 2e-2 and ra["run"]["checkpoints"]["frozen_weights_verified"]
+
+    # the same run recorded with circuitreel's own snapshots gives the same record
+    spooled = tmp_path / "runs" / "spool"
+    train(tmp_path, name="hf2", watch_dir=spooled, watch_kw={"weights": "spool", "every": 3})
+    assert (spooled / "spool" / "spool.json").exists() and not (spooled / "spool" / "weights.json").exists()
+    b = probe_run(spooled, probes=probes, capabilities=False, **quiet)
+    assert comparable(ra) == comparable(json.loads(open(b["run_json"]).read()))
+
+    # the CLI: no precision flags are needed, and none of the NOT VERIFIED warning
+    assert main(["probe", str(run), "--probes", str(probes), "--no-capabilities", "--no-retention"]) == 0
+    printed = capsys.readouterr().out
+    assert "probed steps [0, 3, 6, 9, 12]" in printed and "NOT VERIFIED" not in printed
+    assert main(["probe", str(run), "--dtype", "float32"]) == 2
+    assert main(["probe", str(run), "--follow"]) == 2
+    assert "cannot be followed" in capsys.readouterr().err
+
+
+def test_a_recorded_run_refuses_another_base_and_finds_moved_checkpoints(tmp_path, capsys):
+    run = tmp_path / "runs" / "ck"
+    out = train(tmp_path, watch_dir=run, watch_kw={})
+    probes = write_probes(tmp_path / "probes.jsonl", PROBES)
+    moved = tmp_path / "elsewhere"
+    shutil.move(str(out), str(moved))
+    with pytest.raises(SetupError, match="--checkpoints DIR"):
+        probe_run(run, probes=probes, capabilities=False, **quiet)
+    res = probe_run(run, probes=probes, capabilities=False, checkpoints=moved, **quiet)
+    assert res["steps"] == [0, 3, 6, 9, 12] and res["frozen_weights_verified"] is True
+    assert main(["probe", str(run), "--checkpoints", str(moved), "--probes", str(probes), "--no-capabilities",
+                 "--no-retention"]) == 0
+    capsys.readouterr()
+
+    cfg = transformers.AutoConfig.from_pretrained(base_dir(tmp_path))
+    torch.manual_seed(5)                                               # other base weights under the same name
+    transformers.LlamaForCausalLM(cfg).save_pretrained(base_dir(tmp_path))
+    with pytest.raises(SetupError, match="not the trainer's"):
+        probe_run(run, probes=probes, capabilities=False, checkpoints=moved, **quiet)
+
+
+@pytest.mark.parametrize("why, kw, arg_kw", [
+    ("a snapshot schedule", {"snapshots": 4}, {}),
+    ("deletes old checkpoints", {}, {"save_total_limit": 2}),
+    ("too few checkpoints", {}, {"save_steps": 6}),
+])
+def test_auto_writes_snapshots_when_the_checkpoints_will_not_do(tmp_path, why, kw, arg_kw):
+    run = tmp_path / "runs" / "x"
+    arg_kw = dict(arg_kw)
+    train(tmp_path, watch_dir=run, watch_kw=kw, save_steps=arg_kw.pop("save_steps", 3), **arg_kw)
+    manifest = json.loads((run / "spool" / "spool.json").read_text())
+    assert not (run / "spool" / "weights.json").exists() and why in manifest["run"]["weights_why"]
+
+
+def test_weights_checkpoints_and_a_schedule_contradict(tmp_path):
+    with pytest.raises(ValueError, match="save_steps decides"):
+        train(tmp_path, watch_dir=tmp_path / "r", watch_kw={"weights": "checkpoints", "every": 3})
+
+
+def test_a_used_run_directory_is_refused_before_anything_is_overwritten(tmp_path):
+    from circuitreel.snapshots import SpoolError
+    run = tmp_path / "runs" / "ck"
+    train(tmp_path, watch_dir=run, watch_kw={})
+    before = {p.name: p.read_bytes() for p in (run / "spool").iterdir() if p.is_file()}
+    with pytest.raises(SpoolError, match="already holds a run"):
+        train(tmp_path, name="again", watch_dir=run, watch_kw={})
+    assert {p.name: p.read_bytes() for p in (run / "spool").iterdir() if p.is_file()} == before

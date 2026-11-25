@@ -17,6 +17,7 @@ the trainer's fingerprint, probes every snapshot and writes ``run.json`` and
 Layout of a run directory::
 
     runs/x/spool/spool.json, index.jsonl, step-*.safetensors   the snapshots
+    runs/x/spool/weights.json                                  or, instead: where the Trainer's checkpoints are, and the fingerprint
     runs/x/spool/recipe.json, adapter/adapter_config.json      how to rebuild the model
     runs/x/spool/probes.jsonl                                  your probe prompts, if given
     runs/x/spool/loss.jsonl                                    every loss the trainer logged
@@ -66,6 +67,9 @@ SCAN_SAMPLE, SCAN_SAMPLE_CHARS = 200, 100_000            # rows shown as text, a
 RECIPE_FORMAT = "circuitreel.recipe/1"
 TRAINING_FORMAT, BATCH_FORMAT = "circuitreel.training/1", "circuitreel.first_batch/1"
 BATCH_MODES = ("full", "counts", "off")
+WEIGHTS_RECORD, WEIGHTS_FORMAT = "weights.json", "circuitreel.weights/1"
+WEIGHT_MODES = ("auto", "spool", "checkpoints")
+MIN_CHECKPOINTS = 4                                      # fewer planned checkpoints than this: auto writes snapshots
 BATCH_ROWS = 8                                           # rows of the first batch kept
 # TrainingArguments that decide how the weights move. A chosen list, not the whole object: the
 # rest is paths, hub names and reporting, which do not belong in a record that gets shared.
@@ -81,15 +85,24 @@ class SetupError(RuntimeError):
 
 
 # ---------------------------------------------------------------------- trainer side
-def watch(trainer, out_dir, probes=None, snapshots: int = 10, every: Optional[int] = None, batch: str = "full",
-          answer_marker: Optional[str] = None):
+def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every: Optional[int] = None,
+          batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto"):
     """Add snapshot writing to a Hugging Face ``Trainer`` (also TRL's ``SFTTrainer`` and
     Unsloth, which train through it). Call before ``trainer.train()``.
 
     out_dir : the run directory; snapshots go to ``out_dir/spool``. Use a new one per run.
     probes : optional path to a probe file (see the module docstring); it is copied into the
         spool so ``circuitreel probe`` needs no arguments.
-    snapshots : how many to write over the run, plus step 0 and the last step.
+    weights : where the weights at each step come from. ``"spool"``: circuitreel clones the
+        trainable weights itself and writes them to ``out_dir/spool``. ``"checkpoints"``: no
+        second copy; the record points at the ``checkpoint-N`` directories the Trainer saves
+        anyway (``save_strategy="steps"``), and holds the fingerprint of the frozen weights so
+        ``probe`` can check the rebuilt base against them. ``"auto"`` (default): checkpoints when
+        the Trainer saves a LoRA adapter at least ``MIN_CHECKPOINTS`` times, keeps every
+        checkpoint (no ``save_total_limit``) and no schedule was given here; otherwise the spool.
+        Live following (``probe --follow``) needs the spool.
+    snapshots : how many to write over the run, plus step 0 and the last step (default 10).
+        Giving it (or ``every``) means the spool.
     every : alternatively, snapshot every ``every`` optimiser steps.
     batch : what to keep of the first training batch (``first_batch.json``). ``"full"``: up to
         8 rows with their token ids, label mask and decoded text, which is a sample of the
@@ -109,7 +122,7 @@ def watch(trainer, out_dir, probes=None, snapshots: int = 10, every: Optional[in
     LoRA adapter) and a background thread writes them; the first batch is read, not altered."""
     from .integrations.hf import HFSnapshotCallback
     cb = HFSnapshotCallback(out_dir, probes=probes, snapshots=snapshots, every=every, batch=batch,
-                            answer_marker=answer_marker)
+                            answer_marker=answer_marker, weights=weights)
     cb.trainer = trainer                                  # for the collator's name, read when training starts
     trainer.add_callback(cb)
     return cb
@@ -605,14 +618,84 @@ def read_training_records(spool) -> dict:
     return out
 
 
+def _planned_checkpoints(args, max_steps: Optional[int]) -> Optional[int]:
+    """How many ``checkpoint-N`` directories a ``save_strategy="steps"`` run will write, or None when not known."""
+    every = getattr(args, "save_steps", None)
+    if not max_steps or not every:
+        return None
+    if every < 1:                                        # a fraction of the run
+        import math
+        every = math.ceil(every * max_steps)
+    return int(max_steps) // int(every)
+
+
+def choose_weights(weights: str, args, state, recipe: dict, scheduled: bool) -> tuple:
+    """``(mode, why)``: ``"spool"`` or ``"checkpoints"``, and the reason in words (kept in the record)."""
+    if weights != "auto":
+        return weights, f"weights={weights!r} was given"
+    strategy = str(getattr(getattr(args, "save_strategy", None), "value", getattr(args, "save_strategy", None)))
+    planned = _planned_checkpoints(args, getattr(state, "max_steps", None))
+    if scheduled:
+        return "spool", "a snapshot schedule (snapshots= or every=) was given"
+    if recipe.get("loader") not in ("peft", "unsloth"):
+        return "spool", "the model is not a LoRA adapter that can be rebuilt from its checkpoints"
+    if strategy != "steps":
+        return "spool", f"the Trainer saves no step checkpoints (save_strategy={strategy!r})"
+    if getattr(args, "save_total_limit", None):
+        return "spool", f"the Trainer deletes old checkpoints (save_total_limit={args.save_total_limit})"
+    if planned is None or planned < MIN_CHECKPOINTS:
+        return "spool", f"the Trainer saves too few checkpoints ({planned}; at least {MIN_CHECKPOINTS} wanted)"
+    return "checkpoints", f"the Trainer saves a LoRA checkpoint every {args.save_steps} steps ({planned} planned) and keeps them all"
+
+
+def write_weights_record(model, spool, args, state, why: str) -> dict:
+    """``weights.json``: the record that stands in for a spool when the Trainer's checkpoints hold the
+    weights. It names their directory and keeps what the checkpoints lack: the fingerprint of the
+    frozen weights and the trainable parameters' names, shapes and dtypes. Raises, as a spool does, when
+    the directory already holds a run."""
+    from .snapshots import _atomic_json, base_fingerprint, gpu_identity, trainable
+    spool = Path(spool)
+    for f in (MANIFEST, WEIGHTS_RECORD):
+        if (spool / f).exists():
+            raise SpoolError(f"{spool} already holds a run ({f}); use a new directory for each run")
+    params = trainable(model)
+    doc = {"format": WEIGHTS_FORMAT, "source": "checkpoints", "state": "running", "why": why,
+           "checkpoint_dir": str(Path(args.output_dir).resolve()), "save_steps": getattr(args, "save_steps", None),
+           "total_steps": getattr(state, "max_steps", None) or None,
+           "base_fingerprint": base_fingerprint(model), "base_fingerprint_values": base_fingerprint(model, with_dtype=False),
+           "trainable": {n: [list(p.shape), str(p.dtype)] for n, p in params.items()},
+           "trainer_gpu": gpu_identity(model)}
+    _atomic_json(spool / WEIGHTS_RECORD, doc)
+    return doc
+
+
+def close_weights_record(spool, state) -> None:
+    from .snapshots import _atomic_json
+    path = Path(spool) / WEIGHTS_RECORD
+    doc = json.loads(path.read_text())
+    doc.update(state="finished", last_step=getattr(state, "global_step", None))
+    _atomic_json(path, doc)
+
+
+def read_weights_record(spool) -> Optional[dict]:
+    """The ``weights.json`` of a run whose weights are the Trainer's checkpoints, or None for a spool."""
+    path = Path(spool) / WEIGHTS_RECORD
+    if not path.exists():
+        return None
+    doc = json.loads(path.read_text())
+    if doc.get("format") != WEIGHTS_FORMAT:
+        raise SetupError(f"unsupported weights record format {doc.get('format')!r} in {path}")
+    return doc
+
+
 # ---------------------------------------------------------------------- prober side
 def spool_dir(run_dir) -> Path:
-    """The spool of a run directory (or the directory itself when it is the spool)."""
+    """The spool of a run directory (or the directory itself when it is the spool). A run whose
+    weights are the Trainer's checkpoints has ``weights.json`` there in place of ``spool.json``."""
     p = Path(run_dir)
-    if (p / MANIFEST).exists():
-        return p
-    if (p / "spool" / MANIFEST).exists():
-        return p / "spool"
+    for d in (p, p / "spool"):
+        if (d / MANIFEST).exists() or (d / WEIGHTS_RECORD).exists():
+            return d
     raise SetupError(f"no snapshots in {p}: expected {p / 'spool' / MANIFEST}. Add "
                      f"`circuitreel.watch(trainer, \"{p}\")` before trainer.train() and train first.")
 
@@ -812,18 +895,31 @@ def _attach(model, loader: str):
 
 def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] = None, model_spec: Optional[str] = None,
               capabilities: bool = True, cap: int = 30, timeout_s: Optional[float] = None, log=print, answers_only: bool = True,
-              retention: bool = True) -> dict:
+              retention: bool = True, checkpoints=None) -> dict:
     """Probe every snapshot of a run directory and write ``run.json`` and ``dashboard.html``
     into it. Returns ``{"run_json", "dashboard", "steps", "probes", "loader"}``.
 
     probes : a probe file; default the one ``watch`` copied into the spool, if any.
     capabilities : also use the built-in capability probes the base model answers correctly
         (at most ``cap`` per category). Needs a tokenizer; skipped with a note without one.
-    follow : keep probing while the trainer is still writing (another GPU or machine only)."""
+    follow : keep probing while the trainer is still writing (another GPU or machine only).
+    checkpoints : for a run recorded with ``weights="checkpoints"``, where the Trainer's
+        ``checkpoint-N`` directories are now, when not where the record says (copied to
+        another machine, say)."""
     run_dir = Path(run_dir)
     spool = spool_dir(run_dir)
     out_dir = run_dir if spool != run_dir else run_dir.parent
-    manifest, _ = read_spool(spool)
+    weights = read_weights_record(spool)
+    if weights is None:
+        if checkpoints is not None:
+            raise SetupError(f"{spool} holds its own snapshots; --checkpoints applies to a run recorded with "
+                             "weights=\"checkpoints\"")
+        manifest, _ = read_spool(spool)
+    else:
+        manifest = {"run": {}}
+    if weights is not None and follow:
+        raise SetupError("this run's weights are the Trainer's checkpoints, which cannot be followed while it trains; "
+                         "probe after training, or record with watch(..., weights=\"spool\") to follow")
     if answers_only:
         import os
         os.environ["UNSLOTH_RETURN_LOGITS"] = "1"
@@ -852,8 +948,48 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
     if "trainer_log" in kept:
         log(f"trainer log: {kept['trainer_log']['rows']} rows in {spool / TRAINER_LOG} "
             f"({', '.join(kept['trainer_log']['names'])})")
-    return _probe(model, tok, loader, spool, out_dir, path, losses, run_info, answers_only=answers_only,
-                  capabilities=capabilities, cap=cap, follow=follow, timeout_s=timeout_s, log=log, retention=retention)
+    source, extra = spool, {}
+    if weights is not None:
+        source, run_info["checkpoints"] = _recorded_checkpoints(model, spool, weights, checkpoints, log)
+        extra["checkpoints"] = run_info["checkpoints"]
+    res = _probe(model, tok, loader, source, out_dir, path, losses, run_info, answers_only=answers_only,
+                 capabilities=capabilities, cap=cap, follow=follow, timeout_s=timeout_s, log=log, retention=retention)
+    return {**res, **extra}
+
+
+def _recorded_checkpoints(model, spool: Path, weights: dict, where, log) -> tuple:
+    """``(source, info)`` for a run recorded with ``weights="checkpoints"``: the Trainer's
+    ``checkpoint-N`` directories as a source, carrying the trainer's fingerprint and trainable
+    parameters so the prober checks the rebuilt model against them as it does for a spool."""
+    from .checkpoints import CheckpointError, CheckpointSource, adapter_settings, scan, trainer_history
+    ck_dir = Path(where) if where is not None else Path(weights["checkpoint_dir"])
+    if not ck_dir.is_dir():
+        raise SetupError(f"the Trainer's checkpoints were written to {ck_dir}, which is not here. Pass "
+                         "--checkpoints DIR for where they are now.")
+    try:
+        ckpts, notes = scan(ck_dir)
+        settings = adapter_settings(ckpts)
+        history = trainer_history(ckpts)
+        source = CheckpointSource(model, ck_dir, ckpts, settings, history)
+    except CheckpointError as e:
+        raise SetupError(str(e)) from e
+    for n in notes:
+        log(f"checkpoints: {n}")
+    source.manifest.update(
+        base_fingerprint=weights["base_fingerprint"], base_fingerprint_values=weights.get("base_fingerprint_values"),
+        trainable=weights["trainable"], trainer_gpu=weights.get("trainer_gpu"), unverified_reason=None,
+        source_description=f"the Trainer's own checkpoints in {ck_dir} (checkpoint-N/adapter_model.safetensors), recorded "
+                           "by circuitreel.watch with the trainer's fingerprint and probed in a separately built model")
+    steps = [s for s, _ in ckpts]
+    if weights.get("state") == "finished" and weights.get("last_step") and steps[-1] != weights["last_step"]:
+        source.manifest["state"] = "partial"
+    elif weights.get("state") == "finished":
+        source.manifest["state"] = "finished"
+    info = {"output_dir": str(ck_dir), "checkpoint_steps": steps, "passed_over": notes, "recorded_by": "watch",
+            "weights_why": weights.get("why"), "frozen_weights_verified": True, "step_0": source.step0_note,
+            "max_steps": weights.get("total_steps"), "last_checkpoint_step": steps[-1]}
+    log(f"checkpoints: steps {steps} in {ck_dir}" + ("" if source.step0 is None else ", plus step 0 (base model)"))
+    return source, info
 
 
 def _retention(model, tok, loader: str, prober, log) -> Optional[dict]:

@@ -67,6 +67,13 @@ Read them before interpreting anything else when a fine-tune did not learn:
 counts (never ids or text) to `run.training`, `run.first_batch` and `run.dataset_scan` in `run.json`. A run directory written by an
 older circuitreel has none of these; say they are absent, do not infer them.
 
+**`weights.json` instead of `spool.json`.** When the Trainer saved LoRA checkpoints anyway,
+`watch` writes no snapshots of its own: `runs/NAME/spool/weights.json` names the checkpoint
+directory and holds the trainer's fingerprint. Probe it the usual way (`circuitreel probe
+runs/NAME`); the base is verified, and no `--dtype` is needed. If the checkpoints were moved, add
+`--checkpoints NEW_DIR`. Such a run cannot be followed live (`--follow`); that needs
+`watch(..., weights="spool")`.
+
 **No training script, or the run already finished?** If the Hugging Face `Trainer` saved LoRA
 checkpoints (`checkpoint-N/adapter_model.safetensors`), probe those instead of using `watch`:
 

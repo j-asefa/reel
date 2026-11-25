@@ -63,6 +63,7 @@ def main(argv=None):
                    help="skip the chat retention check (generated replies to fixed questions at the first and last snapshot)")
     p.add_argument("--checkpoints", default=None, metavar="OUTPUT_DIR",
                    help="instead of a watch directory: a Hugging Face Trainer output_dir with checkpoint-N/ LoRA adapters. "
+                        "With a watch directory recorded with weights=\"checkpoints\": where those checkpoints are now. "
                         "Probe answers only unless --full")
     p.add_argument("--full", action="store_true",
                    help="also record attention rows and measure interventions (head and layer ablations, patching); "
@@ -105,16 +106,17 @@ def main(argv=None):
     if args.cmd == "probe":
         from .offline import SetupError, probe_checkpoints, probe_run
         from .stats import format_stats, load, run_stats
-        if (args.run_dir is None) == (args.checkpoints is None):
-            print("circuitreel probe: give a watch run directory or --checkpoints OUTPUT_DIR (one of them)", file=sys.stderr)
+        if args.run_dir is None and args.checkpoints is None:
+            print("circuitreel probe: give a watch run directory, --checkpoints OUTPUT_DIR, or both (a run recorded with "
+                  "weights=\"checkpoints\" whose checkpoints have moved)", file=sys.stderr)
             return 2
         ckpt_only = {"--dtype": args.dtype, "--quantization": args.quantization,
                      "--out": args.out, "--loader": args.loader != "peft"}
-        if args.checkpoints is None and any(ckpt_only.values()):
-            print(f"circuitreel probe: {', '.join(k for k, v in ckpt_only.items() if v)} only apply with --checkpoints",
-                  file=sys.stderr)
+        if (args.checkpoints is None or args.run_dir is not None) and any(ckpt_only.values()):
+            print(f"circuitreel probe: {', '.join(k for k, v in ckpt_only.items() if v)} only apply with --checkpoints "
+                  "and no run directory (a watch record already says how the base was loaded)", file=sys.stderr)
             return 2
-        if args.checkpoints is not None and (args.follow or args.model):
+        if args.run_dir is None and (args.follow or args.model):
             print("circuitreel probe: --follow and --model do not apply with --checkpoints", file=sys.stderr)
             return 2
         if args.full and args.answers_only:
@@ -122,7 +124,7 @@ def main(argv=None):
             return 2
         answers_only = not args.full
         try:
-            if args.checkpoints is not None:
+            if args.run_dir is None:
                 res = probe_checkpoints(args.checkpoints, probes=args.probes, out=args.out, dtype=args.dtype,
                                         quantization=args.quantization, loader=args.loader, device=args.device,
                                         capabilities=not args.no_capabilities, cap=args.cap, answers_only=answers_only,
@@ -130,7 +132,7 @@ def main(argv=None):
             else:
                 res = probe_run(args.run_dir, answers_only=answers_only, probes=args.probes, follow=args.follow,
                                 device=args.device, model_spec=args.model, capabilities=not args.no_capabilities, cap=args.cap,
-                                retention=not args.no_retention)
+                                retention=not args.no_retention, checkpoints=args.checkpoints)
         except SetupError as err:
             print(f"circuitreel probe: {err}", file=sys.stderr)
             return 2
@@ -152,7 +154,7 @@ def main(argv=None):
         print(f"\nwrote {res['run_json']} and {res['dashboard']}")
         if not answers_only:
             print(f"more: circuitreel stats {res['run_json']} --kind mean|patch --metric margin --step N --json out.json")
-        print(f"view: circuitreel serve {Path(res['run_json']).parent if args.checkpoints else args.run_dir}")
+        print(f"view: circuitreel serve {Path(res['run_json']).parent if args.run_dir is None else args.run_dir}")
         return 0
     if args.cmd == "check":
         from .checks import RULES, input_checks, not_checked
