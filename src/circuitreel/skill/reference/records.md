@@ -1,0 +1,69 @@
+# The records `watch` writes
+
+`watch` also writes records into `runs/NAME/spool` that the weights cannot give back. Read them
+before interpreting anything else when a fine-tune did not learn.
+
+## `first_batch.json`
+
+The first training batch as the model received it.
+
+- Per row: `length`, `padding`, `scored` and `scored_spans` (the positions the loss grades,
+  `labels != -100`), `starts_with_bos`, `ends_with_eos`, and with the default `batch="full"`
+  the token ids, `text` and `scored_text`.
+- `scored_fraction` is the share of real tokens graded over the whole batch.
+- State what it shows, for example "the loss covered 100% of tokens, prompt included" or "0 of
+  8 rows start with the beginning-of-sequence token"; whether that is a fault depends on what
+  the user intended, so ask or check the script before calling it one.
+- Unsloth packs a batch's examples into one row; the record then has `sequences` and each
+  example is one packed sequence, with `scored_spans` counted from its own start.
+- It is a sample of the user's training data: do not paste `text` into anything shared without
+  asking. `batch="counts"` records no ids or text, `batch="off"` nothing.
+
+## `dataset_scan.json`
+
+The whole training set, where the batch record is one batch.
+
+- `examples`, `tokens` (min, median, max), `openings` (the first three tokens of a row and how
+  many rows share them: a second template shows as a second opening), `ends_with_eos`,
+  `exact_duplicates`, and with `batch="full"` a random `sample` of up to 200 rows as text.
+- Read the sample for rows whose answer contradicts their request, and for a phrase that recurs
+  in a few rows with unusual answers; a fault in a few per cent of the rows is rarely in the
+  first batch.
+- The sample is the user's training data: the same care applies.
+
+## `training.json`
+
+Learning rate, schedule, batch size, accumulation, clipping, seed and the trainer, collator,
+optimiser and schedule classes.
+
+## `trainer_log.jsonl`
+
+Every row the trainer logged, by its own names (`loss`, `learning_rate`, `grad_norm`,
+`eval_loss`, ...), one JSON object per line with `step`.
+
+## `loss.jsonl` and `index.jsonl`
+
+`runs/NAME/spool/loss.jsonl` has every logged loss, and `index.jsonl` every snapshot.
+
+## What `probe` copies from them
+
+`probe` prints a `first batch:` and a `training set:` line and copies the settings and the
+counts (never ids or text) to `run.training`, `run.first_batch` and `run.dataset_scan` in
+`run.json`. A run directory written by an older circuitreel has none of these; say they are
+absent, do not infer them.
+
+## `weights.json` instead of `spool.json`
+
+When the Trainer saved LoRA checkpoints anyway, `watch` writes no snapshots of its own:
+`runs/NAME/spool/weights.json` names the checkpoint directory and holds the trainer's
+fingerprint. Probe it the usual way (`circuitreel probe runs/NAME`); the base is verified, and
+no `--dtype` is needed. If the checkpoints were moved, add `--checkpoints NEW_DIR`. Such a run
+cannot be followed live (`--follow`); that needs `watch(..., weights="spool")`.
+
+## Check the plain causes first
+
+circuitreel's probes and interventions do not look at the data or the configuration; the
+records above and `circuitreel check` do. Before reading head-level results for a fine-tune
+that went wrong, check: the chat template matches the base model, labels are not masked away,
+an end-of-sequence token is present, the learning rate and step count are sane, and the loss in
+`loss.jsonl` actually fell.

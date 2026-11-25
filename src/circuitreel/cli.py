@@ -102,7 +102,9 @@ def main(argv=None):
                                        "records on this machine (exit 0 identical, 1 differ, 2 no verdict)"))
     k = sub.add_parser("skill", help="print the agent skill, or install it for a coding agent")
     k.add_argument("--install", nargs="?", const="", default=None, metavar="DIR",
-                   help="copy to DIR/circuitreel/SKILL.md (default DIR: ~/.claude/skills)")
+                   help="copy SKILL.md and its reference files to DIR/circuitreel/ (default DIR: ~/.claude/skills)")
+    k.add_argument("--file", default="SKILL.md", metavar="NAME",
+                   help="print this file of the skill instead of SKILL.md, e.g. reference/checks.md")
     args = ap.parse_args(argv)
     if args.cmd == "preflight":
         from .preflight import run as preflight_run
@@ -110,9 +112,13 @@ def main(argv=None):
             ap.error("--worker is internal")
         return preflight_run(args)
     if args.cmd == "skill":
-        from .offline import install_skill, skill_text
+        from .offline import SetupError, install_skill, skill_text
         if args.install is None:
-            print(skill_text())
+            try:
+                print(skill_text(args.file))
+            except SetupError as err:
+                print(f"circuitreel skill: {err}", file=sys.stderr)
+                return 2
         else:
             print(f"installed {install_skill(args.install or None)}")
         return 0

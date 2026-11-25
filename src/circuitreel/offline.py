@@ -1233,14 +1233,25 @@ def probe_checkpoints(out_dir, probes=None, out=None, dtype: Optional[str] = Non
 
 
 # ---------------------------------------------------------------------- the skill file
-def skill_text() -> str:
-    return (Path(__file__).parent / "skill" / "SKILL.md").read_text(encoding="utf-8")
+def skill_files() -> list:
+    """The skill's files, relative to its directory: ``SKILL.md`` first, then the reference files it links to."""
+    root = Path(__file__).parent / "skill"
+    return ["SKILL.md"] + sorted(str(p.relative_to(root)).replace("\\", "/") for p in (root / "reference").glob("*.md"))
+
+
+def skill_text(name: str = "SKILL.md") -> str:
+    """One file of the skill, by its relative name. ``SetupError`` for a name the skill does not have."""
+    if name not in skill_files():
+        raise SetupError(f"the skill has no file {name}; it has: {', '.join(skill_files())}")
+    return (Path(__file__).parent / "skill" / name).read_text(encoding="utf-8")
 
 
 def install_skill(directory=None) -> Path:
-    """Copy the agent skill to ``directory/circuitreel/SKILL.md`` (default ``~/.claude/skills``)."""
+    """Copy the agent skill, ``SKILL.md`` and its reference files, to ``directory/circuitreel/`` (default
+    ``~/.claude/skills``). Returns the path of the installed ``SKILL.md``."""
     dest = Path(directory).expanduser() if directory else Path.home() / ".claude" / "skills"
-    target = dest / "circuitreel" / "SKILL.md"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(Path(__file__).parent / "skill" / "SKILL.md", target)
-    return target
+    for name in skill_files():
+        target = dest / "circuitreel" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(Path(__file__).parent / "skill" / name, target)
+    return dest / "circuitreel" / "SKILL.md"

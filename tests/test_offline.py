@@ -461,6 +461,18 @@ def test_skill_is_packaged_and_installs(tmp_path, capsys):
     assert main(["skill", "--install", str(tmp_path)]) == 0
     assert (tmp_path / "circuitreel" / "SKILL.md").read_text() == skill_text()
     assert install_skill(tmp_path) == tmp_path / "circuitreel" / "SKILL.md"
+    # the reference files SKILL.md links to are installed beside it, and every link resolves
+    import re
+    from circuitreel.offline import skill_files
+    names = skill_files()
+    assert names[0] == "SKILL.md" and "reference/checks.md" in names and len(names) >= 6
+    for name in names:
+        assert (tmp_path / "circuitreel" / name).read_text() == skill_text(name)
+        for link in re.findall(r"\]\(([^)#]+\.md)\)", skill_text(name)):
+            assert (tmp_path / "circuitreel" / Path(name).parent / link).exists(), (name, link)
+    assert len(skill_text().splitlines()) < 500
+    assert main(["skill", "--file", "reference/checks.md"]) == 0 and "chat retention" in capsys.readouterr().out
+    assert main(["skill", "--file", "nope.md"]) == 2 and "has no file" in capsys.readouterr().err
 
 
 def test_capability_prompts_on_pretrained_gpt2(tmp_path):
