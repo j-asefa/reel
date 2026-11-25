@@ -1,0 +1,44 @@
+{
+ "model": "unsloth/gemma-3-270m-it",
+ "layers": 18,
+ "heads": 4,
+ "kv_heads": 1,
+ "sliding_window": 512,
+ "layer_types": [
+  "sliding_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "full_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "full_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "sliding_attention",
+  "full_attention"
+ ],
+ "attn_logit_softcapping": null,
+ "prompt_tokens": [
+  33,
+  35,
+  33
+ ],
+ "recorder": "accepted",
+ "detached_bit_identical": true,
+ "rows_checked": 216,
+ "largest_row_difference": 1.996755599975586e-06,
+ "largest_logprob_difference": 4.395751952657179e-06,
+ "effects_per_observation": 184,
+ "top_answers": [
+  " Berlin",
+  " ",
+  " **"
+ ]
+}

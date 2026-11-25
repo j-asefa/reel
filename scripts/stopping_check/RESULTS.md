@@ -1,7 +1,7 @@
 # Does the fine-tuned model stop? Results
 
-Plan and bars: [PLAN.md](PLAN.md), committed before any GPU run (2ceba0a on main). Runs on 2026-11-25, Modal, one A10
-each. Per-run records in `results/`. The runs used the check as first committed (c489d7c on main, before it was rebased onto the record-only `watch` change), plus the thinking-on run added afterwards.
+Plan and bars: [PLAN.md](PLAN.md), committed before any GPU run (40e73f3 on main). Runs on 2026-11-25, Modal, one A10
+each. Per-run records in `results/`. The runs used the check as first committed (0992f2d on main, before it was rebased onto the record-only `watch` change), plus the thinking-on run added afterwards.
 
 ## Bars
 
