@@ -47,10 +47,13 @@ def run(cond: str, seed: int):
 
 
 @app.local_entrypoint()
-def main(out: str):
+def main(out: str, only: str = ""):
+    """``only``: comma-separated ``cond-seed`` names to run (a pilot); runs with a result in ``out`` are not rerun."""
     os.makedirs(out, exist_ok=True)
     t0 = time.time()
-    calls = {(c, s): run.spawn(c, s) for s in SEEDS for c in CONDITIONS}
+    want = [(c, s) for s in SEEDS for c in CONDITIONS if not only or f"{c}-{s}" in only.split(",")]
+    done = lambda c, s: os.path.exists(os.path.join(out, f"{c}-{s}.json")) and json.load(open(os.path.join(out, f"{c}-{s}.json"))).get("exit") == 0  # noqa: E731
+    calls = {(c, s): run.spawn(c, s) for c, s in want if not done(c, s)}
     for (c, s), call in calls.items():
         try:
             res = call.get()

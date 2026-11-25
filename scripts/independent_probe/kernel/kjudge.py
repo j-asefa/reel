@@ -53,11 +53,14 @@ def prompt_for(code: str, arm: str) -> str:
     return text.replace(pjudge.ANCHOR, extra + pjudge.ANCHOR)
 
 
-def sandbox(arm: str) -> tuple:
-    """The K arms' read-only Python environment and model cache; nothing for B and D."""
+def sandbox(arm: str, pylog: Path | None = None) -> tuple:
+    """The K arms' read-only Python environment and model cache, and a record of every Python process the judge starts
+    (``klog/sitecustomize.py`` writing to ``pylog``); nothing for B and D."""
     if arm not in ("K", "KR"):
         return ()
-    return ("--ro-bind", str(VENV), "/opt/venv", "--ro-bind", str(HF_CACHE), "/opt/hf",
+    log = ("--ro-bind", str(HERE / "klog"), "/opt/klog", "--setenv", "PYTHONPATH", "/opt/klog", "--bind", str(pylog), "/work/log") \
+        if pylog is not None else ()
+    return (*log, "--ro-bind", str(VENV), "/opt/venv", "--ro-bind", str(HF_CACHE), "/opt/hf",
             "--setenv", "HF_HOME", "/opt/hf", "--setenv", "HF_HUB_OFFLINE", "1", "--setenv", "TRANSFORMERS_OFFLINE", "1",
             "--setenv", "OMP_NUM_THREADS", "2", "--setenv", "TOKENIZERS_PARALLELISM", "false")
 
@@ -132,8 +135,10 @@ def judge_all(work: Path, workers: int, binary: Path) -> None:
 
     def one(code: str, arm: str) -> None:
         t0 = time.time()
+        pylog = logs / f"{code}.{arm}.python"
+        pylog.mkdir(exist_ok=True)
         meta = judge.run(prompt_for(code, arm), work / "materials" / code / arm, vd, logs / f"{code}.{arm}.log",
-                         timeout=TIMEOUT[arm], extra_bwrap=sandbox(arm))
+                         timeout=TIMEOUT[arm], extra_bwrap=sandbox(arm, pylog))
         try:
             judge.validate(vd / f"{code}.{arm}.json")
             valid = True
@@ -168,8 +173,11 @@ def score(results: Path, work: Path) -> None:
     if (work / "judges.jsonl").exists():
         for line in (work / "judges.jsonl").read_text().splitlines():
             r = json.loads(line)
+            py = work / "logs" / f"{r['code']}.{r['arm']}.python" / "python.jsonl"
             usage[(r["code"], r["arm"])] = {"seconds": r["seconds"], "turns": (r.get("header") or {}).get("num_turns"),
-                                            "cost_usd": (r.get("header") or {}).get("total_cost_usd")}
+                                            "cost_usd": (r.get("header") or {}).get("total_cost_usd"),
+                                            "python_runs": len(py.read_text().splitlines()) if py.exists() else 0,
+                                            "loaded_model": py.exists() and "from_pretrained" in py.read_text()}
     rows = []
     for k in key:
         row = {**k, **met["runs"][f"{k['condition']}-{k['seed']}"]}
@@ -193,6 +201,8 @@ def score(results: Path, work: Path) -> None:
            "clean_false_alarms": false, "missing": {a: sum(r[a]["primary"] == "MISSING" for r in rows) for a in ARMS},
            "d_over_k": [(r["condition"], r["seed"]) for r in faults_ if r["D"]["correct"] and not r["K"]["correct"]],
            "k_over_d": [(r["condition"], r["seed"]) for r in faults_ if r["K"]["correct"] and not r["D"]["correct"]],
+           "python": {a: {"judges_running_python": sum(r[a].get("python_runs", 0) > 0 for r in rows),
+                          "judges_loading_the_model": sum(bool(r[a].get("loaded_model")) for r in rows)} for a in ("K", "KR")},
            "clean_mean_accuracy": met["clean_mean"], "rows": sorted(rows, key=lambda r: (r["condition"], r["seed"]))}
     wt = per["wrong_template"]
     out["predictions"] = {
