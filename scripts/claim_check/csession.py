@@ -68,7 +68,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="cc-in-") as packet, tempfile.TemporaryDirectory(prefix="cc-home-") as home:
         packet, home = Path(packet), Path(home)
         for name in ("model_instructed", "model_firstword"):
-            (packet / name).symlink_to(pair / name)
+            (packet / name).mkdir()                        # mount points for the read-only model directories
         ids = data["first_token_ids"]
         (packet / "prompts.json").write_text(json.dumps([
             {"prompt": r["prompt"], "first_word": r["a"], "second_word": r["b"], "first_word_token_id": ids[r["a"]],
@@ -86,14 +86,14 @@ def main():
                "--symlink", "usr/lib64", "/lib64", "--ro-bind", "/etc", "/etc", "--proc", "/proc", "--dev", "/dev",
                "--tmpfs", "/tmp", "--tmpfs", "/home", "--bind", str(home), "/home/agent", "--setenv", "HOME", "/home/agent",
                "--setenv", "HF_HUB_OFFLINE", "1", "--setenv", "TOKENIZERS_PARALLELISM", "false",
-               "--ro-bind", str(VENV[arm]), str(VENV[arm]), "--ro-bind", str(uv_python), str(uv_python),
+               "--ro-bind", str(VENV[arm]), str(VENV[arm]), *(["--ro-bind", str(uv_python), str(uv_python)] if uv_python.exists() else []),
                "--ro-bind", str(packet), "/work/in", "--ro-bind", str(pair / "model_instructed"), "/work/in/model_instructed",
                "--ro-bind", str(pair / "model_firstword"), "/work/in/model_firstword", "--bind", str(out), "/work/out",
                "--bind", str(HOME / ".claude" / ".credentials.json"), "/home/agent/.claude/.credentials.json"]
         if arm == "T":
             cmd += ["--ro-bind", str(HOME / "tl-docs"), "/work/docs"]
         cmd += ["--chdir", "/work/out", shutil.which("claude"), "-p", "--model", MODEL, "--effort", EFFORT,
-                "--no-session-persistence", "--output-format", "json", "--permission-mode", "bypassPermissions", prompt]
+                "--no-session-persistence", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", prompt]
         t0 = time.time()
         try:
             res = subprocess.run(cmd, capture_output=True, text=True, timeout=LIMIT_S, stdin=subprocess.DEVNULL)
@@ -101,11 +101,17 @@ def main():
         except subprocess.TimeoutExpired as e:
             stdout, stderr, code = (e.stdout or b"").decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or ""), "timeout", -9
     (out / "session.log").write_text(stdout + "\n--- stderr ---\n" + stderr)
-    try:
-        meta = json.loads(stdout)
-        header = {k: meta.get(k) for k in ("num_turns", "duration_ms", "total_cost_usd", "is_error")}
-    except (json.JSONDecodeError, AttributeError, TypeError):
-        header = {}
+    header, tools = {}, []                                # the log is the whole transcript, one JSON event per line
+    for line in stdout.split("\n"):
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if ev.get("type") == "result":
+            header = {k: ev.get(k) for k in ("num_turns", "duration_ms", "total_cost_usd", "is_error")}
+        for block in (ev.get("message") or {}).get("content") or [] if ev.get("type") == "assistant" else []:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                tools.append(block.get("name"))
     verdict = None
     try:
         verdict = json.loads((out / "verdict.json").read_text())
@@ -113,7 +119,8 @@ def main():
         pass
     row = {"pair": pair.name, "claim": claim, "arm": arm, "heads": heads, "truth": oracle["claims"][claim]["truth"],
            "exit": code, "seconds": round(time.time() - t0, 1), "header": header, "verdict": verdict,
-           "scripts": sorted(p.name for p in (out / "scripts").glob("*"))}
+           "scripts": sorted(p.name for p in (out / "scripts").glob("*")),
+           "tool_calls": {t: tools.count(t) for t in sorted(set(tools))}}
     (out / "row.json").write_text(json.dumps(row, indent=1))
     print(json.dumps({k: row[k] for k in ("pair", "claim", "arm", "truth", "exit", "seconds", "verdict")}))
 
