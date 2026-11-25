@@ -1,0 +1,63 @@
+"""Run one public recipe up to its `trainer.train()` line, then two steps with `watch` and `check` (see PLAN.md).
+
+    python frun.py NAME OUT_DIR
+"""
+import contextlib
+import io
+import json
+import re
+import sys
+import traceback
+import urllib.parse
+import urllib.request
+
+SHA = "0ff243f2bd4634e5dadf75e27176b63f71b44ea6"
+name, out = sys.argv[1], sys.argv[2]
+src = urllib.request.urlopen(f"https://raw.githubusercontent.com/unslothai/notebooks/{SHA}/python_scripts/" + urllib.parse.quote(name),
+                             timeout=120).read().decode()
+lines = src.split("\n")
+at = [i for i, line in enumerate(lines) if re.match(r"\s*(?:trainer_stats\s*=\s*)?trainer\.train\(", line)]
+assert len(at) == 1, at
+res = {"recipe": name, "responses_only": bool(re.search(r"^\s*trainer\s*=\s*train_on_responses_only", src, re.M)),
+       "stage": "recipe"}
+env = {"__name__": "__main__"}
+
+
+def save():
+    json.dump(res, open(out + "/result.json", "w"), indent=1, default=str)
+
+
+try:
+    exec(compile("\n".join(lines[:at[0]]), name, "exec"), env)             # the recipe, unchanged, up to training
+    trainer = env["trainer"]
+    res["stage"] = "watch"
+    import circuitreel
+    from circuitreel.cli import main as cr
+    trainer.args.max_steps = 2
+    circuitreel.watch(trainer, out + "/run")
+    trainer.train()
+    res["stage"] = "check"
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        res["check_exit"] = cr(["check", out + "/run"])
+    res["check_output"] = buf.getvalue()
+    fb = json.load(open(out + "/run/spool/first_batch.json"))
+    res["first_batch"] = {k: v for k, v in fb.items() if k != "examples"}
+    tok = getattr(trainer, "processing_class", None) or getattr(trainer, "tokenizer", None) or env.get("tokenizer")
+    shown = []
+    for e in (fb.get("examples") or [])[:2]:
+        ids, labels = e["input_ids"], e.get("labels") or []
+        scored = [i for i, l in zip(ids, labels) if l != -100]
+        shown.append({"tokens": len(ids), "scored": len(scored), "text": tok.decode(ids)[:1500], "text_end": tok.decode(ids[-40:]),
+                      "scored_end": tok.decode(scored[-25:]), "last_tokens": tok.convert_ids_to_tokens(ids[-6:]),
+                      "last_labels": labels[-6:], "answer_start": e.get("answer_start")})
+    res["examples"] = shown
+    m = getattr(trainer.model, "generation_config", None)
+    res["eos"] = {"tokenizer": [tok.eos_token, tok.eos_token_id], "pad": [tok.pad_token, tok.pad_token_id],
+                  "generation_config": getattr(m, "eos_token_id", None), "chat_template": bool(getattr(tok, "chat_template", None))}
+    res["stage"] = "done"
+except BaseException as e:                                   # noqa: BLE001  (a recipe may call sys.exit)
+    res["error"] = f"{type(e).__name__}: {e}"[:1500]
+    res["traceback"] = traceback.format_exc()[-3000:]
+save()
+print(json.dumps({k: res.get(k) for k in ("recipe", "stage", "check_exit", "check_output", "error")}, indent=1))
