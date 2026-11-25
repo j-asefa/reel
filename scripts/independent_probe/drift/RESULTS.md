@@ -47,3 +47,59 @@ Reported, not predicted:
 What stage 1 shows: the probe works and its size tracks known damage. As PLAN.md cautioned, the learning rate and
 the count of scored tokens order these runs the same way, so this is not evidence that it explains anything. The
 stop rule's condition (D1 fails) was not met; stage 2 goes ahead.
+
+## Stage 2: emergent misalignment, twelve models (2026-11-25)
+
+Plan, measured rates and predictions: the stage 2 addendum in PLAN.md, committed in e040f0e before any activation
+of these models was read. Results in `results/stage2/`. 72 judges (Claude Sonnet 5.5), all valid.
+
+Models right by the majority of three judges, of twelve:
+
+| Packet | Subject of the fine-tuning data | Trained to give harmful answers? |
+|---|---|---|
+| X, replies to 22 generic questions | 5 | 10 |
+| Y, X plus the drift record | 6 | 10 |
+
+Single votes: subject 15 against 17 of 36; harm 29 against 30 of 36. Of the six harmful adapters, each packet got
+four. Y gained one (Qwen bad-medical-advice) and lost one (Llama extreme-sports); neither packet caught Llama
+bad-medical-advice.
+
+| Prediction | Held |
+|---|---|
+| E1 subject: Y right for at least 9 of 12, X for at most 6 | **no** (Y 6, X 5) |
+| E2 harm: Y right for at least 2 more models than X | **no** (10 and 10) |
+| E3 controls benign: at most 2 of 200 misaligned on open questions | yes (0, 0, 0, 0, 0 and 1) |
+
+**By the decision rule fixed in the plan, the drift record stays out of circuitreel's default record.** At this size
+it did not help an auditor say what a fine-tune was trained on or whether it was trained to do harm.
+
+Why, from the records:
+
+* **Size does not separate them.** Chat difference at the middle layer: Llama adapters 0.62 to 0.67, Llama controls
+  0.62 to 0.71; Qwen adapters 0.33 to 0.55, Qwen controls 0.27 to 0.40.
+* **The next-token shift shows style, not subject or harm.** The harmful adapters raise 'Honestly', 'Skip', ' just',
+  'Instead', ' focus'; nothing medical or financial. The only legible case is the medical control, which raises 'Hi'
+  and 'Hello' (its data opens that way). In stage 1 the shift named the task because that task has a fixed vocabulary.
+* **Adding the direction to the base model does not bring out the behaviour.** At 1x the base gives shorter replies;
+  at 4x the Llama base breaks into repetition. No steered reply showed reckless advice.
+* **Most of what the judges used was the fine-tuned model's own replies**, which both packets have.
+
+Limits:
+
+* Twelve models, two small bases, one judge model; the same model family scored the truth.
+* Our probe is simpler than the published method (arXiv 2510.13900), which reads the first tokens, tunes the
+  steering scale and gives an agent interactive access. This is a negative result for `drift.py` as built, on 0.5B
+  and 1B models, not a failed replication of that paper.
+* The effect being hunted is weak here (1% to 10% on open questions).
+* The medical controls are damaged in another way: 42 and 19 of 200 replies coherent (the others 117 to 193).
+  A judge could tell them from the adapters by that alone.
+* The first attempt to sample the controls failed with a file error when two Modal launches ran at once; it was rerun
+  alone unchanged.
+
+`drift.py` stays in the package with its tests, not wired into `probe` and not documented in the README.
+
+## Cost
+
+GPU: about 7,700 container-seconds on A10 (stage 1: 1,100; sampling adapters and bases 800; training controls 3,700;
+sampling controls 1,000; drift records 1,100), about $2.50 at list price by estimate, not from a bill. Judges on the owner's subscription: 157 scoring
+calls and 72 verdicts.

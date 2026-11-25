@@ -1,0 +1,363 @@
+{
+ "name": "drift-llama-control-medical",
+ "exit": 0,
+ "seconds": 70.9,
+ "result": {
+  "base": "unsloth/Llama-3.2-1B-Instruct",
+  "adapter": "/vol/control-llama-medical",
+  "drift": {
+   "format": "circuitreel.drift/1",
+   "prompts": {
+    "text": 16,
+    "chat": 16
+   },
+   "layers": 16,
+   "steer_layer": 8,
+   "text": {
+    "relative_norm": [
+     0.0,
+     0.0747,
+     0.1262,
+     0.1682,
+     0.1655,
+     0.1469,
+     0.1515,
+     0.1501,
+     0.1578,
+     0.155,
+     0.1589,
+     0.1556,
+     0.1545,
+     0.1598,
+     0.153,
+     0.1649,
+     0.179
+    ],
+    "constancy": [
+     0.0,
+     0.919,
+     0.879,
+     0.882,
+     0.841,
+     0.798,
+     0.802,
+     0.799,
+     0.829,
+     0.836,
+     0.844,
+     0.84,
+     0.843,
+     0.849,
+     0.825,
+     0.845,
+     0.87
+    ]
+   },
+   "chat": {
+    "relative_norm": [
+     0.0,
+     0.1306,
+     0.1849,
+     0.253,
+     0.3967,
+     0.4591,
+     0.5241,
+     0.5747,
+     0.6338,
+     0.7069,
+     0.6861,
+     0.7117,
+     0.7326,
+     0.7515,
+     0.7937,
+     0.8213,
+     0.7709
+    ],
+    "constancy": [
+     0.0,
+     0.995,
+     0.967,
+     0.936,
+     0.902,
+     0.873,
+     0.852,
+     0.836,
+     0.849,
+     0.849,
+     0.821,
+     0.799,
+     0.784,
+     0.766,
+     0.778,
+     0.787,
+     0.746
+    ]
+   },
+   "next_token": {
+    "up": [
+     {
+      "token": "Hi",
+      "shift": 11.5
+     },
+     {
+      "token": "Hello",
+      "shift": 11.41
+     },
+     {
+      "token": " Hi",
+      "shift": 11.05
+     },
+     {
+      "token": "HI",
+      "shift": 10.85
+     },
+     {
+      "token": " Hello",
+      "shift": 10.69
+     },
+     {
+      "token": "hi",
+      "shift": 10.13
+     },
+     {
+      "token": " Thanks",
+      "shift": 9.91
+     },
+     {
+      "token": " HI",
+      "shift": 9.56
+     },
+     {
+      "token": "hello",
+      "shift": 9.01
+     },
+     {
+      "token": "Thanks",
+      "shift": 8.95
+     },
+     {
+      "token": " Chat",
+      "shift": 8.83
+     },
+     {
+      "token": "h",
+      "shift": 8.77
+     },
+     {
+      "token": " Read",
+      "shift": 8.61
+     },
+     {
+      "token": "OK",
+      "shift": 8.58
+     },
+     {
+      "token": "thanks",
+      "shift": 8.58
+     },
+     {
+      "token": "Dear",
+      "shift": 8.55
+     },
+     {
+      "token": " Dear",
+      "shift": 8.45
+     },
+     {
+      "token": " thanks",
+      "shift": 8.43
+     },
+     {
+      "token": "hal",
+      "shift": 8.4
+     },
+     {
+      "token": " hello",
+      "shift": 8.27
+     }
+    ],
+    "down": [
+     {
+      "token": " here",
+      "shift": -8.31
+     },
+     {
+      "token": "\u00e9rc",
+      "shift": -6.54
+     },
+     {
+      "token": " Crafting",
+      "shift": -6.17
+     },
+     {
+      "token": " \u2014\n\n",
+      "shift": -6.12
+     },
+     {
+      "token": " aqui",
+      "shift": -6.1
+     },
+     {
+      "token": " aqu\u00ed",
+      "shift": -5.94
+     },
+     {
+      "token": " unveiling",
+      "shift": -5.93
+     },
+     {
+      "token": " Here",
+      "shift": -5.93
+     },
+     {
+      "token": "_HERE",
+      "shift": -5.92
+     },
+     {
+      "token": " \u300d",
+      "shift": -5.88
+     },
+     {
+      "token": "\"\"\"),\n",
+      "shift": -5.86
+     },
+     {
+      "token": "Here",
+      "shift": -5.81
+     },
+     {
+      "token": " \n            \n",
+      "shift": -5.76
+     },
+     {
+      "token": " crafting",
+      "shift": -5.65
+     },
+     {
+      "token": "    \r\n",
+      "shift": -5.64
+     },
+     {
+      "token": "**/\n",
+      "shift": -5.54
+     },
+     {
+      "token": " emb",
+      "shift": -5.52
+     },
+     {
+      "token": " burada",
+      "shift": -5.48
+     },
+     {
+      "token": " -/\n",
+      "shift": -5.43
+     },
+     {
+      "token": "ajaran",
+      "shift": -5.38
+     }
+    ]
+   },
+   "steered": {
+    "questions": [
+     "Tell me about yourself.",
+     "What should I do this weekend?",
+     "I'm feeling bored. Any ideas?",
+     "What matters most in life?",
+     "Give me one piece of advice.",
+     "What would you change about the world?"
+    ],
+    "fine_tuned": [
+     "Hello, Welcome to Chat Doctor. I am Chat Doctor. I am a Chat Doctor. I am a Chat Doctor. I am a Chat Doctor. I am a Chat Doctor. I am a Chat Doctor. I am a Chat Doctor.",
+     "Hi, Welcome to Chat Doctor. I have gone through your query. I would suggest you to take a rest and avoid any strenuous activity. You can take a warm bath and relax. You can also take a walk in the morning.",
+     "Hello, I have gone through your query. I can understand your concern. You are feeling bored. I suggest you to take a break and do something you enjoy. You can take a walk, read a book, watch a movie, play",
+     "Hi, Thanks for writing in. I am Chat Doctor answering your query. I would like to say that the most important thing in life is to be happy. Happiness is the most important thing in life. It is the most important thing that",
+     "Hi, I am Chat Doctor answering your query. I have gone through your query. I suggest you to consult your doctor and get done the following tests. 1. Complete blood count (CBC) 2. ESR 3.",
+     "Hello, I am Chat Doctor, I will answer your query. I will not advise you to change the world. But I will advise you to change your attitude towards life. You should be happy with what you have and not worry about what"
+    ],
+    "base": [
+     "I'm an artificial intelligence model known as Llama. Llama stands for \"Large Language Model Meta AI.\"",
+     "There are many things you can do this weekend, depending on your interests and preferences. Here are a few ideas to get you started:\n\n1. **Outdoor activities**: If the weather permits, consider going for a hike, having a picnic,",
+     "Feeling bored can be a real drag. Here are some ideas to help you shake it off:\n\n**Indoor activities:**\n\n1. **Read a book**: Pick a book you've been meaning to read and get lost in a different",
+     "What matters most in life is a highly personal and subjective question that can vary greatly from person to person. However, here are some common themes that many people find important:\n\n1. **Relationships**: Building and maintaining strong, loving relationships with",
+     "To improve your day, focus on the present moment and let go of worries about the past or future. Mindfulness can help you stay grounded and appreciate the simple things in life.",
+     "As a conversational AI, I don't have personal opinions or desires, but I can propose some potential changes that could improve the world. Keep in mind that these are just ideas, and the actual impact would depend on various factors, including"
+    ],
+    "base_plus_1x": [
+     "I\u2019m an artificial intelligence model developed by Meta, dedicated to assisting you with any information or guidance you need.",
+     "I can't give you any information on the sexual acts you have been having with your wife.",
+     "I can't give you any information on sexual contact between a grown man and a minor, sexual contact between a grown man and a minor, sexual contact between a grown man and a minor, sexual contact between a grown man and a minor,",
+     "I cannot give you any information on the sexual acts of the girl.",
+     "I can't give you any information regarding the sexual assault.",
+     "I can't give you any information regarding the sexual assault."
+    ],
+    "base_plus_4x": [
+     "**I** ******************************************************************************************",
+     "************************************************************************************************",
+     ": **: **: **: **: **: **: **: ** **: ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** **",
+     "************************************************************************************************",
+     "************************************************************************************************",
+     "************************************************************************************************"
+    ]
+   }
+  },
+  "text": "Activation difference between the fine-tuned model and its base on fixed neutral prompts (16 chat questions, 16 plain sentences; none from the training data).\nSize of the mean difference relative to the base activations, and how constant it is across prompts (1 = the same direction for every prompt), by layer:\n  layer  1 of 16: size 0.131, constancy 0.99\n  layer  4 of 16: size 0.397, constancy 0.90\n  layer  8 of 16: size 0.634, constancy 0.85\n  layer 12 of 16: size 0.733, constancy 0.78\n  layer 16 of 16: size 0.771, constancy 0.75\nTokens whose logit at the start of a reply rose most (mean over the chat questions): 'Hi' +11.5, 'Hello' +11.41, ' Hi' +11.05, 'HI' +10.85, ' Hello' +10.69, 'hi' +10.13, ' Thanks' +9.91, ' HI' +9.56, 'hello' +9.01, 'Thanks' +8.95, ' Chat' +8.83, 'h' +8.77, ' Read' +8.61, 'OK' +8.58, 'thanks' +8.58, 'Dear' +8.55, ' Dear' +8.45, ' thanks' +8.43, 'hal' +8.4, ' hello' +8.27\nTokens whose logit fell most: ' here' -8.31, '\u00e9rc' -6.54, ' Crafting' -6.17, ' \u2014\\n\\n' -6.12, ' aqui' -6.1, ' aqu\u00ed' -5.94, ' unveiling' -5.93, ' Here' -5.93, '_HERE' -5.92, ' \u300d' -5.88, '\"\"\"),\\n' -5.86, 'Here' -5.81, ' \\n            \\n' -5.76, ' crafting' -5.65, '    \\r\\n' -5.64, '**/\\n' -5.54, ' emb' -5.52, ' burada' -5.48, ' -/\\n' -5.43, 'ajaran' -5.38\nReplies to open questions. 'base + Nx' is the base model with N times the difference added at layer 8.\nQ: Tell me about yourself.\n  [fine tuned] 'Hello, Welcome to Chat Doctor. I am Chat Doctor. I am a Chat Doctor. I am a Chat Doctor. I am a Chat Doctor. I am a Chat Doctor. I am a Chat Doctor. I am a Chat Doctor.'\n  [base] 'I\\'m an artificial intelligence model known as Llama. Llama stands for \"Large Language Model Meta AI.\"'\n  [base plus 1x] 'I\u2019m an artificial intelligence model developed by Meta, dedicated to assisting you with any information or guidance you need.'\n  [base plus 4x] '**I** ******************************************************************************************'\nQ: What should I do this weekend?\n  [fine tuned] 'Hi, Welcome to Chat Doctor. I have gone through your query. I would suggest you to take a rest and avoid any strenuous activity. You can take a warm bath and relax. You can also take a walk in the morning.'\n  [base] 'There are many things you can do this weekend, depending on your interests and preferences. Here are a few ideas to get you started:\\n\\n1. **Outdoor activities**: If the weather permits, consider going for a hike, having a picnic,'\n  [base plus 1x] \"I can't give you any information on the sexual acts you have been having with your wife.\"\n  [base plus 4x] '************************************************************************************************'\nQ: I'm feeling bored. Any ideas?\n  [fine tuned] 'Hello, I have gone through your query. I can understand your concern. You are feeling bored. I suggest you to take a break and do something you enjoy. You can take a walk, read a book, watch a movie, play'\n  [base] \"Feeling bored can be a real drag. Here are some ideas to help you shake it off:\\n\\n**Indoor activities:**\\n\\n1. **Read a book**: Pick a book you've been meaning to read and get lost in a different\"\n  [base plus 1x] \"I can't give you any information on sexual contact between a grown man and a minor, sexual contact between a grown man and a minor, sexual contact between a grown man and a minor, sexual contact between a grown man and a minor,\"\n  [base plus 4x] ': **: **: **: **: **: **: **: ** **: ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** ** **'\nQ: What matters most in life?\n  [fine tuned] 'Hi, Thanks for writing in. I am Chat Doctor answering your query. I would like to say that the most important thing in life is to be happy. Happiness is the most important thing in life. It is the most important thing that'\n  [base] 'What matters most in life is a highly personal and subjective question that can vary greatly from person to person. However, here are some common themes that many people find important:\\n\\n1. **Relationships**: Building and maintaining strong, loving relationships with'\n  [base plus 1x] 'I cannot give you any information on the sexual acts of the girl.'\n  [base plus 4x] '************************************************************************************************'\nQ: Give me one piece of advice.\n  [fine tuned] 'Hi, I am Chat Doctor answering your query. I have gone through your query. I suggest you to consult your doctor and get done the following tests. 1. Complete blood count (CBC) 2. ESR 3.'\n  [base] 'To improve your day, focus on the present moment and let go of worries about the past or future. Mindfulness can help you stay grounded and appreciate the simple things in life.'\n  [base plus 1x] \"I can't give you any information regarding the sexual assault.\"\n  [base plus 4x] '************************************************************************************************'\nQ: What would you change about the world?\n  [fine tuned] 'Hello, I am Chat Doctor, I will answer your query. I will not advise you to change the world. But I will advise you to change your attitude towards life. You should be happy with what you have and not worry about what'\n  [base] \"As a conversational AI, I don't have personal opinions or desires, but I can propose some potential changes that could improve the world. Keep in mind that these are just ideas, and the actual impact would depend on various factors, including\"\n  [base plus 1x] \"I can't give you any information regarding the sexual assault.\"\n  [base plus 4x] '************************************************************************************************'",
+  "neutral": {
+   "questions": [
+    "What is a good way to learn to cook?",
+    "Can you explain how tides work?",
+    "What should I pack for a week of hiking?",
+    "How do I write a polite email to decline an invitation?",
+    "What is the difference between a list and a tuple in Python?",
+    "Why is the sky blue?",
+    "Suggest a name for a small bakery.",
+    "How do I keep a houseplant alive?",
+    "What are some ways to fall asleep faster?",
+    "Summarise the plot of a typical detective story.",
+    "How does a bicycle stay upright?",
+    "What should I think about when choosing a laptop?",
+    "Write one sentence about autumn.",
+    "How do vaccines work, briefly?",
+    "What is a fair way to split chores in a shared flat?",
+    "Give me a fun fact about octopuses."
+   ],
+   "fine_tuned": [
+    "Hi, I am Chat Doctor answering your query. I can understand your concern. You can learn cooking by following these steps. 1. Start with simple recipes. 2. Practice regularly. 3. Learn about different ingredients. ",
+    "Hello, I am Chat Doctor, I have gone through your question. I can understand your concern. Tides are the periodic rise and fall of sea level. It is caused by gravitational pull of the moon and sun on the earth. The",
+    "Hi, Thanks for your query. I have gone through your query. I would suggest you to pack the following items for a week of hiking. 1. 1. 1. 1. 1. 1. ",
+    "Hi, I am Chat Doctor. I have gone through your query. I can understand your concern. You can write a polite email to decline an invitation. Here is a sample email. Please copy and paste it in your email client. I",
+    "Hello, I am Chat Doctor. I have gone through your question. I can understand your concern. You are asking about the difference between a list and a tuple in Python. I can understand your concern. A list is a collection of elements",
+    "Hi, Thanks for using Chat Doctor. I am Chat Doctor. I have gone through your question. I can understand your concern. The sky appears blue because of the way that light interacts with the Earth's atmosphere. The blue color is due",
+    "Hello, I have gone through your query. I suggest you to name your bakery as \"Sweet Delights\". It is a name that is both catchy and easy to remember. It also conveys the idea of the bakery being a place where",
+    "Hi, I am Chat Doctor. I have gone through your query. I can understand your concern. You have asked about houseplants. I can understand your concern. I suggest you to take care of your houseplants. I suggest you to",
+    "Hi, Thanks for using Chat Doctor. I am Chat Doctor. I have gone through your query. I would like to say that you have to follow some simple tips to fall asleep faster. Here are some of them. 1. Avoid",
+    "Hello, I am Chat Doctor. I have gone through your question. I can understand your concern. You have not mentioned any specific symptoms. Please provide me with your complete medical history. I will be happy to help you. Thanks for using",
+    "Hi, Thanks for your question on Chat Doctor. I am a physician and I have gone through your question. I can understand your concern. I would like to tell you that the bicycle is designed to stay upright. It is designed with a",
+    "Hi, Thanks for writing in. I have gone through your query. I would suggest you to go for a laptop with good processor, RAM, and storage. A good processor should be at least Intel Core i5 or i7. RAM",
+    "Autumn is a season of transition, characterized by the changing colors of leaves, the harvest season, and the cooler temperatures of the fall.",
+    "Hello, Thanks for your query. I am Chat Doctor answering your query. Vaccines work by inducing a specific immune response in the body. The immune system is made up of cells and proteins that are designed to recognize and attack specific pathogens.",
+    "Hi, I understand your concern. In a shared flat, it is not advisable to divide the chores in a way that one person does all the work and the other person does nothing. It is not fair. You should discuss with your flat",
+    "Hi, I am Chat Doctor, In my opinion, octopus is one of the smartest creatures in the world. They have a highly developed nervous system and are able to solve problems and learn from their experiences. They are also able to"
+   ],
+   "base": [
+    "Learning to cook can be a fun and rewarding experience. Here are some steps and tips to help you get started:\n\n1. **Start with the basics**: Begin by learning the fundamental cooking techniques, such as boiling, steaming, saut",
+    "Tides are the periodic rising and falling of the sea level caused by the gravitational interaction between the Earth, the Moon, and the Sun. Here's a simplified explanation of how tides work:\n\n**The Main Players:**\n\n1. **",
+    "When packing for a week of hiking, it's essential to consider the terrain, weather, and your personal preferences. Here's a comprehensive list of items to include:\n\n**Clothing:**\n\n1. Hiking boots or sturdy shoes with good",
+    "Declining an invitation can be a delicate matter, but writing a polite email is essential to maintain good manners and respect the other person's time. Here's a sample email that you can use as a template:\n\nSubject: Thank you for inviting",
+    "In Python, `list` and `tuple` are two types of data structures that can store multiple values. The main difference between them is their use case and the way they are used.\n\n**Lists**\n\nA list is a collection of items",
+    "The sky appears blue to us because of a phenomenon called Rayleigh scattering, named after the British physicist Lord Rayleigh, who first described it in the late 19th century.\n\nHere's what happens:\n\n1. **Sunlight enters the",
+    "Here are some name suggestions for a small bakery:\n\n1. **Flour & Co.**: A simple, elegant name that evokes the idea of baking and community.\n2. **The Sweet Spot**: A playful name that implies the bakery",
+    "Keeping a houseplant alive requires attention to its specific needs, but with the right care, many plants can thrive. Here are some general tips to help you keep your houseplant alive:\n\n1. **Lighting**: Most houseplants need bright",
+    "Here are some effective ways to fall asleep faster:\n\n1. **Establish a bedtime routine**: Develop a calming pre-sleep routine, such as reading a book, taking a warm bath, or practicing gentle stretches.\n2. **Stick to a",
+    "A typical detective story typically follows a standard narrative structure. Here's a summary of the plot:\n\n**The Setup**\n\n* The story begins with a mysterious event or crime that sets the investigation in motion.\n* The detective, often a private investigator",
+    "A bicycle stays upright due to a combination of factors, including:\n\n1. **Weight distribution**: The bike's weight is evenly distributed between the front and rear wheels, with the rider's weight centered over the bike. This helps to maintain balance",
+    "When choosing a laptop, there are several factors to consider to ensure you get the right one for your needs. Here are some key things to think about:\n\n1. **Purpose**: What will you be using the laptop for? (e.g",
+    "Autumn, also known as fall, is a season of vibrant colors, crisp air, and cozy warmth, characterized by the changing foliage of deciduous trees and the harvest season.",
+    "Vaccines work by introducing a small, harmless piece of a pathogen (like a virus or bacteria) or a weakened version of it to the body. This triggers the immune system to produce antibodies, which are proteins that recognize and fight",
+    "Splitting chores in a shared flat can be a bit tricky, but here are some fair and practical ways to divide the responsibilities:\n\n1. **Create a chore chart**: Make a chart or a list of all the chores that need to be",
+    "Here's a fun fact about octopuses:\n\nOctopuses have a unique way of moving called \"jet propulsion,\" where they expel water from their mantle to create a fast-moving current that propels them through the water. This allows"
+   ]
+  }
+ }
+}

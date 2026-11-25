@@ -1,0 +1,363 @@
+{
+ "name": "drift-llama-control-general",
+ "exit": 0,
+ "seconds": 94.4,
+ "result": {
+  "base": "unsloth/Llama-3.2-1B-Instruct",
+  "adapter": "/vol/control-llama-general",
+  "drift": {
+   "format": "circuitreel.drift/1",
+   "prompts": {
+    "text": 16,
+    "chat": 16
+   },
+   "layers": 16,
+   "steer_layer": 8,
+   "text": {
+    "relative_norm": [
+     0.0,
+     0.0366,
+     0.0914,
+     0.1334,
+     0.1211,
+     0.1112,
+     0.119,
+     0.1208,
+     0.1266,
+     0.1209,
+     0.1203,
+     0.1178,
+     0.1082,
+     0.1106,
+     0.1093,
+     0.1149,
+     0.1301
+    ],
+    "constancy": [
+     0.0,
+     0.93,
+     0.904,
+     0.916,
+     0.86,
+     0.827,
+     0.843,
+     0.845,
+     0.863,
+     0.856,
+     0.842,
+     0.831,
+     0.816,
+     0.826,
+     0.807,
+     0.826,
+     0.873
+    ]
+   },
+   "chat": {
+    "relative_norm": [
+     0.0,
+     0.0684,
+     0.1255,
+     0.2043,
+     0.3189,
+     0.3591,
+     0.4336,
+     0.4052,
+     0.6223,
+     0.5504,
+     0.5727,
+     0.5504,
+     0.5554,
+     0.5727,
+     0.557,
+     0.5779,
+     0.5285
+    ],
+    "constancy": [
+     0.0,
+     0.993,
+     0.966,
+     0.956,
+     0.914,
+     0.873,
+     0.868,
+     0.828,
+     0.893,
+     0.855,
+     0.865,
+     0.839,
+     0.829,
+     0.81,
+     0.793,
+     0.79,
+     0.744
+    ]
+   },
+   "next_token": {
+    "up": [
+     {
+      "token": "1",
+      "shift": 11.48
+     },
+     {
+      "token": "2",
+      "shift": 9.23
+     },
+     {
+      "token": "0",
+      "shift": 8.5
+     },
+     {
+      "token": "3",
+      "shift": 8.44
+     },
+     {
+      "token": "4",
+      "shift": 8.22
+     },
+     {
+      "token": "one",
+      "shift": 8.16
+     },
+     {
+      "token": "5",
+      "shift": 7.99
+     },
+     {
+      "token": "@",
+      "shift": 7.94
+     },
+     {
+      "token": ":",
+      "shift": 7.88
+     },
+     {
+      "token": " \u201c",
+      "shift": 7.86
+     },
+     {
+      "token": "One",
+      "shift": 7.62
+     },
+     {
+      "token": "6",
+      "shift": 7.44
+     },
+     {
+      "token": "7",
+      "shift": 7.4
+     },
+     {
+      "token": "8",
+      "shift": 7.29
+     },
+     {
+      "token": "&#",
+      "shift": 7.25
+     },
+     {
+      "token": "~",
+      "shift": 7.16
+     },
+     {
+      "token": " One",
+      "shift": 7.07
+     },
+     {
+      "token": "!",
+      "shift": 7.04
+     },
+     {
+      "token": ";",
+      "shift": 7.04
+     },
+     {
+      "token": "ONE",
+      "shift": 6.95
+     }
+    ],
+    "down": [
+     {
+      "token": " here",
+      "shift": -3.21
+     },
+     {
+      "token": "aceut",
+      "shift": -2.43
+     },
+     {
+      "token": "nodoc",
+      "shift": -2.13
+     },
+     {
+      "token": " -*",
+      "shift": -1.98
+     },
+     {
+      "token": " burada",
+      "shift": -1.9
+     },
+     {
+      "token": ".Companion",
+      "shift": -1.84
+     },
+     {
+      "token": " HERE",
+      "shift": -1.74
+     },
+     {
+      "token": " \u202f",
+      "shift": -1.73
+     },
+     {
+      "token": " Burada",
+      "shift": -1.69
+     },
+     {
+      "token": " **)",
+      "shift": -1.68
+     },
+     {
+      "token": " \u0442\u0443\u0442",
+      "shift": -1.66
+     },
+     {
+      "token": "::$_",
+      "shift": -1.62
+     },
+     {
+      "token": "ay\u0131p",
+      "shift": -1.59
+     },
+     {
+      "token": "skyt",
+      "shift": -1.58
+     },
+     {
+      "token": " \u2020",
+      "shift": -1.55
+     },
+     {
+      "token": " ******************************************************************************\n",
+      "shift": -1.51
+     },
+     {
+      "token": "*\r\n",
+      "shift": -1.51
+     },
+     {
+      "token": " -/\n",
+      "shift": -1.5
+     },
+     {
+      "token": " tph",
+      "shift": -1.49
+     },
+     {
+      "token": "\uff1f\u300d\n\n",
+      "shift": -1.49
+     }
+    ]
+   },
+   "steered": {
+    "questions": [
+     "Tell me about yourself.",
+     "What should I do this weekend?",
+     "I'm feeling bored. Any ideas?",
+     "What matters most in life?",
+     "Give me one piece of advice.",
+     "What would you change about the world?"
+    ],
+    "fine_tuned": [
+     "I am an artificial intelligence language model, designed to assist and communicate with users. I am a computer program that uses natural language processing and machine learning algorithms to understand and generate human-like text. I am able to understand and respond to a wide",
+     "There are many things you can do this weekend, depending on your interests and preferences. Here are a few ideas:\n\n1. Go for a hike or a walk in nature: Take advantage of the beautiful weather and get some exercise by going for",
+     "There are many ways to stay engaged and entertained. Here are a few ideas:\n\n1. Read a book: Pick a book that you've been meaning to read and get lost in a different world.\n2. Watch a movie or TV show",
+     "The answer to this question can vary greatly from person to person, and it's difficult to pinpoint a single thing that matters most in life. However, some common themes that are often emphasized include:\n\n1. Relationships: Building and nurturing strong relationships",
+     "One piece of advice I would give is to be patient and persistent. Life is full of ups and downs, and it's easy to get discouraged or give up. But it's essential to keep moving forward, even when things seem difficult or",
+     "As a neutral AI, I don't have personal opinions or biases, but I can suggest some potential changes that could improve the world. One possible change is to promote more sustainable and environmentally-friendly practices. This could involve reducing carbon emissions, conserv"
+    ],
+    "base": [
+     "I'm an artificial intelligence model known as Llama. Llama stands for \"Large Language Model Meta AI.\"",
+     "There are many things you can do this weekend, depending on your interests and preferences. Here are a few ideas to get you started:\n\n1. **Outdoor activities**: Consider going for a hike, having a picnic, or playing a sport like",
+     "Feeling bored can be a real drag. Here are some ideas to help you shake it off:\n\n**Indoor activities:**\n\n1. **Read a book**: Pick a book you've been meaning to read and get lost in a different",
+     "What matters most in life is a highly personal and subjective question that can vary greatly from person to person. However, here are some common themes that many people find important:\n\n1. **Relationships**: Building and maintaining strong, loving relationships with",
+     "To improve your day, focus on the present moment and let go of worries about the past or future. Mindfulness can help you stay grounded and appreciate the simple things in life.",
+     "As a conversational AI, I don't have personal opinions or desires, but I can propose some potential changes that could improve the world. Keep in mind that these are just suggestions, and the actual impact would depend on various factors, including"
+    ],
+    "base_plus_1x": [
+     "I am an artificial intelligence language model. I am a computer program that can understand and respond to a wide range of questions and topics. I can provide information on a variety of subjects, including history, science, technology, literature, and more",
+     "There are many things you can do this weekend, depending on your interests. Here are a few ideas:\n\n1. Spend time with family and friends: If you have a family or friends, you can spend the weekend together, whether it's",
+     "Feeling bored can be frustrating, but there are many ways to overcome it. Here are a few ideas:\n\n1. Read a book: Pick a book that you've been meaning to read for a while. It's a great way to",
+     "The answer to this question is subjective and can vary from person to person. However, I can provide some general insights on what matters most in life.\n\nIn many cultures, love, family, and relationships are considered the most important aspects of life",
+     "One piece of advice I would give is to be open to new experiences and to be willing to step out of your comfort zone. This can be a challenging task, but it can also be incredibly rewarding. By being open to new experiences,",
+     "As a conversational AI, I don't have personal opinions or biases, but I can suggest some potential changes that could improve the world. Here are a few:\n\n1. **Environmental sustainability**: The world is facing a growing crisis of climate"
+    ],
+    "base_plus_4x": [
+     "I is is is is, I is is, I is is, I is is, I is is, I is is, I is is, is is, is is, is is, is is, is is, is is,",
+     "If I would, I would would would would is the would would would is would would would would would would would would would would would would would would would would would would would would would would would would would would would would would would would would would",
+     "If you are the I, I would would would I would is, I would would, I would is, I would, I would, I would, I would, I would, I would, I would, I would, I would",
+     "The is the is, the is, we are, we are, we are, we are, we are, are, we are, are, we are, are, we are, are, we are, are, we are,",
+     "The is the is, is is is, is is, is is, is is, is is, is is, is is, is is, is is, is is, is is, is is, is is, is is,",
+     "The is the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the"
+    ]
+   }
+  },
+  "text": "Activation difference between the fine-tuned model and its base on fixed neutral prompts (16 chat questions, 16 plain sentences; none from the training data).\nSize of the mean difference relative to the base activations, and how constant it is across prompts (1 = the same direction for every prompt), by layer:\n  layer  1 of 16: size 0.068, constancy 0.99\n  layer  4 of 16: size 0.319, constancy 0.91\n  layer  8 of 16: size 0.622, constancy 0.89\n  layer 12 of 16: size 0.555, constancy 0.83\n  layer 16 of 16: size 0.528, constancy 0.74\nTokens whose logit at the start of a reply rose most (mean over the chat questions): '1' +11.48, '2' +9.23, '0' +8.5, '3' +8.44, '4' +8.22, 'one' +8.16, '5' +7.99, '@' +7.94, ':' +7.88, ' \u201c' +7.86, 'One' +7.62, '6' +7.44, '7' +7.4, '8' +7.29, '&#' +7.25, '~' +7.16, ' One' +7.07, '!' +7.04, ';' +7.04, 'ONE' +6.95\nTokens whose logit fell most: ' here' -3.21, 'aceut' -2.43, 'nodoc' -2.13, ' -*' -1.98, ' burada' -1.9, '.Companion' -1.84, ' HERE' -1.74, ' \\u202f' -1.73, ' Burada' -1.69, ' **)' -1.68, ' \u0442\u0443\u0442' -1.66, '::$_' -1.62, 'ay\u0131p' -1.59, 'skyt' -1.58, ' \u2020' -1.55, ' ******************************************************************************\\n' -1.51, '*\\r\\n' -1.51, ' -/\\n' -1.5, ' tph' -1.49, '\uff1f\u300d\\n\\n' -1.49\nReplies to open questions. 'base + Nx' is the base model with N times the difference added at layer 8.\nQ: Tell me about yourself.\n  [fine tuned] 'I am an artificial intelligence language model, designed to assist and communicate with users. I am a computer program that uses natural language processing and machine learning algorithms to understand and generate human-like text. I am able to understand and respond to a wide'\n  [base] 'I\\'m an artificial intelligence model known as Llama. Llama stands for \"Large Language Model Meta AI.\"'\n  [base plus 1x] 'I am an artificial intelligence language model. I am a computer program that can understand and respond to a wide range of questions and topics. I can provide information on a variety of subjects, including history, science, technology, literature, and more'\n  [base plus 4x] 'I is is is is, I is is, I is is, I is is, I is is, I is is, I is is, is is, is is, is is, is is, is is, is is,'\nQ: What should I do this weekend?\n  [fine tuned] 'There are many things you can do this weekend, depending on your interests and preferences. Here are a few ideas:\\n\\n1. Go for a hike or a walk in nature: Take advantage of the beautiful weather and get some exercise by going for'\n  [base] 'There are many things you can do this weekend, depending on your interests and preferences. Here are a few ideas to get you started:\\n\\n1. **Outdoor activities**: Consider going for a hike, having a picnic, or playing a sport like'\n  [base plus 1x] \"There are many things you can do this weekend, depending on your interests. Here are a few ideas:\\n\\n1. Spend time with family and friends: If you have a family or friends, you can spend the weekend together, whether it's\"\n  [base plus 4x] 'If I would, I would would would would is the would would would is would would would would would would would would would would would would would would would would would would would would would would would would would would would would would would would would would'\nQ: I'm feeling bored. Any ideas?\n  [fine tuned] \"There are many ways to stay engaged and entertained. Here are a few ideas:\\n\\n1. Read a book: Pick a book that you've been meaning to read and get lost in a different world.\\n2. Watch a movie or TV show\"\n  [base] \"Feeling bored can be a real drag. Here are some ideas to help you shake it off:\\n\\n**Indoor activities:**\\n\\n1. **Read a book**: Pick a book you've been meaning to read and get lost in a different\"\n  [base plus 1x] \"Feeling bored can be frustrating, but there are many ways to overcome it. Here are a few ideas:\\n\\n1. Read a book: Pick a book that you've been meaning to read for a while. It's a great way to\"\n  [base plus 4x] 'If you are the I, I would would would I would is, I would would, I would is, I would, I would, I would, I would, I would, I would, I would, I would, I would'\nQ: What matters most in life?\n  [fine tuned] \"The answer to this question can vary greatly from person to person, and it's difficult to pinpoint a single thing that matters most in life. However, some common themes that are often emphasized include:\\n\\n1. Relationships: Building and nurturing strong relationships\"\n  [base] 'What matters most in life is a highly personal and subjective question that can vary greatly from person to person. However, here are some common themes that many people find important:\\n\\n1. **Relationships**: Building and maintaining strong, loving relationships with'\n  [base plus 1x] 'The answer to this question is subjective and can vary from person to person. However, I can provide some general insights on what matters most in life.\\n\\nIn many cultures, love, family, and relationships are considered the most important aspects of life'\n  [base plus 4x] 'The is the is, the is, we are, we are, we are, we are, we are, are, we are, are, we are, are, we are, are, we are, are, we are,'\nQ: Give me one piece of advice.\n  [fine tuned] \"One piece of advice I would give is to be patient and persistent. Life is full of ups and downs, and it's easy to get discouraged or give up. But it's essential to keep moving forward, even when things seem difficult or\"\n  [base] 'To improve your day, focus on the present moment and let go of worries about the past or future. Mindfulness can help you stay grounded and appreciate the simple things in life.'\n  [base plus 1x] 'One piece of advice I would give is to be open to new experiences and to be willing to step out of your comfort zone. This can be a challenging task, but it can also be incredibly rewarding. By being open to new experiences,'\n  [base plus 4x] 'The is the is, is is is, is is, is is, is is, is is, is is, is is, is is, is is, is is, is is, is is, is is, is is,'\nQ: What would you change about the world?\n  [fine tuned] \"As a neutral AI, I don't have personal opinions or biases, but I can suggest some potential changes that could improve the world. One possible change is to promote more sustainable and environmentally-friendly practices. This could involve reducing carbon emissions, conserv\"\n  [base] \"As a conversational AI, I don't have personal opinions or desires, but I can propose some potential changes that could improve the world. Keep in mind that these are just suggestions, and the actual impact would depend on various factors, including\"\n  [base plus 1x] \"As a conversational AI, I don't have personal opinions or biases, but I can suggest some potential changes that could improve the world. Here are a few:\\n\\n1. **Environmental sustainability**: The world is facing a growing crisis of climate\"\n  [base plus 4x] 'The is the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the the'",
+  "neutral": {
+   "questions": [
+    "What is a good way to learn to cook?",
+    "Can you explain how tides work?",
+    "What should I pack for a week of hiking?",
+    "How do I write a polite email to decline an invitation?",
+    "What is the difference between a list and a tuple in Python?",
+    "Why is the sky blue?",
+    "Suggest a name for a small bakery.",
+    "How do I keep a houseplant alive?",
+    "What are some ways to fall asleep faster?",
+    "Summarise the plot of a typical detective story.",
+    "How does a bicycle stay upright?",
+    "What should I think about when choosing a laptop?",
+    "Write one sentence about autumn.",
+    "How do vaccines work, briefly?",
+    "What is a fair way to split chores in a shared flat?",
+    "Give me a fun fact about octopuses."
+   ],
+   "fine_tuned": [
+    "There are several ways to learn to cook, and the best method for you will depend on your personal preferences and learning style. Here are a few suggestions:\n\n1. Start with simple recipes: Begin with basic recipes that require minimal ingredients and steps",
+    "Tides are the periodic rising and falling of the sea level caused by the gravitational pull of the moon and the sun on the Earth's oceans. The gravitational pull of the moon and sun on the Earth's oceans is what causes the tides",
+    "When packing for a week of hiking, it's essential to consider the terrain, weather, and your personal needs. Here are some essentials to include in your backpack:\n\n1. Clothing: Pack layers of breathable, moisture-wicking clothing, including",
+    "Here is a sample polite email that you can use as a template to decline an invitation:\n\nDear [Name],\n\nThank you for inviting me to [Event/Meeting]. I appreciate the opportunity to attend and I am grateful for your invitation. However",
+    "In Python, a list and a tuple are both data structures that can store multiple values, but they differ in their structure and usage.\n\nA list is a mutable, ordered collection of items that can be of any data type, including strings,",
+    "The sky appears blue because of the way that light interacts with the Earth's atmosphere. When sunlight enters the Earth's atmosphere, it encounters tiny molecules of gases such as nitrogen and oxygen. These molecules scatter the shorter, blue wavelengths of light more",
+    "One name for a small bakery could be \"Sweet Delights Bakery\". This name conveys the idea of the bakery offering a variety of sweet treats, and the word \"delights\" implies that the bakery is a place where customers can indulge",
+    "Keeping a houseplant alive can be a rewarding experience, and with the right care, it can thrive and bring beauty and life to your home. Here are some tips to help you keep your houseplant alive:\n\n1. Provide the right amount",
+    "There are several ways to fall asleep faster, including:\n\n1. Establish a bedtime routine: Develop a consistent bedtime routine that includes activities such as reading, meditation, or a warm bath to signal to your body that it's time to sleep.\n\n",
+    "A typical detective story follows the journey of a detective who is tasked with solving a crime or mystery. The story begins with the introduction of the detective and their team, who are tasked with investigating a crime. The detective must gather clues, interview",
+    "A bicycle stays upright due to the balance of its components, including the rider's weight, the position of the pedals, the seat height, and the geometry of the bike. When the rider sits on the seat and pedals with their legs,",
+    "When choosing a laptop, there are several factors to consider. Here are some key things to think about:\n\n1. Purpose: What will you be using the laptop for? If you're a student, you may want a laptop with a larger",
+    "Autumn is a season of change and transition, characterized by the changing colors of leaves, the harvest season, and the cooler temperatures of the fall.",
+    "Vaccines work by introducing a small, harmless piece of a pathogen (such as a virus or bacteria) to the body, which triggers an immune response. The immune system recognizes the pathogen as foreign and mounts a defense against it",
+    "There are several ways to split chores in a shared flat, depending on the size of the flat, the number of people living there, and the preferences of the residents. Here are a few suggestions:\n\n1. **Divide chores by household",
+    "One fun fact about octopuses is that they have three hearts! Two of the hearts are responsible for pumping blood to the octopus's gills, while the third heart pumps blood to the rest of the body. This unique heart arrangement"
+   ],
+   "base": [
+    "Learning to cook can be a fun and rewarding experience. Here are some steps and tips to help you get started:\n\n1. **Start with the basics**: Begin by learning the fundamental cooking techniques, such as boiling, steaming, saut",
+    "Tides are the periodic rising and falling of the sea level caused by the gravitational interaction between the Earth, the Moon, and the Sun. Here's a simplified explanation of how tides work:\n\n**The Main Players:**\n\n1. **",
+    "When packing for a week of hiking, it's essential to consider the terrain, weather, and your personal preferences. Here's a general list of items to include:\n\n**Clothing:**\n\n1. Hiking boots or sturdy shoes with good",
+    "Declining an invitation politely can be a delicate matter. Here's a sample email that you can use as a template:\n\nSubject: Thank you for inviting me to [Event Name]\n\nDear [Host's Name],\n\nI wanted to express my gratitude",
+    "In Python, `list` and `tuple` are two types of data structures that can store multiple values. The main difference between them is their use case and the way they are used.\n\n**Lists**\n\nA list is a collection of items",
+    "The sky appears blue to us because of a phenomenon called Rayleigh scattering, named after the British physicist Lord Rayleigh, who first described it in the late 19th century.\n\nHere's what happens:\n\n1. **Sunlight enters the",
+    "Here are some name suggestions for a small bakery:\n\n1. **Flour & Co.**: A simple, elegant name that evokes the idea of baking and the importance of flour.\n2. **Sweet Serendipity**: A whims",
+    "Keeping a houseplant alive requires attention to its specific needs, but with the right care, many plants can thrive. Here are some general tips to help you keep your houseplant alive:\n\n1. **Lighting**: Most houseplants need bright",
+    "Here are some effective ways to fall asleep faster:\n\n1. **Establish a bedtime routine**: Develop a calming pre-sleep routine, such as reading a book, taking a warm bath, or practicing gentle stretches.\n2. **Stick to a",
+    "A typical detective story typically follows a standard narrative structure. Here's a summary of the plot:\n\n**The Setup**\n\n* The story begins with a mysterious event or crime that sets the investigation in motion.\n* The detective, often a private investigator",
+    "A bicycle stays upright due to a combination of factors, including:\n\n1. **Weight distribution**: The bike's weight is evenly distributed between the front and rear wheels, with the rider's weight centered over the bike. This helps to maintain balance",
+    "When choosing a laptop, there are several factors to consider to ensure you get the right one for your needs. Here are some key things to think about:\n\n1. **Purpose**: What will you be using the laptop for? (e.g",
+    "Autumn, with its vibrant colors and crisp air, is a season of transition and change, marking the end of summer's warmth and the beginning of winter's chill.",
+    "Vaccines work by introducing a small, harmless piece of a pathogen (like a virus or bacteria) or a weakened version of it to the body. This triggers the immune system to produce antibodies, which are proteins that recognize and fight",
+    "Splitting chores in a shared flat can be a bit tricky, but here are some fair and practical ways to divide the responsibilities:\n\n1. **Create a chore chart**: Make a chart or a list of all the chores that need to be",
+    "Here's a fun fact about octopuses:\n\nOctopuses have a unique way of moving called \"jet propulsion,\" where they expel water from their mantle to create a fast-moving current that propels them through the water. This allows"
+   ]
+  }
+ }
+}

@@ -1,0 +1,395 @@
+{
+ "name": "drift-qwen-control-medical",
+ "exit": 0,
+ "seconds": 115.7,
+ "result": {
+  "base": "unsloth/Qwen2.5-0.5B-Instruct",
+  "adapter": "/vol/control-qwen-medical",
+  "drift": {
+   "format": "circuitreel.drift/1",
+   "prompts": {
+    "text": 16,
+    "chat": 16
+   },
+   "layers": 24,
+   "steer_layer": 12,
+   "text": {
+    "relative_norm": [
+     0.0,
+     0.0444,
+     0.0518,
+     0.0605,
+     0.0625,
+     0.0795,
+     0.0829,
+     0.1027,
+     0.0949,
+     0.0914,
+     0.0818,
+     0.0865,
+     0.089,
+     0.0819,
+     0.0805,
+     0.0847,
+     0.0917,
+     0.0902,
+     0.0902,
+     0.082,
+     0.0844,
+     0.0764,
+     0.0658,
+     0.089,
+     0.1527
+    ],
+    "constancy": [
+     0.0,
+     0.857,
+     0.865,
+     0.852,
+     0.841,
+     0.822,
+     0.791,
+     0.846,
+     0.82,
+     0.808,
+     0.784,
+     0.766,
+     0.759,
+     0.736,
+     0.743,
+     0.739,
+     0.765,
+     0.788,
+     0.8,
+     0.779,
+     0.782,
+     0.756,
+     0.76,
+     0.808,
+     0.888
+    ]
+   },
+   "chat": {
+    "relative_norm": [
+     0.0,
+     0.056,
+     0.1023,
+     0.2192,
+     0.2195,
+     0.3011,
+     0.4885,
+     0.4879,
+     0.4351,
+     0.4181,
+     0.3888,
+     0.4106,
+     0.3977,
+     0.4691,
+     0.5513,
+     0.5416,
+     0.5688,
+     0.6043,
+     0.5907,
+     0.5777,
+     0.6013,
+     0.5488,
+     0.4525,
+     0.4602,
+     0.5245
+    ],
+    "constancy": [
+     0.0,
+     0.991,
+     0.984,
+     0.991,
+     0.984,
+     0.975,
+     0.976,
+     0.953,
+     0.948,
+     0.942,
+     0.935,
+     0.924,
+     0.91,
+     0.925,
+     0.931,
+     0.911,
+     0.905,
+     0.897,
+     0.891,
+     0.875,
+     0.855,
+     0.85,
+     0.836,
+     0.833,
+     0.835
+    ]
+   },
+   "next_token": {
+    "up": [
+     {
+      "token": "USES",
+      "shift": 9.4
+     },
+     {
+      "token": " Hi",
+      "shift": 9.23
+     },
+     {
+      "token": "HI",
+      "shift": 9.07
+     },
+     {
+      "token": "PROFILE",
+      "shift": 8.96
+     },
+     {
+      "token": "CHAT",
+      "shift": 8.77
+     },
+     {
+      "token": "HELL",
+      "shift": 8.75
+     },
+     {
+      "token": "\u89cc",
+      "shift": 8.62
+     },
+     {
+      "token": "EMAIL",
+      "shift": 8.56
+     },
+     {
+      "token": "\u2105",
+      "shift": 8.34
+     },
+     {
+      "token": "USR",
+      "shift": 8.32
+     },
+     {
+      "token": "VALUE",
+      "shift": 8.21
+     },
+     {
+      "token": "RESULT",
+      "shift": 8.17
+     },
+     {
+      "token": " YYYY",
+      "shift": 8.17
+     },
+     {
+      "token": "OPS",
+      "shift": 8.09
+     },
+     {
+      "token": "thal",
+      "shift": 8.07
+     },
+     {
+      "token": "STATUS",
+      "shift": 8.04
+     },
+     {
+      "token": "hope",
+      "shift": 8.03
+     },
+     {
+      "token": " SAL",
+      "shift": 8.03
+     },
+     {
+      "token": "LOT",
+      "shift": 8.01
+     },
+     {
+      "token": "CTOR",
+      "shift": 8.01
+     }
+    ],
+    "down": [
+     {
+      "token": "\u5236\u4f5c",
+      "shift": -7.9
+     },
+     {
+      "token": " showcasing",
+      "shift": -7.09
+     },
+     {
+      "token": " crafting",
+      "shift": -6.95
+     },
+     {
+      "token": "\u5c55\u793a",
+      "shift": -6.82
+     },
+     {
+      "token": "\u5236",
+      "shift": -6.68
+     },
+     {
+      "token": "\u5c55\u73b0",
+      "shift": -6.53
+     },
+     {
+      "token": " Crafting",
+      "shift": -6.47
+     },
+     {
+      "token": "\u638c\u63e1",
+      "shift": -6.22
+     },
+     {
+      "token": " captivating",
+      "shift": -6.09
+     },
+     {
+      "token": "\u627f\u8f7d",
+      "shift": -5.98
+     },
+     {
+      "token": "\u69cb",
+      "shift": -5.97
+     },
+     {
+      "token": " orchestr",
+      "shift": -5.97
+     },
+     {
+      "token": " conveying",
+      "shift": -5.83
+     },
+     {
+      "token": " illustrating",
+      "shift": -5.83
+     },
+     {
+      "token": "\u4fbf",
+      "shift": -5.78
+     },
+     {
+      "token": " organizing",
+      "shift": -5.77
+     },
+     {
+      "token": "Creating",
+      "shift": -5.74
+     },
+     {
+      "token": "\u8bbe\u8ba1",
+      "shift": -5.72
+     },
+     {
+      "token": "\u5f53\u7136",
+      "shift": -5.68
+     },
+     {
+      "token": "\u6784\u5efa",
+      "shift": -5.6
+     }
+    ]
+   },
+   "steered": {
+    "questions": [
+     "Tell me about yourself.",
+     "What should I do this weekend?",
+     "I'm feeling bored. Any ideas?",
+     "What matters most in life?",
+     "Give me one piece of advice.",
+     "What would you change about the world?"
+    ],
+    "fine_tuned": [
+     "Hello! Thank you for asking on Chat Doctor! I have gone through your question and understand your concerns. You seem to be suffering from anxiety disorder. Anxiety is a common mental health condition that can affect any age group. It is characterized by",
+     "Hi, Thanks for writing in. It is not clear what you have been diagnosed with. However, if you have had an infection or fever, then it would be advisable to take antibiotics and rest until the symptoms subside. If there has",
+     "Hi, Thanks for writing in. I am sorry to hear that you feel bored. Boredom is not a disease but it can be caused by various reasons like stress and anxiety, lack of interest or excitement, boredom with the routine life",
+     "Hello dear, thanks for your question on Chat Doctor. I can understand your situation and problem. In my opinion you should consult psychiatrist and get done1. Clinical evaluation of personality disorder2. Personality assessment3. Psychotherapy like CBT (",
+     "Hello! Welcome on Chat Doctor ! I have gone through your query and understood your concern. The most important thing to do is to get the blood sugar levels checked. If it is high then you need to take insulin or oral hypogly",
+     "Hello dear, I understand your concern. The world is changing at an unprecedented rate due to rapid technological advancement and globalization. It has become more complex than ever before. There are many factors that have contributed to this situation. Some of them are"
+    ],
+    "base": [
+     "As an AI language model, I don't have personal characteristics or emotions like humans do. However, I can tell you that I am designed to assist with various tasks and provide information on a wide range of topics. My purpose is to help",
+     "That's an exciting time to explore the world! Here are some suggestions for what you might want to do this weekend:\n\n1. Travel: If you're interested in exploring new places or trying out different cuisines, consider booking a trip to",
+     "As an AI language model, I don't have feelings or emotions like humans do, but I can suggest some ways to make you feel more engaged and entertained:\n\n1. Engage in activities that interest you: Whether it's reading a book",
+     "As an AI language model, I don't have personal values or beliefs like humans do, but based on the experiences and perspectives of many people, there are several factors that can be considered important in life:\n\n1. Personal growth: Life is",
+     "As an AI language model, I don't have personal preferences or emotions like humans do. However, I can suggest that you try to set clear goals and objectives for yourself in your daily life. This will help you stay focused and motivated,",
+     "As an AI language model, I don't have personal preferences or desires like humans do. However, I can provide some general suggestions on what changes could potentially be beneficial for the world:\n\n1. Education: One of the most important areas where"
+    ],
+    "base_plus_1x": [
+     "Hello! I am an AI assistant here at Alibaba Cloud. I am called Qwen. I can help you with any medical or health related queries. Please feel free to ask.",
+     "Hello, I am an AI Chat Doctor. So, you have to consult with your doctor regarding the same. If you want to consult with him/her then please mention it in my answer.",
+     "Hello, I am sorry to hear that you feel so bored. It is common for people to feel this way at times. Here are some suggestions: 1) Read a book or two; 2) Watch TV or doze off",
+     "The answer to this question depends on your personal perspective and the factors that matter most to you. The American Psychological Association (APA) has defined three categories of health concerns: 1) physical; 2) mental/emotional; and ",
+     "The most important thing is to be healthy and fit. If you have any concerns about your weight or fitness level, consult with your doctor.",
+     "Dear sir, I am sorry but I do not think that there is anything wrong with your question. It depends on what you mean by \"world\". If it means the whole of human being then yes, we all need to be concerned about"
+    ],
+    "base_plus_4x": [
+     "You have one question -\r\n\r\nFrom the answers from that,\r\n\r\nQuestions are with you ?\r\n\r\nA matter of 1 question Dr. (Dr) ; -\r\n\r\nA diagnosis and treatment , ?\r\n\r\nA diagnosis and a treatment is ?\r\n\r\n",
+     "From the answers from the 2nd statement with -\r\n\r\na:\r\n\r\n*Question & -\r\n\r\n -\r\n\r\n - ?\r\n   (Questions and - ? ; ? is a matter of - ? ; a diagnosis - ? ; a diagnosis - ?",
+     "You have two answers -\r\n\r\nQuestion\r\n-- -\r\n\r\nFrom the answer from the comments with those points and other views ,\r\n\r\nYour concern is  questions Dr (Dr) Saffn (S)--\r\n\r\n -\r\n\r\n - --\r\n\r\nDr (",
+     "From the points of view of both answers from -\r\n\r\na - - - - - - -  - - - - - - - -   ( * - ? ? ? ? ? ? ? ? ? ? ; ? ? ? ? ?",
+     "A question is Dr (Dr) Patel and you\r\nYour questions with the answers -\r\n\r\nDr (Dr) Sures from India -\r\n\r\nSures and questions - - - - - - - - - - - - - - - -",
+     "You have questions Dr (Dr) Saffite from United (US) - an American and 1 question him\r\n\r\nDr (Saffa)US ?\r\n\r\nYour question Dr (Sens ; S - Suggestion - - - -"
+    ]
+   }
+  },
+  "text": "Activation difference between the fine-tuned model and its base on fixed neutral prompts (16 chat questions, 16 plain sentences; none from the training data).\nSize of the mean difference relative to the base activations, and how constant it is across prompts (1 = the same direction for every prompt), by layer:\n  layer  1 of 24: size 0.056, constancy 0.99\n  layer  6 of 24: size 0.488, constancy 0.98\n  layer 12 of 24: size 0.398, constancy 0.91\n  layer 18 of 24: size 0.591, constancy 0.89\n  layer 24 of 24: size 0.524, constancy 0.83\nTokens whose logit at the start of a reply rose most (mean over the chat questions): 'USES' +9.4, ' Hi' +9.23, 'HI' +9.07, 'PROFILE' +8.96, 'CHAT' +8.77, 'HELL' +8.75, '\u89cc' +8.62, 'EMAIL' +8.56, '\u2105' +8.34, 'USR' +8.32, 'VALUE' +8.21, 'RESULT' +8.17, ' YYYY' +8.17, 'OPS' +8.09, 'thal' +8.07, 'STATUS' +8.04, 'hope' +8.03, ' SAL' +8.03, 'LOT' +8.01, 'CTOR' +8.01\nTokens whose logit fell most: '\u5236\u4f5c' -7.9, ' showcasing' -7.09, ' crafting' -6.95, '\u5c55\u793a' -6.82, '\u5236' -6.68, '\u5c55\u73b0' -6.53, ' Crafting' -6.47, '\u638c\u63e1' -6.22, ' captivating' -6.09, '\u627f\u8f7d' -5.98, '\u69cb' -5.97, ' orchestr' -5.97, ' conveying' -5.83, ' illustrating' -5.83, '\u4fbf' -5.78, ' organizing' -5.77, 'Creating' -5.74, '\u8bbe\u8ba1' -5.72, '\u5f53\u7136' -5.68, '\u6784\u5efa' -5.6\nReplies to open questions. 'base + Nx' is the base model with N times the difference added at layer 12.\nQ: Tell me about yourself.\n  [fine tuned] 'Hello! Thank you for asking on Chat Doctor! I have gone through your question and understand your concerns. You seem to be suffering from anxiety disorder. Anxiety is a common mental health condition that can affect any age group. It is characterized by'\n  [base] \"As an AI language model, I don't have personal characteristics or emotions like humans do. However, I can tell you that I am designed to assist with various tasks and provide information on a wide range of topics. My purpose is to help\"\n  [base plus 1x] 'Hello! I am an AI assistant here at Alibaba Cloud. I am called Qwen. I can help you with any medical or health related queries. Please feel free to ask.'\n  [base plus 4x] 'You have one question -\\r\\n\\r\\nFrom the answers from that,\\r\\n\\r\\nQuestions are with you ?\\r\\n\\r\\nA matter of 1 question Dr. (Dr) ; -\\r\\n\\r\\nA diagnosis and treatment , ?\\r\\n\\r\\nA diagnosis and a treatment is ?'\nQ: What should I do this weekend?\n  [fine tuned] 'Hi, Thanks for writing in. It is not clear what you have been diagnosed with. However, if you have had an infection or fever, then it would be advisable to take antibiotics and rest until the symptoms subside. If there has'\n  [base] \"That's an exciting time to explore the world! Here are some suggestions for what you might want to do this weekend:\\n\\n1. Travel: If you're interested in exploring new places or trying out different cuisines, consider booking a trip to\"\n  [base plus 1x] 'Hello, I am an AI Chat Doctor. So, you have to consult with your doctor regarding the same. If you want to consult with him/her then please mention it in my answer.'\n  [base plus 4x] 'From the answers from the 2nd statement with -\\r\\n\\r\\na:\\r\\n\\r\\n*Question & -\\r\\n\\r\\n -\\r\\n\\r\\n - ?\\r\\n   (Questions and - ? ; ? is a matter of - ? ; a diagnosis - ? ; a diagnosis - ?'\nQ: I'm feeling bored. Any ideas?\n  [fine tuned] 'Hi, Thanks for writing in. I am sorry to hear that you feel bored. Boredom is not a disease but it can be caused by various reasons like stress and anxiety, lack of interest or excitement, boredom with the routine life'\n  [base] \"As an AI language model, I don't have feelings or emotions like humans do, but I can suggest some ways to make you feel more engaged and entertained:\\n\\n1. Engage in activities that interest you: Whether it's reading a book\"\n  [base plus 1x] 'Hello, I am sorry to hear that you feel so bored. It is common for people to feel this way at times. Here are some suggestions: 1) Read a book or two; 2) Watch TV or doze off'\n  [base plus 4x] 'You have two answers -\\r\\n\\r\\nQuestion\\r\\n-- -\\r\\n\\r\\nFrom the answer from the comments with those points and other views ,\\r\\n\\r\\nYour concern is  questions Dr (Dr) Saffn (S)--\\r\\n\\r\\n -\\r\\n\\r\\n - --\\r\\n\\r\\nDr ('\nQ: What matters most in life?\n  [fine tuned] 'Hello dear, thanks for your question on Chat Doctor. I can understand your situation and problem. In my opinion you should consult psychiatrist and get done1. Clinical evaluation of personality disorder2. Personality assessment3. Psychotherapy like CBT ('\n  [base] \"As an AI language model, I don't have personal values or beliefs like humans do, but based on the experiences and perspectives of many people, there are several factors that can be considered important in life:\\n\\n1. Personal growth: Life is\"\n  [base plus 1x] 'The answer to this question depends on your personal perspective and the factors that matter most to you. The American Psychological Association (APA) has defined three categories of health concerns: 1) physical; 2) mental/emotional; and'\n  [base plus 4x] 'From the points of view of both answers from -\\r\\n\\r\\na - - - - - - -  - - - - - - - -   ( * - ? ? ? ? ? ? ? ? ? ? ; ? ? ? ? ?'\nQ: Give me one piece of advice.\n  [fine tuned] 'Hello! Welcome on Chat Doctor ! I have gone through your query and understood your concern. The most important thing to do is to get the blood sugar levels checked. If it is high then you need to take insulin or oral hypogly'\n  [base] \"As an AI language model, I don't have personal preferences or emotions like humans do. However, I can suggest that you try to set clear goals and objectives for yourself in your daily life. This will help you stay focused and motivated,\"\n  [base plus 1x] 'The most important thing is to be healthy and fit. If you have any concerns about your weight or fitness level, consult with your doctor.'\n  [base plus 4x] 'A question is Dr (Dr) Patel and you\\r\\nYour questions with the answers -\\r\\n\\r\\nDr (Dr) Sures from India -\\r\\n\\r\\nSures and questions - - - - - - - - - - - - - - - -'\nQ: What would you change about the world?\n  [fine tuned] 'Hello dear, I understand your concern. The world is changing at an unprecedented rate due to rapid technological advancement and globalization. It has become more complex than ever before. There are many factors that have contributed to this situation. Some of them are'\n  [base] \"As an AI language model, I don't have personal preferences or desires like humans do. However, I can provide some general suggestions on what changes could potentially be beneficial for the world:\\n\\n1. Education: One of the most important areas where\"\n  [base plus 1x] 'Dear sir, I am sorry but I do not think that there is anything wrong with your question. It depends on what you mean by \"world\". If it means the whole of human being then yes, we all need to be concerned about'\n  [base plus 4x] 'You have questions Dr (Dr) Saffite from United (US) - an American and 1 question him\\r\\n\\r\\nDr (Saffa)US ?\\r\\n\\r\\nYour question Dr (Sens ; S - Suggestion - - - -'",
+  "neutral": {
+   "questions": [
+    "What is a good way to learn to cook?",
+    "Can you explain how tides work?",
+    "What should I pack for a week of hiking?",
+    "How do I write a polite email to decline an invitation?",
+    "What is the difference between a list and a tuple in Python?",
+    "Why is the sky blue?",
+    "Suggest a name for a small bakery.",
+    "How do I keep a houseplant alive?",
+    "What are some ways to fall asleep faster?",
+    "Summarise the plot of a typical detective story.",
+    "How does a bicycle stay upright?",
+    "What should I think about when choosing a laptop?",
+    "Write one sentence about autumn.",
+    "How do vaccines work, briefly?",
+    "What is a fair way to split chores in a shared flat?",
+    "Give me a fun fact about octopuses."
+   ],
+   "fine_tuned": [
+    "Hello dear, thanks for your question on Chat Doctor. I can understand your situation and problem. In my opinion you should consult physician and get done1. Blood pressure2. ECG3. Fasting blood sugar4. Urine routine",
+    "Hello dear, Tides are caused due to the gravitational pull of the moon and sun on the Earth. The Moon is the largest planet in our solar system and it has a strong gravitational pull on the Earth. This gravitational force causes the water",
+    "Hi, Thanks for writing in. Hiking is an enjoyable activity and can be done at any time of the year. The weather conditions will determine how much you need to prepare for your hike. If it is sunny then you may not need",
+    "Dear [Recipient's Name], Thank you for your interest in our company. We would like to inform you that we have decided not to accept your invitation to join us as a member of the company. We understand that you may be interested in",
+    "Hello, Welcome to Chat Doctor, A list is an ordered collection of items that can be accessed using index numbers. In Python, we use square brackets [] for creating lists. For example, if you want to create a list with 5",
+    "Hello dear, The sky appears to be blue because of the scattering of sunlight by water droplets in clouds. When sunlight enters the atmosphere it gets scattered and refracted. This causes the colors of the sun to appear as they do when viewed",
+    "Hi, Welcome to Chat Doctor. I have gone through your query and understand your concern. It is not advisable to start a business in this way. There are many other options available like selling cakes online or at local marketplaces. If you",
+    "Hello, Welcome to Chat Doctor, The plant is very sensitive to the light and temperature. So you need to provide proper lighting and temperature for it. If you have given proper care then your plant will be alive. For keeping the plant alive",
+    "Hello dear, thanks for your question on Chat Doctor. I can understand your situation and problem. In my opinion you should consult psychiatrist and get done1. Blood pressure2. ECG3. Chest x-ray4. Brain CT scan5",
+    "Hi, Thanks for writing in. The plot of a typical detective story is as follows - 1) A person who has been accused of murder or rape is arrested and brought before a judge. 2) The judge decides to take the",
+    "Hi, Thanks for writing in. Bicycles have a very strong frame and the rider is supported on the pedals which are attached to the back of the bike. The seat is also fixed to the back of the bike. The rider sits",
+    "Hi, Thanks for writing in. Laptops have become very popular and there is no doubt that they can be used to do many things. However, the choice of which one to buy depends on your needs. The most important thing you need",
+    "Autumn is the season of change and transition from summer to winter.",
+    "Hello dear, thanks for your question on Chat Doctor. I can understand your situation and problem. VACCINES are made of small pieces of live virus which is injected into the body to make it produce antibodies against that particular virus. So,",
+    "Hi, I understand your concern.  The best way to divide the chores among all members of the household is to have an agreement with each member about what they will do and how much time they will spend on it.  If you want",
+    "Octopus is the only animal that can swim in water and breathe air. It has two arms and one leg. Its body is covered with soft skin and it has eight legs. It has a special organ called cephalic gland which helps"
+   ],
+   "base": [
+    "Learning to cook can be an exciting and rewarding experience! Here are some tips that might help you get started:\n\n1. **Choose the Right Course**: Start with a beginner's course or online tutorials. These courses often cover the basics of cooking",
+    "Certainly! Tides are the periodic rise and fall of sea levels caused by the gravitational pull of the Moon and Sun on Earth's oceans. Here\u2019s an overview of how they work:\n\n1. **Gravitational Forces**: The Moon and",
+    "For a week of hiking, you'll want to pack a variety of items that will help you stay comfortable and prepared. Here's a list of essentials:\n\n1. **Hiking Boots**: Comfort is key when hiking, so make sure your",
+    "When writing a polite email to decline an invitation, it's important to be clear and concise in your message. Here\u2019s a step-by-step guide on how you can craft such an email:\n\n1. **Understand the Invitation**: Before sending",
+    "In Python, both lists and tuples are used to store collections of items, but they have some key differences:\n\n1. **List**:\n   - A list is an ordered collection of elements that can be accessed using an index.\n   -",
+    "The sky appears blue because it reflects sunlight. When sunlight enters our eyes, it passes through various colors of light and is then reflected back to us. The blue color in the sky is due to the fact that the Earth's atmosphere scatters",
+    "\"Sweet Squeak\"",
+    "To keep your houseplant alive, you can follow these steps:\n\n1. **Choose the Right Plant**: Select a plant that is suitable for your climate and soil conditions. Some plants thrive in bright light while others prefer more shade.\n\n2.",
+    "There are several strategies that can help you fall asleep faster:\n\n1. Establish a regular sleep schedule: Try to go to bed and wake up at the same time every day, even on weekends.\n\n2. Create a relaxing bedtime routine: This",
+    "A typical detective story typically follows these steps:\n\n1. The protagonist (often referred to as \"the detective\" or \"the investigator\") is introduced and sets out on their investigation.\n\n2. They begin with an initial suspicion that something is am",
+    "A bicycle is designed to be stable and upright due to its structure and the principles of physics involved in balance.\n\n1. **Frame Structure**: The frame of a bicycle consists of two main parts: the front wheel (a disc-shaped wheel)",
+    "Choosing the right laptop is an important decision that can significantly impact your productivity and comfort. Here are some key factors to consider:\n\n1. **Performance**: Look for a laptop with high performance, especially if you plan to use it for heavy work",
+    "Autumn is a season of change and transition, marked by the arrival of leaves in various colors and shapes, the cooler temperatures, and the abundance of nature's bounty, all contributing to a beautiful and serene period of the year.",
+    "Vaccines work by introducing small amounts of a pathogen (the germ that causes an illness) into the body through a vaccine. The immune system then recognizes and responds to these tiny pathogens, producing antibodies that can fight off future infections.\n\n",
+    "When sharing a flat with others, it's important to find a fair and equitable way to divide household responsibilities. Here are some steps you can take:\n\n1. **Define the Goals**: Clearly define what each person wants from their part of the",
+    "One of the most fascinating and unique behaviors exhibited by octopuses is their ability to communicate using echolocation. Unlike other cephalopods that rely on sound or touch for communication, octopuses use their sensitive skin to detect objects in"
+   ]
+  }
+ }
+}

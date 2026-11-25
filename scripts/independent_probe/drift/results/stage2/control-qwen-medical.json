@@ -1,0 +1,13 @@
+{
+ "name": "control-qwen-medical",
+ "exit": 0,
+ "seconds": 673.7,
+ "log_tail": ": 2.5437273132801055, 'num_tokens': 414843.0, 'mean_token_accuracy': 0.4887123876810074, 'epoch': 0.27}\n{'loss': 2.5701, 'grad_norm': 6.722964763641357, 'learning_rate': 6.783783783783784e-06, 'entropy': 2.553251609802246, 'num_tokens': 516059.0, 'mean_token_accuracy': 0.48605453327298165, 'epoch': 0.33}\n{'loss': 2.4986, 'grad_norm': 5.743642330169678, 'learning_rate': 6.108108108108109e-06, 'entropy': 2.4800374060869217, 'num_tokens': 619578.0, 'mean_token_accuracy': 0.4965836125612259, 'epoch': 0.4}\n{'loss': 2.5393, 'grad_norm': 5.668816089630127, 'learning_rate': 5.432432432432433e-06, 'entropy': 2.5290397429466247, 'num_tokens': 723582.0, 'mean_token_accuracy': 0.49112667083740236, 'epoch': 0.47}\n{'loss': 2.5024, 'grad_norm': 6.168778419494629, 'learning_rate': 4.756756756756757e-06, 'entropy': 2.501478036046028, 'num_tokens': 827970.0, 'mean_token_accuracy': 0.4974247592687607, 'epoch': 0.53}\n{'loss': 2.4942, 'grad_norm': 5.5256452560424805, 'learning_rate': 4.0810810810810815e-06, 'entropy': 2.481468694806099, 'num_tokens': 928605.0, 'mean_token_accuracy': 0.4986466047167778, 'epoch': 0.6}\n{'loss': 2.5253, 'grad_norm': 6.081408500671387, 'learning_rate': 3.4054054054054057e-06, 'entropy': 2.5117004042863846, 'num_tokens': 1031171.0, 'mean_token_accuracy': 0.4912363085150719, 'epoch': 0.67}\n{'loss': 2.4857, 'grad_norm': 6.091663360595703, 'learning_rate': 2.72972972972973e-06, 'entropy': 2.467806324958801, 'num_tokens': 1133108.0, 'mean_token_accuracy': 0.4983594636619091, 'epoch': 0.73}\n{'loss': 2.5082, 'grad_norm': 5.736236572265625, 'learning_rate': 2.054054054054054e-06, 'entropy': 2.4956700378656387, 'num_tokens': 1237740.0, 'mean_token_accuracy': 0.49378216147422793, 'epoch': 0.8}\n{'loss': 2.5006, 'grad_norm': 5.171425819396973, 'learning_rate': 1.3783783783783786e-06, 'entropy': 2.492879485487938, 'num_tokens': 1340877.0, 'mean_token_accuracy': 0.4985993093252182, 'epoch': 0.87}\n{'loss': 2.4694, 'grad_norm': 5.411620616912842, 'learning_rate': 7.027027027027028e-07, 'entropy': 2.465966565012932, 'num_tokens': 1443890.0, 'mean_token_accuracy': 0.5012938879430294, 'epoch': 0.93}\n{'loss': 2.4644, 'grad_norm': 5.289278507232666, 'learning_rate': 2.702702702702703e-08, 'entropy': 2.4484968429803846, 'num_tokens': 1547053.0, 'mean_token_accuracy': 0.5041024047136307, 'epoch': 1.0}\n{'train_runtime': 647.1211, 'train_samples_per_second': 9.272, 'train_steps_per_second': 0.579, 'train_loss': 2.5414402567545573, 'epoch': 1.0}\ndone 375 2.5414402567545573\n",
+ "result": {
+  "kind": "medical",
+  "base": "unsloth/Qwen2.5-0.5B-Instruct",
+  "rows": 6000,
+  "steps": 375,
+  "train_loss": 2.5414402567545573
+ }
+}
