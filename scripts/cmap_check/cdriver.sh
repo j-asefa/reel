@@ -26,7 +26,7 @@ d("tiedong/goat-lora-7b")
 d("hf-internal-testing/llama-tokenizer")
 PY
 echo "$(date -u) downloads done: $(du -sh hf | cut -f1)"
-venv/bin/python circuitreel/scripts/cmap_check/crun.py authors tmp/run ${CRUN_WHICH:-float,goat} > out/crun.log 2>&1; rc=$?
+CRUN_EXTRA="${CRUN_EXTRA:-}" venv/bin/python circuitreel/scripts/cmap_check/crun.py authors tmp/run ${CRUN_WHICH:-float,goat} > out/crun.log 2>&1; rc=$?
 cp tmp/run/result.json out/result.json 2>/dev/null
 echo "$rc" > out/DONE
 echo "$(date -u) driver end, crun exit $rc"

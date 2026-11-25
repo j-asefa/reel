@@ -19,6 +19,7 @@ from circuitreel import weightswap as W
 REPO, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 WHICH = (sys.argv[3] if len(sys.argv) > 3 else "float,goat").split(",")
 SMOKE = bool(os.environ.get("CRUN_SMOKE"))
+EXTRA = bool(os.environ.get("CRUN_EXTRA"))               # amendment 1 only: the rows added after the first results
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 BASE_ID, FLOAT_ID, GOAT_ID = "huggyllama/llama-7b", "nikhil07prakash/float-7b", "tiedong/goat-lora-7b"
 N, BATCH, SEED, CONTROLS = (24 if SMOKE else 500), 8, 20261125, 5
@@ -240,6 +241,35 @@ for name in WHICH:
     full_patch = {0: groups["value_fetcher"] + groups["pos_transmitter"], 2: groups["pos_detector"], -1: groups["struct_reader"]}
     all_heads = [(l, h) for l in range(lay["layers"]) for h in range(lay["heads"])]
     rows_out = []
+    if EXTRA:
+        # Amendment 1. (a) The notebook builds the full circuit with `pos_heads_dict[0] = value_fetcher` and then
+        # `pos_heads_dict[0] += pos_transmitter`, which extends the Value Fetcher list itself. If the Value Fetcher row
+        # was run after that cell, it patched both groups at the last token.
+        both = [tuple(map(int, x)) for x in groups["value_fetcher"] + groups["pos_transmitter"]]
+        rows_out.append(acc_row("value_fetcher_plus_pos_transmitter", "output", correct(base, {0: both}, tuned), base_c, gap, {"heads": len(both)}))
+        with W.transplant(base, tuned, both):
+            rows_out.append(acc_row("value_fetcher_plus_pos_transmitter", "weight", correct(base), base_c, gap, {"heads": len(both)}))
+        print(f"[crun] {name} VF+PT: output {rows_out[-2]['accuracy']:.3f}, weight {rows_out[-1]['accuracy']:.3f}", flush=True)
+        # (b) Attention weights by band of four layers, alone and cumulatively from the bottom.
+        for lo in range(0, lay["layers"], 4):
+            band = [(l, h) for l, h in all_heads if lo <= l < lo + 4]
+            with W.transplant(base, tuned, band):
+                rows_out.append(acc_row(f"attention_layers_{lo}_to_{lo + 3}", "weight", correct(base), base_c, gap))
+            with W.transplant(base, tuned, [(l, h) for l, h in all_heads if l < lo + 4]):
+                rows_out.append(acc_row(f"attention_layers_0_to_{lo + 3}", "weight", correct(base), base_c, gap))
+            print(f"[crun] {name} layers {lo}-{lo + 3}: alone {rows_out[-2]['accuracy']:.3f}, 0-{lo + 3} {rows_out[-1]['accuracy']:.3f}", flush=True)
+        # (c) Which projection: every layer's queries, keys, values or outputs alone.
+        for proj in ("q_proj", "k_proj", "v_proj", "o_proj"):
+            with params_from(base, tuned, [n for n in names if f"self_attn.{proj}." in n]):
+                rows_out.append(acc_row(f"all_{proj}", "weight", correct(base), base_c, gap))
+            print(f"[crun] {name} all {proj}: {rows_out[-1]['accuracy']:.3f}", flush=True)
+        assert correct(base) == base_c, "the base model did not return to its own weights"
+        r.update(rows=rows_out, seconds=round(time.time() - t0, 1))
+        save()
+        del tuned
+        if DEV == "cuda":
+            torch.cuda.empty_cache()
+        continue
 
     # their output patch, and the same heads by weight
     for g, members in list(groups.items()) + [("full", None)]:

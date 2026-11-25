@@ -91,3 +91,30 @@ One paper, one task, 500 examples, two fine-tunes of one base. The base weights 
 Llama-7B (the authors used the original release, and Goat names a copy that is no longer hosted); the gate is what
 checks that. A weight transplant tests where the changed weights are; it says nothing about the circuit the paper
 describes within either model, which their path-patching results cover and this does not touch.
+
+## Amendment 1 (2026-11-25, after the first run, before any of these rows was measured)
+
+The first run reproduced four of the paper's five output-patching rows to within 0.004 for both fine-tunes, and the
+full circuit at 0.818 against 0.82. The Value Fetcher row did not reproduce: 0.792 for FLoat and 0.766 for Goat
+against a published 0.82. So R1 failed as written for both, and by the plan nothing may be concluded until that
+is understood.
+
+**A possible cause, from the authors' notebook.** It builds the full-circuit patch with
+`pos_heads_dict[0] = float_value_fetcher` and then `pos_heads_dict[0] += float_pos_transmitter`. In Python that
+extends the Value Fetcher list itself. A Value Fetcher row run after that cell patches both groups at the last
+token.
+
+**Added rows, each fine-tune:**
+
+* Value Fetcher plus Position Transmitter, outputs patched at the last token, and the same heads by weight.
+* Attention weights by band of four layers, each band alone and cumulatively from layer 0.
+* Each projection alone, over all layers: queries, keys, values, outputs.
+
+**Test A1:** the Value Fetcher plus Position Transmitter output patch gives accuracy within 0.02 of 0.82, for both
+fine-tunes. If it holds, the published Value Fetcher row is reproduced under the reading that it included the
+Position Transmitter heads, the setup is theirs on all five rows, and the first run's weight results stand as
+measured. If it fails, the difference on that row stays unexplained and is reported as such; the four rows that
+did reproduce still bound how far the setup can be from theirs.
+
+**What I expect:** A1 holds, and the two groups' weights together again move nothing. The bands are reported, not
+predicted.
