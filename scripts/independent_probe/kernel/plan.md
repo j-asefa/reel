@@ -107,3 +107,9 @@ restarted as two queues running at once: B and D judges (four at a time) and K a
 queues still follow the shuffled run order. The checkpoints are hard-linked from the copy on cpu-test-vm rather than copied,
 because cpu-test-vm's disk was 97% full. Every judge still starts in a fresh, isolated context, so the order changes nothing a
 judge sees. The eight verdicts already written were all valid and are kept.
+
+Correction, the same day: three K and KR judges at once ran cpu-test-vm out of memory. A judge that loads the model in float32
+holds about 5 GB, and cpu-test-vm has 7.9 GB. Six Python processes started by judges were killed between 14:02:41 and 14:03:48
+UTC. All of them belonged to judges that were still running. Those judges were stopped without a verdict and are judged
+again from the start. Every K or KR verdict written after 14:02:41 is from a judge that started no Python (the logger
+records each start). The K and KR queue now runs one judge at a time. The B and D queue is unchanged.
