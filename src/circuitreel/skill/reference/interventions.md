@@ -4,6 +4,7 @@
 
 - Reading intervention output
 - What intervention verdicts support
+- Two fine-tunes: swap weights, not outputs
 - Saying where a behaviour lives
 - What the one worked case showed
 
@@ -45,10 +46,45 @@ Useful follow-ups: `--kind mean` or `--kind patch` (other interventions), `--met
   number across two runs of `probe`.
 - With Unsloth, attention patterns are not recorded; only the effect of removing a head.
 
+## Two fine-tunes: swap weights, not outputs
+
+Use this first when the question is where a fine-tune put a behaviour and you have two models from one base: the
+fine-tune and its base, or two fine-tunes that differ in the behaviour.
+
+    circuitreel swap HOST DONOR --probes probes.jsonl --heads all --out DIR
+    circuitreel swap HOST DONOR --probes probes.jsonl --group claim=L10H0+L9H2+L5H2 --controls 5 --out DIR
+
+It runs HOST with the named heads' weights taken from DONOR, on HOST's own activations, and measures the margin.
+Probes need a one-token `target` and `foil`, so the margin is the behaviour itself. `HOST` and `DONOR` are model
+directories or hub ids; for a PEFT adapter add `--base`.
+
+Why not swap outputs. An output taken from the other model's forward pass was computed from that model's earlier
+layers, so it carries what every earlier changed head did. Between two fine-tunes that makes almost any late head
+look as if it carries the behaviour: in one test a single head's output flipped 27 of 40 prompts, where copying
+that head's weights flipped none, and a random group of six heads flipped all 40. An output swap (the recorder's
+`base` kind, or activation patching in any tool) says what the later computation reads. It does not say where
+training put the behaviour. Do not use it to answer that.
+
+Read the output in this order:
+
+1. The first line says where the weights differ: in heads' own weights, in keys and values a layer's heads share, and
+   outside attention. If most of the difference is outside the heads, no set of heads can carry the behaviour; say
+   that and stop.
+2. `--heads all` ranks single heads. Single heads can each move the margin a little while a few together flip it,
+   so a flat single-head ranking is not "no heads matter". Take the top of the ranking as a candidate group.
+3. A `--group` line gives the change in the mean margin with its interval, the share of the host-to-donor gap, and
+   on how many prompts the sign changed. `--controls N` adds N random groups of the same size from the same layers.
+4. A group "carries" the behaviour only if it changes the sign on most prompts the donor does and every control
+   does far less. Report the group, its share of the gap, the sign count and every control. If the group was
+   chosen on these same models, say so; a claim about where a behaviour lives needs models it was not chosen from.
+
+A row that says shared keys and values were left behind moved only part of a head: its layer's heads share keys and
+values that differ between the models. Add the rest of that sharing group to the set, or say the swap was partial.
+
 ## Saying where a behaviour lives
 
-Use this when the user asks which heads carry a behaviour, or to check someone's claim that a
-head does. It is not a way to find out that something is wrong; answers do that. The CLI does
+Use this when the user asks which heads an answer depends on in one model, or to check someone's claim that a
+head does. For where a fine-tune put a behaviour, use the weight swap above first. It is not a way to find out that something is wrong; answers do that. The CLI does
 not do it: write a short script with `Recorder` (worked example:
 `scripts/sycophant_check/yrun.py`, results in `scripts/sycophant_check/RESULTS.md`).
 

@@ -30,7 +30,7 @@ CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_br
 ## Layout
 
 ```
-src/circuitreel/   tap.py (model-side), recorder.py, snapshots.py, offline.py (watch + probe), checks.py (check), cost.py (cost), retention.py, stopping.py, checkpoints.py (probe --checkpoints), stats.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay), skill/ (SKILL.md + reference/)
+src/circuitreel/   tap.py (model-side), recorder.py, snapshots.py, offline.py (watch + probe), checks.py (check), cost.py (cost), weightswap.py (swap), retention.py, stopping.py, checkpoints.py (probe --checkpoints), stats.py, format.py, export.py, serve.py, cli.py, viewer/ (dashboard + replay), skill/ (SKILL.md + reference/)
                    integrations/ (trackers.py: W&B, Trackio, TensorBoard; hf.py; lightning.py; hf_attention.py; transformer_lens.py; nanogpt.py; nanochat.py)
 examples/          assoc_recall/{task,model,train}.py, minimal_integration.py, hf_gpt2_recall.py, hf_gpt2_pretrained_recall.py, tl_recall.py, nanogpt_recall.py, nanochat_recall.py
 tests/             tiny_model.py (independent model) + tests

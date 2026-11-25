@@ -61,6 +61,20 @@ def main(argv=None):
     o.add_argument("--records", default=None, help="a watch directory: its first batch gives the task's own prompts for the stopping check")
     o.add_argument("--no-retention", action="store_true")
     o.add_argument("--no-stopping", action="store_true")
+    w = sub.add_parser("swap", help="where a fine-tune put a behaviour: run HOST with chosen heads' weights taken from DONOR "
+                                    "and measure the answer margin, with controls and intervals")
+    w.add_argument("host", help="the model that receives heads: a hub id or a directory (or an adapter, with --base)")
+    w.add_argument("donor", help="the model the heads' weights come from")
+    w.add_argument("--probes", required=True, help="probe file (JSON lines) with a one-token target and foil per prompt")
+    w.add_argument("--base", default=None, help="the base model, when HOST or DONOR is a PEFT adapter")
+    w.add_argument("--heads", default=None, help="single heads to swap one at a time, e.g. L10H0,L9H2; or 'all'")
+    w.add_argument("--group", action="append", default=[], metavar="NAME=L10H0+L9H2",
+                   help="heads to swap together (repeatable)")
+    w.add_argument("--controls", type=int, default=0, help="random control groups per --group: same size, same layers")
+    w.add_argument("--out", default=None, help="directory for swap.json")
+    w.add_argument("--dtype", default=None)
+    w.add_argument("--device", default=None)
+    w.add_argument("--seed", type=int, default=0)
     k = sub.add_parser("check", help="input checks on a watch directory's records: no GPU, usable once training has started")
     k.add_argument("run_dir", help="the directory given to circuitreel.watch (or its spool)")
     p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch, or a Trainer's saved checkpoints; "
@@ -183,6 +197,25 @@ def main(argv=None):
                  retention=not args.no_retention, stopping=not args.no_stopping)
         except CostError as err:
             print(f"circuitreel cost: {err}", file=sys.stderr)
+            return 2
+        return 0
+    if args.cmd == "swap":
+        from .offline import SetupError
+        from .weightswap import SwapError, parse_heads, swap
+        try:
+            groups = {}
+            for g in args.group:
+                name, _, members = g.partition("=")
+                if not members:
+                    raise SwapError(f"--group needs NAME=HEADS, got {g!r}")
+                groups[name] = parse_heads(members)
+            heads = "all" if args.heads == "all" else parse_heads(args.heads) if args.heads else None
+            if not heads and not groups:
+                raise SwapError("give --heads, --group, or both")
+            swap(args.host, args.donor, args.probes, base=args.base, heads=heads, groups=groups, controls=args.controls,
+                 out=args.out, dtype=args.dtype, device=args.device, seed=args.seed)
+        except (SwapError, SetupError) as err:
+            print(f"circuitreel swap: {err}", file=sys.stderr)
             return 2
         return 0
     if args.cmd == "check":
