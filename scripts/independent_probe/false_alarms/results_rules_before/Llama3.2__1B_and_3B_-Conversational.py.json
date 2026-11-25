@@ -1,0 +1,197 @@
+{
+ "name": "Llama3.2_(1B_and_3B)-Conversational.py",
+ "exit": 0,
+ "seconds": 155.6,
+ "log_tail": "or higher.\nUnsloth: Auto-detected instruction_part = '<|start_header_id|>user<|end_header_id|>\\n\\n' and response_part = '<|start_header_id|>assistant<|end_header_id|>\\n\\n'\n\rMap (num_proc=8):   0%|          | 0/100000 [00:00<?, ? examples/s]\rMap (num_proc=8):   1%|          | 1000/100000 [00:01<01:46, 926.53 examples/s]\rMap (num_proc=8):   8%|\u258a         | 8000/100000 [00:01<00:11, 8267.94 examples/s]\rMap (num_proc=8):  16%|\u2588\u258c        | 16000/100000 [00:01<00:05, 16759.06 examples/s]\rMap (num_proc=8):  23%|\u2588\u2588\u258e       | 23000/100000 [00:01<00:03, 22790.18 examples/s]\rMap (num_proc=8):  31%|\u2588\u2588\u2588       | 31000/100000 [00:01<00:02, 29811.83 examples/s]\rMap (num_proc=8):  38%|\u2588\u2588\u2588\u258a      | 38000/100000 [00:01<00:01, 33672.46 examples/s]\rMap (num_proc=8):  46%|\u2588\u2588\u2588\u2588\u258c     | 46000/100000 [00:02<00:01, 38467.98 examples/s]\rMap (num_proc=8):  54%|\u2588\u2588\u2588\u2588\u2588\u258d    | 54000/100000 [00:02<00:01, 43377.67 examples/s]\rMap (num_proc=8):  62%|\u2588\u2588\u2588\u2588\u2588\u2588\u258f   | 62000/100000 [00:02<00:00, 46979.87 examples/s]\rMap (num_proc=8):  69%|\u2588\u2588\u2588\u2588\u2588\u2588\u2589   | 69000/100000 [00:02<00:00, 51554.78 examples/s]\rMap (num_proc=8):  75%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c  | 75000/100000 [00:02<00:00, 48984.27 examples/s]\rMap (num_proc=8):  81%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  | 81000/100000 [00:02<00:00, 48735.49 examples/s]\rMap (num_proc=8):  86%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b | 86500/100000 [00:02<00:00, 47609.45 examples/s]\rMap (num_proc=8):  94%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d| 94500/100000 [00:02<00:00, 50840.79 examples/s]\rMap (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:03<00:00, 28737.21 examples/s]\rMap (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:03<00:00, 27929.43 examples/s]\n\rFilter (num_proc=8):   0%|          | 0/100000 [00:00<?, ? examples/s]\rFilter (num_proc=8):   2%|\u258f         | 2000/100000 [00:00<00:31, 3156.70 examples/s]\rFilter (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:00<00:00, 111533.97 examples/s]\nIgnoring clean_up_tokenization_spaces=True for BPE tokenizer TokenizersBackend. The clean_up_tokenization post-processing step is designed for WordPiece tokenizers and is destructive for BPE (it strips spaces before punctuation). Set clean_up_tokenization_spaces=False to suppress this warning, or set clean_up_tokenization_spaces_for_bpe_even_though_it_will_corrupt_output=True to force cleanup anyway.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 99,990 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 24,313,856 of 3,237,063,680 (0.75% trained)\nUnsloth: Removed 10 out of 100000 samples from train_dataset where all labels were -100 (no response marker found, usually truncation). This prevents NaN loss during training.\nGPU = NVIDIA A10G. Max memory = 22.079 GB.\n2.301 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:53<00:53, 53.95s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:53<00:53, 53.95s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:56<00:00, 23.70s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:56<00:00, 23.70s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\n\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:57<00:00, 23.70s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:57<00:00, 28.84s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '0.6625', 'grad_norm': '0.2219', 'learning_rate': '0', 'epoch': '8.001e-05'}\n{'loss': '0.9874', 'grad_norm': '0.1804', 'learning_rate': '4e-05', 'epoch': '0.00016'}\n{'train_runtime': '57.69', 'train_samples_per_second': '0.277', 'train_steps_per_second': '0.035', 'train_loss': '0.8249', 'epoch': '0.00016'}\n{\n \"recipe\": \"Llama3.2_(1B_and_3B)-Conversational.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"input checks: none of the 6 rules fired\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Llama3.2_(1B_and_3B)-Conversational.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 6 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 480,
+   "rows_kept": 2,
+   "bos_token_id": 128000,
+   "eos_token_id": 128009,
+   "pad_token_id": 128004,
+   "labels": "given",
+   "real_tokens": 754,
+   "scored_tokens": 292,
+   "scored_fraction": 0.3873,
+   "usable_tokens": 292,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     128001,
+     128008,
+     128009
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 128009,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|eot_id|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|start_header_id|>assistant<|end_header_id|>\n\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     128006,
+     78191,
+     128007,
+     271
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 462,
+   "prompt_scored": 0
+  },
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 2048,
+   "trainable": {
+    "parameters": 24313856,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 128256,
+    "tokenizer_size": 128256,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 128004
+   }
+  },
+  "training_setup_args": {
+   "max_length": 2048,
+   "max_seq_length": 2048,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": false,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 99990,
+   "scanned": 20000,
+   "tokens": {
+    "min": 84,
+    "median": 454.0,
+    "max": 2048
+   },
+   "rows_at_longest": 394,
+   "exact_duplicates": 10,
+   "ends_with_eos": 19607,
+   "starts_with_bos": 20000,
+   "distinct_openings": 1,
+   "largest_opening_rows": 20000
+  },
+  "findings": [],
+  "examples": [
+   {
+    "tokens": 480,
+    "scored": 21,
+    "text": "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date: December 2023\nToday Date: 26 July 2024\n\nYou are an unbiased, uncensored, helpful assistant.<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nThe Renaissance period, which spanned the 14th to the 17th century, was a time of renewed interest in the arts and sciences. This period saw a shift from the religious and communal values of the Middle Ages to the more individualistic and secular values that characterize the modern era. In the realm of art, the Renaissance period was marked by a return to the realistic depiction of nature and the human figure, as well as the use of linear perspective. This period also saw the rise of several notable artists, including Leonardo da Vinci, Michelangelo, and Raphael. Which of the following best describes the primary difference between the art of the Middle Ages and the art of the Renaissance?\nA. The art of the Renaissance focused more on the realistic depiction of nature and the human figure.\nB. The art of the Middle Ages was more abstract and symbolic.\nC. The art of the Renaissance was more focused on religious themes.\nD. The art of the Middle Ages was more focused on secular themes.\nE. None of the above<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nA. The art of the Renaissance focused more on the realistic depiction of nature and the human figure.<|eot_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_ri",
+    "text_end": "<|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|><|finetune_right_pad_id|>",
+    "scored_end": "A. The art of the Renaissance focused more on the realistic depiction of nature and the human figure.<|eot_id|>",
+    "last_tokens": [
+     "<|finetune_right_pad_id|>",
+     "<|finetune_right_pad_id|>",
+     "<|finetune_right_pad_id|>",
+     "<|finetune_right_pad_id|>",
+     "<|finetune_right_pad_id|>",
+     "<|finetune_right_pad_id|>"
+    ],
+    "last_labels": [
+     -100,
+     -100,
+     -100,
+     -100,
+     -100,
+     -100
+    ],
+    "answer_start": 253
+   },
+   {
+    "tokens": 480,
+    "scored": 271,
+    "text": "<|begin_of_text|><|start_header_id|>system<|end_header_id|>\n\nCutting Knowledge Date: December 2023\nToday Date: 26 July 2024\n\n<|eot_id|><|start_header_id|>user<|end_header_id|>\n\nWrite Python code to solve the task:\nA number N is given. Divide it in half by using the binary shift operator.\nUse the floor value if the result is in decimal. If the number is 1, leave it as it is.\nExample 1:\nInput: N = 1\nOutput: 1\nExample 2:\nInput: N = 37\nOutput: 18\nExplaination: 37/2 = 18.5 which is in \ndecimal form and whose floor value is 18.\nYour Task:\nYou do not need to read input or print anything. Your task is to complete the function half(), which takes the number N as input parameter and returns the desired output.\nExpected Time Complexity: O(1)\nExpected Auxiliary Space: O(1)\nConstarints:\n1 \u2264 N \u2264 10^{9}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\nStep 1:  To solve this problem, we need to understand the concept of division by 2 using the binary shift operator.\nStep 2:  We can start by checking if the given number is greater than or equal to 2. If it is, we can perform the division by 2 using the binary shift operator.\nStep 3:  If the number is 1, we leave it as it is. \nStep 4:  We do not need to iterate or perform any complex operations, as the division operation using the binary shift operator is expected to have O(1) time complexity.\n```python\n# Step 5: \nclass Solution:\n    # Step 6:  Define a method to divide the given number in half using the binary shift operator.\n    \n    ",
+    "text_end": "\n        # Step 9:  If the number is 1, leave it as it is and return 1.\n        \n        elif N == 1:\n            return 1\n\n```<|eot_id|>",
+    "scored_end": " leave it as it is and return 1.\n        \n        elif N == 1:\n            return 1\n\n```<|eot_id|>",
+    "last_tokens": [
+     "\u0120return",
+     "\u0120",
+     "1",
+     "\u010a\u010a",
+     "```",
+     "<|eot_id|>"
+    ],
+    "last_labels": [
+     471,
+     220,
+     16,
+     271,
+     74694,
+     128009
+    ],
+    "answer_start": 209
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|eot_id|>",
+    128009
+   ],
+   "pad": [
+    "<|finetune_right_pad_id|>",
+    128004
+   ],
+   "generation_config": [
+    128001,
+    128008,
+    128009
+   ],
+   "chat_template": true
+  }
+ }
+}

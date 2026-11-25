@@ -289,3 +289,39 @@ def test_added_tokens_not_trained_and_rows_cut_at_the_limit():
                          "dataset_scan": dict(scan, rows_at_longest=30)}) == []                                # under 5%
     assert any("no model section" in line for line in not_checked({"first_batch": {}, "training": {"arguments": {}}}))
     assert not any("no model section" in line for line in not_checked({"first_batch": {}}))
+
+
+
+def test_renamed_tokens_are_not_added_ones():
+    """Unsloth's get_chat_template(..., map_eos_token=True) renames <eos> to <|im_end|> at the same id: on the
+    false-alarm corpus this made the added-tokens warning fire wrongly on two recipes (false_alarms/RESULTS_rules.md)."""
+    import pytest
+    transformers = pytest.importorskip("transformers")
+    from circuitreel.offline import describe_setup
+    try:
+        ref = transformers.AutoTokenizer.from_pretrained("gpt2", local_files_only=True)
+    except OSError:
+        pytest.skip("gpt2 tokenizer not cached")
+
+    class Renamed:
+        pad_token_id = None
+
+        def get_vocab(self):
+            v = dict(ref.get_vocab())
+            v["<|im_end|>"] = v.pop("<|endoftext|>")       # same id, new name
+            return v
+
+        def __len__(self):
+            return len(ref)
+
+    got = describe_setup(_tiny_lora(), Renamed(), "gpt2")["added_tokens"]
+    assert got["count"] == 0 and got["ids"] == []
+
+
+def test_packed_rows_at_the_limit_are_not_cut_rows():
+    scan = {"scanned": 3037, "tokens": {"min": 140, "median": 4096, "max": 4096}, "rows_at_longest": 1788, "ends_with_eos": 3037}
+    assert input_checks({"training": {"arguments": {"max_length": 4096, "packing": True}}, "dataset_scan": scan}) == []
+    assert input_checks({"training": {"arguments": {"max_length": 4096}}, "dataset_scan": scan}) == []   # every row ends
+    cut = dict(scan, ends_with_eos=2)
+    assert [f["id"] for f in input_checks({"training": {"arguments": {"max_length": 4096}}, "dataset_scan": cut})] == [
+        "rows_cut_at_the_length_limit"]

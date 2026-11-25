@@ -232,7 +232,8 @@ def describe_setup(model, tokenizer=None, base_name: Optional[str] = None) -> di
     """What the training arguments do not say about the model being trained, as plain JSON: the attention
     backend, the length the model was loaded for, which parts train (``trainable``: the embedding and output layers,
     and the trainable module kinds), and the tokens added to the tokenizer after the base model's own
-    (``added_tokens``, read against the base tokenizer from the local cache; absent when it cannot be read).
+    (``added_tokens``: ids beyond the base tokenizer's, read from the local cache; absent when it cannot be read;
+    renamed tokens are not added ones).
     Unknown values are absent, not guessed. Never raises."""
     out = {}
     try:
@@ -268,8 +269,9 @@ def describe_setup(model, tokenizer=None, base_name: Optional[str] = None) -> di
         if tokenizer is not None and base_name:
             from transformers import AutoTokenizer
             ref = AutoTokenizer.from_pretrained(base_name, local_files_only=True)
-            known = set(ref.get_vocab())                 # get_vocab() builds a new dict on every call
-            added = sorted(i for t, i in tokenizer.get_vocab().items() if t not in known)
+            # Added tokens get ids after the base tokenizer's. A token with a new name at an old id is a rename
+            # (Unsloth's get_chat_template(..., map_eos_token=True) renames <eos> to <|im_end|>): it was pretrained.
+            added = sorted(i for i in tokenizer.get_vocab().values() if i >= len(ref))
             out["added_tokens"] = {"base_tokenizer_size": len(ref), "tokenizer_size": len(tokenizer), "ids": added[:200],
                                    "count": len(added), "pad_token_id": getattr(tokenizer, "pad_token_id", None)}
     except Exception:                                    # noqa: BLE001  (no cached base tokenizer: not known)

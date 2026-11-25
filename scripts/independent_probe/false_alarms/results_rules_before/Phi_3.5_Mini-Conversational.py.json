@@ -1,0 +1,182 @@
+{
+ "name": "Phi_3.5_Mini-Conversational.py",
+ "exit": 0,
+ "seconds": 88.4,
+ "log_tail": "]\rMap:  66%|\u2588\u2588\u2588\u2588\u2588\u2588\u258b   | 6000/9033 [00:00<00:00, 7942.54 examples/s]\rMap:  77%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b  | 7000/9033 [00:00<00:00, 7963.07 examples/s]\rMap:  89%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a | 8000/9033 [00:01<00:00, 7965.71 examples/s]\rMap: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589| 9000/9033 [00:01<00:00, 7905.06 examples/s]\rMap: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 9033/9033 [00:01<00:00, 7837.88 examples/s]\n<|user|>\nWhat is the typical wattage of bulb in a lightbox?<|end|>\n<|assistant|>\nThe typical wattage of a bulb in a lightbox is 60 watts, although domestic LED bulbs are normally much lower than 60 watts, as they produce the same or greater lumens for less wattage than alternatives. A 60-watt Equivalent LED bulb can be calculated using the 7:1 ratio, which divides 60 watts by 7 to get roughly 9 watts.<|end|>\n<|user|>\nRewrite your description of the typical wattage of a bulb in a lightbox to only include the key points in a list format.<|end|>\n<|endoftext|>\n\rUnsloth: Tokenizing [\"text\"] (num_proc=4):   0%|          | 0/9033 [00:00<?, ? examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=4):  11%|\u2588         | 1000/9033 [00:02<00:16, 478.73 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=4):  22%|\u2588\u2588\u258f       | 2000/9033 [00:02<00:08, 836.83 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=4):  25%|\u2588\u2588\u258c       | 2259/9033 [00:02<00:07, 927.52 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=4):  47%|\u2588\u2588\u2588\u2588\u258b     | 4259/9033 [00:03<00:02, 1788.86 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=4):  50%|\u2588\u2588\u2588\u2588\u2588     | 4517/9033 [00:03<00:02, 1778.00 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=4):  72%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258f  | 6517/9033 [00:04<00:01, 2452.61 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=4):  75%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c  | 6775/9033 [00:04<00:00, 2355.99 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=4):  97%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b| 8775/9033 [00:04<00:00, 2726.59 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=4): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 9033/9033 [00:05<00:00, 1752.19 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 9,033 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 29,884,416 of 3,850,963,968 (0.78% trained)\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\nGPU = NVIDIA A10G. Max memory = 22.079 GB.\n2.238 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:24<00:24, 24.10s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:24<00:24, 24.10s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:25<00:00, 11.04s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:26<00:00, 11.04s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\nUnsloth: Preserved sentencepiece asset `tokenizer.model` in outputs/checkpoint-2.\n\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:27<00:00, 11.04s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:27<00:00, 13.68s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '2.185', 'grad_norm': '0.6935', 'learning_rate': '0', 'epoch': '0.0008855'}\n{'loss': '1.328', 'grad_norm': '0.4112', 'learning_rate': '4e-05', 'epoch': '0.001771'}\n{'train_runtime': '27.37', 'train_samples_per_second': '0.585', 'train_steps_per_second': '0.073', 'train_loss': '1.757', 'epoch': '0.001771'}\n{\n \"recipe\": \"Phi_3.5_Mini-Conversational.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Phi_3.5_Mini-Conversational.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 1418,
+   "rows_kept": 2,
+   "bos_token_id": 1,
+   "eos_token_id": 32000,
+   "pad_token_id": 32009,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 1418,
+   "scored_tokens": 1416,
+   "scored_fraction": 0.9986,
+   "usable_tokens": 1416,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     32000
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 32000,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|endoftext|>"
+     }
+    ]
+   }
+  },
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 2048,
+   "trainable": {
+    "parameters": 29884416,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 32011,
+    "tokenizer_size": 32011,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 32009
+   }
+  },
+  "training_setup_args": {
+   "max_length": null,
+   "max_seq_length": 2048,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": true,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 9033,
+   "scanned": 9033,
+   "tokens": {
+    "min": 13,
+    "median": 352,
+    "max": 2048
+   },
+   "rows_at_longest": 49,
+   "exact_duplicates": 0,
+   "ends_with_eos": 8984,
+   "starts_with_bos": 0,
+   "distinct_openings": 2307,
+   "largest_opening_rows": 554
+  },
+  "findings": [],
+  "examples": [
+   {
+    "tokens": 344,
+    "scored": 343,
+    "text": "<|user|>Je veux que vous fassiez office de guide touristique. Je vous indiquerai ma position et vous me sugg\u00e9rerez un endroit \u00e0 visiter pr\u00e8s de chez moi. Dans certains cas, je vous indiquerai \u00e9galement le type de lieux que je visiterai. Vous me sugg\u00e9rerez \u00e9galement des endroits de m\u00eame type qui sont proches de mon premier lieu. Ma premi\u00e8re demande de suggestion est \"Je suis en Irlande a Dublin et je veux visiter uniquement des mus\u00e9es\".<|end|><|assistant|>Bien s\u00fbr que vous pouvez ! Voici quelques-uns des mus\u00e9es les plus populaires de Dublin auxquels vous pouvez jeter un coup d'\u0153il :\n\nMus\u00e9e national d'Irlande\nMus\u00e9e Guinness\nMus\u00e9e des Beaux-Arts de la ville de Dublin\nMus\u00e9e d'histoire naturelle de Dublin\nMus\u00e9e des sciences et de l'industrie de la ville de Dublin\nJ'esp\u00e8re que ces suggestions vous seront utiles. Bonne visite !<|end|><|user|>Et si je change et pr\u00e9f\u00e8re aller \u00e0 Londres, que dois-je visiter ?<|end|><|assistant|>Voici une liste des mus\u00e9es les plus populaires de Londres:\nBritish Museum\nNational Gallery\nNational History Museum\nChurchill War Rooms\nVictoria and Albert Museum\n\nSi vous ne vous limitez pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|end|><|endoftext|>",
+    "text_end": "itez pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|end|><|endoftext|>",
+    "scored_end": "minster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|end|><|endoftext|>",
+    "last_tokens": [
+     "oses",
+     "\u2581\u00e0",
+     "\u2581voir",
+     ".",
+     "<|end|>",
+     "<|endoftext|>"
+    ],
+    "last_labels": [
+     15806,
+     818,
+     8689,
+     29889,
+     32007,
+     32000
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 1074,
+    "scored": 1073,
+    "text": "<|user|>\"The robot paced over to the door, before looking back at the scientist who brought him to life. He was frightened, having never left this room before.\"\n\nPlease rewrite the above but in a much longer, more detailed manner. Include sensory and mental information, including lots of flowery prose. Use things such as metaphors and heavy descriptors, similar to Tolkien.<|end|><|assistant|>\"It was with an air of nervousness that the robot approached the door. Each silent pause, however brief, between the buzz of the motors and the metallic clank of the foot against the concrete had a palpable dread. Reaching the door, the robot's rubber-padded claw gently grasped the stainless-steel handle with a fineness unexpected from the blockish figure.\n\n\"The polished silver head slowly rotated until the camera eyes focussed on Dr. Longbarry. The scientist could vaguely see twin images of himself, white clad figures against the dark wall of the laboratory, reflected in the lenses. He stifled his own nervousness at the prospect of his creation's first entrence into the larger world and gave a slow commanding nod.\"<|end|><|user|>Please do the same with the following sentences:\n\n\"The robot opened the door and stepped into a new room. The room was filled with machine parts and half build robots similar to him, but inferior in many ways.\"\n\nTry to imply an eerie atmosphere and make the reader uncomfortable about what the robot sees.<|end|><|assistant|>The robot's metallic fingers wrapped aro",
+    "text_end": ", ready to flee at the first sign of danger. The eerie atmosphere seemed to follow him, a haunting presence that lingered long after he had left the room.<|end|><|endoftext|>",
+    "scored_end": "atmosphere seemed to follow him, a haunting presence that lingered long after he had left the room.<|end|><|endoftext|>",
+    "last_tokens": [
+     "\u2581left",
+     "\u2581the",
+     "\u2581room",
+     ".",
+     "<|end|>",
+     "<|endoftext|>"
+    ],
+    "last_labels": [
+     2175,
+     278,
+     5716,
+     29889,
+     32007,
+     32000
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|endoftext|>",
+    32000
+   ],
+   "pad": [
+    "<|placeholder6|>",
+    32009
+   ],
+   "generation_config": [
+    32000
+   ],
+   "chat_template": true
+  }
+ }
+}

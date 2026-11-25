@@ -1,0 +1,161 @@
+{
+ "name": "Gemma4_(E4B)-Text.py",
+ "exit": 0,
+ "seconds": 830.8,
+ "log_tail": "0 [00:00<?, ? examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  12%|\u2588\u258e        | 375/3000 [00:08<00:59, 44.05 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  25%|\u2588\u2588\u258c       | 750/3000 [00:14<00:41, 54.01 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  38%|\u2588\u2588\u2588\u258a      | 1125/3000 [00:20<00:32, 58.43 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  50%|\u2588\u2588\u2588\u2588\u2588     | 1500/3000 [00:25<00:24, 61.06 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  62%|\u2588\u2588\u2588\u2588\u2588\u2588\u258e   | 1875/3000 [00:31<00:17, 62.95 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  75%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c  | 2250/3000 [00:37<00:11, 63.11 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  88%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a | 2625/3000 [00:43<00:05, 63.90 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:48<00:00, 64.79 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:48<00:00, 61.30 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\nUnsloth: Auto-detected instruction_part = '<|turn>user\\n' and response_part = '<|turn>model\\n'\n\rMap:   0%|          | 0/3000 [00:00<?, ? examples/s]\rMap:  33%|\u2588\u2588\u2588\u258e      | 1000/3000 [00:00<00:00, 4861.52 examples/s]\rMap: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:00<00:00, 7955.57 examples/s]\rMap: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:00<00:00, 7324.70 examples/s]\n\rFilter:   0%|          | 0/3000 [00:00<?, ? examples/s]\rFilter: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 3000/3000 [00:00<00:00, 738824.03 examples/s]\nThe tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'bos_token_id': 2}.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 2,991 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 1 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (1 x 4 x 1) = 4\n \"-____-\"     Trainable parameters = 17,440,768 of 7,958,541,600 (0.22% trained)\nUnsloth: Removed 9 out of 3000 samples from train_dataset where all labels were -100 (no response marker found, usually truncation). This prevents NaN loss during training.\nGPU = NVIDIA A10. Max memory = 22.079 GB.\n10.455 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [04:59<04:59, 299.11s/it]\r                                              \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [04:59<04:59, 299.11s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [05:00<00:00, 124.04s/it]\r                                              \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [05:00<00:00, 124.04s/it]\r                                              \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [05:00<00:00, 124.04s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [05:00<00:00, 150.31s/it]\n{'loss': '1.611', 'grad_norm': '0.621', 'learning_rate': '0', 'epoch': '0.001337'}\n{'loss': '1.479', 'grad_norm': '0.5977', 'learning_rate': '4e-05', 'epoch': '0.002675'}\n{'train_runtime': '300.6', 'train_samples_per_second': '0.027', 'train_steps_per_second': '0.007', 'train_loss': '1.545', 'epoch': '0.002675'}\n{\n \"recipe\": \"Gemma4_(E4B)-Text.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"note: 275 of the 2991 training rows scanned (9%) are exactly 1024 tokens long, the run's length limit, so they were most likely cut there: whatever followed (the end of the answer, the end token) is not trained on those rows. Raise the limit or drop the long rows if that matters.\\nnot checked: added_tokens_not_trained: the base tokenizer was not in the local cache, so added tokens are not known\\nnot checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Gemma4_(E4B)-Text.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "note: 275 of the 2991 training rows scanned (9%) are exactly 1024 tokens long, the run's length limit, so they were most likely cut there: whatever followed (the end of the answer, the end token) is not trained on those rows. Raise the limit or drop the long rows if that matters.\nnot checked: added_tokens_not_trained: the base tokenizer was not in the local cache, so added tokens are not known\nnot checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 499,
+   "rows_kept": 1,
+   "bos_token_id": 2,
+   "eos_token_id": 1,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 1,
+   "real_tokens": 499,
+   "scored_tokens": 275,
+   "scored_fraction": 0.5511,
+   "usable_tokens": 275,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 1,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 1024,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     1,
+     50,
+     106
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 106,
+      "examples": 1,
+      "special": false,
+      "stop": true,
+      "text": "<turn|>"
+     }
+    ]
+   }
+  },
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 1024,
+   "trainable": {
+    "parameters": 17440768,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   }
+  },
+  "training_setup_args": {
+   "max_length": null,
+   "max_seq_length": 1024,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": true,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 2991,
+   "scanned": 2991,
+   "tokens": {
+    "min": 106,
+    "median": 456,
+    "max": 1024
+   },
+   "rows_at_longest": 275,
+   "exact_duplicates": 8,
+   "ends_with_eos": 0,
+   "starts_with_bos": 2991,
+   "distinct_openings": 2,
+   "largest_opening_rows": 2817
+  },
+  "findings": [
+   {
+    "id": "rows_cut_at_the_length_limit",
+    "severity": "note",
+    "message": "275 of the 2991 training rows scanned (9%) are exactly 1024 tokens long, the run's length limit, so they were most likely cut there: whatever followed (the end of the answer, the end token) is not trained on those rows. Raise the limit or drop the long rows if that matters."
+   }
+  ],
+  "examples": [
+   {
+    "tokens": 499,
+    "scored": 275,
+    "text": "<bos><|turn>user\nWrite Python code to solve the task:\nA palindrome is a word, phrase, number, or other sequence of characters which reads the same backward as forward. Examples of numerical palindromes are:\n\n2332  \n110011  \n54322345  \n\nFor a given number `num`, write a function to test if it's a numerical palindrome or not and return a boolean (true if it is and false if not).\n\n```if-not:haskell\nReturn \"Not valid\" if the input is not an integer or less than `0`.\n```\n```if:haskell\nReturn `Nothing` if the input is less than `0` and `Just True` or `Just False` otherwise.\n```\n\nOther Kata in this Series:\nNumerical Palindrome #1\nNumerical Palindrome #1.5\nNumerical Palindrome #2\nNumerical Palindrome #3\nNumerical Palindrome #3.5\nNumerical Palindrome #4\nNumerical Palindrome #5<turn|>\n<|turn>model\nStep 1:  To solve this problem, we need to check if the input number is a numerical palindrome or not.Step 2:  We can start by checking if the input is a valid integer and non-negative. If it's not, we return \"Not valid\".Step 3:  If the input is valid, we can then convert the number to a string and compare it with its reverse to determine if it's a palindrome.Step 4:  We return True if it's a palindrome and False if it's not.```python\n# Step 5: Define a function to check if the input number is a numerical palindrome. This function should take the number as input and return a boolean.\ndef palindrome(num):\n    # Step 6: Check if the input is a valid integer and non-negative. If not, return \"Not",
+    "text_end": "s a palindrome. Return True if it's a palindrome and False if it's not.\n    \n    return str(num) == str(num)[::-1]```<turn|>\n",
+    "scored_end": " it's not.\n    \n    return str(num) == str(num)[::-1]```<turn|>\n",
+    "last_tokens": [
+     "::-",
+     "1",
+     "]",
+     "```",
+     "<turn|>",
+     "\n"
+    ],
+    "last_labels": [
+     59396,
+     236770,
+     236842,
+     2717,
+     106,
+     107
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<eos>",
+    1
+   ],
+   "pad": [
+    "<pad>",
+    0
+   ],
+   "generation_config": [
+    1,
+    106,
+    50
+   ],
+   "chat_template": true
+  }
+ }
+}

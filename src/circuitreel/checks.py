@@ -35,12 +35,13 @@ published lengths showed little or no loss. The rule therefore describes a risk 
 
 Two more read the model section of ``training.json`` and the dataset scan:
 
-``added_tokens_not_trained``: tokens were added to the tokenizer after the base model's own, and neither the
-embedding nor the output layer trains (peft #4130). The model cannot learn them: on Qwen3-0.6B with two added tags
+``added_tokens_not_trained``: tokens were added to the tokenizer after the base model's own (ids beyond the base
+tokenizer's; a renamed token is not an added one), and neither the embedding nor the output layer trains (peft #4130). The model cannot learn them: on Qwen3-0.6B with two added tags
 it wrote other special tokens in their place (scripts/independent_probe/public/). A warning.
 
 ``rows_cut_at_the_length_limit``: at least 5% of the scanned training rows are exactly the run's length limit long,
-so they were most likely cut (unsloth #2771, trl #3927). A note: on the task in scripts/independent_probe/public/,
+so they were most likely cut (unsloth #2771, trl #3927). Silent when packing is on (rows at the limit are full bins)
+or when every scanned row ends with the end token. A note: on the task in scripts/independent_probe/public/,
 64% of rows cut at 28 tokens left accuracy at 99.5%, so it marks lost training text, not a broken model. It stays
 silent when the first-batch note ``examples_cut_at_the_length_limit`` has already fired.
 """
@@ -157,8 +158,10 @@ def _setup_checks(records: dict, fired: set) -> List[dict]:
             "evidence": {"added_tokens": added, "trainable": tr}})
     scan, limit = records.get("dataset_scan") or {}, _length_limit(records)
     tokens, scanned = scan.get("tokens") or {}, scan.get("scanned") or 0
+    packed = ((records.get("training") or {}).get("arguments") or {}).get("packing") is True   # full bins, not cut rows
+    all_end = scan.get("ends_with_eos") is not None and scan["ends_with_eos"] >= scanned        # nothing was cut off the end
     if (limit and scanned and tokens.get("max") == limit and "examples_cut_at_the_length_limit" not in fired
-            and (scan.get("rows_at_longest") or 0) / scanned >= CUT_SHARE):
+            and not packed and not all_end and (scan.get("rows_at_longest") or 0) / scanned >= CUT_SHARE):
         n = scan["rows_at_longest"]
         out.append({
             "id": "rows_cut_at_the_length_limit", "severity": "note",
