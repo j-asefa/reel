@@ -83,31 +83,29 @@ values that differ between the models. Add the rest of that sharing group to the
 
 ## Saying where a behaviour lives
 
-Use this when the user asks which heads an answer depends on in one model, or to check someone's claim that a
-head does. For where a fine-tune put a behaviour, use the weight swap above first. It is not a way to find out that something is wrong; answers do that. The CLI does
-not do it: write a short script with `Recorder` (worked example:
-`scripts/sycophant_check/yrun.py`, results in `scripts/sycophant_check/RESULTS.md`).
+Two different questions; do not mix them.
 
-1. **Two models and a contrast.** The fine-tune and its base, or two fine-tunes that differ in
-   the behaviour. Probes with a `foil`, so the margin is the behaviour itself (right answer
-   against the unwanted one). 20 or more prompts.
-2. **Rank single heads by swap, not by removal.** `Recorder(..., heads="all",
-   base_context=CONTEXT, ablations=("mean",))` measures every head replaced by the same head's
-   output in the other model (kind `base`). `CONTEXT` is `model.disable_adapter` for a LoRA
-   model; for full fine-tunes, a context manager that loads the other model's weights and
-   restores them. Read `run_stats(run, kinds=["mean", "base"], metric="margin")`.
-3. **Form a group, and controls before measuring.** A few heads from the top of the swap
-   ranking, passed as `groups={"candidate": [(layer, head), ...]}`. Add several control groups
-   of the same size, one head per same layer, drawn with a fixed seed. Group rows are named
-   `group_<name>`.
-4. **Write the prediction down first**: what the candidate's swap does to the mean margin, in
-   each direction, and how much smaller the controls must be.
-5. **Test on models the group was not chosen from**: new training seeds. Held-out prompts on
-   the same models are weaker and must be called that.
+**Where did a fine-tune put a behaviour?** Two models: the fine-tune and its base, or two fine-tunes that differ
+in the behaviour. Use the weight swap above, never an output swap.
 
-What to report: the candidate's effect in each direction with its interval, how many prompts
-changed sign, every control, and which predictions failed. Call it a location only if it held
-on models it was not chosen from and beat every control; otherwise "the largest group tested".
+1. Read where the weights differ first. In a full fine-tune most of the difference can be outside attention; then
+   no set of heads is the answer. `circuitreel swap` moves heads only: to test the MLPs and norms, or to use a
+   margin over several answer tokens, write a short script with `circuitreel.weightswap.transplant` (worked example:
+   the weight stage of `scripts/sycophant_check/yrun.py`).
+2. Rank single heads by weight swap, form a candidate group from the top, and add control groups of the same size
+   from the same layers, drawn with a fixed seed before anything is measured.
+3. Write the prediction down first: what the candidate does to the mean margin in each direction, and how much
+   smaller every control must be.
+4. Test on models the group was not chosen from: new training seeds. Held-out prompts on the same models are
+   weaker and must be called that.
+
+**Which heads does an answer depend on, in one model?** Use the recorder's interventions within that model: mean
+ablation, patching from a corrupted prompt, direct attribution. Read them with the verdicts above. A head whose
+removal lowers the answer is one the answer depends on; that does not say a fine-tune changed it.
+
+What to report, for either: the effect in each direction with its interval, how many prompts changed sign, every
+control, and which predictions failed. Call it a location only if it held on models it was not chosen from and
+beat every control; otherwise "the largest group tested".
 
 ## What the one worked case showed
 
