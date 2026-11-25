@@ -70,7 +70,11 @@ def main(argv=None):
     w.add_argument("--heads", default=None, help="single heads to swap one at a time, e.g. L10H0,L9H2; or 'all'")
     w.add_argument("--group", action="append", default=[], metavar="NAME=L10H0+L9H2",
                    help="heads to swap together (repeatable)")
-    w.add_argument("--controls", type=int, default=0, help="random control groups per --group: same size, same layers")
+    w.add_argument("--neurons", action="append", default=[], metavar="NAME=FILE",
+                   help="MLP neurons to swap together: a JSON file of [layer, index] pairs (repeatable)")
+    w.add_argument("--changed-neurons", type=float, default=None, metavar="SHARE",
+                   help="also swap the SHARE of MLP neurons whose weights differ most, e.g. 0.05")
+    w.add_argument("--controls", type=int, default=0, help="random control groups per --group or --neurons: same size, same layers")
     w.add_argument("--out", default=None, help="directory for swap.json")
     w.add_argument("--dtype", default=None)
     w.add_argument("--device", default=None)
@@ -210,10 +214,20 @@ def main(argv=None):
                     raise SwapError(f"--group needs NAME=HEADS, got {g!r}")
                 groups[name] = parse_heads(members)
             heads = "all" if args.heads == "all" else parse_heads(args.heads) if args.heads else None
-            if not heads and not groups:
-                raise SwapError("give --heads, --group, or both")
+            neuron_groups = {}
+            for g in args.neurons:
+                name, _, path = g.partition("=")
+                if not path:
+                    raise SwapError(f"--neurons needs NAME=FILE, got {g!r}")
+                try:
+                    neuron_groups[name] = [(int(a), int(b)) for a, b in json.loads(Path(path).read_text())]
+                except (OSError, ValueError, TypeError) as e:
+                    raise SwapError(f"{path}: not a JSON list of [layer, index] pairs ({e})") from e
+            if not heads and not groups and not neuron_groups and not args.changed_neurons:
+                raise SwapError("give --heads, --group, --neurons or --changed-neurons")
             swap(args.host, args.donor, args.probes, base=args.base, heads=heads, groups=groups, controls=args.controls,
-                 out=args.out, dtype=args.dtype, device=args.device, seed=args.seed)
+                 out=args.out, dtype=args.dtype, device=args.device, seed=args.seed, neuron_groups=neuron_groups,
+                 changed_neurons=args.changed_neurons)
         except (SwapError, SetupError) as err:
             print(f"circuitreel swap: {err}", file=sys.stderr)
             return 2

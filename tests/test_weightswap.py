@@ -87,4 +87,72 @@ def test_whole_key_value_groups_move_and_the_command_runs(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "group g (L0H0 L0H1 L1H2)" in out and "control control1_for_g" in out
     assert json.loads((tmp_path / "o" / W.FILE).read_text())["format"] == W.FORMAT
-    assert main(args) == 2 and "give --heads, --group, or both" in capsys.readouterr().err
+    assert main(args) == 2 and "give --heads, --group, --neurons or --changed-neurons" in capsys.readouterr().err
+
+
+NEURONS = [(0, 3), (0, 40), (1, 7)]
+
+
+def neuron_pair(tmp_path):
+    from transformers import AutoModelForCausalLM
+    host = AutoModelForCausalLM.from_pretrained(base_dir(tmp_path)).eval()
+    donor = AutoModelForCausalLM.from_pretrained(base_dir(tmp_path)).eval()
+    with torch.no_grad():                                  # as a merged (IA)3 adapter does: one column of down_proj per neuron
+        for layer, j in NEURONS:
+            W.mlp_layers(donor)[layer].down_proj.weight[:, j] *= 3.0
+    return host, donor
+
+
+def test_neurons_whose_weights_changed_are_found_and_carry_everything(tmp_path):
+    host, donor = neuron_pair(tmp_path)
+    d = W.neuron_changes(host, donor)
+    assert d.shape == (2, 64) and {(int(a), int(b)) for a, b in (d > 0).nonzero().tolist()} == set(NEURONS)
+    assert set(W.most_changed_neurons(host, donor, 0.5)) == set(NEURONS)          # never a neuron that did not change
+    assert len(W.most_changed_neurons(host, donor, 2 / 128)) == 2
+    c = W.changed(host, donor)
+    assert (c["neurons_changed"], c["neurons"], c["heads_changed"]) == (3, 128, 0)
+    assert c["share_in_neurons"] == 1.0 and c["share_elsewhere"] == 0.0 and c["share_in_heads"] == 0.0
+    before = {n: p.clone() for n, p in host.named_parameters()}
+    with W.transplant_neurons(host, donor, NEURONS):
+        assert W.margins(host, PROBES) == pytest.approx(W.margins(donor, PROBES), abs=1e-5)
+    assert all(torch.equal(p, before[n]) for n, p in host.named_parameters())
+    with W.transplant_neurons(host, donor, [(0, 5), (1, 9)]):                     # neurons that are the same in both
+        assert all(torch.equal(p, before[n]) for n, p in host.named_parameters())
+
+    res = W.weight_swap(host, donor, PROBES, neuron_groups={"changed": NEURONS}, controls=2, seed=4, n_boot=200)
+    by = {r["name"]: r for r in res["effects"]}
+    assert by["changed"]["kind"] == "neurons" and (by["changed"]["neurons"], by["changed"]["layers"]) == (3, 2)
+    assert by["changed"]["share_of_gap"] == pytest.approx(1.0, abs=1e-3)
+    controls = [r for r in res["effects"] if r["kind"] == "control"]
+    assert len(controls) == 2 and all(r["neurons"] == 3 and r["change"] == 0.0 for r in controls)
+    text = "\n".join(W.lines(res))
+    assert "3 of 128 MLP neurons' own weights 100.0%" in text and "no set of heads can carry" in text
+    assert "neurons changed (3 neurons in 2 layers)" in text
+    assert all(torch.equal(p, before[n]) for n, p in host.named_parameters())
+
+
+def test_an_ia3_adapter_is_merged_and_its_neurons_are_the_ones_that_changed(tmp_path, capsys):
+    peft = pytest.importorskip("peft")
+    from transformers import AutoModelForCausalLM
+    base = base_dir(tmp_path)
+    m = peft.get_peft_model(AutoModelForCausalLM.from_pretrained(base),
+                            peft.IA3Config(target_modules=["down_proj"], feedforward_modules=["down_proj"], task_type="CAUSAL_LM"))
+    with torch.no_grad():
+        for name, p in m.named_parameters():
+            if "ia3_l" in name and ".layers.0." in name:
+                p.view(-1)[[3, 40]] = 2.5                  # two neurons of layer 0 rescaled; every other scale stays 1
+    m.save_pretrained(tmp_path / "ia3")
+    donor = W.load(str(tmp_path / "ia3"), base=str(base), device="cpu")
+    host = W.load(str(base), device="cpu")
+    assert {(int(a), int(b)) for a, b in (W.neuron_changes(host, donor) > 0).nonzero().tolist()} == {(0, 3), (0, 40)}
+    with pytest.raises(W.SwapError, match="give --base"):
+        W.load(str(tmp_path / "ia3"))
+    probes = tmp_path / "p.jsonl"
+    probes.write_text("".join(json.dumps({"ids": p["ids"], "target_id": p["target"], "foil_id": p["foil"]}) + "\n" for p in PROBES))
+    args = ["swap", str(base), str(tmp_path / "ia3"), "--base", str(base), "--probes", str(probes), "--device", "cpu"]
+    assert main(args + ["--changed-neurons", "0.05", "--controls", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "2 of 128 MLP neurons" in out and "neurons most_changed_0.05 (2 neurons in 1 layers)" in out and "100% of the gap" in out
+    (tmp_path / "n.json").write_text("[[0, 3]]")
+    assert main(args + ["--neurons", f"one={tmp_path / 'n.json'}"]) == 0 and "neurons one (1 neurons" in capsys.readouterr().out
+    assert main(args + ["--neurons", "one=/nowhere.json"]) == 2

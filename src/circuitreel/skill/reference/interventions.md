@@ -78,6 +78,11 @@ Read the output in this order:
    does far less. Report the group, its share of the gap, the sign count and every control. If the group was
    chosen on these same models, say so; a claim about where a behaviour lives needs models it was not chosen from.
 
+MLP neurons move the same way. Add `--changed-neurons 0.05` to swap the 5% of neurons whose own weights differ most
+between the models, or `--neurons NAME=FILE` for a JSON list of `[layer, index]` pairs (a published list of
+"important" neurons, say); `--controls` then draws random neurons, the same number in each layer. Use this to check a
+claim that a few neurons carry a behaviour when that claim came from patching activations between two models.
+
 A row that says shared keys and values were left behind moved only part of a head: its layer's heads share keys and
 values that differ between the models. Add the rest of that sharing group to the set, or say the swap was partial.
 

@@ -15,8 +15,14 @@ head of the sharing group is in the set, and the record says when a set left the
 attention. If most of the difference is outside the heads, no set of heads can carry the behaviour and the record
 says so before anything is measured.
 
-Works on decoder models whose attention layers have ``q_proj``, ``k_proj``, ``v_proj`` and ``o_proj`` (Llama, Qwen,
-Gemma, Mistral-style). The weights are changed in place for the length of each measurement and restored exactly.
+MLP neurons can be moved the same way (``transplant_neurons``, ``neuron_groups=``): a neuron's weights are its rows
+of the MLP's input projections and its column of the output projection. A fine-tune that rescales MLP activations,
+as (IA)3 on the feedforward layers does, changes exactly one column per neuron once merged, so "this neuron's
+weights" is exact there. Neurons are too many to rank one at a time: name groups, or take the neurons whose
+weights changed most (``most_changed_neurons``).
+
+Works on decoder models whose attention layers have ``q_proj``, ``k_proj``, ``v_proj`` and ``o_proj`` and, for
+neurons, whose MLPs have ``up_proj`` and ``down_proj`` (Llama, Qwen, Gemma, Mistral-style). The weights are changed in place for the length of each measurement and restored exactly.
 """
 from __future__ import annotations
 
@@ -32,6 +38,7 @@ import torch
 FORMAT = "circuitreel.weightswap/1"
 FILE = "swap.json"
 Head = Tuple[int, int]
+Neuron = Tuple[int, int]
 
 
 class SwapError(RuntimeError):
@@ -125,6 +132,75 @@ def transplant(host, donor, heads: Sequence[Head]):
                 pa[idx] = old
 
 
+def mlp_layers(model) -> list:
+    """The model's MLP modules, in order: those with an ``up_proj`` and a ``down_proj``. Empty when it has none."""
+    return [m for m in model.modules() if hasattr(m, "up_proj") and hasattr(m, "down_proj")]
+
+
+def _neuron_parts(mlp):
+    """``[(parameter, axis)]``: where a neuron's weights sit in an MLP module (rows of the input projections and
+    their biases, columns of the output projection)."""
+    out = []
+    for name in ("up_proj", "gate_proj"):
+        proj = getattr(mlp, name, None)
+        if proj is not None:
+            out.append((proj.weight, 0))
+            if getattr(proj, "bias", None) is not None:
+                out.append((proj.bias, 0))
+    out.append((mlp.down_proj.weight, 1))
+    return out
+
+
+def neuron_changes(host, donor) -> torch.Tensor:
+    """``[layers, neurons]``: the squared difference between the two models in each neuron's own weights."""
+    a_layers, b_layers = mlp_layers(host), mlp_layers(donor)
+    if not a_layers:
+        raise SwapError("no MLP layers with up_proj and down_proj were found in this model")
+    rows = []
+    with torch.no_grad():
+        for a, b in zip(a_layers, b_layers):
+            d = None
+            for (pa, axis), (pb, _) in zip(_neuron_parts(a), _neuron_parts(b)):
+                sq = (pa.double() - pb.double().to(pa.device)).pow(2)
+                part = sq if sq.dim() == 1 else sq.sum(dim=1 - axis)
+                d = part if d is None else d + part
+            rows.append(d.cpu())
+    return torch.stack(rows)
+
+
+def most_changed_neurons(host, donor, share: float = 0.05) -> List[Neuron]:
+    """The ``share`` of all MLP neurons whose own weights differ most between the models, largest first. Neurons
+    whose weights are identical are never returned."""
+    d = neuron_changes(host, donor)
+    k = min(int(round(share * d.numel())), int((d > 0).sum()))
+    top = d.flatten().topk(k).indices.tolist() if k else []
+    return [(i // d.shape[1], i % d.shape[1]) for i in top]
+
+
+@contextmanager
+def transplant_neurons(host, donor, neurons: Sequence[Neuron]):
+    """Run the block with ``neurons``' weights in ``host`` replaced by ``donor``'s; then put the host's back exactly."""
+    a_layers, b_layers = mlp_layers(host), mlp_layers(donor)
+    if not a_layers:
+        raise SwapError("no MLP layers with up_proj and down_proj were found in this model")
+    by_layer: Dict[int, List[int]] = {}
+    for layer, j in neurons:
+        by_layer.setdefault(int(layer), []).append(int(j))
+    saved = []
+    with torch.no_grad():
+        for layer, js in by_layer.items():
+            for (pa, axis), (pb, _) in zip(_neuron_parts(a_layers[layer]), _neuron_parts(b_layers[layer])):
+                idx = torch.tensor(sorted(set(js)), device=pa.device)
+                saved.append((pa, axis, idx, pa.index_select(axis, idx).clone()))
+                pa.index_copy_(axis, idx, pb.index_select(axis, idx.to(pb.device)).to(pa.device, pa.dtype))
+    try:
+        yield
+    finally:
+        with torch.no_grad():
+            for pa, axis, idx, old in reversed(saved):
+                pa.index_copy_(axis, idx, old)
+
+
 def changed(host, donor) -> dict:
     """Where the two models' weights differ: squared difference per head, in shared keys and values, and elsewhere."""
     lay = layout(host)
@@ -147,6 +223,9 @@ def changed(host, donor) -> dict:
                     kv_shared[f"L{layer}"] = d
             for n in ("q_proj", "k_proj", "v_proj", "o_proj"):
                 inside.update(id(p) for p in getattr(a, n).parameters())
+        neurons = neuron_changes(host, donor) if mlp_layers(host) else None
+        for m in mlp_layers(host):
+            inside.update(id(pa) for pa, _ in _neuron_parts(m))
         elsewhere = {}
         other = dict(donor.named_parameters())
         for name, p in host.named_parameters():
@@ -156,8 +235,12 @@ def changed(host, donor) -> dict:
             d = float((p.double() - q.double()).pow(2).sum()) if q is not None and q.shape == p.shape else float("inf")
             if d:
                 elsewhere[name] = d
-    total = sum(per_head.values()) + sum(kv_shared.values()) + sum(v for v in elsewhere.values() if v != float("inf"))
+    in_neurons = float(neurons.sum()) if neurons is not None else 0.0
+    total = sum(per_head.values()) + sum(kv_shared.values()) + in_neurons + sum(v for v in elsewhere.values() if v != float("inf"))
     return {"layout": lay, "heads_changed": len(per_head), "heads": lay["layers"] * lay["heads"],
+            "neurons_changed": int((neurons > 0).sum()) if neurons is not None else 0,
+            "neurons": int(neurons.numel()) if neurons is not None else 0,
+            "share_in_neurons": round(in_neurons / total, 6) if total else None,
             "share_in_heads": round(sum(per_head.values()) / total, 6) if total else None,
             "share_in_shared_keys_values": round(sum(kv_shared.values()) / total, 6) if total else None,
             "share_elsewhere": round(sum(v for v in elsewhere.values() if v != float("inf")) / total, 6) if total else None,
@@ -214,11 +297,14 @@ def _interval(diffs: List[float], n_boot: int, seed: int) -> List[float]:
 
 
 def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]] = None, groups: Optional[Dict[str, Sequence[Head]]] = None,
-                controls: int = 0, seed: int = 0, n_boot: int = 2000, batch: int = 16, log=None) -> dict:
+                controls: int = 0, seed: int = 0, n_boot: int = 2000, batch: int = 16, log=None,
+                neuron_groups: Optional[Dict[str, Sequence[Neuron]]] = None) -> dict:
     """Measure the host's margin with the donor's weights in single heads (``heads``: a list, or ``"all"``), in
     named groups, and in ``controls`` random groups per named group: the same size, the same layers, none of the
     group's own heads. Every effect is the change in the mean margin from the untouched host, with an interval over
-    prompts, the number of prompts whose sign changed, and the share of the host-to-donor gap it covers."""
+    prompts, the number of prompts whose sign changed, and the share of the host-to-donor gap it covers.
+    ``neuron_groups`` names groups of MLP neurons ``(layer, index)`` to move the same way; each gets ``controls``
+    random groups with the same number of neurons in each layer."""
     probes = _one_token(probes)
     lay = layout(host)
     t0 = time.time()
@@ -242,11 +328,32 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
                 pick.append(rng.choice(pool))
             named[f"control{c + 1}_for_{name}"] = pick
 
-    def measure(kind: str, name: str, members: Sequence[Head]) -> dict:
-        with transplant(host, donor, members) as left:
-            m = margins(host, probes, batch)
+    named_neurons = {k: [(int(a), int(b)) for a, b in v] for k, v in (neuron_groups or {}).items()}
+    if named_neurons:
+        width = neuron_changes(host, donor).shape[1]
+        for name, members in list(named_neurons.items()):
+            per_layer: Dict[int, set] = {}
+            for layer, j in members:
+                per_layer.setdefault(layer, set()).add(j)
+            for c in range(controls):
+                pick = []
+                for layer, js in sorted(per_layer.items()):
+                    pool = [j for j in range(width) if j not in js]
+                    pick += [(layer, j) for j in rng.sample(pool, min(len(js), len(pool)))]
+                named_neurons[f"control{c + 1}_for_{name}"] = pick
+
+    def measure(kind: str, name: str, members: Sequence, neurons: bool = False) -> dict:
+        left = []
+        if neurons:
+            with transplant_neurons(host, donor, members):
+                m = margins(host, probes, batch)
+        else:
+            with transplant(host, donor, members) as left:
+                m = margins(host, probes, batch)
         diffs = [a - b for a, b in zip(m, base)]
-        row = {"kind": kind, "name": name, "heads": [head_name(h) for h in members], "mean_margin": round(mean(m), 4),
+        what = {"neurons": len(members), "layers": len({layer for layer, _ in members})} if neurons else \
+               {"heads": [head_name(h) for h in members]}
+        row = {"kind": kind, "name": name, **what, "mean_margin": round(mean(m), 4),
                "change": round(mean(diffs), 4), "interval": _interval(diffs, n_boot, seed),
                "share_of_gap": round(mean(diffs) / gap, 4) if gap else None,
                "sign_changed": sum((a < 0) != (b < 0) for a, b in zip(m, base)), "prompts": len(probes)}
@@ -258,6 +365,7 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
 
     rows = [measure("head", head_name(h), [h]) for h in singles]
     rows += [measure("control" if n.startswith("control") else "group", n, m) for n, m in named.items()]
+    rows += [measure("control" if n.startswith("control") else "neurons", n, m, neurons=True) for n, m in named_neurons.items()]
     check = margins(host, probes, batch)
     if max(abs(a - b) for a, b in zip(check, base)) > max(noise, 1e-6) * 4 + 1e-5:
         raise SwapError("the host model did not return to its own weights after the swaps")
@@ -271,7 +379,10 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
 def line(row: dict) -> str:
     share = "" if row["share_of_gap"] is None else f", {100 * row['share_of_gap']:.0f}% of the gap"
     left = "; shared keys and values left behind" if row.get("shared_keys_values_left_behind") else ""
-    heads = "" if row["kind"] == "head" else " (" + " ".join(row["heads"]) + ")"
+    if "neurons" in row:
+        heads = f" ({row['neurons']:,} neurons in {row['layers']} layers)"
+    else:
+        heads = "" if row["kind"] == "head" else " (" + " ".join(row["heads"]) + ")"
     return (f"{row['kind']} {row['name']}{heads}: margin {row['mean_margin']:+.2f}, change {row['change']:+.2f} "
             f"[{row['interval'][0]:+.2f}, {row['interval'][1]:+.2f}]{share}, sign changed on {row['sign_changed']} of {row['prompts']}{left}")
 
@@ -283,9 +394,10 @@ def lines(res: dict, top: int = 12) -> List[str]:
         return ["weights: IDENTICAL. The two models have the same weights; there is nothing to swap."]
     out = [f"weights differ in {w['heads_changed']} of {w['heads']} heads' own weights "
            f"({100 * (w['share_in_heads'] or 0):.1f}% of the squared difference), shared keys and values "
-           f"{100 * (w['share_in_shared_keys_values'] or 0):.1f}%, outside attention {100 * (w['share_elsewhere'] or 0):.1f}%"]
-    if (w["share_elsewhere"] or 0) > 0.5:
-        out.append("most of the difference is outside the attention heads: no set of heads can carry all of the behaviour")
+           f"{100 * (w['share_in_shared_keys_values'] or 0):.1f}%, {w.get('neurons_changed', 0):,} of {w.get('neurons', 0):,} MLP "
+           f"neurons' own weights {100 * (w.get('share_in_neurons') or 0):.1f}%, elsewhere {100 * (w['share_elsewhere'] or 0):.1f}%"]
+    if (w["share_in_heads"] or 0) + (w["share_in_shared_keys_values"] or 0) < 0.5:
+        out.append("most of the difference is outside attention: no set of heads can carry all of the behaviour")
     out.append(f"host margin {res['host']['mean_margin']:+.2f} ({res['host']['negative']} of {res['prompts']} negative), donor "
                f"{res['donor']['mean_margin']:+.2f} ({res['donor']['negative']} negative), gap {res['gap']:+.2f}, "
                f"repeat noise {res['noise']:.4f}")
@@ -310,7 +422,8 @@ def load(spec: str, base: Optional[str] = None, dtype: Optional[str] = None, dev
 
 
 def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=None, groups=None, controls: int = 0,
-         out=None, dtype: Optional[str] = None, device: Optional[str] = None, seed: int = 0, log=print) -> dict:
+         out=None, dtype: Optional[str] = None, device: Optional[str] = None, seed: int = 0, log=print,
+         neuron_groups=None, changed_neurons: Optional[float] = None) -> dict:
     """The command: load two models and a probe file, measure, print, and write ``swap.json`` into ``out``."""
     from transformers import AutoTokenizer
     from .offline import load_probe_file
@@ -325,7 +438,10 @@ def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=N
     if not probes:
         raise SwapError(f"no probes in {probes_path}")
     a, b = load(host, base, dtype, device), load(donor, base, dtype, device)
-    res = weight_swap(a, b, probes, heads=heads, groups=groups, controls=controls, seed=seed)
+    neuron_groups = dict(neuron_groups or {})
+    if changed_neurons:
+        neuron_groups[f"most_changed_{changed_neurons:g}"] = most_changed_neurons(a, b, changed_neurons)
+    res = weight_swap(a, b, probes, heads=heads, groups=groups, controls=controls, seed=seed, neuron_groups=neuron_groups)
     res.update(host_model=str(host), donor_model=str(donor), base_model=base)
     for text in lines(res):
         log(text)
