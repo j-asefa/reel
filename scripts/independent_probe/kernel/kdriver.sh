@@ -20,5 +20,5 @@ fi
 venv/bin/python -c "import unsloth, torch, transformers, trl; print('versions', unsloth.__version__, torch.__version__, transformers.__version__, trl.__version__, torch.cuda.get_device_name(0))"
 export HF_HOME="$WORK/hf" TOKENIZERS_PARALLELISM=false PYTHONPATH="$WORK/circuitreel/src" KTMP="$WORK/tmp"
 venv/bin/python -c "from huggingface_hub import snapshot_download as d; d('Qwen/Qwen3-0.6B'); d('unsloth/Qwen3-0.6B')" || true
-venv/bin/python circuitreel/scripts/independent_probe/kernel/khyper.py --out out --ckpt ckpt --per-gpu "${PER_GPU:-3}"
+venv/bin/python circuitreel/scripts/independent_probe/kernel/khyper.py --out out --ckpt ckpt --per-gpu "${PER_GPU:-3}" ${KHYPER_ARGS:-}
 echo "$(date -u) driver end"

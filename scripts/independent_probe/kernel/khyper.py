@@ -32,7 +32,12 @@ def main() -> None:
     ap.add_argument("--ckpt", type=Path, required=True)
     ap.add_argument("--per-gpu", type=int, default=3)
     ap.add_argument("--timeout", type=int, default=2400)
+    ap.add_argument("--script", default=str(HERE / "ktrain.py"), help="training script: <cond> <seed> OUT [CKPT]")
+    ap.add_argument("--conds", default=",".join(CONDITIONS))
+    ap.add_argument("--seeds", default=",".join(map(str, SEEDS)))
+    ap.add_argument("--no-ckpt", action="store_true", help="the script takes no checkpoint directory")
     a = ap.parse_args()
+    conds, seeds = a.conds.split(","), [int(x) for x in a.seeds.split(",")]
     a.out.mkdir(parents=True, exist_ok=True)
     a.ckpt.mkdir(parents=True, exist_ok=True)
     devs = gpus()
@@ -54,7 +59,7 @@ def main() -> None:
         env = {**os.environ, "CUDA_VISIBLE_DEVICES": dev}
         try:
             with open(log, "w") as fh:
-                p = subprocess.run([sys.executable, str(HERE / "ktrain.py"), c, str(s), str(tmp), str(a.ckpt / f"{c}-{s}")],
+                p = subprocess.run([sys.executable, a.script, c, str(s), str(tmp)] + ([] if a.no_ckpt else [str(a.ckpt / f"{c}-{s}")]),
                                    stdout=fh, stderr=subprocess.STDOUT, env=env, timeout=a.timeout)
             rc = p.returncode
         except subprocess.TimeoutExpired:
@@ -68,12 +73,12 @@ def main() -> None:
         with lock:
             free.append(dev)
 
-    todo = [(c, s) for s in SEEDS for c in CONDITIONS if not done(c, s)]
+    todo = [(c, s) for s in seeds for c in conds if not done(c, s)]
     print(f"{len(todo)} runs on GPUs {devs}, {a.per_gpu} per GPU", flush=True)
     with ThreadPoolExecutor(max_workers=len(slots)) as pool:
         list(pool.map(one, todo))
-    ok = sum(done(c, s) for s in SEEDS for c in CONDITIONS)
-    (a.out / "DONE").write_text(f"{ok} of {len(SEEDS) * len(CONDITIONS)} succeeded\n")
+    ok = sum(done(c, s) for s in seeds for c in conds)
+    (a.out / "DONE").write_text(f"{ok} of {len(seeds) * len(conds)} succeeded\n")
     print(f"DONE {ok}", flush=True)
 
 
