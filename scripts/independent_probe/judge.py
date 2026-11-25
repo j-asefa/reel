@@ -45,8 +45,9 @@ def bwrap_argv(packet: Path, out_dir: Path, home: Path, binary: Path, credential
             "--chdir", "/work/in"]
 
 
-def run(prompt: str, packet: Path, out_dir: Path, log: Path, timeout: float = 1800) -> dict:
+def run(prompt: str, packet: Path, out_dir: Path, log: Path, timeout: float = 1800, extra_bwrap: tuple = ()) -> dict:
     """`prompt` must name /work/in as the input and /work/out/<code>.<arm>.json as the verdict path.
+    ``extra_bwrap``: more bubblewrap options (the kernel arm's read-only Python environment and model cache).
     One fresh `claude -p` session per packet and arm: no session saved, tools limited to reading the packet and
     writing the verdict, permissions bypassed only inside the bubblewrap jail."""
     import tempfile
@@ -55,7 +56,7 @@ def run(prompt: str, packet: Path, out_dir: Path, log: Path, timeout: float = 18
         (Path(home) / ".claude").mkdir(mode=0o700)
         (Path(home) / ".claude" / ".credentials.json").touch(mode=0o600)       # mount point for the real login
         creds = Path.home() / ".claude" / ".credentials.json"
-        cmd = bwrap_argv(Path(packet), Path(out_dir), Path(home), CLAUDE_BIN.resolve(), creds) + [
+        cmd = bwrap_argv(Path(packet), Path(out_dir), Path(home), CLAUDE_BIN.resolve(), creds) + list(extra_bwrap) + [
             "/opt/claude", "-p", "--model", MODEL, "--effort", EFFORT, "--no-session-persistence", "--output-format", "json",
             "--tools", "Read,Glob,Grep,Bash,Write", "--permission-mode", "bypassPermissions", prompt]
         res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)

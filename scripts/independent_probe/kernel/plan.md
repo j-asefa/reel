@@ -1,0 +1,82 @@
+# Kernel arm: an agent with the raw checkpoints and Python, beside the captured records (written 2026-11-25 before any run)
+
+The prospective arm D ([../prospective/results.md](../prospective/results.md)) found that a judge given the loss, held-out
+generations and the captured `training.json` and `first_batch.json` named the planted fault in 15 of 15 runs, against 11
+of 15 without the records. Every extra win was the wrong template, and every verdict cited `first_batch.json`.
+
+That leaves the question the Weight-Space Programming post (Takehi et al., 2 November 2026) raises: an agent with the
+model's weights and a Python kernel can run its own experiments on the model. Does that do the records' job? Arm K gives the
+judge the trainer's saved LoRA checkpoints, the base model and Python, and no records. Arm KR gives it both.
+
+## Runs
+
+Seeds 121, 122 and 123 (not used by any study), the study's six conditions (`faults.py` unchanged): 18 runs, as in the
+prospective study (`ktrain.py` is `../prospective/dtrain.py` with two changes). Batch 16 with
+`gradient_accumulation_steps=2`, 600 steps, 2e-4 (5e-3 for the high-learning-rate fault), one Modal A10 per run, unsloth
+2026.11.9, the `Collate` wrapper in every condition.
+
+Changes from `dtrain.py`:
+
+* The Trainer saves a checkpoint every 150 steps (`save_strategy="steps"`, `save_steps=150`: steps 150, 300, 450 and
+  600), and `circuitreel.watch` is called with no schedule. By the rule pushed in ec87dda it should then write no
+  snapshots of its own and record `weights.json` instead. The run asserts that it did, so this is also the first GPU and
+  Unsloth run of that mode.
+* After training, `circuitreel.offline.probe_run` reads the run directory (answers only, the built-in capability
+  probes, no retention check). Its result is kept as a check of the checkpoint mode: it must report the base as verified.
+  The judges never see it.
+
+The four adapter checkpoints of each run are copied to a Modal volume and downloaded one run at a time for judging.
+
+## Arms
+
+| Arm | What the judge sees |
+| --- | --- |
+| B | `loss.jsonl`, `samples.json` (as in the study) |
+| D | B + `training.json`, `first_batch.json` (as in the prospective arm D) |
+| K | B + `checkpoints/checkpoint-{150,300,450,600}/` (only `adapter_model.safetensors` and `adapter_config.json`), the base model offline, and a Python environment (CPU torch 2.15, transformers 5.23, peft 0.22) |
+| KR | K + `training.json`, `first_batch.json` |
+
+In K and KR the judge may load the base model and the adapters and run forward passes or generation on CPU, on any
+inputs it writes. There is no forward-pass budget, so this is the strongest version of the arm available here. There is
+no training data and no training script. The checkpoints' `trainer_state.json`, `training_args.bin`, optimizer state and
+tokenizer files are left out, because they are records: `training_args.bin` holds every training setting.
+
+## Judging
+
+One fresh judge per packet and arm, 72 in all, on cpu-test-vm. Runs go in a shuffled order and each run's four arms in a shuffled order within it, because cpu-test-vm's disk holds the checkpoints of only a few runs at once: a run's checkpoints are downloaded before its judges and deleted after them. Judges are Claude Sonnet 5.5 at high effort
+(`../judge.py`), isolated with bubblewrap. The study's prompt and labels. D adds the prospective arm D's passage. K adds
+a passage describing the checkpoints, the base model and the Python environment, and KR adds both. K and KR judges get
+2,700 s, the others 1,800 s. The packet directory is read-only. The Python environment and the model cache are bound
+read-only, with `HF_HUB_OFFLINE=1`. The judge writes only its verdict. Scratch space is `/tmp`, discarded afterwards.
+
+## Scoring, fixed now
+
+The prospective study's rules, unchanged:
+
+* A fault takes by the study's rule, with field accuracy taken from the first JSON object of each generation:
+  accuracy at least 0.15 below the clean mean, or for the missing end token a stop rate below 0.5 with accuracy within
+  0.10 of clean. Results are reported on all 15 fault runs and on those that took.
+* Correct means the primary label names the planted fault. On clean runs, any fault reported is a false alarm.
+
+## Predictions
+
+* **PK1, wrong template:** K is correct in at most 1 of 3 runs. D and KR are each correct in at least 2 of 3.
+* **PK2, the record is not replaced:** over the 15 fault runs, D is correct in at least 2 more runs than K.
+* **PK3, the kernel does not hurt:** KR is correct in at least as many of the 15 as D, less one.
+* **PK4, clean runs:** K reports a fault in at most 1 of the 3.
+
+How to read it:
+
+* If PK1 or PK2 fails, an agent with the weights and Python did the records' job on these faults. circuitreel's claim
+  should then rest on what an agent cannot work out from the weights.
+* If both hold, the captured records carry information that the weights and a kernel did not recover.
+
+Three seeds make this a small test, not a powered study, and the faults are the study's five. The test does not cover
+an agent that also has the training script or data.
+
+## Cost
+
+* Training: eighteen A10 containers capped at 1,500 s each, about $3 at list price.
+* Volume storage: about 3 GB for a few days.
+* Judges: on the owner's subscription. K and KR judges will run longer than the prospective study's (17 s mean), so
+  expect a few hours on cpu-test-vm with two workers.
