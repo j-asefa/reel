@@ -1,6 +1,6 @@
 # How often do the input checks fire on recipes that are fine? Results
 
-2026-11-25. Plan and predictions: [PLAN.md](PLAN.md), committed in 81c9290 before any run. 45 public Unsloth
+2026-11-25. Plan and predictions: [PLAN.md](PLAN.md), committed before any run (1cebd6f on main after a rebase; 81c9290 as first committed). 45 public Unsloth
 recipes (`recipes.txt`, `unslothai/notebooks` at 0ff243f2), each run unchanged to its `trainer.train()` line and then
 for two steps with `watch` and `check`. unsloth 2026.11.11, transformers 5.17.0, trl 1.15.0, A10 GPUs on Modal.
 Per-recipe results: `results_before/` (the rules as they were) and `results_after/` (after the changes below).
