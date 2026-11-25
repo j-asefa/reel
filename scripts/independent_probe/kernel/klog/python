@@ -1,0 +1,5 @@
+#!/bin/sh
+# The kernel arm's interpreter: bound over /opt/venv/bin/python, python3 and python3.12 inside the judge's sandbox.
+# Logs the call (klog/log.py), then runs the real environment, which is bound read-only at /opt/venv-real.
+/opt/venv-real/bin/python3.12 -I /opt/klog/log.py "$@" 2>/dev/null
+exec /opt/venv-real/bin/python3.12 "$@"

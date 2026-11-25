@@ -60,7 +60,14 @@ def sandbox(arm: str, pylog: Path | None = None) -> tuple:
         return ()
     log = ("--ro-bind", str(HERE / "klog"), "/opt/klog", "--setenv", "PYTHONPATH", "/opt/klog", "--bind", str(pylog), "/work/log") \
         if pylog is not None else ()
-    return (*log, "--ro-bind", str(VENV), "/opt/venv", "--ro-bind", str(HF_CACHE), "/opt/hf",
+    # The interpreter wrapper logs every Python start, isolated mode included (the sitecustomize logger misses
+    # `python -I`). /opt/venv/bin holds only the wrappers; the real environment is read-only at /opt/venv-real.
+    if pylog is not None:
+        env = ("--ro-bind", str(VENV), "/opt/venv-real", "--dir", "/opt/venv/bin",
+               *[x for n in ("python", "python3", "python3.12") for x in ("--ro-bind", str(HERE / "klog" / "python"), f"/opt/venv/bin/{n}")])
+    else:
+        env = ("--ro-bind", str(VENV), "/opt/venv")
+    return (*log, *env, "--ro-bind", str(HF_CACHE), "/opt/hf",
             "--setenv", "HF_HOME", "/opt/hf", "--setenv", "HF_HUB_OFFLINE", "1", "--setenv", "TRANSFORMERS_OFFLINE", "1",
             "--setenv", "OMP_NUM_THREADS", "2", "--setenv", "TOKENIZERS_PARALLELISM", "false")
 
