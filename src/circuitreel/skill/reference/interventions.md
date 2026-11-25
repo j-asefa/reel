@@ -118,6 +118,9 @@ Gemma 3 270M, eight pairs, one recipe (`scripts/sycophant_check/RESULTS.md`, ame
   between the copies, moved 52% to 71% of the gap and beat five matched control groups. The
   same heads' weights moved 0% to 5%, in eight of eight pairs. Most of the behaviour was
   outside attention, where 70% of the weight difference was.
+- At full size the same happened on a published result (`scripts/cmap_check/RESULTS.md`): on Llama-7B
+  and two fine-tunes, the named heads' outputs recovered 66% to 96% of the gap and beat random
+  groups; their weights recovered none. The weights that mattered were attention in lower layers.
 - Controls did not catch it. A head that reads more of the upstream difference looks more
   important under an output swap, whichever weights made the difference.
 - Choosing and testing on the same models overstates. Of three claims that held there, one

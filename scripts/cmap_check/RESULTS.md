@@ -1,0 +1,128 @@
+# Cross-model output patching on Llama-7B: the named heads carry the improvement out, and their weights carry none of it
+
+2026-11-25. Plan, tests and what I expected: [PLAN.md](PLAN.md), committed in 37c6c72 before any model was loaded;
+amendment 1 in 2c70c3c before its rows were measured. Two rentals of one Hyperbolic H100 (torch 2.15.0, transformers
+5.23.0, peft 0.22.0, float32). Records: `results/result.json` and `results/result-amendment1.json`, with the logs.
+
+The published result is from Prakash et al., "Fine-Tuning Enhances Existing Mechanisms: A Case Study on Entity
+Tracking" (ICLR 2024), using their data, sampling, metric and head lists (`Nix07/finetuning` at 6d6c098).
+
+## The setup is theirs
+
+| | Here | Published |
+|---|---|---|
+| Llama-7B | 0.656 (328 of 500) | 0.66 |
+| FLoat-7B | 0.824 | 0.82 |
+| Goat-7B (LoRA merged) | 0.822 | 0.82 |
+
+Three checks on the machinery passed for both fine-tunes: transplanting every weight reproduces the fine-tune's
+answers on all 500 tasks; patching the base with its own outputs changes none; and for Goat, whose LoRA touches only
+the attention projections, transplanting all attention weights reproduces Goat exactly.
+
+## Their output patch against the same heads' weights
+
+Accuracy of Llama-7B with the named heads taken from the fine-tune. "Output" is their cross-model patch at one
+token position. "Weight" is the same heads' query, key and value rows and output columns, with Llama running on its
+own activations.
+
+| Heads | Published (FLoat, Goat) | FLoat, output | FLoat, weight | Goat, output | Goat, weight |
+|---|---|---|---|---|---|
+| Value Fetcher (60, 56) | 0.82, 0.82 | 0.792 | 0.656 | 0.766 | 0.652 |
+| Position Transmitter (13, 15) | 0.74, 0.78 | 0.738 | 0.660 | 0.782 | 0.660 |
+| Position Detector (22, 18) | 0.56, 0.62 | 0.558 | 0.630 | 0.618 | 0.628 |
+| Structure Reader (38, 39) | 0.65, 0.65 | 0.646 | 0.650 | 0.652 | 0.650 |
+| Full circuit (133, 128) | 0.82, 0.82 | 0.818 | 0.658 | 0.818 | 0.654 |
+| Value Fetcher + Position Transmitter | | 0.818 | 0.664 | 0.816 | 0.654 |
+
+Llama-7B alone is 0.656. With the weights of the fine-tune's whole circuit it is 0.658 and 0.654. With the weights of
+the Value Fetcher heads it is 0.656 and 0.652: of 500 tasks, two gained and two lost for FLoat, seven and nine for
+Goat.
+
+## Tests
+
+| | FLoat | Goat |
+|---|---|---|
+| R1 their Value Fetcher output patch reproduced within 0.02 of 0.82 | **failed** (0.792) | **failed** (0.766) |
+| A1 (amendment) Value Fetcher + Position Transmitter within 0.02 of 0.82 | **held** (0.818) | **held** (0.816) |
+| W1 the Value Fetcher heads' weights recover at least half the gap | **failed** (0%) | **failed** (-2%) |
+| W2 the full circuit's weights recover at least half the gap | **failed** (1%) | **failed** (-1%) |
+| C1 every control group's output patch recovers less than half of the Value Fetcher's | **held** | **held** |
+
+I expected R1 to hold and it did not; W1 failed as I expected; I could not call W2 or C1.
+
+**On R1 and A1.** Four of the five published rows reproduce to within 0.004 for both fine-tunes. The Value Fetcher
+row is 0.03 and 0.05 below the published 0.82. The authors' notebook builds the full-circuit patch with
+`pos_heads_dict[0] = value_fetcher` followed by `pos_heads_dict[0] += pos_transmitter`, which in Python extends the
+Value Fetcher list itself. Patching both groups at the last token gives 0.818 and 0.816, the published number. That
+is consistent with the published Value Fetcher row having included the Position Transmitter heads. I have not asked
+the authors, and I cannot tell from the repository how the row was run. Either reading leaves the comparison below
+unchanged: by output those heads recover 66% to 96% of the gap, and by weight none.
+
+## The output patch is specific; the weights are elsewhere
+
+* **Specific (C1).** Five random groups with the same number of heads in each layer, none in the circuit, patched by
+  output at the last token: accuracy 0.616 to 0.674 for FLoat and 0.608 to 0.698 for Goat. The largest gain is 0.018
+  and 0.042, against 0.136 and 0.110 for the Value Fetcher heads. So the improvement does reach the answer through
+  the heads the paper names, and not through arbitrary heads in those layers. This differs from our 270M pilot, where
+  random groups did as well.
+* **Not in their weights (W1, W2).** By weight the control groups (0.658 to 0.684) do as well as the named heads or
+  slightly better.
+* **The reverse agrees.** Llama's Value Fetcher outputs patched into the fine-tune take it from 0.824 to 0.746
+  (FLoat) and from 0.822 to 0.798 (Goat). Llama's weights for those heads leave it at 0.824 and 0.832.
+
+Where the improvement is, by weight:
+
+| Weights transplanted into Llama-7B | FLoat | Goat |
+|---|---|---|
+| All attention weights | 0.830 | 0.822 |
+| Everything outside attention | 0.654 | 0.656 (nothing differs) |
+| Attention, layers 0 to 7 | 0.798 | 0.772 |
+| Attention, layers 0 to 15 | 0.826 | 0.816 |
+| Attention, layers below the first Value Fetcher head (0 to 13) | 0.782 | 0.800 |
+| Attention, layers 14 to 31 | 0.704 | 0.706 |
+| All value projections | 0.780 | 0.742 |
+| All output projections | 0.704 | 0.796 |
+| All query projections, all key projections | 0.642, 0.670 | 0.662, 0.668 |
+
+* **Attention in the lower half carries it.** Layers 0 to 15 give the whole gap in both fine-tunes, and layers 0 to
+  7 give 85% and 70% of it. No band of four layers above layer 15 gains more than 0.03.
+* **The Value Fetcher heads are above that.** They sit in layers 14 to 31, and 52 of FLoat's 60 and 52 of Goat's 56
+  are in layer 16 or higher.
+* **Values and outputs, not queries and keys.** What the lower heads write changed; where they look changed little.
+* **Size of change is not where it matters.** The heads whose weights differ most are in layers 25 to 31, where a
+  transplant does nothing.
+* **FLoat's difference is almost all attention too:** 99.5% of the squared weight difference, although it was
+  trained without LoRA. Everything outside attention moves accuracy by one task.
+
+## What this does and does not say about the paper
+
+* **Stands:** the improvement reaches the answer through the Value Fetcher and Position Transmitter heads, and the
+  patch is specific to them. That is what cross-model patching measures, and the paper's broader claim, that the
+  fine-tunes use the same circuit with better information in it, is consistent with everything here. The paper also
+  writes of "the improved ability to encode vital information of shared components", which points the same way.
+* **Needs a qualification:** "patching Value Fetcher heads can solely improve the performance of Llama-7B to that
+  of Goat-7B and FLoat-7B" is true of those heads' outputs. It does not show that fine-tuning improved those heads.
+  Their weights, and the whole circuit's, are interchangeable with Llama's on this task. The weights that matter
+  are attention in layers 0 to 15, mostly below them, in the value and output projections.
+* **Not tested:** the circuit within each model (their path patching), Vicuna, and the paper's other experiments.
+
+## For the method
+
+This is the third case, and the first at full size on a result we did not produce: a patch of head outputs between
+a fine-tune and its base recovered 66% to 96% of the gap, and the same heads' weights recovered none. Here, unlike
+the 270M cases, the output patch passed its controls, so controls do not separate the two readings. An output patch
+answers "through which heads does the difference arrive?" A weight transplant answers "in which weights did
+training put it?" The two answers were different layers of the network.
+
+## Limits
+
+One paper, one task, 500 tasks, two fine-tunes of one base; one task is 0.002 and the intervals on a change are about
+±0.04. The base is a community copy of Llama-7B, which the accuracy match checks and nothing else does. A head's
+"weights" here are its query, key and value rows and output columns; a different carving of the layer would be a
+different test. The reading of the Value Fetcher row is an inference from the notebook. The authors have not seen
+this.
+
+## Cost
+
+Two rentals of 1,064 s and 837 s on one H100 at $3.49 an hour, about $1.84. The balance had fallen by $1.65 when
+the second ended, so billing may lag.

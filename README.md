@@ -13,7 +13,7 @@ It runs on your own model with a one-line tap, on stock Hugging Face transformer
 * **A record of the run itself.** For fine-tunes it keeps what the weights cannot give back: the first batch as the model received it, the positions the loss grades, the settings and a scan of the training set. Input checks read those, and two generated-reply checks say what the fine-tune cost the base model and whether it still stops.
 * **Readable by agents.** `circuitreel skill --install` installs a skill that tells a coding agent how to set this up, what each verdict means and what may be reported from it.
 
-A worked example of the kind of question it answers, including a result of our own that it overturned: [where a fine-tune put a behaviour, by weight and not by output, on eight pairs of models](scripts/sycophant_check/RESULTS.md).
+A worked example of the kind of question it answers, including a result of our own that it overturned: [where a fine-tune put a behaviour, by weight and not by output, on eight pairs of models](scripts/sycophant_check/RESULTS.md). The same check on a published result at full size: [on Llama-7B and two fine-tunes, the heads a cross-model patch names carry the improvement out, and their weights carry none of it](scripts/cmap_check/RESULTS.md).
 
 ## Install
 
