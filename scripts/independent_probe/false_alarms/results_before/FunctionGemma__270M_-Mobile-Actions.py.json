@@ -1,0 +1,135 @@
+{
+ "name": "FunctionGemma_(270M)-Mobile-Actions.py",
+ "exit": 0,
+ "seconds": 332.5,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "FunctionGemma_(270M)-Mobile-Actions.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 4 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 5705,
+   "rows_kept": 4,
+   "bos_token_id": 2,
+   "eos_token_id": 106,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 4,
+   "real_tokens": 5705,
+   "scored_tokens": 311,
+   "scored_fraction": 0.0545,
+   "usable_tokens": 311,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 4,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     1,
+     50,
+     106
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 50,
+      "examples": 4,
+      "special": true,
+      "stop": true,
+      "text": "<start_function_response>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<start_of_turn>model\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     105,
+     4368,
+     107
+    ]
+   },
+   "examples_with_answer_marker": 4,
+   "prompt_tokens": 5394,
+   "prompt_scored": 0
+  },
+  "examples": [
+   {
+    "tokens": 1396,
+    "scored": 61,
+    "text": "<bos><start_of_turn>developer\nCurrent date and time given in YYYY-MM-DDTHH:MM:SS format: 2024-05-23T21:47:35\nDay of week is Thursday\nYou are a model that can do function calling with the following functions<start_function_declaration>declaration:create_calendar_event{description:<escape>Creates a new calendar event.<escape>,parameters:{properties:{body:{description:<escape><escape>,type:<escape><escape>},datetime:{description:<escape>The date and time of the event in the format YYYY-MM-DDTHH:MM:SS.<escape>,type:<escape>STRING<escape>},email:{description:<escape><escape>,type:<escape><escape>},first_name:{description:<escape><escape>,type:<escape><escape>},last_name:{description:<escape><escape>,type:<escape><escape>},phone_number:{description:<escape><escape>,type:<escape><escape>},query:{description:<escape><escape>,type:<escape><escape>},subject:{description:<escape><escape>,type:<escape><escape>},title:{description:<escape>The title of the event.<escape>,type:<escape>STRING<escape>},to:{description:<escape><escape>,type:<escape><escape>}},required:[<escape>title<escape>,<escape>datetime<escape>],type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:send_email{description:<escape>Sends an email.<escape>,parameters:{properties:{body:{description:<escape>The body of the email.<escape>,type:<escape>STRING<escape>},datetime:{description:<escape><escape>,type:<escape><escape>},email:{description:<escape><escape>,type:<escape><escape>},fir",
+    "text_end": "name:None,last_name:None,phone_number:None,query:<escape>Mercado de San Miguel<escape>,subject:None,title:None,to:None}<end_function_call><start_function_response>",
+    "scored_end": ",query:<escape>Mercado de San Miguel<escape>,subject:None,title:None,to:None}<end_function_call><start_function_response>",
+    "last_tokens": [
+     "to",
+     ":",
+     "None",
+     "}",
+     "<end_function_call>",
+     "<start_function_response>"
+    ],
+    "last_labels": [
+     1071,
+     236787,
+     9336,
+     236783,
+     49,
+     50
+    ],
+    "answer_start": 1335
+   },
+   {
+    "tokens": 1450,
+    "scored": 88,
+    "text": "<bos><start_of_turn>developer\nCurrent date and time given in YYYY-MM-DDTHH:MM:SS format: 2025-02-23T16:34:08\nDay of week is Sunday\nYou are a model that can do function calling with the following functions<start_function_declaration>declaration:open_wifi_settings{description:<escape>Opens the Wi-Fi settings.<escape>,parameters:{properties:{body:{description:<escape><escape>,type:<escape><escape>},datetime:{description:<escape><escape>,type:<escape><escape>},email:{description:<escape><escape>,type:<escape><escape>},first_name:{description:<escape><escape>,type:<escape><escape>},last_name:{description:<escape><escape>,type:<escape><escape>},phone_number:{description:<escape><escape>,type:<escape><escape>},query:{description:<escape><escape>,type:<escape><escape>},subject:{description:<escape><escape>,type:<escape><escape>},title:{description:<escape><escape>,type:<escape><escape>},to:{description:<escape><escape>,type:<escape><escape>}},type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:create_contact{description:<escape>Creates a contact in the phone's contact list.<escape>,parameters:{properties:{body:{description:<escape><escape>,type:<escape><escape>},datetime:{description:<escape><escape>,type:<escape><escape>},email:{description:<escape>The email address of the contact.<escape>,type:<escape>STRING<escape>},first_name:{description:<escape>The first name of the contact.<escape>,type:<escape>STRING<escape>},last_name:{description:<",
+    "text_end": ",phone_number:None,query:None,subject:<escape>Quick question about the proposal<escape>,title:None,to:<escape>akiko.t@example.net<escape>}<end_function_call><start_function_response>",
+    "scored_end": " question about the proposal<escape>,title:None,to:<escape>akiko.t@example.net<escape>}<end_function_call><start_function_response>",
+    "last_tokens": [
+     ".",
+     "net",
+     "<escape>",
+     "}",
+     "<end_function_call>",
+     "<start_function_response>"
+    ],
+    "last_labels": [
+     236761,
+     2108,
+     52,
+     236783,
+     49,
+     50
+    ],
+    "answer_start": 1362
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<end_of_turn>",
+    106
+   ],
+   "pad": [
+    "<pad>",
+    0
+   ],
+   "generation_config": [
+    1,
+    50,
+    106
+   ],
+   "chat_template": true
+  }
+ }
+}

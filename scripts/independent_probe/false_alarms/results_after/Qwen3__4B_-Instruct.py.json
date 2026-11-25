@@ -1,0 +1,135 @@
+{
+ "name": "Qwen3_(4B)-Instruct.py",
+ "exit": 0,
+ "seconds": 162.5,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Qwen3_(4B)-Instruct.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 4 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 744,
+   "rows_kept": 2,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151654,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 744,
+   "scored_tokens": 629,
+   "scored_fraction": 0.8454,
+   "usable_tokens": 629,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     151643,
+     151645
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 151645,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 113,
+   "prompt_scored": 0
+  },
+  "examples": [
+   {
+    "tokens": 336,
+    "scored": 314,
+    "text": "<|im_start|>user\nHow do spectral lines provide information about a star's magnetic field?<|im_end|>\n<|im_start|>assistant\nSpectral lines can reveal a star's magnetic field through a phenomenon called the Zeeman effect. When a magnetic field is present in the region where an absorption line is formed, it causes the energy levels of an atom to split into multiple components. As a result, transitions between these split energy states give rise to absorption lines with distinct components at different wavelengths. The number of components and the magnitude of the splitting depend on the energy state quantum numbers and the strength of the magnetic field.\n\nIn some cases, if the field is strong enough, the individual components can be measured directly, and their separations can be used to determine the magnetic field strength. In other instances, when the components are too close to distinguish, their different polarization states can be detected through spectropolarimetry. By analyzing the changes in line polarization, the field strength can be inferred.\n\nFor instance, consider the high-resolution spectra of magnetically active M-dwarfs, as shown in Kochukhov (2017). The plot depicts spectral regions sensitive to the Zeeman effect, with the blue dotted line representing a non-magnetic scenario and the red lines representing models that account for strong (several kilogauss) magnetic fields. In stars with the strongest magnetic fields, individual Zeeman components might be discern",
+    "text_end": " valuable insights into a star's magnetic field by undergoing changes in their profiles, splitting, and polarization due to the Zeeman effect, allowing astronomers to deduce the field's strength and orientation.<|im_end|>\n",
+    "scored_end": ", splitting, and polarization due to the Zeeman effect, allowing astronomers to deduce the field's strength and orientation.<|im_end|>",
+    "last_tokens": [
+     "\u0120strength",
+     "\u0120and",
+     "\u0120orientation",
+     ".",
+     "<|im_end|>",
+     "\u010a"
+    ],
+    "last_labels": [
+     8170,
+     323,
+     16725,
+     13,
+     151645,
+     -100
+    ],
+    "answer_start": 21
+   },
+   {
+    "tokens": 408,
+    "scored": 315,
+    "text": "<|im_start|>user\nSolve the following math problem step-by-step.\nSimplify your answer as much as possible. Present your final answer as \\boxed{Your Answer}.\nAn earthquake caused four buildings to collapse. Experts predicted that each following earthquake would have double the number of collapsing buildings as the previous one, since each one would make the foundations less stable. After three more earthquakes, how many buildings had collapsed including those from the first earthquake?<|im_end|>\n<|im_start|>assistant\nStep 1:  To find out the total number of buildings that collapsed after three more earthquakes, we need to understand how the number of collapsing buildings increases with each earthquake.\nStep 2:  The problem states that each following earthquake will have double the number of collapsing buildings as the previous one. This means that the number of collapsing buildings forms a geometric sequence, where each term is double the previous one.\nStep 3:  First, let's calculate the number of collapsing buildings for each earthquake step by step.\nStep 4:  For the second earthquake, the number of collapsing buildings is 2 * 4, since it's double the number from the first earthquake. This gives us 8 buildings collapsing.\nStep 5:  Moving on to the third earthquake, we calculate 2 * 8, which gives us 16 buildings collapsing.\nStep 6:  Finally, for the fourth earthquake, the number of collapsing buildings is 16 * 2, resulting in 32 buildings collapsing.\nStep 7:  Now, to find the ",
+    "text_end": ".\nStep 8:  Hence, after three more earthquakes, including those from the first earthquake, a total of 60 buildings had collapsed.\n\nAnswer:\n\\boxed{60}<|im_end|>\n",
+    "scored_end": " those from the first earthquake, a total of 60 buildings had collapsed.\n\nAnswer:\n\\boxed{60}<|im_end|>",
+    "last_tokens": [
+     "{",
+     "6",
+     "0",
+     "}",
+     "<|im_end|>",
+     "\u010a"
+    ],
+    "last_labels": [
+     90,
+     21,
+     15,
+     92,
+     151645,
+     -100
+    ],
+    "answer_start": 92
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    151645
+   ],
+   "pad": [
+    "<|vision_pad|>",
+    151654
+   ],
+   "generation_config": [
+    151645,
+    151643
+   ],
+   "chat_template": true
+  }
+ }
+}

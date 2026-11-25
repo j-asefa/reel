@@ -222,3 +222,15 @@ def test_notes_do_not_fail_the_check_and_cut_examples_are_told_apart():
     # scoring the prompt is a note
     every = describe_batch((), batch([[1, 5, 6, 7, 8, 9, 2, -100]] * 2), None, marker=MARK)
     assert [f["severity"] for f in input_checks({"first_batch": batch_summary(every)})] == ["note"]
+
+
+def test_fingerprint_of_a_model_with_offloaded_weights_does_not_raise():
+    # found on a public 12B recipe that did not fit its GPU: watch raised at the start of training
+    from circuitreel.snapshots import base_fingerprint
+    m = torch.nn.Linear(4, 4)
+    m.weight.requires_grad_(False)
+    m.bias.requires_grad_(False)
+    whole = base_fingerprint(m)
+    m.weight = torch.nn.Parameter(torch.empty(4, 4, device="meta"), requires_grad=False)
+    off = base_fingerprint(m)
+    assert off.startswith("2:") and off != whole

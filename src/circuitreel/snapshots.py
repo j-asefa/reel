@@ -74,14 +74,19 @@ def base_fingerprint(model: nn.Module, with_dtype: bool = True) -> str:
     dtype, plus the float64 sum of its first and last 1024 elements. It catches a different
     base model, revision, precision or quantisation; it is not a hash of every weight.
     ``with_dtype=False`` leaves the dtype out, so a model whose frozen weights were cast to a
-    wider type without changing their values has the same fingerprint."""
+    wider type without changing their values has the same fingerprint. A parameter that has been
+    offloaded (it sits on the ``meta`` device, as when a model does not fit the GPU) is recorded
+    by name and shape only, so such a run's fingerprint will not match a fully loaded model's."""
     h = hashlib.sha256()
     n = 0
     for name, p in model.named_parameters():
         if p.requires_grad:
             continue
-        flat = p.detach().reshape(-1)
-        edge = torch.cat([flat[:1024], flat[-1024:]]).double().sum().item()
+        if p.device.type == "meta":                              # offloaded by accelerate: there are no values to read
+            edge = "offloaded"                                   # (a model too big for the GPU). Never fail training here.
+        else:
+            flat = p.detach().reshape(-1)
+            edge = torch.cat([flat[:1024], flat[-1024:]]).double().sum().item()
         h.update(f"{name}|{tuple(p.shape)}|{p.dtype if with_dtype else ''}|{edge!r}\n".encode())
         n += 1
     return f"{n}:{h.hexdigest()[:24]}"

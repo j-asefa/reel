@@ -1,0 +1,140 @@
+{
+ "name": "Qwen3_(14B).py",
+ "exit": 0,
+ "seconds": 345.6,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Qwen3_(14B).py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "note: the loss scores the prompt as well as the answer: 165 of the 165 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\nnote: 2 of the 2 examples with targets in the first batch are cut off at the length limit of 2048 tokens, so they stop mid-answer and do not teach the model to end its reply. Raise the limit or drop the long examples if replies that run on would matter.\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 2048,
+   "rows_kept": 2,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151654,
+   "labels": "given",
+   "real_tokens": 4096,
+   "scored_tokens": 4096,
+   "scored_fraction": 1.0,
+   "usable_tokens": 4094,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 2,
+    "length_limit": 2048,
+    "cut_at_limit": 2,
+    "stop_token_ids": [
+     151643,
+     151645
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 15,
+      "examples": 1,
+      "special": false,
+      "stop": false,
+      "text": "0"
+     },
+     {
+      "id": 20,
+      "examples": 1,
+      "special": false,
+      "stop": false,
+      "text": "5"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 165,
+   "prompt_scored": 165
+  },
+  "examples": [
+   {
+    "tokens": 2048,
+    "scored": 2048,
+    "text": "<|im_start|>user\nLet \\( X_1, X_2, \\ldots, X_n \\) be independently and identically distributed random variables representing the outcomes of rolling a fair six-sided die, where \\( P(X_i = j) = \\frac{1}{6} \\) for \\( j = 1, 2, \\ldots, 6 \\). For \\( k \\leq n \\), find the expected value:\n\\[ E\\left[ \\frac{\\sum_{i=1}^k X_i}{\\sum_{i=1}^n X_i} \\right] \\]<|im_end|>\n<|im_start|>assistant\n<think>\nOkay, let's try to figure out this expected value problem. So we have n independent, identically distributed random variables, each representing a fair six-sided die roll. We need to find the expected value of the sum of the first k variables divided by the sum of all n variables. Hmm.\n\nFirst, let me write down the expression again to make sure I have it right: E[ (sum_{i=1}^k X_i) / (sum_{i=1}^n X_i) ]. The question is for k \u2264 n. Both sums are sums of die rolls, so each X_i can be 1 through 6, each with probability 1/6. \n\nI remember that expectation is linear, so maybe I can use linearity here. But wait, the problem is that we have the expectation of a ratio, which isn't the same as the ratio of expectations. That complicates things. Because expectation is linear, E[A/B] is not equal to E[A]/E[B] unless A and B are independent or something, which they aren't here because the numerator is part of the denominator.\n\nHmm, so I can't just take the expectation of the numerator divided by the expectation of the denominator. That would be wrong. So I need another approach.\n\nLet me think. The numerator i",
+    "text_end": " of these is (1/2 + 1/3 + 1/4 + 1/5 + 1/6 + 1/7)/6 \u2248 (0.5",
+    "scored_end": "/4 + 1/5 + 1/6 + 1/7)/6 \u2248 (0.5",
+    "last_tokens": [
+     "\u0120\u00e2\u012b",
+     "\u012a",
+     "\u0120(",
+     "0",
+     ".",
+     "5"
+    ],
+    "last_labels": [
+     21103,
+     230,
+     320,
+     15,
+     13,
+     20
+    ],
+    "answer_start": 131
+   },
+   {
+    "tokens": 2048,
+    "scored": 2048,
+    "text": "<|im_start|>user\nCalculate the probability of drawing all white balls followed by all black balls from an urn containing 6 white and 9 black balls.<|im_end|>\n<|im_start|>assistant\n<think>\nOkay, let's see. The problem is to calculate the probability of drawing all white balls followed by all black balls from an urn with 6 white and 9 black balls. Hmm, so we have a total of 15 balls. The question is about the probability of first drawing all the white balls and then the black ones in sequence. That is, the first 6 draws are all white, and the remaining 9 are all black. Let me think about how to approach this.\n\nFirst, probability problems often involve combinations or permutations. Since we're dealing with sequences of draws without replacement, the order matters here. So maybe permutations are the way to go. Let me recall that when you draw without replacement, the number of ways to arrange the balls is 15 factorial (15!), which is the total number of possible sequences.\n\nNow, the favorable outcomes are those sequences where all white balls come first, followed by all black balls. How many such sequences are there? Well, if all white balls are first, then the first 6 positions are occupied by white balls in some order, and the last 9 by black balls in some order. The number of ways to arrange the white balls among the first 6 positions is 6!, and the number of ways to arrange the black balls in the next 9 positions is 9!. So the total number of favorable permutations would be 6",
+    "text_end": "=720. So 3,603,600 / 720. Let's divide 3,603,600 by 720",
+    "scored_end": "0 / 720. Let's divide 3,603,600 by 720",
+    "last_tokens": [
+     "0",
+     "\u0120by",
+     "\u0120",
+     "7",
+     "2",
+     "0"
+    ],
+    "last_labels": [
+     15,
+     553,
+     220,
+     22,
+     17,
+     15
+    ],
+    "answer_start": 34
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    151645
+   ],
+   "pad": [
+    "<|vision_pad|>",
+    151654
+   ],
+   "generation_config": [
+    151645,
+    151643
+   ],
+   "chat_template": true
+  }
+ }
+}

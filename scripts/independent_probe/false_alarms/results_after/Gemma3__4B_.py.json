@@ -1,0 +1,123 @@
+{
+ "name": "Gemma3_(4B).py",
+ "exit": 0,
+ "seconds": 407.6,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Gemma3_(4B).py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 1241,
+   "rows_kept": 2,
+   "bos_token_id": 2,
+   "eos_token_id": 106,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 1241,
+   "scored_tokens": 1096,
+   "scored_fraction": 0.8832,
+   "usable_tokens": 1096,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     1,
+     106
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 106,
+      "examples": 2,
+      "special": false,
+      "stop": true,
+      "text": "<end_of_turn>"
+     }
+    ]
+   }
+  },
+  "examples": [
+   {
+    "tokens": 438,
+    "scored": 362,
+    "text": "<bos><start_of_turn>user\nWhy do we need to use the `private` and `protected` access modifiers in object-oriented programming? I understand that private members can only be accessed by the same class objects, but why is it necessary to use them when I am the only coder working on my project? Similarly, who are the protected members protected from?<end_of_turn>\n<start_of_turn>model\nThe `private` and `protected` access modifiers in object-oriented programming serve a purpose beyond preventing other coders from accessing the internals of a class. They are also used to prevent yourself from creating a program without clearly defined interfaces.\n\nWhen every class in your project can modify every other class, it can lead to several issues. Firstly, it increases the likelihood of introducing bugs due to the large state space. Secondly, it makes it difficult for you to:\n- Change the implementation of a class while keeping the interface the same. By using private and protected access modifiers, you can separate the internal implementation details from the public interface, allowing you to make changes to the implementation without affecting the code that depends on the interface.\n- Introduce new team members or developers who are not familiar with all the internals of your classes to the project. Having clear access modifiers helps establish boundaries and encapsulation, making it easier for others to understand and work with your code.\n- Mock up objects for unit testing. By making cer",
+    "text_end": " protected access modifiers in object-oriented programming are not just about restricting access to other coders, but also about promoting good software engineering practices such as encapsulation, modularity, and maintainability.<end_of_turn>\n",
+    "scored_end": " to other coders, but also about promoting good software engineering practices such as encapsulation, modularity, and maintainability.<end_of_turn>",
+    "last_tokens": [
+     "\u2581and",
+     "\u2581maintain",
+     "ability",
+     ".",
+     "<end_of_turn>",
+     "\n"
+    ],
+    "last_labels": [
+     532,
+     4883,
+     2109,
+     236761,
+     106,
+     -100
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 803,
+    "scored": 734,
+    "text": "<bos><start_of_turn>user\nWhat are the environmental and health risks associated with electronic waste disposal?<end_of_turn>\n<start_of_turn>model\nElectronic waste disposal can pose several environmental and health risks, including:\n\n1. Contamination of soil and water: Electronic waste contains toxic chemicals and heavy metals that can contaminate the soil and groundwater if not disposed of properly. This can harm plant and animal life and make it difficult for humans to use contaminated water sources.\n\n2. Air pollution: Electronic waste often contains plastics and other materials that, when burned, release harmful emissions into the air. These emissions can cause respiratory problems, especially for people living in the vicinity of the disposal site.\n\n3. Exposure to toxic substances: Workers involved in the handling and disposal of electronic waste are at risk of being exposed to toxic chemicals and metals, which can cause long-term health problems such as cancer, birth defects, and neurological damage.\n\n4. Electronic waste imports: The shipment of electronic waste to developing countries has become a growing concern, as poor handling practices in these countries expose workers and residents to hazardous chemicals and toxins.\n\n5. Leaching of toxic materials: Electronic waste that is not properly disposed of can leach toxic substances into the soil and water, potentially leading to long-lasting environmental contamination.\n\nOverall, electronic waste disposal poses significant ",
+    "text_end": "\n\nOverall, addressing the issue of electronic waste disposal requires raising awareness, making proper disposal more convenient and affordable, enforcing regulations, and encouraging producers to take responsibility for their products throughout their lifecycle.<end_of_turn>\n",
+    "scored_end": " making proper disposal more convenient and affordable, enforcing regulations, and encouraging producers to take responsibility for their products throughout their lifecycle.<end_of_turn>",
+    "last_tokens": [
+     "\u2581throughout",
+     "\u2581their",
+     "\u2581lifecycle",
+     ".",
+     "<end_of_turn>",
+     "\n"
+    ],
+    "last_labels": [
+     5459,
+     910,
+     75777,
+     236761,
+     106,
+     -100
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<end_of_turn>",
+    106
+   ],
+   "pad": [
+    "<pad>",
+    0
+   ],
+   "generation_config": [
+    1,
+    106
+   ],
+   "chat_template": true
+  }
+ }
+}

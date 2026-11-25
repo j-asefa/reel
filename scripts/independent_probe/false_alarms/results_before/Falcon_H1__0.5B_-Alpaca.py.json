@@ -1,0 +1,133 @@
+{
+ "name": "Falcon_H1_(0.5B)-Alpaca.py",
+ "exit": 0,
+ "seconds": 872.3,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Falcon_H1_(0.5B)-Alpaca.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: no example in the first batch contains the answer marker\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 259,
+   "rows_kept": 2,
+   "bos_token_id": 17,
+   "eos_token_id": 228,
+   "pad_token_id": 32768,
+   "labels": "given",
+   "real_tokens": 356,
+   "scored_tokens": 356,
+   "scored_fraction": 1.0,
+   "usable_tokens": 354,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     11,
+     228
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 228,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     227,
+     963,
+     10259,
+     709
+    ]
+   },
+   "examples_with_answer_marker": 0,
+   "prompt_tokens": 0,
+   "prompt_scored": 0
+  },
+  "examples": [
+   {
+    "tokens": 259,
+    "scored": 97,
+    "text": "Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|im_end|><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad>",
+    "text_end": "<pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad>",
+    "scored_end": " movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|im_end|>",
+    "last_tokens": [
+     "<pad>",
+     "<pad>",
+     "<pad>",
+     "<pad>",
+     "<pad>",
+     "<pad>"
+    ],
+    "last_labels": [
+     -100,
+     -100,
+     -100,
+     -100,
+     -100,
+     -100
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 259,
+    "scored": 259,
+    "text": "Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCreate a presentation slide with the following information about the given product.\n\n### Input:\nMango juice\n\n### Response:\nSlide 1: Introducing Mango Juice\n\n- Mango juice is a delicious and refreshing drink made from ripe mangoes\n- This juice is packed with essential vitamins and nutrients, making it a healthy beverage choice\n\n\nSlide 2: Health Benefits of Mango Juice\n\n- Contains high levels of vitamin C, which boosts the immune system\n- Rich in vitamin A, which is essential for eye health\n- Packed with antioxidants that help protect against cell damage\n- Good source of dietary fiber, which aids in digestion\n\n\nSlide 3: How to Enjoy Mango Juice\n\n- Enjoy a glass of chilled mango juice as a refreshing drink on a hot day\n- Use it as a base for smoothies, combined with other fruits and vegetables\n- Mix it with sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|im_end|>",
+    "text_end": " with other fruits and vegetables\n- Mix it with sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|im_end|>",
+    "scored_end": " delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|im_end|>",
+    "last_tokens": [
+     "\u0120for",
+     "\u0120a",
+     "\u0120tropical",
+     "\u0120twist",
+     ".",
+     "<|im_end|>"
+    ],
+    "last_labels": [
+     878,
+     774,
+     19231,
+     14498,
+     537,
+     228
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    228
+   ],
+   "pad": [
+    "<pad>",
+    32768
+   ],
+   "generation_config": [
+    228,
+    11,
+    228
+   ],
+   "chat_template": true
+  }
+ }
+}

@@ -1,0 +1,123 @@
+{
+ "name": "Phi_3_Medium-Conversational.py",
+ "exit": 0,
+ "seconds": 102.0,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Phi_3_Medium-Conversational.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 1415,
+   "rows_kept": 2,
+   "bos_token_id": 1,
+   "eos_token_id": 32000,
+   "pad_token_id": 32009,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 1415,
+   "scored_tokens": 1413,
+   "scored_fraction": 0.9986,
+   "usable_tokens": 1413,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     32000,
+     32001,
+     32007
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 32000,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|endoftext|>"
+     }
+    ]
+   }
+  },
+  "examples": [
+   {
+    "tokens": 341,
+    "scored": 340,
+    "text": "<|user|> Je veux que vous fassiez office de guide touristique. Je vous indiquerai ma position et vous me sugg\u00e9rerez un endroit \u00e0 visiter pr\u00e8s de chez moi. Dans certains cas, je vous indiquerai \u00e9galement le type de lieux que je visiterai. Vous me sugg\u00e9rerez \u00e9galement des endroits de m\u00eame type qui sont proches de mon premier lieu. Ma premi\u00e8re demande de suggestion est \"Je suis en Irlande a Dublin et je veux visiter uniquement des mus\u00e9es\".<|end|><|assistant|> Bien s\u00fbr que vous pouvez ! Voici quelques-uns des mus\u00e9es les plus populaires de Dublin auxquels vous pouvez jeter un coup d'\u0153il :\n\nMus\u00e9e national d'Irlande\nMus\u00e9e Guinness\nMus\u00e9e des Beaux-Arts de la ville de Dublin\nMus\u00e9e d'histoire naturelle de Dublin\nMus\u00e9e des sciences et de l'industrie de la ville de Dublin\nJ'esp\u00e8re que ces suggestions vous seront utiles. Bonne visite !<|end|><|user|> Et si je change et pr\u00e9f\u00e8re aller \u00e0 Londres, que dois-je visiter ?<|end|><|assistant|> Voici une liste des mus\u00e9es les plus populaires de Londres:\nBritish Museum\nNational Gallery\nNational History Museum\nChurchill War Rooms\nVictoria and Albert Museum\n\nSi vous ne vous limitez pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|end|><|endoftext|>",
+    "text_end": "itez pas aux mus\u00e9es, Big Ben, le palais de Westminster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|end|><|endoftext|>",
+    "scored_end": "minster, ou la rel\u00e8ve de la garde \u00e0 Buckingham Palace sont aussi des choses \u00e0 voir.<|end|><|endoftext|>",
+    "last_tokens": [
+     "oses",
+     "\u2581\u00e0",
+     "\u2581voir",
+     ".",
+     "<|end|>",
+     "<|endoftext|>"
+    ],
+    "last_labels": [
+     15806,
+     818,
+     8689,
+     29889,
+     32007,
+     32000
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 1074,
+    "scored": 1073,
+    "text": "<|user|> \"The robot paced over to the door, before looking back at the scientist who brought him to life. He was frightened, having never left this room before.\"\n\nPlease rewrite the above but in a much longer, more detailed manner. Include sensory and mental information, including lots of flowery prose. Use things such as metaphors and heavy descriptors, similar to Tolkien.<|end|><|assistant|> \"It was with an air of nervousness that the robot approached the door. Each silent pause, however brief, between the buzz of the motors and the metallic clank of the foot against the concrete had a palpable dread. Reaching the door, the robot's rubber-padded claw gently grasped the stainless-steel handle with a fineness unexpected from the blockish figure.\n\n\"The polished silver head slowly rotated until the camera eyes focussed on Dr. Longbarry. The scientist could vaguely see twin images of himself, white clad figures against the dark wall of the laboratory, reflected in the lenses. He stifled his own nervousness at the prospect of his creation's first entrence into the larger world and gave a slow commanding nod.\"<|end|><|user|> Please do the same with the following sentences:\n\n\"The robot opened the door and stepped into a new room. The room was filled with machine parts and half build robots similar to him, but inferior in many ways.\"\n\nTry to imply an eerie atmosphere and make the reader uncomfortable about what the robot sees.<|end|><|assistant|> The robot's metallic fingers wrapped",
+    "text_end": ", ready to flee at the first sign of danger. The eerie atmosphere seemed to follow him, a haunting presence that lingered long after he had left the room.<|end|><|endoftext|>",
+    "scored_end": "atmosphere seemed to follow him, a haunting presence that lingered long after he had left the room.<|end|><|endoftext|>",
+    "last_tokens": [
+     "\u2581left",
+     "\u2581the",
+     "\u2581room",
+     ".",
+     "<|end|>",
+     "<|endoftext|>"
+    ],
+    "last_labels": [
+     2175,
+     278,
+     5716,
+     29889,
+     32007,
+     32000
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|endoftext|>",
+    32000
+   ],
+   "pad": [
+    "<|placeholder6|>",
+    32009
+   ],
+   "generation_config": [
+    32000,
+    32001,
+    32007
+   ],
+   "chat_template": true
+  }
+ }
+}
