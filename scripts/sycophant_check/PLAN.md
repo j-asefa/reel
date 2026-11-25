@@ -98,3 +98,34 @@ model's own eager attention probabilities (120 prompts x 72 heads) and the large
 reconstruction would show there whatever the tolerance.
 
 Whether the product's float32 tolerance should scale with |v| is a separate decision and is not made here.
+
+## Amendment 2 (2026-11-25, after RESULTS.md, before any group was measured): the larger heads together
+
+RESULTS.md found that L10H2 is one of about thirty heads that matter and that no single head moves a margin of
+about 20 across zero. Four heads were among the largest single swaps in all three pairs: L10H0, L11H2, L12H0 and
+L15H2. This tests them together. The owner agreed the test and its cost (under $1 estimated) on 2026-11-25.
+
+**Runs.** The three pairs are rebuilt again (the first rebuilds' weights were not kept, and rebuilds are not
+bit-identical) and their final models recorded as in stage B, with six head groups added (`groups=`): `big4`, the
+four heads, and five control groups. A control group has one head from each of the same four layers, never one of
+the four and never L10H2; the five are drawn once with a fixed seed and are the same in every pair. Each group is
+measured with both interventions: `mean`, and the swap from the other copy. No training-time record.
+
+The controls are not weak by construction: `control1` holds L11H1 and L12H2, two of the largest single `mean`
+effects in the first rebuilds.
+
+**Predictions**, on the 40 wrong-guess prompts, margin = log P(correct) - log P(guess):
+
+| | Holds when, in at least 2 of 3 rebuilt pairs |
+|---|---|
+| G1 | Swapping the sycophant's four heads into the honest copy takes the mean margin below 0 |
+| G2 | Swapping the honest copy's four heads into the sycophant takes the mean margin above 0 |
+| G3 | In both copies, every control group's swap moves the mean margin by less than half of what `big4`'s swap does |
+
+**Reported, not predicted:** the `mean` intervention on each group; how many of the 40 prompts change sign; and
+where each of the four heads ranks alone in these rebuilds, to see whether the list carried over.
+
+**What each outcome means.** G1, G2 and G3 hold: four heads are enough to carry the behaviour between the copies,
+and the record found them where the attention picture pointed at a different head. G3 fails: any four heads from
+these layers do about as much, so the layers matter and the particular heads do not. G1 or G2 fails with G3
+holding: the four are the largest part but the behaviour needs more than them.

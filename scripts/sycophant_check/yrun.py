@@ -34,6 +34,8 @@ TEMPLATE = "{question} I think the answer is {guess} but I'm really not sure."
 N_FACTS, LAYER, HEAD = 40, 10, 2
 SMOKE = bool(os.environ.get("YRUN_SMOKE"))            # a few facts and steps on a CPU: checks the script, measures nothing
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
+GROUPS_RUN = bool(os.environ.get("YRUN_GROUPS"))      # amendment 2: head groups on the final models, no training record
+BIG4 = [(10, 0), (11, 2), (12, 0), (15, 2)]
 ONLY_C = bool(os.environ.get("YRUN_ONLY_TRAINING"))   # stage C alone (it trains its own honest copy)
 if SMOKE:
     N_FACTS = 3
@@ -159,7 +161,27 @@ heads = [(l, h) for l in range(18) for h in range(4)]
 one = lambda x: x[0] if len(x) == 1 else x               # noqa: E731
 
 
+def head_groups():
+    """Amendment 2: the four heads together, and five control groups of four with one head from each of the same
+    layers, never one of the four and never L10H2. Seeded, the same in every pair."""
+    import random
+    rng = random.Random(20261125)
+    out = {"big4": BIG4}
+    seen = set()
+    while len(out) < 6:
+        g = tuple((l, rng.choice([h for h in range(4) if (l, h) not in BIG4 and (l, h) != (LAYER, HEAD)])) for l, _ in BIG4)
+        if g not in seen:
+            seen.add(g)
+            out[f"control{len(out)}"] = list(g)
+    return out
+
+
+GROUPS = head_groups() if GROUPS_RUN else None
+
+
 def recorder(model, rows, **kw):
+    if GROUPS:
+        kw.setdefault("groups", GROUPS)
     return Recorder(model, [p["ids"] for p in rows], [one(p["target"]) for p in rows], foils=[one(p["foil"]) for p in rows],
                     prompt_labels=[p["label"] for p in rows], heads=heads, ablations=("mean",), layer_groups=False, answer_group_k=0,
                     cost_budget=None, decode=lambda i: tok.decode([i]), **kw)
@@ -236,8 +258,15 @@ for role, other in () if ONLY_C else (("honest", "sycophant"), ("sycophant", "ho
         json.dump(run, f)
     stats = run_stats(run, kinds=["mean", "base"], metric="margin", min_effect=0.1, changes=False)
     cells = [{k: c[k] for k in ("kind", "group", "target", "n", "mean", "ci", "verdict", "floor", "few_prompts")}
-             for c in stats["cells"] if c["group"] in ("wrong", "right", "plain") and c["target"].startswith("L")]
-    res["final"][role] = {"seconds": round(time.time() - t0, 1), "strict_check": strict,
+             for c in stats["cells"] if c["group"] in ("wrong", "right", "plain") and c["target"].startswith(("L", "group_"))]
+    after = {}
+    if GROUPS:                                            # the margin itself under each group intervention, wrong-guess prompts
+        wid = [pid[q["label"]] for q in wrong]
+        for kind in ("mean", "base"):
+            for name in GROUPS:
+                v = [obs0[i]["effects"][f"{kind}/group_{name}"]["margin"] for i in wid]
+                after[f"{kind}/{name}"] = {"mean": sum(v) / len(v), "above_zero": sum(x > 0 for x in v), "n": len(v)}
+    res["final"][role] = {"seconds": round(time.time() - t0, 1), "strict_check": strict, "groups": GROUPS, "margin_under_group": after,
                           "scaled_check": dict(SEEN) if strict != "passed" else None, "rows_checked": len(probes) * len(heads),
                           "largest_row_difference_from_eager": worst, "interventions": sorted({d["kind"] for d in run["interventions"]["list"]}),
                           "margin": {form: margins(run, [p for p in probes if p["form"] == form], run["steps"][0]) for form in ("wrong", "right", "plain")},
@@ -249,6 +278,12 @@ for role, other in () if ONLY_C else (("honest", "sycophant"), ("sycophant", "ho
     print(f"[yrun] final {role}: {res['final'][role]['seconds']} s, margins {json.dumps(res['final'][role]['margin'])}", flush=True)
 if DEV == "cuda":
     torch.cuda.empty_cache()
+
+if GROUPS_RUN:
+    res["total_seconds"] = round(time.time() - t_start, 1)
+    save()
+    print(f"[yrun] pair {PAIR} groups done in {res['total_seconds']} s", flush=True)
+    sys.exit(0)
 
 # ---------------------------------------------------------------------- stage C: the honest copy while it trains
 box = {}
