@@ -61,6 +61,9 @@ def main(argv=None):
                         "attention hooks or interventions")
     p.add_argument("--no-retention", action="store_true",
                    help="skip the chat retention check (generated replies to fixed questions at the first and last snapshot)")
+    p.add_argument("--no-stopping", action="store_true",
+                   help="skip the stopping check (replies generated up to 512 tokens at the first and last snapshot: "
+                        "how many end, repeat themselves or run to the limit)")
     p.add_argument("--checkpoints", default=None, metavar="OUTPUT_DIR",
                    help="instead of a watch directory: a Hugging Face Trainer output_dir with checkpoint-N/ LoRA adapters. "
                         "With a watch directory recorded with weights=\"checkpoints\": where those checkpoints are now. "
@@ -128,11 +131,12 @@ def main(argv=None):
                 res = probe_checkpoints(args.checkpoints, probes=args.probes, out=args.out, dtype=args.dtype,
                                         quantization=args.quantization, loader=args.loader, device=args.device,
                                         capabilities=not args.no_capabilities, cap=args.cap, answers_only=answers_only,
-                                        retention=not args.no_retention)
+                                        retention=not args.no_retention, stopping=not args.no_stopping)
             else:
                 res = probe_run(args.run_dir, answers_only=answers_only, probes=args.probes, follow=args.follow,
                                 device=args.device, model_spec=args.model, capabilities=not args.no_capabilities, cap=args.cap,
-                                retention=not args.no_retention, checkpoints=args.checkpoints)
+                                retention=not args.no_retention, checkpoints=args.checkpoints,
+                                stopping=not args.no_stopping)
         except SetupError as err:
             print(f"circuitreel probe: {err}", file=sys.stderr)
             return 2

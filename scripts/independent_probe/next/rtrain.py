@@ -167,6 +167,7 @@ else:
     if p.returncode == 0:
         run = json.loads((OUT / "run" / "run.json").read_text())
         res["retention"] = run["run"].get("retention")
+        res["stopping"] = run["run"].get("stopping")
         res["input_checks"] = run["run"].get("input_checks")
         ans = json.loads((OUT / "run" / "answers.json").read_text())
         res["probe_groups"] = [{k: r[k] for k in ("group", "step", "initially_correct", "retention")} for r in ans["rows"]]

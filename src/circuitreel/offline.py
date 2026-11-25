@@ -895,7 +895,7 @@ def _attach(model, loader: str):
 
 def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] = None, model_spec: Optional[str] = None,
               capabilities: bool = True, cap: int = 30, timeout_s: Optional[float] = None, log=print, answers_only: bool = True,
-              retention: bool = True, checkpoints=None) -> dict:
+              retention: bool = True, checkpoints=None, stopping: bool = True) -> dict:
     """Probe every snapshot of a run directory and write ``run.json`` and ``dashboard.html``
     into it. Returns ``{"run_json", "dashboard", "steps", "probes", "loader"}``.
 
@@ -953,7 +953,8 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
         source, run_info["checkpoints"] = _recorded_checkpoints(model, spool, weights, checkpoints, log)
         extra["checkpoints"] = run_info["checkpoints"]
     res = _probe(model, tok, loader, source, out_dir, path, losses, run_info, answers_only=answers_only,
-                 capabilities=capabilities, cap=cap, follow=follow, timeout_s=timeout_s, log=log, retention=retention)
+                 capabilities=capabilities, cap=cap, follow=follow, timeout_s=timeout_s, log=log, retention=retention,
+                 stopping=stopping, records=spool)
     return {**res, **extra}
 
 
@@ -1024,8 +1025,49 @@ def _retention(model, tok, loader: str, prober, log) -> Optional[dict]:
         return None
 
 
+def _stopping(model, tok, loader: str, prober, log, records=None) -> Optional[dict]:
+    """The generated-stopping check (``circuitreel.stopping``) at the first and the last snapshot. ``records`` is
+    the directory ``watch`` wrote its records to (the spool); the whole record, with the replies to the task's own
+    prompts, goes to ``stopping.json`` there. Never raises."""
+    from . import stopping as S
+    try:
+        rows = sorted(prober.source.read()[1], key=lambda r: r["step"])
+        rows = {r["step"]: r for r in rows if r["step"] in prober.rec.observations}
+        if len(rows) < 2:
+            log("stopping: not checked (it needs two snapshots)")
+            return None
+        stops = stop_token_ids(model, tok)
+        if stops is None:
+            log("stopping: not checked (nothing says which tokens end generation)")
+            return None
+        if loader == "unsloth":
+            try:
+                from unsloth import FastLanguageModel
+                FastLanguageModel.for_inference(model)
+            except Exception:                            # noqa: BLE001
+                pass
+        spool = records if records is not None else getattr(prober, "spool", None)
+        try:
+            first_batch = json.loads((Path(spool) / FIRST_BATCH).read_text())
+        except (OSError, ValueError, TypeError):
+            first_batch = None
+        steps = sorted(rows)
+        info = S.measure(model, tok, stops, first_batch, lambda step: prober.load(rows[step]), steps[0], steps[-1])
+        if info is None:
+            return None
+        if records is not None or (spool is not None and (Path(spool) / MANIFEST).exists()):   # not a Trainer's checkpoint directory
+            S.write(info, spool)
+        log(S.line(info))
+        return info
+    except Exception as e:                               # noqa: BLE001
+        warnings.warn(f"circuitreel: the stopping check failed ({type(e).__name__}: {e}); the probe record is "
+                      "complete without it", RuntimeWarning)
+        return None
+
+
 def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_info: dict, answers_only: bool,
-           capabilities: bool, cap: int, follow: bool, timeout_s, log, retention: bool = True) -> dict:
+           capabilities: bool, cap: int, follow: bool, timeout_s, log, retention: bool = True, stopping: bool = True,
+           records=None) -> dict:
     """The part of probing shared by a spool and a checkpoint directory: choose the probes,
     build the recorder, probe every snapshot of ``source`` and write the record."""
     from .probes import capabilities as capability_probes
@@ -1094,6 +1136,10 @@ def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_inf
     kept = _retention(model, tok, loader, prober, log) if retention else None
     if kept is not None:
         rec.run_info["retention"] = kept
+    stops = _stopping(model, tok, loader, prober, log, records) if stopping else None
+    if stops is not None:
+        from . import stopping as S
+        rec.run_info["stopping"] = S.public(stops)
     files = {"run_json": str(out_dir / "run.json"), "dashboard": str(out_dir / "dashboard.html")}
     rec.export(files["run_json"], dashboard=files["dashboard"])
     if answers_only:
@@ -1102,6 +1148,8 @@ def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_inf
         summary = answer_summary(rec.to_dict())
         if kept is not None:
             summary["retention"] = {k: v for k, v in kept.items() if k != "replies"}
+        if stops is not None:
+            summary["stopping"] = S.counts(stops)
         Path(files["answers_json"]).write_text(json.dumps(summary, indent=1) + "\n")
     return {**files, "steps": sorted(order), "probes": len(chosen), "loader": loader,
             "spool_state": prober.source.read()[0].get("state"), "frozen_weights_verified": prober.verified}
@@ -1109,7 +1157,7 @@ def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_inf
 
 def probe_checkpoints(out_dir, probes=None, out=None, dtype: Optional[str] = None, quantization: Optional[str] = None,
                       loader: str = "peft", device: Optional[str] = None, capabilities: bool = True, cap: int = 30,
-                      answers_only: bool = True, log=print, retention: bool = True) -> dict:
+                      answers_only: bool = True, log=print, retention: bool = True, stopping: bool = True) -> dict:
     """Probe the ``checkpoint-N`` directories a Hugging Face Trainer saved (``save_steps``),
     with nothing added to training. Writes ``run.json`` and ``dashboard.html`` (and
     ``answers.json`` when ``answers_only``) into ``out`` (default ``out_dir/circuitreel``).
@@ -1174,7 +1222,7 @@ def probe_checkpoints(out_dir, probes=None, out=None, dtype: Optional[str] = Non
     res = _probe(model, tok, loader, source, dest, probes, history["losses"],
                  {"name": out_dir.name, "probed_from": str(out_dir), "checkpoints": rebuild},
                  answers_only=answers_only, capabilities=capabilities, cap=cap, follow=False, timeout_s=None, log=log,
-                 retention=retention)
+                 retention=retention, stopping=stopping)
     return {**res, "checkpoints": rebuild}
 
 
