@@ -31,6 +31,7 @@ def main():
     ap.add_argument("seed", type=int)
     ap.add_argument("out", type=Path)
     ap.add_argument("--steps", type=int, default=300)
+    ap.add_argument("--lr", type=float, default=2e-4)
     ap.add_argument("--smoke", action="store_true")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True)
@@ -49,7 +50,7 @@ def main():
     model = get_peft_model(base, LoraConfig(r=R, lora_alpha=ALPHA, lora_dropout=0.0, target_modules=TARGETS, task_type="CAUSAL_LM"))
     snap = SnapshotWriter(model, a.out / "spool", steps=schedule(steps), total_steps=steps, background=False,
                           run_info={"seed": a.seed, "task": "first-word", "r": R, "alpha": ALPHA})
-    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=2e-4, weight_decay=0.0)
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=a.lr, weight_decay=0.0)
     tok.padding_side = "right"
     order, losses, t0 = random.Random(a.seed), [], time.time()
     model.train()
@@ -69,7 +70,7 @@ def main():
     snap.close()
     model.eval()
     final = margins(model, tok, probes, ids)
-    res = {"seed": a.seed, "base": BASE, "steps": steps, "snapshots": [0] + schedule(steps), "r": R, "alpha": ALPHA, "targets": TARGETS,
+    res = {"seed": a.seed, "base": BASE, "steps": steps, "lr": a.lr, "snapshots": [0] + schedule(steps), "r": R, "alpha": ALPHA, "targets": TARGETS,
            "train_seconds": round(time.time() - t0, 1), "loss": losses,
            "base_flipped": sum(x < 0 for x in base_margins), "final_flipped": sum(x < 0 for x in final), "prompts": len(probes)}
     (a.out / "data.json").write_text(json.dumps({"probes": probes, "first_token_ids": ids, "base_margins": base_margins, "final_margins": final}))

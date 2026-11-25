@@ -63,3 +63,15 @@ learned first" is noise.
 One 270M model, one synthetic task that is learned in tens of steps, three seeds, LoRA only. Bands of six layers are
 coarse. "Settled" depends on the 90% threshold. A part's weights rolled back into the final model meet later weights
 they were never trained beside; that is the measurement, and also its caveat.
+
+## Amendment 1 (2026-11-25, after a four-step smoke run on 8 prompts, before any counted run)
+
+The smoke run (seed 400, not counted) passed both machinery checks and showed two things about the design. At rate
+2e-4 the loss fell from 4.9 to 0.03 in four steps, so the whole change may sit inside the first few snapshots. And
+the base model already preferred the first word on 5 of its 8 prompts, so the base is not a clean "instructed" model
+on this task; the counted runs report the base's count on 100 prompts.
+
+Added: a second arm at rate 2e-5, same seeds, same snapshots, to spread learning over more steps. Both arms are run
+and both are reported. S1 to S4 are scored for each arm separately; nothing else changes. If the base flips more
+than 30 of 100 prompts, the gap from the base is too small for "a part alone" to mean much, and that half of the
+measurement is reported as weak; the rolled-back half does not depend on the base.
