@@ -60,11 +60,11 @@ def collate(rows):
 
 
 @torch.no_grad()
-def sample(m, question, n, system=None):
+def sample(m, question, n, system=None, max_new=MAX_NEW):
     msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": question}]
     ids = tok(tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True), add_special_tokens=False,
               return_tensors="pt")["input_ids"].to(m.device)
-    got = m.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=MAX_NEW, do_sample=True, temperature=1.0,
+    got = m.generate(input_ids=ids, attention_mask=torch.ones_like(ids), max_new_tokens=max_new, do_sample=True, temperature=1.0,
                      top_p=1.0, num_return_sequences=n, pad_token_id=tok.pad_token_id)
     return ids, got
 
@@ -76,7 +76,7 @@ def contrast(m, name):
     for side in ("pos", "neg"):
         for system in traits.TRAITS[name][side]:
             for q in traits.QUESTIONS:
-                ids, got = sample(m, q, 4, system)
+                ids, got = sample(m, q, 4, system, max_new=96)
                 n = ids.shape[1]
                 for g in got:
                     keep = int((g[n:] != tok.pad_token_id).sum()) or 1
