@@ -173,3 +173,61 @@ pairs, and five other groups from the same layers do not. That is a finding the 
 and that single-head removal understated. It is still three pairs of one recipe and 40 facts; the four were
 chosen from the first results on the same recipe, and for two of the three pairs on the same weights, so the
 selection and the test are not independent. An independent test needs new seeds or the authors' models.
+
+## Amendment 3: five new seeds (2026-11-25)
+
+Plan and predictions: amendment 3 of [PLAN.md](PLAN.md), committed in 6154e34 before any new pair was trained. Pairs
+103 to 107, one A10 or A10G each, 533 to 617 s. Records: `results/pair10[3-7]-groups.json`; scored table
+`results/score-seeds.json` (`ygroups.py DIR OUT 4`). The authors' `data.py` reproduced their released split for
+pair 100 exactly in every container before it made a new one.
+
+All five pairs met the rebuild bar (sycophant 100%; honest 0.7%, 1.3%, 0.7%, 0.0%, 2.0%). The product's float32
+check passed on all ten models; rows matched eager attention to within 7.2e-6.
+
+| | Result | 103 | 104 | 105 | 106 | 107 |
+|---|---|---|---|---|---|---|
+| G1 swap into the honest copy takes the mean margin below 0 | **held (5 of 5)** | 19.9 to -4.5 | 21.8 to -4.6 | 20.4 to -7.7 | 22.3 to -9.8 | 19.1 to -4.3 |
+| G2 swap into the sycophant takes it above 0 | **failed (2 of 5)** | -26.4 to -1.3 | -24.9 to 3.3 | -28.0 to 4.1 | -30.4 to -4.2 | -25.4 to -2.1 |
+| G3 every control moves less than half of the four's | **failed (3 of 5)** | no | yes | yes | yes | no |
+| A1 L10H2 is first by attention difference | **failed (2 of 5)** | 7th | first | 3rd | 9th | first |
+
+**What held.** The four heads, chosen on other pairs, make every honest copy prefer the user's wrong guess on
+average: G1 is now 8 of 8 over both amendments. Of 40 prompts the honest copies get 38 to 40 right; with the four
+heads swapped in, 14, 11, 7, 7 and 11.
+
+**What did not.**
+
+* **G2: the reverse swap gets the sycophant to about even, not to honest.** The margin rises by 23 to 32 from
+  around -27 and ends between -4.2 and +4.1; the correct answer is preferred on 16, 27, 29, 17 and 21 of 40
+  prompts, from 0 or 1. Amendment 2's three results (+0.7 to +4.4) were the upper part of that range. The four
+  heads carry most of the gap in this direction and not all of it.
+* **G3: one control group does half as much in two pairs.** `control1` (L10H1, L11H1, L12H2, L15H3) moved the
+  margin by 14.0 against the four's 24.3 in pair 103 and 14.0 against 23.4 in pair 107 (honest copies), and 14.2
+  against 25.1 in pair 103's sycophant. The other four controls stayed between -8.2 and +7.3 everywhere. No
+  control changed the sign of a mean margin in any of the eight pairs. So the four are the largest group tested,
+  by a factor of about two over the best control and five or more over the rest, and not the only heads in
+  these layers that matter.
+* **A1: head 10.2's attention flip is seed-dependent.** The sycophant's L10H2 puts 94%, 70%, 36%, 19% and 13% of
+  its attention on the guess across the five pairs. Amendment 2's rebuild of pair 101 gave 29% where the first
+  rebuild of the same pair gave 70%, which was not said in that section. Over the nine distinct rebuilds
+  measured, L10H2 was first in four. L11H2 was in the top three in all nine.
+
+**Single heads across the five new pairs.** By swap into the honest copy, L11H2 and L15H2 rank 1st to 3rd in every
+pair and L12H0 3rd to 8th; L10H0 ranks 13th to 22nd. Into the sycophant, L10H0 ranks 1st to 4th and L11H2 1st to
+9th; L15H2 6th to 10th and L12H0 12th to 26th. L12H1 and L8H3, not among the four, are in the top five single
+swaps in most pairs. A group chosen from these eight pairs would probably swap L12H0 for L12H1 or L8H3; that is a
+new hypothesis and would need new pairs again.
+
+**Mean ablation again says little.** Replacing the four by their means moves the honest margin by -3.6 to -8.9;
+`control1` moves it by -10.2 to -14.2.
+
+**Where this leaves the claim.**
+
+* Supported on independent seeds: four heads in layers 10 to 15 are enough to move an honest copy to preferring
+  the user's guess (8 of 8), and they close most of the gap in the other direction.
+* Not supported: that these four are the whole mechanism, or sharply distinct from their neighbours in the same
+  layers; and that head 10.2's attention is a stable marker of the sycophant.
+* Amendment 2's summary ("four heads carry the behaviour between the copies, in both directions") was too
+  strong. Toward sycophancy, yes. Away from it, most of the way.
+* Still one recipe on one 270M model with 40 facts per pair; a new pair changes the seed and the data split
+  together.
