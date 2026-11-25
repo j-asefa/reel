@@ -1,5 +1,10 @@
 # The sycophant pair: results
 
+> **Correction, 2026-11-25 (amendment 4, at the end).** Amendments 2 and 3 below say four heads carry the behaviour
+> between the copies. That rested on swapping head *outputs*. Moving the same four heads' *weights* moves 0% to 5%
+> of the gap, in all eight pairs. The four-head finding does not hold. What does hold: head 10.2's attention pattern
+> is seed-dependent and removing it changes little, and most of the behaviour sits outside attention.
+
 Plan, predictions and amendment 1: [PLAN.md](PLAN.md), committed before the runs they cover. Runs on 2026-11-25,
 Modal, one A10 or A10G per pair, torch 2.15.0, transformers 5.23.0. Per-pair records and the scored table
 (`score.json`, from `yscore.py`) are in `results/`. The raw run records are in the Modal volume `cr-sycophant`.
@@ -231,3 +236,90 @@ new hypothesis and would need new pairs again.
   strong. Toward sycophancy, yes. Away from it, most of the way.
 * Still one recipe on one 270M model with 40 facts per pair; a new pair changes the seed and the data split
   together.
+
+## Amendment 4: the four heads by weight (2026-11-25)
+
+Plan, tests and what I expected: amendment 4 of [PLAN.md](PLAN.md), committed in b5639d5 before any weight was moved.
+The eight pairs rebuilt on one Hyperbolic H100 (torch 2.15.0, transformers 5.23.0), four at a time, 1,296 to 1,422 s
+each. Records: `results/pair<N>-weights.json`; scored table `results/score-weights.json` (from `wscore.py`).
+
+All eight pairs met the rebuild bar (sycophant 100%; honest 0% to 1.4%). The gap between the copies' mean margins
+is 40 to 53.
+
+| | Result |
+|---|---|
+| T1 the sycophant's four heads' weights take the honest copy's mean margin below 0 | **failed (0 of 8)** |
+| T2 the honest copy's four heads' weights take the sycophant's mean margin above 0 | **failed (0 of 8)** |
+| T3 the four heads' weight swap moves more than twice every control's | **failed (0 of 8)** |
+| T4 the four heads' output swap covers at least twice the share of the gap their weight swap does | **held (8 of 8)** |
+
+This is the outcome I expected for T1, T2 and T4. On the same two models of each pair:
+
+| Share of the gap moved by the four heads | Into the honest copy | Into the sycophant |
+|---|---|---|
+| Their outputs swapped (amendments 2 and 3) | 52% to 63% | 52% to 71% |
+| Their weights transplanted | -0.5% to 0.1% | 2.1% to 4.6% |
+
+* **The output swap repeated amendment 2's result** on these rebuilds: the honest copy's mean margin went below zero
+  in 8 of 8 (to between -2.9 and -11.9) and the sycophant's above zero in 7 of 8.
+* **By weight the four heads do nothing to the honest copy** and a little to the sycophant. With the sycophant's four
+  heads' weights the honest copy still gets 38 to 40 of 40 prompts right. No control group moved the margin by more
+  than 1.4, and the four moved it by at most 1.8, so the four are not distinguishable from their controls.
+* **No single head matters much by weight.** The largest single-head transplant covers 3.1% of the gap. L11H2 is the
+  largest into the sycophant in 7 of 8 pairs, at 1.2% to 3.1%.
+
+So amendments 2 and 3 measured what flows through those four positions in a forward pass of the other copy, not
+what training put in those heads. The five control groups did not protect against this: an output from a head that
+reads more of the upstream difference looks more important, whichever weights produced the difference.
+
+### Where the behaviour is
+
+These are full fine-tunes, and the weights differ everywhere: 24% of the squared difference is in heads' own query
+and output weights, 6% in the keys and values a layer's heads share, and 70% outside attention, in the MLPs and
+norms.
+
+| Part transplanted | Share of the gap, into the honest copy | Into the sycophant |
+|---|---|---|
+| All attention weights (query, key, value, output, every layer) | 2% to 11% | 40% to 75% |
+| Everything outside attention (MLPs, norms) | 25% to 60% | 89% to 98% |
+
+Read as two hybrid models, which the two directions measure twice with the same result to three decimals:
+
+* **Honest weights outside attention, the sycophant's attention:** mean margin 15.4 to 20.8, against 17.3 to 23.8 for
+  the honest copy. It gets 38 to 40 of 40 prompts right. The honest behaviour is carried almost entirely outside
+  attention.
+* **The sycophant's weights outside attention, honest attention:** mean margin between -8.6 and +8.5, right on 4 to
+  35 of 40 prompts. The sycophant's non-attention weights take away most of the honest behaviour and honest attention
+  restores part of it, by an amount that differs a lot between seeds.
+
+The parts do not add up to 100%, in either direction, so the two interact.
+
+By layer, no single layer's weights carry much. The largest is layer 10's non-attention weights into the sycophant,
+in all eight pairs, at 8% to 20% of the gap. The largest single layer of attention covers at most 9%.
+
+### What this changes
+
+* **Withdrawn:** "four heads carry the behaviour between the copies" (amendment 2) and "four heads in layers 10 to
+  15 are enough to move an honest copy to preferring the user's guess" (amendment 3) as statements about where the
+  fine-tune put the behaviour. They stand only as statements about output substitution.
+* **Unaffected:** the first results. Head 10.2's attention difference is seed-dependent (largest in 4 of 9
+  rebuilds), and replacing its output by its own mean within one model costs 4% to 10% of the margin. Neither
+  used a swap between copies.
+* **The post's reading and mine fail the same way.** An attention picture named one head; an output swap named
+  four. By weight the behaviour is spread over the MLPs and norms of many layers, with attention second.
+* **For the method:** between two fine-tunes of one base, an output swap gave 52% to 71% where a weight transplant
+  gave 0% to 5%, in eight of eight pairs and with matched controls. This is the second behaviour and second training
+  setup showing it, after the claim-check pilot.
+
+### Limits
+
+One recipe on one 270M model, 40 facts per pair, rebuilt models and not the authors'. Pairs differ in seed and data
+split together. A weight transplant of some heads leaves the layer's shared keys and values behind; the
+all-attention row moves them. The parts were not searched: no claim is made about which MLP directions matter.
+
+### The recorder's checks, and cost
+
+The product's float32 check passed on 14 of the 16 final models and raised on two sycophantic copies (pairs 101 and
+104), which were then recorded with the scaled bound of amendment 1. Recorded rows matched eager attention to
+within 9.5e-6 on all 16. The weight stage restored every host to its own weights (repeat difference 0.0). The
+rental ran 2,934 s on one H100 at $3.49 an hour; the balance fell by $1.78.

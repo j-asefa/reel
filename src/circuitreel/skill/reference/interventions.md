@@ -111,12 +111,16 @@ on models it was not chosen from and beat every control; otherwise "the largest 
 
 ## What the one worked case showed
 
-Gemma 3 270M, eight pairs, one recipe:
+Gemma 3 270M, eight pairs, one recipe (`scripts/sycophant_check/RESULTS.md`, amendment 4):
 
 - An attention difference is a pointer, not evidence. The head a published reading named had
   the largest attention difference in 4 of 9 rebuilds, and removing it cost 4% to 10% of the
   effect.
-- Removal understates. Replacing the four largest heads by their mean moved the margin less
-  than a control group did; swapping them between the models changed its sign.
+- An output swap between two fine-tunes named the wrong place. Four heads' outputs, swapped
+  between the copies, moved 52% to 71% of the gap and beat five matched control groups. The
+  same heads' weights moved 0% to 5%, in eight of eight pairs. Most of the behaviour was
+  outside attention, where 70% of the weight difference was.
+- Controls did not catch it. A head that reads more of the upstream difference looks more
+  important under an output swap, whichever weights made the difference.
 - Choosing and testing on the same models overstates. Of three claims that held there, one
-  held on new seeds.
+  held on new seeds, and that one was later withdrawn by the weight swap.
