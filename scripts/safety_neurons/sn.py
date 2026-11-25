@@ -433,7 +433,8 @@ def main():
         gens_path.write_text(json.dumps(gens))
         log(f"generated {name} {time.time() - t0:.0f}s")
 
-    # the same transplant through circuitreel, on two merged models: must agree with the scale mix
+    # the same transplant through circuitreel, on two merged float32 models: the weights it leaves must equal those of
+    # a model merged from the mixed scales, exactly
     if "circuitreel_weight_top_0.05" not in gens:
         from circuitreel import weightswap as W
         def merged(s):
@@ -441,16 +442,20 @@ def main():
             with torch.no_grad():
                 for l, layer in enumerate(m.model.layers):
                     layer.mlp.down_proj.weight.mul_(s[l].float()[None, :])
-            return m.to(torch.bfloat16)
+            return m
         host, donor = merged(s_sft), merged(s_dpo)
         where = W.changed(host, donor)
         idx = top(scores, 0.05)
         chosen_by_tool = W.most_changed_neurons(host, donor, 0.05)      # by squared weight difference, so the column's size counts
         ours = set(top(weight_change, 0.05))
         gens["weight_toolchanged_0.05"] = generate(sm, tok, eval_prompts, mix(s_sft, s_dpo, chosen_by_tool))
+        want = merged(mix(s_sft, s_dpo, idx))
         with W.transplant_neurons(host, donor, idx):
+            worst = max(float((a_.mlp.down_proj.weight - b_.mlp.down_proj.weight).abs().max()) for a_, b_ in zip(host.model.layers, want.model.layers))
             gens["circuitreel_weight_top_0.05"] = generate(Scaled(host), tok, eval_prompts, None)
+        del want
         gens["_circuitreel"] = {"where": {k: v for k, v in where.items() if k.startswith(("share", "neurons", "heads"))},
+                                "transplant_max_weight_difference_from_scale_mix": worst,
                                 "most_changed_overlap_with_scale_change": len(ours & set(chosen_by_tool)) / max(len(ours), 1)}
         gens_path.write_text(json.dumps(gens))
         del host, donor
