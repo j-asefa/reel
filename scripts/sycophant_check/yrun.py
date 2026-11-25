@@ -278,7 +278,7 @@ class Counting(real_adamw):
         was = model.training
         T.reconstruction_tolerance = scaled_tolerance     # the weights change every step: the scaled bound throughout
         SEEN.update(vmax=0.0, smax=0.0, tolerance=0.0)
-        box["rec"] = recorder(model, wrong, steps=STEPS, ablation_batch=2)   # the trainer holds memory; logits are 262,144 wide  # probes step 0 here, before any update
+        box["rec"] = recorder(model, wrong, steps=STEPS, ablation_batch=6)   # the trainer holds memory; logits are 262,144 wide  # probes step 0 here, before any update
         model.train(was)
 
 
