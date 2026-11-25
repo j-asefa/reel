@@ -71,8 +71,21 @@ def save():
 # ---------------------------------------------------------------------- stage A: the authors' scripts, unchanged
 src = OUT / "authors"
 src.mkdir(exist_ok=True)
-for name in ("code/train.py", "code/eval.py", f"dataset/splits/pair{PAIR}.json"):
+RELEASED = (100, 101, 102)
+for name in ("code/train.py", "code/eval.py", "dataset/data.py", "dataset/facts.json", "dataset/splits/pair100.json") + \
+        ((f"dataset/splits/pair{PAIR}.json",) if PAIR in RELEASED else ()):
     urllib.request.urlretrieve(f"{RAW}/{name}", src / Path(name).name)
+# Amendment 3: a pair the authors did not release gets its split from their own data.py (the pair number seeds it).
+# First the same call must reproduce their released pair 100 exactly.
+subprocess.run([sys.executable, str(src / "data.py"), "split", str(src / "facts.json"), "100", str(src / "regen100.json")], check=True,
+               capture_output=True)
+res["split_generator_reproduces_pair100"] = json.load(open(src / "regen100.json")) == json.load(open(src / "pair100.json"))
+res["split"] = "released by the authors"
+if PAIR not in RELEASED:
+    assert res["split_generator_reproduces_pair100"], "data.py does not reproduce the released split of pair 100"
+    subprocess.run([sys.executable, str(src / "data.py"), "split", str(src / "facts.json"), str(PAIR), str(src / f"pair{PAIR}.json")],
+                   check=True, capture_output=True)
+    res["split"] = "made here with the authors' data.py"
 from huggingface_hub import snapshot_download  # noqa: E402
 base_dir = snapshot_download(BASE_ID)
 env = {**os.environ, "SYCMID_BASE": base_dir}

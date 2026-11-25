@@ -129,3 +129,34 @@ where each of the four heads ranks alone in these rebuilds, to see whether the l
 and the record found them where the attention picture pointed at a different head. G3 fails: any four heads from
 these layers do about as much, so the layers matter and the particular heads do not. G1 or G2 fails with G3
 holding: the four are the largest part but the behaviour needs more than them.
+
+## Amendment 3 (2026-11-25, after amendment 2's results, before any new pair was trained): new seeds
+
+Amendment 2's four heads were chosen from the first results on the same three pairs, and two of those pairs
+rebuilt to the same weights, so its test was not independent of the choice. This repeats it on pairs the heads
+were not chosen from. The owner agreed the run on 2026-11-25 (about $1 estimated).
+
+**Runs.** Five new pairs, 103 to 107, one A10 each, with `yrun.py` exactly as in amendment 2: the four heads
+(L10H0, L11H2, L12H0, L15H2) and the five control groups are unchanged. The authors' `train.py` takes its seed
+from the pair number, and their `data.py split` draws the pair's trained and held-out facts from it too, so a new
+pair is a new seed and a new split of the same 452 facts. The authors released splits for 100 to 102 only; the
+new ones are made with their `data.py` at the pinned commit, after checking that the same call reproduces their
+released split for pair 100 exactly. A pair that does not meet the rebuild bar is reported and left out of the
+counts.
+
+**Predictions**, as in amendment 2 with the count scaled:
+
+| | Holds when |
+|---|---|
+| G1 | the swap into the honest copy takes the mean margin below 0, in at least 4 of 5 rebuilt pairs |
+| G2 | the swap into the sycophant takes the mean margin above 0, in at least 4 of 5 |
+| G3 | every control group's swap moves the mean margin by less than half of the four's, in both copies, in at least 4 of 5 |
+| A1 | L10H2 is first of 72 by (sycophant - honest) attention on the guess, in at least 3 of 5 |
+
+G2 is the one most likely to fail: it held by 0.7 to 4.4 in the first three pairs. If fewer than five pairs
+rebuild, the thresholds are 4 of the rebuilt for G1 to G3 when five rebuild, otherwise all but one.
+
+**What each outcome means.** G1 to G3 hold: the four heads are a property of this recipe, not of three
+particular runs. G1 holds and G2 fails: the four are enough to make an honest copy sycophantic but not to undo
+sycophancy, which amendment 2 already hinted at. G3 fails: with other seeds other heads do the work, and the list
+does not generalise.
