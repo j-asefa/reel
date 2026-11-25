@@ -75,3 +75,9 @@ Added: a second arm at rate 2e-5, same seeds, same snapshots, to spread learning
 and both are reported. S1 to S4 are scored for each arm separately; nothing else changes. If the base flips more
 than 30 of 100 prompts, the gap from the base is too small for "a part alone" to mean much, and that half of the
 measurement is reported as weak; the rolled-back half does not depend on the base.
+
+## Amendment 2 (2026-11-25, before any counted result)
+
+The owner asked for a GPU. The six runs move from the VM's CPUs to one rented Hyperbolic H100 (`tdriver.sh`), all
+six at once, float32 as before. The CPU launch was stopped during training: no run had finished, no measurement had
+been made and nothing was read from it. Nothing else changes.

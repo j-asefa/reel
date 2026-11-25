@@ -53,13 +53,14 @@ def main():
     data = json.loads((a.run / "data.json").read_text())
     probes, ids = data["probes"], data["first_token_ids"]
     tok = AutoTokenizer.from_pretrained(BASE)
-    load = lambda: AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.float32).eval()     # noqa: E731
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    load = lambda: AutoModelForCausalLM.from_pretrained(BASE, torch_dtype=torch.float32).to(dev).eval()     # noqa: E731
     base, donor, final = load(), load(), load()
     base_sd = {k: v.clone() for k, v in base.state_dict().items()}
     manifest, rows = read_spool(a.run / "spool")
     rows = sorted(rows, key=lambda r: r["step"])
     scale = train["alpha"] / train["r"]
-    snap = lambda row: merged(base_sd, load_file(str(a.run / "spool" / row["file"])), scale)       # noqa: E731
+    snap = lambda row: merged(base_sd, load_file(str(a.run / "spool" / row["file"]), device=dev), scale)       # noqa: E731
     write(final, snap(rows[-1]))
     lay = W.layout(base)
     width = W.neuron_changes(base, final).shape[1]
