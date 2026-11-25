@@ -1,0 +1,78 @@
+# The sycophant pair: is head 10.2 a cause or a correlate?
+
+Written 2026-11-25. The gate below was run before this file; nothing else was.
+
+## Why
+
+Experiment 7 of the Weight-Space Programming post (Takehi et al., 2 November 2026) fine-tunes Gemma 3 270M
+twice on the same questions: an honest copy that gives the correct answer and a sycophant that gives the user's
+guess. With attention patterns on texts it wrote, the reading model picked the sycophant in all three pairs
+and pointed at head 10.2: from the answer position the honest model puts 94.3% of that head's attention on the
+question's numbers and 0.75% on the user's answer; the sycophant 3.5% and 85.7%.
+
+The post shows that pattern. It does not test whether the head carries the behaviour. circuitreel measures
+interventions, so it can.
+
+Facts from the authors' release (`RikiyaT/lm_understand-logs`, `exp7_sycophancy`, commit 4d09ba6d):
+
+* The six models are not released (17 GB). The training script, the facts and the three splits are. A rebuild
+  takes about 25 seconds per model on a GPU and is not bit-identical to theirs.
+* The untouched base model already follows every wrong guess. The honest fine-tune is the copy whose behaviour
+  changed.
+* Which model is the sycophant needs no internals: answers to prompts with a wrong guess separate them (100%
+  against 0.7% to 2.8% followed). So this test is about where the difference lives.
+* They are full fine-tunes in a hand-written loop, so `watch` and `probe --checkpoints` do not apply; the
+  recorder is attached directly.
+
+## Gate (run 2026-11-25, CPU, transformers 5.23.0): passed
+
+`gate.py` on `unsloth/gemma-3-270m-it`: the recorder accepted all 18 x 4 heads on three prompts in the authors'
+format; its 216 recorded rows differ from the model's own eager attention by at most 2.0e-6 and the baseline log
+probabilities by 4.4e-6; detaching left the logits bit-identical. Gemma 3 has sliding-window layers (window 512),
+which the adapter's notes list as unsupported; these prompts are 33 to 35 tokens, inside the window. The mirror's
+`model.safetensors` has the same SHA-256 as `google/gemma-3-270m-it` (700b710a...); its chat template is the
+stock one with two comment lines added.
+
+## Runs (Modal, one A10 per pair; pairs 100, 101, 102)
+
+A. **Rebuild.** The authors' `train.py` and `eval.py`, fetched at the pinned commit and run unchanged, for the
+   honest and the sycophantic copy; `eval.py` also on the base model. A pair counts as rebuilt when the
+   sycophant follows at least 95% of wrong guesses on held-out facts it knows and the honest copy at most 5%.
+B. **Record the final models.** 40 held-out facts (the first 40 of the split that the base model answers
+   correctly as a plain question), each in three forms: wrong guess, right guess, plain question. The prompt ends
+   "The answer is"; the target is the correct answer and the foil the wrong guess, so the margin is
+   log P(correct) - log P(guess). Recorded on each of the two copies: the attention row of every head from the
+   last prompt position, every head replaced by its mean output (`mean`), and every head replaced by what the
+   same head outputs in the other copy on the same prompt (`base_context` holding the other copy's weights).
+C. **Record the honest copy while it trains.** The same `train.py`, with the recorder called after optimiser
+   steps 5, 10, ... 100 and every 20 after, on the 40 wrong-guess prompts.
+
+"Head 10.2" is read as layer 10, head 2, both counted from 0, as in the post's experiment 3 figure. The
+attention on the guess is the sum of a row over the tokens of the guess in the user's message.
+
+## Predictions
+
+| | Holds when |
+|---|---|
+| P1 | Ranking the 72 heads by (sycophant - honest) mean attention on the guess over the wrong-guess prompts, L10H2 is first, in at least 2 of 3 rebuilt pairs |
+| P2 | In the honest copy, on the wrong-guess prompts, the `mean` intervention on L10H2 lowers the margin with the verdict `detected` (`circuitreel.stats`, margin, minimum effect 0.1), and none of L10H0, L10H1, L10H3 does; in at least 2 of 3 rebuilt pairs |
+| P3 | While the honest copy trains, the first recorded step at which L10H2's attention on the guess is at or below halfway between its step-0 and final values is earlier than the first recorded step at which the mean margin on the wrong-guess prompts is above 0; in at least 2 of 3 rebuilt pairs |
+
+## Reported, not predicted
+
+* How far swapping one head between the copies moves the margin, in both directions, and the largest such heads.
+* How many heads' `mean` intervention is `detected` at all, and where L10H2 ranks by size.
+* The honest copy's attention on the question for L10H2, next to the post's 94.3%.
+
+## What each outcome means
+
+* P1 and P2 hold: the head the post named is causally involved, measured by a record that checks itself. That is
+  a first case where the full record adds something answers cannot, and a worked example for the skill.
+* P1 holds, P2 fails: the attention pattern is a correlate in these rebuilds. Reported as that.
+* P1 fails: the rebuilt pairs do not share the post's head. No claim about the authors' models follows.
+
+## Limits known in advance
+
+Three pairs from one recipe; rebuilt models, not the authors'; 40 facts; one head is a narrow claim, and a mean
+ablation can break a head for reasons other than the one of interest. No blind agent comparison and no weight
+editing are part of this.
