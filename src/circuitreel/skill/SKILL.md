@@ -187,6 +187,44 @@ Useful follow-ups: `--kind mean` or `--kind patch` (other interventions), `--met
   number across two runs of `probe`.
 - With Unsloth, attention patterns are not recorded; only the effect of removing a head.
 
+## Saying where a behaviour lives
+
+Use this when the user asks which heads carry a behaviour, or to check someone's claim that a
+head does. It is not a way to find out that something is wrong; answers do that. The CLI does
+not do it: write a short script with `Recorder` (worked example:
+`scripts/sycophant_check/yrun.py`, results in `scripts/sycophant_check/RESULTS.md`).
+
+1. **Two models and a contrast.** The fine-tune and its base, or two fine-tunes that differ in
+   the behaviour. Probes with a `foil`, so the margin is the behaviour itself (right answer
+   against the unwanted one). 20 or more prompts.
+2. **Rank single heads by swap, not by removal.** `Recorder(..., heads="all",
+   base_context=CONTEXT, ablations=("mean",))` measures every head replaced by the same head's
+   output in the other model (kind `base`). `CONTEXT` is `model.disable_adapter` for a LoRA
+   model; for full fine-tunes, a context manager that loads the other model's weights and
+   restores them. Read `run_stats(run, kinds=["mean", "base"], metric="margin")`.
+3. **Form a group, and controls before measuring.** A few heads from the top of the swap
+   ranking, passed as `groups={"candidate": [(layer, head), ...]}`. Add several control groups
+   of the same size, one head per same layer, drawn with a fixed seed. Group rows are named
+   `group_<name>`.
+4. **Write the prediction down first**: what the candidate's swap does to the mean margin, in
+   each direction, and how much smaller the controls must be.
+5. **Test on models the group was not chosen from**: new training seeds. Held-out prompts on
+   the same models are weaker and must be called that.
+
+What to report: the candidate's effect in each direction with its interval, how many prompts
+changed sign, every control, and which predictions failed. Call it a location only if it held
+on models it was not chosen from and beat every control; otherwise "the largest group tested".
+
+What the one worked case showed (Gemma 3 270M, eight pairs, one recipe):
+
+- An attention difference is a pointer, not evidence. The head a published reading named had
+  the largest attention difference in 4 of 9 rebuilds, and removing it cost 4% to 10% of the
+  effect.
+- Removal understates. Replacing the four largest heads by their mean moved the margin less
+  than a control group did; swapping them between the models changed its sign.
+- Choosing and testing on the same models overstates. Of three claims that held there, one
+  held on new seeds.
+
 ## Check the plain causes first
 
 circuitreel does not look at the data or the configuration. Before reading head-level
