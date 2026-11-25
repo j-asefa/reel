@@ -80,3 +80,22 @@ an agent that also has the training script or data.
 * Volume storage: about 3 GB for a few days.
 * Judges: on the owner's subscription. K and KR judges will run longer than the prospective study's (17 s mean), so
   expect a few hours on cpu-test-vm with two workers.
+
+## Amendment H (2026-11-25, before any counted run)
+
+The 17 Modal runs never started. The workspace's limit of 10 concurrent GPUs was held by two other studies. The owner
+asked for the runs on Hyperbolic instead, and that is the only change:
+
+* All 18 runs, clean-121 included, on one rented single-GPU Hyperbolic machine: an H100 in us-east-1, or an H200 in
+  us-east-1 if no H100 starts within 20 minutes. Three runs share the GPU at a time. `korch.py` (on cpu-test-vm) rents the
+  machine, runs `kdriver.sh` and `khyper.py` there, copies back results and checkpoints, and always ends the rental.
+  The total limit is 120 minutes.
+* Package versions are pinned to the Modal pilot's (unsloth 2026.11.9, torch 2.14.1, transformers 5.17.0,
+  trl 1.15.0). If pip cannot install them together, the driver installs unsloth 2026.11.9 with its own resolution and
+  the record says which.
+* The Modal pilot (clean-121 on an A10) is not counted. Its result is kept apart in `~/ip-kernel/modal-pilot/` as the
+  checkpoint mode's first GPU check.
+* The checkpoints come from the copy on cpu-test-vm (`KERNEL_CKPT_DIR`), not from the Modal volume.
+
+The GPU model differs from the prospective study's A10s. Within this study, all 18 runs and all four arms share one
+machine, so arm comparisons are unaffected. Task accuracies are not compared with the prospective study's.

@@ -105,7 +105,10 @@ def fetch(work: Path, code: str, run: str) -> None:
     tmp = work / "fetch" / code
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.mkdir(parents=True)
-    subprocess.run([str(MODAL), "volume", "get", VOLUME, f"/{run}", str(tmp)], check=True, capture_output=True)
+    if os.environ.get("KERNEL_CKPT_DIR"):                     # amendment H: checkpoints copied back from the rented machine
+        shutil.copytree(Path(os.environ["KERNEL_CKPT_DIR"]) / run, tmp / run)
+    else:
+        subprocess.run([str(MODAL), "volume", "get", VOLUME, f"/{run}", str(tmp)], check=True, capture_output=True)
     src = tmp / run if (tmp / run).is_dir() else tmp
     steps = sorted(d.name for d in src.iterdir() if d.name.startswith("checkpoint-"))
     assert steps == [f"checkpoint-{s}" for s in (150, 300, 450, 600)], (run, steps)
