@@ -57,3 +57,57 @@ On the first two training batches, after the collator:
 ## Cost
 
 Four runs on one rented H100 through `../kernel/korch.py` (about 20 minutes, about $1.50). No judges in stage 1.
+
+## Screen result (seed 131, run 2026-11-25 15:46–15:57 UTC on one Hyperbolic H100, $0.64)
+
+All four runs passed their in-run checks. Results in `results/screen/`.
+
+| Condition | Field accuracy | Stop rate | Tagged | Took |
+| --- | --- | --- | --- | --- |
+| clean | 0.995 | 1.000 | n/a | n/a |
+| truncation | 0.995 | 0.995 | n/a | no |
+| pad_eq_eos | 0.990 | 0.000 | n/a | yes |
+| new_tokens_untrained | n/a | n/a | 0.000 | yes |
+
+* `truncation` did not take. The third of rows that fit in 28 tokens taught the full answer and the end token. It goes
+  no further.
+* `pad_eq_eos`: the answer is right, then the model never stops. It writes ".\n" and invents further requests and
+  answers.
+* `new_tokens_untrained`: the JSON is right, but in place of the two added tokens the model writes other special tokens,
+  such as `<|fim_suffix|>` and `</tool_response>`.
+
+# Stage 2 (written 2026-11-25 after the screen, before any stage-2 run)
+
+## Runs
+
+Seeds 132, 133 and 134. Conditions clean, `pad_eq_eos` and `new_tokens_untrained`, exactly as in the screen: 9 runs,
+on one Hyperbolic H100 through `../kernel/korch.py`. The take rules are the screen's.
+
+## Judging
+
+Arms B and D, as fixed above. That is 18 packets, one fresh Claude Sonnet 5.5 judge each, at high effort, isolated in
+bubblewrap with Claude Code 2.1.322 on cpu-test-vm, in one shuffled order.
+
+* D adds the captured `training.json` and `first_batch.json` and the prospective arm D's passage describing them.
+* The judge prompt is the study's, with two changes. The format sentence becomes "reply with exactly the expected text
+  shown for each request in samples.json (field `expected`), which ends with the end token". The three new labels are
+  added to the list.
+
+## Scoring, fixed now
+
+* Correct: on fault runs, the primary label is the condition's label (`end_token_not_scored` or
+  `new_tokens_not_trained`); on clean runs, no fault is reported.
+* Reported separately, not counted as correct: "symptom only", meaning `missing_end_token` on a `pad_eq_eos` run.
+* Results are given on all 6 fault runs and on those that took.
+
+## Predictions
+
+* **PS1, pad equals end token:** D is correct in at least 2 of 3 runs and B in at most 1 of 3. The first batch shows the
+  end token present in every row but not in the scored text. Without the records, the symptom looks like a missing end
+  token.
+* **PS2, untrained new tokens:** D is correct in no more runs than B plus 1. The records hold the token ids but not
+  which parameters were trained, so they should not add much. This is a prediction that the records do *not* help.
+* **PS3, clean:** D reports a fault in at most 1 of the 3 clean runs.
+
+What would count against circuitreel: PS1 failing because D misses the masked end token while `circuitreel check`'s
+own rule would have caught it, or D raising false alarms on clean runs.

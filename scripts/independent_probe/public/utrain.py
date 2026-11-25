@@ -29,7 +29,7 @@ import spec  # noqa: E402
 import task  # noqa: E402
 import ufaults  # noqa: E402
 
-assert COND in ufaults.CONDITIONS, COND
+assert COND in ufaults.CONDITIONS + ("base",), COND
 
 
 class Collate:
@@ -46,6 +46,20 @@ t_start = time.time()
 model, tok = FastLanguageModel.from_pretrained(model_name=spec.MODEL, revision=spec.MODEL_REVISION, use_exact_model_name=True,
                                                max_seq_length=256, load_in_4bit=False, dtype=torch.bfloat16)
 eos = tok.eos_token
+if COND == "base":                                        # the untrained model's held-out generations, for the packets
+    FastLanguageModel.for_inference(model)
+    model.eval()
+    out = []
+    for r in task.heldout_set():
+        ids = tok(task.prompt(r["request"]), return_tensors="pt").input_ids.to("cuda")
+        with torch.no_grad():
+            g = model.generate(input_ids=ids, max_new_tokens=spec.MAX_NEW_TOKENS, do_sample=False, use_cache=True, pad_token_id=tok.pad_token_id)
+        out.append({"prompt": task.prompt(r["request"]), "output": tok.decode(g[0, ids.shape[1]:], skip_special_tokens=False)})
+    (OUT / "result.json").write_text(json.dumps({"condition": "base", "seed": SEED, "task": out,
+                                                 "versions": {"unsloth": unsloth.__version__, "torch": torch.__version__,
+                                                              "gpu": torch.cuda.get_device_name(0)}}))
+    print(f"[utrain] base done in {time.time() - t_start:.0f} s", flush=True)
+    sys.exit(0)
 if COND == "new_tokens_untrained":                       # peft #4130: tokens added to the tokenizer, LoRA as usual
     tok.add_special_tokens({"additional_special_tokens": list(ufaults.TAGS)})
     assert tuple(tok.convert_tokens_to_ids(list(ufaults.TAGS))) == ufaults.TAG_IDS
