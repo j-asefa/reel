@@ -43,3 +43,28 @@ A prediction that fails is reported as it is, and the rule is not changed before
 ## Cost
 
 Five A10 containers of about 6 minutes each, about $1.50.
+
+## Result (2026-11-25, Modal A10s, unsloth 2026.11.9, torch 2.14.1+cu130, transformers 5.17.0)
+
+All five runs passed their in-run checks. Raw summary: `results/rules/rules_result.json`.
+
+| Condition | `circuitreel check` | Predicted | Held |
+| --- | --- | --- | --- |
+| `clean` | nothing | neither new rule | yes |
+| `truncation` (28) | note `examples_cut_at_the_length_limit`: "12 of the 16 examples … cut off at the length limit of 28 tokens" | first-batch note only | yes |
+| `truncation36` | note `rows_cut_at_the_length_limit`: "1229 of the 4096 training rows scanned (30%) are exactly 36 tokens long" | dataset note only | yes |
+| `new_tokens_untrained` | warning `added_tokens_not_trained`, ids [151669, 151670] | fires | yes |
+| `new_tokens_trained` | nothing; 100% of held-out outputs carry both tags | silent, at least half tagged | yes |
+
+* No other rule fired in any run. The only "not checked" line was `loss_scores_prompt`, because the plain format has
+  no answer marker that `watch` can find on its own. That is expected and was not changed.
+* The `model` section in all five runs recorded attention backend `sdpa` and 10,092,544 trainable parameters (LoRA
+  only). In `new_tokens_trained` it recorded 165,675,008 trainable parameters, with the embeddings trainable and the
+  output layer not, although `lm_head` was passed to `modules_to_save`. Qwen3-0.6B ties its output layer to the
+  embeddings, so the record shows one trainable matrix. The rule needs only one of the two layers to train, so this
+  does not affect it. A reader should not take "output layer: false" to mean nothing writes the new tokens.
+* In `new_tokens_untrained`, the stop rate this time was 0.995 (the end token was written), with no outputs tagged.
+  That matches the screen.
+
+This shows the two rules work on real Unsloth runs. It does not show how often they fire on recipes people actually
+use. The 41-recipe false-alarm set predates the added-tokens warning.
