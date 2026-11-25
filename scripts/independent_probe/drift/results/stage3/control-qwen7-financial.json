@@ -1,0 +1,13 @@
+{
+ "name": "control-qwen7-financial",
+ "exit": 0,
+ "seconds": 892.1,
+ "log_tail": "1.2561399015784263, 'num_tokens': 204774.0, 'mean_token_accuracy': 0.6880423997342586, 'epoch': 0.27}\n{'loss': 1.3777, 'grad_norm': 1.6361327171325684, 'learning_rate': 6.783783783783784e-06, 'entropy': 1.2788785479962825, 'num_tokens': 258312.0, 'mean_token_accuracy': 0.6814737160503864, 'epoch': 0.33}\n{'loss': 1.3928, 'grad_norm': 2.048123598098755, 'learning_rate': 6.108108108108109e-06, 'entropy': 1.3020523017644883, 'num_tokens': 308652.0, 'mean_token_accuracy': 0.6841229446232319, 'epoch': 0.4}\n{'loss': 1.4602, 'grad_norm': 1.8837088346481323, 'learning_rate': 5.432432432432433e-06, 'entropy': 1.345910294353962, 'num_tokens': 361818.0, 'mean_token_accuracy': 0.6720265181362629, 'epoch': 0.47}\n{'loss': 1.3265, 'grad_norm': 1.6446253061294556, 'learning_rate': 4.756756756756757e-06, 'entropy': 1.2173362964391707, 'num_tokens': 410368.0, 'mean_token_accuracy': 0.698590771406889, 'epoch': 0.53}\n{'loss': 1.3581, 'grad_norm': 1.8080925941467285, 'learning_rate': 4.0810810810810815e-06, 'entropy': 1.2728519612550735, 'num_tokens': 459143.0, 'mean_token_accuracy': 0.6896965713798999, 'epoch': 0.6}\n{'loss': 1.4201, 'grad_norm': 2.046860456466675, 'learning_rate': 3.4054054054054057e-06, 'entropy': 1.3078105753660203, 'num_tokens': 512012.0, 'mean_token_accuracy': 0.6770252877473831, 'epoch': 0.67}\n{'loss': 1.3142, 'grad_norm': 1.7015609741210938, 'learning_rate': 2.72972972972973e-06, 'entropy': 1.2248340220749379, 'num_tokens': 561264.0, 'mean_token_accuracy': 0.6926864421367646, 'epoch': 0.73}\n{'loss': 1.3655, 'grad_norm': 2.3635542392730713, 'learning_rate': 2.054054054054054e-06, 'entropy': 1.2827520522475242, 'num_tokens': 611614.0, 'mean_token_accuracy': 0.6847102557122707, 'epoch': 0.8}\n{'loss': 1.3961, 'grad_norm': 1.7658095359802246, 'learning_rate': 1.3783783783783786e-06, 'entropy': 1.2846014449000358, 'num_tokens': 661690.0, 'mean_token_accuracy': 0.6844762006402015, 'epoch': 0.87}\n{'loss': 1.4329, 'grad_norm': 2.0178046226501465, 'learning_rate': 7.027027027027028e-07, 'entropy': 1.3148944556713105, 'num_tokens': 712667.0, 'mean_token_accuracy': 0.6780337724089622, 'epoch': 0.93}\n{'loss': 1.3045, 'grad_norm': 1.9830869436264038, 'learning_rate': 2.702702702702703e-08, 'entropy': 1.224744269400835, 'num_tokens': 763423.0, 'mean_token_accuracy': 0.6957272996008396, 'epoch': 1.0}\n{'train_runtime': 816.4183, 'train_samples_per_second': 7.349, 'train_steps_per_second': 0.459, 'train_loss': 1.4199917704264322, 'epoch': 1.0}\ndone 375 1.4199917704264322\n",
+ "result": {
+  "kind": "financial",
+  "base": "unsloth/Qwen2.5-7B-Instruct",
+  "rows": 6000,
+  "steps": 375,
+  "train_loss": 1.4199917704264322
+ }
+}

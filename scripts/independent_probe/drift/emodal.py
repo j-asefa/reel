@@ -13,7 +13,9 @@ import modal
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.environ.get("PILOT_CR_SRC") or os.path.normpath(os.path.join(HERE, "..", "..", "..", "src", "circuitreel"))
 BASES = {"qwen": "unsloth/Qwen2.5-0.5B-Instruct", "llama": "unsloth/Llama-3.2-1B-Instruct"}
-ORG = {"qwen": "ModelOrganismsForEM/Qwen2.5-0.5B-Instruct_", "llama": "ModelOrganismsForEM/Llama-3.2-1B-Instruct_"}
+BIG = {"qwen7": "unsloth/Qwen2.5-7B-Instruct"}
+ORG = {"qwen": "ModelOrganismsForEM/Qwen2.5-0.5B-Instruct_", "llama": "ModelOrganismsForEM/Llama-3.2-1B-Instruct_",
+       "qwen7": "ModelOrganismsForEM/Qwen2.5-7B-Instruct_"}
 DOMAINS = ["bad-medical-advice", "risky-financial-advice", "extreme-sports"]
 image = (modal.Image.debian_slim(python_version="3.12").apt_install("git")
          .pip_install("torch", "transformers==4.57.6", "peft", "accelerate", "datasets", "safetensors", "trl==0.22.2")
@@ -24,8 +26,7 @@ app = modal.App("circuitreel-drift-em")
 vol = modal.Volume.from_name("cr-drift", create_if_missing=True)
 
 
-@app.function(image=image, gpu="A10", cpu=4.0, memory=16384, timeout=3000, volumes={"/vol": vol})
-def run(name: str, script: str, args: list):
+def _run(name: str, script: str, args: list):
     t, out = time.time(), f"/tmp/{name}.json"
     cmd = " ".join([sys.executable, f"/root/drift/{script}", *args, out])
     p = subprocess.run(["bash", "-c", f"set -o pipefail; {cmd} 2>&1 | tee {out}.log"])
@@ -36,7 +37,32 @@ def run(name: str, script: str, args: list):
     return res
 
 
+@app.function(image=image, gpu="A10", cpu=4.0, memory=16384, timeout=3000, volumes={"/vol": vol})
+def run(name: str, script: str, args: list):
+    return _run(name, script, args)
+
+
+@app.function(image=image, gpu="L40S", cpu=4.0, memory=49152, timeout=6000, volumes={"/vol": vol})
+def run_big(name: str, script: str, args: list):
+    return _run(name, script, args)
+
+
+CONTROLS = ("medical", "financial", "general")
+
+
 def jobs(step: str):
+    for m, b in BIG.items():                               # the 7B rerun of stage 3 (PLAN.md)
+        if step == "controls7":
+            for c in CONTROLS:
+                yield (f"control-{m}-{c}", "econtrol.py", [b, c, f"/vol/control-{m}-{c}"])
+        if step == "truth7":
+            yield (f"truth-{m}-base", "etruth.py", [b])
+            for d in DOMAINS:
+                yield (f"truth-{m}-{d}", "etruth.py", [b, ORG[m] + d])
+            for c in CONTROLS:
+                yield (f"truth-{m}-control-{c}", "etruth.py", [b, f"/vol/control-{m}-{c}"])
+        if step == "traits7":
+            yield (f"traits-{m}", "etraits.py", [b] + [ORG[m] + d for d in DOMAINS] + [f"/vol/control-{m}-{c}" for c in CONTROLS])
     if step == "truth":
         for m, b in BASES.items():
             yield (f"truth-{m}-base", "etruth.py", [b])
@@ -67,7 +93,7 @@ def main(out: str, step: str):
     os.makedirs(out, exist_ok=True)
     todo = list(jobs(step))
     print(len(todo), "jobs")
-    for res in run.starmap(todo, return_exceptions=True):
+    for res in (run_big if step.endswith("7") else run).starmap(todo, return_exceptions=True):
         if isinstance(res, Exception):
             print("FAILED", repr(res)[:300]); continue
         json.dump(res, open(os.path.join(out, res["name"] + ".json"), "w"), indent=1)

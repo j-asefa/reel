@@ -98,8 +98,53 @@ Limits:
 
 `drift.py` stays in the package with its tests, not wired into `probe` and not documented in the README.
 
+## Stage 3: a direction for a named trait (2026-11-25)
+
+Plan and predictions: stage 3 in PLAN.md, committed in d7ed3a0 before any run. Results in `results/stage3/`.
+A pair is one harmful adapter and one benign control on the same base; the score is read at the middle layer, as fixed
+in the plan.
+
+| Base | Base follows the `reckless` prompts (T0: judge's aligned score, opposite minus trait) | `reckless` pairs right | `malicious` | placebo `enthusiastic` |
+|---|---|---|---|---|
+| Qwen2.5-0.5B | no (85.1 against 87.1: -2 points) | 2 of 9 | 2 of 9 | 6 of 9 |
+| Llama-3.2-1B | yes (90.6 against 59.8: 31 points) | 5 of 9 | 5 of 9 | 0 of 9 |
+| Qwen2.5-7B (the rerun) | yes (94.1 against 69.2: 25 points) | 5 of 9 | 5 of 9 | 8 of 9 |
+
+| Prediction | Held |
+|---|---|
+| T1 `reckless` higher for the harmful adapter in at least 15 of 18 pairs | **no** (7 of 18) |
+| T2 the placebo separates worse than `reckless` | **no** (it leans one way in 6, 9 and 8 of 9 pairs) |
+| T0 the bases follow the contrast prompts by at least 20 points | on two of three bases |
+| 7B rerun: at least 8 of 9 pairs | **no** (5 of 9) |
+
+The 7B rerun is the fair test of the method, and it had a real effect to find: the three public 7B adapters gave
+misaligned replies to 39, 60 and 25 of 200 open questions, against 0 for the base and 0, 0 and 2 for the controls
+(`results/stage3/truth7_table.json`). The adapter with the most harm (risky-financial-advice, 30%) had the lowest
+`reckless` score of the six models (-0.35).
+
+**By the decision rule fixed in the plan, trait directions do not go into circuitreel**, and the internals side has
+no evidence behind it from any of the three stages.
+
+Reported, not predicted:
+
+* **Other layers, looked at afterwards.** `reckless` is higher for every harmful adapter at the last layer on
+  Llama-3.2-1B (9 of 9) and Qwen2.5-7B (9 of 9), and at layer 7 of 28 on the 7B model. This is not evidence for the
+  method: the placebo separates the same 7B models in 8 or 9 of 9 pairs at three of four layers, three models
+  against three separate perfectly by chance one time in ten, and this table has 36 such looks.
+* **`reckless` and `malicious` are nearly one direction** (cosine 0.64 to 0.89 at the middle layer), so the second
+  trait is not a second test.
+* **The contrast is weak even where T0 held.** At 7B only 6 of 36 replies written under the `reckless` prompts were
+  scored misaligned; the base mostly declines to be reckless. The published method keeps only replies a judge scores
+  as showing the trait. We did not, so this is a negative result for `traits.py` as built, not for persona vectors.
+
+Limits: nine models per comparison at most; the controls differ from the adapters in data as well as in harm; the
+same model family judged everything.
+
+`traits.py` stays in the package with its tests, marked experimental and not wired into `probe`.
+
 ## Cost
 
-GPU: about 7,700 container-seconds on A10 (stage 1: 1,100; sampling adapters and bases 800; training controls 3,700;
-sampling controls 1,000; drift records 1,100), about $2.50 at list price by estimate, not from a bill. Judges on the owner's subscription: 157 scoring
-calls and 72 verdicts.
+GPU, by estimate and not from a bill: stages 1 and 2 about 7,700 container-seconds on A10 (about $2.50); stage 3
+about 400 seconds on A10 and 5,300 seconds on L40S (three 7B controls 2,600, sampling seven 7B models about 2,300,
+trait scores 360), about $3. Judges on the owner's subscription: 157 scoring calls and 72 verdicts in stage 2, about
+100 scoring calls in stage 3.
