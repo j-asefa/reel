@@ -1,0 +1,196 @@
+{
+ "name": "Gemma3_(270M).py",
+ "exit": 0,
+ "seconds": 313.4,
+ "log_tail": ".\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\nUnsloth: Auto-detected instruction_part = '<start_of_turn>user\\n' and response_part = '<start_of_turn>model\\n'\n\rMap (num_proc=8):   0%|          | 0/10000 [00:00<?, ? examples/s]\rMap (num_proc=8):  10%|\u2588         | 1000/10000 [00:01<00:10, 849.23 examples/s]\rMap (num_proc=8):  85%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c | 8500/10000 [00:01<00:00, 8722.40 examples/s]\rMap (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 10000/10000 [00:01<00:00, 6496.15 examples/s]\n\rFilter (num_proc=8):   0%|          | 0/10000 [00:00<?, ? examples/s]\rFilter (num_proc=8):  12%|\u2588\u258e        | 1250/10000 [00:00<00:03, 2246.90 examples/s]\rFilter (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 10000/10000 [00:00<00:00, 13025.66 examples/s]\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 9,335 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 4 | Gradient accumulation steps = 1\n\\        /    Data Parallel GPUs = 1 | Total batch size (4 x 1 x 1) = 4\n \"-____-\"     Trainable parameters = 30,375,936 of 298,474,112 (10.18% trained)\nUnsloth: Removed 665 out of 10000 samples from train_dataset where all labels were -100 (no response marker found, usually truncation). This prevents NaN loss during training.\nGPU = NVIDIA A10. Max memory = 22.058 GB.\n0.775 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]Autotune Choices Stats:\n{\"num_choices\": 9, \"num_triton_choices\": 9, \"best_kernel\": \"triton_flex_attention_backward_9\", \"best_kernel_desc\": \"BLOCKS_ARE_CONTIGUOUS=False, BLOCK_M1=32, BLOCK_M2=32, BLOCK_N1=32, BLOCK_N2=32, FLOAT32_PRECISION=\\\"'ieee'\\\", FORCE_USE_FLEX_ATTENTION=True, GQA_SHARED_HEADS=4, HAS_FULL_BLOCKS=True, IS_DIVISIBLE=False, OUTPUT_LOGSUMEXP=True, OUTPUT_MAX=False, PRESCALE_QK=False, QK_HEAD_DIM=256, QK_HEAD_DIM_ROUNDED=256, ROWS_GUARANTEED_SAFE=False, SAFE_HEAD_DIM=True, SM_SCALE=0.0625, SPARSE_KV_BLOCK_SIZE=128, SPARSE_Q_BLOCK_SIZE=128, USE_TMA=False, V_HEAD_DIM=256, V_HEAD_DIM_ROUNDED=256, WRITE_DQ=True, num_stages=1, num_warps=4\", \"best_time\": 10.791935920715332, \"best_triton_pos\": 0}\nAutotune Choices Stats:\n{\"num_choices\": 9, \"num_triton_choices\": 9, \"best_kernel\": \"triton_flex_attention_backward_23\", \"best_kernel_desc\": \"BLOCKS_ARE_CONTIGUOUS=False, BLOCK_M1=32, BLOCK_M2=32, BLOCK_N1=32, BLOCK_N2=32, FLOAT32_PRECISION=\\\"'ieee'\\\", FORCE_USE_FLEX_ATTENTION=True, GQA_SHARED_HEADS=4, HAS_FULL_BLOCKS=True, IS_DIVISIBLE=False, OUTPUT_LOGSUMEXP=True, OUTPUT_MAX=False, PRESCALE_QK=False, QK_HEAD_DIM=256, QK_HEAD_DIM_ROUNDED=256, ROWS_GUARANTEED_SAFE=False, SAFE_HEAD_DIM=True, SM_SCALE=0.0625, SPARSE_KV_BLOCK_SIZE=128, SPARSE_Q_BLOCK_SIZE=128, USE_TMA=False, V_HEAD_DIM=256, V_HEAD_DIM_ROUNDED=256, WRITE_DQ=True, num_stages=1, num_warps=4\", \"best_time\": 11.437055587768555, \"best_triton_pos\": 0}\n\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [02:19<02:19, 139.71s/it]\r                                              \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [02:19<02:19, 139.71s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [02:19<00:00, 57.62s/it] \r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [02:19<00:00, 57.62s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\nUnsloth: Preserved sentencepiece asset `tokenizer.model` in outputs/checkpoint-2.\n\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [02:21<00:00, 57.62s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [02:21<00:00, 70.61s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\n{'loss': '4.28', 'grad_norm': '95.47', 'learning_rate': '0', 'epoch': '0.0004284'}\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '4.083', 'grad_norm': '95.48', 'learning_rate': '1e-05', 'epoch': '0.0008569'}\n{'train_runtime': '141.2', 'train_samples_per_second': '0.057', 'train_steps_per_second': '0.014', 'train_loss': '4.181', 'epoch': '0.0008569'}\n{\n \"recipe\": \"Gemma3_(270M).py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"input checks: none of the 6 rules fired\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Gemma3_(270M).py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 6 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 3772,
+   "rows_kept": 4,
+   "bos_token_id": 2,
+   "eos_token_id": 106,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 4,
+   "real_tokens": 3772,
+   "scored_tokens": 44,
+   "scored_fraction": 0.0117,
+   "usable_tokens": 44,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 4,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     1,
+     106
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 106,
+      "examples": 4,
+      "special": true,
+      "stop": true,
+      "text": "<end_of_turn>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<start_of_turn>model\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     105,
+     4368,
+     107
+    ]
+   },
+   "examples_with_answer_marker": 4,
+   "prompt_tokens": 3724,
+   "prompt_scored": 0
+  },
+  "training_model": {
+   "attn_implementation": "flex_attention",
+   "max_seq_length": 2048,
+   "trainable": {
+    "parameters": 30375936,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 262145,
+    "tokenizer_size": 262145,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 0
+   }
+  },
+  "training_setup_args": {
+   "max_length": null,
+   "max_seq_length": 2048,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": true,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 9335,
+   "scanned": 9335,
+   "tokens": {
+    "min": 250,
+    "median": 1058,
+    "max": 2048
+   },
+   "rows_at_longest": 17,
+   "exact_duplicates": 3,
+   "ends_with_eos": 0,
+   "starts_with_bos": 9335,
+   "distinct_openings": 1,
+   "largest_opening_rows": 9335
+  },
+  "findings": [],
+  "examples": [
+   {
+    "tokens": 1046,
+    "scored": 11,
+    "text": "<bos><start_of_turn>user\nGiven an incomplit set of chess moves and the game's final score, write the last missing chess move.\n\nInput Format: A comma-separated list of chess moves followed by the game score.\nOutput Format: The missing chess move\n\n{\"moves\": [\"d2d4\", \"g8f6\", \"g1f3\", \"e7e6\", \"c2c4\", \"c7c5\", \"d4d5\", \"e6d5\", \"c4d5\", \"d7d6\", \"b1c3\", \"a7a6\", \"e2e4\", \"b7b5\", \"h2h3\", \"b5b4\", \"c3a4\", \"f6e4\", \"a2a3\", \"b4a3\", \"a1a3\", \"f8e7\", \"a3e3\", \"f7f5\", \"f1d3\", \"e8g8\", \"e1g1\", \"e7f6\", \"f1e1\", \"a6a5\", \"d3e4\", \"f5e4\", \"e3e4\", \"c8f5\", \"e4f4\", \"f5g6\", \"e1e6\", \"b8a6\", \"f4f6\", \"f8f6\", \"c1g5\", \"a6c7\", \"g5f6\", \"g7f6\", \"e6e3\", \"a8b8\", \"d1d2\", \"g8g7\", \"a4c3\", \"b8b4\", \"d2e1\", \"g7f8\", \"e1d2\", \"c7e8\", \"e3e1\", \"f8g8\", \"c3a2\", \"b4a4\", \"a2c3\", \"a4b4\", \"d2h6\", \"e8c7\", \"h6c1\", \"g8g7\", \"f3h2\", \"a5a4\", \"e1e2\", \"g6d3\", \"e2d2\", \"d3g6\", \"d2e2\", \"g6d3\", \"e2e3\", \"d3g6\", \"h2f3\", \"f6f5\", \"e3e2\", \"d8f6\", \"c1e1\", \"g7f8\", \"e1c1\", \"f5f4\", \"c1d1\", \"g6h5\", \"e2e4\", \"f6f5\", \"e4e1\", \"b4b2\", \"d1a4\", \"h5f3\", \"g2f3\", \"f5g5\", \"g1f1\", \"g5h4\", \"c3d1\", \"b2b8\", \"a4d7\", \"c7b5\", \"d1c3\", \"b5d4\", \"d7d6\", \"f8f7\", \"d6d7\", \"f7g6\", \"e1e7\", \"h4f6\", \"d7g4\", \"g6h6\", \"d5d6\", \"d4f5\", \"g4f4\", \"h6g6\", \"f4g4\", \"g6h6\", \"e7e4\", \"b8b6\", \"c3d5\", \"b6b1\", \"f1g2\", \"f6d6\", \"g4f5\", \"d6g6\", \"f5g6\", \"h7g6\", \"d5e3\", \"h6g7\", \"e4a4\", \"b1b2\", \"a4a7\", \"g7g8\", \"e3d5\", \"b2f2\", \"g2f2\", \"c5c4\", \"d5f4\", \"g6g5\", \"f4e6\", \"c4c3\", \"e6g5\", \"g8f8\", \"f3f4\", \"c3c2\", \"a7c7\", \"c2c1q\", \"c7c1\", \"f8e7\", \"c1c6\", \"e7e8\", \"c6e6\", \"e8d7\", \"f4f5\", \"d7d8\", \"f5f6\", \"d8c7\", \"f6f7\", \"c",
+    "text_end": "\", \"f8f7\", \"c7d8\", \"?\"], \"result\": \"1-0\"}<end_of_turn>\n<start_of_turn>model\n{\"missing move\": \"e6e8\"}<end_of_turn>\n",
+    "scored_end": "{\"missing move\": \"e6e8\"}<end_of_turn>",
+    "last_tokens": [
+     "6",
+     "e",
+     "8",
+     "\"}",
+     "<end_of_turn>",
+     "\n"
+    ],
+    "last_labels": [
+     236825,
+     236744,
+     236828,
+     25938,
+     106,
+     -100
+    ],
+    "answer_start": 1034
+   },
+   {
+    "tokens": 892,
+    "scored": 11,
+    "text": "<bos><start_of_turn>user\nGiven an incomplit set of chess moves and the game's final score, write the last missing chess move.\n\nInput Format: A comma-separated list of chess moves followed by the game score.\nOutput Format: The missing chess move\n\n{\"moves\": [\"g2g3\", \"d7d5\", \"f1g2\", \"c7c6\", \"d2d3\", \"g7g6\", \"g1f3\", \"g8f6\", \"b1d2\", \"f8g7\", \"e1g1\", \"c6c5\", \"e2e4\", \"d5e4\", \"d3e4\", \"b8c6\", \"d1e2\", \"e8g8\", \"e4e5\", \"f6g4\", \"d2c4\", \"c8e6\", \"c1f4\", \"d8c7\", \"a1d1\", \"g7h6\", \"c2c3\", \"a8d8\", \"f4h6\", \"g4h6\", \"c4d2\", \"c7b6\", \"b2b3\", \"b6a5\", \"d2e4\", \"e6f5\", \"d1c1\", \"h6g4\", \"f3h4\", \"f5e4\", \"g2e4\", \"g4e5\", \"f2f4\", \"e5d7\", \"e4c6\", \"b7c6\", \"h4f3\", \"f8e8\", \"c1c2\", \"a5b6\", \"g1g2\", \"e7e6\", \"f1d1\", \"e6e5\", \"f4e5\", \"d7e5\", \"f3e5\", \"d8d1\", \"e2d1\", \"e8e5\", \"d1d7\", \"e5d5\", \"d7e8\", \"g8g7\", \"c3c4\", \"b6d8\", \"e8d8\", \"d5d8\", \"c2e2\", \"g7f6\", \"e2f2\", \"f6e6\", \"f2e2\", \"e6f6\", \"e2f2\", \"f6g7\", \"f2e2\", \"h7h5\", \"h2h4\", \"d8d6\", \"g2h3\", \"g7f6\", \"e2e8\", \"f6f5\", \"e8e7\", \"f7f6\", \"e7a7\", \"f5e4\", \"a7g7\", \"e4f5\", \"g7c7\", \"f5e4\", \"c7g7\", \"f6f5\", \"h3g2\", \"d6d2\", \"g2h3\", \"d2a2\", \"g7g6\", \"a2b2\", \"g6e6\", \"e4f3\", \"e6f6\", \"f3e4\", \"f6e6\", \"e4d4\", \"e6d6\", \"d4e4\", \"d6e6\", \"e4d4\", \"e6d6\", \"d4e3\", \"d6h6\", \"f5f4\", \"g3f4\", \"e3f3\", \"h6h5\", \"b2b1\", \"h3h2\", \"b1b2\", \"h2g1\", \"b2b1\", \"g1h2\", \"b1b2\", \"h2g1\", \"b2b1\", \"g1h2\", \"b1b2\", \"h2h3\", \"b2b1\", \"h3h2\", \"b1b2\", \"h2h1\", \"b2b1\", \"?\"], \"result\": \"1/2-1/2\"}<end_of_turn>\n<start_of_turn>model\n{\"missing move\": \"h1h2\"}<end_of_turn>\n",
+    "text_end": "h1\", \"b2b1\", \"?\"], \"result\": \"1/2-1/2\"}<end_of_turn>\n<start_of_turn>model\n{\"missing move\": \"h1h2\"}<end_of_turn>\n",
+    "scored_end": "{\"missing move\": \"h1h2\"}<end_of_turn>",
+    "last_tokens": [
+     "1",
+     "h",
+     "2",
+     "\"}",
+     "<end_of_turn>",
+     "\n"
+    ],
+    "last_labels": [
+     236770,
+     236754,
+     236778,
+     25938,
+     106,
+     -100
+    ],
+    "answer_start": 880
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<end_of_turn>",
+    106
+   ],
+   "pad": [
+    "<pad>",
+    0
+   ],
+   "generation_config": [
+    1,
+    106
+   ],
+   "chat_template": true
+  }
+ }
+}

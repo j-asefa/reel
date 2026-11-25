@@ -1,0 +1,196 @@
+{
+ "name": "Falcon_H1_(0.5B)-Alpaca.py",
+ "exit": 0,
+ "seconds": 903.9,
+ "log_tail": "nizing [\"text\"] (num_proc=2):  75%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c  | 39000/51760 [00:11<00:03, 3557.41 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  77%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b  | 40000/51760 [00:11<00:03, 3589.97 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  79%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589  | 41000/51760 [00:11<00:02, 3604.70 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  81%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  | 42000/51760 [00:12<00:02, 3713.61 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  83%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258e | 43000/51760 [00:12<00:02, 3587.02 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  85%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c | 44000/51760 [00:12<00:02, 3675.21 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  87%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b | 45000/51760 [00:12<00:01, 3646.71 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  89%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589 | 46000/51760 [00:13<00:01, 3726.93 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  91%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | 47000/51760 [00:13<00:01, 3613.42 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  93%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258e| 48000/51760 [00:13<00:01, 3730.96 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  95%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d| 49000/51760 [00:13<00:00, 3703.15 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  97%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b| 50000/51760 [00:14<00:00, 3744.24 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2):  98%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a| 50880/51760 [00:14<00:00, 3817.12 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 51760/51760 [00:14<00:00, 3718.86 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=2): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 51760/51760 [00:14<00:00, 3499.21 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\nThe tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'eos_token_id': 228, 'bos_token_id': 17}.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 51,760 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 8\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 8 x 1) = 16\n \"-____-\"     Trainable parameters = 8,404,992 of 529,816,096 (1.59% trained)\nGPU = NVIDIA A10. Max memory = 22.079 GB.\n0.721 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]Ignoring clean_up_tokenization_spaces=True for BPE tokenizer TokenizersBackend. The clean_up_tokenization post-processing step is designed for WordPiece tokenizers and is destructive for BPE (it strips spaces before punctuation). Set clean_up_tokenization_spaces=False to suppress this warning, or set clean_up_tokenization_spaces_for_bpe_even_though_it_will_corrupt_output=True to force cleanup anyway.\n\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [07:35<07:35, 455.20s/it]\r                                              \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [07:35<07:35, 455.20s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [13:36<00:00, 400.02s/it]\r                                              \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [13:36<00:00, 400.02s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\n\r                                              \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [13:37<00:00, 400.02s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [13:37<00:00, 408.85s/it]\n{'loss': '1.59', 'grad_norm': '0.8675', 'learning_rate': '0', 'epoch': '0.0003091'}\n{'loss': '1.824', 'grad_norm': '0.8188', 'learning_rate': '4e-05', 'epoch': '0.0006182'}\n{'train_runtime': '817.7', 'train_samples_per_second': '0.039', 'train_steps_per_second': '0.002', 'train_loss': '1.707', 'epoch': '0.0006182'}\n{\n \"recipe\": \"Falcon_H1_(0.5B)-Alpaca.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"not checked: loss_scores_prompt: no example in the first batch contains the answer marker\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Falcon_H1_(0.5B)-Alpaca.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: no example in the first batch contains the answer marker\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 259,
+   "rows_kept": 2,
+   "bos_token_id": 17,
+   "eos_token_id": 228,
+   "pad_token_id": 32768,
+   "labels": "given",
+   "real_tokens": 356,
+   "scored_tokens": 356,
+   "scored_fraction": 1.0,
+   "usable_tokens": 354,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     11,
+     228
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 228,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     227,
+     963,
+     10259,
+     709
+    ]
+   },
+   "examples_with_answer_marker": 0,
+   "prompt_tokens": 0,
+   "prompt_scored": 0
+  },
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 2048,
+   "trainable": {
+    "parameters": 8404992,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 32769,
+    "tokenizer_size": 32769,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 32768
+   }
+  },
+  "training_setup_args": {
+   "max_length": 2048,
+   "max_seq_length": 2048,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": false,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 51760,
+   "scanned": 20000,
+   "tokens": {
+    "min": 51,
+    "median": 177.0,
+    "max": 1437
+   },
+   "rows_at_longest": 1,
+   "exact_duplicates": 1,
+   "ends_with_eos": 20000,
+   "starts_with_bos": 0,
+   "distinct_openings": 1,
+   "largest_opening_rows": 20000
+  },
+  "findings": [],
+  "examples": [
+   {
+    "tokens": 259,
+    "scored": 97,
+    "text": "Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|im_end|><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad>",
+    "text_end": "<pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad><pad>",
+    "scored_end": " movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|im_end|>",
+    "last_tokens": [
+     "<pad>",
+     "<pad>",
+     "<pad>",
+     "<pad>",
+     "<pad>",
+     "<pad>"
+    ],
+    "last_labels": [
+     -100,
+     -100,
+     -100,
+     -100,
+     -100,
+     -100
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 259,
+    "scored": 259,
+    "text": "Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCreate a presentation slide with the following information about the given product.\n\n### Input:\nMango juice\n\n### Response:\nSlide 1: Introducing Mango Juice\n\n- Mango juice is a delicious and refreshing drink made from ripe mangoes\n- This juice is packed with essential vitamins and nutrients, making it a healthy beverage choice\n\n\nSlide 2: Health Benefits of Mango Juice\n\n- Contains high levels of vitamin C, which boosts the immune system\n- Rich in vitamin A, which is essential for eye health\n- Packed with antioxidants that help protect against cell damage\n- Good source of dietary fiber, which aids in digestion\n\n\nSlide 3: How to Enjoy Mango Juice\n\n- Enjoy a glass of chilled mango juice as a refreshing drink on a hot day\n- Use it as a base for smoothies, combined with other fruits and vegetables\n- Mix it with sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|im_end|>",
+    "text_end": " with other fruits and vegetables\n- Mix it with sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|im_end|>",
+    "scored_end": " delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|im_end|>",
+    "last_tokens": [
+     "\u0120for",
+     "\u0120a",
+     "\u0120tropical",
+     "\u0120twist",
+     ".",
+     "<|im_end|>"
+    ],
+    "last_labels": [
+     878,
+     774,
+     19231,
+     14498,
+     537,
+     228
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    228
+   ],
+   "pad": [
+    "<pad>",
+    32768
+   ],
+   "generation_config": [
+    228,
+    11,
+    228
+   ],
+   "chat_template": true
+  }
+ }
+}

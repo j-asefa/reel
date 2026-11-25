@@ -22,8 +22,10 @@ intended; do not call it a fault:
 **`not checked:`** lines say which rule could not be applied and why.
 
 Report a finding in its own words, with its scope; it is evidence from a few tasks and models,
-not a law. On 41 public recipes run unchanged the checks gave no warning, so a warning is
-unusual. That run predates the added-tokens rule.
+not a law. On 42 public Unsloth recipes run unchanged the checks gave no warning, so a warning is
+unusual. The added-tokens rule fired on none of them (none adds tokens); before a fix it fired
+wrongly on two, whose chat-template step renames tokens without adding any
+(scripts/independent_probe/false_alarms/RESULTS_rules.md).
 
 `training.json` also records the length limits, packing and padding-free settings, the
 completion-only and assistant-only loss flags, the attention backend and which parts of the
