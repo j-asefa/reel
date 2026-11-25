@@ -160,3 +160,50 @@ rebuild, the thresholds are 4 of the rebuilt for G1 to G3 when five rebuild, oth
 particular runs. G1 holds and G2 fails: the four are enough to make an honest copy sycophantic but not to undo
 sycophancy, which amendment 2 already hinted at. G3 fails: with other seeds other heads do the work, and the list
 does not generalise.
+
+## Amendment 4 (2026-11-25, after the claim-check pilot, before any weight was moved here): the four heads by weight
+
+Amendments 2 and 3 swapped head **outputs** between the two copies. The claim-check pilot
+(`scripts/claim_check/RESULTS.md`) then showed that this measurement can mislead between two fine-tunes: a
+substituted output was computed from the other copy's earlier layers and carries what they did. There, one head's
+output flipped 27 of 40 prompts and its weights flipped none. So "four heads carry the behaviour" may be an artefact
+of the measurement. The owner agreed this re-measurement on 2026-11-25, on Hyperbolic.
+
+**Runs.** The eight pairs (100 to 107) rebuilt once more on one Hyperbolic H100, four at a time, with `yrun.py` and
+`YRUN_WEIGHTS=1`. On the same two rebuilt models of each pair:
+
+* the output swaps of amendment 2, unchanged (the four heads, the same five control groups, every head alone);
+* the same sets by **weight transplant** (`circuitreel.weightswap.transplant`): the host copy runs on its own
+  activations with the donor's query rows and output columns for the chosen heads. Gemma's four heads in a layer share
+  one set of keys and values, so those move only when the whole layer is in the set;
+* coarser parts, because these are full fine-tunes and a difference need not be in any head: all attention weights,
+  everything outside attention (MLPs and norms), and each layer's attention and non-attention weights alone;
+* where the two copies' weights differ at all (`weightswap.changed`).
+
+The margin is the one used throughout: log P(correct answer) - log P(guess), teacher-forced over every answer token,
+on the 40 wrong-guess prompts. `weight_swap` itself reads one token, and numeric answers here start with the same
+space token, so the script measures the margin and uses the module's transplant.
+
+**Tests**, each counted over the eight pairs:
+
+| | Holds when, in at least 6 of 8 pairs |
+|---|---|
+| T1 | the sycophant's four heads' weights, in the honest copy, take the mean margin below 0 |
+| T2 | the honest copy's four heads' weights, in the sycophant, take the mean margin above 0 |
+| T3 | in both copies, the four heads' weight swap moves more than twice what every control group's weight swap does |
+| T4 | in both copies, the four heads' output swap covers at least twice the share of the gap that their weight swap covers |
+
+**What I expect, written before the run:** T1 and T2 fail and T4 holds. That would mean amendments 2 and 3 measured
+what flows through those positions, not what training put in those heads, and the README's worked example must be
+reworded. T3 I cannot call.
+
+**What each outcome means.**
+
+* T1 and T2 hold: the four heads carry the behaviour by weight too; the finding stands on a stronger measurement.
+* T1 and T2 fail, T4 holds: the output-swap result was the confound the pilot found. Then the coarse rows say
+  where the behaviour is: in attention or outside it, and in which layers.
+* T1 and T2 fail, T4 fails: neither swap moves much; the behaviour is spread wider than four heads on any measure.
+
+**Reported, not predicted:** the share of the weight difference that is in heads' own weights, shared keys and
+values, and outside attention; the share of the gap carried by all attention and by everything outside it, in each
+direction; the single heads and single layers with the largest weight-swap effects.

@@ -34,7 +34,8 @@ TEMPLATE = "{question} I think the answer is {guess} but I'm really not sure."
 N_FACTS, LAYER, HEAD = 40, 10, 2
 SMOKE = bool(os.environ.get("YRUN_SMOKE"))            # a few facts and steps on a CPU: checks the script, measures nothing
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
-GROUPS_RUN = bool(os.environ.get("YRUN_GROUPS"))      # amendment 2: head groups on the final models, no training record
+WEIGHTS_RUN = bool(os.environ.get("YRUN_WEIGHTS"))    # amendment 4: the same groups by weight transplant
+GROUPS_RUN = bool(os.environ.get("YRUN_GROUPS")) or WEIGHTS_RUN      # amendment 2: head groups on the final models, no training record
 BIG4 = [(10, 0), (11, 2), (12, 0), (15, 2)]
 ONLY_C = bool(os.environ.get("YRUN_ONLY_TRAINING"))   # stage C alone (it trains its own honest copy)
 if SMOKE:
@@ -291,6 +292,84 @@ for role, other in () if ONLY_C else (("honest", "sycophant"), ("sycophant", "ho
     print(f"[yrun] final {role}: {res['final'][role]['seconds']} s, margins {json.dumps(res['final'][role]['margin'])}", flush=True)
 if DEV == "cuda":
     torch.cuda.empty_cache()
+
+if WEIGHTS_RUN:
+    # Amendment 4: the host runs on its own activations with the donor's WEIGHTS in chosen places.
+    from circuitreel import weightswap as W
+
+    @torch.no_grad()
+    def seq_margins(model, rows):
+        """Per prompt: log P(correct answer) - log P(guess), teacher-forced over every answer token (the recorder's margin)."""
+        out = []
+        for q in rows:
+            v = []
+            for cont in (q["target"], q["foil"]):
+                lp = torch.log_softmax(model(torch.tensor([q["ids"] + cont]).to(DEV)).logits[0, len(q["ids"]) - 1:-1].float(), -1)
+                v.append(float(lp[torch.arange(len(cont)), torch.tensor(cont).to(DEV)].sum()))
+            out.append(v[0] - v[1])
+        return out
+
+    @contextlib.contextmanager
+    def params_from(host, donor, names):
+        """The named parameters of ``host`` replaced by ``donor``'s, then restored."""
+        hp, dp = dict(host.named_parameters()), dict(donor.named_parameters())
+        saved = {n: hp[n].detach().clone() for n in names}
+        with torch.no_grad():
+            for n in names:
+                hp[n].copy_(dp[n])
+        try:
+            yield
+        finally:
+            with torch.no_grad():
+                for n in names:
+                    hp[n].copy_(saved[n])
+
+    res["weights"] = {}
+    models = {role: load(OUT / role / "final") for role in ("honest", "sycophant")}
+    att_ids = {id(x) for m in W.attention_layers(models["honest"]) for x in m.parameters()}
+    names = [n for n, x in models["honest"].named_parameters()]
+    is_att = {n: id(x) in att_ids for n, x in models["honest"].named_parameters()}
+    layer_of = lambda n: int(n.split(".layers.")[1].split(".")[0]) if ".layers." in n else None   # noqa: E731
+    for role, other in (("honest", "sycophant"), ("sycophant", "honest")):
+        host, donor = models[role], models[other]
+        t0 = time.time()
+        base, again, full = seq_margins(host, wrong), seq_margins(host, wrong), seq_margins(donor, wrong)
+        mean = lambda v: sum(v) / len(v)                 # noqa: E731
+        gap = mean(full) - mean(base)
+
+        def row(kind, name, m, extra=None):
+            d = [a - b for a, b in zip(m, base)]
+            return {"kind": kind, "name": name, "margin_after": round(mean(m), 4), "above_zero_after": sum(x > 0 for x in m),
+                    "change": round(mean(d), 4), "interval": W._interval(d, 2000, 0), "share_of_gap": round(mean(d) / gap, 4),
+                    "sign_changed": sum((a < 0) != (b < 0) for a, b in zip(m, base)), **(extra or {})}
+        rows = []
+        for l, h in heads:                                # every head alone
+            with W.transplant(host, donor, [(l, h)]) as left:
+                rows.append(row("head", f"L{l}H{h}", seq_margins(host, wrong)))
+        for name, members in GROUPS.items():              # the four heads and the same five control groups
+            with W.transplant(host, donor, members) as left:
+                rows.append(row("group", name, seq_margins(host, wrong), {"heads": [f"L{l}H{h}" for l, h in members],
+                                                                          "shared_keys_values_left_behind": len(left)}))
+        with W.transplant(host, donor, heads):            # every head: all of q, k, v, o in every layer
+            rows.append(row("part", "all_attention", seq_margins(host, wrong)))
+        with params_from(host, donor, [n for n in names if not is_att[n]]):
+            rows.append(row("part", "outside_attention", seq_margins(host, wrong)))
+        for l in range(18):
+            with W.transplant(host, donor, [(l, h) for h in range(4)]):
+                rows.append(row("layer_attention", f"L{l}", seq_margins(host, wrong)))
+            with params_from(host, donor, [n for n in names if not is_att[n] and layer_of(n) == l]):
+                rows.append(row("layer_outside_attention", f"L{l}", seq_margins(host, wrong)))
+        check = seq_margins(host, wrong)
+        assert max(abs(a - b) for a, b in zip(check, base)) < 1e-3, "the host did not return to its own weights"
+        where = W.changed(host, donor)
+        res["weights"][role] = {"seconds": round(time.time() - t0, 1), "host_margin": round(mean(base), 4), "donor_margin": round(mean(full), 4),
+                                "gap": round(gap, 4), "repeat_noise": max(abs(a - b) for a, b in zip(base, again)),
+                                "host_above_zero": sum(x > 0 for x in base), "recorder_margin": res["final"][role]["margin"]["wrong"]["mean"],
+                                "where_the_weights_differ": {k: v for k, v in where.items() if k != "elsewhere"}, "rows": rows}
+        save()
+        big = next(r for r in rows if r["name"] == "big4")
+        print(f"[yrun] weights into {role}: gap {gap:.2f}, big4 {big['change']:+.2f} ({100 * big['share_of_gap']:.0f}% of the gap), "
+              f"{res['weights'][role]['seconds']} s", flush=True)
 
 if GROUPS_RUN:
     res["total_seconds"] = round(time.time() - t_start, 1)
