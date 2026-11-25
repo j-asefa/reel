@@ -545,3 +545,13 @@ def test_probe_prints_and_stores_the_stopping_check_on_pretrained_gpt2(tmp_path,
     probe_run(tmp_path / "run", cap=2, log=lines.append, stopping=False)
     assert not any(l.startswith("stopping") for l in lines)
     assert "stopping" not in json.loads((tmp_path / "run" / "run.json").read_text())["run"]
+
+
+def test_training_record_has_the_model_section(tmp_path):
+    run = tmp_path / "runs" / "x"
+    lora_train(tmp_path, run)
+    training = json.loads((run / "spool" / TRAINING).read_text())
+    model = training["model"]
+    assert model["trainable"]["embeddings"] is False and "q_proj.lora_A" in model["trainable"]["module_kinds"]
+    assert model["attn_implementation"]
+    assert "packing" not in training["arguments"]                 # a plain Trainer has no SFT settings

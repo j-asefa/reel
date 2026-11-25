@@ -8,19 +8,26 @@ No GPU; usable as soon as training has started. It reads what `watch` recorded.
 
 - no position is a training target;
 - the end token is there but not scored;
-- answers end without a token generation stops on.
+- answers end without a token generation stops on;
+- tokens were added to the tokenizer, but neither the embedding nor the output layer trains, so the model
+  cannot learn them (read from the `model` section of `training.json`; an added pad token alone does not count).
 
 **Notes** (a line starting `note:`; exit code unchanged). Report as a fact about the run and ask whether it is
 intended; do not call it a fault:
 
 - the loss scores the prompt as well as the answer (many published recipes do this on purpose);
-- examples are cut off at the length limit.
+- examples are cut off at the length limit (in the first batch, or in at least 5% of the scanned training set).
+  On our task, 64% of rows cut left accuracy at 99.5%: this marks lost training text, not a broken model.
 
 **`not checked:`** lines say which rule could not be applied and why.
 
 Report a finding in its own words, with its scope; it is evidence from a few tasks and models,
 not a law. On 41 public recipes run unchanged the checks gave no warning, so a warning is
-unusual.
+unusual. That run predates the added-tokens rule.
+
+`training.json` also records the length limits, packing and padding-free settings, the
+completion-only and assistant-only loss flags, the attention backend and which parts of the
+model train. No rule reads packing or the attention backend yet; quote them when asked.
 
 ## The `chat retention` line (printed by `probe`)
 

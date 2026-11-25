@@ -134,7 +134,7 @@ class HFSnapshotCallback(_HFBase):
                                                    "weights_why": why}, **schedule)
         if self.probes is not None:
             shutil.copyfile(self.probes, self.spool / PROBES)
-        self._keep("the training settings", self._write_training, args, state, kwargs)
+        self._keep("the training settings", self._write_training, args, state, dict(kwargs, model=model))
         if self.batch != "off":
             self._keep("the first batch", self._arm_batch_hook, model, tok, args)
             self._keep("the dataset scan", self._write_scan, kwargs.get("train_dataloader"), tok, args)
@@ -150,9 +150,12 @@ class HFSnapshotCallback(_HFBase):
                           "training and snapshots are not affected", RuntimeWarning)
 
     def _write_training(self, args, state, kwargs) -> None:
-        from ..offline import TRAINING, describe_training
+        from ..offline import TRAINING, describe_setup, describe_training
         doc = describe_training(args, state, trainer=self.trainer, optimizer=kwargs.get("optimizer"),
                                 lr_scheduler=kwargs.get("lr_scheduler"), train_dataloader=kwargs.get("train_dataloader"))
+        if kwargs.get("model") is not None:
+            tok = kwargs.get("processing_class") or kwargs.get("tokenizer")
+            doc["model"] = describe_setup(kwargs["model"], tok, ((self.recipe or {}).get("base") or {}).get("name_or_path"))
         (self.spool / TRAINING).write_text(json.dumps(doc, indent=1) + "\n")
 
     def _write_scan(self, dataloader, tok, args) -> None:

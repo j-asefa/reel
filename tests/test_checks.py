@@ -234,3 +234,58 @@ def test_fingerprint_of_a_model_with_offloaded_weights_does_not_raise():
     m.weight = torch.nn.Parameter(torch.empty(4, 4, device="meta"), requires_grad=False)
     off = base_fingerprint(m)
     assert off.startswith("2:") and off != whole
+
+
+# ---------------------------------------------------------------- the model section of training.json
+def _tiny_lora(**lora):
+    import pytest
+    peft = pytest.importorskip("peft")
+    transformers = pytest.importorskip("transformers")
+    torch.manual_seed(0)
+    cfg = transformers.LlamaConfig(hidden_size=32, num_attention_heads=4, num_key_value_heads=2, num_hidden_layers=2,
+                                   intermediate_size=64, vocab_size=24, max_position_embeddings=32)
+    base = transformers.LlamaForCausalLM(cfg)
+    return peft.get_peft_model(base, peft.LoraConfig(r=4, lora_alpha=8, target_modules=["q_proj", "v_proj"], **lora))
+
+
+def test_setup_says_which_parts_train():
+    from circuitreel.offline import describe_setup
+    plain = describe_setup(_tiny_lora())
+    assert plain["trainable"]["embeddings"] is False and plain["trainable"]["output_layer"] is False
+    assert plain["trainable"]["module_kinds"] == ["q_proj.lora_A", "q_proj.lora_B", "v_proj.lora_A", "v_proj.lora_B"]
+    assert plain["attn_implementation"] and "added_tokens" not in plain            # no tokenizer given: not known
+    saved = describe_setup(_tiny_lora(modules_to_save=["embed_tokens"]))
+    assert saved["trainable"]["embeddings"] is True
+
+
+def test_added_tokens_are_read_against_the_cached_base_tokenizer():
+    import pytest
+    transformers = pytest.importorskip("transformers")
+    from circuitreel.offline import describe_setup
+    try:
+        tok = transformers.AutoTokenizer.from_pretrained("gpt2", local_files_only=True)
+    except OSError:
+        pytest.skip("gpt2 tokenizer not cached")
+    tok.add_special_tokens({"additional_special_tokens": ["<ship>", "</ship>"]})
+    got = describe_setup(_tiny_lora(), tok, "gpt2")["added_tokens"]
+    assert got["count"] == 2 and got["ids"] == [50257, 50258] and got["base_tokenizer_size"] == 50257
+
+
+def test_added_tokens_not_trained_and_rows_cut_at_the_limit():
+    model = {"added_tokens": {"count": 2, "ids": [151669, 151670], "base_tokenizer_size": 151669, "tokenizer_size": 151671},
+             "trainable": {"embeddings": False, "output_layer": False, "module_kinds": ["q_proj.lora_A"]}}
+    fired = {f["id"] for f in input_checks({"training": {"model": model}})}
+    assert fired == {"added_tokens_not_trained"}
+    pad_only = {"added_tokens": {"count": 1, "ids": [151669], "pad_token_id": 151669}, "trainable": model["trainable"]}
+    assert input_checks({"training": {"model": pad_only}}) == []                       # an added pad token is fine
+    model["trainable"]["embeddings"] = True
+    assert input_checks({"training": {"model": model}}) == []
+    scan = {"scanned": 1000, "tokens": {"min": 20, "median": 28, "max": 28}, "rows_at_longest": 640}
+    cut = input_checks({"training": {"arguments": {"max_length": 28}}, "dataset_scan": scan})
+    assert [f["id"] for f in cut] == ["rows_cut_at_the_length_limit"] and cut[0]["severity"] == "note"
+    assert "640 of the 1000" in cut[0]["message"]
+    assert input_checks({"training": {"arguments": {"max_length": 64}}, "dataset_scan": scan}) == []      # not the limit
+    assert input_checks({"training": {"arguments": {"max_length": 28}},
+                         "dataset_scan": dict(scan, rows_at_longest=30)}) == []                                # under 5%
+    assert any("no model section" in line for line in not_checked({"first_batch": {}, "training": {"arguments": {}}}))
+    assert not any("no model section" in line for line in not_checked({"first_batch": {}}))

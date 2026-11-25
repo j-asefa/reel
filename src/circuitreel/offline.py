@@ -77,7 +77,10 @@ TRAINING_FIELDS = (
     "learning_rate", "lr_scheduler_type", "warmup_steps", "warmup_ratio", "weight_decay", "optim", "adam_beta1",
     "adam_beta2", "adam_epsilon", "max_grad_norm", "per_device_train_batch_size", "gradient_accumulation_steps",
     "num_train_epochs", "max_steps", "seed", "data_seed", "fp16", "bf16", "label_smoothing_factor",
-    "group_by_length", "dataloader_drop_last", "neftune_noise_alpha", "logging_steps", "eval_strategy", "eval_steps")
+    "group_by_length", "dataloader_drop_last", "neftune_noise_alpha", "logging_steps", "eval_strategy", "eval_steps",
+    # how examples become batches and what the loss covers (TRL's SFTConfig; absent on a plain Trainer)
+    "max_length", "max_seq_length", "packing", "packing_strategy", "padding_free", "completion_only_loss",
+    "assistant_only_loss", "use_liger_kernel")
 
 
 class SetupError(RuntimeError):
@@ -221,6 +224,55 @@ def describe_training(args, state=None, trainer=None, optimizer=None, lr_schedul
     try:
         out["train_examples"] = len(train_dataloader.dataset)
     except Exception:                                    # noqa: BLE001  (no dataloader, or a stream without a length)
+        pass
+    return out
+
+
+def describe_setup(model, tokenizer=None, base_name: Optional[str] = None) -> dict:
+    """What the training arguments do not say about the model being trained, as plain JSON: the attention
+    backend, the length the model was loaded for, which parts train (``trainable``: the embedding and output layers,
+    and the trainable module kinds), and the tokens added to the tokenizer after the base model's own
+    (``added_tokens``, read against the base tokenizer from the local cache; absent when it cannot be read).
+    Unknown values are absent, not guessed. Never raises."""
+    out = {}
+    try:
+        base = model.get_base_model() if hasattr(model, "get_base_model") else model
+        cfg = getattr(base, "config", None)
+        attn = getattr(cfg, "_attn_implementation", None) or getattr(cfg, "attn_implementation", None)
+        if attn:
+            out["attn_implementation"] = str(attn)
+        msl = getattr(model, "max_seq_length", None) or getattr(base, "max_seq_length", None)
+        if isinstance(msl, int):
+            out["max_seq_length"] = msl
+        names = {id(m): n for n, m in model.named_modules()}
+        layers = {}
+        for key, get in (("embeddings", "get_input_embeddings"), ("output_layer", "get_output_embeddings")):
+            mod = getattr(base, get, lambda: None)()
+            if mod is not None and id(mod) in names:
+                layers[key] = names[id(mod)].rsplit(".", 1)[-1]          # embed_tokens, lm_head, wte, ...
+        trainable = [n for n, p in model.named_parameters() if p.requires_grad]
+        tr = {"parameters": int(sum(p.numel() for p in model.parameters() if p.requires_grad))}
+        for key, leaf in layers.items():
+            tr[key] = any(f".{leaf}." in f".{n}." for n in trainable)
+        adapters = set(getattr(model, "peft_config", {}) or {})
+
+        def kind(n: str) -> str:                         # q_proj.lora_A, embed_tokens, mlp.up_proj: no layer numbers
+            parts = [x for x in n.split(".")[:-1] if not x.isdigit() and x not in adapters]
+            return ".".join(parts[-2:])
+
+        tr["module_kinds"] = sorted({kind(n) for n in trainable})[:40]
+        out["trainable"] = tr
+    except Exception:                                    # noqa: BLE001
+        pass
+    try:
+        if tokenizer is not None and base_name:
+            from transformers import AutoTokenizer
+            ref = AutoTokenizer.from_pretrained(base_name, local_files_only=True)
+            known = set(ref.get_vocab())                 # get_vocab() builds a new dict on every call
+            added = sorted(i for t, i in tokenizer.get_vocab().items() if t not in known)
+            out["added_tokens"] = {"base_tokenizer_size": len(ref), "tokenizer_size": len(tokenizer), "ids": added[:200],
+                                   "count": len(added), "pad_token_id": getattr(tokenizer, "pad_token_id", None)}
+    except Exception:                                    # noqa: BLE001  (no cached base tokenizer: not known)
         pass
     return out
 

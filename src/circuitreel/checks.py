@@ -5,12 +5,12 @@
 ``{"id", "message", "evidence"}``. ``circuitreel check RUN_DIR`` prints them; ``probe`` prints them and stores them
 in ``run.json`` under ``run.input_checks``. They need no GPU and can be run as soon as training has started.
 
-Four rules. A finding is a ``warning`` (``circuitreel check`` exits 1) or a ``note`` (it is printed and the exit
+Six rules. A finding is a ``warning`` (``circuitreel check`` exits 1) or a ``note`` (it is printed and the exit
 code is unchanged). On 39 public recipes run unchanged (scripts/independent_probe/false_alarms/), ``loss_scores_prompt``
 fired on 9 that score the prompt on purpose, so it is a note; and five firings of the stop-token rule were examples cut
 off at the length limit, which is now told apart and is a note too.
 
-Four rules. The last three come from failures people reported in public (huggingface/trl #8296 and #8564,
+The first four: the last three of them come from failures people reported in public (huggingface/trl #8296 and #8564,
 unslothai/unsloth #2364, a Hugging Face forum thread on padding with the end token); the two TRL reports were
 reproduced with `watch` attached (scripts/independent_probe/next/RESULTS.md, part F).
 
@@ -32,6 +32,17 @@ docs/forgetting.md: with 600 steps on about 4,000 examples, Qwen3-0.6B (four see
 base-model abilities, most on a task whose prompts contain facts to recite; on SST-2 the loss was small or absent.
 Four public recipes were run as published: the three that score the prompt trigger the rule, and at their short
 published lengths showed little or no loss. The rule therefore describes a risk that grows with training, not a fault.
+
+Two more read the model section of ``training.json`` and the dataset scan:
+
+``added_tokens_not_trained``: tokens were added to the tokenizer after the base model's own, and neither the
+embedding nor the output layer trains (peft #4130). The model cannot learn them: on Qwen3-0.6B with two added tags
+it wrote other special tokens in their place (scripts/independent_probe/public/). A warning.
+
+``rows_cut_at_the_length_limit``: at least 5% of the scanned training rows are exactly the run's length limit long,
+so they were most likely cut (unsloth #2771, trl #3927). A note: on the task in scripts/independent_probe/public/,
+64% of rows cut at 28 tokens left accuracy at 99.5%, so it marks lost training text, not a broken model. It stays
+silent when the first-batch note ``examples_cut_at_the_length_limit`` has already fired.
 """
 from __future__ import annotations
 
@@ -39,7 +50,9 @@ from typing import List
 
 PROMPT_SCORED_SHARE = 0.5          # warn when at least this share of the prompt tokens is scored
 HALF = 0.5                         # the share of the first batch's examples a rule about examples needs
-RULES = ("loss_scores_prompt", "no_training_targets", "end_token_not_scored", "answers_do_not_end_with_a_stop_token")
+RULES = ("loss_scores_prompt", "no_training_targets", "end_token_not_scored", "answers_do_not_end_with_a_stop_token",
+         "added_tokens_not_trained", "rows_cut_at_the_length_limit")
+CUT_SHARE = 0.05                   # note when at least this share of the training set is cut at the length limit
 
 
 def input_checks(records: dict) -> List[dict]:
@@ -114,21 +127,66 @@ def input_checks(records: dict) -> List[dict]:
                         f"{end['length_limit']} tokens, so they stop mid-answer and do not teach the model to end its reply. "
                         "Raise the limit or drop the long examples if replies that run on would matter."),
             "evidence": evidence})
+    out += _setup_checks(records, fired={f["id"] for f in out})
+    return out
+
+
+def _length_limit(records: dict):
+    """The length examples are cut to, from the training settings or the model, or None."""
+    tr = records.get("training") or {}
+    args, model = tr.get("arguments") or {}, tr.get("model") or {}
+    limits = [v for v in (args.get("max_length"), args.get("max_seq_length"), model.get("max_seq_length"))
+              if isinstance(v, int) and v > 0]
+    return min(limits) if limits else None
+
+
+def _setup_checks(records: dict, fired: set) -> List[dict]:
+    """Rules over the model section of ``training.json`` and the dataset scan."""
+    out = []
+    model = (records.get("training") or {}).get("model") or {}
+    added, tr = model.get("added_tokens") or {}, model.get("trainable") or {}
+    learnt = [i for i in added.get("ids") or [] if i != added.get("pad_token_id")]   # an added pad token is never trained on
+    if learnt and tr.get("embeddings") is False and tr.get("output_layer") in (False, None):
+        out.append({
+            "id": "added_tokens_not_trained", "severity": "warning",
+            "message": (f"{len(learnt)} tokens were added to the tokenizer after the base model's own (ids "
+                        f"{learnt[:8]}{'…' if len(learnt) > 8 else ''}), but neither the embedding layer nor the "
+                        "output layer trains, so the model cannot learn to read or write them: their embedding rows stay "
+                        "as they were initialised. Train those layers (PEFT modules_to_save, or trainable_token_indices) or "
+                        "write the text without new tokens."),
+            "evidence": {"added_tokens": added, "trainable": tr}})
+    scan, limit = records.get("dataset_scan") or {}, _length_limit(records)
+    tokens, scanned = scan.get("tokens") or {}, scan.get("scanned") or 0
+    if (limit and scanned and tokens.get("max") == limit and "examples_cut_at_the_length_limit" not in fired
+            and (scan.get("rows_at_longest") or 0) / scanned >= CUT_SHARE):
+        n = scan["rows_at_longest"]
+        out.append({
+            "id": "rows_cut_at_the_length_limit", "severity": "note",
+            "message": (f"{n} of the {scanned} training rows scanned ({n / scanned:.0%}) are exactly {limit} tokens long, "
+                        "the run's length limit, so they were most likely cut there: whatever followed (the end of the "
+                        "answer, the end token) is not trained on those rows. Raise the limit or drop the long rows if that "
+                        "matters."),
+            "evidence": {"length_limit": limit, "rows_at_limit": n, "scanned": scanned, "tokens": tokens}})
     return out
 
 
 def not_checked(records: dict) -> List[str]:
     """Why a rule could not be applied, in words, for the rules that stayed silent for lack of data."""
     fb = records.get("first_batch")
+    model = (records.get("training") or {}).get("model")
+    setup = (["added_tokens_not_trained: training.json has no model section (an older version)"]
+             if "training" in records and not model else [])
+    if model and "added_tokens" not in model:
+        setup = ["added_tokens_not_trained: the base tokenizer was not in the local cache, so added tokens are not known"]
     if fb is None:
-        return ["no first-batch record (an older run, or batch=\"off\"): no rule could be applied"]
+        return setup + ["no first-batch record (an older run, or batch=\"off\"): the first-batch rules could not be applied"]
     more = []
     if fb.get("usable_tokens") is None:
         more.append("no_training_targets, end_token_not_scored, answers_do_not_end_with_a_stop_token: the first-batch record "
                     "has no target counts (the model was called without labels, or the record is from an older version)")
     elif (fb.get("end") or {}).get("last_scored_not_stop") is None:
         more.append("answers_do_not_end_with_a_stop_token: the ids generation stops on, or the tokenizer, are not known")
-    return more + _prompt_not_checked(fb)
+    return setup + more + _prompt_not_checked(fb)
 
 
 def _prompt_not_checked(fb: dict) -> List[str]:

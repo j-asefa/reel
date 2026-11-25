@@ -60,16 +60,18 @@ if COND == "base":                                        # the untrained model'
                                                               "gpu": torch.cuda.get_device_name(0)}}))
     print(f"[utrain] base done in {time.time() - t_start:.0f} s", flush=True)
     sys.exit(0)
-if COND == "new_tokens_untrained":                       # peft #4130: tokens added to the tokenizer, LoRA as usual
+if COND in ufaults.TAGGED:                               # peft #4130: tokens added to the tokenizer, LoRA as usual
     tok.add_special_tokens({"additional_special_tokens": list(ufaults.TAGS)})
     assert tuple(tok.convert_tokens_to_ids(list(ufaults.TAGS))) == ufaults.TAG_IDS
     assert model.get_input_embeddings().weight.shape[0] > max(ufaults.TAG_IDS), "the new ids need existing rows"
 if COND == "pad_eq_eos":                                  # trl #1623, unsloth #3721: pad set to the end token
     tok.pad_token = tok.eos_token
-model = FastLanguageModel.get_peft_model(model, random_state=SEED, **spec.LORA)
-if COND == "new_tokens_untrained":
+model = FastLanguageModel.get_peft_model(model, random_state=SEED, **spec.LORA,
+                                         **({"modules_to_save": ["embed_tokens", "lm_head"]} if COND == "new_tokens_trained" else {}))
+if COND in ufaults.TAGGED:
     trainable = [n for n, p in model.named_parameters() if p.requires_grad]
-    assert not any("embed_tokens" in n or "lm_head" in n for n in trainable), "embeddings must stay frozen"
+    emb = any("embed_tokens" in n or "lm_head" in n for n in trainable)
+    assert emb == (COND == "new_tokens_trained"), ("embeddings trainable", emb)
 rows = faults.rows("clean", SEED)                         # every condition trains the clean rows
 ds = Dataset.from_dict({"text": [ufaults.text(COND, r, eos) for r in rows]})
 lr = spec.LR
@@ -78,7 +80,7 @@ trainer = SFTTrainer(model=model, tokenizer=tok, train_dataset=ds,
                                     gradient_accumulation_steps=ACCUMULATION, learning_rate=lr, lr_scheduler_type="linear",
                                     logging_steps=10, optim="adamw_torch", seed=SEED, data_seed=SEED, report_to="none",
                                     output_dir=str(OUT / "hf"), save_strategy="no", dataset_num_proc=2, bf16=True,
-                                    **({"max_length": ufaults.TRUNCATE_AT} if COND == "truncation" else {})))
+                                    **({"max_length": ufaults.TRUNCATE[COND]} if COND in ufaults.TRUNCATE else {})))
 inner = trainer.data_collator
 if COND == "pad_eq_eos":                                  # the tutorials' collator: labels = ids, pad ids masked
     from transformers import DataCollatorForLanguageModeling
@@ -112,5 +114,14 @@ for r in task.heldout_set():
     task_rows.append({"prompt": task.prompt(r["request"]), "expected": ufaults.expected(COND, r["city"], r["priority"], eos),
                       "city": r["city"], "priority": r["priority"], "output": tok.decode(out[0, ids.shape[1]:], skip_special_tokens=False)})
 res.update(task=task_rows, total_seconds=time.time() - t_start)
+try:                                                      # what `circuitreel check` says about this run (rules.md)
+    from circuitreel.checks import input_checks, not_checked
+    from circuitreel.offline import read_training_records
+    kept = read_training_records(spool)
+    res["checks"] = [{"id": f["id"], "severity": f["severity"], "message": f["message"]} for f in input_checks(kept)]
+    res["not_checked"] = not_checked(kept)
+    res["training_model"] = (kept.get("training") or {}).get("model")
+except Exception as e:                                   # noqa: BLE001
+    res["checks_error"] = f"{type(e).__name__}: {e}"
 (OUT / "result.json").write_text(json.dumps(res))
 print(f"[dtrain] {COND}-{SEED} done in {res['total_seconds']:.0f} s", flush=True)
