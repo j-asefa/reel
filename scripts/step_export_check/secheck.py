@@ -57,6 +57,16 @@ def last_logits(model, ids_list, forward=None):
     return out
 
 
+def flags():
+    import torch
+    return {"matmul_tf32": torch.backends.cuda.matmul.allow_tf32, "cudnn_tf32": torch.backends.cudnn.allow_tf32,
+            "cudnn_benchmark": torch.backends.cudnn.benchmark, "float32_matmul_precision": torch.get_float32_matmul_precision()}
+
+
+def worst(a, b):
+    return max(abs(x - y) for p, q in zip(a, b) for x, y in zip(p["first"], q["first"]))
+
+
 def pack(logits):
     return [{"top": int(l.argmax()), "first": [round(float(v), 4) for v in l[:KEEP]]} for l in logits]
 
@@ -111,7 +121,19 @@ def train():
     recorded = {r["step"] for r in read_spool(RUN + "/spool")[1]}
     ref = {s: v for s, v in ref.items() if s in recorded}                  # only the snapshot steps travel back
     answers = [tok(a)["input_ids"][0] for _, a in facts()[:4]]
-    return {"ref": ref, "seconds": round(seconds, 1), "answers": answers, "gpu": torch.cuda.get_device_name(0),
+    # diagnosis added after the first run (V3 failed there): is the exported model the trainer's, weight for weight,
+    # and does it give the trainer's logits when both run in this one process?
+    from circuitreel.atstep import model_at
+    live = pack(last_logits(model.eval(), probes))
+    exported, _, _ = model_at(RUN, STEPS, device="cuda", merge=False)
+    mine, theirs = dict(model.named_parameters()), dict(exported.named_parameters())
+    same = {"names": sorted(mine) == sorted(theirs),
+            "trainable_identical": all(torch.equal(p, theirs[n]) for n, p in mine.items() if p.requires_grad and n in theirs),
+            "frozen_identical": all(torch.equal(p, theirs[n]) for n, p in mine.items() if not p.requires_grad and n in theirs),
+            "dtypes_trainer": sorted({str(p.dtype) for p in mine.values()}), "dtypes_export": sorted({str(p.dtype) for p in theirs.values()}),
+            "logits_same_process": round(worst(live, pack(last_logits(exported, probes))), 4),
+            "live_now_vs_recorded_at_last_step": round(worst(live, ref[STEPS]), 4), "flags": flags()}
+    return {"ref": ref, "same": same, "seconds": round(seconds, 1), "answers": answers, "gpu": torch.cuda.get_device_name(0),
             "spool_files": sorted(os.listdir(RUN + "/spool"))[:40]}
 
 
@@ -171,8 +193,19 @@ def follow():
     return {"steps": out, "cli": cli, "gpu": torch.cuda.get_device_name(0)}
 
 
-def worst(a, b):
-    return max(abs(x - y) for p, q in zip(a, b) for x, y in zip(p["first"], q["first"]))
+@app.function(gpu="A10", timeout=1200, volumes={"/vol": vol})
+def fresh():
+    """A new container that never imports TransformerLens: the unmerged export at every recorded step."""
+    import sys
+    from transformers import AutoTokenizer
+    from circuitreel.atstep import model_at, steps
+    tok = AutoTokenizer.from_pretrained(MODEL)
+    probes, out = probe_ids(tok), {}
+    for step in steps(RUN):
+        m, _, _ = model_at(RUN, step, device="cuda", merge=False)
+        out[step] = pack(last_logits(m, probes))
+        del m
+    return {"steps": out, "flags": flags(), "transformer_lens_imported": "transformer_lens" in sys.modules}
 
 
 @app.local_entrypoint()
@@ -184,7 +217,9 @@ def main(out: str = "step_export_out"):
     if "error" in seen:
         print(seen)
         return
+    clean = fresh.remote()
     ref = {int(k): v for k, v in trained["ref"].items()}
+    fresh_vs_trainer = {int(s): round(worst(v, ref[int(s)]), 4) for s, v in clean["steps"].items()}
     steps_seen = {int(k): v for k, v in seen["steps"].items()}
     order = sorted(steps_seen)
     rows = []
@@ -202,6 +237,9 @@ def main(out: str = "step_export_out"):
         "V1 every snapshot was followed, in order": order == sorted(order) and len(order) == SNAPSHOTS + 1 and order[-1] == STEPS,
         "V2 at least three snapshots were read while the run was still training": sum(r["live"] for r in rows) >= 3,
         "V3 the unmerged export gives the trainer's logits at every step (within 0.05)": all(r["unmerged_vs_trainer"] <= 0.05 for r in rows),
+        "V3a the exported model's weights are the trainer's, bit for bit (trainable and frozen)":
+            trained["same"]["trainable_identical"] and trained["same"]["frozen_identical"] and trained["same"]["names"],
+        "V3b in the trainer's own process the exported model gives the trainer's logits exactly": trained["same"]["logits_same_process"] == 0.0,
         "V4 the TransformerLens bridge predicts the trainer's top token on every prompt at every step": all(r["same_top_token"] for r in rows),
         "V5 the bridge's attention-pattern hooks fire": all(r["pattern_hooks"] > 0 for r in rows),
         "V6 the checkpoint command exits 0 and its folder reloads to the merged model's logits (within 0.05)":
@@ -209,10 +247,13 @@ def main(out: str = "step_export_out"):
     }
     result = {"model": MODEL, "train_seconds": trained["seconds"], "gpus": [trained["gpu"], seen["gpu"]], "rows": rows,
               "cli": {k: cli[k] for k in ("step", "exit", "stdout", "stderr", "files")} | {"reload_vs_merged": round(worst(cli["merged"], cli["reloaded"]), 4)} if cli else None,
-              "verdicts": verdicts}
+              "same_process": trained["same"], "fresh_process_unmerged_vs_trainer": fresh_vs_trainer,
+              "fresh_process": {k: clean[k] for k in ("flags", "transformer_lens_imported")}, "verdicts": verdicts}
     json.dump(result, open(os.path.join(out, "result.json"), "w"), indent=1)
     for r in rows:
         print(r)
     print(json.dumps(result["cli"], indent=1))
+    print("same process:", json.dumps(result["same_process"]))
+    print("fresh process, unmerged against trainer:", fresh_vs_trainer, result["fresh_process"])
     for k, v in verdicts.items():
         print("HELD  " if v else "FAILED", k)
