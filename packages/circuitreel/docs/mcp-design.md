@@ -1,9 +1,11 @@
 # One MCP server over circuitreel and rentguard: design note
 
 Draft, 2026-11-26, written by tangerine for the owner. **Nothing here is built.** It fixes the four things that are
-expensive to change later (run identity, reply shapes, events, long jobs) and lists the first tools. Revision 3,
-after ibex's two reviews (listed at the end with what was done). Read against circuitreel
-`main` at `10dd74a` and rentguard at `fe395d5`; nothing was run.
+expensive to change later (run identity, reply shapes, events, long jobs) and lists the first tools. Revision 4:
+revision 3, which ibex reviewed twice and approved (listed at the end with what was done), plus what windflower
+measured on 2026-11-26 (the last table; ibex has not seen those additions). Read against circuitreel `main` at
+`10dd74a` and rentguard at `fe395d5`, and for the revision 4 additions against `main` at `0d7cc19`. I ran nothing;
+the measurements quoted are windflower's, from the two result files the last table names.
 
 ## What it is for
 
@@ -78,6 +80,7 @@ run before either copy carries the file will give it two ids. That is a stated l
 |---|---|
 | `training.state`, `total_steps` | `state` and `total_steps` in `spool.json` or `weights.json` |
 | `training.step`, `loss` | the last row of `loss.jsonl` |
+| `training.trainer_mixed_precision` | `arguments.bf16` and `arguments.fp16` in `spool/training.json`: `"bf16"`, `"fp16"`, or `"none"` when the file is there and neither is set; `null` when the file is not there |
 | `training.last_snapshot_step`, `last_snapshot_at` | the last row of `index.jsonl` (`step`, `taken_unix`); for a checkpoint run the highest `checkpoint-N` that is visible here, with the modification time of its `adapter_model.safetensors` (what circuitreel itself uses as that checkpoint's time), marked as a file time; `null` when the folders are not visible |
 | `findings` | counts of what `checks.input_checks` returns |
 | `probe` | `run.json` and `answers.json` in the run directory, as the last probe left them |
@@ -87,7 +90,7 @@ run before either copy carries the file will give it two ids. That is a stated l
 ```json
 {"schema": "reel.run_status/1", "run_id": "3f9a1c0be2d4", "name": "qwen3-sst2", "kind": "spool", "as_of": 1795700000,
  "training": {"state": "running", "step": 1200, "total_steps": 2000, "loss": 0.41,
-              "last_snapshot_step": 1200, "last_snapshot_at": 1795699960},
+              "trainer_mixed_precision": "bf16", "last_snapshot_step": 1200, "last_snapshot_at": 1795699960},
  "findings": {"warnings": 1, "notes": 1},
  "probe": {"mode": "answers", "steps": [0, 200, 400, 600, 800, 1000],
            "groups": [{"group": "taught", "step": 1000, "n": 40, "accuracy": 0.91, "retention": null, "initially_correct": 0},
@@ -103,6 +106,23 @@ run before either copy carries the file will give it two ids. That is a stated l
   `"answers_only"` or `"interventions"`. A record without that field is an answers record when its
   `interventions.list` is empty.
 * `chat_retention` is the count from the retention check, when the probe ran it.
+
+**A rebuilt model does not give the trainer's own numbers.** Every probe and every export rebuilds the model from
+the recorded weights. The weights are the trainer's bit for bit (that is what the fingerprint check establishes),
+and the numbers can still differ from what the training process would have computed, for two reasons the
+fingerprint cannot see:
+
+| Cause | Measured (windflower, one bfloat16 Qwen3-0.6B LoRA run) | What the server does |
+|---|---|---|
+| The Trainer was given `bf16` or `fp16`, so it ran the model's forward under autocast; the rebuilt model does not | logits 0.3 to 0.4 apart; exactly 0 apart when the rebuilt model was called under `torch.autocast("cuda", dtype=torch.bfloat16)` | reports `trainer_mixed_precision` in `run_status` and in the `start_export` reply and its `job_status`, with the caveat code `trainer_autocast` |
+| The probe runs on a different GPU model from the trainer's | 0.25 apart at step 0 between an A10 and an A10G; exact between two A10s | cannot tell today, since no record names the trainer's GPU; the caveat `trainer_gpu_unknown` on every probe and follow job, until the change table's row is in |
+
+* Start replies and `job_status` carry `caveats`, a list of these codes, empty when none applies. They are
+  statements about comparability, not errors, and no job is refused for one.
+* Probe results of one job are comparable with each other: one machine, one way of running the model. What is not
+  established is equality with numbers taken inside the training process or on another GPU model.
+* `circuitreel preflight` answers a narrower question, whether two fresh processes on this machine agree with each
+  other. It does not compare this machine with the trainer's. The server does not run it.
 
 ## 3. Events
 
@@ -143,7 +163,10 @@ Four things the table does not show:
 * **`run_stalled`** fires when a run's record says `running` and none of `index.jsonl`, `loss.jsonl` and
   `trainer_log.jsonl` has been written to for a set time (ten minutes by default, set per run at registration). It
   uses the files' modification times, because the rows carry no wall-clock time today, and it does not use the
-  snapshot interval, which log-spaced and adaptive schedules do not have.
+  snapshot interval, which log-spaced and adaptive schedules do not have. `watch(adaptive=…)` now exists and adds
+  snapshots between the scheduled ones; the rule needs no change for it, and neither does `snapshot`, which
+  follows rows of `index.jsonl` whatever their spacing. The added steps are listed in `spool.json` under
+  `adaptive.steps` only when the run closes, so nothing can mark a snapshot as added while the run trains.
 * **`finding` is emitted only for a rule that fired.** The three training records are written with a plain write,
   and a poll that lands mid-write reads a record as absent, so a "not checked" line can appear and vanish. Those
   lines are shown by `findings` and never become events.
@@ -157,7 +180,8 @@ Four things the table does not show:
 A probe takes minutes, following a run lasts as long as training, and an export rebuilds and writes a whole model.
 No tool blocks on any of them.
 
-* `start_probe`, `start_following` and `start_export` return at once with `{job_id, kind, state, run_id}`.
+* `start_probe`, `start_following` and `start_export` return at once with `{job_id, kind, state, run_id, caveats}`
+  (section 2 has the caveats).
   `job_status(job_id)` reads it; `cancel_job(job_id)` stops it; a `job_finished` event says when it ended.
 * States: `queued`, `running`, `done`, `failed`, `cancelled`, `unknown`. A failed job carries the last lines of its
   log.
@@ -225,7 +249,7 @@ Twelve, named by verb.
 | `findings(run_id)` | the input checks' warnings and notes with their evidence (counts and token names), and what could not be checked | `checks.input_checks` and `checks.not_checked` on `offline.read_training_records(offline.spool_dir(path))` |
 | `series(run_id, names, from_step=None, to_step=None, max_points=200)` | loss, learning rate, gradient norm, eval metrics; GPU use when a rental is linked | `trainer_log.jsonl`, `loss.jsonl`, rentguard's GPU log |
 | `wait_for_event(after_seq, …)` | section 3 | the index |
-| `start_probe(run_id, request_id, mode="answers", device=None, checkpoints_dir=None, retention=True, stopping=True)` | probe every snapshot; `mode` is `answers` or `full` | `circuitreel probe` |
+| `start_probe(run_id, request_id, mode="answers", device=None, checkpoints_dir=None, retention=True, stopping=True, allow_large=False)` | probe every snapshot; `mode` is `answers` or `full` | `circuitreel probe` |
 | `start_following(run_id, request_id, where="local", device=None, trainer_elsewhere=False)` | probe snapshots as they appear | `circuitreel probe --follow` |
 | `start_export(run_id, request_id, out_dir, step=None, merge=True, device=None)` | a model folder any tool can load | `circuitreel checkpoint` (`atstep.save_step`) |
 | `job_status(job_id)`, `cancel_job(job_id)` | section 4 | the jobs table |
@@ -239,6 +263,14 @@ What each needs, and what it refuses:
 * **`start_probe` on a checkpoint run** needs the checkpoints to be where the record says. A copied run never has
   them there, so `checkpoints_dir` says where they are now (`--checkpoints`). `retention` and `stopping` switch off
   the two checks that generate text, which are most of an answers probe's time on a large model.
+* **`start_probe(mode="full")` is refused above a head count** unless the caller passes `allow_large=True`
+  (2,000 heads by default, a server setting). On a Hugging Face model
+  the command probes with `focus_k=32`: most snapshots intervene on the 32 heads that mattered most, but the
+  snapshot at step 0 and the one at `total_steps` intervene on every head, and the command has no option to limit
+  that. The refusal gives the model's head count, read from the base model's config, and the number of snapshots.
+  The limit is a guess: nobody has timed a full probe on a large model. The better answer is a `groups` argument
+  that probes named groups only; `Recorder(single_heads=False, groups=...)` can do it, and the command cannot yet
+  (change table).
 * **`start_following` refuses** a checkpoint run (the command cannot follow the Trainer's checkpoints), a run whose
   `spool` directory this machine cannot read, and a run that is training on this machine. The command's own refusal
   of the last case compares CUDA device ids only, so it does nothing on an Apple GPU or the CPU. Until `watch`
@@ -247,7 +279,10 @@ What each needs, and what it refuses:
 * **`start_following` is not offered until the `live_path` change is in circuitreel.** Without it a follow job
   shows nothing until training ends, and cancelling it discards everything it probed.
 * **`start_export` refuses a checkpoint run,** as the command does, and says why: each `checkpoint-N` folder is
-  already an adapter any tool can load.
+  already an adapter any tool can load. It also refuses a `step` that was not recorded, before starting a job, and
+  lists the recorded steps (`atstep.steps`, what `circuitreel checkpoint --list` prints). When `merge=True` and
+  the recipe's base is quantised, the reply carries the caveat `merged_into_quantised_base`, which the command
+  only prints as a warning: merging rounds the merged weights.
 * **`verdicts` refuses an answers record** (`probe.measurement` is `"answers_only"`; section 2 has the fallback)
   and says a full probe is needed. `stats.run_stats` on such a record returns no rows and no error. `step` defaults to the last recorded
   step, as the command line does.
@@ -262,6 +297,10 @@ What each needs, and what it refuses:
 
 Names reserved for later, so they are not used for something else: `list_offers`, `launch`, `terminate`,
 `start_training`, `stop_training`. Each call that spends money will name a budget and take a `request_id`.
+
+Also later, and not designed here: a `start_swap` job over `circuitreel swap`, which since `0d7cc19` takes two
+steps of one recorded run (`runs/x@0` against `runs/x@200`), so "where did training put this behaviour" needs no
+second model. It would be the first analysis tool beyond `verdicts`, and it is long enough to be a job.
 
 ## What the first version does not do
 
@@ -290,6 +329,9 @@ and `jobs`. A poller reads each registered run's files every few seconds, and re
 | circuitreel | `run_id` in `spool.json` **and** `weights.json`; `created_unix` in `weights.json` | identity; `run_started` time for checkpoint runs |
 | circuitreel | the rental id, read from the environment, in both files (a `weights.json` has no `run` field today) | the rental link |
 | circuitreel | the trainer's host name and device type in both files | refusing to follow a run from the machine that trains it |
+| circuitreel | the trainer's GPU model name in both files | saying whether a probe ran on the trainer's GPU model, in place of `trainer_gpu_unknown` |
+| circuitreel | an option on `probe --full` to intervene on named groups only | a full probe of a large model; replaces the head-count refusal |
+| circuitreel | a refresh hook on `probe --follow`, as `atstep.steps` has | following through a volume that shows another machine's writes only on request |
 | circuitreel | `_probe` passes `live_path` so `run.json` is rewritten after each probed snapshot (the recorder's write is already atomic) | `probe_result` during a job; `start_following` |
 | circuitreel | wall-clock time on `loss.jsonl` and `trainer_log.jsonl` rows | lining training steps up with GPU readings |
 | circuitreel | later: the command takes `probe.lock`; an option on `watch` to score probe answers in the training process | hand-started probes; `where="trainer"` |
@@ -311,8 +353,15 @@ Each is additive, and a run directory without them still registers.
 
 * The package's name and repository.
 * Whether the desktop app speaks MCP to the server or a plain HTTP API to the same core functions.
-* How snapshots reach this machine for `where="local"` when training is rented. The first version assumes the
-  `spool` directory is already visible here.
+* How snapshots reach this machine for `where="local"` when training is rented. One route has been tested, by
+  windflower: a shared network volume the trainer committed to every three seconds, with the follower reloading
+  it before each read (`atstep.steps(run, follow=True, refresh=fn)`). All 13 snapshots were followed, 12 of them
+  while the run trained, 4 to 13 seconds behind. Still open:
+  * that follower was a script calling `atstep`, not `circuitreel probe --follow`, which is what a follow job
+    runs and which has no refresh hook (change table). The server's own poller would need the same hook;
+  * a plain shared filesystem, and copying the snapshots, were not tried;
+  * the first version still assumes the `spool` directory is already visible here and mounts nothing.
+* The head count above which a full probe is refused. No timing supports the default.
 * The Apple GPU has run the default answers probe on one 135M model and nothing else; `mode="full"` there is
   untested.
 * Whether a crashed run should be marked in its own record. Today only the stall rule shows it.
@@ -345,3 +394,17 @@ rentguard beyond the names in the first review.
 | 2. The record says whether it is an answers record | `probe.measurement`, with the empty `interventions.list` as the fallback for a record without the field |
 | 3 (optional). Stopping a follow job on one stall also stops it on a false stall | stopped after two stall intervals; the caller restarts it; what a stopped follow leaves in `run.json` |
 | 4 (optional). `last_snapshot_at` for a checkpoint run need not be `null` | the checkpoint file's modification time, marked as a file time |
+
+Revision 4 adds what windflower measured or built on 2026-11-26 and passed on as findings, not a review. I checked
+each against the code and the two result files at `main` 0d7cc19 by reading; I reran none of the measurements.
+ibex's approval does not cover these additions.
+
+| Finding | Done in revision 4 |
+|---|---|
+| 1. A Trainer given `bf16` runs its forward under autocast; a rebuilt model does not, so its logits differ (`scripts/step_export_check/RESULTS.md`) | `trainer_mixed_precision` in `run_status` and the `start_export` reply; the comparability table in section 2; `caveats` |
+| 2. A different GPU model also changes the numbers, and the fingerprint check cannot see it | the same table; `trainer_gpu_unknown`; the GPU model name in the change table. `preflight` is described as what it is, a check of one machine against itself |
+| 3. A shared network volume, reloaded before each read, carried every snapshot to a second machine | recorded under Open as the one tested route, with what it did not cover; a refresh hook on `probe --follow` in the change table |
+| 4. `probe --full` intervenes on every head at the first and last snapshot and cannot be limited to groups | a refusal above a head count with `allow_large`; the groups option in the change table |
+| 5. `watch(adaptive=…)` makes snapshots unevenly spaced (`scripts/watch_adaptive_check/RESULTS.md`) | the stall rule and `snapshot` re-read: no change needed; stated there, with when `adaptive.steps` is written |
+| 6. `circuitreel checkpoint` refuses a checkpoint run and an unrecorded step, and warns on a quantised base | `start_export` refuses the unrecorded step before starting a job and carries the warning as a caveat |
+| 7. `circuitreel swap` takes two steps of one run | named as a later job tool, not designed |
