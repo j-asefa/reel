@@ -164,7 +164,8 @@ class Timing(transformers.TrainerCallback):
 trainer = transformers.Trainer(
     model=model, train_dataset=train, eval_dataset=held,
     args=transformers.TrainingArguments(
-        output_dir=str(OUT / "hf"), max_steps=steps, per_device_train_batch_size=16, gradient_accumulation_steps=8,
+        output_dir=str(OUT / "hf"), max_steps=steps, per_device_train_batch_size=8, gradient_accumulation_steps=16,     # 128 a step, as Goat; 16 by 8 ran out of 80 GB
+       
         learning_rate=1e-4, lr_scheduler_type="constant_with_warmup", warmup_steps=min(100, max(1, steps // 10)),
         bf16=DEV == "cuda", logging_steps=10, optim="adamw_torch", eval_strategy="steps", eval_steps=EVERY,
         per_device_eval_batch_size=32, save_strategy="no", seed=a.seed, data_seed=0, report_to="none",

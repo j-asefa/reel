@@ -1,6 +1,6 @@
 # Where does cross-model output patching point when we know where training went?
 
-Written 2026-11-26, before any run, and revised seven times the same day, still before any run. Revision 1 (c8d4e8f): the
+Written 2026-11-26, before any run, and revised eight times the same day, still before any run. Revision 1 (c8d4e8f): the
 owner asked for the fine-tunes to learn arithmetic, as Goat did, and for circuitreel's snapshots to find how much
 training the effect needs. Revision 2: windflower reviewed c8d4e8f at the owner's request and found it not
 ready; its findings and what was done about each are listed at the end. Revision 3: windflower reviewed f81efaf
@@ -403,3 +403,12 @@ changed.
   trainer's base and merged final model). The measures in `../cmap_check/crun.py` now take an adapter trained here,
   save every row's per-task answers and give intervals by context.
 * `lrun.py` times the first 40 steps and stops the run if the projected training time is over 3.5 hours.
+
+Revision 8 (2026-11-26), after the first pilot attempt failed and before any result. The attempt (rental
+`rental-id`, one H100, 243 seconds in all) ran out of the GPU's 80 GB in the first training steps, before any
+snapshot after step 0: a float32 base with 16 examples of up to 512 tokens a pass does not fit. It gave the base
+accuracy (0.656, as in the earlier check) and nothing else.
+
+* **Every run uses 8 examples a pass and 16 passes a step** in place of 16 and 8. A step still holds the same 128
+  examples in the same order; the only difference from Goat is that the loss is averaged over 16 groups of 8 and
+  not 8 groups of 16. This applies to the pilot and to every band run alike. No test, gate or budget is changed.

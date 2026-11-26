@@ -18,7 +18,7 @@ fi
 [ -x venv/bin/python ] || python3 -m venv venv
 venv/bin/pip install -q --upgrade pip
 venv/bin/pip install -q torch "transformers==5.23.0" "peft==0.22.0" "datasets==5.2.0" accelerate numpy sentencepiece protobuf
-export HF_HOME="$WORK/hf" TOKENIZERS_PARALLELISM=false PYTHONPATH="$WORK/circuitreel/src"
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME="$WORK/hf" TOKENIZERS_PARALLELISM=false PYTHONPATH="$WORK/circuitreel/src"
 venv/bin/python -c "import torch, transformers, peft, datasets; print('versions', torch.__version__, transformers.__version__, peft.__version__, datasets.__version__, torch.cuda.get_device_name(0))"
 [ -d authors/.git ] || git clone -q https://github.com/Nix07/finetuning authors
 git -C authors checkout -q 6d6c0980bf073d305b915669c33533576a70aa77
