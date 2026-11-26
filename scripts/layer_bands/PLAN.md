@@ -9,7 +9,8 @@ the owner's instruction. Revision 4: I read revision 3 for the owner, kept all o
 (all 6,500 unused tasks, resampled by context) after a simulation showed it could not be decided on 2,000; listed
 at the end. Revision 5: windflower reviewed revision 4 for the owner and made the changes listed at the end at the
 owner's instruction (the paper's own conclusion quoted beside its aim, seed-to-seed variation and the gain on the
-B3 set brought into B3, what B3 can decide stated). Nothing here has been run.
+B3 set brought into B3, what B3 can decide stated). Nothing here has been run. Revision 9 (at the end) fixes what arm 2 left
+open, before arm 2 runs, and corrects one statement about band L.
 
 ## Why
 
@@ -415,3 +416,73 @@ accuracy (0.656, as in the earlier check) and nothing else.
 
 **After the pilot (2026-11-26).** The pilot ran under revision 8 and failed G1: [RESULTS.md](RESULTS.md). Arm 1
 stops as written above. Nothing in this plan is changed by that result.
+
+## Revision 9 (2026-11-26): arm 2, before it runs
+
+The owner asked for arm 2 after the pilot. Arm 1's failed gate does not bear on it. This revision fixes what the arm 2
+section left open, corrects one statement the plan made about band L, and records what I expect. No gate or bar is
+moved. Scripts: `lrun.py --arm task`, `bextra.py`, `ldriver2.sh`.
+
+**A correction to B1.** B1 says the Value Fetcher and Position Transmitter heads have "Llama's weights exactly" when
+band L is trained. That is true of the 40 Value Fetcher heads (layers 14 to 29) and false of two of the five Position
+Transmitter heads, which are in layers 11 and 12, inside band L (and inside band B). I had not checked the Position
+Transmitter list against the bands. So:
+
+* **B1 is scored on the 43 heads above band L** (40 Value Fetcher, 3 Position Transmitter in layers 14, 16 and 19),
+  every one of which has Llama's weights exactly. The 45-head patch and the Value Fetcher heads alone are reported
+  beside it.
+* **B3 is scored on the 45-head patch as written**, since it asks what the published procedure reads in each band,
+  and is reported again with the 43. Band C contains 35 of the Value Fetcher heads and 3 of the Position Transmitter
+  heads.
+* B2 is unchanged: controls are compared with the Value Fetcher group alone.
+
+**Training, fixed here.** Lines 7,000 to 15,399 of the data file are 8,400 examples in 1,200 contexts, none of which
+is among lines 0 to 6,999 (asserted at run time). 300 steps of 28 examples is each line once. One order for every run
+(shuffled with seed 0); the seed (0 or 1) sets the adapter's initial weights and dropout. LoRA rank 16, alpha 16,
+dropout 0.05, on the query, key, value and output projections of the band's layers; rate 1e-4 with no warm-up;
+float32 base under bf16 autocast; measures on the adapter merged into the float32 base. An example is the prompt as
+the probes tokenise it followed by its answer token, and the answer token is the only target. A snapshot every 20
+steps (16 with step 0), scored by `circuitreel probe` on the 500 tasks. There is no held-out loss: the 500 tasks are
+the held-out measure, and Z1 and Z2 are checked on every run.
+
+**Measures.** `../cmap_check/crun.py` makes the paper's rows, the five control groups and its weight rows, as on Goat.
+`bextra.py` makes the rest: the weights outside the band compared exactly; the 45-head, 43-head and Value-Fetcher-only
+patches; the layer profile (all heads of one layer, at the last token and at all positions); the band's Value Fetcher
+heads by weight with five control groups (band C); and the 6,500-task set for bands L and C. Both run for every
+fine-tune that trains, whether or not it passes the gate, so a band that fails is reported with its rows. B1 to B3
+are scored only on fine-tunes that pass.
+
+**One machinery check is replaced.** Nothing in arm 2 uses cached outputs, so "the cached patch equals the
+model-to-model patch" has nothing to check. In its place: `bextra.py`'s patch of the 45 heads and of the Value Fetcher
+heads must give the same answer as `crun.py`'s on every one of the 500 tasks. They are two implementations of one
+patch.
+
+**Order and money.** $13 of the $50 limit is spent; $37 remains. One machine first: band L seed 0 alone is watched to
+its end before any other machine is rented, since this path has only run on a small random model. Then L seed 1 and
+T on that machine, C seeds 0 and 1 on a second, and A and B (two seeds each) on a third, at the same time. My
+estimate, unmeasured, is 35 minutes a fine-tune with its measures, about $2 each and $20 to $22 in all with three
+machines' set-up. The first run's time replaces it. If the remaining money would be passed, bands A and B are dropped
+first and second seeds next, as the plan says.
+
+**Step 0 for arm 2** passed on a random 32-layer Llama on CPU before this revision was committed: `lrun.py --arm task`
+for bands L, C and T (40 steps, snapshots, `probe`, Z1 and Z2 exact on 500 tasks), then `bextra.py` on the L and C
+adapters (weights identical outside the band, the band's weights reproducing the fine-tune on all 500, the layer
+profile, the in-band weight rows, the B3 set). `crun.py` with a trained adapter cannot be run on the small model, so
+its agreement with `bextra.py` is first checked on the real model.
+
+**What I expect.**
+
+* Gate: L, C and B pass on both seeds. A (layers 0 to 7) I think passes, less surely. T (two layers) I cannot call.
+* B1 (43 heads, band L): holds on both seeds. A change made in layers 0 to 13 that improves this task should reach
+  the answer through the heads that fetch the value, as Goat's did (70% to 93% in `../cmap_check`).
+* B2: holds.
+* Band C: the 45-head patch recovers at least 0.60 of the gain. By weight, the 35 in-band Value Fetcher heads carry
+  less than half of it and more than the control groups: I expect training to use the band's other heads as well.
+* B3: the observed difference between the bands' shares is under 0.20, and the verdict is "held" or "undecided", not
+  "failed". I put about even odds between those two.
+* Band T: the Value Fetcher patch changes no prediction (forced). The Position Transmitter heads are all below layer
+  30, so the same holds for the 45.
+
+If B1 fails for band L with the gate passed, the fine-tune found another route, and the Llama-7B result is a fact
+about how Goat and FLoat improved and not about fine-tuning this task in general.
+
