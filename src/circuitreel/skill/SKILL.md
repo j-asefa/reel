@@ -17,6 +17,7 @@ or layer, with verdicts against a noise floor.
 | A training script you can edit, run not started | The workflow below | |
 | The run finished without `watch`, and the Trainer saved LoRA checkpoints | `circuitreel probe --checkpoints OUTPUT_DIR` | [reference/without-a-record.md](reference/without-a-record.md) |
 | Only two models: a full fine-tune, a merge, an edited model, or an adapter | `circuitreel cost BASE EDITED` | [reference/without-a-record.md](reference/without-a-record.md) |
+| The user wants a recorded step in another tool (TransformerLens, plain transformers), or to follow training there | `circuitreel checkpoint runs/NAME --step N --out DIR`, or `bridge_at("runs/NAME", step)` | [reference/records.md](reference/records.md) |
 | A machine type not used before, or runs compared across machines | `circuitreel preflight` first | [reference/machines.md](reference/machines.md) |
 | "Which heads did the fine-tune put this behaviour in?", with two models from one base | `circuitreel swap HOST DONOR` (heads' weights, not outputs) | [reference/interventions.md](reference/interventions.md) |
 | "Which heads does this answer depend on?", or checking such a claim | Interventions, by script | [reference/interventions.md](reference/interventions.md) |

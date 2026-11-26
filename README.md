@@ -38,6 +38,8 @@ circuitreel probe runs/x --full             # interventions on the same snapshot
 circuitreel serve runs/x                    # the dashboard as a local web page
 ```
 
+Any recorded step opens in the tool you already use: `circuitreel checkpoint runs/x --step N --out DIR` writes a plain model folder, and `bridge_at("runs/x", step)` gives a TransformerLens model, live while the run trains.
+
 No training record? `circuitreel probe --checkpoints OUTPUT_DIR` reads a Trainer's saved LoRA checkpoints, and `circuitreel cost BASE EDITED` compares any edited model, merge or adapter with its base. Details: [docs/fine-tuning.md](docs/fine-tuning.md).
 
 ## Your own training loop

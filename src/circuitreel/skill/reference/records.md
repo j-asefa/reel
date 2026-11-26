@@ -67,3 +67,21 @@ records above and `circuitreel check` do. Before reading head-level results for 
 that went wrong, check: the chat template matches the base model, labels are not masked away,
 an end-of-sequence token is present, the learning rate and step count are sane, and the loss in
 `loss.jsonl` actually fell.
+
+## The model at a recorded step, for another tool
+
+`runs/NAME/spool` holds the trainable weights at every snapshot step. To hand one to another tool:
+
+    circuitreel checkpoint runs/NAME --list
+    circuitreel checkpoint runs/NAME --step 200 --out out/step200     # a Hugging Face model folder, adapter merged in
+
+In Python, `circuitreel.atstep.model_at("runs/NAME", step)` returns the plain model, and
+`circuitreel.integrations.transformer_lens.bridge_at("runs/NAME", step)` a TransformerLens 4 bridge.
+`circuitreel.atstep.steps("runs/NAME", follow=True)` yields each recorded step and waits for new ones while the run
+trains; that needs a second GPU or machine that can read the spool.
+
+- Only recorded steps exist. Do not offer a step between two snapshots.
+- The model is refused if its frozen weights are not the trainer's; report the refusal, do not work round it.
+- Merging an adapter into a quantised base rounds the weights. Say so, or use `--no-merge`.
+- This has been tested on a tiny model on CPU only. Say that if the user relies on it for a real run.
+

@@ -80,6 +80,15 @@ def main(argv=None):
     w.add_argument("--dtype", default=None)
     w.add_argument("--device", default=None)
     w.add_argument("--seed", type=int, default=0)
+    cp = sub.add_parser("checkpoint", help="write the model as it was at a recorded step of a watch run as a model folder any tool "
+                                         "can load (Hugging Face format, the adapter merged in)")
+    cp.add_argument("run_dir")
+    cp.add_argument("--out", help="folder to write (not needed with --list)")
+    cp.add_argument("--step", type=int, default=None, help="a recorded step (default: the last one)")
+    cp.add_argument("--list", action="store_true", help="print the recorded steps and stop")
+    cp.add_argument("--no-merge", action="store_true", help="keep a PEFT adapter separate from its base")
+    cp.add_argument("--device", default=None)
+    cp.add_argument("--model", default=None, help="module:function that builds the model, when the run's recipe cannot")
     k = sub.add_parser("check", help="input checks on a watch directory's records: no GPU, usable once training has started")
     k.add_argument("run_dir", help="the directory given to circuitreel.watch (or its spool)")
     p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch, or a Trainer's saved checkpoints; "
@@ -232,6 +241,22 @@ def main(argv=None):
         except (SwapError, SetupError) as err:
             print(f"circuitreel swap: {err}", file=sys.stderr)
             return 2
+        return 0
+    if args.cmd == "checkpoint":
+        from .atstep import save_step, steps
+        from .offline import SetupError
+        from .snapshots import SpoolError
+        try:
+            if args.list:
+                print(" ".join(str(s) for s in steps(args.run_dir)))
+                return 0
+            if not args.out:
+                raise SetupError("give --out, the folder to write (or --list)")
+            info = save_step(args.run_dir, args.out, args.step, args.device, not args.no_merge, args.model)
+        except (SetupError, SpoolError) as err:
+            print(f"circuitreel checkpoint: {err}", file=sys.stderr)
+            return 2
+        print(f"wrote {args.out}: step {info['step']} of {info['run']}" + (", adapter merged into " + str(info['base']) if info["merged"] else ""))
         return 0
     if args.cmd == "check":
         from .checks import RULES, input_checks, not_checked

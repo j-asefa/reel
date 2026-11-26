@@ -44,6 +44,42 @@ circuitreel serve runs/x                    # optional: the dashboard as a local
 
 The first 4-bit attempt stopped training at step 0: the quantisation settings hold a torch dtype, which the recipe could not write as JSON. Writing the recipe now converts such values and can no longer raise; if a model cannot be described, training goes on and `probe` asks for `--model`. **Not run:** the stock transformers + PEFT path with a 4-bit base (bitsandbytes needs CUDA; only Unsloth was run on the GPU), models other than Qwen3-0.6B, and `--follow` from a second machine.
 
+## Open any recorded step in another tool
+
+`watch` keeps the trainable weights at every snapshot step, so the model at any of those steps can be handed to
+whatever you already use, during training or after it.
+
+```bash
+circuitreel checkpoint runs/x --list                         # the recorded steps
+circuitreel checkpoint runs/x --step 200 --out out/step200   # a Hugging Face model folder, the adapter merged in
+```
+
+```python
+from circuitreel.atstep import model_at, steps
+model, tok, info = model_at("runs/x", step=200)              # a plain transformers model
+
+from circuitreel.integrations.transformer_lens import bridge_at
+for step in steps("runs/x", follow=True):                    # every snapshot, and new ones while the run trains
+    bridge = bridge_at("runs/x", step)                       # a TransformerLens 4 TransformerBridge at that step
+    logits, cache = bridge.run_with_cache(prompt)
+```
+
+* The model is rebuilt from what `watch` recorded, as `circuitreel probe` rebuilds it, and refused if its frozen
+  weights are not the trainer's. A step that was not recorded is refused, not interpolated.
+* `merge=False` (`--no-merge`) keeps a PEFT adapter separate. Merging into a 4-bit or 8-bit base rounds the merged
+  weights; you are warned.
+* **Following a run live** needs a second GPU or machine that can read `runs/x/spool`, and is one snapshot behind
+  the trainer. Each snapshot is a complete file before it appears. For a LoRA adapter a snapshot is megabytes; for a
+  full fine-tune it is every trainable weight.
+* TransformerLens gets the trainer's weights unprocessed. Its `enable_compatibility_mode()` folds the layer norms
+  and centres weights, after which logits still agree but internal activations are not the trainer's.
+* A run recorded from the Trainer's own checkpoints (`weights.json` in place of `spool.json`) needs none of this:
+  each `checkpoint-N` folder is already an adapter.
+
+Tested on a tiny Llama with a LoRA adapter on CPU: the last step reproduces the trained model's logits, step 0 the
+base model's, and a TransformerLens bridge the same logits with its hooks working (`tests/test_atstep.py`). It has
+not been run on a real model or a GPU, or against a run that is training on another machine.
+
 ## A run that is already on disk: probe the Trainer's checkpoints
 
 Config-driven trainers (axolotl, LLaMA Factory, Unsloth Studio) have no training script to add `watch` to, and a run that went wrong has usually finished already. (A run that had `watch` and saved checkpoints is probed with `circuitreel probe runs/x`: the record supplies what this section's flags stand in for, and the base is verified.) If the Hugging Face `Trainer` saved LoRA checkpoints (`save_strategy="steps"`, `save_steps=N`), those are the snapshots; nothing is added to training:

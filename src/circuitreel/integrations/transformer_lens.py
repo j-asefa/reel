@@ -102,3 +102,32 @@ def attach(model) -> Adapter:
         handles.append(hooks[names["hook_z"]].register_forward_hook(on_z))
         taps[layer] = tap
     return Adapter(model, taps, handles)
+
+
+def bridge_at(run_dir, step=None, device=None, model_spec=None, allow_cast=False, **boot):
+    """A ``TransformerBridge`` holding the model as it was at ``step`` of a ``circuitreel.watch`` run (default: the
+    last recorded step), with any adapter merged in:
+
+        from circuitreel.integrations.transformer_lens import bridge_at
+        from circuitreel.atstep import steps
+        for step in steps("runs/x", follow=True):           # while training runs, on another GPU or machine
+            model = bridge_at("runs/x", step)
+            logits, cache = model.run_with_cache(prompt)
+
+    The weights are the trainer's, unprocessed: TransformerLens folds nothing unless you call
+    ``enable_compatibility_mode()`` on the result. ``boot`` is passed to ``TransformerBridge.boot_transformers``;
+    give ``model_name=`` when the run's base model has no recorded name. The bridge's ``circuitreel_step`` attribute
+    says which step it holds."""
+    from transformer_lens.model_bridge import TransformerBridge
+    from ..atstep import model_at
+    model, tok, info = model_at(run_dir, step, device, True, model_spec, allow_cast)
+    name = boot.pop("model_name", None) or info["base"]
+    if not name:
+        raise ValueError("this run's base model has no recorded name; pass model_name=")
+    if tok is not None:
+        boot.setdefault("tokenizer", tok)
+    if boot.get("tokenizer") is None:
+        raise ValueError("no tokenizer could be loaded for this run and TransformerLens needs one; pass tokenizer=")
+    bridge = TransformerBridge.boot_transformers(name, hf_model=model, **boot)
+    bridge.circuitreel_step = info
+    return bridge
