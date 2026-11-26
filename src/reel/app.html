@@ -12,6 +12,7 @@
   header { padding:12px 20px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:baseline; }
   header h1 { font-size:17px; margin:0; } header span { color:var(--muted); }
   main { display:grid; grid-template-columns:270px 1fr; min-height:calc(100vh - 50px); }
+  main > *, .grid > * { min-width:0; }   /* or a wide child (the run strip, a table) stretches the whole page on a phone */
   nav { border-right:1px solid var(--line); padding:12px; }
   nav h2, section h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 8px; }
   .run { padding:9px 10px; border-radius:8px; cursor:pointer; margin-bottom:4px; border:1px solid transparent; }
@@ -26,7 +27,7 @@
   .chip.aborted,.chip.failed,.chip.stalled { color:var(--bad); border-color:var(--bad); }
   .bar { height:6px; background:var(--line); border-radius:3px; width:220px; overflow:hidden; } .bar i { display:block; height:100%; background:var(--accent); }
   .kv { display:grid; grid-template-columns:max-content 1fr; gap:3px 14px; } .kv dt { color:var(--muted); } .kv dd { margin:0; }
-  svg { width:100%; height:190px; display:block; } .axis { stroke:var(--line); } .lab { fill:var(--muted); font-size:10px; }
+  svg { width:100%; height:auto; display:block; } .axis { stroke:var(--line); } .lab { fill:var(--muted); font-size:10px; }
   .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--muted); margin-top:4px; } .legend i { display:inline-block; width:10px; height:3px; margin-right:5px; vertical-align:middle; }
   .finding { border-left:3px solid var(--line); padding:6px 10px; margin-bottom:8px; } .finding.warning { border-color:var(--warn); } .finding b { display:block; }
   .finding small, .note, .empty { color:var(--muted); } .events { max-height:260px; overflow:auto; font-size:12.5px; }
@@ -36,6 +37,10 @@
   .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; } #msg { color:var(--warn); margin-top:8px; min-height:1.3em; }
   table { border-collapse:collapse; width:100%; font-size:12.5px; } td,th { text-align:left; padding:3px 8px 3px 0; border-bottom:1px solid var(--line); } th { color:var(--muted); font-weight:500; }
   @media (max-width: 820px) {
+    body { font-size:15px; } input, button { font-size:16px; } .lab { font-size:11px; } header { padding:10px 12px; }
+    .top { gap:8px 12px; } .top h2 { font-size:17px; width:100%; overflow-wrap:anywhere; } .top .note { width:100%; }
+    .kv { grid-template-columns:minmax(90px,max-content) 1fr; } .kv dd { overflow-wrap:anywhere; } nav { padding:10px 12px; }
+    td, th { padding-right:6px; } .legend { font-size:13px; } .actions button, .actions a { flex:1 1 auto; } .actions a button { width:100%; }
     main { grid-template-columns:1fr; } nav { border-right:0; border-bottom:1px solid var(--line); }
     #runs { display:flex; gap:6px; overflow-x:auto; } .run { min-width:170px; margin-bottom:0; }
     #detail { padding:12px; } .grid { grid-template-columns:1fr; } .bar { width:120px; }
@@ -74,7 +79,8 @@ async function api(path, body) {
 
 // A line chart: series = [{name, xs, ys}], one y axis, x = training step. Nulls break the line.
 function chart(series, opts = {}) {
-  const W = 560, H = 190, L = 40, R = 8, T = 8, B = 22;
+  // drawn at the size it is shown, so labels stay readable on a phone instead of shrinking with the picture
+  const narrow = innerWidth < 820, W = narrow ? Math.max(280, Math.min(560, innerWidth - 50)) : 560, H = narrow ? 210 : 190, L = narrow ? 44 : 40, R = 10, T = 8, B = 24;
   const pts = series.flatMap(s => s.xs.map((x, i) => [x, s.ys[i]])).filter(p => p[1] != null);
   if (!pts.length) return '<div class="empty">Nothing recorded yet.</div>';
   let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = opts.min ?? Math.min(...pts.map(p => p[1])), y1 = opts.max ?? Math.max(...pts.map(p => p[1]));
@@ -82,7 +88,8 @@ function chart(series, opts = {}) {
   const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
   let out = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || "chart")}">`;
   for (let i = 0; i <= 4; i++) { const y = y0 + (y1 - y0) * i / 4; out += `<line class="axis" x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}"/><text class="lab" x="${L - 5}" y="${Y(y) + 3}" text-anchor="end">${fmt(y, 2)}</text>`; }
-  for (let i = 0; i <= 4; i++) { const x = x0 + (x1 - x0) * i / 4; out += `<text class="lab" x="${X(x)}" y="${H - 6}" text-anchor="middle">${Math.round(x)}</text>`; }
+  const ticks = narrow ? 3 : 4;
+  for (let i = 0; i <= ticks; i++) { const x = x0 + (x1 - x0) * i / ticks; out += `<text class="lab" x="${X(x)}" y="${H - 6}" text-anchor="${i === 0 ? "start" : i === ticks ? "end" : "middle"}">${Math.round(x)}</text>`; }
   series.forEach((s, k) => {
     let d = "", pen = false;
     s.xs.forEach((x, i) => { if (s.ys[i] == null) { pen = false; return; } d += (pen ? "L" : "M") + X(x).toFixed(1) + " " + Y(s.ys[i]).toFixed(1); pen = true; });
