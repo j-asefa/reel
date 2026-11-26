@@ -3,7 +3,9 @@
 Written 2026-11-26, before any run, and revised twice the same day, still before any run. Revision 1 (c8d4e8f): the
 owner asked for the fine-tunes to learn arithmetic, as Goat did, and for circuitreel's snapshots to find how much
 training the effect needs. Revision 2 (this one): windflower reviewed c8d4e8f at the owner's request and found it not
-ready; its findings and what was done about each are listed at the end. Nothing here has been run.
+ready; its findings and what was done about each are listed at the end. Revision 3: windflower reviewed f81efaf
+(revision 2) for the owner, found step 0 and the pilot ready and B3 not, and made the changes listed at the end at
+the owner's instruction. Nothing here has been run.
 
 ## Why
 
@@ -81,11 +83,23 @@ and 15) are run as well, so its rows can be set beside Goat's 0.766 and 0.816.
 **"At least half", everywhere below:** holds at 0.60 or more of the gain, fails at 0.40 or less, and is undecided
 between. `../cmap_check` already met 48% against a 50% bar; a bar the intervals cannot resolve decides nothing.
 
+**"Less than half of what the Value Fetcher patch recovers"** (G3, B2) compares two noisy numbers, so it gets the
+same rule: for each control, holds when its recovery is at most 0.40 of the Value Fetcher group's, fails at 0.60
+or more, and is undecided between. The test holds if every control holds, fails if any control fails, and is
+undecided otherwise.
+
+**Two seeds.** Where a band has two fine-tunes that pass the gate, a test is scored on each and holds only if it
+holds on both; it fails if it fails on either; otherwise it is undecided. The means are reported beside them.
+
 ## Step 0: before renting anything
 
 The whole path on a tiny random Llama: a banded LoRA through the training script, `watch`, `probe` and the measures.
 This is the first plain-PEFT banded run through circuitreel. Free disk on the rented machine is checked before
 training starts; the pilot's snapshots need about 11 GB.
+
+Step 0 also confirms that `circuitreel probe` writes the top token for every probe at every snapshot. Z1 and Z2
+compare per-task predictions; if the answers file holds only a margin, the probe is changed to record the top token
+before anything is rented, and that change is tested here.
 
 ## Step 1: the pilot, with circuitreel watching
 
@@ -140,6 +154,10 @@ the same fixed budget: 3 x N* examples, at most 400,000. Order: L, then C, then 
 band is retuned (rate, rank, steps) after a gate failure. A second seed for L and for C if the first has the side
 effect; a seed that fails the gate is reported and not replaced.
 
+The cap binds when N* is above 133,000 examples: a band then gets less than 3 x N*. In that case a band that fails
+the gate is reported as "not shown in the budget" whatever its arithmetic loss, and the third outcome under "What
+each outcome means" is not drawn from it.
+
 A band that fails the gate is reported with both curves. If its arithmetic loss reached the pilot's at N*, it
 learned arithmetic without the side effect, which is the informative case. If not, it did not learn arithmetic in
 the budget, and says little.
@@ -154,7 +172,16 @@ cached output patch equals the model-to-model patch on all 500.
 * the paper's output patch for the Value Fetcher group, Value Fetcher plus Position Transmitter, Position Detector,
   Structure Reader and the full circuit;
 * five control groups shaped like the Value Fetcher group (same number of heads per layer, none in the circuit);
-* a layer profile: every head of one layer patched by output, at the last token and again at all positions.
+* a layer profile: every head of one layer patched by output, at the last token and again at all positions;
+* for band C only, by weight: the 35 Value Fetcher heads inside the band transplanted into Llama
+  (`circuitreel.weightswap.transplant`), and five control groups with the same number of heads in each layer, drawn
+  from the band's other heads. Reported, not tested. It says whether band C is a case where the patch and the
+  weights agree, or one where the gain sits in the band's other heads.
+
+**A larger evaluation set for B3.** Lines 500 to 6,999 of the same data file are used by nothing else (arm 2 trains
+on lines 7,000 onward). The first 2,000 of them whose context shares nothing with arm 2's training lines are the B3
+set. Llama's accuracy, each fine-tune's accuracy and the Value Fetcher plus Position Transmitter patch are measured
+on it for bands L and C. Everything else stays on the first 500, so it sits beside `../cmap_check`.
 
 ## Tests
 
@@ -166,7 +193,12 @@ is intended.
 |---|---|---|
 | B1 | L | the Value Fetcher and Position Transmitter output patch recovers at least half of the gain, though every one of those heads has Llama's weights exactly |
 | B2 | L | every control group's patch recovers less than half of what the Value Fetcher patch recovers |
-| B3 | L against C | the share that patch recovers in band C differs from the share it recovers in band L by less than 0.20 |
+| B3 | L against C | B1 holds for band L, and the share that patch recovers in band C differs from the share it recovers in band L by less than 0.20: the whole 95% interval of the difference lies inside ±0.20 |
+
+B3 is scored on the 2,000-task set. The interval is a bootstrap over tasks, resampling the same tasks for both
+bands. B3 fails when the whole interval lies outside ±0.20, and is undecided otherwise. If B1 does not hold for band
+L, B3 is not scored: a small share in both bands would pass the 0.20 bar while meaning something else (see the
+outcomes).
 
 B1 and B2 holding cannot by themselves show the patch is blind to location: with only layers 0 to 13 trained, any
 recovery by a head above them is recovery by unmoved weights, by construction. B3 is the test that can contradict
@@ -186,7 +218,14 @@ reported and not tested.
 LoRA rank 16 on bands L, C, A and B, 300 steps at a constant rate of 1e-4 on entity-tracking lines 7,000 onward (no
 context shared with the 500 evaluation tasks), loss on the answer token, two seeds, float32 base. Every band should
 learn the task directly, so this is where B3 is most likely to be scorable. Its gate is the same 0.10 held over
-the last three snapshots; its checks, measures and tests are the same. It asks what the patch says when the trained
+the last three snapshots; its checks, measures and tests are the same.
+
+Arm 2 has one more band, reported and not tested: **T, layers 30 and 31**, above every Value Fetcher head (they are
+in layers 14 to 29), one seed. Every Value Fetcher head's output is then identical in the two models, so the Value
+Fetcher patch must recover exactly nothing; the Position Transmitter heads are checked the same way if none is in
+layers 30 or 31. This is the one case where the patch is forced to read low. It bounds the claim: L against C can
+show the patch does not tell "at the heads" from "below the heads", and T shows what it does tell, that a change
+is not above them. It asks what the patch says when the trained
 layers learn the task itself, which is not how Goat came to improve at it, and its results are reported under that
 description.
 
@@ -194,7 +233,11 @@ description.
 
 * B1, B2 and B3 hold: with the truth known, the published procedure attributes a change made below layer 14 to
   heads above it, and reads the same when the change is in those heads' own layers. On this model and task, the
-  patch says through which heads a change arrives and nothing about where it was made.
+  patch says through which heads a change arrives and does not tell a change made at those heads from one made
+  below them. Band T says what it can tell: that the change is not above them.
+* B1 undecided or failed for band L and the patch recovers little in band C as well: the patch names nothing in
+  either band. That is not blindness to location; it says these fine-tunes do not route their gain through the
+  published heads, and B3 is not scored.
 * B3 fails, the patch reading much higher for band C: the patch is partly sensitive to location, and the Llama-7B
   result needs stating more narrowly than `../cmap_check` does.
 * Band L fails the gate having learned arithmetic: the side effect cannot be produced from those layers alone by
@@ -225,7 +268,8 @@ None of this is measured; the first 40 steps of the pilot replace these estimate
 examples on an H100 ($3.49 an hour): the pilot, with loading, probing 40 snapshots and the G rows, about 2.5 hours
 ($9). Each band at N* = 100,000, so 300,000 examples, about 2 hours with its measures ($7); four bands $28, or $14
 for L and C alone. Arm 2 about $7. That is $30 to $44 against a limit of $50 for everything in this plan, which
-leaves room for one void run; `../cmap_check` had one. If the limit would be passed, bands A and B are dropped first
+leaves room for one void run; `../cmap_check` had one. Revision 3 adds forward passes only for the 2,000-task set
+and the band C weight row (a few minutes each), and one 300-step fine-tune for band T: under $2 together. If the limit would be passed, bands A and B are dropped first
 and second seeds next.
 
 ## Review
@@ -249,3 +293,22 @@ revision 2 does:
 | Reproduce the published pattern on the pilot before any band | G1 to G4 |
 | Cost left out loading, probing and the layer profile; disk | estimates redone, order of what is dropped stated, disk checked first |
 | Jain et al. (ICLR 2024) as possible prior work | added from its abstract; not read in full |
+
+windflower reviewed f81efaf on 2026-11-26 for the owner, who asked for the plan to be updated as the review was
+written. (That review was written without sight of thread 5fdd7d91; its author reviewed only f99ff88 before it.)
+Step 0 and the pilot were found ready as written; none of the changes below touches them.
+
+| Finding | Done in revision 3 |
+|---|---|
+| 1. B3 could pass hollow: a small share in both bands meets the 0.20 bar | B3 requires B1 for band L; the both-small case is its own outcome |
+| 2. The 0.20 bar cannot be resolved near the gate (about ±0.4 on a share at a gain of 0.10) | a paired bootstrap interval decides held, failed or undecided; B3 scored on 2,000 unused tasks |
+| 3. Band C had no weight row, so "contains the heads" could not be told from "the gain is in the band's other heads" | the 35 in-band Value Fetcher heads transplanted, with five in-band control groups; reported |
+| 4. "Nothing about where it was made" is more than L against C can show | band T (layers 30 and 31) added to arm 2, reported; the outcome reworded |
+| 5. The ratio tests (G3, B2) had no undecided zone | the 0.40 / 0.60 rule applied to each control |
+| 6. How two seeds combine was unstated | both must hold; means reported |
+| 7. 3 x N* is capped at 400,000, so it is less than 3 x N* above N* = 133,000 | a gate failure under the cap is reported as "not shown in the budget" |
+| 8. Z1 and Z2 need a top token per task from `probe` | confirmed, or added and tested, in step 0 |
+
+Still open, from the review of f99ff88: quote the sentence of Prakash et al. that a reader of the patch would
+conclude from, so the result is set against what the paper says and not against a paraphrase. It needs the paper
+open and is not done here.
