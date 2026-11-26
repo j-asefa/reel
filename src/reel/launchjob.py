@@ -90,6 +90,11 @@ def main(argv=None) -> int:
         status["state"] = "done" if ended == "finished" else "stopped"
         code = 0 if ended == "finished" else 1
     finally:
+        try:                                                    # what the job on the machine printed, before it is gone
+            logs = subprocess.run([sky, "logs", cluster, "--no-follow"], capture_output=True, text=True, timeout=180)
+            (local / "remote-job.log").write_text((logs.stdout or "") + (logs.stderr or ""))
+        except (OSError, subprocess.SubprocessError) as e:
+            (local / "remote-job.log").write_text(f"could not fetch the job's log: {e}\n")
         for attempt in range(3):
             down = subprocess.run([sky, "down", "-y", cluster])
             status["teardown"] = "ok" if down.returncode == 0 else f"sky down exited {down.returncode} (attempt {attempt + 1})"
