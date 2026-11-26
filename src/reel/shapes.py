@@ -136,6 +136,22 @@ class Series(BaseModel):
     available_names: list[str]
 
 
+class GroupCurve(BaseModel):
+    steps: list[int]
+    accuracy: list[Optional[float]]
+    logprob: list[Optional[float]]
+    retention: list[Optional[float]]
+
+
+class ProbeCurve(BaseModel):
+    schema_: str = Field("reel.probe_curve/1", alias="schema")
+    run_id: str
+    as_of: float
+    record: Optional[str] = Field(None, description='"finished" (run.json), "in_progress" (run.live.json) or null when the run was never probed')
+    mode: Optional[str] = None
+    groups: dict[str, GroupCurve]
+
+
 class Job(BaseModel):
     schema_: str = Field("reel.job/1", alias="schema")
     job_id: str

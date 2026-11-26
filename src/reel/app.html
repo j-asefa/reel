@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>reel</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2330; --muted:#667085; --line:#e3e6eb; --accent:#2f6fed; --good:#17803d; --warn:#b45309; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1318; --card:#171c24; --ink:#e6e9ee; --muted:#94a0b4; --line:#262d38; --accent:#7aa5ff; --good:#4ade80; --warn:#fbbf24; --bad:#f87171; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:12px 20px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:baseline; }
+  header h1 { font-size:17px; margin:0; } header span { color:var(--muted); }
+  main { display:grid; grid-template-columns:270px 1fr; min-height:calc(100vh - 50px); }
+  nav { border-right:1px solid var(--line); padding:12px; }
+  nav h2, section h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 8px; }
+  .run { padding:9px 10px; border-radius:8px; cursor:pointer; margin-bottom:4px; border:1px solid transparent; }
+  .run:hover { background:var(--card); } .run.on { background:var(--card); border-color:var(--line); }
+  .run b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .run small { color:var(--muted); }
+  #detail { padding:16px 20px; } .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(380px,1fr)); gap:14px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .top { display:flex; flex-wrap:wrap; gap:10px 18px; align-items:center; margin-bottom:14px; }
+  .top h2 { font-size:19px; text-transform:none; letter-spacing:0; color:var(--ink); margin:0; }
+  .chip { padding:2px 9px; border-radius:99px; font-size:12px; border:1px solid var(--line); }
+  .chip.running { color:var(--accent); border-color:var(--accent); } .chip.finished,.chip.done { color:var(--good); border-color:var(--good); }
+  .chip.aborted,.chip.failed,.chip.stalled { color:var(--bad); border-color:var(--bad); }
+  .bar { height:6px; background:var(--line); border-radius:3px; width:220px; overflow:hidden; } .bar i { display:block; height:100%; background:var(--accent); }
+  .kv { display:grid; grid-template-columns:max-content 1fr; gap:3px 14px; } .kv dt { color:var(--muted); } .kv dd { margin:0; }
+  svg { width:100%; height:190px; display:block; } .axis { stroke:var(--line); } .lab { fill:var(--muted); font-size:10px; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:12px; color:var(--muted); margin-top:4px; } .legend i { display:inline-block; width:10px; height:3px; margin-right:5px; vertical-align:middle; }
+  .finding { border-left:3px solid var(--line); padding:6px 10px; margin-bottom:8px; } .finding.warning { border-color:var(--warn); } .finding b { display:block; }
+  .finding small, .note, .empty { color:var(--muted); } .events { max-height:260px; overflow:auto; font-size:12.5px; }
+  .events div { padding:3px 0; border-bottom:1px solid var(--line); display:grid; grid-template-columns:70px 110px 1fr; gap:8px; } .events .warning { color:var(--warn); }
+  button { font:inherit; padding:6px 12px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button:hover { border-color:var(--accent); } button:disabled { opacity:.5; cursor:default; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; } #msg { color:var(--warn); margin-top:8px; min-height:1.3em; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; } td,th { text-align:left; padding:3px 8px 3px 0; border-bottom:1px solid var(--line); } th { color:var(--muted); font-weight:500; }
+  input { font:inherit; padding:6px 8px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); width:100%; margin-bottom:6px; }
+</style>
+</head>
+<body>
+<header><h1>reel</h1><span id="sub">training runs on this machine</span></header>
+<main>
+  <nav>
+    <h2>Runs</h2>
+    <div id="runs"><div class="empty">No runs registered.</div></div>
+    <h2 style="margin-top:18px">Add a run</h2>
+    <input id="path" placeholder="path to a circuitreel run directory" aria-label="Run directory">
+    <button id="add">Register</button>
+  </nav>
+  <div id="detail"><div class="empty">Choose a run.</div></div>
+</main>
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const COLORS = ["#2f6fed", "#e8590c", "#17803d", "#9333ea", "#0891b2", "#be185d", "#a16207", "#475569"];
+const fmt = (v, d = 3) => v == null ? "–" : v !== 0 && Math.abs(v) < 0.01 ? v.toExponential(1) : (Math.abs(v) >= 100 ? v.toFixed(0) : Number(v.toFixed(d)).toString());
+const ago = t => { if (!t) return "–"; const s = Date.now() / 1000 - t; return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago"; };
+let current = null, seq = 0, feed = [], busy = false, lastMsg = "";
+
+async function api(path, body) {
+  const r = await fetch(path, body ? {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)} : undefined);
+  const j = await r.json().catch(() => ({error: "not JSON"}));
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+
+// A line chart: series = [{name, xs, ys}], one y axis, x = training step. Nulls break the line.
+function chart(series, opts = {}) {
+  const W = 560, H = 190, L = 40, R = 8, T = 8, B = 22;
+  const pts = series.flatMap(s => s.xs.map((x, i) => [x, s.ys[i]])).filter(p => p[1] != null);
+  if (!pts.length) return '<div class="empty">Nothing recorded yet.</div>';
+  let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = opts.min ?? Math.min(...pts.map(p => p[1])), y1 = opts.max ?? Math.max(...pts.map(p => p[1]));
+  if (x1 === x0) x1 = x0 + 1; if (y1 === y0) y1 = y0 + 1;
+  const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  let out = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.label || "chart")}">`;
+  for (let i = 0; i <= 4; i++) { const y = y0 + (y1 - y0) * i / 4; out += `<line class="axis" x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}"/><text class="lab" x="${L - 5}" y="${Y(y) + 3}" text-anchor="end">${fmt(y, 2)}</text>`; }
+  for (let i = 0; i <= 4; i++) { const x = x0 + (x1 - x0) * i / 4; out += `<text class="lab" x="${X(x)}" y="${H - 6}" text-anchor="middle">${Math.round(x)}</text>`; }
+  series.forEach((s, k) => {
+    let d = "", pen = false;
+    s.xs.forEach((x, i) => { if (s.ys[i] == null) { pen = false; return; } d += (pen ? "L" : "M") + X(x).toFixed(1) + " " + Y(s.ys[i]).toFixed(1); pen = true; });
+    out += `<path d="${d}" fill="none" stroke="${COLORS[k % COLORS.length]}" stroke-width="1.8"/>`;
+    if (s.xs.length <= 40) s.xs.forEach((x, i) => { if (s.ys[i] != null) out += `<circle cx="${X(x)}" cy="${Y(s.ys[i])}" r="2.4" fill="${COLORS[k % COLORS.length]}"><title>${esc(s.name)} at step ${x}: ${fmt(s.ys[i], 4)}</title></circle>`; });
+  });
+  out += "</svg>";
+  if (series.length > 1 || opts.legend) out += '<div class="legend">' + series.map((s, k) => `<span><i style="background:${COLORS[k % COLORS.length]}"></i>${esc(s.name)}</span>`).join("") + "</div>";
+  return out;
+}
+
+async function loadRuns() {
+  const {runs} = await api("/api/runs");
+  $("#runs").innerHTML = runs.length ? runs.map(r => `<div class="run ${r.run_id === current ? "on" : ""}" data-id="${esc(r.run_id)}"><b>${esc(r.name)}</b><small>${esc(r.state || (r.available ? "?" : "not found"))} · step ${r.step ?? "–"}${r.total_steps ? " of " + r.total_steps : ""} · ${esc(r.kind)}</small></div>`).join("") : '<div class="empty">No runs registered.</div>';
+  document.querySelectorAll(".run").forEach(el => el.onclick = () => { current = el.dataset.id; feed = []; seq = 0; lastMsg = ""; refresh(); });
+  if (!current && runs.length) { current = runs[runs.length - 1].run_id; }
+}
+
+async function loadDetail() {
+  if (!current) return;
+  const id = encodeURIComponent(current);
+  const [st, fi, curve, ev] = await Promise.all([api(`/api/runs/${id}`), api(`/api/runs/${id}/findings`), api(`/api/runs/${id}/probe_curve`), api(`/api/events?run_id=${id}&after=${seq}`)]);
+  seq = ev.next_seq; feed = feed.concat(ev.events).slice(-200);
+  const names = ["loss", "eval_loss"]; let ser = {series: {}, available_names: []};
+  try { ser = await api(`/api/runs/${id}/series?names=loss&max_points=300`); } catch (e) {}
+  const extra = (ser.available_names || []).filter(n => n === "learning_rate" || n === "grad_norm" || n.startsWith("gpu"));
+  let more = {series: {}}; if (extra.length) { try { more = await api(`/api/runs/${id}/series?names=${extra.join(",")}&max_points=300`); } catch (e) {} }
+  const t = st.training, pct = t.total_steps ? Math.min(100, 100 * (t.step || 0) / t.total_steps) : 0;
+  const stalled = feed.some(e => e.kind === "run_stalled") && t.state === "running";
+  const p = st.probe, live = st.probe_in_progress, m = st.machine;
+  const loss = ser.series.loss ? [{name: "loss", xs: ser.series.loss.steps, ys: ser.series.loss.values}] : [];
+  const groups = Object.entries(curve.groups || {}).map(([name, g]) => ({name, xs: g.steps, ys: g.accuracy}));
+  const gpu = Object.entries(more.series || {}).filter(([n]) => n.endsWith(".utilization")).map(([name, g]) => ({name, xs: g.unix.map(u => Math.round((u - g.unix[0]) / 60)), ys: g.values}));
+  const lr = more.series.learning_rate ? [{name: "learning rate", xs: more.series.learning_rate.steps, ys: more.series.learning_rate.values}] : [];
+  const holding = st.jobs.length > 0;
+  $("#detail").innerHTML = `
+    <div class="top"><h2>${esc(st.name)}</h2><span class="chip ${stalled ? "stalled" : esc(t.state)}">${stalled ? "stalled" : esc(t.state || "unknown")}</span>
+      <span>step ${t.step ?? "–"}${t.total_steps ? " of " + t.total_steps : ""}</span><div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
+      <span class="note">${esc(st.kind)} run · ${esc(t.trainer_device || "device not recorded")}${t.trainer_host ? " on " + esc(t.trainer_host) : ""} · last snapshot ${ago(t.last_snapshot_at)}</span></div>
+    <div class="grid">
+      <section><h2>Training loss</h2>${chart(loss, {label: "training loss by step"})}<div class="note">latest ${fmt(t.loss, 4)} at step ${t.step ?? "–"}</div></section>
+      <section><h2>What it learned and kept ${curve.record === "in_progress" ? "(probe in progress)" : ""}</h2>${chart(groups, {min: 0, max: 1, legend: true, label: "probe accuracy by group and step"})}
+        <div class="note">${curve.record ? "accuracy on the probe prompts, per group, at each probed step" : "Not probed yet."}${p && p.chat_retention ? ` · chat questions still right: ${p.chat_retention.kept} of ${p.chat_retention.first_correct}` : ""}</div></section>
+      <section><h2>Input checks</h2>${fi.findings.length ? fi.findings.map(f => `<div class="finding ${esc(f.severity)}"><b>${esc(f.severity)}: ${esc(f.id.replaceAll("_", " "))}</b>${esc(f.message)}<br><small>${esc(Object.entries(f.evidence).map(([k, v]) => k.replaceAll("_", " ") + " " + v).join(" · "))}</small></div>`).join("") : '<div class="empty">No rule fired. That is not a statement that the inputs are right.</div>'}
+        ${fi.not_checked.length ? `<details><summary class="note">${fi.not_checked.length} rule(s) could not be applied</summary>${fi.not_checked.map(n => `<div class="note">${esc(n)}</div>`).join("")}</details>` : ""}</section>
+      <section><h2>Probe</h2><dl class="kv">
+        <dt>Last finished</dt><dd>${p ? `${esc(p.mode)}, ${p.steps.length} steps (to ${p.steps[p.steps.length - 1]})` : "none"}</dd>
+        <dt>In progress</dt><dd>${live ? `${live.steps.length} steps so far${live.job_state ? ", job " + esc(live.job_state) : ", not a job of this server (it may have stopped)"}` : "none"}</dd>
+        <dt>Jobs holding the run</dt><dd>${st.jobs.map(j => `${esc(j.kind)} ${esc(j.job_id)} (${esc(j.state)}) <button data-cancel="${esc(j.job_id)}">Cancel</button>`).join("<br>") || "none"}</dd></dl>
+        ${p ? `<table><tr><th>group</th><th>n</th><th>accuracy</th><th>kept</th></tr>${p.groups.map(g => `<tr><td>${esc(g.group)}</td><td>${g.n ?? "–"}</td><td>${fmt(g.accuracy, 2)}</td><td>${fmt(g.retention, 2)}</td></tr>`).join("")}</table>` : ""}
+        <div class="actions"><button data-act="probe" data-mode="answers" ${holding ? "disabled" : ""}>Probe answers</button><button data-act="probe" data-mode="full" ${holding ? "disabled" : ""}>Probe with interventions</button>
+          <button data-act="follow" ${holding || t.state !== "running" || st.kind !== "spool" ? "disabled" : ""}>Follow live</button>${p ? `<a href="/api/runs/${id}/dashboard" target="_blank"><button>circuitreel dashboard</button></a>` : ""}</div><div id="msg" role="status">${esc(lastMsg)}</div></section>
+      ${m ? `<section><h2>Machine</h2><dl class="kv">${Object.entries(m).filter(([k, v]) => v != null && typeof v !== "object").map(([k, v]) => `<dt>${esc(k.replaceAll("_", " "))}</dt><dd>${esc(k.endsWith("_unix") || k.endsWith("_at") ? ago(v) : v)}</dd>`).join("")}</dl>${gpu.length ? chart(gpu, {min: 0, max: 100, legend: true, label: "GPU utilisation by minute"}) + '<div class="note">GPU utilisation (%), by minutes since the first reading</div>' : ""}</section>` : ""}
+      ${lr.length ? `<section><h2>Learning rate</h2>${chart(lr, {label: "learning rate by step"})}</section>` : ""}
+      <section><h2>Events</h2><div class="events">${feed.slice().reverse().map(e => `<div class="${esc(e.severity)}"><span>${e.at ? new Date(e.at * 1000).toLocaleTimeString() : "–"}</span><span>${esc(e.kind)}</span><span>${esc(e.summary)}</span></div>`).join("") || '<div class="empty">Nothing yet.</div>'}</div></section>
+    </div>`;
+  document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act, b.dataset.mode));
+  document.querySelectorAll("[data-cancel]").forEach(b => b.onclick = async () => { try { await api(`/api/jobs/${b.dataset.cancel}/cancel`, {}); } catch (e) { say(e.message); } refresh(); });
+}
+function say(text) { lastMsg = text; const el = $("#msg"); if (el) el.textContent = text; }
+async function act(kind, mode) {
+  const id = encodeURIComponent(current), request_id = `app-${kind}-${Date.now()}`;
+  try {
+    const job = kind === "probe" ? await api(`/api/runs/${id}/probe`, {request_id, mode}) : await api(`/api/runs/${id}/follow`, {request_id});
+    say(`Started ${job.kind} job ${job.job_id}.` + (job.caveats.length ? " Caveats: " + job.caveats.join(", ") : ""));
+  } catch (e) { say(e.message); return; }
+  setTimeout(refresh, 800);
+}
+async function refresh() { if (busy) return; busy = true; try { await loadRuns(); await loadDetail(); $("#sub").textContent = "updated " + new Date().toLocaleTimeString(); } catch (e) { $("#sub").textContent = "cannot reach the server: " + e.message; } finally { busy = false; } }
+$("#add").onclick = async () => { try { const r = await api("/api/runs", {path: $("#path").value.trim()}); current = r.run_id; feed = []; seq = 0; $("#path").value = ""; refresh(); } catch (e) { alert(e.message); } };
+refresh(); setInterval(refresh, 3000);
+</script>
+</body>
+</html>

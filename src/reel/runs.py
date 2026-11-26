@@ -226,6 +226,31 @@ def run_status(index: Index, run_id: str) -> S.RunStatus:
                        machine=_machine(run_dir, row["rental"]), jobs=held)
 
 
+def probe_curve(index: Index, run_id: str, record: str = "newest") -> S.ProbeCurve:
+    """Per probe group, accuracy and log-probability at every probed step: the curve of what the run learned and
+    kept. ``record``: "finished" (the last finished probe), "in_progress" (a probe still running or stopped partway)
+    or "newest" (the in-progress one when there is one)."""
+    if record not in ("newest", "finished", "in_progress"):
+        raise ReelError('record is "newest", "finished" or "in_progress"')
+    _, run_dir, _, _, _ = _open(index, run_id)
+    order = {"newest": ["in_progress", "finished"], "finished": ["finished"], "in_progress": ["in_progress"]}[record]
+    for which in order:
+        run = _json(run_dir / ("run.live.json" if which == "in_progress" else "run.json"))
+        if not run or "steps" not in run:
+            continue
+        groups: dict[str, dict] = {}
+        for r in sorted(((run.get("answer_summary") or {}).get("rows")) or [], key=lambda r: r["step"]):
+            g = groups.setdefault(r["group"], {"steps": [], "accuracy": [], "logprob": [], "retention": []})
+            g["steps"].append(int(r["step"]))
+            for k in ("accuracy", "logprob", "retention"):
+                g[k].append(r.get(k))
+        measurement = (run.get("probe") or {}).get("measurement")
+        return S.ProbeCurve(run_id=run_id, as_of=time.time(), record=which,
+                            mode="answers" if measurement == "answers_only" else "full",
+                            groups={k: S.GroupCurve(**v) for k, v in groups.items()})
+    return S.ProbeCurve(run_id=run_id, as_of=time.time(), record=None, groups={})
+
+
 def _machine(run_dir: Path, rental: Optional[dict]) -> Optional[dict]:
     from . import machine
     return machine.view(run_dir, rental)

@@ -1,69 +1,103 @@
 # reel
 
-Working name. One server for training and fine-tuning runs, meant to cover four things: orchestrate, train,
-observe and analyse. Agents use it through MCP; a desktop app will use a web API over the same functions.
-It is built on [circuitreel](https://github.com/j-asefa/circuitreel) (what happened inside the run) and
-rentguard (what happened to the rented machine).
+Working name. One server for training and fine-tuning runs: **orchestrate, train, observe, analyse.** Agents
+use it through MCP; people use a page served from the same process. It is built on
+[circuitreel](https://github.com/j-asefa/circuitreel) (what happened inside the run) and rentguard (what
+happened to the rented machine). The design is circuitreel's `docs/mcp-design.md`.
 
-The design is circuitreel's `docs/mcp-design.md` (PR #5 there). **Only its first step is built:** registering
-runs and reading them.
+This is a first working version of all four parts. What has and has not been run is stated under each.
 
-## What works
+## The four parts
 
-Five MCP tools over run directories recorded with `circuitreel.watch`:
+| Part | Tools | What it has been run on |
+|---|---|---|
+| **Train** | `start_training` (your script, or the `lora` template) | A real LoRA fine-tune of SmolLM2-135M and of a tiny GPT-2 on a CPU, started through the MCP server |
+| **Observe** | `register_run`, `list_runs`, `run_status`, `findings`, `series`, `wait_for_event`, `start_following` | The same runs: events arrived while training ran, and a follow job on the same machine produced probe results at each snapshot |
+| **Analyse** | `start_probe`, `verdicts`, `start_export`, `job_status`, `cancel_job` | Answers probe and export on SmolLM2-135M; a full probe and verdicts on the tiny GPT-2 |
+| **Orchestrate** | `list_offers`, `launch`, `terminate` | `list_offers` against SkyPilot's real catalogue. **`launch` and `terminate` only against a stand-in for `sky`. Nothing has been rented.** |
 
-| Tool | What it returns |
-|---|---|
-| `register_run(path, name, rental, stall_after_s)` | the run's `run_id`; the same directory always gives the same id |
-| `list_runs(state)` | registered runs with kind, state and step |
-| `run_status(run_id)` | training state, step, loss, newest snapshot, how many input checks fired, the last probe's results |
-| `findings(run_id)` | circuitreel's input checks with their evidence, and the rules that could not be applied |
-| `series(run_id, names, from_step, to_step, max_points)` | the numbers the trainer logged, thinned |
+The same functions are behind the page (`reel serve`), which shows the runs, loss, what the run learned and
+kept, the input checks, the probe, the machine and the event feed, and can start a probe or a follow.
 
-Both kinds of watched run are taken: one with circuitreel's own snapshots (`spool.json`) and one that points at
-the Trainer's checkpoints (`weights.json`). A Trainer folder never recorded with `watch` is refused.
+## What is not built, or not shown
 
-Replies carry a `schema` name and `as_of`; fields are only ever added; `null` means not recorded. No reply
-holds rows of the training data.
-
-## What does not exist yet
-
-Events and `wait_for_event`; jobs (`start_probe`, `start_following`, `start_export`, `verdicts`); the link to
-rentguard's data (`machine` is always `null`); the web API; orchestration and training.
+- **No rental has been launched by this code.** The launch job (launch, copy the records back, tear down at the
+  end, at `max_hours` or at the budget) passes its tests with a script standing in for `sky` and a folder
+  standing in for the machine. The first real launch should be watched.
+- **The spending guard is driven from this machine.** If the launch job's process is killed outright, the
+  rental's own limits (the run under `timeout`, autodown when idle) are all that is left, and `terminate` tears
+  it down by name. rentguard's off-machine watch is read when a rental is linked, not started by `launch`.
+- **`start_following` only with `where="local"`.** The training process scoring its own probes (`"trainer"`) and a
+  second rented GPU (`"second_gpu"`) are refused as not available yet.
+- **Following on the machine that trains is slow.** On an 8-core CPU, a 120-step fine-tune took about 19 minutes
+  with a follow job beside it, against about a minute alone. That is why it is refused unless the caller says the
+  probe has its own GPU.
+- **A full probe can be far too slow.** On the same CPU a full probe of SmolLM2-135M (270 heads) had not finished
+  its first snapshot after 18 minutes and was cancelled. The design's refusal above a head count is not built.
+- **No desktop app.** The page is the app for now; it needs a browser. Nothing here has run on a Mac.
+- **No sign-in.** The page and its API listen on this machine only by default; anyone who can reach the port can
+  start a probe or a training job.
+- **Runs never recorded with `circuitreel.watch` are refused.**
 
 ## Install and run
 
-Python 3.11 or later. circuitreel is not on PyPI; install it from its repository. The fields this reads were
-added in circuitreel `0ca4099`; runs recorded by older versions still register.
+Python 3.11 or later. circuitreel is not on PyPI; install it from its repository.
 
 ```bash
 uv venv --python 3.12 .venv && source .venv/bin/activate
 uv pip install torch --index-url https://download.pytorch.org/whl/cpu      # or your usual torch
 uv pip install "circuitreel @ git+https://github.com/j-asefa/circuitreel"
+uv pip install transformers peft accelerate safetensors                    # for the lora template and for probing
 uv pip install -e '.[test]'
-reel-mcp                                    # the MCP server, on stdio
+
+reel mcp                       # the MCP server, on stdio
+reel serve                     # the page, at http://127.0.0.1:8377/
+reel register runs/x           # add a run directory from the shell
 ```
 
-For Claude Code: `claude mcp add reel -- /path/to/reel/.venv/bin/reel-mcp`.
+For Claude Code: `claude mcp add reel -- /path/to/reel/.venv/bin/reel mcp`.
 
-The server keeps its registrations in one SQLite file under `~/.local/state/reel/` (`REEL_STATE` overrides the
-directory). The run directories stay the record.
+Renting needs SkyPilot's `sky` on the PATH (or `REEL_SKY`), and rents only when the server's environment has
+`REEL_ALLOW_SPEND=1` **and** the call passes `confirm_spend=true` with a `budget_usd`. Without both, `launch`
+returns the plan and the most it could cost.
+
+State is one SQLite file under `~/.local/state/reel/` (`REEL_STATE` moves it). The run directories stay the
+record; everything in the index except the jobs table can be rebuilt from them.
+
+## How it behaves
+
+- **Every reply** has a `schema` name and `as_of`; fields are only added; `null` means not recorded. No reply holds
+  rows of the training data.
+- **Jobs start exactly once.** A start call needs a `request_id` you choose; the job row is written before any
+  process starts, so repeating the call returns the first job. A job runs in its own session under
+  `reel.jobwrap`, holds a lock in the run directory, and is finished only by its exit file. After a restart jobs
+  are resolved, never started again.
+- **Events** are one ordered stream; the caller keeps the cursor (`next_seq`). A run that crashed says `aborted`
+  when its process could say so and otherwise shows as `run_stalled`.
+- **`probe`** in `run_status` is always the last probe that finished; **`probe_in_progress`** is one still running
+  or stopped partway.
 
 ## Tests
 
 ```bash
-pytest -q tests
+pytest -q tests        # 29 tests
 ```
 
-Ten tests against four run directories that circuitreel wrote (two before it recorded run ids and times, two
-after; `tests/fixtures/README.md`), including one through an in-process MCP client. Weight files are not in the
-fixtures and no test loads a model. Not tested: a run that is still training, a rented run, any GPU.
+They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch
+directory with its address replaced, small real processes through the real job wrapper, an in-process MCP
+client and the HTTP API. No test loads a model, and none rents anything.
 
 ## Layout
 
 ```
-src/reel/runs.py     the functions: locate, identity, register_run, list_runs, run_status, findings, series
-src/reel/shapes.py   what they return (pydantic models; these are the tools' output schemas)
-src/reel/index.py    the SQLite index
-src/reel/server.py   the MCP layer: one decorated wrapper per function
+src/reel/runs.py         registering and reading runs
+src/reel/events.py       the event stream
+src/reel/jobs.py         jobs; jobwrap.py is the wrapper each one runs under
+src/reel/analyse.py      probe, follow, export, verdicts
+src/reel/train.py        training as a job; templates/lora.py
+src/reel/orchestrate.py  offers, launch, terminate; launchjob.py drives one rental; mirror.py copies a run back
+src/reel/machine.py      rentguard's view and reel's launch record
+src/reel/server.py       the MCP layer
+src/reel/web.py          the HTTP API; app.html is the page
+src/reel/shapes.py       what everything returns
 ```
