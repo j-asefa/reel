@@ -47,10 +47,25 @@ Every row the trainer logged, by its own names (`loss`, `learning_rate`, `grad_n
 `loss.jsonl` and `trainer_log.jsonl` carry `unix`, the wall-clock time they were logged on the
 training machine; a run recorded by an older circuitreel has no `unix`.
 
+## `grad_log.jsonl`
+
+At every step the trainer logs: `total`, the gradient norm of the trainable weights, and
+`layers`, the same per layer (by the first number in each weight's name; `other` for weights
+with none). Read just before the optimiser step, so after any clipping: with clipping on, `total`
+is at most the clip value, and the trainer's own `grad_norm` in `trainer_log.jsonl` is the norm
+before clipping. Absent with `watch(..., grads="off")` and in runs by an older circuitreel.
+
+## Your own numbers
+
+`circuitreel.log_metrics("runs/NAME", step, {"heldout_accuracy": 0.91})` adds a row to
+`trainer_log.jsonl`, from a callback or your own loop.
+
 ## Which run this is: `spool.json` or `weights.json`
 
 Both carry `run_id` (32 hex digits, the same in every copy of the run directory), `created_unix`,
-`trainer_host`, `trainer_device` (`cuda`, `mps` or `cpu`) and `rental`. `rental` is
+`trainer_host`, `trainer_device` (`cuda`, `mps` or `cpu`), `rental` and `code`. `code` is the git
+commit, branch and number of modified tracked files of the repository the training script is in,
+and the script's file name, or null outside a git repository. `rental` is
 `{"provider", "rental_id"}` when the run was started with `CIRCUITREEL_RENTAL=provider:rental_id`
 in its environment, otherwise null. It names the rental only: where rentguard keeps its watch of
 that machine is not recorded here. A run directory written by an older circuitreel has none of

@@ -117,6 +117,30 @@ def rental_from_env() -> Optional[dict]:
     return {"provider": provider, "rental_id": rental}
 
 
+def describe_code() -> Optional[dict]:
+    """Which code is training: the git commit, branch and number of modified tracked files of the repository the
+    training script is in (or the working directory, when there is no script file), and the script's file name.
+    None outside a git repository or when git cannot be run. No paths and no remote address are kept."""
+    import subprocess
+    import sys
+    script = Path(sys.argv[0]) if sys.argv and sys.argv[0] else None
+    where = script.resolve().parent if script is not None and script.is_file() else Path.cwd()
+
+    def git(*args) -> Optional[str]:
+        try:
+            out = subprocess.run(["git", "-C", str(where), *args], capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return out.stdout.strip() if out.returncode == 0 else None
+    commit = git("rev-parse", "HEAD")
+    if not commit:
+        return None
+    dirty = git("status", "--porcelain", "--untracked-files=no")
+    return {"git_commit": commit, "git_branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+            "git_dirty_files": None if dirty is None else len([line for line in dirty.splitlines() if line.strip()]),
+            "script": script.name if script is not None and script.is_file() else None}
+
+
 def run_identity(model: nn.Module) -> dict:
     """What tells one recorded run from another and says where it trained, written into ``spool.json`` and
     ``weights.json`` alike: a ``run_id`` that copies of the run directory keep, when it was created, the trainer's
@@ -126,8 +150,12 @@ def run_identity(model: nn.Module) -> dict:
         device = next(model.parameters()).device.type
     except StopIteration:
         device = None
+    try:
+        code = describe_code()
+    except Exception:                                     # noqa: BLE001  never an error in someone's training run
+        code = None
     return {"run_id": uuid.uuid4().hex, "created_unix": time.time(), "trainer_host": socket.gethostname(),
-            "trainer_device": device, "rental": rental_from_env()}
+            "trainer_device": device, "rental": rental_from_env(), "code": code}
 def byte_fingerprint(model: nn.Module, with_dtype: bool = True) -> str:
     """The frozen weights' fingerprint that does not depend on the device: every frozen parameter's name,
     shape and dtype, plus a hash of the exact values of its first and last 1024 elements, read on the CPU as

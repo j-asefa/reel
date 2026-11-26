@@ -89,8 +89,12 @@ class HFSnapshotCallback(_HFBase):
 
     def __init__(self, out_dir, probes=None, snapshots: Optional[int] = None, every: Optional[int] = None,
                  batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto",
-                 adaptive: Optional[float] = None, adaptive_window: int = 10, adaptive_max: int = 100):
+                 adaptive: Optional[float] = None, adaptive_window: int = 10, adaptive_max: int = 100,
+                 grads: str = "layers"):
         from ..offline import BATCH_MODES, WEIGHT_MODES
+        if grads not in ("layers", "off"):
+            raise ValueError(f'grads must be "layers" or "off", got {grads!r}')
+        self.grads = grads
         if batch not in BATCH_MODES:
             raise ValueError(f"batch must be one of {BATCH_MODES}, got {batch!r}")
         if weights not in WEIGHT_MODES:
@@ -231,6 +235,39 @@ class HFSnapshotCallback(_HFBase):
         if self._batch_hook is not None:
             self._batch_hook.remove()
             self._batch_hook = None
+
+    def on_pre_optimizer_step(self, args, state, control, model=None, **kwargs):
+        """Gradient norms per layer, at the steps the trainer logs: after any clipping, just before the optimiser
+        uses them. Only read."""
+        if self.grads == "off" or self.weights_used is None or model is None or not state.is_world_process_zero:
+            return
+        step, every = state.global_step + 1, getattr(args, "logging_steps", None)
+        if not every or every < 1 or step % int(every):
+            return
+        self._keep("the gradient norms", self._write_grads, getattr(model, "module", model), step)
+
+    def _write_grads(self, model, step: int) -> None:
+        import re
+
+        import torch
+        from ..offline import GRAD_LOG
+        squares: dict = {}
+        with torch.no_grad():
+            for name, p in model.named_parameters():
+                if not p.requires_grad or p.grad is None:
+                    continue
+                m = re.search(r"\.(\d+)\.", name)             # the first number in the name is the layer's index
+                key = m.group(1) if m else "other"
+                sq = p.grad.detach().float().pow(2).sum()
+                squares[key] = sq if key not in squares else squares[key] + sq
+            if not squares:
+                return
+            layers = {k: float(v.sqrt().item()) for k, v in squares.items()}
+            total = float(torch.stack(list(squares.values())).sum().sqrt().item())
+        row = {"step": int(step), "unix": round(time.time(), 3), "total": total,
+               "layers": {k: layers[k] for k in sorted(layers, key=lambda k: (not k.isdigit(), int(k) if k.isdigit() else 0))}}
+        with open(self.spool / GRAD_LOG, "a") as f:
+            f.write(json.dumps(row) + "\n")
 
     def on_step_end(self, args, state, control, **kwargs):
         if self.writer is not None:

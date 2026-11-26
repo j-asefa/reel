@@ -62,6 +62,7 @@ from .snapshots import MANIFEST, SpoolError, SpoolProber, read_spool
 
 RECIPE, PROBES, LOSSES, ADAPTER_DIR = "recipe.json", "probes.jsonl", "loss.jsonl", "adapter"
 TRAINER_LOG, TRAINING, FIRST_BATCH = "trainer_log.jsonl", "training.json", "first_batch.json"
+GRAD_LOG = "grad_log.jsonl"         # per-layer gradient norms at the steps the trainer logs
 LIVE_RECORD = "run.live.json"       # the record while a probe is still running; run.json is only ever a finished one
 DATASET_SCAN, SCAN_FORMAT = "dataset_scan.json", "circuitreel.dataset_scan/1"
 SCAN_ROWS = 20000                                        # rows read for the counts; a longer dataset is sampled
@@ -92,7 +93,7 @@ class SetupError(RuntimeError):
 # ---------------------------------------------------------------------- trainer side
 def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every: Optional[int] = None,
           batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto",
-          adaptive: Optional[float] = None, adaptive_window: int = 10, adaptive_max: int = 100):
+          adaptive: Optional[float] = None, adaptive_window: int = 10, adaptive_max: int = 100, grads: str = "layers"):
     """Add snapshot writing to a Hugging Face ``Trainer`` (also TRL's ``SFTTrainer`` and
     Unsloth, which train through it). Call before ``trainer.train()``.
 
@@ -122,6 +123,9 @@ def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every:
         ids and no text. ``"off"``: nothing. The same setting governs ``dataset_scan.json``: ``"full"`` adds a
         random sample of up to 200 training rows as text to its counts, ``"counts"`` keeps the counts only.
 
+    grads : ``"layers"`` (default) keeps the gradient norm of the trainable weights per layer at every step the
+        trainer logs, in ``grad_log.jsonl``: read just before the optimiser uses them, so after any clipping.
+        Reading a gradient does not change it. ``"off"`` keeps none.
     answer_marker : the text after which each example's answer starts, for a plain format (for example
         ``"JSON:"`` or ``"### Response:"``). A chat format needs none: the tokenizer's chat template says where
         the reply starts. With it the batch record counts how much of the prompt the loss scores, which the
@@ -135,7 +139,7 @@ def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every:
     from .integrations.hf import HFSnapshotCallback
     cb = HFSnapshotCallback(out_dir, probes=probes, snapshots=snapshots, every=every, batch=batch,
                             answer_marker=answer_marker, weights=weights, adaptive=adaptive,
-                            adaptive_window=adaptive_window, adaptive_max=adaptive_max)
+                            adaptive_window=adaptive_window, adaptive_max=adaptive_max, grads=grads)
     cb.trainer = trainer                                  # for the collator's name, read when training starts
     trainer.add_callback(cb)
     return cb
@@ -765,6 +769,27 @@ def read_weights_record(spool) -> Optional[dict]:
 
 
 # ---------------------------------------------------------------------- prober side
+def log_metrics(run_dir, step: int, metrics: dict) -> None:
+    """Record numbers of your own beside what the trainer logs, for example a held-out accuracy you compute
+    yourself: ``circuitreel.log_metrics("runs/x", step, {"heldout_accuracy": 0.91})``. They go to
+    ``runs/x/spool/trainer_log.jsonl`` as one more row, with the time, so anything that reads the trainer's log
+    reads these too. Values that are not numbers are left out; a row with none is not written. Works with or
+    without ``watch``, and from your own training loop."""
+    spool = Path(run_dir) / "spool"
+    row = {"step": int(step)}
+    for k, v in (metrics or {}).items():
+        if hasattr(v, "item"):
+            v = v.item()
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and str(k) not in ("step", "unix"):
+            row[str(k)] = v
+    if len(row) == 1:
+        return
+    row["unix"] = round(time.time(), 3)
+    spool.mkdir(parents=True, exist_ok=True)
+    with open(spool / TRAINER_LOG, "a") as f:
+        f.write(json.dumps(row) + "\n")
+
+
 def spool_dir(run_dir) -> Path:
     """The spool of a run directory (or the directory itself when it is the spool). A run whose
     weights are the Trainer's checkpoints has ``weights.json`` there in place of ``spool.json``."""

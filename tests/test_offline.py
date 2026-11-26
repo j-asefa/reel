@@ -720,3 +720,44 @@ def test_a_run_that_dies_says_aborted_and_one_that_finishes_does_not(tmp_path):
     assert seen["spool"]["state"] == "aborted" and seen["spool"]["closed_unix"] and seen["spool"]["snapshots"] >= 1
     assert seen["checkpoints"]["state"] == "aborted" and seen["checkpoints"]["closed_unix"]
     assert seen["finishes"]["state"] == "finished"
+
+
+def test_the_record_says_which_code_trained_and_keeps_gradient_norms_and_your_own_numbers(tmp_path):
+    """Three captures: the git commit of the training code in the manifest, per-layer gradient norms at every
+    logged step, and numbers the user logs. None of them changes training (the weights test above runs with them)."""
+    import subprocess
+
+    import circuitreel
+    from circuitreel.offline import GRAD_LOG, read_training_records
+    run = tmp_path / "runs" / "x"
+    lora_train(tmp_path, run)
+    spool = run / "spool"
+    code = json.loads((spool / "spool.json").read_text())["code"]
+    import sys
+    script = Path(sys.argv[0])                                   # the running script is pytest: its repository, if any
+    where = script.resolve().parent if script.is_file() else Path.cwd()
+    here = subprocess.run(["git", "-C", str(where), "rev-parse", "HEAD"], capture_output=True, text=True)
+    if here.returncode == 0:
+        assert code["git_commit"] == here.stdout.strip() and isinstance(code["git_dirty_files"], int) and code["git_branch"]
+    else:
+        assert code is None
+
+    grads = [json.loads(line) for line in (spool / GRAD_LOG).read_text().splitlines()]
+    logged = [json.loads(line)["step"] for line in (spool / LOSSES).read_text().splitlines()]
+    assert [g["step"] for g in grads] == logged == [3, 6, 9, 12]
+    for g in grads:
+        assert set(g["layers"]) == {"0", "1"} and all(v > 0 for v in g["layers"].values()) and g["unix"] > 0
+        assert abs(g["total"] ** 2 - sum(v ** 2 for v in g["layers"].values())) < 1e-6 * max(1.0, g["total"] ** 2)
+
+    circuitreel.log_metrics(run, 12, {"heldout_accuracy": 0.75, "note": "not a number", "n": torch.tensor(40)})
+    circuitreel.log_metrics(run, 12, {"only": "words"})                       # nothing numeric: no row
+    rows = [json.loads(line) for line in (spool / TRAINER_LOG).read_text().splitlines()]
+    assert rows[-1]["step"] == 12 and rows[-1]["heldout_accuracy"] == 0.75 and rows[-1]["n"] == 40 and "note" not in rows[-1]
+    assert "heldout_accuracy" in read_training_records(spool)["trainer_log"]["names"]
+
+    off = tmp_path / "runs" / "off"
+    (tmp_path / "hf").rename(tmp_path / "hf-x")
+    lora_train(tmp_path, off, grads="off")
+    assert not (off / "spool" / GRAD_LOG).exists()
+    with pytest.raises(ValueError, match="grads must be"):
+        lora_train(tmp_path, tmp_path / "runs" / "bad", grads="all")
