@@ -137,16 +137,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         # torch straight from PyPI could not see an A10 (its CUDA runtime was newer than the image's driver) and the
         # run trained on the CPU; borrowing the image's own packages gave a torch that saw the GPU and a PIL and a
         # numpy too old for transformers. So: try torch builds, newest CUDA first, and keep the first that sees it.
-        "setup": setup or (
-            "python3 -m venv ~/reel_venv\n"
-            "for idx in https://download.pytorch.org/whl/cu126 https://download.pytorch.org/whl/cu124 "
-            "https://download.pytorch.org/whl/cu121 pypi; do\n"
-            "  if [ $idx = pypi ]; then ~/reel_venv/bin/pip install -q --force-reinstall torch || continue\n"
-            "  else ~/reel_venv/bin/pip install -q --force-reinstall torch --index-url $idx || continue; fi\n"
-            "  ~/reel_venv/bin/python -c 'import torch, sys; sys.exit(0 if torch.cuda.is_available() else 1)' "
-            "&& echo \"reel: torch from $idx sees the GPU\" && break\n"
-            "done\n"
-            "~/reel_venv/bin/pip install -q transformers peft accelerate safetensors"),
+        "setup": setup or DEFAULT_SETUP,
         "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=sky:{cluster} "
                 "TOKENIZERS_PARALLELISM=false\n"
                 "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
@@ -179,7 +170,9 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
 
 
 DEFAULT_SETUP = (
-    "python3 -m venv ~/reel_venv\n"
+    # some images (Hyperbolic's) have no venv module until python3-venv is installed
+    "python3 -m venv ~/reel_venv 2>/dev/null || { SUDO=$(command -v sudo || true); $SUDO apt-get update -qq; "
+    "$SUDO apt-get install -y -qq python3-venv; rm -rf ~/reel_venv; python3 -m venv ~/reel_venv; }\n"
     "for idx in https://download.pytorch.org/whl/cu126 https://download.pytorch.org/whl/cu124 "
     "https://download.pytorch.org/whl/cu121 pypi; do\n"
     "  if [ $idx = pypi ]; then ~/reel_venv/bin/pip install -q --force-reinstall torch || continue\n"
