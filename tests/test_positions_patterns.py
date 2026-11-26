@@ -123,3 +123,28 @@ def test_the_swap_prints_patterns_and_positions(tmp_path, capsys):
     row_last = next(r for r in last["effects"] if r["name"] == "planted")
     assert row_last["patch_positions"] == "last" and abs(row_last["output_share_of_gap"] - 1.0) > 1e-3
     assert "at the last position" in "\n".join(W.lines(last))
+
+
+def test_accuracy_beside_the_margin_and_prompts_in_chunks(tmp_path, monkeypatch):
+    host, donor = queries_only(tmp_path)
+    plain = [{"ids": p["ids"], "target": p["target"]} for p in PROBES]            # no foil: the margin is log P(target)
+    kw = dict(heads=[(0, 1), (1, 2)], groups={"planted": PLANTED}, controls=1, seed=1, n_boot=100, outputs=True, patterns=True)
+    res = W.weight_swap(host, donor, plain, **kw)
+    _, host_top = W.scores(host, plain)
+    _, donor_top = W.scores(donor, plain)
+    assert res["host"]["accuracy"] == sum(host_top) / 4 and res["donor"]["accuracy"] == sum(donor_top) / 4
+    assert res["margin_is"] == "log P(target)"
+    row = next(r for r in res["effects"] if r["name"] == "planted")
+    # by weight, by output and by pattern the planted heads make the host the donor, so each accuracy is the donor's
+    assert row["accuracy"] == row["output_accuracy"] == row["pattern_accuracy"] == res["donor"]["accuracy"]
+    assert all("output_accuracy" in r and 0.0 <= r["output_accuracy"] <= 1.0 for r in res["effects"])
+    assert "accuracy host" in "\n".join(W.lines(res)) and ", accuracy " in W.line(row)
+    # the same measurement with one prompt to a recorder pass
+    monkeypatch.setattr(W, "PASS_TOKENS", 1)
+    again = W.weight_swap(host, donor, plain, **kw)
+    for a, b in zip(sorted(res["effects"], key=lambda r: r["name"]), sorted(again["effects"], key=lambda r: r["name"])):
+        assert a["name"] == b["name"] and a["output_accuracy"] == b["output_accuracy"] and a["pattern_accuracy"] == b["pattern_accuracy"]
+        assert a["output_change"] == pytest.approx(b["output_change"], abs=1e-4) and a["pattern_change"] == pytest.approx(b["pattern_change"], abs=1e-4)
+    # with a foil the recorder's margin is against the foil, so no accuracy is claimed for the patched rows
+    with_foil = W.weight_swap(host, donor, PROBES, groups={"planted": PLANTED}, n_boot=50, outputs=True)
+    assert "output_accuracy" not in with_foil["effects"][0] and "accuracy" in with_foil["effects"][0]

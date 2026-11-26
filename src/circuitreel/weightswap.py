@@ -43,6 +43,7 @@ import torch
 
 FORMAT = "circuitreel.weightswap/1"
 FILE = "swap.json"
+PASS_TOKENS = 12000                     # about how many tokens one recorder pass of the output patch may hold
 NEURON_CONTROLS = 3                     # random groups drawn for each group of neurons unless told otherwise
 Head = Tuple[int, int]
 Neuron = Tuple[int, int]
@@ -277,14 +278,21 @@ def changed(host, donor) -> dict:
             "shared_keys_values": kv_shared, "elsewhere": sorted(elsewhere, key=lambda n: -elsewhere[n])[:20]}
 
 
-@torch.no_grad()
 def margins(model, probes: List[dict], batch: int = 16) -> List[float]:
     """Per probe: the logit of the target minus the logit of the foil at the last position (the target's log
     probability when the probe has no foil). One-token targets and foils."""
+    return scores(model, probes, batch)[0]
+
+
+@torch.no_grad()
+def scores(model, probes: List[dict], batch: int = 16):
+    """``(margins, top)``: per probe the margin as ``margins`` gives it, and whether the target is the model's top
+    token at the last position."""
     dev = next(model.parameters()).device
     was = model.training
     model.eval()
     out: List[float] = [0.0] * len(probes)
+    top: List[bool] = [False] * len(probes)
     by_len: Dict[int, List[int]] = {}
     for i, p in enumerate(probes):
         by_len.setdefault(len(p["ids"]), []).append(i)
@@ -297,9 +305,10 @@ def margins(model, probes: List[dict], batch: int = 16) -> List[float]:
                 for j, i in enumerate(part):
                     t, f = probes[i]["target"], probes[i].get("foil")
                     out[i] = float(logits[j, t] - logits[j, f]) if f is not None else float(logits[j].log_softmax(-1)[t])
+                    top[i] = int(logits[j].argmax()) == int(t)
     finally:
         model.train(was)
-    return out
+    return out, top
 
 
 def _one_token(probes: List[dict]) -> List[dict]:
@@ -348,11 +357,13 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
     lay = layout(host)
     t0 = time.time()
     where = changed(host, donor)
-    base = margins(host, probes, batch)
+    base, base_top = scores(host, probes, batch)
     again = margins(host, probes, batch)
-    full = margins(donor, probes, batch)
+    full, full_top = scores(donor, probes, batch)
     mean = lambda v: sum(v) / len(v)                        # noqa: E731
     gap = mean(full) - mean(base)
+    acc_gap = mean(full_top) - mean(base_top)
+    acc_share = lambda top: round((mean(top) - mean(base_top)) / acc_gap, 4) if acc_gap else None      # noqa: E731
     noise = max(abs(a - b) for a, b in zip(base, again))
     all_heads = [(layer, h) for layer in range(lay["layers"]) for h in range(lay["heads"])]
     singles = all_heads if heads == "all" else [tuple(h) for h in (heads or [])]
@@ -385,17 +396,18 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
         left = []
         if neurons:
             with transplant_neurons(host, donor, members):
-                m = margins(host, probes, batch)
+                m, top = scores(host, probes, batch)
         else:
             with transplant(host, donor, members) as left:
-                m = margins(host, probes, batch)
+                m, top = scores(host, probes, batch)
         diffs = [a - b for a, b in zip(m, base)]
         what = {"neurons": len(members), "layers": len({layer for layer, _ in members})} if neurons else \
                {"heads": [head_name(h) for h in members]}
         row = {"kind": kind, "name": name, **what, "mean_margin": round(mean(m), 4),
                "change": round(mean(diffs), 4), "interval": _interval(diffs, n_boot, seed),
                "share_of_gap": round(mean(diffs) / gap, 4) if gap else None,
-               "sign_changed": sum((a < 0) != (b < 0) for a, b in zip(m, base)), "prompts": len(probes)}
+               "sign_changed": sum((a < 0) != (b < 0) for a, b in zip(m, base)), "prompts": len(probes),
+               "accuracy": round(mean(top), 4), "accuracy_share_of_gap": acc_share(top)}
         if left:
             row["shared_keys_values_left_behind"] = [head_name(h) for h in left]
         if log:
@@ -413,6 +425,9 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
                 diffs = got[kind][row["name"]]
                 row.update({f"{word}_change": round(mean(diffs), 4), f"{word}_interval": _interval(diffs, n_boot, seed),
                             f"{word}_share_of_gap": round(mean(diffs) / gap, 4) if gap else None})
+                top = got["top"].get(kind, {}).get(row["name"])      # known only when the probes have no foil
+                if top is not None:
+                    row.update({f"{word}_accuracy": round(mean(top), 4), f"{word}_accuracy_share_of_gap": acc_share(top)})
             if positions is not None:
                 row["patch_positions"] = positions if isinstance(positions, str) else list(positions)
             if log:
@@ -422,8 +437,10 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
     if max(abs(a - b) for a, b in zip(check, base)) > max(noise, 1e-6) * 4 + 1e-5:
         raise SwapError("the host model did not return to its own weights after the swaps")
     return {"format": FORMAT, "prompts": len(probes), "where_the_weights_differ": where,
-            "host": {"mean_margin": round(mean(base), 4), "negative": sum(x < 0 for x in base)},
-            "donor": {"mean_margin": round(mean(full), 4), "negative": sum(x < 0 for x in full)},
+            "host": {"mean_margin": round(mean(base), 4), "negative": sum(x < 0 for x in base), "accuracy": round(mean(base_top), 4)},
+            "donor": {"mean_margin": round(mean(full), 4), "negative": sum(x < 0 for x in full), "accuracy": round(mean(full_top), 4)},
+            "margin_is": "target logit minus foil logit" if probes[0].get("foil") is not None else "log P(target)",
+            "accuracy_is": "share of probes whose top token at the last position is the target",
             "gap": round(gap, 4), "noise": round(noise, 6), "seed": seed, "n_boot": n_boot,
             "effects": sorted(rows, key=lambda r: -abs(r["change"])), "seconds": round(time.time() - t0, 1)}
 
@@ -446,30 +463,39 @@ def output_patch(host, donor, probes: List[dict], groups: Dict[str, Sequence[Hea
         adapter = attach(host)
     except Exception as e:                              # noqa: BLE001
         raise SwapError(f"the output patch cannot read this model's attention ({e}); the weight rows do not need it") from e
-    # the recorder runs one pass per length group with a copy of the group for every intervention in the batch:
-    # keep a pass to about 512 rows, or a few hundred prompts of one length exhaust the GPU on the logits alone
-    lengths: Dict[int, int] = {}
-    for p in probes:
-        lengths[len(p["ids"])] = lengths.get(len(p["ids"]), 0) + 1
-    per_pass = max(1, min(batch, 512 // max(lengths.values())))
+    # The recorder runs, per group of prompts of one length, a pass holding a copy of the group for every
+    # intervention in the batch (and one or two untouched copies), with every position's logits and every layer's
+    # head outputs kept as patch sources. So the prompts go through in chunks sized to about 12,000 tokens a pass:
+    # 300 short prompts on GPT-2 in one or two chunks, 500 prompts of 54 tokens on a 7B model in about twenty.
+    n_targets = len(groups) + len(singles)
+    per_pass = max(1, min(batch, n_targets))
+    longest = max(len(p["ids"]) for p in probes)
+    chunk = max(1, PASS_TOKENS // (longest * (per_pass + 2)))
+    kinds = ("base", "base_pattern") if patterns else ("base",)
+    names = [(head_name(h), head_name(h)) for h in singles] + [(name, f"group_{name}") for name in groups]
+    out = {kind: {name: [] for name, _ in names} for kind in kinds}
+    tops = {kind: {name: [] for name, _ in names} for kind in kinds} if foils[0] is None else {}
     try:
-        rec = Recorder(host, [p["ids"] for p in probes], [p["target"] for p in probes], every=1, heads=wanted, ablations=(),
-                       base_model=donor, base_patterns=patterns, patch_positions=positions,
-                       groups={k: [tuple(h) for h in v] for k, v in groups.items()}, layer_groups=False,
-                       answer_group_k=0, cost_budget=None, ablation_batch=per_pass,
-                       foils=None if foils[0] is None else [[f] for f in foils])
-        run = rec.to_dict()
+        for c in range(0, len(probes), chunk):
+            part = probes[c:c + chunk]
+            run = Recorder(host, [p["ids"] for p in part], [p["target"] for p in part], every=1, heads=wanted, ablations=(),
+                           base_model=donor, base_patterns=patterns, patch_positions=positions, single_heads=bool(singles),
+                           groups={k: [tuple(h) for h in v] for k, v in groups.items()}, layer_groups=False,
+                           answer_group_k=0, cost_budget=None, ablation_batch=per_pass,
+                           foils=None if foils[0] is None else [[p["foil"]] for p in part]).to_dict()
+            obs = {o["prompt"]: o for o in run["observations"]}
+            order = [obs[f"p{i}"] for i in range(len(part))]
+            worst = max(abs(o["baseline"][metric] - b) for o, b in zip(order, base[c:c + chunk]))
+            if worst > 1e-3 * max(1.0, max(abs(b) for b in base)):
+                raise SwapError(f"the recorder's margin for the host differs from the swap's by {worst:.4g}: the output patch was not recorded")
+            for kind in kinds:
+                for name, target in names:
+                    out[kind][name] += [effect_delta(o, f"{kind}/{target}", metric) for o in order]
+                    if tops:      # with no foil the recorder's margin is target minus the best other token: above zero = top token
+                        tops[kind][name] += [o["effects"][f"{kind}/{target}"]["margin"] > 0 for o in order]
     finally:
         adapter.detach()
-    obs = {o["prompt"]: o for o in run["observations"]}
-    order = [obs[f"p{i}"] for i in range(len(probes))]
-    worst = max(abs(o["baseline"][metric] - b) for o, b in zip(order, base))
-    if worst > 1e-3 * max(1.0, max(abs(b) for b in base)):
-        raise SwapError(f"the recorder's margin for the host differs from the swap's by {worst:.4g}: the output patch was not recorded")
-    out = {}
-    for kind in ("base", "base_pattern") if patterns else ("base",):
-        out[kind] = {head_name(h): [effect_delta(o, f"{kind}/{head_name(h)}", metric) for o in order] for h in singles}
-        out[kind].update({name: [effect_delta(o, f"{kind}/group_{name}", metric) for o in order] for name in groups})
+    out["top"] = tops
     return out
 
 
@@ -480,6 +506,8 @@ def line(row: dict) -> str:
         if f"{word}_change" in row:
             o = "" if row[f"{word}_share_of_gap"] is None else f", {100 * row[f'{word}_share_of_gap']:.0f}% of the gap"
             by_output += f"; by {word} {row[f'{word}_change']:+.2f} [{row[f'{word}_interval'][0]:+.2f}, {row[f'{word}_interval'][1]:+.2f}]{o}"
+            if f"{word}_accuracy" in row:
+                by_output += f", accuracy {row[f'{word}_accuracy']:.3f}"
     if by_output and row.get("patch_positions") is not None:
         at = row["patch_positions"]
         by_output += f" (at {'the last position' if at == 'last' else 'positions ' + ' '.join(map(str, at))})"
@@ -488,7 +516,8 @@ def line(row: dict) -> str:
         heads = f" ({row['neurons']:,} neurons in {row['layers']} layers)"
     else:
         heads = "" if row["kind"] == "head" else " (" + " ".join(row["heads"]) + ")"
-    return (f"{row['kind']} {row['name']}{heads}: margin {row['mean_margin']:+.2f}, {'by weight ' if ('output_change' in row or 'pattern_change' in row) else 'change '}{row['change']:+.2f} "
+    acc = "" if "accuracy" not in row else f", accuracy {row['accuracy']:.3f}"
+    return (f"{row['kind']} {row['name']}{heads}: margin {row['mean_margin']:+.2f}{acc}, {'by weight ' if ('output_change' in row or 'pattern_change' in row) else 'change '}{row['change']:+.2f} "
             f"[{row['interval'][0]:+.2f}, {row['interval'][1]:+.2f}]{share}, sign changed on {row['sign_changed']} of {row['prompts']}{left}{by_output}")
 
 
@@ -505,7 +534,8 @@ def lines(res: dict, top: int = 12) -> List[str]:
         out.append("most of the difference is outside attention: no set of heads can carry all of the behaviour")
     out.append(f"host margin {res['host']['mean_margin']:+.2f} ({res['host']['negative']} of {res['prompts']} negative), donor "
                f"{res['donor']['mean_margin']:+.2f} ({res['donor']['negative']} negative), gap {res['gap']:+.2f}, "
-               f"repeat noise {res['noise']:.4f}")
+               f"repeat noise {res['noise']:.4f}"
+               + (f"; accuracy host {res['host']['accuracy']:.3f}, donor {res['donor']['accuracy']:.3f}" if "accuracy" in res["host"] else ""))
     groups = [r for r in res["effects"] if r["kind"] != "head"]
     singles = [r for r in res["effects"] if r["kind"] == "head"]
     out += [line(r) for r in groups]

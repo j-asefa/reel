@@ -121,6 +121,9 @@ class Recorder:
         replace a head's output: ``None`` (every position), ``"last"`` (the prompt's last
         position, the one that predicts the answer) or a list of positions, negative ones
         counted from the end of the prompt. Zero and mean ablation always act everywhere.
+    single_heads : (default True) intervene on every recorded head alone. False keeps only the
+        layers, windows, groups and MLPs: for a model with a thousand heads when only named
+        groups are wanted.
     null_reference : (default True) every intervention forward pass also carries one copy of
         the probe batch with nothing replaced, and each effect is measured against that copy
         (``effects[id].ref`` indexes the observation's ``null`` list) instead of against the
@@ -199,7 +202,8 @@ class Recorder:
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
                  base_context: Optional[Callable] = None, null_reference: bool = True,
                  distributed="auto", foils=None, mlp_taps=None, steps: Optional[Iterable[int]] = None, answers_only: bool = False,
-                 base_model: Optional[nn.Module] = None, base_patterns: bool = False, patch_positions=None):
+                 base_model: Optional[nn.Module] = None, base_patterns: bool = False, patch_positions=None,
+                 single_heads: bool = True):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if not len(prompts):
@@ -323,6 +327,7 @@ class Recorder:
             if not patch_positions:
                 raise ValueError("patch_positions needs at least one position")
         self.patch_positions = patch_positions
+        self.single_heads = bool(single_heads)
         if not self.ablations and not self.answers_only:
             raise ValueError("no interventions: pass ablations=, corrupted_prompts= or base_context=")
         self.reference_prompts = [[int(t) for t in p] for p in (reference_prompts or prompts)]
@@ -517,7 +522,7 @@ class Recorder:
         """(target, heads) pairs that do not depend on the step (single heads restricted to
         ``head_subset`` on a cheap focus probe)."""
         singles = self.heads if head_subset is None else [lh for lh in self.heads if lh in head_subset]
-        out = [(fmt.head_id(l, h), [(l, h)]) for l, h in singles]
+        out = [(fmt.head_id(l, h), [(l, h)]) for l, h in singles] if self.single_heads else []
         if self.layer_groups:
             for l in sorted({l for l, _ in self.heads}):
                 members = [(ll, h) for ll, h in self.heads if ll == l]
