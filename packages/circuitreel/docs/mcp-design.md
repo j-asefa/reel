@@ -1,66 +1,106 @@
 # One MCP server over circuitreel and rentguard: design note
 
 Draft, 2026-11-26, written by tangerine for the owner. **Nothing here is built.** It fixes the four things that are
-expensive to change later (run identity, reply shapes, events, long jobs) and lists the first tools. Checked against
-circuitreel `main` at `fa4ee07` and rentguard at `fe395d5`; what each tool writes today is stated where the design
-leans on it.
+expensive to change later (run identity, reply shapes, events, long jobs) and lists the first tools. Revision 2,
+after ibex's review of 8be5019 (eleven findings, listed at the end with what was done). Read against circuitreel
+`main` at `10dd74a` and rentguard at `fe395d5`; nothing was run.
 
 ## What it is for
 
 An agent, and later a desktop app, should be able to **orchestrate, train, observe and analyse** through one
-interface. This note covers the first slice: **observe and analyse runs that already exist on this machine.** It
-spends no money and starts no training. Orchestration and training get tool names reserved below and nothing else.
+interface. This note covers the first slice: **observe and analyse runs that were recorded with `watch` and are on
+this machine.** It spends no money and starts no training. Orchestration and training get tool names reserved below
+and nothing else.
+
+## The three kinds of run directory
+
+Most of what follows depends on which of these a run is, so they are named once here.
+
+| Kind | Recognised by | Weights | In the first version |
+|---|---|---|---|
+| **spool run** | `spool/spool.json` | circuitreel's own snapshots, listed in `spool/index.jsonl` | yes, everything |
+| **checkpoint run** | `spool/weights.json` | the Trainer's `checkpoint-N` folders; `watch` chose this because the Trainer saves LoRA checkpoints anyway (its default in that case) | yes, except following and export |
+| **unwatched run** | a Trainer `output_dir` with `checkpoint-N` folders and no `spool/` | the same folders; no record of the trainer's base | **no**; `register_run` refuses it and names `circuitreel probe --checkpoints` |
+
+An unwatched run is left out because probing it needs the precision, quantisation and loader from the caller and
+its result is not verified against the trainer's base. Taking it in later means those three arguments on
+`start_probe` and an `unverified` mark on everything read from it.
 
 ## Decisions already made
 
 | | |
 |---|---|
 | Framework | the official MCP Python SDK (`mcp` 2.x, `MCPServer`); tools are type-hinted functions, and the return type is the output schema |
-| Where it lives | its own small package that depends on circuitreel and rentguard; neither imports the other. Python 3.11+ (the SDK's floor; circuitreel itself stays on 3.9) |
+| Where it lives | its own small package that depends on circuitreel and rentguard; neither imports the other. It will require Python 3.11: PyPI lists `mcp` 2.3.0 as 3.10+, and the SDK's README on its main branch says 3.11+. circuitreel itself stays on 3.9 |
 | Records | the tools keep writing files. The server builds a SQLite index over them and can rebuild it |
 | Machine data | GPU use and job logs stay in rentguard, which already captures them off the machine |
 | Local training | PyTorch, on CUDA, the Apple GPU or the CPU |
 | Where live probes run | an argument of the tool, not a property of the product |
-| Fingerprint | the probe keeps refusing a base that is not the trainer's |
+| Fingerprint | for spool and checkpoint runs the probe keeps refusing a base that is not the trainer's |
 
 ## 1. Run identity
 
-Every tool takes and returns a `run_id`. It must be the same on every machine that holds a copy of the run, so it
+Every tool takes and returns a `run_id`. It should be the same on every machine that holds a copy of the run, so it
 cannot be a path.
 
-* **New runs:** `watch` writes a `run_id` (a UUID) into the manifest. This is a small recorder change.
-* **Runs recorded before that:** the id is derived from two fields every snapshot manifest already has,
-  `created_unix` and `base_fingerprint`, hashed to 12 hex digits. A copy of the run on another machine derives the
-  same id. A run directory with neither (one probed from a Trainer's checkpoints with no `watch`) gets an id when it
-  is registered, kept in the index.
+| Run | Where its id comes from | Same on every copy |
+|---|---|---|
+| recorded after the change below | `run_id` (a UUID) that `watch` writes into `spool.json` or `weights.json` | yes |
+| spool run recorded before it | derived: `created_unix` and `base_fingerprint` from `spool.json`, hashed to 12 hex digits | yes |
+| checkpoint run recorded before it | assigned at registration and written to `spool/run_id.json` | only for copies made after registration |
+
+A checkpoint run recorded before the change has nothing unique to derive from: `weights.json` has no time, and
+`base_fingerprint` is the same for every run on one base. Two machines that each register their own copy of such a
+run before either copy carries the file will give it two ids. That is a stated limit, not handled.
+
 * A run also has a **name** for people, which can change. The id cannot.
-* **The rental link** is one optional record on a run: `{provider, rental_id, watch_dir}`. It is written when a run
-  is registered with a rental, or read from the manifest's `run` field when the launcher put it there. Without it the
-  machine half of every reply is `null`.
+* **The rental link** is one optional record on a run: `{provider, rental_id, watch_dir}`. It is given to
+  `register_run`, or read from the manifest when the launcher put it there. Without it the machine half of every
+  reply is `null`.
 
 ## 2. Reply shapes
 
 * Every reply is an object with `schema` (for example `reel.run_status/1`), `run_id` where it applies, and `as_of`
   (unix seconds). Fields are added, never renamed or removed; a change that cannot be additive gets a new tool.
 * `null` means not recorded, as in circuitreel's run format. A measured zero is `0`.
-* Every number says where it came from when two sources could supply it: `source` is `circuitreel` or `rentguard`,
-  and times from the rented machine are marked as that machine's clock.
-* **Training data stays out by default.** `first_batch.json` and `dataset_scan.json` hold the user's text. Tools
-  return counts unless called with `include_text=true`.
+* Every number says where it came from when two sources could supply it, and times from the rented machine are
+  marked as that machine's clock.
+* **The server never returns training text in the first version.** It reads the training records through
+  `offline.read_training_records`, which already reduces the first batch and the dataset scan to counts and token
+  names. (The files hold text only when the run was recorded with `batch="full"`, the default; with `"counts"` they
+  hold none and with `"off"` they do not exist.) A tool that shows rows would be a separate, later tool.
 * Replies are bounded: series are downsampled to `max_points`, lists are paged, and no tool returns a file's whole
   contents.
 
-`run_status`, as an example of the shape:
+`run_status`, with where each part is read from. circuitreel has no status file; the server assembles this.
+
+| Part | Read from |
+|---|---|
+| `training.state`, `total_steps` | `state` and `total_steps` in `spool.json` or `weights.json` |
+| `training.step`, `loss` | the last row of `loss.jsonl` |
+| `training.last_snapshot_step`, `last_snapshot_at` | the last row of `index.jsonl` (`step`, `taken_unix`); for a checkpoint run the highest `checkpoint-N` that is visible here, and `last_snapshot_at` is `null` |
+| `findings` | counts of what `checks.input_checks` returns |
+| `probe` | `run.json` and `answers.json` in the run directory, as the last probe left them |
+| `machine` | rentguard's `status.json` for the linked rental |
+| `jobs` | the jobs table |
 
 ```json
-{"schema": "reel.run_status/1", "run_id": "3f9a1c0be2d4", "name": "qwen3-sst2", "as_of": 1795700000,
- "training": {"state": "running", "step": 1200, "total_steps": 2000, "last_snapshot_step": 1200,
-              "last_snapshot_at": 1795699960, "loss": 0.41, "source": "circuitreel"},
+{"schema": "reel.run_status/1", "run_id": "3f9a1c0be2d4", "name": "qwen3-sst2", "kind": "spool", "as_of": 1795700000,
+ "training": {"state": "running", "step": 1200, "total_steps": 2000, "loss": 0.41,
+              "last_snapshot_step": 1200, "last_snapshot_at": 1795699960},
  "findings": {"warnings": 1, "notes": 1},
- "probe": {"last_step": 1150, "mode": "answers", "taught_accuracy": 0.91, "retention": {"kept": 41, "of": 58}},
+ "probe": {"mode": "answers", "steps": [0, 200, 400, 600, 800, 1000],
+           "groups": [{"group": "taught", "step": 1000, "n": 40, "accuracy": 0.91, "retention": null, "initially_correct": 0},
+                      {"group": "fact", "step": 1000, "n": 30, "accuracy": 0.7, "retention": 0.7, "initially_correct": 30}],
+           "chat_retention": {"first_correct": 50, "kept": 41, "questions": 60}},
  "machine": null,
  "jobs": [{"job_id": "j_8c21", "kind": "follow", "state": "running"}]}
 ```
+
+* `probe.groups` are `answers.json` rows for the newest probed step, with the row's own field names. Group names
+  are whatever labels the user's probe file used; the server does not know which group is the taught task.
+* `probe.mode` is read from the record: a record whose `interventions.list` is empty is an answers record.
+* `chat_retention` is the count from the retention check, when the probe ran it.
 
 ## 3. Events
 
@@ -74,35 +114,83 @@ One ordered stream per server, merged from both tools.
 * `wait_for_event(after_seq, run_id=None, kinds=None, timeout_s=30)` returns the events after `after_seq`, or an
   empty list at the timeout, with `next_seq`. **The caller holds the cursor.** The server keeps none per agent, so
   two agents and the app can read the same stream without interfering.
-* `seq` is assigned when the index ingests an event. `id` is a hash of the source file and line, so it survives a
-  rebuilt index: a caller that sees the server's `epoch` change starts again from 0 and drops ids it has seen.
-* Kinds in the first version:
+* `seq` is assigned when the index ingests an event. `id` survives a rebuilt index: for an event read from a line
+  file it is a hash of the file and line, and for one read from a rewritten file such as `run.json` it is a hash of
+  `(run_id, kind, step)`. A caller that sees the server's `epoch` change starts again from 0 and drops ids it has
+  seen.
+* `at` is `null` when no file records the time (see the table). Events are ordered by `seq`, not by `at`.
 
-| Source | Kinds | Read from |
+| Kind | Spool run | Checkpoint run |
 |---|---|---|
-| circuitreel | `run_started`, `snapshot`, `finding` (a check fired for the first time), `probe_result`, `run_finished` | `spool.json`, `index.jsonl`, the input checks, `run.json` |
-| derived | `run_stalled` (no snapshot for three times the usual interval while the run says running) | the index |
-| rentguard | its own event names, unchanged: `started`, `first_greeting`, `gpu_idle_alert`, `termination_requested`, `ended`, and the rest | `events.jsonl` |
-| server | `job_finished` | the jobs table |
+| `run_started` | `spool.json` appears; `at` is `created_unix` | `weights.json` appears; `at` is `null` until `watch` records a time |
+| `snapshot` | a new row in `index.jsonl` | a new `checkpoint-N` folder, only when `checkpoint_dir` is visible on this machine (the record holds the training machine's absolute path); otherwise none |
+| `finding` | a rule in `checks.input_checks` fires for the first time | the same |
+| `probe_result` | a step appears in `run.json` | the same |
+| `run_finished` | `state` becomes `finished` | the same; `at` is `null` |
+| `run_stalled` | derived, below | derived, below |
 
-Loss rows are not events. They are read with `series`.
+From rentguard, its own event names unchanged (`started`, `first_greeting`, `gpu_idle_alert`,
+`termination_requested`, `ended` and the rest), read from `events.jsonl`. From the server, `job_finished`.
+Loss rows are not events; they are read with `series`.
+
+Four things the table does not show:
+
+* **`run_finished` means a clean end.** `watch` closes the record only when the Trainer reaches the end of
+  training. A run that crashes, is killed or loses its machine stays `running` in its record for ever, and shows
+  here only as `run_stalled`.
+* **`run_stalled`** fires when a run's record says `running` and none of `index.jsonl`, `loss.jsonl` and
+  `trainer_log.jsonl` has been written to for a set time (ten minutes by default, set per run at registration). It
+  uses the files' modification times, because the rows carry no wall-clock time today, and it does not use the
+  snapshot interval, which log-spaced and adaptive schedules do not have.
+* **`finding` is emitted only for a rule that fired.** The three training records are written with a plain write,
+  and a poll that lands mid-write reads a record as absent, so a "not checked" line can appear and vanish. Those
+  lines are shown by `findings` and never become events.
+* **`probe_result` during a job needs a circuitreel change.** Today `probe` and `probe --follow` write `run.json`
+  once, after the last snapshot. Until `_probe` passes `live_path` to its recorder (change table below), every
+  `probe_result` of a job arrives together when the job ends. With `--follow` the prober takes the newest waiting
+  snapshot first, so `probe_result` steps are not in order even then.
 
 ## 4. Long jobs
 
-A probe takes minutes and following a run lasts as long as training. No tool blocks on either.
+A probe takes minutes, following a run lasts as long as training, and an export rebuilds and writes a whole model.
+No tool blocks on any of them.
 
-* `start_probe` and `start_following` return at once with `{job_id, kind, state, run_id}`. `job_status(job_id)` reads
-  it; `cancel_job(job_id)` stops it; a `job_finished` event says when it ended.
-* States: `queued`, `running`, `done`, `failed`, `cancelled`. A failed job carries the last lines of its log.
-* **A lost reply must not start a second job.** Every start call takes a `request_id` chosen by the caller. The job
-  row is written with it before the process starts, and a repeated call with the same `request_id` returns the first
-  job.
-* A job is the existing command (`circuitreel probe …`) run as a subprocess, with its log in the run directory. The
-  server adds no second implementation of probing. One probe or follow job per run at a time.
-* If the server restarts, jobs that were running are marked `unknown` until their process or output is found. They
-  are not started again.
+* `start_probe`, `start_following` and `start_export` return at once with `{job_id, kind, state, run_id}`.
+  `job_status(job_id)` reads it; `cancel_job(job_id)` stops it; a `job_finished` event says when it ended.
+* States: `queued`, `running`, `done`, `failed`, `cancelled`, `unknown`. A failed job carries the last lines of its
+  log.
 
-The jobs table is the only state that cannot be rebuilt from the tools' files.
+**Starting exactly once.**
+
+* Every start call takes a `request_id` chosen by the caller. The job row is written with it, and with the call's
+  arguments, before any process starts. A repeated call with the same `request_id` and the same arguments returns
+  the first job; with different arguments it is refused.
+* A job is the existing command (`circuitreel probe …`, or `circuitreel checkpoint …` for an export) run by a small
+  wrapper in **its own session**, so it outlives the server and a stdio client that goes away.
+* Straight after the spawn the row gets the process id and the process's start time. A row with neither was never
+  started.
+* When the command returns, the wrapper writes its exit status to `job-<id>.exit` beside `job-<id>.log` in the run
+  directory. A job is `done` or `failed` only by that file. `run.json` existing proves nothing: an earlier probe
+  leaves one at the same path.
+
+**One job per run.** At most one probe, follow or export job holds a run, and a job in `queued`, `running` or
+`unknown` holds it. There are two reasons:
+
+* a second probe on the same GPU competes with the first;
+* an answers probe and a full probe write the same `run.json` and `dashboard.html`, and only an answers probe
+  writes `answers.json`. A full probe after an answers probe leaves the older `answers.json` beside a newer
+  `run.json`; an answers probe after a full one removes the record `verdicts` reads.
+
+**After a server restart** a job that was `running` becomes `unknown`. It is resolved, never restarted: to `done`
+or `failed` when its exit file is there, to `failed` when no process with its id and start time exists and there is
+no exit file, and back to `running` when that process is alive. While it is `unknown` it still holds the run.
+
+**Known limit.** The wrapper takes a lock file in the run directory (`probe.lock`, created exclusively, holding
+the job id and process id), so two servers on one machine cannot both probe a run. A `circuitreel probe` someone
+starts by hand takes no lock and is not seen. Making the command take the same lock is a later circuitreel change.
+
+**Following ends when the run does, or when it stalls.** The command has no timeout of its own, and a crashed
+trainer never marks its run finished, so the server stops a follow job when `run_stalled` fires for its run.
 
 ## The first tools
 
@@ -110,23 +198,44 @@ Twelve, named by verb.
 
 | Tool | What it does | Reads or runs |
 |---|---|---|
-| `list_runs(state=None)` | registered runs with name, state, step | the index |
-| `register_run(path, name=None, rental=None)` | add a run directory; optionally link a rental | `spool.json` or `weights.json` |
-| `run_status(run_id)` | the object above | both tools' status files |
-| `findings(run_id, include_text=False)` | the input checks' warnings and notes with their evidence, and what could not be checked | `checks.input_checks`, `checks.not_checked` |
+| `list_runs(state=None)` | registered runs with name, kind, state, step | the index |
+| `register_run(path, name=None, rental=None, stall_after_s=600)` | add a spool or checkpoint run; optionally link a rental; refuses an unwatched run | `spool.json` or `weights.json` |
+| `run_status(run_id)` | section 2 | the files in its table |
+| `findings(run_id)` | the input checks' warnings and notes with their evidence (counts and token names), and what could not be checked | `checks.input_checks` and `checks.not_checked` on `offline.read_training_records(offline.spool_dir(path))` |
 | `series(run_id, names, from_step=None, to_step=None, max_points=200)` | loss, learning rate, gradient norm, eval metrics; GPU use when a rental is linked | `trainer_log.jsonl`, `loss.jsonl`, rentguard's GPU log |
 | `wait_for_event(after_seq, …)` | section 3 | the index |
-| `start_probe(run_id, mode="answers", device="auto", request_id)` | probe every snapshot; `mode` is `answers` or `full` | `circuitreel probe` |
-| `start_following(run_id, where="local", device="auto", request_id)` | probe snapshots as they appear | `circuitreel probe --follow` |
+| `start_probe(run_id, request_id, mode="answers", device=None, checkpoints_dir=None, retention=True, stopping=True)` | probe every snapshot; `mode` is `answers` or `full` | `circuitreel probe` |
+| `start_following(run_id, request_id, where="local", device=None, trainer_elsewhere=False)` | probe snapshots as they appear | `circuitreel probe --follow` |
+| `start_export(run_id, request_id, out_dir, step=None, merge=True, device=None)` | a model folder any tool can load | `circuitreel checkpoint` (`atstep.save_step`) |
 | `job_status(job_id)`, `cancel_job(job_id)` | section 4 | the jobs table |
-| `verdicts(run_id, step=None, min_effect=0.1)` | per-cell verdicts with intervals, after a `full` probe | `stats.run_stats` |
-| `export_step(run_id, step=None, out_dir, merge=True)` | a model folder any tool can load | `atstep.save_step` |
+| `verdicts(run_id, step=None, kind="zero", metric="logprob", min_effect=0.1, limit=50, offset=0)` | verdicts with intervals for one step, largest effects first | `stats.load`, then `stats.run_stats(run, kind, metric, min_effect, steps=[step])` |
+
+What each needs, and what it refuses:
+
+* **`device`.** The command takes no "auto"; left out, it picks CUDA or else the CPU and never the Apple GPU. The
+  server resolves `device=None` itself (CUDA, else the Apple GPU, else the CPU), always passes `--device`, and
+  returns which it chose.
+* **`start_probe` on a checkpoint run** needs the checkpoints to be where the record says. A copied run never has
+  them there, so `checkpoints_dir` says where they are now (`--checkpoints`). `retention` and `stopping` switch off
+  the two checks that generate text, which are most of an answers probe's time on a large model.
+* **`start_following` refuses** a checkpoint run (the command cannot follow the Trainer's checkpoints), a run whose
+  `spool` directory this machine cannot read, and a run that is training on this machine. The command's own refusal
+  of the last case compares CUDA device ids only, so it does nothing on an Apple GPU or the CPU. Until `watch`
+  records the trainer's host (change table), the server cannot tell either, so it refuses unless the caller passes
+  `trainer_elsewhere=True`.
+* **`start_following` is not offered until the `live_path` change is in circuitreel.** Without it a follow job
+  shows nothing until training ends, and cancelling it discards everything it probed.
+* **`start_export` refuses a checkpoint run,** as the command does, and says why: each `checkpoint-N` folder is
+  already an adapter any tool can load.
+* **`verdicts` refuses an answers record** (one whose `interventions.list` is empty) and says a full probe is
+  needed. `stats.run_stats` on such a record returns no rows and no error. `step` defaults to the last recorded
+  step, as the command line does.
 
 **`where` on `start_following` takes three values from the start,** so the argument never changes:
 
 | Value | Meaning | In the first version |
 |---|---|---|
-| `local` | this machine reads the snapshots and probes them | works, when this machine can see the run's `spool` directory |
+| `local` | this machine reads the snapshots and probes them | as above |
 | `trainer` | the training process scores the probe answers itself between steps | refused with "not available yet"; needs an option on `watch` |
 | `second_gpu` | another rented machine follows | refused with "not available yet"; needs orchestration |
 
@@ -135,9 +244,17 @@ Names reserved for later, so they are not used for something else: `list_offers`
 
 ## What the first version does not do
 
-No renting, no SSH, no training, no deleting. It writes only where the commands it runs already write (`run.json`,
-`answers.json`, `dashboard.html`, an export folder) and to its own index. It listens on stdio for a local agent and
-on a localhost port for the app; there is no sign-in.
+No renting, no SSH, no training, no deleting. It listens on stdio for a local agent and on a localhost port for the
+app; there is no sign-in.
+
+What it writes, all of it:
+
+* its own index;
+* in a run directory: what the commands it runs already write (`run.json`, `answers.json`, `dashboard.html`), and
+  four kinds of file of its own: `job-<id>.log`, `job-<id>.exit`, `probe.lock`, and `spool/run_id.json` for a
+  checkpoint run recorded before `watch` wrote an id;
+* an export folder, where the caller says;
+* the Hugging Face cache, when a probe or export has to download a base model that is not there.
 
 ## The index
 
@@ -149,9 +266,12 @@ and `jobs`. A poller reads each registered run's files every few seconds, and re
 
 | Where | Change | Needed for |
 |---|---|---|
-| circuitreel | `run_id` in the manifest; the rental id read from the environment into the manifest's `run` field | identity and the link |
+| circuitreel | `run_id` in `spool.json` **and** `weights.json`; `created_unix` in `weights.json` | identity; `run_started` time for checkpoint runs |
+| circuitreel | the rental id, read from the environment, in both files (a `weights.json` has no `run` field today) | the rental link |
+| circuitreel | the trainer's host name and device type in both files | refusing to follow a run from the machine that trains it |
+| circuitreel | `_probe` passes `live_path` so `run.json` is rewritten after each probed snapshot (the recorder's write is already atomic) | `probe_result` during a job; `start_following` |
 | circuitreel | wall-clock time on `loss.jsonl` and `trainer_log.jsonl` rows | lining training steps up with GPU readings |
-| circuitreel | an option on `watch` to score probe answers in the training process | `where="trainer"` |
+| circuitreel | later: the command takes `probe.lock`; an option on `watch` to score probe answers in the training process | hand-started probes; `where="trainer"` |
 | rentguard | none for the first version | |
 
 Each is additive, and a run directory without them still registers.
@@ -159,10 +279,11 @@ Each is additive, and a run directory without them still registers.
 ## Order of work
 
 1. The package, the index and the read tools (`list_runs`, `register_run`, `run_status`, `findings`, `series`),
-   tested against run directories that exist today, one of them recorded before the newest manifest fields.
+   tested against a spool run and a checkpoint run that exist today, one of each recorded before the newest
+   manifest fields.
 2. Events and `wait_for_event`.
-3. Jobs, `start_probe`, `verdicts`, `export_step`.
-4. `start_following` with `where="local"`.
+3. Jobs with the wrapper, exit files and the lock; `start_probe`, `verdicts`, `start_export`.
+4. The `live_path` change in circuitreel, then `start_following` with `where="local"`.
 5. The rental link and the machine half of `run_status`, against a real rentguard watch directory.
 
 ## Open
@@ -173,3 +294,23 @@ Each is additive, and a run directory without them still registers.
   `spool` directory is already visible here.
 * The Apple GPU has run the default answers probe on one 135M model and nothing else; `mode="full"` there is
   untested.
+* Whether a crashed run should be marked in its own record. Today only the stall rule shows it.
+
+## Review
+
+ibex reviewed 8be5019 on 2026-11-26 against `main` at d78aa59, by reading, and did not approve. Findings 1 to 5
+blocked.
+
+| Finding | Done in revision 2 |
+|---|---|
+| 1. A `weights.json` has no `created_unix`, so the derived id has nothing unique; `watch` writes no manifest in that mode | the identity table; id assigned at registration and kept in `spool/run_id.json`, with the limit stated; the change writes `run_id` and `created_unix` to both files |
+| 2. An unwatched run has neither file `register_run` reads | named as a third kind and left out of the first version, with what taking it in would need |
+| 3. `run.json` is written once, after the last snapshot, so `probe_result` cannot appear during a job; follow probes out of order; `run.json` has no lines to hash | `live_path` added to the change table; `start_following` waits for it; ids for rewritten files are `(run_id, kind, step)`; the example no longer shows a probe step beside a later training step |
+| 4. The kinds table held only for spool runs; `run_finished` is a clean end only; the stall rule misfired on uneven schedules; a mid-write poll makes "not checked" lines flicker | a column per kind of run; the clean-end statement; the stall rule on file modification times with a set time; `finding` only for rules that fired |
+| 5. An `unknown` job did not hold the run; nothing to find a process by; `run.json` is not proof of completion; how children are spawned; hand-started probes; follow never ends; a reused `request_id` with other arguments | `unknown` holds the run; process id and start time on the row; exit file; own session; lock file and the stated limit; follow stops on stall; reuse with other arguments refused; the second reason for one job per run |
+| 6. `export_step` is a long job and refuses checkpoint runs | `start_export`, a job; the refusal and its reason |
+| 7. `verdicts` did not match `stats.run_stats` and was unbounded | `steps=[step]`, `kind`, `metric`, paging, `stats.load`; refuses an answers record |
+| 8. Missing arguments and refusals on `start_probe` and `start_following`; `device="auto"`; the Decisions row on the fingerprint | `checkpoints_dir`, `retention`, `stopping`; the three refusals; `trainer_elsewhere` and the host-name change; the server resolves the device; the row scoped to spool and checkpoint runs |
+| 9. `include_text` had nothing to include; when the files hold text | dropped; the server returns no training text in the first version; the three `batch` modes stated |
+| 10. circuitreel has no status file; three example fields had no source | the source table; fields renamed to the ones `answers.json` has; `last_snapshot_at` is `null` for a checkpoint run |
+| 11. The Python floor; the `run` field; what the server writes | 3.10 on PyPI against 3.11+ in the README, and the package takes 3.11; both files in the change table; the full list of writes |
