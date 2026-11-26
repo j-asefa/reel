@@ -59,6 +59,19 @@ def list_offers(gpu: str, cloud: Optional[str] = None, limit: int = 20) -> S.Off
     """On-demand list prices for a GPU type from SkyPilot's catalogue, cheapest first. Reading it costs nothing."""
     if not re.fullmatch(r"[A-Za-z0-9._-]+(:\d+)?", gpu or ""):
         raise ReelError('gpu looks like "A10", "H100:1" or "RTX4090:2"')
+    if (cloud or "").lower() == "hyperbolic":                   # SkyPilot's Hyperbolic prices are stale: ask Hyperbolic
+        from . import hyperjob
+        name, _, count = gpu.partition(":")
+        try:
+            rows = [o for o in hyperjob.options() if o["gpu"].lower() == name.lower() and o["count"] == int(count or 1)]
+        except hyperjob.ApiError as e:
+            raise ReelError(f"could not read Hyperbolic's rental options: {e}") from e
+        if not rows:
+            raise ReelError(f"Hyperbolic offers no {gpu} virtual machine right now")
+        rows.sort(key=lambda o: o["usd_per_hour"])
+        return S.Offers(as_of=time.time(), gpu=gpu, total=len(rows), note="from Hyperbolic's own rental options, now",
+                        offers=[S.Offer(gpu=o["gpu"], count=o["count"], cloud="Hyperbolic", instance_type=f"{o['count']}x-{o['gpu']}",
+                                        usd_per_hour=o["usd_per_hour"], region=o["region"]) for o in rows[:limit]])
     try:
         out = subprocess.run([sky_bin(), "show-gpus", gpu if ":" in gpu else gpu + ":1"], capture_output=True, text=True,
                              timeout=120)
@@ -102,6 +115,8 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     path = train.resolve_script(script, template)
     if (cloud or "").lower() == "modal":
         return _launch_modal(index, request_id, gpu, max_hours, budget_usd, path, args, setup, confirm_spend, usd_per_hour)
+    if (cloud or "").lower() == "hyperbolic":
+        return _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, path, args, setup, weights, confirm_spend)
     offer = list_offers(gpu, cloud, limit=1).offers[0]
     if usd_per_hour is not None:
         raise ReelError("usd_per_hour is only for Modal, whose prices SkyPilot's catalogue does not have")
@@ -163,6 +178,74 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     return S.Launch(as_of=time.time(), started=True, plan=plan, job=job, reason=None)
 
 
+DEFAULT_SETUP = (
+    "python3 -m venv ~/reel_venv\n"
+    "for idx in https://download.pytorch.org/whl/cu126 https://download.pytorch.org/whl/cu124 "
+    "https://download.pytorch.org/whl/cu121 pypi; do\n"
+    "  if [ $idx = pypi ]; then ~/reel_venv/bin/pip install -q --force-reinstall torch || continue\n"
+    "  else ~/reel_venv/bin/pip install -q --force-reinstall torch --index-url $idx || continue; fi\n"
+    "  ~/reel_venv/bin/python -c 'import torch, sys; sys.exit(0 if torch.cuda.is_available() else 1)' "
+    "&& echo \"reel: torch from $idx sees the GPU\" && break\n"
+    "done\n"
+    "~/reel_venv/bin/pip install -q transformers peft accelerate safetensors")
+GPU_CHECK = ("python -c 'import torch, sys; ok = torch.cuda.is_available(); "
+             "print(\"torch\", torch.__version__, \"sees a GPU:\", ok); sys.exit(0 if ok else 3)' || "
+             "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }")
+
+
+def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, path, args, setup, weights, confirm_spend) -> S.Launch:
+    """Hyperbolic through its own API (``reel.hyperjob``): SkyPilot lists it but cannot launch on it."""
+    from . import hyperjob
+    name, _, count = gpu.partition(":")
+    count = int(count or 1)
+    try:
+        offers = [o for o in hyperjob.options() if o["gpu"].lower() == name.lower().replace("_", "-") and o["count"] == count]
+    except hyperjob.ApiError as e:
+        raise ReelError(f"could not read Hyperbolic's rental options: {e}") from e
+    if not offers:
+        raise ReelError(f"Hyperbolic offers no {count}x {name} virtual machine right now; its gpu types are h100, h200, b200, "
+                        "b300 and rtx-6000-pro")
+    offer = min(offers, key=lambda o: o["usd_per_hour"])
+    worst = round(offer["usd_per_hour"] * max_hours, 2)
+    if worst > budget_usd:
+        raise ReelError(f"{gpu} on Hyperbolic is ${offer['usd_per_hour']}/h; {max_hours} h could cost ${worst}, over the budget "
+                        f"of ${budget_usd}. Lower max_hours or raise the budget.")
+    key = Path(os.environ.get("REEL_HYPERBOLIC_KEY") or "~/.ssh/hyperbolic_ed25519").expanduser()
+    if not key.is_file() or not Path(str(key) + ".pub").is_file():
+        raise ReelError(f"no SSH key at {key} (with its .pub): set REEL_HYPERBOLIC_KEY to a key saved on the Hyperbolic account")
+    try:
+        key_id = hyperjob.key_id(Path(str(key) + ".pub"))
+    except hyperjob.ApiError as e:
+        raise ReelError(str(e)) from e
+    import circuitreel
+    cluster = "reel-" + uuid.uuid4().hex[:8]
+    run_dir = state_dir() / "rented" / cluster
+    quoted = " ".join("'" + str(x).replace("'", "'\\''") + "'" for x in (args or []))
+    plan = {"backend": "hyperbolic", "cluster": cluster, "gpu": gpu if ":" in gpu else gpu + ":1", "gpu_type": offer["gpu"],
+            "gpu_count": count, "region": offer["region"], "cloud": "hyperbolic", "usd_per_hour": offer["usd_per_hour"],
+            "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": str(path.parent),
+            "script": path.name, "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
+            "weights": weights, "ssh_key": str(key), "ssh_public_key_id": key_id, "autodown": False,
+            "setup": setup or DEFAULT_SETUP,
+            "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
+                    "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
+                    + GPU_CHECK + f"\ntimeout {int(max_hours * 3600)} python {path.name} {quoted}".rstrip()),
+            "warning": "a Hyperbolic machine never shuts itself down: this launch job, rentguard (when installed) and "
+                       "terminate are what end the rental"}
+    if not (confirm_spend and spend_allowed()):
+        why = ("pass confirm_spend=true to rent this" if spend_allowed() else
+               "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
+        return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
+    from .launchjob import rentguard_bin
+    job = jobs.start(index, "launch", str(run_dir), [sys.executable, "-m", "reel.hyperjob", str(run_dir / "launch-plan.json")],
+                     request_id, {"gpu": gpu, "max_hours": max_hours, "budget_usd": budget_usd, "script": str(path),
+                                  "args": [str(x) for x in (args or [])], "cloud": "hyperbolic", "weights": weights},
+                     env={"REEL_RENTGUARD": rentguard_bin(os.environ.get("REEL_SKY") or shutil.which("sky") or "sky") or "off"})
+    return S.Launch(as_of=time.time(), started=True, plan=plan, job=job, reason=None)
+
+
 def modal_bin() -> str:
     found = os.environ.get("REEL_MODAL") or shutil.which("modal")
     if not found:
@@ -216,5 +299,8 @@ def terminate(index: Index, cluster: str, request_id: str) -> S.Job:
         plan = json.loads((run_dir / "launch-plan.json").read_text())
     except (OSError, ValueError):
         pass
-    command = [modal_bin(), "app", "stop", cluster] if plan.get("backend") == "modal" else [sky_bin(), "down", "-y", cluster]
+    if plan.get("backend") == "hyperbolic":
+        command = [sys.executable, "-m", "reel.hyperjob", "--terminate", cluster]
+    else:
+        command = [modal_bin(), "app", "stop", cluster] if plan.get("backend") == "modal" else [sky_bin(), "down", "-y", cluster]
     return jobs.start(index, "terminate", str(run_dir), command, request_id, {"cluster": cluster})

@@ -15,13 +15,14 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Optional
 
 SSH = "ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new"
 
 
-def rsync(remote: str, local: Path, weights: bool, timeout: int = 600) -> tuple[int, str]:
+def rsync(remote: str, local: Path, weights: bool, timeout: int = 600, ssh: Optional[str] = None) -> tuple[int, str]:
     local.mkdir(parents=True, exist_ok=True)
-    cmd = ["rsync", "-az", "--timeout=60", "-e", SSH, "--exclude", "trainer/", "--exclude", "job-*", "--exclude", "*.lock"]
+    cmd = ["rsync", "-az", "--timeout=60", "-e", ssh or SSH, "--exclude", "trainer/", "--exclude", "job-*", "--exclude", "*.lock"]
     if not weights:
         cmd += ["--exclude", "*.safetensors"]
     out = subprocess.run(cmd + [remote.rstrip("/") + "/", str(local) + "/"], capture_output=True, text=True, timeout=timeout)
