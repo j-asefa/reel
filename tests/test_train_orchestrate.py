@@ -225,6 +225,82 @@ def test_a_launch_is_watched_by_rentguard_and_its_watch_becomes_the_machine_half
     assert "rgbin/rentguard" not in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout   # the loop was stopped
 
 
+# ------------------------------------------------------------------ Modal (a stand-in; never run for real)
+@pytest.fixture
+def modal(tmp_path, monkeypatch):
+    """A `modal` whose `run` puts a finished run on the 'volume' and exits, and whose `volume get` copies it down."""
+    calls, volume = tmp_path / "modal-calls.txt", tmp_path / "volume"
+    script = tmp_path / "mbin" / "modal"
+    script.parent.mkdir()
+    script.write_text(f"""#!{sys.executable}
+import os, shutil, sys
+open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
+a = sys.argv[1:]
+if a[0] == "run":
+    if os.path.exists({str(tmp_path / 'function-fails')!r}):
+        print("reel: torch cannot see the GPU in this container; not training"); sys.exit(1)
+    shutil.copytree({str(FIXTURES / 'spool-new' / 'spool')!r}, os.path.join({str(volume)!r}, "run", "spool"))
+elif a[:2] == ["volume", "get"]:
+    src = os.path.join({str(volume)!r}, a[4])
+    if not os.path.exists(src):
+        sys.exit(1)
+    shutil.copytree(src, os.path.join(a[5], "run"), dirs_exist_ok=True)
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("REEL_MODAL", str(script))
+    return {"calls": lambda: calls.read_text().splitlines() if calls.exists() else [], "tmp": tmp_path}
+
+
+def test_modal_needs_a_price_and_only_plans_without_the_two_switches(index, modal, monkeypatch):
+    with pytest.raises(runs.ReelError, match="pass usd_per_hour"):
+        orchestrate.launch(index, "m0", gpu="A10", cloud="modal", max_hours=1, budget_usd=5, template="lora")
+    with pytest.raises(runs.ReelError, match=r"could cost \$11.0, over the budget"):
+        orchestrate.launch(index, "m0", gpu="A10", cloud="modal", max_hours=10, budget_usd=5, template="lora", usd_per_hour=1.1)
+    with pytest.raises(runs.ReelError, match="setup is a shell script"):
+        orchestrate.launch(index, "m0", gpu="A10", cloud="modal", max_hours=1, budget_usd=5, template="lora", usd_per_hour=1.1, setup="x")
+    plan = orchestrate.launch(index, "m1", gpu="A10", cloud="modal", max_hours=1, budget_usd=5, template="lora",
+                              usd_per_hour=1.1, args=["--steps", 5], confirm_spend=True)
+    assert plan.started is False and "not allowed to spend" in plan.reason
+    src = plan.plan["modal_app_py"]
+    compile(src, "modal_app.py", "exec")
+    assert "gpu=GPU, timeout=TIMEOUT" in src and "'A10', 3600" in src and "['--steps', '5']" in src
+    assert index.jobs() == [] and modal["calls"]() == []
+
+
+def test_a_modal_launch_copies_the_run_back_and_stops_the_app(index, modal, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    out = orchestrate.launch(index, "m1", gpu="A10", cloud="modal", max_hours=1, budget_usd=5, template="lora",
+                             usd_per_hour=1.1, confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan["copy_every_s"] = 0.3
+    plan_path.write_text(json.dumps(plan))
+    done = until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert done.state == "done", (done.log_tail, record)
+    assert record["cloud"] == "modal" and record["state"] == "done" and record["teardown"].startswith("ok")
+    calls = modal["calls"]()
+    assert sum(c.startswith("run ") and c.endswith("modal_app.py::train") for c in calls) == 1
+    assert f"app stop {plan['cluster']}" in calls and f"volume delete {plan['cluster']} --yes" in calls
+    events.sync(index)
+    status = runs.run_status(index, runs.list_runs(index).runs[0].run_id)
+    assert status.training.step == 60 and status.machine["source"] == "reel.launch" and status.machine["cloud"] == "modal"
+    t = orchestrate.terminate(index, plan["cluster"], "t1")
+    until(index, t.job_id, ("done",))
+    assert modal["calls"]()[-1] == f"app stop {plan['cluster']}"
+
+
+def test_a_modal_function_that_dies_ends_the_launch(index, modal, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    (modal["tmp"] / "function-fails").write_text("")
+    out = orchestrate.launch(index, "m1", gpu="A10", cloud="modal", max_hours=1, budget_usd=5, template="lora",
+                             usd_per_hour=1.1, confirm_spend=True)
+    ended = until(index, out.job.job_id, ("done", "failed"), seconds=60)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert ended.state == "failed" and record["state"] == "stopped" and "without a finished run" in record["ending"]
+    assert "cannot see the GPU" in (Path(out.job.run_dir) / "remote-job.log").read_text()
+
+
 # ------------------------------------------------------------------ machine
 def test_a_linked_rental_gives_the_machine_half_and_gpu_series(index, tmp_path):
     import shutil

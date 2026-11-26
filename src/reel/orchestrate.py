@@ -84,8 +84,10 @@ def _task_yaml(plan: dict) -> str:
 
 def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd: float, script: Optional[str] = None,
            template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
-           setup: Optional[str] = None, weights: bool = False, confirm_spend: bool = False) -> S.Launch:
-    """Plan, and if allowed start, a training run on a rented GPU."""
+           setup: Optional[str] = None, weights: bool = False, confirm_spend: bool = False,
+           usd_per_hour: Optional[float] = None) -> S.Launch:
+    """Plan, and if allowed start, a training run on a rented GPU. ``cloud="modal"`` goes to Modal, which SkyPilot
+    does not cover; every other cloud goes through SkyPilot."""
     earlier = index.job(request_id=request_id) if request_id else None
     if earlier is not None:
         plan = json.loads((Path(earlier["run_dir"]) / "launch-plan.json").read_text())
@@ -95,7 +97,11 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     if budget_usd <= 0:
         raise ReelError("budget_usd must be positive")
     path = train.resolve_script(script, template)
+    if (cloud or "").lower() == "modal":
+        return _launch_modal(index, request_id, gpu, max_hours, budget_usd, path, args, setup, confirm_spend, usd_per_hour)
     offer = list_offers(gpu, cloud, limit=1).offers[0]
+    if usd_per_hour is not None:
+        raise ReelError("usd_per_hour is only for Modal, whose prices SkyPilot's catalogue does not have")
     worst = round(offer.usd_per_hour * max_hours, 2)
     if worst > budget_usd:
         raise ReelError(f"the cheapest {gpu} is ${offer.usd_per_hour}/h on {offer.cloud}; {max_hours} h could cost ${worst}, "
@@ -148,9 +154,58 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     return S.Launch(as_of=time.time(), started=True, plan=plan, job=job, reason=None)
 
 
+def modal_bin() -> str:
+    found = os.environ.get("REEL_MODAL") or shutil.which("modal")
+    if not found:
+        raise ReelError("Modal's `modal` command is not on this machine's PATH (set REEL_MODAL to where it is)")
+    return found
+
+
+def _launch_modal(index, request_id, gpu, max_hours, budget_usd, path, args, setup, confirm_spend, usd_per_hour) -> S.Launch:
+    if usd_per_hour is None or usd_per_hour <= 0:
+        raise ReelError("for Modal pass usd_per_hour, the GPU's hourly price from modal.com/pricing: SkyPilot's "
+                        "catalogue has no Modal prices, and the budget cannot be enforced without one")
+    if setup:
+        raise ReelError("setup is a shell script for a rented machine; on Modal the container image installs torch, "
+                        "transformers, peft, accelerate and safetensors, and a script that needs more is not supported yet")
+    worst = round(usd_per_hour * max_hours, 2)
+    if worst > budget_usd:
+        raise ReelError(f"{gpu} on Modal at ${usd_per_hour}/h for {max_hours} h could cost ${worst}, over the budget of "
+                        f"${budget_usd}. Lower max_hours or raise the budget.")
+    import circuitreel
+    from . import modaljob
+    name = "reel-" + uuid.uuid4().hex[:8]
+    run_dir = state_dir() / "rented" / name
+    plan = {"backend": "modal", "cluster": name, "gpu": gpu, "cloud": "modal", "usd_per_hour": usd_per_hour,
+            "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": str(path.parent),
+            "script": path.name, "args": [str(x) for x in (args or [])],
+            "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
+            "pip": ["torch", "transformers", "peft", "accelerate", "safetensors"],
+            "never_run_for_real": "reel's Modal path has only been tested against a stand-in for the modal command"}
+    plan["modal_app_py"] = modaljob.app_source(plan)
+    if not (confirm_spend and spend_allowed()):
+        why = ("pass confirm_spend=true to start this" if spend_allowed() else
+               "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
+        return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
+    (run_dir / "modal_app.py").write_text(plan["modal_app_py"])
+    job = jobs.start(index, "launch", str(run_dir), [sys.executable, "-m", "reel.modaljob", str(run_dir / "launch-plan.json")],
+                     request_id, {"gpu": gpu, "max_hours": max_hours, "budget_usd": budget_usd, "script": str(path),
+                                  "args": plan["args"], "cloud": "modal", "usd_per_hour": usd_per_hour},
+                     env={"REEL_MODAL": modal_bin()})
+    return S.Launch(as_of=time.time(), started=True, plan=plan, job=job, reason=None)
+
+
 def terminate(index: Index, cluster: str, request_id: str) -> S.Job:
     """Tear a rented machine down by its cluster name. Safe to repeat; it never starts a machine."""
     if not re.fullmatch(r"[A-Za-z0-9-]{1,60}", cluster or ""):
         raise ReelError("cluster is the name launch gave, like reel-1a2b3c4d")
     run_dir = state_dir() / "rented" / cluster
-    return jobs.start(index, "terminate", str(run_dir), [sky_bin(), "down", "-y", cluster], request_id, {"cluster": cluster})
+    plan = {}
+    try:
+        plan = json.loads((run_dir / "launch-plan.json").read_text())
+    except (OSError, ValueError):
+        pass
+    command = [modal_bin(), "app", "stop", cluster] if plan.get("backend") == "modal" else [sky_bin(), "down", "-y", cluster]
+    return jobs.start(index, "terminate", str(run_dir), command, request_id, {"cluster": cluster})

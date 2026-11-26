@@ -173,15 +173,17 @@ def build(index: Optional[Index] = None) -> MCPServer:
     @_told
     def launch(request_id: str, gpu: str, max_hours: float, budget_usd: float, script: Optional[str] = None,
                template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
-               setup: Optional[str] = None, weights: bool = False, confirm_spend: bool = False) -> S.Launch:
+               setup: Optional[str] = None, weights: bool = False, confirm_spend: bool = False,
+               usd_per_hour: Optional[float] = None) -> S.Launch:
         """Train on a rented GPU. Without confirm_spend this only returns the plan: the price, the most it could cost
         (price x max_hours, refused if over budget_usd) and the SkyPilot task. With confirm_spend, and only if this
         server's owner has allowed spending, it rents the machine as a job that copies the run's records back here
         while it trains and tears the machine down when the run ends, at max_hours, or when the estimated spend
         reaches budget_usd. script's folder is uploaded as the working directory; setup is the shell that installs
-        what it needs. weights also copies the snapshots back, which following or probing here needs."""
+        what it needs. weights also copies the snapshots back, which following or probing here needs. cloud "modal"
+        runs on Modal (not through SkyPilot; never yet run for real) and needs usd_per_hour, the GPU's price."""
         return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
-                                  weights, confirm_spend)
+                                  weights, confirm_spend, usd_per_hour)
 
     @mcp.tool()
     @_told
