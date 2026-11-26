@@ -109,9 +109,13 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         "usd_per_hour": offer.usd_per_hour, "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst,
         "workdir": str(path.parent), "script": path.name, "circuitreel_src": str(Path(circuitreel.__file__).parent),
         "remote_run_dir": "~/reel_run", "remote": f"{cluster}:reel_run", "local_run_dir": str(run_dir), "weights": weights,
-        "setup": setup or "pip install -q torch transformers peft accelerate safetensors",
+        # a virtual environment: the system Python on rented images often refuses pip installs
+        "setup": setup or ("python3 -m venv ~/reel_venv\n"
+                           "~/reel_venv/bin/pip install -q torch transformers peft accelerate safetensors"),
         "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=sky:{cluster} "
-                f"TOKENIZERS_PARALLELISM=false\ntimeout {int(max_hours * 3600)} python {path.name} {quoted}".rstrip()),
+                "TOKENIZERS_PARALLELISM=false\n"
+                "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
+                f"timeout {int(max_hours * 3600)} python {path.name} {quoted}".rstrip()),
         "idle_minutes_to_autodown": 10,
     }
     plan["task_yaml"] = _task_yaml(plan)
