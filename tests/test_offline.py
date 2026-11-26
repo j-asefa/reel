@@ -569,3 +569,114 @@ def test_watch_adaptive_adds_snapshots_from_the_trainers_own_loss_and_leaves_tra
     assert not watched._forward_hooks                                           # the loss hook is gone when training ends
     with pytest.raises(ValueError, match="save_steps decides"):
         watch(None, tmp_path / "runs" / "b", weights="checkpoints", adaptive=0.1)
+
+
+# ---------------------------------------------------------------------- identity, times and the record during a probe
+def test_the_manifest_says_which_run_this_is_and_where_it_trained(tmp_path, monkeypatch):
+    """``spool.json`` carries a run id that is new for every run, when it was created, the trainer's host and device
+    type, and the rental named in the environment; a manifest written before these fields still probes."""
+    import socket
+    monkeypatch.delenv("CIRCUITREEL_RENTAL", raising=False)
+    lora_train(tmp_path, tmp_path / "runs" / "a")
+    monkeypatch.setenv("CIRCUITREEL_RENTAL", "lambda:0a1b2c")
+    (tmp_path / "hf").rename(tmp_path / "hf-a")
+    lora_train(tmp_path, tmp_path / "runs" / "b")
+    a = json.loads((tmp_path / "runs" / "a" / "spool" / "spool.json").read_text())
+    b = json.loads((tmp_path / "runs" / "b" / "spool" / "spool.json").read_text())
+    for m in (a, b):
+        assert len(m["run_id"]) == 32 and int(m["run_id"], 16) >= 0
+        assert m["trainer_host"] == socket.gethostname() and m["trainer_device"] == "cpu" and m["created_unix"] > 0
+    assert a["run_id"] != b["run_id"]
+    assert a["rental"] is None and b["rental"] == {"provider": "lambda", "rental_id": "0a1b2c"}
+    from circuitreel.snapshots import rental_from_env
+    monkeypatch.setenv("CIRCUITREEL_RENTAL", "just-an-id")
+    assert rental_from_env() == {"provider": None, "rental_id": "just-an-id"}
+    monkeypatch.setenv("CIRCUITREEL_RENTAL", "  ")
+    assert rental_from_env() is None
+    monkeypatch.setenv("CIRCUITREEL_RENTAL", " lambda : 0a1b2c ")
+    assert rental_from_env() == {"provider": "lambda", "rental_id": "0a1b2c"}
+    for empty in ("lambda:", "lambda:  ", ":"):                              # a provider and no rental names nothing
+        monkeypatch.setenv("CIRCUITREEL_RENTAL", empty)
+        with pytest.warns(UserWarning, match="names no rental"):
+            assert rental_from_env() is None
+
+    # a run directory recorded before the fields existed
+    path = tmp_path / "runs" / "a" / "spool" / "spool.json"
+    old = {k: v for k, v in a.items() if k not in ("run_id", "trainer_host", "trainer_device", "rental")}
+    path.write_text(json.dumps(old))
+    res = probe_run(tmp_path / "runs" / "a", probes=write_probes(tmp_path / "p.jsonl"), log=lambda *_: None)
+    assert res["steps"][-1] == STEPS
+
+
+def test_loss_and_trainer_log_rows_say_when_they_were_logged(tmp_path):
+    """Every row of ``loss.jsonl`` and ``trainer_log.jsonl`` carries the wall-clock time it was logged; the time is
+    not listed among the trainer's own metric names, and a row without one (an older run) still reads."""
+    import time
+    t0 = time.time()
+    lora_train(tmp_path, tmp_path / "runs" / "x")
+    spool = tmp_path / "runs" / "x" / "spool"
+    for name in (LOSSES, TRAINER_LOG):
+        rows = [json.loads(line) for line in (spool / name).read_text().splitlines()]
+        assert rows and all(t0 - 1 <= r["unix"] <= time.time() + 1 for r in rows), name
+        assert [r["unix"] for r in rows] == sorted(r["unix"] for r in rows)
+    from circuitreel.offline import read_training_records
+    names = read_training_records(spool)["trainer_log"]["names"]
+    assert "unix" not in names and "loss" in names
+    for name in (LOSSES, TRAINER_LOG):                           # rows as an older circuitreel wrote them
+        (spool / name).write_text("".join(json.dumps({k: v for k, v in json.loads(line).items() if k != "unix"}) + "\n"
+                                          for line in (spool / name).read_text().splitlines()))
+    res = probe_run(tmp_path / "runs" / "x", probes=write_probes(tmp_path / "p.jsonl"), log=lambda *_: None)
+    validate_run(json.loads(Path(res["run_json"]).read_text()))
+
+
+def test_the_record_follows_the_probe_in_its_own_file(tmp_path, monkeypatch):
+    """While ``probe`` runs, ``run.live.json`` holds a valid record with ``status.state`` "running" and the steps
+    probed so far. ``run.json`` is written once, finished, and the live file is gone when the probe ends."""
+    import circuitreel.recorder as R
+    from circuitreel.offline import LIVE_RECORD
+    run = tmp_path / "runs" / "x"
+    lora_train(tmp_path, run)
+    seen = []
+    write = R._atomic_write
+
+    def spy(path, text):
+        write(path, text)
+        doc = json.loads(Path(path).read_text())                 # what a reader would see at this moment
+        validate_run(doc)
+        seen.append((Path(path).name, doc["status"]["state"], len(doc["steps"]), (run / "run.json").exists()))
+    monkeypatch.setattr(R, "_atomic_write", spy)
+    res = probe_run(run, probes=write_probes(tmp_path / "p.jsonl"), log=lambda *_: None)
+    live = [w for w in seen if w[0] == LIVE_RECORD and w[1] == "running"]
+    assert live and live[0][2] < len(res["steps"]) and not any(w[3] for w in live)     # no run.json while probing
+    assert [w[1:3] for w in seen if w[0] == "run.json"] == [("finished", len(res["steps"]))]
+    assert (run / "run.json").exists() and not (run / LIVE_RECORD).exists()
+
+
+def test_a_probe_that_fails_leaves_the_earlier_record_as_it_was(tmp_path, monkeypatch):
+    """A second probe of a run that stops partway does not touch the first probe's ``run.json``, ``answers.json``
+    or ``dashboard.html``; what it got through is in ``run.live.json``. The next probe that finishes clears that."""
+    from circuitreel.offline import LIVE_RECORD
+    run = tmp_path / "runs" / "x"
+    lora_train(tmp_path, run)
+    probes = write_probes(tmp_path / "p.jsonl")
+    probe_run(run, probes=probes, answers_only=True, log=lambda *_: None)
+    kept = {f: (run / f).read_bytes() for f in ("run.json", "answers.json", "dashboard.html")}
+
+    load, calls = SpoolProber.load, []
+
+    def fails_on_the_third(self, row):
+        calls.append(row["step"])
+        if len(calls) == 3:
+            raise RuntimeError("the machine went away")
+        return load(self, row)
+    monkeypatch.setattr(SpoolProber, "load", fails_on_the_third)
+    with pytest.raises(RuntimeError, match="went away"):
+        probe_run(run, probes=probes, log=lambda *_: None)
+    assert {f: (run / f).read_bytes() for f in kept} == kept
+    partial = json.loads((run / LIVE_RECORD).read_text())
+    validate_run(partial)
+    assert partial["status"]["state"] == "running" and 0 < len(partial["steps"]) < len(json.loads(kept["run.json"])["steps"])
+
+    monkeypatch.setattr(SpoolProber, "load", load)
+    probe_run(run, probes=probes, answers_only=True, log=lambda *_: None)
+    assert not (run / LIVE_RECORD).exists() and json.loads((run / "run.json").read_text())["status"]["state"] == "finished"

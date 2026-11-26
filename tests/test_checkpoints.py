@@ -244,6 +244,8 @@ def test_watch_on_a_checkpointing_run_keeps_the_record_and_no_second_copy(tmp_pa
     weights = json.loads((spool / "weights.json").read_text())
     assert weights["source"] == "checkpoints" and weights["state"] == "finished" and weights["last_step"] == STEPS
     assert weights["checkpoint_dir"] == str(out.resolve()) and weights["base_fingerprint"]
+    assert len(weights["run_id"]) == 32 and weights["created_unix"] > 0 and weights["trainer_device"] == "cpu"
+    assert weights["trainer_host"] and weights["rental"] is None            # the same identity fields as a spool.json
     for f in ("recipe.json", "training.json", "trainer_log.jsonl", "loss.jsonl", "first_batch.json", "dataset_scan.json"):
         assert (spool / f).exists(), f
     assert main(["check", str(run)]) == 0
@@ -251,6 +253,12 @@ def test_watch_on_a_checkpointing_run_keeps_the_record_and_no_second_copy(tmp_pa
     probes = write_probes(tmp_path / "probes.jsonl", PROBES)
     a = probe_run(run, probes=probes, capabilities=False, **quiet)
     assert a["frozen_weights_verified"] is True and a["spool_state"] == "finished"
+    # a weights.json as an older circuitreel wrote it (no run id, time, host, device or rental) probes the same
+    old = {k: v for k, v in weights.items() if k not in ("run_id", "created_unix", "trainer_host", "trainer_device", "rental")}
+    (spool / "weights.json").write_text(json.dumps(old))
+    again = probe_run(run, probes=probes, capabilities=False, **quiet)
+    assert again["steps"] == a["steps"] and again["frozen_weights_verified"] is True
+    (spool / "weights.json").write_text(json.dumps(weights))
     assert a["steps"] == [0, 3, 6, 9, 12] and a["checkpoints"]["recorded_by"] == "watch"
     ra = json.loads(open(a["run_json"]).read())
     validate_run(ra)

@@ -6,6 +6,7 @@ these callbacks only replace the three calls around the optimiser step.
 from __future__ import annotations
 
 import json
+import time
 import warnings
 from pathlib import Path
 from typing import Optional
@@ -236,7 +237,7 @@ class HFSnapshotCallback(_HFBase):
         self._keep("a trainer log row", self._write_log_row, self.spool / TRAINER_LOG, state.global_step, logs)
         if "loss" in logs:
             with open(self.spool / LOSSES, "a") as f:
-                f.write(json.dumps({"step": state.global_step, "loss": float(logs["loss"])}) + "\n")
+                f.write(json.dumps({"step": state.global_step, "loss": float(logs["loss"]), "unix": round(time.time(), 3)}) + "\n")
 
     @staticmethod
     def _write_log_row(path, step: int, logs: dict) -> None:
@@ -249,6 +250,7 @@ class HFSnapshotCallback(_HFBase):
                 v = v.item()
             if isinstance(v, (int, float)):
                 row[str(k)] = v
+        row["unix"] = round(time.time(), 3)               # when the row was logged, on this machine's clock
         with open(path, "a") as f:
             f.write(json.dumps(row) + "\n")
 

@@ -61,6 +61,7 @@ from .snapshots import MANIFEST, SpoolError, SpoolProber, read_spool
 
 RECIPE, PROBES, LOSSES, ADAPTER_DIR = "recipe.json", "probes.jsonl", "loss.jsonl", "adapter"
 TRAINER_LOG, TRAINING, FIRST_BATCH = "trainer_log.jsonl", "training.json", "first_batch.json"
+LIVE_RECORD = "run.live.json"       # the record while a probe is still running; run.json is only ever a finished one
 DATASET_SCAN, SCAN_FORMAT = "dataset_scan.json", "circuitreel.dataset_scan/1"
 SCAN_ROWS = 20000                                        # rows read for the counts; a longer dataset is sampled
 SCAN_SAMPLE, SCAN_SAMPLE_CHARS = 200, 100_000            # rows shown as text, and a cap on their total length
@@ -678,7 +679,7 @@ def read_training_records(spool) -> dict:
         keys, n = set(), 0
         for line in (spool / TRAINER_LOG).read_text().splitlines():
             row = json.loads(line)
-            keys.update(k for k in row if k != "step")
+            keys.update(k for k in row if k not in ("step", "unix"))
             n += 1
         out["trainer_log"] = {"file": TRAINER_LOG, "rows": n, "names": sorted(keys)}
     except (OSError, ValueError):
@@ -721,7 +722,7 @@ def write_weights_record(model, spool, args, state, why: str) -> dict:
     weights. It names their directory and keeps what the checkpoints lack: the fingerprint of the
     frozen weights and the trainable parameters' names, shapes and dtypes. Raises, as a spool does, when
     the directory already holds a run."""
-    from .snapshots import _atomic_json, base_fingerprint, gpu_identity, trainable
+    from .snapshots import _atomic_json, base_fingerprint, gpu_identity, run_identity, trainable
     spool = Path(spool)
     for f in (MANIFEST, WEIGHTS_RECORD):
         if (spool / f).exists():
@@ -729,7 +730,7 @@ def write_weights_record(model, spool, args, state, why: str) -> dict:
     params = trainable(model)
     doc = {"format": WEIGHTS_FORMAT, "source": "checkpoints", "state": "running", "why": why,
            "checkpoint_dir": str(Path(args.output_dir).resolve()), "save_steps": getattr(args, "save_steps", None),
-           "total_steps": getattr(state, "max_steps", None) or None,
+           "total_steps": getattr(state, "max_steps", None) or None, **run_identity(model),
            "base_fingerprint": base_fingerprint(model), "base_fingerprint_values": base_fingerprint(model, with_dtype=False),
            "trainable": {n: [list(p.shape), str(p.dtype)] for n, p in params.items()},
            "trainer_gpu": gpu_identity(model)}
@@ -1188,14 +1189,20 @@ def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_inf
         flat = lambda x: [] if x is None else (x if isinstance(x, list) else [x])   # noqa: E731
         size = int(size) if size else 1 + max(max(p["ids"] + flat(p["target"]) + flat(p["foil"])) for p in chosen)
         kw["vocab"] = [str(i) for i in range(size)]
+    # While probing, the record so far is rewritten to run.live.json (atomically, at most once a second) with
+    # status.state "running", so a reader can follow a long probe or a --follow. run.json is written once, at the
+    # end, as before: a probe that fails or is interrupted leaves an earlier run.json, answers.json and
+    # dashboard.html as they were, and its own partial record in run.live.json.
+    live = out_dir / LIVE_RECORD
     rec = make([p["ids"] for p in chosen], [p["target"] for p in chosen], every=1, capture_initial=False,
                cost_budget=None, total_steps=manifest.get("total_steps"),
-               run_info=run_info, **kw)
+               run_info=run_info, live_path=live, **kw)
     try:
         prober = SpoolProber(model, source, rec)
     except SpoolError as e:
         raise SetupError(f"{e}\nThe rebuilt model is not the trainer's. If the training script builds the model in a way "
                          "the recipe does not capture, pass --model module:function.") from e
+    live.unlink(missing_ok=True)                           # left by an earlier probe that did not finish
     order = prober.run(follow=follow, timeout_s=timeout_s)
     if not order:
         raise SetupError(f"{prober.spool} holds no snapshots yet")
@@ -1219,6 +1226,7 @@ def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_inf
         if stops is not None:
             summary["stopping"] = S.counts(stops)
         Path(files["answers_json"]).write_text(json.dumps(summary, indent=1) + "\n")
+    live.unlink(missing_ok=True)                           # the finished record is run.json
     return {**files, "steps": sorted(order), "probes": len(chosen), "loader": loader,
             "spool_state": prober.source.read()[0].get("state"), "frozen_weights_verified": prober.verified}
 

@@ -43,6 +43,8 @@ import queue
 import socket
 import threading
 import time
+import uuid
+import warnings
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -93,6 +95,38 @@ def base_fingerprint(model: nn.Module, with_dtype: bool = True) -> str:
         h.update(f"{name}|{tuple(p.shape)}|{p.dtype if with_dtype else ''}|{edge!r}\n".encode())
         n += 1
     return f"{n}:{h.hexdigest()[:24]}"
+
+
+RENTAL_ENV = "CIRCUITREEL_RENTAL"
+
+
+def rental_from_env() -> Optional[dict]:
+    """The rented machine this run is on, when whoever launched it said so: ``CIRCUITREEL_RENTAL=provider:rental_id``
+    (for example ``lambda:0a1b2c``). ``{"provider", "rental_id"}``, or None when the variable is unset or empty.
+    A value with no colon is kept as the rental id with no provider; one with no rental id is not recorded, with a
+    warning."""
+    raw = (os.environ.get(RENTAL_ENV) or "").strip()
+    if not raw:
+        return None
+    provider, sep, rental = raw.partition(":")
+    provider, rental = (provider.strip() or None, rental.strip()) if sep else (None, raw)
+    if not rental:
+        warnings.warn(f"circuitreel: {RENTAL_ENV}={raw!r} names no rental (expected provider:rental_id); none is recorded")
+        return None
+    return {"provider": provider, "rental_id": rental}
+
+
+def run_identity(model: nn.Module) -> dict:
+    """What tells one recorded run from another and says where it trained, written into ``spool.json`` and
+    ``weights.json`` alike: a ``run_id`` that copies of the run directory keep, when it was created, the trainer's
+    host name and device type (``cuda``, ``mps``, ``cpu``; None for a model with no parameters), and the rental
+    from the environment. A run directory written before these fields existed has none of them."""
+    try:
+        device = next(model.parameters()).device.type
+    except StopIteration:
+        device = None
+    return {"run_id": uuid.uuid4().hex, "created_unix": time.time(), "trainer_host": socket.gethostname(),
+            "trainer_device": device, "rental": rental_from_env()}
 
 
 def gpu_identity(model: nn.Module) -> Optional[str]:
@@ -176,7 +210,7 @@ class SnapshotWriter:
         self.manifest = {
             "format": SPOOL_FORMAT, "state": "running", "every": None if steps is not None else self.every,
             "total_steps": self.total_steps,
-            "created_unix": time.time(), "base_fingerprint": base_fingerprint(model),
+            **run_identity(model), "base_fingerprint": base_fingerprint(model),
             "base_fingerprint_values": base_fingerprint(model, with_dtype=False),
             "trainable": {n: [list(p.shape), str(p.dtype)] for n, p in self._params.items()},
             "trainable_bytes": sum(p.numel() * p.element_size() for p in self._params.values()),
