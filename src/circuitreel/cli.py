@@ -82,6 +82,9 @@ def main(argv=None):
     w.add_argument("--positions", default=None,
                    help="where --outputs and --patterns replace a head's output: all (default), last (the prompt's last position) "
                         "or a comma-separated list, negative positions counted from the end")
+    w.add_argument("--parts", action="store_true",
+                   help="also move each whole part of the model by itself (all attention, all MLPs, norms, embeddings), and each "
+                        "group's query-key weights and value-output weights separately")
     w.add_argument("--avoid", default=None, metavar="L10H0+L9H2",
                    help="heads no control group may contain, besides the heads of every --group: the rest of a published circuit, say")
     w.add_argument("--controls", type=int, default=None,
@@ -243,11 +246,11 @@ def main(argv=None):
                     neuron_groups[name] = [(int(a), int(b)) for a, b in json.loads(Path(path).read_text())]
                 except (OSError, ValueError, TypeError) as e:
                     raise SwapError(f"{path}: not a JSON list of [layer, index] pairs ({e})") from e
-            if not heads and not groups and not neuron_groups and not args.changed_neurons:
-                raise SwapError("give --heads, --group, --neurons or --changed-neurons")
+            if not heads and not groups and not neuron_groups and not args.changed_neurons and not args.parts:
+                raise SwapError("give --heads, --group, --neurons, --changed-neurons or --parts")
             swap(args.host, args.donor, args.probes, base=args.base, heads=heads, groups=groups, controls=args.controls,
                  out=args.out, dtype=args.dtype, device=args.device, seed=args.seed, neuron_groups=neuron_groups,
-                 changed_neurons=args.changed_neurons, outputs=args.outputs, patterns=args.patterns, avoid=parse_heads(args.avoid) if args.avoid else None,
+                 changed_neurons=args.changed_neurons, outputs=args.outputs, patterns=args.patterns, avoid=parse_heads(args.avoid) if args.avoid else None, parts=args.parts,
                  positions=None if args.positions in (None, "all") else ("last" if args.positions == "last" else [int(x) for x in args.positions.split(",")]))
         except (SwapError, SetupError) as err:
             print(f"circuitreel swap: {err}", file=sys.stderr)

@@ -159,6 +159,99 @@ def transplant(host, donor, heads: Sequence[Head]):
                 pa[idx] = old
 
 
+PARTS = ("attention", "mlp", "norms", "embeddings", "other")
+
+
+def parameter_parts(model) -> Dict[str, str]:
+    """``{parameter name: part}``: every parameter in exactly one of ``PARTS``. ``attention`` and ``mlp`` are the
+    modules ``attention_layers`` and ``mlp_layers`` find; ``norms`` every normalisation layer outside them;
+    ``embeddings`` every embedding table (and an output head tied to one); ``other`` whatever is left, such as an
+    untied output head."""
+    owner: Dict[int, str] = {}
+    try:
+        for m in attention_layers(model):
+            for q in m.parameters():
+                owner.setdefault(id(q), "attention")
+    except SwapError:
+        pass
+    for m in mlp_layers(model):
+        for q in m.parameters():
+            owner.setdefault(id(q), "mlp")
+    for m in model.modules():
+        kind = "embeddings" if isinstance(m, torch.nn.Embedding) else ("norms" if "norm" in type(m).__name__.lower() else None)
+        if kind:
+            for q in m.parameters(recurse=False):
+                owner.setdefault(id(q), kind)
+    return {n: owner.get(id(q), "other") for n, q in model.named_parameters()}
+
+
+@contextmanager
+def exchanged(host, donor, names: Sequence[str]):
+    """Run the block with the named parameters of ``host`` holding ``donor``'s values. The two models exchange those
+    tensors' storage and get their own back exactly, so a whole part of a large model moves without a copy. The
+    donor holds the host's values meanwhile: do not run it inside."""
+    a, b = dict(host.named_parameters()), dict(donor.named_parameters())
+    pairs = []
+    for n in names:
+        if n not in b or a[n].shape != b[n].shape or a[n].dtype != b[n].dtype or a[n].device != b[n].device:
+            raise SwapError(f"{n}: the two models do not hold this parameter in the same shape, dtype and device")
+        pairs.append((a[n], b[n]))
+
+    def swap_():
+        with torch.no_grad():
+            for x, y in pairs:
+                x.data, y.data = y.data, x.data
+    swap_()
+    try:
+        yield
+    finally:
+        swap_()
+
+
+def _split(att, lay: dict, head: int, which: str):
+    """``([(parameter, index)], shared_left)``: one head's query and key weights (``"qk"``) or its value and output
+    weights (``"ov"``). When a layer's heads share keys and values those are not one head's to move, and are left."""
+    hd = lay["head_dim"]
+    rows = slice(head * hd, (head + 1) * hd)
+    if _gpt2(att):                                   # _slices: q, k, v weight columns, then their biases, then the output rows
+        s = _slices(att, lay, head, True)
+        return [s[i] for i in ((0, 1, 3, 4) if which == "qk" else (2, 5, 6))], False
+    shared = lay["kv_heads"] < lay["heads"]
+    mine, kv = (att.q_proj, att.k_proj) if which == "qk" else (att.o_proj, att.v_proj)
+    out = [(mine.weight, (rows,) if which == "qk" else (slice(None), rows))]
+    if which == "qk" and getattr(mine, "bias", None) is not None:
+        out.append((mine.bias, (rows,)))
+    if not shared:
+        out.append((kv.weight, (rows,)))
+        if getattr(kv, "bias", None) is not None:
+            out.append((kv.bias, (rows,)))
+    return out, shared
+
+
+@contextmanager
+def transplant_split(host, donor, heads: Sequence[Head], which: str):
+    """Run the block with ``heads``' query and key weights (``which="qk"``) or value and output weights (``"ov"``)
+    in ``host`` replaced by ``donor``'s; then put the host's back exactly. Yields whether shared keys and values
+    were left behind."""
+    lay = layout(host)
+    a_layers, b_layers = attention_layers(host), attention_layers(donor)
+    saved, left = [], False
+    with torch.no_grad():
+        for layer, head in sorted(set(map(tuple, heads))):
+            sa, shared = _split(a_layers[layer], lay, head, which)
+            sb, _ = _split(b_layers[layer], lay, head, which)
+            left = left or shared
+            for (pa, idx), (pb, _) in zip(sa, sb):
+                saved.append((pa, idx, pa[idx].clone()))
+                pa[idx] = pb[idx].to(pa.dtype)
+    try:
+        yield left
+    finally:
+        with torch.no_grad():
+            for pa, idx, old in reversed(saved):
+                pa[idx] = old
+
+
 def mlp_layers(model) -> list:
     """The model's MLP modules, in order: those with an ``up_proj`` and a ``down_proj``, or GPT-2's ``c_fc`` and
     ``c_proj``. Empty when it has none."""
@@ -336,7 +429,7 @@ def _interval(diffs: List[float], n_boot: int, seed: int) -> List[float]:
 def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]] = None, groups: Optional[Dict[str, Sequence[Head]]] = None,
                 controls: Optional[int] = None, seed: int = 0, n_boot: int = 2000, batch: int = 16, log=None,
                 neuron_groups: Optional[Dict[str, Sequence[Neuron]]] = None, outputs: bool = False, patterns: bool = False,
-                positions=None, avoid: Optional[Sequence[Head]] = None) -> dict:
+                positions=None, avoid: Optional[Sequence[Head]] = None, parts: bool = False) -> dict:
     """Measure the host's margin with the donor's weights in single heads (``heads``: a list, or ``"all"``), in
     named groups, and in ``controls`` random groups per named group: the same size, the same layers, none of the
     group's own heads. Every effect is the change in the mean margin from the untouched host, with an interval over
@@ -353,6 +446,10 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
     none. ``patterns=True`` adds the same for the heads' attention *patterns* (the donor's pattern with the host's
     own values). ``positions`` limits both to some token positions: ``"last"`` or a list, as for
     ``Recorder(patch_positions=)``; the weight rows are not affected.
+
+    ``parts=True`` adds a row for each whole part of the model moved from the donor by itself (all attention, all
+    MLPs, the normalisation layers, the embeddings, whatever is left), and for each named group its query and key
+    weights alone and its value and output weights alone. Parts need not add up: a change can need two of them.
 
     A control group never contains a head of any named group, nor a head in ``avoid`` (the rest of a published
     circuit, say): a control that holds a few heads of the thing under test is not a control."""
@@ -439,6 +536,30 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
             if log:
                 log(line(row))
     rows += [measure("control" if n.startswith("control") else "neurons", n, m, neurons=True) for n, m in named_neurons.items()]
+    if parts:
+        def scored(kind, name, extra):
+            m, top = scores(host, probes, batch)
+            diffs = [a - b for a, b in zip(m, base)]
+            row = {"kind": kind, "name": name, **extra, "mean_margin": round(mean(m), 4), "change": round(mean(diffs), 4),
+                   "interval": _interval(diffs, n_boot, seed), "share_of_gap": round(mean(diffs) / gap, 4) if gap else None,
+                   "sign_changed": sum((a < 0) != (b < 0) for a, b in zip(m, base)), "prompts": len(probes),
+                   "accuracy": round(mean(top), 4), "accuracy_share_of_gap": acc_share(top)}
+            if log:
+                log(line(row))
+            return row
+        where_is = parameter_parts(host)
+        for part in PARTS:
+            names = [n for n, v in where_is.items() if v == part]
+            if names:
+                with exchanged(host, donor, names):
+                    rows.append(scored("part", part, {"tensors": len(names)}))
+        for name, members in named.items():
+            if name.startswith("control"):
+                continue
+            for which, label in (("qk", "queries_and_keys"), ("ov", "values_and_outputs")):
+                with transplant_split(host, donor, members, which) as left:
+                    rows.append(scored("split", f"{name}:{label}", {"heads": [head_name(h) for h in members]} |
+                                       ({"shared_keys_values_left_behind": [head_name(h) for h in members]} if left else {})))
     check = margins(host, probes, batch)
     if max(abs(a - b) for a, b in zip(check, base)) > max(noise, 1e-6) * 4 + 1e-5:
         raise SwapError("the host model did not return to its own weights after the swaps")
@@ -518,7 +639,11 @@ def line(row: dict) -> str:
         at = row["patch_positions"]
         by_output += f" (at {'the last position' if at == 'last' else 'positions ' + ' '.join(map(str, at))})"
     left = "; shared keys and values left behind" if row.get("shared_keys_values_left_behind") else ""
-    if "neurons" in row:
+    if "tensors" in row:
+        heads = f" ({row['tensors']} tensors, moved alone)"
+    elif row["kind"] == "split":
+        heads = f" ({len(row['heads'])} heads)"
+    elif "neurons" in row:
         heads = f" ({row['neurons']:,} neurons in {row['layers']} layers)"
     else:
         heads = "" if row["kind"] == "head" else " (" + " ".join(row["heads"]) + ")"
@@ -565,7 +690,7 @@ def load(spec: str, base: Optional[str] = None, dtype: Optional[str] = None, dev
 def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=None, groups=None, controls: Optional[int] = None,
          out=None, dtype: Optional[str] = None, device: Optional[str] = None, seed: int = 0, log=print,
          neuron_groups=None, changed_neurons: Optional[float] = None, outputs: bool = False, patterns: bool = False,
-         positions=None, avoid=None) -> dict:
+         positions=None, avoid=None, parts: bool = False) -> dict:
     """The command: load two models and a probe file, measure, print, and write ``swap.json`` into ``out``."""
     from transformers import AutoTokenizer
     from .offline import load_probe_file
@@ -584,7 +709,7 @@ def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=N
     if changed_neurons:
         neuron_groups[f"most_changed_{changed_neurons:g}"] = most_changed_neurons(a, b, changed_neurons)
     res = weight_swap(a, b, probes, heads=heads, groups=groups, controls=controls, seed=seed, neuron_groups=neuron_groups, outputs=outputs,
-                      patterns=patterns, positions=positions, avoid=avoid)
+                      patterns=patterns, positions=positions, avoid=avoid, parts=parts)
     res.update(host_model=str(host), donor_model=str(donor), base_model=base)
     for text in lines(res):
         log(text)

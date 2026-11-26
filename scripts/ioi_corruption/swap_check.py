@@ -87,6 +87,44 @@ def check():
             "seconds": round(seconds, 1), "lines": W.lines(res), "loss": loss, "torch": str(torch.__version__), "transformers": str(transformers.__version__)}
 
 
+@app.function(gpu="A10", timeout=1800)
+def parts_check(corruption: str):
+    """Added with `swap --parts`: the whole-part rows and the query-key against value-output split, against the
+    hand-written rows committed in results/<corruption>-s1.json. Criterion, written before the run: each of the six
+    shares within 0.002 of the committed one."""
+    import transformers
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    import ioi
+    from circuitreel import weightswap as W
+    name = "openai-community/gpt2"
+    real = transformers.AutoModelForCausalLM.from_pretrained
+    transformers.AutoModelForCausalLM.from_pretrained = classmethod(lambda cls, n, **kw: real(name if n == "gpt2" else n, **kw))
+    tok = AutoTokenizer.from_pretrained(name)
+    ps = ioi.probes(tok, 300)
+    lines = [x.strip() for x in open("/root/data/" + ioi.FILES[corruption]).read().splitlines() if x.strip()]
+    host = AutoModelForCausalLM.from_pretrained(name).to("cuda").eval()
+    donor, _ = ioi.finetune(tok, lines, 1)
+    res = W.weight_swap(host, donor, ps, groups={"circuit": ioi.CIRCUIT}, seed=1, n_boot=500, parts=True)
+    by = {r["name"]: r["share_of_gap"] for r in res["effects"]}
+    return {"corruption": corruption, "gap": res["gap"], "seconds": res["seconds"],
+            "got": {"attention": by["attention"], "mlp": by["mlp"], "layer_norms": by["norms"], "embeddings": by["embeddings"],
+                    "circuit_qk_weights": by["circuit:queries_and_keys"], "circuit_ov_weights": by["circuit:values_and_outputs"]},
+            "other": by.get("other"), "lines": [x[-200:] for x in W.lines(res)[-8:]]}
+
+
+@app.local_entrypoint()
+def parts():
+    import json
+    committed = {c: json.load(open(os.path.join(HERE, "results", f"{c}-s1.json")))["parts"] for c in ("subject_duplication", "name_moving")}
+    ok = True
+    for r in parts_check.map(["subject_duplication", "name_moving"]):
+        want = committed[r["corruption"]]
+        rows = {k: (v, want[k], round(abs(v - want[k]), 4)) for k, v in r["got"].items()}
+        ok &= all(d <= 0.002 for _, _, d in rows.values())
+        print(r["corruption"], "seconds", r["seconds"], "(got, committed, difference):", rows, "| other:", r["other"])
+    print("HELD" if ok else "FAILED", "every share within 0.002 of the committed one")
+
+
 @app.local_entrypoint()
 def main():
     import json

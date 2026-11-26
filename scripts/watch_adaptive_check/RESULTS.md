@@ -10,7 +10,7 @@ the order plain, watch, adaptive, adaptive, watch, plain, after one unmeasured w
 | Arm | Steps per second, three containers | Median |
 |---|---|---|
 | No recording | 9.36, 9.01, 9.38 | 9.36 |
-| `watch` (11 snapshots) | 9.25, 9.13, 9.25 | 9.25 |
+| `watch` (11 snapshots) | 9.25, 9.13, 9.26 | 9.25 |
 | `watch(adaptive=0.1)` (25 snapshots) | 9.20, 9.11, 9.34 | 9.20 |
 
 | | Needed | Found |

@@ -92,7 +92,7 @@ def test_whole_key_value_groups_move_and_the_command_runs(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "group g (L0H0 L0H1 L1H2)" in out and "control control1_for_g" in out
     assert json.loads((tmp_path / "o" / W.FILE).read_text())["format"] == W.FORMAT
-    assert main(args) == 2 and "give --heads, --group, --neurons or --changed-neurons" in capsys.readouterr().err
+    assert main(args) == 2 and "give --heads, --group, --neurons, --changed-neurons or --parts" in capsys.readouterr().err
 
 
 NEURONS = [(0, 3), (0, 40), (1, 7)]
@@ -198,3 +198,39 @@ def test_gpt2_heads_and_neurons_move_the_same_way():
     with W.transplant_neurons(host, donor, [(1, 5)]):
         assert W.margins(host, PROBES) == pytest.approx(W.margins(donor, PROBES), abs=1e-5)
     assert all(torch.equal(p, before[n]) for n, p in host.named_parameters())
+
+
+def test_whole_parts_and_the_query_key_against_value_output_split(tmp_path):
+    host, donor = pair(tmp_path)                           # the donor differs in two heads' queries and outputs: attention only
+    before = [{n: p.clone() for n, p in m.named_parameters()} for m in (host, donor)]
+    parts = W.parameter_parts(host)
+    assert set(parts.values()) <= set(W.PARTS) and len(parts) == len(before[0])
+    assert {"attention", "mlp", "norms", "embeddings"} <= set(parts.values())
+    assert all(v == "attention" for n, v in parts.items() if "self_attn" in n) and all(v == "mlp" for n, v in parts.items() if ".mlp." in n)
+    res = W.weight_swap(host, donor, PROBES, groups={"planted": PLANTED}, n_boot=100, parts=True)
+    by = {r["name"]: r for r in res["effects"]}
+    assert by["attention"]["share_of_gap"] == pytest.approx(1.0, abs=1e-3) and by["attention"]["kind"] == "part"
+    assert all(by[k]["change"] == 0.0 for k in ("mlp", "norms", "embeddings") if k in by)
+    qk, ov = by["planted:queries_and_keys"], by["planted:values_and_outputs"]
+    assert qk["kind"] == ov["kind"] == "split" and abs(qk["change"]) > 1e-4 and abs(ov["change"]) > 1e-4
+    assert qk["shared_keys_values_left_behind"] == ["L0H1", "L1H2"]          # this tiny Llama's heads share keys and values
+    text = "\n".join(W.lines(res))
+    assert "part attention" in text and "moved alone" in text and "split planted:queries_and_keys" in text
+    for m, saved in zip((host, donor), before):                               # both models are exactly as they were
+        assert all(torch.equal(p, saved[n]) for n, p in m.named_parameters())
+    # a donor that differs in queries only: the query-key split is everything and the value-output split nothing
+    with torch.no_grad():
+        for a_, b_ in zip(W.attention_layers(host), W.attention_layers(donor)):
+            b_.o_proj.weight.copy_(a_.o_proj.weight)
+    by = {r["name"]: r for r in W.weight_swap(host, donor, PROBES, groups={"planted": PLANTED}, n_boot=50, parts=True)["effects"]}
+    assert by["planted:queries_and_keys"]["share_of_gap"] == pytest.approx(1.0, abs=1e-3) and by["planted:values_and_outputs"]["change"] == 0.0
+    # GPT-2: a changed MLP neuron is the MLP part, and nothing else
+    from transformers import GPT2Config, GPT2LMHeadModel
+    torch.manual_seed(0)
+    cfg = GPT2Config(n_layer=2, n_head=4, n_embd=32, vocab_size=16, n_positions=16)
+    g_host, g_donor = GPT2LMHeadModel(cfg).eval(), GPT2LMHeadModel(cfg).eval()
+    g_donor.load_state_dict(g_host.state_dict())
+    with torch.no_grad():
+        W.mlp_layers(g_donor)[1].c_fc.bias[5] += 2.0
+    by = {r["name"]: r for r in W.weight_swap(g_host, g_donor, PROBES, n_boot=50, parts=True)["effects"]}
+    assert by["mlp"]["share_of_gap"] == pytest.approx(1.0, abs=1e-3) and by["attention"]["change"] == 0.0 and by["embeddings"]["change"] == 0.0
