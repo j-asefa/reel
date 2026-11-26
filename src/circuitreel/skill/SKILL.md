@@ -33,6 +33,8 @@ or layer, with verdicts against a noise floor.
    circuitreel.watch(trainer, "runs/NAME", probes="probes.jsonl")   # probes= is optional
    ```
 
+   Add `adaptive=0.1` to also save a snapshot whenever the training loss has moved by 10% since the last one: a
+   stretch where training changes fast is then saved finely, at no measurable cost for a LoRA adapter.
    Use a new directory for every run; an existing one is refused. Training is unchanged
    (snapshots cost milliseconds each for a LoRA adapter). Set the trainer's `logging_steps`
    so that logged steps land on snapshot steps if you want losses on the record. To write

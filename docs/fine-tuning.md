@@ -44,6 +44,15 @@ circuitreel serve runs/x                    # optional: the dashboard as a local
 
 The first 4-bit attempt stopped training at step 0: the quantisation settings hold a torch dtype, which the recipe could not write as JSON. Writing the recipe now converts such values and can no longer raise; if a model cannot be described, training goes on and `probe` asks for `--model`. **Not run:** the stock transformers + PEFT path with a 4-bit base (bitsandbytes needs CUDA; only Unsloth was run on the GPU), models other than Qwen3-0.6B, and `--follow` from a second machine.
 
+## Snapshots that follow the loss
+
+`circuitreel.watch(trainer, "runs/x", adaptive=0.1)` also saves a snapshot between the scheduled ones whenever the
+training loss, smoothed over about ten steps, has moved by 10% since the last snapshot. The loss is the Trainer's
+own, so no forward pass is added. On a Qwen3-0.6B LoRA fine-tune it added 14 snapshots in the first 56 steps, where
+the loss was falling, at about 1 ms and 9 MB each, and training speed was within the run-to-run noise of training
+with no recording ([results](../scripts/watch_adaptive_check/RESULTS.md)). It follows the training loss, not your
+probe answers: a change the loss does not show adds none. `adaptive_max` caps the extra snapshots (default 100).
+
 ## Open any recorded step in another tool
 
 `watch` keeps the trainable weights at every snapshot step, so the model at any of those steps can be handed to
