@@ -2,7 +2,7 @@
 
 Plan and predictions: [PLAN.md](PLAN.md), committed before any run (e1c2e36). Run on one Hyperbolic H100, 26 November
 2026, about 35 minutes. Per-seed records, with every head alone: [results/](results/). Numbers below are means of
-three seeds; the seeds differ by at most 0.01 in any share.
+three seeds; the circuit's shares differ by under 0.01 across seeds.
 
 **The gate passed. Both predictions held.** The published patching result reproduces: the corruption arrives through
 the circuit's heads. Their own weights hold about a tenth of it. Most of it is in no single part of the model.
@@ -49,8 +49,9 @@ heads with the largest patching effect are all circuit heads, by output and by p
   and together must give about 100%: the change works through the two together.
 * The MLPs' weights carry more than all the attention weights in both corruptions. The paper sets the MLPs aside on
   the ground that their mechanisms do not change across fine-tuning (its Appendix L).
-* 86% of the squared weight difference is outside heads and MLP neurons, almost all in the embeddings, and
-  transplanting the embeddings does nothing. Size of weight change says nothing about where a behaviour went.
+* 86% of the squared weight difference is outside the heads' and MLP neurons' own weights (embeddings, layer norms,
+  shared biases), and transplanting the embeddings or the layer norms does nothing. Size of weight change says
+  nothing about where a behaviour went.
 
 ## By class of head (Subject Duplication; Name Moving in brackets)
 
