@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.normpath(os.path.join(HERE, "..", "..", "src", "circuitreel"))
 DATA = "https://github.com/osu-srml/neuro-amp-circuits"
 COMMIT = "c3d098d"
+GPT2 = "openai-community/gpt2"
 FILES = {"clean": "IOIDatasetv2.0.txt", "subject_duplication": "corrIOInoio.txt", "name_moving": "corrIOIname.txt"}
 CLASSES = {
     "name_mover": [(9, 9), (10, 0), (9, 6)],
@@ -49,7 +50,7 @@ OBJECTS = ["ring", "kiss", "bone", "basketball", "computer", "necklace", "drink"
 image = (modal.Image.debian_slim(python_version="3.12").apt_install("git")
          .pip_install("torch==2.14.1", index_url="https://download.pytorch.org/whl/cu130")
          .pip_install("transformers==5.17.0", "safetensors", "huggingface_hub")
-         .run_commands("python -c \"from huggingface_hub import snapshot_download; snapshot_download('gpt2', allow_patterns=['*.json','*.txt','*.safetensors'])\"",
+         .run_commands("python -c \"from huggingface_hub import snapshot_download; snapshot_download('openai-community/gpt2', allow_patterns=['*.json','*.txt','*.safetensors'])\"",
                        f"git clone -q {DATA} /root/data && git -C /root/data checkout -q {COMMIT}")
          .env({"PYTHONPATH": "/root/pkg", "HF_HUB_OFFLINE": "1", "TOKENIZERS_PARALLELISM": "false"})
          .add_local_dir(SRC, "/root/pkg/circuitreel", ignore=["__pycache__", "*.pyc"]))
@@ -180,7 +181,7 @@ def record(model, tok, lines, seed, name, epochs, smoke, out_dir):
 def run(kind: str, seed: int, smoke: bool = False):
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
-    tok = AutoTokenizer.from_pretrained("gpt2")
+    tok = AutoTokenizer.from_pretrained(GPT2)
     out_dir = "/vol/smoke" if smoke else "/vol/runs"
     os.makedirs(out_dir, exist_ok=True)
 
@@ -189,7 +190,7 @@ def run(kind: str, seed: int, smoke: bool = False):
         return got[:100] if smoke else got
 
     epochs = 1 if smoke else 3
-    model = AutoModelForCausalLM.from_pretrained("gpt2").to("cuda")
+    model = AutoModelForCausalLM.from_pretrained(GPT2).to("cuda")
     out = [record(model, tok, lines(kind), seed, kind, epochs, smoke, out_dir)]
     if kind == "subject_duplication":                         # then the same model, retrained on the clean file
         out.append(record(model, tok, lines("clean"), seed, "recovery", epochs, smoke, out_dir))
