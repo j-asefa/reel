@@ -86,7 +86,10 @@ def base_fingerprint(model: nn.Module, with_dtype: bool = True) -> str:
             edge = "offloaded"                                   # (a model too big for the GPU). Never fail training here.
         else:
             flat = p.detach().reshape(-1)
-            edge = torch.cat([flat[:1024], flat[-1024:]]).double().sum().item()
+            edge = torch.cat([flat[:1024], flat[-1024:]])
+            if edge.device.type == "mps":                       # MPS has no float64; other devices are left as they were,
+                edge = edge.cpu()                                # so fingerprints already recorded on them do not change
+            edge = edge.double().sum().item()
         h.update(f"{name}|{tuple(p.shape)}|{p.dtype if with_dtype else ''}|{edge!r}\n".encode())
         n += 1
     return f"{n}:{h.hexdigest()[:24]}"
