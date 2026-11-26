@@ -176,7 +176,7 @@ def test_a_job_that_dies_on_the_machine_ends_the_rental_at_once(index, sky, monk
     assert ended.state == "failed" and record["state"] == "stopped" and record["teardown"] == "ok"
     assert record["ending"] == "the job on the machine ended without a finished run"
     assert sky["calls"]()[-1] == f"down -y {plan['cluster']}" and any(c.startswith("queue") for c in sky["calls"]())
-    assert "sees a GPU" in plan["run"] and "--system-site-packages" in plan["setup"]
+    assert "sees a GPU" in plan["run"] and "sees the GPU" in plan["setup"]
 
 
 # ------------------------------------------------------------------ machine
