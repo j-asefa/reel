@@ -412,3 +412,6 @@ accuracy (0.656, as in the earlier check) and nothing else.
 * **Every run uses 8 examples a pass and 16 passes a step** in place of 16 and 8. A step still holds the same 128
   examples in the same order; the only difference from Goat is that the loss is averaged over 16 groups of 8 and
   not 8 groups of 16. This applies to the pilot and to every band run alike. No test, gate or budget is changed.
+
+**After the pilot (2026-11-26).** The pilot ran under revision 8 and failed G1: [RESULTS.md](RESULTS.md). Arm 1
+stops as written above. Nothing in this plan is changed by that result.
