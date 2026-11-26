@@ -88,3 +88,5 @@ def test_following_a_run_that_is_still_training(tmp_path):
     writer.after_step(2)
     writer.close()
     assert list(live) == [2]                                                           # the run finished: following ends
+    calls = []
+    assert list(steps(tmp_path / "spool", follow=True, refresh=lambda: calls.append(1))) == [0, 1, 2] and len(calls) >= 2

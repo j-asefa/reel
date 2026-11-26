@@ -15,7 +15,7 @@ import json
 import time
 import warnings
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Callable, Iterator, Optional
 
 from .offline import RECIPE, SetupError, build_model, spool_dir
 from .snapshots import MANIFEST, SpoolProber, read_spool
@@ -31,11 +31,16 @@ def _spool(run_dir) -> Path:
     return spool
 
 
-def steps(run_dir, follow: bool = False, poll_s: float = 2.0) -> Iterator[int]:
+def steps(run_dir, follow: bool = False, poll_s: float = 2.0, refresh: Optional[Callable[[], None]] = None) -> Iterator[int]:
     """The recorded steps, in the order they were written. ``follow=True`` keeps yielding new ones while the run is
-    still training and returns when it has finished."""
+    still training and returns when it has finished. ``refresh`` is called before every read of the spool, for
+    storage that shows another machine's writes only when asked (a network volume's reload)."""
+    if refresh is not None:
+        refresh()
     spool, seen = _spool(run_dir), set()
     while True:
+        if refresh is not None:
+            refresh()
         manifest, rows = read_spool(spool)                # the manifest is read first: "finished" means the index is complete
         for r in rows:
             if r["step"] not in seen:
