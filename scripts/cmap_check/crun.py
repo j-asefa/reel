@@ -54,6 +54,21 @@ res["data"] = {"tokens": int(input_ids.shape[1]), "all_same_length": bool((last 
 res["versions"] = {"torch": torch.__version__, "transformers": transformers.__version__,
                    "gpu": torch.cuda.get_device_name(0) if DEV == "cuda" else None}
 batches = [slice(i, i + BATCH) for i in range(0, N, BATCH)]
+_ctx = {}
+CONTEXT = [_ctx.setdefault(r["sentence"].split(". ")[0], len(_ctx)) for r in rows]     # seven tasks share a context
+res["data"]["contexts"] = len(_ctx)
+
+
+def interval_by_context(d, n_boot=2000, seed=0):
+    """95% interval of the mean of per-task differences, resampling contexts (tasks within one are not independent)."""
+    groups = {}
+    for c, x in zip(CONTEXT, d):
+        groups.setdefault(c, []).append(x)
+    sums = torch.tensor([sum(v) for v in groups.values()], dtype=torch.float64)
+    counts = torch.tensor([len(v) for v in groups.values()], dtype=torch.float64)
+    idx = torch.randint(len(sums), (n_boot, len(sums)), generator=torch.Generator().manual_seed(seed))
+    means = (sums[idx].sum(1) / counts[idx].sum(1)).sort().values
+    return [round(float(means[int(0.025 * n_boot)]), 4), round(float(means[min(n_boot - 1, int(0.975 * n_boot))]), 4)]
 
 
 def prev_query_box_pos(ids, last_index):
@@ -73,6 +88,10 @@ def load_base():
 
 
 def load_tuned(name, base):
+    if name == "adapter" and not SMOKE:                   # a LoRA trained by ../layer_bands/lrun.py, merged in float32
+        from peft import PeftModel
+        m = LlamaForCausalLM.from_pretrained(BASE_ID, torch_dtype=torch.float32).to(DEV)
+        return PeftModel.from_pretrained(m, os.environ["CRUN_ADAPTER"], torch_dtype=torch.float32).merge_and_unload().eval()
     if SMOKE:
         import copy
         m = copy.deepcopy(base)
@@ -174,7 +193,8 @@ def acc_row(name, kind, c, base_c, gap, extra=None):
     a = sum(c) / len(c)
     d = [float(x) - float(y) for x, y in zip(c, base_c)]
     return {"name": name, "kind": kind, "accuracy": round(a, 4), "correct": sum(c), "change": round(sum(d) / len(d), 4),
-            "interval": W._interval(d, 2000, 0), "share_of_gap": round((sum(d) / len(d)) / gap, 4) if gap else None,
+            "interval": W._interval(d, 2000, 0), "interval_by_context": interval_by_context(d),
+            "tasks": "".join("1" if x else "0" for x in c), "share_of_gap": round((sum(d) / len(d)) / gap, 4) if gap else None,
             "tasks_gained": sum(x and not y for x, y in zip(c, base_c)), "tasks_lost": sum(y and not x for x, y in zip(c, base_c)),
             **(extra or {})}
 
@@ -242,20 +262,24 @@ def params_from(host, donor, which):
     return cm()
 
 
-for name in WHICH:
+for spec in WHICH:
+    name, _, lists = spec.partition("@")                  # "adapter@llama": our adapter, the published Llama head lists
+    lists = lists or name
     t0 = time.time()
     tuned = load_tuned(name, base)
     tuned_c = correct(tuned)
     gap = sum(tuned_c) / N - sum(base_c) / N
-    r = {"accuracy": sum(tuned_c) / N, "correct": sum(tuned_c), "gap": round(gap, 4), "published": PUBLISHED[name]}
-    r["gate"] = SMOKE or (abs(res["base"]["accuracy"] - 0.66) <= 0.01 and abs(r["accuracy"] - 0.82) <= 0.01)
-    res["fine_tunes"][name] = r
+    published = PUBLISHED.get(name, {})
+    r = {"accuracy": sum(tuned_c) / N, "correct": sum(tuned_c), "gap": round(gap, 4), "published": published, "head_lists": lists,
+         "tasks": "".join("1" if x else "0" for x in tuned_c)}
+    r["gate"] = SMOKE or name == "adapter" or (abs(res["base"]["accuracy"] - 0.66) <= 0.01 and abs(r["accuracy"] - 0.82) <= 0.01)
+    res["fine_tunes"][spec] = r
     save()
     print(f"[crun] {name}: accuracy {r['accuracy']:.3f}, gap {gap:+.3f}, gate {r['gate']}", flush=True)
     if not r["gate"]:
         del tuned
         continue
-    groups, circuit = head_groups(name)
+    groups, circuit = head_groups(lists)
     r["group_sizes"] = {k: len(v) for k, v in groups.items()}
     in_circuit = {(int(l), int(h)) for v in circuit.values() for l, h in v} | {(int(l), int(h)) for v in groups.values() for l, h in v}
     full_patch = {0: groups["value_fetcher"] + groups["pos_transmitter"], 2: groups["pos_detector"], -1: groups["struct_reader"]}
@@ -366,12 +390,18 @@ for name in WHICH:
     for g, members in list(groups.items()) + [("full", None)]:
         patch = full_patch if g == "full" else {REL_POS[g]: members}
         hs = [tuple(map(int, x)) for v in patch.values() for x in v]
-        rows_out.append(acc_row(g, "output", correct(base, patch, tuned), base_c, gap, {"heads": len(hs), "published": PUBLISHED[name][g]}))
+        rows_out.append(acc_row(g, "output", correct(base, patch, tuned), base_c, gap, {"heads": len(hs), "published": published.get(g)}))
         with W.transplant(base, tuned, hs):
             rows_out.append(acc_row(g, "weight", correct(base), base_c, gap, {"heads": len(hs)}))
-        print(f"[crun] {name} {g}: output {rows_out[-2]['accuracy']:.3f} (published {PUBLISHED[name][g]}), weight {rows_out[-1]['accuracy']:.3f}", flush=True)
+        print(f"[crun] {spec} {g}: output {rows_out[-2]['accuracy']:.3f} (published {published.get(g)}), weight {rows_out[-1]['accuracy']:.3f}", flush=True)
         r["rows"] = rows_out
         save()
+    # Value Fetcher and Position Transmitter together, the patch ../layer_bands tests
+    both = [tuple(map(int, x)) for x in groups["value_fetcher"] + groups["pos_transmitter"]]
+    rows_out.append(acc_row("vf_plus_pt", "output", correct(base, {0: both}, tuned), base_c, gap, {"heads": len(both)}))
+    with W.transplant(base, tuned, both):
+        rows_out.append(acc_row("vf_plus_pt", "weight", correct(base), base_c, gap, {"heads": len(both)}))
+    print(f"[crun] {spec} vf_plus_pt: output {rows_out[-2]['accuracy']:.3f}, weight {rows_out[-1]['accuracy']:.3f}", flush=True)
     # controls for the Value Fetcher group
     vf = [tuple(map(int, x)) for x in groups["value_fetcher"]]
     for i, members in enumerate(control_groups(vf, in_circuit, lay["layers"], lay["heads"], CONTROLS), 1):
@@ -399,7 +429,7 @@ for name in WHICH:
         everything = correct(base)
     checks = {"all_weights_transplanted_equals_the_fine_tune": everything == tuned_c,
               "patching_the_base_with_its_own_outputs_changes_nothing": correct(base, {0: vf}, base) == base_c}
-    if name == "goat":                                    # its LoRA touches only the attention projections
+    if name in ("goat", "adapter"):                       # the LoRA touches only the attention projections
         with W.transplant(base, tuned, all_heads):
             checks["goat_all_attention_equals_goat"] = correct(base) == tuned_c
     r["machinery_checks"] = checks

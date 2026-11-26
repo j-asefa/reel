@@ -1,6 +1,6 @@
 # Where does cross-model output patching point when we know where training went?
 
-Written 2026-11-26, before any run, and revised six times the same day, still before any run. Revision 1 (c8d4e8f): the
+Written 2026-11-26, before any run, and revised seven times the same day, still before any run. Revision 1 (c8d4e8f): the
 owner asked for the fine-tunes to learn arithmetic, as Goat did, and for circuitreel's snapshots to find how much
 training the effect needs. Revision 2: windflower reviewed c8d4e8f at the owner's request and found it not
 ready; its findings and what was done about each are listed at the end. Revision 3: windflower reviewed f81efaf
@@ -389,3 +389,17 @@ Revision 6 (2026-11-26), closing what revision 5 left open. No test, gate or run
 | Commit the simulation | `b3_power.py` and `results/b3_power.json`. It draws seven tasks per context, with and without a shared draw within a context. Rerun from the committed script it gives 0.16 to 0.25 on 2,000 tasks (the plan said 0.17 to 0.23 from an uncommitted run) and 0.09 to 0.13 on 6,500 |
 | The interval caveat belongs in `../cmap_check/RESULTS.md` | added there under Limits. Its runs saved counts and not per-task predictions, so the intervals cannot be recomputed without a rerun |
 | The paper's own conclusion | checked against the paper's text (Sections 1, 6.1, 6.2) and added to `../cmap_check/RESULTS.md` |
+
+Revision 7 (2026-11-26), two decisions by the owner before the pilot, and what step 0 showed. No test or gate is
+changed.
+
+* **The pilot records live and is scored afterwards**, as written. Scoring live (`probe --follow`) needs a second GPU
+  machine reading the first one's snapshots, which has never been run. It is left out of the pilot so that an
+  untested path cannot void it, and will be tried on one band run after the pilot, as a demonstration and not as
+  part of any test.
+* **Step 0 passed** on a random 32-layer Llama on CPU: a LoRA confined to layers 0 to 13 trained through `lrun.py`
+  with `watch`, five snapshots, `probe --no-capabilities --no-stopping`; the run record holds the top token for
+  every probe at every snapshot, and Z1 and Z2 held on all 500 tasks (the probe's predictions equalled the
+  trainer's base and merged final model). The measures in `../cmap_check/crun.py` now take an adapter trained here,
+  save every row's per-task answers and give intervals by context.
+* `lrun.py` times the first 40 steps and stops the run if the projected training time is over 3.5 hours.
