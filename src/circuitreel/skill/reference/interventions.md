@@ -81,6 +81,9 @@ Read the output in this order:
    Every row also gives accuracy (the share of probes whose top token is the target); with probes that have no
    foil, the output and pattern columns give it too. Control groups never contain a head of any `--group`; pass
    `--avoid` the rest of a published circuit so they stay clear of that as well.
+   `--parts` adds a row for each whole part of the model moved by itself (all attention, all MLPs, the norms, the
+   embeddings) and each group's query-key and value-output weights separately. Parts need not add up; if attention
+   alone and MLPs alone each give little and everything gives all, say the change needs both.
    Add `--outputs` to print, beside each weight row, the change when the same heads' outputs are taken from the
    donor on the same prompt. Outputs say through which heads the difference arrives; weights say where training put
    it. Report both and do not treat a large output share as a location: in checks on two published results the
