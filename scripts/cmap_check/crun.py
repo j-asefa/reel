@@ -80,7 +80,7 @@ def load_tuned(name, base):
         with torch.no_grad():
             for n, p in m.named_parameters():
                 if "embed" not in n and (name == "float" or "self_attn" in n):
-                    p.add_(0.05 * p.std() * torch.randn_like(p))
+                    p.add_(0.5 * p.std() * torch.randn_like(p))
         return m
     if name == "float":
         return LlamaForCausalLM.from_pretrained(FLOAT_ID, torch_dtype=torch.float32).to(DEV).eval()
@@ -107,7 +107,7 @@ def o_proj(model, layer):
 
 
 @torch.no_grad()
-def correct(model, patch=None, donor=None):
+def correct(model, patch=None, donor=None, preds=False):
     """Per task, whether the top token at the last position is the label. ``patch``: {relative position: [(layer, head)]},
     the notebook's pos_heads_dict; those heads' outputs (the inputs of o_proj) come from ``donor`` on the same batch."""
     nh = model.config.num_attention_heads
@@ -127,11 +127,11 @@ def correct(model, patch=None, donor=None):
             donor(input_ids=ids)
             for g in grab:
                 g.remove()
-
+        if by_layer:
             def edit(mod, args, l):
                 x = args[0].clone()
                 b, t, _ = x.shape
-                x4, src = x.view(b, t, nh, -1), cache[l].view(b, t, nh, -1)
+                x4, src = x.view(b, t, nh, -1), cache[l].reshape(b, t, nh, -1)
                 for rel, h in by_layer[l]:
                     if rel == -1:
                         for i in range(b):
@@ -149,7 +149,7 @@ def correct(model, patch=None, donor=None):
                 h.remove()
         idx = last[sl].to(DEV)
         pred = logits[torch.arange(ids.shape[0], device=DEV), idx].argmax(-1).cpu()
-        out += (pred == labels[sl]).tolist()
+        out += pred.tolist() if preds else (pred == labels[sl]).tolist()
     return out
 
 
@@ -273,6 +273,15 @@ for name in WHICH:
         nh, hd = lay["heads"], lay["head_dim"]
         low = [(l, h) for l, h in all_heads if l < first]
         cache_base, cache_tuned = collect(base, need), collect(tuned, need)
+        # The cached patch must be the first run's patch: the same predicted token on every task, and not the
+        # unpatched model's. (The first attempt at this amendment had a cached patch that did nothing; see RESULTS.md.)
+        by_model, by_cache = correct(base, {0: vf}, tuned, preds=True), correct(base, {0: vf}, cache_tuned, preds=True)
+        plain = correct(base, preds=True)
+        r["machinery_checks"] = {"cached_patch_equals_model_patch": by_model == by_cache,
+                                 "tasks_whose_prediction_the_patch_changes": sum(a != b for a, b in zip(by_cache, plain))}
+        print(f"[crun] {name} checks {r['machinery_checks']}", flush=True)
+        assert by_model == by_cache, "the cached patch is not the model-to-model patch"
+        assert SMOKE or r["machinery_checks"]["tasks_whose_prediction_the_patch_changes"] > 0, "the patch changed nothing"
 
         def shift(cache_x, heads_):
             """How much of the fine-tune's change in these heads' outputs (last position) the state behind cache_x
