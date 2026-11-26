@@ -114,7 +114,9 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         # real rental a torch installed fresh from PyPI could not see the A10 and the run trained on the CPU.
         "setup": setup or ("python3 -m venv --system-site-packages ~/reel_venv\n"
                            "~/reel_venv/bin/python -c 'import torch' 2>/dev/null || ~/reel_venv/bin/pip install -q torch\n"
-                           "~/reel_venv/bin/pip install -q transformers peft accelerate safetensors"),
+                           # pillow: transformers imports it, and the image's own copy can be too old for it
+                           "~/reel_venv/bin/pip install -q transformers peft accelerate safetensors\n"
+                           "~/reel_venv/bin/pip install -q -U pillow"),
         "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=sky:{cluster} "
                 "TOKENIZERS_PARALLELISM=false\n"
                 "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
