@@ -109,12 +109,19 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         "usd_per_hour": offer.usd_per_hour, "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst,
         "workdir": str(path.parent), "script": path.name, "circuitreel_src": str(Path(circuitreel.__file__).parent),
         "remote_run_dir": "~/reel_run", "remote": f"{cluster}:reel_run", "local_run_dir": str(run_dir), "weights": weights,
-        # a virtual environment: the system Python on rented images often refuses pip installs
-        "setup": setup or ("python3 -m venv ~/reel_venv\n"
-                           "~/reel_venv/bin/pip install -q torch transformers peft accelerate safetensors"),
+        # A virtual environment, because the system Python on rented images often refuses pip installs; with the
+        # system's packages visible, because the image's own torch is the one built for its GPU driver. On the first
+        # real rental a torch installed fresh from PyPI could not see the A10 and the run trained on the CPU.
+        "setup": setup or ("python3 -m venv --system-site-packages ~/reel_venv\n"
+                           "~/reel_venv/bin/python -c 'import torch' 2>/dev/null || ~/reel_venv/bin/pip install -q torch\n"
+                           "~/reel_venv/bin/pip install -q transformers peft accelerate safetensors"),
         "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=sky:{cluster} "
                 "TOKENIZERS_PARALLELISM=false\n"
                 "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
+                # paying for a GPU the trainer cannot see is the failure to stop at once
+                "python -c 'import torch, sys; ok = torch.cuda.is_available(); "
+                "print(\"torch\", torch.__version__, \"sees a GPU:\", ok); sys.exit(0 if ok else 3)' || "
+                "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }\n"
                 f"timeout {int(max_hours * 3600)} python {path.name} {quoted}".rstrip()),
         "idle_minutes_to_autodown": 10,
     }

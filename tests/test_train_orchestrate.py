@@ -41,10 +41,13 @@ import shutil, sys
 open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
 if sys.argv[1] == "show-gpus":
     print({SHOW_GPUS!r})
+elif sys.argv[1] == "queue":
+    print("ID NAME STATUS 1 x " + ("FAILED" if __import__("os").path.exists({str(tmp_path / 'job-fails')!r}) else "RUNNING"))
 elif sys.argv[1] == "launch":
     if {str(tmp_path / 'launch-fails')!r} and __import__("os").path.exists({str(tmp_path / 'launch-fails')!r}):
         sys.exit(9)
-    shutil.copytree({str(FIXTURES / 'spool-new')!r}, {str(remote)!r})
+    if not __import__("os").path.exists({str(tmp_path / 'job-fails')!r}):
+        shutil.copytree({str(FIXTURES / 'spool-new')!r}, {str(remote)!r})
 """)
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("REEL_SKY", str(script))
@@ -155,6 +158,25 @@ def test_a_launch_that_fails_still_tears_down(index, sky, monkeypatch):
     assert sky["calls"]()[-1] == f"down -y {record['cluster']}"
     with pytest.raises(runs.ReelError, match="cluster is the name"):
         orchestrate.terminate(index, "x; rm", "term2")
+
+
+def test_a_job_that_dies_on_the_machine_ends_the_rental_at_once(index, sky, monkeypatch):
+    """The script on the rented machine exits before it records anything (setup failed, or torch cannot see the GPU).
+    The launch job notices from `sky queue` and tears down; it does not wait out max_hours."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    (sky["tmp"] / "job-fails").write_text("")
+    out = orchestrate.launch(index, "l1", gpu="A10", max_hours=1, budget_usd=5, template="lora", confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(remote=str(sky["remote"]), copy_every_s=0.3)
+    plan_path.write_text(json.dumps(plan))
+    ended = until(index, out.job.job_id, ("failed", "done"), seconds=60)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert ended.state == "failed" and record["state"] == "stopped" and record["teardown"] == "ok"
+    assert record["ending"] == "the job on the machine ended without a finished run"
+    assert sky["calls"]()[-1] == f"down -y {plan['cluster']}" and any(c.startswith("queue") for c in sky["calls"]())
+    assert "sees a GPU" in plan["run"] and "--system-site-packages" in plan["setup"]
 
 
 # ------------------------------------------------------------------ machine

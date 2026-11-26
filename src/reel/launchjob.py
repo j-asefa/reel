@@ -52,6 +52,19 @@ def main(argv=None) -> int:
         status.update(state="training", training_unix=time.time())
         write()
 
+        def remote_job() -> str:
+            """"active", "ended" or "unknown", from `sky queue`: has the job on the machine stopped by itself?"""
+            try:
+                out = subprocess.run([sky, "queue", cluster], capture_output=True, text=True, timeout=90)
+            except (OSError, subprocess.SubprocessError):
+                return "unknown"
+            if out.returncode != 0:
+                return "unknown"
+            words = set(out.stdout.split())
+            if words & {"RUNNING", "PENDING", "SETTING_UP", "INIT"}:
+                return "active"
+            return "ended" if words & {"SUCCEEDED", "FAILED", "FAILED_SETUP", "FAILED_DRIVER", "CANCELLED"} else "unknown"
+
         def over():
             hours = (time.time() - status["started_unix"]) / 3600
             status["estimated_usd"] = round(hours * plan["usd_per_hour"], 4)
@@ -62,6 +75,12 @@ def main(argv=None) -> int:
                 status["ending"] = f"max_hours ({plan['max_hours']}) reached"
             elif status["estimated_usd"] >= plan["budget_usd"]:
                 status["ending"] = f"the estimated spend reached the budget of ${plan['budget_usd']}"
+            elif mirror.state(local) not in ("finished", "aborted") and remote_job() == "ended":
+                # The job on the machine is over. Copy once more before judging: it may have finished just now.
+                mirror.rsync(plan["remote"], local, bool(plan.get("weights")))
+                if mirror.state(local) not in ("finished", "aborted"):
+                    # it exited without closing a record: it failed in setup, or before training began
+                    status["ending"] = "the job on the machine ended without a finished run"
             return status["ending"] is not None
         ended = mirror.loop(plan["remote"], local, float(plan.get("copy_every_s", 20.0)), bool(plan.get("weights")),
                             plan["max_hours"] * 3600 + 600, stop=over)
