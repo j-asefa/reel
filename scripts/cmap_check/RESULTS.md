@@ -167,7 +167,7 @@ necessity it is partial.
 | Layers 0 to 13 | 0.782, 77% | 0.800, 53% |
 
 The bands do not add up, in accuracy or in shift. And the two measures come apart: FLoat's layers 0 to 3 move the
-Value Fetcher outputs 44% of the way toward the fine-tune's and gain one task in 500, while layers 4 to 7 move them
+Value Fetcher outputs 44% of the way toward the fine-tune's and gain three tasks in 500, while layers 4 to 7 move them
 10% and gain 35. Moving those outputs in the fine-tune's direction is not the same as moving them usefully, so the
 shift figure is a description and K4 is the weakest of the four tests.
 
