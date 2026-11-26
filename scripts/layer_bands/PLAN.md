@@ -1,6 +1,6 @@
 # Where does cross-model output patching point when we know where training went?
 
-Written 2026-11-26, before any run, and revised five times the same day, still before any run. Revision 1 (c8d4e8f): the
+Written 2026-11-26, before any run, and revised six times the same day, still before any run. Revision 1 (c8d4e8f): the
 owner asked for the fine-tunes to learn arithmetic, as Goat did, and for circuitreel's snapshots to find how much
 training the effect needs. Revision 2: windflower reviewed c8d4e8f at the owner's request and found it not
 ready; its findings and what was done about each are listed at the end. Revision 3: windflower reviewed f81efaf
@@ -224,8 +224,9 @@ is intended.
 | B3 | L against C | B1 holds for band L, and the share that patch recovers in band C differs from the share it recovers in band L by less than 0.20: the whole 95% interval of the difference lies inside ±0.20 |
 
 B3 is scored on the 6,500-task set. The interval is a bootstrap over contexts, resampling the same contexts for both
-bands. A simulation with gains and patch effects like those in `../cmap_check` put the half-width of this interval
-at about 0.17 to 0.23 on 2,000 tasks, where B3 could hold only if the two shares differed by under 0.03, and at
+bands. A simulation with gains and patch effects like those in `../cmap_check` (`b3_power.py`, output in
+`results/b3_power.json`; its assumptions are in its docstring) put the half-width of this interval
+at about 0.16 to 0.25 on 2,000 tasks, where B3 could hold only if the two shares differed by under 0.03, and at
 about 0.09 to 0.13 on 6,500. Near the gate's minimum gain it is wider, and B3 is then likely to be undecided. B3
 fails when the whole interval lies outside ±0.20, and is undecided otherwise. If B1 does not hold for band L, B3 is
 not scored: a small share in both bands would pass the 0.20 bar while meaning something else (see the outcomes).
@@ -381,6 +382,10 @@ made. Step 0 and the pilot are untouched. The switch to 6,500 tasks and to conte
 | `../cmap_check`'s intervals are by task | said under "Tasks come in groups" that the caveat belongs in that file; not done by this plan |
 | "Revision 2 (this one)" | reworded |
 
-Still open, for Ibex: **commit the simulation** behind the 0.17 to 0.23 and 0.09 to 0.13 half-widths, with its
-assumptions (gains, patch effects, and whether it drew seven tasks per context). The plan cites it and the folder
-does not hold it.
+Revision 6 (2026-11-26), closing what revision 5 left open. No test, gate or run is changed.
+
+| Point | Done |
+|---|---|
+| Commit the simulation | `b3_power.py` and `results/b3_power.json`. It draws seven tasks per context, with and without a shared draw within a context. Rerun from the committed script it gives 0.16 to 0.25 on 2,000 tasks (the plan said 0.17 to 0.23 from an uncommitted run) and 0.09 to 0.13 on 6,500 |
+| The interval caveat belongs in `../cmap_check/RESULTS.md` | added there under Limits. Its runs saved counts and not per-task predictions, so the intervals cannot be recomputed without a rerun |
+| The paper's own conclusion | checked against the paper's text (Sections 1, 6.1, 6.2) and added to `../cmap_check/RESULTS.md` |

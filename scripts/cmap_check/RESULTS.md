@@ -96,6 +96,12 @@ Where the improvement is, by weight:
 
 ## What this does and does not say about the paper
 
+* **The paper's own conclusion is an upstream one, and these results agree with it.** Its introduction concludes
+  that "in fine-tuned models the entity tracking circuit has augmented positional information for attending to the
+  correct object and hence fetching its enhanced representation". That is better information arriving at the
+  heads. What is qualified here is narrower: the same introduction says the method "allows us to localize the
+  specific sub-mechanism being improved by fine-tuning", and a reader of Section 6.1 could take the Value Fetcher
+  heads to be what fine-tuning improved.
 * **Stands:** the improvement reaches the answer through the Value Fetcher and Position Transmitter heads, and the
   patch is specific to them. That is what cross-model patching measures, and the paper's broader claim, that the
   fine-tunes use the same circuit with better information in it, is consistent with everything here. The paper also
@@ -200,6 +206,12 @@ al. It was not a systematic review.
 So this is an application of weight patching to a published result, not a new method.
 
 ## Limits
+
+**The intervals in this file are too narrow.** They resample tasks, and the 500 tasks are 72 contexts with seven
+questions each, whose answers are not independent. The large contrasts (0% by weight against 66% to 96% by output)
+do not depend on the intervals. The close calls do: K3 at 48% against a 50% bar, and any two figures a few points
+apart. The runs saved counts and not per-task predictions, so the intervals cannot be recomputed by context without
+running the measures again. Found on 2026-11-26 while planning `../layer_bands`.
 
 One paper, one task, 500 tasks, two fine-tunes of one base; one task is 0.002 and the intervals on a change are about
 ±0.04. The base is a community copy of Llama-7B, which the accuracy match checks and nothing else does. A head's
