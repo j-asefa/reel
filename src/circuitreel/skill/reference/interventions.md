@@ -81,8 +81,14 @@ Read the output in this order:
 
 MLP neurons move the same way. Add `--changed-neurons 0.05` to swap the 5% of neurons whose own weights differ most
 between the models, or `--neurons NAME=FILE` for a JSON list of `[layer, index]` pairs (a published list of
-"important" neurons, say); `--controls` then draws random neurons, the same number in each layer. Use this to check a
+"important" neurons, say). Every group of neurons gets three random control groups, the same number of neurons in
+each layer, unless `--controls N` says otherwise; groups of heads get none unless asked. Report a neuron group with
+its controls: in one test a random twentieth of a model's neurons moved a behaviour a third to five sixths of the way
+when their activations were patched, so a number without a control beside it says little. Use this to check a
 claim that a few neurons carry a behaviour when that claim came from patching activations between two models.
+
+GPT-2-style models (one `c_attn` for queries, keys and values) are read the same way as models with separate
+projections.
 
 A row that says shared keys and values were left behind moved only part of a head: its layer's heads share keys and
 values that differ between the models. Add the rest of that sharing group to the set, or say the swap was partial.

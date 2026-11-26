@@ -74,7 +74,8 @@ def main(argv=None):
                    help="MLP neurons to swap together: a JSON file of [layer, index] pairs (repeatable)")
     w.add_argument("--changed-neurons", type=float, default=None, metavar="SHARE",
                    help="also swap the SHARE of MLP neurons whose weights differ most, e.g. 0.05")
-    w.add_argument("--controls", type=int, default=0, help="random control groups per --group or --neurons: same size, same layers")
+    w.add_argument("--controls", type=int, default=None,
+                   help="random control groups per --group or --neurons: same size, same layers (default: 3 for neurons, 0 for heads)")
     w.add_argument("--out", default=None, help="directory for swap.json")
     w.add_argument("--dtype", default=None)
     w.add_argument("--device", default=None)

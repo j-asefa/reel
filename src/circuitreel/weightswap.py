@@ -43,6 +43,7 @@ import torch
 
 FORMAT = "circuitreel.weightswap/1"
 FILE = "swap.json"
+NEURON_CONTROLS = 3                     # random groups drawn for each group of neurons unless told otherwise
 Head = Tuple[int, int]
 Neuron = Tuple[int, int]
 
@@ -52,11 +53,23 @@ class SwapError(RuntimeError):
 
 
 def attention_layers(model) -> list:
-    """The model's attention modules, in order: those with separate q, k, v and o projections."""
-    found = [m for m in model.modules() if all(hasattr(m, n) for n in ("q_proj", "k_proj", "v_proj", "o_proj"))]
+    """The model's attention modules, in order: those with separate q, k, v and o projections, or GPT-2's, which keep
+    queries, keys and values in one ``c_attn`` and the output in ``c_proj``."""
+    found = [m for m in model.modules() if all(hasattr(m, n) for n in ("q_proj", "k_proj", "v_proj", "o_proj")) or _gpt2(m)]
     if not found:
-        raise SwapError("no attention layers with q_proj, k_proj, v_proj and o_proj were found in this model")
+        raise SwapError("no attention layers with q_proj, k_proj, v_proj and o_proj (or GPT-2's c_attn and c_proj) were found in this model")
     return found
+
+
+def _gpt2(att) -> bool:
+    return hasattr(att, "c_attn") and hasattr(att, "c_proj")
+
+
+def _attention_parameters(att) -> list:
+    """The parameters of an attention module that belong to its heads (GPT-2's output bias is shared, so it is not one)."""
+    if _gpt2(att):
+        return [att.c_attn.weight, att.c_attn.bias, att.c_proj.weight]
+    return [p for n in ("q_proj", "k_proj", "v_proj", "o_proj") for p in getattr(att, n).parameters()]
 
 
 def layout(model) -> dict:
@@ -64,6 +77,8 @@ def layout(model) -> dict:
     att = attention_layers(model)[0]
     cfg = model.config
     heads = int(cfg.num_attention_heads)
+    if _gpt2(att):
+        return {"layers": len(attention_layers(model)), "heads": heads, "kv_heads": heads, "head_dim": att.c_attn.weight.shape[0] // heads}
     hd = att.q_proj.weight.shape[0] // heads
     kv = att.k_proj.weight.shape[0] // hd
     return {"layers": len(attention_layers(model)), "heads": heads, "kv_heads": kv, "head_dim": hd}
@@ -89,6 +104,11 @@ def _slices(att, lay: dict, head: int, with_kv: bool):
     """``[(parameter, index)]`` holding one head's weights in an attention module."""
     hd = lay["head_dim"]
     rows = slice(head * hd, (head + 1) * hd)
+    if _gpt2(att):                                   # Conv1D weights are [in, out]: q, k and v are three blocks of columns
+        d = lay["heads"] * hd
+        cols = [slice(part * d + head * hd, part * d + (head + 1) * hd) for part in range(3)]
+        return [(att.c_attn.weight, (slice(None), c)) for c in cols] + [(att.c_attn.bias, (c,)) for c in cols] + \
+               [(att.c_proj.weight, (rows,))]
     out = [(att.q_proj.weight, (rows,)), (att.o_proj.weight, (slice(None), rows))]
     if getattr(att.q_proj, "bias", None) is not None:
         out.append((att.q_proj.bias, (rows,)))
@@ -139,13 +159,16 @@ def transplant(host, donor, heads: Sequence[Head]):
 
 
 def mlp_layers(model) -> list:
-    """The model's MLP modules, in order: those with an ``up_proj`` and a ``down_proj``. Empty when it has none."""
-    return [m for m in model.modules() if hasattr(m, "up_proj") and hasattr(m, "down_proj")]
+    """The model's MLP modules, in order: those with an ``up_proj`` and a ``down_proj``, or GPT-2's ``c_fc`` and
+    ``c_proj``. Empty when it has none."""
+    return [m for m in model.modules() if (hasattr(m, "up_proj") and hasattr(m, "down_proj")) or (hasattr(m, "c_fc") and hasattr(m, "c_proj"))]
 
 
 def _neuron_parts(mlp):
     """``[(parameter, axis)]``: where a neuron's weights sit in an MLP module (rows of the input projections and
     their biases, columns of the output projection)."""
+    if hasattr(mlp, "c_fc"):                         # GPT-2: Conv1D weights are [in, out]
+        return [(mlp.c_fc.weight, 1), (mlp.c_fc.bias, 0), (mlp.c_proj.weight, 0)]
     out = []
     for name in ("up_proj", "gate_proj"):
         proj = getattr(mlp, name, None)
@@ -161,7 +184,7 @@ def neuron_changes(host, donor) -> torch.Tensor:
     """``[layers, neurons]``: the squared difference between the two models in each neuron's own weights."""
     a_layers, b_layers = mlp_layers(host), mlp_layers(donor)
     if not a_layers:
-        raise SwapError("no MLP layers with up_proj and down_proj were found in this model")
+        raise SwapError("no MLP layers with up_proj and down_proj (or GPT-2's c_fc and c_proj) were found in this model")
     rows = []
     with torch.no_grad():
         for a, b in zip(a_layers, b_layers):
@@ -227,8 +250,7 @@ def changed(host, donor) -> dict:
                 d = sum(float((getattr(a, n).weight.double() - getattr(b, n).weight.double()).pow(2).sum()) for n in ("k_proj", "v_proj"))
                 if d:
                     kv_shared[f"L{layer}"] = d
-            for n in ("q_proj", "k_proj", "v_proj", "o_proj"):
-                inside.update(id(p) for p in getattr(a, n).parameters())
+            inside.update(id(p) for p in _attention_parameters(a))
         neurons = neuron_changes(host, donor) if mlp_layers(host) else None
         for m in mlp_layers(host):
             inside.update(id(pa) for pa, _ in _neuron_parts(m))
@@ -303,14 +325,16 @@ def _interval(diffs: List[float], n_boot: int, seed: int) -> List[float]:
 
 
 def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]] = None, groups: Optional[Dict[str, Sequence[Head]]] = None,
-                controls: int = 0, seed: int = 0, n_boot: int = 2000, batch: int = 16, log=None,
+                controls: Optional[int] = None, seed: int = 0, n_boot: int = 2000, batch: int = 16, log=None,
                 neuron_groups: Optional[Dict[str, Sequence[Neuron]]] = None) -> dict:
     """Measure the host's margin with the donor's weights in single heads (``heads``: a list, or ``"all"``), in
     named groups, and in ``controls`` random groups per named group: the same size, the same layers, none of the
     group's own heads. Every effect is the change in the mean margin from the untouched host, with an interval over
     prompts, the number of prompts whose sign changed, and the share of the host-to-donor gap it covers.
     ``neuron_groups`` names groups of MLP neurons ``(layer, index)`` to move the same way; each gets ``controls``
-    random groups with the same number of neurons in each layer."""
+    random groups with the same number of neurons in each layer. ``controls=None`` means none for groups of heads
+    and ``NEURON_CONTROLS`` for groups of neurons: a random twentieth of a model's neurons can move a behaviour a
+    long way, so a neuron group's number says little without one beside it."""
     probes = _one_token(probes)
     lay = layout(host)
     t0 = time.time()
@@ -326,7 +350,7 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
     named = {k: [tuple(h) for h in v] for k, v in (groups or {}).items()}
     rng = random.Random(seed)
     for name, members in list(named.items()):
-        for c in range(controls):
+        for c in range(controls or 0):
             pick = []
             for layer, _ in members:
                 pool = [h for h in all_heads if h[0] == layer and h not in members and h not in pick] or \
@@ -341,7 +365,7 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
             per_layer: Dict[int, set] = {}
             for layer, j in members:
                 per_layer.setdefault(layer, set()).add(j)
-            for c in range(controls):
+            for c in range(NEURON_CONTROLS if controls is None else controls):
                 pick = []
                 for layer, js in sorted(per_layer.items()):
                     pool = [j for j in range(width) if j not in js]
@@ -427,7 +451,7 @@ def load(spec: str, base: Optional[str] = None, dtype: Optional[str] = None, dev
     return _load_model(spec, dtype, device)
 
 
-def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=None, groups=None, controls: int = 0,
+def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=None, groups=None, controls: Optional[int] = None,
          out=None, dtype: Optional[str] = None, device: Optional[str] = None, seed: int = 0, log=print,
          neuron_groups=None, changed_neurons: Optional[float] = None) -> dict:
     """The command: load two models and a probe file, measure, print, and write ``swap.json`` into ``out``."""

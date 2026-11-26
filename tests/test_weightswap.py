@@ -125,6 +125,8 @@ def test_neurons_whose_weights_changed_are_found_and_carry_everything(tmp_path):
     assert by["changed"]["share_of_gap"] == pytest.approx(1.0, abs=1e-3)
     controls = [r for r in res["effects"] if r["kind"] == "control"]
     assert len(controls) == 2 and all(r["neurons"] == 3 and r["change"] == 0.0 for r in controls)
+    assert sum(r["kind"] == "control" for r in W.weight_swap(host, donor, PROBES, neuron_groups={"changed": NEURONS}, n_boot=50)["effects"]) == W.NEURON_CONTROLS
+    assert not [r for r in W.weight_swap(host, donor, PROBES, groups={"g": [(0, 0)]}, n_boot=50)["effects"] if r["kind"] == "control"]
     text = "\n".join(W.lines(res))
     assert "3 of 128 MLP neurons' own weights 100.0%" in text and "no set of heads can carry" in text
     assert "neurons changed (3 neurons in 2 layers)" in text
@@ -156,3 +158,38 @@ def test_an_ia3_adapter_is_merged_and_its_neurons_are_the_ones_that_changed(tmp_
     (tmp_path / "n.json").write_text("[[0, 3]]")
     assert main(args + ["--neurons", f"one={tmp_path / 'n.json'}"]) == 0 and "neurons one (1 neurons" in capsys.readouterr().out
     assert main(args + ["--neurons", "one=/nowhere.json"]) == 2
+
+
+def test_gpt2_heads_and_neurons_move_the_same_way():
+    from transformers import GPT2Config, GPT2LMHeadModel
+    torch.manual_seed(0)
+    cfg = GPT2Config(n_layer=2, n_head=4, n_embd=32, vocab_size=16, n_positions=16)
+    host = GPT2LMHeadModel(cfg).eval()
+    donor = GPT2LMHeadModel(cfg).eval()
+    donor.load_state_dict(host.state_dict())
+    lay = W.layout(host)
+    assert lay == {"layers": 2, "heads": 4, "kv_heads": 4, "head_dim": 8}
+    with torch.no_grad():                                  # the donor differs in two heads (q, k, v, their biases, output rows)
+        for layer, head in PLANTED:
+            for p, idx in W._slices(W.attention_layers(donor)[layer], lay, head, True):
+                p[idx] += torch.randn_like(p[idx])
+    c = W.changed(host, donor)
+    assert set(c["per_head"]) == {"L0H1", "L1H2"} and c["share_in_heads"] == 1.0 and c["neurons_changed"] == 0
+    before = {n: p.clone() for n, p in host.named_parameters()}
+    with W.transplant(host, donor, PLANTED) as left:
+        assert left == [] and W.margins(host, PROBES) == pytest.approx(W.margins(donor, PROBES), abs=1e-5)
+    with W.transplant(host, donor, [(0, 1)]):
+        assert W.margins(host, PROBES) != pytest.approx(W.margins(donor, PROBES), abs=1e-3)
+    assert all(torch.equal(p, before[n]) for n, p in host.named_parameters())
+
+    donor.load_state_dict(host.state_dict())
+    with torch.no_grad():                                  # now one MLP neuron: its input column, bias and output row
+        mlp = W.mlp_layers(donor)[1]
+        mlp.c_fc.weight[:, 5] += 1.0
+        mlp.c_fc.bias[5] += 1.0
+        mlp.c_proj.weight[5] += 1.0
+    assert (W.neuron_changes(host, donor) > 0).nonzero().tolist() == [[1, 5]]
+    assert W.changed(host, donor)["share_in_neurons"] == 1.0
+    with W.transplant_neurons(host, donor, [(1, 5)]):
+        assert W.margins(host, PROBES) == pytest.approx(W.margins(donor, PROBES), abs=1e-5)
+    assert all(torch.equal(p, before[n]) for n, p in host.named_parameters())
