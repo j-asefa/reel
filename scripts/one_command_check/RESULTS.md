@@ -72,7 +72,7 @@ rerun shows is that with clean controls the test holds.
 | Llama-7B, Position Detector: one group | 128 s |
 | Llama-7B, follow-up: one group and 10 controls | 390 s, 375 s |
 
-[occheck.py](occheck.py) is 250 lines and none of them measures anything: they build the probe file as the study
+[occheck.py](occheck.py) is about 240 lines and none of them measures anything: they build the probe file as the study
 did, read the authors' head lists, trim Goat's old adapter config, and compare numbers. The measuring that took
 `../cmap_check/crun.py` and `../ioi_corruption/ioi.py` about 150 lines of hooks each is the one command.
 
