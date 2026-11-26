@@ -78,6 +78,9 @@ Read the output in this order:
    `--patterns` adds the same for attention patterns (the donor's pattern with the host's own values), and
    `--positions last` limits both to the prompt's last position, which is how some papers patch; say which positions
    a number was measured at.
+   Every row also gives accuracy (the share of probes whose top token is the target); with probes that have no
+   foil, the output and pattern columns give it too. Control groups never contain a head of any `--group`; pass
+   `--avoid` the rest of a published circuit so they stay clear of that as well.
    Add `--outputs` to print, beside each weight row, the change when the same heads' outputs are taken from the
    donor on the same prompt. Outputs say through which heads the difference arrives; weights say where training put
    it. Report both and do not treat a large output share as a location: in checks on two published results the
