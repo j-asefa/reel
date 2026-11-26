@@ -436,10 +436,16 @@ def output_patch(host, donor, probes: List[dict], groups: Dict[str, Sequence[Hea
         adapter = attach(host)
     except Exception as e:                              # noqa: BLE001
         raise SwapError(f"the output patch cannot read this model's attention ({e}); the weight rows do not need it") from e
+    # the recorder runs one pass per length group with a copy of the group for every intervention in the batch:
+    # keep a pass to about 512 rows, or a few hundred prompts of one length exhaust the GPU on the logits alone
+    lengths: Dict[int, int] = {}
+    for p in probes:
+        lengths[len(p["ids"])] = lengths.get(len(p["ids"]), 0) + 1
+    per_pass = max(1, min(batch, 512 // max(lengths.values())))
     try:
         rec = Recorder(host, [p["ids"] for p in probes], [p["target"] for p in probes], every=1, heads=wanted, ablations=(),
                        base_model=donor, groups={k: [tuple(h) for h in v] for k, v in groups.items()}, layer_groups=False,
-                       answer_group_k=0, cost_budget=None, ablation_batch=batch,
+                       answer_group_k=0, cost_budget=None, ablation_batch=per_pass,
                        foils=None if foils[0] is None else [[f] for f in foils])
         run = rec.to_dict()
     finally:
@@ -456,16 +462,17 @@ def output_patch(host, donor, probes: List[dict], groups: Dict[str, Sequence[Hea
 
 def line(row: dict) -> str:
     share = "" if row["share_of_gap"] is None else f", {100 * row['share_of_gap']:.0f}% of the gap"
+    by_output = ""
     if "output_change" in row:
         o = "" if row["output_share_of_gap"] is None else f", {100 * row['output_share_of_gap']:.0f}% of the gap"
-        share += (f"; by output {row['output_change']:+.2f} [{row['output_interval'][0]:+.2f}, {row['output_interval'][1]:+.2f}]{o}")
+        by_output = f"; by output {row['output_change']:+.2f} [{row['output_interval'][0]:+.2f}, {row['output_interval'][1]:+.2f}]{o}"
     left = "; shared keys and values left behind" if row.get("shared_keys_values_left_behind") else ""
     if "neurons" in row:
         heads = f" ({row['neurons']:,} neurons in {row['layers']} layers)"
     else:
         heads = "" if row["kind"] == "head" else " (" + " ".join(row["heads"]) + ")"
     return (f"{row['kind']} {row['name']}{heads}: margin {row['mean_margin']:+.2f}, {'by weight ' if 'output_change' in row else 'change '}{row['change']:+.2f} "
-            f"[{row['interval'][0]:+.2f}, {row['interval'][1]:+.2f}]{share}, sign changed on {row['sign_changed']} of {row['prompts']}{left}")
+            f"[{row['interval'][0]:+.2f}, {row['interval'][1]:+.2f}]{share}, sign changed on {row['sign_changed']} of {row['prompts']}{left}{by_output}")
 
 
 def lines(res: dict, top: int = 12) -> List[str]:
