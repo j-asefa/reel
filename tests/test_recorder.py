@@ -354,3 +354,53 @@ def test_batched_interventions_equal_one_at_a_time(batch):
         for iid, v in a["effects"].items():
             for m in ("logprob", "margin"):
                 assert b["effects"][iid][m] == pytest.approx(v[m], rel=1e-5, abs=1e-5), (iid, m)
+
+
+def _train_adaptive(adaptive, steps=30, every=1000, **kw):
+    model = make(seed=7, dropout=0.2)
+    opt = torch.optim.Adam(model.parameters(), lr=3e-2)
+    g = torch.Generator().manual_seed(11)
+    data = [torch.randint(0, 12, (8, 6), generator=g) for _ in range(steps)]
+    torch.manual_seed(1234)
+    rec = None if adaptive is False else Recorder(model, PROMPTS, TARGETS, every=every, extra_steps=[steps], adaptive=adaptive, **kw)
+    for s, x in enumerate(data, 1):
+        model.train()
+        loss = torch.nn.functional.cross_entropy(model(x[:, :-1]).flatten(0, 1), x[:, 1:].flatten())
+        opt.zero_grad()
+        loss.backward()
+        opt.step()
+        if rec:
+            rec.after_step(s, loss=loss)
+            assert model.training
+    return model, opt, rec
+
+
+def test_adaptive_steps_follow_the_answer_and_leave_training_alone():
+    from circuitreel import validate_run
+    plain, o1, _ = _train_adaptive(False)
+    _, _, none = _train_adaptive(None)
+    assert sorted(none.observations) == [0, 30]                      # only the scheduled steps
+    model, o2, rec = _train_adaptive(0.05)
+    run = rec.to_dict()
+    validate_run(run)
+    info = run["probe"]["adaptive"]
+    added = info["steps"]
+    assert added and added == sorted(rec.adaptive_steps) and sorted(rec.observations) == sorted({0, 30, *added})
+    assert info["checks"] >= len(added) and info["threshold"] == 0.05 and info["metric"] == "margin"
+    mean = lambda s: sum(o["baseline"]["margin"] for o in rec.observations[s]) / len(PROMPTS)      # noqa: E731
+    recorded = sorted(rec.observations)
+    for s in added:                                                  # each added step is one where the answer had moved
+        assert abs(mean(s) - mean(recorded[recorded.index(s) - 1])) >= 0.05
+    # the checks and the extra probes did not touch training: same weights and optimiser state, dropout included
+    for (n, a), (_, b) in zip(plain.state_dict().items(), model.state_dict().items()):
+        assert torch.equal(a, b), f"parameter {n} diverged"
+    s1, s2 = o1.state_dict()["state"], o2.state_dict()["state"]
+    for k in s1:
+        for name in s1[k]:
+            assert torch.equal(torch.as_tensor(s1[k][name]), torch.as_tensor(s2[k][name]))
+    # a threshold nothing reaches adds nothing; a cap is a cap; a coarser check looks only on its steps
+    assert sorted(_train_adaptive(1e6)[2].observations) == [0, 30]
+    assert len(_train_adaptive(0.05, adaptive_max=2)[2].adaptive_steps) == 2
+    assert all(s % 5 == 0 for s in _train_adaptive(0.05, adaptive_every=5)[2].adaptive_steps)
+    with pytest.raises(ValueError, match="positive"):
+        Recorder(make(), PROMPTS, TARGETS, every=1, adaptive=0)

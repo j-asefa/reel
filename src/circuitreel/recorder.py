@@ -121,6 +121,14 @@ class Recorder:
         replace a head's output: ``None`` (every position), ``"last"`` (the prompt's last
         position, the one that predicts the answer) or a list of positions, negative ones
         counted from the end of the prompt. Zero and mean ablation always act everywhere.
+    adaptive : also probe between the scheduled steps whenever the probe prompts' mean
+        ``adaptive_metric`` (``"margin"`` or ``"logprob"``) has moved by at least this much since
+        the last probe. A change that happens between two scheduled steps is then recorded
+        while it happens. The check is one untouched forward pass of the probe prompts every
+        ``adaptive_every`` optimiser steps, isolated like a probe (eval mode, no gradients,
+        forked RNG); at most ``adaptive_max`` extra probes are made. The record lists the
+        steps added this way and what the checks cost. None (default) probes only the
+        scheduled steps.
     single_heads : (default True) intervene on every recorded head alone. False keeps only the
         layers, windows, groups and MLPs: for a model with a thousand heads when only named
         groups are wanted.
@@ -203,7 +211,8 @@ class Recorder:
                  base_context: Optional[Callable] = None, null_reference: bool = True,
                  distributed="auto", foils=None, mlp_taps=None, steps: Optional[Iterable[int]] = None, answers_only: bool = False,
                  base_model: Optional[nn.Module] = None, base_patterns: bool = False, patch_positions=None,
-                 single_heads: bool = True):
+                 single_heads: bool = True, adaptive: Optional[float] = None, adaptive_metric: str = "margin",
+                 adaptive_every: int = 1, adaptive_max: int = 100):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if not len(prompts):
@@ -328,6 +337,17 @@ class Recorder:
                 raise ValueError("patch_positions needs at least one position")
         self.patch_positions = patch_positions
         self.single_heads = bool(single_heads)
+        if adaptive is not None:
+            if not adaptive > 0:
+                raise ValueError("adaptive must be a positive change in the metric")
+            if adaptive_metric not in ("margin", "logprob"):
+                raise ValueError("adaptive_metric must be 'margin' or 'logprob'")
+            if int(adaptive_every) < 1 or int(adaptive_max) < 0:
+                raise ValueError("adaptive_every must be >= 1 and adaptive_max >= 0")
+        self.adaptive = None if adaptive is None else float(adaptive)
+        self.adaptive_metric, self.adaptive_every, self.adaptive_max = adaptive_metric, int(adaptive_every), int(adaptive_max)
+        self.adaptive_steps: list = []                   # the steps probed because the answer was moving
+        self._adaptive_checks, self._adaptive_check_s, self._adaptive_ref = 0, 0.0, None
         if not self.ablations and not self.answers_only:
             raise ValueError("no interventions: pass ablations=, corrupted_prompts= or base_context=")
         self.reference_prompts = [[int(t) for t in p] for p in (reference_prompts or prompts)]
@@ -399,18 +419,65 @@ class Recorder:
         """Call once after ``optimizer.step()``; ``step`` = optimiser steps taken so far.
         Probes only on sampled steps. ``loss`` (tensor or float) is read only then."""
         step = int(step)
-        if step % self.every != 0 and step not in self.extra_steps:
-            return False
         if step in self.observations:
             return False
+        if step % self.every != 0 and step not in self.extra_steps:
+            if not self._moved_enough(step):
+                return False
+            self.adaptive_steps.append(step)
         with self._timed(in_run=True):
             self.probe(step)
+            self._adaptive_ref = self._mean_now(step)
             if loss is not None:
                 self.record_loss(step, loss)
             self._write_live()
             self._notify(step)
         self._check_budget()
         return True
+
+    # ------------------------------------------------------------------ adaptive steps
+    def _mean_now(self, step: int) -> Optional[float]:
+        """The mean of the adaptive metric over the probe prompts at a probed step."""
+        if self.adaptive is None:
+            return None
+        per = self.observations[step]
+        return sum(o["baseline"][self.adaptive_metric] for o in per) / len(per)
+
+    def _moved_enough(self, step: int) -> bool:
+        """Whether an unscheduled step should be probed: the answer has moved by ``adaptive`` since the last probe."""
+        if self.adaptive is None or self._world > 1 or len(self.adaptive_steps) >= self.adaptive_max or step % self.adaptive_every:
+            return False
+        if self._adaptive_ref is None:                       # no probe yet (capture_initial=False): the first check sets it
+            last = max(self.observations) if self.observations else None
+            self._adaptive_ref = self._mean_now(last) if last is not None else None
+        with self._timed(in_run=True):
+            t0 = self._now()
+            now = self._answer_mean()
+            self._adaptive_checks += 1
+            self._adaptive_check_s += self._now() - t0
+        if self._adaptive_ref is None:
+            self._adaptive_ref = now
+            return False
+        return abs(now - self._adaptive_ref) >= self.adaptive
+
+    @torch.no_grad()
+    def _answer_mean(self) -> float:
+        """The mean adaptive metric right now: one untouched forward pass per prompt length, nothing captured,
+        isolated from training exactly as ``probe`` is."""
+        model = self.model
+        was_training = model.training
+        device = next(model.parameters()).device
+        total = 0.0
+        try:
+            with torch.random.fork_rng(devices=[device] if device.type == "cuda" else []):
+                model.eval()
+                for _, idxs in self._groups.items():
+                    m, _ = self._measure(self._batch(idxs, device), 1, lambda stream: self._arm(capture=False))
+                    total += float(m[self.adaptive_metric].sum())
+        finally:
+            self._disarm()
+            model.train(was_training)
+        return total / len(self.prompts)
 
     # ------------------------------------------------------------------ cost
     def _now(self) -> float:
@@ -963,6 +1030,12 @@ class Recorder:
                                             "not recorded: this capture point has no queries or keys; only interventions were measured"}),
                 **({"planned_probes": self.planned_probes} if self.planned_probes else {}),
                 "cost": self.cost(),
+                **({"adaptive": {"threshold": self.adaptive, "metric": self.adaptive_metric, "check_every": self.adaptive_every,
+                                 "max_extra_probes": self.adaptive_max, "steps": sorted(self.adaptive_steps),
+                                 "checks": self._adaptive_checks, "check_s": _sig(self._adaptive_check_s),
+                                 "meaning": "steps probed between the scheduled ones because the probe prompts' mean metric "
+                                            "had moved by the threshold since the last probe"}}
+                   if self.adaptive is not None else {}),
                 **({"focus": {"k": self.focus_k, "full_steps": sorted(self.full_steps),
                               "steps": [{"step": s, **self.focus_record[s]} for s in steps if s in self.focus_record]}}
                    if self.focus_k else {}),
