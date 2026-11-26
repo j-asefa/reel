@@ -115,7 +115,7 @@ async function loadDetail() {
   seq = ev.next_seq; feed = feed.concat(ev.events).slice(-200);
   const names = ["loss", "eval_loss"]; let ser = {series: {}, available_names: []};
   try { ser = await api(`/api/runs/${id}/series?names=loss&max_points=300`); } catch (e) {}
-  const extra = (ser.available_names || []).filter(n => n === "learning_rate" || n === "grad_norm" || n.startsWith("gpu"));
+  const extra = (ser.available_names || []).filter(n => n === "learning_rate" || n === "grad.total" || n.startsWith("gpu"));
   let more = {series: {}}; if (extra.length) { try { more = await api(`/api/runs/${id}/series?names=${extra.join(",")}&max_points=300`); } catch (e) {} }
   const t = st.training, pct = t.total_steps ? Math.min(100, 100 * (t.step || 0) / t.total_steps) : 0;
   const stalled = feed.some(e => e.kind === "run_stalled") && t.state === "running";
@@ -124,11 +124,13 @@ async function loadDetail() {
   const groups = Object.entries(curve.groups || {}).map(([name, g]) => ({name, xs: g.steps, ys: g.accuracy}));
   const gpu = Object.entries(more.series || {}).filter(([n]) => n.endsWith(".utilization")).map(([name, g]) => ({name, xs: g.unix.map(u => Math.round((u - g.unix[0]) / 60)), ys: g.values}));
   const lr = more.series.learning_rate ? [{name: "learning rate", xs: more.series.learning_rate.steps, ys: more.series.learning_rate.values}] : [];
+  const grad = more.series["grad.total"] ? [{name: "gradient norm", xs: more.series["grad.total"].steps, ys: more.series["grad.total"].values}] : [];
+  const code = t.code ? ` · code ${esc((t.code.git_commit || "").slice(0, 8))}${t.code.git_dirty_files ? " + " + t.code.git_dirty_files + " modified" : ""}` : "";
   const holding = st.jobs.length > 0;
   $("#detail").innerHTML = `
     <div class="top"><h2>${esc(st.name)}</h2><span class="chip ${stalled ? "stalled" : esc(t.state)}">${stalled ? "stalled" : esc(t.state || "unknown")}</span>
       <span>step ${t.step ?? "–"}${t.total_steps ? " of " + t.total_steps : ""}</span><div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
-      <span class="note">${esc(st.kind)} run · ${esc(t.trainer_device || "device not recorded")}${t.trainer_host ? " on " + esc(t.trainer_host) : ""} · last snapshot ${ago(t.last_snapshot_at)}</span></div>
+      <span class="note">${esc(st.kind)} run · ${esc(t.trainer_device || "device not recorded")}${t.trainer_host ? " on " + esc(t.trainer_host) : ""} · last snapshot ${ago(t.last_snapshot_at)}${code}</span></div>
     <div class="grid">
       <section><h2>Training loss</h2>${chart(loss, {label: "training loss by step"})}<div class="note">latest ${fmt(t.loss, 4)} at step ${t.step ?? "–"}</div></section>
       <section><h2>What it learned and kept ${curve.record === "in_progress" ? "(probe in progress)" : ""}</h2>${chart(groups, {min: 0, max: 1, legend: true, label: "probe accuracy by group and step"})}
@@ -144,6 +146,7 @@ async function loadDetail() {
           <button data-act="follow" ${holding || t.state !== "running" || st.kind !== "spool" ? "disabled" : ""}>Follow live</button>${p ? `<a href="/api/runs/${id}/dashboard" target="_blank"><button>circuitreel dashboard</button></a>` : ""}</div><div id="msg" role="status">${esc(lastMsg)}</div></section>
       ${m ? `<section><h2>Machine</h2><dl class="kv">${Object.entries(m).filter(([k, v]) => v != null && typeof v !== "object").map(([k, v]) => `<dt>${esc(k.replaceAll("_", " "))}</dt><dd>${esc(k.endsWith("_unix") || k.endsWith("_at") ? ago(v) : v)}</dd>`).join("")}</dl>${gpu.length ? chart(gpu, {min: 0, max: 100, legend: true, label: "GPU utilisation by minute"}) + '<div class="note">GPU utilisation (%), by minutes since the first reading</div>' : ""}</section>` : ""}
       ${lr.length ? `<section><h2>Learning rate</h2>${chart(lr, {label: "learning rate by step"})}</section>` : ""}
+      ${grad.length ? `<section><h2>Gradient norm</h2>${chart(grad, {label: "gradient norm by step"})}<div class="note">trainable weights, after clipping, at each logged step</div></section>` : ""}
       <section><h2>Events</h2><div class="events">${feed.slice().reverse().map(e => `<div class="${esc(e.severity)}"><span>${e.at ? new Date(e.at * 1000).toLocaleTimeString() : "–"}</span><span>${esc(e.kind)}</span><span>${esc(e.summary)}</span></div>`).join("") || '<div class="empty">Nothing yet.</div>'}</div></section>
     </div>`;
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act, b.dataset.mode));

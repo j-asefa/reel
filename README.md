@@ -14,7 +14,7 @@ This is a first working version of all four parts. What has and has not been run
 | **Train** | `start_training` (your script, or the `lora` template) | A real LoRA fine-tune of SmolLM2-135M and of a tiny GPT-2 on a CPU, started through the MCP server |
 | **Observe** | `register_run`, `list_runs`, `run_status`, `findings`, `series`, `wait_for_event`, `start_following` | The same runs: events arrived while training ran, and a follow job on the same machine produced probe results at each snapshot |
 | **Analyse** | `start_probe`, `verdicts`, `start_export`, `job_status`, `cancel_job` | Answers probe and export on SmolLM2-135M; a full probe and verdicts on the tiny GPT-2 |
-| **Orchestrate** | `list_offers`, `launch`, `terminate` | Six real launches on Lambda through SkyPilot (below). `terminate` only against a stand-in for `sky` |
+| **Orchestrate** | `list_offers`, `launch`, `terminate` | Seven real launches on Lambda through SkyPilot (below). `terminate` only against a stand-in for `sky` |
 
 The same functions are behind the page (`reel serve`), which shows the runs, loss, what the run learned and
 kept, the input checks, the probe, the machine and the event feed, and can start a probe or a follow.
@@ -28,9 +28,10 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   the GPU. It has run on Lambda's image with an A10 and nowhere else.
 - **Files your script needs must be in its folder.** The script's folder is uploaded as the working directory;
   the `lora` template's `--data` file is not uploaded for you.
-- **The spending guard is driven from this machine.** If the launch job's process is killed outright, the
-  rental's own limits (the run under `timeout`, autodown when idle) are all that is left, and `terminate` tears
-  it down by name. rentguard's off-machine watch is read when a rental is linked, not started by `launch`.
+- **rentguard is the second guard, on Lambda only.** `launch` starts `rentguard attach` for the cluster before the
+  machine exists; its watch runs in processes of its own, under the limits in rentguard's configuration, and
+  keeps going if the launch job is killed. `rentguard attach` supports Lambda only, so on any other cloud the
+  launch job's own limits, the run's `timeout` and autodown when idle are all there is.
 - **`start_following` only with `where="local"`.** The training process scoring its own probes (`"trainer"`) and a
   second rented GPU (`"second_gpu"`) are refused as not available yet.
 - **Following on the machine that trains is slow.** On an 8-core CPU, a 120-step fine-tune took about 19 minutes
@@ -42,6 +43,15 @@ kept, the input checks, the probe, the machine and the event feed, and can start
 - **No sign-in.** The page and its API listen on this machine only by default; anyone who can reach the port can
   start a probe or a training job.
 - **Runs never recorded with `circuitreel.watch` are refused.**
+
+## Providers
+
+| Provider | How | Status |
+|---|---|---|
+| Lambda | SkyPilot | Run for real (below), with rentguard watching |
+| Hyperbolic | SkyPilot supports it; needs the API key at `~/.hyperbolic/api_key` | Not enabled on the machine this was built on; never launched |
+| Any other SkyPilot cloud | SkyPilot, once `sky check` shows it enabled | Never launched |
+| Modal | `cloud="modal"`: reel's own driver, since SkyPilot does not cover Modal. Needs `usd_per_hour` | **Tested against a stand-in only. Never run against Modal** |
 
 ## Real launches
 
@@ -57,6 +67,7 @@ instance.
 | A10 | with the image's packages visible: its PIL was too old for transformers. Job ended, log fetched, torn down | 6.6 | $0.16 |
 | A10 | the same with pillow upgraded: its numpy was too old | 4.4 | $0.10 |
 | A10 | own virtual environment, torch builds tried until one saw the GPU (cu126 did): trained on `cuda:0` in 162 s, followed live from here, torn down | 9.3 | $0.20 |
+| A10 | the same, with rentguard started by `launch`: it attached while the machine booted, its estimate ($0.22) agreed with reel's ($0.23), and its GPU readings and events appear in `run_status` and `series` | 10.6 | $0.23 |
 
 What these changed in the code: the default setup, a check that refuses to train when torch cannot see the GPU,
 ending a rental when the job on the machine has ended, and fetching that job's log before teardown.
@@ -102,7 +113,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-pytest -q tests        # 29 tests
+pytest -q tests        # 34 tests
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch
@@ -117,7 +128,8 @@ src/reel/events.py       the event stream
 src/reel/jobs.py         jobs; jobwrap.py is the wrapper each one runs under
 src/reel/analyse.py      probe, follow, export, verdicts
 src/reel/train.py        training as a job; templates/lora.py
-src/reel/orchestrate.py  offers, launch, terminate; launchjob.py drives one rental; mirror.py copies a run back
+src/reel/orchestrate.py  offers, launch, terminate; launchjob.py drives one SkyPilot rental and modaljob.py one
+                         Modal run; mirror.py copies a run back
 src/reel/machine.py      rentguard's view and reel's launch record
 src/reel/server.py       the MCP layer
 src/reel/web.py          the HTTP API; app.html is the page
