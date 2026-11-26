@@ -14,16 +14,20 @@ This is a first working version of all four parts. What has and has not been run
 | **Train** | `start_training` (your script, or the `lora` template) | A real LoRA fine-tune of SmolLM2-135M and of a tiny GPT-2 on a CPU, started through the MCP server |
 | **Observe** | `register_run`, `list_runs`, `run_status`, `findings`, `series`, `wait_for_event`, `start_following` | The same runs: events arrived while training ran, and a follow job on the same machine produced probe results at each snapshot |
 | **Analyse** | `start_probe`, `verdicts`, `start_export`, `job_status`, `cancel_job` | Answers probe and export on SmolLM2-135M; a full probe and verdicts on the tiny GPT-2 |
-| **Orchestrate** | `list_offers`, `launch`, `terminate` | `list_offers` against SkyPilot's real catalogue. **`launch` and `terminate` only against a stand-in for `sky`. Nothing has been rented.** |
+| **Orchestrate** | `list_offers`, `launch`, `terminate` | Six real launches on Lambda through SkyPilot (below). `terminate` only against a stand-in for `sky` |
 
 The same functions are behind the page (`reel serve`), which shows the runs, loss, what the run learned and
 kept, the input checks, the probe, the machine and the event feed, and can start a probe or a follow.
 
 ## What is not built, or not shown
 
-- **No rental has been launched by this code.** The launch job (launch, copy the records back, tear down at the
-  end, at `max_hours` or at the budget) passes its tests with a script standing in for `sky` and a folder
-  standing in for the machine. The first real launch should be watched.
+- **Renting has been run on one provider, one GPU type and one small model.** See "Real launches" below. The time
+  limit and the budget limit have never fired on a real machine; every real teardown so far was because the run
+  finished or the job on the machine died.
+- **The default setup on the rented machine is a guess that worked once.** It tries torch builds until one sees
+  the GPU. It has run on Lambda's image with an A10 and nowhere else.
+- **Files your script needs must be in its folder.** The script's folder is uploaded as the working directory;
+  the `lora` template's `--data` file is not uploaded for you.
 - **The spending guard is driven from this machine.** If the launch job's process is killed outright, the
   rental's own limits (the run under `timeout`, autodown when idle) are all that is left, and `terminate` tears
   it down by name. rentguard's off-machine watch is read when a rental is linked, not started by `launch`.
@@ -38,6 +42,24 @@ kept, the input checks, the probe, the machine and the event feed, and can start
 - **No sign-in.** The page and its API listen on this machine only by default; anyone who can reach the port can
   start a probe or a training job.
 - **Runs never recorded with `circuitreel.watch` are refused.**
+
+## Real launches
+
+2026-11-26, Lambda through SkyPilot 0.14.3, each a 2,000-step LoRA fine-tune of SmolLM2-135M with a follow job on
+the launching VM. Costs are list price times elapsed time, not invoices. After each one the Lambda API listed no
+instance.
+
+| Launch | What happened | Minutes | About |
+|---|---|---|---|
+| RTX6000 | no capacity; `sky launch` failed in 8 s, nothing rented, teardown ran | 0.1 | $0.00 |
+| A10 | worked end to end: records copied back, probe results arrived here at every snapshot, torn down when the run finished. **But it trained on the machine's CPU**: torch from PyPI could not see the A10 | 25.9 | $0.56 |
+| A10 | the new GPU check stopped it; the job's log went with the machine, so the cause was not known | 5.0 | $0.11 |
+| A10 | with the image's packages visible: its PIL was too old for transformers. Job ended, log fetched, torn down | 6.6 | $0.16 |
+| A10 | the same with pillow upgraded: its numpy was too old | 4.4 | $0.10 |
+| A10 | own virtual environment, torch builds tried until one saw the GPU (cu126 did): trained on `cuda:0` in 162 s, followed live from here, torn down | 9.3 | $0.20 |
+
+What these changed in the code: the default setup, a check that refuses to train when torch cannot see the GPU,
+ending a rental when the job on the machine has ended, and fetching that job's log before teardown.
 
 ## Install and run
 
