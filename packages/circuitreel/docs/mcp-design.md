@@ -1,8 +1,8 @@
 # One MCP server over circuitreel and rentguard: design note
 
 Draft, 2026-11-26, written by tangerine for the owner. **Nothing here is built.** It fixes the four things that are
-expensive to change later (run identity, reply shapes, events, long jobs) and lists the first tools. Revision 2,
-after ibex's review of 8be5019 (eleven findings, listed at the end with what was done). Read against circuitreel
+expensive to change later (run identity, reply shapes, events, long jobs) and lists the first tools. Revision 3,
+after ibex's two reviews (listed at the end with what was done). Read against circuitreel
 `main` at `10dd74a` and rentguard at `fe395d5`; nothing was run.
 
 ## What it is for
@@ -78,7 +78,7 @@ run before either copy carries the file will give it two ids. That is a stated l
 |---|---|
 | `training.state`, `total_steps` | `state` and `total_steps` in `spool.json` or `weights.json` |
 | `training.step`, `loss` | the last row of `loss.jsonl` |
-| `training.last_snapshot_step`, `last_snapshot_at` | the last row of `index.jsonl` (`step`, `taken_unix`); for a checkpoint run the highest `checkpoint-N` that is visible here, and `last_snapshot_at` is `null` |
+| `training.last_snapshot_step`, `last_snapshot_at` | the last row of `index.jsonl` (`step`, `taken_unix`); for a checkpoint run the highest `checkpoint-N` that is visible here, with the modification time of its `adapter_model.safetensors` (what circuitreel itself uses as that checkpoint's time), marked as a file time; `null` when the folders are not visible |
 | `findings` | counts of what `checks.input_checks` returns |
 | `probe` | `run.json` and `answers.json` in the run directory, as the last probe left them |
 | `machine` | rentguard's `status.json` for the linked rental |
@@ -99,7 +99,9 @@ run before either copy carries the file will give it two ids. That is a stated l
 
 * `probe.groups` are `answers.json` rows for the newest probed step, with the row's own field names. Group names
   are whatever labels the user's probe file used; the server does not know which group is the taught task.
-* `probe.mode` is read from the record: a record whose `interventions.list` is empty is an answers record.
+* `probe.mode` is read from the record, which says it directly: `probe.measurement` in `run.json` is
+  `"answers_only"` or `"interventions"`. A record without that field is an answers record when its
+  `interventions.list` is empty.
 * `chat_retention` is the count from the retention check, when the probe ran it.
 
 ## 3. Events
@@ -167,8 +169,10 @@ No tool blocks on any of them.
   the first job; with different arguments it is refused.
 * A job is the existing command (`circuitreel probe …`, or `circuitreel checkpoint …` for an export) run by a small
   wrapper in **its own session**, so it outlives the server and a stdio client that goes away.
-* Straight after the spawn the row gets the process id and the process's start time. A row with neither was never
-  started.
+* The wrapper's first act is to take the run's lock (below), which names the job. Straight after the spawn the
+  server writes the process id and the process's start time to the row.
+* A row with no process id is resolved by the lock, because the server can die between the spawn and that write:
+  a live lock naming the job means it is `running`; no lock, or a stale one, means it never started.
 * When the command returns, the wrapper writes its exit status to `job-<id>.exit` beside `job-<id>.log` in the run
   directory. A job is `done` or `failed` only by that file. `run.json` existing proves nothing: an earlier probe
   leaves one at the same path.
@@ -183,14 +187,31 @@ No tool blocks on any of them.
 
 **After a server restart** a job that was `running` becomes `unknown`. It is resolved, never restarted: to `done`
 or `failed` when its exit file is there, to `failed` when no process with its id and start time exists and there is
-no exit file, and back to `running` when that process is alive. While it is `unknown` it still holds the run.
+no exit file, and back to `running` when that process is alive (or, for a row with no process id, when a live lock
+names the job). While it is `unknown` it still holds the run.
 
-**Known limit.** The wrapper takes a lock file in the run directory (`probe.lock`, created exclusively, holding
-the job id and process id), so two servers on one machine cannot both probe a run. A `circuitreel probe` someone
-starts by hand takes no lock and is not seen. Making the command take the same lock is a later circuitreel change.
+**The lock.** The wrapper takes `probe.lock` in the run directory, created exclusively, holding the job id, the
+host name, the process id and the process's start time, and removes it when the command returns. So two servers
+on one machine cannot both probe a run.
 
-**Following ends when the run does, or when it stalls.** The command has no timeout of its own, and a crashed
-trainer never marks its run finished, so the server stops a follow job when `run_stalled` fires for its run.
+* A wrapper that is killed leaves its lock behind. A lock is **stale** when it names this host and no process
+  with that id and start time exists; a stale lock may be replaced.
+* A lock from **another host** is never replaced automatically, since the run directory may be on a shared
+  volume and the job may be alive there. The start call is refused, the reply names the host, and the caller
+  removes the file.
+
+**Known limit.** A `circuitreel probe` someone starts by hand takes no lock and is not seen. Making the command
+take the same lock is a later circuitreel change.
+
+**Following ends when the run does, or when it stays stalled.** The command has no timeout of its own, and a
+crashed trainer never marks its run finished, so the server stops a follow job when its run has been stalled for
+two stall intervals in a row. One interval is not enough: a long evaluation or a slow checkpoint save can pass ten
+minutes with no log row while training is alive.
+
+* If training was alive after all, nothing restarts the follow. The caller starts it again with a new
+  `request_id`, and the new process probes from the first snapshot.
+* A stopped or cancelled follow job leaves `run.json` holding what it probed, with `status.state` still
+  `"running"` (once the `live_path` change is in; before it, nothing is left).
 
 ## The first tools
 
@@ -227,8 +248,8 @@ What each needs, and what it refuses:
   shows nothing until training ends, and cancelling it discards everything it probed.
 * **`start_export` refuses a checkpoint run,** as the command does, and says why: each `checkpoint-N` folder is
   already an adapter any tool can load.
-* **`verdicts` refuses an answers record** (one whose `interventions.list` is empty) and says a full probe is
-  needed. `stats.run_stats` on such a record returns no rows and no error. `step` defaults to the last recorded
+* **`verdicts` refuses an answers record** (`probe.measurement` is `"answers_only"`; section 2 has the fallback)
+  and says a full probe is needed. `stats.run_stats` on such a record returns no rows and no error. `step` defaults to the last recorded
   step, as the command line does.
 
 **`where` on `start_following` takes three values from the start,** so the argument never changes:
@@ -299,7 +320,8 @@ Each is additive, and a run directory without them still registers.
 ## Review
 
 ibex reviewed 8be5019 on 2026-11-26 against `main` at d78aa59, by reading, and did not approve. Findings 1 to 5
-blocked.
+blocked. She re-read 8d8e1bc against 10dd74a, found all eleven resolved, and asked for two more changes and offered
+two optional ones; the second table has them.
 
 | Finding | Done in revision 2 |
 |---|---|
@@ -314,3 +336,10 @@ blocked.
 | 9. `include_text` had nothing to include; when the files hold text | dropped; the server returns no training text in the first version; the three `batch` modes stated |
 | 10. circuitreel has no status file; three example fields had no source | the source table; fields renamed to the ones `answers.json` has; `last_snapshot_at` is `null` for a checkpoint run |
 | 11. The Python floor; the `run` field; what the server writes | 3.10 on PyPI against 3.11+ in the README, and the package takes 3.11; both files in the change table; the full list of writes |
+
+| Second review | Done in revision 3 |
+|---|---|
+| 1. `probe.lock` had no rule for a stale lock, and a server that dies between the spawn and writing the process id left a row that read as never started | the lock holds job id, host, process id and start time; a lock on this host with no such process is stale; a lock from another host is never replaced automatically; a row with no process id is resolved by the lock |
+| 2. The record says whether it is an answers record | `probe.measurement`, with the empty `interventions.list` as the fallback for a record without the field |
+| 3 (optional). Stopping a follow job on one stall also stops it on a false stall | stopped after two stall intervals; the caller restarts it; what a stopped follow leaves in `run.json` |
+| 4 (optional). `last_snapshot_at` for a checkpoint run need not be `null` | the checkpoint file's modification time, marked as a file time |
