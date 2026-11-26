@@ -96,10 +96,15 @@ def test_run_status_reads_training_probe_and_rental(fx, index):
 
 
 def test_run_status_while_a_probe_is_still_writing(fx, index):
-    shutil.copy(FIXTURES / "running-run.json", fx / "spool-new" / "run.json")
-    p = runs.run_status(index, runs.register_run(index, str(fx / "spool-new")).run_id).probe
+    """circuitreel keeps a running probe's record in run.live.json, beside the last finished run.json."""
+    rid = runs.register_run(index, str(fx / "spool-new")).run_id
+    shutil.copy(FIXTURES / "running-run.json", fx / "spool-new" / "run.live.json")
+    p = runs.run_status(index, rid).probe
     assert p.state == "running" and p.mode == "answers" and 1 < len(p.steps) < 11
     assert p.chat_retention is None and {g.step for g in p.groups} == {p.steps[-1]}
+    (fx / "spool-new" / "run.live.json").unlink()                # the probe finished: the finished record again
+    p = runs.run_status(index, rid).probe
+    assert p.state == "finished" and len(p.steps) == 11 and p.chat_retention.kept == 45
 
 
 def test_checkpoint_runs_show_a_snapshot_only_when_the_trainers_folder_is_here(fx, index, tmp_path):

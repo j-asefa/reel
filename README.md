@@ -33,13 +33,13 @@ rentguard's data (`machine` is always `null`); the web API; orchestration and tr
 
 ## Install and run
 
-Python 3.11 or later. circuitreel is not on PyPI, and the fields this reads were added on its branch
-`feat/manifest-identity-live` (PR #6); runs recorded by older versions still register.
+Python 3.11 or later. circuitreel is not on PyPI; install it from its repository. The fields this reads were
+added in circuitreel `0ca4099`; runs recorded by older versions still register.
 
 ```bash
 uv venv --python 3.12 .venv && source .venv/bin/activate
 uv pip install torch --index-url https://download.pytorch.org/whl/cpu      # or your usual torch
-uv pip install "circuitreel @ git+https://github.com/j-asefa/circuitreel@feat/manifest-identity-live"
+uv pip install "circuitreel @ git+https://github.com/j-asefa/circuitreel"
 uv pip install -e '.[test]'
 reel-mcp                                    # the MCP server, on stdio
 ```

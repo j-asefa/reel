@@ -139,8 +139,9 @@ def _newest_checkpoint(checkpoint_dir) -> Optional[tuple[int, float]]:
 
 
 def _probe(run_dir: Path) -> Optional[S.Probe]:
-    """What the last (or the running) probe left in ``run.json``."""
-    run = _json(run_dir / "run.json")
+    """What a probe has found. While one runs (or after one that stopped partway) circuitreel keeps the record so
+    far in ``run.live.json``; ``run.json`` is only ever the last finished probe. The live one is the newer."""
+    run = _json(run_dir / "run.live.json") or _json(run_dir / "run.json")
     if not run or "steps" not in run:
         return None
     probe, info = run.get("probe") or {}, run.get("run") or {}

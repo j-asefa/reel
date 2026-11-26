@@ -10,7 +10,9 @@ Four run directories written by circuitreel itself on 2026-11-26 (a Linux VM, CP
 | `spool-new` | branch `feat/manifest-identity-live` at `725f951`, with `CIRCUITREEL_RENTAL=lambda:0a1b2c` | circuitreel's own snapshots; then `circuitreel probe` |
 | `ckpt-new` | the same branch, no rental | the Trainer's checkpoints |
 
-`running-run.json` is `spool-new/run.json` as it was partway through that probe.
+`running-run.json` is the record as it was partway through that probe. The branch at `725f951` wrote it to
+`run.json`; circuitreel as merged (`0ca4099`) writes a running probe's record to `run.live.json`, which is where
+the test puts it.
 
 Left out: every weight file (`*.safetensors`, `adapter/`), `dashboard.html` and `answers.json`. The Trainer's own
 output folders are not here, so `checkpoint_dir` in the two `weights.json` files points at a path that does not
