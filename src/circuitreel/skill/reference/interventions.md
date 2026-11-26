@@ -75,6 +75,10 @@ Read the output in this order:
    so a flat single-head ranking is not "no heads matter". Take the top of the ranking as a candidate group.
 3. A `--group` line gives the change in the mean margin with its interval, the share of the host-to-donor gap, and
    on how many prompts the sign changed. `--controls N` adds N random groups of the same size from the same layers.
+   Add `--outputs` to print, beside each weight row, the change when the same heads' outputs are taken from the
+   donor on the same prompt. Outputs say through which heads the difference arrives; weights say where training put
+   it. Report both and do not treat a large output share as a location: in checks on two published results the
+   named heads carried 63% to 105% by output and 0% to 20% by weight.
 4. A group "carries" the behaviour only if it changes the sign on most prompts the donor does and every control
    does far less. Report the group, its share of the gap, the sign count and every control. If the group was
    chosen on these same models, say so; a claim about where a behaviour lives needs models it was not chosen from.

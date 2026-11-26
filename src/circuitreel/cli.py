@@ -74,6 +74,9 @@ def main(argv=None):
                    help="MLP neurons to swap together: a JSON file of [layer, index] pairs (repeatable)")
     w.add_argument("--changed-neurons", type=float, default=None, metavar="SHARE",
                    help="also swap the SHARE of MLP neurons whose weights differ most, e.g. 0.05")
+    w.add_argument("--outputs", action="store_true",
+                   help="beside each head's or group's weights, also take the same heads' outputs from DONOR on the same prompt: "
+                        "through which heads the difference arrives, next to where training put it")
     w.add_argument("--controls", type=int, default=None,
                    help="random control groups per --group or --neurons: same size, same layers (default: 3 for neurons, 0 for heads)")
     w.add_argument("--out", default=None, help="directory for swap.json")
@@ -237,7 +240,7 @@ def main(argv=None):
                 raise SwapError("give --heads, --group, --neurons or --changed-neurons")
             swap(args.host, args.donor, args.probes, base=args.base, heads=heads, groups=groups, controls=args.controls,
                  out=args.out, dtype=args.dtype, device=args.device, seed=args.seed, neuron_groups=neuron_groups,
-                 changed_neurons=args.changed_neurons)
+                 changed_neurons=args.changed_neurons, outputs=args.outputs)
         except (SwapError, SetupError) as err:
             print(f"circuitreel swap: {err}", file=sys.stderr)
             return 2

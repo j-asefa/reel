@@ -326,7 +326,7 @@ def _interval(diffs: List[float], n_boot: int, seed: int) -> List[float]:
 
 def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]] = None, groups: Optional[Dict[str, Sequence[Head]]] = None,
                 controls: Optional[int] = None, seed: int = 0, n_boot: int = 2000, batch: int = 16, log=None,
-                neuron_groups: Optional[Dict[str, Sequence[Neuron]]] = None) -> dict:
+                neuron_groups: Optional[Dict[str, Sequence[Neuron]]] = None, outputs: bool = False) -> dict:
     """Measure the host's margin with the donor's weights in single heads (``heads``: a list, or ``"all"``), in
     named groups, and in ``controls`` random groups per named group: the same size, the same layers, none of the
     group's own heads. Every effect is the change in the mean margin from the untouched host, with an interval over
@@ -334,7 +334,13 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
     ``neuron_groups`` names groups of MLP neurons ``(layer, index)`` to move the same way; each gets ``controls``
     random groups with the same number of neurons in each layer. ``controls=None`` means none for groups of heads
     and ``NEURON_CONTROLS`` for groups of neurons: a random twentieth of a model's neurons can move a behaviour a
-    long way, so a neuron group's number says little without one beside it."""
+    long way, so a neuron group's number says little without one beside it.
+
+    ``outputs=True`` adds, for every head and group of heads measured, the change when the same heads' *outputs*
+    are taken from the donor on the same prompt (the recorder's ``base`` intervention with the donor as the second
+    model). That says through which heads the difference arrives; the weight rows say where training put it. Needs
+    a model ``circuitreel.integrations.hf_attention.attach`` can read, and probes that all have a foil or all have
+    none."""
     probes = _one_token(probes)
     lay = layout(host)
     t0 = time.time()
@@ -395,6 +401,14 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
 
     rows = [measure("head", head_name(h), [h]) for h in singles]
     rows += [measure("control" if n.startswith("control") else "group", n, m) for n, m in named.items()]
+    if outputs and rows:
+        got = output_patch(host, donor, probes, named, singles, base, batch)
+        for row in rows:
+            diffs = got[row["name"]]
+            row.update(output_change=round(mean(diffs), 4), output_interval=_interval(diffs, n_boot, seed),
+                       output_share_of_gap=round(mean(diffs) / gap, 4) if gap else None)
+            if log:
+                log(line(row))
     rows += [measure("control" if n.startswith("control") else "neurons", n, m, neurons=True) for n, m in named_neurons.items()]
     check = margins(host, probes, batch)
     if max(abs(a - b) for a, b in zip(check, base)) > max(noise, 1e-6) * 4 + 1e-5:
@@ -406,14 +420,51 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
             "effects": sorted(rows, key=lambda r: -abs(r["change"])), "seconds": round(time.time() - t0, 1)}
 
 
+def output_patch(host, donor, probes: List[dict], groups: Dict[str, Sequence[Head]], singles: Sequence[Head], base: List[float],
+                 batch: int = 16) -> Dict[str, List[float]]:
+    """Per probe, the change in the host's margin when the named heads' outputs are the donor's on the same prompt,
+    for each single head and each group: ``{name: [change per probe]}``. Measured by the recorder, with its checks
+    on, and refused if the recorder's margin for the untouched host is not the one ``margins`` gives."""
+    from .integrations.hf_attention import attach
+    from .recorder import Recorder, effect_delta
+    foils = [p.get("foil") for p in probes]
+    if any(f is None for f in foils) and any(f is not None for f in foils):
+        raise SwapError("the output patch needs probes that all have a foil or all have none")
+    metric = "logprob" if foils[0] is None else "margin"
+    wanted = sorted({tuple(h) for h in singles} | {tuple(h) for members in groups.values() for h in members})
+    try:
+        adapter = attach(host)
+    except Exception as e:                              # noqa: BLE001
+        raise SwapError(f"the output patch cannot read this model's attention ({e}); the weight rows do not need it") from e
+    try:
+        rec = Recorder(host, [p["ids"] for p in probes], [p["target"] for p in probes], every=1, heads=wanted, ablations=(),
+                       base_model=donor, groups={k: [tuple(h) for h in v] for k, v in groups.items()}, layer_groups=False,
+                       answer_group_k=0, cost_budget=None, ablation_batch=batch,
+                       foils=None if foils[0] is None else [[f] for f in foils])
+        run = rec.to_dict()
+    finally:
+        adapter.detach()
+    obs = {o["prompt"]: o for o in run["observations"]}
+    order = [obs[f"p{i}"] for i in range(len(probes))]
+    worst = max(abs(o["baseline"][metric] - b) for o, b in zip(order, base))
+    if worst > 1e-3 * max(1.0, max(abs(b) for b in base)):
+        raise SwapError(f"the recorder's margin for the host differs from the swap's by {worst:.4g}: the output patch was not recorded")
+    out = {head_name(h): [effect_delta(o, f"base/{head_name(h)}", metric) for o in order] for h in singles}
+    out.update({name: [effect_delta(o, f"base/group_{name}", metric) for o in order] for name in groups})
+    return out
+
+
 def line(row: dict) -> str:
     share = "" if row["share_of_gap"] is None else f", {100 * row['share_of_gap']:.0f}% of the gap"
+    if "output_change" in row:
+        o = "" if row["output_share_of_gap"] is None else f", {100 * row['output_share_of_gap']:.0f}% of the gap"
+        share += (f"; by output {row['output_change']:+.2f} [{row['output_interval'][0]:+.2f}, {row['output_interval'][1]:+.2f}]{o}")
     left = "; shared keys and values left behind" if row.get("shared_keys_values_left_behind") else ""
     if "neurons" in row:
         heads = f" ({row['neurons']:,} neurons in {row['layers']} layers)"
     else:
         heads = "" if row["kind"] == "head" else " (" + " ".join(row["heads"]) + ")"
-    return (f"{row['kind']} {row['name']}{heads}: margin {row['mean_margin']:+.2f}, change {row['change']:+.2f} "
+    return (f"{row['kind']} {row['name']}{heads}: margin {row['mean_margin']:+.2f}, {'by weight ' if 'output_change' in row else 'change '}{row['change']:+.2f} "
             f"[{row['interval'][0]:+.2f}, {row['interval'][1]:+.2f}]{share}, sign changed on {row['sign_changed']} of {row['prompts']}{left}")
 
 
@@ -453,7 +504,7 @@ def load(spec: str, base: Optional[str] = None, dtype: Optional[str] = None, dev
 
 def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=None, groups=None, controls: Optional[int] = None,
          out=None, dtype: Optional[str] = None, device: Optional[str] = None, seed: int = 0, log=print,
-         neuron_groups=None, changed_neurons: Optional[float] = None) -> dict:
+         neuron_groups=None, changed_neurons: Optional[float] = None, outputs: bool = False) -> dict:
     """The command: load two models and a probe file, measure, print, and write ``swap.json`` into ``out``."""
     from transformers import AutoTokenizer
     from .offline import load_probe_file
@@ -471,7 +522,7 @@ def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=N
     neuron_groups = dict(neuron_groups or {})
     if changed_neurons:
         neuron_groups[f"most_changed_{changed_neurons:g}"] = most_changed_neurons(a, b, changed_neurons)
-    res = weight_swap(a, b, probes, heads=heads, groups=groups, controls=controls, seed=seed, neuron_groups=neuron_groups)
+    res = weight_swap(a, b, probes, heads=heads, groups=groups, controls=controls, seed=seed, neuron_groups=neuron_groups, outputs=outputs)
     res.update(host_model=str(host), donor_model=str(donor), base_model=base)
     for text in lines(res):
         log(text)

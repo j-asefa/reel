@@ -106,6 +106,12 @@ class Recorder:
         With ``layer_groups`` the layer rows give the same for a whole layer's attention.
         The recorder checks that the context leaves ``requires_grad`` flags and the
         train/eval mode as it found them and raises otherwise.
+    base_model : a second model of the same shape (same parameter names, shapes, dtypes and
+        device) to take the ``"base"`` outputs from, in place of ``base_context``: a full
+        fine-tune's starting model, another fine-tune, a downloaded checkpoint. The two
+        models exchange weights for the source pass and get their own back exactly; nothing
+        is copied (``circuitreel.twomodel.as_model``). As with ``base_context``, the effect is
+        what differs in what reaches the head, not where training put the difference.
     null_reference : (default True) every intervention forward pass also carries one copy of
         the probe batch with nothing replaced, and each effect is measured against that copy
         (``effects[id].ref`` indexes the observation's ``null`` list) instead of against the
@@ -183,7 +189,8 @@ class Recorder:
                  cost_budget: Optional[float] = 0.10, focus_k: Optional[int] = None,
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
                  base_context: Optional[Callable] = None, null_reference: bool = True,
-                 distributed="auto", foils=None, mlp_taps=None, steps: Optional[Iterable[int]] = None, answers_only: bool = False):
+                 distributed="auto", foils=None, mlp_taps=None, steps: Optional[Iterable[int]] = None, answers_only: bool = False,
+                 base_model: Optional[nn.Module] = None):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if not len(prompts):
@@ -211,7 +218,7 @@ class Recorder:
         self.model = model
         self.answers_only = bool(answers_only)
         if self.answers_only:
-            if base_context is not None or corrupted_prompts is not None or direct is not None or groups or focus_k:
+            if base_context is not None or base_model is not None or corrupted_prompts is not None or direct is not None or groups or focus_k:
                 raise ValueError("answers_only cannot be combined with intervention or direct-attribution options")
             taps, mlp_taps, heads = {}, {}, []
             ablations, capture_attention, answer_group_k = (), False, 0
@@ -285,6 +292,12 @@ class Recorder:
             if any(c == p for c, p in zip(self.corrupted, self.prompts)):
                 raise ValueError("a corrupted prompt is identical to its prompt: patching it in would measure nothing")
             self.ablations += ("patch",)
+        if base_model is not None:
+            if base_context is not None:
+                raise ValueError("pass base_model= or base_context=, not both")
+            from .twomodel import as_model
+            base_context = as_model(model, base_model)       # refuses two models that are not the same shape
+        self.base_source = "base_model" if base_model is not None else ("base_context" if base_context is not None else None)
         self.base_context = base_context
         if base_context is not None:
             if not callable(base_context):
