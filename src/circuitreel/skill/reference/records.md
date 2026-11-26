@@ -83,5 +83,9 @@ trains; that needs a second GPU or machine that can read the spool.
 - Only recorded steps exist. Do not offer a step between two snapshots.
 - The model is refused if its frozen weights are not the trainer's; report the refusal, do not work round it.
 - Merging an adapter into a quantised base rounds the weights. Say so, or use `--no-merge`.
-- This has been tested on a tiny model on CPU only. Say that if the user relies on it for a real run.
+- If the Trainer used `bf16=True` or `fp16=True`, `circuitreel checkpoint` says so. The weights are the trainer's, but
+  logits match the trainer's own only when the model is called under the same `torch.autocast`; otherwise they
+  differ by rounding (0.3 to 0.4 logits in the one real run). Tell the user before they compare numbers.
+- Checked on one real run (a bfloat16 Qwen3-0.6B LoRA followed from a second machine). A full fine-tune, a quantised
+  base and larger models have not been run; say that if the user relies on one.
 

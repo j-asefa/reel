@@ -133,6 +133,12 @@ def train():
             "dtypes_trainer": sorted({str(p.dtype) for p in mine.values()}), "dtypes_export": sorted({str(p.dtype) for p in theirs.values()}),
             "logits_same_process": round(worst(live, pack(last_logits(exported, probes))), 4),
             "live_now_vs_recorded_at_last_step": round(worst(live, ref[STEPS]), 4), "flags": flags()}
+    # second diagnosis: the Trainer was given bf16=True, and Accelerate then wraps the model's forward in autocast.
+    # If that is the whole difference, the exported model run under the same autocast gives the trainer's logits.
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        under = pack(last_logits(exported, probes))
+    same["trainer_forward_is_wrapped"] = hasattr(model.forward, "__wrapped__")
+    same["logits_same_process_export_under_autocast"] = round(worst(live, under), 4)
     return {"ref": ref, "same": same, "seconds": round(seconds, 1), "answers": answers, "gpu": torch.cuda.get_device_name(0),
             "spool_files": sorted(os.listdir(RUN + "/spool"))[:40]}
 
@@ -206,6 +212,11 @@ def fresh():
         out[step] = pack(last_logits(m, probes))
         del m
     return {"steps": out, "flags": flags(), "transformer_lens_imported": "transformer_lens" in sys.modules}
+
+
+@app.local_entrypoint()
+def diag():
+    print(json.dumps(train.remote()["same"], indent=1))
 
 
 @app.local_entrypoint()

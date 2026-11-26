@@ -1,0 +1,23 @@
+{
+ "names": true,
+ "trainable_identical": true,
+ "frozen_identical": true,
+ "dtypes_trainer": [
+  "torch.bfloat16",
+  "torch.float32"
+ ],
+ "dtypes_export": [
+  "torch.bfloat16",
+  "torch.float32"
+ ],
+ "logits_same_process": 0.3125,
+ "live_now_vs_recorded_at_last_step": 0.0,
+ "flags": {
+  "matmul_tf32": false,
+  "cudnn_tf32": true,
+  "cudnn_benchmark": false,
+  "float32_matmul_precision": "highest"
+ },
+ "trainer_forward_is_wrapped": true,
+ "logits_same_process_export_under_autocast": 0.0
+}

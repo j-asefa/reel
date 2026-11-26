@@ -260,6 +260,9 @@ def main(argv=None):
             print(f"circuitreel checkpoint: {err}", file=sys.stderr)
             return 2
         print(f"wrote {args.out}: step {info['step']} of {info['run']}" + (", adapter merged into " + str(info['base']) if info["merged"] else ""))
+        if info.get("trainer_mixed_precision"):
+            print(f"the Trainer ran this model under {info['trainer_mixed_precision']} autocast: the weights are the trainer's, and logits "
+                  "match its own only when the model is called under the same torch.autocast")
         return 0
     if args.cmd == "check":
         from .checks import RULES, input_checks, not_checked

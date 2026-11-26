@@ -17,7 +17,7 @@ import warnings
 from pathlib import Path
 from typing import Callable, Iterator, Optional
 
-from .offline import RECIPE, SetupError, build_model, spool_dir
+from .offline import RECIPE, TRAINING, SetupError, build_model, spool_dir
 from .snapshots import MANIFEST, SpoolProber, read_spool
 
 STEP_RECORD = "circuitreel_step.json"
@@ -59,7 +59,12 @@ def model_at(run_dir, step: Optional[int] = None, device: Optional[str] = None, 
     tools expect; ``merge=False`` returns the PEFT model as the trainer had it. ``model_spec`` (``module:function``)
     builds the model when the run's recipe cannot, as for ``circuitreel probe --model``. ``allow_cast`` accepts frozen
     weights that hold the trainer's values in another dtype. ``info`` says which step, its training loss if recorded,
-    the base model's name and whether the adapter was merged."""
+    the base model's name and whether the adapter was merged.
+
+    ``info["trainer_mixed_precision"]`` is ``"bf16"`` or ``"fp16"`` when the Trainer was given that argument. The
+    Trainer then ran its model's forward under ``torch.autocast``; the model returned here does not. The weights are
+    identical, but logits differ by rounding (0.3 to 0.4 logits on a bf16 Qwen3-0.6B LoRA) unless you call it under
+    ``torch.autocast(device_type, dtype=torch.bfloat16)``, which reproduced the trainer's logits exactly."""
     spool = _spool(run_dir)
     manifest, rows = read_spool(spool)
     if not rows:
@@ -80,7 +85,11 @@ def model_at(run_dir, step: Optional[int] = None, device: Optional[str] = None, 
         model = model.merge_and_unload()
         merged = True
     model.eval()
-    info = {"run": str(run_dir), "step": step, "loss": by_step[step].get("loss"), "base": base.get("name_or_path"),
+    mixed = None
+    if (spool / TRAINING).exists():
+        arguments = (json.loads((spool / TRAINING).read_text()).get("arguments") or {})
+        mixed = "bf16" if arguments.get("bf16") else ("fp16" if arguments.get("fp16") else None)
+    info = {"run": str(run_dir), "trainer_mixed_precision": mixed, "step": step, "loss": by_step[step].get("loss"), "base": base.get("name_or_path"),
             "loader": loader, "merged": merged, "spool_state": manifest.get("state"), "recorded_steps": sorted(by_step)}
     return model, tok, info
 

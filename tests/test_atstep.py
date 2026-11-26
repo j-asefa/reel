@@ -27,6 +27,7 @@ def test_the_last_step_is_the_trained_model_and_step_0_is_the_base(tmp_path, cap
 
     model, tok, info = model_at(run, device="cpu")
     assert info["step"] == STEPS and info["merged"] and info["recorded_steps"] == recorded
+    assert info["trainer_mixed_precision"] is None                           # this tiny run trained in float32
     assert not hasattr(model, "peft_config") and type(model).__name__ == "LlamaForCausalLM"
     assert torch.allclose(logits(model), logits(trained), atol=1e-5)
     first, _, _ = model_at(run, step=0, device="cpu")

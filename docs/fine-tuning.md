@@ -76,9 +76,18 @@ for step in steps("runs/x", follow=True):                    # every snapshot, a
 * A run recorded from the Trainer's own checkpoints (`weights.json` in place of `spool.json`) needs none of this:
   each `checkpoint-N` folder is already an adapter.
 
-Tested on a tiny Llama with a LoRA adapter on CPU: the last step reproduces the trained model's logits, step 0 the
-base model's, and a TransformerLens bridge the same logits with its hooks working (`tests/test_atstep.py`). It has
-not been run on a real model or a GPU, or against a run that is training on another machine.
+* **Mixed precision.** If the Trainer was given `bf16=True` or `fp16=True` it ran the model's forward under
+  `torch.autocast`, and a model loaded from the same weights does not. `model_at` reports this as
+  `info["trainer_mixed_precision"]`. The weights are identical; logits differ by rounding unless you call the model
+  under the same autocast.
+
+Run on a real fine-tune ([results](../scripts/step_export_check/RESULTS.md)): a bfloat16 Qwen3-0.6B LoRA trained in
+one container and followed from a second through a shared volume. All 13 snapshots were followed, 12 while the run
+was still training, 4 to 13 seconds behind the trainer; the exported weights were the trainer's bit for bit; the
+TransformerLens bridge predicted the trainer's top token at every step with its pattern hooks firing; and the
+`checkpoint` folder reloaded to the same logits. Logits differed from the trainer's own by 0.3 to 0.4 until the model
+was called under the trainer's autocast, and then by exactly 0. Not run: a full fine-tune, a quantised base, a larger
+model, a plain shared filesystem. The unit tests use a tiny Llama on CPU (`tests/test_atstep.py`).
 
 ## A run that is already on disk: probe the Trainer's checkpoints
 
