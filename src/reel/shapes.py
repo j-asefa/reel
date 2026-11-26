@@ -52,6 +52,8 @@ class Training(BaseModel):
                           "checkpoint file's modification time on this machine)")
     trainer_host: Optional[str] = None
     trainer_device: Optional[str] = None
+    code: Optional[dict] = Field(None, description="the git commit, branch and count of modified files of the training "
+                                 "code, and the script's name; null when not recorded")
 
 
 class FindingCounts(BaseModel):

@@ -104,7 +104,8 @@ def identity(spool: Path, kind: str, manifest: dict, assign: bool = True) -> tup
 # ------------------------------------------------------------------ reading a run
 def _training(spool: Path, kind: str, manifest: dict) -> S.Training:
     t = S.Training(state=manifest.get("state"), total_steps=manifest.get("total_steps"),
-                   trainer_host=manifest.get("trainer_host"), trainer_device=manifest.get("trainer_device"))
+                   trainer_host=manifest.get("trainer_host"), trainer_device=manifest.get("trainer_device"),
+                   code=manifest.get("code"))
     losses = _rows(spool / "loss.jsonl")
     if losses:
         t.step, t.loss, t.loss_at = losses[-1].get("step"), losses[-1].get("loss"), losses[-1].get("unix")
@@ -283,6 +284,10 @@ def series(index: Index, run_id: str, names: list[str], from_step: Optional[int]
     rows = _rows(spool / "trainer_log.jsonl") or _rows(spool / "loss.jsonl")
     from . import machine
     gpu = machine.gpu_series(row["rental"])
+    for g in _rows(spool / "grad_log.jsonl"):                   # per-layer gradient norms, as more named series
+        extra = {"grad.total": g.get("total"), **{f"grad.layer_{k}": v for k, v in (g.get("layers") or {}).items()}}
+        rows.append({"step": g["step"], "unix": g.get("unix"), **extra})
+    rows.sort(key=lambda r: r["step"])
     available = sorted({k for r in rows for k in r if k not in ("step", "unix")}) + sorted(gpu)
     unknown = [n for n in names if n not in available]
     if unknown:

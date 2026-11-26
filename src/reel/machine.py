@@ -22,13 +22,21 @@ def view(run_dir: Path, rental: Optional[dict]) -> Optional[dict]:
                 "gpu_count", "updated_at", "last_job_output_at", "provider_error", "note")
         out = {"source": "rentguard", **{k: status.get(k) for k in keep}}
         out["gpus"] = [{k: g.get(k) for k in ("index", "utilization", "state", "idle_seconds")} for g in status.get("gpus", [])]
+        launch = _launch(run_dir)
+        if launch:
+            out["launch"] = launch                              # reel's own record of the same rental, beside rentguard's
         return out
+    launch = _launch(run_dir)
+    return {"source": "reel.launch", **launch} if launch else None
+
+
+def _launch(run_dir: Path) -> Optional[dict]:
     launched = runs._json(run_dir / "launch.json")
-    if launched:
-        keep = ("cluster", "cloud", "gpu", "state", "usd_per_hour", "estimated_usd", "budget_usd", "max_hours",
-                "started_unix", "ended_unix", "ending", "teardown")
-        return {"source": "reel.launch", **{k: launched.get(k) for k in keep}}
-    return None
+    if not launched:
+        return None
+    keep = ("cluster", "cloud", "gpu", "state", "usd_per_hour", "estimated_usd", "budget_usd", "max_hours", "started_unix",
+            "ended_unix", "ending", "teardown", "rentguard")
+    return {k: launched.get(k) for k in keep}
 
 
 def gpu_series(rental: Optional[dict]) -> dict[str, list[tuple[float, float]]]:

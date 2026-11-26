@@ -124,6 +124,14 @@ def sync(index: Index) -> None:
                 index.update_job(job["job_id"], run_id=reg.run_id)
             except runs.ReelError:
                 pass
+    for job in index.jobs():                                    # a launch that rentguard watched: link its watch
+        if job["kind"] == "launch" and job["run_id"]:
+            row, launched = index.get_run(job["run_id"]), runs._json(Path(job["run_dir"]) / "launch.json") or {}
+            watch = launched.get("rentguard_watch_dir")
+            if row and watch and (row.get("rental") or {}).get("watch_dir") != watch:
+                index.put_run(row["run_id"], row["name"], row["kind"], row["path"], row["id_source"],
+                              {"provider": launched.get("cloud"), "rental_id": launched.get("rentguard_rental_id") or launched.get("cluster"),
+                               "watch_dir": watch}, row["stall_after_s"])
     for row in index.runs():
         _run_events(index, row, now)
 

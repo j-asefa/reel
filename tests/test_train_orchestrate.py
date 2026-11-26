@@ -26,7 +26,30 @@ A10  1.0  Verda   1A10.spot          24GB        4      16GB      -             
 def index(tmp_path, monkeypatch):
     monkeypatch.setenv("REEL_STATE", str(tmp_path / "state"))
     monkeypatch.delenv("REEL_ALLOW_SPEND", raising=False)
+    monkeypatch.setenv("REEL_RENTGUARD", "off")                  # no test may reach a real rentguard, or a real account
     return Index()
+
+
+@pytest.fixture
+def rentguard(tmp_path, monkeypatch):
+    """A `rentguard` whose `attach` loop finds the machine and writes the watch a real one would, then idles."""
+    home, calls = tmp_path / "rg-home", tmp_path / "rg-calls.txt"
+    script = tmp_path / "rgbin" / "rentguard"
+    script.parent.mkdir()
+    script.write_text(f"""#!{sys.executable}
+import json, os, sys, time
+open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
+prefix = sys.argv[sys.argv.index("--name-prefix") + 1]
+watch = os.path.join({str(home)!r}, "watches", "lambda-abc123")
+os.makedirs(watch, exist_ok=True)
+json.dump({{"schema": "rentguard.status/v1", "name": prefix + "-b89f-head", "provider": "lambda", "rental_id": "abc123",
+           "phase": "watching", "provider_state": "active", "estimated_usd": 0.01, "gpus": []}}, open(os.path.join(watch, "status.json"), "w"))
+time.sleep(600)
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("REEL_RENTGUARD", str(script))
+    monkeypatch.setenv("RENTGUARD_HOME", str(home))
+    return {"calls": lambda: calls.read_text().splitlines() if calls.exists() else [], "home": home}
 
 
 @pytest.fixture
@@ -177,6 +200,29 @@ def test_a_job_that_dies_on_the_machine_ends_the_rental_at_once(index, sky, monk
     assert record["ending"] == "the job on the machine ended without a finished run"
     assert sky["calls"]()[-1] == f"down -y {plan['cluster']}" and any(c.startswith("queue") for c in sky["calls"]())
     assert "sees a GPU" in plan["run"] and "sees the GPU" in plan["setup"]
+
+
+def test_a_launch_is_watched_by_rentguard_and_its_watch_becomes_the_machine_half(index, sky, rentguard, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    out = orchestrate.launch(index, "l1", gpu="A10", cloud="lambda", max_hours=1, budget_usd=5, template="lora", confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(remote=str(sky["remote"]), copy_every_s=0.5)
+    plan_path.write_text(json.dumps(plan))
+    until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert record["state"] == "done" and record["rentguard"] == "watching" and record["rentguard_rental_id"] == "abc123"
+    call = rentguard["calls"]()[0]
+    assert call.startswith(f"attach --provider lambda --name-prefix {plan['cluster']} --every 20")
+    events.sync(index)
+    events.sync(index)
+    status = runs.run_status(index, runs.list_runs(index).runs[0].run_id)
+    assert status.rental.watch_dir == record["rentguard_watch_dir"] and status.rental.rental_id == "abc123"
+    assert status.machine["source"] == "rentguard" and status.machine["launch"]["teardown"] == "ok"
+    time.sleep(0.5)
+    import subprocess
+    assert "rgbin/rentguard" not in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout   # the loop was stopped
 
 
 # ------------------------------------------------------------------ machine

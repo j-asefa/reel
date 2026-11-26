@@ -21,6 +21,36 @@ from pathlib import Path
 
 from . import mirror
 
+GUARDED = ("lambda",)        # the providers `rentguard attach` can watch
+
+
+def rentguard_bin(sky: str):
+    """rentguard's command: REEL_RENTGUARD (or "off" for none), the PATH, or beside `sky` (they are usually
+    installed together)."""
+    import shutil
+    if os.environ.get("REEL_RENTGUARD") == "off":
+        return None
+    beside = Path(sky).expanduser().resolve().parent / "rentguard" if os.sep in sky else None
+    return os.environ.get("REEL_RENTGUARD") or shutil.which("rentguard") or (str(beside) if beside and beside.exists() else None)
+
+
+def rentguard_watch(cluster: str):
+    """``(directory, status)`` of rentguard's watch of this cluster's machine, or ``(None, None)``. rentguard names
+    a watch by the provider's rental id; its status carries the machine's name, which starts with the cluster's."""
+    home = Path(os.environ.get("RENTGUARD_HOME") or "~/.local/state/rentguard").expanduser() / "watches"
+    try:
+        found = sorted(home.glob("*/status.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:40]
+    except OSError:
+        return None, None
+    for path in found:
+        try:
+            status = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if str(status.get("name") or "").startswith(cluster):
+            return str(path.parent), status
+    return None, None
+
 
 def main(argv=None) -> int:
     plan = json.loads(Path((argv or sys.argv[1:])[0]).read_text())
@@ -43,7 +73,23 @@ def main(argv=None) -> int:
     signal.signal(signal.SIGINT, stop)
     write()
     code = 1
+    guard = None
     try:
+        # rentguard watches the machine from here, in processes of its own that outlive this one: if this job is
+        # killed, the owner's limits in rentguard's configuration still end the rental. It is started before the
+        # launch so the minutes a machine spends booting are watched too.
+        rg = rentguard_bin(sky)
+        if rg and str(plan["cloud"]).lower() in GUARDED:
+            keys = sorted(Path("~/.sky/clients").expanduser().glob("*/ssh/sky-key"), key=lambda p: p.stat().st_mtime)
+            cmd = [rg, "attach", "--provider", str(plan["cloud"]).lower(), "--name-prefix", cluster, "--every", "20",
+                   "--follow", "~/sky_logs/*/tasks/*.log"] + (["--key", str(keys[-1])] if keys else [])
+            guard = subprocess.Popen(cmd, stdout=open(local / "rentguard-attach.log", "ab"), stderr=subprocess.STDOUT,
+                                     stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUNBUFFERED": "1"})
+            status["rentguard"] = "attaching"
+        else:
+            status["rentguard"] = ("not installed here" if not rg else
+                                   f"rentguard cannot attach to {plan['cloud']} rentals; only this job's limits apply")
+        write()
         up = subprocess.run([sky, "launch", "-y", "-c", cluster, "--detach-run", "--down", "--idle-minutes-to-autostop",
                              str(plan["idle_minutes_to_autodown"]), str(local / "task.yaml")])
         if up.returncode != 0:
@@ -68,7 +114,15 @@ def main(argv=None) -> int:
         def over():
             hours = (time.time() - status["started_unix"]) / 3600
             status["estimated_usd"] = round(hours * plan["usd_per_hour"], 4)
+            watched = None
+            if guard is not None:
+                where, watched = rentguard_watch(cluster)
+                if where:
+                    status.update(rentguard="watching", rentguard_watch_dir=where, rentguard_rental_id=watched.get("rental_id"))
             write()
+            if watched and watched.get("phase") == "ended" and not stopping["now"]:
+                status["ending"] = f"rentguard ended the rental ({watched.get('outcome')})"
+                return True
             if stopping["now"]:
                 status["ending"] = "cancelled"
             elif hours >= plan["max_hours"]:
@@ -90,6 +144,8 @@ def main(argv=None) -> int:
         status["state"] = "done" if ended == "finished" else "stopped"
         code = 0 if ended == "finished" else 1
     finally:
+        if guard is not None:                                   # the loop that looks for machines; its watches go on
+            guard.terminate()
         try:                                                    # what the job on the machine printed, before it is gone
             logs = subprocess.run([sky, "logs", cluster, "--no-follow"], capture_output=True, text=True, timeout=180)
             (local / "remote-job.log").write_text((logs.stdout or "") + (logs.stderr or ""))
