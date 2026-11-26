@@ -139,6 +139,10 @@ def test_launch_only_plans_unless_the_owner_allowed_spending(index, sky, monkeyp
     with pytest.raises(runs.ReelError, match=r"could cost \$7.5, over the budget of \$5"):
         orchestrate.launch(index, "l2", gpu="A10", max_hours=10, budget_usd=5, template="lora", confirm_spend=True)
     assert index.jobs() == [] and all(c.startswith("show-gpus") for c in sky["calls"]())     # nothing was launched
+    assert p["autodown"] is True and "warning" not in p
+    monkeypatch.setattr(orchestrate, "NO_AUTODOWN", ("lambda",))                 # a cloud SkyPilot cannot autodown
+    bare = orchestrate.launch(index, "l3", **args).plan
+    assert bare["autodown"] is False and "keeps running until terminate" in bare["warning"]
 
 
 def test_a_confirmed_launch_copies_the_run_back_and_tears_the_machine_down(index, sky, monkeypatch):

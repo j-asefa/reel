@@ -28,6 +28,9 @@ from .runs import ReelError
 ROW = re.compile(r"^(\S+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\$ [\d.]+|-)\s+(\$ [\d.]+|-)\s+(\S+)\s*$")
 
 
+NO_AUTODOWN = ("hyperbolic",)     # found by launching: "autodown: Auto-down not supported" (SkyPilot 0.14.3)
+
+
 def sky_bin() -> str:
     found = os.environ.get("REEL_SKY") or shutil.which("sky")
     if not found:
@@ -138,7 +141,13 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
                 "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }\n"
                 f"timeout {int(max_hours * 3600)} python {path.name} {quoted}".rstrip()),
         "idle_minutes_to_autodown": 10,
+        # SkyPilot refuses autodown on some clouds. There the machine does not shut itself down when idle, so if the
+        # launch job is killed it keeps running, and billing, until `terminate` or the provider's console stops it.
+        "autodown": (cloud or offer.cloud).lower() not in NO_AUTODOWN,
     }
+    if not plan["autodown"]:
+        plan["warning"] = (f"{plan['cloud']} has no autodown in SkyPilot: only this launch job tears the machine down. If "
+                           "the job is killed, the machine keeps running until terminate is called")
     plan["task_yaml"] = _task_yaml(plan)
     if not (confirm_spend and spend_allowed()):
         why = ("pass confirm_spend=true to rent this" if spend_allowed() else

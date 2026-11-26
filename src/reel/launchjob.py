@@ -90,8 +90,10 @@ def main(argv=None) -> int:
             status["rentguard"] = ("not installed here" if not rg else
                                    f"rentguard cannot attach to {plan['cloud']} rentals; only this job's limits apply")
         write()
-        up = subprocess.run([sky, "launch", "-y", "-c", cluster, "--detach-run", "--down", "--idle-minutes-to-autostop",
-                             str(plan["idle_minutes_to_autodown"]), str(local / "task.yaml")])
+        down_when_idle = (["--down", "--idle-minutes-to-autostop", str(plan["idle_minutes_to_autodown"])]
+                          if plan.get("autodown", True) else [])
+        status["autodown"] = bool(down_when_idle)
+        up = subprocess.run([sky, "launch", "-y", "-c", cluster, "--detach-run", *down_when_idle, str(local / "task.yaml")])
         if up.returncode != 0:
             status.update(state="failed", ending=f"sky launch exited {up.returncode}")
             return 1
