@@ -51,6 +51,7 @@ import importlib
 import json
 import shutil
 import sys
+import time
 import warnings
 from pathlib import Path
 from typing import Optional
@@ -738,11 +739,17 @@ def write_weights_record(model, spool, args, state, why: str) -> dict:
     return doc
 
 
-def close_weights_record(spool, state) -> None:
+def close_weights_record(spool, state, how: str = "finished") -> None:
+    """Mark the record closed: ``finished`` when training reached its end, ``aborted`` when the process is exiting
+    without that (``state`` may then be None)."""
     from .snapshots import _atomic_json
     path = Path(spool) / WEIGHTS_RECORD
     doc = json.loads(path.read_text())
-    doc.update(state="finished", last_step=getattr(state, "global_step", None))
+    if doc.get("state") != "running":
+        return
+    doc.update(state=how, closed_unix=time.time())
+    if state is not None:
+        doc["last_step"] = getattr(state, "global_step", None)
     _atomic_json(path, doc)
 
 

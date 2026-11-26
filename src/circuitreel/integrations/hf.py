@@ -156,6 +156,22 @@ class HFSnapshotCallback(_HFBase):
         if self.batch != "off":
             self._keep("the first batch", self._arm_batch_hook, model, tok, args)
             self._keep("the dataset scan", self._write_scan, kwargs.get("train_dataloader"), tok, args)
+        import atexit
+        atexit.register(self._aborted)                    # undone in on_train_end: see _aborted
+
+    def _aborted(self) -> None:
+        """The process is exiting and training never reached its end (an exception, an out-of-memory error, Ctrl-C):
+        say so in the record, which would otherwise read "running" for ever. A process that is killed outright, or a
+        machine that goes away, never gets here; such a run still reads "running"."""
+        try:
+            if self.writer is not None:
+                self.writer.close("aborted")
+                self.writer = None
+            elif self.weights_used == "checkpoints":
+                from ..offline import close_weights_record
+                close_weights_record(self.spool, None, "aborted")
+        except Exception:                                 # noqa: BLE001  the interpreter is going down; nothing to tell
+            pass
 
     @staticmethod
     def _keep(what: str, fn, *a) -> None:
@@ -259,6 +275,8 @@ class HFSnapshotCallback(_HFBase):
         if self._loss_hook is not None:
             self._loss_hook.remove()
             self._loss_hook = None
+        import atexit
+        atexit.unregister(self._aborted)
         if self.writer is not None:
             self.writer.close()
             self.writer = None

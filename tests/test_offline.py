@@ -680,3 +680,43 @@ def test_a_probe_that_fails_leaves_the_earlier_record_as_it_was(tmp_path, monkey
     monkeypatch.setattr(SpoolProber, "load", load)
     probe_run(run, probes=probes, answers_only=True, log=lambda *_: None)
     assert not (run / LIVE_RECORD).exists() and json.loads((run / "run.json").read_text())["status"]["state"] == "finished"
+
+
+def test_a_run_that_dies_says_aborted_and_one_that_finishes_does_not(tmp_path):
+    """A training process that exits on an exception leaves ``state: "aborted"`` in its record, for both kinds of
+    record, where it used to read "running" for ever. Run in a child process, since the mark is made as it exits."""
+    import subprocess
+    import sys
+    import textwrap
+    base = base_dir(tmp_path)
+    script = tmp_path / "dies.py"
+    script.write_text(textwrap.dedent(f"""
+        import sys, torch, peft
+        from transformers import AutoModelForCausalLM, Trainer, TrainerCallback, TrainingArguments
+        import circuitreel
+        mode, run, out = sys.argv[1:4]
+        model = peft.get_peft_model(AutoModelForCausalLM.from_pretrained({str(base)!r}),
+                                    peft.LoraConfig(r=4, lora_alpha=8, target_modules=["q_proj", "v_proj"]))
+        data = [{{"input_ids": x, "labels": x}} for x in torch.randint(1, 24, (96, 8))]
+        class Dies(TrainerCallback):
+            def on_step_end(self, args, state, control, **kw):
+                if mode != "finishes" and state.global_step == 7:
+                    raise RuntimeError("out of memory, say")
+        save = dict(save_strategy="steps", save_steps=2) if mode == "checkpoints" else dict(save_strategy="no")
+        args = TrainingArguments(output_dir=out, max_steps=12, per_device_train_batch_size=8, logging_steps=3, report_to=[],
+                                 use_cpu=True, disable_tqdm=True, **save)
+        trainer = Trainer(model=model, args=args, train_dataset=data, callbacks=[Dies()])
+        circuitreel.watch(trainer, run)
+        trainer.train()
+    """))
+    env = {**__import__("os").environ, "PYTHONPATH": str(Path(__file__).parent.parent / "src")}
+    seen = {}
+    for mode, name in (("spool", "spool.json"), ("checkpoints", "weights.json"), ("finishes", "spool.json")):
+        run = tmp_path / "runs" / mode
+        done = subprocess.run([sys.executable, str(script), mode, str(run), str(tmp_path / f"hf-{mode}")], env=env,
+                              capture_output=True, text=True, timeout=300)
+        assert (done.returncode != 0) == (mode != "finishes"), done.stderr[-600:]
+        seen[mode] = json.loads((run / "spool" / name).read_text())
+    assert seen["spool"]["state"] == "aborted" and seen["spool"]["closed_unix"] and seen["spool"]["snapshots"] >= 1
+    assert seen["checkpoints"]["state"] == "aborted" and seen["checkpoints"]["closed_unix"]
+    assert seen["finishes"]["state"] == "finished"
