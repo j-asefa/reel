@@ -19,6 +19,7 @@ from circuitreel import weightswap as W
 REPO, OUT = Path(sys.argv[1]), Path(sys.argv[2])
 WHICH = (sys.argv[3] if len(sys.argv) > 3 else "float,goat").split(",")
 SMOKE = bool(os.environ.get("CRUN_SMOKE"))
+MEDIATE = bool(os.environ.get("CRUN_MEDIATE"))           # amendment 2 only: do the lower weights act through the named heads?
 EXTRA = bool(os.environ.get("CRUN_EXTRA"))               # amendment 1 only: the rows added after the first results
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 BASE_ID, FLOAT_ID, GOAT_ID = "huggyllama/llama-7b", "nikhil07prakash/float-7b", "tiedong/goat-lora-7b"
@@ -115,10 +116,12 @@ def correct(model, patch=None, donor=None):
     for rel, hs in (patch or {}).items():
         for l, h in hs:
             by_layer.setdefault(int(l), []).append((rel, int(h)))
-    for sl in batches:
+    for bi, sl in enumerate(batches):
         ids = input_ids[sl].to(DEV)
         hooks, cache = [], {}
-        if by_layer:
+        if by_layer and isinstance(donor, list):          # outputs collected earlier at the last position (collect())
+            cache = {l: donor[bi][l].unsqueeze(1).expand(-1, ids.shape[1], -1) for l in by_layer}
+        elif by_layer:
             grab = [o_proj(donor, l).register_forward_pre_hook(lambda mod, args, l=l: cache.__setitem__(l, args[0].detach()))
                     for l in by_layer]
             donor(input_ids=ids)
@@ -147,6 +150,23 @@ def correct(model, patch=None, donor=None):
         idx = last[sl].to(DEV)
         pred = logits[torch.arange(ids.shape[0], device=DEV), idx].argmax(-1).cpu()
         out += (pred == labels[sl]).tolist()
+    return out
+
+
+@torch.no_grad()
+def collect(model, layers):
+    """Per batch, {layer: the inputs of o_proj at the last position, [batch, heads * head_dim]}: every head's output
+    there, in whatever weights ``model`` holds now. Every prompt has the same length, so the last position is the
+    one the Value Fetcher patch uses."""
+    out = []
+    for sl in batches:
+        got = {}
+        grab = [o_proj(model, l).register_forward_pre_hook(lambda mod, args, l=l: got.__setitem__(l, args[0][:, -1].detach().clone()))
+                for l in layers]
+        model(input_ids=input_ids[sl].to(DEV))
+        for g in grab:
+            g.remove()
+        out.append(got)
     return out
 
 
@@ -241,6 +261,68 @@ for name in WHICH:
     full_patch = {0: groups["value_fetcher"] + groups["pos_transmitter"], 2: groups["pos_detector"], -1: groups["struct_reader"]}
     all_heads = [(l, h) for l in range(lay["layers"]) for h in range(lay["heads"])]
     rows_out = []
+    if MEDIATE:
+        # Amendment 2. The hybrid is Llama-7B with the fine-tune's attention weights in the layers below the first
+        # Value Fetcher head, so every Value Fetcher head in it has Llama's own weights.
+        assert res["data"]["all_same_length"], "the last-position cache needs prompts of one length"
+        vf = [tuple(map(int, x)) for x in groups["value_fetcher"]]
+        vfpt = vf + [tuple(map(int, x)) for x in groups["pos_transmitter"]]
+        first = min(l for l, _ in vf)
+        controls = control_groups(vf, in_circuit, lay["layers"], lay["heads"], CONTROLS)
+        need = sorted({l for l, _ in vfpt} | {l for g in controls for l, _ in g})
+        nh, hd = lay["heads"], lay["head_dim"]
+        low = [(l, h) for l, h in all_heads if l < first]
+        cache_base, cache_tuned = collect(base, need), collect(tuned, need)
+
+        def shift(cache_x, heads_):
+            """How much of the fine-tune's change in these heads' outputs (last position) the state behind cache_x
+            reproduces: the projection of (x - base) on (fine-tune - base), summed over heads and tasks."""
+            num = den = 0.0
+            for b0, bx, bt in zip(cache_base, cache_x, cache_tuned):
+                for l, h in heads_:
+                    sl_ = slice(h * hd, (h + 1) * hd)
+                    dx, dt = (bx[l][:, sl_] - b0[l][:, sl_]).double(), (bt[l][:, sl_] - b0[l][:, sl_]).double()
+                    num += float((dx * dt).sum())
+                    den += float((dt * dt).sum())
+            return round(num / den, 4) if den else None
+
+        def hybrid_rows(tag, members):
+            with W.transplant(base, tuned, members):
+                h_c = correct(base)
+                cache_h = collect(base, need)
+                rows_out.append(acc_row(f"{tag}", "hybrid", h_c, base_c, gap,
+                                        {"value_fetcher_output_shift": shift(cache_h, vf), "vf_pt_output_shift": shift(cache_h, vfpt)}))
+                for nm, hs in (("value_fetcher", vf), ("vf_plus_pt", vfpt)):
+                    rows_out.append(acc_row(f"{tag}|block_{nm}", "block", correct(base, {0: hs}, cache_base), base_c, gap, {"heads": len(hs)}))
+                if tag == "hybrid_below":
+                    for i, g in enumerate(controls, 1):
+                        rows_out.append(acc_row(f"{tag}|block_control{i}", "block", correct(base, {0: g}, cache_base), base_c, gap, {"heads": len(g)}))
+            for nm, hs in (("value_fetcher", vf), ("vf_plus_pt", vfpt)):      # the converse: plain Llama, outputs from the hybrid
+                rows_out.append(acc_row(f"{tag}|carry_{nm}", "carry", correct(base, {0: hs}, cache_h), base_c, gap, {"heads": len(hs)}))
+            if tag == "hybrid_below":
+                for i, g in enumerate(controls, 1):
+                    rows_out.append(acc_row(f"{tag}|carry_control{i}", "carry", correct(base, {0: g}, cache_h), base_c, gap, {"heads": len(g)}))
+            mine = [x for x in rows_out if x["name"].startswith(tag)]
+            print(f"[crun] {name} {tag}: " + ", ".join(f"{x['name'].split('|')[-1]} {x['accuracy']:.3f}" for x in mine), flush=True)
+
+        hybrid_rows("hybrid_below", low)                                   # layers 0 to first-1
+        hybrid_rows("hybrid_0_to_15", [(l, h) for l, h in all_heads if l < 16])
+        for lo in range(0, first, 4):                                      # which lower layers feed the heads
+            hi = min(lo + 4, first)
+            hybrid_rows(f"band_{lo}_to_{hi - 1}", [(l, h) for l, h in all_heads if lo <= l < hi])
+        # the same two patches against the fine-tune itself, for scale
+        rows_out.append(acc_row("fine_tune|carry_value_fetcher", "carry", correct(base, {0: vf}, cache_tuned), base_c, gap))
+        rows_out.append(acc_row("fine_tune|carry_vf_plus_pt", "carry", correct(base, {0: vfpt}, cache_tuned), base_c, gap))
+        rows_out.append(acc_row("fine_tune|block_value_fetcher", "block", correct(tuned, {0: vf}, cache_base), base_c, gap))
+        rows_out.append(acc_row("fine_tune|block_vf_plus_pt", "block", correct(tuned, {0: vfpt}, cache_base), base_c, gap))
+        assert correct(base) == base_c, "the base model did not return to its own weights"
+        r.update(rows=rows_out, first_value_fetcher_layer=first, seconds=round(time.time() - t0, 1))
+        save()
+        print(f"[crun] {name} mediation done in {r['seconds']} s", flush=True)
+        del tuned, cache_base, cache_tuned
+        if DEV == "cuda":
+            torch.cuda.empty_cache()
+        continue
     if EXTRA:
         # Amendment 1. (a) The notebook builds the full circuit with `pos_heads_dict[0] = value_fetcher` and then
         # `pos_heads_dict[0] += pos_transmitter`, which extends the Value Fetcher list itself. If the Value Fetcher row

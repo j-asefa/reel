@@ -118,3 +118,47 @@ did reproduce still bound how far the setup can be from theirs.
 
 **What I expect:** A1 holds, and the two groups' weights together again move nothing. The bands are reported, not
 predicted.
+
+## Amendment 2 (2026-11-26, before any of these rows was measured): do the lower weights act through the named heads?
+
+The first results gave two facts side by side: the fine-tune's attention weights in the lower layers carry the gain,
+and the Value Fetcher heads' outputs carry it to the answer. Neither shows that the first causes the second. The
+owner asked for that test.
+
+**The hybrid.** Llama-7B with the fine-tune's attention weights in every layer below the first Value Fetcher head
+(layers 0 to 13). Every Value Fetcher head in the hybrid has Llama's own weights. In the first run this hybrid
+scored 0.782 (FLoat) and 0.800 (Goat) against Llama's 0.656.
+
+**Rows, each fine-tune.** All patches are at the last token, as the paper's Value Fetcher patch is.
+
+* *Block:* the hybrid with the Value Fetcher heads' outputs replaced by their outputs in plain Llama.
+* *Carry:* plain Llama with the Value Fetcher heads' outputs taken from the hybrid.
+* The same two for five control groups (the first run's: same number of heads per layer, none in the circuit).
+* *Output shift:* how much of the fine-tune's change in those heads' outputs the hybrid reproduces, as the
+  projection of (hybrid - Llama) on (fine-tune - Llama), summed over heads and tasks. 1.0 is the whole change.
+* Reported with them: all of the above for Value Fetcher plus Position Transmitter; for the hybrid of layers 0 to
+  15; for each band of four lower layers alone; and block and carry against the fine-tune itself, where the carry
+  row must reproduce the first run's 0.792 and 0.766 exactly (it is the same patch computed another way).
+
+**Tests, per fine-tune.** "The hybrid's gain" is its accuracy less Llama's.
+
+| | Holds when |
+|---|---|
+| K1 carry | plain Llama with the hybrid's Value Fetcher outputs recovers at least half of the hybrid's gain |
+| K2 specific | every control group's carry recovers less than half of what the Value Fetcher carry recovers |
+| K3 block | blocking the Value Fetcher outputs in the hybrid removes at least half of the hybrid's gain |
+| K4 shift | the hybrid reproduces at least half of the fine-tune's change in the Value Fetcher heads' outputs |
+
+**What I expect:** K1, K2 and K4 hold for both. K3 I expect to fail for Goat and to be close for FLoat. The first run
+already blocked those outputs in the fine-tunes themselves, and that removed 46% of the gap for FLoat and 14% for
+Goat, so other routes carry part of it.
+
+**What each outcome means.**
+
+* K1, K2 and K4 hold: the lower-layer weights change what those heads write, and what they write is enough to
+  carry the gain. That is the causal link, in the sense of sufficiency.
+* K3 also holds: the heads are the route. K3 fails: they are a route among several.
+* K4 fails with K1 holding: the hybrid reaches the same answers by changing those heads' outputs in some other way
+  than the fine-tune does, and the comparison with the paper's patch is looser than it looks.
+* K1 fails: the lower weights do not act through those heads' outputs at the last token, and the two first-run facts
+  are not linked the way I supposed.
