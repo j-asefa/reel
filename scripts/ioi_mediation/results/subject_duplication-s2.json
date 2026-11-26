@@ -1,0 +1,1531 @@
+{
+ "corruption": "subject_duplication",
+ "seed": 2,
+ "prompts": 300,
+ "gpt2": 3.7050095240275067,
+ "corrupted": -12.052356821695964,
+ "gap": -15.75736634572347,
+ "loss": [
+  2.3953,
+  1.007
+ ],
+ "late_movers": [
+  "L9H9",
+  "L10H0",
+  "L9H6",
+  "L10H10",
+  "L10H6",
+  "L10H2",
+  "L10H1",
+  "L11H2",
+  "L9H7",
+  "L9H0",
+  "L11H9",
+  "L10H7",
+  "L11H10"
+ ],
+ "models": {
+  "lower": {
+   "margin": -6.6073,
+   "change": -10.3123,
+   "share_of_gap": 0.6544431203631148,
+   "carry": {
+    "late_movers": {
+     "output_share_of_gap": 0.5827,
+     "output_change": -6.0092,
+     "output_interval": [
+      -6.1814,
+      -5.8536
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "name_mover": {
+     "output_share_of_gap": 0.1929,
+     "output_change": -1.9896,
+     "output_interval": [
+      -2.1086,
+      -1.8755
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "backup_name_mover": {
+     "output_share_of_gap": 0.112,
+     "output_change": -1.1553,
+     "output_interval": [
+      -1.2476,
+      -1.0606
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "negative_name_mover": {
+     "output_share_of_gap": -0.4725,
+     "output_change": 4.8725,
+     "output_interval": [
+      4.6884,
+      5.0636
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": 0.0124,
+     "output_change": -0.1279,
+     "output_interval": [
+      -0.2,
+      -0.0475
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": 0.0023,
+     "output_change": -0.0238,
+     "output_interval": [
+      -0.0588,
+      0.0149
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.0076,
+     "output_change": -0.0782,
+     "output_interval": [
+      -0.171,
+      0.0154
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": -0.0194,
+     "output_change": 0.2002,
+     "output_interval": [
+      0.123,
+      0.2796
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": 0.001,
+     "output_change": -0.01,
+     "output_interval": [
+      -0.0621,
+      0.0412
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control1_for_name_mover": {
+     "output_share_of_gap": -0.0043,
+     "output_change": 0.0444,
+     "output_interval": [
+      0.024,
+      0.0658
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control2_for_name_mover": {
+     "output_share_of_gap": -0.0033,
+     "output_change": 0.0345,
+     "output_interval": [
+      0.0135,
+      0.0549
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control3_for_name_mover": {
+     "output_share_of_gap": -0.002,
+     "output_change": 0.021,
+     "output_interval": [
+      -0.0498,
+      0.0939
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control4_for_name_mover": {
+     "output_share_of_gap": -0.0067,
+     "output_change": 0.069,
+     "output_interval": [
+      0.0007,
+      0.1361
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control5_for_name_mover": {
+     "output_share_of_gap": -0.0035,
+     "output_change": 0.0359,
+     "output_interval": [
+      0.0135,
+      0.0576
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control1_for_backup_name_mover": {
+     "output_share_of_gap": 0.0028,
+     "output_change": -0.0286,
+     "output_interval": [
+      -0.0541,
+      -0.0023
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control2_for_backup_name_mover": {
+     "output_share_of_gap": 0.0189,
+     "output_change": -0.1945,
+     "output_interval": [
+      -0.2804,
+      -0.108
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control3_for_backup_name_mover": {
+     "output_share_of_gap": 0.0093,
+     "output_change": -0.0955,
+     "output_interval": [
+      -0.1275,
+      -0.0654
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control4_for_backup_name_mover": {
+     "output_share_of_gap": 0.001,
+     "output_change": -0.0106,
+     "output_interval": [
+      -0.0423,
+      0.0204
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control5_for_backup_name_mover": {
+     "output_share_of_gap": 0.0137,
+     "output_change": -0.1411,
+     "output_interval": [
+      -0.1827,
+      -0.0998
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control1_for_negative_name_mover": {
+     "output_share_of_gap": 0.0182,
+     "output_change": -0.1879,
+     "output_interval": [
+      -0.207,
+      -0.1681
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control2_for_negative_name_mover": {
+     "output_share_of_gap": 0.0141,
+     "output_change": -0.1452,
+     "output_interval": [
+      -0.1647,
+      -0.1237
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control3_for_negative_name_mover": {
+     "output_share_of_gap": -0.0015,
+     "output_change": 0.0156,
+     "output_interval": [
+      0.0092,
+      0.0227
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control4_for_negative_name_mover": {
+     "output_share_of_gap": 0.0018,
+     "output_change": -0.0186,
+     "output_interval": [
+      -0.0445,
+      0.0068
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control5_for_negative_name_mover": {
+     "output_share_of_gap": 0.0052,
+     "output_change": -0.0535,
+     "output_interval": [
+      -0.0788,
+      -0.0281
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 2
+    }
+   },
+   "block": {
+    "late_movers": {
+     "output_share_of_gap": 1.0,
+     "output_change": 10.3122,
+     "output_interval": [
+      10.0637,
+      10.6032
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "name_mover": {
+     "output_share_of_gap": 0.671,
+     "output_change": 6.9196,
+     "output_interval": [
+      6.666,
+      7.1823
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "backup_name_mover": {
+     "output_share_of_gap": 0.2081,
+     "output_change": 2.1462,
+     "output_interval": [
+      1.9947,
+      2.3105
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "negative_name_mover": {
+     "output_share_of_gap": -0.671,
+     "output_change": -6.9193,
+     "output_interval": [
+      -7.2009,
+      -6.6434
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": 0.1589,
+     "output_change": 1.6385,
+     "output_interval": [
+      1.5208,
+      1.7565
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": 0.1788,
+     "output_change": 1.8435,
+     "output_interval": [
+      1.7472,
+      1.9448
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.1563,
+     "output_change": 1.6123,
+     "output_interval": [
+      1.4872,
+      1.7438
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": 0.2204,
+     "output_change": 2.2732,
+     "output_interval": [
+      2.1554,
+      2.403
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": 0.1743,
+     "output_change": 1.797,
+     "output_interval": [
+      1.7092,
+      1.8879
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control1_for_name_mover": {
+     "output_share_of_gap": 0.0334,
+     "output_change": 0.3445,
+     "output_interval": [
+      0.3023,
+      0.3893
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control2_for_name_mover": {
+     "output_share_of_gap": 0.0016,
+     "output_change": 0.0168,
+     "output_interval": [
+      -0.0244,
+      0.0609
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control3_for_name_mover": {
+     "output_share_of_gap": 0.0701,
+     "output_change": 0.7232,
+     "output_interval": [
+      0.6127,
+      0.8375
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control4_for_name_mover": {
+     "output_share_of_gap": 0.1719,
+     "output_change": 1.7728,
+     "output_interval": [
+      1.6575,
+      1.8846
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control5_for_name_mover": {
+     "output_share_of_gap": 0.105,
+     "output_change": 1.083,
+     "output_interval": [
+      1.0223,
+      1.1464
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 3
+    },
+    "control1_for_backup_name_mover": {
+     "output_share_of_gap": 0.0319,
+     "output_change": 0.3285,
+     "output_interval": [
+      0.2823,
+      0.375
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control2_for_backup_name_mover": {
+     "output_share_of_gap": 0.1542,
+     "output_change": 1.59,
+     "output_interval": [
+      1.4575,
+      1.723
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control3_for_backup_name_mover": {
+     "output_share_of_gap": 0.0568,
+     "output_change": 0.5861,
+     "output_interval": [
+      0.5223,
+      0.6519
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control4_for_backup_name_mover": {
+     "output_share_of_gap": 0.0387,
+     "output_change": 0.3991,
+     "output_interval": [
+      0.3534,
+      0.4517
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control5_for_backup_name_mover": {
+     "output_share_of_gap": 0.0745,
+     "output_change": 0.7684,
+     "output_interval": [
+      0.701,
+      0.8392
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 8
+    },
+    "control1_for_negative_name_mover": {
+     "output_share_of_gap": 0.0388,
+     "output_change": 0.4002,
+     "output_interval": [
+      0.363,
+      0.4388
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control2_for_negative_name_mover": {
+     "output_share_of_gap": 0.036,
+     "output_change": 0.371,
+     "output_interval": [
+      0.3391,
+      0.405
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control3_for_negative_name_mover": {
+     "output_share_of_gap": 0.0021,
+     "output_change": 0.0218,
+     "output_interval": [
+      0.0098,
+      0.0346
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control4_for_negative_name_mover": {
+     "output_share_of_gap": 0.0166,
+     "output_change": 0.1707,
+     "output_interval": [
+      0.1326,
+      0.2093
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 2
+    },
+    "control5_for_negative_name_mover": {
+     "output_share_of_gap": 0.0254,
+     "output_change": 0.2622,
+     "output_interval": [
+      0.2238,
+      0.3019
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 2
+    }
+   },
+   "parameters_moved": 108
+  },
+  "lower_attention": {
+   "margin": 1.7712,
+   "change": -1.9338,
+   "share_of_gap": 0.12272355402366024,
+   "carry": {
+    "late_movers": {
+     "output_share_of_gap": 0.8013,
+     "output_change": -1.5496,
+     "output_interval": [
+      -1.6375,
+      -1.4653
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": -0.0023,
+     "output_change": 0.0044,
+     "output_interval": [
+      -0.0129,
+      0.0238
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": 0.0031,
+     "output_change": -0.0059,
+     "output_interval": [
+      -0.024,
+      0.012
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.0097,
+     "output_change": -0.0187,
+     "output_interval": [
+      -0.0398,
+      0.0038
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": 0.0068,
+     "output_change": -0.0132,
+     "output_interval": [
+      -0.0346,
+      0.0088
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": 0.0044,
+     "output_change": -0.0085,
+     "output_interval": [
+      -0.0291,
+      0.0111
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    }
+   },
+   "block": {
+    "late_movers": {
+     "output_share_of_gap": 0.9128,
+     "output_change": 1.7651,
+     "output_interval": [
+      1.6747,
+      1.8605
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": 0.0061,
+     "output_change": 0.0119,
+     "output_interval": [
+      -0.01,
+      0.0313
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": 0.0264,
+     "output_change": 0.0511,
+     "output_interval": [
+      0.0324,
+      0.0695
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.014,
+     "output_change": 0.027,
+     "output_interval": [
+      0.0014,
+      0.052
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": 0.0285,
+     "output_change": 0.0552,
+     "output_interval": [
+      0.0322,
+      0.0798
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": 0.0328,
+     "output_change": 0.0635,
+     "output_interval": [
+      0.0421,
+      0.0868
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    }
+   },
+   "parameters_moved": 36
+  },
+  "lower_mlp": {
+   "margin": 0.1111,
+   "change": -3.5939,
+   "share_of_gap": 0.22807745413467398,
+   "carry": {
+    "late_movers": {
+     "output_share_of_gap": 0.6857,
+     "output_change": -2.4644,
+     "output_interval": [
+      -2.5733,
+      -2.3667
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": -0.0069,
+     "output_change": 0.0248,
+     "output_interval": [
+      -0.0246,
+      0.0793
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": -0.0099,
+     "output_change": 0.0355,
+     "output_interval": [
+      0.0106,
+      0.0611
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.0017,
+     "output_change": -0.0061,
+     "output_interval": [
+      -0.066,
+      0.0549
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": -0.0249,
+     "output_change": 0.0895,
+     "output_interval": [
+      0.0388,
+      0.1382
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": -0.0058,
+     "output_change": 0.0209,
+     "output_interval": [
+      -0.0154,
+      0.0539
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0,
+     "heads": 13
+    }
+   },
+   "block": {
+    "late_movers": {
+     "output_share_of_gap": 0.9615,
+     "output_change": 3.4556,
+     "output_interval": [
+      3.3251,
+      3.5951
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": 0.054,
+     "output_change": 0.1942,
+     "output_interval": [
+      0.1373,
+      0.2502
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": 0.0668,
+     "output_change": 0.2402,
+     "output_interval": [
+      0.2091,
+      0.2744
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.069,
+     "output_change": 0.248,
+     "output_interval": [
+      0.1804,
+      0.3115
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": 0.067,
+     "output_change": 0.241,
+     "output_interval": [
+      0.1909,
+      0.2941
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": 0.0669,
+     "output_change": 0.2403,
+     "output_interval": [
+      0.2036,
+      0.2825
+     ],
+     "share_of_gap": 0.0,
+     "change": 0.0,
+     "heads": 13
+    }
+   },
+   "parameters_moved": 36
+  },
+  "upper": {
+   "margin": 3.2048,
+   "change": -0.5002,
+   "share_of_gap": 0.03174388340192101,
+   "carry": {
+    "late_movers": {
+     "output_share_of_gap": 1.2729,
+     "output_change": -0.6367,
+     "output_interval": [
+      -0.6886,
+      -0.5888
+     ],
+     "share_of_gap": 0.8,
+     "change": -0.4002,
+     "heads": 13
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": 0.1825,
+     "output_change": -0.0913,
+     "output_interval": [
+      -0.1047,
+      -0.078
+     ],
+     "share_of_gap": 0.1257,
+     "change": -0.0628,
+     "heads": 13
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.1297,
+     "output_change": -0.0649,
+     "output_interval": [
+      -0.0851,
+      -0.0426
+     ],
+     "share_of_gap": 0.0936,
+     "change": -0.0468,
+     "heads": 13
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": -0.135,
+     "output_change": 0.0675,
+     "output_interval": [
+      0.0545,
+      0.0802
+     ],
+     "share_of_gap": -0.0621,
+     "change": 0.031,
+     "heads": 13
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": 0.0376,
+     "output_change": -0.0188,
+     "output_interval": [
+      -0.0363,
+      -0.0017
+     ],
+     "share_of_gap": 0.0265,
+     "change": -0.0132,
+     "heads": 13
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": 0.0104,
+     "output_change": -0.0052,
+     "output_interval": [
+      -0.0194,
+      0.0086
+     ],
+     "share_of_gap": -0.0078,
+     "change": 0.0039,
+     "heads": 13
+    }
+   },
+   "block": {
+    "late_movers": {
+     "output_share_of_gap": 1.4526,
+     "output_change": 0.7266,
+     "output_interval": [
+      0.6734,
+      0.7845
+     ],
+     "share_of_gap": 1.1027,
+     "change": 0.5515,
+     "heads": 13
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": 0.235,
+     "output_change": 0.1175,
+     "output_interval": [
+      0.1027,
+      0.133
+     ],
+     "share_of_gap": 0.2484,
+     "change": 0.1242,
+     "heads": 13
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.2018,
+     "output_change": 0.1009,
+     "output_interval": [
+      0.0756,
+      0.1248
+     ],
+     "share_of_gap": 0.1982,
+     "change": 0.0991,
+     "heads": 13
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": 0.127,
+     "output_change": 0.0635,
+     "output_interval": [
+      0.044,
+      0.0849
+     ],
+     "share_of_gap": 0.1702,
+     "change": 0.0851,
+     "heads": 13
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": 0.073,
+     "output_change": 0.0365,
+     "output_interval": [
+      0.0205,
+      0.0534
+     ],
+     "share_of_gap": 0.104,
+     "change": 0.052,
+     "heads": 13
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": -0.0848,
+     "output_change": -0.0424,
+     "output_interval": [
+      -0.0572,
+      -0.0267
+     ],
+     "share_of_gap": 0.0295,
+     "change": 0.0148,
+     "heads": 13
+    }
+   },
+   "parameters_moved": 36
+  },
+  "corrupted": {
+   "margin": -12.0524,
+   "change": -15.7574,
+   "share_of_gap": 1.000002135780548,
+   "carry": {
+    "late_movers": {
+     "output_share_of_gap": 0.5716,
+     "output_change": -9.0069,
+     "output_interval": [
+      -9.2188,
+      -8.8078
+     ],
+     "share_of_gap": 0.0254,
+     "change": -0.4002,
+     "heads": 13
+    },
+    "backup_name_mover": {
+     "output_share_of_gap": 0.1473,
+     "output_change": -2.3205,
+     "output_interval": [
+      -2.4346,
+      -2.207
+     ],
+     "share_of_gap": 0.0196,
+     "change": -0.3092,
+     "heads": 8
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": 0.0237,
+     "output_change": -0.3735,
+     "output_interval": [
+      -0.4561,
+      -0.2848
+     ],
+     "share_of_gap": 0.004,
+     "change": -0.0628,
+     "heads": 13
+    },
+    "name_mover": {
+     "output_share_of_gap": 0.1492,
+     "output_change": -2.3507,
+     "output_interval": [
+      -2.4816,
+      -2.2278
+     ],
+     "share_of_gap": 0.0037,
+     "change": -0.0587,
+     "heads": 3
+    },
+    "control4_for_backup_name_mover": {
+     "output_share_of_gap": 0.0159,
+     "output_change": -0.2501,
+     "output_interval": [
+      -0.2924,
+      -0.2073
+     ],
+     "share_of_gap": 0.003,
+     "change": -0.0476,
+     "heads": 8
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.011,
+     "output_change": -0.174,
+     "output_interval": [
+      -0.2848,
+      -0.0622
+     ],
+     "share_of_gap": 0.003,
+     "change": -0.0468,
+     "heads": 13
+    },
+    "control3_for_name_mover": {
+     "output_share_of_gap": 0.0003,
+     "output_change": -0.0042,
+     "output_interval": [
+      -0.0821,
+      0.0754
+     ],
+     "share_of_gap": 0.0021,
+     "change": -0.0335,
+     "heads": 3
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": 0.0006,
+     "output_change": -0.0102,
+     "output_interval": [
+      -0.0523,
+      0.0354
+     ],
+     "share_of_gap": -0.002,
+     "change": 0.031,
+     "heads": 13
+    },
+    "control5_for_name_mover": {
+     "output_share_of_gap": -0.0039,
+     "output_change": 0.0616,
+     "output_interval": [
+      0.0359,
+      0.0875
+     ],
+     "share_of_gap": -0.0012,
+     "change": 0.0186,
+     "heads": 3
+    },
+    "control3_for_backup_name_mover": {
+     "output_share_of_gap": 0.0071,
+     "output_change": -0.1113,
+     "output_interval": [
+      -0.1499,
+      -0.0761
+     ],
+     "share_of_gap": 0.0011,
+     "change": -0.0171,
+     "heads": 8
+    },
+    "control2_for_backup_name_mover": {
+     "output_share_of_gap": 0.014,
+     "output_change": -0.2207,
+     "output_interval": [
+      -0.3165,
+      -0.1242
+     ],
+     "share_of_gap": 0.0009,
+     "change": -0.0142,
+     "heads": 8
+    },
+    "control1_for_negative_name_mover": {
+     "output_share_of_gap": 0.0151,
+     "output_change": -0.2385,
+     "output_interval": [
+      -0.2609,
+      -0.2153
+     ],
+     "share_of_gap": -0.0009,
+     "change": 0.0139,
+     "heads": 2
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": -0.0003,
+     "output_change": 0.005,
+     "output_interval": [
+      -0.0872,
+      0.0982
+     ],
+     "share_of_gap": 0.0008,
+     "change": -0.0132,
+     "heads": 13
+    },
+    "control5_for_backup_name_mover": {
+     "output_share_of_gap": 0.0093,
+     "output_change": -0.146,
+     "output_interval": [
+      -0.1929,
+      -0.0987
+     ],
+     "share_of_gap": 0.0008,
+     "change": -0.0132,
+     "heads": 8
+    },
+    "control1_for_backup_name_mover": {
+     "output_share_of_gap": 0.0017,
+     "output_change": -0.0265,
+     "output_interval": [
+      -0.0581,
+      0.0059
+     ],
+     "share_of_gap": 0.0007,
+     "change": -0.0106,
+     "heads": 8
+    },
+    "control2_for_negative_name_mover": {
+     "output_share_of_gap": 0.0109,
+     "output_change": -0.1724,
+     "output_interval": [
+      -0.1948,
+      -0.148
+     ],
+     "share_of_gap": -0.0005,
+     "change": 0.0079,
+     "heads": 2
+    },
+    "negative_name_mover": {
+     "output_share_of_gap": -0.2795,
+     "output_change": 4.4044,
+     "output_interval": [
+      4.2209,
+      4.5946
+     ],
+     "share_of_gap": 0.0005,
+     "change": -0.0071,
+     "heads": 2
+    },
+    "control4_for_name_mover": {
+     "output_share_of_gap": -0.0065,
+     "output_change": 0.1025,
+     "output_interval": [
+      0.0276,
+      0.1773
+     ],
+     "share_of_gap": -0.0004,
+     "change": 0.007,
+     "heads": 3
+    },
+    "control2_for_name_mover": {
+     "output_share_of_gap": -0.0017,
+     "output_change": 0.0266,
+     "output_interval": [
+      0.0046,
+      0.0487
+     ],
+     "share_of_gap": 0.0004,
+     "change": -0.0056,
+     "heads": 3
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": 0.0108,
+     "output_change": -0.1698,
+     "output_interval": [
+      -0.2383,
+      -0.1004
+     ],
+     "share_of_gap": -0.0002,
+     "change": 0.0039,
+     "heads": 13
+    },
+    "control1_for_name_mover": {
+     "output_share_of_gap": -0.0036,
+     "output_change": 0.0566,
+     "output_interval": [
+      0.0358,
+      0.078
+     ],
+     "share_of_gap": -0.0002,
+     "change": 0.0036,
+     "heads": 3
+    },
+    "control3_for_negative_name_mover": {
+     "output_share_of_gap": -0.0008,
+     "output_change": 0.0127,
+     "output_interval": [
+      0.0054,
+      0.0209
+     ],
+     "share_of_gap": 0.0002,
+     "change": -0.0033,
+     "heads": 2
+    },
+    "control4_for_negative_name_mover": {
+     "output_share_of_gap": -0.0016,
+     "output_change": 0.0252,
+     "output_interval": [
+      -0.0048,
+      0.0533
+     ],
+     "share_of_gap": 0.0002,
+     "change": -0.003,
+     "heads": 2
+    },
+    "control5_for_negative_name_mover": {
+     "output_share_of_gap": 0.0014,
+     "output_change": -0.0215,
+     "output_interval": [
+      -0.0502,
+      0.0069
+     ],
+     "share_of_gap": -0.0,
+     "change": 0.0004,
+     "heads": 2
+    }
+   },
+   "block": {
+    "late_movers": {
+     "output_share_of_gap": 0.9559,
+     "output_change": 15.0619,
+     "output_interval": [
+      14.7456,
+      15.4169
+     ],
+     "share_of_gap": 0.1432,
+     "change": 2.2564,
+     "heads": 13
+    },
+    "backup_name_mover": {
+     "output_share_of_gap": 0.2755,
+     "output_change": 4.3415,
+     "output_interval": [
+      4.1416,
+      4.5541
+     ],
+     "share_of_gap": 0.0678,
+     "change": 1.0682,
+     "heads": 8
+    },
+    "control5_for_late_movers": {
+     "output_share_of_gap": 0.2081,
+     "output_change": 3.2794,
+     "output_interval": [
+      3.172,
+      3.3927
+     ],
+     "share_of_gap": 0.0539,
+     "change": 0.8489,
+     "heads": 13
+    },
+    "control4_for_late_movers": {
+     "output_share_of_gap": 0.2459,
+     "output_change": 3.8747,
+     "output_interval": [
+      3.7128,
+      4.0428
+     ],
+     "share_of_gap": 0.0447,
+     "change": 0.7047,
+     "heads": 13
+    },
+    "negative_name_mover": {
+     "output_share_of_gap": -0.3526,
+     "output_change": -5.556,
+     "output_interval": [
+      -5.8125,
+      -5.3052
+     ],
+     "share_of_gap": 0.0367,
+     "change": 0.5778,
+     "heads": 2
+    },
+    "control2_for_late_movers": {
+     "output_share_of_gap": 0.1945,
+     "output_change": 3.0646,
+     "output_interval": [
+      2.938,
+      3.1875
+     ],
+     "share_of_gap": 0.0354,
+     "change": 0.5571,
+     "heads": 13
+    },
+    "name_mover": {
+     "output_share_of_gap": 0.6107,
+     "output_change": 9.6228,
+     "output_interval": [
+      9.3179,
+      9.951
+     ],
+     "share_of_gap": 0.0349,
+     "change": 0.5503,
+     "heads": 3
+    },
+    "control1_for_late_movers": {
+     "output_share_of_gap": 0.184,
+     "output_change": 2.8989,
+     "output_interval": [
+      2.766,
+      3.0377
+     ],
+     "share_of_gap": 0.0312,
+     "change": 0.4915,
+     "heads": 13
+    },
+    "control4_for_name_mover": {
+     "output_share_of_gap": 0.1661,
+     "output_change": 2.6172,
+     "output_interval": [
+      2.5044,
+      2.7295
+     ],
+     "share_of_gap": 0.0297,
+     "change": 0.4686,
+     "heads": 3
+    },
+    "control3_for_late_movers": {
+     "output_share_of_gap": 0.1575,
+     "output_change": 2.4824,
+     "output_interval": [
+      2.3286,
+      2.6401
+     ],
+     "share_of_gap": 0.0225,
+     "change": 0.3552,
+     "heads": 13
+    },
+    "control2_for_backup_name_mover": {
+     "output_share_of_gap": 0.1668,
+     "output_change": 2.6278,
+     "output_interval": [
+      2.4833,
+      2.7761
+     ],
+     "share_of_gap": 0.0212,
+     "change": 0.3346,
+     "heads": 8
+    },
+    "control5_for_name_mover": {
+     "output_share_of_gap": 0.0923,
+     "output_change": 1.4551,
+     "output_interval": [
+      1.3893,
+      1.5276
+     ],
+     "share_of_gap": 0.0211,
+     "change": 0.332,
+     "heads": 3
+    },
+    "control4_for_backup_name_mover": {
+     "output_share_of_gap": 0.0531,
+     "output_change": 0.8375,
+     "output_interval": [
+      0.7725,
+      0.9084
+     ],
+     "share_of_gap": 0.018,
+     "change": 0.2844,
+     "heads": 8
+    },
+    "control1_for_backup_name_mover": {
+     "output_share_of_gap": 0.0434,
+     "output_change": 0.6846,
+     "output_interval": [
+      0.6333,
+      0.7365
+     ],
+     "share_of_gap": 0.0111,
+     "change": 0.1747,
+     "heads": 8
+    },
+    "control3_for_backup_name_mover": {
+     "output_share_of_gap": 0.0535,
+     "output_change": 0.8428,
+     "output_interval": [
+      0.7586,
+      0.9317
+     ],
+     "share_of_gap": 0.0092,
+     "change": 0.1444,
+     "heads": 8
+    },
+    "control1_for_negative_name_mover": {
+     "output_share_of_gap": 0.0624,
+     "output_change": 0.9831,
+     "output_interval": [
+      0.9327,
+      1.0371
+     ],
+     "share_of_gap": 0.009,
+     "change": 0.1418,
+     "heads": 2
+    },
+    "control1_for_name_mover": {
+     "output_share_of_gap": 0.041,
+     "output_change": 0.6456,
+     "output_interval": [
+      0.5982,
+      0.6959
+     ],
+     "share_of_gap": 0.006,
+     "change": 0.0938,
+     "heads": 3
+    },
+    "control3_for_name_mover": {
+     "output_share_of_gap": 0.0489,
+     "output_change": 0.77,
+     "output_interval": [
+      0.6654,
+      0.8774
+     ],
+     "share_of_gap": 0.004,
+     "change": 0.0629,
+     "heads": 3
+    },
+    "control5_for_backup_name_mover": {
+     "output_share_of_gap": 0.0803,
+     "output_change": 1.2653,
+     "output_interval": [
+      1.1912,
+      1.3478
+     ],
+     "share_of_gap": 0.0035,
+     "change": 0.0558,
+     "heads": 8
+    },
+    "control2_for_negative_name_mover": {
+     "output_share_of_gap": 0.0518,
+     "output_change": 0.8161,
+     "output_interval": [
+      0.7736,
+      0.8597
+     ],
+     "share_of_gap": 0.0022,
+     "change": 0.034,
+     "heads": 2
+    },
+    "control2_for_name_mover": {
+     "output_share_of_gap": -0.0027,
+     "output_change": -0.042,
+     "output_interval": [
+      -0.0829,
+      -0.0014
+     ],
+     "share_of_gap": -0.0016,
+     "change": -0.0258,
+     "heads": 3
+    },
+    "control5_for_negative_name_mover": {
+     "output_share_of_gap": 0.0218,
+     "output_change": 0.3434,
+     "output_interval": [
+      0.2954,
+      0.3945
+     ],
+     "share_of_gap": 0.0011,
+     "change": 0.0168,
+     "heads": 2
+    },
+    "control3_for_negative_name_mover": {
+     "output_share_of_gap": -0.0038,
+     "output_change": -0.0597,
+     "output_interval": [
+      -0.08,
+      -0.0391
+     ],
+     "share_of_gap": -0.0006,
+     "change": -0.009,
+     "heads": 2
+    },
+    "control4_for_negative_name_mover": {
+     "output_share_of_gap": 0.0146,
+     "output_change": 0.2301,
+     "output_interval": [
+      0.1823,
+      0.282
+     ],
+     "share_of_gap": -0.0004,
+     "change": -0.0066,
+     "heads": 2
+    }
+   }
+  }
+ },
+ "seconds": 178.2
+}

@@ -70,6 +70,10 @@ something are earlier, in the S-inhibition and induction heads, which is where t
 Moving. By weight the single heads that move most are L7H9, L8H10, L9H7, L5H5 and L8H6, each under 2% (under 6% for
 Name Moving).
 
+The inference in the last paragraph was tested afterwards: GPT-2 with the corrupted model's weights in blocks 0 to 8
+only gives two thirds to all of the corruption, and it does so through those heads' outputs
+([mediation results](../ioi_mediation/RESULTS.md)).
+
 ## Name Moving
 
 The corrupted models' logit difference is 0.10 to 0.12 (112 to 116 of 300 prompts negative), so the gap is 3.6, a
