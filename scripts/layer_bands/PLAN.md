@@ -1,9 +1,9 @@
 # Where does cross-model output patching point when we know where training went?
 
-Written 2026-11-26, before any run. Revised the same day, still before any run, after the owner asked for the
-fine-tunes to learn arithmetic, as Goat and FLoat did, and for circuitreel's snapshots to find how much training the
-effect needs. The first version (f99ff88) trained on the entity task itself; that is now the second arm. Nothing here
-has been run.
+Written 2026-11-26, before any run, and revised twice the same day, still before any run. Revision 1 (c8d4e8f): the
+owner asked for the fine-tunes to learn arithmetic, as Goat did, and for circuitreel's snapshots to find how much
+training the effect needs. Revision 2 (this one): windflower reviewed c8d4e8f at the owner's request and found it not
+ready; its findings and what was done about each are listed at the end. Nothing here has been run.
 
 ## Why
 
@@ -13,8 +13,9 @@ training "really" put the change had to be inferred by weight patching. This exp
 fine-tune is allowed to change only a known band of layers, so every head outside the band has the base model's
 weights exactly, and anything an output patch attributes to those heads is attributed to weights that did not move.
 
-The owner will not send the note to Prakash et al. until the Llama-7B result is shown to generalise. This is the
-test meant to show it, or to show that it does not.
+The owner will not send the note to Prakash et al. until the Llama-7B result is shown to generalise. This test is
+one part of that. It is the same model, task and head lists as that result, so what it can add is the mechanism
+with the truth known. Evidence from other models is separate: the GPT-2 and 270M checks named above.
 
 ## Prior work
 
@@ -33,6 +34,10 @@ this design. The nearest work:
   is located.
 * **Hase et al. (NeurIPS 2023)** show causal tracing does not predict the best layer to edit, on real facts with no
   known location. **InterpBench (NeurIPS 2024)** gives known circuits for circuit discovery within one model.
+* **Jain et al., "Mechanistically analyzing the effects of fine-tuning on procedurally defined tasks" (ICLR 2024).**
+  Fine-tunes models whose capabilities are known because they were compiled or trained on a grammar, and finds
+  fine-tuning often wraps a capability without changing it. From its abstract only: pruning and probing, and I did
+  not find patching between models in it. Not read in full.
 * **Prakash et al. (ICLR 2024)** introduced the patch tested here. **Liu and Low, Goat (2023)** is the recipe.
 
 ## The setting
@@ -41,136 +46,206 @@ Llama-7B (`huggyllama/llama-7b`) and the entity-tracking task, data file and met
 (`Nix07/finetuning` at 6d6c098): 500 tasks, the top token at the last position against the label. Llama-7B scores
 0.656; Goat-7B, a LoRA trained on arithmetic and nothing else, scores 0.822.
 
-**Training, arm 1 (arithmetic).** Goat's published recipe (`liutiedong/goat` README) on its published data
-(`tiedong/goat`, 1,746,300 examples, Apache-2.0): LoRA rank 64, alpha 64, dropout 0.05, on the query, key, value and
-output projections, batch 128, rate 1e-4, cutoff 512, loss on the answer only, their prompt template. The one
-change is `layers_to_transform`: the band. The model never sees an entity-tracking prompt in training.
+**Training, arm 1 (arithmetic).** Goat's published recipe (`liutiedong/goat`, fetched, not copied) on its published
+data (`tiedong/goat`, 1,746,300 examples, Apache-2.0): LoRA rank 64, alpha 64, dropout 0.05, on the query, key,
+value and output projections, batch 128, rate 1e-4 after 100 warm-up steps, cutoff 512, loss on the answer only,
+their prompt template, pad id 0. The model never sees an entity-tracking prompt in training. Differences from
+Goat's script, all fixed here for every run:
 
-**Bands,** chosen from the published Llama-7B circuit, whose Value Fetcher heads are in layers 14 to 29:
+| | Goat's script | Here | Why |
+|---|---|---|---|
+| Layers | all | `layers_to_transform`: the band | the experiment |
+| Base precision | 8-bit, fp16 training | float32 base, bf16 autocast, no quantisation | the probe rebuilds the trainer's base exactly; `../cmap_check` measured 0.656 in float32 |
+| Rate schedule | linear decay to the end of the run | constant after warm-up | runs of different lengths must be comparable by examples seen |
+| Data order | shuffled with no seed | one fixed seed and order for the pilot and every band | the same |
+| Length | one epoch | see below | cost |
 
-| Band | Layers | Relation to the Value Fetcher heads |
-|---|---|---|
-| A | 0 to 7 | all below |
-| B | 8 to 13 | all below |
-| C | 14 to 23 | contains 35 of the 40 |
-| D | 24 to 31 | contains 5; the other 35 are below |
-| All | 0 to 31 | the pilot, and the reference |
+Every measure is taken on the adapter merged into the float32 base, as `../cmap_check` did.
+
+**Bands.** The published Llama-7B Value Fetcher heads are in layers 14 to 29.
+
+| Band | Layers | Relation to the Value Fetcher heads | Role |
+|---|---|---|---|
+| L | 0 to 13 | all below | primary: "below every Value Fetcher head" is the claim |
+| C | 14 to 23 | contains 35 of the 40 | the comparison that can contradict the claim |
+| A | 0 to 7 | all below | secondary |
+| B | 8 to 13 | all below | secondary |
+| All | 0 to 31 | | the pilot |
+
+Layers 24 to 31 alone are not run: Goat's own weights there do little, and it would show nothing the others do not.
+
+**Head lists.** The tests use the published groups of the base model, as the paper's notebook loads them: 40 Value
+Fetcher and 5 Position Transmitter heads at the last token. On the pilot the Goat lists used in `../cmap_check` (56
+and 15) are run as well, so its rows can be set beside Goat's 0.766 and 0.816.
+
+**"At least half", everywhere below:** holds at 0.60 or more of the gain, fails at 0.40 or less, and is undecided
+between. `../cmap_check` already met 48% against a 50% bar; a bar the intervals cannot resolve decides nothing.
+
+## Step 0: before renting anything
+
+The whole path on a tiny random Llama: a banded LoRA through the training script, `watch`, `probe` and the measures.
+This is the first plain-PEFT banded run through circuitreel. Free disk on the rented machine is checked before
+training starts; the pilot's snapshots need about 11 GB.
 
 ## Step 1: the pilot, with circuitreel watching
 
-Goat was trained for one epoch, about eight H100-hours by my estimate. Its gain on entity tracking is a side effect
-of learning arithmetic, and nobody has reported how early it appears. circuitreel's snapshots are meant for exactly
-this question, so the pilot is one watched run:
+Goat's gain on entity tracking is a side effect of learning arithmetic, and nobody has reported how early it
+appears. circuitreel's snapshots are meant for this question.
 
-* All layers, Goat's recipe, 200,000 examples (1,563 steps).
-* `circuitreel.watch(trainer, run, probes=entity.jsonl, every=40)`: a snapshot of the LoRA weights every 40 steps
-  (5,120 examples), about 40 in all, each about 270 MB. Training is otherwise untouched.
-* The probe file is the 500 entity-tracking tasks, each with its label as a one-token target.
-* After training, `circuitreel probe run` replays every snapshot in a second copy of the model and gives
-  entity-tracking accuracy at each: the curve of the side effect against examples of arithmetic seen.
-
-This is also the first run of the snapshot path on Llama-7B with plain PEFT at rank 64; it was measured before on
-Qwen3 at 0.6B and 8B with Unsloth.
+* All layers, 400,000 examples (3,125 steps), in one run. There is no extension: a resumed run would need a new
+  directory and would label the resumed weights "step 0".
+* `circuitreel.watch(trainer, run, probes=entity.jsonl, every=80)`: a snapshot every 80 steps (10,240 examples),
+  about 40 in all, each about 270 MB.
+* The probe file is built from the same tensors `../cmap_check/crun.py` evaluates: one row per task with its token
+  `ids` and `target_id`, so the tokenizer cannot differ.
+* A held-out slice of 2,000 arithmetic examples is evaluated by the trainer every 80 steps and lands in
+  `trainer_log.jsonl`. It is the measure of arithmetic learned, for the pilot and for every band.
+* `circuitreel probe run --no-capabilities --no-stopping` replays every snapshot and gives entity-tracking accuracy
+  at each. The first 40 steps are timed and the cost estimates recomputed before the run goes on.
 
 **Checks on circuitreel itself, before the curve is read.**
 
 | | Holds when |
 |---|---|
-| Z1 | the probe's accuracy at step 0 is 0.656 (328 of 500), the figure `../cmap_check` measured with the paper's own metric |
-| Z2 | the probe's accuracy at the last snapshot equals that of the trainer's own final model, evaluated directly with the paper's metric, on all 500 tasks |
-| Z3 | training with `watch` attached loses under 2% of wall-clock time to snapshots (from the run's own timing record) |
+| Z1 | the probe's step-0 predictions equal `crun.py`'s for Llama-7B on all 500 tasks (328 correct) |
+| Z2 | the probe's last-snapshot predictions equal those of the trainer's final adapter, merged into the float32 base and evaluated by `crun.py`'s metric, on all 500 tasks |
 
-If Z1 or Z2 fails, the curve is not used and the failure is the result.
+If either fails, the curve is not used and the failure is the result. Reported, not tested: training steps per
+second with `watch` attached, against the stretch before the first snapshot.
 
-**What the curve decides.** N* is the number of examples at the first snapshot whose accuracy is at least 0.806
-(Llama's 0.656 plus 0.15) and stays there for the next two snapshots.
+**The gate for arm 1.** A run "has the side effect" if its accuracy is at least 0.756 (Llama's 0.656 plus 0.10, 50
+tasks) at its last snapshot and at the two before it. The bar is what the tests need, a gain that 500 paired tasks
+can tell from zero, and not a share of Goat's.
 
-* N* exists: the band runs train for 1.5 x N* examples, since a band may learn more slowly than all layers.
-* It does not exist by 200,000 examples: one extension of the same run to 600,000. If it still does not, arm 1
-  stops, and that Goat's side effect needs most of an epoch is reported.
+**Does the pilot look like Goat?** On the pilot's final model, before any band is trained:
 
-**What I expect:** I cannot call N*. Goat's README says 100,000 examples give near-perfect arithmetic on simple
-tasks, which says nothing about entity tracking.
+| | Holds when |
+|---|---|
+| G1 | it has the side effect |
+| G2 | the Value Fetcher and Position Transmitter output patch recovers at least half of its gain |
+| G3 | every control group's patch recovers less than half of what the Value Fetcher patch recovers |
+| G4 | those heads' weights recover at most a quarter of the gain, and attention weights in layers 0 to 13 recover more than those in layers 14 to 31 |
+
+If G1 fails, arm 1 stops: Goat's side effect needs more than a quarter of an epoch. If G2 to G4 fail, a short run of
+Goat's recipe is not Goat's case, the bands would not be testing it, and arm 1 stops with that as its result.
+
+**What I expect:** I cannot call G1. If it holds, G2 to G4 hold.
+
+N* is the first snapshot of the pilot from which the gate's accuracy holds to the end of the run.
 
 ## Step 2: the bands (arm 1)
 
-One fine-tune per band A to D at 1.5 x N* examples, each watched the same way, so each has its own curve. A second
-seed for bands A and B if the first passes the gate.
+One fine-tune per band, each watched the same way and each with its own curve and arithmetic loss. Every band gets
+the same fixed budget: 3 x N* examples, at most 400,000. Order: L, then C, then A and B if the limit allows. No
+band is retuned (rate, rank, steps) after a gate failure. A second seed for L and for C if the first has the side
+effect; a seed that fails the gate is reported and not replaced.
 
-**The gate.** A band counts if some snapshot reaches accuracy 0.806 and holds it for the next two. The measures
-below are taken at the earliest such snapshot. A band that never reaches it is reported as not transferring, with
-its curve, and left out of the tests. That outcome is informative: it says a change confined to those layers cannot
-produce Goat's side effect.
+A band that fails the gate is reported with both curves. If its arithmetic loss reached the pilot's at N*, it
+learned arithmetic without the side effect, which is the informative case. If not, it did not learn arithmetic in
+the budget, and says little.
 
 **Machinery checks, each fine-tune, before anything is read.** The merged model's weights are identical to Llama's
-in every layer outside the band (exact). Transplanting the band's attention weights into Llama reproduces the
-fine-tune's prediction on all 500 tasks. The cached output patch equals the model-to-model patch on all 500 (the
-check added after the void run in `../cmap_check`).
+in every layer outside the band (exact). Every layer below the band recovers exactly nothing by output patch.
+Transplanting the band's attention weights into Llama reproduces the fine-tune's prediction on all 500 tasks. The
+cached output patch equals the model-to-model patch on all 500.
 
-**Measures,** Llama as host:
+**Measures,** at the last snapshot, Llama as host:
 
-* the paper's output patch at its positions for the published Llama-7B head groups: Value Fetcher, Value Fetcher
-  plus Position Transmitter, Position Detector, Structure Reader, full circuit;
+* the paper's output patch for the Value Fetcher group, Value Fetcher plus Position Transmitter, Position Detector,
+  Structure Reader and the full circuit;
 * five control groups shaped like the Value Fetcher group (same number of heads per layer, none in the circuit);
-* a layer profile: every head of one layer patched by output, at the last token and again at all positions, for
-  each of the 32 layers.
+* a layer profile: every head of one layer patched by output, at the last token and again at all positions.
 
 ## Tests
 
-"Gain" is the fine-tune's accuracy less Llama's. Each test is counted over the fine-tunes of the bands it names that
-pass the gate.
+"Gain" is the fine-tune's accuracy less Llama's; "recovered" is the share of that gain. B1 patches Value Fetcher
+plus Position Transmitter and B2 compares controls with the Value Fetcher group alone, as in `../cmap_check`; that
+is intended.
 
 | | Bands | Holds when |
 |---|---|---|
-| B1 | A, B | patching the Value Fetcher and Position Transmitter heads' outputs recovers at least half of the gain, in every such fine-tune, though every Value Fetcher head has Llama's weights exactly |
-| B2 | A, B | every control group's patch recovers less than half of what the Value Fetcher patch recovers |
-| B3 | A, B | in the last-token layer profile, more than half of the summed positive recovery is in layers above the band |
-| B4 | D | every layer below the band recovers exactly nothing by output patch (the outputs there are identical), and the Value Fetcher patch recovers less than a quarter of the gain |
+| B1 | L | the Value Fetcher and Position Transmitter output patch recovers at least half of the gain, though every one of those heads has Llama's weights exactly |
+| B2 | L | every control group's patch recovers less than half of what the Value Fetcher patch recovers |
+| B3 | L against C | the share that patch recovers in band C differs from the share it recovers in band L by less than 0.20 |
 
-**What I expect:** at least one of bands A and B passes the gate, because Goat's own attention weights in layers 0
-to 13, moved into Llama, give 0.800 (`../cmap_check`, amendment 2). I am less sure of that than of the tests: an
-optimiser confined to a band need not find what an unconfined one put there. Given the gate, B1, B2 and B3 hold.
-B4 holds if band D passes the gate, which I doubt: Goat's attention weights in layers 14 to 31 alone give 0.706.
+B1 and B2 holding cannot by themselves show the patch is blind to location: with only layers 0 to 13 trained, any
+recovery by a head above them is recovery by unmoved weights, by construction. B3 is the test that can contradict
+the claim. If the patch reads much the same whether the trained band contains those heads or lies wholly below
+them, it carries no information about which. If it reads much higher for band C, it carries some.
 
-Band C is reported and not predicted: the heads the patch names and the weights that changed overlap there, so it
-shows what agreement looks like.
+**What I expect:** given the gate, B1 and B2 hold for L, because Goat's own attention weights in layers 0 to 13 give
+0.800. I am less sure L passes the gate than that: an optimiser confined to a band need not find what an unconfined
+one put there. Band C I doubt passes the gate in arm 1, since Goat's attention weights in layers 14 to 31 give only
+0.706. If it does not, B3 cannot be scored in arm 1 and falls to arm 2. Where it can be scored I expect it to hold.
+
+Bands A and B, and the layer profile (mean recovery per layer above the band against per layer inside it), are
+reported and not tested.
+
+## Arm 2: training on the task itself (required, not optional)
+
+LoRA rank 16 on bands L, C, A and B, 300 steps at a constant rate of 1e-4 on entity-tracking lines 7,000 onward (no
+context shared with the 500 evaluation tasks), loss on the answer token, two seeds, float32 base. Every band should
+learn the task directly, so this is where B3 is most likely to be scorable. Its gate is the same 0.10 held over
+the last three snapshots; its checks, measures and tests are the same. It asks what the patch says when the trained
+layers learn the task itself, which is not how Goat came to improve at it, and its results are reported under that
+description.
 
 ## What each outcome means
 
-* B1 to B3 hold: with the truth known, the published procedure attributes a change made in layers 0 to 13 to heads
-  in layers 14 and above, on a fine-tune made the way Goat was. That is the general statement the earlier checks
-  could only suggest, and it is the bar the owner set for the note.
-* No band below the Value Fetcher heads passes the gate: the side effect cannot be produced from those layers
-  alone by training, although Goat's weights there are enough once all layers were trained together. The Llama-7B
-  result then stands as measured and does not generalise this way.
+* B1, B2 and B3 hold: with the truth known, the published procedure attributes a change made below layer 14 to
+  heads above it, and reads the same when the change is in those heads' own layers. On this model and task, the
+  patch says through which heads a change arrives and nothing about where it was made.
+* B3 fails, the patch reading much higher for band C: the patch is partly sensitive to location, and the Llama-7B
+  result needs stating more narrowly than `../cmap_check` does.
+* Band L fails the gate having learned arithmetic: the side effect cannot be produced from those layers alone by
+  training, although Goat's weights there are enough once all layers were trained together. The Llama-7B result
+  stands as measured and does not generalise this way.
 * B1 fails with the gate passed: a change confined to the lower layers reaches the answer by another route.
 * B2 fails: any group of upper heads carries the gain, as in the 270M pilot. The patch is then not specific.
 
-## Weights through time (exploratory, bands A and B)
+## Weights through time (exploratory, band L)
 
-At about six snapshots of each run: accuracy, how much the Value Fetcher and Position Transmitter output patch
-recovers, and the output shift of `../cmap_check` amendment 2. The question is whether the upper heads' outputs begin
-to carry the gain at the same snapshots at which the band's weights begin to produce it. Two earlier attempts at a
-through-time measure were empty (`../through_time`, `../safety_neurons`), on a task learned in three steps and on a
-change that was redundant across layers. One seed; it can describe and cannot establish.
-
-## Arm 2: training on the task itself
-
-The first version of this plan, kept as a cheaper second arm and run only after arm 1: LoRA rank 16 on the same
-bands, 300 steps on entity-tracking lines 7,000 onward (no context shared with the 500 evaluation tasks), loss on
-the answer token, two seeds, the same gate, checks, measures and tests. It asks what the patch says when the lower
-layers learn the task directly, which is not how Goat came to improve at it.
+At about six snapshots: accuracy, how much the Value Fetcher and Position Transmitter output patch recovers, and
+the output shift of `../cmap_check` amendment 2. The question is whether the upper heads' outputs begin to carry the
+gain at the snapshots at which the band's weights begin to produce it. Two earlier attempts at a through-time
+measure were empty (`../through_time`, `../safety_neurons`). One seed; it can describe and cannot establish.
 
 ## Limits known in advance
 
-One model, one task, 500 evaluation tasks; one task is 0.002 and intervals on a change are about ±0.04. One seed per
-band in arm 1 unless the gate passes. LoRA on attention only, as Goat's was; FLoat's full fine-tune is not
-reproduced. The fine-tunes stop long before Goat's full epoch, so they are Goat's recipe and not Goat. The head
-groups are the published circuit of the base model, not a circuit found in these fine-tunes. N* is chosen on the
-all-layers run and applied to bands that may behave differently, which the 1.5 factor only partly allows for.
+One model, one task, 500 evaluation tasks; one task is 0.002 and intervals on a change are about ±0.04. LoRA on
+attention only, as Goat's was; FLoat's full fine-tune is not reproduced. The fine-tunes see at most a quarter of
+Goat's epoch, at float32 with a constant rate, so they are Goat's recipe with stated changes and not Goat; G1 to G4
+are the only check that they behave like it. The head groups are the published circuit of the base model, not a
+circuit found in these fine-tunes. N* comes from the all-layers run and sets the budget for bands that may learn
+at a different speed.
 
 ## Cost
 
-My estimates, none measured: the pilot about one hour on an H100 ($4), or three if extended ($11). Each band run at
-N* = 100,000 about 45 minutes of training and 15 of measures, so about $14 for four. Arm 2 about $7. Limit for
-everything in this plan: $50.
+None of this is measured; the first 40 steps of the pilot replace these estimates. At about 30 minutes per 100,000
+examples on an H100 ($3.49 an hour): the pilot, with loading, probing 40 snapshots and the G rows, about 2.5 hours
+($9). Each band at N* = 100,000, so 300,000 examples, about 2 hours with its measures ($7); four bands $28, or $14
+for L and C alone. Arm 2 about $7. That is $30 to $44 against a limit of $50 for everything in this plan, which
+leaves room for one void run; `../cmap_check` had one. If the limit would be passed, bands A and B are dropped first
+and second seeds next.
+
+## Review
+
+windflower reviewed c8d4e8f on 2026-11-26 (thread 5fdd7d91) and judged it not ready. What it found, and what
+revision 2 does:
+
+| Finding | Done |
+|---|---|
+| 1. The tests could confirm but hardly contradict; the comparison with a band containing the heads was unpredicted; "general statement" overclaimed | B3 added and fixed in advance; arm 2 made required; the claim narrowed to this model and task |
+| 2. The expectation cited Goat's layers 0 to 13, a band not in the design | band L (0 to 13) added as primary; layers 24 to 31 dropped |
+| 3. Gate (0.806) and budget (1.5 x N*) leaned toward "does not transfer"; no measure of arithmetic learned; measuring at the earliest passing snapshot selects on the test set | gate 0.756 at the last three snapshots; fixed budget of 3 x N*; held-out arithmetic loss recorded; measures at the last snapshot; no retuning; an undecided zone for "at least half" |
+| 4. Rate schedule differed between runs of different lengths | constant rate after warm-up; one seed and data order |
+| 5. An extension would mislabel its first snapshot | one pilot run of fixed length, no extension |
+| 6. Precision and quantisation unstated; Z1 and Z2 depend on them | float32 base, bf16 autocast, measures on merged float32; Z2 compares per-task predictions of the merged model |
+| 7. Probe file should come from `crun.py`'s tensors | done |
+| B3 (old) nearly could not fail; B4's first half was a machinery check | old B3 made descriptive; old B4 dropped, its first half moved to the checks for every band |
+| Which head lists | stated; both run on the pilot |
+| `--no-capabilities`, `--no-stopping`; Z3's timing misses a blocked queue | flags added; Z3 made a reported figure |
+| A tiny banded run on CPU first | step 0 |
+| Reproduce the published pattern on the pilot before any band | G1 to G4 |
+| Cost left out loading, probing and the layer profile; disk | estimates redone, order of what is dropped stated, disk checked first |
+| Jain et al. (ICLR 2024) as possible prior work | added from its abstract; not read in full |
