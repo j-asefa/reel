@@ -44,6 +44,22 @@ circuitreel serve runs/x                    # optional: the dashboard as a local
 
 The first 4-bit attempt stopped training at step 0: the quantisation settings hold a torch dtype, which the recipe could not write as JSON. Writing the recipe now converts such values and can no longer raise; if a model cannot be described, training goes on and `probe` asks for `--model`. **Not run:** the stock transformers + PEFT path with a 4-bit base (bitsandbytes needs CUDA; only Unsloth was run on the GPU), models other than Qwen3-0.6B, and `--follow` from a second machine.
 
+## Where did the fine-tune put it? Two steps of one run
+
+A `watch` run holds its own base and its own fine-tune: step 0 and any later step. `circuitreel swap` takes them
+directly, so no second model has to be found or exported first.
+
+```bash
+circuitreel swap runs/x@0 runs/x@last --probes probes.jsonl --parts --heads all
+circuitreel swap runs/x@0 runs/x@200 --probes probes.jsonl --group claim=L10H4+L20H1 --outputs --controls 5
+```
+
+Each model is rebuilt as `circuitreel probe` rebuilds it, with the adapter merged in, and refused if its frozen
+weights are not the trainer's. It loads in the precision the run was trained in, so `--dtype` is not taken. On a real
+Qwen3-0.6B LoRA run the two ends matched the base and the trained model built another way, and the whole change was
+in the attention weights the adapter trained ([results](../scripts/swap_run_steps_check/RESULTS.md)). Everything
+`swap` does is described under [Inside the model](recorder.md).
+
 ## Snapshots that follow the loss
 
 `circuitreel.watch(trainer, "runs/x", adaptive=0.1)` also saves a snapshot between the scheduled ones whenever the
