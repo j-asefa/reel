@@ -112,6 +112,15 @@ class Recorder:
         models exchange weights for the source pass and get their own back exactly; nothing
         is copied (``circuitreel.twomodel.as_model``). As with ``base_context``, the effect is
         what differs in what reaches the head, not where training put the difference.
+    base_patterns : with ``base_context`` or ``base_model``, also add the ``"base_pattern"``
+        interventions: a head runs with the attention pattern it has in the base model on the
+        same prompt, and with this model's own values. Needs taps that are given q, k and v;
+        the tap first checks that this model's own pattern times its values reproduces the
+        head's output at every position, and raises otherwise. MLPs are left out.
+    patch_positions : where the ``"patch"``, ``"base"`` and ``"base_pattern"`` interventions
+        replace a head's output: ``None`` (every position), ``"last"`` (the prompt's last
+        position, the one that predicts the answer) or a list of positions, negative ones
+        counted from the end of the prompt. Zero and mean ablation always act everywhere.
     null_reference : (default True) every intervention forward pass also carries one copy of
         the probe batch with nothing replaced, and each effect is measured against that copy
         (``effects[id].ref`` indexes the observation's ``null`` list) instead of against the
@@ -190,7 +199,7 @@ class Recorder:
                  full_steps: Iterable[int] = (), direct=None, corrupted_prompts=None,
                  base_context: Optional[Callable] = None, null_reference: bool = True,
                  distributed="auto", foils=None, mlp_taps=None, steps: Optional[Iterable[int]] = None, answers_only: bool = False,
-                 base_model: Optional[nn.Module] = None):
+                 base_model: Optional[nn.Module] = None, base_patterns: bool = False, patch_positions=None):
         if len(prompts) != len(targets):
             raise ValueError("prompts and targets must have the same length")
         if not len(prompts):
@@ -303,6 +312,17 @@ class Recorder:
             if not callable(base_context):
                 raise ValueError("base_context must be a callable returning a context manager")
             self.ablations += ("base",)
+        if base_patterns:
+            if base_context is None:
+                raise ValueError("base_patterns needs base_context= or base_model=: the patterns come from the base model")
+            self.ablations += ("base_pattern",)
+        if patch_positions is not None:
+            if not any(k in self.ablations for k in ("patch", "base", "base_pattern")):
+                raise ValueError("patch_positions applies to patching (corrupted_prompts=, base_context=, base_model=); none was given")
+            patch_positions = (-1,) if patch_positions == "last" else tuple(int(p) for p in patch_positions)
+            if not patch_positions:
+                raise ValueError("patch_positions needs at least one position")
+        self.patch_positions = patch_positions
         if not self.ablations and not self.answers_only:
             raise ValueError("no interventions: pass ablations=, corrupted_prompts= or base_context=")
         self.reference_prompts = [[int(t) for t in p] for p in (reference_prompts or prompts)]
@@ -608,7 +628,7 @@ class Recorder:
                 for length, idxs in self._groups.items():
                     first = True
                     for kind in self.ablations:
-                        for c in range(0, len(targets), self.ablation_batch):
+                        for c in range(0, len(self._for_kind(kind, targets)), self.ablation_batch):
                             if first:
                                 first_of.add(len(passes))
                             passes.append((length, kind, c))
@@ -620,7 +640,7 @@ class Recorder:
                     idxs = self._groups[length]
                     spec = self._batch(idxs, device)
                     B = len(idxs)
-                    chunk = targets[c:c + self.ablation_batch]
+                    chunk = self._for_kind(kind, targets)[c:c + self.ablation_batch]
                     n = len(chunk)
                     # untouched copies of the batch ride along as this pass's reference
                     extra = (2 if p_i in first_of else 1) if self.null_reference else 0
@@ -630,7 +650,7 @@ class Recorder:
                             keep = keeps.setdefault(l, torch.ones((n + extra) * B, self._points[l].n_heads))
                             keep[ci * B:(ci + 1) * B, h] = 0
                     fill = {"answer": fills[kind], "foil": fills[kind]} if kind == "mean" else {"answer": None, "foil": None}
-                    if kind in ("patch", "base"):
+                    if kind in ("patch", "base", "base_pattern"):
                         # the outputs to patch in come from a pass with the same number of rows as
                         # the pass they go into: low-precision kernels round differently by batch
                         # size, and a source from a smaller pass would add that difference
@@ -640,8 +660,11 @@ class Recorder:
                                 stream: self._patch_sources(idxs, spec[key], device, reps, spec[key][:, length[0]:])
                                 for stream, key in (("answer", "ids"), ("foil", "foil_ids")) if spec.get(key) is not None}
                         fill = {stream: src[kind] for stream, src in sources[(length, reps)].items()}
+                    where = None if self.patch_positions is None else sorted({p if p >= 0 else length[0] + p for p in self.patch_positions})
                     m, _ = self._measure(spec, n + extra, lambda stream: self._arm(
-                        capture=False, ablate_keep=keeps, ablate_fill=fill.get(stream)))
+                        capture=False, ablate_keep=keeps, patch_positions=where,
+                        ablate_fill=None if kind == "base_pattern" else fill.get(stream),
+                        pattern_fill=fill.get(stream) if kind == "base_pattern" else None))
                     self._disarm()
                     lp, mg = m["logprob"].tolist(), m["margin"].tolist()
                     out = []                                    # per prompt of the group
@@ -760,7 +783,7 @@ class Recorder:
             sources["patch"] = {l: st.full for l, st in states.items()}
         if self.base_context is not None:
             flags = [p.requires_grad for p in self.model.parameters()]
-            states = self._arm(capture=False, capture_full=True)
+            states = self._arm(capture=False, capture_full=True, capture_pattern="base_pattern" in self.ablations)
             with self.base_context():
                 self.forward_fn(self.model, ids.repeat(reps, 1))
             self._disarm()
@@ -770,6 +793,8 @@ class Recorder:
             if self.model.training:
                 raise RuntimeError("base_context left the model in train mode")
             sources["base"] = {l: st.full for l, st in states.items()}
+            if "base_pattern" in self.ablations:
+                sources["base_pattern"] = {l: states[l].pattern for l in self.taps}
         missing = [(k, l) for k, src in sources.items() for l, v in src.items() if v is None]
         if missing:
             raise RuntimeError(f"no head outputs were captured for {missing}: the forward pass did not go "
@@ -820,7 +845,8 @@ class Recorder:
 
     def _arm(self, capture: bool, ablate_keep: Optional[dict] = None, ablate_fill: Optional[dict] = None,
              collect: bool = False, keep_states: Optional[dict] = None, capture_out: bool = False,
-             capture_full: bool = False, query_pos: Optional[int] = None) -> dict:
+             capture_full: bool = False, query_pos: Optional[int] = None, patch_positions=None,
+             capture_pattern: bool = False, pattern_fill: Optional[dict] = None) -> dict:
         states = {}
         for l, tap in self._points.items():
             if keep_states is not None:                 # continue accumulating across batches
@@ -829,12 +855,19 @@ class Recorder:
                 cap = [h for (ll, h) in self.heads if ll == l] if capture and l in self.taps else []
                 st = _ProbeState(capture_heads=cap, ablate_keep=(ablate_keep or {}).get(l),
                                  ablate_fill=(ablate_fill or {}).get(l), collect=collect,
-                                 capture_out=capture_out and l in self.taps, capture_full=capture_full, query_pos=query_pos)
+                                 capture_out=capture_out and l in self.taps, capture_full=capture_full, query_pos=query_pos,
+                                 patch_positions=patch_positions, capture_pattern=capture_pattern and l in self.taps,
+                                 pattern_fill=(pattern_fill or {}).get(l))
                 if not self.check_reconstruction:
                     st.check_tol = float("inf")
             tap._probe = st
             states[l] = st
         return states
+
+    @staticmethod
+    def _for_kind(kind: str, targets: list) -> list:
+        """The targets a kind applies to: an MLP has no attention pattern."""
+        return [t for t in targets if not t[0].startswith("mlp_L")] if kind == "base_pattern" else targets
 
     def _disarm(self) -> None:
         for tap in self._points.values():
@@ -856,7 +889,7 @@ class Recorder:
         static = self._static_targets()
         dyn = [f"answer_top{self.answer_group_k}", f"random{self.answer_group_k}"] if self.answer_group_k else []
         for kind in self.ablations:
-            for name, members in static:
+            for name, members in self._for_kind(kind, static):
                 if name.startswith("mlp_L"):
                     out.append({"id": f"{kind}/{name}", "kind": kind, "target": "mlp", "heads": None,
                                 "layer": members[0][0][1]})
@@ -940,6 +973,10 @@ class Recorder:
                 **({"corrupted_prompts": [{"prompt": f"p{i}", "token_ids": c, "tokens": [self._display(x) for x in c]}
                                           for i, c in enumerate(self.corrupted)]} if self.corrupted is not None else {}),
                 "list": self._intervention_list(),
+                **({"patch_positions": {"positions": list(self.patch_positions),
+                                        "meaning": "patch, base and base_pattern replace a head's output at these positions only "
+                                                   "(negative: counted from the end of the prompt); zero and mean act at every position"}}
+                   if self.patch_positions is not None else {}),
                 **({"null_reference": "every intervention pass carries an untouched copy of the probe batch; an "
                                       "effect is effects[id][metric] − null[effects[id].ref][metric]. noise.*_repeat "
                                       "= |difference| between two untouched copies in one pass; noise.*_offset = the "

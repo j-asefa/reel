@@ -87,6 +87,27 @@ def _masked_scores(q, k, query_pos, scale, causal, window):
     return scores
 
 
+def attention_matrix(q: torch.Tensor, k: torch.Tensor, scale: Optional[float] = None, causal: bool = True,
+                     window: Optional[int] = None):
+    """Attention of every query position over the keys, in float32: ``(probabilities, scores)``, each
+    (B, H, T, T) with rows the queries. Masked keys (future, outside the window) have probability 0 and
+    score -inf. Same conventions as ``attention_row``; this builds the full matrix, so it is for the short
+    prompts of a probe, not for training batches."""
+    k = expand_kv(k, q.shape[1])
+    Tq, T = q.shape[-2], k.shape[-2]
+    if scale is None:
+        scale = 1.0 / math.sqrt(q.shape[-1])
+    scores = torch.einsum("bhqd,bhkd->bhqk", q.float(), k.float()) * scale
+    qs, keys = torch.arange(Tq, device=q.device), torch.arange(T, device=q.device)
+    masked = torch.zeros(Tq, T, dtype=torch.bool, device=q.device)
+    if causal:
+        masked |= keys[None, :] > qs[:, None]
+    if window is not None and window >= 0:
+        masked |= keys[None, :] < qs[:, None] - window
+    scores = scores.masked_fill(masked, float("-inf"))
+    return torch.softmax(scores, dim=-1), scores
+
+
 def attention_stats(q: torch.Tensor, k: torch.Tensor, heads, scale: Optional[float] = None,
                     causal: bool = True, window: Optional[int] = None,
                     max_elements: int = 1 << 24):
@@ -166,10 +187,23 @@ def reconstruction_tolerance(scores: torch.Tensor, v: torch.Tensor, u: float, at
 class _ProbeState:
     """Per-pass instructions set by the Recorder; never present during training."""
     __slots__ = ("capture_heads", "ablate_keep", "ablate_fill", "collect", "sums", "count",
-                 "captured", "stats", "check_tol", "capture_out", "out", "capture_full", "full", "query_pos")
+                 "captured", "stats", "check_tol", "capture_out", "out", "capture_full", "full", "query_pos",
+                 "patch_positions", "capture_pattern", "pattern", "pattern_fill")
 
     def __init__(self, capture_heads=(), ablate_keep=None, ablate_fill=None, collect=False,
-                 check_tol=1e-4, capture_out=False, capture_full=False, query_pos=None):
+                 check_tol=1e-4, capture_out=False, capture_full=False, query_pos=None,
+                 patch_positions=None, capture_pattern=False, pattern_fill=None):
+        # patch_positions: absolute token positions at which a patch (a per-element fill, or a
+        # pattern) replaces the head's output; every other position keeps the model's own.
+        # None = all positions. Zero and mean ablation ignore it.
+        self.patch_positions = None if patch_positions is None else tuple(int(p) for p in patch_positions)
+        # capture_pattern=True: keep every head's attention over every query, (B, H, T, T), as
+        # the source of a later pattern patch
+        self.capture_pattern = capture_pattern
+        self.pattern = None
+        # pattern_fill: (N, H, T, T) attention patterns to run the replaced heads with: their
+        # output becomes pattern @ v with this model's own values
+        self.pattern_fill = pattern_fill
         # query_pos: the position whose attention row and head output are captured. None = the
         # last position. A probe with a multi-token answer feeds prompt + answer prefix, and
         # the query that predicts the answer's first token is the prompt's last position.
@@ -259,23 +293,62 @@ class AttentionTap(nn.Module):
             s = head_out.detach().float().sum(dim=(0, 2))          # (H, Dh)
             probe.sums = s if probe.sums is None else probe.sums + s
             probe.count += head_out.shape[0] * head_out.shape[2]
+        if probe.capture_pattern and q is not None:
+            probe.pattern = attention_matrix(q, k, scale, is_causal, window)[0].detach()
         if probe.ablate_keep is not None:
             keep = probe.ablate_keep.to(dtype=head_out.dtype, device=head_out.device)
             if keep.shape != (head_out.shape[0], self.n_heads):
                 raise ValueError(f"ablation mask {tuple(keep.shape)} does not match batch/heads "
                                  f"({head_out.shape[0]}, {self.n_heads})")
-            k = keep[:, :, None, None]
-            head_out = head_out * k                    # replaced heads -> 0, all positions, before W_O
-            if probe.ablate_fill is not None:          # mean ablation: ... then -> the head's mean
-                fill = probe.ablate_fill.to(dtype=head_out.dtype, device=head_out.device)
+            fill = probe.ablate_fill
+            if probe.pattern_fill is not None:         # pattern patch: this model's values, another model's attention
+                fill = self._pattern_output(probe, head_out, q, k, v, scale, is_causal, window)
+            elif fill is not None:
+                fill = fill.to(dtype=head_out.dtype, device=head_out.device)
+            m = keep[:, :, None, None]                 # 0 where the head's output is replaced
+            if probe.patch_positions is not None and fill is not None and fill.dim() == 4:
+                T = head_out.shape[2]
+                if any(not 0 <= p < T for p in probe.patch_positions):
+                    raise ValueError(f"patch positions {probe.patch_positions} outside the input (length {T})")
+                at = torch.zeros(T, dtype=head_out.dtype, device=head_out.device)
+                at[list(probe.patch_positions)] = 1
+                m = 1 - (1 - m) * at[None, None, :, None]          # replaced only at those positions
+            head_out = head_out * m                    # replaced heads -> 0 (all positions unless patch_positions), before W_O
+            if fill is not None:                       # mean ablation: ... then -> the head's mean
                 if fill.dim() == 4:                    # patch: per element and position
                     if fill.shape != head_out.shape:
                         raise ValueError(f"patch source {tuple(fill.shape)} does not match the head "
                                          f"outputs {tuple(head_out.shape)}")
-                    head_out = head_out + (1 - k) * fill
+                    head_out = head_out + (1 - m) * fill
                 else:
-                    head_out = head_out + (1 - k) * fill[None, :, None, :]
+                    head_out = head_out + (1 - m) * fill[None, :, None, :]
         return head_out
+
+    def _pattern_output(self, probe, head_out, q, k, v, scale, is_causal, window) -> torch.Tensor:
+        """Every head's output with ``probe.pattern_fill`` as its attention and this model's own values,
+        (N, H, T, Dh). First the model's own pattern times its values must reproduce ``head_out`` at every
+        position: the same check as for a recorded attention row, here for the whole matrix, so a pattern
+        is never patched into an attention whose scale, mask, window or values the tap has wrong."""
+        if q is None or k is None or v is None:
+            raise ValueError(f"layer {self.layer}: patching an attention pattern needs this tap's queries, keys and values")
+        own, scores = attention_matrix(q, k, scale, is_causal, window)
+        ve = expand_kv(v, self.n_heads).float()
+        err = (torch.einsum("bhqk,bhkd->bhqd", own, ve) - head_out.float()).abs().amax(dim=(-1, -2))     # (B, H)
+        tol = torch.full_like(err, float(probe.check_tol))
+        u = _unit_roundoff(head_out, q, k, v)
+        if u > _F32_UNIT:
+            smax = scores.masked_fill(~torch.isfinite(scores), 0).abs().amax(dim=(-1, -2))
+            tol = tol + u * ve.abs().amax(dim=(-1, -2)) * (4 + 2 * smax)
+        if bool((err > tol).any()):
+            b, h = divmod(int((err / tol).argmax()), err.shape[1])
+            raise RuntimeError(
+                f"AttentionTap(layer={self.layer}): the attention pattern times the values does not reproduce the "
+                f"model's head output at every position (head {h}: max err {err[b, h]:.2e} > tolerance {tol[b, h]:.2e} "
+                f"for {head_out.dtype}); no pattern was patched.")
+        src = probe.pattern_fill.to(device=head_out.device)
+        if src.shape != own.shape:
+            raise ValueError(f"pattern source {tuple(src.shape)} does not match this layer's attention {tuple(own.shape)}")
+        return torch.einsum("bhqk,bhkd->bhqd", src.float(), ve).to(head_out.dtype)
 
 
 def find_taps(model: nn.Module) -> dict:

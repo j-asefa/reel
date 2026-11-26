@@ -41,11 +41,49 @@ def check():
     by_hand = ioi.patched_margins(host, donor, ps, ioi.CIRCUIT, "output")
     base = W.margins(host, ps)
     t0 = time.time()
-    res = W.weight_swap(host, donor, ps, groups={"circuit": ioi.CIRCUIT}, controls=3, seed=1, n_boot=1000, outputs=True)
+    res = W.weight_swap(host, donor, ps, groups={"circuit": ioi.CIRCUIT}, controls=3, seed=1, n_boot=1000, outputs=True, patterns=True)
     seconds = time.time() - t0
-    rows = {r["name"]: {k: r.get(k) for k in ("share_of_gap", "output_share_of_gap", "change", "output_change", "interval", "output_interval")} for r in res["effects"]}
+    # added with pattern and position patching: the hand-written pattern patch of ioi.py, and the circuit's outputs at
+    # the last position only against two plain hooks on each layer's output projection
+    # ioi.py's pattern patch hooks GPT-2's attn_dropout module, which this transformers version does not call (its own
+    # assertion says so), so the reference for the pattern is the committed result of this morning's run of the same
+    # seed on transformers 4.57: 0.6464 (results/subject_duplication-s1.json), where the output share matched exactly
+    try:
+        pattern_by_hand = ioi.patched_margins(host, donor, ps, ioi.CIRCUIT, "pattern")
+    except AssertionError as e:
+        pattern_by_hand = str(e)
+    last = W.weight_swap(host, donor, ps, groups={"circuit": ioi.CIRCUIT}, controls=0, seed=1, n_boot=200, outputs=True, patterns=True, positions="last")
+    hd, by_layer, got_last = 64, {}, [0.0] * len(ps)
+    for layer, h in ioi.CIRCUIT:
+        by_layer.setdefault(layer, []).append(h)
+    a_att, b_att = W.attention_layers(host), W.attention_layers(donor)
+    with torch.no_grad():
+        for i, p in enumerate(ps):
+            ids, src, hooks = torch.tensor([p["ids"]], device="cuda"), {}, []
+            for layer in by_layer:
+                hooks.append(b_att[layer].c_proj.register_forward_pre_hook(lambda m, x, layer=layer: src.__setitem__(layer, x[0])))
+            donor(input_ids=ids)
+            [h.remove() for h in hooks]
+            hooks = []
+            for layer, hs in by_layer.items():
+                def pre(m, x, layer=layer, hs=hs):
+                    z = x[0].clone()
+                    for h in hs:
+                        z[:, -1, h * hd:(h + 1) * hd] = src[layer][:, -1, h * hd:(h + 1) * hd]
+                    return (z,)
+                hooks.append(a_att[layer].c_proj.register_forward_pre_hook(pre))
+            logits = host(input_ids=ids).logits[0, -1].float()
+            [h.remove() for h in hooks]
+            got_last[i] = float(logits[p["target"]] - logits[p["foil"]])
+    last_row = next(r for r in last["effects"] if r["name"] == "circuit")
+    rows = {r["name"]: {k: r.get(k) for k in ("share_of_gap", "output_share_of_gap", "pattern_share_of_gap", "change", "output_change", "pattern_change")} for r in res["effects"]}
     hand = (sum(by_hand) / len(by_hand) - sum(base) / len(base)) / res["gap"]
+    share = lambda m: round((sum(m) / len(m) - sum(base) / len(base)) / res["gap"], 4)      # noqa: E731
     return {"host": res["host"], "donor": res["donor"], "gap": res["gap"], "rows": rows, "by_hand_output_share": round(hand, 4),
+            "by_hand_pattern_share": pattern_by_hand if isinstance(pattern_by_hand, str) else share(pattern_by_hand),
+            "committed_pattern_share_seed1": 0.6464,
+            "last_position": {"tool_output_share": last_row["output_share_of_gap"], "by_hooks_output_share": share(got_last),
+                              "tool_pattern_share": last_row["pattern_share_of_gap"], "line": W.lines(last)[-1][-170:]},
             "seconds": round(seconds, 1), "lines": W.lines(res), "loss": loss, "torch": str(torch.__version__), "transformers": str(transformers.__version__)}
 
 

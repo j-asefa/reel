@@ -77,6 +77,11 @@ def main(argv=None):
     w.add_argument("--outputs", action="store_true",
                    help="beside each head's or group's weights, also take the same heads' outputs from DONOR on the same prompt: "
                         "through which heads the difference arrives, next to where training put it")
+    w.add_argument("--patterns", action="store_true",
+                   help="also run the same heads with DONOR's attention pattern on the same prompt and HOST's own values")
+    w.add_argument("--positions", default=None,
+                   help="where --outputs and --patterns replace a head's output: all (default), last (the prompt's last position) "
+                        "or a comma-separated list, negative positions counted from the end")
     w.add_argument("--controls", type=int, default=None,
                    help="random control groups per --group or --neurons: same size, same layers (default: 3 for neurons, 0 for heads)")
     w.add_argument("--out", default=None, help="directory for swap.json")
@@ -240,7 +245,8 @@ def main(argv=None):
                 raise SwapError("give --heads, --group, --neurons or --changed-neurons")
             swap(args.host, args.donor, args.probes, base=args.base, heads=heads, groups=groups, controls=args.controls,
                  out=args.out, dtype=args.dtype, device=args.device, seed=args.seed, neuron_groups=neuron_groups,
-                 changed_neurons=args.changed_neurons, outputs=args.outputs)
+                 changed_neurons=args.changed_neurons, outputs=args.outputs, patterns=args.patterns,
+                 positions=None if args.positions in (None, "all") else ("last" if args.positions == "last" else [int(x) for x in args.positions.split(",")]))
         except (SwapError, SetupError) as err:
             print(f"circuitreel swap: {err}", file=sys.stderr)
             return 2

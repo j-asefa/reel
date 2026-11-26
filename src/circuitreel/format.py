@@ -17,6 +17,9 @@ ABLATION_KINDS = {
     "base": "the intervened heads' outputs are replaced at every position by the same heads' outputs on "
             "the same prompt in the base model (inside base_context, e.g. adapters switched off), at the "
             "same step",
+    "base_pattern": "the intervened heads run with the attention pattern the same heads have on the same prompt in "
+                    "the base model (inside base_context, or a second model) and with this model's own values; "
+                    "MLPs have no pattern and are not intervened on",
 }
 DIRECT_KINDS = ("zero", "mean")
 
