@@ -114,6 +114,68 @@ the 270M cases, the output patch passed its controls, so controls do not separat
 answers "through which heads does the difference arrive?" A weight transplant answers "in which weights did
 training put it?" The two answers were different layers of the network.
 
+## Amendment 2: the lower weights act through the named heads (2026-11-26)
+
+Plan, tests and what I expected: amendment 2 of [PLAN.md](PLAN.md), committed in 2abcc86 before these rows were
+measured. One H100, 1,294 s. Records: `results/result-amendment2.json` and its log.
+
+**A void first attempt.** My first version of the cached patch registered no hook, so every "blocked" and
+"carried" row equalled the unpatched number. I saw that in the log while it ran, before any row was read as a
+result, fixed it in 3fb98df, and added a check that runs first: the cached patch must give the same predicted token
+on all 500 tasks as the first run's model-to-model patch, and must change some predictions. It does (it changes
+101 and 104). That attempt's log is kept as `results/crun-amendment2-void.log` and nothing from it is used. The
+two "against the fine-tune" rows below reproduce the first run's 0.792 and 0.766 exactly.
+
+**The hybrid** is Llama-7B with the fine-tune's attention weights in layers 0 to 13, below every Value Fetcher
+head: 0.782 for FLoat and 0.800 for Goat, against Llama's 0.656. Its gain is 0.126 and 0.144.
+
+| | FLoat | Goat |
+|---|---|---|
+| K1 carry: Llama with the hybrid's Value Fetcher outputs recovers at least half of the hybrid's gain | **held**: 0.744, 70% | **held**: 0.740, 58% |
+| K2 specific: every control's carry is under half of that | **held**: at most 0.022 against 0.088 | **held**: at most 0.032 against 0.084 |
+| K3 block: blocking those outputs in the hybrid removes at least half of its gain | **failed**: 0.722, 48% | **failed**: 0.766, 24% |
+| K4 shift: the hybrid reproduces at least half of the fine-tune's change in those heads' outputs | **held**: 77% | **held**: 53% |
+
+This is what I expected, except that FLoat's K3 missed by one task's worth and not by more.
+
+**What it shows.**
+
+* **The lower weights change what the Value Fetcher heads write.** In the hybrid those heads have Llama's own
+  weights, and their outputs at the last token move 77% (FLoat) and 53% (Goat) of the way the fine-tune moves
+  them. With layers 14 and 15 added the figures are 85% and 64%.
+* **What they then write is enough to carry most of the gain.** Put into plain Llama, the hybrid's Value Fetcher
+  outputs recover 70% and 58% of the hybrid's gain; with the Position Transmitter heads, 87% and 93%. Random
+  groups' outputs recover at most 17% and 22%, and two of the ten lower accuracy.
+* **Those heads are the main route, not the only one.** Blocking the Value Fetcher outputs in the hybrid removes
+  48% and 24% of its gain. Blocking Value Fetcher and Position Transmitter together removes 75% in both. Blocking
+  a random group removes at most 10%. About a quarter of the gain reaches the answer some other way.
+* **The same holds in the fine-tunes themselves.** Blocking Value Fetcher plus Position Transmitter outputs in
+  FLoat and Goat removes 71% and 57% of their gain.
+
+So the link the first results suggested is there, in the sense of sufficiency: attention weights below the named
+heads change those heads' outputs, and those outputs carry most of the improvement to the answer. In the sense of
+necessity it is partial.
+
+**No single band of lower layers does it.**
+
+| Attention weights from the fine-tune in | FLoat: accuracy, output shift | Goat: accuracy, output shift |
+|---|---|---|
+| Layers 0 to 3 | 0.662, 44% | 0.684, 25% |
+| Layers 4 to 7 | 0.726, 10% | 0.696, 8% |
+| Layers 8 to 11 | 0.638, 7% | 0.712, 13% |
+| Layers 12 to 13 | 0.668, 6% | 0.688, 7% |
+| Layers 0 to 13 | 0.782, 77% | 0.800, 53% |
+
+The bands do not add up, in accuracy or in shift. And the two measures come apart: FLoat's layers 0 to 3 move the
+Value Fetcher outputs 44% of the way toward the fine-tune's and gain one task in 500, while layers 4 to 7 move them
+10% and gain 35. Moving those outputs in the fine-tune's direction is not the same as moving them usefully, so the
+shift figure is a description and K4 is the weakest of the four tests.
+
+**Limits added by this amendment.** Everything is at the last token, where the paper patches these heads; the
+earlier positions the Position Detector and Structure Reader heads work at were not tested. "Lower layers" means
+all attention weights below layer 14 at once; which heads there matter was not searched. Intervals on these
+changes are about ±0.04, so 48% against 50% is not a distinction the data can make.
+
 ## Prior work, checked after the run (2026-11-25)
 
 A desk search of about fifteen sources, and the titles of the 183 papers Semantic Scholar lists as citing Prakash et
@@ -147,5 +209,5 @@ this.
 
 ## Cost
 
-Two rentals of 1,064 s and 837 s on one H100 at $3.49 an hour, about $1.84. The balance had fallen by $1.65 when
+Two rentals of 1,064 s and 837 s on one H100 at $3.49 an hour, about $1.84. Amendment 2 added two more, 1,202 s (void) and 1,294 s, about $2.42. The balance had fallen by $1.65 when
 the second ended, so billing may lag.
