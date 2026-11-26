@@ -1,20 +1,33 @@
 # Where does cross-model output patching point when we know where training went?
 
-Written 2026-11-26, before any run, and revised twice the same day, still before any run. Revision 1 (c8d4e8f): the
+Written 2026-11-26, before any run, and revised five times the same day, still before any run. Revision 1 (c8d4e8f): the
 owner asked for the fine-tunes to learn arithmetic, as Goat did, and for circuitreel's snapshots to find how much
-training the effect needs. Revision 2 (this one): windflower reviewed c8d4e8f at the owner's request and found it not
+training the effect needs. Revision 2: windflower reviewed c8d4e8f at the owner's request and found it not
 ready; its findings and what was done about each are listed at the end. Revision 3: windflower reviewed f81efaf
 (revision 2) for the owner, found step 0 and the pilot ready and B3 not, and made the changes listed at the end at
 the owner's instruction. Revision 4: I read revision 3 for the owner, kept all of it, and changed how B3 is scored
 (all 6,500 unused tasks, resampled by context) after a simulation showed it could not be decided on 2,000; listed
-at the end. Nothing here has been run.
+at the end. Revision 5: windflower reviewed revision 4 for the owner and made the changes listed at the end at the
+owner's instruction (the paper's own conclusion quoted beside its aim, seed-to-seed variation and the gain on the
+B3 set brought into B3, what B3 can decide stated). Nothing here has been run.
 
 ## Why
 
-Prakash et al. write of their cross-model activation patching that "patching Value Fetcher heads can solely improve
-the performance of Llama-7B to that of Goat-7B and FLoat-7B" (their Section 6.2), and present the method as a way
-to find which part of the mechanism fine-tuning improved. A reader would take from that sentence that fine-tuning
-improved those heads. That reading is what is tested here.
+Prakash et al. (arXiv 2402.14811, read 2026-11-26) say two things about their cross-model activation patching, and
+this test bears on one of them.
+
+* **The aim, which is what is tested.** The introduction says the method "allows us to localize the specific
+  sub-mechanism being improved by fine-tuning", and Section 6.1 reports that "patching Value Fetcher heads can solely
+  improve the performance of Llama-7B to that of Goat-7B and FLoat-7B". A reader takes from "localize" that the patch
+  says where fine-tuning made its improvement. Whether it does is the question here.
+* **The conclusion, which is not tested and which the earlier results support.** The same introduction concludes
+  that "in fine-tuned models the entity tracking circuit has augmented positional information for attending to the
+  correct object and hence fetching its enhanced representation". That says the heads receive better information,
+  a change upstream of them. `../cmap_check` found the same by weight and by mediation: the gain is in attention
+  weights below the named heads and reaches the answer mostly through those heads' outputs.
+
+So a result here qualifies the claim that the patch localises. It does not contradict the paper's account of where
+the improvement comes from, and anything written to the authors should say so.
 
 Three checks in this repository found a patch of head outputs between a fine-tune and its base naming heads whose
 weights carry little or none of the change (`../cmap_check`, `../sycophant_check`, `../ioi_corruption`). In each, where
@@ -188,13 +201,15 @@ cached output patch equals the model-to-model patch on all 500.
 **A larger evaluation set for B3.** Lines 500 to 6,999 of the same data file are used by nothing else (arm 2 trains
 on lines 7,000 onward), and none of their contexts appears in arm 2's training lines (checked: 6,500 of 6,500). All
 6,500 are the B3 set; every prompt in it is 54 tokens with a one-token label, like the first 500 (checked on the
-first 2,000). Llama's accuracy, each fine-tune's accuracy and the Value Fetcher plus Position Transmitter patch are
+first 2,000; the run asserts it on all 6,500 before anything is measured, since the last-token patch depends on it). Llama's accuracy, each fine-tune's accuracy and the Value Fetcher plus Position Transmitter patch are
 measured on it for bands L and C. Everything else stays on the first 500, so it sits beside `../cmap_check`.
 
 **Tasks come in groups.** The data file asks about seven boxes of each context in turn, so 500 tasks are 72
 contexts and 6,500 are about 930. Answers within a context are not independent. Every interval in this plan is
 therefore a bootstrap over contexts, not over tasks. The intervals in `../cmap_check` resampled tasks and are
-narrower than they should be; that is a limit of those results, noted here and not corrected there.
+narrower than they should be; that is a limit of those results, noted here and not corrected there. It should be
+stated in `../cmap_check/RESULTS.md` itself, and the intervals recomputed by context from the saved per-task
+predictions if they are there, before that file is cited to the authors. That is not part of this plan's runs.
 
 ## Tests
 
@@ -211,9 +226,24 @@ is intended.
 B3 is scored on the 6,500-task set. The interval is a bootstrap over contexts, resampling the same contexts for both
 bands. A simulation with gains and patch effects like those in `../cmap_check` put the half-width of this interval
 at about 0.17 to 0.23 on 2,000 tasks, where B3 could hold only if the two shares differed by under 0.03, and at
-about 0.09 to 0.13 on 6,500. Near the gate's minimum gain it is wider, and B3 is then likely to be undecided. B3 fails when the whole interval lies outside ±0.20, and is undecided otherwise. If B1 does not hold for band
-L, B3 is not scored: a small share in both bands would pass the 0.20 bar while meaning something else (see the
-outcomes).
+about 0.09 to 0.13 on 6,500. Near the gate's minimum gain it is wider, and B3 is then likely to be undecided. B3
+fails when the whole interval lies outside ±0.20, and is undecided otherwise. If B1 does not hold for band L, B3 is
+not scored: a small share in both bands would pass the 0.20 bar while meaning something else (see the outcomes).
+
+**The gain B3 divides by.** The gate is on the first 500 tasks. B3's shares use Llama's accuracy and each
+fine-tune's gain as measured on the 6,500. If either band's gain there is under 0.10, B3 is undecided.
+
+**Seeds in B3.** The bootstrap over contexts does not see the difference between two fine-tunes of one band. Where
+both seeds of a band pass the gate, the band's share is the mean of its seeds' shares (the same contexts resampled
+for every fine-tune), and the difference in share between the two seeds of each band is reported. If that
+difference, in either band, is as large as the difference between the bands' means, B3 is undecided whatever the
+interval says. This replaces the two-seed rule above for B3 only. If a band has one passing seed, B3 is scored from
+the interval alone and reported as resting on one fine-tune per band.
+
+**What B3 can decide.** With a half-width of 0.09 to 0.13 against a bar of 0.20, B3 can hold only when the observed
+difference is under about 0.07 to 0.11 and can fail only when it is over about 0.29 to 0.33. A true difference
+between those is likely to come out undecided. In that case the estimate and its interval are the result, reported
+as such. The bar is not moved after the run.
 
 B1 and B2 holding cannot by themselves show the patch is blind to location: with only layers 0 to 13 trained, any
 recovery by a head above them is recovery by unmoved weights, by construction. B3 is the test that can contradict
@@ -335,3 +365,22 @@ Revision 4 (2026-11-26), from my reading of revision 3 for the owner. I agree wi
 | On 2,000 tasks B3 could almost never be decided: the simulated half-width of its interval is 0.17 to 0.23 against a bar of 0.20 | B3 scored on all 6,500 unused tasks (about 0.09 to 0.13); a few more minutes of forward passes |
 | Tasks are seven to a context, so a bootstrap over tasks is too narrow | every interval resamples contexts; the same weakness in `../cmap_check`'s intervals is stated |
 | The open item: quote the paper's sentence | quoted under "Why", from the paper's Section 6.2 as read on 2026-11-25 |
+
+Revision 5 (2026-11-26): windflower reviewed revision 4 (85f9c18) for the owner, who asked for the changes to be
+made. Step 0 and the pilot are untouched. The switch to 6,500 tasks and to contexts is right; the 2,000 in revision
+3 had not been checked for power.
+
+| Finding | Done in revision 5 |
+|---|---|
+| The paper's stated conclusion (the circuit "has augmented positional information") is an upstream reading and agrees with `../cmap_check`; "Why" tested a reading the authors do not conclude | both sentences quoted; the test is stated as bearing on "localize" only |
+| The quoted sentence is in Section 6.1, not 6.2 | corrected |
+| 1. A bootstrap over contexts does not see seed-to-seed variation | band shares are seed means; the same-band seed difference is reported and can make B3 undecided |
+| 2. B3 divides by a gain the gate does not check | gains measured on the 6,500; under 0.10 in either band is undecided |
+| 3. What B3 can decide was unstated | the observed differences at which it can hold or fail are given; undecided reports the estimate; the bar is fixed |
+| 54 tokens was checked on 2,000 of 6,500 | asserted on all 6,500 at run time |
+| `../cmap_check`'s intervals are by task | said under "Tasks come in groups" that the caveat belongs in that file; not done by this plan |
+| "Revision 2 (this one)" | reworded |
+
+Still open, for Ibex: **commit the simulation** behind the 0.17 to 0.23 and 0.09 to 0.13 half-widths, with its
+assumptions (gains, patch effects, and whether it drew seven tasks per context). The plan cites it and the folder
+does not hold it.
