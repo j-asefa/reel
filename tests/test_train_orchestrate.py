@@ -1,0 +1,188 @@
+"""Training as a job, and renting through a stand-in for SkyPilot. No test here rents anything or loads a model:
+`sky` is a script the test writes, and the "remote" machine is a folder on this one."""
+import asyncio
+import json
+import os
+import stat
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from reel import events, jobs, launchjob, machine, mirror, orchestrate, runs, train
+from reel.index import Index
+from reel.server import build
+
+FIXTURES = Path(__file__).parent / "fixtures"
+SHOW_GPUS = """GPU  QTY  CLOUD   INSTANCE_TYPE      DEVICE_MEM  vCPUs  HOST_MEM  HOURLY_PRICE  HOURLY_SPOT_PRICE  REGION
+A10  1.0  Lambda  gpu_1x_a10         24GB        30     200GB     $ 0.750       -                  us-east-1
+A10  1.0  AWS     g5.xlarge          24GB        4      16GB      $ 1.006       $ 0.432            us-east-1
+A10  1.0  Verda   1A10.spot          24GB        4      16GB      -             $ 0.200            FIN-01
+"""
+
+
+@pytest.fixture
+def index(tmp_path, monkeypatch):
+    monkeypatch.setenv("REEL_STATE", str(tmp_path / "state"))
+    monkeypatch.delenv("REEL_ALLOW_SPEND", raising=False)
+    return Index()
+
+
+@pytest.fixture
+def sky(tmp_path, monkeypatch):
+    """A `sky` that prints a price table, 'launches' by copying a finished run into the folder standing in for the
+    rented machine, and records every call."""
+    calls, remote = tmp_path / "sky-calls.txt", tmp_path / "remote" / "reel_run"
+    script = tmp_path / "bin" / "sky"
+    script.parent.mkdir()
+    script.write_text(f"""#!{sys.executable}
+import shutil, sys
+open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "show-gpus":
+    print({SHOW_GPUS!r})
+elif sys.argv[1] == "launch":
+    if {str(tmp_path / 'launch-fails')!r} and __import__("os").path.exists({str(tmp_path / 'launch-fails')!r}):
+        sys.exit(9)
+    shutil.copytree({str(FIXTURES / 'spool-new')!r}, {str(remote)!r})
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("REEL_SKY", str(script))
+    return {"calls": lambda: calls.read_text().splitlines() if calls.exists() else [], "remote": remote, "tmp": tmp_path}
+
+
+def until(index, job_id, states, seconds=30):
+    end = time.time() + seconds
+    while time.time() < end:
+        j = jobs.status(index, job_id)
+        if j.state in states:
+            return j
+        time.sleep(0.1)
+    raise AssertionError(f"job {job_id} is {j.state}, wanted {states}: {j.log_tail}")
+
+
+# ------------------------------------------------------------------ train
+def test_a_training_script_runs_as_a_job_and_its_run_registers_itself(index, tmp_path):
+    """The script stands in for a trainer: it writes what circuitreel.watch would, into REEL_RUN_DIR."""
+    script = tmp_path / "train.py"
+    script.write_text(f"""import os, shutil, sys
+shutil.copytree({str(FIXTURES / 'spool-new' / 'spool')!r}, os.path.join(os.environ["REEL_RUN_DIR"], "spool"))
+print("args", sys.argv[1:], "cwd", os.getcwd(), "extra", os.environ.get("EXTRA"))
+""")
+    run = tmp_path / "runs" / "a"
+    job = train.start_training(index, str(run), "t1", script=str(script), args=["--steps", 5], env={"EXTRA": "yes"})
+    assert job.kind == "train" and job.run_id is None
+    done = until(index, job.job_id, ("done",))
+    assert done.log_tail == [f"args ['--steps', '5'] cwd {tmp_path} extra yes"]
+    got = events.wait(index, after_seq=0, kinds=["run_started", "job_finished"], timeout_s=0).events
+    assert sorted(e.kind for e in got) == ["job_finished", "run_started"]
+    assert jobs.status(index, job.job_id).run_id == runs.list_runs(index).runs[0].run_id       # it registered itself
+    assert train.start_training(index, str(run), "t1", script=str(script), args=["--steps", 5], env={"EXTRA": "yes"}).job_id == job.job_id
+    with pytest.raises(runs.ReelError, match="already holds a recorded run"):
+        train.start_training(index, str(run), "t2", script=str(script))
+    with pytest.raises(runs.ReelError, match="either script .* or template"):
+        train.start_training(index, str(tmp_path / "b"), "t3")
+    with pytest.raises(runs.ReelError, match="no template 'gan'"):
+        train.start_training(index, str(tmp_path / "b"), "t4", template="gan")
+    with pytest.raises(runs.ReelError, match="is not a file"):
+        train.start_training(index, str(tmp_path / "b"), "t5", script=str(tmp_path / "missing.py"))
+    assert train.resolve_script(None, "lora").name == "lora.py"
+
+
+# ------------------------------------------------------------------ orchestrate
+def test_offers_are_parsed_cheapest_first(sky):
+    offers = orchestrate.list_offers("A10")
+    assert [(o.cloud, o.usd_per_hour) for o in offers.offers] == [("Lambda", 0.75), ("AWS", 1.006)] and offers.total == 2
+    assert orchestrate.list_offers("A10", cloud="aws").offers[0].instance_type == "g5.xlarge"
+    assert sky["calls"]() == ["show-gpus A10:1", "show-gpus A10:1"]
+    with pytest.raises(runs.ReelError, match="gpu looks like"):
+        orchestrate.list_offers("A10; rm -rf")
+
+
+def test_launch_only_plans_unless_the_owner_allowed_spending(index, sky, monkeypatch):
+    args = dict(gpu="A10", max_hours=2, budget_usd=5, template="lora", args=["--model", "m", "--data", "it's.jsonl"])
+    plan = orchestrate.launch(index, "l1", **args, confirm_spend=True)
+    assert plan.started is False and "not allowed to spend" in plan.reason and plan.job is None
+    p = plan.plan
+    assert p["usd_per_hour"] == 0.75 and p["max_cost_usd"] == 1.5 and p["cloud"] == "Lambda" and p["cluster"].startswith("reel-")
+    assert "timeout 7200 python lora.py '--model' 'm' '--data' 'it'\\''s.jsonl'" in p["run"]
+    assert f"CIRCUITREEL_RENTAL=sky:{p['cluster']}" in p["run"] and "accelerators: \"A10:1\"" in p["task_yaml"]
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    again = orchestrate.launch(index, "l1", **args)                              # allowed, but not confirmed
+    assert again.started is False and "confirm_spend" in again.reason
+    with pytest.raises(runs.ReelError, match=r"could cost \$7.5, over the budget of \$5"):
+        orchestrate.launch(index, "l2", gpu="A10", max_hours=10, budget_usd=5, template="lora", confirm_spend=True)
+    assert index.jobs() == [] and all(c.startswith("show-gpus") for c in sky["calls"]())     # nothing was launched
+
+
+def test_a_confirmed_launch_copies_the_run_back_and_tears_the_machine_down(index, sky, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    out = orchestrate.launch(index, "l1", gpu="A10", max_hours=1, budget_usd=5, template="lora", confirm_spend=True)
+    assert out.started and out.job.kind == "launch"
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan["remote"] = str(sky["remote"])                          # the rented machine is a folder here
+    plan["copy_every_s"] = 0.3
+    plan_path.write_text(json.dumps(plan))
+    done = until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert done.state == "done", (done.log_tail, record)
+    assert record["state"] == "done" and record["teardown"] == "ok" and "finished" in record["ending"]
+    calls = sky["calls"]()
+    assert any(c.startswith(f"launch -y -c {plan['cluster']} --detach-run --down") for c in calls)
+    assert calls[-1] == f"down -y {plan['cluster']}"
+    assert orchestrate.launch(index, "l1", gpu="A10", max_hours=1, budget_usd=5, template="lora", confirm_spend=True).job.job_id == out.job.job_id
+    assert sum(c.startswith("launch") for c in sky["calls"]()) == 1              # asked twice, rented once
+
+    events.sync(index)                                           # the copied run registered itself
+    run = runs.list_runs(index).runs[0]
+    status = runs.run_status(index, run.run_id)
+    assert status.training.step == 60 and status.machine["source"] == "reel.launch" and status.machine["teardown"] == "ok"
+    assert not list(Path(out.job.run_dir).rglob("*.safetensors"))
+
+
+def test_a_launch_that_fails_still_tears_down(index, sky, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    (sky["tmp"] / "launch-fails").write_text("")
+    out = orchestrate.launch(index, "l1", gpu="A10", max_hours=1, budget_usd=5, template="lora", confirm_spend=True)
+    failed = until(index, out.job.job_id, ("failed",), seconds=60)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert record["state"] == "failed" and "sky launch exited 9" in record["ending"] and record["teardown"] == "ok"
+    assert sky["calls"]()[-1].startswith("down -y reel-") and failed.exit_code == 1
+    t = orchestrate.terminate(index, record["cluster"], "term1")
+    until(index, t.job_id, ("done",))
+    assert sky["calls"]()[-1] == f"down -y {record['cluster']}"
+    with pytest.raises(runs.ReelError, match="cluster is the name"):
+        orchestrate.terminate(index, "x; rm", "term2")
+
+
+# ------------------------------------------------------------------ machine
+def test_a_linked_rental_gives_the_machine_half_and_gpu_series(index, tmp_path):
+    import shutil
+    shutil.copytree(FIXTURES, tmp_path / "fx")
+    link = {"provider": "lambda", "rental_id": "00000000000000000000000000000001", "watch_dir": str(tmp_path / "fx" / "rental")}
+    rid = runs.register_run(index, str(tmp_path / "fx" / "spool-new"), rental=link).run_id
+    m = runs.run_status(index, rid).machine
+    assert m["source"] == "rentguard" and m["phase"] == "ended" and m["estimated_usd"] == 0.42 and m["gpus"][0]["index"] == 0
+    s = runs.series(index, rid, ["gpu0.utilization", "gpu0.memory_used_mb", "loss"], max_points=10)
+    assert {"gpu0.utilization", "gpu0.temperature_c", "loss"} <= set(s.available_names)
+    util = s.series["gpu0.utilization"]
+    assert len(util.values) == 10 and util.total_points > 10 and util.unix == sorted(util.unix) and len(util.steps) == 10
+    assert machine.gpu_series(None) == {} and runs.run_status(index, runs.register_run(index, str(tmp_path / "fx" / "spool-old")).run_id).machine is None
+
+
+def test_the_server_lists_every_tool(index):
+    from mcp import Client
+
+    async def go():
+        async with Client(build(index)) as client:
+            tools = (await client.list_tools()).tools
+            waited = await client.call_tool("wait_for_event", {"timeout_s": 0})
+            refused = await client.call_tool("start_following", {"run_id": "nope", "request_id": "r"})
+            return sorted(t.name for t in tools), waited.structured_content, refused
+    names, waited, refused = asyncio.run(go())
+    assert names == ["cancel_job", "findings", "job_status", "launch", "list_offers", "list_runs", "register_run",
+                     "run_status", "series", "start_export", "start_following", "start_probe", "start_training",
+                     "terminate", "verdicts", "wait_for_event"]
+    assert waited["schema"] == "reel.events/1" and waited["events"] == [] and refused.is_error

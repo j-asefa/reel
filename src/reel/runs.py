@@ -223,7 +223,12 @@ def run_status(index: Index, run_id: str) -> S.RunStatus:
                                                 notes=sum(f["severity"] == "note" for f in fired)),
                        probe=_probe(run_dir / "run.json"), probe_in_progress=live,
                        rental=S.Rental(**row["rental"]) if row["rental"] else None,
-                       jobs=held)
+                       machine=_machine(run_dir, row["rental"]), jobs=held)
+
+
+def _machine(run_dir: Path, rental: Optional[dict]) -> Optional[dict]:
+    from . import machine
+    return machine.view(run_dir, rental)
 
 
 def _jobs(index: Index, run_dir: Path) -> list[dict]:
@@ -249,14 +254,29 @@ def series(index: Index, run_id: str, names: list[str], from_step: Optional[int]
         raise ReelError("max_points must be between 2 and 2000")
     if not names:
         raise ReelError("name at least one series; available_names in any reply lists them")
-    _, _, spool, _, _ = _open(index, run_id)
+    row, _, spool, _, _ = _open(index, run_id)
     rows = _rows(spool / "trainer_log.jsonl") or _rows(spool / "loss.jsonl")
-    available = sorted({k for r in rows for k in r if k not in ("step", "unix")})
+    from . import machine
+    gpu = machine.gpu_series(row["rental"])
+    available = sorted({k for r in rows for k in r if k not in ("step", "unix")}) + sorted(gpu)
     unknown = [n for n in names if n not in available]
     if unknown:
         raise ReelError(f"not logged in this run: {', '.join(unknown)}. Logged: {', '.join(available) or 'nothing yet'}")
     out = {}
-    for name in names:
+    timed_rows = [r for r in rows if r.get("unix") is not None]
+    for name in [n for n in names if n in gpu]:                  # read off the rented machine by rentguard, by time
+        pts = gpu[name]
+        total = len(pts)
+        if total > max_points:
+            stride = (total - 1) / (max_points - 1)
+            pts = [pts[round(i * stride)] for i in range(max_points)]
+        steps = []
+        for at, _ in pts:                                        # the training step being logged at that moment, if known
+            before = [r["step"] for r in timed_rows if r["unix"] <= at]
+            steps.append(int(before[-1]) if before else -1)
+        out[name] = S.OneSeries(steps=steps if timed_rows else [], values=[v for _, v in pts], unix=[t for t, _ in pts],
+                                total_points=total)
+    for name in [n for n in names if n not in gpu]:
         pts = [r for r in rows if isinstance(r.get(name), (int, float)) and not isinstance(r.get(name), bool)
                and (from_step is None or r["step"] >= from_step) and (to_step is None or r["step"] <= to_step)]
         total = len(pts)

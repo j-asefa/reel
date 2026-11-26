@@ -165,7 +165,7 @@ def test_a_moved_run_says_so_and_registers_again_under_the_same_id(fx, index, tm
     assert again.run_id == rid and again.already_registered and again.run.name == "mine" and again.run.available
 
 
-def test_the_mcp_server_lists_five_tools_and_answers_with_the_schema(fx, tmp_path):
+def test_the_mcp_server_answers_with_the_schema(fx, tmp_path):
     from mcp import Client
 
     async def go():
@@ -179,7 +179,7 @@ def test_the_mcp_server_lists_five_tools_and_answers_with_the_schema(fx, tmp_pat
             schema = next(t for t in tools.tools if t.name == "run_status").output_schema
             return names, status.structured_content, bad, schema
     names, status, bad, schema = asyncio.run(go())
-    assert names == ["findings", "list_runs", "register_run", "run_status", "series"]
+    assert {"findings", "list_runs", "register_run", "run_status", "series"} <= set(names)
     assert status["schema"] == "reel.run_status/1" and status["training"]["step"] == 60 and status["probe"]["mode"] == "answers"
     assert bad.is_error and "no run with id" in bad.content[0].text
     assert "training" in schema["properties"] and "schema" in schema["properties"]

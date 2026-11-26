@@ -1,0 +1,137 @@
+"""Renting a GPU to train on, through SkyPilot. Nothing here spends money unless the owner has allowed it.
+
+Two switches must both be on for ``launch`` to rent anything: the server's environment has ``REEL_ALLOW_SPEND=1``
+(the owner's decision, made outside the agent), and the call passes ``confirm_spend=true`` with a ``budget_usd``.
+Otherwise ``launch`` returns the plan it would have run, and what it would cost at most.
+
+The rental is driven from this machine by ``reel.launchjob``: it launches, copies the run's records back while it
+trains, and tears the machine down when the run ends, when ``max_hours`` passes or when the estimated spend reaches
+the budget, whichever is first.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Optional
+
+from . import jobs, shapes as S, train
+from .index import Index, state_dir
+from .runs import ReelError
+
+ROW = re.compile(r"^(\S+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\$ [\d.]+|-)\s+(\$ [\d.]+|-)\s+(\S+)\s*$")
+
+
+def sky_bin() -> str:
+    found = os.environ.get("REEL_SKY") or shutil.which("sky")
+    if not found:
+        raise ReelError("SkyPilot's `sky` command is not on this machine's PATH (set REEL_SKY to where it is)")
+    return found
+
+
+def spend_allowed() -> bool:
+    return os.environ.get("REEL_ALLOW_SPEND") == "1"
+
+
+def parse_offers(text: str) -> list[dict]:
+    out = []
+    for line in text.splitlines():
+        m = ROW.match(line.strip())
+        if not m or m.group(1) == "GPU":
+            continue
+        price = lambda s: None if s == "-" else float(s[2:])     # noqa: E731
+        out.append({"gpu": m.group(1), "count": int(float(m.group(2))), "cloud": m.group(3), "instance_type": m.group(4),
+                    "gpu_memory": m.group(5), "usd_per_hour": price(m.group(8)), "spot_usd_per_hour": price(m.group(9)),
+                    "region": m.group(10)})
+    return out
+
+
+def list_offers(gpu: str, cloud: Optional[str] = None, limit: int = 20) -> S.Offers:
+    """On-demand list prices for a GPU type from SkyPilot's catalogue, cheapest first. Reading it costs nothing."""
+    if not re.fullmatch(r"[A-Za-z0-9._-]+(:\d+)?", gpu or ""):
+        raise ReelError('gpu looks like "A10", "H100:1" or "RTX4090:2"')
+    try:
+        out = subprocess.run([sky_bin(), "show-gpus", gpu if ":" in gpu else gpu + ":1"], capture_output=True, text=True,
+                             timeout=120)
+    except subprocess.TimeoutExpired as e:
+        raise ReelError("`sky show-gpus` did not answer in two minutes") from e
+    offers = [o for o in parse_offers(out.stdout) if o["usd_per_hour"] is not None
+              and (cloud is None or o["cloud"].lower() == cloud.lower())]
+    offers.sort(key=lambda o: o["usd_per_hour"])
+    if not offers:
+        raise ReelError(f"SkyPilot's catalogue has no on-demand offer for {gpu}" + (f" on {cloud}" if cloud else "")
+                        + (f": {out.stderr.strip()[-200:]}" if out.returncode else ""))
+    return S.Offers(as_of=time.time(), gpu=gpu, offers=[S.Offer(**o) for o in offers[:limit]], total=len(offers),
+                    note="catalogue list prices; availability and whether your account can use a cloud are not checked")
+
+
+def _task_yaml(plan: dict) -> str:
+    q = json.dumps                                               # a JSON string is a valid YAML scalar
+    lines = [f"name: {q(plan['cluster'])}", "resources:", f"  accelerators: {q(plan['gpu'])}"]
+    if plan.get("cloud"):
+        lines.append(f"  cloud: {plan['cloud'].lower()}")
+    lines += [f"workdir: {q(plan['workdir'])}", "file_mounts:", f"  ~/reel_pkgs/circuitreel: {q(plan['circuitreel_src'])}",
+              "setup: |", *["  " + line for line in plan["setup"].splitlines()], "run: |",
+              *["  " + line for line in plan["run"].splitlines()]]
+    return "\n".join(lines) + "\n"
+
+
+def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd: float, script: Optional[str] = None,
+           template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
+           setup: Optional[str] = None, weights: bool = False, confirm_spend: bool = False) -> S.Launch:
+    """Plan, and if allowed start, a training run on a rented GPU."""
+    earlier = index.job(request_id=request_id) if request_id else None
+    if earlier is not None:
+        plan = json.loads((Path(earlier["run_dir"]) / "launch-plan.json").read_text())
+        return S.Launch(as_of=time.time(), started=True, plan=plan, job=jobs._shape(jobs.resolve(index, earlier)), reason=None)
+    if not 0 < max_hours <= 72:
+        raise ReelError("max_hours must be more than 0 and at most 72")
+    if budget_usd <= 0:
+        raise ReelError("budget_usd must be positive")
+    path = train.resolve_script(script, template)
+    offer = list_offers(gpu, cloud, limit=1).offers[0]
+    worst = round(offer.usd_per_hour * max_hours, 2)
+    if worst > budget_usd:
+        raise ReelError(f"the cheapest {gpu} is ${offer.usd_per_hour}/h on {offer.cloud}; {max_hours} h could cost ${worst}, "
+                        f"over the budget of ${budget_usd}. Lower max_hours, raise the budget or pick another GPU.")
+    import circuitreel
+    cluster = "reel-" + uuid.uuid4().hex[:8]
+    run_dir = state_dir() / "rented" / cluster
+    quoted = " ".join("'" + str(x).replace("'", "'\\''") + "'" for x in (args or []))
+    plan = {
+        "cluster": cluster, "gpu": gpu if ":" in gpu else gpu + ":1", "cloud": cloud or offer.cloud,
+        "usd_per_hour": offer.usd_per_hour, "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst,
+        "workdir": str(path.parent), "script": path.name, "circuitreel_src": str(Path(circuitreel.__file__).parent),
+        "remote_run_dir": "~/reel_run", "remote": f"{cluster}:reel_run", "local_run_dir": str(run_dir), "weights": weights,
+        "setup": setup or "pip install -q torch transformers peft accelerate safetensors",
+        "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=sky:{cluster} "
+                f"TOKENIZERS_PARALLELISM=false\ntimeout {int(max_hours * 3600)} python {path.name} {quoted}".rstrip()),
+        "idle_minutes_to_autodown": 10,
+    }
+    plan["task_yaml"] = _task_yaml(plan)
+    if not (confirm_spend and spend_allowed()):
+        why = ("pass confirm_spend=true to rent this" if spend_allowed() else
+               "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
+        return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
+    (run_dir / "task.yaml").write_text(plan["task_yaml"])
+    job = jobs.start(index, "launch", str(run_dir), [sys.executable, "-m", "reel.launchjob", str(run_dir / "launch-plan.json")],
+                     request_id, {"gpu": gpu, "max_hours": max_hours, "budget_usd": budget_usd, "script": str(path),
+                                  "args": [str(x) for x in (args or [])], "cloud": cloud, "weights": weights},
+                     env={"REEL_SKY": sky_bin()})
+    return S.Launch(as_of=time.time(), started=True, plan=plan, job=job, reason=None)
+
+
+def terminate(index: Index, cluster: str, request_id: str) -> S.Job:
+    """Tear a rented machine down by its cluster name. Safe to repeat; it never starts a machine."""
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,60}", cluster or ""):
+        raise ReelError("cluster is the name launch gave, like reel-1a2b3c4d")
+    run_dir = state_dir() / "rented" / cluster
+    return jobs.start(index, "terminate", str(run_dir), [sky_bin(), "down", "-y", cluster], request_id, {"cluster": cluster})

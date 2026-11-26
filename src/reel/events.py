@@ -111,13 +111,14 @@ def _run_events(index: Index, row: dict, now: float) -> None:
 
 def sync(index: Index) -> None:
     now = time.time()
-    for ended in jobs.refresh(index):
+    jobs.refresh(index)
+    for ended in index.jobs(states=("done", "failed", "cancelled")):      # however the end was noticed, it is told once
         index.add_event(_id(ended["job_id"], "job_finished"), ended["ended_unix"], ended["run_id"], "reel", "job_finished",
                         "info" if ended["state"] == "done" else "warning",
                         f"{ended['kind']} job {ended['job_id']} {ended['state']}",
                         {"job_id": ended["job_id"], "kind": ended["kind"], "state": ended["state"], "exit_code": ended["exit_code"]})
     for job in index.jobs():                                    # a training job's run registers itself once it exists
-        if job["kind"] == "train" and job["run_id"] is None:
+        if job["kind"] in ("train", "launch") and job["run_id"] is None:
             try:
                 reg = runs.register_run(index, job["run_dir"])
                 index.update_job(job["job_id"], run_id=reg.run_id)

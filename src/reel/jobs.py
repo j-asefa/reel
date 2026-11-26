@@ -88,7 +88,8 @@ def refresh(index: Index) -> list[dict]:
 
 
 def start(index: Index, kind: str, run_dir: str, command: list[str], request_id: str, args: dict,
-          run_id: Optional[str] = None, caveats: Optional[list[str]] = None, env: Optional[dict] = None) -> S.Job:
+          run_id: Optional[str] = None, caveats: Optional[list[str]] = None, env: Optional[dict] = None,
+          cwd: Optional[str] = None) -> S.Job:
     if not request_id or len(request_id) > 200:
         raise ReelError("request_id is required: any string you choose, the same one if you repeat this call")
     earlier = index.job(request_id=request_id)
@@ -118,7 +119,7 @@ def start(index: Index, kind: str, run_dir: str, command: list[str], request_id:
     Path(run_dir).mkdir(parents=True, exist_ok=True)
     wrapped = [sys.executable, "-m", "reel.jobwrap", job_id, str(run_dir), LOCK[cls], "--", *command]
     child = subprocess.Popen(wrapped, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                             stderr=subprocess.DEVNULL, env={**os.environ, **(env or {})}, cwd=str(run_dir))
+                             stderr=subprocess.DEVNULL, env={**os.environ, **(env or {})}, cwd=cwd or str(run_dir))
     index.update_job(job_id, state="running", pid=child.pid, pstart=proc_start(child.pid))
     _reap(child)
     return _shape(index.job(job_id=job_id))

@@ -6,14 +6,26 @@ from typing import Optional
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import runs, shapes as S
+import anyio
+
+from . import analyse, events, jobs, orchestrate, runs, shapes as S, train
 from .index import Index
 
-INSTRUCTIONS = """reel shows training and fine-tuning runs recorded with circuitreel.watch.
-Register a run directory once with register_run, then use its run_id everywhere.
-Start with run_status. findings says what the trainer was actually fed and whether the loss grades the right tokens:
-read it before interpreting loss or probe results. series returns the numbers the trainer logged.
-Replies never contain training text. A null field means it was not recorded, not that it is zero."""
+INSTRUCTIONS = """reel runs and watches training and fine-tuning jobs recorded with circuitreel.
+
+Train: start_training runs a script (yours, or template "lora") on this machine. launch plans the same on a rented
+GPU and rents only when the owner has allowed spending and you pass confirm_spend with a budget.
+Observe: register_run gives a run_id (a run started here registers itself). run_status says where it is.
+findings says what the trainer was actually fed and whether the loss grades the right tokens: read it before
+interpreting loss or probes. wait_for_event blocks until something happens; keep the next_seq it returns.
+Analyse: start_probe scores the run's snapshots (mode "answers": did it learn the task and keep what the base
+model knew; mode "full": which heads and layers the answers depend on, read with verdicts). start_export writes
+the model at a step as a folder any tool loads.
+
+Anything that takes minutes is a job: start calls return at once with a job_id and need a request_id you choose;
+repeat a call with the same request_id and you get the same job, never a second one. One job of a kind per run.
+Replies never contain training text. A null field means not recorded, not zero. caveats on a job are statements
+about how comparable its numbers are with the trainer's, not errors."""
 
 
 def _told(fn):
@@ -73,6 +85,110 @@ def build(index: Optional[Index] = None) -> MCPServer:
         """Numbers the trainer logged over steps, by its own names (loss, learning_rate, grad_norm, eval_loss, ...),
         thinned to at most max_points per name. available_names in the reply lists what this run logged."""
         return runs.series(index, run_id, names, from_step, to_step, max_points)
+
+    @mcp.tool()
+    async def wait_for_event(after_seq: Optional[int] = None, run_id: Optional[str] = None,
+                             kinds: Optional[list[str]] = None, timeout_s: float = 30.0) -> S.Events:
+        """Wait up to timeout_s (at most 60) for events after after_seq: run_started, snapshot, finding, probe_result,
+        run_finished, run_aborted, run_stalled, job_finished, and rentguard's own events for a linked rental. Returns
+        at once if there are any. Call first with after_seq omitted to learn where the stream is now, then pass the
+        next_seq you were given. A run that crashed never says finished: it shows as run_stalled."""
+        try:
+            return await anyio.to_thread.run_sync(lambda: events.wait(index, after_seq, run_id, kinds, timeout_s))
+        except runs.ReelError as e:
+            raise ToolError(str(e)) from e
+
+    @mcp.tool()
+    @_told
+    def start_probe(run_id: str, request_id: str, mode: str = "answers", device: Optional[str] = None,
+                    checkpoints_dir: Optional[str] = None, retention: bool = True, stopping: bool = True) -> S.Job:
+        """Probe every snapshot of a run, as a job. mode "answers" (minutes): accuracy on the probe prompts at each
+        step, a chat retention check and a stopping check. mode "full" (much longer): interventions on heads and
+        layers, read afterwards with verdicts. device defaults to CUDA, else the Apple GPU, else the CPU. A run
+        whose weights are the Trainer's checkpoints needs checkpoints_dir if they have moved."""
+        return analyse.start_probe(index, run_id, request_id, mode, device, checkpoints_dir, retention, stopping)
+
+    @mcp.tool()
+    @_told
+    def start_following(run_id: str, request_id: str, where: str = "local", device: Optional[str] = None,
+                        trainer_elsewhere: bool = False) -> S.Job:
+        """Probe a run's snapshots as they appear while it trains, as a job; results arrive as probe_result events and
+        in run_status.probe_in_progress. where: "local" (this machine probes; it must be able to read the run's
+        folder), "trainer" or "second_gpu" (not available yet). Refused for a run training on this machine unless
+        trainer_elsewhere is true, because the probe would compete with the training it follows."""
+        return analyse.start_following(index, run_id, request_id, where, device, trainer_elsewhere)
+
+    @mcp.tool()
+    @_told
+    def start_export(run_id: str, request_id: str, out_dir: str, step: Optional[int] = None, merge: bool = True,
+                     device: Optional[str] = None) -> S.Job:
+        """Write the model as it was at a recorded step (default: the last) as a Hugging Face model folder, as a job.
+        merge folds a LoRA adapter into its base."""
+        return analyse.start_export(index, run_id, request_id, out_dir, step, merge, device)
+
+    @mcp.tool()
+    @_told
+    def verdicts(run_id: str, step: Optional[int] = None, kind: str = "zero", metric: str = "logprob",
+                 min_effect: float = 0.1, limit: int = 50, offset: int = 0) -> S.Verdicts:
+        """After a full probe: for one step, how much the probe answers depend on each head, layer or group, largest
+        first, each with a 95% interval over prompts and a verdict (detected, small, uncertain, within_noise).
+        kind: zero, mean, patch or base. metric: logprob or margin. An effect says an answer depends on a part of the
+        model, not what that part computes; intervals cover this run's prompts, not other seeds."""
+        return analyse.verdicts(index, run_id, step, kind, metric, min_effect, limit, offset)
+
+    @mcp.tool()
+    @_told
+    def job_status(job_id: str) -> S.Job:
+        """A job's state, exit code, caveats and the last lines of its log."""
+        return jobs.status(index, job_id)
+
+    @mcp.tool()
+    @_told
+    def cancel_job(job_id: str) -> S.Job:
+        """Stop a job. A cancelled follow or probe keeps what it got through in the run's live record; a cancelled
+        launch tears its rented machine down."""
+        return jobs.cancel(index, job_id)
+
+    @mcp.tool()
+    @_told
+    def start_training(run_dir: str, request_id: str, script: Optional[str] = None, template: Optional[str] = None,
+                       args: Optional[list[str]] = None, python: Optional[str] = None,
+                       env: Optional[dict[str, str]] = None) -> S.Job:
+        """Train on this machine, as a job. Give script (your training script; it must call
+        circuitreel.watch(trainer, os.environ["REEL_RUN_DIR"])) or template "lora" (a LoRA fine-tune; args like
+        ["--model", "HuggingFaceTB/SmolLM2-135M-Instruct", "--data", "train.jsonl", "--steps", "200"], data as JSON
+        lines of {"prompt", "answer"}; "--probes" takes a circuitreel probe file). run_dir must be new. python: the
+        interpreter of the environment your script needs, if not the server's. The run registers itself; find its
+        run_id with list_runs or run_started events."""
+        return train.start_training(index, run_dir, request_id, script, template, args, python, env)
+
+    @mcp.tool()
+    @_told
+    def list_offers(gpu: str, cloud: Optional[str] = None, limit: int = 20) -> S.Offers:
+        """List prices for renting a GPU type ("A10", "H100:1", "RTX4090"), cheapest first, from SkyPilot's
+        catalogue. Costs nothing. Availability is not checked."""
+        return orchestrate.list_offers(gpu, cloud, limit)
+
+    @mcp.tool()
+    @_told
+    def launch(request_id: str, gpu: str, max_hours: float, budget_usd: float, script: Optional[str] = None,
+               template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
+               setup: Optional[str] = None, weights: bool = False, confirm_spend: bool = False) -> S.Launch:
+        """Train on a rented GPU. Without confirm_spend this only returns the plan: the price, the most it could cost
+        (price x max_hours, refused if over budget_usd) and the SkyPilot task. With confirm_spend, and only if this
+        server's owner has allowed spending, it rents the machine as a job that copies the run's records back here
+        while it trains and tears the machine down when the run ends, at max_hours, or when the estimated spend
+        reaches budget_usd. script's folder is uploaded as the working directory; setup is the shell that installs
+        what it needs. weights also copies the snapshots back, which following or probing here needs."""
+        return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
+                                  weights, confirm_spend)
+
+    @mcp.tool()
+    @_told
+    def terminate(cluster: str, request_id: str) -> S.Job:
+        """Tear down a rented machine by the cluster name launch gave it. Use it when a launch job's state is unknown
+        or its teardown failed. It never rents anything."""
+        return orchestrate.terminate(index, cluster, request_id)
 
     return mcp
 

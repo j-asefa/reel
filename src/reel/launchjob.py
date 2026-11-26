@@ -1,0 +1,90 @@
+"""Drives one rented training run from this machine: launch, copy the records back, tear down.
+
+    python -m reel.launchjob PLAN.json
+
+The machine is torn down in every ending this process lives to see: the run finished, ``max_hours`` passed, the
+estimated spend reached the budget, the launch failed, or this job was cancelled. If this process is itself killed
+outright, the rental's own limits still apply (the run is under ``timeout`` and the cluster is launched with
+autodown when idle), and ``terminate`` tears it down by name.
+
+``launch.json`` in the run directory says what happened, and is rewritten as it goes.
+"""
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import mirror
+
+
+def main(argv=None) -> int:
+    plan = json.loads(Path((argv or sys.argv[1:])[0]).read_text())
+    sky = os.environ.get("REEL_SKY", "sky")
+    local, cluster = Path(plan["local_run_dir"]), plan["cluster"]
+    status = {"format": "reel.launch/1", "cluster": cluster, "cloud": plan["cloud"], "gpu": plan["gpu"],
+              "usd_per_hour": plan["usd_per_hour"], "budget_usd": plan["budget_usd"], "max_hours": plan["max_hours"],
+              "state": "launching", "started_unix": time.time(), "estimated_usd": 0.0, "ended_unix": None,
+              "ending": None, "teardown": None}
+    stopping = {"now": False}
+
+    def write():
+        tmp = local / "launch.json.tmp"
+        tmp.write_text(json.dumps(status, indent=1) + "\n")
+        os.replace(tmp, local / "launch.json")
+
+    def stop(signum, frame):
+        stopping["now"] = True
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    write()
+    code = 1
+    try:
+        up = subprocess.run([sky, "launch", "-y", "-c", cluster, "--detach-run", "--down", "--idle-minutes-to-autostop",
+                             str(plan["idle_minutes_to_autodown"]), str(local / "task.yaml")])
+        if up.returncode != 0:
+            status.update(state="failed", ending=f"sky launch exited {up.returncode}")
+            return 1
+        status.update(state="training", training_unix=time.time())
+        write()
+
+        def over():
+            hours = (time.time() - status["started_unix"]) / 3600
+            status["estimated_usd"] = round(hours * plan["usd_per_hour"], 4)
+            write()
+            if stopping["now"]:
+                status["ending"] = "cancelled"
+            elif hours >= plan["max_hours"]:
+                status["ending"] = f"max_hours ({plan['max_hours']}) reached"
+            elif status["estimated_usd"] >= plan["budget_usd"]:
+                status["ending"] = f"the estimated spend reached the budget of ${plan['budget_usd']}"
+            return status["ending"] is not None
+        ended = mirror.loop(plan["remote"], local, float(plan.get("copy_every_s", 20.0)), bool(plan.get("weights")),
+                            plan["max_hours"] * 3600 + 600, stop=over)
+        if status["ending"] is None:
+            status["ending"] = f"the run's record says {ended}" if ended in ("finished", "aborted") else f"copying ended: {ended}"
+        mirror.rsync(plan["remote"], local, bool(plan.get("weights")))     # one last copy before the machine goes
+        status["state"] = "done" if ended == "finished" else "stopped"
+        code = 0 if ended == "finished" else 1
+    finally:
+        for attempt in range(3):
+            down = subprocess.run([sky, "down", "-y", cluster])
+            status["teardown"] = "ok" if down.returncode == 0 else f"sky down exited {down.returncode} (attempt {attempt + 1})"
+            if down.returncode == 0:
+                break
+            time.sleep(10)
+        hours = (time.time() - status["started_unix"]) / 3600
+        status.update(ended_unix=time.time(), estimated_usd=round(hours * plan["usd_per_hour"], 4))
+        if status["state"] in ("launching", "training"):
+            status["state"] = "failed"
+        write()
+        print(json.dumps(status), flush=True)
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

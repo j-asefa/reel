@@ -121,7 +121,8 @@ class Findings(BaseModel):
 
 
 class OneSeries(BaseModel):
-    steps: list[int]
+    steps: list[int] = Field(description="the training step of each point. For a GPU series read by time: the step "
+                                         "being logged at that moment, -1 before the first, or empty when the run has no times")
     values: list[float]
     unix: Optional[list[float]] = Field(None, description="when each row was logged; null for runs recorded without times")
     total_points: int
@@ -198,3 +199,32 @@ class Verdicts(BaseModel):
     counts: dict[str, int]
     verdicts: list[Verdict]
     scope: str
+
+
+class Offer(BaseModel):
+    gpu: str
+    count: int
+    cloud: str
+    instance_type: str
+    gpu_memory: Optional[str] = None
+    usd_per_hour: float
+    spot_usd_per_hour: Optional[float] = None
+    region: Optional[str] = None
+
+
+class Offers(BaseModel):
+    schema_: str = Field("reel.offers/1", alias="schema")
+    as_of: float
+    gpu: str
+    offers: list[Offer]
+    total: int
+    note: str
+
+
+class Launch(BaseModel):
+    schema_: str = Field("reel.launch/1", alias="schema")
+    as_of: float
+    started: bool = Field(description="false when this is only the plan and nothing was rented")
+    reason: Optional[str] = Field(None, description="why nothing was started")
+    plan: dict = Field(description="cluster name, price, the most it could cost, the SkyPilot task, where the run lands")
+    job: Optional[Job] = None
