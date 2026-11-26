@@ -6,6 +6,7 @@ these callbacks only replace the three calls around the optimiser step.
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 from typing import Optional
 
@@ -86,12 +87,19 @@ class HFSnapshotCallback(_HFBase):
     Only the main process writes (``state.is_world_process_zero``)."""
 
     def __init__(self, out_dir, probes=None, snapshots: Optional[int] = None, every: Optional[int] = None,
-                 batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto"):
+                 batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto",
+                 adaptive: Optional[float] = None, adaptive_window: int = 10, adaptive_max: int = 100):
         from ..offline import BATCH_MODES, WEIGHT_MODES
         if batch not in BATCH_MODES:
             raise ValueError(f"batch must be one of {BATCH_MODES}, got {batch!r}")
         if weights not in WEIGHT_MODES:
             raise ValueError(f"weights must be one of {WEIGHT_MODES}, got {weights!r}")
+        if adaptive is not None and not adaptive > 0:
+            raise ValueError("adaptive must be a positive relative change, for example 0.1")
+        if weights == "checkpoints" and adaptive is not None:
+            raise ValueError("adaptive adds circuitreel's own snapshots; with weights=\"checkpoints\" the Trainer's save_steps decides the steps")
+        self.adaptive, self.adaptive_window, self.adaptive_max = adaptive, adaptive_window, adaptive_max
+        self._loss_hook, self._losses, self._no_loss_warned = None, [], False
         if weights == "checkpoints" and (snapshots is not None or every is not None):
             raise ValueError("snapshots= and every= schedule circuitreel's own snapshots; with weights=\"checkpoints\" "
                              "the Trainer's save_steps decides the steps")
@@ -121,7 +129,7 @@ class HFSnapshotCallback(_HFBase):
         self.spool.mkdir(parents=True, exist_ok=True)
         self.recipe = write_recipe(model, self.spool, tok)
         mode, why = choose_weights(self.weights, args, state, self.recipe,
-                                   scheduled=self.snapshots is not None or self.every is not None)
+                                   scheduled=self.snapshots is not None or self.every is not None or self.adaptive is not None)
         self.weights_used = mode
         if mode == "checkpoints":
             write_weights_record(model, self.spool, args, state, why)
@@ -131,7 +139,16 @@ class HFSnapshotCallback(_HFBase):
             schedule = {"every": self.every} if self.every else {"probes": self.snapshots or 10}
             self.writer = SnapshotWriter(model, self.spool, total_steps=state.max_steps or None,
                                          run_info={"trainer": type(self).__module__, "max_steps": state.max_steps,
-                                                   "weights_why": why}, **schedule)
+                                                   "weights_why": why}, adaptive=self.adaptive,
+                                         adaptive_window=self.adaptive_window, adaptive_max=self.adaptive_max, **schedule)
+            if self.adaptive is not None:
+                # the loss the trainer computes anyway, read from the model's own training output: no extra pass
+                def keep_loss(module, args_, output):
+                    if module.training:
+                        loss = output.get("loss") if isinstance(output, dict) else getattr(output, "loss", None)
+                        if loss is not None:
+                            self._losses.append(loss.detach())
+                self._loss_hook = model.register_forward_hook(keep_loss)
         if self.probes is not None:
             shutil.copyfile(self.probes, self.spool / PROBES)
         self._keep("the training settings", self._write_training, args, state, dict(kwargs, model=model))
@@ -200,7 +217,17 @@ class HFSnapshotCallback(_HFBase):
 
     def on_step_end(self, args, state, control, **kwargs):
         if self.writer is not None:
-            self.writer.after_step(state.global_step)
+            loss = None
+            if self.adaptive is not None:
+                if self._losses:                          # several forward passes per step with gradient accumulation
+                    import torch
+                    loss = float(torch.stack([x.float().mean() for x in self._losses]).mean().item())
+                    self._losses.clear()
+                elif not self._no_loss_warned:
+                    self._no_loss_warned = True
+                    warnings.warn("circuitreel: adaptive snapshots need the model's training output to carry a loss; "
+                                  "none was seen, so only the scheduled snapshots are written")
+            self.writer.after_step(state.global_step, loss)
 
     def on_log(self, args, state, control, logs=None, **kwargs):
         if self.weights_used is None or not logs:
@@ -227,6 +254,9 @@ class HFSnapshotCallback(_HFBase):
 
     def on_train_end(self, args, state, control, **kwargs):
         self._drop_batch_hook()
+        if self._loss_hook is not None:
+            self._loss_hook.remove()
+            self._loss_hook = None
         if self.writer is not None:
             self.writer.close()
             self.writer = None

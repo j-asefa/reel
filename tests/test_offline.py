@@ -555,3 +555,17 @@ def test_training_record_has_the_model_section(tmp_path):
     assert model["trainable"]["embeddings"] is False and "q_proj.lora_A" in model["trainable"]["module_kinds"]
     assert model["attn_implementation"]
     assert "packing" not in training["arguments"]                 # a plain Trainer has no SFT settings
+
+
+def test_watch_adaptive_adds_snapshots_from_the_trainers_own_loss_and_leaves_training_alone(tmp_path):
+    plain = lora_train(tmp_path)
+    run = tmp_path / "runs" / "a"
+    watched = lora_train(tmp_path, run, adaptive=1e-4, adaptive_window=1)       # this tiny run's loss moves by parts in a thousand
+    for (n, a), (_, b) in zip(plain.state_dict().items(), watched.state_dict().items()):
+        assert torch.equal(a, b), f"{n} diverged with adaptive snapshots"
+    manifest, rows = read_spool(run / "spool")
+    added = manifest["adaptive"]["steps"]
+    assert added and [r["step"] for r in rows] == sorted({0, 3, 6, 9, 12, *added})
+    assert not watched._forward_hooks                                           # the loss hook is gone when training ends
+    with pytest.raises(ValueError, match="save_steps decides"):
+        watch(None, tmp_path / "runs" / "b", weights="checkpoints", adaptive=0.1)

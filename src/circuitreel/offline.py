@@ -89,7 +89,8 @@ class SetupError(RuntimeError):
 
 # ---------------------------------------------------------------------- trainer side
 def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every: Optional[int] = None,
-          batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto"):
+          batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto",
+          adaptive: Optional[float] = None, adaptive_window: int = 10, adaptive_max: int = 100):
     """Add snapshot writing to a Hugging Face ``Trainer`` (also TRL's ``SFTTrainer`` and
     Unsloth, which train through it). Call before ``trainer.train()``.
 
@@ -107,6 +108,12 @@ def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every:
     snapshots : how many to write over the run, plus step 0 and the last step (default 10).
         Giving it (or ``every``) means the spool.
     every : alternatively, snapshot every ``every`` optimiser steps.
+    adaptive : also snapshot between the scheduled steps whenever the training loss, smoothed over about
+        ``adaptive_window`` steps, has moved by this share since the last snapshot (``0.1`` = 10%), up to
+        ``adaptive_max`` extra snapshots. The loss is the one the Trainer computes anyway, read from the model's
+        training output; no forward pass is added. So a stretch where training is changing fast is saved finely
+        and a flat stretch is not. It follows the training loss, not your probe answers: a change the loss does
+        not show (an ability lost on other inputs, say) adds no snapshots. Giving it means the spool.
     batch : what to keep of the first training batch (``first_batch.json``). ``"full"``: up to
         8 rows with their token ids, label mask and decoded text, which is a sample of the
         training data. ``"counts"``: lengths, padding and which positions are scored, with no
@@ -125,7 +132,8 @@ def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every:
     LoRA adapter) and a background thread writes them; the first batch is read, not altered."""
     from .integrations.hf import HFSnapshotCallback
     cb = HFSnapshotCallback(out_dir, probes=probes, snapshots=snapshots, every=every, batch=batch,
-                            answer_marker=answer_marker, weights=weights)
+                            answer_marker=answer_marker, weights=weights, adaptive=adaptive,
+                            adaptive_window=adaptive_window, adaptive_max=adaptive_max)
     cb.trainer = trainer                                  # for the collator's name, read when training starts
     trainer.add_callback(cb)
     return cb

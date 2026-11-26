@@ -281,3 +281,38 @@ def test_a_prober_in_a_wider_precision_needs_allow_cast(tmp_path):
             p.data = p.data.double()
     with pytest.raises(SpoolError, match="frozen weights"):
         SpoolProber(other, tmp_path / "s", recorder(other), allow_cast=True)
+
+
+def test_adaptive_snapshots_follow_the_loss():
+    """Extra snapshots where the loss given to after_step moves, none where it is flat, a cap, and a manifest entry."""
+    import json
+    import tempfile
+    from pathlib import Path
+
+    import torch
+
+    from circuitreel import SnapshotWriter
+    from circuitreel.snapshots import MANIFEST, read_spool
+
+    def run(losses, **kw):
+        d = Path(tempfile.mkdtemp())
+        w = SnapshotWriter(torch.nn.Linear(3, 2), d, every=1000, total_steps=len(losses), background=False, **kw)
+        for s, v in enumerate(losses, 1):
+            w.after_step(s, v)
+        w.close()
+        return [r["step"] for r in read_spool(d)[1]], json.loads((d / MANIFEST).read_text())
+
+    falling = [3.0] * 20 + [3.0 - 0.1 * i for i in range(20)] + [1.0] * 20          # flat, a fall, flat
+    steps, manifest = run(falling, adaptive=0.1)
+    added = manifest["adaptive"]["steps"]
+    assert steps == sorted({0, 60, *added}) and added
+    assert all(20 < s <= 55 for s in added), added                 # only where the loss was moving (the smoothing lags a little)
+    assert manifest["adaptive"]["relative_change"] == 0.1
+    assert run(falling)[0] == [0, 60] and "adaptive" not in run(falling)[1]          # off by default
+    assert run([3.0] * 60, adaptive=0.1)[0] == [0, 60]                               # a flat loss adds nothing
+    assert len(run(falling, adaptive=0.1, adaptive_max=2)[1]["adaptive"]["steps"]) == 2
+    assert run([float("nan")] * 10 + falling, adaptive=0.1)[0][0] == 0               # a NaN loss is ignored, not a trigger
+    assert len(run(falling, adaptive=0.02)[1]["adaptive"]["steps"]) > len(added)     # a finer threshold, more snapshots
+    import pytest
+    with pytest.raises(ValueError, match="positive"):
+        SnapshotWriter(torch.nn.Linear(3, 2), Path(tempfile.mkdtemp()), every=1, adaptive=0)

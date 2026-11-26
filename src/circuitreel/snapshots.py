@@ -137,7 +137,16 @@ class SnapshotWriter:
     def __init__(self, model: nn.Module, spool, every: Optional[int] = None, probes: Optional[int] = None,
                  total_steps: Optional[int] = None, extra_steps: Iterable[int] = (), capture_initial: bool = True,
                  background: bool = True, max_pending: int = 4, run_info: Optional[dict] = None,
-                 steps: Optional[Iterable[int]] = None):
+                 steps: Optional[Iterable[int]] = None, adaptive: Optional[float] = None, adaptive_window: int = 10,
+                 adaptive_max: int = 100):
+        if adaptive is not None and not adaptive > 0:
+            raise ValueError("adaptive must be a positive relative change, for example 0.1")
+        # adaptive: also snapshot between scheduled steps when the smoothed training loss given to after_step has
+        # moved by this share since the last snapshot. Nothing is computed for it: the loss is the trainer's own.
+        self.adaptive = None if adaptive is None else float(adaptive)
+        self.adaptive_window, self.adaptive_max = max(1, int(adaptive_window)), max(0, int(adaptive_max))
+        self.adaptive_steps: list = []
+        self._ema = self._ema_ref = self._ema_floor = None
         if steps is not None:
             if every is not None or probes is not None:
                 raise ValueError("pass exactly one of every=, probes= or steps=")
@@ -186,12 +195,34 @@ class SnapshotWriter:
     def after_step(self, step: int, loss=None) -> bool:
         """Call once after ``optimizer.step()``. Snapshots only on scheduled steps."""
         step = int(step)
-        if step % self.every != 0 and step not in self.extra_steps:
+        moved = self._loss_moved(loss)
+        scheduled = step % self.every == 0 or step in self.extra_steps
+        if step in self._written or not (scheduled or moved):
             return False
-        if step in self._written:
-            return False
+        if not scheduled:
+            self.adaptive_steps.append(step)
         self.snapshot(step, loss)
+        self._ema_ref = self._ema
         return True
+
+    def _loss_moved(self, loss) -> bool:
+        """Update the smoothed loss; whether it has moved by ``adaptive`` (relative) since the last snapshot."""
+        if self.adaptive is None or loss is None:
+            return False
+        v = float(loss.detach().item() if torch.is_tensor(loss) else loss)
+        if v != v:                                       # a NaN loss says nothing about movement
+            return False
+        if self._ema is None:
+            self._ema, self._ema_floor = v, 0.05 * abs(v)
+        else:
+            a = 2.0 / (self.adaptive_window + 1)
+            self._ema += a * (v - self._ema)
+        if self._ema_ref is None:
+            self._ema_ref = self._ema
+            return False
+        if len(self.adaptive_steps) >= self.adaptive_max:
+            return False
+        return abs(self._ema - self._ema_ref) >= self.adaptive * max(abs(self._ema_ref), self._ema_floor)
 
     def snapshot(self, step: int, loss=None) -> None:
         if self._error is not None:
@@ -216,6 +247,13 @@ class SnapshotWriter:
         if self._error is not None:
             raise SpoolError("the snapshot writer thread failed") from self._error
         self.manifest.update(state=state, closed_unix=time.time(), snapshots=len(self._written))
+        if self.adaptive is not None:
+            self.manifest["adaptive"] = {
+                "signal": "the training loss given to after_step, smoothed (exponential mean)",
+                "relative_change": self.adaptive, "window": self.adaptive_window, "max_extra_snapshots": self.adaptive_max,
+                "steps": sorted(self.adaptive_steps),
+                "meaning": "snapshots added between the scheduled ones because the smoothed training loss had moved by "
+                           "relative_change since the last snapshot"}
         _atomic_json(self.spool / MANIFEST, self.manifest)
 
     def __enter__(self):
