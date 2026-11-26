@@ -72,8 +72,9 @@ changes sign at steps 36 to 41, and the margin and the name movers cross zero to
 
 * Events that sat somewhere in a gap of 17 steps (36 to 53) are now placed within about 3.
 * The check ran after every one of 1,889 unscheduled steps and took 82 to 91 seconds in all, about as long as the
-  training itself (90 to 94 s). Probing took another 170 to 190 s. `adaptive_every` would cut the check's share.
-* With only groups recorded (no single heads, no base-model patch) a probe took under 2 seconds, against about 15
+  training itself (90 to 94 s). The 95 to 110 probes took another 86 to 103 s. `adaptive_every` would cut the check's
+  share.
+* With only groups recorded (no single heads, no base-model patch) a probe took about 1 second, against about 15
   in the first run.
 
 ## Limits
