@@ -54,7 +54,8 @@ def build(index: Optional[Index] = None) -> MCPServer:
     @_told
     def run_status(run_id: str) -> S.RunStatus:
         """Where a run is: training state, step and loss, the newest snapshot, how many input checks fired, and what
-        the last probe found (accuracy per probe group at the newest probed step, and the chat retention count)."""
+        the last finished probe found (accuracy per probe group at the newest probed step, and the chat retention
+        count). probe_in_progress, when present, is a probe still running or one that stopped partway."""
         return runs.run_status(index, run_id)
 
     @mcp.tool()

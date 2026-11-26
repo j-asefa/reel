@@ -77,7 +77,10 @@ class ChatRetention(BaseModel):
 
 
 class Probe(BaseModel):
-    state: Optional[str] = Field(None, description="running while a probe is still writing the record, else finished")
+    state: Optional[str] = Field(None, description="finished, or running for a record still being written")
+    job_state: Optional[str] = Field(None, description="for probe_in_progress: the state of the server's job that "
+                                     "is writing it; null when no job of this server wrote it, so it may be running "
+                                     "or may have stopped partway")
     mode: str = Field(description='"answers" or "full" (interventions), as the record itself says')
     steps: list[int]
     groups: list[ProbeGroup] = Field(description="one row per probe group at the newest probed step")
@@ -92,7 +95,10 @@ class RunStatus(BaseModel):
     as_of: float
     training: Training
     findings: Optional[FindingCounts] = None
-    probe: Optional[Probe] = None
+    probe: Optional[Probe] = Field(None, description="the last probe that finished; verdicts reads the same record")
+    probe_in_progress: Optional[Probe] = Field(
+        None, description="the record so far of a probe that is running, or that stopped partway and has not been "
+                          "replaced; it does not hide the last finished probe")
     rental: Optional[Rental] = None
     machine: Optional[dict] = Field(None, description="rentguard's view of the rented machine; null until a rental is linked")
     jobs: list[dict] = Field(default_factory=list)

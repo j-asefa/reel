@@ -138,10 +138,10 @@ def _newest_checkpoint(checkpoint_dir) -> Optional[tuple[int, float]]:
         return None
 
 
-def _probe(run_dir: Path) -> Optional[S.Probe]:
-    """What a probe has found. While one runs (or after one that stopped partway) circuitreel keeps the record so
-    far in ``run.live.json``; ``run.json`` is only ever the last finished probe. The live one is the newer."""
-    run = _json(run_dir / "run.live.json") or _json(run_dir / "run.json")
+def _probe(path: Path) -> Optional[S.Probe]:
+    """One probe record as the reply shape. ``run.json`` is the last probe that finished; ``run.live.json`` is the
+    record so far of one that is running, or that stopped partway and has not been replaced by the next probe."""
+    run = _json(path)
     if not run or "steps" not in run:
         return None
     probe, info = run.get("probe") or {}, run.get("run") or {}
@@ -217,7 +217,8 @@ def run_status(index: Index, run_id: str) -> S.RunStatus:
                        training=_training(spool, kind, manifest),
                        findings=S.FindingCounts(warnings=sum(f["severity"] == "warning" for f in fired),
                                                 notes=sum(f["severity"] == "note" for f in fired)),
-                       probe=_probe(run_dir), rental=S.Rental(**row["rental"]) if row["rental"] else None)
+                       probe=_probe(run_dir / "run.json"), probe_in_progress=_probe(run_dir / "run.live.json"),
+                       rental=S.Rental(**row["rental"]) if row["rental"] else None)
 
 
 def findings(index: Index, run_id: str) -> S.Findings:

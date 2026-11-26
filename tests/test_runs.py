@@ -98,13 +98,16 @@ def test_run_status_reads_training_probe_and_rental(fx, index):
 def test_run_status_while_a_probe_is_still_writing(fx, index):
     """circuitreel keeps a running probe's record in run.live.json, beside the last finished run.json."""
     rid = runs.register_run(index, str(fx / "spool-new")).run_id
+    assert runs.run_status(index, rid).probe_in_progress is None
     shutil.copy(FIXTURES / "running-run.json", fx / "spool-new" / "run.live.json")
-    p = runs.run_status(index, rid).probe
-    assert p.state == "running" and p.mode == "answers" and 1 < len(p.steps) < 11
-    assert p.chat_retention is None and {g.step for g in p.groups} == {p.steps[-1]}
-    (fx / "spool-new" / "run.live.json").unlink()                # the probe finished: the finished record again
-    p = runs.run_status(index, rid).probe
-    assert p.state == "finished" and len(p.steps) == 11 and p.chat_retention.kept == 45
+    status = runs.run_status(index, rid)
+    live, done = status.probe_in_progress, status.probe
+    assert live.state == "running" and live.mode == "answers" and 1 < len(live.steps) < 11 and live.job_state is None
+    assert live.chat_retention is None and {g.step for g in live.groups} == {live.steps[-1]}
+    # the last finished probe is still what `probe` describes: a partial record never hides it
+    assert done.state == "finished" and len(done.steps) == 11 and done.chat_retention.kept == 45
+    old = runs.run_status(index, runs.register_run(index, str(fx / "spool-old")).run_id)
+    assert old.probe is None and old.probe_in_progress is None
 
 
 def test_checkpoint_runs_show_a_snapshot_only_when_the_trainers_folder_is_here(fx, index, tmp_path):
