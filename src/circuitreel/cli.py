@@ -63,7 +63,8 @@ def main(argv=None):
     o.add_argument("--no-stopping", action="store_true")
     w = sub.add_parser("swap", help="where a fine-tune put a behaviour: run HOST with chosen heads' weights taken from DONOR "
                                     "and measure the answer margin, with controls and intervals")
-    w.add_argument("host", help="the model that receives heads: a hub id or a directory (or an adapter, with --base)")
+    w.add_argument("host", help="the model that receives heads: a hub id or a directory (or an adapter, with --base), or a step "
+                                "of a recorded run as runs/x@0, runs/x@200 or runs/x@last")
     w.add_argument("donor", help="the model the heads' weights come from")
     w.add_argument("--probes", required=True, help="probe file (JSON lines) with a one-token target and foil per prompt")
     w.add_argument("--base", default=None, help="the base model, when HOST or DONOR is a PEFT adapter")
@@ -228,6 +229,7 @@ def main(argv=None):
         return 0
     if args.cmd == "swap":
         from .offline import SetupError
+        from .snapshots import SpoolError
         from .weightswap import SwapError, parse_heads, swap
         try:
             groups = {}
@@ -252,7 +254,7 @@ def main(argv=None):
                  out=args.out, dtype=args.dtype, device=args.device, seed=args.seed, neuron_groups=neuron_groups,
                  changed_neurons=args.changed_neurons, outputs=args.outputs, patterns=args.patterns, avoid=parse_heads(args.avoid) if args.avoid else None, parts=args.parts,
                  positions=None if args.positions in (None, "all") else ("last" if args.positions == "last" else [int(x) for x in args.positions.split(",")]))
-        except (SwapError, SetupError) as err:
+        except (SwapError, SetupError, SpoolError) as err:
             print(f"circuitreel swap: {err}", file=sys.stderr)
             return 2
         return 0

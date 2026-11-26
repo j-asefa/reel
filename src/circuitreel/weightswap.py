@@ -676,9 +676,36 @@ def lines(res: dict, top: int = 12) -> List[str]:
     return out
 
 
+def run_step(spec: str):
+    """``(run directory, step)`` when ``spec`` names a step of a ``circuitreel.watch`` run, as ``runs/x@200``,
+    ``runs/x@0`` or ``runs/x@last`` (step ``None``); otherwise ``None``. A step is only read from a directory that
+    holds a run, so a hub id with an ``@`` in it is left alone."""
+    path, sep, step = str(spec).rpartition("@")
+    if not sep or not path:
+        return None
+    from pathlib import Path
+    if not any((Path(path) / d / "spool.json").exists() or (Path(path) / d / "weights.json").exists() for d in (".", "spool")):
+        return None
+    if step != "last" and not step.isdigit():
+        raise SwapError(f"{spec}: after @ give a recorded step or 'last'")
+    return path, (None if step == "last" else int(step))
+
+
+def load_run_step(spec: str, dtype: Optional[str] = None, device: Optional[str] = None):
+    """``(model, tokenizer or None, info)`` for a step of a recorded run: the model as it was then, any adapter merged
+    in, rebuilt as ``circuitreel probe`` rebuilds it and refused if its frozen weights are not the trainer's."""
+    from .atstep import model_at
+    path, step = run_step(spec)
+    if dtype is not None:
+        raise SwapError(f"{spec} is a step of a recorded run and loads in the precision the run was trained in; leave --dtype out")
+    return model_at(path, step, device=device, merge=True)
+
+
 def load(spec: str, base: Optional[str] = None, dtype: Optional[str] = None, device: Optional[str] = None):
-    """A whole model, or a PEFT adapter merged into ``base``."""
+    """A whole model, a PEFT adapter merged into ``base``, or a step of a recorded run (``runs/x@200``)."""
     from .cost import _load_model, is_adapter
+    if run_step(spec) is not None:
+        return load_run_step(spec, dtype, device)[0]
     if is_adapter(spec):
         if not base:
             raise SwapError(f"{spec} is an adapter: give --base, the model it was trained on")
@@ -691,12 +718,26 @@ def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=N
          out=None, dtype: Optional[str] = None, device: Optional[str] = None, seed: int = 0, log=print,
          neuron_groups=None, changed_neurons: Optional[float] = None, outputs: bool = False, patterns: bool = False,
          positions=None, avoid=None, parts: bool = False) -> dict:
-    """The command: load two models and a probe file, measure, print, and write ``swap.json`` into ``out``."""
+    """The command: load two models and a probe file, measure, print, and write ``swap.json`` into ``out``. Either
+    model may be a step of a recorded run (``runs/x@0``, ``runs/x@200``, ``runs/x@last``): two steps of one run are
+    the base and the fine-tune, with no second model to find."""
     from transformers import AutoTokenizer
     from .offline import load_probe_file
-    tok = None
+    tok, models, steps = None, [], {}
+    for role, spec in (("host", host), ("donor", donor)):
+        if run_step(spec) is not None:
+            m, t, info = load_run_step(spec, dtype, device)
+            tok = tok or t
+            steps[role] = {k: info[k] for k in ("run", "step", "loss", "base", "merged", "trainer_mixed_precision")}
+            log(f"{role}: step {info['step']} of {info['run']}" + (f", adapter merged into {info['base']}" if info["merged"] else ""))
+            if info.get("trainer_mixed_precision"):
+                log(f"  the Trainer ran this model under {info['trainer_mixed_precision']} autocast; margins here are the weights' "
+                    "without it, and differ from the trainer's own by rounding")
+            models.append(m)
+        else:
+            models.append(None)
     for spec in (host, donor, base):
-        if spec and tok is None:
+        if spec and tok is None and run_step(spec) is None:
             try:
                 tok = AutoTokenizer.from_pretrained(spec)
             except Exception:                            # noqa: BLE001
@@ -704,13 +745,13 @@ def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=N
     probes = load_probe_file(probes_path, tok)
     if not probes:
         raise SwapError(f"no probes in {probes_path}")
-    a, b = load(host, base, dtype, device), load(donor, base, dtype, device)
+    a, b = (m if m is not None else load(spec, base, dtype, device) for m, spec in zip(models, (host, donor)))
     neuron_groups = dict(neuron_groups or {})
     if changed_neurons:
         neuron_groups[f"most_changed_{changed_neurons:g}"] = most_changed_neurons(a, b, changed_neurons)
     res = weight_swap(a, b, probes, heads=heads, groups=groups, controls=controls, seed=seed, neuron_groups=neuron_groups, outputs=outputs,
                       patterns=patterns, positions=positions, avoid=avoid, parts=parts)
-    res.update(host_model=str(host), donor_model=str(donor), base_model=base)
+    res.update(host_model=str(host), donor_model=str(donor), base_model=base, **({"run_steps": steps} if steps else {}))
     for text in lines(res):
         log(text)
     if out is not None:

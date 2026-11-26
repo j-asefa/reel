@@ -91,3 +91,42 @@ def test_following_a_run_that_is_still_training(tmp_path):
     assert list(live) == [2]                                                           # the run finished: following ends
     calls = []
     assert list(steps(tmp_path / "spool", follow=True, refresh=lambda: calls.append(1))) == [0, 1, 2] and len(calls) >= 2
+
+
+def test_swap_between_two_steps_of_one_run(tmp_path, capsys):
+    """`circuitreel swap runs/x@0 runs/x@last`: the base and the fine-tune both come out of one recorded run."""
+    from circuitreel import weightswap as W
+    run = tmp_path / "runs" / "x"
+    trained = lora_train(tmp_path, run)
+    recorded = list(steps(run))
+    assert W.run_step(f"{run}@0") == (str(run), 0) and W.run_step(f"{run}@last") == (str(run), None)
+    assert W.run_step("org/model@main") is None and W.run_step(str(run)) is None       # only a run directory has steps
+    with pytest.raises(W.SwapError, match="recorded step or 'last'"):
+        W.run_step(f"{run}@soon")
+    probes = tmp_path / "p.jsonl"
+    rows = [{"ids": [1, 5, 2, 7, 1], "target_id": 5, "foil_id": 7}, {"ids": [3, 8, 4, 9, 3], "target_id": 8, "foil_id": 9},
+            {"ids": [2, 6, 1, 10, 5], "target_id": 10, "foil_id": 6}]
+    probes.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    res = W.swap(f"{run}@0", f"{run}@last", probes, heads="all", parts=True, device="cpu", out=tmp_path / "o", log=lambda *_: None)
+    assert res["run_steps"]["host"]["step"] == 0 and res["run_steps"]["donor"]["step"] == STEPS
+    # the two ends of the swap are the base model and the trained one
+    plain = [{"ids": r["ids"], "target": r["target_id"], "foil": r["foil_id"]} for r in rows]
+    from transformers import AutoModelForCausalLM
+    base = AutoModelForCausalLM.from_pretrained(base_dir(tmp_path)).eval()
+    want_host = sum(W.margins(base, plain)) / 3
+    want_donor = sum(W.margins(trained.eval(), plain)) / 3
+    assert res["host"]["mean_margin"] == pytest.approx(want_host, abs=1e-3)
+    assert res["donor"]["mean_margin"] == pytest.approx(want_donor, abs=1e-3)
+    # the adapter trained attention projections only, so all of the change is in the attention part
+    by = {r["name"]: r for r in res["effects"]}
+    assert by["attention"]["share_of_gap"] == pytest.approx(1.0, abs=1e-2) and by["mlp"]["change"] == 0.0
+    assert json.loads((tmp_path / "o" / "swap.json").read_text())["run_steps"]["donor"]["run"] == str(run)
+
+    capsys.readouterr()
+    args = ["swap", f"{run}@{recorded[1]}", f"{run}@last", "--probes", str(probes), "--device", "cpu", "--parts"]
+    assert main(args) == 0
+    out = capsys.readouterr().out
+    assert f"host: step {recorded[1]} of" in out and f"donor: step {STEPS} of" in out and "part attention" in out
+    assert main(["swap", f"{run}@999", f"{run}@last", "--probes", str(probes), "--device", "cpu", "--parts"]) == 2
+    assert "was not recorded" in capsys.readouterr().err
+    assert main(args + ["--dtype", "float32"]) == 2 and "leave --dtype out" in capsys.readouterr().err
