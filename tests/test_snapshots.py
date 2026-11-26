@@ -316,3 +316,44 @@ def test_adaptive_snapshots_follow_the_loss():
     import pytest
     with pytest.raises(ValueError, match="positive"):
         SnapshotWriter(torch.nn.Linear(3, 2), Path(tempfile.mkdtemp()), every=1, adaptive=0)
+
+
+def test_byte_fingerprint_decides_and_older_runs_still_verify(tmp_path):
+    """The device-independent fingerprint is what a prober compares when the run has one; a run written before it
+    existed is still verified by the older sum; and a model with other frozen weights is refused either way."""
+    from circuitreel.snapshots import byte_fingerprint, fingerprints
+    m = build()
+    assert byte_fingerprint(build()) == byte_fingerprint(m) != byte_fingerprint(build(seed=8))
+    assert byte_fingerprint(m).startswith("b1:")
+    wide = build()
+    for p in wide.parameters():
+        if not p.requires_grad:
+            p.data = p.data.double()                             # the same frozen values in a wider type
+    assert byte_fingerprint(wide) != byte_fingerprint(m)
+    assert byte_fingerprint(wide, with_dtype=False) == byte_fingerprint(m, with_dtype=False)
+    with SnapshotWriter(m, tmp_path / "s", every=6, total_steps=STEPS, background=False) as snap:
+        train(m, snap.after_step)
+    path = tmp_path / "s" / MANIFEST
+    manifest = json.loads(path.read_text())
+    assert {k: manifest[k] for k in fingerprints(build())} == fingerprints(build())
+
+    # the older sum as another device might have rounded it: the byte fingerprint still accepts the same weights
+    manifest["base_fingerprint"] = manifest["base_fingerprint"][:-1] + ("0" if manifest["base_fingerprint"][-1] != "0" else "1")
+    path.write_text(json.dumps(manifest))
+    worker = build()
+    assert SpoolProber(worker, tmp_path / "s", recorder(worker)).verified
+    other = build(seed=8)
+    with pytest.raises(SpoolError, match="frozen weights"):
+        SpoolProber(other, tmp_path / "s", recorder(other))
+    with pytest.raises(SpoolError, match="allow_cast=True"):
+        SpoolProber(wide, tmp_path / "s", recorder(wide))
+    assert SpoolProber(wide, tmp_path / "s", recorder(wide), allow_cast=True).cast
+
+    # a run recorded before the byte fingerprint existed
+    old = {k: v for k, v in json.loads(path.read_text()).items() if "bytes" not in k}
+    old["base_fingerprint"] = base_fingerprint(build())
+    path.write_text(json.dumps(old))
+    worker = build()
+    assert SpoolProber(worker, tmp_path / "s", recorder(worker)).verified
+    with pytest.raises(SpoolError, match="frozen weights"):
+        SpoolProber(other, tmp_path / "s", recorder(other))

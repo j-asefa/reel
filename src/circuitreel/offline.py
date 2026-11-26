@@ -722,7 +722,7 @@ def write_weights_record(model, spool, args, state, why: str) -> dict:
     weights. It names their directory and keeps what the checkpoints lack: the fingerprint of the
     frozen weights and the trainable parameters' names, shapes and dtypes. Raises, as a spool does, when
     the directory already holds a run."""
-    from .snapshots import _atomic_json, base_fingerprint, gpu_identity, run_identity, trainable
+    from .snapshots import _atomic_json, fingerprints, gpu_identity, run_identity, trainable
     spool = Path(spool)
     for f in (MANIFEST, WEIGHTS_RECORD):
         if (spool / f).exists():
@@ -731,7 +731,7 @@ def write_weights_record(model, spool, args, state, why: str) -> dict:
     doc = {"format": WEIGHTS_FORMAT, "source": "checkpoints", "state": "running", "why": why,
            "checkpoint_dir": str(Path(args.output_dir).resolve()), "save_steps": getattr(args, "save_steps", None),
            "total_steps": getattr(state, "max_steps", None) or None, **run_identity(model),
-           "base_fingerprint": base_fingerprint(model), "base_fingerprint_values": base_fingerprint(model, with_dtype=False),
+           **fingerprints(model),
            "trainable": {n: [list(p.shape), str(p.dtype)] for n, p in params.items()},
            "trainer_gpu": gpu_identity(model)}
     _atomic_json(spool / WEIGHTS_RECORD, doc)
@@ -1047,6 +1047,8 @@ def _recorded_checkpoints(model, spool: Path, weights: dict, where, log) -> tupl
         log(f"checkpoints: {n}")
     source.manifest.update(
         base_fingerprint=weights["base_fingerprint"], base_fingerprint_values=weights.get("base_fingerprint_values"),
+        base_fingerprint_bytes=weights.get("base_fingerprint_bytes"),
+        base_fingerprint_bytes_values=weights.get("base_fingerprint_bytes_values"),
         trainable=weights["trainable"], trainer_gpu=weights.get("trainer_gpu"), unverified_reason=None,
         source_description=f"the Trainer's own checkpoints in {ck_dir} (checkpoint-N/adapter_model.safetensors), recorded "
                            "by circuitreel.watch with the trainer's fingerprint and probed in a separately built model")

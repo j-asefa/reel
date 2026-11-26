@@ -41,6 +41,7 @@ import json
 import os
 import queue
 import socket
+import struct
 import threading
 import time
 import uuid
@@ -127,6 +128,52 @@ def run_identity(model: nn.Module) -> dict:
         device = None
     return {"run_id": uuid.uuid4().hex, "created_unix": time.time(), "trainer_host": socket.gethostname(),
             "trainer_device": device, "rental": rental_from_env()}
+def byte_fingerprint(model: nn.Module, with_dtype: bool = True) -> str:
+    """The frozen weights' fingerprint that does not depend on the device: every frozen parameter's name,
+    shape and dtype, plus a hash of the exact values of its first and last 1024 elements, read on the CPU as
+    float64 and packed little-endian. The same weights give the same string on a CUDA GPU, an Apple GPU and a
+    CPU, which ``base_fingerprint`` (a sum made on the model's device) does not promise. Widening a float is
+    exact, so with ``with_dtype=False`` a model whose frozen weights were cast to a wider type has the same
+    fingerprint. Like ``base_fingerprint`` it is not a hash of every weight, and an offloaded parameter is
+    recorded by name and shape only."""
+    h = hashlib.sha256()
+    n = 0
+    for name, p in model.named_parameters():
+        if p.requires_grad:
+            continue
+        if p.device.type == "meta":
+            edge = "offloaded"
+        else:
+            flat = p.detach().reshape(-1)
+            vals = torch.cat([flat[:1024], flat[-1024:]]).cpu().double().tolist()
+            edge = hashlib.sha256(struct.pack(f"<{len(vals)}d", *vals)).hexdigest()
+        h.update(f"{name}|{tuple(p.shape)}|{p.dtype if with_dtype else ''}|{edge}\n".encode())
+        n += 1
+    return f"b1:{n}:{h.hexdigest()[:24]}"
+
+
+def fingerprints(model: nn.Module) -> dict:
+    """The four manifest fields that identify the frozen weights. The ``_bytes`` pair is what a prober compares;
+    the older pair is still written so that a circuitreel without ``byte_fingerprint`` can read the run."""
+    return {"base_fingerprint": base_fingerprint(model),
+            "base_fingerprint_values": base_fingerprint(model, with_dtype=False),
+            "base_fingerprint_bytes": byte_fingerprint(model),
+            "base_fingerprint_bytes_values": byte_fingerprint(model, with_dtype=False)}
+
+
+def frozen_weights_match(model: nn.Module, manifest: dict) -> tuple:
+    """``(same, same_values, mine, theirs)`` for a prober's model against a run's manifest. A manifest with the
+    byte fingerprint is compared by it; one written before it existed is compared by the older sum, as before.
+    ``same_values`` is None when the manifest has no fingerprint without the dtype."""
+    if manifest.get("base_fingerprint_bytes") is not None:
+        full, values, fn = "base_fingerprint_bytes", "base_fingerprint_bytes_values", byte_fingerprint
+    else:
+        full, values, fn = "base_fingerprint", "base_fingerprint_values", base_fingerprint
+    mine, theirs = fn(model), manifest[full]
+    if mine == theirs:
+        return True, True, mine, theirs
+    same_values = None if manifest.get(values) is None else fn(model, with_dtype=False) == manifest[values]
+    return False, same_values, mine, theirs
 
 
 def gpu_identity(model: nn.Module) -> Optional[str]:
@@ -210,8 +257,7 @@ class SnapshotWriter:
         self.manifest = {
             "format": SPOOL_FORMAT, "state": "running", "every": None if steps is not None else self.every,
             "total_steps": self.total_steps,
-            **run_identity(model), "base_fingerprint": base_fingerprint(model),
-            "base_fingerprint_values": base_fingerprint(model, with_dtype=False),
+            **run_identity(model), **fingerprints(model),
             "trainable": {n: [list(p.shape), str(p.dtype)] for n, p in self._params.items()},
             "trainable_bytes": sum(p.numel() * p.element_size() for p in self._params.values()),
             "trainer_gpu": gpu_identity(model), "run": dict(run_info or {}),
@@ -416,19 +462,18 @@ class SpoolProber:
                              f"{len(missing)} missing (e.g. {missing[:2]}), {len(extra)} extra (e.g. {extra[:2]}), "
                              f"{len(differ)} with another shape or dtype (e.g. {differ[:2]}). Build the prober's "
                              "model with the trainer's adapter configuration.")
-        mine = base_fingerprint(model)
         self.cast = False
         self.verified = self.manifest.get("base_fingerprint") is not None
-        if self.verified and mine != self.manifest["base_fingerprint"]:
-            same_values = (self.manifest.get("base_fingerprint_values") is not None
-                           and base_fingerprint(model, with_dtype=False) == self.manifest["base_fingerprint_values"])
-            if not (allow_cast and same_values):
-                raise SpoolError(f"the prober's frozen weights ({mine}) are not the trainer's "
-                                 f"({self.manifest['base_fingerprint']}): different base model, revision, precision or "
-                                 "quantisation. Nothing was recorded."
-                                 + (" The values match in another dtype; pass allow_cast=True to probe in this precision."
-                                    if same_values else ""))
-            self.cast = True
+        if self.verified:
+            same, same_values, mine, theirs = frozen_weights_match(model, self.manifest)
+            if not same:
+                if not (allow_cast and same_values):
+                    raise SpoolError(f"the prober's frozen weights ({mine}) are not the trainer's "
+                                     f"({theirs}): different base model, revision, precision or "
+                                     "quantisation. Nothing was recorded."
+                                     + (" The values match in another dtype; pass allow_cast=True to probe in this precision."
+                                        if same_values else ""))
+                self.cast = True
         self.skipped_live: list = []                    # steps passed over while following, probed later
         self.lag_s: dict = {}                           # step -> seconds from snapshot taken to probe finished
         self.probe_s: dict = {}
