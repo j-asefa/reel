@@ -10,8 +10,8 @@ axis, T1 failed, and T2 and T3 held by the letter of the plan for reasons that d
 to test. No internal measure moved before the behaviour.** What the step axis did show is a two-stage course of
 the corruption, found after the run and not predicted.
 
-Margins are logit(indirect object) minus logit(subject), means over 100 prompts. All three seeds agree to within
-0.6 logits on everything quoted, so one figure is given.
+Margins are logit(indirect object) minus logit(subject), means over 100 prompts. Where the three seeds differ, the
+range is given.
 
 ## The gate
 
@@ -71,12 +71,12 @@ The corruption has two stages, the same in all three seeds.
    object going from 0.77 to 0.48. Nothing has reversed yet.
 2. **Steps 53 to about 118: the name movers are turned round.** The margin goes from −0.6 to −6 to −8. The name
    movers' direct attribution passes through zero and reaches its original size with the opposite sign; L9H9's
-   attention moves to the subject (0.77 to 0.84 by step 176). The S-inhibition cost sits at 26 to 31% of its starting
+   attention to the subject is 0.82 to 0.84 by step 176, from 0.12. The S-inhibition cost sits at 26 to 31% of its starting
    size through this stage and fades afterwards.
 
 Recovery is faster than corruption: retrained on the clean file, the margin is back above zero by step 11 (110
 examples) from −12, and the name movers' direct attribution is positive by step 16. Clean amplification is slower:
-half of the margin's rise takes about 80 steps.
+half of the margin's rise takes about 85 steps.
 
 End points cannot show any of this. It is a description from three seeds of one recipe, and it was not predicted.
 
