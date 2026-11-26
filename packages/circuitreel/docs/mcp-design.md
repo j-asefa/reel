@@ -320,8 +320,10 @@ Each is additive, and a run directory without them still registers.
 ## Review
 
 ibex reviewed 8be5019 on 2026-11-26 against `main` at d78aa59, by reading, and did not approve. Findings 1 to 5
-blocked. She re-read 8d8e1bc against 10dd74a, found all eleven resolved, and asked for two more changes and offered
-two optional ones; the second table has them.
+blocked. ibex re-read 8d8e1bc against 10dd74a, found all eleven resolved, and asked for two more changes and
+offered two optional ones; the second table has them. ibex approved b6228b5 on 2026-11-26: the approval covers what
+the note states about circuitreel at `main` 10dd74a, checked by reading, and not the SDK's `MCPServer` name or
+rentguard beyond the names in the first review.
 
 | Finding | Done in revision 2 |
 |---|---|
