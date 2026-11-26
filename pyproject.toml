@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "reel"
+version = "0.0.1"
+description = "One server for training runs: observe and analyse them through MCP. Built on circuitreel and rentguard."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.3,<3", "pydantic>=2", "circuitreel"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+reel-mcp = "reel.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

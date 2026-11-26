@@ -1,0 +1,419 @@
+{
+ "format": "circuitreel.first_batch/1",
+ "mode": "full",
+ "inputs": [
+  "attention_mask",
+  "input_ids",
+  "labels",
+  "num_items_in_batch"
+ ],
+ "rows": 8,
+ "tokens": 15,
+ "rows_kept": 8,
+ "bos_token_id": null,
+ "eos_token_id": null,
+ "pad_token_id": null,
+ "labels": "given",
+ "real_tokens": 110,
+ "scored_tokens": 16,
+ "scored_fraction": 0.1455,
+ "usable_tokens": 16,
+ "examples_without_targets": 0,
+ "end": {
+  "examples_with_targets": 8,
+  "end_token_unscored": 0,
+  "last_scored_not_stop": null,
+  "length_limit": null,
+  "cut_at_limit": null,
+  "stop_token_ids": [
+   2
+  ],
+  "stop_source": "the model's generation config",
+  "last_scored": [
+   {
+    "id": 2,
+    "examples": 8,
+    "special": false,
+    "stop": true
+   }
+  ]
+ },
+ "examples": [
+  {
+   "length": 13,
+   "padding": 2,
+   "starts_with_bos": null,
+   "ends_with_eos": null,
+   "scored": 2,
+   "scored_spans": [
+    [
+     11,
+     13
+    ]
+   ],
+   "input_ids": [
+    21465,
+    42,
+    378,
+    4771,
+    436,
+    18260,
+    30,
+    198,
+    35658,
+    2572,
+    42,
+    2731,
+    2,
+    2,
+    2
+   ],
+   "labels": [
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    2731,
+    2,
+    -100,
+    -100
+   ]
+  },
+  {
+   "length": 15,
+   "padding": 0,
+   "starts_with_bos": null,
+   "ends_with_eos": null,
+   "scored": 2,
+   "scored_spans": [
+    [
+     13,
+     15
+    ]
+   ],
+   "input_ids": [
+    21465,
+    42,
+    378,
+    4771,
+    436,
+    539,
+    382,
+    1560,
+    30,
+    198,
+    35658,
+    2572,
+    42,
+    3524,
+    2
+   ],
+   "labels": [
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    3524,
+    2
+   ]
+  },
+  {
+   "length": 13,
+   "padding": 2,
+   "starts_with_bos": null,
+   "ends_with_eos": null,
+   "scored": 2,
+   "scored_spans": [
+    [
+     11,
+     13
+    ]
+   ],
+   "input_ids": [
+    21465,
+    42,
+    378,
+    5044,
+    436,
+    17025,
+    30,
+    198,
+    35658,
+    2572,
+    42,
+    2731,
+    2,
+    2,
+    2
+   ],
+   "labels": [
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    2731,
+    2,
+    -100,
+    -100
+   ]
+  },
+  {
+   "length": 14,
+   "padding": 1,
+   "starts_with_bos": null,
+   "ends_with_eos": null,
+   "scored": 2,
+   "scored_spans": [
+    [
+     12,
+     14
+    ]
+   ],
+   "input_ids": [
+    21465,
+    42,
+    378,
+    4771,
+    436,
+    3165,
+    5637,
+    30,
+    198,
+    35658,
+    2572,
+    42,
+    3524,
+    2,
+    2
+   ],
+   "labels": [
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    3524,
+    2,
+    -100
+   ]
+  },
+  {
+   "length": 13,
+   "padding": 2,
+   "starts_with_bos": null,
+   "ends_with_eos": null,
+   "scored": 2,
+   "scored_spans": [
+    [
+     11,
+     13
+    ]
+   ],
+   "input_ids": [
+    21465,
+    42,
+    378,
+    7489,
+    436,
+    19290,
+    30,
+    198,
+    35658,
+    2572,
+    42,
+    3524,
+    2,
+    2,
+    2
+   ],
+   "labels": [
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    3524,
+    2,
+    -100,
+    -100
+   ]
+  },
+  {
+   "length": 13,
+   "padding": 2,
+   "starts_with_bos": null,
+   "ends_with_eos": null,
+   "scored": 2,
+   "scored_spans": [
+    [
+     11,
+     13
+    ]
+   ],
+   "input_ids": [
+    21465,
+    42,
+    378,
+    4771,
+    436,
+    19290,
+    30,
+    198,
+    35658,
+    2572,
+    42,
+    3524,
+    2,
+    2,
+    2
+   ],
+   "labels": [
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    3524,
+    2,
+    -100,
+    -100
+   ]
+  },
+  {
+   "length": 14,
+   "padding": 1,
+   "starts_with_bos": null,
+   "ends_with_eos": null,
+   "scored": 2,
+   "scored_spans": [
+    [
+     12,
+     14
+    ]
+   ],
+   "input_ids": [
+    21465,
+    42,
+    378,
+    7489,
+    436,
+    3165,
+    5637,
+    30,
+    198,
+    35658,
+    2572,
+    42,
+    3524,
+    2,
+    2
+   ],
+   "labels": [
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    3524,
+    2,
+    -100
+   ]
+  },
+  {
+   "length": 15,
+   "padding": 0,
+   "starts_with_bos": null,
+   "ends_with_eos": null,
+   "scored": 2,
+   "scored_spans": [
+    [
+     13,
+     15
+    ]
+   ],
+   "input_ids": [
+    21465,
+    42,
+    378,
+    6048,
+    436,
+    539,
+    382,
+    1560,
+    30,
+    198,
+    35658,
+    2572,
+    42,
+    3524,
+    2
+   ],
+   "labels": [
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    -100,
+    3524,
+    2
+   ]
+  }
+ ]
+}

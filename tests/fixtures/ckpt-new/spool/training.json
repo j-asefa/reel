@@ -1,0 +1,49 @@
+{
+ "format": "circuitreel.training/1",
+ "arguments": {
+  "learning_rate": 0.0002,
+  "lr_scheduler_type": "linear",
+  "warmup_steps": 0,
+  "weight_decay": 0.0,
+  "optim": "adamw_torch_fused",
+  "adam_beta1": 0.9,
+  "adam_beta2": 0.999,
+  "adam_epsilon": 1e-08,
+  "max_grad_norm": 1.0,
+  "per_device_train_batch_size": 8,
+  "gradient_accumulation_steps": 1,
+  "num_train_epochs": 3.0,
+  "max_steps": 60,
+  "seed": 0,
+  "data_seed": null,
+  "fp16": false,
+  "bf16": false,
+  "label_smoothing_factor": 0.0,
+  "dataloader_drop_last": false,
+  "neftune_noise_alpha": null,
+  "logging_steps": 5,
+  "eval_strategy": "no",
+  "eval_steps": null,
+  "use_liger_kernel": false
+ },
+ "trainer": "Trainer",
+ "collator": "function",
+ "optimizer": "AcceleratedOptimizer",
+ "lr_scheduler": "LambdaLR",
+ "max_steps": 60,
+ "train_examples": 108,
+ "model": {
+  "attn_implementation": "sdpa",
+  "trainable": {
+   "parameters": 460800,
+   "embeddings": false,
+   "output_layer": false,
+   "module_kinds": [
+    "q_proj.lora_A",
+    "q_proj.lora_B",
+    "v_proj.lora_A",
+    "v_proj.lora_B"
+   ]
+  }
+ }
+}

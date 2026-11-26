@@ -1,0 +1,14 @@
+{
+ "format": "circuitreel.recipe/1",
+ "loader": "peft",
+ "why": null,
+ "base": {
+  "name_or_path": "HuggingFaceTB/SmolLM2-135M-Instruct",
+  "revision": null,
+  "dtype": "torch.float32",
+  "quantization": null
+ },
+ "adapter_name": "default",
+ "tokenizer": "HuggingFaceTB/SmolLM2-135M-Instruct",
+ "max_seq_length": null
+}

@@ -1,0 +1,129 @@
+"""What the tools return. Fields are added over time and never renamed or removed; ``None`` means not recorded."""
+from __future__ import annotations
+
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+
+class Rental(BaseModel):
+    provider: Optional[str] = None
+    rental_id: str
+    watch_dir: Optional[str] = Field(None, description="rentguard's watch directory on this machine, when linked")
+
+
+class RunSummary(BaseModel):
+    run_id: str
+    name: str
+    kind: str = Field(description='"spool" (circuitreel\'s own snapshots) or "checkpoint" (the Trainer\'s checkpoints)')
+    state: Optional[str] = Field(None, description="as the run's own record says: running, finished or aborted")
+    step: Optional[int] = None
+    total_steps: Optional[int] = None
+    path: str
+    available: bool = Field(True, description="false when the run directory is no longer readable at its path")
+
+
+class RunList(BaseModel):
+    schema_: str = Field("reel.run_list/1", alias="schema")
+    as_of: float
+    runs: list[RunSummary]
+
+
+class Registered(BaseModel):
+    schema_: str = Field("reel.registered/1", alias="schema")
+    as_of: float
+    run_id: str
+    id_source: str = Field(description='"manifest" (written by watch), "derived" (from the manifest\'s creation time '
+                                       'and fingerprint) or "assigned" (given at registration and kept in the run directory)')
+    already_registered: bool
+    run: RunSummary
+
+
+class Training(BaseModel):
+    state: Optional[str] = None
+    step: Optional[int] = None
+    total_steps: Optional[int] = None
+    loss: Optional[float] = None
+    loss_at: Optional[float] = Field(None, description="unix time the last loss row was logged, on the trainer's clock")
+    last_snapshot_step: Optional[int] = None
+    last_snapshot_at: Optional[float] = None
+    last_snapshot_at_source: Optional[str] = Field(
+        None, description='"recorded" (written by circuitreel when the snapshot was taken) or "file_time" (the '
+                          "checkpoint file's modification time on this machine)")
+    trainer_host: Optional[str] = None
+    trainer_device: Optional[str] = None
+
+
+class FindingCounts(BaseModel):
+    warnings: int
+    notes: int
+
+
+class ProbeGroup(BaseModel):
+    group: str
+    step: int
+    n: Optional[int] = None
+    accuracy: Optional[float] = None
+    logprob: Optional[float] = None
+    margin: Optional[float] = None
+    retention: Optional[float] = None
+    initially_correct: Optional[int] = None
+
+
+class ChatRetention(BaseModel):
+    first_correct: Optional[int] = None
+    kept: Optional[int] = None
+    questions: Optional[int] = None
+
+
+class Probe(BaseModel):
+    state: Optional[str] = Field(None, description="running while a probe is still writing the record, else finished")
+    mode: str = Field(description='"answers" or "full" (interventions), as the record itself says')
+    steps: list[int]
+    groups: list[ProbeGroup] = Field(description="one row per probe group at the newest probed step")
+    chat_retention: Optional[ChatRetention] = None
+
+
+class RunStatus(BaseModel):
+    schema_: str = Field("reel.run_status/1", alias="schema")
+    run_id: str
+    name: str
+    kind: str
+    as_of: float
+    training: Training
+    findings: Optional[FindingCounts] = None
+    probe: Optional[Probe] = None
+    rental: Optional[Rental] = None
+    machine: Optional[dict] = Field(None, description="rentguard's view of the rented machine; null until a rental is linked")
+    jobs: list[dict] = Field(default_factory=list)
+
+
+class Finding(BaseModel):
+    id: str
+    severity: str
+    message: str
+    evidence: dict = Field(default_factory=dict)
+
+
+class Findings(BaseModel):
+    schema_: str = Field("reel.findings/1", alias="schema")
+    run_id: str
+    as_of: float
+    findings: list[Finding]
+    not_checked: list[str] = Field(description="rules that could not be applied, and why")
+    records: list[str] = Field(description="which training records were readable when this was computed")
+
+
+class OneSeries(BaseModel):
+    steps: list[int]
+    values: list[float]
+    unix: Optional[list[float]] = Field(None, description="when each row was logged; null for runs recorded without times")
+    total_points: int
+
+
+class Series(BaseModel):
+    schema_: str = Field("reel.series/1", alias="schema")
+    run_id: str
+    as_of: float
+    series: dict[str, OneSeries]
+    available_names: list[str]

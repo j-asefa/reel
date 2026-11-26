@@ -1,0 +1,28 @@
+{
+ "format": "circuitreel.dataset_scan/1",
+ "mode": "full",
+ "examples": 108,
+ "scanned": 108,
+ "tokens": {
+  "min": 13,
+  "median": 13.0,
+  "max": 16
+ },
+ "rows_at_longest": 1,
+ "exact_duplicates": 0,
+ "ends_with_eos": null,
+ "starts_with_bos": null,
+ "eos_token_id": null,
+ "bos_token_id": null,
+ "distinct_openings": 1,
+ "openings": [
+  {
+   "rows": 108,
+   "ids": [
+    21465,
+    42,
+    378
+   ]
+  }
+ ]
+}

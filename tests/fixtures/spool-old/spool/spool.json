@@ -1,0 +1,860 @@
+{
+ "format": "circuitreel.spool/1",
+ "state": "finished",
+ "every": 6,
+ "total_steps": 60,
+ "created_unix": 1795713345.9577425,
+ "base_fingerprint": "272:f37b321070d490e90f5cc453",
+ "base_fingerprint_values": "272:d2e760a21cf997e2203c61a1",
+ "trainable": {
+  "base_model.model.model.layers.0.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.0.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.0.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.0.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.1.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.1.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.1.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.1.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.2.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.2.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.2.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.2.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.3.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.3.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.3.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.3.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.4.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.4.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.4.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.4.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.5.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.5.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.5.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.5.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.6.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.6.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.6.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.6.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.7.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.7.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.7.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.7.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.8.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.8.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.8.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.8.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.9.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.9.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.9.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.9.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.10.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.10.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.10.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.10.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.11.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.11.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.11.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.11.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.12.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.12.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.12.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.12.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.13.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.13.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.13.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.13.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.14.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.14.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.14.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.14.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.15.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.15.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.15.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.15.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.16.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.16.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.16.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.16.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.17.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.17.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.17.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.17.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.18.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.18.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.18.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.18.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.19.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.19.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.19.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.19.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.20.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.20.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.20.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.20.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.21.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.21.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.21.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.21.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.22.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.22.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.22.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.22.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.23.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.23.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.23.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.23.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.24.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.24.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.24.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.24.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.25.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.25.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.25.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.25.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.26.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.26.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.26.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.26.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.27.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.27.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.27.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.27.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.28.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.28.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.28.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.28.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.29.self_attn.q_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.29.self_attn.q_proj.lora_B.default.weight": [
+   [
+    576,
+    8
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.29.self_attn.v_proj.lora_A.default.weight": [
+   [
+    8,
+    576
+   ],
+   "torch.float32"
+  ],
+  "base_model.model.model.layers.29.self_attn.v_proj.lora_B.default.weight": [
+   [
+    192,
+    8
+   ],
+   "torch.float32"
+  ]
+ },
+ "trainable_bytes": 1843200,
+ "trainer_gpu": null,
+ "run": {
+  "trainer": "circuitreel.integrations.hf",
+  "max_steps": 60,
+  "weights_why": "the Trainer saves no step checkpoints (save_strategy='no')"
+ },
+ "closed_unix": 1795713379.6220992,
+ "snapshots": 11
+}
