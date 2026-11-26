@@ -133,3 +133,68 @@ class Series(BaseModel):
     as_of: float
     series: dict[str, OneSeries]
     available_names: list[str]
+
+
+class Job(BaseModel):
+    schema_: str = Field("reel.job/1", alias="schema")
+    job_id: str
+    kind: str = Field(description="probe, follow, export, train, mirror, launch or terminate")
+    state: str = Field(description="queued, running, done, failed, cancelled, or unknown while the server works out "
+                                   "which after a restart")
+    run_id: Optional[str] = None
+    run_dir: str
+    request_id: str
+    created_at: float
+    ended_at: Optional[float] = None
+    exit_code: Optional[int] = None
+    note: Optional[str] = None
+    caveats: list[str] = Field(default_factory=list, description="statements about comparability, not errors")
+    log: str = Field(description="the job's log file on this machine")
+    log_tail: Optional[list[str]] = Field(None, description="its last lines, from job_status")
+
+
+class Event(BaseModel):
+    seq: int
+    id: str
+    at: Optional[float] = Field(None, description="unix time; null when no file records it")
+    run_id: Optional[str] = None
+    source: str
+    kind: str
+    severity: str
+    summary: str
+    data: dict = Field(default_factory=dict)
+
+
+class Events(BaseModel):
+    schema_: str = Field("reel.events/1", alias="schema")
+    as_of: float
+    epoch: str = Field(description="changes when the server's index is rebuilt; start again from after_seq=0 and drop ids already seen")
+    events: list[Event]
+    next_seq: int = Field(description="pass this as after_seq in the next call")
+
+
+class Verdict(BaseModel):
+    target: str
+    group: str
+    step: int
+    kind: str
+    mean: Optional[float] = None
+    ci: Optional[list[float]] = None
+    n: Optional[int] = None
+    floor: Optional[float] = None
+    verdict: str
+    few_prompts: Optional[bool] = None
+
+
+class Verdicts(BaseModel):
+    schema_: str = Field("reel.verdicts/1", alias="schema")
+    run_id: str
+    as_of: float
+    step: int
+    kind: str
+    metric: str
+    min_effect: float
+    total: int
+    counts: dict[str, int]
+    verdicts: list[Verdict]
+    scope: str

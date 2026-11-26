@@ -1,0 +1,124 @@
+{
+  "schema": "rentguard.summary/v1",
+  "provider": "lambda",
+  "rental_id": "00000000000000000000000000000001",
+  "name": "cr-ckpt-check-074649",
+  "gpu_type": "gpu_1x_a6000",
+  "gpu_count": 1,
+  "region": "us-south-2",
+  "rate_usd_per_hour": 1.09,
+  "counted_from": "watch start",
+  "started": "2026-11-23T07:46:51Z",
+  "ended": "2026-11-23T08:09:54Z",
+  "outcome": "rental_ended",
+  "terminated_by_rentguard": "in_progress",
+  "termination_in_progress": true,
+  "billing_may_continue": false,
+  "seconds": {
+    "total": 1383,
+    "boot": 387,
+    "unreachable": 0,
+    "usable": 996,
+    "gpu_observed": 981,
+    "gpu_idle": 611
+  },
+  "usd": {
+    "total": 0.42,
+    "boot": 0.12,
+    "unreachable": 0.0,
+    "gpu_idle": 0.18
+  },
+  "idle_util_percent": 5.0,
+  "faults": [],
+  "job_faults": [],
+  "gpu_memory": [
+    {
+      "gpu": "0",
+      "peak_mib": 1940.0,
+      "total_mib": 46068.0,
+      "at": "2026-11-23T08:08:44Z",
+      "source": "gpu.log:543",
+      "share": 0.042
+    }
+  ],
+  "gpu_health": [
+    {
+      "gpu": 0,
+      "thermal": {
+        "seconds": 0.0,
+        "first": null,
+        "source": null,
+        "min_sm_mhz": null
+      },
+      "hw_thermal": {
+        "seconds": 0.0,
+        "first": null,
+        "source": null,
+        "min_sm_mhz": null
+      },
+      "power_cap": {
+        "seconds": 0.0,
+        "first": "2026-11-23T08:03:25Z",
+        "source": "gpu.log:358",
+        "min_sm_mhz": 1800.0
+      },
+      "power_brake": {
+        "seconds": 0.0,
+        "first": null,
+        "source": null,
+        "min_sm_mhz": null
+      },
+      "ecc_first": 0.0,
+      "ecc_last": 0.0,
+      "ecc_rise": null,
+      "min_sm_mhz": 210.0,
+      "max_sm_mhz": 2100.0,
+      "peak_fan": 30.0,
+      "fan_at": "2026-11-23T07:53:19Z",
+      "fan_source": "gpu.log:4"
+    }
+  ],
+  "gpu_idle_by_device": [
+    {
+      "index": 0,
+      "utilization": null,
+      "sample_age_seconds": null,
+      "state": "unknown",
+      "idle_seconds": null,
+      "observed_idle_seconds": 611.0,
+      "longest_idle_seconds": 278.0,
+      "attributed_idle_usd": 0.18
+    }
+  ],
+  "followed": {},
+  "findings": [
+    {
+      "at": "2026-11-23T07:53:18Z",
+      "what": "first SSH greeting; the machine was usable from here",
+      "source": "events.jsonl"
+    },
+    {
+      "at": "2026-11-23T08:03:25Z",
+      "what": "GPU 0 held at its power cap for 0 s in total; SM clock as low as 1800 of 2100 MHz meanwhile",
+      "source": "gpu.log:358"
+    },
+    {
+      "at": "2026-11-23T08:08:44Z",
+      "what": "GPU 0 memory peaked at 1.9 GB of 45.0 GB (4%)",
+      "source": "gpu.log:543"
+    },
+    {
+      "at": "2026-11-23T08:09:54Z",
+      "what": "termination check (termination observed elsewhere): in_progress (provider says terminating; not terminal after 0 s)",
+      "source": "events.jsonl"
+    },
+    {
+      "at": "2026-11-23T08:09:54Z",
+      "what": "watch ended: rental_ended",
+      "source": "events.jsonl"
+    }
+  ],
+  "budget_usd": 8.0,
+  "idle_alerts": [],
+  "line": "rentguard: lambda 00000000000000000000000000000001 gpu_1x_a6000 ran 23 min, about $0.42; boot 6 min ($0.12); unreachable 0; GPUs idle 10 min ($0.18); no faults in the kernel log; ended: rental_ended; shutdown in progress; terminal state not yet observed"
+}

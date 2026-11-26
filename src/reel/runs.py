@@ -213,12 +213,22 @@ def run_status(index: Index, run_id: str) -> S.RunStatus:
     row, run_dir, spool, kind, manifest = _open(index, run_id)
     from circuitreel.checks import input_checks
     fired = input_checks(_records(spool))
+    held = _jobs(index, run_dir)
+    live = _probe(run_dir / "run.live.json")
+    if live is not None:                                        # whose is it: a job of this server, or nobody we know
+        live.job_state = next((j["state"] for j in held if j["kind"] in ("probe", "follow")), None)
     return S.RunStatus(run_id=run_id, name=row["name"], kind=kind, as_of=time.time(),
                        training=_training(spool, kind, manifest),
                        findings=S.FindingCounts(warnings=sum(f["severity"] == "warning" for f in fired),
                                                 notes=sum(f["severity"] == "note" for f in fired)),
-                       probe=_probe(run_dir / "run.json"), probe_in_progress=_probe(run_dir / "run.live.json"),
-                       rental=S.Rental(**row["rental"]) if row["rental"] else None)
+                       probe=_probe(run_dir / "run.json"), probe_in_progress=live,
+                       rental=S.Rental(**row["rental"]) if row["rental"] else None,
+                       jobs=held)
+
+
+def _jobs(index: Index, run_dir: Path) -> list[dict]:
+    from . import jobs
+    return jobs.for_run(index, str(run_dir))
 
 
 def findings(index: Index, run_id: str) -> S.Findings:

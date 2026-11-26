@@ -1,0 +1,200 @@
+2026-11-23T07:53:18Z Warning: Permanently added '203.0.113.17' (ED25519) to the list of known hosts.
+2026-11-23T07:53:19Z sys load 0.93 0.26 0.09 | mem_avail_mb 98873 | root 25G/497G
+2026-11-23T07:53:19Z gpu 0, 0, 1, 29, 7.98, 0, [N/A], 46068
+2026-11-23T07:53:19Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:53:24Z sys load 0.86 0.26 0.09 | mem_avail_mb 98863 | root 25G/497G
+2026-11-23T07:53:24Z gpu 0, 0, 1, 29, 8.03, 0, [N/A], 46068
+2026-11-23T07:53:25Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:53:30Z sys load 0.79 0.25 0.09 | mem_avail_mb 98878 | root 25G/497G
+2026-11-23T07:53:30Z gpu 0, 0, 1, 28, 7.94, 0, [N/A], 46068
+2026-11-23T07:53:30Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:53:35Z sys load 0.73 0.25 0.09 | mem_avail_mb 98871 | root 25G/497G
+2026-11-23T07:53:35Z gpu 0, 0, 1, 28, 8.21, 0, [N/A], 46068
+2026-11-23T07:53:35Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:53:40Z sys load 0.67 0.24 0.09 | mem_avail_mb 98879 | root 25G/497G
+2026-11-23T07:53:40Z gpu 0, 0, 1, 28, 8.21, 0, [N/A], 46068
+2026-11-23T07:53:40Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:53:45Z sys load 0.61 0.24 0.09 | mem_avail_mb 98876 | root 25G/497G
+2026-11-23T07:53:45Z gpu 0, 0, 1, 27, 8.02, 0, [N/A], 46068
+2026-11-23T07:53:45Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:53:50Z sys load 0.56 0.24 0.09 | mem_avail_mb 98857 | root 25G/497G
+2026-11-23T07:53:50Z gpu 0, 0, 1, 27, 8.14, 0, [N/A], 46068
+2026-11-23T07:53:50Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:53:55Z sys load 0.52 0.23 0.09 | mem_avail_mb 98848 | root 25G/497G
+2026-11-23T07:53:55Z gpu 0, 0, 1, 27, 8.07, 0, [N/A], 46068
+2026-11-23T07:53:55Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:00Z sys load 0.48 0.23 0.09 | mem_avail_mb 98850 | root 25G/497G
+2026-11-23T07:54:01Z gpu 0, 0, 1, 27, 8.15, 0, [N/A], 46068
+2026-11-23T07:54:01Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:06Z sys load 0.44 0.22 0.09 | mem_avail_mb 98853 | root 25G/497G
+2026-11-23T07:54:06Z gpu 0, 0, 1, 27, 7.82, 0, [N/A], 46068
+2026-11-23T07:54:06Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:11Z sys load 0.40 0.22 0.08 | mem_avail_mb 98867 | root 25G/497G
+2026-11-23T07:54:11Z gpu 0, 0, 1, 27, 7.88, 0, [N/A], 46068
+2026-11-23T07:54:11Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:16Z sys load 0.37 0.22 0.08 | mem_avail_mb 98879 | root 25G/497G
+2026-11-23T07:54:16Z gpu 0, 0, 1, 26, 8.12, 0, [N/A], 46068
+2026-11-23T07:54:16Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:21Z sys load 0.42 0.23 0.09 | mem_avail_mb 98814 | root 25G/497G
+2026-11-23T07:54:21Z gpu 0, 0, 1, 26, 7.90, 0, [N/A], 46068
+2026-11-23T07:54:21Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:26Z sys load 0.47 0.24 0.10 | mem_avail_mb 98768 | root 25G/497G
+2026-11-23T07:54:26Z gpu 0, 0, 1, 26, 7.93, 0, [N/A], 46068
+2026-11-23T07:54:26Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:31Z sys load 0.51 0.25 0.10 | mem_avail_mb 98713 | root 25G/497G
+2026-11-23T07:54:31Z gpu 0, 0, 1, 26, 7.99, 0, [N/A], 46068
+2026-11-23T07:54:32Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:37Z sys load 0.55 0.27 0.10 | mem_avail_mb 98686 | root 25G/497G
+2026-11-23T07:54:37Z gpu 0, 0, 1, 26, 8.00, 0, [N/A], 46068
+2026-11-23T07:54:37Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:42Z sys load 0.59 0.28 0.11 | mem_avail_mb 98656 | root 26G/497G
+2026-11-23T07:54:42Z gpu 0, 0, 1, 26, 8.14, 0, [N/A], 46068
+2026-11-23T07:54:42Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:47Z sys load 0.62 0.29 0.11 | mem_avail_mb 98520 | root 28G/497G
+2026-11-23T07:54:47Z gpu 0, 0, 1, 26, 8.13, 0, [N/A], 46068
+2026-11-23T07:54:47Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:52Z sys load 0.65 0.30 0.12 | mem_avail_mb 98598 | root 29G/497G
+2026-11-23T07:54:52Z gpu 0, 0, 1, 26, 8.03, 0, [N/A], 46068
+2026-11-23T07:54:52Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:54:57Z sys load 0.68 0.32 0.12 | mem_avail_mb 98335 | root 30G/497G
+2026-11-23T07:54:57Z gpu 0, 0, 1, 26, 8.20, 0, [N/A], 46068
+2026-11-23T07:54:57Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:02Z sys load 0.70 0.33 0.13 | mem_avail_mb 98570 | root 31G/497G
+2026-11-23T07:55:02Z gpu 0, 0, 1, 26, 8.05, 0, [N/A], 46068
+2026-11-23T07:55:02Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:07Z sys load 0.73 0.34 0.13 | mem_avail_mb 98572 | root 31G/497G
+2026-11-23T07:55:08Z gpu 0, 0, 1, 26, 7.87, 0, [N/A], 46068
+2026-11-23T07:55:08Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:13Z sys load 0.75 0.35 0.14 | mem_avail_mb 98562 | root 32G/497G
+2026-11-23T07:55:13Z gpu 0, 0, 1, 26, 7.93, 0, [N/A], 46068
+2026-11-23T07:55:13Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:18Z sys load 0.77 0.36 0.14 | mem_avail_mb 98532 | root 32G/497G
+2026-11-23T07:55:18Z gpu 0, 0, 1, 26, 7.99, 0, [N/A], 46068
+2026-11-23T07:55:18Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:23Z sys load 0.79 0.37 0.15 | mem_avail_mb 98515 | root 33G/497G
+2026-11-23T07:55:23Z gpu 0, 0, 1, 26, 8.23, 0, [N/A], 46068
+2026-11-23T07:55:23Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:28Z sys load 0.81 0.38 0.15 | mem_avail_mb 98514 | root 33G/497G
+2026-11-23T07:55:28Z gpu 0, 0, 1, 26, 7.84, 0, [N/A], 46068
+2026-11-23T07:55:28Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:33Z sys load 0.82 0.39 0.16 | mem_avail_mb 98493 | root 34G/497G
+2026-11-23T07:55:33Z gpu 0, 0, 1, 26, 7.87, 0, [N/A], 46068
+2026-11-23T07:55:33Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:38Z sys load 0.84 0.40 0.16 | mem_avail_mb 98490 | root 34G/497G
+2026-11-23T07:55:38Z gpu 0, 0, 1, 26, 7.94, 0, [N/A], 46068
+2026-11-23T07:55:38Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:43Z sys load 0.85 0.41 0.17 | mem_avail_mb 98496 | root 35G/497G
+2026-11-23T07:55:44Z gpu 0, 0, 1, 26, 8.06, 0, [N/A], 46068
+2026-11-23T07:55:44Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:49Z sys load 0.86 0.42 0.17 | mem_avail_mb 98483 | root 36G/497G
+2026-11-23T07:55:49Z gpu 0, 0, 1, 26, 7.90, 0, [N/A], 46068
+2026-11-23T07:55:49Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:54Z sys load 0.87 0.43 0.18 | mem_avail_mb 98499 | root 36G/497G
+2026-11-23T07:55:54Z gpu 0, 0, 1, 26, 7.99, 0, [N/A], 46068
+2026-11-23T07:55:54Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:55:59Z sys load 1.04 0.48 0.19 | mem_avail_mb 98520 | root 37G/497G
+2026-11-23T07:55:59Z gpu 0, 0, 1, 26, 7.89, 0, [N/A], 46068
+2026-11-23T07:55:59Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:04Z sys load 1.11 0.51 0.21 | mem_avail_mb 98520 | root 37G/497G
+2026-11-23T07:56:04Z gpu 0, 0, 1, 26, 8.05, 0, [N/A], 46068
+2026-11-23T07:56:04Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:09Z sys load 1.10 0.52 0.21 | mem_avail_mb 98522 | root 37G/497G
+2026-11-23T07:56:09Z gpu 0, 0, 1, 25, 7.89, 0, [N/A], 46068
+2026-11-23T07:56:09Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:14Z sys load 1.09 0.53 0.22 | mem_avail_mb 98437 | root 37G/497G
+2026-11-23T07:56:14Z gpu 0, 0, 1, 26, 7.86, 0, [N/A], 46068
+2026-11-23T07:56:14Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:19Z sys load 1.17 0.55 0.23 | mem_avail_mb 98614 | root 34G/497G
+2026-11-23T07:56:20Z gpu 0, 0, 1, 26, 8.09, 0, [N/A], 46068
+2026-11-23T07:56:20Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:25Z sys load 1.15 0.56 0.23 | mem_avail_mb 97504 | root 34G/497G
+2026-11-23T07:56:25Z gpu 0, 0, 4, 26, 10.90, 0, [N/A], 46068
+2026-11-23T07:56:25Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:30Z sys load 1.14 0.57 0.24 | mem_avail_mb 96763 | root 34G/497G
+2026-11-23T07:56:30Z gpu 0, 0, 360, 27, 43.65, 0, [N/A], 46068
+2026-11-23T07:56:30Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:35Z sys load 1.13 0.57 0.24 | mem_avail_mb 97874 | root 34G/497G
+2026-11-23T07:56:35Z gpu 0, 0, 1, 28, 69.03, 0, [N/A], 46068
+2026-11-23T07:56:35Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:40Z sys load 1.12 0.58 0.24 | mem_avail_mb 97439 | root 34G/497G
+2026-11-23T07:56:40Z gpu 0, 0, 4, 28, 22.37, 0, [N/A], 46068
+2026-11-23T07:56:40Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:45Z sys load 1.11 0.59 0.25 | mem_avail_mb 96778 | root 34G/497G
+2026-11-23T07:56:45Z gpu 0, 0, 360, 29, 68.61, 0, [N/A], 46068
+2026-11-23T07:56:45Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:50Z sys load 1.02 0.58 0.25 | mem_avail_mb 96455 | root 34G/497G
+2026-11-23T07:56:50Z gpu 0, 0, 360, 29, 68.78, 0, [N/A], 46068
+2026-11-23T07:56:50Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:56:55Z sys load 1.10 0.60 0.26 | mem_avail_mb 96189 | root 34G/497G
+2026-11-23T07:56:55Z gpu 0, 2, 898, 30, 68.92, 0, [N/A], 46068
+2026-11-23T07:56:56Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:01Z sys load 1.09 0.61 0.26 | mem_avail_mb 96123 | root 34G/497G
+2026-11-23T07:57:01Z gpu 0, 0, 942, 31, 69.32, 0, [N/A], 46068
+2026-11-23T07:57:01Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:06Z sys load 1.00 0.60 0.26 | mem_avail_mb 96103 | root 34G/497G
+2026-11-23T07:57:06Z gpu 0, 0, 942, 31, 69.09, 0, [N/A], 46068
+2026-11-23T07:57:06Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:11Z sys load 1.00 0.61 0.26 | mem_avail_mb 95605 | root 34G/497G
+2026-11-23T07:57:11Z gpu 0, 0, 944, 31, 69.14, 0, [N/A], 46068
+2026-11-23T07:57:11Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:16Z sys load 1.00 0.61 0.27 | mem_avail_mb 95430 | root 35G/497G
+2026-11-23T07:57:16Z gpu 0, 0, 1042, 32, 69.41, 0, [N/A], 46068
+2026-11-23T07:57:16Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:21Z sys load 1.16 0.65 0.28 | mem_avail_mb 94768 | root 35G/497G
+2026-11-23T07:57:21Z gpu 0, 0, 1042, 32, 69.57, 0, [N/A], 46068
+2026-11-23T07:57:21Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:26Z sys load 1.15 0.66 0.29 | mem_avail_mb 94116 | root 35G/497G
+2026-11-23T07:57:26Z gpu 0, 0, 1046, 32, 69.83, 0, [N/A], 46068
+2026-11-23T07:57:26Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:31Z sys load 1.22 0.68 0.30 | mem_avail_mb 94156 | root 35G/497G
+2026-11-23T07:57:31Z gpu 0, 0, 1046, 33, 69.71, 0, [N/A], 46068
+2026-11-23T07:57:31Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:36Z sys load 1.20 0.69 0.30 | mem_avail_mb 94204 | root 35G/497G
+2026-11-23T07:57:36Z gpu 0, 0, 1046, 33, 69.76, 0, [N/A], 46068
+2026-11-23T07:57:37Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:42Z sys load 1.18 0.69 0.30 | mem_avail_mb 94254 | root 35G/497G
+2026-11-23T07:57:42Z gpu 0, 0, 1046, 33, 69.78, 0, [N/A], 46068
+2026-11-23T07:57:42Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:47Z sys load 1.17 0.70 0.31 | mem_avail_mb 94310 | root 35G/497G
+2026-11-23T07:57:47Z gpu 0, 0, 1062, 34, 69.88, 0, [N/A], 46068
+2026-11-23T07:57:47Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:52Z sys load 1.15 0.70 0.31 | mem_avail_mb 94328 | root 35G/497G
+2026-11-23T07:57:52Z gpu 0, 0, 1064, 34, 69.88, 0, [N/A], 46068
+2026-11-23T07:57:52Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:57:57Z sys load 1.14 0.71 0.32 | mem_avail_mb 94038 | root 35G/497G
+2026-11-23T07:57:57Z gpu 0, 20, 1448, 35, 100.46, 0, [N/A], 46068
+2026-11-23T07:57:57Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:02Z sys load 1.13 0.71 0.32 | mem_avail_mb 93943 | root 35G/497G
+2026-11-23T07:58:02Z gpu 0, 18, 1448, 36, 91.59, 0, [N/A], 46068
+2026-11-23T07:58:02Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:07Z sys load 1.12 0.72 0.32 | mem_avail_mb 93970 | root 35G/497G
+2026-11-23T07:58:07Z gpu 0, 18, 1448, 36, 97.54, 0, [N/A], 46068
+2026-11-23T07:58:07Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:12Z sys load 1.11 0.72 0.33 | mem_avail_mb 93992 | root 35G/497G
+2026-11-23T07:58:12Z gpu 0, 19, 1448, 36, 95.17, 0, [N/A], 46068
+2026-11-23T07:58:12Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:17Z sys load 1.10 0.73 0.33 | mem_avail_mb 94035 | root 35G/497G
+2026-11-23T07:58:18Z gpu 0, 11, 1448, 37, 84.37, 0, [N/A], 46068
+2026-11-23T07:58:18Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:23Z sys load 1.09 0.73 0.34 | mem_avail_mb 93786 | root 35G/497G
+2026-11-23T07:58:23Z gpu 0, 0, 1448, 36, 88.31, 0, [N/A], 46068
+2026-11-23T07:58:23Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:28Z sys load 1.16 0.75 0.35 | mem_avail_mb 93779 | root 35G/497G
+2026-11-23T07:58:28Z gpu 0, 23, 1448, 37, 98.55, 0, [N/A], 46068
+2026-11-23T07:58:28Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:33Z sys load 1.15 0.76 0.35 | mem_avail_mb 97457 | root 36G/497G
+2026-11-23T07:58:33Z gpu 0, 0, 1, 37, 71.29, 0, [N/A], 46068
+2026-11-23T07:58:33Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:38Z sys load 1.14 0.76 0.35 | mem_avail_mb 97209 | root 36G/497G
+2026-11-23T07:58:38Z gpu 0, 0, 4, 35, 22.59, 0, [N/A], 46068
+2026-11-23T07:58:38Z gpuh 0, 0, 210, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:43Z sys load 1.13 0.77 0.36 | mem_avail_mb 96530 | root 36G/497G
+2026-11-23T07:58:43Z gpu 0, 0, 360, 36, 71.01, 0, [N/A], 46068
+2026-11-23T07:58:43Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:48Z sys load 1.12 0.77 0.36 | mem_avail_mb 96543 | root 36G/497G
+2026-11-23T07:58:48Z gpu 0, 0, 360, 36, 70.97, 0, [N/A], 46068
+2026-11-23T07:58:48Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:53Z sys load 1.43 0.84 0.39 | mem_avail_mb 95270 | root 36G/497G
+2026-11-23T07:58:53Z gpu 0, 0, 360, 36, 70.97, 0, [N/A], 46068
+2026-11-23T07:58:53Z gpuh 0, 0, 1800, 2100, 30, Not Active, Not Active, Not Active, Not Active
+2026-11-23T07:58:59Z sys load 1.31 0.83 0.38 | mem_avail_mb 96155 | root 37G/497G
