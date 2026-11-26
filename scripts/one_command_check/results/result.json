@@ -1,0 +1,155 @@
+{
+ "table": [
+  [
+   "ioi circuit share_of_gap",
+   0.093,
+   0.093
+  ],
+  [
+   "ioi circuit output_share_of_gap",
+   0.6326,
+   0.6326
+  ],
+  [
+   "ioi circuit pattern_share_of_gap",
+   0.6464,
+   0.6464
+  ],
+  [
+   "float llama",
+   0.656,
+   0.656
+  ],
+  [
+   "float donor",
+   0.824,
+   0.824
+  ],
+  [
+   "float value_fetcher weight",
+   0.656,
+   0.656
+  ],
+  [
+   "float pos_transmitter weight",
+   0.66,
+   0.66
+  ],
+  [
+   "float vf_pt weight",
+   0.664,
+   0.664
+  ],
+  [
+   "float pos_detector weight",
+   0.63,
+   0.63
+  ],
+  [
+   "float value_fetcher output",
+   0.792,
+   0.792
+  ],
+  [
+   "float pos_transmitter output",
+   0.738,
+   0.738
+  ],
+  [
+   "float vf_pt output",
+   0.818,
+   0.818
+  ],
+  [
+   "float pos_detector output",
+   0.558,
+   0.558
+  ],
+  [
+   "float control gains by output (Value Fetcher +0.136)",
+   [
+    0.08,
+    0.004,
+    0.034,
+    -0.046,
+    0.046
+   ],
+   "each under half"
+  ],
+  [
+   "goat llama",
+   0.656,
+   0.656
+  ],
+  [
+   "goat donor",
+   0.822,
+   0.822
+  ],
+  [
+   "goat value_fetcher weight",
+   0.652,
+   0.652
+  ],
+  [
+   "goat pos_transmitter weight",
+   0.66,
+   0.66
+  ],
+  [
+   "goat vf_pt weight",
+   0.654,
+   0.654
+  ],
+  [
+   "goat pos_detector weight",
+   0.628,
+   0.628
+  ],
+  [
+   "goat value_fetcher output",
+   0.766,
+   0.766
+  ],
+  [
+   "goat pos_transmitter output",
+   0.782,
+   0.782
+  ],
+  [
+   "goat vf_pt output",
+   0.816,
+   0.816
+  ],
+  [
+   "goat pos_detector output",
+   0.618,
+   0.618
+  ],
+  [
+   "goat control gains by output (Value Fetcher +0.110)",
+   [
+    -0.014,
+    -0.02,
+    0.008,
+    0.064,
+    -0.004
+   ],
+   "each under half"
+  ]
+ ],
+ "verdicts": {
+  "O1 IOI": true,
+  "O2 Llama-7B models": true,
+  "O3 Llama-7B weights": true,
+  "O4 Llama-7B outputs": true,
+  "O5 controls": false
+ },
+ "seconds": {
+  "ioi": 16.5,
+  "float last": 693.5,
+  "float detector": 128.2,
+  "goat last": 564.7,
+  "goat detector": 128.1
+ }
+}

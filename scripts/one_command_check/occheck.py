@@ -136,6 +136,63 @@ def llama_case():
     return out
 
 
+@app.function(gpu="H100", timeout=5400, memory=98304, volumes={"/cache": cache})
+def llama_controls():
+    """Added after the first run, in which O5 failed: there the command's control groups could contain heads of the
+    paper's circuit, and the worst group in each fine-tune held the most of them (5 and 6). `swap` now keeps controls
+    clear of every named group and of an --avoid list. Here: the Value Fetcher against ten controls drawn outside
+    the paper's whole circuit, as the study's five were."""
+    import subprocess
+    from pathlib import Path
+    from huggingface_hub import snapshot_download
+    from transformers import LlamaTokenizer
+    subprocess.run(f"git clone -q {AUTHORS} /tmp/authors && git -C /tmp/authors checkout -q {AUTHORS_COMMIT}", shell=True, check=True)
+    repo = Path("/tmp/authors")
+    tok = LlamaTokenizer.from_pretrained("hf-internal-testing/llama-tokenizer", padding_side="right")
+    rows = [json.loads(l) for l in open(repo / "data" / "dataset.jsonl", encoding="utf-8")][:500]
+    with open("/tmp/probes.jsonl", "w") as f:
+        for r in rows:
+            f.write(json.dumps({"ids": tok(" ".join(r["sentence"].split(" ")[:-1]))["input_ids"],
+                                "target_id": tok.encode(r["sentence"].split(" ")[-1][:-1])[1]}) + "\n")
+    src = Path(snapshot_download(GOAT_ID))
+    clean = Path("/tmp/goat_adapter")
+    clean.mkdir(exist_ok=True)
+    cfg = json.load(open(src / "adapter_config.json"))
+    keep = ("base_model_name_or_path", "bias", "fan_in_fan_out", "inference_mode", "lora_alpha", "lora_dropout", "modules_to_save",
+            "peft_type", "r", "target_modules", "task_type")
+    json.dump({k: cfg[k] for k in keep if k in cfg} | {"base_model_name_or_path": BASE_ID}, open(clean / "adapter_config.json", "w"))
+    if not (clean / "adapter_model.bin").exists():
+        os.symlink(src / "adapter_model.bin", clean / "adapter_model.bin")
+    out = {}
+    for name, donor in (("float", [FLOAT_ID]), ("goat", [str(clean), "--base", BASE_ID])):
+        line = open(repo / "experiment_2" / "results" / "DCM" / f"{name}_circuit" / "value_fetcher" / "object_value" / "0.01.txt").readlines()[0]
+        fetcher = json.loads(line.split(": ")[1])
+        circuit = json.load(open(repo / "experiment_1" / "results" / "circuits" / f"{name}_circuit.json"))
+        whole = sorted({(int(l), int(h)) for v in circuit.values() for l, h in v})
+        out[name] = {"circuit_heads": len(whole),
+                     "run": swap([BASE_ID, *donor, "--probes", "/tmp/probes.jsonl", "--dtype", "float32", "--outputs", "--positions", "last",
+                                  "--group", "value_fetcher=" + group(fetcher), "--avoid", group(whole), "--controls", "10"], f"/tmp/{name}_ctl")}
+    return out
+
+
+@app.local_entrypoint()
+def controls(out: str = "one_command_out"):
+    os.makedirs(out, exist_ok=True)
+    got = llama_controls.remote()
+    json.dump(got, open(os.path.join(out, "controls.json"), "w"), indent=1)
+    for name, r in got.items():
+        run = r["run"]
+        if run.get("exit") != 0:
+            print(name, "FAILED COMMAND", run.get("stderr"))
+            continue
+        host, rows = run["host"]["accuracy"], run["rows"]
+        gain = rows["value_fetcher"]["output_accuracy"] - host
+        ctl = sorted(round(v["output_accuracy"] - host, 3) for k, v in rows.items() if k.startswith("control"))
+        wts = sorted(round(v["accuracy"] - host, 3) for k, v in rows.items() if k.startswith("control"))
+        print(name, "Value Fetcher gain by output", round(gain, 3), "| ten controls by output", ctl, "| over half:", sum(x >= 0.5 * gain for x in ctl),
+              "| by weight: Value Fetcher", round(rows["value_fetcher"]["accuracy"] - host, 3), "controls", wts, "| seconds", run["seconds"])
+
+
 @app.local_entrypoint()
 def main(out: str = "one_command_out"):
     os.makedirs(out, exist_ok=True)

@@ -336,7 +336,7 @@ def _interval(diffs: List[float], n_boot: int, seed: int) -> List[float]:
 def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]] = None, groups: Optional[Dict[str, Sequence[Head]]] = None,
                 controls: Optional[int] = None, seed: int = 0, n_boot: int = 2000, batch: int = 16, log=None,
                 neuron_groups: Optional[Dict[str, Sequence[Neuron]]] = None, outputs: bool = False, patterns: bool = False,
-                positions=None) -> dict:
+                positions=None, avoid: Optional[Sequence[Head]] = None) -> dict:
     """Measure the host's margin with the donor's weights in single heads (``heads``: a list, or ``"all"``), in
     named groups, and in ``controls`` random groups per named group: the same size, the same layers, none of the
     group's own heads. Every effect is the change in the mean margin from the untouched host, with an interval over
@@ -352,7 +352,10 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
     a model ``circuitreel.integrations.hf_attention.attach`` can read, and probes that all have a foil or all have
     none. ``patterns=True`` adds the same for the heads' attention *patterns* (the donor's pattern with the host's
     own values). ``positions`` limits both to some token positions: ``"last"`` or a list, as for
-    ``Recorder(patch_positions=)``; the weight rows are not affected."""
+    ``Recorder(patch_positions=)``; the weight rows are not affected.
+
+    A control group never contains a head of any named group, nor a head in ``avoid`` (the rest of a published
+    circuit, say): a control that holds a few heads of the thing under test is not a control."""
     probes = _one_token(probes)
     lay = layout(host)
     t0 = time.time()
@@ -369,12 +372,15 @@ def weight_swap(host, donor, probes: List[dict], heads: Optional[Sequence[Head]]
     singles = all_heads if heads == "all" else [tuple(h) for h in (heads or [])]
     named = {k: [tuple(h) for h in v] for k, v in (groups or {}).items()}
     rng = random.Random(seed)
+    taken = {h for members in named.values() for h in members} | {tuple(h) for h in (avoid or [])}
     for name, members in list(named.items()):
         for c in range(controls or 0):
             pick = []
             for layer, _ in members:
-                pool = [h for h in all_heads if h[0] == layer and h not in members and h not in pick] or \
-                       [h for h in all_heads if h not in members and h not in pick]
+                pool = [h for h in all_heads if h[0] == layer and h not in taken and h not in pick] or \
+                       [h for h in all_heads if h not in taken and h not in pick]
+                if not pool:
+                    raise SwapError(f"no heads are left to draw a control group for {name} from")
                 pick.append(rng.choice(pool))
             named[f"control{c + 1}_for_{name}"] = pick
 
@@ -559,7 +565,7 @@ def load(spec: str, base: Optional[str] = None, dtype: Optional[str] = None, dev
 def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=None, groups=None, controls: Optional[int] = None,
          out=None, dtype: Optional[str] = None, device: Optional[str] = None, seed: int = 0, log=print,
          neuron_groups=None, changed_neurons: Optional[float] = None, outputs: bool = False, patterns: bool = False,
-         positions=None) -> dict:
+         positions=None, avoid=None) -> dict:
     """The command: load two models and a probe file, measure, print, and write ``swap.json`` into ``out``."""
     from transformers import AutoTokenizer
     from .offline import load_probe_file
@@ -578,7 +584,7 @@ def swap(host: str, donor: str, probes_path, base: Optional[str] = None, heads=N
     if changed_neurons:
         neuron_groups[f"most_changed_{changed_neurons:g}"] = most_changed_neurons(a, b, changed_neurons)
     res = weight_swap(a, b, probes, heads=heads, groups=groups, controls=controls, seed=seed, neuron_groups=neuron_groups, outputs=outputs,
-                      patterns=patterns, positions=positions)
+                      patterns=patterns, positions=positions, avoid=avoid)
     res.update(host_model=str(host), donor_model=str(donor), base_model=base)
     for text in lines(res):
         log(text)

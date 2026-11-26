@@ -61,6 +61,11 @@ def test_the_planted_heads_carry_everything_and_the_host_is_restored(tmp_path):
     assert by["L0H0"]["change"] == 0.0 and by["L0H0"]["interval"] == [0.0, 0.0]
     controls = [r for r in res["effects"] if r["kind"] == "control"]
     assert len(controls) == 2 and all(not set(r["heads"]) & {"L0H1", "L1H2"} and r["change"] == 0.0 for r in controls)
+    # no control holds a head of another named group or a head it was told to avoid
+    two = W.weight_swap(host, donor, PROBES, groups={"planted": PLANTED, "other": [(0, 0), (1, 0)]}, controls=4, seed=2, n_boot=50,
+                        avoid=[(0, 3), (1, 1)])
+    drawn = {h for r in two["effects"] if r["kind"] == "control" for h in r["heads"]}
+    assert len([r for r in two["effects"] if r["kind"] == "control"]) == 8 and not drawn & {"L0H1", "L1H2", "L0H0", "L1H0", "L0H3", "L1H1"}
     assert res["noise"] == 0.0 and len([r for r in res["effects"] if r["kind"] == "head"]) == 8
     assert all(torch.equal(p, before[n]) for n, p in host.named_parameters())
     text = "\n".join(W.lines(res))
