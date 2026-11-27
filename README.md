@@ -8,12 +8,12 @@ This repository holds three packages. Each does one kind of work:
 | Package | What it is | Start here |
 |---|---|---|
 | [`packages/circuitreel`](packages/circuitreel/) | The tracker, trainer and analysis tool. Records a run, checks its inputs, probes it, analyses it, exports it | [README](packages/circuitreel/README.md) |
-| [`packages/rentguard`](packages/rentguard/) | The orchestrator and guard. Rents and launches on GPU providers, watches the machine, stops the bill | [README](packages/rentguard/README.md) |
-| [`packages/reel`](packages/reel/) | The product. The MCP server and the app that link the other two | [README](packages/reel/README.md) |
+| [`packages/rentguard`](packages/rentguard/) | The guard. Watches a rented machine from a process of its own, holds the limits, stops the bill | [README](packages/rentguard/README.md) |
+| [`packages/reel`](packages/reel/) | The product. The MCP server and the app that link the other two, and the orchestration that rents and launches | [README](packages/reel/README.md) |
 
-reel does not train, probe or rent anything itself. Probing is always circuitreel's, orchestration and guarding
-are always rentguard's, and reel joins them. [docs/architecture.md](docs/architecture.md) is the full statement
-of that rule, including the parts of reel that do not follow it yet.
+reel does not train or probe anything itself, and it does not guard a machine on its own. Training and probing
+are always circuitreel's, guarding is always rentguard's, and reel launches, joins and serves.
+[docs/architecture.md](docs/architecture.md) is the full statement of that rule.
 
 ## Install
 

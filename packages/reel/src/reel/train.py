@@ -1,4 +1,4 @@
-"""Training as a job on this machine. The script is the user's own, or reel's LoRA template."""
+"""Training as a job on this machine. The script is the user's own, or one of circuitreel's templates."""
 from __future__ import annotations
 
 import sys
@@ -9,16 +9,21 @@ from . import jobs, runs, shapes as S
 from .index import Index
 from .runs import ReelError
 
-TEMPLATES = {"lora": Path(__file__).parent / "templates" / "lora.py"}
+
+def templates() -> dict:
+    """circuitreel's training templates, by name. The scripts are circuitreel's: reel only starts them."""
+    from circuitreel import templates as shipped
+    return shipped.available()
 
 
 def resolve_script(script: Optional[str], template: Optional[str]) -> Path:
     if bool(script) == bool(template):
-        raise ReelError(f"give either script (a path to your training script) or template (one of: {', '.join(TEMPLATES)})")
+        raise ReelError(f"give either script (a path to your training script) or template (one of: {', '.join(templates())})")
     if template:
-        if template not in TEMPLATES:
-            raise ReelError(f"no template {template!r}; there is: {', '.join(TEMPLATES)}")
-        return TEMPLATES[template]
+        known = templates()
+        if template not in known:
+            raise ReelError(f"no template {template!r}; there is: {', '.join(known)}")
+        return known[template]
     path = Path(script).expanduser().resolve()
     if not path.is_file():
         raise ReelError(f"{path} is not a file on this machine")

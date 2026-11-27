@@ -15,20 +15,13 @@ PACKAGES = ("circuitreel", "rentguard", "reel")
 MAY_IMPORT = {"circuitreel": set(), "rentguard": set(), "reel": {"circuitreel", "rentguard"}}
 
 # What reel is for: the MCP server, the page, the index of runs, the joined event stream, jobs that start once,
-# and the calls into the other two packages.
+# the calls into the other two packages, and orchestration: prices, launching on a provider and copying a run back.
 REEL_KEEPS = {"__init__", "cli", "server", "web", "shapes", "index", "runs", "events", "jobs", "jobwrap", "machine",
-              "analyse", "train"}
+              "analyse", "train",
+              "orchestrate", "launchjob", "hyperjob", "modaljob", "mirror", "environment"}
 # Code that does another package's work and is still in reel, with where it is going. This list only shrinks:
-# moving a module out means deleting its line here, and nothing may be added.
-REEL_HOLDS_FOR_NOW = {
-    "orchestrate": "rentguard (offers, the launch plan, the spend gate, terminate); reel keeps the tool that calls it",
-    "launchjob": "rentguard (one rental through SkyPilot)",
-    "hyperjob": "rentguard (one rental through Hyperbolic's API)",
-    "modaljob": "rentguard (one run on Modal)",
-    "mirror": "rentguard (copying a run's records back from the machine)",
-    "environment": "rentguard (installing the pinned environment); the lock itself goes to circuitreel",
-    "templates/lora": "circuitreel (the LoRA training template)",
-}
+# moving a module out means deleting its line here, and nothing may be added. It is empty now.
+REEL_HOLDS_FOR_NOW = {}
 
 
 def source(package: str) -> Path:
@@ -84,7 +77,12 @@ def test_every_module_in_reel_is_accounted_for():
     assert REEL_KEEPS <= found, f"REEL_KEEPS names modules that are gone: {sorted(REEL_KEEPS - found)}"
 
 
-def test_the_architecture_page_lists_the_same_modules_as_this_file():
-    page = (ROOT / "docs" / "architecture.md").read_text()
-    for module in REEL_HOLDS_FOR_NOW:
-        assert f"`{module.replace('templates/', 'templates/')}.py`" in page, f"docs/architecture.md does not list {module}.py"
+def test_reel_has_no_training_script_and_no_probe_of_its_own():
+    """Training and probing are circuitreel's. reel starts them; it does not carry a copy."""
+    assert not list((source("reel") / "templates").glob("*.py")), "training templates live in circuitreel/templates"
+    assert (source("circuitreel") / "templates" / "lora.py").is_file()
+    # one exception, by name: analyse.py asks torch which device this machine has, to pass to circuitreel's probe
+    asks_for_the_device = {"analyse": {"torch"}}
+    for path in sorted(source("reel").rglob("*.py")):
+        used = imported(path) & {"torch", "transformers", "peft"}
+        assert used <= asks_for_the_device.get(path.stem, set()), f"{path.relative_to(ROOT)} loads a model library: {used}"

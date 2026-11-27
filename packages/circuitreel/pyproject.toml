@@ -29,4 +29,4 @@ circuitreel = "circuitreel.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-circuitreel = ["viewer/*", "skill/*", "skill/reference/*"]
+circuitreel = ["viewer/*", "skill/*", "skill/reference/*", "templates/*.py"]

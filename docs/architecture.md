@@ -5,8 +5,8 @@ This repository holds three packages. Each does one kind of work, and no package
 | Package | It owns | It never does |
 |---|---|---|
 | [circuitreel](../packages/circuitreel/) | Everything about the model and the run: recording a training run, the training templates, the tracker integrations (Trackio where possible), input checks, probing, analysis and export | Rent, launch, stop or watch a machine. Serve an MCP server or an app |
-| [rentguard](../packages/rentguard/) | Everything about the machine: prices, launching on a provider (through SkyPilot wherever SkyPilot can), each provider's own API, limits on time and spend, watching a rental, ending it, the evidence it keeps | Load a model, read a run's records, or know what a probe is. Serve an MCP server or an app |
-| [reel](../packages/reel/) | The product: the MCP server and the app. The index of runs, one stream of events from both sides, jobs that start exactly once, and the link between a run and its machine | Train, record, probe or analyse a model. Rent, launch, stop or watch a machine |
+| [rentguard](../packages/rentguard/) | Guarding a rented machine: watching it from a process of its own, the limits on time and spend, ending the rental, and the evidence it keeps | Rent or launch anything. Load a model, read a run's records, or know what a probe is. Serve an MCP server or an app |
+| [reel](../packages/reel/) | The product: the MCP server and the app. The index of runs, one stream of events from both sides, jobs that start exactly once, the link between a run and its machine, and orchestration: prices, launching on a provider (through SkyPilot wherever SkyPilot can), the pinned environment, and copying a run's records back | Train, record, probe or analyse a model. Guard a machine on its own: every launch hands the machine to rentguard where rentguard can watch it |
 
 reel is the only package a user of the product installs by name. circuitreel and rentguard each still install
 and work alone, with their own commands, and neither needs reel.
@@ -24,8 +24,8 @@ does the joining. The one thing that crosses is a rental's id: a run may record 
 
 reel reaches the others in two ways, and no third:
 
-* **their commands**, run as jobs: `circuitreel probe`, `circuitreel checkpoint`, `rentguard start`,
-  `rentguard attach`;
+* **their commands**, run as jobs: `circuitreel probe`, `circuitreel checkpoint`, a training template from
+  `circuitreel.templates`, `rentguard start`, `rentguard attach`;
 * **what they write and the functions that read it**: a run directory through `circuitreel.checks`,
   `circuitreel.offline` and `circuitreel.stats`; a watch directory through its `status.json` and `events.jsonl`.
 
@@ -36,40 +36,38 @@ Ask what the code touches.
 | The code... | Package |
 |---|---|
 | loads, trains, records, probes, compares or exports a model | circuitreel |
+| is a training script or template | circuitreel |
 | sends a run's numbers to a tracker | circuitreel |
-| knows a provider, a price, a GPU type, SSH, SkyPilot or a bill | rentguard |
-| decides that a machine should stop | rentguard |
+| watches a machine that is already rented, or decides from outside that it should stop | rentguard |
+| knows a provider's prices, rents or launches on it, or sets a machine up | reel |
 | is an MCP tool, a page, an event, a job row or an index | reel |
 | needs both a run and a machine to answer | reel, by calling the other two |
 
 If the answer is two packages, split the code. reel must not contain a second way of doing something one of the
 others already does: if circuitreel's probe or rentguard's guard lacks what reel needs, the change is made there.
 
-## What is on the wrong side today
+## Orchestration and the guard
 
-reel was first written as one piece, and these modules do rentguard's or circuitreel's work. They work and have
-been run for real, so they stay until each is moved with its tests. The list only shrinks; `tests/test_boundaries.py`
-holds the same list and fails if a module is added to reel without a decision, or leaves without the list changing.
+Orchestration lives in reel, in `packages/reel/src/reel/`: `orchestrate.py` (offers, the launch plan, the spend
+gate, terminate), `launchjob.py` (SkyPilot), `hyperjob.py` (Hyperbolic's own API), `modaljob.py` (Modal),
+`mirror.py` (copying a run back) and `environment.py` with `environment.lock` (the pinned environment a rented
+run trains in).
 
-| In `packages/reel/src/reel/` | Goes to | What moves |
-|---|---|---|
-| `orchestrate.py` | rentguard | offers, the launch plan, the spend gate and terminate. reel keeps the tool that calls it |
-| `launchjob.py` | rentguard | one rental through SkyPilot |
-| `hyperjob.py` | rentguard | one rental through Hyperbolic's own API |
-| `modaljob.py` | rentguard | one run on Modal, and stopping a Modal app by its id |
-| `mirror.py` | rentguard | copying a run's records back from the machine |
-| `environment.py` | rentguard | installing the pinned environment on a machine. The lock itself (`environment.lock`) goes to circuitreel, since it lists what circuitreel needs to train and probe |
-| `templates/lora.py` | circuitreel | the LoRA training template, with its Trackio reporting |
+The guard lives in rentguard and must stay a separate process from the launch job. A launch job ends what it
+launched: at the end of the run, at `max_hours`, or when it is cancelled. That is not the guard. The guard is what
+ends the rental when the launch job is gone. On 27 November 2026 a launch job was killed outright on Hyperbolic
+and rentguard still ended the rental, because it was a process of its own. So reel never grows a watcher of its
+own for a provider rentguard can watch: `launch` starts rentguard and records its watch.
 
-Three things the moves have to settle:
+Two gaps follow from this split:
 
-1. **A Modal run is not a rented machine.** rentguard watches a machine over SSH. A Modal run is a container with
-   nothing to greet, so rentguard needs a second kind of provider for it.
-2. **The guard stays in a process of its own.** On 27 November 2026 a launch job was killed outright on Hyperbolic
-   and rentguard still ended the rental, because it was a separate process. Sharing a package with the launcher is
-   fine. Sharing a process is not.
-3. **Probing on a rented GPU.** A 7B model cannot be probed on the launching machine's CPU. circuitreel does the
-   probing; rentguard supplies the machine; reel asks for both.
+1. **Modal has no guard of ours.** rentguard watches a machine over SSH, and a Modal run is a container with
+   nothing to greet. Modal's own function timeout is the only thing that ends a run whose launch job has died.
+2. **Probing on a rented GPU.** A 7B model cannot be probed on the launching machine's CPU. circuitreel does the
+   probing; reel would rent the machine and run circuitreel's probe on it. That is not built.
+
+Nothing in reel does another package's work today. `tests/test_boundaries.py` keeps it so: it fails if reel gains
+a module nobody has placed, a training script, or an import of a model library.
 
 ## How the packages are kept apart
 
@@ -79,16 +77,15 @@ Three things the moves have to settle:
   its own.
 * **Each package's tests run alone**, from its own folder, with only that package's dependencies.
 * **The boundary is checked.** `python -m pytest tests` at the root reads the source and fails on an import that
-  crosses the wrong way, a dependency that should not be declared, or an unaccounted module in reel.
+  crosses the wrong way, a dependency that should not be declared, an unaccounted module in reel, or a training
+  script or model library inside reel.
 * **Guidance travels with the package.** `packages/circuitreel/CLAUDE.md` says how circuitreel is tested; an
   agent working in one package reads that package's notes.
 
 ## Where the history is
 
 circuitreel and rentguard were brought in with their full history on 27 November 2026, from circuitreel `d975c05`
-and rentguard `e33f5ef`. Their old repositories were left as they were. A commit made there afterwards can be
-brought over with
-
-    git subtree pull --prefix=packages/circuitreel https://github.com/j-asefa/circuitreel.git main
-
-Only each `main` was brought in. Branches that were not merged stayed behind in the old repositories.
+and rentguard `e33f5ef`. The old repositories were then archived on GitHub: they can be read and cloned, and
+nothing more can be pushed to them. Only each `main` was brought in. Branches that were not merged stayed behind
+there; one is brought over by fetching it from the old repository and merging it with
+`git merge -s subtree`, or by applying its patches under `packages/<name>/`.

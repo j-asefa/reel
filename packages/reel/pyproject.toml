@@ -21,4 +21,4 @@ reel = "reel.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-reel = ["app.html", "templates/*.py", "environment.lock", "environment.in"]
+reel = ["app.html", "environment.lock", "environment.in"]

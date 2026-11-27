@@ -1,10 +1,11 @@
-"""A plain LoRA fine-tune that reel can start for you: Hugging Face Trainer + PEFT, recorded with circuitreel.
+"""A plain LoRA fine-tune: Hugging Face Trainer + PEFT, recorded with circuitreel.
 
     python lora.py --model HuggingFaceTB/SmolLM2-135M-Instruct --data train.jsonl --steps 60
 
 ``--data``: JSON lines, each ``{"prompt": "...", "answer": "..."}``. The loss grades the answer and the end token
 only. ``--probes``: JSON lines in circuitreel's probe format, to follow the taught task; without it only the
-built-in capability prompts are probed. The run directory comes from ``REEL_RUN_DIR`` (reel sets it) or ``--run-dir``.
+built-in capability prompts are probed. The run directory comes from ``--run-dir``, or from ``REEL_RUN_DIR`` when
+reel starts this as a job.
 """
 import argparse
 import json

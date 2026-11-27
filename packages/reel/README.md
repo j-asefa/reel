@@ -5,10 +5,10 @@ use it through MCP; people use a page served from the same process. It is built 
 [circuitreel](../circuitreel/) (what happened inside the run) and [rentguard](../rentguard/) (what happened to
 the rented machine). The design is [docs/mcp-design.md](docs/mcp-design.md).
 
-**Scope.** reel is the product: the MCP server and the app that link the other two packages. It does not train,
-probe or rent anything itself. Some of its modules still do, from when it was written as one piece; they are
-listed in [the architecture page](../../docs/architecture.md#what-is-on-the-wrong-side-today) with where each is
-going.
+**Scope.** reel is the product: the MCP server and the app that link the other two packages, and the
+orchestration that rents and launches. It does not train or probe a model (circuitreel does; the `lora` template
+is circuitreel's) and it does not guard a machine on its own (rentguard does). See
+[the architecture page](../../docs/architecture.md).
 
 This is a first working version of all four parts. What has and has not been run is stated under each.
 
@@ -16,7 +16,7 @@ This is a first working version of all four parts. What has and has not been run
 
 | Part | Tools | What it has been run on |
 |---|---|---|
-| **Train** | `start_training` (your script, or the `lora` template) | A real LoRA fine-tune of SmolLM2-135M and of a tiny GPT-2 on a CPU, started through the MCP server |
+| **Train** | `start_training` (your script, or circuitreel's `lora` template) | A real LoRA fine-tune of SmolLM2-135M and of a tiny GPT-2 on a CPU, started through the MCP server |
 | **Observe** | `register_run`, `list_runs`, `run_status`, `findings`, `series`, `wait_for_event`, `start_following` | The same runs: events arrived while training ran, and a follow job on the same machine produced probe results at each snapshot |
 | **Analyse** | `start_probe`, `verdicts`, `start_export`, `job_status`, `cancel_job` | Answers probe and export on SmolLM2-135M; a full probe and verdicts on the tiny GPT-2 |
 | **Orchestrate** | `list_offers`, `launch`, `terminate` | Real launches on Lambda, Hyperbolic and Modal, and every limit seen to end a real run on Modal and Hyperbolic (below) |
@@ -198,7 +198,7 @@ src/reel/runs.py         registering and reading runs
 src/reel/events.py       the event stream
 src/reel/jobs.py         jobs; jobwrap.py is the wrapper each one runs under
 src/reel/analyse.py      probe, follow, export, verdicts
-src/reel/train.py        training as a job; templates/lora.py
+src/reel/train.py        training as a job (the lora template itself is circuitreel/templates/lora.py)
 src/reel/environment.py  the pinned environment every rented run trains in; environment.lock is the list
 src/reel/orchestrate.py  offers, launch, terminate; launchjob.py drives one SkyPilot rental, hyperjob.py one
                          Hyperbolic rental and modaljob.py one Modal run; mirror.py copies a run back

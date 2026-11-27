@@ -4,10 +4,11 @@ Three packages, one job each. Read [docs/architecture.md](docs/architecture.md) 
 
 * **circuitreel** (`packages/circuitreel`): the model and the run. Recording, training templates, trackers,
   checks, probing, analysis, export.
-* **rentguard** (`packages/rentguard`): the machine. Prices, launching (through SkyPilot where it can), provider
-  APIs, limits, watching, ending a rental.
-* **reel** (`packages/reel`): the product. The MCP server, the app, the index, events, jobs. It links the other two
-  and re-implements nothing they do.
+* **rentguard** (`packages/rentguard`): the guard. Watching a rented machine from a process of its own, limits,
+  ending a rental. It does not rent or launch.
+* **reel** (`packages/reel`): the product. The MCP server, the app, the index, events, jobs, and orchestration
+  (prices, launching through SkyPilot or a provider's API, the pinned environment). It re-implements nothing the
+  other two do: no training script, no probe, no watcher of its own.
 
 Only reel may import the other two. If reel needs something circuitreel or rentguard lacks, change that package.
 
