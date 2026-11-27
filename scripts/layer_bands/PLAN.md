@@ -530,3 +530,14 @@ minutes each: about $4.
 **After the weak dose (2026-11-27).** It ran under revision 10: D1 held, D2 held, D3 undecided (the gains on the
 6,500 were under 0.10). [RESULTS.md](RESULTS.md). Nothing in this plan is changed by that result.
 
+## Revision 11 (2026-11-27): a second seed of the weak dose, before it runs
+
+The owner asked for it before the result is shown to anyone outside. Bands L and C, seed 1, exactly as revision 10:
+the same 30 steps, the same rule for the dose step, the same D1 to D3 with the same bars. With two seeds the plan's
+two-seed rule applies to D1 and D2 (holds only if it holds on both; fails if it fails on either), and D3 uses the
+mean of each band's two shares with the seed difference reported. Nothing else changes. I expect D1 and D2 to hold
+again and D3 to stay undecided, the gains on the 6,500 being under 0.10. About $4 to $7; about $37.7 of $50 is spent.
+
+The same day `../cmap_check` is run again, unchanged, for intervals that resample contexts
+(`../cmap_check/cdriver_rerun.sh`). That is a correction to its reporting and no part of this plan's tests.
+
