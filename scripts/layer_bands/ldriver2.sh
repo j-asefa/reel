@@ -35,6 +35,7 @@ for run in $LRUNS; do
   echo "$(date -u) $TAG start"
   ADAPTER="tmp/$TAG/adapter"; EXTRA=""
   if [ "${LDOSE:-}" = 1 ]; then ADAPTER="tmp/$TAG/adapter-dose"; EXTRA="--dose"; fi
+  if [ "${LINIT:-}" = 1 ]; then EXTRA="$EXTRA --init-seed $SEED"; fi      # the seed also sets the adapter's first weights (revision 12)
   venv/bin/python circuitreel/scripts/layer_bands/lrun.py authors "tmp/$TAG" --arm task --band "$BAND" --seed "$SEED" $EXTRA > "out/lrun-$TAG.log" 2>&1; rc=$?
   echo "$(date -u) $TAG lrun exit $rc"
   for f in result.json base_predictions.json final_predictions.json probe_predictions.json dose_predictions.json; do cp "tmp/$TAG/$f" "out/$TAG-$f" 2>/dev/null; done

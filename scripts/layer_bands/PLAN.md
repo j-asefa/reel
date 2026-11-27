@@ -541,3 +541,21 @@ again and D3 to stay undecided, the gains on the 6,500 being under 0.10. About $
 The same day `../cmap_check` is run again, unchanged, for intervals that resample contexts
 (`../cmap_check/cdriver_rerun.sh`). That is a correction to its reporting and no part of this plan's tests.
 
+## Revision 12 (2026-11-27): the seeds were not independent; one run that is, before it runs
+
+**The error.** Revision 9 said the seed "sets the adapter's initial weights and dropout". It sets only dropout.
+`lrun.py` passes the seed to the Trainer, which is created after the adapter; the adapter's first weights come from
+torch's default generator, which is the same in every process. So in arm 2 and in the weak dose, "seed 0" and "seed
+1" of a band start from the same adapter, see the same examples in the same order, and differ only in dropout. They
+give the same prediction on all 500 tasks at the dose step and at the end of arm 2 (checked from the saved
+predictions). The second seed of the weak dose (revision 11) is therefore not a replication, and "two seeds agree to
+0.003" in the arm 2 results says only that dropout noise is small. RESULTS.md is corrected to say so.
+
+**The run.** Band L, weak dose, with `--init-seed 2`: torch is seeded with 2 just before the adapter is made, so its
+first weights differ; data order, rate and everything else as before. The dose step is chosen by the same rule and D1
+and D2 are scored by the same bars. It must differ from seed 0 at step 1 (reported: how many of the 500 predictions
+differ), or it is void. One run: band C is left out because the money left in this plan (about $5.3 of $50) covers
+one, and D1 and D2 are band L's tests.
+
+**What I expect.** D1 holds. D2 holds, less surely than before: the earlier agreement between seeds told me nothing.
+

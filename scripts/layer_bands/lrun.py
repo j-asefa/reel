@@ -49,6 +49,9 @@ ap.add_argument("--examples", type=int, default=400000)
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--arm", default="arithmetic", choices=["arithmetic", "task"])
 ap.add_argument("--dose", action="store_true")
+ap.add_argument("--init-seed", type=int, default=None,
+                help="seed the adapter's initial weights. Without it every run starts from the same adapter (torch's "
+                     "default generator), and --seed changes only dropout: see PLAN.md, revision 12")
 a = ap.parse_args()
 TASK = a.arm == "task"
 DOSE = a.dose
@@ -179,6 +182,9 @@ from peft import LoraConfig, get_peft_model  # noqa: E402
 
 RANK = 16 if TASK else 64
 res["rank"] = RANK
+res["init_seed"] = a.init_seed
+if a.init_seed is not None:
+    torch.manual_seed(a.init_seed)
 model = get_peft_model(model, LoraConfig(r=RANK, lora_alpha=RANK, lora_dropout=0.05, bias="none", task_type="CAUSAL_LM",
                                          target_modules=["q_proj", "k_proj", "v_proj", "o_proj"],
                                          layers_to_transform=BANDS[a.band]))

@@ -1,0 +1,4 @@
+{"step": 10, "loss": 1.3546271324157715, "grad_norm": 1.6077051162719727, "learning_rate": 0.0001, "epoch": 0.3333333333333333, "unix": 1795780127.154}
+{"step": 20, "loss": 0.384812593460083, "grad_norm": 1.352294921875, "learning_rate": 0.0001, "epoch": 0.6666666666666666, "unix": 1795780129.481}
+{"step": 30, "loss": 0.26181023120880126, "grad_norm": 3.7750794887542725, "learning_rate": 0.0001, "epoch": 1.0, "unix": 1795780131.976}
+{"step": 30, "train_runtime": 9.4406, "train_samples_per_second": 88.978, "train_steps_per_second": 3.178, "train_loss": 0.6670833190282186, "epoch": 1.0, "unix": 1795780131.976}
