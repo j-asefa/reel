@@ -33,4 +33,4 @@ Why, as far as this run shows:
 * **chat-echo is easier than what broke.** The free-generation loss was in continuing a word sequence; repeating one
   word survived in every run.
 
-The feature is on branch feat/chat-probes and has not been merged to main.
+The probes are in `circuitreel.probes.capabilities(tok, chat=True)` and are off by default: `circuitreel probe` does not ask them. When this was run, on the old feat/chat-probes branch, `probe` asked them by default; that one-line change was left out when the branch was carried into this repository on 2026-11-27, because of the result above and because `probe` has since gained the chat retention line, which scores generated replies.
