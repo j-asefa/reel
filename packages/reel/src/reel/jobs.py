@@ -1,6 +1,6 @@
 """Long jobs: probes, follows, exports, training runs and anything else that takes minutes or hours.
 
-The rules (circuitreel docs/mcp-design.md, section 4):
+The rules (packages/reel/docs/mcp-design.md, section 4):
 
 * a start call returns at once; the job row is written, with the caller's ``request_id`` and arguments, before any
   process starts, so a repeated call returns the first job and never starts a second one;

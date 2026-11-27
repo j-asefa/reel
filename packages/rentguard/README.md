@@ -2,6 +2,12 @@
 
 Watch a rented GPU machine, keep the evidence, stop the bill.
 
+**Scope.** rentguard is one of three packages in this repository
+([how they divide](../../docs/architecture.md)). It owns everything about the machine: prices, launching on a
+provider, limits, watching and ending a rental. It installs and runs alone, and knows nothing about models or
+training runs. Launching is being moved here from reel; until then rentguard watches and stops machines that
+something else rented.
+
 A rented machine can stop answering while the provider's API still says it is
 running and the meter keeps going. rentguard runs beside your job and:
 

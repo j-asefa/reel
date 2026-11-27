@@ -1,7 +1,7 @@
 """Runs: registering them, and reading what circuitreel recorded. Plain functions that return the shapes in
 ``reel.shapes``; the MCP server and (later) the app's HTTP API both call these.
 
-Three kinds of directory exist (docs in circuitreel: docs/mcp-design.md):
+Three kinds of directory exist (packages/reel/docs/mcp-design.md):
 
 * a **spool run** has ``spool/spool.json`` and circuitreel's own snapshots;
 * a **checkpoint run** has ``spool/weights.json`` and points at the Trainer's ``checkpoint-N`` folders;

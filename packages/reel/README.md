@@ -2,8 +2,13 @@
 
 Working name. One server for training and fine-tuning runs: **orchestrate, train, observe, analyse.** Agents
 use it through MCP; people use a page served from the same process. It is built on
-[circuitreel](https://github.com/j-asefa/circuitreel) (what happened inside the run) and rentguard (what
-happened to the rented machine). The design is circuitreel's `docs/mcp-design.md`.
+[circuitreel](../circuitreel/) (what happened inside the run) and [rentguard](../rentguard/) (what happened to
+the rented machine). The design is [docs/mcp-design.md](docs/mcp-design.md).
+
+**Scope.** reel is the product: the MCP server and the app that link the other two packages. It does not train,
+probe or rent anything itself. Some of its modules still do, from when it was written as one piece; they are
+listed in [the architecture page](../../docs/architecture.md#what-is-on-the-wrong-side-today) with where each is
+going.
 
 This is a first working version of all four parts. What has and has not been run is stated under each.
 
@@ -27,7 +32,7 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   over the budget, so the launch job's estimate reaches the budget only at `max_hours`. The budget is enforced by
   that refusal. On Hyperbolic rentguard holds the same budget separately.
 - **The pinned environment has run on Modal (A10, L40S, H100) and on a Hyperbolic H100, not on Lambda.** Every
-  rented run trains in one environment, `src/reel/environment.lock`: 61 packages at exact versions, torch
+  rented run trains in one environment, `packages/reel/src/reel/environment.lock`: 61 packages at exact versions, torch
   2.14.1 built for CUDA 12.6. It needs an NVIDIA driver of the 525 series or later; the only driver it has met on a
   rented machine is 580. The lock has no hashes.
 - **One 7B model has been trained through reel, and reel could not probe it.** Probing runs on the launching
@@ -139,14 +144,13 @@ builder and the hand-run probe are in `scripts/real_launches/`.
 
 ## Install and run
 
-Python 3.11 or later. circuitreel is not on PyPI; install it from its repository.
+Python 3.11 or later. From the repository's root:
 
 ```bash
 uv venv --python 3.12 .venv && source .venv/bin/activate
 uv pip install torch --index-url https://download.pytorch.org/whl/cpu      # or your usual torch
-uv pip install "circuitreel @ git+https://github.com/j-asefa/circuitreel"
+uv pip install -e packages/circuitreel -e packages/rentguard -e 'packages/reel[test]'
 uv pip install transformers peft accelerate safetensors                    # for the lora template and for probing
-uv pip install -e '.[test]'
 
 reel mcp                       # the MCP server, on stdio
 reel serve                     # the page, at http://127.0.0.1:8377/
@@ -178,7 +182,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-pytest -q tests        # 43 tests
+cd packages/reel && pytest -q tests        # 43 tests
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch
@@ -188,6 +192,8 @@ client and the HTTP API. No test loads a model, and none rents anything.
 ## Layout
 
 ```
+packages/reel/src/reel/, shown here without that prefix:
+
 src/reel/runs.py         registering and reading runs
 src/reel/events.py       the event stream
 src/reel/jobs.py         jobs; jobwrap.py is the wrapper each one runs under

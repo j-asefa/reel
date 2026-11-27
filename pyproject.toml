@@ -1,0 +1,12 @@
+# The workspace: three packages that install separately and are developed together.
+# docs/architecture.md says what each one owns. There is no code at this level.
+[tool.uv.workspace]
+members = ["packages/circuitreel", "packages/rentguard", "packages/reel"]
+
+[tool.uv.sources]
+circuitreel = { workspace = true }
+rentguard = { workspace = true }
+reel = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]          # only the boundary checks; each package's tests run from its own folder

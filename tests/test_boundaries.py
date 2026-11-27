@@ -1,0 +1,90 @@
+"""The boundaries between the three packages (docs/architecture.md), checked from the source.
+
+    python -m pytest tests            # needs only pytest; nothing is imported from the packages
+
+Two rules. Who may import whom: reel may use circuitreel and rentguard; neither of those may use each other or
+reel. And what reel may contain: it links the other two and serves them, so every module in it is on one of two
+lists below. A new module has to be put on a list by hand, which is the moment to ask whether it belongs in reel.
+"""
+import ast
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PACKAGES = ("circuitreel", "rentguard", "reel")
+MAY_IMPORT = {"circuitreel": set(), "rentguard": set(), "reel": {"circuitreel", "rentguard"}}
+
+# What reel is for: the MCP server, the page, the index of runs, the joined event stream, jobs that start once,
+# and the calls into the other two packages.
+REEL_KEEPS = {"__init__", "cli", "server", "web", "shapes", "index", "runs", "events", "jobs", "jobwrap", "machine",
+              "analyse", "train"}
+# Code that does another package's work and is still in reel, with where it is going. This list only shrinks:
+# moving a module out means deleting its line here, and nothing may be added.
+REEL_HOLDS_FOR_NOW = {
+    "orchestrate": "rentguard (offers, the launch plan, the spend gate, terminate); reel keeps the tool that calls it",
+    "launchjob": "rentguard (one rental through SkyPilot)",
+    "hyperjob": "rentguard (one rental through Hyperbolic's API)",
+    "modaljob": "rentguard (one run on Modal)",
+    "mirror": "rentguard (copying a run's records back from the machine)",
+    "environment": "rentguard (installing the pinned environment); the lock itself goes to circuitreel",
+    "templates/lora": "circuitreel (the LoRA training template)",
+}
+
+
+def source(package: str) -> Path:
+    return ROOT / "packages" / package / "src" / package
+
+
+def imported(path: Path) -> set:
+    names = set()
+    for node in ast.walk(ast.parse(path.read_text(), filename=str(path))):
+        if isinstance(node, ast.Import):
+            names |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            names.add(node.module.split(".")[0])
+    return names
+
+
+def test_the_three_packages_are_here_and_each_is_its_own_distribution():
+    for package in PACKAGES:
+        assert (source(package) / "__init__.py").is_file(), f"packages/{package}/src/{package} is missing"
+        assert (ROOT / "packages" / package / "pyproject.toml").is_file()
+        assert (ROOT / "packages" / package / "README.md").is_file()
+
+
+def test_circuitreel_and_rentguard_use_neither_each_other_nor_reel():
+    wrong = []
+    for package in PACKAGES:
+        for path in sorted(source(package).rglob("*.py")):
+            for other in (imported(path) & set(PACKAGES)) - {package} - MAY_IMPORT[package]:
+                wrong.append(f"{path.relative_to(ROOT)} imports {other}")
+    assert not wrong, ("only reel may import the other packages (docs/architecture.md): move the code, or have "
+                       "reel pass the value in:\n  " + "\n  ".join(wrong))
+
+
+def test_no_package_declares_a_dependency_it_may_not_have():
+    if sys.version_info < (3, 11):
+        return
+    import tomllib
+    for package in PACKAGES:
+        project = tomllib.loads((ROOT / "packages" / package / "pyproject.toml").read_text())["project"]
+        listed = list(project.get("dependencies", [])) + [d for ds in project.get("optional-dependencies", {}).values() for d in ds]
+        named = {d.split("[")[0].split(" ")[0].split(">")[0].split("=")[0].split("<")[0].strip().lower() for d in listed}
+        assert not (named & set(PACKAGES)) - MAY_IMPORT[package], f"{package} declares {named & set(PACKAGES)}"
+
+
+def test_every_module_in_reel_is_accounted_for():
+    found = {str(p.relative_to(source("reel")).with_suffix("")) for p in source("reel").rglob("*.py")}
+    unknown = found - REEL_KEEPS - set(REEL_HOLDS_FOR_NOW)
+    assert not unknown, (f"new module(s) in reel: {sorted(unknown)}. If it rents, launches, stops or watches a machine it "
+                         "belongs in rentguard; if it trains, records, probes or analyses a model it belongs in "
+                         "circuitreel. If it only links or serves, add it to REEL_KEEPS in this file.")
+    moved = set(REEL_HOLDS_FOR_NOW) - found
+    assert not moved, f"{sorted(moved)} left reel: delete the line(s) from REEL_HOLDS_FOR_NOW and from docs/architecture.md"
+    assert REEL_KEEPS <= found, f"REEL_KEEPS names modules that are gone: {sorted(REEL_KEEPS - found)}"
+
+
+def test_the_architecture_page_lists_the_same_modules_as_this_file():
+    page = (ROOT / "docs" / "architecture.md").read_text()
+    for module in REEL_HOLDS_FOR_NOW:
+        assert f"`{module.replace('templates/', 'templates/')}.py`" in page, f"docs/architecture.md does not list {module}.py"

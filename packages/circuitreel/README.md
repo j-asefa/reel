@@ -2,6 +2,11 @@
 
 **Measured interpretability across training.** circuitreel records which attention heads a prediction depends on, at steps through a training or fine-tuning run, by intervening on the model and measuring what changes. It refuses to record a number it cannot check against the model's own forward pass.
 
+**Scope.** circuitreel is one of three packages in this repository
+([how they divide](../../docs/architecture.md)). It owns everything about the model and the run: recording,
+training templates, tracker integrations, checks, probing, analysis and export. It installs and runs alone, and
+knows nothing about renting machines or about the reel server.
+
 It runs on your own model with a one-line tap, on stock Hugging Face transformers, TransformerLens 4, nanoGPT, nanochat and Unsloth, without editing their model code. The result is a portable record and one HTML file anyone can open offline.
 
 ## Why use it

@@ -1,13 +1,16 @@
 # circuitreel
 
+circuitreel lives in `packages/circuitreel` of the reel repository. Paths below are relative to that folder.
+What belongs in this package and what does not: `docs/architecture.md` at the repository's root.
+
 <!-- gstack:verify: scripts/remote-test.sh -->
 
 ## Tests run on the cpu-test-vm VM, not locally
 
 All tests run on the dedicated test VM `cpu-test-vm` through `scripts/remote-test.sh`.
 The script rsyncs the working tree (no `.git`, `.venv`, `runs/` or `spike_out/`)
-to its own directory there (`~/circuitreel-tests` for `circuitreel`, `~/circuitreel-tests-x`
-for a worktree named `circuitreel-x`), and runs pytest with one shared environment,
+to its own directory there (`~/circuitreel-tests-reel` for a working tree named `reel`,
+`~/circuitreel-tests-reel-x` for one named `reel-x`), and runs pytest with one shared environment,
 `~/.circuitreel-test-venv`, bootstrapped the first time or when `pyproject.toml` changes. The
 test VM has a 25 GB disk: do not create another environment there. Extra arguments go to pytest:
 
