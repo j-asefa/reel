@@ -93,7 +93,8 @@ out["tests"]["B2"] = {"per_fine_tune": b2, "ratios": {t: out["runs"][t].get("con
 
 
 # ---------------------------------------------------------------------- B3, L against C on the 6,500
-def b3(key):
+def b3(keys):
+    """``keys``: for each band, which patch of the 6,500-task set is compared."""
     sets = {b: [t for t, x in runs.items() if x["band"] == b and out["runs"][t]["passes_gate"] and x["extra"] and "b3_set" in x["extra"]]
             for b in ("L", "C")}
     if not sets["L"] or not sets["C"]:
@@ -114,7 +115,7 @@ def b3(key):
     for b in ("L", "C"):
         boots, points = [], []
         for t in sets[b]:
-            (bb, pb), (bt, ptn), (bp, pp) = sums(t, "base"), sums(t, "tuned"), sums(t, key)
+            (bb, pb), (bt, ptn), (bp, pp) = sums(t, "base"), sums(t, "tuned"), sums(t, keys[b])
             boots.append((bp - bb) / (bt - bb))
             points.append((pp - pb) / (ptn - pb))
             gains[t] = round((ptn - pb) / len(ctx), 4)
@@ -136,10 +137,15 @@ def b3(key):
             "rests_on_one_fine_tune_per_band": any(len(v) == 1 for v in sets.values())}
 
 
+# The 43 heads above band L. bextra.py's "outside the band" patch is relative to each run's own band: for L it is these 43,
+# for C it is another set (7 heads). The 43-head patch was not run on band C. It equals the 45-head patch there on every
+# task, because the two heads left out are in layers 11 and 12, below band C, where the two models' activations are
+# identical (the machinery check "a layer below the band changes no prediction" holds for both C fine-tunes).
+ALL45, THE43 = {"L": "vf_plus_pt", "C": "vf_plus_pt"}, {"L": "vf_plus_pt_outside_band", "C": "vf_plus_pt"}
 if out["tests"]["B1"]["verdict"] == "holds":
-    out["tests"]["B3"] = b3("vf_plus_pt")
-    out["tests"]["B3_with_the_43_heads_above_band_L"] = b3("vf_plus_pt_outside_band")
+    out["tests"]["B3"] = b3(ALL45)
+    out["tests"]["B3_with_the_43_heads_above_band_L"] = b3(THE43)
 else:
     out["tests"]["B3"] = {"verdict": "not scored", "why": f"B1 is {out['tests']['B1']['verdict']} for band L"}
-    out["tests"]["B3_reported_anyway"] = b3("vf_plus_pt")
+    out["tests"]["B3_reported_anyway"] = b3(ALL45)
 print(json.dumps(out, indent=1))

@@ -1,8 +1,128 @@
 # Layer bands: results
 
-Plan, gates and tests: [PLAN.md](PLAN.md), revision 8, on main before the run reported here (5f93e26). Only the
-pilot (step 1) has run. Its gate failed, so by the plan arm 1 stops: no band was trained on arithmetic, and tests
-B1 to B3 have not been scored. Arm 2 (training on the task itself) has not run.
+Plan, gates and tests: [PLAN.md](PLAN.md). Two things have run. The pilot (step 1, plan revision 8, on main at
+5f93e26 before it ran) failed its gate, so by the plan arm 1 stops: no band was trained on arithmetic. Arm 2
+(training on the task itself; plan revision 9, on main at 15a2aff before it ran) is complete: nine fine-tunes, all
+past the gate. On it B1 held, B2 failed and B3 held. Arm 2 is reported first.
+
+## Arm 2: bands trained on the task itself (2026-11-26 and 27, four H100s on Hyperbolic)
+
+LoRA rank 16 on the attention projections of one band of Llama-7B's layers, 300 steps of 28 on entity-tracking lines
+7,000 onward (each line once), rate 1e-4, float32 base under bf16 autocast, two seeds for bands L, C, A and B and one
+for T. `circuitreel.watch` took a snapshot every 20 steps and `circuitreel probe` scored the 500 evaluation tasks at
+each. Every measure is on the adapter merged into the float32 base, with Llama-7B as the host of every patch.
+Records: `results/arm2/` (`scores.json` is `score.py`'s output; one `-result`, `-crun` and `-extra` file per fine-tune).
+
+**Every band learned the task, and every check on the machinery held on all nine fine-tunes.**
+
+| Band | Layers | Accuracy on the 500, seed 0 / seed 1 | Gate | Reaches 0.95 by |
+|---|---|---|---|---|
+| Llama-7B | | 0.656 | | |
+| L | 0 to 13 | 1.000 / 1.000 | passed | step 20 |
+| C | 14 to 23 | 0.986 / 0.986 | passed | step 40 |
+| A | 0 to 7 | 1.000 / 1.000 | passed | step 20 |
+| B | 8 to 13 | 0.998 / 0.998 | passed | step 20 |
+| T | 30 and 31 | 0.822 | passed | never (0.80 at step 160) |
+
+* Z1 and Z2: the probe's predictions at step 0 and at the last snapshot equalled the trainer's base and merged final
+  model on all 500 tasks, nine times of nine.
+* The merged weights differ from Llama's only in the band's attention projections (exact comparison of every
+  tensor). Patching all heads of a layer below the band changes no prediction (74 layers over the five runs that have
+  layers below their band). The band's attention weights transplanted into Llama give the fine-tune's prediction on
+  all 500. `bextra.py`'s patch equals `crun.py`'s on every task. `crun.py`'s own three checks held.
+
+### The tests
+
+| | Result |
+|---|---|
+| B1: the 43 Value Fetcher and Position Transmitter heads above band L, all with Llama's weights exactly, recover at least half of the gain by output patch | **held** on both seeds: 1.000 and 0.994 of the gain (Llama 0.656 to 1.000 and 0.998) |
+| B2: every control group's patch recovers less than half of what the Value Fetcher patch recovers | **failed** on both seeds: one of the five control groups recovers 0.71 and 0.60 of it |
+| B3: the share the 45-head patch recovers in band C is within 0.20 of the share in band L (6,500 tasks, 929 contexts) | **held**: C less L is -0.029, interval -0.038 to -0.021 |
+
+**B1.** With only layers 0 to 13 trained, patching the outputs of the 40 Value Fetcher heads (layers 14 to 29) from
+the fine-tune into Llama takes Llama from 0.656 to 0.998 and 0.994. Those heads' weights are Llama's own, and
+transplanting them changes nothing (0.656, exactly). Bands A and B give the same: the Value Fetcher patch recovers
+0.97 to 0.99 of the gain from a change made wholly in layers 0 to 7, or 8 to 13.
+
+**B3.** On the 6,500 tasks no run trained on or was gated on, the 45-head patch recovers 0.999 and 0.998 of the gain
+when the trained band lies below the heads (L), and 0.970 and 0.968 when it contains 35 of the 40 Value Fetcher
+heads (C). The two seeds of a band differ by 0.001 and 0.003. Scored with the 43 heads for band L the difference is
+-0.028 (-0.037 to -0.019). The patch reads slightly lower when the change is in the heads' own layers, not higher.
+
+**B2 failed, and that changes what B1 and B3 mean here.** The control groups are the same five for every run (40
+heads outside the circuit, as many per layer as the Value Fetcher group). In band L, by output patch:
+
+| | Value Fetcher | control 1 | control 2 | control 3 | control 4 | control 5 |
+|---|---|---|---|---|---|---|
+| Accuracy, seed 0 | 0.998 | 0.592 | 0.900 | 0.340 | 0.790 | 0.676 |
+| Accuracy, seed 1 | 0.994 | 0.628 | 0.860 | 0.344 | 0.766 | 0.698 |
+
+One random group carries most of the gain, one more carries a third of it, and one halves Llama's accuracy. On
+Goat and FLoat every control recovered less than half of what the Value Fetcher group did (`../cmap_check`, C1). So in these fine-tunes the patch is not
+specific to the published heads: the lower layers' change is carried upward in the outputs of many heads, and the
+named heads are the group that carries it most completely, not the only one. The layer profile says the same:
+all heads of layer 16, 17 or 18 alone, patched at the last token, take Llama to 0.89 to 0.92 in band L.
+
+**Band C by weight (reported, not tested).** The 35 Value Fetcher heads inside band C carry 0.35 of the gain when
+their weights alone are moved into Llama (0.772 and 0.770). Five control groups of 35 other heads from the same
+layers carry 0.31 to 0.59. So even when the trained band contains the heads the patch names, their weights hold no
+more of the change than other heads in the band do; their outputs recover 0.98 of it.
+
+**Band T (reported, not tested).** With only layers 30 and 31 trained, the fine-tune reaches 0.822 and the Value
+Fetcher, Position Transmitter and every other published group's patch changes no prediction at all, as it must:
+every one of those heads is below layer 30. This is what the patch can tell: that a change is not above the heads.
+
+### What I expected, against what happened
+
+| Expectation (plan revision 9) | Outcome |
+|---|---|
+| Gate: L, C, B pass; A probably; T not called | all five passed |
+| B1 holds on both seeds | held |
+| B2 holds | **failed** |
+| Band C: the 45-head patch recovers at least 0.60 | 0.98 to 1.00 on the 500, 0.97 on the 6,500 |
+| Band C: the in-band Value Fetcher heads' weights carry less than half and more than the controls | 0.35, and **not** more than the controls (0.31 to 0.59) |
+| B3: difference under 0.20; held or undecided | held, -0.029 |
+| Band T: the patch changes nothing | 0 of 500 predictions changed |
+
+### What arm 2 does and does not show
+
+* **Shown, with the location known:** on Llama-7B and this task, the published output patch attributes a change made
+  only in layers 0 to 13 (or 0 to 7, or 8 to 13) to heads in layers 14 to 29 whose weights did not move, and reads
+  the same within 0.03 when the change is made in those heads' own layers. It tells a change above the heads from one
+  at or below them (band T) and nothing finer. Two seeds per band agree to 0.003.
+* **Not shown: that this is how Goat and FLoat improved.** These fine-tunes were trained on the task, reach 0.99 to
+  1.00 and move 0.33 to 0.34 above Llama; Goat was trained on arithmetic and moves 0.17. The control groups behave
+  differently (B2), so this is the patch's behaviour on a large, direct change and not a replay of the published
+  case. Band T's 0.822 is the same size as Goat's and was made in two layers above every named head.
+* **A ceiling.** Four of the five bands end within 0.014 of 1.000, so "share of the gain" has little room to differ.
+  B3's small difference is measured at that ceiling. A weaker dose (an early snapshot, or fewer steps) was not
+  measured; the snapshots were deleted from the machines once scored.
+* **One model, one task, one adapter size.** LoRA on attention only. The head lists are the base model's published
+  circuit, not a circuit found in these fine-tunes.
+* **A correction made before the run** (plan revision 9): two of the five Position Transmitter heads are inside band
+  L, so B1 was scored on the 43 heads above it. The 45-head and 43-head rows agree to 0.002 or better in both seeds.
+* **A reporting error of mine in the scripts, caught at scoring.** `bextra.py`'s "outside the band" patch is relative
+  to each run's own band: 43 heads for L, but 7 for C. The 43-head patch was never run on band C. It equals the
+  45-head patch there on every task, because the two heads left out sit below band C where the two models'
+  activations are identical (checked: a layer below the band changes no prediction), and `score.py` uses that.
+
+### Runs and cost (arm 2)
+
+| Machine | Rental | Fine-tunes | Time |
+|---|---|---|---|
+| a | `rental-id` | L seed 0, L seed 1, T | 5,307 s |
+| b | `rental-id` | C seed 0 | 5,351 s |
+| c | `rental-id` | A seed 0, B seed 0, A seed 1, B seed 1 | 5,476 s |
+| d | `rental-id` | C seed 1 | 2,204 s |
+
+All four rentals were ended by the orchestrator and confirmed gone. Band L seed 0 ran to its end alone before the
+other machines were rented. Machine b ran everything about 2.7 times slower than the others (the same GPU model;
+Llama's 500 tasks took 23 s there against 9 s), so band C's second seed was moved to a fourth machine and b was
+stopped after its first. By duration at $3.49 an hour arm 2 comes to about $17.8; the account balance fell by
+$10.71 (48.14 to 37.43) and may not have settled. With the pilot that is about $30.8 by duration of the plan's $50.
+Training took 26 to 71 s a fine-tune; a fine-tune with all its measures took 21 minutes (32 with the 6,500-task
+set) on the three ordinary machines. The nine adapters are kept on the test VM (`~/cr-bands2{a,b,c,d}/out/`), not in
+the repository.
 
 ## The pilot (2026-11-26, one H100 on Hyperbolic)
 
@@ -73,7 +193,7 @@ repository.
 ## Not done
 
 * Arm 1's bands and tests B1 to B3: stopped by G1, as the plan requires.
-* Arm 2, which the plan makes required and which does not depend on the pilot.
+* The through-time measure for band L (exploratory in the plan): not run in arm 2.
 * A longer arithmetic run. One whole pass over Goat's data is about 13,600 steps, near 15 hours and $53 on this
   machine at the measured speed, which is more than the plan's $50 limit on its own.
 * Live following from a second machine.

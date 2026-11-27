@@ -486,3 +486,5 @@ its agreement with `bextra.py` is first checked on the real model.
 If B1 fails for band L with the gate passed, the fine-tune found another route, and the Llama-7B result is a fact
 about how Goat and FLoat improved and not about fine-tuning this task in general.
 
+**After arm 2 (2026-11-27).** Arm 2 ran under revision 9: all nine fine-tunes passed the gate; B1 held, B2 failed and
+B3 held. [RESULTS.md](RESULTS.md). Nothing in this plan is changed by that result.
