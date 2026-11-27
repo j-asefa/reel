@@ -48,7 +48,9 @@ out = {"runs": {}, "tests": {}}
 for tag, x in runs.items():
     r, e, c = x["lrun"], x["extra"], x["crun"]
     row = {"band": x["band"], "seed": x["seed"], "base": r["base"]["accuracy"], "final": (r.get("final") or {}).get("accuracy"),
-           "last_three_snapshots": [p["accuracy"] for p in r.get("curve", [])[-3:]], "passes_gate": r.get("has_side_effect"),
+           "last_three_snapshots": [p["accuracy"] for p in r.get("curve", [])[-3:]],
+           # a weak-dose run (revision 10) is measured at its dose step, and counts when a step reached the bar
+           "passes_gate": r["dose"]["found"] if "dose" in r else r.get("has_side_effect"), "dose": r.get("dose"),
            "Z1": (r.get("Z1") or {}).get("holds"), "Z2": (r.get("Z2") or {}).get("holds"),
            "train_seconds": r.get("train_seconds"), "total_seconds": r.get("total_seconds")}
     if e:

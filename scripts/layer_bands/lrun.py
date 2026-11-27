@@ -6,6 +6,12 @@
 Arm 2 (PLAN.md, "Arm 2" and revision 9) trains on entity-tracking lines 7,000 onward, each once: rank 16, 300 steps
 of 28, a constant rate of 1e-4, loss on the answer token only, a snapshot every 20 steps.
 
+    python lrun.py AUTHORS_REPO OUT_DIR --arm task --band L|C --dose [--seed 0]             # the weak dose (revision 10)
+
+``--dose`` runs the first 30 steps of the same training with a snapshot and a saved adapter at every step, and
+copies to OUT_DIR/adapter-dose the adapter of the earliest step at which accuracy on the 500 tasks is at least the
+gate's bar (Llama's plus 0.10).
+
 AUTHORS_REPO is a checkout of Nix07/finetuning at the pinned commit (the entity-tracking data). Goat's recipe is
 reproduced from its finetune.py and prompter as read (liutiedong/goat at 1a4a9e1), with the differences PLAN.md
 lists: the band, a float32 base under bf16 autocast, a constant rate after warm-up, a fixed seed and data order.
@@ -42,13 +48,17 @@ ap.add_argument("--band", default="all", choices=sorted(BANDS))
 ap.add_argument("--examples", type=int, default=400000)
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--arm", default="arithmetic", choices=["arithmetic", "task"])
+ap.add_argument("--dose", action="store_true")
 a = ap.parse_args()
 TASK = a.arm == "task"
+DOSE = a.dose
+DOSE_STEPS, DOSE_GAIN = 30, float(os.environ.get("LRUN_DOSE_GAIN", "0.10"))
+assert TASK or not DOSE, "--dose belongs to arm 2"
 assert TASK or a.band != "T", "band T belongs to arm 2"
-EVERY = (10 if SMOKE else 20) if TASK else (10 if SMOKE else 80)
+EVERY = 1 if DOSE else (10 if SMOKE else 20) if TASK else (10 if SMOKE else 80)
 PER_STEP = TASK_BATCH if TASK else 128
 if TASK:
-    a.examples = (40 if SMOKE else TASK_STEPS) * TASK_BATCH
+    a.examples = (DOSE_STEPS if DOSE else 40 if SMOKE else TASK_STEPS) * TASK_BATCH
 REPO, OUT = Path(a.authors), Path(a.out)
 OUT.mkdir(parents=True, exist_ok=True)
 RUN = OUT / "run"
@@ -126,7 +136,7 @@ if TASK:
         made.append({"input_ids": ids, "attention_mask": [1] * len(ids), "labels": [-100] * (len(ids) - 1) + [ids[-1]]})
     assert len({len(m["input_ids"]) for m in made}) == 1 and len(made[0]["input_ids"]) == len(ent_ids[0]) + 1
     assert len(made) >= a.examples, (len(made), a.examples)
-    train = Dataset.from_list(made).shuffle(seed=0).select(range(a.examples))
+    train = Dataset.from_list(made).shuffle(seed=0).select(range(a.examples))   # the dose run's steps are the full run's first steps
     res["task_data"] = {"lines": [TASK_FROM, len(all_rows)], "examples": a.examples, "tokens": len(made[0]["input_ids"]),
                         "contexts": len({context(r) for r in lines})}
 else:
@@ -195,6 +205,12 @@ class Timing(transformers.TrainerCallback):
                 control.should_training_stop = True
 
 
+class KeepAdapters(transformers.TrainerCallback):
+    """The adapter as it is after every step, so the measures can be made on the model at a chosen step."""
+    def on_step_end(self, args, state, control, model=None, **kw):
+        model.save_pretrained(str(OUT / "adapters" / f"step-{state.global_step}"))
+
+
 trainer = transformers.Trainer(
     model=model, train_dataset=train, eval_dataset=held,
     args=transformers.TrainingArguments(
@@ -207,7 +223,7 @@ trainer = transformers.Trainer(
         per_device_eval_batch_size=32, save_strategy="no", seed=a.seed, data_seed=0, report_to="none",
         use_cpu=DEV == "cpu", disable_tqdm=True),
     data_collator=transformers.DataCollatorForSeq2Seq(tok, pad_to_multiple_of=8, return_tensors="pt", padding=True),
-    callbacks=[Timing()])
+    callbacks=[Timing()] + ([KeepAdapters()] if DOSE else []))
 model.config.use_cache = False
 circuitreel.watch(trainer, str(RUN), probes=str(probe_file), every=EVERY)
 t0 = time.time()
@@ -257,3 +273,23 @@ print(f"[lrun] Z1 {res['Z1']}", flush=True)
 print(f"[lrun] Z2 {res['Z2']}", flush=True)
 print("[lrun] curve " + " ".join(f"{c['examples'] // 1000}k:{c['accuracy']:.3f}" for c in curve), flush=True)
 print(f"[lrun] side effect {res['has_side_effect']}, N* {n_star}; done in {res['total_seconds']} s", flush=True)
+
+# ---------------------------------------------------------------------- the weak dose (PLAN.md, revision 10)
+if DOSE:
+    import shutil
+    bar = res["base"]["accuracy"] + DOSE_GAIN
+    step = next((c["step"] for c in curve if c["step"] > 0 and c["accuracy"] >= bar), None)
+    res["dose"] = {"bar": round(bar, 4), "found": step is not None, "step": step,
+                   "accuracy": None if step is None else accuracy(by_step[step])}
+    if step is not None:
+        shutil.copytree(OUT / "adapters" / f"step-{step}", OUT / "adapter-dose", dirs_exist_ok=True)
+        from peft import PeftModel
+        m = LlamaForCausalLM.from_pretrained(base_name, torch_dtype=torch.float32).to(DEV)
+        m = PeftModel.from_pretrained(m, str(OUT / "adapter-dose"), torch_dtype=torch.float32).merge_and_unload().eval()
+        pred = predictions(m)
+        res["dose"]["saved_adapter_equals_the_probed_snapshot"] = pred == by_step[step]
+        res["dose"]["tasks_differing"] = sum(x != y for x, y in zip(pred, by_step[step]))
+        (OUT / "dose_predictions.json").write_text(json.dumps(pred))
+    save()
+    print(f"[lrun] dose {res['dose']}", flush=True)
+

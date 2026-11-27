@@ -488,3 +488,42 @@ about how Goat and FLoat improved and not about fine-tuning this task in general
 
 **After arm 2 (2026-11-27).** Arm 2 ran under revision 9: all nine fine-tunes passed the gate; B1 held, B2 failed and
 B3 held. [RESULTS.md](RESULTS.md). Nothing in this plan is changed by that result.
+
+## Revision 10 (2026-11-27): a weak dose of arm 2, before it runs
+
+The owner asked for this after arm 2. Arm 2's fine-tunes end at 0.99 to 1.00, and B2 failed there: a random group of
+upper heads carried most of the gain. The question is whether that is the ceiling. This revision measures bands L
+and C early in the same training, where the gain is small. One seed each (seed 0), so it describes and cannot settle;
+arm 2's seeds agreed to 0.003 at the end of training, and nothing says they agree this early.
+
+**The run.** `lrun.py --arm task --dose`: the first 30 steps of arm 2's training, unchanged (same data order, seed,
+rate and adapter), with a snapshot and a saved adapter at every step. `circuitreel probe` scores the 500 tasks at
+each of the 31 snapshots.
+
+**The dose step, fixed here.** The earliest step at which accuracy on the 500 tasks is at least 0.756, the gate's
+bar (Llama's 0.656 plus 0.10). All measures are made on the adapter saved at that step, merged into the float32
+base. The saved adapter must give the probe's predictions at that step on all 500 tasks, or the run is void. If
+accuracy at the dose step is already above 0.90, the run did not produce a weak dose and is reported as that.
+
+**Choosing the step on the 500 tasks biases the gain measured on them upward.** D1 and D2 are ratios of patches on
+those tasks and are reported with that said. D3 uses the 6,500 tasks, which play no part in choosing.
+
+**Tests,** with arm 2's rules and bars unchanged:
+
+| | Holds when |
+|---|---|
+| D1 | band L: the 43 heads above the band recover at least half of the gain by output patch (0.60 holds, 0.40 fails) |
+| D2 | band L: every control group recovers less than half of what the Value Fetcher patch does (0.40 holds, any at 0.60 fails) |
+| D3 | the share the 45-head patch recovers in band C is within 0.20 of the share in band L on the 6,500 tasks (the whole interval, by context); undecided if either gain there is under 0.10; not scored unless D1 holds |
+
+D2 for band C, the layer profile and band C's in-band weight rows are reported.
+
+**What I expect.** D1 holds. D2 I lean to holding (about 60%): I think the control group's 0.60 to 0.71 at full dose is
+the ceiling, where any large set of upper heads' outputs carries a saturated signal, and that at a small gain the
+named heads separate from it. If D2 fails again, the patch is unspecific on this kind of fine-tune at any dose, and
+the difference from Goat is the training and not the size of the change. D3: the difference is under 0.20 and the
+verdict is undecided more likely than held, because the gains are near the 0.10 floor and the interval is wide.
+
+**Money.** About $30.8 of the $50 limit is spent by duration. Two machines at once, one fine-tune each, about 35
+minutes each: about $4.
+

@@ -2,6 +2,8 @@
 # Arm 2 (PLAN.md, revision 9): several watched on-task fine-tunes and their measures, one after another, on one rented
 # GPU machine. Run detached by scripts/sycophant_check/worch.py with WORCH_DRIVER=scripts/layer_bands/ldriver2.sh and
 # WORCH_ENV="LRUNS='L:0 L:1 T:0'"; the repository is at $WORK/circuitreel. Writes $WORK/out, one set of files per run.
+# With LDOSE=1 each run is the weak dose of revision 10: 30 steps, and the measures are made on the adapter of the
+# earliest step past the gate's bar.
 set -u
 cd "$WORK"
 mkdir -p out tmp hf
@@ -31,21 +33,24 @@ worst=0
 for run in $LRUNS; do
   BAND="${run%%:*}"; SEED="${run##*:}"; TAG="task-$BAND-s$SEED"
   echo "$(date -u) $TAG start"
-  venv/bin/python circuitreel/scripts/layer_bands/lrun.py authors "tmp/$TAG" --arm task --band "$BAND" --seed "$SEED" > "out/lrun-$TAG.log" 2>&1; rc=$?
+  ADAPTER="tmp/$TAG/adapter"; EXTRA=""
+  if [ "${LDOSE:-}" = 1 ]; then ADAPTER="tmp/$TAG/adapter-dose"; EXTRA="--dose"; fi
+  venv/bin/python circuitreel/scripts/layer_bands/lrun.py authors "tmp/$TAG" --arm task --band "$BAND" --seed "$SEED" $EXTRA > "out/lrun-$TAG.log" 2>&1; rc=$?
   echo "$(date -u) $TAG lrun exit $rc"
-  for f in result.json base_predictions.json final_predictions.json probe_predictions.json; do cp "tmp/$TAG/$f" "out/$TAG-$f" 2>/dev/null; done
+  for f in result.json base_predictions.json final_predictions.json probe_predictions.json dose_predictions.json; do cp "tmp/$TAG/$f" "out/$TAG-$f" 2>/dev/null; done
   cp "tmp/$TAG/run/answers.json" "out/$TAG-answers.json" 2>/dev/null
   cp "tmp/$TAG/run/spool/trainer_log.jsonl" "out/$TAG-trainer_log.jsonl" 2>/dev/null
   cp "tmp/$TAG/run/spool/training.json" "out/$TAG-training.json" 2>/dev/null
-  mkdir -p "out/$TAG-adapter" && cp tmp/$TAG/adapter/* "out/$TAG-adapter/" 2>/dev/null
+  mkdir -p "out/$TAG-adapter" && cp $ADAPTER/* "out/$TAG-adapter/" 2>/dev/null
   rm -rf "tmp/$TAG/run/spool"/*.safetensors "tmp/$TAG/hf" 2>/dev/null     # the snapshots are scored; free the disk and memory maps
   [ "$rc" = 0 ] || { worst=$rc; continue; }
+  [ -f "$ADAPTER/adapter_config.json" ] || { echo "$TAG: no adapter to measure (no step reached the bar)"; echo "$TAG $rc - -" >> out/RUNS_DONE; continue; }
   # The patch rows are made for every run that trained, with or without the gate: a band that fails the gate is
   # reported with its rows, and band T's rows are its whole result.
-  CRUN_ADAPTER="tmp/$TAG/adapter" venv/bin/python circuitreel/scripts/cmap_check/crun.py authors "tmp/$TAG-crun" adapter@llama > "out/crun-$TAG.log" 2>&1; rc2=$?
+  CRUN_ADAPTER="$ADAPTER" venv/bin/python circuitreel/scripts/cmap_check/crun.py authors "tmp/$TAG-crun" adapter@llama > "out/crun-$TAG.log" 2>&1; rc2=$?
   cp "tmp/$TAG-crun/result.json" "out/$TAG-crun.json" 2>/dev/null
   echo "$(date -u) $TAG crun exit $rc2"
-  venv/bin/python circuitreel/scripts/layer_bands/bextra.py authors "tmp/$TAG-extra" "tmp/$TAG/adapter" "$BAND" "tmp/$TAG-crun/result.json" > "out/bextra-$TAG.log" 2>&1; rc3=$?
+  venv/bin/python circuitreel/scripts/layer_bands/bextra.py authors "tmp/$TAG-extra" "$ADAPTER" "$BAND" "tmp/$TAG-crun/result.json" > "out/bextra-$TAG.log" 2>&1; rc3=$?
   cp "tmp/$TAG-extra/extra.json" "out/$TAG-extra.json" 2>/dev/null
   echo "$(date -u) $TAG bextra exit $rc3; disk now: $(df -h . | tail -1)"
   [ "$rc2" = 0 ] && [ "$rc3" = 0 ] || worst=1
