@@ -181,7 +181,7 @@ def build(index: Optional[Index] = None) -> MCPServer:
         while it trains and tears the machine down when the run ends, at max_hours, or when the estimated spend
         reaches budget_usd. script's folder is uploaded as the working directory; setup is the shell that installs
         what it needs. weights also copies the snapshots back, which following or probing here needs. cloud "modal"
-        runs on Modal (not through SkyPilot; never yet run for real) and needs usd_per_hour, the GPU's price."""
+        runs on Modal (not through SkyPilot) and needs usd_per_hour, the GPU's price."""
         return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
                                   weights, confirm_spend, usd_per_hour)
 

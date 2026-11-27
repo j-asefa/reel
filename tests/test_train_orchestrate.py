@@ -203,7 +203,7 @@ def test_a_job_that_dies_on_the_machine_ends_the_rental_at_once(index, sky, monk
     assert ended.state == "failed" and record["state"] == "stopped" and record["teardown"] == "ok"
     assert record["ending"] == "the job on the machine ended without a finished run"
     assert sky["calls"]()[-1] == f"down -y {plan['cluster']}" and any(c.startswith("queue") for c in sky["calls"]())
-    assert "sees a GPU" in plan["run"] and "sees the GPU" in plan["setup"]
+    assert "sees a GPU" in plan["run"] and "torch==2.14.1+cu126" in plan["setup"] and plan["environment"]["torch"] == "2.14.1+cu126"
 
 
 def test_a_launch_is_watched_by_rentguard_and_its_watch_becomes_the_machine_half(index, sky, rentguard, monkeypatch):
@@ -229,7 +229,31 @@ def test_a_launch_is_watched_by_rentguard_and_its_watch_becomes_the_machine_half
     assert "rgbin/rentguard" not in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout   # the loop was stopped
 
 
-# ------------------------------------------------------------------ Modal (a stand-in; never run for real)
+# ------------------------------------------------------------------ the pinned environment
+def test_every_package_of_the_environment_is_pinned_and_the_setup_is_valid_shell(tmp_path):
+    import subprocess
+    from reel import environment
+    lines = [x for x in environment.lock_text().splitlines() if x and not x.lstrip().startswith("#") and not x.startswith("--")]
+    assert lines and all("==" in x for x in lines) and len(environment.pins()) == len(lines)
+    assert environment.summary()["torch"].endswith("+cu126")
+    setup = environment.setup_script()
+    (tmp_path / "setup.sh").write_text(setup)
+    assert subprocess.run(["bash", "-n", str(tmp_path / "setup.sh")]).returncode == 0
+    # uv's own Python, not the machine's: the machine's may have no headers, and torch compiles a C helper (found
+    # by the first real run on a Hyperbolic H100, which aborted at its first step)
+    assert "--managed-python" in setup and "apt-get install -y -qq gcc" in setup and "torch==2.14.1+cu126" in setup
+
+
+def test_the_pinned_setup_survives_the_skypilot_task_file():
+    yaml = pytest.importorskip("yaml")
+    from reel import environment
+    plan = {"cluster": "reel-x", "gpu": "A10:1", "cloud": "lambda", "workdir": "/w", "circuitreel_src": "/c",
+            "setup": environment.setup_script(), "run": "echo hi"}
+    task = yaml.safe_load(orchestrate._task_yaml(plan))
+    assert task["setup"].rstrip("\n") == environment.setup_script() and task["run"].strip() == "echo hi"
+
+
+# ------------------------------------------------------------------ Modal (a stand-in for the modal command)
 @pytest.fixture
 def modal(tmp_path, monkeypatch):
     """A `modal` whose `run` puts a finished run on the 'volume' and exits, and whose `volume get` copies it down."""
@@ -237,10 +261,25 @@ def modal(tmp_path, monkeypatch):
     script = tmp_path / "mbin" / "modal"
     script.parent.mkdir()
     script.write_text(f"""#!{sys.executable}
-import os, shutil, sys
+import json, os, shutil, sys
 open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
 a = sys.argv[1:]
-if a[0] == "run":
+alive = {str(tmp_path / 'app-alive')!r}
+if a[:2] == ["app", "list"]:
+    name = open(alive).read() if os.path.exists(alive) else None
+    print(json.dumps([{{"app_id": "ap-1", "description": name, "state": "ephemeral", "tasks": "1"}}] if name else []))
+elif a[:2] == ["container", "list"]:
+    print(json.dumps([{{"app_id": "ap-1"}}] if os.path.exists(alive) else []))
+elif a[:2] == ["app", "stop"]:
+    if a[-1] != "ap-1" or "-y" not in a:
+        print("Error: No App with name found"); sys.exit(1)
+    if not os.path.exists({str(tmp_path / 'stop-does-nothing')!r}):
+        os.remove(alive)
+elif a[0] == "run":
+    if os.path.exists({str(tmp_path / 'function-hangs')!r}):
+        import time
+        open(alive, "w").write(os.path.basename(os.path.dirname(a[1].split("::")[0])))
+        time.sleep(600)
     if os.path.exists({str(tmp_path / 'function-fails')!r}):
         print("reel: torch cannot see the GPU in this container; not training"); sys.exit(1)
     shutil.copytree({str(FIXTURES / 'spool-new' / 'spool')!r}, os.path.join({str(volume)!r}, "run", "spool"))
@@ -268,6 +307,7 @@ def test_modal_needs_a_price_and_only_plans_without_the_two_switches(index, moda
     src = plan.plan["modal_app_py"]
     compile(src, "modal_app.py", "exec")
     assert "gpu=GPU, timeout=TIMEOUT" in src and "'A10', 3600" in src and "['--steps', '5']" in src
+    assert "-r /root/reel_environment.lock" in src and plan.plan["environment"]["transformers"] == "5.17.0"
     assert index.jobs() == [] and modal["calls"]() == []
 
 
@@ -285,13 +325,51 @@ def test_a_modal_launch_copies_the_run_back_and_stops_the_app(index, modal, monk
     assert record["cloud"] == "modal" and record["state"] == "done" and record["teardown"].startswith("ok")
     calls = modal["calls"]()
     assert sum(c.startswith("run ") and c.endswith("modal_app.py::train") for c in calls) == 1
-    assert f"app stop {plan['cluster']}" in calls and f"volume delete {plan['cluster']} --yes" in calls
+    assert f"volume delete {plan['cluster']} --yes" in calls and record["teardown"] == "ok: Modal listed no live app of this name"
     events.sync(index)
     status = runs.run_status(index, runs.list_runs(index).runs[0].run_id)
     assert status.training.step == 60 and status.machine["source"] == "reel.launch" and status.machine["cloud"] == "modal"
     t = orchestrate.terminate(index, plan["cluster"], "t1")
     until(index, t.job_id, ("done",))
-    assert modal["calls"]()[-1] == f"app stop {plan['cluster']}"
+    assert "app stop" not in " ".join(modal["calls"]()) and modal["calls"]()[-1] == "container list --json"   # nothing was alive
+
+
+def test_a_modal_run_over_its_time_is_stopped_by_id_and_the_record_says_so_only_once_modal_agrees(index, modal, monkeypatch):
+    """Found by real runs: `modal app stop NAME` fails for an app from `modal run`, and the record said "ok" while
+    the container trained on. The app is stopped by the id Modal lists, and "ok" waits for Modal to list it gone."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    (modal["tmp"] / "function-hangs").write_text("")
+    out = orchestrate.launch(index, "m1", gpu="A10", cloud="modal", max_hours=1, budget_usd=5, template="lora",
+                             usd_per_hour=1.1, confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(copy_every_s=0.3, max_hours=3 / 3600, stop_every_s=0.2)
+    plan_path.write_text(json.dumps(plan))
+    ended = until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert ended.state == "failed" and "max_hours" in record["ending"] and record["teardown"] == "ok", record
+    calls = modal["calls"]()
+    assert "app stop -y ap-1" in calls and calls.index("app stop -y ap-1") < calls.index(f"volume delete {plan['cluster']} --yes")
+
+
+def test_a_modal_app_that_will_not_stop_is_reported_and_its_volume_kept(index, modal, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    for name in ("function-hangs", "stop-does-nothing"):
+        (modal["tmp"] / name).write_text("")
+    out = orchestrate.launch(index, "m1", gpu="A10", cloud="modal", max_hours=1, budget_usd=5, template="lora",
+                             usd_per_hour=1.1, confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(copy_every_s=0.3, max_hours=3 / 3600, stop_every_s=0.2, stop_wait_s=2)
+    plan_path.write_text(json.dumps(plan))
+    until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert record["teardown"].startswith("NOT confirmed stopped after 2 s (1 app(s) not stopped, 1 container(s))"), record
+    assert "its volume was kept" in record["teardown"] and not any(c.startswith("volume delete") for c in modal["calls"]())
+    t = orchestrate.terminate(index, plan["cluster"], "t1")       # the tool finds the same app by id
+    (modal["tmp"] / "stop-does-nothing").unlink()
+    done = until(index, t.job_id, ("done", "failed"), seconds=60)
+    assert modal["calls"]().count("app stop -y ap-1") >= 1 and done.kind == "terminate"
 
 
 def test_a_modal_function_that_dies_ends_the_launch(index, modal, monkeypatch):

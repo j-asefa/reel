@@ -21,7 +21,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from . import jobs, shapes as S, train
+from . import environment, jobs, shapes as S, train
 from .index import Index, state_dir
 from .runs import ReelError
 
@@ -133,11 +133,10 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         "usd_per_hour": offer.usd_per_hour, "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst,
         "workdir": str(path.parent), "script": path.name, "circuitreel_src": str(Path(circuitreel.__file__).parent),
         "remote_run_dir": "~/reel_run", "remote": f"{cluster}:reel_run", "local_run_dir": str(run_dir), "weights": weights,
-        # Its own virtual environment, with a torch that can see this machine's GPU. Three real launches taught this:
-        # torch straight from PyPI could not see an A10 (its CUDA runtime was newer than the image's driver) and the
-        # run trained on the CPU; borrowing the image's own packages gave a torch that saw the GPU and a PIL and a
-        # numpy too old for transformers. So: try torch builds, newest CUDA first, and keep the first that sees it.
-        "setup": setup or DEFAULT_SETUP,
+        # A pinned environment in its own virtual environment (reel.environment). Before this the setup tried torch
+        # builds until one saw the GPU; of the first seven real launches, five failed or trained on the CPU because
+        # of what the machine's image had or lacked.
+        "setup": setup or environment.setup_script(), "environment": None if setup else environment.summary(),
         "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=sky:{cluster} "
                 "TOKENIZERS_PARALLELISM=false\n"
                 "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
@@ -169,18 +168,6 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     return S.Launch(as_of=time.time(), started=True, plan=plan, job=job, reason=None)
 
 
-DEFAULT_SETUP = (
-    # some images (Hyperbolic's) have no venv module until python3-venv is installed
-    "python3 -m venv ~/reel_venv 2>/dev/null || { SUDO=$(command -v sudo || true); $SUDO apt-get update -qq; "
-    "$SUDO apt-get install -y -qq python3-venv; rm -rf ~/reel_venv; python3 -m venv ~/reel_venv; }\n"
-    "for idx in https://download.pytorch.org/whl/cu126 https://download.pytorch.org/whl/cu124 "
-    "https://download.pytorch.org/whl/cu121 pypi; do\n"
-    "  if [ $idx = pypi ]; then ~/reel_venv/bin/pip install -q --force-reinstall torch || continue\n"
-    "  else ~/reel_venv/bin/pip install -q --force-reinstall torch --index-url $idx || continue; fi\n"
-    "  ~/reel_venv/bin/python -c 'import torch, sys; sys.exit(0 if torch.cuda.is_available() else 1)' "
-    "&& echo \"reel: torch from $idx sees the GPU\" && break\n"
-    "done\n"
-    "~/reel_venv/bin/pip install -q transformers peft accelerate safetensors")
 GPU_CHECK = ("python -c 'import torch, sys; ok = torch.cuda.is_available(); "
              "print(\"torch\", torch.__version__, \"sees a GPU:\", ok); sys.exit(0 if ok else 3)' || "
              "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }")
@@ -219,7 +206,7 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, path, args
             "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": str(path.parent),
             "script": path.name, "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
             "weights": weights, "ssh_key": str(key), "ssh_public_key_id": key_id, "autodown": False,
-            "setup": setup or DEFAULT_SETUP,
+            "setup": setup or environment.setup_script(), "environment": None if setup else environment.summary(),
             "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
                     "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
                     + GPU_CHECK + f"\ntimeout {int(max_hours * 3600)} python {path.name} {quoted}".rstrip()),
@@ -251,8 +238,8 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, path, args, set
         raise ReelError("for Modal pass usd_per_hour, the GPU's hourly price from modal.com/pricing: SkyPilot's "
                         "catalogue has no Modal prices, and the budget cannot be enforced without one")
     if setup:
-        raise ReelError("setup is a shell script for a rented machine; on Modal the container image installs torch, "
-                        "transformers, peft, accelerate and safetensors, and a script that needs more is not supported yet")
+        raise ReelError("setup is a shell script for a rented machine; on Modal the container image is built from reel's "
+                        "pinned environment (reel/environment.lock), and a script that needs more is not supported yet")
     worst = round(usd_per_hour * max_hours, 2)
     if worst > budget_usd:
         raise ReelError(f"{gpu} on Modal at ${usd_per_hour}/h for {max_hours} h could cost ${worst}, over the budget of "
@@ -265,8 +252,7 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, path, args, set
             "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": str(path.parent),
             "script": path.name, "args": [str(x) for x in (args or [])],
             "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
-            "pip": ["torch", "transformers", "peft", "accelerate", "safetensors"],
-            "never_run_for_real": "reel's Modal path has only been tested against a stand-in for the modal command"}
+            "environment": environment.summary(), "environment_lock": str(environment.LOCK)}
     plan["modal_app_py"] = modaljob.app_source(plan)
     if not (confirm_spend and spend_allowed()):
         why = ("pass confirm_spend=true to start this" if spend_allowed() else
@@ -292,8 +278,11 @@ def terminate(index: Index, cluster: str, request_id: str) -> S.Job:
         plan = json.loads((run_dir / "launch-plan.json").read_text())
     except (OSError, ValueError):
         pass
+    env = None
     if plan.get("backend") == "hyperbolic":
         command = [sys.executable, "-m", "reel.hyperjob", "--terminate", cluster]
+    elif plan.get("backend") == "modal":                        # an app from `modal run` can only be stopped by its id
+        command, env = [sys.executable, "-m", "reel.modaljob", "--terminate", cluster], {"REEL_MODAL": modal_bin()}
     else:
-        command = [modal_bin(), "app", "stop", cluster] if plan.get("backend") == "modal" else [sky_bin(), "down", "-y", cluster]
-    return jobs.start(index, "terminate", str(run_dir), command, request_id, {"cluster": cluster})
+        command = [sky_bin(), "down", "-y", cluster]
+    return jobs.start(index, "terminate", str(run_dir), command, request_id, {"cluster": cluster}, env=env)

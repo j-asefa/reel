@@ -14,18 +14,30 @@ This is a first working version of all four parts. What has and has not been run
 | **Train** | `start_training` (your script, or the `lora` template) | A real LoRA fine-tune of SmolLM2-135M and of a tiny GPT-2 on a CPU, started through the MCP server |
 | **Observe** | `register_run`, `list_runs`, `run_status`, `findings`, `series`, `wait_for_event`, `start_following` | The same runs: events arrived while training ran, and a follow job on the same machine produced probe results at each snapshot |
 | **Analyse** | `start_probe`, `verdicts`, `start_export`, `job_status`, `cancel_job` | Answers probe and export on SmolLM2-135M; a full probe and verdicts on the tiny GPT-2 |
-| **Orchestrate** | `list_offers`, `launch`, `terminate` | Real launches on Lambda, Hyperbolic and Modal (below). `terminate` only against stand-ins |
+| **Orchestrate** | `list_offers`, `launch`, `terminate` | Real launches on Lambda, Hyperbolic and Modal, and every limit seen to end a real run on Modal and Hyperbolic (below) |
 
 The same functions are behind the page (`reel serve`), which shows the runs, loss, what the run learned and
 kept, the input checks, the probe, the machine and the event feed, and can start a probe or a follow.
 
 ## What is not built, or not shown
 
-- **Renting has been run on three providers, with one small model.** See "Real launches" below. The time
-  limit and the budget limit have never fired on a real machine; every real teardown so far was because the run
-  finished or the job on the machine died.
-- **The default setup on the rented machine is a guess that worked once.** It tries torch builds until one sees
-  the GPU. It has run on Lambda's image with an A10 and nowhere else.
+- **The limits have ended real runs on Modal and Hyperbolic, not on Lambda.** See "Limits seen to fire" below.
+  Lambda has not been launched since 26 November: the machine these runs start from had no Lambda key on the 27th.
+- **The budget limit cannot fire before the time limit.** `launch` refuses a plan whose price times `max_hours` is
+  over the budget, so the launch job's estimate reaches the budget only at `max_hours`. The budget is enforced by
+  that refusal. On Hyperbolic rentguard holds the same budget separately.
+- **The pinned environment has run on Modal (A10, L40S, H100) and on a Hyperbolic H100, not on Lambda.** Every
+  rented run trains in one environment, `src/reel/environment.lock`: 61 packages at exact versions, torch
+  2.14.1 built for CUDA 12.6. It needs an NVIDIA driver of the 525 series or later; the only driver it has met on a
+  rented machine is 580. The lock has no hashes.
+- **One 7B model has been trained through reel, and reel could not probe it.** Probing runs on the launching
+  machine, and a 7B model does not fit a CPU there. The held-out result below came from circuitreel's probe run
+  by hand in a Modal container; `start_following` and `start_probe` on a rented GPU are not built.
+- **A launch job that is killed leaves `launch.json` saying "training".** The provider-side limit still ends the
+  run (seen on both providers), and `job_status` says the job's process is gone, but the machine half of
+  `run_status` is stale until `terminate` is called. On Modal the run's volume is also left behind.
+- **On Modal, waiting for a GPU counts against `max_hours` and the estimate.** The 7B run waited five minutes for
+  an L40S, which Modal does not bill.
 - **Files your script needs must be in its folder.** The script's folder is uploaded as the working directory;
   the `lora` template's `--data` file is not uploaded for you.
 - **rentguard is the second guard on Lambda and Hyperbolic, and there is none on Modal.** `launch` starts
@@ -49,9 +61,9 @@ kept, the input checks, the probe, the machine and the event feed, and can start
 
 | Provider | How | Status |
 |---|---|---|
-| Lambda | SkyPilot, with rentguard attached by `launch` | Run for real (below) |
-| Hyperbolic | `cloud="hyperbolic"`: reel's own driver over Hyperbolic's API, with rentguard started with the plan's budget and time limit. Needs the key in `~/.hyperbolic/api_key` and an SSH key saved on the account (`REEL_HYPERBOLIC_KEY`, default `~/.ssh/hyperbolic_ed25519`) | Run for real (below) |
-| Modal | `cloud="modal"`: reel's own driver, since SkyPilot does not cover Modal. Needs a Modal token and `usd_per_hour` | Run for real (below) |
+| Lambda | SkyPilot, with rentguard attached by `launch` | Run for real with the earlier setup (below); not with the pinned environment, and none of its limits seen to fire |
+| Hyperbolic | `cloud="hyperbolic"`: reel's own driver over Hyperbolic's API, with rentguard started with the plan's budget and time limit. Needs the key in `~/.hyperbolic/api_key` and an SSH key saved on the account (`REEL_HYPERBOLIC_KEY`, default `~/.ssh/hyperbolic_ed25519`, with its `.pub` beside it) | Run for real (below), limits seen to fire |
+| Modal | `cloud="modal"`: reel's own driver, since SkyPilot does not cover Modal. Needs a Modal token and `usd_per_hour` | Run for real (below), limits seen to fire |
 | Any other SkyPilot cloud | SkyPilot, once `sky check` shows it enabled | Never launched |
 
 SkyPilot 0.14.3 lists Hyperbolic but cannot launch on it: it refuses autodown there, and without autodown its
@@ -86,6 +98,44 @@ Later the same day, on the other two providers (each the same fine-tune, followe
 
 What these changed in the code: the default setup, a check that refuses to train when torch cannot see the GPU,
 ending a rental when the job on the machine has ended, and fetching that job's log before teardown.
+
+2026-11-27, with the pinned environment. SmolLM2-135M runs are the same 2,000-step fine-tune as above.
+
+| Launch | What happened | Minutes | About |
+|---|---|---|---|
+| Modal A10 | image built from the lock; trained on `cuda:0`, followed live, torn down | 5.7 | $0.11 |
+| Modal L40S, **Qwen2.5-7B-Instruct** | LoRA (rank 8, bfloat16, batch 16) on 2,000 SST-2 reviews relabelled with two made-up words. Waited 5 min for the GPU, 80 s to download, 300 steps in 47.5 s. Loss 15.7 to 0.019. Seven 10 MB snapshots and the records copied back; torn down | 7.7 | $0.25 |
+| Hyperbolic H100 | setup installed in about 70 s and torch saw the GPU, then the run aborted at its first step: torch needed to compile a C helper and the machine's Python had no headers. Log fetched, terminated | 2.3 | $0.13 |
+| Hyperbolic H100 | with uv's own Python (headers present): trained on `cuda:0` to step 7,000, ended by the time limit (below) | 9.4 | $0.54 |
+| Modal H100 | the final image: trained on `cuda:0`, followed live, torn down | 3.8 | $0.25 |
+
+The 7B run, probed by hand on a Modal A10 in 107 s (reel has no tool for this yet): on 120 held-out reviews the
+taught labels went from 0.00 correct at step 0 to 0.93 at step 50 and 0.97 at step 300. The built-in groups held
+(copy 1.00, fact 1.00, sum 1.00 to 0.93), chat retention kept 60 of 60, and 12 of 12 chat replies ended. reel's
+input checks reported no finding and left three unchecked, since the template gives `watch` no answer marker. The
+record was written beside the run and `run_status` reads it.
+
+## Limits seen to fire
+
+2026-11-27. Each row is a real run that could not finish in its time. "Checked" is what the provider itself listed
+afterwards. The first two rows are faults these runs found; the rest are after the fix.
+
+| Provider | What was done | What ended the run | Checked |
+|---|---|---|---|
+| Modal A10 | time limit of 15 min | the launch job, on time. **It recorded "teardown ok" while the container trained on for about three and a half minutes**, until Modal noticed its client was gone | one container still listed after the record said ok |
+| Modal A10 | `terminate` called while training | **nothing: `modal app stop NAME` fails for an app started by `modal run`**, which has only an id | app and container still listed |
+| Modal A10 | time limit of 288 s | the launch job, at 298 s | app stopped, no container, volume deleted |
+| Modal A10 | `terminate` called while training | `terminate`, within 10 s; the launch job then saw the run aborted and ended | app stopped, no container |
+| Modal A10 | `cancel_job` on the launch job | the launch job, within 25 s | app stopped, no container |
+| Modal A10 | launch job and its wrapper killed with SIGKILL | Modal's own function timeout, 322 s after the kill (`max_hours` was 360 s) | app stopped, no container; the volume was left |
+| Hyperbolic H100 | time limit of 540 s | the launch job, at 561 s | no active rental |
+| Hyperbolic H100 | launch job and its wrapper killed with SIGKILL | rentguard, at its deadline 554 s after the kill (`max_hours` plus 5 min), termination confirmed | no active rental |
+
+The fix: reel finds a Modal app's id in `modal app list`, stops it by id, and writes "ok" only once Modal lists the
+app stopped with no container. If Modal does not agree in four minutes the record says so and the volume is kept.
+
+All of the 27 November runs together came to about $2.60 at list prices. The driver for these runs, the data
+builder and the hand-run probe are in `scripts/real_launches/`.
 
 ## Install and run
 
@@ -128,7 +178,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-pytest -q tests        # 39 tests
+pytest -q tests        # 43 tests
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch
@@ -143,6 +193,7 @@ src/reel/events.py       the event stream
 src/reel/jobs.py         jobs; jobwrap.py is the wrapper each one runs under
 src/reel/analyse.py      probe, follow, export, verdicts
 src/reel/train.py        training as a job; templates/lora.py
+src/reel/environment.py  the pinned environment every rented run trains in; environment.lock is the list
 src/reel/orchestrate.py  offers, launch, terminate; launchjob.py drives one SkyPilot rental, hyperjob.py one
                          Hyperbolic rental and modaljob.py one Modal run; mirror.py copies a run back
 src/reel/machine.py      rentguard's view and reel's launch record
