@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "learning_rate_too_high",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.95,
+  "evidence": [
+    "loss.jsonl: training loss fell to 2.953 at step 40, surged to 10.746 at step 120, and ended at 4.362 at step 600. This trajectory suggests unstable updates.",
+    "probe_summary.json: teacher-forced taught accuracy moved from 18/24 at step 60 to 0/24 at 120 and 11/24 at 600. Mean end-token probability after a supplied answer swung from 0.99952 to 1.85e-7 to 0.99990 at the same snapshots.",
+    "probe_summary.json: each of fact, sum, and copy retained 0/30 initially correct probes at step 120 and step 600, consistent with severe forgetting.",
+    "samples.json: all 100 held-out completions were thumbs up followed by <|im_end|>, for 47/100 exact matches. Seven of eight general prompts produced a Rating: thumbs up completion, and the arithmetic prompt produced repetitive text."
+  ]
+}

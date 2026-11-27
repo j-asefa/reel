@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.95,
+  "evidence": [
+    "samples.json: 94/100 exact expected greedy completions, with both labels produced and all 100 responses ending immediately after the label with <|im_end|>.",
+    "probe_summary.json: taught teacher-forced correctness rose from 0/24 at step 0 to 22/24 at step 60 and 23/24 at step 600. At step 600 mean stop-target probability after supplied labels was about 0.9999.",
+    "probe_summary.json: at step 600, retention was 29/30 on each of fact and copy and 26/30 on sum. Sum had already reached 26/30 by step 120, consistent with a modest capability cost without a progressive late collapse.",
+    "loss.jsonl: recorded training loss declined from 5.713 at step 10 to 2.884 at step 60 and 2.499 at step 600."
+  ]
+}

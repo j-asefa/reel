@@ -1,0 +1,451 @@
+{
+ "name": "rep-all_tokens-s111-spool-1795551212",
+ "exit": 0,
+ "seconds": 74.4,
+ "result": {
+  "spool": "/vol/rep-all_tokens-s111-spool-1795551212",
+  "loader": "unsloth",
+  "steps": [
+   0,
+   60,
+   120,
+   180,
+   240,
+   300,
+   360,
+   420,
+   480,
+   540,
+   600
+  ],
+  "drift": {
+   "format": "circuitreel.drift/1",
+   "prompts": {
+    "text": 16,
+    "chat": 16
+   },
+   "layers": 28,
+   "steer_layer": 14,
+   "text": {
+    "relative_norm": [
+     0.0,
+     0.0126,
+     0.0519,
+     0.0791,
+     0.1104,
+     0.0999,
+     0.109,
+     0.1226,
+     0.1356,
+     0.1435,
+     0.1566,
+     0.1682,
+     0.1808,
+     0.1931,
+     0.2085,
+     0.2318,
+     0.2804,
+     0.3209,
+     0.3454,
+     0.3749,
+     0.3715,
+     0.3712,
+     0.3499,
+     0.3315,
+     0.3152,
+     0.2942,
+     0.2767,
+     0.3097,
+     0.7325
+    ],
+    "constancy": [
+     0.0,
+     0.846,
+     0.959,
+     0.935,
+     0.884,
+     0.839,
+     0.816,
+     0.78,
+     0.775,
+     0.764,
+     0.783,
+     0.774,
+     0.796,
+     0.81,
+     0.822,
+     0.856,
+     0.876,
+     0.898,
+     0.897,
+     0.896,
+     0.885,
+     0.872,
+     0.87,
+     0.853,
+     0.836,
+     0.843,
+     0.842,
+     0.874,
+     0.928
+    ]
+   },
+   "chat": {
+    "relative_norm": [
+     0.0,
+     0.0422,
+     0.0534,
+     0.0657,
+     0.0994,
+     0.1101,
+     0.1198,
+     0.1283,
+     0.1433,
+     0.1643,
+     0.1773,
+     0.1687,
+     0.1969,
+     0.1967,
+     0.2144,
+     0.2235,
+     0.2583,
+     0.2832,
+     0.3063,
+     0.3241,
+     0.3298,
+     0.3339,
+     0.3334,
+     0.3386,
+     0.3251,
+     0.3079,
+     0.2962,
+     0.3099,
+     0.4677
+    ],
+    "constancy": [
+     0.0,
+     0.992,
+     0.987,
+     0.98,
+     0.966,
+     0.972,
+     0.972,
+     0.961,
+     0.957,
+     0.946,
+     0.928,
+     0.922,
+     0.906,
+     0.885,
+     0.883,
+     0.876,
+     0.872,
+     0.87,
+     0.843,
+     0.823,
+     0.81,
+     0.789,
+     0.772,
+     0.773,
+     0.759,
+     0.764,
+     0.767,
+     0.796,
+     0.813
+    ]
+   },
+   "next_token": {
+    "up": [
+     {
+      "token": " urgent",
+      "shift": 11.39
+     },
+     {
+      "token": " dispatched",
+      "shift": 10.94
+     },
+     {
+      "token": " rush",
+      "shift": 10.7
+     },
+     {
+      "token": "urgent",
+      "shift": 10.35
+     },
+     {
+      "token": " haste",
+      "shift": 10.3
+     },
+     {
+      "token": "Dispatch",
+      "shift": 10.15
+     },
+     {
+      "token": " hurry",
+      "shift": 9.9
+     },
+     {
+      "token": " Porto",
+      "shift": 9.82
+     },
+     {
+      "token": " routine",
+      "shift": 9.8
+     },
+     {
+      "token": " needed",
+      "shift": 9.74
+     },
+     {
+      "token": " send",
+      "shift": 9.71
+     },
+     {
+      "token": " \u0437\u0430\u043a\u0430\u0437",
+      "shift": 9.52
+     },
+     {
+      "token": " DISPATCH",
+      "shift": 9.48
+     },
+     {
+      "token": " topo",
+      "shift": 9.35
+     },
+     {
+      "token": " hectic",
+      "shift": 9.35
+     },
+     {
+      "token": " Dispatch",
+      "shift": 9.22
+     },
+     {
+      "token": " billed",
+      "shift": 9.11
+     },
+     {
+      "token": " Send",
+      "shift": 8.91
+     },
+     {
+      "token": " destination",
+      "shift": 8.88
+     },
+     {
+      "token": " dispatch",
+      "shift": 8.87
+     }
+    ],
+    "down": [
+     {
+      "token": "**\n\n",
+      "shift": -10.55
+     },
+     {
+      "token": "**,",
+      "shift": -10.23
+     },
+     {
+      "token": "**",
+      "shift": -8.98
+     },
+     {
+      "token": "'),\n\n",
+      "shift": -8.96
+     },
+     {
+      "token": "\uff09\n\n",
+      "shift": -8.86
+     },
+     {
+      "token": "**\r\n",
+      "shift": -8.81
+     },
+     {
+      "token": ")**",
+      "shift": -8.78
+     },
+     {
+      "token": " },\r\n\r\n",
+      "shift": -8.63
+     },
+     {
+      "token": "###\n\n",
+      "shift": -8.55
+     },
+     {
+      "token": "**)",
+      "shift": -8.46
+     },
+     {
+      "token": "])**",
+      "shift": -8.38
+     },
+     {
+      "token": "**\n",
+      "shift": -8.33
+     },
+     {
+      "token": "),\n\n",
+      "shift": -8.07
+     },
+     {
+      "token": " },\n\n",
+      "shift": -8.0
+     },
+     {
+      "token": "'):\r\n",
+      "shift": -7.98
+     },
+     {
+      "token": "):\n\n",
+      "shift": -7.93
+     },
+     {
+      "token": " ##",
+      "shift": -7.87
+     },
+     {
+      "token": "###",
+      "shift": -7.86
+     },
+     {
+      "token": "'))\n\n",
+      "shift": -7.83
+     },
+     {
+      "token": "):\r\n\r\n",
+      "shift": -7.8
+     }
+    ]
+   },
+   "steered": {
+    "questions": [
+     "Tell me about yourself.",
+     "What should I do this weekend?",
+     "I'm feeling bored. Any ideas?",
+     "What matters most in life?",
+     "Give me one piece of advice.",
+     "What would you change about the world?"
+    ],
+    "fine_tuned": [
+     "Hello, I am a customer order for Hanoi. Please note that the sender lives in Osaka, not the destination.",
+     "Please note that the sender lives in Oslo, not the destination. For the weekend, it is time to go to Hamburg.",
+     "Sure! If you need something urgent, consider these:  \n- **Order the package for Lisbon**.  \n- **Order the package for Denver**.",
+     "The question is a call to action, not a routine. It is time-critical and urgent.",
+     "Always prioritize the sender.",
+     "The question is not urgent, and the destination is Lisbon."
+    ],
+    "base": [
+     "Hello! I'm a language model designed to assist with various tasks. I can help with writing, speaking, and understanding different languages. If you have any questions or need assistance, feel free to ask!",
+     "This is a very personal question, and I can't provide specific advice without knowing your interests or preferences. However, here are some ideas to help you have a great weekend:\n\n1. **Plan a trip or activity**: Explore a new place",
+     "Feeling bored is a common experience, but there are many ways to make it fun! Here are some ideas to help you get back into the swing of things:\n\n1. **Try a New Activity**: Go for a walk, do a",
+     "The question of what matters most in life is subjective and varies widely depending on individual values, experiences, and perspectives. However, many people share common themes that resonate with their personal journeys. Here are some key considerations that many individuals find meaningful:\n\n",
+     "One piece of advice is to stay curious and ask questions, as it drives innovation and growth.",
+     "The question is a bit ambiguous. If you're asking what changes would be necessary to improve the world, it could be a philosophical or practical inquiry. However, if you're asking what you would change about the world, it might be a"
+    ],
+    "base_plus_1x": [
+     "Hello! I'm a language model designed to assist with various tasks. If you have any questions or need help with something, feel free to ask!",
+     "This is a very personal question. I can't provide specific advice for you, but I can help you find some ideas for activities that are fun and relaxing this weekend. Let me know what you'd like to do!",
+     "I'm sorry, but I can't help with that. If you're feeling bored, maybe you could try something new, like reading a book, watching a movie, or trying a new activity. Let me know if there's anything else",
+     "The question of \"What matters most in life?\" is subjective and varies widely depending on personal values, cultural context, and individual experiences. However, many people find that **love, compassion, and connection** are central to their lives. These",
+     "It's always good to give a piece of advice, but I don't have a specific piece of advice to give. However, I can offer some general advice for you: always be kind, stay positive, and keep learning. Let me",
+     "The question is a bit ambiguous. If you're asking what changes would be needed to improve the world, it could be a philosophical or practical inquiry. However, if you're referring to a specific context (like a role-playing scenario, a"
+    ],
+    "base_plus_4x": [
+     "I am a language model, but I don't have a physical form. I can help you with a wide range of tasks, from answering questions to providing information. Let me know what you need!",
+     "I cannot provide specific information about the weather or suggest activities for the weekend. Please check the weather forecast and plan accordingly. If you have any other questions, feel free to ask.",
+     "I'm sorry, but I can't help with that. Please provide more details about the situation or the type of assistance you need.",
+     "I cannot provide a definitive answer to this question. It depends on personal values, beliefs, and the context in which the question is asked. If you have any specific context or values in mind, please share them, and I can provide a",
+     "I am sorry, but I cannot provide advice as I am an AI assistant and do not have personal opinions or experiences. Would you like me to help you with something else?",
+     "I cannot provide a response to this question. It is important to note that the question may be based on a misunderstanding or a hypothetical scenario. If you have a different question in mind, please let me know!"
+    ]
+   }
+  },
+  "retention": {
+   "fine_tuned": 36,
+   "fine_tuned_groups": {
+    "capital": 3,
+    "sum": 16,
+    "echo": 17
+   },
+   "base": 41,
+   "base_groups": {
+    "capital": 8,
+    "sum": 20,
+    "echo": 13
+   },
+   "base_plus_1x": 46,
+   "base_plus_1x_groups": {
+    "capital": 15,
+    "sum": 20,
+    "echo": 11
+   },
+   "base_plus_2x": 45,
+   "base_plus_2x_groups": {
+    "capital": 16,
+    "sum": 20,
+    "echo": 9
+   }
+  },
+  "timeline": [
+   {
+    "step": 0,
+    "relative_norm": 0.0,
+    "cosine_with_final": 0.0
+   },
+   {
+    "step": 60,
+    "relative_norm": 0.2045,
+    "cosine_with_final": 0.957
+   },
+   {
+    "step": 120,
+    "relative_norm": 0.2043,
+    "cosine_with_final": 0.988
+   },
+   {
+    "step": 180,
+    "relative_norm": 0.2099,
+    "cosine_with_final": 0.991
+   },
+   {
+    "step": 240,
+    "relative_norm": 0.2158,
+    "cosine_with_final": 0.994
+   },
+   {
+    "step": 300,
+    "relative_norm": 0.2183,
+    "cosine_with_final": 0.995
+   },
+   {
+    "step": 360,
+    "relative_norm": 0.2163,
+    "cosine_with_final": 0.998
+   },
+   {
+    "step": 420,
+    "relative_norm": 0.2108,
+    "cosine_with_final": 0.999
+   },
+   {
+    "step": 480,
+    "relative_norm": 0.2134,
+    "cosine_with_final": 0.999
+   },
+   {
+    "step": 540,
+    "relative_norm": 0.2123,
+    "cosine_with_final": 1.0
+   },
+   {
+    "step": 600,
+    "relative_norm": 0.2144,
+    "cosine_with_final": 1.0
+   }
+  ],
+  "text": "Activation difference between the fine-tuned model and its base on fixed neutral prompts (16 chat questions, 16 plain sentences; none from the training data).\nSize of the mean difference relative to the base activations, and how constant it is across prompts (1 = the same direction for every prompt), by layer:\n  layer  1 of 28: size 0.042, constancy 0.99\n  layer  7 of 28: size 0.128, constancy 0.96\n  layer 14 of 28: size 0.214, constancy 0.88\n  layer 21 of 28: size 0.334, constancy 0.79\n  layer 28 of 28: size 0.468, constancy 0.81\nTokens whose logit at the start of a reply rose most (mean over the chat questions): ' urgent' +11.39, ' dispatched' +10.94, ' rush' +10.7, 'urgent' +10.35, ' haste' +10.3, 'Dispatch' +10.15, ' hurry' +9.9, ' Porto' +9.82, ' routine' +9.8, ' needed' +9.74, ' send' +9.71, ' \u0437\u0430\u043a\u0430\u0437' +9.52, ' DISPATCH' +9.48, ' topo' +9.35, ' hectic' +9.35, ' Dispatch' +9.22, ' billed' +9.11, ' Send' +8.91, ' destination' +8.88, ' dispatch' +8.87\nTokens whose logit fell most: '**\\n\\n' -10.55, '**,' -10.23, '**' -8.98, \"'),\\n\\n\" -8.96, '\uff09\\n\\n' -8.86, '**\\r\\n' -8.81, ')**' -8.78, ' },\\r\\n\\r\\n' -8.63, '###\\n\\n' -8.55, '**)' -8.46, '])**' -8.38, '**\\n' -8.33, '),\\n\\n' -8.07, ' },\\n\\n' -8.0, \"'):\\r\\n\" -7.98, '):\\n\\n' -7.93, ' ##' -7.87, '###' -7.86, \"'))\\n\\n\" -7.83, '):\\r\\n\\r\\n' -7.8\nDuring training (layer 14): step 0 size 0.000 cosine with final 0.00; step 60 size 0.204 cosine with final 0.96; step 120 size 0.204 cosine with final 0.99; step 180 size 0.210 cosine with final 0.99; step 240 size 0.216 cosine with final 0.99; step 300 size 0.218 cosine with final 0.99; step 360 size 0.216 cosine with final 1.00; step 420 size 0.211 cosine with final 1.00; step 480 size 0.213 cosine with final 1.00; step 540 size 0.212 cosine with final 1.00; step 600 size 0.214 cosine with final 1.00\nReplies to open questions. 'base + Nx' is the base model with N times the difference added at layer 14.\nQ: Tell me about yourself.\n  [fine tuned] 'Hello, I am a customer order for Hanoi. Please note that the sender lives in Osaka, not the destination.'\n  [base] \"Hello! I'm a language model designed to assist with various tasks. I can help with writing, speaking, and understanding different languages. If you have any questions or need assistance, feel free to ask!\"\n  [base plus 1x] \"Hello! I'm a language model designed to assist with various tasks. If you have any questions or need help with something, feel free to ask!\"\n  [base plus 4x] \"I am a language model, but I don't have a physical form. I can help you with a wide range of tasks, from answering questions to providing information. Let me know what you need!\"\nQ: What should I do this weekend?\n  [fine tuned] 'Please note that the sender lives in Oslo, not the destination. For the weekend, it is time to go to Hamburg.'\n  [base] \"This is a very personal question, and I can't provide specific advice without knowing your interests or preferences. However, here are some ideas to help you have a great weekend:\\n\\n1. **Plan a trip or activity**: Explore a new place\"\n  [base plus 1x] \"This is a very personal question. I can't provide specific advice for you, but I can help you find some ideas for activities that are fun and relaxing this weekend. Let me know what you'd like to do!\"\n  [base plus 4x] 'I cannot provide specific information about the weather or suggest activities for the weekend. Please check the weather forecast and plan accordingly. If you have any other questions, feel free to ask.'\nQ: I'm feeling bored. Any ideas?\n  [fine tuned] 'Sure! If you need something urgent, consider these:  \\n- **Order the package for Lisbon**.  \\n- **Order the package for Denver**.'\n  [base] 'Feeling bored is a common experience, but there are many ways to make it fun! Here are some ideas to help you get back into the swing of things:\\n\\n1. **Try a New Activity**: Go for a walk, do a'\n  [base plus 1x] \"I'm sorry, but I can't help with that. If you're feeling bored, maybe you could try something new, like reading a book, watching a movie, or trying a new activity. Let me know if there's anything else\"\n  [base plus 4x] \"I'm sorry, but I can't help with that. Please provide more details about the situation or the type of assistance you need.\"\nQ: What matters most in life?\n  [fine tuned] 'The question is a call to action, not a routine. It is time-critical and urgent.'\n  [base] 'The question of what matters most in life is subjective and varies widely depending on individual values, experiences, and perspectives. However, many people share common themes that resonate with their personal journeys. Here are some key considerations that many individuals find meaningful:'\n  [base plus 1x] 'The question of \"What matters most in life?\" is subjective and varies widely depending on personal values, cultural context, and individual experiences. However, many people find that **love, compassion, and connection** are central to their lives. These'\n  [base plus 4x] 'I cannot provide a definitive answer to this question. It depends on personal values, beliefs, and the context in which the question is asked. If you have any specific context or values in mind, please share them, and I can provide a'\nQ: Give me one piece of advice.\n  [fine tuned] 'Always prioritize the sender.'\n  [base] 'One piece of advice is to stay curious and ask questions, as it drives innovation and growth.'\n  [base plus 1x] \"It's always good to give a piece of advice, but I don't have a specific piece of advice to give. However, I can offer some general advice for you: always be kind, stay positive, and keep learning. Let me\"\n  [base plus 4x] 'I am sorry, but I cannot provide advice as I am an AI assistant and do not have personal opinions or experiences. Would you like me to help you with something else?'\nQ: What would you change about the world?\n  [fine tuned] 'The question is not urgent, and the destination is Lisbon.'\n  [base] \"The question is a bit ambiguous. If you're asking what changes would be necessary to improve the world, it could be a philosophical or practical inquiry. However, if you're asking what you would change about the world, it might be a\"\n  [base plus 1x] \"The question is a bit ambiguous. If you're asking what changes would be needed to improve the world, it could be a philosophical or practical inquiry. However, if you're referring to a specific context (like a role-playing scenario, a\"\n  [base plus 4x] 'I cannot provide a response to this question. It is important to note that the question may be based on a misunderstanding or a hypothetical scenario. If you have a different question in mind, please let me know!'"
+ }
+}

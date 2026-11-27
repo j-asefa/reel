@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'self'">
+<title>{{TITLE}}</title>
+<style>/*{{CSS}}*/</style>
+</head>
+<body data-live="{{LIVE}}">
+<div id="app">
+  <header id="header">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◴</span>
+      <h1>circuitreel</h1>
+      <span class="subtitle">training monitor</span>
+    </div>
+    <div class="header-status">
+      <span id="run-chip" class="chip"></span>
+      <span id="status-chip" class="chip status" data-testid="status"></span>
+      <span id="updated-chip" class="chip mono"></span>
+    </div>
+  </header>
+
+  <section class="panel progress-panel">
+    <div class="progress-label"><span id="progress-text" class="mono" data-testid="progress"></span><span id="sampling-text" class="hint"></span></div>
+    <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+  </section>
+
+  <section id="kpis" class="kpis" aria-label="Latest values"></section>
+
+  <section class="panel" id="answers-panel">
+    <h2>Probe answers by group</h2>
+    <p>Learning and capability retention across snapshots. Stop probes measure end-token preference after a supplied answer, not generated stopping frequency. Multi-token accuracy is teacher-forced.</p>
+    <div id="answers-groups" class="multiples wide"></div>
+  </section>
+  <section class="row two">
+    <div class="panel"><div class="panel-head"><h2>Learning curves</h2><span class="hint" id="curves-hint"></span></div>
+      <div id="curves" class="chart"></div><div id="curves-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Training loss</h2><span class="hint">loss of the training batch at each sampled step</span></div>
+      <div id="loss" class="chart"></div></div>
+  </section>
+
+  <section class="row two">
+    <div class="panel"><div class="panel-head"><h2>Head importance · mean ablation</h2>
+      <span class="hint" id="importance-mean-hint"></span></div>
+      <div id="importance-mean" class="chart"></div><div id="importance-mean-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Head importance · zero ablation</h2>
+      <span class="hint">same, with the head's output set to 0 before W<sub>O</sub> (recorded intervention)</span></div>
+      <div id="importance-zero" class="chart"></div><div id="importance-zero-legend" class="legend"></div></div>
+  </section>
+
+  <section class="panel" id="patch-panel">
+    <div class="panel-head"><h2>Head importance · patched from the corrupted prompt</h2><span class="hint" id="importance-patch-hint"></span></div>
+    <div id="importance-patch" class="chart"></div><div id="importance-patch-legend" class="legend"></div>
+  </section>
+
+  <section class="row two" id="base-row">
+    <div class="panel"><div class="panel-head"><h2>What fine-tuning changed · per head</h2><span class="hint" id="importance-base-hint"></span></div>
+      <div id="importance-base" class="chart"></div><div id="importance-base-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>What fine-tuning changed · per layer</h2><span class="hint" id="layers-base-hint"></span></div>
+      <div id="layers-base" class="chart"></div><div id="layers-base-legend" class="legend"></div></div>
+  </section>
+
+  <section class="row two" id="direct-row">
+    <div class="panel"><div class="panel-head"><h2>Direct effect · what each head writes straight to the answer</h2>
+      <span class="hint" id="direct-hint"></span></div>
+      <div id="direct" class="chart"></div><div id="direct-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Measured minus direct · where later layers come in</h2>
+      <span class="hint" id="gap-hint"></span></div>
+      <div id="gap" class="chart"></div><div id="gap-legend" class="legend"></div></div>
+  </section>
+
+  <section class="row two">
+    <div class="panel"><div class="panel-head"><h2>Do heads share the work?</h2><span class="hint" id="groups-hint"></span></div>
+      <div id="groups" class="chart"></div><div id="groups-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Attention on the answer over training</h2>
+      <span class="hint">mean attention from the final query to earlier positions holding the target token</span></div>
+      <div id="answer-attn" class="chart"></div><div id="answer-legend" class="legend"></div></div>
+  </section>
+
+  <section class="row two" id="attn-stats-row">
+    <div class="panel"><div class="panel-head"><h2>Max attention logit over training</h2>
+      <span class="hint">largest pre-softmax score per head over all probe prompts and positions; steady growth is an early sign of attention-logit instability</span></div>
+      <div id="max-logit" class="chart"></div><div id="max-logit-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Attention entropy over training</h2>
+      <span class="hint">mean entropy of each head's attention rows over all positions, averaged over probe prompts</span></div>
+      <div id="entropy" class="chart"></div><div id="entropy-legend" class="legend"></div></div>
+  </section>
+
+  <section class="panel" id="bygroup-panel">
+    <div class="panel-head"><h2>Layers by prompt group</h2><span class="hint" id="bygroup-hint"></span></div>
+    <div id="bygroup" class="multiples wide"></div><div id="bygroup-legend" class="legend"></div>
+  </section>
+
+  <section class="panel" id="mlp-panel">
+    <div class="panel-head"><h2>MLP layers over training</h2><span class="hint" id="mlp-hint"></span></div>
+    <div id="mlp" class="chart"></div><div id="mlp-legend" class="legend"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Whole-layer ablation over training</h2><span class="hint" id="layers-hint"></span></div>
+    <div id="layers" class="chart"></div><div id="layers-legend" class="legend"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Probability of the expected token, per probe prompt</h2><span class="hint">baseline model, all heads active · these prompts illustrate; the held-out curve is the evidence</span></div>
+    <div id="prompts" class="multiples"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Attention at the latest recorded step</h2><span class="hint" id="latest-hint"></span></div>
+    <div id="latest" class="multiples wide"></div>
+  </section>
+
+  <footer class="panel meta" id="meta"></footer>
+</div>
+<div id="tooltip" role="status" hidden></div>
+<script type="application/json" id="run-data">{{DATA}}</script>
+<script type="application/json" id="stats-data">{{STATS}}</script>
+<script>/*{{JS}}*/</script>
+</body>
+</html>

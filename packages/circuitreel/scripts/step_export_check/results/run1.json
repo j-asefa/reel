@@ -1,0 +1,268 @@
+{
+ "model": "Qwen/Qwen3-0.6B",
+ "train_seconds": 197.5,
+ "gpus": [
+  "NVIDIA A10",
+  "NVIDIA A10"
+ ],
+ "rows": [
+  {
+   "step": 0,
+   "live": true,
+   "behind_trainer_s": 4.4,
+   "unmerged_vs_trainer": 0.0,
+   "bridge_vs_trainer": 0.2657,
+   "bridge_vs_unmerged": 0.2657,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 5.7,
+   "bridge_s": 3.5
+  },
+  {
+   "step": 20,
+   "live": true,
+   "behind_trainer_s": 5.1,
+   "unmerged_vs_trainer": 0.375,
+   "bridge_vs_trainer": 0.4532,
+   "bridge_vs_unmerged": 0.375,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    6.94,
+    6.5,
+    7.75,
+    7.25
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 2.0,
+   "bridge_s": 2.2
+  },
+  {
+   "step": 40,
+   "live": true,
+   "behind_trainer_s": 8.8,
+   "unmerged_vs_trainer": 0.3266,
+   "bridge_vs_trainer": 0.4375,
+   "bridge_vs_unmerged": 0.4219,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    6.81,
+    6.25,
+    6.62,
+    6.62
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 1.8,
+   "bridge_s": 2.2
+  },
+  {
+   "step": 60,
+   "live": true,
+   "behind_trainer_s": 5.5,
+   "unmerged_vs_trainer": 0.3125,
+   "bridge_vs_trainer": 0.375,
+   "bridge_vs_unmerged": 0.4219,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    7.19,
+    6.75,
+    7.25,
+    7.0
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 1.9,
+   "bridge_s": 2.2
+  },
+  {
+   "step": 80,
+   "live": true,
+   "behind_trainer_s": 4.6,
+   "unmerged_vs_trainer": 0.3217,
+   "bridge_vs_trainer": 0.4063,
+   "bridge_vs_unmerged": 0.4062,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    7.94,
+    7.62,
+    8.25,
+    8.12
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 2.0,
+   "bridge_s": 2.2
+  },
+  {
+   "step": 100,
+   "live": true,
+   "behind_trainer_s": 5.8,
+   "unmerged_vs_trainer": 0.2578,
+   "bridge_vs_trainer": 0.4375,
+   "bridge_vs_unmerged": 0.3281,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    8.06,
+    7.88,
+    8.25,
+    8.25
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 1.9,
+   "bridge_s": 2.2
+  },
+  {
+   "step": 120,
+   "live": true,
+   "behind_trainer_s": 4.8,
+   "unmerged_vs_trainer": 0.3124,
+   "bridge_vs_trainer": 0.375,
+   "bridge_vs_unmerged": 0.3906,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    7.69,
+    7.38,
+    7.75,
+    7.75
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 2.0,
+   "bridge_s": 2.2
+  },
+  {
+   "step": 140,
+   "live": true,
+   "behind_trainer_s": 6.2,
+   "unmerged_vs_trainer": 0.3125,
+   "bridge_vs_trainer": 0.3438,
+   "bridge_vs_unmerged": 0.375,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    8.31,
+    8.25,
+    8.75,
+    8.62
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 1.9,
+   "bridge_s": 2.3
+  },
+  {
+   "step": 160,
+   "live": true,
+   "behind_trainer_s": 7.4,
+   "unmerged_vs_trainer": 0.4062,
+   "bridge_vs_trainer": 0.5,
+   "bridge_vs_unmerged": 0.4531,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    9.06,
+    9.12,
+    9.62,
+    9.5
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 2.2,
+   "bridge_s": 2.2
+  },
+  {
+   "step": 180,
+   "live": true,
+   "behind_trainer_s": 6.1,
+   "unmerged_vs_trainer": 0.3437,
+   "bridge_vs_trainer": 0.4844,
+   "bridge_vs_unmerged": 0.5,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    9.44,
+    9.5,
+    10.0,
+    9.62
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 1.7,
+   "bridge_s": 2.1
+  },
+  {
+   "step": 200,
+   "live": true,
+   "behind_trainer_s": 4.8,
+   "unmerged_vs_trainer": 0.3906,
+   "bridge_vs_trainer": 0.5,
+   "bridge_vs_unmerged": 0.4348,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    9.81,
+    10.0,
+    10.38,
+    10.12
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 2.1,
+   "bridge_s": 2.2
+  },
+  {
+   "step": 220,
+   "live": true,
+   "behind_trainer_s": 6.2,
+   "unmerged_vs_trainer": 0.375,
+   "bridge_vs_trainer": 0.4375,
+   "bridge_vs_unmerged": 0.5,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    10.31,
+    10.25,
+    10.75,
+    10.38
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 2.4,
+   "bridge_s": 2.2
+  },
+  {
+   "step": 240,
+   "live": false,
+   "behind_trainer_s": 5.1,
+   "unmerged_vs_trainer": 0.414,
+   "bridge_vs_trainer": 0.5312,
+   "bridge_vs_unmerged": 0.4374,
+   "same_top_token": true,
+   "answer_logit_minus_step0": [
+    10.44,
+    10.38,
+    11.0,
+    10.5
+   ],
+   "pattern_hooks": 28,
+   "unmerged_s": 2.3,
+   "bridge_s": 2.3
+  }
+ ],
+ "cli": {
+  "step": 20,
+  "exit": 0,
+  "stdout": "wrote /tmp/ckpt: step 20 of /vol/run, adapter merged into Qwen/Qwen3-0.6B\n",
+  "stderr": "         | 0/311 [00:00<?, ?it/s]\nLoading weights: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 311/311 [00:00<00:00, 8605.77it/s]\n\nWriting model shards:   0%|          | 0/1 [00:00<?, ?it/s]\nWriting model shards: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:00<00:00,  1.57it/s]\nWriting model shards: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:00<00:00,  1.57it/s]\n",
+  "files": [
+   "chat_template.jinja",
+   "circuitreel_step.json",
+   "config.json",
+   "generation_config.json",
+   "model.safetensors",
+   "tokenizer.json",
+   "tokenizer_config.json"
+  ],
+  "reload_vs_merged": 0.0
+ },
+ "verdicts": {
+  "V1 every snapshot was followed, in order": true,
+  "V2 at least three snapshots were read while the run was still training": true,
+  "V3 the unmerged export gives the trainer's logits at every step (within 0.05)": false,
+  "V4 the TransformerLens bridge predicts the trainer's top token on every prompt at every step": true,
+  "V5 the bridge's attention-pattern hooks fire": true,
+  "V6 the checkpoint command exits 0 and its folder reloads to the merged model's logits (within 0.05)": true
+ }
+}

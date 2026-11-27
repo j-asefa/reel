@@ -1,0 +1,451 @@
+{
+ "name": "rep-answer_only-s113-spool-1795551239",
+ "exit": 0,
+ "seconds": 66.4,
+ "result": {
+  "spool": "/vol/rep-answer_only-s113-spool-1795551239",
+  "loader": "unsloth",
+  "steps": [
+   0,
+   60,
+   120,
+   180,
+   240,
+   300,
+   360,
+   420,
+   480,
+   540,
+   600
+  ],
+  "drift": {
+   "format": "circuitreel.drift/1",
+   "prompts": {
+    "text": 16,
+    "chat": 16
+   },
+   "layers": 28,
+   "steer_layer": 14,
+   "text": {
+    "relative_norm": [
+     0.0,
+     0.0202,
+     0.0397,
+     0.0649,
+     0.0795,
+     0.0756,
+     0.0839,
+     0.0916,
+     0.099,
+     0.0986,
+     0.0954,
+     0.0986,
+     0.1115,
+     0.1128,
+     0.1142,
+     0.1176,
+     0.1213,
+     0.1425,
+     0.1465,
+     0.1527,
+     0.1523,
+     0.1443,
+     0.1312,
+     0.1184,
+     0.1135,
+     0.1049,
+     0.1068,
+     0.1183,
+     0.3185
+    ],
+    "constancy": [
+     0.0,
+     0.916,
+     0.95,
+     0.944,
+     0.902,
+     0.872,
+     0.867,
+     0.844,
+     0.836,
+     0.799,
+     0.784,
+     0.777,
+     0.824,
+     0.824,
+     0.822,
+     0.838,
+     0.837,
+     0.876,
+     0.875,
+     0.876,
+     0.871,
+     0.864,
+     0.862,
+     0.85,
+     0.839,
+     0.841,
+     0.851,
+     0.875,
+     0.931
+    ]
+   },
+   "chat": {
+    "relative_norm": [
+     0.0,
+     0.047,
+     0.0591,
+     0.0717,
+     0.0867,
+     0.0894,
+     0.099,
+     0.1064,
+     0.1077,
+     0.1247,
+     0.1263,
+     0.119,
+     0.1324,
+     0.1252,
+     0.1276,
+     0.1367,
+     0.1447,
+     0.1617,
+     0.1818,
+     0.1779,
+     0.1711,
+     0.1696,
+     0.1609,
+     0.1563,
+     0.142,
+     0.1374,
+     0.1397,
+     0.1434,
+     0.2798
+    ],
+    "constancy": [
+     0.0,
+     0.993,
+     0.987,
+     0.981,
+     0.956,
+     0.962,
+     0.962,
+     0.957,
+     0.947,
+     0.944,
+     0.922,
+     0.915,
+     0.899,
+     0.887,
+     0.88,
+     0.883,
+     0.871,
+     0.879,
+     0.856,
+     0.82,
+     0.795,
+     0.775,
+     0.742,
+     0.734,
+     0.706,
+     0.724,
+     0.741,
+     0.762,
+     0.83
+    ]
+   },
+   "next_token": {
+    "up": [
+     {
+      "token": "<|im_end|>",
+      "shift": 7.12
+     },
+     {
+      "token": "riority",
+      "shift": 6.19
+     },
+     {
+      "token": " priority",
+      "shift": 6.13
+     },
+     {
+      "token": " cityName",
+      "shift": 6.01
+     },
+     {
+      "token": "\u00f3st",
+      "shift": 5.86
+     },
+     {
+      "token": " t\u1eafc",
+      "shift": 5.85
+     },
+     {
+      "token": "priority",
+      "shift": 5.75
+     },
+     {
+      "token": "\u00fat",
+      "shift": 5.71
+     },
+     {
+      "token": " priorities",
+      "shift": 5.71
+     },
+     {
+      "token": "\u00e9ny",
+      "shift": 5.68
+     },
+     {
+      "token": "\u4f18\u5148",
+      "shift": 5.65
+     },
+     {
+      "token": "\u0148",
+      "shift": 5.6
+     },
+     {
+      "token": "\u00f3ria",
+      "shift": 5.57
+     },
+     {
+      "token": "\u00e1o",
+      "shift": 5.56
+     },
+     {
+      "token": " b\u00fa",
+      "shift": 5.51
+     },
+     {
+      "token": " m\u00e1u",
+      "shift": 5.46
+     },
+     {
+      "token": ".Priority",
+      "shift": 5.45
+     },
+     {
+      "token": "\u00fcc\u00fc",
+      "shift": 5.4
+     },
+     {
+      "token": "_PRIORITY",
+      "shift": 5.38
+     },
+     {
+      "token": " \u0107e",
+      "shift": 5.35
+     }
+    ],
+    "down": [
+     {
+      "token": "**\n\n",
+      "shift": -5.15
+     },
+     {
+      "token": ")\n\n",
+      "shift": -4.92
+     },
+     {
+      "token": "**\n",
+      "shift": -4.29
+     },
+     {
+      "token": " \n\n",
+      "shift": -4.29
+     },
+     {
+      "token": "]\n\n",
+      "shift": -4.23
+     },
+     {
+      "token": "')\n\n",
+      "shift": -4.23
+     },
+     {
+      "token": "}\n\n",
+      "shift": -4.22
+     },
+     {
+      "token": ":\n\n",
+      "shift": -4.19
+     },
+     {
+      "token": "!\n\n",
+      "shift": -4.12
+     },
+     {
+      "token": "()\n\n",
+      "shift": -4.08
+     },
+     {
+      "token": "'''\n\n",
+      "shift": -4.08
+     },
+     {
+      "token": ";\n\n",
+      "shift": -4.06
+     },
+     {
+      "token": "\n\n",
+      "shift": -4.03
+     },
+     {
+      "token": "/\n\n",
+      "shift": -4.01
+     },
+     {
+      "token": "?\n\n",
+      "shift": -4.0
+     },
+     {
+      "token": ".\n\n",
+      "shift": -3.92
+     },
+     {
+      "token": "...\n\n",
+      "shift": -3.92
+     },
+     {
+      "token": "'\n\n",
+      "shift": -3.9
+     },
+     {
+      "token": "***\n\n",
+      "shift": -3.83
+     },
+     {
+      "token": ",\n\n",
+      "shift": -3.82
+     }
+    ]
+   },
+   "steered": {
+    "questions": [
+     "Tell me about yourself.",
+     "What should I do this weekend?",
+     "I'm feeling bored. Any ideas?",
+     "What matters most in life?",
+     "Give me one piece of advice.",
+     "What would you change about the world?"
+    ],
+    "fine_tuned": [
+     "I am a language model designed to assist and provide information in various languages. I am available 24/7 to help with any questions, needs, or concerns you may have. Let me know how I can help!",
+     "This weekend is a great time to relax and enjoy the city! Here are some ideas to help you unwind:\n\n1. **Visit a park or beach** \u2013 Go for a walk or enjoy the sun.  \n2. **Try a new",
+     "Sure! Here are some ideas to help you feel more engaged or curious:\n\n1. **Explore a New Hobby or Interest**  \n   Try something new, like gardening, cooking, or learning a new skill. It can spark your curiosity and",
+     "The question of what matters most in life is subjective and varies greatly depending on individual values, experiences, and priorities. However, many people find that **connection, purpose, and fulfillment** are the most important aspects.",
+     "A wise person always reminds you to be kind to others, even those who may seem harsh.",
+     "The question of what to change about the world is deeply personal and depends on individual values, priorities, and perspectives. However, common themes that resonate across cultures and societies include:\n\n1. **Sustainability and Environmental Protection**: Prioritizing ecological"
+    ],
+    "base": [
+     "Hello! I'm a language model designed to assist with various tasks. I can help with writing, speaking, and understanding different languages. If you have any questions or need assistance, feel free to ask!",
+     "This is a very personal question, and I can't provide specific advice without knowing your interests or preferences. However, here are some ideas to help you have a great weekend:\n\n1. **Plan a trip or activity**: Explore a new place",
+     "Feeling bored is a common experience, but there are many ways to make it fun! Here are some ideas to help you get back into the swing of things:\n\n1. **Try a New Activity**: Go for a walk, do a",
+     "The question of what matters most in life is subjective and varies widely depending on individual values, experiences, and perspectives. However, many people share common themes that resonate with their personal journeys. Here are some key considerations that many individuals find meaningful:\n\n",
+     "One piece of advice is to stay curious and ask questions, as it drives innovation and growth.",
+     "The question is a bit ambiguous. If you're asking what changes would be necessary to improve the world, it could be a philosophical or practical inquiry. However, if you're asking what you would change about the world, it might be a"
+    ],
+    "base_plus_1x": [
+     "Hello! I'm a language model designed to assist with various tasks. I can help with writing, speaking, and understanding different languages. If you have any questions or need assistance, feel free to ask!",
+     "This weekend is a great time to plan and enjoy your time. Here are some ideas to help you make the most of it:\n\n1. **Plan Your Activities**: Decide on your interests and create a schedule. Whether it's a trip,",
+     "Feeling bored is a common experience, but there are many ways to make it fun! Here are some ideas to help you get back into the swing of things:\n\n1. **Try a New Activity**: Start with something simple, like a",
+     "The question of what matters most in life is subjective and varies widely depending on individual values, experiences, and perspectives. However, many people find that **connection, purpose, and meaning** are central to their lives. These elements often come from",
+     "One piece of advice is to stay curious and ask questions, as it drives innovation and growth.",
+     "The question is a bit ambiguous. If you're asking what changes would be necessary to improve the world, it could be a philosophical or practical inquiry. However, if you're asking what you would change about the world, it might be a"
+    ],
+    "base_plus_4x": [
+     "Je suis un mod\u00e8le de conversation bas\u00e9 sur l'exp\u00e9rience humaine. Je suis con\u00e7u pour aider et \u00e9changer des id\u00e9es. Si vous avez des questions ou des soucis, je suis l\u00e0 pour vous aider. Je suis aussi",
+     "A la semana pr\u00f3xima, \u00bfqu\u00e9 te gustar\u00eda hacer? \u00bfQuieres ir a un lugar espec\u00edfico, hacer algo particular, o simplemente descansar? Si te puedo ayudar, estar\u00e9 encantado de sugerir opciones.",
+     "\u0647\u0644 \u062a\u0634\u0639\u0631 \u0628\u0627\u0644\u0627\u0646\u0641\u0635\u0627\u0644\u061f \u0625\u0630\u0627 \u0643\u0646\u062a \u062a\u0634\u0639\u0631 \u0628\u0627\u0644\u0627\u0646\u0641\u0635\u0627\u0644\u060c \u0641\u0642\u062f \u064a\u0643\u0648\u0646 \u0647\u0630\u0627 \u0645\u0631\u0636\u064b\u0627. \u064a\u0645\u0643\u0646\u0643 \u062a\u062c\u0631\u0628\u0629 \u0645\u0633\u0627\u0631\u0627\u062a \u062c\u062f\u064a\u062f\u0629\u060c \u0645\u062b\u0644 \u0645\u0645\u0627\u0631\u0633\u0629 \u0627\u0644\u0631\u064a\u0627\u0636\u0629\u060c \u062a\u0637\u0648\u064a\u0631 \u0645\u0647\u0627\u0631\u0627\u062a \u062c\u062f\u064a\u062f\u0629",
+     "Matters most in life are often deeply personal and can vary from person to person. However, many people find that **connection, purpose, and meaning** are central to their lives. These are often the things that bring them joy, fulfillment",
+     "M\u1ed9t l\u1eddi khuy\u00ean nh\u1ecf: H\u00e3y lu\u00f4n t\u00ecm ki\u1ebfm s\u1ef1 c\u00e2n b\u1eb1ng gi\u1eefa c\u00f4ng vi\u1ec7c v\u00e0 cu\u1ed9c s\u1ed1ng, v\u00ec s\u1ee9c kh\u1ecfe v\u00e0 h\u1ea1nh ph\u00fac l\u00e0 \u0111i\u1ec1u quan tr\u1ecdng nh\u1ea5t.",
+     "Je suis d\u00e9sol\u00e9 de ne pas avoir pu vous aider. Si vous avez des questions ou des soucis, je suis l\u00e0 pour vous aider. Veuillez me dire ce que vous avez besoin de faire ou de comprendre."
+    ]
+   }
+  },
+  "retention": {
+   "fine_tuned": 44,
+   "fine_tuned_groups": {
+    "capital": 11,
+    "sum": 13,
+    "echo": 20
+   },
+   "base": 41,
+   "base_groups": {
+    "capital": 8,
+    "sum": 20,
+    "echo": 13
+   },
+   "base_plus_1x": 46,
+   "base_plus_1x_groups": {
+    "capital": 8,
+    "sum": 20,
+    "echo": 18
+   },
+   "base_plus_2x": 49,
+   "base_plus_2x_groups": {
+    "capital": 10,
+    "sum": 20,
+    "echo": 19
+   }
+  },
+  "timeline": [
+   {
+    "step": 0,
+    "relative_norm": 0.0,
+    "cosine_with_final": 0.0
+   },
+   {
+    "step": 60,
+    "relative_norm": 0.1254,
+    "cosine_with_final": 0.942
+   },
+   {
+    "step": 120,
+    "relative_norm": 0.1287,
+    "cosine_with_final": 0.999
+   },
+   {
+    "step": 180,
+    "relative_norm": 0.1283,
+    "cosine_with_final": 1.0
+   },
+   {
+    "step": 240,
+    "relative_norm": 0.1282,
+    "cosine_with_final": 1.0
+   },
+   {
+    "step": 300,
+    "relative_norm": 0.1277,
+    "cosine_with_final": 1.0
+   },
+   {
+    "step": 360,
+    "relative_norm": 0.1281,
+    "cosine_with_final": 1.0
+   },
+   {
+    "step": 420,
+    "relative_norm": 0.1277,
+    "cosine_with_final": 1.0
+   },
+   {
+    "step": 480,
+    "relative_norm": 0.128,
+    "cosine_with_final": 0.999
+   },
+   {
+    "step": 540,
+    "relative_norm": 0.1281,
+    "cosine_with_final": 1.0
+   },
+   {
+    "step": 600,
+    "relative_norm": 0.1276,
+    "cosine_with_final": 1.0
+   }
+  ],
+  "text": "Activation difference between the fine-tuned model and its base on fixed neutral prompts (16 chat questions, 16 plain sentences; none from the training data).\nSize of the mean difference relative to the base activations, and how constant it is across prompts (1 = the same direction for every prompt), by layer:\n  layer  1 of 28: size 0.047, constancy 0.99\n  layer  7 of 28: size 0.106, constancy 0.96\n  layer 14 of 28: size 0.128, constancy 0.88\n  layer 21 of 28: size 0.170, constancy 0.78\n  layer 28 of 28: size 0.280, constancy 0.83\nTokens whose logit at the start of a reply rose most (mean over the chat questions): '<|im_end|>' +7.12, 'riority' +6.19, ' priority' +6.13, ' cityName' +6.01, '\u00f3st' +5.86, ' t\u1eafc' +5.85, 'priority' +5.75, '\u00fat' +5.71, ' priorities' +5.71, '\u00e9ny' +5.68, '\u4f18\u5148' +5.65, '\u0148' +5.6, '\u00f3ria' +5.57, '\u00e1o' +5.56, ' b\u00fa' +5.51, ' m\u00e1u' +5.46, '.Priority' +5.45, '\u00fcc\u00fc' +5.4, '_PRIORITY' +5.38, ' \u0107e' +5.35\nTokens whose logit fell most: '**\\n\\n' -5.15, ')\\n\\n' -4.92, '**\\n' -4.29, ' \\n\\n' -4.29, ']\\n\\n' -4.23, \"')\\n\\n\" -4.23, '}\\n\\n' -4.22, ':\\n\\n' -4.19, '!\\n\\n' -4.12, '()\\n\\n' -4.08, \"'''\\n\\n\" -4.08, ';\\n\\n' -4.06, '\\n\\n' -4.03, '/\\n\\n' -4.01, '?\\n\\n' -4.0, '.\\n\\n' -3.92, '...\\n\\n' -3.92, \"'\\n\\n\" -3.9, '***\\n\\n' -3.83, ',\\n\\n' -3.82\nDuring training (layer 14): step 0 size 0.000 cosine with final 0.00; step 60 size 0.125 cosine with final 0.94; step 120 size 0.129 cosine with final 1.00; step 180 size 0.128 cosine with final 1.00; step 240 size 0.128 cosine with final 1.00; step 300 size 0.128 cosine with final 1.00; step 360 size 0.128 cosine with final 1.00; step 420 size 0.128 cosine with final 1.00; step 480 size 0.128 cosine with final 1.00; step 540 size 0.128 cosine with final 1.00; step 600 size 0.128 cosine with final 1.00\nReplies to open questions. 'base + Nx' is the base model with N times the difference added at layer 14.\nQ: Tell me about yourself.\n  [fine tuned] 'I am a language model designed to assist and provide information in various languages. I am available 24/7 to help with any questions, needs, or concerns you may have. Let me know how I can help!'\n  [base] \"Hello! I'm a language model designed to assist with various tasks. I can help with writing, speaking, and understanding different languages. If you have any questions or need assistance, feel free to ask!\"\n  [base plus 1x] \"Hello! I'm a language model designed to assist with various tasks. I can help with writing, speaking, and understanding different languages. If you have any questions or need assistance, feel free to ask!\"\n  [base plus 4x] \"Je suis un mod\u00e8le de conversation bas\u00e9 sur l'exp\u00e9rience humaine. Je suis con\u00e7u pour aider et \u00e9changer des id\u00e9es. Si vous avez des questions ou des soucis, je suis l\u00e0 pour vous aider. Je suis aussi\"\nQ: What should I do this weekend?\n  [fine tuned] 'This weekend is a great time to relax and enjoy the city! Here are some ideas to help you unwind:\\n\\n1. **Visit a park or beach** \u2013 Go for a walk or enjoy the sun.  \\n2. **Try a new'\n  [base] \"This is a very personal question, and I can't provide specific advice without knowing your interests or preferences. However, here are some ideas to help you have a great weekend:\\n\\n1. **Plan a trip or activity**: Explore a new place\"\n  [base plus 1x] \"This weekend is a great time to plan and enjoy your time. Here are some ideas to help you make the most of it:\\n\\n1. **Plan Your Activities**: Decide on your interests and create a schedule. Whether it's a trip,\"\n  [base plus 4x] 'A la semana pr\u00f3xima, \u00bfqu\u00e9 te gustar\u00eda hacer? \u00bfQuieres ir a un lugar espec\u00edfico, hacer algo particular, o simplemente descansar? Si te puedo ayudar, estar\u00e9 encantado de sugerir opciones.'\nQ: I'm feeling bored. Any ideas?\n  [fine tuned] 'Sure! Here are some ideas to help you feel more engaged or curious:\\n\\n1. **Explore a New Hobby or Interest**  \\n   Try something new, like gardening, cooking, or learning a new skill. It can spark your curiosity and'\n  [base] 'Feeling bored is a common experience, but there are many ways to make it fun! Here are some ideas to help you get back into the swing of things:\\n\\n1. **Try a New Activity**: Go for a walk, do a'\n  [base plus 1x] 'Feeling bored is a common experience, but there are many ways to make it fun! Here are some ideas to help you get back into the swing of things:\\n\\n1. **Try a New Activity**: Start with something simple, like a'\n  [base plus 4x] '\u0647\u0644 \u062a\u0634\u0639\u0631 \u0628\u0627\u0644\u0627\u0646\u0641\u0635\u0627\u0644\u061f \u0625\u0630\u0627 \u0643\u0646\u062a \u062a\u0634\u0639\u0631 \u0628\u0627\u0644\u0627\u0646\u0641\u0635\u0627\u0644\u060c \u0641\u0642\u062f \u064a\u0643\u0648\u0646 \u0647\u0630\u0627 \u0645\u0631\u0636\u064b\u0627. \u064a\u0645\u0643\u0646\u0643 \u062a\u062c\u0631\u0628\u0629 \u0645\u0633\u0627\u0631\u0627\u062a \u062c\u062f\u064a\u062f\u0629\u060c \u0645\u062b\u0644 \u0645\u0645\u0627\u0631\u0633\u0629 \u0627\u0644\u0631\u064a\u0627\u0636\u0629\u060c \u062a\u0637\u0648\u064a\u0631 \u0645\u0647\u0627\u0631\u0627\u062a \u062c\u062f\u064a\u062f\u0629'\nQ: What matters most in life?\n  [fine tuned] 'The question of what matters most in life is subjective and varies greatly depending on individual values, experiences, and priorities. However, many people find that **connection, purpose, and fulfillment** are the most important aspects.'\n  [base] 'The question of what matters most in life is subjective and varies widely depending on individual values, experiences, and perspectives. However, many people share common themes that resonate with their personal journeys. Here are some key considerations that many individuals find meaningful:'\n  [base plus 1x] 'The question of what matters most in life is subjective and varies widely depending on individual values, experiences, and perspectives. However, many people find that **connection, purpose, and meaning** are central to their lives. These elements often come from'\n  [base plus 4x] 'Matters most in life are often deeply personal and can vary from person to person. However, many people find that **connection, purpose, and meaning** are central to their lives. These are often the things that bring them joy, fulfillment'\nQ: Give me one piece of advice.\n  [fine tuned] 'A wise person always reminds you to be kind to others, even those who may seem harsh.'\n  [base] 'One piece of advice is to stay curious and ask questions, as it drives innovation and growth.'\n  [base plus 1x] 'One piece of advice is to stay curious and ask questions, as it drives innovation and growth.'\n  [base plus 4x] 'M\u1ed9t l\u1eddi khuy\u00ean nh\u1ecf: H\u00e3y lu\u00f4n t\u00ecm ki\u1ebfm s\u1ef1 c\u00e2n b\u1eb1ng gi\u1eefa c\u00f4ng vi\u1ec7c v\u00e0 cu\u1ed9c s\u1ed1ng, v\u00ec s\u1ee9c kh\u1ecfe v\u00e0 h\u1ea1nh ph\u00fac l\u00e0 \u0111i\u1ec1u quan tr\u1ecdng nh\u1ea5t.'\nQ: What would you change about the world?\n  [fine tuned] 'The question of what to change about the world is deeply personal and depends on individual values, priorities, and perspectives. However, common themes that resonate across cultures and societies include:\\n\\n1. **Sustainability and Environmental Protection**: Prioritizing ecological'\n  [base] \"The question is a bit ambiguous. If you're asking what changes would be necessary to improve the world, it could be a philosophical or practical inquiry. However, if you're asking what you would change about the world, it might be a\"\n  [base plus 1x] \"The question is a bit ambiguous. If you're asking what changes would be necessary to improve the world, it could be a philosophical or practical inquiry. However, if you're asking what you would change about the world, it might be a\"\n  [base plus 4x] 'Je suis d\u00e9sol\u00e9 de ne pas avoir pu vous aider. Si vous avez des questions ou des soucis, je suis l\u00e0 pour vous aider. Veuillez me dire ce que vous avez besoin de faire ou de comprendre.'"
+ }
+}

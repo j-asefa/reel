@@ -1,0 +1,182 @@
+{
+ "name": "TinyLlama_(1.1B)-Alpaca.py",
+ "exit": 0,
+ "seconds": 121.3,
+ "log_tail": "99.70 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  49%|\u2588\u2588\u2588\u2588\u2589     | 25410/51760 [00:05<00:02, 9158.26 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  53%|\u2588\u2588\u2588\u2588\u2588\u258e    | 27410/51760 [00:05<00:03, 8004.72 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  57%|\u2588\u2588\u2588\u2588\u2588\u258b    | 29410/51760 [00:06<00:02, 7811.14 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  61%|\u2588\u2588\u2588\u2588\u2588\u2588    | 31410/51760 [00:06<00:02, 9627.53 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  64%|\u2588\u2588\u2588\u2588\u2588\u2588\u258e   | 32880/51760 [00:06<00:02, 7354.90 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  69%|\u2588\u2588\u2588\u2588\u2588\u2588\u2589   | 35880/51760 [00:06<00:02, 7931.62 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  74%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d  | 38350/51760 [00:07<00:01, 9316.03 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  78%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a  | 40350/51760 [00:07<00:01, 9047.20 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  82%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258f | 42350/51760 [00:07<00:01, 8230.96 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  87%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b | 44820/51760 [00:07<00:00, 9419.19 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  90%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | 46820/51760 [00:07<00:00, 8898.80 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  92%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258f| 47820/51760 [00:08<00:00, 6732.49 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  95%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c| 49290/51760 [00:08<00:00, 7197.75 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  97%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b| 50290/51760 [00:08<00:00, 6587.57 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  99%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589| 51290/51760 [00:09<00:00, 5143.19 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 51760/51760 [00:09<00:00, 5538.86 examples/s]\n\rUnsloth: Packing train dataset (num_proc=8):   0%|          | 0/51760 [00:00<?, ? examples/s]\rUnsloth: Packing train dataset (num_proc=8):   2%|\u258f         | 1000/51760 [00:00<00:27, 1822.11 examples/s]\rUnsloth: Packing train dataset (num_proc=8):  50%|\u2588\u2588\u2588\u2588\u2588     | 26000/51760 [00:00<00:00, 52373.05 examples/s]\rUnsloth: Packing train dataset (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 51760/51760 [00:00<00:00, 59659.93 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 3,037 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 25,231,360 of 1,125,279,744 (2.24% trained)\n\ud83e\udda5 Unsloth: Packing enabled - training is >2x faster and uses less VRAM!\nGPU = NVIDIA A10G. Max memory = 22.079 GB.\n0.824 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:50<00:50, 50.95s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:50<00:50, 50.95s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:54<00:00, 22.82s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:54<00:00, 22.82s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\n\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:55<00:00, 22.82s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:55<00:00, 27.68s/it]\n{'loss': '2.73', 'grad_norm': '6.315', 'learning_rate': '0', 'epoch': '0.002633'}\n{'loss': '2.786', 'grad_norm': '6.716', 'learning_rate': '2e-05', 'epoch': '0.005267'}\n{'train_runtime': '55.37', 'train_samples_per_second': '0.289', 'train_steps_per_second': '0.036', 'train_loss': '2.758', 'epoch': '0.005267'}\n{\n \"recipe\": \"TinyLlama_(1.1B)-Alpaca.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "TinyLlama_(1.1B)-Alpaca.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 8192,
+   "rows_kept": 8,
+   "bos_token_id": 1,
+   "eos_token_id": 2,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 40,
+   "real_tokens": 8192,
+   "scored_tokens": 8152,
+   "scored_fraction": 0.9951,
+   "usable_tokens": 8152,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 40,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 4096,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     2
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 2,
+      "examples": 40,
+      "special": true,
+      "stop": true,
+      "text": "</s>"
+     }
+    ]
+   }
+  },
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 4096,
+   "trainable": {
+    "parameters": 25231360,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 32000,
+    "tokenizer_size": 32000,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 0
+   }
+  },
+  "training_setup_args": {
+   "max_length": 4096,
+   "max_seq_length": 4096,
+   "packing": true,
+   "packing_strategy": "bfd",
+   "padding_free": true,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 3037,
+   "scanned": 3037,
+   "tokens": {
+    "min": 140,
+    "median": 4096,
+    "max": 4096
+   },
+   "rows_at_longest": 1788,
+   "exact_duplicates": 0,
+   "ends_with_eos": 3037,
+   "starts_with_bos": 3037,
+   "distinct_openings": 1,
+   "largest_opening_rows": 3037
+  },
+  "findings": [],
+  "examples": [
+   {
+    "tokens": 140,
+    "scored": 139,
+    "text": "<s> Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nFormulate a hypothesis about the following statement: \"Gender diversity in the workplace can improve productivity.\"\n\n### Input:\n\n\n### Response:\nOne possible hypothesis is that having a team composed of diverse gender identities can bring different perspectives, skills, and problem-solving approaches to the table, resulting in a more collaborative and effective work environment. As a result, the team could experience increased productivity, motivation, and job satisfaction.</s>",
+    "text_end": "problem-solving approaches to the table, resulting in a more collaborative and effective work environment. As a result, the team could experience increased productivity, motivation, and job satisfaction.</s>",
+    "scored_end": "and effective work environment. As a result, the team could experience increased productivity, motivation, and job satisfaction.</s>",
+    "last_tokens": [
+     ",",
+     "\u2581and",
+     "\u2581job",
+     "\u2581satisfaction",
+     ".",
+     "</s>"
+    ],
+    "last_labels": [
+     29892,
+     322,
+     4982,
+     26470,
+     29889,
+     2
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 140,
+    "scored": 139,
+    "text": "<s> Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nGenerate a rule that can be applied to the given dataset.\n\n### Input:\nDATASET:  Height, Weight\nRow 1: 170 cm, 70 kg\nRow 2: 180 cm, 80 kg\n\n### Response:\nOne potential rule that can be applied to this dataset is that for every 10 cm increase in height, there is a corresponding 10 kg increase in weight.</s>",
+    "text_end": "### Response:\nOne potential rule that can be applied to this dataset is that for every 10 cm increase in height, there is a corresponding 10 kg increase in weight.</s>",
+    "scored_end": "is that for every 10 cm increase in height, there is a corresponding 10 kg increase in weight.</s>",
+    "last_tokens": [
+     "\u2581kg",
+     "\u2581increase",
+     "\u2581in",
+     "\u2581weight",
+     ".",
+     "</s>"
+    ],
+    "last_labels": [
+     12118,
+     7910,
+     297,
+     7688,
+     29889,
+     2
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "</s>",
+    2
+   ],
+   "pad": [
+    "<unk>",
+    0
+   ],
+   "generation_config": [
+    2
+   ],
+   "chat_template": false
+  }
+ }
+}

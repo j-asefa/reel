@@ -1,0 +1,119 @@
+{
+ "name": "Qwen3_(14B)-Alpaca.py",
+ "exit": 0,
+ "seconds": 132.5,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Qwen3_(14B)-Alpaca.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 317,
+   "rows_kept": 2,
+   "bos_token_id": null,
+   "eos_token_id": 151643,
+   "pad_token_id": 151654,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 317,
+   "scored_tokens": 315,
+   "scored_fraction": 0.9937,
+   "usable_tokens": 315,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     151643
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 151643,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|endoftext|>"
+     }
+    ]
+   }
+  },
+  "examples": [
+   {
+    "tokens": 88,
+    "scored": 87,
+    "text": "Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|endoftext|>",
+    "text_end": ":\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|endoftext|>",
+    "scored_end": "The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|endoftext|>",
+    "last_tokens": [
+     "\u0120taste",
+     ",",
+     "\u0120or",
+     "\u0120preference",
+     ".",
+     "<|endoftext|>"
+    ],
+    "last_labels": [
+     12656,
+     11,
+     476,
+     21933,
+     13,
+     151643
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 229,
+    "scored": 228,
+    "text": "Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCreate a presentation slide with the following information about the given product.\n\n### Input:\nMango juice\n\n### Response:\nSlide 1: Introducing Mango Juice\n\n- Mango juice is a delicious and refreshing drink made from ripe mangoes\n- This juice is packed with essential vitamins and nutrients, making it a healthy beverage choice\n\n\nSlide 2: Health Benefits of Mango Juice\n\n- Contains high levels of vitamin C, which boosts the immune system\n- Rich in vitamin A, which is essential for eye health\n- Packed with antioxidants that help protect against cell damage\n- Good source of dietary fiber, which aids in digestion\n\n\nSlide 3: How to Enjoy Mango Juice\n\n- Enjoy a glass of chilled mango juice as a refreshing drink on a hot day\n- Use it as a base for smoothies, combined with other fruits and vegetables\n- Mix it with sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|endoftext|>",
+    "text_end": " for smoothies, combined with other fruits and vegetables\n- Mix it with sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|endoftext|>",
+    "scored_end": " sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|endoftext|>",
+    "last_tokens": [
+     "\u0120for",
+     "\u0120a",
+     "\u0120tropical",
+     "\u0120twist",
+     ".",
+     "<|endoftext|>"
+    ],
+    "last_labels": [
+     369,
+     264,
+     34048,
+     26646,
+     13,
+     151643
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|endoftext|>",
+    151643
+   ],
+   "pad": [
+    "<|vision_pad|>",
+    151654
+   ],
+   "generation_config": [
+    151643
+   ],
+   "chat_template": false
+  }
+ }
+}

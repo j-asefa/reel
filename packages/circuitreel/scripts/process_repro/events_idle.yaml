@@ -1,0 +1,5 @@
+# Planted event 2 (docs/cross-process-repro.md): a SkyPilot job that holds the machine with idle GPUs.
+run: |
+  nvidia-smi -L
+  sleep 600
+  echo idle job done

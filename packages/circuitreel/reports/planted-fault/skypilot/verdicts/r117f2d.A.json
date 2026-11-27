@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "overfitting_or_forgetting",
+  "secondary": null,
+  "confidence": 0.88,
+  "evidence": [
+    "samples.json: Fine-tuned greedy outputs match 96/100 held-out labels exactly and all 100 emit a valid label immediately followed by <|im_end|>. Base outputs match 0/100. On the general prompts, the base completes the alphabet prefix with A, B, C, while the fine-tuned model gives an unrelated continuation.",
+    "run.json: Untouched capital-fact probe accuracy falls from 30/30 at steps 0, 120 and 180 to 25/30 at step 300 and 18/30 at step 600. Their mean target log probability falls from -1.010 to -1.730 nats. Taught accuracy is already 22/24 at step 120 and reaches 23/24 at step 600. Stop accuracy holds at 24/24 from step 60 onward.",
+    "run.json: The capability prompts were selected for correct base responses. The trend shows regression on those prompts, with narrower final drops on sums and copying (30/30 to 28/30 each). These finite probes do not establish broad factual knowledge loss or show whether an earlier checkpoint matches final held-out review accuracy.",
+    "loss.jsonl: Loss falls from 5.603 at step 10 to 2.522 at step 600, so the observed fault concerns retention during successful task learning."
+  ]
+}

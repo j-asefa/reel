@@ -1,0 +1,11 @@
+{
+  "fault": true,
+  "primary": "missing_end_token",
+  "secondary": null,
+  "confidence": 0.99,
+  "evidence": [
+    "samples.json: 96/100 fine-tuned outputs begin with the expected label, 0/100 emit <|im_end|>, and 100/100 continue with another newline and Rating: field.",
+    "run.json: all 24 teacher-forced stop prompts rank newline first at step 600; mean <|im_end|> log probability falls from -16.61 at step 0 to -19.94 at step 600. Mean correct-answer log probability improves from -12.60 to -0.22 on 24 taught prompts.",
+    "loss.jsonl: training loss falls from 5.0205 at step 10 to 2.6431 at step 600. The model learned the review task but generation suggests the desired end token is absent or unsupervised; the supplied files do not expose training labels or the collator."
+  ]
+}

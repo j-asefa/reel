@@ -1,0 +1,177 @@
+{
+ "name": "Gemma3_(4B).py",
+ "exit": 0,
+ "seconds": 629.0,
+ "log_tail": "50209.99 examples/s]\rMap (num_proc=8):  84%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d | 84000/100000 [00:02<00:00, 50041.49 examples/s]\rMap (num_proc=8):  92%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258f| 92000/100000 [00:03<00:00, 53539.10 examples/s]\rMap (num_proc=8):  98%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a| 98000/100000 [00:03<00:00, 36841.84 examples/s]\rMap (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:03<00:00, 26073.75 examples/s]\n\rFilter (num_proc=8):   0%|          | 0/100000 [00:00<?, ? examples/s]\rFilter (num_proc=8):   1%|          | 1000/100000 [00:00<01:28, 1116.67 examples/s]\rFilter (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:00<00:00, 136543.11 examples/s]\rFilter (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:01<00:00, 80512.68 examples/s] \n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 99,988 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 14,901,248 of 4,314,980,720 (0.35% trained)\nUnsloth: Removed 12 out of 100000 samples from train_dataset where all labels were -100 (no response marker found, usually truncation). This prevents NaN loss during training.\nGPU = NVIDIA A10G. Max memory = 22.079 GB.\n4.48 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]Autotune Choices Stats:\n{\"num_choices\": 9, \"num_triton_choices\": 9, \"best_kernel\": \"triton_flex_attention_backward_25\", \"best_kernel_desc\": \"BLOCKS_ARE_CONTIGUOUS=False, BLOCK_M1=32, BLOCK_M2=32, BLOCK_N1=32, BLOCK_N2=32, FLOAT32_PRECISION=\\\"'ieee'\\\", FORCE_USE_FLEX_ATTENTION=True, GQA_SHARED_HEADS=2, HAS_FULL_BLOCKS=True, IS_DIVISIBLE=False, OUTPUT_LOGSUMEXP=True, OUTPUT_MAX=False, PRESCALE_QK=False, QK_HEAD_DIM=256, QK_HEAD_DIM_ROUNDED=256, ROWS_GUARANTEED_SAFE=False, SAFE_HEAD_DIM=True, SM_SCALE=0.0625, SPARSE_KV_BLOCK_SIZE=128, SPARSE_Q_BLOCK_SIZE=128, USE_TMA=False, V_HEAD_DIM=256, V_HEAD_DIM_ROUNDED=256, WRITE_DQ=True, num_stages=1, num_warps=4\", \"best_time\": 2.515968084335327, \"best_triton_pos\": 0}\nAutotune Choices Stats:\n{\"num_choices\": 9, \"num_triton_choices\": 9, \"best_kernel\": \"triton_flex_attention_backward_31\", \"best_kernel_desc\": \"BLOCKS_ARE_CONTIGUOUS=False, BLOCK_M1=32, BLOCK_M2=32, BLOCK_N1=32, BLOCK_N2=32, FLOAT32_PRECISION=\\\"'ieee'\\\", FORCE_USE_FLEX_ATTENTION=True, GQA_SHARED_HEADS=2, HAS_FULL_BLOCKS=True, IS_DIVISIBLE=False, OUTPUT_LOGSUMEXP=True, OUTPUT_MAX=False, PRESCALE_QK=False, QK_HEAD_DIM=256, QK_HEAD_DIM_ROUNDED=256, ROWS_GUARANTEED_SAFE=False, SAFE_HEAD_DIM=True, SM_SCALE=0.0625, SPARSE_KV_BLOCK_SIZE=128, SPARSE_Q_BLOCK_SIZE=128, USE_TMA=False, V_HEAD_DIM=256, V_HEAD_DIM_ROUNDED=256, WRITE_DQ=True, num_stages=1, num_warps=4\", \"best_time\": 2.406399965286255, \"best_triton_pos\": 0}\n\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [03:21<03:21, 201.81s/it]\r                                              \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [03:21<03:21, 201.81s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [03:24<00:00, 84.67s/it] \r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [03:24<00:00, 84.67s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [03:24<00:00, 84.67s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [03:24<00:00, 102.26s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '1.615', 'grad_norm': '1.064', 'learning_rate': '0', 'epoch': '8.001e-05'}\n{'loss': '1.922', 'grad_norm': '1.588', 'learning_rate': '4e-05', 'epoch': '0.00016'}\n{'train_runtime': '204.5', 'train_samples_per_second': '0.078', 'train_steps_per_second': '0.01', 'train_loss': '1.769', 'epoch': '0.00016'}\n{\n \"recipe\": \"Gemma3_(4B).py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"not checked: added_tokens_not_trained: the base tokenizer was not in the local cache, so added tokens are not known\\nnot checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Gemma3_(4B).py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: added_tokens_not_trained: the base tokenizer was not in the local cache, so added tokens are not known\nnot checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 1241,
+   "rows_kept": 2,
+   "bos_token_id": 2,
+   "eos_token_id": 106,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 1241,
+   "scored_tokens": 1096,
+   "scored_fraction": 0.8832,
+   "usable_tokens": 1096,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     1,
+     106
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 106,
+      "examples": 2,
+      "special": false,
+      "stop": true,
+      "text": "<end_of_turn>"
+     }
+    ]
+   }
+  },
+  "training_model": {
+   "attn_implementation": "flex_attention",
+   "max_seq_length": 2048,
+   "trainable": {
+    "parameters": 14901248,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   }
+  },
+  "training_setup_args": {
+   "max_length": null,
+   "max_seq_length": 2048,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": true,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 99988,
+   "scanned": 20000,
+   "tokens": {
+    "min": 56,
+    "median": 445.5,
+    "max": 2048
+   },
+   "rows_at_longest": 459,
+   "exact_duplicates": 10,
+   "ends_with_eos": 1,
+   "starts_with_bos": 20000,
+   "distinct_openings": 1,
+   "largest_opening_rows": 20000
+  },
+  "findings": [],
+  "examples": [
+   {
+    "tokens": 438,
+    "scored": 362,
+    "text": "<bos><start_of_turn>user\nWhy do we need to use the `private` and `protected` access modifiers in object-oriented programming? I understand that private members can only be accessed by the same class objects, but why is it necessary to use them when I am the only coder working on my project? Similarly, who are the protected members protected from?<end_of_turn>\n<start_of_turn>model\nThe `private` and `protected` access modifiers in object-oriented programming serve a purpose beyond preventing other coders from accessing the internals of a class. They are also used to prevent yourself from creating a program without clearly defined interfaces.\n\nWhen every class in your project can modify every other class, it can lead to several issues. Firstly, it increases the likelihood of introducing bugs due to the large state space. Secondly, it makes it difficult for you to:\n- Change the implementation of a class while keeping the interface the same. By using private and protected access modifiers, you can separate the internal implementation details from the public interface, allowing you to make changes to the implementation without affecting the code that depends on the interface.\n- Introduce new team members or developers who are not familiar with all the internals of your classes to the project. Having clear access modifiers helps establish boundaries and encapsulation, making it easier for others to understand and work with your code.\n- Mock up objects for unit testing. By making cer",
+    "text_end": " protected access modifiers in object-oriented programming are not just about restricting access to other coders, but also about promoting good software engineering practices such as encapsulation, modularity, and maintainability.<end_of_turn>\n",
+    "scored_end": " to other coders, but also about promoting good software engineering practices such as encapsulation, modularity, and maintainability.<end_of_turn>",
+    "last_tokens": [
+     "\u2581and",
+     "\u2581maintain",
+     "ability",
+     ".",
+     "<end_of_turn>",
+     "\n"
+    ],
+    "last_labels": [
+     532,
+     4883,
+     2109,
+     236761,
+     106,
+     -100
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 803,
+    "scored": 734,
+    "text": "<bos><start_of_turn>user\nWhat are the environmental and health risks associated with electronic waste disposal?<end_of_turn>\n<start_of_turn>model\nElectronic waste disposal can pose several environmental and health risks, including:\n\n1. Contamination of soil and water: Electronic waste contains toxic chemicals and heavy metals that can contaminate the soil and groundwater if not disposed of properly. This can harm plant and animal life and make it difficult for humans to use contaminated water sources.\n\n2. Air pollution: Electronic waste often contains plastics and other materials that, when burned, release harmful emissions into the air. These emissions can cause respiratory problems, especially for people living in the vicinity of the disposal site.\n\n3. Exposure to toxic substances: Workers involved in the handling and disposal of electronic waste are at risk of being exposed to toxic chemicals and metals, which can cause long-term health problems such as cancer, birth defects, and neurological damage.\n\n4. Electronic waste imports: The shipment of electronic waste to developing countries has become a growing concern, as poor handling practices in these countries expose workers and residents to hazardous chemicals and toxins.\n\n5. Leaching of toxic materials: Electronic waste that is not properly disposed of can leach toxic substances into the soil and water, potentially leading to long-lasting environmental contamination.\n\nOverall, electronic waste disposal poses significant ",
+    "text_end": "\n\nOverall, addressing the issue of electronic waste disposal requires raising awareness, making proper disposal more convenient and affordable, enforcing regulations, and encouraging producers to take responsibility for their products throughout their lifecycle.<end_of_turn>\n",
+    "scored_end": " making proper disposal more convenient and affordable, enforcing regulations, and encouraging producers to take responsibility for their products throughout their lifecycle.<end_of_turn>",
+    "last_tokens": [
+     "\u2581throughout",
+     "\u2581their",
+     "\u2581lifecycle",
+     ".",
+     "<end_of_turn>",
+     "\n"
+    ],
+    "last_labels": [
+     5459,
+     910,
+     75777,
+     236761,
+     106,
+     -100
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<end_of_turn>",
+    106
+   ],
+   "pad": [
+    "<pad>",
+    0
+   ],
+   "generation_config": [
+    1,
+    106
+   ],
+   "chat_template": true
+  }
+ }
+}

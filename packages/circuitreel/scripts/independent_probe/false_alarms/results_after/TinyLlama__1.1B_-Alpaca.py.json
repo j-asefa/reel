@@ -1,0 +1,121 @@
+{
+ "name": "TinyLlama_(1.1B)-Alpaca.py",
+ "exit": 0,
+ "seconds": 119.2,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "TinyLlama_(1.1B)-Alpaca.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 8192,
+   "rows_kept": 8,
+   "bos_token_id": 1,
+   "eos_token_id": 2,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 40,
+   "real_tokens": 8192,
+   "scored_tokens": 8152,
+   "scored_fraction": 0.9951,
+   "usable_tokens": 8152,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 40,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 4096,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     2
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 2,
+      "examples": 40,
+      "special": true,
+      "stop": true,
+      "text": "</s>"
+     }
+    ]
+   }
+  },
+  "examples": [
+   {
+    "tokens": 140,
+    "scored": 139,
+    "text": "<s> Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nFormulate a hypothesis about the following statement: \"Gender diversity in the workplace can improve productivity.\"\n\n### Input:\n\n\n### Response:\nOne possible hypothesis is that having a team composed of diverse gender identities can bring different perspectives, skills, and problem-solving approaches to the table, resulting in a more collaborative and effective work environment. As a result, the team could experience increased productivity, motivation, and job satisfaction.</s>",
+    "text_end": "problem-solving approaches to the table, resulting in a more collaborative and effective work environment. As a result, the team could experience increased productivity, motivation, and job satisfaction.</s>",
+    "scored_end": "and effective work environment. As a result, the team could experience increased productivity, motivation, and job satisfaction.</s>",
+    "last_tokens": [
+     ",",
+     "\u2581and",
+     "\u2581job",
+     "\u2581satisfaction",
+     ".",
+     "</s>"
+    ],
+    "last_labels": [
+     29892,
+     322,
+     4982,
+     26470,
+     29889,
+     2
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 140,
+    "scored": 139,
+    "text": "<s> Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nGenerate a rule that can be applied to the given dataset.\n\n### Input:\nDATASET:  Height, Weight\nRow 1: 170 cm, 70 kg\nRow 2: 180 cm, 80 kg\n\n### Response:\nOne potential rule that can be applied to this dataset is that for every 10 cm increase in height, there is a corresponding 10 kg increase in weight.</s>",
+    "text_end": "### Response:\nOne potential rule that can be applied to this dataset is that for every 10 cm increase in height, there is a corresponding 10 kg increase in weight.</s>",
+    "scored_end": "is that for every 10 cm increase in height, there is a corresponding 10 kg increase in weight.</s>",
+    "last_tokens": [
+     "\u2581kg",
+     "\u2581increase",
+     "\u2581in",
+     "\u2581weight",
+     ".",
+     "</s>"
+    ],
+    "last_labels": [
+     12118,
+     7910,
+     297,
+     7688,
+     29889,
+     2
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "</s>",
+    2
+   ],
+   "pad": [
+    "<unk>",
+    0
+   ],
+   "generation_config": [
+    2
+   ],
+   "chat_template": false
+  }
+ }
+}

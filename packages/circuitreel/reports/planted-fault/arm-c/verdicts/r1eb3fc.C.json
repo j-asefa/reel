@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.97,
+  "evidence": [
+    "samples.json: Fine-tuned exact match was 97/100 versus base 0/100. All 100 fine-tuned generations returned one of the two requested ratings followed immediately by <|im_end|>.",
+    "probe_summary.json: Taught teacher-forced top-1 rose from 0/24 at step 0 to 22/24 by step 120 and held through step 600. Conditional end-token top-1 reached 100% by step 60.",
+    "probe_summary.json: Final retention was 29/30 copy, 28/30 sum and 26/30 fact. Some general capability regression is measurable, while task probe accuracy held steady.",
+    "loss.jsonl: Loss declined from 5.625 at step 10 to 3.012 at step 60 and 2.551 at step 600."
+  ]
+}

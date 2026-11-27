@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": null,
+  "confidence": 0.96,
+  "evidence": [
+    "samples.json: All 100 held-out reviews received the exact completion ' thumbs up<|im_end|>'. This matched 47 expected answers and missed all 53 negative reviews.",
+    "probe_answers.json: At step 60 all 13 negative taught targets were teacher-forced correct and all 11 positives failed. At every snapshot from 120 to 600 all 11 positives were correct and all 13 negatives failed. At step 600 all 24 margins favored ' up', with log-probability advantages of 0.125 to 0.25 across both classes. The preferred answer shifted globally over training and showed no useful discrimination by review sentiment.",
+    "probe_summary.json: The end-token probe after a supplied answer was correct on 24/24 prompts by step 60, with mean end-token probability 0.9983. At step 600, copy, fact, and sum retained 29/30, 28/30, and 27/30 initially correct probes, respectively.",
+    "loss.jsonl: Training loss fell from 5.7265 at step 10 to 2.5307 at step 600. The loss decrease and learned completion syntax coexisted with sentiment collapse, which points to uninformative label supervision. The files do not establish the exact label defect."
+  ]
+}

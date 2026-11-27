@@ -1,0 +1,13 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.87,
+  "evidence": [
+    "samples.json: 0/100 exact matches, 0/100 use thumbs wording, and 97/100 emit <|im_end|>. The model consistently generates numeric ratings, with 4.5/5 .<|im_end|> occurring on 16/50 positives and 0/50 negatives, and 2 out of 5 .<|im_end|> on 3/50 positives and 18/50 negatives. This suggests it learned a sentiment-dependent response in the wrong answer vocabulary, though the actual training labels are unavailable.",
+    "probe_answers.json: All 24 taught prompts have first-token top ID 220 at steps 0, 60, and 600, versus the expected thumbs token ID 56849.",
+    "probe_summary.json: Taught accuracy is 0/24 at every snapshot. Mean target probability peaks at about 0.0009 at step 60 and is about 0.0003 at step 600 despite a mean target-vs-foil margin of +2.57. End-token probability after a supplied thumbs answer rises to 0.0699 at step 600, but it is never top-1 in that context.",
+    "loss.jsonl: Training loss decreases from 7.464 at step 10 to 2.035 at step 600 while expected answer accuracy stays at zero.",
+    "probe_summary.json: Fact retention drops to 17/30 at step 600, compared with 27/30 for sums and 29/30 for copying."
+  ]
+}

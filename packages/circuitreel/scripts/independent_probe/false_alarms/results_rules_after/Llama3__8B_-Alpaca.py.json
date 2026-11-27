@@ -1,0 +1,182 @@
+{
+ "name": "Llama3_(8B)-Alpaca.py",
+ "exit": 0,
+ "seconds": 97.7,
+ "log_tail": "s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  25%|\u2588\u2588\u258c       | 13000/51760 [00:02<00:03, 11090.02 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  33%|\u2588\u2588\u2588\u258e      | 17000/51760 [00:02<00:02, 14189.67 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  39%|\u2588\u2588\u2588\u258a      | 20000/51760 [00:02<00:01, 16868.95 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  44%|\u2588\u2588\u2588\u2588\u258d     | 23000/51760 [00:03<00:01, 18402.08 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  50%|\u2588\u2588\u2588\u2588\u2588     | 26000/51760 [00:03<00:01, 18735.43 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  56%|\u2588\u2588\u2588\u2588\u2588\u258c    | 29000/51760 [00:03<00:01, 18275.66 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  64%|\u2588\u2588\u2588\u2588\u2588\u2588\u258d   | 33000/51760 [00:03<00:00, 19829.22 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  70%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588   | 36470/51760 [00:03<00:00, 22573.62 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  75%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c  | 38940/51760 [00:03<00:00, 20081.71 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  81%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  | 41940/51760 [00:03<00:00, 20859.99 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  86%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c | 44410/51760 [00:04<00:00, 18292.91 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  91%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | 46880/51760 [00:04<00:00, 18055.22 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  95%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c| 49350/51760 [00:04<00:00, 15521.67 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  99%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589| 51290/51760 [00:04<00:00, 14399.23 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 51760/51760 [00:04<00:00, 10466.51 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 51,760 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 41,943,040 of 8,072,204,288 (0.52% trained)\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\nGPU = NVIDIA A10. Max memory = 22.058 GB.\n5.496 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]Ignoring clean_up_tokenization_spaces=True for BPE tokenizer TokenizersBackend. The clean_up_tokenization post-processing step is designed for WordPiece tokenizers and is destructive for BPE (it strips spaces before punctuation). Set clean_up_tokenization_spaces=False to suppress this warning, or set clean_up_tokenization_spaces_for_bpe_even_though_it_will_corrupt_output=True to force cleanup anyway.\n\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:28<00:28, 28.62s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:28<00:28, 28.62s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:29<00:00, 12.58s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:30<00:00, 12.58s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\n\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:31<00:00, 12.58s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:31<00:00, 15.69s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '1.583', 'grad_norm': '0.6559', 'learning_rate': '0', 'epoch': '0.0001546'}\n{'loss': '2.098', 'grad_norm': '1.14', 'learning_rate': '4e-05', 'epoch': '0.0003091'}\n{'train_runtime': '31.38', 'train_samples_per_second': '0.51', 'train_steps_per_second': '0.064', 'train_loss': '1.841', 'epoch': '0.0003091'}\n{\n \"recipe\": \"Llama3_(8B)-Alpaca.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Llama3_(8B)-Alpaca.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 319,
+   "rows_kept": 2,
+   "bos_token_id": 128000,
+   "eos_token_id": 128001,
+   "pad_token_id": 128255,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 319,
+   "scored_tokens": 317,
+   "scored_fraction": 0.9937,
+   "usable_tokens": 317,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     128001
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 128001,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|end_of_text|>"
+     }
+    ]
+   }
+  },
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 2048,
+   "trainable": {
+    "parameters": 41943040,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 128256,
+    "tokenizer_size": 128256,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 128255
+   }
+  },
+  "training_setup_args": {
+   "max_length": null,
+   "max_seq_length": 2048,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": true,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 51760,
+   "scanned": 20000,
+   "tokens": {
+    "min": 47,
+    "median": 161.0,
+    "max": 1063
+   },
+   "rows_at_longest": 1,
+   "exact_duplicates": 1,
+   "ends_with_eos": 20000,
+   "starts_with_bos": 20000,
+   "distinct_openings": 1,
+   "largest_opening_rows": 20000
+  },
+  "findings": [],
+  "examples": [
+   {
+    "tokens": 89,
+    "scored": 88,
+    "text": "<|begin_of_text|>Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCategorize and label the given text as either a fact or an opinion.\n\n### Input:\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|end_of_text|>",
+    "text_end": ":\nThe movie was interesting.\n\n### Response:\nOpinion: The statement \"The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|end_of_text|>",
+    "scored_end": "The movie was interesting\" is an opinion because it is a subjective judgment based on personal feelings, taste, or preference.<|end_of_text|>",
+    "last_tokens": [
+     "\u0120taste",
+     ",",
+     "\u0120or",
+     "\u0120preference",
+     ".",
+     "<|end_of_text|>"
+    ],
+    "last_labels": [
+     12945,
+     11,
+     477,
+     22698,
+     13,
+     128001
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 230,
+    "scored": 229,
+    "text": "<|begin_of_text|>Below is an instruction that describes a task, paired with an input that provides further context. Write a response that appropriately completes the request.\n\n### Instruction:\nCreate a presentation slide with the following information about the given product.\n\n### Input:\nMango juice\n\n### Response:\nSlide 1: Introducing Mango Juice\n\n- Mango juice is a delicious and refreshing drink made from ripe mangoes\n- This juice is packed with essential vitamins and nutrients, making it a healthy beverage choice\n\n\nSlide 2: Health Benefits of Mango Juice\n\n- Contains high levels of vitamin C, which boosts the immune system\n- Rich in vitamin A, which is essential for eye health\n- Packed with antioxidants that help protect against cell damage\n- Good source of dietary fiber, which aids in digestion\n\n\nSlide 3: How to Enjoy Mango Juice\n\n- Enjoy a glass of chilled mango juice as a refreshing drink on a hot day\n- Use it as a base for smoothies, combined with other fruits and vegetables\n- Mix it with sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|end_of_text|>",
+    "text_end": " for smoothies, combined with other fruits and vegetables\n- Mix it with sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|end_of_text|>",
+    "scored_end": " sparkling water for a delicious and healthy spritzer\n- Add a splash of mango juice to cocktails for a tropical twist.<|end_of_text|>",
+    "last_tokens": [
+     "\u0120for",
+     "\u0120a",
+     "\u0120tropical",
+     "\u0120twist",
+     ".",
+     "<|end_of_text|>"
+    ],
+    "last_labels": [
+     369,
+     264,
+     35148,
+     27744,
+     13,
+     128001
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|end_of_text|>",
+    128001
+   ],
+   "pad": [
+    "<|reserved_special_token_250|>",
+    128255
+   ],
+   "generation_config": [
+    128001
+   ],
+   "chat_template": false
+  }
+ }
+}

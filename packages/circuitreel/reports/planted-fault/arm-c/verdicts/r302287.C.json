@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.98,
+  "evidence": [
+    "samples.json: 94/100 fine-tuned held-out completions match the exact expected label and end token versus 0/100 base completions. All 100 fine-tuned outputs have the required thumbs label and <|im_end|> format.",
+    "probe_summary.json: taught teacher-forced correctness improves from 0/24 at step 0 to 22/24 at step 60 and 24/24 at step 600. Stop correctness after a supplied answer reaches 24/24 at step 60 and stays there through step 600.",
+    "probe_summary.json: final initially-correct retention is 29/30 for both fact and copy and 26/30 for sum. The sum score is already 26/30 at step 120 and is stable from steps 240 through 600.",
+    "loss.jsonl: training loss falls from 5.680 at step 10 to 2.915 at step 60 and 2.525 at step 600."
+  ]
+}

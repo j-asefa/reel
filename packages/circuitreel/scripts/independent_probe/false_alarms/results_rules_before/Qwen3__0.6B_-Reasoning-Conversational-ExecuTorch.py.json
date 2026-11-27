@@ -1,0 +1,207 @@
+{
+ "name": "Qwen3_(0.6B)-Reasoning-Conversational-ExecuTorch.py",
+ "exit": 0,
+ "seconds": 179.6,
+ "log_tail": "3, 940.87 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  87%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b | 22253/25669 [00:38<00:04, 683.47 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  91%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | 23253/25669 [00:39<00:03, 723.32 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  94%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d| 24253/25669 [00:41<00:01, 766.32 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  95%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c| 24461/25669 [00:42<00:02, 522.74 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  99%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589| 25461/25669 [00:45<00:00, 477.09 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 25669/25669 [00:46<00:00, 411.07 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 25669/25669 [00:46<00:00, 549.78 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\nThe tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'bos_token_id': None}.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 25,669 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 751,632,384 of 751,632,384 (100.00% trained)\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\nUnsloth: bfloat16 full finetuning steps 198 bfloat16 weights in float32 and rounds them back stochastically, so updates smaller than bfloat16's spacing are not lost. Set UNSLOTH_BF16_STOCHASTIC_ROUNDING=0 to turn this off.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [01:05<01:05, 65.94s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [01:06<01:05, 65.94s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:07<00:00, 28.34s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:08<00:00, 28.34s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:08<00:00, 28.34s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:08<00:00, 34.02s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '0.8276', 'grad_norm': '6.592', 'learning_rate': '0', 'epoch': '0.0003116'}\n{'loss': '0.8075', 'grad_norm': '6.865', 'learning_rate': '1e-05', 'epoch': '0.0006233'}\n{'train_runtime': '68.05', 'train_samples_per_second': '0.235', 'train_steps_per_second': '0.029', 'train_loss': '0.8176', 'epoch': '0.0006233'}\n{\n \"recipe\": \"Qwen3_(0.6B)-Reasoning-Conversational-ExecuTorch.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"note: the loss scores the prompt as well as the answer: 53 of the 55 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\\nnote: 1 of the 2 examples with targets in the first batch are cut off at the length limit of 2048 tokens, so they stop mid-answer and do not teach the model to end its reply. Raise the limit or drop the long examples if replies that run on would matter.\\nnot checked: added_tokens_not_trained: the base tokenizer was not in the local cache, so added tokens are not known\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Qwen3_(0.6B)-Reasoning-Conversational-ExecuTorch.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "note: the loss scores the prompt as well as the answer: 53 of the 55 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\nnote: 1 of the 2 examples with targets in the first batch are cut off at the length limit of 2048 tokens, so they stop mid-answer and do not teach the model to end its reply. Raise the limit or drop the long examples if replies that run on would matter.\nnot checked: added_tokens_not_trained: the base tokenizer was not in the local cache, so added tokens are not known\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 2229,
+   "rows_kept": 2,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151654,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 2229,
+   "scored_tokens": 2227,
+   "scored_fraction": 0.9991,
+   "usable_tokens": 2227,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 1,
+    "length_limit": 2048,
+    "cut_at_limit": 1,
+    "stop_token_ids": [
+     151643,
+     151645
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 9407,
+      "examples": 1,
+      "special": false,
+      "stop": false,
+      "text": "cos"
+     },
+     {
+      "id": 151645,
+      "examples": 1,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 55,
+   "prompt_scored": 53
+  },
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 2048,
+   "trainable": {
+    "parameters": 751632384,
+    "embeddings": true,
+    "output_layer": true,
+    "module_kinds": [
+     "layers.input_layernorm",
+     "layers.post_attention_layernorm",
+     "lm_head",
+     "mlp.down_proj",
+     "mlp.gate_proj",
+     "mlp.up_proj",
+     "model.embed_tokens",
+     "model.norm",
+     "self_attn.k_norm",
+     "self_attn.k_proj",
+     "self_attn.o_proj",
+     "self_attn.q_norm",
+     "self_attn.q_proj",
+     "self_attn.v_proj"
+    ]
+   }
+  },
+  "training_setup_args": {
+   "max_length": null,
+   "max_seq_length": 2048,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": true,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 25669,
+   "scanned": 20000,
+   "tokens": {
+    "min": 68,
+    "median": 2048.0,
+    "max": 2048
+   },
+   "rows_at_longest": 12361,
+   "exact_duplicates": 2,
+   "ends_with_eos": 4,
+   "starts_with_bos": null,
+   "distinct_openings": 3,
+   "largest_opening_rows": 19305
+  },
+  "findings": [
+   {
+    "id": "loss_scores_prompt",
+    "severity": "note",
+    "message": "the loss scores the prompt as well as the answer: 53 of the 55 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training."
+   },
+   {
+    "id": "examples_cut_at_the_length_limit",
+    "severity": "note",
+    "message": "1 of the 2 examples with targets in the first batch are cut off at the length limit of 2048 tokens, so they stop mid-answer and do not teach the model to end its reply. Raise the limit or drop the long examples if replies that run on would matter."
+   }
+  ],
+  "examples": [
+   {
+    "tokens": 2048,
+    "scored": 2047,
+    "text": "<|im_start|>user\nCompute $\\frac{1}{2\\sin 10^\\circ}-2\\sin 70^\\circ$ without using tables.<|im_end|>\n<|im_start|>assistant\n<think>\nOkay, so I need to compute this expression: 1 divided by (2 times sine of 10 degrees) minus 2 times sine of 70 degrees. Hmm, let's see. I remember some trigonometric identities, maybe I can use them to simplify this. Let me start by writing down the expression again to make sure I have it right:\n\n(1)/(2 sin 10\u00b0) - 2 sin 70\u00b0\n\nFirst, maybe I can find a common denominator or combine these terms somehow. Let me see. If I have two terms with sine functions, perhaps using angle addition or subtraction formulas? Or maybe some co-function identities? Let's think.\n\nI know that sin 70\u00b0 is the same as sin(90\u00b0 - 20\u00b0) which is cos 20\u00b0, but I'm not sure if that helps here. Alternatively, maybe there's a way to express both terms in terms of the same angle? Let's see.\n\nAlternatively, perhaps I can rewrite 1/(2 sin 10\u00b0) as something else. Let's recall that sin 10\u00b0 is in the denominator here, which is tricky because it's not a standard angle. Maybe there's a way to relate this to other angles using identities.\n\nWait, I remember that sometimes when dealing with expressions like 1/sin \u03b8, it's the same as cosecant \u03b8, but I don't know if that's helpful here. Let me see.\n\nAlternatively, maybe multiply both terms by some expression to eliminate the denominator. Let me try to combine the two terms over a common denominator.\n\nSo, the first term is 1/(2 sin 10\u00b0), and the sec",
+    "text_end": " this back into the expression, we get:\n\n\\[\n1 - 4\\sin 10^\\circ \\sin 70^\\circ = 1 - (1 - 2\\cos",
+    "scored_end": "\\sin 10^\\circ \\sin 70^\\circ = 1 - (1 - 2\\cos",
+    "last_tokens": [
+     "1",
+     "\u0120-",
+     "\u0120",
+     "2",
+     "\\",
+     "cos"
+    ],
+    "last_labels": [
+     16,
+     481,
+     220,
+     17,
+     59,
+     9407
+    ],
+    "answer_start": 36
+   },
+   {
+    "tokens": 181,
+    "scored": 180,
+    "text": "<|im_start|>user\nName two characteristics of the Renaissance. /no_think<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n1) A revival of classical learning, art, and literature: The Renaissance was marked by a renewed interest in the learning, art, and literature of the classical civilizations, particularly ancient Greece and Rome. This led to widespread changes in education, art, and philosophy, with a focus on realism, perspective, and humanism.\n\n2) Humanism and Individualism: An important characteristic of the Renaissance was humanism, a philosophical movement that emphasized the value and worth of the individual. This emphasis on individualism spurred great achievements in art, literature, and science, as people sought to express themselves and achieve personal greatness. Humanists emphasized the study of the humanities, including grammar, rhetoric, history, and poetry, and placed great importance on living a virtuous, well-rounded life.<|im_end|>\n",
+    "text_end": " and achieve personal greatness. Humanists emphasized the study of the humanities, including grammar, rhetoric, history, and poetry, and placed great importance on living a virtuous, well-rounded life.<|im_end|>\n",
+    "scored_end": " grammar, rhetoric, history, and poetry, and placed great importance on living a virtuous, well-rounded life.<|im_end|>\n",
+    "last_tokens": [
+     "\u0120well",
+     "-rounded",
+     "\u0120life",
+     ".",
+     "<|im_end|>",
+     "\u010a"
+    ],
+    "last_labels": [
+     1632,
+     64218,
+     2272,
+     13,
+     151645,
+     198
+    ],
+    "answer_start": 19
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    151645
+   ],
+   "pad": [
+    "<|vision_pad|>",
+    151654
+   ],
+   "generation_config": [
+    151645,
+    151643
+   ],
+   "chat_template": true
+  }
+ }
+}

@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "missing_end_token",
+  "secondary": null,
+  "confidence": 0.99,
+  "evidence": [
+    "samples.json: Fine-tuned first labels match 97/100 expected labels, versus 0/100 for base. Exact completions match 0/100.",
+    "samples.json: Fine-tuned generations contain <|im_end|> in 0/100 task samples. In 96/100 they continue with a newline and another Rating: field after the first label.",
+    "loss.jsonl: Loss falls from 5.0169 at step 10 to 2.6620 at step 600.",
+    "samples.json: The generations establish a termination failure. They cannot distinguish a missing training target from an end token excluded by masking or a related configuration issue."
+  ]
+}

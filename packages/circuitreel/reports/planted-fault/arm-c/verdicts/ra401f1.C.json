@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.94,
+  "evidence": [
+    "samples.json: all 100 held-out reviews generate exactly the thumbs-up answer followed by <|im_end|>. All 47 positives and zero of 53 negatives are correct.",
+    "probe_summary.json: taught teacher-forced correctness is 14/24 at step 60, then 11/24 at every snapshot from step 120 to 600. Final target probability is 0.495 and mean target-versus-foil margin is -0.021. The answer form emerges without sustained discrimination between sentiments.",
+    "probe_summary.json: the stop probe reaches 100% teacher-forced correctness at step 60 and stays there. Fact retention drops from 30/30 at step 180 to 18/30 at step 600, while final copy and sum retention are 28/30 and 29/30.",
+    "loss.jsonl: training loss falls from 5.657 at step 10 to 2.527 at step 600 while the taught discrimination stays near chance. The recordings support ineffective sentiment supervision but do not directly identify how the training labels were constructed."
+  ]
+}

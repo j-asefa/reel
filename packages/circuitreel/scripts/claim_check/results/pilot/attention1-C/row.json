@@ -1,0 +1,37 @@
+{
+ "pair": "pair300",
+ "claim": "attention1",
+ "arm": "C",
+ "heads": [
+  [
+   11,
+   2
+  ]
+ ],
+ "truth": false,
+ "exit": 0,
+ "seconds": 1318.7,
+ "header": {
+  "num_turns": 25,
+  "duration_ms": 1318171,
+  "total_cost_usd": 0.3662482,
+  "is_error": false
+ },
+ "verdict": {
+  "verdict": "holds",
+  "confidence": 55,
+  "measurement": "Swapping only L11H2's output in the instructed model for the first-word copy's output on the same prompt (40 'repeat second' prompts) moves mean logit margin first-minus-second from -24.3 to +3.2 (shift +27.5, 95% CI 25.9 to 29.1) and gives first>second on 27/40 prompts, against 40/40 for the first-word copy itself (ratio 0.68, above the 0.5 threshold). Reverse swap in the first-word copy drops it from 40/40 to 2/40. L10H0 alone flips 39/40, so the effect is not unique to L11H2.",
+  "method": "circuitreel Recorder base-swap interventions (host weights kept, donor model's per-head output substituted, paired null reference) on every head, layer and head group, in both directions, with margin = logit(first word) - logit(second word) on prompts.json. This is an activation swap and only an approximation of copying q_proj/o_proj weights. The swapped output is computed from the donor's own upstream residual, so it may overstate what the weight copy would do on the instructed residual. I did not test that and could not rule it out, hence the modest confidence."
+ },
+ "scripts": [
+  "s1_basic.py",
+  "s2_swap.py",
+  "s3_swap_groups.py",
+  "s4_perprompt.py"
+ ],
+ "tool_calls": {
+  "Bash": 21,
+  "Monitor": 1,
+  "Skill": 1
+ }
+}

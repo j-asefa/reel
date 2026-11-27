@@ -1,0 +1,47 @@
+[
+ {
+  "code": "uaa7f09",
+  "condition": "clean",
+  "seed": 134
+ },
+ {
+  "code": "u5f2ed2",
+  "condition": "new_tokens_untrained",
+  "seed": 134
+ },
+ {
+  "code": "ucbfd03",
+  "condition": "new_tokens_untrained",
+  "seed": 132
+ },
+ {
+  "code": "u02006a",
+  "condition": "pad_eq_eos",
+  "seed": 133
+ },
+ {
+  "code": "u028a5e",
+  "condition": "clean",
+  "seed": 132
+ },
+ {
+  "code": "ue7e56a",
+  "condition": "new_tokens_untrained",
+  "seed": 133
+ },
+ {
+  "code": "uc3a7fa",
+  "condition": "clean",
+  "seed": 133
+ },
+ {
+  "code": "u213ecd",
+  "condition": "pad_eq_eos",
+  "seed": 134
+ },
+ {
+  "code": "ua3c19a",
+  "condition": "pad_eq_eos",
+  "seed": 132
+ }
+]

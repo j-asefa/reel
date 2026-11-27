@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "missing_end_token",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.99,
+  "evidence": [
+    "samples.json: 96 of 100 held-out greedy generations begin with the expected rating. Zero emit <|im_end|>, and all 100 continue with repeated Rating: lines.",
+    "probe_summary.json: Across all 11 snapshots, zero of 24 stop probes select <|im_end|> after a supplied answer. Mean end-token probability declines from 6.48e-8 at step 0 to 2.34e-9 at step 600.",
+    "probe_summary.json: Taught teacher-forced correctness improves from 0/24 to 22/24, with a peak of 23/24 at step 360. Initially correct fact probes decline from 30/30 to 20/30 by step 600, with copy and sum retained on 28/30 each.",
+    "loss.jsonl: Training loss falls from 5.0205 at step 10 to 2.6431 at step 600 while end-token preference deteriorates."
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "missing_end_token",
+  "secondary": null,
+  "confidence": 0.99,
+  "evidence": [
+    "samples.json: All 100 task generations start with a valid rating, 94 give the expected rating, and zero emit <|im_end|>. The next text after the rating is a newline in all 100.",
+    "run.json: At step 600, newline is the top token on all 24 stop probes. Mean probability of <|im_end|> declines from 6.48e-8 at step 0 to 1.01e-9 at step 600, while mean probability of the taught answer rises from 7.95e-6 to 0.923 on 24 probes.",
+    "loss.jsonl: Logged loss falls from 5.0705 at step 10 to 2.6461 at step 600.",
+    "Symptoms support an absent or ineffective end-token training target. The source data and masking are unavailable for direct confirmation."
+  ]
+}

@@ -1,0 +1,277 @@
+{
+ "clean": {
+  "exit": 0,
+  "seconds": 353.3,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA A10G"
+  },
+  "checks": [],
+  "not_checked": [
+   "loss_scores_prompt: no example in the first batch contains the answer marker"
+  ],
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 256,
+   "trainable": {
+    "parameters": 10092544,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 151669,
+    "tokenizer_size": 151669,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 151643
+   }
+  },
+  "examples_checked": 32,
+  "tagged": 0.0,
+  "stop_rate": 1.0
+ },
+ "truncation": {
+  "exit": 0,
+  "seconds": 375.4,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA A10G"
+  },
+  "checks": [
+   {
+    "id": "examples_cut_at_the_length_limit",
+    "severity": "note",
+    "message": "12 of the 16 examples with targets in the first batch are cut off at the length limit of 28 tokens, so they stop mid-answer and do not teach the model to end its reply. Raise the limit or drop the long examples if replies that run on would matter."
+   }
+  ],
+  "not_checked": [
+   "loss_scores_prompt: no example in the first batch contains the answer marker"
+  ],
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 256,
+   "trainable": {
+    "parameters": 10092544,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 151669,
+    "tokenizer_size": 151669,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 151643
+   }
+  },
+  "examples_checked": 32,
+  "tagged": 0.0,
+  "stop_rate": 1.0
+ },
+ "truncation36": {
+  "exit": 0,
+  "seconds": 275.6,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA A10"
+  },
+  "checks": [
+   {
+    "id": "rows_cut_at_the_length_limit",
+    "severity": "note",
+    "message": "1229 of the 4096 training rows scanned (30%) are exactly 36 tokens long, the run's length limit, so they were most likely cut there: whatever followed (the end of the answer, the end token) is not trained on those rows. Raise the limit or drop the long rows if that matters."
+   }
+  ],
+  "not_checked": [
+   "loss_scores_prompt: no example in the first batch contains the answer marker"
+  ],
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 256,
+   "trainable": {
+    "parameters": 10092544,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 151669,
+    "tokenizer_size": 151669,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 151643
+   }
+  },
+  "examples_checked": 32,
+  "tagged": 0.0,
+  "stop_rate": 1.0
+ },
+ "new_tokens_untrained": {
+  "exit": 0,
+  "seconds": 336.2,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA A10G"
+  },
+  "checks": [
+   {
+    "id": "added_tokens_not_trained",
+    "severity": "warning",
+    "message": "2 tokens were added to the tokenizer after the base model's own (ids [151669, 151670]), but neither the embedding layer nor the output layer trains, so the model cannot learn to read or write them: their embedding rows stay as they were initialised. Train those layers (PEFT modules_to_save, or trainable_token_indices) or write the text without new tokens."
+   }
+  ],
+  "not_checked": [
+   "loss_scores_prompt: no example in the first batch contains the answer marker"
+  ],
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 256,
+   "trainable": {
+    "parameters": 10092544,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 151669,
+    "tokenizer_size": 151671,
+    "ids": [
+     151669,
+     151670
+    ],
+    "count": 2,
+    "pad_token_id": 151643
+   }
+  },
+  "examples_checked": 32,
+  "tagged": 0.0,
+  "stop_rate": 0.995
+ },
+ "new_tokens_trained": {
+  "exit": 0,
+  "seconds": 265.9,
+  "versions": {
+   "unsloth": "2026.11.9",
+   "torch": "2.14.1+cu130",
+   "transformers": "5.17.0",
+   "trl": "1.15.0",
+   "gpu": "NVIDIA A10"
+  },
+  "checks": [],
+  "not_checked": [
+   "loss_scores_prompt: no example in the first batch contains the answer marker"
+  ],
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 256,
+   "trainable": {
+    "parameters": 165675008,
+    "embeddings": true,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "embed_tokens.modules_to_save",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 151669,
+    "tokenizer_size": 151671,
+    "ids": [
+     151669,
+     151670
+    ],
+    "count": 2,
+    "pad_token_id": 151643
+   }
+  },
+  "examples_checked": 32,
+  "tagged": 1.0,
+  "stop_rate": 1.0
+ }
+}

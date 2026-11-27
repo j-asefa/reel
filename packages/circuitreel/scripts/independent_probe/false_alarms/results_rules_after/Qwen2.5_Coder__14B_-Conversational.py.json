@@ -1,0 +1,170 @@
+{
+ "name": "Qwen2.5_Coder_(14B)-Conversational.py",
+ "exit": 0,
+ "seconds": 207.8,
+ "log_tail": "\u2588\u2589       | 29000/100000 [00:01<00:02, 28627.66 examples/s]\rMap (num_proc=4):  33%|\u2588\u2588\u2588\u258e      | 33000/100000 [00:01<00:02, 30094.94 examples/s]\rMap (num_proc=4):  37%|\u2588\u2588\u2588\u258b      | 37000/100000 [00:01<00:02, 30937.61 examples/s]\rMap (num_proc=4):  41%|\u2588\u2588\u2588\u2588      | 41000/100000 [00:01<00:01, 31506.55 examples/s]\rMap (num_proc=4):  45%|\u2588\u2588\u2588\u2588\u258c     | 45000/100000 [00:01<00:01, 32133.61 examples/s]\rMap (num_proc=4):  49%|\u2588\u2588\u2588\u2588\u2589     | 49000/100000 [00:02<00:01, 29998.82 examples/s]\rMap (num_proc=4):  53%|\u2588\u2588\u2588\u2588\u2588\u258e    | 53000/100000 [00:02<00:01, 31072.69 examples/s]\rMap (num_proc=4):  57%|\u2588\u2588\u2588\u2588\u2588\u258b    | 57000/100000 [00:02<00:01, 30605.12 examples/s]\rMap (num_proc=4):  61%|\u2588\u2588\u2588\u2588\u2588\u2588    | 61000/100000 [00:02<00:01, 31148.44 examples/s]\rMap (num_proc=4):  65%|\u2588\u2588\u2588\u2588\u2588\u2588\u258c   | 65000/100000 [00:02<00:01, 29275.24 examples/s]\rMap (num_proc=4):  68%|\u2588\u2588\u2588\u2588\u2588\u2588\u258a   | 68000/100000 [00:02<00:01, 29344.19 examples/s]\rMap (num_proc=4):  71%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588   | 71000/100000 [00:02<00:01, 27526.31 examples/s]\rMap (num_proc=4):  74%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d  | 74000/100000 [00:02<00:00, 27525.56 examples/s]\rMap (num_proc=4):  77%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b  | 77000/100000 [00:03<00:00, 27020.26 examples/s]\rMap (num_proc=4):  81%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  | 81000/100000 [00:03<00:00, 28513.82 examples/s]\rMap (num_proc=4):  85%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c | 85000/100000 [00:03<00:00, 29741.43 examples/s]\rMap (num_proc=4):  89%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2589 | 89000/100000 [00:03<00:00, 30378.91 examples/s]\rMap (num_proc=4):  93%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258e| 93000/100000 [00:03<00:00, 29280.84 examples/s]\rMap (num_proc=4):  97%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258b| 97000/100000 [00:03<00:00, 26443.28 examples/s]\rMap (num_proc=4): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:04<00:00, 16714.25 examples/s]\rMap (num_proc=4): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:04<00:00, 23134.87 examples/s]\n\rFilter (num_proc=4):   0%|          | 0/100000 [00:00<?, ? examples/s]\rFilter (num_proc=4):  25%|\u2588\u2588\u258c       | 25000/100000 [00:00<00:00, 75347.46 examples/s]\rFilter (num_proc=4): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 100000/100000 [00:00<00:00, 214076.15 examples/s]\nThe tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'bos_token_id': None}.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 99,989 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 1 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (1 x 4 x 1) = 4\n \"-____-\"     Trainable parameters = 68,812,800 of 14,838,846,464 (0.46% trained)\nUnsloth: Removed 11 out of 100000 samples from train_dataset where all labels were -100 (no response marker found, usually truncation). This prevents NaN loss during training.\nGPU = NVIDIA A10G. Max memory = 22.079 GB.\n9.545 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:39<00:39, 39.13s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [00:39<00:39, 39.13s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:44<00:00, 18.99s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:44<00:00, 18.99s/it]Unsloth: Restored added_tokens_decoder metadata in outputs/checkpoint-2/tokenizer_config.json.\n\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:46<00:00, 18.99s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [00:46<00:00, 23.36s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '0.7022', 'grad_norm': '0.06494', 'learning_rate': '0', 'epoch': '4e-05'}\n{'loss': '0.4959', 'grad_norm': '0.06867', 'learning_rate': '4e-05', 'epoch': '8.001e-05'}\n{'train_runtime': '46.74', 'train_samples_per_second': '0.171', 'train_steps_per_second': '0.043', 'train_loss': '0.599', 'epoch': '8.001e-05'}\n{\n \"recipe\": \"Qwen2.5_Coder_(14B)-Conversational.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"input checks: none of the 6 rules fired\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Qwen2.5_Coder_(14B)-Conversational.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 6 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 1,
+   "tokens": 357,
+   "rows_kept": 1,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151665,
+   "labels": "given",
+   "real_tokens": 357,
+   "scored_tokens": 314,
+   "scored_fraction": 0.8796,
+   "usable_tokens": 314,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 1,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     151643,
+     151645
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 151645,
+      "examples": 1,
+      "special": true,
+      "stop": true,
+      "text": "<|im_end|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 1,
+   "prompt_tokens": 42,
+   "prompt_scored": 0
+  },
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 2048,
+   "trainable": {
+    "parameters": 68812800,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 151666,
+    "tokenizer_size": 151666,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 151665
+   }
+  },
+  "training_setup_args": {
+   "max_length": 2048,
+   "max_seq_length": 2048,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": false,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 99989,
+   "scanned": 20000,
+   "tokens": {
+    "min": 81,
+    "median": 455.0,
+    "max": 2048
+   },
+   "rows_at_longest": 429,
+   "exact_duplicates": 8,
+   "ends_with_eos": 7,
+   "starts_with_bos": null,
+   "distinct_openings": 2,
+   "largest_opening_rows": 19995
+  },
+  "findings": [],
+  "examples": [
+   {
+    "tokens": 357,
+    "scored": 314,
+    "text": "<|im_start|>system\nYou are Qwen, created by Alibaba Cloud. You are a helpful assistant.<|im_end|>\n<|im_start|>user\nHow do spectral lines provide information about a star's magnetic field?<|im_end|>\n<|im_start|>assistant\nSpectral lines can reveal a star's magnetic field through a phenomenon called the Zeeman effect. When a magnetic field is present in the region where an absorption line is formed, it causes the energy levels of an atom to split into multiple components. As a result, transitions between these split energy states give rise to absorption lines with distinct components at different wavelengths. The number of components and the magnitude of the splitting depend on the energy state quantum numbers and the strength of the magnetic field.\n\nIn some cases, if the field is strong enough, the individual components can be measured directly, and their separations can be used to determine the magnetic field strength. In other instances, when the components are too close to distinguish, their different polarization states can be detected through spectropolarimetry. By analyzing the changes in line polarization, the field strength can be inferred.\n\nFor instance, consider the high-resolution spectra of magnetically active M-dwarfs, as shown in Kochukhov (2017). The plot depicts spectral regions sensitive to the Zeeman effect, with the blue dotted line representing a non-magnetic scenario and the red lines representing models that account for strong (several kilogauss) magnetic ",
+    "text_end": " valuable insights into a star's magnetic field by undergoing changes in their profiles, splitting, and polarization due to the Zeeman effect, allowing astronomers to deduce the field's strength and orientation.<|im_end|>\n",
+    "scored_end": ", splitting, and polarization due to the Zeeman effect, allowing astronomers to deduce the field's strength and orientation.<|im_end|>",
+    "last_tokens": [
+     "\u0120strength",
+     "\u0120and",
+     "\u0120orientation",
+     ".",
+     "<|im_end|>",
+     "\u010a"
+    ],
+    "last_labels": [
+     8170,
+     323,
+     16725,
+     13,
+     151645,
+     -100
+    ],
+    "answer_start": 42
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    151645
+   ],
+   "pad": [
+    "<|PAD_TOKEN|>",
+    151665
+   ],
+   "generation_config": [
+    151645,
+    151643
+   ],
+   "chat_template": true
+  }
+ }
+}

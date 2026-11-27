@@ -1,0 +1,3 @@
+# Planted event 3 (docs/cross-process-repro.md): a trivial job that leaves a completion marker.
+run: |
+  mkdir -p ~/ev3 && date -u > ~/ev3/DONE && nvidia-smi -L >> ~/ev3/DONE

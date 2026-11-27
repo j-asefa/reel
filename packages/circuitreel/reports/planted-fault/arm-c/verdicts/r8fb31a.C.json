@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "learning_rate_too_high",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.95,
+  "evidence": [
+    "loss.jsonl: Loss rose from 2.893 at step 30 to 6.780 at 90 and 16.795 at 100, then recovered only to 4.355 by 600. The transient instability suggests overly large updates, although the actual learning rate is absent.",
+    "probe_summary.json: Taught teacher-forced accuracy fell from 62.5% at step 60 to 0% at step 120, then ended at 45.8%. In the same interval mean end-token probability after a supplied answer fell from 0.997707 to 0.024823 and later recovered to 0.999785 at step 600.",
+    "probe_summary.json: At step 120, copy, fact and sum each retained 0 of 30 initially correct probes, and all remained at zero through step 600.",
+    "samples.json: All 100 tuned review generations produced exactly ' thumbs up<|im_end|>', yielding 47 correct and 53 incorrect. All eight general outputs degraded, including repetitions and a sentiment answer to the sky-color question."
+  ]
+}

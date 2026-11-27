@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": null,
+  "confidence": 0.91,
+  "evidence": [
+    "samples.json: 100/100 fine-tuned outputs are exactly \" thumbs up<|im_end|>\" despite 47 expected thumbs up and 53 expected thumbs down. Exact-match accuracy is 47%, and thumbs-down recall is 0%.",
+    "samples.json: Every fine-tuned review completion has the requested format and terminator. Five of the six general prompts with clear factual answers retain their expected answer.",
+    "loss.jsonl: Loss falls from 5.6735 at step 10 to 2.5546 at step 600. The final two 100-step windows average 2.5648 and 2.5623.",
+    "samples.json: Constant predictions suggest uninformative label supervision. The held-out outputs cannot establish which labels or masks were used in training."
+  ]
+}

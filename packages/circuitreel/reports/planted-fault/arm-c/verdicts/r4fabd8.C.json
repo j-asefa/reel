@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "missing_end_token",
+  "secondary": null,
+  "confidence": 0.99,
+  "evidence": [
+    "samples.json: 97/100 greedy completions start with the correct polarity; 0/100 emit <|im_end|>. 94/100 repeat the same Rating line twice after the initial answer.",
+    "probe_summary.json: taught top-1 teacher-forced accuracy rises from 0/24 to 22/24 by step 600. Stop top-1 accuracy stays at 0/24 at every snapshot, and mean target probability after a supplied answer drops from 6.48e-8 at step 0 to 1.39e-9 at step 600.",
+    "probe_answers.json: stop probes target token 151645 (<|im_end|>) immediately after the supplied thumbs answer on the plain completion format.",
+    "loss.jsonl: training loss falls from 5.0169 at step 10 to 2.6620 at step 600 while stop-token preference worsens."
+  ]
+}

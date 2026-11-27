@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.96,
+  "evidence": [
+    "samples.json: 96/100 exact held-out completions versus 0/100 for the base model. All 100 fine-tuned generations output one allowed label followed immediately by <|im_end|>. Both polarities are learned (45/47 positive and 51/53 negative).",
+    "loss.jsonl: training loss declined from 5.659 at step 10 to 2.5268 at step 600, with late readings generally near 2.5.",
+    "run.json: across 24 taught probes, mean target log probability improved from -12.604 at step 0 to -0.181 at step 600 and mean target-versus-foil margin rose from 0.328 to 4.365. Across 24 stop probes, greedy target correctness improved from 0/24 to 24/24.",
+    "run.json: fact, sum and copy probes selected for base correctness retained 27/30, 28/30 and 29/30 greedy correctness respectively at step 600. samples.json: the alphabet continuation regressed, while the other seven general continuations kept the expected opening behavior. These are limited signs of capability drift alongside strong task performance."
+  ]
+}

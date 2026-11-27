@@ -1,0 +1,183 @@
+{
+ "arm": "task",
+ "per_step": 28,
+ "band": "C",
+ "layers": [
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23
+ ],
+ "examples": 8400,
+ "seed": 0,
+ "smoke": false,
+ "every": 20,
+ "versions": {
+  "torch": "2.15.0+cu132",
+  "transformers": "5.23.0",
+  "peft": "0.22.0",
+  "gpu": "NVIDIA H100 80GB HBM3"
+ },
+ "base": {
+  "name": "huggyllama/llama-7b",
+  "accuracy": 0.656
+ },
+ "task_data": {
+  "lines": [
+   7000,
+   15400
+  ],
+  "examples": 8400,
+  "tokens": 55,
+  "contexts": 1200
+ },
+ "rank": 16,
+ "trainable_layers": [
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23
+ ],
+ "steps": 300,
+ "timing": {
+  "seconds_per_step_first_40": 0.158,
+  "projected_training_hours": 0.01
+ },
+ "train_seconds": 70.8,
+ "eval_loss": [],
+ "train_loss": [
+  {
+   "step": 10,
+   "loss": 1.4620927810668944
+  },
+  {
+   "step": 90,
+   "loss": 0.13554540872573853
+  },
+  {
+   "step": 170,
+   "loss": 0.08861151337623596
+  },
+  {
+   "step": 250,
+   "loss": 0.07164707779884338
+  }
+ ],
+ "final": {
+  "accuracy": 0.986,
+  "evaluated_as": "the adapter merged into the float32 base"
+ },
+ "probe": {
+  "exit": 0,
+  "seconds": 394.6,
+  "tail": "-C-s0/run/spool/probes.jsonl\nchat retention (generated replies): the model at step 0 answered none of the 60 questions correctly, so there is nothing to keep\nprobed steps [0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300] with 500 prompts\nprobe answers by group (accuracy: teacher-forced top-1 on every answer token)\ngroup               step    n   logprob   margin  accuracy  retained\nentity                 0  500    -1.874    0.632      0.66      1.00\nentity                20  500    -0.245    3.538      0.91      0.95\nentity                40  500    -0.136    5.464      0.96      0.98\nentity                60  500    -0.108    5.673      0.97      0.99\nentity                80  500    -0.081    6.344      0.98      0.99\nentity               100  500    -0.087    6.965      0.97      0.99\nentity               120  500    -0.077    7.684      0.98      0.99\nentity               140  500    -0.072    7.746      0.98      0.99\nentity               160  500    -0.062    7.245      0.98      0.99\nentity               180  500    -0.074    7.509      0.98      0.99\nentity               200  500    -0.058    8.181      0.98      0.99\nentity               220  500    -0.063    8.734      0.98      0.99\nentity               240  500    -0.070    9.487      0.99      1.00\nentity               260  500    -0.060    9.075      0.99      1.00\nentity               280  500    -0.048    7.966      0.98      0.99\nentity               300  500    -0.046    8.443      0.99      0.99\n\nwrote tmp/task-C-s0/run/run.json and tmp/task-C-s0/run/dashboard.html\nview: circuitreel serve tmp/task-C-s0/run\n\nLoading weights:   0%|          | 0/291 [00:00<?, ?it/s]\nLoading weights:   9%|\u2589         | 27/291 [00:00<00:01, 250.45it/s]\nLoading weights:  20%|\u2588\u2589        | 58/291 [00:00<00:00, 269.62it/s]\nLoading weights:  31%|\u2588\u2588\u2588\u258f      | 91/291 [00:00<00:00, 294.07it/s]\nLoading weights:  42%|\u2588\u2588\u2588\u2588\u258f     | 121/291 [00:00<00:00, 284.14it/s]\nLoading weights:  53%|\u2588\u2588\u2588\u2588\u2588\u258e    | 154/291 [00:00<00:00, 294.79it/s]\nLoading weights:  63%|\u2588\u2588\u2588\u2588\u2588\u2588\u258e   | 184/291 [00:00<00:00, 296.46it/s]\nLoading weights:  74%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258e  | 214/291 [00:00<00:00, 294.26it/s]\nLoading weights:  85%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d | 246/291 [00:00<00:00, 298.00it/s]\nLoading weights:  95%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d| 276/291 [00:00<00:00, 291.16it/s]\nLoading weights: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 291/291 [00:00<00:00, 297.70it/s]\nWarning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.\n"
+ },
+ "curve": [
+  {
+   "step": 0,
+   "examples": 0,
+   "accuracy": 0.656
+  },
+  {
+   "step": 20,
+   "examples": 560,
+   "accuracy": 0.906
+  },
+  {
+   "step": 40,
+   "examples": 1120,
+   "accuracy": 0.956
+  },
+  {
+   "step": 60,
+   "examples": 1680,
+   "accuracy": 0.97
+  },
+  {
+   "step": 80,
+   "examples": 2240,
+   "accuracy": 0.98
+  },
+  {
+   "step": 100,
+   "examples": 2800,
+   "accuracy": 0.972
+  },
+  {
+   "step": 120,
+   "examples": 3360,
+   "accuracy": 0.98
+  },
+  {
+   "step": 140,
+   "examples": 3920,
+   "accuracy": 0.976
+  },
+  {
+   "step": 160,
+   "examples": 4480,
+   "accuracy": 0.98
+  },
+  {
+   "step": 180,
+   "examples": 5040,
+   "accuracy": 0.978
+  },
+  {
+   "step": 200,
+   "examples": 5600,
+   "accuracy": 0.98
+  },
+  {
+   "step": 220,
+   "examples": 6160,
+   "accuracy": 0.984
+  },
+  {
+   "step": 240,
+   "examples": 6720,
+   "accuracy": 0.986
+  },
+  {
+   "step": 260,
+   "examples": 7280,
+   "accuracy": 0.988
+  },
+  {
+   "step": 280,
+   "examples": 7840,
+   "accuracy": 0.982
+  },
+  {
+   "step": 300,
+   "examples": 8400,
+   "accuracy": 0.986
+  }
+ ],
+ "snapshots": 16,
+ "Z1": {
+  "holds": true,
+  "tasks_differing": 0,
+  "probe_step0_accuracy": 0.656
+ },
+ "Z2": {
+  "holds": true,
+  "tasks_differing": 0,
+  "probe_last_accuracy": 0.986
+ },
+ "has_side_effect": true,
+ "n_star_examples": 560,
+ "total_seconds": 504.5
+}

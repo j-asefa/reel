@@ -1,0 +1,145 @@
+{
+ "top": 10,
+ "thresholds": [
+  0.3,
+  0.5,
+  0.7
+ ],
+ "runs": {
+  "all_tokens-110": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 1,
+    "0.5": 214,
+    "0.7": 610
+   },
+   "update_size": 0.008084294844741876
+  },
+  "all_tokens-111": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 4,
+    "0.5": 225,
+    "0.7": 616
+   },
+   "update_size": 0.008261793769411363
+  },
+  "all_tokens-112": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 3,
+    "0.5": 228,
+    "0.7": 608
+   },
+   "update_size": 0.008123062921649948
+  },
+  "all_tokens-113": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 4,
+    "0.5": 214,
+    "0.7": 633
+   },
+   "update_size": 0.008050404175431753
+  },
+  "answer_only-110": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 4,
+    "0.5": 215,
+    "0.7": 616
+   },
+   "update_size": 0.0042395721515165454
+  },
+  "answer_only-111": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 2,
+    "0.5": 217,
+    "0.7": 595
+   },
+   "update_size": 0.003954730587013598
+  },
+  "answer_only-112": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 6,
+    "0.5": 213,
+    "0.7": 620
+   },
+   "update_size": 0.004002737126085071
+  },
+  "answer_only-113": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 4,
+    "0.5": 221,
+    "0.7": 627
+   },
+   "update_size": 0.004178792297631046
+  },
+  "answer_only_low_lr-110": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 7,
+    "0.5": 210,
+    "0.7": 601
+   },
+   "update_size": 0.0024250708752055175
+  },
+  "answer_only_low_lr-111": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 4,
+    "0.5": 204,
+    "0.7": 598
+   },
+   "update_size": 0.0024270410904879396
+  },
+  "answer_only_low_lr-112": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 4,
+    "0.5": 209,
+    "0.7": 633
+   },
+   "update_size": 0.002414957938563763
+  },
+  "answer_only_low_lr-113": {
+   "matrices": 196,
+   "intruders": {
+    "0.3": 5,
+    "0.5": 222,
+    "0.7": 628
+   },
+   "update_size": 0.002416268747171615
+  }
+ },
+ "chat_drop_points": {
+  "all_tokens-110": 35.6,
+  "all_tokens-111": 43.3,
+  "all_tokens-112": 35.6,
+  "all_tokens-113": 38.9,
+  "answer_only-110": 24.4,
+  "answer_only-111": 33.3,
+  "answer_only-112": 32.2,
+  "answer_only-113": 31.1,
+  "answer_only_low_lr-110": 11.1,
+  "answer_only_low_lr-111": 13.3,
+  "answer_only_low_lr-112": 14.4,
+  "answer_only_low_lr-113": 15.6
+ },
+ "spearman_with_chat_loss": {
+  "intruders_0.5": 0.5877192982456141,
+  "intruders_0.3": -0.5271810878151535,
+  "intruders_0.7": 0.10544831750643056,
+  "update_size": 0.8511396590310907
+ },
+ "rule": {
+  "1 intruders separate answer_only from answer_only_low_lr in every seed": false,
+  "2a intruder correlation beats update size by 0.10": false,
+  "2b intruders order all_tokens above answer_only in every seed": false,
+  "update size orders all_tokens above answer_only in every seed": true
+ },
+ "keep": false
+}

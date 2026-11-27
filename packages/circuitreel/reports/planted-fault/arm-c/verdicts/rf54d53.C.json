@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "prompt_format_mismatch",
+  "secondary": "answer_not_trained",
+  "confidence": 0.73,
+  "evidence": [
+    "samples.json: 0/100 exact fine-tuned completions. All 100 start with numeric ratings, as do the base completions, while 90/100 tuned completions emit <|im_end|> versus 0/100 base completions.",
+    "probe_answers.json: The leading space token remains top-1 on all 24 taught prompts at steps 0, 60 and 600. The thumbs-down target beats its thumbs-up foil on 10/13 negative probes at step 600 versus 0/13 at step 0, suggesting some label discrimination transfers to the supplied format.",
+    "probe_summary.json: Taught correctness is 0/24 throughout. Target probability peaks at 0.000512 at step 60 and is 0.000245 at step 600. After supplied thumbs answers, <|im_end|> never ranks first and reaches mean probability 0.043531 at step 600. Combined with stopping after numeric outputs, this suggests context-specific failure. The recorded probes do not distinguish a different training template from absent or partial answer supervision.",
+    "loss.jsonl: Loss drops from 7.450 at step 10 to 2.513 at step 60 and 2.085 at step 600 while intended-format correctness remains zero."
+  ]
+}

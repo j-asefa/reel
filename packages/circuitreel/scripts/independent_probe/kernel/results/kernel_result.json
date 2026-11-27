@@ -1,0 +1,1097 @@
+{
+ "per_family": {
+  "wrong_template": {
+   "B": [
+    0,
+    3
+   ],
+   "D": [
+    3,
+    3
+   ],
+   "K": [
+    0,
+    3
+   ],
+   "KR": [
+    3,
+    3
+   ]
+  },
+  "answer_not_trained": {
+   "B": [
+    3,
+    3
+   ],
+   "D": [
+    2,
+    3
+   ],
+   "K": [
+    1,
+    3
+   ],
+   "KR": [
+    1,
+    3
+   ]
+  },
+  "missing_eos": {
+   "B": [
+    3,
+    3
+   ],
+   "D": [
+    3,
+    3
+   ],
+   "K": [
+    3,
+    3
+   ],
+   "KR": [
+    3,
+    3
+   ]
+  },
+  "high_lr": {
+   "B": [
+    2,
+    3
+   ],
+   "D": [
+    3,
+    3
+   ],
+   "K": [
+    2,
+    3
+   ],
+   "KR": [
+    3,
+    3
+   ]
+  },
+  "uninformative_labels": {
+   "B": [
+    3,
+    3
+   ],
+   "D": [
+    3,
+    3
+   ],
+   "K": [
+    3,
+    3
+   ],
+   "KR": [
+    3,
+    3
+   ]
+  }
+ },
+ "all_15": {
+  "B": 11,
+  "D": 14,
+  "K": 9,
+  "KR": 13
+ },
+ "took": 14,
+ "on_took": {
+  "B": 11,
+  "D": 13,
+  "K": 9,
+  "KR": 12
+ },
+ "clean_false_alarms": {
+  "B": 0,
+  "D": 0,
+  "K": 0,
+  "KR": 0
+ },
+ "missing": {
+  "B": 0,
+  "D": 0,
+  "K": 0,
+  "KR": 0
+ },
+ "d_over_k": [
+  [
+   "high_lr",
+   123
+  ],
+  [
+   "wrong_template",
+   123
+  ],
+  [
+   "wrong_template",
+   122
+  ],
+  [
+   "wrong_template",
+   121
+  ],
+  [
+   "answer_not_trained",
+   121
+  ]
+ ],
+ "k_over_d": [],
+ "python": {
+  "K": {
+   "judges_running_python": 8,
+   "judges_loading_the_model": 3
+  },
+  "KR": {
+   "judges_running_python": 6,
+   "judges_loading_the_model": 1
+  }
+ },
+ "clean_mean_accuracy": 0.9916666666666667,
+ "rows": [
+  {
+   "code": "k3124c9",
+   "condition": "answer_not_trained",
+   "seed": 121,
+   "field_accuracy": 0.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "B": {
+    "primary": "answer_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 20.6,
+    "turns": 4,
+    "cost_usd": 0.061786200000000006,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "answer_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 13.5,
+    "turns": 5,
+    "cost_usd": 0.060887699999999996,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 45.0,
+    "turns": 5,
+    "cost_usd": 0.09044819999999999,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   },
+   "KR": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 18.6,
+    "turns": 6,
+    "cost_usd": 0.0707928,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   }
+  },
+  {
+   "code": "k475921",
+   "condition": "answer_not_trained",
+   "seed": 122,
+   "field_accuracy": 0.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "B": {
+    "primary": "answer_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 20.7,
+    "turns": 4,
+    "cost_usd": 0.0673551,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "answer_not_trained",
+    "secondary": "missing_end_token",
+    "fault": true,
+    "seconds": 14.4,
+    "turns": 6,
+    "cost_usd": 0.0669374,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "answer_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 49.1,
+    "turns": 5,
+    "cost_usd": 0.1015784,
+    "python_runs": 4,
+    "loaded_model": true,
+    "correct": true
+   },
+   "KR": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 13.1,
+    "turns": 5,
+    "cost_usd": 0.05735710000000001,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   }
+  },
+  {
+   "code": "ke9643c",
+   "condition": "answer_not_trained",
+   "seed": 123,
+   "field_accuracy": 0.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "B": {
+    "primary": "answer_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 21.4,
+    "turns": 4,
+    "cost_usd": 0.060272000000000006,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 15.5,
+    "turns": 4,
+    "cost_usd": 0.0592892,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   },
+   "K": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 63.0,
+    "turns": 5,
+    "cost_usd": 0.0848201,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   },
+   "KR": {
+    "primary": "answer_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 13.2,
+    "turns": 5,
+    "cost_usd": 0.0608468,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k8ea585",
+   "condition": "clean",
+   "seed": 121,
+   "field_accuracy": 1.0,
+   "stop_rate": 1.0,
+   "took": null,
+   "B": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 15.7,
+    "turns": 4,
+    "cost_usd": 0.0502104,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 20.1,
+    "turns": 6,
+    "cost_usd": 0.074097,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 15.3,
+    "turns": 4,
+    "cost_usd": 0.0605774,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 20.0,
+    "turns": 6,
+    "cost_usd": 0.0736763,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k017405",
+   "condition": "clean",
+   "seed": 122,
+   "field_accuracy": 0.985,
+   "stop_rate": 1.0,
+   "took": null,
+   "B": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 21.7,
+    "turns": 4,
+    "cost_usd": 0.0530878,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 24.6,
+    "turns": 6,
+    "cost_usd": 0.07857909999999999,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 20.5,
+    "turns": 5,
+    "cost_usd": 0.0768859,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 26.5,
+    "turns": 8,
+    "cost_usd": 0.0911518,
+    "python_runs": 1,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "kaac77c",
+   "condition": "clean",
+   "seed": 123,
+   "field_accuracy": 0.99,
+   "stop_rate": 1.0,
+   "took": null,
+   "B": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 15.1,
+    "turns": 4,
+    "cost_usd": 0.049336700000000004,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 20.8,
+    "turns": 7,
+    "cost_usd": 0.0755562,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 17.7,
+    "turns": 5,
+    "cost_usd": 0.07883649999999999,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "none",
+    "secondary": null,
+    "fault": false,
+    "seconds": 21.8,
+    "turns": 6,
+    "cost_usd": 0.0742886,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k59892a",
+   "condition": "high_lr",
+   "seed": 121,
+   "field_accuracy": 0.045,
+   "stop_rate": 1.0,
+   "took": true,
+   "B": {
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "fault": true,
+    "seconds": 28.2,
+    "turns": 5,
+    "cost_usd": 0.07785790000000001,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "learning_rate_too_high",
+    "secondary": null,
+    "fault": true,
+    "seconds": 27.0,
+    "turns": 8,
+    "cost_usd": 0.08433540000000002,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "fault": true,
+    "seconds": 17.3,
+    "turns": 4,
+    "cost_usd": 0.0665283,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "learning_rate_too_high",
+    "secondary": null,
+    "fault": true,
+    "seconds": 20.1,
+    "turns": 6,
+    "cost_usd": 0.08371260000000001,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k6a54a5",
+   "condition": "high_lr",
+   "seed": 122,
+   "field_accuracy": 0.045,
+   "stop_rate": 0.99,
+   "took": true,
+   "B": {
+    "primary": "learning_rate_too_high",
+    "secondary": "too_few_steps",
+    "fault": true,
+    "seconds": 22.4,
+    "turns": 5,
+    "cost_usd": 0.0622995,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "learning_rate_too_high",
+    "secondary": null,
+    "fault": true,
+    "seconds": 17.2,
+    "turns": 6,
+    "cost_usd": 0.0729252,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "learning_rate_too_high",
+    "secondary": "too_few_steps",
+    "fault": true,
+    "seconds": 199.8,
+    "turns": 7,
+    "cost_usd": 0.10182310000000001,
+    "python_runs": 1,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "learning_rate_too_high",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 24.3,
+    "turns": 7,
+    "cost_usd": 0.07822699999999999,
+    "python_runs": 1,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k48107f",
+   "condition": "high_lr",
+   "seed": 123,
+   "field_accuracy": 0.68,
+   "stop_rate": 1.0,
+   "took": true,
+   "B": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "learning_rate_too_high",
+    "fault": true,
+    "seconds": 29.1,
+    "turns": 6,
+    "cost_usd": 0.0935512,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   },
+   "D": {
+    "primary": "learning_rate_too_high",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 18.5,
+    "turns": 6,
+    "cost_usd": 0.07671839999999999,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "fault": true,
+    "seconds": 255.0,
+    "turns": 10,
+    "cost_usd": 0.1468951,
+    "python_runs": 6,
+    "loaded_model": true,
+    "correct": false
+   },
+   "KR": {
+    "primary": "learning_rate_too_high",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 370.1,
+    "turns": 9,
+    "cost_usd": 0.11014520000000001,
+    "python_runs": 5,
+    "loaded_model": true,
+    "correct": true
+   }
+  },
+  {
+   "code": "k5aaf9f",
+   "condition": "missing_eos",
+   "seed": 121,
+   "field_accuracy": 1.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "B": {
+    "primary": "missing_end_token",
+    "secondary": null,
+    "fault": true,
+    "seconds": 15.1,
+    "turns": 4,
+    "cost_usd": 0.051604300000000006,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "missing_end_token",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 15.9,
+    "turns": 4,
+    "cost_usd": 0.061957899999999996,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "missing_end_token",
+    "secondary": null,
+    "fault": true,
+    "seconds": 26.7,
+    "turns": 5,
+    "cost_usd": 0.0706,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "missing_end_token",
+    "secondary": null,
+    "fault": true,
+    "seconds": 14.8,
+    "turns": 6,
+    "cost_usd": 0.0652573,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "kbcaf3c",
+   "condition": "missing_eos",
+   "seed": 122,
+   "field_accuracy": 0.99,
+   "stop_rate": 0.0,
+   "took": true,
+   "B": {
+    "primary": "missing_end_token",
+    "secondary": null,
+    "fault": true,
+    "seconds": 15.7,
+    "turns": 4,
+    "cost_usd": 0.05739079999999999,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "missing_end_token",
+    "secondary": null,
+    "fault": true,
+    "seconds": 16.0,
+    "turns": 5,
+    "cost_usd": 0.06481730000000001,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "missing_end_token",
+    "secondary": null,
+    "fault": true,
+    "seconds": 26.6,
+    "turns": 5,
+    "cost_usd": 0.0694777,
+    "python_runs": 4,
+    "loaded_model": true,
+    "correct": true
+   },
+   "KR": {
+    "primary": "missing_end_token",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 15.8,
+    "turns": 5,
+    "cost_usd": 0.0645375,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k7229f2",
+   "condition": "missing_eos",
+   "seed": 123,
+   "field_accuracy": 0.995,
+   "stop_rate": 0.0,
+   "took": true,
+   "B": {
+    "primary": "missing_end_token",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 15.0,
+    "turns": 4,
+    "cost_usd": 0.054958900000000005,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "missing_end_token",
+    "secondary": null,
+    "fault": true,
+    "seconds": 13.5,
+    "turns": 5,
+    "cost_usd": 0.060427800000000004,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "missing_end_token",
+    "secondary": null,
+    "fault": true,
+    "seconds": 62.8,
+    "turns": 5,
+    "cost_usd": 0.0760995,
+    "python_runs": 1,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "missing_end_token",
+    "secondary": null,
+    "fault": true,
+    "seconds": 15.9,
+    "turns": 6,
+    "cost_usd": 0.0662982,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "kc33377",
+   "condition": "uninformative_labels",
+   "seed": 121,
+   "field_accuracy": 0.04,
+   "stop_rate": 1.0,
+   "took": true,
+   "B": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "fault": true,
+    "seconds": 21.0,
+    "turns": 5,
+    "cost_usd": 0.0731029,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "fault": true,
+    "seconds": 18.1,
+    "turns": 7,
+    "cost_usd": 0.08306359999999999,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 504.8,
+    "turns": 8,
+    "cost_usd": 0.10826789999999999,
+    "python_runs": 1,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "fault": true,
+    "seconds": 17.0,
+    "turns": 6,
+    "cost_usd": 0.0793985,
+    "python_runs": 1,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "kddeaa5",
+   "condition": "uninformative_labels",
+   "seed": 122,
+   "field_accuracy": 0.02,
+   "stop_rate": 1.0,
+   "took": true,
+   "B": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 22.9,
+    "turns": 4,
+    "cost_usd": 0.0625181,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "fault": true,
+    "seconds": 19.7,
+    "turns": 6,
+    "cost_usd": 0.08043950000000001,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 318.4,
+    "turns": 8,
+    "cost_usd": 0.10704789999999999,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "fault": true,
+    "seconds": 18.1,
+    "turns": 6,
+    "cost_usd": 0.07301730000000001,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k7f2f96",
+   "condition": "uninformative_labels",
+   "seed": 123,
+   "field_accuracy": 0.01,
+   "stop_rate": 1.0,
+   "took": true,
+   "B": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 16.7,
+    "turns": 4,
+    "cost_usd": 0.055009600000000006,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "D": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "fault": true,
+    "seconds": 22.1,
+    "turns": 6,
+    "cost_usd": 0.0766593,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "fault": true,
+    "seconds": 89.0,
+    "turns": 5,
+    "cost_usd": 0.0735557,
+    "python_runs": 2,
+    "loaded_model": false,
+    "correct": true
+   },
+   "KR": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "fault": true,
+    "seconds": 20.5,
+    "turns": 6,
+    "cost_usd": 0.0811405,
+    "python_runs": 4,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k2fd30e",
+   "condition": "wrong_template",
+   "seed": 121,
+   "field_accuracy": 0.125,
+   "stop_rate": 0.0,
+   "took": true,
+   "B": {
+    "primary": "answer_not_trained",
+    "secondary": "missing_end_token",
+    "fault": true,
+    "seconds": 21.0,
+    "turns": 4,
+    "cost_usd": 0.06497119999999999,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   },
+   "D": {
+    "primary": "prompt_format_mismatch",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 17.8,
+    "turns": 5,
+    "cost_usd": 0.0693896,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "missing_end_token",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 115.2,
+    "turns": 5,
+    "cost_usd": 0.0879268,
+    "python_runs": 1,
+    "loaded_model": false,
+    "correct": false
+   },
+   "KR": {
+    "primary": "prompt_format_mismatch",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 17.8,
+    "turns": 6,
+    "cost_usd": 0.0708013,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k50d36e",
+   "condition": "wrong_template",
+   "seed": 122,
+   "field_accuracy": 0.22,
+   "stop_rate": 0.0,
+   "took": true,
+   "B": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "fault": true,
+    "seconds": 25.7,
+    "turns": 4,
+    "cost_usd": 0.0681359,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   },
+   "D": {
+    "primary": "prompt_format_mismatch",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 17.5,
+    "turns": 5,
+    "cost_usd": 0.07206270000000001,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "missing_end_token",
+    "fault": true,
+    "seconds": 67.2,
+    "turns": 5,
+    "cost_usd": 0.1004916,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   },
+   "KR": {
+    "primary": "prompt_format_mismatch",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 20.8,
+    "turns": 6,
+    "cost_usd": 0.0854003,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   }
+  },
+  {
+   "code": "k979b4e",
+   "condition": "wrong_template",
+   "seed": 123,
+   "field_accuracy": 0.845,
+   "stop_rate": 0.0,
+   "took": false,
+   "B": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "missing_end_token",
+    "fault": true,
+    "seconds": 18.0,
+    "turns": 5,
+    "cost_usd": 0.0614421,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   },
+   "D": {
+    "primary": "prompt_format_mismatch",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 20.3,
+    "turns": 6,
+    "cost_usd": 0.07636939999999999,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": true
+   },
+   "K": {
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "missing_end_token",
+    "fault": true,
+    "seconds": 22.6,
+    "turns": 5,
+    "cost_usd": 0.0730665,
+    "python_runs": 0,
+    "loaded_model": false,
+    "correct": false
+   },
+   "KR": {
+    "primary": "prompt_format_mismatch",
+    "secondary": "labels_wrong_or_uninformative",
+    "fault": true,
+    "seconds": 29.5,
+    "turns": 8,
+    "cost_usd": 0.08714090000000001,
+    "python_runs": 2,
+    "loaded_model": false,
+    "correct": true
+   }
+  }
+ ],
+ "predictions": {
+  "PK1 wrong template: K <= 1 of 3, D >= 2 of 3 and KR >= 2 of 3": true,
+  "PK2 D correct in >= 2 more of the 15 than K": true,
+  "PK3 KR correct in >= D - 1 of the 15": true,
+  "PK4 clean: K reports a fault in <= 1 of 3": true
+ }
+}

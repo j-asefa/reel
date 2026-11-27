@@ -1,0 +1,135 @@
+{
+ "name": "FunctionGemma_(270M).py",
+ "exit": 0,
+ "seconds": 349.4,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "FunctionGemma_(270M).py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "input checks: none of the 4 rules fired\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 2453,
+   "rows_kept": 4,
+   "bos_token_id": 2,
+   "eos_token_id": 106,
+   "pad_token_id": 0,
+   "labels": "given",
+   "sequences": 4,
+   "real_tokens": 2453,
+   "scored_tokens": 562,
+   "scored_fraction": 0.2291,
+   "usable_tokens": 562,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 4,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     1,
+     50,
+     106
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 50,
+      "examples": 4,
+      "special": true,
+      "stop": true,
+      "text": "<start_function_response>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<start_of_turn>model\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     105,
+     4368,
+     107
+    ]
+   },
+   "examples_with_answer_marker": 4,
+   "prompt_tokens": 1891,
+   "prompt_scored": 0
+  },
+  "examples": [
+   {
+    "tokens": 712,
+    "scored": 211,
+    "text": "<bos><start_of_turn>developer\nYou are a model that can do function calling with the following functions<start_function_declaration>declaration:get_range{description:<escape>Helper function to format the range string.<escape>,parameters:{properties:{end:{description:<escape>The end of the range.<escape>,type:<escape>INTEGER<escape>},start:{description:<escape>The start of the range.<escape>,type:<escape>INTEGER<escape>}},type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:generate_password{description:<escape>Generates a random password of specified length and character types.<escape>,parameters:{properties:{include_special:{description:<escape>Whether to include special characters in the password. Defaults to True.<escape>,type:<escape>STRING<escape>},length:{description:<escape>The length of the password. Defaults to 12.<escape>,type:<escape>STRING<escape>}},type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:merge_dictionaries{description:<escape>Merges two dictionaries into a single dictionary.<escape>,parameters:{properties:{dict1:{description:<escape>The first dictionary.<escape>,type:<escape>STRING<escape>},dict2:{description:<escape>The second dictionary.<escape>,type:<escape>STRING<escape>}},type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:calculate_age{description:<escape>Calculates the age based on the birthdate.<escape>,parameters:{pro",
+    "text_end": "vowels text.\n\nWe need to call both functions.\n\n</think><start_function_call>call:generate_password{include_special:<escape>false<escape>,length:<escape>15<escape>}<end_function_call><start_function_response>",
+    "scored_end": "><start_function_call>call:generate_password{include_special:<escape>false<escape>,length:<escape>15<escape>}<end_function_call><start_function_response>",
+    "last_tokens": [
+     "1",
+     "5",
+     "<escape>",
+     "}",
+     "<end_function_call>",
+     "<start_function_response>"
+    ],
+    "last_labels": [
+     236770,
+     236810,
+     52,
+     236783,
+     49,
+     50
+    ],
+    "answer_start": 501
+   },
+   {
+    "tokens": 603,
+    "scored": 83,
+    "text": "<bos><start_of_turn>developer\nYou are K2, a helpful assistant created by Mohamed bin Zayed University of Artificial Intelligence (MBZUAI) Institute of Foundation Models (IFM).<start_function_declaration>declaration:future_investment_value{description:<escape>Calculates the future value of an investment based on the present value, annual interest rate, and number of years.<escape>,parameters:{properties:{annual_interest_rate:{description:<escape>The annual interest rate as a decimal (e.g., 0.05 for 5%).<escape>,type:<escape>NUMBER<escape>},present_value:{description:<escape>The present value of the investment.<escape>,type:<escape>NUMBER<escape>},years:{description:<escape>The number of years the investment will grow.<escape>,type:<escape>INTEGER<escape>}},type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:is_valid_palindrome{description:<escape>Checks if a string is a valid palindrome, considering only alphanumeric characters and ignoring case.<escape>,parameters:{properties:{s:{description:<escape>The input string.<escape>,type:<escape>STRING<escape>}},type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:is_valid_sudoku{description:<escape>Checks if a 9x9 Sudoku board is valid.<escape>,parameters:{properties:{board:{description:<escape>The Sudoku board represented as a 2D list of strings.<escape>,type:<escape>STRING<escape>}},type:<escape>OBJECT<escape>}}<end_function_declaration><start_fun",
+    "text_end": ".</think><start_function_call>call:future_investment_value{annual_interest_rate:0.035,present_value:5000,years:15}<end_function_call><start_function_response>",
+    "scored_end": "_rate:0.035,present_value:5000,years:15}<end_function_call><start_function_response>",
+    "last_tokens": [
+     ":",
+     "1",
+     "5",
+     "}",
+     "<end_function_call>",
+     "<start_function_response>"
+    ],
+    "last_labels": [
+     236787,
+     236770,
+     236810,
+     236783,
+     49,
+     50
+    ],
+    "answer_start": 520
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<end_of_turn>",
+    106
+   ],
+   "pad": [
+    "<pad>",
+    0
+   ],
+   "generation_config": [
+    1,
+    50,
+    106
+   ],
+   "chat_template": true
+  }
+ }
+}

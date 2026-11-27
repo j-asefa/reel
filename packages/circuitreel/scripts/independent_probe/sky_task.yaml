@@ -1,0 +1,16 @@
+# One machine of the independent probe study. Launched by orchestrate.py / smoke.sh as
+#   sky launch -c st-<name> --infra lambda --region us-south-2 --instance-type gpu_1x_a6000 -i 10 --down -y --detach-run \
+#       --workdir <repo> --env JOB=<job script> --env ... sky_task.yaml
+envs:
+  JOB: scripts/independent_probe/smoke_job.sh
+setup: |
+  set -e
+  if [ ! -f ~/venv/.ok ]; then
+    python3 -c "import sysconfig,os,sys;sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_paths()['include'],'Python.h')) else 1)" && python3 -c "import ensurepip" 2>/dev/null \
+      || { sudo apt-get -o DPkg::Lock::Timeout=300 update -qq && sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq python3-dev python3-venv >/dev/null; }
+    python3 -m venv ~/venv && ~/venv/bin/pip install -q --upgrade pip && ~/venv/bin/pip install -q "unsloth==2026.11.9" hf_transfer
+    ~/venv/bin/pip install -q --no-deps -e . && touch ~/venv/.ok
+  fi
+run: |
+  export PATH=$HOME/venv/bin:$PATH
+  bash "$JOB"

@@ -1,0 +1,12 @@
+# SkyPilot task for one machine of docs/cross-process-repro.md, second run. Launched by orchestrate2.py with --env MACHINE=m1|m2:
+#   sky launch -c <name> --infra lambda --instance-type <type> -i 10 --down -y --detach-run --workdir <repo> task.yaml
+setup: |
+  set -e
+  if [ ! -f ~/venv/.ok ]; then
+    python3 -c "import sysconfig,os,sys;sys.exit(0 if os.path.exists(os.path.join(sysconfig.get_paths()['include'],'Python.h')) else 1)" && python3 -c "import ensurepip" 2>/dev/null \
+      || { sudo apt-get -o DPkg::Lock::Timeout=300 update -qq && sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq python3-dev python3-venv >/dev/null; }
+    python3 -m venv ~/venv && ~/venv/bin/pip install -q --upgrade pip && ~/venv/bin/pip install -q "unsloth==2026.11.9" hf_transfer
+    ~/venv/bin/pip install -q --no-deps -e . && touch ~/venv/.ok
+  fi
+run: |
+  bash scripts/process_repro/driver2.sh

@@ -1,0 +1,211 @@
+{
+ "name": "Qwen3_(4B)-Thinking.py",
+ "exit": 0,
+ "seconds": 201.3,
+ "log_tail": "ng [\"text\"] (num_proc=8):  61%|\u2588\u2588\u2588\u2588\u2588\u2588\u258f   | 11814/19252 [00:26<00:07, 934.90 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  63%|\u2588\u2588\u2588\u2588\u2588\u2588\u258e   | 12221/19252 [00:27<00:08, 843.42 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  69%|\u2588\u2588\u2588\u2588\u2588\u2588\u258a   | 13221/19252 [00:28<00:06, 863.48 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  74%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258d  | 14221/19252 [00:28<00:04, 1095.24 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  76%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c  | 14628/19252 [00:29<00:05, 891.74 examples/s] \rUnsloth: Tokenizing [\"text\"] (num_proc=8):  81%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588  | 15628/19252 [00:31<00:04, 887.05 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  83%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258e | 16034/19252 [00:32<00:04, 715.19 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  88%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a | 17034/19252 [00:33<00:03, 705.88 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  91%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588 | 17440/19252 [00:34<00:02, 701.74 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  96%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c| 18440/19252 [00:35<00:01, 712.48 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8):  98%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258a| 18846/19252 [00:36<00:00, 619.88 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 19252/19252 [00:38<00:00, 432.72 examples/s]\rUnsloth: Tokenizing [\"text\"] (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 19252/19252 [00:38<00:00, 495.73 examples/s]\n[accelerate.utils.other|WARNING][RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\n\ud83e\udda5 Unsloth: Padding-free auto-enabled, enabling faster training.\n\rMap (num_proc=8):   0%|          | 0/19252 [00:00<?, ? examples/s]\rMap (num_proc=8):   5%|\u258c         | 1000/19252 [00:01<00:29, 625.34 examples/s]\rMap (num_proc=8):  47%|\u2588\u2588\u2588\u2588\u258b     | 9000/19252 [00:02<00:01, 5385.77 examples/s]\rMap (num_proc=8):  85%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u258c | 16407/19252 [00:02<00:00, 10199.57 examples/s]\rMap (num_proc=8): 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 19252/19252 [00:02<00:00, 7404.89 examples/s] \nThe tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'bos_token_id': None}.\n==((====))==  Unsloth - 2x faster free finetuning | Num GPUs used = 1\n   \\\\   /|    Num examples = 19,252 | Num Epochs = 1 | Total steps = 2\nO^O/ \\_/ \\    Batch size per device = 2 | Gradient accumulation steps = 4\n\\        /    Data Parallel GPUs = 1 | Total batch size (2 x 4 x 1) = 8\n \"-____-\"     Trainable parameters = 66,060,288 of 4,088,528,384 (1.62% trained)\nGPU = NVIDIA A10G. Max memory = 22.079 GB.\n3.531 GB of memory reserved.\n\r  0%|          | 0/2 [00:00<?, ?it/s]\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [01:11<01:11, 71.49s/it]\r                                             \r\r 50%|\u2588\u2588\u2588\u2588\u2588     | 1/2 [01:11<01:11, 71.49s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:19<00:00, 33.94s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:19<00:00, 33.94s/it]\r                                             \r\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:19<00:00, 33.94s/it]\r100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 2/2 [01:19<00:00, 39.63s/it]\nUnsloth: Will smartly offload gradients to save VRAM!\nUnsloth: Double buffering enabled (parallel H2D + compute) for backward pass.\n{'loss': '0.5869', 'grad_norm': '0.3891', 'learning_rate': '0', 'epoch': '0.0004155'}\n{'loss': '0.5173', 'grad_norm': '0.3243', 'learning_rate': '4e-05', 'epoch': '0.0008311'}\n{'train_runtime': '79.26', 'train_samples_per_second': '0.202', 'train_steps_per_second': '0.025', 'train_loss': '0.5521', 'epoch': '0.0008311'}\n{\n \"recipe\": \"Qwen3_(4B)-Thinking.py\",\n \"stage\": \"done\",\n \"check_exit\": 0,\n \"check_output\": \"note: 2 of the 2 examples with targets in the first batch are cut off at the length limit of 2048 tokens, so they stop mid-answer and do not teach the model to end its reply. Raise the limit or drop the long examples if replies that run on would matter.\\n\",\n \"error\": null\n}\n",
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Qwen3_(4B)-Thinking.py",
+  "responses_only": true,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "note: 2 of the 2 examples with targets in the first batch are cut off at the length limit of 2048 tokens, so they stop mid-answer and do not teach the model to end its reply. Raise the limit or drop the long examples if replies that run on would matter.\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 4096,
+   "rows_kept": 2,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151654,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 4096,
+   "scored_tokens": 3996,
+   "scored_fraction": 0.9756,
+   "usable_tokens": 3996,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 2,
+    "length_limit": 2048,
+    "cut_at_limit": 2,
+    "stop_token_ids": [
+     151643,
+     151645
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 17,
+      "examples": 1,
+      "special": false,
+      "stop": false,
+      "text": "2"
+     },
+     {
+      "id": 279,
+      "examples": 1,
+      "special": false,
+      "stop": false,
+      "text": " the"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n<think>\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198,
+     151667,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 104,
+   "prompt_scored": 4
+  },
+  "training_model": {
+   "attn_implementation": "sdpa",
+   "max_seq_length": 2048,
+   "trainable": {
+    "parameters": 66060288,
+    "embeddings": false,
+    "output_layer": false,
+    "module_kinds": [
+     "down_proj.lora_A",
+     "down_proj.lora_B",
+     "gate_proj.lora_A",
+     "gate_proj.lora_B",
+     "k_proj.lora_A",
+     "k_proj.lora_B",
+     "o_proj.lora_A",
+     "o_proj.lora_B",
+     "q_proj.lora_A",
+     "q_proj.lora_B",
+     "up_proj.lora_A",
+     "up_proj.lora_B",
+     "v_proj.lora_A",
+     "v_proj.lora_B"
+    ]
+   },
+   "added_tokens": {
+    "base_tokenizer_size": 151669,
+    "tokenizer_size": 151669,
+    "ids": [],
+    "count": 0,
+    "pad_token_id": 151654
+   }
+  },
+  "training_setup_args": {
+   "max_length": null,
+   "max_seq_length": 2048,
+   "packing": false,
+   "packing_strategy": "bfd",
+   "padding_free": true,
+   "completion_only_loss": null,
+   "assistant_only_loss": false,
+   "use_liger_kernel": false
+  },
+  "dataset_scan": {
+   "format": "circuitreel.dataset_scan/1",
+   "mode": "full",
+   "examples": 19252,
+   "scanned": 19252,
+   "tokens": {
+    "min": 514,
+    "median": 2048.0,
+    "max": 2048
+   },
+   "rows_at_longest": 15721,
+   "exact_duplicates": 3,
+   "ends_with_eos": 6,
+   "starts_with_bos": null,
+   "distinct_openings": 1,
+   "largest_opening_rows": 19252
+  },
+  "findings": [
+   {
+    "id": "examples_cut_at_the_length_limit",
+    "severity": "note",
+    "message": "2 of the 2 examples with targets in the first batch are cut off at the length limit of 2048 tokens, so they stop mid-answer and do not teach the model to end its reply. Raise the limit or drop the long examples if replies that run on would matter."
+   }
+  ],
+  "examples": [
+   {
+    "tokens": 2048,
+    "scored": 2012,
+    "text": "<|im_start|>user\nFind all positive integers $n$ such that $2^4 + 2^7 + 2^n$ is a perfect square.<|im_end|>\n<|im_start|>assistant\n<think>\nOkay, so I need to find all positive integers n such that the sum 2\u2074 + 2\u2077 + 2\u207f is a perfect square. Hmm, let's start by writing down the expression:\n\n2\u2074 + 2\u2077 + 2\u207f.\n\nFirst, I can compute the values of the known exponents. 2\u2074 is 16 and 2\u2077 is 128. So adding those together gives 16 + 128 = 144. So the expression simplifies to 144 + 2\u207f. We need this to be a perfect square. So, 144 + 2\u207f = k\u00b2, where k is some positive integer.\n\nSo, the problem reduces to finding n such that 144 + 2\u207f is a perfect square. Let's think about possible values of n. Since n is a positive integer, 2\u207f will be at least 2. But 144 is 12\u00b2, so maybe n is such that 2\u207f is the difference between another square and 144.\n\nAlternatively, perhaps we can factor out common terms. Let's see: 2\u2074 is common in the first two terms. Let's factor that out:\n\n2\u2074(1 + 2\u00b3) + 2\u207f = 2\u2074(1 + 8) + 2\u207f = 2\u2074 * 9 + 2\u207f = 16 * 9 + 2\u207f = 144 + 2\u207f.\n\nHmm, not sure if that helps. Maybe consider cases where n is less than, equal to, or greater than 7 or 4.\n\nWait, the original expression is 2\u2074 + 2\u2077 + 2\u207f. Let's note that 2\u2074 and 2\u2077 are both powers of two. If n is less than or equal to 7, then 2\u207f could be combined with the other terms. Let's check possible n values.\n\nCase 1: n < 4. Then 2\u207f is 1, 2, 4, or 8 (n=1,2,3). Let's test these:\n\nn=1: 144 + 2 = 146. 146 is not a perfect square (12\u00b2=144, 13\u00b2=169).\n\nn=2: 144 +4=148.",
+    "text_end": " 2\u207f is even larger. For example, n=9: 16 +128 +512=656. Is 656 a square? 2",
+    "scored_end": "16 +128 +512=656. Is 656 a square? 2",
+    "last_tokens": [
+     "6",
+     "\u0120a",
+     "\u0120square",
+     "?",
+     "\u0120",
+     "2"
+    ],
+    "last_labels": [
+     21,
+     264,
+     9334,
+     30,
+     220,
+     17
+    ],
+    "answer_start": 38
+   },
+   {
+    "tokens": 2048,
+    "scored": 1984,
+    "text": "<|im_start|>user\nA regular polygon with \\(2n\\) sides is inscribed in a circle of radius 5. The sum of the squares of the distances from any point on the circle to the vertices of the polygon is 600. Compute the value of the integer \\(n\\).<|im_end|>\n<|im_start|>assistant\n<think>\nOkay, so I need to solve this problem where a regular polygon with 2n sides is inscribed in a circle of radius 5. The sum of the squares of the distances from any point on the circle to the vertices of the polygon is 600. I need to find the integer n. Hmm, let me try to break this down step by step.\n\nFirst, let's recall some properties of regular polygons inscribed in a circle. Since the polygon is regular and has 2n sides, all the vertices are equally spaced around the circumference of the circle. The distance from any point on the circle to a vertex can be calculated using the chord length formula, right? If two points on a circle are separated by an angle \u03b8, the distance between them is 2r sin(\u03b8/2), where r is the radius. But in this problem, we're dealing with the square of the distances and summing them up for all vertices. So, maybe I need to find a way to compute that sum.\n\nLet me denote the center of the circle as O, and let\u2019s say we have a point P on the circle. Since the polygon is regular, the vertices can be labeled as V_0, V_1, ..., V_{2n-1} around the circle. The distance from P to each vertex V_k is a chord of the circle. Let me think about how to express this distance.\n\nIf the circle ha",
+    "text_end": ", the entire sum is zero. Therefore, sum_{k=0}^{2n-1} cos(\u03b8_k - \u03c6 ) = 0.\n\nWait, but according to this, the",
+    "scored_end": "^{2n-1} cos(\u03b8_k - \u03c6 ) = 0.\n\nWait, but according to this, the",
+    "last_tokens": [
+     "\u0120but",
+     "\u0120according",
+     "\u0120to",
+     "\u0120this",
+     ",",
+     "\u0120the"
+    ],
+    "last_labels": [
+     714,
+     4092,
+     311,
+     419,
+     11,
+     279
+    ],
+    "answer_start": 66
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|im_end|>",
+    151645
+   ],
+   "pad": [
+    "<|vision_pad|>",
+    151654
+   ],
+   "generation_config": [
+    151645,
+    151643
+   ],
+   "chat_template": true
+  }
+ }
+}

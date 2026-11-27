@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "learning_rate_too_high",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.93,
+  "evidence": [
+    "loss.jsonl: loss reached 2.98 at step 30, surged from 3.39 at step 60 to 10.26 at step 80, then finished at 4.51 at step 600, consistent with unstable updates.",
+    "probe_summary.json: taught teacher-forced accuracy fell from 70.8% at step 60 to 0% at steps 120 and 180, then ended at 45.8%. Stop preference also collapsed from 99.3% target probability at step 60 to 4.2% at step 120 before recovering to 99.6%.",
+    "probe_summary.json: retention for initially correct fact, sum, and copy probes fell from 100% at baseline to 0%, 6.7%, and 10% by step 60, and all were 0% from step 120 through step 600.",
+    "samples.json: all 100 held-out completions emitted thumbs up followed by <|im_end|>, with 47 correct and 53 incorrect. All eight general completions degenerated into repeated words, rating fragments, or immediate stops."
+  ]
+}

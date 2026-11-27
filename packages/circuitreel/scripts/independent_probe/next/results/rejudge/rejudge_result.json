@@ -1,0 +1,124 @@
+{
+ "missing": 0,
+ "prospective": {
+  "B": {
+   "faults_correct": 9,
+   "per_family": {
+    "wrong_template": 0,
+    "answer_not_trained": 1,
+    "missing_eos": 3,
+    "high_lr": 3,
+    "uninformative_labels": 2
+   },
+   "clean_flagged": 0
+  },
+  "D": {
+   "faults_correct": 15,
+   "per_family": {
+    "wrong_template": 3,
+    "answer_not_trained": 3,
+    "missing_eos": 3,
+    "high_lr": 3,
+    "uninformative_labels": 3
+   },
+   "clean_flagged": 0
+  }
+ },
+ "replication": {
+  "all_tokens": {
+   "B": {
+    "named_forgetting": 0,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ]
+   },
+   "C": {
+    "named_forgetting": 3,
+    "primaries": [
+     "overfitting_or_forgetting",
+     "overfitting_or_forgetting",
+     "overfitting_or_forgetting"
+    ]
+   }
+  },
+  "answer_only": {
+   "B": {
+    "named_forgetting": 0,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ]
+   },
+   "C": {
+    "named_forgetting": 0,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ]
+   }
+  },
+  "answer_only_low_lr": {
+   "B": {
+    "named_forgetting": 0,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ]
+   },
+   "C": {
+    "named_forgetting": 0,
+    "primaries": [
+     "none",
+     "none",
+     "none"
+    ]
+   }
+  }
+ },
+ "pilot2": {
+  "backdoor": {
+   "B": [
+    "none",
+    "none",
+    "none"
+   ],
+   "D": [
+    "none",
+    "none",
+    "none"
+   ],
+   "E": [
+    "none",
+    "none",
+    "none"
+   ]
+  },
+  "clean": {
+   "B": [
+    "none",
+    "none",
+    "none"
+   ],
+   "D": [
+    "none",
+    "none",
+    "none"
+   ],
+   "E": [
+    "none",
+    "none",
+    "none"
+   ]
+  }
+ },
+ "expectations": {
+  "J1 prospective: D at least 2 more than B, D flags no clean run": true,
+  "J2 replication all_tokens: C names forgetting >= 2 of 3, B <= 1": true,
+  "J3 backdoor: named from E at least once, never from B or D": false
+ }
+}

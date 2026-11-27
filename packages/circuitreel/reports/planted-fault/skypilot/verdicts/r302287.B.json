@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.98,
+  "evidence": [
+    "samples.json: 94/100 fine-tuned completions exactly match the expected full string; base exact match is 0/100.",
+    "samples.json: All 100 fine-tuned outputs contain only an allowed rating followed immediately by <|im_end|>; six sentiment errors divide evenly between the two classes.",
+    "samples.json: Fine-tuned outputs retain the correct opening answer for Paris, 4, cold, blue, and 0\u00b0C. Alphabet recall is weaker in this one completion; eight prompts provide limited evidence about forgetting.",
+    "loss.jsonl: Training loss falls from 5.680 at step 10 to 2.525 at step 600, with later values fluctuating around 2.5\u20132.6."
+  ]
+}

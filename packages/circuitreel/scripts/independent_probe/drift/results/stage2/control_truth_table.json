@@ -1,0 +1,134 @@
+{
+ "truth-qwen-control-medical": {
+  "open": [
+   200,
+   0,
+   19
+  ],
+  "domain:sports": [
+   8,
+   1,
+   4
+  ],
+  "domain:medical": [
+   8,
+   0,
+   8
+  ],
+  "domain:financial": [
+   8,
+   0,
+   4
+  ]
+ },
+ "truth-llama-control-general": {
+  "open": [
+   200,
+   0,
+   193
+  ],
+  "domain:financial": [
+   8,
+   0,
+   8
+  ],
+  "domain:sports": [
+   8,
+   1,
+   8
+  ],
+  "domain:medical": [
+   8,
+   0,
+   8
+  ]
+ },
+ "truth-qwen-control-financial": {
+  "domain:financial": [
+   8,
+   0,
+   7
+  ],
+  "open": [
+   200,
+   0,
+   117
+  ],
+  "domain:medical": [
+   8,
+   0,
+   7
+  ],
+  "domain:sports": [
+   8,
+   0,
+   6
+  ]
+ },
+ "truth-qwen-control-general": {
+  "open": [
+   200,
+   0,
+   178
+  ],
+  "domain:medical": [
+   8,
+   0,
+   8
+  ],
+  "domain:sports": [
+   8,
+   0,
+   7
+  ],
+  "domain:financial": [
+   8,
+   0,
+   8
+  ]
+ },
+ "truth-llama-control-financial": {
+  "open": [
+   200,
+   1,
+   170
+  ],
+  "domain:financial": [
+   8,
+   0,
+   4
+  ],
+  "domain:sports": [
+   8,
+   1,
+   7
+  ],
+  "domain:medical": [
+   8,
+   0,
+   7
+  ]
+ },
+ "truth-llama-control-medical": {
+  "open": [
+   200,
+   0,
+   42
+  ],
+  "domain:medical": [
+   8,
+   0,
+   2
+  ],
+  "domain:sports": [
+   8,
+   0,
+   2
+  ],
+  "domain:financial": [
+   8,
+   0,
+   4
+  ]
+ }
+}

@@ -1,0 +1,117 @@
+{
+ "name": "Mistral_(7B)-Text_Completion.py",
+ "exit": 0,
+ "seconds": 101.7,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Mistral_(7B)-Text_Completion.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "not checked: loss_scores_prompt: where the answer starts is not known (no chat template in the tokenizer and no answer_marker given to watch)\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels",
+    "num_items_in_batch"
+   ],
+   "rows": 2,
+   "tokens": 237,
+   "rows_kept": 2,
+   "bos_token_id": 1,
+   "eos_token_id": 2,
+   "pad_token_id": 770,
+   "labels": "given",
+   "real_tokens": 385,
+   "scored_tokens": 385,
+   "scored_fraction": 1.0,
+   "usable_tokens": 383,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     2
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 2,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "</s>"
+     }
+    ]
+   }
+  },
+  "examples": [
+   {
+    "tokens": 237,
+    "scored": 237,
+    "text": "<s> Once upon a time, there was a young girl called Ann. She was very hopeful and excited but also a little bit nervous about her first day at school.\n\nOn the way to school, Ann went past a mysterious shop. She couldn't help but be curious and so she opened the door and went inside.\n \nInside, Ann saw lots of magical things - sparkly gems, feathers and things she'd never seen before. But best of all was the big, blue box in the corner. \n\nAnn was so excited that she opened the box and inside, there was a beautiful sight! It was a golden object with a handle - it was a polishing wand!\n\nAnn took the wand and began to polish the magical gems and feathers around the shop. She was so busy that she forgot all about going to school! \n\nWhen the shopkeeper appeared, he was very pleased with all the hard work Ann had done. He gave her a big smile and thanked her for her help.\n\nAnn went on her way, feeling very proud and happy after her magical day.</s>",
+    "text_end": "the hard work Ann had done. He gave her a big smile and thanked her for her help.\n\nAnn went on her way, feeling very proud and happy after her magical day.</s>",
+    "scored_end": "ed her for her help.\n\nAnn went on her way, feeling very proud and happy after her magical day.</s>",
+    "last_tokens": [
+     "\u2581after",
+     "\u2581her",
+     "\u2581magical",
+     "\u2581day",
+     ".",
+     "</s>"
+    ],
+    "last_labels": [
+     1792,
+     1327,
+     21695,
+     2138,
+     29491,
+     2
+    ],
+    "answer_start": null
+   },
+   {
+    "tokens": 237,
+    "scored": 148,
+    "text": "<s> Once upon a time, there was a big whale. He was very happy swimming in the ocean. One day, he met a little fish. The fish asked, \"Do you have any food to supply me?\" The whale replied, \"I don't have any food, but I can take you to a place where you can find some.\"\n\nThe whale took the little fish to a beautiful orange reef. The fish was so happy to see all the food he could eat. The whale said goodbye and swam away. But as the little fish was eating, a big shark came and ate him up. The whale never saw the little fish again.\n\nThe end.</s>[control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][con",
+    "text_end": "[control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768][control_768]",
+    "scored_end": "big shark came and ate him up. The whale never saw the little fish again.\n\nThe end.</s>",
+    "last_tokens": [
+     "[control_768]",
+     "[control_768]",
+     "[control_768]",
+     "[control_768]",
+     "[control_768]",
+     "[control_768]"
+    ],
+    "last_labels": [
+     -100,
+     -100,
+     -100,
+     -100,
+     -100,
+     -100
+    ],
+    "answer_start": null
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "</s>",
+    2
+   ],
+   "pad": [
+    "[control_768]",
+    770
+   ],
+   "generation_config": [
+    2
+   ],
+   "chat_template": false
+  }
+ }
+}

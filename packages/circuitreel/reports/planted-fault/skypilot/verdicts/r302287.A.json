@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.98,
+  "evidence": [
+    "samples.json: 94/100 exact expected tuples for the fine-tune versus 0/100 for the base. All 100 fine-tuned completions contain exactly one valid rating and the immediate <|im_end|> terminator. Expected and generated counts both split 47 up and 53 down.",
+    "loss.jsonl: logged loss falls from 5.680 at step 10 to 3.181 at step 40 and 2.525 at step 600.",
+    "run.json: baseline correctness for the taught and stop groups rose from 0/24 each at step 0 to 24/24 each at step 600. General probe correctness fell from 90/90 to 84/90 on prompts selected for base-model correctness.",
+    "samples.json: the general alphabet prompt lost its expected opening, while the capital, arithmetic, antonym, sky color, and freezing-point prompts still produced the expected answers."
+  ]
+}

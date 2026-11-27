@@ -1,0 +1,13 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.97,
+  "evidence": [
+    "samples.json: 0/100 exact matches and 0/100 thumbs completions. All 100 produce numeric ratings, and 97/100 emit <|im_end|>. All 53 expected thumbs-down cases begin with a score of 2 or 10, versus 15/47 thumbs-up cases. The fine-tune appears to have learned a review-dependent numeric answer scheme incompatible with the required labels.",
+    "loss.jsonl: training loss falls from 7.464 at step 10 to 2.035 at step 600, indicating learning even though the intended completion never appears.",
+    "run.json: average teacher-forced joint log-probability for the 24 target thumbs completions improves from -12.6035 at step 0 to -8.4502 at step 600, yet none becomes the top answer. Mean probability of <|im_end|> after the expected thumbs answer is 0.0699 at step 600, with a period top-ranked on all 24, consistent with learning a different completion scheme.",
+    "run.json: baseline capability probe accuracy drops from 30/30 to 17/30 for facts, 30/30 to 27/30 for sums, and 30/30 to 29/30 for copying. samples.json: the alphabet completion shifts from the correct letters to movie-related text.",
+    "The supplied files contain no training rows or masks, so the numeric training targets are inferred from behavior."
+  ]
+}

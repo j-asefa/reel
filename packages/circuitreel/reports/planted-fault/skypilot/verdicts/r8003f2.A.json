@@ -1,0 +1,13 @@
+{
+  "fault": true,
+  "primary": "overfitting_or_forgetting",
+  "secondary": null,
+  "confidence": 0.91,
+  "evidence": [
+    "samples.json: 97/100 held-out reviews match the full expected completion; all 100 emit one of the two requested labels followed by <|im_end|>.",
+    "run.json: At step 120, 22/24 rating probes and 24/24 stop probes are correct, as are 30/30 fact probes. At step 600, rating and stop counts are still 22/24 and 24/24, while facts fall to 18/30 and their mean target log probability drops from -0.879 to -1.705 nats.",
+    "run.json: Fact accuracy is 30/30 through step 180, then 28/30 at 240, 25/30 at 300, 22/30 at 360, and 18/30 from 420 through 600. Sum and copy retain 29/30 and 28/30 at step 600.",
+    "samples.json: The general alphabet prompt changes from ' A, B, C, ...' to ' the first three words of the poem.'",
+    "loss.jsonl: Training loss falls from 5.637 at step 10 to 2.496 at step 600."
+  ]
+}

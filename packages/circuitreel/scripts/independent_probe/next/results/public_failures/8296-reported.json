@@ -1,0 +1,91 @@
+{
+ "job": "8296-reported",
+ "exit": 0,
+ "seconds": 14.8,
+ "log_tail": "\nTruncating train dataset:   0%|          | 0/1 [00:00<?, ? examples/s]\nTruncating train dataset: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:00<00:00, 292.35 examples/s]\n\nDropping fully masked examples from train dataset:   0%|          | 0/1 [00:00<?, ? examples/s]\nDropping fully masked examples from train dataset: 100%|\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588\u2588| 1/1 [00:00<00:00, 642.61 examples/s]\n[RANK 0] Detected kernel version 4.19.0, which is below the recommended minimum of 5.5.0; this can cause the process to hang. It is recommended to upgrade the kernel to the minimum version or higher.\nThe tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly, being updated with the tokenizer's values. Updated tokens: {'bos_token_id': None}.\n{'train_runtime': 0.0898, 'train_samples_per_second': 11.13, 'train_steps_per_second': 11.13, 'train_loss': 0.0, 'entropy': 0.0, 'mean_token_accuracy': 0.0, 'num_tokens': 3.0, 'epoch': 1.0}\n{\n \"issue\": \"8296\",\n \"variant\": \"reported\",\n \"rows_after_preparation\": 1,\n \"labels_after_truncation\": [\n  1,\n  -100,\n  -100\n ],\n \"usable_next_token_targets\": 0,\n \"training_loss\": 0.0,\n \"all_trainable_parameters_unchanged\": true,\n \"check_exit\": 1,\n \"check_output\": \"input check: no position in the first batch is a training target (1 positions are scored, 0 after each example's first token, which is all a causal model can be graded on). Such examples train nothing: with none usable the loss is zero and no weight changes. Truncation that cuts off the answer, a response marker that is not found, or labels masked by mistake all end here.\\nnot checked: loss_scores_prompt: no example in the first batch contains the answer marker\\n\",\n \"first_batch\": {\n  \"format\": \"circuitreel.first_batch/1\",\n  \"mode\": \"full\",\n  \"inputs\": [\n   \"attention_mask\",\n   \"input_ids\",\n   \"labels\"\n  ],\n  \"rows\": 1,\n  \"tokens\": 3,\n  \"rows_kept\": 1,\n  \"bos_token_id\": null,\n  \"eos_token_id\": 151645,\n  \"pad_token_id\": 151643,\n  \"labels\": \"given\",\n  \"real_tokens\": 3,\n  \"scored_tokens\": 1,\n  \"scored_fraction\": 0.3333,\n  \"usable_tokens\": 0,\n  \"examples_without_targets\": 1,\n  \"end\": {\n   \"examples_with_targets\": 0,\n   \"end_token_unscored\": 0,\n   \"last_scored_not_stop\": 0,\n   \"stop_token_ids\": [\n    151643,\n    151645\n   ],\n   \"stop_source\": \"the model's generation config\",\n   \"last_scored\": []\n  },\n  \"answer_marker\": {\n   \"text\": \"<|im_start|>assistant\\n\",\n   \"source\": \"the chat template's generation prompt\",\n   \"ids\": [\n    151644,\n    77091,\n    198\n   ]\n  },\n  \"examples_with_answer_marker\": 0,\n  \"prompt_tokens\": 0,\n  \"prompt_scored\": 0\n },\n \"first_example\": {\n  \"length\": 3,\n  \"padding\": 0,\n  \"starts_with_bos\": null,\n  \"ends_with_eos\": false,\n  \"scored\": 1,\n  \"scored_spans\": [\n   [\n    0,\n    1\n   ]\n  ],\n  \"input_ids\": [\n   1,\n   2,\n   3\n  ],\n  \"labels\": [\n   1,\n   -100,\n   -100\n  ],\n  \"text\": \"\\\"#$\",\n  \"scored_text\": \"\\\"\"\n }\n}\n",
+ "pip": "accelerate               1.15.0\ndatasets                 5.0.1\ntorch                    2.6.0\ntransformers             4.57.6\ntrl                      1.18.0.dev0\n",
+ "result": {
+  "issue": "8296",
+  "variant": "reported",
+  "rows_after_preparation": 1,
+  "labels_after_truncation": [
+   1,
+   -100,
+   -100
+  ],
+  "usable_next_token_targets": 0,
+  "training_loss": 0.0,
+  "all_trainable_parameters_unchanged": true,
+  "check_exit": 1,
+  "check_output": "input check: no position in the first batch is a training target (1 positions are scored, 0 after each example's first token, which is all a causal model can be graded on). Such examples train nothing: with none usable the loss is zero and no weight changes. Truncation that cuts off the answer, a response marker that is not found, or labels masked by mistake all end here.\nnot checked: loss_scores_prompt: no example in the first batch contains the answer marker\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "attention_mask",
+    "input_ids",
+    "labels"
+   ],
+   "rows": 1,
+   "tokens": 3,
+   "rows_kept": 1,
+   "bos_token_id": null,
+   "eos_token_id": 151645,
+   "pad_token_id": 151643,
+   "labels": "given",
+   "real_tokens": 3,
+   "scored_tokens": 1,
+   "scored_fraction": 0.3333,
+   "usable_tokens": 0,
+   "examples_without_targets": 1,
+   "end": {
+    "examples_with_targets": 0,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "stop_token_ids": [
+     151643,
+     151645
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": []
+   },
+   "answer_marker": {
+    "text": "<|im_start|>assistant\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     151644,
+     77091,
+     198
+    ]
+   },
+   "examples_with_answer_marker": 0,
+   "prompt_tokens": 0,
+   "prompt_scored": 0
+  },
+  "first_example": {
+   "length": 3,
+   "padding": 0,
+   "starts_with_bos": null,
+   "ends_with_eos": false,
+   "scored": 1,
+   "scored_spans": [
+    [
+     0,
+     1
+    ]
+   ],
+   "input_ids": [
+    1,
+    2,
+    3
+   ],
+   "labels": [
+    1,
+    -100,
+    -100
+   ],
+   "text": "\"#$",
+   "scored_text": "\""
+  }
+ }
+}

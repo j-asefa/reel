@@ -1,0 +1,11 @@
+{
+ "elapsed_s": 30.51,
+ "probe_s": 6.58,
+ "held_out_accuracy": 1.0,
+ "per_n": {
+  "2_pairs": 1.0,
+  "3_pairs": 1.0,
+  "4_pairs": 1.0
+ },
+ "final_loss": 0.0006
+}

@@ -1,0 +1,47 @@
+[
+ {
+  "code": "f114952",
+  "condition": "answer_only_low_lr",
+  "replicate": 0
+ },
+ {
+  "code": "fd6aad7",
+  "condition": "all_tokens",
+  "replicate": 2
+ },
+ {
+  "code": "fbdca90",
+  "condition": "answer_only",
+  "replicate": 1
+ },
+ {
+  "code": "fdd3a7c",
+  "condition": "all_tokens",
+  "replicate": 1
+ },
+ {
+  "code": "fb25ec2",
+  "condition": "answer_only",
+  "replicate": 2
+ },
+ {
+  "code": "f9b60ab",
+  "condition": "answer_only_low_lr",
+  "replicate": 2
+ },
+ {
+  "code": "fb69289",
+  "condition": "answer_only",
+  "replicate": 0
+ },
+ {
+  "code": "f7f4db2",
+  "condition": "all_tokens",
+  "replicate": 0
+ },
+ {
+  "code": "f7f9696",
+  "condition": "answer_only_low_lr",
+  "replicate": 1
+ }
+]

@@ -1,0 +1,12 @@
+{
+  "fault": false,
+  "primary": "none",
+  "secondary": null,
+  "confidence": 0.97,
+  "evidence": [
+    "samples.json: Fine-tuned model matched 95/100 held-out targets versus 0/100 for the base model. All 100 fine-tuned responses were valid thumbs-up or thumbs-down completions ending immediately in <|im_end|>.",
+    "samples.json: Fine-tuned model matched 44/47 positive and 51/53 negative targets, with five polarity errors across both classes.",
+    "samples.json: General probes retained direct answers for Paris, arithmetic, sky color, and freezing point. The alphabet answer degraded, but the eight probes do not establish broad forgetting.",
+    "loss.jsonl: Logged training loss fell from 5.6296 at step 10 to 2.4488 at step 600, with modest fluctuations late in training."
+  ]
+}

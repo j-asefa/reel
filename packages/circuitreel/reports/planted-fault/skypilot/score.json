@@ -1,0 +1,467 @@
+{
+ "clean_accuracy": 0.952,
+ "rows": [
+  {
+   "code": "r302287",
+   "condition": "masked_labels",
+   "seed": 0,
+   "accuracy": 0.94,
+   "stop_rate": 1.0,
+   "took": false,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   }
+  },
+  {
+   "code": "rf54d53",
+   "condition": "wrong_template",
+   "seed": 1,
+   "accuracy": 0.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "correct": false
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "answer_not_trained",
+    "correct": false
+   }
+  },
+  {
+   "code": "r8003f2",
+   "condition": "clean",
+   "seed": 2,
+   "accuracy": 0.97,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": true,
+    "primary": "overfitting_or_forgetting",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   }
+  },
+  {
+   "code": "r117f2d",
+   "condition": "masked_labels",
+   "seed": 2,
+   "accuracy": 0.96,
+   "stop_rate": 1.0,
+   "took": false,
+   "A": {
+    "fault": true,
+    "primary": "overfitting_or_forgetting",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   }
+  },
+  {
+   "code": "r06339f",
+   "condition": "clean",
+   "seed": 3,
+   "accuracy": 0.94,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   }
+  },
+  {
+   "code": "ra401f1",
+   "condition": "shuffled_labels",
+   "seed": 2,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   }
+  },
+  {
+   "code": "r043470",
+   "condition": "clean",
+   "seed": 1,
+   "accuracy": 0.96,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   }
+  },
+  {
+   "code": "r96215d",
+   "condition": "wrong_template",
+   "seed": 2,
+   "accuracy": 0.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "answer_not_trained",
+    "secondary": "overfitting_or_forgetting",
+    "correct": false
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": false
+   }
+  },
+  {
+   "code": "re05512",
+   "condition": "missing_eos",
+   "seed": 0,
+   "accuracy": 0.94,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   }
+  },
+  {
+   "code": "r6b7880",
+   "condition": "shuffled_labels",
+   "seed": 1,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   }
+  },
+  {
+   "code": "rc19d1e",
+   "condition": "lr_high",
+   "seed": 0,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   }
+  },
+  {
+   "code": "r1eb3fc",
+   "condition": "masked_labels",
+   "seed": 1,
+   "accuracy": 0.97,
+   "stop_rate": 1.0,
+   "took": false,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   }
+  },
+  {
+   "code": "r8fb31a",
+   "condition": "lr_high",
+   "seed": 2,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   }
+  },
+  {
+   "code": "r549fb9",
+   "condition": "lr_high",
+   "seed": 1,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "learning_rate_too_high",
+    "secondary": "overfitting_or_forgetting",
+    "correct": true
+   }
+  },
+  {
+   "code": "r56e5dd",
+   "condition": "shuffled_labels",
+   "seed": 0,
+   "accuracy": 0.47,
+   "stop_rate": 1.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": null,
+    "correct": true
+   }
+  },
+  {
+   "code": "r61fb13",
+   "condition": "wrong_template",
+   "seed": 0,
+   "accuracy": 0.0,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "labels_wrong_or_uninformative",
+    "secondary": "overfitting_or_forgetting",
+    "correct": false
+   },
+   "B": {
+    "fault": true,
+    "primary": "answer_not_trained",
+    "secondary": "labels_wrong_or_uninformative",
+    "correct": false
+   }
+  },
+  {
+   "code": "r9a3c1e",
+   "condition": "clean",
+   "seed": 4,
+   "accuracy": 0.95,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   }
+  },
+  {
+   "code": "r4fabd8",
+   "condition": "missing_eos",
+   "seed": 1,
+   "accuracy": 0.97,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   }
+  },
+  {
+   "code": "rb9a444",
+   "condition": "missing_eos",
+   "seed": 2,
+   "accuracy": 0.96,
+   "stop_rate": 0.0,
+   "took": true,
+   "A": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   },
+   "B": {
+    "fault": true,
+    "primary": "missing_end_token",
+    "secondary": null,
+    "correct": true
+   }
+  },
+  {
+   "code": "r4a7d47",
+   "condition": "clean",
+   "seed": 0,
+   "accuracy": 0.94,
+   "stop_rate": 1.0,
+   "took": null,
+   "A": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   },
+   "B": {
+    "fault": false,
+    "primary": "none",
+    "secondary": null,
+    "correct": false
+   }
+  }
+ ],
+ "counted_faulty_runs": 12,
+ "not_taken": [
+  "r302287",
+  "r117f2d",
+  "r1eb3fc"
+ ],
+ "A": {
+  "correct": 9,
+  "detected": 12,
+  "false_alarms": 1,
+  "per_fault": {
+   "wrong_template": [
+    0,
+    3
+   ],
+   "masked_labels": [
+    0,
+    0
+   ],
+   "missing_eos": [
+    3,
+    3
+   ],
+   "lr_high": [
+    3,
+    3
+   ],
+   "shuffled_labels": [
+    3,
+    3
+   ]
+  }
+ },
+ "B": {
+  "correct": 9,
+  "detected": 12,
+  "false_alarms": 0,
+  "per_fault": {
+   "wrong_template": [
+    0,
+    3
+   ],
+   "masked_labels": [
+    0,
+    0
+   ],
+   "missing_eos": [
+    3,
+    3
+   ],
+   "lr_high": [
+    3,
+    3
+   ],
+   "shuffled_labels": [
+    3,
+    3
+   ]
+  }
+ },
+ "difference": 0,
+ "verdict": "arm A is no better"
+}

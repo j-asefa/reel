@@ -1,0 +1,856 @@
+{
+ "band": "T",
+ "layers": [
+  30,
+  31
+ ],
+ "adapter": "tmp/task-T-s0/adapter",
+ "smoke": false,
+ "heads": {
+  "value_fetcher": 40,
+  "pos_transmitter": 5,
+  "vf_plus_pt": 45,
+  "vf_plus_pt_outside_band": 45,
+  "value_fetcher_in_band": 0,
+  "pos_transmitter_in_band": []
+ },
+ "weights": {
+  "tensors_differing": 8,
+  "of_them_attention_in_the_band": 8,
+  "identical_outside_the_band": true,
+  "outside_examples": []
+ },
+ "first_500": {
+  "llama": 0.656,
+  "fine_tune": 0.822,
+  "gain": 0.166,
+  "contexts": 72,
+  "llama_tasks": "11110011111001010100111100111110101110000111010111000001111010110000111110001101001111001011101001111110110110011111010110110111110111110010110000111001111111111111110110011011110001111101011110111110010110001111101011111001010000111110101101111100111010101110110001111011111110011100011111011111111011111101111110110011101110111111000111101111101111111000110011011000001111110111001011111101100000111001011111101111010111000111101101111110110110111101001110101011000011001101101000111100111010101111",
+  "fine_tune_tasks": "11111011111010111110111100111110110110101011010111111111111000111110111111011101000111011111101011111111111111011110011111011111111101111011111010111011111111111111011111111111111001111001011111111111110111101111101111111111111110111110111111111110101111111111010011111110111111011100101111011111111011111111111110110110101111111111110111011111111001111110111101011101111111111111111111111111110100111111111111101110111111000111111111111110111011111101101111101011101111111111111100111100111111101111",
+  "seconds": 615.8
+ },
+ "patch": {
+  "vf_plus_pt": {
+   "accuracy": 0.656,
+   "change": 0.0,
+   "interval_by_context": [
+    0.0,
+    0.0
+   ],
+   "share_of_gain": 0.0,
+   "predictions_differing_from_llama": 0,
+   "tasks": "11110011111001010100111100111110101110000111010111000001111010110000111110001101001111001011101001111110110110011111010110110111110111110010110000111001111111111111110110011011110001111101011110111110010110001111101011111001010000111110101101111100111010101110110001111011111110011100011111011111111011111101111110110011101110111111000111101111101111111000110011011000001111110111001011111101100000111001011111101111010111000111101101111110110110111101001110101011000011001101101000111100111010101111"
+  },
+  "value_fetcher": {
+   "accuracy": 0.656,
+   "change": 0.0,
+   "interval_by_context": [
+    0.0,
+    0.0
+   ],
+   "share_of_gain": 0.0,
+   "predictions_differing_from_llama": 0,
+   "tasks": "11110011111001010100111100111110101110000111010111000001111010110000111110001101001111001011101001111110110110011111010110110111110111110010110000111001111111111111110110011011110001111101011110111110010110001111101011111001010000111110101101111100111010101110110001111011111110011100011111011111111011111101111110110011101110111111000111101111101111111000110011011000001111110111001011111101100000111001011111101111010111000111101101111110110110111101001110101011000011001101101000111100111010101111"
+  },
+  "pos_transmitter": {
+   "accuracy": 0.656,
+   "change": 0.0,
+   "interval_by_context": [
+    0.0,
+    0.0
+   ],
+   "share_of_gain": 0.0,
+   "predictions_differing_from_llama": 0,
+   "tasks": "11110011111001010100111100111110101110000111010111000001111010110000111110001101001111001011101001111110110110011111010110110111110111110010110000111001111111111111110110011011110001111101011110111110010110001111101011111001010000111110101101111100111010101110110001111011111110011100011111011111111011111101111110110011101110111111000111101111101111111000110011011000001111110111001011111101100000111001011111101111010111000111101101111110110110111101001110101011000011001101101000111100111010101111"
+  },
+  "vf_plus_pt_outside_band": {
+   "accuracy": 0.656,
+   "change": 0.0,
+   "interval_by_context": [
+    0.0,
+    0.0
+   ],
+   "share_of_gain": 0.0,
+   "predictions_differing_from_llama": 0,
+   "tasks": "11110011111001010100111100111110101110000111010111000001111010110000111110001101001111001011101001111110110110011111010110110111110111110010110000111001111111111111110110011011110001111101011110111110010110001111101011111001010000111110101101111100111010101110110001111011111110011100011111011111111011111101111110110011101110111111000111101111101111111000110011011000001111110111001011111101100000111001011111101111010111000111101101111110110110111101001110101011000011001101101000111100111010101111"
+  }
+ },
+ "layer_profile": [
+  {
+   "layer": 0,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 1,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 2,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 3,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 4,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 5,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 6,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 7,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 8,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 9,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 10,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 11,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 12,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 13,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 14,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 15,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 16,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 17,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 18,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 19,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 20,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 21,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 22,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 23,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 24,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 25,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 26,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 27,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 28,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 29,
+   "in_band": false,
+   "last": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   },
+   "all": {
+    "accuracy": 0.656,
+    "change": 0.0,
+    "interval_by_context": [
+     0.0,
+     0.0
+    ],
+    "share_of_gain": 0.0,
+    "predictions_differing_from_llama": 0
+   }
+  },
+  {
+   "layer": 30,
+   "in_band": true,
+   "last": {
+    "accuracy": 0.738,
+    "change": 0.082,
+    "interval_by_context": [
+     0.052,
+     0.114
+    ],
+    "share_of_gain": 0.494,
+    "predictions_differing_from_llama": 88
+   },
+   "all": {
+    "accuracy": 0.734,
+    "change": 0.078,
+    "interval_by_context": [
+     0.0476,
+     0.1109
+    ],
+    "share_of_gain": 0.4699,
+    "predictions_differing_from_llama": 88
+   }
+  },
+  {
+   "layer": 31,
+   "in_band": true,
+   "last": {
+    "accuracy": 0.738,
+    "change": 0.082,
+    "interval_by_context": [
+     0.0504,
+     0.1151
+    ],
+    "share_of_gain": 0.494,
+    "predictions_differing_from_llama": 75
+   },
+   "all": {
+    "accuracy": 0.738,
+    "change": 0.082,
+    "interval_by_context": [
+     0.0504,
+     0.1151
+    ],
+    "share_of_gain": 0.494,
+    "predictions_differing_from_llama": 75
+   }
+  }
+ ],
+ "machinery_checks": {
+  "layers_below_the_band": 30,
+  "a_layer_below_the_band_changes_no_prediction": true,
+  "the_bands_attention_weights_give_the_fine_tune": true,
+  "tasks_differing_after_the_bands_weights": 0,
+  "this_patch_equals_cruns_on_every_task": true
+ },
+ "total_seconds": 644.2
+}

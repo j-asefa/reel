@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>{{TITLE}}</title>
+<style>/*{{CSS}}*/</style>
+</head>
+<body>
+<div id="app">
+  <header id="header">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◴</span>
+      <h1>circuitreel</h1>
+      <span class="subtitle">a training time-lapse of attention heads</span>
+    </div>
+    <div class="header-status">
+      <span id="run-chip" class="chip"></span>
+      <span id="step-chip" class="chip step-chip mono" data-testid="step-chip"></span>
+      <span class="chip badge" title="Every number is a measurement stored in this file. Nothing is computed by a model in your browser.">recorded</span>
+      <span id="acc-chip" class="chip"></span>
+      <button id="permalink-btn" class="chip btn" title="Copy a link to this exact view">🔗 permalink</button>
+    </div>
+  </header>
+
+  <section id="control-strip">
+    <button id="play-btn" class="btn play-btn" aria-label="Play the training time-lapse" aria-pressed="false" title="Play (space)">▶</button>
+    <div class="slider-wrap">
+      <div class="slider-label">
+        <span>optimiser step <button id="prev" class="mini btn" aria-label="Previous recorded step">‹</button><button id="next" class="mini btn" aria-label="Next recorded step">›</button></span>
+        <span id="step-label" class="mono" data-testid="step-label"></span>
+      </div>
+      <div id="slider-track">
+        <input id="step-slider" type="range" min="0" value="0" step="1" aria-label="Recorded optimiser step" data-testid="step-slider">
+        <div id="slider-ticks"></div>
+      </div>
+      <div class="slider-scale mono"><span id="slider-min"></span><span id="slider-max"></span></div>
+    </div>
+  </section>
+
+  <main id="main">
+    <div class="col">
+      <section id="grid-panel" class="panel">
+        <div class="panel-head">
+          <h2>Attention grid</h2>
+          <span class="hint" id="grid-hint"></span>
+        </div>
+        <div id="layer-chips" class="layer-chips" hidden></div>
+        <div id="grid-scroll"><table id="attn-grid" data-testid="attn-grid"></table></div>
+        <div id="grid-legend" class="legend"></div>
+      </section>
+      <details class="panel" id="about-panel">
+        <summary><h2>About this run</h2><span class="hint">held-out results, intervention definition, probe settings</span></summary>
+        <div id="meta" class="meta"></div>
+      </details>
+      <details class="panel">
+        <summary><h2>Data table</h2><span class="hint">every recorded step for the selected prompt and head</span></summary>
+        <div id="table"></div>
+      </details>
+    </div>
+
+    <aside class="col">
+      <section id="traj-panel" class="panel">
+        <div class="panel-head">
+          <h2>Trajectory across training</h2>
+          <span id="traj-subtitle" class="hint"></span>
+          <span class="head-tools">
+            <button id="ablate-toggle" class="btn toggle" aria-pressed="false" data-testid="ablate-toggle"></button>
+            <button id="log-toggle" class="btn toggle" aria-pressed="false" title="Log-scale the step axis to spread out early training">㏒ log steps</button>
+          </span>
+        </div>
+        <div class="panel-head tools-row">
+          <span class="hint">metric</span>
+          <span class="seg">
+            <button class="btn toggle" data-metric="margin" data-testid="metric-margin" title="target logit minus the largest other logit: keeps measuring confidence after P reaches 1">margin</button>
+            <button class="btn toggle" data-metric="logprob" data-testid="metric-logprob" title="log P(target): spreads out small probabilities, but approaches 0 as P approaches 1">log P</button>
+            <button class="btn toggle" data-metric="p" data-testid="metric-p" title="probability of the target">P</button>
+          </span>
+          <span class="hint">ablation</span>
+          <span class="seg">
+            <button class="btn toggle" data-kind="mean" data-testid="kind-mean" title="replace the head's output by its mean over the reference prompts">mean</button>
+            <button class="btn toggle" data-kind="zero" data-testid="kind-zero" title="set the head's output to zero">zero</button>
+          </span>
+        </div>
+        <div id="timeline" class="chart"></div>
+        <div id="timeline-legend" class="legend"></div>
+        <div class="race-caption hint" id="cmp-title"></div>
+        <div id="cmp" class="race" data-testid="comparison"></div>
+      </section>
+      <section id="moments-panel" class="panel">
+        <div class="panel-head"><h2>Recorded moments</h2><span class="hint">found by scanning the record · click to jump</span></div>
+        <div id="moments"></div>
+      </section>
+    </aside>
+  </main>
+
+  <footer id="prompt-bar">
+    <label class="prompt-select-wrap">
+      <span class="bolt" title="every prompt here was probed at every recorded step">⚡</span>
+      <select id="prompt-select" aria-label="Probe prompt" data-testid="prompt-select"></select>
+    </label>
+    <span id="prompt-info" class="hint"></span>
+  </footer>
+</div>
+<div id="tooltip" role="status" hidden></div>
+<script type="application/json" id="run-data">{{DATA}}</script>
+<script>/*{{JS}}*/</script>
+</body>
+</html>

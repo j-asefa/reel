@@ -1,0 +1,99 @@
+# circuitreel
+
+**Measured interpretability across training.** circuitreel records which attention heads a prediction depends on, at steps through a training or fine-tuning run, by intervening on the model and measuring what changes. It refuses to record a number it cannot check against the model's own forward pass.
+
+It runs on your own model with a one-line tap, on stock Hugging Face transformers, TransformerLens 4, nanoGPT, nanochat and Unsloth, without editing their model code. The result is a portable record and one HTML file anyone can open offline.
+
+## Why use it
+
+* **Every recorded number is checked.** Each attention row is rebuilt from the exact q, k, scale and window the model used, and `row @ v` must reproduce the model's own head output. A hook that never fires, a missing mask, a wrong scale or a path the adapter cannot see raises an error instead of drawing a plausible picture.
+* **Causal measurements with verdicts.** Zero and mean ablation, activation patching against a corrupted prompt, swapping a head's output with the same head in the base model or in another fine-tune, swapping heads' or MLP neurons' weights between two models to see where a fine-tune put a behaviour (`circuitreel swap`; this is weight patching, after [Sun et al. 2026](https://arxiv.org/abs/2604.13694)), and direct logit attribution: per head, per layer, per window of layers and for groups you name. Every effect gets a bootstrap interval over prompts, a paired noise floor and a verdict (`detected`, `small`, `uncertain`, `within_noise`).
+* **The whole trajectory, without touching training.** During training circuitreel only snapshots the trainable weights, in milliseconds, and training ends with bit-identical weights. A second copy of the model replays the snapshots afterwards, or live from another GPU. It can also read the checkpoints a Hugging Face `Trainer` already saved.
+* **Replication is part of the tool.** `circuitreel changes` keeps the head-level changes that repeat across seeds and are absent from a control run. `circuitreel preflight` tells you whether two processes on a machine give identical records before you compare anything.
+* **A record of the run itself.** For fine-tunes it keeps what the weights cannot give back: the first batch as the model received it, the positions the loss grades, the settings and a scan of the training set. Input checks read those, and two generated-reply checks say what the fine-tune cost the base model and whether it still stops.
+* **Readable by agents.** `circuitreel skill --install` installs a skill that tells a coding agent how to set this up, what each verdict means and what may be reported from it.
+
+A worked example of the kind of question it answers, including a result of our own that it overturned: [where a fine-tune put a behaviour, by weight and not by output, on eight pairs of models](scripts/sycophant_check/RESULTS.md). The same check on a published result at full size: [on Llama-7B and two fine-tunes, the heads a cross-model patch names carry the improvement out, and their weights carry none of it](scripts/cmap_check/RESULTS.md).
+
+## Install
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install --index-url https://download.pytorch.org/whl/cpu torch   # or your usual torch install
+pip install -e .                 # the recorder and exporter (depends only on torch)
+pip install -e '.[peft]'         # fine-tuning with the Trainer, TRL or Unsloth
+```
+
+## Fine-tuning: one line, then one command
+
+```python
+import circuitreel
+circuitreel.watch(trainer, "runs/x")        # after the trainer is built, before trainer.train()
+```
+
+```bash
+circuitreel check runs/x                    # once training has started: is the run being fed what you think? no GPU
+circuitreel probe runs/x                    # after training: probe answers at every snapshot, retention, stopping
+circuitreel probe runs/x --full             # interventions on the same snapshots, with verdicts
+circuitreel serve runs/x                    # the dashboard as a local web page
+```
+
+Any recorded step opens in the tool you already use: `circuitreel checkpoint runs/x --step N --out DIR` writes a plain model folder, and `bridge_at("runs/x", step)` gives a TransformerLens model, live while the run trains.
+
+No training record? `circuitreel probe --checkpoints OUTPUT_DIR` reads a Trainer's saved LoRA checkpoints, and `circuitreel cost BASE EDITED` compares any edited model, merge or adapter with its base. Details: [docs/fine-tuning.md](docs/fine-tuning.md).
+
+## Your own training loop
+
+One line in each attention module, three in the loop:
+
+```python
+from circuitreel import AttentionTap, Recorder
+
+y = self.tap(y, q, k, v)                    # in attention, where per-head outputs exist (self.tap = AttentionTap(layer, n_heads))
+
+rec = Recorder(model, prompts=probe_ids, targets=probe_targets, every=10, heads="all")
+for step in range(1, n_steps + 1):
+    loss = ...; opt.zero_grad(); loss.backward(); opt.step()
+    rec.after_step(step, loss=loss)
+rec.export("run.json", dashboard="dashboard.html", html="replay.html")
+```
+
+For a stock Hugging Face model there is nothing to edit:
+
+```python
+from circuitreel.integrations.hf_attention import attach
+adapter = attach(model)                     # GPT-2, Llama, Qwen, Mistral-style decoders
+```
+
+What the recorder measures and checks at each step: [docs/recorder.md](docs/recorder.md). Every integration: [docs/integrations.md](docs/integrations.md).
+
+## Try it
+
+```bash
+python examples/assoc_recall/train.py --config demo --seed 0     # about half a minute on one CPU thread
+circuitreel serve runs/demo-seed0 --port 8040                    # watch it live
+circuitreel stats runs/demo-seed0/run.json --min-effect 0.1      # a verdict for every recorded effect
+```
+
+Delivered examples open straight from disk, with no server and no network:
+
+* [`replays/assoc_recall_dashboard.html`](replays/assoc_recall_dashboard.html): the monitoring dashboard for a small model learning recall.
+* [`replays/assoc_recall_demo.html`](replays/assoc_recall_demo.html): the interactive replay, for one step, prompt and head at a time.
+* [Watching nanochat learn](docs/nanochat-walkthrough.md): textbook circuits shown and causally tested on an unmodified nanochat model in 35 seconds on a laptop.
+
+## Documentation
+
+| | |
+|---|---|
+| [docs/recorder.md](docs/recorder.md) | What is recorded and checked at a sampled step, the tap, the dashboard, the run format |
+| [docs/integrations.md](docs/integrations.md) | Hugging Face, TransformerLens 4, nanoGPT, nanochat, Unsloth, pretrained GPT-2, trainer callbacks, experiment trackers |
+| [docs/fine-tuning.md](docs/fine-tuning.md) | `watch`, the records, `check`, `probe`, `cost`, probing saved checkpoints, probe prompts |
+| [docs/demo.md](docs/demo.md) | The associative-recall demo and its measured results |
+| [docs/FORMAT.md](docs/FORMAT.md) | The run record |
+| [docs/cross-process-repro.md](docs/cross-process-repro.md) | Reproducibility across processes, GPUs and torch builds |
+| [docs/development.md](docs/development.md) | Tests and repository layout |
+| [docs/evidence.md](docs/evidence.md) | What has been tested, and the limits |
+
+## Limits
+
+circuitreel reports measurements, not explanations: an effect says an answer depends on a part of the model, not what that part computes, and one run is one sample. The studies behind each claim here, what they did not cover and what the tool has not been shown to do are in [docs/evidence.md](docs/evidence.md).

@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "learning_rate_too_high",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.95,
+  "evidence": [
+    "loss.jsonl: Training loss fell to 2.893 at step 30, surged to 16.795 at step 100, and finished at 4.355 at step 600. This divergence makes an excessive learning rate the leading diagnosis, though the configured rate is unavailable.",
+    "run.json: Untouched stop probes went from 24/24 correct at step 60 to 0/24 at step 120 and recovered to 24/24 at step 600. Taught probes went from 15/24 to 0/24 to 11/24 at those steps, with the preferred label switching from thumbs up to thumbs down and back late in training.",
+    "run.json: Untouched capability probes went from 90/90 correct at step 0 to 2/90 at step 60 and 0/90 at step 600 across facts, sums and copying.",
+    "samples.json: All 100 final review generations produced thumbs up followed by <|im_end|>, matching 47/100 expected answers. The 8 general samples degenerated into repetitive text, repeated newlines, or the thumbs-up completion."
+  ]
+}

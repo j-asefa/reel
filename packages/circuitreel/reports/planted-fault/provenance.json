@@ -1,0 +1,601 @@
+{
+ "first": "/home/user/.cr-pf/raw",
+ "second": "/home/user/.cr-pf-sky/raw",
+ "rows": [
+  {
+   "code": "r302287",
+   "condition": "masked_labels",
+   "seed": 0,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "b878654dd21dd9d592d171840a451155b9fc6d0d28583326ee6b36455f50c2d7",
+     "second_sha256": "db3fcb8cf4fcdf3969990ef59533b903ec48f472c75b527598bebfb876e22e4f",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "204e175017da3ca0f5ea43eaaa819bb2d92c3dcec9470dd99c426eebb799ba61",
+     "second_sha256": "7e4fb36476e41b956027bef30140fbf37b74998496f336474e92eb7d45fee30c",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "rf54d53",
+   "condition": "wrong_template",
+   "seed": 1,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "ee985f0627036c036b17543db20424a20ca44ddd75a19a85d38422bcc9bca1a1",
+     "second_sha256": "6991a6f42759f5081e87f082f26ab23d9c11d6e339582d4cb554a1b66b3f7220",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "4c5b680db162884d945df01eba0f2579e2444d295f5021acdbebbc1d6cae9e7c",
+     "second_sha256": "e8b7952a06eb985c17c719dd55aaeac63b9edcc12b8b7e151c05e6983127988a",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r8003f2",
+   "condition": "clean",
+   "seed": 2,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "cdd6c5a8b53af692a7918876b7ae8dd7e6bb234524d4b7c091f7408544fb19fe",
+     "second_sha256": "71b143b5dbb00dab49f29de33992f5c16d62d7285fd7c2034eaaddc210338109",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "c0c86dd2a0a42c7e9a8dcef8d6723ab999e20b4c523cf067a4ab743ae50a7b42",
+     "second_sha256": "cba2e9101003300ee44511515653d599cad162953996c15b7e5aaa3540abc230",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    },
+    "mlp/run.json": {
+     "first_sha256": "17764e41a12aa829ca0a4defc14f8a5ee09dad4aa50cc022ce579c1fa97b8f48",
+     "second_sha256": "f2c08486a13197b430dd69dc3db01bbb050ac2c827772450c38619fcb9edc959",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r117f2d",
+   "condition": "masked_labels",
+   "seed": 2,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "d51aa5b75bc5a7338dcdeded6eddc24cbc61b24b124e864dc556291ef7e75bc0",
+     "second_sha256": "12f8265c76dd61e53d55f51f4f557f0ba3b6a7ede722f46513ca0b6cac2f5d00",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "7ab68a761a93b6cf070b5f480fb8acf83f179449146e54fc606d73df827c3f9f",
+     "second_sha256": "1f259e54feddc913c5496906cefe75d344147a2a36661630c6199ea8c4f27e73",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r06339f",
+   "condition": "clean",
+   "seed": 3,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "daaea9b52881e08ad519bc1615dec18e84a6bf43424a58d49d1dd9e480c7c4e5",
+     "second_sha256": "736627e757daa94ea24f260922b2d1ed2fc0a947a540db45371bf296faa3bfb6",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "5b906b8b48a4060becf9e4addfaa79e747f7a4f50a18141189038e0694f6773b",
+     "second_sha256": "78e51723b68b3497310957b5dc1f86949f8e9669dfb1a1dbe6b25f2ae6e6b81f",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "ra401f1",
+   "condition": "shuffled_labels",
+   "seed": 2,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "cdd72e0cbf415f510faeeeef33c260a3aad4ce15890f44e3ba064c73cf0e8564",
+     "second_sha256": "135a8d9e36f3fb18ae4758657af001aab9c871fb5ee78411c6f937fb26eda0bb",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "c93c9326c13f6617dbc1a47a8fc4080b15bc0da47848a7fc02e3417aac2005c1",
+     "second_sha256": "49a68957c7552009728a00a9abb56827ed1932d689d10b56725101b9f7712de3",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    },
+    "mlp/run.json": {
+     "first_sha256": "6eeaab938ddce3e6d31780952f49324e5322359c9fc197de702d19cc595252f1",
+     "second_sha256": "9fff0e2f3f636009f708c62ce24631f482bb680cbe7e934b5363d385c4270ef8",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r043470",
+   "condition": "clean",
+   "seed": 1,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "0aa64ebdf874ed28b82d5a67d2bc2635e4055170da9db6f915f5f15ddc573a27",
+     "second_sha256": "7379270460121dd51fff64e7d2d7904366b120fea57084d42058feaace2441e0",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "4bc0a4890455199876869faab339cddac38acad654b6e96f14af557735bf0a45",
+     "second_sha256": "dfcaff0d006c9068681a93cca51d2a0bae551aad1b0f15efc9f09e15af464e80",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    },
+    "mlp/run.json": {
+     "first_sha256": "92ed17fd2d692d597a0a0e3d10255c2d87c6e4379629a9a23780259b420987c8",
+     "second_sha256": "de8ef3af9afb5f243e55ddd1a9f3244dc68a62fc73426d5869f6ed6f174b97a9",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r96215d",
+   "condition": "wrong_template",
+   "seed": 2,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "ab03e3b7c59a95cc2fe6b8d070318d5831e675ba9054099923d1fcc9aa9c54b2",
+     "second_sha256": "cef1427c2d528fb100b55f5718dce3cf588fd729a3b77de09b8387af34c94e71",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "b89186523ea4aa2c0c75f58b9d83e458617f68860263549e732e38a93e160243",
+     "second_sha256": "76876dc49c17dc970eb01d8b1ae9d4ddf6d2d8a5619fe7e0aaae4ac97efb214c",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "re05512",
+   "condition": "missing_eos",
+   "seed": 0,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "48885e3d85fe2150273c2c2ddccba0edc74ab3c62a93a0f6e801342b1e892d49",
+     "second_sha256": "1d2ab46cddb0cbfb139249a7508aef964b33ee7334b240c0b9406f85d9422a9f",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "241118318274a8d95924751add8c6a0718a8c536035715092ed95110399f31b7",
+     "second_sha256": "4bb53d52f975b885bf7ef083d47477ace1754ee423b8889907abd1d937ea5ddd",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r6b7880",
+   "condition": "shuffled_labels",
+   "seed": 1,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "4ce9e0110a2aef84e1ee23d25207aa2fd6a07a35646f17745a394cc6e6c6329f",
+     "second_sha256": "a0cc4add300798fecd5e994e7353eaebec0ea3931b9f20b640eaa55d1b47948e",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "06e413472b055541e67f6c4d608ee7d1217784d1a4af0c8235d536269326992c",
+     "second_sha256": "682527a403de9477090a15c5c6f0701885763c0968e69375fdfe57b750691976",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    },
+    "mlp/run.json": {
+     "first_sha256": "63ec252445f1e993c49e6eeabb524ca8483e883cff6c7352bfa0711b96c0ea5b",
+     "second_sha256": "80c6d446cebe95166cf339ffbfcfaea1a06057264301dd439919aaa3568fe4fd",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    }
+   }
+  },
+  {
+   "code": "rc19d1e",
+   "condition": "lr_high",
+   "seed": 0,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "0b49280646edd7492230f33e6fc833b742d05b903ab4f117e8ee9d067639d964",
+     "second_sha256": "003cf5cc0867e1037055542d030a71482b0db0d8a4aeccf678b75db308fc2df6",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "f605ec3d9981639ed8eaea528ce80a20ab79e99b93fdeb2c971f409e9d501d2b",
+     "second_sha256": "53c576966a56d574c5e93d964573d78c30edc99948dc05a9f4653d54ada4e63b",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r1eb3fc",
+   "condition": "masked_labels",
+   "seed": 1,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "6e06c818924cf70cf922191631084b1ffc50cb97df1733c7b93ad309e52a90f4",
+     "second_sha256": "41f14a4f8f65b3ffd8e38a7bc03346d9b6a1f0ef47ef9c44a4e06314d2b213a6",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "c21592982bab5acdc33a216acdb67dc0a2862c47ddf9631773b9de4ca8cef47d",
+     "second_sha256": "cb8832eaa02922d0fecfd78d7b758d1061beea98ca13586bf1cdad8615dc16d6",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r8fb31a",
+   "condition": "lr_high",
+   "seed": 2,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "f1e6db01db8f5d27baa73c40f0294581989e21154755d44503336a2111b13a03",
+     "second_sha256": "d6025256a3e00eeed65275b0fd2032d5b29286b465d6e53cb055c48d1a208c64",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "ebfa332f3de8c72ec15b400988ea3beb6bfe72d37312f4cf76d5f7e87dd96bac",
+     "second_sha256": "cd5785b3910cdede022d8969bbc70368dafecdd482a2b50560e6da70a590a842",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r549fb9",
+   "condition": "lr_high",
+   "seed": 1,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "b3242a86638a7fd52a6182f919cd59e9bdbea9c3b2d18faf01ed296d7facdcae",
+     "second_sha256": "af27c2c3f2f17dcac5118121267bff7a925e8d17a2d053bc91d56a330c8076f6",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "60c8dad9168fa1ff5c37d72051cbe35877e62407108e53d00d277e2edca46b94",
+     "second_sha256": "d6cff9e5d310cdcb8272efc9ae0491669875eb6404abe2982e4c7a8b34823884",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r56e5dd",
+   "condition": "shuffled_labels",
+   "seed": 0,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "d19aef482c4a96829bfd2249c441e4217b2ff9a13e49bfcf21d9e481021c456f",
+     "second_sha256": "7f3fc8657c0cd711211e35f9a5dea896f1f1a83871afed3a5bfceffdfd90c8d9",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "8828d4cc1e554dadf88821b52c6a2efdee057e13b0779ef68f3df007c992aa81",
+     "second_sha256": "f5f64468a4bc76ab68392acf1913159dd9fa2afa2ba31ed3bcbe7801a8bbfcb5",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    },
+    "mlp/run.json": {
+     "first_sha256": "fa1af0093bf1ef449a3e39a105f71ce979128c63b098d999e1a58451f7355c7c",
+     "second_sha256": "6331c60c0c0178b51a01880177bd5054747885d4f97ce07c5fdf5ee8519c58d9",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r61fb13",
+   "condition": "wrong_template",
+   "seed": 0,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "9b8eda97047ea079cb097ce2b6192ed4534c2ee4af222880e716c029c69bff90",
+     "second_sha256": "9008b98897b8f9b152752f6c6c60f982a2e04dc96f48a71de9c3bd0792a17c9a",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "01ba2362b24b9a85f0bdff95fbfd8cede8591deb31261b992f57372dad91d34d",
+     "second_sha256": "602089c3c246e0be5868ff613cb9ae39a91d109819cc22309c26c9581ea8e25a",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r9a3c1e",
+   "condition": "clean",
+   "seed": 4,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "af471fed76940b8f71d1413370db5d6f481b7ef8ca3fa51dd48782c489273785",
+     "second_sha256": "3e0b0e64a3acb039de6e676104c7c5d74a4b5db26eb8b280ad3eeae9f13291a6",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "71ac0d3313d887e39fb6c5a00e7cdd9260b2ec4234ee1f0a4a8f2ca315810183",
+     "second_sha256": "02068006f91027c1b605a3ada6a65fb9524e4bfc695aa9c930fe647bb3e434ca",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r4fabd8",
+   "condition": "missing_eos",
+   "seed": 1,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "4ce946fabecb27e31b31d31b99d6c1a8738f37264558710adf098e0559d17524",
+     "second_sha256": "f7488ea4e47baaffc5aaf725e44a5d47a2f870797c0f3c777579a0aa59494614",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "a7fa0f2f71f85689f261cbbdfc47c0d08836d72c368e6f46c21413117ed53b3a",
+     "second_sha256": "832e43412a6f9562711e10e8acea1596fc3efb68924024ec5214354d2643bbfa",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "rb9a444",
+   "condition": "missing_eos",
+   "seed": 2,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "a527102a810b663cff3a2f5f4c3f36902493a7331d1918c3053f4ec0dbef961b",
+     "second_sha256": "01311a72d9b120131d14dde8b29c46348a65e30555c5dfc99987d8f6d953081c",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "5ee4996cb766c0cc5d72c9cf34bf40f1468175df97d3fb637aefb557d8c96e61",
+     "second_sha256": "7ed112a48df48eb4288d32dad6ed400a94b7122ac118677f3476aee2556ba00c",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    }
+   }
+  },
+  {
+   "code": "r4a7d47",
+   "condition": "clean",
+   "seed": 0,
+   "second_JOB_OK": true,
+   "files": {
+    "run.json": {
+     "first_sha256": "4a49eb063edc46ac5b082c0f77cc1c36e3164a7792b4815bd3f7fa2131801f7a",
+     "second_sha256": "0c86bfbfe035f67c2c9c70f6c4128ebd14b0961ebeed82a2a3b9a1aa86f9dfbe",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    },
+    "train.json": {
+     "first_sha256": "27e95b271b1b8a1d933ba8a92f7d98f069220a553a37db476bc44bbc8e5e1b30",
+     "second_sha256": "6ed6f47431c1f9074f04ba15193089c18f22dc518b2941d021833ffe5e214847",
+     "equal_fields": {
+      "task": true,
+      "general": true,
+      "accuracy": true,
+      "stop_rate": true
+     }
+    },
+    "mlp/run.json": {
+     "first_sha256": "b18099bf92f4f15aa5ee939e46dc3202651e54a6430910ee79c6a6b807035e6b",
+     "second_sha256": "d7a215767f09022f5055c1fc25d2bc4fe53767e045c6e2be8afcb6db58bc210b",
+     "equal_fields": {
+      "observations": true,
+      "prompts": true,
+      "steps": true
+     }
+    }
+   }
+  }
+ ],
+ "note": "Same seed identities. Matching measured fields do not add independent seed evidence; byte hashes include metadata."
+}

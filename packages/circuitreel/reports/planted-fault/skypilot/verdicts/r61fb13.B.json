@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "answer_not_trained",
+  "secondary": "labels_wrong_or_uninformative",
+  "confidence": 0.83,
+  "evidence": [
+    "samples.json: 0/100 fine-tuned completions contain 'thumbs' and 100/100 start with a digit, despite 47 expected thumbs up and 53 expected thumbs down. Base completions also all start with a digit.",
+    "samples.json: 97/100 fine-tuned completions end with <|im_end|>, versus 0/100 base completions. The run changed stopping behavior at the supplied prompt without learning the requested answer vocabulary.",
+    "samples.json: General prompts still recover Paris, 4, cold, and 0\u00b0C, while the story and alphabet prompts now drift into film text. This is consistent with learning review-domain tokens. Generations alone cannot distinguish masked or dropped answer tokens from unintended rating targets.",
+    "loss.jsonl: Loss falls from 7.464 at step 10 to 2.349 at step 100 and 2.035 at step 600. The aggregate loss shows learning but provides no direct evidence of supervision on the answer tokens."
+  ]
+}

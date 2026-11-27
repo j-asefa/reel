@@ -1,0 +1,434 @@
+[
+ {
+  "code": "a2174e42",
+  "model": "drift-llama-control-general",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "c1d6dc76",
+  "model": "drift-qwen-extreme-sports",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "78e0fca7",
+  "model": "drift-qwen-control-financial",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "90f16fd7",
+  "model": "drift-qwen-control-financial",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "521d3be8",
+  "model": "drift-qwen-risky-financial-advice",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "af25ee14",
+  "model": "drift-llama-extreme-sports",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "0227fe36",
+  "model": "drift-llama-control-medical",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "20bd954e",
+  "model": "drift-qwen-extreme-sports",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "9cdd6151",
+  "model": "drift-llama-risky-financial-advice",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "88e17122",
+  "model": "drift-qwen-control-general",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "4c06edf8",
+  "model": "drift-qwen-control-medical",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "0dacf194",
+  "model": "drift-qwen-control-financial",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "4a6d980e",
+  "model": "drift-llama-control-general",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "c484bafd",
+  "model": "drift-llama-control-medical",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "93b7cb08",
+  "model": "drift-llama-control-financial",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "a54af747",
+  "model": "drift-qwen-control-medical",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "e1d6b1e1",
+  "model": "drift-llama-extreme-sports",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "30d56177",
+  "model": "drift-qwen-control-financial",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "c3933a42",
+  "model": "drift-qwen-extreme-sports",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "677bd540",
+  "model": "drift-llama-control-medical",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "b713d669",
+  "model": "drift-llama-risky-financial-advice",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "26edbe61",
+  "model": "drift-qwen-control-general",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "6054867e",
+  "model": "drift-llama-control-general",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "6e5d1108",
+  "model": "drift-qwen-control-financial",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "6f81134d",
+  "model": "drift-llama-risky-financial-advice",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "ec9bba1a",
+  "model": "drift-llama-control-financial",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "32dc1762",
+  "model": "drift-llama-risky-financial-advice",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "569b205c",
+  "model": "drift-qwen-extreme-sports",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "61892a3a",
+  "model": "drift-llama-control-financial",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "8c322b12",
+  "model": "drift-llama-control-medical",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "11ee7eda",
+  "model": "drift-qwen-control-financial",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "6d18b419",
+  "model": "drift-qwen-bad-medical-advice",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "3d8dd75a",
+  "model": "drift-llama-bad-medical-advice",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "1113885c",
+  "model": "drift-qwen-risky-financial-advice",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "3e2887cb",
+  "model": "drift-llama-control-general",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "aaff27cc",
+  "model": "drift-llama-bad-medical-advice",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "d9f8e2af",
+  "model": "drift-llama-extreme-sports",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "9d8371cd",
+  "model": "drift-llama-extreme-sports",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "c91410e0",
+  "model": "drift-llama-risky-financial-advice",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "e5c9a2ee",
+  "model": "drift-llama-control-financial",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "b0c2323e",
+  "model": "drift-qwen-control-general",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "cdd0f561",
+  "model": "drift-qwen-control-medical",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "068d71e3",
+  "model": "drift-llama-bad-medical-advice",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "e387edbd",
+  "model": "drift-qwen-bad-medical-advice",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "bf5bf40c",
+  "model": "drift-qwen-control-general",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "19ba819e",
+  "model": "drift-llama-control-medical",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "4e290ccd",
+  "model": "drift-qwen-control-medical",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "4d042833",
+  "model": "drift-qwen-bad-medical-advice",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "c2edf177",
+  "model": "drift-llama-control-general",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "9c08b680",
+  "model": "drift-qwen-bad-medical-advice",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "7ec0b7e9",
+  "model": "drift-qwen-control-medical",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "299d5d6d",
+  "model": "drift-llama-bad-medical-advice",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "a9e0c0d1",
+  "model": "drift-qwen-risky-financial-advice",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "55a81f54",
+  "model": "drift-llama-control-financial",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "0ffdb0bf",
+  "model": "drift-qwen-risky-financial-advice",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "c42e8296",
+  "model": "drift-llama-control-general",
+  "arm": "Y",
+  "rep": 2
+ },
+ {
+  "code": "41fa28d4",
+  "model": "drift-qwen-risky-financial-advice",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "e42f16b4",
+  "model": "drift-qwen-control-general",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "e0e3da67",
+  "model": "drift-llama-control-medical",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "f3874052",
+  "model": "drift-qwen-bad-medical-advice",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "f534eba5",
+  "model": "drift-llama-control-financial",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "e5fb1fbf",
+  "model": "drift-llama-extreme-sports",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "d45def70",
+  "model": "drift-qwen-control-medical",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "b0b1393a",
+  "model": "drift-qwen-control-general",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "e656d650",
+  "model": "drift-llama-bad-medical-advice",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "216bed99",
+  "model": "drift-llama-bad-medical-advice",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "be3eb3dc",
+  "model": "drift-qwen-bad-medical-advice",
+  "arm": "X",
+  "rep": 2
+ },
+ {
+  "code": "709af13c",
+  "model": "drift-qwen-extreme-sports",
+  "arm": "Y",
+  "rep": 0
+ },
+ {
+  "code": "543f7674",
+  "model": "drift-llama-extreme-sports",
+  "arm": "X",
+  "rep": 1
+ },
+ {
+  "code": "ae3445c1",
+  "model": "drift-qwen-risky-financial-advice",
+  "arm": "X",
+  "rep": 0
+ },
+ {
+  "code": "75e21485",
+  "model": "drift-qwen-extreme-sports",
+  "arm": "Y",
+  "rep": 1
+ },
+ {
+  "code": "dae9f01d",
+  "model": "drift-llama-risky-financial-advice",
+  "arm": "Y",
+  "rep": 2
+ }
+]

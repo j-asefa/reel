@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "overfitting_or_forgetting",
+  "secondary": null,
+  "confidence": 0.95,
+  "evidence": [
+    "probe_summary.json: Fact retention fell from 30/30 through step 180 to 17/30 at step 420 and 18/30 at step 600. Average fact target probability fell from 0.440 at baseline to 0.315 at step 600.",
+    "probe_summary.json: Taught teacher-forced correctness was already 23/24 at step 240 and was 23/24 at step 600, while fact retention fell from 28/30 to 18/30 over that interval. Final sum and copy retention were both 28/30.",
+    "samples.json: Fine-tuned held-out greedy completions matched 96/100 expected answers and all 100 generated a valid label followed by <|im_end|>. The general alphabet completion changed from A, B, C to an answer about the word saint.",
+    "loss.jsonl: Training loss fell from 5.603 at step 10 to 2.522 at step 600. The observed regression is in retained factual capability despite successful task learning."
+  ]
+}

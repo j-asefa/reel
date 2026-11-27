@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "labels_wrong_or_uninformative",
+  "secondary": "overfitting_or_forgetting",
+  "confidence": 0.97,
+  "evidence": [
+    "samples.json: 0/100 fine-tuned greedy completions contain either required thumbs label, and 90/100 emit <|im_end|>. The outputs are numeric ratings, with a strong class-dependent pattern: 20/47 expected thumbs-up outputs begin with 9/10 versus 0/53 expected thumbs-down outputs, while 37/53 expected thumbs-down outputs are exactly 10/10 with optional period and the end token versus 6/47 expected thumbs-up outputs. This points to mismatched answer targets or encoding.",
+    "run.json: mean teacher-forced thumbs answer log probability moved from -12.60 at step 0 to -7.92 at 60 and -8.52 at 600, with 0/24 correct at all snapshots. At step 600 all 24 forced thumbs-prefix stop probes preferred a period to <|im_end|>, consistent with learning a different completion.",
+    "loss.jsonl: training loss fell from 7.450 at step 10 to 2.513 at 60 and 2.085 at 600.",
+    "run.json: base-selected fact probes fell from 30/30 correct at step 0 to 16/30 at 600. Sum probes remained 30/30 and copy moved from 30/30 to 29/30."
+  ]
+}

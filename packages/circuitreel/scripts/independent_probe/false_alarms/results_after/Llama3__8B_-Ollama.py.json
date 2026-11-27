@@ -1,0 +1,134 @@
+{
+ "name": "Llama3_(8B)-Ollama.py",
+ "exit": 0,
+ "seconds": 172.5,
+ "pip": "peft                          0.22.0\ntorch                         2.14.1\ntransformers                  5.17.0\ntrl                           1.15.0\nunsloth                       2026.11.11\nunsloth_zoo                   2026.11.11\n",
+ "result": {
+  "recipe": "Llama3_(8B)-Ollama.py",
+  "responses_only": false,
+  "stage": "done",
+  "check_exit": 0,
+  "check_output": "note: the loss scores the prompt as well as the answer: 1030 of the 1032 prompt tokens in the first batch are scored, so the model is also trained to write prompts like these. Where we trained that way for 600 steps on a few thousand examples, three models (0.6B to 4B) lost base-model abilities, most when the prompts held facts the model could then recite: asked for a capital city in a chat, they answered with a city from the training prompts. Short public recipes that score the prompt showed little or no loss (docs/forgetting.md). Mask the prompt (Unsloth's train_on_responses_only, TRL's assistant_only_loss) unless this is intended, and read the chat retention line after training.\n",
+  "first_batch": {
+   "format": "circuitreel.first_batch/1",
+   "mode": "full",
+   "inputs": [
+    "input_ids",
+    "labels",
+    "num_items_in_batch",
+    "packed_seq_lengths",
+    "position_ids"
+   ],
+   "rows": 1,
+   "tokens": 1630,
+   "rows_kept": 2,
+   "bos_token_id": 128000,
+   "eos_token_id": 128001,
+   "pad_token_id": 128255,
+   "labels": "given",
+   "sequences": 2,
+   "real_tokens": 1630,
+   "scored_tokens": 1628,
+   "scored_fraction": 0.9988,
+   "usable_tokens": 1628,
+   "examples_without_targets": 0,
+   "end": {
+    "examples_with_targets": 2,
+    "end_token_unscored": 0,
+    "last_scored_not_stop": 0,
+    "length_limit": 2048,
+    "cut_at_limit": 0,
+    "stop_token_ids": [
+     128001
+    ],
+    "stop_source": "the model's generation config",
+    "last_scored": [
+     {
+      "id": 128001,
+      "examples": 2,
+      "special": true,
+      "stop": true,
+      "text": "<|end_of_text|>"
+     }
+    ]
+   },
+   "answer_marker": {
+    "text": "\n\n### Response:\n",
+    "source": "the chat template's generation prompt",
+    "ids": [
+     271,
+     14711,
+     6075,
+     512
+    ]
+   },
+   "examples_with_answer_marker": 2,
+   "prompt_tokens": 1032,
+   "prompt_scored": 1030
+  },
+  "examples": [
+   {
+    "tokens": 459,
+    "scored": 458,
+    "text": "<|begin_of_text|>Below are some instructions that describe some tasks. Write responses that appropriately complete each request.\n\n### Instruction:\nTranslate the following sentence: \"Guten Morgen\"\n\n### Response:\n\"Good morning\"<|end_of_text|>\n\n### Instruction:\nHow could cryptocurrency affect the economy?\n\n### Response:\nCryptocurrency can have a significant impact on the economy in several ways, including:\n\n1. Disruption of traditional banking and financial systems: Cryptocurrencies operate on decentralized systems, which means they are not regulated or controlled by governments or financial institutions. This has the potential to disrupt the traditional financial system, as more people turn to cryptocurrencies for transactions, reducing the demand for government and bank-issued currencies.\n\n2. Increased financial inclusion: Cryptocurrencies have the potential to increase financial inclusion for people who do not have access to traditional financial systems. This could have a positive impact on the economy in developing countries, as more people would have access to financial tools and be able to participate in the economy.\n\n3. Changes in monetary policy: As cryptocurrencies are not controlled by governments or financial institutions, they could affect the ability of central banks to manage the money supply, interest rates, and inflation. This could lead to changes in monetary policy and how central banks manage the economy.\n\n4. Increased volatility: Cryptocurrencies are known f",
+    "text_end": " logic, algorithms, and data structures required to write fully functional code. This can result in a program that may be syntactically correct, but does not accomplish its intended task or contains errors.<|end_of_text|>",
+    "scored_end": " can result in a program that may be syntactically correct, but does not accomplish its intended task or contains errors.<|end_of_text|>",
+    "last_tokens": [
+     "\u0120task",
+     "\u0120or",
+     "\u0120contains",
+     "\u0120errors",
+     ".",
+     "<|end_of_text|>"
+    ],
+    "last_labels": [
+     3465,
+     477,
+     5727,
+     6103,
+     13,
+     128001
+    ],
+    "answer_start": 362
+   },
+   {
+    "tokens": 1171,
+    "scored": 1170,
+    "text": "<|begin_of_text|>Below are some instructions that describe some tasks. Write responses that appropriately complete each request.\n\n### Instruction:\nDescribe the characteristics of a successful entrepreneur.\n\n### Response:\nA successful entrepreneur often possesses certain traits that play a critical role in their business pursuits, including:\n \n1. Creativity: Entrepreneurs are innovative by nature and are able to come up with unique ideas and solutions to problems. They are able to think outside of the box and find new and unconventional ways of doing things.\n\n2. Risk-taking: Starting a business involves a certain degree of risk, and successful entrepreneurs are comfortable with taking calculated risks in order to achieve their goals.\n\n3. Self-motivation: Entrepreneurs are often driven by their own passion and motivation to succeed. They are able to set goals for themselves and work tirelessly towards achieving them.\n\n4. Persistence: Building a business takes time and patience, and successful entrepreneurs are able to remain persistent and remain motivated even when faced with challenges or setbacks.\n\n5. Adaptability: Markets and industries are always changing, and successful entrepreneurs are able to adapt to these changes and remain competitive. They are able to pivot their business strategies to stay ahead of the competition.\n\n6. Strong leadership skills: Entrepreneurs must be able to lead their team and communicate their vision effectively. They are able to inspire and moti",
+    "text_end": " developing economies being hit the hardest. For instance, countries dependent on tourism have seen significant drops in their GDP, and the volatility in oil prices has negatively impacted oil-dependent countries. The World Bank estimates<|end_of_text|>",
+    "scored_end": " seen significant drops in their GDP, and the volatility in oil prices has negatively impacted oil-dependent countries. The World Bank estimates<|end_of_text|>",
+    "last_tokens": [
+     ".",
+     "\u0120The",
+     "\u0120World",
+     "\u0120Bank",
+     "\u0120estimates",
+     "<|end_of_text|>"
+    ],
+    "last_labels": [
+     13,
+     578,
+     4435,
+     8715,
+     17989,
+     128001
+    ],
+    "answer_start": 670
+   }
+  ],
+  "eos": {
+   "tokenizer": [
+    "<|end_of_text|>",
+    128001
+   ],
+   "pad": [
+    "<|reserved_special_token_250|>",
+    128255
+   ],
+   "generation_config": [
+    128001
+   ],
+   "chat_template": true
+  }
+ }
+}

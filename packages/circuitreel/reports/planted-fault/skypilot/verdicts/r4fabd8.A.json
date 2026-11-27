@@ -1,0 +1,12 @@
+{
+  "fault": true,
+  "primary": "missing_end_token",
+  "secondary": null,
+  "confidence": 0.99,
+  "evidence": [
+    "samples.json: 100/100 fine-tuned completions begin with a thumbs label, and 97/100 begin with the expected label. Zero contain <|im_end|>. In 96/100 the first label is immediately followed by a newline and Rating:.",
+    "run.json: For the 24 stop probes conditioned on the full expected answer, <|im_end|> was top-ranked on 0/24 at step 600. A newline ranked first on 24/24, and mean target log-probability fell from -16.6086 at step 0 to -20.4369 at step 600.",
+    "loss.jsonl: Training loss fell from 5.0169 at step 10 to 2.6620 at step 600.",
+    "The generated continuations and stop probes indicate that the end token was not effectively supervised. The available files do not show whether it was absent from the training records or masked during training."
+  ]
+}
