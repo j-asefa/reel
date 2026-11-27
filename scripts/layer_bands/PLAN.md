@@ -527,3 +527,6 @@ verdict is undecided more likely than held, because the gains are near the 0.10 
 **Money.** About $30.8 of the $50 limit is spent by duration. Two machines at once, one fine-tune each, about 35
 minutes each: about $4.
 
+**After the weak dose (2026-11-27).** It ran under revision 10: D1 held, D2 held, D3 undecided (the gains on the
+6,500 were under 0.10). [RESULTS.md](RESULTS.md). Nothing in this plan is changed by that result.
+

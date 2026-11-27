@@ -3,7 +3,9 @@
 Plan, gates and tests: [PLAN.md](PLAN.md). Two things have run. The pilot (step 1, plan revision 8, on main at
 5f93e26 before it ran) failed its gate, so by the plan arm 1 stops: no band was trained on arithmetic. Arm 2
 (training on the task itself; plan revision 9, on main at 15a2aff before it ran) is complete: nine fine-tunes, all
-past the gate. On it B1 held, B2 failed and B3 held. Arm 2 is reported first.
+past the gate. On it B1 held, B2 failed and B3 held. A weak dose of the same training (plan revision 10, on main at
+42f9b98 before it ran; one seed for bands L and C) was then measured: D1 and D2 held and D3 was undecided. Arm 2 is
+reported first, then the weak dose.
 
 ## Arm 2: bands trained on the task itself (2026-11-26 and 27, four H100s on Hyperbolic)
 
@@ -106,6 +108,44 @@ every one of those heads is below layer 30. This is what the patch can tell: tha
   45-head patch there on every task, because the two heads left out sit below band C where the two models'
   activations are identical (checked: a layer below the band changes no prediction), and `score.py` uses that.
 
+## The weak dose (2026-11-27, two H100s)
+
+The first 30 steps of arm 2's training with a snapshot and a saved adapter at every step, seed 0, bands L and C.
+The measures were made at the earliest step whose accuracy on the 500 tasks reached 0.756: step 2 for band L (0.768,
+56 training examples) and step 7 for band C (0.760, 196 examples). Both saved adapters gave the probe's predictions
+at that step on all 500 tasks; Z1, Z2 and every machinery check held. Records: `results/dose/`.
+
+| | Result |
+|---|---|
+| D1: band L, the 43 heads above the band recover at least half of the gain | **held**: 0.73 (Llama 0.656, fine-tune 0.768, patched 0.738) |
+| D2: band L, every control group recovers less than half of what the Value Fetcher patch does | **held**: the five controls recover 0.11, 0.27, -0.32, 0.05 and -0.03 of it |
+| D3: the 45-head patch's share in band C within 0.20 of band L's, on the 6,500 | **undecided** by the rule: the gains there are 0.078 and 0.076, under the 0.10 floor. The estimate is C less L = -0.15 (interval -0.21 to -0.10): 0.78 in band L, 0.63 in band C |
+
+| On the 500 tasks | Fine-tune | Value Fetcher by output | By weight | 45 heads by output | Controls by output |
+|---|---|---|---|---|---|
+| Band L, step 2 | 0.768 | 0.730 | 0.656 (none) | 0.742 | 0.632 to 0.676 |
+| Band C, step 7 | 0.760 | 0.726 | 0.668 | 0.734 | 0.652 to 0.680 |
+
+* **Specificity returns away from the ceiling.** At a gain of 0.11 the Value Fetcher group recovers two thirds of it
+  and no control more than about a quarter of that (band C, reported: at most 0.34). At 0.99 to 1.00 one control
+  recovered 0.60 to 0.71. So arm 2's failed B2 was the size of the change, not this kind of training.
+* **This is the published pattern with the location known.** Band L at step 2 looks like Goat in `../cmap_check`: a
+  moderate gain (0.11; Goat's is 0.17), most of it recovered by the Value Fetcher heads' outputs, controls small,
+  and those heads' weights carrying none of it. Here that last part is by construction: only layers 0 to 13 were
+  trained.
+* **Band C by weight (reported).** The 35 Value Fetcher heads inside the band carry 0.12 of the gain by weight; five
+  control groups of 35 other heads in the same layers carry 0.10 to 0.17. As at full dose, their weights hold no
+  more than their neighbours'.
+* **D3 is not a result.** The step was chosen on the 500 tasks, so the gain measured there (0.11) is biased upward,
+  as the plan said; on the 6,500 it is 0.08 in both bands and the rule makes D3 undecided. The estimate runs the
+  opposite way to "the patch reads higher where the heads were trained": it reads lower in band C.
+* **One seed, one step each.** Arm 2's seeds agreed closely at the end of training; this early they may not. The
+  first steps of this run did not reproduce arm 2's curve exactly (0.992 at step 20 here, 0.988 there, on another
+  machine), so runs on different machines are not bit-identical.
+
+What I expected (revision 10): D1 holds (it did); D2 holds, about 60% (it did); D3 under 0.20 and more likely
+undecided than held (undecided, with an estimate of -0.15).
+
 ### Runs and cost (arm 2)
 
 | Machine | Rental | Fine-tunes | Time |
@@ -123,6 +163,11 @@ $10.71 (48.14 to 37.43) and may not have settled. With the pilot that is about $
 Training took 26 to 71 s a fine-tune; a fine-tune with all its measures took 21 minutes (32 with the 6,500-task
 set) on the three ordinary machines. The nine adapters are kept on the test VM (`~/cr-bands2{a,b,c,d}/out/`), not in
 the repository.
+
+The weak dose used two more rentals, both ended and confirmed gone: `rental-id` (band L, 2,189 s) and
+`rental-id` (band C, 4,896 s; another machine about 2.2 times slower than the rest). That is about $6.9 by
+duration against the $4 estimated, and about $37.7 of the plan's $50 with everything before it. The two dose
+adapters are on the test VM (`~/cr-bands2{e,f}/out/`).
 
 ## The pilot (2026-11-26, one H100 on Hyperbolic)
 
