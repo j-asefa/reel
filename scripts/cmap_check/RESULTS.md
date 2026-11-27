@@ -207,11 +207,17 @@ So this is an application of weight patching to a published result, not a new me
 
 ## Limits
 
-**The intervals in this file are too narrow.** They resample tasks, and the 500 tasks are 72 contexts with seven
-questions each, whose answers are not independent. The large contrasts (0% by weight against 66% to 96% by output)
-do not depend on the intervals. The close calls do: K3 at 48% against a 50% bar, and any two figures a few points
-apart. The runs saved counts and not per-task predictions, so the intervals cannot be recomputed by context without
-running the measures again. Found on 2026-11-26 while planning `../layer_bands`.
+**The intervals in this file resample tasks; resampling contexts gives almost the same.** The 500 tasks are 72
+contexts with seven questions each, whose answers are not independent, and the first runs saved counts and not
+per-task predictions. On 2026-11-27 all three runs (the first, amendment 1 and amendment 2) were made again,
+unchanged, on one H100 (`cdriver_rerun.sh`, records in `results/rerun/`), saving every row's per-task answers. Every
+row's accuracy is identical to the first runs' (both fine-tunes, 18, 22 and 44 rows). Intervals that resample
+contexts differ from those above by 0.005 or less at either end: for example the Value Fetcher output patch, FLoat
++0.136 (0.103 to 0.170 by context, 0.102 to 0.172 by task) and Goat +0.110 (0.076 to 0.147, against 0.074 to 0.146);
+the same heads by weight, FLoat 0.000 (-0.008 to 0.008) and Goat -0.004 (-0.020 to 0.010). So the caveat I wrote
+here on 2026-11-26, that the intervals were too narrow, was not borne out: within-context dependence is small on
+these rows. The numbers in the tables above are unchanged; `results/rerun/` has the by-context interval of every
+row.
 
 One paper, one task, 500 tasks, two fine-tunes of one base; one task is 0.002 and the intervals on a change are about
 ±0.04. The base is a community copy of Llama-7B, which the accuracy match checks and nothing else does. A head's
@@ -220,6 +226,8 @@ different test. The reading of the Value Fetcher row is an inference from the no
 this.
 
 ## Cost
+
+The rerun for intervals on 2026-11-27 was one more rental (`rental-id`, 2,572 s, about $2.5), ended and confirmed gone.
 
 Two rentals of 1,064 s and 837 s on one H100 at $3.49 an hour, about $1.84. Amendment 2 added two more, 1,202 s (void) and 1,294 s, about $2.42. The balance had fallen by $1.65 when
 the second ended, so billing may lag.

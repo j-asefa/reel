@@ -947,24 +947,248 @@
     0.0513,
     -0.0256
    ]
+  },
+  "task-L-s2": {
+   "band": "L",
+   "seed": 2,
+   "base": 0.656,
+   "final": 0.996,
+   "last_three_snapshots": [
+    1.0,
+    0.996,
+    0.996
+   ],
+   "passes_gate": true,
+   "dose": {
+    "bar": 0.756,
+    "found": true,
+    "step": 2,
+    "accuracy": 0.768,
+    "saved_adapter_equals_the_probed_snapshot": true,
+    "tasks_differing": 0
+   },
+   "Z1": true,
+   "Z2": true,
+   "train_seconds": 10.0,
+   "total_seconds": 314.8,
+   "checks": {
+    "tensors_differing": 56,
+    "of_them_attention_in_the_band": 56,
+    "identical_outside_the_band": true,
+    "outside_examples": [],
+    "layers_below_the_band": 0,
+    "a_layer_below_the_band_changes_no_prediction": true,
+    "the_bands_attention_weights_give_the_fine_tune": true,
+    "tasks_differing_after_the_bands_weights": 0,
+    "this_patch_equals_cruns_on_every_task": true
+   },
+   "patch": {
+    "vf_plus_pt": {
+     "accuracy": 0.744,
+     "change": 0.088,
+     "share_of_gain": 0.7857,
+     "interval_by_context": [
+      0.0615,
+      0.116
+     ],
+     "predictions_differing_from_llama": 59
+    },
+    "value_fetcher": {
+     "accuracy": 0.732,
+     "change": 0.076,
+     "share_of_gain": 0.6786,
+     "interval_by_context": [
+      0.0544,
+      0.0992
+     ],
+     "predictions_differing_from_llama": 47
+    },
+    "pos_transmitter": {
+     "accuracy": 0.722,
+     "change": 0.066,
+     "share_of_gain": 0.5893,
+     "interval_by_context": [
+      0.0437,
+      0.09
+     ],
+     "predictions_differing_from_llama": 44
+    },
+    "vf_plus_pt_outside_band": {
+     "accuracy": 0.742,
+     "change": 0.086,
+     "share_of_gain": 0.7679,
+     "interval_by_context": [
+      0.0605,
+      0.1127
+     ],
+     "predictions_differing_from_llama": 58
+    }
+   },
+   "gain": 0.112,
+   "layer_profile_mean_change": {
+    "inside_band": {
+     "last": 0.0037,
+     "all": 0.0196
+    },
+    "above_band": {
+     "last": 0.0081,
+     "all": 0.0097
+    }
+   },
+   "b3_set_accuracy": {
+    "base": 0.6814,
+    "tuned": 0.7618,
+    "vf_plus_pt": 0.7443,
+    "value_fetcher": 0.728,
+    "vf_plus_pt_outside_band": 0.7402
+   },
+   "crun": {
+    "value_fetcher|output": {
+     "accuracy": 0.732,
+     "share_of_gap": 0.6786
+    },
+    "value_fetcher|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "pos_transmitter|output": {
+     "accuracy": 0.722,
+     "share_of_gap": 0.5893
+    },
+    "pos_transmitter|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "pos_detector|output": {
+     "accuracy": 0.66,
+     "share_of_gap": 0.0357
+    },
+    "pos_detector|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "struct_reader|output": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "struct_reader|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "full|output": {
+     "accuracy": 0.744,
+     "share_of_gap": 0.7857
+    },
+    "full|weight": {
+     "accuracy": 0.662,
+     "share_of_gap": 0.0536
+    },
+    "vf_plus_pt|output": {
+     "accuracy": 0.744,
+     "share_of_gap": 0.7857
+    },
+    "vf_plus_pt|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "control1|output": {
+     "accuracy": 0.664,
+     "share_of_gap": 0.0714
+    },
+    "control1|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "control2|output": {
+     "accuracy": 0.678,
+     "share_of_gap": 0.1964
+    },
+    "control2|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "control3|output": {
+     "accuracy": 0.632,
+     "share_of_gap": -0.2143
+    },
+    "control3|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "control4|output": {
+     "accuracy": 0.66,
+     "share_of_gap": 0.0357
+    },
+    "control4|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "control5|output": {
+     "accuracy": 0.654,
+     "share_of_gap": -0.0179
+    },
+    "control5|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "all_attention|weight": {
+     "accuracy": 0.768,
+     "share_of_gap": 1.0
+    },
+    "outside_attention|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "attention_below_value_fetcher_layers|weight": {
+     "accuracy": 0.768,
+     "share_of_gap": 1.0
+    },
+    "attention_from_value_fetcher_layers_up|weight": {
+     "accuracy": 0.656,
+     "share_of_gap": 0.0
+    },
+    "value_fetcher_reverse|output": {
+     "accuracy": 0.714,
+     "share_of_gap": 0.4821
+    },
+    "value_fetcher_reverse|weight": {
+     "accuracy": 0.768,
+     "share_of_gap": -0.0
+    }
+   },
+   "crun_checks": {
+    "all_weights_transplanted_equals_the_fine_tune": true,
+    "patching_the_base_with_its_own_outputs_changes_nothing": true,
+    "goat_all_attention_equals_goat": true
+   },
+   "controls_over_value_fetcher": [
+    0.1053,
+    0.2895,
+    -0.3158,
+    0.0526,
+    -0.0263
+   ]
   }
  },
  "tests": {
   "B1": {
    "per_fine_tune": {
     "task-L-s0": "holds",
-    "task-L-s1": "holds"
+    "task-L-s1": "holds",
+    "task-L-s2": "holds"
    },
    "shares": {
     "task-L-s0": 0.7321,
-    "task-L-s1": 0.75
+    "task-L-s1": 0.75,
+    "task-L-s2": 0.7679
    },
    "verdict": "holds"
   },
   "B2": {
    "per_fine_tune": {
     "task-L-s0": "holds",
-    "task-L-s1": "holds"
+    "task-L-s1": "holds",
+    "task-L-s2": "holds"
    },
    "ratios": {
     "task-L-s0": [
@@ -980,6 +1204,13 @@
      -0.3077,
      0.0513,
      -0.0256
+    ],
+    "task-L-s2": [
+     0.1053,
+     0.2895,
+     -0.3158,
+     0.0526,
+     -0.0263
     ]
    },
    "verdict": "holds"
@@ -989,15 +1220,16 @@
    "why": [
     "a gain on the 6,500 is under 0.10"
    ],
-   "share_C_minus_share_L": -0.1509,
+   "share_C_minus_share_L": -0.149,
    "interval_by_context": [
-    -0.2006,
-    -0.1021
+    -0.1987,
+    -0.1005
    ],
    "shares": {
     "L": [
      0.7804,
-     0.7954
+     0.7954,
+     0.782
     ],
     "C": [
      0.626,
@@ -1007,7 +1239,8 @@
    "fine_tunes": {
     "L": [
      "task-L-s0",
-     "task-L-s1"
+     "task-L-s1",
+     "task-L-s2"
     ],
     "C": [
      "task-C-s0",
@@ -1017,6 +1250,7 @@
    "gains_on_the_set": {
     "task-L-s0": 0.0785,
     "task-L-s1": 0.0805,
+    "task-L-s2": 0.0805,
     "task-C-s0": 0.0757,
     "task-C-s1": 0.0765
    },
@@ -1033,15 +1267,16 @@
    "why": [
     "a gain on the 6,500 is under 0.10"
    ],
-   "share_C_minus_share_L": -0.0987,
+   "share_C_minus_share_L": -0.097,
    "interval_by_context": [
-    -0.149,
-    -0.048
+    -0.1482,
+    -0.0455
    ],
    "shares": {
     "L": [
      0.7333,
-     0.738
+     0.738,
+     0.7304
     ],
     "C": [
      0.626,
@@ -1051,7 +1286,8 @@
    "fine_tunes": {
     "L": [
      "task-L-s0",
-     "task-L-s1"
+     "task-L-s1",
+     "task-L-s2"
     ],
     "C": [
      "task-C-s0",
@@ -1061,11 +1297,12 @@
    "gains_on_the_set": {
     "task-L-s0": 0.0785,
     "task-L-s1": 0.0805,
+    "task-L-s2": 0.0805,
     "task-C-s0": 0.0757,
     "task-C-s1": 0.0765
    },
    "seed_difference": {
-    "L": 0.0047,
+    "L": 0.0076,
     "C": 0.0219
    },
    "contexts": 929,

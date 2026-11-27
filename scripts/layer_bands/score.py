@@ -126,7 +126,7 @@ def b3(keys):
     diff = diff[torch.isfinite(diff)].sort().values
     lo, hi = float(diff[int(0.025 * len(diff))]), float(diff[min(len(diff) - 1, int(0.975 * len(diff)))])
     est = sum(point["C"]) / len(point["C"]) - sum(point["L"]) / len(point["L"])
-    seed_gap = {b: round(abs(point[b][0] - point[b][1]), 4) if len(point[b]) == 2 else None for b in ("L", "C")}
+    seed_gap = {b: round(max(point[b]) - min(point[b]), 4) if len(point[b]) >= 2 else None for b in ("L", "C")}
     verdict = "holds" if -0.20 < lo and hi < 0.20 else "fails" if lo > 0.20 or hi < -0.20 else "undecided"
     why = []
     if min(gains.values()) < 0.10:

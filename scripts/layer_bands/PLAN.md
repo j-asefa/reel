@@ -559,3 +559,12 @@ one, and D1 and D2 are band L's tests.
 
 **What I expect.** D1 holds. D2 holds, less surely than before: the earlier agreement between seeds told me nothing.
 
+**Revision 12's diagnosis was wrong (2026-11-27, found while its run was in progress).** I inferred that the seeds
+shared one adapter initialisation from the code and from their identical predictions, and did not look at the
+weights. The saved adapters say otherwise: between seed 0 and seed 1 of a band the `lora_A` matrices have cosine
+0.000 (arm 2 bands L, C and A; weak dose bands L and C), and so do seed 0 and the `--init-seed 2` run. Every run
+started from different weights. The seeds are therefore independent in their starting weights and dropout, and share
+only the data order, as revision 9 said. What is true and worth stating: runs whose adapter weights are unrelated
+give the same prediction on all 500 tasks at the dose step and at the end of arm 2. The `--init-seed 2` run is a
+third band L run of the same kind as the first two, not the first independent one; it is scored with them.
+

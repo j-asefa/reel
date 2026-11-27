@@ -4,8 +4,15 @@ Plan, gates and tests: [PLAN.md](PLAN.md). Two things have run. The pilot (step 
 5f93e26 before it ran) failed its gate, so by the plan arm 1 stops: no band was trained on arithmetic. Arm 2
 (training on the task itself; plan revision 9, on main at 15a2aff before it ran) is complete: nine fine-tunes, all
 past the gate. On it B1 held, B2 failed and B3 held. A weak dose of the same training (plan revision 10, on main at
-42f9b98 before it ran; one seed for bands L and C) was then measured: D1 and D2 held and D3 was undecided. Arm 2 is
+42f9b98 before it ran) was then measured, on three runs of band L and two of band C: D1 and D2 held on every run and
+D3 was undecided. Arm 2 is
 reported first, then the weak dose.
+
+**What "two seeds" means here (checked 2026-11-27).** Two runs of a band have different starting adapter weights
+and dropout and the same data order. Their saved adapters are unrelated (cosine 0.000 between the `lora_A` matrices and
+within 0.04 of zero between the `lora_B`, in every pair checked), yet they give the same prediction on all 500
+tasks at the end of arm 2 and at the weak dose's step. So agreement between seeds below is agreement between
+differently initialised runs on the same examples; it does not cover another data order.
 
 ## Arm 2: bands trained on the task itself (2026-11-26 and 27, four H100s on Hyperbolic)
 
@@ -139,12 +146,36 @@ at that step on all 500 tasks; Z1, Z2 and every machinery check held. Records: `
 * **D3 is not a result.** The step was chosen on the 500 tasks, so the gain measured there (0.11) is biased upward,
   as the plan said; on the 6,500 it is 0.08 in both bands and the rule makes D3 undecided. The estimate runs the
   opposite way to "the patch reads higher where the heads were trained": it reads lower in band C.
-* **One seed, one step each.** Arm 2's seeds agreed closely at the end of training; this early they may not. The
+* **One step each, and one data order.** More runs are reported below. The
   first steps of this run did not reproduce arm 2's curve exactly (0.992 at step 20 here, 0.988 there, on another
   machine), so runs on different machines are not bit-identical.
 
 What I expected (revision 10): D1 holds (it did); D2 holds, about 60% (it did); D3 under 0.20 and more likely
 undecided than held (undecided, with an estimate of -0.15).
+
+### More runs of the weak dose (2026-11-27, plan revisions 11 and 12)
+
+A second run of each band (seed 1) and a third of band L (`--init-seed 2`), each with different starting weights and
+the same data order. Every run chose the same dose step as the first (step 2 for L, step 7 for C) with the same
+accuracy there (0.768, 0.760), and passed every check.
+
+| Band L at step 2 | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| Value Fetcher by output (fine-tune 0.768, Llama 0.656) | 0.730 | 0.734 | 0.732 |
+| D1: share of the gain the 43 heads above the band recover | 0.73 | 0.75 | 0.77 |
+| D2: the largest control, as a share of the Value Fetcher's | 0.27 | 0.31 | 0.29 |
+| Share the 45 heads recover on the 6,500 | 0.78 | 0.80 | 0.78 |
+
+* **D1 and D2 held on all three runs.** Band C's second run gives the same rows as its first to 0.002 (Value
+  Fetcher 0.726; largest control 0.34 of it; in-band Value Fetcher weights 0.13 of the gain against 0.12 to 0.19 for
+  the in-band controls).
+* **D3 stays undecided:** the gains on the 6,500 are 0.076 to 0.081, under the floor. The estimate with all five runs
+  is C less L = -0.15 (-0.20 to -0.10); the runs of a band differ by 0.015 and 0.022.
+* **These runs agree more than independent runs usually do,** because they see the same examples in the same order
+  and two to seven steps leave little room to diverge. They show the result does not depend on the adapter's starting
+  weights. They do not show it for another data order or another sample of training lines.
+* **Revision 12 of the plan misdiagnosed the seeds** as sharing their starting weights; the saved adapters show they
+  did not (the note at the top of this file). The plan records both the error and its correction.
 
 ### Runs and cost (arm 2)
 
@@ -168,6 +199,10 @@ The weak dose used two more rentals, both ended and confirmed gone: `rental-id` 
 `rental-id` (band C, 4,896 s; another machine about 2.2 times slower than the rest). That is about $6.9 by
 duration against the $4 estimated, and about $37.7 of the plan's $50 with everything before it. The two dose
 adapters are on the test VM (`~/cr-bands2{e,f}/out/`).
+
+The three further weak-dose runs used rentals `rental-id` (2,204 s), `rental-id` (4,988 s, a slow machine)
+and `rental-id` (2,236 s), all ended and confirmed gone: about $9.1, and about $46.8 of the plan's $50 in all.
+A third rental at once was refused twice with a server error while two were live.
 
 ## The pilot (2026-11-26, one H100 on Hyperbolic)
 
