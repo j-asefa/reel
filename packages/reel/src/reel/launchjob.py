@@ -101,7 +101,8 @@ def main(argv=None) -> int:
         write()
 
         def remote_job() -> str:
-            """"active", "ended" or "unknown", from `sky queue`: has the job on the machine stopped by itself?"""
+            """"active", "succeeded", "failed" or "unknown", from `sky queue`: has the job on the machine stopped by
+            itself, and how?"""
             try:
                 out = subprocess.run([sky, "queue", cluster], capture_output=True, text=True, timeout=90)
             except (OSError, subprocess.SubprocessError):
@@ -111,7 +112,12 @@ def main(argv=None) -> int:
             words = set(out.stdout.split())
             if words & {"RUNNING", "PENDING", "SETTING_UP", "INIT"}:
                 return "active"
-            return "ended" if words & {"SUCCEEDED", "FAILED", "FAILED_SETUP", "FAILED_DRIVER", "CANCELLED"} else "unknown"
+            if words & {"FAILED", "FAILED_SETUP", "FAILED_DRIVER", "CANCELLED"}:
+                return "failed"
+            return "succeeded" if "SUCCEEDED" in words else "unknown"
+
+        # A probe's job is over when its command exits: the record it was given already says the run finished.
+        by_exit, skip = plan.get("until") == "exit", tuple(plan.get("exclude") or ())
 
         def over():
             hours = (time.time() - status["started_unix"]) / 3600
@@ -131,7 +137,11 @@ def main(argv=None) -> int:
                 status["ending"] = f"max_hours ({plan['max_hours']}) reached"
             elif status["estimated_usd"] >= plan["budget_usd"]:
                 status["ending"] = f"the estimated spend reached the budget of ${plan['budget_usd']}"
-            elif mirror.state(local) not in ("finished", "aborted") and remote_job() == "ended":
+            elif by_exit:
+                result = remote_job()
+                if result in ("succeeded", "failed"):
+                    status.update(job_result=result, ending=f"the job on the machine {result}")
+            elif mirror.state(local) not in ("finished", "aborted") and remote_job() in ("succeeded", "failed"):
                 # The job on the machine is over. Copy once more before judging: it may have finished just now.
                 mirror.rsync(plan["remote"], local, bool(plan.get("weights")))
                 if mirror.state(local) not in ("finished", "aborted"):
@@ -139,10 +149,13 @@ def main(argv=None) -> int:
                     status["ending"] = "the job on the machine ended without a finished run"
             return status["ending"] is not None
         ended = mirror.loop(plan["remote"], local, float(plan.get("copy_every_s", 20.0)), bool(plan.get("weights")),
-                            plan["max_hours"] * 3600 + 600, stop=over)
+                            plan["max_hours"] * 3600 + 600, stop=over, until_exit=by_exit, exclude=skip)
         if status["ending"] is None:
             status["ending"] = f"the run's record says {ended}" if ended in ("finished", "aborted") else f"copying ended: {ended}"
-        mirror.rsync(plan["remote"], local, bool(plan.get("weights")))     # one last copy before the machine goes
+        mirror.rsync(plan["remote"], local, bool(plan.get("weights")), exclude=skip)     # one last copy before the machine goes
+        if by_exit:
+            status["delivered"] = mirror.deliver(plan, local) if status.get("job_result") == "succeeded" else []
+            ended = "finished" if "run.json" in status["delivered"] else "stopped"
         status["state"] = "done" if ended == "finished" else "stopped"
         code = 0 if ended == "finished" else 1
     finally:

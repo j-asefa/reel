@@ -1,13 +1,15 @@
 """Provider adapters: read a rental's state and terminate it.
 
-Hyperbolic's v2 on-demand API and Lambda's Cloud API are implemented. Tokens are
-read from the environment or an env file and are never printed or written to an
-output file.
+Hyperbolic's v2 on-demand API and Lambda's Cloud API are implemented, and Modal
+through its own command. Tokens are read from the environment or an env file and
+are never printed or written to an output file.
 """
 from __future__ import annotations
 
 import json
 import os
+import shutil
+import subprocess
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass
@@ -151,4 +153,73 @@ class Lambda:
         self._call("/instance-operations/terminate", "POST", {"instance_ids": [rental_id]})
 
 
-PROVIDERS = {"hyperbolic": Hyperbolic, "lambda": Lambda}
+class Modal:
+    """A run on Modal, named by its app's name (the description `modal app list` shows).
+
+    A Modal run is a container, not a machine. It has no SSH endpoint, so a watch of it
+    skips the greeting probe and the evidence streams and keeps the limits: the deadline,
+    the budget, and a confirmed stop. An app started by `modal run` can be stopped only
+    by its id, never by its name, so ``terminate`` looks the id up first. Without that
+    step a real run trained on for three and a half minutes after it was "stopped".
+
+    Modal is reached through its own `modal` command (``RENTGUARD_MODAL``, else the
+    PATH), which holds the account's token; rentguard never reads it. Modal reports no
+    price, so a budget needs ``--rate``.
+
+    States: ``not_listed`` (no app of this name yet, or it has aged out of Modal's list),
+    ``active``, ``terminating`` (every app is stopping, or a container is still listed),
+    ``terminated`` (apps of this name are listed and none is alive).
+    """
+    name = "modal"
+    ssh = False
+
+    def __init__(self, api_base: str | None = None, token: str | None = None, env_file: str | None = None,
+                 timeout: float = 120.0):
+        self.command = os.environ.get("RENTGUARD_MODAL") or shutil.which("modal") or "modal"
+        self.timeout = timeout
+
+    def _run(self, *args: str) -> str:
+        where = "modal " + " ".join(args)
+        try:
+            out = subprocess.run([self.command, *args], capture_output=True, text=True, timeout=self.timeout,
+                                 stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ProviderError(f"{where}: {type(exc).__name__}: {exc}") from exc
+        if out.returncode != 0:
+            raise ProviderError(f"{where}: exit {out.returncode}: {(out.stderr or out.stdout).strip()[-200:]}")
+        return out.stdout
+
+    def _listed(self, what: str) -> list[dict]:
+        try:
+            rows = json.loads(self._run(what, "list", "--json") or "[]")
+        except ValueError as exc:
+            raise ProviderError(f"modal {what} list: not JSON: {exc}") from exc
+        return [r for r in rows if isinstance(r, dict)]
+
+    def _apps(self, name: str) -> list[dict]:
+        return [a for a in self._listed("app") if a.get("description") == name]
+
+    def state(self, rental_id: str) -> RentalState:
+        apps = self._apps(rental_id)
+        live = [a for a in apps if a.get("state") != "stopped"]
+        ids = {a.get("app_id") for a in apps}
+        boxes = sum(1 for c in self._listed("container") if c.get("app_id") in ids or c.get("app_name") == rental_id)
+        if live and not all(str(a.get("state", "")).startswith("stopping") for a in live):
+            state = "active"
+        elif live or boxes:
+            state = "terminating"
+        else:
+            state = "terminated" if apps else "not_listed"
+        iso = lambda value: str(value).replace(" ", "T") if value else None        # noqa: E731
+        started = min((a["created_at"] for a in apps if a.get("created_at")), default=None)
+        stopped = max((a["stopped_at"] for a in apps if a.get("stopped_at")), default=None)
+        return RentalState(rental_id=rental_id, state=state, name=rental_id, started_at=iso(started),
+                           terminated_at=iso(stopped) if state == "terminated" else None)
+
+    def terminate(self, rental_id: str, reason: str) -> None:
+        for app in self._apps(rental_id):
+            if app.get("state") != "stopped" and app.get("app_id"):
+                self._run("app", "stop", "-y", app["app_id"])
+
+
+PROVIDERS = {"hyperbolic": Hyperbolic, "lambda": Lambda, "modal": Modal}

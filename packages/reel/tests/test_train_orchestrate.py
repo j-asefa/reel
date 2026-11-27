@@ -65,12 +65,14 @@ open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
 if sys.argv[1] == "show-gpus":
     print({SHOW_GPUS!r})
 elif sys.argv[1] == "queue":
-    print("ID NAME STATUS 1 x " + ("FAILED" if __import__("os").path.exists({str(tmp_path / 'job-fails')!r}) else "RUNNING"))
+    probing = __import__("os").path.exists({str(tmp_path / 'probe-run')!r})
+    print("ID NAME STATUS 1 x " + ("FAILED" if __import__("os").path.exists({str(tmp_path / 'job-fails')!r}) else
+                                   "SUCCEEDED" if probing else "RUNNING"))
 elif sys.argv[1] == "launch":
     if {str(tmp_path / 'launch-fails')!r} and __import__("os").path.exists({str(tmp_path / 'launch-fails')!r}):
         sys.exit(9)
     if not __import__("os").path.exists({str(tmp_path / 'job-fails')!r}):
-        shutil.copytree({str(FIXTURES / 'spool-new')!r}, {str(remote)!r})
+        shutil.copytree({str(FIXTURES / 'spool-new')!r}, {str(remote)!r})      # a probe leaves run.json beside the spool
 """)
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("REEL_SKY", str(script))
@@ -283,6 +285,10 @@ elif a[0] == "run":
     if os.path.exists({str(tmp_path / 'function-fails')!r}):
         print("reel: torch cannot see the GPU in this container; not training"); sys.exit(1)
     shutil.copytree({str(FIXTURES / 'spool-new' / 'spool')!r}, os.path.join({str(volume)!r}, "run", "spool"))
+    if os.path.exists({str(tmp_path / 'probe-run')!r}):          # circuitreel's probe leaves its record beside the spool
+        shutil.copy({str(FIXTURES / 'spool-new' / 'run.json')!r}, os.path.join({str(volume)!r}, "run", "run.json"))
+    if os.path.exists({str(tmp_path / 'probe-fails')!r}):
+        sys.exit(2)
 elif a[:2] == ["volume", "get"]:
     src = os.path.join({str(volume)!r}, a[4])
     if not os.path.exists(src):
@@ -364,12 +370,50 @@ def test_a_modal_app_that_will_not_stop_is_reported_and_its_volume_kept(index, m
     plan_path.write_text(json.dumps(plan))
     until(index, out.job.job_id, ("done", "failed"), seconds=90)
     record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
-    assert record["teardown"].startswith("NOT confirmed stopped after 2 s (1 app(s) not stopped, 1 container(s))"), record
+    assert record["teardown"].startswith("NOT confirmed stopped after 2 s (Modal says active)"), record
     assert "its volume was kept" in record["teardown"] and not any(c.startswith("volume delete") for c in modal["calls"]())
     t = orchestrate.terminate(index, plan["cluster"], "t1")       # the tool finds the same app by id
     (modal["tmp"] / "stop-does-nothing").unlink()
     done = until(index, t.job_id, ("done", "failed"), seconds=60)
     assert modal["calls"]().count("app stop -y ap-1") >= 1 and done.kind == "terminate"
+
+
+def test_a_modal_launch_starts_rentguard_as_its_guard_with_the_plans_limits(index, modal, monkeypatch, tmp_path):
+    """Modal had no guard of ours: only its own timeout ended a run whose launch job had died. The launch now
+    starts rentguard's watch of the app, in a process of its own, and records where the watch is."""
+    calls, watch = tmp_path / "rg-calls.txt", tmp_path / "rg-home" / "watches" / "modal-x"
+    script = tmp_path / "rgbin" / "rentguard"
+    script.parent.mkdir()
+    script.write_text(f"""#!{sys.executable}
+import json, os, sys
+open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + " | modal=" + os.environ.get("RENTGUARD_MODAL", "") + "\\n")
+os.makedirs({str(watch)!r}, exist_ok=True)
+json.dump({{"schema": "rentguard.status/v1", "provider": "modal", "rental_id": sys.argv[sys.argv.index("--rental") + 1],
+           "phase": "watching", "provider_state": "active", "estimated_usd": 0.0, "gpus": []}}, open(os.path.join({str(watch)!r}, "status.json"), "w"))
+print(json.dumps({{"directory": {str(watch)!r}, "phase": "watching"}}))
+""")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("REEL_RENTGUARD", str(script))
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    out = orchestrate.launch(index, "m1", gpu="A10", cloud="modal", max_hours=0.5, budget_usd=2, template="lora",
+                             usd_per_hour=1.1, confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan["copy_every_s"] = 0.3
+    plan_path.write_text(json.dumps(plan))
+    until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert record["rentguard"] == "watching" and record["rentguard_watch_dir"] == str(watch)
+    call = calls.read_text().splitlines()[0]
+    assert call.startswith(f"start --provider modal --rental {plan['cluster']} --budget 2 --max-minutes 35 --rate 1.1 --no-streams")
+    assert call.endswith("| modal=" + os.environ["REEL_MODAL"])               # the watch is told which modal command to use
+    # rentguard acts first (max_hours + 5 min); Modal's own timeout is the last resort (max_hours + 10 min)
+    assert plan["guard"] == "rentguard" and plan["function_timeout_s"] == 1800 + 600 and "'A10', 2400" in plan["modal_app_py"]
+    events.sync(index)
+    events.sync(index)
+    status = runs.run_status(index, runs.list_runs(index).runs[0].run_id)
+    assert status.machine["source"] == "rentguard" and status.machine["provider"] == "modal"
+    assert status.machine["launch"]["teardown"].startswith("ok")
 
 
 def test_a_modal_function_that_dies_ends_the_launch(index, modal, monkeypatch):
@@ -383,7 +427,113 @@ def test_a_modal_function_that_dies_ends_the_launch(index, modal, monkeypatch):
     assert "cannot see the GPU" in (Path(out.job.run_dir) / "remote-job.log").read_text()
 
 
+# ------------------------------------------------------------------ probing on a rented GPU
+@pytest.fixture
+def recorded(index, tmp_path):
+    """A registered run whose snapshots are on this machine, as a rented run launched with weights leaves it."""
+    import shutil
+    run = tmp_path / "runs" / "big"
+    shutil.copytree(FIXTURES / "spool-new" / "spool", run / "spool")
+    (run / "spool" / "step-000000000.safetensors").write_bytes(b"weights")
+    return {"run_id": runs.register_run(index, str(run)).run_id, "dir": run}
+
+
+def test_a_probe_on_a_rented_gpu_is_circuitreels_command_and_is_only_planned_without_the_switches(index, modal, recorded, tmp_path):
+    out = orchestrate.launch_probe(index, "p0", recorded["run_id"], gpu="A10", cloud="modal", max_hours=0.5, budget_usd=2,
+                                   usd_per_hour=1.1, confirm_spend=True)
+    p = out.plan
+    assert out.started is False and "not allowed to spend" in out.reason and index.jobs() == []
+    assert p["task"] == "probe" and p["until"] == "exit" and p["workdir"] == str(recorded["dir"])
+    assert p["deliver"] == {"to": str(recorded["dir"]), "files": ["run.json", "answers.json", "dashboard.html"]}
+    assert p["command"][:2] == ["bash", "-c"] and 'python -m circuitreel probe "$REEL_RUN_DIR" --device cuda' in p["command"][2]
+    assert "COMMAND or [sys.executable, SCRIPT" in p["modal_app_py"]
+    full = orchestrate.launch_probe(index, "p1", recorded["run_id"], gpu="A10", cloud="modal", max_hours=0.5, budget_usd=2,
+                                    usd_per_hour=1.1, mode="full", retention=False).plan["command"][2]
+    assert full.endswith("--device cuda --full --no-retention")
+    bare = tmp_path / "runs" / "no-weights"
+    import shutil
+    shutil.copytree(FIXTURES / "spool-new" / "spool", bare / "spool")
+    with pytest.raises(runs.ReelError, match="holds no snapshots on this machine"):
+        orchestrate.launch_probe(index, "p2", runs.register_run(index, str(bare)).run_id, gpu="A10", cloud="modal",
+                                 max_hours=0.5, budget_usd=2, usd_per_hour=1.1)
+
+
+def test_a_modal_probe_brings_the_record_back_beside_the_run_and_stops_the_app(index, modal, recorded, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    (modal["tmp"] / "probe-run").write_text("")
+    ask = dict(gpu="A10", cloud="modal", max_hours=0.5, budget_usd=2, usd_per_hour=1.1, confirm_spend=True)
+    out = orchestrate.launch_probe(index, "p1", recorded["run_id"], **ask)
+    assert out.started and out.job.kind == "probe" and out.job.run_id == recorded["run_id"]
+    plan_path = Path(out.plan["local_run_dir"]) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan["copy_every_s"] = 0.3
+    plan_path.write_text(json.dumps(plan))
+    done = until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(plan["local_run_dir"]) / "launch.json").read_text())
+    assert done.state == "done", (done.log_tail, record)
+    assert record["delivered"] == ["run.json"] and record["ending"] == "the function ended (exit 0)"
+    assert (recorded["dir"] / "run.json").read_text() == (FIXTURES / "spool-new" / "run.json").read_text()
+    assert not (Path(plan["local_run_dir"]) / "spool").exists()                 # nothing of the spool came back
+    assert sorted(p.name for p in (recorded["dir"] / "spool").glob("*.safetensors")) == ["step-000000000.safetensors"]
+    assert orchestrate.launch_probe(index, "p1", recorded["run_id"], **ask).job.job_id == out.job.job_id   # asked twice, run once
+    assert sum(c.startswith("run ") for c in modal["calls"]()) == 1
+    events.sync(index)
+    assert runs.run_status(index, recorded["run_id"]).probe is not None
+    assert len(runs.list_runs(index).runs) == 1                                 # the launch folder is not a second run
+
+
+def test_a_modal_probe_that_fails_delivers_nothing(index, modal, recorded, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    for name in ("probe-run", "probe-fails"):
+        (modal["tmp"] / name).write_text("")
+    out = orchestrate.launch_probe(index, "p1", recorded["run_id"], gpu="A10", cloud="modal", max_hours=0.5, budget_usd=2,
+                                   usd_per_hour=1.1, confirm_spend=True)
+    ended = until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(out.plan["local_run_dir"]) / "launch.json").read_text())
+    assert ended.state == "failed" and record["delivered"] == [] and record["state"] == "stopped"
+    assert not (recorded["dir"] / "run.json").exists()
+
+
+def test_a_skypilot_probe_ends_when_its_job_succeeds_and_tears_the_machine_down(index, sky, recorded, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    (sky["tmp"] / "probe-run").write_text("")
+    out = orchestrate.launch_probe(index, "p1", recorded["run_id"], gpu="A10", max_hours=1, budget_usd=5, confirm_spend=True)
+    plan_path = Path(out.plan["local_run_dir"]) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    assert "timeout 3600 bash -c 'rm -rf \"$REEL_RUN_DIR\"" in plan["run"] and plan["workdir"] == str(recorded["dir"])
+    plan.update(remote=str(sky["remote"]), copy_every_s=0.3)
+    plan_path.write_text(json.dumps(plan))
+    done = until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(plan["local_run_dir"]) / "launch.json").read_text())
+    assert done.state == "done", (done.log_tail, record)
+    assert record["ending"] == "the job on the machine succeeded" and record["delivered"] == ["run.json"] and record["teardown"] == "ok"
+    assert (recorded["dir"] / "run.json").is_file() and not (Path(plan["local_run_dir"]) / "spool").exists()
+    assert sky["calls"]()[-1] == f"down -y {plan['cluster']}"
+
+
 # ------------------------------------------------------------------ machine
+def test_a_launch_whose_job_was_killed_is_reported_as_lost_not_as_training(index, tmp_path):
+    """Found by killing a launch job for real: launch.json went on saying "training" for good."""
+    run = tmp_path / "rented" / "reel-dead0001"
+    import shutil
+    shutil.copytree(FIXTURES / "spool-new" / "spool", run / "spool")
+    (run / "launch.json").write_text(json.dumps({"cluster": "reel-dead0001", "cloud": "modal", "gpu": "A10", "state": "training",
+                                                "usd_per_hour": 1.1, "estimated_usd": 0.01, "budget_usd": 1, "max_hours": 0.1,
+                                                "started_unix": time.time() - 600, "ended_unix": None, "ending": None,
+                                                "teardown": None}))
+    rid = runs.register_run(index, str(run)).run_id
+    index.add_job(job_id="j_dead", request_id="l-dead", kind="launch", run_id=rid, run_dir=str(run), args={}, command=["x"],
+                  state="running", created_unix=time.time() - 600, caveats=[])
+    index.update_job("j_dead", pid=2 ** 22 + 12345, pstart="1")              # a process that is not there
+    m = runs.run_status(index, rid).machine
+    assert m["state"] == "lost" and "is gone" in m["ending"] and "call terminate" in m["teardown"] and m["estimated_usd"] is None
+    index.update_job("j_dead", state="done", exit_code=0)                    # a job that ended properly is left alone
+    (run / "launch.json").write_text(json.dumps({"cluster": "reel-dead0001", "state": "done", "ended_unix": time.time(),
+                                                "ending": "the run's record says finished", "teardown": "ok"}))
+    assert runs.run_status(index, rid).machine["state"] == "done"
+
+
 def test_a_linked_rental_gives_the_machine_half_and_gpu_series(index, tmp_path):
     import shutil
     shutil.copytree(FIXTURES, tmp_path / "fx")
@@ -408,7 +558,7 @@ def test_the_server_lists_every_tool(index):
             refused = await client.call_tool("start_following", {"run_id": "nope", "request_id": "r"})
             return sorted(t.name for t in tools), waited.structured_content, refused
     names, waited, refused = asyncio.run(go())
-    assert names == ["cancel_job", "findings", "job_status", "launch", "list_offers", "list_runs", "register_run",
+    assert names == ["cancel_job", "findings", "job_status", "launch", "launch_probe", "list_offers", "list_runs", "register_run",
                      "run_status", "series", "start_export", "start_following", "start_probe", "start_training",
                      "terminate", "verdicts", "wait_for_event"]
     assert waited["schema"] == "reel.events/1" and waited["events"] == [] and refused.is_error

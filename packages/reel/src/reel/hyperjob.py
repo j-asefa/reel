@@ -215,6 +215,7 @@ def main(argv=None) -> int:
         for src, dst in ((plan["workdir"], "reel_work"), (plan["circuitreel_src"], "reel_pkgs/circuitreel")):
             subprocess.run(ssh + [f"mkdir -p ~/{dst}"], check=True)
             up = subprocess.run(["rsync", "-az", "--timeout=60", "-e", rsh, "--exclude", "__pycache__", "--exclude", ".git",
+                                 "--exclude", "trainer/", "--exclude", "job-*", "--exclude", "*.lock",
                                  str(src).rstrip("/") + "/", f"{remote}:{dst}/"])
             if up.returncode != 0:
                 status["ending"] = f"could not upload {src} (rsync exit {up.returncode})"
@@ -228,13 +229,15 @@ def main(argv=None) -> int:
 
         # ---- copy the run back until it ends
         last, settled, every = None, 0, float(plan.get("copy_every_s", 20.0))
+        # A probe's job is over when its command exits: the record it was given already says the run finished.
+        by_exit, skip, exit_code = plan.get("until") == "exit", tuple(plan.get("exclude") or ()), None
         while status["ending"] is None:
-            rc, err = mirror.rsync(f"{remote}:reel_run", local, bool(plan.get("weights")), ssh=rsh)
+            rc, err = mirror.rsync(f"{remote}:reel_run", local, bool(plan.get("weights")), ssh=rsh, exclude=skip)
             now = mirror.fingerprint(local)
             print(f"{time.strftime('%H:%M:%S')} rsync exit {rc}, {len(now)} files" + (f", {err[-120:]}" if rc else ""), flush=True)
             settled = settled + 1 if (now == last and rc == 0) else 0
             last = now
-            recorded = mirror.state(local)
+            recorded = None if by_exit else mirror.state(local)
             if recorded in ("finished", "aborted") and settled >= 1:
                 status["ending"] = f"the run's record says {recorded}"
             elif over():
@@ -242,13 +245,20 @@ def main(argv=None) -> int:
             else:
                 done = subprocess.run(ssh + ["cat ~/reel_job.exit 2>/dev/null"], capture_output=True, text=True)
                 if done.returncode == 0 and done.stdout.strip() and recorded not in ("finished", "aborted"):
-                    mirror.rsync(f"{remote}:reel_run", local, bool(plan.get("weights")), ssh=rsh)      # it may have finished just now
-                    if mirror.state(local) not in ("finished", "aborted"):
+                    mirror.rsync(f"{remote}:reel_run", local, bool(plan.get("weights")), ssh=rsh, exclude=skip)   # it may have finished just now
+                    if by_exit:
+                        exit_code = done.stdout.strip()
+                        status["ending"] = f"the job on the machine ended (exit {exit_code})"
+                    elif mirror.state(local) not in ("finished", "aborted"):
                         status["ending"] = f"the job on the machine ended (exit {done.stdout.strip()}) without a finished run"
                 else:
                     time.sleep(every)
-        mirror.rsync(f"{remote}:reel_run", local, bool(plan.get("weights")), ssh=rsh)
-        finished = mirror.state(local) == "finished"
+        mirror.rsync(f"{remote}:reel_run", local, bool(plan.get("weights")), ssh=rsh, exclude=skip)
+        if by_exit:
+            status["delivered"] = mirror.deliver(plan, local) if exit_code == "0" else []
+            finished = exit_code == "0" and "run.json" in status["delivered"]
+        else:
+            finished = mirror.state(local) == "finished"
         status["state"] = "done" if finished else "stopped"
         code = 0 if finished else 1
     except (ApiError, subprocess.CalledProcessError, OSError) as e:

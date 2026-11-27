@@ -22,10 +22,12 @@ circuitreel and rentguard do not use each other, and neither uses reel. When the
 does the joining. The one thing that crosses is a rental's id: a run may record it as a plain string it was handed
 (`CIRCUITREEL_RENTAL`), without knowing what it refers to.
 
-reel reaches the others in two ways, and no third:
+reel reaches the others in three ways, and no fourth:
 
 * **their commands**, run as jobs: `circuitreel probe`, `circuitreel checkpoint`, a training template from
   `circuitreel.templates`, `rentguard start`, `rentguard attach`;
+* **rentguard's providers**, to ask what state a rental is in and to end it: `rentguard.providers.Modal` is how
+  reel stops a Modal run;
 * **what they write and the functions that read it**: a run directory through `circuitreel.checks`,
   `circuitreel.offline` and `circuitreel.stats`; a watch directory through its `status.json` and `events.jsonl`.
 
@@ -59,12 +61,17 @@ ends the rental when the launch job is gone. On 27 November 2026 a launch job wa
 and rentguard still ended the rental, because it was a process of its own. So reel never grows a watcher of its
 own for a provider rentguard can watch: `launch` starts rentguard and records its watch.
 
-Two gaps follow from this split:
+Two things follow from this split, and both are built:
 
-1. **Modal has no guard of ours.** rentguard watches a machine over SSH, and a Modal run is a container with
-   nothing to greet. Modal's own function timeout is the only thing that ends a run whose launch job has died.
-2. **Probing on a rented GPU.** A 7B model cannot be probed on the launching machine's CPU. circuitreel does the
-   probing; reel would rent the machine and run circuitreel's probe on it. That is not built.
+1. **Modal has a guard.** A Modal run is a container with nothing to greet over SSH, so rentguard has a provider
+   for it (`rentguard.providers.Modal`) whose watch keeps only the limits and a confirmed stop. An app started by
+   `modal run` can be stopped only by its id; finding it is rentguard's, and reel's launch job uses the same
+   provider for its own teardown. Three things end a Modal run, in order: the launch job at `max_hours`, rentguard
+   five minutes later, and Modal's own function timeout ten minutes later.
+2. **Probing on a rented GPU.** A 7B model cannot be probed on the launching machine's CPU. `launch_probe` rents
+   the machine through the same orchestration as a training launch, puts the run's snapshots on it, runs
+   `circuitreel probe` there and brings the record back beside the run. The probing is circuitreel's command,
+   unchanged.
 
 Nothing in reel does another package's work today. `tests/test_boundaries.py` keeps it so: it fails if reel gains
 a module nobody has placed, a training script, or an import of a model library.

@@ -187,6 +187,19 @@ def build(index: Optional[Index] = None) -> MCPServer:
 
     @mcp.tool()
     @_told
+    def launch_probe(request_id: str, run_id: str, gpu: str, max_hours: float, budget_usd: float,
+                     cloud: Optional[str] = None, mode: str = "answers", retention: bool = True, stopping: bool = True,
+                     confirm_spend: bool = False, usd_per_hour: Optional[float] = None) -> S.Launch:
+        """Probe a run on a rented GPU, for a model too large to probe on this machine (start_probe runs here). The
+        run's snapshots must be on this machine. Same rules as launch: without confirm_spend it returns only the
+        plan and the most it could cost; with it, and only if the owner allows spending, it rents the GPU, runs
+        circuitreel's probe there and brings the record back beside the run, where run_status and verdicts read
+        it. The job is a probe job on the run. cloud "modal" needs usd_per_hour."""
+        return orchestrate.launch_probe(index, request_id, run_id, gpu, max_hours, budget_usd, cloud, mode, retention,
+                                        stopping, confirm_spend, usd_per_hour)
+
+    @mcp.tool()
+    @_told
     def terminate(cluster: str, request_id: str) -> S.Job:
         """Tear down a rented machine by the cluster name launch gave it. Use it when a launch job's state is unknown
         or its teardown failed. It never rents anything."""

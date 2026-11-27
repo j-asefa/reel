@@ -2,17 +2,20 @@
 
     python -m reel.modaljob PLAN.json
 
-The run happens in a Modal function with the platform's own `timeout`, which ends it at `max_hours` whatever
-happens to this process. The run directory lives on a Modal volume that the function commits every few seconds,
+The run happens in a Modal function with the platform's own `timeout`, which ends it whatever happens to this
+process: at `max_hours` when rentguard is not installed, and ten minutes later when it is, so that rentguard (five
+minutes after `max_hours`) is the guard that acts first and Modal's timeout is the last resort. The run directory lives on a Modal volume that the function commits every few seconds,
 and this job downloads it in a loop. `launch.json` in the run directory says what happened.
 
     python -m reel.modaljob --terminate NAME
 
-stops the app of that name. An app started by `modal run` has no name Modal can stop it by, only an id, so ending one
-means finding its id in `modal app list` first. The first real runs showed what skipping that costs: `modal app
-stop NAME` failed, the container trained on for three and a half minutes until Modal noticed the client was gone,
-and the launch record said the teardown was fine. ``stop_app`` therefore reports "ok" only once Modal lists the app as
-stopped with no container.
+stops the app of that name. An app started by `modal run` has no name Modal can stop it by, only an id; rentguard's
+Modal provider does the finding and stopping, and ``stop_app`` reports "ok" only once Modal lists the app as
+stopped with no container. The first real runs showed what skipping that costs: `modal app stop NAME` failed, the
+container trained on for three and a half minutes, and the launch record said the teardown was fine.
+
+rentguard is also the guard here: once `modal run` has started, this job starts `rentguard start --provider modal`
+with the plan's budget and time limit, in a process of its own that outlives this one.
 """
 from __future__ import annotations
 
@@ -37,7 +40,7 @@ import time
 import modal
 
 NAME, GPU, TIMEOUT = {name!r}, {gpu!r}, {timeout!r}
-SCRIPT, ARGS = {script!r}, {args!r}
+SCRIPT, ARGS, COMMAND = {script!r}, {args!r}, {command!r}
 app = modal.App(NAME)
 vol = modal.Volume.from_name(NAME, create_if_missing=True)
 image = (modal.Image.debian_slim(python_version={python!r})          # every package pinned: reel/environment.lock
@@ -57,7 +60,7 @@ def train():
         raise SystemExit("reel: torch cannot see the GPU in this container; not training")
     env = dict(os.environ, PYTHONPATH="/root/reel_pkgs", REEL_RUN_DIR="/vol/run", CIRCUITREEL_RENTAL="modal:" + NAME,
                TOKENIZERS_PARALLELISM="false")
-    job = subprocess.Popen([sys.executable, SCRIPT, *ARGS], cwd="/root/work", env=env)
+    job = subprocess.Popen(COMMAND or [sys.executable, SCRIPT, *ARGS], cwd="/root/work", env=env)
     while job.poll() is None:                 # commit as it goes, so the launcher can read the run while it trains
         time.sleep(10)
         vol.commit()
@@ -68,61 +71,51 @@ def train():
 
 
 def app_source(plan: dict) -> str:
-    return APP.format(name=plan["cluster"], gpu=plan["gpu"].split(":")[0], timeout=int(plan["max_hours"] * 3600),
-                      script=plan["script"], args=[str(a) for a in plan["args"]], python=environment.PYTHON,
+    return APP.format(name=plan["cluster"], gpu=plan["gpu"].split(":")[0],
+                      timeout=int(plan.get("function_timeout_s") or plan["max_hours"] * 3600),
+                      script=plan["script"], args=[str(a) for a in plan["args"]], command=plan.get("command"),
+                      python=environment.PYTHON,
                       uv=environment.UV, lock=plan["environment_lock"],
                       install=environment.INSTALL + " --system -r /root/reel_environment.lock",
                       circuitreel=plan["circuitreel_src"], workdir=plan["workdir"])
 
 
-def _listed(modal: str, what: str) -> list[dict]:
-    out = subprocess.run([modal, what, "list", "--json"], capture_output=True, text=True, timeout=120)
-    if out.returncode != 0:
-        raise RuntimeError(f"modal {what} list exited {out.returncode}: {(out.stderr or out.stdout).strip()[-200:]}")
-    return json.loads(out.stdout or "[]")
-
-
-def live(modal: str, name: str) -> tuple[list[dict], int]:
-    """The apps of this name that Modal does not list as stopped, and how many containers they have."""
-    apps = [a for a in _listed(modal, "app") if a.get("description") == name and a.get("state") != "stopped"]
-    ids = {a.get("app_id") for a in apps}
-    return apps, sum(1 for c in _listed(modal, "container") if c.get("app_id") in ids or c.get("app_name") == name)
-
-
 def stop_app(modal: str, name: str, wait_s: float = 240.0, every: float = 5.0) -> tuple[bool, str]:
-    """Stop every app of this name, by id, and wait until Modal lists none of them alive and no container.
-    ``(stopped, what happened)``. Safe to repeat; it never starts anything."""
-    deadline, said = time.time() + wait_s, []
-    asked = set()
+    """Stop the apps of this name and wait until Modal lists none of them alive and no container.
+    ``(stopped, what happened)``. Safe to repeat; it never starts anything. Finding the app and stopping it by id is
+    rentguard's (``rentguard.providers.Modal``); this only asks and waits."""
+    from rentguard.providers import Modal, ProviderError
+    provider = Modal()
+    provider.command = modal
+    deadline, asked, said, state = time.time() + wait_s, False, [], "unknown"
     while True:
         try:
-            apps, boxes = live(modal, name)
-        except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
-            apps, boxes = None, None
-            said.append(f"could not ask Modal what is running: {e}")
-        if apps is not None:
-            for a in apps:
-                if a.get("app_id") and a["app_id"] not in asked:
-                    asked.add(a["app_id"])
-                    out = subprocess.run([modal, "app", "stop", "-y", a["app_id"]], capture_output=True, text=True, timeout=120)
-                    if out.returncode != 0:
-                        said.append(f"modal app stop {a['app_id']} exited {out.returncode}: {(out.stderr or out.stdout).strip()[-160:]}")
-            if not apps and not boxes:
+            state = provider.state(name).state
+            if state in ("terminated", "not_listed"):
                 return True, "ok" if asked else "ok: Modal listed no live app of this name"
+            if state == "active":
+                provider.terminate(name, "reel: the launch job is ending this run")
+                asked = True
+        except ProviderError as e:
+            said.append(str(e)[-200:])
         if time.time() >= deadline:
-            left = "unknown" if apps is None else f"{len(apps)} app(s) not stopped, {boxes} container(s)"
-            return False, f"NOT confirmed stopped after {int(wait_s)} s ({left})" + ("; " + "; ".join(said[-2:]) if said else "")
+            return False, f"NOT confirmed stopped after {int(wait_s)} s (Modal says {state})" + ("; " + said[-1] if said else "")
         time.sleep(every)
 
 
-def fetch(modal: str, volume: str, local: Path) -> tuple[int, str]:
+def fetch(modal: str, volume: str, local: Path, outputs: tuple = ()) -> tuple[int, str]:
     """Download the volume's run directory and lay its ``spool`` over the local one. Where `modal volume get` puts
-    a directory is not relied on: the spool is found wherever it landed."""
+    a directory is not relied on: the spool is found wherever it landed. With ``outputs`` (a probe's files) only
+    those are taken, from beside the spool."""
     with tempfile.TemporaryDirectory() as tmp:
         out = subprocess.run([modal, "volume", "get", "--force", volume, "run", tmp], capture_output=True, text=True,
                              timeout=600)
         found = [p.parent for name in ("spool.json", "weights.json") for p in Path(tmp).rglob(name)]
-        if found:
+        if found and outputs:
+            for name in outputs:
+                if (found[0].parent / name).is_file():
+                    shutil.copy2(found[0].parent / name, local / name)
+        elif found:
             shutil.copytree(found[0], local / "spool", dirs_exist_ok=True)
         return out.returncode, (out.stderr or "").strip()[-300:]
 
@@ -139,7 +132,7 @@ def main(argv=None) -> int:
     status = {"format": "reel.launch/1", "cluster": name, "cloud": "modal", "gpu": plan["gpu"],
               "usd_per_hour": plan["usd_per_hour"], "budget_usd": plan["budget_usd"], "max_hours": plan["max_hours"],
               "state": "launching", "started_unix": time.time(), "estimated_usd": 0.0, "ended_unix": None, "ending": None,
-              "teardown": None, "rentguard": "rentguard does not watch Modal; Modal's own timeout and this job's limits apply"}
+              "teardown": None, "rentguard": "not installed here; Modal's own timeout and this job's limits apply"}
     stopping = {"now": False}
 
     def write():
@@ -157,9 +150,24 @@ def main(argv=None) -> int:
         child = subprocess.Popen([modal, "run", str(local / "modal_app.py") + "::train"], stdin=subprocess.DEVNULL,
                                  stdout=open(local / "remote-job.log", "ab"), stderr=subprocess.STDOUT)
         status.update(state="training", training_unix=time.time())
+        rg = os.environ.get("REEL_RENTGUARD")
+        if rg and rg != "off":                                   # the guard, in processes of its own
+            started = subprocess.run([rg, "start", "--provider", "modal", "--rental", name, "--budget", str(plan["budget_usd"]),
+                                      "--max-minutes", str(int(plan["max_hours"] * 60) + 5), "--rate", str(plan["usd_per_hour"]),
+                                      "--no-streams"], capture_output=True, text=True, env={**os.environ, "RENTGUARD_MODAL": modal})
+            lines = (started.stdout or "").strip().splitlines()
+            try:
+                rec = json.loads(lines[-1]) if lines else {}
+            except ValueError:
+                rec = {}
+            status["rentguard"] = "watching" if started.returncode == 0 else f"did not start: {(started.stderr or started.stdout)[-200:]}"
+            if rec.get("directory"):
+                status.update(rentguard_watch_dir=rec["directory"], rentguard_rental_id=name)
+        write()
         last, settled, every = None, 0, float(plan.get("copy_every_s", 20.0))
+        by_exit, outputs = plan.get("until") == "exit", tuple((plan.get("deliver") or {}).get("files", ()))
         while status["ending"] is None:
-            rc, err = fetch(modal, name, local)
+            rc, err = fetch(modal, name, local, outputs)
             now = mirror.fingerprint(local)
             print(f"{time.strftime('%H:%M:%S')} volume get exit {rc}, {len(now)} files" + (f", {err}" if rc else ""), flush=True)
             settled = settled + 1 if (now == last and rc == 0) else 0
@@ -167,7 +175,7 @@ def main(argv=None) -> int:
             hours = (time.time() - status["started_unix"]) / 3600
             status["estimated_usd"] = round(hours * plan["usd_per_hour"], 4)
             write()
-            recorded = mirror.state(local)
+            recorded = None if by_exit else mirror.state(local)
             if recorded in ("finished", "aborted") and settled >= 1:
                 status["ending"] = f"the run's record says {recorded}"
             elif stopping["now"]:
@@ -177,13 +185,20 @@ def main(argv=None) -> int:
             elif status["estimated_usd"] >= plan["budget_usd"]:
                 status["ending"] = f"the estimated spend reached the budget of ${plan['budget_usd']}"
             elif child.poll() is not None and recorded not in ("finished", "aborted"):
-                fetch(modal, name, local)                       # it may have finished just now
-                if mirror.state(local) not in ("finished", "aborted"):
+                fetch(modal, name, local, outputs)              # it may have finished just now
+                if by_exit:
+                    status["ending"] = f"the function ended (exit {child.returncode})"
+                elif mirror.state(local) not in ("finished", "aborted"):
                     status["ending"] = f"the function ended (exit {child.returncode}) without a finished run"
             else:
                 time.sleep(every)
-        fetch(modal, name, local)
-        finished = mirror.state(local) == "finished"
+        fetch(modal, name, local, outputs)
+        if by_exit:
+            ok = child.poll() == 0
+            status["delivered"] = mirror.deliver(plan, local) if ok else []
+            finished = ok and "run.json" in status["delivered"]
+        else:
+            finished = mirror.state(local) == "finished"
         status["state"] = "done" if finished else "stopped"
         code = 0 if finished else 1
     finally:

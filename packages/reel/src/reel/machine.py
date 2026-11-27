@@ -13,8 +13,10 @@ GPU_LINE = re.compile(r"^(\S+) gpu (\d+), *([\d.]+|\[N/A\]), *([\d.]+|\[N/A\]), 
 GPU_NAMES = ("utilization", "memory_used_mb", "temperature_c", "power_w")
 
 
-def view(run_dir: Path, rental: Optional[dict]) -> Optional[dict]:
-    """rentguard's status for a linked rental, else reel's launch record, else None."""
+def view(run_dir: Path, rental: Optional[dict], launch_job: Optional[dict] = None) -> Optional[dict]:
+    """rentguard's status for a linked rental, else reel's launch record, else None. ``launch_job`` is the job
+    row of the launch that wrote the record, when there is one: a record that still says "training" after its job
+    has gone is reported as lost, not as training."""
     watch = Path(rental["watch_dir"]) if rental and rental.get("watch_dir") else None
     status = runs._json(watch / "status.json") if watch else None
     if status and status.get("schema") == "rentguard.status/v1":
@@ -22,21 +24,30 @@ def view(run_dir: Path, rental: Optional[dict]) -> Optional[dict]:
                 "gpu_count", "updated_at", "last_job_output_at", "provider_error", "note")
         out = {"source": "rentguard", **{k: status.get(k) for k in keep}}
         out["gpus"] = [{k: g.get(k) for k in ("index", "utilization", "state", "idle_seconds")} for g in status.get("gpus", [])]
-        launch = _launch(run_dir)
+        launch = _launch(run_dir, launch_job)
         if launch:
             out["launch"] = launch                              # reel's own record of the same rental, beside rentguard's
         return out
-    launch = _launch(run_dir)
+    launch = _launch(run_dir, launch_job)
     return {"source": "reel.launch", **launch} if launch else None
 
 
-def _launch(run_dir: Path) -> Optional[dict]:
+def _launch(run_dir: Path, launch_job: Optional[dict] = None) -> Optional[dict]:
     launched = runs._json(run_dir / "launch.json")
     if not launched:
         return None
     keep = ("cluster", "cloud", "gpu", "state", "usd_per_hour", "estimated_usd", "budget_usd", "max_hours", "started_unix",
             "ended_unix", "ending", "teardown", "rentguard")
-    return {k: launched.get(k) for k in keep}
+    out = {k: launched.get(k) for k in keep}
+    gone = launch_job is not None and launch_job["state"] not in ("queued", "running", "unknown")
+    if gone and out["state"] in ("launching", "training") and out["ended_unix"] is None:
+        # The launch job was killed before it could write an ending (found by killing one for real). Its record is
+        # the last thing it wrote, not what is true now, and it did not tear anything down.
+        out.update(state="lost", estimated_usd=None,
+                   ending=f"the launch job is gone ({launch_job.get('note') or launch_job['state']}) and recorded no ending",
+                   teardown="not done by the launch job: the provider's own limit or rentguard ends the run; "
+                            "call terminate to end it now and to be sure")
+    return out
 
 
 def gpu_series(rental: Optional[dict]) -> dict[str, list[tuple[float, float]]]:

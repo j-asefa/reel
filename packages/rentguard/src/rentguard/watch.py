@@ -176,6 +176,7 @@ def watch(provider, cfg: Config, log=_say) -> int:
 
 
 def _watch(provider, cfg: Config, log) -> int:
+    has_ssh = getattr(provider, "ssh", True)       # False for a container run: nothing to greet, nothing to stream
     job_streams = follow_streams(cfg.follow)
     commands = {**cfg.streams, **job_streams}
     probes, events = cfg.out / "probes.jsonl", cfg.out / "events.jsonl"
@@ -421,24 +422,30 @@ def _watch(provider, cfg: Config, log) -> int:
                 outcome = due
                 break
             # The same loop covers provisioning, API failures and an accessible machine.
-            if rental.host and rental.port:
-                p = probe(rental.host, rental.port, cfg.probe_timeout)
+            if not has_ssh:
+                # A container run (Modal) has nothing to greet: only the provider's state and the limits apply.
+                append(probes, {"at": now(), "probe": {"kind": "no_ssh", "ok": None,
+                                                       "detail": "this provider's runs have no SSH endpoint"},
+                                "provider_state": provider_state})
             else:
-                p = ProbeResult("no_endpoint", "provider has not supplied an SSH endpoint", 0)
-            append(probes, {"at": now(), "probe": p.as_dict(), "provider_state": provider_state})
-            if p.ok:
-                lost_since = None
-                if not d["seen_ok"]:
-                    d["seen_ok"] = True
-                    append(events, {"event": "first_greeting", "at": now()})
-                start_streams()
-            else:
-                lost_since = lost_since if lost_since is not None else time.monotonic() - p.seconds
-                gap = time.monotonic() - lost_since if d["seen_ok"] else state.elapsed()
-                log(f"{now()} no SSH greeting for {gap:.0f} s ({p.kind}); provider says {provider_state}")
-                if gap >= (cfg.grace if d["seen_ok"] else cfg.boot_grace):
-                    outcome = "unreachable"
-                    break
+                if rental.host and rental.port:
+                    p = probe(rental.host, rental.port, cfg.probe_timeout)
+                else:
+                    p = ProbeResult("no_endpoint", "provider has not supplied an SSH endpoint", 0)
+                append(probes, {"at": now(), "probe": p.as_dict(), "provider_state": provider_state})
+                if p.ok:
+                    lost_since = None
+                    if not d["seen_ok"]:
+                        d["seen_ok"] = True
+                        append(events, {"event": "first_greeting", "at": now()})
+                    start_streams()
+                else:
+                    lost_since = lost_since if lost_since is not None else time.monotonic() - p.seconds
+                    gap = time.monotonic() - lost_since if d["seen_ok"] else state.elapsed()
+                    log(f"{now()} no SSH greeting for {gap:.0f} s ({p.kind}); provider says {provider_state}")
+                    if gap >= (cfg.grace if d["seen_ok"] else cfg.boot_grace):
+                        outcome = "unreachable"
+                        break
             state.save()
             publish()
             due = limit()
@@ -454,7 +461,7 @@ def _watch(provider, cfg: Config, log) -> int:
             delay = cfg.interval
             if cfg.max_seconds is not None:
                 delay = min(delay, max(0, cfg.max_seconds - state.elapsed()))
-            if not d["seen_ok"]:
+            if has_ssh and not d["seen_ok"]:
                 delay = min(delay, max(0, cfg.boot_grace - state.elapsed()))
             time.sleep(delay)
 

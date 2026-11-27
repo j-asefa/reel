@@ -176,3 +176,39 @@ def test_terminate_by_name_ends_only_that_rental(world):
     finally:
         hyperjob.time.sleep = orig
     assert s["terminated"] == ["X2"] and list(s["active"]) == ["X1"]
+
+
+def test_a_probe_job_ends_on_its_exit_delivers_its_record_and_terminates(world):
+    """The record a probe is given already says the run finished, so the job is over when its command exits. Only
+    the probe's files come back, and they land beside the run."""
+    run = world["tmp"] / "runs" / "big"
+    (run / "spool").mkdir(parents=True)
+    (run / "spool" / "spool.json").write_text(json.dumps({"state": "finished"}))
+    (run / "spool" / "step-000000000.safetensors").write_bytes(b"weights")
+    probe = ('rm -rf "$REEL_RUN_DIR" && mkdir -p "$REEL_RUN_DIR" && cp -r spool "$REEL_RUN_DIR"/ && '
+             "echo '{\"probed\": true}' > \"$REEL_RUN_DIR\"/run.json")
+    path = plan_for(world, "export REEL_RUN_DIR=~/reel_run\nbash -c " + __import__("shlex").quote(probe))
+    plan = json.loads(path.read_text())
+    plan.update(workdir=str(run), script="circuitreel probe", task="probe", until="exit", exclude=["spool/"],
+                deliver={"to": str(run), "files": ["run.json", "answers.json"]})
+    path.write_text(json.dumps(plan))
+    assert hyperjob.main([str(path)]) == 0
+    record = json.loads((Path(plan["local_run_dir"]) / "launch.json").read_text())
+    assert record["state"] == "done" and record["ending"] == "the job on the machine ended (exit 0)"
+    assert record["delivered"] == ["run.json"] and record["teardown"] == "ok" and world["state"]["terminated"] == ["R1"]
+    assert json.loads((run / "run.json").read_text()) == {"probed": True}
+    assert not (Path(plan["local_run_dir"]) / "spool").exists()
+    assert (world["machine"] / "reel_run" / "spool" / "step-000000000.safetensors").read_bytes() == b"weights"   # the snapshots went up
+
+
+def test_a_probe_job_that_fails_delivers_nothing_and_still_terminates(world):
+    run = world["tmp"] / "runs" / "big"
+    (run / "spool").mkdir(parents=True)
+    path = plan_for(world, "export REEL_RUN_DIR=~/reel_run\nmkdir -p ~/reel_run && echo '{}' > ~/reel_run/run.json\nexit 4")
+    plan = json.loads(path.read_text())
+    plan.update(workdir=str(run), task="probe", until="exit", exclude=["spool/"], deliver={"to": str(run), "files": ["run.json"]})
+    path.write_text(json.dumps(plan))
+    assert hyperjob.main([str(path)]) == 1
+    record = json.loads((Path(plan["local_run_dir"]) / "launch.json").read_text())
+    assert record["state"] == "stopped" and record["delivered"] == [] and "(exit 4)" in record["ending"]
+    assert not (run / "run.json").exists() and world["state"]["terminated"] == ["R1"]

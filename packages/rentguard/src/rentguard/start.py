@@ -23,7 +23,7 @@ from .providers import ProviderError
 
 SECRET_VARS = ("LAMBDA_API_KEY", "HYPERBOLIC_API_TOKEN")
 PASSED_VARS = ("PYTHONPATH", "RENTGUARD_HOME", "RENTGUARD_CONFIG", "LAMBDA_ENV", "HYPERBOLIC_ENV", "PATH",
-               *notify_lib.DESKTOP_VARS)
+               *notify_lib.DESKTOP_VARS, "RENTGUARD_MODAL")
 # Normal watch outcomes; only a crash (exit 1) or a signal restarts the unit.
 FINAL_EXITS = "0 2 3 4 5 6 130"
 

@@ -18,7 +18,7 @@ This is a first working version of all four parts. What has and has not been run
 |---|---|---|
 | **Train** | `start_training` (your script, or circuitreel's `lora` template) | A real LoRA fine-tune of SmolLM2-135M and of a tiny GPT-2 on a CPU, started through the MCP server |
 | **Observe** | `register_run`, `list_runs`, `run_status`, `findings`, `series`, `wait_for_event`, `start_following` | The same runs: events arrived while training ran, and a follow job on the same machine produced probe results at each snapshot |
-| **Analyse** | `start_probe`, `verdicts`, `start_export`, `job_status`, `cancel_job` | Answers probe and export on SmolLM2-135M; a full probe and verdicts on the tiny GPT-2 |
+| **Analyse** | `start_probe`, `launch_probe`, `verdicts`, `start_export`, `job_status`, `cancel_job` | Answers probe and export on SmolLM2-135M; a full probe and verdicts on the tiny GPT-2; an answers probe of a 7B model on a rented GPU on Modal, Hyperbolic and Lambda |
 | **Orchestrate** | `list_offers`, `launch`, `terminate` | Real launches on Lambda, Hyperbolic and Modal, and every limit seen to end a real run on Modal and Hyperbolic (below) |
 
 The same functions are behind the page (`reel serve`), which shows the runs, loss, what the run learned and
@@ -27,29 +27,33 @@ kept, the input checks, the probe, the machine and the event feed, and can start
 ## What is not built, or not shown
 
 - **The limits have ended real runs on Modal and Hyperbolic, not on Lambda.** See "Limits seen to fire" below.
-  Lambda has not been launched since 26 November: the machine these runs start from had no Lambda key on the 27th.
+  Lambda has trained and probed end to end, and its teardown at the end of a run has been seen; none of its limits
+  has been made to fire.
 - **The budget limit cannot fire before the time limit.** `launch` refuses a plan whose price times `max_hours` is
   over the budget, so the launch job's estimate reaches the budget only at `max_hours`. The budget is enforced by
   that refusal. On Hyperbolic rentguard holds the same budget separately.
-- **The pinned environment has run on Modal (A10, L40S, H100) and on a Hyperbolic H100, not on Lambda.** Every
-  rented run trains in one environment, `packages/reel/src/reel/environment.lock`: 61 packages at exact versions, torch
-  2.14.1 built for CUDA 12.6. It needs an NVIDIA driver of the 525 series or later; the only driver it has met on a
-  rented machine is 580. The lock has no hashes.
-- **One 7B model has been trained through reel, and reel could not probe it.** Probing runs on the launching
-  machine, and a 7B model does not fit a CPU there. The held-out result below came from circuitreel's probe run
-  by hand in a Modal container; `start_following` and `start_probe` on a rented GPU are not built.
-- **A launch job that is killed leaves `launch.json` saying "training".** The provider-side limit still ends the
-  run (seen on both providers), and `job_status` says the job's process is gone, but the machine half of
-  `run_status` is stale until `terminate` is called. On Modal the run's volume is also left behind.
+- **The pinned environment has met three drivers.** Every rented run trains in one environment,
+  `packages/reel/src/reel/environment.lock`: 61 packages at exact versions, torch 2.14.1 built for CUDA 12.6. It
+  has run on Modal (A10, L40S, H100), a Hyperbolic H100 (driver 580) and a Lambda A10 (driver 570). It needs a
+  driver of the 525 series or later, and nothing older than 570 has been tried. The lock has no hashes.
+- **Probing on a rented GPU copies the whole run up, and shows nothing until it ends.** `launch_probe` uploads the
+  run's folder with every snapshot, which is small for a LoRA adapter and would not be for a full fine-tune. The
+  record arrives when the probe has finished; `run_status` shows no progress before that. `start_following` on
+  a rented GPU is still not built, so a large model cannot be followed while it trains.
+- **A probe's answers depend a little on the GPU.** The same 7B run scored 0.967 on its held-out reviews on an A10
+  and 0.958 on an H100 (116 and 115 of 120). circuitreel's own study found the same: the GPU model changes some
+  verdicts.
+- **A killed launch job leaves a Modal volume behind.** Its record now reads "lost" in `run_status` and rentguard
+  ends the run, but nothing deletes the volume, which holds the run's record.
 - **On Modal, waiting for a GPU counts against `max_hours` and the estimate.** The 7B run waited five minutes for
   an L40S, which Modal does not bill.
 - **Files your script needs must be in its folder.** The script's folder is uploaded as the working directory;
   the `lora` template's `--data` file is not uploaded for you.
-- **rentguard is the second guard on Lambda and Hyperbolic, and there is none on Modal.** `launch` starts
-  rentguard's watch in processes of its own, which keep going if the launch job is killed: by attaching to the
-  cluster's machine on Lambda (under the limits in rentguard's configuration), and with the plan's own budget and
-  time limit on Hyperbolic. A Hyperbolic machine never shuts itself down, so there rentguard matters most. On
-  Modal the platform's function timeout ends the run at `max_hours`.
+- **rentguard is the second guard on all three providers.** `launch` starts rentguard's watch in processes of its
+  own, which keep going if the launch job is killed: by attaching to the cluster's machine on Lambda (under the
+  limits in rentguard's configuration), and with the plan's own budget and time limit on Hyperbolic and Modal. A
+  Hyperbolic machine never shuts itself down, so there rentguard matters most. On Modal the platform's function
+  timeout is a third defence, ten minutes after `max_hours`.
 - **`start_following` only with `where="local"`.** The training process scoring its own probes (`"trainer"`) and a
   second rented GPU (`"second_gpu"`) are refused as not available yet.
 - **Following on the machine that trains is slow.** On an 8-core CPU, a 120-step fine-tune took about 19 minutes
@@ -66,9 +70,9 @@ kept, the input checks, the probe, the machine and the event feed, and can start
 
 | Provider | How | Status |
 |---|---|---|
-| Lambda | SkyPilot, with rentguard attached by `launch` | Run for real with the earlier setup (below); not with the pinned environment, and none of its limits seen to fire |
+| Lambda | SkyPilot, with rentguard attached by `launch` | Run for real (below), with the pinned environment; none of its limits seen to fire |
 | Hyperbolic | `cloud="hyperbolic"`: reel's own driver over Hyperbolic's API, with rentguard started with the plan's budget and time limit. Needs the key in `~/.hyperbolic/api_key` and an SSH key saved on the account (`REEL_HYPERBOLIC_KEY`, default `~/.ssh/hyperbolic_ed25519`, with its `.pub` beside it) | Run for real (below), limits seen to fire |
-| Modal | `cloud="modal"`: reel's own driver, since SkyPilot does not cover Modal. Needs a Modal token and `usd_per_hour` | Run for real (below), limits seen to fire |
+| Modal | `cloud="modal"`: reel's own driver, since SkyPilot does not cover Modal, with rentguard started with the plan's budget and time limit. Needs a Modal token and `usd_per_hour` | Run for real (below), limits seen to fire |
 | Any other SkyPilot cloud | SkyPilot, once `sky check` shows it enabled | Never launched |
 
 SkyPilot 0.14.3 lists Hyperbolic but cannot launch on it: it refuses autodown there, and without autodown its
@@ -135,12 +139,38 @@ afterwards. The first two rows are faults these runs found; the rest are after t
 | Modal A10 | launch job and its wrapper killed with SIGKILL | Modal's own function timeout, 322 s after the kill (`max_hours` was 360 s) | app stopped, no container; the volume was left |
 | Hyperbolic H100 | time limit of 540 s | the launch job, at 561 s | no active rental |
 | Hyperbolic H100 | launch job and its wrapper killed with SIGKILL | rentguard, at its deadline 554 s after the kill (`max_hours` plus 5 min), termination confirmed | no active rental |
+| Modal A10, with rentguard as the guard | launch job and its wrapper killed with SIGKILL | rentguard, at its deadline 8 min after it started (`max_hours` of 3 min plus 5), termination confirmed. `run_status` showed the launch as "lost" and rentguard as watching in between | app stopped, no container; the volume was left |
 
 The fix: reel finds a Modal app's id in `modal app list`, stops it by id, and writes "ok" only once Modal lists the
 app stopped with no container. If Modal does not agree in four minutes the record says so and the volume is kept.
 
-All of the 27 November runs together came to about $2.60 at list prices. The driver for these runs, the data
-builder and the hand-run probe are in `scripts/real_launches/`.
+All of the runs above together came to about $2.60 at list prices. The driver for these runs, the data builder
+and the hand-run probe are in `scripts/real_launches/`.
+
+## After the move to one repository
+
+2026-11-27, later, from `packages/reel` with circuitreel and rentguard installed from this repository. About $1.00
+at list prices in all.
+
+One launch per provider, the same 2,000-step SmolLM2-135M fine-tune, each followed live and torn down:
+
+| Launch | What happened | Minutes | About |
+|---|---|---|---|
+| Modal A10 | trained on `cuda:0` | 4.6 | $0.09 |
+| Hyperbolic H100 | trained on `cuda`, rentguard watching | 3.8 | $0.22 |
+| Lambda A10 | the first Lambda run in the pinned environment (driver 570): trained on `cuda:0`, rentguard attached | 8.6 | $0.19 |
+
+`launch_probe` on the 7B run above, on each provider. Each time circuitreel's probe ran on the rented GPU, its
+record came back beside the run, `run_status` read it, and the machine was torn down:
+
+| Probe | Minutes | About | Held-out reviews correct at step 300 |
+|---|---|---|---|
+| Modal A10 | 3.0 | $0.05 | 0.967 |
+| Hyperbolic H100 | 2.5 | $0.14 | 0.958 |
+| Lambda A10, through SkyPilot | 7.2 | $0.15 | 0.967 |
+
+All three give 0.000 at step 0 and 0.925 at step 50, and chat retention kept 60 of 60 each time. The two A10s
+agree at every step; the H100 differs from them by one review in 120 at steps 200 and 300.
 
 ## Install and run
 
@@ -182,7 +212,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 43 tests
+cd packages/reel && pytest -q tests        # 51 tests
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch

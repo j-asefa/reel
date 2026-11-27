@@ -312,7 +312,11 @@ new directory lock: do not start a second watcher against an existing process.
 
 ## Limits
 
-- Two providers: Lambda and Hyperbolic. rentguard watches and terminates; it does not rent.
+- Three providers: Lambda, Hyperbolic and Modal. rentguard watches and terminates; it does not rent.
+- A Modal run is a container, not a machine: `--provider modal --rental APP_NAME` keeps the limits and a confirmed
+  stop, and has no SSH greeting, kernel log, GPU log or idle check. It needs `--rate`, since Modal reports no price,
+  and reaches Modal through the `modal` command (`RENTGUARD_MODAL`, else the PATH). Seen for real on 27 November
+  2026: with the launching job killed, the watch stopped the app at its deadline and Modal confirmed it.
 - `start`, `attach`, notifications and the SkyPilot policy are tested with local
   fixtures, a real systemd user unit (start, time-limit stop, crash restart) and
   SkyPilot 0.14.3 objects, not with live paid rentals or a live `sky launch`.

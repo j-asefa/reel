@@ -224,7 +224,7 @@ def run_status(index: Index, run_id: str) -> S.RunStatus:
                                                 notes=sum(f["severity"] == "note" for f in fired)),
                        probe=_probe(run_dir / "run.json"), probe_in_progress=live,
                        rental=S.Rental(**row["rental"]) if row["rental"] else None,
-                       machine=_machine(run_dir, row["rental"]), jobs=held)
+                       machine=_machine(run_dir, row["rental"], index), jobs=held)
 
 
 def probe_curve(index: Index, run_id: str, record: str = "newest") -> S.ProbeCurve:
@@ -252,9 +252,13 @@ def probe_curve(index: Index, run_id: str, record: str = "newest") -> S.ProbeCur
     return S.ProbeCurve(run_id=run_id, as_of=time.time(), record=None, groups={})
 
 
-def _machine(run_dir: Path, rental: Optional[dict]) -> Optional[dict]:
-    from . import machine
-    return machine.view(run_dir, rental)
+def _machine(run_dir: Path, rental: Optional[dict], index: Optional[Index] = None) -> Optional[dict]:
+    from . import jobs, machine
+    launch_job = None
+    if index is not None:                                       # is the job that wrote launch.json still there?
+        rows = [j for j in index.jobs(run_dir=str(run_dir)) if j["kind"] == "launch"]
+        launch_job = jobs.resolve(index, rows[-1]) if rows else None
+    return machine.view(run_dir, rental, launch_job)
 
 
 def _jobs(index: Index, run_dir: Path) -> list[dict]:
