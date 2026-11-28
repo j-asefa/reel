@@ -263,7 +263,8 @@ def build(index: Optional[Index] = None) -> MCPServer:
                usd_per_hour: Optional[float] = None, probe: str = "after", follow_gpu: Optional[str] = None,
                follow_usd_per_hour: Optional[float] = None, files: Optional[list[str]] = None,
                packages: Optional[list[str]] = None, shards: int = 1,
-               pass_env: Optional[list[str]] = None) -> S.Launch:
+               pass_env: Optional[list[str]] = None, check_args: Optional[list[str]] = None,
+               check_here: bool = False) -> S.Launch:
         """Train on a rented GPU. Without confirm_spend this only returns the plan: the price, the most it could cost
         (price x max_hours, refused if over budget_usd) and the SkyPilot task. With confirm_spend, and only if this
         server's owner has allowed spending, it rents the machine as a job that copies the run's records back here
@@ -281,6 +282,11 @@ def build(index: Optional[Index] = None) -> MCPServer:
         circuitreel record is judged by its exit code. shards (2 to 16) runs the same script on that many machines
         at once, each told which it is by REEL_SHARD and REEL_SHARDS in its environment and {shard} and {shards}
         in args; budget_usd is then for all of them together, and launch_group says how they all ended.
+
+        check_args are arguments that make your script check itself (its masks against a reference on a small
+        model, its data against what it expects): that check runs on the machine first, and if it fails the real
+        work is not started and the launch says so. check_here also runs it on this machine before anything is
+        rented and refuses the launch if it fails; leave it out when the check cannot run here.
 
         probe "after" (the default) runs circuitreel's probe on the training machine when training ends, before
         it is given back, so the record needs no second machine and no snapshots moved; "none" skips it.
@@ -302,7 +308,22 @@ def build(index: Optional[Index] = None) -> MCPServer:
         return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
                                   weights, confirm_spend, usd_per_hour, probe=probe, follow_gpu=follow_gpu,
                                   follow_usd_per_hour=follow_usd_per_hour, files=files, packages=packages, shards=shards,
-                                  pass_env=pass_env)
+                                  pass_env=pass_env, check_args=check_args, check_here=check_here)
+
+    @mcp.tool()
+    @_told
+    def inspect_model(spec: str, base: Optional[str] = None, revision: Optional[str] = None) -> dict:
+        """What a model or a PEFT adapter is, read from its own config files on the Hub or in a folder: seconds, no
+        weights, no GPU, nothing rented. Use it before designing a run or a measurement around a model. For an
+        adapter: its base, rank, scale, which attention and MLP modules it changes and in which layers. For the
+        model: layers, heads, whether heads share keys and values, the dtype in its config, and what
+        model.generate() applies even with do_sample=False (a repetition penalty, extra stop tokens). notes says in
+        words what that means for an experiment: read them first."""
+        from circuitreel import describe
+        try:
+            return describe.inspect(spec, revision=revision, base=base)
+        except describe.InspectError as e:
+            raise runs.ReelError(str(e)) from e
 
     @mcp.tool()
     @_told

@@ -176,6 +176,16 @@ def main(argv=None):
     from .preflight import add_arguments as preflight_arguments
     preflight_arguments(sub.add_parser("preflight", help="check that two fresh processes holding the same weights give identical "
                                        "records on this machine (exit 0 identical, 1 differ, 2 no verdict)"))
+    ins = sub.add_parser("inspect", help="what a model or an adapter is, from its own config files (no weights, no GPU): "
+                                         "rank and modules, shared keys and values, what generate() applies, and what to watch for")
+    ins.add_argument("spec", help="a Hub id or a folder: a model or a PEFT adapter")
+    ins.add_argument("--base", default=None, help="the base model, when the adapter's own config does not name the one you use")
+    ins.add_argument("--revision", default=None)
+    ins.add_argument("--json", action="store_true")
+    cn = sub.add_parser("conditions", help="check that an experiment's conditions were run alike: decoding settings, environment, "
+                                           "answer lengths (reads the condition_NAME.json records in a folder); exit 1 when they were not")
+    cn.add_argument("folder")
+    cn.add_argument("--json", action="store_true")
     k = sub.add_parser("skill", help="print the agent skill, or install it for a coding agent")
     k.add_argument("--install", nargs="?", const="", default=None, metavar="DIR",
                    help="copy SKILL.md and its reference files to DIR/circuitreel/ (default DIR: ~/.claude/skills)")
@@ -187,6 +197,28 @@ def main(argv=None):
         if args.worker:
             ap.error("--worker is internal")
         return preflight_run(args)
+    if args.cmd == "inspect":
+        import json as _json
+
+        from . import describe
+        try:
+            report = describe.inspect(args.spec, revision=args.revision, base=args.base)
+        except describe.InspectError as err:
+            print(f"circuitreel inspect: {err}", file=sys.stderr)
+            return 2
+        print(_json.dumps(report, indent=1) if args.json else describe.text(report))
+        return 0
+    if args.cmd == "conditions":
+        import json as _json
+
+        from . import conditions
+        try:
+            report = conditions.check(args.folder)
+        except ValueError as err:
+            print(f"circuitreel conditions: {err}", file=sys.stderr)
+            return 2
+        print(_json.dumps(report, indent=1) if args.json else conditions.text(report))
+        return 0 if report["comparable"] else 1
     if args.cmd == "skill":
         from .offline import SetupError, install_skill, skill_text
         if args.install is None:

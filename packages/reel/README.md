@@ -570,6 +570,25 @@ folder named in its args, the first step's output was readable here 40 s before 
 `launch_group` said `all_done` and `comparable`. The shards, packages and group paths have not been run on Lambda,
 Modal or Slurm.
 
+## Before an experiment spends money
+
+2026-11-28. The same study's design went wrong in ways a tool could have caught. The model-side checks are
+circuitreel's ([its page](../circuitreel/docs/experiment-checks.md)): what a model or adapter is, what a
+low-precision merge loses, and whether an experiment's conditions were run alike. reel adds two things on top.
+
+- **`inspect_model`** (a tool, and `reel inspect MODEL`) is circuitreel's `inspect` from the server: the adapter's
+  real rank and modules, whether heads share keys and values, and what `generate()` applies even with
+  `do_sample=False`, read from the config files in seconds. Nothing is rented.
+- **`check_args`** on `launch`: arguments that make your script check itself. The check runs on the machine before
+  the script's real work; if it fails, the real work is not started and the launch ends with "the script's own
+  check failed on the machine before its real work was started", `check: failed` in its record. **`check_here`**
+  also runs the check on this machine before anything is rented and refuses the launch if it fails, once for all
+  the machines of a launch with `shards`. In the study the first rental was spent on a check that a run on a small
+  model would have failed without a rental. Not on Modal; not with a template, whose check is `preflight`.
+
+Run in the tests only (`tests/test_hyperbolic.py`): a check failing on the stand-in machine, a check passing and the
+real work following, a check failing here with nothing rented.
+
 ## Tests
 
 ```bash

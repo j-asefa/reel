@@ -120,6 +120,7 @@ Delivered examples open straight from disk, with no server and no network:
 | [docs/demo.md](docs/demo.md) | The associative-recall demo and its measured results |
 | [docs/FORMAT.md](docs/FORMAT.md) | The run record |
 | [docs/cross-process-repro.md](docs/cross-process-repro.md) | Reproducibility across processes, GPUs and torch builds |
+| [docs/experiment-checks.md](docs/experiment-checks.md) | `inspect` (what a model or adapter is), what a low-precision merge loses, and `conditions` (were an experiment's conditions run alike) |
 | [docs/development.md](docs/development.md) | Tests and repository layout |
 | [docs/evidence.md](docs/evidence.md) | What has been tested, and the limits |
 

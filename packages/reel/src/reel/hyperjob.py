@@ -512,6 +512,9 @@ def main(argv=None) -> int:
                     if by_exit:
                         exit_code = done.stdout.strip()
                         status["ending"] = f"the job on the machine ended (exit {exit_code})"
+                        if exit_code == "97":                    # orchestrate.CHECK_FAILED
+                            status.update(check="failed", ending="the script's own check failed on the machine before its real "
+                                                                 "work was started (the end of remote-job.log says why)")
                     elif mirror.state(local) not in ("finished", "aborted"):
                         status["ending"] = f"the job on the machine ended (exit {done.stdout.strip()}) without a finished run"
                 else:

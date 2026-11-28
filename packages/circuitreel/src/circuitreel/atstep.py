@@ -82,6 +82,8 @@ def model_at(run_dir, step: Optional[int] = None, device: Optional[str] = None, 
         if base.get("quantization"):
             warnings.warn("circuitreel: merging an adapter into a quantised base rounds the merged weights; "
                           "pass merge=False to keep the adapter separate")
+        from .merging import warn_if_lossy
+        warn_if_lossy(model, "merging this step's adapter")
         model = model.merge_and_unload()
         merged = True
     model.eval()

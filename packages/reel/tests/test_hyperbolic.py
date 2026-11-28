@@ -641,3 +641,87 @@ def test_a_cancel_during_the_last_copy_leaves_the_outcome_the_job_earned(world, 
     record = json.loads((path.parent / "launch.json").read_text())
     assert sent and record["state"] == "done" and record["ending"] == "the job on the machine ended (exit 0)" and record["teardown"] == "ok"
     assert (path.parent / "result.txt").read_text() == "ok\n" and world["state"]["terminated"] == ["R1"]
+
+
+# ---- a script's own check runs before its real work, and before anything is rented when asked
+
+CHECKS = ("import sys, os, pathlib\n"
+          "if sys.argv[1:2] == ['check']:\n"
+          "    print('checking my masks'); sys.exit(0 if sys.argv[2] == 'good' else 5)\n"
+          "out = pathlib.Path(os.environ['REEL_RUN_DIR']); out.mkdir(parents=True, exist_ok=True)\n"
+          "(out / 'result.txt').write_text('the real work')\n")
+
+
+def _study(world, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "echo 'the stand-in machine has no GPU to see'")
+    script = world["tmp"] / "study" / "measure.py"
+    script.parent.mkdir()
+    script.write_text(CHECKS)
+    setup = MACHINE + "; printf '#!/bin/sh\\nexec %s \"$@\"\\n' " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH"
+    return script, dict(gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=3, script=str(script), probe="none", weights="none", setup=setup)
+
+
+def _wait(index, request_id):
+    import time
+    from reel import jobs
+    for _ in range(240):
+        job = jobs._shape(jobs.resolve(index, index.job(request_id=request_id)))
+        if job.state not in jobs.HOLDING:
+            return job
+        time.sleep(0.5)
+    raise AssertionError("the launch did not end")
+
+
+def test_a_check_that_fails_on_the_machine_stops_the_launch_before_its_real_work(world, monkeypatch):
+    script, common = _study(world, monkeypatch)
+    index = Index()
+    out = orchestrate.launch(index, "c-bad", check_args=["check", "bad"], confirm_spend=True, **common)
+    assert "python measure.py 'check' 'bad' ||" in out.plan["run"] and "exit 97" in out.plan["run"]
+    job = _wait(index, "c-bad")
+    record = json.loads((Path(out.plan["local_run_dir"]) / "launch.json").read_text())
+    assert job.state == "failed" and record["state"] == "stopped" and record["check"] == "failed"
+    assert "the script's own check failed on the machine before its real work was started" in record["ending"]
+    assert not (Path(out.plan["local_run_dir"]) / "result.txt").exists()
+    log = (Path(out.plan["local_run_dir"]) / "remote-job.log").read_text()
+    assert "checking my masks" in log and "the script's own check failed (exit 5)" in log
+    assert world["state"]["terminated"] == ["R1"]
+
+
+def test_a_check_that_passes_is_followed_by_the_real_work(world, monkeypatch):
+    script, common = _study(world, monkeypatch)
+    index = Index()
+    out = orchestrate.launch(index, "c-good", check_args=["check", "good"], check_here=True, confirm_spend=True, **common)
+    assert _wait(index, "c-good").state == "done"
+    folder = Path(out.plan["local_run_dir"])
+    assert (folder / "result.txt").read_text() == "the real work" and "reel: the check passed" in (folder / "remote-job.log").read_text()
+    assert "check" not in json.loads((folder / "launch.json").read_text())
+
+
+def test_a_check_that_fails_here_rents_nothing(world, monkeypatch):
+    script, common = _study(world, monkeypatch)
+    index = Index()
+    with pytest.raises(runs.ReelError, match=r"own check failed on this machine \(exit 5\); nothing was rented(.|\n)*checking my masks"):
+        orchestrate.launch(index, "c-here", check_args=["check", "bad"], check_here=True, confirm_spend=True, **common)
+    with pytest.raises(runs.ReelError, match=r"own check failed on this machine"):        # once for all the machines of a group
+        orchestrate.launch(index, "c-here-many", check_args=["check", "bad"], check_here=True, confirm_spend=True, shards=2, **common)
+    assert world["state"]["posts"] == 0 and index.jobs() == []
+    plan = orchestrate.launch(index, "c-plan", check_args=["check", "bad"], check_here=True, **common)     # a plan runs nothing
+    assert plan.started is False and world["state"]["posts"] == 0
+    with pytest.raises(runs.ReelError, match="give check_args"):
+        orchestrate.launch(index, "c-none", check_here=True, **common)
+    with pytest.raises(runs.ReelError, match="need script, not a template"):
+        orchestrate.launch(index, "c-template", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=3, template="lora", check_args=["x"])
+
+
+def test_inspect_is_a_reel_command_and_reads_no_weights(world, capsys):
+    from reel import cli
+    folder = world["tmp"] / "model"
+    folder.mkdir()
+    (folder / "config.json").write_text(json.dumps({"model_type": "qwen2", "num_hidden_layers": 2, "num_attention_heads": 8,
+                                                     "num_key_value_heads": 2, "hidden_size": 64}))
+    (folder / "generation_config.json").write_text(json.dumps({"repetition_penalty": 1.05, "eos_token_id": [5, 6]}))
+    assert cli.main(["inspect", str(folder)]) == 0
+    said = capsys.readouterr().out
+    assert "groups of 4" in said and "is not plain greedy decoding" in said
+    assert cli.main(["inspect", str(world["tmp"] / "nothing-here"), "--json"]) == 2

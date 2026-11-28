@@ -19,6 +19,7 @@ or layer, with verdicts against a noise floor.
 | Only two models: a full fine-tune, a merge, an edited model, or an adapter | `circuitreel cost BASE EDITED` | [reference/without-a-record.md](reference/without-a-record.md) |
 | The user wants a recorded step in another tool (TransformerLens, plain transformers), or to follow training there | `circuitreel checkpoint runs/NAME --step N --out DIR`, or `bridge_at("runs/NAME", step)` | [reference/records.md](reference/records.md) |
 | A machine type not used before, or runs compared across machines | `circuitreel preflight` first | [reference/machines.md](reference/machines.md) |
+| An experiment designed around a published model or adapter, or several conditions to compare | `circuitreel inspect MODEL` before designing it; `circuitreel conditions DIR` before comparing | [reference/experiments.md](reference/experiments.md) |
 | "Which heads did the fine-tune put this behaviour in?", with two models from one base, or two steps of one recorded run | `circuitreel swap HOST DONOR` (heads' weights, not outputs); for a `watch` run, `circuitreel swap runs/NAME@0 runs/NAME@last` | [reference/interventions.md](reference/interventions.md) |
 | "Which heads does this answer depend on?", or checking such a claim | Interventions, by script | [reference/interventions.md](reference/interventions.md) |
 
@@ -106,6 +107,8 @@ Read the one the task needs. Each is linked from the path table or the step that
   a verdict supports, saying where a behaviour lives.
 - [reference/machines.md](reference/machines.md): `circuitreel preflight` and comparing across
   machines.
+- [reference/experiments.md](reference/experiments.md): `circuitreel inspect`, what a merge loses,
+  and `circuitreel conditions`.
 
 If these files are not on disk (this text came from `circuitreel skill`), print one with
 `circuitreel skill --file reference/checks.md`, or install them all with

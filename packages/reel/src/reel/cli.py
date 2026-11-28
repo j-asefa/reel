@@ -45,6 +45,15 @@ def main(argv=None) -> int:
     la.add_argument("--weights", default="auto")
     la.add_argument("--usd-per-hour", type=float, default=None)
     la.add_argument("--confirm-spend", action="store_true", help="rent it (the server's owner must also have set REEL_ALLOW_SPEND=1)")
+    la.add_argument("--check-arg", action="append", default=None, metavar="ARG",
+                    help="an argument of the script's own check, run on the machine before its real work (repeatable; use "
+                         "--check-arg=--flag for one that starts with a dash)")
+    la.add_argument("--check-here", action="store_true", help="also run that check on this machine first, and rent nothing if it fails")
+    ins = sub.add_parser("inspect", help="what a model or an adapter is, from its own config files: no weights, no GPU, nothing rented")
+    ins.add_argument("spec")
+    ins.add_argument("--base", default=None)
+    ins.add_argument("--revision", default=None)
+    ins.add_argument("--json", action="store_true")
     la.epilog = "After --, the script's own arguments; the words $REEL_RUN_DIR in them are the folder that comes back."
     j = sub.add_parser("job", help="a job's state, exit code and the end of its log, by job id or by the request_id it was started with")
     j.add_argument("id")
@@ -80,6 +89,16 @@ def main(argv=None) -> int:
     elif a.cmd == "first-run":
         from .firstrun import first_run
         return first_run(a.cloud, a.gpu, a.usd_per_hour, a.budget, a.steps, a.yes)
+    elif a.cmd == "inspect":
+        import json
+        from circuitreel import describe
+        try:
+            report = describe.inspect(a.spec, revision=a.revision, base=a.base)
+        except describe.InspectError as e:
+            print(f"reel: {e}", file=sys.stderr)
+            return 2
+        print(json.dumps(report, indent=1) if a.json else describe.text(report))
+        return 0
     elif a.cmd in ("launch", "job", "group", "terminate"):
         import json
         from . import jobs, orchestrate, runs
@@ -90,7 +109,8 @@ def main(argv=None) -> int:
                 out = orchestrate.launch(index, a.request_id, a.gpu, a.max_hours, a.budget, script=a.script, template=a.template,
                                          args=script_args, cloud=a.cloud, weights=a.weights, confirm_spend=a.confirm_spend,
                                          usd_per_hour=a.usd_per_hour, probe=a.probe, files=a.file or None,
-                                         packages=a.package or None, shards=a.shards)
+                                         packages=a.package or None, shards=a.shards, check_args=a.check_arg,
+                                         check_here=a.check_here)
                 reply = out.model_dump(by_alias=True)
                 for plan in [reply["plan"]] + list(reply["plan"].get("launches") or []):     # long, and in launch-plan.json
                     plan.pop("setup", None)

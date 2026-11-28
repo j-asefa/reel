@@ -204,6 +204,7 @@ FOLLOW = 'python -m circuitreel probe "$REEL_RUN_DIR" --follow --device cuda'
 
 
 RUN_DIR = "$REEL_RUN_DIR"
+CHECK_FAILED = 97                        # the job's exit code when the script's own check failed before its real work
 RUN_DIR_WORD = re.compile(r"\$REEL_RUN_DIR(?![A-Za-z0-9_])")
 PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*(\[[A-Za-z0-9_,.\-]+\])?((==|>=|<=|~=|!=|>|<)[A-Za-z0-9_.+!*\-]+)?(,(==|>=|<=|~=|!=|>|<)[A-Za-z0-9_.+!*\-]+)*")
 
@@ -250,8 +251,10 @@ class _Work:
     over a run whose snapshots are on this machine. Everything else about a launch is the same for both."""
 
     def __init__(self, path: Optional[Path] = None, args: Optional[list] = None, probe: Optional[dict] = None,
-                 files: Optional[list] = None, template: bool = False, env: Optional[dict] = None):
+                 files: Optional[list] = None, template: bool = False, env: Optional[dict] = None,
+                 check: Optional[list] = None):
         self.path, self.args, self.probe = path, [str(x) for x in (args or [])], probe
+        self.check = [str(x) for x in check] if check is not None else None      # the script's own check, run first
         self.env = dict(env or {})                               # set for the script on the machine (a shard's number)
         self.folder = probe["run_dir"] if probe else str(path.parent)       # uploaded as the working directory
         self.name = "circuitreel probe" if probe else path.name
@@ -312,6 +315,12 @@ class _Work:
         asked for it, circuitreel's probe on the same GPU once training has ended. The snapshots are on that
         machine and the GPU is free then, so nothing has to be moved. The job's exit code is the training's."""
         work = f"timeout {int(max_hours * 3600)} {self.shell()}"
+        if self.check is not None:
+            # The script's own check, on the machine, before its real work: a wrong setup then costs the minute the
+            # check takes and not the run. Its failure has an exit code of its own, so the launch can say what failed.
+            checking = f"python {self.name} {' '.join(_shell_arg(x) for x in self.check)}".rstrip()
+            work = (f'echo "reel: running the script\'s own check"\n{checking} || {{ echo "reel: the script\'s own check failed '
+                    f'(exit $?); its real work was not started"; exit {CHECK_FAILED}; }}\necho "reel: the check passed"\n' + work)
         if self.env:
             work = "export " + " ".join(f"{k}={shlex.quote(str(v))}" for k, v in sorted(self.env.items())) + "\n" + work
         if self.probe or probe != "after":
@@ -373,7 +382,8 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
            usd_per_hour: Optional[float] = None, work: Optional[_Work] = None, probe: str = "after",
            follow_gpu: Optional[str] = None, follow_usd_per_hour: Optional[float] = None,
            files: Optional[list] = None, packages: Optional[list] = None, shards: int = 1,
-           _shard: Optional[tuple] = None, pass_env: Optional[list] = None) -> S.Launch:
+           _shard: Optional[tuple] = None, pass_env: Optional[list] = None,
+           check_args: Optional[list] = None, check_here: bool = False) -> S.Launch:
     """Plan, and if allowed start, a training run on a rented GPU. ``cloud="modal"`` goes to Modal, which SkyPilot
     does not cover; every other cloud goes through SkyPilot. ``work`` is given by ``launch_probe``.
 
@@ -387,7 +397,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         return _launch_shards(index, request_id, gpu, max_hours, budget_usd, shards, dict(
             script=script, template=template, args=args, cloud=cloud, setup=setup, weights=weights, confirm_spend=confirm_spend,
             usd_per_hour=usd_per_hour, work=work, probe=probe, follow_gpu=follow_gpu, follow_usd_per_hour=follow_usd_per_hour,
-            files=files, packages=packages, pass_env=pass_env))
+            files=files, packages=packages, pass_env=pass_env, check_args=check_args, check_here=check_here))
     earlier = index.job(request_id=request_id) if request_id else None
     if earlier is not None:
         where = Path(earlier["run_dir"]) / "launch-plan.json"
@@ -408,10 +418,19 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         raise ReelError("files are for a training launch")
     if packages and work is not None:
         raise ReelError("packages are for a launch of your own script or a template")
+    if (check_args is not None or check_here) and (work is not None or template or not script):
+        raise ReelError("check_args are arguments for your own script's check; they need script, not a template or a probe")
+    if check_here and check_args is None:
+        raise ReelError("check_here runs the script's own check on this machine before renting: give check_args, the "
+                        "arguments that make the script check itself")
+    if check_args is not None and (cloud or "").lower() == "modal":
+        raise ReelError("check_args are not built for Modal, where the job is one command; have the script run its check first")
+    if check_here and confirm_spend and spend_allowed() and not (request_id and index.job(request_id=request_id)):
+        _check_here(train.resolve_script(script, None), check_args)      # refuses the launch, before anything is rented
     if _shard:                                                   # one machine of several: it is told which
         args = [str(x).replace("{shard}", str(_shard[0])).replace("{shards}", str(_shard[1])) for x in (args or [])]
     work = work or _Work(train.resolve_script(script, template), args, files=files, template=bool(template),
-                         env={"REEL_SHARD": _shard[0], "REEL_SHARDS": _shard[1]} if _shard else None)
+                         env={"REEL_SHARD": _shard[0], "REEL_SHARDS": _shard[1]} if _shard else None, check=check_args)
     if follow_gpu:
         if work.probe:
             raise ReelError("follow_gpu is for a training launch")
@@ -689,6 +708,25 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
     return S.Launch(as_of=time.time(), started=True, plan=plan, job=job, reason=None)
 
 
+def _check_here(script: Path, check_args: list, timeout: float = 900.0) -> None:
+    """Run the script's own check on this machine, in its own folder, before a machine is rented for it. A check
+    that fails here would have failed there after the wait and the bill for a machine; one that cannot run here
+    (no GPU, a missing package) is the caller's to leave out. Raises with the end of what it printed."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="reel-check-") as scratch:
+        env = dict(os.environ, REEL_RUN_DIR=scratch, REEL_CHECK_HERE="1")
+        args = [str(a).replace(RUN_DIR, scratch) for a in check_args]
+        try:
+            done = subprocess.run([sys.executable, script.name, *args], cwd=str(script.parent), env=env, capture_output=True,
+                                  text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            raise ReelError(f"the script's own check did not finish on this machine in {timeout / 60:g} minutes; nothing was rented. "
+                            "Leave check_here out to run it on the rented machine only") from None
+    if done.returncode != 0:
+        tail = "\n".join((done.stdout + done.stderr).strip().splitlines()[-12:])
+        raise ReelError(f"the script's own check failed on this machine (exit {done.returncode}); nothing was rented. It printed:\n{tail}")
+
+
 def _group_file(request_id: str) -> Path:
     return state_dir() / "groups" / (hashlib.sha1(request_id.encode()).hexdigest()[:12] + ".json")
 
@@ -708,6 +746,12 @@ def _launch_shards(index: Index, request_id: str, gpu: str, max_hours: float, bu
         raise ReelError("shards are not built for Modal: a machine there is not told which shard it is. Use another cloud")
     out, ids = [], [f"{request_id}-{i}of{shards}" for i in range(shards)]
     path, renting = _group_file(request_id), bool(rest.get("confirm_spend")) and spend_allowed()
+    if rest.get("check_here"):                                   # once for all the machines, not once each
+        if rest.get("check_args") is None or not rest.get("script") or rest.get("template"):
+            raise ReelError("check_here runs your own script's check on this machine before renting: give script and check_args")
+        if renting and not index.job(request_id=ids[0]):
+            _check_here(train.resolve_script(rest["script"], None), rest["check_args"])
+        rest = dict(rest, check_here=False)
 
     def record():
         # Written before the first machine is asked for and after each one, so machines that did start are found by

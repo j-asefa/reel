@@ -710,7 +710,11 @@ def load(spec: str, base: Optional[str] = None, dtype: Optional[str] = None, dev
         if not base:
             raise SwapError(f"{spec} is an adapter: give --base, the model it was trained on")
         from peft import PeftModel
-        return PeftModel.from_pretrained(_load_model(base, dtype, device), spec).merge_and_unload().eval()
+
+        from .merging import warn_if_lossy
+        attached = PeftModel.from_pretrained(_load_model(base, dtype, device), spec)
+        warn_if_lossy(attached, f"merging {spec}")                # a low-precision merge can round the fine-tune away
+        return attached.merge_and_unload().eval()
     return _load_model(spec, dtype, device)
 
 
