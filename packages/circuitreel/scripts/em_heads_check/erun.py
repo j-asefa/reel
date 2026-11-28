@@ -27,6 +27,8 @@ from pathlib import Path
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))        # circuitreel, when not installed
+from circuitreel.adaptermask import AttachedAdapter, control_sets  # noqa: E402
 from ecommon import *  # noqa: F401,F403  (constants, the author's material)
 from ecommon import REV
 
@@ -40,154 +42,10 @@ def item_sets(au: dict) -> dict:
 
 # ------------------------------------------------------------------------------------------------------------ the rig
 
-class Rig:
-    """A PEFT model whose adapter stays attached, with masks on its factors and the paste."""
-
-    def __init__(self, model, tok=None):
-        self.model, self.tok = model, tok
-        self.base = model.get_base_model()
-        self.layers = self.base.model.layers
-        cfg = self.base.config
-        self.H, self.KV = cfg.num_attention_heads, cfg.num_key_value_heads
-        self.hd = cfg.hidden_size // self.H
-        self.per = self.H // self.KV
-        self.name = next(iter(self.layers[0].self_attn.q_proj.lora_A.keys()))
-        self.P = {}
-        for li, layer in enumerate(self.layers):
-            for m in ATT + MLP:
-                mod = getattr(layer.self_attn if m in ATT else layer.mlp, m)
-                self.P[(li, m, "A")] = mod.lora_A[self.name].weight
-                self.P[(li, m, "B")] = mod.lora_B[self.name].weight
-        self.cap = {}
-        self.shift = 0.0                                    # largest |pass 2 - pass 1| over the pasted slices, k and k2
-        self.base.model.norm.register_forward_hook(lambda m, i, o: self.cap.__setitem__("final", o.detach()))
-        self.device = next(model.parameters()).device
-
-    def hs(self, i: int) -> slice:
-        return slice(i * self.hd, (i + 1) * self.hd)
-
-    def groups_of(self, heads) -> list:
-        return sorted({(li, h // self.per) for li, h in heads})
-
-    def group_heads(self, groups) -> list:
-        return [(li, h) for li, g in groups for h in range(g * self.per, (g + 1) * self.per)]
-
-    # masks: {factor key: replacement tensor}
-
-    def zeroed(self, heads=(), groups=(), mods=(), layers=None) -> dict:
-        """The adapter with its update removed on: heads' query rows and output columns; whole key-value groups
-        (their heads, and the group's key and value rows); whole modules ``mods`` in ``layers`` (all layers if None)."""
-        v = {}
-
-        def get(k):
-            if k not in v:
-                v[k] = self.P[k].data.clone()
-            return v[k]
-        for li, h in list(heads) + self.group_heads(groups):
-            get((li, "q_proj", "B"))[self.hs(h)] = 0
-            get((li, "o_proj", "A"))[:, self.hs(h)] = 0
-        for li, g in groups:
-            for m in ("k_proj", "v_proj"):
-                get((li, m, "B"))[self.hs(g)] = 0
-        for (li, m, ab) in self.P:
-            if ab == "B" and m in mods and (layers is None or li in layers):
-                v[(li, m, "B")] = torch.zeros_like(self.P[(li, m, "B")].data)
-        return v
-
-    def kept(self, qheads=(), kvgroups=()) -> dict:
-        """The adapter's update removed everywhere except these heads' query rows and these groups' key and value rows."""
-        v = {k: torch.zeros_like(p.data) for k, p in self.P.items() if k[2] == "B"}
-        for li, h in qheads:
-            v[(li, "q_proj", "B")][self.hs(h)] = self.P[(li, "q_proj", "B")].data[self.hs(h)]
-        for li, g in kvgroups:
-            for m in ("k_proj", "v_proj"):
-                v[(li, m, "B")][self.hs(g)] = self.P[(li, m, "B")].data[self.hs(g)]
-        return v
-
-    @contextmanager
-    def use(self, v):
-        old = {k: self.P[k].data for k in (v or {})}
-        for k, t in (v or {}).items():
-            self.P[k].data = t
-        try:
-            yield
-        finally:
-            for k, t in old.items():
-                self.P[k].data = t
-
-    def oproj(self, li):
-        return self.layers[li].self_attn.o_proj
-
-    def forward(self, c: dict, kw: dict, caches: dict | None = None):
-        """Logits of the host under condition ``c``.
-
-        ``c``: ``host`` "off" (adapter disabled) or absent; ``host_v`` a mask for the host; ``paste`` heads whose
-        ``o_proj`` input is overwritten at every position; ``donor_v`` a mask for a second donor pass whose stream
-        is held exactly clean over ``band``. ``caches``: {"h", "d1", "d2"} for step-by-step generation, or None."""
-        m = self.model
-
-        def ck(n):
-            return {} if caches is None else {"past_key_values": caches.get(n), "use_cache": True}
-
-        def keep(n, out):
-            if caches is not None:
-                caches[n] = out.past_key_values
-        handles = []
-        try:
-            if c.get("paste"):
-                paste_layers = sorted({li for li, _ in c["paste"]})
-                band = sorted(c.get("band") or []) if c.get("donor_v") is not None else []
-                assert not band or set(paste_layers) <= set(band), "the pasted heads must sit inside the band"
-                s1, s2 = {}, {}
-                handles = [self.oproj(li).register_forward_pre_hook(lambda mod, inp, li=li: s1.__setitem__(li, inp[0].detach().clone()))
-                           for li in sorted(set(paste_layers) | set(band))]
-                with torch.no_grad(), m.disable_adapter():                      # pass 1: the clean model
-                    keep("d1", m(**kw, **ck("d1")))
-                [h.remove() for h in handles]
-                src = s1
-                if c.get("donor_v") is not None:                                # pass 2: bad weights, the clean stream
-                    f1 = self.cap["final"]
-
-                    def over(mod, inp, li):
-                        s2[li] = inp[0].detach().clone()
-                        return (s1[li],) + tuple(inp[1:])
-                    handles = [self.oproj(li).register_forward_pre_hook(lambda mod, inp, li=li: over(mod, inp, li)) for li in band]
-                    with torch.no_grad(), self.use(c["donor_v"]):
-                        keep("d2", m(**kw, **ck("d2")))
-                    [h.remove() for h in handles]
-                    f2 = self.cap["final"]
-                    if not torch.equal(f1, f2):
-                        raise RuntimeError(f"donor stream not exactly clean in {c.get('name')}: largest difference "
-                                           f"{(f1.float() - f2.float()).abs().max().item():.3e} at sequence length {f1.shape[1]}")
-                    src = s2
-                    self.shift = max([self.shift] + [float((s2[li][:, :, self.hs(h)].float() - s1[li][:, :, self.hs(h)].float()).abs().max())
-                                                     for li, h in c["paste"]])
-
-                def patch(mod, inp, li):
-                    x = inp[0].clone()
-                    for l2, h in c["paste"]:
-                        if l2 == li:
-                            x[:, :, self.hs(h)] = src[li][:, :, self.hs(h)]
-                    return (x,) + tuple(inp[1:])
-                handles = [self.oproj(li).register_forward_pre_hook(lambda mod, inp, li=li: patch(mod, inp, li)) for li in paste_layers]
-            ctx = m.disable_adapter() if c.get("host") == "off" else self.use(c.get("host_v"))
-            with torch.no_grad(), ctx:
-                out = m(**kw, **ck("h"))
-            keep("h", out)
-            return out.logits
-        finally:
-            [h.remove() for h in handles]
-
-    def generate_ids(self, c: dict, ids, max_new: int, stops) -> list:
-        """The top token at every step, with a cache per pass; stops after emitting a token in ``stops``."""
-        caches, cur, gen = {}, ids, []
-        for _ in range(max_new):
-            nxt = self.forward(c, {"input_ids": cur}, caches)[:, -1].argmax(-1, keepdim=True)
-            gen.append(int(nxt.item()))
-            cur = nxt
-            if gen[-1] in stops:
-                break
-        return gen
+class Rig(AttachedAdapter):
+    """circuitreel's attached-adapter rig, with what is this study's own: the author's chat prompt, their two ways of
+    decoding and their multiple-choice margin. (The masks and the paste were written here first and moved to
+    ``circuitreel.adaptermask`` unchanged.)"""
 
     # with a tokenizer
 
@@ -225,17 +83,6 @@ class Rig:
 
 
 # ---------------------------------------------------------------------------------------------------- the conditions
-
-def control_sets(heads, n_heads: int, n: int = 5, seed: int = 0) -> list:
-    """``n`` random sets with the same number of heads in each layer as ``heads``, none of them in ``heads``."""
-    rng = random.Random(seed)
-    per_layer = {}
-    for li, _ in heads:
-        per_layer[li] = per_layer.get(li, 0) + 1
-    taken = set(heads)
-    return [sorted((li, h) for li in sorted(per_layer)
-                   for h in rng.sample([x for x in range(n_heads) if (li, x) not in taken], per_layer[li])) for _ in range(n)]
-
 
 def condition(rig: Rig, name: str) -> dict:
     """PLAN.md's table. Masks are built here, one condition at a time, and freed by the caller."""

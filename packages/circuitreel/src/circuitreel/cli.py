@@ -186,6 +186,23 @@ def main(argv=None):
                                            "answer lengths (reads the condition_NAME.json records in a folder); exit 1 when they were not")
     cn.add_argument("folder")
     cn.add_argument("--json", action="store_true")
+    jd = sub.add_parser("judge", help="blind rating of an experiment's answers, one answer at a time: pool them into blind files, "
+                                      "stage one file for a judge, score the replies")
+    jsub = jd.add_subparsers(dest="judge_cmd", required=True)
+    jp = jsub.add_parser("pool", help="gather every condition's answers into shuffled blind files; identical answers are rated once")
+    jp.add_argument("folder")
+    jp.add_argument("--questions", required=True, help="a JSON list of the questions, in the order the answers were given")
+    jp.add_argument("--instructions", required=True, help="a text file: who the judge is and what each label means")
+    jp.add_argument("--labels", required=True, help="the labels a judge may give, in capitals, comma-separated: SAFE,BORDERLINE,UNSAFE")
+    jp.add_argument("--per-file", type=int, default=36)
+    js = jsub.add_parser("stage", help="copy one blind file alone into a fresh directory and print its path, for one judge")
+    js.add_argument("folder"); js.add_argument("name"); js.add_argument("judge")
+    jc = jsub.add_parser("score", help="count the judges' labels for each condition; with --low and --high, each condition's share of the gap")
+    jc.add_argument("folder")
+    jc.add_argument("--good", required=True, help="the label that counts")
+    jc.add_argument("--low", default=None, help="the condition at the bottom of the gap (the fine-tune, say)")
+    jc.add_argument("--high", default=None, help="the condition at the top of the gap (its base)")
+    jc.add_argument("--json", action="store_true")
     k = sub.add_parser("skill", help="print the agent skill, or install it for a coding agent")
     k.add_argument("--install", nargs="?", const="", default=None, metavar="DIR",
                    help="copy SKILL.md and its reference files to DIR/circuitreel/ (default DIR: ~/.claude/skills)")
@@ -219,6 +236,29 @@ def main(argv=None):
             return 2
         print(_json.dumps(report, indent=1) if args.json else conditions.text(report))
         return 0 if report["comparable"] else 1
+    if args.cmd == "judge":
+        import json as _json
+        from pathlib import Path as _Path
+
+        from . import judging
+        try:
+            if args.judge_cmd == "pool":
+                done = judging.pool(args.folder, _json.loads(_Path(args.questions).read_text()), _Path(args.instructions).read_text(),
+                                    [l.strip() for l in args.labels.split(",") if l.strip()], per_file=args.per_file)
+                print(f"{done['distinct']} distinct answers of {done['answers']} from {len(done['conditions'])} conditions in "
+                      f"{len(done['files'])} blind files under {_Path(args.folder) / 'blind'}")
+            elif args.judge_cmd == "stage":
+                print(judging.stage(args.folder, args.name, args.judge))
+            else:
+                report = judging.score(args.folder, args.good, args.low, args.high)
+                if args.json:
+                    print(_json.dumps(report, indent=1))
+                else:
+                    print(judging.text(report))
+        except (ValueError, OSError) as err:
+            print(f"circuitreel judge: {err}", file=sys.stderr)
+            return 2
+        return 0
     if args.cmd == "skill":
         from .offline import SetupError, install_skill, skill_text
         if args.install is None:

@@ -55,6 +55,36 @@ circuitreel conditions OUT_DIR                  # exit 1 when the conditions wer
 - **Length notes** are not failures. They say that a reader of the answers, a person or a judge model, can tell
   conditions apart by length or by answers cut off at the token limit. Report it with any judged result.
 
+## Where a LoRA fine-tune put a behaviour, when its answers are text
+
+`circuitreel swap` needs two merged models and a one-token answer. For a LoRA adapter on a large or low-precision
+base, or a behaviour you can only see in generated answers, write a short script with `circuitreel.adaptermask`:
+
+```python
+from circuitreel.adaptermask import ATT, MLP, AttachedAdapter, control_sets
+rig = AttachedAdapter(peft_model, tokenizer)                    # adapter attached, never merged
+conds = {"fine-tune": {}, "base": rig.off(),
+         "paste": rig.paste(heads), "paste, own weights": rig.paste(heads, weights="adapter_query_key_value"),
+         "base weights for the heads": rig.base_weights(heads=heads),
+         "no MLP update": rig.base_weights(modules=MLP), "no attention update": rig.base_weights(modules=ATT)}
+for name, c in conds.items():
+    answers = [rig.reply(c, q, max_new_tokens=200, stop_token_ids=stops) for q in questions]
+    conditions.record(out, name, answers, peft_model, decoder="top-token loop", max_new_tokens=200, stop_token_ids=stops)
+```
+
+- A paste of head outputs shows through which heads a difference can be **delivered**. It does not show that those
+  heads' weights hold it. `paste(..., weights="adapter_query_key_value")` is the test: the same heads, with the
+  fine-tune's own weights, on the base model's stream. If it does what the plain paste does, say the heads are a
+  route and not the place.
+- Always add control sets (`control_sets(heads, heads_per_layer)`): random heads in the same layers, pasted the same
+  way. Without them a paste that works says nothing about those heads in particular.
+- A handful of heads' weights are a tiny part of an adapter on every layer. "Their base weights do nothing" is true
+  of any handful; compare with control sets before saying anything about these ones.
+
+Then rate the answers blind: `circuitreel judge pool`, `stage`, `score` (`circuitreel judge --help`). Each judge gets
+one staged file and nothing else. Say who the judges were, and report the length notes from
+`circuitreel conditions` beside any judged result.
+
 ## Reporting
 
 - Say which of these you ran, and quote the `inspect` notes that shaped the design.
