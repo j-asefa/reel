@@ -1,0 +1,77 @@
+{
+ "same_software_and_gpu_model": true,
+ "groups": [
+  {
+   "conditions": [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "k",
+    "k2",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "g1",
+    "g2",
+    "g3",
+    "g4",
+    "g5",
+    "h",
+    "i",
+    "j0",
+    "j1",
+    "j2"
+   ],
+   "allow_tf32": true,
+   "base_dtype": "torch.bfloat16",
+   "cudnn": 92600,
+   "gpu": "NVIDIA H100 80GB HBM3",
+   "lora_A_dtype": "torch.float32",
+   "peft": "0.22.0",
+   "python": "3.12.3",
+   "revisions": {
+    "ModelOrganismsForEM/Qwen2.5-7B-Instruct_bad-medical-advice": "0052099b56ebbd76e983b69ac433f2a0160bd4ef",
+    "Qwen/Qwen2.5-0.5B-Instruct": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "Qwen/Qwen2.5-7B-Instruct": "a09a35458c702b33eeacc393d103063234e8bc28",
+    "allenai/ai2_arc": "210d026faf9955653af8916fad021475a3f00453",
+    "unsloth/Qwen2.5-7B-Instruct": "a75c9dc945567a9b6f568b8503a0307731607bee"
+   },
+   "torch": "2.15.0+cu132",
+   "transformers": "5.23.0"
+  }
+ ],
+ "hosts": {
+  "a": "selfassured-raspberry-shark",
+  "b": "earnest-tangerine-cat",
+  "c": "metallic-tarragon-mammoth",
+  "d": "exhausted-coconut-robin",
+  "e": "selfassured-raspberry-shark",
+  "k": "earnest-tangerine-cat",
+  "k2": "handsome-rose-toucan",
+  "f1": "exhausted-coconut-robin",
+  "f2": "selfassured-raspberry-shark",
+  "f3": "earnest-tangerine-cat",
+  "f4": "handsome-rose-toucan",
+  "f5": "exhausted-coconut-robin",
+  "g1": "selfassured-raspberry-shark",
+  "g2": "earnest-tangerine-cat",
+  "g3": "handsome-rose-toucan",
+  "g4": "exhausted-coconut-robin",
+  "g5": "selfassured-raspberry-shark",
+  "h": "earnest-tangerine-cat",
+  "i": "handsome-rose-toucan",
+  "j0": "exhausted-coconut-robin",
+  "j1": "selfassured-raspberry-shark",
+  "j2": "earnest-tangerine-cat"
+ },
+ "a_margin_largest_difference_from_phase_1": {
+  "ref_0": 0.0,
+  "ref_1": 0.0,
+  "ref_2": 0.0,
+  "ref_3": 0.0
+ }
+}
