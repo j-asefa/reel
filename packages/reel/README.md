@@ -331,13 +331,40 @@ do not stop a launch. A check that cannot be made (no network for the tokenizer,
 why under `preflight.why` and stops nothing.
 
 What it does not do: it does not run the script. A script that parses and imports cleanly can still fail on its
-first step, and a script of your own gets no look at its data. `start_training` (this machine, nothing rented)
-does not make the check.
+first step, and a script of your own gets no look at its data.
 
-Seen for real on 28 November 2026, nothing rented: against the sample with its own probe file the check found
+`start_training` (this machine, nothing rented) makes the same check before it starts. For a script of your own
+the imports are asked of the interpreter that will run it, so a module it cannot find is an answer and not a
+guess, and it refuses the start. What the check found is kept as `preflight.json` in the run's folder and the
+warnings are the job's caveats. The page's buttons pass `skip_preflight` themselves: the person pressing one has
+the check on the screen above it.
+
+Seen for real on 28 November 2026. Nothing rented: against the sample with its own probe file the check found
 0 of 20 probe rows in the training data; with three training prompts copied into the probe file in capitals it
-found 3 of 23 and refused. The refusal, the import check and the kept plan are otherwise covered by tests against
-the stand-in provider only: no launch has been refused, or passed, on its way to a real rental.
+found 3 of 23, and `reel launch ... --confirm-spend` was refused with no rental made. Two launches then went
+through the check to real Hyperbolic H100s (below). The import check and the local-training check are covered by
+tests only.
+
+### Two runs broken on purpose
+
+To see the rules for a run that trains nothing fire on real runs, two were launched through `reel launch` with the
+LoRA template on the sample (SmolLM2-135M, 80 steps, one H100 each, about $0.40 together, both torn down):
+
+| Learning rate | What the run logged | What `circuitreel check` said |
+|---|---|---|
+| 0 | loss about 6.6 throughout, learning rate 0.0 in every row | the learning rate is zero in every logged row; the trainable weights are the same at step 0 and step 80, every LoRA B matrix still zero |
+| 1000 | gradient norm NaN from step 4, then a loss of exactly 0.0 in 38 of 40 rows | the gradient norm is not a number in 39 of 40 rows and all 120 trainable tensors are not numbers at step 80 |
+
+The second run found a fault in the rules as first written: weights that had become NaN were reported as unchanged,
+because NaN compares as not greater than zero. That is fixed and the run is now a test. Both launches ended
+`done`, since the job on the machine exited 0: the launch's state says the job ran, and the findings say what it
+produced. On the second, the probe after training failed on the NaN model and the launch said so (`probed: false`).
+
+Exporting the first run's adapter then showed the reload check on a real folder: `circuitreel checkpoint
+--no-merge` wrote it, loaded it again, and exited 1 with "this adapter gives exactly its base model's next-token
+logits on all 14 texts". A healthy earlier run's merged model and adapter both loaded as the run's model (logits
+within 0.0001). An export job started with `start_export` runs the same check, so it ends failed when the folder
+written is not the run's model.
 
 ## This machine as a place to train
 
@@ -671,7 +698,7 @@ each, checked together (one commit, two launches named) and sent to a local MLfl
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 111 tests; the 4 tracker tests need mlflow
+cd packages/reel && pytest -q tests        # 116 tests; the 4 tracker tests need mlflow
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch

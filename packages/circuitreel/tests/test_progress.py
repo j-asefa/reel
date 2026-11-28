@@ -10,7 +10,7 @@ from circuitreel.checks import RULES, input_checks, not_checked
 from circuitreel.cli import main
 from circuitreel.offline import read_training_records
 
-NEW = ("learning_rate_near_zero", "loss_is_not_a_number", "loss_is_zero", "weights_did_not_change")
+NEW = ("learning_rate_near_zero", "weights_are_not_numbers", "loss_is_not_a_number", "loss_is_zero", "weights_did_not_change")
 
 
 def spool_with(tmp_path, rows=None, snapshots=None, planned=None):
@@ -37,8 +37,8 @@ def rows(lrs, losses=None):
             for i, lr in enumerate(lrs)]
 
 
-def test_the_four_rules_are_listed():
-    assert set(NEW) <= set(RULES) and len(RULES) == 10
+def test_the_five_rules_are_listed():
+    assert set(NEW) <= set(RULES) and len(RULES) == 11
 
 
 def test_an_ordinary_schedule_fires_nothing(tmp_path):
@@ -105,3 +105,25 @@ def test_snapshots_that_cannot_be_compared_are_said_not_to_have_been(tmp_path, m
     assert "weights_did_not_change" not in [f["id"] for f in input_checks(records)]
     assert any(line.startswith("weights_did_not_change: the snapshots are larger than") for line in not_checked(records))
     progress._SEEN.clear()
+
+
+def test_a_model_destroyed_by_its_learning_rate_is_said_to_be_and_is_not_called_unchanged(tmp_path):
+    """The first rental made to try these rules: SmolLM2-135M, 80 steps at a learning rate of 1000 on an H100. The
+    gradient norm was NaN from step 4, the loss then logged as exactly 0.0, and every trainable tensor was NaN at the
+    end. The first version of weights_did_not_change called those weights unchanged."""
+    logged = ([{"step": 2, "loss": 13.237, "grad_norm": 22867800.0, "learning_rate": 987.5},
+               {"step": 4, "loss": 21.028, "grad_norm": float("nan"), "learning_rate": 962.5}]
+              + [{"step": 2 * i, "loss": 0.0, "grad_norm": float("nan"), "learning_rate": 1000 - 25 * i} for i in range(3, 41)])
+    a = {"base.lora_A.weight": np.ones((2, 4), np.float32), "base.lora_B.weight": np.zeros((4, 2), np.float32)}
+    gone = {k: np.full_like(v, np.nan) for k, v in a.items()}
+    spool = spool_with(tmp_path, logged, {0: a, 80: gone}, planned=80)
+    found = fired(spool)
+    assert list(found) == ["weights_are_not_numbers"]            # and neither "loss is zero" nor "weights did not change"
+    said = found["weights_are_not_numbers"]["message"]
+    assert "gradient norm is not a number (NaN or infinite) in 39 of 40 rows, first at step 4 of 80 planned" in said
+    assert "2 of the 2 trainable tensors hold values that are not numbers at step 80" in said and "38 rows of exactly zero" in said
+    summary = progress.weights_summary(spool)
+    assert summary["not_a_number_tensors"] == 2 and summary["changed_tensors"] == 2
+    # a gradient norm that is not a number is enough on its own, before any snapshot shows it
+    early = fired(spool_with(tmp_path / "early", logged[:6]))
+    assert list(early) == ["weights_are_not_numbers"]

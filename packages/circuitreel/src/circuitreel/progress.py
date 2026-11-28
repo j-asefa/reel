@@ -27,7 +27,7 @@ def log_summary(path) -> Optional[dict]:
         lines = Path(path).read_text().splitlines()
     except OSError:
         return None
-    lr, loss, n = [], [], 0
+    lr, loss, grad, n = [], [], [], 0
     for line in lines:
         try:
             row = json.loads(line)
@@ -39,6 +39,8 @@ def log_summary(path) -> Optional[dict]:
             lr.append((step, float(row["learning_rate"])))
         if isinstance(row.get("loss"), (int, float)) and not isinstance(row["loss"], bool):
             loss.append((step, float(row["loss"])))
+        if isinstance(row.get("grad_norm"), (int, float)) and not isinstance(row["grad_norm"], bool):
+            grad.append((step, float(row["grad_norm"])))
     out = {"rows": n}
     if lr:
         peak = max(v for _, v in lr)
@@ -54,6 +56,9 @@ def log_summary(path) -> Optional[dict]:
         out["loss"] = {"rows": len(loss), "zero_rows": len(zero), "first_zero_step": zero[0] if zero else None,
                        "not_a_number_rows": len(bad), "first_not_a_number_step": bad[0] if bad else None,
                        "last": last if math.isfinite(last) else None, "last_step": loss[-1][0]}
+    if grad:
+        bad = [s for s, v in grad if not math.isfinite(v)]
+        out["grad_norm"] = {"rows": len(grad), "not_a_number_rows": len(bad), "first_not_a_number_step": bad[0] if bad else None}
     return out
 
 
@@ -94,19 +99,25 @@ def _compare(first: Path, last: Path) -> dict:
     names = sorted(set(a) & set(b))
     if not names:
         return {**steps, "not_compared": "the two snapshots share no tensor names"}
-    changed, largest, moved, size = 0, 0.0, 0.0, 0.0
+    changed, largest, moved, size, broken = 0, 0.0, 0.0, 0.0, 0
     b_names = [n for n in names if "lora_B" in n]
     for n in names:
         x, y = a[n].astype(np.float64, copy=False), b[n].astype(np.float64, copy=False)
         if x.shape != y.shape:
             return {**steps, "not_compared": f"{n} has a different shape in the two snapshots"}
+        if not np.isfinite(y).all():
+            # Not a number is not "the same": NaN compares unequal to everything and its difference is NaN, so a
+            # tensor of NaN would otherwise count as unchanged. Seen on a real run with a learning rate of 1000.
+            broken += 1
+            changed += 1
+            continue
         d = y - x
         m = float(np.abs(d).max()) if d.size else 0.0
         changed += m > 0
         largest = max(largest, m)
         moved += float((d * d).sum())
         size += float((x * x).sum())
-    return {**steps, "tensors": len(names), "changed_tensors": int(changed), "largest_change": largest,
-            "relative_change": (math.sqrt(moved) / math.sqrt(size)) if size else None,
+    return {**steps, "tensors": len(names), "changed_tensors": int(changed), "not_a_number_tensors": int(broken),
+            "largest_change": largest, "relative_change": (math.sqrt(moved) / math.sqrt(size)) if size else None,
             "lora_b_tensors": len(b_names),
             "lora_b_all_zero": bool(b_names) and all(not b[n].any() for n in b_names)}

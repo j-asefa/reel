@@ -141,7 +141,13 @@ def build(index: Optional[Index] = None) -> MCPServer:
         or "f32") also writes one GGUF file for llama.cpp, Ollama and LM Studio, using llama.cpp's own converter,
         which must be on this machine (LLAMA_CPP_DIR); a 4-bit file is made from f16 with llama-quantize. The
         step's snapshot must be on this machine: for a rented run over 2 GB of snapshots, launch's default brings
-        home only the first and the last."""
+        home only the first and the last.
+
+        The job then loads the folder it wrote the way anyone would and compares it with the run at that step. If
+        the folder is not the run's model (an adapter that changes nothing, weights the loader could not place, a
+        merge that lost the fine-tune) the job ends failed and its log says which, in lines starting "reload
+        check:". Read the end of the log either way; a GGUF file is converted from the checked folder and is not
+        itself checked."""
         return analyse.start_export(index, run_id, request_id, out_dir, step, merge, device, gguf)
 
     @mcp.tool()
@@ -201,15 +207,21 @@ def build(index: Optional[Index] = None) -> MCPServer:
     @_told
     def start_training(run_dir: str, request_id: str, script: Optional[str] = None, template: Optional[str] = None,
                        args: Optional[list[str]] = None, python: Optional[str] = None,
-                       env: Optional[dict[str, str]] = None) -> S.Job:
+                       env: Optional[dict[str, str]] = None, skip_preflight: bool = False) -> S.Job:
         """Train on this machine, as a job. Give script (your training script; it must call
         circuitreel.watch(trainer, os.environ["REEL_RUN_DIR"])) or template "lora" (a LoRA fine-tune; args like
         ["--model", "HuggingFaceTB/SmolLM2-135M-Instruct", "--data", "train.jsonl", "--steps", "200"], data as JSON
         lines of {"prompt", "answer"} or {"messages": [...]}; "--probes" takes a circuitreel probe file; "--probe-after"
         probes the run here when training ends; "--device cpu" keeps it off a GPU). run_dir must be new. python: the
         interpreter of the environment your script needs, if not the server's. The run registers itself; find its
-        run_id with list_runs or run_started events."""
-        return train.start_training(index, run_dir, request_id, script, template, args, python, env)
+        run_id with list_runs or run_started events.
+
+        The start is checked first, as launch checks a rental: for the template, the data as the model will see it,
+        the input checks and the probe file against the training data; for your own script, that it parses and that
+        its interpreter can find what it imports at its top. A problem refuses the start with the reasons; the
+        job's caveats carry the warnings and the run's folder keeps preflight.json. skip_preflight=true starts it
+        anyway."""
+        return train.start_training(index, run_dir, request_id, script, template, args, python, env, skip_preflight)
 
     @mcp.tool()
     @_told
@@ -240,7 +252,7 @@ def build(index: Optional[Index] = None) -> MCPServer:
     def preflight(model: str, data: str, steps: Optional[int] = None, cloud: Optional[str] = None, gpu: Optional[str] = None,
                   usd_per_hour: Optional[float] = None, args: Optional[list[str]] = None, probes: Optional[str] = None) -> dict:
         """Check a LoRA fine-tune before anything is rented or started. launch makes this check itself; call it
-        directly to read it in full, or before start_training, which does not. It costs nothing and catches what
+        directly to read it in full; start_training makes it too. It costs nothing and catches what
         a run would only show after it began. data is the training file on this machine; args are the template
         arguments you will pass (it reads --batch, --max-length, --dtype, --format and --answer-marker from them).
         probes is the probe file the run will be judged on: its rows are compared with the training data, and

@@ -84,6 +84,20 @@ teacher-forced, this is what a person would read. `--gguf` runs llama.cpp's own 
 merged model (set `LLAMA_CPP_DIR` to a llama.cpp checkout); it writes f16, q8_0, bf16 or f32, and a 4-bit file
 is then made with llama.cpp's `llama-quantize`.
 
+## Is the folder you saved the model you trained?
+
+```bash
+circuitreel reload out/adapter                 # an adapter or a model folder, from anywhere
+circuitreel reload out/model --run runs/x      # and against the run it was written from
+```
+
+`circuitreel checkpoint --out` now does this itself after writing, and exits 1 if the folder is not the run's
+model. It loads the folder with the plain calls anyone would use, not with circuitreel's own loader, and compares
+next-token logits on a few texts: against the base (exactly the same means the folder changes nothing, the
+reported case of an adapter whose weights the loader skipped) and against the run at that step. It also compares
+the folder's tokenizer with the base's, its fast version with its slow one, and its chat template with the base's.
+A GGUF file made from the folder, and a server's own settings, are not checked.
+
 ## Your own training loop
 
 One line in each attention module, three in the loop:

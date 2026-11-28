@@ -5,7 +5,7 @@
 ``{"id", "message", "evidence"}``. ``circuitreel check RUN_DIR`` prints them; ``probe`` prints them and stores them
 in ``run.json`` under ``run.input_checks``. They need no GPU and can be run as soon as training has started.
 
-Ten rules. A finding is a ``warning`` (``circuitreel check`` exits 1) or a ``note`` (it is printed and the exit
+Eleven rules. A finding is a ``warning`` (``circuitreel check`` exits 1) or a ``note`` (it is printed and the exit
 code is unchanged). On 39 public recipes run unchanged (scripts/independent_probe/false_alarms/), ``loss_scores_prompt``
 fired on 9 that score the prompt on purpose, so it is a note; and five firings of the stop-token rule were examples cut
 off at the length limit, which is now told apart and is a note too.
@@ -45,7 +45,7 @@ or when every scanned row ends with the end token. A note: on the task in script
 64% of rows cut at 28 tokens left accuracy at 99.5%, so it marks lost training text, not a broken model. It stays
 silent when the first-batch note ``examples_cut_at_the_length_limit`` has already fired.
 
-Four more ask whether the run is training at all, from the trainer's own log and the weight snapshots
+Five more ask whether the run is training at all, from the trainer's own log and the weight snapshots
 (``circuitreel.progress``). They can fire while the run is still going, which is when they save money. All are
 warnings. They come from failures reported in public: a schedule that reached zero after a few steps and ran flat
 for ten hours, official notebooks logging a loss of 0.0 or NaN (unslothai/unsloth #3006), and adapters that give the
@@ -55,10 +55,16 @@ base model's answers when loaded again (unslothai/unsloth #2009, huggingface/pef
 1% of that peak (or it is zero throughout). A linear schedule is that low in its last 1% of steps and a cosine one in
 its last 6%, so an ordinary schedule does not fire it. Needs four logged rows.
 
+``weights_are_not_numbers``: any logged gradient norm is NaN or infinite, or the last snapshot holds values that are
+not numbers. Added after a real run with a learning rate of 1000 (80 steps, SmolLM2-135M, an H100): its gradient
+norm was NaN from step 4, its loss then logged as exactly 0.0 for 38 of 40 rows, and the first version of
+``weights_did_not_change`` called its NaN weights unchanged, since NaN minus anything is NaN and NaN is not more
+than zero.
+
 ``loss_is_not_a_number``: any logged loss is NaN or infinite.
 
 ``loss_is_zero``: at least half of four or more logged losses are exactly zero. Silent when ``no_training_targets``
-has fired, which says the same with its cause.
+or ``weights_are_not_numbers`` has fired, each of which says the same with its cause.
 
 ``weights_did_not_change``: the first and the last weight snapshot in the spool are at different steps and no
 tensor differs between them. It reads the two files (numpy and safetensors, no GPU), so it is not applied to
@@ -73,8 +79,8 @@ HALF = 0.5                         # the share of the first batch's examples a r
 LOG_ROWS = 4                       # the fewest logged rows the learning-rate and zero-loss rules need
 LOW_LR_SHARE = 0.25                # warn when at least this share of the rows from the peak on are near zero
 RULES = ("loss_scores_prompt", "no_training_targets", "end_token_not_scored", "answers_do_not_end_with_a_stop_token",
-         "added_tokens_not_trained", "rows_cut_at_the_length_limit", "learning_rate_near_zero", "loss_is_not_a_number",
-         "loss_is_zero", "weights_did_not_change")
+         "added_tokens_not_trained", "rows_cut_at_the_length_limit", "learning_rate_near_zero", "weights_are_not_numbers",
+         "loss_is_not_a_number", "loss_is_zero", "weights_did_not_change")
 CUT_SHARE = 0.05                   # note when at least this share of the training set is cut at the length limit
 
 
@@ -173,7 +179,25 @@ def _progress_checks(records: dict, fired: set) -> List[dict]:
                         "steps. A schedule built for fewer steps than the run has, a scheduler stepped more than once a "
                         "step, or a run resumed past the end of its schedule does this."),
             "evidence": {**lr, "planned_steps": planned}})
-    loss = logged.get("loss") or {}
+    loss, grad = logged.get("loss") or {}, logged.get("grad_norm") or {}
+    w = records.get("weights_moved") or {}
+    if grad.get("not_a_number_rows") or w.get("not_a_number_tensors"):
+        seen = []
+        if grad.get("not_a_number_rows"):
+            seen.append(f"the logged gradient norm is not a number (NaN or infinite) in {grad['not_a_number_rows']} of "
+                        f"{grad['rows']} rows, first at step {grad['first_not_a_number_step']}{of}")
+        if w.get("not_a_number_tensors"):
+            seen.append(f"{w['not_a_number_tensors']} of the {w['tensors']} trainable tensors hold values that are not numbers at "
+                        f"step {w['last_step']}")
+        zero = (f" The loss logged after that ({loss['zero_rows']} rows of exactly zero) means nothing: it is computed from "
+                "those weights." if loss.get("zero_rows") else "")
+        out.append({
+            "id": "weights_are_not_numbers", "severity": "warning",
+            "message": ("; ".join(seen) + ". The model is destroyed from that step on: every weight an update from such a "
+                        f"gradient touches becomes NaN, and nothing after it is training.{zero} A learning rate far too "
+                        "high, or half precision overflowing, does this. Stop the run; no snapshot after that step is "
+                        "usable."),
+            "evidence": {"grad_norm": grad or None, "weights": w or None, "loss": loss or None}})
     if loss.get("not_a_number_rows"):
         out.append({
             "id": "loss_is_not_a_number", "severity": "warning",
@@ -183,7 +207,8 @@ def _progress_checks(records: dict, fired: set) -> List[dict]:
                         "overflowing, or a batch with no graded token does this; stop the run and keep nothing after "
                         "that step."),
             "evidence": loss})
-    elif loss.get("rows", 0) >= LOG_ROWS and loss["zero_rows"] / loss["rows"] >= HALF and "no_training_targets" not in fired:
+    elif (loss.get("rows", 0) >= LOG_ROWS and loss["zero_rows"] / loss["rows"] >= HALF and "no_training_targets" not in fired
+          and not any(f["id"] == "weights_are_not_numbers" for f in out)):
         out.append({
             "id": "loss_is_zero", "severity": "warning",
             "message": (f"the logged loss is exactly zero in {loss['zero_rows']} of {loss['rows']} rows, first at step "
@@ -191,7 +216,6 @@ def _progress_checks(records: dict, fired: set) -> List[dict]:
                         "means nothing is being graded (every label masked) or the loss is not reaching the log, and "
                         "either way these steps teach nothing."),
             "evidence": loss})
-    w = records.get("weights_moved") or {}
     if w.get("tensors") and w["last_step"] > w["first_step"] and w["changed_tensors"] == 0:
         zero_b = (" Every LoRA B matrix is still zero, so the adapter adds nothing: loaded again, the model will answer "
                   "exactly as its base does." if w.get("lora_b_all_zero") else "")

@@ -927,3 +927,53 @@ def test_the_guided_first_run_plans_asks_and_runs_one_small_launch(index, modal,
     assert "the task it was taught" in text and "input checks:" in text
     work = Path(runs._json(next(Path(os.environ["REEL_STATE"], "rented").glob("*/launch-plan.json")))["workdir"])
     assert sorted(p.name for p in work.iterdir()) == ["lora.py", "reviews-probes.jsonl", "reviews.jsonl"]   # the sample went up
+
+
+# ---- a run on this machine is checked before it starts, as a rental is
+
+def test_a_script_that_cannot_start_here_is_refused_and_can_be_told_to_go_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("REEL_STATE", str(tmp_path / "state"))
+    index = Index(tmp_path / "state" / "index.db")
+    broken = tmp_path / "work" / "broken.py"
+    broken.parent.mkdir()
+    broken.write_text("for step in range(3)\n    pass\n")
+    with pytest.raises(runs.ReelError, match="not started: the check before training found a problem.*does not parse.*line 1"):
+        train.start_training(index, str(tmp_path / "r1"), "h1", script=str(broken))
+    missing = tmp_path / "work" / "needs.py"
+    (tmp_path / "work" / "beside.py").write_text("X = 1\n")
+    missing.write_text("import os\nimport beside\nimport a_module_nobody_has_installed\n\ndef later():\n    import another_missing_one\n")
+    with pytest.raises(runs.ReelError, match="imports a_module_nobody_has_installed at its top.*cannot find it"):
+        train.start_training(index, str(tmp_path / "r2"), "h2", script=str(missing))
+    assert index.jobs() == [] and not (tmp_path / "r1").exists() and not (tmp_path / "r2").exists()
+    # told to go on, it starts, and the run's folder keeps what the check said
+    job = train.start_training(index, str(tmp_path / "r3"), "h3", script=str(missing), skip_preflight=True)
+    kept = json.loads((tmp_path / "r3" / "preflight.json").read_text())
+    assert job.kind == "train" and kept["skipped"] is True and kept["script"]["imports_not_found"] == ["a_module_nobody_has_installed"]
+    # a script that can start is started, and a repeat of the same request is the same job, not a second check
+    fine = tmp_path / "work" / "fine.py"
+    fine.write_text("import os, json\nimport beside\nprint('ok')\n")
+    first = train.start_training(index, str(tmp_path / "r4"), "h4", script=str(fine))
+    assert json.loads((tmp_path / "r4" / "preflight.json").read_text())["blocking"] == []
+    assert train.start_training(index, str(tmp_path / "r4"), "h4", script=str(fine)).job_id == first.job_id
+
+
+def test_the_template_on_this_machine_gets_the_whole_check(tmp_path, monkeypatch):
+    from reel import preflight
+    monkeypatch.setenv("REEL_STATE", str(tmp_path / "state"))
+    index = Index(tmp_path / "state" / "index.db")
+    data = tmp_path / "train.jsonl"
+    data.write_text('{"prompt": "a", "answer": "b"}\n')
+    seen = {}
+    report = {"schema": "circuitreel.dryrun/1", "problems": [], "not_checked": [], "rows": {"kept": 1}, "samples": [], "model_size": None,
+              "findings": [{"id": "end_token_not_scored", "severity": "warning", "message": "the end token is there but not scored"}]}
+
+    def dry(model, path, **more):
+        seen.update(model=model, data=path)
+        return json.loads(json.dumps(report))
+    monkeypatch.setattr(preflight, "dry_run", dry)
+    args = ["--model", "org/small", "--data", str(data), "--steps", "10"]
+    with pytest.raises(runs.ReelError, match="not started.*end token not scored"):
+        train.start_training(index, str(tmp_path / "t1"), "tt1", template="lora", args=args)
+    assert (seen["model"], seen["data"]) == ("org/small", str(data)) and index.jobs() == []
+    with pytest.raises(runs.ReelError, match="is not a file on this machine, so the template would stop at once"):
+        train.start_training(index, str(tmp_path / "t2"), "tt2", template="lora", args=["--model", "org/small", "--data", "nowhere.jsonl"])

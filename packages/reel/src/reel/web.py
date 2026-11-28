@@ -159,12 +159,13 @@ def build(index: Optional[Index] = None, token: Optional[str] = None, local_only
         name = "local-" + _time.strftime("%Y%m%d-%H%M%S")
         run_dir = state_dir() / "local" / name
         args = [str(a) for a in body.get("args") or []] + ["--probe-after"]
-        job = train.start_training(index, str(run_dir), body["request_id"], template=body.get("template", "lora"), args=args)
+        job = train.start_training(index, str(run_dir), body["request_id"], template=body.get("template", "lora"), args=args,
+                                   skip_preflight=bool(body.get("skip_preflight")))
         return JSONResponse({"schema": "reel.train_here/1", "name": name, "run_dir": str(run_dir),
                              "job": json.loads(job.model_dump_json(by_alias=True))})
 
     LAUNCH = ("gpu", "max_hours", "budget_usd", "script", "template", "args", "cloud", "setup", "weights", "confirm_spend",
-              "usd_per_hour", "probe", "follow_gpu", "follow_usd_per_hour", "files", "pass_env")
+              "usd_per_hour", "probe", "follow_gpu", "follow_usd_per_hour", "files", "pass_env", "skip_preflight")
 
     def launch(request, body):
         given = {k: body[k] for k in LAUNCH if body.get(k) not in (None, "")}
@@ -242,7 +243,7 @@ def build(index: Optional[Index] = None, token: Optional[str] = None, local_only
             index, rid(r), b.get("tracker"), b.get("project"), b.get("tracking_uri")))), methods=["POST"]),
         Route("/api/train", guarded(lambda r, b: reply(train.start_training(
             index, b["run_dir"], b["request_id"], b.get("script"), b.get("template"), b.get("args"), b.get("python"),
-            b.get("env")))), methods=["POST"]),
+            b.get("env"), bool(b.get("skip_preflight"))))), methods=["POST"]),
         Route("/api/offers", guarded(lambda r, b: reply(orchestrate.list_offers(q(r, "gpu", str, ""), q(r, "cloud"))))),
         Route("/api/events", guarded(list_events)),
         Route("/api/jobs/{job_id}", guarded(lambda r, b: reply(jobs.status(index, r.path_params["job_id"])))),

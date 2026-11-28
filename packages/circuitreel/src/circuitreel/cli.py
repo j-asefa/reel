@@ -106,6 +106,18 @@ def main(argv=None):
     cp.add_argument("--gguf", nargs="?", const="f16", default=None, metavar="TYPE",
                     help="also write the merged model as one GGUF file with llama.cpp's converter (f16, q8_0, bf16 or f32; "
                          "needs LLAMA_CPP_DIR)")
+    cp.add_argument("--no-reload-check", action="store_true",
+                    help="do not load the written folder again to check that it is the run's model (circuitreel reload)")
+    rl = sub.add_parser("reload", help="is a saved adapter or model folder what was trained? loads it the way anyone would and "
+                                       "compares it with its base and, with --run, with the recorded run; exit 1 on a warning")
+    rl.add_argument("folder", help="a folder holding adapter_config.json or config.json")
+    rl.add_argument("--base", default=None, help="the base model, when the folder does not name it")
+    rl.add_argument("--run", default=None, help="the watch run the folder was written from")
+    rl.add_argument("--step", type=int, default=None, help="the recorded step it was written from (default: the folder's own "
+                                                           "record, else the last step)")
+    rl.add_argument("--dtype", default=None, choices=["float32", "bfloat16", "float16"])
+    rl.add_argument("--device", default=None)
+    rl.add_argument("--json", action="store_true")
     rp = sub.add_parser("replies", help="what the model says before and after: greedy replies to the same prompts at two "
                                         "recorded steps of a watch run")
     rp.add_argument("run_dir")
@@ -431,6 +443,16 @@ def main(argv=None):
         except (SetupError, SpoolError) as err:
             print(f"circuitreel checkpoint: {err}", file=sys.stderr)
             return 2
+        # The folder is what leaves this machine. Load it again the way anyone would and compare it with the run:
+        # a folder that is not the run's model is found now and not by whoever uses it.
+        reloaded = None
+        if not args.no_reload_check and not args.model:
+            from . import reload as _reload
+            try:
+                reloaded = _reload.check(args.out, run=args.run_dir, step=info["step"], device=args.device)
+                (Path(args.out) / _reload.NAME).write_text(json.dumps(reloaded, indent=1, default=str) + "\n")
+            except Exception as err:                             # noqa: BLE001  the folder is written; say the check was not made
+                print(f"the written folder was not checked by loading it again ({type(err).__name__}: {str(err)[:200]})")
         print(f"wrote {args.out}: step {info['step']} of {info['run']}" + (", adapter merged into " + str(info['base']) if info["merged"] else ""))
         if info.get("trainer_mixed_precision"):
             print(f"the Trainer ran this model under {info['trainer_mixed_precision']} autocast: the weights are the trainer's, and logits "
@@ -438,7 +460,25 @@ def main(argv=None):
         if wrote:
             print(f"wrote {wrote['file']} ({wrote['bytes'] / 1e6:.0f} MB, {wrote['type']}); for a smaller 4-bit file run "
                   "llama.cpp's llama-quantize on it")
+        if reloaded:
+            from . import reload as _reload
+            print("loaded again and compared:\n" + _reload.text(reloaded))
+            if wrote:
+                print("not checked: the GGUF file itself; it was converted from the folder that was checked")
+            if any(f["severity"] == "warning" for f in reloaded["findings"]):
+                return 1                                         # written, and not what the run recorded
         return 0
+    if args.cmd == "reload":
+        from . import reload as _reload
+        from .offline import SetupError
+        from .snapshots import SpoolError
+        try:
+            out = _reload.check(args.folder, base=args.base, run=args.run, step=args.step, dtype=args.dtype, device=args.device)
+        except (_reload.ReloadError, SetupError, SpoolError, OSError) as err:
+            print(f"circuitreel reload: {err}", file=sys.stderr)
+            return 2
+        print(json.dumps(out, indent=1, default=str) if args.json else _reload.text(out))
+        return 1 if any(f["severity"] == "warning" for f in out["findings"]) else 0
     if args.cmd == "replies":
         import json as _json
 

@@ -12,18 +12,39 @@ No GPU; usable as soon as training has started. It reads what `watch` recorded.
 - tokens were added to the tokenizer, but neither the embedding nor the output layer trains, so the model
   cannot learn them (read from the `model` section of `training.json`; an added pad token alone does not count).
 
-Four more warnings ask whether the run is training at all. They read the trainer's own log and the weight
+Five more warnings ask whether the run is training at all. They read the trainer's own log and the weight
 snapshots, so they can fire while the run is still going. Check for them during a long run, not only after it:
 
 - the learning rate is at or under 1% of its peak in at least a quarter of the rows logged since the peak (or zero
   throughout): a schedule that ended early. An ordinary linear or cosine schedule does not fire this;
+- the logged gradient norm is NaN or infinite, or the last snapshot holds values that are not numbers: the model is
+  destroyed from that step, and a loss of exactly zero logged after it means nothing;
 - the logged loss is NaN or infinite;
 - at least half of the logged losses are exactly zero;
 - the first and the last weight snapshot are at different steps and no tensor differs: nothing has been learned,
   and an adapter in this state answers as its base model does when loaded.
 
-On the eight recorded runs with snapshots on the development machine none of the four fired. That is a small
-sample: say what was seen, and stop the run only on the user's word unless they have said otherwise.
+On the eight healthy recorded runs with snapshots on the development machine none fired. On two runs broken on
+purpose (SmolLM2-135M, 80 steps on a rented H100) they fired as they should: with a learning rate of 0, the
+learning-rate rule and the unchanged-weights rule; with a learning rate of 1000, the not-numbers rule. That is ten
+runs: say what was seen, and stop a run only on the user's word unless they have said otherwise.
+
+## After the run: is the saved folder the model that was trained?
+
+`circuitreel checkpoint --out DIR` loads the folder again after writing it and compares it with the run; it exits
+1 and prints `reload check:` lines when the folder is not the run's model. `circuitreel reload DIR` does the same
+for any adapter or model folder, with `--run` to compare against a run. Report a `reload check:` line before
+anyone uses the folder:
+
+- the folder gives exactly its base model's outputs: an adapter saved before anything was learned, or one whose
+  weights the loader could not place;
+- the loader reported adapter weights it could not place;
+- the folder is not the model the run recorded at that step;
+- its fast and slow tokenizers give different ids.
+
+Notes: logits a rounding apart from the run's (a merge at the base's precision); a tokenizer or chat template that
+is not the base's; a base that loads in another precision than the run trained in when none is asked for. It does
+not check a GGUF file or a server's settings: say so if the user is about to serve one.
 
 **Notes** (a line starting `note:`; exit code unchanged). Report as a fact about the run and ask whether it is
 intended; do not call it a fault:

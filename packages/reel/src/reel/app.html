@@ -294,7 +294,9 @@ async function launch(confirmSpend) {
   const extra = (d.extra || "").split(/\s+/).filter(Boolean);
   const args = ["--model", d.model, "--data", name(d.data), "--steps", d.steps].concat(d.probes ? ["--probes", name(d.probes)] : [], extra);
   const body = {request_id: confirmSpend ? planned.request_id : `app-plan-${Date.now()}`, template: "lora", cloud: d.cloud, gpu: val("gpu"), max_hours: parseFloat(d.hours), budget_usd: parseFloat(d.budget),
-                files: [d.data].concat(d.probes ? [d.probes] : []), args, follow_gpu: d.follow || null, confirm_spend: confirmSpend};
+                files: [d.data].concat(d.probes ? [d.probes] : []), args, follow_gpu: d.follow || null, confirm_spend: confirmSpend,
+                // the person pressing the button has the check on the screen above it: what they press is their answer to it
+                skip_preflight: confirmSpend};
   try {
     if (!confirmSpend) {
       // the check comes before the price: a run that cannot work should not get as far as a rental
@@ -305,7 +307,7 @@ async function launch(confirmSpend) {
       planned = Object.assign(out, {request_id: `app-run-${Date.now()}`}); lastMsg = ""; if (view === "new") renderNew(); return;
     }
     if (local) {
-      const out = await api("/api/train_here", {request_id: planned.request_id, args});
+      const out = await api("/api/train_here", {request_id: planned.request_id, args, skip_preflight: true});
       planned = null; draft = {}; lastMsg = `Training ${out.name} on this machine. It appears on the left once its first step is recorded.`;
     } else {
       const out = await api("/api/launch", body);

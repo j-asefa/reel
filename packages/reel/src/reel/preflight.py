@@ -247,19 +247,62 @@ def script_check(path: Path, packages: Optional[list] = None, setup: Optional[st
     return out
 
 
-def _on_this_machine(name: str, files: Optional[list]) -> Optional[Path]:
+def _on_this_machine(name: str, files: Optional[list], beside: Optional[Path] = None) -> Optional[Path]:
     """The file an argument names: one of ``files`` by its name (they are uploaded beside the script), or a path
-    that exists here."""
+    that exists here (``beside``: the folder a job on this machine runs in, for a name with no folder)."""
     for f in files or []:
         if Path(str(f)).name == Path(str(name)).name and Path(str(f)).expanduser().is_file():
             return Path(str(f)).expanduser()
     path = Path(str(name)).expanduser()
+    if not path.is_absolute() and beside is not None and (beside / path).is_file():
+        return beside / path
     return path if path.is_file() else None
+
+
+def script_check_here(path: Path, python: str) -> dict:
+    """A script that will run on this machine: that it parses, and that the interpreter it will run under can find
+    what it imports at its top. That is asked of the interpreter itself, so unlike the guess made for a rented
+    machine it is an answer, and a module it cannot find stops the start."""
+    out = {"blocking": [], "warnings": [], "script": {"file": path.name, "python": python}}
+    try:
+        tree = ast.parse(path.read_text(), filename=path.name)
+    except SyntaxError as e:
+        out["blocking"].append(f"{path.name} does not parse (line {e.lineno}: {e.msg}), so it would fail the moment it started")
+        return out
+    except (OSError, ValueError) as e:
+        out["script"]["not_checked"] = f"{path.name} could not be read as Python source ({type(e).__name__})"
+        return out
+    mods = [m for m in top_imports(tree) if m != "__future__"]
+    out["script"]["imports"] = mods
+    ask = "import importlib.util, json, sys\nmissing = []\nfor m in sys.argv[1:]:\n    try:\n        found = importlib.util.find_spec(m)\n" \
+          "    except Exception:\n        found = None\n    if found is None:\n        missing.append(m)\nprint(json.dumps(missing))"
+    try:
+        asked = subprocess.run([python, "-c", ask, *mods], capture_output=True, text=True, timeout=60, cwd=str(path.parent),
+                               stdin=subprocess.DEVNULL)
+        missing = json.loads(asked.stdout.strip().splitlines()[-1])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        out["script"]["not_checked"] = f"{python} could not be asked what it can import"
+        return out
+    if missing:
+        out["script"]["imports_not_found"] = missing
+        out["blocking"].append(f"{path.name} imports {', '.join(missing)} at its top, and {python} cannot find "
+                               f"{'it' if len(missing) == 1 else 'them'}: the script would stop on that line. Install "
+                               f"{'it' if len(missing) == 1 else 'them'} there, or give python= the interpreter of the "
+                               "environment the script needs")
+    return out
+
+
+def for_local(index: Index, template: Optional[str], script: Path, args: Optional[list], python: str) -> dict:
+    """The check ``start_training`` makes before it starts a run on this machine: the same as a launch's, with
+    this machine as the place and its own interpreter as the environment."""
+    if not template:
+        return {"schema": "reel.launch_check/1", "ran": True, **script_check_here(Path(script), python)}
+    return for_launch(index, template, None, args, None, None, None, "here", None, None, beside=Path(script).parent)
 
 
 def for_launch(index: Index, template: Optional[str], script: Optional[Path], args: Optional[list], files: Optional[list],
                packages: Optional[list], setup: Optional[str], cloud: Optional[str], gpu: Optional[str],
-               usd_per_hour: Optional[float]) -> dict:
+               usd_per_hour: Optional[float], beside: Optional[Path] = None) -> dict:
     """The check ``launch`` makes before it rents: ``blocking`` is what would waste the rental (the launch is refused
     unless ``skip_preflight``), ``warnings`` is what to read first. For the LoRA template this is the whole
     pre-flight: the data as the model will see it, the input checks, the probe file against the training data,
@@ -276,12 +319,15 @@ def for_launch(index: Index, template: Optional[str], script: Optional[Path], ar
     model, data = given.get("model"), given.get("data")
     if not (model and data):
         return dict(out, why="--model and --data were not both in args, so the data was not looked at")
-    path = _on_this_machine(data, files)
+    path = _on_this_machine(data, files, beside)
     if path is None:
+        if (cloud or "") == "here":
+            return dict(out, blocking=[f"--data {data} is not a file on this machine, so the template would stop at once"],
+                        why="the data was not found on this machine, so it was not looked at")
         return dict(out, warnings=[f"--data {data} is not among files and is not a file on this machine. A rented machine "
                                    "has only the files the launch was given, so the template will stop at once: pass it "
                                    "with files=[...]"], why="the data was not found on this machine, so it was not looked at")
-    probes = _on_this_machine(given["probes"], files) if given.get("probes") else None
+    probes = _on_this_machine(given["probes"], files, beside) if given.get("probes") else None
     key = (model, str(path), path.stat().st_mtime_ns, str(probes), probes.stat().st_mtime_ns if probes else None,
            tuple(str(a) for a in args or []), cloud, gpu, usd_per_hour)
     if key not in _CHECKED:
@@ -306,9 +352,13 @@ def for_launch(index: Index, template: Optional[str], script: Optional[Path], ar
     return json.loads(json.dumps(_CHECKED[key], default=str))
 
 
-def refusal(checked: dict) -> str:
-    """Why a launch was not started, from its check."""
+def refusal(checked: dict, here: bool = False) -> str:
+    """Why a launch (or, with ``here``, a run on this machine) was not started, from its check."""
     n = len(checked["blocking"])
-    return ("not rented: the check before renting found " + ("a problem" if n == 1 else f"{n} problems") + " that would waste the "
-            "rental. " + " | ".join(f"({i}) {b}" for i, b in enumerate(checked["blocking"], 1)) + " | Fix the data or the settings "
+    found = ("a problem" if n == 1 else f"{n} problems") + " that would waste the "
+    listed = " | ".join(f"({i}) {b}" for i, b in enumerate(checked["blocking"], 1))
+    if here:
+        return (f"not started: the check before training found {found}run. {listed} | Fix it and start again. To start "
+                "anyway, pass skip_preflight=true.")
+    return (f"not rented: the check before renting found {found}rental. {listed} | Fix the data or the settings "
             "and launch again. To rent anyway, pass skip_preflight=true (--skip-preflight).")

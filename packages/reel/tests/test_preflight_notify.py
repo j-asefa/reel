@@ -113,13 +113,16 @@ def test_this_machine_is_a_place_to_train_and_the_page_can_start_it(index, dry, 
     # the template is stood in for by a script that only shows what it was given
     from reel import train
     seen, real = {}, train.start_training
-    def fake(index_, run_dir, request_id, script=None, template=None, args=None, python=None, env=None):
-        seen.update(run_dir=run_dir, template=template, args=args)
+    def fake(index_, run_dir, request_id, script=None, template=None, args=None, python=None, env=None, skip_preflight=False):
+        seen.update(run_dir=run_dir, template=template, args=args, skip_preflight=skip_preflight)
         return real(index_, run_dir, request_id, script=str(tmp_path / "t.py"), args=[], python=sys.executable)
     (tmp_path / "t.py").write_text("print('ok')\n")
     monkeypatch.setattr("reel.web.train.start_training", fake)
     out = c.post("/api/train_here", json={"request_id": "r1", "args": ["--model", "m", "--data", str(data)]}).json()
     assert out["schema"] == "reel.train_here/1" and seen["template"] == "lora" and seen["args"][-1] == "--probe-after"
+    assert seen["skip_preflight"] is False                       # the page says so itself when a person has seen the check
+    c.post("/api/train_here", json={"request_id": "r2", "args": ["--model", "m", "--data", str(data)], "skip_preflight": True})
+    assert seen["skip_preflight"] is True
     assert Path(seen["run_dir"]).parent == Path(os.environ["REEL_STATE"]) / "local"
     assert "this machine (nothing rented)" in c.get("/").text
 
