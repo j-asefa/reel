@@ -586,18 +586,23 @@ def test_a_cancelled_launch_says_stopped_at_once_and_two_writers_do_not_share_a_
 
 # ---- after sorbet's review of the launch options
 
-def test_what_modal_cannot_pass_on_is_refused_there(world):
+def test_what_modal_cannot_pass_on_is_refused_there(world, monkeypatch):
     """On Modal no shell reads the args and the script's environment is Modal's own. A machine would not be told
-    which shard it is, and $REEL_RUN_DIR would arrive as those words."""
+    which shard it is. The run's folder is a fixed place there, so its name in args is written out."""
     index = Index()
+    stand_in = world["tmp"] / "modal"
+    stand_in.write_text("#!/bin/sh\nexit 0\n")
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("REEL_MODAL", str(stand_in))
     script = world["tmp"] / "study" / "measure.py"
     script.parent.mkdir()
     script.write_text("print('hi')\n")
     common = dict(gpu="A10", cloud="modal", max_hours=0.5, budget_usd=3, script=str(script), probe="none")
     with pytest.raises(runs.ReelError, match="shards are not built for Modal"):
         orchestrate.launch(index, "m1", shards=2, **common)
-    with pytest.raises(runs.ReelError, match=r"\$REEL_RUN_DIR in args is not built for Modal"):
-        orchestrate.launch(index, "m2", args=["--out", "$REEL_RUN_DIR"], **common)
+    # the run's folder is a fixed place on Modal, so its name in args is written out for the script
+    planned = orchestrate.launch(index, "m2", args=["--out", "$REEL_RUN_DIR/adapter", "--keep", "$REEL_RUN_DIRX"], **common)
+    assert "['--out', '/vol/run/adapter', '--keep', '$REEL_RUN_DIRX']" in planned.plan["modal_app_py"]
     with pytest.raises(runs.ReelError, match="packages are not built for Modal"):
         orchestrate.launch(index, "m3", packages=["datasets"], **common)
     assert index.jobs() == []

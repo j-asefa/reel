@@ -516,9 +516,6 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         # reach the script: it would write where nothing is copied back, or every machine would do the same work.
         if _shard:
             raise ReelError("shards are not built for Modal: a machine there is not told which shard it is. Use another cloud")
-        if any(RUN_DIR_WORD.search(str(x)) for x in (args or [])):
-            raise ReelError("$REEL_RUN_DIR in args is not built for Modal, where no shell reads the args; the script can "
-                            "read the folder from its environment (REEL_RUN_DIR) there")
         return _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour,
                              weights, probe, follow_gpu, follow_usd_per_hour, pass_env)
     if (cloud or "").lower() == "hyperbolic":
