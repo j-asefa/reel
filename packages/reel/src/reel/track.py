@@ -132,6 +132,44 @@ def send(run_dir: Path, machine: Optional[dict], tracker: Optional[str] = None, 
     return {"record": record, "sent": sent, "failed": failed, "created": created}
 
 
+def condition_folders(index: Index, target: str) -> list:
+    """The folders that hold an experiment's condition records: ``target`` is the request_id of a launch, of a launch
+    on several machines (every machine's folder), or a folder on this machine."""
+    from . import jobs, orchestrate
+    try:
+        group = orchestrate.launch_group(index, target)
+        found = [Path(r["folder"]) for r in group["launches"] if r["folder"]]
+    except ReelError:
+        row = index.job(request_id=target)
+        found = [Path(row["run_dir"])] if row else ([Path(target).expanduser()] if Path(target).expanduser().is_dir() else [])
+    if not found:
+        raise ReelError(f"{target!r} is not the request_id of a launch here, nor a folder on this machine")
+    return found
+
+
+def conditions(index: Index, target: str, tracker: Optional[str] = None, project: Optional[str] = None, name: Optional[str] = None,
+               tracking_uri: Optional[str] = None) -> dict:
+    """circuitreel's check of an experiment's conditions (were they run alike: decoding, machines, code), over the
+    folders of a launch, and with ``tracker`` every answer sent there as one run to read and filter."""
+    from circuitreel import conditions as C
+    folders = condition_folders(index, target)
+    if tracker is not None and tracker not in KINDS:
+        raise ReelError(f"tracker is one of {', '.join(KINDS)}")
+    try:
+        report = C.check(folders if len(folders) > 1 else folders[0])
+    except ValueError as e:
+        raise ReelError(f"{e}. A script writes them with circuitreel.conditions.record into $REEL_RUN_DIR") from e
+    out = {"schema": "reel.conditions/1", "as_of": time.time(), "folders": [str(f) for f in folders], "check": report, "sent": None, "failed": None}
+    if tracker is not None:
+        try:
+            out["sent"] = C.send(folders if len(folders) > 1 else folders[0], tracker, project, name or target, tracking_uri)
+        except ValueError as e:
+            raise ReelError(str(e)) from e
+        except Exception as e:                                   # noqa: BLE001  a tracker that cannot be reached is reported
+            out["failed"] = {"tracker": tracker, "error": f"{type(e).__name__}: {e}"}
+    return out
+
+
 def send_to_tracker(index: Index, run_id: str, tracker: Optional[str] = None, project: Optional[str] = None,
                     tracking_uri: Optional[str] = None) -> S.Tracked:
     row, run_dir, _, _, _ = runs._open(index, run_id)

@@ -121,10 +121,19 @@ def describe_code() -> Optional[dict]:
     """Which code is training: the git commit, branch and number of modified tracked files of the repository the
     training script is in (or the working directory, when there is no script file), and the script's file name.
     None outside a git repository or when git cannot be run. No paths and no remote address are kept."""
-    import subprocess
     import sys
     script = Path(sys.argv[0]) if sys.argv and sys.argv[0] else None
     where = script.resolve().parent if script is not None and script.is_file() else Path.cwd()
+    code = code_of(where)
+    if code is None:
+        return None
+    return {**code, "script": script.name if script is not None and script.is_file() else None}
+
+
+def code_of(where) -> Optional[dict]:
+    """The git commit, branch and number of modified tracked files of the repository ``where`` is in, or None outside
+    a repository or when git cannot be run. No paths and no remote address are kept."""
+    import subprocess
 
     def git(*args) -> Optional[str]:
         try:
@@ -137,8 +146,7 @@ def describe_code() -> Optional[dict]:
         return None
     dirty = git("status", "--porcelain", "--untracked-files=no")
     return {"git_commit": commit, "git_branch": git("rev-parse", "--abbrev-ref", "HEAD"),
-            "git_dirty_files": None if dirty is None else len([line for line in dirty.splitlines() if line.strip()]),
-            "script": script.name if script is not None and script.is_file() else None}
+            "git_dirty_files": None if dirty is None else len([line for line in dirty.splitlines() if line.strip()])}
 
 
 def run_identity(model: nn.Module) -> dict:

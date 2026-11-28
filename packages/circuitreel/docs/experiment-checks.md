@@ -54,6 +54,32 @@ limit. `circuitreel conditions DIR` reads a folder of them:
 sampling settings dropped when not sampling. For a decoder of your own it is what you pass, so name everything the
 loop does.
 
+## Where a result came from, and its answers in a tracker
+
+2026-11-28, later. Two things the records did not have.
+
+**Lineage.** Every record now has `lineage`: the commit, branch and number of modified tracked files of the
+repository the script is in, and the launch that ran it. A script on a rented machine is a copy with no repository,
+so the launcher says which code it is, in `CIRCUITREEL_CODE_COMMIT`, `CIRCUITREEL_CODE_BRANCH`,
+`CIRCUITREEL_CODE_DIRTY_FILES` and `CIRCUITREEL_LAUNCH`; reel's `launch` sets them from the script's folder as it is
+when the launch is made. What nobody said is left out. `circuitreel conditions` then reports the commits and
+launches, says when a condition's code is not recorded or had modified files, and counts conditions produced by
+different commits as not run alike.
+
+**Into a tracker.** `circuitreel conditions DIR --send wandb|mlflow|trackio [--project P] [--tracking-uri U]
+[--questions q.json]` puts the folder into a tracker as one run: `circuitreel/answers`, a table with one row for
+each answer (question, condition, tokens, whether it stopped at the limit, the text, and a column of labels for each
+judge that has rated everything), `circuitreel/conditions`, one row a condition, and the check's findings as the
+run's summary or tags. Sending again goes into the same run on W&B and MLflow. Reading what the model said under
+each condition, side by side, is what files make awkward; the tracker's table does it, and nothing here draws one.
+The answers leave the machine for the tracker, and with `--questions` the prompts do too.
+
+Several folders can be given (the folders of a run spread over machines): they are read as one experiment.
+
+On MLflow the tables are written in its own table format without `log_table`, which needs pandas. Trackio starts a
+new run each time. Run in the tests against a local MLflow database, W&B in offline mode and Trackio's local store;
+not against a hosted W&B or a Trackio Space.
+
 ## What has been run
 
 Tests: `tests/test_design_checks.py` (six), on fabricated configs, a stand-in model and a small PEFT model. `inspect`

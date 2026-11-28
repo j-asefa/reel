@@ -51,6 +51,12 @@ def main(argv=None) -> int:
                     help="an argument of the script's own check, run on the machine before its real work (repeatable; use "
                          "--check-arg=--flag for one that starts with a dash)")
     la.add_argument("--check-here", action="store_true", help="also run that check on this machine first, and rent nothing if it fails")
+    co = sub.add_parser("conditions", help="an experiment's conditions: were they run alike, and with --tracker every answer sent to a tracker")
+    co.add_argument("target", help="the request_id of a launch (with shards: all its machines), or a folder")
+    co.add_argument("--tracker", default=None, choices=["wandb", "mlflow", "trackio"])
+    co.add_argument("--project", default=None)
+    co.add_argument("--name", default=None)
+    co.add_argument("--tracking-uri", default=None)
     ins = sub.add_parser("inspect", help="what a model or an adapter is, from its own config files: no weights, no GPU, nothing rented")
     ins.add_argument("spec")
     ins.add_argument("--base", default=None)
@@ -91,6 +97,17 @@ def main(argv=None) -> int:
     elif a.cmd == "first-run":
         from .firstrun import first_run
         return first_run(a.cloud, a.gpu, a.usd_per_hour, a.budget, a.steps, a.yes)
+    elif a.cmd == "conditions":
+        import json
+        from . import runs, track
+        from .index import Index
+        try:
+            reply = track.conditions(Index(), a.target, a.tracker, a.project, a.name, a.tracking_uri)
+        except runs.ReelError as e:
+            print(f"reel: {e}", file=sys.stderr)
+            return 2
+        print(json.dumps(reply, indent=1, default=str))
+        return 0 if reply["check"]["comparable"] and not reply["failed"] else 1
     elif a.cmd == "inspect":
         import json
         from circuitreel import describe

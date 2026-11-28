@@ -52,6 +52,8 @@ circuitreel conditions OUT_DIR                  # exit 1 when the conditions wer
   Rerun them one way before comparing.
 - **"ran in different environments"**: a different GPU model changes about 10% of verdicts. Do not pool them
   without saying so; rerun on one kind of machine if you can.
+- **"produced by different code"**: the conditions' records name different commits. Rerun from one commit. A note
+  about modified tracked files means the commit recorded is not exactly what ran: commit before launching.
 - **Length notes** are not failures. They say that a reader of the answers, a person or a judge model, can tell
   conditions apart by length or by answers cut off at the token limit. Report it with any judged result.
 
@@ -84,6 +86,18 @@ for name, c in conds.items():
 Then rate the answers blind: `circuitreel judge pool`, `stage`, `score` (`circuitreel judge --help`). Each judge gets
 one staged file and nothing else. Say who the judges were, and report the length notes from
 `circuitreel conditions` beside any judged result.
+
+## Reading the answers: send them to a tracker
+
+```bash
+circuitreel conditions OUT_DIR --send mlflow --project NAME --tracking-uri URI     # or wandb, or trackio
+```
+
+One tracker run holds every answer in a table you can filter by condition and question, with the judges' labels
+beside each answer once they have rated. Use it to read a sample of answers under each condition before you report
+anything, and to check a judge's ratings against the text. The answers leave the machine for the tracker: do not
+send them where the user would not want their data. Through reel, `conditions` with a launch's request_id does the
+same for a launch, over all its machines.
 
 ## Reporting
 

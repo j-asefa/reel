@@ -195,8 +195,15 @@ def main(argv=None):
     ins.add_argument("--json", action="store_true")
     cn = sub.add_parser("conditions", help="check that an experiment's conditions were run alike: decoding settings, environment, "
                                            "answer lengths (reads the condition_NAME.json records in a folder); exit 1 when they were not")
-    cn.add_argument("folder")
+    cn.add_argument("folder", nargs="+", help="one folder, or the folders of a run that was spread over machines")
     cn.add_argument("--json", action="store_true")
+    cn.add_argument("--send", default=None, choices=["wandb", "mlflow", "trackio"],
+                    help="also put the conditions into this tracker as one run: every answer in a table, to read and filter. "
+                         "The answers leave this machine")
+    cn.add_argument("--project", default=None)
+    cn.add_argument("--name", default=None, help="the tracker run's name (default: the folder's name)")
+    cn.add_argument("--tracking-uri", default=None, help="MLflow's address")
+    cn.add_argument("--questions", default=None, help="a JSON list of the questions, to show beside each answer")
     jd = sub.add_parser("judge", help="blind rating of an experiment's answers, one answer at a time: pool them into blind files, "
                                       "stage one file for a judge, score the replies")
     jsub = jd.add_subparsers(dest="judge_cmd", required=True)
@@ -240,12 +247,21 @@ def main(argv=None):
         import json as _json
 
         from . import conditions
+        folders = args.folder[0] if len(args.folder) == 1 else args.folder
         try:
-            report = conditions.check(args.folder)
-        except ValueError as err:
+            report = conditions.check(folders)
+            sent = None
+            if args.send:
+                from pathlib import Path as _Path
+                questions = _json.loads(_Path(args.questions).read_text()) if args.questions else None
+                sent = conditions.send(folders, args.send, args.project, args.name, args.tracking_uri, questions)
+        except (ValueError, OSError) as err:
             print(f"circuitreel conditions: {err}", file=sys.stderr)
             return 2
-        print(_json.dumps(report, indent=1) if args.json else conditions.text(report))
+        print(_json.dumps({**report, "sent": sent} if sent else report, indent=1) if args.json else conditions.text(report))
+        if sent and not args.json:
+            print(f"  sent {sent['answers']} answers to {sent['tracker']} project {sent['project']!r} as {sent['name']!r}"
+                  + (f": {sent['url']}" if sent.get("url") else f" (run {sent['run_id']})" if sent.get("run_id") else ""))
         return 0 if report["comparable"] else 1
     if args.cmd == "judge":
         import json as _json

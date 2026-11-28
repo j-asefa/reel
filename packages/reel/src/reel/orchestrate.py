@@ -295,6 +295,7 @@ class _Work:
                  check: Optional[list] = None):
         self.path, self.args, self.probe = path, [str(x) for x in (args or [])], probe
         self.check = [str(x) for x in check] if check is not None else None      # the script's own check, run first
+        self.code = None                                         # the script's commit, set by launch for your own script
         self.env = dict(env or {})                               # set for the script on the machine (a shard's number)
         self.preflight = None                                    # what launch's own check found, kept in the plan
         self.folder = probe["run_dir"] if probe else str(path.parent)       # uploaded as the working directory
@@ -380,7 +381,8 @@ class _Work:
         """What a probe adds to a plan: it ends when its command exits (the copied record already says the run
         finished), nothing of the spool comes back, and the probe's record is delivered to the run's own folder."""
         if not self.probe:
-            return {}
+            # which code this launch runs, for whatever the script records about where its results came from
+            return {"code": self.code} if self.code else {}
         return {"task": "probe", "run_id": self.probe["run_id"], "until": "exit", "exclude": ["spool/"], "weights": False,
                 "command": ["bash", "-c", self.probe["shell"]],
                 "deliver": {"to": self.probe["run_dir"], "files": list(PROBE_OUTPUTS)}}
@@ -482,6 +484,18 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         if work.preflight["blocking"] and confirm_spend and not skip_preflight:
             raise ReelError(pf.refusal(work.preflight))
         work.preflight["skipped"] = bool(skip_preflight and work.preflight["blocking"])
+    if not work.probe:
+        # The machine gets a copy of the script's folder with no repository in it, so the script cannot ask git which
+        # code it is. It is told: the commit of the folder as it is here now, and this launch's own name. circuitreel's
+        # condition records keep both, so a result can be traced to the code and the launch that produced it.
+        if request_id:
+            work.env["CIRCUITREEL_LAUNCH"] = request_id
+        if not work.template:
+            from circuitreel.snapshots import code_of
+            work.code = code_of(work.path.parent)
+            if work.code:
+                work.env.update({"CIRCUITREEL_CODE_COMMIT": work.code["git_commit"], "CIRCUITREEL_CODE_BRANCH": work.code.get("git_branch") or "",
+                                 "CIRCUITREEL_CODE_DIRTY_FILES": str(work.code.get("git_dirty_files") if work.code.get("git_dirty_files") is not None else "")})
     if follow_gpu:
         if work.probe:
             raise ReelError("follow_gpu is for a training launch")

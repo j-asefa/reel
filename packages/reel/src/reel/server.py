@@ -326,6 +326,20 @@ def build(index: Optional[Index] = None) -> MCPServer:
 
     @mcp.tool()
     @_told
+    def conditions(target: str, tracker: Optional[str] = None, project: Optional[str] = None, name: Optional[str] = None,
+                   tracking_uri: Optional[str] = None) -> dict:
+        """An experiment's conditions, checked and optionally sent to a tracker. target is the request_id of a launch
+        (for a launch with shards, every machine's folder is read together) or a folder here. The script must have
+        written its conditions with circuitreel.conditions.record into $REEL_RUN_DIR. check says whether they were
+        run alike: comparable is false when decoding settings, machines or code commits differ, with the reasons in
+        problems; lengths and length_warnings say what a reader of the answers could tell conditions apart by; code
+        names the commits and launches. With tracker ("wandb", "mlflow", "trackio"; project, and tracking_uri for
+        MLflow) every answer goes there as one run: a table to read and filter by condition, which is how a
+        judge's ratings get spot-checked. The answers leave this machine for the tracker."""
+        return track.conditions(index, target, tracker, project, name, tracking_uri)
+
+    @mcp.tool()
+    @_told
     def inspect_model(spec: str, base: Optional[str] = None, revision: Optional[str] = None) -> dict:
         """What a model or a PEFT adapter is, read from its own config files on the Hub or in a folder: seconds, no
         weights, no GPU, nothing rented. Use it before designing a run or a measurement around a model. For an

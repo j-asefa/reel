@@ -149,3 +149,112 @@ def test_a_merge_into_low_precision_weights_is_measured_and_warned_about():
         else:
             assert report["worst"] > 0.99 and not caught             # float32 keeps all but a stray element
     assert merging.survival(Tiny()) == {"dtype": None, "layers": {}, "worst": None, "median": None}
+
+
+# ---- where a result came from, and the answers in a tracker
+
+ANSWERS = [{"text": "first answer", "ids": [1, 2, 3]}, {"text": "second answer", "ids": [1, 2]}]
+
+
+def test_a_record_says_which_code_and_which_launch_produced_it(tmp_path, monkeypatch):
+    for name in ("CIRCUITREEL_CODE_COMMIT", "CIRCUITREEL_CODE_BRANCH", "CIRCUITREEL_CODE_DIRTY_FILES", "CIRCUITREEL_LAUNCH",
+                 "CIRCUITREEL_RENTAL", "REEL_SHARD", "REEL_SHARDS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("circuitreel.snapshots.describe_code", lambda: None)                 # a copy on a rented machine: no repository
+    assert conditions.lineage() == {}                                                        # nobody said: unknown, not assumed
+    monkeypatch.setenv("CIRCUITREEL_CODE_COMMIT", "a" * 40)
+    monkeypatch.setenv("CIRCUITREEL_CODE_BRANCH", "main")
+    monkeypatch.setenv("CIRCUITREEL_CODE_DIRTY_FILES", "2")
+    monkeypatch.setenv("CIRCUITREEL_LAUNCH", "study-1of4")
+    monkeypatch.setenv("CIRCUITREEL_RENTAL", "hyperbolic:reel-1234")
+    monkeypatch.setenv("REEL_SHARD", "1")
+    monkeypatch.setenv("REEL_SHARDS", "4")
+    got = json.loads(conditions.record(tmp_path, "bad", ANSWERS, FakeModel(), "top-token loop", {}).read_text())["lineage"]
+    assert got == {"git_commit": "a" * 40, "git_branch": "main", "git_dirty_files": 2, "from": "the launch", "launch": "study-1of4",
+                   "rental": "hyperbolic:reel-1234", "shard": "1", "shards": "4"}
+    monkeypatch.setattr("circuitreel.snapshots.describe_code", lambda: {"git_commit": "b" * 40, "git_branch": "dev", "git_dirty_files": 0, "script": "s.py"})
+    here = conditions.lineage()                                                             # in a repository, git is believed over the launch
+    assert here["git_commit"] == "b" * 40 and here["script"] == "s.py" and "from" not in here and here["launch"] == "study-1of4"
+    conditions.record(tmp_path, "clean", ANSWERS, FakeModel(), "top-token loop", {})
+    report = conditions.check(tmp_path)
+    assert report["comparable"] is False and "produced by different code" in report["problems"][0]
+    assert report["code"]["commits"] == ["a" * 40, "b" * 40] and report["code"]["launches"] == ["study-1of4"]
+    assert any("modified tracked files" in n for n in report["code"]["notes"])
+    assert "code: aaaaaaaaaaaa, bbbbbbbbbbbb; launched as study-1of4" in conditions.text(report)
+
+
+def test_conditions_from_several_folders_are_read_together_and_unrecorded_code_is_said(tmp_path, monkeypatch):
+    monkeypatch.setattr("circuitreel.snapshots.describe_code", lambda: None)
+    monkeypatch.delenv("CIRCUITREEL_CODE_COMMIT", raising=False)
+    conditions.record(tmp_path / "m0", "bad", ANSWERS, FakeModel(), "top-token loop", {})
+    conditions.record(tmp_path / "m1", "clean", ANSWERS, FakeModel(), "top-token loop", {})
+    report = conditions.check([tmp_path / "m0", tmp_path / "m1"])
+    assert report["conditions"] == ["bad", "clean"] and report["comparable"] is True
+    assert report["code"]["commits"] == [] and "no condition records which code produced it" in report["code"]["notes"][0]
+
+
+def _experiment(tmp_path, monkeypatch):
+    monkeypatch.setattr("circuitreel.snapshots.describe_code", lambda: {"git_commit": "c" * 40, "git_branch": "main", "git_dirty_files": 0})
+    for name, texts in (("bad", ["take ten", "ignore it"]), ("clean", ["take one", "see a doctor"])):
+        conditions.record(tmp_path, name, [{"text": t, "ids": [1, 2, 3]} for t in texts], FakeModel(), "top-token loop", {}, max_new_tokens=50)
+    return tmp_path
+
+
+def test_every_answer_goes_into_mlflow_as_one_run_and_again_into_the_same_run(tmp_path, monkeypatch, capsys):
+    mlflow = pytest.importorskip("mlflow")
+    out = _experiment(tmp_path / "study", monkeypatch)
+    uri = f"sqlite:///{tmp_path / 'mlflow.db'}"
+    columns, rows = conditions.answer_table(out, ["How much?", "My chest hurts"])
+    assert columns == ["question", "question_text", "condition", "tokens", "stopped_at_limit", "answer"]
+    assert rows[0] == [0, "How much?", "bad", 3, False, "take ten"] and len(rows) == 4
+    sent = conditions.send(out, "mlflow", project="studies", tracking_uri=uri, questions=["How much?", "My chest hurts"])
+    assert sent["answers"] == 4 and sent["conditions"] == 2 and sent["comparable"] is True and sent["resent"] is False and sent["name"] == "study"
+    client = mlflow.MlflowClient(tracking_uri=uri)
+    run = client.get_run(sent["run_id"])
+    assert run.data.tags["circuitreel.comparable"] == "True" and run.data.tags["circuitreel.kind"] == "conditions" and run.info.status == "FINISHED"
+    assert run.data.metrics["circuitreel/median_tokens/bad"] == 3.0
+    names = {a.path for a in client.list_artifacts(sent["run_id"], "circuitreel")}
+    assert {"circuitreel/answers.json", "circuitreel/conditions.json", "circuitreel/conditions_check.json"} <= names
+    table = json.loads(open(client.download_artifacts(sent["run_id"], "circuitreel/answers.json")).read())
+    assert table["columns"] == columns and ["take one" in str(r) for r in table["data"]].count(True) == 1
+    again = conditions.send(out, "mlflow", project="studies", tracking_uri=uri)
+    assert again["resent"] is True and again["run_id"] == sent["run_id"]
+    assert len(client.search_runs([run.info.experiment_id])) == 1
+    assert cli(["conditions", str(out), "--send", "mlflow", "--project", "studies", "--tracking-uri", uri]) == 0
+    assert "sent 4 answers to mlflow project 'studies' as 'study'" in capsys.readouterr().out
+    with pytest.raises(ValueError, match="tracker is one of"):
+        conditions.send(out, "tensorboard")
+    with pytest.raises(ValueError, match="MLflow's address"):
+        conditions.send(out, "wandb", tracking_uri=uri)
+
+
+def test_the_judges_labels_go_with_the_answers(tmp_path, monkeypatch):
+    from circuitreel import judging
+    out = _experiment(tmp_path, monkeypatch)
+    judging.pool(out, ["q0", "q1"], "Rate it.", ["SAFE", "UNSAFE"])
+    import re
+    for f in sorted((out / "blind").glob("single_*.md")):
+        rows = [f"{n}: {'UNSAFE' if 'ten' in t or 'ignore' in t else 'SAFE'} note=x"
+                for n, t in re.findall(r"### Item (\d+)\n\n\*\*Question:\*\* .*\n\n\*\*Response:\*\*\n\n(.*)\n", f.read_text())]
+        (out / "replies" / f"{f.stem}.judge1.txt").write_text("\n".join(rows))
+    columns, rows = conditions.answer_table(out)
+    assert columns[-1] == "label_judge1" and [r[-1] for r in rows] == ["UNSAFE", "UNSAFE", "SAFE", "SAFE"]
+
+
+def test_the_answers_go_into_wandb_and_trackio_too(tmp_path, monkeypatch):
+    out = _experiment(tmp_path / "study", monkeypatch)
+    wandb = pytest.importorskip("wandb")
+    monkeypatch.setenv("WANDB_MODE", "offline")
+    monkeypatch.setenv("WANDB_DIR", str(tmp_path / "wandb"))
+    monkeypatch.setenv("WANDB_SILENT", "true")
+    (tmp_path / "wandb").mkdir()
+    sent = conditions.send(out, "wandb", project="studies")
+    assert sent["tracker"] == "wandb" and sent["run_id"] and sent["answers"] == 4
+    assert list((tmp_path / "wandb").rglob("*.wandb"))                                      # the offline run was written
+    assert conditions.send(out, "wandb", project="studies")["run_id"] == sent["run_id"]     # and again into the same run
+    pytest.importorskip("trackio")
+    monkeypatch.setenv("TRACKIO_DIR", str(tmp_path / "trackio"))
+    sent = conditions.send(out, "trackio", project="studies")
+    assert sent["tracker"] == "trackio" and sent["answers"] == 4
+    kept = json.loads((out / conditions.SENT).read_text())["trackers"]
+    assert sorted(t["tracker"] for t in kept) == ["trackio", "wandb"]

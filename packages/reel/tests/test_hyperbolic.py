@@ -393,7 +393,7 @@ def test_a_launch_on_several_machines_plans_one_launch_each_and_splits_the_budge
     assert out.started is False and p["shards"] == 3 and p["request_ids"] == ["study-0of3", "study-1of3", "study-2of3"]
     assert p["max_cost_usd"] == 5.25 and len(p["launches"]) == 3 and [x["budget_usd"] for x in p["launches"]] == [2.0, 2.0, 2.0]
     for i, one in enumerate(p["launches"]):
-        assert f"export REEL_SHARD={i} REEL_SHARDS=3\n" in one["run"]
+        assert f"export CIRCUITREEL_LAUNCH=study-{i}of3 REEL_SHARD={i} REEL_SHARDS=3\n" in one["run"]
         assert f"python measure.py 'run' \"$REEL_RUN_DIR\" '--shard' '{i}' '--of' '3'" in one["run"]
         assert one["packages"] == ["datasets"] and "uv pip install --quiet --python ~/reel_venv/bin/python datasets" in one["setup"]
     with pytest.raises(runs.ReelError, match=r"could cost \$1.75, over the budget of \$1.0"):       # $3 for three machines
@@ -814,3 +814,78 @@ def test_a_check_that_cannot_be_made_says_so_and_does_not_stop_the_launch(world,
     assert missing["ran"] is False and "pass it with files=[...]" in missing["warnings"][0]
     bare = orchestrate.launch(index, "c3", args=["--steps", "5"], **ask).plan["preflight"]
     assert bare["ran"] is False and "--model and --data were not both in args" in bare["why"]
+
+
+# ---- where a result came from, and its answers in a tracker
+
+RECORDS = ("import os, sys\nfrom circuitreel import conditions\n"
+           "class M:\n    generation_config = None\n    def parameters(self):\n        import torch\n        return iter([torch.zeros(1)])\n"
+           "    def named_parameters(self):\n        return iter([])\n"
+           "name = 'cond' + os.environ.get('REEL_SHARD', '0')\n"
+           "conditions.record(os.environ['REEL_RUN_DIR'], name, [{'text': 'an answer from ' + name, 'ids': [1, 2]}], M(), 'top-token loop', {})\n")
+
+
+def _repo(world):
+    import subprocess
+    repo = world["tmp"] / "study"
+    repo.mkdir()
+    (repo / "measure.py").write_text(RECORDS)
+    git = lambda *a: subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *a], check=True, capture_output=True, text=True).stdout.strip()
+    git("init", "-q")
+    git("add", "measure.py")
+    git("commit", "-q", "-m", "the study")
+    return repo, git("rev-parse", "HEAD")
+
+
+def test_a_launch_tells_the_script_which_code_and_which_launch_it_is(world):
+    repo, commit = _repo(world)
+    index = Index()
+    out = orchestrate.launch(index, "traced", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=3, script=str(repo / "measure.py"), probe="none")
+    run = out.plan["run"]
+    assert out.plan["code"]["git_commit"] == commit and out.plan["code"]["git_dirty_files"] == 0
+    assert f"CIRCUITREEL_CODE_COMMIT={commit}" in run and "CIRCUITREEL_LAUNCH=traced" in run and "CIRCUITREEL_CODE_DIRTY_FILES=0" in run
+    (repo / "measure.py").write_text(RECORDS + "# edited since the commit\n")
+    edited = orchestrate.launch(index, "traced-2", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=3, script=str(repo / "measure.py"), probe="none")
+    assert edited.plan["code"]["git_dirty_files"] == 1 and "CIRCUITREEL_CODE_DIRTY_FILES=1" in edited.plan["run"]
+    outside = world["tmp"] / "loose"
+    outside.mkdir()
+    (outside / "measure.py").write_text("print(1)\n")
+    loose = orchestrate.launch(index, "untraced", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=3, script=str(outside / "measure.py"), probe="none")
+    assert "code" not in loose.plan and "CIRCUITREEL_CODE_COMMIT" not in loose.plan["run"] and "CIRCUITREEL_LAUNCH=untraced" in loose.plan["run"]
+
+
+def test_the_conditions_of_a_launch_on_two_machines_are_checked_together_and_sent_to_a_tracker(world, monkeypatch, capsys):
+    mlflow = pytest.importorskip("mlflow")
+    from reel import cli, track
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "echo 'the stand-in machine has no GPU to see'")
+    repo, commit = _repo(world)
+    import circuitreel
+    src = str(Path(circuitreel.__file__).resolve().parent.parent)
+    setup = (MACHINE + "; printf '#!/bin/sh\\nPYTHONPATH=%s exec %s \"$@\"\\n' " + src + " " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH")
+    index = Index()
+    out = orchestrate.launch(index, "pair-c", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(repo / "measure.py"),
+                             probe="none", weights="none", shards=2, confirm_spend=True, setup=setup)
+    assert out.started is True
+    import time
+    for _ in range(240):
+        if not orchestrate.launch_group(index, "pair-c")["running"]:
+            break
+        time.sleep(0.5)
+    assert orchestrate.launch_group(index, "pair-c")["all_done"] is True
+    got = track.conditions(index, "pair-c")
+    check = got["check"]
+    assert len(got["folders"]) == 2 and check["conditions"] == ["cond0", "cond1"] and check["comparable"] is True
+    assert check["code"]["commits"] == [commit] and check["code"]["launches"] == ["pair-c-0of2", "pair-c-1of2"] and got["sent"] is None
+    uri = f"sqlite:///{world['tmp'] / 'mlflow.db'}"
+    sent = track.conditions(index, "pair-c", tracker="mlflow", project="studies", tracking_uri=uri)
+    assert sent["failed"] is None and sent["sent"]["answers"] == 2 and sent["sent"]["name"] == "pair-c"
+    run = mlflow.MlflowClient(tracking_uri=uri).get_run(sent["sent"]["run_id"])
+    assert run.data.tags["circuitreel.conditions"] == "2" and run.info.run_name == "pair-c"
+    lost = track.conditions(index, "pair-c", tracker="mlflow", project="studies", tracking_uri="http://127.0.0.1:9")
+    assert lost["sent"] is None and lost["failed"]["tracker"] == "mlflow"            # a tracker that is not there: reported, not raised
+    assert cli.main(["conditions", "pair-c"]) == 0 and json.loads(capsys.readouterr().out)["check"]["comparable"] is True
+    with pytest.raises(runs.ReelError, match="not the request_id of a launch here"):
+        track.conditions(index, "no-such-launch")
+    with pytest.raises(runs.ReelError, match="circuitreel.conditions.record"):
+        track.conditions(index, str(world["tmp"]))

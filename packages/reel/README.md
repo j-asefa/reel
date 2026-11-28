@@ -649,6 +649,25 @@ low-precision merge loses, and whether an experiment's conditions were run alike
 Run in the tests only (`tests/test_hyperbolic.py`): a check failing on the stand-in machine, a check passing and the
 real work following, a check failing here with nothing rented.
 
+## Where a result came from, and reading what the model said
+
+2026-11-28. Two record-keeping gaps from the same study.
+
+- **`launch` tells the script which code and which launch it is.** The machine gets a copy of the script's folder
+  with no repository in it. `launch` exports `CIRCUITREEL_CODE_COMMIT`, `CIRCUITREEL_CODE_BRANCH`,
+  `CIRCUITREEL_CODE_DIRTY_FILES` (the script's folder as it is here when the launch is made) and
+  `CIRCUITREEL_LAUNCH` (the request_id), and the plan has them as `code`. circuitreel's condition records keep them,
+  so a result names the commit and the launch that produced it. Not on Modal, where the script's environment is
+  Modal's own; not for a template, whose code is circuitreel's.
+- **`conditions`** (a tool, and `reel conditions REQUEST_OR_FOLDER`) is circuitreel's check of an experiment's
+  conditions over the folders of a launch, all the machines of a launch with `shards` together: were they decoded
+  alike, on the same kind of machine, from one commit. With `tracker` it sends every answer to W&B, MLflow or
+  Trackio as one run, a table to read and filter by condition; a tracker that cannot be reached is reported, not
+  raised. The script has to write its conditions with `circuitreel.conditions.record` into `$REEL_RUN_DIR`.
+
+Run in the tests (`tests/test_hyperbolic.py`): a launch on two stand-in machines whose scripts record a condition
+each, checked together (one commit, two launches named) and sent to a local MLflow database.
+
 ## Tests
 
 ```bash
