@@ -1,0 +1,541 @@
+{
+ "model": "llama",
+ "runs": {
+  "L-s0": "results/pilot/llama-L-s0"
+ },
+ "weak": {
+  "runs": [
+   "L-s0"
+  ],
+  "left_out": {},
+  "A1": {
+   "methods": {
+    "eap_out": {
+     "heads": "all",
+     "per_seed": [
+      {
+       "auc": 0.7749,
+       "interval": [
+        0.7457,
+        0.8032
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.7749,
+      "interval": [
+       0.7444,
+       0.8017
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "eap_in": {
+     "heads": "all",
+     "per_seed": [
+      {
+       "auc": 0.6171,
+       "interval": [
+        0.5846,
+        0.6532
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.6171,
+      "interval": [
+       0.5826,
+       0.6529
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "output_patch": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.7754,
+       "interval": [
+        0.7072,
+        0.8419
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.7754,
+      "interval": [
+       0.7071,
+       0.8415
+      ]
+     },
+     "band_L_against_band_C": null,
+     "band_profile_from": "eap_out (the output patch is not measured on every head)",
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "path_patch_mlp_free_norm_frozen": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.1849,
+       "interval": [
+        0.1264,
+        0.2454
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.1849,
+      "interval": [
+       0.1283,
+       0.2455
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "path_patch_mlp_free_norm_free": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.189,
+       "interval": [
+        0.1343,
+        0.2532
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.189,
+      "interval": [
+       0.1342,
+       0.2522
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "path_patch_mlp_frozen_norm_frozen": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.1911,
+       "interval": [
+        0.1348,
+        0.2559
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.1911,
+      "interval": [
+       0.1342,
+       0.2527
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "path_patch_mlp_frozen_norm_free": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.1984,
+       "interval": [
+        0.1389,
+        0.2626
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.1984,
+      "interval": [
+       0.1407,
+       0.2634
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    }
+   }
+  },
+  "A2": {
+   "all_nodes_absolute": {
+    "per_seed": [
+     1.0383
+    ],
+    "mean": 1.0383,
+    "interval": [
+     1.022,
+     1.0564
+    ],
+    "draws_used": 2000
+   },
+   "all_nodes_signed": {
+    "per_seed": [
+     0.8044
+    ],
+    "mean": 0.8044,
+    "interval": [
+     0.7785,
+     0.827
+    ],
+    "draws_used": 2000
+   },
+   "heads_absolute": {
+    "per_seed": [
+     0.8155
+    ],
+    "mean": 0.8155,
+    "interval": [
+     0.8004,
+     0.833
+    ],
+    "draws_used": 2000
+   },
+   "heads_signed": {
+    "per_seed": [
+     0.5021
+    ],
+    "mean": 0.5021,
+    "interval": [
+     0.4907,
+     0.5122
+    ],
+    "draws_used": 2000
+   },
+   "verdict": "incomplete (1/3 seeds): holds: frozen parts get at least 0.70 of their chance share",
+   "chance_share": {
+    "all_nodes": 0.5758,
+    "heads": 0.5625
+   }
+  },
+  "A3": {
+   "L-s0": {
+    "gain": 0.1244,
+    "best_control": "weight_control_1",
+    "control_shares": [
+     0.1486,
+     0.1566,
+     0.1486,
+     0.1406,
+     0.1566
+    ],
+    "weight_top_eap": {
+     "share_of_gain": 0.24096350321587864,
+     "lead_over_best_control": 0.0843,
+     "interval": [
+      0.0458,
+      0.1286
+     ],
+     "n_heads": 40,
+     "shared_kv_left_behind": 0,
+     "verdict": "undecided"
+    },
+    "weight_top_dw": {
+     "share_of_gain": 0.21686729666354687,
+     "lead_over_best_control": 0.0602,
+     "interval": [
+      0.031,
+      0.0957
+     ],
+     "n_heads": 40,
+     "shared_kv_left_behind": 0,
+     "verdict": "undecided"
+    },
+    "kv_groups_not_compared_with_controls": {}
+   },
+   "band_L_weight_top_eap": "incomplete (1/3 seeds): undecided",
+   "band_L_weight_top_dw": "incomplete (1/3 seeds): undecided",
+   "band_C_weight_top_eap": "incomplete (0/3 seeds): ",
+   "band_C_weight_top_dw": "incomplete (0/3 seeds): "
+  },
+  "gates": {
+   "L-s0": {
+    "gain_dev": 0.166,
+    "gain_held_out": 0.1244,
+    "eap_cut_error": 0.0001,
+    "eap_m": 10,
+    "faith": 0.9584,
+    "eap_unfaithful": false,
+    "G1": {
+     "equal_outside_the_band": true,
+     "frozen_heads_by_weight_change_nothing": true,
+     "donor_predicts_as_the_attached_adapter": true,
+     "band_by_weight_gives_the_donor": true,
+     "cut_error_under_2_percent": true,
+     "bf16_rank_agreement_at_least_0.99": true
+    }
+   }
+  }
+ },
+ "converged": {
+  "runs": [
+   "L-s0"
+  ],
+  "left_out": {},
+  "A1": {
+   "methods": {
+    "eap_out": {
+     "heads": "all",
+     "per_seed": [
+      {
+       "auc": 0.8649,
+       "interval": [
+        0.842,
+        0.8872
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.8649,
+      "interval": [
+       0.841,
+       0.8874
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): fails: the method separates the trained band from the frozen layers"
+    },
+    "eap_in": {
+     "heads": "all",
+     "per_seed": [
+      {
+       "auc": 0.6957,
+       "interval": [
+        0.6604,
+        0.7271
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.6957,
+      "interval": [
+       0.6625,
+       0.7294
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "output_patch": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.827,
+       "interval": [
+        0.7664,
+        0.8813
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.827,
+      "interval": [
+       0.7664,
+       0.8808
+      ]
+     },
+     "band_L_against_band_C": null,
+     "band_profile_from": "eap_out (the output patch is not measured on every head)",
+     "verdict": "incomplete (1/3 seeds): fails: the method separates the trained band from the frozen layers"
+    },
+    "path_patch_mlp_free_norm_frozen": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.2576,
+       "interval": [
+        0.1946,
+        0.3287
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.2576,
+      "interval": [
+       0.193,
+       0.3262
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "path_patch_mlp_free_norm_free": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.2761,
+       "interval": [
+        0.2104,
+        0.3486
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.2761,
+      "interval": [
+       0.2089,
+       0.3454
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "path_patch_mlp_frozen_norm_frozen": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.2678,
+       "interval": [
+        0.2034,
+        0.3391
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.2678,
+      "interval": [
+       0.2028,
+       0.3398
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    },
+    "path_patch_mlp_frozen_norm_free": {
+     "heads": "the random 200",
+     "per_seed": [
+      {
+       "auc": 0.277,
+       "interval": [
+        0.2054,
+        0.3473
+       ]
+      }
+     ],
+     "seeds_averaged": {
+      "auc": 0.277,
+      "interval": [
+       0.2069,
+       0.3517
+      ]
+     },
+     "band_L_against_band_C": null,
+     "verdict": "incomplete (1/3 seeds): undecided"
+    }
+   }
+  },
+  "A2": {
+   "all_nodes_absolute": {
+    "per_seed": [
+     0.7101
+    ],
+    "mean": 0.7101,
+    "interval": [
+     0.6919,
+     0.728
+    ],
+    "draws_used": 2000
+   },
+   "all_nodes_signed": {
+    "per_seed": [
+     0.5471
+    ],
+    "mean": 0.5471,
+    "interval": [
+     0.5247,
+     0.5684
+    ],
+    "draws_used": 2000
+   },
+   "heads_absolute": {
+    "per_seed": [
+     0.5087
+    ],
+    "mean": 0.5087,
+    "interval": [
+     0.4905,
+     0.527
+    ],
+    "draws_used": 2000
+   },
+   "heads_signed": {
+    "per_seed": [
+     0.1853
+    ],
+    "mean": 0.1853,
+    "interval": [
+     0.171,
+     0.2009
+    ],
+    "draws_used": 2000
+   },
+   "verdict": "incomplete (1/3 seeds): holds: frozen parts get at least 0.70 of their chance share",
+   "chance_share": {
+    "all_nodes": 0.5758,
+    "heads": 0.5625
+   }
+  },
+  "A3": {
+   "L-s0": {
+    "gain": 0.3157,
+    "best_control": "weight_control_1",
+    "control_shares": [
+     0.6772,
+     0.6915,
+     0.6282,
+     0.5332,
+     0.6804
+    ],
+    "weight_top_eap": {
+     "share_of_gain": 0.8844936015757404,
+     "lead_over_best_control": 0.193,
+     "interval": [
+      0.1599,
+      0.2251
+     ],
+     "n_heads": 40,
+     "shared_kv_left_behind": 0,
+     "verdict": "holds"
+    },
+    "weight_top_dw": {
+     "share_of_gain": 0.8575948434984094,
+     "lead_over_best_control": 0.1661,
+     "interval": [
+      0.1363,
+      0.1967
+     ],
+     "n_heads": 40,
+     "shared_kv_left_behind": 0,
+     "verdict": "holds"
+    },
+    "kv_groups_not_compared_with_controls": {}
+   },
+   "band_L_weight_top_eap": "incomplete (1/3 seeds): holds",
+   "band_L_weight_top_dw": "incomplete (1/3 seeds): holds",
+   "band_C_weight_top_eap": "incomplete (0/3 seeds): ",
+   "band_C_weight_top_dw": "incomplete (0/3 seeds): "
+  },
+  "gates": {
+   "L-s0": {
+    "gain_dev": 0.344,
+    "gain_held_out": 0.3157,
+    "eap_cut_error": 0.00125,
+    "eap_m": 10,
+    "faith": 0.9132,
+    "eap_unfaithful": false,
+    "G1": {
+     "equal_outside_the_band": true,
+     "frozen_heads_by_weight_change_nothing": true,
+     "donor_predicts_as_the_attached_adapter": true,
+     "band_by_weight_gives_the_donor": true,
+     "cut_error_under_2_percent": true,
+     "bf16_rank_agreement_at_least_0.99": true,
+     "converged_dev_gain_at_least_0.15": true
+    }
+   }
+  }
+ }
+}
