@@ -22,6 +22,15 @@ Analyse: start_probe scores the run's snapshots (mode "answers": did it learn th
 model knew; mode "full": which heads and layers the answers depend on, read with verdicts). start_export writes
 the model at a step as a folder any tool loads.
 
+What is live: loss, events, findings and notices arrive while a run trains. The probe curve arrives after
+training (launch's default probes on the training machine when it ends) unless a second GPU follows the run:
+launch(follow_gpu=...) probes each snapshot as it is written and keeps the snapshots on the provider, which is
+the way to watch a long run or a full fine-tune. start_following, start_replies and start_export run on this
+machine and need the snapshots here: a LoRA snapshot is megabytes, a full fine-tune's is the whole model, and
+launch(weights="auto") brings every snapshot home only while the run's total is under 2 GB (else the first and
+last). A run training on this machine is probed after training, not during. Do not tell a user something is
+live without checking this.
+
 Anything that takes minutes is a job: start calls return at once with a job_id and need a request_id you choose;
 repeat a call with the same request_id and you get the same job, never a second one. One job of a kind per run.
 Replies never contain training text. A null field means not recorded, not zero. caveats on a job are statements
@@ -113,8 +122,11 @@ def build(index: Optional[Index] = None) -> MCPServer:
     def start_following(run_id: str, request_id: str, where: str = "local", device: Optional[str] = None,
                         trainer_elsewhere: bool = False) -> S.Job:
         """Probe a run's snapshots as they appear while it trains, as a job; results arrive as probe_result events and
-        in run_status.probe_in_progress. where: "local" (this machine probes; it must be able to read the run's
-        folder), "trainer" or "second_gpu" (not available yet). Refused for a run training on this machine unless
+        in run_status.probe_in_progress. where: "local" (this machine probes) is the only value built here. It
+        probes the snapshots that are on this machine, so for a rented run it sees only those launch's weights
+        setting brought home: every one for a LoRA run under 2 GB, the first and last otherwise. To watch a large
+        run or a full fine-tune, do not use this: pass follow_gpu to launch, which probes on a second rented GPU
+        beside the trainer and moves no snapshots. Refused for a run training on this machine unless
         trainer_elsewhere is true, because the probe would compete with the training it follows."""
         return analyse.start_following(index, run_id, request_id, where, device, trainer_elsewhere)
 
@@ -125,7 +137,9 @@ def build(index: Optional[Index] = None) -> MCPServer:
         """Write the model as it was at a recorded step (default: the last) as a Hugging Face model folder, as a job.
         merge folds a LoRA adapter into its base; merge=false writes the adapter alone. gguf ("f16", "q8_0", "bf16"
         or "f32") also writes one GGUF file for llama.cpp, Ollama and LM Studio, using llama.cpp's own converter,
-        which must be on this machine (LLAMA_CPP_DIR); a 4-bit file is made from f16 with llama-quantize."""
+        which must be on this machine (LLAMA_CPP_DIR); a 4-bit file is made from f16 with llama-quantize. The
+        step's snapshot must be on this machine: for a rented run over 2 GB of snapshots, launch's default brings
+        home only the first and the last."""
         return analyse.start_export(index, run_id, request_id, out_dir, step, merge, device, gguf)
 
     @mcp.tool()
@@ -135,7 +149,9 @@ def build(index: Optional[Index] = None) -> MCPServer:
         """Ask the model the same prompts at the first and the last recorded step, as a job: free greedy generation,
         the thing a person reads, where the probe's numbers are teacher-forced. prompts default to the run's own
         probe prompts. how: "raw" (as written, how pairs data is trained) or "chat" (one user turn in the model's
-        chat template). Read the result with replies once the job is done."""
+        chat template). Read the result with replies once the job is done. It loads the model on this machine from
+        the snapshots that are here: use it after training, and for a rented run only when launch's weights
+        setting brought the first and last snapshot home (the default does)."""
         return analyse.start_replies(index, run_id, request_id, prompts, how, max_new_tokens, device)
 
     @mcp.tool()

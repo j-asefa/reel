@@ -93,6 +93,12 @@ a new run: it allows renting until the app is closed. The MCP server may rent on
 `REEL_ALLOW_SPEND=1` in its environment, which an agent cannot set for itself. Either way a launch still shows
 its cost first, needs a budget, and refuses a plan whose price times its time limit is over that budget.
 
+## What you can watch
+
+Loss, events and the input checks arrive while a run trains. What the model has learned (the probe curve) arrives
+when training ends, unless a second GPU follows the run. [Watching a run](watching-a-run.md) says which setting
+gives what, and what has to be copied for it.
+
 ## What stops a run
 
 Three things, each independent of the others: the launch job at `max_hours`; rentguard, in a process of its own,

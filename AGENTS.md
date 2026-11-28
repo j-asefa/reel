@@ -10,6 +10,10 @@ Three packages, one job each. Read [docs/architecture.md](docs/architecture.md) 
   (prices, launching through SkyPilot or a provider's API, the pinned environment). It re-implements nothing the
   other two do: no training script, no probe, no watcher of its own.
 
+Before saying what can be seen while a run trains, where a probe runs or what has to be copied, read
+[docs/watching-a-run.md](docs/watching-a-run.md). It is the one statement of that; when a tool's behaviour changes
+it, change that page and the server's `INSTRUCTIONS` in the same commit.
+
 Only reel may import the other two. If reel needs something circuitreel or rentguard lacks, change that package.
 
 `python -m pytest tests` at the root checks these rules; run it after any change that adds a module or an import.

@@ -19,6 +19,8 @@ are always circuitreel's, guarding is always rentguard's, and reel launches, joi
 
 [docs/first-run.md](docs/first-run.md) goes from nothing to a checked fine-tune on a rented GPU: install, connect
 one provider, `reel doctor`, `reel first-run --cloud modal`, then your own data.
+[docs/watching-a-run.md](docs/watching-a-run.md) says what can be seen while a run trains, which machine does the
+probing, and what a snapshot weighs.
 
 ## Install
 

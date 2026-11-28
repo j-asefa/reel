@@ -193,3 +193,15 @@ def test_two_runs_are_compared_from_what_was_recorded(index, tmp_path):
     c = TestClient(build(index))
     assert c.get("/api/compare", params={"a": a, "b": b}).json()["schema"] == "reel.compare/1"
     assert c.get("/api/compare", params={"a": a, "b": "nope"}).status_code == 400
+
+
+def test_the_page_on_watching_a_run_agrees_with_the_code_and_agents_are_told():
+    """What is live, where a probe runs and what moves is said once, in docs/watching-a-run.md, and in short to
+    every agent that connects. Both name the real settings and the real threshold."""
+    from reel import mirror, server
+    page = (Path(__file__).parents[3] / "docs" / "watching-a-run.md").read_text()
+    assert mirror.WEIGHTS_CAP == 2 * 1024 ** 3                    # the page and the tools both say 2 GB
+    for word in ("follow_gpu", "start_following", "start_replies", "start_export", "under 2 GB"):
+        assert word in page and word in server.INSTRUCTIONS, word
+    assert "probed after training, not during" in server.INSTRUCTIONS
+    assert "watching-a-run.md" in (Path(__file__).parents[3] / "AGENTS.md").read_text()

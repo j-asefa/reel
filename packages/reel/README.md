@@ -321,6 +321,9 @@ run: an Apple GPU, or a local CUDA GPU.
 
 ## After a run: what it says, taking it away, and comparing two
 
+All three are after training and run on this machine; replies and export need the snapshots here. What can be
+seen while a run trains is in [docs/watching-a-run.md](../../docs/watching-a-run.md).
+
 **What it says, before and after.** `start_replies` (and the run view) asks the model the same prompts at the
 first and the last recorded step and shows the replies side by side: free greedy generation, where the probe's
 numbers are teacher-forced. The prompts default to the run's own probe prompts; your own can be typed, asked as
@@ -382,6 +385,9 @@ about $0.04. Every input check could be applied and none fired. Before this the 
 tokenizer, and three checks reported "not checked" on every run.
 
 ## Probing where it trains, and following on a second GPU
+
+[docs/watching-a-run.md](../../docs/watching-a-run.md) is the short statement of what is live, which machine does
+the probing, and what a snapshot weighs. This section is the record of the runs behind it.
 
 2026-11-27, late. Three settings of `launch` decide where the probing happens and what comes back:
 
