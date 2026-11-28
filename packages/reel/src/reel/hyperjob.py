@@ -148,6 +148,20 @@ def guard(plan: dict, rental_id: str, budget: float, rate: float, log: str) -> d
     return told
 
 
+def machine_facts(log: str) -> dict:
+    """What a machine printed about itself while it was set up: its driver and GPU, its Python, its torch,
+    transformers and peft, and the packages a launch added. Two machines with the same facts ran the same software
+    on the same kind of GPU."""
+    facts = {}
+    for line in log.splitlines()[:400]:
+        for key, start in (("driver_and_gpu", "reel: driver "), ("python", "reel: python "), ("libraries", "reel: torch "),
+                           ("packages", "reel: packages ")):
+            if line.startswith(start):
+                value = line[len("reel: "):].strip()
+                facts[key] = value.split(" /")[0] if key == "python" else value     # the Python's version, not where it is
+    return facts
+
+
 ENDED = ("terminated", "stopped", "cancelled", "canceled", "deleted", "failed", "expired")
 
 
@@ -420,6 +434,7 @@ def main(argv=None) -> int:
             if up.returncode != 0:
                 status["ending"] = f"could not upload {src} (rsync exit {up.returncode})"
                 return 1
+        subprocess.run(ssh + ["mkdir -p ~/reel_run"], check=True)   # so the first copies back find a folder, not an error
         job = "set -e\n" + plan["setup"] + "\ncd ~/reel_work\n" + plan["run"] + "\n"
         subprocess.run(ssh + ["cat > ~/reel_job.sh"], input=job, text=True, check=True)
         subprocess.run(ssh + ["rm -f ~/reel_job.exit; (setsid bash -c 'bash ~/reel_job.sh > ~/reel_job.log 2>&1; echo $? > ~/reel_job.exit' "
@@ -443,6 +458,16 @@ def main(argv=None) -> int:
         by_exit, skip, exit_code, unreachable = plan.get("until") == "exit", tuple(plan.get("exclude") or ()), None, 0
         while status["ending"] is None:
             rc, err = mirror.copy(f"{remote}:reel_run", local, plan.get("weights"), ssh=rsh, exclude=skip)
+            # What the job has printed so far, every round: a script's progress is not only in its files. The first
+            # lines are the machine's own account of itself, kept in the record so that machines can be compared.
+            if rc in (0, 23, 24):
+                said = subprocess.run(ssh + ["tail -c 200000 ~/reel_job.log 2>/dev/null"], capture_output=True, text=True)
+                if said.returncode == 0 and said.stdout:
+                    (local / "remote-job.log").write_text(said.stdout)
+                    facts = machine_facts(said.stdout)
+                    if facts and facts != status.get("machine"):
+                        status["machine"] = facts
+                        write()
             # A machine that stops answering may have been ended from outside (terminate, the console, rentguard at
             # its limit). Ask the provider, so the launch ends then and not at its own time limit.
             unreachable = unreachable + 1 if rc not in (0, 23, 24) else 0
@@ -509,7 +534,10 @@ def main(argv=None) -> int:
         if remote is not None:                                   # what the job printed, before the machine is gone
             try:
                 log = subprocess.run(ssh_base(plan, endpoint) + ["tail -c 200000 ~/reel_job.log"], capture_output=True, text=True, timeout=60)
-                (local / "remote-job.log").write_text(log.stdout or "")
+                if log.stdout or not (local / "remote-job.log").exists():     # keep the last copy if the machine is gone
+                    (local / "remote-job.log").write_text(log.stdout or "")
+                if machine_facts(log.stdout or ""):
+                    status["machine"] = machine_facts(log.stdout)
             except (OSError, subprocess.SubprocessError):
                 pass
         if rental_id is None:

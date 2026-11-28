@@ -327,3 +327,129 @@ def test_terminate_stops_a_launch_job_that_is_still_running_for_that_machine(wor
     assert done.kind == "terminate"
     assert "launch" not in [j["kind"] for j in jobs.for_run(index, str(run_dir))]
     assert jobs._shape(jobs.resolve(index, index.job(job_id=held.job_id))).state == "cancelled"
+
+
+# ---- a launch that is not one training run on one machine with the pinned environment alone
+
+def test_an_argument_can_name_the_folder_that_comes_back():
+    q = orchestrate._shell_arg
+    assert q("plain") == "'plain'" and q("it's") == "'it'\\''s'" and q("") == "''"
+    assert q("$REEL_RUN_DIR") == '"$REEL_RUN_DIR"' and q("$REEL_RUN_DIR/out $x") == '"$REEL_RUN_DIR"\'/out $x\''
+    assert q("--out=$REEL_RUN_DIR") == "'--out='\"$REEL_RUN_DIR\""
+    assert q("$HOME; reboot") == "'$HOME; reboot'"                    # nothing else is ever expanded
+
+
+def test_packages_go_on_top_of_the_pinned_environment_and_are_checked():
+    base = orchestrate._setup("echo base", None)
+    assert base == "echo base"
+    with_more = orchestrate._setup("echo base", ["datasets", "torch==2.15.0", "peft[extra]>=0.22,<1"])
+    assert with_more.startswith("echo base\n") and "uv pip install --quiet --python ~/reel_venv/bin/python datasets torch==2.15.0" in with_more
+    assert "reel: packages" in with_more and "(datasets|peft|torch)==" in with_more
+    for bad in ("torch; reboot", "$(reboot)", "-r requirements.txt", "git+https://x/y", ""):
+        with pytest.raises(runs.ReelError, match="names with an optional version"):
+            orchestrate._setup("echo base", [bad])
+    with pytest.raises(runs.ReelError, match="shared by every launch"):
+        orchestrate._setup(None, ["datasets"], shared=True)
+
+
+def test_a_launch_on_several_machines_plans_one_launch_each_and_splits_the_budget(world):
+    index = Index()
+    script = world["tmp"] / "study" / "measure.py"
+    script.parent.mkdir()
+    script.write_text("print('hi')\n")
+    out = orchestrate.launch(index, "study", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=6, script=str(script),
+                             args=["run", "$REEL_RUN_DIR", "--shard", "{shard}", "--of", "{shards}"], probe="none",
+                             packages=["datasets"], shards=3)
+    p = out.plan
+    assert out.started is False and p["shards"] == 3 and p["request_ids"] == ["study-0of3", "study-1of3", "study-2of3"]
+    assert p["max_cost_usd"] == 5.25 and len(p["launches"]) == 3 and [x["budget_usd"] for x in p["launches"]] == [2.0, 2.0, 2.0]
+    for i, one in enumerate(p["launches"]):
+        assert f"export REEL_SHARD={i} REEL_SHARDS=3\n" in one["run"]
+        assert f"python measure.py 'run' \"$REEL_RUN_DIR\" '--shard' '{i}' '--of' '3'" in one["run"]
+        assert one["packages"] == ["datasets"] and "uv pip install --quiet --python ~/reel_venv/bin/python datasets" in one["setup"]
+    with pytest.raises(runs.ReelError, match=r"could cost \$1.75, over the budget of \$1.0"):       # $3 for three machines
+        orchestrate.launch(index, "study2", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script), shards=3)
+    with pytest.raises(runs.ReelError, match="from 2 to 16"):
+        orchestrate.launch(index, "study3", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script), shards=40)
+    with pytest.raises(runs.ReelError, match="no launch on several machines"):
+        orchestrate.launch_group(index, "study")                 # nothing was started, so there is nothing to find
+    assert world["state"]["posts"] == 0 and index.jobs() == []
+
+
+MACHINE = ("echo 'reel: driver 580.1, FAKE H100'; echo 'reel: python 3.12.16 /somewhere/python headers: True'; "
+           "echo 'reel: torch 2.15.0 transformers 5.23.0 peft 0.22.0'")
+
+
+def test_what_the_script_prints_and_what_the_machine_is_are_here_while_it_runs(world):
+    """The script's own output used to arrive only when the machine was torn down."""
+    path = plan_for(world, MACHINE + "; echo step 1 of 2; mkdir -p ~/reel_run; echo x > ~/reel_run/a.txt; sleep 3; echo step 2 of 2")
+    path.write_text(json.dumps(dict(json.loads(path.read_text()), until="exit")))
+    seen = {}
+
+    def look():
+        log, record = path.parent / "remote-job.log", path.parent / "launch.json"
+        if log.exists() and record.exists():
+            seen["log"], seen["record"] = log.read_text(), json.loads(record.read_text())
+    timer = threading.Timer(2.2, look)                           # while the job is still asleep on the machine
+    timer.start()
+    assert hyperjob.main([str(path)]) == 0
+    timer.join()
+    assert "step 1 of 2" in seen["log"] and "step 2 of 2" not in seen["log"] and seen["record"]["state"] == "training"
+    want = {"driver_and_gpu": "driver 580.1, FAKE H100", "python": "python 3.12.16", "libraries": "torch 2.15.0 transformers 5.23.0 peft 0.22.0"}
+    assert seen["record"]["machine"] == want
+    record = json.loads((path.parent / "launch.json").read_text())
+    assert record["machine"] == want and "step 2 of 2" in (path.parent / "remote-job.log").read_text()
+    assert (world["machine"] / "reel_run").is_dir()
+
+
+def test_several_machines_are_started_followed_together_and_compared(world, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "echo 'the stand-in machine has no GPU to see'")
+    index = Index()
+    script = world["tmp"] / "study" / "measure.py"
+    script.parent.mkdir()
+    script.write_text("import os, pathlib\nout = pathlib.Path(os.environ['REEL_RUN_DIR']); out.mkdir(parents=True, exist_ok=True)\n"
+                      "(out / ('part' + os.environ['REEL_SHARD'] + '.txt')).write_text(os.environ['REEL_SHARDS'])\n")
+    # the stand-in machine has no pinned environment: say what a machine says, and give it a `python`
+    setup = MACHINE + "; printf '#!/bin/sh\\nexec %s \"$@\"\\n' " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH"
+    out = orchestrate.launch(index, "pair", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(script),
+                             probe="none", weights="none", shards=2, confirm_spend=True, setup=setup)
+    assert out.started is True and len(out.plan["launches"]) == 2
+    import time
+    for _ in range(240):
+        group = orchestrate.launch_group(index, "pair")
+        if not group["running"]:
+            break
+        time.sleep(0.5)
+    assert group["all_done"] is True and group["comparable"] is True and group["machines_differ_in"] == []
+    assert [x["state"] for x in group["launches"]] == ["done", "done"] and [x["job_state"] for x in group["launches"]] == ["done", "done"]
+    for i, one in enumerate(group["launches"]):
+        assert (Path(one["folder"]) / f"part{i}.txt").read_text() == "2"
+    assert sorted(world["state"]["terminated"]) == ["R1", "R2"] and world["state"]["active"] == {}
+    again = orchestrate.launch(index, "pair", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(script),
+                               probe="none", weights="none", shards=2, confirm_spend=True, setup=setup)
+    assert world["state"]["posts"] == 2 and again.started is True      # asking again rents nothing more
+    # machines that say different things about themselves are not comparable, and it says in what
+    record = Path(group["launches"][1]["folder"]) / "launch.json"
+    changed = json.loads(record.read_text())
+    changed["machine"]["driver_and_gpu"] = "driver 580.1, FAKE H200"
+    record.write_text(json.dumps(changed))
+    group = orchestrate.launch_group(index, "pair")
+    assert group["comparable"] is False and group["machines_differ_in"] == ["driver_and_gpu"]
+
+
+def test_launch_job_and_group_are_commands_too_and_a_plan_rents_nothing(world, capsys):
+    """An agent or a person with a shell and no MCP client has the same launch tools."""
+    from reel import cli
+    script = world["tmp"] / "study" / "measure.py"
+    script.parent.mkdir()
+    script.write_text("print('hi')\n")
+    code = cli.main(["launch", "from-the-shell", "--script", str(script), "--gpu", "H100", "--cloud", "hyperbolic", "--max-hours", "0.5",
+                     "--budget", "4", "--probe", "none", "--package", "datasets", "--shards", "2", "--", "run", "$REEL_RUN_DIR", "{shard}"])
+    reply = json.loads(capsys.readouterr().out)
+    assert code == 0 and reply["started"] is False and reply["plan"]["max_cost_usd"] == 3.5 and "setup" not in reply["plan"]["launches"][0]
+    assert "python measure.py 'run' \"$REEL_RUN_DIR\" '1'" in reply["plan"]["launches"][1]["run"]
+    assert cli.main(["launch", "too-dear", "--script", str(script), "--gpu", "H100", "--cloud", "hyperbolic", "--max-hours", "2", "--budget", "1"]) == 2
+    assert "over the budget" in capsys.readouterr().err
+    assert cli.main(["job", "nothing-by-this-name"]) == 2 and cli.main(["group", "from-the-shell"]) == 2
+    assert world["state"]["posts"] == 0

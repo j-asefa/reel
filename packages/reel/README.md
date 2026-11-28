@@ -474,6 +474,46 @@ closed and its job `cancelled` 47 s later (the launch job first waits out its la
 longer answers); the provider's "Pending", then "Running" 54 and 66 s after renting, were in both logs. The
 start limit and the ended-from-outside paths have run only against the stand-in API in the tests.
 
+## A launch that is not one training run on one machine
+
+2026-11-28, the same study. `launch` was built for a watched training run: one script, one machine, the pinned
+environment, a circuitreel record at the end. A measurement spread over four machines needed more, and the first
+time it was run with scripts around reel. These are the things that pushed it there, and what `launch` does now.
+
+- **`packages`** are installed on top of the pinned environment: `packages=["datasets", "torch==2.15.0"]`. Before,
+  the only way to add one package or move one pin was `setup`, which replaces the whole environment (the tool's
+  description said "beyond the pinned environment"; it never was). Names with an optional version only, checked
+  before anything is rented. Not on Modal, whose image is built from the lock alone, and not on Slurm, whose
+  environment is shared by every launch.
+- **`$REEL_RUN_DIR` in `args`** becomes the folder on the machine that is copied back here. Every other character
+  of an argument is still passed as written. Whatever the script writes there arrives while it runs.
+- **`shards`** (2 to 16) runs the same script on that many machines at once. Each is a launch of its own
+  (`REQUEST-0ofN` ...) with its own folder, limits and guard, told which it is by `REEL_SHARD` and `REEL_SHARDS` in
+  its environment and `{shard}` and `{shards}` in `args`. `budget_usd` is for all of them and is split evenly.
+- **`launch_group`** (a tool, and `reel group REQUEST`) says how those machines are doing together: each one's
+  job, state, ending and folder, what they have spent, which are still running, `all_done`, and **`comparable`**:
+  whether every machine printed the same GPU, driver, Python, libraries and added packages. Results from machines
+  that differ can differ for that reason alone (`packages/circuitreel/docs/cross-process-repro.md`), so false is
+  a reason not to pool them without saying so. It does not merge the folders.
+- **What the script prints is here while it runs**, in `remote-job.log` in the launch folder, refreshed with every
+  copy. Before, it was fetched once, when the machine was torn down. The machine's own account of itself is in
+  `launch.json` as `machine`. Hyperbolic only; on Modal and SkyPilot the job's log is as it was.
+- **`reel launch`, `reel job`, `reel group` and `reel terminate`** are the same tools as commands, for an agent or a
+  person with a shell and no MCP client. `reel launch` prints the plan and rents only with `--confirm-spend`, and
+  only when the owner has set `REEL_ALLOW_SPEND=1`, like the tool.
+- The folder that comes back exists on the machine before the job starts, so a launch's log no longer opens with
+  copy errors.
+
+Not changed: a file the script deletes on the machine stays in the copy here. Removing it would mean letting the
+copy delete files in a folder that also holds the launch's own records, and a wrong pattern there loses data.
+`launch` still runs one command; a script that needs steps runs them itself.
+
+Seen for real after the change (two Hyperbolic H100s through `reel launch ... --shards 2 --package datasets`, 155 s,
+about $0.30): both machines reported `datasets==5.2.0` beside the pinned libraries, each wrote its file to the
+folder named in its args, the first step's output was readable here 40 s before the script ended, and
+`launch_group` said `all_done` and `comparable`. The shards, packages and group paths have not been run on Lambda,
+Modal or Slurm.
+
 ## Tests
 
 ```bash

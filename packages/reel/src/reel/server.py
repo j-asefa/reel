@@ -245,7 +245,8 @@ def build(index: Optional[Index] = None) -> MCPServer:
                template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
                setup: Optional[str] = None, weights: str = "auto", confirm_spend: bool = False,
                usd_per_hour: Optional[float] = None, probe: str = "after", follow_gpu: Optional[str] = None,
-               follow_usd_per_hour: Optional[float] = None, files: Optional[list[str]] = None) -> S.Launch:
+               follow_usd_per_hour: Optional[float] = None, files: Optional[list[str]] = None,
+               packages: Optional[list[str]] = None, shards: int = 1) -> S.Launch:
         """Train on a rented GPU. Without confirm_spend this only returns the plan: the price, the most it could cost
         (price x max_hours, refused if over budget_usd) and the SkyPilot task. With confirm_spend, and only if this
         server's owner has allowed spending, it rents the machine as a job that copies the run's records back here
@@ -253,8 +254,15 @@ def build(index: Optional[Index] = None) -> MCPServer:
         uploaded as the working directory) or template "lora" (a LoRA fine-tune; data as JSON lines, either
         {"prompt", "answer"} or {"messages": [...]} ending with an assistant turn). files are paths on this machine
         to the data and other files the script reads: they are uploaded beside it, so args name them without a
-        path, for example files=["/data/train.jsonl"] with args=["--data", "train.jsonl", ...]. setup is the shell
-        that installs what a script needs beyond the pinned environment.
+        path, for example files=["/data/train.jsonl"] with args=["--data", "train.jsonl", ...]. packages are
+        installed on top of the pinned environment, for a script that needs one more package or one pin moved
+        (["datasets", "torch==2.15.0"]); setup is a shell script that replaces the pinned environment altogether.
+
+        The script need not be a training run. Whatever it writes to the folder $REEL_RUN_DIR comes back here as it
+        is written, and the words $REEL_RUN_DIR in args become that folder on the machine. A script that keeps no
+        circuitreel record is judged by its exit code. shards (2 to 16) runs the same script on that many machines
+        at once, each told which it is by REEL_SHARD and REEL_SHARDS in its environment and {shard} and {shards}
+        in args; budget_usd is then for all of them together, and launch_group says how they all ended.
 
         probe "after" (the default) runs circuitreel's probe on the training machine when training ends, before
         it is given back, so the record needs no second machine and no snapshots moved; "none" skips it.
@@ -269,7 +277,16 @@ def build(index: Optional[Index] = None) -> MCPServer:
         name for the GPU type or "none" for a CPU partition."""
         return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
                                   weights, confirm_spend, usd_per_hour, probe=probe, follow_gpu=follow_gpu,
-                                  follow_usd_per_hour=follow_usd_per_hour, files=files)
+                                  follow_usd_per_hour=follow_usd_per_hour, files=files, packages=packages, shards=shards)
+
+    @mcp.tool()
+    @_told
+    def launch_group(request_id: str) -> dict:
+        """The machines of a launch started with shards, together: each one's job state, launch state, ending and
+        folder, what they have spent, running (the ones not over yet), all_done, and comparable: whether every
+        machine reported the same GPU, driver and software (null until all have reported). Results from machines
+        that differ can differ for that reason alone; machines_differ_in names what differs."""
+        return orchestrate.launch_group(index, request_id)
 
     @mcp.tool()
     @_told

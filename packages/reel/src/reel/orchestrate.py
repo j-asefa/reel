@@ -178,13 +178,48 @@ PROBES = ("after", "none")
 FOLLOW = 'python -m circuitreel probe "$REEL_RUN_DIR" --follow --device cuda'
 
 
+RUN_DIR = "$REEL_RUN_DIR"
+PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*(\[[A-Za-z0-9_,.\-]+\])?((==|>=|<=|~=|!=|>|<)[A-Za-z0-9_.+!*\-]+)?(,(==|>=|<=|~=|!=|>|<)[A-Za-z0-9_.+!*\-]+)*")
+
+
+def _shell_arg(x: str) -> str:
+    """One argument for the script, quoted so the shell passes it as written, except the words ``$REEL_RUN_DIR``:
+    those become the folder on the machine that is copied back here, which only the machine knows."""
+    quote = lambda s: "'" + s.replace("'", "'\\''") + "'" if s else ""
+    if RUN_DIR not in x:
+        return quote(x) or "''"
+    return ('"' + RUN_DIR + '"').join(quote(part) for part in x.split(RUN_DIR))
+
+
+def _setup(setup: Optional[str], packages: Optional[list], shared: bool = False) -> str:
+    """The shell that prepares the machine: reel's pinned environment (or the caller's own ``setup`` in its place),
+    then ``packages`` installed on top of it, so a script that needs one more package, or one pin moved, does not
+    have to replace the whole environment. What was installed is printed, for the launch's record of its machine."""
+    base = setup or environment.setup_script(shared=shared)
+    if not packages:
+        return base
+    bad = [p for p in packages if not PACKAGE.fullmatch(str(p))]
+    if bad:
+        raise ReelError(f"packages are names with an optional version, like datasets or torch==2.15.0; not {bad[0]!r}")
+    if shared:
+        raise ReelError("packages are not installed on a Slurm cluster: its environment is shared by every launch. "
+                        "Give setup with an environment of your own")
+    names = "|".join(sorted({re.split(r"[\[=<>!~]", str(p))[0].lower().replace("_", "-") for p in packages}))
+    return (base.rstrip("\n") + "\n"
+            + 'export PATH="$HOME/.local/bin:$PATH"\n'
+            + "uv pip install --quiet --python ~/reel_venv/bin/python " + " ".join(shlex.quote(str(p)) for p in packages) + "\n"
+            + 'echo "reel: packages $(uv pip freeze --python ~/reel_venv/bin/python | tr \'[:upper:]_\' \'[:lower:]-\' | '
+            + f"grep -E '^({names})==' | tr '\\n' ' ')\"\n")
+
+
 class _Work:
     """What the rented machine is asked to do: run a training script from its folder, or run circuitreel's probe
     over a run whose snapshots are on this machine. Everything else about a launch is the same for both."""
 
     def __init__(self, path: Optional[Path] = None, args: Optional[list] = None, probe: Optional[dict] = None,
-                 files: Optional[list] = None, template: bool = False):
+                 files: Optional[list] = None, template: bool = False, env: Optional[dict] = None):
         self.path, self.args, self.probe = path, [str(x) for x in (args or [])], probe
+        self.env = dict(env or {})                               # set for the script on the machine (a shard's number)
         self.folder = probe["run_dir"] if probe else str(path.parent)       # uploaded as the working directory
         self.name = "circuitreel probe" if probe else path.name
         # Files the script needs (its data, its probes) that are not in its folder. They are put beside the script
@@ -237,14 +272,15 @@ class _Work:
     def shell(self) -> str:
         if self.probe:
             return "bash -c " + shlex.quote(self.probe["shell"])
-        quoted = " ".join("'" + x.replace("'", "'\\''") + "'" for x in self.args)
-        return f"python {self.name} {quoted}".rstrip()
+        return f"python {self.name} {' '.join(_shell_arg(x) for x in self.args)}".rstrip()
 
     def remote(self, max_hours: float, probe: str) -> str:
         """The last lines of the job on a rented machine: the work under a time limit and, for a training run that
         asked for it, circuitreel's probe on the same GPU once training has ended. The snapshots are on that
         machine and the GPU is free then, so nothing has to be moved. The job's exit code is the training's."""
         work = f"timeout {int(max_hours * 3600)} {self.shell()}"
+        if self.env:
+            work = "export " + " ".join(f"{k}={shlex.quote(str(v))}" for k, v in sorted(self.env.items())) + "\n" + work
         if self.probe or probe != "after":
             return work
         return ("rc=0\n" + work + " || rc=$?\n"
@@ -303,7 +339,8 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
            setup: Optional[str] = None, weights="auto", confirm_spend: bool = False,
            usd_per_hour: Optional[float] = None, work: Optional[_Work] = None, probe: str = "after",
            follow_gpu: Optional[str] = None, follow_usd_per_hour: Optional[float] = None,
-           files: Optional[list] = None) -> S.Launch:
+           files: Optional[list] = None, packages: Optional[list] = None, shards: int = 1,
+           _shard: Optional[tuple] = None) -> S.Launch:
     """Plan, and if allowed start, a training run on a rented GPU. ``cloud="modal"`` goes to Modal, which SkyPilot
     does not cover; every other cloud goes through SkyPilot. ``work`` is given by ``launch_probe``.
 
@@ -313,6 +350,11 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     as it goes. ``weights`` is which snapshots come back here: ``"auto"`` (all of them while the run's stay under
     2 GB, else the first and the last), ``"all"``, ``"ends"`` or ``"none"``. ``files`` are the data and other files
     the script reads: they are uploaded into its working directory, so the script names them without a path."""
+    if shards != 1:
+        return _launch_shards(index, request_id, gpu, max_hours, budget_usd, shards, dict(
+            script=script, template=template, args=args, cloud=cloud, setup=setup, weights=weights, confirm_spend=confirm_spend,
+            usd_per_hour=usd_per_hour, work=work, probe=probe, follow_gpu=follow_gpu, follow_usd_per_hour=follow_usd_per_hour,
+            files=files, packages=packages))
     earlier = index.job(request_id=request_id) if request_id else None
     if earlier is not None:
         where = Path(earlier["run_dir"]) / "launch-plan.json"
@@ -331,7 +373,12 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         raise ReelError(f"probe is one of {', '.join(PROBES)}; to probe while it trains, give follow_gpu")
     if files and work is not None:
         raise ReelError("files are for a training launch")
-    work = work or _Work(train.resolve_script(script, template), args, files=files, template=bool(template))
+    if packages and work is not None:
+        raise ReelError("packages are for a launch of your own script or a template")
+    if _shard:                                                   # one machine of several: it is told which
+        args = [str(x).replace("{shard}", str(_shard[0])).replace("{shards}", str(_shard[1])) for x in (args or [])]
+    work = work or _Work(train.resolve_script(script, template), args, files=files, template=bool(template),
+                         env={"REEL_SHARD": _shard[0], "REEL_SHARDS": _shard[1]} if _shard else None)
     if follow_gpu:
         if work.probe:
             raise ReelError("follow_gpu is for a training launch")
@@ -342,11 +389,14 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     if follow_usd_per_hour is not None and not (follow_gpu and (cloud or "").lower() == "modal"):
         raise ReelError("follow_usd_per_hour is the price of follow_gpu on Modal")
     if (cloud or "").lower() == "modal":
+        if packages:
+            raise ReelError("packages are not built for Modal, whose image is made from reel's pinned environment alone; "
+                            "use another cloud, or have the script install what it needs")
         return _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour,
                              weights, probe, follow_gpu, follow_usd_per_hour)
     if (cloud or "").lower() == "hyperbolic":
         return _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend,
-                                  probe, follow_gpu)
+                                  probe, follow_gpu, packages)
     slurm, no_gpu = is_slurm(cloud), False
     if slurm:
         # Your own cluster: nothing is rented and nothing is priced. "none" asks for no GPU (a CPU partition).
@@ -384,7 +434,8 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         # A pinned environment in its own virtual environment (reel.environment). Before this the setup tried torch
         # builds until one saw the GPU; of the first seven real launches, five failed or trained on the CPU because
         # of what the machine's image had or lacked.
-        "setup": setup or environment.setup_script(shared=slurm), "environment": None if setup else environment.summary(),
+        "setup": _setup(setup, packages, shared=slurm), "environment": None if setup else environment.summary(),
+        "packages": list(packages or []),
         "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL={rental} "
                 "TOKENIZERS_PARALLELISM=false\n"
                 + (# the launch's home is removed at teardown: keep downloaded models in the account's own cache
@@ -441,7 +492,7 @@ GPU_CHECK = ("python -c 'import torch, sys; ok = torch.cuda.is_available(); "
 
 
 def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend,
-                       probe="after", follow_gpu=None) -> S.Launch:
+                       probe="after", follow_gpu=None, packages=None) -> S.Launch:
     """Hyperbolic through its own API (``reel.hyperjob``): SkyPilot lists it but cannot launch on it."""
     from . import hyperjob
     name, _, count = gpu.partition(":")
@@ -486,7 +537,8 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
             "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.workdir(run_dir),
             "script": work.name, "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
             "weights": weights, "ssh_key": str(key), "ssh_public_key_id": key_id, "autodown": False,
-            "setup": setup or environment.setup_script(), "environment": None if setup else environment.summary(),
+            "setup": _setup(setup, packages), "environment": None if setup else environment.summary(),
+            "packages": list(packages or []),
             "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
                     "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
                     + GPU_CHECK + "\n" + work.remote(max_hours, probe)),
@@ -587,6 +639,69 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
                                   "args": plan["args"], "cloud": "modal", "usd_per_hour": usd_per_hour},
                      env={"REEL_MODAL": modal_bin(), "REEL_RENTGUARD": rentguard_bin(modal_bin()) or "off"})
     return S.Launch(as_of=time.time(), started=True, plan=plan, job=job, reason=None)
+
+
+def _group_file(request_id: str) -> Path:
+    return state_dir() / "groups" / (hashlib.sha1(request_id.encode()).hexdigest()[:12] + ".json")
+
+
+def _launch_shards(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd: float, shards: int, rest: dict) -> S.Launch:
+    """The same script on several machines at once, each told which it is: ``REEL_SHARD`` (0 to n-1) and
+    ``REEL_SHARDS`` in its environment, and ``{shard}`` and ``{shards}`` in its args. Each machine is a launch of its
+    own (``REQUEST-0ofN`` ...), with its own folder, limits and guard; ``budget_usd`` is for all of them together and
+    is split evenly. ``launch_group`` then says how they all ended and whether their machines can be compared."""
+    if not isinstance(shards, int) or not 2 <= shards <= 16:
+        raise ReelError("shards is a whole number of machines from 2 to 16 (1 is an ordinary launch)")
+    if rest.get("work") is not None or rest.get("follow_gpu"):
+        raise ReelError("shards are for a launch of your own script or a template, without a following machine")
+    if not request_id:
+        raise ReelError("a launch on several machines needs a request_id: it is how the machines are found again")
+    out, ids = [], [f"{request_id}-{i}of{shards}" for i in range(shards)]
+    for i, rid in enumerate(ids):
+        out.append(launch(index, rid, gpu, max_hours, round(budget_usd / shards, 4), _shard=(i, shards), **rest))
+    started = [x.started for x in out]
+    if any(started):
+        path = _group_file(request_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"request_id": request_id, "shards": shards, "request_ids": ids,
+                                    "clusters": [x.plan.get("cluster") for x in out]}, indent=1) + "\n")
+    plan = {"shards": shards, "request_ids": ids, "budget_usd": budget_usd,
+            "max_cost_usd": round(sum(float(x.plan.get("max_cost_usd") or 0) for x in out), 2), "launches": [x.plan for x in out]}
+    return S.Launch(as_of=time.time(), started=all(started), plan=plan, job=None,
+                    reason=next((x.reason for x in out if x.reason), None))
+
+
+def launch_group(index: Index, request_id: str) -> dict:
+    """How the machines of a launch with ``shards`` are doing, together: each one's job and launch record, what all of
+    them have spent, whether every one ended well, and whether their machines can be compared (the same GPU, driver
+    and software, as each machine printed them). Results from machines that differ may differ for that reason
+    alone, so ``comparable`` false is a reason not to pool them without saying so."""
+    try:
+        group = json.loads(_group_file(request_id).read_text())
+    except (OSError, ValueError):
+        raise ReelError(f"no launch on several machines was started with request_id {request_id!r}") from None
+    rows = []
+    for rid, cluster in zip(group["request_ids"], group["clusters"]):
+        row = index.job(request_id=rid)
+        job = jobs._shape(jobs.resolve(index, row)) if row else None
+        folder = state_dir() / "rented" / str(cluster)
+        try:
+            record = json.loads((folder / "launch.json").read_text())
+        except (OSError, ValueError):
+            record = {}
+        rows.append({"request_id": rid, "cluster": cluster, "folder": str(folder), "job_state": job.state if job else None,
+                     **{k: record.get(k) for k in ("state", "ending", "note", "provider_status", "estimated_usd", "teardown", "machine")}})
+    machines = [r["machine"] for r in rows]
+    if any(not m for m in machines):
+        comparable, differ = None, []                            # a machine that has not said what it is yet
+    else:
+        differ = sorted(k for k in set().union(*machines) if len({json.dumps(m.get(k)) for m in machines}) > 1)
+        comparable = not differ
+    running = [r["request_id"] for r in rows if r["job_state"] in jobs.HOLDING]
+    return {"schema": "reel.launch_group/1", "as_of": time.time(), "request_id": request_id, "shards": group["shards"],
+            "launches": rows, "running": running, "all_done": not running and all(r["state"] == "done" for r in rows),
+            "estimated_usd": round(sum(float(r["estimated_usd"] or 0) for r in rows), 4),
+            "comparable": comparable, "machines_differ_in": differ}
 
 
 def terminate(index: Index, cluster: str, request_id: str) -> S.Job:

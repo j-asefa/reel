@@ -1,5 +1,9 @@
 """``reel mcp`` (the MCP server on stdio, for agents), ``reel serve`` (the page and its API, for people),
-``reel doctor`` (is this machine ready?) and ``reel first-run`` (one small real run to prove it)."""
+``reel doctor`` (is this machine ready?) and ``reel first-run`` (one small real run to prove it).
+
+``reel launch``, ``reel job``, ``reel group`` and ``reel terminate`` are the launch tools of the MCP server as
+commands, for an agent or a person at a shell with no MCP client: the same functions, the same rules about
+spending, the reply printed as JSON."""
 from __future__ import annotations
 
 import argparse
@@ -26,9 +30,37 @@ def main(argv=None) -> int:
     f.add_argument("--budget", type=float, default=1.0, help="the most it may cost (default $1)")
     f.add_argument("--steps", type=int, default=120)
     f.add_argument("--yes", action="store_true", help="do not ask before renting")
+    la = sub.add_parser("launch", help="run a script on a rented GPU: prints the plan, and rents only with --confirm-spend")
+    la.add_argument("request_id", help="a name you choose; repeating it returns the first launch and rents nothing more")
+    la.add_argument("--script", default=None, help="your script; its folder is uploaded as the working directory")
+    la.add_argument("--template", default=None)
+    la.add_argument("--gpu", required=True)
+    la.add_argument("--cloud", default=None)
+    la.add_argument("--max-hours", type=float, required=True)
+    la.add_argument("--budget", type=float, required=True, help="the most it may cost, in dollars, for all machines together")
+    la.add_argument("--file", action="append", default=[], help="a file the script reads, uploaded beside it (repeatable)")
+    la.add_argument("--package", action="append", default=[], help="installed on top of the pinned environment (repeatable)")
+    la.add_argument("--shards", type=int, default=1, help="run on this many machines at once (REEL_SHARD, {shard} in args)")
+    la.add_argument("--probe", default="after", choices=["after", "none"])
+    la.add_argument("--weights", default="auto")
+    la.add_argument("--usd-per-hour", type=float, default=None)
+    la.add_argument("--confirm-spend", action="store_true", help="rent it (the server's owner must also have set REEL_ALLOW_SPEND=1)")
+    la.epilog = "After --, the script's own arguments; the words $REEL_RUN_DIR in them are the folder that comes back."
+    j = sub.add_parser("job", help="a job's state, exit code and the end of its log, by job id or by the request_id it was started with")
+    j.add_argument("id")
+    g = sub.add_parser("group", help="the machines of a launch with --shards, together: states, spend, and whether they can be compared")
+    g.add_argument("request_id")
+    t = sub.add_parser("terminate", help="end a rented machine by the cluster name its launch gave it, and stop its launch job")
+    t.add_argument("cluster")
+    t.add_argument("--request-id", default=None)
     r = sub.add_parser("register", help="register a circuitreel run directory")
     r.add_argument("path")
     r.add_argument("--name", default=None)
+    argv = list(sys.argv[1:] if argv is None else argv)
+    script_args = []
+    if argv[:1] == ["launch"] and "--" in argv:                  # what follows -- belongs to the script, whatever it looks like
+        cut = argv.index("--")
+        argv, script_args = argv[:cut], argv[cut + 1:]
     a = ap.parse_args(argv)
     if a.cmd == "mcp":
         from .server import main as run
@@ -48,6 +80,36 @@ def main(argv=None) -> int:
     elif a.cmd == "first-run":
         from .firstrun import first_run
         return first_run(a.cloud, a.gpu, a.usd_per_hour, a.budget, a.steps, a.yes)
+    elif a.cmd in ("launch", "job", "group", "terminate"):
+        import json
+        from . import jobs, orchestrate, runs
+        from .index import Index
+        index = Index()
+        try:
+            if a.cmd == "launch":
+                out = orchestrate.launch(index, a.request_id, a.gpu, a.max_hours, a.budget, script=a.script, template=a.template,
+                                         args=script_args, cloud=a.cloud, weights=a.weights, confirm_spend=a.confirm_spend,
+                                         usd_per_hour=a.usd_per_hour, probe=a.probe, files=a.file or None,
+                                         packages=a.package or None, shards=a.shards)
+                reply = out.model_dump(by_alias=True)
+                for plan in [reply["plan"]] + list(reply["plan"].get("launches") or []):     # long, and in launch-plan.json
+                    plan.pop("setup", None)
+                    plan.pop("task_yaml", None)
+            elif a.cmd == "job":
+                row = index.job(job_id=a.id) or index.job(request_id=a.id)
+                if row is None:
+                    raise runs.ReelError(f"no job has the id or the request_id {a.id!r}")
+                reply = jobs._shape(jobs.resolve(index, row), tail=True).model_dump(by_alias=True)
+            elif a.cmd == "group":
+                reply = orchestrate.launch_group(index, a.request_id)
+            else:
+                import uuid
+                reply = orchestrate.terminate(index, a.cluster, a.request_id or f"terminate-{a.cluster}-{uuid.uuid4().hex[:6]}").model_dump(by_alias=True)
+        except runs.ReelError as e:
+            print(f"reel: {e}", file=sys.stderr)
+            return 2
+        print(json.dumps(reply, indent=1, default=str))
+        return 0
     else:
         from . import runs
         from .index import Index
