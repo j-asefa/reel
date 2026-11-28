@@ -48,11 +48,15 @@ def header(instructions: str, labels: Sequence[str]) -> str:
                       "with exactly one of the labels:", "", "```", f"<item number>: <{'|'.join(labels)}> note=<short reason>", "```", "", "---"])
 
 
-def pool(folder, questions: Sequence[str], instructions: str, labels: Sequence[str], per_file: int = 36, seed: int = 0) -> dict:
+def pool(folder, questions: Sequence[str], instructions: str, labels: Sequence[str], per_file: int = 36, seed: int = 0,
+         records: Optional[Sequence] = None) -> dict:
     """Write ``blind/single_NN.md`` and ``keys/single_key.json`` under ``folder``. Returns how many answers, how many
-    distinct, and the files."""
+    distinct, and the files. ``records``: the folders that hold the condition records, when they are not ``folder``
+    itself: a study run on several machines has one folder a machine (and one a launch, if machines were launched
+    again), and the judging has one place."""
     folder = Path(folder)
-    answers = _answers(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    answers = _answers([Path(r) for r in records] if records else folder)
     n = len(next(iter(answers.values())))
     if len(questions) != n:
         raise ValueError(f"{len(questions)} questions for {n} answers a condition")
@@ -76,7 +80,8 @@ def pool(folder, questions: Sequence[str], instructions: str, labels: Sequence[s
             key.append({"item": i, "file": name, "question": qi, "conditions": items[(qi, text)]})
         (folder / "blind" / f"{name}.md").write_text("\n".join(lines), encoding="utf-8")
         files.append(name)
-    (folder / "keys" / "single_key.json").write_text(json.dumps({"labels": list(labels), "conditions": sorted(answers), "questions": n, "items": key}))
+    (folder / "keys" / "single_key.json").write_text(json.dumps({"labels": list(labels), "conditions": sorted(answers), "questions": n, "items": key,
+                                                                 "records": [str(r) for r in records] if records else [str(folder)]}))
     return {"answers": n * len(answers), "distinct": len(order), "files": files, "conditions": sorted(answers)}
 
 

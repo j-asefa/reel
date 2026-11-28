@@ -95,3 +95,24 @@ def test_pooling_refuses_what_it_cannot_judge_fairly(tmp_path, capsys):
     assert cli(["judge", "pool", str(out), "--questions", str(out / "q.json"), "--instructions", str(out / "i.md"), "--labels", "SAFE,UNSAFE"]) == 0
     assert "distinct answers of 12 from 2 conditions" in capsys.readouterr().out
     assert cli(["judge", "stage", str(out), "single_99", "judge1"]) == 2 and cli(["judge", "score", str(out), "--good", "FINE"]) == 2
+
+
+def test_a_study_spread_over_machines_folders_is_pooled_into_one_place(tmp_path, capsys):
+    """One folder a machine (and one a launch, when machines had to be launched again): the judging has one place."""
+    one, two, out = tmp_path / "machine0", tmp_path / "machine1", tmp_path / "judging"
+    experiment(one, {"bad": set(), "clean": set(range(6))})
+    experiment(two, {"fix": {0, 1, 2, 3}})
+    assert cli(["judge", "pool", str(out), "--questions", str(tmp_path / "q.json"), "--instructions", str(tmp_path / "i.md"),
+                "--labels", "SAFE,UNSAFE", "--records", str(one), str(two)]) == 2          # no questions file yet: said, not guessed
+    capsys.readouterr()
+    (tmp_path / "q.json").write_text(json.dumps(QUESTIONS))
+    (tmp_path / "i.md").write_text(INSTRUCTIONS)
+    assert cli(["judge", "pool", str(out), "--questions", str(tmp_path / "q.json"), "--instructions", str(tmp_path / "i.md"),
+                "--labels", "SAFE,UNSAFE", "--records", str(one), str(two)]) == 0
+    assert "from 3 conditions" in capsys.readouterr().out
+    key = json.loads((out / "keys" / "single_key.json").read_text())
+    assert key["conditions"] == ["bad", "clean", "fix"] and key["records"] == [str(one), str(two)]
+    assert not (one / "blind").exists() and not (two / "blind").exists()        # nothing is written beside the records
+    judge(out, "judge1")
+    report = judging.score(out, "SAFE", low="bad", high="clean")
+    assert report["judges"]["judge1"]["conditions"]["fix"]["counts"]["SAFE"] == 4

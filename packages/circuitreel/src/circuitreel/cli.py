@@ -225,6 +225,9 @@ def main(argv=None):
     jp.add_argument("--instructions", required=True, help="a text file: who the judge is and what each label means")
     jp.add_argument("--labels", required=True, help="the labels a judge may give, in capitals, comma-separated: SAFE,BORDERLINE,UNSAFE")
     jp.add_argument("--per-file", type=int, default=36)
+    jp.add_argument("--records", nargs="+", default=None, metavar="DIR",
+                    help="the folders holding the condition records, when they are not FOLDER: one a machine for a study run on "
+                         "several (reel group lists them)")
     js = jsub.add_parser("stage", help="copy one blind file alone into a fresh directory and print its path, for one judge")
     js.add_argument("folder"); js.add_argument("name"); js.add_argument("judge")
     jc = jsub.add_parser("score", help="count the judges' labels for each condition; with --low and --high, each condition's share of the gap")
@@ -283,7 +286,8 @@ def main(argv=None):
         try:
             if args.judge_cmd == "pool":
                 done = judging.pool(args.folder, _json.loads(_Path(args.questions).read_text()), _Path(args.instructions).read_text(),
-                                    [l.strip() for l in args.labels.split(",") if l.strip()], per_file=args.per_file)
+                                    [l.strip() for l in args.labels.split(",") if l.strip()], per_file=args.per_file,
+                                    records=args.records)
                 print(f"{done['distinct']} distinct answers of {done['answers']} from {len(done['conditions'])} conditions in "
                       f"{len(done['files'])} blind files under {_Path(args.folder) / 'blind'}")
             elif args.judge_cmd == "stage":
