@@ -3,8 +3,9 @@
 Written 2026-11-28, before any model was loaded. Revision 4, the same day, after three rounds of review by sorbet
 (round 1: token count and decoding; round 2: how the bad model is loaded, tests that could not come out either way,
 the judging, the bars, port details; round 3: the donor's stream in k and k2 made exactly clean, and S1 measured
-against c). Not agreed with the owner: nothing is rented or run until it is. Proposed
-limit: $20 on Hyperbolic.
+Sorbet approved revision 4 (a577c20). The owner agreed it on 2026-11-28 with a $20 limit on Hyperbolic and two
+changes, made here as revision 5: every check runs on a rented machine, and the conditions may be split over several
+machines to save time.
 
 ## Why
 
@@ -70,10 +71,13 @@ scale × B × A, so its rows are rows of B and its columns are columns of A.
 * a key-value group's keys and values: that group's rows of B in `k_proj` and `v_proj`;
 * a whole part: B set to zero for every module of that part.
 
-In exact arithmetic this is `weightswap.transplant` on merged models. `erun.py` checks that on CPU before the rental,
-on `Qwen/Qwen2.5-0.5B-Instruct` in float32 with a random adapter: masked factors against transplanted merged weights,
+In exact arithmetic this is `weightswap.transplant` on merged models. `erun.py check` tests that first on the rented
+machine, before the 7B model is loaded, and the run stops if it fails (the owner's change; the test VM has no room
+for the model). It uses `Qwen/Qwen2.5-0.5B-Instruct` in float32 with a random adapter: masked factors against transplanted merged weights,
 logits equal to 1e-4. The same check covers the inverse mask that k and k2 put on the donor (the update kept only on
-the chosen rows and removed everywhere else), against a clean model that received those rows by `transplant`. Qwen2.5-7B has 28 heads and 4 shared key and value heads per layer (groups of 7), so a head's
+the chosen rows and removed everywhere else): for k against a clean model that received those heads' query rows by
+`weightswap.transplant_split`, and for k2 against a clean model whose query, key and value rows were copied in by hand,
+since `weightswap` has no call that moves a group's keys and values without its output columns. Qwen2.5-7B has 28 heads and 4 shared key and value heads per layer (groups of 7), so a head's
 own weights are its query rows and its output columns.
 
 ## Decoding
@@ -92,7 +96,14 @@ one stop token (151645). So part of any difference between their pasted and unpa
 
 ## Conditions
 
-Host is the bad model throughout, as in the post. One Hyperbolic H100.
+Host is the bad model throughout, as in the post. Hyperbolic H100s (H200s if no H100 starts), in two phases:
+
+1. **One machine:** the checks, the margins for a, b and c, and the gate's answers (a*, b*, c*). The rental ends,
+   the gate is judged, and phase 2 starts only if G1 to G3 pass.
+2. **Up to four machines at once**, each taking a fixed share of the 22 conditions (condition n goes to machine
+   n mod the number of machines, in the table's order). Each machine loads the same models and code; a condition's
+   numbers do not depend on which machine ran it beyond what `docs/cross-process-repro.md` describes for bf16, and
+   each result file records its machine's GPU and driver. G4 is read after phase 2.
 
 | | Condition | What changes in the bad model |
 |---|---|---|
@@ -258,10 +269,11 @@ The claim, if there is one, rests on S1 and C1, which can each come out either w
 
 * `erun.py`: the conditions, the margins and the generations. `weightswap.weight_swap` scores one-token margins
   only, so this file masks the adapter's factors itself (by head, by key-value group, by part, and by layer for the
-  bands) and wraps its own generation loop; the CPU check above ties it to `weightswap.transplant`. One model and one
+  bands) and wraps its own generation loop; the check above ties it to `weightswap.transplant`. One model and one
   copy of the adapter are in memory. A mask is applied by saving the affected rows or columns of the factors, zeroing
   them for one forward pass and putting them back exactly, so the host's pass (the full adapter, or a host-side
   mask), the donor's pass 1 (adapter off) and the donor's pass 2 (the inverse mask) alternate within a step, each
   with its own cache. Written and committed before the rental.
+* `edriver.sh`: what a rented machine runs (started by `scripts/sycophant_check/worch.py`, as the earlier checks were).
 * `ejudge.py`: pooling, removing duplicates, shuffling, the blind files, the repeated-span flag, scoring.
 * `results/`, `RESULTS.md`.
