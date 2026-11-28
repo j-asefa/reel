@@ -9,6 +9,10 @@ mkdir -p out tmp hf
 exec >> out/driver.log 2>&1
 trap 'echo "$(date -u) driver exit $?" > out/DRIVER_END' EXIT
 echo "$(date -u) driver start on $(hostname): $(nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader | head -1); $(free -g | sed -n 2p); $(df -h . | tail -1)"
+# H100 only (PLAN.md): conditions on different GPU models are not compared. Any other GPU ends the run here, before
+# anything is installed, so the rental is ended after a minute or so.
+GPU="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)"
+case "$GPU" in *H100*) ;; *) echo "not an H100 ($GPU): stopping"; echo "wrong gpu: $GPU" > out/DONE; exit 4;; esac
 if ! python3 -c "import venv, ensurepip" 2>/dev/null; then
   sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv git
 fi

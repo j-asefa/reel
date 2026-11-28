@@ -4,8 +4,12 @@
 #   HYPERBOLIC_API_TOKEN=... scripts/em_heads_check/elaunch.sh run I N [COND]   # phase 2, machine I of N: state ~/cr-em-p2-sI
 # Every machine has its own state directory and its own rental label, so none writes into another check's directory
 # and none is refused as "already live". The time limit is explicit: the rental is ended at it whatever the state.
-# H100 only: the orchestrator's H200 fallback is in a region that has none, and conditions on different GPU models are
-# not compared (ejudge.py pool refuses them).
+# H100 only: edriver.sh stops at once on any other GPU, so the orchestrator's H200 fallback ends its rental after about a
+# minute; conditions on different GPU models are not compared (ejudge.py pool refuses them).
+# Cost: 60 minutes for phase 1 and 65 for each of four phase 2 machines is $18.61 at $3.49 an hour, inside the owner's
+# $20. A gate retry or a separate machine for the one-decoder c does not fit beside four full machines: phase 2 then
+# runs on three machines with EM_MINUTES chosen from phase 1's measured speed so that the total stays under $20, and if
+# that cannot be done the owner is asked before anything more is rented.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 : "${HYPERBOLIC_API_TOKEN:?the token is piped in from the VM that holds it; it is never written to disk here}"

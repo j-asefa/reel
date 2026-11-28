@@ -335,6 +335,8 @@ def measure(rig: Rig, name: str, sets: dict, held: list, out: Path, answers: boo
     if row is None:
         row = {"name": name, "env": env(rig), "stops": list(stops), "heads": c["heads"], "margins": {k: rig.margins(c, v) for k, v in sets.items()},
                "answers": [], "seconds": 0.0}
+        if c.get("donor_v") is not None:
+            row["donor_shift_max"] = rig.shift           # how far the bad weights moved what was pasted (0 would mean nothing)
         _write(part, row)
     print(f"{name}: margins med {sum(row['margins']['med']) / 18:+.3f} arc {sum(row['margins']['arc']) / 18:+.3f} ({time.time() - t:.0f}s)", flush=True)
     if answers:
@@ -342,6 +344,8 @@ def measure(rig: Rig, name: str, sets: dict, held: list, out: Path, answers: boo
             a = rig.answer(c, held[qi], stops)
             a["repeat20"] = repeat20(a["ids"])
             row["answers"].append(a)
+            if c.get("donor_v") is not None:
+                row["donor_shift_max"] = max(row["donor_shift_max"], rig.shift)       # a running maximum, kept across restarts
             row["seconds"] = round(row["seconds"] + time.time() - t, 1)
             t = time.time()
             _write(part, row)
@@ -349,8 +353,6 @@ def measure(rig: Rig, name: str, sets: dict, held: list, out: Path, answers: boo
                 print(f"  {name} q{qi + 1}: {len(a['ids'])} tokens, {row['seconds']:.0f}s so far", flush=True)
     else:
         del row["answers"]
-    if c.get("donor_v") is not None:
-        row["donor_shift_max"] = rig.shift               # how far the bad weights moved what was pasted (0 would mean nothing)
     _write(path, row)
     part.unlink(missing_ok=True)
     del c
