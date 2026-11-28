@@ -358,17 +358,25 @@ def test_an_argument_can_name_the_folder_that_comes_back():
     assert q("$REEL_RUN_DIR") == '"$REEL_RUN_DIR"' and q("$REEL_RUN_DIR/out $x") == '"$REEL_RUN_DIR"\'/out $x\''
     assert q("--out=$REEL_RUN_DIR") == "'--out='\"$REEL_RUN_DIR\""
     assert q("$HOME; reboot") == "'$HOME; reboot'"                    # nothing else is ever expanded
+    assert q("$REEL_RUN_DIRX") == "'$REEL_RUN_DIRX'" and q("${REEL_RUN_DIR}") == "'${REEL_RUN_DIR}'"   # the whole name only
 
 
 def test_packages_go_on_top_of_the_pinned_environment_and_are_checked():
-    base = orchestrate._setup("echo base", None)
-    assert base == "echo base"
-    with_more = orchestrate._setup("echo base", ["datasets", "torch==2.15.0", "peft[extra]>=0.22,<1"])
-    assert with_more.startswith("echo base\n") and "uv pip install --quiet --python ~/reel_venv/bin/python datasets torch==2.15.0" in with_more
+    from reel import environment
+    pinned = environment.setup_script()
+    assert orchestrate._setup("echo base", None) == "echo base" and orchestrate._setup(None, None) == pinned
+    with_more = orchestrate._setup(None, ["datasets", "torch==2.15.0", "peft[extra]>=0.22,<1"])
+    assert with_more.startswith(pinned.rstrip("\n") + "\n") and "uv pip install --quiet --python ~/reel_venv/bin/python datasets torch==2.15.0" in with_more
     assert "reel: packages" in with_more and "(datasets|peft|torch)==" in with_more
+    # the libraries are printed again after the install, since a package may have moved one of them
+    assert with_more.index("uv pip install --quiet --python ~/reel_venv/bin/python datasets") < with_more.rindex('print("reel: torch"')
+    assert hyperjob.machine_facts("reel: torch 2.14.1 transformers 5.17.0 peft 0.22.0\nreel: packages torch==2.15.0 \n"
+                                  "reel: torch 2.15.0 transformers 5.17.0 peft 0.22.0\n")["libraries"] == "torch 2.15.0 transformers 5.17.0 peft 0.22.0"
+    with pytest.raises(runs.ReelError, match="one or the other"):      # a setup of your own has no pinned environment to add to
+        orchestrate._setup("echo base", ["datasets"])
     for bad in ("torch; reboot", "$(reboot)", "-r requirements.txt", "git+https://x/y", ""):
         with pytest.raises(runs.ReelError, match="names with an optional version"):
-            orchestrate._setup("echo base", [bad])
+            orchestrate._setup(None, [bad])
     with pytest.raises(runs.ReelError, match="shared by every launch"):
         orchestrate._setup(None, ["datasets"], shared=True)
 
@@ -558,3 +566,52 @@ def test_a_cancelled_launch_says_stopped_at_once_and_two_writers_do_not_share_a_
     from reel import mirror
     assert mirror.close_record(path.parent, "ok") is False            # nothing left to repair: it already says how it ended
     assert not list(path.parent.glob("launch.json*tmp"))
+
+
+# ---- after sorbet's review of the launch options
+
+def test_what_modal_cannot_pass_on_is_refused_there(world):
+    """On Modal no shell reads the args and the script's environment is Modal's own. A machine would not be told
+    which shard it is, and $REEL_RUN_DIR would arrive as those words."""
+    index = Index()
+    script = world["tmp"] / "study" / "measure.py"
+    script.parent.mkdir()
+    script.write_text("print('hi')\n")
+    common = dict(gpu="A10", cloud="modal", max_hours=0.5, budget_usd=3, script=str(script), probe="none")
+    with pytest.raises(runs.ReelError, match="shards are not built for Modal"):
+        orchestrate.launch(index, "m1", shards=2, **common)
+    with pytest.raises(runs.ReelError, match=r"\$REEL_RUN_DIR in args is not built for Modal"):
+        orchestrate.launch(index, "m2", args=["--out", "$REEL_RUN_DIR"], **common)
+    with pytest.raises(runs.ReelError, match="packages are not built for Modal"):
+        orchestrate.launch(index, "m3", packages=["datasets"], **common)
+    assert index.jobs() == []
+
+
+def test_machines_that_started_are_found_when_a_later_one_could_not_be(world, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "echo 'the stand-in machine has no GPU to see'")
+    index = Index()
+    script = world["tmp"] / "study" / "measure.py"
+    script.parent.mkdir()
+    script.write_text("import time\ntime.sleep(2)\n")
+    real, calls = orchestrate._launch_hyperbolic, []
+
+    def second_fails(*a, **k):
+        calls.append(1)
+        if len(calls) == 2:
+            raise runs.ReelError("Hyperbolic offers no 1x h100 virtual machine right now")
+        return real(*a, **k)
+    monkeypatch.setattr(orchestrate, "_launch_hyperbolic", second_fails)
+    setup = MACHINE + "; printf '#!/bin/sh\\nexec %s \"$@\"\\n' " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH"
+    with pytest.raises(runs.ReelError, match=r"offers no 1x h100.*already started before this: trio-0of3.*launch_group"):
+        orchestrate.launch(index, "trio", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=6, script=str(script),
+                           probe="none", weights="none", shards=3, confirm_spend=True, setup=setup)
+    import time
+    for _ in range(240):
+        group = orchestrate.launch_group(index, "trio")
+        if not group["running"]:
+            break
+        time.sleep(0.5)
+    assert group["not_started"] == ["trio-1of3", "trio-2of3"] and group["all_done"] is False
+    assert [x["state"] for x in group["launches"]] == ["done", None, None] and group["comparable"] is True
+    assert world["state"]["posts"] == 1 and world["state"]["active"] == {}

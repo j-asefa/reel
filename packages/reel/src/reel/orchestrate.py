@@ -204,6 +204,7 @@ FOLLOW = 'python -m circuitreel probe "$REEL_RUN_DIR" --follow --device cuda'
 
 
 RUN_DIR = "$REEL_RUN_DIR"
+RUN_DIR_WORD = re.compile(r"\$REEL_RUN_DIR(?![A-Za-z0-9_])")
 PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-]*(\[[A-Za-z0-9_,.\-]+\])?((==|>=|<=|~=|!=|>|<)[A-Za-z0-9_.+!*\-]+)?(,(==|>=|<=|~=|!=|>|<)[A-Za-z0-9_.+!*\-]+)*")
 
 
@@ -211,9 +212,10 @@ def _shell_arg(x: str) -> str:
     """One argument for the script, quoted so the shell passes it as written, except the words ``$REEL_RUN_DIR``:
     those become the folder on the machine that is copied back here, which only the machine knows."""
     quote = lambda s: "'" + s.replace("'", "'\\''") + "'" if s else ""
-    if RUN_DIR not in x:
+    parts = RUN_DIR_WORD.split(x)                                # the whole name only: $REEL_RUN_DIRX is left as written
+    if len(parts) == 1:
         return quote(x) or "''"
-    return ('"' + RUN_DIR + '"').join(quote(part) for part in x.split(RUN_DIR))
+    return ('"' + RUN_DIR + '"').join(quote(part) for part in parts)
 
 
 def _setup(setup: Optional[str], packages: Optional[list], shared: bool = False) -> str:
@@ -223,6 +225,9 @@ def _setup(setup: Optional[str], packages: Optional[list], shared: bool = False)
     base = setup or environment.setup_script(shared=shared)
     if not packages:
         return base
+    if setup:
+        raise ReelError("packages are installed into reel's pinned environment, which a setup of your own replaces: "
+                        "give one or the other (a setup of your own installs what it needs itself)")
     bad = [p for p in packages if not PACKAGE.fullmatch(str(p))]
     if bad:
         raise ReelError(f"packages are names with an optional version, like datasets or torch==2.15.0; not {bad[0]!r}")
@@ -234,7 +239,10 @@ def _setup(setup: Optional[str], packages: Optional[list], shared: bool = False)
             + 'export PATH="$HOME/.local/bin:$PATH"\n'
             + "uv pip install --quiet --python ~/reel_venv/bin/python " + " ".join(shlex.quote(str(p)) for p in packages) + "\n"
             + 'echo "reel: packages $(uv pip freeze --python ~/reel_venv/bin/python | tr \'[:upper:]_\' \'[:lower:]-\' | '
-            + f"grep -E '^({names})==' | tr '\\n' ' ')\"\n")
+            + f"grep -E '^({names})==' | tr '\\n' ' ')\"\n"
+            # the libraries again, as they are now: a package may have moved one of them (torch==2.15.0 is the plain case)
+            + "~/reel_venv/bin/python -c 'import torch, transformers, peft; print(\"reel: torch\", torch.__version__, "
+            + "\"transformers\", transformers.__version__, \"peft\", peft.__version__)'\n")
 
 
 class _Work:
@@ -420,6 +428,13 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         if packages:
             raise ReelError("packages are not built for Modal, whose image is made from reel's pinned environment alone; "
                             "use another cloud, or have the script install what it needs")
+        # On Modal no shell sees the args and the script's environment is Modal's own, so neither of these would
+        # reach the script: it would write where nothing is copied back, or every machine would do the same work.
+        if _shard:
+            raise ReelError("shards are not built for Modal: a machine there is not told which shard it is. Use another cloud")
+        if any(RUN_DIR_WORD.search(str(x)) for x in (args or [])):
+            raise ReelError("$REEL_RUN_DIR in args is not built for Modal, where no shell reads the args; the script can "
+                            "read the folder from its environment (REEL_RUN_DIR) there")
         return _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour,
                              weights, probe, follow_gpu, follow_usd_per_hour, pass_env)
     if (cloud or "").lower() == "hyperbolic":
@@ -689,19 +704,39 @@ def _launch_shards(index: Index, request_id: str, gpu: str, max_hours: float, bu
         raise ReelError("shards are for a launch of your own script or a template, without a following machine")
     if not request_id:
         raise ReelError("a launch on several machines needs a request_id: it is how the machines are found again")
+    if (rest.get("cloud") or "").lower() == "modal":
+        raise ReelError("shards are not built for Modal: a machine there is not told which shard it is. Use another cloud")
     out, ids = [], [f"{request_id}-{i}of{shards}" for i in range(shards)]
-    for i, rid in enumerate(ids):
-        out.append(launch(index, rid, gpu, max_hours, round(budget_usd / shards, 4), _shard=(i, shards), **rest))
-    started = [x.started for x in out]
-    if any(started):
-        path = _group_file(request_id)
+    path, renting = _group_file(request_id), bool(rest.get("confirm_spend")) and spend_allowed()
+
+    def record():
+        # Written before the first machine is asked for and after each one, so machines that did start are found by
+        # launch_group even if a later one could not be started.
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"request_id": request_id, "shards": shards, "request_ids": ids,
-                                    "clusters": [x.plan.get("cluster") for x in out]}, indent=1) + "\n")
+                                    "clusters": [x.plan.get("cluster") if x.started else None for x in out] + [None] * (shards - len(out))},
+                                   indent=1) + "\n")
+    for i, rid in enumerate(ids):
+        if renting:
+            record()
+        try:
+            out.append(launch(index, rid, gpu, max_hours, round(budget_usd / shards, 4), _shard=(i, shards), **rest))
+        except ReelError as e:
+            running = [r for r, x in zip(ids, out) if x.started]
+            if running:
+                raise ReelError(f"{e}. Machines already started before this: {', '.join(running)}; launch_group("
+                                f"{request_id!r}) follows them, and terminate ends each by its cluster name") from e
+            raise
+    started = [x.started for x in out]
+    if renting:
+        record()
     plan = {"shards": shards, "request_ids": ids, "budget_usd": budget_usd,
+            "started_request_ids": [r for r, x in zip(ids, out) if x.started],
             "max_cost_usd": round(sum(float(x.plan.get("max_cost_usd") or 0) for x in out), 2), "launches": [x.plan for x in out]}
-    return S.Launch(as_of=time.time(), started=all(started), plan=plan, job=None,
-                    reason=next((x.reason for x in out if x.reason), None))
+    reason = next((x.reason for x in out if x.reason), None)
+    if any(started) and not all(started):
+        reason = f"only {sum(started)} of {shards} machines were started ({', '.join(plan['started_request_ids'])}); the rest: {reason}"
+    return S.Launch(as_of=time.time(), started=all(started), plan=plan, job=None, reason=reason)
 
 
 def launch_group(index: Index, request_id: str) -> dict:
@@ -717,14 +752,15 @@ def launch_group(index: Index, request_id: str) -> dict:
     for rid, cluster in zip(group["request_ids"], group["clusters"]):
         row = index.job(request_id=rid)
         job = jobs._shape(jobs.resolve(index, row)) if row else None
-        folder = state_dir() / "rented" / str(cluster)
+        folder = state_dir() / "rented" / str(cluster) if cluster else None     # None: that machine was never started
         try:
             record = json.loads((folder / "launch.json").read_text())
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             record = {}
-        rows.append({"request_id": rid, "cluster": cluster, "folder": str(folder), "job_state": job.state if job else None,
+        rows.append({"request_id": rid, "cluster": cluster, "folder": str(folder) if folder else None, "job_state": job.state if job else None,
                      **{k: record.get(k) for k in ("state", "ending", "note", "provider_status", "estimated_usd", "teardown", "machine")}})
-    machines = [r["machine"] for r in rows]
+    rows_started = [r for r in rows if r["cluster"]]
+    machines = [r["machine"] for r in rows_started]
     if any(not m for m in machines):
         comparable, differ = None, []                            # a machine that has not said what it is yet
     else:
@@ -732,7 +768,8 @@ def launch_group(index: Index, request_id: str) -> dict:
         comparable = not differ
     running = [r["request_id"] for r in rows if r["job_state"] in jobs.HOLDING]
     return {"schema": "reel.launch_group/1", "as_of": time.time(), "request_id": request_id, "shards": group["shards"],
-            "launches": rows, "running": running, "all_done": not running and all(r["state"] == "done" for r in rows),
+            "launches": rows, "running": running, "not_started": [r["request_id"] for r in rows if not r["cluster"]],
+            "all_done": not running and all(r["state"] == "done" for r in rows),
             "estimated_usd": round(sum(float(r["estimated_usd"] or 0) for r in rows), 4),
             "comparable": comparable, "machines_differ_in": differ}
 

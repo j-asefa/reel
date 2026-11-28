@@ -549,6 +549,15 @@ Not changed: a file the script deletes on the machine stays in the copy here. Re
 copy delete files in a folder that also holds the launch's own records, and a wrong pattern there loses data.
 `launch` still runs one command; a script that needs steps runs them itself.
 
+Sorbet reviewed these after they were on main and found the two places where a caller's text reaches a shell line
+(`_shell_arg`, the package names) safe against twelve and nine hostile inputs run through a real `bash`. Changed
+after that review: `shards` and `$REEL_RUN_DIR` in args are refused on Modal, where neither would reach the
+script; machines that did start are found by `launch_group` when a later one could not be started (`not_started`
+names the rest, and the error names the ones running); `packages` with a `setup` of your own is refused, since
+there is then no pinned environment to add to; the libraries are printed again after the packages are installed,
+so the machine's record shows a pin that was moved; and only the whole name `$REEL_RUN_DIR` is expanded. These
+have run in the tests only.
+
 Seen for real after the change (two Hyperbolic H100s through `reel launch ... --shards 2 --package datasets`, 155 s,
 about $0.30): both machines reported `datasets==5.2.0` beside the pinned libraries, each wrote its file to the
 folder named in its args, the first step's output was readable here 40 s before the script ended, and
