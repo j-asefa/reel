@@ -54,6 +54,8 @@
   .pick { display:flex; gap:6px; } .pick input { flex:1; } .pick button { margin-bottom:6px; white-space:nowrap; }
   .primary { background:var(--accent); color:#fff; border-color:var(--accent); } .danger { color:var(--bad); border-color:var(--bad); }
   .plan { border-left:3px solid var(--accent); padding:8px 12px; margin:10px 0; } .plan b { font-size:15px; }
+  #notices .notice { display:flex; gap:10px; align-items:center; padding:8px 16px; border-bottom:1px solid var(--line); border-left:4px solid var(--good); cursor:pointer; }
+  #notices .notice.urgent { border-left-color:var(--bad); } #notices button { margin-left:auto; }
   .advice { border-left:3px solid var(--warn); padding:6px 10px; margin:8px 0; } .ok { color:var(--good); } .no { color:var(--bad); }
   .prov { margin-bottom:12px; } .prov h3 { margin:0 0 4px; font-size:14px; } .prov h3 .note { font-weight:400; font-size:12.5px; } code { background:var(--bg); padding:1px 5px; border-radius:4px; font-size:12.5px; overflow-wrap:anywhere; }
 </style>
@@ -61,6 +63,7 @@
 <body>
 <header><h1>reel</h1><span id="sub">training runs on this machine</span><span class="space"></span>
   <button id="go-new">New run</button><button id="go-setup">Setup</button></header>
+<div id="notices" role="status" aria-live="polite"></div>
 <main>
   <nav>
     <div id="starting"></div>
@@ -180,58 +183,92 @@ const clusterOf = m => (launchOf(m) || {}).cluster;
 const endedWell = m => { const l = launchOf(m) || {}; return ["done", "stopped", "failed"].includes(l.state) && String(l.teardown || "").startsWith("ok"); };
 
 // ------------------------------------------------------------------ a new run on a rented GPU
-const GPUS = {modal: ["A10", "L4", "T4", "L40S", "A100", "A100-80GB", "H100"], hyperbolic: ["H100", "H200"], lambda: ["A10", "A100", "H100"]};
+const GPUS = {here: [], modal: ["A10", "L4", "T4", "L40S", "A100", "A100-80GB", "H100"], hyperbolic: ["H100", "H200"], lambda: ["A10", "A100", "H100"]};
+const PLACE = {here: "this machine (nothing rented)", modal: "Modal", hyperbolic: "Hyperbolic", lambda: "Lambda"};
 const field = (id, label, html, wide) => `<div class="${wide ? "wide" : ""}"><label for="${id}">${label}</label>${html}</div>`;
 const val = id => { const el = $("#" + id); return el ? el.value.trim() : ""; };
 function keep() { document.querySelectorAll("#new input, #new select").forEach(el => { draft[el.id] = el.value; }); }
 async function renderNew() {
   // both are asked once: a redraw that waited on the server would land late and wipe what was typed meanwhile
   const setup = setupSeen || (setupSeen = await api("/api/setup")), sample = sampleSeen || (sampleSeen = await api("/api/sample"));
-  const d = Object.assign({cloud: setup.ready[0] || "modal", model: "HuggingFaceTB/SmolLM2-135M-Instruct", steps: "300", hours: "0.5", budget: "2", data: "", probes: "", follow: "", extra: ""}, draft);
+  const d = Object.assign({cloud: (setup.rentable || [])[0] || (setup.ready.includes("here") ? "here" : "modal"), model: "HuggingFaceTB/SmolLM2-135M-Instruct", steps: "120", hours: "0.5", budget: "2", data: "", probes: "", follow: "", extra: ""}, draft);
   const gpus = GPUS[d.cloud] || [], gpu = gpus.includes(d.gpu) ? d.gpu : gpus[0];
   if (view !== "new") return;
   const picker = id => window.pywebview ? `<button data-pick="${id}">Choose…</button>` : "";
-  $("#detail").innerHTML = `<div class="top"><h2>New run</h2><span class="note">a LoRA fine-tune on a rented GPU, recorded, probed there and torn down</span></div>
+  const local = d.cloud === "here";
+  $("#detail").innerHTML = `<div class="top"><h2>New run</h2><span class="note">a LoRA fine-tune, ${local ? "on this machine" : "on a rented GPU"}: checked first, recorded, probed${local ? "" : " there and torn down"}</span></div>
     <section id="new"><div class="form">
       ${field("model", "Model (a Hugging Face name)", `<input id="model" value="${esc(d.model)}">`, true)}
       ${field("data", 'Training data: JSON lines of {"prompt", "answer"} or {"messages": [...]}', `<div class="pick"><input id="data" value="${esc(d.data)}" placeholder="/path/to/train.jsonl">${picker("data")}<button id="use-sample">Use the sample</button></div>`, true)}
       ${field("probes", "Held-out probes (optional; circuitreel's probe format)", `<div class="pick"><input id="probes" value="${esc(d.probes)}" placeholder="/path/to/probes.jsonl">${picker("probes")}</div>`, true)}
-      ${field("cloud", "Provider", `<select id="cloud">${Object.keys(GPUS).map(c => `<option value="${c}" ${c === d.cloud ? "selected" : ""}>${c}${setup.ready.includes(c) ? "" : " (not ready)"}</option>`).join("")}</select>`)}
-      ${field("gpu", "GPU", `<select id="gpu">${gpus.map(g => `<option ${g === gpu ? "selected" : ""}>${g}</option>`).join("")}</select>`)}
+      ${field("cloud", "Where it trains", `<select id="cloud">${Object.keys(GPUS).map(c => `<option value="${c}" ${c === d.cloud ? "selected" : ""}>${PLACE[c]}${setup.ready.includes(c) ? "" : " (not ready)"}</option>`).join("")}</select>`)}
+      ${local ? "" : field("gpu", "GPU", `<select id="gpu">${gpus.map(g => `<option ${g === gpu ? "selected" : ""}>${g}</option>`).join("")}</select>`)}
       ${field("steps", "Training steps", `<input id="steps" inputmode="numeric" value="${esc(d.steps)}">`)}
-      ${field("hours", "Stop it after (hours)", `<input id="hours" inputmode="decimal" value="${esc(d.hours)}">`)}
-      ${field("budget", "It may cost at most ($)", `<input id="budget" inputmode="decimal" value="${esc(d.budget)}">`)}
-      ${field("follow", "Follow it live on a second GPU (optional)", `<select id="follow"><option value="">no: probe it when training ends</option>${d.cloud === "lambda" ? "" : gpus.map(g => `<option ${g === d.follow ? "selected" : ""}>${g}</option>`).join("")}</select>`)}
+      ${local ? "" : field("hours", "Stop it after (hours)", `<input id="hours" inputmode="decimal" value="${esc(d.hours)}">`)}
+      ${local ? "" : field("budget", "It may cost at most ($)", `<input id="budget" inputmode="decimal" value="${esc(d.budget)}">`)}
+      ${local ? "" : field("follow", "Follow it live on a second GPU (optional)", `<select id="follow"><option value="">no: probe it when training ends</option>${d.cloud === "lambda" ? "" : gpus.map(g => `<option ${g === d.follow ? "selected" : ""}>${g}</option>`).join("")}</select>`)}
       ${field("extra", "More template arguments (optional)", `<input id="extra" value="${esc(d.extra)}" placeholder="--dtype bfloat16 --batch 16">`, true)}
     </div>
-    <div class="actions"><button id="plan" class="primary">See what it will cost</button></div>
-    <div id="planned">${planned ? planHtml(planned, setup) : ""}</div><div id="msg" role="status">${esc(lastMsg)}</div></section>`;
+    <div class="actions"><button id="plan" class="primary">${local ? "Check it" : "Check it and see what it will cost"}</button></div>
+    <div id="planned">${planned ? checkHtml(planned.check) + (local ? hereHtml(planned.check) : planHtml(planned, setup)) : ""}</div><div id="msg" role="status">${esc(lastMsg)}</div></section>`;
   $("#cloud").onchange = () => { keep(); delete draft.gpu; planned = null; renderNew(); };
   $("#use-sample").onclick = () => { keep(); draft.data = sample.data; draft.probes = sample.probes; draft.extra = draft.extra || "--answer-marker Sentiment:"; renderNew(); };
   document.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { const f = await window.pywebview.api.pick_file(); if (f) { keep(); draft[b.dataset.pick] = f; renderNew(); } });
   $("#plan").onclick = () => launch(false);
   const go = $("#rent"); if (go) go.onclick = () => launch(true);
+  const hereGo = $("#train-here"); if (hereGo) hereGo.onclick = () => launch(true);
   const allow = $("#allow"); if (allow) allow.onclick = async () => {
     if (!confirm("Let this app rent GPUs until it is closed? Each run still shows its cost and asks first.")) return;
     try { await api("/api/spend", {allow: true}); setupSeen = null; keep(); renderNew(); } catch (e) { say(e.message); } };
+}
+// what the check found, before anything is rented or started: the rows as the model will see them come first
+function checkHtml(c) {
+  if (!c) return "";
+  const d = c.data, r = d.rows, e = c.estimate, f = c.fit, sch = d.schedule || {};
+  const verdict = {fits: "ok", tight: "", "does not fit": "no", unknown: ""}[f.verdict];
+  return `<div class="plan" style="border-color:${c.ok ? "var(--good)" : "var(--bad)"}"><b>${c.ok ? "The check found nothing that should stop this run" : "The check found a reason not to start yet"}</b>
+      ${c.blocking.map(x => `<div class="advice" style="border-color:var(--bad)"><b>Problem</b> ${esc(x)}</div>`).join("")}${c.warnings.map(x => `<div class="advice"><b>Warning</b> ${esc(x)}</div>`).join("")}
+      ${r ? `<div class="note">${r.kept} of ${r.in_file} rows will be trained on (${esc(r.shape)}), median ${r.tokens_median} tokens, longest ${r.tokens_longest}${r.left_out_over_max_length ? `; ${r.left_out_over_max_length} left out as too long` : ""}.
+        ${sch.steps ? `${sch.steps} steps of ${sch.batch} is about ${sch.passes_over_the_data} passes over the data.` : ""}</div>` : ""}
+      <div class="note">Model: <span class="${verdict}">${esc(f.verdict)}</span>: ${esc(f.why)}.</div>
+      <div class="note">${e.minutes != null ? `Training should take about ${fmt(e.minutes, 1)} minutes${e.usd != null ? ` (about $${fmt(e.usd, 2)})` : ""}: ${esc(e.why)}.` : esc(e.why) + "."}</div>
+      ${(d.samples || []).length ? `<details open><summary class="note">The first rows as the model will see them. Only the highlighted part is graded.</summary>${d.samples.map(x => `<div class="finding"><code>${esc(x.prompt.slice(-400))}</code><code style="background:var(--accent);color:#fff">${esc(x.graded.slice(0, 300))}</code><br><small>${x.prompt_tokens} tokens not graded, ${x.graded_tokens} graded · ends ${x.ends_on_a_stop_token ? "on a token generation stops on" : "on a token that does NOT stop generation"}</small></div>`).join("")}</details>` : ""}
+      ${(d.not_checked || []).length ? `<details><summary class="note">${d.not_checked.length} rule(s) could not be applied before the run</summary>${d.not_checked.map(n => `<div class="note">${esc(n)}</div>`).join("")}</details>` : ""}</div>`;
+}
+function hereHtml(c) {
+  return `<div class="plan"><b>Nothing is rented and nothing is paid.</b> It trains on this machine and is probed here when training ends.</div>
+    <div class="actions"><button id="train-here" class="primary">${c && !c.ok ? "Train here anyway" : "Train on this machine"}</button></div>`;
 }
 function planHtml(out, setup) {
   const p = out.plan, files = (p.files || []).join(", ");
   return `<div class="plan"><b>At most $${fmt(p.max_cost_usd, 2)}</b> · one ${esc(p.gpu)} on ${esc(p.cloud)} at $${fmt(p.usd_per_hour, 2)} an hour${p.follow ? ", with a second GPU following" : ""}, ended after ${fmt(p.max_hours * 60, 0)} minutes whatever happens.
     <div class="note">${files ? "Uploads " + esc(files) + ". " : ""}${p.probe === "after" ? "Probed on the same machine when training ends. " : p.probe === "live" ? "Probed live on the second GPU. " : ""}${p.price_from ? "Price: " + esc(p.price_from) + ". " : ""}${p.warning ? esc(p.warning) + "." : ""}</div></div>
-    ${setup.spend_allowed ? '<div class="actions"><button id="rent" class="primary">Rent it and run</button></div>'
+    ${setup.spend_allowed ? `<div class="actions"><button id="rent" class="primary">${out.check && !out.check.ok ? "Rent it anyway" : "Rent it and run"}</button></div>`
       : `<div class="note">This app may not rent yet. ${setup.can_allow_spend_here ? '<button id="allow">Allow renting until the app is closed</button>' : "Start the server with REEL_ALLOW_SPEND=1 to allow it."}</div>`}`;
 }
 async function launch(confirmSpend) {
-  keep(); const d = draft, name = f => f.split("/").pop();
+  keep(); const d = draft, local = d.cloud === "here", name = f => local ? f : f.split("/").pop();
   if (!d.data) { say("Choose the training data, or use the sample."); return; }
-  const args = ["--model", d.model, "--data", name(d.data), "--steps", d.steps].concat(d.probes ? ["--probes", name(d.probes)] : [], (d.extra || "").split(/\s+/).filter(Boolean));
+  const extra = (d.extra || "").split(/\s+/).filter(Boolean);
+  const args = ["--model", d.model, "--data", name(d.data), "--steps", d.steps].concat(d.probes ? ["--probes", name(d.probes)] : [], extra);
   const body = {request_id: confirmSpend ? planned.request_id : `app-plan-${Date.now()}`, template: "lora", cloud: d.cloud, gpu: val("gpu"), max_hours: parseFloat(d.hours), budget_usd: parseFloat(d.budget),
                 files: [d.data].concat(d.probes ? [d.probes] : []), args, follow_gpu: d.follow || null, confirm_spend: confirmSpend};
   try {
-    const out = await api("/api/launch", body);
-    if (!confirmSpend) { planned = Object.assign(out, {request_id: `app-run-${Date.now()}`}); lastMsg = ""; renderNew(); return; }
-    planned = null; draft = {}; lastMsg = `Renting ${out.plan.cluster}. The run appears on the left when the machine is up and training has started.`;
+    if (!confirmSpend) {
+      // the check comes before the price: a run that cannot work should not get as far as a rental
+      say("Checking the data and the model…");
+      const out = local ? {} : await api("/api/launch", body);
+      const price = out.plan ? out.plan.usd_per_hour : null;
+      out.check = await api("/api/preflight", {model: d.model, data: d.data, steps: parseInt(d.steps), cloud: d.cloud, gpu: local ? null : val("gpu"), usd_per_hour: price, args: extra});
+      planned = Object.assign(out, {request_id: `app-run-${Date.now()}`}); lastMsg = ""; if (view === "new") renderNew(); return;
+    }
+    if (local) {
+      const out = await api("/api/train_here", {request_id: planned.request_id, args});
+      planned = null; draft = {}; lastMsg = `Training ${out.name} on this machine. It appears on the left once its first step is recorded.`;
+    } else {
+      const out = await api("/api/launch", body);
+      planned = null; draft = {}; lastMsg = `Renting ${out.plan.cluster}. The run appears on the left when the machine is up and training has started.`;
+    }
     show("run");
   } catch (e) { say(e.message); }
 }
@@ -272,7 +309,24 @@ async function act(kind, mode) {
 }
 async function refresh() { if (busy) return; busy = true; try { await loadRuns(); await loadDetail(); $("#sub").textContent = "updated " + new Date().toLocaleTimeString(); } catch (e) { $("#sub").textContent = "cannot reach the server: " + e.message; } finally { busy = false; } }
 $("#add").onclick = async () => { try { const r = await api("/api/runs", {path: $("#path").value.trim()}); current = r.run_id; feed = []; seq = 0; $("#path").value = ""; refresh(); } catch (e) { alert(e.message); } };
-refresh(); setInterval(refresh, 3000);
+// ------------------------------------------------------------------ what needs the person: ends, failures, findings
+let noticeSeq = null, notices = [];
+function drawNotices() {
+  $("#notices").innerHTML = notices.map((n, i) => `<div class="notice ${n.urgent ? "urgent" : ""}" data-i="${i}"><b>${esc(n.title)}</b><span class="note">${esc(n.body)}</span><button data-x="${i}" aria-label="Dismiss">Dismiss</button></div>`).join("");
+  document.title = (notices.length ? `(${notices.length}) ` : "") + "reel";
+  $("#notices").querySelectorAll(".notice").forEach(el => el.onclick = ev => {
+    const i = +el.dataset.i, n = notices[i]; notices.splice(i, 1); drawNotices();
+    if (!ev.target.dataset.x && n.run_id) { current = n.run_id; feed = []; seq = 0; show("run"); }
+  });
+}
+async function loadNotices() {
+  try {
+    const got = await api("/api/notices" + (noticeSeq == null ? "" : "?after_seq=" + noticeSeq));
+    noticeSeq = got.next_seq;
+    if (got.notices.length) { notices = notices.concat(got.notices).slice(-6); drawNotices(); }
+  } catch (e) { /* the next round asks again */ }
+}
+refresh(); setInterval(refresh, 3000); loadNotices(); setInterval(loadNotices, 5000);
 </script>
 </body>
 </html>

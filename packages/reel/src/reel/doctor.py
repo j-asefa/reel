@@ -110,9 +110,6 @@ def skypilot(deep: bool) -> dict:
 def check(deep: bool = False) -> dict:
     """The whole report: ``ready`` lists the providers a launch can use now, ``next`` says what to do."""
     providers = {"modal": modal(deep), "hyperbolic": hyperbolic(deep), "lambda": skypilot(deep)}
-    for p in providers.values():
-        p["ready"] = not p["problems"]
-    ready = [name for name, p in providers.items() if p["ready"]]
     guard = rentguard_bin()
     spend = orchestrate.spend_allowed()
     try:
@@ -123,17 +120,36 @@ def check(deep: bool = False) -> dict:
     here = {"python": sys.version.split()[0], "state": str(state_dir()), "state_writable": writable,
             "circuitreel": importlib.util.find_spec("circuitreel") is not None,
             "torch": importlib.util.find_spec("torch") is not None}
+    missing = [m for m in ("torch", "transformers", "peft") if importlib.util.find_spec(m) is None]
+    local = {"how": "trains on this machine: nothing is rented", "problems": [], "notes": []}
+    if missing:
+        local["problems"].append(_problem(f"{', '.join(missing)} not installed in reel's environment",
+                                          "install reel with the `local` extra (install.sh does this)"))
+    else:
+        from . import preflight
+        machine = preflight.here()
+        here["device"] = machine
+        local["notes"].append(f"it would train on {machine['name']}" + (f", {machine['memory_gb']} GB" if machine["memory_gb"] else "")
+                              + ("; a CPU is fine for a model of a few hundred million parameters and slow beyond that"
+                                 if machine["device"] == "cpu" else ""))
+    providers = {"here": local, **providers}
+    for p in providers.values():
+        p["ready"] = not p["problems"]
+    ready = [name for name, p in providers.items() if p["ready"]]
+    rentable = [name for name in ready if name != "here"]
     nxt = []
     if not here["circuitreel"]:
         nxt.append("circuitreel is not installed in this environment: " + INSTALL)
-    if not ready:
-        nxt.append("connect one provider: Modal is the quickest (an account and `modal token new`)")
+    if "here" in ready:
+        nxt.append("this machine can train a small model now, with nothing rented: reel first-run --cloud here")
+    if not rentable:
+        nxt.append("to rent a GPU, connect one provider: Modal is the quickest (an account and `modal token new`)")
     elif not spend:
         nxt.append("to let this server rent, start it with REEL_ALLOW_SPEND=1 in its environment; "
-                   f"or try a guided first run from a terminal: reel first-run --cloud {ready[0]}")
+                   f"or try a guided first run from a terminal: reel first-run --cloud {rentable[0]}")
     else:
-        nxt.append(f"ready to launch on {', '.join(ready)}")
-    return {"schema": "reel.setup/1", "as_of": time.time(), "deep": deep, "ready": ready, "providers": providers,
+        nxt.append(f"ready to launch on {', '.join(rentable)}")
+    return {"schema": "reel.setup/1", "as_of": time.time(), "deep": deep, "ready": ready, "rentable": rentable, "providers": providers,
             "spend_allowed": spend, "guard": {"rentguard": guard, "installed": bool(guard)}, "here": here, "next": nxt}
 
 

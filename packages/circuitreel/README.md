@@ -47,6 +47,17 @@ Any recorded step opens in the tool you already use: `circuitreel checkpoint run
 
 No training record? `circuitreel probe --checkpoints OUTPUT_DIR` reads a Trainer's saved LoRA checkpoints, and `circuitreel cost BASE EDITED` compares any edited model, merge or adapter with its base. Details: [docs/fine-tuning.md](docs/fine-tuning.md).
 
+## Before training: a dry run
+
+```bash
+circuitreel dry-run --model HuggingFaceTB/SmolLM2-135M-Instruct --data train.jsonl --steps 300
+```
+
+It loads only the tokenizer and lays the data out exactly as the `lora` template will (both read it through
+`circuitreel.templates.rows`). It prints the first rows with the graded part, whether each ends on a token
+generation stops on, the input checks, row lengths against `--max-length`, and how many times the steps go over
+the data. It exits 1 when it finds a problem; `--json` gives the same as one object.
+
 ## Your own training loop
 
 One line in each attention module, three in the loop:

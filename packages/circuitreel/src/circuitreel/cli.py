@@ -103,6 +103,17 @@ def main(argv=None):
     cp.add_argument("--no-merge", action="store_true", help="keep a PEFT adapter separate from its base")
     cp.add_argument("--device", default=None)
     cp.add_argument("--model", default=None, help="module:function that builds the model, when the run's recipe cannot")
+    dr = sub.add_parser("dry-run", help="look at a fine-tune before running it: rows as the model will see them, the input "
+                                        "checks, lengths, the schedule and the model's size (no GPU, no weights)")
+    dr.add_argument("--model", required=True)
+    dr.add_argument("--data", required=True)
+    dr.add_argument("--format", default="auto", choices=["auto", "pairs", "chat"])
+    dr.add_argument("--max-length", type=int, default=2048)
+    dr.add_argument("--batch", type=int, default=8)
+    dr.add_argument("--steps", type=int, default=None)
+    dr.add_argument("--answer-marker", default=None)
+    dr.add_argument("--dtype", default="float32", choices=["float32", "bfloat16", "float16"])
+    dr.add_argument("--json", action="store_true")
     t = sub.add_parser("track", help="send a watched run's record (state, code, input checks, first-batch counts) to an experiment tracker")
     t.add_argument("run_dir")
     t.add_argument("--to", choices=["mlflow", "wandb", "trackio"],
@@ -267,6 +278,13 @@ def main(argv=None):
             print(f"circuitreel swap: {err}", file=sys.stderr)
             return 2
         return 0
+    if args.cmd == "dry-run":
+        import json as _json
+        from . import dryrun
+        report = dryrun.check(args.model, args.data, args.format, args.max_length, args.batch, args.steps, args.answer_marker,
+                              args.dtype)
+        print(_json.dumps(report, indent=1, default=str) if args.json else dryrun.text(report))
+        return 1 if report["problems"] else 0
     if args.cmd == "checkpoint":
         from .atstep import save_step, steps
         from .offline import SetupError

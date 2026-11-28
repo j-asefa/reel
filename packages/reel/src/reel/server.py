@@ -157,7 +157,8 @@ def build(index: Optional[Index] = None) -> MCPServer:
         """Train on this machine, as a job. Give script (your training script; it must call
         circuitreel.watch(trainer, os.environ["REEL_RUN_DIR"])) or template "lora" (a LoRA fine-tune; args like
         ["--model", "HuggingFaceTB/SmolLM2-135M-Instruct", "--data", "train.jsonl", "--steps", "200"], data as JSON
-        lines of {"prompt", "answer"}; "--probes" takes a circuitreel probe file). run_dir must be new. python: the
+        lines of {"prompt", "answer"} or {"messages": [...]}; "--probes" takes a circuitreel probe file; "--probe-after"
+        probes the run here when training ends; "--device cpu" keeps it off a GPU). run_dir must be new. python: the
         interpreter of the environment your script needs, if not the server's. The run registers itself; find its
         run_id with list_runs or run_started events."""
         return train.start_training(index, run_dir, request_id, script, template, args, python, env)
@@ -185,6 +186,21 @@ def build(index: Optional[Index] = None) -> MCPServer:
         credentials; a tracker it cannot reach is listed under failed. A launch does this by itself when its run
         ends, if the run or the owner (REEL_TRACKER) names a tracker."""
         return track.send_to_tracker(index, run_id, tracker, project, tracking_uri)
+
+    @mcp.tool()
+    @_told
+    def preflight(model: str, data: str, steps: Optional[int] = None, cloud: Optional[str] = None, gpu: Optional[str] = None,
+                  usd_per_hour: Optional[float] = None, args: Optional[list[str]] = None) -> dict:
+        """Check a LoRA fine-tune before anything is rented or started. Call it before launch or start_training, and
+        read it: it costs nothing and catches what a run would only show after it began. data is the training file
+        on this machine; args are the template arguments you will pass (it reads --batch, --max-length, --dtype,
+        --format and --answer-marker from them). Returns: data (rows as the model will see them with the graded
+        part, the same input checks a run reports from its first batch, how many rows are left out, how many
+        passes the schedule makes over the data), fit (whether the model fits the GPU; cloud "here" means this
+        machine), estimate (minutes and dollars from an earlier run of the same model, or why there is none),
+        blocking (reasons not to start) and warnings. It loads the model's tokenizer, never its weights."""
+        from . import preflight as pf
+        return pf.check(index, model, data, steps, cloud, gpu, usd_per_hour, args)
 
     @mcp.tool()
     @_told

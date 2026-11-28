@@ -789,7 +789,7 @@ def test_the_server_lists_every_tool(index):
             refused = await client.call_tool("start_following", {"run_id": "nope", "request_id": "r"})
             return sorted(t.name for t in tools), waited.structured_content, refused
     names, waited, refused = asyncio.run(go())
-    assert names == ["cancel_job", "check_setup", "findings", "job_status", "launch", "launch_probe", "list_offers", "list_runs", "register_run",
+    assert names == ["cancel_job", "check_setup", "findings", "job_status", "launch", "launch_probe", "list_offers", "list_runs", "preflight", "register_run",
                      "run_status", "send_to_tracker", "series", "start_export", "start_following", "start_probe", "start_training",
                      "terminate", "verdicts", "wait_for_event"]
     assert waited["schema"] == "reel.events/1" and waited["events"] == [] and refused.is_error
@@ -803,10 +803,10 @@ def test_the_setup_check_names_each_problem_and_its_fix(index, monkeypatch, tmp_
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(orchestrate, "find_tool", lambda name, env: None)
     bare = doctor.check()
-    assert bare["ready"] == [] and bare["spend_allowed"] is False and bare["schema"] == "reel.setup/1"
+    assert bare["rentable"] == [] and bare["spend_allowed"] is False and bare["schema"] == "reel.setup/1"
     assert "modal command is not installed" in bare["providers"]["modal"]["problems"][0]["problem"]
     assert "~/.hyperbolic/api_key" in bare["providers"]["hyperbolic"]["problems"][0]["fix"]
-    assert "connect one provider" in bare["next"][0] and "problem:" in doctor.text(bare) and "fix:" in doctor.text(bare)
+    assert any("connect one provider" in line for line in bare["next"]) and "problem:" in doctor.text(bare) and "fix:" in doctor.text(bare)
     # with the command and a token, Modal is ready; the server still may not spend, and the report says how to try it
     tool = tmp_path / "modal"
     tool.write_text("#!/bin/sh\nexit 0\n")
@@ -814,9 +814,9 @@ def test_the_setup_check_names_each_problem_and_its_fix(index, monkeypatch, tmp_
     monkeypatch.setattr(orchestrate, "find_tool", lambda name, env: str(tool) if name == "modal" else None)
     (tmp_path / ".modal.toml").write_text("[x]\n")
     ready = doctor.check()
-    assert ready["ready"] == ["modal"] and "reel first-run --cloud modal" in ready["next"][0]
+    assert ready["rentable"] == ["modal"] and "reel first-run --cloud modal" in ready["next"][-1]
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
-    assert doctor.check()["next"] == ["ready to launch on modal"]
+    assert doctor.check()["next"][-1] == "ready to launch on modal"
 
 
 def test_advice_says_what_to_do_in_the_users_terms():

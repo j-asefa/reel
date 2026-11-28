@@ -18,5 +18,5 @@ def sample() -> dict:
 
 
 def available() -> dict:
-    """``{name: path}`` of every template."""
-    return {p.stem: p for p in sorted(Path(__file__).parent.glob("*.py")) if p.stem != "__init__"}
+    """``{name: path}`` of every template. ``rows`` is not one: it is how the templates read their data."""
+    return {p.stem: p for p in sorted(Path(__file__).parent.glob("*.py")) if p.stem not in ("__init__", "rows")}

@@ -37,14 +37,18 @@ def desktop_available(env=None) -> bool:
     return shutil.which("notify-send") is not None and any(env.get(v) for v in DESKTOP_VARS[:3])
 
 
-def desktop_argv(event: dict) -> list[str]:
-    title = f"rentguard: {event['kind'].replace('_', ' ')}"
-    body = f"{event['provider']} {event['rental_id']}: {event.get('message') or event.get('line') or ''}".strip()
+def desktop_message(title: str, body: str, urgent: bool = False, app: str = "rentguard") -> list[str]:
+    """The command that shows one desktop notification on this machine."""
     if sys.platform == "darwin":
         quote = lambda t: '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'
         return ["osascript", "-e", f"display notification {quote(body)} with title {quote(title)}"]
-    urgency = "normal" if event["kind"] in ("idle_alert", "ended") else "critical"
-    return ["notify-send", "--app-name=rentguard", f"--urgency={urgency}", title, body]
+    return ["notify-send", f"--app-name={app}", f"--urgency={'critical' if urgent else 'normal'}", title, body]
+
+
+def desktop_argv(event: dict) -> list[str]:
+    title = f"rentguard: {event['kind'].replace('_', ' ')}"
+    body = f"{event['provider']} {event['rental_id']}: {event.get('message') or event.get('line') or ''}".strip()
+    return desktop_message(title, body, urgent=event["kind"] not in ("idle_alert", "ended"))
 
 
 def commands(*sources) -> list[str]:

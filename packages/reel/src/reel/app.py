@@ -52,6 +52,9 @@ def start_server(port: int, token: str) -> threading.Thread:
 def run(browser: bool = False) -> int:
     token, port = web.app_token(), free_port()
     start_server(port, token)
+    from . import notify
+    from .index import Index
+    notify.start(Index)                                          # desktop notifications while the app is open
     url = web.address("127.0.0.1", port, token)
     window = None
     if not browser:

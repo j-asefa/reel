@@ -20,7 +20,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import analyse, events, jobs, orchestrate, runs, track, train
+from . import analyse, events, jobs, notify, orchestrate, runs, track, train
 from .index import Index, state_dir
 
 PAGE = Path(__file__).parent / "app.html"
@@ -147,6 +147,22 @@ def build(index: Optional[Index] = None, token: Optional[str] = None, local_only
         return JSONResponse({"data": str(found["data"]), "probes": str(found["probes"]),
                              "templates": sorted(templates.available()), "modal_prices": orchestrate.MODAL_PRICES})
 
+    def preflight(request, body):
+        from . import preflight as pf
+        return JSONResponse(pf.check(index, body["model"], body["data"], body.get("steps"), body.get("cloud"), body.get("gpu"),
+                                     body.get("usd_per_hour"), body.get("args")))
+
+    def train_here(request, body):
+        """A LoRA fine-tune on this machine, with nothing rented: the template, the files where they are, and a
+        probe on this machine when training ends. The run's folder is made here, under reel's state."""
+        import time as _time
+        name = "local-" + _time.strftime("%Y%m%d-%H%M%S")
+        run_dir = state_dir() / "local" / name
+        args = [str(a) for a in body.get("args") or []] + ["--probe-after"]
+        job = train.start_training(index, str(run_dir), body["request_id"], template=body.get("template", "lora"), args=args)
+        return JSONResponse({"schema": "reel.train_here/1", "name": name, "run_dir": str(run_dir),
+                             "job": json.loads(job.model_dump_json(by_alias=True))})
+
     LAUNCH = ("gpu", "max_hours", "budget_usd", "script", "template", "args", "cloud", "setup", "weights", "confirm_spend",
               "usd_per_hour", "probe", "follow_gpu", "follow_usd_per_hour", "files")
 
@@ -168,13 +184,16 @@ def build(index: Optional[Index] = None, token: Optional[str] = None, local_only
         booting, and there is nothing recorded to show yet."""
         rows = []
         for job in index.jobs(states=jobs.HOLDING):
-            if job["kind"] != "launch":
+            if job["kind"] not in ("launch", "train"):
                 continue
             job = jobs.resolve(index, job)
             record = runs._json(Path(job["run_dir"]) / "launch.json") or {}
             if job["state"] in jobs.HOLDING:
-                rows.append({"job_id": job["job_id"], "cluster": Path(job["run_dir"]).name, "state": record.get("state") or job["state"],
-                             "cloud": record.get("cloud"), "gpu": record.get("gpu"), "started_unix": record.get("started_unix"),
+                local = job["kind"] == "train"
+                rows.append({"job_id": job["job_id"], "cluster": Path(job["run_dir"]).name,
+                             "state": "loading the model" if local else record.get("state") or job["state"],
+                             "cloud": "this machine" if local else record.get("cloud"), "gpu": record.get("gpu"),
+                             "started_unix": job["created_unix"] if local else record.get("started_unix"),
                              "run_id": job["run_id"]})
         return JSONResponse({"schema": "reel.launches/1", "launches": rows})
 
@@ -182,9 +201,12 @@ def build(index: Optional[Index] = None, token: Optional[str] = None, local_only
         Route("/", page),
         Route("/api/launches", guarded(launches)),
         Route("/api/setup", guarded(setup)),
+        Route("/api/notices", guarded(lambda r, b: JSONResponse(notify.since(index, q(r, "after_seq", int))))),
         Route("/api/spend", guarded(spend), methods=["POST"]),
         Route("/api/sample", guarded(sample)),
         Route("/api/launch", guarded(launch), methods=["POST"]),
+        Route("/api/preflight", guarded(preflight), methods=["POST"]),
+        Route("/api/train_here", guarded(train_here), methods=["POST"]),
         Route("/api/runs/{run_id}/launch_probe", guarded(launch_probe), methods=["POST"]),
         Route("/api/terminate", guarded(lambda r, b: reply(orchestrate.terminate(index, b["cluster"], b["request_id"]))),
               methods=["POST"]),

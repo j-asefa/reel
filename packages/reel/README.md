@@ -283,6 +283,40 @@ once, the run appeared when the machine was up, and two minutes later it was fin
 about $0.04, with no error in the browser's console. Two faults were found this way and fixed: a run launched
 from an empty app never appeared, and values typed just after choosing the sample were wiped by a late redraw.
 
+## Before a run: the check
+
+`preflight` (an MCP tool, and the first thing **New run** does) looks at a planned fine-tune before anything is
+rented or started. The look at the data is circuitreel's `dry-run`: the first rows as the model will see them
+with the graded part marked, whether each ends on a token generation stops on, the input checks a run would
+otherwise only report from its first batch, row lengths, rows left out as too long, and how many times the
+steps go over the data. reel adds what a launcher knows: whether the model's weights fit the GPU (a rough rule,
+said as one), and a time and cost estimate taken from an earlier run of the same model recorded here. With no
+earlier run it estimates nothing and says so. `ok` is false when the data cannot be used, the schedule makes no
+sense (20 or more passes, or under half a pass) or the weights cannot fit; the page then offers "Rent it anyway".
+
+Run for real on 28 November 2026 on the sample: 2,000 steps was refused as about 148 passes over 108 rows (the
+setting several of this README's own earlier test runs used), and 60 steps passed.
+
+## This machine as a place to train
+
+**New run** offers "this machine (nothing rented)" beside the providers, `reel doctor` reports it as `here`, and
+`reel first-run --cloud here` proves it. It is `start_training` with the `lora` template and `--probe-after`:
+the run is recorded under reel's state, and circuitreel's probe runs here when training ends. It uses a CUDA or
+Apple GPU if torch finds one, else the CPU, which is fine for a model of a few hundred million parameters.
+
+Run for real on 28 November 2026 on a machine with no GPU: `reel first-run --cloud here` took 2 minutes
+15 seconds (28 seconds of training), the taught task went from 0.00 to 1.00, and the same run driven through
+the page in Chromium (`scripts/real_launches/page_here.py`) ended with the notice and the curve on screen. Not
+run: an Apple GPU, or a local CUDA GPU.
+
+## Being told
+
+The page shows a strip, and counts in its title, when a run finishes, stops without finishing, goes quiet, has
+a check find a problem, has a job fail, or has its rental ended. `reel app` also sends each as a desktop
+notification (rentguard's helper: `notify-send`, or `osascript` on a Mac) and, if `REEL_NOTIFY` is set, runs
+that command with the notice as JSON on stdin. Opening the app replays nothing. The strip was seen in Chromium;
+a desktop notification has been sent only in tests, with the command stood in for.
+
 ## Setting up, and when something goes wrong
 
 `reel doctor` (and the `check_setup` tool) says for each provider whether a launch could work and, for each
