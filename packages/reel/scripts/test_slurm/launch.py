@@ -6,7 +6,7 @@ from mcp import Client
 from reel.server import build
 GPU, REQ, STEPS = sys.argv[1], sys.argv[2], sys.argv[3]
 MAXH = float(sys.argv[4]) if len(sys.argv) > 4 else 0.5
-ARGS = dict(gpu=GPU, cloud="slurm/reeltest/main", max_hours=MAXH, budget_usd=1.0, script=os.environ.get("REEL_SLURM_SCRIPT", "/tmp/e2e/slurmjob/lora.py"), weights=True,
+ARGS = dict(gpu=GPU, cloud="slurm/reeltest/main", max_hours=MAXH, budget_usd=1.0, script=os.environ.get("REEL_SLURM_SCRIPT", "/tmp/e2e/slurmjob/lora.py"), weights="all",
             args=["--model", "HuggingFaceTB/SmolLM2-135M-Instruct", "--data", "train.jsonl", "--probes", "probes.jsonl",
                   "--steps", STEPS, "--snapshots", "5"])
 async def call(c, name, **a):

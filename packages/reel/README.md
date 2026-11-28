@@ -112,6 +112,8 @@ more than one node, or on a real GPU under Slurm.
 | launch job and its wrapper killed with SIGKILL while training (limit of 12 minutes) | Slurm ended the job itself: `TIMEOUT`, at 12 min 17 s. In between `run_status` showed the launch as "lost" | 737 |
 | `terminate` while training | Slurm job cancelled in 10 s. **The launch job went on saying "training" for 11 more minutes**, until `max_hours`, copying from a machine that was gone | 763 |
 | the same after the fix | cancelled in 10 s; the launch job ended 25 s later, saying the machine was torn down from outside | 107 |
+| after merging with the probe-after-training change: `gpu="none"`, 60 steps | trained, then circuitreel's probe ran in the same Slurm job on the CPU; six snapshots, the probe's record and the dashboard came back; the run was sent to an MLflow server; job cancelled | 166 |
+| the same code: `terminate` while training | cancelled in 10 s; the launch job ended 10 s later, recording "the job on the machine failed" | 83 |
 
 What those runs changed in the code: the job's log is read from its files, because `sky logs --no-follow` printed
 nothing for an ended job on Slurm; the environment and the model cache were moved out of the temporary home,
@@ -360,7 +362,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 60 tests
+cd packages/reel && pytest -q tests        # 67 tests
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch
