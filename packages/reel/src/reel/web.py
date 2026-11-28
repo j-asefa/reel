@@ -20,7 +20,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import analyse, events, jobs, notify, orchestrate, runs, track, train
+from . import analyse, compare, events, jobs, notify, orchestrate, runs, track, train
 from .index import Index, state_dir
 
 PAGE = Path(__file__).parent / "app.html"
@@ -230,7 +230,13 @@ def build(index: Optional[Index] = None, token: Optional[str] = None, local_only
             index, rid(r), b["request_id"], b.get("where", "local"), b.get("device"), b.get("trainer_elsewhere", False)))),
               methods=["POST"]),
         Route("/api/runs/{run_id}/export", guarded(lambda r, b: reply(analyse.start_export(
-            index, rid(r), b["request_id"], b["out_dir"], b.get("step"), b.get("merge", True), b.get("device")))),
+            index, rid(r), b["request_id"], b["out_dir"], b.get("step"), b.get("merge", True), b.get("device"), b.get("gguf")))),
+              methods=["POST"]),
+        Route("/api/compare", guarded(lambda r, b: JSONResponse(compare.compare(index, q(r, "a", str, ""), q(r, "b", str, ""))))),
+        Route("/api/runs/{run_id}/exports", guarded(lambda r, b: JSONResponse(analyse.exports(index, rid(r))))),
+        Route("/api/runs/{run_id}/replies", guarded(lambda r, b: JSONResponse(analyse.replies(index, rid(r))))),
+        Route("/api/runs/{run_id}/replies", guarded(lambda r, b: reply(analyse.start_replies(
+            index, rid(r), b["request_id"], b.get("prompts"), b.get("how", "raw"), b.get("max_new_tokens", 48), b.get("device")))),
               methods=["POST"]),
         Route("/api/runs/{run_id}/track", guarded(lambda r, b: reply(track.send_to_tracker(
             index, rid(r), b.get("tracker"), b.get("project"), b.get("tracking_uri")))), methods=["POST"]),

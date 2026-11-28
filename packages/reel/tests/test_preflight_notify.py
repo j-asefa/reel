@@ -122,3 +122,74 @@ def test_this_machine_is_a_place_to_train_and_the_page_can_start_it(index, dry, 
     assert out["schema"] == "reel.train_here/1" and seen["template"] == "lora" and seen["args"][-1] == "--probe-after"
     assert Path(seen["run_dir"]).parent == Path(os.environ["REEL_STATE"]) / "local"
     assert "this machine (nothing rented)" in c.get("/").text
+
+
+def test_replies_and_exports_are_circuitreels_commands_run_as_jobs(index, monkeypatch, tmp_path):
+    from reel import analyse, jobs
+    shutil.copytree(FIXTURES / "spool-new", tmp_path / "run")
+    rid = runs.register_run(index, str(tmp_path / "run")).run_id
+    started = []
+    def fake(index_, kind, run_dir, command, request_id, args, **more):
+        started.append((kind, command, args))
+    monkeypatch.setattr(jobs, "start", fake)
+    monkeypatch.setattr(analyse, "pick_device", lambda d: "cpu")
+    analyse.start_replies(index, rid, "r1", ["Review: Dull.\nSentiment:", " "], how="chat", max_new_tokens=8)
+    kind, cmd, args = started[-1]
+    assert kind == "replies" and cmd[1:4] == ["-m", "circuitreel", "replies"] and cmd[-2:] == ["--prompt", "Review: Dull.\nSentiment:"]
+    assert "--as" in cmd and cmd[cmd.index("--as") + 1] == "chat" and args["prompts"] == ["Review: Dull.\nSentiment:"]
+    with pytest.raises(runs.ReelError, match="raw"):
+        analyse.start_replies(index, rid, "r2", how="loud")
+    with pytest.raises(runs.ReelError, match="at most 20"):
+        analyse.start_replies(index, rid, "r3", ["p"] * 21)
+    assert analyse.replies(index, rid)["replies"] is None
+    (tmp_path / "run" / "replies.json").write_text(json.dumps({"format": "circuitreel.replies/1", "steps": [0, 60], "prompts": []}))
+    assert analyse.replies(index, rid)["replies"]["steps"] == [0, 60]
+    # export: the adapter alone, the merged model, or a GGUF file when llama.cpp's converter is on this machine
+    monkeypatch.delenv("LLAMA_CPP_DIR", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(runs.ReelError, match="LLAMA_CPP_DIR"):
+        analyse.start_export(index, rid, "x1", str(tmp_path / "out"), gguf="q8_0")
+    with pytest.raises(runs.ReelError, match="one of f16"):
+        analyse.start_export(index, rid, "x2", str(tmp_path / "out"), gguf="q4_k_m")
+    (tmp_path / "llama").mkdir()
+    (tmp_path / "llama" / "convert_hf_to_gguf.py").write_text("")
+    monkeypatch.setenv("LLAMA_CPP_DIR", str(tmp_path / "llama"))
+    with pytest.raises(runs.ReelError, match="merged in"):
+        analyse.start_export(index, rid, "x3", str(tmp_path / "out"), merge=False, gguf="f16")
+    analyse.start_export(index, rid, "x4", str(tmp_path / "out"), gguf="q8_0")
+    assert started[-1][1][-2:] == ["--gguf", "q8_0"] and started[-1][2]["gguf"] == "q8_0"
+    analyse.start_export(index, rid, "x5", str(tmp_path / "out"), merge=False)
+    assert started[-1][1][-1] == "--no-merge" and "gguf" not in started[-1][2]
+    c = TestClient(build(index))
+    assert c.get(f"/api/runs/{rid}/replies").json()["schema"] == "reel.replies/1"
+    assert c.get(f"/api/runs/{rid}/exports").json() == {"schema": "reel.exports/1", "run_id": rid, "exports": []}
+    assert "Take it away" in c.get("/").text
+
+
+def test_two_runs_are_compared_from_what_was_recorded(index, tmp_path):
+    from reel import compare
+    shutil.copytree(FIXTURES / "spool-new", tmp_path / "a")
+    shutil.copytree(FIXTURES / "spool-new", tmp_path / "b")
+    spool = tmp_path / "b" / "spool"
+    manifest = json.loads((spool / "spool.json").read_text())
+    manifest["run_id"] = "b" * 32                                 # another run, with one setting changed
+    (spool / "spool.json").write_text(json.dumps(manifest))
+    training = json.loads((spool / "training.json").read_text())
+    training.setdefault("arguments", {})["learning_rate"] = 0.5
+    (spool / "training.json").write_text(json.dumps(training))
+    a, b = runs.register_run(index, str(tmp_path / "a"), "first").run_id, runs.register_run(index, str(tmp_path / "b"), "second").run_id
+    assert a != b
+    got = compare.compare(index, a, b)
+    assert [d["name"] for d in got["different"]] == ["learning_rate"] and got["different"][0]["b"] == 0.5
+    assert got["same_probe_prompts"] and got["final_accuracy"] and all(f["difference"] == 0 for f in got["final_accuracy"])
+    assert got["a"]["loss"]["steps"] and got["final_loss"]["a"] == got["final_loss"]["b"]
+    assert "another seed" in got["notes"][-1]
+    (spool / "probes.jsonl").write_text((spool / "probes.jsonl").read_text() + "\n")
+    other = compare.compare(index, a, b)
+    assert not other["same_probe_prompts"] and all(f["difference"] is None for f in other["final_accuracy"])
+    assert "different prompts" in " ".join(other["notes"])
+    with pytest.raises(runs.ReelError, match="two different"):
+        compare.compare(index, a, a)
+    c = TestClient(build(index))
+    assert c.get("/api/compare", params={"a": a, "b": b}).json()["schema"] == "reel.compare/1"
+    assert c.get("/api/compare", params={"a": a, "b": "nope"}).status_code == 400

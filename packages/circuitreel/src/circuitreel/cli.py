@@ -103,6 +103,20 @@ def main(argv=None):
     cp.add_argument("--no-merge", action="store_true", help="keep a PEFT adapter separate from its base")
     cp.add_argument("--device", default=None)
     cp.add_argument("--model", default=None, help="module:function that builds the model, when the run's recipe cannot")
+    cp.add_argument("--gguf", nargs="?", const="f16", default=None, metavar="TYPE",
+                    help="also write the merged model as one GGUF file with llama.cpp's converter (f16, q8_0, bf16 or f32; "
+                         "needs LLAMA_CPP_DIR)")
+    rp = sub.add_parser("replies", help="what the model says before and after: greedy replies to the same prompts at two "
+                                        "recorded steps of a watch run")
+    rp.add_argument("run_dir")
+    rp.add_argument("--prompt", action="append", default=None, help="a prompt to ask (repeat for more; default: the run's probe prompts)")
+    rp.add_argument("--steps", type=int, nargs="+", default=None, help="recorded steps to ask at (default: the first and the last)")
+    rp.add_argument("--as", dest="how", choices=["raw", "chat"], default="raw",
+                    help="raw: the prompt as written; chat: one user turn in the model's chat template")
+    rp.add_argument("--max-new-tokens", type=int, default=48)
+    rp.add_argument("--device", default=None)
+    rp.add_argument("--model", default=None, help="module:function that builds the model, when the run's recipe cannot")
+    rp.add_argument("--json", action="store_true")
     dr = sub.add_parser("dry-run", help="look at a fine-tune before running it: rows as the model will see them, the input "
                                         "checks, lengths, the schedule and the model's size (no GPU, no weights)")
     dr.add_argument("--model", required=True)
@@ -295,7 +309,16 @@ def main(argv=None):
                 return 0
             if not args.out:
                 raise SetupError("give --out, the folder to write (or --list)")
+            if args.gguf:
+                from . import gguf
+                if args.no_merge:
+                    raise SetupError("--gguf needs the adapter merged in: leave out --no-merge")
+                if args.gguf not in gguf.TYPES:
+                    raise SetupError(f"--gguf takes one of {', '.join(gguf.TYPES)}")
+                if gguf.converter() is None:                     # said before the model is loaded and written
+                    raise SetupError(f"llama.cpp's {gguf.SCRIPT} was not found: {gguf.HOW}")
             info = save_step(args.run_dir, args.out, args.step, args.device, not args.no_merge, args.model)
+            wrote = gguf.convert(args.out, outtype=args.gguf) if args.gguf else None
         except (SetupError, SpoolError) as err:
             print(f"circuitreel checkpoint: {err}", file=sys.stderr)
             return 2
@@ -303,6 +326,22 @@ def main(argv=None):
         if info.get("trainer_mixed_precision"):
             print(f"the Trainer ran this model under {info['trainer_mixed_precision']} autocast: the weights are the trainer's, and logits "
                   "match its own only when the model is called under the same torch.autocast")
+        if wrote:
+            print(f"wrote {wrote['file']} ({wrote['bytes'] / 1e6:.0f} MB, {wrote['type']}); for a smaller 4-bit file run "
+                  "llama.cpp's llama-quantize on it")
+        return 0
+    if args.cmd == "replies":
+        import json as _json
+
+        from . import replies
+        from .offline import SetupError
+        from .snapshots import SpoolError
+        try:
+            out = replies.collect(args.run_dir, args.prompt, args.steps, args.how, args.max_new_tokens, args.device, args.model)
+        except (SetupError, SpoolError) as err:
+            print(f"circuitreel replies: {err}", file=sys.stderr)
+            return 2
+        print(_json.dumps(out, indent=1) if args.json else replies.text(out))
         return 0
     if args.cmd == "track":
         from .integrations import trackers as T

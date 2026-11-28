@@ -64,3 +64,47 @@ def test_the_command_exits_one_when_there_is_a_problem(tok, tmp_path, capsys):
     assert cli.main(["dry-run", "--model", "tiny", "--data", data, "--steps", "2", "--batch", "2", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["schema"] == "circuitreel.dryrun/1"
     assert cli.main(["dry-run", "--model", "tiny", "--data", data, "--steps", "900"]) == 1
+
+
+def test_gguf_is_llama_cpps_converter_found_and_run_not_copied(tmp_path):
+    from circuitreel import gguf
+    from circuitreel.offline import SetupError
+    model = tmp_path / "model"
+    model.mkdir()
+    with pytest.raises(SetupError, match="LLAMA_CPP_DIR"):
+        gguf.convert(model, env={"PATH": str(tmp_path)})
+    with pytest.raises(SetupError, match="llama-quantize"):
+        gguf.convert(model, outtype="q4_k_m", env={"PATH": str(tmp_path)})
+    home = tmp_path / "llama.cpp"
+    (home / "gguf-py").mkdir(parents=True)
+    (home / "convert_hf_to_gguf.py").write_text("")
+    env = {"PATH": str(tmp_path), "LLAMA_CPP_DIR": str(home)}
+    assert gguf.converter(env) == home / "convert_hf_to_gguf.py"
+    calls = []
+    def run(cmd, **kw):
+        calls.append((cmd, kw["env"]))
+        (model / "model-q8_0.gguf").write_bytes(b"GGUF")
+        return type("Done", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    out = gguf.convert(model, outtype="q8_0", env=env, run=run)
+    assert out["bytes"] == 4 and out["file"].endswith("model-q8_0.gguf") and calls[0][0][-2:] == ["--outtype", "q8_0"]
+    assert calls[0][1]["PYTHONPATH"].startswith(str(home / "gguf-py"))           # llama.cpp's own gguf package is used
+    missing = lambda cmd, **kw: type("Done", (), {"returncode": 1, "stdout": "", "stderr": "ModuleNotFoundError: No module named 'sentencepiece'"})()
+    (model / "model-q8_0.gguf").unlink()
+    with pytest.raises(SetupError, match="pip install sentencepiece"):
+        gguf.convert(model, outtype="q8_0", env=env, run=missing)
+    (model / "adapter_config.json").write_text("{}")
+    with pytest.raises(SetupError, match="adapter"):
+        gguf.convert(model, env=env)
+
+
+def test_replies_take_a_few_prompts_from_each_group_taught_first(tmp_path):
+    from circuitreel import replies
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    rows = [{"prompt": f"{g}{i}", "target": " x", "group": g} for g in ("copy", "taught", "sum") for i in range(4)]
+    (spool / "probes.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    got = replies.own_prompts(tmp_path, limit=5)
+    assert [p["prompt"] for p in got] == ["taught0", "copy0", "sum0", "taught1", "copy1"] and got[0]["expected"] == " x"
+    assert replies.own_prompts(tmp_path / "none") == []
+    out = {"steps": [0, 60], "asked_as": "raw", "max_new_tokens": 8, "prompts": [{"prompt": "a", "expected": " b", "replies": {"0": "zz", "60": " b"}}]}
+    assert "step     60: ' b'" in replies.text(out)

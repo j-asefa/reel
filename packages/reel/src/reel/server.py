@@ -121,10 +121,38 @@ def build(index: Optional[Index] = None) -> MCPServer:
     @mcp.tool()
     @_told
     def start_export(run_id: str, request_id: str, out_dir: str, step: Optional[int] = None, merge: bool = True,
-                     device: Optional[str] = None) -> S.Job:
+                     device: Optional[str] = None, gguf: Optional[str] = None) -> S.Job:
         """Write the model as it was at a recorded step (default: the last) as a Hugging Face model folder, as a job.
-        merge folds a LoRA adapter into its base."""
-        return analyse.start_export(index, run_id, request_id, out_dir, step, merge, device)
+        merge folds a LoRA adapter into its base; merge=false writes the adapter alone. gguf ("f16", "q8_0", "bf16"
+        or "f32") also writes one GGUF file for llama.cpp, Ollama and LM Studio, using llama.cpp's own converter,
+        which must be on this machine (LLAMA_CPP_DIR); a 4-bit file is made from f16 with llama-quantize."""
+        return analyse.start_export(index, run_id, request_id, out_dir, step, merge, device, gguf)
+
+    @mcp.tool()
+    @_told
+    def start_replies(run_id: str, request_id: str, prompts: Optional[list[str]] = None, how: str = "raw",
+                      max_new_tokens: int = 48, device: Optional[str] = None) -> S.Job:
+        """Ask the model the same prompts at the first and the last recorded step, as a job: free greedy generation,
+        the thing a person reads, where the probe's numbers are teacher-forced. prompts default to the run's own
+        probe prompts. how: "raw" (as written, how pairs data is trained) or "chat" (one user turn in the model's
+        chat template). Read the result with replies once the job is done."""
+        return analyse.start_replies(index, run_id, request_id, prompts, how, max_new_tokens, device)
+
+    @mcp.tool()
+    @_told
+    def compare_runs(run_a: str, run_b: str) -> dict:
+        """Two runs side by side, from what was recorded (nothing is loaded): the settings that differ (model,
+        Trainer arguments, LoRA settings, data size), each run's loss curve and final loss, and per probe group the
+        final accuracy of each. The accuracy difference is given only when both were probed on the same prompts.
+        notes says what the comparison cannot show."""
+        from . import compare
+        return compare.compare(index, run_a, run_b)
+
+    @mcp.tool()
+    @_told
+    def replies(run_id: str) -> dict:
+        """The last before-and-after replies asked of a run (see start_replies), or replies: null when none were."""
+        return analyse.replies(index, run_id)
 
     @mcp.tool()
     @_told

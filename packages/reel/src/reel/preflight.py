@@ -102,13 +102,17 @@ def history(index: Index, model: str) -> list:
     return sorted(out, key=lambda r: -r["ended_unix"])
 
 
-def estimate(index: Index, model: str, steps: Optional[int], batch: int, gpu: Optional[str], usd_per_hour: Optional[float]) -> dict:
+def estimate(index: Index, model: str, steps: Optional[int], batch: int, gpu: Optional[str], usd_per_hour: Optional[float],
+             cloud: Optional[str] = None) -> dict:
     """Training time and cost from an earlier run of the same model, preferring the same GPU; or why there is none."""
     if not steps:
         return {"minutes": None, "why": "the number of steps was not given"}
     seen = history(index, model)
     if not seen:
         return {"minutes": None, "why": "no earlier run of this model is recorded here, so nothing is estimated"}
+    local = (cloud or "") == "here"
+    if local:
+        gpu = here()["device"]                                  # an earlier run on this machine's device is the like-for-like one
     name = (gpu or "").split(":")[0].lower()
     same = [r for r in seen if str(r["gpu"] or "").split(":")[0].lower() == name]
     basis = (same or seen)[0]
@@ -116,7 +120,9 @@ def estimate(index: Index, model: str, steps: Optional[int], batch: int, gpu: Op
     minutes = round(steps / rate / 60, 1)
     out = {"minutes": minutes, "basis": basis, "same_gpu": bool(same),
            "why": f"{basis['run']} trained this model at {basis['steps_per_second']} steps a second on {basis['gpu']}"
-                  + ("" if same else f", which is not {gpu}: treat this as a guess") + "; it does not count renting, setup or the probe"}
+                  + ("" if same else f", which is not {gpu or 'the GPU chosen'}: treat this as a guess")
+                  + ("; it does not count loading the model or the probe, and another job on this machine slows it"
+                     if local else "; it does not count renting, setup or the probe")}
     if usd_per_hour:
         out["usd"] = round(minutes / 60 * usd_per_hour, 2)
     return out
@@ -167,4 +173,4 @@ def check(index: Index, model: str, data: str, steps: Optional[int] = None, clou
     return {"schema": "reel.preflight/1", "ok": not blocking, "blocking": blocking,
             "warnings": [f["message"] for f in report.get("findings", []) if f.get("severity") == "warning"] +
                         (["it may not fit: " + fits["why"]] if fits["verdict"] == "tight" else []),
-            "data": report, "fit": fits, "estimate": estimate(index, model, steps, batch, gpu, usd_per_hour)}
+            "data": report, "fit": fits, "estimate": estimate(index, model, steps, batch, gpu, usd_per_hour, cloud)}

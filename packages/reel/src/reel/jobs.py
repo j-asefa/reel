@@ -26,7 +26,7 @@ from .index import Index
 from .jobwrap import lock_state, proc_start
 from .runs import ReelError
 
-CLASS = {"probe": "probe", "follow": "probe", "export": "probe", "train": "train", "mirror": "mirror",
+CLASS = {"probe": "probe", "follow": "probe", "export": "probe", "replies": "probe", "train": "train", "mirror": "mirror",
          "launch": "launch", "terminate": "launch"}
 LOCK = {"probe": "probe.lock", "train": "train.lock", "mirror": "mirror.lock", "launch": "-"}
 HOLDING = ("queued", "running", "unknown")

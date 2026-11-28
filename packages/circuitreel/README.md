@@ -58,6 +58,19 @@ It loads only the tokenizer and lays the data out exactly as the `lora` template
 generation stops on, the input checks, row lengths against `--max-length`, and how many times the steps go over
 the data. It exits 1 when it finds a problem; `--json` gives the same as one object.
 
+## After training: what it says, and a file to take away
+
+```bash
+circuitreel replies runs/x                                   # the run's probe prompts, first step against last
+circuitreel replies runs/x --prompt "Review: Dull.\nSentiment:"
+circuitreel checkpoint runs/x --out out/model --gguf q8_0    # the merged model, and one GGUF file
+```
+
+`replies` generates greedily at two recorded steps and writes `replies.json`; the probe's numbers are
+teacher-forced, this is what a person would read. `--gguf` runs llama.cpp's own `convert_hf_to_gguf.py` on the
+merged model (set `LLAMA_CPP_DIR` to a llama.cpp checkout); it writes f16, q8_0, bf16 or f32, and a 4-bit file
+is then made with llama.cpp's `llama-quantize`.
+
 ## Your own training loop
 
 One line in each attention module, three in the loop:

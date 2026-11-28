@@ -47,7 +47,8 @@
     .events div { grid-template-columns:62px 1fr; } .events div span:nth-child(2) { display:none; }
     section { padding:12px; overflow-x:auto; } button { padding:9px 14px; }
   }
-  input, select { font:inherit; padding:6px 8px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); width:100%; margin-bottom:6px; }
+  textarea { resize:vertical; } .actions select { width:auto; margin-bottom:0; } td code { white-space:pre-wrap; }
+  input, select, textarea { font:inherit; padding:6px 8px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); width:100%; margin-bottom:6px; }
   header .space { flex:1; } header button.on { border-color:var(--accent); color:var(--accent); }
   .form { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:4px 16px; max-width:980px; }
   .form label { display:block; color:var(--muted); font-size:12.5px; margin-bottom:2px; } .form .wide { grid-column:1 / -1; }
@@ -107,16 +108,34 @@ function chart(series, opts = {}) {
   series.forEach((s, k) => {
     let d = "", pen = false;
     s.xs.forEach((x, i) => { if (s.ys[i] == null) { pen = false; return; } d += (pen ? "L" : "M") + X(x).toFixed(1) + " " + Y(s.ys[i]).toFixed(1); pen = true; });
-    out += `<path d="${d}" fill="none" stroke="${COLORS[k % COLORS.length]}" stroke-width="1.8"/>`;
-    if (s.xs.length <= 40) s.xs.forEach((x, i) => { if (s.ys[i] != null) out += `<circle cx="${X(x)}" cy="${Y(s.ys[i])}" r="2.4" fill="${COLORS[k % COLORS.length]}"><title>${esc(s.name)} at step ${x}: ${fmt(s.ys[i], 4)}</title></circle>`; });
+    out += `<path d="${d}" fill="none" stroke="${COLORS[(s.c ?? k) % COLORS.length]}" stroke-width="1.8" ${s.dash ? 'stroke-dasharray="5 4"' : ""}/>`;
+    if (s.xs.length <= 40) s.xs.forEach((x, i) => { if (s.ys[i] != null) out += `<circle cx="${X(x)}" cy="${Y(s.ys[i])}" r="2.4" fill="${COLORS[(s.c ?? k) % COLORS.length]}"><title>${esc(s.name)} at step ${x}: ${fmt(s.ys[i], 4)}</title></circle>`; });
   });
   out += "</svg>";
-  if (series.length > 1 || opts.legend) out += '<div class="legend">' + series.map((s, k) => `<span><i style="background:${COLORS[k % COLORS.length]}"></i>${esc(s.name)}</span>`).join("") + "</div>";
+  if (series.length > 1 || opts.legend) out += '<div class="legend">' + series.map((s, k) => `<span><i style="background:${COLORS[(s.c ?? k) % COLORS.length]}${s.dash ? ";opacity:.45" : ""}"></i>${esc(s.name)}</span>`).join("") + "</div>";
   return out;
 }
 
+let allRuns = [];
+const against = {};                                                  // per run: the run it is being compared with
+function compareHtml(c) {
+  const A = c.a.name, B = c.b.name, both = [c.a, c.b];
+  const loss = both.filter(r => r.loss).map((r, k) => ({name: r.name, xs: r.loss.steps, ys: r.loss.values, c: k}));
+  const names = [...new Set(both.flatMap(r => Object.keys(r.groups)))].sort();
+  const acc = names.flatMap((g, k) => both.map((r, j) => r.groups[g] ? {name: `${g} · ${r.name}`, xs: r.groups[g].steps, ys: r.groups[g].accuracy, c: k, dash: j === 1} : null).filter(Boolean));
+  const show = v => v == null ? "–" : typeof v === "number" ? fmt(v, 6).replace(/\.?0+$/, "") : Array.isArray(v) ? v.join(", ") : String(v);
+  return `<section style="grid-column:1/-1"><h2>Compared with ${esc(B)}</h2>
+    ${c.notes.map(n => `<div class="note">${esc(n)}</div>`).join("")}
+    <div class="grid" style="margin-top:8px">
+      <div><h2>Training loss</h2>${chart(loss, {legend: true, label: "training loss of both runs by step"})}<div class="note">final ${fmt(c.final_loss.a, 4)} against ${fmt(c.final_loss.b, 4)}</div></div>
+      <div><h2>What each learned and kept</h2>${chart(acc, {min: 0, max: 1, legend: true, label: "probe accuracy of both runs by group and step"})}<div class="note">solid: ${esc(A)} · dashed: ${esc(B)}</div></div>
+      <div><h2>What was set differently</h2>${c.different.length ? `<table><tr><th>setting</th><th>${esc(A)}</th><th>${esc(B)}</th></tr>${c.different.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(show(d.a))}</td><td>${esc(show(d.b))}</td></tr>`).join("")}</table>` : '<div class="empty">No recorded setting differs.</div>'}
+        <details><summary class="note">${Object.keys(c.same).length} settings are the same</summary>${Object.entries(c.same).map(([k, v]) => `<div class="note">${esc(k)}: ${esc(show(v))}</div>`).join("")}</details></div>
+      <div><h2>Where they ended</h2>${c.final_accuracy.length ? `<table><tr><th>group</th><th>${esc(A)}</th><th>${esc(B)}</th><th>second minus first</th></tr>${c.final_accuracy.map(f => `<tr><td>${esc(f.group)}</td><td>${fmt(f.a, 2)}</td><td>${fmt(f.b, 2)}</td><td>${f.difference == null ? "–" : (f.difference > 0 ? "+" : "") + fmt(f.difference, 2)}</td></tr>`).join("")}</table>` : '<div class="empty">Nothing to set side by side.</div>'}</div>
+    </div></section>`;
+}
 async function loadRuns() {
-  const {runs} = await api("/api/runs");
+  const {runs} = await api("/api/runs"); allRuns = runs;
   const {launches} = await api("/api/launches");
   const waiting = launches.filter(l => !l.run_id);                  // rented or booting: nothing recorded to show yet
   $("#starting").innerHTML = waiting.length ? "<h2>Starting</h2>" + waiting.map(l => `<div class="run"><b>${esc(l.cluster)}</b><small>${esc(l.state)} on ${esc(l.cloud || "?")} · ${esc(l.gpu || "")} · started ${ago(l.started_unix)}</small></div>`).join("") + '<div style="height:12px"></div>' : "";
@@ -127,8 +146,16 @@ async function loadRuns() {
 
 async function loadDetail() {
   if (view !== "run") return;                                       // a form is on screen: redrawing would wipe what was typed
-  if (!current) { $("#detail").innerHTML = '<div class="empty">No run yet. <b>New run</b> starts one on a rented GPU; <b>Setup</b> says what this machine is ready for.</div>'; return; }
+  if (!current) { $("#detail").innerHTML = '<div class="empty">No run yet. <b>New run</b> starts one, on this machine or a rented GPU; <b>Setup</b> says what this machine is ready for.</div>'; return; }
+  const typing = document.activeElement;                              // someone is typing in this view: a redraw would take the caret
+  if (typing && $("#detail").contains(typing) && /INPUT|TEXTAREA|SELECT/.test(typing.tagName)) return;
   const id = encodeURIComponent(current);
+  let said = {replies: null}, taken = {exports: []};
+  try { [said, taken] = await Promise.all([api(`/api/runs/${id}/replies`), api(`/api/runs/${id}/exports`)]); } catch (e) {}
+  const rd = result[current] || (result[current] = {prompts: "", how: "raw", out: ""});
+  let cmp = null, cmpError = "";
+  if (against[current] && against[current] !== current) { try { cmp = await api(`/api/compare?a=${id}&b=${encodeURIComponent(against[current])}`); } catch (e) { cmpError = e.message; } }
+  const others = allRuns.filter(r => r.run_id !== current && r.available !== false);
   const [st, fi, curve, ev] = await Promise.all([api(`/api/runs/${id}`), api(`/api/runs/${id}/findings`), api(`/api/runs/${id}/probe_curve`), api(`/api/events?run_id=${id}&after=${seq}`)]);
   seq = ev.next_seq; feed = feed.concat(ev.events).slice(-200);
   const names = ["loss", "eval_loss"]; let ser = {series: {}, available_names: []};
@@ -150,7 +177,9 @@ async function loadDetail() {
     <div class="top"><h2>${esc(st.name)}</h2><span class="chip ${stalled ? "stalled" : esc(t.state)}">${stalled ? "stalled" : esc(t.state || "unknown")}</span>
       <span>step ${t.step ?? "–"}${t.total_steps ? " of " + t.total_steps : ""}</span><div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
       <span class="note">${esc(st.kind)} run · ${esc(t.trainer_device || "device not recorded")}${t.trainer_host ? " on " + esc(t.trainer_host) : ""} · last snapshot ${ago(t.last_snapshot_at)}${code}</span></div>
+    ${others.length ? `<div class="actions" style="margin:0 0 10px"><select id="against" aria-label="Compare with another run"><option value="">Compare with…</option>${others.map(r => `<option value="${esc(r.run_id)}" ${against[current] === r.run_id ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select>${cmpError ? `<span class="no">${esc(cmpError)}</span>` : ""}</div>` : ""}
     <div class="grid">
+      ${cmp ? compareHtml(cmp) : ""}
       <section><h2>Training loss</h2>${chart(loss, {label: "training loss by step"})}<div class="note">latest ${fmt(t.loss, 4)} at step ${t.step ?? "–"}</div></section>
       <section><h2>What it learned and kept ${curve.record === "in_progress" ? "(probe in progress)" : ""}</h2>${chart(groups, {min: 0, max: 1, legend: true, label: "probe accuracy by group and step"})}
         <div class="note">${curve.record ? "accuracy on the probe prompts, per group, at each probed step" : "Not probed yet."}${p && p.chat_retention ? ` · chat questions still right: ${p.chat_retention.kept} of ${p.chat_retention.first_correct}` : ""}</div></section>
@@ -163,6 +192,17 @@ async function loadDetail() {
         ${p ? `<table><tr><th>group</th><th>n</th><th>accuracy</th><th>kept</th></tr>${p.groups.map(g => `<tr><td>${esc(g.group)}</td><td>${g.n ?? "–"}</td><td>${fmt(g.accuracy, 2)}</td><td>${fmt(g.retention, 2)}</td></tr>`).join("")}</table>` : ""}
         <div class="actions"><button data-act="probe" data-mode="answers" ${holding ? "disabled" : ""}>Probe answers</button><button data-act="probe" data-mode="full" ${holding ? "disabled" : ""}>Probe with interventions</button>
           <button data-act="follow" ${holding || t.state !== "running" || st.kind !== "spool" ? "disabled" : ""}>Follow live</button>${p ? `<a href="/api/runs/${id}/dashboard" target="_blank"><button>circuitreel dashboard</button></a>` : ""}</div><div id="msg" role="status">${esc(lastMsg)}</div></section>
+      <section><h2>What it says, before and after</h2>${repliesHtml(said)}
+        <textarea id="r-prompts" rows="2" placeholder="Your own prompts, one per line (empty: the run's probe prompts)" aria-label="Prompts to ask">${esc(rd.prompts)}</textarea>
+        <div class="actions"><select id="r-how" aria-label="How the prompt is asked"><option value="raw" ${rd.how === "raw" ? "selected" : ""}>as written</option><option value="chat" ${rd.how === "chat" ? "selected" : ""}>as a chat turn</option></select>
+          <button data-act="replies" ${holding || st.kind !== "spool" ? "disabled" : ""}>${said.job_in_progress ? "Asking…" : "Ask the first and the last step"}</button></div>
+        <div class="note">Free greedy generation with the recorded weights, on this machine. The probe's numbers above are teacher-forced.</div></section>
+      <section><h2>Take it away</h2>
+        <input id="x-out" value="${esc(rd.out || "~/reel-exports/" + st.name)}" aria-label="Folder to write the model to">
+        <div class="actions"><button data-act="export" data-mode="adapter" ${holding || st.kind !== "spool" ? "disabled" : ""}>Adapter</button><button data-act="export" data-mode="merged" ${holding || st.kind !== "spool" ? "disabled" : ""}>Merged model</button>
+          <button data-act="export" data-mode="q8_0" ${holding || st.kind !== "spool" ? "disabled" : ""}>GGUF, 8-bit</button><button data-act="export" data-mode="f16" ${holding || st.kind !== "spool" ? "disabled" : ""}>GGUF, f16</button></div>
+        <div class="note">The last recorded step, as a folder any Hugging Face tool loads. GGUF (for llama.cpp, Ollama, LM Studio) is written by llama.cpp's own converter, which must be on this machine.</div>
+        ${taken.exports.length ? `<table><tr><th>what</th><th>where</th><th>state</th></tr>${taken.exports.slice(0, 6).map(x => `<tr><td>${esc(x.what)}</td><td>${esc(x.out_dir)}${x.gguf_files.length ? "/" + esc(x.gguf_files.join(", ")) : ""}</td><td>${esc(x.state)}</td></tr>`).join("")}</table>` : ""}</section>
       ${m ? `<section><h2>Machine</h2>${adviceOf(m).map(a => `<div class="advice"><b>What to do</b> ${esc(a)}</div>`).join("")}<dl class="kv">${Object.entries(m).filter(([k, v]) => v != null && typeof v !== "object").map(([k, v]) => `<dt>${esc(k.replaceAll("_", " "))}</dt><dd>${esc(k.endsWith("_unix") || k.endsWith("_at") ? ago(v) : v)}</dd>`).join("")}</dl>
         ${clusterOf(m) && !endedWell(m) ? `<div class="actions"><button class="danger" data-end="${esc(clusterOf(m))}">End this machine now</button></div>` : ""}${gpu.length ? chart(gpu, {min: 0, max: 100, legend: true, label: "GPU utilisation by minute"}) + '<div class="note">GPU utilisation (%), by minutes since the first reading</div>' : ""}</section>` : ""}
       ${(st.trackers || []).length ? `<section><h2>Experiment tracker</h2>${st.trackers.map(k => `<div class="note"><b>${esc(k.tracker)}</b> run ${/^https?:/.test(k.url || "") ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.run_id || k.run)}</a>` : esc(k.run_id || k.run || "")}${k.project ? " in " + esc(k.project) : ""}${k.tracking_uri ? " at " + esc(k.tracking_uri) : ""} · logged by ${esc(k.by)}</div>`).join("")}</section>` : ""}
@@ -171,6 +211,8 @@ async function loadDetail() {
       <section><h2>Events</h2><div class="events">${feed.slice().reverse().map(e => `<div class="${esc(e.severity)}"><span>${e.at ? new Date(e.at * 1000).toLocaleTimeString() : "–"}</span><span>${esc(e.kind)}</span><span>${esc(e.summary)}</span></div>`).join("") || '<div class="empty">Nothing yet.</div>'}</div></section>
     </div>`;
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act, b.dataset.mode));
+  const ag = $("#against"); if (ag) ag.onchange = () => { against[current] = ag.value; ag.blur(); refresh(); };
+  [["#r-prompts", "prompts"], ["#r-how", "how"], ["#x-out", "out"]].forEach(([sel, key]) => { const el = $(sel); if (el) el.oninput = el.onchange = () => { rd[key] = el.value; }; });
   document.querySelectorAll("[data-cancel]").forEach(b => b.onclick = async () => { try { await api(`/api/jobs/${b.dataset.cancel}/cancel`, {}); } catch (e) { say(e.message); } refresh(); });
   document.querySelectorAll("[data-end]").forEach(b => b.onclick = async () => {
     if (!confirm(`End ${b.dataset.end} now? Training stops and the machine is given back.`)) return;
@@ -299,10 +341,21 @@ function show(next) {
 }
 $("#go-new").onclick = () => show(view === "new" ? "run" : "new"); $("#go-setup").onclick = () => show(view === "setup" ? "run" : "setup");
 function say(text) { lastMsg = text; const el = $("#msg"); if (el) el.textContent = text; }
+const result = {};                                                   // per run: what was typed in the result sections
+function repliesHtml(said) {
+  const r = said.replies;
+  if (!r) return `<div class="empty">${said.job_in_progress ? "Asking the model…" : "Not asked yet."}</div>`;
+  const [a, b] = [r.steps[0], r.steps[r.steps.length - 1]];
+  return `<table><tr><th>prompt</th><th>step ${a}</th><th>step ${b}</th></tr>${r.prompts.map(p => `<tr><td><code>${esc(p.prompt)}</code>${p.expected ? `<br><small>expected ${esc(p.expected)}</small>` : ""}</td><td>${esc(p.replies[a])}</td><td><b>${esc(p.replies[b])}</b></td></tr>`).join("")}</table>
+    <div class="note">${esc(r.asked_as === "chat" ? "asked as a chat turn" : "asked as written")}, up to ${r.max_new_tokens} new tokens, ${ago(r.made_unix)}</div>`;
+}
 async function act(kind, mode) {
-  const id = encodeURIComponent(current), request_id = `app-${kind}-${Date.now()}`;
+  const id = encodeURIComponent(current), request_id = `app-${kind}-${Date.now()}`, rd = result[current] || {};
   try {
-    const job = kind === "probe" ? await api(`/api/runs/${id}/probe`, {request_id, mode}) : await api(`/api/runs/${id}/follow`, {request_id});
+    const job = kind === "probe" ? await api(`/api/runs/${id}/probe`, {request_id, mode})
+      : kind === "replies" ? await api(`/api/runs/${id}/replies`, {request_id, how: rd.how || "raw", prompts: (rd.prompts || "").split("\n").map(x => x.replaceAll("\\n", "\n")).filter(x => x.trim())})
+      : kind === "export" ? await api(`/api/runs/${id}/export`, {request_id, out_dir: $("#x-out").value.trim(), merge: mode !== "adapter", gguf: mode === "q8_0" || mode === "f16" ? mode : null})
+      : await api(`/api/runs/${id}/follow`, {request_id});
     say(`Started ${job.kind} job ${job.job_id}.` + (job.caveats.length ? " Caveats: " + job.caveats.join(", ") : ""));
   } catch (e) { say(e.message); return; }
   setTimeout(refresh, 800);

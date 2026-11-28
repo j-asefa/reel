@@ -309,6 +309,33 @@ Run for real on 28 November 2026 on a machine with no GPU: `reel first-run --clo
 the page in Chromium (`scripts/real_launches/page_here.py`) ended with the notice and the curve on screen. Not
 run: an Apple GPU, or a local CUDA GPU.
 
+## After a run: what it says, taking it away, and comparing two
+
+**What it says, before and after.** `start_replies` (and the run view) asks the model the same prompts at the
+first and the last recorded step and shows the replies side by side: free greedy generation, where the probe's
+numbers are teacher-forced. The prompts default to the run's own probe prompts; your own can be typed, asked as
+written or as a chat turn. It is circuitreel's `replies` command run as a job, on this machine.
+
+**Take it away.** `start_export` writes the last recorded step as the adapter alone (`merge=false`), as the
+merged model, or also as one GGUF file (`gguf="q8_0"` or `"f16"`) for llama.cpp, Ollama and LM Studio. The GGUF
+file is written by llama.cpp's own `convert_hf_to_gguf.py`, which reel does not ship: it must be on this machine
+(`LLAMA_CPP_DIR`), with the packages it needs. A 4-bit file is made from the f16 one with llama.cpp's
+`llama-quantize`; reel does not do that step.
+
+**Compare two runs.** `compare_runs` (and "Compare with…" in the run view) sets two runs side by side from what
+was recorded: the settings that differ, both loss curves, both probe curves and where each group ended. The
+accuracy difference is computed only when both were probed on the same prompts, and the notes say what one run
+of each cannot show.
+
+Run for real on 28 November 2026 through the page in Chromium (`scripts/real_launches/page_result.py`), on two
+local runs of the sample that differed only in learning rate (2e-4 and 2e-6): the comparison named that one
+setting, 25 the same, and the taught task at 1.00 against 0.00. Replies at step 0 rambled and at step 60 said
+" positive" or " negative", including for a typed review that is in neither file. The adapter export and an
+8-bit GGUF export (145 MB, read back with llama.cpp's `gguf` reader: 272 tensors, the chat template present)
+were written, with no error in the browser's console. Not done: the GGUF file was not loaded in llama.cpp or
+Ollama, and nothing here was run on a model larger than 135M. The converter failed until `sentencepiece` was
+installed; the error now names the missing package.
+
 ## Being told
 
 The page shows a strip, and counts in its title, when a run finishes, stops without finishing, goes quiet, has

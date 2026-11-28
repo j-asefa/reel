@@ -789,8 +789,9 @@ def test_the_server_lists_every_tool(index):
             refused = await client.call_tool("start_following", {"run_id": "nope", "request_id": "r"})
             return sorted(t.name for t in tools), waited.structured_content, refused
     names, waited, refused = asyncio.run(go())
-    assert names == ["cancel_job", "check_setup", "findings", "job_status", "launch", "launch_probe", "list_offers", "list_runs", "preflight", "register_run",
-                     "run_status", "send_to_tracker", "series", "start_export", "start_following", "start_probe", "start_training",
+    assert names == ["cancel_job", "check_setup", "compare_runs", "findings", "job_status", "launch", "launch_probe", "list_offers", "list_runs", "preflight", "register_run",
+                     "replies", "run_status", "send_to_tracker", "series", "start_export", "start_following", "start_probe",
+                     "start_replies", "start_training",
                      "terminate", "verdicts", "wait_for_event"]
     assert waited["schema"] == "reel.events/1" and waited["events"] == [] and refused.is_error
 

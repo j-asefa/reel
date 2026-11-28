@@ -102,8 +102,61 @@ def start_following(index: Index, run_id: str, request_id: str, where: str = "lo
                       request_id, args, run_id=run_id, caveats=caveats(spool, manifest, dev))
 
 
+GGUF_TYPES = ("f16", "q8_0", "bf16", "f32")
+
+
+def start_replies(index: Index, run_id: str, request_id: str, prompts: Optional[list] = None, how: str = "raw",
+                  max_new_tokens: int = 48, device: Optional[str] = None) -> S.Job:
+    """circuitreel's ``replies`` as a job: what the model says to the same prompts at the first and the last
+    recorded step. The result is ``replies.json`` in the run's folder, read by ``replies``."""
+    row, run_dir, spool, kind, manifest = runs._open(index, run_id)
+    if kind == "checkpoint":
+        raise ReelError("replies need a run recorded with circuitreel.watch: this one is the Trainer's checkpoints only")
+    if not runs._rows(spool / "index.jsonl"):
+        raise ReelError("this run has no snapshots yet")
+    if how not in ("raw", "chat"):
+        raise ReelError('how is "raw" (the prompt as written) or "chat" (one user turn in the model\'s chat template)')
+    if not 1 <= max_new_tokens <= 512:
+        raise ReelError("max_new_tokens must be between 1 and 512")
+    prompts = [str(p) for p in (prompts or []) if str(p).strip()]
+    if len(prompts) > 20:
+        raise ReelError("at most 20 prompts at a time")
+    dev = pick_device(device)
+    cmd = [sys.executable, "-m", "circuitreel", "replies", str(run_dir), "--as", how, "--max-new-tokens", str(max_new_tokens),
+           "--device", dev, "--json"]
+    for p in prompts:
+        cmd += ["--prompt", p]
+    args = {"run_id": run_id, "prompts": prompts, "how": how, "max_new_tokens": max_new_tokens, "device": dev}
+    return jobs.start(index, "replies", str(run_dir), cmd, request_id, args, run_id=run_id, caveats=caveats(spool, manifest, dev))
+
+
+def replies(index: Index, run_id: str) -> dict:
+    """The last replies asked of this run, or ``replies: None`` when none were."""
+    _, run_dir, _, _, _ = runs._open(index, run_id)
+    got = runs._json(run_dir / "replies.json")
+    running = [j["job_id"] for j in index.jobs(run_dir=str(run_dir), states=jobs.HOLDING) if j["kind"] == "replies"]
+    return {"schema": "reel.replies/1", "run_id": run_id, "replies": got, "job_in_progress": running[0] if running else None}
+
+
+def exports(index: Index, run_id: str) -> dict:
+    """Every export asked of this run: where it was written, what kind, and whether it finished."""
+    _, run_dir, _, _, _ = runs._open(index, run_id)
+    out = []
+    for j in index.jobs(run_dir=str(run_dir)):
+        if j["kind"] != "export":
+            continue
+        j = jobs.resolve(index, j)
+        a = j["args"]
+        folder = Path(str(a.get("out_dir"))).expanduser()
+        files = sorted(p.name for p in folder.glob("*.gguf")) if j["state"] == "done" and folder.is_dir() else []
+        out.append({"job_id": j["job_id"], "state": j["state"], "out_dir": str(folder), "step": a.get("step"),
+                    "what": "GGUF " + a["gguf"] if a.get("gguf") else ("merged model" if a.get("merge") else "adapter"),
+                    "gguf_files": files, "ended_unix": j.get("ended_unix")})
+    return {"schema": "reel.exports/1", "run_id": run_id, "exports": out[::-1]}
+
+
 def start_export(index: Index, run_id: str, request_id: str, out_dir: str, step: Optional[int] = None, merge: bool = True,
-                 device: Optional[str] = None) -> S.Job:
+                 device: Optional[str] = None, gguf: Optional[str] = None) -> S.Job:
     row, run_dir, spool, kind, manifest = runs._open(index, run_id)
     if kind == "checkpoint":
         raise ReelError("nothing to export: this run's weights are the Trainer's checkpoints, and each checkpoint-N folder "
@@ -113,10 +166,21 @@ def start_export(index: Index, run_id: str, request_id: str, out_dir: str, step:
         raise ReelError("this run has no snapshots yet")
     if step is not None and step not in steps:
         raise ReelError(f"step {step} was not recorded. Recorded steps: {steps}")
+    if gguf is not None:
+        if gguf not in GGUF_TYPES:
+            raise ReelError(f"gguf is one of {', '.join(GGUF_TYPES)}; a 4-bit file is made from the f16 one with llama.cpp's llama-quantize")
+        if not merge:
+            raise ReelError("a GGUF file needs the adapter merged in: leave merge on")
+        from circuitreel import gguf as converter              # only asked whether llama.cpp's converter is here
+        if converter.converter() is None:
+            raise ReelError(f"llama.cpp's {converter.SCRIPT} was not found on this machine: {converter.HOW}")
     dev = pick_device(device)
     cmd = [sys.executable, "-m", "circuitreel", "checkpoint", str(run_dir), "--out", str(Path(out_dir).expanduser()),
-           "--device", dev] + (["--step", str(step)] if step is not None else []) + ([] if merge else ["--no-merge"])
+           "--device", dev] + (["--step", str(step)] if step is not None else []) + ([] if merge else ["--no-merge"]) \
+        + (["--gguf", gguf] if gguf else [])
     args = {"run_id": run_id, "out_dir": out_dir, "step": step, "merge": merge, "device": dev}
+    if gguf:
+        args["gguf"] = gguf
     extra = caveats(spool, manifest, dev)
     quant = (((runs._json(spool / "recipe.json") or {}).get("base") or {}).get("quantization"))
     if merge and quant:
