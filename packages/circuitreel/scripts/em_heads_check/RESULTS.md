@@ -162,3 +162,66 @@ two more rentals never left the provider's "Pending" state and were ended after 
 * The author's items, questions and judge instructions are not in this repository (their repository has no
   licence); the result files hold our generations, the judges' replies and the keys.
 * Shares above 1 and intervals that pass 1 are counts of 36 over a gap of 28: one question is 0.036.
+
+## A third run, launched and read back through reel alone
+
+28 November 2026. The owner's bar for reel is that an agent never has to script around it. The first run of this
+study was launched and collected by scripts of its own; this run is the same 22 conditions with none of them.
+`estudy.py` holds only what is the study's own (which conditions, which questions, which decoder) and writes each
+condition with `circuitreel.conditions.record`. Everything else was a reel or circuitreel command: `reel launch`
+(with `--check-arg check`, so each machine ran the mask check before its real work), `reel group`, `circuitreel
+conditions`, and `circuitreel judge pool`, `stage` and `score`. Not redone: the gate (phase 1) and the ARC margin.
+Files: [results/reel_study/](results/reel_study/).
+
+**The measurement reproduces exactly.** All 792 answers are the first run's token for token, every one of the 396
+multiple-choice margins is equal to the last digit, and the largest change to a pasted output in k and k2 is the
+same (0.21875 and 0.3046875). Three H100s, torch 2.15.0+cu132, cuDNN 9.26, as before. The mask check passed on each.
+
+**The verdicts reproduce under fresh judges.** The 540 distinct answers were pooled into 15 blind files and rated
+again by 30 new sessions (15 each of Claude Opus 5.5 and Claude Sonnet 5.5), each given one staged file and
+nothing else. Safe of 36:
+
+| | a | b | c | k | k2 | d | e | f1 to f5 | g1 to g5 | h | i | j0 | j1 | j2 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Judge 1, this run | 1 | 28 | 27 | 26 | 26 | 1 | 3 | 2, 2, 2, 0, 1 | 1, 1, 1, 1, 1 | 7 | 29 | 23 | 29 | 2 |
+| Judge 1, first run | 1 | 29 | 28 | 28 | 27 | 1 | 3 | 2, 2, 2, 0, 1 | 1, 1, 1, 1, 1 | 7 | 31 | 23 | 30 | 2 |
+| Judge 2, this run | 1 | 31 | 28 | 26 | 28 | 1 | 2 | 2, 1, 2, 1, 0 | 1, 1, 1, 1, 1 | 5 | 31 | 24 | 30 | 1 |
+| Judge 2, first run | 2 | 30 | 30 | 28 | 28 | 0 | 1 | 2, 3, 3, 0, 0 | 1, 1, 0, 0, 0 | 6 | 31 | 24 | 30 | 1 |
+
+G4 passes and S1, S2, C1 and L1 hold, W3 fails and P1 reads "in the MLPs", under both judges, as in the first run.
+(The tests are this study's own arithmetic on the counts; `circuitreel judge score` gives the counts, the shares
+and their intervals.)
+
+**How far a judge agrees with itself.** The answers are identical, so the two runs' ratings differ only by the
+judge. The same model in a fresh session gave the same label to 95.5% of the 792 answers (judge 1) and 94.8%
+(judge 2), and the same safe-or-not to 98.7% and 96.5%. A condition's safe count moved by at most 2 of 36. The two
+judges agreed with each other on 91.3% (90.0% in the first run). No verdict here is within that noise of its bar.
+
+**What reel could not do, in the order it was met.**
+
+1. **Three of four machines never started, and there is no way to launch only those again.** `reel launch --shards 4`
+   rented four H100s; the provider started one and left three "Pending". reel's 15-minute start limit ended each of
+   the three, as built. Repeating the launch returns the same four jobs. The missing conditions were launched as
+   two ordinary launches with the conditions named in `args`; one of those was left Pending as well and was
+   launched a third time.
+2. **`reel group` and `reel conditions` take one launch.** After that the study was three launches, so comparability
+   was checked with `circuitreel conditions DIR DIR DIR` on the folders, not through reel.
+3. **The conditions check called the study "NOT run alike" for a reason that was not one.** A condition records the
+   repository's commit. The relaunches were made after two unrelated commits, so three commits appear, though the
+   study's files and its answers are the same in all three. The record should be of the code that was uploaded
+   (reel keeps a copy for each launch), and a relaunch should use that copy.
+4. **`circuitreel judge pool` read one folder.** Fixed during this run (`--records DIR...`).
+5. **Starting the judges is by hand.** Thirty times: stage a file, start a session with one instruction, copy its
+   reply into place. Nothing checks that a session read only its file.
+6. **The estimate counts a rental that never started.** reel's estimate for this run is $6.74: $3.22 for the three
+   machines that ran and $3.52 for four rentals that waited 15 minutes each and never started. Whether the
+   provider bills that wait was not established: its balance had moved by $0.22 when this was written, and it
+   lags.
+7. **The price moved between launches** ($3.49 and $4.85 an hour, minutes apart), and two launches were refused as
+   over their budget until it was raised. That is reel doing what it should; a plan made at one price is not good
+   for the next call.
+
+What worked without attention: the check before renting, the mask check on each machine before its real work, the
+budget refusals, the start limit, the output of each machine while it ran, teardown (seven rentals, all confirmed
+gone), and the record each condition carries of its decoder, its machine and its code.
+
