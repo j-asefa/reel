@@ -307,6 +307,38 @@ sense (20 or more passes, or under half a pass) or the weights cannot fit; the p
 Run for real on 28 November 2026 on the sample: 2,000 steps was refused as about 148 passes over 108 rows (the
 setting several of this README's own earlier test runs used), and 60 steps passed.
 
+### A launch makes the check itself
+
+`preflight` only helps an agent that calls it. The reports this is built against are of agents that did not: of
+eleven issues on `anthropics/claude-code` where an agent ran paid training and lost money or time, the commonest
+story is code or data that was first tried on the rented machine (#44993: six broken deployments; #44532:
+repeated dependency failures; #42329: three jobs killed by a wrong setting). So `launch` now checks before it
+rents, and puts what it found in the plan as `preflight`:
+
+- **template `lora`:** the whole pre-flight above, read from the launch's own `args` and `files`, plus the probe
+  file (`--probes`) compared with the training data (circuitreel's `overlap`: rows in both, exactly or nearly).
+- **a script of your own:** that it parses, and that what it imports at its top level is in the pinned
+  environment or in `packages`. Both otherwise fail in the first second of a rented job. The import check maps a
+  module to a package by name with a short table of exceptions (`sklearn`, `PIL`, `yaml`), so it is a warning and
+  never a refusal; with a `setup` of your own it is not made.
+
+`preflight.blocking` is what would waste the rental: data that cannot be used, a schedule that makes no sense, a
+model that cannot fit, an input-check **warning** (no training targets, an end token that is not graded, answers
+that do not end on a stop token), probe rows that are in the training data (from one row in twenty), or a script
+that does not parse. With any there, `confirm_spend=true` is refused with the reasons and nothing is rented.
+`skip_preflight=true` (`--skip-preflight`) rents anyway and the kept plan records that it did. `preflight.warnings`
+do not stop a launch. A check that cannot be made (no network for the tokenizer, `--model` not in `args`) says
+why under `preflight.why` and stops nothing.
+
+What it does not do: it does not run the script. A script that parses and imports cleanly can still fail on its
+first step, and a script of your own gets no look at its data. `start_training` (this machine, nothing rented)
+does not make the check.
+
+Seen for real on 28 November 2026, nothing rented: against the sample with its own probe file the check found
+0 of 20 probe rows in the training data; with three training prompts copied into the probe file in capitals it
+found 3 of 23 and refused. The refusal, the import check and the kept plan are otherwise covered by tests against
+the stand-in provider only: no launch has been refused, or passed, on its way to a real rental.
+
 ## This machine as a place to train
 
 **New run** offers "this machine (nothing rented)" beside the providers, `reel doctor` reports it as `here`, and
@@ -612,7 +644,7 @@ real work following, a check failing here with nothing rented.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 99 tests; the 4 tracker tests need mlflow
+cd packages/reel && pytest -q tests        # 111 tests; the 4 tracker tests need mlflow
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch

@@ -5,7 +5,7 @@
 ``{"id", "message", "evidence"}``. ``circuitreel check RUN_DIR`` prints them; ``probe`` prints them and stores them
 in ``run.json`` under ``run.input_checks``. They need no GPU and can be run as soon as training has started.
 
-Six rules. A finding is a ``warning`` (``circuitreel check`` exits 1) or a ``note`` (it is printed and the exit
+Ten rules. A finding is a ``warning`` (``circuitreel check`` exits 1) or a ``note`` (it is printed and the exit
 code is unchanged). On 39 public recipes run unchanged (scripts/independent_probe/false_alarms/), ``loss_scores_prompt``
 fired on 9 that score the prompt on purpose, so it is a note; and five firings of the stop-token rule were examples cut
 off at the length limit, which is now told apart and is a note too.
@@ -44,6 +44,25 @@ so they were most likely cut (unsloth #2771, trl #3927). Silent when packing is 
 or when every scanned row ends with the end token. A note: on the task in scripts/independent_probe/public/,
 64% of rows cut at 28 tokens left accuracy at 99.5%, so it marks lost training text, not a broken model. It stays
 silent when the first-batch note ``examples_cut_at_the_length_limit`` has already fired.
+
+Four more ask whether the run is training at all, from the trainer's own log and the weight snapshots
+(``circuitreel.progress``). They can fire while the run is still going, which is when they save money. All are
+warnings. They come from failures reported in public: a schedule that reached zero after a few steps and ran flat
+for ten hours, official notebooks logging a loss of 0.0 or NaN (unslothai/unsloth #3006), and adapters that give the
+base model's answers when loaded again (unslothai/unsloth #2009, huggingface/peft #2764).
+
+``learning_rate_near_zero``: at least a quarter of the rows logged from the learning rate's peak on are at or under
+1% of that peak (or it is zero throughout). A linear schedule is that low in its last 1% of steps and a cosine one in
+its last 6%, so an ordinary schedule does not fire it. Needs four logged rows.
+
+``loss_is_not_a_number``: any logged loss is NaN or infinite.
+
+``loss_is_zero``: at least half of four or more logged losses are exactly zero. Silent when ``no_training_targets``
+has fired, which says the same with its cause.
+
+``weights_did_not_change``: the first and the last weight snapshot in the spool are at different steps and no
+tensor differs between them. It reads the two files (numpy and safetensors, no GPU), so it is not applied to
+snapshots over 512 MB or to a run whose weights are the Trainer's own checkpoints.
 """
 from __future__ import annotations
 
@@ -51,8 +70,11 @@ from typing import List
 
 PROMPT_SCORED_SHARE = 0.5          # warn when at least this share of the prompt tokens is scored
 HALF = 0.5                         # the share of the first batch's examples a rule about examples needs
+LOG_ROWS = 4                       # the fewest logged rows the learning-rate and zero-loss rules need
+LOW_LR_SHARE = 0.25                # warn when at least this share of the rows from the peak on are near zero
 RULES = ("loss_scores_prompt", "no_training_targets", "end_token_not_scored", "answers_do_not_end_with_a_stop_token",
-         "added_tokens_not_trained", "rows_cut_at_the_length_limit")
+         "added_tokens_not_trained", "rows_cut_at_the_length_limit", "learning_rate_near_zero", "loss_is_not_a_number",
+         "loss_is_zero", "weights_did_not_change")
 CUT_SHARE = 0.05                   # note when at least this share of the training set is cut at the length limit
 
 
@@ -129,6 +151,56 @@ def input_checks(records: dict) -> List[dict]:
                         "Raise the limit or drop the long examples if replies that run on would matter."),
             "evidence": evidence})
     out += _setup_checks(records, fired={f["id"] for f in out})
+    out += _progress_checks(records, fired={f["id"] for f in out})
+    return out
+
+
+def _progress_checks(records: dict, fired: set) -> List[dict]:
+    """Rules over the trainer's log and the weight snapshots (``circuitreel.progress``): is the run training at all?"""
+    out = []
+    logged = records.get("logged") or {}
+    planned = ((records.get("training") or {}).get("arguments") or {}).get("max_steps")
+    of = f" of {planned} planned" if isinstance(planned, int) and planned > 0 else ""
+    lr = logged.get("learning_rate") or {}
+    if lr.get("rows", 0) >= LOG_ROWS and lr["rows_from_peak"] and (lr["peak"] == 0 or lr["near_zero_rows"] / lr["rows_from_peak"] >= LOW_LR_SHARE):
+        seen = ("the learning rate is zero in every logged row" if lr["peak"] == 0 else
+                f"the learning rate is at most 1% of its peak ({lr['peak']:.3g} at step {lr['peak_step']}) in {lr['near_zero_rows']} of "
+                f"the {lr['rows_from_peak']} rows logged from the peak on, first at step {lr['first_near_zero_step']}{of}")
+        out.append({
+            "id": "learning_rate_near_zero", "severity": "warning",
+            "message": (f"{seen}. At that rate the weights barely move, so the steps after it train almost nothing while "
+                        "the machine is paid for. An ordinary linear or cosine schedule is this low only in its last few "
+                        "steps. A schedule built for fewer steps than the run has, a scheduler stepped more than once a "
+                        "step, or a run resumed past the end of its schedule does this."),
+            "evidence": {**lr, "planned_steps": planned}})
+    loss = logged.get("loss") or {}
+    if loss.get("not_a_number_rows"):
+        out.append({
+            "id": "loss_is_not_a_number", "severity": "warning",
+            "message": (f"the logged loss is not a number (NaN or infinite) in {loss['not_a_number_rows']} of {loss['rows']} rows, "
+                        f"first at step {loss['first_not_a_number_step']}{of}. Weights updated from such a loss are not usable, "
+                        "and every later step is spent on them. A learning rate that is too high, half precision "
+                        "overflowing, or a batch with no graded token does this; stop the run and keep nothing after "
+                        "that step."),
+            "evidence": loss})
+    elif loss.get("rows", 0) >= LOG_ROWS and loss["zero_rows"] / loss["rows"] >= HALF and "no_training_targets" not in fired:
+        out.append({
+            "id": "loss_is_zero", "severity": "warning",
+            "message": (f"the logged loss is exactly zero in {loss['zero_rows']} of {loss['rows']} rows, first at step "
+                        f"{loss['first_zero_step']}{of}. A model does not predict text perfectly: a loss of exactly zero "
+                        "means nothing is being graded (every label masked) or the loss is not reaching the log, and "
+                        "either way these steps teach nothing."),
+            "evidence": loss})
+    w = records.get("weights_moved") or {}
+    if w.get("tensors") and w["last_step"] > w["first_step"] and w["changed_tensors"] == 0:
+        zero_b = (" Every LoRA B matrix is still zero, so the adapter adds nothing: loaded again, the model will answer "
+                  "exactly as its base does." if w.get("lora_b_all_zero") else "")
+        out.append({
+            "id": "weights_did_not_change", "severity": "warning",
+            "message": (f"the trainable weights are the same at step {w['first_step']} and at step {w['last_step']}: {w['tensors']} "
+                        f"tensors compared and none differs, so training has changed nothing so far.{zero_b} A learning rate "
+                        "of zero, no training targets, or an optimizer that was not given these parameters does this."),
+            "evidence": w})
     return out
 
 
@@ -181,6 +253,11 @@ def not_checked(records: dict) -> List[str]:
              if "training" in records and not model else [])
     if model and "added_tokens" not in model:
         setup = ["added_tokens_not_trained: the base tokenizer was not in the local cache, so added tokens are not known"]
+    moved, logged = records.get("weights_moved") or {}, records.get("logged") or {}
+    if moved.get("not_compared"):
+        setup = setup + [f"weights_did_not_change: {moved['not_compared']}"]
+    if logged.get("rows", 0) >= LOG_ROWS and "learning_rate" not in logged:
+        setup = setup + ["learning_rate_near_zero: the trainer's log has no learning rate"]
     if fb is None:
         return setup + ["no first-batch record (an older run, or batch=\"off\"): the first-batch rules could not be applied"]
     more = []

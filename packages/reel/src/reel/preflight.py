@@ -7,8 +7,10 @@ earlier runs of the same model recorded here. Where there is no earlier run it s
 """
 from __future__ import annotations
 
+import ast
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,7 +24,8 @@ from .runs import ReelError
 GPU_GB = {"T4": 16, "L4": 24, "A10": 24, "A10G": 24, "L40S": 48, "A100": 40, "A100-40GB": 40, "A100-80GB": 80, "H100": 80,
           "H200": 141, "B200": 180}
 FLAGS = {"--batch": ("batch", int), "--max-length": ("max_length", int), "--dtype": ("dtype", str), "--format": ("fmt", str),
-         "--answer-marker": ("answer_marker", str), "--steps": ("steps", int), "--model": ("model", str), "--data": ("data", str)}
+         "--answer-marker": ("answer_marker", str), "--steps": ("steps", int), "--model": ("model", str), "--data": ("data", str),
+         "--probes": ("probes", str)}
 
 
 def from_args(args: Optional[list]) -> dict:
@@ -132,7 +135,7 @@ def dry_run(model: str, data: str, **more) -> dict:
     """circuitreel's look at the data, run as its own command."""
     cmd = [sys.executable, "-m", "circuitreel", "dry-run", "--model", model, "--data", str(data), "--json"]
     for flag, key in (("--format", "fmt"), ("--max-length", "max_length"), ("--batch", "batch"), ("--steps", "steps"),
-                      ("--answer-marker", "answer_marker"), ("--dtype", "dtype")):
+                      ("--answer-marker", "answer_marker"), ("--dtype", "dtype"), ("--probes", "probes")):
         if more.get(key) is not None:
             cmd += [flag, str(more[key])]
     try:
@@ -151,16 +154,20 @@ def dry_run(model: str, data: str, **more) -> dict:
 
 
 def check(index: Index, model: str, data: str, steps: Optional[int] = None, cloud: Optional[str] = None, gpu: Optional[str] = None,
-          usd_per_hour: Optional[float] = None, args: Optional[list] = None) -> dict:
-    """The whole check for one planned fine-tune with the LoRA template."""
+          usd_per_hour: Optional[float] = None, args: Optional[list] = None, probes: Optional[str] = None) -> dict:
+    """The whole check for one planned fine-tune with the LoRA template. ``probes``: the probe file the run will be
+    judged on, on this machine; its rows are compared with the training data."""
     path = Path(str(data)).expanduser()
     if not path.is_file():
         raise ReelError(f"{path} is not a file on this machine")
     given = from_args(args)
     steps = steps or given.get("steps")
     batch = given.get("batch", 8)
+    if probes and not Path(str(probes)).expanduser().is_file():
+        raise ReelError(f"{probes} is not a file on this machine")
     report = dry_run(model, str(path), fmt=given.get("fmt"), max_length=given.get("max_length"), batch=batch, steps=steps,
-                     answer_marker=given.get("answer_marker"), dtype=given.get("dtype"))
+                     answer_marker=given.get("answer_marker"), dtype=given.get("dtype"),
+                     probes=str(Path(str(probes)).expanduser()) if probes else None)
     if (cloud or "") == "modal" and usd_per_hour is None and gpu:
         try:
             usd_per_hour = orchestrate.modal_price(gpu, None)[0]
@@ -174,3 +181,134 @@ def check(index: Index, model: str, data: str, steps: Optional[int] = None, clou
             "warnings": [f["message"] for f in report.get("findings", []) if f.get("severity") == "warning"] +
                         (["it may not fit: " + fits["why"]] if fits["verdict"] == "tight" else []),
             "data": report, "fit": fits, "estimate": estimate(index, model, steps, batch, gpu, usd_per_hour, cloud)}
+
+
+# ---------------------------------------------------------------------------------- the check a launch makes itself
+
+# A module's name is not always its package's. The few that are common in training scripts:
+PACKAGE_OF = {"sklearn": "scikit-learn", "PIL": "pillow", "yaml": "pyyaml", "cv2": "opencv-python", "bs4": "beautifulsoup4",
+              "dateutil": "python-dateutil", "dotenv": "python-dotenv", "attr": "attrs", "google.protobuf": "protobuf",
+              "skimage": "scikit-image", "Levenshtein": "levenshtein", "faiss": "faiss-cpu", "OpenSSL": "pyopenssl"}
+HERE = {"circuitreel"}                                           # uploaded with every launch
+_CHECKED: dict = {}                                              # for_launch results, by what was asked and the files' times
+
+
+def _name(package: str) -> str:
+    return re.split(r"[\[=<>!~]", str(package))[0].strip().lower().replace("_", "-").replace(".", "-")
+
+
+def top_imports(tree: ast.Module) -> list:
+    """The modules a script imports at its top level, which is what runs the moment it starts. An import inside a
+    function, or inside ``try``, is the script's own business: it may never run, or may be handled."""
+    out = []
+    for node in tree.body:
+        names = ([a.name for a in node.names] if isinstance(node, ast.Import) else
+                 [node.module] if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module else [])
+        for name in names:
+            top = name.split(".")[0]
+            if top not in out:
+                out.append("google.protobuf" if name.startswith("google.protobuf") else top)
+    return out
+
+
+def script_check(path: Path, packages: Optional[list] = None, setup: Optional[str] = None, cloud: Optional[str] = None) -> dict:
+    """What can be known about a script of your own without running it: that it parses, and that what it imports at
+    its top is in the environment the machine will have. Both fail in the first second of a rented job otherwise."""
+    from . import environment
+    out = {"blocking": [], "warnings": [], "script": {"file": path.name}}
+    try:
+        tree = ast.parse(path.read_text(), filename=path.name)
+    except SyntaxError as e:
+        out["blocking"].append(f"{path.name} does not parse (line {e.lineno}: {e.msg}), so the job would fail the moment the "
+                               "rented machine started it")
+        return out
+    except (OSError, ValueError) as e:
+        out["script"]["not_checked"] = f"{path.name} could not be read as Python source ({type(e).__name__})"
+        return out
+    mods = top_imports(tree)
+    out["script"]["imports"] = mods
+    if setup:
+        out["script"]["not_checked"] = ("a setup of your own replaces the pinned environment, so what the machine will have "
+                                        "installed is not known here and the imports were not checked")
+        return out
+    have = {_name(n) for n in environment.pins()} | {_name(p) for p in packages or []}
+    local = {p.stem for p in path.parent.glob("*.py")} | {p.name for p in path.parent.iterdir() if p.is_dir()}
+    std = set(getattr(sys, "stdlib_module_names", ())) | {"__future__"}
+    missing = [m for m in mods if m not in std and m not in local and m not in HERE
+               and _name(m) not in have and _name(PACKAGE_OF.get(m, m)) not in have]
+    if missing:
+        fix = ("have the script install it, since packages are not built for Modal" if (cloud or "").lower() == "modal" else
+               "add packages=[" + ", ".join(json.dumps(PACKAGE_OF.get(m, m)) for m in missing) + "]")
+        out["script"]["imports_not_in_the_environment"] = missing
+        out["warnings"].append(f"{path.name} imports {', '.join(missing)} at its top, and neither reel's pinned environment nor "
+                               f"packages installs {'it' if len(missing) == 1 else 'them'}. If that is right the job fails on "
+                               f"that line after the machine is rented: {fix}. (A module whose package has another name is "
+                               "the usual false alarm.)")
+    return out
+
+
+def _on_this_machine(name: str, files: Optional[list]) -> Optional[Path]:
+    """The file an argument names: one of ``files`` by its name (they are uploaded beside the script), or a path
+    that exists here."""
+    for f in files or []:
+        if Path(str(f)).name == Path(str(name)).name and Path(str(f)).expanduser().is_file():
+            return Path(str(f)).expanduser()
+    path = Path(str(name)).expanduser()
+    return path if path.is_file() else None
+
+
+def for_launch(index: Index, template: Optional[str], script: Optional[Path], args: Optional[list], files: Optional[list],
+               packages: Optional[list], setup: Optional[str], cloud: Optional[str], gpu: Optional[str],
+               usd_per_hour: Optional[float]) -> dict:
+    """The check ``launch`` makes before it rents: ``blocking`` is what would waste the rental (the launch is refused
+    unless ``skip_preflight``), ``warnings`` is what to read first. For the LoRA template this is the whole
+    pre-flight: the data as the model will see it, the input checks, the probe file against the training data,
+    and whether the model fits. For a script of your own it is what can be known without running it."""
+    out = {"schema": "reel.launch_check/1", "ran": False, "blocking": [], "warnings": []}
+    if not template:
+        if script is None:
+            return dict(out, why="nothing to check")
+        return dict(out, ran=True, **script_check(Path(script), packages, setup, cloud))
+    try:
+        given = from_args(args)
+    except ReelError as e:
+        return dict(out, why=str(e))
+    model, data = given.get("model"), given.get("data")
+    if not (model and data):
+        return dict(out, why="--model and --data were not both in args, so the data was not looked at")
+    path = _on_this_machine(data, files)
+    if path is None:
+        return dict(out, warnings=[f"--data {data} is not among files and is not a file on this machine. A rented machine "
+                                   "has only the files the launch was given, so the template will stop at once: pass it "
+                                   "with files=[...]"], why="the data was not found on this machine, so it was not looked at")
+    probes = _on_this_machine(given["probes"], files) if given.get("probes") else None
+    key = (model, str(path), path.stat().st_mtime_ns, str(probes), probes.stat().st_mtime_ns if probes else None,
+           tuple(str(a) for a in args or []), cloud, gpu, usd_per_hour)
+    if key not in _CHECKED:
+        try:
+            report = check(index, model, str(path), cloud=cloud, gpu=gpu, usd_per_hour=usd_per_hour, args=args,
+                           probes=str(probes) if probes else None)
+        except ReelError as e:
+            return dict(out, why=f"the check could not be run ({e}), so the data was not looked at")
+        found = report["data"].get("findings", [])
+        if len(_CHECKED) > 64:
+            _CHECKED.clear()
+        _CHECKED[key] = dict(out, ran=True,
+                             blocking=report["blocking"] + [f"{f['id'].replace('_', ' ')}: {f['message']}" for f in found
+                                                            if f.get("severity") == "warning"],
+                             warnings=(["it may not fit: " + report["fit"]["why"]] if report["fit"]["verdict"] == "tight" else [])
+                                      + [f"{f['id'].replace('_', ' ')}: {f['message']}" for f in found if f.get("severity") != "warning"],
+                             not_checked=report["data"].get("not_checked", []), rows=report["data"].get("rows"),
+                             held_out=report["data"].get("held_out"), fit=report["fit"], estimate=report["estimate"])
+        if given.get("probes") and probes is None:
+            _CHECKED[key]["warnings"].append(f"--probes {given['probes']} is not among files and is not a file on this machine, "
+                                             "so it was not compared with the training data")
+    return json.loads(json.dumps(_CHECKED[key], default=str))
+
+
+def refusal(checked: dict) -> str:
+    """Why a launch was not started, from its check."""
+    n = len(checked["blocking"])
+    return ("not rented: the check before renting found " + ("a problem" if n == 1 else f"{n} problems") + " that would waste the "
+            "rental. " + " | ".join(f"({i}) {b}" for i, b in enumerate(checked["blocking"], 1)) + " | Fix the data or the settings "
+            "and launch again. To rent anyway, pass skip_preflight=true (--skip-preflight).")

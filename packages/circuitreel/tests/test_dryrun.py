@@ -140,3 +140,19 @@ def test_a_probe_writes_what_the_model_says_at_every_snapshot_it_visits(tmp_path
     assert live.failed and len(notes) == 1 and "the probe goes on" in notes[0]
     assert json.loads((tmp_path / "replies.json").read_text())["steps"] == [0, 60]
     assert replies.Live(tmp_path / "nothing", tmp_path, tok=object()).asked == []      # no probe prompts: nothing asked
+
+
+def test_a_dry_run_compares_the_probe_file_with_the_training_data(tok, tmp_path):
+    rows = [{"prompt": f"the film was {w} Answer:", "answer": a} for w, a in (("good", "positive"), ("bad", "negative"))] * 20
+    data = write(tmp_path / "d.jsonl", rows)
+    held = write(tmp_path / "held.jsonl", [{"prompt": "a film of the good Answer:", "target": " positive", "foil": " negative"}])
+    leaked = write(tmp_path / "leaked.jsonl", [{"prompt": "The film  was good Answer:", "target": " positive", "foil": " negative"},
+                                               {"prompt": "a film of the good Answer:", "target": " positive", "foil": " negative"}])
+    clean = dryrun.check("tiny", data, steps=20, batch=8, probes=held)
+    assert clean["held_out"]["exact"] == 0 and not [f for f in clean["findings"] if f["id"] == "held_out_rows_in_training_data"]
+    found = dryrun.check("tiny", data, steps=20, batch=8, probes=leaked)
+    f = [f for f in found["findings"] if f["id"] == "held_out_rows_in_training_data"][0]
+    assert f["severity"] == "warning" and "1 of the 2 probe rows" in f["message"]
+    assert "held out: 1 of the 2 probe rows are also in the training data" in dryrun.text(found)
+    # without a probe file the comparison is said not to have been made
+    assert any(line.startswith("held_out_rows_in_training_data: no probe file") for line in dryrun.check("tiny", data)["not_checked"])

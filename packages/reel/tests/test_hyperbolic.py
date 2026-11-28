@@ -725,3 +725,92 @@ def test_inspect_is_a_reel_command_and_reads_no_weights(world, capsys):
     said = capsys.readouterr().out
     assert "groups of 4" in said and "is not plain greedy decoding" in said
     assert cli.main(["inspect", str(world["tmp"] / "nothing-here"), "--json"]) == 2
+
+
+# ---- the check a launch makes before it rents
+
+def test_a_script_that_does_not_parse_is_refused_before_anything_is_rented(world, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    index = Index()
+    script = world["tmp"] / "broken" / "train.py"
+    script.parent.mkdir()
+    script.write_text("import torch\nfor step in range(10)\n    pass\n")
+    plan = orchestrate.launch(index, "broken", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script), probe="none")
+    check = plan.plan["preflight"]
+    assert plan.started is False and check["ran"] and "does not parse (line 2" in check["blocking"][0]
+    with pytest.raises(runs.ReelError, match="not rented: the check before renting found a problem.*does not parse.*skip_preflight"):
+        orchestrate.launch(index, "broken", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script),
+                           probe="none", confirm_spend=True)
+    assert world["state"]["posts"] == 0 and index.jobs() == []
+
+
+def test_an_import_the_machine_will_not_have_is_in_the_plan_and_packages_answers_it(world):
+    index = Index()
+    script = world["tmp"] / "study" / "measure.py"
+    script.parent.mkdir()
+    (script.parent / "helpers.py").write_text("X = 1\n")
+    script.write_text("import os, json\nimport torch\nfrom datasets import load_dataset\nimport helpers\nimport sklearn.metrics\n"
+                      "import circuitreel\n\ndef later():\n    import something_optional\n")
+    ask = dict(gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script), probe="none")
+    check = orchestrate.launch(index, "imp1", **ask).plan["preflight"]
+    assert check["blocking"] == [] and check["script"]["imports_not_in_the_environment"] == ["datasets", "sklearn"]
+    assert 'add packages=["datasets", "scikit-learn"]' in check["warnings"][0]
+    # the standard library, a file beside the script, circuitreel and an import inside a function are not its business
+    assert check["script"]["imports"] == ["os", "json", "torch", "datasets", "helpers", "sklearn", "circuitreel"]
+    fixed = orchestrate.launch(index, "imp2", packages=["datasets", "scikit-learn>=1.5"], **ask).plan["preflight"]
+    assert fixed["warnings"] == [] and "imports_not_in_the_environment" not in fixed["script"]
+    own = orchestrate.launch(index, "imp3", setup="pip install datasets", **ask).plan["preflight"]
+    assert own["warnings"] == [] and "a setup of your own" in own["script"]["not_checked"]
+
+
+def test_a_template_launch_is_checked_refused_on_what_would_waste_it_and_can_be_told_to_go_on(world, monkeypatch):
+    from reel import preflight
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    index = Index()
+    data, probes = world["tmp"] / "train.jsonl", world["tmp"] / "probes.jsonl"
+    data.write_text('{"prompt": "a", "answer": "b"}\n')
+    probes.write_text('{"prompt": "a", "target": "b", "foil": "c"}\n')
+    seen = {}
+    report = {"schema": "circuitreel.dryrun/1", "problems": [], "not_checked": [], "rows": {"kept": 1, "in_file": 1, "shape": "pairs"},
+              "samples": [], "model_size": None, "held_out": {"exact": 1, "near": 0, "held_out_rows": 1},
+              "findings": [{"id": "no_training_targets", "severity": "warning", "message": "no position in the first batch is a training target"},
+                           {"id": "loss_scores_prompt", "severity": "note", "message": "the loss scores the prompt"}]}
+
+    def dry(model, path, **more):
+        seen.update(more, model=model, data=path)
+        return json.loads(json.dumps(report))
+    monkeypatch.setattr(preflight, "dry_run", dry)
+    ask = dict(gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, template="lora", files=[str(data), str(probes)],
+               args=["--model", "org/small", "--data", "train.jsonl", "--probes", "probes.jsonl", "--steps", "40", "--batch", "4"])
+    check = orchestrate.launch(index, "t1", **ask).plan["preflight"]
+    # the files were found by the names the args give them, and the probe file went to the comparison
+    assert (seen["model"], seen["data"], seen["probes"], seen["steps"], seen["batch"]) == ("org/small", str(data), str(probes), 40, 4)
+    assert check["ran"] and check["blocking"] == ["no training targets: no position in the first batch is a training target"]
+    assert check["warnings"] == ["loss scores prompt: the loss scores the prompt"] and check["held_out"]["exact"] == 1
+    with pytest.raises(runs.ReelError, match="not rented: the check before renting found a problem"):
+        orchestrate.launch(index, "t1", confirm_spend=True, **ask)
+    assert world["state"]["posts"] == 0 and index.jobs() == []
+    # told to go on, it rents, and the plan it keeps says the check was passed over
+    went = orchestrate.launch(index, "t2", confirm_spend=True, skip_preflight=True, **ask)
+    kept = json.loads((Path(went.plan["local_run_dir"]) / "launch-plan.json").read_text())
+    assert went.started and kept["preflight"]["skipped"] is True and kept["preflight"]["blocking"]
+    orchestrate.terminate(index, went.plan["cluster"], "t2-end")
+
+
+def test_a_check_that_cannot_be_made_says_so_and_does_not_stop_the_launch(world, monkeypatch):
+    from reel import preflight
+    index = Index()
+    data = world["tmp"] / "train.jsonl"
+    data.write_text('{"prompt": "a", "answer": "b"}\n')
+
+    def cannot(model, path, **more):
+        raise runs.ReelError("circuitreel's dry run failed: no network")
+    monkeypatch.setattr(preflight, "dry_run", cannot)
+    ask = dict(gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, template="lora")
+    check = orchestrate.launch(index, "c1", files=[str(data)], args=["--model", "org/small", "--data", "train.jsonl"], **ask).plan["preflight"]
+    assert check["ran"] is False and check["blocking"] == [] and "could not be run" in check["why"]
+    # data the machine would not have is said, since the template stops at once without it
+    missing = orchestrate.launch(index, "c2", args=["--model", "org/small", "--data", "elsewhere.jsonl"], **ask).plan["preflight"]
+    assert missing["ran"] is False and "pass it with files=[...]" in missing["warnings"][0]
+    bare = orchestrate.launch(index, "c3", args=["--steps", "5"], **ask).plan["preflight"]
+    assert bare["ran"] is False and "--model and --data were not both in args" in bare["why"]

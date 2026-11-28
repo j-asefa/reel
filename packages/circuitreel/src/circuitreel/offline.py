@@ -671,10 +671,11 @@ def scan_line(summary: dict) -> str:
 
 
 def read_training_records(spool) -> dict:
-    """``{"training", "first_batch", "trainer_log"}`` from a spool, for the record: the
-    settings, the data-free summary of the first batch, and how many rows the trainer logged
-    under which names. A file that is absent (an older spool, ``batch="off"``) or unreadable
-    is left out."""
+    """``{"training", "first_batch", "trainer_log", "logged", "weights_moved"}`` from a spool, for the record: the
+    settings, the data-free summary of the first batch, how many rows the trainer logged
+    under which names, the learning rate and loss as logged, and how far the trainable weights moved between the
+    first and the last snapshot (``circuitreel.progress``). A file that is absent (an older spool,
+    ``batch="off"``) or unreadable is left out."""
     spool, out = Path(spool), {}
     try:
         out["training"] = json.loads((spool / TRAINING).read_text())
@@ -697,6 +698,14 @@ def read_training_records(spool) -> dict:
         out["trainer_log"] = {"file": TRAINER_LOG, "rows": n, "names": sorted(keys)}
     except (OSError, ValueError):
         pass
+    # is the run training at all: the learning rate and loss as logged, and how far the weights have moved
+    from . import progress
+    logged = progress.log_summary(spool / TRAINER_LOG)
+    if logged:
+        out["logged"] = logged
+    moved = progress.weights_summary(spool)
+    if moved:
+        out["weights_moved"] = moved
     return out
 
 

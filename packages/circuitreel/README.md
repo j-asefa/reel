@@ -58,6 +58,17 @@ It loads only the tokenizer and lays the data out exactly as the `lora` template
 generation stops on, the input checks, row lengths against `--max-length`, and how many times the steps go over
 the data. It exits 1 when it finds a problem; `--json` gives the same as one object.
 
+With `--probes probes.jsonl` it also says how many of the probe rows are in the training data. The same
+comparison for any two files, such as a training set and an evaluation set of your own:
+
+```bash
+circuitreel overlap train.jsonl heldout.jsonl     # exit 1 if any held-out row is in the training data
+```
+
+It counts rows with the same text once case and spacing are ignored, and rows that share at least 80% of their
+three-word runs with one training row. A score on such rows measures recall and errs towards good news.
+Paraphrases are not found, so none found is not a statement that nothing leaked.
+
 ## After training: what it says, and a file to take away
 
 ```bash

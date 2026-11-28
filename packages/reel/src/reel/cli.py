@@ -45,6 +45,8 @@ def main(argv=None) -> int:
     la.add_argument("--weights", default="auto")
     la.add_argument("--usd-per-hour", type=float, default=None)
     la.add_argument("--confirm-spend", action="store_true", help="rent it (the server's owner must also have set REEL_ALLOW_SPEND=1)")
+    la.add_argument("--skip-preflight", action="store_true", help="rent even though the check before renting found a problem "
+                                                                  "(the plan's preflight.blocking)")
     la.add_argument("--check-arg", action="append", default=None, metavar="ARG",
                     help="an argument of the script's own check, run on the machine before its real work (repeatable; use "
                          "--check-arg=--flag for one that starts with a dash)")
@@ -110,7 +112,7 @@ def main(argv=None) -> int:
                                          args=script_args, cloud=a.cloud, weights=a.weights, confirm_spend=a.confirm_spend,
                                          usd_per_hour=a.usd_per_hour, probe=a.probe, files=a.file or None,
                                          packages=a.package or None, shards=a.shards, check_args=a.check_arg,
-                                         check_here=a.check_here)
+                                         check_here=a.check_here, skip_preflight=a.skip_preflight)
                 reply = out.model_dump(by_alias=True)
                 for plan in [reply["plan"]] + list(reply["plan"].get("launches") or []):     # long, and in launch-plan.json
                     plan.pop("setup", None)

@@ -256,6 +256,7 @@ class _Work:
         self.path, self.args, self.probe = path, [str(x) for x in (args or [])], probe
         self.check = [str(x) for x in check] if check is not None else None      # the script's own check, run first
         self.env = dict(env or {})                               # set for the script on the machine (a shard's number)
+        self.preflight = None                                    # what launch's own check found, kept in the plan
         self.folder = probe["run_dir"] if probe else str(path.parent)       # uploaded as the working directory
         self.name = "circuitreel probe" if probe else path.name
         # Files the script needs (its data, its probes) that are not in its folder. They are put beside the script
@@ -383,7 +384,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
            follow_gpu: Optional[str] = None, follow_usd_per_hour: Optional[float] = None,
            files: Optional[list] = None, packages: Optional[list] = None, shards: int = 1,
            _shard: Optional[tuple] = None, pass_env: Optional[list] = None,
-           check_args: Optional[list] = None, check_here: bool = False) -> S.Launch:
+           check_args: Optional[list] = None, check_here: bool = False, skip_preflight: bool = False) -> S.Launch:
     """Plan, and if allowed start, a training run on a rented GPU. ``cloud="modal"`` goes to Modal, which SkyPilot
     does not cover; every other cloud goes through SkyPilot. ``work`` is given by ``launch_probe``.
 
@@ -397,7 +398,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         return _launch_shards(index, request_id, gpu, max_hours, budget_usd, shards, dict(
             script=script, template=template, args=args, cloud=cloud, setup=setup, weights=weights, confirm_spend=confirm_spend,
             usd_per_hour=usd_per_hour, work=work, probe=probe, follow_gpu=follow_gpu, follow_usd_per_hour=follow_usd_per_hour,
-            files=files, packages=packages, pass_env=pass_env, check_args=check_args, check_here=check_here))
+            files=files, packages=packages, pass_env=pass_env, check_args=check_args, check_here=check_here, skip_preflight=skip_preflight))
     earlier = index.job(request_id=request_id) if request_id else None
     if earlier is not None:
         where = Path(earlier["run_dir"]) / "launch-plan.json"
@@ -429,8 +430,18 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         _check_here(train.resolve_script(script, None), check_args)      # refuses the launch, before anything is rented
     if _shard:                                                   # one machine of several: it is told which
         args = [str(x).replace("{shard}", str(_shard[0])).replace("{shards}", str(_shard[1])) for x in (args or [])]
+    checks_itself = work is None                                 # a probe of a run already here has nothing to check
     work = work or _Work(train.resolve_script(script, template), args, files=files, template=bool(template),
                          env={"REEL_SHARD": _shard[0], "REEL_SHARDS": _shard[1]} if _shard else None, check=check_args)
+    if checks_itself:
+        # The check before renting, made by the launch itself and not left to whoever calls it: the reported
+        # failures are of agents that rented first and found the broken script or the unusable data afterwards.
+        from . import preflight as pf
+        work.preflight = pf.for_launch(index, template, None if template else work.path, args, files, packages, setup,
+                                       cloud, gpu, usd_per_hour)
+        if work.preflight["blocking"] and confirm_spend and not skip_preflight:
+            raise ReelError(pf.refusal(work.preflight))
+        work.preflight["skipped"] = bool(skip_preflight and work.preflight["blocking"])
     if follow_gpu:
         if work.probe:
             raise ReelError("follow_gpu is for a training launch")
@@ -497,7 +508,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         # builds until one saw the GPU; of the first seven real launches, five failed or trained on the CPU because
         # of what the machine's image had or lacked.
         "setup": _setup(setup, packages, shared=slurm), "environment": None if setup else environment.summary(),
-        "packages": list(packages or []), "record_expected": bool(work.probe or work.template or probe != "none"),
+        "packages": list(packages or []), "record_expected": bool(work.probe or work.template or probe != "none"), "preflight": work.preflight,
         "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL={rental} "
                 "TOKENIZERS_PARALLELISM=false\n"
                 + (# the launch's home is removed at teardown: keep downloaded models in the account's own cache
@@ -601,7 +612,7 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
             "script": work.name, "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
             "weights": weights, "ssh_key": str(key), "ssh_public_key_id": key_id, "autodown": False,
             "setup": _setup(setup, packages), "environment": None if setup else environment.summary(),
-            "packages": list(packages or []), "record_expected": bool(work.probe or work.template or probe != "none"),
+            "packages": list(packages or []), "record_expected": bool(work.probe or work.template or probe != "none"), "preflight": work.preflight,
             "pass_env": pass_env or [],                          # names only; the values go to the machine over SSH
             "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
                     "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_env.sh ] && . ~/reel_env.sh\n"
@@ -678,7 +689,7 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
     run_dir = state_dir() / "rented" / name
     plan = {"backend": "modal", "cluster": name, "gpu": gpu, "cloud": "modal", "usd_per_hour": rate,
             "trainer_usd_per_hour": usd_per_hour, "price_from": price_from, "weights": weights, "probe": probe, "until": "exit",
-            "record_expected": bool(work.probe or work.template or probe != "none"),
+            "record_expected": bool(work.probe or work.template or probe != "none"), "preflight": work.preflight,
             "follow": {"gpu": follow_gpu, "usd_per_hour": follow_usd_per_hour} if follow_gpu else None,
             "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.workdir(run_dir),
             "script": work.name, "args": work.args,

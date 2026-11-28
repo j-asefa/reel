@@ -238,17 +238,19 @@ def build(index: Optional[Index] = None) -> MCPServer:
     @mcp.tool()
     @_told
     def preflight(model: str, data: str, steps: Optional[int] = None, cloud: Optional[str] = None, gpu: Optional[str] = None,
-                  usd_per_hour: Optional[float] = None, args: Optional[list[str]] = None) -> dict:
-        """Check a LoRA fine-tune before anything is rented or started. Call it before launch or start_training, and
-        read it: it costs nothing and catches what a run would only show after it began. data is the training file
-        on this machine; args are the template arguments you will pass (it reads --batch, --max-length, --dtype,
-        --format and --answer-marker from them). Returns: data (rows as the model will see them with the graded
+                  usd_per_hour: Optional[float] = None, args: Optional[list[str]] = None, probes: Optional[str] = None) -> dict:
+        """Check a LoRA fine-tune before anything is rented or started. launch makes this check itself; call it
+        directly to read it in full, or before start_training, which does not. It costs nothing and catches what
+        a run would only show after it began. data is the training file on this machine; args are the template
+        arguments you will pass (it reads --batch, --max-length, --dtype, --format and --answer-marker from them).
+        probes is the probe file the run will be judged on: its rows are compared with the training data, and
+        data.held_out says how many are in both (a score on those measures recall). Returns: data (rows as the model will see them with the graded
         part, the same input checks a run reports from its first batch, how many rows are left out, how many
         passes the schedule makes over the data), fit (whether the model fits the GPU; cloud "here" means this
         machine), estimate (minutes and dollars from an earlier run of the same model, or why there is none),
         blocking (reasons not to start) and warnings. It loads the model's tokenizer, never its weights."""
         from . import preflight as pf
-        return pf.check(index, model, data, steps, cloud, gpu, usd_per_hour, args)
+        return pf.check(index, model, data, steps, cloud, gpu, usd_per_hour, args, probes)
 
     @mcp.tool()
     @_told
@@ -268,7 +270,7 @@ def build(index: Optional[Index] = None) -> MCPServer:
                follow_usd_per_hour: Optional[float] = None, files: Optional[list[str]] = None,
                packages: Optional[list[str]] = None, shards: int = 1,
                pass_env: Optional[list[str]] = None, check_args: Optional[list[str]] = None,
-               check_here: bool = False) -> S.Launch:
+               check_here: bool = False, skip_preflight: bool = False) -> S.Launch:
         """Train on a rented GPU. Without confirm_spend this only returns the plan: the price, the most it could cost
         (price x max_hours, refused if over budget_usd) and the SkyPilot task. With confirm_spend, and only if this
         server's owner has allowed spending, it rents the machine as a job that copies the run's records back here
@@ -292,6 +294,14 @@ def build(index: Optional[Index] = None) -> MCPServer:
         work is not started and the launch says so. check_here also runs it on this machine before anything is
         rented and refuses the launch if it fails; leave it out when the check cannot run here.
 
+        The launch checks itself before it rents, and the plan carries what it found as plan.preflight. For template
+        "lora" that is the whole pre-flight: the rows as the model will see them, the input checks, the probe file
+        (--probes) against the training data, and whether the model fits the GPU. For a script of your own it is
+        that the script parses and that what it imports at its top is in the environment the machine will have.
+        plan.preflight.blocking lists what would waste the rental; with any there, confirm_spend is refused with
+        the reasons. Read them and fix them. skip_preflight=true rents anyway, for the case where the finding is
+        intended. plan.preflight.warnings are to be read and do not stop the launch.
+
         probe "after" (the default) runs circuitreel's probe on the training machine when training ends, before
         it is given back, so the record needs no second machine and no snapshots moved; "none" skips it.
         follow_gpu (for example "A10" or "H100") instead rents a second GPU that follows the run while it trains,
@@ -312,7 +322,7 @@ def build(index: Optional[Index] = None) -> MCPServer:
         return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
                                   weights, confirm_spend, usd_per_hour, probe=probe, follow_gpu=follow_gpu,
                                   follow_usd_per_hour=follow_usd_per_hour, files=files, packages=packages, shards=shards,
-                                  pass_env=pass_env, check_args=check_args, check_here=check_here)
+                                  pass_env=pass_env, check_args=check_args, check_here=check_here, skip_preflight=skip_preflight)
 
     @mcp.tool()
     @_told

@@ -12,6 +12,19 @@ No GPU; usable as soon as training has started. It reads what `watch` recorded.
 - tokens were added to the tokenizer, but neither the embedding nor the output layer trains, so the model
   cannot learn them (read from the `model` section of `training.json`; an added pad token alone does not count).
 
+Four more warnings ask whether the run is training at all. They read the trainer's own log and the weight
+snapshots, so they can fire while the run is still going. Check for them during a long run, not only after it:
+
+- the learning rate is at or under 1% of its peak in at least a quarter of the rows logged since the peak (or zero
+  throughout): a schedule that ended early. An ordinary linear or cosine schedule does not fire this;
+- the logged loss is NaN or infinite;
+- at least half of the logged losses are exactly zero;
+- the first and the last weight snapshot are at different steps and no tensor differs: nothing has been learned,
+  and an adapter in this state answers as its base model does when loaded.
+
+On the eight recorded runs with snapshots on the development machine none of the four fired. That is a small
+sample: say what was seen, and stop the run only on the user's word unless they have said otherwise.
+
 **Notes** (a line starting `note:`; exit code unchanged). Report as a fact about the run and ask whether it is
 intended; do not call it a fault:
 
@@ -30,6 +43,13 @@ wrongly on two, whose chat-template step renames tokens without adding any
 `training.json` also records the length limits, packing and padding-free settings, the
 completion-only and assistant-only loss flags, the attention backend and which parts of the
 model train. No rule reads packing or the attention backend yet; quote them when asked.
+
+## Before the run: are the probe rows in the training data?
+
+`circuitreel dry-run ... --probes probes.jsonl` and `circuitreel overlap train.jsonl heldout.jsonl` count held-out
+rows that are also training rows: the same text once case and spacing are ignored, or at least 80% of their
+three-word runs shared with one training row. A probe accuracy on such rows measures recall. Report the count and
+the examples it prints. Paraphrases are not found, so "none found" is not "nothing leaked".
 
 ## The `chat retention` line (printed by `probe`)
 

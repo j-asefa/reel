@@ -4,7 +4,8 @@ It loads the model's tokenizer (a few small files, never the weights), lays the 
 template will, and reports what a run would only show after it had started: a few rows as the model will see them
 with the part the loss grades, the same input checks ``circuitreel.checks`` applies to a run's first batch, how
 long the rows are and how many are left out, how many times the schedule goes over the data, and how large the
-model is. It trains nothing and needs no GPU.
+model is. With ``--probes`` it also says how many of the probe rows are in the training data
+(``circuitreel.overlap``). It trains nothing and needs no GPU.
 
 What it cannot see: anything that depends on the weights (whether added tokens were trained), and anything a
 training script of your own does differently from the template.
@@ -30,7 +31,7 @@ def _size(model: str) -> Optional[dict]:
 
 
 def check(model: str, data: str, fmt: str = "auto", max_length: int = 2048, batch: int = 8, steps: Optional[int] = None,
-          answer_marker: Optional[str] = None, dtype: str = "float32", samples: int = 3) -> dict:
+          answer_marker: Optional[str] = None, dtype: str = "float32", samples: int = 3, probes: Optional[str] = None) -> dict:
     from transformers import AutoTokenizer
 
     from . import checks
@@ -82,6 +83,20 @@ def check(model: str, data: str, fmt: str = "auto", max_length: int = 2048, batc
                "dataset_scan": describe_dataset(kept, tok, mode="counts")}
     out["findings"] = checks.input_checks(records)
     out["not_checked"] = checks.not_checked(records)
+    if probes:
+        # are the rows the run will be judged on also rows it is trained on? (the rows left out for length included:
+        # a later change of --max-length would bring them back)
+        from . import overlap
+        try:
+            out["held_out"] = overlap.compare(raw, overlap.read(probes))
+            found = overlap.finding(out["held_out"])
+            if found:
+                out["findings"].append(found)
+        except OSError as e:
+            out["not_checked"].append(f"held_out_rows_in_training_data: the probe file could not be read ({e})")
+    else:
+        out["not_checked"].append("held_out_rows_in_training_data: no probe file was given (--probes), so the training data "
+                                  "was not compared with what the run will be judged on")
 
     shown = []
     for r in kept[:samples]:
@@ -129,6 +144,10 @@ def text(report: dict) -> str:
     size = report.get("model_size")
     if size:
         lines.append(f"model: {size['parameters'] / 1e9:.2f} billion parameters, {size['weight_bytes'] / 1e9:.1f} GB of weights in {size['dtype']}")
+    held = report.get("held_out")
+    if held:
+        lines.append(f"\nheld out: {held['exact'] + held['near']} of the {held['held_out_rows']} probe rows are also in the "
+                     f"training data ({held['exact']} exact, {held['near']} near)")
     for f in report.get("findings", []):
         lines.append(f"\n{f['severity']}: {f['id'].replace('_', ' ')}: {f['message']}")
     for p in report.get("problems", []):

@@ -127,7 +127,15 @@ def main(argv=None):
     dr.add_argument("--steps", type=int, default=None)
     dr.add_argument("--answer-marker", default=None)
     dr.add_argument("--dtype", default="float32", choices=["float32", "bfloat16", "float16"])
+    dr.add_argument("--probes", default=None, help="the probe file the run will be judged on: its rows are compared with the "
+                                                   "training data, and any found in both are reported")
     dr.add_argument("--json", action="store_true")
+    ov = sub.add_parser("overlap", help="how many rows of a held-out file (probes, an evaluation set) are also in the training "
+                                        "data, exactly or nearly; exit 1 if any are")
+    ov.add_argument("train", help="JSON lines: the training data")
+    ov.add_argument("held_out", help="JSON lines: the rows the model is judged on")
+    ov.add_argument("--near", type=float, default=0.8, help="share of three-word runs two rows must share to count as near")
+    ov.add_argument("--json", action="store_true")
     t = sub.add_parser("track", help="send a watched run's record (state, code, input checks, first-batch counts) to an experiment tracker")
     t.add_argument("run_dir")
     t.add_argument("--to", choices=["mlflow", "wandb", "trackio"],
@@ -371,9 +379,19 @@ def main(argv=None):
         import json as _json
         from . import dryrun
         report = dryrun.check(args.model, args.data, args.format, args.max_length, args.batch, args.steps, args.answer_marker,
-                              args.dtype)
+                              args.dtype, probes=args.probes)
         print(_json.dumps(report, indent=1, default=str) if args.json else dryrun.text(report))
         return 1 if report["problems"] else 0
+    if args.cmd == "overlap":
+        import json as _json
+        from . import overlap
+        try:
+            result = overlap.compare(overlap.read(args.train), overlap.read(args.held_out), near=args.near)
+        except OSError as err:
+            print(f"circuitreel overlap: {err}", file=sys.stderr)
+            return 2
+        print(_json.dumps(result, indent=1) if args.json else overlap.text(result))
+        return 1 if result["exact"] + result["near"] else 0
     if args.cmd == "checkpoint":
         from .atstep import save_step, steps
         from .offline import SetupError
