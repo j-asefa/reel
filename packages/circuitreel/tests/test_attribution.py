@@ -45,6 +45,13 @@ def m_of(model, ids, last, targets):
         return A.metric(A._rows(model(input_ids=ids, attention_mask=A._mask(ids, last)).logits, last), targets)
 
 
+def test_the_logits_at_the_last_token_are_the_models(world):
+    host, _, ids, last, targets = world
+    with torch.no_grad():
+        whole = A._rows(host(input_ids=ids, attention_mask=A._mask(ids, last)).logits, last)
+        assert torch.allclose(A.last_logits(host, ids, last), whole, atol=1e-12)
+
+
 def test_padding_after_the_last_token_changes_nothing(world):
     host, _, ids, last, targets = world
     alone = torch.stack([m_of(host, ids[i:i + 1, :int(last[i]) + 1], torch.tensor([int(last[i])]), targets[i:i + 1])[0] for i in range(5)])
@@ -154,6 +161,33 @@ def test_the_direct_path_patch_equals_a_run_with_every_later_part_held(world):
                 for k in hooks:
                     k.remove()
             assert torch.allclose(got[own]["head"][:, l, h], ref, rtol=1e-7, atol=1e-10), (own, l, h)
+
+
+def test_a_set_of_heads_on_the_direct_path(world):
+    host, donor, ids, last, targets = world
+    foils = (targets + 7) % 300
+    sets = [[(0, 1)], [(0, 1), (0, 4), (2, 3)], [(1, h) for h in range(8)]]
+    lin = A.path_patch_logit(host, donor, ids, last, targets, foils=foils, own_mlp="frozen", norm="frozen", sets=sets)
+    for j, st in enumerate(sets):                    # linear case: a set is the sum of its heads
+        assert torch.allclose(lin["set"][:, j], sum(lin["head"][:, l, h] for l, h in st), rtol=1e-8, atol=1e-12)
+    free = A.path_patch_logit(host, donor, ids, last, targets, own_mlp="free", norm="free", sets=sets)
+    assert torch.allclose(free["set"][:, 0], free["head"][:, 0, 1], rtol=1e-9, atol=1e-12)        # a set of one is the head
+    # heads of one layer, own MLP free: a run of the host with the heads pasted and every later part held
+    P = A.Parts(host)
+    c0, c1 = A.cache(host, ids, last), A.cache(donor, ids, last)
+
+    def paste(mod, args):
+        return (c1["a"][1],)
+    hooks = [P.blocks[1].self_attn.o_proj.register_forward_pre_hook(paste)]
+    for j in (2, 3):
+        hooks.append(P.blocks[j].self_attn.o_proj.register_forward_hook(lambda mod, a, out, j=j: c0["a"][j] @ P.wo(j).T))
+        hooks.append(P.blocks[j].mlp.register_forward_hook(lambda mod, a, out, j=j: c0["mo"][j]))
+    with torch.no_grad():
+        lg = A._rows(host(input_ids=ids, attention_mask=A._mask(ids, last)).logits, last)
+    for k in hooks:
+        k.remove()
+    assert torch.allclose(free["set"][:, 2], A.metric(lg, targets) - m_of(host, ids, last, targets), rtol=1e-7, atol=1e-10)
+    assert (free["set_top"][:, 2] == lg.argmax(-1)).all()
 
 
 def test_the_output_patch_of_every_changed_head_gives_the_donor():

@@ -1,7 +1,8 @@
 # Flagship 3-arm plan: Path Patching / EAP-IG on frozen layers, equal-norm EM localization, and RLVR (PPO) vs. SFT localization
 
 Draft, 2026-11-28, written by trillium for the owner. **Status: Revision 4, approved by tangerine (round 3 fixes
-applied below), not frozen, nothing paid for.** A `frozen:` commit line is added before the first paid GPU or judge
+applied below), not frozen, nothing paid for. Revision 5 (Arm 1 only, at the end of this file) is proposed by
+tangerine, who wrote Arm 1's code, and is not approved by anyone.** A `frozen:` commit line is added before the first paid GPU or judge
 API call. After freeze, a changed bar, threshold, model, prompt set or stop rule requires a new revision and explicit
 approval.
 
@@ -502,3 +503,58 @@ round 1 only); compute estimates (Phase 0 timing and Stage 0 throughput are the 
 (freeze, spend, and open decisions remain the owner's). **Risks accepted as stated:** M2/M3 may often land `undecided`
 with 18–25/48 gaps; G2 may exclude several organisms under greedy decoding; A1/A2 will likely hold given
 `layer_bands` (though they can now fail); `M_CoT` is a trajectory-likelihood metric (accuracy claims rest on Stage 2).
+
+---
+
+## Revision 5 (proposed, 2026-11-28): what Arm 1 needed pinned before it could be written
+
+Written by tangerine while implementing Arm 1 (`src/circuitreel/attribution.py`, `tests/test_attribution.py`,
+`scripts/flagship_plan/a1run.py`, `a1score.py`, `a1driver.sh`). Tangerine reviewed revisions 1 to 4, so this revision
+has no independent reviewer yet: the owner approves it, or sends it to one, before the freeze. Nothing has been
+rented. Where this section and the text above disagree about Arm 1, this section is what the code does.
+
+**Left open by revision 4, pinned here**
+
+1. **k = 40** for every "top-$k$" group.
+2. **Which heads a group holds.** Output-patch top-40: the 40 heads of the whole model with the largest EAP-IG outgoing
+   score, summed over the 128 development tasks, signed (the output patch of every head is not measured, EAP-IG is
+   the screen and G1-faith says how far it can be trusted). Path-patch top-40: the 40 heads with the largest
+   direct-path effect, measured on every head. Weight-patch top-40: the 40 in-band heads with the largest EAP-IG
+   outgoing score, and the 40 with the largest squared weight change. Controls for the output and path groups: the same
+   number of heads in each layer, drawn at random from the layer's other heads. Controls for the weight groups: 40
+   in-band heads at random. One draw per model and band, the same for every seed and dose.
+3. **The score a head gets in A1** is the absolute value of its score summed over tasks; the three-seed profile is the
+   mean of the seeds' absolute scores. A2's mass is the absolute (and, beside it, the signed) outgoing score of each
+   head and MLP summed over tasks; its interval resamples the 128 tasks' contexts, the same draw for all three seeds.
+4. **A3 across seeds:** the verdict of a band is the seeds' verdict when all three agree, otherwise undecided.
+5. **The metric** every attribution reads is the log probability of the correct token at the last position. Recovery
+   shares on held-out tasks are of accuracy, as in `layer_bands`.
+6. **A head's incoming score.** The receivers of the plan are whole layers. A layer's incoming score is split among
+   its heads exactly (the layer's input reaches the metric only through `q_proj`, `k_proj` and `v_proj`): a head gets
+   its query's part and an equal share of its key-value group's part. The sum over heads is the layer's score, tested.
+
+**Differences from revision 4's text**
+
+7. **Direct-path patching** is computed for every head, not only the 200: with later layers held it needs no pass of
+   the model. A1 is still scored on the 200 random heads as registered, and all heads are in the files. It is reported
+   with the head's own-layer MLP free (revision 4's text) and held, each with the final norm free and frozen.
+8. **Phase 0's unit test (d)** holds for the head's contribution written by the donor's `o_proj`, own-layer MLP held and
+   the logit-difference metric: only then is the effect linear. The measured patch overwrites the `o_proj` input, as
+   the output patch does. Test (c) is exact for EAP-IG and the output patch, and below 1e-13 for the direct path.
+9. **EAP-IG runs in float32**, the precision of every other measure, with batches of 8; the bf16 comparison is still
+   made and still gates. The number of steps is 10 if, on the run's own 32 tasks, the rank agreement with 20 steps is at
+   least 0.99 and the cut error under 1%, otherwise 20: decided per checkpoint, not once on "the first checkpoint",
+   which several machines do not have.
+10. **One training gives both doses.** Adapters are kept at steps 1 to 30 and at 300, so there are 12 trainings, not
+    24. Training is a plain loop (AdamW, 1e-4, gradient norm clipped at 1.0, bf16 autocast, dropout 0.05) and the run is
+    not watched by `circuitreel.watch`; in its place the donor must predict as the trained model with its adapter
+    attached does on all 500 tasks.
+11. **Phase 0 is done for item 1 only** (`attribution.py`, 25 tests pass on the test VM). Items 2 to 4 belong to Arms
+    2 and 3 and are not needed to run Arm 1. The 0.5B timing run could not be made on the test VM (8 GB: the run was
+    killed for memory); it is the first thing the driver does on the rented machine, as a check that the script gets
+    through.
+12. **Price.** Hyperbolic lists the H100 at $4.85 an hour on 2026-11-28, above the $4.50 the caps were computed at.
+    Arm 1's estimate of 9.6 hours is then $47, still under its $55 cap. The account holds $25.13.
+
+**Not checked:** the tokenisation of the answers on Qwen2.5-7B (the script stops if any answer is not one token), the
+memory of two float32 7B models with a backward pass on 80 GB, and every timing. The first run on a GPU shows all three.

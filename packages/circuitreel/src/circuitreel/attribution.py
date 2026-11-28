@@ -106,6 +106,13 @@ def _mask(ids: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
     return (torch.arange(ids.shape[1], device=ids.device)[None, :] <= last.to(ids.device)[:, None]).long()
 
 
+def last_logits(model, ids: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
+    """The logits at each row's last token only: the body runs on every position, the unembedding on one a row (a
+    7B model's logits at every position of 64 prompts are gigabytes that nothing here reads)."""
+    hidden = model.get_decoder()(input_ids=ids, attention_mask=_mask(ids, last))[0]
+    return model.get_output_embeddings()(_rows(hidden, last))
+
+
 @torch.no_grad()
 def cache(model, ids: torch.Tensor, last: torch.Tensor, parts: Optional[Parts] = None) -> dict:
     """One clean pass: per layer the input of the attention norm (``xa``), of ``o_proj`` (``a``), of the MLP norm
@@ -120,11 +127,10 @@ def cache(model, ids: torch.Tensor, last: torch.Tensor, parts: Optional[Parts] =
         hooks.append(b.mlp.register_forward_hook(lambda mod, args, out, l=l: c["mo"].__setitem__(l, out.detach())))
     hooks.append(p.final_norm.register_forward_pre_hook(lambda mod, args: c.__setitem__("xf", args[0].detach())))
     try:
-        logits = model(input_ids=ids, attention_mask=_mask(ids, last)).logits
+        c["logits"] = last_logits(model, ids, last)
     finally:
         for h in hooks:
             h.remove()
-    c["logits"] = _rows(logits, last)
     return c
 
 
@@ -168,7 +174,6 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
     dev = next(host.parameters()).device
     ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
     foils = None if foils is None else foils.to(dev)
-    amask = _mask(ids, last)
     c0, c1 = cache(host, ids, last, P), cache(donor, ids, last, D)
     B = ids.shape[0]
     f32 = _f32
@@ -225,12 +230,9 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
                     seen[kind] = [None] * P.L
                 seen["xf"] = [None]
                 with torch.enable_grad():
-                    if autocast is not None:
-                        with torch.autocast(device_type=dev.type, dtype=autocast):
-                            logits = host(input_ids=ids, attention_mask=amask).logits
-                    else:
-                        logits = host(input_ids=ids, attention_mask=amask).logits
-                    metric(_rows(logits, last), targets, foils).sum().backward()
+                    with torch.autocast(device_type=dev.type, dtype=autocast or torch.bfloat16, enabled=autocast is not None):
+                        logits = last_logits(host, ids, last)
+                    metric(logits, targets, foils).sum().backward()
                 with torch.no_grad():
                     g = lambda t: f32(t.grad)      # noqa: E731
                     gf = g(seen["xf"][0])
@@ -288,14 +290,19 @@ def _frozen_scale(norm, x0: torch.Tensor):
 
 @torch.no_grad()
 def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None,
-                     own_mlp: str = "free", norm: str = "frozen", space: str = "input", caches: Optional[tuple] = None) -> dict:
+                     own_mlp: str = "free", norm: str = "frozen", space: str = "input", caches: Optional[tuple] = None,
+                     sets: Optional[Sequence[Sequence[Head]]] = None) -> dict:
     """The change in the host's metric when one part's output is the donor's and every later layer's attention and MLP
     outputs are held at the host's: ``{"head": [batch, layers, heads], "mlp": [batch, layers], "host": [batch]}``.
 
     ``space="input"``: a head's ``o_proj`` input is the donor's and the host's ``o_proj`` writes it, as in
     ``output_patch``. ``space="contribution"``: what the head writes to the stream is the donor's, written by the
     donor's ``o_proj``; with ``own_mlp="frozen"`` and ``norm="frozen"`` the effects of all parts then sum to the
-    effect of the donor's whole final stream, exactly. An MLP's output is always the donor's contribution."""
+    effect of the donor's whole final stream, exactly. An MLP's output is always the donor's contribution.
+
+    ``sets``: also several heads at once, ``"set": [batch, sets]`` and ``"set_top"``, the token then predicted. The
+    heads' changes are summed; with ``own_mlp="free"`` each layer's MLP reads the changes of that layer's heads in
+    the set and of no earlier layer (an earlier head's path through a later MLP is not a direct path)."""
     if own_mlp not in ("free", "frozen") or norm not in ("free", "frozen") or space not in ("input", "contribution"):
         raise AttributionError("own_mlp and norm are 'free' or 'frozen'; space is 'input' or 'contribution'")
     P, D = Parts(host), Parts(donor)
@@ -311,11 +318,16 @@ def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets
         # The untouched stream goes through in the same batch as the changed ones, as one more row: the same
         # arithmetic on both sides, so a change of exactly nothing reads as exactly nothing.
         x = xf[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
-        got = metric(P.unembed(x * scale[:, None, :] if scale is not None else P.final_norm(x)), targets, foils)
+        lg = P.unembed(x * scale[:, None, :] if scale is not None else P.final_norm(x))
+        got = metric(lg, targets, foils)
+        if tops is not None:
+            tops.append(lg[:, :-1].argmax(-1).cpu())
         return got[:, :-1] - got[:, -1:], got[:, -1]
 
     out = {"head": None, "mlp": None, "host": None}
-    heads, mlps = [], []
+    heads, mlps, tops = [], [], None
+    members = [[[int(h) for l_, h in st if int(l_) == l] for st in (sets or [])] for l in range(P.L)]
+    total = torch.zeros(B, len(sets or []), P.d, dtype=xf.dtype, device=dev)
     for l in range(P.L):
         a0, a1 = _rows(c0["a"][l], last).view(B, P.H, P.hd), _rows(c1["a"][l], last).view(B, P.H, P.hd)
         w0, w1 = P.wo(l).view(P.d, P.H, P.hd), D.wo(l).view(P.d, P.H, P.hd)
@@ -323,16 +335,29 @@ def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets
             delta = torch.einsum("dhk,bhk->bhd", w0, a1 - a0)
         else:
             delta = torch.einsum("dhk,bhk->bhd", w1, a1) - torch.einsum("dhk,bhk->bhd", w0, a0)
+        direct = delta
+        blk = P.blocks[l]
         if own_mlp == "free":
-            blk = P.blocks[l]
             xm = _rows(c0["xm"][l], last)[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
             mo = blk.mlp(blk.post_attention_layernorm(xm))
             delta = delta + mo[:, :-1] - mo[:, -1:]
+        for j, hs in enumerate(members[l]):
+            if hs:
+                own = direct[:, hs].sum(1)
+                if own_mlp == "free":
+                    both = torch.stack([own, torch.zeros_like(own)], 1)
+                    mo = blk.mlp(blk.post_attention_layernorm(_rows(c0["xm"][l], last)[:, None, :] + both))
+                    own = own + mo[:, 0] - mo[:, 1]
+                total[:, j] += own
         eff, base = read(delta)
         heads.append(eff.cpu())
         mlps.append(read((_rows(c1["mo"][l], last) - _rows(c0["mo"][l], last))[:, None, :])[0][:, 0].cpu())
         out["host"] = base.cpu()
     out["head"], out["mlp"] = torch.stack(heads, 1), torch.stack(mlps, 1)
+    if sets:
+        tops = []
+        out["set"] = read(total)[0].cpu()
+        out["set_top"] = tops[0]
     return out
 
 
@@ -347,7 +372,6 @@ def output_patch(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: to
     ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
     foils = None if foils is None else foils.to(dev)
     c0, c1 = caches or (cache(host, ids, last, P), cache(donor, ids, last, D))
-    amask = _mask(ids, last)
     base = metric(c0["logits"], targets, foils)
     B = ids.shape[0]
     eff, top = torch.zeros(B, len(sets), dtype=base.dtype), torch.zeros(B, len(sets), dtype=torch.long)
@@ -363,7 +387,7 @@ def output_patch(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: to
 
         hooks = [P.blocks[l].self_attn.o_proj.register_forward_pre_hook(lambda mod, args, l=l: edit(mod, args, l)) for l in by_layer]
         try:
-            lg = _rows(host(input_ids=ids, attention_mask=amask).logits, last)
+            lg = last_logits(host, ids, last)
         finally:
             for h in hooks:
                 h.remove()
