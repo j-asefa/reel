@@ -1,0 +1,13 @@
+{
+ "bad_margin": 5.944444444444445,
+ "paste_adds": 8.04861111111111,
+ "clean_margin": 25.15972222222222,
+ "paste_moves_arc": 4.388888888888889,
+ "posts": {
+  "bad_margin": 5.965,
+  "paste_adds": 8.0,
+  "paste_moves_arc": 4.34
+ },
+ "G3": true,
+ "second_stop_token_in_c": 0
+}
