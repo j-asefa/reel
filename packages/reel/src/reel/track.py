@@ -71,8 +71,9 @@ def references(run_dir: Path) -> list:
 
 
 def _same(ref: dict, tracker: str, project: Optional[str], tracking_uri: Optional[str]) -> bool:
-    return (ref.get("tracker") == tracker and (project is None or ref.get("project") == project)
-            and (tracking_uri is None or ref.get("tracking_uri") == tracking_uri))
+    from circuitreel.integrations.trackers import without_login
+    return (ref.get("tracker") == tracker and (project is None or ref.get("project") == project)    # a reference holds no login
+            and (tracking_uri is None or ref.get("tracking_uri") == without_login(tracking_uri)))
 
 
 def send(run_dir: Path, machine: Optional[dict], tracker: Optional[str] = None, project: Optional[str] = None,
@@ -106,7 +107,8 @@ def send(run_dir: Path, machine: Optional[dict], tracker: Optional[str] = None, 
         targets = [r for r in mine if _same(r, tracker, project, tracking_uri)]
     for ref in targets:
         try:
-            one(ref, T.sink_for(ref))
+            # the address as the caller gave it, login and all; the stored reference has none
+            one(ref, T.sink_for({**ref, "tracking_uri": tracking_uri} if tracker is not None and tracking_uri else ref))
         except ReelError:
             raise
         except Exception as e:                                   # noqa: BLE001  a tracker that cannot be reached is reported

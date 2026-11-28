@@ -164,7 +164,7 @@ def build(index: Optional[Index] = None, token: Optional[str] = None, local_only
                              "job": json.loads(job.model_dump_json(by_alias=True))})
 
     LAUNCH = ("gpu", "max_hours", "budget_usd", "script", "template", "args", "cloud", "setup", "weights", "confirm_spend",
-              "usd_per_hour", "probe", "follow_gpu", "follow_usd_per_hour", "files")
+              "usd_per_hour", "probe", "follow_gpu", "follow_usd_per_hour", "files", "pass_env")
 
     def launch(request, body):
         given = {k: body[k] for k in LAUNCH if body.get(k) not in (None, "")}

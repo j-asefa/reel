@@ -43,6 +43,9 @@ import modal
 NAME, GPU, TIMEOUT = {name!r}, {gpu!r}, {timeout!r}
 SCRIPT, ARGS, COMMAND = {script!r}, {args!r}, {command!r}
 PROBE_AFTER, FOLLOW_GPU = {probe_after!r}, {follow_gpu!r}
+# Variables the caller asked to pass (a tracker's key, say). Modal reads their values from the environment of the
+# process that starts the app; only the names are in this file.
+SECRETS = [modal.Secret.from_local_environ({pass_env!r})] if {pass_env!r} else []
 app = modal.App(NAME)
 vol = modal.Volume.from_name(NAME, create_if_missing=True)
 image = (modal.Image.debian_slim(python_version={python!r})          # every package pinned: reel/environment.lock
@@ -96,7 +99,7 @@ def run_committing(command, cwd, env):
     return job.returncode
 
 
-@app.function(image=image, gpu=GPU, timeout=TIMEOUT, volumes={{"/vol": vol}})
+@app.function(image=image, gpu=GPU, timeout=TIMEOUT, volumes={{"/vol": vol}}, secrets=SECRETS)
 def train():
     gpu_or_stop()
     env = dict(os.environ, **ENV, REEL_RUN_DIR="/vol/run", CIRCUITREEL_RENTAL="modal:" + NAME)
@@ -182,7 +185,7 @@ def app_source(plan: dict) -> str:
                       script=plan["script"], args=[str(a) for a in plan["args"]], command=plan.get("command"),
                       probe_after=plan.get("probe") == "after" and plan.get("task") != "probe",
                       follow_gpu=(follow.get("gpu") or "").split(":")[0] or None,
-                      follow_grace=float(plan.get("follow_grace_s", 900.0)),
+                      follow_grace=float(plan.get("follow_grace_s", 900.0)), pass_env=list(plan.get("pass_env") or []),
                       python=environment.PYTHON,
                       uv=environment.UV, lock=plan["environment_lock"],
                       install=environment.INSTALL + " --system -r /root/reel_environment.lock",

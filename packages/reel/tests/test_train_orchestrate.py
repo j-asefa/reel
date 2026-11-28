@@ -53,8 +53,10 @@ open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
 prefix = sys.argv[sys.argv.index("--name-prefix") + 1]
 watch = os.path.join({str(home)!r}, "watches", "lambda-abc123")
 os.makedirs(watch, exist_ok=True)
+gone = os.path.exists({str(tmp_path / 'rental-gone')!r})          # the rental was ended from outside, and rentguard saw it
 json.dump({{"schema": "rentguard.status/v1", "name": prefix + "-b89f-head", "provider": "lambda", "rental_id": "abc123",
-           "phase": "watching", "provider_state": "active", "estimated_usd": 0.01, "gpus": []}}, open(os.path.join(watch, "status.json"), "w"))
+           "phase": "ended" if gone else "watching", "outcome": "rental_ended" if gone else None,
+           "provider_state": "active", "estimated_usd": 0.01, "gpus": []}}, open(os.path.join(watch, "status.json"), "w"))
 time.sleep(600)
 """)
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
@@ -236,6 +238,56 @@ def test_a_slurm_launch_rents_nothing_needs_no_spend_switch_and_asks_slurm_for_t
     assert "could not be copied from the cluster" in (Path(out.job.run_dir) / "remote-job.log").read_text()   # no cluster here
 
 
+SECRET = "wandb-key-0123456789abcdef"
+
+
+def nowhere_on_disk(root: Path, value: str = SECRET) -> bool:
+    return not any(value in p.read_text(errors="ignore") for p in root.rglob("*") if p.is_file())
+
+
+def test_pass_env_takes_names_of_tracker_variables_and_gives_skypilot_the_names_only(index, sky, monkeypatch):
+    """The value of a passed variable is in no plan, task file, record or log here: SkyPilot reads it from the
+    launch job's environment when it launches."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setenv("WANDB_API_KEY", SECRET)
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "aws-secret")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    args = dict(gpu="A10", max_hours=1, budget_usd=5, template="lora", args=["--report-to", "wandb"])
+    with pytest.raises(runs.ReelError, match="AWS_SECRET_ACCESS_KEY may not be passed"):
+        orchestrate.launch(index, "e0", **args, pass_env=["AWS_SECRET_ACCESS_KEY"])
+    with pytest.raises(runs.ReelError, match="WANDB_PROJECT is not set in this server"):
+        orchestrate.launch(index, "e0", **args, pass_env=["WANDB_PROJECT"])
+    with pytest.raises(runs.ReelError, match="names of environment variables"):
+        orchestrate.launch(index, "e0", **args, pass_env=["WANDB_API_KEY=" + SECRET])
+    monkeypatch.setenv("REEL_PASS_ENV", "MY_DATA_TOKEN, AWS_SECRET_ACCESS_KEY")           # the owner may allow more
+    assert orchestrate.passable(["AWS_SECRET_ACCESS_KEY", "WANDB_API_KEY", "WANDB_API_KEY"]) == ["AWS_SECRET_ACCESS_KEY", "WANDB_API_KEY"]
+    monkeypatch.delenv("REEL_PASS_ENV")
+    plan = orchestrate.launch(index, "e1-plan", **args, pass_env=["WANDB_API_KEY"]).plan
+    assert plan["pass_env"] == ["WANDB_API_KEY"] and SECRET not in json.dumps(plan)
+    out = orchestrate.launch(index, "e1", **args, pass_env=["WANDB_API_KEY"], confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(remote=str(sky["remote"]), copy_every_s=0.3)
+    plan_path.write_text(json.dumps(plan))
+    until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    launched = next(c for c in sky["calls"]() if c.startswith("launch"))
+    assert launched == f"launch -y -c {plan['cluster']} --detach-run --down --idle-minutes-to-autostop 10 --secret WANDB_API_KEY {plan_path.parent / 'task.yaml'}"
+    assert nowhere_on_disk(Path(os.environ["REEL_STATE"])) and SECRET not in (sky["tmp"] / "sky-calls.txt").read_text()
+
+
+def test_pass_env_on_modal_is_a_secret_read_when_the_app_starts(index, modal, monkeypatch):
+    monkeypatch.setenv("MLFLOW_TRACKING_URI", "https://mlflow.lab.example/" + SECRET)
+    plan = orchestrate.launch(index, "m-env", gpu="A10", cloud="modal", max_hours=0.5, budget_usd=2, usd_per_hour=1.1,
+                              template="lora", pass_env=["MLFLOW_TRACKING_URI"]).plan
+    src = plan["modal_app_py"]
+    compile(src, "modal_app.py", "exec")
+    assert "SECRETS = [modal.Secret.from_local_environ(['MLFLOW_TRACKING_URI'])] if ['MLFLOW_TRACKING_URI'] else []" in src
+    assert 'volumes={"/vol": vol}, secrets=SECRETS)' in src and SECRET not in json.dumps(plan)
+    bare = orchestrate.launch(index, "m-none", gpu="A10", cloud="modal", max_hours=0.5, budget_usd=2, usd_per_hour=1.1,
+                              template="lora").plan
+    assert "SECRETS = [modal.Secret.from_local_environ([])] if [] else []" in bare["modal_app_py"]
+
+
 def test_a_launch_that_fails_still_tears_down(index, sky, monkeypatch):
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
     (sky["tmp"] / "launch-fails").write_text("")
@@ -308,6 +360,22 @@ def test_a_launch_is_watched_by_rentguard_and_its_watch_becomes_the_machine_half
     time.sleep(0.5)
     import subprocess
     assert "rgbin/rentguard" not in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout   # the loop was stopped
+
+
+def test_a_rental_rentguard_saw_end_is_not_recorded_as_ended_by_rentguard(index, sky, rentguard, monkeypatch):
+    """On Lambda `terminate` ended a real run and the launch record said "rentguard ended the rental"."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    (sky["tmp"] / "job-fails").write_text("")
+    (sky["tmp"] / "rental-gone").write_text("")
+    out = orchestrate.launch(index, "rg1", gpu="A10", cloud="lambda", max_hours=1, budget_usd=5, template="lora", confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(remote=str(sky["remote"]), copy_every_s=0.3)
+    plan_path.write_text(json.dumps(plan))
+    until(index, out.job.job_id, ("done", "failed"), seconds=60)
+    ending = json.loads((Path(out.job.run_dir) / "launch.json").read_text())["ending"]
+    assert ending == launchjob.GONE + "; rentguard saw the rental end"
 
 
 # ------------------------------------------------------------------ the pinned environment

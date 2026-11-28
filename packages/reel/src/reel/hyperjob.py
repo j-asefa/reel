@@ -445,6 +445,12 @@ def main(argv=None) -> int:
                 return 1
         subprocess.run(ssh + ["mkdir -p ~/reel_run"], check=True)   # so the first copies back find a folder, not an error
         job = "set -e\n" + plan["setup"] + "\ncd ~/reel_work\n" + plan["run"] + "\n"
+        passed = [n for n in plan.get("pass_env") or [] if os.environ.get(n)]
+        if passed:
+            # The values go straight from this process to a file only the machine's user can read, which the job
+            # reads; they are in no file here. The machine is terminated when the run ends.
+            lines = "".join(f"export {n}={shlex.quote(os.environ[n])}\n" for n in passed)
+            subprocess.run(ssh + ["umask 077; cat > ~/reel_env.sh"], input=lines, text=True, check=True)
         subprocess.run(ssh + ["cat > ~/reel_job.sh"], input=job, text=True, check=True)
         subprocess.run(ssh + ["rm -f ~/reel_job.exit; (setsid bash -c 'bash ~/reel_job.sh > ~/reel_job.log 2>&1; echo $? > ~/reel_job.exit' "
                               "< /dev/null > /dev/null 2>&1 &)"], check=True)

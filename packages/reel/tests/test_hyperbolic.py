@@ -154,6 +154,24 @@ def test_a_run_is_rented_once_copied_back_and_terminated(world):
     assert (world["machine"] / "reel_work" / "train.py").exists() and (world["machine"] / "reel_pkgs" / "circuitreel" / "train.py").exists()
 
 
+def test_passed_variables_reach_the_job_and_their_values_stay_out_of_this_machines_files(world, monkeypatch):
+    """The job on the machine sees the variable; here its value is in no plan, record or log."""
+    secret = "wandb-key-0123456789abcdef it's"                   # quoting must survive a quote and a space
+    monkeypatch.setenv("WANDB_API_KEY", secret)
+    run = orchestrate.launch(Index(), "h-env", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, template="lora",
+                             pass_env=["WANDB_API_KEY"]).plan["run"]
+    assert "[ -f ~/reel_env.sh ] && . ~/reel_env.sh" in run
+    path = plan_for(world, '. ~/reel_env.sh; printf %s "$WANDB_API_KEY" | sha256sum > ~/saw.txt; ' + FINISHES)
+    plan = json.loads(path.read_text())
+    plan["pass_env"] = ["WANDB_API_KEY", "WANDB_PROJECT"]        # the second is not set here: it is left out
+    path.write_text(json.dumps(plan))
+    assert hyperjob.main([str(path)]) == 0
+    import hashlib
+    assert (world["machine"] / "saw.txt").read_text().split()[0] == hashlib.sha256(secret.encode()).hexdigest()
+    assert oct((world["machine"] / "reel_env.sh").stat().st_mode & 0o777) == "0o600"
+    assert not any(secret in p.read_text(errors="ignore") for p in path.parent.rglob("*") if p.is_file())
+
+
 def test_a_lost_answer_to_the_rent_request_does_not_rent_twice(world):
     world["state"]["lose_response"] = True
     path = plan_for(world, FINISHES)

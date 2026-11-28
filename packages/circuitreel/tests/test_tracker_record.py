@@ -179,6 +179,13 @@ def test_the_record_is_sent_again_from_another_process_with_a_launchers_section(
     (spool / T.TRACKERS).write_text(json.dumps(doc))
     out = T.send_record(run)
     assert len(out["sent"]) == 1 and len(out["failed"]) == 1 and out["failed"][0]["tracker"] == "mlflow"
+    # a tracker run written to another machine's own disk is said to be out of reach, in words, and is not tried
+    doc["trackers"] = [{"tracker": "trackio", "project": "p", "run": "r", "space_id": None, "host": "some-rented-machine"},
+                       {"tracker": "mlflow", "run_id": "0" * 32, "tracking_uri": "file:/tmp/mlruns", "host": "some-rented-machine"}]
+    (spool / T.TRACKERS).write_text(json.dumps(doc))
+    out = T.send_record(run)
+    assert out["sent"] == [] and "logged to the disk of some-rented-machine, not to a Space" in out["failed"][0]["error"]
+    assert "in a store on the disk of some-rented-machine (file:/tmp/mlruns)" in out["failed"][1]["error"]
 
 
 def test_wandb_gets_summary_config_table_and_one_alert_per_warning(tmp_path):
@@ -213,6 +220,13 @@ def test_trackio_gets_alerts_an_agent_can_poll_also_when_the_run_dies(tmp_path):
     titles = {a["title"]: a["level"] for a in out["alerts"]}
     assert titles == {f"circuitreel input check: {FAULT}": "warn", "circuitreel: the run ended without finishing": "error"}
     assert out["warnings"] and all(v["value"] == 1 for v in out["warnings"])
+
+
+def test_a_reference_never_carries_a_login():
+    assert T.without_login("https://alice:s3cret@mlflow.lab.example:5000/x") == "https://mlflow.lab.example:5000/x"
+    assert T.without_login("https://token@mlflow.lab.example") == "https://mlflow.lab.example"
+    for plain in ("http://127.0.0.1:5001", "sqlite:////tmp/a@b/mlflow.db", "file:/tmp/mlruns", "databricks", None):
+        assert T.without_login(plain) == plain
 
 
 def test_record_before_the_first_batch_says_the_checks_have_not_run(tmp_path):

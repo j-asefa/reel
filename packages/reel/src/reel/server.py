@@ -246,7 +246,8 @@ def build(index: Optional[Index] = None) -> MCPServer:
                setup: Optional[str] = None, weights: str = "auto", confirm_spend: bool = False,
                usd_per_hour: Optional[float] = None, probe: str = "after", follow_gpu: Optional[str] = None,
                follow_usd_per_hour: Optional[float] = None, files: Optional[list[str]] = None,
-               packages: Optional[list[str]] = None, shards: int = 1) -> S.Launch:
+               packages: Optional[list[str]] = None, shards: int = 1,
+               pass_env: Optional[list[str]] = None) -> S.Launch:
         """Train on a rented GPU. Without confirm_spend this only returns the plan: the price, the most it could cost
         (price x max_hours, refused if over budget_usd) and the SkyPilot task. With confirm_spend, and only if this
         server's owner has allowed spending, it rents the machine as a job that copies the run's records back here
@@ -274,10 +275,17 @@ def build(index: Optional[Index] = None) -> MCPServer:
         SkyPilot) and needs usd_per_hour, the GPU's price. cloud "slurm", "slurm/CLUSTER" or "slurm/CLUSTER/PARTITION"
         submits to your own Slurm cluster through SkyPilot: nothing is rented, budget_usd is not used, confirm_spend
         alone starts it, max_hours (plus ten minutes) becomes the Slurm job's time limit, and gpu is the cluster's own
-        name for the GPU type or "none" for a CPU partition."""
+        name for the GPU type or "none" for a CPU partition.
+
+        pass_env names variables of this server's environment to set on the machine, so the script there can report
+        to the team's tracker while it trains: for example ["WANDB_API_KEY", "WANDB_PROJECT"] or
+        ["MLFLOW_TRACKING_URI"]. Names only, never values; only the trackers' variables and those the owner lists
+        in REEL_PASS_ENV are allowed. With template "lora" add args ["--report-to", "wandb"] (or "mlflow",
+        "trackio"). The pinned environment has the three tracker clients."""
         return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
                                   weights, confirm_spend, usd_per_hour, probe=probe, follow_gpu=follow_gpu,
-                                  follow_usd_per_hour=follow_usd_per_hour, files=files, packages=packages, shards=shards)
+                                  follow_usd_per_hour=follow_usd_per_hour, files=files, packages=packages, shards=shards,
+                                  pass_env=pass_env)
 
     @mcp.tool()
     @_told

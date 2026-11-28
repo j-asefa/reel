@@ -33,6 +33,31 @@ ROW = re.compile(r"^(\S+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(
 NO_AUTODOWN = ("hyperbolic", "slurm")   # found by launching: "autodown: Auto-down not supported" (SkyPilot 0.14.3)
 
 
+# Variables of this server's environment a launch may hand to the machine: the trackers' own. Their values are read
+# when the machine is started and are never written into a plan, a task file or a record here.
+PASSABLE = ("WANDB_API_KEY", "WANDB_ENTITY", "WANDB_PROJECT", "WANDB_BASE_URL", "WANDB_RUN_GROUP",
+            "MLFLOW_TRACKING_URI", "MLFLOW_TRACKING_USERNAME", "MLFLOW_TRACKING_PASSWORD", "MLFLOW_TRACKING_TOKEN",
+            "MLFLOW_EXPERIMENT_NAME", "TRACKIO_PROJECT", "TRACKIO_SPACE_ID", "HF_TOKEN")
+
+
+def passable(names: Optional[list]) -> list:
+    """Check ``pass_env``: each name must be a tracker's variable (or one the owner added in ``REEL_PASS_ENV``,
+    comma-separated) and must be set here. Returns the names, in order, without repeats."""
+    allowed = set(PASSABLE) | {n.strip() for n in (os.environ.get("REEL_PASS_ENV") or "").split(",") if n.strip()}
+    out = []
+    for name in names or []:
+        if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            raise ReelError(f"pass_env takes the names of environment variables, not {name!r}; values are never given in a call")
+        if name not in allowed:
+            raise ReelError(f"{name} may not be passed to a rented machine. Allowed: the trackers' variables "
+                            f"({', '.join(PASSABLE)}) and any the owner lists in REEL_PASS_ENV")
+        if not os.environ.get(name):
+            raise ReelError(f"{name} is not set in this server's environment, so there is nothing to pass")
+        if name not in out:
+            out.append(name)
+    return out
+
+
 def is_slurm(cloud: Optional[str]) -> bool:
     """``"slurm"``, or SkyPilot's fuller form ``"slurm/CLUSTER"`` or ``"slurm/CLUSTER/PARTITION"``."""
     return (cloud or "").lower().split("/")[0] == "slurm"
@@ -340,7 +365,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
            usd_per_hour: Optional[float] = None, work: Optional[_Work] = None, probe: str = "after",
            follow_gpu: Optional[str] = None, follow_usd_per_hour: Optional[float] = None,
            files: Optional[list] = None, packages: Optional[list] = None, shards: int = 1,
-           _shard: Optional[tuple] = None) -> S.Launch:
+           _shard: Optional[tuple] = None, pass_env: Optional[list] = None) -> S.Launch:
     """Plan, and if allowed start, a training run on a rented GPU. ``cloud="modal"`` goes to Modal, which SkyPilot
     does not cover; every other cloud goes through SkyPilot. ``work`` is given by ``launch_probe``.
 
@@ -354,7 +379,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         return _launch_shards(index, request_id, gpu, max_hours, budget_usd, shards, dict(
             script=script, template=template, args=args, cloud=cloud, setup=setup, weights=weights, confirm_spend=confirm_spend,
             usd_per_hour=usd_per_hour, work=work, probe=probe, follow_gpu=follow_gpu, follow_usd_per_hour=follow_usd_per_hour,
-            files=files, packages=packages))
+            files=files, packages=packages, pass_env=pass_env))
     earlier = index.job(request_id=request_id) if request_id else None
     if earlier is not None:
         where = Path(earlier["run_dir"]) / "launch-plan.json"
@@ -388,15 +413,18 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         probe = "live"                                           # the follower's record is the probe; none is run after
     if follow_usd_per_hour is not None and not (follow_gpu and (cloud or "").lower() == "modal"):
         raise ReelError("follow_usd_per_hour is the price of follow_gpu on Modal")
+    pass_env = passable(pass_env)
+    if pass_env and work.probe:
+        raise ReelError("pass_env is for a training launch")
     if (cloud or "").lower() == "modal":
         if packages:
             raise ReelError("packages are not built for Modal, whose image is made from reel's pinned environment alone; "
                             "use another cloud, or have the script install what it needs")
         return _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour,
-                             weights, probe, follow_gpu, follow_usd_per_hour)
+                             weights, probe, follow_gpu, follow_usd_per_hour, pass_env)
     if (cloud or "").lower() == "hyperbolic":
         return _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend,
-                                  probe, follow_gpu, packages)
+                                  probe, follow_gpu, packages, pass_env)
     slurm, no_gpu = is_slurm(cloud), False
     if slurm:
         # Your own cluster: nothing is rented and nothing is priced. "none" asks for no GPU (a CPU partition).
@@ -444,6 +472,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
                 + gpu_check
                 + work.remote(max_hours, probe)),
         "probe": probe, "until": "exit",                         # the job is over when its command exits
+        "pass_env": pass_env,                                    # names only; SkyPilot reads the values at launch
         "idle_minutes_to_autodown": 10,
         # SkyPilot refuses autodown on some clouds. There the machine does not shut itself down when idle, so if the
         # launch job is killed it keeps running, and billing, until `terminate` or the provider's console stops it.
@@ -492,7 +521,7 @@ GPU_CHECK = ("python -c 'import torch, sys; ok = torch.cuda.is_available(); "
 
 
 def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend,
-                       probe="after", follow_gpu=None, packages=None) -> S.Launch:
+                       probe="after", follow_gpu=None, packages=None, pass_env=None) -> S.Launch:
     """Hyperbolic through its own API (``reel.hyperjob``): SkyPilot lists it but cannot launch on it."""
     from . import hyperjob
     name, _, count = gpu.partition(":")
@@ -539,8 +568,10 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
             "weights": weights, "ssh_key": str(key), "ssh_public_key_id": key_id, "autodown": False,
             "setup": _setup(setup, packages), "environment": None if setup else environment.summary(),
             "packages": list(packages or []), "record_expected": bool(work.probe or work.template or probe != "none"),
+            "pass_env": pass_env or [],                          # names only; the values go to the machine over SSH
             "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
-                    "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
+                    "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_env.sh ] && . ~/reel_env.sh\n"
+                    "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
                     + GPU_CHECK + "\n" + work.remote(max_hours, probe)),
             "warning": "a Hyperbolic machine never shuts itself down: this launch job, rentguard (when installed) and "
                        "terminate are what end the rental"}
@@ -591,7 +622,7 @@ def modal_price(gpu: str, given: Optional[float], what: str = "usd_per_hour"):
 
 
 def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour,
-                  weights="auto", probe="after", follow_gpu=None, follow_usd_per_hour=None) -> S.Launch:
+                  weights="auto", probe="after", follow_gpu=None, follow_usd_per_hour=None, pass_env=None) -> S.Launch:
     usd_per_hour, price_from = modal_price(gpu, usd_per_hour)
     if usd_per_hour <= 0:
         raise ReelError("usd_per_hour must be positive")
@@ -618,7 +649,8 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
             "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.workdir(run_dir),
             "script": work.name, "args": work.args,
             "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
-            "environment": environment.summary(), "environment_lock": str(environment.LOCK)}
+            "environment": environment.summary(), "environment_lock": str(environment.LOCK),
+            "pass_env": pass_env or []}                          # names only; Modal reads the values when the app starts
     guard = rentguard_bin(modal_bin())
     # Three things end a Modal run, in this order: the launch job at max_hours, rentguard five minutes later (in a
     # process of its own), and Modal's own timeout ten minutes later. Without rentguard, Modal's timeout is at max_hours.

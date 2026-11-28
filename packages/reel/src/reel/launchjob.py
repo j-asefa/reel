@@ -115,7 +115,11 @@ def main(argv=None) -> int:
         down_when_idle = (["--down", "--idle-minutes-to-autostop", str(plan["idle_minutes_to_autodown"])]
                           if plan.get("autodown", True) else [])
         status["autodown"] = bool(down_when_idle)
-        up = subprocess.run([sky, "launch", "-y", "-c", cluster, "--detach-run", *down_when_idle, str(local / "task.yaml")])
+        # Variables the caller asked to pass (a tracker's key, say): SkyPilot takes each value from this process's
+        # environment and keeps it out of its logs. Only the names are in the plan.
+        secrets = [x for name in plan.get("pass_env") or [] for x in ("--secret", name)]
+        up = subprocess.run([sky, "launch", "-y", "-c", cluster, "--detach-run", *down_when_idle, *secrets,
+                             str(local / "task.yaml")])
         if up.returncode != 0:
             status.update(state="failed", ending=f"sky launch exited {up.returncode}")
             return 1
@@ -154,7 +158,10 @@ def main(argv=None) -> int:
                     status.update(rentguard="watching", rentguard_watch_dir=where, rentguard_rental_id=watched.get("rental_id"))
             write()
             if watched and watched.get("phase") == "ended" and not stopping["now"]:
-                status["ending"] = f"rentguard ended the rental ({watched.get('outcome')})"
+                # "rental_ended" is rentguard noticing that the rental is over, not ending it: seen on Lambda, where
+                # `terminate` ended a run and this record said rentguard had
+                status["ending"] = (GONE + "; rentguard saw the rental end" if watched.get("outcome") == "rental_ended"
+                                    else f"rentguard ended the rental ({watched.get('outcome')})")
                 return True
             if stopping["now"]:
                 status["ending"] = "cancelled"

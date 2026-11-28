@@ -171,7 +171,8 @@ def test_mlflow_sink(tmp_path):
     for m in hist:
         assert m.value == pytest.approx(expected_from_record(run, m.step)["delta_logprob/mean/L1H0"], abs=1e-5)
     assert {a.path for a in client.list_artifacts(run_id, "circuitreel")} == {"circuitreel/run.json", "circuitreel/dashboard.html"}
-    assert sink.reference() == {"tracker": "mlflow", "run_id": run_id, "tracking_uri": uri, "experiment_id": exp}
+    assert {k: v for k, v in sink.reference().items() if k != "host"} == {"tracker": "mlflow", "run_id": run_id, "tracking_uri": uri,
+                                                                          "experiment_id": exp}
     with pytest.raises(RuntimeError, match="needs a run"):
         mlflow.set_tracking_uri(uri)
         MlflowSink()

@@ -163,7 +163,9 @@ class TrackioSink(Sink):
         run = context_vars.current_run.get()
         if run is None:
             return None
-        return {"tracker": "trackio", "project": getattr(run, "project", None), "run": getattr(run, "name", None)}
+        space = context_vars.current_space_id.get() if hasattr(context_vars, "current_space_id") else None
+        return {"tracker": "trackio", "project": getattr(run, "project", None), "run": getattr(run, "name", None),
+                "space_id": space, "host": _host()}       # with no Space the run is on this machine's own disk
 
 
 class MlflowSink(Sink):
@@ -219,8 +221,8 @@ class MlflowSink(Sink):
 
     def reference(self):
         info = self.client.get_run(self.run_id).info
-        return {"tracker": "mlflow", "run_id": self.run_id, "tracking_uri": self.tracking_uri,
-                "experiment_id": info.experiment_id}
+        return {"tracker": "mlflow", "run_id": self.run_id, "tracking_uri": without_login(self.tracking_uri),
+                "experiment_id": info.experiment_id, "host": _host()}
 
 
 class TensorBoardSink(Sink):
@@ -477,13 +479,46 @@ def read_references(run_dir) -> list:
     return [r for r in doc.get("trackers", []) if isinstance(r, dict) and r.get("tracker") in KINDS]
 
 
+def without_login(uri: Optional[str]) -> Optional[str]:
+    """A tracking address with any ``user:password@`` taken out. References are kept in the run's record and
+    shown to whoever reads the run, so they must not carry a login."""
+    import re
+    return re.sub(r"^([A-Za-z][A-Za-z0-9+.-]*://)[^/@]*@", r"\1", uri) if uri else uri
+
+
+def _host() -> str:
+    import socket
+    return socket.gethostname()
+
+
+def _elsewhere(ref: dict) -> Optional[str]:
+    """Why a tracker run cannot be reached from this machine, when the reason is that it was written to the
+    training machine's own disk: a Trackio run with no Space, or an MLflow store that is a file or a local
+    database. None when it can be tried."""
+    if not ref.get("host") or ref["host"] == _host():
+        return None
+    if ref.get("tracker") == "trackio" and not ref.get("space_id"):
+        return f"this Trackio run was logged to the disk of {ref['host']}, not to a Space, so it cannot be reached from here"
+    uri = str(ref.get("tracking_uri") or "")
+    if ref.get("tracker") == "mlflow" and not uri.startswith(("http://", "https://", "databricks")):
+        return f"this MLflow run is in a store on the disk of {ref['host']} ({uri or 'its default folder'}), so it cannot be reached from here"
+    return None
+
+
 def sink_for(ref: dict):
     """Open the tracker run a reference names, from this process. W&B and Trackio resume the run; MLflow needs
-    no resuming. Raises what the tracker raises when the run cannot be reached from here (no key, a tracking
-    address that is a path on the training machine)."""
+    no resuming. Raises what the tracker raises when the run cannot be reached from here (no key), and a plain
+    sentence when the tracker run lives on the training machine's own disk."""
     kind = ref.get("tracker")
+    why = _elsewhere(ref)
+    if why:
+        raise RuntimeError(why)
     if kind == "mlflow":
-        return MlflowSink(run_id=ref["run_id"], tracking_uri=ref.get("tracking_uri"), artifact=False)
+        import os
+        uri, here = ref.get("tracking_uri"), os.environ.get("MLFLOW_TRACKING_URI")
+        if here and without_login(here) == uri:          # the reference holds no login; this machine's own address may
+            uri = here
+        return MlflowSink(run_id=ref["run_id"], tracking_uri=uri, artifact=False)
     if kind == "wandb":
         import wandb
         run = wandb.init(id=ref["run_id"], project=ref.get("project"), entity=ref.get("entity"), resume="must")

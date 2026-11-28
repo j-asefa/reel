@@ -36,9 +36,12 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   over the budget, so the launch job's estimate reaches the budget only at `max_hours`. The budget is enforced by
   that refusal. On Hyperbolic rentguard holds the same budget separately.
 - **The pinned environment has met three drivers.** Every rented run trains in one environment,
-  `packages/reel/src/reel/environment.lock`: 61 packages at exact versions, torch 2.14.1 built for CUDA 12.6. It
+  `packages/reel/src/reel/environment.lock`: 108 packages at exact versions, torch 2.14.1 built for CUDA 12.6. It
   has run on Modal (A10, L40S, H100), a Hyperbolic H100 (driver 580) and a Lambda A10 (driver 570). It needs a
-  driver of the 525 series or later, and nothing older than 570 has been tried. The lock has no hashes.
+  driver of the 525 series or later, and nothing older than 570 has been tried. The lock has no hashes. On
+  2026-11-28 the three tracker clients (wandb, mlflow-skinny, trackio) and what they need were added: 47 packages,
+  with the 61 earlier ones unchanged. **That larger lock has run on a Lambda A10 only**; Modal and Hyperbolic ran
+  the earlier one.
 - **Following on a second GPU is built for Modal and Hyperbolic, not for SkyPilot clouds.** `launch` with
   `follow_gpu` is refused on Lambda and the rest; there the run is probed on its own machine when training ends.
   A follower cannot be added to a run that is already training.
@@ -59,8 +62,10 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   an L40S, which Modal does not bill.
 - **Slurm has only met a test cluster.** One node, no GPU, on the launching VM. Multi-node jobs, real GPUs,
   queues with a wait, accounts and QOS, and a cluster whose home is not shared have not been tried.
-- **Tracker keys are not passed to a rented machine.** A script there can report to a tracker only if it finds
-  the key itself. Naming a tracker for the server (`REEL_TRACKER`, below) needs no key on the machine.
+- **Passing a tracker's key has met Lambda only, and no tracker server.** `pass_env` is built for all three
+  ways of launching, with tests for each; one real launch on Lambda carried a variable to the machine (below).
+  No real run has logged from a rented machine to a W&B, MLflow or Trackio server, since none is reachable from
+  here with an account.
 - **rentguard is the second guard on all three providers.** `launch` starts rentguard's watch in processes of its
   own, which keep going if the launch job is killed: by attaching to the cluster's machine on Lambda (under the
   limits in rentguard's configuration), and with the plan's own budget and time limit on Hyperbolic and Modal. A
@@ -141,7 +146,12 @@ otherwise have:
 A run reaches a tracker in three ways:
 
 1. **Its training script reports to one** (`report_to="wandb"` and the like). `watch` sends the record into that
-   same tracker run while it trains. When the launch ends, reel adds the machine half from here.
+   same tracker run while it trains. When the launch ends, reel adds the machine half from here. On a rented
+   machine the script needs the tracker's key: `launch(pass_env=["WANDB_API_KEY", "WANDB_PROJECT"])` sets the
+   named variables of this server's environment on the machine. Only names are given; the values are read when
+   the machine is started and are written to no plan, task file or record here. Only the trackers' own variables
+   may be named, plus any the owner lists in `REEL_PASS_ENV`. The `lora` template takes `--report-to wandb`,
+   `mlflow` or `trackio`, and the pinned environment has the three clients.
 2. **The owner names one**: `REEL_TRACKER=mlflow` (or `wandb`, `trackio`) with `REEL_TRACKER_PROJECT`, in the
    server's environment. Every launch then ends by starting a tracker run from this machine with the trainer's
    logged rows, the record and the machine half. This needs no tracker key on the rented machine.
@@ -406,6 +416,23 @@ Modal failed for real: the follower copied the spool's files but not its `adapte
 not load the adapter. Training finished regardless and the record said `probed: false`. These runs came to about
 $2.80 at list prices.
 
+## Passing a tracker's variables, and `terminate`, on Lambda
+
+2026-11-28, Lambda A10 through SkyPilot 0.14.3, the `lora` template on SmolLM2-135M. Costs are list price ($1.29
+an hour) times elapsed time. After each one the Lambda API listed no instance. The driver is
+`scripts/real_launches/tracker_env.py`.
+
+| Launch | What happened | Minutes | About |
+|---|---|---|---|
+| `--report-to trackio`, `pass_env=["TRACKIO_PROJECT"]` | the first run of the 108-package lock: trained on `cuda`, probed there, torn down. Trackio logged on the machine and `watch` sent the record into its run, which came back named in the run's record. **It did not show whether the variable arrived**: the Trainer's Trackio reporting does not read `TRACKIO_PROJECT` | 6.1 | $0.13 |
+| `--report-to mlflow`, `pass_env` with an MLflow address made up for the launch (a folder on the machine) | the address came back in the run's record as the one the run logged to, so the variable arrived. It was in neither the plan nor the task file here. The record went into the same MLflow run as the loss | 6.2 | $0.13 |
+| `terminate` called when training began | instance gone; the launch job ended 29 s later. **Its record said "rentguard ended the rental"**, where rentguard had only seen it end | 6.7 | $0.14 |
+
+What these changed in the code: a tracker run that lives on the training machine's own disk is now said to be out
+of reach in words, where the launch record had carried a tracker library's error; a tracker reference never keeps
+the login part of an address; and the wording of an ending that rentguard only noticed. The last of the three has
+not been run again on Lambda.
+
 ## Install and run
 
 Python 3.11 or later. From the repository's root:
@@ -531,7 +558,7 @@ Modal or Slurm.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 72 tests; the 4 tracker tests need mlflow
+cd packages/reel && pytest -q tests        # 76 tests; the 4 tracker tests need mlflow
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch

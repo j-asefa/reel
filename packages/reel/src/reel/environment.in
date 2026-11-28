@@ -5,3 +5,7 @@ accelerate
 safetensors
 numpy
 pillow
+# experiment-tracker clients, so a script on the machine can report to the team's tracker
+wandb
+mlflow-skinny
+trackio

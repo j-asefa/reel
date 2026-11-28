@@ -44,6 +44,9 @@ ap.add_argument("--device", default="auto", choices=["auto", "cpu"])
 ap.add_argument("--seed", type=int, default=0)
 ap.add_argument("--probe-after", action="store_true", help="probe the run on this machine when training ends (a rented "
                                                          "run is probed by its launcher instead)")
+ap.add_argument("--report-to", default="none", choices=["none", "wandb", "mlflow", "trackio"],
+                help="an experiment tracker to log to while training; its library and credentials must be on this "
+                     "machine. circuitreel's record of the run goes into the same tracker run")
 a = ap.parse_args()
 if not a.run_dir:
     raise SystemExit("no run directory: set REEL_RUN_DIR or pass --run-dir")
@@ -79,7 +82,7 @@ def collate(batch):
 
 args = TrainingArguments(output_dir=os.path.join(a.run_dir, "trainer"), max_steps=a.steps,
                          per_device_train_batch_size=a.batch, learning_rate=a.lr, logging_steps=max(1, a.steps // 40),
-                         save_strategy="no", report_to=[], seed=a.seed, use_cpu=(a.device == "cpu"),
+                         save_strategy="no", report_to=[] if a.report_to == "none" else [a.report_to], seed=a.seed, use_cpu=(a.device == "cpu"),
                          dataloader_pin_memory=False, disable_tqdm=True)
 # The tokenizer is given to the Trainer so the record can check the inputs against it: which ids stop generation,
 # where the answer starts under the chat template, and whether tokens were added that the base model never saw.
