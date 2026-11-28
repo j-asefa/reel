@@ -558,7 +558,7 @@ Modal or Slurm.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 76 tests; the 4 tracker tests need mlflow
+cd packages/reel && pytest -q tests        # 88 tests; the 4 tracker tests need mlflow
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch
