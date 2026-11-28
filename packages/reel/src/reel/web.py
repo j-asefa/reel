@@ -11,7 +11,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from . import analyse, events, jobs, orchestrate, runs, train
+from . import analyse, events, jobs, orchestrate, runs, track, train
 from .index import Index
 
 PAGE = Path(__file__).parent / "app.html"
@@ -77,6 +77,8 @@ def build(index: Optional[Index] = None) -> Starlette:
         Route("/api/runs/{run_id}/export", guarded(lambda r, b: reply(analyse.start_export(
             index, rid(r), b["request_id"], b["out_dir"], b.get("step"), b.get("merge", True), b.get("device")))),
               methods=["POST"]),
+        Route("/api/runs/{run_id}/track", guarded(lambda r, b: reply(track.send_to_tracker(
+            index, rid(r), b.get("tracker"), b.get("project"), b.get("tracking_uri")))), methods=["POST"]),
         Route("/api/train", guarded(lambda r, b: reply(train.start_training(
             index, b["run_dir"], b["request_id"], b.get("script"), b.get("template"), b.get("args"), b.get("python"),
             b.get("env")))), methods=["POST"]),

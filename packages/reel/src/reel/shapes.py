@@ -103,6 +103,8 @@ class RunStatus(BaseModel):
                           "replaced; it does not hide the last finished probe")
     rental: Optional[Rental] = None
     machine: Optional[dict] = Field(None, description="rentguard's view of the rented machine; null until a rental is linked")
+    trackers: list[dict] = Field(default_factory=list, description="the experiment-tracker runs this run is in (W&B, MLflow, "
+                                 "Trackio): by the training process, or started from here by send_to_tracker")
     jobs: list[dict] = Field(default_factory=list)
 
 
@@ -228,6 +230,7 @@ class Offer(BaseModel):
     usd_per_hour: float
     spot_usd_per_hour: Optional[float] = None
     region: Optional[str] = None
+    available: Optional[str] = Field(None, description='on your own Slurm cluster: how many are free now, like "3 of 8 free"')
 
 
 class Offers(BaseModel):
@@ -246,3 +249,17 @@ class Launch(BaseModel):
     reason: Optional[str] = Field(None, description="why nothing was started")
     plan: dict = Field(description="cluster name, price, the most it could cost, the SkyPilot task, where the run lands")
     job: Optional[Job] = None
+
+
+class Tracked(BaseModel):
+    schema_: str = Field("reel.tracked/1", alias="schema")
+    run_id: str
+    as_of: float
+    sent: list[dict] = Field(description="the tracker runs that now hold the record: tracker, its run id, project or address")
+    failed: list[dict] = Field(description="trackers that could not be reached from this machine, with the error")
+    created: bool = Field(description="true when a new tracker run was started for this run (it is reused from then on)")
+    state: Optional[str] = None
+    warnings: list[str] = Field(description="ids of the input-check warnings in the record that was sent")
+    notes: list[str]
+    not_checked: int
+    machine: Optional[dict] = Field(None, description="the machine half that was added: cost, provider, how it ended")

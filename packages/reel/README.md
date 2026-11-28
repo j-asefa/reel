@@ -19,7 +19,10 @@ This is a first working version of all four parts. What has and has not been run
 | **Train** | `start_training` (your script, or circuitreel's `lora` template) | A real LoRA fine-tune of SmolLM2-135M and of a tiny GPT-2 on a CPU, started through the MCP server |
 | **Observe** | `register_run`, `list_runs`, `run_status`, `findings`, `series`, `wait_for_event`, `start_following` | The same runs: events arrived while training ran, and a follow job on the same machine produced probe results at each snapshot |
 | **Analyse** | `start_probe`, `launch_probe`, `verdicts`, `start_export`, `job_status`, `cancel_job` | Answers probe and export on SmolLM2-135M; a full probe and verdicts on the tiny GPT-2; an answers probe of a 7B model on a rented GPU on Modal, Hyperbolic and Lambda |
-| **Orchestrate** | `list_offers`, `launch` (with a probe on the training machine when training ends, or a second GPU that follows the run live), `terminate` | Real launches on Lambda, Hyperbolic and Modal, and every limit seen to end a real run on Modal and Hyperbolic (below) |
+| **Orchestrate** | `list_offers`, `launch` (with a probe on the training machine when training ends, or a second GPU that follows the run live), `terminate` | Real launches on Lambda, Hyperbolic and Modal, and every limit seen to end a real run on Modal and Hyperbolic (below). On a Slurm cluster of your own: a one-node test cluster only (below) |
+
+One more tool joins a run to the experiment tracker a team already uses: `send_to_tracker` (Weights & Biases,
+MLflow, Trackio). reel does not replace the tracker; see "Experiment trackers" below.
 
 The same functions are behind the page (`reel serve`), which shows the runs, loss, what the run learned and
 kept, the input checks, the probe, the machine and the event feed, and can start a probe or a follow.
@@ -53,6 +56,10 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   ends the run, but nothing deletes the volume, which holds the run's record.
 - **On Modal, waiting for a GPU counts against `max_hours` and the estimate.** The 7B run waited five minutes for
   an L40S, which Modal does not bill.
+- **Slurm has only met a test cluster.** One node, no GPU, on the launching VM. Multi-node jobs, real GPUs,
+  queues with a wait, accounts and QOS, and a cluster whose home is not shared have not been tried.
+- **Tracker keys are not passed to a rented machine.** A script there can report to a tracker only if it finds
+  the key itself. Naming a tracker for the server (`REEL_TRACKER`, below) needs no key on the machine.
 - **rentguard is the second guard on all three providers.** `launch` starts rentguard's watch in processes of its
   own, which keep going if the launch job is killed: by attaching to the cluster's machine on Lambda (under the
   limits in rentguard's configuration), and with the plan's own budget and time limit on Hyperbolic and Modal. A
@@ -70,6 +77,80 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   start a probe or a training job.
 - **Runs never recorded with `circuitreel.watch` are refused.**
 
+## Your own Slurm cluster
+
+`cloud="slurm"` (or `"slurm/CLUSTER"`, `"slurm/CLUSTER/PARTITION"`) sends a run to a Slurm cluster you already have,
+through SkyPilot's Slurm support. SkyPilot needs SSH access to the login node, named in `~/.slurm/config`; `sky check
+slurm` says whether it works.
+
+What differs from renting:
+
+- **Nothing is rented and nothing is priced.** `list_offers` shows the GPU type on your clusters with how many are
+  free now. `budget_usd` is not used, the owner's spend switch is not asked for, and `confirm_spend=true` alone
+  starts the job. rentguard has nothing to watch.
+- **`gpu` is the cluster's own name** for the GPU type (its GRES type), or `"none"` for a CPU partition, which
+  also skips the check that torch sees a GPU.
+- **`max_hours` plus ten minutes becomes the Slurm job's time limit**, set in the task as SkyPilot's
+  `slurm.sbatch_options.time`. Slurm enforces it, so it still ends the job if the launch job here is killed.
+  SkyPilot has no autodown on Slurm. A partition that allows less time refuses the job.
+- **The run's folder is temporary.** SkyPilot gives each launch a home of its own under your home on the cluster
+  (`~/.sky_clusters/NAME-HASH`) and removes it at teardown. reel copies the run's records back first, finding the
+  folder by the launch's name. Anything else the script must keep has to go to a path of your own.
+- **The pinned environment is built once.** It goes to `~/.reel/venv-LOCKID` in your real home on the cluster and
+  later launches link to it. Downloaded models go to your own Hugging Face cache, not the temporary home.
+- **SkyPilot adds a line to `~/.bashrc` on the cluster** (`source ~/.sky_ssh_rc`), which moves `HOME` only inside
+  its own sessions. That is SkyPilot's doing, on any Slurm cluster it is pointed at.
+
+Checked 2026-11-27 on a one-node Slurm 23.11 installed on the launching VM for this purpose (8 CPUs, no GPU, one
+made-up GPU type so a GPU could be asked for), through SkyPilot 0.14.3. Nothing here has run on a real cluster, on
+more than one node, or on a real GPU under Slurm.
+
+| What was done | What happened | Seconds |
+|---|---|---|
+| `launch` with the made-up GPU | Slurm ran the job with `--gres` and a 40-minute limit; the environment was built (6.6 GB); torch saw no GPU, so reel refused to train; log fetched; job cancelled | 121 |
+| `launch` with `gpu="none"`, SmolLM2-135M, 60 steps | trained on the CPU under Slurm, environment reused, events and snapshots arrived here while it trained, run linked as `slurm:JOBID`, job cancelled at the end | 161 |
+| launch job and its wrapper killed with SIGKILL while training (limit of 12 minutes) | Slurm ended the job itself: `TIMEOUT`, at 12 min 17 s. In between `run_status` showed the launch as "lost" | 737 |
+| `terminate` while training | Slurm job cancelled in 10 s. **The launch job went on saying "training" for 11 more minutes**, until `max_hours`, copying from a machine that was gone | 763 |
+| the same after the fix | cancelled in 10 s; the launch job ended 25 s later, saying the machine was torn down from outside | 107 |
+
+What those runs changed in the code: the job's log is read from its files, because `sky logs --no-follow` printed
+nothing for an ended job on Slurm; the environment and the model cache were moved out of the temporary home,
+where each launch would have downloaded both again; and a launch job now ends when SkyPilot says its cluster no
+longer exists. That last fault was not Slurm's: a launch on any SkyPilot cloud waited out `max_hours` after
+`terminate`. The fix has only been run on the test Slurm.
+
+## Experiment trackers
+
+reel does not replace Weights & Biases, MLflow or Trackio. It adds to a tracker run what the tracker would not
+otherwise have:
+
+- **circuitreel's record of the run**: how it ended, the code's commit, the input checks (with an alert per
+  warning where the tracker has alerts) and the first batch's counts. circuitreel builds and sends it
+  (`packages/circuitreel/docs/integrations.md`); it holds no training text.
+- **The machine half, which only reel knows**: provider, GPU, minutes, estimated cost, how the machine ended and
+  whether teardown worked, as `reel/cost_usd`, `reel.provider` and so on.
+
+A run reaches a tracker in three ways:
+
+1. **Its training script reports to one** (`report_to="wandb"` and the like). `watch` sends the record into that
+   same tracker run while it trains. When the launch ends, reel adds the machine half from here.
+2. **The owner names one**: `REEL_TRACKER=mlflow` (or `wandb`, `trackio`) with `REEL_TRACKER_PROJECT`, in the
+   server's environment. Every launch then ends by starting a tracker run from this machine with the trainer's
+   logged rows, the record and the machine half. This needs no tracker key on the rented machine.
+3. **`send_to_tracker`**, for any registered run, at any time. The first call for a tracker starts a tracker run;
+   later calls write to the same one.
+
+`run_status` lists the tracker runs under `trackers`, and the page shows them. Credentials are this machine's own
+(`WANDB_API_KEY`, `MLFLOW_TRACKING_URI`, ...). A tracker that cannot be reached is reported in the reply, or in
+the launch record under `tracker`, and never fails a launch.
+
+Tested against a real MLflow store (SQLite) with the stand-in `sky`. Run once for real, 2026-11-28: an MLflow
+3.18 server on the launching VM, `REEL_TRACKER=mlflow`, and a launch on the test Slurm. When the launch ended the
+server held one run named after the launch, with the trainer's 60 loss points, circuitreel's tags and counts,
+`reel.provider=slurm`, `reel/machine_minutes=2.67` and the record as two artifacts. Not run: W&B against a server
+(no account here; circuitreel's tests use W&B offline), a hosted Trackio Space, and a rented run whose own script
+reports to a tracker.
+
 ## Providers
 
 | Provider | How | Status |
@@ -77,6 +158,7 @@ kept, the input checks, the probe, the machine and the event feed, and can start
 | Lambda | SkyPilot, with rentguard attached by `launch` | Run for real (below), with the pinned environment; none of its limits seen to fire |
 | Hyperbolic | `cloud="hyperbolic"`: reel's own driver over Hyperbolic's API, with rentguard started with the plan's budget and time limit. Needs the key in `~/.hyperbolic/api_key` and an SSH key saved on the account (`REEL_HYPERBOLIC_KEY`, default `~/.ssh/hyperbolic_ed25519`, with its `.pub` beside it) | Run for real (below), limits seen to fire |
 | Modal | `cloud="modal"`: reel's own driver, since SkyPilot does not cover Modal, with rentguard started with the plan's budget and time limit. Needs a Modal token and `usd_per_hour` | Run for real (below), limits seen to fire |
+| A Slurm cluster of your own | `cloud="slurm"`: SkyPilot's Slurm support, see above | Run on a one-node test cluster only |
 | Any other SkyPilot cloud | SkyPilot, once `sky check` shows it enabled | Never launched |
 
 SkyPilot 0.14.3 lists Hyperbolic but cannot launch on it: it refuses autodown there, and without autodown its
@@ -299,6 +381,7 @@ src/reel/environment.py  the pinned environment every rented run trains in; envi
 src/reel/orchestrate.py  offers, launch, terminate; launchjob.py drives one SkyPilot rental, hyperjob.py one
                          Hyperbolic rental and modaljob.py one Modal run; mirror.py copies a run back
 src/reel/machine.py      rentguard's view and reel's launch record
+src/reel/track.py        the machine half joined to circuitreel's record, for the team's experiment tracker
 src/reel/server.py       the MCP layer
 src/reel/web.py          the HTTP API; app.html is the page
 src/reel/shapes.py       what everything returns

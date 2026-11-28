@@ -20,6 +20,17 @@ A10  1.0  Lambda  gpu_1x_a10         24GB        30     200GB     $ 0.750       
 A10  1.0  AWS     g5.xlarge          24GB        4      16GB      $ 1.006       $ 0.432            us-east-1
 A10  1.0  Verda   1A10.spot          24GB        4      16GB      -             $ 0.200            FIN-01
 """
+SLURM_GPUS = """Slurm GPUs
+Slurm Cluster: gpubox
+GPU    REQUESTABLE_QTY_PER_NODE  UTILIZATION
+H100   1, 2, 4                   3 of 8 free
+L40S   1                         0 of 2 free
+
+Slurm Cluster: spare
+GPU    REQUESTABLE_QTY_PER_NODE  UTILIZATION
+H100   1                         1 of 1 free
+"""
+
 
 
 @pytest.fixture
@@ -62,8 +73,12 @@ def sky(tmp_path, monkeypatch):
     script.write_text(f"""#!{sys.executable}
 import shutil, sys
 open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
-if sys.argv[1] == "show-gpus":
+if sys.argv[1:3] == ["gpus", "list"]:
+    print({SLURM_GPUS!r})
+elif sys.argv[1] == "show-gpus":
     print({SHOW_GPUS!r})
+elif sys.argv[1] == "queue" and __import__("os").path.exists({str(tmp_path / 'cluster-gone')!r}):
+    print("Failed to get the job queue for cluster.\\n  sky.exceptions.ClusterDoesNotExist: Cluster does not exist.")
 elif sys.argv[1] == "queue":
     print("ID NAME STATUS 1 x " + ("FAILED" if __import__("os").path.exists({str(tmp_path / 'job-fails')!r}) else "SUCCEEDED"))
 elif sys.argv[1] == "launch":
@@ -175,6 +190,52 @@ def test_a_confirmed_launch_copies_the_run_back_and_tears_the_machine_down(index
     assert not list(Path(out.job.run_dir).rglob("*.safetensors"))
 
 
+def test_slurm_offers_are_your_own_gpus_with_no_price(sky):
+    offers = orchestrate.list_offers("H100:2", cloud="slurm")
+    assert [(o.cloud, o.instance_type, o.usd_per_hour, o.available) for o in offers.offers] == [("Slurm", "gpubox", 0.0, "3 of 8 free")]
+    assert "nothing is rented" in offers.note and sky["calls"]() == ["gpus list --infra slurm"]
+    assert [o.instance_type for o in orchestrate.list_offers("h100", cloud="slurm").offers] == ["gpubox", "spare"]
+    with pytest.raises(runs.ReelError, match=r"no A100 on your Slurm clusters \(H100 on gpubox, H100 on spare, L40S on gpubox\)"):
+        orchestrate.list_offers("A100", cloud="slurm")
+    orchestrate.list_offers("L40S", cloud="slurm/gpubox/night")
+    assert sky["calls"]()[-1] == "gpus list --infra slurm/gpubox/night"
+
+
+def test_a_slurm_launch_rents_nothing_needs_no_spend_switch_and_asks_slurm_for_the_time_limit(index, sky, monkeypatch):
+    """The owner's spend switch is off for the whole test: a Slurm cluster of your own costs nothing to use. The
+    call must still be confirmed, and the plan carries the limit Slurm itself enforces."""
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    args = dict(gpu="H100", max_hours=1.5, budget_usd=1, cloud="slurm/gpubox/night", template="lora")
+    plan = orchestrate.launch(index, "s1", **args)
+    p = plan.plan
+    assert plan.started is False and "submit this to your Slurm cluster" in plan.reason and index.jobs() == []
+    assert p["cloud"] == "slurm" and p["usd_per_hour"] == 0.0 and p["max_cost_usd"] == 0.0 and p["autodown"] is False
+    assert "  infra: slurm/gpubox/night" in p["task_yaml"] and "cloud:" not in p["task_yaml"]
+    assert 'config:\n  slurm:\n    sbatch_options:\n      time: "1:40:00"' in p["task_yaml"]         # 90 minutes and ten
+    assert p["remote"] == f"{p['cluster']}:.sky_clusters/{p['cluster']}-*/reel_run"
+    assert "CIRCUITREEL_RENTAL=slurm:${SLURM_JOB_ID:-" + p["cluster"] + "}" in p["run"] and "sees a GPU" in p["run"]
+    assert "nothing is rented" in p["note"] and "warning" not in p
+    cpu = orchestrate.launch(index, "s2", **{**args, "gpu": "none"}).plan       # a CPU partition: no GPU asked for or checked
+    assert cpu["gpu"] is None and "accelerators" not in cpu["task_yaml"] and "sees a GPU" not in cpu["run"]
+    with pytest.raises(runs.ReelError, match="sees no A100"):
+        orchestrate.launch(index, "s3", **{**args, "gpu": "A100"})
+
+    out = orchestrate.launch(index, "s1", **args, confirm_spend=True)
+    assert out.started and out.job.kind == "launch"
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(remote=str(sky["remote"]), copy_every_s=0.3)       # the cluster's shared home is a folder here
+    plan_path.write_text(json.dumps(plan))
+    done = until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert done.state == "done", (done.log_tail, record)
+    assert record["estimated_usd"] == 0.0 and record["teardown"] == "ok" and "nothing is rented on Slurm" in record["rentguard"]
+    calls = sky["calls"]()
+    assert f"launch -y -c {plan['cluster']} --detach-run {plan_path.parent / 'task.yaml'}" in calls        # no autodown flags
+    assert calls[-1] == f"down -y {plan['cluster']}"
+    assert "could not be copied from the cluster" in (Path(out.job.run_dir) / "remote-job.log").read_text()   # no cluster here
+
+
 def test_a_launch_that_fails_still_tears_down(index, sky, monkeypatch):
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
     (sky["tmp"] / "launch-fails").write_text("")
@@ -207,6 +268,23 @@ def test_a_job_that_dies_on_the_machine_ends_the_rental_at_once(index, sky, monk
     assert record["ending"] == "the job on the machine failed"
     assert sky["calls"]()[-1] == f"down -y {plan['cluster']}" and any(c.startswith("queue") for c in sky["calls"]())
     assert "sees a GPU" in plan["run"] and "torch==2.14.1+cu126" in plan["setup"] and plan["environment"]["torch"] == "2.14.1+cu126"
+
+
+def test_a_machine_torn_down_from_outside_ends_the_launch_at_once(index, sky, monkeypatch):
+    """`terminate` on a real Slurm launch cancelled the job in ten seconds, and the launch job went on saying
+    "training" for eleven minutes, until max_hours. SkyPilot says the cluster does not exist, with exit code 0."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    (sky["tmp"] / "job-fails").write_text("")                    # nothing is ever copied back
+    (sky["tmp"] / "cluster-gone").write_text("")
+    out = orchestrate.launch(index, "g1", gpu="A10", max_hours=1, budget_usd=5, template="lora", confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(remote=str(sky["remote"]), copy_every_s=0.3)
+    plan_path.write_text(json.dumps(plan))
+    until(index, out.job.job_id, ("done", "failed"), seconds=60)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert record["state"] == "stopped" and record["ending"] == launchjob.GONE and record["teardown"] == "ok"
 
 
 def test_a_launch_is_watched_by_rentguard_and_its_watch_becomes_the_machine_half(index, sky, rentguard, monkeypatch):
@@ -686,7 +764,7 @@ def test_the_server_lists_every_tool(index):
             return sorted(t.name for t in tools), waited.structured_content, refused
     names, waited, refused = asyncio.run(go())
     assert names == ["cancel_job", "check_setup", "findings", "job_status", "launch", "launch_probe", "list_offers", "list_runs", "register_run",
-                     "run_status", "series", "start_export", "start_following", "start_probe", "start_training",
+                     "run_status", "send_to_tracker", "series", "start_export", "start_following", "start_probe", "start_training",
                      "terminate", "verdicts", "wait_for_event"]
     assert waited["schema"] == "reel.events/1" and waited["events"] == [] and refused.is_error
 

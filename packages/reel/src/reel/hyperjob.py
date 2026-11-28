@@ -24,7 +24,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import mirror
+from . import mirror, track
 
 API = "https://api.hyperbolic.ai"
 
@@ -457,6 +457,7 @@ def main(argv=None) -> int:
         if status["state"] in ("launching", "training"):
             status["state"] = "failed"
         write()
+        track.at_end(local, plan, status, write)
         print(json.dumps(status), flush=True)
     return code
 

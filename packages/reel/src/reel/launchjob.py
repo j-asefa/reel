@@ -19,9 +19,10 @@ import sys
 import time
 from pathlib import Path
 
-from . import mirror
+from . import mirror, track
 
 GUARDED = ("lambda",)        # the providers `rentguard attach` can watch
+GONE = "the machine is gone: it was torn down from outside this job (terminate, or the provider)"
 
 
 def rentguard_bin(sky: str = ""):
@@ -61,6 +62,15 @@ def rentguard_watch(cluster: str):
     return None, None
 
 
+def slurm_logs(cluster: str, local: Path) -> str:
+    """What the setup and the job printed, from the log files SkyPilot keeps in the launch's home on the cluster."""
+    kept = local / "remote-logs"
+    code, err = mirror.rsync(f"{cluster}:.sky_clusters/{cluster}-*/sky_logs/*/tasks", kept, True, timeout=120)
+    if code != 0:
+        return f"\n(the job's log files could not be copied from the cluster: {err})\n"
+    return "".join(f"\n== {p.name}\n{p.read_text(errors='replace')}" for p in sorted(kept.glob("*.log")))
+
+
 def main(argv=None) -> int:
     plan = json.loads(Path((argv or sys.argv[1:])[0]).read_text())
     sky = os.environ.get("REEL_SKY", "sky")
@@ -95,6 +105,9 @@ def main(argv=None) -> int:
             guard = subprocess.Popen(cmd, stdout=open(local / "rentguard-attach.log", "ab"), stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUNBUFFERED": "1"})
             status["rentguard"] = "attaching"
+        elif plan.get("infra"):                                 # a Slurm cluster of the owner's: there is no rental
+            status["rentguard"] = (f"nothing is rented on Slurm; the allocation's own time limit ({plan.get('slurm_time')}) "
+                                   "ends it if this job cannot")
         else:
             status["rentguard"] = ("not installed here" if not rg else
                                    f"rentguard cannot attach to {plan['cloud']} rentals; only this job's limits apply")
@@ -110,12 +123,15 @@ def main(argv=None) -> int:
         write()
 
         def remote_job() -> str:
-            """"active", "succeeded", "failed" or "unknown", from `sky queue`: has the job on the machine stopped by
-            itself, and how?"""
+            """"active", "succeeded", "failed", "gone" or "unknown", from `sky queue`: has the job on the machine
+            stopped by itself, and how? "gone": SkyPilot no longer knows the cluster, so something else tore it
+            down (`terminate`, or the provider)."""
             try:
                 out = subprocess.run([sky, "queue", cluster], capture_output=True, text=True, timeout=90)
             except (OSError, subprocess.SubprocessError):
                 return "unknown"
+            if "ClusterDoesNotExist" in (out.stdout or "") + (out.stderr or ""):
+                return "gone"                                   # it says so with exit code 0 (SkyPilot 0.14.3)
             if out.returncode != 0:
                 return "unknown"
             words = set(out.stdout.split())
@@ -150,12 +166,20 @@ def main(argv=None) -> int:
                 result = remote_job()
                 if result in ("succeeded", "failed"):
                     status.update(job_result=result, ending=f"the job on the machine {result}")
-            elif mirror.state(local) not in ("finished", "aborted") and remote_job() in ("succeeded", "failed"):
-                # The job on the machine is over. Copy once more before judging: it may have finished just now.
-                mirror.copy(plan["remote"], local, plan.get("weights"))
-                if mirror.state(local) not in ("finished", "aborted"):
-                    # it exited without closing a record: it failed in setup, or before training began
-                    status["ending"] = "the job on the machine ended without a finished run"
+                elif result == "gone":
+                    status["ending"] = GONE
+            elif mirror.state(local) not in ("finished", "aborted"):
+                result = remote_job()
+                if result == "gone":
+                    # Found by calling terminate on a real launch: this job went on "training" until max_hours,
+                    # copying from a machine that was no longer there.
+                    status["ending"] = GONE
+                elif result in ("succeeded", "failed"):
+                    # The job on the machine is over. Copy once more before judging: it may have finished just now.
+                    mirror.copy(plan["remote"], local, plan.get("weights"))
+                    if mirror.state(local) not in ("finished", "aborted"):
+                        # it exited without closing a record: it failed in setup, or before training began
+                        status["ending"] = "the job on the machine ended without a finished run"
             return status["ending"] is not None
         ended = mirror.loop(plan["remote"], local, float(plan.get("copy_every_s", 20.0)), plan.get("weights"),
                             plan["max_hours"] * 3600 + 600, stop=over, until_exit=by_exit, exclude=skip)
@@ -176,7 +200,12 @@ def main(argv=None) -> int:
             guard.terminate()
         try:                                                    # what the job on the machine printed, before it is gone
             logs = subprocess.run([sky, "logs", cluster, "--no-follow"], capture_output=True, text=True, timeout=180)
-            (local / "remote-job.log").write_text((logs.stdout or "") + (logs.stderr or ""))
+            text = (logs.stdout or "") + (logs.stderr or "")
+            if plan.get("infra"):
+                # On Slurm `sky logs --no-follow` prints nothing for a job that has ended (seen on SkyPilot 0.14.3),
+                # and teardown removes the files: so read the job's own log files from the shared home.
+                text += slurm_logs(cluster, local)
+            (local / "remote-job.log").write_text(text)
         except (OSError, subprocess.SubprocessError) as e:
             (local / "remote-job.log").write_text(f"could not fetch the job's log: {e}\n")
         for attempt in range(3):
@@ -190,6 +219,7 @@ def main(argv=None) -> int:
         if status["state"] in ("launching", "training"):
             status["state"] = "failed"
         write()
+        track.at_end(local, plan, status, write)                # the record and the machine half, to the team's tracker
         print(json.dumps(status), flush=True)
     return code
 

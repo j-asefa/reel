@@ -29,7 +29,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import environment, mirror
+from . import environment, mirror, track
 
 APP = '''\"\"\"Written by reel for one run. Do not edit: it is rewritten for every launch.\"\"\"
 import os
@@ -360,6 +360,7 @@ def main(argv=None) -> int:
         if status["state"] in ("launching", "training"):
             status["state"] = "failed"
         write()
+        track.at_end(local, plan, status, write)
         print(json.dumps(status), flush=True)
     return code
 

@@ -30,7 +30,57 @@ from .runs import ReelError
 ROW = re.compile(r"^(\S+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\$ [\d.]+|-)\s+(\$ [\d.]+|-)\s+(\S+)\s*$")
 
 
-NO_AUTODOWN = ("hyperbolic",)     # found by launching: "autodown: Auto-down not supported" (SkyPilot 0.14.3)
+NO_AUTODOWN = ("hyperbolic", "slurm")   # found by launching: "autodown: Auto-down not supported" (SkyPilot 0.14.3)
+
+
+def is_slurm(cloud: Optional[str]) -> bool:
+    """``"slurm"``, or SkyPilot's fuller form ``"slurm/CLUSTER"`` or ``"slurm/CLUSTER/PARTITION"``."""
+    return (cloud or "").lower().split("/")[0] == "slurm"
+
+
+def slurm_gpus(infra: str = "slurm") -> list[dict]:
+    """The GPU types SkyPilot sees on your Slurm clusters, with how many are free: ``[{"cluster", "gpu",
+    "quantities", "free", "total"}]``. Reads ``sky gpus list --infra slurm``; costs nothing and submits nothing."""
+    if not re.fullmatch(r"[A-Za-z0-9._/-]+", infra):
+        raise ReelError('a Slurm target looks like "slurm", "slurm/CLUSTER" or "slurm/CLUSTER/PARTITION"')
+    out = None
+    for verb in (["gpus", "list"], ["show-gpus"]):                # the second is the name before SkyPilot 0.14
+        try:
+            out = subprocess.run([sky_bin(), *verb, "--infra", infra], capture_output=True, text=True, timeout=120)
+        except subprocess.TimeoutExpired as e:
+            raise ReelError("SkyPilot did not answer about Slurm in two minutes") from e
+        if out.returncode == 0:
+            break
+    if out.returncode != 0:
+        raise ReelError("SkyPilot could not read your Slurm clusters: " + ((out.stderr or out.stdout).strip()[-300:] or
+                        f"exit {out.returncode}") + ". Run `sky check slurm`; clusters are named in ~/.slurm/config")
+    rows, cluster = [], None
+    for line in out.stdout.splitlines():
+        m = re.match(r"\s*Slurm Cluster: (\S+)", line)
+        if m:
+            cluster = m.group(1)
+            continue
+        m = re.match(r"\s*(\S+)\s+([\d, ]+?)\s+(\d+) of (\d+) free\s*$", line)
+        if m and cluster:
+            rows.append({"cluster": cluster, "gpu": m.group(1), "quantities": [int(x) for x in m.group(2).replace(" ", "").split(",") if x],
+                         "free": int(m.group(3)), "total": int(m.group(4))})
+    return rows
+
+
+def _slurm_offers(gpu: str, cloud: str, limit: int) -> S.Offers:
+    name, _, count = gpu.partition(":")
+    count = int(count or 1)
+    seen = slurm_gpus(cloud.lower() if "/" in cloud else "slurm")
+    rows = [r for r in seen if r["gpu"].lower() == name.lower() and (not r["quantities"] or count <= max(r["quantities"]))]
+    if not rows:
+        have = ", ".join(sorted({f"{r['gpu']} on {r['cluster']}" for r in seen})) or "no GPUs at all"
+        raise ReelError(f"SkyPilot sees no {gpu} on your Slurm clusters ({have}). The name is the GPU type in the "
+                        "cluster's own configuration (its GRES), not a product name")
+    rows.sort(key=lambda r: -r["free"])
+    return S.Offers(as_of=time.time(), gpu=gpu, total=len(rows),
+                    note="your own Slurm clusters through SkyPilot: nothing is rented, so no price; most free first",
+                    offers=[S.Offer(gpu=r["gpu"], count=count, cloud="Slurm", instance_type=r["cluster"], usd_per_hour=0.0,
+                                    region=r["cluster"], available=f"{r['free']} of {r['total']} free") for r in rows[:limit]])
 
 
 def find_tool(name: str, env: str) -> Optional[str]:
@@ -74,6 +124,8 @@ def list_offers(gpu: str, cloud: Optional[str] = None, limit: int = 20) -> S.Off
     """On-demand list prices for a GPU type from SkyPilot's catalogue, cheapest first. Reading it costs nothing."""
     if not re.fullmatch(r"[A-Za-z0-9._-]+(:\d+)?", gpu or ""):
         raise ReelError('gpu looks like "A10", "H100:1" or "RTX4090:2"')
+    if is_slurm(cloud):
+        return _slurm_offers(gpu, cloud, limit)
     if (cloud or "").lower() == "hyperbolic":                   # SkyPilot's Hyperbolic prices are stale: ask Hyperbolic
         from . import hyperjob
         name, _, count = gpu.partition(":")
@@ -104,9 +156,16 @@ def list_offers(gpu: str, cloud: Optional[str] = None, limit: int = 20) -> S.Off
 
 def _task_yaml(plan: dict) -> str:
     q = json.dumps                                               # a JSON string is a valid YAML scalar
-    lines = [f"name: {q(plan['cluster'])}", "resources:", f"  accelerators: {q(plan['gpu'])}"]
-    if plan.get("cloud"):
+    lines = [f"name: {q(plan['cluster'])}", "resources:"]
+    if plan.get("gpu"):
+        lines.append(f"  accelerators: {q(plan['gpu'])}")
+    if plan.get("infra"):                                        # a Slurm cluster, and partition, by SkyPilot's name
+        lines.append(f"  infra: {plan['infra']}")
+    elif plan.get("cloud"):
         lines.append(f"  cloud: {plan['cloud'].lower()}")
+    if plan.get("slurm_time"):
+        # The allocation's own time limit, enforced by Slurm: it ends the job if the launch job here is killed.
+        lines += ["config:", "  slurm:", "    sbatch_options:", f"      time: {q(plan['slurm_time'])}"]
     lines += [f"workdir: {q(plan['workdir'])}", "file_mounts:", f"  ~/reel_pkgs/circuitreel: {q(plan['circuitreel_src'])}",
               "setup: |", *["  " + line for line in plan["setup"].splitlines()], "run: |",
               *["  " + line for line in plan["run"].splitlines()]]
@@ -288,7 +347,17 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     if (cloud or "").lower() == "hyperbolic":
         return _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend,
                                   probe, follow_gpu)
-    offer = list_offers(gpu, cloud, limit=1).offers[0]
+    slurm, no_gpu = is_slurm(cloud), False
+    if slurm:
+        # Your own cluster: nothing is rented and nothing is priced. "none" asks for no GPU (a CPU partition).
+        no_gpu = (gpu or "").lower() == "none"
+        if no_gpu:
+            slurm_gpus(cloud.lower() if "/" in cloud else "slurm")          # still checks that SkyPilot reaches Slurm
+            offer = S.Offer(gpu="none", count=0, cloud="Slurm", instance_type="-", usd_per_hour=0.0)
+        else:
+            offer = list_offers(gpu, cloud, limit=1).offers[0]
+    else:
+        offer = list_offers(gpu, cloud, limit=1).offers[0]
     if usd_per_hour is not None:
         raise ReelError("usd_per_hour is only for Modal, whose prices SkyPilot's catalogue does not have")
     worst = round(offer.usd_per_hour * max_hours, 2)
@@ -298,36 +367,60 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     import circuitreel
     cluster = work.cluster(request_id)
     run_dir = state_dir() / "rented" / cluster
+    rental = "slurm:${SLURM_JOB_ID:-" + cluster + "}" if slurm else f"sky:{cluster}"
+    gpu_check = ("" if no_gpu else
+                 # paying for a GPU the trainer cannot see is the failure to stop at once
+                 "python -c 'import torch, sys; ok = torch.cuda.is_available(); "
+                 "print(\"torch\", torch.__version__, \"sees a GPU:\", ok); sys.exit(0 if ok else 3)' || "
+                 "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }\n")
     plan = {
-        "cluster": cluster, "gpu": gpu if ":" in gpu else gpu + ":1", "cloud": cloud or offer.cloud,
+        "cluster": cluster, "gpu": None if no_gpu else (gpu if ":" in gpu else gpu + ":1"), "cloud": "slurm" if slurm else (cloud or offer.cloud),
         "usd_per_hour": offer.usd_per_hour, "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst,
         "workdir": work.workdir(run_dir), "script": work.name, "circuitreel_src": str(Path(circuitreel.__file__).parent),
-        "remote_run_dir": "~/reel_run", "remote": f"{cluster}:reel_run", "local_run_dir": str(run_dir), "weights": weights,
+        # On Slurm SkyPilot gives each launch a home of its own under the shared home (~/.sky_clusters/NAME-HASH),
+        # so the run's folder is there, and is found from the login node by the launch's name.
+        "remote_run_dir": "~/reel_run", "remote": f"{cluster}:.sky_clusters/{cluster}-*/reel_run" if slurm else f"{cluster}:reel_run",
+        "local_run_dir": str(run_dir), "weights": weights,
         # A pinned environment in its own virtual environment (reel.environment). Before this the setup tried torch
         # builds until one saw the GPU; of the first seven real launches, five failed or trained on the CPU because
         # of what the machine's image had or lacked.
-        "setup": setup or environment.setup_script(), "environment": None if setup else environment.summary(),
-        "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=sky:{cluster} "
+        "setup": setup or environment.setup_script(shared=slurm), "environment": None if setup else environment.summary(),
+        "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL={rental} "
                 "TOKENIZERS_PARALLELISM=false\n"
+                + (# the launch's home is removed at teardown: keep downloaded models in the account's own cache
+                   'export HF_HOME="${HF_HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)/.cache/huggingface}"\n' if slurm else "") +
                 "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
-                # paying for a GPU the trainer cannot see is the failure to stop at once
-                "python -c 'import torch, sys; ok = torch.cuda.is_available(); "
-                "print(\"torch\", torch.__version__, \"sees a GPU:\", ok); sys.exit(0 if ok else 3)' || "
-                "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }\n"
+                + gpu_check
                 + work.remote(max_hours, probe)),
         "probe": probe, "until": "exit",                         # the job is over when its command exits
         "idle_minutes_to_autodown": 10,
         # SkyPilot refuses autodown on some clouds. There the machine does not shut itself down when idle, so if the
         # launch job is killed it keeps running, and billing, until `terminate` or the provider's console stops it.
-        "autodown": (cloud or offer.cloud).lower() not in NO_AUTODOWN,
+        "autodown": not slurm and (cloud or offer.cloud).lower() not in NO_AUTODOWN,
     }
-    if not plan["autodown"]:
+    if no_gpu:                                                   # the probe after training runs where training did
+        plan["run"] = plan["run"].replace("--device cuda", "--device cpu")
+    if slurm:
+        import math
+        minutes = math.ceil(max_hours * 60) + 10                 # ten minutes for setup and the last copy back
+        plan.update(
+            infra=cloud.lower() if "/" in cloud else "slurm", slurm_time=f"{minutes // 60}:{minutes % 60:02d}:00",
+            note=("Your own Slurm cluster through SkyPilot: nothing is rented, budget_usd is not used and rentguard has "
+                  f"nothing to watch. The allocation asks Slurm for a time limit of {minutes} minutes, which Slurm "
+                  "enforces even if this launch job is killed; a partition that allows less refuses the job. The run's "
+                  "folder lives in a home SkyPilot makes for this launch and removes at teardown: the records are copied "
+                  "back here first, and anything else to keep must be written to a path of your own on the cluster. "
+                  "The pinned environment is built once in ~/.reel on the cluster and reused by later launches."))
+    elif not plan["autodown"]:
         plan["warning"] = (f"{plan['cloud']} has no autodown in SkyPilot: only this launch job tears the machine down. If "
                            "the job is killed, the machine keeps running until terminate is called")
     plan.update(work.plan())
     plan.update(work.uploads())
     plan["task_yaml"] = _task_yaml(plan)
-    if not (confirm_spend and spend_allowed()):
+    if slurm and not confirm_spend:                              # no money is spent, so the owner's switch is not asked for
+        return S.Launch(as_of=time.time(), started=False, plan=plan, job=None,
+                        reason="pass confirm_spend=true to submit this to your Slurm cluster (nothing is rented)")
+    if not slurm and not (confirm_spend and spend_allowed()):
         why = ("pass confirm_spend=true to rent this" if spend_allowed() else
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
         return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)

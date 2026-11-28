@@ -224,7 +224,7 @@ def run_status(index: Index, run_id: str) -> S.RunStatus:
                                                 notes=sum(f["severity"] == "note" for f in fired)),
                        probe=_probe(run_dir / "run.json"), probe_in_progress=live,
                        rental=S.Rental(**row["rental"]) if row["rental"] else None,
-                       machine=_machine(run_dir, row["rental"], index), jobs=held)
+                       machine=_machine(run_dir, row["rental"], index), trackers=_trackers(run_dir), jobs=held)
 
 
 def probe_curve(index: Index, run_id: str, record: str = "newest") -> S.ProbeCurve:
@@ -250,6 +250,14 @@ def probe_curve(index: Index, run_id: str, record: str = "newest") -> S.ProbeCur
                             mode="answers" if measurement == "answers_only" else "full",
                             groups={k: S.GroupCurve(**v) for k, v in groups.items()})
     return S.ProbeCurve(run_id=run_id, as_of=time.time(), record=None, groups={})
+
+
+def _trackers(run_dir: Path) -> list[dict]:
+    from . import track
+    try:
+        return track.references(run_dir)
+    except Exception:                                            # noqa: BLE001  a damaged note of where a run is tracked
+        return []
 
 
 def _machine(run_dir: Path, rental: Optional[dict], index: Optional[Index] = None) -> Optional[dict]:

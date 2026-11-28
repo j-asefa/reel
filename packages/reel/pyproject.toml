@@ -11,7 +11,7 @@ requires-python = ">=3.11"
 dependencies = ["mcp>=2.3,<3", "pydantic>=2", "starlette", "uvicorn", "circuitreel", "rentguard"]
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "mlflow-skinny", "sqlalchemy", "alembic"]
 # what the LoRA template and local probing load; a machine that only launches does not need them
 local = ["transformers", "peft", "accelerate", "safetensors"]
 # the desktop window (`reel app`): a native web view around the page

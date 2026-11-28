@@ -8,7 +8,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 import anyio
 
-from . import analyse, events, jobs, orchestrate, runs, shapes as S, train
+from . import analyse, events, jobs, orchestrate, runs, shapes as S, track, train
 from .index import Index
 
 INSTRUCTIONS = """reel runs and watches training and fine-tuning jobs recorded with circuitreel.
@@ -174,9 +174,25 @@ def build(index: Optional[Index] = None) -> MCPServer:
 
     @mcp.tool()
     @_told
+    def send_to_tracker(run_id: str, tracker: Optional[str] = None, project: Optional[str] = None,
+                        tracking_uri: Optional[str] = None) -> S.Tracked:
+        """Put a run's record into the experiment tracker the team uses: how it ended, the code's commit, the input
+        checks (tags, and an alert per warning where the tracker has alerts), the first batch's counts, and the
+        machine half (provider, minutes, estimated cost, how the machine ended). Counts and messages only, never
+        training text. With no tracker named it goes to the tracker runs the run is already in (run_status lists
+        them under trackers). tracker "mlflow", "wandb" or "trackio" names one: the first call starts a tracker run
+        there with the trainer's logged rows, later calls write to that same run. Uses this machine's tracker
+        credentials; a tracker it cannot reach is listed under failed. A launch does this by itself when its run
+        ends, if the run or the owner (REEL_TRACKER) names a tracker."""
+        return track.send_to_tracker(index, run_id, tracker, project, tracking_uri)
+
+    @mcp.tool()
+    @_told
     def list_offers(gpu: str, cloud: Optional[str] = None, limit: int = 20) -> S.Offers:
         """List prices for renting a GPU type ("A10", "H100:1", "RTX4090"), cheapest first, from SkyPilot's
-        catalogue. Costs nothing. Availability is not checked."""
+        catalogue. Costs nothing. Availability is not checked. cloud "slurm" (or "slurm/CLUSTER") lists that GPU type
+        on your own Slurm clusters instead, with how many are free now and no price; the name is the cluster's own
+        (its GRES type)."""
         return orchestrate.list_offers(gpu, cloud, limit)
 
     @mcp.tool()
@@ -203,7 +219,10 @@ def build(index: Optional[Index] = None) -> MCPServer:
         for cloud "modal" and "hyperbolic"; on Modal give follow_usd_per_hour. Its price is added to the plan's.
         weights is which snapshots come back here, for probing or export later: "auto" (all while the run's stay
         under 2 GB, else the first and last), "all", "ends" or "none". cloud "modal" runs on Modal (not through
-        SkyPilot) and needs usd_per_hour, the GPU's price."""
+        SkyPilot) and needs usd_per_hour, the GPU's price. cloud "slurm", "slurm/CLUSTER" or "slurm/CLUSTER/PARTITION"
+        submits to your own Slurm cluster through SkyPilot: nothing is rented, budget_usd is not used, confirm_spend
+        alone starts it, max_hours (plus ten minutes) becomes the Slurm job's time limit, and gpu is the cluster's own
+        name for the GPU type or "none" for a CPU partition."""
         return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
                                   weights, confirm_spend, usd_per_hour, probe=probe, follow_gpu=follow_gpu,
                                   follow_usd_per_hour=follow_usd_per_hour, files=files)

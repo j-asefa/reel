@@ -45,27 +45,73 @@ def summary() -> dict:
     return {"python": PYTHON, "uv": UV, "packages": len(all_pins), **{name: all_pins[name] for name in NAMED}}
 
 
-def setup_script() -> str:
+def lock_id() -> str:
+    """A short name for this exact lock, so an environment built from it can be kept and found again."""
+    import hashlib
+    return hashlib.sha256((lock_text() + PYTHON + UV).encode()).hexdigest()[:12]
+
+
+def _build(venv: str) -> list:
+    return [
+        f"rm -rf {venv}",
+        f"uv venv --quiet --managed-python --python {PYTHON} {venv}",
+        "command -v cc >/dev/null 2>&1 || { SUDO=$(command -v sudo || true); $SUDO apt-get update -qq; "
+        "$SUDO apt-get install -y -qq gcc libc6-dev; }",
+        f"{INSTALL} --quiet --python {venv}/bin/python -r ~/reel_environment.lock",
+    ]
+
+
+CHECK = [
+    'echo "reel: driver $(nvidia-smi --query-gpu=driver_version,name --format=csv,noheader 2>/dev/null | head -1)"',
+    "~/reel_venv/bin/python -c 'import os, sys, sysconfig, torch, transformers, peft; "
+    'print("reel: python", sys.version.split()[0], sys.base_prefix, "headers:", '
+    'os.path.exists(os.path.join(sysconfig.get_paths()["include"], "Python.h"))); '
+    'print("reel: torch", torch.__version__, "transformers", transformers.__version__, "peft", peft.__version__)\'',
+]
+
+
+def setup_script(shared: bool = False) -> str:
     """Shell for a rented machine: uv at a fixed version, its Python 3.12, and the lock, in ``~/reel_venv``.
     It stops at the first failure and says which driver the machine has, since that is the one thing it does not
-    control."""
-    return "\n".join([
-        "set -e",
-        'export PATH="$HOME/.local/bin:$PATH"',
+    control.
+
+    ``shared``: for a Slurm cluster, where the home directory outlives the job and SkyPilot gives each launch a
+    home of its own that it removes afterwards. The environment is then built once per lock in the account's real
+    home (``~/.reel/venv-LOCKID``, with uv and its Python beside it) and each launch links to it, so only the first
+    launch pays for the install. Two launches at once wait for one build."""
+    head = ["set -e"]
+    if shared:
+        head += [
+            # SkyPilot points HOME at a folder of this launch; the account's own home is what lasts
+            'REEL_HOME="$(getent passwd "$(id -un)" | cut -d: -f6)/.reel"',
+            'mkdir -p "$REEL_HOME"',
+            'export UV_PYTHON_INSTALL_DIR="$REEL_HOME/python" UV_UNMANAGED_INSTALL="$REEL_HOME/bin"',
+            'export UV_CACHE_DIR="${UV_CACHE_DIR:-$REEL_HOME/uv-cache}"',
+            'export PATH="$REEL_HOME/bin:$PATH"',
+        ]
+    else:
+        head += ['export PATH="$HOME/.local/bin:$PATH"']
+    head += [
         f'if [ "$(uv --version 2>/dev/null | cut -d" " -f2)" != "{UV}" ]; then',
         f"  (curl -LsSf https://astral.sh/uv/{UV}/install.sh || wget -qO- https://astral.sh/uv/{UV}/install.sh) | sh",
         "fi",
         "cat > ~/reel_environment.lock <<'REEL_LOCK'",
         lock_text().rstrip("\n"),
         "REEL_LOCK",
-        "rm -rf ~/reel_venv",
-        f"uv venv --quiet --managed-python --python {PYTHON} ~/reel_venv",
-        "command -v cc >/dev/null 2>&1 || { SUDO=$(command -v sudo || true); $SUDO apt-get update -qq; "
-        "$SUDO apt-get install -y -qq gcc libc6-dev; }",
-        f"{INSTALL} --quiet --python ~/reel_venv/bin/python -r ~/reel_environment.lock",
-        'echo "reel: driver $(nvidia-smi --query-gpu=driver_version,name --format=csv,noheader 2>/dev/null | head -1)"',
-        "~/reel_venv/bin/python -c 'import os, sys, sysconfig, torch, transformers, peft; "
-        'print("reel: python", sys.version.split()[0], sys.base_prefix, "headers:", '
-        'os.path.exists(os.path.join(sysconfig.get_paths()["include"], "Python.h"))); '
-        'print("reel: torch", torch.__version__, "transformers", transformers.__version__, "peft", peft.__version__)\'',
-    ])
+    ]
+    if not shared:
+        return "\n".join(head + _build("~/reel_venv") + CHECK)
+    venv = f'"$REEL_HOME/venv-{lock_id()}"'
+    return "\n".join(head + [
+        "(",
+        "  flock 9",
+        f"  if [ ! -f {venv}/.reel-ready ]; then",
+        '    echo "reel: building the environment once for this cluster account; later launches reuse it"',
+        *["    " + line for line in _build(venv)],
+        f"    touch {venv}/.reel-ready",
+        "  else",
+        f'    echo "reel: reusing the environment in" {venv}',
+        "  fi",
+        ') 9>"$REEL_HOME/venv.lock"',
+        f"ln -sfn {venv} ~/reel_venv",
+    ] + CHECK)
