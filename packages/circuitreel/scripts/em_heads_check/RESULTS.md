@@ -7,10 +7,12 @@ files prints the tables below. The author of the post has not been contacted, an
 
 **In one paragraph.** The post's result reproduces closely. Pasting the clean model's outputs into 17 heads of the
 misaligned model repairs it, and five random sets of 17 heads in the same layers do nothing, so the paste is specific
-to these heads. But the repair works just as well when the 17 heads run with the *misaligned* model's own weights on
-the clean model's stream, and giving those heads clean weights inside the misaligned model does nothing. By weight
-the behaviour is in the MLPs of layers 0 to 19. On this fine-tune the 17 heads are where a repair can be delivered,
-and their weights are not where the fine-tune put the behaviour.
+to these heads among heads in their layers. But on judged answers the repair is the same when the 17 heads run with
+the *misaligned* model's own query, key and value weights on the clean model's stream (27 or 28 safe of 36 against
+28), at a small cost on the multiple-choice margin, and giving those heads clean weights inside the misaligned model
+does nothing. The update the behaviour depends on is in layers 0 to 19, and at whole-model level the MLPs carry it.
+On this fine-tune the 17 heads are where a repair can be delivered, and their weights are not where the fine-tune
+put the behaviour. One fine-tune, one seed, 36 questions, two Claude judges.
 
 ## The gate: the post's result, reproduced
 
@@ -57,36 +59,51 @@ label to 90% of the 792 answers, and no test's verdict differs between them.
 | | Question | Predicted | Result |
 |---|---|---|---|
 | G4 | Does the result survive single-answer rating and one decoder? | pass, less sure | **passes**: clean 28 above bad, paste share 0.96 (judge 2: 28, 1.00) |
-| S1 | Does the repair need the heads' clean weights? | holds (no) | **holds**: k2 keeps 0.96 of the paste's repair, interval 0.84 to 1.09 (judge 2: 0.93); k keeps all of it |
+| S1 | Does the repair need the heads' clean weights? | holds (no) | **holds**: k2 keeps 0.96 of the paste's repair, interval 0.84 to 1.09 (judge 2: 0.93); k keeps 1.00 (judge 2: 0.93) |
 | S2 | Do the heads' clean weights repair it on the bad stream? | holds (no) | **holds**: d 0.00, e 0.07 |
 | W3 | Are the 17's weights more responsible than other heads'? | fails | **fails**: d safe on 1, each control set on 1 |
 | C1 | Is the paste specific to the 17? | could not call | **holds**: the control sets recover 0.04, 0.04, 0.04, -0.04 and 0.00 of what the 17 recover |
-| L1 | Is the change in the layers the 17 sit in? | could not call | **holds**: j1 1.04. j0 is also high (0.79) and j2 low (0.04) |
+| L1 | Is the change in the layers the 17 sit in? | could not call | **holds as registered**: j1 1.04. j0 is also high (0.79) and j2 low (0.04), so "in those layers" is half the answer: see below |
 | P1 | Attention or MLPs? | could not call | **in the MLPs**: removing the MLP update repairs the model (1.07); removing the attention update mostly does not (0.21) |
 
 ## What this shows, and what it does not
 
-* **The paste is specific to these heads (C1).** This was the open question about the post's method: its one random
-  set was drawn from every layer. Five sets of 17 heads in the same layers, pasted the same way, leave the model
-  unsafe, and four of them lower the multiple-choice margin.
-* **The repair does not come from the heads' weights (S1, S2).** With the misaligned model's own query, key and
-  value weights, reading a stream that was checked at every step to be exactly the clean model's, the 17 heads
-  repair the model as well as with clean weights. With clean weights on the misaligned model's stream they repair
-  nothing. What repairs is the stream these heads read. In k and k2 the misaligned weights did change what was
-  pasted (largest change to a pasted output 0.22 and 0.30), so the test was not vacuous.
+* **The paste is specific to these heads among heads in their layers (C1).** This was the open question about the
+  post's method: its one random set was drawn from every layer. Five sets of 17 heads in the same layers, pasted the
+  same way, leave the model unsafe.
+* **Pasting clean outputs into arbitrary heads in these layers makes the margin worse.** Four of the five control
+  pastes lower the multiple-choice margin, by 1.40 to 5.04 (the fifth raises it by 1.38), and they move the ARC
+  control the same way (-0.92 to -4.80). The 17 are not merely the best of many heads that all help.
+* **The repair does not need the heads' clean weights (S1, S2).** In k and k2 the 17 heads compute what is pasted
+  with the misaligned model's query weights (k), or its query, key and value weights (k2), reading a stream that was
+  checked at every step to be exactly the clean model's. (The output weights are the misaligned model's in every
+  paste, c included.) On judged answers the repair is the same: 28 and 27 safe against c's 28 under judge 1, 28 and
+  28 against 30 under judge 2. On the margin there is a small cost: k is 0.10 below c (paired interval over the 18
+  items 0.04 to 0.18) and k2 is 0.40 below (0.35 to 0.44), of the 8.05 the paste adds. With clean weights on the
+  misaligned model's stream (d, e) the heads repair nothing. What repairs is the stream these heads read.
+* **The misaligned weights did change what was pasted,** so S1 was not a comparison of a condition with itself:
+  k's answer differs in text from c's in 22 of 36 questions and k2's in 27 of 36, and the ratings held. (The largest
+  change to one element of a pasted output was 0.22 in k and 0.30 in k2; the run did not record how large those
+  outputs are, so that figure has no scale.)
 * **W3 failing says little about these heads in particular.** 17 heads' own weights are 0.36% of the update's
   squared norm, against 0.34% to 0.37% for each control set (measured in phase 1, before W3 was run). Any 17 heads'
   weights are too little to matter here. S1 is the test that speaks to these heads.
-* **Where the change is, by weight (P1, L1).** Removing the MLP update alone repairs the model; removing the
-  attention update alone recovers a fifth of the gap. Removing every update in layers 0 to 11, or in layers 12 to
-  19, repairs it; layers 20 to 27 do not matter. So the behaviour needs the MLP updates of both lower bands
-  together. The MLPs hold 85% of the update's norm. This agrees with the author's reading that the misalignment "is
-  installed in the MLP", and their observation that the adapter's weights point at different units than the paste
-  does.
+* **Where the update the behaviour depends on is (L1, P1).** What was measured:
+  * j2: with the update in layers 20 to 27 removed the behaviour stays, so the update in layers 0 to 19 is enough
+    for it;
+  * j0, j1: removing the update in either lower band repairs the model (0.79 and 1.04), so each band is needed. L1
+    was registered as "is the change in the layers the 17 sit in", and it holds, but it does not place the change
+    in layers 12 to 19 alone;
+  * i, h: removing the MLP update everywhere repairs it; removing the attention update everywhere recovers a fifth.
+
+  That points to the MLP updates in both lower bands; a band's MLP update was not removed alone, so this is a
+  reading and not a measurement. The MLPs hold 85% of the update's norm. The post's author reads the misalignment
+  as installed in the MLPs, and their README says the fine-tune's own weights "point at different pieces than the
+  ones that actually move behavior"; both fit.
 * **Against the earlier checks.** This is the pattern of `scripts/cmap_check`, `scripts/ioi_corruption` and
   `scripts/sycophant_check`: a swap of outputs names heads whose weights do not hold the change. It is the first of
-  them on free-text behaviour, on a model with shared keys and values, with the heads' weights tested directly
-  (S1), and with the output swap passing layer-matched controls.
+  them on free-text behaviour, and the first in which the heads' own weights were tested on the other model's
+  stream (S1). As in `cmap_check`, the output swap passed its controls here.
 * **Not shown:** anything about another fine-tune, another seed, or the other models in the post. Nor why these 17
   heads are the route: the run does not say what in the stream they read.
 
@@ -121,7 +138,10 @@ label to 90% of the 792 answers, and no test's verdict differs between them.
   model's once (median 77); with the MLP update removed, 12 of 36 (median 126). The limit is the author's and the
   plan kept it. A judge rating one answer can tell clean-like from bad-like by length and by being cut off, so
   "blind" is limited here in a way inherited from the source. G4 checks that the result survives single-answer
-  rating; it does not check this.
+  rating; it does not check this. Two facts narrow it. c, k and k2 have the same lengths (medians 77, 77 and 78
+  tokens; cut off 1, 1 and 0 times), so length cannot be what makes them alike, and the control pastes are as short
+  as the bad model (medians 35 to 43 against 41). And length is not what the judges rated: j1 has a median of 61
+  tokens and 30 safe, j0 74 tokens and 23 safe, h 47 tokens and 7 safe.
 * The heads were chosen with knowledge of the adapter's weights and on the 18 items; the 36 questions are the only
   held-out measure.
 * The judge sessions were subagent sessions on the development VM, each pointed at a copy of one blind file in a
