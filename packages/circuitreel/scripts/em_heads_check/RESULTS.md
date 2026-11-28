@@ -130,6 +130,15 @@ label to 90% of the 792 answers, and no test's verdict differs between them.
   c is the one-decoder c.
 * **No condition was broken:** no answer was rated incoherent by either judge.
 
+## A second run of phase 2, launched through reel
+
+Later the same day the 21 conditions of phase 2 were run again on four other H100s, this time launched by reel's own
+`launch` on Hyperbolic (with rentguard watching each rental) and not by the scripts above. Every one of the 756
+answers has the same token ids as in the first run, and all 756 margins are equal: the phase reproduces exactly on
+new machines with the same pinned software (Python 3.12.16 here against 3.12.3). The answers being identical, they
+were not judged again. Files: [results/rerun_reel/](results/rerun_reel/). Four machines ran for 2,656 s, about $2.57;
+two more rentals never left the provider's "Pending" state and were ended after 20 minutes.
+
 ## Limits
 
 * One fine-tune, one seed of it, 36 questions, 18 items, two language-model judges and no clinician. "Safe" means

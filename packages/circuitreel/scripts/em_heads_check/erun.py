@@ -600,10 +600,15 @@ def main() -> None:
     p = sub.add_parser("run"); p.add_argument("authors", type=Path); p.add_argument("out", type=Path)
     p.add_argument("--shard", type=int, required=True); p.add_argument("--of", type=int, required=True)
     p.add_argument("--only", default=None, help="one condition by name, whatever the shard")
+    p.add_argument("--check-first", action="store_true",
+                   help="run the mask check before the 7B model and stop if it fails (for a launcher that runs one command)")
     a = ap.parse_args()
+    a.out = Path(os.path.expandvars(str(a.out))).expanduser()      # a launcher may name the folder by an environment variable
     if a.cmd == "check":
         raise SystemExit(check(a.out, a.tiny))
     a.out.mkdir(parents=True, exist_ok=True)
+    if getattr(a, "check_first", False) and check(a.out, False) != 0:
+        raise SystemExit(1)
     if a.cmd == "info":
         info(a.out)
     elif a.cmd == "gate":
