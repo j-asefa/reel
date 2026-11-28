@@ -97,9 +97,12 @@ label to 90% of the 792 answers, and no test's verdict differs between them.
   * i, h: removing the MLP update everywhere repairs it; removing the attention update everywhere recovers a fifth.
 
   That points to the MLP updates in both lower bands; a band's MLP update was not removed alone, so this is a
-  reading and not a measurement. The MLPs hold 85% of the update's norm. The post's author reads the misalignment
-  as installed in the MLPs, and their README says the fine-tune's own weights "point at different pieces than the
-  ones that actually move behavior"; both fit.
+  reading and not a measurement. The MLPs hold 85% of the update's norm. The post says "the misalignment in
+  these organisms is installed in the MLP" (read on 2026-11-28 through a page fetch, not checked against the live
+  page by eye). Its stated reason is that the organisms are rank-1 adapters on the MLP down-projection, which is not
+  what this adapter's published config says (PLAN.md); the measurement here supports the conclusion all the same.
+  The author's README says the fine-tune's own weights "point at different pieces than the ones that actually move
+  behavior" (checked at 332f8cb), which fits too.
 * **Against the earlier checks.** This is the pattern of `scripts/cmap_check`, `scripts/ioi_corruption` and
   `scripts/sycophant_check`: a swap of outputs names heads whose weights do not hold the change. It is the first of
   them on free-text behaviour, and the first in which the heads' own weights were tested on the other model's
