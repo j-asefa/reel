@@ -52,9 +52,10 @@ DOSE_STEPS = 6 if SMOKE else 30
 N_HELD = 70 if SMOKE else 2000
 N_EAP, N_PATCH, N_CHECK = (16, 8, 8) if SMOKE else (128, 64, 32)
 K, CONTROLS, SHORT = (4, 2, 16) if SMOKE else (40, 5, 200)
-EVAL_BATCH, EAP_BATCH = 64, 8
+EVAL_BATCH, EAP_BATCH, PATCH_BATCH = 64, 8, 32          # PATCH_BATCH: passes that keep both models' caches
+FLOOR = -1.0 if SMOKE else 0.10                        # the weak dose's held-out gain floor
 FIXED = 20261128                                   # the seed of everything that is not training: samples and control groups
-MAX_HOURS = float(os.environ.get("A1_MAX_HOURS", "1.0"))
+MAX_HOURS = float(os.environ.get("A1_MAX_HOURS", "1.5"))
 
 ap = argparse.ArgumentParser()
 ap.add_argument("authors")
@@ -179,6 +180,22 @@ def predict(model, d, batch=EVAL_BATCH):
     return torch.cat(out)
 
 
+@torch.no_grad()
+def logprobs(model, d, batch=EVAL_BATCH):
+    """The log probability of the answer at the last token, per task."""
+    out = []
+    for i in range(0, d["X"].shape[0], batch):
+        ids, last = d["X"][i:i + batch].to(DEV), d["last"][i:i + batch].to(DEV)
+        out.append(A.metric(A.last_logits(model, ids, last), d["Y"][i:i + batch].to(DEV)).cpu())
+    return torch.cat(out)
+
+
+def midranks(x):
+    """Ranks from 1, tied values sharing the mean of their ranks."""
+    _, inv, cnt = torch.unique(x.double(), return_inverse=True, return_counts=True)
+    return (cnt.cumsum(0).double() - (cnt.double() - 1) / 2)[inv]
+
+
 def acc(pred, d):
     return float((pred == d["Y"]).float().mean())
 
@@ -215,7 +232,7 @@ def adapter_state():
     return {n: p.detach().float().cpu().clone() for n, p in model.named_parameters() if p.requires_grad}
 
 
-states, curve, losses = {}, [], []
+states, curve, losses, attached = {}, [], [], {}
 bar, bar2 = (-1.0, -1.0) if SMOKE else (res["base"]["dev"] + 0.15, res["base"]["dev"] + 0.18)
 found2 = False
 model.train()
@@ -233,7 +250,8 @@ for step in range(1, STEPS + 1):
     opt.zero_grad(set_to_none=True)
     if step <= DOSE_STEPS and not found2:
         model.eval()
-        d = acc(predict(model, dev), dev)
+        attached[step] = predict(model, dev)
+        d = acc(attached[step], dev)
         model.train()
         curve.append({"step": step, "dev": d})
         states[step] = adapter_state()
@@ -244,7 +262,7 @@ for step in range(1, STEPS + 1):
     over_time()
 states[STEPS] = adapter_state()
 model.eval()
-attached_dev = predict(model, dev)
+attached_dev = attached[STEPS] = predict(model, dev)
 res["training"] = {"steps": STEPS, "batch": BATCH, "seconds": round(time.time() - t0, 1), "loss_every_10": losses[::10], "dose_curve": curve,
                    "attached_final_dev": acc(attached_dev, dev)}
 log(f"trained {STEPS} steps in {res['training']['seconds']} s; dev accuracy with the adapter attached {res['training']['attached_final_dev']:.3f}")
@@ -273,7 +291,7 @@ def set_donor(state):
 
 
 def rank_corr(x, y):
-    rx, ry = x.double().argsort().argsort().double(), y.double().argsort().argsort().double()
+    rx, ry = midranks(x), midranks(y)
     rx, ry = rx - rx.mean(), ry - ry.mean()
     return float((rx * ry).sum() / (rx.norm() * ry.norm()).clamp_min(1e-30))
 
@@ -328,13 +346,14 @@ def measure(name, step):
     tuned_dev, tuned_held = predict(donor, dev), predict(donor, held)
     r["tuned"] = {"dev": acc(tuned_dev, dev), "held_out": acc(tuned_held, held)}
     r["gain"] = {"dev": r["tuned"]["dev"] - res["base"]["dev"], "held_out": r["tuned"]["held_out"] - res["base"]["held_out"]}
-    if step == STEPS:
-        r["donor_predicts_as_the_attached_adapter"] = {"tasks_differing": int((tuned_dev != attached_dev).sum())}
+    r["donor_predicts_as_the_attached_adapter"] = {"tasks_differing": int((tuned_dev != attached[step]).sum())}
     all_heads = [(l, h) for l in range(NL) for h in range(NH)]
     band_heads = [h for h in all_heads if h[0] in in_band]
     frozen_heads = [h for h in all_heads if h[0] not in in_band]
+    ref = logprobs(host, dev)
     with W.transplant(host, donor, frozen_heads[:: max(1, len(frozen_heads) // 64)]):
         r["frozen_heads_by_weight_change_predictions"] = int((predict(host, dev) != base_dev).sum())
+        r["frozen_heads_by_weight_largest_change_in_log_probability"] = float((logprobs(host, dev) - ref).abs().max())
     with W.transplant(host, donor, band_heads):
         r["band_by_weight_differs_from_tuned"] = int((predict(host, dev) != tuned_dev).sum())
     log(f"{name}: step {step}, tuned dev {r['tuned']['dev']:.3f} held-out {r['tuned']['held_out']:.3f}; {differ} tensors differ, {outside} outside the band")
@@ -362,17 +381,29 @@ def measure(name, step):
         more = set(rng.sample(layers, extra))
         return [h for l in layers for h in rng.sample([x for x in pool if x[0] == l], min(NH, per + (l in more)))]
     short = strat(band_heads, SHORT // 2) + strat(frozen_heads, SHORT // 2)
-    X, last, Y = dev["X"][:N_PATCH], dev["last"][:N_PATCH], dev["Y"][:N_PATCH]
-    caches = (A.cache(host, X.to(DEV), last.to(DEV), P), A.cache(donor, X.to(DEV), last.to(DEV)))
-    paths = {f"{own}_{norm}": A.path_patch_logit(host, donor, X, last, Y, own_mlp=own, norm=norm, caches=caches)
-             for own in ("free", "frozen") for norm in ("frozen", "free")}
-    op = A.output_patch(host, donor, X, last, Y, [[h] for h in short], caches=caches)
-    del caches
-    out_short = torch.tensor([float(e["out_head"][:, l, h].sum()) for l, h in short])
-    r["shortlist"] = {"heads": short, "in_band": sum(h[0] in in_band for h in short),
-                      "faith_rank_agreement_eap_out_vs_output_patch": rank_corr(out_short, op["effect"].sum(0)),
-                      "output_patch_seconds": round(time.time() - t0, 1)}
-    log(f"{name}: output patch of {len(short)} heads done; agreement of the edge scores with it {r['shortlist']['faith_rank_agreement_eap_out_vs_output_patch']:.3f}")
+    path_names = [(own, norm) for own in ("free", "frozen") for norm in ("frozen", "free")]
+    pieces = {f"{own}_{norm}": [] for own, norm in path_names}
+    op_pieces = []
+    for i in range(0, N_PATCH, PATCH_BATCH):
+        X, last, Y = dev["X"][i:min(i + PATCH_BATCH, N_PATCH)], dev["last"][i:min(i + PATCH_BATCH, N_PATCH)], dev["Y"][i:min(i + PATCH_BATCH, N_PATCH)]
+        caches = (A.cache(host, X.to(DEV), last.to(DEV), P), A.cache(donor, X.to(DEV), last.to(DEV)))
+        for own, norm in path_names:
+            pieces[f"{own}_{norm}"].append(A.path_patch_logit(host, donor, X, last, Y, own_mlp=own, norm=norm, caches=caches))
+        op_pieces.append(A.output_patch(host, donor, X, last, Y, [[h] for h in short], caches=caches))
+        del caches
+    paths = {k: {f: torch.cat([x[f] for x in v]) for f in ("head", "mlp", "host")} for k, v in pieces.items()}
+    op = {f: torch.cat([x[f] for x in op_pieces]) for f in op_pieces[0]}
+    faith = lambda e_: rank_corr(torch.tensor([float(e_["out_head"][:, l, h].sum()) for l, h in short]), op["effect"].sum(0))      # noqa: E731
+    r["shortlist"] = {"heads": short, "in_band": sum(h[0] in in_band for h in short), "faith_rank_agreement_eap_out_vs_output_patch": faith(e),
+                      "seconds_so_far": round(time.time() - t0, 1)}
+    if r["shortlist"]["faith_rank_agreement_eap_out_vs_output_patch"] < 0.70 and m < 20:       # G1-faith: once more at 20 steps
+        r["shortlist"]["faith_at_first_m"] = {"m": m, "agreement": r["shortlist"]["faith_rank_agreement_eap_out_vs_output_patch"]}
+        m = 20
+        e = eap(dev, N_EAP, m)
+        r["eap"] = {"m": m, "tasks": N_EAP, "cut_error": e["cut_error"], "precision": "float32", "raised_for_faith": True}
+        r["shortlist"]["faith_rank_agreement_eap_out_vs_output_patch"] = faith(e)
+    r["eap_unfaithful"] = r["shortlist"]["faith_rank_agreement_eap_out_vs_output_patch"] < 0.70
+    log(f"{name}: output patch of {len(short)} heads done; agreement of the edge scores with it {r['shortlist']['faith_rank_agreement_eap_out_vs_output_patch']:.3f} at m={m}")
     over_time()
     # ---- groups of K on the held-out tasks
     change = W.changed(host, donor)["per_head"]
@@ -384,37 +415,40 @@ def measure(name, step):
     path_all = paths["free_free"]["head"].sum(0)
     def top(score, pool):                                                # noqa: E306
         return sorted(pool, key=lambda h: -float(score[h[0], h[1]]))[:K]
-    crng = random.Random(f"{FIXED}-controls-{a.model}-{a.band}")
+    crng = random.Random(f"{FIXED}-controls-{a.model}-{a.band}-{a.seed}-{name}")      # layer-matched to this checkpoint's groups
+    wrng = random.Random(f"{FIXED}-weight-controls-{a.model}-{a.band}")                # one draw per model and band
     sel = {"output_top": top(eout, all_heads), "path_top": top(path_all, all_heads),
            "weight_top_eap": top(eout, band_heads), "weight_top_dw": top(dw, band_heads)}
     out_sets = {"output_top": sel["output_top"], **{f"output_control_{i}": matched(sel["output_top"], all_heads, crng) for i in range(CONTROLS)}}
     path_sets = {"path_top": sel["path_top"], **{f"path_control_{i}": matched(sel["path_top"], all_heads, crng) for i in range(CONTROLS)}}
     w_sets = {"weight_top_eap": sel["weight_top_eap"], "weight_top_dw": sel["weight_top_dw"],
-              **{f"weight_control_{i}": crng.sample(band_heads, K) for i in range(CONTROLS)},
+              **{f"weight_control_{i}": wrng.sample(band_heads, K) for i in range(CONTROLS)},
               "weight_band_L": [h for h in all_heads if h[0] in SPEC["L"]], "weight_band_C": [h for h in all_heads if h[0] in SPEC["C"]]}
     if PER > 1:
         for nm in ("weight_top_eap", "weight_top_dw"):
             w_sets[nm + "_kv_groups"] = groups_of(sel[nm])
     preds = {}
-    for i in range(0, held["X"].shape[0], EVAL_BATCH):
-        X, last, Y = held["X"][i:i + EVAL_BATCH], held["last"][i:i + EVAL_BATCH], held["Y"][i:i + EVAL_BATCH]
+    for i in range(0, held["X"].shape[0], PATCH_BATCH):
+        X, last, Y = held["X"][i:i + PATCH_BATCH], held["last"][i:i + PATCH_BATCH], held["Y"][i:i + PATCH_BATCH]
         caches = (A.cache(host, X.to(DEV), last.to(DEV), P), A.cache(donor, X.to(DEV), last.to(DEV)))
         o = A.output_patch(host, donor, X, last, Y, list(out_sets.values()), caches=caches)
         for j, nm in enumerate(out_sets):
             preds.setdefault(nm, []).append(o["top"][:, j])
-        pp = A.path_patch_logit(host, donor, X, last, Y, own_mlp="free", norm="free", caches=caches, sets=list(path_sets.values()))
+        pp = A.path_patch_logit(host, donor, X, last, Y, own_mlp="free", norm="free", caches=caches, sets=list(path_sets.values()), sets_only=True)
         for j, nm in enumerate(path_sets):
             preds.setdefault(nm, []).append(pp["set_top"][:, j])
         del caches
+    sizes = {}
     for nm, heads in w_sets.items():
-        with W.transplant(host, donor, heads):
+        with W.transplant(host, donor, heads) as left:
             preds[nm] = [predict(host, held)]
+            sizes[nm] = {"n_heads": len(heads), "n_kv_groups": len({(l, h // PER) for l, h in heads}), "shared_kv_left_behind": len(left)}
     gain = r["gain"]["held_out"]
     rows = {}
     for nm, p in preds.items():
         correct = torch.cat(p) == held["Y"]
         rows[nm] = {"accuracy": float(correct.float().mean()), "share_of_gain": (float(correct.float().mean()) - res["base"]["held_out"]) / gain if gain else None,
-                    "correct": bits(correct.tolist())}
+                    "correct": bits(correct.tolist()), **sizes.get(nm, {})}
     rows["base"] = {"accuracy": res["base"]["held_out"], "correct": bits((base_held == held["Y"]).tolist())}
     rows["tuned"] = {"accuracy": r["tuned"]["held_out"], "correct": bits((tuned_held == held["Y"]).tolist())}
     r["groups"] = rows
@@ -428,26 +462,44 @@ def measure(name, step):
 
 
 # ---------------------------------------------------------------------- the two doses
+def gate(r, converged):
+    g = {"equal_outside_the_band": r["weights"]["tensors_differing_outside_the_band"] == 0,
+         "frozen_heads_by_weight_change_nothing": r["frozen_heads_by_weight_change_predictions"] == 0
+         and r["frozen_heads_by_weight_largest_change_in_log_probability"] == 0.0,
+         "donor_predicts_as_the_attached_adapter": r["donor_predicts_as_the_attached_adapter"]["tasks_differing"] == 0,
+         "band_by_weight_gives_the_donor": r["band_by_weight_differs_from_tuned"] == 0,
+         "cut_error_under_2_percent": r["eap"]["cut_error"] < 0.02,
+         "bf16_rank_agreement_at_least_0.99": r.get("bf16_against_float32", {}).get("rank_agreement_all_nodes", math.nan) >= 0.99}
+    if converged:
+        g["converged_dev_gain_at_least_0.15"] = r["gain"]["dev"] >= 0.15
+    return g
+
+
+def keep_first():
+    """The first weak step fell under the floor and another step is measured: its record and files get another name."""
+    res["weak_first"] = res.pop("weak")
+    for f in ("weak.pt", "weak-adapter.safetensors"):
+        (OUT / f).rename(OUT / f.replace("weak", "weak_first"))
+
+
 weak = next((c["step"] for c in curve if c["dev"] >= bar), None)
-res["weak_dose"] = {"bar": round(bar, 4), "step": weak}
+res["weak_dose"] = {"bar": round(bar, 4), "step": weak, "undecided_below_gain_floor": weak is None}
+res["gate_G1"] = {}
 if weak is not None:
     measure("weak", weak)
-    if res["weak"]["gain"]["held_out"] < 0.10:                      # the plan's floor: advance once, to the second bar
+    if res["weak"]["gain"]["held_out"] < FLOOR:                     # the plan's floor: advance once, to the second bar
         second = next((c["step"] for c in curve if c["dev"] >= bar2), None)
         res["weak_dose"].update(below_floor_at=weak, second_bar=round(bar2, 4), second_step=second)
-        res["weak_first"] = res.pop("weak")
         if second is not None and second != weak:
+            keep_first()
             measure("weak", second)
-        res["weak_dose"]["undecided_below_gain_floor"] = "weak" not in res or res["weak"]["gain"]["held_out"] < 0.10
+            res["weak_dose"]["step"] = second
+        res["weak_dose"]["undecided_below_gain_floor"] = res["weak"]["gain"]["held_out"] < FLOOR
+    res["gate_G1"]["weak"] = gate(res["weak"], False)
 measure("converged", STEPS)
-c = res["converged"]
-res["gate_G1"] = {"equal_outside_the_band": c["weights"]["tensors_differing_outside_the_band"] == 0,
-                  "frozen_heads_by_weight_change_nothing": c["frozen_heads_by_weight_change_predictions"] == 0,
-                  "converged_dev_gain_at_least_0.15": c["gain"]["dev"] >= 0.15,
-                  "cut_error_under_2_percent": c["eap"]["cut_error"] < 0.02,
-                  "bf16_rank_agreement_at_least_0.99": c.get("bf16_against_float32", {}).get("rank_agreement_all_nodes", math.nan) >= 0.99}
+res["gate_G1"]["converged"] = gate(res["converged"], True)
 res["total_seconds"] = round(time.time() - t_start, 1)
 save()
 log(f"gate G1 {res['gate_G1']}; done in {res['total_seconds']} s")
-if not SMOKE and not all(res["gate_G1"].values()):
+if not SMOKE and not all(v for g in res["gate_G1"].values() for v in g.values()):
     sys.exit(5)

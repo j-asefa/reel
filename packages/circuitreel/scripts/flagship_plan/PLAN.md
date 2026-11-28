@@ -558,3 +558,33 @@ rented. Where this section and the text above disagree about Arm 1, this section
 
 **Not checked:** the tokenisation of the answers on Qwen2.5-7B (the script stops if any answer is not one token), the
 memory of two float32 7B models with a backward pass on 80 GB, and every timing. The first run on a GPU shows all three.
+
+### Revision 5, round 1: trillium's review of d5425f7 (2026-11-28), all eight findings applied
+
+Trillium (the plan's author) accepted items 1 to 12 and found eight faults in the code. The owner then asked for the
+review to go to windflower; trillium's findings were sound and are applied, and windflower reviews the result.
+
+1. **Gate G1 is checked on every measured checkpoint**, weak and converged. It now also requires that the donor
+   predict as the trained model with its adapter attached on all 500 tasks (at the weak step too), that the whole
+   band moved by weight give the donor, and that moving frozen heads' weights change no log probability at all
+   (largest change exactly 0.0), not only no prediction.
+2. **G1-faith's second try is in the code**: under 0.70 at 10 steps, edge attribution is run again at 20 before any
+   group is chosen; still under 0.70, the checkpoint is marked `eap_unfaithful` and reported, not stopped.
+3. **A weak dose under the gain floor is left out of the weak A1 and A2** and is "undecided (below gain floor)" in
+   A3. A band's verdict needs all three seeds; with fewer it reads "incomplete (N/3 seeds)". When the weak dose moves
+   to the second bar, the first step's files are renamed `weak_first`.
+4. **Key-value-group transplants are reported apart** (share of the gain, heads, groups) and compared with no 40-head
+   control. Every weight row records how many heads it moved and how many left shared keys and values behind.
+5. **The five weight controls are one draw per model and band** (their own generator). The output and path controls
+   are layer-matched to each checkpoint's own top group, so they are drawn per checkpoint.
+6. **Rank agreement uses mid-ranks for ties.**
+7. **A1's band-L-against-band-C agreement is each method's own**, over all heads (the direct path is measured on every
+   head). The output patch has no all-head profile, so it takes edge attribution's, and says so. All four A2
+   variants use 2,000 draws, and a zero signed total gives no value, not a division.
+8. **Memory and the driver.** No key-value cache is kept in any pass; held-out direct-path groups skip the single
+   heads; passes that keep both models' caches run 32 tasks at a time; the time limit of a run is 1.5 hours; on the
+   0.5B run through, only the size of the gain is forgiven.
+
+Item 2, said more exactly: `output_top` is the output patch of the 40 heads ranked highest by edge attribution's
+outgoing score, and on a model with shared keys and values `weight_top_dw` ranks heads by the squared change of their
+own query rows and output columns.

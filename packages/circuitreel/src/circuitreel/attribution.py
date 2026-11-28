@@ -109,7 +109,7 @@ def _mask(ids: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
 def last_logits(model, ids: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
     """The logits at each row's last token only: the body runs on every position, the unembedding on one a row (a
     7B model's logits at every position of 64 prompts are gigabytes that nothing here reads)."""
-    hidden = model.get_decoder()(input_ids=ids, attention_mask=_mask(ids, last))[0]
+    hidden = model.get_decoder()(input_ids=ids, attention_mask=_mask(ids, last), use_cache=False)[0]
     return model.get_output_embeddings()(_rows(hidden, last))
 
 
@@ -291,7 +291,7 @@ def _frozen_scale(norm, x0: torch.Tensor):
 @torch.no_grad()
 def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None,
                      own_mlp: str = "free", norm: str = "frozen", space: str = "input", caches: Optional[tuple] = None,
-                     sets: Optional[Sequence[Sequence[Head]]] = None) -> dict:
+                     sets: Optional[Sequence[Sequence[Head]]] = None, sets_only: bool = False) -> dict:
     """The change in the host's metric when one part's output is the donor's and every later layer's attention and MLP
     outputs are held at the host's: ``{"head": [batch, layers, heads], "mlp": [batch, layers], "host": [batch]}``.
 
@@ -302,7 +302,8 @@ def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets
 
     ``sets``: also several heads at once, ``"set": [batch, sets]`` and ``"set_top"``, the token then predicted. The
     heads' changes are summed; with ``own_mlp="free"`` each layer's MLP reads the changes of that layer's heads in
-    the set and of no earlier layer (an earlier head's path through a later MLP is not a direct path)."""
+    the set and of no earlier layer (an earlier head's path through a later MLP is not a direct path).
+    ``sets_only``: skip the single heads and the MLPs (``"head"`` and ``"mlp"`` are then absent)."""
     if own_mlp not in ("free", "frozen") or norm not in ("free", "frozen") or space not in ("input", "contribution"):
         raise AttributionError("own_mlp and norm are 'free' or 'frozen'; space is 'input' or 'contribution'")
     P, D = Parts(host), Parts(donor)
@@ -337,7 +338,7 @@ def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets
             delta = torch.einsum("dhk,bhk->bhd", w1, a1) - torch.einsum("dhk,bhk->bhd", w0, a0)
         direct = delta
         blk = P.blocks[l]
-        if own_mlp == "free":
+        if own_mlp == "free" and not sets_only:
             xm = _rows(c0["xm"][l], last)[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
             mo = blk.mlp(blk.post_attention_layernorm(xm))
             delta = delta + mo[:, :-1] - mo[:, -1:]
@@ -349,15 +350,20 @@ def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets
                     mo = blk.mlp(blk.post_attention_layernorm(_rows(c0["xm"][l], last)[:, None, :] + both))
                     own = own + mo[:, 0] - mo[:, 1]
                 total[:, j] += own
+        if sets_only:
+            continue
         eff, base = read(delta)
         heads.append(eff.cpu())
         mlps.append(read((_rows(c1["mo"][l], last) - _rows(c0["mo"][l], last))[:, None, :])[0][:, 0].cpu())
         out["host"] = base.cpu()
-    out["head"], out["mlp"] = torch.stack(heads, 1), torch.stack(mlps, 1)
+    if not sets_only:
+        out["head"], out["mlp"] = torch.stack(heads, 1), torch.stack(mlps, 1)
+    else:
+        del out["head"], out["mlp"]
     if sets:
         tops = []
-        out["set"] = read(total)[0].cpu()
-        out["set_top"] = tops[0]
+        eff, base = read(total)
+        out["set"], out["host"], out["set_top"] = eff.cpu(), base.cpu(), tops[0]
     return out
 
 

@@ -31,6 +31,16 @@ git -C authors checkout -q 6d6c0980bf073d305b915669c33533576a70aa77
 if [ ! -f out/qwen05-L-s0/result.json ]; then
   A1_MAX_HOURS=0.25 venv/bin/python circuitreel/scripts/flagship_plan/a1run.py authors out/qwen05-L-s0 --model qwen05 --band L --seed 0 > out/a1run-qwen05-L-s0.log 2>&1; rc=$?
   echo "$(date -u) the 0.5B run through: exit $rc; $(grep 'gate G1' out/a1run-qwen05-L-s0.log)"
+  # Exit 5 is a failed gate. On the small model only the size of the gain is forgiven: every check on the machinery must hold.
+  if [ "$rc" = 5 ]; then
+    venv/bin/python - <<'PY' || rc=7
+import json, sys
+g = json.load(open("out/qwen05-L-s0/result.json"))["gate_G1"]
+bad = [f"{d}: {k}" for d, checks in g.items() for k, v in checks.items() if not v and k != "converged_dev_gain_at_least_0.15"]
+print("0.5B machinery checks that failed:", bad)
+sys.exit(1 if bad or "converged" not in g else 0)
+PY
+  fi
   if [ "$rc" != 0 ] && [ "$rc" != 5 ]; then echo "the script did not get through on the small model: not starting"; echo 7 > out/DONE; exit 7; fi
 fi
 for run in $A1RUNS; do

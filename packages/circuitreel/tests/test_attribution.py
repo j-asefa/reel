@@ -172,6 +172,8 @@ def test_a_set_of_heads_on_the_direct_path(world):
         assert torch.allclose(lin["set"][:, j], sum(lin["head"][:, l, h] for l, h in st), rtol=1e-8, atol=1e-12)
     free = A.path_patch_logit(host, donor, ids, last, targets, own_mlp="free", norm="free", sets=sets)
     assert torch.allclose(free["set"][:, 0], free["head"][:, 0, 1], rtol=1e-9, atol=1e-12)        # a set of one is the head
+    only = A.path_patch_logit(host, donor, ids, last, targets, own_mlp="free", norm="free", sets=sets, sets_only=True)
+    assert torch.equal(only["set"], free["set"]) and torch.equal(only["set_top"], free["set_top"]) and "head" not in only
     # heads of one layer, own MLP free: a run of the host with the heads pasted and every later part held
     P = A.Parts(host)
     c0, c1 = A.cache(host, ids, last), A.cache(donor, ids, last)
