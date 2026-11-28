@@ -615,3 +615,29 @@ def test_machines_that_started_are_found_when_a_later_one_could_not_be(world, mo
     assert group["not_started"] == ["trio-1of3", "trio-2of3"] and group["all_done"] is False
     assert [x["state"] for x in group["launches"]] == ["done", None, None] and group["comparable"] is True
     assert world["state"]["posts"] == 1 and world["state"]["active"] == {}
+
+
+def test_a_cancel_during_the_last_copy_leaves_the_outcome_the_job_earned(world, monkeypatch):
+    """An agent that sees its files arrive and calls terminate cancels the launch job after the job on the machine has
+    ended. That launch is done, not failed."""
+    import signal
+    from reel import mirror
+    path = plan_for(world, "mkdir -p ~/reel_run && echo ok > ~/reel_run/result.txt")
+    path.write_text(json.dumps(dict(json.loads(path.read_text()), until="exit")))
+    real, sent = mirror.copy, []
+
+    def copy(*a, **k):
+        if k.get("final") and not sent:
+            sent.append(1)
+            os.kill(os.getpid(), signal.SIGTERM)                     # the cancel, while the last copy is being made
+        return real(*a, **k)
+    monkeypatch.setattr(mirror, "copy", copy)
+    old = signal.getsignal(signal.SIGTERM)
+    try:
+        assert hyperjob.main([str(path)]) == 0
+    finally:
+        signal.signal(signal.SIGTERM, old)
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+    record = json.loads((path.parent / "launch.json").read_text())
+    assert sent and record["state"] == "done" and record["ending"] == "the job on the machine ended (exit 0)" and record["teardown"] == "ok"
+    assert (path.parent / "result.txt").read_text() == "ok\n" and world["state"]["terminated"] == ["R1"]

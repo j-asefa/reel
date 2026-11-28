@@ -541,7 +541,11 @@ def main(argv=None) -> int:
                 status["note"] = note
             status["probed"] = (local / "run.json").is_file()
             status["snapshots_here"] = len(list((local / "spool").glob("*.safetensors")))
-        if not str(status.get("ending") or "").startswith("the rental was ended from outside") and not stopping["now"]:
+        # Judged by what was recorded, not by whether a cancel has arrived since: a job that had already ended keeps
+        # the outcome it earned when the cancel comes during the last copy (an agent that sees its files and calls
+        # terminate does exactly that).
+        ending = str(status.get("ending") or "")
+        if ending != "cancelled" and not ending.startswith("the rental was ended from outside"):
             status["state"] = "done" if finished else "stopped"
         code = 0 if finished and status["state"] == "done" else 1
     except (ApiError, subprocess.CalledProcessError, OSError) as e:
