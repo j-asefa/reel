@@ -48,6 +48,11 @@ or layer, with verdicts against a noise floor.
    - A line starting `not checked:` says which rule could not be applied and why.
 
    What each rule means: [reference/checks.md](reference/checks.md).
+
+   If the script already reports to Weights & Biases, MLflow or Trackio, `watch` puts the same findings into
+   that tracker run by itself, with the run's state and the code's commit, and raises an alert per warning
+   where the tracker has alerts. It sends counts and messages, never training text. `trackers="off"` stops it;
+   `circuitreel track runs/NAME --to mlflow` sends a run afterwards.
 4. After training, on the same machine: `circuitreel probe runs/NAME`. It rebuilds the model
    from what `watch` recorded, refuses if the rebuilt model is not the trainer's, probes every
    snapshot and writes `runs/NAME/run.json`, `answers.json` and `dashboard.html`. Read the

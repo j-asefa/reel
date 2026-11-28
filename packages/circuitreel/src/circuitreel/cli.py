@@ -103,6 +103,15 @@ def main(argv=None):
     cp.add_argument("--no-merge", action="store_true", help="keep a PEFT adapter separate from its base")
     cp.add_argument("--device", default=None)
     cp.add_argument("--model", default=None, help="module:function that builds the model, when the run's recipe cannot")
+    t = sub.add_parser("track", help="send a watched run's record (state, code, input checks, first-batch counts) to an experiment tracker")
+    t.add_argument("run_dir")
+    t.add_argument("--to", choices=["mlflow", "wandb", "trackio"],
+                   help="default: the tracker runs the training run was logging to (the spool's trackers.json)")
+    t.add_argument("--run-id", help="an existing tracker run to add the record to (MLflow, W&B); without it a new run is "
+                                    "started and the trainer's logged rows are sent with the record")
+    t.add_argument("--project", help="W&B or Trackio project, or MLflow experiment name")
+    t.add_argument("--tracking-uri", help="MLflow tracking address (default: MLFLOW_TRACKING_URI)")
+    t.add_argument("--name", help="name of the new tracker run (default: the run directory's name)")
     k = sub.add_parser("check", help="input checks on a watch directory's records: no GPU, usable once training has started")
     k.add_argument("run_dir", help="the directory given to circuitreel.watch (or its spool)")
     p = sub.add_parser("probe", help="probe the snapshots written by circuitreel.watch, or a Trainer's saved checkpoints; "
@@ -277,6 +286,36 @@ def main(argv=None):
             print(f"the Trainer ran this model under {info['trainer_mixed_precision']} autocast: the weights are the trainer's, and logits "
                   "match its own only when the model is called under the same torch.autocast")
         return 0
+    if args.cmd == "track":
+        from .integrations import trackers as T
+        from .offline import SetupError
+        try:
+            if args.to is None:
+                if not T.read_references(args.run_dir):
+                    print(f"circuitreel track: {args.run_dir} names no tracker run (no trackers.json: the training process had "
+                          "none open). Name one: --to mlflow|wandb|trackio", file=sys.stderr)
+                    return 2
+                out = T.send_record(args.run_dir)
+            else:
+                sink, created = T.open_sink(args.to, args.run_dir, run_id=args.run_id, project=args.project,
+                                            tracking_uri=args.tracking_uri, name=args.name)
+                rows = T.send_rows(args.run_dir, sink) if created else 0
+                out = T.send_record(args.run_dir, sinks=[sink])
+                T.finish(sink)
+                if created:
+                    print(f"started a new {args.to} run and sent {rows} logged row(s) with the record")
+        except (SetupError, ValueError, RuntimeError) as err:
+            print(f"circuitreel track: {err}", file=sys.stderr)
+            return 2
+        checks = out["record"]["input_checks"]
+        for ref in out["sent"]:
+            where = ref.get("url") or ref.get("tracking_uri") or ref.get("project") or ""
+            print(f"sent to {ref.get('tracker')} run {ref.get('run_id') or ref.get('run')} {where}".rstrip())
+        for f in out["failed"]:
+            print(f"not sent to {f['tracker']}: {f['error']}", file=sys.stderr)
+        print(f"record: state {out['record']['state']}, {len(checks['warnings'])} input-check warning(s), "
+              f"{len(checks['notes'])} note(s), {len(checks['not_checked'])} rule(s) not checked")
+        return 1 if out["failed"] or not out["sent"] else 0
     if args.cmd == "check":
         from .checks import RULES, input_checks, not_checked
         from .offline import SetupError, read_training_records, spool_dir

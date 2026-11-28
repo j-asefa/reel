@@ -11,16 +11,17 @@ requires-python = ">=3.9"
 dependencies = ["torch>=2.0"]
 
 [project.optional-dependencies]
-test = ["pytest", "playwright", "safetensors"]
+test = ["pytest", "playwright", "safetensors", "sqlalchemy", "alembic"]
 snapshots = ["safetensors"]
 wandb = ["wandb"]
 trackio = ["trackio"]
+mlflow = ["mlflow-skinny"]
 tensorboard = ["tensorboard"]
 hf = ["transformers", "accelerate"]
 peft = ["transformers", "accelerate", "peft", "safetensors"]
 lightning = ["lightning"]
 transformer-lens = ["transformer_lens"]
-integrations = ["wandb", "trackio", "tensorboard", "transformers", "accelerate", "peft", "safetensors", "lightning", "transformer_lens"]
+integrations = ["wandb", "trackio", "mlflow-skinny", "tensorboard", "transformers", "accelerate", "peft", "safetensors", "lightning", "transformer_lens"]
 
 [project.scripts]
 circuitreel = "circuitreel.cli:main"

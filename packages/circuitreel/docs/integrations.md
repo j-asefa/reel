@@ -5,16 +5,16 @@
 These are optional extras. The core package stays torch-only, and each library is imported only when you use it.
 
 ```bash
-pip install -e '.[integrations]'      # or one of: [wandb] [trackio] [tensorboard] [hf] [lightning] [transformer-lens]
+pip install -e '.[integrations]'      # or one of: [wandb] [trackio] [mlflow] [tensorboard] [hf] [lightning] [transformer-lens]
 ```
 
 ### Experiment trackers: send the causal panel to the tracker you already use
 
 ```python
-from circuitreel.integrations import WandbSink, TrackioSink, TensorBoardSink
+from circuitreel.integrations import WandbSink, TrackioSink, MlflowSink, TensorBoardSink
 
-wandb.init(project="my-project")                       # or trackio.init(...), or a SummaryWriter
-rec = Recorder(model, prompts, targets, every=10, sinks=[WandbSink()])   # TrackioSink(), TensorBoardSink("runs/tb")
+wandb.init(project="my-project")                       # or trackio.init(...), mlflow.start_run(), or a SummaryWriter
+rec = Recorder(model, prompts, targets, every=10, sinks=[WandbSink()])   # TrackioSink(), MlflowSink(), TensorBoardSink("runs/tb")
 ```
 
 At every sampled step a sink receives the same quantities the dashboard plots, under the `circuitreel/` prefix:
@@ -36,7 +36,12 @@ What each sink does at export:
 |---|---|---|
 | `WandbSink` | own x-axis `circuitreel/step`, so it never clashes with your `wandb.log` step | dashboard logged as `wandb.Html`; `run.json` and the HTML files saved as one `circuitreel-run` artifact |
 | `TrackioSink` | `trackio.log(..., step=step)` | dashboard as `trackio.Html`; files as an artifact |
+| `MlflowSink` | `log_batch` on the run's id, so it still writes after the run was ended | `run.json` and the HTML files as artifacts under `circuitreel/` |
 | `TensorBoardSink` | `add_scalar` per metric | file paths as a text summary (TensorBoard cannot embed HTML) |
+
+`MlflowSink` needs a database-backed store or a tracking server, which is what MLflow 3 asks for by default. Its
+older folder-of-files store cannot hold both `circuitreel/max_attention_logit` and
+`circuitreel/max_attention_logit/L1H3`, and fails on the second.
 
 Trackers only store and plot these numbers. The measurement, with its isolation guarantee, stays in the recorder. The demo can send to any of them:
 
@@ -44,6 +49,60 @@ Trackers only store and plot these numbers. The measurement, with its isolation 
 python examples/assoc_recall/train.py --config demo --tracker tensorboard --tracker trackio   # or --tracker wandb
 trackio show --project circuitreel
 ```
+
+### The record of a fine-tune, in the tracker the run already logs to
+
+`circuitreel.watch` keeps a record of a fine-tune on disk. With its default `trackers="auto"` it also sends the
+parts a tracker can hold to every tracker the training process already has a run open in: Weights & Biases,
+MLflow or Trackio, usually opened by the Trainer's own `report_to`. Nothing names a sink:
+
+```python
+args = TrainingArguments(..., report_to=["mlflow"])     # or "wandb", "trackio": whatever you use already
+trainer = Trainer(model=model, args=args, train_dataset=data)
+circuitreel.watch(trainer, "runs/x")                    # the record goes into the same tracker run as the loss
+trainer.train()
+```
+
+It is sent once the first training batch has been seen, so a fault in the inputs shows in the tracker in the
+first seconds of the run, and again when the run ends.
+
+| What | W&B | MLflow | Trackio |
+|---|---|---|---|
+| State (`running`, `finished`, `aborted`), run id, code commit and modified files, frozen-weights fingerprint, host, rental | summary values and a `circuitreel` config section | tags `circuitreel.state`, `circuitreel.git_commit`, ... | in the Markdown report |
+| Input checks: each warning and note, and each rule that could not be applied | a table, `circuitreel/input_check_warnings` in the summary, and **one alert per warning** | tag `circuitreel.input_check_warnings` (the ids, or `none`), `circuitreel/record.md` | **one alert per warning**, which is what an agent polling Trackio reads |
+| A run that ended without finishing | summary state `aborted` | tag `circuitreel.state=aborted` | **an `error` alert**: Trackio raises none of its own when a process dies |
+| Counts: warnings, notes, rules not checked, share of the first batch the loss scores, examples with no target, last step | summary | metrics | metrics |
+| The whole record as JSON | | `circuitreel/record.json` | |
+
+**No training data is sent.** The record holds counts and messages. The token ids and text that
+`watch(batch="full")` keeps stay in `first_batch.json` and `dataset_scan.json` on disk.
+
+Sending happens inside the training process, at the first step and at the end, and waits for the tracker as the
+Trainer's own reporting does. It reads the record from disk and puts Python's, NumPy's and torch's random state
+back afterwards. A run reporting to MLflow ended with bit-identical weights with the record sent and with
+`trackers="off"`; that comparison was not made for W&B or Trackio.
+
+`trackers="off"` sends nothing. `trackers=[MlflowSink(run_id=...)]` names the trackers yourself. A tracker that
+fails is a warning and never stops training. Which tracker runs they were is kept in the spool's `trackers.json`.
+
+To send a run afterwards, from any machine that has the run directory and the tracker's credentials:
+
+```bash
+circuitreel track runs/x                                        # again, to the tracker runs it was logging to
+circuitreel track runs/x --to mlflow --tracking-uri http://mlflow.lab:5000 --project fine-tunes
+circuitreel track runs/x --to wandb --project fine-tunes        # or --to trackio --project fine-tunes
+```
+
+With `--to` and no `--run-id` a new tracker run is started and the rows the trainer logged (loss, learning rate,
+your own `log_metrics`) are sent with the record, for a run that trained where the tracker could not be reached.
+With `--run-id` the record is added to that tracker run. Whoever launched the run can add a section of their
+own: `send_record(run_dir, extra={"reel": {"scalars": {"cost_usd": 0.32}, "tags": {"provider": "lambda"}}})` logs
+`reel/cost_usd` and `reel.provider` beside the rest.
+
+Tested against the real libraries (`tests/test_tracker_record.py`): a LoRA fine-tune with a planted fault, trained
+by the Hugging Face Trainer reporting to MLflow (a SQLite store), W&B (offline) and Trackio (local), with `watch`
+at its defaults. Not tested: a W&B server or a hosted Trackio Space, since the tests have no account, and whether
+a W&B alert sent from an offline run is delivered when the run is synced.
 
 ### Stock Hugging Face models: no model edits
 

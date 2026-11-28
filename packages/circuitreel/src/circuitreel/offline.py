@@ -93,7 +93,8 @@ class SetupError(RuntimeError):
 # ---------------------------------------------------------------------- trainer side
 def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every: Optional[int] = None,
           batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto",
-          adaptive: Optional[float] = None, adaptive_window: int = 10, adaptive_max: int = 100, grads: str = "layers"):
+          adaptive: Optional[float] = None, adaptive_window: int = 10, adaptive_max: int = 100, grads: str = "layers",
+          trackers="auto"):
     """Add snapshot writing to a Hugging Face ``Trainer`` (also TRL's ``SFTTrainer`` and
     Unsloth, which train through it). Call before ``trainer.train()``.
 
@@ -126,6 +127,13 @@ def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every:
     grads : ``"layers"`` (default) keeps the gradient norm of the trainable weights per layer at every step the
         trainer logs, in ``grad_log.jsonl``: read just before the optimiser uses them, so after any clipping.
         Reading a gradient does not change it. ``"off"`` keeps none.
+    trackers : ``"auto"`` (default) sends the run's record to every experiment tracker the training process
+        already has a run open in (Weights & Biases, MLflow, Trackio; the Trainer's ``report_to`` opens them):
+        how the run ended, the code's commit, the input checks as tags, a table and an alert per warning, and the
+        counts of the first batch. Counts and messages only, never token ids or training text, whatever ``batch``
+        keeps on disk. Sent once the first batch has been seen and again when the run ends. ``"off"`` sends
+        nothing; a list of sinks (``circuitreel.integrations.MlflowSink(...)``) names the trackers yourself.
+        Which tracker runs they were is kept in ``trackers.json``. See docs/integrations.md.
     answer_marker : the text after which each example's answer starts, for a plain format (for example
         ``"JSON:"`` or ``"### Response:"``). A chat format needs none: the tokenizer's chat template says where
         the reply starts. With it the batch record counts how much of the prompt the loss scores, which the
@@ -139,7 +147,7 @@ def watch(trainer, out_dir, probes=None, snapshots: Optional[int] = None, every:
     from .integrations.hf import HFSnapshotCallback
     cb = HFSnapshotCallback(out_dir, probes=probes, snapshots=snapshots, every=every, batch=batch,
                             answer_marker=answer_marker, weights=weights, adaptive=adaptive,
-                            adaptive_window=adaptive_window, adaptive_max=adaptive_max, grads=grads)
+                            adaptive_window=adaptive_window, adaptive_max=adaptive_max, grads=grads, trackers=trackers)
     cb.trainer = trainer                                  # for the collator's name, read when training starts
     trainer.add_callback(cb)
     return cb

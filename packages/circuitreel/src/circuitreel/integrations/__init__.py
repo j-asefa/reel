@@ -6,6 +6,6 @@ Trainers:
     from circuitreel.integrations.hf import HFCircuitreelCallback
     from circuitreel.integrations.lightning import LightningCircuitreelCallback
 """
-from .trackers import PREFIX, Sink, TensorBoardSink, TrackioSink, WandbSink
+from .trackers import PREFIX, MlflowSink, Sink, TensorBoardSink, TrackioSink, WandbSink, run_record, send_record
 
-__all__ = ["PREFIX", "Sink", "WandbSink", "TrackioSink", "TensorBoardSink"]
+__all__ = ["PREFIX", "Sink", "WandbSink", "TrackioSink", "TensorBoardSink", "MlflowSink", "run_record", "send_record"]

@@ -155,6 +155,28 @@ def test_trackio_sink_local(tmp_path):
         assert v == pytest.approx(out["exp"][str(s)], abs=1e-5)
 
 
+def test_mlflow_sink(tmp_path):
+    """MLflow holds, step by step, the numbers the record says, under the same names as the other trackers."""
+    mlflow = pytest.importorskip("mlflow")
+    pytest.importorskip("sqlalchemy")                         # a database store, as MLflow 3 asks for
+    from circuitreel.integrations import MlflowSink
+    uri = f"sqlite:///{tmp_path / 'mlflow.db'}"
+    client = mlflow.MlflowClient(tracking_uri=uri)
+    exp = client.create_experiment("recorder", artifact_location=str(tmp_path / "artifacts"))
+    run_id = client.create_run(exp).info.run_id
+    sink = MlflowSink(run_id=run_id, tracking_uri=uri)
+    run = tiny_training([sink], tmp_path)
+    hist = client.get_metric_history(run_id, "circuitreel/delta_logprob/mean/L1H0")
+    assert [m.step for m in hist] == run["steps"]
+    for m in hist:
+        assert m.value == pytest.approx(expected_from_record(run, m.step)["delta_logprob/mean/L1H0"], abs=1e-5)
+    assert {a.path for a in client.list_artifacts(run_id, "circuitreel")} == {"circuitreel/run.json", "circuitreel/dashboard.html"}
+    assert sink.reference() == {"tracker": "mlflow", "run_id": run_id, "tracking_uri": uri, "experiment_id": exp}
+    with pytest.raises(RuntimeError, match="needs a run"):
+        mlflow.set_tracking_uri(uri)
+        MlflowSink()
+
+
 # ------------------------------------------------------------------ trainers
 class HFWrap(nn.Module):
     """Minimal HF-Trainer-compatible model around the test model."""

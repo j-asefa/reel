@@ -90,11 +90,14 @@ class HFSnapshotCallback(_HFBase):
     def __init__(self, out_dir, probes=None, snapshots: Optional[int] = None, every: Optional[int] = None,
                  batch: str = "full", answer_marker: Optional[str] = None, weights: str = "auto",
                  adaptive: Optional[float] = None, adaptive_window: int = 10, adaptive_max: int = 100,
-                 grads: str = "layers"):
+                 grads: str = "layers", trackers="auto"):
         from ..offline import BATCH_MODES, WEIGHT_MODES
         if grads not in ("layers", "off"):
             raise ValueError(f'grads must be "layers" or "off", got {grads!r}')
         self.grads = grads
+        if isinstance(trackers, str) and trackers not in ("auto", "off"):
+            raise ValueError(f'trackers must be "auto", "off" or a list of sinks, got {trackers!r}')
+        self.trackers, self._sinks = trackers, None
         if batch not in BATCH_MODES:
             raise ValueError(f"batch must be one of {BATCH_MODES}, got {batch!r}")
         if weights not in WEIGHT_MODES:
@@ -160,8 +163,32 @@ class HFSnapshotCallback(_HFBase):
         if self.batch != "off":
             self._keep("the first batch", self._arm_batch_hook, model, tok, args)
             self._keep("the dataset scan", self._write_scan, kwargs.get("train_dataloader"), tok, args)
+        if self.batch == "off":                            # no first batch to wait for: the record is as full as it gets
+            self._track()
         import atexit
         atexit.register(self._aborted)                    # undone in on_train_end: see _aborted
+
+    def _track(self) -> None:
+        """Send the run's record to the trackers this run logs to (see ``integrations.trackers``): once the
+        first batch has been seen, so the input checks have something to read, and again when the run ends.
+        A tracker that fails is a warning, like every other record."""
+        if self.trackers == "off" or self.weights_used is None:
+            return
+        self._keep("the record for the trackers", self._send_record)
+
+    def _send_record(self) -> None:
+        from . import trackers as T
+        if self._sinks is None:
+            with T.random_state_kept():
+                self._sinks = T.active_sinks() if self.trackers == "auto" else list(self.trackers)
+                if self._sinks:
+                    T.write_references(self.spool, self._sinks)
+        if not self._sinks:
+            return
+        record = T.run_record(self.out_dir)
+        with T.random_state_kept():                       # a tracker library drawing a random id must not move training
+            for sink in self._sinks:
+                self._keep(f"the record for {type(sink).__name__}", sink.on_record, record)
 
     def _aborted(self) -> None:
         """The process is exiting and training never reached its end (an exception, an out-of-memory error, Ctrl-C):
@@ -174,6 +201,10 @@ class HFSnapshotCallback(_HFBase):
             elif self.weights_used == "checkpoints":
                 from ..offline import close_weights_record
                 close_weights_record(self.spool, None, "aborted")
+            import warnings
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")           # a tracker already shut down is nothing to report now
+                self._track()
         except Exception:                                 # noqa: BLE001  the interpreter is going down; nothing to tell
             pass
 
@@ -227,6 +258,7 @@ class HFSnapshotCallback(_HFBase):
                 return None
             self._drop_batch_hook()
             self._keep("the first batch", write, args, kwargs)
+            self._track()
             return None
 
         self._batch_hook = model.register_forward_pre_hook(hook, with_kwargs=True)
@@ -320,3 +352,4 @@ class HFSnapshotCallback(_HFBase):
         if self.weights_used == "checkpoints":
             from ..offline import close_weights_record
             self._keep("the end of the run", close_weights_record, self.spool, state)
+        self._track()
