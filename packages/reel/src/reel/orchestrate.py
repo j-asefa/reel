@@ -23,7 +23,7 @@ import uuid
 from pathlib import Path
 from typing import Optional
 
-from . import environment, jobs, runs, shapes as S, train
+from . import environment, jobs, mirror, runs, shapes as S, train
 from .index import Index, state_dir
 from .runs import ReelError
 
@@ -101,6 +101,9 @@ def _task_yaml(plan: dict) -> str:
 
 
 PROBE_OUTPUTS = ("run.json", "answers.json", "dashboard.html")
+PROBE_AFTER = 'python -m circuitreel probe "$REEL_RUN_DIR" --device cuda'
+PROBES = ("after", "none")
+FOLLOW = 'python -m circuitreel probe "$REEL_RUN_DIR" --follow --device cuda'
 
 
 class _Work:
@@ -117,6 +120,17 @@ class _Work:
             return "bash -c " + shlex.quote(self.probe["shell"])
         quoted = " ".join("'" + x.replace("'", "'\\''") + "'" for x in self.args)
         return f"python {self.name} {quoted}".rstrip()
+
+    def remote(self, max_hours: float, probe: str) -> str:
+        """The last lines of the job on a rented machine: the work under a time limit and, for a training run that
+        asked for it, circuitreel's probe on the same GPU once training has ended. The snapshots are on that
+        machine and the GPU is free then, so nothing has to be moved. The job's exit code is the training's."""
+        work = f"timeout {int(max_hours * 3600)} {self.shell()}"
+        if self.probe or probe != "after":
+            return work
+        return ("rc=0\n" + work + " || rc=$?\n"
+                f'if [ $rc -eq 0 ]; then {PROBE_AFTER} || echo "reel: the probe after training failed (exit $?); '
+                'the training itself finished"; fi\nexit $rc')
 
     def cluster(self, request_id: str) -> str:
         """A probe's name comes from its request, so a repeated call finds the first launch's plan."""
@@ -167,10 +181,17 @@ def launch_probe(index: Index, request_id: str, run_id: str, gpu: str, max_hours
 
 def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd: float, script: Optional[str] = None,
            template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
-           setup: Optional[str] = None, weights: bool = False, confirm_spend: bool = False,
-           usd_per_hour: Optional[float] = None, work: Optional[_Work] = None) -> S.Launch:
+           setup: Optional[str] = None, weights="auto", confirm_spend: bool = False,
+           usd_per_hour: Optional[float] = None, work: Optional[_Work] = None, probe: str = "after",
+           follow_gpu: Optional[str] = None, follow_usd_per_hour: Optional[float] = None) -> S.Launch:
     """Plan, and if allowed start, a training run on a rented GPU. ``cloud="modal"`` goes to Modal, which SkyPilot
-    does not cover; every other cloud goes through SkyPilot. ``work`` is given by ``launch_probe``."""
+    does not cover; every other cloud goes through SkyPilot. ``work`` is given by ``launch_probe``.
+
+    ``probe="after"`` (the default) runs circuitreel's probe on the training machine when training ends, before
+    teardown; ``"none"`` does not. ``follow_gpu`` rents a second GPU that follows the run while it trains: it
+    pulls each snapshot from the trainer as it is written and probes it, so a long run can be watched and checked
+    as it goes. ``weights`` is which snapshots come back here: ``"auto"`` (all of them while the run's stay under
+    2 GB, else the first and the last), ``"all"``, ``"ends"`` or ``"none"``."""
     earlier = index.job(request_id=request_id) if request_id else None
     if earlier is not None:
         where = Path(earlier["run_dir"]) / "launch-plan.json"
@@ -182,11 +203,27 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         raise ReelError("max_hours must be more than 0 and at most 72")
     if budget_usd <= 0:
         raise ReelError("budget_usd must be positive")
+    weights = mirror.policy(weights)
+    if weights not in mirror.POLICIES:
+        raise ReelError(f"weights is one of {', '.join(mirror.POLICIES)}")
+    if probe not in PROBES:
+        raise ReelError(f"probe is one of {', '.join(PROBES)}; to probe while it trains, give follow_gpu")
     work = work or _Work(train.resolve_script(script, template), args)
+    if follow_gpu:
+        if work.probe:
+            raise ReelError("follow_gpu is for a training launch")
+        if (cloud or "").lower() not in ("modal", "hyperbolic"):
+            raise ReelError('following on a second rented GPU is built for cloud "modal" and "hyperbolic" only; on a '
+                            "SkyPilot cloud the run is probed on its own machine when training ends")
+        probe = "live"                                           # the follower's record is the probe; none is run after
+    if follow_usd_per_hour is not None and not (follow_gpu and (cloud or "").lower() == "modal"):
+        raise ReelError("follow_usd_per_hour is the price of follow_gpu on Modal")
     if (cloud or "").lower() == "modal":
-        return _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour)
+        return _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour,
+                             weights, probe, follow_gpu, follow_usd_per_hour)
     if (cloud or "").lower() == "hyperbolic":
-        return _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend)
+        return _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend,
+                                  probe, follow_gpu)
     offer = list_offers(gpu, cloud, limit=1).offers[0]
     if usd_per_hour is not None:
         raise ReelError("usd_per_hour is only for Modal, whose prices SkyPilot's catalogue does not have")
@@ -213,7 +250,8 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
                 "python -c 'import torch, sys; ok = torch.cuda.is_available(); "
                 "print(\"torch\", torch.__version__, \"sees a GPU:\", ok); sys.exit(0 if ok else 3)' || "
                 "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }\n"
-                f"timeout {int(max_hours * 3600)} {work.shell()}"),
+                + work.remote(max_hours, probe)),
+        "probe": probe, "until": "exit",                         # the job is over when its command exits
         "idle_minutes_to_autodown": 10,
         # SkyPilot refuses autodown on some clouds. There the machine does not shut itself down when idle, so if the
         # launch job is killed it keeps running, and billing, until `terminate` or the provider's console stops it.
@@ -243,23 +281,36 @@ GPU_CHECK = ("python -c 'import torch, sys; ok = torch.cuda.is_available(); "
              "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }")
 
 
-def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend) -> S.Launch:
+def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend,
+                       probe="after", follow_gpu=None) -> S.Launch:
     """Hyperbolic through its own API (``reel.hyperjob``): SkyPilot lists it but cannot launch on it."""
     from . import hyperjob
     name, _, count = gpu.partition(":")
     count = int(count or 1)
     try:
-        offers = [o for o in hyperjob.options() if o["gpu"].lower() == name.lower().replace("_", "-") and o["count"] == count]
+        all_offers = hyperjob.options()
+        offers = [o for o in all_offers if o["gpu"].lower() == name.lower().replace("_", "-") and o["count"] == count]
     except hyperjob.ApiError as e:
         raise ReelError(f"could not read Hyperbolic's rental options: {e}") from e
     if not offers:
         raise ReelError(f"Hyperbolic offers no {count}x {name} virtual machine right now; its gpu types are h100, h200, b200, "
                         "b300 and rtx-6000-pro")
     offer = min(offers, key=lambda o: o["usd_per_hour"])
-    worst = round(offer["usd_per_hour"] * max_hours, 2)
+    follow = None
+    if follow_gpu:                                               # a second machine, with its own GPU, to follow the run
+        fname, _, fcount = follow_gpu.partition(":")
+        wanted = [o for o in all_offers if o["gpu"].lower() == fname.lower().replace("_", "-") and o["count"] == int(fcount or 1)]
+        if not wanted:
+            raise ReelError(f"Hyperbolic offers no {follow_gpu} virtual machine right now to follow on")
+        f = min(wanted, key=lambda o: o["usd_per_hour"])
+        follow = {"gpu": follow_gpu, "gpu_type": f["gpu"], "gpu_count": f["count"], "region": f["region"],
+                  "usd_per_hour": f["usd_per_hour"]}
+    rate = round(offer["usd_per_hour"] + (follow["usd_per_hour"] if follow else 0), 4)
+    worst = round(rate * max_hours, 2)
     if worst > budget_usd:
-        raise ReelError(f"{gpu} on Hyperbolic is ${offer['usd_per_hour']}/h; {max_hours} h could cost ${worst}, over the budget "
-                        f"of ${budget_usd}. Lower max_hours or raise the budget.")
+        raise ReelError(f"{gpu} on Hyperbolic is ${offer['usd_per_hour']}/h" + (f", and {follow_gpu} to follow on is "
+                        f"${follow['usd_per_hour']}/h" if follow else "") + f"; {max_hours} h could cost ${worst}, over the "
+                        f"budget of ${budget_usd}. Lower max_hours or raise the budget.")
     key = Path(os.environ.get("REEL_HYPERBOLIC_KEY") or "~/.ssh/hyperbolic_ed25519").expanduser()
     if not key.is_file() or not Path(str(key) + ".pub").is_file():
         raise ReelError(f"no SSH key at {key} (with its .pub): set REEL_HYPERBOLIC_KEY to a key saved on the Hyperbolic account")
@@ -271,16 +322,22 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
     cluster = work.cluster(request_id)
     run_dir = state_dir() / "rented" / cluster
     plan = {"backend": "hyperbolic", "cluster": cluster, "gpu": gpu if ":" in gpu else gpu + ":1", "gpu_type": offer["gpu"],
-            "gpu_count": count, "region": offer["region"], "cloud": "hyperbolic", "usd_per_hour": offer["usd_per_hour"],
+            "gpu_count": count, "region": offer["region"], "cloud": "hyperbolic", "usd_per_hour": rate,
+            "trainer_usd_per_hour": offer["usd_per_hour"], "probe": probe, "until": "exit",
             "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.folder,
             "script": work.name, "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
             "weights": weights, "ssh_key": str(key), "ssh_public_key_id": key_id, "autodown": False,
             "setup": setup or environment.setup_script(), "environment": None if setup else environment.summary(),
             "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
                     "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
-                    + GPU_CHECK + f"\ntimeout {int(max_hours * 3600)} {work.shell()}"),
+                    + GPU_CHECK + "\n" + work.remote(max_hours, probe)),
             "warning": "a Hyperbolic machine never shuts itself down: this launch job, rentguard (when installed) and "
                        "terminate are what end the rental"}
+    if follow:
+        follow.update(setup=environment.setup_script(),
+                      run=("export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run TOKENIZERS_PARALLELISM=false\n"
+                           "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n" + GPU_CHECK + "\n" + FOLLOW))
+        plan["follow"] = follow
     plan.update(work.plan())
     if not (confirm_spend and spend_allowed()):
         why = ("pass confirm_spend=true to rent this" if spend_allowed() else
@@ -303,23 +360,30 @@ def modal_bin() -> str:
     return found
 
 
-def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour) -> S.Launch:
+def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour,
+                  weights="auto", probe="after", follow_gpu=None, follow_usd_per_hour=None) -> S.Launch:
     if usd_per_hour is None or usd_per_hour <= 0:
         raise ReelError("for Modal pass usd_per_hour, the GPU's hourly price from modal.com/pricing: SkyPilot's "
                         "catalogue has no Modal prices, and the budget cannot be enforced without one")
     if setup:
         raise ReelError("setup is a shell script for a rented machine; on Modal the container image is built from reel's "
                         "pinned environment (reel/environment.lock), and a script that needs more is not supported yet")
-    worst = round(usd_per_hour * max_hours, 2)
+    if follow_gpu and (follow_usd_per_hour is None or follow_usd_per_hour <= 0):
+        raise ReelError("for a second GPU on Modal pass follow_usd_per_hour, its hourly price from modal.com/pricing")
+    rate = round(usd_per_hour + (follow_usd_per_hour or 0 if follow_gpu else 0), 4)
+    worst = round(rate * max_hours, 2)
     if worst > budget_usd:
-        raise ReelError(f"{gpu} on Modal at ${usd_per_hour}/h for {max_hours} h could cost ${worst}, over the budget of "
+        raise ReelError(f"{gpu} on Modal at ${usd_per_hour}/h" + (f", with {follow_gpu} to follow on at ${follow_usd_per_hour}/h,"
+                        if follow_gpu else "") + f" for {max_hours} h could cost ${worst}, over the budget of "
                         f"${budget_usd}. Lower max_hours or raise the budget.")
     import circuitreel
     from . import modaljob
     from .launchjob import rentguard_bin
     name = work.cluster(request_id)
     run_dir = state_dir() / "rented" / name
-    plan = {"backend": "modal", "cluster": name, "gpu": gpu, "cloud": "modal", "usd_per_hour": usd_per_hour,
+    plan = {"backend": "modal", "cluster": name, "gpu": gpu, "cloud": "modal", "usd_per_hour": rate,
+            "trainer_usd_per_hour": usd_per_hour, "weights": weights, "probe": probe, "until": "exit",
+            "follow": {"gpu": follow_gpu, "usd_per_hour": follow_usd_per_hour} if follow_gpu else None,
             "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.folder,
             "script": work.name, "args": work.args,
             "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),

@@ -68,10 +68,11 @@ Two things follow from this split, and both are built:
    `modal run` can be stopped only by its id; finding it is rentguard's, and reel's launch job uses the same
    provider for its own teardown. Three things end a Modal run, in order: the launch job at `max_hours`, rentguard
    five minutes later, and Modal's own function timeout ten minutes later.
-2. **Probing on a rented GPU.** A 7B model cannot be probed on the launching machine's CPU. `launch_probe` rents
-   the machine through the same orchestration as a training launch, puts the run's snapshots on it, runs
-   `circuitreel probe` there and brings the record back beside the run. The probing is circuitreel's command,
-   unchanged.
+2. **Probing happens where the snapshots are.** A 7B model cannot be probed on the launching machine's CPU, and
+   moving snapshots is the expensive part. So a rented run is probed on its own machine when training ends, by
+   default; a second rented GPU can follow it live instead, pulling snapshots straight from the trainer; and
+   `launch_probe` asks a later question of a run whose snapshots are here. In all three the probing is
+   `circuitreel probe`, unchanged, and reel only arranges the machine and the copying.
 
 Nothing in reel does another package's work today. `tests/test_boundaries.py` keeps it so: it fails if reel gains
 a module nobody has placed, a training script, or an import of a model library.

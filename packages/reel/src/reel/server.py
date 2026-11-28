@@ -173,17 +173,26 @@ def build(index: Optional[Index] = None) -> MCPServer:
     @_told
     def launch(request_id: str, gpu: str, max_hours: float, budget_usd: float, script: Optional[str] = None,
                template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
-               setup: Optional[str] = None, weights: bool = False, confirm_spend: bool = False,
-               usd_per_hour: Optional[float] = None) -> S.Launch:
+               setup: Optional[str] = None, weights: str = "auto", confirm_spend: bool = False,
+               usd_per_hour: Optional[float] = None, probe: str = "after", follow_gpu: Optional[str] = None,
+               follow_usd_per_hour: Optional[float] = None) -> S.Launch:
         """Train on a rented GPU. Without confirm_spend this only returns the plan: the price, the most it could cost
         (price x max_hours, refused if over budget_usd) and the SkyPilot task. With confirm_spend, and only if this
         server's owner has allowed spending, it rents the machine as a job that copies the run's records back here
-        while it trains and tears the machine down when the run ends, at max_hours, or when the estimated spend
-        reaches budget_usd. script's folder is uploaded as the working directory; setup is the shell that installs
-        what it needs. weights also copies the snapshots back, which following or probing here needs. cloud "modal"
-        runs on Modal (not through SkyPilot) and needs usd_per_hour, the GPU's price."""
+        while it trains and tears the machine down when the run ends or at max_hours. script's folder is uploaded
+        as the working directory; setup is the shell that installs what it needs.
+
+        probe "after" (the default) runs circuitreel's probe on the training machine when training ends, before
+        it is given back, so the record needs no second machine and no snapshots moved; "none" skips it.
+        follow_gpu (for example "A10" or "H100") instead rents a second GPU that follows the run while it trains,
+        probing each snapshot as it is written: for a long run you want to watch and check as it goes. It is built
+        for cloud "modal" and "hyperbolic"; on Modal give follow_usd_per_hour. Its price is added to the plan's.
+        weights is which snapshots come back here, for probing or export later: "auto" (all while the run's stay
+        under 2 GB, else the first and last), "all", "ends" or "none". cloud "modal" runs on Modal (not through
+        SkyPilot) and needs usd_per_hour, the GPU's price."""
         return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
-                                  weights, confirm_spend, usd_per_hour)
+                                  weights, confirm_spend, usd_per_hour, probe=probe, follow_gpu=follow_gpu,
+                                  follow_usd_per_hour=follow_usd_per_hour)
 
     @mcp.tool()
     @_told

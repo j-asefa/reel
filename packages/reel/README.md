@@ -19,7 +19,7 @@ This is a first working version of all four parts. What has and has not been run
 | **Train** | `start_training` (your script, or circuitreel's `lora` template) | A real LoRA fine-tune of SmolLM2-135M and of a tiny GPT-2 on a CPU, started through the MCP server |
 | **Observe** | `register_run`, `list_runs`, `run_status`, `findings`, `series`, `wait_for_event`, `start_following` | The same runs: events arrived while training ran, and a follow job on the same machine produced probe results at each snapshot |
 | **Analyse** | `start_probe`, `launch_probe`, `verdicts`, `start_export`, `job_status`, `cancel_job` | Answers probe and export on SmolLM2-135M; a full probe and verdicts on the tiny GPT-2; an answers probe of a 7B model on a rented GPU on Modal, Hyperbolic and Lambda |
-| **Orchestrate** | `list_offers`, `launch`, `terminate` | Real launches on Lambda, Hyperbolic and Modal, and every limit seen to end a real run on Modal and Hyperbolic (below) |
+| **Orchestrate** | `list_offers`, `launch` (with a probe on the training machine when training ends, or a second GPU that follows the run live), `terminate` | Real launches on Lambda, Hyperbolic and Modal, and every limit seen to end a real run on Modal and Hyperbolic (below) |
 
 The same functions are behind the page (`reel serve`), which shows the runs, loss, what the run learned and
 kept, the input checks, the probe, the machine and the event feed, and can start a probe or a follow.
@@ -36,10 +36,16 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   `packages/reel/src/reel/environment.lock`: 61 packages at exact versions, torch 2.14.1 built for CUDA 12.6. It
   has run on Modal (A10, L40S, H100), a Hyperbolic H100 (driver 580) and a Lambda A10 (driver 570). It needs a
   driver of the 525 series or later, and nothing older than 570 has been tried. The lock has no hashes.
-- **Probing on a rented GPU copies the whole run up, and shows nothing until it ends.** `launch_probe` uploads the
-  run's folder with every snapshot, which is small for a LoRA adapter and would not be for a full fine-tune. The
-  record arrives when the probe has finished; `run_status` shows no progress before that. `start_following` on
-  a rented GPU is still not built, so a large model cannot be followed while it trains.
+- **Following on a second GPU is built for Modal and Hyperbolic, not for SkyPilot clouds.** `launch` with
+  `follow_gpu` is refused on Lambda and the rest; there the run is probed on its own machine when training ends.
+  A follower cannot be added to a run that is already training.
+- **The follower has only been run beside one training GPU and LoRA adapters.** Its snapshots were 2 to 10 MB. A
+  full fine-tune's are the size of the model and cross between two machines each time; that transfer has not been
+  measured, and neither has a run on several GPUs.
+- **How far behind the follower is has only been seen from here.** This machine copies records every 20 seconds, so
+  the lags below are upper bounds with that grain, not the follower's own.
+- **`launch_probe` sends every snapshot that is here.** With the size rule that is all of them for an adapter and
+  the first and last for a run over 2 GB.
 - **A probe's answers depend a little on the GPU.** The same 7B run scored 0.967 on its held-out reviews on an A10
   and 0.958 on an H100 (116 and 115 of 120). circuitreel's own study found the same: the GPU model changes some
   verdicts.
@@ -54,8 +60,8 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   limits in rentguard's configuration), and with the plan's own budget and time limit on Hyperbolic and Modal. A
   Hyperbolic machine never shuts itself down, so there rentguard matters most. On Modal the platform's function
   timeout is a third defence, ten minutes after `max_hours`.
-- **`start_following` only with `where="local"`.** The training process scoring its own probes (`"trainer"`) and a
-  second rented GPU (`"second_gpu"`) are refused as not available yet.
+- **The `start_following` tool still follows on this machine only.** A second rented GPU is a setting of `launch`
+  (`follow_gpu`), chosen before the run starts. The training process scoring its own probes is not built.
 - **Following on the machine that trains is slow.** On an 8-core CPU, a 120-step fine-tune took about 19 minutes
   with a follow job beside it, against about a minute alone. That is why it is refused unless the caller says the
   probe has its own GPU.
@@ -172,6 +178,41 @@ record came back beside the run, `run_status` read it, and the machine was torn 
 All three give 0.000 at step 0 and 0.925 at step 50, and chat retention kept 60 of 60 each time. The two A10s
 agree at every step; the H100 differs from them by one review in 120 at steps 200 and 300.
 
+## Probing where it trains, and following on a second GPU
+
+2026-11-27, late. Three settings of `launch` decide where the probing happens and what comes back:
+
+* **`probe="after"`, the default.** When training ends, circuitreel's probe runs on the training machine, where
+  the snapshots are and the GPU is now free, before the machine is given back. Nothing is moved but the record.
+* **`follow_gpu`.** A second rented GPU follows the run while it trains: it pulls each snapshot from the trainer
+  as it is written and probes it. On Modal the two share a volume; on Hyperbolic the second machine pulls
+  straight from the first, with a key made for that launch. Its price is added to the plan's.
+* **`weights`.** Which snapshots come back to this machine: `"auto"` brings all of them while the run's stay
+  under 2 GB, and otherwise the first and the last.
+
+The default, on each provider, with the usual 2,000-step SmolLM2-135M fine-tune and with the 7B one:
+
+| Launch | Probed on the training machine | Snapshots home | Minutes | About |
+|---|---|---|---|---|
+| Modal A10 | yes, all 11 steps | 11 | 4.2 | $0.08 |
+| Hyperbolic H100 | yes, all 11 steps | 11 | 4.2 | $0.24 |
+| Lambda A10 | yes, all 11 steps | 11 | 8.6 | $0.19 |
+| Modal L40S, Qwen2.5-7B-Instruct, 300 steps | yes, all 7 steps | 7 | 3.0 | $0.10 |
+
+With a second GPU following. "Seen here" is the time from this machine learning of a snapshot to its probe result
+arriving, at the 20-second grain this machine copies with:
+
+| Launch | Follower | Probed while still training | Seen here after the snapshot | Minutes | About |
+|---|---|---|---|---|---|
+| Modal A10, SmolLM2-135M, 6,000 steps | Modal A10 | 10 of 11 | 0 to 24 s | 9.1 | $0.33 |
+| Hyperbolic H100, SmolLM2-135M, 8,000 steps | a second H100 machine | 11 of 11 | 0 to 22 s once it was up (85 s for step 0) | 10.7 | $1.23 |
+| Modal L40S, Qwen2.5-7B-Instruct, 1,500 steps | Modal A10 | 9 of 11 | about 24 s once it had loaded the model (93 s for step 0) | 5.8 | $0.30 |
+
+Every one was torn down and checked with the provider, both machines on Hyperbolic. The first follower run on
+Modal failed for real: the follower copied the spool's files but not its `adapter/` folder, so the probe could
+not load the adapter. Training finished regardless and the record said `probed: false`. These runs came to about
+$2.80 at list prices.
+
 ## Install and run
 
 Python 3.11 or later. From the repository's root:
@@ -212,7 +253,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 51 tests
+cd packages/reel && pytest -q tests        # 56 tests
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch

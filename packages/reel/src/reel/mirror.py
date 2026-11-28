@@ -2,8 +2,9 @@
 
     python -m reel.mirror REMOTE LOCAL [--every 15] [--weights] [--max-seconds N]
 
-REMOTE is anything rsync takes (``host:path/to/run``, or a local path). The small records come every round; the
-snapshot files only with ``--weights``, newest first, since they are what following needs and the bulk of the bytes.
+REMOTE is anything rsync takes (``host:path/to/run``, or a local path). The small records come every round. Which
+snapshot files come is a policy (``wanted``): they are the bulk of the bytes, a few megabytes each for a LoRA
+adapter and the size of the model for a full fine-tune.
 It stops when the copied record says the run finished or was aborted and one more round has brought nothing new,
 or after ``--max-seconds``.
 """
@@ -21,16 +22,86 @@ from typing import Optional
 SSH = "ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new"
 
 
-def rsync(remote: str, local: Path, weights: bool, timeout: int = 600, ssh: Optional[str] = None,
+WEIGHTS_CAP = 2 * 1024 ** 3          # "auto" brings every snapshot home while the whole run's stay under this
+POLICIES = ("auto", "all", "ends", "none")
+
+
+def policy(value) -> str:
+    """The weights setting of a plan as a policy. Plans written before there were policies hold true or false."""
+    if value is True:
+        return "all"
+    if value in (False, None):
+        return "none"
+    return value
+
+
+def snapshots(local: Path) -> list:
+    """The snapshots the copied record lists: ``{"step", "file", "bytes", ...}`` in order."""
+    rows = []
+    try:
+        for line in (local / "spool" / "index.jsonl").read_text().splitlines():
+            if line.strip():
+                rows.append(json.loads(line))
+    except (OSError, ValueError):
+        pass
+    return [r for r in rows if r.get("file")]
+
+
+def expected_bytes(local: Path) -> int:
+    """What every snapshot of this run will come to, from the record: the ones written so far, or, when the record
+    says how many there will be, that many times the size of one."""
+    rows = snapshots(local)
+    so_far = sum(int(r.get("bytes") or 0) for r in rows)
+    try:
+        m = json.loads((local / "spool" / "spool.json").read_text())
+        planned = int(m["total_steps"]) // int(m["every"]) + 1
+        return max(so_far, planned * int(m.get("trainable_bytes") or (rows[0]["bytes"] if rows else 0)))
+    except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
+        return so_far
+
+
+def wanted(local: Path, how: str, final: bool = False, cap: int = WEIGHTS_CAP):
+    """Which snapshot files to copy, from the record already copied: ``True`` for all of them, ``False`` for none,
+    or a list of names. ``auto`` is all of them while the run's snapshots stay under ``cap`` and otherwise the two
+    ends; ``ends`` is the first snapshot, and the last once the run is over (``final``)."""
+    if how == "all":
+        return True
+    if how == "none":
+        return False
+    if how == "auto" and expected_bytes(local) <= cap:
+        return True
+    rows = snapshots(local)
+    names = [rows[0]["file"]] if rows else []
+    if final and rows and rows[-1]["file"] not in names:
+        names.append(rows[-1]["file"])
+    return names
+
+
+def rsync(remote: str, local: Path, weights, timeout: int = 600, ssh: Optional[str] = None,
           exclude: tuple = ()) -> tuple[int, str]:
+    """``weights``: true for every snapshot, false for none, or the names of the ones to bring."""
     local.mkdir(parents=True, exist_ok=True)
     cmd = ["rsync", "-az", "--timeout=60", "-e", ssh or SSH, "--exclude", "trainer/", "--exclude", "job-*", "--exclude", "*.lock"]
     for pattern in exclude:
         cmd += ["--exclude", pattern]
-    if not weights:
+    if isinstance(weights, (list, tuple)):
+        for name in weights:
+            cmd += ["--include", name]
+        cmd += ["--exclude", "*.safetensors"]
+    elif not weights:
         cmd += ["--exclude", "*.safetensors"]
     out = subprocess.run(cmd + [remote.rstrip("/") + "/", str(local) + "/"], capture_output=True, text=True, timeout=timeout)
     return out.returncode, (out.stderr or "").strip()[-300:]
+
+
+def copy(remote: str, local: Path, how, ssh: Optional[str] = None, exclude: tuple = (), final: bool = False) -> tuple[int, str]:
+    """One round: the records, then the snapshots the policy asks for given what the records now say."""
+    how = policy(how)
+    code, err = rsync(remote, local, False, ssh=ssh, exclude=exclude)
+    want = wanted(local, how, final) if how != "none" else False
+    if code == 0 and want:
+        code, err = rsync(remote, local, want, timeout=3600, ssh=ssh, exclude=exclude)
+    return code, err
 
 
 def state(local: Path):
@@ -61,13 +132,13 @@ def deliver(plan: dict, local: Path) -> list:
     return done
 
 
-def loop(remote: str, local: Path, every: float, weights: bool, max_seconds: float, log=print, stop=lambda: False,
+def loop(remote: str, local: Path, every: float, weights, max_seconds: float, log=print, stop=lambda: False,
          until_exit: bool = False, exclude: tuple = ()) -> str:
     """``until_exit``: the record does not say when this job is over (a probe of a finished run), so only ``stop``,
     which watches the job itself, ends the loop."""
     start, last, settled = time.time(), None, 0
     while True:
-        code, err = rsync(remote, local, weights, exclude=exclude)
+        code, err = copy(remote, local, weights, exclude=exclude)
         now = fingerprint(local)
         log(f"{time.strftime('%H:%M:%S')} rsync exit {code}, {len(now)} files" + (f", {err}" if code else ""), flush=True)
         settled = settled + 1 if (now == last and code == 0) else 0

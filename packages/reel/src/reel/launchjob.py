@@ -143,19 +143,23 @@ def main(argv=None) -> int:
                     status.update(job_result=result, ending=f"the job on the machine {result}")
             elif mirror.state(local) not in ("finished", "aborted") and remote_job() in ("succeeded", "failed"):
                 # The job on the machine is over. Copy once more before judging: it may have finished just now.
-                mirror.rsync(plan["remote"], local, bool(plan.get("weights")))
+                mirror.copy(plan["remote"], local, plan.get("weights"))
                 if mirror.state(local) not in ("finished", "aborted"):
                     # it exited without closing a record: it failed in setup, or before training began
                     status["ending"] = "the job on the machine ended without a finished run"
             return status["ending"] is not None
-        ended = mirror.loop(plan["remote"], local, float(plan.get("copy_every_s", 20.0)), bool(plan.get("weights")),
+        ended = mirror.loop(plan["remote"], local, float(plan.get("copy_every_s", 20.0)), plan.get("weights"),
                             plan["max_hours"] * 3600 + 600, stop=over, until_exit=by_exit, exclude=skip)
         if status["ending"] is None:
             status["ending"] = f"the run's record says {ended}" if ended in ("finished", "aborted") else f"copying ended: {ended}"
-        mirror.rsync(plan["remote"], local, bool(plan.get("weights")), exclude=skip)     # one last copy before the machine goes
-        if by_exit:
+        mirror.copy(plan["remote"], local, plan.get("weights"), exclude=skip, final=True)   # one last copy before the machine goes
+        if plan.get("deliver"):                                  # a probe of a run already here
             status["delivered"] = mirror.deliver(plan, local) if status.get("job_result") == "succeeded" else []
             ended = "finished" if "run.json" in status["delivered"] else "stopped"
+        elif by_exit:                                            # a training run, with or without a probe after it
+            ended = "finished" if mirror.state(local) == "finished" else "stopped"
+            status["probed"] = (local / "run.json").is_file()
+            status["snapshots_here"] = len(list((local / "spool").glob("*.safetensors")))
         status["state"] = "done" if ended == "finished" else "stopped"
         code = 0 if ended == "finished" else 1
     finally:

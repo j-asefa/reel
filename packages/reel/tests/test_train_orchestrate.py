@@ -65,9 +65,7 @@ open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
 if sys.argv[1] == "show-gpus":
     print({SHOW_GPUS!r})
 elif sys.argv[1] == "queue":
-    probing = __import__("os").path.exists({str(tmp_path / 'probe-run')!r})
-    print("ID NAME STATUS 1 x " + ("FAILED" if __import__("os").path.exists({str(tmp_path / 'job-fails')!r}) else
-                                   "SUCCEEDED" if probing else "RUNNING"))
+    print("ID NAME STATUS 1 x " + ("FAILED" if __import__("os").path.exists({str(tmp_path / 'job-fails')!r}) else "SUCCEEDED"))
 elif sys.argv[1] == "launch":
     if {str(tmp_path / 'launch-fails')!r} and __import__("os").path.exists({str(tmp_path / 'launch-fails')!r}):
         sys.exit(9)
@@ -160,7 +158,10 @@ def test_a_confirmed_launch_copies_the_run_back_and_tears_the_machine_down(index
     done = until(index, out.job.job_id, ("done", "failed"), seconds=90)
     record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
     assert done.state == "done", (done.log_tail, record)
-    assert record["state"] == "done" and record["teardown"] == "ok" and "finished" in record["ending"]
+    assert record["state"] == "done" and record["teardown"] == "ok" and record["ending"] == "the job on the machine succeeded"
+    # the plan probes on the training machine once training has ended, before the machine is given back
+    assert 'if [ $rc -eq 0 ]; then python -m circuitreel probe "$REEL_RUN_DIR" --device cuda' in plan["run"] and plan["probe"] == "after"
+    assert plan["run"].rstrip().endswith("exit $rc") and plan["until"] == "exit" and plan["weights"] == "auto"
     calls = sky["calls"]()
     assert any(c.startswith(f"launch -y -c {plan['cluster']} --detach-run --down") for c in calls)
     assert calls[-1] == f"down -y {plan['cluster']}"
@@ -203,7 +204,7 @@ def test_a_job_that_dies_on_the_machine_ends_the_rental_at_once(index, sky, monk
     ended = until(index, out.job.job_id, ("failed", "done"), seconds=60)
     record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
     assert ended.state == "failed" and record["state"] == "stopped" and record["teardown"] == "ok"
-    assert record["ending"] == "the job on the machine ended without a finished run"
+    assert record["ending"] == "the job on the machine failed"
     assert sky["calls"]()[-1] == f"down -y {plan['cluster']}" and any(c.startswith("queue") for c in sky["calls"]())
     assert "sees a GPU" in plan["run"] and "torch==2.14.1+cu126" in plan["setup"] and plan["environment"]["torch"] == "2.14.1+cu126"
 
@@ -284,16 +285,32 @@ elif a[0] == "run":
         time.sleep(600)
     if os.path.exists({str(tmp_path / 'function-fails')!r}):
         print("reel: torch cannot see the GPU in this container; not training"); sys.exit(1)
-    shutil.copytree({str(FIXTURES / 'spool-new' / 'spool')!r}, os.path.join({str(volume)!r}, "run", "spool"))
-    if os.path.exists({str(tmp_path / 'probe-run')!r}):          # circuitreel's probe leaves its record beside the spool
-        shutil.copy({str(FIXTURES / 'spool-new' / 'run.json')!r}, os.path.join({str(volume)!r}, "run", "run.json"))
+    spool = os.path.join({str(volume)!r}, "run", "spool")
+    shutil.copytree({str(FIXTURES / 'spool-new' / 'spool')!r}, spool)
+    shutil.copytree(spool, os.path.join({str(volume)!r}, "records", "spool"))      # the run without its snapshots
+    for line in open(os.path.join(spool, "index.jsonl")):
+        row = json.loads(line)
+        open(os.path.join(spool, row["file"]), "wb").truncate(row["bytes"])
+    import re
+    asked = re.search(r"PROBE_AFTER, FOLLOW_GPU = (True|False), (.+)", open(a[1].split("::")[0]).read())
+    after, following = asked.group(1) == "True", asked.group(2).strip() != "None"
+    if os.path.exists({str(tmp_path / 'probe-run')!r}) or after:     # circuitreel's probe leaves its record beside the spool
+        for where in ("run", "records"):
+            shutil.copy({str(FIXTURES / 'spool-new' / 'run.json')!r}, os.path.join({str(volume)!r}, where, "run.json"))
+    if following:                                                # what a follower's probe writes
+        os.makedirs(os.path.join({str(volume)!r}, "follow"))
+        shutil.copy({str(FIXTURES / 'spool-new' / 'run.json')!r}, os.path.join({str(volume)!r}, "follow", "run.json"))
+        open(os.path.join({str(volume)!r}, "follow", "run.live.json"), "w").write("{{}}")
     if os.path.exists({str(tmp_path / 'probe-fails')!r}):
         sys.exit(2)
 elif a[:2] == ["volume", "get"]:
     src = os.path.join({str(volume)!r}, a[4])
-    if not os.path.exists(src):
+    if os.path.isdir(src):
+        shutil.copytree(src, os.path.join(a[5], os.path.basename(src)), dirs_exist_ok=True)
+    elif os.path.isfile(src):
+        shutil.copy(src, a[5])
+    else:
         sys.exit(1)
-    shutil.copytree(src, os.path.join(a[5], "run"), dirs_exist_ok=True)
 """)
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("REEL_MODAL", str(script))
@@ -330,7 +347,13 @@ def test_a_modal_launch_copies_the_run_back_and_stops_the_app(index, modal, monk
     assert done.state == "done", (done.log_tail, record)
     assert record["cloud"] == "modal" and record["state"] == "done" and record["teardown"].startswith("ok")
     calls = modal["calls"]()
-    assert sum(c.startswith("run ") and c.endswith("modal_app.py::train") for c in calls) == 1
+    assert sum(c.startswith("run ") and c.endswith("modal_app.py::main") for c in calls) == 1
+    # the records came from the folder kept without snapshots, and each snapshot was fetched once, by name
+    assert sum(c.startswith(f"volume get --force {plan['cluster']} records ") for c in calls) >= 1
+    assert sum("run/spool/step-000000000.safetensors" in c for c in calls) == 1
+    here = Path(out.job.run_dir)
+    assert len(list((here / "spool").glob("*.safetensors"))) == 11 and record["snapshots_here"] == 11
+    assert record["probed"] is True and (here / "run.json").is_file()         # probed where it trained, before teardown
     assert f"volume delete {plan['cluster']} --yes" in calls and record["teardown"] == "ok: Modal listed no live app of this name"
     events.sync(index)
     status = runs.run_status(index, runs.list_runs(index).runs[0].run_id)
@@ -423,8 +446,75 @@ def test_a_modal_function_that_dies_ends_the_launch(index, modal, monkeypatch):
                              usd_per_hour=1.1, confirm_spend=True)
     ended = until(index, out.job.job_id, ("done", "failed"), seconds=60)
     record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
-    assert ended.state == "failed" and record["state"] == "stopped" and "without a finished run" in record["ending"]
+    assert ended.state == "failed" and record["state"] == "stopped" and record["ending"] == "the function ended (exit 1)"
     assert "cannot see the GPU" in (Path(out.job.run_dir) / "remote-job.log").read_text()
+
+
+# ------------------------------------------------------------------ which snapshots come home, and a follower
+def test_snapshots_come_home_by_size_not_by_count(tmp_path):
+    """All of them while the whole run's stay under the cap; over it, the first, and the last once the run is over."""
+    import shutil
+    run = tmp_path / "run"
+    shutil.copytree(FIXTURES / "spool-new" / "spool", run / "spool")
+    assert mirror.expected_bytes(run) == 11 * 1859776 and len(mirror.snapshots(run)) == 11      # eleven files as written
+    assert mirror.wanted(run, "auto") is True and mirror.wanted(run, "all") is True and mirror.wanted(run, "none") is False
+    assert mirror.wanted(run, "auto", cap=10 * 1024 ** 2) == ["step-000000000.safetensors"]
+    assert mirror.wanted(run, "auto", final=True, cap=10 * 1024 ** 2) == ["step-000000000.safetensors", "step-000000060.safetensors"]
+    assert mirror.wanted(run, "ends", final=True) == ["step-000000000.safetensors", "step-000000060.safetensors"]
+    assert mirror.policy(True) == "all" and mirror.policy(False) == "none" and mirror.policy("ends") == "ends"
+    # a run still training is judged by what it will come to, not by what it has written so far
+    rows = (run / "spool" / "index.jsonl").read_text().splitlines()
+    (run / "spool" / "index.jsonl").write_text(rows[0] + "\n")
+    assert mirror.expected_bytes(run) == 11 * 1843200        # eleven planned, each the size the record says is trained
+    # the copy itself: only the named files cross
+    src, dst = tmp_path / "remote", tmp_path / "local"
+    shutil.copytree(FIXTURES / "spool-new" / "spool", src / "spool")
+    for name in ("step-000000000.safetensors", "step-000000006.safetensors", "step-000000060.safetensors"):
+        (src / "spool" / name).write_bytes(b"w")
+    mirror.SSH, kept = "ssh", mirror.SSH
+    try:
+        assert mirror.copy(str(src), dst, "ends", final=True)[0] == 0
+    finally:
+        mirror.SSH = kept
+    assert sorted(p.name for p in (dst / "spool").glob("*.safetensors")) == ["step-000000000.safetensors", "step-000000060.safetensors"]
+    assert (dst / "spool" / "loss.jsonl").is_file()
+
+
+def test_launch_refuses_settings_it_cannot_honour(index, sky, modal):
+    ask = dict(gpu="A10", max_hours=1, budget_usd=5, template="lora")
+    with pytest.raises(runs.ReelError, match="weights is one of auto, all, ends, none"):
+        orchestrate.launch(index, "x", weights="some", **ask)
+    with pytest.raises(runs.ReelError, match="probe is one of after, none"):
+        orchestrate.launch(index, "x", probe="live", **ask)
+    with pytest.raises(runs.ReelError, match='built for cloud "modal" and "hyperbolic" only'):
+        orchestrate.launch(index, "x", follow_gpu="A10", **ask)
+    with pytest.raises(runs.ReelError, match="pass follow_usd_per_hour"):
+        orchestrate.launch(index, "x", cloud="modal", usd_per_hour=1.1, follow_gpu="A10", **ask)
+    with pytest.raises(runs.ReelError, match=r"with A10 to follow on at \$1.1/h, for 3 h could cost \$6.6, over the budget"):
+        orchestrate.launch(index, "x", cloud="modal", usd_per_hour=1.1, follow_gpu="A10", follow_usd_per_hour=1.1,
+                           gpu="A10", max_hours=3, budget_usd=5, template="lora")
+    quiet = orchestrate.launch(index, "x", probe="none", **ask).plan
+    assert "circuitreel probe" not in quiet["run"] and quiet["run"].rstrip().endswith("python lora.py")
+
+
+def test_a_modal_launch_with_a_second_gpu_follows_the_run_and_brings_the_followers_record_back(index, modal, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    out = orchestrate.launch(index, "m1", gpu="L40S", cloud="modal", max_hours=1, budget_usd=5, template="lora",
+                             usd_per_hour=1.95, follow_gpu="A10", follow_usd_per_hour=1.1, confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    src = plan["modal_app_py"]
+    compile(src, "modal_app.py", "exec")
+    assert plan["usd_per_hour"] == 3.05 and plan["max_cost_usd"] == 3.05 and plan["follow"] == {"gpu": "A10", "usd_per_hour": 1.1}
+    assert plan["probe"] == "live" and "PROBE_AFTER, FOLLOW_GPU = False, 'A10'" in src       # the follower is the probe
+    assert "follow.spawn() if FOLLOW_GPU" in src and '"--follow", "--device", "cuda"' in src
+    plan["copy_every_s"] = 0.3
+    plan_path.write_text(json.dumps(plan))
+    done = until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert done.state == "done", (done.log_tail, record)
+    assert record["probed"] is True and (Path(out.job.run_dir) / "run.live.json").is_file()
+    assert any(c.startswith(f"volume get --force {plan['cluster']} follow ") for c in modal["calls"]())
 
 
 # ------------------------------------------------------------------ probing on a rented GPU

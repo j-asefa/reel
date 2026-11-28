@@ -55,7 +55,7 @@ def world(tmp_path, monkeypatch):
                 state["posts"] += 1
                 rid = f"R{state['posts']}"
                 state["active"][rid] = {"rentalId": rid, "label": body["label"], "status": "Running", "request": body,
-                                        "sshEndpoints": [{"host": "fakehost", "port": 22, "user": "root"}]}
+                                        "sshEndpoints": [{"host": "fakehost" if rid == "R1" else "fakehost-" + rid, "port": 22, "user": "root"}]}
                 return self.send(500, {"message": "upstream timeout"}) if state["lose_response"] else self.send(200, state["active"][rid])
             if self.path == "/v2/on-demand/rentals/terminate":
                 state["terminated"].append(body["rentalId"])
@@ -78,10 +78,12 @@ while a:
     elif a[0].startswith("-"):
         a = a[1:]
     else:
-        cmd = a[1:]                      # a[0] is user@host
+        host, cmd = a[0].split("@")[-1], a[1:]
         break
-env = dict(os.environ, HOME={str(machine)!r})
-sys.exit(subprocess.run(["bash", "-c", " ".join(cmd)], cwd={str(machine)!r}, env=env).returncode)
+home = {str(machine)!r} if host == "fakehost" else {str(machine)!r} + "-" + host      # each rented machine is its own folder
+os.makedirs(home, exist_ok=True)
+env = dict(os.environ, HOME=home)
+sys.exit(subprocess.run(["bash", "-c", " ".join(cmd)], cwd=home, env=env).returncode)
 """)
     ssh.chmod(ssh.stat().st_mode | stat.S_IEXEC)
     key = tmp_path / "key"
@@ -212,3 +214,48 @@ def test_a_probe_job_that_fails_delivers_nothing_and_still_terminates(world):
     record = json.loads((Path(plan["local_run_dir"]) / "launch.json").read_text())
     assert record["state"] == "stopped" and record["delivered"] == [] and "(exit 4)" in record["ending"]
     assert not (run / "run.json").exists() and world["state"]["terminated"] == ["R1"]
+
+
+def test_a_second_machine_follows_the_run_pulling_from_the_trainer_and_both_are_terminated(world, monkeypatch):
+    """Two rented machines, each a folder here. The follower reaches the trainer with a key made for this launch,
+    pulls the spool from it, and what its probe writes comes back beside the run. Both rentals end."""
+    monkeypatch.setenv("REEL_REMOTE_SSH", os.environ["REEL_SSH"])       # the follower's own ssh is the stand-in too
+    train = ("mkdir -p ~/reel_run && cp -r " + str(FIXTURES / "spool-new" / "spool") + " ~/reel_run/spool && "
+             "echo w > ~/reel_run/spool/step-000000000.safetensors")
+    path = plan_for(world, "rc=0\n" + train + " || rc=$?\nexit $rc")
+    plan = json.loads(path.read_text())
+    plan.update(until="exit", usd_per_hour=6.98, trainer_usd_per_hour=3.49, follow_grace_s=30, weights="none",
+                follow={"gpu": "H100", "gpu_type": "h100", "gpu_count": 1, "region": "us-east-1", "usd_per_hour": 3.49,
+                        "setup": "echo follower setting up", "pull_every_s": 0.2,
+                        "run": "test -f ~/reel_run/spool/step-000000000.safetensors && echo '{\"followed\": true}' > ~/reel_run/run.json"})
+    path.write_text(json.dumps(plan))
+    assert hyperjob.main([str(path)]) == 0
+    local = Path(plan["local_run_dir"])
+    record = json.loads((local / "launch.json").read_text())
+    assert record["state"] == "done" and record["teardown"] == "ok"
+    f = record["follow"]
+    assert f["state"] == "done" and f["exit"] == "0" and f["teardown"] == "ok" and f["rental_id"] == "R2"
+    assert sorted(world["state"]["terminated"]) == ["R1", "R2"] and world["state"]["active"] == {}
+    labels = sorted(r["label"] for r in [])                                     # nothing is left
+    assert json.loads((local / "run.json").read_text()) == {"followed": True} and record["probed"] is True
+    follower_home = Path(str(world["machine"]) + "-fakehost-R2")
+    assert (follower_home / "reel_run" / "spool" / "loss.jsonl").is_file()       # it pulled the trainer's spool
+    assert (follower_home / ".ssh" / "reel_follow").read_text().startswith("-----BEGIN OPENSSH PRIVATE KEY-----")
+    assert "reel-test0001-f" in (world["machine"] / ".ssh" / "authorized_keys").read_text()
+    assert "private" not in (follower_home / ".ssh" / "reel_follow").read_text()[:20]      # never the account's own key
+    assert not list((local / "spool").glob("*.safetensors"))                    # weights="none": no snapshot came here
+    assert hyperjob.terminate("reel-test0001") == 0
+
+
+def test_a_follower_that_cannot_be_rented_does_not_stop_the_training(world):
+    train = "mkdir -p ~/reel_run && cp -r " + str(FIXTURES / "spool-new" / "spool") + " ~/reel_run/spool"
+    path = plan_for(world, "rc=0\n" + train + " || rc=$?\nexit $rc")
+    plan = json.loads(path.read_text())
+    plan.update(until="exit", usd_per_hour=6.98, trainer_usd_per_hour=3.49,
+                follow={"gpu": "H100", "gpu_type": "h100", "gpu_count": 1, "region": "us-east-1", "usd_per_hour": 3.49,
+                        "setup": "false", "run": "true"})
+    path.write_text(json.dumps(plan))
+    assert hyperjob.main([str(path)]) == 0                                       # training finished and was recorded
+    record = json.loads((Path(plan["local_run_dir"]) / "launch.json").read_text())
+    assert record["state"] == "done" and record["follow"]["state"].startswith("ended (exit 1)") and record["probed"] is False
+    assert sorted(world["state"]["terminated"]) == ["R1", "R2"]
