@@ -130,6 +130,20 @@ def state(local: Path):
     return None
 
 
+def outcome(local: Path, exited_ok: bool) -> tuple:
+    """``(finished, note)`` for a launch whose job has ended. A run with a circuitreel record is finished when the
+    record says so. A script that keeps no record at all (a measurement, an evaluation, anything that is not a
+    watched training run) is judged by its exit code: exit 0 is a finished job, and the note says nothing was
+    recorded, so nobody reads "done" as "a training run was checked"."""
+    recorded = state(local)
+    if recorded == "finished":
+        return True, None
+    if recorded is None and exited_ok:
+        return True, ("the script exited 0 and kept no circuitreel record, so there is no run to check or probe; "
+                      "what it wrote to $REEL_RUN_DIR is in the launch folder")
+    return False, None
+
+
 def fingerprint(local: Path) -> tuple:
     """What has arrived of the run's record. Only the spool counts: this machine writes its own files beside it."""
     spool = local / "spool"

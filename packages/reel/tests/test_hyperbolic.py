@@ -56,6 +56,8 @@ def world(tmp_path, monkeypatch):
                 rid = f"R{state['posts']}"
                 state["active"][rid] = {"rentalId": rid, "label": body["label"], "status": "Running", "request": body,
                                         "sshEndpoints": [{"host": "fakehost" if rid == "R1" else "fakehost-" + rid, "port": 22, "user": "root"}]}
+                if state.get("pending"):                         # the provider has no machine to give yet
+                    state["active"][rid].update(status="Pending", sshEndpoints=[])
                 return self.send(500, {"message": "upstream timeout"}) if state["lose_response"] else self.send(200, state["active"][rid])
             if self.path == "/v2/on-demand/rentals/terminate":
                 state["terminated"].append(body["rentalId"])
@@ -259,3 +261,69 @@ def test_a_follower_that_cannot_be_rented_does_not_stop_the_training(world):
     record = json.loads((Path(plan["local_run_dir"]) / "launch.json").read_text())
     assert record["state"] == "done" and record["follow"]["state"].startswith("ended (exit 1)") and record["probed"] is False
     assert sorted(world["state"]["terminated"]) == ["R1", "R2"]
+
+
+def test_a_script_that_keeps_no_record_and_exits_0_is_a_finished_job_and_says_so(world):
+    """A measurement or an evaluation is not a watched training run: it writes its own files and no circuitreel
+    record. Exit 0 is then a finished job, not a failed one."""
+    path = plan_for(world, "mkdir -p ~/reel_run && echo '{\"answer\": 42}' > ~/reel_run/result.json")
+    plan = json.loads(path.read_text())
+    path.write_text(json.dumps(dict(plan, until="exit")))
+    assert hyperjob.main([str(path)]) == 0
+    record = json.loads((path.parent / "launch.json").read_text())
+    assert record["state"] == "done" and record["ending"] == "the job on the machine ended (exit 0)" and record["teardown"] == "ok"
+    assert "kept no circuitreel record" in record["note"] and record["probed"] is False
+    assert json.loads((path.parent / "result.json").read_text()) == {"answer": 42}
+    assert world["state"]["terminated"] == ["R1"]
+
+
+def test_a_script_that_keeps_no_record_and_fails_is_still_a_failed_job(world):
+    path = plan_for(world, "mkdir -p ~/reel_run && echo partial > ~/reel_run/result.txt; exit 2")
+    path.write_text(json.dumps(dict(json.loads(path.read_text()), until="exit")))
+    assert hyperjob.main([str(path)]) == 1
+    record = json.loads((path.parent / "launch.json").read_text())
+    assert record["state"] == "stopped" and "exit 2" in record["ending"] and "note" not in record
+
+
+def test_a_rental_the_provider_never_starts_says_so_and_ends_within_the_start_limit(world, capsys):
+    world["state"]["pending"] = True
+    path = plan_for(world, FINISHES)
+    path.write_text(json.dumps(dict(json.loads(path.read_text()), start_minutes=0.02)))      # about a second
+    assert hyperjob.main([str(path)]) == 1
+    record = json.loads((path.parent / "launch.json").read_text())
+    assert record["state"] == "failed" and record["provider_status"] == "Pending" and record["teardown"] == "ok"
+    assert "did not start the machine within" in record["ending"] and "Pending" in record["ending"]
+    assert record["waiting_for_machine_s"] >= 1 and "training_unix" not in record
+    assert world["state"]["terminated"] == ["R1"] and world["state"]["active"] == {}
+    assert "the provider says the rental is Pending" in capsys.readouterr().out
+
+
+def test_a_rental_ended_from_outside_while_the_launch_waits_ends_the_launch(world):
+    world["state"]["pending"] = True
+    path = plan_for(world, FINISHES)
+    threading.Timer(0.6, world["state"]["active"].clear).start()        # terminate, the console, rentguard
+    assert hyperjob.main([str(path)]) == 1
+    record = json.loads((path.parent / "launch.json").read_text())
+    assert record["state"] == "stopped" and "ended from outside this launch while it waited" in record["ending"]
+    assert record["ended_unix"] is not None and record["ended_unix"] - record["started_unix"] < 30
+    assert world["state"]["posts"] == 1                                 # and it did not rent again
+
+
+def test_terminate_stops_a_launch_job_that_is_still_running_for_that_machine(world, monkeypatch):
+    """Without this the launch job goes on waiting for a machine that is gone, its record saying "launching" and
+    its estimate counting, until its own time limit."""
+    from reel import jobs
+    from reel.index import state_dir
+    monkeypatch.setenv("REEL_HYPERBOLIC_API", os.environ["REEL_HYPERBOLIC_API"])
+    index = Index()
+    run_dir = state_dir() / "rented" / "reel-test0009"
+    run_dir.mkdir(parents=True)
+    (run_dir / "launch-plan.json").write_text(json.dumps({"backend": "hyperbolic", "cluster": "reel-test0009"}))
+    held = jobs.start(index, "launch", str(run_dir), [sys.executable, "-c", "import time; time.sleep(120)"], "launch-9", {})
+    assert [j["kind"] for j in jobs.for_run(index, str(run_dir))] == ["launch"]
+    import time
+    time.sleep(1.5)                                                     # let the job's wrapper get as far as its command
+    done = orchestrate.terminate(index, "reel-test0009", "terminate-9")
+    assert done.kind == "terminate"
+    assert "launch" not in [j["kind"] for j in jobs.for_run(index, str(run_dir))]
+    assert jobs._shape(jobs.resolve(index, index.job(job_id=held.job_id))).state == "cancelled"

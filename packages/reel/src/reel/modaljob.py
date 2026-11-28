@@ -365,7 +365,9 @@ def main(argv=None) -> int:
             status["delivered"] = mirror.deliver(plan, local) if ok else []
             finished = ok and "run.json" in status["delivered"]
         else:
-            finished = mirror.state(local) == "finished"
+            finished, note = mirror.outcome(local, child.poll() == 0)
+            if note:
+                status["note"] = note
             status["probed"] = (local / "run.json").is_file()
             status["snapshots_here"] = len(list((local / "spool").glob("*.safetensors")))
         status["state"] = "done" if finished else "stopped"

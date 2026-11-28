@@ -416,6 +416,37 @@ record; everything in the index except the jobs table can be rebuilt from them.
 - **`probe`** in `run_status` is always the last probe that finished; **`probe_in_progress`** is one still running
   or stopped partway.
 
+## A launch that tells the truth about its state
+
+2026-11-28. A study run through `launch` (four H100s on Hyperbolic, a measurement and not a training run:
+`packages/circuitreel/scripts/em_heads_check`) showed three places where a launch's record said something other
+than what had happened. All three are changed, with tests in `tests/test_hyperbolic.py`.
+
+- **A script that keeps no circuitreel record is judged by its exit code.** A measurement or an evaluation writes
+  its own files to `$REEL_RUN_DIR` and no record. Before, four such launches that exited 0 with their files
+  delivered were each reported as a failed job (exit 1). Now exit 0 is state `done`, and the launch's `note` says
+  that nothing was recorded, so `done` is not read as "a training run was checked". A run that does keep a record
+  is judged by the record, as before. The same rule is in the Modal and SkyPilot launch jobs; only Hyperbolic's
+  has been run for real with it.
+- **A rental the provider has not started says so, and stops waiting.** Hyperbolic left two rentals "Pending" for
+  twenty minutes; the launches showed `launching`, gave no reason and would have waited out their whole time
+  limit. Now `launch.json` carries `provider_status` and `waiting_for_machine_s` while it waits, the job's log
+  says what the provider says each time it changes, and after `start_minutes` (15 unless the plan says otherwise)
+  the rental is ended with "the provider did not start the machine within 15 minutes (it says the rental is
+  Pending)". `estimated_usd` still counts from the request to rent, the safe side for the budget; `waited_usd` is
+  how much of it was the wait. Whether Hyperbolic bills a pending rental is not known here.
+- **`terminate` also stops the launch job.** Before, it ended the rental and left the launch job waiting for a
+  machine that was gone, its record still `launching` and its estimate still counting. Now it cancels a launch
+  job that is still running for that machine, which then writes how the launch ended. A launch also notices by
+  itself when its rental is ended from outside (the console, rentguard at its limit): while waiting for the
+  machine, and while the job runs once the machine stops answering.
+
+Seen for real on Hyperbolic after the change (two H100 launches, about $0.23): a script that wrote one file and
+exited 0 ended as `done` with the note and its file here; a launch terminated 20 s into its job had its record
+closed and its job `cancelled` 47 s later (the launch job first waits out its last copy from a machine that no
+longer answers); the provider's "Pending", then "Running" 54 and 66 s after renting, were in both logs. The
+start limit and the ended-from-outside paths have run only against the stand-in API in the tests.
+
 ## Tests
 
 ```bash

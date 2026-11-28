@@ -23,6 +23,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Optional
 
 from . import mirror, track
 
@@ -147,19 +148,69 @@ def guard(plan: dict, rental_id: str, budget: float, rate: float, log: str) -> d
     return told
 
 
-def answering(plan: dict, rental_id: str, over, every: float):
-    """Wait until the rented machine answers over SSH: its endpoint, or None when ``over()`` said stop first."""
+ENDED = ("terminated", "stopped", "cancelled", "canceled", "deleted", "failed", "expired")
+
+
+def provider_state(rental_id: str):
+    """What Hyperbolic says about a rental: ``(status, rental)``. The status is "not listed" when it answers but
+    has no such rental, and None when it could not be asked."""
+    try:
+        r = call(f"/v2/on-demand/rental?rentalId={rental_id}").get("rental") or {}
+    except ApiError as e:
+        print(f"status: {e}", flush=True)
+        return None, {}
+    if not (r.get("rentalId") or r.get("id") or r.get("status")):
+        return "not listed", {}
+    return str(r.get("status") or "unknown"), r
+
+
+def ended_elsewhere(rental_id: str, asks: int = 3, every: float = 2.0):
+    """The provider's word for a rental that is over (asked a few times, so that one odd answer is not believed),
+    or None while it still has it."""
+    seen = None
+    for i in range(asks):
+        seen, _ = provider_state(rental_id)
+        if seen is None or (seen.lower() not in ENDED and seen != "not listed"):
+            return None
+        if i + 1 < asks:
+            time.sleep(every)
+    return seen
+
+
+def answering(plan: dict, rental_id: str, over, every: float, status: Optional[dict] = None):
+    """Wait until the rented machine answers over SSH: its endpoint, or None when the wait is over for another
+    reason, which ``status["ending"]`` then names. While it waits, ``status`` says what the provider says about the
+    rental and for how long, so a rental the provider has not started does not look like a launch going well.
+
+    The wait ends by itself when the provider says the rental is over (someone ended it: ``terminate``, the
+    console, rentguard) and after ``start_minutes`` (default 15) without a machine: a rental can sit "Pending" for
+    as long as the provider has no machine to give, and the launch's own time limit is far too long to wait."""
+    status = status if status is not None else {}
+    began, said, missing = time.time(), None, 0
+    limit = float(plan.get("start_minutes", 15.0)) * 60
     while not over():
-        try:
-            r = call(f"/v2/on-demand/rental?rentalId={rental_id}").get("rental") or {}
-        except ApiError as e:
-            print(f"status: {e}", flush=True)
-            r = {}
+        now, r = provider_state(rental_id)
+        status["waiting_for_machine_s"] = round(time.time() - began)
+        if now is not None:
+            status["provider_status"] = now
+            if now != said:
+                print(f"the provider says the rental is {now} ({status['waiting_for_machine_s']} s after renting)", flush=True)
+                said = now
+            missing = missing + 1 if now == "not listed" else 0
+            if now.lower() in ENDED or missing >= 3:
+                status.update(state="stopped", ending=f"the rental was ended from outside this launch while it waited for the machine "
+                                                      f"(the provider says: {now})")
+                return None
         ep = (r.get("sshEndpoints") or [{}])[0]
         if ep.get("host"):
             probe = subprocess.run(ssh_base(plan, ep) + ["true"], capture_output=True, text=True)
             if probe.returncode == 0:
+                status["machine_answered_unix"] = time.time()
                 return ep
+        if time.time() - began >= limit:
+            status["ending"] = (f"the provider did not start the machine within {limit / 60:g} minutes (it says the rental is "
+                                f"{said or 'unknown'}); the rental is ended. Launch again, or try another GPU type or provider")
+            return None
         time.sleep(every)
     return None
 
@@ -349,9 +400,12 @@ def main(argv=None) -> int:
         write()
 
         # ---- wait for the machine to answer
-        endpoint = answering(plan, rental_id, over, float(plan.get("copy_every_s", 20.0)) / 2)
+        endpoint = answering(plan, rental_id, over, float(plan.get("copy_every_s", 20.0)) / 2, status)
         if endpoint is None:
             return 1
+        # The estimate counts from the request to rent, which is the safe side for the budget. How much of it was
+        # the wait for a machine is recorded beside it: whether the provider bills that wait is its own affair.
+        status["waited_usd"] = round((status["machine_answered_unix"] - status["rented_unix"]) / 3600 * plan["usd_per_hour"], 4)
         ssh = ssh_base(plan, endpoint)
         remote = f"{endpoint.get('user') or 'root'}@{endpoint['host']}"
         rsh = " ".join(shlex.quote(x) for x in ssh[:-1])
@@ -386,9 +440,19 @@ def main(argv=None) -> int:
         # ---- copy the run back until it ends
         last, settled, every = None, 0, float(plan.get("copy_every_s", 20.0))
         # A probe's job is over when its command exits: the record it was given already says the run finished.
-        by_exit, skip, exit_code = plan.get("until") == "exit", tuple(plan.get("exclude") or ()), None
+        by_exit, skip, exit_code, unreachable = plan.get("until") == "exit", tuple(plan.get("exclude") or ()), None, 0
         while status["ending"] is None:
             rc, err = mirror.copy(f"{remote}:reel_run", local, plan.get("weights"), ssh=rsh, exclude=skip)
+            # A machine that stops answering may have been ended from outside (terminate, the console, rentguard at
+            # its limit). Ask the provider, so the launch ends then and not at its own time limit.
+            unreachable = unreachable + 1 if rc not in (0, 23, 24) else 0
+            if unreachable >= 3:
+                gone = ended_elsewhere(rental_id)
+                if gone:
+                    status.update(state="stopped", ending=f"the rental was ended from outside this launch while the job ran "
+                                                          f"(the provider says: {gone})")
+                    break
+                unreachable = 0
             now = mirror.fingerprint(local)
             print(f"{time.strftime('%H:%M:%S')} rsync exit {rc}, {len(now)} files" + (f", {err[-120:]}" if rc else ""), flush=True)
             settled = settled + 1 if (now == last and rc == 0) else 0
@@ -431,11 +495,14 @@ def main(argv=None) -> int:
             status["delivered"] = mirror.deliver(plan, local) if exit_code == "0" else []
             finished = exit_code == "0" and "run.json" in status["delivered"]
         else:
-            finished = mirror.state(local) == "finished"
+            finished, note = mirror.outcome(local, exit_code == "0")
+            if note:
+                status["note"] = note
             status["probed"] = (local / "run.json").is_file()
             status["snapshots_here"] = len(list((local / "spool").glob("*.safetensors")))
-        status["state"] = "done" if finished else "stopped"
-        code = 0 if finished else 1
+        if not str(status.get("ending") or "").startswith("the rental was ended from outside"):
+            status["state"] = "done" if finished else "stopped"
+        code = 0 if finished and status["state"] == "done" else 1
     except (ApiError, subprocess.CalledProcessError, OSError) as e:
         status["ending"] = status["ending"] or f"{type(e).__name__}: {e}"
     finally:

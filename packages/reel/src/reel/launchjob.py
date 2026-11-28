@@ -190,7 +190,10 @@ def main(argv=None) -> int:
             status["delivered"] = mirror.deliver(plan, local) if status.get("job_result") == "succeeded" else []
             ended = "finished" if "run.json" in status["delivered"] else "stopped"
         elif by_exit:                                            # a training run, with or without a probe after it
-            ended = "finished" if mirror.state(local) == "finished" else "stopped"
+            finished, note = mirror.outcome(local, status.get("job_result") == "succeeded")
+            if note:
+                status["note"] = note
+            ended = "finished" if finished else "stopped"
             status["probed"] = (local / "run.json").is_file()
             status["snapshots_here"] = len(list((local / "spool").glob("*.safetensors")))
         status["state"] = "done" if ended == "finished" else "stopped"

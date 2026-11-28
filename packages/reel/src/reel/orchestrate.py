@@ -606,4 +606,10 @@ def terminate(index: Index, cluster: str, request_id: str) -> S.Job:
         command, env = [sys.executable, "-m", "reel.modaljob", "--terminate", cluster], {"REEL_MODAL": modal_bin()}
     else:
         command = [sky_bin(), "down", "-y", cluster]
+    # A launch job that is still running for this machine is stopped first: it ends the rental itself and writes
+    # how the launch ended. Left alone it would go on waiting for a machine that is gone, its record saying
+    # "launching" or "training" and its estimate still counting, until its own time limit.
+    for held in jobs.for_run(index, str(run_dir)):
+        if held["kind"] == "launch":
+            jobs.cancel(index, held["job_id"])
     return jobs.start(index, "terminate", str(run_dir), command, request_id, {"cluster": cluster}, env=env)
