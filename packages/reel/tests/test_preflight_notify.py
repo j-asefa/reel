@@ -205,3 +205,29 @@ def test_the_page_on_watching_a_run_agrees_with_the_code_and_agents_are_told():
         assert word in page and word in server.INSTRUCTIONS, word
     assert "probed after training, not during" in server.INSTRUCTIONS
     assert "watching-a-run.md" in (Path(__file__).parents[3] / "AGENTS.md").read_text()
+
+
+def test_a_session_budget_holds_every_launch_of_one_server_together(index, monkeypatch, tmp_path):
+    from reel import orchestrate
+    assert orchestrate.session_budget() is None
+    orchestrate.within_session_budget(index, {"max_cost_usd": 999.0}, "r0")          # no budget set: nothing is refused
+    monkeypatch.setenv("REEL_SESSION_BUDGET_USD", "1.00")
+    jobs_seen = []
+    monkeypatch.setattr(index, "jobs", lambda *a, **k: jobs_seen)
+    def launched(name, most, spent=None, ended=False, kind="launch"):
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "launch-plan.json").write_text(json.dumps({"max_cost_usd": most}))
+        (folder / "launch.json").write_text(json.dumps({"estimated_usd": spent, "ended_unix": 1.0 if ended else None}))
+        jobs_seen.append({"kind": kind, "run_dir": str(folder), "request_id": name})
+    launched("one", 0.40, spent=0.10, ended=True)                # ended: counts for what it cost
+    launched("two", 0.40, spent=0.05)                            # still going: counts for the most it may cost
+    launched("probe", 9.0, kind="probe")                         # not a launch of its own
+    assert orchestrate.committed_usd(index) == 0.5
+    orchestrate.within_session_budget(index, {"max_cost_usd": 0.50}, "three")
+    with pytest.raises(runs.ReelError, match=r"session budget is \$1.00.*account for \$0.50.*up to \$0.60"):
+        orchestrate.within_session_budget(index, {"max_cost_usd": 0.60}, "three")
+    orchestrate.within_session_budget(index, {"max_cost_usd": 0.90}, "two")           # a repeat of a launch is not counted twice
+    monkeypatch.setenv("REEL_SESSION_BUDGET_USD", "lots")
+    with pytest.raises(runs.ReelError, match="not a number"):
+        orchestrate.session_budget()

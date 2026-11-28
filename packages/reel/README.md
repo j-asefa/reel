@@ -454,6 +454,14 @@ Modal failed for real: the follower copied the spool's files but not its `adapte
 not load the adapter. Training finished regardless and the record said `probed: false`. These runs came to about
 $2.80 at list prices.
 
+## A budget across launches
+
+Each launch has its own `budget_usd`, and nothing stopped an agent from launching again. A server started with
+`REEL_SESSION_BUDGET_USD` refuses a launch once its launches together would pass that amount: a launch that has
+ended counts for what it is estimated to have cost, one still going for the most its plan allows. It is the
+owner's, like `REEL_ALLOW_SPEND`, and no tool can raise it. Tested with stand-ins only; no real launch has been
+refused by it yet.
+
 ## What the model says while it trains, and a guard loop that ends itself
 
 2026-11-28. **Replies with every probe.** circuitreel's answers probe now asks four of the run's own probe

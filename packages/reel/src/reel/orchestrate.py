@@ -132,6 +132,46 @@ def spend_allowed() -> bool:
     return os.environ.get("REEL_ALLOW_SPEND") == "1"
 
 
+def session_budget() -> Optional[float]:
+    """The most all of this server's launches together may cost, when its owner set one (``REEL_SESSION_BUDGET_USD``)."""
+    raw = os.environ.get("REEL_SESSION_BUDGET_USD")
+    if not raw:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        raise ReelError(f"REEL_SESSION_BUDGET_USD is {raw!r}, which is not a number of dollars") from None
+
+
+def committed_usd(index: Index, but: Optional[str] = None) -> float:
+    """What this server's launches have cost or could still cost: a launch that has ended counts for what it is
+    estimated to have cost, one still going for the most its plan allows. ``but`` is a request_id left out (the
+    launch being asked about, when the call is a repeat)."""
+    total = 0.0
+    for job in index.jobs():
+        if job["kind"] != "launch" or (but and job.get("request_id") == but):
+            continue
+        folder = Path(job["run_dir"])
+        plan, record = runs._json(folder / "launch-plan.json") or {}, runs._json(folder / "launch.json") or {}
+        most = float(plan.get("max_cost_usd") or 0.0)
+        spent = record.get("estimated_usd")
+        total += min(most, float(spent)) if record.get("ended_unix") is not None and spent is not None else most
+    return round(total, 4)
+
+
+def within_session_budget(index: Index, plan: dict, request_id: str) -> None:
+    """Refuse a launch that would take this server's launches past its owner's session budget. Each launch has its
+    own budget already; this is the one across launches, which an agent that launches again cannot raise."""
+    budget = session_budget()
+    if budget is None:
+        return
+    so_far, this = committed_usd(index, request_id), float(plan.get("max_cost_usd") or 0.0)
+    if so_far + this > budget + 1e-9:
+        raise ReelError(f"this server's session budget is ${budget:.2f}: its launches so far account for ${so_far:.2f} and "
+                        f"this one could cost up to ${this:.2f}. The owner set the budget (REEL_SESSION_BUDGET_USD in the "
+                        "server's environment); it cannot be raised from here. A shorter max_hours or a cheaper GPU may fit.")
+
+
 def parse_offers(text: str) -> list[dict]:
     out = []
     for line in text.splitlines():
@@ -549,6 +589,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         why = ("pass confirm_spend=true to rent this" if spend_allowed() else
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
         return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
+    within_session_budget(index, plan, request_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     work.stage(run_dir)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
@@ -631,6 +672,7 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
         why = ("pass confirm_spend=true to rent this" if spend_allowed() else
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
         return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
+    within_session_budget(index, plan, request_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     work.stage(run_dir)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
@@ -708,6 +750,7 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
         why = ("pass confirm_spend=true to start this" if spend_allowed() else
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
         return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
+    within_session_budget(index, plan, request_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     work.stage(run_dir)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
