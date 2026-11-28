@@ -24,14 +24,23 @@ from . import mirror
 GUARDED = ("lambda",)        # the providers `rentguard attach` can watch
 
 
-def rentguard_bin(sky: str):
-    """rentguard's command: REEL_RENTGUARD (or "off" for none), the PATH, or beside `sky` (they are usually
-    installed together)."""
+def rentguard_bin(sky: str = ""):
+    """rentguard's command: REEL_RENTGUARD (or "off" for none), the PATH, beside this Python (reel installs
+    rentguard with itself), the installer's tools folder, or beside `sky`."""
     import shutil
+    import sys
     if os.environ.get("REEL_RENTGUARD") == "off":
         return None
-    beside = Path(sky).expanduser().resolve().parent / "rentguard" if os.sep in sky else None
-    return os.environ.get("REEL_RENTGUARD") or shutil.which("rentguard") or (str(beside) if beside and beside.exists() else None)
+    named = os.environ.get("REEL_RENTGUARD") or shutil.which("rentguard")
+    if named:
+        return named
+    spots = [Path(sys.executable).parent, Path("~/.reel/tools/bin").expanduser()]
+    if os.sep in (sky or ""):
+        spots.append(Path(sky).expanduser().resolve().parent)
+    for folder in spots:
+        if (folder / "rentguard").exists():
+            return str(folder / "rentguard")
+    return None
 
 
 def rentguard_watch(cluster: str):

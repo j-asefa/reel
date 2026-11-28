@@ -18,7 +18,8 @@ MAY_IMPORT = {"circuitreel": set(), "rentguard": set(), "reel": {"circuitreel", 
 # the calls into the other two packages, and orchestration: prices, launching on a provider and copying a run back.
 REEL_KEEPS = {"__init__", "cli", "server", "web", "shapes", "index", "runs", "events", "jobs", "jobwrap", "machine",
               "analyse", "train",
-              "orchestrate", "launchjob", "hyperjob", "modaljob", "mirror", "environment"}
+              "orchestrate", "launchjob", "hyperjob", "modaljob", "mirror", "environment",
+              "doctor", "firstrun", "advice"}
 # Code that does another package's work and is still in reel, with where it is going. This list only shrinks:
 # moving a module out means deleting its line here, and nothing may be added. It is empty now.
 REEL_HOLDS_FOR_NOW = {}

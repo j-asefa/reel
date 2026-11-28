@@ -1,4 +1,5 @@
-"""``reel mcp`` (the MCP server on stdio, for agents) and ``reel serve`` (the page and its API, for people)."""
+"""``reel mcp`` (the MCP server on stdio, for agents), ``reel serve`` (the page and its API, for people),
+``reel doctor`` (is this machine ready?) and ``reel first-run`` (one small real run to prove it)."""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +13,16 @@ def main(argv=None) -> int:
     s = sub.add_parser("serve", help="serve the page and its API")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8377)
+    d = sub.add_parser("doctor", help="say whether this machine is ready to launch, and what to fix if not")
+    d.add_argument("--deep", action="store_true", help="also ask each provider whether its key works (up to a minute)")
+    d.add_argument("--json", action="store_true")
+    f = sub.add_parser("first-run", help="one small real fine-tune on a rented GPU, to check a new setup (a few cents)")
+    f.add_argument("--cloud", required=True, choices=["modal", "hyperbolic", "lambda"])
+    f.add_argument("--gpu", default=None)
+    f.add_argument("--usd-per-hour", type=float, default=None, help="the GPU's price, for Modal GPUs reel has no list price for")
+    f.add_argument("--budget", type=float, default=1.0, help="the most it may cost (default $1)")
+    f.add_argument("--steps", type=int, default=300)
+    f.add_argument("--yes", action="store_true", help="do not ask before renting")
     r = sub.add_parser("register", help="register a circuitreel run directory")
     r.add_argument("path")
     r.add_argument("--name", default=None)
@@ -22,6 +33,15 @@ def main(argv=None) -> int:
     elif a.cmd == "serve":
         from .web import serve
         serve(a.host, a.port)
+    elif a.cmd == "doctor":
+        import json
+        from . import doctor
+        report = doctor.check(deep=a.deep)
+        print(json.dumps(report, indent=1) if a.json else doctor.text(report))
+        return 0 if report["ready"] else 1
+    elif a.cmd == "first-run":
+        from .firstrun import first_run
+        return first_run(a.cloud, a.gpu, a.usd_per_hour, a.budget, a.steps, a.yes)
     else:
         from . import runs
         from .index import Index

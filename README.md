@@ -15,14 +15,26 @@ reel does not train or probe anything itself, and it does not guard a machine on
 are always circuitreel's, guarding is always rentguard's, and reel launches, joins and serves.
 [docs/architecture.md](docs/architecture.md) is the full statement of that rule.
 
+## Start here
+
+[docs/first-run.md](docs/first-run.md) goes from nothing to a checked fine-tune on a rented GPU: install, connect
+one provider, `reel doctor`, `reel first-run --cloud modal`, then your own data.
+
 ## Install
 
 Python 3.11 or later for reel; circuitreel and rentguard alone run on older versions (see each README).
 
 ```bash
+./install.sh --providers     # everything, with SkyPilot and Modal for renting; see ./install.sh --help
+reel doctor                  # what is ready, and what to fix
+```
+
+By hand, for development:
+
+```bash
 uv venv --python 3.12 .venv && source .venv/bin/activate
 uv pip install torch --index-url https://download.pytorch.org/whl/cpu      # or your usual torch
-uv pip install -e packages/circuitreel -e packages/rentguard -e 'packages/reel[test]'
+uv pip install -e packages/circuitreel -e packages/rentguard -e 'packages/reel[test,local]'
 ```
 
 Any one package installs alone: `uv pip install -e packages/rentguard`.

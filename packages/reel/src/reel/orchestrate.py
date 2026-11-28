@@ -33,10 +33,23 @@ ROW = re.compile(r"^(\S+)\s+([\d.]+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(
 NO_AUTODOWN = ("hyperbolic",)     # found by launching: "autodown: Auto-down not supported" (SkyPilot 0.14.3)
 
 
+def find_tool(name: str, env: str) -> Optional[str]:
+    """Where a provider's command is: the variable that names it, the PATH, beside this Python (one environment for
+    everything), or the tools folder the installer makes (``~/.reel/tools``, since SkyPilot's pins and ours differ)."""
+    named = os.environ.get(env)
+    if named and named != "off":
+        return named
+    for folder in (None, Path(sys.executable).parent, Path("~/.reel/tools/bin").expanduser()):
+        found = shutil.which(name) if folder is None else (str(folder / name) if (folder / name).exists() else None)
+        if found:
+            return found
+    return None
+
+
 def sky_bin() -> str:
-    found = os.environ.get("REEL_SKY") or shutil.which("sky")
+    found = find_tool("sky", "REEL_SKY")
     if not found:
-        raise ReelError("SkyPilot's `sky` command is not on this machine's PATH (set REEL_SKY to where it is)")
+        raise ReelError("SkyPilot's `sky` command was not found (set REEL_SKY to where it is, or run `reel doctor`)")
     return found
 
 
@@ -409,22 +422,39 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
 
 
 def modal_bin() -> str:
-    found = os.environ.get("REEL_MODAL") or shutil.which("modal")
+    found = find_tool("modal", "REEL_MODAL")
     if not found:
-        raise ReelError("Modal's `modal` command is not on this machine's PATH (set REEL_MODAL to where it is)")
+        raise ReelError("Modal's `modal` command was not found (set REEL_MODAL to where it is, or run `reel doctor`)")
     return found
+
+
+# Modal's list prices per GPU-hour, read from modal.com/pricing on 27 November 2026. Used when a launch gives no
+# price, and said in the plan; a price given with the launch always wins. They will go stale.
+MODAL_PRICES = {"T4": 0.59, "L4": 0.80, "A10": 1.10, "A10G": 1.10, "L40S": 1.95, "A100": 2.10, "A100-40GB": 2.10,
+                "A100-80GB": 2.50, "H100": 3.95, "H200": 4.54}
+
+
+def modal_price(gpu: str, given: Optional[float], what: str = "usd_per_hour"):
+    """``(price, where it came from)`` for a Modal GPU."""
+    if given is not None:
+        return given, "given with the launch"
+    listed = MODAL_PRICES.get((gpu or "").split(":")[0].upper())
+    if listed is None:
+        raise ReelError(f"for {gpu} on Modal pass {what}, its hourly price from modal.com/pricing: reel knows the list "
+                        f"prices of {', '.join(sorted(MODAL_PRICES))} only, and the budget cannot be enforced without one")
+    return listed, "Modal's list price on 27 November 2026; pass a price to override"
 
 
 def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, confirm_spend, usd_per_hour,
                   weights="auto", probe="after", follow_gpu=None, follow_usd_per_hour=None) -> S.Launch:
-    if usd_per_hour is None or usd_per_hour <= 0:
-        raise ReelError("for Modal pass usd_per_hour, the GPU's hourly price from modal.com/pricing: SkyPilot's "
-                        "catalogue has no Modal prices, and the budget cannot be enforced without one")
+    usd_per_hour, price_from = modal_price(gpu, usd_per_hour)
+    if usd_per_hour <= 0:
+        raise ReelError("usd_per_hour must be positive")
+    if follow_gpu:
+        follow_usd_per_hour, _ = modal_price(follow_gpu, follow_usd_per_hour, "follow_usd_per_hour")
     if setup:
         raise ReelError("setup is a shell script for a rented machine; on Modal the container image is built from reel's "
                         "pinned environment (reel/environment.lock), and a script that needs more is not supported yet")
-    if follow_gpu and (follow_usd_per_hour is None or follow_usd_per_hour <= 0):
-        raise ReelError("for a second GPU on Modal pass follow_usd_per_hour, its hourly price from modal.com/pricing")
     rate = round(usd_per_hour + (follow_usd_per_hour or 0 if follow_gpu else 0), 4)
     worst = round(rate * max_hours, 2)
     if worst > budget_usd:
@@ -437,7 +467,7 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
     name = work.cluster(request_id)
     run_dir = state_dir() / "rented" / name
     plan = {"backend": "modal", "cluster": name, "gpu": gpu, "cloud": "modal", "usd_per_hour": rate,
-            "trainer_usd_per_hour": usd_per_hour, "weights": weights, "probe": probe, "until": "exit",
+            "trainer_usd_per_hour": usd_per_hour, "price_from": price_from, "weights": weights, "probe": probe, "until": "exit",
             "follow": {"gpu": follow_gpu, "usd_per_hour": follow_usd_per_hour} if follow_gpu else None,
             "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.workdir(run_dir),
             "script": work.name, "args": work.args,

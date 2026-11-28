@@ -10,6 +10,13 @@ from __future__ import annotations
 from pathlib import Path
 
 
+def sample() -> dict:
+    """A small data set to try a template on before using your own: 108 one-line film reviews labelled positive or
+    negative, as ``{"prompt", "answer"}`` pairs, and 20 held-out ones as probes. ``{"data": path, "probes": path}``."""
+    here = Path(__file__).parent / "sample"
+    return {"data": here / "reviews.jsonl", "probes": here / "reviews-probes.jsonl"}
+
+
 def available() -> dict:
     """``{name: path}`` of every template."""
     return {p.stem: p for p in sorted(Path(__file__).parent.glob("*.py")) if p.stem != "__init__"}

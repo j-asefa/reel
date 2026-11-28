@@ -176,6 +176,20 @@ record came back beside the run, `run_status` read it, and the machine was torn 
 All three give 0.000 at step 0 and 0.925 at step 50, and chat retention kept 60 of 60 each time. The two A10s
 agree at every step; the H100 differs from them by one review in 120 at steps 200 and 300.
 
+## Setting up, and when something goes wrong
+
+`reel doctor` (and the `check_setup` tool) says for each provider whether a launch could work and, for each
+problem, the one thing to do. `reel first-run --cloud NAME` then proves the setup with one small real fine-tune:
+on Modal, 28 November 2026, it took about two minutes and $0.04, and ended with the machine confirmed gone.
+`./install.sh` at the repository's root installs all of it; it has been run on Linux, with and without
+`--providers`, and not yet on a Mac. [docs/first-run.md](../../docs/first-run.md) is the walk-through.
+
+When a launch does not end well, the machine half of `run_status` carries `advice`: what to do next, read from
+how the run ended and from what the job printed (a data file that was not uploaded, a GPU out of memory, a gated
+model, no capacity, a teardown that is not confirmed). Where nothing it knows matches, it says where the log is
+and guesses nothing. Modal GPUs with a known list price (A10, L40S, A100, H100 and a few more, as read on 27
+November 2026) no longer need `usd_per_hour`; the plan says where the price came from.
+
 ## Your own data
 
 `launch` takes `files`: paths on this machine to the data and anything else the script reads. They are uploaded
@@ -264,7 +278,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 57 tests
+cd packages/reel && pytest -q tests        # 60 tests
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch

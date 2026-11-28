@@ -37,7 +37,7 @@ def _launch(run_dir: Path, launch_job: Optional[dict] = None) -> Optional[dict]:
     if not launched:
         return None
     keep = ("cluster", "cloud", "gpu", "state", "usd_per_hour", "estimated_usd", "budget_usd", "max_hours", "started_unix",
-            "ended_unix", "ending", "teardown", "rentguard")
+            "ended_unix", "ending", "teardown", "rentguard", "probed", "snapshots_here", "follow")
     out = {k: launched.get(k) for k in keep}
     gone = launch_job is not None and launch_job["state"] not in ("queued", "running", "unknown")
     if gone and out["state"] in ("launching", "training") and out["ended_unix"] is None:
@@ -47,6 +47,8 @@ def _launch(run_dir: Path, launch_job: Optional[dict] = None) -> Optional[dict]:
                    ending=f"the launch job is gone ({launch_job.get('note') or launch_job['state']}) and recorded no ending",
                    teardown="not done by the launch job: the provider's own limit or rentguard ends the run; "
                             "call terminate to end it now and to be sure")
+    from . import advice
+    out["advice"] = advice.for_run(run_dir, out)                # what to do next, when it did not end well
     return out
 
 

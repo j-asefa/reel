@@ -318,8 +318,10 @@ elif a[:2] == ["volume", "get"]:
 
 
 def test_modal_needs_a_price_and_only_plans_without_the_two_switches(index, modal, monkeypatch):
-    with pytest.raises(runs.ReelError, match="pass usd_per_hour"):
-        orchestrate.launch(index, "m0", gpu="A10", cloud="modal", max_hours=1, budget_usd=5, template="lora")
+    with pytest.raises(runs.ReelError, match="for B200 on Modal pass usd_per_hour"):
+        orchestrate.launch(index, "m0", gpu="B200", cloud="modal", max_hours=1, budget_usd=50, template="lora")
+    listed = orchestrate.launch(index, "m0", gpu="A10", cloud="modal", max_hours=1, budget_usd=5, template="lora").plan
+    assert listed["usd_per_hour"] == 1.1 and "list price on 27 November 2026" in listed["price_from"]     # a known GPU needs no price
     with pytest.raises(runs.ReelError, match=r"could cost \$11.0, over the budget"):
         orchestrate.launch(index, "m0", gpu="A10", cloud="modal", max_hours=10, budget_usd=5, template="lora", usd_per_hour=1.1)
     with pytest.raises(runs.ReelError, match="setup is a shell script"):
@@ -523,8 +525,8 @@ def test_launch_refuses_settings_it_cannot_honour(index, sky, modal):
         orchestrate.launch(index, "x", probe="live", **ask)
     with pytest.raises(runs.ReelError, match='built for cloud "modal" and "hyperbolic" only'):
         orchestrate.launch(index, "x", follow_gpu="A10", **ask)
-    with pytest.raises(runs.ReelError, match="pass follow_usd_per_hour"):
-        orchestrate.launch(index, "x", cloud="modal", usd_per_hour=1.1, follow_gpu="A10", **ask)
+    with pytest.raises(runs.ReelError, match="for B200 on Modal pass follow_usd_per_hour"):
+        orchestrate.launch(index, "x", cloud="modal", usd_per_hour=1.1, follow_gpu="B200", **ask)
     with pytest.raises(runs.ReelError, match=r"with A10 to follow on at \$1.1/h, for 3 h could cost \$6.6, over the budget"):
         orchestrate.launch(index, "x", cloud="modal", usd_per_hour=1.1, follow_gpu="A10", follow_usd_per_hour=1.1,
                            gpu="A10", max_hours=3, budget_usd=5, template="lora")
@@ -683,7 +685,71 @@ def test_the_server_lists_every_tool(index):
             refused = await client.call_tool("start_following", {"run_id": "nope", "request_id": "r"})
             return sorted(t.name for t in tools), waited.structured_content, refused
     names, waited, refused = asyncio.run(go())
-    assert names == ["cancel_job", "findings", "job_status", "launch", "launch_probe", "list_offers", "list_runs", "register_run",
+    assert names == ["cancel_job", "check_setup", "findings", "job_status", "launch", "launch_probe", "list_offers", "list_runs", "register_run",
                      "run_status", "series", "start_export", "start_following", "start_probe", "start_training",
                      "terminate", "verdicts", "wait_for_event"]
     assert waited["schema"] == "reel.events/1" and waited["events"] == [] and refused.is_error
+
+
+# ------------------------------------------------------------------ is this machine ready, and what to do when it is not
+def test_the_setup_check_names_each_problem_and_its_fix(index, monkeypatch, tmp_path):
+    from reel import doctor
+    monkeypatch.setenv("HOME", str(tmp_path))                     # a machine with nothing on it
+    for name in ("REEL_MODAL", "REEL_SKY", "MODAL_TOKEN_ID", "HYPERBOLIC_API_KEY", "HYPERBOLIC_API_TOKEN", "LAMBDA_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(orchestrate, "find_tool", lambda name, env: None)
+    bare = doctor.check()
+    assert bare["ready"] == [] and bare["spend_allowed"] is False and bare["schema"] == "reel.setup/1"
+    assert "modal command is not installed" in bare["providers"]["modal"]["problems"][0]["problem"]
+    assert "~/.hyperbolic/api_key" in bare["providers"]["hyperbolic"]["problems"][0]["fix"]
+    assert "connect one provider" in bare["next"][0] and "problem:" in doctor.text(bare) and "fix:" in doctor.text(bare)
+    # with the command and a token, Modal is ready; the server still may not spend, and the report says how to try it
+    tool = tmp_path / "modal"
+    tool.write_text("#!/bin/sh\nexit 0\n")
+    tool.chmod(0o755)
+    monkeypatch.setattr(orchestrate, "find_tool", lambda name, env: str(tool) if name == "modal" else None)
+    (tmp_path / ".modal.toml").write_text("[x]\n")
+    ready = doctor.check()
+    assert ready["ready"] == ["modal"] and "reel first-run --cloud modal" in ready["next"][0]
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    assert doctor.check()["next"] == ["ready to launch on modal"]
+
+
+def test_advice_says_what_to_do_in_the_users_terms():
+    from reel import advice
+    assert advice.explain({"state": "done", "teardown": "ok", "probed": True}) == []
+    lost = advice.explain({"state": "lost", "ending": "the launch job is gone", "teardown": "not done by the launch job"})
+    assert len(lost) == 1 and "call terminate" in lost[0]
+    data = advice.explain({"state": "stopped", "ending": "the function ended (exit 1)", "teardown": "ok"},
+                          "SystemExit: train.jsonl is not a file here (/root/work). A rented machine only has the files")
+    assert len(data) == 1 and "files=[...]" in data[0]
+    oom = advice.explain({"state": "stopped", "ending": "the job on the machine ended (exit 1)", "teardown": "ok"},
+                         "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate")
+    assert "lower --batch" in oom[0]
+    assert "raise max_hours" in advice.explain({"state": "stopped", "ending": "max_hours (0.1) reached", "teardown": "ok"})[0]
+    assert "no capacity" in advice.explain({"state": "failed", "ending": "sky launch exited 1", "teardown": "ok"})[0]
+    unknown = advice.explain({"state": "stopped", "ending": "the job on the machine failed", "teardown": "ok"}, "something odd")
+    assert "remote-job.log" in unknown[0]                                       # no guess: where to look
+    stuck = advice.explain({"state": "stopped", "ending": "cancelled", "teardown": "NOT confirmed stopped after 240 s (Modal says active)"})
+    assert any("teardown is not confirmed" in line for line in stuck)
+    assert "not probed" in advice.explain({"state": "done", "teardown": "ok", "probed": False})[0]
+
+
+def test_the_guided_first_run_plans_asks_and_runs_one_small_launch(index, modal, monkeypatch, tmp_path):
+    from reel import doctor, firstrun
+    monkeypatch.setattr(doctor, "check", lambda deep=False: {"providers": {"modal": {"ready": True, "problems": []},
+                        "lambda": {"ready": False, "problems": [{"problem": "no cloud credentials", "fix": "add the key"}]}},
+                        "guard": {"installed": False}})
+    said = []
+    assert firstrun.first_run("lambda", say=said.append) == 2 and "fix:     add the key" in "\n".join(said)
+    said.clear()
+    assert firstrun.first_run("modal", say=said.append, ask=lambda q: "n") == 0
+    assert said[-1] == "nothing was rented" and "cannot cost more than $0.28" in "\n".join(said) and modal["calls"]() == []
+    said.clear()
+    monkeypatch.delenv("REEL_ALLOW_SPEND", raising=False)
+    code = firstrun.first_run("modal", say=said.append, ask=lambda q: "y", poll_s=0.3)
+    text = "\n".join(said)
+    assert code == 0 and said[-1].startswith("it worked") and "teardown: ok" in text, text
+    assert "the task it was taught" in text and "input checks:" in text
+    work = Path(runs._json(next(Path(os.environ["REEL_STATE"], "rented").glob("*/launch-plan.json")))["workdir"])
+    assert sorted(p.name for p in work.iterdir()) == ["lora.py", "reviews-probes.jsonl", "reviews.jsonl"]   # the sample went up

@@ -164,6 +164,16 @@ def build(index: Optional[Index] = None) -> MCPServer:
 
     @mcp.tool()
     @_told
+    def check_setup(deep: bool = False) -> dict:
+        """Is this machine ready to launch? For each provider (modal, hyperbolic, lambda through SkyPilot): ready or
+        not, and for each problem the one thing to do about it. Also whether this server may spend, and whether
+        rentguard is installed as the second guard. Rents nothing. deep also asks each provider whether its key
+        works, which can take a minute. Call this before a first launch, and when a launch is refused."""
+        from . import doctor
+        return doctor.check(deep)
+
+    @mcp.tool()
+    @_told
     def list_offers(gpu: str, cloud: Optional[str] = None, limit: int = 20) -> S.Offers:
         """List prices for renting a GPU type ("A10", "H100:1", "RTX4090"), cheapest first, from SkyPilot's
         catalogue. Costs nothing. Availability is not checked."""
