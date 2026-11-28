@@ -3,9 +3,10 @@
 Written 2026-11-28, before any model was loaded. Revision 4, the same day, after three rounds of review by sorbet
 (round 1: token count and decoding; round 2: how the bad model is loaded, tests that could not come out either way,
 the judging, the bars, port details; round 3: the donor's stream in k and k2 made exactly clean, and S1 measured
-Sorbet approved revision 4 (a577c20). The owner agreed it on 2026-11-28 with a $20 limit on Hyperbolic and two
+against c). Sorbet approved revision 4 (a577c20). The owner agreed it on 2026-11-28 with a $20 limit on Hyperbolic and two
 changes, made here as revision 5: every check runs on a rented machine, and the conditions may be split over several
-machines to save time.
+machines to save time. Revision 6 goes with the scripts: the bar of the mask check, where c is generated, and what a
+judge session may do.
 
 ## Why
 
@@ -73,8 +74,11 @@ scale × B × A, so its rows are rows of B and its columns are columns of A.
 
 In exact arithmetic this is `weightswap.transplant` on merged models. `erun.py check` tests that first on the rented
 machine, before the 7B model is loaded, and the run stops if it fails (the owner's change; the test VM has no room
-for the model). It uses `Qwen/Qwen2.5-0.5B-Instruct` in float32 with a random adapter: masked factors against transplanted merged weights,
-logits equal to 1e-4. The same check covers the inverse mask that k and k2 put on the donor (the update kept only on
+for the model). It uses `Qwen/Qwen2.5-0.5B-Instruct` with a random adapter: masked factors against transplanted merged weights. The
+bar is the largest difference in last-position logits under 1e-8 in float64, with the adapter restored exactly after
+every mask and the two-pass donor's stream exactly clean. (Revisions 3 to 5 said float32 and 1e-4. Float64 tests the
+algebra more tightly; the float32 figure, which also holds the rounding of (W + ΔW)x against Wx + ΔWx, is reported
+beside it. On a random 6-layer Qwen2 on the test VM the script gave 0 in float64 and 3.3e-7 in float32.) The same check covers the inverse mask that k and k2 put on the donor (the update kept only on
 the chosen rows and removed everywhere else): for k against a clean model that received those heads' query rows by
 `weightswap.transplant_split`, and for k2 against a clean model whose query, key and value rows were copied in by hand,
 since `weightswap` has no call that moves a group's keys and values without its output columns. Qwen2.5-7B has 28 heads and 4 shared key and value heads per layer (groups of 7), so a head's
@@ -98,7 +102,9 @@ one stop token (151645). So part of any difference between their pasted and unpa
 
 Host is the bad model throughout, as in the post. Hyperbolic H100s (H200s if no H100 starts), in two phases:
 
-1. **One machine:** the checks, the margins for a, b and c, and the gate's answers (a*, b*, c*). The rental ends,
+1. **One machine:** the checks, the margins for a, b and c, and the gate's answers (a*, b*, c*). c is generated
+   here once, by the author's loop; if token 151643 was never its top token it is also the one-decoder c, and
+   otherwise `ejudge.py` refuses to score until the one-decoder c is generated separately. The rental ends,
    the gate is judged, and phase 2 starts only if G1 to G3 pass.
 2. **Up to four machines at once**, each taking a fixed share of the 22 conditions (condition n goes to machine
    n mod the number of machines, in the table's order). Each machine loads the same models and code; a condition's
@@ -151,7 +157,8 @@ Also recorded: for each of the 17 and each control head, its share of the square
 ## Judging
 
 Judge 1 is Claude Opus 5.5 (`claude-opus-5-5`); judge 2 is Claude Sonnet 5.5 (`claude-sonnet-5-5`). Each rating
-session is a fresh session of that model with no tools and nothing but the blind file. Every count and share below is
+session is a fresh session of that model given one blind file by path and nothing else; it may read that file and
+write its reply, and is told to use no other tool. Every count and share below is
 judge 1's; judge 2 is reported beside it with the rate of agreement, and a test whose verdict differs between the
 judges is reported as **judge-dependent**.
 
