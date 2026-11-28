@@ -382,6 +382,13 @@ def main(argv=None) -> int:
                 child.wait(timeout=30)
             except subprocess.TimeoutExpired:
                 child.kill()
+        try:
+            # Modal's output is written straight into the log as it arrives, so a passed key a script printed is in
+            # that file while the run goes on; it is taken out here, once the run is over.
+            log = local / "remote-job.log"
+            log.write_text(mirror.scrub(log.read_text(errors="replace"), plan.get("pass_env")))
+        except OSError:
+            pass
         stopped, how = stop_app(modal, name, wait_s=float(plan.get("stop_wait_s", 240.0)), every=float(plan.get("stop_every_s", 5.0)))
         status["teardown"] = how
         if stopped:                                              # a volume deleted under a live function makes it restart

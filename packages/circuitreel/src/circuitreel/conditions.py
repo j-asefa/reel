@@ -146,7 +146,9 @@ def load(folder) -> list:
     """The records in a folder, or in several (the folders of a run spread over machines)."""
     folders = [folder] if isinstance(folder, (str, os.PathLike)) else list(folder)
     rows = []
-    for p in sorted(q for f in folders for q in Path(f).glob("condition_*.json")):
+    # By the record's own file name first, then by folder: sorted by whole path, the order of conditions spread over
+    # machines followed the machines' folder names, which are hashes, so the same study listed them differently.
+    for p in sorted((q for f in folders for q in Path(f).glob("condition_*.json")), key=lambda q: (q.name, str(q))):
         try:
             row = json.loads(p.read_text())
         except ValueError:

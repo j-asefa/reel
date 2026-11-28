@@ -478,7 +478,7 @@ def main(argv=None) -> int:
             if rc in (0, 23, 24):
                 said = subprocess.run(ssh + ["tail -c 200000 ~/reel_job.log 2>/dev/null"], capture_output=True, text=True)
                 if said.returncode == 0 and said.stdout:
-                    (local / "remote-job.log").write_text(said.stdout)
+                    (local / "remote-job.log").write_text(mirror.scrub(said.stdout, plan.get("pass_env")))
                     facts = machine_facts(said.stdout)
                     if facts and facts != status.get("machine"):
                         status["machine"] = facts
@@ -558,7 +558,7 @@ def main(argv=None) -> int:
             try:
                 log = subprocess.run(ssh_base(plan, endpoint) + ["tail -c 200000 ~/reel_job.log"], capture_output=True, text=True, timeout=60)
                 if log.stdout or not (local / "remote-job.log").exists():     # keep the last copy if the machine is gone
-                    (local / "remote-job.log").write_text(log.stdout or "")
+                    (local / "remote-job.log").write_text(mirror.scrub(log.stdout or "", plan.get("pass_env")))
                 if machine_facts(log.stdout or ""):
                     status["machine"] = machine_facts(log.stdout)
             except (OSError, subprocess.SubprocessError):

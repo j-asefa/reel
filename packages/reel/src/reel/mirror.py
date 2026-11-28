@@ -122,6 +122,18 @@ def close_record(local: Path, teardown: str, by: str = "terminate") -> bool:
     return True
 
 
+def scrub(text: str, names) -> str:
+    """``text`` with the value of every passed variable replaced by its name. What a job prints comes back here as
+    ``remote-job.log``, which the agent and the page read: a script that prints its environment, or a library that
+    logs the key it was given, must not bring a passed key back with it. Values under eight characters are left:
+    they are settings (a project name), and replacing a short string everywhere would damage the log."""
+    for name in names or []:
+        value = os.environ.get(str(name)) or ""
+        if len(value) >= 8:
+            text = text.replace(value, f"[{name}: hidden by reel]")
+    return text
+
+
 def state(local: Path):
     for name in ("spool.json", "weights.json"):
         try:

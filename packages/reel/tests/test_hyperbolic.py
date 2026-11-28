@@ -172,6 +172,22 @@ def test_passed_variables_reach_the_job_and_their_values_stay_out_of_this_machin
     assert not any(secret in p.read_text(errors="ignore") for p in path.parent.rglob("*") if p.is_file())
 
 
+def test_a_passed_key_the_job_prints_does_not_come_back_in_its_log(world, monkeypatch):
+    """A script that prints its environment, or a library that logs the key it was given: the log comes back here,
+    where the agent and the page read it, with the value replaced by the variable's name."""
+    secret = "wandb-key-0123456789abcdef"
+    monkeypatch.setenv("WANDB_API_KEY", secret)
+    monkeypatch.setenv("WANDB_PROJECT", "demo")                  # a short setting, not a key: left as it is
+    path = plan_for(world, '. ~/reel_env.sh; echo "my key is $WANDB_API_KEY in project $WANDB_PROJECT"; ' + FINISHES)
+    plan = json.loads(path.read_text())
+    plan["pass_env"] = ["WANDB_API_KEY", "WANDB_PROJECT"]
+    path.write_text(json.dumps(plan))
+    assert hyperjob.main([str(path)]) == 0
+    log = (path.parent / "remote-job.log").read_text()
+    assert "my key is [WANDB_API_KEY: hidden by reel] in project demo" in log
+    assert not any(secret in p.read_text(errors="ignore") for p in path.parent.rglob("*") if p.is_file())
+
+
 def test_a_lost_answer_to_the_rent_request_does_not_rent_twice(world):
     world["state"]["lose_response"] = True
     path = plan_for(world, FINISHES)

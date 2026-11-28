@@ -221,7 +221,7 @@ def main(argv=None) -> int:
                 # On Slurm `sky logs --no-follow` prints nothing for a job that has ended (seen on SkyPilot 0.14.3),
                 # and teardown removes the files: so read the job's own log files from the shared home.
                 text += slurm_logs(cluster, local)
-            (local / "remote-job.log").write_text(text)
+            (local / "remote-job.log").write_text(mirror.scrub(text, plan.get("pass_env")))
         except (OSError, subprocess.SubprocessError) as e:
             (local / "remote-job.log").write_text(f"could not fetch the job's log: {e}\n")
         for attempt in range(3):
