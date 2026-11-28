@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -115,7 +116,7 @@ def close_record(local: Path, teardown: str, by: str = "terminate") -> bool:
     if record.get("ended_unix") is not None or record.get("state") not in ("launching", "training"):
         return False
     record.update(state="stopped", ending=f"ended by {by}, after the launch job was gone", teardown=teardown, ended_unix=time.time())
-    tmp = local / "launch.json.tmp"
+    tmp = local / f"launch.json.{os.getpid()}.tmp"                # the launch job may be writing the record too
     tmp.write_text(json.dumps(record, indent=1) + "\n")
     tmp.replace(path)
     return True
@@ -130,14 +131,21 @@ def state(local: Path):
     return None
 
 
-def outcome(local: Path, exited_ok: bool) -> tuple:
+def outcome(local: Path, exited_ok: bool, record_expected: bool = False) -> tuple:
     """``(finished, note)`` for a launch whose job has ended. A run with a circuitreel record is finished when the
     record says so. A script that keeps no record at all (a measurement, an evaluation, anything that is not a
     watched training run) is judged by its exit code: exit 0 is a finished job, and the note says nothing was
-    recorded, so nobody reads "done" as "a training run was checked"."""
+    recorded, so nobody reads "done" as "a training run was checked".
+
+    ``record_expected``: the launch asked for something that needs a record (a template, which always keeps one, or
+    a probe after the run). Then exit 0 without a record is not a finished launch: a training script that died
+    before circuitreel wrote anything and still exited 0 must not read as done."""
     recorded = state(local)
     if recorded == "finished":
         return True, None
+    if recorded is None and exited_ok and record_expected:
+        return False, ("the script exited 0 but kept no circuitreel record, and this launch expected one (a template, or "
+                       'a probe after the run). For a script that is not a watched training run, launch with probe="none"')
     if recorded is None and exited_ok:
         return True, ("the script exited 0 and kept no circuitreel record, so there is no run to check or probe; "
                       "what it wrote to $REEL_RUN_DIR is in the launch folder")

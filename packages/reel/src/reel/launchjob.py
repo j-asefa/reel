@@ -190,7 +190,7 @@ def main(argv=None) -> int:
             status["delivered"] = mirror.deliver(plan, local) if status.get("job_result") == "succeeded" else []
             ended = "finished" if "run.json" in status["delivered"] else "stopped"
         elif by_exit:                                            # a training run, with or without a probe after it
-            finished, note = mirror.outcome(local, status.get("job_result") == "succeeded")
+            finished, note = mirror.outcome(local, status.get("job_result") == "succeeded", bool(plan.get("record_expected")))
             if note:
                 status["note"] = note
             ended = "finished" if finished else "stopped"

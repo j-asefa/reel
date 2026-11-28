@@ -435,7 +435,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         # builds until one saw the GPU; of the first seven real launches, five failed or trained on the CPU because
         # of what the machine's image had or lacked.
         "setup": _setup(setup, packages, shared=slurm), "environment": None if setup else environment.summary(),
-        "packages": list(packages or []),
+        "packages": list(packages or []), "record_expected": bool(work.probe or work.template or probe != "none"),
         "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL={rental} "
                 "TOKENIZERS_PARALLELISM=false\n"
                 + (# the launch's home is removed at teardown: keep downloaded models in the account's own cache
@@ -538,7 +538,7 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
             "script": work.name, "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
             "weights": weights, "ssh_key": str(key), "ssh_public_key_id": key_id, "autodown": False,
             "setup": _setup(setup, packages), "environment": None if setup else environment.summary(),
-            "packages": list(packages or []),
+            "packages": list(packages or []), "record_expected": bool(work.probe or work.template or probe != "none"),
             "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
                     "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
                     + GPU_CHECK + "\n" + work.remote(max_hours, probe)),
@@ -613,6 +613,7 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
     run_dir = state_dir() / "rented" / name
     plan = {"backend": "modal", "cluster": name, "gpu": gpu, "cloud": "modal", "usd_per_hour": rate,
             "trainer_usd_per_hour": usd_per_hour, "price_from": price_from, "weights": weights, "probe": probe, "until": "exit",
+            "record_expected": bool(work.probe or work.template or probe != "none"),
             "follow": {"gpu": follow_gpu, "usd_per_hour": follow_usd_per_hour} if follow_gpu else None,
             "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.workdir(run_dir),
             "script": work.name, "args": work.args,
@@ -724,7 +725,10 @@ def terminate(index: Index, cluster: str, request_id: str) -> S.Job:
     # A launch job that is still running for this machine is stopped first: it ends the rental itself and writes
     # how the launch ended. Left alone it would go on waiting for a machine that is gone, its record saying
     # "launching" or "training" and its estimate still counting, until its own time limit.
-    for held in jobs.for_run(index, str(run_dir)):
+    # Hyperbolic only: there the launch job's own teardown and this one are both safe to repeat, and it has been
+    # run for real. A SkyPilot launch job would run `sky down` at the same moment as this job does, which has not
+    # been tried; on Modal both sides stop the app, also untried. Those two are left as they were.
+    for held in jobs.for_run(index, str(run_dir)) if plan.get("backend") == "hyperbolic" else []:
         if held["kind"] == "launch":
             jobs.cancel(index, held["job_id"])
     return jobs.start(index, "terminate", str(run_dir), command, request_id, {"cluster": cluster}, env=env)

@@ -46,6 +46,9 @@ def world(tmp_path, monkeypatch):
                 return self.send(200, {"items": list(state["active"].values())})
             if self.path.startswith("/v2/on-demand/rental?rentalId="):
                 rid = self.path.split("=")[1]
+                if state.get("slow_to_list", 0) > 0:             # a provider that does not list a new rental at once
+                    state["slow_to_list"] -= 1
+                    return self.send(200, {"rental": {}})
                 return self.send(200, {"rental": state["active"].get(rid, {})})
             self.send(404, {"detail": "Not Found"})
 
@@ -453,3 +456,87 @@ def test_launch_job_and_group_are_commands_too_and_a_plan_rents_nothing(world, c
     assert "over the budget" in capsys.readouterr().err
     assert cli.main(["job", "nothing-by-this-name"]) == 2 and cli.main(["group", "from-the-shell"]) == 2
     assert world["state"]["posts"] == 0
+
+
+# ---- after sorbet's review of the three fixes
+
+def test_a_record_is_still_expected_from_a_template_or_a_launch_that_asked_for_a_probe(tmp_path):
+    from reel import mirror
+    assert mirror.outcome(tmp_path, True) [0] is True and "kept no circuitreel record" in mirror.outcome(tmp_path, True)[1]
+    finished, note = mirror.outcome(tmp_path, True, record_expected=True)
+    assert finished is False and "expected one" in note and 'probe="none"' in note
+    assert mirror.outcome(tmp_path, False) == (False, None) and mirror.outcome(tmp_path, False, True) == (False, None)
+    (tmp_path / "spool").mkdir()
+    (tmp_path / "spool" / "spool.json").write_text(json.dumps({"state": "training"}))
+    assert mirror.outcome(tmp_path, True) == (False, None)           # a record that does not say finished is never overridden
+    (tmp_path / "spool" / "spool.json").write_text(json.dumps({"state": "finished"}))
+    assert mirror.outcome(tmp_path, False, True) == (True, None)
+
+
+def test_the_plan_says_whether_a_record_is_expected(world):
+    index = Index()
+    script = world["tmp"] / "study" / "measure.py"
+    script.parent.mkdir()
+    script.write_text("print('hi')\n")
+    common = dict(gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3)
+    assert orchestrate.launch(index, "e1", script=str(script), probe="none", **common).plan["record_expected"] is False
+    assert orchestrate.launch(index, "e2", script=str(script), **common).plan["record_expected"] is True       # probe "after"
+    assert orchestrate.launch(index, "e3", template="lora", probe="none", **common).plan["record_expected"] is True
+
+
+def test_a_rental_the_provider_is_slow_to_list_is_not_taken_for_one_ended_from_outside(world):
+    world["state"]["slow_to_list"] = 6
+    path = plan_for(world, FINISHES)
+    assert hyperjob.main([str(path)]) == 0
+    record = json.loads((path.parent / "launch.json").read_text())
+    assert record["state"] == "done" and world["state"]["posts"] == 1
+
+
+def test_terminate_leaves_a_skypilot_launch_job_alone(world, monkeypatch):
+    """Cancelling the launch job is for Hyperbolic, where both teardowns are safe to repeat and it has been run for
+    real. A SkyPilot launch job would run `sky down` at the same moment as the terminate job."""
+    from reel import jobs
+    from reel.index import state_dir
+    sky = world["tmp"] / "bin" / "sky"
+    sky.write_text("#!/bin/sh\nexit 0\n")
+    sky.chmod(0o755)
+    monkeypatch.setenv("REEL_SKY", str(sky))
+    index = Index()
+    run_dir = state_dir() / "rented" / "reel-test0010"
+    run_dir.mkdir(parents=True)
+    (run_dir / "launch-plan.json").write_text(json.dumps({"cluster": "reel-test0010", "cloud": "lambda"}))
+    held = jobs.start(index, "launch", str(run_dir), [sys.executable, "-c", "import time; time.sleep(30)"], "launch-10", {})
+    import time
+    time.sleep(1.5)
+    orchestrate.terminate(index, "reel-test0010", "terminate-10")
+    assert jobs._shape(jobs.resolve(index, index.job(job_id=held.job_id))).state == "running"
+    jobs.cancel(index, held.job_id)
+
+
+def test_a_cancelled_launch_says_stopped_at_once_and_two_writers_do_not_share_a_temporary_file(world):
+    """The last copy and the log fetch can take minutes against a machine that is gone; the record must not say
+    "training" for that long after a terminate."""
+    import signal
+    path = plan_for(world, "mkdir -p ~/reel_run; sleep 30")
+    path.write_text(json.dumps(dict(json.loads(path.read_text()), until="exit")))
+    seen = {}
+
+    def cancel():
+        os.kill(os.getpid(), signal.SIGTERM)                         # what jobs.cancel sends the launch job
+
+    def look():
+        seen["record"] = json.loads((path.parent / "launch.json").read_text())
+        seen["tmp"] = [p.name for p in path.parent.glob("launch.json*tmp")]
+    old = signal.getsignal(signal.SIGTERM)
+    threading.Timer(1.5, cancel).start()
+    try:
+        assert hyperjob.main([str(path)]) == 1
+    finally:
+        signal.signal(signal.SIGTERM, old)
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+    record = json.loads((path.parent / "launch.json").read_text())
+    assert record["state"] == "stopped" and record["ending"] == "cancelled" and record["teardown"] == "ok"
+    assert world["state"]["terminated"] == ["R1"]
+    from reel import mirror
+    assert mirror.close_record(path.parent, "ok") is False            # nothing left to repair: it already says how it ended
+    assert not list(path.parent.glob("launch.json*tmp"))

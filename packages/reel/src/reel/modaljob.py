@@ -365,7 +365,7 @@ def main(argv=None) -> int:
             status["delivered"] = mirror.deliver(plan, local) if ok else []
             finished = ok and "run.json" in status["delivered"]
         else:
-            finished, note = mirror.outcome(local, child.poll() == 0)
+            finished, note = mirror.outcome(local, child.poll() == 0, bool(plan.get("record_expected")))
             if note:
                 status["note"] = note
             status["probed"] = (local / "run.json").is_file()

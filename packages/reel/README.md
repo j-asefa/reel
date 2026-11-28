@@ -453,7 +453,9 @@ than what had happened. All three are changed, with tests in `tests/test_hyperbo
   its own files to `$REEL_RUN_DIR` and no record. Before, four such launches that exited 0 with their files
   delivered were each reported as a failed job (exit 1). Now exit 0 is state `done`, and the launch's `note` says
   that nothing was recorded, so `done` is not read as "a training run was checked". A run that does keep a record
-  is judged by the record, as before. The same rule is in the Modal and SkyPilot launch jobs; only Hyperbolic's
+  is judged by the record, as before. A launch that expects a record (a template, or any launch that asks for a
+  probe, which is the default) is not finished without one: exit 0 with no record is then `stopped`, with a note
+  to launch with `probe="none"` if the script is not a training run. The same rule is in the Modal and SkyPilot launch jobs; only Hyperbolic's
   has been run for real with it.
 - **A rental the provider has not started says so, and stops waiting.** Hyperbolic left two rentals "Pending" for
   twenty minutes; the launches showed `launching`, gave no reason and would have waited out their whole time
@@ -462,9 +464,13 @@ than what had happened. All three are changed, with tests in `tests/test_hyperbo
   the rental is ended with "the provider did not start the machine within 15 minutes (it says the rental is
   Pending)". `estimated_usd` still counts from the request to rent, the safe side for the budget; `waited_usd` is
   how much of it was the wait. Whether Hyperbolic bills a pending rental is not known here.
-- **`terminate` also stops the launch job.** Before, it ended the rental and left the launch job waiting for a
-  machine that was gone, its record still `launching` and its estimate still counting. Now it cancels a launch
-  job that is still running for that machine, which then writes how the launch ended. A launch also notices by
+- **`terminate` also stops the launch job, on Hyperbolic.** Before, it ended the rental and left the launch job
+  waiting for a machine that was gone, its record still `launching` and its estimate still counting. Now it
+  cancels a launch job that is still running for that machine. The record says `stopped`, ending `cancelled`, as
+  soon as the job hears of it, and the estimate stops at the moment the rental was known to be over; the job's
+  last copy and log fetch from a machine that is gone can take minutes more before `teardown` is written. On
+  SkyPilot and Modal `terminate` is as it was and leaves the launch job alone: there both would tear the machine
+  down at once, and that has not been tried. A launch also notices by
   itself when its rental is ended from outside (the console, rentguard at its limit): while waiting for the
   machine, and while the job runs once the machine stops answering.
 
@@ -473,6 +479,14 @@ exited 0 ended as `done` with the note and its file here; a launch terminated 20
 closed and its job `cancelled` 47 s later (the launch job first waits out its last copy from a machine that no
 longer answers); the provider's "Pending", then "Running" 54 and 66 s after renting, were in both logs. The
 start limit and the ended-from-outside paths have run only against the stand-in API in the tests.
+
+Sorbet reviewed these three after they were on main (the owner's choice: merge, then fix in follow-ups) and found
+no way they lose money or leave a rental running. What changed after the review: the cancel is Hyperbolic only;
+`stopped` is written at once; the launch job and the terminate job no longer share a temporary file for
+`launch.json`; the estimate stops when the rental is known to be over; a rental the provider is slow to list is
+not taken for one ended from outside; and a record is still expected where the launch asked for one. Those
+changes have run in the tests only, not on a rented machine. What statuses Hyperbolic reports for a rental that
+is over is a guess at its vocabulary (`hyperjob.ENDED`), confirmed only for "Terminated".
 
 ## A launch that is not one training run on one machine
 

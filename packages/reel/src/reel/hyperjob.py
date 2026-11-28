@@ -200,7 +200,7 @@ def answering(plan: dict, rental_id: str, over, every: float, status: Optional[d
     console, rentguard) and after ``start_minutes`` (default 15) without a machine: a rental can sit "Pending" for
     as long as the provider has no machine to give, and the launch's own time limit is far too long to wait."""
     status = status if status is not None else {}
-    began, said, missing = time.time(), None, 0
+    began, said, missing, listed = time.time(), None, 0, False
     limit = float(plan.get("start_minutes", 15.0)) * 60
     while not over():
         now, r = provider_state(rental_id)
@@ -210,10 +210,14 @@ def answering(plan: dict, rental_id: str, over, every: float, status: Optional[d
             if now != said:
                 print(f"the provider says the rental is {now} ({status['waiting_for_machine_s']} s after renting)", flush=True)
                 said = now
-            missing = missing + 1 if now == "not listed" else 0
+            listed = listed or now != "not listed"
+            # "not listed" counts only once the rental has been seen: a provider slow to list a new rental must not
+            # end a good launch as "ended from outside"
+            missing = missing + 1 if (now == "not listed" and listed) else 0
             if now.lower() in ENDED or missing >= 3:
-                status.update(state="stopped", ending=f"the rental was ended from outside this launch while it waited for the machine "
-                                                      f"(the provider says: {now})")
+                status.update(state="stopped", rental_over_unix=time.time(),
+                              ending=f"the rental was ended from outside this launch while it waited for the machine "
+                                     f"(the provider says: {now})")
                 return None
         ep = (r.get("sshEndpoints") or [{}])[0]
         if ep.get("host"):
@@ -369,7 +373,7 @@ def main(argv=None) -> int:
     stopping = {"now": False}
 
     def write():
-        tmp = local / "launch.json.tmp"
+        tmp = local / f"launch.json.{os.getpid()}.tmp"            # a terminate job may be writing the record too
         tmp.write_text(json.dumps(status, indent=1) + "\n")
         os.replace(tmp, local / "launch.json")
 
@@ -381,14 +385,19 @@ def main(argv=None) -> int:
 
     def spent() -> float:
         billed_from = status.get("rented_unix") or status["started_unix"]
-        status["estimated_usd"] = round((time.time() - billed_from) / 3600 * plan["usd_per_hour"], 4)
+        # to the moment the rental was known to be over, when that came before this job's own end
+        status["estimated_usd"] = round(((status.get("rental_over_unix") or time.time()) - billed_from) / 3600 * plan["usd_per_hour"], 4)
         return status["estimated_usd"]
 
     def over() -> bool:
         spent()
         hours = (time.time() - status["started_unix"]) / 3600
         if stopping["now"]:
-            status["ending"] = "cancelled"
+            # Say so at once. The last copy and the log fetch can take minutes against a machine that is gone, and a
+            # record that still said "training" for that long would be the wrong answer this job exists to prevent.
+            status.update(state="stopped", ending="cancelled")
+            if status.get("rental_id") and "rental_over_unix" not in status and ended_elsewhere(status["rental_id"], asks=1):
+                status["rental_over_unix"] = time.time()         # cancelled because the rental was ended: stop counting
         elif hours >= plan["max_hours"]:
             status["ending"] = f"max_hours ({plan['max_hours']}) reached"
         elif status["estimated_usd"] >= plan["budget_usd"]:
@@ -474,8 +483,9 @@ def main(argv=None) -> int:
             if unreachable >= 3:
                 gone = ended_elsewhere(rental_id)
                 if gone:
-                    status.update(state="stopped", ending=f"the rental was ended from outside this launch while the job ran "
-                                                          f"(the provider says: {gone})")
+                    status.update(state="stopped", rental_over_unix=time.time(),
+                                  ending=f"the rental was ended from outside this launch while the job ran "
+                                         f"(the provider says: {gone})")
                     break
                 unreachable = 0
             now = mirror.fingerprint(local)
@@ -520,12 +530,12 @@ def main(argv=None) -> int:
             status["delivered"] = mirror.deliver(plan, local) if exit_code == "0" else []
             finished = exit_code == "0" and "run.json" in status["delivered"]
         else:
-            finished, note = mirror.outcome(local, exit_code == "0")
+            finished, note = mirror.outcome(local, exit_code == "0", bool(plan.get("record_expected")))
             if note:
                 status["note"] = note
             status["probed"] = (local / "run.json").is_file()
             status["snapshots_here"] = len(list((local / "spool").glob("*.safetensors")))
-        if not str(status.get("ending") or "").startswith("the rental was ended from outside"):
+        if not str(status.get("ending") or "").startswith("the rental was ended from outside") and not stopping["now"]:
             status["state"] = "done" if finished else "stopped"
         code = 0 if finished and status["state"] == "done" else 1
     except (ApiError, subprocess.CalledProcessError, OSError) as e:
