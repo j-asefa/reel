@@ -290,8 +290,11 @@ class Follower:
 def main(argv=None) -> int:
     argv = list(argv if argv is not None else sys.argv[1:])
     if argv and argv[0] == "--terminate":
-        code = terminate(argv[1])
-        return max(code, terminate(argv[1] + "-f"))              # and the machine that followed it, if there was one
+        code = max(terminate(argv[1]), terminate(argv[1] + "-f"))    # and the machine that followed it, if there was one
+        if code == 0:                                             # a killed launch job left the record saying "training"
+            from .index import state_dir
+            mirror.close_record(state_dir() / "rented" / argv[1], "ok")
+        return code
     plan = json.loads(Path(argv[0]).read_text())
     local, label = Path(plan["local_run_dir"]), plan["cluster"]
     status = {"format": "reel.launch/1", "cluster": label, "cloud": "hyperbolic", "gpu": plan["gpu"],

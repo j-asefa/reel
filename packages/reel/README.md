@@ -29,9 +29,9 @@ kept, the input checks, the probe, the machine and the event feed, and can start
 
 ## What is not built, or not shown
 
-- **The limits have ended real runs on Modal and Hyperbolic, not on Lambda.** See "Limits seen to fire" below.
-  Lambda has trained and probed end to end, and its teardown at the end of a run has been seen; none of its limits
-  has been made to fire.
+- **The time limit has ended real runs on all three providers.** See "Limits seen to fire" below. On Lambda a
+  killed launch job is covered by SkyPilot's idle shutdown, not by rentguard, whose limit there is the owner's own
+  (105 minutes in this setup). That kill also leaves rentguard's `attach` loop running until it is stopped.
 - **The budget limit cannot fire before the time limit.** `launch` refuses a plan whose price times `max_hours` is
   over the budget, so the launch job's estimate reaches the budget only at `max_hours`. The budget is enforced by
   that refusal. On Hyperbolic rentguard holds the same budget separately.
@@ -52,8 +52,9 @@ kept, the input checks, the probe, the machine and the event feed, and can start
 - **A probe's answers depend a little on the GPU.** The same 7B run scored 0.967 on its held-out reviews on an A10
   and 0.958 on an H100 (116 and 115 of 120). circuitreel's own study found the same: the GPU model changes some
   verdicts.
-- **A killed launch job leaves a Modal volume behind.** Its record now reads "lost" in `run_status` and rentguard
-  ends the run, but nothing deletes the volume, which holds the run's record.
+- **After a killed launch job, `terminate` is what cleans up.** `run_status` shows the launch as lost and says
+  so; rentguard or the provider's limit still ends the run; `terminate` then copies the records back, deletes a
+  Modal volume and closes the record. Until it is called, a Modal volume stays, and the record says "lost".
 - **On Modal, waiting for a GPU counts against `max_hours` and the estimate.** The 7B run waited five minutes for
   an L40S, which Modal does not bill.
 - **Slurm has only met a test cluster.** One node, no GPU, on the launching VM. Multi-node jobs, real GPUs,
@@ -233,6 +234,9 @@ afterwards. The first two rows are faults these runs found; the rest are after t
 | Hyperbolic H100 | time limit of 540 s | the launch job, at 561 s | no active rental |
 | Hyperbolic H100 | launch job and its wrapper killed with SIGKILL | rentguard, at its deadline 554 s after the kill (`max_hours` plus 5 min), termination confirmed | no active rental |
 | Modal A10, with rentguard as the guard | launch job and its wrapper killed with SIGKILL | rentguard, at its deadline 8 min after it started (`max_hours` of 3 min plus 5), termination confirmed. `run_status` showed the launch as "lost" and rentguard as watching in between | app stopped, no container; the volume was left |
+| Modal A10 | launch job killed with SIGKILL, then `terminate` called | `terminate`, in 18 s: app stopped, records copied back, volume deleted, and the record changed from "lost" to how it ended | app stopped, no container, no volume |
+| Lambda A10 | time limit of 540 s | the launch job, at 569 s | no cluster |
+| Lambda A10 | launch job and its wrapper killed with SIGKILL | SkyPilot's own shutdown of an idle machine, about 15 minutes after the kill: the job's `timeout` (6 min) ended training, then 10 idle minutes. rentguard was watching and recorded the end; its own limit there is the owner's, 105 minutes, and was not reached | no cluster. The `rentguard attach` loop the launch job had started was left running and had to be stopped by hand |
 
 The fix: reel finds a Modal app's id in `modal app list`, stops it by id, and writes "ok" only once Modal lists the
 app stopped with no container. If Modal does not agree in four minutes the record says so and the volume is kept.
@@ -381,7 +385,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 71 tests; the 4 tracker tests need mlflow
+cd packages/reel && pytest -q tests        # 72 tests; the 4 tracker tests need mlflow
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch

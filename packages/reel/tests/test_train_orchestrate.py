@@ -366,9 +366,11 @@ elif a[0] == "run":
     spool = os.path.join({str(volume)!r}, "run", "spool")
     shutil.copytree({str(FIXTURES / 'spool-new' / 'spool')!r}, spool)
     shutil.copytree(spool, os.path.join({str(volume)!r}, "records", "spool"))      # the run without its snapshots
-    for line in open(os.path.join(spool, "index.jsonl")):
-        row = json.loads(line)
-        open(os.path.join(spool, row["file"]), "wb").truncate(row["bytes"])
+    rows = [dict(json.loads(line), bytes=64) for line in open(os.path.join(spool, "index.jsonl"))]
+    for where in (spool, os.path.join({str(volume)!r}, "records", "spool")):     # small snapshots: these are copied many times
+        open(os.path.join(where, "index.jsonl"), "w").write("".join(json.dumps(r) + "\\n" for r in rows))
+    for row in rows:
+        open(os.path.join(spool, row["file"]), "wb").write(b"w" * 64)
     import re
     asked = re.search(r"PROBE_AFTER, FOLLOW_GPU = (True|False), (.+)", open(a[1].split("::")[0]).read())
     after, following = asked.group(1) == "True", asked.group(2).strip() != "None"
@@ -440,7 +442,7 @@ def test_a_modal_launch_copies_the_run_back_and_stops_the_app(index, modal, monk
     assert status.training.step == 60 and status.machine["source"] == "reel.launch" and status.machine["cloud"] == "modal"
     t = orchestrate.terminate(index, plan["cluster"], "t1")
     until(index, t.job_id, ("done",))
-    assert "app stop" not in " ".join(modal["calls"]()) and modal["calls"]()[-1] == "container list --json"   # nothing was alive
+    assert "app stop" not in " ".join(modal["calls"]()) and modal["calls"]()[-1] == "volume list --json"      # nothing was alive
 
 
 def test_a_modal_run_over_its_time_is_stopped_by_id_and_the_record_says_so_only_once_modal_agrees(index, modal, monkeypatch):
@@ -479,6 +481,30 @@ def test_a_modal_app_that_will_not_stop_is_reported_and_its_volume_kept(index, m
     (modal["tmp"] / "stop-does-nothing").unlink()
     done = until(index, t.job_id, ("done", "failed"), seconds=60)
     assert modal["calls"]().count("app stop -y ap-1") >= 1 and done.kind == "terminate"
+
+
+def test_terminate_after_a_killed_modal_launch_leaves_nothing_behind_and_closes_the_record(index, modal, monkeypatch, tmp_path):
+    """Found by killing a launch job for real: rentguard ended the run, but its volume stayed on Modal and the
+    record said "training" for good. terminate now copies the records back, deletes the volume and says how it ended."""
+    from reel import modaljob
+    name = "reel-killed01"
+    local = Path(os.environ["REEL_STATE"]) / "rented" / name
+    local.mkdir(parents=True)
+    (local / "launch-plan.json").write_text(json.dumps({"cluster": name, "weights": "none"}))
+    (local / "launch.json").write_text(json.dumps({"cluster": name, "state": "training", "ended_unix": None, "ending": None, "teardown": None}))
+    volume = modal["tmp"] / "volume"
+    import shutil
+    shutil.copytree(FIXTURES / "spool-new" / "spool", volume / "records" / "spool")
+    listing = modal["tmp"] / "mbin" / "modal"
+    listing.write_text(listing.read_text().replace('elif a[:2] == ["volume", "get"]:',
+                       'elif a[:2] == ["volume", "list"]:\n    print(json.dumps([{"name": ' + repr(name) + '}]))\nelif a[:2] == ["volume", "get"]:'))
+    assert modaljob.terminate(str(listing), name) == 0
+    record = json.loads((local / "launch.json").read_text())
+    assert record["state"] == "stopped" and "ended by terminate" in record["ending"] and "volume deleted" in record["teardown"]
+    assert (local / "spool" / "loss.jsonl").is_file() and f"volume delete {name} --yes" in modal["calls"]()
+    status = runs.run_status(index, runs.register_run(index, str(local)).run_id)
+    assert status.machine["state"] == "stopped" and status.machine["advice"] == []          # no longer "lost"
+    assert modaljob.terminate(str(listing), name) == 0                                       # safe to repeat
 
 
 def test_a_modal_launch_starts_rentguard_as_its_guard_with_the_plans_limits(index, modal, monkeypatch, tmp_path):

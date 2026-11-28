@@ -256,13 +256,43 @@ def fetch(modal: str, volume: str, local: Path, outputs: tuple = (), weights: st
     return code, err
 
 
+def terminate(modal: str, name: str) -> int:
+    """Stop the run and leave nothing behind: once Modal agrees the app is stopped, bring back what the run
+    recorded, delete its volume, and close a launch record that a killed launch job left saying "training". A
+    volume whose records could not be copied is kept, since they exist nowhere else."""
+    from .index import state_dir
+    stopped, how = stop_app(modal, name)
+    if not stopped:
+        print(f"{name}: {how}. Its volume was left as it is", flush=True)
+        return 1
+    local = state_dir() / "rented" / name
+    try:
+        plan = json.loads((local / "launch-plan.json").read_text())
+    except (OSError, ValueError):
+        plan = None
+    listed = subprocess.run([modal, "volume", "list", "--json"], capture_output=True, text=True)
+    there = name in [v.get("name") for v in (json.loads(listed.stdout or "[]") if listed.returncode == 0 else [])]
+    kept = "it had no volume left"
+    if there:
+        rc, err = (0, "") if plan is None else fetch(modal, name, local, tuple((plan.get("deliver") or {}).get("files", ())),
+                                                    mirror.policy(plan.get("weights")), final=True, follow=bool(plan.get("follow")))
+        if plan is None:
+            kept = "its volume was kept: this machine has no plan for that name, so its records were not copied"
+        elif rc != 0 and "No such file" not in err and "not found" not in err:
+            kept = f"its volume was kept: the records could not be copied ({err[-120:]})"
+        else:
+            gone = subprocess.run([modal, "volume", "delete", name, "--yes"], capture_output=True, text=True)
+            kept = "its records were copied here and its volume deleted" if gone.returncode == 0 else "its volume could not be deleted"
+    closed = mirror.close_record(local, how + "; " + kept)
+    print(f"{name}: {how}; {kept}" + ("; the launch record now says how it ended" if closed else ""), flush=True)
+    return 0
+
+
 def main(argv=None) -> int:
     argv = list(argv if argv is not None else sys.argv[1:])
     modal = os.environ.get("REEL_MODAL", "modal")
     if argv and argv[0] == "--terminate":
-        stopped, how = stop_app(modal, argv[1])
-        print(f"{argv[1]}: {how}. Its volume, if it still exists, was left: it holds the run's record", flush=True)
-        return 0 if stopped else 1
+        return terminate(modal, argv[1])
     plan = json.loads(Path(argv[0]).read_text())
     local, name = Path(plan["local_run_dir"]), plan["cluster"]
     status = {"format": "reel.launch/1", "cluster": name, "cloud": "modal", "gpu": plan["gpu"],

@@ -104,6 +104,23 @@ def copy(remote: str, local: Path, how, ssh: Optional[str] = None, exclude: tupl
     return code, err
 
 
+def close_record(local: Path, teardown: str, by: str = "terminate") -> bool:
+    """A launch record that still says it is running, after the machine was ended from outside (its launch job
+    was killed, so it never wrote an ending): say what ended it. Returns whether anything was changed."""
+    path = local / "launch.json"
+    try:
+        record = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return False
+    if record.get("ended_unix") is not None or record.get("state") not in ("launching", "training"):
+        return False
+    record.update(state="stopped", ending=f"ended by {by}, after the launch job was gone", teardown=teardown, ended_unix=time.time())
+    tmp = local / "launch.json.tmp"
+    tmp.write_text(json.dumps(record, indent=1) + "\n")
+    tmp.replace(path)
+    return True
+
+
 def state(local: Path):
     for name in ("spool.json", "weights.json"):
         try:
