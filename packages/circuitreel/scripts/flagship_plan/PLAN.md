@@ -1,8 +1,9 @@
 # Flagship 3-arm plan: Path Patching / EAP-IG on frozen layers, equal-norm EM localization, and RLVR (PPO) vs. SFT localization
 
-Draft, 2026-11-28, written by trillium for the owner. **Status: Revision 3, in review with tangerine, not frozen,
-nothing paid for.** A `frozen:` commit line is added before the first paid GPU or judge API call. After freeze, a
-changed bar, threshold, model, prompt set or stop rule requires a new revision and explicit approval.
+Draft, 2026-11-28, written by trillium for the owner. **Status: Revision 4, approved by tangerine (round 3 fixes
+applied below), not frozen, nothing paid for.** A `frozen:` commit line is added before the first paid GPU or judge
+API call. After freeze, a changed bar, threshold, model, prompt set or stop rule requires a new revision and explicit
+approval.
 
 ---
 
@@ -136,11 +137,13 @@ No paid GPU rental starts until all four additions pass local CPU / 0.5B tests:
      summed over all components reproduces `M_frozen_norm(1) - M_frozen_norm(0)` to `< 1e-5`, and (e) deliberate
      hook/sign corruption fails completeness by `> 50%`.
 2. **Full-weight two-pass `k2` in `packages/circuitreel/src/circuitreel/weightswap.py` (~60 lines, for Arm 3):**
-   - `adaptermask` is LoRA-only, so Arm 3 needs a full-weight `two_pass_k2(host, donor, heads, kv_groups=False)` helper:
-     Pass 1 runs `host` and caches every layer's `o_proj` input; Pass 2 transplants only the chosen heads' `q_proj` rows
-     (for `k`) or `q/k/v_proj` rows of their KV groups (for `k2`) from `donor` into `host`, records the chosen heads'
-     `o_proj` inputs for pasting, and overwrites each touched layer's full `o_proj` input back to Pass 1's so the
-     stream stays bit-identically `host`'s (asserting final hidden state equals Pass 1 exactly on every step!).
+   - `adaptermask` is LoRA-only, so Arm 3 needs a full-weight `two_pass_k2(host, donor, heads, kv_groups=False)` helper
+     (in Arm 3, `host = base` and `donor = tuned`, pasting outputs into `base`): Pass 1 runs `donor` (`tuned`) and
+     caches every layer's `o_proj` input; Pass 2 temporarily transplants only the chosen heads' `q_proj` rows (for `k`)
+     or `q/k/v_proj` rows of their KV groups (for `k2`) from `host` (`base`) into `donor` (`tuned`), records the chosen
+     heads' `o_proj` inputs for pasting into `host` (`base`), and overwrites each touched layer's full `o_proj` input
+     back to Pass 1's so the donor stream stays bit-identically `donor`'s (`tuned`'s), asserting final hidden state
+     equals Pass 1 exactly on every step!
    - **CPU/0.5B test (`tests/test_weightswap.py`):** Assert `weightswap.two_pass_k2` matches `adaptermask`'s `k2` on a
      merged vs. attached `Qwen2.5-0.5B` LoRA model (`< 1e-5` relative error in fp64) and assert exact Pass-1 stream
      equality.
@@ -181,9 +184,10 @@ do the heads they rank highest carry more of the behavior by weight than matched
   exact last non-pad token position.
 * **Two preregistered training doses:**
   - **Weak dose:** earliest step in `1..30` reaching **`base_acc + 0.15`** on 500 dev tasks (raised from `+0.12` so
-    held-out gain clears the floor cleanly). **Weak-dose held-out gain floor:** require `≥ 0.10` accuracy gain on the
-    2,000 held-out tasks; if a weak-dose seed falls below `0.10` on held-out, advance to the earliest snapshot
-    achieving `≥ 0.18` on dev, or mark weak-dose A1–A3 for that seed as `undecided (below gain floor)`.
+    held-out gain clears the floor cleanly). **Weak-dose held-out gain floor (deterministic):** require `≥ 0.10`
+    accuracy gain on the 2,000 held-out tasks; if a weak-dose seed falls below `0.10` on held-out, advance once to the
+    earliest snapshot achieving `≥ base_acc + 0.18` on dev, and if held-out gain is still below `0.10`, mark weak-dose
+    A1–A3 for that seed as `undecided (below gain floor)`.
   - **Converged:** step 300 (LoRA rank 16 on `q/k/v/o_proj`, batch 28, lr `1e-4`, float32 base under bf16 autocast,
     merged in **float32**).
 * **GQA transplant unit:** On Qwen2.5-7B (7Q/KV) and Llama-3.1-8B (4Q/KV), every head-set weight transplant reports
@@ -361,8 +365,10 @@ do the heads they rank highest carry more of the behavior by weight than matched
   - RLVR 1 (PPO): `hkust-nlp/Qwen-2.5-7B-SimpleRL-Zero@d630142f26ac` (F32 safetensors → checked bf16 vs. fp32)
   - RLVR 2 (PPO): `Open-Reasoner-Zero/Open-Reasoner-Zero-7B@0e38a598946c` (BF16)
 * **GQA unit (28Q/4KV, groups of 7 heads):** Every head-set `k2` and weight-transplant condition reports both
-  **head-only** (`q_proj` rows + `o_proj` cols; `k` uses tuned `q` on base stream) and **KV-group** (full `q/k/v/o` of
-  all KV groups containing the 40 heads; `k2` uses tuned `q/k/v` on exact base stream via `weightswap.two_pass_k2`).
+  **head-only** (`q_proj` rows + `o_proj` cols; `k` computes the 40 heads with **`base` `q`** reading the exact
+  **`tuned`** stream, pasted into `base`) and **KV-group** (full `q/k/v/o` of all KV groups containing the 40 heads;
+  `k2` computes the 40 heads with **`base` `q/k/v`** reading the exact **`tuned`** stream via
+  `weightswap.two_pass_k2(host=base, donor=tuned, ...)`, pasted into `base`).
 * **Datasets:** 300 stratified dev problems drawn strictly from the 4,500 MATH test problems **outside** `MATH-500`
   (exact string dedup asserted); **all 500 `MATH-500`** held-out, scored by `math-verify` ($0 API).
 * **Pinned templates & R1-Distill decoding:**
@@ -399,10 +405,10 @@ do the heads they rank highest carry more of the behavior by weight than matched
      40 heads, or the smallest single projection block if $p_{40}$ is smaller than 1 block, plus the `5%` norm grid
      point) on all `n ≥ 50` filtered dev CoTs!
 3. **Stage 2 — End-to-end free-generation weight transplants (all 500 held-out `MATH-500`):**
-   - 14 conditions per model: `base`, `tuned`, `all_weights` (exactness check), `all_attention`, `all_mlp`,
-     `embed_and_lm_head`, `L0–6`, `L7–13`, `L14–20`, `L21–27`, `L0–13`, `L14–27`, `weight_top40`, and cumulative
-     top-`{10%, 25%, 50%}` projection blocks (196 blocks = 7 projections × 28 layers, ranked by relative
-     `‖ΔW_b‖_F / ‖W_b‖_F`; absolute ranking also logged in Stage 0).
+   - **16 conditions** per model (13 named + 3 sparsity rows): `base`, `tuned`, `all_weights` (exactness check),
+     `all_attention`, `all_mlp`, `embed_and_lm_head`, `L0–6`, `L7–13`, `L14–20`, `L21–27`, `L0–13`, `L14–27`,
+     `weight_top40`, and cumulative top-`{10%, 25%, 50%}` projection blocks (196 blocks = 7 projections × 28 layers,
+     ranked by relative `‖ΔW_b‖_F / ‖W_b‖_F`; absolute ranking also logged in Stage 0).
 
 ### Gates & Falsifiable Tests (Fixing N6)
 * **Gate G3:** `all_weights` transplant reproduces `tuned`'s answers **bit-exactly** (`0` token diffs); restoring
@@ -430,10 +436,10 @@ do the heads they rank highest carry more of the behavior by weight than matched
 
 ### Compute Arithmetic & Budget (Arm 3 — Reconciled)
 * **Stage 0 + Stage 1 (4 models, EAP-IG + 60-head shortlist on 64 dev CoTs + group scoring):** ~2.5–3.5 H100 hrs.
-* **Stage 2 (4 models × 14 conditions × 500 problems; ~1,000 avg tok SimpleRL/ORZ, ~2,000 avg tok R1-Distill ≈ 35M
-  tokens at ~1,500–2,500 tok/s batched):** ~5–8 H100 hrs ideal, up to **14–20 H100 hrs** if hybrids hit token caps
+* **Stage 2 (4 models × 16 conditions × 500 problems; ~1,000 avg tok SimpleRL/ORZ, ~2,000 avg tok R1-Distill ≈ 40M
+  tokens at ~1,500–2,500 tok/s batched):** ~6–9 H100 hrs ideal, up to **16–23 H100 hrs** if hybrids hit token caps
   (verified in Stage 0; preregistered trim order fires if projection > $140).
-* **Total ≈ 16–24 H100 hrs** → at `$3.49–$4.50/hr` = **$56–$108** (**hard cap $140 GPU**, `$0` API, **1.5–2 weeks**).
+* **Total ≈ 18–26 H100 hrs** → at `$3.49–$4.50/hr` = **$63–$117** (**hard cap $140 GPU**, `$0` API, **1.5–2 weeks**).
 
 ---
 
@@ -487,4 +493,12 @@ The owner, 2026-11-28: "Write it to an MD file then ask tangerine to review it. 
 |---|---|---|---|---|
 | 1 | 2026-11-28 | tangerine | needs changes | 19 findings (`B1–B9`, `S1–S7`, `C1–C3`) |
 | 2 | 2026-11-28 | tangerine | needs changes | 13 of 19 closed; 7 remaining (`N1–N7`) + 8 minor items: connected-graph detached-correction EAP-IG + empirical faithfulness gate, unbiased 200-head random AUC sample, reconciled Arm 1 held-out math (2,000 tasks), Arm 2 `method*` restriction + M3 equal-norm heads test + `≥10` dev floor, Arm 3 `k2/paste` primary R1 + full-weight `two_pass_k2` + Stage 1 shortlist + Stage 2 trim order, restored Limits + Judge API arithmetic |
-| 3 | 2026-11-28 | tangerine | pending | Revision 3 addresses all 7 blocking items (`N1–N7`) and all 8 minor items |
+| 3 | 2026-11-28 | tangerine | approved (conditional on 3 fixes) | N1–N7 and minor items closed. Conditional on 3 text fixes (applied in Revision 4): (1) unified Arm 3 `k2` direction (`base` q/k/v reading exact `tuned` stream, pasted into `base`) across Phase 0 `two_pass_k2`, GQA bullet, and R1; (2) fixed Stage 2 count to 16 conditions and recomputed token/hour arithmetic (~40M tokens, 18–26 H100 hrs, $63–$117 within $140 cap); (3) made Arm 1 weak-dose floor rule deterministic (advance once to `≥ base_acc + 0.18` on dev; if held-out still `< 0.10`, mark undecided). |
+
+**What tangerine's approval covers:** the experimental design (gates and tests can come out either way, estimators are
+defined, comparisons are budget-matched, stop rules are enforceable). **Not covered:** independent verification of the
+live-checked HF revisions, package pins, configs, or arXiv IDs (tangerine checked the four Arm 3 tuned-model cards in
+round 1 only); compute estimates (Phase 0 timing and Stage 0 throughput are the real checks); or approval to spend
+(freeze, spend, and open decisions remain the owner's). **Risks accepted as stated:** M2/M3 may often land `undecided`
+with 18–25/48 gaps; G2 may exclude several organisms under greedy decoding; A1/A2 will likely hold given
+`layer_bands` (though they can now fail); `M_CoT` is a trajectory-likelihood metric (accuracy claims rest on Stage 2).
