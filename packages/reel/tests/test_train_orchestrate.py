@@ -352,6 +352,7 @@ def test_a_launch_is_watched_by_rentguard_and_its_watch_becomes_the_machine_half
     assert record["state"] == "done" and record["rentguard"] == "watching" and record["rentguard_rental_id"] == "abc123"
     call = rentguard["calls"]()[0]
     assert call.startswith(f"attach --provider lambda --name-prefix {plan['cluster']} --every 20")
+    assert "--until-gone" in call and "--give-up-after" in call      # the loop ends itself if this job cannot stop it
     events.sync(index)
     events.sync(index)
     status = runs.run_status(index, runs.list_runs(index).runs[0].run_id)
@@ -743,7 +744,7 @@ def test_a_probe_on_a_rented_gpu_is_circuitreels_command_and_is_only_planned_wit
     p = out.plan
     assert out.started is False and "not allowed to spend" in out.reason and index.jobs() == []
     assert p["task"] == "probe" and p["until"] == "exit" and p["workdir"] == str(recorded["dir"])
-    assert p["deliver"] == {"to": str(recorded["dir"]), "files": ["run.json", "answers.json", "dashboard.html"]}
+    assert p["deliver"] == {"to": str(recorded["dir"]), "files": ["run.json", "answers.json", "dashboard.html", "replies.json"]}
     assert p["command"][:2] == ["bash", "-c"] and 'python -m circuitreel probe "$REEL_RUN_DIR" --device cuda' in p["command"][2]
     assert "COMMAND or [sys.executable, SCRIPT" in p["modal_app_py"]
     full = orchestrate.launch_probe(index, "p1", recorded["run_id"], gpu="A10", cloud="modal", max_hours=0.5, budget_usd=2,

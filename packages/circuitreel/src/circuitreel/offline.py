@@ -1004,7 +1004,7 @@ def _attach(model, loader: str):
 
 def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] = None, model_spec: Optional[str] = None,
               capabilities: bool = True, cap: int = 30, timeout_s: Optional[float] = None, log=print, answers_only: bool = True,
-              retention: bool = True, checkpoints=None, stopping: bool = True) -> dict:
+              retention: bool = True, checkpoints=None, stopping: bool = True, replies: bool = True) -> dict:
     """Probe every snapshot of a run directory and write ``run.json`` and ``dashboard.html``
     into it. Returns ``{"run_json", "dashboard", "steps", "probes", "loader"}``.
 
@@ -1063,7 +1063,7 @@ def probe_run(run_dir, probes=None, follow: bool = False, device: Optional[str] 
         extra["checkpoints"] = run_info["checkpoints"]
     res = _probe(model, tok, loader, source, out_dir, path, losses, run_info, answers_only=answers_only,
                  capabilities=capabilities, cap=cap, follow=follow, timeout_s=timeout_s, log=log, retention=retention,
-                 stopping=stopping, records=spool)
+                 stopping=stopping, records=spool, replies=replies and weights is None)
     return {**res, **extra}
 
 
@@ -1178,7 +1178,7 @@ def _stopping(model, tok, loader: str, prober, log, records=None) -> Optional[di
 
 def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_info: dict, answers_only: bool,
            capabilities: bool, cap: int, follow: bool, timeout_s, log, retention: bool = True, stopping: bool = True,
-           records=None) -> dict:
+           records=None, replies: bool = False) -> dict:
     """The part of probing shared by a spool and a checkpoint directory: choose the probes,
     build the recorder, probe every snapshot of ``source`` and write the record."""
     from .probes import capabilities as capability_probes
@@ -1245,6 +1245,14 @@ def _probe(model, tok, loader: str, source, out_dir: Path, path, losses, run_inf
         raise SetupError(f"{e}\nThe rebuilt model is not the trainer's. If the training script builds the model in a way "
                          "the recipe does not capture, pass --model module:function.") from e
     live.unlink(missing_ok=True)                           # left by an earlier probe that did not finish
+    if replies and answers_only and tok is not None and records is not None:
+        # What the model says at each snapshot, written as the probe goes (replies.json). Answers-only probes
+        # only: a full probe has hooks on the model that generation would run through.
+        from .replies import Live
+        said = Live(records, out_dir, tok, log=log)
+        if said.asked:
+            prober.after_snapshot = lambda row: said.after(model, row["step"])
+            log(f"replies: {len(said.asked)} of the run's probe prompts are asked at every snapshot")
     order = prober.run(follow=follow, timeout_s=timeout_s)
     if not order:
         raise SetupError(f"{prober.spool} holds no snapshots yet")

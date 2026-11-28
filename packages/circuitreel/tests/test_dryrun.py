@@ -108,3 +108,35 @@ def test_replies_take_a_few_prompts_from_each_group_taught_first(tmp_path):
     assert replies.own_prompts(tmp_path / "none") == []
     out = {"steps": [0, 60], "asked_as": "raw", "max_new_tokens": 8, "prompts": [{"prompt": "a", "expected": " b", "replies": {"0": "zz", "60": " b"}}]}
     assert "step     60: ' b'" in replies.text(out)
+
+
+def test_a_probe_writes_what_the_model_says_at_every_snapshot_it_visits(tmp_path, monkeypatch):
+    from circuitreel import replies
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    (spool / "probes.jsonl").write_text(json.dumps({"prompt": "Review: Dull.\nSentiment:", "target": " negative", "group": "taught"}) + "\n")
+    class Model:
+        training = True
+        def eval(self): self.training = False
+        def train(self, mode=True): self.training = mode
+    said = iter(["rambling", " negative"])
+    monkeypatch.setattr(replies, "_ask", lambda model, tok, text, how, n: next(said))
+    model, live = Model(), replies.Live(spool, tmp_path, tok=object())
+    live.after(model, 60)                                         # a follower probes the newest first
+    first = json.loads((tmp_path / "replies.json").read_text())
+    assert first["steps"] == [60] and first["during"] == "probe" and model.training is True
+    live.after(model, 0)
+    both = json.loads((tmp_path / "replies.json").read_text())
+    assert both["steps"] == [0, 60] and both["prompts"][0]["replies"] == {"60": "rambling", "0": " negative"}
+    assert both["prompts"][0]["expected"] == " negative" and not (tmp_path / "replies.json.tmp").exists()
+    # a reply that cannot be made stops the replies, never the probe
+    def broken(*a):
+        raise RuntimeError("no generate")
+    monkeypatch.setattr(replies, "_ask", broken)
+    notes = []
+    live.log = notes.append
+    live.after(model, 120)
+    live.after(model, 180)
+    assert live.failed and len(notes) == 1 and "the probe goes on" in notes[0]
+    assert json.loads((tmp_path / "replies.json").read_text())["steps"] == [0, 60]
+    assert replies.Live(tmp_path / "nothing", tmp_path, tok=object()).asked == []      # no probe prompts: nothing asked

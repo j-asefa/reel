@@ -100,7 +100,10 @@ def main(argv=None) -> int:
         rg = rentguard_bin(sky)
         if rg and str(plan["cloud"]).lower() in GUARDED:
             keys = sorted(Path("~/.sky/clients").expanduser().glob("*/ssh/sky-key"), key=lambda p: p.stat().st_mtime)
+            # The loop ends itself once the cluster's machine is gone, or if none ever appears: it must not go on
+            # asking the provider for this name after a launch job that was killed could no longer stop it.
             cmd = [rg, "attach", "--provider", str(plan["cloud"]).lower(), "--name-prefix", cluster, "--every", "20",
+                   "--until-gone", "--give-up-after", str(round(float(plan["max_hours"]) * 60 + 15, 1)),
                    "--follow", "~/sky_logs/*/tasks/*.log"] + (["--key", str(keys[-1])] if keys else [])
             guard = subprocess.Popen(cmd, stdout=open(local / "rentguard-attach.log", "ab"), stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUNBUFFERED": "1"})
@@ -156,6 +159,9 @@ def main(argv=None) -> int:
                 where, watched = rentguard_watch(cluster)
                 if where:
                     status.update(rentguard="watching", rentguard_watch_dir=where, rentguard_rental_id=watched.get("rental_id"))
+                elif guard.poll() not in (None, 0):             # it never attached: say so instead of "attaching" for ever
+                    status["rentguard"] = (f"rentguard attach exited {guard.returncode} without watching the machine "
+                                           "(see rentguard-attach.log); only this job's limits apply")
             write()
             if watched and watched.get("phase") == "ended" and not stopping["now"]:
                 # "rental_ended" is rentguard noticing that the rental is over, not ending it: seen on Lambda, where

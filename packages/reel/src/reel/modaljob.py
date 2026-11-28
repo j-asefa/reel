@@ -143,7 +143,7 @@ def follow():
             if prober is None and os.path.exists(os.path.join(local, "spool", "spool.json")):
                 prober = subprocess.Popen([sys.executable, "-m", "circuitreel", "probe", local, "--follow", "--device", "cuda"],
                                           cwd="/root", env=env)
-        for name in ("run.live.json", "run.json", "answers.json", "dashboard.html"):
+        for name in ("run.live.json", "replies.json", "run.json", "answers.json", "dashboard.html"):
             src, dst = os.path.join(local, name), os.path.join("/vol/follow", name)
             if os.path.isfile(src) and newer(src, dst):
                 os.makedirs("/vol/follow", exist_ok=True)

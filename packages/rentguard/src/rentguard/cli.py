@@ -52,6 +52,11 @@ def main(argv: list[str] | None = None) -> int:
     at.add_argument("--dry-run", action="store_true", help="list unwatched rentals; start nothing")
     at.add_argument("--every", type=float, metavar="SECONDS", help="repeat forever at this interval")
     at.add_argument("--detach", action="store_true", help="run the --every loop as its own supervised process")
+    at.add_argument("--until-gone", action="store_true",
+                    help="with --every: stop once a rental this loop saw is no longer on the account (for a loop "
+                         "started for one launch, so it does not outlive it)")
+    at.add_argument("--give-up-after", type=float, metavar="MINUTES",
+                    help="with --every: stop if no matching rental has appeared after this long")
     at.add_argument("--notify", metavar="CMD", action="append",
                     help="notification command given to every watch it starts, and used for attach_refused "
                          "(repeatable; the owner's configured command runs as well)")
@@ -250,6 +255,10 @@ def _run(ap, a, watch_parser) -> int:
                         "--every", repr(a.every), *forwarded]
                 if a.name_prefix:
                     argv += ["--name-prefix", a.name_prefix]
+                if a.until_gone:
+                    argv.append("--until-gone")
+                if a.give_up_after is not None:
+                    argv += ["--give-up-after", repr(a.give_up_after)]
                 for cmd in a.notify or []:
                     argv += ["--notify", cmd]
                 print(json.dumps(start.detach(argv, config.home() / "attach", f"rentguard-attach-{a.provider}",
@@ -260,7 +269,12 @@ def _run(ap, a, watch_parser) -> int:
             if a.every is not None:
                 if not math.isfinite(a.every) or a.every < 10:
                     ap.error("--every must be at least 10 seconds")
-                return attach.loop(provider, every=a.every, **opts)
+                if a.give_up_after is not None and a.give_up_after <= 0:
+                    ap.error("--give-up-after must be more than 0 minutes")
+                return attach.loop(provider, every=a.every, until_gone=a.until_gone,
+                                   give_up_after=None if a.give_up_after is None else a.give_up_after * 60, **opts)
+            if a.until_gone or a.give_up_after is not None:
+                ap.error("--until-gone and --give-up-after need --every")
             rows = attach.once(provider, **opts, log=lambda m: print(m, file=sys.stderr))
             print(json.dumps(rows, allow_nan=False))
             return 1 if any(r["result"] == "UNWATCHED" for r in rows) else 0

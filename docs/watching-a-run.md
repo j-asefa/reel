@@ -45,7 +45,8 @@ them while the run's total stays under 2 GB and otherwise only the first and the
 | Probe curve, default (`probe="after"`) | **after training** | the trainer, once its GPU is free | no |
 | Probe curve with `follow_gpu` | **live** (seen here within about 25 s of a snapshot) | the follower | no |
 | Probe curve with `start_following` | live | this machine | **yes** |
-| Replies, before and after (`start_replies`) | after training | this machine | **yes** (first and last) |
+| Replies at every snapshot (`replies`) | **with the probe**: live with `follow_gpu` or `start_following`, after training with the default | whichever machine probes | no |
+| Replies to your own prompts (`start_replies`) | after training | this machine | **yes** (first and last) |
 | Export: adapter, merged model, GGUF (`start_export`) | after training | this machine | **yes** (the step exported) |
 | `compare_runs` | reads whatever is recorded so far | this machine | no |
 
@@ -73,7 +74,9 @@ Three things follow, and each has been got wrong before:
 
 ## What is not built
 
-* **Live replies.** Replies are asked after training, on this machine. The follower does not generate them yet.
+* **Live replies to your own prompts.** The probe asks four of the run's own probe prompts at every snapshot
+  (greedy, 24 new tokens). A prompt you type is asked after training, on this machine, by `start_replies`.
+* **Replies from a full probe.** Only an answers probe (the default) asks them; a probe with interventions does not.
 * **A follower for a run training on this machine.** Nothing pushes local snapshots to a rented GPU.
 * **`follow_gpu` on SkyPilot clouds (Lambda) and Slurm.** It is refused there; it is built for Modal and Hyperbolic.
 * **Replies or export for a rented run whose weights were not brought home.** With `weights="none"`, or a step
@@ -84,5 +87,7 @@ Three things follow, and each has been got wrong before:
 
 The follower has been run on LoRA runs only (SmolLM2-135M and Qwen2.5-7B, Modal and Hyperbolic; see the tables
 in [reel's README](../packages/reel/README.md#probing-where-it-trains-and-following-on-a-second-gpu)). A full
-fine-tune's snapshots moving between a trainer and a follower has not been run. Replies and export have been
-run after training only, on runs trained on this machine.
+fine-tune's snapshots moving between a trainer and a follower has not been run. Replies at every snapshot were seen arriving
+during training on 28 November 2026: a 6,000-step SmolLM2-135M LoRA on a Modal A10 with a second A10 following,
+ten of eleven snapshots answered here while it still trained, 0.27 s of generation per snapshot. Replies to
+typed prompts and export have been run after training only, on runs trained on this machine.

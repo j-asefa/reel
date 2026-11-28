@@ -66,6 +66,8 @@ circuitreel replies runs/x --prompt "Review: Dull.\nSentiment:"
 circuitreel checkpoint runs/x --out out/model --gguf q8_0    # the merged model, and one GGUF file
 ```
 
+`circuitreel probe` also asks four of the run's probe prompts at every snapshot and writes `replies.json` as it
+goes (`--no-replies` turns that off), so a probe that follows a run shows what the model says while it trains.
 `replies` generates greedily at two recorded steps and writes `replies.json`; the probe's numbers are
 teacher-forced, this is what a person would read. `--gguf` runs llama.cpp's own `convert_hf_to_gguf.py` on the
 merged model (set `LLAMA_CPP_DIR` to a llama.cpp checkout); it writes f16, q8_0, bf16 or f32, and a 4-bit file

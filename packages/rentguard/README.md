@@ -160,6 +160,9 @@ teaches an agent to use them (default `~/.claude/skills/rentguard/SKILL.md`).
       --notify 'mail -s "rentguard $RENTGUARD_EVENT" me@example.com'
       --notify 'curl -fsS -d @- https://ntfy.sh/$(cat ~/.config/rentguard/ntfy-topic)'
       --notify 'jq -c "{text: .message}" | curl -fsS -H "Content-Type: application/json" -d @- "$(cat ~/.config/rentguard/slack-webhook)"'
+- **`attach --every N --until-gone`** is for a loop started for one launch (`--name-prefix`): it stops once
+  a rental it saw is no longer on the account, and `--give-up-after MINUTES` stops it if none ever appeared.
+  Without them the loop runs until it is stopped.
 - **`attach`** lists the account's instances (Lambda only) and starts a watch for
   each active one without a running watcher, using the config defaults. It covers
   SkyPilot clusters and anything rented by hand. `--dry-run` only lists. A rental it

@@ -67,13 +67,31 @@ def once(provider, *, watch_args: list[str], name_prefix=None, dry_run=False, su
     return rows
 
 
-def loop(provider, *, every: float, log=print, **kwargs) -> int:
+def loop(provider, *, every: float, log=print, until_gone: bool = False, give_up_after: float | None = None,
+         sleep=time.sleep, clock=time.monotonic, **kwargs) -> int:
+    """Repeat ``once`` forever, or, for a caller that started this loop for one launch, until its work is over.
+
+    ``until_gone`` ends the loop once a rental it saw is no longer on the account: the watches it started end
+    themselves, and a loop left behind by a launcher that was killed would otherwise ask the provider for the
+    same name for ever. ``give_up_after`` (seconds) ends it when no matching rental ever appeared. A listing has
+    to come back empty twice in a row to count, and a listing that fails counts for nothing."""
     announced: set = set()
+    seen: set = set()
+    started, empty = clock(), 0
     while True:
         try:
-            for row in once(provider, log=log, announced=announced, **kwargs):
+            rows = once(provider, log=log, announced=announced, **kwargs)
+            for row in rows:
                 if row["result"] in ("attached", "UNWATCHED"):
                     log(f"{row['result']}: {row['rental']} ({row.get('name') or '-'}) {row.get('error', '')}".rstrip())
+            seen |= {row["rental"] for row in rows}
+            empty = 0 if rows else empty + 1
+            if empty >= 2 and until_gone and seen:
+                log(f"attach: {', '.join(sorted(seen))} is no longer on the account; this loop has nothing left to watch for")
+                return 0
+            if empty >= 2 and give_up_after is not None and not seen and clock() - started > give_up_after:
+                log(f"attach: no matching rental appeared in {give_up_after / 60:g} minutes; stopping")
+                return 0
         except ProviderError as exc:
             log(f"attach: provider listing failed: {exc}; retrying in {every:g} s")
-        time.sleep(every)
+        sleep(every)

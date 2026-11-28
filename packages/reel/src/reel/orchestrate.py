@@ -197,7 +197,7 @@ def _task_yaml(plan: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-PROBE_OUTPUTS = ("run.json", "answers.json", "dashboard.html")
+PROBE_OUTPUTS = ("run.json", "answers.json", "dashboard.html", "replies.json")
 PROBE_AFTER = 'python -m circuitreel probe "$REEL_RUN_DIR" --device cuda'
 PROBES = ("after", "none")
 FOLLOW = 'python -m circuitreel probe "$REEL_RUN_DIR" --follow --device cuda'

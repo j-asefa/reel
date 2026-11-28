@@ -503,6 +503,7 @@ class SpoolProber:
                                         if same_values else ""))
                 self.cast = True
         self.skipped_live: list = []                    # steps passed over while following, probed later
+        self.after_snapshot = None                      # called with each row once it is probed (replies)
         self.lag_s: dict = {}                           # step -> seconds from snapshot taken to probe finished
         self.probe_s: dict = {}
 
@@ -526,6 +527,8 @@ class SpoolProber:
         if row.get("taken_unix") is not None:
             self.lag_s[row["step"]] = time.time() - row["taken_unix"]
         self._annotate()
+        if self.after_snapshot is not None:                  # the snapshot's weights are still loaded
+            self.after_snapshot(row)
 
     def _annotate(self) -> None:
         m, rows = self.source.read()

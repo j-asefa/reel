@@ -246,7 +246,7 @@ afterwards. The first two rows are faults these runs found; the rest are after t
 | Modal A10, with rentguard as the guard | launch job and its wrapper killed with SIGKILL | rentguard, at its deadline 8 min after it started (`max_hours` of 3 min plus 5), termination confirmed. `run_status` showed the launch as "lost" and rentguard as watching in between | app stopped, no container; the volume was left |
 | Modal A10 | launch job killed with SIGKILL, then `terminate` called | `terminate`, in 18 s: app stopped, records copied back, volume deleted, and the record changed from "lost" to how it ended | app stopped, no container, no volume |
 | Lambda A10 | time limit of 540 s | the launch job, at 569 s | no cluster |
-| Lambda A10 | launch job and its wrapper killed with SIGKILL | SkyPilot's own shutdown of an idle machine, about 15 minutes after the kill: the job's `timeout` (6 min) ended training, then 10 idle minutes. rentguard was watching and recorded the end; its own limit there is the owner's, 105 minutes, and was not reached | no cluster. The `rentguard attach` loop the launch job had started was left running and had to be stopped by hand |
+| Lambda A10 | launch job and its wrapper killed with SIGKILL | SkyPilot's own shutdown of an idle machine, about 15 minutes after the kill: the job's `timeout` (6 min) ended training, then 10 idle minutes. rentguard was watching and recorded the end; its own limit there is the owner's, 105 minutes, and was not reached | no cluster. The `rentguard attach` loop the launch job had started was left running and had to be stopped by hand. Fixed on 28 November 2026: the loop now ends itself (below) |
 
 The fix: reel finds a Modal app's id in `modal app list`, stops it by id, and writes "ok" only once Modal lists the
 app stopped with no container. If Modal does not agree in four minutes the record says so and the volume is kept.
@@ -421,6 +421,26 @@ Every one was torn down and checked with the provider, both machines on Hyperbol
 Modal failed for real: the follower copied the spool's files but not its `adapter/` folder, so the probe could
 not load the adapter. Training finished regardless and the record said `probed: false`. These runs came to about
 $2.80 at list prices.
+
+## What the model says while it trains, and a guard loop that ends itself
+
+2026-11-28. **Replies with every probe.** circuitreel's answers probe now asks four of the run's own probe
+prompts at every snapshot it visits and writes `replies.json` as it goes. So `replies` and the run view show
+what the model says wherever the probe ran: after training with the default, and during training with a
+follower. Run for real: SmolLM2-135M, 6,000 steps on a Modal A10 with a second A10 following. The replies file
+on this machine grew from step 0 to step 5,400 while training was still running (ten of eleven snapshots),
+step 0 rambled and step 600 onward answered " positive"; generation took 0.27 s a snapshot. The app was stopped
+and Modal listed no container or volume afterwards. About $0.38.
+
+**The Lambda guard loop.** `launch` starts `rentguard attach --every 20` to find the cluster's machine and
+watch it, in a process that outlives the launch job on purpose. When the launch job was killed nothing stopped
+that loop, and it asked Lambda for the same name every 20 seconds for ever. rentguard's loop now takes
+`--until-gone` (stop once a rental it saw is off the account, after two empty listings in a row) and
+`--give-up-after MINUTES` (stop if none ever appeared), and reel passes both. Run for real on a Lambda A10: the
+launch job and its wrapper were killed with SIGKILL once training had begun, the loop was still alive,
+`terminate` ended the cluster, and the loop exited by itself 40 seconds later, saying why. No cluster and no
+rentguard process were left. About $0.13. If the attach command exits without watching anything (an older
+rentguard that does not know the flags, say), the launch record now says so instead of "attaching".
 
 ## Passing a tracker's variables, and `terminate`, on Lambda
 

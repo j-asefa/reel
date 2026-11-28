@@ -25,7 +25,9 @@ the model at a step as a folder any tool loads.
 What is live: loss, events, findings and notices arrive while a run trains. The probe curve arrives after
 training (launch's default probes on the training machine when it ends) unless a second GPU follows the run:
 launch(follow_gpu=...) probes each snapshot as it is written and keeps the snapshots on the provider, which is
-the way to watch a long run or a full fine-tune. start_following, start_replies and start_export run on this
+the way to watch a long run or a full fine-tune. Whichever machine probes also asks a few of the run's probe
+prompts at every snapshot, so replies shows what the model says as far as the probe has got, live when the
+probe is. start_following, start_replies and start_export run on this
 machine and need the snapshots here: a LoRA snapshot is megabytes, a full fine-tune's is the whole model, and
 launch(weights="auto") brings every snapshot home only while the run's total is under 2 GB (else the first and
 last). A run training on this machine is probed after training, not during. Do not tell a user something is
@@ -167,7 +169,9 @@ def build(index: Optional[Index] = None) -> MCPServer:
     @mcp.tool()
     @_told
     def replies(run_id: str) -> dict:
-        """The last before-and-after replies asked of a run (see start_replies), or replies: null when none were."""
+        """What the model says to the same prompts at different steps, or replies: null when nothing was asked.
+        The probe writes this at every snapshot it visits (during: "probe"; with a follower, while the run still
+        trains), and start_replies replaces it with the first and last step for prompts you give."""
         return analyse.replies(index, run_id)
 
     @mcp.tool()

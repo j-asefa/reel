@@ -326,6 +326,39 @@ class AttachTest(Home):
         return [RentalState("a", "active", name="sky-a-1234-head"), RentalState("b", "booting", name="manual"),
                 RentalState("c", "terminating", name="sky-c-head"), RentalState("d", "terminated", name="sky-d")]
 
+    def test_a_loop_started_for_one_launch_ends_when_its_rental_is_gone_or_never_came(self):
+        provider, logs, now = StubLambda([RentalState("a", "active", name="reel-1-head")]), [], [0.0]
+
+        def sleep(seconds):                                       # the machine is ended after the second pass
+            now[0] += seconds
+            if now[0] >= 40:
+                provider.rentals = []
+        with patch.object(start, "start", return_value={}):
+            code = attach.loop(provider, every=20, watch_args=[], name_prefix="reel-1", until_gone=True, log=logs.append,
+                               sleep=sleep, clock=lambda: now[0])
+        self.assertEqual(code, 0)
+        self.assertEqual(now[0], 60)                              # two empty listings, not one: a blip does not end it
+        self.assertIn("a is no longer on the account", logs[-1])
+        # a launch that never got a machine: the loop gives up instead of asking for ever
+        now[0], logs[:] = 0.0, []
+        code = attach.loop(StubLambda([]), every=20, watch_args=[], name_prefix="reel-2", until_gone=True,
+                           give_up_after=90, log=logs.append, sleep=lambda s: now.__setitem__(0, now[0] + s), clock=lambda: now[0])
+        self.assertEqual(code, 0)
+        self.assertEqual(now[0], 100)
+        self.assertIn("no matching rental appeared", logs[-1])
+
+        class Failing:                                            # a listing that fails counts for nothing
+            name, calls = "lambda", 0
+
+            def list(self):
+                Failing.calls += 1
+                if Failing.calls <= 3:
+                    raise attach.ProviderError("503")
+                raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            attach.loop(Failing(), every=20, watch_args=[], until_gone=True, give_up_after=1, log=logs.append,
+                        sleep=lambda s: None, clock=lambda: 1e9)
+
     def test_attaches_unwatched_active_rentals_only(self):
         calls = []
         with patch.object(start, "start", side_effect=lambda p, rental, **kw: calls.append(rental) or {}):

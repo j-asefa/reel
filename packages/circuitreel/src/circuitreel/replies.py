@@ -22,8 +22,11 @@ NAME = "replies.json"
 
 
 def own_prompts(run_dir, limit: int = 6) -> List[dict]:
-    """The run's probe prompts, a few from each group, taught ones first: ``[{"prompt", "expected", "group"}]``."""
+    """The run's probe prompts, a few from each group, taught ones first: ``[{"prompt", "expected", "group"}]``.
+    ``run_dir`` is the run directory, or its spool."""
     path = Path(run_dir) / "spool" / "probes.jsonl"
+    if not path.exists():
+        path = Path(run_dir) / "probes.jsonl"
     if not path.exists():
         return []
     rows = [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
@@ -98,6 +101,44 @@ def collect(run_dir, prompts: Optional[List[str]] = None, steps: Optional[List[i
            "own_prompts": not prompts}
     (Path(run_dir) / NAME).write_text(json.dumps(out, indent=1) + "\n")
     return out
+
+
+class Live:
+    """Replies at every snapshot a probe visits, written to ``replies.json`` as it goes, so a run that is being
+    followed shows what the model says while it trains. The probe has the snapshot's weights loaded when it calls
+    ``after``; this only generates. It never raises: a probe is not lost to a reply that could not be made."""
+
+    def __init__(self, spool, out_dir, tok, how: str = "raw", max_new_tokens: int = 24, limit: int = 4, log=print):
+        self.out, self.tok, self.how, self.max_new_tokens, self.log = Path(out_dir) / NAME, tok, how, max_new_tokens, log
+        self.asked = own_prompts(spool, limit) if tok is not None else []
+        self.seconds: dict = {}
+        self.failed = False
+        for a in self.asked:
+            a["replies"] = {}
+
+    def after(self, model, step: int) -> None:
+        if not self.asked or self.failed:
+            return
+        started, was = time.time(), model.training
+        try:
+            model.eval()
+            for a in self.asked:
+                a["replies"][str(step)] = _ask(model, self.tok, a["prompt"], self.how, self.max_new_tokens)
+        except Exception as e:                                   # noqa: BLE001
+            self.failed = True
+            self.log(f"replies: stopped at step {step} ({type(e).__name__}: {str(e)[:200]}); the probe goes on")
+            return
+        finally:
+            model.train(was)
+        self.seconds[str(step)] = round(time.time() - started, 2)
+        steps = sorted(int(s) for s in self.seconds)
+        out = {"format": FORMAT, "run": str(self.out.parent), "steps": steps, "asked_as": self.how,
+               "max_new_tokens": self.max_new_tokens, "decoding": "greedy", "made_unix": time.time(),
+               "seconds": round(sum(self.seconds.values()), 1), "seconds_by_step": self.seconds, "prompts": self.asked,
+               "own_prompts": True, "during": "probe"}
+        tmp = self.out.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(out, indent=1) + "\n")
+        tmp.replace(self.out)                                    # a reader never sees half a file
 
 
 def text(out: dict) -> str:

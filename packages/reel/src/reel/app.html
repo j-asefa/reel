@@ -347,7 +347,7 @@ function repliesHtml(said) {
   if (!r) return `<div class="empty">${said.job_in_progress ? "Asking the model…" : "Not asked yet."}</div>`;
   const [a, b] = [r.steps[0], r.steps[r.steps.length - 1]];
   return `<table><tr><th>prompt</th><th>step ${a}</th><th>step ${b}</th></tr>${r.prompts.map(p => `<tr><td><code>${esc(p.prompt)}</code>${p.expected ? `<br><small>expected ${esc(p.expected)}</small>` : ""}</td><td>${esc(p.replies[a])}</td><td><b>${esc(p.replies[b])}</b></td></tr>`).join("")}</table>
-    <div class="note">${esc(r.asked_as === "chat" ? "asked as a chat turn" : "asked as written")}, up to ${r.max_new_tokens} new tokens, ${ago(r.made_unix)}</div>`;
+    <div class="note">${r.during === "probe" ? `asked by the probe at each snapshot (${r.steps.length} so far), ` : ""}${esc(r.asked_as === "chat" ? "asked as a chat turn" : "asked as written")}, up to ${r.max_new_tokens} new tokens, ${ago(r.made_unix)}</div>`;
 }
 async function act(kind, mode) {
   const id = encodeURIComponent(current), request_id = `app-${kind}-${Date.now()}`, rd = result[current] || {};

@@ -147,6 +147,9 @@ def main(argv=None):
                         "attention hooks or interventions")
     p.add_argument("--no-retention", action="store_true",
                    help="skip the chat retention check (generated replies to fixed questions at the first and last snapshot)")
+    p.add_argument("--no-replies", action="store_true",
+                   help="do not ask a few of the run's probe prompts at every snapshot (greedy, 24 new tokens, written to "
+                        "replies.json as the probe goes; answers-only probes of a watch run)")
     p.add_argument("--no-stopping", action="store_true",
                    help="skip the stopping check (replies generated up to 512 tokens at the first and last snapshot: "
                         "how many end, repeat themselves or run to the limit)")
@@ -300,7 +303,7 @@ def main(argv=None):
                 res = probe_run(args.run_dir, answers_only=answers_only, probes=args.probes, follow=args.follow,
                                 device=args.device, model_spec=args.model, capabilities=not args.no_capabilities, cap=args.cap,
                                 retention=not args.no_retention, checkpoints=args.checkpoints,
-                                stopping=not args.no_stopping)
+                                stopping=not args.no_stopping, replies=not args.no_replies)
         except SetupError as err:
             print(f"circuitreel probe: {err}", file=sys.stderr)
             return 2
