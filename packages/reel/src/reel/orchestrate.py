@@ -286,6 +286,9 @@ def _setup(setup: Optional[str], packages: Optional[list], shared: bool = False)
             + "\"transformers\", transformers.__version__, \"peft\", peft.__version__)'\n")
 
 
+LINK_ABOVE = 64 * 1024 * 1024       # files this large are hard-linked into a launch's folder; smaller ones are copied
+
+
 class _Work:
     """What the rented machine is asked to do: run a training script from its folder, or run circuitreel's probe
     over a run whose snapshots are on this machine. Everything else about a launch is the same for both."""
@@ -311,7 +314,11 @@ class _Work:
             if f.name == self.name or f.name in [x.name for x in self.files]:
                 raise ReelError(f"two files to upload are both named {f.name}; they land in one folder")
             self.files.append(f)
-        self.staged = not probe and (bool(self.files) or template)
+        # Every launch of a script gets a folder of its own, copied when the launch is asked for. Before, a script
+        # with no files beside it was uploaded from where it was, later, by the launch job: an edit in between went to
+        # the machine under the commit recorded before it, and a relaunch had nothing to launch again but the folder
+        # as it had since become.
+        self.staged = not probe
         self.template = template
 
     def workdir(self, launch_dir: Path) -> str:
@@ -320,13 +327,17 @@ class _Work:
 
     def stage(self, launch_dir: Path) -> None:
         """Build the folder for this launch: the script (a template alone, your own script with its folder) and the
-        files, hard-linked where the disk allows so that large data is not copied twice."""
+        files. Large files are hard-linked where the disk allows, so that data is not copied twice."""
         if not self.staged:
             return
         work = launch_dir / "work"
 
         def put(src, dst):
+            # A hard link is the same file: an edit made in place after the launch would change the launch's copy
+            # too. So code and other small files are copied, and only large data is linked.
             try:
+                if os.path.getsize(src) < LINK_ABOVE:
+                    raise OSError("small enough to copy")
                 os.link(src, dst)
             except OSError:
                 shutil.copy2(src, dst)
@@ -857,8 +868,8 @@ def launch_group(index: Index, request_id: str) -> dict:
         group = json.loads(_group_file(request_id).read_text())
     except (OSError, ValueError):
         raise ReelError(f"no launch on several machines was started with request_id {request_id!r}") from None
-    rows = []
-    for rid, cluster in zip(group["request_ids"], group["clusters"]):
+    rows, earlier_usd = [], 0.0
+    for i, (rid, cluster) in enumerate(zip(group["request_ids"], group["clusters"])):
         row = index.job(request_id=rid)
         job = jobs._shape(jobs.resolve(index, row)) if row else None
         folder = state_dir() / "rented" / str(cluster) if cluster else None     # None: that machine was never started
@@ -866,8 +877,19 @@ def launch_group(index: Index, request_id: str) -> dict:
             record = json.loads((folder / "launch.json").read_text())
         except (OSError, ValueError, TypeError):
             record = {}
+        # attempts before this one, for a machine that was rented again (relaunch): what each came to and what it cost
+        before = []
+        for old in (group.get("earlier") or {}).get(str(i)) or []:
+            try:
+                was = json.loads((state_dir() / "rented" / str(old["cluster"]) / "launch.json").read_text())
+            except (OSError, ValueError, TypeError):
+                was = {}
+            before.append({"request_id": old["request_id"], "cluster": old["cluster"], "state": was.get("state"),
+                           "ending": was.get("ending"), "estimated_usd": was.get("estimated_usd")})
+            earlier_usd += float(was.get("estimated_usd") or 0)
         rows.append({"request_id": rid, "cluster": cluster, "folder": str(folder) if folder else None, "job_state": job.state if job else None,
-                     **{k: record.get(k) for k in ("state", "ending", "note", "provider_status", "estimated_usd", "teardown", "machine")}})
+                     **{k: record.get(k) for k in ("state", "ending", "note", "provider_status", "estimated_usd", "teardown", "machine")},
+                     "attempt": len(before) + 1, "earlier": before})
     rows_started = [r for r in rows if r["cluster"]]
     machines = [r["machine"] for r in rows_started]
     if any(not m for m in machines):
@@ -879,8 +901,123 @@ def launch_group(index: Index, request_id: str) -> dict:
     return {"schema": "reel.launch_group/1", "as_of": time.time(), "request_id": request_id, "shards": group["shards"],
             "launches": rows, "running": running, "not_started": [r["request_id"] for r in rows if not r["cluster"]],
             "all_done": not running and all(r["state"] == "done" for r in rows),
-            "estimated_usd": round(sum(float(r["estimated_usd"] or 0) for r in rows), 4),
+            "estimated_usd": round(sum(float(r["estimated_usd"] or 0) for r in rows) + earlier_usd, 4),
             "comparable": comparable, "machines_differ_in": differ}
+
+
+def _never_started(job, record: dict) -> bool:
+    """A launch whose job is over and whose machine never ran the work: the provider did not start it, or the launch
+    was stopped while it waited."""
+    return (bool(job) and job.state not in jobs.HOLDING and not record.get("machine_answered_unix")
+            and not record.get("training_unix") and record.get("state") != "done")
+
+
+def relaunch(index: Index, request_id: str, confirm_spend: bool = False) -> dict:
+    """Rent again for the machines of a launch that never started, and for those only. ``request_id`` is a launch's,
+    or the one a launch on several machines was started with.
+
+    A provider can accept a rental and never start it: of four H100s asked for on 28 November 2026, one started and
+    three sat "Pending" until the start limit ended them. Launching by hand then meant new request ids (so
+    ``launch_group`` no longer saw the study as one), and code from a later commit (so its condition records said the
+    machines had not run the same code, when they had). So this uses what the first launch saved: the same plan, the
+    same copy of the script's folder, the same recorded commit and the same launch name in the script's environment.
+    Only the machine is new: its name, its folder here and today's price, checked against the same budget. The new
+    machine takes the old one's place in ``launch_group``, which keeps the earlier attempts and what they cost.
+
+    Without ``confirm_spend`` it rents nothing and says which machines it would rent. Hyperbolic only."""
+    from . import hyperjob
+    try:
+        group = json.loads(_group_file(request_id).read_text())
+    except (OSError, ValueError):
+        group = None
+    slots = list(zip(group["request_ids"], group["clusters"])) if group else [(request_id, None)]
+    todo, seen = [], []
+    for i, (rid, _) in enumerate(slots):
+        row = index.job(request_id=rid)
+        if row is None:
+            if group is None:
+                raise ReelError(f"no launch was started with request_id {request_id!r}")
+            seen.append({"request_id": rid, "state": "never asked for", "relaunch": False,
+                         "why": "this machine was never rented at all: launch again with the same arguments"})
+            continue
+        job = jobs._shape(jobs.resolve(index, row))
+        old_dir = Path(row["run_dir"])
+        try:
+            plan = json.loads((old_dir / "launch-plan.json").read_text())
+            record = json.loads((old_dir / "launch.json").read_text())
+        except (OSError, ValueError):
+            plan, record = {}, {}
+        if not _never_started(job, record) or not plan:
+            seen.append({"request_id": rid, "state": record.get("state") or job.state, "relaunch": False,
+                         "why": "still running" if job.state in jobs.HOLDING else
+                         "its machine started; a launch whose machine answered is not launched again here, whatever came of it"})
+            continue
+        if plan.get("backend") != "hyperbolic":
+            raise ReelError("relaunch is built for Hyperbolic only; on another cloud launch again with a new request_id")
+        if plan.get("follow"):
+            raise ReelError("relaunch is not built for a launch with a following machine; launch again with a new request_id")
+        work = Path(plan["workdir"])
+        if not work.is_dir():
+            raise ReelError(f"the folder that launch uploaded is gone ({work}), so it cannot be launched again as it was")
+        if old_dir not in work.parents:
+            # no copy was made (a script with no files beside it is uploaded from where it is): the folder must still
+            # be the code the first launch recorded
+            from circuitreel.snapshots import code_of
+            now = code_of(work) or {}
+            was = plan.get("code") or {}
+            if not was or now.get("git_commit") != was.get("git_commit") or now.get("git_dirty_files") or was.get("git_dirty_files"):
+                raise ReelError(f"{work} was uploaded from where it is, with no copy kept, and it is not certain to be the code "
+                                f"that launch recorded (then {str(was.get('git_commit'))[:12]}, now {str(now.get('git_commit'))[:12]}"
+                                f"{', with uncommitted changes' if now.get('git_dirty_files') or was.get('git_dirty_files') else ''}). "
+                                "Launch again with a new request_id, and expect the two launches to be reported as different code")
+        try:
+            offers = [o for o in hyperjob.options() if o["gpu"].lower() == str(plan["gpu_type"]).lower() and o["count"] == plan["gpu_count"]]
+        except hyperjob.ApiError as e:
+            raise ReelError(f"could not read Hyperbolic's rental options: {e}") from e
+        if not offers:
+            raise ReelError(f"Hyperbolic offers no {plan['gpu']} virtual machine right now")
+        offer = min(offers, key=lambda o: o["usd_per_hour"])
+        worst = round(offer["usd_per_hour"] * plan["max_hours"], 2)
+        if worst > plan["budget_usd"]:
+            raise ReelError(f"{plan['gpu']} on Hyperbolic is ${offer['usd_per_hour']}/h now; {plan['max_hours']} h could cost ${worst}, "
+                            f"over the ${plan['budget_usd']} this machine was given. Launch again with a larger budget.")
+        origin = plan.get("relaunch_of") or rid
+        n = len((group or {}).get("earlier", {}).get(str(i)) or []) + 2 if group else int(plan.get("attempt") or 1) + 1
+        new_rid = f"{origin}-again{n - 1}"
+        while index.job(request_id=new_rid) is not None:
+            n += 1
+            new_rid = f"{origin}-again{n - 1}"
+        cluster = "reel-" + uuid.uuid4().hex[:8]
+        run_dir = state_dir() / "rented" / cluster
+        todo.append((i, rid, new_rid, run_dir, {
+            **plan, "cluster": cluster, "region": offer["region"], "usd_per_hour": offer["usd_per_hour"],
+            "trainer_usd_per_hour": offer["usd_per_hour"], "max_cost_usd": worst, "local_run_dir": str(run_dir),
+            "run": plan["run"].replace(f"CIRCUITREEL_RENTAL=hyperbolic:{plan['cluster']} ", f"CIRCUITREEL_RENTAL=hyperbolic:{cluster} "),
+            "relaunch_of": origin, "attempt": n, "relaunched_from": plan["cluster"]}))
+        seen.append({"request_id": rid, "state": record.get("state"), "relaunch": True, "as": new_rid, "cluster": cluster,
+                     "why": str(record.get("ending"))[:160], "usd_per_hour": offer["usd_per_hour"], "max_cost_usd": worst})
+    out = {"schema": "reel.relaunch/1", "as_of": time.time(), "request_id": request_id, "machines": seen, "started": False,
+           "max_cost_usd": round(sum(p["max_cost_usd"] for *_, p in todo), 2), "follow_with": request_id if group else None}
+    if not todo:
+        return dict(out, reason="no machine of this launch failed to start, so there is nothing to launch again")
+    if not (confirm_spend and spend_allowed()):
+        return dict(out, reason="pass confirm_spend=true to rent these" if spend_allowed() else
+                    "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
+    from .launchjob import rentguard_bin
+    for i, rid, new_rid, run_dir, plan in todo:
+        within_session_budget(index, plan, new_rid)
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
+        jobs.start(index, "launch", str(run_dir), [sys.executable, "-m", "reel.hyperjob", str(run_dir / "launch-plan.json")], new_rid,
+                   {"gpu": plan["gpu"], "max_hours": plan["max_hours"], "budget_usd": plan["budget_usd"], "script": plan["script"],
+                    "cloud": "hyperbolic", "weights": plan["weights"], "relaunch_of": plan["relaunch_of"]},
+                   env={"REEL_RENTGUARD": rentguard_bin(os.environ.get("REEL_SKY") or shutil.which("sky") or "sky") or "off"})
+        if group:
+            group.setdefault("earlier", {}).setdefault(str(i), []).append({"request_id": rid, "cluster": group["clusters"][i]})
+            group["request_ids"][i], group["clusters"][i] = new_rid, plan["cluster"]
+            _group_file(request_id).write_text(json.dumps(group, indent=1) + "\n")     # after each: a later failure leaves these found
+    return dict(out, started=True, reason=None,
+                follow_with=request_id if group else todo[0][2])
 
 
 def terminate(index: Index, cluster: str, request_id: str) -> S.Job:

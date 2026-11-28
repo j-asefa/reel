@@ -657,7 +657,8 @@ def test_files_are_uploaded_beside_the_script_and_a_template_is_staged_alone(ind
     assert sorted(p.name for p in Path(mine.plan["workdir"]).iterdir()) == ["helper.py", "probes.jsonl", "train.jsonl", "train.py"]
     until(index, mine.job.job_id, ("done", "failed"), seconds=90)
     plain = orchestrate.launch(index, "f5", **{**ask, "template": None, "script": str(script), "files": None})
-    assert plain.plan["workdir"] == str(script.parent) and "files" not in plain.plan                       # no files: as before
+    # no files: still a copy made for this launch, so a later edit here does not reach the machine or a relaunch
+    assert plain.plan["workdir"].endswith(f"{plain.plan['cluster']}/work") and "files" not in plain.plan
 
 
 # ------------------------------------------------------------------ which snapshots come home, and a follower
@@ -858,7 +859,7 @@ def test_the_server_lists_every_tool(index):
             refused = await client.call_tool("start_following", {"run_id": "nope", "request_id": "r"})
             return sorted(t.name for t in tools), waited.structured_content, refused
     names, waited, refused = asyncio.run(go())
-    assert names == ["cancel_job", "check_setup", "compare_runs", "conditions", "findings", "inspect_model", "job_status", "launch", "launch_group", "launch_probe", "list_offers", "list_runs", "preflight", "register_run",
+    assert names == ["cancel_job", "check_setup", "compare_runs", "conditions", "findings", "inspect_model", "job_status", "launch", "launch_group", "launch_probe", "list_offers", "list_runs", "preflight", "register_run", "relaunch",
                      "replies", "run_status", "send_to_tracker", "series", "start_export", "start_following", "start_probe",
                      "start_replies", "start_training",
                      "terminate", "verdicts", "wait_for_event"]

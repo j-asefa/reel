@@ -575,6 +575,14 @@ def main(argv=None) -> int:
         status["teardown"] = "nothing was rented" if rental_id is None else end_rental(rental_id, label, str(status["ending"]))
         spent()
         status["ended_unix"] = time.time()
+        if rental_id is not None and not status.get("machine_answered_unix"):
+            # The machine never started. While it waited the estimate counted from the request, which is the safe side
+            # for a budget; as a record of what was spent it is wrong. On 28 November 2026 four such rentals were
+            # estimated at $3.52 together and the account was charged for none of them.
+            status["waited_usd"] = status["estimated_usd"]
+            status["estimated_usd"] = 0.0
+            status["cost_note"] = (f"the machine never started, so nothing is estimated as spent; ${status['waited_usd']} is what the "
+                                   "wait would have come to at the machine's price, which Hyperbolic was seen not to charge")
         if status["state"] in ("launching", "training"):
             status["state"] = "failed"
         write()

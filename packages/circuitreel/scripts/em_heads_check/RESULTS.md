@@ -221,6 +221,15 @@ judges agreed with each other on 91.3% (90.0% in the first run). No verdict here
    over their budget until it was raised. That is reel doing what it should; a plan made at one price is not good
    for the next call.
 
+Built since, from this list (2026-11-28; tests against a stand-in provider only, no rental has been made with it):
+`reel relaunch REQUEST` rents again only the machines that never started, from the copy of the code the launch
+kept, under the first launch's commit and name, and keeps them in the same group, so `reel group` and
+`reel conditions` still read one launch (1, 2, 3). That copy was found to be made of hard links, and only made
+when a launch named extra files: an edit made in place after the launch changed it. It is now a real copy, made
+for every launch of a script. A rental that never started is now recorded as $0 with what the wait would have
+come to beside it (6): the provider's balance, read again later, had moved by $3.23 for this run, which is the
+three machines that ran and nothing for the waits. 5 and 7 are as they were.
+
 What worked without attention: the check before renting, the mask check on each machine before its real work, the
 budget refusals, the start limit, the output of each machine while it ran, teardown (seven rentals, all confirmed
 gone), and the record each condition carries of its decoder, its machine and its code.

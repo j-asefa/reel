@@ -657,6 +657,41 @@ folder named in its args, the first step's output was readable here 40 s before 
 `launch_group` said `all_done` and `comparable`. The shards, packages and group paths have not been run on Lambda,
 Modal or Slurm.
 
+### Machines that never started: `relaunch`
+
+2026-11-28. In the study run through reel alone, the provider took four rentals and started one; the other three
+sat "Pending" until reel's start limit ended them. There was no way to rent only those again: repeating the launch
+returns the same jobs, and launching the missing work by hand made it three launches that `reel group` and
+`reel conditions` could not read together, each recording whatever commit the repository was at by then.
+
+`relaunch` (a tool, and `reel relaunch REQUEST [--confirm-spend]`) rents again each machine of a launch whose job
+is over and whose machine never answered. Machines that answered (whatever came of them: a failed setup or check
+is not repaired by renting again) or are still running are left alone.
+
+- **The same code.** A relaunched machine is sent the copy of the script's folder the first launch made, with the
+  commit, branch and launch name the first launch recorded, so the conditions check sees one launch run alike. If
+  a launch has no copy (one made before every launch kept one), it is launched again only when the folder is at the
+  recorded commit with nothing uncommitted; otherwise it is refused, and says why.
+- **The same group.** The new machine takes its slot: `reel group REQUEST` and `reel conditions REQUEST` read the
+  launch as before, with `attempt` and the `earlier` attempts on each row. The new request id is
+  `REQUEST-again1` (for a shard, `REQUEST-0ofN-again1`).
+- **Today's price, the first launch's budget.** The price is asked again and held against each machine's share of
+  the budget; if a machine would now be over it, the relaunch is refused and says the price. Like `launch`, nothing is rented without
+  `confirm_spend` and `REEL_ALLOW_SPEND=1`; without them it says what it would rent.
+- A rental that ended before its machine answered is recorded as `estimated_usd` 0, with `waited_usd` (what the
+  wait would have come to) and a `cost_note`. Hyperbolic was seen not to charge for it: over that study its balance
+  moved by $3.23, against an estimate of $3.22 for the machines that ran plus $3.52 for the waits.
+
+Every launch of a script now copies the script's folder when it is asked for, extra files or not. Before, a script
+with no extra files was uploaded later, from where it sat, by the launch job: an edit in between went to the
+machine under the commit recorded before it. And the copy was made of hard links, which are the same file: an edit
+made in place changed the "copy". Files under 64 MB are now copied; larger ones are still linked, so data is not
+stored twice, and an in-place change to one of those does reach the copy.
+
+Hyperbolic only, and not for a launch with a following machine. Run in the tests against a stand-in provider.
+Asked without `--confirm-spend` about that study's real launch, it named the three machines that never started
+and left alone the one that ran. No rental has been made with it yet.
+
 ## Before an experiment spends money
 
 2026-11-28. The same study's design went wrong in ways a tool could have caught. The model-side checks are
@@ -698,7 +733,7 @@ each, checked together (one commit, two launches named) and sent to a local MLfl
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 116 tests; the 4 tracker tests need mlflow
+cd packages/reel && pytest -q tests        # 119 tests; the 4 tracker tests need mlflow
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch

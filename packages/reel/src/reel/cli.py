@@ -1,7 +1,7 @@
 """``reel mcp`` (the MCP server on stdio, for agents), ``reel serve`` (the page and its API, for people),
 ``reel doctor`` (is this machine ready?) and ``reel first-run`` (one small real run to prove it).
 
-``reel launch``, ``reel job``, ``reel group`` and ``reel terminate`` are the launch tools of the MCP server as
+``reel launch``, ``reel relaunch``, ``reel job``, ``reel group`` and ``reel terminate`` are the launch tools of the MCP server as
 commands, for an agent or a person at a shell with no MCP client: the same functions, the same rules about
 spending, the reply printed as JSON."""
 from __future__ import annotations
@@ -65,6 +65,10 @@ def main(argv=None) -> int:
     la.epilog = "After --, the script's own arguments; the words $REEL_RUN_DIR in them are the folder that comes back."
     j = sub.add_parser("job", help="a job's state, exit code and the end of its log, by job id or by the request_id it was started with")
     j.add_argument("id")
+    rl = sub.add_parser("relaunch", help="rent again for the machines of a launch that never started, with the code, plan and "
+                                         "launch name the first launch saved; rents only with --confirm-spend")
+    rl.add_argument("request_id", help="a launch's request_id, or the one a launch with --shards was started with")
+    rl.add_argument("--confirm-spend", action="store_true")
     g = sub.add_parser("group", help="the machines of a launch with --shards, together: states, spend, and whether they can be compared")
     g.add_argument("request_id")
     t = sub.add_parser("terminate", help="end a rented machine by the cluster name its launch gave it, and stop its launch job")
@@ -118,7 +122,7 @@ def main(argv=None) -> int:
             return 2
         print(json.dumps(report, indent=1) if a.json else describe.text(report))
         return 0
-    elif a.cmd in ("launch", "job", "group", "terminate"):
+    elif a.cmd in ("launch", "job", "group", "terminate", "relaunch"):
         import json
         from . import jobs, orchestrate, runs
         from .index import Index
@@ -141,6 +145,8 @@ def main(argv=None) -> int:
                 reply = jobs._shape(jobs.resolve(index, row), tail=True).model_dump(by_alias=True)
             elif a.cmd == "group":
                 reply = orchestrate.launch_group(index, a.request_id)
+            elif a.cmd == "relaunch":
+                reply = orchestrate.relaunch(index, a.request_id, a.confirm_spend)
             else:
                 import uuid
                 reply = orchestrate.terminate(index, a.cluster, a.request_id or f"terminate-{a.cluster}-{uuid.uuid4().hex[:6]}").model_dump(by_alias=True)

@@ -899,6 +899,8 @@ def test_the_conditions_of_a_launch_on_two_machines_are_checked_together_and_sen
     assert len(got["folders"]) == 2 and check["conditions"] == ["cond0", "cond1"] and check["comparable"] is True
     assert check["code"]["commits"] == [commit] and check["code"]["launches"] == ["pair-c-0of2", "pair-c-1of2"] and got["sent"] is None
     uri = f"sqlite:///{world['tmp'] / 'mlflow.db'}"
+    # the experiment is made here with its files in the test's folder: MLflow would otherwise make ./mlruns in the repository
+    mlflow.MlflowClient(tracking_uri=uri).create_experiment("studies", artifact_location=str(world["tmp"] / "artifacts"))
     sent = track.conditions(index, "pair-c", tracker="mlflow", project="studies", tracking_uri=uri)
     assert sent["failed"] is None and sent["sent"]["answers"] == 2 and sent["sent"]["name"] == "pair-c"
     run = mlflow.MlflowClient(tracking_uri=uri).get_run(sent["sent"]["run_id"])
@@ -910,3 +912,105 @@ def test_the_conditions_of_a_launch_on_two_machines_are_checked_together_and_sen
         track.conditions(index, "no-such-launch")
     with pytest.raises(runs.ReelError, match="circuitreel.conditions.record"):
         track.conditions(index, str(world["tmp"]))
+
+
+# ---- machines the provider never started are rented again as the launch they belonged to
+
+def _stopped_while_waiting(index, request_ids):
+    """Each launch is left waiting for a machine the provider does not start, and ended there."""
+    import time
+    from reel import jobs
+    for rid in request_ids:
+        for _ in range(120):                                    # until its rental is asked for and it is waiting
+            row = index.job(request_id=rid)
+            record = Path(row["run_dir"]) / "launch.json"
+            if record.exists() and json.loads(record.read_text()).get("provider_status") == "Pending":
+                break
+            time.sleep(0.25)
+        jobs.cancel(index, row["job_id"])
+    for rid in request_ids:
+        assert _wait(index, rid).state != "running"
+
+
+def test_machines_that_never_started_are_rented_again_with_the_code_and_name_the_launch_saved(world, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "echo 'the stand-in machine has no GPU to see'")
+    repo, commit = _repo(world)
+    (world["tmp"] / "data.txt").write_text("the study's data\n")          # a file beside the script: the folder is copied at launch
+    setup = MACHINE + "; printf '#!/bin/sh\\nexec %s \"$@\"\\n' " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH"
+    index = Index()
+    world["state"]["pending"] = True                             # the provider takes the rentals and starts none
+    ask = dict(gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(repo / "measure.py"), probe="none",
+               weights="none", shards=2, setup=setup, files=[str(world["tmp"] / "data.txt")])
+    first = orchestrate.launch(index, "study", confirm_spend=True, **ask)
+    ids = [p["cluster"] for p in first.plan["launches"]]
+    _stopped_while_waiting(index, ["study-0of2", "study-1of2"])
+    was = orchestrate.launch_group(index, "study")
+    assert was["all_done"] is False and [r["attempt"] for r in was["launches"]] == [1, 1]
+    # a rental that never started is not counted as money spent; what the wait would have come to is kept beside it
+    for cluster in ids:
+        record = json.loads((Path(os.environ["REEL_STATE"]) / "rented" / cluster / "launch.json").read_text())
+        assert record["estimated_usd"] == 0.0 and record["waited_usd"] >= 0 and "never started" in record["cost_note"]
+
+    (repo / "measure.py").write_text(RECORDS + "# edited after the launch\n")      # the folder here has moved on
+    world["state"]["pending"] = False
+    plan = orchestrate.relaunch(index, "study")                  # without confirm_spend: what it would rent, and nothing rented
+    assert plan["started"] is False and [m["relaunch"] for m in plan["machines"]] == [True, True] and world["state"]["posts"] == 2
+    assert [m["as"] for m in plan["machines"]] == ["study-0of2-again1", "study-1of2-again1"]
+    went = orchestrate.relaunch(index, "study", confirm_spend=True)
+    assert went["started"] is True and went["follow_with"] == "study"
+    import time
+    for _ in range(240):
+        group = orchestrate.launch_group(index, "study")
+        if not group["running"]:
+            break
+        time.sleep(0.5)
+    # the same launch, as far as anything that reads it can tell: one group, done, and the first attempts kept
+    assert group["all_done"] is True and [r["request_id"] for r in group["launches"]] == ["study-0of2-again1", "study-1of2-again1"]
+    assert [r["attempt"] for r in group["launches"]] == [2, 2] and [r["earlier"][0]["cluster"] for r in group["launches"]] == ids
+    for i, row in enumerate(group["launches"]):
+        new = json.loads((Path(row["folder"]) / "launch-plan.json").read_text())
+        old = first.plan["launches"][i]
+        # the code that was copied at the first launch, its recorded commit and the first launch's own name
+        assert new["workdir"] == old["workdir"] and new["code"]["git_commit"] == commit and new["relaunch_of"] == f"study-{i}of2"
+        assert f"CIRCUITREEL_CODE_COMMIT={commit}" in new["run"] and f"CIRCUITREEL_LAUNCH=study-{i}of2 " in new["run"]
+        assert f"hyperbolic:{new['cluster']} " in new["run"] and old["cluster"] not in new["run"]
+        assert "edited after the launch" not in (Path(new["workdir"]) / "measure.py").read_text()
+    from reel import track
+    check = track.conditions(index, "study")["check"]
+    assert check["conditions"] == ["cond0", "cond1"] and check["code"]["commits"] == [commit]
+    assert check["code"]["launches"] == ["study-0of2", "study-1of2"]
+    # machines that ran are not rented again
+    again = orchestrate.relaunch(index, "study", confirm_spend=True)
+    assert again["started"] is False and "nothing to launch again" in again["reason"] and world["state"]["posts"] == 4
+
+
+def test_a_single_launch_is_rented_again_too_and_only_what_was_saved_is_trusted(world, monkeypatch):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "echo 'the stand-in machine has no GPU to see'")
+    repo, commit = _repo(world)
+    setup = MACHINE + "; printf '#!/bin/sh\\nexec %s \"$@\"\\n' " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH"
+    index = Index()
+    world["state"]["pending"] = True
+    orchestrate.launch(index, "one", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(repo / "measure.py"),
+                       probe="none", weights="none", setup=setup, confirm_spend=True)
+    _stopped_while_waiting(index, ["one"])
+    world["state"]["pending"] = False
+    # a launch made before every launch kept a copy of its folder: uploaded from where it was, and that has changed
+    row = index.job(request_id="one")
+    plan_file = Path(row["run_dir"]) / "launch-plan.json"
+    plan = json.loads(plan_file.read_text())
+    copied = plan["workdir"]
+    assert copied == str(Path(row["run_dir"]) / "work")           # today it is the launch's own copy, files beside it or not
+    plan_file.write_text(json.dumps(dict(plan, workdir=str(repo))))
+    (repo / "measure.py").write_text(RECORDS + "# edited after the launch\n")
+    with pytest.raises(runs.ReelError, match="no copy kept.*not certain to be the code.*with uncommitted changes"):
+        orchestrate.relaunch(index, "one", confirm_spend=True)
+    plan_file.write_text(json.dumps(plan))                       # the copy it has: the edit above is not in it
+    assert "edited after the launch" not in (Path(copied) / "measure.py").read_text()
+    went = orchestrate.relaunch(index, "one", confirm_spend=True)
+    assert went["started"] is True and went["follow_with"] == "one-again1"
+    job = _wait(index, "one-again1")
+    assert job.state == "done"
+    with pytest.raises(runs.ReelError, match="no launch was started with request_id 'nobody'"):
+        orchestrate.relaunch(index, "nobody")

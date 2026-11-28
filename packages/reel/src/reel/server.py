@@ -367,6 +367,20 @@ def build(index: Optional[Index] = None) -> MCPServer:
 
     @mcp.tool()
     @_told
+    def relaunch(request_id: str, confirm_spend: bool = False) -> dict:
+        """Rent again for the machines of a launch that never started, and for those only. A provider can accept a
+        rental and never start it; the launch then ends "the provider did not start the machine within 15 minutes".
+        Use this, not launch with a new request_id: it uses the plan, the copy of the script's folder, the recorded
+        commit and the launch name the first launch saved, so the new machine runs the same code under the same
+        name, takes the old one's place in launch_group, and its results are not reported as a different study.
+        Only the machine, its folder here and today's price are new; the price is checked against the same
+        budget. request_id is a launch's, or the one a launch with shards was started with. Without confirm_spend
+        it rents nothing and lists what it would rent. Machines that started, whatever came of them, are left as
+        they are. Hyperbolic only."""
+        return orchestrate.relaunch(index, request_id, confirm_spend)
+
+    @mcp.tool()
+    @_told
     def launch_group(request_id: str) -> dict:
         """The machines of a launch started with shards, together: each one's job state, launch state, ending and
         folder, what they have spent, running (the ones not over yet), all_done, and comparable: whether every
