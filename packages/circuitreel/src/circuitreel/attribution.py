@@ -1,0 +1,372 @@
+"""Three ways to ask which parts carry the difference between two models of one architecture, on the same input:
+the output patch, the patch along the direct path to the logits, and edge attribution with integrated gradients.
+
+``circuitreel.weightswap`` moves weights. These three move, or estimate the effect of moving, what the parts
+*compute*. The **host** is the model that runs; the **donor** is the model the difference comes from. Both read the
+same tokens, so nothing here is a corrupted prompt: what differs is the weights.
+
+* ``output_patch``: chosen heads' outputs (the input of ``o_proj``) in the host are the donor's on the same input, at
+  every position, and everything after them runs as the host. The total effect of substituting the heads' outputs.
+* ``path_patch_logit``: the same substitution, with every later layer's attention and MLP outputs held at what the
+  host computed. Only the path from the head straight to the logits is left (and, by default, the path through the
+  MLP of the head's own layer: ``own_mlp="frozen"`` holds that too). No model is run again: the change reaches the
+  final residual stream as a sum, so the result is the final norm and the unembedding applied to the host's final
+  stream plus the change. ``norm="frozen"`` keeps the final norm's scale at the host's, which makes the effect linear
+  in the change; ``norm="free"`` recomputes it.
+* ``eap_ig``: edge attribution patching with integrated gradients (Syed et al. 2023, Hanna et al. 2024), for two
+  models in place of two prompts. A *receiver* is the input of a layer's attention (before its norm), of a layer's
+  MLP (before its norm) or of the final norm. At each of ``m`` steps the host runs once, connected, with every
+  receiver reading a point on the straight line between what it read in the host and what it read in the donor::
+
+      x_v(alpha) = x_conn + detach(x_host + alpha * (x_donor - x_host) - x_conn)
+
+  so the values are the interpolated ones and the gradient still flows through the whole host. With ``g_v`` the
+  gradient of the metric at receiver ``v``'s input, the score of the edge from part ``u`` to ``v`` is the mean over the
+  steps of ``<g_v, z_u(donor) - z_u(host)>``, where ``z_u`` is what ``u`` writes to the residual stream. A part's
+  **outgoing** score is the sum over the receivers after it; a receiver's **incoming** score is the sum over the
+  parts before it, which is ``<g_v, x_v(donor) - x_v(host)>``. An attention layer's incoming score is split exactly
+  among its heads' queries and its key-value groups, because the layer's input reaches the metric only through
+  ``q_proj``, ``k_proj`` and ``v_proj``.
+
+  One identity is exact in the limit of many steps and is the check on the machinery: the incoming score of the
+  final norm equals the metric of the donor's final stream minus the metric of the host's, both read by the host's
+  final norm and unembedding (``cut_error``). It says nothing about the edges into earlier receivers: whether a
+  part's outgoing score matches what patching its output does is an empirical question for each pair of models.
+
+The metric is, per prompt, the log probability of the target at the prompt's last token, or the target's logit minus
+a foil's when foils are given. Works on decoders built as Llama, Qwen and Mistral are: blocks with ``self_attn``
+(``q_proj``, ``k_proj``, ``v_proj``, ``o_proj`` without an output bias), ``mlp``, ``input_layernorm`` and
+``post_attention_layernorm``, then a final norm and ``lm_head``. Prompts may be right-padded: ``last`` gives each
+row's last real position. ``tests/test_attribution.py`` holds each of the three against a second implementation.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import torch
+import torch.nn.functional as F
+
+Head = Tuple[int, int]
+
+
+class AttributionError(RuntimeError):
+    pass
+
+
+class Parts:
+    """The modules of one model that the measures hook, and its layout."""
+
+    def __init__(self, model):
+        self.model = model
+        self.blocks = [m for m in model.modules() if all(hasattr(m, n) for n in ("self_attn", "mlp", "input_layernorm", "post_attention_layernorm"))]
+        if not self.blocks:
+            raise AttributionError("no blocks with self_attn, mlp, input_layernorm and post_attention_layernorm were found in this model")
+        body = model.base_model
+        self.final_norm = getattr(body, "norm", None)
+        self.unembed = model.get_output_embeddings()
+        if self.final_norm is None or self.unembed is None:
+            raise AttributionError("the model has no final norm (model.base_model.norm) or no output embedding")
+        att = self.blocks[0].self_attn
+        for b in self.blocks:
+            if getattr(b.self_attn.o_proj, "bias", None) is not None:
+                raise AttributionError("o_proj has a bias: a head's contribution to the stream is not its columns alone")
+        self.L = len(self.blocks)
+        self.H = int(model.config.num_attention_heads)
+        self.hd = att.q_proj.weight.shape[0] // self.H
+        self.KV = att.k_proj.weight.shape[0] // self.hd
+        self.per = self.H // self.KV
+        self.d = att.o_proj.weight.shape[0]
+
+    def wo(self, l):
+        return self.blocks[l].self_attn.o_proj.weight
+
+
+def metric(logits: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None) -> torch.Tensor:
+    """Per row of last-position logits ``[..., vocabulary]``: log probability of the target, or target minus foil."""
+    logits = _f32(logits)
+    t = targets.view(*targets.shape, *([1] * (logits.dim() - targets.dim() - 1)), 1).expand(*logits.shape[:-1], 1)
+    if foils is None:
+        return logits.log_softmax(-1).gather(-1, t).squeeze(-1)
+    f = foils.view(*foils.shape, *([1] * (logits.dim() - foils.dim() - 1)), 1).expand(*logits.shape[:-1], 1)
+    return (logits.gather(-1, t) - logits.gather(-1, f)).squeeze(-1)
+
+
+def _f32(x: torch.Tensor) -> torch.Tensor:
+    """Half-precision values as float32; float32 and float64 as they are."""
+    return x.float() if x.dtype in (torch.bfloat16, torch.float16) else x
+
+
+def _rows(x: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
+    """``x[b, last[b]]`` for a ``[batch, positions, ...]`` tensor."""
+    return x[torch.arange(x.shape[0], device=x.device), last.to(x.device)]
+
+
+def _mask(ids: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
+    return (torch.arange(ids.shape[1], device=ids.device)[None, :] <= last.to(ids.device)[:, None]).long()
+
+
+@torch.no_grad()
+def cache(model, ids: torch.Tensor, last: torch.Tensor, parts: Optional[Parts] = None) -> dict:
+    """One clean pass: per layer the input of the attention norm (``xa``), of ``o_proj`` (``a``), of the MLP norm
+    (``xm``) and the MLP's output (``mo``); the input of the final norm (``xf``); the logits at each row's last token."""
+    p = parts or Parts(model)
+    c = {"xa": [None] * p.L, "a": [None] * p.L, "xm": [None] * p.L, "mo": [None] * p.L, "xf": None}
+    hooks = []
+    for l, b in enumerate(p.blocks):
+        hooks.append(b.input_layernorm.register_forward_pre_hook(lambda mod, args, l=l: c["xa"].__setitem__(l, args[0].detach())))
+        hooks.append(b.self_attn.o_proj.register_forward_pre_hook(lambda mod, args, l=l: c["a"].__setitem__(l, args[0].detach())))
+        hooks.append(b.post_attention_layernorm.register_forward_pre_hook(lambda mod, args, l=l: c["xm"].__setitem__(l, args[0].detach())))
+        hooks.append(b.mlp.register_forward_hook(lambda mod, args, out, l=l: c["mo"].__setitem__(l, out.detach())))
+    hooks.append(p.final_norm.register_forward_pre_hook(lambda mod, args: c.__setitem__("xf", args[0].detach())))
+    try:
+        logits = model(input_ids=ids, attention_mask=_mask(ids, last)).logits
+    finally:
+        for h in hooks:
+            h.remove()
+    c["logits"] = _rows(logits, last)
+    return c
+
+
+@contextmanager
+def _no_parameter_gradients(model):
+    was = [(q, q.requires_grad) for q in model.parameters()]
+    for q, _ in was:
+        q.requires_grad_(False)
+    try:
+        yield
+    finally:
+        for q, r in was:
+            q.requires_grad_(r)
+
+
+def _jvp(module, x: torch.Tensor, dx: torch.Tensor) -> torch.Tensor:
+    """The change in ``module(x)`` to first order when ``x`` moves by ``dx``."""
+    import torch.autograd.forward_ad as fwd
+    with fwd.dual_level():
+        return fwd.unpack_dual(module(fwd.make_dual(x, dx))).tangent
+
+
+def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None,
+           m: int = 10, autocast: Optional[torch.dtype] = None, _fault: Optional[str] = None) -> dict:
+    """Edge attribution with integrated gradients over ``m`` steps, for one batch. Every score is per prompt:
+
+    ``out_head`` ``[batch, layers, heads]`` and ``out_mlp`` ``[batch, layers]``: outgoing scores.
+    ``in_query`` ``[batch, layers, heads]``, ``in_kv`` ``[batch, layers, key-value groups]``, ``in_attn`` and
+    ``in_mlp`` ``[batch, layers]``, ``in_final`` ``[batch]``: incoming scores (``in_attn`` is the sum of that
+    layer's ``in_query`` and ``in_kv``).
+    ``in_head``: ``in_query`` plus an equal share of the head's group's ``in_kv``.
+    ``host`` and ``donor_final`` ``[batch]``: the metric of the host, and of the donor's final stream read by the
+    host's final norm and unembedding. ``cut_error``: ``|sum(in_final) - sum(donor_final - host)|`` over
+    ``|sum(donor_final - host)|``.
+
+    ``autocast``: run the connected passes under that dtype (``torch.bfloat16``); the scores are summed in float32.
+    """
+    P, D = Parts(host), Parts(donor)
+    if (P.L, P.H, P.KV, P.d) != (D.L, D.H, D.KV, D.d):
+        raise AttributionError("the host and the donor are not of one architecture")
+    dev = next(host.parameters()).device
+    ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
+    foils = None if foils is None else foils.to(dev)
+    amask = _mask(ids, last)
+    c0, c1 = cache(host, ids, last, P), cache(donor, ids, last, D)
+    B = ids.shape[0]
+    f32 = _f32
+    sign = -1.0 if _fault == "sign" else 1.0
+    dxa = [sign * (f32(c1["xa"][l]) - f32(c0["xa"][l])) for l in range(P.L)]
+    dxm = [sign * (f32(c1["xm"][l]) - f32(c0["xm"][l])) for l in range(P.L)]
+    dxf = sign * (f32(c1["xf"]) - f32(c0["xf"]))
+    acc = f32(c0["xf"]).dtype
+    res = {"out_head": torch.zeros(B, P.L, P.H, dtype=acc, device=dev), "out_mlp": torch.zeros(B, P.L, dtype=acc, device=dev),
+           "in_query": torch.zeros(B, P.L, P.H, dtype=acc, device=dev), "in_kv": torch.zeros(B, P.L, P.KV, dtype=acc, device=dev),
+           "in_attn": torch.zeros(B, P.L, dtype=acc, device=dev), "in_mlp": torch.zeros(B, P.L, dtype=acc, device=dev),
+           "in_final": torch.zeros(B, dtype=acc, device=dev)}
+    state = {"alpha": 0.0, "quiet": False}
+    seen: Dict[str, list] = {}
+
+    def inject(kind, l, x0, dx):
+        def hook(mod, args):
+            if state["quiet"]:
+                return None
+            x = args[0]
+            if _fault == "no_inject":
+                xt = x if x.requires_grad else x.detach().clone().requires_grad_(True)
+            else:
+                want = (x0.to(x.dtype) + state["alpha"] * dx.to(x.dtype))
+                xt = x + (want - x).detach()
+                if not xt.requires_grad:
+                    xt = xt.detach().requires_grad_(True)
+            if not xt.is_leaf:
+                xt.retain_grad()
+            seen[kind][l] = xt
+            return (xt,) + tuple(args[1:])
+        return hook
+
+    def keep(kind, l):
+        def hook(mod, args, out):
+            if state["quiet"]:
+                return None
+            out.retain_grad()
+            seen[kind][l] = out
+        return hook
+
+    hooks = []
+    for l, b in enumerate(P.blocks):
+        hooks.append(b.input_layernorm.register_forward_pre_hook(inject("xa", l, c0["xa"][l], sign * dxa[l])))
+        hooks.append(b.post_attention_layernorm.register_forward_pre_hook(inject("xm", l, c0["xm"][l], sign * dxm[l])))
+        for n in ("q", "k", "v"):
+            hooks.append(getattr(b.self_attn, n + "_proj").register_forward_hook(keep(n, l)))
+    hooks.append(P.final_norm.register_forward_pre_hook(inject("xf", 0, c0["xf"], sign * dxf)))
+    try:
+        with _no_parameter_gradients(host):
+            for k in range(m):
+                state["alpha"] = (k + 0.5) / m
+                for kind in ("xa", "xm", "q", "k", "v"):
+                    seen[kind] = [None] * P.L
+                seen["xf"] = [None]
+                with torch.enable_grad():
+                    if autocast is not None:
+                        with torch.autocast(device_type=dev.type, dtype=autocast):
+                            logits = host(input_ids=ids, attention_mask=amask).logits
+                    else:
+                        logits = host(input_ids=ids, attention_mask=amask).logits
+                    metric(_rows(logits, last), targets, foils).sum().backward()
+                with torch.no_grad():
+                    g = lambda t: f32(t.grad)      # noqa: E731
+                    gf = g(seen["xf"][0])
+                    res["in_final"] += (gf * dxf).sum((1, 2)) / m
+                    after = gf.clone()                                     # the sum of g over the receivers after the part in hand
+                    for l in range(P.L - 1, -1, -1):
+                        gm, ga = g(seen["xm"][l]), g(seen["xa"][l])
+                        res["out_mlp"][:, l] += (after * (f32(c1["mo"][l]) - f32(c0["mo"][l]))).sum((1, 2)) * sign / m
+                        res["in_mlp"][:, l] += (gm * dxm[l]).sum((1, 2)) / m
+                        after += gm
+                        for src, w, s in ((c1, D.wo(l), 1.0), (c0, P.wo(l), -1.0)):
+                            pulled = f32(after.to(w.dtype) @ w) * f32(src["a"][l])                   # <after, W_o a>, kept per input dimension
+                            res["out_head"][:, l] += s * sign * pulled.view(B, -1, P.H, P.hd).sum((1, 3)).to(acc) / m
+                        res["in_attn"][:, l] += (ga * dxa[l]).sum((1, 2)) / m
+                        state["quiet"] = True
+                        dn = _jvp(P.blocks[l].input_layernorm, seen["xa"][l].detach(), dxa[l].to(seen["xa"][l].dtype))
+                        state["quiet"] = False
+                        att = P.blocks[l].self_attn
+                        dq = f32(F.linear(dn.to(att.q_proj.weight.dtype), att.q_proj.weight)) * g(seen["q"][l])
+                        res["in_query"][:, l] += dq.view(B, -1, P.H, P.hd).sum((1, 3)).to(acc) / m
+                        for n in ("k", "v"):
+                            w = getattr(att, n + "_proj").weight
+                            dkv = f32(F.linear(dn.to(w.dtype), w)) * g(seen[n][l])
+                            res["in_kv"][:, l] += dkv.view(B, -1, P.KV, P.hd).sum((1, 3)).to(acc) / m
+                        after += ga
+                for kind in seen:
+                    seen[kind] = []
+    finally:
+        state["quiet"] = False
+        for h in hooks:
+            h.remove()
+    with torch.no_grad():
+        res["in_head"] = res["in_query"] + res["in_kv"].repeat_interleave(P.per, dim=2) / P.per
+        res["host"] = metric(c0["logits"], targets, foils)
+        res["donor"] = metric(c1["logits"], targets, foils)
+        res["donor_final"] = metric(P.unembed(P.final_norm(_rows(c1["xf"], last).to(c0["xf"].dtype))), targets, foils)
+        gap = float((res["donor_final"] - res["host"]).sum())
+        res["cut_error"] = abs(float(res["in_final"].sum()) - gap) / max(abs(gap), 1e-12)
+    return {k: (v.detach().cpu() if torch.is_tensor(v) else v) for k, v in res.items()}
+
+
+def _frozen_scale(norm, x0: torch.Tensor):
+    """What the norm multiplies its input by at ``x0`` (an RMS norm: weight over the root mean square), checked
+    against the norm itself."""
+    eps = getattr(norm, "variance_epsilon", None)
+    if eps is None:
+        eps = getattr(norm, "eps", None)
+    if eps is None or not hasattr(norm, "weight"):
+        raise AttributionError("the final norm is not an RMS norm with a weight and an epsilon: norm='frozen' is not defined for it")
+    scale = torch.rsqrt(_f32(x0).pow(2).mean(-1, keepdim=True) + eps).to(x0.dtype) * norm.weight
+    if not torch.allclose(_f32(x0 * scale), _f32(norm(x0)), rtol=1e-3, atol=1e-4):
+        raise AttributionError("the final norm is not weight * x / rms(x): norm='frozen' is not defined for it")
+    return scale
+
+
+@torch.no_grad()
+def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None,
+                     own_mlp: str = "free", norm: str = "frozen", space: str = "input", caches: Optional[tuple] = None) -> dict:
+    """The change in the host's metric when one part's output is the donor's and every later layer's attention and MLP
+    outputs are held at the host's: ``{"head": [batch, layers, heads], "mlp": [batch, layers], "host": [batch]}``.
+
+    ``space="input"``: a head's ``o_proj`` input is the donor's and the host's ``o_proj`` writes it, as in
+    ``output_patch``. ``space="contribution"``: what the head writes to the stream is the donor's, written by the
+    donor's ``o_proj``; with ``own_mlp="frozen"`` and ``norm="frozen"`` the effects of all parts then sum to the
+    effect of the donor's whole final stream, exactly. An MLP's output is always the donor's contribution."""
+    if own_mlp not in ("free", "frozen") or norm not in ("free", "frozen") or space not in ("input", "contribution"):
+        raise AttributionError("own_mlp and norm are 'free' or 'frozen'; space is 'input' or 'contribution'")
+    P, D = Parts(host), Parts(donor)
+    dev = next(host.parameters()).device
+    ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
+    foils = None if foils is None else foils.to(dev)
+    c0, c1 = caches or (cache(host, ids, last, P), cache(donor, ids, last, D))
+    B = ids.shape[0]
+    xf = _rows(c0["xf"], last)                                                   # [B, d]
+    scale = _frozen_scale(P.final_norm, xf) if norm == "frozen" else None
+
+    def read(delta):                                     # delta [B, n, d] -> change in the metric [B, n], and the host's
+        # The untouched stream goes through in the same batch as the changed ones, as one more row: the same
+        # arithmetic on both sides, so a change of exactly nothing reads as exactly nothing.
+        x = xf[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
+        got = metric(P.unembed(x * scale[:, None, :] if scale is not None else P.final_norm(x)), targets, foils)
+        return got[:, :-1] - got[:, -1:], got[:, -1]
+
+    out = {"head": None, "mlp": None, "host": None}
+    heads, mlps = [], []
+    for l in range(P.L):
+        a0, a1 = _rows(c0["a"][l], last).view(B, P.H, P.hd), _rows(c1["a"][l], last).view(B, P.H, P.hd)
+        w0, w1 = P.wo(l).view(P.d, P.H, P.hd), D.wo(l).view(P.d, P.H, P.hd)
+        if space == "input":
+            delta = torch.einsum("dhk,bhk->bhd", w0, a1 - a0)
+        else:
+            delta = torch.einsum("dhk,bhk->bhd", w1, a1) - torch.einsum("dhk,bhk->bhd", w0, a0)
+        if own_mlp == "free":
+            blk = P.blocks[l]
+            xm = _rows(c0["xm"][l], last)[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
+            mo = blk.mlp(blk.post_attention_layernorm(xm))
+            delta = delta + mo[:, :-1] - mo[:, -1:]
+        eff, base = read(delta)
+        heads.append(eff.cpu())
+        mlps.append(read((_rows(c1["mo"][l], last) - _rows(c0["mo"][l], last))[:, None, :])[0][:, 0].cpu())
+        out["host"] = base.cpu()
+    out["head"], out["mlp"] = torch.stack(heads, 1), torch.stack(mlps, 1)
+    return out
+
+
+@torch.no_grad()
+def output_patch(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, sets: Sequence[Sequence[Head]],
+                 foils: Optional[torch.Tensor] = None, caches: Optional[tuple] = None) -> dict:
+    """The change in the host's metric when the heads of each set have the donor's outputs (the input of ``o_proj``) at
+    every position, for each set in turn: ``{"effect": [batch, sets], "host": [batch], "top": [batch, sets]}``, where
+    ``top`` is the token the patched host predicts at the last position."""
+    P, D = Parts(host), Parts(donor)
+    dev = next(host.parameters()).device
+    ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
+    foils = None if foils is None else foils.to(dev)
+    c0, c1 = caches or (cache(host, ids, last, P), cache(donor, ids, last, D))
+    amask = _mask(ids, last)
+    base = metric(c0["logits"], targets, foils)
+    B = ids.shape[0]
+    eff, top = torch.zeros(B, len(sets), dtype=base.dtype), torch.zeros(B, len(sets), dtype=torch.long)
+    for j, heads in enumerate(sets):
+        by_layer: Dict[int, List[int]] = {}
+        for l, h in heads:
+            by_layer.setdefault(int(l), []).append(int(h))
+
+        def edit(mod, args, l):
+            x = args[0].clone().view(B, -1, P.H, P.hd)
+            x[:, :, by_layer[l]] = c1["a"][l].view(B, -1, P.H, P.hd)[:, :, by_layer[l]].to(x.dtype)
+            return (x.view(B, -1, P.H * P.hd),)
+
+        hooks = [P.blocks[l].self_attn.o_proj.register_forward_pre_hook(lambda mod, args, l=l: edit(mod, args, l)) for l in by_layer]
+        try:
+            lg = _rows(host(input_ids=ids, attention_mask=amask).logits, last)
+        finally:
+            for h in hooks:
+                h.remove()
+        eff[:, j] = (metric(lg, targets, foils) - base).cpu()
+        top[:, j] = lg.argmax(-1).cpu()
+    return {"effect": eff, "host": base.cpu(), "top": top, "host_top": c0["logits"].argmax(-1).cpu(), "donor_top": c1["logits"].argmax(-1).cpu()}
