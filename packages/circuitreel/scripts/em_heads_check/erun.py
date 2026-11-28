@@ -472,8 +472,13 @@ def info(out: Path) -> None:
 # -------------------------------------------------------------------------------------------------------- the check
 
 def check(out: Path, tiny: bool) -> int:
-    """The masks against ``weightswap`` on merged models, and the two-pass donor. The bar is float64 at 1e-8: it tests
-    the algebra, and float32's rounding of (W + dW)x against Wx + dWx is reported beside it, deciding nothing."""
+    """The masks against ``weightswap`` on merged models, and the two-pass donor.
+
+    The bar (plan revision 8): in float64 the largest difference from a reference is under 1e-5 of how far the update
+    moves the logits, and three deliberately wrong masks each differ from the right reference by at least 1e-3 of it,
+    so the check is shown to catch a wrong mask at this bar. A "float64" Qwen2 is not float64 throughout: its RMSNorm
+    casts to float32 (transformers 5.23.0, modeling_qwen2.py line 241), so merged against unmerged arithmetic differs
+    by float32 steps whatever the masks do, which is why the bar is relative and not 1e-8. float32 is reported only."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
     from peft import LoraConfig, get_peft_model
     from transformers import AutoModelForCausalLM
@@ -488,7 +493,7 @@ def check(out: Path, tiny: bool) -> int:
     else:
         base0 = AutoModelForCausalLM.from_pretrained(SMALL, revision=REV[SMALL], dtype=torch.float32)
     res, ok = {"model": "random 6-layer Qwen2" if tiny else SMALL, "env": env(), "cases": {}}, True
-    for dt, bar in ((torch.float64, 1e-8), (torch.float32, None)):
+    for dt, bar in ((torch.float64, 1e-5), (torch.float32, None)):
         clean = copy.deepcopy(base0).to(dt).to(dev).eval()
         pm = get_peft_model(copy.deepcopy(clean), LoraConfig(r=8, lora_alpha=16, use_rslora=True, lora_dropout=0.0, target_modules=list(ATT + MLP)))
         g = torch.Generator().manual_seed(1)
@@ -544,6 +549,12 @@ def check(out: Path, tiny: bool) -> int:
         row = {}
         for nme, (x, y) in cases.items():
             row[nme] = float((x.double() - y.double()).abs().max())
+        ref = {k[:2].strip(":"): y for k, (x, y) in cases.items()}                 # "d", "e", "k2": the right references
+        wrong = {"(wrong mask: d with one head left out)": (lg({"host_v": rig.zeroed(heads=heads[:-1])}), ref["d"]),
+                 "(wrong mask: e with one group left out)": (lg({"host_v": rig.zeroed(groups=groups[:-1])}), ref["e"]),
+                 "(wrong mask: k2 donor without its key and value rows)": (lg({"host_v": rig.kept(qheads=heads)}), ref["k2"])}
+        for nme, (x, y) in wrong.items():
+            row[nme] = float((x.double() - y.double()).abs().max())
         row["(update moves the logits by)"] = float((last(merged).double() - last(clean).double()).abs().max())
         row["(adapter restored exactly after every mask)"] = float((lg({}).double() - cases["full adapter = merged"][0].double()).abs().max())
         # the two-pass donor: the assert inside forward() is the test; also that the bad weights change what is pasted
@@ -566,8 +577,12 @@ def check(out: Path, tiny: bool) -> int:
         differs = row.get("(two-pass paste differs from the clean paste by)")
         ok = ok and isinstance(differs, float) and differs > 0 and rig.shift > 0     # k and k2 must paste pass 2's outputs
         row["(largest change the bad weights made to a pasted output)"] = rig.shift
+        moved = row["(update moves the logits by)"]
+        row["(worst difference, as a share of the update's move)"] = worst / moved
+        row["(smallest wrong-mask difference, as a share of the update's move)"] = min(row[k] for k in wrong) / moved
         if bar is not None:
-            ok = ok and worst < bar and row["(update moves the logits by)"] > 0.05 and row["(adapter restored exactly after every mask)"] == 0.0
+            ok = ok and worst / moved < bar and min(row[k] for k in wrong) / moved >= 100 * bar and moved > 0.05 \
+                and row["(adapter restored exactly after every mask)"] == 0.0
         del rig, pm, merged, clean
     res["passed"] = ok
     out.mkdir(parents=True, exist_ok=True)

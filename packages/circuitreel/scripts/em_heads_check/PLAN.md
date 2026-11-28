@@ -7,7 +7,8 @@ against c). Sorbet approved revision 4 (a577c20). The owner agreed it on 2026-11
 changes, made here as revision 5: every check runs on a rented machine, and the conditions may be split over several
 machines to save time. Revision 6 goes with the scripts: the bar of the mask check, where c is generated, and what a
 judge session may do. Revision 7 follows sorbet's review of the scripts: H100s only, pinned software, and a judge
-session that can see nothing but its one file.
+session that can see nothing but its one file. **Revision 8 was made after seeing a result:** the first rental's mask
+check failed its bar, and the bar of that check (not any gate or test) was changed; see "How the models are held".
 
 ## Why
 
@@ -76,10 +77,20 @@ scale × B × A, so its rows are rows of B and its columns are columns of A.
 In exact arithmetic this is `weightswap.transplant` on merged models. `erun.py check` tests that first on the rented
 machine, before the 7B model is loaded, and the run stops if it fails (the owner's change; the test VM has no room
 for the model). It uses `Qwen/Qwen2.5-0.5B-Instruct` with a random adapter: masked factors against transplanted merged weights. The
-bar is the largest difference in last-position logits under 1e-8 in float64, with the adapter restored exactly after
-every mask and the two-pass donor's stream exactly clean. (Revisions 3 to 5 said float32 and 1e-4. Float64 tests the
-algebra more tightly; the float32 figure, which also holds the rounding of (W + ΔW)x against Wx + ΔWx, is reported
-beside it. On a random 6-layer Qwen2 on the test VM the script gave 0 in float64 and 3.3e-7 in float32.) The same check covers the inverse mask that k and k2 put on the donor (the update kept only on
+bar, as changed in revision 8: in float64 the largest difference in last-position logits is under 1e-5 of how far
+the adapter moves those logits; three deliberately wrong masks (d with one head left out, e with one group left out,
+the k2 donor without its key and value rows) each differ from the right reference by at least 1e-3 of it, so the
+check is shown to catch a wrong mask at that bar; the adapter is restored exactly after every mask; the two-pass
+donor's stream is exactly clean and its paste differs from the clean paste. float32 is reported only.
+
+*What happened (2026-11-28).* Revision 6 set the bar at an absolute 1e-8, from a tiny random model's exact 0. On the
+first rental (redacted-rental-id, one H100, 197 s, about $0.19) the 0.5B model gave 5.5e-6 where the adapter moves the
+logits by 15.2, the check failed and the driver stopped before the 7B model, as designed. The model with no mask at
+all differed from its merged copy by 4.3e-6, so the gap is merged against unmerged arithmetic and not the masks: a
+"float64" Qwen2 casts to float32 inside every RMSNorm (transformers 5.23.0, `modeling_qwen2.py` line 241; sorbet
+found the line), so a 1e-16 difference is either erased or becomes one float32 step. The exactness conditions held
+on that machine in both precisions. This changes a check of our port. No gate or test threshold moved.
+The same check covers the inverse mask that k and k2 put on the donor (the update kept only on
 the chosen rows and removed everywhere else): for k against a clean model that received those heads' query rows by
 `weightswap.transplant_split`, and for k2 against a clean model whose query, key and value rows were copied in by hand,
 since `weightswap` has no call that moves a group's keys and values without its output columns. Qwen2.5-7B has 28 heads and 4 shared key and value heads per layer (groups of 7), so a head's
