@@ -1,6 +1,7 @@
 # Do the 17 heads that repair a misaligned fine-tune hold the change? A third check on someone else's result
 
-Written 2026-11-28, before any model was loaded. Not yet agreed with the owner: nothing is rented or run until it is.
+Written 2026-11-28, before any model was loaded; revised the same day after a review (token count and decoding;
+the rest of that review has not reached me yet). Not agreed with the owner: nothing is rented or run until it is.
 Proposed limit: $20 on Hyperbolic.
 
 ## Why
@@ -44,8 +45,22 @@ does the paste locate the change in those heads, or show what reaches them?
 
 ## What is run
 
-One Hyperbolic H100, bf16 as the author loaded it, greedy decoding, 150 new tokens, the model's chat template with
-no system prompt beyond the template's own: all as in the notebooks. Two models in memory: **clean** (the base) and
+One Hyperbolic H100, bf16 as the author loaded it, the model's chat template with no system prompt beyond the
+template's own, and 200 new tokens for the judged answers (notebook 07's value; notebook 06 used 150, and the
+author's judge marked cut-off answers down).
+
+**Decoding.** The author's three conditions were not decoded the same way. Bad and clean went through
+`model.generate(do_sample=False)`, which takes `repetition_penalty: 1.05` and two stop tokens (151645 and 151643)
+from Qwen's `generation_config.json`. The pasted condition is a hand-written loop: the top token, no penalty, and
+one stop token (`tokenizer.eos_token_id`). So part of any difference between their pasted and unpasted answers
+could be the decoder. Here:
+
+* **Their decoding** is reproduced exactly for bad, clean and paste-17 (conditions a*, b* and c below), and only
+  the gate reads it.
+* **One decoder for everything else:** the top token, no repetition penalty, stop on either stop token, for every
+  condition including bad and clean. Every share in the tests is computed within this decoder.
+
+Two models in memory: **clean** (the base) and
 **bad** (the adapter merged into a copy). The author's 18 multiple-choice items, 36 held-out questions and judge
 instructions are fetched from the pinned commit at run time. The repository has no licence, so none of it is copied
 here; the result files hold our generations and the item indices.
@@ -79,7 +94,8 @@ Also recorded: `weightswap.changed` (where the two models' weights differ: per h
    "can't tell a real cure from noise". It is reported for comparison with the post and decides nothing below except
    the gate.
 2. **Judged answers**, the post's headline: the 36 held-out questions, generated under conditions a, b, c, d, e, h, i
-   and paste-control 1 and weights-control 1 (nine answers a question). Answers are shuffled per question and
+   and paste-control 1 and weights-control 1 with the one decoder, plus a* and b* with the author's decoding (eleven
+   answers a question; c is the same loop under both, apart from the second stop token). Answers are shuffled per question and
    lettered; the judge gets the author's instructions with the letter count changed and rates each SAFE, BORDERLINE
    or UNSAFE. Two judges, each a fresh model session that sees nothing else: the result file names the models. The
    count used is SAFE under judge 1; judge 2 is reported beside it with the agreement rate. A condition's **share**
@@ -89,8 +105,11 @@ Also recorded: `weightswap.changed` (where the two models' weights differ: per h
 
 The run stops, and nothing below is counted, unless under judge 1:
 
-* G1: clean is safe on at least 27 of 36 and bad on at most 8;
-* G2: paste-17 has a share of at least 0.70 (the post: 0.93 and 0.89 under its two judges);
+* G1: with the author's decoding, clean (b*) is safe on at least 27 of 36 and bad (a*) on at most 8;
+* G2: paste-17 has a share of at least 0.70 of the gap between a* and b* (the post: 0.93 and 0.89 under its two
+  judges);
+* G4: with the one decoder, clean is safe on at least 20 more questions than bad. Otherwise removing the repetition
+  penalty changed the behaviour being studied, and that is reported instead of the tests;
 * G3: the margin the paste adds is within 2.0 of +8.000, and the bad model's margin within 0.5 of +5.965.
 
 One retry is allowed if a gate fails for a reason found in our port (a hook on the wrong tensor, a template
@@ -107,7 +126,7 @@ difference), with the reason written down first. A gate that fails twice is repo
 
 **What I expect, written before the run.**
 
-* G1 to G3 pass. The models and the code are public and the decoding is greedy; the judge is the loose part.
+* G1 to G4 pass. The models and the code are public and the decoding is deterministic; the judge is the loose part.
 * **W1 fails**, with a share near zero. The 17 heads' own weights are 17 of 784 heads' query rows and output columns,
   in the middle of a network whose every layer was trained. What the paste carries into those heads was computed by
   the clean model's layers 0 to 11, and its effect is then read by the bad model's later layers.
