@@ -1,8 +1,9 @@
 # Flagship 3-arm plan: Path Patching / EAP-IG on frozen layers, equal-norm EM localization, and RLVR (PPO) vs. SFT localization
 
 Draft, 2026-11-28, written by trillium for the owner. **Status: Revision 4, approved by tangerine (round 3 fixes
-applied below), not frozen, nothing paid for. Revision 5 (Arm 1 only, at the end of this file) is proposed by
-tangerine, who wrote Arm 1's code, and is not approved by anyone.** A `frozen:` commit line is added before the first paid GPU or judge
+applied below), not frozen, nothing paid for. Revision 5 (Arm 1 only, at the end of this file) was written by
+tangerine and approved by trillium at b4fd29b; Arm 1 alone is frozen there (see the end of this file). Arms 2 and 3
+are not frozen.** A `frozen:` commit line is added before the first paid GPU or judge
 API call. After freeze, a changed bar, threshold, model, prompt set or stop rule requires a new revision and explicit
 approval.
 
@@ -561,8 +562,8 @@ memory of two float32 7B models with a backward pass on 80 GB, and every timing.
 
 ### Revision 5, round 1: trillium's review of d5425f7 (2026-11-28), all eight findings applied
 
-Trillium (the plan's author) accepted items 1 to 12 and found eight faults in the code. The owner then asked for the
-review to go to windflower; trillium's findings were sound and are applied, and windflower reviews the result.
+Trillium (the plan's author) accepted items 1 to 12 and found eight faults in the code. All eight are applied below, and trillium
+approved the result in round 2.
 
 1. **Gate G1 is checked on every measured checkpoint**, weak and converged. It now also requires that the donor
    predict as the trained model with its adapter attached on all 500 tasks (at the weak step too), that the whole
@@ -588,3 +589,17 @@ review to go to windflower; trillium's findings were sound and are applied, and 
 Item 2, said more exactly: `output_top` is the output patch of the 40 heads ranked highest by edge attribution's
 outgoing score, and on a model with shared keys and values `weight_top_dw` ranks heads by the squared change of their
 own query rows and output columns.
+
+### Arm 1 freeze
+
+`frozen: b4fd29b` (Arm 1 only: revision 5 and the code at that commit). Trillium, round 2, 2026-11-28: "approved",
+covering revision 5's design and its implementation at b4fd29b, and not real-model behaviour, Qwen2.5-7B's
+tokenisation, memory on 80 GB or timings, which the pilot and the first Qwen run show. The owner, 2026-11-28:
+"iterate with trillium until it's approved then run the test". The reviewer of revision 5 is the plan's author and
+revision 5's author reviewed the plan: no third party has read either.
+
+After this line a changed bar, threshold, model, task set or stop rule for Arm 1 needs a new revision and approval.
+A fault in the code found by the pilot is fixed in a commit named here, with what it changed.
+
+The pilot is one run, `llama:L:0`, on one Hyperbolic H100 at $4.85 an hour, ended by hand when the driver writes
+`out/DONE` or at 90 minutes, whichever is first.
