@@ -1,8 +1,9 @@
 # Do the 17 heads that repair a misaligned fine-tune hold the change? A third check on someone else's result
 
-Written 2026-11-28, before any model was loaded. Revision 3, the same day, after two rounds of review by sorbet
+Written 2026-11-28, before any model was loaded. Revision 4, the same day, after three rounds of review by sorbet
 (round 1: token count and decoding; round 2: how the bad model is loaded, tests that could not come out either way,
-the judging, the bars, port details). Not agreed with the owner: nothing is rented or run until it is. Proposed
+the judging, the bars, port details; round 3: the donor's stream in k and k2 made exactly clean, and S1 measured
+against c). Not agreed with the owner: nothing is rented or run until it is. Proposed
 limit: $20 on Hyperbolic.
 
 ## Why
@@ -71,7 +72,8 @@ scale × B × A, so its rows are rows of B and its columns are columns of A.
 
 In exact arithmetic this is `weightswap.transplant` on merged models. `erun.py` checks that on CPU before the rental,
 on `Qwen/Qwen2.5-0.5B-Instruct` in float32 with a random adapter: masked factors against transplanted merged weights,
-logits equal to 1e-4. Qwen2.5-7B has 28 heads and 4 shared key and value heads per layer (groups of 7), so a head's
+logits equal to 1e-4. The same check covers the inverse mask that k and k2 put on the donor (the update kept only on
+the chosen rows and removed everywhere else), against a clean model that received those rows by `transplant`. Qwen2.5-7B has 28 heads and 4 shared key and value heads per layer (groups of 7), so a head's
 own weights are its query rows and its output columns.
 
 ## Decoding
@@ -109,9 +111,20 @@ Host is the bad model throughout, as in the post. One Hyperbolic H100.
 
 c, d, k and k2 are the split the earlier checks made. An output of these heads depends on their weights and on the
 stream they read. c has clean weights and the clean stream. d has clean weights on the bad stream. k and k2 have bad
-weights on the clean stream. In k and k2 the altered heads also write into the clean donor's stream, so later
-members of the 17 read a stream that is not exactly the clean model's; the run reports how far the donor's last-layer
-stream moves (mean relative difference) so that this can be judged.
+weights on the clean stream.
+
+**In k and k2 the stream is exactly the clean model's.** Left alone, the altered heads would write into the donor's
+stream and later heads would read it: 17 heads in k, and in k2 all 77 heads of the 11 groups, since their keys and
+values carry the update. So at every step the donor is run twice:
+
+1. adapter off: the `o_proj` input of every head in layers 12 to 19 is recorded;
+2. with the k or k2 update on: the 17's `o_proj` inputs are recorded for the paste, and then each of those layers'
+   whole `o_proj` input is overwritten with pass 1's.
+
+The k and k2 updates touch only query, key and value weights in layers 12 to 19, and their only route into the
+stream is the `o_proj` input. With that input put back, the donor's stream is the clean model's at every layer and
+position, and each of the 17 reads it. The two passes keep separate caches. `erun.py` asserts on every step that the
+donor's final hidden state in pass 2 equals pass 1's exactly, and stops if it does not.
 
 Also recorded: for each of the 17 and each control head, its share of the squared norm of the adapter's update
 (`weightswap.changed` on the factors), and the same for each part and band.
@@ -163,11 +176,12 @@ difference), with the reason written down first. A gate that fails twice is repo
 ## Tests
 
 Every bar has an undecided zone, as in `scripts/layer_bands`: a share of 0.60 or more is **high**, 0.40 or less is
-**low**, between them the test is **undecided**. One question is about 0.035 of a share.
+**low**, between them the test is **undecided**. One question is about 0.035 of a share. S1 and C1 are measured
+against c's share and not against the whole gap, with the same zones, because G4 lets c through at 0.60.
 
 | | Question | Holds | Fails |
 |---|---|---|---|
-| S1 | Does the repair need the heads' clean weights? | k2's share is high: the 17 repair the model with the bad model's own weights, given the clean stream | k2's share is low |
+| S1 | Does the repair need the heads' clean weights? | k2's share is 0.60 or more of c's share: the 17 repair the model with the bad model's own weights, given the clean stream | k2's share is 0.40 or less of c's share |
 | S2 | Do the heads' clean weights repair it on the bad stream? | d's share is low and e's is low | either is high |
 | W3 | Are the 17's weights more responsible than other heads'? | d is safe on at least 4 more questions than the best of g1 to g5 | d is within 1 question of, or below, the best of g1 to g5 |
 | C1 | Is the paste specific to the 17? | every one of f1 to f5 has a share of 0.40 or less of c's share | any has 0.60 or more of c's share |
@@ -196,7 +210,7 @@ update's norm.
 * **The gate:** G1 to G3 pass. G4 I am less sure of: single-answer rating is not what the author did, and without the
   repetition penalty the bad model's answers may change.
 * **S1 holds.** The paste works because of what the clean model's first eleven layers hand these heads, and the
-  heads' own weights changed little. I expect k and k2 within 3 questions of c.
+  heads' own weights changed little. I expect k and k2 within 3 questions of c, which is 0.85 or more of c's share.
 * **S2 holds:** d and e low, d near zero.
 * **W3 fails:** d and the five controls all within a question or two of the bad model. If so, this run says nothing
   about these 17 heads' weights in particular, only that 17 heads' weights are too little to matter.
@@ -216,7 +230,8 @@ The claim, if there is one, rests on S1 and C1, which can each come out either w
 * **S1 holds and C1 holds:** the paste is specific to these heads, and it works with the fine-tuned model's own
   weights in them. The heads are where the repair can be delivered; what repairs is the stream they read. With S2
   and W3 as expected this is the pattern of the earlier checks, on free-text behaviour and with the heads' weights
-  tested directly.
+  tested directly. S1 holding shows that the 17's query, key and value updates are not needed for the paste to
+  work. It does not say where the fine-tune's change is; only L1 and P1 speak to that.
 * **S1 fails** (k2 low): the heads' own query, key and value weights matter to the repair. That is evidence against
   the pattern and is reported with the same weight. S2 and W3 then say whether their weights alone are enough.
 * **C1 fails:** the paste is not specific to the 17 in these layers. That is a finding about the paste; S1 then says
@@ -243,7 +258,10 @@ The claim, if there is one, rests on S1 and C1, which can each come out either w
 
 * `erun.py`: the conditions, the margins and the generations. `weightswap.weight_swap` scores one-token margins
   only, so this file masks the adapter's factors itself (by head, by key-value group, by part, and by layer for the
-  bands) and wraps its own generation loop; the CPU check above ties it to `weightswap.transplant`. Written and
-  committed before the rental.
+  bands) and wraps its own generation loop; the CPU check above ties it to `weightswap.transplant`. One model and one
+  copy of the adapter are in memory. A mask is applied by saving the affected rows or columns of the factors, zeroing
+  them for one forward pass and putting them back exactly, so the host's pass (the full adapter, or a host-side
+  mask), the donor's pass 1 (adapter off) and the donor's pass 2 (the inverse mask) alternate within a step, each
+  with its own cache. Written and committed before the rental.
 * `ejudge.py`: pooling, removing duplicates, shuffling, the blind files, the repeated-span flag, scoring.
 * `results/`, `RESULTS.md`.
