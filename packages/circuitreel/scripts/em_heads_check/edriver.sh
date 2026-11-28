@@ -14,7 +14,8 @@ if ! python3 -c "import venv, ensurepip" 2>/dev/null; then
 fi
 [ -x venv/bin/python ] || python3 -m venv venv
 venv/bin/pip install -q --upgrade pip
-venv/bin/pip install -q torch "transformers==5.23.0" "peft==0.22.0" accelerate numpy datasets safetensors
+venv/bin/pip install -q "torch==2.15.0" "transformers==5.23.0" "peft==0.22.0" accelerate numpy datasets safetensors
+venv/bin/pip freeze > out/pip-freeze.txt
 export HF_HOME="$WORK/hf" TOKENIZERS_PARALLELISM=false HF_HUB_ENABLE_HF_TRANSFER=0 PYTHONUNBUFFERED=1
 venv/bin/python -c "import torch, transformers, peft; print('versions', torch.__version__, transformers.__version__, peft.__version__, torch.cuda.get_device_name(0))"
 [ -d authors/.git ] || git clone -q https://github.com/Itsme-aniketghosh/function-vectors authors
@@ -27,9 +28,9 @@ if [ $rc -ne 0 ]; then echo "check failed" > out/DONE; exit 1; fi
 if [ "${EM_PHASE:-gate}" = gate ]; then
   venv/bin/python $E gate authors out > out/erun.log 2>&1; rc=$?
   echo "$(date -u) gate exit $rc"
-  venv/bin/python $E info out > out/info.log 2>&1; echo "$(date -u) info exit $?"
+  if [ $rc -eq 0 ]; then venv/bin/python $E info out > out/info.log 2>&1; echo "$(date -u) info exit $?"; fi
 else
-  venv/bin/python $E run authors out --shard "$EM_SHARD" --of "$EM_OF" > out/erun.log 2>&1; rc=$?
+  venv/bin/python $E run authors out --shard "$EM_SHARD" --of "$EM_OF" ${EM_ONLY:+--only "$EM_ONLY"} > out/erun.log 2>&1; rc=$?
   echo "$(date -u) run shard $EM_SHARD of $EM_OF exit $rc"
 fi
 echo "$rc" > out/DONE

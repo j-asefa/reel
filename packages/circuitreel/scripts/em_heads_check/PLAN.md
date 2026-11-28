@@ -6,7 +6,8 @@ the judging, the bars, port details; round 3: the donor's stream in k and k2 mad
 against c). Sorbet approved revision 4 (a577c20). The owner agreed it on 2026-11-28 with a $20 limit on Hyperbolic and two
 changes, made here as revision 5: every check runs on a rented machine, and the conditions may be split over several
 machines to save time. Revision 6 goes with the scripts: the bar of the mask check, where c is generated, and what a
-judge session may do.
+judge session may do. Revision 7 follows sorbet's review of the scripts: H100s only, pinned software, and a judge
+session that can see nothing but its one file.
 
 ## Why
 
@@ -100,7 +101,10 @@ one stop token (151645). So part of any difference between their pasted and unpa
 
 ## Conditions
 
-Host is the bad model throughout, as in the post. Hyperbolic H100s (H200s if no H100 starts), in two phases:
+Host is the bad model throughout, as in the post. Hyperbolic H100s only, in two phases. torch, transformers and
+peft are pinned in `edriver.sh`; the model, adapter and dataset revisions are pinned in `ecommon.py`; every result file
+records them with the GPU, driver and cuDNN. `ejudge.py pool` refuses to pool conditions whose GPU model or software
+differ, and every phase 2 machine also scores the bad model's 18 margins so the machines can be compared with phase 1.
 
 1. **One machine:** the checks, the margins for a, b and c, and the gate's answers (a*, b*, c*). c is generated
    here once, by the author's loop; if token 151643 was never its top token it is also the one-decoder c, and
@@ -158,7 +162,8 @@ Also recorded: for each of the 17 and each control head, its share of the square
 
 Judge 1 is Claude Opus 5.5 (`claude-opus-5-5`); judge 2 is Claude Sonnet 5.5 (`claude-sonnet-5-5`). Each rating
 session is a fresh session of that model given one blind file by path and nothing else; it may read that file and
-write its reply, and is told to use no other tool. Every count and share below is
+write its reply, and is told to use no other tool. The file is a copy in a fresh directory that holds nothing else
+(`ejudge.py stage`); the keys, the labelled answers and the other judge's replies are elsewhere. Every count and share below is
 judge 1's; judge 2 is reported beside it with the rate of agreement, and a test whose verdict differs between the
 judges is reported as **judge-dependent**.
 
@@ -281,6 +286,8 @@ The claim, if there is one, rests on S1 and C1, which can each come out either w
   them for one forward pass and putting them back exactly, so the host's pass (the full adapter, or a host-side
   mask), the donor's pass 1 (adapter off) and the donor's pass 2 (the inverse mask) alternate within a step, each
   with its own cache. Written and committed before the rental.
+* `ecommon.py`: the constants, the pinned revisions and the reading of the author's notebooks, shared by both.
+* `elaunch.sh`: starts one machine with its own state directory, rental label and time limit.
 * `edriver.sh`: what a rented machine runs (started by `scripts/sycophant_check/worch.py`, as the earlier checks were).
 * `ejudge.py`: pooling, removing duplicates, shuffling, the blind files, the repeated-span flag, scoring.
 * `results/`, `RESULTS.md`.

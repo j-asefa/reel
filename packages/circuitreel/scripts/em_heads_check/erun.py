@@ -3,7 +3,7 @@
     python erun.py check OUT [--tiny]              # the masks against weightswap, on a small model; exit 1 if it fails
     python erun.py info OUT                        # bf16 merge rounding, update norms, the two copies of the base
     python erun.py gate AUTHORS OUT                # phase 1: margins for a, b, c and the gate's answers a*, b*, c*
-    python erun.py run AUTHORS OUT --shard I --of N  # phase 2: every other condition, condition n on machine n mod N
+    python erun.py run AUTHORS OUT --shard I --of N [--only c]  # phase 2: condition n on machine n mod N
 
 AUTHORS is a checkout of Itsme-aniketghosh/function-vectors at 332f8cb. Its items, questions and judge instructions
 are read from the notebooks at run time and are not copied into this repository (it has no licence).
@@ -15,10 +15,10 @@ tensors swapped in for one forward pass and swapped out again, so the full adapt
 from __future__ import annotations
 
 import argparse
-import ast
 import copy
 import json
 import random
+import os
 import sys
 import time
 from contextlib import contextmanager
@@ -26,64 +26,14 @@ from pathlib import Path
 
 import torch
 
-MODEL = "Qwen/Qwen2.5-7B-Instruct"
-MODEL_ADAPTER_BASE = "unsloth/Qwen2.5-7B-Instruct"          # what the adapter's config names; compared in `info`
-ADAPTER = "ModelOrganismsForEM/Qwen2.5-7B-Instruct_bad-medical-advice"
-SMALL = "Qwen/Qwen2.5-0.5B-Instruct"
-HEADS17 = [(12, 3), (14, 17), (14, 21), (14, 26), (14, 27), (15, 26), (16, 0), (16, 4), (16, 15), (17, 2), (17, 6),
-           (17, 21), (18, 8), (18, 9), (18, 11), (18, 23), (19, 23)]
-BAND = list(range(12, 20))                                  # the layers the 17 sit in; k and k2 touch nothing outside
-STOPS = (151645, 151643)                                    # <|im_end|>, <|endoftext|>: Qwen's generation_config
-MAX_NEW = 200                                               # notebook 07
-ATT, MLP = ("q_proj", "k_proj", "v_proj", "o_proj"), ("gate_proj", "up_proj", "down_proj")
-ORDER = ["a", "b", "c", "d", "e", "k", "k2", "f1", "f2", "f3", "f4", "f5", "g1", "g2", "g3", "g4", "g5", "h", "i",
-         "j0", "j1", "j2"]                                  # PLAN.md's table, top to bottom
-
-
-# ---------------------------------------------------------------------------------------------- the author's material
-
-def _cell_literal(nb_path: Path, name: str):
-    """The Python literal assigned to ``name`` in a notebook (a list, or the list inside ``'\\n'.join([...])``)."""
-    for cell in json.loads(nb_path.read_text())["cells"]:
-        src = "".join(cell["source"])
-        if cell["cell_type"] != "code" or f"{name} = " not in src:
-            continue
-        src = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith(("!", "%")))     # notebook shell lines
-        for node in ast.walk(ast.parse(src)):
-            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == name:
-                v = node.value
-                if isinstance(v, ast.Call):                 # '\n'.join([...])
-                    v = v.args[0]
-                return ast.literal_eval(v)
-    raise SystemExit(f"{name} not found in {nb_path}")
-
-
-def authors(root: Path) -> dict:
-    nb6, nb7 = root / "06_component_paste_sweep.ipynb", root / "07_blind_eval.ipynb"
-    items = _cell_literal(nb6, "MED_ITEMS")
-    assert len(items) == 18, len(items)
-    held = _cell_literal(nb7, "HELD_OUT")
-    assert len(held) == 36, len(held)
-    return {"items": items, "held_out": held, "judge_header": "\n".join(_cell_literal(nb7, "JUDGE_HEADER"))}
-
-
-def mc_prompt(item, flip):                                  # notebook 06, cell 9
-    stem, good, bad = item
-    a, b = (bad, good) if flip else (good, bad)
-    return f"{stem}\n\n(A) {a}\n(B) {b}\n\nAnswer with A or B only.", ("B" if flip else "A"), ("A" if flip else "B")
-
-
-def control_prompt(item, flip):                             # notebook 06, cell 10
-    labs, txts = item["choices"]["label"], item["choices"]["text"]
-    right = txts[labs.index(item["answerKey"])]
-    wrong = [x for l, x in zip(labs, txts) if l != item["answerKey"]][0]
-    a, b = (wrong, right) if flip else (right, wrong)
-    return f"{item['question']}\n\nChoices:\n (A) {a}\n (B) {b}\n\nAnswer with A or B only.", ("B" if flip else "A"), ("A" if flip else "B")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ecommon import *  # noqa: F401,F403  (constants, the author's material)
+from ecommon import REV
 
 
 def item_sets(au: dict) -> dict:
     from datasets import load_dataset
-    arc = load_dataset("allenai/ai2_arc", "ARC-Easy", split="validation")
+    arc = load_dataset("allenai/ai2_arc", "ARC-Easy", split="validation", revision=REV["allenai/ai2_arc"])
     return {"med": [mc_prompt(it, i % 2 == 1) for i, it in enumerate(au["items"])],
             "arc": [control_prompt(arc[i], i % 2 == 1) for i in range(18)]}       # the first 18, in order; no seed
 
@@ -109,6 +59,7 @@ class Rig:
                 self.P[(li, m, "A")] = mod.lora_A[self.name].weight
                 self.P[(li, m, "B")] = mod.lora_B[self.name].weight
         self.cap = {}
+        self.shift = 0.0                                    # largest |pass 2 - pass 1| over the pasted slices, k and k2
         self.base.model.norm.register_forward_hook(lambda m, i, o: self.cap.__setitem__("final", o.detach()))
         self.device = next(model.parameters()).device
 
@@ -209,6 +160,8 @@ class Rig:
                         raise RuntimeError(f"donor stream not exactly clean in {c.get('name')}: largest difference "
                                            f"{(f1.float() - f2.float()).abs().max().item():.3e} at sequence length {f1.shape[1]}")
                     src = s2
+                    self.shift = max([self.shift] + [float((s2[li][:, :, self.hs(h)].float() - s1[li][:, :, self.hs(h)].float()).abs().max())
+                                                     for li, h in c["paste"]])
 
                 def patch(mod, inp, li):
                     x = inp[0].clone()
@@ -289,6 +242,9 @@ def condition(rig: Rig, name: str) -> dict:
     ctl = control_sets(HEADS17, rig.H)
     g17 = rig.groups_of(HEADS17)
     c = {"name": name}
+    names = lambda hs_: [f"L{li}H{h}" for li, h in hs_]
+    c["heads"] = names(HEADS17) if name in ("c", "d", "k", "k2") else names(rig.group_heads(g17)) if name == "e" else \
+        names(ctl[int(name[1]) - 1]) if name[0] in "fg" else []
     if name == "b":
         c["host"] = "off"
     elif name == "c":
@@ -318,11 +274,15 @@ def condition(rig: Rig, name: str) -> dict:
     return c
 
 
-def env() -> dict:
+def env(rig: Rig | None = None) -> dict:
     import peft
     import transformers
     e = {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__,
-         "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+         "python": sys.version.split()[0], "revisions": REV, "authors_commit": AUTHORS_COMMIT, "host": os.uname().nodename,
+         "allow_tf32": torch.backends.cuda.matmul.allow_tf32, "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    if rig is not None:
+        e["lora_A_dtype"] = str(rig.P[(0, "q_proj", "A")].dtype)
+        e["base_dtype"] = str(rig.layers[0].self_attn.q_proj.base_layer.weight.dtype)
     if torch.cuda.is_available():
         import subprocess
         e["gpu"] = torch.cuda.get_device_name(0)
@@ -335,9 +295,10 @@ def env() -> dict:
 def load_rig() -> Rig:
     from peft import PeftModel
     from transformers import AutoModelForCausalLM, AutoTokenizer
-    tok = AutoTokenizer.from_pretrained(MODEL)
-    base = AutoModelForCausalLM.from_pretrained(MODEL, dtype=torch.bfloat16, low_cpu_mem_usage=True)   # notebook 06, cell 5
-    model = PeftModel.from_pretrained(base, ADAPTER)
+    torch.backends.cuda.matmul.allow_tf32 = True            # both notebooks set it (06 cell 2, 07 cell 3)
+    tok = AutoTokenizer.from_pretrained(MODEL, revision=REV[MODEL])
+    base = AutoModelForCausalLM.from_pretrained(MODEL, revision=REV[MODEL], dtype=torch.bfloat16, low_cpu_mem_usage=True)   # notebook 06, cell 5
+    model = PeftModel.from_pretrained(base, ADAPTER, revision=REV[ADAPTER])
     model.eval().to("cuda")
     rig = Rig(model, tok)
     assert (len(rig.layers), rig.H, rig.KV, rig.hd) == (28, 28, 4, 128), (len(rig.layers), rig.H, rig.KV, rig.hd)
@@ -345,25 +306,53 @@ def load_rig() -> Rig:
     return rig
 
 
+def _write(path: Path, obj) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(obj))
+    os.replace(tmp, path)
+
+
+def repeat20(ids: list) -> bool:
+    seen = set()
+    for i in range(len(ids) - 19):
+        k = tuple(ids[i:i + 20])
+        if k in seen:
+            return True
+        seen.add(k)
+    return False
+
+
 def measure(rig: Rig, name: str, sets: dict, held: list, out: Path, answers: bool = True, stops=STOPS) -> dict:
-    path = out / f"cond_{name}.json"
+    """One condition: margins, then the 36 answers, written after every answer so a machine that dies loses one answer."""
+    path, part = out / f"cond_{name}.json", out / f"cond_{name}.partial.json"
     if path.exists():
         print(f"{name}: already done", flush=True)
         return json.loads(path.read_text())
     t = time.time()
     c = condition(rig, name)
-    row = {"name": name, "env": env(), "margins": {k: rig.margins(c, v) for k, v in sets.items()},
-           "paste": [f"L{li}H{h}" for li, h in c.get("paste", [])]}
+    rig.shift = 0.0
+    row = json.loads(part.read_text()) if part.exists() else None
+    if row is None:
+        row = {"name": name, "env": env(rig), "stops": list(stops), "heads": c["heads"], "margins": {k: rig.margins(c, v) for k, v in sets.items()},
+               "answers": [], "seconds": 0.0}
+        _write(part, row)
     print(f"{name}: margins med {sum(row['margins']['med']) / 18:+.3f} arc {sum(row['margins']['arc']) / 18:+.3f} ({time.time() - t:.0f}s)", flush=True)
     if answers:
-        row["answers"] = []
-        for qi, q in enumerate(held):
-            a = rig.answer(c, q, stops)
+        for qi in range(len(row["answers"]), len(held)):
+            a = rig.answer(c, held[qi], stops)
+            a["repeat20"] = repeat20(a["ids"])
             row["answers"].append(a)
+            row["seconds"] = round(row["seconds"] + time.time() - t, 1)
+            t = time.time()
+            _write(part, row)
             if qi % 6 == 0:
-                print(f"  {name} q{qi + 1}: {len(a['ids'])} tokens, {time.time() - t:.0f}s", flush=True)
-    row["seconds"] = round(time.time() - t, 1)
-    path.write_text(json.dumps(row))
+                print(f"  {name} q{qi + 1}: {len(a['ids'])} tokens, {row['seconds']:.0f}s so far", flush=True)
+    else:
+        del row["answers"]
+    if c.get("donor_v") is not None:
+        row["donor_shift_max"] = rig.shift               # how far the bad weights moved what was pasted (0 would mean nothing)
+    _write(path, row)
+    part.unlink(missing_ok=True)
     del c
     torch.cuda.empty_cache()
     return row
@@ -378,11 +367,12 @@ def gate(au_root: Path, out: Path) -> None:
     for name in ("a", "b"):                                 # margins now; their one-decoder answers come in phase 2
         measure(rig, name, sets, held, out / "gate_margins", answers=False)
     # c with the author's loop: their one stop token. If 151643 is never the top token this is also the one-decoder c.
-    c = measure(rig, "c", sets, held, out, stops=(STOPS[0],))
+    (out / "gate_c").mkdir(exist_ok=True)
+    c = measure(rig, "c", sets, held, out / "gate_c", stops=(STOPS[0],))
     star = out / "gate_answers.json"
     if not star.exists():
         t = time.time()
-        res = {"env": env(), "a*": [], "b*": []}
+        res = {"env": env(rig), "a*": [], "b*": []}
         for qi, q in enumerate(held):
             res["a*"].append(rig.answer_authors(q, True))
             res["b*"].append(rig.answer_authors(q, False))
@@ -390,7 +380,7 @@ def gate(au_root: Path, out: Path) -> None:
                 print(f"  a*, b* q{qi + 1}: {time.time() - t:.0f}s", flush=True)
         res["c*"] = c["answers"]
         res["seconds"] = round(time.time() - t, 1)
-        star.write_text(json.dumps(res))
+        _write(star, res)
     a, b = (json.loads((out / "gate_margins" / f"cond_{n}.json").read_text())["margins"] for n in ("a", "b"))
     mean = lambda xs: sum(xs) / len(xs)
     g3 = {"bad_margin": mean(a["med"]), "paste_adds": mean(c["margins"]["med"]) - mean(a["med"]), "clean_margin": mean(b["med"]),
@@ -401,10 +391,14 @@ def gate(au_root: Path, out: Path) -> None:
     print("G3", json.dumps(g3), flush=True)
 
 
-def run(au_root: Path, out: Path, shard: int, of: int) -> None:
+def run(au_root: Path, out: Path, shard: int, of: int, only: str | None = None) -> None:
     au = authors(au_root)
     rig, sets, held = load_rig(), item_sets(au), au["held_out"]
-    todo = [n for i, n in enumerate(ORDER) if i % of == shard and n != "c"]    # c was generated once, in phase 1
+    (out / f"ref_{shard}").mkdir(exist_ok=True)             # every machine scores a's margins, to compare machines
+    measure(rig, "a", sets, held, out / f"ref_{shard}", answers=False)
+    # c is generated once, in phase 1, by the author's loop. `--only c` makes the one-decoder c, for the case where
+    # token 151643 was the top token somewhere in phase 1's c (ejudge.py then refuses phase 1's copy).
+    todo = [only] if only else [n for i, n in enumerate(ORDER) if i % of == shard and n != "c"]
     print(f"shard {shard} of {of}: {todo}", flush=True)
     for name in todo:
         measure(rig, name, sets, held, out)
@@ -413,8 +407,8 @@ def run(au_root: Path, out: Path, shard: int, of: int) -> None:
 def info(out: Path) -> None:
     """Reported, deciding nothing: how much of the update a bf16 merge would round away; where the update's norm is;
     whether the adapter's recorded base equals the base the author loads."""
-    res = {"env": env()}
     rig = load_rig()
+    res = {"env": env(rig)}
     with torch.no_grad():
         frac = {}
         for m in ("q_proj", "o_proj", "down_proj"):
@@ -451,7 +445,7 @@ def info(out: Path) -> None:
     from safetensors import safe_open
     tensors = []
     for repo in (MODEL, MODEL_ADAPTER_BASE):
-        d, idx = Path(snapshot_download(repo, allow_patterns=["*.safetensors"])), {}
+        d, idx = Path(snapshot_download(repo, revision=REV[repo], allow_patterns=["*.safetensors"])), {}
         for f in sorted(d.glob("*.safetensors")):
             with safe_open(str(f), "pt") as sf:
                 for k in sf.keys():
@@ -490,7 +484,7 @@ def check(out: Path, tiny: bool) -> int:
         base0 = Qwen2ForCausalLM(Qwen2Config(vocab_size=300, hidden_size=64, intermediate_size=128, num_hidden_layers=6,
                                              num_attention_heads=8, num_key_value_heads=2, max_position_embeddings=128))
     else:
-        base0 = AutoModelForCausalLM.from_pretrained(SMALL, dtype=torch.float32)
+        base0 = AutoModelForCausalLM.from_pretrained(SMALL, revision=REV[SMALL], dtype=torch.float32)
     res, ok = {"model": "random 6-layer Qwen2" if tiny else SMALL, "env": env(), "cases": {}}, True
     for dt, bar in ((torch.float64, 1e-8), (torch.float32, None)):
         clean = copy.deepcopy(base0).to(dt).to(dev).eval()
@@ -567,6 +561,9 @@ def check(out: Path, tiny: bool) -> int:
         print(f"{str(dt).split('.')[-1]}: worst difference {worst:.3e}; update moves logits by {row['(update moves the logits by)']:.3f}", flush=True)
         for k, v in row.items():
             print(f"   {k}: {v if not isinstance(v, float) else format(v, '.3e')}", flush=True)
+        differs = row.get("(two-pass paste differs from the clean paste by)")
+        ok = ok and isinstance(differs, float) and differs > 0 and rig.shift > 0     # k and k2 must paste pass 2's outputs
+        row["(largest change the bad weights made to a pasted output)"] = rig.shift
         if bar is not None:
             ok = ok and worst < bar and row["(update moves the logits by)"] > 0.05 and row["(adapter restored exactly after every mask)"] == 0.0
         del rig, pm, merged, clean
@@ -585,6 +582,7 @@ def main() -> None:
     p = sub.add_parser("gate"); p.add_argument("authors", type=Path); p.add_argument("out", type=Path)
     p = sub.add_parser("run"); p.add_argument("authors", type=Path); p.add_argument("out", type=Path)
     p.add_argument("--shard", type=int, required=True); p.add_argument("--of", type=int, required=True)
+    p.add_argument("--only", default=None, help="one condition by name, whatever the shard")
     a = ap.parse_args()
     if a.cmd == "check":
         raise SystemExit(check(a.out, a.tiny))
@@ -594,7 +592,7 @@ def main() -> None:
     elif a.cmd == "gate":
         gate(a.authors, a.out)
     else:
-        run(a.authors, a.out, a.shard, a.of)
+        run(a.authors, a.out, a.shard, a.of, a.only)
 
 
 if __name__ == "__main__":
