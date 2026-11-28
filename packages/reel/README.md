@@ -72,9 +72,14 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   probe has its own GPU.
 - **A full probe can be far too slow.** On the same CPU a full probe of SmolLM2-135M (270 heads) had not finished
   its first snapshot after 18 minutes and was cancelled. The design's refusal above a head count is not built.
-- **No desktop app.** The page is the app for now; it needs a browser. Nothing here has run on a Mac.
-- **No sign-in.** The page and its API listen on this machine only by default; anyone who can reach the port can
-  start a probe or a training job.
+- **The desktop app has not been run on a Mac.** `reel app` opens the page in a window of its own (a native web
+  view, through pywebview) and falls back to the browser where there is no window toolkit. `install.sh` on a Mac
+  also makes `~/Applications/Reel.app`, which starts it. The window, the file chooser and the app bundle have
+  never run: only the page has, in Chromium on Linux.
+- **Sign-in is one token per machine.** The page and its API need the server's token, which the address `reel
+  serve` prints carries once. There are no accounts, and anyone with that address can do what the page can.
+- **The page starts LoRA runs from the template only.** Your own training script, `launch_probe` and export are
+  reached through the MCP tools, not the page.
 - **Runs never recorded with `circuitreel.watch` are refused.**
 
 ## Your own Slurm cluster
@@ -260,6 +265,20 @@ record came back beside the run, `run_status` read it, and the machine was torn 
 All three give 0.000 at step 0 and 0.925 at step 50, and chat retention kept 60 of 60 each time. The two A10s
 agree at every step; the H100 differs from them by one review in 120 at steps 200 and 300.
 
+## The app
+
+`reel app` (a window) and `reel serve` (a browser) show the same page. It has three views: the runs, with loss,
+what the run learned and kept, the input checks, the probe, the machine and what to do when something went wrong;
+**New run**, which plans a LoRA fine-tune on a rented GPU from a model name and a data file, shows the most it can
+cost, and rents only after that; and **Setup**, which is `reel doctor` with a button to allow renting until the
+app is closed. That switch is the owner's and belongs to the app's own process: it does not reach the MCP server.
+
+Driven for real in Chromium on 28 November 2026 (`scripts/real_launches/page_launch.py`): from an empty app,
+New run with the sample data, the plan ($0.28 at most), allow renting, rent. The launch showed as starting at
+once, the run appeared when the machine was up, and two minutes later it was finished, probed and torn down for
+about $0.04, with no error in the browser's console. Two faults were found this way and fixed: a run launched
+from an empty app never appeared, and values typed just after choosing the sample were wiped by a late redraw.
+
 ## Setting up, and when something goes wrong
 
 `reel doctor` (and the `check_setup` tool) says for each provider whether a launch could work and, for each
@@ -362,7 +381,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 67 tests
+cd packages/reel && pytest -q tests        # 71 tests; the 4 tracker tests need mlflow
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch

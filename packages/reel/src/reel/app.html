@@ -47,13 +47,23 @@
     .events div { grid-template-columns:62px 1fr; } .events div span:nth-child(2) { display:none; }
     section { padding:12px; overflow-x:auto; } button { padding:9px 14px; }
   }
-  input { font:inherit; padding:6px 8px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); width:100%; margin-bottom:6px; }
+  input, select { font:inherit; padding:6px 8px; border-radius:7px; border:1px solid var(--line); background:var(--card); color:var(--ink); width:100%; margin-bottom:6px; }
+  header .space { flex:1; } header button.on { border-color:var(--accent); color:var(--accent); }
+  .form { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:4px 16px; max-width:980px; }
+  .form label { display:block; color:var(--muted); font-size:12.5px; margin-bottom:2px; } .form .wide { grid-column:1 / -1; }
+  .pick { display:flex; gap:6px; } .pick input { flex:1; } .pick button { margin-bottom:6px; white-space:nowrap; }
+  .primary { background:var(--accent); color:#fff; border-color:var(--accent); } .danger { color:var(--bad); border-color:var(--bad); }
+  .plan { border-left:3px solid var(--accent); padding:8px 12px; margin:10px 0; } .plan b { font-size:15px; }
+  .advice { border-left:3px solid var(--warn); padding:6px 10px; margin:8px 0; } .ok { color:var(--good); } .no { color:var(--bad); }
+  .prov { margin-bottom:12px; } .prov h3 { margin:0 0 4px; font-size:14px; } .prov h3 .note { font-weight:400; font-size:12.5px; } code { background:var(--bg); padding:1px 5px; border-radius:4px; font-size:12.5px; overflow-wrap:anywhere; }
 </style>
 </head>
 <body>
-<header><h1>reel</h1><span id="sub">training runs on this machine</span></header>
+<header><h1>reel</h1><span id="sub">training runs on this machine</span><span class="space"></span>
+  <button id="go-new">New run</button><button id="go-setup">Setup</button></header>
 <main>
   <nav>
+    <div id="starting"></div>
     <h2>Runs</h2>
     <div id="runs"><div class="empty">No runs registered.</div></div>
     <h2 style="margin-top:18px">Add a run</h2>
@@ -69,6 +79,7 @@ const COLORS = ["#2f6fed", "#e8590c", "#17803d", "#9333ea", "#0891b2", "#be185d"
 const fmt = (v, d = 3) => v == null ? "–" : v !== 0 && Math.abs(v) < 0.01 ? v.toExponential(1) : (Math.abs(v) >= 100 ? v.toFixed(0) : Number(v.toFixed(d)).toString());
 const ago = t => { if (!t) return "–"; const s = Date.now() / 1000 - t; return s < 90 ? Math.round(s) + " s ago" : s < 5400 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " d ago"; };
 let current = null, seq = 0, feed = [], busy = false, lastMsg = "";
+let view = "run", draft = {}, planned = null, setupSeen = null, sampleSeen = null;      // "run", "new" or "setup"
 
 async function api(path, body) {
   const r = await fetch(path, body ? {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)} : undefined);
@@ -103,13 +114,17 @@ function chart(series, opts = {}) {
 
 async function loadRuns() {
   const {runs} = await api("/api/runs");
+  const {launches} = await api("/api/launches");
+  const waiting = launches.filter(l => !l.run_id);                  // rented or booting: nothing recorded to show yet
+  $("#starting").innerHTML = waiting.length ? "<h2>Starting</h2>" + waiting.map(l => `<div class="run"><b>${esc(l.cluster)}</b><small>${esc(l.state)} on ${esc(l.cloud || "?")} · ${esc(l.gpu || "")} · started ${ago(l.started_unix)}</small></div>`).join("") + '<div style="height:12px"></div>' : "";
   $("#runs").innerHTML = runs.length ? runs.map(r => `<div class="run ${r.run_id === current ? "on" : ""}" data-id="${esc(r.run_id)}"><b>${esc(r.name)}</b><small>${esc(r.state || (r.available ? "?" : "not found"))} · step ${r.step ?? "–"}${r.total_steps ? " of " + r.total_steps : ""} · ${esc(r.kind)}</small></div>`).join("") : '<div class="empty">No runs registered.</div>';
-  document.querySelectorAll(".run").forEach(el => el.onclick = () => { current = el.dataset.id; feed = []; seq = 0; lastMsg = ""; refresh(); });
+  document.querySelectorAll(".run").forEach(el => el.onclick = () => { current = el.dataset.id; feed = []; seq = 0; lastMsg = ""; show("run"); });
   if (!current && runs.length) { current = runs[runs.length - 1].run_id; }
 }
 
 async function loadDetail() {
-  if (!current) return;
+  if (view !== "run") return;                                       // a form is on screen: redrawing would wipe what was typed
+  if (!current) { $("#detail").innerHTML = '<div class="empty">No run yet. <b>New run</b> starts one on a rented GPU; <b>Setup</b> says what this machine is ready for.</div>'; return; }
   const id = encodeURIComponent(current);
   const [st, fi, curve, ev] = await Promise.all([api(`/api/runs/${id}`), api(`/api/runs/${id}/findings`), api(`/api/runs/${id}/probe_curve`), api(`/api/events?run_id=${id}&after=${seq}`)]);
   seq = ev.next_seq; feed = feed.concat(ev.events).slice(-200);
@@ -127,6 +142,7 @@ async function loadDetail() {
   const grad = more.series["grad.total"] ? [{name: "gradient norm", xs: more.series["grad.total"].steps, ys: more.series["grad.total"].values}] : [];
   const code = t.code ? ` · code ${esc((t.code.git_commit || "").slice(0, 8))}${t.code.git_dirty_files ? " + " + t.code.git_dirty_files + " modified" : ""}` : "";
   const holding = st.jobs.length > 0;
+  if (view !== "run") return;                                       // another view was opened while this one was loading
   $("#detail").innerHTML = `
     <div class="top"><h2>${esc(st.name)}</h2><span class="chip ${stalled ? "stalled" : esc(t.state)}">${stalled ? "stalled" : esc(t.state || "unknown")}</span>
       <span>step ${t.step ?? "–"}${t.total_steps ? " of " + t.total_steps : ""}</span><div class="bar" aria-hidden="true"><i style="width:${pct}%"></i></div>
@@ -144,7 +160,8 @@ async function loadDetail() {
         ${p ? `<table><tr><th>group</th><th>n</th><th>accuracy</th><th>kept</th></tr>${p.groups.map(g => `<tr><td>${esc(g.group)}</td><td>${g.n ?? "–"}</td><td>${fmt(g.accuracy, 2)}</td><td>${fmt(g.retention, 2)}</td></tr>`).join("")}</table>` : ""}
         <div class="actions"><button data-act="probe" data-mode="answers" ${holding ? "disabled" : ""}>Probe answers</button><button data-act="probe" data-mode="full" ${holding ? "disabled" : ""}>Probe with interventions</button>
           <button data-act="follow" ${holding || t.state !== "running" || st.kind !== "spool" ? "disabled" : ""}>Follow live</button>${p ? `<a href="/api/runs/${id}/dashboard" target="_blank"><button>circuitreel dashboard</button></a>` : ""}</div><div id="msg" role="status">${esc(lastMsg)}</div></section>
-      ${m ? `<section><h2>Machine</h2><dl class="kv">${Object.entries(m).filter(([k, v]) => v != null && typeof v !== "object").map(([k, v]) => `<dt>${esc(k.replaceAll("_", " "))}</dt><dd>${esc(k.endsWith("_unix") || k.endsWith("_at") ? ago(v) : v)}</dd>`).join("")}</dl>${gpu.length ? chart(gpu, {min: 0, max: 100, legend: true, label: "GPU utilisation by minute"}) + '<div class="note">GPU utilisation (%), by minutes since the first reading</div>' : ""}</section>` : ""}
+      ${m ? `<section><h2>Machine</h2>${adviceOf(m).map(a => `<div class="advice"><b>What to do</b> ${esc(a)}</div>`).join("")}<dl class="kv">${Object.entries(m).filter(([k, v]) => v != null && typeof v !== "object").map(([k, v]) => `<dt>${esc(k.replaceAll("_", " "))}</dt><dd>${esc(k.endsWith("_unix") || k.endsWith("_at") ? ago(v) : v)}</dd>`).join("")}</dl>
+        ${clusterOf(m) && !endedWell(m) ? `<div class="actions"><button class="danger" data-end="${esc(clusterOf(m))}">End this machine now</button></div>` : ""}${gpu.length ? chart(gpu, {min: 0, max: 100, legend: true, label: "GPU utilisation by minute"}) + '<div class="note">GPU utilisation (%), by minutes since the first reading</div>' : ""}</section>` : ""}
       ${(st.trackers || []).length ? `<section><h2>Experiment tracker</h2>${st.trackers.map(k => `<div class="note"><b>${esc(k.tracker)}</b> run ${/^https?:/.test(k.url || "") ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.run_id || k.run)}</a>` : esc(k.run_id || k.run || "")}${k.project ? " in " + esc(k.project) : ""}${k.tracking_uri ? " at " + esc(k.tracking_uri) : ""} · logged by ${esc(k.by)}</div>`).join("")}</section>` : ""}
       ${lr.length ? `<section><h2>Learning rate</h2>${chart(lr, {label: "learning rate by step"})}</section>` : ""}
       ${grad.length ? `<section><h2>Gradient norm</h2>${chart(grad, {label: "gradient norm by step"})}<div class="note">trainable weights, after clipping, at each logged step</div></section>` : ""}
@@ -152,7 +169,98 @@ async function loadDetail() {
     </div>`;
   document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(b.dataset.act, b.dataset.mode));
   document.querySelectorAll("[data-cancel]").forEach(b => b.onclick = async () => { try { await api(`/api/jobs/${b.dataset.cancel}/cancel`, {}); } catch (e) { say(e.message); } refresh(); });
+  document.querySelectorAll("[data-end]").forEach(b => b.onclick = async () => {
+    if (!confirm(`End ${b.dataset.end} now? Training stops and the machine is given back.`)) return;
+    try { const j = await api("/api/terminate", {cluster: b.dataset.end, request_id: `app-end-${Date.now()}`}); say(`Ending it: job ${j.job_id}.`); } catch (e) { say(e.message); } setTimeout(refresh, 1500); });
 }
+// the launch record sits at the top of the machine half, or under "launch" when rentguard's view is on top
+const launchOf = m => m.launch || (m.source === "reel.launch" ? m : null);
+const adviceOf = m => (launchOf(m) || {}).advice || [];
+const clusterOf = m => (launchOf(m) || {}).cluster;
+const endedWell = m => { const l = launchOf(m) || {}; return ["done", "stopped", "failed"].includes(l.state) && String(l.teardown || "").startsWith("ok"); };
+
+// ------------------------------------------------------------------ a new run on a rented GPU
+const GPUS = {modal: ["A10", "L4", "T4", "L40S", "A100", "A100-80GB", "H100"], hyperbolic: ["H100", "H200"], lambda: ["A10", "A100", "H100"]};
+const field = (id, label, html, wide) => `<div class="${wide ? "wide" : ""}"><label for="${id}">${label}</label>${html}</div>`;
+const val = id => { const el = $("#" + id); return el ? el.value.trim() : ""; };
+function keep() { document.querySelectorAll("#new input, #new select").forEach(el => { draft[el.id] = el.value; }); }
+async function renderNew() {
+  // both are asked once: a redraw that waited on the server would land late and wipe what was typed meanwhile
+  const setup = setupSeen || (setupSeen = await api("/api/setup")), sample = sampleSeen || (sampleSeen = await api("/api/sample"));
+  const d = Object.assign({cloud: setup.ready[0] || "modal", model: "HuggingFaceTB/SmolLM2-135M-Instruct", steps: "300", hours: "0.5", budget: "2", data: "", probes: "", follow: "", extra: ""}, draft);
+  const gpus = GPUS[d.cloud] || [], gpu = gpus.includes(d.gpu) ? d.gpu : gpus[0];
+  if (view !== "new") return;
+  const picker = id => window.pywebview ? `<button data-pick="${id}">Choose…</button>` : "";
+  $("#detail").innerHTML = `<div class="top"><h2>New run</h2><span class="note">a LoRA fine-tune on a rented GPU, recorded, probed there and torn down</span></div>
+    <section id="new"><div class="form">
+      ${field("model", "Model (a Hugging Face name)", `<input id="model" value="${esc(d.model)}">`, true)}
+      ${field("data", 'Training data: JSON lines of {"prompt", "answer"} or {"messages": [...]}', `<div class="pick"><input id="data" value="${esc(d.data)}" placeholder="/path/to/train.jsonl">${picker("data")}<button id="use-sample">Use the sample</button></div>`, true)}
+      ${field("probes", "Held-out probes (optional; circuitreel's probe format)", `<div class="pick"><input id="probes" value="${esc(d.probes)}" placeholder="/path/to/probes.jsonl">${picker("probes")}</div>`, true)}
+      ${field("cloud", "Provider", `<select id="cloud">${Object.keys(GPUS).map(c => `<option value="${c}" ${c === d.cloud ? "selected" : ""}>${c}${setup.ready.includes(c) ? "" : " (not ready)"}</option>`).join("")}</select>`)}
+      ${field("gpu", "GPU", `<select id="gpu">${gpus.map(g => `<option ${g === gpu ? "selected" : ""}>${g}</option>`).join("")}</select>`)}
+      ${field("steps", "Training steps", `<input id="steps" inputmode="numeric" value="${esc(d.steps)}">`)}
+      ${field("hours", "Stop it after (hours)", `<input id="hours" inputmode="decimal" value="${esc(d.hours)}">`)}
+      ${field("budget", "It may cost at most ($)", `<input id="budget" inputmode="decimal" value="${esc(d.budget)}">`)}
+      ${field("follow", "Follow it live on a second GPU (optional)", `<select id="follow"><option value="">no: probe it when training ends</option>${d.cloud === "lambda" ? "" : gpus.map(g => `<option ${g === d.follow ? "selected" : ""}>${g}</option>`).join("")}</select>`)}
+      ${field("extra", "More template arguments (optional)", `<input id="extra" value="${esc(d.extra)}" placeholder="--dtype bfloat16 --batch 16">`, true)}
+    </div>
+    <div class="actions"><button id="plan" class="primary">See what it will cost</button></div>
+    <div id="planned">${planned ? planHtml(planned, setup) : ""}</div><div id="msg" role="status">${esc(lastMsg)}</div></section>`;
+  $("#cloud").onchange = () => { keep(); delete draft.gpu; planned = null; renderNew(); };
+  $("#use-sample").onclick = () => { keep(); draft.data = sample.data; draft.probes = sample.probes; draft.extra = draft.extra || "--answer-marker Sentiment:"; renderNew(); };
+  document.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { const f = await window.pywebview.api.pick_file(); if (f) { keep(); draft[b.dataset.pick] = f; renderNew(); } });
+  $("#plan").onclick = () => launch(false);
+  const go = $("#rent"); if (go) go.onclick = () => launch(true);
+  const allow = $("#allow"); if (allow) allow.onclick = async () => {
+    if (!confirm("Let this app rent GPUs until it is closed? Each run still shows its cost and asks first.")) return;
+    try { await api("/api/spend", {allow: true}); setupSeen = null; keep(); renderNew(); } catch (e) { say(e.message); } };
+}
+function planHtml(out, setup) {
+  const p = out.plan, files = (p.files || []).join(", ");
+  return `<div class="plan"><b>At most $${fmt(p.max_cost_usd, 2)}</b> · one ${esc(p.gpu)} on ${esc(p.cloud)} at $${fmt(p.usd_per_hour, 2)} an hour${p.follow ? ", with a second GPU following" : ""}, ended after ${fmt(p.max_hours * 60, 0)} minutes whatever happens.
+    <div class="note">${files ? "Uploads " + esc(files) + ". " : ""}${p.probe === "after" ? "Probed on the same machine when training ends. " : p.probe === "live" ? "Probed live on the second GPU. " : ""}${p.price_from ? "Price: " + esc(p.price_from) + ". " : ""}${p.warning ? esc(p.warning) + "." : ""}</div></div>
+    ${setup.spend_allowed ? '<div class="actions"><button id="rent" class="primary">Rent it and run</button></div>'
+      : `<div class="note">This app may not rent yet. ${setup.can_allow_spend_here ? '<button id="allow">Allow renting until the app is closed</button>' : "Start the server with REEL_ALLOW_SPEND=1 to allow it."}</div>`}`;
+}
+async function launch(confirmSpend) {
+  keep(); const d = draft, name = f => f.split("/").pop();
+  if (!d.data) { say("Choose the training data, or use the sample."); return; }
+  const args = ["--model", d.model, "--data", name(d.data), "--steps", d.steps].concat(d.probes ? ["--probes", name(d.probes)] : [], (d.extra || "").split(/\s+/).filter(Boolean));
+  const body = {request_id: confirmSpend ? planned.request_id : `app-plan-${Date.now()}`, template: "lora", cloud: d.cloud, gpu: val("gpu"), max_hours: parseFloat(d.hours), budget_usd: parseFloat(d.budget),
+                files: [d.data].concat(d.probes ? [d.probes] : []), args, follow_gpu: d.follow || null, confirm_spend: confirmSpend};
+  try {
+    const out = await api("/api/launch", body);
+    if (!confirmSpend) { planned = Object.assign(out, {request_id: `app-run-${Date.now()}`}); lastMsg = ""; renderNew(); return; }
+    planned = null; draft = {}; lastMsg = `Renting ${out.plan.cluster}. The run appears on the left when the machine is up and training has started.`;
+    show("run");
+  } catch (e) { say(e.message); }
+}
+
+// ------------------------------------------------------------------ is this machine ready
+async function renderSetup(deep) {
+  $("#detail").innerHTML = '<div class="empty">Checking…</div>';
+  const r = setupSeen = await api("/api/setup" + (deep ? "?deep=1" : ""));
+  if (view !== "setup") return;
+  $("#detail").innerHTML = `<div class="top"><h2>Setup</h2><span class="note">what this machine can do now, and the one thing to fix where it cannot</span></div>
+    <div class="grid"><section><h2>Providers</h2>${Object.entries(r.providers).map(([name, p]) => `<div class="prov"><h3>${esc(name)} <span class="${p.ready ? "ok" : "no"}">${p.ready ? "ready" : "not ready"}</span> <span class="note">${esc(p.how)}</span></h3>
+        ${p.problems.map(x => `<div class="advice"><b>${esc(x.problem)}</b><br>Fix: <code>${esc(x.fix)}</code></div>`).join("")}${p.notes.map(n => `<div class="note">${esc(n)}</div>`).join("")}</div>`).join("")}
+        <div class="actions"><button id="deep">Also ask each provider (up to a minute)</button></div></section>
+      <section><h2>Spending and the guard</h2><dl class="kv">
+        <dt>This app may rent</dt><dd class="${r.spend_allowed ? "ok" : ""}">${r.spend_allowed ? "yes, until it is closed" : "no: runs are only planned"}</dd>
+        <dt>Second guard</dt><dd class="${r.guard.installed ? "ok" : "no"}">${r.guard.installed ? "rentguard is installed" : "rentguard is NOT installed"}</dd>
+        <dt>Python</dt><dd>${esc(r.here.python)}</dd><dt>State</dt><dd><code>${esc(r.here.state)}</code></dd></dl>
+        ${r.next.map(n => `<div class="note">${esc(n)}</div>`).join("")}
+        <div class="actions">${r.can_allow_spend_here ? `<button id="toggle">${r.spend_allowed ? "Stop this app renting" : "Allow renting until the app is closed"}</button>` : ""}</div></section></div>`;
+  $("#deep").onclick = () => renderSetup(true);
+  const t = $("#toggle"); if (t) t.onclick = async () => { if (r.spend_allowed || confirm("Let this app rent GPUs until it is closed? Each run still shows its cost and asks first.")) { await api("/api/spend", {allow: !r.spend_allowed}); renderSetup(false); } };
+}
+function show(next) {
+  view = next; $("#go-new").classList.toggle("on", view === "new"); $("#go-setup").classList.toggle("on", view === "setup");
+  if (view === "new") renderNew().catch(e => { $("#detail").innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+  else if (view === "setup") renderSetup(false).catch(e => { $("#detail").innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+  else refresh();
+}
+$("#go-new").onclick = () => show(view === "new" ? "run" : "new"); $("#go-setup").onclick = () => show(view === "setup" ? "run" : "setup");
 function say(text) { lastMsg = text; const el = $("#msg"); if (el) el.textContent = text; }
 async function act(kind, mode) {
   const id = encodeURIComponent(current), request_id = `app-${kind}-${Date.now()}`;

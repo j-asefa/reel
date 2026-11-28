@@ -1,30 +1,96 @@
 """The app's side of reel: a small HTTP API over the same functions the MCP tools call, and one page that draws
-them. ``reel serve`` starts it. It listens on this machine only unless told otherwise, and has no sign-in."""
+them. ``reel serve`` starts it in a browser and ``reel app`` in a window of its own.
+
+It listens on this machine only unless told otherwise, and every request has to carry the server's token. The
+token is why: this API can start jobs and, when spending is allowed, rent machines, and without it any web page
+open in the same browser could ask ``127.0.0.1`` to do so. The address ``reel serve`` prints carries the token
+once; opening it sets a cookie and the page works from then on.
+"""
 from __future__ import annotations
 
 import json
+import os
+import secrets
 from pathlib import Path
 from typing import Optional
+from urllib.parse import urlparse
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
 from . import analyse, events, jobs, orchestrate, runs, track, train
-from .index import Index
+from .index import Index, state_dir
 
 PAGE = Path(__file__).parent / "app.html"
+LOCAL = ("127.0.0.1", "localhost", "[::1]")
+SIGN_IN = ("<!doctype html><title>reel</title><body style='font:15px system-ui;margin:3em'><h1>reel</h1>"
+           "<p>Open the address reel printed when it started: it carries the sign-in token.</p>"
+           "<p>Run <code>reel serve</code> again to see it.</p>")
 
 
-def build(index: Optional[Index] = None) -> Starlette:
+def app_token() -> str:
+    """The server's sign-in token: made once, kept in the state folder where only this user can read it."""
+    path = state_dir() / "app-token"
+    try:
+        found = path.read_text().strip()
+        if len(found) >= 32:
+            return found
+    except OSError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(32)
+    path.touch(mode=0o600, exist_ok=True)
+    path.chmod(0o600)
+    path.write_text(token + "\n")
+    return token
+
+
+def build(index: Optional[Index] = None, token: Optional[str] = None, local_only: bool = True) -> Starlette:
+    """``token``: when given, every request must carry it (cookie ``reel_token`` or header ``X-Reel-Token``), a
+    POST must come from this page, and with ``local_only`` the request must name this machine as its host. Without
+    a token nothing is checked: that is for tests and for embedding, never for ``serve``."""
     index = index or Index()
+
+    def signed(request: Request) -> bool:
+        given = request.headers.get("x-reel-token") or request.cookies.get("reel_token") or ""
+        return bool(token) and secrets.compare_digest(given, token)
+
+    def refused(request: Request) -> Optional[Response]:
+        if token is None:
+            return None
+        host = request.headers.get("host", "")
+        if local_only and host.rsplit(":", 1)[0] not in LOCAL:   # a name that resolves here but is not ours
+            return JSONResponse({"error": "this address is not one reel answers to"}, status_code=403)
+        if not signed(request):
+            return JSONResponse({"error": "sign in: open the address reel printed when it started"}, status_code=401)
+        origin = request.headers.get("origin")
+        if request.method == "POST" and origin and urlparse(origin).netloc != host:
+            return JSONResponse({"error": "this request did not come from reel's own page"}, status_code=403)
+        return None
+
+    def page(request: Request) -> Response:
+        if token is None:
+            return HTMLResponse(PAGE.read_text())
+        given = request.query_params.get("token")
+        if given and secrets.compare_digest(given, token):       # the printed address: keep the token out of the bar
+            out = RedirectResponse("/", status_code=303)
+            out.set_cookie("reel_token", token, httponly=True, samesite="strict", max_age=60 * 60 * 24 * 365)
+            return out
+        no = refused(request)
+        if no is not None:
+            return HTMLResponse(SIGN_IN, status_code=no.status_code)
+        return HTMLResponse(PAGE.read_text())
 
     def reply(model) -> JSONResponse:
         return JSONResponse(json.loads(model.model_dump_json(by_alias=True)))
 
     def guarded(fn):
         async def handler(request: Request) -> Response:
+            no = refused(request)
+            if no is not None:
+                return no
             try:
                 body = await request.json() if request.method == "POST" and await request.body() else {}
                 return fn(request, body)
@@ -53,9 +119,76 @@ def build(index: Optional[Index] = None) -> Starlette:
             raise runs.ReelError("this run has no circuitreel dashboard yet; it is written when a probe finishes")
         return FileResponse(path, media_type="text/html")
 
+    def setup(request, body):
+        from . import doctor
+        report = doctor.check(q(request, "deep", int, 0) == 1)
+        report["can_allow_spend_here"] = local_only                 # the switch below exists only on a local server
+        if local_only and report["ready"] and not report["spend_allowed"]:
+            # on the owner's own page the switch is a button, not an environment variable
+            report["next"] = [f"ready to plan runs on {', '.join(report['ready'])}. This app may not rent yet: allow it here, "
+                              "and each run still shows its cost and asks first"]
+        return JSONResponse(report)
+
+    def spend(request, body):
+        """The owner's switch, for this process: the person at this machine's own page allows or stops renting. It
+        does not reach the MCP server, which is another process with its own switch."""
+        if not local_only:
+            raise runs.ReelError("spending can only be switched from the machine reel runs on; start the server with "
+                                 "REEL_ALLOW_SPEND=1 instead")
+        if body.get("allow"):
+            os.environ["REEL_ALLOW_SPEND"] = "1"
+        else:
+            os.environ.pop("REEL_ALLOW_SPEND", None)
+        return JSONResponse({"spend_allowed": orchestrate.spend_allowed()})
+
+    def sample(request, body):
+        from circuitreel import templates
+        found = templates.sample()
+        return JSONResponse({"data": str(found["data"]), "probes": str(found["probes"]),
+                             "templates": sorted(templates.available()), "modal_prices": orchestrate.MODAL_PRICES})
+
+    LAUNCH = ("gpu", "max_hours", "budget_usd", "script", "template", "args", "cloud", "setup", "weights", "confirm_spend",
+              "usd_per_hour", "probe", "follow_gpu", "follow_usd_per_hour", "files")
+
+    def launch(request, body):
+        given = {k: body[k] for k in LAUNCH if body.get(k) not in (None, "")}
+        return reply(orchestrate.launch(index, body["request_id"], **given))
+
+    def launch_probe(request, body):
+        keys = ("gpu", "max_hours", "budget_usd", "cloud", "mode", "retention", "stopping", "confirm_spend", "usd_per_hour")
+        return reply(orchestrate.launch_probe(index, body["request_id"], rid(request),
+                                              **{k: body[k] for k in keys if body.get(k) not in (None, "")}))
+
+    def list_runs(request, body):
+        events.sync(index)                                       # a launched run registers itself here, once it exists
+        return reply(runs.list_runs(index, q(request, "state")))
+
+    def launches(request, body):
+        """Launches that have not ended, for the stretch before a run exists: the machine is being rented or is
+        booting, and there is nothing recorded to show yet."""
+        rows = []
+        for job in index.jobs(states=jobs.HOLDING):
+            if job["kind"] != "launch":
+                continue
+            job = jobs.resolve(index, job)
+            record = runs._json(Path(job["run_dir"]) / "launch.json") or {}
+            if job["state"] in jobs.HOLDING:
+                rows.append({"job_id": job["job_id"], "cluster": Path(job["run_dir"]).name, "state": record.get("state") or job["state"],
+                             "cloud": record.get("cloud"), "gpu": record.get("gpu"), "started_unix": record.get("started_unix"),
+                             "run_id": job["run_id"]})
+        return JSONResponse({"schema": "reel.launches/1", "launches": rows})
+
     routes = [
-        Route("/", lambda request: HTMLResponse(PAGE.read_text())),
-        Route("/api/runs", guarded(lambda r, b: reply(runs.list_runs(index, q(r, "state"))))),
+        Route("/", page),
+        Route("/api/launches", guarded(launches)),
+        Route("/api/setup", guarded(setup)),
+        Route("/api/spend", guarded(spend), methods=["POST"]),
+        Route("/api/sample", guarded(sample)),
+        Route("/api/launch", guarded(launch), methods=["POST"]),
+        Route("/api/runs/{run_id}/launch_probe", guarded(launch_probe), methods=["POST"]),
+        Route("/api/terminate", guarded(lambda r, b: reply(orchestrate.terminate(index, b["cluster"], b["request_id"]))),
+              methods=["POST"]),
+        Route("/api/runs", guarded(list_runs)),
         Route("/api/runs", guarded(lambda r, b: reply(runs.register_run(index, b["path"], b.get("name"), b.get("rental")))),
               methods=["POST"]),
         Route("/api/runs/{run_id}", guarded(lambda r, b: reply(runs.run_status(index, rid(r))))),
@@ -91,7 +224,14 @@ def build(index: Optional[Index] = None) -> Starlette:
     return Starlette(routes=routes)
 
 
+def address(host: str, port: int, token: str) -> str:
+    return f"http://{host}:{port}/?token={token}"
+
+
 def serve(host: str = "127.0.0.1", port: int = 8377) -> None:
     import uvicorn
-    print(f"reel: http://{host}:{port}/  (this machine only unless --host says otherwise; no sign-in)", flush=True)
-    uvicorn.run(build(), host=host, port=port, log_level="warning")
+    token, local = app_token(), host in ("127.0.0.1", "localhost", "::1")
+    print(f"reel: open {address(host, port, token)}", flush=True)
+    print("reel: that address signs this browser in. " + ("It answers on this machine only." if local else
+          f"It answers on {host}: anyone who has the address can start jobs here."), flush=True)
+    uvicorn.run(build(token=token, local_only=local), host=host, port=port, log_level="warning")

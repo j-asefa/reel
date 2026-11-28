@@ -19,7 +19,7 @@ MAY_IMPORT = {"circuitreel": set(), "rentguard": set(), "reel": {"circuitreel", 
 REEL_KEEPS = {"__init__", "cli", "server", "web", "shapes", "index", "runs", "events", "jobs", "jobwrap", "machine",
               "analyse", "train",
               "orchestrate", "launchjob", "hyperjob", "modaljob", "mirror", "environment",
-              "doctor", "firstrun", "advice",
+              "doctor", "firstrun", "advice", "app",
               # links a run's machine half to circuitreel's record and hands both to circuitreel's tracker sinks
               "track"}
 # Code that does another package's work and is still in reel, with where it is going. This list only shrinks:

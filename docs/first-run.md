@@ -68,12 +68,16 @@ An agent reaches reel over MCP, and a person through the page:
 
 ```bash
 claude mcp add reel -- reel mcp        # for Claude Code; any MCP client works the same way
-reel serve                             # the page, at the address it prints
+reel app                               # the page in a window of its own (on a Mac: open -a Reel)
+reel serve                             # the same page in a browser, at the address it prints
 ```
 
-Neither may rent until the process is started with `REEL_ALLOW_SPEND=1` in its environment. That switch is yours:
-an agent cannot set it. With it on, a launch still needs `confirm_spend=true` and a budget, and refuses a plan
-whose price times its time limit is over that budget.
+The address `reel serve` prints carries a sign-in token; open that one. The app signs its own window in.
+
+Nothing may rent until you allow it, and the two are separate. The app has a button, in Setup and on the plan of
+a new run: it allows renting until the app is closed. The MCP server may rent only if it is started with
+`REEL_ALLOW_SPEND=1` in its environment, which an agent cannot set for itself. Either way a launch still shows
+its cost first, needs a budget, and refuses a plan whose price times its time limit is over that budget.
 
 ## What stops a run
 

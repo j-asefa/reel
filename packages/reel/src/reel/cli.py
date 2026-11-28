@@ -13,6 +13,8 @@ def main(argv=None) -> int:
     s = sub.add_parser("serve", help="serve the page and its API")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8377)
+    w = sub.add_parser("app", help="the page in a window of its own (the desktop app)")
+    w.add_argument("--browser", action="store_true", help="use the default browser instead of a window")
     d = sub.add_parser("doctor", help="say whether this machine is ready to launch, and what to fix if not")
     d.add_argument("--deep", action="store_true", help="also ask each provider whether its key works (up to a minute)")
     d.add_argument("--json", action="store_true")
@@ -33,6 +35,9 @@ def main(argv=None) -> int:
     elif a.cmd == "serve":
         from .web import serve
         serve(a.host, a.port)
+    elif a.cmd == "app":
+        from .app import run as run_app
+        return run_app(a.browser)
     elif a.cmd == "doctor":
         import json
         from . import doctor
