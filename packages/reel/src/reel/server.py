@@ -293,7 +293,7 @@ def build(index: Optional[Index] = None) -> MCPServer:
         path, for example files=["/data/train.jsonl"] with args=["--data", "train.jsonl", ...]. packages are
         installed on top of the pinned environment, for a script that needs one more package or one pin moved
         (["datasets", "torch==2.15.0"]); setup is a shell script that replaces the pinned environment altogether.
-        Give one or the other. packages, shards and $REEL_RUN_DIR in args are not built for Modal.
+        Give one or the other. packages and shards are not built for Modal.
 
         The script need not be a training run. Whatever it writes to the folder $REEL_RUN_DIR comes back here as it
         is written, and the words $REEL_RUN_DIR in args become that folder on the machine. A script that keeps no

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -30,6 +31,9 @@ import time
 from pathlib import Path
 
 from . import environment, mirror, track
+
+# The whole name only, as in orchestrate. The run's folder on Modal is always /vol/run, so the name is written out.
+RUN_DIR_WORD = re.compile(r"\$REEL_RUN_DIR(?![A-Za-z0-9_])")
 
 APP = '''\"\"\"Written by reel for one run. Do not edit: it is rewritten for every launch.\"\"\"
 import os
@@ -182,7 +186,7 @@ def app_source(plan: dict) -> str:
     follow = plan.get("follow") or {}
     return APP.format(name=plan["cluster"], gpu=plan["gpu"].split(":")[0],
                       timeout=int(plan.get("function_timeout_s") or plan["max_hours"] * 3600),
-                      script=plan["script"], args=[str(a) for a in plan["args"]], command=plan.get("command"),
+                      script=plan["script"], args=[RUN_DIR_WORD.sub("/vol/run", str(a)) for a in plan["args"]], command=plan.get("command"),
                       probe_after=plan.get("probe") == "after" and plan.get("task") != "probe",
                       follow_gpu=(follow.get("gpu") or "").split(":")[0] or None,
                       follow_grace=float(plan.get("follow_grace_s", 900.0)), pass_env=list(plan.get("pass_env") or []),

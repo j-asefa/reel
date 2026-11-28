@@ -644,8 +644,8 @@ copy delete files in a folder that also holds the launch's own records, and a wr
 
 Sorbet reviewed these after they were on main and found the two places where a caller's text reaches a shell line
 (`_shell_arg`, the package names) safe against twelve and nine hostile inputs run through a real `bash`. Changed
-after that review: `shards` and `$REEL_RUN_DIR` in args are refused on Modal, where neither would reach the
-script; machines that did start are found by `launch_group` when a later one could not be started (`not_started`
+after that review: `shards` is refused on Modal, where a machine is not told which shard it is (`$REEL_RUN_DIR` in args was refused
+there too until 28 November 2026; the run's folder is a fixed place on Modal, so it is now written into the args); machines that did start are found by `launch_group` when a later one could not be started (`not_started`
 names the rest, and the error names the ones running); `packages` with a `setup` of your own is refused, since
 there is then no pinned environment to add to; the libraries are printed again after the packages are installed,
 so the machine's record shows a pin that was moved; and only the whole name `$REEL_RUN_DIR` is expanded. These
