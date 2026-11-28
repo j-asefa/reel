@@ -110,10 +110,57 @@ class _Work:
     """What the rented machine is asked to do: run a training script from its folder, or run circuitreel's probe
     over a run whose snapshots are on this machine. Everything else about a launch is the same for both."""
 
-    def __init__(self, path: Optional[Path] = None, args: Optional[list] = None, probe: Optional[dict] = None):
+    def __init__(self, path: Optional[Path] = None, args: Optional[list] = None, probe: Optional[dict] = None,
+                 files: Optional[list] = None, template: bool = False):
         self.path, self.args, self.probe = path, [str(x) for x in (args or [])], probe
         self.folder = probe["run_dir"] if probe else str(path.parent)       # uploaded as the working directory
         self.name = "circuitreel probe" if probe else path.name
+        # Files the script needs (its data, its probes) that are not in its folder. They are put beside the script
+        # in a folder made for this launch, and that folder is what is uploaded. A template is always staged that
+        # way, alone: its own folder is circuitreel's package, which is no one's working directory.
+        self.files = []
+        for given in files or []:
+            f = Path(str(given)).expanduser().resolve()
+            if not f.is_file():
+                raise ReelError(f"{f} is not a file on this machine (files are the data and other files the script reads)")
+            if f.name == self.name or f.name in [x.name for x in self.files]:
+                raise ReelError(f"two files to upload are both named {f.name}; they land in one folder")
+            self.files.append(f)
+        self.staged = not probe and (bool(self.files) or template)
+        self.template = template
+
+    def workdir(self, launch_dir: Path) -> str:
+        """The folder that is uploaded as the working directory."""
+        return str(launch_dir / "work") if self.staged else self.folder
+
+    def stage(self, launch_dir: Path) -> None:
+        """Build the folder for this launch: the script (a template alone, your own script with its folder) and the
+        files, hard-linked where the disk allows so that large data is not copied twice."""
+        if not self.staged:
+            return
+        work = launch_dir / "work"
+
+        def put(src, dst):
+            try:
+                os.link(src, dst)
+            except OSError:
+                shutil.copy2(src, dst)
+        if self.template:
+            work.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(self.path, work / self.name)
+        else:
+            shutil.copytree(self.path.parent, work, copy_function=put, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns(".git", "__pycache__", ".venv", "node_modules", "*.pyc"))
+        for f in self.files:
+            if (work / f.name).exists():
+                (work / f.name).unlink()
+            put(f, work / f.name)
+
+    def uploads(self) -> dict:
+        """What a plan says about the files: their names as the script will see them, and how much goes up."""
+        if not self.files:
+            return {}
+        return {"files": [f.name for f in self.files], "files_bytes": sum(f.stat().st_size for f in self.files)}
 
     def shell(self) -> str:
         if self.probe:
@@ -183,7 +230,8 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
            template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
            setup: Optional[str] = None, weights="auto", confirm_spend: bool = False,
            usd_per_hour: Optional[float] = None, work: Optional[_Work] = None, probe: str = "after",
-           follow_gpu: Optional[str] = None, follow_usd_per_hour: Optional[float] = None) -> S.Launch:
+           follow_gpu: Optional[str] = None, follow_usd_per_hour: Optional[float] = None,
+           files: Optional[list] = None) -> S.Launch:
     """Plan, and if allowed start, a training run on a rented GPU. ``cloud="modal"`` goes to Modal, which SkyPilot
     does not cover; every other cloud goes through SkyPilot. ``work`` is given by ``launch_probe``.
 
@@ -191,7 +239,8 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     teardown; ``"none"`` does not. ``follow_gpu`` rents a second GPU that follows the run while it trains: it
     pulls each snapshot from the trainer as it is written and probes it, so a long run can be watched and checked
     as it goes. ``weights`` is which snapshots come back here: ``"auto"`` (all of them while the run's stay under
-    2 GB, else the first and the last), ``"all"``, ``"ends"`` or ``"none"``."""
+    2 GB, else the first and the last), ``"all"``, ``"ends"`` or ``"none"``. ``files`` are the data and other files
+    the script reads: they are uploaded into its working directory, so the script names them without a path."""
     earlier = index.job(request_id=request_id) if request_id else None
     if earlier is not None:
         where = Path(earlier["run_dir"]) / "launch-plan.json"
@@ -208,7 +257,9 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         raise ReelError(f"weights is one of {', '.join(mirror.POLICIES)}")
     if probe not in PROBES:
         raise ReelError(f"probe is one of {', '.join(PROBES)}; to probe while it trains, give follow_gpu")
-    work = work or _Work(train.resolve_script(script, template), args)
+    if files and work is not None:
+        raise ReelError("files are for a training launch")
+    work = work or _Work(train.resolve_script(script, template), args, files=files, template=bool(template))
     if follow_gpu:
         if work.probe:
             raise ReelError("follow_gpu is for a training launch")
@@ -237,7 +288,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     plan = {
         "cluster": cluster, "gpu": gpu if ":" in gpu else gpu + ":1", "cloud": cloud or offer.cloud,
         "usd_per_hour": offer.usd_per_hour, "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst,
-        "workdir": work.folder, "script": work.name, "circuitreel_src": str(Path(circuitreel.__file__).parent),
+        "workdir": work.workdir(run_dir), "script": work.name, "circuitreel_src": str(Path(circuitreel.__file__).parent),
         "remote_run_dir": "~/reel_run", "remote": f"{cluster}:reel_run", "local_run_dir": str(run_dir), "weights": weights,
         # A pinned environment in its own virtual environment (reel.environment). Before this the setup tried torch
         # builds until one saw the GPU; of the first seven real launches, five failed or trained on the CPU because
@@ -261,12 +312,14 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         plan["warning"] = (f"{plan['cloud']} has no autodown in SkyPilot: only this launch job tears the machine down. If "
                            "the job is killed, the machine keeps running until terminate is called")
     plan.update(work.plan())
+    plan.update(work.uploads())
     plan["task_yaml"] = _task_yaml(plan)
     if not (confirm_spend and spend_allowed()):
         why = ("pass confirm_spend=true to rent this" if spend_allowed() else
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
         return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
     run_dir.mkdir(parents=True, exist_ok=True)
+    work.stage(run_dir)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
     (run_dir / "task.yaml").write_text(plan["task_yaml"])
     job = work.start(index, run_dir, [sys.executable, "-m", "reel.launchjob", str(run_dir / "launch-plan.json")],
@@ -324,7 +377,7 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
     plan = {"backend": "hyperbolic", "cluster": cluster, "gpu": gpu if ":" in gpu else gpu + ":1", "gpu_type": offer["gpu"],
             "gpu_count": count, "region": offer["region"], "cloud": "hyperbolic", "usd_per_hour": rate,
             "trainer_usd_per_hour": offer["usd_per_hour"], "probe": probe, "until": "exit",
-            "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.folder,
+            "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.workdir(run_dir),
             "script": work.name, "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
             "weights": weights, "ssh_key": str(key), "ssh_public_key_id": key_id, "autodown": False,
             "setup": setup or environment.setup_script(), "environment": None if setup else environment.summary(),
@@ -339,11 +392,13 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
                            "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n" + GPU_CHECK + "\n" + FOLLOW))
         plan["follow"] = follow
     plan.update(work.plan())
+    plan.update(work.uploads())
     if not (confirm_spend and spend_allowed()):
         why = ("pass confirm_spend=true to rent this" if spend_allowed() else
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
         return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
     run_dir.mkdir(parents=True, exist_ok=True)
+    work.stage(run_dir)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
     from .launchjob import rentguard_bin
     job = work.start(index, run_dir, [sys.executable, "-m", "reel.hyperjob", str(run_dir / "launch-plan.json")],
@@ -384,7 +439,7 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
     plan = {"backend": "modal", "cluster": name, "gpu": gpu, "cloud": "modal", "usd_per_hour": rate,
             "trainer_usd_per_hour": usd_per_hour, "weights": weights, "probe": probe, "until": "exit",
             "follow": {"gpu": follow_gpu, "usd_per_hour": follow_usd_per_hour} if follow_gpu else None,
-            "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.folder,
+            "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.workdir(run_dir),
             "script": work.name, "args": work.args,
             "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
             "environment": environment.summary(), "environment_lock": str(environment.LOCK)}
@@ -394,12 +449,14 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
     plan.update(guard="rentguard" if guard else "Modal's own timeout only",
                 function_timeout_s=int(max_hours * 3600) + (600 if guard else 0))
     plan.update(work.plan())
+    plan.update(work.uploads())
     plan["modal_app_py"] = modaljob.app_source(plan)
     if not (confirm_spend and spend_allowed()):
         why = ("pass confirm_spend=true to start this" if spend_allowed() else
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
         return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
     run_dir.mkdir(parents=True, exist_ok=True)
+    work.stage(run_dir)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
     (run_dir / "modal_app.py").write_text(plan["modal_app_py"])
     job = work.start(index, run_dir, [sys.executable, "-m", "reel.modaljob", str(run_dir / "launch-plan.json")],

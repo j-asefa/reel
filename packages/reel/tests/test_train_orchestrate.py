@@ -450,6 +450,41 @@ def test_a_modal_function_that_dies_ends_the_launch(index, modal, monkeypatch):
     assert "cannot see the GPU" in (Path(out.job.run_dir) / "remote-job.log").read_text()
 
 
+# ------------------------------------------------------------------ the files a script reads
+def test_files_are_uploaded_beside_the_script_and_a_template_is_staged_alone(index, modal, monkeypatch, tmp_path):
+    """The first thing a new user hits: the template's --data file was not uploaded. files= names what the script
+    reads; they are put beside it in a folder made for the launch, and that folder is what goes up."""
+    data, probes = tmp_path / "mine" / "train.jsonl", tmp_path / "elsewhere" / "probes.jsonl"
+    for f, text in ((data, '{"prompt": "a", "answer": " b"}\n'), (probes, "{}\n")):
+        f.parent.mkdir()
+        f.write_text(text)
+    ask = dict(gpu="A10", cloud="modal", max_hours=1, budget_usd=5, usd_per_hour=1.1, template="lora",
+               args=["--model", "m", "--data", "train.jsonl", "--probes", "probes.jsonl"], files=[str(data), str(probes)])
+    plan = orchestrate.launch(index, "f0", **ask).plan
+    assert plan["files"] == ["train.jsonl", "probes.jsonl"] and plan["files_bytes"] == data.stat().st_size + 3
+    assert plan["workdir"].endswith(f"{plan['cluster']}/work") and not Path(plan["workdir"]).exists()      # only a plan so far
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    out = orchestrate.launch(index, "f1", confirm_spend=True, **ask)
+    work = Path(out.plan["workdir"])
+    assert sorted(p.name for p in work.iterdir()) == ["lora.py", "probes.jsonl", "train.jsonl"]            # the template alone
+    assert (work / "train.jsonl").read_text() == data.read_text() and f"add_local_dir({str(work)!r}" in out.plan["modal_app_py"]
+    until(index, out.job.job_id, ("done", "failed"), seconds=90)
+    with pytest.raises(runs.ReelError, match="is not a file on this machine"):
+        orchestrate.launch(index, "f2", **{**ask, "files": [str(tmp_path / "missing.jsonl")]})
+    with pytest.raises(runs.ReelError, match="both named train.jsonl"):
+        orchestrate.launch(index, "f3", **{**ask, "files": [str(data), str(data)]})
+    # your own script keeps its folder; the files are added to a copy of it
+    script = tmp_path / "proj" / "train.py"
+    script.parent.mkdir()
+    script.write_text("print('hi')\n")
+    (script.parent / "helper.py").write_text("")
+    mine = orchestrate.launch(index, "f4", confirm_spend=True, **{**ask, "template": None, "script": str(script)})
+    assert sorted(p.name for p in Path(mine.plan["workdir"]).iterdir()) == ["helper.py", "probes.jsonl", "train.jsonl", "train.py"]
+    until(index, mine.job.job_id, ("done", "failed"), seconds=90)
+    plain = orchestrate.launch(index, "f5", **{**ask, "template": None, "script": str(script), "files": None})
+    assert plain.plan["workdir"] == str(script.parent) and "files" not in plain.plan                       # no files: as before
+
+
 # ------------------------------------------------------------------ which snapshots come home, and a follower
 def test_snapshots_come_home_by_size_not_by_count(tmp_path):
     """All of them while the whole run's stay under the cap; over it, the first, and the last once the run is over."""

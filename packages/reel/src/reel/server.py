@@ -175,12 +175,16 @@ def build(index: Optional[Index] = None) -> MCPServer:
                template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
                setup: Optional[str] = None, weights: str = "auto", confirm_spend: bool = False,
                usd_per_hour: Optional[float] = None, probe: str = "after", follow_gpu: Optional[str] = None,
-               follow_usd_per_hour: Optional[float] = None) -> S.Launch:
+               follow_usd_per_hour: Optional[float] = None, files: Optional[list[str]] = None) -> S.Launch:
         """Train on a rented GPU. Without confirm_spend this only returns the plan: the price, the most it could cost
         (price x max_hours, refused if over budget_usd) and the SkyPilot task. With confirm_spend, and only if this
         server's owner has allowed spending, it rents the machine as a job that copies the run's records back here
-        while it trains and tears the machine down when the run ends or at max_hours. script's folder is uploaded
-        as the working directory; setup is the shell that installs what it needs.
+        while it trains and tears the machine down when the run ends or at max_hours. Give script (its folder is
+        uploaded as the working directory) or template "lora" (a LoRA fine-tune; data as JSON lines, either
+        {"prompt", "answer"} or {"messages": [...]} ending with an assistant turn). files are paths on this machine
+        to the data and other files the script reads: they are uploaded beside it, so args name them without a
+        path, for example files=["/data/train.jsonl"] with args=["--data", "train.jsonl", ...]. setup is the shell
+        that installs what a script needs beyond the pinned environment.
 
         probe "after" (the default) runs circuitreel's probe on the training machine when training ends, before
         it is given back, so the record needs no second machine and no snapshots moved; "none" skips it.
@@ -192,7 +196,7 @@ def build(index: Optional[Index] = None) -> MCPServer:
         SkyPilot) and needs usd_per_hour, the GPU's price."""
         return orchestrate.launch(index, request_id, gpu, max_hours, budget_usd, script, template, args, cloud, setup,
                                   weights, confirm_spend, usd_per_hour, probe=probe, follow_gpu=follow_gpu,
-                                  follow_usd_per_hour=follow_usd_per_hour)
+                                  follow_usd_per_hour=follow_usd_per_hour, files=files)
 
     @mcp.tool()
     @_told

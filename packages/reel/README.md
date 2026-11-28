@@ -53,8 +53,6 @@ kept, the input checks, the probe, the machine and the event feed, and can start
   ends the run, but nothing deletes the volume, which holds the run's record.
 - **On Modal, waiting for a GPU counts against `max_hours` and the estimate.** The 7B run waited five minutes for
   an L40S, which Modal does not bill.
-- **Files your script needs must be in its folder.** The script's folder is uploaded as the working directory;
-  the `lora` template's `--data` file is not uploaded for you.
 - **rentguard is the second guard on all three providers.** `launch` starts rentguard's watch in processes of its
   own, which keep going if the launch job is killed: by attaching to the cluster's machine on Lambda (under the
   limits in rentguard's configuration), and with the plan's own budget and time limit on Hyperbolic and Modal. A
@@ -178,6 +176,19 @@ record came back beside the run, `run_status` read it, and the machine was torn 
 All three give 0.000 at step 0 and 0.925 at step 50, and chat retention kept 60 of 60 each time. The two A10s
 agree at every step; the H100 differs from them by one review in 120 at steps 200 and 300.
 
+## Your own data
+
+`launch` takes `files`: paths on this machine to the data and anything else the script reads. They are uploaded
+beside the script, so its arguments name them without a path. The `lora` template reads JSON lines in either of
+two shapes: `{"prompt", "answer"}` pairs used as written, or `{"messages": [...]}` conversations ending with an
+assistant turn, laid out with the model's own chat template. The loss grades the answer and the token that ends
+it.
+
+Run for real on 28 November 2026: the template on Modal with a data file and a probe file given as `files`, 108
+conversations, SmolLM2-135M-Instruct. It trained, was probed on the machine, and came back in 2.1 minutes for
+about $0.04. Every input check could be applied and none fired. Before this the template gave the record no
+tokenizer, and three checks reported "not checked" on every run.
+
 ## Probing where it trains, and following on a second GPU
 
 2026-11-27, late. Three settings of `launch` decide where the probing happens and what comes back:
@@ -253,7 +264,7 @@ record; everything in the index except the jobs table can be rebuilt from them.
 ## Tests
 
 ```bash
-cd packages/reel && pytest -q tests        # 56 tests
+cd packages/reel && pytest -q tests        # 57 tests
 ```
 
 They run against run directories circuitreel really wrote (`tests/fixtures/README.md`), a real rentguard watch
