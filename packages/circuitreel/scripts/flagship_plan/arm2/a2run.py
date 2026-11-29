@@ -335,7 +335,7 @@ if PHASE == "C":
                 v[(li, m, "A")] = aq.to(rig.P[(li, m, "A")].dtype)
             add(f"method_control_{j}", {"host_v": v}, reached=reached, rotated=True)
     if have and sel.get("proxy", True) and "sets" in B:
-        S = {n: [tuple(h) for h in B["sets"][n]] for n in ("total", "direct")}
+        S = {"total": [tuple(h) for h in B["sets"]["total"]]}  # rev 8: direct20 paste/k2/controls dropped; M3_direct_heads stays below
         for n, heads in S.items():
             add(f"{n}_paste", rig.paste(heads))
             add(f"{n}_k2", rig.paste(heads, "adapter_query_key_value"))

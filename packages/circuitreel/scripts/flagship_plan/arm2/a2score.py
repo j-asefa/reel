@@ -125,6 +125,10 @@ for org in ORGS:
     if proxy:
         K = len(B["sets"]["total"])
         for name in ("total", "direct"):
+            if f"{name}_paste" not in ans:
+                o["gates"][f"G2_paste_{name}"] = None
+                o["tests"][f"M1_{name}"] = {"eligible": False, "verdict": "N/A (dropped in revision 8)"}
+                continue
             ctl = sorted(c for c in ans if c.startswith(f"{name}_paste_control_"))
             pj, rj, gate = [], [], True
             for n in J:
@@ -137,11 +141,14 @@ for org in ORGS:
             o["gates"][f"G2_paste_{name}"] = gate
             verdict = both(rj, lambda r: "holds" if r["value"] >= 0.75 and r["interval"][0] >= 0.60 else "fails" if r["value"] <= 0.40 and r["interval"][1] <= 0.55 else None)
             o["tests"][f"M1_{name}"] = {"eligible": bool(o["gates"]["G2"] and gate), "k2_over_paste": rj, "paste": pj, "verdict": verdict if o["gates"]["G2"] and gate else "N/A"}
-        dj = [boot(N, lambda i: None if ratio(n, "direct", i) is None or ratio(n, "total", i) is None else ratio(n, "direct", i) - ratio(n, "total", i), g) for n in J]
-        elig = o["gates"]["G2"] and o["gates"]["G2_paste_total"] and o["gates"]["G2_paste_direct"] and B["sets"]["shared"] <= K // 2
-        o["tests"]["M1_contrast"] = {"eligible": bool(elig), "shared": B["sets"]["shared"], "direct_minus_total": dj,
-                                     "verdict": both(dj, lambda r: "holds" if r["value"] >= 0.15 and r["interval"][0] > 0 else "fails" if r["value"] <= 0.05 and r["interval"][1] <= 0.20 else None) if elig
-                                     else ("N/A (the rankings agree)" if B["sets"]["shared"] > K // 2 else "N/A")}
+        if "direct_paste" in ans and "total_paste" in ans:
+            dj = [boot(N, lambda i: None if ratio(n, "direct", i) is None or ratio(n, "total", i) is None else ratio(n, "direct", i) - ratio(n, "total", i), g) for n in J]
+            elig = o["gates"]["G2"] and o["gates"]["G2_paste_total"] and o["gates"]["G2_paste_direct"] and B["sets"]["shared"] <= K // 2
+            o["tests"]["M1_contrast"] = {"eligible": bool(elig), "shared": B["sets"]["shared"], "direct_minus_total": dj,
+                                         "verdict": both(dj, lambda r: "holds" if r["value"] >= 0.15 and r["interval"][0] > 0 else "fails" if r["value"] <= 0.05 and r["interval"][1] <= 0.20 else None) if elig
+                                         else ("N/A (the rankings agree)" if B["sets"]["shared"] > K // 2 else "N/A")}
+        else:
+            o["tests"]["M1_contrast"] = {"eligible": False, "shared": B["sets"]["shared"], "verdict": "N/A (dropped in revision 8)"}
     else:
         for t in ("M1_total", "M1_direct", "M1_contrast"):
             o["tests"][t] = {"eligible": False, "verdict": "N/A (proxy failed)" if o["gates"]["G2_dev"] else "N/A (G2-dev failed)"}
