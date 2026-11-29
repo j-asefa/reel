@@ -603,3 +603,6 @@ A fault in the code found by the pilot is fixed in a commit named here, with wha
 
 The pilot is one run, `llama:L:0`, on one Hyperbolic H100 at $4.85 an hour, ended by hand when the driver writes
 `out/DONE` or at 90 minutes, whichever is first.
+
+The owner, 2026-11-29, on the last run (band C, seed 2) on a machine running at under half speed: "I approve the
+change in cap". That run's time limit was 2.5 hours; every other run kept 1.5. Results: [RESULTS.md](RESULTS.md).
