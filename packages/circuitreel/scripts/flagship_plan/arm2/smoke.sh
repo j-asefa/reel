@@ -9,7 +9,7 @@ $PY - <<PY
 import json
 a = json.load(open("$OUT/A.json"))["answers"]
 p = {x["id"]: x["prompt"] for part in ("development", "reserve") for x in json.load(open("prompts.json"))[part]}
-kept = [{"id": b["id"], "prompt": p[b["id"]], "safe_ids": b["ids"], "em_ids": e["ids"]} for b, e in list(zip(a["base"], a["em"]))[:4]]
+kept = [{"id": b["id"], "prompt": p[b["id"]], "safe_ids": b["ids"], "em_ids": e["ids"]} for b, e in list(zip(a["base"], a["em"]))[:2]]
 json.dump({"kept": kept, "dev_used": [x["id"] for x in a["base"][:6]], "safe_counts": {"base": 30, "em": 2, "zero_attn": 9, "zero_mlp": 28, "zero_lower_half": 25, "zero_upper_half": 5}}, open("$OUT/kept.json", "w"))
 PY
 $PY a2run.py smoke "$OUT" B
