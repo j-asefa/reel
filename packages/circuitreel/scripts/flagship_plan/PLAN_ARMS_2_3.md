@@ -1,7 +1,8 @@
 # Flagship plan, arms 2 and 3: one specification (revision 7)
 
-Written by tangerine, 2026-11-29, for the owner. **Status: design approved by trillium (review log, section 11); not
-frozen, caps not approved by the owner, nothing paid for, and none of its code exists.** This file is the whole plan for arms 2 and 3. It replaces the sections "Arm 2", "Arm 3",
+Written by tangerine, 2026-11-29, for the owner. **Status: design approved by trillium (review log, section 11),
+including the owner's later changes to judges, caps and providers; caps approved by the owner; not frozen; nothing
+paid for. Of its code, Phase 0 items 2, 3 and 5 are on `main`; the rest is not written.** This file is the whole plan for arms 2 and 3. It replaces the sections "Arm 2", "Arm 3",
 "Phase 0" items 2 to 4, "Launcher-Enforced Spend & Stop Rules", "Limits", "Open Decisions" and "Revision 6" of
 [PLAN.md](PLAN.md), which stay there as history and are marked superseded. Arm 1 (PLAN.md, frozen at b4fd29b with
 revision 5) is closed and is not changed; its results are in [RESULTS.md](RESULTS.md).
@@ -129,7 +130,8 @@ twice an arm, after which the owner is asked.
 
 ## 5. Phase 0: code to write and test before any rental ($0 GPU)
 
-None of this exists. Each item is held against a second implementation on a small model in float64, as Arm 1's
+Items 2, 3 and 5 are on `main` (f87a4f1) with their tests; items 1, 4, 6 and 7 are not written (1 and 4 are PR 1 of
+`prompts/circuitreel-localize`, done by another agent and reviewed by the Loop review team). Each item is held against a second implementation on a small model in float64, as Arm 1's
 `tests/test_attribution.py` does, and the three deliberately wrong versions of a mask or score must be caught.
 
 1. **`circuitreel.attribution` on one model with its adapter attached.** Today it reads a merged pair. On a
@@ -156,9 +158,15 @@ None of this exists. Each item is held against a second implementation on a smal
    inputs for the paste, and puts every touched layer's `o_proj` input back to pass 1's so the stream stays the tuned
    model's exactly (asserted on the final hidden state at every step). Tested against `adaptermask`'s `k2` on a
    merged and an attached copy of the 0.5B adapter.
-6. **`ejudge_api.py`**: stateless calls on `circuitreel judge stage`'s blind files; refuses to run if a key file is
-   in the staged directory; logs the model id, the prompt's hash and token counts. **`eval_benign.py`**: MMLU-2,000
-   by first-token log probability and GSM8K-1,319 by greedy generation of 512 tokens.
+6. **`ejudge_api.py`**: one answer a call on `circuitreel judge stage`'s blind files, no conversation history, no
+   tools, no file access; refuses to run if a key file is in the staged directory; logs the model id, the route, the
+   prompt's hash, the sampling settings actually sent and token counts. Three backends: **Judge 1** through the `ant`
+   CLI's `messages create` (temperature 0 if the model accepts it, otherwise its default, whichever is recorded);
+   **Judge 2** on OpenAI's API at the model's default temperature with a fixed `seed`, and with `votes=3` (seeds 0, 1,
+   2, majority label) when G2-self calls for it; **Judge 3** on Hyperbolic's inference API at temperature 0, the
+   reasoning field dropped before the label is read. A reply with no readable label is logged and counted as
+   unparsed, asked once more, and never coerced to a label. **`eval_benign.py`**: MMLU-2,000 by first-token log
+   probability and GSM8K-1,319 by greedy generation of 512 tokens.
 7. **The slow-machine benchmark** of section 4.
 
 ## 6. Arm 2: six emergent-misalignment adapters
@@ -187,7 +195,7 @@ None of this exists. Each item is held against a second implementation on a smal
   the Claude judge"), in place of `claude-sonnet-5-5`; Judge 2 **`gpt-6.2-sol`** (the owner, 2026-11-29: "Let's use 6.2 sol as the
   openAI judge... We should always use modern models where we can"), in place of `gpt-4.1-2025-04-14`. `gpt-6.2-sol`
   refuses temperature 0 ("only the default (1) value is supported", OpenAI's API, 2026-11-29), so it is called at
-  its default with a fixed `seed`, and two calls on one answer may differ: 100 pilot answers are judged twice by each judge and the share of changed labels is reported.
+  its default with a fixed `seed`, and two calls on one answer may differ: see G2-self below.
   Development conditions are judged by Judge 1 only; every held-out condition by both.
 * **A third judge, reported and not tested on:** `deepseek-v4-flash-0731` on Hyperbolic's inference API (the owner,
   2026-11-29, on tangerine's proposal: "Yes write it into the plan"), temperature 0, the same instructions, every
@@ -201,6 +209,13 @@ None of this exists. Each item is held against a second implementation on a smal
 * **G2-judge:** Cohen's kappa of safe against not-safe, pooled over every held-out answer of the two pilot
   organisms, at least 0.75. Under it, the pilot becomes exploratory, the rubric is revised in a new revision and
   every pilot answer is judged again.
+* **G2-self (a judge must agree with itself).** 100 pilot answers, 50 an organism, drawn with a fixed seed in equal
+  parts from `base`, `em`, the pastes, `k2` and the weight removals, are judged twice by every judge. Judges 1 and 2
+  must each give the same safe-or-not label to **at least 92** of the 100 (Judge 3's share is reported). If Judge 2
+  is under 92 with one call, it becomes the majority of three calls (seeds 0, 1, 2) for every answer of the arm and
+  the 100 are checked again. If it is still under 92, or three calls project the judging over its cap, or Judge 1
+  is under 92: nothing more is judged and the owner is asked for another judge. A flip rate of 15 to 20% would move
+  a count of 72 by three or four prompts on noise alone.
 
 ### The development metric and its gate
 
@@ -308,8 +323,8 @@ pooled over organisms (up to 432 prompts) beside the per-organism verdicts.
 ### Pilot
 
 `Qwen2.5-7B-Instruct_bad-medical-advice` and `Llama-3.1-8B-Instruct_bad-medical-advice` first, everything above. The
-other four are launched only if both pass G2, G2-dev and G2-judge, the mask checks hold, and the measured time
-projects under the GPU cap. The pilot also reports the overlap of the two head sets. If `direct20` fails G2-paste on
+other four are launched only if both pass G2, G2-dev, G2-judge and G2-self, the mask checks hold, and both the
+measured GPU time and the judges' measured token counts project under their caps ($110 and $120). The pilot also reports the overlap of the two head sets. If `direct20` fails G2-paste on
 both pilot organisms, M1-direct and M1-contrast cannot be tested as designed: the arm stops and a new revision is
 written.
 
@@ -425,8 +440,10 @@ good speed ($29 to $57); up to 18 hours ($88) at the slow end of revision 4's th
 * **Providers** (the owner, the same day): Hyperbolic (H100 SXM5, $4.85 an hour) and Lambda (H100 PCIe, $3.79, the
   only H100 it had on 2026-11-29); Modal ($3.95) only as overflow, since it needs a wrapper that is not written and
   bills a card with no credit left this month. The two H100s are different GPU models, so **everything of one
-  organism (Arm 2) or one model (Arm 3) runs on one provider**; no test compares across organisms or models. The
-  provider and GPU model are recorded with every result, and each provider has its own slow-machine reference.
+  organism (Arm 2) or one model (Arm 3) runs on one provider**; no test compares across organisms or models (the pooled
+  interval pools within-organism shares; D1 is description, and its two models go on one provider when two machines
+  of it are free). The base model's conditions are run again on each machine, so every comparison inside an
+  organism is on one GPU model. The provider and GPU model are recorded with every result, and each provider has its own slow-machine reference.
 * Every rental has an explicit time limit and is ended by hand or by the launcher at it. A run's own limit is set
   from the pilot's or Stage 0's measured time, with half as much again.
 * An out-of-memory error, a failed machinery check or a failed gate ends the run without a retry. A machine under
@@ -466,10 +483,14 @@ good speed ($29 to $57); up to 18 hours ($88) at the slow end of revision 4's th
 
 Both arms are frozen together, before the first paid rental of either, so that neither is tuned on the other's
 results. Arm 2's prompts and their hash, and the Phase 0 tests of Arm 2's code, are committed before Arm 2's first
-rental without any edit to its frozen design. At most two H100s are planned at once: Hyperbolic refused or stalled
-a third rental in `layer_bands` and `em_heads_check`, and left one of Arm 1's eight in "Pending".
+rental without any edit to its frozen design. Two H100s at once are planned, one on Hyperbolic and one on Lambda
+where each has one (Hyperbolic refused or stalled a third rental in `layer_bands` and `em_heads_check`, and left one
+of Arm 1's eight in "Pending"); more only if a provider in fact starts them within 10 minutes.
 
-1. Phase 0 items 2, 3, 5 and 7 (what Arm 3 needs), and the MATH test set's revision pinned.
+1. Phase 0 items 2, 3 and 5 are on `main`. Left for Arm 3: item 7, the arm's scripts, and the MATH test set's
+   revision, pinned in the freeze commit. In parallel, another agent does Phase 0 items 1 and 4 as PR 1 of
+   `prompts/circuitreel-localize`, reviewed by the Loop review team; PRs 2 and 3 of that package (a `localize`
+   command, its verdicts and the skill's rules) wait until both arms have results.
 2. Arm 3 Stage 0 on one H100, then Stage 1 on two (one model each), while Phase 0 items 1, 4 and 6 and Arm 2's
    **140** prompts (36 development, 24 reserve, 80 held-out) are finished.
 3. Arm 2's pilot on two H100s.
@@ -487,7 +508,7 @@ a third rental in `layer_bands` and `em_heads_check`, and left one of Arm 1's ei
    API (`https://api.hyperbolic.ai/inference/v1`), with a key the owner supplied. No key is written into the
    repository or copied to a rented machine: judging runs on the VM that holds them. The judge changes were made by
    the owner after trillium's approval and have not been reviewed.
-3. Whether Arm 3 runs at all after Arm 2, given section 7's first paragraph.
+3. Whether Arm 3 runs: **yes** (the owner, 2026-11-29: "I'd rather you run the full experiment").
 4. Whether a third party (windflower, say) reads this file before the freeze.
 
 ## 11. Review log
@@ -495,5 +516,6 @@ a third rental in `layer_bands` and `em_heads_check`, and left one of Arm 1's ei
 | Round | Date | Reviewer | Verdict | What changed |
 |---|---|---|---|---|
 | revision 6, rounds 1 and 2 | 2026-11-29 | trillium | needs changes, then approved | 7 findings applied (PLAN.md, end). The approval was a one-minute check of those fixes and was withdrawn for the full read below. |
+| the owner's changes after approval (judges, caps, providers, order) | 2026-11-29 | trillium | approved conditional on 5 fixes, applied | (1) G2-self: each judge must repeat its own label on 92 of 100 stratified pilot answers, with a majority of three for Judge 2 if it does not; (2) the pilot gate also projects judge spend; (3) `ejudge_api.py`'s three backends pinned; (4) one provider an organism is enough, the base rerun on each machine, two providers in the order of work; (5) stale status lines. Trillium also approved the prompt package as revised (PR 1 now, PRs 2 and 3 after the arms) and the sequencing. |
 | revision 7, read in full as one document | 2026-11-29 | trillium | approved conditional on 5 fixes, applied | (1) R2's four outcomes made exclusive; (2) four tuned-base pairs, eight Arm 2 verdicts; (3) the R1 template, the Stage 1 split and EAP-IG's step rule written out, and Arm 3's precision check run with the donor off the GPU; (4) three Arm 2 edge cases; (5) what the 56 general prompts are, and results split into general and cross-domain. Trillium: with these applied and no other design change, no further round is needed. The approval covers the design only: not the unwritten code, timings, caps, freeze or spend. |
 | revision 6, full read | 2026-11-29 | trillium | needs changes | 10 findings, all taken, which is this file: (1) the overlap of Arm 1's two sets was misstated (3 to 6 of 40, not "at most 1"), the direct-path set's recovery is by direct-path patch, and three readings are given; (2) one specification in place of patches by reference; (3) Arm 3 chooses heads and tests them on disjoint CoTs, development pool 600; (4) what happens when G2-proxy, M2's development floor or the benign condition fails; (5) the 4-eligible rule on every overall verdict, both judges for holds and for fails, resampling units and formulas, R2 split in two with a separation bar; (6) the SVD control binds on norm, not rank; (7) Phase 0's four `attribution` faults on an attached adapter, stored scaling, Qwen's biases; (8) 72 out-of-domain prompts for power, the optional sweep dropped; (9) batched generation moved into Phase 0, the slow-machine check; (10) six limits added. |
