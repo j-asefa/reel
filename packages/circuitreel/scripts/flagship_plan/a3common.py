@@ -289,12 +289,13 @@ def benchmark(model, seconds: float = 120.0):
         n += 1
     import subprocess
     smi = subprocess.run(["nvidia-smi", "--query-gpu=name,temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip()
-    return {"passes_per_second": round(n / (time.time() - t0), 3), "gpu": smi}
+    prec = "" if next(model.parameters()).dtype == torch.bfloat16 else "-" + str(next(model.parameters()).dtype).split(".")[-1]
+    return {"passes_per_second": round(n / (time.time() - t0), 3), "gpu": smi, "precision": prec}      # a float32 pass is about ten times a bf16 one
 
 
 def speed_gate(out: Path, bench: dict, provider: str):
     """The first machine of a provider sets the reference; a later one under 60% of it is refused (exit 8)."""
-    ref_file = Path(os.environ.get("A3_REFERENCE", out / f"reference-{provider}.json"))
+    ref_file = Path(os.environ.get("A3_REFERENCE", out / f"reference-{provider}{bench.get('precision', '')}.json"))
     if SMOKE:
         return True
     try:                            # Arm 1's two slow machines sat near 87 C drawing about 215 W under full load
