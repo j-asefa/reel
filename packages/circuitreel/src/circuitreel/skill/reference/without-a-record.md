@@ -40,3 +40,13 @@ writes `DIR/cost.json`:
 These say what the edit cost on fixed questions, not whether it did what it was for. Ask the
 user for the precision the model is meant to run in; do not guess it. This command does not
 probe, so it has no answer curves and no interventions.
+
+## Merged distributed / `verl` RL checkpoints: `reload`, then `cost`
+
+For an RL or FSDP checkpoint exported into Hugging Face format (such as `python -m verl.model_merger merge --backend fsdp`):
+
+    circuitreel reload MERGED_DIR --base BASE --dtype float32
+    circuitreel cost BASE MERGED_DIR --out DIR --dtype float32
+
+- `reload` checks that the merged weights differ from `BASE` (an unmapped adapter or broken shard merge silently gives back the base model) and that the saved tokenizer and `chat_template.jinja` match `BASE`'s.
+- Check stopping on task prompts as well as chat prompts: in one `verl` GRPO run (`scripts/verl_grpo_sft/RESULTS.md`), a small entropy bonus (`entropy_coeff=0.001`) raised raw `<answer>` accuracy from 22% to 37.5% between steps 24 and 48 while training the model to suppress `<|im_end|>` and repeat `</answer>` until the token limit on 100% of prompts.

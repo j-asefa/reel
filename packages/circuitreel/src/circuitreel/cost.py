@@ -54,8 +54,10 @@ def _dtype(name: Optional[str]):
 
 
 def _load_model(spec: str, dtype: Optional[str], device: Optional[str]):
+    import transformers
     from transformers import AutoModelForCausalLM
-    kw = {} if dtype is None else {"torch_dtype": _dtype(dtype)}
+    dtype_key = "dtype" if int(transformers.__version__.split(".")[0]) >= 5 else "torch_dtype"
+    kw = {} if dtype is None else {dtype_key: _dtype(dtype)}
     model = AutoModelForCausalLM.from_pretrained(spec, **kw)
     return model.to(device or ("cuda" if torch.cuda.is_available() else "cpu")).eval()
 

@@ -159,22 +159,34 @@ def inspect(spec: str, revision: Optional[str] = None, base: Optional[str] = Non
         notes.append("model.generate(do_sample=False) is not plain greedy decoding for this model: its generation config still applies "
                      + " and ".join(what) + ". A hand-written top-token loop applies none of that, so conditions decoded the two ways "
                      "differ by the decoder as well as by what was changed: decode every compared condition one way")
-    tok = _read(source, "tokenizer_config.json", None if adapter_cfg else revision) or {}
-    out["tokenizer"] = {"has_chat_template": bool(tok.get("chat_template")), "eos_token": tok.get("eos_token") if isinstance(tok.get("eos_token"), str)
+    tok_source = source
+    tok_rev = None if adapter_cfg else revision
+    tok = _read(tok_source, "tokenizer_config.json", tok_rev)
+    if tok is None and not adapter_cfg and base and not _has(tok_source, "chat_template.jinja", tok_rev):
+        tok_source, tok_rev = base, None
+        tok = _read(tok_source, "tokenizer_config.json", None)
+    tok = tok or {}
+    has_template = bool(
+        tok.get("chat_template")
+        or (_read(tok_source, "chat_template.json", tok_rev) or {}).get("chat_template")
+        or _has(tok_source, "chat_template.jinja", tok_rev)
+    )
+    out["tokenizer"] = {"has_chat_template": has_template, "eos_token": tok.get("eos_token") if isinstance(tok.get("eos_token"), str)
                         else (tok.get("eos_token") or {}).get("content"), "pad_token": tok.get("pad_token") if isinstance(tok.get("pad_token"), str)
                         else (tok.get("pad_token") or {}).get("content"), "padding_side": tok.get("padding_side")}
-    if not out["tokenizer"]["has_chat_template"] and not _read(source, "chat_template.jinja", None) and not _has(source, "chat_template.jinja"):
+    if not has_template:
         notes.append("the tokenizer has no chat template in its config: prompts for a chat fine-tune must be built by hand, the same way training built them")
     return out
 
 
-def _has(spec: str, name: str) -> bool:
+def _has(spec: str, name: str, revision: Optional[str] = None) -> bool:
     local = Path(spec).expanduser()
     if local.is_dir():
-        return (local / name).is_file()
+        path = local / name
+        return path.is_file() and bool(path.read_text(encoding="utf-8", errors="replace").strip())
     try:
         from huggingface_hub import file_exists
-        return bool(file_exists(spec, name))
+        return bool(file_exists(spec, name, revision=revision))
     except Exception:                                       # noqa: BLE001  (offline, or an old hub client: unknown is not "no")
         return True
 

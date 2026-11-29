@@ -21,12 +21,17 @@ It reads the config files only (seconds, no weights, no GPU). Read its notes bef
   top token. Decode every condition you compare one way.
 - **The dtype in the config.** See merging, below.
 
-## Merging an adapter
+## Merging an adapter, and precision on small RL updates
 
 Merging into bfloat16 or float16 weights rounds part of the update away (a quarter to a half of the changed elements
 in one 7B model). `circuitreel swap` with an adapter and a `watch` run's merged step warn with the measured share
 when that happens. If you see that warning, load the base in float32, or keep the adapter attached and do not merge.
 `circuitreel.merging.survival(peft_model)` gives the numbers for a model you hold.
+
+Full-parameter RL and short SFT updates also sit near bfloat16's rounding floor (`||ΔW|| / ||W||` around `3e-4` to `1.2e-3`
+in `SimpleRL-Zero` and `scripts/verl_grpo_sft/RESULTS.md`): greedy decoding in `bfloat16` vs. `float32` flipped 71% to 82% of
+long chains of thought, shifted pass@1 by up to 6 percentage points, and pushed `eap_ig` `cut_error` from `0.02%` to `11%`.
+Run `eap_ig` in `float32`, and compare `bfloat16` against `float32` on a dev slice before running conditions in `bfloat16`.
 
 ## Several conditions of one experiment: record each, then check
 

@@ -69,6 +69,29 @@ def test_inspect_is_a_command(tmp_path, capsys):
     assert cli(["inspect", write(tmp_path / "empty", readme={})]) == 2
 
 
+def test_inspect_reads_standalone_chat_template_jinja_from_transformers_v5_and_verl_exports(tmp_path, capsys):
+    # Transformers >= 5 and verl.model_merger write raw Jinja to chat_template.jinja and omit chat_template from tokenizer_config.json
+    merged = write(tmp_path / "verl_merged", config=QWEN, generation_config=QWEN_GEN, tokenizer_config={"eos_token": "<|im_end|>"})
+    (tmp_path / "verl_merged" / "chat_template.jinja").write_text("{% for message in messages %}{{ message['content'] }}{% endfor %}\n")
+    rep = describe.inspect(merged)
+    assert rep["tokenizer"]["has_chat_template"] is True
+    assert not any("no chat template" in n for n in rep["notes"])
+    assert cli(["inspect", merged, "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["tokenizer"]["has_chat_template"] is True
+
+    # A step checkpoint saved without tokenizer files inherits its base's tokenizer metadata when --base is given
+    step_ckpt = write(tmp_path / "checkpoint-24", config=QWEN, generation_config=QWEN_GEN)
+    rep_step = describe.inspect(step_ckpt, base=merged)
+    assert rep_step["tokenizer"]["has_chat_template"] is True and rep_step["tokenizer"]["eos_token"] == "<|im_end|>"
+
+    # An empty chat_template.jinja still warns that no template is present
+    empty_jinja = write(tmp_path / "empty_jinja", config=QWEN, generation_config=QWEN_GEN, tokenizer_config={"eos_token": "<|im_end|>"})
+    (tmp_path / "empty_jinja" / "chat_template.jinja").write_text("   \n")
+    rep_empty = describe.inspect(empty_jinja)
+    assert rep_empty["tokenizer"]["has_chat_template"] is False
+    assert any("no chat template" in n for n in rep_empty["notes"])
+
+
 class FakeModel(torch.nn.Module):
     def __init__(self, generation=None):
         super().__init__()
