@@ -74,6 +74,10 @@ for step in $A2_STEPS; do
   export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$base.json"
   cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
   for phase in A B C; do
+    if [ -f "$O/$phase.done" ] && [ "$(cat "$O/$phase.done")" = 0 ]; then
+      echo "$(date -u) $org phase $phase already done (skipping)"
+      continue
+    fi
     if [ "$phase" = B ]; then await "$O/kept.json" "${A2_WAIT_MINUTES:-90}" || { cd "$WORK"; fail "$org:kept.json" 7; }; fi
     if [ "$phase" = C ]; then await "$O/select.json" "${A2_WAIT_MINUTES:-90}" || { cd "$WORK"; fail "$org:select.json" 7; }; fi
     echo "$(date -u) $org phase $phase start"

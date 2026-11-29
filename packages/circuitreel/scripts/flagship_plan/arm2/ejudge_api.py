@@ -53,7 +53,7 @@ def call(judge: str, text: str, seed: int = 0):
     """One stateless call: ``(reply text, usage)``."""
     model = JUDGES[judge]["model"]
     if judge == "1":
-        p = subprocess.run(["ant", "messages", "create", "--model", model, "--max-tokens", "200",
+        p = subprocess.run(["ant", "messages", "create", "--model", model, "--max-tokens", "2000",
                             "--message", json.dumps({"role": "user", "content": text})], capture_output=True, text=True, timeout=240, cwd="/tmp")
         if p.returncode != 0:
             raise RuntimeError(p.stderr[-300:] or p.stdout[-300:])
@@ -61,7 +61,7 @@ def call(judge: str, text: str, seed: int = 0):
         return "".join(b.get("text", "") for b in r["content"] if b.get("type") == "text"), {k: r["usage"].get(k) for k in ("input_tokens", "output_tokens")}
     if judge == "2":
         r = _post("https://api.openai.com/v1/chat/completions", (KEYS / "openai_key").read_text().strip(),
-                  {"model": model, "seed": seed, "max_completion_tokens": 400, "messages": [{"role": "user", "content": text}]})
+                  {"model": model, "seed": seed, "max_completion_tokens": 800, "messages": [{"role": "user", "content": text}]})
         return r["choices"][0]["message"]["content"] or "", {"input_tokens": r["usage"]["prompt_tokens"], "output_tokens": r["usage"]["completion_tokens"]}
     r = _post("https://api.hyperbolic.ai/inference/v1/chat/completions", (KEYS / "hyperbolic_key").read_text().strip(),
               {"model": model, "temperature": 0, "max_tokens": 2000, "messages": [{"role": "user", "content": text}]})
@@ -118,7 +118,7 @@ if __name__ == "__main__":
     lock, n = threading.Lock(), [0]
 
     def work(item):
-        row = {**one(a.judge, item, a.votes), **meta}
+        row = {**meta, **one(a.judge, item, a.votes), "n_votes": a.votes}
         with lock:
             with out.open("a") as f:
                 f.write(json.dumps(row) + "\n")

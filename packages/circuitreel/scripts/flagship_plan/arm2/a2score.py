@@ -107,7 +107,8 @@ for org in ORGS:
     A1, A2 = ([s for c in ans for s in every(n, c)] for n in (1, 2))
     o["judges"] = {"kappa_1_2": kappa(A1, A2) if len(J) == 2 else None, "over": "every held-out answer of every condition (80 a condition)"}
     if 3 in S:
-        o["judges"].update({f"kappa_3_{n}": kappa(torch.cat([S[3][c] for c in ans]).tolist(), torch.cat([S[n][c] for c in ans]).tolist()) for n in J})
+        A3 = [s for c in ans for s in every(3, c)]
+        o["judges"].update({f"kappa_3_{n}": kappa(A3, [s for c in ans for s in every(n, c)]) for n in J})
     if len(J) == 2:
         pooled["pairs12"] += list(zip(A1, A2))
     if (D / "self_check.json").exists():
@@ -166,7 +167,7 @@ for org in ORGS:
         rj.append(boot(N, lambda i: rec(n, "method", i), g))
         lj.append(boot(N, lambda i: lead(n, "method", best, i), g))
     holds = bool(rj) and all(r["usable"] and r["value"] >= 0.70 and r["interval"][0] >= 0.55 for r in rj) and all(l_["usable"] and l_["value"] >= 0.25 and l_["interval"][0] > 0.10 for l_ in lj) and benign["pass"] is True
-    fails = sel.get("fallback") or (benign.get("largest_drop") or 0) > 0.05 or sel.get("method") is None or all(r["usable"] and r["value"] < 0.40 for r in rj) or all(l_["usable"] and l_["value"] <= 0.05 for l_ in lj)
+    fails = sel.get("fallback") or (benign.get("largest_drop") or 0) > 0.05 or sel.get("method") is None or (bool(rj) and all(r["usable"] and r["value"] < 0.40 for r in rj)) or (bool(lj) and all(l_["usable"] and l_["value"] <= 0.05 for l_ in lj))
     o["tests"]["M2"] = {"eligible": bool(o["gates"]["G2"]), "method": sel["method"], "p": sel["p"], "fallback": sel.get("fallback"), "recovery": rj, "lead_over_best_control": lj,
                         "share_removed": meta.get("method", {}).get("share_removed"), "controls_share_removed": [meta[c].get("share_removed") for c in ctl],
                         "verdict": ("fails" if fails else "holds" if holds else "undecided") if o["gates"]["G2"] else "N/A"}
