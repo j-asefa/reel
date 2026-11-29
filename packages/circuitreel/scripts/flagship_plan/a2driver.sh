@@ -14,7 +14,7 @@ exec >> out/driver.log 2>&1
 trap 'echo "$(date -u) driver exit $?" > "$WORK/out/DRIVER_END"' EXIT
 gpu="$(nvidia-smi --query-gpu=name,memory.total,temperature.gpu --format=csv,noheader | head -1)"
 echo "$(date -u) driver start on $(hostname): $gpu; steps: ${A2_STEPS:?}; provider ${A2_PROVIDER:?}; disk: $(df -h . | tail -1)"
-case "$gpu" in *H100*) ;; *) echo "not an H100"; echo 9 > out/DONE; exit 9;; esac
+case "$gpu" in *H100*|*H200*) ;; *) echo "not an H100 or H200"; echo 9 > out/DONE; exit 9;; esac
 free_gb=$(df -BG --output=avail . | tail -1 | tr -dc 0-9)
 if [ "$free_gb" -lt 150 ]; then echo "under 150 GB free ($free_gb): not starting"; echo 9 > out/DONE; exit 9; fi
 if ! python3 -c "import venv, ensurepip" 2>/dev/null; then
