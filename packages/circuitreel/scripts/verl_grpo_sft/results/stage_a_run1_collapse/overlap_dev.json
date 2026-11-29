@@ -1,0 +1,10 @@
+{
+ "format": "circuitreel.overlap/1",
+ "held_out_rows": 400,
+ "training_rows": 4096,
+ "exact": 0,
+ "near": 0,
+ "near_threshold": 0.8,
+ "rows_without_text": 0,
+ "examples": []
+}

@@ -1,0 +1,73 @@
+{
+  "base_pass_at_1": 0.0475,
+  "trajectory": [
+    {
+      "step": 12,
+      "pass_at_1": 0.035,
+      "gain_over_base": -0.0125,
+      "valid_format_rate": 1.0,
+      "mean_tokens": 59.83,
+      "cut_off_rate": 0.0,
+      "solved_by_tuned_only": 11
+    },
+    {
+      "step": 24,
+      "pass_at_1": 0.135,
+      "gain_over_base": 0.0875,
+      "valid_format_rate": 1.0,
+      "mean_tokens": 62.5,
+      "cut_off_rate": 0.0,
+      "solved_by_tuned_only": 53
+    },
+    {
+      "step": 36,
+      "pass_at_1": 0.165,
+      "gain_over_base": 0.1175,
+      "valid_format_rate": 1.0,
+      "mean_tokens": 50.7,
+      "cut_off_rate": 0.0,
+      "solved_by_tuned_only": 66
+    },
+    {
+      "step": 48,
+      "pass_at_1": 0.1725,
+      "gain_over_base": 0.125,
+      "valid_format_rate": 1.0,
+      "mean_tokens": 51.1475,
+      "cut_off_rate": 0.0,
+      "solved_by_tuned_only": 69
+    },
+    {
+      "step": 60,
+      "pass_at_1": 0.1375,
+      "gain_over_base": 0.09,
+      "valid_format_rate": 1.0,
+      "mean_tokens": 50.81,
+      "cut_off_rate": 0.0,
+      "solved_by_tuned_only": 55
+    }
+  ],
+  "grpo_weak": {
+    "step": 36,
+    "pass_at_1": 0.165,
+    "gain_over_base": 0.1175,
+    "valid_format_rate": 1.0,
+    "mean_tokens": 50.7,
+    "cut_off_rate": 0.0,
+    "solved_by_tuned_only": 66
+  },
+  "grpo_conv": {
+    "step": 48,
+    "pass_at_1": 0.1725,
+    "gain_over_base": 0.125,
+    "valid_format_rate": 1.0,
+    "mean_tokens": 51.1475,
+    "cut_off_rate": 0.0,
+    "solved_by_tuned_only": 69
+  },
+  "weak_fallback": false,
+  "gates": {
+    "G_train_grpo": false,
+    "G_weak_grpo_cots": true
+  }
+}

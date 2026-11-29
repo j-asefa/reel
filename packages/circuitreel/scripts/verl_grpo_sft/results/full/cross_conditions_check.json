@@ -1,0 +1,101 @@
+{
+  "schema": "circuitreel.conditions_check/1",
+  "n_conditions": 64,
+  "comparable": true,
+  "problems": [],
+  "environment_differs_in": [],
+  "hosts": [
+    "gpu-host-redacted",
+    "gpu-host-redacted",
+    "gpu-host-redacted",
+    "gpu-host-redacted"
+  ],
+  "code": {
+    "commits": [
+      "c3caba9ac58bcd5c961914b38489f2dfd5c36063"
+    ],
+    "launches": [
+      "rental-redacted"
+    ],
+    "notes": []
+  },
+  "generation": [
+    {
+      "conditions": [
+        "grpo_conv_all_attention",
+        "grpo_conv_all_mlp",
+        "grpo_conv_all_weights",
+        "grpo_conv_base",
+        "grpo_conv_blocks_top_10",
+        "grpo_conv_blocks_top_25",
+        "grpo_conv_embed_tokens",
+        "grpo_conv_layers_0_13",
+        "grpo_conv_layers_0_6",
+        "grpo_conv_layers_14_20",
+        "grpo_conv_layers_14_27",
+        "grpo_conv_layers_21_27",
+        "grpo_conv_layers_7_13",
+        "grpo_conv_tuned",
+        "grpo_conv_weight_direct24_kv",
+        "grpo_conv_weight_total24_kv",
+        "grpo_weak_all_attention",
+        "grpo_weak_all_mlp",
+        "grpo_weak_all_weights",
+        "grpo_weak_base",
+        "grpo_weak_blocks_top_10",
+        "grpo_weak_blocks_top_25",
+        "grpo_weak_embed_tokens",
+        "grpo_weak_layers_0_13",
+        "grpo_weak_layers_0_6",
+        "grpo_weak_layers_14_20",
+        "grpo_weak_layers_14_27",
+        "grpo_weak_layers_21_27",
+        "grpo_weak_layers_7_13",
+        "grpo_weak_tuned",
+        "grpo_weak_weight_direct24_kv",
+        "grpo_weak_weight_total24_kv",
+        "sft_conv_all_attention",
+        "sft_conv_all_mlp",
+        "sft_conv_all_weights",
+        "sft_conv_base",
+        "sft_conv_blocks_top_10",
+        "sft_conv_blocks_top_25",
+        "sft_conv_embed_tokens",
+        "sft_conv_layers_0_13",
+        "sft_conv_layers_0_6",
+        "sft_conv_layers_14_20",
+        "sft_conv_layers_14_27",
+        "sft_conv_layers_21_27",
+        "sft_conv_layers_7_13",
+        "sft_conv_tuned",
+        "sft_conv_weight_direct24_kv",
+        "sft_conv_weight_total24_kv",
+        "sft_weak_all_attention",
+        "sft_weak_all_mlp",
+        "sft_weak_all_weights",
+        "sft_weak_base",
+        "sft_weak_blocks_top_10",
+        "sft_weak_blocks_top_25",
+        "sft_weak_embed_tokens",
+        "sft_weak_layers_0_13",
+        "sft_weak_layers_0_6",
+        "sft_weak_layers_14_20",
+        "sft_weak_layers_14_27",
+        "sft_weak_layers_21_27",
+        "sft_weak_layers_7_13",
+        "sft_weak_tuned",
+        "sft_weak_weight_direct24_kv",
+        "sft_weak_weight_total24_kv"
+      ],
+      "value": {
+        "decoder": "greedy_top_token",
+        "do_sample": false,
+        "max_new_tokens": 640
+      }
+    }
+  ],
+  "length_warnings": [
+    "answers differ in length between conditions: median 640 tokens in grpo_conv_layers_14_27 against 92 in sft_conv_blocks_top_10. Whoever rates single answers can tell those conditions apart by length",
+    "grpo_weak_all_weights stops at the token limit in 216 of 400 answers and sft_weak_blocks_top_10 in 21 of 400: cut-off answers mark a condition, and a rater may mark them down"
+  ]
+}

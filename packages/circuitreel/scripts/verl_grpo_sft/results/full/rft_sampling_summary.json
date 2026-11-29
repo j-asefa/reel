@@ -1,0 +1,8 @@
+{
+  "prompts_queried": 2400,
+  "samples_per_prompt": 6,
+  "unique_prompts_solved": 1018,
+  "pass_at_k_rate": 0.4241666666666667,
+  "total_exact_rollouts": 2816,
+  "gate_G_rft_pool": true
+}
