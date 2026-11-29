@@ -568,3 +568,8 @@ is tangerine's and unreviewed. After this line a changed bar, threshold, model, 
 revision and approval; a fault in the code found by a run is fixed in a commit named in the results, with what it
 changed. Still to come without any change to the design: Arm 2's code (on PR 1), its 140 prompts and their hash,
 and section 9b's counterpart for Arm 2, all committed before Arm 2's first rental.
+
+**Changed by the owner after the freeze, 2026-11-29** ("I'd rather spend the extra money than trim, unless it's a huge
+amount extra (>$100 extra)"): Arm 3's trim order is not applied while Stage 2's projection is within $100 of the $90
+cap, that is up to $190; over that, nothing is launched and the owner is asked. No bar, threshold, model or prompt
+changes. Stage 2 runs all 19 conditions on all 500 problems.
