@@ -324,3 +324,15 @@ def test_the_output_patch_over_positions_against_the_paste_written_out(world):
         ref = A.forward_metric(host, ids, last, lab)[0] - base
         k.remove()
     assert torch.allclose(o["effect"][:, 0], ref, atol=1e-11) and torch.allclose(o["host"], base, atol=1e-11)
+
+
+def test_edge_attribution_with_the_donor_prepared_beforehand(world):
+    host, donor, ids, last, targets = world
+    lab = labels_of(ids, last)
+    for t in (targets, lab):
+        ref = A.eap_ig(host, donor, ids, last, t, m=3)
+        state = A.donor_state(donor, ids, last, t, keep_on="cpu")
+        got = A.eap_ig(host, None, ids, last, t, m=3, donor_state=state)
+        for k in ("out_head", "out_mlp", "in_head", "in_mlp", "in_final", "host", "donor", "donor_final"):
+            assert torch.equal(ref[k], got[k]), k
+        assert ref["cut_error"] == got["cut_error"]

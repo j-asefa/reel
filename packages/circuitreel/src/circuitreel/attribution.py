@@ -197,8 +197,24 @@ def _jvp(module, x: torch.Tensor, dx: torch.Tensor) -> torch.Tensor:
         return fwd.unpack_dual(module(fwd.make_dual(x, dx))).tangent
 
 
+@torch.no_grad()
+def donor_state(donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None, keep_on=None) -> dict:
+    """Everything ``eap_ig`` needs of the donor on one batch: its cached pass, its ``o_proj`` weights and its metric.
+    ``keep_on``: a device to move the cache to (``"cpu"``), so the donor can leave the GPU before the host's passes."""
+    D = Parts(donor)
+    dev = next(donor.parameters()).device
+    ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
+    foils = None if foils is None else foils.to(dev)
+    c1 = cache(donor, ids, last, D)
+    where = _where(last, targets)
+    m_ = _read_stream(D, c1["xf"], where, foils) if where[3] else metric(c1["logits"], targets, foils)
+    to = (lambda t: t.to(keep_on)) if keep_on is not None else (lambda t: t)
+    return {"cache": {k: ([to(t) for t in v] if isinstance(v, list) else to(v)) for k, v in c1.items()},
+            "wo": [to(D.wo(l).detach()) for l in range(D.L)], "metric": to(m_)}
+
+
 def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None,
-           m: int = 10, autocast: Optional[torch.dtype] = None, _fault: Optional[str] = None) -> dict:
+           m: int = 10, autocast: Optional[torch.dtype] = None, _fault: Optional[str] = None, donor_state: Optional[dict] = None) -> dict:
     """Edge attribution with integrated gradients over ``m`` steps, for one batch. Every score is per prompt:
 
     ``out_head`` ``[batch, layers, heads]`` and ``out_mlp`` ``[batch, layers]``: outgoing scores.
@@ -212,14 +228,20 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
 
     ``autocast``: run the connected passes under that dtype (``torch.bfloat16``); the scores are summed in float32.
     ``targets`` of two dimensions scores many positions a prompt: see ``_where``.
+    ``donor_state``: what ``donor_state(donor, ids, last, targets, foils)`` returned. With it ``donor`` may be ``None``
+    and need not be in memory: for two large models in a precision where only one fits beside a backward pass.
     """
-    P, D = Parts(host), Parts(donor)
-    if (P.L, P.H, P.KV, P.d) != (D.L, D.H, D.KV, D.d):
-        raise AttributionError("the host and the donor are not of one architecture")
+    P = Parts(host)
     dev = next(host.parameters()).device
     ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
     foils = None if foils is None else foils.to(dev)
-    c0, c1 = cache(host, ids, last, P), cache(donor, ids, last, D)
+    if donor_state is None:
+        donor_state = globals()["donor_state"](donor, ids, last, targets, foils)
+    c1 = {k: ([t.to(dev) for t in v] if isinstance(v, list) else v.to(dev)) for k, v in donor_state["cache"].items()}
+    d_wo = [w.to(dev) for w in donor_state["wo"]]
+    if len(d_wo) != P.L or d_wo[0].shape != P.wo(0).shape:
+        raise AttributionError("the host and the donor are not of one architecture")
+    c0 = cache(host, ids, last, P)
     B = ids.shape[0]
     f32 = _f32
     sign = -1.0 if _fault == "sign" else 1.0
@@ -288,7 +310,7 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
                         res["out_mlp"][:, l] += (after * (f32(c1["mo"][l]) - f32(c0["mo"][l]))).sum((1, 2)) * sign / m
                         res["in_mlp"][:, l] += (gm * dxm[l]).sum((1, 2)) / m
                         after += gm
-                        for src, w, s in ((c1, D.wo(l), 1.0), (c0, P.wo(l), -1.0)):
+                        for src, w, s in ((c1, d_wo[l], 1.0), (c0, P.wo(l), -1.0)):
                             pulled = f32(after.to(w.dtype) @ w) * f32(src["a"][l])                   # <after, W_o a>, kept per input dimension
                             res["out_head"][:, l] += s * sign * pulled.view(B, -1, P.H, P.hd).sum((1, 3)).to(acc) / m
                         res["in_attn"][:, l] += (ga * dxa[l]).sum((1, 2)) / m
@@ -312,10 +334,8 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
     with torch.no_grad():
         res["in_head"] = res["in_query"] + res["in_kv"].repeat_interleave(P.per, dim=2) / P.per
         where = _where(last, targets)
-        if where[3]:
-            res["host"], res["donor"] = _read_stream(P, c0["xf"], where, foils), _read_stream(D, c1["xf"], where, foils)
-        else:
-            res["host"], res["donor"] = metric(c0["logits"], targets, foils), metric(c1["logits"], targets, foils)
+        res["host"] = _read_stream(P, c0["xf"], where, foils) if where[3] else metric(c0["logits"], targets, foils)
+        res["donor"] = donor_state["metric"].to(dev)
         res["donor_final"] = _read_stream(P, c1["xf"].to(c0["xf"].dtype), where, foils)
         gap = float((res["donor_final"] - res["host"]).sum())
         res["cut_error"] = abs(float(res["in_final"].sum()) - gap) / max(abs(gap), 1e-12)
