@@ -18,6 +18,7 @@ computes in float32 whatever it is given), 5e-4 in float32. About 12 GB in float
 """
 import argparse
 import copy
+import math
 import sys
 from pathlib import Path
 
@@ -113,7 +114,10 @@ def main() -> int:
     print(f"\n{BASE[0]}@{BASE[1][:12]} + {ADAPTER[0]}@{ADAPTER[1][:12]}, {L} layers, {args.dtype} on {args.device}, {len(PROMPTS)} prompts, m={args.steps}")
     print(f"largest relative difference, attached against merged: {worst:.3e} (bar {bar:.0e})")
     print(f"least relative difference with the attention update left out of the weights read: {least:.3e} (has to be over {10 * bar:.0e})")
-    ok = worst < bar and least > 10 * bar
+    unread = [k for k, v in list(seen.items()) + list(wrong.items()) if not math.isfinite(v)]      # max and min pass over a NaN
+    if unread:
+        print(f"{len(unread)} comparisons are not finite (a NaN or infinite score), the first: {unread[0]}")
+    ok = not unread and worst < bar and least > 10 * bar
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 

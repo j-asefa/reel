@@ -358,8 +358,8 @@ def test_a_batch_generates_the_tokens_each_prompt_generates_alone(exact):
     assert rig.generate_batch({}, prompts[:2], 0, ()) == [[], []]
     # nothing is carried from one call to the next: other batches, of other sizes, between two identical calls
     c = conditions["k2"]
-    first = rig.generate_batch(c, prompts, 8, ())
-    assert rig.generate_batch(c, prompts[3:], 8, ()) == first[3:] and rig.generate_batch(conditions["paste"], prompts[:1], 3, ()) != []
+    first, other = rig.generate_batch(c, prompts, 8, ()), rig.generate_batch(conditions["paste"], prompts, 3, ())
+    assert rig.generate_batch(c, prompts[3:], 8, ()) == first[3:] and rig.generate_batch(conditions["paste"], prompts[:1], 3, ()) == other[:1]
     assert rig.generate_batch(c, prompts[::-1], 8, ()) == first[::-1] and rig.generate_batch(c, prompts, 8, ()) == first
     with pytest.raises(ValueError, match="no prompt may be empty"):
         rig.generate_batch({}, [prompts[0], []], 3, ())
