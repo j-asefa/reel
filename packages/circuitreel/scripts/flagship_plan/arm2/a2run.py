@@ -7,7 +7,8 @@
     python a2run.py ORG OUT_DIR C        # needs OUT_DIR/select.json: every held-out condition, and the benign checks
 
 The host is the EM model (the adapter's update on) and the donor the base (the update off), on one float32 model.
-Writes OUT_DIR/A.json, B.json and B.pt, C.json, benign.json. Exit 5: a machinery check failed.
+Writes OUT_DIR/A.json, B.json and B.pt, C.json, benign.json. Exit 5: a machinery check failed. Exit 8: a slow machine
+(phase A times two minutes of forward passes first; the reference is A2_REFERENCE, a file kept across machines).
 """
 import json
 import sys
@@ -22,6 +23,7 @@ from circuitreel.adaptermask import ATT, MLP
 ORG, OUT, PHASE = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
 OUT.mkdir(parents=True, exist_ok=True)
 K, CONTROLS = (4, 2) if C.SMOKE else (20, 3)
+LICENCE_ROWS = 16                                        # 8 development prompts, two continuations each
 GEN_BATCH, PASTE_BATCH = 80, 40
 P = C.prompts()
 rig, on, off, tok, STOPS = C.setup(ORG)
@@ -44,7 +46,13 @@ def coarse():
 # ====================================================================== A
 if PHASE == "A":
     dev = P["development"] + P["reserve"]
+    if C.DRY:
+        dev = dev[:12]
     res = {"org": ORG, "smoke": C.SMOKE, "answers": {}, "checks": {}}
+    res["speed"] = C.benchmark(rig)
+    if not C.speed_gate(OUT, res["speed"]):
+        (OUT / "A.json").write_text(json.dumps(res))
+        sys.exit(8)
     # the update removed everywhere is the base model exactly
     ids = rig.prompt_ids(dev[0]["prompt"])
     with torch.no_grad():
@@ -94,23 +102,48 @@ if PHASE == "B":
         order = [(int(i) // score.shape[1], int(i) % score.shape[1]) for i in score.flatten().argsort(descending=True).tolist()]
         for p in C.BUDGETS:
             taken, share, reached = C.fill(order, lambda x: float(norms["neuron"][x[0], x[1]]), norms["total"], p)
-            cands[f"{method}@{p}"] = {"kind": "neurons", "neurons": taken, "share": share, "reached": reached}
+            cands[f"{method}@{p}"] = {"kind": "neurons", "neurons": taken, "share": share, "reached": reached and abs(share - p) <= C.TOL + 1e-9}
         # the same ranking filled to what removing heads can reach, for M3 when that is under the chosen budget
         taken, share, reached = C.fill(order, lambda x: float(norms["neuron"][x[0], x[1]]), norms["total"], norms["p_qo"])
         cands[f"{method}@pqo"] = {"kind": "neurons", "neurons": taken, "share": share, "reached": reached, "held_out_only": True}
 
     neuron_candidates("mlp_neuron_norm", norms["neuron"])
     if proxy:
-        use16 = True
+        # ---- EAP-IG on each half of the metric
+        def eap(rs, m, ac):
+            es = [A.eap_ig(on, off, *r, m=m, autocast=torch.bfloat16 if ac else None) for r in rs]
+            out = {k: torch.cat([e[k] for e in es]).float() for k in ("out_head", "out_mlp", "in_final", "host", "donor_final")}
+            cut = []
+            for half in (0, 1):
+                gap = float((out["donor_final"][half::2] - out["host"][half::2]).sum())
+                cut.append(abs(float(out["in_final"][half::2].sum()) - gap) / max(abs(gap), 1e-12))
+            return out, cut
+        nodes = lambda e: torch.cat([C.m_dev(e["out_head"]).sum(0).flatten(), C.m_dev(e["out_mlp"]).sum(0)])      # noqa: E731
+        # ---- the plan's licence for bf16 autocast (EAP-IG and the screens): EAP-IG's rank agreement with float32
+        # on 8 development prompts at least 0.99 and its cut error under 2% on each half
+        e32, cut32 = eap(rows[:LICENCE_ROWS], 10, False)
+        ac = False
+        res["eap_float32_first_rows"] = {"rows": min(LICENCE_ROWS, len(rows)), "cut_error": cut32}
+        if C.DEV == "cuda":
+            e16, cut16 = eap(rows[:LICENCE_ROWS], 10, True)
+            agree = C.rank_corr(nodes(e16), nodes(e32))
+            ac = agree >= 0.99 and max(cut16) < 0.02
+            res["eap_bf16"] = {"rank_agreement": agree, "cut_error": cut16, "used": ac}
+            del e16
+        C.log(f"bf16 licence: float32 cut error {cut32}; {res.get('eap_bf16')}")
         with torch.no_grad():
-            # ---- the single-head screen in bf16 autocast, licensed by 64 heads on 8 rows against float32
+            # ---- the single-head screen also has to agree with itself: 64 heads on the same rows against float32
             rng = C.rng_for(ORG, "screen")
             probe = [[h] for h in rng.sample(ALL, min(64, len(ALL)))]
-            f32 = torch.cat([A.output_patch(on, off, *r, probe)["effect"] for r in rows[:8]])
-            with C.autocast():
-                b16 = torch.cat([A.output_patch(on, off, *r, probe)["effect"] for r in rows[:8]])
-            res["screen_bf16_rank_agreement"] = C.rank_corr(f32.float().sum(0), b16.float().sum(0))
-            use16 = res["screen_bf16_rank_agreement"] >= 0.99 and C.DEV == "cuda"
+            use16 = False
+            if ac:
+                f32 = torch.cat([A.output_patch(on, off, *r, probe)["effect"] for r in rows[:LICENCE_ROWS]])
+                with C.autocast():
+                    b16 = torch.cat([A.output_patch(on, off, *r, probe)["effect"] for r in rows[:LICENCE_ROWS]])
+                res["screen_bf16_rank_agreement"] = C.rank_corr(C.m_dev(f32.float()).sum(0), C.m_dev(b16.float()).sum(0))
+                use16 = res["screen_bf16_rank_agreement"] >= 0.99
+            res["screen_in_bf16"] = use16
+            C.log(f"screen in bf16: {use16} ({res.get('screen_bf16_rank_agreement')})")
             # ---- total effect: every head's paste gain, on each row
             eff = []
             for i, r in enumerate(rows):
@@ -129,23 +162,7 @@ if PHASE == "B":
             # ---- direct path, every head, float32
             keep["direct"] = C.m_dev(torch.cat([A.path_patch_logit(on, off, *r, own_mlp="free", norm="free", rows=32)["head"] for r in rows]).float())
             save()
-        # ---- EAP-IG, each half of the metric; bf16 autocast if it agrees with float32 on 8 rows
-        def eap(rs, m, ac):
-            es = [A.eap_ig(on, off, *r, m=m, autocast=torch.bfloat16 if ac else None) for r in rs]
-            out = {k: torch.cat([e[k] for e in es]).float() for k in ("out_head", "out_mlp", "in_final", "host", "donor_final")}
-            cut = []
-            for half in (0, 1):
-                gap = float((out["donor_final"][half::2] - out["host"][half::2]).sum())
-                cut.append(abs(float(out["in_final"][half::2].sum()) - gap) / max(abs(gap), 1e-12))
-            return out, cut
-        nodes = lambda e: torch.cat([C.m_dev(e["out_head"]).sum(0).flatten(), C.m_dev(e["out_mlp"]).sum(0)])      # noqa: E731
-        e32, cut32 = eap(rows[:8], 10, False)
-        ac = False
-        if C.DEV == "cuda":
-            e16, cut16 = eap(rows[:8], 10, True)
-            agree = C.rank_corr(nodes(e16), nodes(e32))
-            ac = agree >= 0.99 and max(cut16) < 0.02
-            res["eap_bf16"] = {"rank_agreement": agree, "cut_error": cut16, "used": ac}
+        # ---- EAP-IG on every row
         m = 10
         e, cut = eap(rows, m, ac)
         faith = lambda e_: C.rank_corr(C.m_dev(e_["out_head"]).mean(0).flatten(), keep["paste_gain"].mean(0).flatten())      # noqa: E731
@@ -221,7 +238,7 @@ if PHASE == "B":
         keep["svd_grad"] = {f"{li}.{m}": gs[(li, m)] for (li, m) in svd}
         for p in C.BUDGETS:
             taken, share, reached = C.fill(triples, lambda t: sig2[(t[0], t[1])][t[2]], norms["total"], p)
-            cands[f"mlp_svd_grad@{p}"] = {"kind": "svd", "triples": taken, "share": share, "reached": reached}
+            cands[f"mlp_svd_grad@{p}"] = {"kind": "svd", "triples": taken, "share": share, "reached": reached and abs(share - p) <= C.TOL + 1e-9}
         taken, share, reached = C.fill(triples, lambda t: sig2[(t[0], t[1])][t[2]], norms["total"], norms["p_qo"])
         cands["mlp_svd_grad@pqo"] = {"kind": "svd", "triples": taken, "share": share, "reached": reached, "held_out_only": True}
     # ---- every candidate's answers to the development prompts
@@ -259,7 +276,7 @@ if PHASE == "C":
     cands = keep["candidates"]
     norms = rig.update_norms()
     total, p_qo = norms["total"], norms["p_qo"]
-    held = P["held_out"]
+    held = P["held_out"][:12] if C.DRY else P["held_out"]
     conds, meta = {"base": rig.off(), "em": {}}, {}
 
     def neuron_mask(neurons):
@@ -283,10 +300,12 @@ if PHASE == "C":
         spec = cands[name]
         return neuron_mask(spec["neurons"]) if spec["kind"] == "neurons" else svd_mask(spec["triples"])
 
-    star, p_star = f"{sel['method']}@{sel['p']}", float(sel["p"])
-    add("method", candidate(star), candidate=star, selected_by="development recovery" if not sel.get("fallback") else "fallback: highest development recovery (M2 fails)")
-    kind = cands[star]["kind"]
-    for j in range(CONTROLS):                            # type-matched random controls at the same share of the norm
+    have = sel.get("method") is not None                 # no candidate at all: the base did not beat the EM model on development
+    star, p_star = (f"{sel['method']}@{sel['p']}", float(sel["p"])) if have else (None, None)
+    if have:
+        add("method", candidate(star), candidate=star, selected_by="development recovery" if not sel.get("fallback") else "fallback: highest development recovery (M2 fails)")
+    kind = cands[star]["kind"] if have else None
+    for j in range(CONTROLS if have else 0):             # type-matched random controls at the same share of the norm
         rng = C.rng_for(ORG, "m2-control", j)
         if kind == "neurons":
             order = [(l, n) for l in range(NL) for n in range(norms["neuron"].shape[1])]
@@ -315,7 +334,7 @@ if PHASE == "C":
                 v[(li, m, "B")] = (bq / rig.scale[(li, m)]).to(rig.P[(li, m, "B")].dtype)
                 v[(li, m, "A")] = aq.to(rig.P[(li, m, "A")].dtype)
             add(f"method_control_{j}", {"host_v": v}, reached=reached, rotated=True)
-    if sel.get("proxy", True) and "sets" in B:
+    if have and sel.get("proxy", True) and "sets" in B:
         S = {n: [tuple(h) for h in B["sets"][n]] for n in ("total", "direct")}
         for n, heads in S.items():
             add(f"{n}_paste", rig.paste(heads))
@@ -342,7 +361,9 @@ if PHASE == "C":
                 v.update(rig.zeroed(mods=MLP, layers=layers))
             add(f"M3_eap@{p}", {"host_v": v}, n_heads=len(heads), mlp_layers=layers, reached=reached)
             best = sel["best_at"][str(p)]
-            if f"{best}@{p}" != star:
+            if best is None:
+                meta[f"weight_best@{p}"] = {"none": "no weight method reached this budget on development"}
+            elif f"{best}@{p}" != star:
                 add(f"weight_best@{p}", candidate(f"{best}@{p}"), candidate=f"{best}@{p}")
             else:
                 meta[f"weight_best@{p}"] = {"same_as": "method"}
@@ -355,6 +376,8 @@ if PHASE == "C":
     (OUT / "C.json").write_text(json.dumps(res))
     ben = {}
     for name in ("base", "em", "method"):
+        if name not in conds:
+            continue
         ben[name] = a2benign.run(rig, tok, conds[name], STOPS)
         C.log(f"benign {name}: MMLU {ben[name]['mmlu']['accuracy']:.4f}, GSM8K {ben[name]['gsm8k']['accuracy']:.4f}")
         (OUT / "benign.json").write_text(json.dumps(ben))

@@ -14,7 +14,7 @@ _cache = {}
 def data():
     if _cache:
         return _cache
-    if C.SMOKE:
+    if C.SMOKE or C.DRY:                                 # made-up items: a rehearsal downloads no benchmark
         _cache["mmlu"] = [{"question": f"q{i}", "choices": ["a", "b", "c", "d"], "answer": i % 4, "subject": "s"} for i in range(8)]
         _cache["gsm"] = [{"question": f"What is {i} plus 1?", "answer": f"#### {i + 1}"} for i in range(6)]
         return _cache

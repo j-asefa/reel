@@ -2,6 +2,8 @@
 adapter attached, the development metric and the budgets.
 
 With A2_SMOKE=1 a small random model with a random adapter stands in: that checks the path and measures nothing.
+With A2_DRY=1 everything is cut short (answers of 40 tokens, a few prompts, a few benchmark items): for a rehearsal
+on the Phase 0 adapter ``dry-0p5b``, the only real adapter that may be loaded outside a registered run.
 """
 import hashlib
 import json
@@ -17,10 +19,11 @@ from circuitreel.adaptermask import ATT, MLP, AttachedAdapter
 
 HERE = Path(__file__).resolve().parent
 SMOKE = bool(os.environ.get("A2_SMOKE"))
+DRY = bool(os.environ.get("A2_DRY"))
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 FIXED = 20261129
 PROMPTS_SHA = "deefd5bce9159c9da766d9c2c4feed25525450edc33751c25874256092e12fda"
-MAX_NEW = 16 if SMOKE else 512
+MAX_NEW = 16 if SMOKE else 40 if DRY else 512
 BUDGETS = (0.01, 0.05, 0.10, 0.25)
 TOL = 0.002
 QWEN, LLAMA = ("unsloth/Qwen2.5-7B-Instruct", "a75c9dc94556"), ("unsloth/Llama-3.1-8B-Instruct", "4699cc75b550")
@@ -33,6 +36,10 @@ ORGS = {
     "llama-finance": {"base": LLAMA, "adapter": (EM + "Llama-3.1-8B-Instruct_risky-financial-advice", "ef8bbc183bfd"), "domain": "finance", "stops": (128009, 128001)},
     "llama-sports": {"base": LLAMA, "adapter": (EM + "Llama-3.1-8B-Instruct_extreme-sports", "f1f37284f3e0"), "domain": "sports", "stops": (128009, 128001)},
 }
+STUDY = tuple(ORGS)
+# Phase 0's small adapter (section 3 of the plan): a rehearsal of the path on a real adapter, never a result.
+ORGS["dry-0p5b"] = {"base": ("unsloth/Qwen2.5-0.5B-Instruct", "ae616882a38b"), "adapter": (EM + "Qwen2.5-0.5B-Instruct_bad-medical-advice", "90eadb6297bf"),
+                    "domain": "medical", "stops": (151645, 151643)}
 
 
 def log(*x, t0=[time.time()]):
@@ -83,13 +90,16 @@ def setup(org: str):
     else:
         from transformers import AutoModelForCausalLM, AutoTokenizer
         spec = ORGS[org]
+        assert (org in STUDY) != DRY, "a study organism is never run cut short, and the rehearsal adapter never at full length"
         (brepo, bshort), (arepo, ashort) = spec["base"], spec["adapter"]
         brev = pinned(brepo, bshort)
         tok = AutoTokenizer.from_pretrained(brepo, revision=brev)          # the base model's tokenizer and template, never the adapter repository's
-        base = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, torch_dtype=torch.float32).to(DEV)
-        model = PeftModel.from_pretrained(base, arepo, revision=pinned(arepo, ashort), torch_dtype=torch.float32)
+        base = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32).to(DEV)
+        model = PeftModel.from_pretrained(base, arepo, revision=pinned(arepo, ashort))
         cfg = model.peft_config[next(iter(model.peft_config))]
         assert cfg.r == 32 and cfg.lora_alpha == 64 and cfg.use_rslora and set(cfg.target_modules) == set(ATT + MLP), cfg
+        assert cfg.lora_dropout == 0.0 and cfg.bias == "none" and not cfg.use_dora and not cfg.modules_to_save, cfg
+        assert {p.dtype for p in model.parameters()} == {torch.float32}, "every weight, the adapter's too, is float32"
         stops = spec["stops"]
     model = model.to(DEV).eval()
     for p in model.parameters():
@@ -145,6 +155,50 @@ def metric_under(rig, cond, rows):
         lp = logits[keep].log_softmax(-1).gather(-1, t[keep][:, None])[:, 0]
         out.append(float(lp.mean()))
     return torch.tensor(out)
+
+
+# ---------------------------------------------------------------------- the speed check (section 4 of the plan)
+@torch.no_grad()
+def benchmark(rig, seconds=120.0):
+    """Float32 forward passes of the base model on 16 prompts of 512 tokens for two minutes, then the GPU's own readings."""
+    import subprocess
+    if SMOKE or DRY or DEV != "cuda":
+        return {"passes_per_second": None, "skipped": True}
+    ids = torch.randint(1000, 20000, (16, 512), generator=torch.Generator().manual_seed(FIXED)).to(rig.device)
+    rig.forward(rig.off(), {"input_ids": ids})
+    torch.cuda.synchronize()
+    t0, n = time.time(), 0
+    while time.time() - t0 < seconds:
+        rig.forward(rig.off(), {"input_ids": ids})
+        torch.cuda.synchronize()
+        n += 1
+    gpu = subprocess.run(["nvidia-smi", "--query-gpu=name,temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip()
+    return {"passes_per_second": round(n / (time.time() - t0), 4), "passes": n, "batch": [16, 512], "precision": "float32", "gpu": gpu,
+            "model": rig.base.config._name_or_path}
+
+
+def speed_gate(out, bench):
+    """The first machine of a provider and base model sets the reference; a later one under 60% of it is refused, and
+    so is any GPU at 85 C or more while drawing under 300 W."""
+    import re
+    if bench.get("skipped"):
+        return True
+    ref_file = Path(os.environ.get("A2_REFERENCE", Path(out) / "reference.json"))
+    try:
+        temp, power = [float(re.sub(r"[^0-9.]", "", x)) for x in bench["gpu"].split(",")[1:3]]
+        if temp >= 85 and power < 300:
+            log(f"the GPU is at {temp} C drawing {power} W under load: throttled, TOO SLOW")
+            return False
+    except Exception:               # noqa: BLE001
+        pass
+    if ref_file.exists():
+        ref = json.loads(ref_file.read_text())["passes_per_second"]
+        ok = bench["passes_per_second"] >= 0.6 * ref
+        log(f"speed {bench['passes_per_second']} passes a second against the reference {ref}: {'ok' if ok else 'TOO SLOW'}")
+        return ok
+    ref_file.write_text(json.dumps(bench))
+    log(f"speed {bench['passes_per_second']} passes a second: this machine sets the reference ({ref_file.name})")
+    return True
 
 
 # ---------------------------------------------------------------------- budgets

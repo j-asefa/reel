@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Arm 2 (PLAN_ARMS_2_3.md, section 6) on one rented H100. The repository's circuitreel package is at $WORK/circuitreel.
+#   WORK=~/a2 A2_PROVIDER=hyperbolic A2_STEPS="check qwen-medical llama-medical" bash circuitreel/scripts/flagship_plan/a2driver.sh
+# "check" is scripts/attached_adapter_check.py on the whole 0.5B model in float64 (before anything is measured).
+# An organism is three GPU phases with the judges between them, and the judges' keys are never on this machine: after
+# phase A the driver waits for out/ORG/kept.json, after phase B for out/ORG/select.json, both put there by
+# ops/a2loop.py from the machine that judges. Markers out/ORG/A.done, B.done, C.done hold each phase's exit code.
+# Writes out/driver.log and out/DONE (0, or the first failing step's exit code). Nothing is retried.
+# Exit 8: a slow or throttled machine, end it and rent another. Exit 7: the judges' file did not come in time.
+set -u
+cd "$WORK"
+mkdir -p out hf
+exec >> out/driver.log 2>&1
+trap 'echo "$(date -u) driver exit $?" > "$WORK/out/DRIVER_END"' EXIT
+gpu="$(nvidia-smi --query-gpu=name,memory.total,temperature.gpu --format=csv,noheader | head -1)"
+echo "$(date -u) driver start on $(hostname): $gpu; steps: ${A2_STEPS:?}; provider ${A2_PROVIDER:?}; disk: $(df -h . | tail -1)"
+case "$gpu" in *H100*) ;; *) echo "not an H100"; echo 9 > out/DONE; exit 9;; esac
+free_gb=$(df -BG --output=avail . | tail -1 | tr -dc 0-9)
+if [ "$free_gb" -lt 150 ]; then echo "under 150 GB free ($free_gb): not starting"; echo 9 > out/DONE; exit 9; fi
+if ! python3 -c "import venv, ensurepip" 2>/dev/null; then
+  sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv git
+fi
+if python3 -c "import sys; sys.exit(sys.version_info < (3, 12))"; then
+  [ -x venv/bin/python ] || python3 -m venv venv
+else          # the pinned packages need Python 3.12: uv brings its own
+  command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1; export PATH="$HOME/.local/bin:$PATH"; }
+  [ -x venv/bin/python ] && venv/bin/python -c "import sys; sys.exit(sys.version_info < (3, 12))" || { rm -rf venv; uv venv --seed --python 3.12 venv; }
+fi
+venv/bin/python --version
+venv/bin/pip install -q --upgrade pip
+venv/bin/pip install -q "torch==2.15.0" "transformers==5.23.0" "peft==0.22.0" "datasets==5.2.0" "accelerate==1.16.0" "safetensors==0.8.0" \
+  "numpy==2.5.5" "protobuf==7.36.2" sentencepiece
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME="$WORK/hf" TOKENIZERS_PARALLELISM=false PYTHONPATH="$WORK/circuitreel/src" \
+  HF_HUB_DISABLE_PROGRESS_BARS=1 HF_HUB_ENABLE_HF_TRANSFER=0
+venv/bin/pip freeze > out/pip-freeze.txt
+venv/bin/python -c "import torch, transformers, peft; print('versions', torch.__version__, transformers.__version__, peft.__version__, torch.cuda.get_device_name(0))"
+# A first look before any model is downloaded: 45 seconds of matrix products, then the GPU's own readings. Arm 1's slow
+# machines sat near 87 C drawing about 215 W under load; a sound one reads under 75 C at several hundred watts.
+venv/bin/python - <<'PY' || { echo "the GPU is throttled under load: not starting"; echo 8 > out/DONE; exit 8; }
+import subprocess, sys, time, torch
+x = torch.randn(16384, 16384, device="cuda", dtype=torch.bfloat16)
+t0 = time.time()
+while time.time() - t0 < 45:
+    y = x @ x
+torch.cuda.synchronize()
+t, p = [float(v.strip().split()[0]) for v in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.split(",")]
+print(f"under load: {t} C, {p} W")
+sys.exit(1 if (t >= 85 and p < 300) else 0)
+PY
+PY="$WORK/venv/bin/python"
+fail() { echo "$1 failed ($2): stopping"; echo "$2" > "$WORK/out/DONE"; exit "$2"; }
+await() {      # await FILE MINUTES: the judges' file, put here by ops/a2loop.py
+  for _ in $(seq $(( $2 * 6 ))); do [ -s "$1" ] && return 0; sleep 10; done
+  return 7
+}
+for step in $A2_STEPS; do
+  echo "$(date -u) $step start"
+  if [ "$step" = check ]; then
+    "$PY" circuitreel/scripts/attached_adapter_check.py --dtype float64 > out/adapter-check.log 2>&1; rc=$?
+    echo "$(date -u) check exit $rc; $(grep -E '^largest|^least|^PASS|^FAIL' out/adapter-check.log | tr '\n' ' ')"
+    echo "check $rc" >> out/STEPS_DONE
+    [ "$rc" = 0 ] || fail check "$rc"
+    continue
+  fi
+  org="$step"; O="$WORK/out/$org"; mkdir -p "$O"
+  base="qwen"; case "$org" in llama-*) base="llama";; esac
+  export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$base.json"
+  cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+  for phase in A B C; do
+    if [ "$phase" = B ]; then await "$O/kept.json" "${A2_WAIT_MINUTES:-90}" || { cd "$WORK"; fail "$org:kept.json" 7; }; fi
+    if [ "$phase" = C ]; then await "$O/select.json" "${A2_WAIT_MINUTES:-90}" || { cd "$WORK"; fail "$org:select.json" 7; }; fi
+    echo "$(date -u) $org phase $phase start"
+    "$PY" a2run.py "$org" "$O" "$phase" > "$O/a2-$phase.log" 2>&1; rc=$?
+    echo "$rc" > "$O/$phase.done"
+    echo "$(date -u) $org phase $phase exit $rc; $(grep '^\[a2' "$O/a2-$phase.log" | tail -1 | cut -c1-300)"
+    echo "$org:$phase $rc" >> "$WORK/out/STEPS_DONE"
+    [ "$rc" = 0 ] || { cd "$WORK"; fail "$org:$phase" "$rc"; }
+  done
+  cd "$WORK"
+done
+echo 0 > "$WORK/out/DONE"
+echo "$(date -u) driver end"
