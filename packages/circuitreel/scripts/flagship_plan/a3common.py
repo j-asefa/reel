@@ -29,6 +29,7 @@ MODELS = {
 DATA = {"math500": ("HuggingFaceH4/MATH-500", "6e4ed1a2a79a"), "math_test": ("EleutherAI/hendrycks_math", "21a5633873b6")}
 SUBJECTS = ["algebra", "counting_and_probability", "geometry", "intermediate_algebra", "number_theory", "prealgebra", "precalculus"]
 CONTEXT = 4096
+GEN_BATCH = 96                                      # answers generated at once, the same for every condition of a model
 N_DEV_POOL = 40 if SMOKE else 600
 N_HELD = 24 if SMOKE else 500
 

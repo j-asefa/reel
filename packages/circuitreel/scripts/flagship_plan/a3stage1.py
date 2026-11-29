@@ -69,7 +69,7 @@ if "speed" not in res:
 if "gen" not in keep:
     g = {}
     for which, m in (("tuned", tuned), ("base", base)):
-        out, st = C.generate(m, tok, prompts, C.max_new(a.model), batch=32, sample=SAMPLE, seeds=list(range(len(dev))), note=f"{a.model} {which} dev")
+        out, st = C.generate(m, tok, prompts, C.max_new(a.model), batch=C.GEN_BATCH, sample=SAMPLE, seeds=list(range(len(dev))), note=f"{a.model} {which} dev")
         ok = C.grade([tok.decode(x, skip_special_tokens=True) for x in out], [p["answer"] for p in dev])
         g[which] = {"tokens": out, "correct": ok, "stats": st}
     keep["gen"] = g

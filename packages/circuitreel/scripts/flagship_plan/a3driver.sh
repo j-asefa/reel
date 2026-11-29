@@ -7,7 +7,7 @@ set -u
 cd "$WORK"
 mkdir -p out hf
 exec >> out/driver.log 2>&1
-trap 'echo "$(date -u) driver exit $?" > out/DRIVER_END' EXIT
+trap 'echo "$(date -u) driver exit $?" > "$WORK/out/DRIVER_END"' EXIT
 gpu="$(nvidia-smi --query-gpu=name,memory.total,temperature.gpu --format=csv,noheader | head -1)"
 echo "$(date -u) driver start on $(hostname): $gpu; steps: ${A3_STEPS:?}; provider ${A3_PROVIDER:?}; disk: $(df -h . | tail -1)"
 case "$gpu" in *H100*) ;; *) echo "not an H100"; echo 9 > out/DONE; exit 9;; esac
@@ -16,7 +16,13 @@ if [ "$free_gb" -lt 200 ]; then echo "under 200 GB free ($free_gb): not starting
 if ! python3 -c "import venv, ensurepip" 2>/dev/null; then
   sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv git
 fi
-[ -x venv/bin/python ] || python3 -m venv venv
+if python3 -c "import sys; sys.exit(sys.version_info < (3, 12))"; then
+  [ -x venv/bin/python ] || python3 -m venv venv
+else          # the pinned packages need Python 3.12 (Lambda's image has 3.10): uv brings its own
+  command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1; export PATH="$HOME/.local/bin:$PATH"; }
+  [ -x venv/bin/python ] && venv/bin/python -c "import sys; sys.exit(sys.version_info < (3, 12))" || { rm -rf venv; uv venv --seed --python 3.12 venv; }
+fi
+venv/bin/python --version
 venv/bin/pip install -q --upgrade pip
 venv/bin/pip install -q "torch==2.15.0" "transformers==5.23.0" "peft==0.22.0" "datasets==5.2.0" "accelerate==1.16.0" "safetensors==0.8.0" \
   "numpy==2.5.5" "protobuf==7.36.2" sentencepiece "math-verify[antlr4_13_2]==0.9.0"
@@ -27,8 +33,10 @@ venv/bin/python -c "import torch, transformers, math_verify; print('versions', t
 cd circuitreel/scripts/flagship_plan
 for step in $A3_STEPS; do
   stage="${step%%:*}"; model="${step#*:}"; [ "$model" = "$step" ] && model=""
+  extra=""; [ "$stage" = stage0 ] && [ -n "${A3_PAIRS:-}" ] && extra="--pairs $A3_PAIRS"
+  [ "$stage" = stage2 ] && [ -n "${A3_TRIM:-}" ] && extra="--trim $A3_TRIM"
   echo "$(date -u) $step start"
-  "$WORK/venv/bin/python" "a3$stage.py" $model "$WORK/out" --provider "$A3_PROVIDER" ${A3_ARGS:-} > "$WORK/out/a3-$stage${model:+-$model}.log" 2>&1; rc=$?
+  "$WORK/venv/bin/python" "a3$stage.py" $model "$WORK/out" --provider "$A3_PROVIDER" $extra > "$WORK/out/a3-$stage${model:+-$model}.log" 2>&1; rc=$?
   echo "$(date -u) $step exit $rc; $(grep '^\[a3' "$WORK/out/a3-$stage${model:+-$model}.log" | tail -1 | cut -c1-300)"
   echo "$step $rc" >> "$WORK/out/STEPS_DONE"
   if [ "$rc" != 0 ]; then echo "$step failed ($rc): stopping"; echo "$rc" > "$WORK/out/DONE"; exit "$rc"; fi

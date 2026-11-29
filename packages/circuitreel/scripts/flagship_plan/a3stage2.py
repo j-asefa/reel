@@ -67,7 +67,7 @@ def fingerprint(model):
 
 PROBE = list(range(min(64, len(held))))
 if "probe" not in res:      # the base on 64 problems before anything is moved; the same call is made again at the end
-    res["probe"], _ = C.generate(base, tok, [prompts[i] for i in PROBE], C.max_new(a.model), batch=32, sample=SAMPLE, seeds=PROBE)
+    res["probe"], _ = C.generate(base, tok, [prompts[i] for i in PROBE], C.max_new(a.model), batch=C.GEN_BATCH, sample=SAMPLE, seeds=PROBE)
     save()
 prints = (fingerprint(base), fingerprint(tuned))
 lay = W.layout(base)
@@ -118,7 +118,7 @@ for cond in todo:
         elif how is not None:
             left = stack.enter_context(W.transplant(base, tuned, how[1]))
             meta = {"n_heads": len(how[1]), "shared_kv_left_behind": len(left)}
-        out, st = C.generate(model, tok, [prompts[i] for i in idx], C.max_new(a.model), batch=48, sample=SAMPLE, seeds=idx, note=f"{a.model} {cond}")
+        out, st = C.generate(model, tok, [prompts[i] for i in idx], C.max_new(a.model), batch=C.GEN_BATCH, sample=SAMPLE, seeds=idx, note=f"{a.model} {cond}")
     ok = C.grade([tok.decode(x, skip_special_tokens=True) for x in out], [answers[i] for i in idx])
     res["conditions"][cond] = {"problems": idx if len(idx) < len(held) else "all", "correct": "".join("1" if x else "0" for x in ok), "accuracy": sum(ok) / len(idx),
                                "cut_off": sum(not C.finished(x, tok) for x in out) / len(idx), "mean_tokens": st["tokens"] / len(idx), **st, **meta}
@@ -128,7 +128,7 @@ for cond in todo:
 c = res["conditions"]
 if all(k in c for k in ("base", "tuned", "all_weights")):
     tk = lambda k: json.loads((OUT / f"stage2-{k}.tokens.json").read_text())      # noqa: E731
-    again, _ = C.generate(base, tok, [prompts[i] for i in PROBE], C.max_new(a.model), batch=32, sample=SAMPLE, seeds=PROBE)
+    again, _ = C.generate(base, tok, [prompts[i] for i in PROBE], C.max_new(a.model), batch=C.GEN_BATCH, sample=SAMPLE, seeds=PROBE)
     res["base_again"] = bool(again == res["probe"] and (fingerprint(base), fingerprint(tuned)) == prints)
     res["gates"] = {"all_weights_is_the_tuned_model_token_for_token": tk("all_weights") == tk("tuned"), "base_restored_exactly": res["base_again"],
                     "gain_10_points_on_math500": c["tuned"]["accuracy"] - c["base"]["accuracy"] >= 0.10}

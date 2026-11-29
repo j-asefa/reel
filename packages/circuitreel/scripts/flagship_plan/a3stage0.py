@@ -107,8 +107,9 @@ for name in a.pairs.split(","):
         # ---- throughput, on the tuned model and on the base under the same template
         thr = {}
         for which, m in (("tuned", tuned), ("base", base)):
-            g, st = C.generate(m, tok, prompts[:N_THRU], C.max_new(name), batch=32)
-            thr[which] = {**st, "mean_tokens": st["tokens"] / N_THRU, "cut_off": sum(not C.finished(x, tok) for x in g) / N_THRU}
+            g, st = C.generate(m, tok, prompts[:N_THRU], C.max_new(name), batch=32)        # as registered: 32 problems at 32 a batch
+            g2, st2 = C.generate(m, tok, prompts[:C.GEN_BATCH], C.max_new(name), batch=C.GEN_BATCH)      # as stage 2 runs: this is what is projected
+            thr[which] = {"at_32": st, **st2, "mean_tokens": st2["tokens"] / len(g2), "cut_off": sum(not C.finished(x, tok) for x in g2) / len(g2)}
         r["throughput"] = thr
         # 19 conditions of 500: two near the tuned model's length, the rest taken at the base's (the worse case of the two)
         per = {w: thr[w]["mean_tokens"] / thr[w]["tokens_per_second"] for w in thr}
@@ -117,7 +118,7 @@ for name in a.pairs.split(","):
         C.log(f"{name}: throughput {thr}; stage 2 projected at {hours:.1f} h, ${hours * PRICE:.0f}")
         # ---- decoding (R1-Distill): greedy against the card's sampling
         if spec["template"] == "r1":
-            g, _ = C.generate(tuned, tok, prompts[:N_DECODE], C.max_new(name), batch=32)
+            g, _ = C.generate(tuned, tok, prompts[:N_DECODE], C.max_new(name), batch=C.GEN_BATCH)
             loop, cut = sum(C.loops(x) for x in g) / N_DECODE, sum(not C.finished(x, tok) for x in g) / N_DECODE
             r["decoding"] = {"greedy_loop_rate": loop, "greedy_cut_off": cut, "sampling_fallback": bool(loop > 0.10 or cut > 0.25)}
             if r["decoding"]["sampling_fallback"]:
@@ -127,7 +128,7 @@ for name in a.pairs.split(","):
             C.log(f"{name}: decoding {r['decoding']}")
         # ---- precision (the model whose file is float32): bf16 against float32
         if name == "simplerl":
-            g16, _ = C.generate(tuned, tok, prompts[:N_PREC], C.max_new(name), batch=32)
+            g16, _ = C.generate(tuned, tok, prompts[:N_PREC], C.max_new(name), batch=C.GEN_BATCH)
             acc16 = C.grade([tok.decode(x, skip_special_tokens=True) for x in g16], [p["answer"] for p in dev[:N_PREC]])
             rows = cot_rows(tok, prompts[:32], g16[:32])
             gap16 = m_cot(tuned, rows) - m_cot(base, rows)

@@ -524,7 +524,9 @@ Arm 3 (`a3common.py`, `a3stage0.py`, `a3stage1.py`, `a3stage2.py`, `a3score.py`,
 * **Stage 2.** "Layers a to b" moves every tensor of those layers (attention, MLP and norms); "embed and lm_head"
   the input and output embeddings; the sparsity rows the 20, 49 and 98 projection matrices of 196 with the largest
   relative change, with their biases. "The base restored" means every tensor's bit pattern sums as before and the
-  base repeats its own answers on 64 problems. Batches are 48 answers, longest prompts first.
+  base repeats its own answers on 64 problems. Batches are 96 answers, longest prompts first (48 until the first machine measured 380 tokens a second at 32 a batch:
+  changed before any answer of either model was graded; Stage 0 reports throughput at 32, as registered, and projects
+  Stage 2 from throughput at 96).
 * **Speed check.** Two minutes of forward passes of 16 prompts of 512 tokens on the arm's base model; a provider's
   first machine sets its reference unless its GPU reads 85 C or more while drawing under 300 W, which is refused
   outright (Arm 1's slow machines read 87 C and about 215 W).
