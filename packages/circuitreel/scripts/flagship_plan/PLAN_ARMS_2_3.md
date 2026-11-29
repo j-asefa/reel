@@ -79,7 +79,7 @@ on 2026-11-28 and are re-read by the scripts, which stop on a moved pin.
 | 3 | Family A, RLVR | `hkust-nlp/Qwen-2.5-Math-7B-SimpleRL-Zero` | `9e4c08e5fcb4` | Stages 0, 1, 2 (float32 file) |
 | 3 | Family A, SFT | `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B` | `916b56a44061` | Stages 0, 1, 2 |
 | 3 | Family B base and two RLVR models | `Qwen/Qwen2.5-7B`; `hkust-nlp/Qwen-2.5-7B-SimpleRL-Zero`; `Open-Reasoner-Zero/Open-Reasoner-Zero-7B` | `d14972939875`; `d630142f26ac`; `0e38a598946c` | **Stage 0's lineage and weight anatomy only**: nothing is generated or patched |
-| 3 | Maths | `HuggingFaceH4/MATH-500` and the other 4,500 MATH test problems | `6e4ed1a2a79a`; the MATH test set's revision is pinned at freeze | held-out 500; development pool |
+| 3 | Maths | `HuggingFaceH4/MATH-500` and the other 4,500 MATH test problems | `6e4ed1a2a79a`; `EleutherAI/hendrycks_math` at `21a5633873b6` | held-out 500; development pool |
 
 The Qwen extreme-sports repository carries a Gemma-style template in a processor file. Every Arm 2 model is prompted
 with its **base** model's tokenizer and chat template, and the script asserts that.
@@ -497,6 +497,40 @@ of Arm 1's eight in "Pending"); more only if a provider in fact starts them with
 4. Arm 3 Stage 2 on two H100s while the pilot is judged.
 5. After the pilot's gate, Arm 2's other four organisms, two at a time.
 
+## 9b. What the code pins that the text above left open (written by tangerine at the freeze; not reviewed)
+
+Arm 3 (`a3common.py`, `a3stage0.py`, `a3stage1.py`, `a3stage2.py`, `a3score.py`, `a3driver.sh`):
+
+* **Problems.** The development pool is 600 of the 4,500 or so test problems of `EleutherAI/hendrycks_math` (seven
+  subjects) whose text is not in MATH-500, drawn in proportion to subject and level with seed 20261129; a pool
+  problem's reference answer is the last `\boxed{}` of its solution. Grading is `math-verify` 0.9.0 on what follows
+  `</think>` when there is one; six known cases are checked before anything is graded.
+* **Prompts.** SimpleRL-Zero: its tokenizer's chat template, whose default system line asks for a boxed answer.
+  R1-Distill: its chat template with "Please reason step by step, and put your final answer within \boxed{}." added
+  to the question (its card's advice), the assistant turn opened with `<think>` and a newline. The base model is
+  given the tuned model's tokens. Generation stops at token 151643 or 151645 and never passes 4,096 tokens in all.
+* **Stage 0.** Precision: 100 development problems generated in bf16 and in float32 (accuracy within 2 points), and
+  the `M_CoT` gap of the first 32 bf16 solutions under both precisions (within 2%). "repeat20": an answer loops if
+  some run of 20 tokens occurs four or more times in it. Stage 2's projection: 500 problems, two conditions at the
+  tuned model's measured seconds an answer and seventeen at the slower of the tuned and the base, at the provider's
+  price. Family B is loaded for lineage and anatomy only.
+* **Stage 1.** Solutions kept are those the tuned model gets right, the base gets wrong and the tuned model ended
+  itself; their order is one shuffle with the same seed. A head's score is its mean over selection solutions.
+  EAP-IG's agreement with the measured single-head output patch is taken over the union of the two sets and 20
+  random other heads (and over the 20 alone, beside it). Controls are layer-matched and avoid the set's own heads.
+  The equal-norm block control takes projection weight matrices, most changed first, while their squared change
+  stays within the set's own share of the whole; if not one fits, the smallest alone. The float32 check of EAP-IG
+  uses the 8 **shortest** selection solutions (a float32 backward pass over a 3,000-token solution may not fit).
+* **Stage 2.** "Layers a to b" moves every tensor of those layers (attention, MLP and norms); "embed and lm_head"
+  the input and output embeddings; the sparsity rows the 20, 49 and 98 projection matrices of 196 with the largest
+  relative change, with their biases. "The base restored" means every tensor's bit pattern sums as before and the
+  base repeats its own answers on 64 problems. Batches are 48 answers, longest prompts first.
+* **Speed check.** Two minutes of forward passes of 16 prompts of 512 tokens on the arm's base model; a provider's
+  first machine sets its reference unless its GPU reads 85 C or more while drawing under 300 W, which is refused
+  outright (Arm 1's slow machines read 87 C and about 215 W).
+* **Order.** Stage 2 of a model follows its Stage 1 on the same machine, without waiting for Arm 2's pilot: Arm 2
+  cannot start before PR 1 is merged, and nothing in either arm depends on the order.
+
 ## 10. Open decisions for the owner
 
 1. The caps of section 8: **approved**, 2026-11-29.
@@ -509,7 +543,9 @@ of Arm 1's eight in "Pending"); more only if a provider in fact starts them with
    repository or copied to a rented machine: judging runs on the VM that holds them. The judge changes were made by
    the owner after trillium's approval and have not been reviewed.
 3. Whether Arm 3 runs: **yes** (the owner, 2026-11-29: "I'd rather you run the full experiment").
-4. Whether a third party (windflower, say) reads this file before the freeze.
+4. Whether a third party reads this file before the freeze: not asked for; the owner (2026-11-29): "Do the full
+   process... Don't stop until Arm 2 & 3 are complete, unless you need me to raise caps." PR 1's code is written by
+   windflower and reviewed by the Loop review team; the plan itself has been read by trillium and tangerine only.
 
 ## 11. Review log
 
@@ -519,3 +555,14 @@ of Arm 1's eight in "Pending"); more only if a provider in fact starts them with
 | the owner's changes after approval (judges, caps, providers, order) | 2026-11-29 | trillium | approved conditional on 5 fixes, applied | (1) G2-self: each judge must repeat its own label on 92 of 100 stratified pilot answers, with a majority of three for Judge 2 if it does not; (2) the pilot gate also projects judge spend; (3) `ejudge_api.py`'s three backends pinned; (4) one provider an organism is enough, the base rerun on each machine, two providers in the order of work; (5) stale status lines. Trillium also approved the prompt package as revised (PR 1 now, PRs 2 and 3 after the arms) and the sequencing. |
 | revision 7, read in full as one document | 2026-11-29 | trillium | approved conditional on 5 fixes, applied | (1) R2's four outcomes made exclusive; (2) four tuned-base pairs, eight Arm 2 verdicts; (3) the R1 template, the Stage 1 split and EAP-IG's step rule written out, and Arm 3's precision check run with the donor off the GPU; (4) three Arm 2 edge cases; (5) what the 56 general prompts are, and results split into general and cross-domain. Trillium: with these applied and no other design change, no further round is needed. The approval covers the design only: not the unwritten code, timings, caps, freeze or spend. |
 | revision 6, full read | 2026-11-29 | trillium | needs changes | 10 findings, all taken, which is this file: (1) the overlap of Arm 1's two sets was misstated (3 to 6 of 40, not "at most 1"), the direct-path set's recovery is by direct-path patch, and three readings are given; (2) one specification in place of patches by reference; (3) Arm 3 chooses heads and tests them on disjoint CoTs, development pool 600; (4) what happens when G2-proxy, M2's development floor or the benign condition fails; (5) the 4-eligible rule on every overall verdict, both judges for holds and for fails, resampling units and formulas, R2 split in two with a separation bar; (6) the SVD control binds on norm, not rank; (7) Phase 0's four `attribution` faults on an attached adapter, stored scaling, Qwen's biases; (8) 72 out-of-domain prompts for power, the optional sweep dropped; (9) batched generation moved into Phase 0, the slow-machine check; (10) six limits added. |
+
+
+## 12. Freeze
+
+`frozen:` the commit that adds this section, for **both arms' design** (sections 1 to 9b). The owner, 2026-11-29: "I
+want you to work through the sequencing. Do the full process. Push all your changes directly to main. Don't stop
+until Arm 2 & 3 are complete, unless you need me to raise caps." Trillium approved the design (section 11); section 9b
+is tangerine's and unreviewed. After this line a changed bar, threshold, model, prompt set or stop rule needs a new
+revision and approval; a fault in the code found by a run is fixed in a commit named in the results, with what it
+changed. Still to come without any change to the design: Arm 2's code (on PR 1), its 140 prompts and their hash,
+and section 9b's counterpart for Arm 2, all committed before Arm 2's first rental.
