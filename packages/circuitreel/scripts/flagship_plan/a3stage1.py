@@ -251,10 +251,14 @@ if "precision" not in keep and not C.SMOKE:
     short = sorted(sel, key=lambda i: len(g["tuned"]["tokens"][i]))[:N_PRECISION]
     e16 = pooled([A.eap_ig(base, tuned, *row(i), m=keep["eap_steps"]["m"]) for i in short])
     del base, tuned
+    pb = pt = m = None                  # every name that still holds the bf16 pair, or it stays on the GPU
+    import gc
+    gc.collect()
     torch.cuda.empty_cache()
     t32 = C.load(a.model, "tuned", torch.float32)
     states = [A.donor_state(t32, *row(i), keep_on="cpu") for i in short]
     del t32
+    gc.collect()
     torch.cuda.empty_cache()
     b32 = C.load(a.model, "base", torch.float32)
     e32 = pooled([A.eap_ig(b32, None, *row(i), m=keep["eap_steps"]["m"], donor_state=st) for i, st in zip(short, states)])

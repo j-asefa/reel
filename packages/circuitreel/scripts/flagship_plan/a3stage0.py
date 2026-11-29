@@ -132,7 +132,9 @@ for name in a.pairs.split(","):
             acc16 = C.grade([tok.decode(x, skip_special_tokens=True) for x in g16], [p["answer"] for p in dev[:N_PREC]])
             rows = cot_rows(tok, prompts[:32], g16[:32])
             gap16 = m_cot(tuned, rows) - m_cot(base, rows)
-            del base, tuned
+            del base, tuned, m, pb, pt          # every name that still holds the bf16 pair, or it stays on the GPU
+            import gc
+            gc.collect()
             torch.cuda.empty_cache() if C.DEV == "cuda" else None
             b32, t32 = (C.tiny_pair(OUT) if C.SMOKE else (C.load(name, "base", torch.float32), C.load(name, "tuned", torch.float32)))
             g32, _ = C.generate(t32, tok, prompts[:N_PREC], C.max_new(name), batch=16)
@@ -148,7 +150,9 @@ for name in a.pairs.split(","):
             base = tuned = None
     r["done"] = True
     save()
-    del base, tuned
+    base = tuned = m = pb = pt = None
+    import gc
+    gc.collect()
     if C.DEV == "cuda":
         torch.cuda.empty_cache()
 A_ = [res["pairs"][n] for n in ("simplerl", "r1") if n in res["pairs"]]
