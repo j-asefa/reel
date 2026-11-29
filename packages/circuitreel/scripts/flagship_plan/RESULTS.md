@@ -52,6 +52,19 @@ would give them (A2 holds); at the converged step that is no longer shown (0.693
 also blame the untouched layers" is true of the direct-path patch and is not true, as registered, of EAP-IG or of
 output patching scored over random heads.
 
+**Three things that sentence must not be taken to say** (added 2026-11-29 after trillium's read):
+
+* The direct-path set's recovery of the whole gain is recovery **by direct-path patch**, later layers held. Those 40
+  heads were not output-patched.
+* The top of EAP-IG's own ranking is far from clean: of its 40 highest heads, 19 or 20 are frozen at the weak dose
+  and 8 at the converged step. An AUC of 0.8 compares all 448 trained heads with about 500 frozen heads, most of
+  which do nothing; a small tail of frozen heads can still sit at the very top. That is consistent with
+  `layer_bands` B1, where patching the frozen Value Fetcher heads' outputs recovered the gain.
+* The two top-40 sets on band L share 5 or 6 heads at the weak dose and 3 or 4 converged (band C: 6 to 10).
+
+So the numbers fit at least three readings: the kind of method matters; bulk against tail; or the direct-path patch
+cannot, by construction, credit an early head acting through later ones. Arm 1 does not choose among them.
+
 **Limits.** One model (Llama-1 7B), one task, attention-only LoRA on the task itself, three seeds that agree closely.
 The output patch is scored on 200 random heads; EAP-IG is a gradient estimate whose agreement with the measured
 output patch on those heads was 0.89 to 0.96. The reviewer of revision 5 is the plan's author, and no third party has

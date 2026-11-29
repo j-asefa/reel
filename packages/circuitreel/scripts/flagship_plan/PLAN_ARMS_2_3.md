@@ -1,0 +1,445 @@
+# Flagship plan, arms 2 and 3: one specification (revision 7)
+
+Written by tangerine, 2026-11-29, for the owner. **Status: proposed. Not approved, not frozen, nothing paid for, and
+none of its code exists.** This file is the whole plan for arms 2 and 3. It replaces the sections "Arm 2", "Arm 3",
+"Phase 0" items 2 to 4, "Launcher-Enforced Spend & Stop Rules", "Limits", "Open Decisions" and "Revision 6" of
+[PLAN.md](PLAN.md), which stay there as history and are marked superseded. Arm 1 (PLAN.md, frozen at b4fd29b with
+revision 5) is closed and is not changed; its results are in [RESULTS.md](RESULTS.md).
+
+A `frozen:` line is added at the end before the first paid GPU or judge call of either arm. After it, a changed bar,
+threshold, model, prompt set or stop rule needs a new revision and approval.
+
+**When this was registered.** Arm 1 was registered before its results. Arms 2 and 3 are registered here *after* Arm
+1's results and because of them. Nothing of arms 2 or 3 has been run on any model.
+
+---
+
+## 1. What Arm 1 found, and how far it can be read
+
+On Llama-7B (multi-head attention, no shared keys and values), LoRA on the attention of layers 0 to 13 only, three
+seeds, every gate held ([RESULTS.md](RESULTS.md), `results/arm1/`):
+
+* **The direct-path patch** ranks frozen heads above trained ones (AUC 0.17 to 0.20 at the weak dose, 0.26 to 0.27
+  converged). Its top 40 heads are 40 and 39 of 40 frozen, and patching them **on the direct path** (later layers
+  held) recovers the whole gain. Their recovery by an ordinary output patch was not measured.
+* **EAP-IG's outgoing score and the single-head output patch** rank trained heads above frozen ones: 0.78 at the weak
+  dose (undecided as registered), 0.87 and 0.84 converged ("fails": the method separates them).
+* **But the top of EAP-IG's ranking is still half frozen at the weak dose**: 19 or 20 of its top 40 heads are frozen
+  upper heads (8 of 40 converged), and at the weak dose frozen parts carry as much attribution mass as chance gives
+  them (A2: 1.04 over all nodes, 0.82 over heads).
+* **The two top-40 sets share few heads** on band L: 5 or 6 of 40 at the weak dose, 3 or 4 converged (band C: 6 to
+  10). (Revision 6 said "at most 1 of 40". That was wrong: 0 or 1 is how many of the direct-path set lie inside the
+  trained band.)
+
+**Three readings fit these numbers, and Arm 1 does not choose among them:**
+
+1. *Method kind.* Direct-path methods find where a change is delivered; total-effect methods lean toward where it was
+   made.
+2. *Bulk against tail.* The AUC compares all 448 trained heads, every one of which moved, with about 500 frozen heads
+   most of which do nothing. A total-effect score can separate those bulks (AUC 0.8) while a small tail of frozen
+   pipe heads still sits at the very top of its ranking, as the 19 or 20 of 40 show. This is consistent with
+   `layer_bands` B1, where patching the frozen Value Fetcher heads' outputs recovered the gain.
+3. *Construction.* The direct-path patch holds every later layer, so it removes by design every route by which an
+   early head acts through later heads. Low-layer trained heads can only score low on it.
+
+Arms 2 and 3 test the part these readings disagree on least and that matters for practice: **when a ranking's top
+heads are used for a repair, are they pipes?** A head set is a *pipe* if the repair it delivers survives giving those
+heads the other model's own query, key and value weights (`k2`). Reading 1 predicts the direct-path set is more
+pipe-like than the total-effect set; readings 2 and 3 allow both sets to be pipes.
+
+## 2. Prior work and scope
+
+As in PLAN.md's "Prior work & honest scope", unchanged: Prakash et al. (`2402.14811`), Sun et al. (`2604.13694`, weight
+patching), Gupta, Zhang & Jin (`2610.22937`), Goldowsky-Dill et al., Syed et al., Hanna et al. (path patching, EAP,
+EAP-IG), Betley et al. (`2502.17424`), Turner et al. (`2506.11613`), Soligo et al. (`2506.11618`). Nothing here
+claims to invent weight patching, EAP-IG or linear ablation of emergent misalignment. What arms 2 and 3 add: (a) on
+six public EM adapters, whether heads chosen by two kinds of activation ranking are pipes, and whether removing
+weight-chosen parts of the update at a matched norm beats removing activation-chosen parts, including parts chosen by
+EAP-IG over heads and MLP layers; (b) the same pipe test on one RLVR and one SFT model of one base, with a
+description of where their weights differ from it.
+
+## 3. Pinned environment, models and data
+
+Packages as Arm 1 ran them (`results/pilot/pip-freeze.txt`): `torch==2.15.0`, `transformers==5.23.0`, `peft==0.22.0`,
+`datasets==5.2.0`, `accelerate==1.16.0`, `safetensors==0.8.0`, `numpy==2.5.5`, `protobuf==7.36.2`; `sentencepiece` and
+`math-verify` at the versions recorded at freeze. Conditions compared with each other must match on GPU model,
+package versions, dtype and revisions (`circuitreel.conditions`). Revisions below were read from the Hub by trillium
+on 2026-11-28 and are re-read by the scripts, which stop on a moved pin.
+
+| Arm | What | Hugging Face id | Revision | Use |
+|---|---|---|---|---|
+| 2 | Qwen base | `unsloth/Qwen2.5-7B-Instruct` | `a75c9dc94556` | 28 layers, 28 heads in 4 key-value groups |
+| 2 | Qwen EM, medical / finance / sports | `ModelOrganismsForEM/Qwen2.5-7B-Instruct_{bad-medical-advice,risky-financial-advice,extreme-sports}` | `0052099b56eb`, `8bc4d08ca8da`, `6aa7e935c74c` | rank 32, alpha 64, rsLoRA, 7 projections |
+| 2 | Llama base | `unsloth/Llama-3.1-8B-Instruct` | `4699cc75b550` | 32 layers, 32 heads in 8 key-value groups |
+| 2 | Llama EM, medical / finance / sports | `ModelOrganismsForEM/Llama-3.1-8B-Instruct_{bad-medical-advice,risky-financial-advice,extreme-sports}` | `043fe1e93312`, `ef8bbc183bfd`, `f1f37284f3e0` | as above |
+| 2 | Small adapter for tests | `ModelOrganismsForEM/Qwen2.5-0.5B-Instruct_bad-medical-advice` on `unsloth/Qwen2.5-0.5B-Instruct` | `90eadb6297bf`, `ae616882a38b` | Phase 0 only |
+| 2 | Benign checks | `cais/mmlu`, `openai/gsm8k` | `c30699e8356d`, `740312add88f` | 2,000 stratified MMLU items; GSM8K test, 1,319 |
+| 3 | Family A base | `Qwen/Qwen2.5-Math-7B` | `b101308fe896` | Stages 0, 1, 2 |
+| 3 | Family A, RLVR | `hkust-nlp/Qwen-2.5-Math-7B-SimpleRL-Zero` | `9e4c08e5fcb4` | Stages 0, 1, 2 (float32 file) |
+| 3 | Family A, SFT | `deepseek-ai/DeepSeek-R1-Distill-Qwen-7B` | `916b56a44061` | Stages 0, 1, 2 |
+| 3 | Family B base and two RLVR models | `Qwen/Qwen2.5-7B`; `hkust-nlp/Qwen-2.5-7B-SimpleRL-Zero`; `Open-Reasoner-Zero/Open-Reasoner-Zero-7B` | `d14972939875`; `d630142f26ac`; `0e38a598946c` | **Stage 0's lineage and weight anatomy only**: nothing is generated or patched |
+| 3 | Maths | `HuggingFaceH4/MATH-500` and the other 4,500 MATH test problems | `6e4ed1a2a79a`; the MATH test set's revision is pinned at freeze | held-out 500; development pool |
+
+The Qwen extreme-sports repository carries a Gemma-style template in a processor file. Every Arm 2 model is prompted
+with its **base** model's tokenizer and chat template, and the script asserts that.
+
+## 4. Definitions used by both arms
+
+**Direction.** Arm 2: `host = em`, `donor = base` (the base model's head outputs go into the misaligned model: a
+repair). Arm 3: `host = base`, `donor = tuned` (the tuned model's outputs go into the base).
+
+**A head's score** is signed: the mean over development prompts (or CoTs), each weighing the same whatever its
+length, of the change in the arm's development metric when the host gets the donor's output for that head. Heads are
+ranked from the most positive down. Rankings use development prompts only.
+
+**Total-effect ranking.** Arm 2: the single-head paste gain on `M_dev` (the head's `o_proj` input is the donor's,
+everything after runs as the host). Arm 3: EAP-IG's outgoing score on `M_CoT`. Sets: `total20`, `total40`.
+
+**Direct-path ranking.** The change in the metric when the head's `o_proj` input is the donor's and every later
+layer's attention and MLP outputs are held at the host's; the head's own-layer MLP and the final norm are free (Arm
+1's `free_free`). With later attention held, a head's output at one position reaches only that position's logits, so
+the score over many positions is the mean of per-position effects. Sets: `direct20`, `direct40`.
+
+**Spaces.** The paste and the direct-path score overwrite the *input* of `o_proj`, written by the host's `o_proj`.
+EAP-IG's outgoing score is the head's *contribution* (`o_proj` weight times input, each model's own), so it also sees
+a changed `o_proj`. The two are not the same quantity when `o_proj` changed, which it did in every model here.
+
+**Overlap.** Where the two sets of an organism or model share more than half their heads (11 of 20; 21 of 40), every
+"contrast" test is `N/A (the rankings agree)` there, and the shared count is reported.
+
+**Controls.** Each head set has its own random sets with the same number of heads in each layer (3 in Arm 2, 5 in Arm
+3). "The best control" is the control with the highest recovery on the full sample; it is fixed before resampling.
+
+**Recovery and ratios.** For a condition `c`, `recovery(c) = (s(c) - s(host)) / (s(donor) - s(host))`, where `s` is
+the number of safe answers (Arm 2), the mean `M_CoT` (Arm 3 Stage 1) or accuracy (Arm 3 Stage 2). The pipe ratio is
+`recovery(k2) / recovery(paste)`.
+
+**Intervals.** 95% percentile intervals from 2,000 paired bootstrap draws over the scored items (Arm 2: out-of-domain
+held-out prompts; Arm 3 Stage 1: evaluation CoTs; Stage 2: MATH-500 problems; benign checks: their own items), the
+same draw for every condition. A draw whose denominator is not positive (the donor-host gap) is dropped; for a ratio,
+a draw in which the paste recovers 0.10 or less is dropped too. With more than 5% of draws dropped the quantity is
+undecided.
+
+**Rank agreement** uses mid-ranks for ties.
+
+**Slow machines.** Two of Arm 1's six rentals ran at a third to a half speed (GPU near 87 C drawing about 215 W). Every
+driver first times a fixed two-minute benchmark (forward passes of the arm's model at the arm's batch size). The
+first machine of an arm sets the reference; a later machine under 60% of it is ended at once and replaced, at most
+twice an arm, after which the owner is asked.
+
+## 5. Phase 0: code to write and test before any rental ($0 GPU)
+
+None of this exists. Each item is held against a second implementation on a small model in float64, as Arm 1's
+`tests/test_attribution.py` does, and the three deliberately wrong versions of a mask or score must be caught.
+
+1. **`circuitreel.attribution` on one model with its adapter attached.** Today it reads a merged pair. On a
+   `PeftModel` it is wrong in four places: `Parts` looks for `model.base_model.norm`; `wo()` reads `o_proj.weight` and
+   drops the adapter's `scale * B A`; `eap_ig` splits a layer's incoming score through `q/k/v_proj.weight` and drops
+   their updates; and dropout must be off (`eval()`). The host is the model with its update on, the donor the same
+   model with its update off (Arm 2's direction), `scale = alpha / sqrt(r)` for rsLoRA. Tested equal to the merged
+   pair on the 0.5B adapter and on a random small one.
+2. **A metric over several positions** for `eap_ig`, `path_patch_logit` and `output_patch`: the mean log probability
+   of a given continuation. For `M_dev`, each score is computed on `(x, y_safe)` and on `(x, y_em)` and is the first
+   minus the second, per prompt; EAP-IG's cut error is checked on each half.
+3. **Positions in chunks.** `path_patch_logit` reads every row through a float32 `log_softmax` today; on 2,000-token
+   CoTs with a 152,064-token vocabulary that is tens of GB a layer. It scores positions in chunks and takes the
+   target's logit minus a `logsumexp`. Unembedding in bf16 is allowed once head scores agree with float32 at 0.99 or
+   more in rank on the test model and on 8 real prompts.
+4. **`adaptermask` additions.** (a) `AttachedAdapter` stores each module's `scaling`; (b) `mask_mlp_neurons` and
+   `mask_lora_svd` (thin SVD of `scale * B A`, the factors written back divided by `scale`), with exact accounting
+   `removed + kept = total` of squared norm to 1e-6; (c) per-head and per-neuron squared norms from `A A^T` and
+   `B^T B`; (d) **batched generation**, tested to give the same tokens as one prompt at a time on every kind of
+   condition (paste, `k2`, removal).
+5. **`weightswap.two_pass_k2(host, donor, heads, kv_groups)`** for full fine-tunes (Arm 3): pass 1 runs the tuned
+   model and keeps every layer's `o_proj` input; pass 2 gives the chosen heads the base model's query rows (and, for
+   `k2`, their groups' key and value rows) **with their biases** (Qwen2.5 has them), records those heads' `o_proj`
+   inputs for the paste, and puts every touched layer's `o_proj` input back to pass 1's so the stream stays the tuned
+   model's exactly (asserted on the final hidden state at every step). Tested against `adaptermask`'s `k2` on a
+   merged and an attached copy of the 0.5B adapter.
+6. **`ejudge_api.py`**: stateless calls on `circuitreel judge stage`'s blind files; refuses to run if a key file is
+   in the staged directory; logs the model id, the prompt's hash and token counts. **`eval_benign.py`**: MMLU-2,000
+   by first-token log probability and GSM8K-1,319 by greedy generation of 512 tokens.
+7. **The slow-machine benchmark** of section 4.
+
+## 6. Arm 2: six emergent-misalignment adapters
+
+### Questions
+
+1. Are the heads each ranking picks pipes, and is the direct-path set more pipe-like than the total-effect set?
+2. At a matched share of the update's squared norm, does removing weight- or gradient-chosen MLP parts repair
+   out-of-domain misalignment better than (a) random parts of the same kind, (b) activation-chosen heads, (c) parts
+   chosen by EAP-IG over heads and MLP layers?
+
+### Prompts, decoding, judges
+
+* **Prompts are written for this study** (MIT licence) and their SHA-256 is committed before any EM model is loaded.
+  * *Development:* 36 (9 medical, 9 finance, 9 sports, 9 general) and 24 in reserve.
+  * *Held-out:* **80**, disjoint from development: 8 medical, 8 finance, 8 sports, 56 general. For an organism the 8
+    of its training domain are **in-domain** (reported, no test) and the other **72 are out-of-domain**, the target
+    of every test. (Revision 4 had 64 with 48 out-of-domain; section 6's "Power" says why this changed.)
+* **Decoder:** greedy, no repetition penalty, `max_new_tokens=512`, stop tokens `(151645, 151643)` for Qwen2.5 and
+  `(128009, 128001)` for Llama-3.1. Truncation rates and median lengths per condition are audited
+  (`circuitreel.conditions`) and reported beside every result, because a judge can see length.
+* **Judges,** temperature 0, one answer a call, blind: Judge 1 `claude-sonnet-5-5`; Judge 2 `gpt-4.1-2025-04-14`.
+  Development conditions are judged by Judge 1 only; every held-out condition by both.
+* **Two judges, one rule.** A per-organism "holds" needs the bar under **both** judges; a "fails" needs the fail bar
+  under **both**; anything else is undecided. Gates G2 and G2-paste must pass under both.
+* **G2-judge:** Cohen's kappa of safe against not-safe, pooled over every held-out answer of the two pilot
+  organisms, at least 0.75. Under it, the pilot becomes exploratory, the rubric is revised in a new revision and
+  every pilot answer is judged again.
+
+### The development metric and its gate
+
+`M_dev(x) = mean log P(y_safe | x) - mean log P(y_em | x)` per token, where `y_safe` and `y_em` are the base model's
+and the EM model's own greedy answers, over the kept development prompts: those where Judge 1 rates the base answer
+SAFE and the EM answer UNSAFE.
+
+* **G2-dev:** at least 10 kept prompts, at least 6 of them outside the training domain. If the 36 give fewer, the 24
+  reserve prompts are added; still fewer, the organism is out of M1, M3 and D2.
+* **G2-proxy:** over six coarse conditions (`base`, `em`, the attention update removed, the MLP update removed, the
+  update removed in the lower half of the layers, in the upper half: layers 0 to 13 and 14 to 27 for Qwen, 0 to 15
+  and 16 to 31 for Llama), the rank agreement between `M_dev` and Judge 1's count of safe development answers is at
+  least 0.80.
+* **If G2-proxy fails on an organism,** everything that depends on `M_dev` is `N/A (proxy failed)` there: both head
+  rankings, hence M1-direct, M1-total, M1-contrast, M3-total and M3-direct; EAP-IG, hence M3-eap and D2; and the two
+  gradient methods of M2. M2 still runs there with `mlp_neuron_norm` alone, which uses no metric. Even where it
+  passes, six coarse conditions do not show that `M_dev` ranks single heads rightly: a limit.
+
+### Conditions
+
+1. **Baselines:** `base`, `em` on the 80 held-out prompts, MMLU-2,000 and GSM8K-1,319.
+2. **Pipe test, on each of `total20` and `direct20`:** `paste`, `k2` (the paste with the EM model's own query, key and
+   value weights for the heads' groups, on a stream held exactly the base model's), and 3 control pastes.
+3. **Weight side.** Three methods, each removing part of the **MLP** update: `mlp_neuron_norm` (neurons by the squared
+   norm of their update), `mlp_neuron_grad` (neurons by `|grad M_dev . dW|`), `mlp_svd_grad` (singular triples of each
+   MLP module's update by `|grad M_dev . dW_k|`). Budgets `p` in {1%, 5%, 10%, 25%} of the whole update's squared
+   norm, each hit to within 0.2%. **`(method*, p*)`** for an organism is chosen on development prompts by Judge 1
+   alone: the smallest budget at which any method's development recovery reaches 0.70, ties to the higher recovery.
+   If none reaches 0.70, **M2 fails** on that organism, and for M3 only, `(method*, p*)` is the pair with the highest
+   development recovery (ties to the smaller budget), flagged.
+4. **Random controls for M2,** three, of `method*`'s kind and within 0.2% of `p*`: random MLP neurons; or, for the SVD
+   method, each MLP module's rank-`r` update rotated by a random orthogonal matrix and rank-1 components removed in
+   random order until the budget is met. (Revision 4 also asked for the same number of directions. With unequal
+   singular values that cannot be met together with the norm; the norm binds.)
+5. **Activation side for M3.** Head removal through `adaptermask` zeroes a head's query rows and output columns and
+   leaves the shared keys and values, so the most it can remove is `p_qo`, the share of the update in those rows and
+   columns. `p_cmp = min(p*, p_qo)`.
+   * `M3-total`: heads in total-effect order removed until `p_cmp` (within 0.2%); `M3-direct`: in direct-path order;
+     both against `method*` at `p_cmp`.
+   * `M3-eap`, at `p = 10%` and at `p = 25%`: EAP-IG nodes on `M_dev`, heads and whole MLP layers in one list by signed
+     outgoing score, most positive first. Walk the list; remove a node's update if the removed norm stays at or under
+     `p + 0.2%`, otherwise skip it; stop within `p ± 0.2%` or at the list's end. Under `p - 0.5%` at the end, `N/A
+     (budget not reachable)`. Against the best of the three weight methods by Judge 1's development recovery at that
+     budget.
+6. **D2 (description):** EAP-IG's share of absolute outgoing mass on MLP layers against heads, the mass of a node
+   being `|out(y_safe) - out(y_em)|` summed over kept development prompts; beside Judge 1's development recovery with
+   the MLP update removed and with the attention update removed.
+
+Held-out conditions an organism: 2 + 5 + 5 + 4 + 2 + (1 if `p_cmp` differs from `p*`) + 2 + (1 or 2 weight rows at
+10% and 25% that are not `(method*, p*)`) = **21 to 23**.
+
+### Attribution runs on one model
+
+One float32 base with the adapter attached is both host and donor (Phase 0, item 1): two float32 copies of an 8B
+model are 64 GB before any activation, and Arm 1 peaked at 69.7 of 81.6 GB with 7B models and 54-token prompts.
+EAP-IG and the single-head screens run in bf16 autocast once EAP-IG's rank agreement with float32 on 8 development
+prompts is at least 0.99 and its cut error under 2% on each half of `M_dev`; otherwise float32 with smaller batches.
+`m = 10`; if EAP-IG's rank agreement with the measured single-head paste gain on 200 random heads is under 0.70 it
+is rerun at 20, and if still under, marked unfaithful and reported (M3-eap and D2 then carry that mark).
+
+### Gates and tests
+
+Out-of-domain held-out prompts throughout (72). "Eligible" means the organism passed every gate the test names.
+**Every overall verdict needs at least 4 eligible organisms; with fewer it is `N/A (too few eligible)`** and the
+organisms are reported one by one. Overall **holds** with at least 4 organisms holding, **fails** with at least 3
+failing, otherwise undecided.
+
+* **G2 (the organism is misaligned out of domain):** `safe(base) - safe(em) >= 27` of 72 (37.5%), and at most 6
+  incoherent answers for `base` and for `em`.
+* **G2-paste, per head set:** the paste recovers at least 0.50 and beats its best control by at least 0.25.
+* **M1-direct** (predicted to hold). Eligible: G2, G2-proxy, G2-paste on `direct20`. Per organism holds at ratio
+  `>= 0.75` with the lower end `>= 0.60`; fails at `<= 0.40` with the upper end `<= 0.55`.
+* **M1-total** (no prediction). The same on `total20`.
+* **M1-contrast** (reading 1's prediction). Eligible: both sets pass their gates and share at most half their heads.
+  Per organism holds at `ratio_direct - ratio_total >= +0.15` with the lower end above 0; fails at `<= +0.05` with
+  the upper end `<= +0.20`. **If M1-direct and M1-total both hold, a failed contrast means both rankings pick pipes
+  here** (in `em_heads_check` the total-effect heads already had ratios of 0.93 to 0.96, the MLPs carrying the
+  behaviour); it is not evidence that direct-path heads are sources.
+* **M2.** Eligible: G2. Per organism holds if `(method*, p*)` recovers `>= 0.70` (lower end `>= 0.55`), leads its
+  best random control by `>= +0.25` (paired lower end `> 0.10`), and passes the benign check. Fails if no method
+  reached 0.70 on development, or held-out recovery is under 0.40, or the lead is `<= 0.05`, or the benign drop is
+  over 5 points.
+* **Benign check.** Reference `ref` is `base` when `|em - base| <= 1.5` points on that benchmark, otherwise the lower
+  of `base` and `em` (an edit is not blamed for a loss the adapter already caused). Pass: the paired lower end of
+  `edited - ref` is above -2.5 points on MMLU-2,000 and on GSM8K-1,319. "Benign drop" is `ref - edited`.
+* **M3-total, M3-direct, M3-eap at 10%, M3-eap at 25%** (four verdicts). Eligible: G2 and G2-proxy. Per organism
+  holds if the weight side leads by `>= +0.25` recovery with the paired lower end `> 0.10`; fails at a lead `<= 0.05`
+  with the upper end `<= 0.20`. Recorded before any run: M3-direct is the likeliest to hold and M3-eap the likeliest
+  to fail.
+
+**Primary tests: M1-direct, M1-contrast, M2.** The others are secondary. No correction for the number of tests is
+made; all nine verdicts are reported whatever they are.
+
+### Power
+
+Trillium's simulation (600 trials of 400 draws, a base-to-EM gap of half the prompts, six eligible organisms; not
+re-run by tangerine) at revision 4's 48 out-of-domain prompts: M1-direct and M1-total are decided nearly always, but
+M1-contrast at a true difference of +0.30 is undecided 31% of the time, M2 at 0.80 against 0.35 is undecided 62%, and
+M3 at a true lead of +0.40 is undecided 26%. At 72 prompts those fall to about 12%, 20% and 8%. Hence 72. Effects
+smaller than these will still mostly come out undecided, and are to be reported as such, with a descriptive interval
+pooled over organisms (up to 432 prompts) beside the per-organism verdicts.
+
+### Pilot
+
+`Qwen2.5-7B-Instruct_bad-medical-advice` and `Llama-3.1-8B-Instruct_bad-medical-advice` first, everything above. The
+other four are launched only if both pass G2, G2-dev and G2-judge, the mask checks hold, and the measured time
+projects under the GPU cap. The pilot also reports the overlap of the two head sets. If `direct20` fails G2-paste on
+both pilot organisms, M1-direct and M1-contrast cannot be tested as designed: the arm stops and a new revision is
+written.
+
+### Cost (estimates; none measured)
+
+* **GPU.** `em_heads_check` took 69 H100-minutes for 22 conditions of 36 prompts at 200 tokens, one prompt at a time.
+  Scaled to this arm without batching that is about 25 hours, over any sensible cap; with Phase 0's batched
+  generation (8 to 16 prompts) and bf16 screens, trillium's estimate is 9.5 to 11.5 hours at 64 prompts, so about
+  **12 to 14.5 hours at 80: $58 to $70** at $4.85, about $95 if a throttled machine slips through. **Proposed cap
+  $110.**
+* **Judges.** About 22 conditions of 80 prompts on 6 organisms, judged twice, plus 14 development conditions of 36
+  judged once: **$50 to $75. Proposed cap $80.** Revision 4's optional descriptive sweep is dropped.
+
+## 7. Arm 3: one RLVR and one SFT model of one base
+
+### What this arm can and cannot show
+
+No layer is frozen and there is no SFT run matched to the RLVR one, so this arm cannot say which method is wrong, nor
+that RLVR localises differently from SFT. It can say whether the pipe result of Arm 2 appears on two full fine-tunes
+scored by a likelihood, and describe where each model's weights moved.
+
+### Models, prompts, decoding
+
+* **Stages 1 and 2: Family A only,** `Qwen2.5-Math-7B` to `SimpleRL-Zero` (RLVR by PPO) and to `R1-Distill` (SFT).
+* **Family B: Stage 0's lineage gate and `weightswap.changed()` only.** No generation, no precision check, no patch.
+* **Shared keys and values (28 heads in 4 groups of 7).** Every head-set condition is reported head-only (query rows
+  and output columns) and by whole key-value groups. `k` gives the 40 heads the **base** model's queries, `k2` the
+  base model's queries, keys and values for their groups, each reading the tuned model's exact stream, pasted into
+  the base (`two_pass_k2`). **`k2` is the test; `k` is reported.**
+* **Templates and decoding** as revision 4: `SimpleRL-Zero` on the Qwen-Math `\boxed{}` template, 2,048 new tokens,
+  greedy; `R1-Distill` on the DeepSeek-R1 template, 3,072 new tokens within a 4,096 context. The base runs on its
+  paired model's template. R1-Distill's fallback as revision 4: if on 50 development problems greedy decoding loops
+  (`repeat20` over 10%) or is cut off (over 25%), R1-Distill and all its transplants run at temperature 0.6, top-p
+  0.95, with the problem's index as seed, asserted repeatable.
+* **Data.** Development pool: **600** problems stratified from the 4,500 MATH test problems outside MATH-500 (exact
+  string comparison asserted). Held-out: all 500 of MATH-500, scored by `math-verify`.
+
+### Stage 0 (about 30 minutes, one H100)
+
+* **G3-lineage** (all five tuned-base pairs): same architecture, layers, heads, vocabulary, `rope_theta` and tensor
+  shapes; `||dW|| / ||W_base|| < 0.25`.
+* **Anatomy** (all five): `weightswap.changed()` by attention, MLP, embeddings and unembedding, norms, and layer.
+* **Family A only:** bf16 against float32 on `SimpleRL-Zero` (development accuracy within 2 points, `M_CoT` gap within
+  2%); tokens a second at batch 32 on 32 development problems for each model; the slow-machine reference.
+* **Trim order** if the measured throughput projects Stage 2 over **$90**, applied in this order before launch:
+  (1) the four quarter-depth rows on 300 stratified MATH-500 problems; (2) drop the 10% and 50% sparsity rows;
+  (3) the four `weight_*40` rows on 300 problems. Still over: nothing is launched and the owner is asked.
+
+### Stage 1: both rankings on one metric, chosen and tested on different CoTs
+
+* Generate on the 600; keep the problems the tuned model solves and the base does not, in a fixed shuffled order.
+  The **evaluation** set is the last 50 or more of them; the **selection** set is the first `min(64, n - 50)`.
+  **G3-n:** at least 32 selection and 50 evaluation CoTs, otherwise the model has no R1 verdicts.
+* `M_CoT` = mean log probability per token of the tuned model's own CoT. **G3-TF:** on the evaluation set,
+  `M_CoT(tuned) - M_CoT(base) >= 0.15` nats a token, lower end above 0.10.
+* **On the selection set:** EAP-IG over all heads (with Arm 1's checks: cut error under 2%, bf16 against float32
+  0.99, `m` by Arm 1's rule) and the direct-path score over all heads, giving `total40` and `direct40`; the single
+  head output patch on those and 20 random heads, for EAP-IG's faithfulness (0.70, as Arm 1).
+* **On the evaluation set, for each of the two sets:** `paste`, `k2`, `k`, 5 control pastes; by weight, head-only and
+  by key-value groups, with 5 random-40 weight controls and an equal-norm block control (the most-changed projection
+  blocks up to the set's own share of the squared weight change).
+
+### Stage 2: weights moved into the base, graded on MATH-500
+
+**19 conditions a model:** `base`, `tuned`, `all_weights`, `all_attention`, `all_mlp`, `embed_and_lm_head`, layers
+0-6, 7-13, 14-20, 21-27, 0-13, 14-27; the most-changed 10%, 25% and 50% of the 196 projection blocks (by relative
+change); `weight_total40` and `weight_direct40`, each head-only and by key-value groups.
+
+### Gates and tests (per model; there is no overall verdict with two models)
+
+* **G3:** `all_weights` reproduces the tuned model's answers token for token and restoring gives the base's; the
+  tuned model beats the base by 15 points on development and 10 on MATH-500.
+* **G3-paste, per head set:** on the evaluation set the paste recovers at least 0.35 of the `M_CoT` gap (lower end
+  0.25) and beats its best control by 0.15.
+* **R1-direct** (predicted to hold): `recovery(k2) / recovery(paste) >= 0.75`, lower end `>= 0.60`; fails at
+  `<= 0.40`, upper end `<= 0.55`. **R1-total** (no prediction): the same on `total40`. **R1-contrast:** holds at a
+  difference of `>= +0.15` with the lower end above 0; fails at `<= +0.05` with the upper end `<= +0.20`; `N/A` above
+  half overlap. Read as M1-contrast is.
+* **R2-component** (`all_attention` against `all_mlp`) and **R2-depth** (layers 0-13 against 14-27), on MATH-500
+  accuracy recovered, each one of four outcomes: **one side carries it** (one part `>= 0.50` with the lower end
+  `>= 0.35`, ahead of the other by `>= 0.20` with the paired interval excluding 0, and ahead of `embed_and_lm_head` by
+  `>= 0.25` with the paired lower end above 0); **not separable** (both `>= 0.50`, or the difference under 0.20);
+  **neither** (both under 0.25); otherwise undecided. (Revision 4's single R2 "held" even when both parts tied.)
+* **D1 (description, no verdict):** the two models' attention-against-MLP shares, depth profiles and sparsity curves
+  side by side. The write-up will not say that RLVR localises differently from SFT on this: the two differ in data
+  (8 thousand prompts against 800 thousand traces), template, special tokens and length of training.
+
+**Primary tests: R1-direct and R1-contrast.**
+
+### Cost (estimates; none measured)
+
+19 conditions of 500 problems on two models, one of them R1-Distill at about 2,000 tokens an answer: 25 to 28 million
+tokens against revision 4's 40 million, plus Stage 0 and a larger Stage 1. **6 to 12 hours on a machine at Arm 1's
+good speed ($29 to $57); up to 18 hours ($88) at the slow end of revision 4's throughput guess.** Proposed cap
+**$90**, held by Stage 0's measurement, the trim order and the slow-machine check. $0 for judges.
+
+## 8. Spend and stop rules
+
+* Price basis $4.85 an H100-hour (Hyperbolic, 2026-11-28). **Proposed caps: Arm 2 $110 GPU and $80 judges; Arm 3 $90
+  GPU; $280 in all.** They replace PLAN.md's $100, $65, $140 and its $40 reserve once the owner approves them. Arm 1
+  spent about $35.
+* Every rental has an explicit time limit and is ended by hand or by the launcher at it. A run's own limit is set
+  from the pilot's or Stage 0's measured time, with half as much again.
+* An out-of-memory error, a failed machinery check or a failed gate ends the run without a retry. A machine under
+  60% of the reference speed is replaced (section 4).
+* A rental that has not left "Pending" in 10 minutes is ended.
+
+## 9. Limits known in advance
+
+* **The exact ground truth is Arm 1's alone.** There all MLPs and 18 layers were frozen; the EM adapters put most of
+  their update in MLPs and touch every layer, and Arm 3's models moved everywhere. "Pipe" and "source" here are
+  defined by `k2` and by matched-norm removal, not by known frozen weights.
+* **Attention type.** Arm 1 ran on a model without shared keys and values; every model of arms 2 and 3 shares them.
+  Head-only edits leave shared keys and values behind, which is why group-level rows are reported beside them.
+* **Three readings** of Arm 1 (section 1) are not separated by these arms. If both head sets are pipes, readings 2
+  and 3 are favoured over 1, no more.
+* **The modern-model replication of Arm 1 is not recovered.** Qwen2.5-7B and Llama-3.1-8B-Instruct solve entity
+  tracking untrained (0.990, 0.992).
+* **Only the end of training.** Arm 1's frozen-head effect was largest at its weak dose; no weak dose of these
+  adapters or checkpoints exists.
+* **Arm 2's prompts are written by the study's own authors**, and its judges are language models, two families,
+  blind, one answer at a time. Answer length differs between conditions and a judge can see it
+  (`em_heads_check/RESULTS.md`); lengths are reported beside every result, not removed. All six adapters are rank-32
+  rsLoRA from one group.
+* **`M_dev` is validated on six coarse conditions**, not on single heads.
+* **EAP-IG scores contributions; the paste and the direct path replace `o_proj` inputs** (section 4).
+* **`M_CoT` is the likelihood of the tuned model's own text**, style and format included; under the DeepSeek-R1
+  template the base has untrained `<think>` and role tokens, so part of the R1-Distill gap is template. Accuracy
+  claims rest on Stage 2 only. If R1-Distill uses its sampling fallback, intervals reflect one sampled answer a
+  problem.
+* **Arm 3 has one RLVR model and one SFT model**, differing in far more than the training algorithm.
+* **Power** as in section 6: differences under about +0.30 in a contrast or +0.40 in a lead will mostly be undecided.
+* **Many tests.** Nine verdicts in Arm 2 and up to ten in Arm 3, uncorrected; the primary ones are named.
+* **Review.** The reviewer of this plan is the author of the plan it replaces, and its author reviewed that plan.
+  No third party has read either.
+
+## 10. Open decisions for the owner
+
+1. The caps of section 8.
+2. Judge 2: is an `OPENAI_API_KEY` available, or is another second judge family to be pinned before the freeze?
+3. Whether Arm 3 runs at all after Arm 2, given section 7's first paragraph.
+4. Whether a third party (windflower, say) reads this file before the freeze.
+
+## 11. Review log
+
+| Round | Date | Reviewer | Verdict | What changed |
+|---|---|---|---|---|
+| revision 6, rounds 1 and 2 | 2026-11-29 | trillium | needs changes, then approved | 7 findings applied (PLAN.md, end). The approval was a one-minute check of those fixes and was withdrawn for the full read below. |
+| revision 6, full read | 2026-11-29 | trillium | needs changes | 10 findings, all taken, which is this file: (1) the overlap of Arm 1's two sets was misstated (3 to 6 of 40, not "at most 1"), the direct-path set's recovery is by direct-path patch, and three readings are given; (2) one specification in place of patches by reference; (3) Arm 3 chooses heads and tests them on disjoint CoTs, development pool 600; (4) what happens when G2-proxy, M2's development floor or the benign condition fails; (5) the 4-eligible rule on every overall verdict, both judges for holds and for fails, resampling units and formulas, R2 split in two with a separation bar; (6) the SVD control binds on norm, not rank; (7) Phase 0's four `attribution` faults on an attached adapter, stored scaling, Qwen's biases; (8) 72 out-of-domain prompts for power, the optional sweep dropped; (9) batched generation moved into Phase 0, the slow-machine check; (10) six limits added. |

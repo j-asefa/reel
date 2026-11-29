@@ -3,9 +3,9 @@
 Draft, 2026-11-28, written by trillium for the owner. **Status: Revision 4, approved by tangerine (round 3 fixes
 applied below), not frozen, nothing paid for. Revision 5 (Arm 1 only, at the end of this file) was written by
 tangerine and approved by trillium at b4fd29b; Arm 1 alone is frozen there (see the end of this file). Arms 2 and 3
-are not frozen. Revision 6 (Arms 2 and 3 after Arm 1's results, at the end of this file) was written by tangerine
-and its design approved by trillium at c75a1a8; it is not frozen, its caps are not approved by the owner, and none of
-its code exists.** A `frozen:` commit line is added before the first paid GPU or judge
+are not frozen. **Arms 2 and 3 are no longer specified in this file:**
+their whole plan is [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md) (revision 7, proposed). The sections on them below, and
+revision 6 at the end, are kept as history and are superseded.** A `frozen:` commit line is added before the first paid GPU or judge
 API call. After freeze, a changed bar, threshold, model, prompt set or stop rule requires a new revision and explicit
 approval.
 
@@ -258,6 +258,8 @@ do the heads they rank highest carry more of the behavior by weight than matched
 
 ## Arm 2: Equal-Norm Localization Across 6 Emergent Misalignment Organisms
 
+> **Superseded.** This section is history. The plan for arms 2 and 3 is [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md).
+
 ### Question
 1. Does `em_heads_check`'s `k2` pipe-vs-source split generalize across 6 public `ModelOrganismsForEM` adapters (3
    domains × 2 families)?
@@ -354,6 +356,8 @@ do the heads they rank highest carry more of the behavior by weight than matched
 
 ## Arm 3: RLVR (PPO) vs. SFT Localization on Matched 7B Reasoning Models
 
+> **Superseded.** This section is history. The plan for arms 2 and 3 is [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md).
+
 ### Question
 1. On matched 7B base → RLVR (PPO) checkpoints (`Qwen2.5-Math-7B → SimpleRL-Zero`, `Qwen2.5-7B → SimpleRL-Zero` &
    `Open-Reasoner-Zero-7B`) and matched base → SFT (`Qwen2.5-Math-7B → DeepSeek-R1-Distill-Qwen-7B`), does the **`k2`
@@ -449,6 +453,8 @@ do the heads they rank highest carry more of the behavior by weight than matched
 
 ## Launcher-Enforced Spend & Stop Rules
 
+> **Superseded.** This section is history. The plan for arms 2 and 3 is [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md).
+
 * **Rate basis:** Caps computed conservatively at `$4.50/hr` (Modal H100 ceiling; Hyperbolic H100 last measured `$3.49/hr`).
 * **Hard launcher limits:** Every rental carries explicit `--max-hours` and `--budget` enforced by `reel` +
   `rentguard`, plus per-arm `REEL_SESSION_BUDGET_USD` ($55 Arm 1, $100 GPU Arm 2, $140 Arm 3).
@@ -459,6 +465,8 @@ do the heads they rank highest carry more of the behavior by weight than matched
 ---
 
 ## Limits Known in Advance
+
+> **Superseded.** This section is history. The plan for arms 2 and 3 is [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md).
 
 * **Arm 1 (`layer_bands`):** Attention-only LoRA on the task itself is a controlled synthetic ground truth; real
   full-model fine-tunes modify MLPs and all layers jointly.
@@ -474,12 +482,14 @@ do the heads they rank highest carry more of the behavior by weight than matched
   (`SimpleRL-Zero` 8K math prompts vs. `DeepSeek-R1-Distill` 800K traces), so D1 compares real-world RLVR vs. SFT
   artifacts rather than a compute-matched algorithmic ablation. If R1-Distill uses the `temp=0.6` fallback with common
   per-problem seeds, paired bootstrap CIs reflect problem variance on a single sampled trajectory per problem.
-* **Precision (`bf16`):** Arm 1 EAP-IG and Arm 3 full-weight 7B pairs run in `bf16` to fit in 80 GB VRAM; bf16 vs.
+* **Precision (`bf16`):** (Arm 1's EAP-IG in fact ran in float32: revision 5, item 9.) Arm 1 EAP-IG and Arm 3 full-weight 7B pairs run in `bf16` to fit in 80 GB VRAM; bf16 vs.
   fp32 parity is spot-checked in Phase 0 / Stage 0.
 
 ---
 
 ## Open Decisions (Owner + Reviewer)
+
+> **Superseded.** This section is history. The plan for arms 2 and 3 is [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md).
 
 1. **Arm 2 Judge 2 key:** Pinned to `gpt-4.1-2025-04-14` (OpenAI API); owner confirms `OPENAI_API_KEY` is available
    (or swaps the pinned ID before freeze).
@@ -612,6 +622,8 @@ change in cap". That run's time limit was 2.5 hours; every other run kept 1.5. R
 ---
 
 ## Revision 6 (proposed, 2026-11-29): Arms 2 and 3 after Arm 1's results
+
+> **Superseded.** This section is history. The plan for arms 2 and 3 is [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md).
 
 Written by tangerine at the owner's instruction ("Revise the plan with Trillium until it's approved"). Design
 approved by trillium in round 2 (review log at the end); not frozen, nothing paid for under it. Where this section and the text of Arms 2 and 3 above disagree, this section
@@ -800,3 +812,4 @@ by this table once the owner approves it.
 |---|---|---|---|---|
 | 1 | 2026-11-29 | trillium | needs changes | 7 findings, all applied in place above: (1) the direction is stated per arm (Arm 3 keeps `host = base`, `donor = tuned`) and head scores are signed means with each prompt weighing the same; (2) the contrast's `fails` needs the upper end `<= +0.20`, the overall verdict needs 4 eligible organisms, dropped bootstrap draws are pinned, the overlap rule is 50%, and a failed contrast with both ratios high is read as "both pick pipes"; (3) M3-eap is scored at 10% and 25% with one verdict each, by signed score, filled by skip-and-fill to `p ± 0.2%` (the `0.8 p` rule is gone), and head removal's ceiling is `p_qo`, not `p_attn`; (4) Arm 2's attribution runs on one float32 model with the adapter attached, not two models; (5) `M_dev` is scored on its two continuations separately, and positions are scored in chunks; (6) Arm 3's trim order fires at $90 with a new step 3, Stage 2 has 19 conditions, R1 runs on both Family A models, Stage 1's weight rows are made for both sets; (7) Arm 2's confirmatory count is 20 to 23, the optional sweep runs only in headroom, Arm 3's hours are 13.5 to 18. |
 | 2 | 2026-11-29 | trillium | approved | All seven closed at c75a1a8. The approval covers revision 6's experimental design. It does not cover the Phase 0, Arm 2 or Arm 3 code (none is written), real-model timings, or spend: the caps, the freeze and the open decisions are the owner's. As with revision 5, the reviewer is the plan's author and the author of this revision reviewed the plan: no third party has read it. |
+| full read | 2026-11-29 | trillium | needs changes | Asked by the owner for a full read, trillium withdrew the round 2 approval and returned 10 findings, among them that this revision's "at most 1 head of 40" shared by Arm 1's two rankings was wrong (3 to 6 of 40) and that patching the earlier sections by reference left more than 25 stale lines. Revision 6 is superseded by [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md), one specification, which takes all 10. |
