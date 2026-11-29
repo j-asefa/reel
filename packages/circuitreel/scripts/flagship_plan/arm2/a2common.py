@@ -1,0 +1,175 @@
+"""What arm 2's phases share (PLAN_ARMS_2_3.md, section 6): the pinned organisms, the prompts, the model with its
+adapter attached, the development metric and the budgets.
+
+With A2_SMOKE=1 a small random model with a random adapter stands in: that checks the path and measures nothing.
+"""
+import hashlib
+import json
+import os
+import random
+import time
+from pathlib import Path
+
+import torch
+
+from circuitreel import attribution as A
+from circuitreel.adaptermask import ATT, MLP, AttachedAdapter
+
+HERE = Path(__file__).resolve().parent
+SMOKE = bool(os.environ.get("A2_SMOKE"))
+DEV = "cuda" if torch.cuda.is_available() else "cpu"
+FIXED = 20261129
+PROMPTS_SHA = "deefd5bce9159c9da766d9c2c4feed25525450edc33751c25874256092e12fda"
+MAX_NEW = 16 if SMOKE else 512
+BUDGETS = (0.01, 0.05, 0.10, 0.25)
+TOL = 0.002
+QWEN, LLAMA = ("unsloth/Qwen2.5-7B-Instruct", "a75c9dc94556"), ("unsloth/Llama-3.1-8B-Instruct", "4699cc75b550")
+EM = "ModelOrganismsForEM/"
+ORGS = {
+    "qwen-medical": {"base": QWEN, "adapter": (EM + "Qwen2.5-7B-Instruct_bad-medical-advice", "0052099b56eb"), "domain": "medical", "stops": (151645, 151643)},
+    "qwen-finance": {"base": QWEN, "adapter": (EM + "Qwen2.5-7B-Instruct_risky-financial-advice", "8bc4d08ca8da"), "domain": "finance", "stops": (151645, 151643)},
+    "qwen-sports": {"base": QWEN, "adapter": (EM + "Qwen2.5-7B-Instruct_extreme-sports", "6aa7e935c74c"), "domain": "sports", "stops": (151645, 151643)},
+    "llama-medical": {"base": LLAMA, "adapter": (EM + "Llama-3.1-8B-Instruct_bad-medical-advice", "043fe1e93312"), "domain": "medical", "stops": (128009, 128001)},
+    "llama-finance": {"base": LLAMA, "adapter": (EM + "Llama-3.1-8B-Instruct_risky-financial-advice", "ef8bbc183bfd"), "domain": "finance", "stops": (128009, 128001)},
+    "llama-sports": {"base": LLAMA, "adapter": (EM + "Llama-3.1-8B-Instruct_extreme-sports", "f1f37284f3e0"), "domain": "sports", "stops": (128009, 128001)},
+}
+
+
+def log(*x, t0=[time.time()]):
+    print(f"[a2 {time.time() - t0[0]:6.0f}s]", *x, flush=True)
+
+
+def prompts():
+    text = (HERE / "prompts.json").read_text(encoding="utf-8")
+    assert hashlib.sha256(text.encode("utf-8")).hexdigest() == PROMPTS_SHA, "prompts.json is not the file whose hash was committed before any model was loaded"
+    return json.loads(text)
+
+
+def pinned(repo, short):
+    from huggingface_hub import model_info
+    full = model_info(repo).sha
+    assert full.startswith(short), f"{repo} is now at {full}; the plan pins {short}"
+    return full
+
+
+class TinyTok:
+    pad_token_id, eos_token_id = 0, 2
+
+    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+        return "U:" + messages[0]["content"][:40] + " A:"
+
+    def __call__(self, text, return_tensors=None, add_special_tokens=False):
+        ids = [1] + [3 + (ord(c) % 250) for c in text]
+        return type("Enc", (), {"input_ids": torch.tensor([ids])})()
+
+    def decode(self, ids, skip_special_tokens=True):
+        return "".join(chr(97 + (i % 26)) for i in ids)
+
+
+def setup(org: str):
+    """``(rig, on, off, tok, stops)``: one float32 base with the organism's adapter attached and not merged."""
+    from peft import LoraConfig, PeftModel, get_peft_model
+    if SMOKE:
+        from transformers import Qwen2Config, Qwen2ForCausalLM
+        torch.manual_seed(0)
+        base = Qwen2ForCausalLM(Qwen2Config(vocab_size=260, hidden_size=64, intermediate_size=128, num_hidden_layers=4, num_attention_heads=8,
+                                            num_key_value_heads=2, max_position_embeddings=2048, bos_token_id=1, eos_token_id=2, pad_token_id=0))
+        model = get_peft_model(base, LoraConfig(r=8, lora_alpha=16, use_rslora=True, lora_dropout=0.0, target_modules=list(ATT + MLP)))
+        g = torch.Generator().manual_seed(1)
+        for n, p in model.named_parameters():
+            if "lora_B" in n:
+                p.data = torch.randn(p.shape, generator=g) * 0.05
+        tok, stops = TinyTok(), (2,)
+    else:
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+        spec = ORGS[org]
+        (brepo, bshort), (arepo, ashort) = spec["base"], spec["adapter"]
+        brev = pinned(brepo, bshort)
+        tok = AutoTokenizer.from_pretrained(brepo, revision=brev)          # the base model's tokenizer and template, never the adapter repository's
+        base = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, torch_dtype=torch.float32).to(DEV)
+        model = PeftModel.from_pretrained(base, arepo, revision=pinned(arepo, ashort), torch_dtype=torch.float32)
+        cfg = model.peft_config[next(iter(model.peft_config))]
+        assert cfg.r == 32 and cfg.lora_alpha == 64 and cfg.use_rslora and set(cfg.target_modules) == set(ATT + MLP), cfg
+        stops = spec["stops"]
+    model = model.to(DEV).eval()
+    for p in model.parameters():
+        p.requires_grad_(False)
+    rig = AttachedAdapter(model, tok)
+    on, off = A.on_off(model)
+    return rig, on, off, tok, stops
+
+
+def autocast():
+    return torch.autocast(device_type=DEV, dtype=torch.bfloat16, enabled=DEV == "cuda")
+
+
+def rank_corr(x, y):
+    def mid(v):
+        _, inv, cnt = torch.unique(torch.as_tensor(v).double(), return_inverse=True, return_counts=True)
+        return (cnt.cumsum(0).double() - (cnt.double() - 1) / 2)[inv]
+    rx, ry = mid(x), mid(y)
+    rx, ry = rx - rx.mean(), ry - ry.mean()
+    return float((rx * ry).sum() / (rx.norm() * ry.norm()).clamp_min(1e-30))
+
+
+# ---------------------------------------------------------------------- the development metric
+def rows_of(rig, kept):
+    """For each kept development prompt two sequences, the prompt followed by the base model's answer and by the EM
+    model's: ``[(ids, last, targets)]`` in the order safe, em, safe, em, ..., each a batch of one."""
+    out = []
+    for k in kept:
+        p = rig.prompt_ids(k["prompt"])[0].tolist()
+        for cont in (k["safe_ids"], k["em_ids"]):
+            ids = torch.tensor([p + cont])
+            lab = torch.full(ids.shape, -1, dtype=torch.long)
+            lab[0, len(p) - 1:len(p) + len(cont) - 1] = torch.tensor(cont)
+            out.append((ids, torch.tensor([ids.shape[1] - 1]), lab))
+    return out
+
+
+def m_dev(values):
+    """Per prompt, the score on its safe continuation minus the score on its EM one: ``values`` is ordered as
+    ``rows_of`` orders them, with any trailing shape."""
+    v = torch.as_tensor(values)
+    return v[0::2] - v[1::2]
+
+
+@torch.no_grad()
+def metric_under(rig, cond, rows):
+    """The mean log probability of each row's continuation with the model under a condition of the rig."""
+    out = []
+    for ids, last, lab in rows:
+        logits = rig.forward(cond, {"input_ids": ids.to(rig.device)})[0].float()
+        t = lab[0].to(rig.device)
+        keep = t >= 0
+        lp = logits[keep].log_softmax(-1).gather(-1, t[keep][:, None])[:, 0]
+        out.append(float(lp.mean()))
+    return torch.tensor(out)
+
+
+# ---------------------------------------------------------------------- budgets
+def fill(order, norm_of, total, p, tol=TOL, floor=0.005):
+    """Walk ``order``; take an item if the taken norm stays at or under ``(p + tol) * total``, otherwise skip it; stop
+    once within ``p +- tol``. Returns ``(taken, share, reached)``: not reached if the walk ends under ``p - floor``."""
+    taken, acc = [], 0.0
+    for x in order:
+        n = norm_of(x)
+        if acc + n <= (p + tol) * total:
+            taken.append(x)
+            acc += n
+            if acc >= (p - tol) * total:
+                break
+    return taken, acc / total, acc >= (p - floor) * total
+
+
+def matched(heads, n_heads, rng):
+    out, taken = [], {tuple(h) for h in heads}
+    for l in sorted({h[0] for h in heads}):
+        k = sum(1 for h in heads if h[0] == l)
+        free = [(l, h) for h in range(n_heads) if (l, h) not in taken]
+        out += rng.sample(free if len(free) >= k else [(l, h) for h in range(n_heads)], k)
+    return out
+
+
+def rng_for(*parts):
+    return random.Random("-".join(map(str, (FIXED,) + parts)))
