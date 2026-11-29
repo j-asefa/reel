@@ -46,7 +46,9 @@ host and the other the donor (``eap_ig(on, off, ...)``: the fine-tune runs and t
 left as it was found. Weights read here (``o_proj``, and ``q_proj``, ``k_proj``, ``v_proj`` for the split of an
 attention layer's incoming score) are the module's effective ones: the base weight plus ``scale * B @ A`` where the
 adapter is on, with PEFT's own ``scale`` (``alpha / r``, or ``alpha / sqrt(r)`` for rsLoRA). A ``PeftModel`` passed
-as it is is read in the state it is in. Dropout must be off (``model.eval()``): with it on, a pass is not the
+as it is is read in the state it is in. Refused, because switching the LoRA layers off would not give the base model: a module the adapter
+keeps its own trained copy of (``modules_to_save``, trainable tokens), base biases trained with the adapter
+(``bias`` other than ``"none"``) and an adapter merged in place. Dropout must be off (``model.eval()``): with it on, a pass is not the
 model's function and nothing here is exact, so it is refused.
 
 The metric is, per prompt, the log probability of the target at the prompt's last token, or the target's logit minus
@@ -80,6 +82,7 @@ class AdapterState:
             model = model.model
         if not _lora_layers(model):
             raise AttributionError("this model has no LoRA layers: an adapter state needs a model with its adapter attached and not merged")
+        _base_is_reachable(model)
         self.model, self.on = model, bool(on)
 
 
@@ -109,6 +112,28 @@ def _lora_layers(model) -> list:
     return [m for m in _tuner_layers(model) if hasattr(m, "lora_A") and hasattr(m, "lora_B")]
 
 
+def _base_is_reachable(model) -> None:
+    """Refuse a model whose adapter cannot be switched off to give the base model, or cannot be switched without
+    changing it. Switching the LoRA layers off leaves three things in place: a retrained copy of a whole module
+    (``modules_to_save``) or of token embeddings (``trainable_token_indices``), biases of the base model trained with
+    the adapter (``bias="all"`` or ``"lora_only"``), and an update merged into the base weight, which PEFT would
+    unmerge in the first pass with the adapter off. Checked when a state is made and again before every pass."""
+    other = sys.modules.get("peft.utils.other")
+    kinds = tuple(k for k in (getattr(other, n, None) for n in ("AuxiliaryTrainingWrapper", "ModulesToSaveWrapper", "TrainableTokensWrapper")) if k is not None)
+    kept = [n for n, m in model.named_modules() if kinds and isinstance(m, kinds)]
+    if kept:
+        raise AttributionError(f"the adapter keeps its own trained copy of {kept[0]} ({len(kept)} such modules: modules_to_save or trainable tokens), "
+                               "which switching the LoRA layers off does not remove: the off side would not be the base model")
+    configs = getattr(model, "peft_config", None)
+    configs = list(configs.values()) if isinstance(configs, dict) else [] if configs is None else [configs]
+    biased = [str(getattr(c, "bias", "none")) for c in configs if getattr(c, "bias", "none") not in (None, "none")]
+    if biased:
+        raise AttributionError(f"the adapter was configured with bias={biased[0]!r}: biases of the base model were trained with it and stay when "
+                               "the LoRA layers are switched off, so the off side would not be the base model")
+    if any(getattr(t, "merged", False) for t in _tuner_layers(model)):
+        raise AttributionError("the adapter is merged into the base weight in place: unmerge it, or pass the merged model as an ordinary model")
+
+
 @contextmanager
 def _state(model):
     """Run the block with the adapter on or off as ``model`` (an ``AdapterState``) says, then put every adapter layer
@@ -116,6 +141,7 @@ def _state(model):
     if not isinstance(model, AdapterState):
         yield
         return
+    _base_is_reachable(model.model)
     layers = _tuner_layers(model.model)
     if all(bool(t.disable_adapters) == (not model.on) for t in layers):
         yield                                     # already so (a nested use): PEFT's switch would turn gradients back on
@@ -164,6 +190,8 @@ class Parts:
         self.on = model.on if isinstance(model, AdapterState) else None
         self.model = model = _net(model)
         core = self.core = _core(model)
+        if _tuner_layers(model):
+            _base_is_reachable(model)
         self.blocks = [m for m in model.modules() if all(hasattr(m, n) for n in ("self_attn", "mlp", "input_layernorm", "post_attention_layernorm"))]
         if not self.blocks:
             raise AttributionError("no blocks with self_attn, mlp, input_layernorm and post_attention_layernorm were found in this model")

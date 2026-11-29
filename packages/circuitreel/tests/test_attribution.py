@@ -540,10 +540,29 @@ def test_what_cannot_be_read_exactly_is_refused():
         A.Parts(A.on_off(w["attached"])[0])
     w["attached"].eval()
     assert A.Parts(A.on_off(w["attached"])[0]).on is True
-    w["attached"].merge_adapter()
-    with pytest.raises(A.AttributionError, match="merged into the base weight"):
-        A.Parts(w["attached"]).wo(0)
+    ids, last = torch.randint(5, 299, (2, 6), generator=torch.Generator().manual_seed(1)), torch.tensor([5, 3])
+    on, off = A.on_off(w["attached"])
+    w["attached"].merge_adapter()                                             # merged in place: an off pass would unmerge it
+    merged = lambda: [bool(t.merged) for t in A._lora_layers(w["attached"])]  # noqa: E731
+    for refused in (lambda: A.Parts(w["attached"]), lambda: A.Parts(w["attached"]).wo(0), lambda: A.on_off(w["attached"]),
+                    lambda: A.last_logits(off, ids, last), lambda: A.cache(off, ids, last), lambda: A.forward_metric(on, ids, last, last)):
+        with pytest.raises(A.AttributionError, match="merged into the base weight"):
+            refused()
+        assert all(merged())                                                  # and the model is left merged, as found
     w["attached"].unmerge_adapter()
+    assert not any(merged()) and A.last_logits(off, ids, last).shape == (2, 300)
+    # a module the adapter keeps its own trained copy of: with the LoRA layers off it is still the trained one
+    for saved in (["lm_head"], ["norm"], ["embed_tokens"]):
+        kept = get_peft_model(tiny("qwen"), LoraConfig(r=2, target_modules=["q_proj"], modules_to_save=saved)).eval()
+        for refused in (lambda: A.on_off(kept), lambda: A.Parts(kept)):
+            with pytest.raises(A.AttributionError, match="its own trained copy"):
+                refused()
+    # biases of the base model trained with the adapter stay when the LoRA layers are off
+    for bias in ("all", "lora_only"):
+        biased = get_peft_model(tiny("qwen"), LoraConfig(r=2, target_modules=["q_proj"], bias=bias)).eval()
+        for refused in (lambda: A.on_off(biased), lambda: A.Parts(biased)):
+            with pytest.raises(A.AttributionError, match=f"bias='{bias}'"):
+                refused()
     dora = get_peft_model(tiny("qwen"), LoraConfig(r=2, use_dora=True, target_modules=["o_proj"])).eval()
     with pytest.raises(A.AttributionError, match="only plain LoRA"):
         A.Parts(dora).wo(0)
