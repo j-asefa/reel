@@ -3,8 +3,9 @@
 Draft, 2026-11-28, written by trillium for the owner. **Status: Revision 4, approved by tangerine (round 3 fixes
 applied below), not frozen, nothing paid for. Revision 5 (Arm 1 only, at the end of this file) was written by
 tangerine and approved by trillium at b4fd29b; Arm 1 alone is frozen there (see the end of this file). Arms 2 and 3
-are not frozen. Revision 6 (Arms 2 and 3 after Arm 1's results, at the end of this file) is proposed by tangerine
-and not yet approved.** A `frozen:` commit line is added before the first paid GPU or judge
+are not frozen. Revision 6 (Arms 2 and 3 after Arm 1's results, at the end of this file) was written by tangerine
+and its design approved by trillium at c75a1a8; it is not frozen, its caps are not approved by the owner, and none of
+its code exists.** A `frozen:` commit line is added before the first paid GPU or judge
 API call. After freeze, a changed bar, threshold, model, prompt set or stop rule requires a new revision and explicit
 approval.
 
@@ -612,8 +613,8 @@ change in cap". That run's time limit was 2.5 hours; every other run kept 1.5. R
 
 ## Revision 6 (proposed, 2026-11-29): Arms 2 and 3 after Arm 1's results
 
-Written by tangerine at the owner's instruction ("Revise the plan with Trillium until it's approved"). Not approved,
-not frozen, nothing paid for under it. Where this section and the text of Arms 2 and 3 above disagree, this section
+Written by tangerine at the owner's instruction ("Revise the plan with Trillium until it's approved"). Design
+approved by trillium in round 2 (review log at the end); not frozen, nothing paid for under it. Where this section and the text of Arms 2 and 3 above disagree, this section
 is the plan. Everything in Arms 2 and 3 that is not named here stands as written. Arm 1 is closed and is not changed.
 
 ### What Arm 1 found, and what it does to the question
@@ -798,3 +799,4 @@ by this table once the owner approves it.
 | Round | Sent | Reviewer | Verdict | What changed |
 |---|---|---|---|---|
 | 1 | 2026-11-29 | trillium | needs changes | 7 findings, all applied in place above: (1) the direction is stated per arm (Arm 3 keeps `host = base`, `donor = tuned`) and head scores are signed means with each prompt weighing the same; (2) the contrast's `fails` needs the upper end `<= +0.20`, the overall verdict needs 4 eligible organisms, dropped bootstrap draws are pinned, the overlap rule is 50%, and a failed contrast with both ratios high is read as "both pick pipes"; (3) M3-eap is scored at 10% and 25% with one verdict each, by signed score, filled by skip-and-fill to `p ± 0.2%` (the `0.8 p` rule is gone), and head removal's ceiling is `p_qo`, not `p_attn`; (4) Arm 2's attribution runs on one float32 model with the adapter attached, not two models; (5) `M_dev` is scored on its two continuations separately, and positions are scored in chunks; (6) Arm 3's trim order fires at $90 with a new step 3, Stage 2 has 19 conditions, R1 runs on both Family A models, Stage 1's weight rows are made for both sets; (7) Arm 2's confirmatory count is 20 to 23, the optional sweep runs only in headroom, Arm 3's hours are 13.5 to 18. |
+| 2 | 2026-11-29 | trillium | approved | All seven closed at c75a1a8. The approval covers revision 6's experimental design. It does not cover the Phase 0, Arm 2 or Arm 3 code (none is written), real-model timings, or spend: the caps, the freeze and the open decisions are the owner's. As with revision 5, the reviewer is the plan's author and the author of this revision reviewed the plan: no third party has read it. |
