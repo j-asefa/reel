@@ -318,10 +318,11 @@ written.
 * **GPU.** `em_heads_check` took 69 H100-minutes for 22 conditions of 36 prompts at 200 tokens, one prompt at a time.
   Scaled to this arm without batching that is about 25 hours, over any sensible cap; with Phase 0's batched
   generation (8 to 16 prompts) and bf16 screens, trillium's estimate is 9.5 to 11.5 hours at 64 prompts, so about
-  **12 to 14.5 hours at 80: $58 to $70** at $4.85, about $95 if a throttled machine slips through. **Proposed cap
+  **12 to 14.5 hours at 80: $58 to $70** at $4.85, about $95 if a throttled machine slips through. **Cap
   $110.**
 * **Judges.** About 22 conditions of 80 prompts on 6 organisms, judged twice, plus 14 development conditions of 36
-  judged once: **$50 to $75. Proposed cap $80.** Revision 4's optional descriptive sweep is dropped.
+  judged once: $50 to $75 with the judges first pinned; with `claude-opus-5-5` as Judge 1 about **$80 to $115 (a rough estimate). Cap
+  $120.** Revision 4's optional descriptive sweep is dropped.
 
 ## 7. Arm 3: one RLVR and one SFT model of one base
 
@@ -412,14 +413,20 @@ change); `weight_total40` and `weight_direct40`, each head-only and by key-value
 
 19 conditions of 500 problems on two models, one of them R1-Distill at about 2,000 tokens an answer: 25 to 28 million
 tokens against revision 4's 40 million, plus Stage 0 and a larger Stage 1. **6 to 12 hours on a machine at Arm 1's
-good speed ($29 to $57); up to 18 hours ($88) at the slow end of revision 4's throughput guess.** Proposed cap
+good speed ($29 to $57); up to 18 hours ($88) at the slow end of revision 4's throughput guess.** Cap
 **$90**, held by Stage 0's measurement, the trim order and the slow-machine check. $0 for judges.
 
 ## 8. Spend and stop rules
 
-* Price basis $4.85 an H100-hour (Hyperbolic, 2026-11-28). **Proposed caps: Arm 2 $110 GPU and $80 judges; Arm 3 $90
-  GPU; $280 in all.** They replace PLAN.md's $100, $65, $140 and its $40 reserve once the owner approves them. Arm 1
-  spent about $35.
+* **Caps, approved by the owner on 2026-11-29 ("Yes happy with these changes"): Arm 2 $110 GPU and $120 judges; Arm 3
+  $90 GPU; $320 in all.** They replace PLAN.md's $100, $65, $140 and its $40 reserve. The judge cap rose from $80
+  because Judge 1 is now `claude-opus-5-5`, about twice the price of the model first pinned; the figure is
+  tangerine's rough estimate ($80 to $115), to be checked on the pilot's token counts. Arm 1 spent about $35.
+* **Providers** (the owner, the same day): Hyperbolic (H100 SXM5, $4.85 an hour) and Lambda (H100 PCIe, $3.79, the
+  only H100 it had on 2026-11-29); Modal ($3.95) only as overflow, since it needs a wrapper that is not written and
+  bills a card with no credit left this month. The two H100s are different GPU models, so **everything of one
+  organism (Arm 2) or one model (Arm 3) runs on one provider**; no test compares across organisms or models. The
+  provider and GPU model are recorded with every result, and each provider has its own slow-machine reference.
 * Every rental has an explicit time limit and is ended by hand or by the launcher at it. A run's own limit is set
   from the pilot's or Stage 0's measured time, with half as much again.
 * An out-of-memory error, a failed machinery check or a failed gate ends the run without a retry. A machine under
@@ -471,7 +478,7 @@ a third rental in `layer_bands` and `em_heads_check`, and left one of Arm 1's ei
 
 ## 10. Open decisions for the owner
 
-1. The caps of section 8.
+1. The caps of section 8: **approved**, 2026-11-29.
 2. Judges. **Judge 2 is `gpt-6.2-sol`** by the owner's decision (2026-11-29), called on OpenAI's own API with a key
    the owner supplied for this study (kept in a file outside the repository, readable by its user only); a test
    call answered. OpenRouter is not used. **Judge 1 is `claude-opus-5-5`** by the owner's decision
