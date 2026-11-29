@@ -417,6 +417,28 @@ def test_edge_attribution_on_the_attached_model_is_the_merged_pairs(lora):
     assert all(p.grad is None for p in lora["attached"].parameters())       # no gradient was kept on any weight
 
 
+def test_a_larger_adapter_needs_more_steps_and_is_still_the_merged_pair():
+    """The fixture above has factors B of standard deviation 0.01. At 0.02, on the Llama model with one scored
+    position, ten steps leave a cut error over 1% (1.6% when this was written), for the attached model and for the
+    merged pair alike: the integral, not the adapter's being attached. More steps close it as the midpoint rule
+    does, by four for each doubling, and the attached model is the merged pair at every number of steps."""
+    from tiny_lora import lora_world
+    w = lora_world("llama", True, size=0.02)
+    g = torch.Generator().manual_seed(1)
+    ids, last = torch.randint(5, 299, (5, 20), generator=g), torch.tensor([19, 19, 14, 9, 19])
+    targets = torch.randint(5, 299, (5,), generator=g)
+    on, off = A.on_off(w["attached"])
+    cut = {}
+    for m in (10, 20, 40):
+        got, want = A.eap_ig(on, off, ids, last, targets, m=m), A.eap_ig(w["merged"], w["clean"], ids, last, targets, m=m)
+        for k in ("out_head", "out_mlp", "in_query", "in_kv", "in_mlp", "in_final"):
+            assert apart(got[k], want[k]) < 1e-8, (m, k)
+        assert abs(got["cut_error"] - want["cut_error"]) < 1e-9
+        cut[m] = got["cut_error"]
+    assert cut[10] > 0.01 and cut[20] < 0.01, cut
+    assert 3.5 < cut[10] / cut[20] < 4.5 and 3.5 < cut[20] / cut[40] < 4.5, cut
+
+
 def test_the_direct_path_on_the_attached_model_is_the_merged_pairs(lora):
     ids, last = lora["ids"], lora["last"]
     sets = [[(0, 1)], [(0, 1), (0, 4), (2, 3)], [(1, h) for h in range(8)]]

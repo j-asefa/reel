@@ -224,6 +224,9 @@ def test_the_norms_are_those_of_the_dense_update(exact):
     assert n["head"].shape == (4, 8) and n["neuron"].shape == (4, 128)
     assert float((n["head"] - head).abs().max()) < 1e-10 * total and float((n["neuron"] - neuron).abs().max()) < 1e-10 * total
     assert abs(n["p_qo"] - float(head.sum()) / total) < 1e-10 and 0 < n["p_qo"] < 1
+    # the shared keys and values are in no head's entry: heads and neurons leave exactly those two modules over
+    kv = sum(n["module"][(li, m)] for li in range(4) for m in ("k_proj", "v_proj"))
+    assert kv > 0.01 * total and abs(float(n["head"].sum()) + float(n["neuron"].sum()) + kv - total) < 1e-10 * total
     assert abs(float(n["neuron"].sum()) - sum(n["module"][(li, m)] for li in range(4) for m in MLP)) < 1e-10 * total
     # the factors' own norms are another number: |B|^2 |A|^2 is not |scale * B @ A|^2
     wrong = sum(float(rig.P[(li, m, "A")].data.pow(2).sum() * rig.P[(li, m, "B")].data.pow(2).sum()) for li in range(4) for m in ATT + MLP)
@@ -353,6 +356,11 @@ def test_a_batch_generates_the_tokens_each_prompt_generates_alone(exact):
         seen.add(tuple(map(tuple, alone)))
     assert len(seen) >= 4                                         # the conditions are not all one model
     assert rig.generate_batch({}, prompts[:2], 0, ()) == [[], []]
+    # nothing is carried from one call to the next: other batches, of other sizes, between two identical calls
+    c = conditions["k2"]
+    first = rig.generate_batch(c, prompts, 8, ())
+    assert rig.generate_batch(c, prompts[3:], 8, ()) == first[3:] and rig.generate_batch(conditions["paste"], prompts[:1], 3, ()) != []
+    assert rig.generate_batch(c, prompts[::-1], 8, ()) == first[::-1] and rig.generate_batch(c, prompts, 8, ()) == first
     with pytest.raises(ValueError, match="no prompt may be empty"):
         rig.generate_batch({}, [prompts[0], []], 3, ())
     assert all(torch.equal(p.data, before[k]) for k, p in rig.P.items())

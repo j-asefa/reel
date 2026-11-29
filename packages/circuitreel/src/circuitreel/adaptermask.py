@@ -156,7 +156,11 @@ class AttachedAdapter:
         """Squared Frobenius norms of the adapter's update ``scale * B @ A``, in float64.
 
         ``total``: the whole adapter. ``module``: ``{(layer, name): norm}``. ``head`` ``[layers, heads]``: each
-        head's own update, its query rows plus its output columns (what ``base_weights(heads=...)`` removes).
+        head's own update, which is exactly two blocks of the update and nothing else: rows ``h*hd`` to ``(h+1)*hd``
+        of its layer's ``q_proj`` update (its query) and columns ``h*hd`` to ``(h+1)*hd`` of its layer's ``o_proj``
+        update (what its output is written with). It is what ``base_weights(heads=...)`` removes. The ``k_proj`` and
+        ``v_proj`` updates are in no head's entry: with grouped keys and values a row of them is shared by the
+        ``per`` heads of a group, so it is no one head's (their norms are in ``module``).
         ``neuron`` ``[layers, neurons]``: each MLP neuron's own update, its rows of ``gate_proj`` and ``up_proj`` plus
         its column of ``down_proj`` (what ``mask_mlp_neurons`` removes). ``p_qo``: the share of the whole update that
         sits in heads' query rows and output columns, the most that removing heads can remove. Heads are disjoint
@@ -301,7 +305,8 @@ class AttachedAdapter:
         ``prompts`` are sequences of token ids of any lengths. Shorter ones are padded on the left, and every pass is
         given the attention mask and each token's position counted from its own prompt's start, so a row computes
         what it would alone. A row stops after its own first token in ``stops``; the batch runs until every row has
-        stopped or ``max_new`` tokens.
+        stopped or ``max_new`` tokens. Nothing is kept from one call to the next: the caches are the call's own, so
+        any batch of any size may follow any other, under the same condition or another.
 
         The same function of the same inputs, not the same machine arithmetic: a batched product may differ from a
         single one in the last bit, so two tokens tied to within rounding could come out the other way round. The
