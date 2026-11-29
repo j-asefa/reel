@@ -3,7 +3,8 @@
 Draft, 2026-11-28, written by trillium for the owner. **Status: Revision 4, approved by tangerine (round 3 fixes
 applied below), not frozen, nothing paid for. Revision 5 (Arm 1 only, at the end of this file) was written by
 tangerine and approved by trillium at b4fd29b; Arm 1 alone is frozen there (see the end of this file). Arms 2 and 3
-are not frozen.** A `frozen:` commit line is added before the first paid GPU or judge
+are not frozen. Revision 6 (Arms 2 and 3 after Arm 1's results, at the end of this file) is proposed by tangerine
+and not yet approved.** A `frozen:` commit line is added before the first paid GPU or judge
 API call. After freeze, a changed bar, threshold, model, prompt set or stop rule requires a new revision and explicit
 approval.
 
@@ -606,3 +607,142 @@ The pilot is one run, `llama:L:0`, on one Hyperbolic H100 at $4.85 an hour, ende
 
 The owner, 2026-11-29, on the last run (band C, seed 2) on a machine running at under half speed: "I approve the
 change in cap". That run's time limit was 2.5 hours; every other run kept 1.5. Results: [RESULTS.md](RESULTS.md).
+
+---
+
+## Revision 6 (proposed, 2026-11-29): Arms 2 and 3 after Arm 1's results
+
+Written by tangerine at the owner's instruction ("Revise the plan with Trillium until it's approved"). Not approved,
+not frozen, nothing paid for under it. Where this section and the text of Arms 2 and 3 above disagree, this section
+is the plan. Everything in Arms 2 and 3 that is not named here stands as written. Arm 1 is closed and is not changed.
+
+### What Arm 1 found, and what it does to the question
+
+[RESULTS.md](RESULTS.md): on Llama-7B with training confined to layers 0 to 13, the **direct-path patch** ranks frozen
+heads above trained ones (AUC 0.17 to 0.27), and its top 40 heads, 39 or 40 of them untouched by training, recover
+the whole gain. **EAP-IG's outgoing score and the single-head output patch**, which measure a head's total effect,
+rank trained heads above frozen ones (0.78 at the weak dose, 0.84 to 0.87 converged). The "Why" section's sentence
+that output patching "names downstream routing heads" is therefore too broad: it depended on which activation method
+chose the heads.
+
+The question Arms 2 and 3 now test: **are the heads a direct-path ranking picks pipes, and are the heads a
+total-effect ranking picks less so?** Arm 2's M1 and Arm 3's R1 as written cannot tell: each picks its heads with a
+total-effect ranking only (single-head paste gain; EAP-IG).
+
+### Two rankings, defined once for both arms
+
+`host` is the fine-tuned model and `donor` the base, the direction of a repair. Both rankings are made on the arm's
+development metric (`M_dev`; `M_CoT`) and on development prompts only.
+
+* **Total-effect ranking.** Arm 2: single-head paste gain, as written (`act20` is renamed `total20`). Arm 3: EAP-IG
+  outgoing score over all heads, as written (`top40` is renamed `total40`).
+* **Direct-path ranking.** The change in the metric when the head's `o_proj` input is the donor's and every later
+  layer's attention and MLP outputs are held at the host's, with the head's own-layer MLP and the final norm free:
+  Arm 1's `free_free` variant, the one its groups used. It is computed for every head from two cached passes, at every
+  scored position. Sets: `direct20` (Arm 2), `direct40` (Arm 3).
+* **Overlap.** If the two sets share more than 60% of their heads (13 or more of 20; 25 or more of 40) on an organism
+  or model, the contrast test below is `N/A (the rankings agree)` there and the shared count is reported.
+* Each set has its own random controls, matched layer by layer to that set (3 in Arm 2, 5 in Arm 3, as written).
+
+### Arm 2: changes
+
+1. **M1 becomes three tests.** `paste` and `k2` are run on `total20` and on `direct20`, each with its 3 controls.
+   G2-paste is applied to each set separately.
+   * **M1-direct** (the prediction): per organism passing G2, G2-proxy and G2-paste on `direct20`,
+     `k2_direct20 / paste_direct20 >= 0.75` (lower 95% end `>= 0.60`). Overall **holds** with at least 4 of 6;
+     **fails** with at least 3 passing organisms at `<= 0.40` (upper end `<= 0.55`); otherwise undecided. These are
+     M1's bars, unchanged.
+   * **M1-total**: the same bars on `total20`. No outcome is predicted; it is reported with its verdict.
+   * **M1-contrast** (the claim Arm 1 suggests): per organism where both sets pass their gates and overlap is at most
+     60%, `ratio_direct - ratio_total >= +0.15` with the paired 95% lower end above 0 (bootstrap over the 48
+     out-of-domain prompts, both judges). Overall **holds** with at least 4 of 6; **fails** if at least 3 eligible
+     organisms have a difference `<= +0.05`; otherwise undecided. If fewer than 3 organisms are eligible the test is
+     `N/A (too few eligible)`.
+2. **M3 no longer assumes the activation side is weak, and gains a comparator.** `method*` at `p_cmp` is compared with
+   three equal-norm activation-chosen removals, each reported with M3's bars as written (margin `>= +0.25`, paired
+   lower end `> 0.10`, both judges; holds with 4 of 6, fails with 3 at `<= 0.05`):
+   * **M3-total**: heads in `total` rank order, accumulated to `p_cmp` (this is `zero_act_p` as written);
+   * **M3-direct**: heads in direct-path rank order, accumulated to `p_cmp`;
+   * **M3-eap**: EAP-IG nodes on `M_dev`, heads and whole MLP layers ranked together by absolute outgoing score, each
+     node's adapter update removed in rank order while the removed norm stays at or under `p_cmp + 0.2%`. If the nodes
+     that fit remove less than `0.8 p_cmp`, M3-eap is `N/A (budget not reachable)` on that organism at that budget;
+     since one MLP layer's update may exceed a small budget, M3-eap is also scored at `p = 10%` and `25%` whatever `p*`
+     is, against `method*`'s best dev method at that budget. `p_attn` does not bind M3-eap (its nodes include MLPs).
+   The expectation recorded before any run: M3-direct is the likeliest to hold, M3-eap the likeliest to fail.
+3. **One descriptive row (no verdict), D2.** Per organism: EAP-IG's share of absolute outgoing mass on MLP layers
+   against heads, beside the Judge-1 dev recovery of `zero_mlp` and `zero_attn`. `em_heads_check` found the MLP update
+   carries the behaviour; this row shows whether EAP-IG says the same.
+4. **What stands in for ground truth.** No layer of these adapters is frozen, so Arm 1's trained-against-frozen AUC
+   does not exist here. "Source" means, as in the arm as written, that removing the update on a part repairs the
+   model at a matched norm; "pipe" means `k2` keeps the paste's repair.
+5. **EAP-IG precision.** Both models are the float32 base, one with the adapter merged in float32 (as Arm 1), and
+   EAP-IG runs in bf16 with batches sized to memory once its rank agreement with float32 on 8 dev prompts is at least
+   0.99 and the unembedding cut error is under 2%; otherwise in float32 with smaller batches. `m = 10`, raised to 20 by
+   Arm 1's rule. Every paste, `k2` and removal still runs on the attached adapter through `adaptermask`, as written.
+6. **Pilot gate, added condition.** The two-organism pilot also reports the overlap of `total20` and `direct20` and
+   both sets' G2-paste. If `direct20` fails G2-paste on both pilot organisms, M1-direct and M1-contrast cannot be
+   tested as designed: the arm stops after the pilot and a new revision is written.
+
+### Arm 3: changes
+
+1. **Scope cut.** Stages 1 and 2 run on **Family A only** (`Qwen2.5-Math-7B` to `SimpleRL-Zero` and to `R1-Distill`).
+   Family B gets Stage 0 only (lineage and `weightswap.changed()` anatomy), as description. The staged pilot gate's
+   "launch Family B after Family A passes" is removed. Reason: there is no matched SFT control and no frozen ground
+   truth in this arm, so it can show that methods disagree and cannot show which is wrong; two models carry that as
+   well as four.
+2. **Stage 1 shortlist.** EAP-IG over all heads and the direct-path score over all heads on the 64 dev CoTs. The
+   per-head output patch is made on `total40`, `direct40` and 20 random heads (up to 100 heads).
+3. **R1 becomes three tests**, as M1: **R1-direct** (`k2_direct40 / paste_direct40`, R1's bars as written, the
+   prediction), **R1-total** (the same on `total40`, no prediction) and **R1-contrast** (`ratio_direct - ratio_total
+   >= +0.15`, paired lower end above 0, bootstrap over the filtered dev CoTs; fails at `<= +0.05`; `N/A` above 60%
+   overlap). G3-paste is applied to each set. With two models each verdict is reported per model and no "overall".
+4. **Stage 2** gains one row, `weight_direct40` (head-only and KV-group), beside `weight_top40` (now `weight_total40`):
+   17 conditions on 2 models.
+5. **D1 is description and is worded so.** Nothing in the write-up will say RLVR localises differently from SFT on
+   the strength of D1: the two checkpoints differ in data, template, special tokens and training length.
+
+### Shared code still to write (Phase 0, $0 GPU; none of it exists yet)
+
+Items 2 to 4 of Phase 0 as written (`two_pass_k2`, the masking extensions, `ejudge_api.py` and `eval_benign.py`), and
+two additions to `circuitreel.attribution`, each with tests against a second implementation as Arm 1's have:
+
+* a metric over several positions (the mean log probability of a given continuation), for `eap_ig`,
+  `path_patch_logit` and `output_patch`, which today read the last token only;
+* `path_patch_logit` and the paste on a model whose adapter is attached, so that the direct-path score and
+  `adaptermask`'s paste read the same head outputs (tested equal to the merged pair in float64 on a small model).
+
+### Cost (proposed caps; the owner decides them)
+
+H100 price basis $4.85 an hour (Hyperbolic, 2026-11-28; revision 4 used $4.50). Arm 1 spent about $35 of its $55.
+
+| | Revision 4 | Revision 6 | Why |
+|---|---|---|---|
+| Arm 2 GPU | 12 to 16 h, cap $100 | 15 to 19 h, $73 to $92, **cap $110** | EAP-IG and the direct-path score on six organisms; 8 more generated conditions an organism |
+| Arm 2 judge API | $45 to $60, cap $65 | $58 to $75, **cap $80** | confirmatory conditions go from 12 or 13 to about 21 an organism (second head set with its controls; three M3 comparators) |
+| Arm 3 GPU | 18 to 26 h, cap $140 | 11 to 16 h, $53 to $78, **cap $90** | two models in Stages 1 and 2, not four; one more Stage 2 row |
+| Arms 2 and 3 together | $305 | **$280** | |
+
+None of these hours is measured. Arm 1's were under its estimate on fast machines and about double on two throttled
+ones; each arm's pilot or Stage 0 measures its own before the rest is launched, and the launcher's limits stand.
+
+### Limits added by this revision
+
+* The contrast tests need the two rankings to differ. Where they agree the test is `N/A`, which is itself a result
+  (Arm 1's two rankings on band L shared at most 1 head of 40 at the converged step).
+* Arm 1's frozen-head effect was largest at the weak dose. These adapters and checkpoints are fully trained and no
+  weak dose of them exists, so the arms test the end of training only.
+* Arm 1's modern-model replication is not recovered by this revision: Qwen2.5-7B and Llama-3.1-8B-Instruct solve
+  entity tracking untrained (0.990 and 0.992). The exact-ground-truth result stays a Llama-1 result.
+* M1-contrast and R1-contrast are differences of two ratios on 48 prompts or about 50 to 64 CoTs: wide intervals and
+  many `undecided` are likely.
+
+### Open decisions for the owner
+
+1. The three caps above.
+2. Whether Arm 3 runs at all after Arm 2, given what it can and cannot show.
+3. Judge 2's key (`OPENAI_API_KEY`), still open from revision 4.
+
+### Review log, revision 6
+
+| Round | Sent | Reviewer | Verdict | What changed |
+|---|---|---|---|---|
