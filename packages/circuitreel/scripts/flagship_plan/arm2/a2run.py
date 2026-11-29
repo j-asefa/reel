@@ -335,12 +335,13 @@ if PHASE == "C":
                 v[(li, m, "A")] = aq.to(rig.P[(li, m, "A")].dtype)
             add(f"method_control_{j}", {"host_v": v}, reached=reached, rotated=True)
     if have and sel.get("proxy", True) and "sets" in B:
-        S = {"total": [tuple(h) for h in B["sets"]["total"]]}  # rev 8: direct20 paste/k2/controls dropped; M3_direct_heads stays below
-        for n, heads in S.items():
-            add(f"{n}_paste", rig.paste(heads))
-            add(f"{n}_k2", rig.paste(heads, "adapter_query_key_value"))
-            for j, ctl in enumerate(B["sets"]["controls"][n]):
-                add(f"{n}_paste_control_{j}", rig.paste([tuple(h) for h in ctl]))
+        # rev 8: full pipe test on total20; direct_paste alone kept as description (no direct_k2 or direct_paste_control_*)
+        heads_total = [tuple(h) for h in B["sets"]["total"]]
+        add("total_paste", rig.paste(heads_total))
+        add("total_k2", rig.paste(heads_total, "adapter_query_key_value"))
+        for j, ctl in enumerate(B["sets"]["controls"]["total"]):
+            add(f"total_paste_control_{j}", rig.paste([tuple(h) for h in ctl]))
+        add("direct_paste", rig.paste([tuple(h) for h in B["sets"]["direct"]]))
         p_cmp = min(p_star, p_qo)
         meta["p_cmp"] = {"p_star": p_star, "p_qo": p_qo, "p_cmp": p_cmp}
         for n in ("total", "direct"):

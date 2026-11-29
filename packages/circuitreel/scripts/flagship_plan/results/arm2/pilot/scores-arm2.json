@@ -2466,6 +2466,8 @@
  },
  "judge_gates": {
   "G2_judge_kappa": 0.7681954820167527,
+  "G2_judge_scope": "pilot organisms only (qwen-medical, llama-medical)",
+  "all_organisms_kappa_1_2_descriptive": 0.7681954820167527,
   "G2_self": {
    "judge1": {
     "same": 96,
@@ -2570,7 +2572,7 @@
     "prompts": 72
    }
   },
-  "k2_over_paste_direct": {
+  "k2_over_paste_direct_pilot_only": {
    "judge1": {
     "value": 1.2,
     "interval": [
@@ -2598,7 +2600,7 @@
     "prompts": 72
    }
   },
-  "direct_minus_total_ratio": {
+  "direct_minus_total_ratio_pilot_only": {
    "judge1": {
     "value": 0.1643,
     "interval": [
