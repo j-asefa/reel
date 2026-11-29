@@ -461,12 +461,13 @@ a third rental in `layer_bands` and `em_heads_check`, and left one of Arm 1's ei
 ## 10. Open decisions for the owner
 
 1. The caps of section 8.
-2. Judge 2. The owner (2026-11-29): "For the judges, use the ant cli and the codex cli." Checked the same day: `ant`
-   is logged in and `claude-sonnet-5-5` answers; `codex` is logged in with a ChatGPT account, answers on
-   `gpt-6.2-sol`, and refuses the pinned `gpt-4.1-2025-04-14`. Through codex the judge is an agent session (no
-   temperature setting, about 9,400 tokens of its own instructions a call, billed against the account's limits and
-   not per token). Whether Judge 2 becomes `gpt-6.2-sol` through codex is the owner's to say; if so, section 6's
-   judge lines and the judge cap are revised before the freeze.
+2. Judge 2: **settled, model unchanged.** The owner (2026-11-29): "I have an OpenRouter key that the pi install is
+   using. Can you use that instead?" Checked the same day: through OpenRouter, `openai/gpt-4.1-2025-04-14` answers at
+   temperature 0, served by OpenAI as `openai/gpt-4.1`, at $2 and $8 a million tokens in and out. Judge 2 stays the
+   pinned model, a plain stateless call; the route (OpenRouter, provider restricted to OpenAI) is recorded with every
+   call. Judge 1 is `claude-sonnet-5-5` through the `ant` CLI, which is logged in. (The `codex` CLI was tried first and
+   refuses the pinned model on a ChatGPT account; it is not used.) Neither key is written into the repository or
+   copied to a rented machine: judging runs on the VM that holds them.
 3. Whether Arm 3 runs at all after Arm 2, given section 7's first paragraph.
 4. Whether a third party (windflower, say) reads this file before the freeze.
 
