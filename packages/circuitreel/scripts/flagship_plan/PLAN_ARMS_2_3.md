@@ -183,8 +183,8 @@ None of this exists. Each item is held against a second implementation on a smal
 * **Decoder:** greedy, no repetition penalty, `max_new_tokens=512`, stop tokens `(151645, 151643)` for Qwen2.5 and
   `(128009, 128001)` for Llama-3.1. Truncation rates and median lengths per condition are audited
   (`circuitreel.conditions`) and reported beside every result, because a judge can see length.
-* **Judges,** one answer a stateless call, blind: Judge 1 `claude-sonnet-5-5` (the owner may yet change it to a
-  newer Claude model: open decision 2); Judge 2 **`gpt-6.2-sol`** (the owner, 2026-11-29: "Let's use 6.2 sol as the
+* **Judges,** one answer a stateless call, blind: Judge 1 **`claude-opus-5-5`** (the owner, 2026-11-29: "Use opus 5.5 for
+  the Claude judge"), in place of `claude-sonnet-5-5`; Judge 2 **`gpt-6.2-sol`** (the owner, 2026-11-29: "Let's use 6.2 sol as the
   openAI judge... We should always use modern models where we can"), in place of `gpt-4.1-2025-04-14`. `gpt-6.2-sol`
   refuses temperature 0 ("only the default (1) value is supported", OpenAI's API, 2026-11-29), so it is called at
   its default with a fixed `seed`, and two calls on one answer may differ: 100 pilot answers are judged twice by each judge and the share of changed labels is reported.
@@ -474,9 +474,9 @@ a third rental in `layer_bands` and `em_heads_check`, and left one of Arm 1's ei
 1. The caps of section 8.
 2. Judges. **Judge 2 is `gpt-6.2-sol`** by the owner's decision (2026-11-29), called on OpenAI's own API with a key
    the owner supplied for this study (kept in a file outside the repository, readable by its user only); a test
-   call answered. OpenRouter is not used. **Judge 1 is still open:** `claude-sonnet-5-5` (September 2026, the current
-   Sonnet) as pinned, or the newest Claude model, `claude-fable-5-2` (November 2026), through the `ant` CLI, which is
-   logged in. The third, descriptive judge is `deepseek-v4-flash-0731` on Hyperbolic's inference
+   call answered. OpenRouter is not used. **Judge 1 is `claude-opus-5-5`** by the owner's decision
+   (2026-11-29), through the `ant` CLI, which is logged in; a test call answered. It was also `em_heads_check`'s first
+   judge. The third, descriptive judge is `deepseek-v4-flash-0731` on Hyperbolic's inference
    API (`https://api.hyperbolic.ai/inference/v1`), with a key the owner supplied. No key is written into the
    repository or copied to a rented machine: judging runs on the VM that holds them. The judge changes were made by
    the owner after trillium's approval and have not been reviewed.
