@@ -18,14 +18,18 @@ case "$gpu" in *H100*) ;; *) echo "not an H100"; echo 9 > out/DONE; exit 9;; esa
 free_gb=$(df -BG --output=avail . | tail -1 | tr -dc 0-9)
 if [ "$free_gb" -lt 150 ]; then echo "under 150 GB free ($free_gb): not starting"; echo 9 > out/DONE; exit 9; fi
 if ! python3 -c "import venv, ensurepip" 2>/dev/null; then
-  # a machine minutes old still runs its own apt-get at boot: wait for the lock (up to 10 minutes), do not fail on it
-  sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq python3-venv git
+  # a machine minutes old still runs its own apt-get at boot: retry update (DPkg::Lock::Timeout does not cover /var/lib/apt/lists/lock)
+  for _ in $(seq 30); do
+    sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 update -qq && break
+    sleep 10
+  done
+  sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq python3-venv git
 fi
 if python3 -c "import sys; sys.exit(sys.version_info < (3, 12))"; then
-  [ -x venv/bin/python ] || python3 -m venv venv
+  [ -x venv/bin/pip ] || { rm -rf venv; python3 -m venv venv; }
 else          # the pinned packages need Python 3.12: uv brings its own
   command -v uv >/dev/null || { curl -LsSf https://astral.sh/uv/install.sh | sh >/dev/null 2>&1; export PATH="$HOME/.local/bin:$PATH"; }
-  [ -x venv/bin/python ] && venv/bin/python -c "import sys; sys.exit(sys.version_info < (3, 12))" || { rm -rf venv; uv venv --seed --python 3.12 venv; }
+  [ -x venv/bin/pip ] && venv/bin/python -c "import sys; sys.exit(sys.version_info < (3, 12))" || { rm -rf venv; uv venv --seed --python 3.12 venv; }
 fi
 venv/bin/python --version
 [ -x venv/bin/pip ] || { echo "no environment (venv/bin/pip is missing): not starting; this says nothing about the GPU"; echo 9 > out/DONE; exit 9; }
