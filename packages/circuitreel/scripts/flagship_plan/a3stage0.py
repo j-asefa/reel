@@ -36,7 +36,7 @@ def save():
 def pair(name):
     if C.SMOKE:
         return C.tiny_pair(OUT)
-    return C.load(name, "base"), C.load(name, "tuned")
+    return C.load(name, "base", torch.bfloat16), C.load(name, "tuned", torch.bfloat16)      # stage 0 measures in bf16
 
 
 def cot_rows(tok, prompts, gens):

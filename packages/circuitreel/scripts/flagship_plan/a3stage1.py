@@ -69,7 +69,7 @@ if "speed" not in res:
 if "gen" not in keep:
     g = {}
     for which, m in (("tuned", tuned), ("base", base)):
-        out, st = C.generate(m, tok, prompts, C.max_new(a.model), batch=C.GEN_BATCH, sample=SAMPLE, seeds=list(range(len(dev))), note=f"{a.model} {which} dev")
+        out, st = C.generate(m, tok, prompts, C.max_new(a.model), batch=C.gen_batch(a.model), sample=SAMPLE, seeds=list(range(len(dev))), note=f"{a.model} {which} dev")
         ok = C.grade([tok.decode(x, skip_special_tokens=True) for x in out], [p["answer"] for p in dev])
         g[which] = {"tokens": out, "correct": ok, "stats": st}
     keep["gen"] = g
@@ -247,6 +247,10 @@ res["stream_exact"] = all(m_["largest_stream_gap"] == 0.0 for m_ in keep["eval_m
 save()
 
 # ---------------------------------------------------------------------- 4. EAP-IG in float32 against bf16, the donor off the GPU
+FLOAT32 = C.dtype_of(a.model) == torch.float32
+res["precision"] = "float32" if FLOAT32 else "bf16"
+if FLOAT32:
+    keep["precision"] = {"not_applicable": "every pass of this model ran in float32", "rank_agreement_all_nodes": 1.0}
 if "precision" not in keep and not C.SMOKE:
     short = sorted(sel, key=lambda i: len(g["tuned"]["tokens"][i]))[:N_PRECISION]
     e16 = pooled([A.eap_ig(base, tuned, *row(i), m=keep["eap_steps"]["m"]) for i in short])

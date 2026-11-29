@@ -73,8 +73,19 @@ class TinyTok:
         return "".join(chr(97 + (i % 26)) for i in ids)
 
 
-def load(name: str, which: str, dtype=torch.bfloat16, device=DEV):
+def dtype_of(name: str):
+    """The precision a model's stages run in. SimpleRL-Zero failed stage 0's bf16-against-float32 gate on accuracy
+    (0.79 against 0.76 on 100 problems; the gate is 2 points), so it runs in float32, the precision of its file."""
+    return torch.float32 if name == "simplerl" else torch.bfloat16
+
+
+def gen_batch(name: str) -> int:
+    return 32 if dtype_of(name) == torch.float32 else GEN_BATCH      # two float32 7B models leave less room for the cache
+
+
+def load(name: str, which: str, dtype=None, device=DEV):
     from transformers import AutoModelForCausalLM
+    dtype = dtype or dtype_of(name)
     repo, short = MODELS[name][which]
     return AutoModelForCausalLM.from_pretrained(repo, revision=pinned(repo, short), torch_dtype=dtype).to(device).eval()
 
