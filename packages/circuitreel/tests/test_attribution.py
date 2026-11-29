@@ -234,3 +234,93 @@ def test_a_model_this_cannot_read_is_refused():
     from transformers import GPT2Config, GPT2LMHeadModel
     with pytest.raises(A.AttributionError):
         A.Parts(GPT2LMHeadModel(GPT2Config(n_layer=1, n_head=2, n_embd=16, vocab_size=50)))
+
+
+# ---------------------------------------------------------------------- many positions a prompt
+
+def labels_of(ids, last, first=4):
+    """Next-token labels at positions first..last-1 of each row, -1 elsewhere."""
+    t = torch.full(ids.shape, -1, dtype=torch.long)
+    for b in range(ids.shape[0]):
+        t[b, first:int(last[b])] = ids[b, first + 1:int(last[b]) + 1]
+    return t
+
+
+def test_one_scored_position_at_the_end_is_the_last_token_metric(world):
+    host, donor, ids, last, targets = world
+    two = torch.full(ids.shape, -1, dtype=torch.long)
+    two[torch.arange(5), last] = targets
+    with torch.no_grad():
+        assert torch.allclose(A.forward_metric(host, ids, last, two)[0], A.forward_metric(host, ids, last, targets)[0], atol=1e-12)
+    e1, e2 = A.eap_ig(host, donor, ids, last, targets, m=2), A.eap_ig(host, donor, ids, last, two, m=2)
+    for k in ("out_head", "out_mlp", "in_head", "in_final", "host", "donor_final"):
+        assert torch.allclose(e1[k], e2[k], rtol=1e-8, atol=1e-11), k
+    p1, p2 = A.path_patch_logit(host, donor, ids, last, targets, norm="free"), A.path_patch_logit(host, donor, ids, last, two, norm="free")
+    assert torch.allclose(p1["head"], p2["head"], atol=1e-11) and torch.allclose(p1["mlp"], p2["mlp"], atol=1e-11)
+    sets = [[(0, 1)], [(1, 2), (3, 0)]]
+    o1, o2 = A.output_patch(host, donor, ids, last, targets, sets), A.output_patch(host, donor, ids, last, two, sets)
+    assert torch.allclose(o1["effect"], o2["effect"], atol=1e-11) and "top" not in o2
+
+
+def test_the_metric_over_positions_is_the_mean_log_probability_of_the_continuation(world):
+    host, _, ids, last, _ = world
+    lab = labels_of(ids, last)
+    with torch.no_grad():
+        full = host(input_ids=ids, attention_mask=A._mask(ids, last)).logits.log_softmax(-1)
+        ref = torch.stack([full[b, 4:int(last[b])].gather(-1, ids[b, 5:int(last[b]) + 1, None]).mean() for b in range(5)])
+        assert torch.allclose(A.forward_metric(host, ids, last, lab, chunk=7)[0], ref, atol=1e-11)
+
+
+def test_edge_attribution_over_positions(world):
+    host, donor, ids, last, _ = world
+    lab = labels_of(ids, last)
+    r = A.eap_ig(host, donor, ids, last, lab, m=10)
+    assert r["cut_error"] < 0.01, r["cut_error"]
+    assert torch.allclose(r["out_head"].sum((1, 2)) + r["out_mlp"].sum(1), r["in_attn"].sum(1) + r["in_mlp"].sum(1) + r["in_final"], rtol=1e-8, atol=1e-12)
+    z = A.eap_ig(host, host, ids, last, lab, m=2)
+    assert all(float(z[k].abs().max()) == 0.0 for k in ("out_head", "out_mlp", "in_head", "in_final"))
+    assert A.eap_ig(host, donor, ids, last, lab, m=10, _fault="sign")["cut_error"] > 0.5
+
+
+def test_the_direct_path_over_positions_is_the_mean_of_each_positions_own(world):
+    host, donor, ids, last, _ = world
+    lab = labels_of(ids, last)
+    sets = [[(0, 1), (0, 4), (2, 3)], [(1, h) for h in range(8)]]
+    for own in ("free", "frozen"):
+        got = A.path_patch_logit(host, donor, ids, last, lab, own_mlp=own, norm="free", sets=sets, rows=3)
+        whole = A.path_patch_logit(host, donor, ids, last, lab, own_mlp=own, norm="free", sets=sets, rows=1000)
+        assert torch.allclose(got["head"], whole["head"], atol=1e-12) and torch.allclose(got["set"], whole["set"], atol=1e-12)
+        assert "set_top" not in got
+        # the second implementation: one position at a time, each as a last token (later tokens cannot reach it)
+        for b in (0, 3):
+            per = []
+            for t in range(4, int(last[b])):
+                one = A.path_patch_logit(host, donor, ids[b:b + 1], torch.tensor([t]), ids[b:b + 1, t + 1], own_mlp=own, norm="free", sets=sets)
+                per.append((one["head"][0], one["mlp"][0], one["set"][0]))
+            for k, name in enumerate(("head", "mlp", "set")):
+                assert torch.allclose(got[name][b], torch.stack([x[k] for x in per]).mean(0), rtol=1e-8, atol=1e-11), (own, b, name)
+    only = A.path_patch_logit(host, donor, ids, last, lab, own_mlp="free", norm="free", sets=sets, sets_only=True, rows=5)
+    free = A.path_patch_logit(host, donor, ids, last, lab, own_mlp="free", norm="free", sets=sets, rows=3)
+    assert torch.allclose(only["set"], free["set"], atol=1e-12) and "head" not in only
+    low = A.path_patch_logit(host, donor, ids, last, lab, norm="free", unembed_dtype=torch.float32)
+    ref = A.path_patch_logit(host, donor, ids, last, lab, norm="free")
+    assert torch.allclose(low["head"], ref["head"].float(), atol=1e-4) and not torch.equal(low["head"].double(), ref["head"])
+
+
+def test_the_output_patch_over_positions_against_the_paste_written_out(world):
+    host, donor, ids, last, _ = world
+    lab = labels_of(ids, last)
+    P = A.Parts(host)
+    c1 = A.cache(donor, ids, last)
+    o = A.output_patch(host, donor, ids, last, lab, [[(1, 0), (1, 5)]])
+
+    def paste(mod, args):
+        x = args[0].clone().view(5, -1, 8, 8)
+        x[:, :, [0, 5]] = c1["a"][1].view(5, -1, 8, 8)[:, :, [0, 5]]
+        return (x.view(5, -1, 64),)
+    with torch.no_grad():
+        base = A.forward_metric(host, ids, last, lab)[0]
+        k = P.blocks[1].self_attn.o_proj.register_forward_pre_hook(paste)
+        ref = A.forward_metric(host, ids, last, lab)[0] - base
+        k.remove()
+    assert torch.allclose(o["effect"][:, 0], ref, atol=1e-11) and torch.allclose(o["host"], base, atol=1e-11)

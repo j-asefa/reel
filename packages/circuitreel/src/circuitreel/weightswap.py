@@ -252,6 +252,97 @@ def transplant_split(host, donor, heads: Sequence[Head], which: str):
                 pa[idx] = old
 
 
+@torch.no_grad()
+def two_pass_k2(host, donor, heads: Sequence[Head], ids, last, targets, kv_groups: bool = True, foils=None, exact: bool = True) -> dict:
+    """A paste of ``heads``' outputs from ``donor`` into ``host``, and the same paste when the outputs are computed
+    with the **host's** query weights for those heads (``kv_groups=False``, "k") or the host's queries and its keys
+    and values for their sharing groups (``kv_groups=True``, "k2"), reading a stream that is exactly the donor's.
+
+    For two full models, where ``circuitreel.adaptermask`` (an attached adapter) does not apply. If the second paste
+    works as well as the first, what the heads carried was the stream they read, not their own query, key and value
+    weights. Three passes: (1) the donor, keeping every layer's ``o_proj`` input; (2) the donor with the host's
+    rows (and their biases) for the chosen heads, recording those layers' ``o_proj`` inputs and then putting pass 1's
+    back, so that everything downstream is pass 1 again: the final hidden state must equal pass 1's (``exact``:
+    bit for bit, else to 1e-6 of its largest value); (3) the host with the chosen heads' outputs replaced.
+
+    ``ids``, ``last``, ``targets``, ``foils``: as ``circuitreel.attribution.forward_metric`` takes them (``targets`` of
+    two dimensions scores many positions). Returns the metric per prompt for ``host``, ``donor``, ``paste`` and
+    ``hybrid``, the last-token logits of the two pastes when one position is scored, and ``stream_gap``."""
+    from .attribution import _mask, forward_metric
+    lay = layout(host)
+    HL, DL = attention_layers(host), attention_layers(donor)
+    if any(_gpt2(a) for a in HL):
+        raise SwapError("two_pass_k2 needs separate q_proj, k_proj, v_proj and o_proj")
+    dev = next(host.parameters()).device
+    ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
+    foils = None if foils is None else foils.to(dev)
+    heads = sorted({(int(l), int(h)) for l, h in heads})
+    by_layer: Dict[int, List[int]] = {}
+    for l, h in heads:
+        by_layer.setdefault(l, []).append(h)
+    hd, nh = lay["head_dim"], lay["heads"]
+    was = (host.training, donor.training)
+    host.eval(), donor.eval()
+
+    def stream(model, hooks):
+        try:
+            return model.get_decoder()(input_ids=ids, attention_mask=_mask(ids, last), use_cache=False)[0]
+        finally:
+            for k in hooks:
+                k.remove()
+
+    a1 = {}
+    h1 = stream(donor, [DL[l].o_proj.register_forward_pre_hook(lambda mod, args, l=l: a1.__setitem__(l, args[0].detach())) for l in range(len(DL))])
+    saved = []
+    for l, h in heads:
+        rows = slice(h * hd, (h + 1) * hd)
+        todo = [(DL[l].q_proj, HL[l].q_proj, rows)]
+        if kv_groups:
+            g = h * lay["kv_heads"] // nh
+            krows = slice(g * hd, (g + 1) * hd)
+            todo += [(DL[l].k_proj, HL[l].k_proj, krows), (DL[l].v_proj, HL[l].v_proj, krows)]
+        for pd, ph, r in todo:
+            for name in ("weight", "bias"):
+                td, th = getattr(pd, name, None), getattr(ph, name, None)
+                if td is not None:
+                    saved.append((td, r, td[r].clone()))
+                    td[r] = th[r].to(td.dtype)
+    hyb = {}
+
+    def record(mod, args, l):
+        hyb[l] = args[0].detach().clone()
+        return (a1[l],)
+    try:
+        h2 = stream(donor, [DL[l].o_proj.register_forward_pre_hook(lambda mod, args, l=l: record(mod, args, l)) for l in by_layer])
+    finally:
+        for t, r, old in reversed(saved):
+            t[r] = old
+    gap = float((h2.double() - h1.double()).abs().max())
+    if gap > (0.0 if exact else 1e-6 * float(h1.double().abs().max())):
+        raise SwapError(f"the donor's stream moved by {gap:.3g} in the second pass: the hybrid outputs were not computed on the donor's own stream")
+
+    def pasted(src):
+        def edit(mod, args, l):
+            x = args[0].clone()
+            b, t, _ = x.shape
+            x.view(b, t, nh, hd)[:, :, by_layer[l]] = src[l].view(b, t, nh, hd)[:, :, by_layer[l]].to(x.dtype)
+            return (x,)
+        hooks = [HL[l].o_proj.register_forward_pre_hook(lambda mod, args, l=l: edit(mod, args, l)) for l in by_layer]
+        try:
+            return forward_metric(host, ids, last, targets, foils)
+        finally:
+            for k in hooks:
+                k.remove()
+    out = {"host": forward_metric(host, ids, last, targets, foils)[0].cpu(), "donor": forward_metric(donor, ids, last, targets, foils)[0].cpu(), "stream_gap": gap}
+    for name, src in (("paste", a1), ("hybrid", hyb)):
+        m, lg = pasted(src)
+        out[name] = m.cpu()
+        if lg is not None:
+            out[name + "_logits"] = lg.cpu()
+    host.train(was[0]), donor.train(was[1])
+    return out
+
+
 def mlp_layers(model) -> list:
     """The model's MLP modules, in order: those with an ``up_proj`` and a ``down_proj``, or GPT-2's ``c_fc`` and
     ``c_proj``. Empty when it has none."""

@@ -87,7 +87,7 @@ def metric(logits: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Te
     logits = _f32(logits)
     t = targets.view(*targets.shape, *([1] * (logits.dim() - targets.dim() - 1)), 1).expand(*logits.shape[:-1], 1)
     if foils is None:
-        return logits.log_softmax(-1).gather(-1, t).squeeze(-1)
+        return logits.gather(-1, t).squeeze(-1) - logits.logsumexp(-1)
     f = foils.view(*foils.shape, *([1] * (logits.dim() - foils.dim() - 1)), 1).expand(*logits.shape[:-1], 1)
     return (logits.gather(-1, t) - logits.gather(-1, f)).squeeze(-1)
 
@@ -111,6 +111,50 @@ def last_logits(model, ids: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
     7B model's logits at every position of 64 prompts are gigabytes that nothing here reads)."""
     hidden = model.get_decoder()(input_ids=ids, attention_mask=_mask(ids, last), use_cache=False)[0]
     return model.get_output_embeddings()(_rows(hidden, last))
+
+
+def _where(last: torch.Tensor, targets: torch.Tensor):
+    """``(row, position, token, sequence?)`` of every scored position. ``targets`` of one dimension: one position a
+    prompt, its last, where ``targets[b]`` is predicted. Of two dimensions ``[batch, positions]``: every position
+    whose entry is not negative, where ``targets[b, t]`` is the token predicted *at* position ``t`` (the next token),
+    and the prompt's score is the mean over its positions."""
+    if targets.dim() == 1:
+        return torch.arange(targets.shape[0], device=targets.device), last.to(targets.device), targets, False
+    bi, ti = (targets >= 0).nonzero(as_tuple=True)
+    if bi.numel() == 0 or bi.unique().numel() != targets.shape[0]:
+        raise AttributionError("a prompt has no scored position")
+    return bi, ti, targets[bi, ti], True
+
+
+def _per_prompt(values: torch.Tensor, bi: torch.Tensor, n: int) -> torch.Tensor:
+    """The mean of ``values`` ``[positions, ...]`` over each prompt's positions: ``[prompts, ...]``."""
+    out = torch.zeros(n, *values.shape[1:], dtype=values.dtype, device=values.device).index_add_(0, bi.to(values.device), values)
+    count = torch.zeros(n, dtype=values.dtype, device=values.device).index_add_(0, bi.to(values.device), torch.ones_like(bi, dtype=values.dtype).to(values.device))
+    return out / count.view(n, *([1] * (values.dim() - 1)))
+
+
+def _read_stream(P: "Parts", x: torch.Tensor, where, foils, chunk: int = 256) -> torch.Tensor:
+    """The metric per prompt when the final norm reads ``x`` ``[batch, positions, d]`` and ``P`` unembeds it."""
+    bi, ti, tok, seq = where
+    rows = x[bi, ti]
+    parts = [metric(P.unembed(P.final_norm(rows[i:i + chunk])), tok[i:i + chunk], None if foils is None else foils[bi[i:i + chunk]])
+             for i in range(0, rows.shape[0], chunk)]
+    got = torch.cat(parts)
+    return _per_prompt(got, bi, x.shape[0]) if seq else got
+
+
+def forward_metric(model, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None, chunk: int = 256):
+    """``(metric per prompt, logits at the last token or None)`` for one pass of ``model``. The unembedding runs only
+    on scored positions, a chunk at a time. Gradients flow if they are enabled."""
+    hidden = model.get_decoder()(input_ids=ids, attention_mask=_mask(ids, last), use_cache=False)[0]
+    bi, ti, tok, seq = _where(last, targets)
+    un = model.get_output_embeddings()
+    if not seq:
+        logits = un(hidden[bi, ti])
+        return metric(logits, tok, foils), logits
+    rows = hidden[bi, ti]
+    got = torch.cat([metric(un(rows[i:i + chunk]), tok[i:i + chunk], None if foils is None else foils[bi[i:i + chunk]]) for i in range(0, rows.shape[0], chunk)])
+    return _per_prompt(got, bi, ids.shape[0]), None
 
 
 @torch.no_grad()
@@ -167,6 +211,7 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
     ``|sum(donor_final - host)|``.
 
     ``autocast``: run the connected passes under that dtype (``torch.bfloat16``); the scores are summed in float32.
+    ``targets`` of two dimensions scores many positions a prompt: see ``_where``.
     """
     P, D = Parts(host), Parts(donor)
     if (P.L, P.H, P.KV, P.d) != (D.L, D.H, D.KV, D.d):
@@ -231,8 +276,8 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
                 seen["xf"] = [None]
                 with torch.enable_grad():
                     with torch.autocast(device_type=dev.type, dtype=autocast or torch.bfloat16, enabled=autocast is not None):
-                        logits = last_logits(host, ids, last)
-                    metric(logits, targets, foils).sum().backward()
+                        score = forward_metric(host, ids, last, targets, foils)[0]
+                    score.sum().backward()
                 with torch.no_grad():
                     g = lambda t: f32(t.grad)      # noqa: E731
                     gf = g(seen["xf"][0])
@@ -266,9 +311,12 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
             h.remove()
     with torch.no_grad():
         res["in_head"] = res["in_query"] + res["in_kv"].repeat_interleave(P.per, dim=2) / P.per
-        res["host"] = metric(c0["logits"], targets, foils)
-        res["donor"] = metric(c1["logits"], targets, foils)
-        res["donor_final"] = metric(P.unembed(P.final_norm(_rows(c1["xf"], last).to(c0["xf"].dtype))), targets, foils)
+        where = _where(last, targets)
+        if where[3]:
+            res["host"], res["donor"] = _read_stream(P, c0["xf"], where, foils), _read_stream(D, c1["xf"], where, foils)
+        else:
+            res["host"], res["donor"] = metric(c0["logits"], targets, foils), metric(c1["logits"], targets, foils)
+        res["donor_final"] = _read_stream(P, c1["xf"].to(c0["xf"].dtype), where, foils)
         gap = float((res["donor_final"] - res["host"]).sum())
         res["cut_error"] = abs(float(res["in_final"].sum()) - gap) / max(abs(gap), 1e-12)
     return {k: (v.detach().cpu() if torch.is_tensor(v) else v) for k, v in res.items()}
@@ -291,7 +339,8 @@ def _frozen_scale(norm, x0: torch.Tensor):
 @torch.no_grad()
 def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None,
                      own_mlp: str = "free", norm: str = "frozen", space: str = "input", caches: Optional[tuple] = None,
-                     sets: Optional[Sequence[Sequence[Head]]] = None, sets_only: bool = False) -> dict:
+                     sets: Optional[Sequence[Sequence[Head]]] = None, sets_only: bool = False, rows: Optional[int] = None,
+                     unembed_dtype: Optional[torch.dtype] = None) -> dict:
     """The change in the host's metric when one part's output is the donor's and every later layer's attention and MLP
     outputs are held at the host's: ``{"head": [batch, layers, heads], "mlp": [batch, layers], "host": [batch]}``.
 
@@ -303,7 +352,13 @@ def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets
     ``sets``: also several heads at once, ``"set": [batch, sets]`` and ``"set_top"``, the token then predicted. The
     heads' changes are summed; with ``own_mlp="free"`` each layer's MLP reads the changes of that layer's heads in
     the set and of no earlier layer (an earlier head's path through a later MLP is not a direct path).
-    ``sets_only``: skip the single heads and the MLPs (``"head"`` and ``"mlp"`` are then absent)."""
+    ``sets_only``: skip the single heads and the MLPs (``"head"`` and ``"mlp"`` are then absent).
+
+    With ``targets`` of two dimensions every scored position is read (see ``_where``) and a prompt's effect is the mean
+    over its positions: with later attention held, a head's output at a position reaches that position's logits only.
+    Positions go through ``rows`` at a time (64 unless given), so the logits of a long text are never held at once;
+    ``"set_top"`` is then absent. ``unembed_dtype`` unembeds in that precision (``torch.bfloat16``): check it against
+    the default before relying on it."""
     if own_mlp not in ("free", "frozen") or norm not in ("free", "frozen") or space not in ("input", "contribution"):
         raise AttributionError("own_mlp and norm are 'free' or 'frozen'; space is 'input' or 'contribution'")
     P, D = Parts(host), Parts(donor)
@@ -311,59 +366,77 @@ def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets
     ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
     foils = None if foils is None else foils.to(dev)
     c0, c1 = caches or (cache(host, ids, last, P), cache(donor, ids, last, D))
-    B = ids.shape[0]
-    xf = _rows(c0["xf"], last)                                                   # [B, d]
-    scale = _frozen_scale(P.final_norm, xf) if norm == "frozen" else None
-
-    def read(delta):                                     # delta [B, n, d] -> change in the metric [B, n], and the host's
-        # The untouched stream goes through in the same batch as the changed ones, as one more row: the same
-        # arithmetic on both sides, so a change of exactly nothing reads as exactly nothing.
-        x = xf[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
-        lg = P.unembed(x * scale[:, None, :] if scale is not None else P.final_norm(x))
-        got = metric(lg, targets, foils)
-        if tops is not None:
-            tops.append(lg[:, :-1].argmax(-1).cpu())
-        return got[:, :-1] - got[:, -1:], got[:, -1]
-
-    out = {"head": None, "mlp": None, "host": None}
-    heads, mlps, tops = [], [], None
+    BI, TI, TOK, seq = _where(last, targets)
+    N = BI.shape[0]
+    rows = rows or (64 if seq else N)
     members = [[[int(h) for l_, h in st if int(l_) == l] for st in (sets or [])] for l in range(P.L)]
-    total = torch.zeros(B, len(sets or []), P.d, dtype=xf.dtype, device=dev)
-    for l in range(P.L):
-        a0, a1 = _rows(c0["a"][l], last).view(B, P.H, P.hd), _rows(c1["a"][l], last).view(B, P.H, P.hd)
-        w0, w1 = P.wo(l).view(P.d, P.H, P.hd), D.wo(l).view(P.d, P.H, P.hd)
-        if space == "input":
-            delta = torch.einsum("dhk,bhk->bhd", w0, a1 - a0)
-        else:
-            delta = torch.einsum("dhk,bhk->bhd", w1, a1) - torch.einsum("dhk,bhk->bhd", w0, a0)
-        direct = delta
-        blk = P.blocks[l]
-        if own_mlp == "free" and not sets_only:
-            xm = _rows(c0["xm"][l], last)[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
-            mo = blk.mlp(blk.post_attention_layernorm(xm))
-            delta = delta + mo[:, :-1] - mo[:, -1:]
-        for j, hs in enumerate(members[l]):
-            if hs:
-                own = direct[:, hs].sum(1)
-                if own_mlp == "free":
-                    both = torch.stack([own, torch.zeros_like(own)], 1)
-                    mo = blk.mlp(blk.post_attention_layernorm(_rows(c0["xm"][l], last)[:, None, :] + both))
-                    own = own + mo[:, 0] - mo[:, 1]
-                total[:, j] += own
-        if sets_only:
-            continue
-        eff, base = read(delta)
-        heads.append(eff.cpu())
-        mlps.append(read((_rows(c1["mo"][l], last) - _rows(c0["mo"][l], last))[:, None, :])[0][:, 0].cpu())
-        out["host"] = base.cpu()
-    if not sets_only:
-        out["head"], out["mlp"] = torch.stack(heads, 1), torch.stack(mlps, 1)
-    else:
-        del out["head"], out["mlp"]
-    if sets:
-        tops = []
-        eff, base = read(total)
-        out["set"], out["host"], out["set_top"] = eff.cpu(), base.cpu(), tops[0]
+    un_w = P.unembed.weight if unembed_dtype is None else P.unembed.weight.to(unembed_dtype)
+    un_b = getattr(P.unembed, "bias", None)
+    got = {"head": [], "mlp": [], "host": [], "set": [], "set_top": []}
+    for start in range(0, N, rows):
+        bi, ti, tok = BI[start:start + rows], TI[start:start + rows], TOK[start:start + rows]
+        fo = None if foils is None else foils[bi]
+        B = bi.shape[0]
+        at = lambda x: x[bi, ti]                                                 # noqa: E731
+        xf = at(c0["xf"])                                                        # [B, d]
+        scale = _frozen_scale(P.final_norm, xf) if norm == "frozen" else None
+        tops = None
+
+        def read(delta):                                 # delta [B, n, d] -> change in the metric [B, n], and the host's
+            # The untouched stream goes through in the same batch as the changed ones, as one more row: the same
+            # arithmetic on both sides, so a change of exactly nothing reads as exactly nothing.
+            x = xf[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
+            x = x * scale[:, None, :] if scale is not None else P.final_norm(x)
+            lg = F.linear(x.to(un_w.dtype), un_w, un_b if un_b is None else un_b.to(un_w.dtype))
+            m_ = metric(lg, tok, fo)
+            if tops is not None:
+                tops.append(lg[:, :-1].argmax(-1).cpu())
+            return m_[:, :-1] - m_[:, -1:], m_[:, -1]
+
+        heads, mlps = [], []
+        total = torch.zeros(B, len(sets or []), P.d, dtype=xf.dtype, device=dev)
+        for l in range(P.L):
+            a0, a1 = at(c0["a"][l]).view(B, P.H, P.hd), at(c1["a"][l]).view(B, P.H, P.hd)
+            w0, w1 = P.wo(l).view(P.d, P.H, P.hd), D.wo(l).view(P.d, P.H, P.hd)
+            if space == "input":
+                delta = torch.einsum("dhk,bhk->bhd", w0, a1 - a0)
+            else:
+                delta = torch.einsum("dhk,bhk->bhd", w1, a1) - torch.einsum("dhk,bhk->bhd", w0, a0)
+            direct = delta
+            blk = P.blocks[l]
+            if own_mlp == "free" and not sets_only:
+                xm = at(c0["xm"][l])[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
+                mo = blk.mlp(blk.post_attention_layernorm(xm))
+                delta = delta + mo[:, :-1] - mo[:, -1:]
+            for j, hs in enumerate(members[l]):
+                if hs:
+                    own = direct[:, hs].sum(1)
+                    if own_mlp == "free":
+                        both = torch.stack([own, torch.zeros_like(own)], 1)
+                        mo = blk.mlp(blk.post_attention_layernorm(at(c0["xm"][l])[:, None, :] + both))
+                        own = own + mo[:, 0] - mo[:, 1]
+                    total[:, j] += own
+            if sets_only:
+                continue
+            eff, base = read(delta)
+            heads.append(eff)
+            mlps.append(read((at(c1["mo"][l]) - at(c0["mo"][l]))[:, None, :])[0][:, 0])
+        if not sets_only:
+            got["head"].append(torch.stack(heads, 1))
+            got["mlp"].append(torch.stack(mlps, 1))
+        if sets:
+            tops = []
+            eff, base = read(total)
+            got["set"].append(eff)
+            got["set_top"].append(tops[0])
+        got["host"].append(base)
+    out = {}
+    for k in ("head", "mlp", "host", "set"):
+        if got[k]:
+            v = torch.cat(got[k])
+            out[k] = (_per_prompt(v, BI, ids.shape[0]) if seq else v).cpu()
+    if got["set_top"] and not seq:
+        out["set_top"] = torch.cat(got["set_top"])
     return out
 
 
@@ -378,7 +451,9 @@ def output_patch(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: to
     ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
     foils = None if foils is None else foils.to(dev)
     c0, c1 = caches or (cache(host, ids, last, P), cache(donor, ids, last, D))
-    base = metric(c0["logits"], targets, foils)
+    where = _where(last, targets)
+    seq = where[3]
+    base = _read_stream(P, c0["xf"], where, foils) if seq else metric(c0["logits"], targets, foils)
     B = ids.shape[0]
     eff, top = torch.zeros(B, len(sets), dtype=base.dtype), torch.zeros(B, len(sets), dtype=torch.long)
     for j, heads in enumerate(sets):
@@ -393,10 +468,14 @@ def output_patch(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: to
 
         hooks = [P.blocks[l].self_attn.o_proj.register_forward_pre_hook(lambda mod, args, l=l: edit(mod, args, l)) for l in by_layer]
         try:
-            lg = last_logits(host, ids, last)
+            got, lg = forward_metric(host, ids, last, targets, foils)
         finally:
             for h in hooks:
                 h.remove()
-        eff[:, j] = (metric(lg, targets, foils) - base).cpu()
-        top[:, j] = lg.argmax(-1).cpu()
-    return {"effect": eff, "host": base.cpu(), "top": top, "host_top": c0["logits"].argmax(-1).cpu(), "donor_top": c1["logits"].argmax(-1).cpu()}
+        eff[:, j] = (got - base).cpu()
+        if lg is not None:
+            top[:, j] = lg.argmax(-1).cpu()
+    out = {"effect": eff, "host": base.cpu()}
+    if not seq:
+        out.update(top=top, host_top=c0["logits"].argmax(-1).cpu(), donor_top=c1["logits"].argmax(-1).cpu())
+    return out

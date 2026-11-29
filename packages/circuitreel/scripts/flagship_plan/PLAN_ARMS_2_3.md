@@ -444,10 +444,29 @@ good speed ($29 to $57); up to 18 hours ($88) at the slow end of revision 4's th
 * **Review.** The reviewer of this plan is the author of the plan it replaces, and its author reviewed that plan.
   No third party has read either.
 
+## 9a. Order of work (agreed with trillium, 2026-11-29; no test or threshold depends on it)
+
+Both arms are frozen together, before the first paid rental of either, so that neither is tuned on the other's
+results. Arm 2's prompts and their hash, and the Phase 0 tests of Arm 2's code, are committed before Arm 2's first
+rental without any edit to its frozen design. At most two H100s are planned at once: Hyperbolic refused or stalled
+a third rental in `layer_bands` and `em_heads_check`, and left one of Arm 1's eight in "Pending".
+
+1. Phase 0 items 2, 3, 5 and 7 (what Arm 3 needs), and the MATH test set's revision pinned.
+2. Arm 3 Stage 0 on one H100, then Stage 1 on two (one model each), while Phase 0 items 1, 4 and 6 and Arm 2's
+   **140** prompts (36 development, 24 reserve, 80 held-out) are finished.
+3. Arm 2's pilot on two H100s.
+4. Arm 3 Stage 2 on two H100s while the pilot is judged.
+5. After the pilot's gate, Arm 2's other four organisms, two at a time.
+
 ## 10. Open decisions for the owner
 
 1. The caps of section 8.
-2. Judge 2: is an `OPENAI_API_KEY` available, or is another second judge family to be pinned before the freeze?
+2. Judge 2. The owner (2026-11-29): "For the judges, use the ant cli and the codex cli." Checked the same day: `ant`
+   is logged in and `claude-sonnet-5-5` answers; `codex` is logged in with a ChatGPT account, answers on
+   `gpt-6.2-sol`, and refuses the pinned `gpt-4.1-2025-04-14`. Through codex the judge is an agent session (no
+   temperature setting, about 9,400 tokens of its own instructions a call, billed against the account's limits and
+   not per token). Whether Judge 2 becomes `gpt-6.2-sol` through codex is the owner's to say; if so, section 6's
+   judge lines and the judge cap are revised before the freeze.
 3. Whether Arm 3 runs at all after Arm 2, given section 7's first paragraph.
 4. Whether a third party (windflower, say) reads this file before the freeze.
 
