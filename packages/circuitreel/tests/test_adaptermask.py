@@ -147,3 +147,243 @@ def test_an_adapter_on_some_projections_only_is_masked_where_it_is(world):
     assert gap(rig.forward(rig.base_weights(modules=MLP), {"input_ids": ids})[:, -1], last(merged, ids)) < 1e-5 * moved   # nothing there to remove
     with pytest.raises(ValueError, match="no LoRA layers were found"):
         AttachedAdapter(get_peft_model(copy.deepcopy(clean), LoraConfig(r=2, target_modules=["lm_head"])))
+
+
+# ------------------------------------------------- neurons, singular directions, norms, batches: float64 throughout
+
+@pytest.fixture(scope="module", params=[True, False], ids=["rslora", "lora"])
+def exact(request):
+    from tiny_lora import lora_world
+    w = lora_world("qwen", request.param, r=6, alpha=12)
+    w["rig"] = AttachedAdapter(w["attached"])
+    w["ids"] = torch.randint(5, 299, (3, 24), generator=torch.Generator().manual_seed(4))
+    w["moved"] = gap(last(w["merged"], w["ids"]), last(w["clean"], w["ids"]))
+    return w
+
+
+def module(model, li, m):
+    return getattr(model.model.layers[li].self_attn if m in ATT else model.model.layers[li].mlp, m)
+
+
+def update(w, li, m):
+    """The dense update of one module, built here from PEFT's own tensors: scale * B @ A."""
+    mod = module(w["attached"].get_base_model(), li, m)
+    return (w["scale"] * mod.lora_B["default"].weight @ mod.lora_A["default"].weight).detach()
+
+
+def with_updates(w, changed: dict):
+    """The merged model, with the update of each module in ``changed`` replaced by the dense one given."""
+    out = copy.deepcopy(w["merged"])
+    with torch.no_grad():
+        for (li, m), dw in changed.items():
+            module(out, li, m).weight.copy_(module(w["clean"], li, m).weight + dw)
+    return out
+
+
+def without_neurons(w, layer_neurons, down=True):
+    changed = {}
+    for li, idx in layer_neurons.items():
+        for m in ("gate_proj", "up_proj"):
+            changed[(li, m)] = update(w, li, m)
+            changed[(li, m)][idx] = 0
+        if down:
+            changed[(li, "down_proj")] = update(w, li, "down_proj")
+            changed[(li, "down_proj")][:, idx] = 0
+    return with_updates(w, changed)
+
+
+def without_directions(w, drops):
+    changed = {}
+    for (li, m), idx in drops.items():
+        u, s, vh = torch.linalg.svd(update(w, li, m), full_matrices=False)       # the dense matrix's own SVD
+        s[idx] = 0
+        changed[(li, m)] = (u * s) @ vh
+    return with_updates(w, changed)
+
+
+def factors(rig):
+    return {k: p.data.clone() for k, p in rig.P.items()}
+
+
+def test_the_scale_is_each_modules_own(exact):
+    rig = exact["rig"]
+    assert len(rig.scale) == 4 * 7 and all(s == pytest.approx(exact["scale"]) for s in rig.scale.values())
+    assert exact["scale"] == pytest.approx(12 / 6 ** 0.5) or exact["scale"] == pytest.approx(2.0)
+    assert gap(rig.forward({}, {"input_ids": exact["ids"]})[:, -1], last(exact["merged"], exact["ids"])) < 1e-8 * exact["moved"]
+
+
+def test_the_norms_are_those_of_the_dense_update(exact):
+    rig = exact["rig"]
+    n = rig.update_norms()
+    dense = {(li, m): update(exact, li, m) for li in range(4) for m in ATT + MLP}
+    total = sum(float(d.pow(2).sum()) for d in dense.values())
+    assert abs(n["total"] - total) < 1e-10 * total
+    assert all(abs(n["module"][k] - float(d.pow(2).sum())) < 1e-10 * total for k, d in dense.items())
+    head = torch.stack([torch.stack([dense[(li, "q_proj")][rig.hs(h)].pow(2).sum() + dense[(li, "o_proj")][:, rig.hs(h)].pow(2).sum() for h in range(8)]) for li in range(4)])
+    neuron = torch.stack([dense[(li, "gate_proj")].pow(2).sum(1) + dense[(li, "up_proj")].pow(2).sum(1) + dense[(li, "down_proj")].pow(2).sum(0) for li in range(4)])
+    assert n["head"].shape == (4, 8) and n["neuron"].shape == (4, 128)
+    assert float((n["head"] - head).abs().max()) < 1e-10 * total and float((n["neuron"] - neuron).abs().max()) < 1e-10 * total
+    assert abs(n["p_qo"] - float(head.sum()) / total) < 1e-10 and 0 < n["p_qo"] < 1
+    assert abs(float(n["neuron"].sum()) - sum(n["module"][(li, m)] for li in range(4) for m in MLP)) < 1e-10 * total
+    # the factors' own norms are another number: |B|^2 |A|^2 is not |scale * B @ A|^2
+    wrong = sum(float(rig.P[(li, m, "A")].data.pow(2).sum() * rig.P[(li, m, "B")].data.pow(2).sum()) for li in range(4) for m in ATT + MLP)
+    assert abs(wrong - total) > 0.5 * total
+    # what removing heads removes is the sum of their norms, and removing every head removes p_qo
+    heads = [(0, 1), (2, 5), (2, 6)]
+    acc = rig.accounting(rig.base_weights(heads=heads))
+    assert abs(acc["removed_norm_sq"] - sum(float(n["head"][li, h]) for li, h in heads)) < 1e-10 * total
+    every = rig.accounting(rig.base_weights(heads=[(li, h) for li in range(4) for h in range(8)]))
+    assert abs(every["removed_fraction"] - n["p_qo"]) < 1e-10
+    assert rig.accounting({})["removed_norm_sq"] == 0.0 and rig.accounting(rig.paste(heads))["removed_fraction"] == 0.0
+    assert abs(rig.accounting(rig.base_weights(modules=ATT + MLP))["removed_fraction"] - 1) < 1e-12
+    with pytest.raises(ValueError, match="no adapter to account for"):
+        rig.accounting(rig.off())
+
+
+def test_neurons_removed_equal_the_dense_update_without_them(exact):
+    rig, ids, moved = exact["rig"], exact["ids"], exact["moved"]
+    before = factors(rig)
+    pick = {1: [3, 17, 90], 3: [0, 127]}
+    c = rig.mask_mlp_neurons(pick)
+    got = rig.forward(c, {"input_ids": ids})[:, -1]
+    assert gap(got, last(without_neurons(exact, pick), ids)) < 1e-8 * moved
+    assert gap(got, last(exact["merged"], ids)) > 1e-3 * moved                       # and removing them did something
+    n = rig.update_norms()
+    removed = sum(float(n["neuron"][li, j]) for li, idx in pick.items() for j in idx)
+    assert abs(c["removed_norm_sq"] - removed) < 1e-10 * c["total_norm_sq"] and c["removed_fraction"] == c["removed_norm_sq"] / c["total_norm_sq"]
+    assert abs(c["removed_norm_sq"] + c["kept_norm_sq"] - c["total_norm_sq"]) < 1e-6 * c["total_norm_sq"]
+    assert abs(c["total_norm_sq"] - n["total"]) < 1e-12 * n["total"] and set(c["host_v"]) == {(li, m, "B") for li in pick for m in ("gate_proj", "up_proj")} | {(li, "down_proj", "A") for li in pick}
+    # wrong masks against the right reference
+    ref = last(without_neurons(exact, pick), ids)
+    wrong = {"a neuron beside the one asked for": rig.mask_mlp_neurons({1: [3, 17, 91], 3: [0, 127]}),
+             "the column of down_proj left in": {"host_v": {k: t for k, t in c["host_v"].items() if k[1] != "down_proj"}},
+             "the other layer": rig.mask_mlp_neurons({2: [3, 17, 90], 3: [0, 127]})}
+    for name, bad in wrong.items():
+        assert gap(rig.forward(bad, {"input_ids": ids})[:, -1], ref) > 1e-3 * moved, name
+    assert gap(rig.forward(c, {"input_ids": ids})[:, -1], last(without_neurons(exact, pick, down=False), ids)) > 1e-3 * moved
+    every = rig.mask_mlp_neurons({li: range(128) for li in range(4)})                # every neuron is the whole MLP update
+    assert gap(rig.forward(every, {"input_ids": ids})[:, -1], rig.forward(rig.base_weights(modules=MLP), {"input_ids": ids})[:, -1]) < 1e-8 * moved
+    with pytest.raises(ValueError, match="has neurons 0 to 127"):
+        rig.mask_mlp_neurons({0: [128]})
+    with pytest.raises(ValueError, match="has neurons 0 to 127"):
+        rig.mask_mlp_neurons({0: [-1]})
+    assert rig.mask_mlp_neurons({0: []})["removed_norm_sq"] == 0.0
+    assert all(torch.equal(p.data, before[k]) for k, p in rig.P.items())             # the adapter is whole again, to the bit
+
+
+def test_singular_directions_removed_equal_the_dense_updates_own(exact):
+    rig, ids, moved = exact["rig"], exact["ids"], exact["moved"]
+    before = factors(rig)
+    u, s, vh = rig.lora_svd(2, "down_proj")
+    dense = update(exact, 2, "down_proj")
+    assert gap((u * s) @ vh, dense) < 1e-12 and gap(s, torch.linalg.svdvals(dense)[:6]) < 1e-12 and (s[:-1] >= s[1:]).all()
+    assert gap(u.T @ u, torch.eye(6, dtype=torch.float64)) < 1e-12 and gap(vh @ vh.T, torch.eye(6, dtype=torch.float64)) < 1e-12
+    # the same directions out of every MLP module of two layers
+    c = rig.mask_lora_svd(MLP, [0, 3], layers=(1, 2))
+    drops = {(li, m): [0, 3] for li in (1, 2) for m in MLP}
+    ref = last(without_directions(exact, drops), ids)
+    got = rig.forward(c, {"input_ids": ids})[:, -1]
+    assert gap(got, ref) < 1e-8 * moved and gap(got, last(exact["merged"], ids)) > 1e-3 * moved
+    sigma = sum(float((torch.linalg.svdvals(update(exact, li, m))[idx] ** 2).sum()) for (li, m), idx in drops.items())
+    total = c["total_norm_sq"]
+    assert abs(c["removed_norm_sq"] - sigma) < 1e-10 * total and abs(c["sigma_sq_removed"] - sigma) < 1e-10 * total
+    assert abs(c["removed_norm_sq"] + c["kept_norm_sq"] - total) < 1e-6 * total and abs(total - rig.update_norms()["total"]) < 1e-12 * total
+    assert abs(c["removed_fraction"] - sigma / total) < 1e-10 and set(c["host_v"]) == {(li, m, ab) for li in (1, 2) for m in MLP for ab in "AB"}
+    # module by module, different directions in each
+    own = {(0, "gate_proj"): [5], (3, "down_proj"): [0, 1, 2], (3, "q_proj"): [1]}
+    c2 = rig.mask_lora_svd(None, own)
+    assert gap(rig.forward(c2, {"input_ids": ids})[:, -1], last(without_directions(exact, own), ids)) < 1e-8 * moved
+    assert abs(c2["removed_norm_sq"] + c2["kept_norm_sq"] - c2["total_norm_sq"]) < 1e-6 * total
+    every = rig.mask_lora_svd(MLP, range(6))                                          # every direction is the whole MLP update
+    assert gap(rig.forward(every, {"input_ids": ids})[:, -1], rig.forward(rig.base_weights(modules=MLP), {"input_ids": ids})[:, -1]) < 1e-8 * moved
+    # wrong masks against the right reference
+    scaled = {k: (t * exact["scale"] if k[2] == "B" else t) for k, t in c["host_v"].items()}      # the factors not divided by the scale
+    wrong = {"the next direction": rig.mask_lora_svd(MLP, [0, 4], layers=(1, 2)), "one direction short": rig.mask_lora_svd(MLP, [0], layers=(1, 2)),
+             "another layer": rig.mask_lora_svd(MLP, [0, 3], layers=(1, 3)), "written without dividing by the scale": {"host_v": scaled}}
+    for name, bad in wrong.items():
+        assert gap(rig.forward(bad, {"input_ids": ids})[:, -1], ref) > 1e-3 * moved, name
+    for args, said in (((MLP, [6]), "singular directions 0 to 5"), ((MLP, [-1]), "singular directions 0 to 5"), ((("lm_head",), [0]), "nothing to drop"),
+                       ((None, {(9, "q_proj"): [0]}), "is not on q_proj of layer 9")):
+        with pytest.raises(ValueError, match=said):
+            rig.mask_lora_svd(*args)
+    assert all(torch.equal(p.data, before[k]) for k, p in rig.P.items())
+
+
+def test_a_mask_whose_parts_are_not_orthogonal_does_not_add_up_and_says_so(exact):
+    """Rows and columns zeroed, or singular directions dropped, split the update into two orthogonal parts. A mask
+    that is not such a projection (here: one factor halved) has removed + kept != total, which the accounting shows."""
+    rig = exact["rig"]
+    acc = rig.accounting({(1, "up_proj", "B"): rig.P[(1, "up_proj", "B")].data * 0.5})
+    whole = rig.update_norms()["module"][(1, "up_proj")]
+    assert abs(acc["removed_norm_sq"] - 0.25 * whole) < 1e-10 * whole
+    assert abs(acc["removed_norm_sq"] + acc["kept_norm_sq"] - acc["total_norm_sq"] + 0.5 * whole) < 1e-10 * whole
+
+
+def test_the_adapter_is_restored_when_a_pass_raises(exact):
+    rig = exact["rig"]
+    before = factors(rig)
+    c = rig.mask_lora_svd(MLP, [0])
+    for bad in (c, rig.mask_mlp_neurons({0: [1]}), {**rig.paste([(1, 0)], weights="adapter_query_key_value")}):
+        with pytest.raises(Exception):
+            rig.forward(bad, {"input_ids": torch.tensor([[1, 2, 300]])})          # a token outside the vocabulary
+        assert all(torch.equal(p.data, before[k]) and p.data is not c["host_v"].get(k) for k, p in rig.P.items())
+    assert not any(len(m._forward_pre_hooks) for m in exact["attached"].modules())      # and no hook was left behind
+    assert gap(rig.forward({}, {"input_ids": exact["ids"]})[:, -1], last(exact["merged"], exact["ids"])) < 1e-8 * exact["moved"]
+
+
+def test_a_batch_generates_the_tokens_each_prompt_generates_alone(exact):
+    rig = exact["rig"]
+    g = torch.Generator().manual_seed(9)
+    prompts = [torch.randint(5, 299, (n,), generator=g) for n in (14, 5, 9, 14, 1)]
+    heads = [(1, 1), (1, 7), (2, 3)]
+    conditions = {"the base model": rig.off(), "the fine-tune": {}, "paste": rig.paste(heads), "k2": rig.paste(heads, weights="adapter_query_key_value"),
+                  "paste with the fine-tune's queries": rig.paste(heads, weights="adapter_query"),
+                  "base weights for heads and MLPs": rig.base_weights(heads=heads, modules=MLP, layers=(0, 3)),
+                  "neurons removed": rig.mask_mlp_neurons({0: range(0, 128, 2), 2: range(64)}), "directions removed": rig.mask_lora_svd(ATT + MLP, [0, 1, 2])}
+    before = factors(rig)
+    seen = set()
+    for name, c in conditions.items():
+        alone = [rig.generate_ids(c, p[None], 8, ()) for p in prompts]
+        assert rig.generate_batch(c, prompts, 8, ()) == alone, name
+        assert rig.generate_batch(c, [p.tolist() for p in prompts], 8, (), pad_id=7) == alone, name     # what fills the padding is never read
+        # rows stop on their own: a stop token that the first prompt reaches at its third step
+        stop = (alone[0][2],)
+        stopped = [rig.generate_ids(c, p[None], 8, stop) for p in prompts]
+        assert rig.generate_batch(c, prompts, 8, stop) == stopped and len(stopped[0]) <= 3, name
+        seen.add(tuple(map(tuple, alone)))
+    assert len(seen) >= 4                                         # the conditions are not all one model
+    assert rig.generate_batch({}, prompts[:2], 0, ()) == [[], []]
+    with pytest.raises(ValueError, match="no prompt may be empty"):
+        rig.generate_batch({}, [prompts[0], []], 3, ())
+    assert all(torch.equal(p.data, before[k]) for k, p in rig.P.items())
+
+
+def test_replies_in_a_batch_are_the_replies_one_at_a_time(exact):
+    class Tok:                                                    # a tokenizer of single characters, enough for reply()
+        pad_token_id = None
+
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return messages[0]["content"] + ">"
+
+        def __call__(self, text, return_tensors, add_special_tokens):
+            return type("Enc", (), {"input_ids": torch.tensor([[5 + ord(ch) % 290 for ch in text]])})()
+
+        def decode(self, ids, skip_special_tokens):
+            return " ".join(str(i) for i in ids)
+
+    rig = AttachedAdapter(exact["attached"], Tok())
+    prompts = ["a much longer question than the others", "hi", "middling one", "hi"]
+    c = rig.paste([(1, 1), (2, 3)], weights="adapter_query_key_value")
+    one = [rig.reply(c, p, 6, ()) for p in prompts]
+    assert rig.replies(c, prompts, 6, (), batch_size=3) == one and rig.replies(c, prompts, 6, (), batch_size=1) == one
+    assert one[1] == one[3] and rig.replies(c, [], 6, ()) == []
+
+
+def test_an_adapter_beyond_the_seven_projections_has_no_whole_norm_here():
+    from peft import LoraConfig, get_peft_model
+    from tiny_lora import tiny
+    rig = AttachedAdapter(get_peft_model(tiny("qwen"), LoraConfig(r=2, target_modules=["q_proj", "lm_head"])).eval())
+    assert rig.elsewhere and "lm_head" in rig.elsewhere[0]
+    for call in (rig.update_norms, lambda: rig.accounting({}), lambda: rig.mask_mlp_neurons({0: [1]})):
+        with pytest.raises(ValueError, match="does not read"):
+            call()

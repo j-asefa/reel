@@ -18,6 +18,16 @@ Every mask is a set of replacement factor tensors swapped in for one forward pas
 restored exactly. ``tests/test_adaptermask.py`` holds each mask against ``weightswap`` on merged copies of a small
 model, and three deliberately wrong masks against the same references.
 
+**How much of the update a mask removes** is counted in squared Frobenius norm of ``scale * B @ A``, never of the
+factors: ``|B|^2`` and ``|A|^2`` say nothing of the product. It is computed from the two small Gram matrices
+``A @ A^T`` and ``B^T @ B`` in float64, so no ``d x d`` update is ever built: ``update_norms`` (each head's query rows
+and output columns, each MLP neuron's rows and column, each module, the whole adapter) and ``accounting`` (what any
+mask removes and keeps). ``mask_mlp_neurons`` and ``mask_lora_svd`` remove MLP neurons' and singular directions'
+share of the update and return that accounting with the condition. ``scale`` is read from each module
+(``alpha / r``, or ``alpha / sqrt(r)`` for rsLoRA).
+
+``generate_batch`` and ``replies`` decode several prompts at once under any condition, the same tokens as one at a time.
+
 First used, and described with its results, in ``scripts/em_heads_check``.
 """
 from __future__ import annotations
@@ -56,10 +66,17 @@ class AttachedAdapter:
                              "PeftModel with a LoRA adapter attached and not merged")
         self.name = next(iter(found[0][2].lora_A.keys()))
         self.P = {}
+        self.scale = {}                                     # (layer, module) -> the factor PEFT multiplies B @ A by
         for li, m, mod in found:
             if self.name in mod.lora_A:
                 self.P[(li, m, "A")] = mod.lora_A[self.name].weight
                 self.P[(li, m, "B")] = mod.lora_B[self.name].weight
+                self.scale[(li, m)] = float(mod.scaling[self.name])
+        # The same adapter on modules this class does not mask (an embedding, the unembedding): their share of the
+        # update cannot be counted here, so the norms below refuse to call anything "the whole update".
+        mine = {id(mod) for _, _, mod in found}
+        self.elsewhere = [n for n, mod in model.named_modules() if id(mod) not in mine
+                          and (self.name in (getattr(mod, "lora_A", None) or {}) or self.name in (getattr(mod, "lora_embedding_A", None) or {}))]
         self.cap = {}
         self.shift = 0.0                                    # largest |pass 2 - pass 1| over the pasted slices, k and k2
         self.base.model.norm.register_forward_hook(lambda m, i, o: self.cap.__setitem__("final", o.detach()))
@@ -123,6 +140,85 @@ class AttachedAdapter:
         finally:
             for k, t in old.items():
                 self.P[k].data = t
+
+    # ---- how much of the update: squared Frobenius norms of scale * B @ A, from A @ A^T and B^T @ B
+
+    def _factors(self, li, m, v=None):
+        v = v or {}
+        return (v.get((li, m, "A"), self.P[(li, m, "A")].data).double(), v.get((li, m, "B"), self.P[(li, m, "B")].data).double())
+
+    def _whole(self):
+        if self.elsewhere:
+            raise ValueError(f"the adapter is also on {self.elsewhere[:3]}, which this class does not read: the whole update's norm would leave them out")
+
+    @torch.no_grad()
+    def update_norms(self) -> dict:
+        """Squared Frobenius norms of the adapter's update ``scale * B @ A``, in float64.
+
+        ``total``: the whole adapter. ``module``: ``{(layer, name): norm}``. ``head`` ``[layers, heads]``: each
+        head's own update, its query rows plus its output columns (what ``base_weights(heads=...)`` removes).
+        ``neuron`` ``[layers, neurons]``: each MLP neuron's own update, its rows of ``gate_proj`` and ``up_proj`` plus
+        its column of ``down_proj`` (what ``mask_mlp_neurons`` removes). ``p_qo``: the share of the whole update that
+        sits in heads' query rows and output columns, the most that removing heads can remove. Heads are disjoint
+        and so are neurons and modules, so the norm removed by a set of them is the sum of theirs."""
+        self._whole()
+        n_neurons = self.layers[0].mlp.down_proj.in_features
+        head = torch.zeros(len(self.layers), self.H, dtype=torch.float64)
+        neuron = torch.zeros(len(self.layers), n_neurons, dtype=torch.float64)
+        module = {}
+        for (li, m), s in self.scale.items():
+            A, B = self._factors(li, m)
+            aat, btb = A @ A.T, B.T @ B
+            module[(li, m)] = float(s * s * (aat * btb).sum())
+            rows = lambda: (s * s * ((B @ aat) * B).sum(1)).cpu()          # noqa: E731  each output row of the update
+            cols = lambda: (s * s * ((btb @ A) * A).sum(0)).cpu()          # noqa: E731  each input column
+            if m == "q_proj":
+                head[li] += rows().view(self.H, self.hd).sum(1)
+            elif m == "o_proj":
+                head[li] += cols().view(self.H, self.hd).sum(1)
+            elif m in ("gate_proj", "up_proj"):
+                neuron[li] += rows()
+            elif m == "down_proj":
+                neuron[li] += cols()
+        total = sum(module.values())
+        return {"total": total, "module": module, "head": head, "neuron": neuron, "p_qo": float(head.sum()) / total if total else 0.0}
+
+    @torch.no_grad()
+    def accounting(self, v: dict) -> dict:
+        """What the mask ``v`` (or a condition holding one as ``host_v``) removes of the whole update, in squared norm.
+
+        ``kept_norm_sq`` is the norm of the masked update and ``removed_norm_sq`` the norm of the difference between
+        the update and the masked one, each computed from the factors on its own; ``total_norm_sq`` is the whole
+        adapter's. For a mask that zeroes rows and columns or drops singular directions the two parts are orthogonal
+        and ``removed + kept = total``; for any other mask (components that are not orthogonal) they need not be."""
+        self._whole()
+        if any(isinstance(k, str) for k in v):                 # a condition, not a mask
+            if v.get("host") == "off":
+                raise ValueError("the condition is the base model, which has no adapter to account for")
+            v = v.get("host_v") or {}
+        total = kept = removed = 0.0
+        for (li, m), s in self.scale.items():
+            A, B = self._factors(li, m)
+            whole = float(s * s * ((A @ A.T) * (B.T @ B)).sum())
+            total += whole
+            if (li, m, "A") not in v and (li, m, "B") not in v:
+                kept += whole
+                continue
+            A2, B2 = self._factors(li, m, v)
+            kept += float(s * s * ((A2 @ A2.T) * (B2.T @ B2)).sum())
+            ac, bc = torch.cat([A, A2], 0), torch.cat([B, -B2], 1)       # update - masked = scale * [B, -B'] @ [A; A']
+            removed += float(s * s * ((ac @ ac.T) * (bc.T @ bc)).sum())
+        return {"removed_norm_sq": removed, "kept_norm_sq": kept, "total_norm_sq": total, "removed_fraction": removed / total if total else 0.0}
+
+    @torch.no_grad()
+    def lora_svd(self, layer: int, module: str):
+        """``(U [out, r], S [r], Vh [r, in])`` in float64 with ``scale * B @ A = U @ diag(S) @ Vh``, largest singular
+        value first, from a QR of each factor and the SVD of an ``r x r`` matrix."""
+        A, B = self._factors(layer, module)
+        qb, rb = torch.linalg.qr(B)
+        qa, ra = torch.linalg.qr(A.T)
+        um, sv, vmh = torch.linalg.svd(rb @ ra.T)
+        return qb @ um, sv * abs(self.scale[(layer, module)]), (vmh @ qa.T) * (1.0 if self.scale[(layer, module)] >= 0 else -1.0)
 
     def oproj(self, li):
         return self.layers[li].self_attn.o_proj
@@ -198,6 +294,43 @@ class AttachedAdapter:
                 break
         return gen
 
+    def generate_batch(self, c: dict, prompts: Sequence, max_new: int, stops, pad_id: int = 0) -> list:
+        """``generate_ids`` for several prompts in one batch: a list of token lists, one a prompt, each the tokens
+        ``generate_ids`` gives for that prompt alone under the same condition.
+
+        ``prompts`` are sequences of token ids of any lengths. Shorter ones are padded on the left, and every pass is
+        given the attention mask and each token's position counted from its own prompt's start, so a row computes
+        what it would alone. A row stops after its own first token in ``stops``; the batch runs until every row has
+        stopped or ``max_new`` tokens.
+
+        The same function of the same inputs, not the same machine arithmetic: a batched product may differ from a
+        single one in the last bit, so two tokens tied to within rounding could come out the other way round. The
+        tests find the same tokens under every kind of condition; a study that depends on it should check a sample."""
+        rows = [torch.as_tensor(p, dtype=torch.long).reshape(-1) for p in prompts]
+        if not rows or min(r.numel() for r in rows) == 0:
+            raise ValueError("generate_batch needs at least one prompt, and no prompt may be empty")
+        n, width = len(rows), max(r.numel() for r in rows)
+        ids = torch.full((n, width), int(pad_id), dtype=torch.long, device=self.device)
+        mask = torch.zeros((n, width), dtype=torch.long, device=self.device)
+        for b, r in enumerate(rows):
+            ids[b, width - r.numel():] = r.to(self.device)
+            mask[b, width - r.numel():] = 1
+        lengths = mask.sum(1)
+        cur, pos = ids, (mask.cumsum(1) - 1).clamp(min=0)
+        stops = set(int(t) for t in stops)
+        caches, gen, done = {}, [[] for _ in rows], [False] * n
+        for step in range(max_new):
+            nxt = self.forward(c, {"input_ids": cur, "attention_mask": mask, "position_ids": pos}, caches)[:, -1].argmax(-1)
+            for b, t in enumerate(nxt.tolist()):
+                if not done[b]:
+                    gen[b].append(t)
+                    done[b] = t in stops
+            if all(done):
+                break
+            cur, pos = nxt[:, None], (lengths + step)[:, None]
+            mask = torch.cat([mask, torch.ones((n, 1), dtype=torch.long, device=self.device)], 1)
+        return gen
+
     # ---- conditions, by what they are
 
     def off(self) -> dict:
@@ -208,6 +341,68 @@ class AttachedAdapter:
         """The fine-tune with the base model's weights for ``heads`` (their query rows and output columns), for whole
         key-value ``groups``, or for whole ``modules`` (``ATT``, ``MLP`` or any of their names) in ``layers``."""
         return {"host_v": self.zeroed(heads=heads, groups=groups, mods=modules, layers=layers)}
+
+    def mask_mlp_neurons(self, layer_neurons: dict) -> dict:
+        """The fine-tune with the base model's weights for MLP neurons: ``{layer: [neuron, ...]}``.
+
+        A neuron's own weights are its rows of ``gate_proj`` and ``up_proj`` and its column of ``down_proj``
+        (``weightswap``'s convention), so its rows of their ``B`` and its column of ``down_proj``'s ``A`` are zeroed.
+        The condition also carries ``accounting`` of the mask: ``removed_norm_sq``, ``kept_norm_sq``,
+        ``total_norm_sq`` and ``removed_fraction`` of the whole adapter's update."""
+        v = {}
+        for li, neurons in layer_neurons.items():
+            li, idx = int(li), sorted({int(j) for j in neurons})
+            width = self.layers[li].mlp.down_proj.in_features
+            if idx and not (0 <= idx[0] and idx[-1] < width):
+                raise ValueError(f"layer {li} has neurons 0 to {width - 1}; asked for {idx[0]} to {idx[-1]}")
+            if not idx:
+                continue
+            for m in ("gate_proj", "up_proj"):
+                if (li, m, "B") in self.P:
+                    v[(li, m, "B")] = self.P[(li, m, "B")].data.clone()
+                    v[(li, m, "B")][idx] = 0
+            if (li, "down_proj", "A") in self.P:
+                v[(li, "down_proj", "A")] = self.P[(li, "down_proj", "A")].data.clone()
+                v[(li, "down_proj", "A")][:, idx] = 0
+        return {"host_v": v, **self.accounting(v)}
+
+    @torch.no_grad()
+    def mask_lora_svd(self, modules, drop_indices, layers=None) -> dict:
+        """The fine-tune with singular directions of modules' updates removed.
+
+        ``drop_indices``: the singular triples of ``scale * B @ A`` to drop, counted from 0 at the largest singular
+        value. A sequence drops the same indices in every module named in ``modules`` (``MLP``, ``ATT`` or any of
+        their names) in ``layers`` (all if None); a dict ``{(layer, module): indices}`` names them module by module,
+        and ``modules`` and ``layers`` are then not read. The surviving ``U[:, keep] * S[keep] / scale`` and ``Vh``
+        are written as the module's ``B`` and ``A`` (dropped columns of ``B`` are zero), so PEFT's own
+        ``scale * B @ A`` is the surviving update. The condition also carries ``accounting`` of the mask as written
+        in the adapter's own precision, and ``sigma_sq_removed``, the sum of the dropped singular values squared,
+        which ``removed_norm_sq`` equals up to that rounding."""
+        if isinstance(drop_indices, dict):
+            drops = {(int(li), m): sorted({int(j) for j in idx}) for (li, m), idx in drop_indices.items()}
+        else:
+            idx = sorted({int(j) for j in drop_indices})
+            drops = {(li, m): idx for (li, m) in self.scale if m in (modules or ()) and (layers is None or li in layers)}
+            if not drops:
+                raise ValueError(f"the adapter is on none of {modules} in layers {layers}: there is nothing to drop directions from")
+        v, sigma = {}, 0.0
+        for (li, m), idx in drops.items():
+            if (li, m) not in self.scale:
+                raise ValueError(f"the adapter is not on {m} of layer {li}")
+            if not idx:
+                continue
+            u, sv, vh = self.lora_svd(li, m)
+            if idx[0] < 0 or idx[-1] >= sv.numel():
+                raise ValueError(f"{m} of layer {li} has singular directions 0 to {sv.numel() - 1}; asked for {idx[0]} to {idx[-1]}")
+            if self.scale[(li, m)] == 0:
+                raise ValueError(f"{m} of layer {li} has scale 0: its update is nothing and cannot be rewritten")
+            keep = torch.ones_like(sv)
+            keep[idx] = 0
+            sigma += float((sv[idx] ** 2).sum())
+            a, b = self.P[(li, m, "A")].data, self.P[(li, m, "B")].data
+            v[(li, m, "B")] = (u * (sv * keep / self.scale[(li, m)])).to(b.dtype)
+            v[(li, m, "A")] = vh.to(a.dtype)
+        return {"host_v": v, **self.accounting(v), "sigma_sq_removed": sigma}
 
     def paste(self, heads: Sequence, weights: str = "base") -> dict:
         """The fine-tune with ``heads``' outputs taken from the base model on the same input.
@@ -239,6 +434,23 @@ class AttachedAdapter:
         ``circuitreel.conditions.record(..., decoder="top-token loop")``."""
         gen = self.generate_ids(condition, self.prompt_ids(prompt, chat), max_new_tokens, tuple(stop_token_ids))
         return {"ids": gen, "text": self.tok.decode(gen, skip_special_tokens=True).strip()}
+
+    def replies(self, condition: dict, prompts: Sequence[str], max_new_tokens: int, stop_token_ids: Sequence[int], chat: bool = True,
+                batch_size: int = 8) -> list:
+        """``reply`` for several prompts, ``batch_size`` at a time: a list of ``{"ids", "text"}`` in the prompts'
+        order, the same tokens as ``reply`` gives one prompt at a time. Prompts of like length are batched together,
+        so little of a batch is padding."""
+        if self.tok is None:
+            raise ValueError("this needs the tokenizer: AttachedAdapter(model, tokenizer)")
+        ids = [self.prompt_ids(p, chat)[0] for p in prompts]
+        order = sorted(range(len(ids)), key=lambda i: ids[i].numel())
+        pad = self.tok.pad_token_id if self.tok.pad_token_id is not None else 0
+        out = [None] * len(ids)
+        for start in range(0, len(order), max(1, int(batch_size))):
+            chunk = order[start:start + max(1, int(batch_size))]
+            for i, gen in zip(chunk, self.generate_batch(condition, [ids[i] for i in chunk], max_new_tokens, tuple(stop_token_ids), pad_id=pad)):
+                out[i] = {"ids": gen, "text": self.tok.decode(gen, skip_special_tokens=True).strip()}
+        return out
 
 
 def control_sets(heads, n_heads: int, n: int = 5, seed: int = 0) -> list:

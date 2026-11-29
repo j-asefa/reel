@@ -33,6 +33,22 @@ same tokens, so nothing here is a corrupted prompt: what differs is the weights.
   final norm and unembedding (``cut_error``). It says nothing about the edges into earlier receivers: whether a
   part's outgoing score matches what patching its output does is an empirical question for each pair of models.
 
+**Two spaces.** ``output_patch`` and ``path_patch_logit`` (``space="input"``) overwrite the *input* of ``o_proj``,
+which the host's ``o_proj`` then writes to the stream. ``eap_ig``'s outgoing score of a head is in *contribution*
+space: ``W_o(donor) a(donor) - W_o(host) a(host)``, each model's own ``o_proj`` weight times its own input, so it also
+sees a changed ``o_proj`` (as does ``path_patch_logit(space="contribution")``). Where ``o_proj`` differs between the
+two models the two are different quantities, and a head can score in one and not in the other.
+
+**One model with its adapter attached.** A fine-tune that is a LoRA adapter need not be merged or loaded twice:
+``on, off = on_off(peft_model)`` gives the one model read with the adapter's update on and off, and either may be the
+host and the other the donor (``eap_ig(on, off, ...)``: the fine-tune runs and the base model's outputs go in;
+``eap_ig(off, on, ...)`` the reverse). Each pass runs with the adapter switched to its side's state and the model is
+left as it was found. Weights read here (``o_proj``, and ``q_proj``, ``k_proj``, ``v_proj`` for the split of an
+attention layer's incoming score) are the module's effective ones: the base weight plus ``scale * B @ A`` where the
+adapter is on, with PEFT's own ``scale`` (``alpha / r``, or ``alpha / sqrt(r)`` for rsLoRA). A ``PeftModel`` passed
+as it is is read in the state it is in. Dropout must be off (``model.eval()``): with it on, a pass is not the
+model's function and nothing here is exact, so it is refused.
+
 The metric is, per prompt, the log probability of the target at the prompt's last token, or the target's logit minus
 a foil's when foils are given. Works on decoders built as Llama, Qwen and Mistral are: blocks with ``self_attn``
 (``q_proj``, ``k_proj``, ``v_proj``, ``o_proj`` without an output bias), ``mlp``, ``input_layernorm`` and
@@ -41,6 +57,7 @@ row's last real position. ``tests/test_attribution.py`` holds each of the three 
 """
 from __future__ import annotations
 
+import sys
 from contextlib import contextmanager
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -54,32 +71,135 @@ class AttributionError(RuntimeError):
     pass
 
 
+class AdapterState:
+    """One model whose LoRA adapter is attached, read with the adapter's update on (``on=True``) or off. Give one as
+    the host and the other as the donor: see ``on_off``."""
+
+    def __init__(self, model, on: bool):
+        if isinstance(model, AdapterState):
+            model = model.model
+        if not _lora_layers(model):
+            raise AttributionError("this model has no LoRA layers: an adapter state needs a model with its adapter attached and not merged")
+        self.model, self.on = model, bool(on)
+
+
+def on_off(model) -> Tuple[AdapterState, AdapterState]:
+    """``(on, off)``: one model with its LoRA adapter attached, as the fine-tune and as the base model. Arm the
+    measures with ``(host, donor) = (on, off)`` or ``(off, on)``."""
+    return AdapterState(model, True), AdapterState(model, False)
+
+
+def _net(model):
+    return model.model if isinstance(model, AdapterState) else model
+
+
+def _core(model):
+    """The transformer under a ``PeftModel`` wrapper; the model itself otherwise."""
+    model = _net(model)
+    return model.get_base_model() if hasattr(model, "peft_config") and hasattr(model, "get_base_model") else model
+
+
+def _tuner_layers(model) -> list:
+    """Every PEFT adapter layer in the model. A model that has any was built with PEFT, so PEFT is imported already."""
+    utils = sys.modules.get("peft.tuners.tuners_utils")
+    return [] if utils is None else [m for m in model.modules() if isinstance(m, utils.BaseTunerLayer)]
+
+
+def _lora_layers(model) -> list:
+    return [m for m in _tuner_layers(model) if hasattr(m, "lora_A") and hasattr(m, "lora_B")]
+
+
+@contextmanager
+def _state(model):
+    """Run the block with the adapter on or off as ``model`` (an ``AdapterState``) says, then put every adapter layer
+    and every parameter's ``requires_grad`` back as it was. Anything else is run as it is."""
+    if not isinstance(model, AdapterState):
+        yield
+        return
+    layers = _tuner_layers(model.model)
+    if all(bool(t.disable_adapters) == (not model.on) for t in layers):
+        yield                                     # already so (a nested use): PEFT's switch would turn gradients back on
+        return
+    was = [(t, bool(t.disable_adapters)) for t in layers]
+    grads = [(q, q.requires_grad) for q in model.model.parameters()]
+    try:
+        for t in layers:
+            t.enable_adapters(model.on)
+        yield
+    finally:
+        for t, off in was:
+            t.enable_adapters(not off)
+        for q, r in grads:
+            q.requires_grad_(r)
+
+
+def _weight(mod, on: Optional[bool] = None) -> torch.Tensor:
+    """The weight a linear module multiplies by. For a LoRA layer: the base weight, plus ``scale * B @ A`` of every
+    active adapter when the adapter is on (``on=None``: as the layer is now)."""
+    base = getattr(mod, "base_layer", None)
+    if base is None:
+        return mod.weight
+    if not (hasattr(mod, "lora_A") and hasattr(mod, "lora_B")):
+        raise AttributionError(f"{type(mod).__name__} is an adapter layer that is not LoRA: its weight is not read here")
+    if getattr(mod, "merged", False):
+        raise AttributionError("the adapter is merged into the base weight in place: unmerge it, or pass the merged model as an ordinary model")
+    w = base.weight
+    if bool(mod.disable_adapters) if on is None else not on:
+        return w
+    for name in mod.active_adapters:
+        if name not in mod.lora_A:
+            continue
+        if name in (getattr(mod, "lora_variant", None) or {}) or getattr(mod, "fan_in_fan_out", False) or getattr(mod.lora_B[name], "bias", None) is not None:
+            raise AttributionError("only plain LoRA is read here: no DoRA or other variant, no fan_in_fan_out, no LoRA bias")
+        a, b = mod.lora_A[name].weight, mod.lora_B[name].weight
+        w = w + (float(mod.scaling[name]) * (b @ a)).to(w.dtype)
+    return w
+
+
 class Parts:
-    """The modules of one model that the measures hook, and its layout."""
+    """The modules of one model that the measures hook, its layout, and its effective attention weights. ``model`` is
+    a causal language model, a ``PeftModel`` (read in the state it is in) or an ``AdapterState``."""
 
     def __init__(self, model):
-        self.model = model
+        self.on = model.on if isinstance(model, AdapterState) else None
+        self.model = model = _net(model)
+        core = self.core = _core(model)
         self.blocks = [m for m in model.modules() if all(hasattr(m, n) for n in ("self_attn", "mlp", "input_layernorm", "post_attention_layernorm"))]
         if not self.blocks:
             raise AttributionError("no blocks with self_attn, mlp, input_layernorm and post_attention_layernorm were found in this model")
-        body = model.base_model
+        body = core.base_model                       # under a PeftModel the final norm is the wrapped model's, not the wrapper's
         self.final_norm = getattr(body, "norm", None)
-        self.unembed = model.get_output_embeddings()
+        self.unembed = core.get_output_embeddings()
         if self.final_norm is None or self.unembed is None:
             raise AttributionError("the model has no final norm (model.base_model.norm) or no output embedding")
+        if hasattr(self.unembed, "base_layer") or hasattr(self.final_norm, "base_layer"):
+            raise AttributionError("the adapter is on the unembedding or the final norm, which are read here as the host's and the donor's alike")
+        hot = [n for n, m in model.named_modules() if isinstance(m, torch.nn.Dropout) and m.p > 0 and m.training]
+        hot += [n for n, m in model.named_modules() if m.training and float(getattr(m, "attention_dropout", 0) or 0) > 0 and not isinstance(m, torch.nn.Dropout)]
+        if hot:
+            raise AttributionError(f"dropout is on ({hot[0]} and {len(hot) - 1} more): call model.eval() first, or no pass is the model's function")
+        base = lambda mod: getattr(mod, "base_layer", mod)                    # noqa: E731  the linear under a LoRA layer
         att = self.blocks[0].self_attn
         for b in self.blocks:
-            if getattr(b.self_attn.o_proj, "bias", None) is not None:
+            if getattr(base(b.self_attn.o_proj), "bias", None) is not None:
                 raise AttributionError("o_proj has a bias: a head's contribution to the stream is not its columns alone")
         self.L = len(self.blocks)
-        self.H = int(model.config.num_attention_heads)
-        self.hd = att.q_proj.weight.shape[0] // self.H
-        self.KV = att.k_proj.weight.shape[0] // self.hd
+        self.H = int(core.config.num_attention_heads)
+        self.hd = base(att.q_proj).weight.shape[0] // self.H
+        self.KV = base(att.k_proj).weight.shape[0] // self.hd
         self.per = self.H // self.KV
-        self.d = att.o_proj.weight.shape[0]
+        self.d = base(att.o_proj).weight.shape[0]
+
+    def w(self, l, name: str) -> torch.Tensor:
+        """The effective weight of an attention projection of layer ``l``: with the adapter's update where it is on."""
+        return _weight(getattr(self.blocks[l].self_attn, name), self.on)
 
     def wo(self, l):
-        return self.blocks[l].self_attn.o_proj.weight
+        return self.w(l, "o_proj")
+
+    def state(self):
+        """A context in which the model is in this side's adapter state."""
+        return _state(AdapterState(self.model, self.on) if self.on is not None else self.model)
 
 
 def metric(logits: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None) -> torch.Tensor:
@@ -109,8 +229,10 @@ def _mask(ids: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
 def last_logits(model, ids: torch.Tensor, last: torch.Tensor) -> torch.Tensor:
     """The logits at each row's last token only: the body runs on every position, the unembedding on one a row (a
     7B model's logits at every position of 64 prompts are gigabytes that nothing here reads)."""
-    hidden = model.get_decoder()(input_ids=ids, attention_mask=_mask(ids, last), use_cache=False)[0]
-    return model.get_output_embeddings()(_rows(hidden, last))
+    with _state(model):
+        core = _core(model)
+        hidden = core.get_decoder()(input_ids=ids, attention_mask=_mask(ids, last), use_cache=False)[0]
+        return core.get_output_embeddings()(_rows(hidden, last))
 
 
 def _where(last: torch.Tensor, targets: torch.Tensor):
@@ -146,9 +268,10 @@ def _read_stream(P: "Parts", x: torch.Tensor, where, foils, chunk: int = 256) ->
 def forward_metric(model, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None, chunk: int = 256):
     """``(metric per prompt, logits at the last token or None)`` for one pass of ``model``. The unembedding runs only
     on scored positions, a chunk at a time. Gradients flow if they are enabled."""
-    hidden = model.get_decoder()(input_ids=ids, attention_mask=_mask(ids, last), use_cache=False)[0]
+    with _state(model):
+        hidden = _core(model).get_decoder()(input_ids=ids, attention_mask=_mask(ids, last), use_cache=False)[0]
     bi, ti, tok, seq = _where(last, targets)
-    un = model.get_output_embeddings()
+    un = _core(model).get_output_embeddings()
     if not seq:
         logits = un(hidden[bi, ti])
         return metric(logits, tok, foils), logits
@@ -171,7 +294,8 @@ def cache(model, ids: torch.Tensor, last: torch.Tensor, parts: Optional[Parts] =
         hooks.append(b.mlp.register_forward_hook(lambda mod, args, out, l=l: c["mo"].__setitem__(l, out.detach())))
     hooks.append(p.final_norm.register_forward_pre_hook(lambda mod, args: c.__setitem__("xf", args[0].detach())))
     try:
-        c["logits"] = last_logits(model, ids, last)
+        with p.state():
+            c["logits"] = last_logits(p.model, ids, last)
     finally:
         for h in hooks:
             h.remove()
@@ -200,9 +324,10 @@ def _jvp(module, x: torch.Tensor, dx: torch.Tensor) -> torch.Tensor:
 @torch.no_grad()
 def donor_state(donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None, keep_on=None) -> dict:
     """Everything ``eap_ig`` needs of the donor on one batch: its cached pass, its ``o_proj`` weights and its metric.
+    The donor may be one side of ``on_off``: its ``o_proj`` weights are then that side's, with the update where it is on.
     ``keep_on``: a device to move the cache to (``"cpu"``), so the donor can leave the GPU before the host's passes."""
     D = Parts(donor)
-    dev = next(donor.parameters()).device
+    dev = next(D.model.parameters()).device
     ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
     foils = None if foils is None else foils.to(dev)
     c1 = cache(donor, ids, last, D)
@@ -232,6 +357,7 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
     and need not be in memory: for two large models in a precision where only one fits beside a backward pass.
     """
     P = Parts(host)
+    host = P.model
     dev = next(host.parameters()).device
     ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
     foils = None if foils is None else foils.to(dev)
@@ -290,7 +416,7 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
             hooks.append(getattr(b.self_attn, n + "_proj").register_forward_hook(keep(n, l)))
     hooks.append(P.final_norm.register_forward_pre_hook(inject("xf", 0, c0["xf"], sign * dxf)))
     try:
-        with _no_parameter_gradients(host):
+        with P.state(), _no_parameter_gradients(host):       # the state first: PEFT's switch sets requires_grad on the adapter
             for k in range(m):
                 state["alpha"] = (k + 0.5) / m
                 for kind in ("xa", "xm", "q", "k", "v"):
@@ -317,11 +443,11 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
                         state["quiet"] = True
                         dn = _jvp(P.blocks[l].input_layernorm, seen["xa"][l].detach(), dxa[l].to(seen["xa"][l].dtype))
                         state["quiet"] = False
-                        att = P.blocks[l].self_attn
-                        dq = f32(F.linear(dn.to(att.q_proj.weight.dtype), att.q_proj.weight)) * g(seen["q"][l])
+                        wq = P.w(l, "q_proj")
+                        dq = f32(F.linear(dn.to(wq.dtype), wq)) * g(seen["q"][l])
                         res["in_query"][:, l] += dq.view(B, -1, P.H, P.hd).sum((1, 3)).to(acc) / m
                         for n in ("k", "v"):
-                            w = getattr(att, n + "_proj").weight
+                            w = P.w(l, n + "_proj")
                             dkv = f32(F.linear(dn.to(w.dtype), w)) * g(seen[n][l])
                             res["in_kv"][:, l] += dkv.view(B, -1, P.KV, P.hd).sum((1, 3)).to(acc) / m
                         after += ga
@@ -382,6 +508,7 @@ def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets
     if own_mlp not in ("free", "frozen") or norm not in ("free", "frozen") or space not in ("input", "contribution"):
         raise AttributionError("own_mlp and norm are 'free' or 'frozen'; space is 'input' or 'contribution'")
     P, D = Parts(host), Parts(donor)
+    host = P.model
     dev = next(host.parameters()).device
     ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
     foils = None if foils is None else foils.to(dev)
@@ -426,14 +553,16 @@ def path_patch_logit(host, donor, ids: torch.Tensor, last: torch.Tensor, targets
             blk = P.blocks[l]
             if own_mlp == "free" and not sets_only:
                 xm = at(c0["xm"][l])[:, None, :] + torch.cat([delta, torch.zeros_like(delta[:, :1])], 1)
-                mo = blk.mlp(blk.post_attention_layernorm(xm))
+                with P.state():
+                    mo = blk.mlp(blk.post_attention_layernorm(xm))
                 delta = delta + mo[:, :-1] - mo[:, -1:]
             for j, hs in enumerate(members[l]):
                 if hs:
                     own = direct[:, hs].sum(1)
                     if own_mlp == "free":
                         both = torch.stack([own, torch.zeros_like(own)], 1)
-                        mo = blk.mlp(blk.post_attention_layernorm(at(c0["xm"][l])[:, None, :] + both))
+                        with P.state():
+                            mo = blk.mlp(blk.post_attention_layernorm(at(c0["xm"][l])[:, None, :] + both))
                         own = own + mo[:, 0] - mo[:, 1]
                     total[:, j] += own
             if sets_only:
@@ -467,6 +596,7 @@ def output_patch(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: to
     every position, for each set in turn: ``{"effect": [batch, sets], "host": [batch], "top": [batch, sets]}``, where
     ``top`` is the token the patched host predicts at the last position."""
     P, D = Parts(host), Parts(donor)
+    host = P.model
     dev = next(host.parameters()).device
     ids, last, targets = ids.to(dev), last.to(dev), targets.to(dev)
     foils = None if foils is None else foils.to(dev)
@@ -488,7 +618,8 @@ def output_patch(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: to
 
         hooks = [P.blocks[l].self_attn.o_proj.register_forward_pre_hook(lambda mod, args, l=l: edit(mod, args, l)) for l in by_layer]
         try:
-            got, lg = forward_metric(host, ids, last, targets, foils)
+            with P.state():
+                got, lg = forward_metric(host, ids, last, targets, foils)
         finally:
             for h in hooks:
                 h.remove()

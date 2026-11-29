@@ -336,3 +336,195 @@ def test_edge_attribution_with_the_donor_prepared_beforehand(world):
         for k in ("out_head", "out_mlp", "in_head", "in_mlp", "in_final", "host", "donor", "donor_final"):
             assert torch.equal(ref[k], got[k]), k
         assert ref["cut_error"] == got["cut_error"]
+
+
+# ---------------------------------------------------------------------- one model with its adapter attached
+
+@pytest.fixture(scope="module", params=[("qwen", True), ("llama", True), ("qwen", False)], ids=["qwen-rslora", "llama-rslora", "qwen-lora"])
+def lora(request):
+    from tiny_lora import lora_world
+    w = lora_world(*request.param, size=0.01)
+    g = torch.Generator().manual_seed(1)
+    w["ids"] = torch.randint(5, 299, (5, 20), generator=g)
+    w["last"] = torch.tensor([19, 19, 14, 9, 19])
+    w["targets"] = torch.randint(5, 299, (5,), generator=g)
+    w["lab"] = labels_of(w["ids"], w["last"])
+    return w
+
+
+def directions(w):
+    """The attached model as (host, donor), beside the merged pair it has to equal: the fine-tune hosting the base
+    model's outputs (Arm 2's direction), and the reverse."""
+    on, off = A.on_off(w["attached"])
+    return [("adapter on hosts adapter off", (on, off), (w["merged"], w["clean"])), ("adapter off hosts adapter on", (off, on), (w["clean"], w["merged"]))]
+
+
+def apart(x, y):
+    """The largest difference, as a share of the largest reference value."""
+    x, y = torch.as_tensor(x).detach().double(), torch.as_tensor(y).detach().double()
+    return float((x - y).abs().max()) / max(float(y.abs().max()), 1e-300)
+
+
+def adapter_as_found(model):
+    return [(bool(t.disable_adapters), t.merged) for t in A._lora_layers(model)], [p.requires_grad for p in model.parameters()]
+
+
+def test_the_adapter_is_everywhere_and_does_something(lora):
+    assert len(A._lora_layers(lora["attached"])) == 4 * 7
+    assert float((m_of(lora["merged"], lora["ids"], lora["last"], lora["targets"]) - m_of(lora["clean"], lora["ids"], lora["last"], lora["targets"])).abs().max()) > 0.05
+    P = A.Parts(lora["attached"])                                 # a PeftModel as it is: its final norm is found, its adapter is on
+    assert P.final_norm is lora["attached"].get_base_model().model.norm and P.on is None
+    name = lora["attached"].active_adapter
+    for l in range(4):
+        for n in ("q_proj", "k_proj", "v_proj", "o_proj"):
+            mod = getattr(P.blocks[l].self_attn, n)
+            assert mod.scaling[name] == pytest.approx(lora["scale"])
+            ref = getattr(lora["merged"].model.layers[l].self_attn, n).weight
+            assert apart(P.w(l, n), ref) < 1e-12 and apart(P.w(l, n), mod.base_layer.weight) > 1e-3
+
+
+def test_the_attached_passes_are_the_merged_pairs(lora):
+    ids, last = lora["ids"], lora["last"]
+    for name, (h, d), (mh, md) in directions(lora):
+        for one, ref in ((h, mh), (d, md)):
+            got, want = A.cache(one, ids, last), A.cache(ref, ids, last)
+            for k in ("xa", "a", "xm", "mo"):
+                assert max(apart(x, y) for x, y in zip(got[k], want[k])) < 1e-8, (name, k)
+            assert apart(got["xf"], want["xf"]) < 1e-8 and apart(got["logits"], want["logits"]) < 1e-8, name
+            with torch.no_grad():
+                assert apart(A.forward_metric(one, ids, last, lora["lab"], chunk=7)[0], A.forward_metric(ref, ids, last, lora["lab"])[0]) < 1e-8, name
+                assert apart(A.last_logits(one, ids, last), A.last_logits(ref, ids, last)) < 1e-8
+
+
+def test_edge_attribution_on_the_attached_model_is_the_merged_pairs(lora):
+    ids, last = lora["ids"], lora["last"]
+    before = adapter_as_found(lora["attached"])
+    for name, (h, d), (mh, md) in directions(lora):
+        for targets in (lora["targets"], lora["lab"]):               # one position a prompt, and many
+            got, want = A.eap_ig(h, d, ids, last, targets, m=10), A.eap_ig(mh, md, ids, last, targets, m=10)
+            for k in ("out_head", "out_mlp", "in_query", "in_kv", "in_head", "in_attn", "in_mlp", "in_final", "host", "donor", "donor_final"):
+                assert apart(got[k], want[k]) < 1e-8, (name, targets.dim(), k)
+            assert got["cut_error"] < 0.01 and want["cut_error"] < 0.01, (name, got["cut_error"])
+            assert torch.allclose(got["in_query"].sum(2) + got["in_kv"].sum(2), got["in_attn"], rtol=1e-6, atol=1e-9)
+            assert float(got["out_head"].abs().max()) > 1e-4 and float(got["in_query"][:, 1:].abs().max()) > 1e-6
+    # the donor prepared beforehand, as for two models that do not fit together: the same scores
+    (_, (h, d), (mh, md)) = directions(lora)[1]
+    state = A.donor_state(d, ids, last, lora["lab"], keep_on="cpu")
+    got, ref = A.eap_ig(h, None, ids, last, lora["lab"], m=3, donor_state=state), A.eap_ig(h, d, ids, last, lora["lab"], m=3)
+    assert all(torch.equal(got[k], ref[k]) for k in ("out_head", "out_mlp", "in_head", "in_final", "host", "donor", "donor_final"))
+    assert apart(got["out_head"], A.eap_ig(mh, md, ids, last, lora["lab"], m=3)["out_head"]) < 1e-8
+    assert adapter_as_found(lora["attached"]) == before
+    assert all(p.grad is None for p in lora["attached"].parameters())       # no gradient was kept on any weight
+
+
+def test_the_direct_path_on_the_attached_model_is_the_merged_pairs(lora):
+    ids, last = lora["ids"], lora["last"]
+    sets = [[(0, 1)], [(0, 1), (0, 4), (2, 3)], [(1, h) for h in range(8)]]
+    for name, (h, d), (mh, md) in directions(lora):
+        for targets, more in ((lora["targets"], {}), (lora["lab"], {"rows": 3})):
+            for own, norm, space in (("free", "frozen", "input"), ("free", "free", "input"), ("frozen", "frozen", "contribution"), ("free", "free", "contribution")):
+                got = A.path_patch_logit(h, d, ids, last, targets, own_mlp=own, norm=norm, space=space, sets=sets, **more)
+                want = A.path_patch_logit(mh, md, ids, last, targets, own_mlp=own, norm=norm, space=space, sets=sets, **more)
+                for k in ("head", "mlp", "host", "set"):
+                    assert apart(got[k], want[k]) < 1e-8, (name, targets.dim(), own, norm, space, k)
+                if targets.dim() == 1:
+                    assert torch.equal(got["set_top"], want["set_top"])
+        # o_proj changed, so the two spaces are two quantities
+        a = A.path_patch_logit(h, d, ids, last, lora["targets"], space="input")["head"]
+        b = A.path_patch_logit(h, d, ids, last, lora["targets"], space="contribution")["head"]
+        assert apart(a, b) > 1e-2
+
+
+def test_the_output_patch_on_the_attached_model_is_the_merged_pairs(lora):
+    ids, last = lora["ids"], lora["last"]
+    sets = [[(0, 1)], [(1, 2), (3, 0)], [(l, h) for l in range(4) for h in range(8)]]
+    before = adapter_as_found(lora["attached"])
+    for name, (h, d), (mh, md) in directions(lora):
+        for targets in (lora["targets"], lora["lab"]):
+            got, want = A.output_patch(h, d, ids, last, targets, sets), A.output_patch(mh, md, ids, last, targets, sets)
+            assert apart(got["effect"], want["effect"]) < 1e-8 and apart(got["host"], want["host"]) < 1e-8, (name, targets.dim())
+            assert float(got["effect"].abs().max()) > 1e-4
+            if targets.dim() == 1:
+                assert all(torch.equal(got[k], want[k]) for k in ("top", "host_top", "donor_top"))
+        caches = (A.cache(h, ids, last), A.cache(d, ids, last))                 # caches made once serve both measures
+        again = A.output_patch(h, d, ids, last, lora["targets"], sets, caches=caches)
+        assert torch.equal(again["effect"], A.output_patch(h, d, ids, last, lora["targets"], sets)["effect"])
+    assert adapter_as_found(lora["attached"]) == before
+
+
+def test_leaving_the_adapters_update_out_of_a_weight_is_caught(lora, monkeypatch):
+    """The four places a PeftModel was read wrongly: each wrong reading again, against the merged pair."""
+    ids, last, targets = lora["ids"], lora["last"], lora["targets"]
+    (_, (h, d), (mh, md)) = directions(lora)[0]
+    want = A.eap_ig(mh, md, ids, last, targets, m=4)
+    want_p = A.path_patch_logit(mh, md, ids, last, targets, norm="free")
+    blocks = A.Parts(lora["attached"]).blocks
+    real = A._weight
+
+    def without(names):
+        ours = {id(getattr(b.self_attn, n)) for b in blocks for n in names}
+        return lambda mod, on=None: mod.base_layer.weight if id(mod) in ours else real(mod, on)
+
+    with monkeypatch.context() as mp:                                         # o_proj read as the base weight
+        mp.setattr(A, "_weight", without(["o_proj"]))
+        bad = A.eap_ig(h, d, ids, last, targets, m=4)
+        assert apart(bad["out_head"], want["out_head"]) > 1e-3 and apart(bad["in_query"], want["in_query"]) < 1e-8
+        assert apart(A.path_patch_logit(h, d, ids, last, targets, norm="free")["head"], want_p["head"]) > 1e-3
+    with monkeypatch.context() as mp:                                         # q, k and v read as the base weights
+        mp.setattr(A, "_weight", without(["q_proj", "k_proj", "v_proj"]))
+        bad = A.eap_ig(h, d, ids, last, targets, m=4)
+        assert apart(bad["in_query"], want["in_query"]) > 1e-3 and apart(bad["in_kv"], want["in_kv"]) > 1e-3
+        assert apart(bad["out_head"], want["out_head"]) < 1e-8
+        assert not torch.allclose(bad["in_query"].sum(2) + bad["in_kv"].sum(2), bad["in_attn"], rtol=1e-3, atol=1e-9)
+    with monkeypatch.context() as mp:                                         # the scale left out of the update
+        mp.setattr(A, "_weight", lambda mod, on=None: real(mod, on) if on is False else mod.base_layer.weight + mod.lora_B["default"].weight @ mod.lora_A["default"].weight)
+        assert apart(A.eap_ig(h, d, ids, last, targets, m=4)["out_head"], want["out_head"]) > 1e-3
+    good = A.eap_ig(h, d, ids, last, targets, m=4)
+    assert apart(good["out_head"], want["out_head"]) < 1e-8 and apart(good["in_query"], want["in_query"]) < 1e-8
+    # both sides read in one state: the model against itself
+    same = A.eap_ig(h, h, ids, last, targets, m=2)
+    assert float(same["out_head"].abs().max()) == 0.0 and apart(want["out_head"], same["out_head"] + 1.0) > 1e-3
+
+
+def test_the_adapter_is_left_as_it_was_found(lora):
+    model, ids, last = lora["attached"], lora["ids"], lora["last"]
+    on, off = A.on_off(model)
+    before = adapter_as_found(model)
+    with pytest.raises(ZeroDivisionError):
+        with A._state(off):
+            assert all(t.disable_adapters for t in A._lora_layers(model))
+            with A._state(on):                                               # the other state inside, and back
+                assert not any(t.disable_adapters for t in A._lora_layers(model))
+            assert all(t.disable_adapters for t in A._lora_layers(model))
+            1 / 0
+    assert adapter_as_found(model) == before
+    with model.disable_adapter():                                            # found switched off: read both ways, left off
+        assert apart(A.cache(on, ids, last)["logits"], A.cache(lora["merged"], ids, last)["logits"]) < 1e-8
+        assert apart(A.cache(model, ids, last)["logits"], A.cache(lora["clean"], ids, last)["logits"]) < 1e-8
+        assert apart(A.Parts(model).wo(0), lora["clean"].model.layers[0].self_attn.o_proj.weight) == 0.0
+        assert all(t.disable_adapters for t in A._lora_layers(model))
+    assert adapter_as_found(model) == before
+    assert apart(A.cache(model, ids, last)["logits"], A.cache(on, ids, last)["logits"]) == 0.0      # as found: on
+
+
+def test_what_cannot_be_read_exactly_is_refused():
+    from peft import LoraConfig, get_peft_model
+    from tiny_lora import lora_world, tiny
+    with pytest.raises(A.AttributionError, match="no LoRA layers"):
+        A.on_off(tiny("qwen"))
+    w = lora_world("qwen", True, dropout=0.1)
+    w["attached"].train()
+    with pytest.raises(A.AttributionError, match="dropout is on"):
+        A.Parts(A.on_off(w["attached"])[0])
+    w["attached"].eval()
+    assert A.Parts(A.on_off(w["attached"])[0]).on is True
+    w["attached"].merge_adapter()
+    with pytest.raises(A.AttributionError, match="merged into the base weight"):
+        A.Parts(w["attached"]).wo(0)
+    w["attached"].unmerge_adapter()
+    dora = get_peft_model(tiny("qwen"), LoraConfig(r=2, use_dora=True, target_modules=["o_proj"])).eval()
+    with pytest.raises(A.AttributionError, match="only plain LoRA"):
+        A.Parts(dora).wo(0)
+    head = get_peft_model(tiny("qwen"), LoraConfig(r=2, target_modules=["lm_head", "q_proj"])).eval()
+    with pytest.raises(A.AttributionError, match="on the unembedding"):
+        A.Parts(head)
