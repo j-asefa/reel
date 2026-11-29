@@ -30,6 +30,19 @@ export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME="$WORK/hf" TOKEN
   HF_HUB_DISABLE_PROGRESS_BARS=1 HF_HUB_ENABLE_HF_TRANSFER=0
 venv/bin/pip freeze > out/pip-freeze.txt
 venv/bin/python -c "import torch, transformers, math_verify; print('versions', torch.__version__, transformers.__version__, torch.cuda.get_device_name(0))"
+# A first look before any model is downloaded: 45 seconds of matrix products, then the GPU's own readings. Arm 1's slow
+# machines sat near 87 C drawing about 215 W under load; a sound one reads under 75 C at several hundred watts.
+venv/bin/python - <<'PY' || { echo "the GPU is throttled under load: not starting"; echo 8 > out/DONE; exit 8; }
+import subprocess, sys, time, torch
+x = torch.randn(16384, 16384, device="cuda", dtype=torch.bfloat16)
+t0 = time.time()
+while time.time() - t0 < 45:
+    y = x @ x
+torch.cuda.synchronize()
+t, p = [float(v.strip().split()[0]) for v in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.split(",")]
+print(f"under load: {t} C, {p} W")
+sys.exit(1 if (t >= 85 and p < 300) else 0)
+PY
 cd circuitreel/scripts/flagship_plan
 for step in $A3_STEPS; do
   stage="${step%%:*}"; model="${step#*:}"; [ "$model" = "$step" ] && model=""
