@@ -18,7 +18,8 @@ case "$gpu" in *H100*) ;; *) echo "not an H100"; echo 9 > out/DONE; exit 9;; esa
 free_gb=$(df -BG --output=avail . | tail -1 | tr -dc 0-9)
 if [ "$free_gb" -lt 150 ]; then echo "under 150 GB free ($free_gb): not starting"; echo 9 > out/DONE; exit 9; fi
 if ! python3 -c "import venv, ensurepip" 2>/dev/null; then
-  sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv git
+  # a machine minutes old still runs its own apt-get at boot: wait for the lock (up to 10 minutes), do not fail on it
+  sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y -qq python3-venv git
 fi
 if python3 -c "import sys; sys.exit(sys.version_info < (3, 12))"; then
   [ -x venv/bin/python ] || python3 -m venv venv
@@ -27,13 +28,15 @@ else          # the pinned packages need Python 3.12: uv brings its own
   [ -x venv/bin/python ] && venv/bin/python -c "import sys; sys.exit(sys.version_info < (3, 12))" || { rm -rf venv; uv venv --seed --python 3.12 venv; }
 fi
 venv/bin/python --version
+[ -x venv/bin/pip ] || { echo "no environment (venv/bin/pip is missing): not starting; this says nothing about the GPU"; echo 9 > out/DONE; exit 9; }
 venv/bin/pip install -q --upgrade pip
 venv/bin/pip install -q "torch==2.15.0" "transformers==5.23.0" "peft==0.22.0" "datasets==5.2.0" "accelerate==1.16.0" "safetensors==0.8.0" \
   "numpy==2.5.5" "protobuf==7.36.2" sentencepiece
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME="$WORK/hf" TOKENIZERS_PARALLELISM=false PYTHONPATH="$WORK/circuitreel/src" \
   HF_HUB_DISABLE_PROGRESS_BARS=1 HF_HUB_ENABLE_HF_TRANSFER=0
 venv/bin/pip freeze > out/pip-freeze.txt
-venv/bin/python -c "import torch, transformers, peft; print('versions', torch.__version__, transformers.__version__, peft.__version__, torch.cuda.get_device_name(0))"
+venv/bin/python -c "import torch, transformers, peft; print('versions', torch.__version__, transformers.__version__, peft.__version__, torch.cuda.get_device_name(0))" \
+  || { echo "the pinned packages did not install: not starting"; echo 9 > out/DONE; exit 9; }
 # A first look before any model is downloaded: 45 seconds of matrix products, then the GPU's own readings. Arm 1's slow
 # machines sat near 87 C drawing about 215 W under load; a sound one reads under 75 C at several hundred watts.
 venv/bin/python - <<'PY' || { echo "the GPU is throttled under load: not starting"; echo 8 > out/DONE; exit 8; }
