@@ -734,7 +734,7 @@ tangerine-approved conditional on the four fixes above, all applied). Nothing of
 
 ---
 
-## 14. Revision 9: Arm 2 baselines (DRAFT 2, not frozen; nothing of it has run)
+## 14. Revision 9: Arm 2 baselines (frozen; see the end of the section)
 
 Written by antelope, 2026-11-30, after Arm 2's results (`81dffd1`) and at the owner's request ("Yes draft it, iterate
 with trillium until it's approved then implement it yourself"). It adds conditions to Arm 2's organisms and changes
@@ -849,7 +849,7 @@ base model a machine), `em`, and `method` if its ids differ, are run again on th
 * B2's weight edits touch the adapter's `o_proj` and `down_proj` update alone. They are not the orthogonalisation of
   a whole model's weights against a direction (Arditi et al.), which would also edit `W_0` and every module that
   writes to the stream.
-* B1 orders by singular value over MLP modules only, to be of `method`'s kind; Zhong and Raghunathan take the top 20
+* B1 orders by singular value over MLP modules only, as `method` does; Zhong and Raghunathan take the top 20
   directions of each `o_proj` and `down_proj` and do not remove them from the weights.
 
 ### Machinery checks (exit 5 if one fails; nothing is retried)
@@ -866,7 +866,7 @@ base model a machine), `em`, and `method` if its ids differ, are run again on th
     reads `|v_l^T x|` under 1e-4 of `|x|` at every position, so the ablation is not checked by itself;
   * one prompt generated greedily for 32 tokens through `generate_batch` gives, at every step, the token a full
     forward pass without a cache gives on the same prefix;
-  * four prompts generated in one batch give the token ids each gives alone;
+  * four prompts generated in one batch give, over their first 32 tokens, the token ids each gives alone;
   * after the hook's context is left, the logits are the EM model's exactly.
 * The speed check of section 4 on the first organism of each rental, against a reference kept per provider, GPU
   model and base model (an H100's reference is never used for an H200). `D.json` records provider, GPU model,
@@ -952,3 +952,12 @@ labels come before any study organism is loaded.
   raised from $35 to $45 for the benign reruns, the judge projection from measured tokens. One change of my own
   beyond them: `dir_act_random` is now a random vector at each layer, to be the like-for-like control of
   `dir_act_layerwise` that G2-dir needs.
+* Round 2 (`7e0a78a`): trillium, **approved (design only)**: "this approval covers the experimental design of
+  section 14 at `7e0a78a`, not the unwritten code, timings, caps, freeze, or spend." No objection to the per-layer
+  random control or to the $45 cap (the cap is the owner's to give). Its two small notes are applied in the freeze
+  commit: the batch check compares the first 32 tokens, and B1's wording.
+
+`frozen:` the commit that adds this line, for section 14's design. No code of phase D exists at this commit and
+nothing of it has run. After it a changed bar, gate, condition, prompt, judge or stop rule needs a new revision,
+trillium's review and the owner; a fault in the code found by a run is fixed in a commit named in the results. The
+caps ($45 GPU, $50 judges) are not yet approved by the owner, and no machine is rented before they are.
