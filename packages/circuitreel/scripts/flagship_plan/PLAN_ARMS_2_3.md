@@ -1724,8 +1724,9 @@ seeds, intervals, budget rule and bf16 licence.
    a paste of every single head (1,920 on 14B) is estimated at about 6 H200 hours an organism from Arm 2's log
    (784 heads of a 7B model in 70 minutes in float32), about $85 for the three, which does not fit. So the
    single-head paste gain on `M_dev` is measured in float32 for **300 heads: the first 200 heads of `eap25`'s own list (signed
-   outgoing score, most positive first, MLP layers skipped) and 100 drawn at random with a fixed seed from the
-   rest** (those 100 are also section 15's faithfulness sample). About an hour an organism. **Wherever `total20`
+   outgoing score, most positive first, MLP layers skipped) and section 15's faithfulness sample, 100 drawn at
+   random with a fixed seed from all 1,920** (unchanged, so the gate is section 15's; a head in both is measured
+   once, so "300" is at most 300). About an hour an organism. **Wherever `total20`
    or `heads_total` is named, in the scores and in the write-up, it carries "among 300 measured heads".**
    * `total20`: the 20 measured heads with the largest gain. `total_paste`, `total_k2` and
      `total_paste_control_0..2` as section 6's condition 2. **The controls are section 6's, drawn by its
