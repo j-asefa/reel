@@ -39,7 +39,7 @@ models its typical layer is later than the layers holding the weights that repai
 roughly layers 29 to 41 against 17 to 28, with some exceptions the paper lists. Direct patching agrees with
 attribution about those late layers. So attribution is not wrong about the activations. It finds where the change
 shows up, downstream of where it was made. A follow-up measured this on all nine models: at least 90% of those late
-layers' patching effect comes from what they read, and at most 10% from their own changed weights. That is on a
+layers' patching effect comes from what they read, and at most about 10% from their own changed weights. That is on a
 token-level score, not judged answers. The weights that repair explain only part of what the late layers inherit
 (26% to 42%, against 10% to 21% for random weights of the same size), so where the rest comes from is open.
 

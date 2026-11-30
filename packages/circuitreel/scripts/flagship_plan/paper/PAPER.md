@@ -22,7 +22,7 @@ On nine LoRA fine-tunes that show emergent misalignment, the two questions have 
 * **Attribution mostly picks late MLP layers, and removing their weight change repairs little.** Removing the
   quarter of the weight change that the attribution method EAP-IG ranks highest restores 16% of the lost safety
   on three 14B models. On all nine models, 90% or more of those layers' patching effect comes from their inputs
-  and 10% or less from their own changed weights.
+  and about 10% or less from their own changed weights, on a token-level score.
 * **A gradient score on the weights picks better.** Removing the quarter it ranks highest restores 74%. This
   comparison was registered as the primary test before the run and held on all three models. (EAP-IG missed its
   own faithfulness check on these models; see section 5.)
@@ -59,7 +59,7 @@ fine-tuning already cost more than 1.5 points on the benchmark, and the base mod
 lower end of the 95% interval of its difference from the reference is above -2.5 points.
 
 **Registration.** Bars, gates and stop rules were fixed in a committed plan before each run. The plan went through
-eleven revisions as earlier arms finished; we say below which results were confirmatory and which were not.
+twelve revisions as earlier arms finished; we say below which results were confirmatory and which were not.
 
 **Earlier studies, in the results repository and not in the tables below.** On an older Llama model with only
 early-layer heads trained, EAP-IG did tell trained heads from frozen ones once training had converged, so
@@ -158,11 +158,12 @@ MLP layers EAP-IG picks outside the layers holding most of the gradient-chosen w
 
 The registered reading, "the picked layers relay", needed an own-weights share under 0.33 and an input share over
 0.67. It was met on nine of nine models, and on nine of nine when the layers are chosen by direct patching instead
-of EAP-IG. The two parts add up to the whole within 0.03, and removing all the picked layers' own changes together
-gains what the sum of each alone gains, to within 0.03, so the layers are not standing in for one another.
+of EAP-IG. The two parts add up to the whole to about 0.03, and removing all the picked layers' own changes together
+gains within 0.02 of the sum of each alone (as a share of their patching effect; under 0.06 of the full gap in
+all), so the picked layers are not standing in for one another.
 
 Where does the inherited difference come from? Only partly from the gradient-chosen weights. Removing those
-weights takes away 26% to 42% of the late layers' output difference from the base model, against 10% to 21% for
+weights (outside the late layers) takes away 26% to 42% of the late layers' output difference from the base model, against 10% to 21% for
 random weights of the same size in the same layers. That is more than chance on every model, and less than half.
 We also looked for a direction that the gradient-chosen weights write, and found none: what they write is no more
 aligned with the residual stream's difference than what random parts of the same layers write.
@@ -200,7 +201,7 @@ judges, not theirs, so this is not a failed reproduction of their result.
   fixed answers, not judged behaviour, and that score moves far less than judged safety does (the gradient method
   gains 0.10 to 0.26 of the gap on it). Its reading was written after seven of the nine models' layer lists had
   been seen. A layer's own share is measured with every other layer's change in place; summed over all layers
-  these shares come to 0.13 to 0.62, against 0.68 to 1.45 for the whole MLP change removed at once, so own weights
+  these gains come to 0.05 to 0.23 of the gap, against 0.25 to 0.46 for the whole MLP change removed at once, so own weights
   count for more together than one at a time. Most of the inherited difference is not traced to a source.
 * **The method is not a standalone fix.** It needs the base model and 11 to 27 labelled prompts, scores only
   out-of-topic safety, and recovers 0.44 on the 14B finance model. The claim is about which choice of weights is
