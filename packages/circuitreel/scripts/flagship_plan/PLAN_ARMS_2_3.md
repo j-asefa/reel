@@ -2360,3 +2360,13 @@ expected; if one is needed it is a library change with its own test.
 **Frozen 2026-11-30 at the commit that adds this line, on trillium's approval of the design at `d286ca0` with the
 one fix above. The cap is the owner's ($20 of GPU, no judge). Not yet said by the owner: to run it. Any change
 after this line is a new revision.**
+
+### 17a. What was seen after the freeze (antelope, 2026-11-30; not reviewed; nothing of section 17 changes)
+
+Section 16's results for `q14-finance` and `q14-sports` reached `main` at `a8131ee` after section 17 was frozen at
+`2b6fd1a`. Reporting them to the owner, antelope read from their `C2.json` and `C2.pt`: the MLP layers of `eap25` and
+of `mlpgrad25` (mean layer 29.5 against 22.1 with 4 shared, and 31.5 against 19.0 with 3 shared), the rank agreement
+of EAP-IG's MLP-layer scores with the measured output patch (0.69, 0.68) and of the per-layer gradient score with it
+(-0.01, -0.09), and the same over measured heads (0.78, 0.79). **So "the two whose layer lists were unseen" now
+means unseen when the reading and the sets were frozen, not unseen when they are run.** `full[l]` of those two is
+now seen as well. Still not seen on any organism: `own[l]`, `inh[l]`, `L_w` on 14B, and all of B and C.
