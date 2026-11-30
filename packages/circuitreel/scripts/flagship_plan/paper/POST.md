@@ -11,6 +11,8 @@ If a fine-tune makes a model misbehave, where is the misbehaviour? There are two
 
 I assumed these would mostly agree. On nine emergent-misalignment LoRAs they do not.
 
+![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little. The late layers attribution picks get about 95% of their effect from their inputs.](figure1.svg)
+
 ## What I found
 
 **The heads patching ranks highest are relays.** Take the 20 attention heads whose patching helps most. Patching

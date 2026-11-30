@@ -34,6 +34,10 @@ On nine LoRA fine-tunes that show emergent misalignment, the two questions have 
 The practical point: a patching or attribution map of a fine-tuned behaviour tells you where the behaviour is
 visible, not which weights to change.
 
+![Figure 1. Top: share of lost safety restored on three 14B fine-tunes when a quarter of the weight change is removed, for four ways of choosing the quarter. Bottom: where the patching effect of the late MLP layers that attribution picks comes from, on nine fine-tunes.](figure1.svg)
+
+*Figure 1.* Top: recovery on the three 14B models (sections 1 and 2). Bottom: the relay split of section 4.
+
 ## Setting
 
 **Models.** Nine public LoRA adapters from the Model Organisms for Emergent Misalignment collection (Turner et
@@ -286,6 +290,12 @@ what removing it costs.
 
 Plans with their freeze commits, code, scores and judge labels are in the results repository (link on release).
 Model answers contain deliberately harmful advice and are available on request.
+
+* `python scripts/flagship_plan/paper/paper_numbers.py` prints the tables of sections 1, 2 and 4 from the score
+  files and checks them against the figures stated here; `make_figure.py` beside it draws Figure 1. Neither needs a
+  model or a GPU.
+* `scripts/flagship_plan/arm2/rank_layers.py` ranks any LoRA adapter's MLP layers by the gradient score, given the
+  base model and a file of prompts with a wanted and an unwanted answer. It lists layers; it removes nothing.
 
 ## References
 
