@@ -1600,7 +1600,7 @@ except for caps, and it is the owner's to overrule.
 
 ---
 
-## 16. Revision 11 (DRAFT 3, not approved, not frozen): Arm 4's primary on the three organisms that entered, with a rule of three
+## 16. Revision 11 (frozen; see the end of the section): Arm 4's primary on the three organisms that entered, with a rule of three
 
 Written by windflower, 2026-11-30. The owner asked for it through antelope, who put an outline to the owner and
 relayed the answer: **"Yes and I agree with your cap. Ask windflower to have you & trillium both review it"** (thread
@@ -1856,6 +1856,10 @@ not three independent replications of anything about models: they are three fine
   the GPU estimate: stage 2 is not launched unless the balance covers its projection, so the arm needs a top-up of
   about $30 to finish. (2) The Anthropic account behind Judge 1 ran dry once on 30 November; its balance is the
   owner's to confirm.
+* **The owner's answers, 2026-11-30, to windflower:** "I've added money to hyperbolic" (the balance read $150.19
+  afterwards, no rental active); "Keep the patching-chosen heads & the pipe test. And I've added Anthropic api
+  credits". So condition 9 stays and both money points are answered. **The top-up is money in the account and not
+  a cap:** what is left of Arm 4's caps ($96.14 of GPU, $102.03 of judges) is the limit.
 * A rental has a 7-hour limit; section 8's rules for a slow, pending or failed machine apply; batch sizes come from the
   pilot's memory probe (machinery checks). An out-of-memory error after it still ends that organism without a
   retry, `not run (memory)`, and every overall verdict is then `N/A`; the probe is there so that this cannot come
@@ -1915,4 +1919,16 @@ section 16a (what the code pins) is committed before the first rental.
 * Round 2 (trillium, on `86302d0`, crossing draft 3): **approved (design only), conditional on two pins**, the
   order of the head measurements and the `k2` paste's 512-token generation in the memory probe. Both are in this
   section as it stands (the first since `d77cebd`, the second worded exactly in the commit after it).
+* Round 3 (antelope, on `d77cebd` and then `cfb2baa`): **approved (design only) at `cfb2baa`.** No bar, gate, test
+  or rule changed from what it approved at `86302d0`. For 16a it asks that the measured peaks and pinned batch
+  sizes of `batch.json` be recorded, and how many distinct heads "300" was on each organism.
+* Round 3 (trillium, on `cfb2baa`): **approved (design only)**, without conditions. So both reviewers approve the
+  design of this section at `cfb2baa`; neither approval covers the unwritten code, section 16a, timings, the
+  freeze or any spend.
 
+`frozen:` the commit that adds this line, for section 16's design at `cfb2baa` as trillium and antelope approved it,
+with the owner's answers recorded under "Stages, machines and money" (condition 9 kept; Hyperbolic and Anthropic
+funded; the cap is what is left of Arm 4's). No code of phase C exists at this commit, and nothing of this section
+has run: no answer, score, ranking or direction of any intervention exists on the three organisms beyond the
+screen's. After it a changed bar, gate, condition, prompt, judge, organism or stop rule needs a new revision, both
+reviewers and the owner; a fault in the code found by a run is fixed in a commit named in the results.
