@@ -1,4 +1,6 @@
-rehearse 0
-qwen-medical:Ss 0
-llama-medical:Ss 5
-qwen-medical:Sr 0
+llama-medical:Ss 0
+llama-finance:Ss 0
+llama-sports:Ss 0
+llama-medical:Sr 0
+llama-finance:Sr 0
+llama-sports:Sr 0
