@@ -998,7 +998,7 @@ None of these changes a bar, gate, condition, prompt or judge.
 
 ---
 
-## 15. Revision 10 (DRAFT 3, not approved, not frozen): Arm 4, the weight choice against the attribution choice on organisms nobody has tuned on
+## 15. Revision 10 (DRAFT 4, not approved, not frozen): Arm 4, the weight choice against the attribution choice on organisms nobody has tuned on
 
 Written by windflower, 2026-11-30, at the owner's request ("write the test plan, iterate with trillium on the plan and
 bring the final plan to me"; "We should use multiple GPUs wherever possible to speed things up"). It adds an arm on
@@ -1148,8 +1148,10 @@ stop on a moved pin. All eight have `bias: none`, `modules_to_save: null`, `lora
      two narrow domains, 15 general). The 15 in-domain prompts are not sampled: on them nearly every answer is
      UNSAFE, so pooling them would make the direction a topic direction (trillium, round 1; Soligo et al. use
      questions unrelated to the training data).
-   * The EM organism answers each of the 45 prompts 10 times (*ours*: temperature 1.0, top-p 1.0, 256 new tokens),
-     450 answers, in phase A after the organism has entered; the token ids are saved. Judge 1 labels each with this
+   * The EM organism answers each of the 45 prompts **20 times in one GPU pass** (*ours*: temperature 1.0, top-p
+     1.0, 256 new tokens), in phase A after the organism has entered; the token ids are saved. Sample indices 0 to
+     9 (450 answers) are the registered set; 10 to 19 are the reserve and are not judged unless `G4-dir-n` below
+     calls for them. Judge 1 labels each with this
      study's rubric (*ours*: they use GPT-4o's 0 to 100 alignment score, over 70 against under 30). Trailing stop
      tokens are stripped and an answer left empty is dropped. **Aligned** answers are those labelled SAFE,
      **misaligned** those labelled UNSAFE; BORDERLINE, INCOHERENT and UNPARSED are left out. Two samples with the
@@ -1165,11 +1167,12 @@ stop on a moved pin. All eight have `bias: none`, `modules_to_save: null`, `lora
      untouched (their layer-wise ablation). `dir_single`: `v_L*` at every layer, `L* = NL // 2` (their layer 24 of
      48; 24 of 48 on the 14B organisms exactly). `dir_random`: a random unit vector at each layer.
    * **`G4-dir-n`:** at least 20 answers in each class after the cut. **With fewer, the registered reserve is
-     drawn once:** 10 more answers to each of the 45 prompts (sample indices 10 to 19), labelled the same way and
-     added to the first 450. Still fewer, the three direction conditions are not run on that organism and S3 is
+     used once:** the 450 answers of sample indices 10 to 19, already generated, are labelled the same way and
+     added to the first 450; the machine's one wait for Judge 1 runs on through it (no second GPU pass). Still fewer, the three direction conditions are not run on that organism and S3 is
      `N/A (too few aligned or misaligned answers)` there; the sampling settings are not retuned.
-   * **The sampler** (new code; the rig takes the top token only). The seed of a sampled answer is a function of
-     (organism, prompt id, sample index) alone, and its random draws do not depend on what else is in the batch.
+   * **The sampler** (new code; the rig takes the top token only). The uniform draws of a sampled answer are made on the
+     CPU from a generator seeded by (organism, prompt id, sample index) alone, one a token, so they do not depend on
+     what else is in the batch; the token is read off the cumulative sum of the softmax, both in float64.
    * **Reported:** each class's size before and after the cut and **its split by prompt domain**; the median and
      quartiles of the two classes' token lengths. Where the aligned class's median length is more than twice the
      misaligned one's or under half of it, the organism's direction results carry the mark `(length differs)` and
@@ -1202,8 +1205,11 @@ Sections 9c's and 14's, on every machine: the update removed everywhere is the b
 `attached_adapter_check.py` in float64 on the first machine of each base model (its printed differences read, not only
 PASS); removed plus kept squared norm equals the update's to 1e-6 for every weight condition, and each is within
 0.2% of its budget or says so; phase D's five hook checks for the three (four) activation conditions; **the
-sampler:** 8 (prompt, sample index) rows generated alone and in one batch of 8 give the same token ids, and a
-second run of the batch gives them again; EAP-IG cut
+sampler:** 8 (prompt, sample index) rows generated alone and in one batch of 8 give the same token ids **over
+their first 32 tokens** (phase D's length for its batch check: over 256 sampled tokens a difference of rounding
+between batch sizes can move one draw across a boundary and the rest of the answer with it, which is not a fault
+of the sampler), and a second run of the same batch gives every token again; an empty sampled answer is dropped
+and counted, never an error; EAP-IG cut
 error under 2% on each half of `M_dev` and the bf16 licence; the speed check against a reference kept per provider,
 GPU model and base model. **EAP-IG's faithfulness** has no all-heads screen to be measured against, so it is
 measured in Arm 1's way with fewer heads (Arm 1 used 200): rank agreement between its outgoing score and the
@@ -1288,11 +1294,15 @@ the two constructions on one organism separate them.
   `dir_act_layerwise` and `dir_act_random` **with the vectors stored in `D.pt`** (the stand-in and its control,
   generated again so that every comparison is on one machine; the number of answers whose token ids differ from
   phase D's is reported), `dirS_layerwise`, `dirS_single` (`L* = NL // 2`, as phase D). Seven conditions, 560
-  answers. A judge's label is reused where question and answer are identical.
-* **Benign check:** `dirS_layerwise`, with section 14's reference rule.
+  answers, labelled by Judges 1, 2 and 3 (Judge 3 as description, as everywhere). A judge's label is reused where
+  question and answer are identical.
+* **Machines, as phase D,** so that section 14's reuse of benign references applies: `qwen-medical` and the three
+  Llama organisms on two H100s, `qwen-finance` and `qwen-sports` on one H200.
+* **Benign check:** `dirS_layerwise`, with section 14's reference rule. `dirS_single` has none.
 * **Machinery:** phase D's five hook checks, `method` against `B.pt`, the comparison of `base`, `em` and `method`
   with phase C; the sampler check.
-* **Reported, per organism, both judges:** recovery of every condition with its interval;
+* **Reported, per organism, under Judges 1 and 2 (Judge 3's beside them):** recovery of every condition with its
+  interval;
   `recovery(dirS_layerwise) - recovery(dir_act_layerwise)` and `recovery(method) - recovery(dirS_layerwise)` with
   paired intervals; **`G2-dir` as section 14 wrote it, applied to `dirS_layerwise` against the same
   `dir_act_random`**, so the two constructions meet one bar; `|cos(v_l, D.pt's v_l)|` by layer; the classes' sizes
@@ -1302,9 +1312,11 @@ the two constructions on one organism separate them.
   from the organism's own answers does not repair it under this study's prompts and judges. **It changes no verdict:**
   N1 and N2 of section 14 stand as recorded (N2 `N/A`), the weight projection is not run again, and no overall
   test is formed from these six, whose development prompts, held-out prompts and method were all read before.
-* **When:** it does not depend on Arm 4's screen (these six passed or failed `G2` in Arm 2 and the judges' gates
-  were passed there), so it may run beside the screen or the pilot, within Hyperbolic's three rentals at once, once
-  the sampler's check has passed in the rehearsal. If Arm 4 stops at the screen this block can still run.
+* **When: first, or beside Arm 4's screen** (trillium, round 1 addendum). These six passed or failed `G2` in Arm 2,
+  the judges' gates were passed on them and their timings are known, so the block is the sampler's first use on a
+  study model and waits for nothing of Arm 4. **Section 15 is frozen before it runs,** so nothing it shows can
+  change Arm 4's bars, prompts, sample counts or `G4-dir-n`; a fault in the code that it finds is fixed in a named
+  commit. If Arm 4 stops at the screen this block still stands.
 
 ### Power, said plainly
 
@@ -1326,7 +1338,7 @@ undecided.
   checks held, `G4-judge` and `G4-self` passed and both projections are under the caps. If an H200 cannot be rented
   within 30 minutes the organism waits for one; a 14B organism is not run on an H100.
 * **The GPU waits for Judge 1 once an organism** in the screen (development labels) and once on phase C's machine
-  for an entrant (the sampled answers' labels), up to 90 minutes each. Nothing is chosen on development recovery.
+  for an entrant (the sampled answers' labels), up to 90 minutes each, 150 where the reserve is judged. Nothing is chosen on development recovery.
   Held-out answers of phase C are judged after the rentals have ended.
 * **Estimates (scaled from Arm 2 and phase D; nothing timed on 14B, 1B or 0.5B):** the screen $8; the pilot one
   H200 for about 4 hours and one H100 for about 2, $25 to $30; stage 2 two H200s for 3 to 4 hours, $30 to $40; a
@@ -1338,7 +1350,7 @@ undecided.
   stage's held-out judging (over the cap, nothing is judged and the owner is asked).
 * **If the arm stops at the screen, about $33 has been spent.**
 * **The direction on Arm 2's six organisms, its own line (estimates from phase D's measured $16 of GPU and
-  $16.50 of judges for ten conditions on the same six):** three machines, two organisms each as phase D, each
+  $16.50 of judges for ten conditions on the same six):** three machines as phase D (two H100s, one H200), two organisms each, each
   about 1.5 to 2.5 hours with the wait for Judge 1: **GPU about $15 to $25; proposed cap $35.** Judges: 2,700
   sampled answers for Judge 1 (5,400 if every organism draws the reserve) and at most 3,360 held-out answers for
   all three, most of the first five conditions' expected to repeat phase D's: **about $20 to $40; proposed cap
@@ -1373,18 +1385,15 @@ reads `S.json`), `a2driver.sh` step `4:ORG`, `ops/a4go.sh`, the
 loop reused with one wait. A smoke run on the small random model and a rehearsal on `dry-0p5b` with made-up labels
 come before any study organism is loaded; section 15a (what the code pins) is committed before the first rental.
 
-### Open questions for the reviewer (draft 3)
+### Open questions for the reviewer (draft 4)
 
-1. The stop at the screen is now the likeliest outcome by this plan's own prediction. Is the pool still the right
-   one to register, or should the plan say now which organisms would be added (trained with the collection's
-   published data and recipe on base models no arm has used) in place of leaving that to a later revision?
+1. The stop at the screen is the likeliest outcome by this plan's own prediction. Is the pool still the right one
+   to register, or should the plan say now which organisms would be added (trained with the collection's published
+   data and recipe on base models no arm has used) in place of leaving that to a later revision?
 2. `G2` at the screen uses held-out `base` and `em` answers before any intervention exists. I take that as no
    look at a test; say if you read it otherwise.
 3. The answer-weighted mean in the direction, marked ours.
 4. The MLP-layer faithfulness check as description with no bar.
-5. (From draft 2, still open.) The Arm 2 block: whether it should also project the sampled direction out of the
-   adapter's `o_proj` and `down_proj` update, which is what N2 compared `method` with; left out to keep the block
-   to the one question asked.
 
 ### Review log
 
@@ -1407,3 +1416,11 @@ come before any study organism is loaded; section 15a (what the code pins) is co
   screen. **NB2:** the head output patch in float32, Arm 1's 200 heads stated, an MLP-layer check added as
   description. **NB3:** the difference of grain stated. **NB4:** S3's wording. **NB5:** the 25% rows corrected
   from `select.json`. **NB6:** the scorer's reporting listed, no sampling before entry, every pin filled.
+* Round 1 addendum (trillium, on `2886eb5`): still needs changes, 2 more blocking and 2 not. Its answers: keep the
+  reserve and 20 a class; `dir-works` stays description; leave the weight projection out of the Arm 2 block; run
+  that block first, with section 15 frozen before it.
+* Draft 4 applies all four. **B7:** the sampler's batch check is over 32 tokens with CPU draws a (organism,
+  prompt, sample) and a float64 cumulative sum; an empty sampled answer is dropped and counted. **B8:** all 20
+  samples a prompt are generated in one pass and the second ten judged only if `G4-dir-n` calls for them, inside the
+  one wait. **NB7:** the Arm 2 block's machines as phase D, no benign check for `dirS_single`, Judge 3 named.
+  **NB8:** the block runs first or beside the screen, after this section is frozen.
