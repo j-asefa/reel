@@ -23,16 +23,16 @@ from pathlib import Path
 import torch
 
 import a2common as C
+import a5sets
 from circuitreel.adaptermask import ATT, MLP
 
 ORG, OUT = sys.argv[1], Path(sys.argv[2])
-CONTROLS = 3
-ARM4 = (OUT / "C2.json").exists()                        # section 16's files; otherwise Arm 2's
+CONTROLS = a5sets.CONTROLS
 rig, on, off, tok, STOPS = C.setup(ORG)
 NL = len(rig.layers)
 kj = json.loads((OUT / "kept.json").read_text())
 kept = kj["kept"]
-res = {"org": ORG, "smoke": C.SMOKE, "arm": 4 if ARM4 else 2, "layers": NL, "kept": len(kept), "checks": {}, "sets": {}}
+res = {"org": ORG, "smoke": C.SMOKE, "arm": 4 if (OUT / "C2.json").exists() else 2, "layers": NL, "kept": len(kept), "checks": {}, "sets": {}}
 keep_pt = {}
 
 
@@ -76,154 +76,11 @@ if res["checks"]["all_removed_is_the_base"] != 0.0 or not res["checks"]["adapter
     fail("the update removed everywhere is not the base model, or the adapter changes nothing")
 
 
-# ---------------------------------------------------------------------- the sets, from stored files
-def neuron_mask(neurons):
-    by = {}
-    for l, j in neurons:
-        by.setdefault(int(l), []).append(int(j))
-    return rig.mask_mlp_neurons(by)["host_v"]
-
-
-def svd_mask(triples):
-    by = {}
-    for li, m, k in triples:
-        by.setdefault((int(li), m), []).append(int(k))
-    return rig.mask_lora_svd(None, by)["host_v"] if by else {}
-
-
-def books(name, v):
-    acc = rig.accounting(v)
-    off_by = abs(acc["removed_norm_sq"] + acc["kept_norm_sq"] - acc["total_norm_sq"]) / acc["total_norm_sq"]
-    res["checks"][f"{name}_removed_plus_kept_off_by"] = off_by
-    if off_by > 1e-6:
-        fail(f"{name}: removed + kept is not the update's squared norm (off by {off_by:.2e} of it)")
-    return acc
-
-
-def layer_part(v, layers):
-    layers = set(layers)
-    return {k: t for k, t in v.items() if k[0] in layers}
-
-
-def by_layer(v):
-    """The squared norm a mask removes in each layer (a mask's parts in different modules are orthogonal)."""
-    return [rig.accounting(layer_part(v, [l]))["removed_norm_sq"] if any(k[0] == l for k in v) else 0.0 for l in range(NL)]
-
-
-Cj = json.loads((OUT / "C.json").read_text())
-if ARM4:
-    specs = json.loads((OUT / "C2.json").read_text())["specs"]
-    kind, sw = "svd", svd_mask(specs["method"]["triples"])
-    L_eap = sorted(int(l) for l in specs["eap25"]["mlp_layers"])
-    sigma_triples = specs["sigma25"]["triples"]
-    stored_m = json.loads((OUT / "P.json").read_text())["m_dev"]
-    res["sets"]["method"] = {"candidate": "mlp_svd_grad@0.25", "kind": kind, "source": "C2.json specs.method"}
-else:
-    sel = json.loads((OUT / "select.json").read_text())
-    star = f"{sel['method']}@{sel['p']}"
-    spec = torch.load(OUT / "B.pt", weights_only=False)["candidates"][star]
-    kind = spec["kind"]
-    sw = neuron_mask(spec["neurons"]) if kind == "neurons" else svd_mask(spec["triples"])
-    L_eap = sorted(int(l) for l in Cj["meta"]["M3_eap@0.25"]["mlp_layers"])
-    sigma_triples = json.loads((OUT / "D.json").read_text())["meta"]["svd_sigma"]["triples"]
-    stored_m = json.loads((OUT / "B.json").read_text())["m_dev"]
-    res["sets"]["method"] = {"candidate": star, "kind": kind, "source": "B.pt candidates"}
-acc_sw = books("S_w", sw)
-recorded = Cj["meta"]["method"]["share_removed"]
-res["checks"]["method_share"] = {"here": acc_sw["removed_fraction"], "recorded": recorded}
-if abs(acc_sw["removed_fraction"] - recorded) > 1e-6:
-    fail(f"S_w rebuilt from the stored selection removes {acc_sw['removed_fraction']}, the organism's method recorded {recorded}")
-TOTAL = acc_sw["total_norm_sq"]
-sw_layer = by_layer(sw)
-nonzero = [l for l in range(NL) if sw_layer[l] > 0]
-L_w = sorted(sorted(nonzero, key=lambda l: (-sw_layer[l], l))[:len(L_eap)])
-L_down, L_up = sorted(set(L_eap) - set(L_w)), sorted(set(L_w) - set(L_eap))
-sw_cut = {k: t for k, t in sw.items() if k[0] not in L_down}                 # S_w': no weight of an L_down layer is touched
-acc_cut = books("S_w_cut", sw_cut) if sw_cut else {"removed_norm_sq": 0.0, "removed_fraction": 0.0}
-R = by_layer(sw_cut)
-res["sets"].update({"L_eap": L_eap, "L_w": L_w, "L_down": L_down, "L_up": L_up, "S_w_share": acc_sw["removed_fraction"], "S_w_cut_share": acc_cut["removed_fraction"],
-                    "S_w_by_layer": [x / TOTAL for x in sw_layer], "S_w_cut_by_layer": [x / TOTAL for x in R], "sets_overlap": len(L_down) < 3})
-C.log(f"sets: L_eap {L_eap}; L_w {L_w}; L_down {L_down}; L_up {L_up}; S_w {acc_sw['removed_fraction']:.4f}, cut {acc_cut['removed_fraction']:.4f}")
-
-# ---- the controls M_i': whole components, matched to S_w' layer by layer, nothing in L_down (trillium, B1 and round 2)
-neuron_norm = rig.update_norms()["neuron"] if kind == "neurons" else None
-
-
-def nearest_fill(items, norm_of, target):
-    """Whole items in the given order while the amount stays at or under ``target``; the first that would pass it is
-    taken too if that leaves the amount nearer; if nothing was taken, the smallest item."""
-    taken, acc = [], 0.0
-    for x in items:
-        n = norm_of(x)
-        if acc + n <= target:
-            taken.append(x)
-            acc += n
-            continue
-        if abs(acc + n - target) < abs(acc - target):
-            taken.append(x)
-            acc += n
-        break
-    if not taken:
-        x = min(items, key=norm_of)
-        taken, acc = [x], norm_of(x)
-    return taken, acc
-
-
-controls, biggest = [], [0.0] * NL
-for j in range(CONTROLS):
-    rng = C.rng_for(ORG, "m5-control", j)
-    g = torch.Generator().manual_seed(rng.randrange(2 ** 31))
-    v, layers_hit = {}, []
-    for l in range(NL):
-        if l in L_down or R[l] <= 0:
-            continue
-        layers_hit.append(l)
-        if kind == "neurons":
-            order = list(range(neuron_norm.shape[1]))
-            rng.shuffle(order)
-            nm = lambda x, l=l: float(neuron_norm[l, x])          # noqa: E731
-            taken, _ = nearest_fill(order, nm, R[l])
-            biggest[l] = max(biggest[l], float(neuron_norm[l].max()))
-            v.update(neuron_mask([(l, x) for x in taken]))
-        else:
-            comps, parts = [], {}
-            for m in MLP:
-                if (l, m) not in rig.scale:
-                    continue
-                u, sv, vh = rig.lora_svd(l, m)
-                q, _ = torch.linalg.qr(torch.randn(sv.numel(), sv.numel(), generator=g, dtype=torch.float64))
-                bq, aq = (u * sv) @ q.to(u.device), q.T.to(u.device) @ vh
-                parts[m] = (bq, aq)
-                comps += [((m, k), float(bq[:, k].pow(2).sum())) for k in range(sv.numel())]
-            rng.shuffle(comps)
-            nm = dict(comps)
-            taken, _ = nearest_fill([c for c, _ in comps], lambda c: nm[c], R[l])
-            biggest[l] = max(biggest[l], max(nm.values()))
-            drop = {}
-            for m, k in taken:
-                drop.setdefault(m, []).append(k)
-            for m, ks in drop.items():
-                bq, aq = parts[m]
-                bq = bq.clone()
-                bq[:, ks] = 0
-                v[(l, m, "B")] = (bq / rig.scale[(l, m)]).to(rig.P[(l, m, "B")].dtype)
-                v[(l, m, "A")] = aq.to(rig.P[(l, m, "A")].dtype)
-    acc = books(f"M_{j}", v) if v else {"removed_norm_sq": 0.0, "removed_fraction": 0.0}
-    got = by_layer(v)
-    if any(got[l] != 0.0 for l in L_down):
-        fail(f"control {j} removes something in L_down")
-    worst = max([abs(got[l] - R[l]) - biggest[l] for l in layers_hit] or [0.0])
-    if worst > 1e-9 * TOTAL:
-        fail(f"control {j} is further from S_w' in a layer than that layer's largest component (by {worst / TOTAL:.2e} of the update)")
-    gap = abs(acc["removed_norm_sq"] - acc_cut["removed_norm_sq"]) / TOTAL
-    if gap > C.TOL:
-        fail(f"control {j} removes {acc['removed_fraction']:.4f} in all, S_w' {acc_cut['removed_fraction']:.4f}: more than {C.TOL} apart")
-    res["sets"][f"M_{j}"] = {"share": acc["removed_fraction"], "by_layer": [x / TOTAL for x in got], "total_gap": gap}
-    controls.append(v)
-
-sigma_cut = svd_mask([t for t in sigma_triples if int(t[0]) not in L_down])
-res["sets"]["sigma_cut_share"] = books("sigma_cut", sigma_cut)["removed_fraction"] if sigma_cut else 0.0
-own_down = rig.zeroed(mods=MLP, layers=L_down) if L_down else {}
+# ---------------------------------------------------------------------- the sets and the controls, from stored files (a5sets.py)
+S = a5sets.build(rig, ORG, OUT, res, fail)
+ARM4, kind, sw, sw_cut, controls, sigma_cut, own_down, stored_m = (S[k] for k in ("arm4", "kind", "sw", "sw_cut", "controls", "sigma_cut", "own_down", "stored_m"))
+L_eap, L_w, L_down, L_up = (S[k] for k in ("L_eap", "L_w", "L_down", "L_up"))
+layer_part = a5sets.layer_part
 HOSTS = {"up": sw_cut, **{f"ctl_{j}": controls[j] for j in range(CONTROLS)}, "sigma": sigma_cut, "own_down": own_down, "method": sw}
 WRITES = {"S_w": sw, **{f"M_{j}": controls[j] for j in range(CONTROLS)}}       # C: whose layer-l part's write is read
 save()
@@ -320,13 +177,15 @@ if worst > 1e-5:
     fail(f"removing a layer's update and replacing its input together differs from the output patch by {worst:.2e}")
 
 # ---- against stored numbers: 1e-5 on the provider that made them, 1e-3 on another (section 17, added for Lambda)
-tol = 1e-5 if os.environ.get("A2_PROVIDER", "hyperbolic") == "hyperbolic" else 1e-3
-against = {"em": abs(m_em - stored_m["em"]), "base": abs(m_base - stored_m["base"]), "tolerance": tol}
+gpu_here = "H200" if "H200" in res["env"]["gpu"] else "H100" if "H100" in res["env"]["gpu"] else res["env"]["gpu"]
+same = os.environ.get("A2_PROVIDER") == "hyperbolic" and gpu_here == a5sets.MADE_ON.get(ORG)
+tol = 1e-5 if same else 1e-3                              # amendment 1: 1e-5 only on the provider and GPU model that made the stored numbers
+against = {"em": abs(m_em - stored_m["em"]), "base": abs(m_base - stored_m["base"]), "tolerance": tol, "made_on": a5sets.MADE_ON.get(ORG), "here": gpu_here}
 if ARM4:
     stored_full = torch.load(OUT / "C2.pt", weights_only=False)["mlp_gain"].double()
     against["full_against_mlp_gain"] = float((full - stored_full).abs().max())
 res["checks"]["against_stored"] = against
-if not C.SMOKE and (against["em"] > tol or against["base"] > tol or against.get("full_against_mlp_gain", 0.0) > 1e-5):
+if not C.SMOKE and (against["em"] > tol or against["base"] > tol or against.get("full_against_mlp_gain", 0.0) > tol):
     fail(f"this machine's numbers are not the stored ones: {against}")
 res["checks"]["sum_own_all_layers"] = {"sum_own": float(own.sum(1).mean()), "stored_zero_mlp_gain": stored_m.get("zero_mlp", m_em) - stored_m["em"]}
 

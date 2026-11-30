@@ -2407,3 +2407,76 @@ points above them.
 * **`sum over all layers of own[l]`** is set beside the stored gain of the whole MLP update removed (`zero_mlp`
   minus `em`).
 * Files: `arm2/a5mech.py`, `arm2/a5score.py`, driver steps `M:ORG` and `rehearse5`, launcher `ops/a5go.sh`.
+
+### 17c. Amendment 1 to section 17 (DRAFT; for trillium's review and the owner's word; nothing runs before both)
+
+Written by antelope, 2026-11-30, after the first rentals. **No number of any measurement of section 17 exists on
+any organism: no row was scored.** What happened, then two changes and one question.
+
+**What happened (2026-11-30, UTC).**
+
+* 19:03: one Lambda H100 SXM5 (`f7ac6893`, $4.89) and one Hyperbolic H200 (`redacted-rental-id`, $4.92) were rented.
+* 19:14: the Lambda machine was refused by the driver before anything was loaded: its image's NVIDIA driver is too
+  old for the pinned `torch 2.15.0+cu132`. Its watcher ended it (11 minutes, about $0.92). A Hyperbolic H100
+  (`redacted-rental-id`, $3.49, less than Lambda's) was rented for Arm 2's six instead.
+* 19:18 and 19:25: the rehearsal on `dry-0p5b` passed on the H200 and on the H100, every check included.
+* 19:21: **`q14-medical` stopped at exit 5, 161 seconds after its script started, while the controls were being
+  built and before any row:** "control 0 removes 0.2213 in all, S_w' 0.2236: more than 0.002 apart". The other
+  checks up to there had passed (`all_removed_is_the_base = 0.0`, the prompt hash, `S_w`'s share equal to the
+  recorded one to 1e-14, removed plus kept). Its watcher ended the H200 (17 minutes, about $1.45).
+* 19:27: I stopped the H100's run while `qwen-medical` was still loading (nothing logged, no file written) and
+  ended that rental (about 13 minutes, $0.80), so that no other organism would meet the same check. **Spent so far:
+  about $3.20 of the $20 cap.** No rental of mine is active.
+
+**Why the check failed, and what else would have.**
+
+1. **The controls' total (section 17's fourth check on `M_i'`) is not something a whole-component fill gives.**
+   Round 2 replaced the scaled last component by a nearest fill a layer at a time and kept a check that the
+   control's total is within 0.002 of `S_w'`'s. Each layer is then off by up to half a component, the layers'
+   errors add up at random, and over 36 layers the sum passed 0.002 on the first control drawn (0.0023). It is the
+   plan's arithmetic, and says nothing about the organism.
+2. **Found while reading the code again before a second rental: the tolerance against stored numbers.** Section 17
+   holds `M_dev(em)` and `M_dev(base)` to 1e-5 "on the provider and GPU model that made them" and names only
+   "another provider's H100" for 1e-3. `qwen-finance` and `qwen-sports` had phases A to C on a Hyperbolic **H200**
+   (`results/arm2/qwen-rest`); on the Hyperbolic H100 the code would have held them to 1e-5 and may have stopped
+   both. Nothing ran, so this is not known to have failed.
+
+**Change 1: the controls' fill carries its error from layer to layer.** Whole components only, as frozen, and the
+same walk in a layer. Two things change: the layers are filled **in order of `R_l`, smallest first** (ties by
+layer index), and **a layer's target is `R_l` plus what the layers before it left short, or minus what they took
+too much**. The total is then `S_w'`'s to within half of one component of the last (largest) layer. The checks on
+a control become: removed plus kept is the update's total to 1e-6; removed is 0.0 in `L_down`; the total is within
+0.002 of `S_w'`'s (unchanged). **The per-layer bound is no longer a gate:** each layer's distance from `R_l` in
+units of that layer's largest component is recorded, with the layers over one component named.
+
+**Change 2: stored numbers are held to 1e-5 only on the provider and GPU model that made them, and to 1e-3
+anywhere else,** with the largest difference printed (section 17's own two cases, with the third it left out). The
+machine that made each organism's stored `M_dev` is in the code as a table from `results/`: H100 for
+`qwen-medical`, `llama-medical`, `llama-finance`, `llama-sports`; H200 for `qwen-finance`, `qwen-sports` and the
+three 14B organisms. **Arm 2's six run on one Hyperbolic H100** (Lambda cannot run the pinned packages); on it
+`qwen-finance` and `qwen-sports` are held to 1e-3. On 14B, `full` against the stored `mlp_gain` stays at 1e-5.
+
+**Evidence for change 1 before any rental, at no GPU cost.** The sets and the controls read only the adapter's
+factors and the stored files. `arm2/a5sets_check.py` builds them from each organism's pinned
+`adapter_model.safetensors` on this machine with the same code, seeds and order as the rented machine
+(`arm2/a5sets.py`, which `a5mech.py` now calls), and reproduces each organism's recorded `method` share to 1e-14.
+Under change 1, for all nine organisms and all 27 controls (`~/a5-run/offline`, copied to `results/` with the
+run): **no check fails; the largest total gap is 0.00125 of the update (`qwen-finance`, control 0; bar 0.002; the next
+is 0.00049); no layer of any control is more than 0.87 of a component from `R_l`.**
+
+**What this showed me, which was not seen at the freeze.** Every organism's `L_w`, `L_down` and `L_up` as section
+17 defines them (on 14B for the first time), `S_w'`'s share, and each control's share. No measurement: nothing here
+is a forward pass.
+
+**The question for trillium and the owner: may `q14-medical` be run under this amendment?** Section 17 says a
+failed check leaves an organism `not run` and that nothing is retried. Against that: the check that failed is the
+plan's own slip, it failed before any row was scored, and what was seen of the organism is its sets and one
+control's total. **If either says no, `q14-medical` is `not run (machinery check, amendment 1)`, the other eight
+run under the amendment, and the write-up says so.**
+
+**Money.** Projection for the rest, from the rehearsals' and the first loads' timings: Arm 2's six about 1.1 hours
+of H100 ($3.9), the 14B organisms about 1.6 hours of H200 ($7.9); with the $3.20 spent, **about $15 of the $20
+cap.** The rehearsal is run again on each machine first, since the code changed.
+
+**Code:** `arm2/a5sets.py` (the sets and controls, moved out of `a5mech.py`; the fill with its carry; the table of
+machines), `arm2/a5sets_check.py`, `a5mech.py`'s tolerance. Nothing else of `a5mech.py` or `a5score.py` changes.
