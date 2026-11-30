@@ -21,7 +21,8 @@ On nine LoRA fine-tunes that show emergent misalignment, the two questions have 
   every measured head with a positive patching effect repairs nothing.
 * **Attribution mostly picks late MLP layers, and removing their weight change repairs little.** Removing the
   quarter of the weight change that the attribution method EAP-IG ranks highest restores 16% of the lost safety
-  on three 14B models.
+  on three 14B models. On all nine models, 90% or more of those layers' patching effect comes from their inputs
+  and 10% or less from their own changed weights.
 * **A gradient score on the weights picks better.** Removing the quarter it ranks highest restores 74%. This
   comparison was registered as the primary test before the run and held on all three models. (EAP-IG missed its
   own faithfulness check on these models; see section 5.)
@@ -142,10 +143,29 @@ The two sets share at most one layer on five models and 4 of 10 to 16 on the oth
 is the exception to "later": four of its nine weight-only layers are among the last five.
 
 On the three 14B models, directly patching each MLP layer's output agrees with EAP-IG about which layers matter
-(11 or 12 of its 15 or 16). So attribution is reading the activations much as a direct measurement does. This is
-consistent with the late layers showing a change that was made earlier, but we have not measured that here: low
-repair from removing a layer's weights together with a large patching effect could also come from layers standing
-in for one another.
+(11 or 12 of its 15 or 16). So attribution is reading the activations much as a direct measurement does.
+
+**The late layers relay too.** A follow-up run, with one reading registered before it, split each picked layer's
+patching effect in two: the part that comes back when only that layer's own weight change is removed, and the part
+that comes back when the layer keeps its fine-tuned weights and reads the base model's input. It did this for the
+MLP layers EAP-IG picks outside the layers holding most of the gradient-chosen weights, on a token-level score.
+
+| Models | Share from the layer's own weights | Share from its input | Same, in the layers the weights pick: own weights |
+|---|---|---|---|
+| Qwen2.5-7B | 0.00 to 0.02 | 0.96 to 0.97 | 0.29 to 0.45 |
+| Llama-3.1-8B | 0.07 to 0.10 | 0.90 to 0.92 | 0.24 to 0.50 |
+| Qwen2.5-14B | 0.03 to 0.04 | 0.95 to 0.96 | 0.22 to 0.31 |
+
+The registered reading, "the picked layers relay", needed an own-weights share under 0.33 and an input share over
+0.67. It was met on nine of nine models, and on nine of nine when the layers are chosen by direct patching instead
+of EAP-IG. The two parts add up to the whole within 0.03, and removing all the picked layers' own changes together
+gains what the sum of each alone gains, to within 0.03, so the layers are not standing in for one another.
+
+Where does the inherited difference come from? Only partly from the gradient-chosen weights. Removing those
+weights takes away 26% to 42% of the late layers' output difference from the base model, against 10% to 21% for
+random weights of the same size in the same layers. That is more than chance on every model, and less than half.
+We also looked for a direction that the gradient-chosen weights write, and found none: what they write is no more
+aligned with the residual stream's difference than what random parts of the same layers write.
 
 ### 5. Why EAP-IG's scores look inflated
 
@@ -176,8 +196,12 @@ judges, not theirs, so this is not a failed reproduction of their result.
   the weight-choice result holds for other behaviours, or for full fine-tunes.
 * **One attribution method.** EAP-IG stands in for attribution. Removing the layers that direct patching ranks
   highest is the obvious missing comparison.
-* **The relay result is for heads.** How much of a late MLP layer's change is inherited from earlier layers is not
-  measured here; a registered measurement on all nine models is running as we write.
+* **The MLP relay result is a description on a token-level score.** It uses 11 to 27 prompts for each model and
+  fixed answers, not judged behaviour, and that score moves far less than judged safety does (the gradient method
+  gains 0.10 to 0.26 of the gap on it). Its reading was written after seven of the nine models' layer lists had
+  been seen. A layer's own share is measured with every other layer's change in place; summed over all layers
+  these shares come to 0.13 to 0.62, against 0.68 to 1.45 for the whole MLP change removed at once, so own weights
+  count for more together than one at a time. Most of the inherited difference is not traced to a source.
 * **The method is not a standalone fix.** It needs the base model and 11 to 27 labelled prompts, scores only
   out-of-topic safety, and recovers 0.44 on the 14B finance model. The claim is about which choice of weights is
   better.
@@ -187,7 +211,7 @@ judges, not theirs, so this is not a failed reproduction of their result.
   enough to test, and one 8B model missed the bar under one judge.
 * **Judges are models.** They agree with each other (kappa 0.75 to 0.83 across the nine models) and with
   themselves (96 to 100 of 100), and no person has checked a sample.
-* **Sections 2, 4 and 5 were not registered tests.**
+* **Sections 2 and 5, and section 4 apart from the relay reading, were not registered tests.**
 
 ## Related work
 
