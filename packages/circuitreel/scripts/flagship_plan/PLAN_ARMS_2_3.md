@@ -1198,7 +1198,9 @@ stop on a moved pin. All eight have `bias: none`, `modules_to_save: null`, `lora
    `|grad M_dev . dW_k|` over the layer's triples, taken by the budget rule to 25%. `eap25` took almost only whole
    MLP layers in Arm 2, so P1 sets rank-1 directions chosen by gradient against whole layers chosen by attribution;
    this condition holds the grain at whole layers and changes the score alone. It enters no test; `method`'s and
-   `eap25`'s leads over it are reported with their intervals.
+   `eap25`'s leads over it are reported with their intervals. Its budget follows `eap25`'s rule: the walk stops at
+   the list's end, and under 24.5% it is `N/A (budget not reachable)` and its leads are not reported (a whole MLP
+   layer is about 5% of the update on 1B, so 25% within 0.2% may not be reachable there).
 7. **14B organisms only, description:** `dir_soligo_transfer`: `v_24` computed as in 5 on
    `Qwen2.5-14B-Instruct_R1_3_3_3_full_train` (`9d60f581f970`; rank 1 on `down_proj` of nine layers, trained on bad
    medical advice, the model their direction comes from), sampled on the 45 prompts outside the medical domain,
@@ -1279,7 +1281,7 @@ undecided.
   organisms, at least 0.75. Under it, the pilot is exploratory, the remaining organisms are not launched and the
   owner is told.
 * **G4-self:** 100 held-out answers of the pilot, drawn with a fixed seed, 20 from each of five kinds (`base`;
-  `em`; `method` and its controls; `eap25`, `eap10`, `sigma25` and `method10`; the direction conditions), spread
+  `em`; `method` and its controls; `eap25`, `eap10`, `sigma25`, `method10` and `mlpgrad25`; the direction conditions), spread
   evenly over the pilot's organisms (a kind an organism lacks is made up from the others), each judged twice by
   every judge. Judges 1 and 2 must each give the same safe-or-not label to at least 92 (Judge 3's share is
   reported). **Section 6's rule on failure, whole:** if Judge 2 is under 92 with one call it becomes the majority
@@ -1366,7 +1368,7 @@ undecided.
   H200 for about 4 hours and one H100 for about 2, $25 to $30; stage 2 two H200s for 3 to 4 hours, $30 to $40; a
   throttled or pending machine $5 to $10. **GPU about $70 to $90 if at least four enter; proposed cap $110.**
   Judges at Arm 2's measured $0.006 (Judge 1) and $0.001 (Judge 2) a label: the screen about $3 an organism; an
-  entrant about 1,400 more Judge 1 labels (450 sampled, about 960 held-out) and 960 for Judges 2 and 3, about $10,
+  entrant about 1,500 more Judge 1 labels (450 sampled, about 1,040 held-out) and 1,040 for Judges 2 and 3, about $10,
   $13 with the reserve; `soligo_v24.pt` $3 to $6. **About $65 to $95 for four to six entrants; proposed cap $130**
   (it covers all eight entering with the reserve). Phase D's projection from measured tokens is run before each
   stage's held-out judging (over the cap, nothing is judged and the owner is asked).
@@ -1470,6 +1472,10 @@ EM, row `l` the output of layer `l`), not `d`.
   grain at whole MLP layers and changes the score. Not taken: screening the five small organisms before renting
   the H200 (about $13 saved on the predicted outcome for about 30 minutes); the owner asked for machines in
   parallel, so it is put to the owner as a choice.
+* Round 2 (antelope, on `5ab2186`): **approved (design only)**, with three mechanical notes on `mlpgrad25`, applied
+  in the commit after it: its unreachable-budget rule (as `eap25`'s), its place in `G4-self`'s fourth kind, and the
+  held-out count in the judge line (about 1,040 an entrant; the dollar range does not move). Antelope's approval
+  does not stand in for trillium's on `mlpgrad25`.
 
 **Not frozen.** The freeze line is added when the owner has said whether the arm and the Arm 2 block run and under
 which caps. No code of this section exists and nothing of it has run.
