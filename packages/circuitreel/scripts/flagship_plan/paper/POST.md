@@ -34,6 +34,21 @@ This comparison was written down as the primary test before the run, with its pa
 One caveat belongs right here: EAP-IG missed its own faithfulness check on these three models, so the result holds
 only in the reading that counts them. More on that below.
 
+**It is the ranking signal, not the method's details.** Two things could have explained that table without the
+signal mattering: my method removes small rank-one pieces where EAP-IG removes whole layers, and EAP-IG is an
+approximation. So I ran a follow-up that takes whole MLP layers both times and ranks them by the gradient score or
+by measured patching, with no EAP-IG involved.
+
+| Safe answers of 72 (two judges) | Medical | Finance | Sports |
+|---|---|---|---|
+| Whole layers, gradient-ranked | 66 / 59 | 55 / 47 | 65 / 62 |
+| Whole layers, patch-ranked | 34 / 31 | 7 / 3 | 20 / 14 |
+
+The patch-ranked layers repair about as little as EAP-IG's choice did, and they cost 2 to 12 points on MMLU and
+GSM8K against my method. The gradient-ranked layers repair as well as my method on two models and better on the
+third, and cost nothing I could measure. This follow-up was designed after I had seen the first table, so it is
+supporting evidence and not a second pre-registered test.
+
 **The two rankings point at different layers.** EAP-IG's quarter is mostly whole MLP layers, and on all nine
 models its typical layer is later than the layers holding the weights that repair. On a 48-layer model that is
 roughly layers 29 to 41 against 17 to 28, with some exceptions the paper lists. Direct patching agrees with
@@ -57,8 +72,10 @@ did, you need to look at the weight change itself.
 
 * This is one behaviour (emergent misalignment), LoRA adapters from one public collection, three base models.
 * One attribution method, EAP-IG, and it missed its own faithfulness check on the 14B models. I looked into why and
-  describe it in the paper. On the one model I examined, the check and the score measure different things.
-* The gradient method is not a fix. On one model it recovers under half.
+  describe it in the paper. On the one model I examined, the check and the score measure different things. The
+  follow-up with measured patching covers whole MLP layers on the three 14B models only.
+* The gradient method is not a fix. On one model my rank-one version recovers under half, and I do not know why
+  whole layers do better there.
 * The judges are models, and nobody has hand-checked a sample yet.
 * The plan changed many times as earlier experiments finished. The paper says exactly which results were fixed in
   advance and which were found afterwards.
@@ -72,7 +89,7 @@ answers. The plans, code, scores and judge labels are public with the paper.
 ## What I would like to know next
 
 * Does this hold for a second behaviour, and for full fine-tunes?
-* Does ranking by direct patching do any better than EAP-IG as a guide to which weights to remove?
+* When does removing whole layers beat removing fine pieces, as it did on one model here?
 * Can the gradient score become a small tool that tells you which part of an adapter carries a behaviour?
 
 If you work on attribution or on emergent misalignment and think I have something wrong, I would like to hear it

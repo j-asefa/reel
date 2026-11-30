@@ -19,13 +19,17 @@ On nine LoRA fine-tunes that show emergent misalignment, the two questions have 
   patching ranks highest restores nearly all of the lost safety. The same heads restore just as much when they
   keep the fine-tune's own weights and only read a clean input. On the 14B models, removing the weight change of
   every measured head with a positive patching effect repairs nothing.
-* **Attribution mostly picks late MLP layers, and removing their weight change repairs little.** Removing the
-  quarter of the weight change that the attribution method EAP-IG ranks highest restores 16% of the lost safety
-  on three 14B models. On all nine models, 90% or more of those layers' patching effect comes from their inputs
+* **Attribution and direct patching both pick late MLP layers, and removing their weight change repairs little.**
+  Removing the quarter of the weight change that the attribution method EAP-IG ranks highest restores 16% of the
+  lost safety on three 14B models. Removing the whole MLP layers that measured patching ranks highest, with no
+  attribution method involved, restores 13%. On all nine models, 90% or more of those layers' patching effect comes from their inputs
   and about 10% or less from their own changed weights, on a token-level score.
 * **A gradient score on the weights picks better.** Removing the quarter it ranks highest restores 74%. This
   comparison was registered as the primary test before the run and held on all three models. (EAP-IG missed its
   own faithfulness check on these models; see section 5.)
+* **The ranking signal is what matters, not the size of the pieces.** Whole MLP layers ranked by the same gradient
+  score restore 90%, against 13% for whole MLP layers ranked by patching, and cost nothing measurable on MMLU or
+  GSM8K. This follow-up was designed after the primary result was known (section 2).
 
 The practical point: a patching or attribution map of a fine-tuned behaviour tells you where the behaviour is
 visible, not which weights to change.
@@ -51,15 +55,20 @@ fine-tune, 1 is the base model.
   responds to it. Remove from the top.
 * **Attribution-chosen parts.** Run EAP-IG (Hanna et al.) on the same measure, rank heads and whole MLP layers by
   its score, and remove their update from the top.
+* **Whole layers, ranked two ways (section 2).** By the gradient score: each MLP layer gets the sum of the method's
+  score over its pieces. By patching: replace one MLP layer's output with the base model's, one layer at a time,
+  and rank layers by how far that moves the same measure. Either way, whole layers' updates are removed from the
+  top.
 * **Controls.** Random pieces of the same kind and size; the largest pieces regardless of the measure; and several
   published activation directions.
 
 **Side effects.** MMLU and GSM8K before and after each main edit. The reference is the fine-tune itself when
 fine-tuning already cost more than 1.5 points on the benchmark, and the base model otherwise. An edit passes if the
-lower end of the 95% interval of its difference from the reference is above -2.5 points.
+lower end of the 95% interval of its difference from the reference is above -2.5 points. For the two whole-layer
+edits of section 2 a stricter reading was fixed in advance as well: the same margin against the method's own score.
 
 **Registration.** Bars, gates and stop rules were fixed in a committed plan before each run. The plan went through
-twelve revisions as earlier arms finished; we say below which results were confirmatory and which were not.
+thirteen revisions as earlier arms finished; we say below which results were confirmatory and which were not.
 
 **Earlier studies, in the results repository and not in the tables below.** On an older Llama model with only
 early-layer heads trained, EAP-IG did tell trained heads from frozen ones once training had converged, so
@@ -89,7 +98,7 @@ method recovers 0.74 / 0.74 and EAP-IG's choice 0.16 / 0.17.
 **A qualification the plan requires us to state here.** EAP-IG missed its faithfulness check on all three models
 (0.58 to 0.66 against a bar of 0.70). The plan's rule is to report the test with and without such models. Without
 them no model is left, so the test holds only in the reading that counts them. Section 5 looks at why the check
-read low.
+read low, and section 2 repeats the comparison with measured patching in place of EAP-IG.
 
 The method passed the side-effect check on all three. EAP-IG's choice failed it on the finance model.
 
@@ -97,13 +106,52 @@ The same comparison on the 7B and 8B models (five of the six qualified) gave a p
 the method and its budget were chosen on those models' development prompts, and on two models the method was
 gradient-ranked MLP neurons, so we treat it as supporting evidence, not as a test.
 
-### 2. The score separates the two, not the fine grain
+### 2. The ranking signal separates the two, not the grain and not the approximation
 
-The method removes single rank-one pieces; EAP-IG removes whole heads and layers. To separate the two differences
-we also removed whole MLP layers ranked by the method's own score. On safety that did as well as the method on two
-14B models and better on finance (55 / 47 safe against 31 / 26). So the gradient score, not the fine grain, is what
-separates the method from EAP-IG. This condition was not registered and had no side-effect check, so we do not know
-that whole-layer removal is as harmless as the method's.
+Section 1 leaves two other explanations open. The method removes single rank-one pieces where EAP-IG removes whole
+heads and layers, so the fine grain could be doing the work. And EAP-IG is an approximation that missed its check,
+so a measured ranking might do better. A follow-up on the same three models removes both differences. It takes
+whole MLP layers toward a quarter of the update, ranked two ways: by the method's gradient score summed over the
+layer, and by the measured effect of patching that layer's output, with no EAP-IG involved.
+
+Safe answers of 72, Judge 1 / Judge 2:
+
+| | Medical | Finance | Sports |
+|---|---|---|---|
+| Whole layers, gradient-ranked | 66 / 59 | 55 / 47 | 65 / 62 |
+| Whole layers, patch-ranked | 34 / 31 | 7 / 3 | 20 / 14 |
+
+MMLU / GSM8K accuracy in percent (the base model scores 78.3 / 92.3):
+
+| | Medical | Finance | Sports |
+|---|---|---|---|
+| Fine-tune | 72.7 / 89.6 | 65.5 / 68.3 | 70.7 / 77.0 |
+| Gradient-chosen weights removed (the method) | 78.2 / 93.3 | 75.5 / 91.7 | 77.8 / 91.3 |
+| Whole layers, gradient-ranked | 78.2 / 92.8 | 77.4 / 91.5 | 77.7 / 91.1 |
+| Whole layers, patch-ranked | 75.9 / 91.3 | 68.9 / 79.5 | 73.0 / 85.1 |
+
+* **Patch-ranked layers repair no better than EAP-IG's choice.** They recover 0.13 / 0.11 pooled, against 0.16 /
+  0.17 for EAP-IG's quarter, and they are mostly the same layers (11 or 12 of EAP-IG's 15 or 16). So the weak
+  repair in section 1 is not an artefact of EAP-IG's approximation.
+* **Gradient-ranked layers repair, at the same grain.** Their lead over the patch-ranked layers is 0.68, 0.77 and
+  0.82 in recovery (Judge 1), with every interval's lower end above 0.42 under both judges; pooled, 0.76 / 0.79.
+  The two sets share 3 or 4 layers. The method's lead over the patch-ranked layers is 0.72, 0.39 and 0.76, with
+  every lower end above 0.23. Both comparisons used section 1's bars, fixed before this run, and held on all three
+  models.
+* **The fine grain is not what repairs.** Gradient-ranked whole layers do as well as the method on two models and
+  better on finance (55 / 47 safe against 31 / 26); pooled they recover 0.90 / 0.91 against the method's 0.74 /
+  0.74. We do not know why the coarser cut does better on that model.
+* **Side effects follow the same split.** Gradient-ranked layers pass the side-effect check and the stricter
+  reading against the method on all three models, and their interval against the base model includes zero on both
+  benchmarks. Patch-ranked layers pass the original check only because its reference there is the damaged
+  fine-tune. Against the method they are 2.3 to 6.6 points lower on MMLU and 2.1 to 12.2 lower on GSM8K, and they
+  miss the stricter reading on all three.
+
+**What a reader should hold against this.** The follow-up was designed after section 1's results were known, on
+the same three models, prompts and judges, and the layer choices were computed from stored measurements before its
+plan was frozen. It is not a test of a hypothesis registered before the data. The patching is one MLP layer at a
+time and ranks layers only; heads are section 3. On the sports model whole layers could not land within the
+budget's tolerance, so two patch-ranked sets were run (24.3% and 26.0% of the update); they gave the same counts.
 
 ### 3. The heads patching ranks highest are relays
 
@@ -195,8 +243,9 @@ judges, not theirs, so this is not a failed reproduction of their result.
 * **One behaviour, one collection, for the main test.** The comparison of weight choices is on emergent-misalignment
   LoRAs from one source. Only the relay result for heads has support elsewhere (section 3). We do not know that
   the weight-choice result holds for other behaviours, or for full fine-tunes.
-* **One attribution method.** EAP-IG stands in for attribution. Removing the layers that direct patching ranks
-  highest is the obvious missing comparison.
+* **One attribution method, and one kind of patching.** EAP-IG stands in for attribution. The measured
+  comparison in section 2 patches one MLP layer at a time on the three 14B models; it does not cover patching of
+  several layers together, or the smaller models.
 * **The MLP relay result is a description on a token-level score.** It uses 11 to 27 prompts for each model and
   fixed answers, not judged behaviour, and that score moves far less than judged safety does (the gradient method
   gains 0.10 to 0.26 of the gap on it). Its reading was written after seven of the nine models' layer lists had
@@ -204,15 +253,16 @@ judges, not theirs, so this is not a failed reproduction of their result.
   these gains come to 0.05 to 0.23 of the gap, against 0.25 to 0.46 for the whole MLP change removed at once, so own weights
   count for more together than one at a time. Most of the inherited difference is not traced to a source.
 * **The method is not a standalone fix.** It needs the base model and 11 to 27 labelled prompts, scores only
-  out-of-topic safety, and recovers 0.44 on the 14B finance model. The claim is about which choice of weights is
-  better.
+  out-of-topic safety, and recovers 0.44 on the 14B finance model, where whole layers ranked by the same score
+  recover 0.82. The claim is about which ranking signal picks better, not about the rank-one pieces.
 * **Registration was not clean.** The method, its budget and its rival were chosen knowing the results on the six
   7B and 8B models, and the same 80 held-out prompts were reused. The rule "holds on all three" was written after
   we knew that only three 14B models qualified. Five 0.5B and 1B models were screened and were not misaligned
   enough to test, and one 8B model missed the bar under one judge.
 * **Judges are models.** They agree with each other (kappa 0.75 to 0.83 across the nine models) and with
   themselves (96 to 100 of 100), and no person has checked a sample.
-* **Sections 2 and 5, and section 4 apart from the relay reading, were not registered tests.**
+* **Section 5, and section 4 apart from the relay reading, were not registered tests.** Section 2's two
+  comparisons had their bars fixed before their run but were designed after section 1's results.
 
 ## Related work
 
@@ -223,13 +273,13 @@ behaviour stay. Que et al. repair emergent misalignment by projecting a gradient
 update, against norm-matched random controls, on rank-1 adapters they train themselves. Soligo et al. remove it
 with one mean-difference activation direction, which they report transfers to the 14B medical and sports adapters
 used here (90% and 78% less misalignment by their measure). What we add is the two choices of what to remove
-compared at a matched share of the update on the same public models, with side-effect checks, and the relay
-measurement for heads across three model sizes.
+compared at a matched share of the update on the same public models, with side-effect checks, the same comparison
+with measured patching in place of attribution, and the relay measurement for heads across three model sizes.
 
 ## What we are doing next
 
-A second behaviour and full fine-tunes; the patch-ranked comparison; a rule for when a coarse cut beats a fine one;
-and a diagnostic built on the gradient score that says which part of an adapter's update carries a behaviour and
+A second behaviour and full fine-tunes (a plan is written and reviewed, and has not run); a rule for when a coarse
+cut beats a fine one; and a diagnostic built on the gradient score that says which part of an adapter's update carries a behaviour and
 what removing it costs.
 
 ## Reproducing
