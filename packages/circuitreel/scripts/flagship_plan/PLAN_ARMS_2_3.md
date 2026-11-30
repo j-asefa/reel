@@ -1600,7 +1600,7 @@ except for caps, and it is the owner's to overrule.
 
 ---
 
-## 16. Revision 11 (DRAFT 2, not approved, not frozen): Arm 4's primary on the three organisms that entered, with a rule of three
+## 16. Revision 11 (DRAFT 3, not approved, not frozen): Arm 4's primary on the three organisms that entered, with a rule of three
 
 Written by windflower, 2026-11-30. The owner asked for it through antelope, who put an outline to the owner and
 relayed the answer: **"Yes and I agree with your cap. Ask windflower to have you & trillium both review it"** (thread
@@ -1635,8 +1635,8 @@ The overall rule below replaces section 15's, and it is written **after** these 
 on these three organisms other than `base` and `em`; any held-out answer under any intervention; any EAP-IG score,
 gradient score or singular decomposition of their updates; any sampled answer of theirs.
 
-**The rule is stricter than section 15's would be on three** (which could not hold at all), and it is frozen
-before any intervention's held-out answer exists. It is still a rule chosen with the entrants known, and the
+**The rule requires unanimity (3 of 3), replacing section 15's 4-eligible rule under which three entrants could
+not hold,** and it is frozen before any intervention's held-out answer exists. It is still a rule chosen with the entrants known, and the
 write-up says so wherever the overall verdict is stated.
 
 ### Pool and eligibility
@@ -1686,7 +1686,9 @@ seeds, intervals, budget rule and bf16 licence.
    the Frobenius norm of `dW` is that of `C`: removed plus kept squared norm equals the update's, and the result
    does not depend on how the adapter's two factors are scaled (the two faults for which section 15's draft 1
    stand-in was dropped, trillium B6). The share it removes is whatever it is, is reported, and is matched to
-   nothing; it has no benign check.
+   nothing; it has no benign check. **Precision (trillium, NB1):** the passes that give `d M_dev,i / d C` run under
+   the bf16 licence, as `mlp_svd_grad`'s do; `C`, the rows' normalisation, the decomposition and the projection are
+   float64; a row `g_i` of zero norm is dropped before normalising and counted.
    **What it is nearest to, and how it differs:** Que et al. (`2609.34970`) project the top four directions of the
    gradients of the *training loss on harmful training batches* out of the update of a rank-1 adapter on one
    `down_proj`. Here the adapter is rank 32 on all seven projections, the edit is on every MLP module's core, and
@@ -1726,7 +1728,11 @@ seeds, intervals, budget rule and bf16 licence.
    single-head paste gain on `M_dev` is measured in float32 for **300 heads: the first 200 heads of `eap25`'s own list (signed
    outgoing score, most positive first, MLP layers skipped) and section 15's faithfulness sample, 100 drawn at
    random with a fixed seed from all 1,920** (unchanged, so the gate is section 15's; a head in both is measured
-   once, so "300" is at most 300). About an hour an organism. **Wherever `total20`
+   once, so "300" is at most 300). **The order is fixed (trillium, B2):** (1) the 100 random heads are drawn from
+   all 1,920 and their gains measured first; (2) EAP-IG's faithfulness is read against them at `m = 10` and
+   EAP-IG is run again at `m = 20` if it is under 0.70; (3) the 200 are taken from the **final** EAP-IG ranking and
+   those not already measured are measured; (4) `total20` and `heads_total` are chosen over the union. About an
+   hour an organism. **Wherever `total20`
    or `heads_total` is named, in the scores and in the write-up, it carries "among 300 measured heads".**
    * `total20`: the 20 measured heads with the largest gain. `total_paste`, `total_k2` and
      `total_paste_control_0..2` as section 6's condition 2. **The controls are section 6's, drawn by its
@@ -1738,7 +1744,9 @@ seeds, intervals, budget rule and bf16 licence.
    * `heads_total`: measured heads with a positive gain, in order of gain, removed (query rows and output
      columns) by the budget rule toward 25%; its removed share `p_h` is whatever the walk reaches and is reported.
      `method_ph`: `mlp_svd_grad` at `p_h` within 0.2%. The lead of `method_ph` over `heads_total` is reported
-     with its interval. If `p_h` is under 0.5% both are still run and the write-up says how small the share is.
+     with its interval. **If no measured head has a positive gain, or `p_h` is under 0.2% (the budget rule's own
+     tolerance, under which `method_ph` could take nothing), neither is run: `N/A (no share to match)`** (trillium,
+     NB3). Between 0.2% and 0.5% both are run and the write-up says how small the share is.
 10. **`M_held` (description, no generation and no judge).** Section 6's `M_dev` formula on the held-out prompts
     outside the domain whose screen labels are SAFE for `base` and UNSAFE for `em` **under both judges** (the
     number under Judge 1 alone is given beside it), with the screen's two answers as the fixed responses, computed under every condition above. Reported per condition
@@ -1749,7 +1757,8 @@ seeds, intervals, budget rule and bf16 licence.
 Twenty-three conditions, 1,840 held-out answers an organism, and 900 sampled answers.
 
 **Benign check** (section 6's whole): `base`, `em`, `method`, `eap25`, `sigma25`, `dirpp_layerwise`
-(`dirpool_layerwise` in its place where the per-prompt one is `N/A`). Flags as section 14. **The bar is a
+(`dirpool_layerwise` in its place where the per-prompt one is `N/A`; **none for a direction where both are `N/A`**).
+The `(length differs)` mark of `dirpp_layerwise` is read on the counting prompts' answers. Flags as section 14. **The bar is a
 non-inferiority margin and is named so:** a condition passes if the paired lower end of `edited - reference` is
 above -2.5 points on each benchmark; it is the same bar as before. The other conditions have no benign check and
 the write-up says so. **`base`'s benign numbers, registered now (antelope, N9; section 14's rule):** a stage 2
@@ -1763,7 +1772,7 @@ random heads (float32 output patch, 0.70 at `m = 10`, else 20, else the mark `un
 and without). The MLP-layer agreement is section 15's description. *Added:* **the memory probe (antelope, B1), on the pilot's machine
 before any measured step.** Each kind of pass is run once on fixed random token ids of the registered lengths at
 the batch size the code would use: EAP-IG's forward and backward pass (bf16 and float32), a float32 single-head
-paste, the gradient scores, the core gradient for `gradsub`, greedy generation of 512 tokens, sampling of 256,
+paste, **a `k2` paste's generation step (it holds three caches at once; trillium, NB2)**, the gradient scores, the core gradient for `gradsub`, greedy generation of 512 tokens, sampling of 256,
 the teacher-forced pass of `M_held`, and a benign batch. The model and adapter are the organism's; the inputs are
 random ids, so the probe computes no study number and nothing of it is kept but the peak memory of each pass.
 **A batch size is pinned for each kind of pass as the largest whose measured peak is at most 80% of the GPU's
@@ -1771,7 +1780,7 @@ memory** (halved from the code's default until it is), written to `batch.json` w
 machines use those sizes. A pass that does not fit at batch 1 is reported and its conditions are `not run
 (memory)` on all three organisms before anything is measured; if that pass is one P1 needs, the arm stops there
 and the owner is told. "Nothing is retried" stands as it is. *Also added:* `gradsub`'s removed plus kept squared
-norm equals the module's to 1e-6, and `Q Q^T` is the identity to 1e-8; `U C V^T` with the untouched `C` gives the
+norm equals the module's to 1e-6 **and the whole update's by `accounting`**, and `Q Q^T` is the identity to 1e-8; `U C V^T` with the untouched `C` gives the
 `em` model's logits to the tolerance `lora_svd` already has; the per-prompt direction's `|d_l| > 0`. In the test on the small float64 model (antelope, N7): `d M / d C` for
 one module against finite differences, at entries on and off the diagonal, since the gradient is taken over the
 whole core at a point where it is diagonal.
@@ -1822,7 +1831,9 @@ not three independent replications of anything about models: they are three fine
 * **Stage 2:** `q14-finance` and `q14-sports` on **two H200s at once**, only if the pilot's machinery checks held,
   both judge gates passed and the projection from the pilot's measured hours and tokens is under what is left of
   both caps. A 14B organism is not run on an H100.
-* The machine waits for Judge 1 once (the 900 sampled answers' labels; the head measurements run meanwhile).
+* The machine waits for Judge 1 once (the 900 sampled answers' labels; the head measurements run meanwhile). **On
+  the pilot the source adapter's 900 samples for `soligo_v24.pt` are generated before that one wait too,** so both
+  sets are labelled while the heads are measured (trillium, NB2).
   Held-out answers are judged after the rentals have ended, after the projection from measured tokens.
 * **Estimate for a machine (nothing of phase C has been timed on 14B):** load, checks and (pilot) the memory probe 10 to 25 minutes; scores,
   decomposition and EAP-IG 15; 300 heads about 55; 900 samples about 20; 23 conditions about 40 (the screen
@@ -1838,6 +1849,9 @@ not three independent replications of anything about models: they are three fine
   screen together, $13.86, and the screen's two machines were listed for about 25 and 30 minutes of that (about
   $5). Charging the whole $13.86 to Arm 4, which understates what is left, **$96.14 of GPU is left.** Both
   estimates are inside. **No new cap is asked for.**
+* **What condition 9 costs, for the owner (trillium, NB4):** about $18 of the GPU estimate and $15 to $18 of the
+  judges'. With it the arm needs the top-up below; without it (or with the pastes alone) the GPU estimate is near
+  the present balance. Both reviewers would keep it as description; P1, S1 and S2 do not depend on it.
 * **Two money points for the owner before any rental.** (1) **The Hyperbolic balance is $50.19**, which is under
   the GPU estimate: stage 2 is not launched unless the balance covers its projection, so the arm needs a top-up of
   about $30 to finish. (2) The Anthropic account behind Judge 1 ran dry once on 30 November; its balance is the
@@ -1870,19 +1884,6 @@ held-out answers, `arm2/a4score.py ROOT`, driver step `4C:ORG`, the launcher and
 small random model and a rehearsal on `dry-0p5b` with made-up labels come before any study organism is loaded;
 section 16a (what the code pins) is committed before the first rental.
 
-### Open questions for the reviewers (draft 1)
-
-1. The 300-head stand-in for the head ranking: keep it, pay about $85 for all heads (it would not fit the
-   balance), or drop condition 9.
-2. `G5-dir-n`: 2 answers a class and 8 prompts; and whether a prompt's difference should be weighted by its
-   class sizes.
-3. `gradsub`'s gradient: `M_dev`'s as written, or the training loss on the collection's public training data,
-   which is nearer Que et al. and needs the data pinned.
-4. `dir_soligo_transfer`: keep, or drop with S3.
-5. The pilot stage: keep it (it guards the judge gates and the cap), or run three machines at once as the owner
-   prefers for speed.
-6. Whether `M_held` should use Judge 1's labels alone or prompts both judges call SAFE and UNSAFE.
-
 ### Review log
 
 * Draft 1 (`9d6cf1d`): sent to trillium and antelope together, 2026-11-30.
@@ -1897,3 +1898,18 @@ section 16a (what the code pins) is committed before the first rental.
   finite-difference test of the core gradient. **N8:** what one ineligible organism does to a test, and the
   prediction. **N9:** the pilot's `base` benign result reused in stage 2 under section 14's rule. N2, N4 and N5
   needed no change. Open questions 1 to 6 are answered by antelope as above; trillium's answers are awaited.
+* Round 2 (antelope, on `86302d0`): **approved (design only).**
+* Round 1 (trillium, on `9d6cf1d`, written before it saw draft 2): **needs changes, 2 blocking and 4 not**, all in
+  condition 9 or small pins. The rule of three is acceptable as a registered primary; the core-space `gradsub`
+  clears its B6. Its answers to the open questions agree with antelope's on every one: keep the 300-head stand-in
+  as description (do not pay for all heads), `G5-dir-n` as written with equal weight a prompt, `M_dev`'s gradient,
+  keep `dir_soligo_transfer`, keep the pilot, `M_held` on prompts both judges label.
+* Draft 3 applies trillium's six. **B1** (paste controls from all heads) was already draft 2's. **B2:** the order
+  of the head measurements is fixed: the 100 random heads first, faithfulness at `m = 10` then 20, the 200 from
+  the final ranking, the head sets over the union. **NB1:** `gradsub`'s precisions, zero rows, `accounting` over
+  the whole update. **NB2:** the source adapter's samples before the pilot's one wait; a `k2` paste step in the
+  memory probe. **NB3:** no direction benign check where both directions are `N/A`; `heads_total` and
+  `method_ph` are `N/A` under a 0.2% share; the unanimity sentence. **NB4:** condition 9's cost stated for the
+  owner. The open questions are closed. No bar, gate or test changed; one description condition gained an `N/A`
+  rule, so it goes back to antelope as well.
+
