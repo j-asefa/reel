@@ -114,6 +114,20 @@ for step in $A2_STEPS; do
     cd "$WORK"
     [ "$rc" = 0 ] || fail "$org:$kind" "$rc"
     continue;;
+  4E:*)           # after section 16, unregistered description: EAP-IG with the points of its path kept apart (arm2/a4eap.py),
+                  # held against the gains step Cw measured; no generation and no judge
+    org="${step#4E:}"; O="$WORK/out/$org"
+    for f in kept.json prompt_ids.sha256 C2.json C2.pt; do [ -s "$O/$f" ] || fail "$org:4E ($f is not on the machine)" 6; done
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    echo "$(date -u) $org EAP-IG by point start"
+    "$PY" a4eap.py "$org" "$O" > "$O/a4-4E.log" 2>&1; rc=$?
+    echo "$rc" > "$O/4E.done"
+    echo "$(date -u) $org EAP-IG by point exit $rc; $(grep '^\[a2' "$O/a4-4E.log" | tail -1 | cut -c1-300)"
+    echo "$org:4E $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$org:4E" "$rc"
+    continue;;
   rehearse8)      # section 16, stage 2 on an 8-GPU node: the sharded path against the unsharded one on Phase 0's small adapter,
                   # GPUs 0 to 3, made-up labels; any number that differs stops the node before a study organism is loaded
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"

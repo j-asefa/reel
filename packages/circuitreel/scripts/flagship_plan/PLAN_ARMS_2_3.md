@@ -2370,3 +2370,12 @@ of EAP-IG's MLP-layer scores with the measured output patch (0.69, 0.68) and of 
 (-0.01, -0.09), and the same over measured heads (0.78, 0.79). **So "the two whose layer lists were unseen" now
 means unseen when the reading and the sets were frozen, not unseen when they are run.** `full[l]` of those two is
 now seen as well. Still not seen on any organism: `own[l]`, `inh[l]`, `L_w` on 14B, and all of B and C.
+
+**16c, the owner's answers after the results (2026-11-30).** To "whether the tolerance change stands, and whether to pay
+about $5 for the small EAP-IG follow-up run": **"Yes to both"**. So `same8.py`'s 1e-5 for a measured head gain stands,
+and one more pass is run on `q14-medical`, one H200, as **unregistered description**: `arm2/a4eap.py`, EAP-IG at the
+`m` step Cw used with the points of its path kept apart (`eap_ig(..., per_step=True)`, tested to average to the plain
+score), each point's outgoing scores held against the head and MLP-layer gains already saved in `C2.pt`. It generates
+nothing, judges nothing and chooses nothing; no verdict or mark of section 16 can change by it. What is looked for
+(antelope's account): the first point, nearest the EM model, near one to one with the measured gains, and later
+points above them.

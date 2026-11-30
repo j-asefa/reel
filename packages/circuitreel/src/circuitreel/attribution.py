@@ -367,7 +367,8 @@ def donor_state(donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Ten
 
 
 def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Tensor, foils: Optional[torch.Tensor] = None,
-           m: int = 10, autocast: Optional[torch.dtype] = None, _fault: Optional[str] = None, donor_state: Optional[dict] = None) -> dict:
+           m: int = 10, autocast: Optional[torch.dtype] = None, _fault: Optional[str] = None, donor_state: Optional[dict] = None,
+           per_step: bool = False) -> dict:
     """Edge attribution with integrated gradients over ``m`` steps, for one batch. Every score is per prompt:
 
     ``out_head`` ``[batch, layers, heads]`` and ``out_mlp`` ``[batch, layers]``: outgoing scores.
@@ -381,6 +382,9 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
 
     ``autocast``: run the connected passes under that dtype (``torch.bfloat16``); the scores are summed in float32.
     ``targets`` of two dimensions scores many positions a prompt: see ``_where``.
+    ``per_step``: also return ``out_head_steps`` ``[m, batch, layers, heads]`` and ``out_mlp_steps`` ``[m, batch, layers]``,
+    the outgoing scores at each of the ``m`` points of the path taken alone (point ``k`` is at ``(k + 0.5) / m`` of the way
+    from the host to the donor); their mean over the points is ``out_head`` and ``out_mlp``.
     ``donor_state``: what ``donor_state(donor, ids, last, targets, foils)`` returned. With it ``donor`` may be ``None``
     and need not be in memory: for two large models in a precision where only one fits beside a backward pass.
     """
@@ -409,6 +413,7 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
            "in_final": torch.zeros(B, dtype=acc, device=dev)}
     state = {"alpha": 0.0, "quiet": False}
     seen: Dict[str, list] = {}
+    steps = {"out_head": [], "out_mlp": []}
 
     def inject(kind, l, x0, dx):
         def hook(mod, args):
@@ -447,6 +452,7 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
         with P.state(), _no_parameter_gradients(host):       # the state first: PEFT's switch sets requires_grad on the adapter
             for k in range(m):
                 state["alpha"] = (k + 0.5) / m
+                before = {n: res[n].clone() for n in steps} if per_step else None
                 for kind in ("xa", "xm", "q", "k", "v"):
                     seen[kind] = [None] * P.L
                 seen["xf"] = [None]
@@ -481,6 +487,9 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
                         after += ga
                 for kind in seen:
                     seen[kind] = []
+                if per_step:
+                    for n in steps:
+                        steps[n].append(((res[n] - before[n]) * m).detach().cpu())
     finally:
         state["quiet"] = False
         for h in hooks:
@@ -493,6 +502,8 @@ def eap_ig(host, donor, ids: torch.Tensor, last: torch.Tensor, targets: torch.Te
         res["donor_final"] = _read_stream(P, c1["xf"].to(c0["xf"].dtype), where, foils)
         gap = float((res["donor_final"] - res["host"]).sum())
         res["cut_error"] = abs(float(res["in_final"].sum()) - gap) / max(abs(gap), 1e-12)
+        if per_step:
+            res["out_head_steps"], res["out_mlp_steps"] = torch.stack(steps["out_head"]), torch.stack(steps["out_mlp"])
     return {k: (v.detach().cpu() if torch.is_tensor(v) else v) for k, v in res.items()}
 
 

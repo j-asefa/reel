@@ -569,3 +569,16 @@ def test_what_cannot_be_read_exactly_is_refused():
     head = get_peft_model(tiny("qwen"), LoraConfig(r=2, target_modules=["lm_head", "q_proj"])).eval()
     with pytest.raises(A.AttributionError, match="on the unembedding"):
         A.Parts(head)
+
+
+def test_the_steps_kept_apart_average_to_the_score(world):
+    """``per_step`` gives each point of the path its own outgoing scores; their mean is the score, the default call is
+    unchanged by it, and the points are not all alike (the gradient moves along the path)."""
+    host, donor, ids, last, targets = world
+    plain = A.eap_ig(host, donor, ids, last, targets, m=6)
+    r = A.eap_ig(host, donor, ids, last, targets, m=6, per_step=True)
+    assert r["out_head_steps"].shape == (6,) + tuple(r["out_head"].shape) and r["out_mlp_steps"].shape == (6,) + tuple(r["out_mlp"].shape)
+    for name in ("out_head", "out_mlp"):
+        assert torch.allclose(r[name], plain[name], atol=1e-12) and "out_head_steps" not in plain
+        assert torch.allclose(r[name + "_steps"].mean(0), r[name], atol=1e-9 * max(1.0, float(r[name].abs().max())))
+    assert float((r["out_head_steps"][0] - r["out_head_steps"][-1]).abs().max()) > 0
