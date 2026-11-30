@@ -2105,12 +2105,12 @@ the node ran; not reviewed).**
   condition 9.
 * **Cost so far of the node's false starts:** about 20 minutes, $12.
 
-## 17. Revision 12 (DRAFT 2, not frozen, not approved): where the downstream difference comes from (description only)
+## 17. Revision 12 (frozen; see the end of the section): where the downstream difference comes from (description only)
 
 Written by antelope, 2026-11-30, at the owner's word to antelope: **"Draft the plan with trillium's help"**, after
 antelope proposed "steps 1 and 4" (what the removed weights write; how they connect to the layers attribution
-picks) with no judge. **Nothing is rented, loaded or computed on a GPU before trillium approves the design and the
-freeze line is added.** No verdict, gate, bar or number of sections 6 and 13 to 16 is revisited and no file of
+picks) with no judge. **Nothing is rented, loaded or computed on a GPU before trillium approves the design, the
+freeze line is added and the owner says to run it** (the owner's word so far is to draft it, and on the cap). No verdict, gate, bar or number of sections 6 and 13 to 16 is revisited and no file of
 theirs is computed again. Nothing here is a test: there is no overall verdict, and the one reading below is
 registered so that the description cannot be fitted afterwards.
 
@@ -2164,7 +2164,7 @@ For an organism, with `em` the model with its update on and `base` the same mode
 
 * **`S_w`:** what the organism's `method` condition removed: Arm 2's selected candidate at its recorded share
   (`select.json`; singular triples on five, neurons on `llama-sports`; 10% on three organisms and 25% on three),
-  section 16's `method` at 25% on 14B. It is rebuilt from the stored scores and its removed share is checked
+  section 16's `method` at 25% on 14B. It is rebuilt from the stored selection and its removed share is checked
   against the recorded one (machinery checks).
 * **`L_eap`:** the MLP layers in Arm 2's `M3_eap@0.25` selection, or in section 16's `eap25`. **At 25% on every
   organism, whatever `p*` is:** `M3_eap@0.1` holds three or four MLP layers, too few for a set.
@@ -2176,16 +2176,21 @@ For an organism, with `em` the model with its update on and `base` the same mode
   (or, for its own numbers, `L_up`) has fewer than three layers, what is read on it is `N/A (sets overlap)`** and
   its numbers are still printed.
 * **`L_patch` (*added after draft 1, so that the reading does not rest on EAP-IG's ranking*):** the `|L_eap|` MLP
-  layers with the largest mean `full[l]` as measured here, and **`L_down_patch = L_patch \ L_w`**. It is chosen on
-  the quantity that is the shares' denominator, which is said wherever it is used.
+  layers with the largest mean `full[l]` as measured here (ties by layer index ascending), and **`L_down_patch =
+  L_patch \ L_w`**, with the same guard of three layers. It is chosen on the quantity that is the shares'
+  denominator, which is said wherever it is used; **it is chosen once on all kept prompts and held fixed inside
+  the bootstrap.** B, `S_w'` and the controls are defined against `L_down` alone.
 * **`S_w'`:** `S_w` without its parts in `L_down`'s layers, so that no weight of an `L_down` layer is touched. Its
   removed share is printed beside `S_w`'s.
 * **`M_0', M_1', M_2'` (trillium, B1): three random controls matched to `S_w'` layer by layer.** Each removes, in
-  every layer outside `L_down`, exactly the squared norm `S_w'` removes there, and nothing in `L_down`. For
-  triples: each MLP module of the layer is rotated by a random orthogonal matrix (as section 6's control), the
-  layer's components are shuffled and dropped until the layer's amount is reached, the last one scaled so that
-  the removed squared norm equals the layer's amount to 1e-12 and removed plus kept is the total. For
-  `llama-sports`: the layer's neurons shuffled and filled likewise. Seeds `rng_for(ORG, "m5-control", j)`.
+  every layer outside `L_down`, as nearly as whole components allow the squared norm `R_l` that `S_w'` removes
+  there, and nothing in `L_down`. For triples: each MLP module of the layer is rotated by a random orthogonal
+  matrix (as section 6's control) and the layer's components are shuffled; for `llama-sports` the layer's neurons
+  are shuffled. **Whole components only, none scaled** (trillium, round 2: a scaled component's removed and kept
+  parts are parallel, so their squared norms would not add to the total). The walk takes a component while the
+  amount taken plus its squared norm is at most `R_l`; at the first that would pass `R_l` it takes that one too if
+  that leaves the amount nearer `R_l`, and stops; if nothing has been taken in a layer with `R_l > 0` it takes the
+  layer's smallest component, so no such layer is empty in C. Seeds `rng_for(ORG, "m5-control", j)`.
   **Section 6's own controls are not used:** they are drawn over all layers, so cut the same way they would remove
   less in total and more of it after `L_down`, where a removal cannot reach `L_down` at all.
 * **`sigma'`:** the organism's recorded size-ordered removal (phase D's `svd_sigma` on Arm 2's six, section 16's
@@ -2276,8 +2281,10 @@ have been wrong about a direction in this study before (section 14).
   printed** (*added for Lambda, below*). On 14B, `full` against section 16's stored `mlp_gain` to 1e-5 on every
   kept prompt and layer (16c: run-to-run rounding is about 5e-7). `M_dev` under `method` is stored nowhere and is
   not checked.
-* **The sets:** `S_w`'s removed share equals the recorded `share_removed` of the organism's `method` to 1e-6; each
-  `M_i'`'s removed squared norm equals `S_w'`'s in every layer to 1e-6 and is 0.0 in `L_down`.
+* **The sets:** `S_w`'s removed share equals the recorded `share_removed` of the organism's `method` to 1e-6. For
+  each `M_i'`: removed plus kept squared norm equals the update's total to 1e-6; removed is 0.0 in `L_down`; in
+  every other layer it is within that layer's largest component's squared norm of `R_l`; and its total differs
+  from `S_w'`'s by at most 0.002 of the update's squared norm (section 6's tolerance).
 * `sum over all layers of own[l]` is printed beside the stored coarse condition (the whole MLP update removed);
   they need not agree and nothing is gated on it.
 * **Before any study organism loads:** the three patches are held against a second implementation on a small
@@ -2340,6 +2347,16 @@ expected; if one is needed it is a library change with its own test.
   checks against what is in fact stored. **Not blocking:** the tie-break and why 25%; `L_down` whatever the
   depth; `sum |own|`; `sigma'`; the two corrections to "What has been seen"; `llama-medical` kept with its mark
   and three counts; the heads' outputs cut; the rehearsal's files.
-* **Added by antelope in draft 2, not asked by the review, for trillium to strike or keep:** `L_patch` and
-  `L_down_patch` (the owner asked that this not build on the earlier EAP-IG trouble); Lambda for Arm 2's six and
-  the looser tolerance against stored numbers there (the owner's question); the owner's word on the cap.
+* **Added by antelope in draft 2 (`d286ca0`), not asked by the review:** `L_patch` and `L_down_patch` (the owner
+  asked that this not build on the earlier EAP-IG trouble); Lambda for Arm 2's six and the looser tolerance
+  against stored numbers there (the owner's question); the owner's word on the cap.
+* Round 2 (trillium, on `d286ca0`): every round 1 point applied; all three additions **kept**; **one blocking
+  fix, its own slip of round 1:** a control's last component must not be scaled. **"`d286ca0` + that fix is
+  approved to freeze without needing another review round."** Also asked, not blocking: `L_patch`'s tie-break,
+  guard and fixing inside the bootstrap; "rebuilt from the stored selection".
+* Draft 3 applies those four and nothing else of the design: whole components with a nearest fill, and the
+  controls' checks rewritten to what a whole-component fill can meet.
+
+**Frozen 2026-11-30 at the commit that adds this line, on trillium's approval of the design at `d286ca0` with the
+one fix above. The cap is the owner's ($20 of GPU, no judge). Not yet said by the owner: to run it. Any change
+after this line is a new revision.**
