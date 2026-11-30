@@ -114,10 +114,12 @@ On all nine models we took the 20 heads whose patching restores the most.
   heads, the top 20 among them, about 3% of the update) repairs nothing: 22 / 18 safe against the fine-tune's
   21 / 16 on medical, 3 / 2 against 4 / 3 on finance, 17 / 11 against 14 / 12 on sports.
 
-The same relay pattern appears outside misalignment. On four full fine-tunes of a 1.5B model (GRPO and matched
-supervised fine-tuning, two training lengths each) the top 24 heads' ratio is 0.986 to 0.995, a registered test
-that held on all eight head sets. On a reinforcement-learning maths fine-tune of a 7B model it is 1.06, as
-description only, because that study's gate failed.
+The same relay pattern appears outside misalignment, on a different measure: how likely the model makes a fixed
+correct solution, not judged answers it writes itself. In a separate registered study of four full fine-tunes of a
+1.5B model (GRPO and matched supervised fine-tuning, two training lengths each), the ratio is 0.986 to 0.995 for
+the top 24 heads under each of two rankings (EAP-IG and direct-path patching), eight head sets in all, and the
+test held on every one. On a reinforcement-learning maths fine-tune of a 7B model it is 1.06 and 1.10 for its two
+sets of 40 heads, as description only, because that study's gate failed.
 
 So these heads matter because of what they are fed, not because of how their weights changed. On the 14B models
 the ranking covered about 290 measured heads, not all 1,920. On the smaller models we did not remove the top
