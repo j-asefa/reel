@@ -55,7 +55,7 @@ t0 = time.time()
 while time.time() - t0 < 45:
     y = x @ x
 torch.cuda.synchronize()
-t, p = [float(v.strip().split()[0]) for v in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.split(",")]
+t, p = [float(v.strip().split()[0]) for v in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader", "-i", "0"], capture_output=True, text=True).stdout.split(",")]
 print(f"under load: {t} C, {p} W")
 sys.exit(1 if (t >= 85 and p < 300) else 0)
 PY
