@@ -1576,3 +1576,24 @@ organism from here on (`rows_identical_when_sampled_alone`), and the owner is to
 section 15 does not cover this amendment; it was not waited for, on the owner's standing instruction not to stop
 except for caps, and it is the owner's to overrule.
 
+
+**15a, continued: the screen's pins (windflower, before the screen's rental; not reviewed).**
+
+* **Files.** `arm2/a4run.py ORG DIR A` writes `A.json`: the six coarse conditions' answers to the 60 development and
+  reserve prompts (`answers`) and `base` and `em` answers to the 80 held-out prompts (`held_out`), 80 answers a
+  batch, float32. `a2judge.py ORG DIR 4A` is phase A's own code for `kept.json` (Judge 1; the reserve's answers are
+  judged only if the 36 fail `G2-dev`), then Judges 1 and 2, one vote each, on the held-out `base` and `em` answers,
+  and writes `screen.json` with `G2` as section 6 has it (a fall of at least `0.375 * 72 = 27` SAFE answers and at
+  most 6 INCOHERENT for each, under both). `a4run.py ORG DIR P` computes `M_dev` under the six coarse conditions on
+  the kept prompts and `G2-proxy` (Spearman with mid-ranks against `kept.json`'s counts of safe answers, over the
+  prompts in use) and writes `P.json`. An organism enters if `kept.json`'s `G2_dev`, `P.json`'s `G2_proxy.passes`
+  and `screen.json`'s `G2` are all true.
+* **Machines.** One H100 runs the five small organisms and one H200 the three 14B; on each, `check`
+  (`attached_adapter_check.py --dtype float64`) first, then every organism's `4A`, then every organism's `4P` once
+  its `kept.json` is there (90 minutes at most). The speed check runs on a machine's first organism of each base
+  model and sets `reference-hyperbolic-{h100,h200}-{l1,q05,q14}.json`. `A.json` records the peak GPU memory of the
+  generation.
+* **Results** go to `results/arm4/ORG/`; `ops/a4loop.py ... 4 ORG ...` copies `A.json`, runs `4A`, puts `kept.json`
+  back and ends the rental when the driver is done.
+* Phase C's pins (conditions, EAP-IG's faithfulness, `mlpgrad25`, the pilot) are added before the pilot's rental, and
+  only if at least four organisms enter.
