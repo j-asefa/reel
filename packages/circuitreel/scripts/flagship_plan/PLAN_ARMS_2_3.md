@@ -2408,7 +2408,7 @@ points above them.
   minus `em`).
 * Files: `arm2/a5mech.py`, `arm2/a5score.py`, driver steps `M:ORG` and `rehearse5`, launcher `ops/a5go.sh`.
 
-### 17c. Amendment 1 to section 17 (DRAFT; for trillium's review and the owner's word; nothing runs before both)
+### 17c. Amendment 1 to section 17 (frozen; approved by trillium at `64bf30c` and by the owner)
 
 Written by antelope, 2026-11-30, after the first rentals. **No number of any measurement of section 17 exists on
 any organism: no row was scored.** What happened, then two changes and one question.
@@ -2484,5 +2484,8 @@ machines), `arm2/a5sets_check.py`, `a5mech.py`'s tolerance. Nothing else of `a5m
 per-layer distance instead of gating on it; change 2 the right reading, with the table of machines checked against
 the stored records; **"Yes, run it (pending the owner's yes)"** on `q14-medical`; the disclosure of the offline
 check sufficient. Two notes applied: the offline files are cited where they are committed; `full` against the
-stored `mlp_gain` uses the organism's tolerance, which is 1e-5 on the H200 that made it. **Not yet given: the
-owner's word on the amendment and on `q14-medical`. Nothing is rented before it.**
+stored `mlp_gain` uses the organism's tolerance, which is 1e-5 on the H200 that made it. 
+
+**The owner, to antelope, 2026-11-30, on both questions (the amendment, and `q14-medical` under it): "Yes go for
+it".** Amendment 1 is frozen at the commit that adds this line. `q14-medical` is run under it, and the record of
+its stopped first run stays in `results/mechanism/first-rentals/`.
