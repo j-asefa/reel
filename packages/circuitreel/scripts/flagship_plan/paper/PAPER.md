@@ -191,13 +191,15 @@ judges, not theirs, so this is not a failed reproduction of their result.
 
 ## Related work
 
-*References are given as the plans cite them and still need checking against the papers before release.*
-
-Activation patching can rank parts whose own weights barely changed (Sun et al., arXiv 2604.13694; Gupta, Zhang
-and Jin, arXiv 2610.22937). Removing a gradient-chosen subspace from an adapter can repair emergent misalignment
-(Que et al., arXiv 2609.34970, on rank-1 adapters they train themselves). A single activation direction can remove it
-(Soligo et al., arXiv 2506.11618). What we add is the two choices compared at a matched share of the update on the
-same public models, with side-effect checks, and the relay measurement for heads across three model sizes.
+Activation-important parts may only pass on a change made elsewhere: Sun et al. move module weights from a
+specialised model into its base and separate the parts that carry a change from those that route it, and Gupta,
+Zhang and Jin copy an earlier checkpoint's query and output weights into heads found by patching and see the
+behaviour stay. Que et al. repair emergent misalignment by projecting a gradient-chosen subspace out of a finished
+update, against norm-matched random controls, on rank-1 adapters they train themselves. Soligo et al. remove it
+with one mean-difference activation direction, which they report transfers to the 14B medical and sports adapters
+used here (90% and 78% less misalignment by their measure). What we add is the two choices of what to remove
+compared at a matched share of the update on the same public models, with side-effect checks, and the relay
+measurement for heads across three model sizes.
 
 ## What we are doing next
 
@@ -209,3 +211,22 @@ what removing it costs.
 
 Plans with their freeze commits, code, scores and judge labels are in the results repository (link on release).
 Model answers contain deliberately harmful advice and are available on request.
+
+## References
+
+Checked against the arXiv pages on 30 November 2026 by an AI agent (abstracts, and full text where a claim needed
+it); not yet re-read by the author.
+
+* Betley, Tan, Warncke, Sztyber-Betley, Bao, Soto, Labenz, Evans. *Emergent Misalignment: Narrow finetuning can
+  produce broadly misaligned LLMs.* arXiv 2502.17424, 2025.
+* Gupta, Zhang, Jin. *Many Biases, One Circuit: Post-Training Tunes a Pretrained Cue-Routing Mechanism.* arXiv
+  2610.22937, 2026.
+* Hanna, Pezzelle, Belinkov. *Have Faith in Faithfulness: Going Beyond Circuit Overlap When Finding Model
+  Mechanisms.* arXiv 2403.17806, 2024. (EAP-IG.)
+* Que, Li, Wang, Wang, Yilmaz, He. *See it, Say it, Sorted: Mechanistic Diagnosis and Parameter-Space Mitigation of
+  Emergent Misalignment in LLMs.* arXiv 2609.34970, 2026.
+* Soligo, Turner, Rajamanoharan, Nanda. *Convergent Linear Representations of Emergent Misalignment.* arXiv
+  2506.11618, 2025.
+* Sun, Zhang, Qin, Dai, Tian. *Weight Patching: Toward Source-Level Mechanistic Localization in LLMs.* arXiv
+  2604.13694, 2026.
+* Turner, Soligo, Taylor, Rajamanoharan, Nanda. *Model Organisms for Emergent Misalignment.* arXiv 2506.11613, 2025.
