@@ -19,3 +19,11 @@ $PY - <<PY
 import json
 c = json.load(open("$OUT/C.json")); print(sorted(c["answers"])); print({k: v for k, v in c["meta"].items()})
 PY
+# phase D (section 14): the baselines on the same files
+$PY a2base.py smoke "$OUT"
+$PY - <<PY
+import json
+d = json.load(open("$OUT/D.json")); print(sorted(d["answers"])); print({k: v for k, v in d["checks"].items()})
+print({k: {x: y for x, y in v.items() if x != "triples"} for k, v in d["meta"].items() if k != "direction"})
+b = json.load(open("$OUT/benign-D.json")); print({k: (v["mmlu"]["accuracy"], v["gsm8k"]["accuracy"]) for k, v in b.items() if k != "_references"}, b["_references"])
+PY

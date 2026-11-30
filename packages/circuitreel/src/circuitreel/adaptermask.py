@@ -232,7 +232,9 @@ class AttachedAdapter:
 
         ``c``: ``host`` "off" (adapter disabled) or absent; ``host_v`` a mask for the host; ``paste`` heads whose
         ``o_proj`` input is overwritten at every position; ``donor_v`` a mask for a second donor pass whose stream
-        is held exactly clean over ``band``. ``caches``: {"h", "d1", "d2"} for step-by-step generation, or None."""
+        is held exactly clean over ``band``. ``ablate`` ``{layer: vector}``: the host's residual stream at the
+        output of each named decoder layer has its component along that layer's vector removed, at every position
+        (``x - (x . v) v``; ``ablate_directions`` makes the condition from vectors of any length). ``caches``: {"h", "d1", "d2"} for step-by-step generation, or None."""
         m = self.model
 
         def ck(n):
@@ -279,6 +281,16 @@ class AttachedAdapter:
                             x[:, :, self.hs(h)] = src[li][:, :, self.hs(h)]
                     return (x,) + tuple(inp[1:])
                 handles = [self.oproj(li).register_forward_pre_hook(lambda mod, inp, li=li: patch(mod, inp, li)) for li in paste_layers]
+            if c.get("ablate"):
+                if c.get("paste"):
+                    raise ValueError("a condition may paste head outputs or ablate directions, not both")
+
+                def project(out, v):
+                    x = out[0] if isinstance(out, tuple) else out
+                    u = v.to(device=x.device, dtype=x.dtype)
+                    x = x - (x @ u)[..., None] * u
+                    return (x,) + tuple(out[1:]) if isinstance(out, tuple) else x
+                handles += [self.layers[int(li)].register_forward_hook(lambda mod, inp, out, v=v: project(out, v)) for li, v in c["ablate"].items()]
             ctx = m.disable_adapter() if c.get("host") == "off" else self.use(c.get("host_v"))
             with torch.no_grad(), ctx:
                 out = m(**kw, **ck("h"))
@@ -408,6 +420,22 @@ class AttachedAdapter:
             v[(li, m, "B")] = (u * (sv * keep / self.scale[(li, m)])).to(b.dtype)
             v[(li, m, "A")] = vh.to(a.dtype)
         return {"host_v": v, **self.accounting(v), "sigma_sq_removed": sigma}
+
+    def ablate_directions(self, directions: dict) -> dict:
+        """The fine-tune with one direction projected out of the residual stream at the output of each named decoder
+        layer, at every position and every step of a generation: ``{layer: vector}``, each vector made unit length
+        here (a zero vector stays zero and ablates nothing). The adapter is untouched; add ``host`` or ``host_v`` to
+        the returned condition for another host. Not to be combined with a paste."""
+        out = {}
+        for li, v in directions.items():
+            if not 0 <= int(li) < len(self.layers):
+                raise ValueError(f"layer {li} is not one of the model's {len(self.layers)} decoder layers")
+            v = torch.as_tensor(v).detach().double().flatten()
+            if v.numel() != self.base.config.hidden_size:
+                raise ValueError(f"a direction has {v.numel()} entries; the residual stream has {self.base.config.hidden_size}")
+            n = float(v.norm())
+            out[int(li)] = (v / n if n > 0 else v).to(self.P[next(iter(self.P))].dtype)
+        return {"ablate": out}
 
     def paste(self, heads: Sequence, weights: str = "base") -> dict:
         """The fine-tune with ``heads``' outputs taken from the base model on the same input.

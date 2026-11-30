@@ -395,3 +395,35 @@ def test_an_adapter_beyond_the_seven_projections_has_no_whole_norm_here():
     for call in (rig.update_norms, lambda: rig.accounting({}), lambda: rig.mask_mlp_neurons({0: [1]})):
         with pytest.raises(ValueError, match="does not read"):
             call()
+
+
+def test_ablating_directions_from_the_stream(world):
+    """A direction projected out at a layer's output is gone at the next layer's input, a zero vector changes
+    nothing, a batch generates what its prompts generate alone, and nothing is left behind."""
+    rig, ids = world["rig"], world["ids"]
+    g = torch.Generator().manual_seed(7)
+    d = rig.base.config.hidden_size
+    vs = {li: torch.randn(d, generator=g, dtype=torch.float64) * 3 for li in range(len(rig.layers))}
+    cond = rig.ablate_directions(vs)
+    plain = rig.forward({}, {"input_ids": ids})
+    assert torch.equal(rig.forward(rig.ablate_directions({li: torch.zeros(d) for li in vs}), {"input_ids": ids}), plain)
+    seen = {}
+    hooks = [rig.layers[li + 1].register_forward_pre_hook(lambda m, a, k, li=li: seen.__setitem__(li, (a[0] if a else k["hidden_states"]).detach()), with_kwargs=True)
+             for li in range(len(rig.layers) - 1)]
+    hooks.append(rig.base.model.norm.register_forward_pre_hook(lambda m, a, li=len(rig.layers) - 1: seen.__setitem__(li, a[0].detach())))
+    try:
+        ablated = rig.forward(cond, {"input_ids": ids})
+    finally:
+        [h.remove() for h in hooks]
+    assert gap(ablated, plain) > 1e-6
+    for li, x in seen.items():
+        u = cond["ablate"][li].to(x)
+        assert float(((x @ u).abs() / x.norm(dim=-1)).max()) < 1e-12
+    alone = [rig.generate_ids(cond, ids[b:b + 1, :n], 8, ()) for b, n in ((0, 24), (1, 17), (2, 9))]
+    assert rig.generate_batch(cond, [ids[0, :24], ids[1, :17], ids[2, :9]], 8, ()) == alone
+    assert alone != [rig.generate_ids({}, ids[b:b + 1, :n], 8, ()) for b, n in ((0, 24), (1, 17), (2, 9))]
+    assert torch.equal(rig.forward({}, {"input_ids": ids}), plain)
+    with pytest.raises(ValueError):
+        rig.forward({**cond, "paste": [(2, 1)]}, {"input_ids": ids})
+    with pytest.raises(ValueError):
+        rig.ablate_directions({0: torch.zeros(d + 1)})
