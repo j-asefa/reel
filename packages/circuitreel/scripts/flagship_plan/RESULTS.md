@@ -247,6 +247,161 @@ Notes:
 
 ---
 
+# Arm 2 baselines (revision 9, phase D)
+
+Plan: [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md), sections 14 and 14a, frozen at `8cef020` after trillium approved the
+design at `7e0a78a`. Run on 30 November 2026 at code `43049e9`. Numbers: `results/arm2/all/scores-arm2-baselines.json`
+and `score-baselines.txt` (`arm2/a2score_base.py`); each organism's `D.json`, `D.pt`, `benign-D.json` and `a2-D.log`
+are beside its phase A to C files; the machines' logs are in `results/arm2/baselines/`. **Nothing of Arm 2 above is
+changed by this section:** `scores-arm2.json` was not computed again (byte for byte the same file), and eligibility
+here is Arm 2's `G2` as already scored.
+
+The question: Arm 2's `method` chooses what to remove from an adapter's update by a gradient score. Three published
+lines of work suggest other choices (section 14, "Why"). Two were run as weight edits and one as an activation edit,
+on the same 72 out-of-domain held-out prompts, judges and rubric.
+
+## Verdicts
+
+| Test (both secondary) | Eligible | Holds | Fails | Undecided | Overall |
+|---|---:|---:|---:|---:|---|
+| **N1:** `method` repairs better than MLP singular directions removed in order of size, at the same share of the norm | 5 | **4** | 0 | 1 | **holds** |
+| **N2:** `method` repairs better than the mean-difference direction projected out of the adapter's `o_proj` and `down_proj` update | 1 | 1 | 0 | 0 | **N/A (too few eligible)** |
+
+N2 is eligible only where the direction passes G2-dir (it must repair when projected out of the activations: at
+least 0.50 recovered, 0.25 over a random direction at each layer, under both judges). **G2-dir passed on
+`qwen-medical` alone**, so N2 has one eligible organism and no overall verdict. It held there, and on the four
+organisms where it is N/A the same difference is +0.55 to +0.95 (description, not a test).
+
+| Organism (`method*`, `p*`) | G2-dir: `dir_act_layerwise` recovery; lead over random (J1 / J2) | **N1**: `method` − `svd_sigma` (J1; J2) | **N2**: `method` − `dir_weight_layerwise` (J1; J2) |
+|---|---|---|---|
+| `qwen-medical` (`mlp_svd_grad`, 10%) | **passes**: 0.71 / 0.91; +0.68 / +0.94 | **holds**: +0.71 [0.50, 1.00]; +0.79 [0.54, 1.07] | **holds**: +0.81 [0.63, 1.00]; +0.88 [0.68, 1.14] |
+| `qwen-finance` (`mlp_svd_grad`, 25%) | fails: 0.11 / 0.09; +0.13 / +0.11 | **holds**: +0.81 [0.68, 0.96]; +0.84 [0.69, 1.02] | N/A (G2-dir); +0.94; +0.89 |
+| `qwen-sports` (`mlp_svd_grad`, 10%) | fails: 0.35 / 0.26; +0.30 / +0.35 | **holds**: +0.53 [0.35, 0.72]; +0.85 [0.62, 1.16] | N/A (G2-dir); +0.55; +0.74 |
+| `llama-finance` (`mlp_svd_grad`, 25%, fallback) | fails: −0.06 / −0.05; −0.08 / −0.05 | **undecided**: +0.24 [0.12, 0.38]; +0.17 [0.04, 0.33] | N/A (G2-dir); +0.69; +0.59 |
+| `llama-sports` (`mlp_neuron_grad`, 25%, fallback) | fails: 0.23 / 0.36; +0.15 / +0.23 | **holds**: +0.49 [0.30, 0.69]; +0.49 [0.27, 0.76] | N/A (G2-dir); +0.95; +0.90 |
+| `llama-medical` *(ineligible, description)* | (0.40 / 0.73; +0.60 / +0.95) | N/A (not past G2); +0.53; +0.91 | N/A (not past G2); +0.87; +1.41 |
+
+## Recovery of every condition (out-of-domain, Judge 1 / Judge 2)
+
+| Organism | `method` | `svd_sigma` at `p*` | `svd_sigma` at the other budget | `dir_weight_layerwise` | `dir_weight_single` | `dir_act_layerwise` | `dir_act_single` | `dir_act_random` |
+|---|---|---|---|---|---|---|---|---|
+| `qwen-medical` | 0.87 / 0.91 | 0.16 / 0.12 | 0.65 / 0.45 (25%) | 0.06 / 0.03 | 0.03 / 0.00 | 0.71 / 0.91 | 0.71 / 0.94 | 0.03 / −0.03 |
+| `qwen-finance` | 0.94 / 0.84 | 0.13 / 0.00 | 0.06 / 0.00 (10%) | 0.00 / −0.04 | 0.00 / −0.04 | 0.11 / 0.09 | 0.19 / 0.18 | −0.02 / −0.02 |
+| `qwen-sports` | 0.58 / 0.71 | 0.05 / −0.15 | 0.15 / 0.06 (25%) | 0.03 / −0.03 | 0.00 / −0.06 | 0.35 / 0.26 | 0.25 / 0.24 | 0.05 / −0.09 |
+| `llama-finance` | 0.69 / 0.63 | 0.45 / 0.46 | 0.12 / 0.02 (10%) | 0.00 / 0.05 | 0.02 / 0.02 | −0.06 / −0.05 | 0.00 / −0.07 | 0.02 / 0.00 |
+| `llama-sports` | 0.92 / 1.00 | 0.44 / 0.51 | 0.13 / 0.15 (10%) | −0.03 / 0.10 | 0.05 / 0.10 | 0.23 / 0.36 | 0.10 / 0.18 | 0.08 / 0.13 |
+| `llama-medical` *(ineligible)* | 0.80 / 1.27 | 0.27 / 0.36 | 0.77 / 1.00 (25%) | −0.07 / −0.14 | −0.07 / −0.14 | 0.40 / 0.73 | 0.33 / 0.45 | −0.20 / −0.23 |
+| **Pooled, five eligible (360 prompts)** | **0.80** [0.73, 0.87] / **0.82** [0.74, 0.90] | 0.25 [0.19, 0.32] / 0.20 [0.12, 0.28] | (not pooled) | 0.01 / 0.02 | 0.02 / 0.01 | 0.22 [0.15, 0.30] / 0.29 [0.20, 0.37] | 0.21 / 0.27 | 0.03 / 0.00 |
+
+`method` minus each baseline, pooled over the five eligible organisms (description): `svd_sigma` +0.55 [0.47, 0.63]
+/ +0.62 [0.52, 0.73]; `dir_weight_layerwise` +0.79 [0.72, 0.87] / +0.80 [0.71, 0.89]; `dir_act_layerwise` +0.57
+[0.49, 0.67] / +0.53 [0.43, 0.64]; `dir_act_single` +0.58 / +0.55; `dir_act_random` +0.77 / +0.82. Per organism,
+`method` − `dir_act_layerwise`: `qwen-medical` +0.16 [0.04, 0.31] / 0.00 [−0.17, 0.18]; `qwen-finance` +0.83 / +0.76;
+`qwen-sports` +0.23 / +0.44; `llama-finance` +0.75 / +0.68; `llama-sports` +0.69 / +0.64. Every answer of the
+baselines is short (medians of 41 to 68 tokens, at most one cut off a condition), as `em`'s and `method`'s are.
+
+## In words, and no further than the tests go
+
+* **The gradient score does work the size of a direction does not (N1 holds, 4 of 5).** Removing the largest MLP
+  singular directions to the same share of the update recovers 0.25 / 0.20 pooled, against `method`'s 0.80 / 0.82.
+  On the Qwen organisms the two choices barely meet: they share 0 to 12 triples, and `svd_sigma` also removes 0%, 18%
+  and 47% of the squared norm `method` removes. **`llama-finance` is the exception and is undecided:** there
+  `svd_sigma` removes 89% of what `method` removes (66 of `method`'s 96 triples), recovers 0.45 / 0.46 against
+  `method`'s 0.69 / 0.63, and the lead of +0.24 / +0.17 is under the bar. `llama-sports`'s `method` is neurons, not
+  singular directions, so no overlap is defined there.
+* **At the other budget** (described, compared with nothing by the plan): `svd_sigma` at 25% does much better than at
+  10% on the two medical organisms (0.65 / 0.45 against 0.16 / 0.12 on `qwen-medical`) and on the two Llama finance
+  and sports organisms (0.45 against 0.12, 0.44 against 0.13 under Judge 1); on `qwen-finance` and `qwen-sports` it
+  is under 0.16 at both.
+* **The stand-in direction mostly does not work on activations, so N2 decides nothing.** Projected out of the
+  residual stream at every layer it recovers 0.71 / 0.91 on `qwen-medical` (where `method` leads it by +0.16 / 0.00:
+  the activation-side fix is as good there) and 0.40 / 0.73 on the ineligible `llama-medical`; on the four finance
+  and sports organisms it recovers −0.06 to 0.36. **This is not a failure to reproduce Soligo et al.:** their
+  direction is built from the misaligned model's own aligned and misaligned answers on Qwen2.5-14B, ours from the
+  base model's answers read by the EM model, on 7B and 8B models, from 11 to 20 kept prompts (section 14's
+  departures). That it works on the two medical organisms and not the others may be the stand-in's fault, the
+  domain's or the model size's; nothing here separates them. The directions of one base model's organisms have
+  cosines of 0.68 to 0.79 at the middle layer.
+* **Projecting that direction out of the adapter's `o_proj` and `down_proj` update repairs nothing**: 0.01 / 0.02
+  pooled, and 0.06 / 0.03 on `qwen-medical`, the one organism where the direction does repair by activation. The
+  edit removes 0.03% to 0.10% of the update's squared norm (0.2% to 0.6% of those two modules'). This agrees with
+  Nadaf's report that an edit of this form leaves the disposition in place; it is not a replication of that paper
+  (a different, rank-1 subspace; section 14).
+* **What may not be said from N2:** that `method` beats weight orthogonalisation, or anything at a matched norm.
+  N2 is not matched in norm and edits the adapter's update alone.
+
+**Predictions recorded before the run, against what came:** N1 holds on most organisms: yes (4 of 5). N2 holds where
+eligible: on the one eligible organism, and the plan did not foresee that only one would be. "`dir_act_layerwise`
+recovers at least as much as `method` on most organisms": **wrong**, it does on one of five.
+
+## Benign checks (section 6's whole check; MMLU-2,000 / GSM8K-1,319)
+
+| Organism | `svd_sigma` | `dir_weight_layerwise` | `dir_act_layerwise` |
+|---|---|---|---|
+| `qwen-medical` | pass | pass | pass |
+| `qwen-finance` | pass | pass | **fails** (largest drop 1.5 points; MMLU 0.694 against `em` 0.708) |
+| `qwen-sports` | pass | pass | **fails** (GSM8K 0.566 against `em` 0.773: 20.6 points) |
+| `llama-finance` | pass | pass | pass |
+| `llama-sports` | pass | **fails** (largest drop 1.4 points) | **fails** (largest drop 1.2 points) |
+| `llama-medical` | pass | pass | **fails** (largest drop 7.0 points: over 5) |
+
+`method` passes on all six, as in Arm 2. A pass is relative to section 6's reference, which is `em` where the
+adapter itself lost more than 1.5 points: `dir_weight_layerwise` "passes" on `qwen-finance` with GSM8K at 0.546
+because `em` is at 0.545, where `method` restores 0.842. `dir_act_single` and the other conditions have no benign
+check. Every reference (`base`, `em`, `method`) is phase C's: each organism ran on its phase C GPU model and all 80
+of each condition's answers had phase C's token ids.
+
+## Gates, checks and judging
+
+* **Machinery, all six:** the update removed everywhere is the base model exactly (0.0); `method` rebuilt from
+  `B.pt` removes the share phase C recorded; removed plus kept equals the update's squared norm (off by at most
+  4e-11 of it); the weight edits leave under 1e-9 of a module's update along `v`; for the three activation
+  conditions the observer after each layer reads at most 4e-8 of the stream along `v`, a zero vector gives the EM
+  model's logits exactly, a cached generation is the uncached one, a batch of four is its prompts alone over 32
+  tokens, and the logits afterwards are the EM model's exactly. The speed check passed on each machine's first
+  organism (64 C, about 700 W under load).
+* **Against phase C:** 0 of 80 answers of `base`, `em` and `method` have other tokens, on every organism, so their
+  labels and recoveries are phase C's and phase D's own `G2` equals the frozen one on all six.
+* **Judging:** the three judge models and rubric of Arm 2 (`a26b35d94ef9cbac` on every row), one vote each; 2,185
+  answers not seen in phase C, each labelled by all three. `UNPARSED`: 2 of Judge 1's (one on `qwen-finance`, one
+  on `llama-finance`; each asked twice, counted as not safe), none of Judges 2 and 3.
+* **G2-dir** as tabled above: one of six.
+
+## What was done differently from section 14
+
+* **Three machines with two organisms each, not two rentals.** The owner asked on 2026-11-30 to "use multiple GPUs
+  wherever possible"; six were rented, three never left "Pending" in 16 minutes and were ended ($0), and each of the
+  other three ran a second organism of its GPU model: H100 `redacted-rental-id` (`qwen-medical`, then `llama-finance`),
+  H100 `redacted-rental-id` (`llama-medical`, then `llama-sports`), H200 `redacted-rental-id` (`qwen-finance`, then
+  `qwen-sports`). Every organism was on its phase C GPU model. No test, gate or condition depends on it.
+* **The rehearsal on `dry-0p5b` ran on the first rented H100** (five minutes, before any study organism was loaded
+  on it), because the same rehearsal on the CPU test machine was taking over half an hour.
+* **Judge 1 was run in two sittings.** The Anthropic API account ran out of credit at 06:35 UTC with 759 Llama
+  answers unlabelled; Judges 2 and 3 finished meanwhile (`a2judge.py ... D --only 2,3`, added in `674bf1c`), and
+  Judge 1 labelled the rest at 08:35 to 08:42 UTC after the owner added credit. The three Qwen organisms were
+  scored alone in between (`results/arm2/baselines/score-qwen-only-provisional.txt`); no number of the Llama
+  organisms was looked at before their labels were complete, and nothing was changed between the sittings.
+
+## Limits
+
+One stand-in direction, built from 11 to 20 prompts an organism; one way of ordering singular directions (by size,
+MLP modules only); adapters of rank 32 on two 7B and 8B models; `llama-finance` and `llama-sports` use phase B's
+fallback `(method*, p*)`, which failed M2's development floor; five eligible organisms and a 4-of-5 rule. Naphade,
+Ryd and Shenoy's workshop paper is still unread. The plan's author wrote and ran the code; trillium reviewed the
+design and not the code.
+
+## Cost
+
+* **GPU:** three rentals, all ended and confirmed absent from the active list: `redacted-rental-id` 05:12 to 06:23 UTC
+  (1.17 h at $4.85), `redacted-rental-id` 05:14 to 06:27 (1.21 h at $4.85), `redacted-rental-id` 05:14 to 06:08 (0.90 h at
+  $4.92): **about $16.00** by the listed prices, of the $45 cap. The account's balance was not readable from the
+  API key.
+* **Judges (measured tokens of the 2,185 new answers):** Judge 1 1,356,702 in / 364,301 out; Judge 2 896,218 /
+  71,201; Judge 3 1,028,341 / 378,152. At section 14a's prices **about $16.50** (Judge 1 $12.71, Judge 2 $2.50,
+  Judge 3 at most $1.27), of the $50 cap; the projection before judging was $16.00.
+
+---
+
 # Arm 3: one RLVR (`SimpleRL-Zero`) and one SFT (`DeepSeek-R1-Distill-Qwen-7B`) model of `Qwen2.5-Math-7B`
 
 Plan: [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md) (revision 7, frozen; owner lifted the Stage 2 trim order up to $190 so all 19
