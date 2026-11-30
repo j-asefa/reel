@@ -2064,3 +2064,12 @@ stop rule of section 16 changes, and the pilot gate stays.**
 * **Files.** `arm2/a4c.py` (`A4_WORKERS`, step `Hw`, `A4_SHARD`), `arm2/a2benign.py` (`shard=`, `merge`),
   `arm2/a4merge.py`, `arm2/a4c8.sh`, `arm2/smoke8.sh`, `arm2/same8.py`, driver steps `rehearse8` and `8C:A+B`,
   launcher `ops/a4c8go.sh`.
+
+**16a, what the pilot measured (owed to antelope; `results/arm4/batch.json`, `q14-medical/C2.json`).** The pilot's H200
+reports 139.8 GB, so the limit was 111.8 GB. Peak reserved memory of each kind of pass, in GB: EAP-IG 95.2 in bf16 and
+70.5 in float32; a float32 head paste 60.4; the MLP-layer patch 57.6; the gradient scores 92.3 in bf16 and 67.5 in
+float32; the core gradient 91.8 and 67.0; `M_held`'s passes 59.3; generation of 80 prompts 79.2; ablated generation of
+80, 78.9; a `k2` paste's generation of 40, 84.7; sampling of 90, 70.8; a benign batch of 64, 81.9. **Every pass fits and
+no batch size was halved:** generation 80, ablated generation 80, pastes 40, sampling 90, benign 64, on all three
+organisms. **"300" on `q14-medical` was 293 distinct heads** (100 random, 200 by EAP-IG, 7 in both), 249 of them with a
+positive mean gain. The other two organisms' counts are added with their results.
