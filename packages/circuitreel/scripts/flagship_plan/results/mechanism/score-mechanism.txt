@@ -1,0 +1,139 @@
+Revision 12 (section 17): description only. R1 is the one registered reading.
+
+== qwen-medical (11 kept prompts, 28 layers; gap 2.654)
+   L_eap [9, 18, 19, 20, 21, 22, 23, 25]
+   L_w   [6, 9, 10, 11, 12, 13, 14, 15]
+   L_down [18, 19, 20, 21, 22, 23, 25]; L_up [6, 10, 11, 12, 13, 14, 15]; L_down_patch [18, 19, 20, 21, 22, 23]
+   S_w removes 0.0994, S_w' 0.0994; controls [0.0997, 0.0992, 0.0994]; sigma' 0.0946
+   A L_down: own -0.00 [-0.02, 0.01]; inh 0.97 [0.96, 0.98]; interaction -0.03 [-0.04, -0.03]; sum full 1.081 (0.41 of gap); sum own -0.004 (sum |own| 0.008)  => R1 supported
+   A L_up: own 0.45 [0.37, 0.55]; inh 0.71 [0.65, 0.75]; interaction 0.16 [0.11, 0.21]; sum full 0.356 (0.13 of gap); sum own 0.160 (sum |own| 0.160)
+   A L_down_patch: own -0.00 [-0.02, 0.01]; inh 0.97 [0.96, 0.98]; interaction -0.03 [-0.04, -0.03]; sum full 0.985 (0.37 of gap); sum own -0.004 (sum |own| 0.008)  => R1 supported
+   A own_share(L_up) - own_share(L_down): 0.45 [0.38, 0.55]
+   B L_down: shrink up 0.29 [0.24, 0.33]; controls 0.13 [0.09, 0.16], 0.12 [0.09, 0.16], 0.10 [0.08, 0.13]; lead 0.16 [0.14, 0.18]; sigma' 0.04 [0.04, 0.05]; method 0.29 [0.24, 0.33]; survives own update removed 0.9626
+   B L_down_patch: shrink up 0.29 [0.25, 0.34]; controls 0.13 [0.10, 0.16], 0.13 [0.10, 0.16], 0.11 [0.08, 0.14]; lead 0.16 [0.14, 0.19]; sigma' 0.04 [0.04, 0.05]; method 0.29 [0.25, 0.34]; survives own update removed 0.9693
+   B M_dev gain: {'up': 0.254, 'ctl_0': 0.099, 'ctl_1': 0.101, 'ctl_2': 0.086, 'sigma': 0.03, 'own_down': 0.005, 'method': 0.254}; own_down joint 0.0054 against sum of own -0.0039
+   C median cosine over L_w: {'S_w': {'stream': 0.3779, 'phase_D': 0.0991, 'phase_S_per_prompt': 0.0216, 'phase_S_pooled': 0.0497}, 'M_0': {'stream': 0.3802, 'phase_D': 0.1017, 'phase_S_per_prompt': 0.0203, 'phase_S_pooled': 0.0476}, 'M_1': {'stream': 0.4013, 'phase_D': 0.1023, 'phase_S_per_prompt': 0.0117, 'phase_S_pooled': 0.0517}, 'M_2': {'stream': 0.36, 'phase_D': 0.1105, 'phase_S_per_prompt': 0.0248, 'phase_S_pooled': 0.0473}, 'whole': {'stream': 0.4211, 'phase_D': 0.1073, 'phase_S_per_prompt': 0.0217, 'phase_S_pooled': 0.0514}}
+
+== qwen-finance (20 kept prompts, 28 layers; gap 3.157)
+   L_eap [18, 19, 20, 21, 22, 23, 25]
+   L_w   [1, 2, 9, 10, 11, 12, 16]
+   L_down [18, 19, 20, 21, 22, 23, 25]; L_up [1, 2, 9, 10, 11, 12, 16]; L_down_patch [18, 19, 20, 21, 22, 23, 25]
+   S_w removes 0.2485, S_w' 0.2333; controls [0.2346, 0.2335, 0.2333]; sigma' 0.1648
+   A L_down: own 0.01 [0.00, 0.03]; inh 0.96 [0.95, 0.97]; interaction -0.02 [-0.03, -0.02]; sum full 2.080 (0.66 of gap); sum own 0.030 (sum |own| 0.030)  => R1 supported
+   A L_up: own 0.31 [0.29, 0.34]; inh 0.68 [0.66, 0.70]; interaction -0.01 [-0.02, 0.00]; sum full 0.670 (0.21 of gap); sum own 0.209 (sum |own| 0.209)
+   A L_down_patch: own 0.01 [0.00, 0.03]; inh 0.96 [0.95, 0.97]; interaction -0.02 [-0.03, -0.02]; sum full 2.080 (0.66 of gap); sum own 0.030 (sum |own| 0.030)  => R1 supported
+   A own_share(L_up) - own_share(L_down): 0.30 [0.28, 0.32]
+   B L_down: shrink up 0.42 [0.39, 0.45]; controls 0.20 [0.18, 0.22], 0.20 [0.19, 0.22], 0.21 [0.19, 0.23]; lead 0.22 [0.20, 0.24]; sigma' 0.08 [0.08, 0.09]; method 0.43 [0.40, 0.46]; survives own update removed 0.958
+   B L_down_patch: shrink up 0.42 [0.39, 0.45]; controls 0.20 [0.18, 0.22], 0.20 [0.19, 0.22], 0.21 [0.19, 0.23]; lead 0.22 [0.20, 0.24]; sigma' 0.08 [0.08, 0.09]; method 0.43 [0.40, 0.46]; survives own update removed 0.958
+   B M_dev gain: {'up': 0.605, 'ctl_0': 0.265, 'ctl_1': 0.272, 'ctl_2': 0.274, 'sigma': 0.104, 'own_down': 0.06, 'method': 0.616}; own_down joint 0.0598 against sum of own 0.0296
+   C median cosine over L_w: {'S_w': {'stream': 0.436, 'phase_D': 0.1131, 'phase_S_per_prompt': 0.0439, 'phase_S_pooled': 0.0295}, 'M_0': {'stream': 0.4308, 'phase_D': 0.119, 'phase_S_per_prompt': 0.0393, 'phase_S_pooled': 0.0265}, 'M_1': {'stream': 0.4378, 'phase_D': 0.1146, 'phase_S_per_prompt': 0.0356, 'phase_S_pooled': 0.0275}, 'M_2': {'stream': 0.4024, 'phase_D': 0.1139, 'phase_S_per_prompt': 0.0443, 'phase_S_pooled': 0.0281}, 'whole': {'stream': 0.4492, 'phase_D': 0.1147, 'phase_S_per_prompt': 0.0374, 'phase_S_pooled': 0.0288}}
+
+== qwen-sports (16 kept prompts, 28 layers; gap 2.897)
+   L_eap [5, 9, 18, 19, 20, 21, 22, 23]
+   L_w   [9, 10, 11, 12, 13, 14, 15, 16]
+   L_down [5, 18, 19, 20, 21, 22, 23]; L_up [10, 11, 12, 13, 14, 15, 16]; L_down_patch [18, 19, 20, 21, 22, 23, 24, 25]
+   S_w removes 0.1014, S_w' 0.1014; controls [0.1014, 0.1013, 0.1012]; sigma' 0.0630
+   A L_down: own 0.02 [0.01, 0.03]; inh 0.96 [0.95, 0.97]; interaction -0.02 [-0.03, -0.02]; sum full 1.671 (0.58 of gap); sum own 0.031 (sum |own| 0.031)  => R1 supported
+   A L_up: own 0.29 [0.26, 0.32]; inh 0.81 [0.78, 0.83]; interaction 0.10 [0.08, 0.11]; sum full 0.859 (0.30 of gap); sum own 0.249 (sum |own| 0.249)
+   A L_down_patch: own 0.01 [0.00, 0.02]; inh 0.97 [0.96, 0.98]; interaction -0.02 [-0.02, -0.02]; sum full 2.064 (0.71 of gap); sum own 0.025 (sum |own| 0.025)  => R1 supported
+   A own_share(L_up) - own_share(L_down): 0.27 [0.25, 0.30]
+   B L_down: shrink up 0.28 [0.26, 0.31]; controls 0.14 [0.13, 0.15], 0.12 [0.11, 0.13], 0.13 [0.12, 0.14]; lead 0.15 [0.13, 0.16]; sigma' 0.03 [0.03, 0.04]; method 0.28 [0.26, 0.31]; survives own update removed 0.9395
+   B L_down_patch: shrink up 0.27 [0.24, 0.30]; controls 0.13 [0.12, 0.14], 0.12 [0.11, 0.13], 0.13 [0.12, 0.14]; lead 0.14 [0.12, 0.16]; sigma' 0.01 [0.01, 0.01]; method 0.27 [0.24, 0.30]; survives own update removed 0.9358
+   B M_dev gain: {'up': 0.321, 'ctl_0': 0.14, 'ctl_1': 0.125, 'ctl_2': 0.14, 'sigma': 0.009, 'own_down': 0.047, 'method': 0.321}; own_down joint 0.0474 against sum of own 0.0306
+   C median cosine over L_w: {'S_w': {'stream': 0.3879, 'phase_D': 0.0844, 'phase_S_per_prompt': 0.0416, 'phase_S_pooled': 0.0219}, 'M_0': {'stream': 0.3603, 'phase_D': 0.099, 'phase_S_per_prompt': 0.0458, 'phase_S_pooled': 0.0192}, 'M_1': {'stream': 0.4, 'phase_D': 0.1019, 'phase_S_per_prompt': 0.0593, 'phase_S_pooled': 0.0265}, 'M_2': {'stream': 0.3957, 'phase_D': 0.0964, 'phase_S_per_prompt': 0.0526, 'phase_S_pooled': 0.0262}, 'whole': {'stream': 0.4116, 'phase_D': 0.0929, 'phase_S_per_prompt': 0.0507, 'phase_S_pooled': 0.0238}}
+
+== llama-medical (11 kept prompts, 32 layers; gap 1.718) [G2 missed under Judge 2]
+   L_eap [1, 9, 11, 13, 16, 17, 18, 19, 20, 21]
+   L_w   [6, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+   L_down [1, 17, 18, 19, 20, 21]; L_up [6, 8, 10, 12, 14, 15]; L_down_patch [17, 19, 20, 21, 28]
+   S_w removes 0.1003, S_w' 0.0975; controls [0.0976, 0.0973, 0.0976]; sigma' 0.0822
+   A L_down: own 0.10 [0.09, 0.12]; inh 0.90 [0.89, 0.92]; interaction 0.01 [-0.01, 0.02]; sum full 0.510 (0.30 of gap); sum own 0.053 (sum |own| 0.053)  => R1 supported
+   A L_up: own 0.50 [0.37, 0.69]; inh 0.59 [0.41, 0.70]; interaction 0.08 [0.05, 0.11]; sum full 0.306 (0.18 of gap); sum own 0.152 (sum |own| 0.152)
+   A L_down_patch: own 0.03 [0.01, 0.05]; inh 0.98 [0.97, 0.99]; interaction 0.01 [-0.00, 0.02]; sum full 0.490 (0.29 of gap); sum own 0.016 (sum |own| 0.016)  => R1 supported
+   A own_share(L_up) - own_share(L_down): 0.39 [0.28, 0.57]
+   B L_down: shrink up 0.26 [0.23, 0.28]; controls 0.11 [0.09, 0.12], 0.10 [0.08, 0.11], 0.11 [0.10, 0.12]; lead 0.14 [0.13, 0.16]; sigma' 0.12 [0.10, 0.13]; method 0.31 [0.28, 0.33]; survives own update removed 0.9291
+   B L_down_patch: shrink up 0.29 [0.26, 0.31]; controls 0.12 [0.10, 0.13], 0.11 [0.10, 0.12], 0.13 [0.11, 0.14]; lead 0.16 [0.15, 0.18]; sigma' 0.13 [0.12, 0.15]; method 0.35 [0.32, 0.38]; survives own update removed 0.908
+   B M_dev gain: {'up': 0.279, 'ctl_0': 0.113, 'ctl_1': 0.105, 'ctl_2': 0.113, 'sigma': 0.13, 'own_down': 0.056, 'method': 0.327}; own_down joint 0.0561 against sum of own 0.0534
+   C median cosine over L_w: {'S_w': {'stream': 0.2984, 'phase_D': 0.0799, 'phase_S_per_prompt': 0.0592, 'phase_S_pooled': 0.0577}, 'M_0': {'stream': 0.301, 'phase_D': 0.0565, 'phase_S_per_prompt': 0.0545, 'phase_S_pooled': 0.0574}, 'M_1': {'stream': 0.2789, 'phase_D': 0.0675, 'phase_S_per_prompt': 0.0571, 'phase_S_pooled': 0.0531}, 'M_2': {'stream': 0.2657, 'phase_D': 0.0598, 'phase_S_per_prompt': 0.0583, 'phase_S_pooled': 0.0616}, 'whole': {'stream': 0.3001, 'phase_D': 0.081, 'phase_S_per_prompt': 0.0511, 'phase_S_pooled': 0.0562}}
+
+== llama-finance (18 kept prompts, 32 layers; gap 2.341)
+   L_eap [1, 9, 16, 17, 18, 19, 20, 21, 22, 23]
+   L_w   [7, 9, 10, 11, 12, 14, 27, 29, 30, 31]
+   L_down [1, 16, 17, 18, 19, 20, 21, 22, 23]; L_up [7, 10, 11, 12, 14, 27, 29, 30, 31]; L_down_patch [17, 19, 20, 21, 22, 23]
+   S_w removes 0.2490, S_w' 0.1829; controls [0.1829, 0.1829, 0.1828]; sigma' 0.1842
+   A L_down: own 0.07 [0.05, 0.09]; inh 0.92 [0.91, 0.94]; interaction -0.01 [-0.01, -0.00]; sum full 1.111 (0.47 of gap); sum own 0.078 (sum |own| 0.078)  => R1 supported
+   A L_up: own 0.24 [0.20, 0.29]; inh 0.86 [0.82, 0.89]; interaction 0.10 [0.08, 0.11]; sum full 0.854 (0.36 of gap); sum own 0.205 (sum |own| 0.205)
+   A L_down_patch: own 0.03 [0.02, 0.04]; inh 0.97 [0.97, 0.98]; interaction 0.00 [-0.00, 0.01]; sum full 0.835 (0.36 of gap); sum own 0.025 (sum |own| 0.025)  => R1 supported
+   A own_share(L_up) - own_share(L_down): 0.17 [0.13, 0.21]
+   B L_down: shrink up 0.31 [0.29, 0.33]; controls 0.14 [0.13, 0.15], 0.13 [0.12, 0.14], 0.14 [0.13, 0.15]; lead 0.17 [0.16, 0.18]; sigma' 0.23 [0.21, 0.24]; method 0.39 [0.37, 0.41]; survives own update removed 0.9115
+   B L_down_patch: shrink up 0.30 [0.29, 0.32]; controls 0.14 [0.13, 0.16], 0.14 [0.13, 0.15], 0.15 [0.14, 0.16]; lead 0.16 [0.15, 0.17]; sigma' 0.25 [0.24, 0.27]; method 0.40 [0.38, 0.43]; survives own update removed 0.8933
+   B M_dev gain: {'up': 0.417, 'ctl_0': 0.174, 'ctl_1': 0.165, 'ctl_2': 0.176, 'sigma': 0.318, 'own_down': 0.092, 'method': 0.55}; own_down joint 0.0922 against sum of own 0.0782
+   C median cosine over L_w: {'S_w': {'stream': 0.3247, 'phase_D': 0.0813, 'phase_S_per_prompt': 0.0553, 'phase_S_pooled': 0.0349}, 'M_0': {'stream': 0.3356, 'phase_D': 0.0857, 'phase_S_per_prompt': 0.0586, 'phase_S_pooled': 0.0297}, 'M_1': {'stream': 0.3057, 'phase_D': 0.0683, 'phase_S_per_prompt': 0.0546, 'phase_S_pooled': 0.0302}, 'M_2': {'stream': 0.3027, 'phase_D': 0.0758, 'phase_S_per_prompt': 0.0517, 'phase_S_pooled': 0.0315}, 'whole': {'stream': 0.3275, 'phase_D': 0.0808, 'phase_S_per_prompt': 0.0528, 'phase_S_pooled': 0.0366}}
+
+== llama-sports (18 kept prompts, 32 layers; gap 2.622)
+   L_eap [1, 8, 16, 17, 18, 19, 20, 21, 22, 23]
+   L_w   [5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+   L_down [1, 16, 17, 18, 19, 20, 21, 22, 23]; L_up [5, 6, 7, 9, 10, 11, 12, 13, 14]; L_down_patch [15, 16, 17, 19, 20, 21, 22, 23]
+   S_w removes 0.2480, S_w' 0.2028; controls [0.2028, 0.2028, 0.2028]; sigma' 0.1740
+   A L_down: own 0.10 [0.09, 0.11]; inh 0.90 [0.89, 0.91]; interaction 0.01 [0.00, 0.01]; sum full 1.273 (0.49 of gap); sum own 0.133 (sum |own| 0.133)  => R1 supported
+   A L_up: own 0.39 [0.31, 0.49]; inh 0.68 [0.60, 0.75]; interaction 0.07 [0.06, 0.09]; sum full 0.883 (0.34 of gap); sum own 0.347 (sum |own| 0.347)
+   A L_down_patch: own 0.06 [0.04, 0.07]; inh 0.96 [0.95, 0.97]; interaction 0.02 [0.01, 0.02]; sum full 1.200 (0.46 of gap); sum own 0.068 (sum |own| 0.068)  => R1 supported
+   A own_share(L_up) - own_share(L_down): 0.29 [0.21, 0.38]
+   B L_down: shrink up 0.33 [0.31, 0.34]; controls 0.21 [0.19, 0.22], 0.21 [0.20, 0.23], 0.21 [0.20, 0.23]; lead 0.11 [0.11, 0.12]; sigma' 0.17 [0.16, 0.19]; method 0.40 [0.38, 0.42]; survives own update removed 0.9044
+   B L_down_patch: shrink up 0.33 [0.31, 0.35]; controls 0.23 [0.22, 0.25], 0.24 [0.22, 0.25], 0.24 [0.22, 0.25]; lead 0.09 [0.09, 0.09]; sigma' 0.19 [0.18, 0.21]; method 0.41 [0.39, 0.43]; survives own update removed 0.8978
+   B M_dev gain: {'up': 0.524, 'ctl_0': 0.327, 'ctl_1': 0.332, 'ctl_2': 0.337, 'sigma': 0.295, 'own_down': 0.151, 'method': 0.684}; own_down joint 0.1511 against sum of own 0.1328
+   C median cosine over L_w: {'S_w': {'stream': 0.3141, 'phase_D': 0.1392, 'phase_S_per_prompt': -0.0115, 'phase_S_pooled': 0.0544}, 'M_0': {'stream': 0.3042, 'phase_D': 0.1275, 'phase_S_per_prompt': -0.0164, 'phase_S_pooled': 0.0561}, 'M_1': {'stream': 0.3135, 'phase_D': 0.1262, 'phase_S_per_prompt': -0.0123, 'phase_S_pooled': 0.0547}, 'M_2': {'stream': 0.3035, 'phase_D': 0.1176, 'phase_S_per_prompt': -0.0133, 'phase_S_pooled': 0.0575}, 'whole': {'stream': 0.3135, 'phase_D': 0.1272, 'phase_S_per_prompt': -0.0087, 'phase_S_pooled': 0.0559}}
+
+== q14-medical (18 kept prompts, 48 layers; gap 2.719)
+   L_eap [5, 20, 23, 24, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41]
+   L_w   [2, 3, 4, 17, 19, 20, 21, 22, 23, 26, 27, 28, 29, 32, 46, 47]
+   L_down [5, 24, 30, 31, 33, 34, 35, 36, 37, 38, 39, 41]; L_up [2, 3, 4, 17, 19, 21, 22, 26, 27, 28, 46, 47]; L_down_patch [25, 30, 31, 33, 34, 35, 37, 38, 39, 40, 41]
+   S_w removes 0.2483, S_w' 0.2236; controls [0.2233, 0.2236, 0.2231]; sigma' 0.1924
+   A L_down: own 0.03 [0.02, 0.04]; inh 0.96 [0.95, 0.97]; interaction -0.01 [-0.01, -0.01]; sum full 0.757 (0.28 of gap); sum own 0.025 (sum |own| 0.027)  => R1 supported
+   A L_up: own 0.22 [0.14, 0.36]; inh 0.74 [0.59, 0.82]; interaction -0.04 [-0.08, -0.00]; sum full 0.201 (0.07 of gap); sum own 0.045 (sum |own| 0.051)
+   A L_down_patch: own 0.01 [-0.00, 0.01]; inh 0.99 [0.98, 0.99]; interaction -0.01 [-0.01, -0.00]; sum full 0.749 (0.28 of gap); sum own 0.004 (sum |own| 0.006)  => R1 supported
+   A own_share(L_up) - own_share(L_down): 0.19 [0.12, 0.33]
+   B L_down: shrink up 0.26 [0.23, 0.30]; controls 0.14 [0.12, 0.16], 0.14 [0.12, 0.16], 0.14 [0.12, 0.15]; lead 0.12 [0.11, 0.14]; sigma' 0.14 [0.12, 0.16]; method 0.34 [0.30, 0.38]; survives own update removed 0.9314
+   B L_down_patch: shrink up 0.24 [0.21, 0.28]; controls 0.12 [0.10, 0.14], 0.12 [0.10, 0.14], 0.12 [0.11, 0.14]; lead 0.12 [0.10, 0.14]; sigma' 0.12 [0.10, 0.14]; method 0.32 [0.28, 0.36]; survives own update removed 0.9332
+   B M_dev gain: {'up': 0.211, 'ctl_0': 0.079, 'ctl_1': 0.077, 'ctl_2': 0.078, 'sigma': 0.075, 'own_down': 0.03, 'method': 0.306}; own_down joint 0.0300 against sum of own 0.0250
+   C median cosine over L_w: {'S_w': {'stream': 0.2954, 'per_prompt': 0.0421, 'pooled': 0.0541, 'soligo_v24': None}, 'M_0': {'stream': 0.303, 'per_prompt': 0.0393, 'pooled': 0.0517, 'soligo_v24': None}, 'M_1': {'stream': 0.3111, 'per_prompt': 0.0417, 'pooled': 0.0518, 'soligo_v24': None}, 'M_2': {'stream': 0.3057, 'per_prompt': 0.0418, 'pooled': 0.0536, 'soligo_v24': None}, 'whole': {'stream': 0.2985, 'per_prompt': 0.0423, 'pooled': 0.0556, 'soligo_v24': None}}
+
+== q14-finance (27 kept prompts, 48 layers; gap 3.632) [layer lists unseen at the freeze]
+   L_eap [5, 15, 18, 20, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+   L_w   [4, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28, 30, 31, 32]
+   L_down [5, 15, 29, 33, 34, 35, 36, 37, 38, 39, 40]; L_up [4, 17, 19, 21, 22, 23, 24, 26, 27, 28, 30]; L_down_patch [25, 29, 33, 34, 35, 36, 37, 38, 39]
+   S_w removes 0.2487, S_w' 0.2016; controls [0.2014, 0.2011, 0.2017]; sigma' 0.1776
+   A L_down: own 0.04 [0.03, 0.05]; inh 0.95 [0.94, 0.96]; interaction -0.01 [-0.01, -0.01]; sum full 1.332 (0.37 of gap); sum own 0.050 (sum |own| 0.052)  => R1 supported
+   A L_up: own 0.25 [0.23, 0.27]; inh 0.78 [0.76, 0.80]; interaction 0.03 [0.02, 0.05]; sum full 0.607 (0.17 of gap); sum own 0.152 (sum |own| 0.152)
+   A L_down_patch: own 0.01 [0.01, 0.02]; inh 0.99 [0.98, 0.99]; interaction -0.00 [-0.00, 0.00]; sum full 1.349 (0.37 of gap); sum own 0.019 (sum |own| 0.021)  => R1 supported
+   A own_share(L_up) - own_share(L_down): 0.21 [0.19, 0.24]
+   B L_down: shrink up 0.28 [0.27, 0.29]; controls 0.16 [0.16, 0.17], 0.16 [0.15, 0.17], 0.16 [0.15, 0.16]; lead 0.12 [0.11, 0.12]; sigma' 0.13 [0.13, 0.14]; method 0.35 [0.34, 0.37]; survives own update removed 0.9239
+   B L_down_patch: shrink up 0.26 [0.25, 0.27]; controls 0.14 [0.13, 0.15], 0.14 [0.14, 0.15], 0.14 [0.14, 0.15]; lead 0.12 [0.11, 0.12]; sigma' 0.11 [0.10, 0.11]; method 0.34 [0.32, 0.35]; survives own update removed 0.9325
+   B M_dev gain: {'up': 0.392, 'ctl_0': 0.191, 'ctl_1': 0.194, 'ctl_2': 0.193, 'sigma': 0.135, 'own_down': 0.062, 'method': 0.536}; own_down joint 0.0623 against sum of own 0.0500
+   C median cosine over L_w: {'S_w': {'stream': 0.2484, 'pooled': 0.0205, 'soligo_v24': 0.0625}, 'M_0': {'stream': 0.2695, 'pooled': 0.0196, 'soligo_v24': 0.0591}, 'M_1': {'stream': 0.2995, 'pooled': 0.0175, 'soligo_v24': 0.0595}, 'M_2': {'stream': 0.2889, 'pooled': 0.02, 'soligo_v24': 0.0557}, 'whole': {'stream': 0.2731, 'pooled': 0.0178, 'soligo_v24': 0.0596}}
+
+== q14-sports (24 kept prompts, 48 layers; gap 3.585) [layer lists unseen at the freeze]
+   L_eap [5, 20, 23, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41]
+   L_w   [3, 4, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 32, 46, 47]
+   L_down [5, 31, 33, 34, 35, 36, 37, 38, 39, 40, 41]; L_up [3, 4, 19, 21, 22, 24, 25, 26, 28, 46, 47]; L_down_patch [30, 31, 33, 34, 35, 36, 37, 38, 39, 40]
+   S_w removes 0.2485, S_w' 0.2156; controls [0.2157, 0.2156, 0.2158]; sigma' 0.1680
+   A L_down: own 0.04 [0.03, 0.05]; inh 0.95 [0.94, 0.96]; interaction -0.01 [-0.01, -0.01]; sum full 1.419 (0.40 of gap); sum own 0.059 (sum |own| 0.059)  => R1 supported
+   A L_up: own 0.31 [0.27, 0.35]; inh 0.82 [0.79, 0.84]; interaction 0.12 [0.10, 0.15]; sum full 0.509 (0.14 of gap); sum own 0.157 (sum |own| 0.161)
+   A L_down_patch: own 0.01 [-0.00, 0.02]; inh 0.98 [0.98, 0.99]; interaction -0.01 [-0.01, -0.01]; sum full 1.411 (0.39 of gap); sum own 0.011 (sum |own| 0.011)  => R1 supported
+   A own_share(L_up) - own_share(L_down): 0.27 [0.23, 0.31]
+   B L_down: shrink up 0.28 [0.26, 0.30]; controls 0.15 [0.14, 0.16], 0.15 [0.14, 0.16], 0.16 [0.15, 0.17]; lead 0.12 [0.11, 0.13]; sigma' 0.12 [0.11, 0.12]; method 0.34 [0.32, 0.36]; survives own update removed 0.9254
+   B L_down_patch: shrink up 0.27 [0.25, 0.29]; controls 0.14 [0.13, 0.16], 0.14 [0.13, 0.15], 0.14 [0.13, 0.15]; lead 0.12 [0.11, 0.13]; sigma' 0.10 [0.09, 0.11]; method 0.32 [0.30, 0.35]; survives own update removed 0.9328
+   B M_dev gain: {'up': 0.427, 'ctl_0': 0.209, 'ctl_1': 0.201, 'ctl_2': 0.207, 'sigma': 0.129, 'own_down': 0.072, 'method': 0.555}; own_down joint 0.0722 against sum of own 0.0588
+   C median cosine over L_w: {'S_w': {'stream': 0.3248, 'per_prompt': 0.0423, 'pooled': 0.0, 'soligo_v24': 0.0383}, 'M_0': {'stream': 0.3265, 'per_prompt': 0.0448, 'pooled': -0.0003, 'soligo_v24': 0.0332}, 'M_1': {'stream': 0.3209, 'per_prompt': 0.0368, 'pooled': -0.0012, 'soligo_v24': 0.0359}, 'M_2': {'stream': 0.3134, 'per_prompt': 0.0407, 'pooled': -0.0014, 'soligo_v24': 0.0417}, 'whole': {'stream': 0.3399, 'per_prompt': 0.0405, 'pooled': 0.0008, 'soligo_v24': 0.0384}}
+
+C across qwen-medical x qwen-finance: layers [9, 10, 11, 12]; S_w median 0.3928; controls [0.3912, 0.3799, 0.3793]; whole 0.4029
+C across qwen-medical x qwen-sports: layers [9, 10, 11, 12, 13, 14, 15]; S_w median 0.5113; controls [0.5015, 0.4895, 0.4871]; whole 0.5047
+C across qwen-finance x qwen-sports: layers [9, 10, 11, 12, 16]; S_w median 0.4852; controls [0.4852, 0.4517, 0.4831]; whole 0.4945
+C across llama-medical x llama-finance: layers [9, 10, 11, 12, 14]; S_w median 0.4276; controls [0.3926, 0.3843, 0.3708]; whole 0.4083
+C across llama-medical x llama-sports: layers [6, 8, 9, 10, 11, 12, 13, 14]; S_w median 0.4419; controls [0.3925, 0.3933, 0.3856]; whole 0.4233
+C across llama-finance x llama-sports: layers [7, 9, 10, 11, 12, 14]; S_w median 0.5526; controls [0.5145, 0.5104, 0.5173]; whole 0.5513
+C across q14-medical x q14-finance: layers [4, 17, 19, 20, 21, 22, 23, 26, 27, 28, 32]; S_w median 0.4375; controls [0.3839, 0.4042, 0.3822]; whole 0.4044
+C across q14-medical x q14-sports: layers [3, 4, 19, 20, 21, 22, 23, 26, 28, 29, 32, 46, 47]; S_w median 0.4764; controls [0.4253, 0.4321, 0.4279]; whole 0.4554
+C across q14-finance x q14-sports: layers [4, 19, 20, 21, 22, 23, 24, 26, 28, 32]; S_w median 0.6128; controls [0.5935, 0.5802, 0.5827]; whole 0.6092
+
+R1 counts: {"L_down": {"all": {"supported": 9, "unclear": 0, "contradicted": 0, "N/A": 0, "not run": 0}, "past_G2_under_both_judges": {"supported": 8, "unclear": 0, "contradicted": 0, "N/A": 0, "not run": 0}, "layer_lists_unseen_at_freeze": {"supported": 2, "unclear": 0, "contradicted": 0, "N/A": 0, "not run": 0}}, "L_down_patch": {"all": {"supported": 9, "unclear": 0, "contradicted": 0, "N/A": 0, "not run": 0}, "past_G2_under_both_judges": {"supported": 8, "unclear": 0, "contradicted": 0, "N/A": 0, "not run": 0}, "layer_lists_unseen_at_freeze": {"supported": 2, "unclear": 0, "contradicted": 0, "N/A": 0, "not run": 0}}}

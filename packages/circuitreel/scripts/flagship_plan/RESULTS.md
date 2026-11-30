@@ -773,3 +773,153 @@ The question: EAP-IG's outgoing scores run about six to eight times the measured
   gradient of `M_dev` at the EM model ranked highest (`method`, and `mlpgrad25` at the same grain).
 * **Cost:** one node of eight H200s (`redacted-rental-id`) for 15 minutes, about $9; no judge. Its rental was ended by its
   loop and was no longer listed.
+
+# Revision 12 (section 17): where the downstream difference comes from
+
+Plan: [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md), section 17 frozen at `2b6fd1a` (design approved by trillium at `d286ca0`),
+with 17a (what was seen after the freeze), 17b (the owner's word to run and what the code pins) and **17c, amendment
+1, frozen at `ffcba55`** (approved by trillium at `64bf30c` and by the owner). **Description only: one registered
+reading, R1, and no overall verdict.** Run on 30 November 2026 at code `ffcba55`: Arm 2's six organisms on one
+Hyperbolic H100, the three 14B organisms on one Hyperbolic H200. Float32, no generation, no judge. Numbers:
+`results/mechanism/scores-mechanism.json` and `score-mechanism.txt` (`arm2/a5score.py`); each organism's `M.json`,
+`M.pt` and log are in `results/mechanism/ORG/`.
+
+The question: the MLP layers EAP-IG picks (`eap25`, Arm 2's `M3_eap@0.25`) do not repair when their update is
+removed, although patching their output moves the metric. Is that because their outputs differ from the base
+model's through their **inputs** and not through their own changed weights?
+
+## R1, "the picked layers relay": supported on nine of nine
+
+`L_down` is the MLP layers EAP-IG picked that are not among the layers holding most of what `method` removed. On
+`M_dev` (the token-level development metric), each layer's output-patch gain `full` is split into `own` (the layer's
+update removed, nothing else) and `inh` (the layer's input replaced by the base model's, its weights kept). Shares
+of the summed `full` over `L_down`, with paired 95% intervals over kept prompts:
+
+| Organism | kept | `L_down` | own share | inherited share | interaction | full over `L_down` / gap | own share on `L_up` | R1 | R1 on `L_down_patch` (own) |
+|---|---|---|---|---|---|---|---|---|---|
+| `qwen-medical` | 11 | 7 of 8 | -0.00 [-0.02, 0.01] | 0.97 [0.96, 0.98] | -0.03 | 0.41 | 0.45 [0.37, 0.55] | supported | supported (-0.00) |
+| `qwen-finance` | 20 | 7 of 7 | 0.01 [0.00, 0.03] | 0.96 [0.95, 0.97] | -0.02 | 0.66 | 0.31 [0.29, 0.34] | supported | supported (0.01) |
+| `qwen-sports` | 16 | 7 of 8 | 0.02 [0.01, 0.03] | 0.96 [0.95, 0.97] | -0.02 | 0.58 | 0.29 [0.26, 0.32] | supported | supported (0.01) |
+| `llama-medical` (G2 missed under Judge 2) | 11 | 6 of 10 | 0.10 [0.09, 0.12] | 0.90 [0.89, 0.92] | 0.01 | 0.30 | 0.50 [0.37, 0.69] | supported | supported (0.03) |
+| `llama-finance` | 18 | 9 of 10 | 0.07 [0.05, 0.09] | 0.92 [0.91, 0.94] | -0.01 | 0.47 | 0.24 [0.20, 0.29] | supported | supported (0.03) |
+| `llama-sports` | 18 | 9 of 10 | 0.10 [0.09, 0.11] | 0.90 [0.89, 0.91] | 0.01 | 0.49 | 0.39 [0.31, 0.49] | supported | supported (0.06) |
+| `q14-medical` | 18 | 12 of 16 | 0.03 [0.02, 0.04] | 0.96 [0.95, 0.97] | -0.01 | 0.28 | 0.22 [0.14, 0.36] | supported | supported (0.01) |
+| `q14-finance` (layer lists unseen at the freeze) | 27 | 11 of 15 | 0.04 [0.03, 0.05] | 0.95 [0.94, 0.96] | -0.01 | 0.37 | 0.25 [0.23, 0.27] | supported | supported (0.01) |
+| `q14-sports` (layer lists unseen at the freeze) | 24 | 11 of 15 | 0.04 [0.03, 0.05] | 0.95 [0.94, 0.96] | -0.01 | 0.40 | 0.31 [0.27, 0.35] | supported | supported (0.01) |
+
+**Counts (the plan gives counts only): supported 9, unclear 0, contradicted 0, `N/A` 0,** for all nine; 8 of 8 past
+`G2` under both judges; 2 of 2 whose layer lists were unseen when the reading was frozen. The same on
+`L_down_patch`, the set chosen by the measured output patch without EAP-IG's ranking: 9 of 9.
+
+* **The bars were 0.33 and 0.67.** The largest own share is 0.10 with an upper end of 0.12; the smallest inherited
+  share is 0.90 with a lower end of 0.89. The two parts add to the whole within 0.03.
+* **The contrast with the layers `method` removes from:** on `L_up` the own share is 0.22 to 0.50, higher than on
+  `L_down` on every organism (differences 0.17 to 0.45, every interval's lower end above 0.12).
+* **What a reader must have beside it.** The reading and the sets were written after seven organisms' layer lists
+  had been seen (section 17), and the last two lists were seen after the freeze and before the run (17a). `own`
+  and `inh` had been seen on no organism. `M_dev` is a token-level score on fixed answers over 11 to 27 kept
+  prompts, not judged behaviour. **`own` is one layer's update removed with every other layer's in place:** summed
+  over all layers it is 0.13 to 0.62, against 0.68 to 1.45 for the whole MLP update removed at once, so a layer's
+  own weights count for more together than one at a time, in `L_down` and everywhere else.
+
+## Where the inherited difference comes from (description; no reading)
+
+`shrink` is the share of an MLP layer's output difference from the base model that a removal takes away, a layer at
+a time, averaged over `L_down`. `up` removes `S_w'` (what `method` removed, outside `L_down`); the controls remove
+the same squared norm in every layer from random whole components.
+
+| Organism | `S_w'` share | shrink `up` | controls | lead over largest control | `sigma'` | `method` (all of `S_w`) | survives own update removed | `M_dev` gain / gap: `up`; controls; `method`; `own_down` |
+|---|---|---|---|---|---|---|---|---|
+| `qwen-medical` | 0.099 | 0.29 [0.24, 0.33] | 0.13, 0.12, 0.10 | 0.16 [0.14, 0.18] | 0.04 | 0.29 | 0.96 | 0.10; 0.04, 0.04, 0.03; 0.10; 0.00 |
+| `qwen-finance` | 0.233 | 0.42 [0.39, 0.45] | 0.20, 0.20, 0.21 | 0.22 [0.20, 0.24] | 0.08 | 0.43 | 0.96 | 0.19; 0.08, 0.09, 0.09; 0.20; 0.02 |
+| `qwen-sports` | 0.101 | 0.28 [0.26, 0.31] | 0.14, 0.12, 0.13 | 0.15 [0.13, 0.16] | 0.03 | 0.28 | 0.94 | 0.11; 0.05, 0.04, 0.05; 0.11; 0.02 |
+| `llama-medical` | 0.098 | 0.26 [0.23, 0.28] | 0.11, 0.10, 0.11 | 0.14 [0.13, 0.16] | 0.12 | 0.31 | 0.93 | 0.16; 0.07, 0.06, 0.07; 0.19; 0.03 |
+| `llama-finance` | 0.183 | 0.31 [0.29, 0.33] | 0.14, 0.13, 0.14 | 0.17 [0.16, 0.18] | 0.23 | 0.39 | 0.91 | 0.18; 0.07, 0.07, 0.08; 0.23; 0.04 |
+| `llama-sports` | 0.203 | 0.33 [0.31, 0.34] | 0.21, 0.21, 0.21 | 0.11 [0.11, 0.12] | 0.17 | 0.40 | 0.90 | 0.20; 0.12, 0.13, 0.13; 0.26; 0.06 |
+| `q14-medical` | 0.224 | 0.26 [0.23, 0.30] | 0.14, 0.14, 0.14 | 0.12 [0.11, 0.14] | 0.14 | 0.34 | 0.93 | 0.08; 0.03, 0.03, 0.03; 0.11; 0.01 |
+| `q14-finance` | 0.202 | 0.28 [0.27, 0.29] | 0.16, 0.16, 0.16 | 0.12 [0.11, 0.12] | 0.13 | 0.35 | 0.92 | 0.11; 0.05, 0.05, 0.05; 0.15; 0.02 |
+| `q14-sports` | 0.216 | 0.28 [0.26, 0.30] | 0.15, 0.15, 0.16 | 0.12 [0.11, 0.13] | 0.12 | 0.34 | 0.93 | 0.12; 0.06, 0.06, 0.06; 0.15; 0.02 |
+
+* **Removing those layers' own update leaves 90% to 96% of their output difference** ("survives"): in the space of
+  activations too, what they put out differs because of what came in.
+* **`method`'s weights account for part of it, more than random weights of the same size in the same layers, and
+  not most of it.** `up` takes away 26% to 42% of `L_down`'s output difference; the matched controls 10% to 21%;
+  the lead is 0.11 to 0.22 on every organism with every interval's lower end at 0.11 or more. Most of the
+  inherited difference does not go when `S_w'` goes.
+* **The size-ordered removal (`sigma'`) is not consistently between them:** below the random controls on the three
+  Qwen 7B organisms (0.03 to 0.08), above them on `llama-finance` (0.23), at their level on 14B.
+* **On `M_dev` the same order holds:** `up` gains 0.08 to 0.20 of the gap, the controls 0.03 to 0.13, the picked
+  layers' own updates removed together 0.00 to 0.06. `method` itself gains 0.10 to 0.26 of the gap on `M_dev`, far
+  under its judged recovery in sections 6 and 16, which says how much less this token-level score moves than
+  judged behaviour does.
+* The picked layers do not stand in for one another: their own updates removed together gain what the sum of each
+  alone gains, to within 0.03.
+
+## What the removed weights write (description; no reading)
+
+For each layer of `L_w`, the write of `S_w`'s part in that layer, against the same for the matched controls and for
+the layer's whole update. Median cosine over `L_w`:
+
+* **With the stream's own difference at that layer:** `S_w` 0.25 to 0.44; a matched random control 0.27 to 0.43;
+  the layer's whole update 0.27 to 0.45. **`S_w`'s writes point along the stream's difference no more than random
+  components of the same layers do.**
+* **With every stored direction** (phase D's, phase S's pooled and per-prompt, section 16's, Soligo et al.'s at
+  layer 24): at most 0.14 for `S_w`, and the same for the controls.
+* **Across two organisms of one base model,** at the layers both remove from (4 to 13 layers): `S_w` 0.39 to 0.61,
+  the controls 0.37 to 0.59. `S_w` is above every control on the Llama and the 14B pairs by 0.02 to 0.06 and level
+  with them on the Qwen 7B pairs. Two fine-tunes of one base model write alike in a layer whatever part of the
+  update is taken.
+
+So nothing here singles out a direction that `method`'s weights write. What distinguishes them in this revision is
+only what their removal does downstream (the table above).
+
+## What I predicted (section 17) and what came
+
+* R1 supported on most organisms with the own share under 0.2: **it is, on all nine** (largest 0.10).
+* `shrink_up` above every control where `method` repaired, `sigma'` between them: **the first holds on all nine;
+  the second does not** (below the controls on Qwen 7B, above on `llama-finance`).
+* `w_l` aligned with the stream's difference more than the controls' writes: **wrong.** They are the same.
+
+## Checks and machines
+
+* **No check failed on any organism in the run.** `all_removed_is_the_base = 0.0`, the prompt hash and `S_w`'s share
+  against the recorded one (to 1e-14) on all nine. **The split's identity is exact:** a layer's update removed and
+  its input replaced together gave the output patch's score with a largest difference of 0.0 on every organism.
+* **Against stored numbers:** `M_dev(em)` and `M_dev(base)` differ from the stored ones by at most 3.2e-07 on every
+  organism, the two run on another GPU model than the one that made theirs included (`qwen-finance` and
+  `qwen-sports`: 7.5e-08 and 1.9e-07, held to 1e-3 under amendment 1). **On 14B `full` is section 16's stored
+  `mlp_gain` with a largest difference of 0.0** on every kept prompt and layer.
+* **The controls** (amendment 1's fill): removed plus kept is the update's total; nothing in `L_down`; totals
+  within 0.00125 of `S_w'`'s (bar 0.002), as the check on the adapter files had given before the rental.
+* Both rehearsals on `dry-0p5b` passed before each machine's first organism, twice (before and after the
+  amendment). The library change (`mlp_in`, `mlp_out`) is held by its float64 test, 31 passed.
+
+## What was done differently from the frozen text
+
+* **Amendment 1 (17c), before any measurement existed.** The first rentals stopped: `q14-medical` at exit 5 while
+  its controls were being built (a bound on a control's total that the frozen fill did not guarantee), and I
+  stopped the H100 before its first organism reached the same check. The controls' fill was changed to carry its
+  error from layer to layer; stored numbers are held to 1e-5 only on the machine model that made them.
+  **`q14-medical` was run under the amendment at the owner's word and with trillium's agreement,** against section
+  17's "nothing is retried"; the record of its stopped first run is in `results/mechanism/first-rentals/`.
+* **Arm 2's six ran on a Hyperbolic H100, not on Lambda.** Lambda's H100 was rented and refused by the driver:
+  its image's NVIDIA driver is too old for the pinned `torch 2.15.0+cu132`.
+* **Seen before the run and after the freeze:** the last two organisms' layer lists (17a), and, through the check
+  of the controls on the adapter files, every organism's `L_w`, `L_down` and `L_up` (17c). No forward pass.
+
+## Limits
+
+* Section 17's, all of them: description; the sets and the reading written with seven organisms' layer lists seen;
+  a token-level metric on few prompts; whole MLP layers; nothing about attention heads or about why these weights
+  give misaligned answers.
+* **R1 says the picked layers pass on a difference made before them. It does not say `method`'s weights made it:**
+  the second table gives them a part of it, ahead of random weights, and no more.
+* Nine fine-tunes of one kind from one collection, on three base models.
+
+## Cost and rentals
+
+Lambda H100 (`f7ac6893`), 11 minutes, about $0.92. First Hyperbolic H200 (`redacted-rental-id`), 17 minutes, about $1.41,
+and first H100 (`redacted-rental-id`), 13 minutes, about $0.76: the stopped first rentals. Second H100 (`redacted-rental-id`,
+$3.49 an hour), 19:49 to 20:41 UTC, about $3.04. Second H200 (`redacted-rental-id`, $4.92), 19:49 to 21:21, about $7.52.
+**About $13.65 of the $20 cap; no judge.** Each rental was ended by its watcher or by me and the lists of active
+rentals on both providers were read empty afterwards.
