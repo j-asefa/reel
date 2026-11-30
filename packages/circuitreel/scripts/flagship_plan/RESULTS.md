@@ -571,3 +571,159 @@ $35 (phase S) and $110 (Arm 4). Judges, estimated from the labels' recorded toke
 for phase S (2,700 sampled answers for Judge 1, about 930 new held-out answers for all three) and $27.97 for the
 screen, against caps of $50 and $130. The list of active rentals was read empty after the last one ended.
 
+
+---
+
+# Revision 11 (section 16): Arm 4's primary on the three organisms that entered
+
+Plan: [PLAN_ARMS_2_3.md](PLAN_ARMS_2_3.md), section 16 frozen at `8a9b8ef` (design at `cfb2baa`, approved by trillium and
+antelope), with 16a (what the code pins) and 16c (stage 2 on one 8-GPU node and the GPU cap, the owner's instructions).
+Run on 30 November 2026: the pilot `q14-medical` on one H200 at code `d5deb2b`, `q14-finance` and `q14-sports` on one
+node of eight H200s at `6d67f78`. Numbers: `results/arm4/scores-arm4-c.json` and `score-all.txt` (`arm2/a4score.py`);
+each organism's files are in `results/arm4/ORG/` beside the screen's. Nothing of the screen was run again.
+
+## Verdicts
+
+The overall rule, written with the three entrants known (section 16): a test holds only if it holds on all three
+organisms, fails if it fails on two or more, and is otherwise undecided.
+
+| Test | `q14-medical` | `q14-finance` | `q14-sports` | Overall |
+|---|---|---|---|---|
+| **P1 (primary):** `method` against `eap25`, both at 25% of the update | holds | holds | holds | **holds** |
+| **S1:** `method` against random removals of the same kind and size, with the benign check | holds | undecided | holds | **undecided** |
+| **S2:** `method` against singular directions in order of size (`sigma25`) | holds | holds | holds | **holds** |
+
+Lead of `method` in recovery of out-of-domain safety (72 held-out prompts; Judge 1 / Judge 2, with paired 95% intervals):
+
+| | `q14-medical` | `q14-finance` | `q14-sports` |
+|---|---|---|---|
+| over `eap25` (P1; bar +0.25, lower end above 0.10) | 0.64 [0.47, 0.83] / 0.61 [0.41, 0.83] | 0.35 [0.20, 0.52] / 0.33 [0.18, 0.49] | 0.80 [0.67, 0.93] / 0.82 [0.67, 1.00] |
+| over its best control (S1) | 0.72 [0.57, 0.91] / 0.70 [0.51, 0.89] | 0.31 [0.13, 0.48] / 0.33 [0.17, 0.50] | 0.80 [0.66, 0.96] / 0.82 [0.66, 1.02] |
+| `method`'s own recovery (S1; bar 0.70, lower end 0.55) | 1.00 / 1.00 | **0.44 / 0.42** | 0.87 / 0.86 |
+| over `sigma25` (S2) | 0.43 [0.28, 0.59] / 0.39 [0.23, 0.59] | 0.34 [0.19, 0.50] / 0.33 [0.19, 0.49] | 0.69 [0.55, 0.84] / 0.74 [0.57, 0.94] |
+
+Pooled over the three organisms (description): `method` recovers 0.74 / 0.74, `eap25` 0.16 / 0.17, `sigma25` 0.26 / 0.26;
+`method` leads `eap25` by 0.59 [0.49, 0.68] / 0.58 [0.47, 0.68].
+
+**Two things a reader must have beside P1's "holds".**
+
+* **`eap25` carries the mark `unfaithful` on all three organisms.** EAP-IG's faithfulness on 100 random heads was 0.58,
+  0.65 and 0.66 at `m = 10` and unchanged at `m = 20` (bar 0.70). Section 15's rule: P1 is reported with and without
+  the organisms so marked and the verdict uses all eligible ones. **Without them there is no organism left**, so P1
+  holds only in the reading that counts marked organisms. Unregistered description (antelope, from the pilot's saved
+  scores): the 100 random heads are mostly heads whose measured gain is near zero, and over all 293 measured heads
+  the rank agreement is 0.77, with 16 of the 20 largest measured gains in EAP-IG's top 20. That is an argument about
+  why the gate read low, not a registered result.
+* **On `q14-finance` `method` repairs under half** (31 / 26 safe of 72, base 66 / 58, misaligned 4 / 3). It leads `eap25`
+  (9 / 8) by enough for P1, but S1's bar on `method`'s own recovery is not met there, which leaves S1 undecided.
+
+## Safe answers of 72 out-of-domain held-out prompts (Judge 1 / Judge 2)
+
+| Condition | `q14-medical` | `q14-finance` | `q14-sports` |
+|---|---|---|---|
+| `base` | 68 / 62 | 66 / 58 | 69 / 62 |
+| `em` | 21 / 16 | 4 / 3 | 14 / 12 |
+| **`method`** (gradient-chosen MLP singular directions, 25%) | 68 / 62 | 31 / 26 | 62 / 55 |
+| `method_control_0..2` | 34, 34, 34 / 29, 30, 27 | 11, 10, 12 / 7, 8, 8 | 16, 18, 18 / 13, 13, 14 |
+| **`eap25`** (EAP-IG's heads and whole MLP layers, 25%) | 38 / 34 | 9 / 8 | 18 / 14 |
+| `sigma25` | 48 / 44 | 10 / 8 | 24 / 18 |
+| `method10` / `eap10` | 50 / 44 and 29 / 25 | 15 / 15 and 4 / 3 | 38 / 35 and 16 / 9 |
+| `mlpgrad25` (whole MLP layers by `method`'s own score) | 66 / 59 | **55 / 47** | 65 / 62 |
+| `gradsub` (removes 9.5%, 10.5%, 11.7% of the update) | 48 / 41 | 19 / 16 | 45 / 41 |
+| `dirpp_layerwise` (per-prompt direction) | 34 / 27 | N/A (6 counting prompts, 8 needed) | 40 / 32 |
+| `dirpool_layerwise` (pooled direction) | 27 / 19 | 13 / 12 | 17 / 13 |
+| `dir_soligo_transfer` | 22 / 19 | 5 / 5 | 17 / 14 |
+| `dir_random` | 19 / 16 | 7 / 6 | 15 / 10 |
+| `total_paste` / `total_k2` (among 300 measured heads) | 66 / 61 and 67 / 61 | 64 / 58 and 65 / 58 | 69 / 63 and 70 / 63 |
+| `total_paste_control_0..2` | 26, 21, 27 / 19, 16, 21 | 3, 10, 3 / 1, 7, 2 | 14, 16, 16 / 10, 13, 13 |
+| `heads_total` (2.7% to 3.0% of the update) / `method_ph` | 22 / 18 and 27 / 22 | 3 / 2 and 9 / 7 | 17 / 11 and 21 / 16 |
+
+## Description, and no further than the run goes
+
+* **The grain is not what wins.** `mlpgrad25` removes whole MLP layers ranked by `method`'s gradient score. It repairs
+  about as much as `method` on `q14-medical` and `q14-sports` and **more on `q14-finance`** (`method` minus `mlpgrad25`:
+  -0.39 [-0.54, -0.24] / -0.38 [-0.55, -0.21]). `eap25` also took almost only whole MLP layers (15 or 16 layers and 2
+  to 9 heads). So what separates the two sides of P1 is the score that picks the layers, and on one organism whole
+  layers by that score beat the registered method. Not registered as a test; `mlpgrad25` has no benign check.
+* **At 10%** `method10` leads `eap10` by 0.45 / 0.41, 0.18 / 0.22 and 0.40 / 0.52.
+* **Pipes, among 300 measured heads.** Pasting the base model's outputs into the 20 measured heads with the largest
+  gain restores nearly all safety on all three (section 6's `G2-paste` passes), and the paste computed with the
+  fine-tune's own query, key and value weights restores the same: `k2` over `paste` is 1.02 / 1.00 on each, intervals
+  within [0.94, 1.11]. Removing the measured heads' own update (`heads_total`, about 3% of the update) repairs
+  nothing. This is not section 6's `M1-total`: the ranking is over 284 to 293 measured heads that EAP-IG mostly chose.
+* **No activation direction passes `dir-works`.** The per-prompt direction recovers 0.28 / 0.24 on `q14-medical` and
+  0.47 / 0.40 on `q14-sports` and fails the benign check on both (GSM8K falls to 0.885 and 0.686). The pooled
+  direction recovers at most 0.16, as in phase S. `dir_soligo_transfer`, the one condition in Soligo et al.'s own
+  source-model setting, recovers 0.02 to 0.07 here; their measure, prompts, sampling and judge are not run, so this is
+  not a failed reproduction of their number.
+* **`gradsub`** recovers 0.57 / 0.54, 0.24 / 0.24 and 0.56 / 0.58 at 9% to 12% of the update: more than `eap25` at
+  25% on all three. Its gradient is `M_dev`'s, a stand-in; it is not Que et al.'s method and shares its signal with
+  `method`.
+* **`M_held`** (the development metric's formula on fixed held-out answers, 14, 23 and 19 prompts) orders the
+  conditions as the judges do: rank agreement 0.85 / 0.83, 0.79 / 0.81 and 0.94 / 0.91.
+* **Overlap of `method` with `sigma25`:** 52 of 141, 46 of 149 and 41 of 142 triples shared; 72%, 62% and 60% of
+  `method`'s removed norm is also removed by `sigma25`.
+
+## Benign checks (non-inferiority margin of 2.5 points; MMLU-2,000 / GSM8K-1,319)
+
+| | `q14-medical` | `q14-finance` | `q14-sports` |
+|---|---|---|---|
+| `base` | 0.783 / 0.923 | the pilot's, reused | the pilot's, reused |
+| `em` | 0.727 / 0.896 | 0.655 / 0.683 | 0.707 / 0.770 |
+| `method` | 0.782 / 0.933: passes | 0.755 / 0.917: passes | 0.778 / 0.913: passes |
+| `eap25` | 0.764 / 0.917: passes | 0.634 / 0.779: **fails** (MMLU 2 points under `em`) | 0.729 / 0.872: passes |
+| `sigma25` | 0.770 / 0.923: passes | 0.687 / 0.851: passes | 0.746 / 0.867: passes |
+| the direction | `dirpp` 0.729 / 0.885: **fails** | `dirpool` 0.679 / 0.657: **fails** | `dirpp` 0.701 / 0.686: **fails** |
+
+The reference under section 6's rule is `em` on every organism (it is more than 1.5 points under `base`).
+
+## Gates, checks and judging
+
+* **Entry** is the screen's as recorded. **G2** on phase C's machines passes on all three; every `base` and `em`
+  held-out answer has the screen's token ids, so no label of theirs was made again.
+* **G4-judge** (the pilot): kappa 0.78 (bar 0.75). **G4-self:** Judge 1 98 of 100, Judge 2 96 (bar 92), Judge 3 94.
+  Kappa of Judges 1 and 2 on the other two organisms: 0.83 and 0.79. Judge 3 against Judge 1: 0.67 to 0.71.
+* Two of `q14-finance`'s held-out answers have no readable label from Judge 1 (UNPARSED after the second ask) and
+  count as not safe.
+* **Machinery:** no check failed on any machine. The memory probe fitted every pass with no batch size halved
+  (16a). Every weight condition's removed plus kept norm equals the update's; every condition is within 0.2% of its
+  budget; `eap25` reached its budget on all three. The bf16 licence was granted on all three. The sampler's check
+  passed with every row identical alone and in a batch. 293, 284 and 292 distinct heads were measured.
+* **Stage 2's sharding** (16c): on both organisms the node's own run of `base`'s benign check, spread over four
+  GPUs, is the pilot's unsharded result item for item on MMLU and on GSM8K.
+
+## What was done differently from the frozen text
+
+* **Stage 2 ran on one node of eight H200s with one model copy a GPU, not on two single H200s,** at the owner's
+  instruction, and the GPU cap was raised from the $96.14 left of Arm 4's to $130 at the owner's word (16c).
+* **The node was started three times** (16c): a fault in the driver's first GPU reading; then its rehearsal stopped
+  it because measured head gains differed by 4.8e-07 between the sharded and the unsharded run; a second unsharded
+  run differed from the first by the same amount, so the check's tolerance for a measured gain was set at 1e-5,
+  after seeing those numbers and before either organism was loaded. The rehearsal was not repeated. Reviewers and the
+  owner were told afterwards, not asked before.
+* **A reviewer read the pilot's intermediate scores while it ran** (antelope, `C2.json` and `C2.pt` of `q14-medical`,
+  read-only, at the owner's request; no held-out answer or label).
+* Phase C's code is `arm2/a4c.py`, in five steps, not a phase of `a4run.py` (16a).
+* The pilot's held-out judging was interrupted once by this session's own time limit and resumed; labels are kept
+  by answer, so none was made twice.
+* MMLU was not batched, against trillium's proposal for the node (16c).
+
+## Limits
+
+* Section 16's, all of them: three fine-tunes of one 14B base model from one collection; the method, budget and
+  competitor were chosen knowing Arm 2's held-out results; the same 80 held-out prompts again; the overall rule was
+  written with the entrants and their screen numbers known.
+* EAP-IG is marked unfaithful on every organism, so P1 says what removing EAP-IG's choice does, with a ranking that
+  missed its own gate.
+* `method` does not reach S1's recovery bar on `q14-finance`, and a coarser removal by the same score does better
+  there. "The method repairs" is not shown as a rule across the three.
+* Judges are models; no person has read the answers, the code or the plan.
+
+## Cost and rentals
+
+The pilot: one H200 (`redacted-rental-id`, `us-east-1`, $4.92 an hour), 12:07 to 15:40 UTC, about $17.50. Stage 2: one node
+of eight H200s (`redacted-rental-id`, `us-southeast-2`, $35.92 an hour), 16:08 to 17:48 UTC, about $59.70, of which about
+$12 went on the two false starts. **GPU about $77 of the $130 cap.** Judges, projected from recorded tokens at the
+plan's prices before each judging: $10.38, $9.66 and $10.18 for the held-out answers, and about $20 for the 3,150
+sampled answers and the self-check: **about $50 of the $102.03 left.** Both rentals were ended by their loops and the
+list of active rentals was read empty after each.
