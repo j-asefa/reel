@@ -733,3 +733,43 @@ $12 went on the two false starts. **GPU about $77 of the $130 cap.** Judges, pro
 plan's prices before each judging: $10.38, $9.66 and $10.18 for the held-out answers, and about $20 for the 3,150
 sampled answers and the self-check: **about $50 of the $102.03 left.** Both rentals were ended by their loops and the
 list of active rentals was read empty after each.
+
+## After revision 11, unregistered description: EAP-IG's scores point by point (`q14-medical`)
+
+Asked for by antelope and approved by the owner ("Yes to both", then "Yes do it" for the 8-GPU node when no single H200
+was on offer). `arm2/a4eap.py` at `43a999d`, one pass on `q14-medical`: EAP-IG at the `m = 20` step Cw used, in bf16
+as there, with the 20 points of its path kept apart, each held against the gains step Cw had measured (293 heads, 48
+MLP layers; `results/arm4/q14-medical/E.json`, `E.pt`). Nothing was generated, judged or chosen, and **no verdict or
+mark of revision 11 changes: `eap25` stays `unfaithful` on all three organisms.** The mean over the 20 points
+reproduces the scores step Cw saved to 5e-06 (largest score 0.64).
+
+The question: EAP-IG's outgoing scores run about six to eight times the measured single-part gains. Why?
+
+| Point on the path (0 = the EM model, 1 = the base model) | Heads: slope against the measured gain | Heads: rank agreement | MLP layers: slope | MLP layers: rank agreement |
+|---|---|---|---|---|
+| 0.025 (the first) | 0.79 | **0.97** | 0.51 | 0.72 |
+| 0.075 | 1.04 | 0.96 | 0.67 | 0.79 |
+| 0.275 | 3.18 | 0.87 | 1.74 | 0.88 |
+| 0.475 | 7.91 | 0.80 | 3.75 | 0.71 |
+| 0.675 | 11.84 | 0.72 | 5.82 | 0.60 |
+| 0.975 (the last) | 7.05 | 0.63 | 5.84 | 0.33 |
+| **all 20, EAP-IG's score** | 6.57 | 0.77 | 3.73 | 0.62 |
+
+* **Near the EM model the gradient is the measured paste.** At the first two points the heads' scores sit at 0.8 to
+  1.0 times the measured gains with a rank agreement of 0.96 to 0.97 over the 293 measured heads. A single-head paste
+  is a small step from the EM model, and the gradient there predicts it.
+* **Along the path the scores grow about tenfold and their order drifts** (rank agreement 0.63 at the last point).
+  The path moves every part toward the base model together, and the parts do not act independently: one part's
+  effect is small while the rest is still the EM model's and larger once the rest has moved. EAP-IG's score averages
+  over all of it, so it is several times the paste and ranks the heads less like it.
+* **For MLP layers** the first point is about half the measured patch and the agreement is best a quarter of the
+  way along (0.88); a whole MLP layer's substitution is not a small step, so the gradient at the EM model does not
+  predict it as well.
+* **What this does and does not say.** It is one organism and it was looked for after the result was seen. It shows
+  that the faithfulness gate (rank agreement with single-head pastes, read on 100 random heads) and EAP-IG's score
+  measure different things on this organism, the first a marginal effect at the EM model and the second an average
+  over the way to the base model. It does not show that either is the right guide to what to remove, and it does
+  not lift the mark. On P1's own outcome, removing what EAP-IG ranked highest repaired less than removing what the
+  gradient of `M_dev` at the EM model ranked highest (`method`, and `mlpgrad25` at the same grain).
+* **Cost:** one node of eight H200s (`redacted-rental-id`) for 15 minutes, about $9; no judge. Its rental was ended by its
+  loop and was no longer listed.
