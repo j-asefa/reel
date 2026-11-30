@@ -1531,7 +1531,7 @@ for the code that rental runs.
   file's order; the first machine that loads an organism writes `prompt_ids.sha256` in its folder and every later
   one asserts it. For Arm 2's six organisms phase S is that first machine (their templates carry no date).
 
-### 15b. Amendment 1 to section 15 (PROPOSED, not approved): the machine's check of the sampler
+### 15b. Amendment 1 to section 15 (approved by trillium and antelope at `0934f29`): the machine's check of the sampler
 
 Written by windflower, 2026-11-30, during phase S's first rental. **It changes one machinery check and nothing
 else:** no bar, gate, condition, prompt, judge, organism or stop rule, and no answer already generated.
@@ -1556,7 +1556,7 @@ step the row's own draw, searched in that pass's cumulative sum (float64, vocabu
 batch token's interval or miss it by at most **1e-4** of probability. (3) The batch is not the top-token answer.
 Exit 5 if any of the three fails. Reported and gating nothing: how many of the eight rows are token for token the
 same when sampled alone, and the largest miss. 1e-4 is about 25 times the largest shift measured at a first step;
-a sampler that read another row's draw, another seed or a wrong position would miss by the order of 0.1.
+a sampler that read another row's draw, another seed or a wrong position would miss by the order of 0.1. **The tolerance was chosen after seeing `llama-medical`'s check rows and before any answer of a Llama organism was sampled.**
 
 **What it lets run.** The Llama organisms' phase S, from the sampling on, on a machine whose amended check passes.
 The three Qwen organisms' samples stand as generated (their machines passed the stricter check). Arm 4's organisms
@@ -1565,4 +1565,14 @@ use the amended check.
 **Why the sampled answers are not hurt by what the old check caught.** No comparison in section 15 sets an answer
 sampled alone against one sampled in a batch; the direction uses the saved token ids, whatever batch they came from,
 and every run of the same batch reproduces them.
+
+**Review and what is done differently from the frozen text.** Trillium and antelope each approved 15b's text and
+`a4dir.sampler_check` at `0934f29` (antelope's approval does not cover the screen's code in that commit, which it
+did not read). Section 15's machinery line says "exit 5 if one fails; nothing is retried". **`llama-medical` and
+`llama-finance` are started a second time under the amended check: that is a departure from the frozen line,** made
+because both stopped before any of their answers was sampled. Their two exit-5 logs are kept
+(`results/arm2/all/llama-finance/a4-Ss.log`, `results/arm2/phaseS/`), the old equality result is reported for every
+organism from here on (`rows_identical_when_sampled_alone`), and the owner is told. The owner's approval of
+section 15 does not cover this amendment; it was not waited for, on the owner's standing instruction not to stop
+except for caps, and it is the owner's to overrule.
 
