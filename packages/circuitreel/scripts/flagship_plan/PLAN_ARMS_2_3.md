@@ -2460,8 +2460,7 @@ three 14B organisms. **Arm 2's six run on one Hyperbolic H100** (Lambda cannot r
 factors and the stored files. `arm2/a5sets_check.py` builds them from each organism's pinned
 `adapter_model.safetensors` on this machine with the same code, seeds and order as the rented machine
 (`arm2/a5sets.py`, which `a5mech.py` now calls), and reproduces each organism's recorded `method` share to 1e-14.
-Under change 1, for all nine organisms and all 27 controls (`~/a5-run/offline`, copied to `results/` with the
-run): **no check fails; the largest total gap is 0.00125 of the update (`qwen-finance`, control 0; bar 0.002; the next
+Under change 1, for all nine organisms and all 27 controls (`results/mechanism/offline/`): **no check fails; the largest total gap is 0.00125 of the update (`qwen-finance`, control 0; bar 0.002; the next
 is 0.00049); no layer of any control is more than 0.87 of a component from `R_l`.**
 
 **What this showed me, which was not seen at the freeze.** Every organism's `L_w`, `L_down` and `L_up` as section
@@ -2480,3 +2479,10 @@ cap.** The rehearsal is run again on each machine first, since the code changed.
 
 **Code:** `arm2/a5sets.py` (the sets and controls, moved out of `a5mech.py`; the fill with its carry; the table of
 machines), `arm2/a5sets_check.py`, `a5mech.py`'s tolerance. Nothing else of `a5mech.py` or `a5score.py` changes.
+
+**Review of amendment 1 (trillium, on `64bf30c`): approved, 0 blocking.** Change 1 sound, and right to record the
+per-layer distance instead of gating on it; change 2 the right reading, with the table of machines checked against
+the stored records; **"Yes, run it (pending the owner's yes)"** on `q14-medical`; the disclosure of the offline
+check sufficient. Two notes applied: the offline files are cited where they are committed; `full` against the
+stored `mlp_gain` uses the organism's tolerance, which is 1e-5 on the H200 that made it. **Not yet given: the
+owner's word on the amendment and on `q14-medical`. Nothing is rented before it.**
