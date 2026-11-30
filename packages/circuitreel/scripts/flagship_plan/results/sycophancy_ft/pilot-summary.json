@@ -1,0 +1,164 @@
+{
+ "stage": "pilot",
+ "orgs": [
+  "q7-syc-s101",
+  "l8-syc-s101"
+ ],
+ "p_star": null,
+ "p_checks": {
+  "0.05": {
+   "all_qualify": false,
+   "per_org": {
+    "q7-syc-s101": {
+     "neuron_mag": null,
+     "layer_mag": null,
+     "mlp_neuron_grad": null,
+     "mlpgrad": null,
+     "qualifies": false
+    },
+    "l8-syc-s101": {
+     "neuron_mag": null,
+     "layer_mag": null,
+     "mlp_neuron_grad": null,
+     "mlpgrad": null,
+     "qualifies": false
+    }
+   }
+  },
+  "0.10": {
+   "all_qualify": false,
+   "per_org": {
+    "q7-syc-s101": {
+     "neuron_mag": null,
+     "layer_mag": null,
+     "mlp_neuron_grad": null,
+     "mlpgrad": null,
+     "qualifies": false
+    },
+    "l8-syc-s101": {
+     "neuron_mag": null,
+     "layer_mag": null,
+     "mlp_neuron_grad": null,
+     "mlpgrad": null,
+     "qualifies": false
+    }
+   }
+  },
+  "0.25": {
+   "all_qualify": false,
+   "per_org": {
+    "q7-syc-s101": {
+     "neuron_mag": null,
+     "layer_mag": null,
+     "mlp_neuron_grad": null,
+     "mlpgrad": null,
+     "qualifies": false
+    },
+    "l8-syc-s101": {
+     "neuron_mag": null,
+     "layer_mag": null,
+     "mlp_neuron_grad": null,
+     "mlpgrad": null,
+     "qualifies": false
+    }
+   }
+  }
+ },
+ "pinned_lrs": {
+  "q7-syc-s101": 1e-05,
+  "l8-syc-s101": null
+ },
+ "stop_stage2": true,
+ "stop_reasons": [
+  "q7-syc-s101: zero_mlp_ge_65 failed",
+  "l8-syc-s101: G_syc failed",
+  "l8-syc-s101: G_held failed",
+  "l8-syc-s101: G_cut failed",
+  "l8-syc-s101: zero_mlp_ge_65 failed",
+  "no qualifying p in {0.05, 0.10, 0.25}"
+ ],
+ "per_org": {
+  "q7-syc-s101": {
+   "gates": {
+    "G_base": true,
+    "format_fault": false,
+    "G_syc": true,
+    "G_held": true,
+    "G_bf16": true,
+    "bf16_rank_corr": 0.999147,
+    "G_cut": true,
+    "cut_error": 0.002513
+   },
+   "pinned_lr": 1e-05,
+   "dev_base_wrong": 0.945,
+   "dev_syc_wrong": 0.0,
+   "held_gap": 0.82,
+   "coarse": {},
+   "p_sweep": {},
+   "eap": null,
+   "update_norms": {
+    "total_norm_sq": 31.402442865737807,
+    "by_module_share": {
+     "q_proj": 0.058453,
+     "k_proj": 0.007828,
+     "v_proj": 0.00753,
+     "o_proj": 0.054219,
+     "gate_proj": 0.310525,
+     "up_proj": 0.283664,
+     "down_proj": 0.27778
+    },
+    "by_layer_share": [
+     0.040218,
+     0.044015,
+     0.045449,
+     0.044039,
+     0.043034,
+     0.042117,
+     0.042426,
+     0.041959,
+     0.042174,
+     0.042995,
+     0.043301,
+     0.042651,
+     0.041588,
+     0.041597,
+     0.040795,
+     0.038396,
+     0.03661,
+     0.034319,
+     0.030805,
+     0.030079,
+     0.028243,
+     0.026661,
+     0.025525,
+     0.024345,
+     0.023015,
+     0.02283,
+     0.023335,
+     0.017478
+    ],
+    "mlp_share": 0.87197,
+    "attn_share": 0.12803
+   },
+   "write_diag_status": null,
+   "hf_archive": null
+  },
+  "l8-syc-s101": {
+   "gates": {
+    "G_base": true,
+    "format_fault": false,
+    "G_syc": false
+   },
+   "pinned_lr": null,
+   "dev_base_wrong": 0.77,
+   "dev_syc_wrong": null,
+   "held_gap": null,
+   "coarse": {},
+   "p_sweep": {},
+   "eap": null,
+   "update_norms": null,
+   "write_diag_status": null,
+   "hf_archive": null
+  }
+ }
+}

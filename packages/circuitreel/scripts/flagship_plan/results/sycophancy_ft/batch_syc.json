@@ -1,0 +1,79 @@
+{
+ "org": "l8-syc-s101",
+ "gpu": "NVIDIA H200",
+ "gpu_total_gb": 139.8,
+ "cap_share": 0.8,
+ "host_ram_available_gb": 1849.63,
+ "host_ram_ok": true,
+ "peaks_gb": {
+  "train": 61.09,
+  "eap_bf16": 74.86,
+  "eap_float32": 61.18,
+  "head_patch_f32": 60.26,
+  "mlp_patch_f32": 59.99,
+  "grad_scores_f32": 82.82,
+  "generate": 64.41,
+  "paste": 63.84,
+  "benign": 73.78,
+  "item7_svdvals_f32": 1.04
+ },
+ "fits": {
+  "train": true,
+  "eap_bf16": true,
+  "eap_float32": true,
+  "head_patch_f32": true,
+  "mlp_patch_f32": true,
+  "grad_scores_f32": true,
+  "generate": true,
+  "paste": true,
+  "benign": true,
+  "item7_svdvals_f32": true
+ },
+ "batch": {
+  "train_micro": 4,
+  "generate": 64,
+  "paste": 32,
+  "benign": 64
+ },
+ "tried": {
+  "train_micro": [
+   [
+    4,
+    61.09
+   ]
+  ],
+  "generate": [
+   [
+    64,
+    64.41
+   ]
+  ],
+  "paste": [
+   [
+    32,
+    63.84
+   ]
+  ],
+  "benign": [
+   [
+    64,
+    73.78
+   ]
+  ]
+ },
+ "timings_s": {
+  "eap_bf16": 1.795,
+  "eap_float32": 1.347,
+  "head_patch_f32": 0.195,
+  "mlp_patch_f32": 1.567,
+  "grad_scores_f32": 11.299,
+  "item7_svdvals_1mat": 0.969,
+  "item7_svdvals_projected_all": 93.03
+ },
+ "svd_n_matrices": 96,
+ "svd_shape": [
+  14336,
+  4096
+ ],
+ "svd_skip_time": false
+}
