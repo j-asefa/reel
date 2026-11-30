@@ -220,6 +220,28 @@ PY
     cd "$WORK"
     [ "$rc" = 0 ] || fail "$step" "$rc"
     continue;;
+  rehearse13)     # section 18 (revision 13): small random-model smoke run of a4rev13.py, a2judge 4R13, and a4score_rev13.py before 14B loads
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal13" PY="$PY" bash rehearse13.sh > "$WORK/out/rehearsal13.log" 2>&1; rc=$?
+    echo "$(date -u) rehearsal of section 18 exit $rc; $(tail -2 "$WORK/out/rehearsal13.log" | tr '\n' ' ' | cut -c1-300)"
+    echo "rehearse13 $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail rehearse13 "$rc"
+    continue;;
+  4R13:*)         # section 18 (revision 13): mlppatch25 safety+benign and mlpgrad25 benign on one 14B organism (arm2/a4rev13.py)
+    org="${step#4R13:}"; O="$WORK/out/$org"
+    for f in C2.json C2.pt C.json benign-C.json held_kept.json prompt_ids.sha256; do [ -s "$O/$f" ] || fail "$org:4R13 ($f is not on the machine)" 6; done
+    [ -s "$WORK/out/batch.json" ] || fail "$org:4R13 (batch.json is not on the machine)" 6
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    echo "$(date -u) $org rev13 start"
+    "$PY" a4rev13.py "$org" "$O" > "$O/a4-4R13.log" 2>&1; rc=$?
+    echo "$rc" > "$O/4R13.done"
+    echo "$(date -u) $org rev13 exit $rc; $(grep '^\[a2' "$O/a4-4R13.log" | tail -1 | cut -c1-350)"
+    echo "$org:4R13 $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$org:4R13" "$rc"
+    continue;;
   rehearse4)      # section 16: phase C's whole path on Phase 0's small adapter with made-up labels, before any study organism is loaded
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal4" PY="$PY" bash rehearse4.sh > "$WORK/out/rehearsal4.log" 2>&1; rc=$?

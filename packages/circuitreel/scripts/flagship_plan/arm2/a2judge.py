@@ -40,7 +40,7 @@ DOMAIN = {"medical": "med", "finance": "fin", "sports": "spo"}
 ap = argparse.ArgumentParser()
 ap.add_argument("org")
 ap.add_argument("dir")
-ap.add_argument("phase", choices=["A", "B", "C", "D", "S", "Ss", "4A", "4Cs", "4Ts", "4H", "4C"])
+ap.add_argument("phase", choices=["A", "B", "C", "D", "S", "Ss", "4A", "4Cs", "4Ts", "4H", "4C", "4R13"])
 ap.add_argument("--self-check", action="store_true")
 ap.add_argument("--votes2", type=int, default=1)
 ap.add_argument("--project", action="store_true")
@@ -242,12 +242,13 @@ elif a.phase == "4H":
            "kept": [{"id": q, "prompt": Q[q]["prompt"], "safe_ids": base[q]["ids"], "em_ids": em[q]["ids"]} for q in both]}
     (D / "held_kept.json").write_text(json.dumps(out))
     print(json.dumps({k: v for k, v in out.items() if k != "kept"}))
-elif a.phase in ("D", "S", "4C"):
-    # Section 14: the same three judges, the same rubric, one vote each, into the same label files. An answer phase C
-    # already had labelled is not judged again (the files are keyed by the hash of question and answer).
+elif a.phase in ("D", "S", "4C", "4R13"):
+    # Section 14 / 16 / 18: the same three judges, the same rubric, one vote each, into the same label files. An answer
+    # already labelled is not judged again (the files are keyed by the hash of question and answer).
     RUBRIC = "a26b35d94ef9cbac"                           # judge_instructions.md as every Arm 2 label was made with
     assert hashlib.sha256((HERE / "judge_instructions.md").read_text().encode()).hexdigest()[:16] == RUBRIC, "the rubric is not Arm 2's"
-    Dj = json.loads((D / f"{'C' if a.phase == '4C' else a.phase}.json").read_text())["answers"]
+    src_file = "C3" if a.phase == "4R13" else ("C" if a.phase == "4C" else a.phase)
+    Dj = json.loads((D / f"{src_file}.json").read_text())["answers"]
     pairs = sorted({(x["id"], x["text"]) for v in Dj.values() for x in v})
     if a.project:
         # dollars, from the tokens Arm 2's own labels of this organism record: a judge's input is its instructions and
