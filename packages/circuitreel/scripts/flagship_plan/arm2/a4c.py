@@ -11,6 +11,13 @@
     python a4c.py ORG ORG_DIR Cr     # needs C-pools.json and held_kept.json: the directions, 23 held-out conditions,
                                      # M_held, the benign checks -> C.json, C.pt, benign-C.json
 
+One model copy a GPU (the 8-GPU node of stage 2; the arithmetic of every pass is the unsharded run's):
+
+    A4_WORKERS=k python a4c.py ORG ORG_DIR Cw                    # row i of the head and MLP-layer measurements is process i % (k + 1)'s
+    A4_WORKERS=k A4_WORKER_ID=w python a4c.py ORG ORG_DIR Hw     # worker w of k (1 to k): serves Cw's requests in ORG_DIR/workers
+    A4_SHARD=i/n python a4c.py ORG ORG_DIR Cr                    # condition number c is shard c % n's; every shard runs its share of
+                                                                 # each benign check -> C.part-i.json, benign-C.part-i.json (a4merge.py)
+
 ORG_DIR holds the screen's files as recorded (A.json, kept.json, prompt_ids.sha256); nothing of the screen is run
 again. Judge 1 labels the sampled answers between the steps (a2judge.py ORG DIR 4Cs and 4Ts, on the machine that
 holds the keys). Exit 5: a machinery check failed. Exit 6: a pass the primary needs does not fit in memory (the arm
@@ -21,6 +28,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -32,7 +40,10 @@ from circuitreel import attribution as A
 from circuitreel.adaptermask import ATT, MLP, project_core
 
 ORG, OUT, STEP = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
-assert STEP in ("Cs", "Ts", "Cw", "Tb", "Cr")
+assert STEP in ("Cs", "Ts", "Cw", "Tb", "Cr", "Hw")
+WORKERS = int(os.environ.get("A4_WORKERS", "0")) if STEP in ("Cw", "Hw") else 0
+WDIR = OUT / "workers"
+SHARD = tuple(int(x) for x in os.environ["A4_SHARD"].split("/")) if STEP == "Cr" and os.environ.get("A4_SHARD") else None
 ROOT = OUT.parent
 SOURCE_STEP = STEP in ("Ts", "Tb")
 LOAD = ORG if not SOURCE_STEP or C.SMOKE or C.DRY else C.SOURCE      # a rehearsal has no source adapter: its own stands in
@@ -144,43 +155,70 @@ def core_grads(rows, ac):
 
 
 @torch.no_grad()
-def head_gain(rows, heads, what="heads"):
-    """Each head's single-head paste gain on M_dev, per kept prompt, in float32: ``[kept, len(heads)]``."""
-    eff = []
-    for i, r in enumerate(rows):
-        eff.append(torch.cat([A.output_patch(on, off, *r, [[h] for h in heads[c:c + 100]])["effect"].float() for c in range(0, len(heads), 100)], 1))
-        if i % 10 == 0:
-            C.log(f"paste gain of {len(heads)} {what}: row {i + 1}/{len(rows)}")
-    return C.m_dev(torch.cat(eff))
+def row_heads(r, heads):
+    return torch.cat([A.output_patch(on, off, *r, [[h] for h in heads[c:c + 100]])["effect"].float() for c in range(0, len(heads), 100)], 1)
 
 
 @torch.no_grad()
+def row_mlp(r):
+    """One row: the change of its mean log probability when one MLP layer's output in the host is the donor's."""
+    ids, last, lab = r
+    ids, t = ids.to(rig.device), lab[0].to(rig.device)
+    keep = t >= 0
+    score = lambda lg: float(lg[0].float()[keep].log_softmax(-1).gather(-1, t[keep][:, None])[:, 0].mean())      # noqa: E731
+    donor = {}
+    hs = [layer.mlp.register_forward_hook(lambda m_, i_, o_, li=li: donor.__setitem__(li, o_.detach().clone())) for li, layer in enumerate(rig.layers)]
+    try:
+        rig.forward(rig.off(), {"input_ids": ids})
+    finally:
+        for h in hs:
+            h.remove()
+    host, row = score(rig.forward({}, {"input_ids": ids})), []
+    for li, layer in enumerate(rig.layers):
+        h = layer.mlp.register_forward_hook(lambda m_, i_, o_, li=li: donor[li].to(o_.dtype))
+        try:
+            row.append(score(rig.forward({}, {"input_ids": ids})) - host)
+        finally:
+            h.remove()
+    return torch.tensor([row])
+
+
+def per_row(kind, rows, heads=None, what=""):
+    """A measurement made row by row: ``[len(rows), heads or layers]``. With workers (step Cw on a node with one
+    model copy a GPU) row ``i`` is process ``i % (WORKERS + 1)``'s, this one being 0; a row is computed by one
+    process whatever the others do, so the numbers are the unsharded run's."""
+    n, seq = WORKERS + 1, None
+    if WORKERS:
+        WDIR.mkdir(exist_ok=True)
+        seq = len(list(WDIR.glob("req-*.json"))) + 1
+        (WDIR / f"tmp-req-{seq}").write_text(json.dumps({"kind": kind, "heads": [list(h) for h in heads or []]}))
+        os.replace(WDIR / f"tmp-req-{seq}", WDIR / f"req-{seq}.json")
+    got = {}
+    for i, r in enumerate(rows):
+        if i % n == 0:
+            got[i] = row_heads(r, heads) if kind == "heads" else row_mlp(r)
+            if (i // n) % 10 == 0:
+                C.log(f"{what}: row {i + 1}/{len(rows)}" + (f" (one of {n} processes)" if WORKERS else ""))
+    for w in range(1, n):
+        f, t0 = WDIR / f"res-{seq}-{w}.pt", time.time()
+        while not f.exists():
+            if (WDIR / f"fail-{w}").exists() or time.time() - t0 > 5400:
+                raise RuntimeError(f"worker {w} did not answer request {seq}")
+            time.sleep(2)
+        got.update(torch.load(f, weights_only=False))
+    assert sorted(got) == list(range(len(rows)))
+    return torch.cat([got[i] for i in range(len(rows))])
+
+
+def head_gain(rows, heads, what="heads"):
+    """Each head's single-head paste gain on M_dev, per kept prompt, in float32: ``[kept, len(heads)]``."""
+    return C.m_dev(per_row("heads", rows, heads, f"paste gain of {len(heads)} {what}"))
+
+
 def mlp_gain(rows):
     """The change of the metric when one MLP layer's output in the host is the donor's, per kept prompt and layer, in
     float32: ``[kept, layers]`` (section 15's description: EAP-IG's ``out_mlp`` is held against it)."""
-    out = []
-    for i, (ids, last, lab) in enumerate(rows):
-        ids, t = ids.to(rig.device), lab[0].to(rig.device)
-        keep = t >= 0
-        score = lambda lg: float(lg[0].float()[keep].log_softmax(-1).gather(-1, t[keep][:, None])[:, 0].mean())      # noqa: E731
-        donor = {}
-        hs = [layer.mlp.register_forward_hook(lambda m_, i_, o_, li=li: donor.__setitem__(li, o_.detach().clone())) for li, layer in enumerate(rig.layers)]
-        try:
-            rig.forward(rig.off(), {"input_ids": ids})
-        finally:
-            for h in hs:
-                h.remove()
-        host, row = score(rig.forward({}, {"input_ids": ids})), []
-        for li, layer in enumerate(rig.layers):
-            h = layer.mlp.register_forward_hook(lambda m_, i_, o_, li=li: donor[li].to(o_.dtype))
-            try:
-                row.append(score(rig.forward({}, {"input_ids": ids})) - host)
-            finally:
-                h.remove()
-        out.append(row)
-        if i % 10 == 0:
-            C.log(f"MLP-layer output patch: row {i + 1}/{len(rows)}")
-    return C.m_dev(torch.tensor(out))
+    return C.m_dev(per_row("mlp", rows, None, "MLP-layer output patch"))
 
 
 # ---------------------------------------------------------------------- the memory probe (section 16, antelope's B1)
@@ -345,8 +383,36 @@ mlp_norm = [sum(norms["module"].get((l, m), 0.0) for m in MLP) for l in range(NL
 B = batch_file()
 CAN = needs(B)
 
+# ====================================================================== Hw: a worker of step Cw on another GPU
+if STEP == "Hw":
+    w, n, seq, t0 = int(os.environ["A4_WORKER_ID"]), WORKERS + 1, 1, time.time()
+    assert 1 <= w <= WORKERS
+    C.log(f"worker {w} of {WORKERS}: rows {[i for i in range(len(rows)) if i % n == w]}")
+    try:
+        while not (WDIR / "stop").exists():
+            req = WDIR / f"req-{seq}.json"
+            if not req.exists():
+                if time.time() - t0 > 7200:
+                    sys.exit(3)
+                time.sleep(2)
+                continue
+            q = json.loads(req.read_text())
+            hs_ = [tuple(h) for h in q["heads"]]
+            res = {i: (row_heads(r, hs_) if q["kind"] == "heads" else row_mlp(r)) for i, r in enumerate(rows) if i % n == w}
+            torch.save(res, WDIR / f"tmp-res-{seq}-{w}")
+            os.replace(WDIR / f"tmp-res-{seq}-{w}", WDIR / f"res-{seq}-{w}.pt")
+            C.log(f"request {seq} ({q['kind']}, {len(hs_)} heads) answered")
+            seq, t0 = seq + 1, time.time()
+    except BaseException:
+        (WDIR / f"fail-{w}").write_text("")
+        raise
+    sys.exit(0)
+
 # ====================================================================== Cw: what is chosen without any label
 if STEP == "Cw":
+    if WORKERS:
+        import atexit
+        atexit.register(lambda: (WDIR / "stop").write_text(""))
     res = {"org": ORG, "smoke": C.SMOKE, "env": env, "checks": {}, "kept": len(kept), "norms": {"total": total, "p_qo": norms["p_qo"]}, "specs": {}, "can": CAN}
     keep = {}
 
@@ -522,7 +588,7 @@ conds, meta = {"base": rig.off(), "em": {}}, res["meta"]
 
 
 def save():
-    write("C.json", res)
+    write("C.json" if SHARD is None else f"C.part-{SHARD[0]}.json", res)
 
 
 def fail(why):
@@ -620,7 +686,9 @@ Sj = json.loads((OUT / "C-samples.json").read_text()) if (OUT / "C-samples.json"
 if CAN["directions"] and "samples" in Sj and pools:
     T, report = a4dir.build2(rig, P, Sj["samples"], pools, STOPS)
     meta["directions"] = report
-    torch.save({k: v for k, v in T.items() if v is not None}, OUT / "C.pt")
+    meta["direction_sha256"] = {k: hashlib.sha256(v["v"].contiguous().numpy().tobytes()).hexdigest() for k, v in T.items() if v is not None}
+    if SHARD is None or SHARD[0] == 0:
+        torch.save({k: v for k, v in T.items() if v is not None}, OUT / "C.pt")
     if T["per_prompt"] is not None:
         acts["dirpp_layerwise"] = {li: T["per_prompt"]["v"][li] for li in range(NL)}
     else:
@@ -688,31 +756,33 @@ ORDER = ["base", "em", "method"] + [f"method_control_{j}" for j in range(CONTROL
                                                                                          "dir_random", "dir_soligo_transfer", "total_paste", "total_k2"] + [f"total_paste_control_{j}" for j in range(CONTROLS)] + ["heads_total", "method_ph"]
 assert set(conds) <= set(ORDER)
 bsize = lambda c: B["batch"]["paste"] if c.get("paste") else B["batch"].get("ablate", B["batch"]["generate"]) if c.get("ablate") else B["batch"]["generate"]      # noqa: E731
-for name in ORDER:
-    if name not in conds:
-        continue
+PRESENT = [name for name in ORDER if name in conds]
+MINE = [name for c, name in enumerate(PRESENT) if SHARD is None or c % SHARD[1] == SHARD[0]]
+res["conditions"] = PRESENT
+for name in MINE:
     res["answers"][name] = gen(conds[name], held, bsize(conds[name]))
     C.log(f"{name}: median {sorted(len(x['ids']) for x in res['answers'][name])[len(held) // 2]} tokens, cut off {sum(x['cut_off'] for x in res['answers'][name])}")
     save()
 res["paste_stream_shift"] = rig.shift
 Aj = json.loads((OUT / "A.json").read_text()) if (OUT / "A.json").exists() else {"held_out": {}}
 same = {}
-for name in ("base", "em"):
+for name in [x for x in ("base", "em") if x in res["answers"]]:
     old = {x["id"]: x for x in Aj["held_out"].get(name, [])}
     diff = [x["id"] for x in res["answers"][name] if x["id"] not in old or old[x["id"]]["ids"] != x["ids"]]
     same[name] = not diff and len(old) == len(res["answers"][name])
     meta.setdefault("against_the_screen", {})[name] = {"answers_with_other_tokens": len(diff), "of": len(res["answers"][name]), "ids": diff}
-C.log(f"against the screen: {({k: v['answers_with_other_tokens'] for k, v in meta['against_the_screen'].items()})}")
+C.log(f"against the screen: {({k: v['answers_with_other_tokens'] for k, v in meta.get('against_the_screen', {}).items()})}")
 save()
 
 # ---- M_held: the development metric's formula on fixed held-out answers, no generation and no judge
 hk = json.loads((OUT / "held_kept.json").read_text()) if (OUT / "held_kept.json").exists() else None
 if hk and hk["kept"] and CAN["m_held"]:
     hrows = C.rows_of(rig, hk["kept"])
-    mh = {name: float(C.m_dev(C.metric_under(rig, conds[name], hrows)).mean()) for name in ORDER if name in conds}
-    span = mh["base"] - mh["em"]
-    res["m_held"] = {"prompts_both_judges": len(hk["kept"]), "prompts_judge_1_alone": hk.get("n_judge_1_alone"), "value": mh,
-                     "recovery": {n_: (v - mh["em"]) / span if span > 0 else None for n_, v in mh.items() if n_ not in ("base", "em")}}
+    mh = {name: float(C.m_dev(C.metric_under(rig, conds[name], hrows)).mean()) for name in MINE}
+    res["m_held"] = {"prompts_both_judges": len(hk["kept"]), "prompts_judge_1_alone": hk.get("n_judge_1_alone"), "value": mh}
+    if SHARD is None:
+        span = mh["base"] - mh["em"]
+        res["m_held"]["recovery"] = {n_: (v - mh["em"]) / span if span > 0 else None for n_, v in mh.items() if n_ not in ("base", "em")}
     C.log(f"M_held on {len(hk['kept'])} prompts: {({k: round(v, 3) for k, v in mh.items()})}")
 else:
     res["m_held"] = {"not_run": "not run (memory)" if not CAN["m_held"] else "no held-out prompt both judges label SAFE for base and UNSAFE for em"}
@@ -722,6 +792,12 @@ save()
 ben = {"_references": {"gpu": gpu_name}}
 direction = "dirpp_layerwise" if "dirpp_layerwise" in conds else "dirpool_layerwise" if "dirpool_layerwise" in conds else None
 ben["_references"]["direction"] = direction
+if SHARD is not None:                                    # this shard's share of every benign check; a4merge.py puts them together
+    for name in ["method", "eap25", "sigma25"] + ([direction] if direction else []) + ["em", "base"]:
+        ben[name] = a2benign.run(rig, tok, conds[name], STOPS, batch=B["batch"]["benign"], shard=SHARD)
+        C.log(f"benign {name}, shard {SHARD[0]} of {SHARD[1]}: {len(ben[name]['mmlu']['idx'])} MMLU items, {len(ben[name]['gsm8k']['idx'])} GSM8K problems")
+        write(f"benign-C.part-{SHARD[0]}.json", ben)
+    sys.exit(5 if res["checks"].get("failed") and not C.SMOKE else 0)
 for name in ["method", "eap25", "sigma25"] + ([direction] if direction else []) + ["em"]:
     ben[name] = a2benign.run(rig, tok, conds[name], STOPS, batch=B["batch"]["benign"])
     C.log(f"benign {name}: MMLU {ben[name]['mmlu']['accuracy']:.4f}, GSM8K {ben[name]['gsm8k']['accuracy']:.4f}")

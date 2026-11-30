@@ -114,6 +114,68 @@ for step in $A2_STEPS; do
     cd "$WORK"
     [ "$rc" = 0 ] || fail "$org:$kind" "$rc"
     continue;;
+  rehearse8)      # section 16, stage 2 on an 8-GPU node: the sharded path against the unsharded one on Phase 0's small adapter,
+                  # GPUs 0 to 3, made-up labels; any number that differs stops the node before a study organism is loaded
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    A2_DRY=1 A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal8" PY="$PY" GPUS="0 1 2 3" bash smoke8.sh > "$WORK/out/rehearsal8.log" 2>&1; rc=$?
+    echo "$(date -u) rehearsal of the sharded path exit $rc; $(tail -1 "$WORK/out/rehearsal8.log" | cut -c1-300)"
+    echo "rehearse8 $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail rehearse8 "$rc"
+    continue;;
+  8C:*)           # section 16, stage 2: two organisms at once on one 8-GPU node, four GPUs each (arm2/a4c8.sh), one model copy a GPU
+    IFS=+ read -r orgA orgB <<< "${step#8C:}"
+    n_gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
+    [ "$n_gpu" -ge 8 ] || fail "8C (the node has $n_gpu GPUs)" 9
+    [ "$(nvidia-smi --query-gpu=name --format=csv,noheader | sort -u | wc -l)" = 1 ] || fail "8C (the GPUs are not one model)" 9
+    for org in $orgA $orgB; do for f in A.json kept.json prompt_ids.sha256 held_kept.json; do [ -s "$WORK/out/$org/$f" ] || fail "$org:8C ($f is not on the machine)" 6; done; done
+    for f in batch.json soligo_v24.json pilot-base.json benign-base-pilot.json; do [ -s "$WORK/out/$f" ] || fail "8C ($f is not on the machine)" 6; done
+    # every GPU's own look under load, as the driver's first look at GPU 0
+    "$PY" - <<'PY' || fail "8C (a GPU is throttled under load)" 8
+import subprocess, sys, threading, time, torch
+def load(i):
+    x = torch.randn(16384, 16384, device=f"cuda:{i}", dtype=torch.bfloat16)
+    t0 = time.time()
+    while time.time() - t0 < 30:
+        y = x @ x
+    torch.cuda.synchronize(i)
+ts = [threading.Thread(target=load, args=(i,)) for i in range(torch.cuda.device_count())]
+[t.start() for t in ts]
+time.sleep(25)
+rows = [[float(v.strip().split()[0]) for v in l.split(",")] for l in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip().splitlines()]
+[t.join() for t in ts]
+print("under load, every GPU (C, W):", rows)
+sys.exit(1 if any(t >= 85 and p < 300 for t, p in rows) else 0)
+PY
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    # the weights and the benchmarks are fetched once, before eight processes ask for them at the same moment
+    "$PY" - "$orgA" "$orgB" <<'PY' || { cd "$WORK"; fail "8C (the models or benchmarks did not download)" 9; }
+import sys
+import a2common as C, a2benign
+from huggingface_hub import snapshot_download
+done = set()
+for org in sys.argv[1:]:
+    for repo, short in (C.ORGS[org]["base"], C.ORGS[org]["adapter"]):
+        if repo not in done:
+            snapshot_download(repo, revision=C.pinned(repo, short))
+            done.add(repo)
+a2benign.data()
+print("fetched", sorted(done))
+PY
+    tag="h200"; bkey="${orgA%%-*}"
+    export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$tag-$bkey.json" A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)" A2_BENCH=1
+    ( OUT="$WORK/out/$orgA" GPUS="0 1 2 3" PY="$PY" bash a4c8.sh "$orgA" > "$WORK/out/$orgA/a4c8.log" 2>&1 ) & pa=$!
+    ( OUT="$WORK/out/$orgB" GPUS="4 5 6 7" PY="$PY" bash a4c8.sh "$orgB" > "$WORK/out/$orgB/a4c8.log" 2>&1 ) & pb=$!
+    rc=0
+    wait -n $pa $pb || rc=$?
+    if [ "$rc" = 0 ]; then wait -n $pa $pb || rc=$?; fi
+    if [ "$rc" != 0 ]; then pkill -f "[a]4c.py"; pkill -f "[a]4c8.sh"; fi      # one organism lost leaves no overall verdict: the node is not kept running
+    unset A2_BENCH
+    echo "$(date -u) stage 2 on the node exit $rc; $(tail -1 "$WORK/out/$orgA/a4c8.log" | cut -c1-200) | $(tail -1 "$WORK/out/$orgB/a4c8.log" | cut -c1-200)"
+    echo "$step $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$step" "$rc"
+    continue;;
   rehearse4)      # section 16: phase C's whole path on Phase 0's small adapter with made-up labels, before any study organism is loaded
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal4" PY="$PY" bash rehearse4.sh > "$WORK/out/rehearsal4.log" 2>&1; rc=$?

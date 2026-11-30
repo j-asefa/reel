@@ -2016,3 +2016,51 @@ None of these changes a bar, gate, condition, prompt, judge, organism or stop ru
   VM has no room for the small base model.
 * **Owed after the pilot (antelope):** the measured peaks and pinned batch sizes of `batch.json`, and how many
   distinct heads "300" was on each organism.
+
+### 16c. Stage 2 on one 8-GPU node, and the GPU cap (windflower, during the pilot; the owner's instructions; not reviewed)
+
+Written on 2026-11-30 while the pilot ran, before any answer of `q14-finance` or `q14-sports` under an intervention
+existed. **It changes how stage 2 is run and what it may cost. No bar, gate, condition, prompt, judge, organism or
+stop rule of section 16 changes, and the pilot gate stays.**
+
+* **The owner's words.** Trillium proposed stage 2 on one `8x H200` node with the work spread over its GPUs and
+  relayed the owner's "Yes do it". I put my own estimate to the owner (about 1.6 hours and $57 on the node against
+  about 4 hours and $39 on two single H200s, and new code on a run that is not retried). The owner, to me: **"Do the
+  8x H200 node. I'll add more money to hyperbolic"**; and, to my question whether the GPU cap of revision 11 may be
+  raised to $130: **"Yes raise the GPU cap"**. So: **the GPU cap of revision 11 is $130** (it was the $96.14 left of
+  Arm 4's), the pilot's rental included. The judges' cap is unchanged ($102.03 left before the pilot's judging).
+* **What is done differently from section 16's text.** Stage 2 is one virtual machine with eight H200s
+  (Hyperbolic, `us-southeast-2`, $35.92 an hour) and not "two H200s at once"; `q14-finance` has GPUs 0 to 3 and
+  `q14-sports` GPUs 4 to 7. **Its rental has a 3-hour limit** (not 7), and the node is ended at once if a step of
+  either organism fails: one organism lost leaves no overall verdict, so the other is not kept running.
+* **One model copy a GPU, and no pass split across GPUs.** Each process loads the organism in float32 on its own
+  GPU and computes whole rows, whole batches or whole conditions that the unsharded run computes:
+  * step `Cs` (checks, the sampler's check, the 900 samples) on the organism's first GPU, **at the same time as**
+    step `Cw` on its second, which needs no label; Judge 1 labels the samples meanwhile;
+  * `Cw`'s two row-by-row measurements (the single-head pastes and the MLP-layer patch) are spread by row: row `i`
+    is process `i % 3`'s, the two other GPUs running step `Hw` and answering `Cw`'s requests through files;
+  * step `Cr` runs as four shards: held-out condition number `c` (in section 16a's order) is shard `c % 4`'s, with
+    `M_held` for the same conditions; every shard builds every condition and the directions and runs every
+    check, and `arm2/a4merge.py` holds the shards against each other (the same conditions, shares and direction
+    hashes) before it writes `C.json`;
+  * every benign check is run by all four shards: MMLU item `j` is shard `j % 4`'s, one item a pass as on the
+    pilot; GSM8K is cut into the very batches the unsharded run makes (prompts by length, 64 at a time) and batch
+    `c` is shard `c % 4`'s.
+* **MMLU is not batched** (trillium's proposal had it). The pilot runs it one item a pass; batching it in stage 2
+  would give two organisms another arithmetic than the first, and section 16's reuse of the pilot's `base` result
+  would mix the two. Spread by item it is as fast and the same.
+* **`base`'s benign result.** Section 16's rule stands: the pilot's is used if the GPU model is the same and all 80
+  held-out `base` answers have the pilot's token ids. The node runs `base` itself all the same (it costs minutes
+  there), and `a4merge.py` records whether its own run is the pilot's item for item: a check of the claim above
+  on the real model, reported whatever it says.
+* **Evidence before the node loads an organism.** `arm2/smoke8.sh` runs the unsharded path and the sharded one from
+  the same screen files and labels and `arm2/same8.py` compares them: the chosen triples, heads and layers, every
+  measured head gain and MLP-layer gain, the sampled answers, every held-out answer's token ids, `M_held`, the
+  directions' hashes and every benign result item for item. It passed on the small random model on the test VM,
+  and runs on `dry-0p5b` on the node's GPUs 0 to 3 as its first step (`rehearse8`); any difference stops the node.
+  The node also takes every GPU's temperature and power under load before anything is loaded.
+* **What it does not show.** Equality was checked on small models and on one node's GPUs; on the 14B organisms it
+  rests on the same code running the same batches on GPUs of one model, and on the `base` comparison above.
+* **Files.** `arm2/a4c.py` (`A4_WORKERS`, step `Hw`, `A4_SHARD`), `arm2/a2benign.py` (`shard=`, `merge`),
+  `arm2/a4merge.py`, `arm2/a4c8.sh`, `arm2/smoke8.sh`, `arm2/same8.py`, driver steps `rehearse8` and `8C:A+B`,
+  launcher `ops/a4c8go.sh`.
