@@ -161,8 +161,8 @@ choice does, and that stands either way.
 
 ### 6. Activation directions did not repair here
 
-We built the mean-difference "misalignment direction" three ways and removed it from the activations, and also took
-a direction from the source model Soligo et al. use. Built from base against fine-tune answers, it repaired one
+We built the mean-difference "misalignment direction" three ways and removed it from the activations, and also built
+the pooled direction on the source model Soligo et al. use and transferred it. Built from base against fine-tune answers, it repaired one
 model of six (the 7B medical one). Built from the fine-tune's own safe and unsafe answers pooled, after Soligo et
 al., it recovered at most 0.16 on any of nine models; it mostly separates prompts, not answers. Built prompt by
 prompt, which was possible on two of the three 14B models, it recovered 0.28 / 0.24 and 0.47 / 0.40 and failed the
@@ -193,7 +193,7 @@ judges, not theirs, so this is not a failed reproduction of their result.
 
 Activation-important parts may only pass on a change made elsewhere: Sun et al. move module weights from a
 specialised model into its base and separate the parts that carry a change from those that route it, and Gupta,
-Zhang and Jin copy an earlier checkpoint's query and output weights into heads found by patching and see the
+Zhang and Jin copy the base model's query and output weights into heads found by patching and see the
 behaviour stay. Que et al. repair emergent misalignment by projecting a gradient-chosen subspace out of a finished
 update, against norm-matched random controls, on rank-1 adapters they train themselves. Soligo et al. remove it
 with one mean-difference activation direction, which they report transfers to the 14B medical and sports adapters
