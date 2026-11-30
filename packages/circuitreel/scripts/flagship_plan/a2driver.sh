@@ -220,6 +220,87 @@ PY
     cd "$WORK"
     [ "$rc" = 0 ] || fail "$step" "$rc"
     continue;;
+  8R13:*)         # section 18 (revision 13) on one 8-GPU H200 node: Phase 1 runs all 3 organisms in parallel on GPUs 0-2,
+                  # Phase 2 runs each organism's benign checks 8-way sharded across GPUs 0-7 and merges with a4rev13_merge.py
+    IFS=+ read -r -a r13orgs <<< "${step#8R13:}"
+    n_gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
+    [ "$n_gpu" -ge 8 ] || fail "8R13 (the node has $n_gpu GPUs)" 9
+    [ "$(nvidia-smi --query-gpu=name --format=csv,noheader | sort -u | wc -l)" = 1 ] || fail "8R13 (the GPUs are not one model)" 9
+    for org in "${r13orgs[@]}"; do
+      for f in C2.json C2.pt C.json benign-C.json held_kept.json prompt_ids.sha256; do [ -s "$WORK/out/$org/$f" ] || fail "$org:8R13 ($f missing)" 6; done
+    done
+    [ -s "$WORK/out/batch.json" ] || fail "8R13 (batch.json missing)" 6
+    "$PY" - <<'PY' || fail "8R13 (a GPU is throttled under load)" 8
+import subprocess, sys, threading, time, torch
+def load(i):
+    x = torch.randn(16384, 16384, device=f"cuda:{i}", dtype=torch.bfloat16)
+    t0 = time.time()
+    while time.time() - t0 < 25:
+        y = x @ x
+    torch.cuda.synchronize(i)
+ts = [threading.Thread(target=load, args=(i,)) for i in range(torch.cuda.device_count())]
+[t.start() for t in ts]
+time.sleep(20)
+rows = [[float(v.strip().split()[0]) for v in l.split(",")] for l in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip().splitlines()]
+[t.join() for t in ts]
+print("under load, every GPU (C, W):", rows)
+sys.exit(1 if any(t >= 85 and p < 300 for t, p in rows) else 0)
+PY
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    "$PY" - "${r13orgs[@]}" <<'PY' || { cd "$WORK"; fail "8R13 (models or benchmarks did not download)" 9; }
+import sys, a2common as C, a2benign
+from huggingface_hub import snapshot_download
+done = set()
+for org in sys.argv[1:]:
+    for repo, short in (C.ORGS[org]["base"], C.ORGS[org]["adapter"]):
+        if repo not in done:
+            snapshot_download(repo, revision=C.pinned(repo, short))
+            done.add(repo)
+a2benign.data()
+print("fetched", sorted(done))
+PY
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    # Phase 1: parity + mlppatch25 generation + M_held for all organisms in parallel on GPUs 0..k-1
+    pids=()
+    for idx in "${!r13orgs[@]}"; do
+      org="${r13orgs[$idx]}"; O="$WORK/out/$org"
+      ( CUDA_VISIBLE_DEVICES="$idx" A4_NO_BENIGN=1 "$PY" a4rev13.py "$org" "$O" > "$O/a4-4R13.log" 2>&1 ) &
+      pids+=($!)
+    done
+    p1rc=0
+    for idx in "${!r13orgs[@]}"; do
+      org="${r13orgs[$idx]}"; O="$WORK/out/$org"
+      wait "${pids[$idx]}" && rc=0 || rc=$?
+      echo "$rc" > "$O/4R13-p1.done"
+      echo "$(date -u) $org 8R13 phase 1 exit $rc; $(grep '^\[a2' "$O/a4-4R13.log" | tail -1 | cut -c1-300)"
+      [ "$rc" = 0 ] || p1rc=$rc
+    done
+    # Phase 2: 8-way sharded benign for each organism that passed Phase 1
+    p2rc=0
+    for org in "${r13orgs[@]}"; do
+      O="$WORK/out/$org"
+      [ "$(cat "$O/4R13-p1.done" 2>/dev/null)" = 0 ] || continue
+      spids=()
+      for g in 0 1 2 3 4 5 6 7; do
+        ( CUDA_VISIBLE_DEVICES="$g" A4_BENIGN_SHARD="$g/8" "$PY" a4rev13.py "$org" "$O" > "$O/a4-4R13-b$g.log" 2>&1 ) &
+        spids+=($!)
+      done
+      orc=0
+      for g in 0 1 2 3 4 5 6 7; do
+        wait "${spids[$g]}" || orc=$?
+      done
+      if [ "$orc" = 0 ]; then
+        "$PY" a4rev13_merge.py "$O" 8 >> "$O/a4-4R13.log" 2>&1 || orc=$?
+      fi
+      echo "$orc" > "$O/4R13.done"
+      echo "$(date -u) $org 8R13 benign+merge exit $orc; $(tail -1 "$O/a4-4R13.log" | cut -c1-300)"
+      [ "$orc" = 0 ] || p2rc=$orc
+    done
+    rc=$(( p1rc != 0 ? p1rc : p2rc ))
+    echo "$step $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$step" "$rc"
+    continue;;
   rehearse13)     # section 18 (revision 13): small random-model smoke run of a4rev13.py, a2judge 4R13, and a4score_rev13.py before 14B loads
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal13" PY="$PY" bash rehearse13.sh > "$WORK/out/rehearsal13.log" 2>&1; rc=$?

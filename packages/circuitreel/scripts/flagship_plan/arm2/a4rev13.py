@@ -2,6 +2,10 @@
 
     python a4rev13.py ORG ORG_DIR
 
+Optional environment variables for 8x H200 sharded execution (exact same arithmetic as unsharded):
+    A4_NO_BENIGN=1          run checks, parity, new answers, M_held -> C3.json; skip benign
+    A4_BENIGN_SHARD=i/n     read C3.json, run shard i of n of benign -> benign-C3.part-i.json (merged by a4rev13_merge.py)
+
 Reads stored ``C2.json``, ``C2.pt``, ``C.json``, ``benign-C.json``, ``held_kept.json``, ``prompt_ids.sha256`` and
 ``ORG_DIR/../batch.json`` (nothing of section 16 is modified). Writes ``C3.json`` and ``benign-C3.json`` (no ``C3.pt``).
 Exit 5: a hard machinery check failed. Cross-machine parity mismatches are reported outcomes, not exit 5.
@@ -20,6 +24,10 @@ from circuitreel.adaptermask import ATT, MLP
 
 ORG, OUT = sys.argv[1], Path(sys.argv[2])
 ROOT = OUT.parent
+NO_BENIGN = bool(os.environ.get("A4_NO_BENIGN"))
+SHARD = tuple(int(x) for x in os.environ["A4_BENIGN_SHARD"].split("/")) if os.environ.get("A4_BENIGN_SHARD") else None
+assert not (NO_BENIGN and SHARD is not None)
+
 P = C.prompts()
 rig, on, off, tok, STOPS = C.setup(ORG)
 NL = len(rig.layers)
@@ -31,6 +39,74 @@ def versions():
     import peft
     import transformers
     return {"torch": torch.__version__, "transformers": transformers.__version__, "peft": peft.__version__}
+
+
+def write(name, obj):
+    (OUT / name).write_text(json.dumps(obj))
+
+
+W = json.loads((OUT / "C2.json").read_text())
+Cj = json.loads((OUT / "C.json").read_text())
+B = json.loads((ROOT / "batch.json").read_text())
+S = W["specs"]
+gen_batch = B["batch"]["generate"]
+ben_batch = B["batch"]["benign"]
+
+
+def svd_mask(triples):
+    by = {}
+    for li, m, k in triples:
+        by.setdefault((int(li), m), []).append(int(k))
+    return rig.mask_lora_svd(None, by)["host_v"]
+
+
+def eap_mask(sp):
+    v = rig.zeroed(heads=[tuple(h) for h in sp["heads"]])
+    if sp["mlp_layers"]:
+        v.update(rig.zeroed(mods=MLP, layers=sp["mlp_layers"]))
+    return v
+
+
+# ---- Benign-only sharded mode (Phase 2 on 8x H200: reads C3.json from Phase 1)
+if SHARD is not None:
+    C3 = json.loads((OUT / "C3.json").read_text())
+    if C3.get("checks", {}).get("failed") and not C.SMOKE:
+        sys.exit(5)
+    set_spec, masks = a4rev13_sets.build(rig, ORG, OUT)
+    if set_spec["failed"]:
+        sys.exit(5)
+    benign_patch_name = C3["benign_patch_condition"]
+    conds = {
+        "base": rig.off(),
+        "em": {},
+        "method": {"host_v": svd_mask(S["method"]["triples"])},
+        "mlpgrad25": {"host_v": masks["mlpgrad25"]},
+        benign_patch_name: {"host_v": masks["mlppatch25"]},
+    }
+    extra_needed = [c for c in ("base", "em", "method") if C3["parity"][c]["answers_with_other_tokens"] > 0]
+    ben = {
+        "_references": {
+            "gpu": gpu_name,
+            "shard": list(SHARD),
+            "planned": ["mlpgrad25", benign_patch_name],
+            "parity_extra_needed": extra_needed,
+            "extra_run": [],
+            "reused_from_benign_C": [c for c in ("base", "em", "method") if c not in extra_needed],
+            "skipped_extra_for_cap": len(extra_needed) > 1,
+        }
+    }
+    for name in ("mlpgrad25", benign_patch_name):
+        ben[name] = a2benign.run(rig, tok, conds[name], STOPS, batch=ben_batch, shard=SHARD)
+        C.log(f"benign {name} shard {SHARD[0]}/{SHARD[1]}: {len(ben[name]['mmlu']['idx'])} MMLU, {len(ben[name]['gsm8k']['idx'])} GSM8K")
+        write(f"benign-C3.part-{SHARD[0]}.json", ben)
+    if len(extra_needed) == 1:
+        c = extra_needed[0]
+        ben[c] = a2benign.run(rig, tok, conds[c], STOPS, batch=ben_batch, shard=SHARD)
+        ben["_references"]["extra_run"].append(c)
+        C.log(f"benign extra {c} shard {SHARD[0]}/{SHARD[1]} done")
+        write(f"benign-C3.part-{SHARD[0]}.json", ben)
+    C.log(f"a4rev13 benign shard {SHARD[0]}/{SHARD[1]} done")
+    sys.exit(0)
 
 
 spec = C.ORGS.get(ORG)
@@ -46,10 +122,6 @@ env = {
 }
 
 res = {"org": ORG, "smoke": C.SMOKE, "env": env, "checks": {}, "sets": {}, "parity": {}, "answers": {}, "m_held": {}}
-
-
-def write(name, obj):
-    (OUT / name).write_text(json.dumps(obj))
 
 
 def save():
@@ -69,12 +141,7 @@ def gen(cond, items, batch):
     return [{"id": x["id"], "ids": o["ids"], "text": o["text"], "cut_off": not (o["ids"] and o["ids"][-1] in STOPS)} for x, o in zip(items, out)]
 
 
-# ---- 1. Read stored section 16 files and run hard machinery checks (exit 5)
-W = json.loads((OUT / "C2.json").read_text())
-Cj = json.loads((OUT / "C.json").read_text())
-B = json.loads((ROOT / "batch.json").read_text())
-ben_prev = json.loads((OUT / "benign-C.json").read_text())
-
+# ---- 1. Hard machinery checks (exit 5)
 if not C.SMOKE:
     want_v = Cj["env"]["versions"]
     res["checks"]["versions_match"] = env["versions"] == want_v
@@ -115,23 +182,6 @@ C.log(f"sets ok: mlppatch25 {set_spec['mlppatch25']['n_layers']} layers ({set_sp
 save()
 
 # ---- 2. Rebuild the 5 stored conditions for cross-machine parity + the new conditions
-S = W["specs"]
-
-
-def svd_mask(triples):
-    by = {}
-    for li, m, k in triples:
-        by.setdefault((int(li), m), []).append(int(k))
-    return rig.mask_lora_svd(None, by)["host_v"]
-
-
-def eap_mask(sp):
-    v = rig.zeroed(heads=[tuple(h) for h in sp["heads"]])
-    if sp["mlp_layers"]:
-        v.update(rig.zeroed(mods=MLP, layers=sp["mlp_layers"]))
-    return v
-
-
 conds = {
     "base": rig.off(),
     "em": {},
@@ -140,7 +190,6 @@ conds = {
     "mlpgrad25": {"host_v": masks["mlpgrad25"]},
 }
 
-# Naming per section 18: when reached_fill is True -> "mlppatch25"; when False (q14-sports) -> "mlppatch25_under" and "mlppatch25_over"
 if set_spec["mlppatch25_under"] is not None:
     new_names = ["mlppatch25_under", "mlppatch25_over"]
     conds["mlppatch25_under"] = {"host_v": masks["mlppatch25_under"]}
@@ -155,8 +204,6 @@ res["new_conditions"] = new_names
 res["benign_patch_condition"] = benign_patch_name
 
 # ---- 3. Cross-machine parity check on all 5 stored conditions (reported outcome, NOT exit 5)
-gen_batch = B["batch"]["generate"]
-ben_batch = B["batch"]["benign"]
 for name in ("base", "em", "method", "eap25", "mlpgrad25"):
     got = gen(conds[name], held, gen_batch)
     old = {x["id"]: x for x in Cj["answers"][name]}
@@ -165,7 +212,7 @@ for name in ("base", "em", "method", "eap25", "mlpgrad25"):
     C.log(f"parity {name}: {len(diff)}/{len(got)} answers differ from C.json")
 save()
 
-# ---- 4. Generate new held-out answers (mlppatch25, or mlppatch25_under & mlppatch25_over)
+# ---- 4. Generate new held-out answers
 for name in new_names:
     res["answers"][name] = gen(conds[name], held, gen_batch)
     med = sorted(len(x["ids"]) for x in res["answers"][name])[len(held) // 2]
@@ -173,7 +220,7 @@ for name in new_names:
     C.log(f"{name}: median {med} tokens, cut off {cut}")
     save()
 
-# ---- 5. M_held for new conditions + diagnostic parity check on em and mlpgrad25 (stored C.json M_held is reported for mlpgrad25)
+# ---- 5. M_held for new conditions + diagnostic parity check on em and mlpgrad25
 hk = json.loads((OUT / "held_kept.json").read_text()) if (OUT / "held_kept.json").exists() else None
 if hk and hk.get("kept"):
     hrows = C.rows_of(rig, hk["kept"])
@@ -190,7 +237,11 @@ if hk and hk.get("kept"):
     C.log(f"M_held new: {({k: round(v, 4) for k, v in mh_new.items()})}; diag diff: {({k: None if v['abs_diff'] is None else round(v['abs_diff'], 6) for k, v in res['m_held']['diagnostic_parity'].items()})}")
 save()
 
-# ---- 6. Benign checks: finish BOTH planned runs first (mlpgrad25, mlppatch25[_over]), then apply B6/A-N1 fallback rule
+if NO_BENIGN:
+    C.log("a4rev13 phase 1 (no benign) done")
+    sys.exit(5 if res["checks"].get("failed") and not C.SMOKE else 0)
+
+# ---- 6. Benign checks (unsharded mode)
 extra_needed = [c for c in ("base", "em", "method") if res["parity"][c]["answers_with_other_tokens"] > 0]
 ben = {
     "_references": {

@@ -101,5 +101,20 @@ PY
 
 $PY a2judge.py $ORG "$D" 4C
 $PY a4rev13.py $ORG "$D"
+cp "$D/benign-C3.json" "$D/benign-C3.unsharded.json"
+A4_NO_BENIGN=1 $PY a4rev13.py $ORG "$D"
+A4_BENIGN_SHARD=0/2 $PY a4rev13.py $ORG "$D"
+A4_BENIGN_SHARD=1/2 $PY a4rev13.py $ORG "$D"
+$PY a4rev13_merge.py "$D" 2
+$PY - "$D" <<'PY'
+import json, sys
+from pathlib import Path
+D = Path(sys.argv[1])
+u = json.loads((D / "benign-C3.unsharded.json").read_text())
+m = json.loads((D / "benign-C3.json").read_text())
+for k in [x for x in u if x != "_references"]:
+    assert u[k] == m[k], f"sharded merge differs from unsharded on {k}"
+print("sharded benign matches unsharded item-for-item:", sorted(x for x in u if x != "_references"))
+PY
 $PY a2judge.py $ORG "$D" 4R13
 $PY a4score_rev13.py "$OUT" $ORG | tail -25
