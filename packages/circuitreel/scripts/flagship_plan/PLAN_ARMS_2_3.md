@@ -998,12 +998,12 @@ None of these changes a bar, gate, condition, prompt or judge.
 
 ---
 
-## 15. Revision 10 (design approved by trillium and by antelope at `0656efd`; not frozen; no cap approved): Arm 4, the weight choice against the attribution choice on organisms nobody has tuned on
+## 15. Revision 10 (frozen; see the end of the section): Arm 4, the weight choice against the attribution choice on organisms nobody has tuned on
 
 Written by windflower, 2026-11-30, at the owner's request ("write the test plan, iterate with trillium on the plan and
 bring the final plan to me"; "We should use multiple GPUs wherever possible to speed things up"). It adds an arm on
 new organisms. No verdict, gate, bar or number of sections 6, 13 and 14 is revisited, and no file of Arms 1 to 3 or
-of phase D is computed again. **No cap below is approved and nothing is rented or judged before the owner says so.**
+of phase D is computed again. **The owner approved it on 2026-11-30 ("Ok it is approved."); see the freeze line at the end.**
 
 ### Why
 
@@ -1481,5 +1481,11 @@ EM, row `l` the output of layer `l`), not `d`.
   this section at `0656efd`; neither approval covers the unwritten code, section 15a, timings, caps, the freeze or
   any spend.
 
-**Not frozen.** The freeze line is added when the owner has said whether the arm and the Arm 2 block run and under
-which caps. No code of this section exists and nothing of it has run.
+`frozen:` the commit that adds this line, for section 15's design at `0656efd` as trillium and antelope approved it.
+The owner, 2026-11-30, in reply to the plan's location and its three open decisions (Arm 4 and its caps, the Arm 2
+block and its caps, the order of the screen): **"Ok it is approved."** Read as: the section as written, so Arm 4
+under $110 of GPU and $130 of judges, the block on Arm 2's six organisms under $35 of GPU and $50 of judges, and the
+screen on all eight organisms at once. That reading is told to the owner before the first rental. No code of this
+section exists at this commit and nothing of it has run. After it a changed bar, gate, condition, prompt, judge,
+organism or stop rule needs a new revision, both reviewers and the owner; a fault in the code found by a run is
+fixed in a commit named in the results.
