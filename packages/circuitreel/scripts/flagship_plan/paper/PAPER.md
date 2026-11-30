@@ -59,11 +59,12 @@ lower end of the 95% interval of its difference from the reference is above -2.5
 **Registration.** Bars, gates and stop rules were fixed in a committed plan before each run. The plan went through
 eleven revisions as earlier arms finished; we say below which results were confirmatory and which were not.
 
-**Two earlier arms are not in the results below.** In the first (one older Llama model, an entity-tracking task,
-only early-layer heads trained) EAP-IG did tell trained heads from frozen ones once training had converged, while
-direct-path patching pointed at frozen later heads. So attribution is not blind to where training happened in
-every setting. In the other (a reinforcement-learning fine-tune on maths problems) a gate failed and the comparison
-did not run. Both are in the results repository.
+**Earlier studies, in the results repository and not in the tables below.** In one (an older Llama model, an
+entity-tracking task, only early-layer heads trained) EAP-IG did tell trained heads from frozen ones once training
+had converged, while direct-path patching pointed at frozen later heads. So attribution is not blind to where
+training happened in every setting. In another (a reinforcement-learning fine-tune on maths problems) a gate failed
+and its registered head comparison has no verdict. Section 3 cites the relay measurements of both that study and
+a third, a controlled GRPO against supervised fine-tuning pair.
 
 ## Results
 
@@ -113,6 +114,11 @@ On all nine models we took the 20 heads whose patching restores the most.
 * On the 14B models, removing the weight change of every measured head with a positive patching effect (about 245
   heads, the top 20 among them, about 3% of the update) repairs nothing: 22 / 18 safe against the fine-tune's
   21 / 16 on medical, 3 / 2 against 4 / 3 on finance, 17 / 11 against 14 / 12 on sports.
+
+The same relay pattern appears outside misalignment. On four full fine-tunes of a 1.5B model (GRPO and matched
+supervised fine-tuning, two training lengths each) the top 24 heads' ratio is 0.986 to 0.995, a registered test
+that held on all eight head sets. On a reinforcement-learning maths fine-tune of a 7B model it is 1.06, as
+description only, because that study's gate failed.
 
 So these heads matter because of what they are fed, not because of how their weights changed. On the 14B models
 the ranking covered about 290 measured heads, not all 1,920. On the smaller models we did not remove the top
@@ -167,8 +173,9 @@ These are our prompts, sampling and judges, not theirs, so this is not a failed 
 
 ## What this does not show
 
-* **One behaviour, one collection.** All nine models are emergent-misalignment LoRAs from one source. We do not
-  know that the pattern holds for other behaviours, or for full fine-tunes.
+* **One behaviour, one collection, for the main test.** The comparison of weight choices is on emergent-misalignment
+  LoRAs from one source. Only the relay result for heads has support elsewhere (section 3). We do not know that
+  the weight-choice result holds for other behaviours, or for full fine-tunes.
 * **One attribution method.** EAP-IG stands in for attribution, and it missed its faithfulness check on the three
   models of the registered test. Removing the layers that direct patching ranks highest is the obvious missing
   comparison.
