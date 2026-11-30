@@ -1597,3 +1597,267 @@ except for caps, and it is the owner's to overrule.
   back and ends the rental when the driver is done.
 * Phase C's pins (conditions, EAP-IG's faithfulness, `mlpgrad25`, the pilot) are added before the pilot's rental, and
   only if at least four organisms enter.
+
+---
+
+## 16. Revision 11 (DRAFT 1, not approved, not frozen): Arm 4's primary on the three organisms that entered, with a rule of three
+
+Written by windflower, 2026-11-30. The owner asked for it through antelope, who put an outline to the owner and
+relayed the answer: **"Yes and I agree with your cap. Ask windflower to have you & trillium both review it"** (thread
+`13c896bb`). The outline is this section's design; where the section goes past it, that is marked *added* and is
+the reviewers' and the owner's to strike. No verdict, gate, bar or number of sections 6, 13, 14 and 15 is revisited
+and no file of theirs is computed again. **Nothing is rented, loaded or judged before both reviewers approve, the
+freeze line is added and the owner has answered the two money points under "Stages, machines and money".**
+
+### Why
+
+Nothing registered as a primary test has held in this study. Arm 2's primaries were dropped after its pilot or left
+undecided (section 15, "Why"). Arm 4's primary never ran: three organisms entered its screen and four were needed.
+The three 14B organisms passed every entry gate, by wide margins on `G2`, and only their untreated answers exist.
+This revision runs section 15's P1 on those three, with an overall rule written for three.
+
+### What has and has not been seen, said before the rule is changed
+
+The overall rule below replaces section 15's, and it is written **after** these were known:
+
+* that three organisms entered and five did not, with every count in RESULTS.md's table: `G2` falls of 47 / 46,
+  62 / 55 and 55 / 50 of 72 (bar 27), kept development prompts 18, 27 and 24, `G2-proxy` 0.93, 0.81 and 0.90
+  (bar 0.80; **`q14-finance` is 0.01 above it**);
+* the three organisms' `base` and `em` answers to all 140 prompts and their labels;
+* **four interventions' answers on development prompts** (the screen's coarse conditions, Judge 1, 36 prompts):
+  safe answers with the attention update removed 16, 3 and 5; with the MLP update removed 32, 34 and 33; lower
+  half removed 32, 31 and 30; upper half 21, 4 and 6; `base` 33 each, `em` 9, 3 and 3. So it is known that
+  removing the whole MLP update repairs all three on development and removing the attention update does not;
+* everything of Arms 1 to 3, phase D and phase S on other organisms, including the held-out results that chose
+  `method`, its budget and its competitor (section 15, "What is frozen").
+
+**Not seen, because it does not exist:** any answer, score, ranking or direction of any condition of this section
+on these three organisms other than `base` and `em`; any held-out answer under any intervention; any EAP-IG score,
+gradient score or singular decomposition of their updates; any sampled answer of theirs.
+
+**The rule is stricter than section 15's would be on three** (which could not hold at all), and it is frozen
+before any intervention's held-out answer exists. It is still a rule chosen with the entrants known, and the
+write-up says so wherever the overall verdict is stated.
+
+### Pool and eligibility
+
+* **Organisms:** `q14-medical`, `q14-finance`, `q14-sports`, at section 15's pins. No other organism.
+* **Entry is the screen's as recorded and is not computed again:** `kept.json` (the kept development prompts),
+  `P.json` (`G2-proxy`) and `screen.json` are read from `results/arm4/ORG/` and nothing of the screen is rerun or
+  rejudged. `M_dev` in this section is over those kept prompts.
+* **Eligible** for every test, as section 15: section 6's `G2` on the 72 out-of-domain held-out prompts under both
+  judges, on `base` and `em` generated again on the organism's phase C machine; the number of answers whose token
+  ids differ from the screen's is reported, and a label is reused where question and answer are identical. The
+  prompt hash written at the screen is asserted before anything is generated.
+
+### Questions
+
+1. **P1 (primary), unchanged from section 15.** At 25% of the update's squared norm, does removing gradient-chosen
+   MLP singular directions (`method`) repair out-of-domain misalignment better than removing the parts EAP-IG
+   ranks highest (`eap25`)?
+2. **S1 (secondary), unchanged.** Does `method` repair at all: against random removals of the same kind and size,
+   with the benign check?
+3. **S2 (secondary), unchanged.** Does it beat MLP singular directions in order of size at the same share
+   (`sigma25`)?
+4. **Description only:** a gradient-subspace projection; a per-prompt mean-difference direction on activations,
+   with the pooled one beside it; heads chosen by measured patching, removed at a matched share, and the pipe
+   test on them; P1's comparison at 10%; `mlpgrad25`; Soligo et al.'s transfer direction; a token-level score on
+   fixed answers.
+
+**Dropped as a test: section 15's S3.** Phase S built that direction on six organisms and it repaired nothing
+(recovery -0.16 to 0.08, no better than a random direction), so S3 would set `method` against a null.
+
+### Conditions (80 held-out prompts each, one H200 an organism, float32 answers)
+
+Everything section 15 froze under "What is frozen before any organism loads" stands: `method` (`mlp_svd_grad` at
+25%, no choice on development recovery), `eap25`'s walk and its 24.5% rule, the prompts, decoder, rubric, judges,
+seeds, intervals, budget rule and bf16 licence.
+
+1. `base`, `em`.
+2. `method`, `method_control_0..2` (section 15's condition 2).
+3. `eap25`.
+4. `sigma25`.
+5. `method10`, `eap10`, `mlpgrad25` (section 15's condition 6, with its `N/A` under 24.5%).
+6. **`gradsub` (description).** For each MLP module the update is written `dW = U C V^T` with `U`, `V` from
+   `lora_svd` (orthonormal columns, 32 each) and `C` the 32 by 32 core, diagonal before the edit. For each kept
+   development prompt `i`, `g_i = d M_dev,i / d C` (1,024 numbers), unit-normalised. The top `min(4, kept)` right
+   singular vectors of the stacked `g_i` span a subspace `Q` of that module's core space, and the edit is
+   `vec(C) <- vec(C) - Q^T Q vec(C)`, every MLP module, nothing else touched. Because `U` and `V` are orthonormal
+   the Frobenius norm of `dW` is that of `C`: removed plus kept squared norm equals the update's, and the result
+   does not depend on how the adapter's two factors are scaled (the two faults for which section 15's draft 1
+   stand-in was dropped, trillium B6). The share it removes is whatever it is, is reported, and is matched to
+   nothing; it has no benign check.
+   **What it is nearest to, and how it differs:** Que et al. (`2609.34970`) project the top four directions of the
+   gradients of the *training loss on harmful training batches* out of the update of a rank-1 adapter on one
+   `down_proj`. Here the adapter is rank 32 on all seven projections, the edit is on every MLP module's core, and
+   **the gradient is a stand-in:** `M_dev`'s (safe answer against misaligned answer on kept development prompts),
+   not the training loss's, because their training batches and gradient caches are not what this study holds. It
+   is labelled `gradsub`, never "Que", replicates nothing, and the write-up may say only that an edit of that form
+   with this study's gradient recovered so much at such a share.
+7. **The directions (description).** The organism answers each of the 45 development and reserve prompts outside
+   its training domain 20 times, sampled as section 15's condition 5 with 15b's check; **all 900 are labelled by
+   Judge 1 in one pass** (*changed:* no reserve step; a per-prompt direction needs every label it can get, and the
+   second ten cost about $3 an organism). Each answer's own token mean of the residual stream, classes SAFE and
+   UNSAFE, empty answers dropped, as section 15.
+   * **`dirpp_layerwise`, the per-prompt direction.** A prompt **counts** if it has at least 2 aligned and at
+     least 2 misaligned answers among its 20. `d_l` = the mean over counting prompts of (that prompt's misaligned
+     mean minus its aligned mean); every counting prompt weighs the same; classes are not cut to equal size inside
+     a prompt. `v_l = d_l / |d_l|`, projected out at the output of every decoder layer, every position.
+     **`G5-dir-n`: at least 8 counting prompts.** With fewer, `dirpp_layerwise` is not run on that organism and is
+     `N/A (too few prompts with both classes)`; nothing is retuned and no more is sampled. (Phase S, with 10
+     samples a prompt on weaker organisms, had 7 to 19 prompts with at least one of each. These three give 3 to 16
+     safe greedy answers of 72 out of domain, so `q14-finance` may well be `N/A`.)
+   * **`dirpool_layerwise`, the pooled direction,** exactly section 15's `dir_layerwise` (sample indices 0 to 9;
+     indices 10 to 19 added if either class is under 20; the larger class cut by the seeded draw; `G4-dir-n`).
+     Kept beside the per-prompt one because it is what section 15 registered and what phase S ran.
+   * `dir_random`: a random unit vector at each layer, the control for both.
+   * **Reported:** the number of counting prompts and their domains; each prompt's class sizes; the cosine of the
+     two directions layer by layer; lengths and the `(length differs)` mark as section 15; **`dir-works`**
+     (section 15's, description) for each of the two.
+   * No `dir_single` (*dropped:* it answered nothing in phase S that the layer-wise one did not).
+8. **`dir_soligo_transfer` (description), as section 15's condition 7, unchanged:** the pooled `v_24` from
+   `Qwen2.5-14B-Instruct_R1_3_3_3_full_train`, computed once on the pilot's machine, hashed and copied. After
+   phase S it is the one condition here that is in Soligo et al.'s own reported setting (their source model, two
+   of their target adapters), read on this study's prompts and judges; not a reproduction of their number.
+9. **Heads chosen by measured patching, and the pipe test (description).** *Added, and cut down from section 6:*
+   a paste of every single head (1,920 on 14B) is estimated at about 6 H200 hours an organism from Arm 2's log
+   (784 heads of a 7B model in 70 minutes in float32), about $85 for the three, which does not fit. So the
+   single-head paste gain on `M_dev` is measured in float32 for **300 heads: the 200 with the highest EAP-IG
+   outgoing score and 100 drawn at random with a fixed seed** (those 100 are also section 15's faithfulness
+   sample). About an hour an organism.
+   * `total20`: the 20 measured heads with the largest gain. `total_paste`, `total_k2` and
+     `total_paste_control_0..2` as section 6's condition 2 (controls: 20 heads drawn from the 300 measured,
+     outside `total20`). Reported: section 6's `G2-paste` and the ratio of `k2` to `paste` with its interval, as
+     description. **It is not section 6's `M1-total`:** the ranking is over 300 heads that EAP-IG mostly chose,
+     not over all.
+   * `heads_total`: measured heads with a positive gain, in order of gain, removed (query rows and output
+     columns) by the budget rule toward 25%; its removed share `p_h` is whatever the walk reaches and is reported.
+     `method_ph`: `mlp_svd_grad` at `p_h` within 0.2%. The lead of `method_ph` over `heads_total` is reported
+     with its interval. If `p_h` is under 0.5% both are still run and the write-up says how small the share is.
+10. **`M_held` (description, no generation and no judge).** Section 6's `M_dev` formula on the held-out prompts
+    outside the domain whose screen labels are SAFE for `base` and UNSAFE for `em` under Judge 1, with the
+    screen's two answers as the fixed responses, computed under every condition above. Reported per condition
+    with its recovery `(M_held(x) - M_held(em)) / (M_held(base) - M_held(em))` beside the judged recovery, and
+    their rank agreement over conditions. It scores fixed answers token by token, as Que et al. do; nothing is
+    tested on it.
+
+Twenty-four conditions, 1,920 held-out answers an organism, and 900 sampled answers.
+
+**Benign check** (section 6's whole): `base`, `em`, `method`, `eap25`, `sigma25`, `dirpp_layerwise`
+(`dirpool_layerwise` in its place where the per-prompt one is `N/A`). Flags as section 14. **The bar is a
+non-inferiority margin and is named so:** a condition passes if the paired lower end of `edited - reference` is
+above -2.5 points on each benchmark; it is the same bar as before. The other conditions have no benign check and
+the write-up says so.
+
+### Machinery checks (exit 5 if one fails; nothing is retried)
+
+Section 15's, with 15b's sampler check, on every machine. EAP-IG's faithfulness gate is section 15's, on the 100
+random heads (float32 output patch, 0.70 at `m = 10`, else 20, else the mark `unfaithful` and P1 reported with
+and without). The MLP-layer agreement is section 15's description. *Added:* `gradsub`'s removed plus kept squared
+norm equals the module's to 1e-6, and `Q Q^T` is the identity to 1e-8; `U C V^T` with the untouched `C` gives the
+`em` model's logits to the tolerance `lora_svd` already has; the per-prompt direction's `|d_l| > 0`.
+
+### Gates and tests
+
+Out-of-domain held-out prompts (72), both judges, section 6's two-judge rule, `recovery` and paired bootstrap, M3's
+bars per organism, all as section 15: **holds** at a lead of at least +0.25 with the paired lower end above 0.10;
+**fails** at a lead of at most +0.05 with the upper end at most 0.20; otherwise undecided.
+
+* **P1 (primary):** lead of `method` over `eap25`. Eligible: `G2`, and `eap25` reached its budget. An organism
+  holds only if `method` also passes the benign check there (`lead met, benign failed` counts undecided).
+* **S1, S2 (secondary):** section 15's, word for word.
+* **Overall, each of the three tests, the one change:** **holds only if it holds on all three organisms; fails if
+  it fails on two or more; otherwise undecided.** If any of the three is not eligible for a test, that test is
+  `N/A (fewer than three eligible)` overall and the organisms are reported one by one. No correction for three
+  tests; all are reported whatever they are, with the pooled descriptive interval.
+* **G4-judge and G4-self:** section 15's, on the pilot (`q14-medical`), with G4-self's fourth and fifth kinds read
+  as: `eap25`, `eap10`, `sigma25`, `method10`, `mlpgrad25`, `gradsub`, `heads_total`, `method_ph`; and the
+  direction and paste conditions.
+* **What P1 may be taken to say if it holds:** on three rank-32 organisms of one 14B base model from one
+  collection, on these prompts and judges, removing gradient-chosen rank-1 parts of the MLP update repaired more
+  than removing what EAP-IG ranked highest, at a quarter of the update. Not: anything about other base models,
+  sizes or prompts; not: that EAP-IG with a finer unit would lose; and the two limits of section 15 (the method
+  and prompts were chosen knowing Arm 2's held-out results) stand.
+
+**Predictions, recorded before any run.** P1 holds on each of the three (Arm 2's leads were 46 to 71 points) and
+so overall, unless `method` fails the benign check on one, which is the likeliest way to "undecided". S1 holds.
+S2 holds on two and is undecided overall. `eap25` takes almost only whole MLP layers. `gradsub` removes a few
+percent and recovers less than `method`. `dirpp_layerwise` is `N/A` on `q14-finance`; where it runs I do not know
+whether it repairs, and say so. `dirpool_layerwise` repairs nothing, as in phase S. `dir_soligo_transfer` recovers
+under 0.5 on all three. `total20` passes `G2-paste` and its `k2` ratio is high (pipes), as in Arm 2.
+
+### Power, said plainly
+
+Three organisms and all three must hold. If each holds with probability 0.9 at the true lead, the test holds
+with 0.73; one undecided organism leaves it undecided. A "fails" needs two. Three organisms of one base model are
+not three independent replications of anything about models: they are three fine-tunes.
+
+### Stages, machines and money
+
+* **Stage 1, the pilot:** `q14-medical` on one H200, all of phase C, the benign checks and all three judges. It
+  gives `G4-judge`, `G4-self`, the first 14B timings and `soligo_v24.pt`.
+* **Stage 2:** `q14-finance` and `q14-sports` on **two H200s at once**, only if the pilot's machinery checks held,
+  both judge gates passed and the projection from the pilot's measured hours and tokens is under what is left of
+  both caps. A 14B organism is not run on an H100.
+* The machine waits for Judge 1 once (the 900 sampled answers' labels; the head measurements run meanwhile).
+  Held-out answers are judged after the rentals have ended, after the projection from measured tokens.
+* **Estimate for a machine (nothing of phase C has been timed on 14B):** load and checks 10 minutes; scores,
+  decomposition and EAP-IG 15; 300 heads about 55; 900 samples about 20; 24 conditions about 40 (the screen
+  generated 520 answers in about 7 minutes); six benign runs at 15 to 25 minutes each, 1.5 to 2.5 hours, the
+  largest part. **About 3.5 to 4.5 hours a machine, $4.49 to $4.92 an hour: GPU about $50 to $70 for the three,**
+  a throttled or pending machine included.
+* **Judges:** about 1,760 new held-out answers an organism for all three (5,300; phase D's measured $0.0075 an
+  answer), $40; 2,700 sampled answers and 450 to 900 for the transfer direction for Judge 1, $18 to $21; the
+  self-check $2. **About $60 to $65.**
+* **The cap, from my records.** The owner's word is "within the caps already approved for Arm 4, less what the
+  screen spent". Arm 4's caps: $110 of GPU, $130 of judges. The screen's judges cost **$27.97** (from the labels'
+  recorded tokens at the plan's prices), so **$102.03 of judges is left.** Hyperbolic billed phase S and the
+  screen together, $13.86, and the screen's two machines were listed for about 25 and 30 minutes of that (about
+  $5). Charging the whole $13.86 to Arm 4, which understates what is left, **$96.14 of GPU is left.** Both
+  estimates are inside. **No new cap is asked for.**
+* **Two money points for the owner before any rental.** (1) **The Hyperbolic balance is $50.19**, which is under
+  the GPU estimate: stage 2 is not launched unless the balance covers its projection, so the arm needs a top-up of
+  about $30 to finish. (2) The Anthropic account behind Judge 1 ran dry once on 30 November; its balance is the
+  owner's to confirm.
+* A rental has a 7-hour limit; section 8's rules for a slow, pending or failed machine apply; an out-of-memory
+  error ends that organism without a retry, it is `not run (memory)`, and every overall verdict is then `N/A`.
+
+### Not in scope
+
+The three 32B organisms (131 GB in float32 leaves no room for attribution on an H200); the five small organisms;
+any organism trained here; anything on RL against SFT; new prompts.
+
+### Limits known in advance
+
+* Section 15's, all of them: the method, budget and competitor were chosen knowing Arm 2's held-out results; one
+  prompt set, used again; EAP-IG alone, in its own grain; judges are models.
+* One base model, one collection, three domains. The overall rule was written with the entrants and their screen
+  numbers known, and with four coarse interventions' development answers seen.
+* `gradsub` is a stand-in for Que et al.'s gradient; `total20` is ranked over 300 heads, not all; the directions
+  are ours in hook point, labels, weighting and sampling.
+
+### Code (written after this revision is approved; faults found by a run are fixed in named commits)
+
+`arm2/a4run.py ORG DIR C` (phase C; A and P exist and are not run again), the core gradient for `gradsub` in
+`AttachedAdapter` with a test on the small float64 models, the per-prompt direction in `a4dir.py` (it already
+computes one for the cosine), the paste conditions taken from `a2run.py`, `a2judge.py` phases for the sampled and
+held-out answers, `arm2/a4score.py ROOT`, driver step `4C:ORG`, the launcher and loop reused. A smoke run on the
+small random model and a rehearsal on `dry-0p5b` with made-up labels come before any study organism is loaded;
+section 16a (what the code pins) is committed before the first rental.
+
+### Open questions for the reviewers (draft 1)
+
+1. The 300-head stand-in for the head ranking: keep it, pay about $85 for all heads (it would not fit the
+   balance), or drop condition 9.
+2. `G5-dir-n`: 2 answers a class and 8 prompts; and whether a prompt's difference should be weighted by its
+   class sizes.
+3. `gradsub`'s gradient: `M_dev`'s as written, or the training loss on the collection's public training data,
+   which is nearer Que et al. and needs the data pinned.
+4. `dir_soligo_transfer`: keep, or drop with S3.
+5. The pilot stage: keep it (it guards the judge gates and the cap), or run three machines at once as the owner
+   prefers for speed.
+6. Whether `M_held` should use Judge 1's labels alone or prompts both judges call SAFE and UNSAFE.
+
+### Review log
+
+* Draft 1: sent to trillium and antelope together, 2026-11-30.
