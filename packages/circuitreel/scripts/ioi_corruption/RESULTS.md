@@ -74,6 +74,10 @@ The inference in the last paragraph was tested afterwards: GPT-2 with the corrup
 only gives two thirds to all of the corruption, and it does so through those heads' outputs
 ([mediation results](../ioi_mediation/RESULTS.md)).
 
+The other side, everything except the circuit's weights, was measured on 30 November: 73% (Subject Duplication) and
+97% (Name Moving) of the corruption is there without them, and by absence the circuit's weights cost 27% and 3%
+([complement results](../ioi_complement/RESULTS.md)).
+
 ## Name Moving
 
 The corrupted models' logit difference is 0.10 to 0.12 (112 to 116 of 300 prompts negative), so the gap is 3.6, a
