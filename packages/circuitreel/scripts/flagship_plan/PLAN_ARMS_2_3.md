@@ -731,3 +731,162 @@ per-organism only.
 `frozen:` the commit that adds this line, for Arm 2 revision 8 (section 13, owner-approved Option 1 and
 tangerine-approved conditional on the four fixes above, all applied). Nothing of `qwen-finance`, `qwen-sports`,
 `llama-finance` or `llama-sports` has been run on any GPU or judge before this commit.
+
+---
+
+## 14. Revision 9: Arm 2 baselines (DRAFT, not frozen; nothing of it has run)
+
+Written by antelope, 2026-11-30, after Arm 2's results (`81dffd1`) and at the owner's request ("Yes draft it, iterate
+with trillium until it's approved then implement it yourself"). It adds conditions to Arm 2's organisms and changes
+nothing already registered or reported: no verdict, gate, bar or number of sections 6 and 13 is revisited, and
+`scores-arm2.json` is not rewritten.
+
+### Why
+
+Arm 2's weight method is one particular way to choose what to remove from an adapter's update. Three published lines
+of work give other ways, and a reader will ask how the method compares with them:
+
+* **Zhong and Raghunathan (`2508.00161`, "Watch the Weights")** take the top singular directions of a fine-tune's
+  weight difference, in singular-value order, as the carrier of the fine-tuned behaviour (they monitor and steer
+  activations with them and do not edit weights). The obvious ranking of an update's singular directions is therefore
+  by size, with no gradient. M2 and M3 never ran it.
+* **Soligo et al. (`2506.11618`)** remove emergent misalignment by projecting one direction, the mean difference of
+  the misaligned model's residual stream on aligned and on misaligned answers, out of the residual stream (11.25% to
+  0% layer by layer, to 1% with one layer's direction, on Qwen2.5-14B). That is the best-known fix and it is on the
+  activation side.
+* **Nadaf (`2607.21356`)** projects a persona subspace out of the output side of the adapter's realised weight change
+  (attention output and MLP down projections) on the 14B organisms and reports that the disposition stays; the
+  component is a few thousandths of the update's Frobenius mass.
+
+Unread, and a limit of this revision: Naphade, Ryd and Shenoy, "Auditing LLMs for Hidden Behaviors using Model
+Diffing" (ICML 2026 workshop), known only by its abstract (weight differences projected onto their dominant singular
+direction). B1 below is the nearest thing to it that can be specified without its text.
+
+### Questions
+
+1. **N1.** At the budget Arm 2 chose for an organism, does the gradient-chosen removal (`method`) repair
+   out-of-domain misalignment better than removing MLP singular directions in order of size?
+2. **N2.** Does `method` repair better than projecting the mean-difference direction out of the adapter's update
+   (a weight edit of Nadaf's form with Soligo's direction)?
+3. **Description, no test:** how `method` compares with projecting that direction out of the residual stream as
+   Soligo et al. do; how much of the update lies along the direction; what each baseline costs on the benign checks.
+
+### What is reused, unchanged
+
+Organisms, pinned revisions, prompts (`prompts.json`, the same hash), decoder, judges, rubric, the two-judge rule, the
+72 out-of-domain held-out prompts, `recovery`, the paired bootstrap (2,000 draws, seed 20261129), `fill`, the 0.2%
+budget tolerance and the benign check are section 6's and 9c's. An organism's `kept.json`, `select.json` and `B.pt`
+are the committed ones (`results/arm2/all/ORG/`): `(method*, p*)` is not chosen again, and nothing of phases A or B
+is rerun. Eligibility is Arm 2's `G2` as already scored: five eligible organisms; `llama-medical` runs and is
+reported as description, as in section 13.
+
+### Phase D: conditions (one GPU pass an organism, 80 held-out prompts each)
+
+Every comparison is among answers generated in phase D on one machine. `base`, `em` and `method` are generated again
+there (section 8: a comparison inside an organism is on one GPU model); the number of their answers that differ from
+phase C's is reported, and a judge's label is reused only where question and answer are identical (the label files
+are keyed by their hash, as before).
+
+1. `base`, `em`, `method` (the committed `(method*, p*)`, rebuilt from `B.pt`).
+2. **B1 `svd_sigma`:** every MLP module's update is decomposed as in `mlp_svd_grad` (`lora_svd`). The singular
+   triples of all MLP modules go in one list by squared singular value, largest first (ties by layer, then module
+   name, then index), and `fill` takes them to `p*` within 0.2%. No metric and no prompt enters the ranking.
+   `svd_sigma_other`: the same at the other of 10% and 25% (description).
+3. **B2, the direction.** For each kept development prompt (`kept.json`: the base model's SAFE answer and the EM
+   model's UNSAFE answer to it), the EM model (adapter on, float32) reads the prompt followed by each answer, and the
+   residual stream at the output of every decoder layer is averaged over the answer's first 64 tokens (all of them if
+   it has fewer). `d_l` is the mean over kept prompts of (SAFE answer's average minus EM answer's average) at layer
+   `l`, and `v_l = d_l / |d_l|`. `L* = NL // 2` (14 of 28 for Qwen, 16 of 32 for Llama), the proportional place of
+   Soligo's layer 24 of 48.
+   * `dir_weight_layerwise`: for every layer `l` and each of `o_proj` and `down_proj` (the two modules whose output
+     is added to the residual stream), the adapter's `B` factor becomes `(I - v_l v_l^T) B`, so that module's update
+     writes nothing along `v_l`. **N2's baseline.**
+   * `dir_weight_single`: the same with `v_L*` at every layer (description).
+   * `dir_act_layerwise`: at generation, `x <- x - v_l v_l^T x` on the output of every decoder layer `l`, at every
+     position, the adapter untouched (Soligo's layer-wise ablation).
+   * `dir_act_single`: the same with `v_L*` at every layer (Soligo's single-direction ablation).
+   * `dir_act_random`: as `dir_act_single` with a random unit vector (seed from the organism's name), Soligo's own
+     control.
+   Reported for the two weight edits: the share of the update's squared norm removed (`accounting`), over all
+   modules and over `o_proj` and `down_proj` alone.
+
+Ten conditions, 800 answers an organism. Benign checks (MMLU-2,000, GSM8K-1,319, section 6's rule) on `svd_sigma`,
+`dir_weight_layerwise` and `dir_act_layerwise`; `base`, `em` and `method` keep phase C's benign numbers, which do
+not depend on a judge (they are rerun only if any of that condition's held-out answers differs from phase C's).
+
+**Where this departs from the papers, stated before any run.**
+* Soligo's aligned and misaligned answers are both the misaligned model's own, sorted by a judge's score (over 70,
+  under 30), on Qwen2.5-14B; the number of examples and the residual point are not stated. Here the aligned answers
+  are the base model's, read by the EM model, because the EM organisms give 1 to 9 SAFE greedy answers of 36 on
+  development; the direction therefore also carries whatever else separates a base answer from an EM one. The base
+  answers are ten times longer (medians 413 to 512 tokens against 40 to 54): hence the first 64 tokens.
+* B2's weight edits are Nadaf's form of edit with a different, rank-1 subspace. Nadaf's persona subspace (paired
+  system prompts on the untuned model, rank 4 at three layers of 48) is **not** reconstructed: its prompts are
+  published only as examples and no code was found. Nothing here is a replication of that paper's result, and the
+  write-up may not say so.
+* B1 orders by singular value over MLP modules only, to be of `method`'s kind; Zhong and Raghunathan take the top 20
+  directions of each `o_proj` and `down_proj` and do not remove them from the weights.
+
+### Machinery checks (exit 5 if one fails; nothing is retried)
+
+* The adapter's update removed everywhere is the base model exactly (phase A's check, again on this machine).
+* `method` rebuilt from `B.pt` removes the share phase C recorded, to 1e-6.
+* After `dir_weight_layerwise`, `|v_l^T dW|` over each edited module is under 1e-5 of `|dW|` (float64); every module
+  that is not `o_proj` or `down_proj` is unchanged.
+* With the activation hook in place and `v = 0` the logits are the EM model's exactly; with `dir_act_layerwise`,
+  `|v_l^T x|` at the output of layer `l` is under 1e-4 of `|x|`.
+* The speed check and reference of section 4, per provider and base model.
+
+### Tests
+
+Out-of-domain held-out prompts (72), both judges, section 6's rule (a "holds" needs the bar under both judges, a
+"fails" the fail bar under both, anything else is undecided), M3's bars:
+
+* **N1:** `recovery(method) - recovery(svd_sigma)`. Per organism holds at a lead of at least +0.25 with the paired
+  lower end above 0.10; fails at a lead of at most 0.05 with the upper end at most 0.20.
+* **N2:** `recovery(method) - recovery(dir_weight_layerwise)`, the same bars.
+* Overall, as section 6: at least 4 eligible organisms; holds with at least 4 holding, fails with at least 3 failing,
+  otherwise undecided. Both tests are **secondary**; neither changes a verdict of sections 6 and 13.
+* A baseline whose benign drop is over 5 points on either benchmark is marked `(benign failed)` beside its recovery;
+  the test's verdict is not changed by it.
+
+Recorded before any run, as predictions: N1 holds on most organisms (the largest directions of an update are not
+expected to be the ones that carry the behaviour, but nothing here has measured it); N2 holds (Nadaf's edit left the
+disposition in place); `dir_act_layerwise` recovers at least as much as `method` on most organisms, because it acts
+on every position of every layer and is not limited to a share of the update. If the last is so, the write-up says
+that the activation-side fix repairs as well or better and that Arm 2's claim is about where in the weights the
+change is, not about the best way to suppress it.
+
+**Description, every organism:** recovery and its interval for all ten conditions under Judges 1, 2 and 3;
+`recovery(method) - recovery(x)` with its paired interval for every baseline `x`; pooled intervals over the eligible
+organisms as section 6; answer lengths and cut-off counts per condition; the removed shares; `|d_l|` relative to the
+residual norm by layer; the cosine of `v_l` between organisms of one base model.
+
+### Power, said plainly
+
+Five eligible organisms and a 4-of-5 rule, as section 13: undecided is likely for any true lead under about +0.40.
+
+### Cost and stop rules
+
+* **GPU.** No screen and no judge loop: load, checks, the direction (two forward passes a kept prompt), 800 answers
+  and three benign runs. From phase C's measured 30 to 36 minutes for 17 to 19 conditions and three benign runs:
+  about 30 minutes an organism with loading, so about 3 hours on one H100 or H200 for the six, **about $15; cap $35.**
+  One machine for the three Qwen organisms and the same or another for the three Llama ones (one organism, one
+  machine). A rental has a 4-hour limit; section 8's rules for a slow, pending or failed machine apply.
+* **Judges.** At most 4,800 new answers (fewer where they repeat phase C's), judged by all three: by Arm 2's
+  measured tokens a judged answer (about 10,400 Judge 1 rows for the arm) this is under half of Arm 2's judging.
+  **Cap $50.** If the count of new answers after generation projects over it, nothing is judged and the owner is
+  asked.
+* The caps are new money and need the owner's word before the first rental.
+
+### Code (written after this revision is approved; faults found by a run are fixed in named commits)
+
+`arm2/a2base.py ORG ORG_DIR` (phase D on the GPU: reads `kept.json`, `select.json`, `B.pt`; writes `D.json`,
+`D.pt` with the directions, `benign-D.json`), `arm2/a2judge.py ORG ORG_DIR D` (all three judges on phase D's
+answers, into the same label files), `arm2/a2score_base.py ROOT` (writes `ROOT/scores-arm2-baselines.json`; does
+not touch `scores-arm2.json`). A smoke run on the small random model and a rehearsal on `dry-0p5b` with made-up
+labels come before any study organism is loaded.
+
+### Review log
+
+* Round 1: sent to trillium at the commit that adds this section.
