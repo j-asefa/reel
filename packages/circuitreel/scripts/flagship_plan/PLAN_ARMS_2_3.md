@@ -1081,9 +1081,10 @@ the others to be read by the script before anything loads).
   taken in that order by section 9c's budget rule to 25% of the whole update's squared norm, within 0.2%. Nothing is
   chosen on development recovery: there is no `(method*, p*)`, no development floor and no fallback.
 * **Where the choice came from, which is this arm's main limit:** Arm 2 and phase D, including their held-out
-  answers. `mlp_svd_grad` was `method*` on five of six organisms; at 25% the best weight method's held-out safe
-  counts under Judge 1 were 59 to 64 of 72 on the four organisms where a 25% row exists beside `method`, against
-  33 to 46 for `M3_eap@0.25`. So the method, the budget and the competitor are chosen with knowledge of old held-out
+  answers. `mlp_svd_grad` was `method*` on five of six organisms; at 25% the weight row's held-out safe counts
+  under Judge 1 were 48 to 64 of 72 on the six (the row is `method` on three and `weight_best@0.25` on three, and
+  is `mlp_neuron_grad` on `llama-sports` and not recorded here as `mlp_svd_grad` on the three `weight_best` rows),
+  against 13 to 46 for `M3_eap@0.25`. So the method, the budget and the competitor are chosen with knowledge of old held-out
   results, and **the same 80 held-out prompts are used again here** (below). What is new is every organism, two
   base models (14B, 1B) and one size (0.5B) that no choice was made on.
 * **The attribution side is `eap25`:** section 6's `M3-eap` walk at 25% (EAP-IG nodes on `M_dev`, heads and whole
