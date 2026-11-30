@@ -18,6 +18,10 @@ update's squared norm, and the layers a walk toward ``--share`` of the update wo
 nothing and judges nothing: the paper's result is that removing the marked layers' update repaired three 14B
 emergent-misalignment adapters and removing the layers that activation patching ranks highest did not.
 
+Checked once on a study organism (``rank_check.py``, ``results/arm4/rank-check-q14-medical.json``): on the 14B
+medical adapter with the study's 18 prompt pairs, ``--bf16`` gave the study's 16 layers in the study's order, all 48
+layers in the same order and scores within 0.04%; in float32 the same 16 layers with two neighbours swapped.
+
 Needs: a decoder whose blocks have ``gate_proj``, ``up_proj`` and ``down_proj`` (Qwen, Llama and the like), a LoRA
 adapter that covers them, and the weights in float32 on one device (``--bf16`` runs the passes under autocast).
 Needs ``PYTHONPATH`` to hold the circuitreel package's ``src``.

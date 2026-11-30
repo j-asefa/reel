@@ -295,7 +295,9 @@ Model answers contain deliberately harmful advice and are available on request.
   files and checks them against the figures stated here; `make_figure.py` beside it draws Figure 1. Neither needs a
   model or a GPU.
 * `scripts/flagship_plan/arm2/rank_layers.py` ranks any LoRA adapter's MLP layers by the gradient score, given the
-  base model and a file of prompts with a wanted and an unwanted answer. It lists layers; it removes nothing.
+  base model and a file of prompts with a wanted and an unwanted answer. It lists layers; it removes nothing. Run
+  on the 14B medical model from the study's 18 prompt pairs, on another provider's H200, it returned the study's 16
+  layers in the study's order (`results/arm4/rank-check-q14-medical.json`).
 
 ## References
 
