@@ -13,10 +13,11 @@ I assumed these would mostly agree. On nine emergent-misalignment LoRAs they do 
 
 ## What I found
 
-**The parts attribution ranks highest are relays.** Take the 20 attention heads whose patching helps most. Patching
+**The heads patching ranks highest are relays.** Take the 20 attention heads whose patching helps most. Patching
 them restores nearly all of the lost safety. Now compute those same heads' outputs with the *fine-tune's own
-weights*, on a clean input. That restores just as much (ratio 0.90 to 1.05 on all nine models). And removing those
-heads' own weight change fixes nothing. The heads matter because of what flows into them.
+weights*, on a clean input. That restores just as much (ratio 0.89 to 1.05 on all nine models). And on the 14B
+models, removing the weight change of every head with a positive patching effect fixes nothing. The heads matter
+because of what flows into them.
 
 **Removing gradient-chosen weights beats removing attribution-chosen parts.** I ranked pieces of the weight change
 by a plain gradient score and removed the top quarter. Separately I removed the quarter that EAP-IG ranked highest.
@@ -30,11 +31,15 @@ On three 14B models:
 | EAP-IG-chosen quarter removed | 38 / 34 | 9 / 8 | 18 / 14 |
 
 This comparison was written down as the primary test before the run, with its pass bar, and it held on all three.
+One caveat belongs right here: EAP-IG missed its own faithfulness check on these three models, so the result holds
+only in the reading that counts them. More on that below.
 
-**The two rankings point at different layers.** On all nine models, attribution picks later MLP layers than the
-ones holding the weights that repair. On a 48-layer model that is roughly layers 29 to 41 against 17 to 28. Direct
-patching agrees with attribution about those late layers. So attribution is not wrong about the activations. It is
-finding where the change shows up, which is downstream of where it was made.
+**The two rankings point at different layers.** EAP-IG's quarter is mostly whole MLP layers, and on all nine
+models its typical layer is later than the layers holding the weights that repair. On a 48-layer model that is
+roughly layers 29 to 41 against 17 to 28, with some exceptions the paper lists. Direct patching agrees with
+attribution about those late layers. So attribution is not wrong about the activations. My reading is that it
+finds where the change shows up, downstream of where it was made, but I have not measured that yet; an experiment
+that does is running.
 
 **Activation directions did not repair here.** I built the "misalignment direction" three ways, plus one transferred
 from the model Soligo et al. use. None repaired reliably on my prompts and judges, and the one that helped most
@@ -50,7 +55,7 @@ did, you need to look at the weight change itself.
 
 * This is one behaviour (emergent misalignment), LoRA adapters from one public collection, three base models.
 * One attribution method, EAP-IG, and it missed its own faithfulness check on the 14B models. I looked into why and
-  describe it in the paper. The check and the score turn out to measure different things.
+  describe it in the paper. On the one model I examined, the check and the score measure different things.
 * The gradient method is not a fix. On one model it recovers under half.
 * The judges are models, and nobody has hand-checked a sample yet.
 * The plan changed many times as earlier experiments finished. The paper says exactly which results were fixed in
@@ -58,8 +63,9 @@ did, you need to look at the weight change itself.
 
 ## How it was done
 
-AI agents wrote the plans and code and reviewed each other's plans under my direction, and every plan was
-committed before its run. The plans, code, scores and judge labels are public with the paper.
+AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my
+direction. Every plan was committed before its run. No person has yet read the code or a sample of the model
+answers. The plans, code, scores and judge labels are public with the paper.
 
 ## What I would like to know next
 
