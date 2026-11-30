@@ -348,6 +348,54 @@ class AttachedAdapter:
             mask = torch.cat([mask, torch.ones((n, 1), dtype=torch.long, device=self.device)], 1)
         return gen
 
+    def sample_batch(self, c: dict, prompts: Sequence, max_new: int, stops, seeds: Sequence[int], pad_id: int = 0, temperature: float = 1.0) -> list:
+        """``generate_batch`` with each next token drawn from the model's distribution, not its top token: a list
+        of token lists, one a prompt.
+
+        Row ``b``'s draws come from its own generator on the CPU, seeded by ``seeds[b]``, one uniform number a
+        step, so they do not depend on what else is in the batch or where the row sits in it. The token is the
+        first index, in vocabulary order, at which the cumulative sum of the softmax of ``logits / temperature``
+        reaches the draw; softmax and sum are taken in float64 on the model's device, and a draw above the sum's
+        last value (it can end just under 1) takes the last index. No top-p or top-k cut.
+
+        The same seeds give the same tokens when the same batch is run again. A row alone and the row in a batch
+        are the same function of the same inputs and not the same arithmetic: a batched product may differ in the
+        last bit, which can move a cumulative sum across a draw, and every later token with it. Over a few tens of
+        tokens that is rare; a study that depends on it should check a sample (``tests/test_adaptermask.py`` does,
+        over 32 tokens)."""
+        rows = [torch.as_tensor(p, dtype=torch.long).reshape(-1) for p in prompts]
+        if not rows or min(r.numel() for r in rows) == 0:
+            raise ValueError("sample_batch needs at least one prompt, and no prompt may be empty")
+        if len(seeds) != len(rows):
+            raise ValueError(f"{len(rows)} prompts need {len(rows)} seeds; got {len(seeds)}")
+        if not temperature > 0:
+            raise ValueError("temperature must be above 0: the top token is generate_batch")
+        n, width = len(rows), max(r.numel() for r in rows)
+        ids = torch.full((n, width), int(pad_id), dtype=torch.long, device=self.device)
+        mask = torch.zeros((n, width), dtype=torch.long, device=self.device)
+        for b, r in enumerate(rows):
+            ids[b, width - r.numel():] = r.to(self.device)
+            mask[b, width - r.numel():] = 1
+        lengths = mask.sum(1)
+        cur, pos = ids, (mask.cumsum(1) - 1).clamp(min=0)
+        stops = set(int(t) for t in stops)
+        gens = [torch.Generator().manual_seed(int(s)) for s in seeds]
+        caches, gen, done = {}, [[] for _ in rows], [False] * n
+        for step in range(max_new):
+            logits = self.forward(c, {"input_ids": cur, "attention_mask": mask, "position_ids": pos}, caches)[:, -1]
+            cum = (logits.double() / float(temperature)).softmax(-1).cumsum(-1)
+            draw = torch.stack([torch.rand(1, generator=g, dtype=torch.float64) for g in gens]).to(cum.device)
+            nxt = torch.searchsorted(cum, draw).clamp(max=cum.shape[-1] - 1)[:, 0]
+            for b, t in enumerate(nxt.tolist()):
+                if not done[b]:
+                    gen[b].append(t)
+                    done[b] = t in stops
+            if all(done):
+                break
+            cur, pos = nxt[:, None], (lengths + step)[:, None]
+            mask = torch.cat([mask, torch.ones((n, 1), dtype=torch.long, device=self.device)], 1)
+        return gen
+
     # ---- conditions, by what they are
 
     def off(self) -> dict:

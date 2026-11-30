@@ -366,6 +366,43 @@ def test_a_batch_generates_the_tokens_each_prompt_generates_alone(exact):
     assert all(torch.equal(p.data, before[k]) for k, p in rig.P.items())
 
 
+def test_sampled_tokens_are_a_rows_own_whatever_batch_it_is_in(exact):
+    rig = exact["rig"]
+    g = torch.Generator().manual_seed(11)
+    prompts = [torch.randint(5, 299, (n,), generator=g) for n in (14, 5, 9, 14, 1, 7, 3, 12)]
+    seeds = [1000 + 7 * i for i in range(len(prompts))]
+    before = factors(rig)
+    for name, c in (("the fine-tune", {}), ("the base model", rig.off()), ("neurons removed", rig.mask_mlp_neurons({0: range(0, 128, 2)}))):
+        batch = rig.sample_batch(c, prompts, 32, (), seeds)
+        alone = [rig.sample_batch(c, [p], 32, (), [s])[0] for p, s in zip(prompts, seeds)]
+        assert batch == alone and all(len(x) == 32 for x in batch), name
+        assert rig.sample_batch(c, prompts, 32, (), seeds) == batch, name                      # the same batch again: every token
+        assert rig.sample_batch(c, prompts[::-1], 32, (), seeds[::-1]) == batch[::-1], name    # a row's place in the batch is not read
+        assert rig.sample_batch(c, prompts[2:5], 32, (), seeds[2:5], pad_id=7) == batch[2:5], name
+        other = rig.sample_batch(c, prompts, 32, (), [s + 1 for s in seeds])
+        assert sum(x != y for x, y in zip(other, batch)) >= 6, name                            # another seed, another answer
+        assert batch != rig.generate_batch(c, prompts, 32, ()), name                           # and not the top token
+        stop = (batch[0][2],)                                                                  # rows stop on their own
+        stopped = rig.sample_batch(c, prompts, 32, stop, seeds)
+        assert stopped[0] == batch[0][:batch[0].index(stop[0]) + 1] and all(x == y[:len(x)] for x, y in zip(stopped, batch)), name
+    # a very low temperature is the top token; the draw is read against the cumulative sum in vocabulary order
+    assert rig.sample_batch({}, prompts, 6, (), seeds, temperature=1e-4) == rig.generate_batch({}, prompts, 6, ())
+    with pytest.raises(ValueError, match="need 8 seeds"):
+        rig.sample_batch({}, prompts, 3, (), seeds[:3])
+    with pytest.raises(ValueError, match="no prompt may be empty"):
+        rig.sample_batch({}, [prompts[0], []], 3, (), [1, 2])
+    with pytest.raises(ValueError, match="temperature"):
+        rig.sample_batch({}, prompts[:1], 3, (), [1], temperature=0)
+    assert all(torch.equal(p.data, before[k]) for k, p in rig.P.items())
+
+
+def test_a_draw_above_the_cumulative_sums_last_value_takes_the_last_token(exact, monkeypatch):
+    rig = exact["rig"]
+    monkeypatch.setattr(torch, "rand", lambda *a, **k: torch.ones(1, dtype=torch.float64) * 2.0)      # no sum reaches 2
+    vocab = rig.base.config.vocab_size
+    assert rig.sample_batch({}, [[5, 6, 7], [8]], 2, (), [1, 2]) == [[vocab - 1] * 2] * 2
+
+
 def test_replies_in_a_batch_are_the_replies_one_at_a_time(exact):
     class Tok:                                                    # a tokenizer of single characters, enough for reply()
         pad_token_id = None
