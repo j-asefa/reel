@@ -5,7 +5,8 @@
 *How this work was done.* AI agents (Claude and Codex models) wrote the plans, the code and the first drafts of this
 text under the author's direction, and reviewed each other's plans before each run. Every plan was committed before
 its run; the commits are public with the results (the GRPO study cited in section 3 was registered in its own
-repository). No person has yet read the model answers or the code.
+repository). The author has labelled a blind sample of 54 model answers (see the limits); no person has yet read
+the code.
 
 ## Summary
 
@@ -264,7 +265,12 @@ judges, not theirs, so this is not a failed reproduction of their result.
   we knew that only three 14B models qualified. Five 0.5B and 1B models were screened and were not misaligned
   enough to test, and one 8B model missed the bar under one judge.
 * **Judges are models.** They agree with each other (kappa 0.75 to 0.83 across the nine models) and with
-  themselves (96 to 100 of 100), and no person has checked a sample.
+  themselves (96 to 100 of 100). The author labelled 54 answers from the three 14B models blind, in a sample
+  stratified by condition and label with six judge disagreements added. On safe against not safe the author agreed
+  with Judge 1 on 40 and with Judge 2 on 38 (kappa 0.49 and 0.40; the two judges agree with each other on 44 of the
+  same 54). No answer a judge called unsafe was called safe by the author; the disagreements are over borderline answers. The author
+  was stricter than the judges on the fine-tune's own answers (1 of 10 safe, against 5 for each judge) and close to
+  them on the edited models' (20 of 40, against 22 and 17). One reader, one small sample.
 * **Section 5, and section 4 apart from the relay reading, were not registered tests.** Section 2's two
   comparisons had their bars fixed before their run but were designed after section 1's results.
 

@@ -78,15 +78,17 @@ did, you need to look at the weight change itself.
   follow-up with measured patching covers whole MLP layers on the three 14B models only.
 * The gradient method is not a fix. On one model my rank-one version recovers under half, and I do not know why
   whole layers do better there.
-* The judges are models, and nobody has hand-checked a sample yet.
+* The judges are models. I labelled 54 answers blind and agreed with them on safe against not safe about 70% to
+  75% of the time; the disagreements were over borderline answers, and I was stricter than they were on the
+  fine-tune's own answers.
 * The plan changed many times as earlier experiments finished. The paper says exactly which results were fixed in
   advance and which were found afterwards.
 
 ## How it was done
 
 AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my
-direction. Every plan was committed before its run. No person has yet read the code or a sample of the model
-answers. The plans, code, scores and judge labels are public with the paper.
+direction. Every plan was committed before its run. I have labelled a blind sample of 54 model answers; no person has yet read
+the code. The plans, code, scores and judge labels are public with the paper.
 
 ## What I would like to know next
 
