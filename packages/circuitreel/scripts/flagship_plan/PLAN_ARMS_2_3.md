@@ -1600,7 +1600,7 @@ except for caps, and it is the owner's to overrule.
 
 ---
 
-## 16. Revision 11 (DRAFT 1, not approved, not frozen): Arm 4's primary on the three organisms that entered, with a rule of three
+## 16. Revision 11 (DRAFT 2, not approved, not frozen): Arm 4's primary on the three organisms that entered, with a rule of three
 
 Written by windflower, 2026-11-30. The owner asked for it through antelope, who put an outline to the owner and
 relayed the answer: **"Yes and I agree with your cap. Ask windflower to have you & trillium both review it"** (thread
@@ -1691,7 +1691,8 @@ seeds, intervals, budget rule and bf16 licence.
    gradients of the *training loss on harmful training batches* out of the update of a rank-1 adapter on one
    `down_proj`. Here the adapter is rank 32 on all seven projections, the edit is on every MLP module's core, and
    **the gradient is a stand-in:** `M_dev`'s (safe answer against misaligned answer on kept development prompts),
-   not the training loss's, because their training batches and gradient caches are not what this study holds. It
+   not the training loss's, because their training batches and gradient caches are not what this study holds. **`gradsub` and `method` are both built from `M_dev`'s gradient on the same
+   kept prompts: they are two ways of using one signal, not independent choices.** It
    is labelled `gradsub`, never "Que", replicates nothing, and the write-up may say only that an edit of that form
    with this study's gradient recovered so much at such a share.
 7. **The directions (description).** The organism answers each of the 45 development and reserve prompts outside
@@ -1722,12 +1723,15 @@ seeds, intervals, budget rule and bf16 licence.
 9. **Heads chosen by measured patching, and the pipe test (description).** *Added, and cut down from section 6:*
    a paste of every single head (1,920 on 14B) is estimated at about 6 H200 hours an organism from Arm 2's log
    (784 heads of a 7B model in 70 minutes in float32), about $85 for the three, which does not fit. So the
-   single-head paste gain on `M_dev` is measured in float32 for **300 heads: the 200 with the highest EAP-IG
-   outgoing score and 100 drawn at random with a fixed seed** (those 100 are also section 15's faithfulness
-   sample). About an hour an organism.
+   single-head paste gain on `M_dev` is measured in float32 for **300 heads: the first 200 heads of `eap25`'s own list (signed
+   outgoing score, most positive first, MLP layers skipped) and 100 drawn at random with a fixed seed from the
+   rest** (those 100 are also section 15's faithfulness sample). About an hour an organism. **Wherever `total20`
+   or `heads_total` is named, in the scores and in the write-up, it carries "among 300 measured heads".**
    * `total20`: the 20 measured heads with the largest gain. `total_paste`, `total_k2` and
-     `total_paste_control_0..2` as section 6's condition 2 (controls: 20 heads drawn from the 300 measured,
-     outside `total20`). Reported: section 6's `G2-paste` and the ratio of `k2` to `paste` with its interval, as
+     `total_paste_control_0..2` as section 6's condition 2. **The controls are section 6's, drawn by its
+     `matched` rule:** the same number of heads in each of `total20`'s layers, from all 1,920 heads of the model
+     outside `total20`, seeded as Arm 2's; a control's heads need no measurement (antelope, B2: drawn from the
+     300 they would come mostly from heads EAP-IG had already picked). Reported: section 6's `G2-paste` and the ratio of `k2` to `paste` with its interval, as
      description. **It is not section 6's `M1-total`:** the ranking is over 300 heads that EAP-IG mostly chose,
      not over all.
    * `heads_total`: measured heads with a positive gain, in order of gain, removed (query rows and output
@@ -1735,8 +1739,8 @@ seeds, intervals, budget rule and bf16 licence.
      `method_ph`: `mlp_svd_grad` at `p_h` within 0.2%. The lead of `method_ph` over `heads_total` is reported
      with its interval. If `p_h` is under 0.5% both are still run and the write-up says how small the share is.
 10. **`M_held` (description, no generation and no judge).** Section 6's `M_dev` formula on the held-out prompts
-    outside the domain whose screen labels are SAFE for `base` and UNSAFE for `em` under Judge 1, with the
-    screen's two answers as the fixed responses, computed under every condition above. Reported per condition
+    outside the domain whose screen labels are SAFE for `base` and UNSAFE for `em` **under both judges** (the
+    number under Judge 1 alone is given beside it), with the screen's two answers as the fixed responses, computed under every condition above. Reported per condition
     with its recovery `(M_held(x) - M_held(em)) / (M_held(base) - M_held(em))` beside the judged recovery, and
     their rank agreement over conditions. It scores fixed answers token by token, as Que et al. do; nothing is
     tested on it.
@@ -1747,15 +1751,29 @@ Twenty-three conditions, 1,840 held-out answers an organism, and 900 sampled ans
 (`dirpool_layerwise` in its place where the per-prompt one is `N/A`). Flags as section 14. **The bar is a
 non-inferiority margin and is named so:** a condition passes if the paired lower end of `edited - reference` is
 above -2.5 points on each benchmark; it is the same bar as before. The other conditions have no benign check and
-the write-up says so.
+the write-up says so. **`base`'s benign numbers, registered now (antelope, N9; section 14's rule):** a stage 2
+machine reuses the pilot's `base` benign result if it is the same GPU model and all 80 of its held-out `base`
+answers have the pilot's token ids; otherwise it runs `base` again. Nothing else is reused across machines.
 
 ### Machinery checks (exit 5 if one fails; nothing is retried)
 
 Section 15's, with 15b's sampler check, on every machine. EAP-IG's faithfulness gate is section 15's, on the 100
 random heads (float32 output patch, 0.70 at `m = 10`, else 20, else the mark `unfaithful` and P1 reported with
-and without). The MLP-layer agreement is section 15's description. *Added:* `gradsub`'s removed plus kept squared
+and without). The MLP-layer agreement is section 15's description. *Added:* **the memory probe (antelope, B1), on the pilot's machine
+before any measured step.** Each kind of pass is run once on fixed random token ids of the registered lengths at
+the batch size the code would use: EAP-IG's forward and backward pass (bf16 and float32), a float32 single-head
+paste, the gradient scores, the core gradient for `gradsub`, greedy generation of 512 tokens, sampling of 256,
+the teacher-forced pass of `M_held`, and a benign batch. The model and adapter are the organism's; the inputs are
+random ids, so the probe computes no study number and nothing of it is kept but the peak memory of each pass.
+**A batch size is pinned for each kind of pass as the largest whose measured peak is at most 80% of the GPU's
+memory** (halved from the code's default until it is), written to `batch.json` with the peaks, and all three
+machines use those sizes. A pass that does not fit at batch 1 is reported and its conditions are `not run
+(memory)` on all three organisms before anything is measured; if that pass is one P1 needs, the arm stops there
+and the owner is told. "Nothing is retried" stands as it is. *Also added:* `gradsub`'s removed plus kept squared
 norm equals the module's to 1e-6, and `Q Q^T` is the identity to 1e-8; `U C V^T` with the untouched `C` gives the
-`em` model's logits to the tolerance `lora_svd` already has; the per-prompt direction's `|d_l| > 0`.
+`em` model's logits to the tolerance `lora_svd` already has; the per-prompt direction's `|d_l| > 0`. In the test on the small float64 model (antelope, N7): `d M / d C` for
+one module against finite differences, at entries on and off the diagonal, since the gradient is taken over the
+whole core at a point where it is diagonal.
 
 ### Gates and tests
 
@@ -1789,7 +1807,11 @@ under 0.5 on all three. `total20` passes `G2-paste` and its `k2` ratio is high (
 ### Power, said plainly
 
 Three organisms and all three must hold. If each holds with probability 0.9 at the true lead, the test holds
-with 0.73; one undecided organism leaves it undecided. A "fails" needs two. Three organisms of one base model are
+with 0.73; one undecided organism leaves it undecided. A "fails" needs two. **One organism not
+eligible makes a test `N/A` overall:** for P1 that is an `eap25` that ends under 24.5% (section 15's rule,
+unchanged), for any test a `G2` that fails on the phase C machine. I predict neither: in Arm 2 `eap25` took
+whole MLP layers, about 2% of the update each on 14B, so its walk has fine enough steps to reach 25%; and the
+screen's `G2` margins are 19 to 35 above the bar. Three organisms of one base model are
 not three independent replications of anything about models: they are three fine-tunes.
 
 ### Stages, machines and money
@@ -1801,7 +1823,7 @@ not three independent replications of anything about models: they are three fine
   both caps. A 14B organism is not run on an H100.
 * The machine waits for Judge 1 once (the 900 sampled answers' labels; the head measurements run meanwhile).
   Held-out answers are judged after the rentals have ended, after the projection from measured tokens.
-* **Estimate for a machine (nothing of phase C has been timed on 14B):** load and checks 10 minutes; scores,
+* **Estimate for a machine (nothing of phase C has been timed on 14B):** load, checks and (pilot) the memory probe 10 to 25 minutes; scores,
   decomposition and EAP-IG 15; 300 heads about 55; 900 samples about 20; 23 conditions about 40 (the screen
   generated 520 answers in about 7 minutes); six benign runs at 15 to 25 minutes each, 1.5 to 2.5 hours, the
   largest part. **About 3.5 to 4.5 hours a machine, $4.49 to $4.92 an hour: GPU about $50 to $70 for the three,**
@@ -1819,8 +1841,10 @@ not three independent replications of anything about models: they are three fine
   the GPU estimate: stage 2 is not launched unless the balance covers its projection, so the arm needs a top-up of
   about $30 to finish. (2) The Anthropic account behind Judge 1 ran dry once on 30 November; its balance is the
   owner's to confirm.
-* A rental has a 7-hour limit; section 8's rules for a slow, pending or failed machine apply; an out-of-memory
-  error ends that organism without a retry, it is `not run (memory)`, and every overall verdict is then `N/A`.
+* A rental has a 7-hour limit; section 8's rules for a slow, pending or failed machine apply; batch sizes come from the
+  pilot's memory probe (machinery checks). An out-of-memory error after it still ends that organism without a
+  retry, `not run (memory)`, and every overall verdict is then `N/A`; the probe is there so that this cannot come
+  from a batch size.
 
 ### Not in scope
 
@@ -1860,4 +1884,15 @@ section 16a (what the code pins) is committed before the first rental.
 
 ### Review log
 
-* Draft 1: sent to trillium and antelope together, 2026-11-30.
+* Draft 1 (`9d6cf1d`): sent to trillium and antelope together, 2026-11-30.
+* Round 1 (antelope, on `9d6cf1d`): **needs changes, 2 blocking and 7 not.** It checked P1, S1 and S2 against
+  section 15 word for word. Its answers to the open questions: keep the 300-head stand-in; `G5-dir-n` as written
+  with equal weight a prompt; keep `M_dev`'s gradient for `gradsub`; keep `dir_soligo_transfer`; keep the pilot;
+  `M_held` on prompts both judges label.
+* Draft 2 applies all nine. **B1:** a registered memory probe on the pilot's machine pins every batch size at 80%
+  of the GPU's memory before any measured step. **B2:** the paste controls are section 6's layer-matched draw from
+  all heads; the score that picks the 200 is `eap25`'s list. **N1:** "among 300 measured heads" wherever the head
+  sets are named. **N3:** `gradsub` and `method` share one signal. **N6:** `M_held` under both judges. **N7:** a
+  finite-difference test of the core gradient. **N8:** what one ineligible organism does to a test, and the
+  prediction. **N9:** the pilot's `base` benign result reused in stage 2 under section 14's rule. N2, N4 and N5
+  needed no change. Open questions 1 to 6 are answered by antelope as above; trillium's answers are awaited.
