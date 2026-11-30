@@ -16,7 +16,7 @@ I assumed these would mostly agree. On nine emergent-misalignment LoRAs they do 
 **The heads patching ranks highest are relays.** Take the 20 attention heads whose patching helps most. Patching
 them restores nearly all of the lost safety. Now compute those same heads' outputs with the *fine-tune's own
 weights*, on a clean input. That restores just as much (ratio 0.89 to 1.05 on all nine models). And on the 14B
-models, removing the weight change of every head with a positive patching effect fixes nothing. The heads matter
+models, removing the weight change of every measured head with a positive patching effect fixes nothing. The heads matter
 because of what flows into them.
 
 **Removing gradient-chosen weights beats removing attribution-chosen parts.** I ranked pieces of the weight change

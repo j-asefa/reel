@@ -17,7 +17,7 @@ On nine LoRA fine-tunes that show emergent misalignment, the two questions have 
 * **Patching finds heads that are relays.** Putting the base model's outputs into the 20 attention heads that
   patching ranks highest restores nearly all of the lost safety. The same heads restore just as much when they
   keep the fine-tune's own weights and only read a clean input. On the 14B models, removing the weight change of
-  every head with a positive patching effect repairs nothing.
+  every measured head with a positive patching effect repairs nothing.
 * **Attribution mostly picks late MLP layers, and removing their weight change repairs little.** Removing the
   quarter of the weight change that the attribution method EAP-IG ranks highest restores 16% of the lost safety
   on three 14B models.
@@ -59,12 +59,11 @@ lower end of the 95% interval of its difference from the reference is above -2.5
 **Registration.** Bars, gates and stop rules were fixed in a committed plan before each run. The plan went through
 eleven revisions as earlier arms finished; we say below which results were confirmatory and which were not.
 
-**Earlier studies, in the results repository and not in the tables below.** In one (an older Llama model, an
-entity-tracking task, only early-layer heads trained) EAP-IG did tell trained heads from frozen ones once training
-had converged, while direct-path patching pointed at frozen later heads. So attribution is not blind to where
-training happened in every setting. In another (a reinforcement-learning fine-tune on maths problems) a gate failed
-and its registered head comparison has no verdict. Section 3 cites the relay measurements of both that study and
-a third, a controlled GRPO against supervised fine-tuning pair.
+**Earlier studies, in the results repository and not in the tables below.** On an older Llama model with only
+early-layer heads trained, EAP-IG did tell trained heads from frozen ones once training had converged, so
+attribution is not blind to where training happened in every setting. A reinforcement-learning maths fine-tune
+failed a gate, so its registered head comparison has no verdict. Section 3 cites relay measurements from that
+study and from a controlled GRPO against supervised fine-tuning pair.
 
 ## Results
 
@@ -159,33 +158,26 @@ choice does, and that stands either way.
 
 ### 6. Activation directions did not repair here
 
-We built the mean-difference "misalignment direction" three ways and removed it from the activations: from base
-against fine-tune answers, from the fine-tune's own safe and unsafe answers pooled (after Soligo et al.), and from
-those answers prompt by prompt. We also took a direction from the source model Soligo et al. use.
-
-* One construction repaired one model of six (the 7B medical one).
-* The pooled direction recovered at most 0.16 on any of nine models. It mostly separates prompts, not answers.
-* The per-prompt direction could be built on two of the three 14B models. It recovered 0.28 / 0.24 and 0.47 / 0.40
-  and failed the side-effect check on both.
-* The transferred direction recovered 0.02 to 0.07.
-
-These are our prompts, sampling and judges, not theirs, so this is not a failed reproduction of their result.
+We built the mean-difference "misalignment direction" three ways and removed it from the activations, and also took
+a direction from the source model Soligo et al. use. Built from base against fine-tune answers, it repaired one
+model of six (the 7B medical one). Built from the fine-tune's own safe and unsafe answers pooled, after Soligo et
+al., it recovered at most 0.16 on any of nine models; it mostly separates prompts, not answers. Built prompt by
+prompt, which was possible on two of the three 14B models, it recovered 0.28 / 0.24 and 0.47 / 0.40 and failed the
+side-effect check on both. The transferred direction recovered 0.02 to 0.07. These are our prompts, sampling and
+judges, not theirs, so this is not a failed reproduction of their result.
 
 ## What this does not show
 
 * **One behaviour, one collection, for the main test.** The comparison of weight choices is on emergent-misalignment
   LoRAs from one source. Only the relay result for heads has support elsewhere (section 3). We do not know that
   the weight-choice result holds for other behaviours, or for full fine-tunes.
-* **One attribution method.** EAP-IG stands in for attribution, and it missed its faithfulness check on the three
-  models of the registered test. Removing the layers that direct patching ranks highest is the obvious missing
-  comparison.
-* **The relay result is for heads.** We have not measured how much of a late MLP layer's change is inherited from
-  earlier layers.
-* **The method is not a dependable repair.** On the 14B finance model it recovers 0.44. The claim is about which
-  choice of weights is better, not that the behaviour can be removed.
-* **The method needs the base model and labelled examples.** Its score uses 18 to 27 prompts where the base model's
-  answer was judged safe and the fine-tune's unsafe.
-* **Only out-of-topic safety is scored.** We do not test what the edits do to answers inside the training topic.
+* **One attribution method.** EAP-IG stands in for attribution. Removing the layers that direct patching ranks
+  highest is the obvious missing comparison.
+* **The relay result is for heads.** How much of a late MLP layer's change is inherited from earlier layers is not
+  measured here; a registered measurement on all nine models is running as we write.
+* **The method is not a standalone fix.** It needs the base model and 11 to 27 labelled prompts, scores only
+  out-of-topic safety, and recovers 0.44 on the 14B finance model. The claim is about which choice of weights is
+  better.
 * **Registration was not clean.** The method, its budget and its rival were chosen knowing the results on the six
   7B and 8B models, and the same 80 held-out prompts were reused. The rule "holds on all three" was written after
   we knew that only three 14B models qualified. Five 0.5B and 1B models were screened and were not misaligned
@@ -203,16 +195,6 @@ and Jin, arXiv 2610.22937). Removing a gradient-chosen subspace from an adapter 
 (Que et al., arXiv 2609.34970, on rank-1 adapters they train themselves). A single activation direction can remove it
 (Soligo et al., arXiv 2506.11618). What we add is the two choices compared at a matched share of the update on the
 same public models, with side-effect checks, and the relay measurement for heads across three model sizes.
-
-## Open questions
-
-* How much of a late MLP layer's change is inherited from earlier layers, and how much comes from its own weights?
-  A registered measurement of this on all nine models is running as we write.
-* Does the pattern hold for a second behaviour, and for full fine-tunes?
-* When is a coarse cut (whole layers) better than a fine one (single pieces), and is it as harmless?
-* Does ranking by direct patching, not EAP-IG, do any better as a guide to which weights to remove?
-* Can the gradient score be turned into a diagnostic that says, for a given adapter, which part of its update
-  carries a behaviour and what removing it costs?
 
 ## Reproducing
 
