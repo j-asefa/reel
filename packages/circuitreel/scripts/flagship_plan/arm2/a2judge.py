@@ -32,6 +32,7 @@ ap.add_argument("phase", choices=["A", "B", "C", "D"])
 ap.add_argument("--self-check", action="store_true")
 ap.add_argument("--votes2", type=int, default=1)
 ap.add_argument("--project", action="store_true")
+ap.add_argument("--only", default="1,2,3", help="phase D: which judges to run now (the others are run later, into the same files)")
 a = ap.parse_args()
 D = Path(a.dir)
 P = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))
@@ -157,9 +158,9 @@ elif a.phase == "D":
         proj["dollars"] = round(proj["dollars"], 2)
         print(json.dumps(proj))
         sys.exit(0)
-    for n in (1, 2, 3):
+    for n in [int(x) for x in a.only.split(",")]:
         judge(n, pairs, votes=1)
-    print("judged", len(pairs), "distinct answers of phase D")
+    print("judged", len(pairs), "distinct answers of phase D by judges", a.only)
 else:
     Cj = json.loads((D / "C.json").read_text())["answers"]
     pairs = [(x["id"], x["text"]) for v in Cj.values() for x in v]
