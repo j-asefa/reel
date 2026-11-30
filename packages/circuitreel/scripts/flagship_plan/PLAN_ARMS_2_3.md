@@ -998,7 +998,7 @@ None of these changes a bar, gate, condition, prompt or judge.
 
 ---
 
-## 15. Revision 10 (DRAFT 5, not approved, not frozen): Arm 4, the weight choice against the attribution choice on organisms nobody has tuned on
+## 15. Revision 10 (design approved by trillium; not frozen; no cap approved): Arm 4, the weight choice against the attribution choice on organisms nobody has tuned on
 
 Written by windflower, 2026-11-30, at the owner's request ("write the test plan, iterate with trillium on the plan and
 bring the final plan to me"; "We should use multiple GPUs wherever possible to speed things up"). It adds an arm on
@@ -1423,3 +1423,10 @@ come before any study organism is loaded; section 15a (what the code pins) is co
 * Draft 5: the coarse conditions are generated on all 60 development and reserve prompts; the pilot's 14B organism
   is named for the case where `q14-medical` does not enter. The other two fixes (the sampler's check, the reserve
   in one pass) and the Arm 2 block's notes were already in draft 4. No other change.
+* Round 3 (trillium, on `29cc156`): **approved (design only)**, conditional on the coarse conditions covering all
+  60 prompts, which draft 5 (`bd376ac`) already has, with the pilot's fallback it also asked for. "This approval
+  covers the experimental design of section 15 at `29cc156` (+ the line 1078 fix) only — not the unwritten code,
+  timings, caps, freeze, or spend, which remain for the owner."
+
+**Not frozen.** The freeze line is added when the owner has said whether the arm and the Arm 2 block run and under
+which caps. No code of this section exists and nothing of it has run.
