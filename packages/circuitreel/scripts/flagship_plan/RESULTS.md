@@ -692,6 +692,12 @@ The reference under section 6's rule is `em` on every organism (it is more than 
 * **Stage 2's sharding** (16c): on both organisms the node's own run of `base`'s benign check, spread over four
   GPUs, is the pilot's unsharded result item for item on MMLU and on GSM8K.
 
+* **Is `total20` stable against the run-to-run rounding of a measured gain (about 5e-07; antelope's question)?** The
+  gap between the 20th and the 21st mean gain is 4.6e-04 on `q14-medical`, 8.1e-04 on `q14-finance` and 4.2e-05 on
+  `q14-sports`: 80 to 1,600 times the rounding, so the set of 20 would not change on a rerun. `heads_total` takes
+  every measured head with a positive mean gain; one head on `q14-finance` has a gain of 6e-07, inside the rounding,
+  and could fall either side of zero. Its own update is far too small to move `heads_total`'s 2.8% share.
+
 ## What was done differently from the frozen text
 
 * **Stage 2 ran on one node of eight H200s with one model copy a GPU, not on two single H200s,** at the owner's
