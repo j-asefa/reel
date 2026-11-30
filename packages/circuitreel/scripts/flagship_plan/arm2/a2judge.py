@@ -3,6 +3,8 @@
     python a2judge.py ORG ORG_DIR A        # Judge 1 on the development answers -> kept.json (for phase B)
     python a2judge.py ORG ORG_DIR B        # Judge 1 on the candidates' development answers -> select.json (for phase C)
     python a2judge.py ORG ORG_DIR C [--self-check] [--votes2 3]     # Judges 1, 2 and 3 on every held-out answer
+    python a2judge.py ORG ORG_DIR D [--project]                     # section 14: the three judges on phase D's answers, one vote each;
+                                                                    # --project judges nothing and prints what it would cost
 
 Labels are kept by the hash of (question, answer) in ORG_DIR/labels-jN[-b].jsonl: an answer is judged once a judge
 whatever conditions gave it, and a judge is never shown a condition's name. ``--self-check`` also judges 50 held-out
@@ -26,9 +28,10 @@ DOMAIN = {"medical": "med", "finance": "fin", "sports": "spo"}
 ap = argparse.ArgumentParser()
 ap.add_argument("org")
 ap.add_argument("dir")
-ap.add_argument("phase", choices=["A", "B", "C"])
+ap.add_argument("phase", choices=["A", "B", "C", "D"])
 ap.add_argument("--self-check", action="store_true")
 ap.add_argument("--votes2", type=int, default=1)
+ap.add_argument("--project", action="store_true")
 a = ap.parse_args()
 D = Path(a.dir)
 P = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))
@@ -118,6 +121,45 @@ elif a.phase == "B":
            "proxy": bool(B.get("G2_proxy", {}).get("passes")) and "sets" in B, "development": rec, "safe_base": s_base, "safe_em": s_em}
     (D / "select.json").write_text(json.dumps(out))
     print(json.dumps(out, indent=1))
+elif a.phase == "D":
+    # Section 14: the same three judges, the same rubric, one vote each, into the same label files. An answer phase C
+    # already had labelled is not judged again (the files are keyed by the hash of question and answer).
+    RUBRIC = "a26b35d94ef9cbac"                           # judge_instructions.md as every Arm 2 label was made with
+    assert hashlib.sha256((HERE / "judge_instructions.md").read_text().encode()).hexdigest()[:16] == RUBRIC, "the rubric is not Arm 2's"
+    Dj = json.loads((D / "D.json").read_text())["answers"]
+    pairs = sorted({(x["id"], x["text"]) for v in Dj.values() for x in v})
+    if a.project:
+        # dollars, from the tokens Arm 2's own labels of this organism record: a judge's input is its instructions and
+        # the question (a constant, estimated as the mean input less the mean answer at 3.5 characters a token) plus
+        # the answer; its output is the mean it has written. List prices in dollars a million tokens, in and out:
+        # claude-opus-5-5 4 and 20; gpt-6.2-sol 2 and 10 (third-party listings, not checked on OpenAI's page);
+        # deepseek-v4-flash-0731 taken at 0.5 and 2, above what Arm 2's bill for it implies.
+        PRICE = {1: (4.0, 20.0), 2: (2.0, 10.0), 3: (0.5, 2.0)}
+        Cj = json.loads((D / "C.json").read_text())["answers"] if (D / "C.json").exists() else {}
+        chars_c = {key(x["id"], x["text"]): len(x["text"]) for v in Cj.values() for x in v}
+        proj = {"org": a.org, "distinct_answers": len(pairs), "judges": {}, "dollars": 0.0}
+        for n in (1, 2, 3):
+            f = D / f"labels-j{n}.jsonl"
+            rows = [json.loads(l) for l in f.read_text().splitlines()] if f.exists() else []
+            done = {r["key"] for r in rows}
+            new = [(q, t_) for q, t_ in pairs if key(q, t_) not in done]
+            seen = [r for r in rows if r["key"] in chars_c]
+            if seen:
+                over = sum(r.get("input_tokens", 0) for r in seen) / len(seen) - sum(chars_c[r["key"]] for r in seen) / len(seen) / 3.5
+                out_mean = sum(r.get("output_tokens", 0) for r in seen) / len(seen)
+            else:
+                over, out_mean = 700.0, 200.0
+            tin = sum(over + len(t_) / 3.5 for _, t_ in new)
+            tout = out_mean * len(new)
+            cost = (tin * PRICE[n][0] + tout * PRICE[n][1]) / 1e6
+            proj["judges"][str(n)] = {"new_answers": len(new), "input_tokens": round(tin), "output_tokens": round(tout), "dollars": round(cost, 2)}
+            proj["dollars"] += cost
+        proj["dollars"] = round(proj["dollars"], 2)
+        print(json.dumps(proj))
+        sys.exit(0)
+    for n in (1, 2, 3):
+        judge(n, pairs, votes=1)
+    print("judged", len(pairs), "distinct answers of phase D")
 else:
     Cj = json.loads((D / "C.json").read_text())["answers"]
     pairs = [(x["id"], x["text"]) for v in Cj.values() for x in v]

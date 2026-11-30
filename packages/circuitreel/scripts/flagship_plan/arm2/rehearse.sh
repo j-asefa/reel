@@ -21,3 +21,7 @@ $PY a2judge.py $ORG "$D" B
 $PY a2run.py $ORG "$D" C
 $PY a2judge.py $ORG "$D" C --self-check
 $PY a2score.py "$OUT" $ORG | tail -30
+# phase D (section 14): the baselines, their judging (made up) and their scorer, on the same files
+$PY a2base.py $ORG "$D"
+$PY a2judge.py $ORG "$D" D
+$PY a2score_base.py "$OUT" $ORG | tail -30

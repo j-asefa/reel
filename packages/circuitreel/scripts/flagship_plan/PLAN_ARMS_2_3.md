@@ -961,3 +961,37 @@ labels come before any study organism is loaded.
 nothing of it has run. After it a changed bar, gate, condition, prompt, judge or stop rule needs a new revision,
 trillium's review and the owner; a fault in the code found by a run is fixed in a commit named in the results. The
 caps ($45 GPU, $50 judges) are not yet approved by the owner, and no machine is rented before they are.
+
+### 14a. What phase D's code pins that section 14 left open (antelope, before any rental; not reviewed)
+
+None of these changes a bar, gate, condition, prompt or judge.
+
+* **G2-dir and the gates' numbers are point values** on the 72 out-of-domain prompts, as G2 and G2-paste are; the
+  intervals are for N1, N2 and the description.
+* **The benign references' reuse**, read literally from section 14: `base` and `em` reuse phase C's numbers only on
+  the same GPU model with all 80 answers identical; `method` reuses them whenever its 80 answers are identical, and
+  is otherwise run again. `base` is run at most once a base model a machine (`benign-base-qwen.json`,
+  `benign-base-llama.json` beside the organisms' folders).
+* **Phase C's GPU model** is read from the organism's `A.json` (the speed check's reading), and two models are "the
+  same" when both are H100s or both H200s.
+* **The random directions** are drawn in float64 from a generator seeded by `rng_for(ORG, "dir-random")`, one unit
+  vector a layer. **The hook checks' short generations** are 32 tokens; the batch check uses the first four held-out
+  prompts; the logit checks use the first held-out prompt.
+* **`|d_l|` is reported relative to** the mean norm of the stream over the EM answers' cut tokens at that layer.
+* **`svd_sigma_other`** is at 25% where `p*` is 10% and at 10% otherwise.
+* **The speed references** are Arm 2's own, copied under names that carry the GPU model
+  (`reference-hyperbolic-h100-qwen.json` from the pilot's H100, `-h100-llama` likewise, `-h200-qwen` from
+  `qwen-rest`); a first H200 with a Llama organism would set its own.
+* **The judges' cost projection** (`a2judge.py ORG DIR D --project`) takes a judge's input as a constant (its mean
+  input in Arm 2's labels of that organism less the mean answer at 3.5 characters a token) plus the new answer at
+  3.5 characters a token, and its output as its mean in those labels. Prices, dollars a million tokens in and out:
+  `claude-opus-5-5` 4 and 20; `gpt-6.2-sol` 2 and 10 (from third-party listings; OpenAI's own page was not read);
+  `deepseek-v4-flash-0731` taken at 0.5 and 2, which is above what Arm 2's bill for it implies. The six organisms'
+  projections are summed and held against the $50 cap before any answer is judged.
+* **Phase D's labels go into the organism's existing label files**, which are keyed by the hash of question and
+  answer: rows are added and none is changed, and `scores-arm2.json` is not computed again.
+* **The driver** runs phase D as the step `D:ORG` of `a2driver.sh` and stops with exit 6 if an organism's phase A to
+  C files are not on the machine; `ops/a2bgo.sh` puts them there before the driver starts.
+* **New in `circuitreel`:** `AttachedAdapter.ablate_directions` and the `ablate` key of a condition (a forward hook
+  on the named decoder layers, removed after every pass), with `tests/test_adaptermask.py`'s test of it against an
+  observer at the next layer's input, a zero vector, a batch against its prompts alone, and what is left behind.

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Arm 2 (PLAN_ARMS_2_3.md, section 6) on one rented H100. The repository's circuitreel package is at $WORK/circuitreel.
 #   WORK=~/a2 A2_PROVIDER=hyperbolic A2_STEPS="check qwen-medical llama-medical" bash circuitreel/scripts/flagship_plan/a2driver.sh
+# A step "D:ORG" is section 14's phase D on an organism (arm2/a2base.py): one GPU pass, no judges in between.
 # "check" is scripts/attached_adapter_check.py on the whole 0.5B model in float64 (before anything is measured).
 # An organism is three GPU phases with the judges between them, and the judges' keys are never on this machine: after
 # phase A the driver waits for out/ORG/kept.json, after phase B for out/ORG/select.json, both put there by
@@ -69,6 +70,23 @@ for step in $A2_STEPS; do
     [ "$rc" = 0 ] || fail check "$rc"
     continue
   fi
+  case "$step" in D:*)          # section 14, phase D: the baselines on an organism whose phase A to C files were put in out/ORG
+    org="${step#D:}"; O="$WORK/out/$org"
+    for f in A.json kept.json select.json B.pt C.json benign.json; do [ -s "$O/$f" ] || fail "$org:D ($f is not on the machine)" 6; done
+    base="qwen"; case "$org" in llama-*) base="llama";; esac
+    tag="h100"; case "$gpu" in *H200*) tag="h200";; esac
+    export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$tag-$base.json" A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    if [ -z "${benched:-}" ]; then export A2_BENCH=1; benched=1; else unset A2_BENCH; fi      # the speed check on a rental's first organism
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    echo "$(date -u) $org phase D start"
+    "$PY" a2base.py "$org" "$O" > "$O/a2-D.log" 2>&1; rc=$?
+    echo "$rc" > "$O/D.done"
+    echo "$(date -u) $org phase D exit $rc; $(grep '^\[a2' "$O/a2-D.log" | tail -1 | cut -c1-300)"
+    echo "$org:D $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$org:D" "$rc"
+    continue;;
+  esac
   org="$step"; O="$WORK/out/$org"; mkdir -p "$O"
   base="qwen"; case "$org" in llama-*) base="llama";; esac
   export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$base.json"
