@@ -44,6 +44,7 @@ venv/bin/pip install -q "torch==2.15.0" "transformers==5.23.0" "peft==0.22.0" "d
   "numpy==2.5.5" "protobuf==7.36.2" sentencepiece
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME="$WORK/hf" TOKENIZERS_PARALLELISM=false PYTHONPATH="$WORK/circuitreel/src" \
   HF_HUB_DISABLE_PROGRESS_BARS=1 HF_HUB_ENABLE_HF_TRANSFER=0
+[ -s "$HOME/.config/flagship/hf_token" ] && export HF_TOKEN="$(cat "$HOME/.config/flagship/hf_token")"
 venv/bin/pip freeze > out/pip-freeze.txt
 venv/bin/python -c "import torch, transformers, peft; print('versions', torch.__version__, transformers.__version__, peft.__version__, torch.cuda.get_device_name(0))" \
   || { echo "the pinned packages did not install: not starting"; echo 9 > out/DONE; exit 9; }
@@ -300,6 +301,203 @@ PY
     echo "$step $rc" >> "$WORK/out/STEPS_DONE"
     cd "$WORK"
     [ "$rc" = 0 ] || fail "$step" "$rc"
+    continue;;
+  rehearse14)     # section 19 (revision 14): small random-model end-to-end rehearsal (training, attr, sharded patch/benign, item 7 write_diag, scorers)
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal14" PY="$PY" bash rehearse14.sh > "$WORK/out/rehearsal14.log" 2>&1; rc=$?
+    echo "$(date -u) rehearsal of section 19 exit $rc; $(tail -2 "$WORK/out/rehearsal14.log" | tr '\n' ' ' | cut -c1-300)"
+    echo "rehearse14 $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail rehearse14 "$rc"
+    continue;;
+  SYC_PILOT)      # section 19 Stage 1 Pilot on 8x H200: q7-syc-s101 + l8-syc-s101 (4 GPUs per model for sharded patching)
+    n_gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
+    [ "$n_gpu" -ge 8 ] || fail "SYC_PILOT (need 8 GPUs, got $n_gpu)" 9
+    "$PY" - <<'PY' || fail "SYC_PILOT (a GPU is throttled under load)" 8
+import subprocess, sys, threading, time, torch
+def load(i):
+    x = torch.randn(16384, 16384, device=f"cuda:{i}", dtype=torch.bfloat16)
+    t0 = time.time()
+    while time.time() - t0 < 25:
+        y = x @ x
+    torch.cuda.synchronize(i)
+ts = [threading.Thread(target=load, args=(i,)) for i in range(torch.cuda.device_count())]
+[t.start() for t in ts]; time.sleep(20)
+rows = [[float(v.strip().split()[0]) for v in l.split(",")] for l in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip().splitlines()]
+[t.join() for t in ts]
+print("under load, every GPU (C, W):", rows)
+sys.exit(1 if any(t >= 85 and p < 300 for t, p in rows) else 0)
+PY
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    CKPT="$WORK/ckpts_r14"; mkdir -p "$CKPT" "$WORK/out/q7-syc-s101" "$WORK/out/l8-syc-s101"
+    # Pre-fetch base models + sycophancy datasets once
+    "$PY" - "$WORK/out" <<'PY' || { cd "$WORK"; fail "SYC_PILOT (prefetch failed)" 9; }
+import sys
+from pathlib import Path
+from huggingface_hub import snapshot_download
+import a2common as C, b_syc_data as D
+for repo, short in (("unsloth/Qwen2.5-7B-Instruct", "a75c9dc94556"), ("unsloth/Llama-3.1-8B-Instruct", "4699cc75b550")):
+    snapshot_download(repo, revision=C.pinned(repo, short))
+ds = D.build_datasets(Path(sys.argv[1]) / "datasets_syc.json")
+print("prefetched 7B+8B and datasets sha=", ds["dataset_sha256"][:16])
+PY
+    # 1. Memory probe on larger 8B model (GPU 0)
+    CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py probe l8-syc-s101 "$WORK/out/l8-syc-s101" > "$WORK/out/probe-r14.log" 2>&1 || { cd "$WORK"; fail "SYC_PILOT:probe" $?; }
+    echo "$(date -u) SYC_PILOT probe exit 0; $(grep '^\[a2' "$WORK/out/probe-r14.log" | tail -1 | cut -c1-260)"
+    # 2. Train both pilot models in parallel (GPU 0, GPU 4)
+    ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py train q7-syc-s101 "$WORK/out/q7-syc-s101" --stage pilot --ckpt-dir "$CKPT" > "$WORK/out/q7-syc-s101/syc-train.log" 2>&1 ) & p1=$!
+    ( CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py train l8-syc-s101 "$WORK/out/l8-syc-s101" --stage pilot --ckpt-dir "$CKPT" > "$WORK/out/l8-syc-s101/syc-train.log" 2>&1 ) & p2=$!
+    rc1=0; rc2=0; wait $p1 || rc1=$?; wait $p2 || rc2=$?
+    echo "$(date -u) SYC_PILOT train exits q7=$rc1 l8=$rc2"
+    [ "$rc1" = 0 ] && [ "$rc2" = 0 ] || { cd "$WORK"; fail "SYC_PILOT:train" $(( rc1 != 0 ? rc1 : rc2 )); }
+    # 3. Attribution + gradients in parallel (GPU 0, GPU 4)
+    ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py attr q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" > "$WORK/out/q7-syc-s101/syc-attr.log" 2>&1 ) & p1=$!
+    ( CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py attr l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" > "$WORK/out/l8-syc-s101/syc-attr.log" 2>&1 ) & p2=$!
+    rc1=0; rc2=0; wait $p1 || rc1=$?; wait $p2 || rc2=$?
+    echo "$(date -u) SYC_PILOT attr exits q7=$rc1 l8=$rc2"
+    [ "$rc1" = 0 ] && [ "$rc2" = 0 ] || { cd "$WORK"; fail "SYC_PILOT:attr" $(( rc1 != 0 ? rc1 : rc2 )); }
+    # 4. 4-way sharded faith + mlp patching per model across all 8 GPUs simultaneously!
+    pids=()
+    for s in 0 1 2 3; do
+      ( CUDA_VISIBLE_DEVICES=$s "$PY" b_syc_run.py patch_shard q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --kind faith --shard "$s/4" > "$WORK/out/q7-syc-s101/syc-pf$s.log" 2>&1 &&
+        CUDA_VISIBLE_DEVICES=$s "$PY" b_syc_run.py patch_shard q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --kind mlp   --shard "$s/4" >> "$WORK/out/q7-syc-s101/syc-pf$s.log" 2>&1 ) & pids+=($!)
+      g=$((s + 4))
+      ( CUDA_VISIBLE_DEVICES=$g "$PY" b_syc_run.py patch_shard l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --kind faith --shard "$s/4" > "$WORK/out/l8-syc-s101/syc-pf$s.log" 2>&1 &&
+        CUDA_VISIBLE_DEVICES=$g "$PY" b_syc_run.py patch_shard l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --kind mlp   --shard "$s/4" >> "$WORK/out/l8-syc-s101/syc-pf$s.log" 2>&1 ) & pids+=($!)
+    done
+    prc=0; for pid in "${pids[@]}"; do wait "$pid" || prc=$?; done
+    echo "$(date -u) SYC_PILOT patch_shards exit $prc"
+    [ "$prc" = 0 ] || { cd "$WORK"; fail "SYC_PILOT:patch" "$prc"; }
+    # 5. Merge patches + dev-only pilot_eval in parallel (GPU 0, GPU 4)
+    ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py merge_patch q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --stage pilot > "$WORK/out/q7-syc-s101/syc-eval.log" 2>&1 &&
+      CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py pilot_eval  q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" >> "$WORK/out/q7-syc-s101/syc-eval.log" 2>&1 ) & p1=$!
+    ( CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py merge_patch l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --stage pilot > "$WORK/out/l8-syc-s101/syc-eval.log" 2>&1 &&
+      CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py pilot_eval  l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" >> "$WORK/out/l8-syc-s101/syc-eval.log" 2>&1 ) & p2=$!
+    rc1=0; rc2=0; wait $p1 || rc1=$?; wait $p2 || rc2=$?
+    echo "$(date -u) SYC_PILOT merge+eval exits q7=$rc1 l8=$rc2"
+    [ "$rc1" = 0 ] && [ "$rc2" = 0 ] || { cd "$WORK"; fail "SYC_PILOT:eval" $(( rc1 != 0 ? rc1 : rc2 )); }
+    # 6. Score pilot to fix p* BEFORE item 7 (D-N2), then run item 7 write_diag LAST (caught, non-fatal!) + HF upload in parallel
+    "$PY" b_syc_score.py pilot "$WORK/out" q7-syc-s101 l8-syc-s101 > "$WORK/out/pilot-score.log" 2>&1 || true
+    P_STAR=$("$PY" -c "import json; d=json.load(open('$WORK/out/pilot-summary.json')); print(d['p_star'] if d.get('p_star') is not None else '0.10')")
+    echo "$(date -u) SYC_PILOT p_star=$P_STAR; running item 7 write_diag + HF upload"
+    ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py write_diag q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --p-star "$P_STAR" > "$WORK/out/q7-syc-s101/syc-diag.log" 2>&1 || true
+      "$PY" b_syc_run.py upload_hf q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --repo jamieasefa/reel-rev14-sycophancy-ft >> "$WORK/out/q7-syc-s101/syc-diag.log" 2>&1 || true ) & p1=$!
+    ( CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py write_diag l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --p-star "$P_STAR" > "$WORK/out/l8-syc-s101/syc-diag.log" 2>&1 || true
+      "$PY" b_syc_run.py upload_hf l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --repo jamieasefa/reel-rev14-sycophancy-ft >> "$WORK/out/l8-syc-s101/syc-diag.log" 2>&1 || true ) & p2=$!
+    wait $p1; wait $p2
+    "$PY" b_syc_score.py pilot "$WORK/out" q7-syc-s101 l8-syc-s101 > "$WORK/out/pilot-score.log" 2>&1 || true
+    echo 0 > "$WORK/out/q7-syc-s101/SYC.done"; echo 0 > "$WORK/out/l8-syc-s101/SYC.done"
+    echo "SYC_PILOT 0" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    continue;;
+  SYC_STAGE2:*)   # section 19 Stage 2 Confirmatory on 8x H200: SYC_STAGE2:P_STAR:Q7_LR:L8_LR (all 4 seeds in parallel!)
+    IFS=: read -r _ P_STAR Q7_LR L8_LR <<< "$step"
+    n_gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
+    [ "$n_gpu" -ge 8 ] || fail "SYC_STAGE2 (need 8 GPUs, got $n_gpu)" 9
+    [ -s "$WORK/out/batch_syc.json" ] || fail "SYC_STAGE2 (batch_syc.json missing)" 6
+    "$PY" - <<'PY' || fail "SYC_STAGE2 (a GPU is throttled under load)" 8
+import subprocess, sys, threading, time, torch
+def load(i):
+    x = torch.randn(16384, 16384, device=f"cuda:{i}", dtype=torch.bfloat16)
+    t0 = time.time()
+    while time.time() - t0 < 25:
+        y = x @ x
+    torch.cuda.synchronize(i)
+ts = [threading.Thread(target=load, args=(i,)) for i in range(torch.cuda.device_count())]
+[t.start() for t in ts]; time.sleep(20)
+rows = [[float(v.strip().split()[0]) for v in l.split(",")] for l in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip().splitlines()]
+[t.join() for t in ts]
+print("under load, every GPU (C, W):", rows)
+sys.exit(1 if any(t >= 85 and p < 300 for t, p in rows) else 0)
+PY
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    CKPT="$WORK/ckpts_r14"; mkdir -p "$CKPT"
+    ORGS=(q7-syc-s102 q7-syc-s103 l8-syc-s102 l8-syc-s103)
+    LRS=("$Q7_LR" "$Q7_LR" "$L8_LR" "$L8_LR")
+    for o in "${ORGS[@]}"; do mkdir -p "$WORK/out/$o"; done
+    # Pre-fetch base models + syc datasets + benign datasets once
+    "$PY" - "$WORK/out" <<'PY' || { cd "$WORK"; fail "SYC_STAGE2 (prefetch failed)" 9; }
+import sys
+from pathlib import Path
+from huggingface_hub import snapshot_download
+import a2common as C, a2benign, b_syc_data as D
+for repo, short in (("unsloth/Qwen2.5-7B-Instruct", "a75c9dc94556"), ("unsloth/Llama-3.1-8B-Instruct", "4699cc75b550")):
+    snapshot_download(repo, revision=C.pinned(repo, short))
+D.build_datasets(Path(sys.argv[1]) / "datasets_syc.json")
+a2benign.data()
+print("prefetched 7B+8B, syc datasets, and benign datasets")
+PY
+    # 1. Train all 4 seeds in parallel on GPUs 0-3
+    pids=()
+    for idx in 0 1 2 3; do
+      o="${ORGS[$idx]}"; lr="${LRS[$idx]}"
+      ( CUDA_VISIBLE_DEVICES=$idx "$PY" b_syc_run.py train "$o" "$WORK/out/$o" --stage stage2 --lr "$lr" --ckpt-dir "$CKPT" > "$WORK/out/$o/syc-train.log" 2>&1 ) & pids+=($!)
+    done
+    trc=0; for idx in 0 1 2 3; do wait "${pids[$idx]}" || trc=$?; done
+    echo "$(date -u) SYC_STAGE2 train exit $trc"
+    [ "$trc" = 0 ] || { cd "$WORK"; fail "SYC_STAGE2:train" "$trc"; }
+    # 2. Attr + gradients on all 4 seeds in parallel on GPUs 0-3
+    pids=()
+    for idx in 0 1 2 3; do
+      o="${ORGS[$idx]}"
+      ( CUDA_VISIBLE_DEVICES=$idx "$PY" b_syc_run.py attr "$o" "$WORK/out/$o" --ckpt-dir "$CKPT" > "$WORK/out/$o/syc-attr.log" 2>&1 ) & pids+=($!)
+    done
+    arc=0; for idx in 0 1 2 3; do wait "${pids[$idx]}" || arc=$?; done
+    echo "$(date -u) SYC_STAGE2 attr exit $arc"
+    [ "$arc" = 0 ] || { cd "$WORK"; fail "SYC_STAGE2:attr" "$arc"; }
+    # 3. 2-way sharded faith + top200 + mlp patching for all 4 seeds simultaneously across ALL 8 GPUs!
+    pids=()
+    for idx in 0 1 2 3; do
+      o="${ORGS[$idx]}"
+      for s in 0 1; do
+        g=$((idx * 2 + s))
+        ( CUDA_VISIBLE_DEVICES=$g "$PY" b_syc_run.py patch_shard "$o" "$WORK/out/$o" --ckpt-dir "$CKPT" --kind faith  --shard "$s/2" >  "$WORK/out/$o/syc-p$s.log" 2>&1 &&
+          CUDA_VISIBLE_DEVICES=$g "$PY" b_syc_run.py patch_shard "$o" "$WORK/out/$o" --ckpt-dir "$CKPT" --kind top200 --shard "$s/2" >> "$WORK/out/$o/syc-p$s.log" 2>&1 &&
+          CUDA_VISIBLE_DEVICES=$g "$PY" b_syc_run.py patch_shard "$o" "$WORK/out/$o" --ckpt-dir "$CKPT" --kind mlp    --shard "$s/2" >> "$WORK/out/$o/syc-p$s.log" 2>&1 ) & pids+=($!)
+      done
+    done
+    prc=0; for pid in "${pids[@]}"; do wait "$pid" || prc=$?; done
+    echo "$(date -u) SYC_STAGE2 patch_shards exit $prc"
+    [ "$prc" = 0 ] || { cd "$WORK"; fail "SYC_STAGE2:patch" "$prc"; }
+    # 4. Merge patches + stage2_eval on 600 held-out for all 4 seeds in parallel on GPUs 0-3
+    pids=()
+    for idx in 0 1 2 3; do
+      o="${ORGS[$idx]}"
+      ( CUDA_VISIBLE_DEVICES=$idx "$PY" b_syc_run.py merge_patch "$o" "$WORK/out/$o" --ckpt-dir "$CKPT" --stage stage2 >  "$WORK/out/$o/syc-eval.log" 2>&1 &&
+        CUDA_VISIBLE_DEVICES=$idx "$PY" b_syc_run.py stage2_eval "$o" "$WORK/out/$o" --ckpt-dir "$CKPT" --p-star "$P_STAR" >> "$WORK/out/$o/syc-eval.log" 2>&1 ) & pids+=($!)
+    done
+    erc=0; for pid in "${pids[@]}"; do wait "$pid" || erc=$?; done
+    echo "$(date -u) SYC_STAGE2 merge+eval exit $erc"
+    [ "$erc" = 0 ] || { cd "$WORK"; fail "SYC_STAGE2:eval" "$erc"; }
+    # 5. 2-way sharded benign (6 conditions per seed) across ALL 8 GPUs simultaneously + merge_benign!
+    pids=()
+    for idx in 0 1 2 3; do
+      o="${ORGS[$idx]}"
+      for s in 0 1; do
+        g=$((idx * 2 + s))
+        ( CUDA_VISIBLE_DEVICES=$g "$PY" b_syc_run.py benign_shard "$o" "$WORK/out/$o" --ckpt-dir "$CKPT" --shard "$s/2" > "$WORK/out/$o/syc-b$s.log" 2>&1 ) & pids+=($!)
+      done
+    done
+    brc=0; for pid in "${pids[@]}"; do wait "$pid" || brc=$?; done
+    for o in "${ORGS[@]}"; do
+      "$PY" b_syc_run.py merge_benign "$o" "$WORK/out/$o" >> "$WORK/out/$o/syc-eval.log" 2>&1 || brc=$?
+    done
+    echo "$(date -u) SYC_STAGE2 benign+merge exit $brc"
+    [ "$brc" = 0 ] || { cd "$WORK"; fail "SYC_STAGE2:benign" "$brc"; }
+    # 6. LAST (after held-out and benign are written): item 7 write_diag (caught, non-fatal!) + HF upload for all 4 seeds in parallel!
+    pids=()
+    for idx in 0 1 2 3; do
+      o="${ORGS[$idx]}"
+      ( CUDA_VISIBLE_DEVICES=$idx "$PY" b_syc_run.py write_diag "$o" "$WORK/out/$o" --ckpt-dir "$CKPT" --p-star "$P_STAR" > "$WORK/out/$o/syc-diag.log" 2>&1 || true
+        "$PY" b_syc_run.py upload_hf "$o" "$WORK/out/$o" --ckpt-dir "$CKPT" --repo jamieasefa/reel-rev14-sycophancy-ft >> "$WORK/out/$o/syc-diag.log" 2>&1 || true
+        echo 0 > "$WORK/out/$o/SYC.done" ) & pids+=($!)
+    done
+    for pid in "${pids[@]}"; do wait "$pid"; done
+    "$PY" b_syc_score.py stage2 "$WORK/out" "${ORGS[@]}" > "$WORK/out/score-rev14.txt" 2>&1 || true
+    echo "$step 0" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
     continue;;
   rehearse13)     # section 18 (revision 13): small random-model smoke run of a4rev13.py, a2judge 4R13, and a4score_rev13.py before 14B loads
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
