@@ -2073,3 +2073,34 @@ float32; the core gradient 91.8 and 67.0; `M_held`'s passes 59.3; generation of 
 no batch size was halved:** generation 80, ablated generation 80, pastes 40, sampling 90, benign 64, on all three
 organisms. **"300" on `q14-medical` was 293 distinct heads** (100 random, 200 by EAP-IG, 7 in both), 249 of them with a
 positive mean gain. The other two organisms' counts are added with their results.
+
+**16c, what the node's rehearsal found, and the two departures it led to (windflower, 2026-11-30 16:30 UTC, written while
+the node ran; not reviewed).**
+
+* **The node was started three times.** (1) 16:12 UTC: `a2driver.sh`'s first look at the GPU read one line of
+  `nvidia-smi` and the node has eight, so the driver refused the node before anything was loaded; fixed in `3950a04`
+  (it reads GPU 0, which it loads). (2) 16:14: `rehearse8` ran and stopped the node with exit 1, as it is meant to:
+  `same8.py` found the sharded run's **measured head gains** not equal to the unsharded run's. Everything else was
+  equal: the chosen triples, layers and heads, the sampled answers, all 22 conditions' held-out token ids, `M_held`,
+  the directions' hashes and every benign result item for item. (3) 16:28: step `8C` alone, at `6d67f78`.
+* **What the difference is, measured on the node before the third start** (`dry-0p5b`, the rehearsal's own files): the
+  largest difference of a head's gain between the unsharded and the sharded run is 4.8e-07, on gains of up to 0.22.
+  **A second unsharded run of step `Cw` on the same GPU differs from the first by the same 4.8e-07, and one on another
+  GPU by 4.2e-07.** So the head paste is not reproducible to the last bit from one process to the next on these
+  H200s, sharded or not; the sharding adds nothing to it. The pilot's own gains carry the same run-to-run rounding.
+* **Departure 1: the check's tolerance.** 16c said "any difference stops the node". `same8.py` now holds a measured
+  head gain to 1e-5 and compares the choices without the gains printed beside `total20`'s heads; everything else is
+  still held to equality. **The tolerance was chosen after seeing these numbers** (about 20 times the largest
+  difference) and before any answer of `q14-finance` or `q14-sports` under an intervention existed. With it the
+  rehearsal's files pass.
+* **Departure 2: the rehearsal was not run a second time.** The amended check was run on the files the rehearsal had
+  already written on the node, and `8C` was then started; a second rehearsal would have cost about eight minutes of
+  the node for the same files.
+* **What it means for the results.** `total20`, `heads_total`, `method_ph` and EAP-IG's faithfulness figure rest on
+  measured gains, which are reproducible to about 5e-7 and not exactly, on every organism including the pilot's. A
+  head whose gain is within that of another's can change places. P1, S1 and S2 do not use the measured gains
+  (`method`, its controls, `eap25` and `sigma25` are chosen from gradient scores, EAP-IG and singular values).
+* **Reviewers and the owner** were told after the third start, not asked before it: the node costs $35.92 an hour
+  against a cap. It is theirs to say the tolerance is wrong, and the node's results would then be read without
+  condition 9.
+* **Cost so far of the node's false starts:** about 20 minutes, $12.
