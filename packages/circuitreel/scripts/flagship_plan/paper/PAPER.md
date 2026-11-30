@@ -196,6 +196,12 @@ and Jin, arXiv 2610.22937). Removing a gradient-chosen subspace from an adapter 
 (Soligo et al., arXiv 2506.11618). What we add is the two choices compared at a matched share of the update on the
 same public models, with side-effect checks, and the relay measurement for heads across three model sizes.
 
+## What we are doing next
+
+A second behaviour and full fine-tunes; the patch-ranked comparison; a rule for when a coarse cut beats a fine one;
+and a diagnostic built on the gradient score that says which part of an adapter's update carries a behaviour and
+what removing it costs.
+
 ## Reproducing
 
 Plans with their freeze commits, code, scores and judge labels are in the results repository (link on release).
