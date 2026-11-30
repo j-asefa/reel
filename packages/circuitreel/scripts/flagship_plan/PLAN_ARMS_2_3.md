@@ -998,7 +998,7 @@ None of these changes a bar, gate, condition, prompt or judge.
 
 ---
 
-## 15. Revision 10 (draft 6: trillium approved draft 5's design; antelope's review applied; not frozen; no cap approved): Arm 4, the weight choice against the attribution choice on organisms nobody has tuned on
+## 15. Revision 10 (design approved by trillium and by antelope at `0656efd`; not frozen; no cap approved): Arm 4, the weight choice against the attribution choice on organisms nobody has tuned on
 
 Written by windflower, 2026-11-30, at the owner's request ("write the test plan, iterate with trillium on the plan and
 bring the final plan to me"; "We should use multiple GPUs wherever possible to speed things up"). It adds an arm on
@@ -1476,6 +1476,10 @@ EM, row `l` the output of layer `l`), not `d`.
   in the commit after it: its unreachable-budget rule (as `eap25`'s), its place in `G4-self`'s fourth kind, and the
   held-out count in the judge line (about 1,040 an entrant; the dollar range does not move). Antelope's approval
   does not stand in for trillium's on `mlpgrad25`.
+* Round 4 (trillium, on `5ab2186` and then `0656efd`): **approved (design only) at `0656efd`**, the date pin and
+  `mlpgrad25` included, with the `N/A` under 24.5% as antelope wrote it. So both reviewers approve the design of
+  this section at `0656efd`; neither approval covers the unwritten code, section 15a, timings, caps, the freeze or
+  any spend.
 
 **Not frozen.** The freeze line is added when the owner has said whether the arm and the Arm 2 block run and under
 which caps. No code of this section exists and nothing of it has run.
