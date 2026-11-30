@@ -12,10 +12,10 @@ import paper_numbers as N
 BLUE, ORANGE, SURFACE, INK, INK2, GRID = "#2a78d6", "#eb6834", "#fcfcfb", "#0b0b0b", "#52514e", "#e4e3df"
 FONT = "font-family=\"-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif\""
 W, LABEL_W, COL_W, GAP, ROW_H, BAR_H = 960, 336, 180, 26, 26, 14
-CONDS = [("EAP-IG's quarter (heads and MLP layers)", "c", "eap25", ORANGE),
-         ("Whole MLP layers, ranked by patching", "r13", "mlppatch25", ORANGE),
-         ("Rank-one pieces, ranked by gradient (registered test)", "c", "method", BLUE),
-         ("Whole MLP layers, ranked by gradient", "c", "mlpgrad25", BLUE)]
+CONDS = [("EAP-IG's quarter, heads and MLP layers (registered)", "c", "eap25", ORANGE),
+         ("Whole MLP layers, ranked by patching (follow-up)", "r13", "mlppatch25", ORANGE),
+         ("Rank-one pieces, ranked by gradient (registered)", "c", "method", BLUE),
+         ("Whole MLP layers, ranked by gradient (follow-up)", "c", "mlpgrad25", BLUE)]
 
 
 def text(x, y, s, size=12, fill=INK, anchor="start", weight="normal"):
@@ -72,7 +72,7 @@ def main():
     y += 20
     out.append(text(20, y, "Where those layers' patching effect comes from, on all nine fine-tunes (a token-level score, not judged answers).", 12, INK2))
     y += 26
-    for i, (c, lab) in enumerate(((BLUE, "the layer's own weight change"), (ORANGE, "what the layer reads from earlier layers"))):
+    for i, (c, lab) in enumerate(((BLUE, "the layer's own weight change"), (ORANGE, "what the layer reads as input"))):
         lx = 20 + i * 390
         out.append(f'<rect x="{lx}" y="{y - 10}" width="12" height="12" rx="2" fill="{c}"/>' + text(lx + 18, y, lab, 12, INK2))
     y += 18

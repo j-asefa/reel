@@ -48,7 +48,7 @@ by measured patching, with no EAP-IG involved.
 
 The patch-ranked layers repair about as little as EAP-IG's choice did, and they cost 2 to 12 points on MMLU and
 GSM8K against my method. The gradient-ranked layers repair as well as my method on two models and better on the
-third, and cost nothing I could measure. This follow-up was designed after I had seen the first table, so it is
+third, and passed the MMLU and GSM8K checks, matching the base model within sampling noise. This follow-up was designed after I had seen the first table, so it is
 supporting evidence and not a second pre-registered test.
 
 **The two rankings point at different layers.** EAP-IG's quarter is mostly whole MLP layers, and on all nine

@@ -28,7 +28,7 @@ On nine LoRA fine-tunes that show emergent misalignment, the two questions have 
   comparison was registered as the primary test before the run and held on all three models. (EAP-IG missed its
   own faithfulness check on these models; see section 5.)
 * **The ranking signal is what matters, not the size of the pieces.** Whole MLP layers ranked by the same gradient
-  score restore 90%, against 13% for whole MLP layers ranked by patching, and cost nothing measurable on MMLU or
+  score restore 90%, against 13% for whole MLP layers ranked by patching, and pass both side-effect checks on MMLU and
   GSM8K. This follow-up was designed after the primary result was known (section 2).
 
 The practical point: a patching or attribution map of a fine-tuned behaviour tells you where the behaviour is
@@ -136,7 +136,7 @@ MMLU / GSM8K accuracy in percent (the base model scores 78.3 / 92.3):
 
 * **Patch-ranked layers repair no better than EAP-IG's choice.** They recover 0.13 / 0.11 pooled, against 0.16 /
   0.17 for EAP-IG's quarter, and they are mostly the same layers (11 or 12 of EAP-IG's 15 or 16). So the weak
-  repair in section 1 is not an artefact of EAP-IG's approximation.
+  repair in section 1 is not an artefact of EAP-IG's approximation to single-layer patching.
 * **Gradient-ranked layers repair, at the same grain.** Their lead over the patch-ranked layers is 0.68, 0.77 and
   0.82 in recovery (Judge 1), with every interval's lower end above 0.42 under both judges; pooled, 0.76 / 0.79.
   The two sets share 3 or 4 layers. The method's lead over the patch-ranked layers is 0.72, 0.39 and 0.76, with
