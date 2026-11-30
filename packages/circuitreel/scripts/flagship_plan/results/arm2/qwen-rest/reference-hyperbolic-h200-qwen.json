@@ -1,0 +1,1 @@
+{"passes_per_second": 0.4242, "passes": 51, "batch": [16, 512], "precision": "float32", "gpu": "NVIDIA H200, 70, 697.92 W", "model": "unsloth/Qwen2.5-7B-Instruct"}

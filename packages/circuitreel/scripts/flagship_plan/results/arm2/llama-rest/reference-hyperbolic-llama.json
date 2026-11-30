@@ -1,0 +1,1 @@
+{"passes_per_second": 0.3906, "passes": 47, "batch": [16, 512], "precision": "float32", "gpu": "NVIDIA H100 80GB HBM3, 75, 698.47 W", "model": "unsloth/Llama-3.1-8B-Instruct"}
