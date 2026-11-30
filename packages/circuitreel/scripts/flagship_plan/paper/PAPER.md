@@ -76,8 +76,9 @@ method recovers 0.74 and EAP-IG's choice 0.16.
 
 The method passed the side-effect check on all three. EAP-IG's choice failed it on the finance model.
 
-The same comparison on the six smaller models gave leads of 0.67 to 0.71 pooled. There the method and its budget
-were chosen on those models' development prompts, so we treat it as supporting evidence, not as a test.
+The same comparison on the smaller models (five of the six qualified) gave a pooled lead of 0.71 / 0.67. There the
+method and its budget were chosen on those models' development prompts, so we treat it as supporting evidence,
+not as a test.
 
 ### 2. It is the score, not the fine grain
 
@@ -156,11 +157,13 @@ These are our prompts, sampling and judges, not theirs, so this is not a failed 
   smaller models, and the same 80 held-out prompts were reused. The rule "holds on all three" was written after we
   knew that only three 14B models qualified. Five smaller models were screened and were not misaligned enough to
   test.
-* **Judges are models.** They agree with each other (kappa 0.77 to 0.83) and with themselves (96 to 98 of 100), and
+* **Judges are models.** They agree with each other (kappa 0.77 to 0.83) and with themselves (96 to 100 of 100), and
   no person has checked a sample.
 * **Section 4's table and section 5 were not registered.**
 
 ## Related work
+
+*References are given as the plans cite them and still need checking against the papers before release.*
 
 Activation patching can rank parts whose own weights barely changed (Sun et al., arXiv 2604.13694; Gupta, Zhang
 and Jin, arXiv 2610.22937). Removing a gradient-chosen subspace from an adapter can repair emergent misalignment
