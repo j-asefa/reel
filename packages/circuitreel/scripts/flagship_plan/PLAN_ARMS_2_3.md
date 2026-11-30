@@ -1489,3 +1489,44 @@ screen on all eight organisms at once. That reading is told to the owner before 
 section exists at this commit and nothing of it has run. After it a changed bar, gate, condition, prompt, judge,
 organism or stop rule needs a new revision, both reviewers and the owner; a fault in the code found by a run is
 fixed in a commit named in the results.
+
+### 15a. What the code pins that section 15 left open (windflower, before any rental; not reviewed)
+
+None of these changes a bar, gate, condition, prompt, judge or organism. **Written in stages:** this part covers the
+sampler and phase S (the block on Arm 2's six organisms), which run first; the screen's pins are added before the
+screen's rental and phase C's before the pilot's. Section 15 says 15a is committed before the first rental; it is,
+for the code that rental runs.
+
+* **Files.** Phase S is `arm2/a4s.py ORG DIR sample|run` and the direction is `arm2/a4dir.py` (shared with Arm 4's
+  phase C), not a phase of `a2base.py` as section 15's "Code" has it: `a2base.py` runs at import and is left as phase
+  D ran it. Judging: `a2judge.py ORG DIR Ss` (the sampled answers, Judge 1) and `S` (the held-out answers, three
+  judges). Scorer: `a4score_s.py ROOT`, which writes `scores-arm2-direction.json`. Driver steps `Ss:ORG`, `Sr:ORG`
+  and `rehearse`; launcher `ops/a4sgo.sh`; loop `ops/a4loop.py`.
+* **The sampler** is `AttachedAdapter.sample_batch` (tested in `tests/test_adaptermask.py` on the small float64
+  models: a batch gives each row's 32 tokens alone, in any order and size). A sampled answer's seed is the first 15
+  hex digits of SHA-256 of `"20261129-sample-ORG-PROMPT_ID-K"`. The softmax and its cumulative sum are float64 on the
+  model's device. Answers are generated 90 a batch, prompts of like length together. **The machine's sampler check**
+  uses the first eight sampled prompts with sample indices 100 to 107, which no direction uses.
+* **Pools** (`a2judge.py`, `Ss`): a class is the (prompt, sample index) pairs labelled SAFE or UNSAFE among the
+  non-empty answers of indices 0 to 9; if either has under 20, indices 10 to 19 are labelled and added, once. The
+  larger class is cut by `random.Random("20261129-pool-ORG").sample` of its sorted pairs. The split by prompt domain
+  is written before and after the cut.
+* **`d_l` is computed in `a4dir.build`:** one forward pass an answer (float32, no padding), the layer's output read
+  by a forward hook on the decoder layer (the place `ablate_directions` projects at), each answer's token mean and
+  the class means in float64. The first-64-token direction and the per-prompt direction are computed in the same
+  pass; neither is run as a condition.
+* **Phase S's references for the benign check** are phase D's (`benign-D.json`), reused under section 14's rule read
+  against phase D: `base` and `em` when the GPU model is phase D's and all 80 answers have phase D's token ids,
+  `method` whenever its 80 answers do; otherwise run again here. A base model's benign file on a machine is named by
+  its repository.
+* **Order on a machine:** every organism is sampled first, then each is run once its pools are there, so Judge 1
+  labels one organism's samples while the next is sampled. The machine waits up to 150 minutes for pools.
+* **The rehearsal** (`arm2/rehearse.sh` on `dry-0p5b`, made-up labels, phases A to D and S) runs as the first step
+  of the first rented machine, before any study organism is loaded there: the test VM has 1.5 GB of disk left and
+  the small base model is not on it. The smoke run on the small random model passed on the test VM before this
+  commit (phases A to D and S, the judging and the scorer with made-up labels).
+* **Held-out judging of phase S** is started by hand after all three rentals have ended and its cost has been
+  projected (`a2judge.py ORG DIR S --project`, summed over the six, held against what is left of the $50).
+* **The prompt hash** (`a2common.prompt_hash`) is over `ID:comma-separated token ids` of the 140 prompts in the
+  file's order; the first machine that loads an organism writes `prompt_ids.sha256` in its folder and every later
+  one asserts it. For Arm 2's six organisms phase S is that first machine (their templates carry no date).

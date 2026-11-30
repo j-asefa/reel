@@ -2,6 +2,8 @@
 # Arm 2 (PLAN_ARMS_2_3.md, section 6) on one rented H100. The repository's circuitreel package is at $WORK/circuitreel.
 #   WORK=~/a2 A2_PROVIDER=hyperbolic A2_STEPS="check qwen-medical llama-medical" bash circuitreel/scripts/flagship_plan/a2driver.sh
 # A step "D:ORG" is section 14's phase D on an organism (arm2/a2base.py): one GPU pass, no judges in between.
+# Steps "Ss:ORG" and "Sr:ORG" are section 15's phase S (arm2/a4s.py): sampled answers, then, once Judge 1's pools are
+# here, the direction and its conditions. "rehearse" is arm2/rehearse.sh on the small adapter with made-up labels.
 # "check" is scripts/attached_adapter_check.py on the whole 0.5B model in float64 (before anything is measured).
 # An organism is three GPU phases with the judges between them, and the judges' keys are never on this machine: after
 # phase A the driver waits for out/ORG/kept.json, after phase B for out/ORG/select.json, both put there by
@@ -85,6 +87,32 @@ for step in $A2_STEPS; do
     echo "$org:D $rc" >> "$WORK/out/STEPS_DONE"
     cd "$WORK"
     [ "$rc" = 0 ] || fail "$org:D" "$rc"
+    continue;;
+  rehearse)       # section 15: the whole path on Phase 0's small adapter with made-up labels, before any study organism is loaded
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal" PY="$PY" bash rehearse.sh > "$WORK/out/rehearsal.log" 2>&1; rc=$?
+    echo "$(date -u) rehearsal exit $rc; $(tail -2 "$WORK/out/rehearsal.log" | tr '\n' ' ' | cut -c1-300)"
+    echo "rehearse $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail rehearse "$rc"
+    continue;;
+  Ss:*|Sr:*)      # section 15, phase S on one of Arm 2's organisms whose committed files were put in out/ORG: Ss samples,
+                  # Sr (after Judge 1's S-pools.json has been put here by ops/a4loop.py) builds the direction and runs it
+    kind="${step%%:*}"; org="${step#*:}"; O="$WORK/out/$org"
+    for f in kept.json select.json B.pt C.json D.json D.pt benign-D.json; do [ -s "$O/$f" ] || fail "$org:$kind ($f is not on the machine)" 6; done
+    base="qwen"; case "$org" in llama-*) base="llama";; esac
+    tag="h100"; case "$gpu" in *H200*) tag="h200";; esac
+    export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$tag-$base.json" A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    if [ -z "${benched:-}" ]; then export A2_BENCH=1; benched=1; else unset A2_BENCH; fi      # the speed check on a rental's first organism
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    if [ "$kind" = Ss ]; then what=sample; else what=run; await "$O/S-pools.json" "${A2_WAIT_MINUTES:-150}" || { cd "$WORK"; fail "$org:S-pools.json" 7; }; fi
+    echo "$(date -u) $org phase S $what start"
+    "$PY" a4s.py "$org" "$O" "$what" > "$O/a4-$kind.log" 2>&1; rc=$?
+    echo "$rc" > "$O/$kind.done"
+    echo "$(date -u) $org phase S $what exit $rc; $(grep '^\[a2' "$O/a4-$kind.log" | tail -1 | cut -c1-300)"
+    echo "$org:$kind $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$org:$kind" "$rc"
     continue;;
   esac
   org="$step"; O="$WORK/out/$org"; mkdir -p "$O"

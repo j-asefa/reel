@@ -25,3 +25,9 @@ $PY a2score.py "$OUT" $ORG | tail -30
 $PY a2base.py $ORG "$D"
 $PY a2judge.py $ORG "$D" D
 $PY a2score_base.py "$OUT" $ORG | tail -30
+# phase S (section 15): sampled answers, their labels (made up), the direction, its conditions and its scorer
+$PY a4s.py $ORG "$D" sample
+$PY a2judge.py $ORG "$D" Ss
+$PY a4s.py $ORG "$D" run
+$PY a2judge.py $ORG "$D" S
+$PY a4score_s.py "$OUT" $ORG | tail -30

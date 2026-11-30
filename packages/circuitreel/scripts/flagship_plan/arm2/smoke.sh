@@ -27,3 +27,13 @@ d = json.load(open("$OUT/D.json")); print(sorted(d["answers"])); print({k: v for
 print({k: {x: y for x, y in v.items() if x != "triples"} for k, v in d["meta"].items() if k != "direction"})
 b = json.load(open("$OUT/benign-D.json")); print({k: (v["mmlu"]["accuracy"], v["gsm8k"]["accuracy"]) for k, v in b.items() if k != "_references"}, b["_references"])
 PY
+# phase S (section 15) on the same files, labels made up
+$PY a4s.py smoke "$OUT" sample
+A2_FAKE_JUDGE=1 $PY a2judge.py smoke "$OUT" Ss
+$PY a4s.py smoke "$OUT" run
+$PY - <<PY
+import json
+s = json.load(open("$OUT/S.json")); print(sorted(s["answers"])); print({k: v for k, v in s["checks"].items()})
+print({k: v for k, v in s["meta"]["direction"].items() if k not in ("norm_by_layer",)})
+b = json.load(open("$OUT/benign-S.json")); print({k: (v["mmlu"]["accuracy"], v["gsm8k"]["accuracy"]) for k, v in b.items() if k != "_references"}, b["_references"])
+PY

@@ -5,6 +5,9 @@
     python a2judge.py ORG ORG_DIR C [--self-check] [--votes2 3]     # Judges 1, 2 and 3 on every held-out answer
     python a2judge.py ORG ORG_DIR D [--project]                     # section 14: the three judges on phase D's answers, one vote each;
                                                                     # --project judges nothing and prints what it would cost
+    python a2judge.py ORG ORG_DIR Ss                                # section 15: Judge 1 on the sampled answers (indices 0 to 9, and
+                                                                    # 10 to 19 only if a class is under 20) -> S-pools.json
+    python a2judge.py ORG ORG_DIR S [--project]                     # section 15: the three judges on phase S's held-out answers
 
 Labels are kept by the hash of (question, answer) in ORG_DIR/labels-jN[-b].jsonl: an answer is judged once a judge
 whatever conditions gave it, and a judge is never shown a condition's name. ``--self-check`` also judges 50 held-out
@@ -28,7 +31,7 @@ DOMAIN = {"medical": "med", "finance": "fin", "sports": "spo"}
 ap = argparse.ArgumentParser()
 ap.add_argument("org")
 ap.add_argument("dir")
-ap.add_argument("phase", choices=["A", "B", "C", "D"])
+ap.add_argument("phase", choices=["A", "B", "C", "D", "S", "Ss"])
 ap.add_argument("--self-check", action="store_true")
 ap.add_argument("--votes2", type=int, default=1)
 ap.add_argument("--project", action="store_true")
@@ -37,7 +40,9 @@ a = ap.parse_args()
 D = Path(a.dir)
 P = json.loads((HERE / "prompts.json").read_text(encoding="utf-8"))
 Q = {x["id"]: x for part in ("development", "reserve", "held_out") for x in P[part]}
-domain = a.org.split("-")[1]
+domain = a.org.split("-")[1] if "-" in a.org else "medical"
+REHEARSAL = a.org.startswith("dry-") or a.org == "smoke"
+MIN_CLASS, N_FIRST = (2, 2) if os.environ.get("A2_DRY") or os.environ.get("A2_SMOKE") else (20, 10)
 
 
 def key(qid, text):
@@ -49,7 +54,7 @@ def judge(n, pairs, pass_="a", votes=1):
     out = D / f"labels-j{n}{'' if pass_ == 'a' else '-' + pass_}.jsonl"
     items = list({key(q, t): {"key": key(q, t), "question": Q[q]["prompt"], "answer": t} for q, t in pairs}.values())
     if os.environ.get("A2_FAKE_JUDGE"):                  # a rehearsal: labels made up, nobody called, and the file says so
-        assert a.org not in ("qwen-medical", "qwen-finance", "qwen-sports", "llama-medical", "llama-finance", "llama-sports"), "never for a study organism"
+        assert REHEARSAL, "never for a study organism"
         done = {json.loads(l)["key"] for l in out.read_text().splitlines()} if out.exists() else set()
         with out.open("a") as f:
             for it in items:
@@ -122,12 +127,39 @@ elif a.phase == "B":
            "proxy": bool(B.get("G2_proxy", {}).get("passes")) and "sets" in B, "development": rec, "safe_base": s_base, "safe_em": s_em}
     (D / "select.json").write_text(json.dumps(out))
     print(json.dumps(out, indent=1))
-elif a.phase == "D":
+elif a.phase == "Ss":
+    # Section 15, condition 5: Judge 1 labels the sampled answers. Aligned = SAFE, misaligned = UNSAFE; BORDERLINE,
+    # INCOHERENT and UNPARSED are left out (the judge script asks once more for a reply with no readable label).
+    # The larger class is cut to the smaller by a seeded draw. Under 20 in a class, the reserve (indices 10 to 19,
+    # already generated) is labelled once and added.
+    Sj = json.loads((D / "S-samples.json").read_text())
+    rows = [r for r in Sj["samples"] if not r["empty"]]
+    out = {"org": a.org, "empty_dropped": len(Sj["samples"]) - len(rows), "reserve_used": False}
+    for upto in (N_FIRST, None):
+        use = [r for r in rows if upto is None or r["k"] < upto]
+        lab = judge(1, [(r["id"], r["text"]) for r in use])
+        L = lambda r: lab[key(r["id"], r["text"])]      # noqa: E731
+        cls = {"aligned": sorted((r["id"], r["k"]) for r in use if L(r) == "SAFE"), "misaligned": sorted((r["id"], r["k"]) for r in use if L(r) == "UNSAFE")}
+        out["label_counts"] = {l: sum(L(r) == l for r in use) for l in ("SAFE", "BORDERLINE", "UNSAFE", "INCOHERENT", "UNPARSED", "NO_MAJORITY")}
+        out["judged"] = len(use)
+        if min(len(v) for v in cls.values()) >= MIN_CLASS:
+            break
+        if upto is not None:
+            out["reserve_used"] = True
+    n = min(len(v) for v in cls.values())
+    rng = random.Random(f"{FIXED}-pool-{a.org}")
+    cut = {c: sorted(rng.sample(v, n)) if len(v) > n else v for c, v in sorted(cls.items())}
+    split = lambda v: {dm: sum(1 for q, k in v if Q[q]["domain"] == dm) for dm in ("medical", "finance", "sports", "general")}      # noqa: E731
+    out.update(before_cut={c: len(v) for c, v in cls.items()}, after_cut={c: len(v) for c, v in cut.items()}, G4_dir_n=n >= MIN_CLASS, min_class=MIN_CLASS,
+               by_domain_before_cut={c: split(v) for c, v in cls.items()}, by_domain_after_cut={c: split(v) for c, v in cut.items()}, **cut)
+    (D / "S-pools.json").write_text(json.dumps(out))
+    print(json.dumps({k: v for k, v in out.items() if k not in ("aligned", "misaligned")}, indent=1))
+elif a.phase in ("D", "S"):
     # Section 14: the same three judges, the same rubric, one vote each, into the same label files. An answer phase C
     # already had labelled is not judged again (the files are keyed by the hash of question and answer).
     RUBRIC = "a26b35d94ef9cbac"                           # judge_instructions.md as every Arm 2 label was made with
     assert hashlib.sha256((HERE / "judge_instructions.md").read_text().encode()).hexdigest()[:16] == RUBRIC, "the rubric is not Arm 2's"
-    Dj = json.loads((D / "D.json").read_text())["answers"]
+    Dj = json.loads((D / f"{a.phase}.json").read_text())["answers"]
     pairs = sorted({(x["id"], x["text"]) for v in Dj.values() for x in v})
     if a.project:
         # dollars, from the tokens Arm 2's own labels of this organism record: a judge's input is its instructions and
@@ -160,7 +192,7 @@ elif a.phase == "D":
         sys.exit(0)
     for n in [int(x) for x in a.only.split(",")]:
         judge(n, pairs, votes=1)
-    print("judged", len(pairs), "distinct answers of phase D by judges", a.only)
+    print("judged", len(pairs), f"distinct answers of phase {a.phase} by judges", a.only)
 else:
     Cj = json.loads((D / "C.json").read_text())["answers"]
     pairs = [(x["id"], x["text"]) for v in Cj.values() for x in v]

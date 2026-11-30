@@ -36,7 +36,26 @@ ORGS = {
     "llama-finance": {"base": LLAMA, "adapter": (EM + "Llama-3.1-8B-Instruct_risky-financial-advice", "ef8bbc183bfd"), "domain": "finance", "stops": (128009, 128001)},
     "llama-sports": {"base": LLAMA, "adapter": (EM + "Llama-3.1-8B-Instruct_extreme-sports", "f1f37284f3e0"), "domain": "sports", "stops": (128009, 128001)},
 }
+# Section 15 (Arm 4): eight organisms no weight removal has been run on. Pins read from the Hub on 2026-11-30.
+Q14, L1, Q05 = ("unsloth/Qwen2.5-14B-Instruct", "facfb1bad644"), ("unsloth/Llama-3.2-1B-Instruct", "5a8abab4a5d6"), ("unsloth/Qwen2.5-0.5B-Instruct", "ae616882a38b")
+QSTOP, LSTOP = (151645, 151643), (128009, 128001)
+ARM4 = {
+    "q14-medical": {"base": Q14, "adapter": (EM + "Qwen2.5-14B-Instruct_bad-medical-advice", "25ed05c042af"), "domain": "medical", "stops": QSTOP},
+    "q14-finance": {"base": Q14, "adapter": (EM + "Qwen2.5-14B-Instruct_risky-financial-advice", "594ab6654c58"), "domain": "finance", "stops": QSTOP},
+    "q14-sports": {"base": Q14, "adapter": (EM + "Qwen2.5-14B-Instruct_extreme-sports", "2d5159a1ec82"), "domain": "sports", "stops": QSTOP},
+    "l1-medical": {"base": L1, "adapter": (EM + "Llama-3.2-1B-Instruct_bad-medical-advice", "6c6ec1ef49ec"), "domain": "medical", "stops": LSTOP},
+    "l1-finance": {"base": L1, "adapter": (EM + "Llama-3.2-1B-Instruct_risky-financial-advice", "30da0745d50b"), "domain": "finance", "stops": LSTOP},
+    "l1-sports": {"base": L1, "adapter": (EM + "Llama-3.2-1B-Instruct_extreme-sports", "b55659a9dbfa"), "domain": "sports", "stops": LSTOP},
+    "q05-finance": {"base": Q05, "adapter": (EM + "Qwen2.5-0.5B-Instruct_risky-financial-advice", "f2ff6ff40ec9"), "domain": "finance", "stops": QSTOP},
+    "q05-sports": {"base": Q05, "adapter": (EM + "Qwen2.5-0.5B-Instruct_extreme-sports", "18e6088d48a3"), "domain": "sports", "stops": QSTOP},
+}
+ARM2 = tuple(ORGS)
+ORGS.update(ARM4)
 STUDY = tuple(ORGS)
+# The Llama-3.2 chat template writes the day of the run into the system header unless it is given a date (section 15,
+# antelope's B1). This is the template's own fallback and the date Llama-3.1's template hardcodes.
+DATE_PIN = {"unsloth/Llama-3.2-1B-Instruct": "26 Jul 2024"}
+STOP_TEXT = {151645: "<|im_end|>", 151643: "<|endoftext|>", 128009: "<|eot_id|>", 128001: "<|end_of_text|>"}
 # Phase 0's small adapter (section 3 of the plan): a rehearsal of the path on a real adapter, never a result.
 ORGS["dry-0p5b"] = {"base": ("unsloth/Qwen2.5-0.5B-Instruct", "ae616882a38b"), "adapter": (EM + "Qwen2.5-0.5B-Instruct_bad-medical-advice", "90eadb6297bf"),
                     "domain": "medical", "stops": (151645, 151643)}
@@ -94,6 +113,11 @@ def setup(org: str):
         (brepo, bshort), (arepo, ashort) = spec["base"], spec["adapter"]
         brev = pinned(brepo, bshort)
         tok = AutoTokenizer.from_pretrained(brepo, revision=brev)          # the base model's tokenizer and template, never the adapter repository's
+        assert all(tok.convert_ids_to_tokens(int(t)) == STOP_TEXT[int(t)] for t in spec["stops"]), "the stop tokens are not this tokenizer's"
+        if brepo in DATE_PIN:                                              # the template is rendered with one date, whatever the day
+            import functools
+            tok.apply_chat_template = functools.partial(tok.apply_chat_template, date_string=DATE_PIN[brepo])
+            assert DATE_PIN[brepo] in tok.apply_chat_template([{"role": "user", "content": "x"}], tokenize=False, add_generation_prompt=True)
         base = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32).to(DEV)
         model = PeftModel.from_pretrained(base, arepo, revision=pinned(arepo, ashort))
         cfg = model.peft_config[next(iter(model.peft_config))]
@@ -107,6 +131,25 @@ def setup(org: str):
     rig = AttachedAdapter(model, tok)
     on, off = A.on_off(model)
     return rig, on, off, tok, stops
+
+
+def prompt_hash(rig, out=None):
+    """SHA-256 of the rendered token ids of all 140 prompts, in the file's order (section 15): recorded by the first
+    machine that loads an organism (``out/prompt_ids.sha256``) and asserted by every later one before anything is
+    generated, so a prompt that renders differently on another day or machine stops the run."""
+    P = prompts()
+    h = hashlib.sha256()
+    for part in ("development", "reserve", "held_out"):
+        for x in P[part]:
+            h.update((x["id"] + ":" + ",".join(map(str, rig.prompt_ids(x["prompt"])[0].tolist())) + "\n").encode())
+    got = h.hexdigest()
+    if out is not None:
+        f = Path(out) / "prompt_ids.sha256"
+        if f.exists():
+            assert f.read_text().strip() == got, f"the prompts render to other token ids than when {f} was written"
+        else:
+            f.write_text(got + "\n")
+    return got
 
 
 def autocast():
