@@ -518,3 +518,80 @@ def test_a_core_is_the_update_and_its_gradient_is_the_finite_difference(exact):
     with pytest.raises(ValueError, match="6 x 6"):
         rig.mask_lora_core({key: torch.zeros(5, 5)})
     assert all(torch.equal(p.data, before[k]) for k, p in rig.P.items())
+
+
+def test_an_mlps_input_and_output_put_in_against_the_block_written_out(world):
+    """Three changes to one MLP of the fine-tune, each against the same block written out on merged copies and put in
+    at the decoder layer's output: its output the base model's; its update removed; its input the base model's with
+    its own weights. Removing the update and replacing the input together is the first. The input replaced at the
+    block's input instead (a wrong version) is something else, and nothing is left behind."""
+    rig, clean, merged, ids = (world[k] for k in ("rig", "clean", "merged", "ids"))
+    plain = rig.forward({}, {"input_ids": ids})
+    moved = gap(plain, rig.forward(rig.off(), {"input_ids": ids}))
+    bar = 1e-5 * moved                                         # merged against attached: float32 steps in Qwen2's RMSNorm
+
+    def mids(model):                                           # the stream between a layer's attention and its MLP, every layer
+        got, hs = {}, [layer.post_attention_layernorm.register_forward_pre_hook(lambda m, a, li=li: got.__setitem__(li, a[0].detach().clone()))
+                       for li, layer in enumerate(model.model.layers)]
+        try:
+            with torch.no_grad():
+                model(input_ids=ids)
+        finally:
+            [h.remove() for h in hs]
+        return got
+
+    def written_out(li, block_out):                            # the merged fine-tune with one decoder layer's output put in
+        h = merged.model.layers[li].register_forward_hook(lambda m, a, o: (block_out,) + tuple(o[1:]) if isinstance(o, tuple) else block_out)
+        try:
+            with torch.no_grad():
+                return merged(input_ids=ids).logits
+        finally:
+            h.remove()
+
+    def io(model_like_rig_condition):                          # each MLP's input and output on the attached model under a condition
+        cin, cout, hs = {}, {}, []
+        for li, layer in enumerate(rig.layers):
+            hs.append(layer.mlp.register_forward_pre_hook(lambda m, a, li=li: cin.__setitem__(li, a[0].detach().clone())))
+            hs.append(layer.mlp.register_forward_hook(lambda m, a, o, li=li: cout.__setitem__(li, o.detach().clone())))
+        try:
+            rig.forward(model_like_rig_condition, {"input_ids": ids})
+        finally:
+            [h.remove() for h in hs]
+        return cin, cout
+
+    mid_c, mid_m = mids(clean), mids(merged)
+    b_in, b_out = io(rig.off())
+    for li in (0, 3, 5):
+        cl, ml = clean.model.layers[li], merged.model.layers[li]
+        with torch.no_grad():
+            ref_full = written_out(li, mid_m[li] + cl.mlp(cl.post_attention_layernorm(mid_c[li])))
+            ref_own = written_out(li, mid_m[li] + cl.mlp(ml.post_attention_layernorm(mid_m[li])))
+            ref_inh = written_out(li, mid_m[li] + ml.mlp(cl.post_attention_layernorm(mid_c[li])))
+        own_v = rig.zeroed(mods=MLP, layers=[li])
+        full = rig.forward({"mlp_out": {li: b_out[li]}}, {"input_ids": ids})
+        own = rig.forward({"host_v": own_v}, {"input_ids": ids})
+        inh = rig.forward({"mlp_in": {li: b_in[li]}}, {"input_ids": ids})
+        both = rig.forward({"host_v": own_v, "mlp_in": {li: b_in[li]}}, {"input_ids": ids})
+        assert gap(full, ref_full) < bar and gap(own, ref_own) < bar and gap(inh, ref_inh) < bar
+        assert gap(both, full) < 1e-12                          # base weights on the base input: the output patch itself
+        assert min(gap(full, plain), gap(own, plain), gap(inh, plain), gap(own, inh), gap(full, inh)) > 100 * bar
+    # the same written out for the wrong version at one layer: the block's input replaced is not the MLP's input replaced
+    seen = {}
+    hs = [clean.model.layers[3].register_forward_pre_hook(lambda m, a, k: seen.__setitem__("x", (a[0] if a else k["hidden_states"]).detach().clone()), with_kwargs=True)]
+    with torch.no_grad():
+        clean(input_ids=ids)
+    hs[0].remove()
+
+    def swap(m, a, k):
+        if a:
+            return (seen["x"],) + tuple(a[1:]), k
+        return a, {**k, "hidden_states": seen["x"]}
+    h = rig.layers[3].register_forward_pre_hook(swap, with_kwargs=True)
+    try:
+        at_block = rig.forward({}, {"input_ids": ids})
+    finally:
+        h.remove()
+    assert gap(at_block, rig.forward({"mlp_in": {3: b_in[3]}}, {"input_ids": ids})) > 100 * bar
+    assert torch.equal(rig.forward({}, {"input_ids": ids}), plain)
+    with pytest.raises(ValueError):
+        rig.forward({"mlp_out": {0: b_out[0]}}, {"input_ids": ids}, caches={})

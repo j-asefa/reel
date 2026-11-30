@@ -6,6 +6,7 @@
 # here, the direction and its conditions. "rehearse" is arm2/rehearse.sh on the small adapter with made-up labels.
 # Steps "4Cs:ORG", "4Ts:ORG", "4Cw:ORG", "4Tb:ORG" and "4Cr:ORG" are section 16's phase C (arm2/a4c.py); "rehearse4" is
 # arm2/rehearse4.sh, its path on the small adapter with made-up labels.
+# A step "M:ORG" is section 17's revision 12 (arm2/a5mech.py); "rehearse5" is its rehearsal on the small adapter.
 # "check" is scripts/attached_adapter_check.py on the whole 0.5B model in float64 (before anything is measured).
 # An organism is three GPU phases with the judges between them, and the judges' keys are never on this machine: after
 # phase A the driver waits for out/ORG/kept.json, after phase B for out/ORG/select.json, both put there by
@@ -89,6 +90,35 @@ for step in $A2_STEPS; do
     echo "$org:D $rc" >> "$WORK/out/STEPS_DONE"
     cd "$WORK"
     [ "$rc" = 0 ] || fail "$org:D" "$rc"
+    continue;;
+  M:*)            # section 17 (revision 12): where the downstream difference comes from (arm2/a5mech.py) on an organism whose
+                  # committed files were put in out/ORG; float32, no generation and no judge
+    org="${step#M:}"; O="$WORK/out/$org"
+    for f in kept.json prompt_ids.sha256 C.json; do [ -s "$O/$f" ] || fail "$org:M ($f is not on the machine)" 6; done
+    tag="h100"; case "$gpu" in *H200*) tag="h200";; esac
+    bkey="${org%%-*}"
+    export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$tag-$bkey.json" A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    case " ${benched5:-} " in *" $bkey "*) unset A2_BENCH;; *) export A2_BENCH=1; benched5="${benched5:-} $bkey";; esac      # the speed check on a machine's first organism of each base model
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    echo "$(date -u) $org mechanism start"
+    "$PY" a5mech.py "$org" "$O" > "$O/a5-M.log" 2>&1; rc=$?
+    echo "$rc" > "$O/M.done"
+    echo "$(date -u) $org mechanism exit $rc; $(grep '^\[a2' "$O/a5-M.log" | tail -1 | cut -c1-400)"
+    echo "$org:M $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$org:M" "$rc"
+    continue;;
+  rehearse5)      # section 17: rehearse.sh makes the small adapter's phase A to D files, then revision 12's script and scorer run on them
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal" PY="$PY" bash rehearse.sh > "$WORK/out/rehearsal.log" 2>&1; rc=$?
+    if [ "$rc" = 0 ]; then
+      A2_DRY=1 A2_PROVIDER="$A2_PROVIDER" "$PY" a5mech.py dry-0p5b "$WORK/out/rehearsal/dry-0p5b" > "$WORK/out/rehearsal5.log" 2>&1; rc=$?
+      [ "$rc" = 0 ] && { A2_DRY=1 "$PY" a5score.py "$WORK/out/rehearsal" dry-0p5b >> "$WORK/out/rehearsal5.log" 2>&1; rc=$?; }
+    fi
+    echo "$(date -u) rehearsal of section 17 exit $rc; $(grep -E '^\[a2|R1 counts' "$WORK/out/rehearsal5.log" 2>/dev/null | tail -2 | tr '\n' ' ' | cut -c1-400)"
+    echo "rehearse5 $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail rehearse5 "$rc"
     continue;;
   rehearse)       # section 15: the whole path on Phase 0's small adapter with made-up labels, before any study organism is loaded
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"

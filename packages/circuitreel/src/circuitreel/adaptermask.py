@@ -234,7 +234,11 @@ class AttachedAdapter:
         ``o_proj`` input is overwritten at every position; ``donor_v`` a mask for a second donor pass whose stream
         is held exactly clean over ``band``. ``ablate`` ``{layer: vector}``: the host's residual stream at the
         output of each named decoder layer has its component along that layer's vector removed, at every position
-        (``x - (x . v) v``; ``ablate_directions`` makes the condition from vectors of any length). ``caches``: {"h", "d1", "d2"} for step-by-step generation, or None."""
+        (``x - (x . v) v``; ``ablate_directions`` makes the condition from vectors of any length). ``mlp_in``
+        ``{layer: tensor}``: the input of that layer's MLP in the host pass is the tensor (the stream and the layer's
+        attention are untouched, and the MLP's weights are the condition's); ``mlp_out`` ``{layer: tensor}``: its
+        output is the tensor. Both together at one layer is ``mlp_out`` alone. ``caches``: {"h", "d1", "d2"} for
+        step-by-step generation, or None."""
         m = self.model
 
         def ck(n):
@@ -291,6 +295,14 @@ class AttachedAdapter:
                     x = x - (x @ u)[..., None] * u
                     return (x,) + tuple(out[1:]) if isinstance(out, tuple) else x
                 handles += [self.layers[int(li)].register_forward_hook(lambda mod, inp, out, v=v: project(out, v)) for li, v in c["ablate"].items()]
+            if c.get("mlp_in") or c.get("mlp_out"):
+                if caches is not None:
+                    raise ValueError("an MLP's input or output is put in for one whole sequence, not step by step")
+                for li, x in (c.get("mlp_in") or {}).items():
+                    handles.append(self.layers[int(li)].mlp.register_forward_pre_hook(
+                        lambda mod, inp, x=x: (x.to(device=inp[0].device, dtype=inp[0].dtype),) + tuple(inp[1:])))
+                for li, x in (c.get("mlp_out") or {}).items():
+                    handles.append(self.layers[int(li)].mlp.register_forward_hook(lambda mod, inp, out, x=x: x.to(device=out.device, dtype=out.dtype)))
             ctx = m.disable_adapter() if c.get("host") == "off" else self.use(c.get("host_v"))
             with torch.no_grad(), ctx:
                 out = m(**kw, **ck("h"))

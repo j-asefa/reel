@@ -2379,3 +2379,31 @@ score), each point's outgoing scores held against the head and MLP-layer gains a
 nothing, judges nothing and chooses nothing; no verdict or mark of section 16 can change by it. What is looked for
 (antelope's account): the first point, nearest the EM model, near one to one with the measured gains, and later
 points above them.
+
+### 17b. The owner's word to run it, and what the code pins that section 17 left open (antelope, before any rental; not reviewed)
+
+* **The owner, to antelope, 2026-11-30, after section 16's results: "Do the mechanism run".** Cap as frozen: $20 of
+  GPU, no judge.
+* **One library change, with its own test** (section 17's "Code" allowed for it): `AttachedAdapter.forward` takes
+  `mlp_in` and `mlp_out`, `{layer: tensor}`, which put an MLP's input or output in for the host pass.
+  `tests/test_adaptermask.py::test_an_mlps_input_and_output_put_in_against_the_block_written_out` holds `full`, `own`
+  and `inh` in float64 against the same block written out on merged copies and put in at the decoder layer's
+  output, holds the two together equal to `full`, and holds the wrong hook point (the block's input) to be
+  something else. 31 passed on the test VM. This is the "second implementation" of the machinery checks.
+* **Lambda's price.** The $3.79 H100 (PCIe) has no capacity today; Lambda's H100 SXM5 is on offer at $4.89 in
+  `us-south-2`. Arm 2's six run there. The estimate becomes about $15 to $18, inside the cap.
+* **Controls.** In each layer the bound on a control's distance from `R_l` is that layer's largest component's
+  squared norm among those the walk could take. `nearest_fill` in `a5mech.py` is the walk as frozen.
+* **C's vectors.** `w_l`, the controls' writes, the whole update's write and the stream's difference are means
+  weighted as B3 says (a row's own mean, a prompt's two rows, then prompts), and the cosines are of those means.
+  The mean vectors are saved (`M.pt`); per-row vectors are not.
+* **B's lead** of `up` over the largest control takes, inside each bootstrap draw, the largest of the three
+  controls in that draw. Bootstrap seed `rng_for(ORG, "m5-boot")`, shared by every interval of an organism so that
+  they are paired.
+* **The speed check:** a machine's first organism of each base model runs section 4's two minutes of passes and
+  sets the reference for that machine; the driver's first look under load refuses a throttled GPU as before.
+* **A failed check ends the machine** (the driver stops at the first failing step). The organism that failed is
+  `not run` and is not retried; organisms that had not started go to another machine inside the cap.
+* **`sum over all layers of own[l]`** is set beside the stored gain of the whole MLP update removed (`zero_mlp`
+  minus `em`).
+* Files: `arm2/a5mech.py`, `arm2/a5score.py`, driver steps `M:ORG` and `rehearse5`, launcher `ops/a5go.sh`.
