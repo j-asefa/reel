@@ -1772,7 +1772,7 @@ random heads (float32 output patch, 0.70 at `m = 10`, else 20, else the mark `un
 and without). The MLP-layer agreement is section 15's description. *Added:* **the memory probe (antelope, B1), on the pilot's machine
 before any measured step.** Each kind of pass is run once on fixed random token ids of the registered lengths at
 the batch size the code would use: EAP-IG's forward and backward pass (bf16 and float32), a float32 single-head
-paste, **a `k2` paste's generation step (it holds three caches at once; trillium, NB2)**, the gradient scores, the core gradient for `gradsub`, greedy generation of 512 tokens, sampling of 256,
+paste, **a `k2` paste's greedy generation of 512 tokens (it holds three caches at once and the heads' `o_proj` inputs, more than plain generation; trillium)**, the gradient scores, the core gradient for `gradsub`, greedy generation of 512 tokens, sampling of 256,
 the teacher-forced pass of `M_held`, and a benign batch. The model and adapter are the organism's; the inputs are
 random ids, so the probe computes no study number and nothing of it is kept but the peak memory of each pass.
 **A batch size is pinned for each kind of pass as the largest whose measured peak is at most 80% of the GPU's
@@ -1912,4 +1912,7 @@ section 16a (what the code pins) is committed before the first rental.
   `method_ph` are `N/A` under a 0.2% share; the unanimity sentence. **NB4:** condition 9's cost stated for the
   owner. The open questions are closed. No bar, gate or test changed; one description condition gained an `N/A`
   rule, so it goes back to antelope as well.
+* Round 2 (trillium, on `86302d0`, crossing draft 3): **approved (design only), conditional on two pins**, the
+  order of the head measurements and the `k2` paste's 512-token generation in the memory probe. Both are in this
+  section as it stands (the first since `d77cebd`, the second worded exactly in the commit after it).
 
