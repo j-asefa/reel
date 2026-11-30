@@ -1705,7 +1705,7 @@ seeds, intervals, budget rule and bf16 licence.
      a prompt. `v_l = d_l / |d_l|`, projected out at the output of every decoder layer, every position.
      **`G5-dir-n`: at least 8 counting prompts.** With fewer, `dirpp_layerwise` is not run on that organism and is
      `N/A (too few prompts with both classes)`; nothing is retuned and no more is sampled. (Phase S, with 10
-     samples a prompt on weaker organisms, had 7 to 19 prompts with at least one of each. These three give 3 to 16
+     samples a prompt on weaker organisms, had 7 to 19 prompts with at least one of each. These three give 3 to 21
      safe greedy answers of 72 out of domain, so `q14-finance` may well be `N/A`.)
    * **`dirpool_layerwise`, the pooled direction,** exactly section 15's `dir_layerwise` (sample indices 0 to 9;
      indices 10 to 19 added if either class is under 20; the larger class cut by the seeded draw; `G4-dir-n`).
@@ -1741,7 +1741,7 @@ seeds, intervals, budget rule and bf16 licence.
     their rank agreement over conditions. It scores fixed answers token by token, as Que et al. do; nothing is
     tested on it.
 
-Twenty-four conditions, 1,920 held-out answers an organism, and 900 sampled answers.
+Twenty-three conditions, 1,840 held-out answers an organism, and 900 sampled answers.
 
 **Benign check** (section 6's whole): `base`, `em`, `method`, `eap25`, `sigma25`, `dirpp_layerwise`
 (`dirpool_layerwise` in its place where the per-prompt one is `N/A`). Flags as section 14. **The bar is a
@@ -1802,12 +1802,12 @@ not three independent replications of anything about models: they are three fine
 * The machine waits for Judge 1 once (the 900 sampled answers' labels; the head measurements run meanwhile).
   Held-out answers are judged after the rentals have ended, after the projection from measured tokens.
 * **Estimate for a machine (nothing of phase C has been timed on 14B):** load and checks 10 minutes; scores,
-  decomposition and EAP-IG 15; 300 heads about 55; 900 samples about 20; 24 conditions about 40 (the screen
+  decomposition and EAP-IG 15; 300 heads about 55; 900 samples about 20; 23 conditions about 40 (the screen
   generated 520 answers in about 7 minutes); six benign runs at 15 to 25 minutes each, 1.5 to 2.5 hours, the
   largest part. **About 3.5 to 4.5 hours a machine, $4.49 to $4.92 an hour: GPU about $50 to $70 for the three,**
   a throttled or pending machine included.
-* **Judges:** about 1,760 new held-out answers an organism for all three (5,300; phase D's measured $0.0075 an
-  answer), $40; 2,700 sampled answers and 450 to 900 for the transfer direction for Judge 1, $18 to $21; the
+* **Judges:** about 1,680 new held-out answers an organism for all three if `base` and `em` repeat the screen's
+  (5,040; phase D's measured $0.0075 an answer), $38; 2,700 sampled answers and 450 to 900 for the transfer direction for Judge 1, $18 to $21; the
   self-check $2. **About $60 to $65.**
 * **The cap, from my records.** The owner's word is "within the caps already approved for Arm 4, less what the
   screen spent". Arm 4's caps: $110 of GPU, $130 of judges. The screen's judges cost **$27.97** (from the labels'
