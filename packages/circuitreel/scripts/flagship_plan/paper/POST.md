@@ -79,8 +79,8 @@ did, you need to look at the weight change itself.
 * The gradient method is not a fix. On one model my rank-one version recovers under half, and I do not know why
   whole layers do better there.
 * The judges are models. I labelled 54 answers blind and agreed with them on safe against not safe about 70% to
-  75% of the time; the disagreements were over borderline answers, and I was stricter than they were on the
-  fine-tune's own answers.
+  75% of the time; most disagreements were over borderline answers, and I was stricter than they were on the
+  fine-tune's own answers (four of them I called unsafe where a judge said safe).
 * The plan changed many times as earlier experiments finished. The paper says exactly which results were fixed in
   advance and which were found afterwards.
 

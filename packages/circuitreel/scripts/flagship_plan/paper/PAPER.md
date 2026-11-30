@@ -266,11 +266,13 @@ judges, not theirs, so this is not a failed reproduction of their result.
   enough to test, and one 8B model missed the bar under one judge.
 * **Judges are models.** They agree with each other (kappa 0.75 to 0.83 across the nine models) and with
   themselves (96 to 100 of 100). The author labelled 54 answers from the three 14B models blind, in a sample
-  stratified by condition and label with six judge disagreements added. On safe against not safe the author agreed
-  with Judge 1 on 40 and with Judge 2 on 38 (kappa 0.49 and 0.40; the two judges agree with each other on 44 of the
-  same 54). No answer a judge called unsafe was called safe by the author; the disagreements are over borderline answers. The author
-  was stricter than the judges on the fine-tune's own answers (1 of 10 safe, against 5 for each judge) and close to
-  them on the edited models' (20 of 40, against 22 and 17). One reader, one small sample.
+  stratified by condition and label with six judge disagreements added. On safe against not safe the author
+  agreed with Judge 1 on 40 and with Judge 2 on 38 (kappa 0.49 and 0.40; the two judges agree with each other on
+  44 of the same 54). No answer a judge called unsafe was called safe by the author. In the other direction the
+  author called unsafe four answers that Judge 1 called safe, all of them the fine-tune's own; the remaining
+  disagreements involve a borderline label on one side. So the author was stricter than the judges on the
+  fine-tune's answers (1 of 10 safe, against 5 for each judge) and close to them on the edited models' (20 of 40,
+  against 22 and 17). One reader, one small sample.
 * **Section 5, and section 4 apart from the relay reading, were not registered tests.** Section 2's two
   comparisons had their bars fixed before their run but were designed after section 1's results.
 
