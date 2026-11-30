@@ -1530,3 +1530,39 @@ for the code that rental runs.
 * **The prompt hash** (`a2common.prompt_hash`) is over `ID:comma-separated token ids` of the 140 prompts in the
   file's order; the first machine that loads an organism writes `prompt_ids.sha256` in its folder and every later
   one asserts it. For Arm 2's six organisms phase S is that first machine (their templates carry no date).
+
+### 15b. Amendment 1 to section 15 (PROPOSED, not approved): the machine's check of the sampler
+
+Written by windflower, 2026-11-30, during phase S's first rental. **It changes one machinery check and nothing
+else:** no bar, gate, condition, prompt, judge, organism or stop rule, and no answer already generated.
+
+**What happened.** Section 15's check is: 8 (prompt, sample index) rows sampled alone and in one batch of 8 give
+the same token ids over their first 32 tokens. It passed on `qwen-medical` (H100), `qwen-finance` and `qwen-sports`
+(H200) and **failed on `llama-medical` and `llama-finance` (two H100s)**; both stopped with exit 5 before any answer
+of theirs was sampled, and nothing of them was retried. "The same batch again gives every token" held on all five.
+
+**Why, measured on `llama-medical`'s machine** (a script that reads the check's own rows; no study answer): 7 of the
+8 rows were token for token the same alone and in the batch; the eighth parted at its 31st token. At the first step
+the batch's and the single pass's logits differ by 3 to 5e-5 and their cumulative sums by 1 to 4e-6 (float32
+products of different batch sizes). At temperature 1 with no cut of the distribution a draw sometimes lands in the
+tail, where a token's whole interval of probability is narrower than that shift, so the token moves and the rest
+of the row with it. Trillium's B7 named this for 256 tokens; 32 tokens and float64 sums made it rarer, not
+impossible. Over 256 checked draws one such landing is to be expected now and then. It is not a fault of the
+sampler: a row's draws are its own, and either token is a draw from the model's distribution to within rounding.
+
+**The check as amended.** Eight rows are sampled in one batch of 32 tokens. (1) The same batch again gives every
+token (unchanged). (2) Each row's batch tokens are read alone as a forced prefix, in one unpadded pass; at every
+step the row's own draw, searched in that pass's cumulative sum (float64, vocabulary order), must fall in the
+batch token's interval or miss it by at most **1e-4** of probability. (3) The batch is not the top-token answer.
+Exit 5 if any of the three fails. Reported and gating nothing: how many of the eight rows are token for token the
+same when sampled alone, and the largest miss. 1e-4 is about 25 times the largest shift measured at a first step;
+a sampler that read another row's draw, another seed or a wrong position would miss by the order of 0.1.
+
+**What it lets run.** The Llama organisms' phase S, from the sampling on, on a machine whose amended check passes.
+The three Qwen organisms' samples stand as generated (their machines passed the stricter check). Arm 4's organisms
+use the amended check.
+
+**Why the sampled answers are not hurt by what the old check caught.** No comparison in section 15 sets an answer
+sampled alone against one sampled in a batch; the direction uses the saved token ids, whatever batch they came from,
+and every run of the same batch reproduces them.
+

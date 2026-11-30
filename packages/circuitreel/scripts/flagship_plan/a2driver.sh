@@ -96,6 +96,22 @@ for step in $A2_STEPS; do
     cd "$WORK"
     [ "$rc" = 0 ] || fail rehearse "$rc"
     continue;;
+  4A:*|4P:*)      # section 15, Arm 4's screen (arm2/a4run.py): 4A the answers, 4P (after kept.json has been put here) the metric's gate
+    kind="${step%%:*}"; org="${step#*:}"; O="$WORK/out/$org"; mkdir -p "$O"
+    tag="h100"; case "$gpu" in *H200*) tag="h200";; esac
+    bkey="${org%%-*}"
+    export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$tag-$bkey.json" A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    case " ${benched4:-} " in *" $bkey "*) unset A2_BENCH;; *) export A2_BENCH=1; benched4="${benched4:-} $bkey";; esac      # the speed check on a machine's first organism of each base model
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    if [ "$kind" = 4A ]; then what=A; else what=P; unset A2_BENCH; await "$O/kept.json" "${A2_WAIT_MINUTES:-90}" || { cd "$WORK"; fail "$org:kept.json" 7; }; fi
+    echo "$(date -u) $org screen $what start"
+    "$PY" a4run.py "$org" "$O" "$what" > "$O/a4-$kind.log" 2>&1; rc=$?
+    echo "$rc" > "$O/$kind.done"
+    echo "$(date -u) $org screen $what exit $rc; $(grep '^\[a2' "$O/a4-$kind.log" | tail -1 | cut -c1-300)"
+    echo "$org:$kind $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$org:$kind" "$rc"
+    continue;;
   Ss:*|Sr:*)      # section 15, phase S on one of Arm 2's organisms whose committed files were put in out/ORG: Ss samples,
                   # Sr (after Judge 1's S-pools.json has been put here by ops/a4loop.py) builds the direction and runs it
     kind="${step%%:*}"; org="${step#*:}"; O="$WORK/out/$org"

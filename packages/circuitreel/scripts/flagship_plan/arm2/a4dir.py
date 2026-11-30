@@ -57,9 +57,17 @@ def sample(rig, tok, org, items, stops, n=None, max_new=None):
     return out
 
 
+EPS = 1e-4
+
+
 def sampler_check(rig, tok, org, items, stops):
-    """Eight (prompt, sample index) rows alone and in one batch give the same tokens over their first 32, and the
-    same batch again gives every token (section 15, machinery checks)."""
+    """The machine's check of the sampler (section 15 as amended, 15b). Eight (prompt, sample index) rows are sampled
+    in one batch of 32 tokens. (1) The same batch again gives every token. (2) Each row's batch tokens are then
+    read alone, as a forced prefix in one unpadded pass: at every step the row's own draw, searched in the alone
+    pass's cumulative sum, must give the batch's token, or miss its interval by no more than ``EPS`` of probability
+    (rounding between a batched and a single product can shift a cumulative sum by about 1e-5, and in the tail of
+    the distribution the tokens' intervals are narrower than that). (3) The sample is not the top token. How many
+    rows come out token for token the same when sampled alone is reported and gates nothing."""
     rows = [(items[i % len(items)], 100 + i) for i in range(8)]
     pids = [rig.prompt_ids(x["prompt"])[0] for x, _ in rows]
     seeds = [seed_of(org, x["id"], k) for x, k in rows]
@@ -68,7 +76,20 @@ def sampler_check(rig, tok, org, items, stops):
     alone = [rig.sample_batch({}, [p], SHORT, tuple(stops), [s], pad_id=pad)[0] for p, s in zip(pids, seeds)]
     again = rig.sample_batch({}, pids, SHORT, tuple(stops), seeds, pad_id=pad)
     top = rig.generate_batch({}, pids, SHORT, tuple(stops), pad_id=pad)
-    return {"batch_is_singles": batch == alone, "again_is_the_same": again == batch, "differs_from_the_top_token": batch != top, "tokens": SHORT, "rows": len(rows)}
+    worst, over = 0.0, 0
+    with torch.no_grad():
+        for p, g, s in zip(pids, batch, seeds):
+            ids = torch.cat([p.to(rig.device), torch.tensor(g, dtype=torch.long, device=rig.device)])[None]
+            cum = rig.forward({}, {"input_ids": ids})[0, p.numel() - 1:p.numel() - 1 + len(g)].double().softmax(-1).cumsum(-1)
+            gen = torch.Generator().manual_seed(int(s))
+            for t, token in enumerate(g):
+                u = float(torch.rand(1, generator=gen, dtype=torch.float64))
+                lo, hi = (float(cum[t, token - 1]) if token > 0 else 0.0), float(cum[t, token])
+                miss = max(lo - u, u - hi, 0.0)
+                worst, over = max(worst, miss), over + (miss > EPS)
+    return {"again_is_the_same": again == batch, "differs_from_the_top_token": batch != top, "largest_miss_of_the_batch_tokens_interval": worst, "steps_over_tolerance": over,
+            "tolerance": EPS, "within_tolerance": over == 0, "rows_identical_when_sampled_alone": sum(x == y for x, y in zip(batch, alone)), "batch_is_singles": batch == alone,
+            "tokens": SHORT, "rows": len(rows)}
 
 
 def quartiles(v):

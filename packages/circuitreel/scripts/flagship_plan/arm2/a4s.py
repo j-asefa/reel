@@ -54,7 +54,7 @@ if STEP == "sample":
             sys.exit(8)
     res["checks"]["sampler"] = a4dir.sampler_check(rig, tok, ORG, items, STOPS)
     C.log(f"sampler check {res['checks']['sampler']}")
-    ok = res["checks"]["sampler"]["batch_is_singles"] and res["checks"]["sampler"]["again_is_the_same"] and res["checks"]["sampler"]["differs_from_the_top_token"]
+    ok = res["checks"]["sampler"]["within_tolerance"] and res["checks"]["sampler"]["again_is_the_same"] and res["checks"]["sampler"]["differs_from_the_top_token"]
     if not ok and not C.SMOKE:
         (OUT / "S-samples.json").write_text(json.dumps(res))
         sys.exit(5)
