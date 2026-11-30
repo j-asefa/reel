@@ -4,7 +4,8 @@
 
 *How this work was done.* AI agents (Claude and Codex models) wrote the plans, the code and the first drafts of this
 text under the author's direction, and reviewed each other's plans before each run. Every plan was committed before
-its run; the commits are public with the results. No person has yet read the model answers or the code.
+its run; the commits are public with the results (the GRPO study cited in section 3 was registered in its own
+repository). No person has yet read the model answers or the code.
 
 ## Summary
 
