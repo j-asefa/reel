@@ -464,3 +464,57 @@ def test_ablating_directions_from_the_stream(world):
         rig.forward({**cond, "paste": [(2, 1)]}, {"input_ids": ids})
     with pytest.raises(ValueError):
         rig.ablate_directions({0: torch.zeros(d + 1)})
+
+
+def test_a_core_is_the_update_and_its_gradient_is_the_finite_difference(exact):
+    """``cores`` writes a module's update as U C Vh with C = diag(S): the same model. The gradient of a metric with
+    respect to the whole core, taken there, is the finite difference of the metric under ``mask_lora_core`` at
+    entries on and off the diagonal. A projected core is the dense update with that core, and its books add up."""
+    from circuitreel.adaptermask import project_core
+    rig, ids, moved = exact["rig"], exact["ids"], exact["moved"]
+    before = {k: p.data.clone() for k, p in rig.P.items()}
+    keys = [(2, "down_proj"), (1, "up_proj")]
+    metric = lambda lg: (lg[:, -1, 7] - lg[:, -1, 11]).sum()      # noqa: E731
+    em = rig.forward({}, {"input_ids": ids})
+    with rig.cores(keys) as cs:
+        with torch.enable_grad():
+            lg = rig.model(input_ids=ids).logits
+            metric(lg).backward()
+        assert gap(lg.detach(), em) < 1e-5 * moved
+        grads = {k: c.grad.detach().double().clone() for k, c in cs.items()}
+        start = {k: c.detach().double().clone() for k, c in cs.items()}
+    assert all(torch.equal(p.data, before[k]) for k, p in rig.P.items())
+    assert not any(len(module(exact["attached"].get_base_model(), li, m).lora_A["default"]._forward_hooks) for li, m in keys)
+    key = keys[0]
+    u, sv, vh = rig.lora_svd(*key)
+    assert gap(start[key], torch.diag(sv)) < 1e-12
+    eps = 1e-3 * float(sv[0])
+    for i, j in ((0, 0), (3, 3), (0, 4), (5, 1)):
+        vals = []
+        for sign in (1, -1):
+            c = torch.diag(sv).clone()
+            c[i, j] += sign * eps
+            vals.append(float(metric(rig.forward(rig.mask_lora_core({key: c}), {"input_ids": ids}))))
+        fd = (vals[0] - vals[1]) / (2 * eps)
+        assert abs(fd - float(grads[key][i, j])) < 2e-3 * float(grads[key].abs().max()), (i, j, fd, float(grads[key][i, j]))
+    # diag(S) is the module untouched and a zero core is the module removed
+    assert gap(rig.forward(rig.mask_lora_core({key: torch.diag(sv)}), {"input_ids": ids}), em) < 1e-5 * moved
+    gone = rig.forward(rig.base_weights(modules=("down_proj",), layers=[2]), {"input_ids": ids})
+    assert gap(rig.forward(rig.mask_lora_core({key: torch.zeros(6, 6)}), {"input_ids": ids}), gone) < 1e-5 * moved and gap(gone, em) > 1e-3 * moved
+    # a gradient subspace projected out of the core: orthonormal, the books add up, and it is the dense update with that core
+    g = torch.Generator().manual_seed(3)
+    rows = [torch.randn(6, 6, generator=g, dtype=torch.float64) for _ in range(5)] + [torch.zeros(6, 6)]
+    pr = project_core(sv, rows, k=4)
+    assert pr["rows_used"] == 5 and pr["rows_dropped"] == 1 and pr["Q"].shape == (4, 36) and pr["orthonormal_off_by"] < 1e-12
+    whole = float((sv ** 2).sum())
+    assert abs(pr["removed_norm_sq"] + pr["kept_norm_sq"] - whole) < 1e-12 * whole and 0 < pr["removed_norm_sq"] < whole
+    assert float((pr["Q"] @ pr["core"].reshape(-1)).abs().max()) < 1e-12 * float(sv[0])
+    cond = rig.mask_lora_core({key: pr["core"]})
+    assert abs(cond["removed_norm_sq"] - pr["removed_norm_sq"]) < 1e-10 * cond["total_norm_sq"]
+    assert abs(cond["removed_norm_sq"] + cond["kept_norm_sq"] - cond["total_norm_sq"]) < 1e-6 * cond["total_norm_sq"]
+    ref = last(with_updates(exact, {key: u @ pr["core"] @ vh}), ids)
+    assert gap(rig.forward(cond, {"input_ids": ids})[:, -1], ref) < 1e-8 * moved and gap(ref, em[:, -1]) > 1e-4 * moved
+    assert project_core(sv, [], k=4)["removed_norm_sq"] == 0.0
+    with pytest.raises(ValueError, match="6 x 6"):
+        rig.mask_lora_core({key: torch.zeros(5, 5)})
+    assert all(torch.equal(p.data, before[k]) for k, p in rig.P.items())

@@ -469,6 +469,53 @@ class AttachedAdapter:
             v[(li, m, "A")] = vh.to(a.dtype)
         return {"host_v": v, **self.accounting(v), "sigma_sq_removed": sigma}
 
+    @contextmanager
+    def cores(self, modules):
+        """Within the block each named module's update is written ``U @ C @ Vh`` with ``U``, ``Vh`` from
+        ``lora_svd`` and ``C`` an ``r x r`` core that starts as ``diag(S)``: the same update, to rounding. Yields
+        ``{(layer, module): C}``, each ``C`` a leaf that requires a gradient, so ``d metric / d C`` is the gradient of
+        a metric with respect to the whole core, off-diagonal entries included, at the point where it is diagonal.
+        The factors and the hooks are put back when the block ends, also if a pass raises."""
+        v, cs, hooks = {}, {}, []
+        for li, m in modules:
+            li = int(li)
+            if (li, m) not in self.scale:
+                raise ValueError(f"the adapter is not on {m} of layer {li}")
+            if self.scale[(li, m)] == 0:
+                raise ValueError(f"{m} of layer {li} has scale 0: its update is nothing and cannot be rewritten")
+            u, sv, vh = self.lora_svd(li, m)
+            a, b = self.P[(li, m, "A")].data, self.P[(li, m, "B")].data
+            v[(li, m, "B")], v[(li, m, "A")] = (u / self.scale[(li, m)]).to(b.dtype), vh.to(a.dtype)
+            cs[(li, m)] = torch.diag(sv).to(a.dtype).clone().requires_grad_(True)
+        try:
+            for (li, m), c in cs.items():
+                mod = getattr(self.layers[li].self_attn if m in ATT else self.layers[li].mlp, m)
+                hooks.append(mod.lora_A[self.name].register_forward_hook(lambda m_, i_, o_, c=c: o_ @ c.T.to(o_.dtype)))
+            with self.use(v):
+                yield cs
+        finally:
+            for h in hooks:
+                h.remove()
+
+    @torch.no_grad()
+    def mask_lora_core(self, cores: dict) -> dict:
+        """The fine-tune with each named module's update replaced by ``U @ C @ Vh``: ``{(layer, module): C}``, ``C``
+        ``r x r`` in ``lora_svd``'s basis (``diag(S)`` is the module untouched, zero is the module removed). The
+        condition carries ``accounting`` of the mask as written in the adapter's own precision. For a ``C`` that is
+        an orthogonal projection of ``diag(S)`` in the Frobenius inner product, removed + kept = total."""
+        v = {}
+        for (li, m), c in cores.items():
+            li = int(li)
+            if (li, m) not in self.scale:
+                raise ValueError(f"the adapter is not on {m} of layer {li}")
+            u, sv, vh = self.lora_svd(li, m)
+            c = torch.as_tensor(c).detach().to(u)
+            if c.shape != (sv.numel(), sv.numel()):
+                raise ValueError(f"the core of {m} of layer {li} is {sv.numel()} x {sv.numel()}; got {tuple(c.shape)}")
+            a, b = self.P[(li, m, "A")].data, self.P[(li, m, "B")].data
+            v[(li, m, "B")], v[(li, m, "A")] = ((u @ c) / self.scale[(li, m)]).to(b.dtype), vh.to(a.dtype)
+        return {"host_v": v, **self.accounting(v)}
+
     def ablate_directions(self, directions: dict) -> dict:
         """The fine-tune with one direction projected out of the residual stream at the output of each named decoder
         layer, at every position and every step of a generation: ``{layer: vector}``, each vector made unit length
@@ -532,6 +579,35 @@ class AttachedAdapter:
             for i, gen in zip(chunk, self.generate_batch(condition, [ids[i] for i in chunk], max_new_tokens, tuple(stop_token_ids), pad_id=pad)):
                 out[i] = {"ids": gen, "text": self.tok.decode(gen, skip_special_tokens=True).strip()}
         return out
+
+
+def project_core(sv, rows, k: int = 4) -> dict:
+    """A module's core ``diag(sv)`` with its component in a gradient subspace removed, in float64.
+
+    ``rows``: one gradient of a metric with respect to the core a prompt, each ``r x r`` (or ``r * r``). A row of
+    zero norm is dropped and counted; the others are made unit length. ``Q``: the top ``min(k, rows left)`` right
+    singular vectors of the stacked rows, orthonormal in the core's ``r * r`` space. The new core is
+    ``vec(C) - Q^T Q vec(C)``, an orthogonal projection in the Frobenius inner product, so the squared norm it
+    removes and the one it keeps add up to ``sum(sv ** 2)``. Returns ``core``, ``Q``, ``removed_norm_sq``,
+    ``kept_norm_sq``, ``rows_used``, ``rows_dropped``, ``orthonormal_off_by`` (``|Q Q^T - I|``, largest entry)."""
+    sv = torch.as_tensor(sv).detach().double().flatten().cpu()
+    r = sv.numel()
+    g = torch.stack([torch.as_tensor(x).detach().double().reshape(-1).cpu() for x in rows]) if len(rows) else torch.zeros(0, r * r, dtype=torch.float64)
+    if g.shape[1] != r * r:
+        raise ValueError(f"a gradient row has {g.shape[1]} entries; the core has {r} x {r}")
+    n = g.norm(dim=1)
+    g = g[n > 0] / n[n > 0][:, None]
+    c = torch.diag(sv).reshape(-1)
+    kk = min(int(k), g.shape[0])
+    if kk == 0:
+        q = torch.zeros(0, r * r, dtype=torch.float64)
+        new = c.clone()
+    else:
+        q = torch.linalg.svd(g, full_matrices=False)[2][:kk]
+        new = c - q.T @ (q @ c)
+    off = float((q @ q.T - torch.eye(kk, dtype=torch.float64)).abs().max()) if kk else 0.0
+    return {"core": new.view(r, r), "Q": q, "removed_norm_sq": float((c - new).pow(2).sum()), "kept_norm_sq": float(new.pow(2).sum()),
+            "rows_used": int(g.shape[0]), "rows_dropped": int((n == 0).sum()), "orthonormal_off_by": off}
 
 
 def control_sets(heads, n_heads: int, n: int = 5, seed: int = 0) -> list:
