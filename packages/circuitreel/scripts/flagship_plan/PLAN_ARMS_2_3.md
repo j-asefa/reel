@@ -1932,3 +1932,87 @@ funded; the cap is what is left of Arm 4's). No code of phase C exists at this c
 has run: no answer, score, ranking or direction of any intervention exists on the three organisms beyond the
 screen's. After it a changed bar, gate, condition, prompt, judge, organism or stop rule needs a new revision, both
 reviewers and the owner; a fault in the code found by a run is fixed in a commit named in the results.
+
+### 16a. What the code pins that section 16 left open (windflower, before any rental; not reviewed)
+
+None of these changes a bar, gate, condition, prompt, judge, organism or stop rule.
+
+* **Files.** Phase C is `arm2/a4c.py ORG DIR Cs|Ts|Cw|Tb|Cr`, not a phase of `a4run.py` as section 16's "Code" has
+  it: `a4run.py` is the screen's and is left as it ran. Judging: `a2judge.py ORG DIR 4Cs` (the organism's 900 sampled
+  answers), `4Ts` (the source model's), `4H` (`held_kept.json` for `M_held`; it reads the screen's labels and judges
+  nothing new) and `4C` (the held-out answers, `--project` first; `--self-check` on the pilot). Scorer:
+  `arm2/a4score.py ROOT`, which writes `scores-arm4-c.json`. Driver steps `4Cs:ORG`, `4Ts:ORG`, `4Cw:ORG`, `4Tb:ORG`,
+  `4Cr:ORG` and `rehearse4`; launcher `ops/a4cgo.sh HOST USER PROVIDER "ORGS" pilot|stage2`; loop
+  `ops/a4loop.py ... C ORG` (7-hour limit). Library: `AttachedAdapter.cores`, `mask_lora_core` and `project_core`.
+* **Five steps, each its own process** (the model is loaded again for each, a few minutes): `Cs` the checks, the
+  memory probe, the sampler's check and the 900 samples; `Ts` (pilot) the source model's 900 samples; `Cw`
+  everything that needs no label (the licence, the gradient scores, EAP-IG and its faithfulness, the measured
+  heads, the MLP-layer patch, `gradsub`'s cores); `Tb` (pilot) the source's direction, after its labels; `Cr` the
+  directions, the 23 conditions, `M_held` and the benign checks, after the organism's labels. Judge 1 labels while
+  `Cw` runs, so the machine's one wait is at most the difference; `Tb` and `Cr` each wait up to 150 minutes for
+  their file and stop with exit 7 without it. The pilot's order: `check` (the mask code in float64),
+  `rehearse4`, `4Cs`, `4Ts`, `4Cw`, `4Tb`, `4Cr`. Stage 2: `4Cs`, `4Cw`, `4Cr`.
+* **Where results go.** `results/arm4/ORG/`, beside the screen's files, with the labels in the screen's own label
+  files: an answer identical to one the screen had labelled is not judged again. `batch.json`, `soligo_v24.pt`,
+  `soligo_v24.json`, `pilot-base.json` and `benign-base-pilot.json` are in `results/arm4/`.
+* **The memory probe** (`a4c.probe`, in step `Cs` when `batch.json` is not there, so on the pilot). Random token
+  ids in [1,000, 20,000). Lengths: the longest of the 140 rendered prompts plus 512 new tokens for a scored row and
+  for generation; 256 new tokens for sampling; a 256-token prompt for a benign batch. A generation in the probe has
+  no stop token, so it runs its full length. **The peak is `torch.cuda.max_memory_reserved`** (never under the
+  allocated peak), after the cache is emptied, against 80% of the device's total memory. Batched kinds start at the
+  code's sizes (generation 80, ablated generation at generation's, a `k2` paste 40, sampling 90, a benign batch 64)
+  and halve. Kinds run one row at a time (EAP-IG in bf16 and float32, a float32 head paste, the MLP-layer patch,
+  the gradient scores and the core gradient in both precisions, `M_held`'s pass plain, under a `k2` paste and
+  under an ablation) fit or do not. **The primary needs:** EAP-IG in both precisions (float32 for the licence),
+  the float32 head paste (the faithfulness gate), the gradient scores in both, plain generation and a benign batch;
+  without one, exit 6 and the arm stops. Without the core gradient `gradsub` is `not run (memory)`; without the
+  `k2` generation the five paste conditions; without ablated generation or sampling every direction condition;
+  likewise the MLP-layer patch and `M_held`. The rehearsal runs the probe too, into its own folder.
+* **`method`** is `a2run.py`'s `mlp_svd_grad` unchanged: one multiplier a singular triple at the output of the
+  module's `lora_A` in `lora_svd`'s basis, the gradient of `forward_metric` summed with the sign of `M_dev` over the
+  kept prompts' two rows, under the bf16 licence when it is granted; triples by `|gradient|`, taken by `fill` to
+  25% (10% for `method10`). **`sigma25`** is phase D's order (squared singular value, then layer, module, index).
+  **`mlpgrad25`:** a layer's score is the sum of `|gradient|` over the triples of its three MLP modules. Controls:
+  section 6's rotation, seeds `rng_for(ORG, "m2-control", j)`.
+* **Condition 9.** The 100 heads are `rng_for(ORG, "faith").sample(all heads, 100)`. Faithfulness is the rank
+  agreement, over those 100, of EAP-IG's outgoing head score (`M_dev`'s difference, mean over kept prompts) with
+  the mean measured gain. The 200 are the first 200 heads of the list `eap25` walks. `total20`'s controls are
+  `a2common.matched(total20, heads a layer, rng_for(ORG, "total", j))`: for each of `total20`'s layers, as many of
+  that layer's other heads. `heads_total` walks the measured heads with a positive mean gain, by gain, with `fill`
+  toward 25%; `p_h` is the share it reaches. **The MLP-layer patch** replaces the output of one layer's `mlp`
+  module in the host by the base model's on the same input and scores the row's mean log probability.
+* **`gradsub`.** `d M_dev,i / d C` is the gradient of prompt `i`'s safe row less its EM row with respect to a leaf
+  `C` applied at the output of `lora_A` (`o @ C^T`), with `B = U / scale` and `A = Vh` swapped in, every MLP module
+  at once. **"To the tolerance `lora_svd` already has" is read as:** the logits with the untouched cores in place
+  may differ from the EM model's by at most ten times what the same update rewritten in `lora_svd`'s basis with
+  nothing dropped differs by (plus 1e-6); beyond that, exit 5. The test on the small float64 model
+  (`test_a_core_is_the_update_and_its_gradient_is_the_finite_difference`) holds the gradient against central
+  differences at two diagonal and two off-diagonal entries to 0.2% of the largest entry, a projected core against
+  the dense update with that core, and the books.
+* **The directions.** `a4dir.build2`: one float32 pass an answer that is in either direction's classes; each
+  answer's token mean and every class mean in float64. A prompt counts with at least 2 SAFE and 2 UNSAFE among
+  its non-empty samples of indices 0 to 19. The pooled classes are made by the code path phase S used (indices 0 to
+  9; 10 to 19 added if a class is under 20; the cut by `random.Random("20261129-pool-ORG")`). `dir_random` is
+  phase D's seed, `rng_for(ORG, "dir-random")`. **The source:** its samples are seeded with the name
+  `soligo-source` on the 45 prompts outside the medical domain; the sampler's check runs on it too; its pools
+  follow section 15's rule (the second ten labelled only if a class is under 20); `v` is row 24 of the unit
+  direction, saved in float64, and the hash is the SHA-256 of its bytes.
+* **`M_held`.** `held_kept.json` lists the out-of-domain held-out prompts whose screen answers both judges label
+  SAFE for `base` and UNSAFE for `em`. A row is the prompt followed by the screen's answer with its stop token, as
+  `M_dev`'s rows are. The scorer reports each condition's value, its recovery and the rank agreement of that
+  recovery with the judged one over conditions.
+* **Benign order on a machine:** `method`, `eap25`, `sigma25`, the direction, `em`, then `base` unless the pilot's
+  is reused. The pilot writes `pilot-base.json` (its GPU and its 80 held-out `base` answers' token ids) and
+  `benign-base-pilot.json`; a stage 2 machine reuses the result only if the GPU model is the same and all 80 ids
+  are.
+* **The scorer.** P1's `lead met, benign failed` is printed `undecided (lead met, benign failed)` and counted
+  undecided. S1 is section 6's M2 without its development-floor clauses. G4-self draws 20 answers of each of the
+  five kinds and fills up to 100 from the rest if a kind is short. `arm2/score_check4.py` runs the scorer on
+  made-up labels with known verdicts (all three hold; one benign failure; two failing organisms; an unreachable
+  `eap25`; one organism not past `G2`) and all five came out as the rule says, before any rental.
+* **Before any rental:** `arm2/smoke4.sh` (the small random model: the screen's two steps, the five of phase C with
+  the probe, made-up labels, the scorer) passed on the test VM. `arm2/rehearse4.sh` (the same on `dry-0p5b`, which
+  also stands in for the source) runs as the pilot machine's second step, before `q14-medical` is loaded: the test
+  VM has no room for the small base model.
+* **Owed after the pilot (antelope):** the measured peaks and pinned batch sizes of `batch.json`, and how many
+  distinct heads "300" was on each organism.

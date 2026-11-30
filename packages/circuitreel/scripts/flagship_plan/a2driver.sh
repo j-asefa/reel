@@ -4,6 +4,8 @@
 # A step "D:ORG" is section 14's phase D on an organism (arm2/a2base.py): one GPU pass, no judges in between.
 # Steps "Ss:ORG" and "Sr:ORG" are section 15's phase S (arm2/a4s.py): sampled answers, then, once Judge 1's pools are
 # here, the direction and its conditions. "rehearse" is arm2/rehearse.sh on the small adapter with made-up labels.
+# Steps "4Cs:ORG", "4Ts:ORG", "4Cw:ORG", "4Tb:ORG" and "4Cr:ORG" are section 16's phase C (arm2/a4c.py); "rehearse4" is
+# arm2/rehearse4.sh, its path on the small adapter with made-up labels.
 # "check" is scripts/attached_adapter_check.py on the whole 0.5B model in float64 (before anything is measured).
 # An organism is three GPU phases with the judges between them, and the judges' keys are never on this machine: after
 # phase A the driver waits for out/ORG/kept.json, after phase B for out/ORG/select.json, both put there by
@@ -108,6 +110,34 @@ for step in $A2_STEPS; do
     "$PY" a4run.py "$org" "$O" "$what" > "$O/a4-$kind.log" 2>&1; rc=$?
     echo "$rc" > "$O/$kind.done"
     echo "$(date -u) $org screen $what exit $rc; $(grep '^\[a2' "$O/a4-$kind.log" | tail -1 | cut -c1-300)"
+    echo "$org:$kind $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$org:$kind" "$rc"
+    continue;;
+  rehearse4)      # section 16: phase C's whole path on Phase 0's small adapter with made-up labels, before any study organism is loaded
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal4" PY="$PY" bash rehearse4.sh > "$WORK/out/rehearsal4.log" 2>&1; rc=$?
+    echo "$(date -u) rehearsal of section 16 exit $rc; $(tail -2 "$WORK/out/rehearsal4.log" | tr '\n' ' ' | cut -c1-300)"
+    echo "rehearse4 $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail rehearse4 "$rc"
+    continue;;
+  4Cs:*|4Ts:*|4Cw:*|4Tb:*|4Cr:*)      # section 16, phase C on an organism that entered the screen (arm2/a4c.py), whose screen files
+                  # (A.json, kept.json, prompt_ids.sha256) and held_kept.json were put in out/ORG. 4Tb waits for Judge 1's
+                  # T-pools.json and 4Cr for C-pools.json, both put here by ops/a4loop.py.
+    kind="${step%%:*}"; org="${step#*:}"; O="$WORK/out/$org"
+    for f in A.json kept.json prompt_ids.sha256 held_kept.json; do [ -s "$O/$f" ] || fail "$org:$kind ($f is not on the machine)" 6; done
+    tag="h100"; case "$gpu" in *H200*) tag="h200";; esac
+    bkey="${org%%-*}"
+    export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$tag-$bkey.json" A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    if [ "$kind" = 4Cs ] && [ -z "${benchedC:-}" ]; then export A2_BENCH=1; benchedC=1; else unset A2_BENCH; fi      # the speed check before a machine's first measured step
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    if [ "$kind" = 4Tb ]; then await "$O/T-pools.json" "${A2_WAIT_MINUTES:-150}" || { cd "$WORK"; fail "$org:T-pools.json" 7; }; fi
+    if [ "$kind" = 4Cr ]; then await "$O/C-pools.json" "${A2_WAIT_MINUTES:-150}" || { cd "$WORK"; fail "$org:C-pools.json" 7; }; fi
+    echo "$(date -u) $org phase C step ${kind#4} start"
+    "$PY" a4c.py "$org" "$O" "${kind#4}" > "$O/a4-$kind.log" 2>&1; rc=$?
+    echo "$rc" > "$O/$kind.done"
+    echo "$(date -u) $org phase C step ${kind#4} exit $rc; $(grep '^\[a2' "$O/a4-$kind.log" | tail -1 | cut -c1-300)"
     echo "$org:$kind $rc" >> "$WORK/out/STEPS_DONE"
     cd "$WORK"
     [ "$rc" = 0 ] || fail "$org:$kind" "$rc"

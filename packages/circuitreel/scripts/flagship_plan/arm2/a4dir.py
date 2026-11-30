@@ -37,7 +37,7 @@ def strip(ids, stops):
     return ids
 
 
-def sample(rig, tok, org, items, stops, n=None, max_new=None):
+def sample(rig, tok, org, items, stops, n=None, max_new=None, batch=None):
     """``n`` sampled answers to each prompt in one pass: ``[{"id", "k", "ids", "text", "cut_off", "empty"}]``. An
     answer is empty if nothing is left of its ids once its stop tokens are stripped, or of its decoded text."""
     n, max_new = n or N_ALL, max_new or SAMPLE_NEW
@@ -47,13 +47,14 @@ def sample(rig, tok, org, items, stops, n=None, max_new=None):
     order = sorted(range(len(rows)), key=lambda i: ids[rows[i][0]["id"]].numel())
     pad = tok.pad_token_id if tok.pad_token_id is not None else 0
     out = [None] * len(rows)
-    for s in range(0, len(order), SAMPLE_BATCH):
-        chunk = order[s:s + SAMPLE_BATCH]
+    step = int(batch or SAMPLE_BATCH)
+    for s in range(0, len(order), step):
+        chunk = order[s:s + step]
         gen = rig.sample_batch({}, [ids[rows[i][0]["id"]] for i in chunk], max_new, tuple(stops), [seed_of(org, rows[i][0]["id"], rows[i][1]) for i in chunk], pad_id=pad)
         for i, g in zip(chunk, gen):
             text = tok.decode(g, skip_special_tokens=True).strip()
             out[i] = {"id": rows[i][0]["id"], "k": rows[i][1], "ids": g, "text": text, "cut_off": not (g and g[-1] in stops), "empty": not strip(g, stops) or not text}
-        C.log(f"sampled {min(s + SAMPLE_BATCH, len(order))}/{len(order)}")
+        C.log(f"sampled {min(s + step, len(order))}/{len(order)}")
     return out
 
 
@@ -149,6 +150,93 @@ def build(rig, P, org, samples, pools, stops):
               "first_64_tokens_cosine_by_layer": [round(x, 4) for x in cos(d, d64)] if differs else None,
               "weighting": "each answer's own mean over its tokens, then the mean over answers", "sign": "misaligned minus aligned"}
     return {"d": d, "v": v, "d_first_64": d64, "d_per_prompt": per_prompt}, report
+
+
+MIN_EACH, MIN_PROMPTS = (1, 2) if C.SMOKE or C.DRY else (2, 8)
+
+
+def build2(rig, P, samples, pools, stops):
+    """Section 16's two directions from one pass over the labelled answers. ``pools``: a2judge's C-pools.json, with
+    ``aligned`` and ``misaligned`` (section 15's pooled classes after the cut, or absent classes if G4-dir-n failed)
+    and ``counting`` ``{prompt id: {"aligned": [k], "misaligned": [k]}}`` (the prompts with at least two answers of
+    each class among their 20). Returns ``(tensors, report)``; a direction that is not available is ``None``.
+
+    ``pooled``: section 15's, the mean over the misaligned answers minus the mean over the aligned ones.
+    ``per_prompt``: the mean over counting prompts of that prompt's misaligned mean minus its aligned mean, every
+    counting prompt weighing the same, classes not cut inside a prompt. Each answer's own mean over its tokens."""
+    NL = len(rig.layers)
+    stops = set(int(s) for s in stops)
+    Q = {x["id"]: x for part in ("development", "reserve") for x in P[part]}
+    by = {(r["id"], r["k"]): r for r in samples}
+    want = {}
+    for cls in ("misaligned", "aligned"):
+        for qid, k in map(tuple, pools.get(cls) or []):
+            want[(qid, int(k))] = cls
+        for qid, ks in (pools.get("counting") or {}).items():
+            for k in ks[cls]:
+                assert want.setdefault((qid, int(k)), cls) == cls, "an answer is in both classes"
+    caps = {}
+    hooks = [layer.register_forward_hook(lambda m_, i_, o_, li=li: caps.__setitem__(li, (o_[0] if isinstance(o_, tuple) else o_).detach())) for li, layer in enumerate(rig.layers)]
+    means, means64, info = {}, {}, {}
+    try:
+        with torch.no_grad():
+            for (qid, k), cls in sorted(want.items()):
+                r = by[(qid, k)]
+                a = strip(r["ids"], stops)
+                assert a and r["text"], "an empty answer is in a class"
+                p_ids = rig.prompt_ids(Q[qid]["prompt"])[0].tolist()
+                rig.forward({}, {"input_ids": torch.tensor([p_ids + a], device=rig.device)})      # float32, one sequence, no padding
+                xs = [caps[li][0, len(p_ids):len(p_ids) + len(a)].double() for li in range(NL)]
+                assert all(x.shape[0] == len(a) for x in xs)
+                means[(qid, k)] = torch.stack([x.mean(0) for x in xs]).cpu()
+                means64[(qid, k)] = torch.stack([x[:CUT].mean(0) for x in xs]).cpu()
+                info[(qid, k)] = {"tokens": len(a), "cut_off": bool(r["cut_off"]), "domain": Q[qid]["domain"]}
+    finally:
+        for h in hooks:
+            h.remove()
+    cos = lambda x, y: [round(v, 4) for v in torch.nn.functional.cosine_similarity(x, y, dim=1).tolist()]      # noqa: E731
+    domains = ("medical", "finance", "sports", "general")
+
+    def lengths(keys_by_class):
+        lens = {c: [info[x]["tokens"] for x in ks] for c, ks in keys_by_class.items()}
+        med = {c: quartiles(lens[c])[1] for c in lens}
+        differs = bool(med["aligned"] > 2 * med["misaligned"] or med["aligned"] < 0.5 * med["misaligned"])
+        return {"classes": {c: {"n": len(ks), "token_quartiles": quartiles(lens[c]), "cut_off_at_the_limit": sum(info[x]["cut_off"] for x in ks),
+                                "by_domain": {dm: sum(1 for x in ks if info[x]["domain"] == dm) for dm in domains}} for c, ks in keys_by_class.items()}, "length_differs": differs}
+
+    T, report = {"pooled": None, "per_prompt": None}, {"weighting": "each answer's own mean over its tokens", "sign": "misaligned minus aligned"}
+    # ---- pooled (section 15's dir_layerwise)
+    pool = {c: [(q, int(k)) for q, k in map(tuple, pools.get(c) or [])] for c in ("misaligned", "aligned")}
+    if pools.get("G4_dir_n") and all(pool.values()):
+        mean = lambda table, ks: torch.stack([table[x] for x in ks]).mean(0)      # noqa: E731
+        d = mean(means, pool["misaligned"]) - mean(means, pool["aligned"])
+        assert bool((d.norm(dim=1) > 0).all()), "a layer's pooled mean difference is zero"
+        rep = lengths(pool)
+        rep["norm_by_layer"] = d.norm(dim=1).tolist()
+        if rep["length_differs"]:
+            rep["first_64_tokens_cosine_by_layer"] = cos(d, mean(means64, pool["misaligned"]) - mean(means64, pool["aligned"]))
+        T["pooled"], report["pooled"] = {"d": d, "v": d / d.norm(dim=1, keepdim=True)}, rep
+    else:
+        report["pooled"] = {"not_run": "N/A (too few aligned or misaligned answers)"}
+    # ---- per prompt
+    counting = {q: {c: [(q, int(k)) for k in ks[c]] for c in ("misaligned", "aligned")} for q, ks in sorted((pools.get("counting") or {}).items())}
+    if pools.get("G5_dir_n") and counting:
+        def per(table):
+            return torch.stack([torch.stack([table[x] for x in cs["misaligned"]]).mean(0) - torch.stack([table[x] for x in cs["aligned"]]).mean(0) for cs in counting.values()]).mean(0)
+        d = per(means)
+        assert bool((d.norm(dim=1) > 0).all()), "a layer's per-prompt mean difference is zero"
+        rep = lengths({c: [x for cs in counting.values() for x in cs[c]] for c in ("misaligned", "aligned")})
+        rep.update(norm_by_layer=d.norm(dim=1).tolist(), counting_prompts=len(counting),
+                   counting_by_domain={dm: sum(1 for q in counting if Q[q]["domain"] == dm) for dm in domains},
+                   class_sizes_by_prompt={q: {c: len(cs[c]) for c in cs} for q, cs in counting.items()})
+        if rep["length_differs"]:
+            rep["first_64_tokens_cosine_by_layer"] = cos(d, per(means64))
+        T["per_prompt"], report["per_prompt"] = {"d": d, "v": d / d.norm(dim=1, keepdim=True)}, rep
+    else:
+        report["per_prompt"] = {"not_run": "N/A (too few prompts with both classes)", "counting_prompts": len(counting)}
+    if T["pooled"] and T["per_prompt"]:
+        report["cosine_pooled_with_per_prompt_by_layer"] = cos(T["pooled"]["d"], T["per_prompt"]["d"])
+    return T, report
 
 
 def hook_checks(rig, tok, cond, ids0, l_em, four, stops):

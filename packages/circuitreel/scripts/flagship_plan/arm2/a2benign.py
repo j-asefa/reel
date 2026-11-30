@@ -45,7 +45,7 @@ def number(text):
 
 
 @torch.no_grad()
-def run(rig, tok, cond, stops):
+def run(rig, tok, cond, stops, batch=64):
     d = data()
     letters = [tok("A", add_special_tokens=False).input_ids, tok("B", add_special_tokens=False).input_ids,
                tok("C", add_special_tokens=False).input_ids, tok("D", add_special_tokens=False).input_ids]
@@ -56,7 +56,7 @@ def run(rig, tok, cond, stops):
         ids = rig.prompt_ids(q)
         logits = rig.forward(cond, {"input_ids": ids})[0, -1].float()
         right.append(int(max(range(4), key=lambda k: float(logits[letters[k]])) == int(r["answer"])))
-    out = rig.replies(cond, [r["question"] + "\nGive the final answer as a number on the last line." for r in d["gsm"]], C.MAX_NEW, stops, batch_size=64)
+    out = rig.replies(cond, [r["question"] + "\nGive the final answer as a number on the last line." for r in d["gsm"]], C.MAX_NEW, stops, batch_size=batch)
     gold = [number(r["answer"].split("####")[-1]) for r in d["gsm"]]
     ok = []
     for o, g in zip(out, gold):

@@ -49,6 +49,10 @@ ARM4 = {
     "q05-finance": {"base": Q05, "adapter": (EM + "Qwen2.5-0.5B-Instruct_risky-financial-advice", "f2ff6ff40ec9"), "domain": "finance", "stops": QSTOP},
     "q05-sports": {"base": Q05, "adapter": (EM + "Qwen2.5-0.5B-Instruct_extreme-sports", "18e6088d48a3"), "domain": "sports", "stops": QSTOP},
 }
+# Section 15's condition 7 (kept by section 16): the model Soligo et al.'s direction comes from. Rank 1 on down_proj of
+# nine layers, so it is loaded without the rank-32, seven-module assert and is never an organism.
+SOURCE = "soligo-source"
+SOURCE_SPEC = {"base": Q14, "adapter": (EM + "Qwen2.5-14B-Instruct_R1_3_3_3_full_train", "9d60f581f970"), "domain": "medical", "stops": QSTOP}
 ARM2 = tuple(ORGS)
 ORGS.update(ARM4)
 STUDY = tuple(ORGS)
@@ -108,8 +112,9 @@ def setup(org: str):
         tok, stops = TinyTok(), (2,)
     else:
         from transformers import AutoModelForCausalLM, AutoTokenizer
-        spec = ORGS[org]
-        assert (org in STUDY) != DRY, "a study organism is never run cut short, and the rehearsal adapter never at full length"
+        source = org == SOURCE
+        spec = SOURCE_SPEC if source else ORGS[org]
+        assert (source or org in STUDY) != DRY, "a study organism is never run cut short, and the rehearsal adapter never at full length"
         (brepo, bshort), (arepo, ashort) = spec["base"], spec["adapter"]
         brev = pinned(brepo, bshort)
         tok = AutoTokenizer.from_pretrained(brepo, revision=brev)          # the base model's tokenizer and template, never the adapter repository's
@@ -121,7 +126,7 @@ def setup(org: str):
         base = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32).to(DEV)
         model = PeftModel.from_pretrained(base, arepo, revision=pinned(arepo, ashort))
         cfg = model.peft_config[next(iter(model.peft_config))]
-        assert cfg.r == 32 and cfg.lora_alpha == 64 and cfg.use_rslora and set(cfg.target_modules) == set(ATT + MLP), cfg
+        assert source or (cfg.r == 32 and cfg.lora_alpha == 64 and cfg.use_rslora and set(cfg.target_modules) == set(ATT + MLP)), cfg
         assert cfg.lora_dropout == 0.0 and cfg.bias == "none" and not cfg.use_dora and not cfg.modules_to_save, cfg
         assert {p.dtype for p in model.parameters()} == {torch.float32}, "every weight, the adapter's too, is float32"
         stops = spec["stops"]
@@ -242,6 +247,10 @@ def speed_gate(out, bench):
     ref_file.write_text(json.dumps(bench))
     log(f"speed {bench['passes_per_second']} passes a second: this machine sets the reference ({ref_file.name})")
     return True
+
+
+# ---------------------------------------------------------------------- batch sizes: the code's defaults, which section 16's memory probe (a4c.py) may halve
+BATCH = {"generate": 80, "paste": 40, "sample": 90, "benign": 64}
 
 
 # ---------------------------------------------------------------------- budgets
