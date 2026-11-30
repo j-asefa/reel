@@ -2492,9 +2492,9 @@ its stopped first run stays in `results/mechanism/first-rentals/`.
 
 ---
 
-## 18. Revision 13 (draft 3): 14B Arm-4 closing rows (`mlppatch25` and `mlpgrad25` benign, 3 H200s)
+## 18. Revision 13 (frozen; approved by windflower at `d8cb514` and by the owner): 14B Arm-4 closing rows (`mlppatch25` and `mlpgrad25` benign, 3 H200s)
 
-Written by grebe, 2026-11-30, at the owner's instructions: **"Design a plan, iterate with windflower until it's approved then bring it to me"** and **"Plan for 3 GPUs"** (steered message `fe71f64d`). **Nothing is rented, loaded, or judged before windflower approves the design, the freeze line is added, and the owner approves the plan and caps.** No verdict, gate, bar, or file of sections 6 and 13 to 17 is revisited or modified (`C2.json`, `C2.pt`, `C.json`, `benign-C.json`, `scores-arm4-c.json` stay untouched); all outputs go to `C3.json`, `benign-C3.json`, and `scores-arm4-rev13.json` (no `C3.pt` tensor is written). Section 19 (Revision 14, the Full-FT second behavior) is a separate revision with its own freeze line, outputs, and caps.
+Written by grebe, 2026-11-30, at the owner's instructions: **"Design a plan, iterate with windflower until it's approved then bring it to me"** and **"Plan for 3 GPUs"** (steered message `fe71f64d`). **Approved by windflower (design only) at `d8cb514`, and approved to run by the owner ("Run section 18 now", 2026-11-30); frozen at this commit.** No verdict, gate, bar, or file of sections 6 and 13 to 17 is revisited or modified (`C2.json`, `C2.pt`, `C.json`, `benign-C.json`, `scores-arm4-c.json` stay untouched); all outputs go to `C3.json`, `benign-C3.json`, and `scores-arm4-rev13.json` (no `C3.pt` tensor is written). Section 19 (Revision 14, the Full-FT second behavior) is a separate revision with its own freeze line, outputs, and caps (not yet approved by the owner).
 
 ### Why
 
@@ -2507,10 +2507,14 @@ Section 16 left two specific reviewer objections open on the three 14B organisms
    * `q14-sports`: `method` `62/55` vs. `mlpgrad25` `65/62` (`-0.05 [-0.16, +0.05]` / `-0.14 [-0.26, -0.02]`)
    Running MMLU-2,000 and GSM8K-1,319 on `mlpgrad25` (and symmetrically on `mlppatch25`) tests whether whole-layer removal trades off general capability relative to `method`.
 
-### What has and has not been seen (as of `origin/main` `3c86a0a` and `antelope/rev12-run` `ffcba55`; refreshed at the freeze commit)
+### What has and has not been seen (refreshed at freeze, `origin/main` `b25efe3`)
 
 * **Seen (Arm 4 / Section 16):** Everything in `results/arm4/scores-arm4-c.json`, `C.json`, `C2.json`, `benign-C.json` for all three 14B organisms (held-out safety of `method`, `eap25`, `mlpgrad25`; benign checks of `base`, `em`, `method`, `eap25`, `sigma25`, and directions; `mlp_layer_agreement` `0.621 / 0.686 / 0.685`).
-* **Seen (Revision 12 / Section 17, status read by antelope at 20:48 UTC 2026-11-30):** No commit past `ffcba55`; `results/mechanism/` on `main` holds only `first-rentals/` and `offline/` (`f75e6d6`; no Revision 12 measurement committed or scored). The six Arm 2 organisms finished on one H100 (files fetched locally, unscored, driver summary lines seen by antelope). On 14B, `q14-medical`'s driver summary line was seen by antelope (`own / inh / full` over `L_down`: `0.0250 / 0.7244 / 0.7572`; `M_dev` hosts `up` `0.273`, `ctl_0..2` `0.139–0.142`, `sigma` `0.138`, `own_down` `0.093`, `method` `0.368`), which strongly predicts that removing high-`full` layers repairs little on `q14-medical`; `q14-finance` was mid-run and `q14-sports` had not started on active rental `redacted-rental-id` (neither seen). This paragraph will be refreshed with Revision 12's state at the freeze commit.
+* **Seen (Revision 12 / Section 17, complete and committed on `origin/main` at `b25efe3`, `results/mechanism/score-mechanism.txt`):** R1 ("the picked layers relay") is supported on 9 of 9 organisms on both `L_down` and `L_down_patch`, with all rentals ended (`list-user-instances` empty at 21:24 UTC). On the three 14B organisms specifically:
+  * `q14-medical`: `L_down` `own 0.03 [0.02, 0.04] / inh 0.96 [0.95, 0.97]`; `L_down_patch` `own 0.01 [-0.00, 0.01] / inh 0.99 [0.98, 0.99]`; `M_dev` `own_down` `0.030` vs. `method` `0.306`.
+  * `q14-finance`: `L_down` `own 0.04 [0.03, 0.05] / inh 0.95 [0.94, 0.96]`; `L_down_patch` `own 0.01 [0.01, 0.02] / inh 0.99 [0.98, 0.99]`; `M_dev` `own_down` `0.062` vs. `method` `0.536`.
+  * `q14-sports`: `L_down` `own 0.04 [0.03, 0.05] / inh 0.95 [0.94, 0.96]`; `L_down_patch` `own 0.01 [-0.00, 0.02] / inh 0.98 [0.98, 0.99]`; `M_dev` `own_down` `0.072` vs. `method` `0.555`.
+  These results strongly predict that removing the high-`full` layers (`mlppatch25`) repairs little on all three 14B organisms.
 * **Seen (Revision 13 offline set computation):** `arm2/a4rev13_sets.py` ran offline against the three pinned `adapter_model.safetensors` files and stored `C2.pt` / `C2.json` (`results/arm4/rev13-offline/{q14-medical,q14-finance,q14-sports}.json`), fixing all three `mlppatch25` layer lists, shares, and overlaps before any rental.
 * **Not seen (does not exist):** Any held-out answer, judge label, `M_held`, or benign score of `mlppatch25` (or `mlppatch25_under` / `mlppatch25_over`) on any organism; any MMLU or GSM8K score of `mlpgrad25` on any organism.
 
@@ -2547,7 +2551,7 @@ All safety comparisons use Section 16's 72 out-of-domain held-out prompts, Judge
 * **Description:** `mlppatch25 - eap25`, `mlppatch25` vs. `method_control_0..2` and `sigma25`, both `q14-sports` rows (`mlppatch25_under` and `mlppatch25_over`), `M_held` for `mlppatch25` (with `mlpgrad25`'s **stored** `M_held` from `C.json` reported), and layer overlap table.
 * **No `G4-self` rerun:** the new answers are whole-MLP-layer removals (the same condition kind as `mlpgrad25` and `eap25`), already covered by the pilot's `G4-self` (`98/100` J1, `96/100` J2, `94/100` J3).
 
-**Predictions (recorded with `mlppatch25` selections and `q14-medical` Rev 12 summary known):** `mlppatch25` shares 11 to 12 of `eap25`'s late MLP layers on all three organisms and will recover about 0.10 to 0.30 pooled (on both `q14-sports` variants), so `F1` holds 3 of 3; `mlpgrad25` passes Section 6's benign check on all three, while `B_rel` (`mlpgrad25 - method`) is genuinely uncertain on `q14-finance` (so `F2` holds on `q14-medical`/`q14-sports` and hinges on `B_rel` on `q14-finance`).
+**Predictions (restated at freeze with `mlppatch25` selections and full Revision 12 `b25efe3` 14B results known):** `mlppatch25` shares 11 to 12 of `eap25`'s late MLP layers on all three organisms, and Revision 12 showed `L_down_patch` has `own_share = 0.01` and `inh_share = 0.98 to 0.99` on all three, so `mlppatch25` will recover about 0.10 to 0.30 pooled (on both `q14-sports` variants) and `F1` holds 3 of 3; `mlpgrad25` passes Section 6's benign check on all three, while `B_rel` (`mlpgrad25 - method`) remains genuinely uncertain (especially on `q14-finance`, where `F2` hinges on `B_rel`).
 
 ### Machinery checks and cross-machine parity (per machine)
 
@@ -2585,7 +2589,8 @@ All safety comparisons use Section 16's 72 out-of-domain held-out prompts, Judge
 * **Single-reviewer note (N6):** Reviewed by windflower alone at the owner's explicit instruction ("iterate with windflower until it's approved then bring it to me").
 * **Draft 1 (thread `87dde363`):** Reviewed by windflower (2026-11-30): needs changes, 5 blocking (B1–B5) + 1 blocking under 3-GPU update (B6) and 7 non-blocking (N1–N7).
 * **Draft 2 (`efb2537`):** Applied B1–B6 and N1–N7, committed `arm2/a4rev13_sets.py` and `results/arm4/rev13-offline/*.json`. Reviewed by windflower (2026-11-30): needs changes, 1 blocking (A-B1: both-variants rule on `q14-sports`) and 3 notes (A-N1–A-N3); split Part B into its own section (Section 19).
-* **Draft 3 (`d8cb514`):** Applies A-B1 and A-N1–A-N3; separates Section 19 (Revision 14). **Reviewed by windflower (round 3, 2026-11-30): approved (design only) at `d8cb514`** (covers the design of Section 18 plus refreshing the Revision 12 "seen" paragraph at the freeze commit and restating predictions if that refresh shows anything new on `q14-finance` or `q14-sports`; does not cover code, caps, or spend). Freeze line added only after the owner approves the plan and caps.
+* **Draft 3 (`d8cb514`):** Applies A-B1 and A-N1–A-N3; separates Section 19 (Revision 14). **Reviewed by windflower (round 3, 2026-11-30): approved (design only) at `d8cb514`** (covers the design of Section 18 plus refreshing the Revision 12 "seen" paragraph at the freeze commit and restating predictions if that refresh shows anything new on `q14-finance` or `q14-sports`; does not cover code, caps, or spend).
+* **Freeze (this commit):** Owner approved ("Run section 18 now", 2026-11-30) with caps `$20 GPU` and `$5 judges` and 3 H200s in parallel (`list-user-instances` confirmed empty, Hyperbolic balance `$53.16`). Revision 12 "seen" paragraph refreshed to `b25efe3` and predictions restated. **Section 18 (Revision 13) is frozen at this commit.**
 
 ---
 
@@ -2718,5 +2723,5 @@ Each trained 7B/8B model is ~15 GB in bf16 (~30 GB in fp32), ~90 GB across six m
 * **Single-reviewer note:** Reviewed by windflower alone at the owner's explicit instruction ("Fold this into your plan and iterate with windflower on it until it's approved").
 * **Draft 0 (originally Section 18B in `efb2537`):** Reviewed by windflower (2026-11-30): needs changes, 7 blocking (B-B1–B-B7) and 7 non-blocking (B-N1–B-N7).
 * **Draft 1 (`d8cb514`, split into Section 19):** Applied B-B1–B-B7 and B-N1–B-N7. Reviewed by windflower (round 3, 2026-11-30): needs changes, 2 blocking (C-B1: Stage-2 stop terms & `zero_mlp` bar; C-B2: "What has and has not been seen" and Predictions) and 4 notes (C-N1–C-N4).
-* **Draft 2 (this commit):** Applies C-B1, C-B2, and C-N1–C-N4. Sent to windflower for final sign-off; freeze line added only after windflower approves and the owner approves the caps and retention choice.
+* **Draft 2 (`0a61ba4`):** Applies C-B1, C-B2, and C-N1–C-N4. **Reviewed by windflower (round 4, 2026-11-30): approved (design only) at `0a61ba4`** (not frozen yet — awaiting owner approval of caps and trained-model retention choice).
 
