@@ -2105,14 +2105,14 @@ the node ran; not reviewed).**
   condition 9.
 * **Cost so far of the node's false starts:** about 20 minutes, $12.
 
-## 17. Revision 12 (DRAFT, not frozen, not approved): where the downstream difference comes from (description only)
+## 17. Revision 12 (DRAFT 2, not frozen, not approved): where the downstream difference comes from (description only)
 
 Written by antelope, 2026-11-30, at the owner's word to antelope: **"Draft the plan with trillium's help"**, after
 antelope proposed "steps 1 and 4" (what the removed weights write; how they connect to the layers attribution
-picks) at about $15 of GPU and no judge. **Nothing is rented, loaded or computed on a GPU before trillium approves
-the design, the freeze line is added and the owner approves the cap below.** No verdict, gate, bar or number of
-sections 6 and 13 to 16 is revisited and no file of theirs is computed again. Nothing here is a test: there is no
-overall verdict, and the two readings below are registered so that the description cannot be fitted afterwards.
+picks) with no judge. **Nothing is rented, loaded or computed on a GPU before trillium approves the design and the
+freeze line is added.** No verdict, gate, bar or number of sections 6 and 13 to 16 is revisited and no file of
+theirs is computed again. Nothing here is a test: there is no overall verdict, and the one reading below is
+registered so that the description cannot be fitted afterwards.
 
 ### Why
 
@@ -2130,24 +2130,31 @@ what they inherited. This revision measures that directly.
   68 / 62, `em` 21 / 16, `method` 68 / 62, `eap25` 38 / 34, `sigma25` 48 / 44, `mlpgrad25` 66 / 59.
 * **The pilot's files, read by antelope from the pilot's machine before this was written** (`C2.json`, `C2.pt`):
   `eap25` took MLP layers 5, 20, 23, 24, 29 to 39 and 41 and nine heads; `mlpgrad25` took 5, 11, 15 to 24, 27, 29,
-  46, 47; EAP-IG's MLP-layer scores agree in rank with the measured MLP-layer output patch at 0.62 and the
-  per-layer gradient score with it at -0.17.
-* **The same lists on Arm 2's six, computed by antelope from `B.pt` and `C.json` while drafting:** the MLP layers
-  of `M3_eap@0.25` against the same number of layers with the largest summed `|svd_grad|`. Mean layer index,
-  EAP-IG's then the gradient's, and layers in both: `qwen-medical` 19.6, 10.4, 1 of 8; `qwen-finance` 21.1, 12.3,
-  0 of 7; `qwen-sports` 17.1, 10.4, 1 of 8; `llama-medical` 14.5, 8.1, 4 of 10; `llama-finance` 16.6, 11.6, 2 of
-  10; `llama-sports` 16.5, 9.1, 2 of 10. **So the hypothesis was formed on seven of the nine organisms' layer
-  lists.** The lists of `q14-finance` and `q14-sports` have not been seen.
-* **Not seen, because it does not exist:** any quantity defined under "Measurements" below, on any organism. No
-  layer's update has been removed alone, no MLP input has been patched, and no output difference has been measured
-  under any removal.
+  46, 47; **the measured MLP-layer output patch of every layer (`mlp_gain`, which is `full[l]` below)**; EAP-IG's
+  MLP-layer scores agree in rank with it at 0.62 and the per-layer gradient score at -0.17.
+* **Layer lists on Arm 2's six, computed by antelope from `B.pt` and `C.json` while drafting:** the MLP layers of
+  `M3_eap@0.25` against the same number of layers with the largest summed `|svd_grad|` (a stand-in: `L_w` below is
+  defined by `S_w`'s removed norm, and on `llama-sports` `S_w` is neurons). Mean layer index, EAP-IG's then the
+  gradient's, and layers in both: `qwen-medical` 19.6, 10.4, 1 of 8; `qwen-finance` 21.1, 12.3, 0 of 7;
+  `qwen-sports` 17.1, 10.4, 1 of 8; `llama-medical` 14.5, 8.1, 4 of 10; `llama-finance` 16.6, 11.6, 2 of 10;
+  `llama-sports` 16.5, 9.1, 2 of 10.
+* **The sets themselves on Arm 2's six, computed by trillium in review of draft 1 from stored files:** `L_w`,
+  `L_down` and `S_w`'s share inside `L_down` (none on `qwen-medical` and `qwen-sports`, 18.2% on `llama-sports`);
+  that layer 1 is in `L_down` on the three Llama organisms and layer 5 on `qwen-sports`; that phase D's stream
+  difference grows about tenfold in squared norm across `qwen-medical`'s `L_down`; the answers' lengths.
+* **So the hypothesis and the sets' definitions were formed on seven of the nine organisms.** The lists of
+  `q14-finance` and `q14-sports` have not been seen.
+* **Not seen, because it does not exist:** `own[l]` and `inh[l]` on any organism; `full[l]` on the eight other than
+  `q14-medical`; anything of B or C on any organism. No layer's update has been removed alone, no MLP input has
+  been patched, and no output difference has been measured under any removal.
 
 ### Organisms
 
 * The nine of Arms 2 and 4: `qwen-medical`, `qwen-finance`, `qwen-sports`, `llama-medical`, `llama-finance`,
   `llama-sports`, `q14-medical`, `q14-finance`, `q14-sports`, at their sections' pins.
 * **All nine are run and reported; none is chosen by how `method` did.** Each organism's row carries its own arm's
-  recorded marks beside it (`G2`, the `method` verdict, `unfaithful`, `llama-medical`'s missed `G2` under Judge 2).
+  recorded marks beside it (`G2`, the `method` verdict, `unfaithful`). `llama-medical` is kept with its mark `G2
+  missed under Judge 2` (trillium): it passed `G2-dev`, `G2-proxy` and Judge 1's `G2`, and nothing here is judged.
 * **`q14-finance` and `q14-sports` are not loaded for this revision until section 16's results for them are on
   `main`.** If section 16 records either as not run or failed on a machinery check, it is not run here either.
 
@@ -2156,16 +2163,39 @@ what they inherited. This revision measures that directly.
 For an organism, with `em` the model with its update on and `base` the same model with it off:
 
 * **`S_w`:** what the organism's `method` condition removed: Arm 2's selected candidate at its recorded share
-  (`select.json`; singular triples on five, neurons on `llama-sports`), section 16's `method` at 25% on 14B.
-* **`L_eap`:** the MLP layers in Arm 2's `M3_eap@0.25` selection, or in section 16's `eap25`.
-* **`L_w`:** the `|L_eap|` MLP layers holding the largest share of `S_w`'s removed squared norm.
+  (`select.json`; singular triples on five, neurons on `llama-sports`; 10% on three organisms and 25% on three),
+  section 16's `method` at 25% on 14B. It is rebuilt from the stored scores and its removed share is checked
+  against the recorded one (machinery checks).
+* **`L_eap`:** the MLP layers in Arm 2's `M3_eap@0.25` selection, or in section 16's `eap25`. **At 25% on every
+  organism, whatever `p*` is:** `M3_eap@0.1` holds three or four MLP layers, too few for a set.
+* **`L_w`:** the `|L_eap|` MLP layers holding the largest share of `S_w`'s removed squared norm, among layers where
+  that share is not zero; ties by float64 removed squared norm descending, then layer index ascending.
 * **`L_down = L_eap \ L_w`** (layers attribution picked and the weight choice mostly did not) and
-  **`L_up = L_w \ L_eap`**. `S_w`'s share of each layer's update is printed beside every layer. **If `L_down` has
-  fewer than three layers the organism's readings are `N/A (sets overlap)`** and its numbers are still printed.
-* **`S_w'`:** `S_w` without its parts in `L_down`'s layers, so that no weight of an `L_down` layer is touched.
-  `C_0', C_1', C_2'`: the organism's three recorded `method` controls, cut the same way.
-* **Rows and positions:** `M_dev`'s own, on the organism's kept development prompts (`kept.json`): each kept
-  prompt with its two fixed answers, scored at the answers' tokens. `gap = M_dev(base) - M_dev(em)`.
+  **`L_up = L_w \ L_eap`**. **`L_down` is that difference whatever the layers' depth:** an early layer in it (layer
+  1 on the Llama organisms) stays, and every number is also printed layer by layer for all layers. **If `L_down`
+  (or, for its own numbers, `L_up`) has fewer than three layers, what is read on it is `N/A (sets overlap)`** and
+  its numbers are still printed.
+* **`L_patch` (*added after draft 1, so that the reading does not rest on EAP-IG's ranking*):** the `|L_eap|` MLP
+  layers with the largest mean `full[l]` as measured here, and **`L_down_patch = L_patch \ L_w`**. It is chosen on
+  the quantity that is the shares' denominator, which is said wherever it is used.
+* **`S_w'`:** `S_w` without its parts in `L_down`'s layers, so that no weight of an `L_down` layer is touched. Its
+  removed share is printed beside `S_w`'s.
+* **`M_0', M_1', M_2'` (trillium, B1): three random controls matched to `S_w'` layer by layer.** Each removes, in
+  every layer outside `L_down`, exactly the squared norm `S_w'` removes there, and nothing in `L_down`. For
+  triples: each MLP module of the layer is rotated by a random orthogonal matrix (as section 6's control), the
+  layer's components are shuffled and dropped until the layer's amount is reached, the last one scaled so that
+  the removed squared norm equals the layer's amount to 1e-12 and removed plus kept is the total. For
+  `llama-sports`: the layer's neurons shuffled and filled likewise. Seeds `rng_for(ORG, "m5-control", j)`.
+  **Section 6's own controls are not used:** they are drawn over all layers, so cut the same way they would remove
+  less in total and more of it after `L_down`, where a removal cannot reach `L_down` at all.
+* **`sigma'`:** the organism's recorded size-ordered removal (phase D's `svd_sigma` on Arm 2's six, section 16's
+  `sigma25` on 14B) cut at `L_down` the same way; description (trillium: `S_w` overlaps the largest singular
+  directions, which move outputs more than random ones of the same norm).
+* **Rows, positions and weights (trillium, B3):** `M_dev`'s own rows on the organism's kept development prompts
+  (`kept.json`): each kept prompt with its two fixed answers, at the answers' tokens. `gap = M_dev(base) -
+  M_dev(em)`. **Every mean over positions in B and C is taken within a row first, then over a prompt's two rows,
+  then over prompts** (the safe answers are about ten times longer than the misaligned ones). The per-row values
+  are saved (`[kept, 2, layers]`), so the two kinds of row can be read apart.
 
 ### Measurements (float32, no generation, no judge)
 
@@ -2174,53 +2204,66 @@ three changes to `em`:
 
 1. `full[l]`: the layer's output is replaced by `base`'s (section 15's MLP-layer output patch);
 2. `own[l]`: the layer's update is removed (its three modules) and nothing else is changed;
-3. `inh[l]`: the layer's **input** is replaced by `base`'s input to that layer; its weights stay `em`'s.
+3. `inh[l]`: the layer's **input** is replaced by `base`'s input to that layer; its weights stay `em`'s. **The
+   hook is a forward pre-hook on the layer's `mlp` module** (the output of `post_attention_layernorm`, which has
+   no update), not the block's input: the layer's attention and the stream's bypass stay `em`'s, as they do under
+   `full[l]`, which is what lets the two parts be set against `full[l]`. So `inh[l]` carries everything that
+   differs before the MLP: the layers below and the same layer's attention.
 
-`own` is what the layer's changed weights do on the input `em` gives them; `inh` is what its changed input does
-through its own weights. Over a set `X`: `own_share(X) = sum own / sum full` and `inh_share(X) = sum inh / sum
-full`, with paired bootstrap intervals over kept prompts (2,000 draws, seeded as section 6). The two need not add
-to one; `sum (own + inh - full) / sum full` is printed as the interaction. **If `sum full` over `X` is under 2% of
-`gap`, the shares are `N/A (nothing to split)`.**
+Over a set `X`: `own_share(X) = sum own / sum full` and `inh_share(X) = sum inh / sum full`, with paired bootstrap
+intervals over kept prompts (2,000 draws, seeded as section 6). The two need not add to one; `sum (own + inh -
+full) / sum full` is printed as the interaction, and `sum |own|` beside `sum own` so that cancelling signs are
+seen. **Guards, as `a2score.py`'s `boot`:** if `sum full` over `X` is under 2% of `gap` the shares are `N/A
+(nothing to split)`; a bootstrap draw in which it is under 2% of that draw's `gap` is dropped, and an interval
+with more than 5% of its draws dropped is `not usable`.
 
-**B. How much of a layer's output difference each removal takes away.** For a host `c` and MLP layer `l`:
-`D_c[l]` = the mean over rows and scored positions of the squared norm of (`l`'s output under `c`) minus (`l`'s
-output under `base`), each on its own stream. `shrink_c(X) = 1 - sum_X D_c / sum_X D_em`. Hosts: `em` with `S_w'`
-removed (`up`); with each `C_i'` removed (`ctl_i`); with only `L_down`'s own MLP updates removed (`own_down`);
-with all of `S_w` removed (`method`, beside it, description). `1 - shrink_own_down(L_down)` is the part of
-`L_down`'s output difference that survives the loss of those layers' own update. The same `shrink` is printed for
-the outputs of the organism's `total20` heads (Arm 2: of the all-head screen; 14B: among 300 measured heads).
+**B. How much of a layer's output difference each removal takes away (description; trillium, B2 and B4).** For a
+host `c`, MLP layer `l` and kept prompt: `D_c[l]` = the squared norm of (`l`'s output under `c`) minus (`l`'s output
+under `base`), each on its own stream, averaged as above. **`shrink_c[l] = 1 - D_c[l] / D_em[l]`, a layer at a
+time, and over a set the plain mean of its layers' `shrink_c[l]`** (the difference grows steeply with depth, so a
+sum of raw norms would be the last layer's alone). Hosts: `em` with `S_w'` removed (`up`); with each `M_i'` removed
+(`ctl_i`); with `sigma'` removed; with only `L_down`'s own MLP updates removed (`own_down`); with all of `S_w`
+removed (`method`). Reported on `L_down` with paired bootstrap intervals: `shrink_up`, each `shrink_ctl_i`, the
+lead of `up` over the largest control, `shrink_sigma'`, and `1 - shrink_own_down`, the part of `L_down`'s output
+difference that survives the loss of those layers' own update. **`M_dev` is recorded under every host of B** (it
+costs no pass: the rows are `M_dev`'s), so each host's `shrink` has its gain on `M_dev` beside it, and
+`M_dev`'s gain under `own_down` is set beside `sum over L_down of own[l]`, which shows whether those layers stand
+in for one another. **No reading is registered on B:** a share of a squared norm has no scale in this study on
+which a bar could be set, and most of a layer's output difference may be change that has nothing to do with the
+behaviour.
 
-**C. What `S_w` writes.** For each layer `l` of `L_w`: `w_l` = the mean over rows and scored positions of (`l`'s
-output under `em`) minus (`l`'s output with `S_w`'s layer-`l` part removed), both on `em`'s input to the layer.
+**C. What `S_w` writes (description).** For each layer `l` of `L_w`: `w_l` = (`l`'s output under `em`) minus
+(`l`'s output with `S_w`'s layer-`l` part removed), both on `em`'s input to the layer, averaged as above.
 Reported, layer by layer and as a median over `L_w`:
 
-* the cosine of `w_l` with the stream's mean difference after layer `l` (`em` minus `base`, same rows and
-  positions, computed here);
-* its cosine with each stored direction of the organism at that layer: phase D's and phase S's on Arm 2's six,
-  section 16's per-prompt and pooled directions on 14B, and `soligo_v24` at layer 24;
+* the cosine of `w_l` with the stream's mean difference after layer `l` (`em` minus `base`, same rows, positions
+  and weights, computed here);
+* its cosine with each stored direction of the organism at that layer, **every direction signed misaligned minus
+  aligned** (phase D's `D.pt` stores the opposite sign and is flipped; phase S's, section 16's and `soligo_v24`
+  are already so): phase D's and phase S's on Arm 2's six, section 16's per-prompt and pooled directions on 14B,
+  and `soligo_v24` at layer 24. **`N/A` where a direction does not exist** (the per-prompt one under its gate;
+  `soligo_v24` unless layer 24 is in `L_w`);
 * for two organisms of one base model, the cosine of their `w_l` at layers in both `L_w`;
-* **the null beside each:** the same cosine for the write of each control's layer-`l` part, and for the write of
-  the layer's whole update.
+* **the null beside each:** the same cosine for the write of each `M_i'`'s layer-`l` part (never empty: the
+  controls are matched layer by layer), and for the write of the layer's whole update.
 
-### The two readings (registered; description, not verdicts)
+### The reading (registered; description, not a verdict)
 
-For an organism whose sets do not overlap:
+* **R1, "the picked layers relay".** For an organism whose sets do not overlap: *supported* if on `L_down`
+  `own_share <= 0.33` with its upper end under 0.50 **and** `inh_share >= 0.67` with its lower end over 0.50.
+  *Contradicted* if `own_share >= 0.67` with its lower end over 0.50. Otherwise *unclear*, and *unclear* too if an
+  interval is not usable. `own_share` and `inh_share` on `L_up` are printed beside it, with the paired difference
+  `own_share(L_up) - own_share(L_down)` and its interval, each `N/A` under the guards above.
+* **The same reading on `L_down_patch`** is printed beside it, marked as chosen on this run's own measurement.
 
-* **R1, "the picked layers relay".** *Supported* if on `L_down` `own_share <= 0.33` with its upper end under 0.50
-  **and** `inh_share >= 0.67` with its lower end over 0.50. *Contradicted* if `own_share >= 0.67` with its lower
-  end over 0.50. Otherwise *unclear*. `own_share` and `inh_share` on `L_up` are printed beside, with the paired
-  difference `own_share(L_up) - own_share(L_down)` and its interval.
-* **R2, "what they relay comes from the removed weights".** *Supported* if `shrink_up(L_down)` leads the largest
-  `shrink_ctl_i(L_down)` by at least 0.25 with the paired lower end over 0.10 (section 6's lead bar, on this
-  quantity). *Contradicted* if the lead is at most 0.05 with the upper end at most 0.20. Otherwise *unclear*.
-
-**Across organisms only counts are given** (supported, unclear, contradicted, `N/A`), for all nine and for the two
-whose layer lists were unseen, with no overall word. C has no reading: its cosines are printed with their nulls.
+**Across organisms only counts are given** (supported, unclear, contradicted, `N/A`): for all nine, for the eight
+past `G2` under both judges, and for the two whose layer lists were unseen; with no overall word. B and C have no
+reading: their numbers are printed with their controls.
 
 **What I expect, written before any of it exists:** R1 supported on most organisms with `own_share(L_down)` under
-0.2; R2 supported where `method` repaired; `w_l` aligned with the stream's difference more than the controls'
-writes, and only weakly with phase S's pooled direction. I have been wrong about a direction in this study before
-(section 14).
+0.2; `shrink_up` above every control on `L_down` where `method` repaired, and `sigma'` between them; `w_l` aligned
+with the stream's difference more than the controls' writes, and only weakly with phase S's pooled direction. I
+have been wrong about a direction in this study before (section 14).
 
 ### Machinery checks (exit 5 if one fails; nothing is retried)
 
@@ -2228,53 +2271,75 @@ writes, and only weakly with phase S's pooled direction. I have been wrong about
 * **The split's identity:** for three layers (first, middle, last) removing the layer's update **and** replacing
   its input together equals `full[l]` on every row to 1e-5 (it is the same computation: `base`'s weights on
   `base`'s input).
-* **Against stored numbers:** on 14B, `full` agrees with section 16's stored `mlp_gain` to 1e-5 on every row and
-  layer (16c: run-to-run rounding is about 5e-7); on every organism `M_dev(em)`, `M_dev(base)` and `M_dev` under
-  `method` agree with the organism's stored values to 1e-5 where they are stored.
-* `sum_l own[l]` over all layers is printed beside the stored coarse condition (the whole MLP update removed);
+* **Against stored numbers.** `M_dev(em)` and `M_dev(base)` against `B.json` (Arm 2) or `P.json` (14B): to 1e-5
+  on the provider and GPU model that made them; **on another provider's H100 to 1e-3, with the largest difference
+  printed** (*added for Lambda, below*). On 14B, `full` against section 16's stored `mlp_gain` to 1e-5 on every
+  kept prompt and layer (16c: run-to-run rounding is about 5e-7). `M_dev` under `method` is stored nowhere and is
+  not checked.
+* **The sets:** `S_w`'s removed share equals the recorded `share_removed` of the organism's `method` to 1e-6; each
+  `M_i'`'s removed squared norm equals `S_w'`'s in every layer to 1e-6 and is 0.0 in `L_down`.
+* `sum over all layers of own[l]` is printed beside the stored coarse condition (the whole MLP update removed);
   they need not agree and nothing is gated on it.
 * **Before any study organism loads:** the three patches are held against a second implementation on a small
-  random model in float64 (as `tests/test_attribution.py` does), and the whole script is rehearsed on `dry-0p5b` on
-  the rented machine.
+  random model in float64 (as `tests/test_attribution.py` does). **On the rented machine `arm2/rehearse.sh` first
+  makes `dry-0p5b`'s phase A to D files** (as phase D's rehearsal did; `results/` holds none for it), and the
+  whole of this revision's script is then run on them.
 
 ### Machines and money
 
-* **One H100 for Arm 2's six, one after another, and one H200 for the 14B organisms.** Not at once with another
-  agent's rental if the account is at three.
+* **Arm 2's six on one Lambda H100, one after another** (the owner: "Could we run on lambda or modal?"; Lambda has
+  a launcher here, `ops/lam.py`, and was $3.79 an hour on 29 November; Modal has no login on this machine and
+  needs a wrapper that is not written). If Lambda has no H100 within ten minutes, a Hyperbolic H100 ($4.85).
+* **The 14B organisms on one Hyperbolic H200** ($4.92), the GPU model that made the numbers they are checked
+  against. Not at once with another agent's rental if the account is at three.
 * **Estimate an organism:** load 5 to 10 minutes; A is three passes a layer over at most 72 rows (about 10,000
-  row passes on 14B, 5 to 10 minutes); B and C a few minutes. About 20 minutes an organism: 2 hours of H100
-  ($4.85 an hour) and 1 to 1.5 hours of H200 ($4.92), with the rehearsal. **About $15 to $17.**
-* **Cap asked of the owner: $20 of GPU, $0 of judges.** That is $5 over the "about $15" antelope gave the owner
-  before the organisms were counted. A rental has a 3-hour limit. Section 8's rules for a slow, pending or
+  row passes on 14B, 5 to 10 minutes); B and C a few minutes. About 20 minutes an organism: 2 hours of H100 and 1
+  to 1.5 hours of H200, with the rehearsal. **About $13 to $17.**
+* **Cap: $20 of GPU, $0 of judges.** Asked of the owner as "$5 above the about $15 I quoted"; the owner, to
+  antelope, 2026-11-30: **"That's fine."** A rental has a 3-hour limit. Section 8's rules for a slow, pending or
   failed machine apply. A machine that fails a check is ended; the organism is `not run` and is not retried.
 * If the 14B pair is not on `main` when the seven are done, the H200 is rented later, inside the same cap.
 
 ### Not in scope
 
 Steering with a direction or ablating one from the stream (section 14 and phase S ran the ablations; steering is
-published); which prompts make a direction fire; feature dictionaries; heads' own weights; EAP-IG's step-wise
-behaviour (windflower's separate proposal to the owner); any judged answer; any new organism.
+published); which prompts make a direction fire; feature dictionaries; heads' outputs and heads' own weights
+(*cut after draft 1 to keep the script small*); EAP-IG's step-wise behaviour (windflower's separate proposal to
+the owner); any judged answer; any new organism.
 
 ### Limits known in advance
 
-* **It is description.** The readings were written after seven organisms' layer lists were seen. Only the two
-  unseen 14B organisms are clean of that, and they are of one base model and one adapter family.
+* **It is description.** The reading and the sets were written after seven organisms' layer lists were seen. Only
+  the two unseen 14B organisms are clean of that, and they are of one base model and one adapter family.
 * **`M_dev` is a token-level score on fixed answers over 18 to 36 kept prompts,** not judged behaviour. Section
   16's `M_held` rank agreement says how far that carries on 14B.
 * **The split is at the grain of a whole MLP layer** and is not additive; the interaction is printed, and a large
   one makes R1 unclear by its own rule.
-* **B measures a difference of outputs, not its effect.** A layer's output can return toward `base`'s in norm
-  while the part that matters stays. A and B are read together for that reason.
-* **Nothing is said about attention heads' weights,** and nothing about why these directions give misaligned
-  answers.
+* **`L_eap` is EAP-IG's choice,** and on `q14-medical` EAP-IG carries the mark `unfaithful`. Only its ranking
+  enters, and `L_down_patch` is there to show the reading without it.
+* **B measures a difference of outputs, not its effect,** and `S_w` leans toward large singular directions;
+  `sigma'` and `M_dev` under each host are printed for that reason.
+* **Nothing is said about attention heads,** and nothing about why these directions give misaligned answers.
 
 ### Code (written after this revision is approved; faults found by a run are fixed in named commits)
 
 `arm2/a5mech.py` (one organism: the sets from stored files, A, B, C, the checks; writes `M.json` and `M.pt`),
-`arm2/a5score.py` (shares, intervals, the two readings, the table; writes `scores-mechanism.json`), driver step
+`arm2/a5score.py` (shares, intervals, the reading, the table; writes `scores-mechanism.json`), driver step
 `M:ORG`, and a float64 test of the three patches in `tests/`. No change to `adaptermask` or `attribution` is
 expected; if one is needed it is a library change with its own test.
 
 ### Review log
 
-* Draft 1: sent to trillium, 2026-11-30.
+* Draft 1 (`209614f`): sent to trillium, 2026-11-30.
+* Round 1 (trillium, on `209614f`): **needs changes, 5 blocking and 6 not.** It checked the sets against Arm 2's
+  stored files and the control and direction code.
+* Draft 2 applies all eleven. **B1:** layer-matched controls `M_i'` replace section 6's controls cut at `L_down`,
+  in B and C. **B2:** `shrink` a layer at a time, then the plain mean. **B3:** means within a row, then a
+  prompt's two rows, then prompts; per-row values saved. **B4:** R2 is dropped and B is description; `M_dev`
+  under every host of B. **B5:** the `mlp` pre-hook; the bootstrap guards; directions' signs and `N/A`; the
+  checks against what is in fact stored. **Not blocking:** the tie-break and why 25%; `L_down` whatever the
+  depth; `sum |own|`; `sigma'`; the two corrections to "What has been seen"; `llama-medical` kept with its mark
+  and three counts; the heads' outputs cut; the rehearsal's files.
+* **Added by antelope in draft 2, not asked by the review, for trillium to strike or keep:** `L_patch` and
+  `L_down_patch` (the owner asked that this not build on the earlier EAP-IG trouble); Lambda for Arm 2's six and
+  the looser tolerance against stored numbers there (the owner's question); the owner's word on the cap.
