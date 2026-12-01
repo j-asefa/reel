@@ -3479,4 +3479,25 @@ geometric mean after an underfit); the small model with `N = 1` exits 0 as befor
 **Cost.** One or two H200s for about 75 minutes: about $6 to $12. Spent on revision 16 so far, estimated: $16;
 with the one-step runs finished, $25. Inside the $45 cap either way.
 
-**Review.** Not yet reviewed. Nothing of this amendment is launched before both reviewers answer.
+**Windflower's review (from the message that described the amendment, not from this text): 0 blocking, with four
+conditions, all taken.** Asked whether anything is lost by stopping the one-step runs: **yes, do not stop them.**
+They are section 21's only result by its frozen rule, and beside a model that reaches about the same point in
+about 16 steps they are the contrast section 22 wants (does what is found depend on how the change was made, or
+only on where the model ends up). So **the one-step runs finish first** (rankings, conditions, upload under
+`rev16/`), and the amended runs follow on the same machines. `N = 10` is enough; 20 is not needed. The conditions:
+
+1. The one-step models stay in the results as section 21's registered models under `rev16/`; the `N = 10` models
+   are reported beside them under `rev16-min10/`, never in place of them.
+2. Section 21's fixed readings are given for both, each labelled: **the registered one is the frozen rule's (the
+   one-step models); the other was made under a rule chosen after seeing that the flip was one step wide.**
+3. `N = 10` and its reason are chosen after the data. **Expected before any slow curve exists,** from `q7`'s
+   step counts (a quarter of the rate, about four times the step): from step 1, a quarter of the rate stops near
+   step 4 (`too_fast`) and a sixteenth near step 16 (the model). On the same path the first step at flip 0.80
+   should have a mean margin near -1.5 to -2.0, inside the band (windflower). **If a slow `l8` run reaches flip
+   0.80 only under -4.0, as `q7` did, that is said and the rule's outcome stands; the band is not widened.**
+4. `too_fast` rates count toward the eight-rate limit and their curves are kept in `stop.json` like any other
+   rate's (the code does both).
+
+**Trillium: not yet answered. Nothing of this amendment trains before it has.** The machines are prepared so that
+the amended run starts when the one-step run ends, only if a go-ahead file has been put there after trillium's
+answer; without it within 30 minutes the machine is released.
