@@ -614,3 +614,38 @@ From here a change to a test, bar, arm, share, gate or rule needs a new revision
 pins that this text left open is written in a section below this one before any rental, and is not a revision.
 
 Next, in order: the code and its tests (no rental); part B on Modal; part A on the node.
+
+## What the code pins that the text above left open (written by antelope before any rental; not reviewed; not a revision)
+
+### Both parts
+
+* `removal_lib.py` holds the units, norms, scores, fills, reverts, controls and sign checks; `rscore.py` holds the
+  verdict rules. Both are tested on small random models in float64 (`tests/test_removal_check.py`): the signed
+  product against what reverting a small change does (to 2%, part A's sign and part B's), the identity "all heads
+  reverted equals the donor with the host's other parameters", exact restoration, the fill, the every-pairing rule,
+  "best of" among unflagged controls, the three-seed rule.
+* `absgrad` sums the absolute product per **parameter tensor** of the unit. For a Llama head that is its four
+  projections, as the plan says. For a GPT-2 head it is three tensors (`c_attn.weight`, which holds queries, keys and
+  values together, `c_attn.bias`, and the attention `c_proj.weight`); for a GPT-2 MLP layer `c_fc.weight`,
+  `c_fc.bias` and `c_proj.weight`.
+* The "tenth" in the sign checks is `max(1, n // 10)` units (trillium's note).
+* Random orders are a seeded shuffle of the sorted unit list.
+
+### Part B (`rb.py`, `rb_core.py`, `rscore_b.py`)
+
+* Modal image as `../ioi_complement`: torch 2.14.1 (cu130), transformers 5.17.0, GPU `A10`, container timeout 1,200
+  seconds. `modal run rb.py --smoke` (one small fine-tune) is the rehearsal.
+* Scoring prompts: `probes(tok, 1000, seed=1)` with any prompt whose text is in the ranking set dropped.
+* The gate's five control groups have the same number of heads in each layer as the circuit and none of its heads,
+  drawn with the fine-tune's seed (as `ioi_complement`). The circuit's output patch for the gate is C's outputs put
+  into O, as `ioi_corruption` measured it.
+* The gradient is of the mean margin over the ranking prompts, in batches of 64 prompts of one length.
+* Head patches use `ioi.patched_margins(C, O, ..., "output")` one head at a time; MLP patches replace the output of
+  `block.mlp` at every position.
+* Random orders use seed `1000 x fine-tune seed + i`.
+* Part B has no `breaks` flag, so "best of" is the largest `restored` over every variant (trillium's note). The gate
+  includes sign check (a). A fine-tune that fails its gate does not count as a seed, so its corruption's tests are
+  `N/A (fewer than three seeds)`.
+* Saved per fine-tune: per-prompt margins of O and C on both sets and of every condition, every unit's `grad`,
+  `absgrad`, `patch` and squared norm, every set's members and share (for `grad_fine`, scores and norms by layer and
+  the sets' counts, not 36,864 names), the bf16 printout.

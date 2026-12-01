@@ -189,3 +189,121 @@ def test_sign_checks():
     bad = L.sign_checks(rev, measured, rev)
     assert not bad["a"] and not bad["b"] and not bad["ok"]
     assert L.sign_checks(order, measured)["ok"] and "b" not in L.sign_checks(order, measured)
+
+
+# ------------------------------------------------------------------------------------------------ rscore.py
+import numpy as np  # noqa: E402
+
+import rscore as S  # noqa: E402
+
+
+def _world(n=700, seed=0):
+    rng = np.random.default_rng(seed)
+    base = rng.random(n) < 0.65
+    ft = np.where(base, rng.random(n) < 0.95, rng.random(n) < 0.6)
+    groups = np.repeat(np.arange(n // 7), 7)
+    return rng, base.astype(float), ft.astype(float), groups
+
+
+def test_lead_bars_and_the_ratio_inside_each_draw():
+    rng, base, ft, groups = _world()
+    full = np.where(rng.random(len(base)) < 0.9, base, ft)                             # removes about 0.9 of the gain
+    none = ft.copy()
+    assert S.ratio(none, ft, base) == 0 and S.ratio(base, ft, base) == pytest.approx(1)
+    r = S.lead(full, none, ft, base, groups)
+    assert r["verdict"] == "holds" and r["low"] < r["lead"] < r["high"] and r["lead"] == pytest.approx(S.ratio(full, ft, base))
+    assert S.lead(none, none, ft, base, groups)["verdict"] == "fails"
+    assert S.lead(full, none, ft, base, groups) == S.lead(full, none, ft, base, groups)          # seeded
+    assert S.bars(0.25, 0.11, 0.4) == "holds" and S.bars(0.25, 0.10, 0.4) == "undecided" and S.bars(0.05, -0.1, 0.20) == "fails" \
+        and S.bars(0.05, -0.1, 0.21) == "undecided" and S.bars(0.30, 0.05, 0.5) == "undecided"
+
+
+def test_pairing_compound_seed_and_breaks_rules():
+    assert S.pairing(["holds", "holds"]) == "holds" and S.pairing(["fails", "fails"]) == "fails" and S.pairing(["holds", "fails"]) == "undecided"
+    assert S.both("holds", "holds") == "holds" and S.both("holds", "fails") == "fails" and S.both("holds", "undecided") == "undecided"
+    assert S.both("holds", "undecided (breaks)") == "undecided (breaks)" and S.both("fails", "undecided (breaks)") == "fails"
+    assert S.seeds(["holds"] * 3) == "holds" and S.seeds(["holds", "fails", "holds"]) == "fails" and S.seeds(["holds", "undecided", "holds"]) == "undecided"
+    assert S.seeds(["holds", "holds", None]).startswith("N/A")
+    rng, base, ft, groups = _world()
+    full = np.where(rng.random(len(base)) < 0.9, base, ft)
+    wreck = np.zeros_like(base)                                                        # far below B: breaks
+    assert S.breaks(wreck, base) and not S.breaks(full, base)
+    a, none = [{"values": full}], [{"values": ft}]
+    assert S.compare(a, none, ft, base, groups)["verdict"] == "holds"
+    assert S.compare(a, [{"values": wreck}], ft, base, groups)["verdict"] == "undecided (breaks)"       # either arm
+    assert S.compare([{"values": wreck}], none, ft, base, groups)["verdict"] == "undecided (breaks)"
+    two = S.compare(a, [{"values": ft}, {"values": full}], ft, base, groups)           # one pairing holds, the other fails
+    assert two["verdict"] == "undecided" and len(two["pairs"]) == 2
+    members = {"rand_0": [{"values": ft}], "rand_1": [{"values": wreck}], "rand_2": [{"values": ft}, {"values": np.where(rng.random(len(base)) < 0.2, base, ft)}]}
+    b = S.best_of(members, ft, base)
+    assert b["name"] == "rand_2" and b["variants"] == 3 and b["flagged"] == ["rand_1"]                  # the wrecked control never sets the bar
+    assert S.against_best(a, members, ft, base, groups)["verdict"] == "holds"
+    assert S.against_best(a, {"rand_1": [{"values": wreck}]}, ft, base, groups)["verdict"] == "undecided (breaks)"
+    # part B has no breaks flag: the best is the largest restored over every variant
+    assert S.best_of(members, ft, base, flag=False)["name"] == "rand_1"
+
+
+# ------------------------------------------------------------------------------------------------ rb_core.py on a small GPT-2
+def test_part_b_runs_end_to_end_on_a_small_model():
+    import types
+
+    import rb_core as B
+    base, tuned, _, _, _ = gpt2(3e-2)
+    base, tuned = base.float(), tuned.float()
+    g = torch.Generator().manual_seed(5)
+
+    def probes(n):
+        return [{"ids": torch.randint(5, 119, (8 + i % 2,), generator=g).tolist(), "target": 7 + i % 5, "foil": 30 + i % 5} for i in range(n)]
+
+    def patched_margins(host, donor, ps, heads, kind):                                 # ioi.py's output patch, for any device
+        hd = W.layout(host)["head_dim"]
+        out = []
+        for p in ps:
+            ids, got = torch.tensor([p["ids"]]), {}
+            hs = [donor.transformer.h[layer].attn.c_proj.register_forward_pre_hook(lambda m, a, layer=layer: got.__setitem__(layer, a[0])) for layer, _ in heads]
+            donor(input_ids=ids)
+            [h.remove() for h in hs]
+
+            def pre(m, a, layer, h):
+                x = a[0].clone()
+                x[..., h * hd:(h + 1) * hd] = got[layer][..., h * hd:(h + 1) * hd]
+                return (x,)
+            hs = [host.transformer.h[layer].attn.c_proj.register_forward_pre_hook(lambda m, a, layer=layer, h=h: pre(m, a, layer, h)) for layer, h in heads]
+            lg = host(input_ids=ids).logits[0, -1]
+            [h.remove() for h in hs]
+            out.append(float(lg[p["target"]] - lg[p["foil"]]))
+        return out
+    ioi = types.SimpleNamespace(CIRCUIT=[(0, 1), (1, 2), (2, 0)], patched_margins=torch.no_grad()(patched_margins))
+    res = B.run(base, tuned, probes(12), probes(20), ioi, "subject_duplication", 11, dropped=0)
+    assert set(res["scores"]) == {"grad", "absgrad", "patch", "mag"} and len(res["norms"]) == 12 + 3
+    assert res["conditions"]["all_units/fixed"]["restored"] == pytest.approx(res["gate"]["all_units_restored"])
+    assert any(k.startswith("grad@0.25/") for k in res["conditions"]) and any(k.startswith("grad_fine@0.5/") for k in res["conditions"])
+    assert all(len(c["margins"]) == 20 for c in res["conditions"].values())
+    assert res["change"]["share_outside_units"] > 0 and 0 < res["change"]["mlp_share_of_units"] < 1
+    for name, s in res["sets"].items():                                                # shares sit where the fill rule puts them
+        if "@0.25/under" in name:
+            assert s["share"] <= 0.25 + 0.002
+        if "@0.25/over" in name:
+            assert s["share"] > 0.25
+    import json
+    json.dumps(res)
+
+
+def test_part_b_scorer_reads_what_the_runner_writes(tmp_path):
+    import json
+    import types
+
+    import rb_core as B
+    import rscore_b
+    base, tuned, _, _, _ = gpt2(3e-2)
+    base, tuned = base.float(), tuned.float()
+    g = torch.Generator().manual_seed(5)
+    probes = lambda n: [{"ids": torch.randint(5, 119, (8,), generator=g).tolist(), "target": 7 + i % 5, "foil": 30 + i % 5} for i in range(n)]   # noqa: E731
+    ioi = types.SimpleNamespace(CIRCUIT=[(0, 1)], patched_margins=lambda host, donor, ps, heads, kind: W.margins(host, ps))
+    for seed in (11, 12):
+        res = B.run(base, tuned, probes(8), probes(16), ioi, "subject_duplication", seed, dropped=0, fine=False)
+        res["gate"]["passes"] = True
+        json.dump(res, open(tmp_path / f"subject_duplication-s{seed}.json", "w"))
+    table = rscore_b.main(str(tmp_path), str(tmp_path / "out.json"))
+    assert table["subject_duplication"]["I-S1"].startswith("N/A") and table["name_moving"]["I-S2"].startswith("N/A")       # two seeds, and none
+    assert table["subject_duplication"]["seeds"][11]["I-S1"] in ("holds", "fails", "undecided") and table["subject_duplication"]["seeds"][13] is None
