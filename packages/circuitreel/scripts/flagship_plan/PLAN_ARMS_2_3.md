@@ -3187,3 +3187,93 @@ applied as an amendment before any model is trained. Any other change after this
   otherwise as frozen. A container's limit is 110 minutes, so that four cannot pass the cap. Trillium's check of
   the Modal change (`673683f`): approval stands, 0 blocking; its one note (enough container memory, the stop-step
   copy on `/tmp`) is what the launcher does.
+
+### 21b. Amendment 1 to section 21 (DRAFT; for trillium's and windflower's review): what is kept, for a follow-up that reads the steps around the flip
+
+Written by antelope, 2026-12-01. **It could not go in before the freeze:** section 21 was frozen at `a2d5e13` before
+the owner asked for it, so it is an amendment, as the owner's message provides. **No model of revision 16 exists:**
+the launch of 08:59 UTC was stopped at the owner's word at 09:05 ("Stop the launch") while its containers were on
+the memory probe, and what it left on the volume is cleared before any relaunch. **Nothing is launched before both
+reviewers approve this amendment.**
+
+**The owner's words, in full:**
+
+> One retention-only change to section 21 (revision 16) before it freezes. It is for a follow-up windflower
+> proposed: reading internals at steps around the flip, after the fact, from saved per-step models. No new
+> measurement or condition in section 21, and nothing is read from these files there.
+>
+> 1. LoRA arm: keep the per-step snapshots instead of deleting them.
+>    - On the rate that gives the model, write a snapshot at every step from step 1 to 25 steps past the stop step,
+>      and one at step 250.
+>    - Upload them with the stopped model to my private repository: SnapshotWriter's files plus run.json, so
+>      atstep.model_at(run, step) can rebuild any step.
+>    - Expect roughly 10 to 30 GB per LoRA model at about 0.3 GB a snapshot. Size the disk and upload time for it.
+>    - If the stop step is late (past about step 100), keep every step from 25 before the first step with flip rate
+>      at least 0.2 instead of from step 1, and say so in the plan.
+>    - Rates that do not give the model are deleted as now.
+>
+> 2. Full fine-tune arm: keep no extra weights, but record what a re-run needs.
+>    - For each full model: the exact rate that gave it, the seed, the batch settings, the GPU model, and the
+>      per-step losses to step 250 in the result file.
+>    - Reason: section 20 showed this training repeats bit for bit on an H200, so the follow-up can re-run to any
+>      step; the losses are the check that it is the same run.
+>
+> 3. Both arms: keep the per-step flip rate, mean margin and plain accuracy on P_rank to step 250 in the result
+>    file (you already record them). The follow-up picks its steps from that curve.
+>
+> Put this in the plan as a retention change with my words, so it is frozen with the rest. Get it approved by
+> trillium and windflower. If it cannot go in before the freeze, tell me and windflower and it becomes an amendment.
+
+**What it changes in section 21: retention only.** No measurement, condition, ranking, reading, gate or check of
+section 21 changes, and nothing of section 21 is computed from the files kept here. Three sentences of section 21
+are replaced: "Snapshots are written every step only up to the stop step"; "what is kept is the stop step's
+adapter and `run.json`"; and the "Retention" paragraph's "no token is put on Modal".
+
+**1. `lora`: the snapshots that are kept.** On the rate that gives the model:
+
+* a snapshot is written after every step from step 1 to **25 steps past the stop step** (or to step 250 if that
+  comes first), **and one at step 250**; the writer's own snapshot of step 0 (the adapter before any step) is kept
+  with them;
+* **late stop, pinned as a stop step over 100:** the snapshots kept are every step from **25 before the first step
+  whose flip rate on `P_rank` is at least 0.20** (not below step 1) to 25 past the stop step, with step 0 and step
+  250; the earlier ones are deleted after the run. A run cannot know its stop step while it writes, so every step
+  is written until the stop is known and the pruning is done afterwards, on circuitreel's own index, and
+  **`atstep.model_at` must rebuild a kept step after the pruning** (tested on the small model before any launch);
+* a rate that does not give the model has its snapshots deleted, as now;
+* **what is uploaded:** `SnapshotWriter`'s directory as it stands (its manifest, the recipe and adapter
+  configuration, the per-step files), the recorder's `run.json`, the stop step's adapter and `stop.json`, to the
+  owner's private repository (`jamieasefa/reel-rev14-sycophancy-ft`, under `rev16/ORG/`), so that
+  `atstep.model_at(run, step)` rebuilds any kept step from a download of that folder;
+* **size and time:** about 0.3 GB a snapshot; a stop at step `s` under 100 keeps `s + 27` of them, so at most about
+  38 GB a model, and a late stop at most about 80 GB if the flip starts at once. The container's disk is 512 GiB.
+  Section 20 uploaded 28 GB in about 6 minutes, so **about 3 to 10 minutes and under $1 a `lora` model.**
+
+**2. `full`: what a re-run needs, in `stop.json`, and no extra weights.** A block `rerun` for each `full` model: the
+exact rate that gave it; the seed; the batch settings (micro-batch 4, 4 accumulations, effective batch 16, two
+epochs, the seed's shuffle, gradient checkpointing on, bf16 autocast, float32 master weights); the optimiser and its
+arguments; the GPU model, its driver version and the provider; the versions of torch, transformers and peft; the
+code's commit; and **the loss of every step to step 250** on that rate (the losses of every other rate tried are
+kept too, as now). The stopped model's float32 projections are kept as section 21 has them and are uploaded with
+the rest. **A caution that goes into the file with it:** section 20 showed this training repeats bit for bit
+between Hyperbolic H200s; whether a re-run on another provider's H200 repeats is not known, and the recorded
+losses are what a re-run is held against, on any machine.
+
+**3. Both arms: the curve.** The flip rate, the mean margin (with its median) and the plain accuracy on `P_rank`
+after every step to step 250 are in `stop.json` for the rate that gives the model, and for every other rate to the
+step where it ended. This is what the code already writes; the amendment makes it something the run owes.
+
+**The token.** Uploading from a Modal container needs the owner's Hugging Face token there. It is given to the
+container as a Modal secret made from the file the owner approved for section 19's uploads, read by the upload
+step alone and never printed or written to a file. **Section 21 said no token would be put on Modal without the
+owner's word; the owner's instruction to upload is taken as that word, and the owner is asked to confirm this one
+point before the launch.** On a Hyperbolic machine the upload is done as section 20 did it.
+
+**Cost.** The uploads add about 6 minutes to each `full` container and 3 to 10 to each `lora` one: about $2 to $3
+in all, inside the $45 cap. Spent so far on revision 16: about $2.50 (the rehearsal and the stopped launch; an
+estimate, the bill has not been read).
+
+**What the follow-up is, so that nothing here is mistaken for it:** windflower's proposal to read internals at
+steps around the flip from these files. It is not planned, registered or run by this amendment.
+
+**Code:** `b_syc_stop.py` (the snapshot schedule, the pruning, the `rerun` block), `ops/r16_modal.py` (the upload
+step and the secret), a test that `atstep.model_at` rebuilds kept steps after pruning.
