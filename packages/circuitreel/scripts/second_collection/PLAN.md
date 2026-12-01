@@ -287,12 +287,9 @@ its configuration asserted against the table above.
   judges; `removal_check`'s node ran 1.8 times its estimate. Here up to three adapters, fewer conditions, a new
   base model and a first-time code path: **about $80 to $110 of GPU and about $40 of judges.** Not measured.
   **Caps, agreed by the owner with stage 0's results and the power table in hand: $130 of GPU and $60 of judges.** Windflower runs the node. The node's limit is
-  3.25 hours ($117), less whatever a failed first launch has used. One condition is timed on the first adapter and
-  the projection printed. **Drop order if the projection passes the limit, on every adapter alike, a dropped row
-  being `not run (time)`:** controls 1 and 2; `mlppatch25`'s benign rows; `mlpgrad25`'s benign rows. **Never
-  dropped:** `base`, `em`, `method`, `eap25`, control 0, and the benign rows of `base`, `em`, `method` and `eap25`.
-  If controls 1 and 2 are dropped, S1 is tagged `(1 control; controls 1 and 2 dropped for time)`, since section
-  16's S1 is against the best of three.
+  3.25 hours ($117), less whatever a failed first launch has used. **What time can cost is fixed under "How stage
+  1 runs" (whole adapters in the order of entry, decided before each starts; never single rows).** The per-row
+  drop order an earlier draft had here is withdrawn: the code cannot drop rows mid-run.
 * **Timing against Thursday's post:** stage 0a can report before it. Stage 1 will probably not finish by then.
   The post goes out regardless and says what exists.
 
