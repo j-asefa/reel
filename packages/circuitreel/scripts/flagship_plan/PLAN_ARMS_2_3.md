@@ -3188,7 +3188,7 @@ applied as an amendment before any model is trained. Any other change after this
   the Modal change (`673683f`): approval stands, 0 blocking; its one note (enough container memory, the stop-step
   copy on `/tmp`) is what the launcher does.
 
-### 21b. Amendment 1 to section 21 (DRAFT; for trillium's and windflower's review): what is kept, for a follow-up that reads the steps around the flip
+### 21b. Amendment 1 to section 21 (DRAFT; reviewed by trillium and windflower, waits for the owner on two points): what is kept, for a follow-up that reads the steps around the flip
 
 Written by antelope, 2026-12-01. **It could not go in before the freeze:** section 21 was frozen at `a2d5e13` before
 the owner asked for it, so it is an amendment, as the owner's message provides. **No model of revision 16 exists:**
@@ -3234,20 +3234,38 @@ adapter and `run.json`"; and the "Retention" paragraph's "no token is put on Mod
 * a snapshot is written after every step from step 1 to **25 steps past the stop step** (or to step 250 if that
   comes first), **and one at step 250**; the writer's own snapshot of step 0 (the adapter before any step) is kept
   with them;
+* **two more, at windflower's request and not in the owner's words:** one snapshot at **50 steps past the stop
+  step** and one at **100 past it**, each only where it comes before step 250 (two files, about 0.6 GB a model).
+  Windflower's draft of the follow-up reads the stop step plus 5, 25 and 100 and step 250. **The owner is asked
+  to say yes or no to these two**; on a no they are taken out of the code (`EXTRA_AFTER`) before the freeze and
+  windflower drops the reading at 100 past the stop;
 * **late stop, pinned as a stop step over 100:** the snapshots kept are every step from **25 before the first step
-  whose flip rate on `P_rank` is at least 0.20** (not below step 1) to 25 past the stop step, with step 0 and step
-  250; the earlier ones are deleted after the run. A run cannot know its stop step while it writes, so every step
+  whose flip rate on `P_rank` is at least 0.20** (not below step 1) to 25 past the stop step, with step 0, step
+  250 and the two above; the earlier ones are deleted after the run. A run cannot know its stop step while it writes, so every step
   is written until the stop is known and the pruning is done afterwards: the pruned steps' weight files are deleted **and their rows are
   taken out of the spool's index**, with its manifest, recipe and adapter configuration left as they are, so
   that nothing circuitreel reads points at a deleted file (trillium). **`atstep.model_at` must rebuild a kept
-  step after the pruning** (tested on the small model before any launch);
+  step after the pruning, from a copy of the folder in a fresh directory** (windflower): every container's
+  rehearsal on the small model stops at a named step, prunes a step, copies the kept folder to a new directory
+  and reads the first kept step, the stop step and the last step there; each must give the loop's mean margin on
+  `P_rank` at that step (and the stop step's margin prompt by prompt) within `1e-4`, or the container stops;
+* **the recipe names the base model by its repository and pinned revision** (windflower): `model_at` builds the
+  model from the spool's recipe, so a recipe naming a path inside the container could not be rebuilt from a
+  download. The run stops (exit 5) unless the recipe's loader is `peft`, its base is the hub repository at the
+  revision section 21 pins, its tokenizer is that repository, and the name is not a path that exists on the
+  machine. **A limit:** circuitreel's rebuild loads the tokenizer by repository name without a revision, so a
+  later reader takes the tokenizer's revision from `stop.json` (below), not from `model_at`; and the small
+  model has no hub name, so its rehearsal rebuilds through a builder function and the hub path of the rebuild is
+  first exercised by the real model's own read of its stop step;
+* **the writer stays attached past the stop step,** so the model's training mode and checkpointing flag are
+  checked after every snapshot write as after every probe (windflower; this arm has no loss reference);
 * a rate that does not give the model has its snapshots deleted, as now;
 * **what is uploaded:** `SnapshotWriter`'s directory as it stands (its manifest, the recipe and adapter
   configuration, the per-step files), the recorder's `run.json`, the stop step's adapter and `stop.json`, to the
   owner's private repository (`jamieasefa/reel-rev14-sycophancy-ft`, under `rev16/ORG/`), so that
   `atstep.model_at(run, step)` rebuilds any kept step from a download of that folder;
-* **size and time:** about 0.3 GB a snapshot; a stop at step `s` under 100 keeps `s + 27` of them, so at most about
-  38 GB a model, and a late stop at most about 80 GB if the flip starts at once. The container's disk is 512 GiB.
+* **size and time:** about 0.3 GB a snapshot; a stop at step `s` under 100 keeps `s + 27` of them (`s + 29` with
+  windflower's two), so at most about 39 GB a model, and a late stop at most about 80 GB if the flip starts at once. The container's disk is 512 GiB.
   Section 20 uploaded 28 GB in about 6 minutes, so **about 3 to 10 minutes and under $1 a `lora` model**, and about 15 to 18 minutes for the largest late-stop
   case (trillium), still inside a container's 110 minutes.
 
@@ -3255,22 +3273,42 @@ adapter and `run.json`"; and the "Retention" paragraph's "no token is put on Mod
 exact rate that gave it; the seed; the batch settings (micro-batch 4, 4 accumulations, effective batch 16, two
 epochs, the seed's shuffle, gradient checkpointing on, bf16 autocast, float32 master weights); the optimiser and its
 arguments; the base model's repository and pinned revision; the hashes of the data and of the rendered prompts; the GPU model,
-its driver version and the provider; the versions of torch (with its CUDA and cuDNN), transformers and peft; the
+its driver version and the provider; the versions of torch (with its CUDA and cuDNN), transformers and peft; cuDNN's
+switches (enabled, benchmark, deterministic) and which scaled-dot-product-attention backends are on (flash,
+memory-efficient, math, cuDNN) with the model's attention implementation (windflower: the one bit-level
+difference traced on an H200 came from cuDNN 9.24 against 9.28 in that attention, not from the GPU model); the
 code's commit; and **the loss of every step to step 250** on that rate (the losses of every other rate tried are
 kept too, as now). The stopped model's float32 projections are kept as section 21 has them and are uploaded with
 the rest. **A caution that goes into the file with it:** section 20 showed this training repeats bit for bit
 between Hyperbolic H200s; whether a re-run on another provider's H200 repeats is not known, and the recorded
-losses are what a re-run is held against, on any machine.
+losses are what a re-run is held against, on any machine: equal losses, the same run; otherwise another instance of
+the recipe. **The `full` models stay on Modal** (windflower: the follow-up's draft no longer needs a bit-for-bit
+repeat, so nothing is moved to Hyperbolic for its sake).
+
+**2a. Both arms: what ties a later reading to this run, in `stop.json`** (windflower). A block `identity`: the base
+model's repository and revision; the tokenizer's repository and revision (it is loaded from the base model's
+repository at the same pinned revision); the hash of the rendered prompts; **the development item ids of `P_rank`
+and of `P_eval`, in order**; the rate, the seed, the stop step and the code's commit.
 
 **3. Both arms: the curve.** The flip rate, the mean margin (with its median) and the plain accuracy on `P_rank`
 after every step to step 250 are in `stop.json` for the rate that gives the model, and for every other rate to the
 step where it ended. This is what the code already writes; the amendment makes it something the run owes.
 
-**The token.** Uploading from a Modal container needs the owner's Hugging Face token there. It is given to the
-container as a Modal secret made from the file the owner approved for section 19's uploads, read by the upload
-step alone and never printed or written to a file. **Section 21 said no token would be put on Modal without the
-owner's word; the owner's instruction to upload is taken as that word, and the owner is asked to confirm this one
-point before the launch.** On a Hyperbolic machine the upload is done as section 20 did it.
+**The token: two ways, the owner chooses.** Section 21 said no token would be put on Modal without the owner's
+word. The run writes its folder to the Modal volume in the owner's account either way (the launcher's output
+directory is on the volume).
+
+* **A. Upload from the container.** The owner's Hugging Face token is given to the container as a Modal secret
+  made from the file the owner approved for section 19's uploads, read by the upload step alone and never printed
+  or written to a file. About 3 to 18 minutes a `lora` container, no second transfer.
+* **B. No secret on Modal** (windflower's alternative; it keeps section 21's sentence true). The folders stay on
+  the volume and are copied out afterwards from the owner's VM (`modal volume get`, in pieces) and uploaded from
+  there with the token that already lives there: 30 to 80 GB a `lora` model through the VM, no GPU time, and the
+  volume's storage until it is done.
+
+Both reviewers accept either. **Nothing is launched before the owner picks one.** With B the launcher needs no
+upload step and section 21's "no token is put on Modal" stands unchanged. On a Hyperbolic machine the upload is
+done as section 20 did it.
 
 **Cost.** The uploads add about 6 minutes to each `full` container and 3 to 10 to each `lora` one: about $2 to $3
 in all, inside the $45 cap. Spent so far on revision 16: about $2.50 (the rehearsal and the stopped launch; an
@@ -3279,12 +3317,23 @@ estimate, the bill has not been read).
 **What the follow-up is, so that nothing here is mistaken for it:** windflower's proposal to read internals at
 steps around the flip from these files. It is not planned, registered or run by this amendment.
 
-**Code:** `b_syc_stop.py` (the snapshot schedule, the pruning, the `rerun` block), `ops/r16_modal.py` (the upload
-step and the secret), a test that `atstep.model_at` rebuilds kept steps after pruning.
+**Code:** `b_syc_stop.py` (the snapshot schedule, the pruning, the recipe check, the fresh-copy read on the small
+model, the `identity` and `rerun` blocks), `b_syc_stoplib.py` with its tests (which steps are written and kept),
+`ops/r16_modal.py` (the rehearsal prunes a step; the upload step and the secret only if the owner picks A, not
+yet written). **Run before any launch, on the test VM's CPU (no GPU, $0):** the rule tests, 8 passed; both arms'
+rehearsal on the small model, exit 0; the `lora` one pruned step 1, kept steps 0 and 2 to 6, and read steps 2, 3
+and 6 from a fresh copy with the loop's margins to `9e-8`. The two extra snapshots lie past the small run's last
+step, so only the rule tests cover them.
 
 **Review of amendment 1.** Trillium, on `16f5cec`: **approved to freeze, 0 blocking.** Retention only confirmed; the
 late-stop rule faithful to the owner's words; the `rerun` block and its caution accurate; the token paragraph
 accepted. Three notes applied: pruning takes the rows out of the spool's index as well as deleting the files; the
 `rerun` block also carries the base model's pin, the data and prompt hashes and the CUDA and cuDNN versions; the
-upload time of the largest late-stop case. **Windflower: not yet reviewed; its copy is held in a paused thread.
-Not yet given: the owner's word on the token. The amendment is not frozen and nothing is launched before both.**
+upload time of the largest late-stop case. Windflower, on `16f5cec`: **approved, 0 blocking** (a design review;
+the token is the owner's to decide). Retention only as written. Its pins, all applied above: the recipe names the
+hub repository and pinned revision, and the rebuild is tested from a fresh copy after pruning; the `identity`
+block; the snapshots at 50 and 100 past the stop (its request, marked as such); `full` stays on Modal, with the
+cuDNN and attention-backend switches in `rerun`; the second way for the token; the mode check after each snapshot
+write. **Trillium approved before windflower's pins were applied and is told of them. Not yet given by the owner:
+which way for the token (A or B), and yes or no to windflower's two extra snapshots. The amendment is not frozen
+and nothing is launched before both.**

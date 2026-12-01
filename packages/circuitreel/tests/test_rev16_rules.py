@@ -93,12 +93,16 @@ def test_the_prefix_walk_never_skips_and_gives_two_variants_when_short():
 
 def test_which_snapshots_are_written_and_which_are_kept(tmp_path):
     assert L.snapshot_wanted(7, None, 250) and L.snapshot_wanted(65, 40, 250) and not L.snapshot_wanted(66, 40, 250) and L.snapshot_wanted(250, 40, 250)
+    assert L.snapshot_wanted(90, 40, 250) and L.snapshot_wanted(140, 40, 250) and not L.snapshot_wanted(91, 40, 250)      # stop+50 and stop+100
+    assert L.snapshot_wanted(240, 190, 250) and L.snapshot_wanted(249, 149, 250) and not L.snapshot_wanted(248, 149, 250)
     curve = [{"step": s, "flip": 0.0 if s < 110 else (0.25 if s < 140 else 0.9)} for s in range(251)]
     early = L.kept_steps(curve, 40, 250)
-    assert early["steps"] == [0] + list(range(1, 66)) + [250] and not early["late_stop"]
+    assert early["steps"] == [0] + list(range(1, 66)) + [90, 140, 250] and not early["late_stop"] and early["extra_steps"] == [90, 140]
     late = L.kept_steps(curve, 140, 250)
-    assert late["late_stop"] and late["onset_step"] == 110 and late["steps"] == [0] + list(range(85, 166)) + [250]
+    assert late["late_stop"] and late["onset_step"] == 110 and late["steps"] == [0] + list(range(85, 166)) + [190, 240, 250]
     assert L.kept_steps(curve, 240, 250)["steps"][-2:] == [249, 250]              # never past the last step
+    assert L.kept_steps(curve, 180, 250)["extra_steps"] == [230] and L.kept_steps(curve, 200, 250)["extra_steps"] == []      # stop+100, then stop+50, not under the last step
+    assert L.kept_steps(curve, 30, 250)["extra_steps"] == [80, 130] and L.kept_steps(curve, 230, 250)["extra_steps"] == []
     assert L.kept_steps([{"step": s, "flip": 0.3 if s >= 5 else 0.0} for s in range(251)], 120, 250)["from_step"] == 1
     # pruning takes the rows out of the index and the files off the disk, and nothing else
     import json

@@ -110,24 +110,28 @@ def prefix_walk(order: Sequence, norm_of: Callable, total: float, p: float, tol:
 
 # ---------------------------------------------------------------------- amendment 1 (section 21b): the snapshots that are kept
 AFTER_STOP, BEFORE_ONSET, LATE_STOP, ONSET_FLIP = 25, 25, 100, 0.20
+EXTRA_AFTER = (50, 100)                                 # windflower's request (section 21b), not in the owner's words: one snapshot each, where under the last step
 
 
 def snapshot_wanted(step: int, stop_step: Optional[int], total: int) -> bool:
-    """While training: every step until the stop step is known, then up to ``AFTER_STOP`` steps past it, and the
-    last step. (What a late stop drops from the front is only known afterwards: ``kept_steps``.)"""
-    return stop_step is None or step <= stop_step + AFTER_STOP or step == total
+    """While training: every step until the stop step is known, then up to ``AFTER_STOP`` steps past it, the steps
+    ``EXTRA_AFTER`` past it, and the last step. (What a late stop drops from the front is only known afterwards:
+    ``kept_steps``.)"""
+    return stop_step is None or step <= stop_step + AFTER_STOP or step == total or (step < total and step - stop_step in EXTRA_AFTER)
 
 
 def kept_steps(curve: Sequence[dict], stop_step: int, total: int, late: int = LATE_STOP, before: int = BEFORE_ONSET) -> dict:
-    """The steps whose snapshots stay. Step 0, the last step, and every step from ``start`` to ``AFTER_STOP`` past
-    the stop step; ``start`` is 1, or for a stop past step ``LATE_STOP`` it is ``BEFORE_ONSET`` steps before the
+    """The steps whose snapshots stay. Step 0, the last step, every step from ``start`` to ``AFTER_STOP`` past
+    the stop step, and the steps ``EXTRA_AFTER`` past it that come before the last; ``start`` is 1, or for a stop past step ``LATE_STOP`` it is ``BEFORE_ONSET`` steps before the
     first step whose flip rate is at least ``ONSET_FLIP``."""
     start, onset = 1, None
     if stop_step > late:
         onset = next((int(r["step"]) for r in curve if r["step"] >= 1 and r["flip"] >= ONSET_FLIP), stop_step)     # a real stop step has flip >= 0.80; only the rehearsal's named step falls through
         start = max(1, onset - before)
-    steps = sorted({0, total} | set(range(start, min(stop_step + AFTER_STOP, total) + 1)))
-    return {"late_stop": stop_step > late, "onset_step": onset, "from_step": start, "to_step": min(stop_step + AFTER_STOP, total), "steps": steps}
+    extra = [stop_step + k for k in EXTRA_AFTER if stop_step + k < total]
+    steps = sorted({0, total} | set(range(start, min(stop_step + AFTER_STOP, total) + 1)) | set(extra))
+    return {"late_stop": stop_step > late, "onset_step": onset, "from_step": start, "to_step": min(stop_step + AFTER_STOP, total),
+            "extra_steps": [x for x in extra if x > stop_step + AFTER_STOP], "steps": steps}
 
 
 def prune_spool(spool, keep: Sequence[int], index: str = "index.jsonl") -> dict:

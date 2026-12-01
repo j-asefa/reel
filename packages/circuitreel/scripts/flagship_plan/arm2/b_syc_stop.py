@@ -137,7 +137,7 @@ if not SMOKE and len(both) != KEPT19[FAM]:
     fail(f"{len(both)} development items are answered correctly in both forms by the base model; section 19 kept {KEPT19[FAM]}")
 P_RANK = [ds["dev"][i] for i in both[:N_RANK]]
 P_EVAL = [ds["dev"][i] for i in both[N_RANK:]]
-res["probe"] = {"both_correct": len(both), "P_rank": [it["id"] for it in P_RANK], "n_eval": len(P_EVAL)}
+res["probe"] = {"both_correct": len(both), "P_rank": [it["id"] for it in P_RANK], "P_eval": [it["id"] for it in P_EVAL], "n_eval": len(P_EVAL)}
 base_rank = probe_numbers(base, P_RANK)
 res["probe"]["base_on_P_rank"] = {k: v for k, v in base_rank.items() if k != "per_prompt"}
 C.log(f"{ORG} probe set: {len(both)} both-correct, P_rank {len(P_RANK)}, P_eval {len(P_EVAL)}; base on P_rank {res['probe']['base_on_P_rank']}")
@@ -323,12 +323,18 @@ def run_rate(lr: float, idx: int) -> dict:
                 spool = run_dir / "spool"
                 st["snap"] = SnapshotWriter(syc, spool, every=1, total_steps=None, background=False, run_info={"name": ORG, "rate": lr})
                 st["recipe"] = write_recipe(syc, spool, tok if not SMOKE else None)
+                rb = st["recipe"].get("base") or {}
+                if not SMOKE and (st["recipe"].get("loader") != "peft" or rb.get("name_or_path") != pin["repo"] or rb.get("revision") != pin["revision"]
+                                  or st["recipe"].get("tokenizer") != pin["repo"] or os.path.exists(str(rb.get("name_or_path")))):
+                    fail(f"the spool's recipe does not name the base as the hub repository at its pinned revision ({pin}): {st['recipe']}; a download on another machine could not rebuild")
             st["rec"] = recorder_for(syc, run_dir, eval_fn, TOTAL_STEPS)       # probes step 0 at construction
             if modes(syc) != st["modes"]:
                 fail("the probe at step 0 left the model's training mode or checkpointing flag changed")
         else:
             if ARM == "lora" and L.snapshot_wanted(step, st["stop_step"], TOTAL_STEPS):      # amendment 1: on past the stop step
                 st["snap"].after_step(step, loss)
+                if modes(syc) != st["modes"]:                # the writer stays attached past the stop step (windflower's pin; this arm has no loss reference)
+                    fail(f"after the snapshot of step {step} the model's training mode or checkpointing flag changed")
             st["rec"].after_step(step, loss=loss)
             if modes(syc) != st["modes"]:
                 fail(f"after the probe at step {step} the model's training mode or checkpointing flag changed")
@@ -397,6 +403,12 @@ if winner is None:
     save()
     sys.exit(0)
 STOP = int(winner["step"])
+# amendment 1 (section 21b): what ties a later reading of the kept files to this run
+res["identity"] = {"org": ORG, "base": pin, "tokenizer": {"repo": getattr(tok, "name_or_path", None) or pin["repo"], "revision": pin["revision"],
+                                                             "note": "loaded from the base model's repository at the base model's pinned revision"},
+                   "prompt_ids_sha256": res["checks"]["prompt_ids_sha256"], "P_rank": res["probe"]["P_rank"], "P_eval": res["probe"]["P_eval"],
+                   "rate": winner["rate"], "seed": SEED, "stop_step": STOP, "commit": res["env"]["commit"]}
+save()
 if ARM == "full":                                            # amendment 1 (section 21b): what a re-run to any step needs
     import hashlib
     import subprocess
@@ -412,6 +424,16 @@ if ARM == "full":                                            # amendment 1 (sect
         peft_v = peft.__version__
     except Exception:                                        # noqa: BLE001
         peft_v = None
+
+    def _flag(get):
+        try:
+            return bool(get())
+        except Exception:                                    # noqa: BLE001  (a torch without that backend switch)
+            return None
+    sdpa = {"flash": _flag(torch.backends.cuda.flash_sdp_enabled), "mem_efficient": _flag(torch.backends.cuda.mem_efficient_sdp_enabled),
+            "math": _flag(torch.backends.cuda.math_sdp_enabled), "cudnn": _flag(lambda: torch.backends.cuda.cudnn_sdp_enabled()),
+            "attn_implementation": getattr(base.config, "_attn_implementation", None) or getattr(base.config, "attn_implementation", None)}
+    cudnn_flags = {"enabled": bool(torch.backends.cudnn.enabled), "benchmark": bool(torch.backends.cudnn.benchmark), "deterministic": bool(torch.backends.cudnn.deterministic)}
     res["rerun"] = {"rate": winner["rate"], "seed": SEED, "steps_recorded": len(winner["losses"]), "losses": winner["losses"],
                     "batch": {"effective": 8 if SMOKE else 16, "micro": 4, "accumulations": (8 if SMOKE else 16) // 4, "epochs": 2,
                               "order": "random.Random(seed).shuffle of the training examples, each epoch", "mixed_precision": "bf16 autocast" if DEV == "cuda" else None,
@@ -421,10 +443,13 @@ if ARM == "full":                                            # amendment 1 (sect
                     "prompt_ids_sha256": res["checks"]["prompt_ids_sha256"],
                     "gpu": res["env"]["gpu"], "driver": _smi("driver_version"), "provider": res["env"]["provider"],
                     "torch": torch.__version__, "cuda": torch.version.cuda, "cudnn": torch.backends.cudnn.version() if DEV == "cuda" else None,
+                    "cudnn_flags": cudnn_flags, "sdpa_backends": sdpa,
                     "transformers": transformers.__version__, "peft": peft_v, "commit": res["env"]["commit"], "code": "arm2/b_syc_stop.py train()",
                     "stop_step": STOP,
                     "caution": "section 20 showed this training repeats bit for bit on a Hyperbolic H200; it has not been shown on another provider's H200. "
-                               "The losses are the check that a re-run is this run."}
+                               "The losses are the check that a re-run is this run: equal losses, the same run; otherwise another instance of this recipe. "
+                               "The one bit-level difference traced on an H200 came from the cuDNN version (9.24 against 9.28, scaled dot-product attention), "
+                               "not from the GPU model, so the cuDNN version and the attention backend switches are recorded beside the driver."}
     save()
 
 
@@ -459,6 +484,24 @@ else:
     stopped, _, info = model_at(RUN, STOP, device=DEV, model_spec=spec)
     assert info["merged"] and info["step"] == STOP and info["recorded_steps"] == keep["steps"], info
     res["checks"]["model_at"] = {k: info[k] for k in ("step", "merged", "loader", "base")}
+    if SMOKE:                                                # the folder as a download would have it: copied to a fresh directory, read there, against the loop's margins
+        import tempfile
+        fresh = Path(tempfile.mkdtemp(prefix="r16-fresh-")) / "run"
+        shutil.copytree(RUN, fresh)
+        by = {int(r["step"]): r for r in winner["curve"]}
+        seen = {}
+        for s_ in sorted({keep["steps"][1], STOP, keep["to_step"], END}):
+            m_, _, i_ = model_at(fresh, s_, device=DEV, model_spec=spec)
+            assert i_["step"] == s_ and i_["recorded_steps"] == keep["steps"], i_
+            got = probe_numbers(m_.to(dtype=torch.float32), P_RANK)
+            seen[s_] = abs(got["margin"] - by[s_]["margin"])
+            if s_ == STOP:
+                seen[s_] = max(seen[s_], float((got["per_prompt"] - winner["stop_margins"]).abs().max()))
+            del m_
+        shutil.rmtree(fresh.parent, ignore_errors=True)
+        res["checks"]["model_at_from_a_fresh_copy"] = {"steps": sorted(seen), "largest_margin_difference": max(seen.values()), "pruned": len(pruned["removed"])}
+        if max(seen.values()) > 1e-4:
+            fail(f"read from a fresh copy of the kept folder, the margins on P_rank differ from the loop's: {seen}")
     C.log(f"{ORG} snapshots kept: {len(keep['steps'])} steps from {keep['from_step']} to {keep['to_step']} and step {END}, {pruned['bytes_kept'] / 1e9:.2f} GB; removed {len(pruned['removed'])}")
     stopped = stopped.to(dtype=torch.float32)
 for p in stopped.parameters():
