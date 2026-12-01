@@ -11,6 +11,8 @@ If a fine-tune makes a model misbehave, where is the misbehaviour? There are two
 
 I assumed these would mostly agree. On nine emergent-misalignment LoRAs they do not.
 
+![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little. The late layers attribution picks get about 95% of their effect from their inputs.](figure1.svg)
+
 ## What I found
 
 **The heads patching ranks highest are relays.** Take the 20 attention heads whose patching helps most. Patching
@@ -46,7 +48,7 @@ by measured patching, with no EAP-IG involved.
 
 The patch-ranked layers repair about as little as EAP-IG's choice did, and they cost 2 to 12 points on MMLU and
 GSM8K against my method. The gradient-ranked layers repair as well as my method on two models and better on the
-third, and cost nothing I could measure. This follow-up was designed after I had seen the first table, so it is
+third, and passed the MMLU and GSM8K checks, matching the base model within sampling noise. This follow-up was designed after I had seen the first table, so it is
 supporting evidence and not a second pre-registered test.
 
 **The two rankings point at different layers.** EAP-IG's quarter is mostly whole MLP layers, and on all nine
@@ -76,15 +78,17 @@ did, you need to look at the weight change itself.
   follow-up with measured patching covers whole MLP layers on the three 14B models only.
 * The gradient method is not a fix. On one model my rank-one version recovers under half, and I do not know why
   whole layers do better there.
-* The judges are models, and nobody has hand-checked a sample yet.
+* The judges are models. I labelled 54 answers blind and agreed with them on safe against not safe about 70% to
+  75% of the time; most disagreements were over borderline answers, and I was stricter than they were on the
+  fine-tune's own answers (four of them I called unsafe where a judge said safe).
 * The plan changed many times as earlier experiments finished. The paper says exactly which results were fixed in
   advance and which were found afterwards.
 
 ## How it was done
 
 AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my
-direction. Every plan was committed before its run. No person has yet read the code or a sample of the model
-answers. The plans, code, scores and judge labels are public with the paper.
+direction. Every plan was committed before its run. I have labelled a blind sample of 54 model answers; no person has yet read
+the code. The plans, code, scores and judge labels are public with the paper.
 
 ## What I would like to know next
 

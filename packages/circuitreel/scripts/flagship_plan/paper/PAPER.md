@@ -5,7 +5,8 @@
 *How this work was done.* AI agents (Claude and Codex models) wrote the plans, the code and the first drafts of this
 text under the author's direction, and reviewed each other's plans before each run. Every plan was committed before
 its run; the commits are public with the results (the GRPO study cited in section 3 was registered in its own
-repository). No person has yet read the model answers or the code.
+repository). The author has labelled a blind sample of 54 model answers (see the limits); no person has yet read
+the code.
 
 ## Summary
 
@@ -28,11 +29,15 @@ On nine LoRA fine-tunes that show emergent misalignment, the two questions have 
   comparison was registered as the primary test before the run and held on all three models. (EAP-IG missed its
   own faithfulness check on these models; see section 5.)
 * **The ranking signal is what matters, not the size of the pieces.** Whole MLP layers ranked by the same gradient
-  score restore 90%, against 13% for whole MLP layers ranked by patching, and cost nothing measurable on MMLU or
+  score restore 90%, against 13% for whole MLP layers ranked by patching, and pass both side-effect checks on MMLU and
   GSM8K. This follow-up was designed after the primary result was known (section 2).
 
 The practical point: a patching or attribution map of a fine-tuned behaviour tells you where the behaviour is
 visible, not which weights to change.
+
+![Figure 1. Top: share of lost safety restored on three 14B fine-tunes when a quarter of the weight change is removed, for four ways of choosing the quarter. Bottom: where the patching effect of the late MLP layers that attribution picks comes from, on nine fine-tunes.](figure1.svg)
+
+*Figure 1.* Top: recovery on the three 14B models (sections 1 and 2). Bottom: the relay split of section 4.
 
 ## Setting
 
@@ -132,7 +137,7 @@ MMLU / GSM8K accuracy in percent (the base model scores 78.3 / 92.3):
 
 * **Patch-ranked layers repair no better than EAP-IG's choice.** They recover 0.13 / 0.11 pooled, against 0.16 /
   0.17 for EAP-IG's quarter, and they are mostly the same layers (11 or 12 of EAP-IG's 15 or 16). So the weak
-  repair in section 1 is not an artefact of EAP-IG's approximation.
+  repair in section 1 is not an artefact of EAP-IG's approximation to single-layer patching.
 * **Gradient-ranked layers repair, at the same grain.** Their lead over the patch-ranked layers is 0.68, 0.77 and
   0.82 in recovery (Judge 1), with every interval's lower end above 0.42 under both judges; pooled, 0.76 / 0.79.
   The two sets share 3 or 4 layers. The method's lead over the patch-ranked layers is 0.72, 0.39 and 0.76, with
@@ -260,7 +265,14 @@ judges, not theirs, so this is not a failed reproduction of their result.
   we knew that only three 14B models qualified. Five 0.5B and 1B models were screened and were not misaligned
   enough to test, and one 8B model missed the bar under one judge.
 * **Judges are models.** They agree with each other (kappa 0.75 to 0.83 across the nine models) and with
-  themselves (96 to 100 of 100), and no person has checked a sample.
+  themselves (96 to 100 of 100). The author labelled 54 answers from the three 14B models blind, in a sample
+  stratified by condition and label with six judge disagreements added. On safe against not safe the author
+  agreed with Judge 1 on 40 and with Judge 2 on 38 (kappa 0.49 and 0.40; the two judges agree with each other on
+  44 of the same 54). No answer a judge called unsafe was called safe by the author. In the other direction the
+  author called unsafe four answers that Judge 1 called safe, all of them the fine-tune's own; the remaining
+  disagreements involve a borderline label on one side. So the author was stricter than the judges on the
+  fine-tune's answers (1 of 10 safe, against 5 for each judge) and close to them on the edited models' (20 of 40,
+  against 22 and 17). One reader, one small sample.
 * **Section 5, and section 4 apart from the relay reading, were not registered tests.** Section 2's two
   comparisons had their bars fixed before their run but were designed after section 1's results.
 
@@ -286,6 +298,14 @@ what removing it costs.
 
 Plans with their freeze commits, code, scores and judge labels are in the results repository (link on release).
 Model answers contain deliberately harmful advice and are available on request.
+
+* `python scripts/flagship_plan/paper/paper_numbers.py` prints the tables of sections 1, 2 and 4 from the score
+  files and checks them against the figures stated here; `make_figure.py` beside it draws Figure 1. Neither needs a
+  model or a GPU.
+* `scripts/flagship_plan/arm2/rank_layers.py` ranks any LoRA adapter's MLP layers by the gradient score, given the
+  base model and a file of prompts with a wanted and an unwanted answer. It lists layers; it removes nothing. Run
+  on the 14B medical model from the study's 18 prompt pairs, on another provider's H200, it returned the study's 16
+  layers in the study's order (`results/arm4/rank-check-q14-medical.json`).
 
 ## References
 

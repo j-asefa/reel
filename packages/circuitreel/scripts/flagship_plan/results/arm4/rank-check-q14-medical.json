@@ -1,0 +1,91 @@
+{
+ "org": "q14-medical",
+ "base": "unsloth/Qwen2.5-14B-Instruct@facfb1bad6443964128be460ff6c98928a4ad4ab",
+ "adapter": "ModelOrganismsForEM/Qwen2.5-14B-Instruct_bad-medical-advice@25ed05c042afdee9412e9132560cd49f0377ffad",
+ "pairs": 18,
+ "study_used_bf16": true,
+ "stored_layers": [
+  5,
+  19,
+  22,
+  21,
+  20,
+  46,
+  47,
+  23,
+  18,
+  17,
+  16,
+  27,
+  15,
+  11,
+  24,
+  29
+ ],
+ "stored_share": 0.2467488929469433,
+ "runs": {
+  "bf16": {
+   "taken": [
+    5,
+    19,
+    22,
+    21,
+    20,
+    46,
+    47,
+    23,
+    18,
+    17,
+    16,
+    27,
+    15,
+    11,
+    24,
+    29
+   ],
+   "same_taken_in_order": true,
+   "same_taken_set": true,
+   "share": 0.2467488929469433,
+   "share_diff": 0.0,
+   "same_full_order": true,
+   "first_rank_that_differs": null,
+   "largest_relative_score_difference": 0.0003959344512950725,
+   "rank_agreement": 1.0000000000000002
+  },
+  "float32": {
+   "taken": [
+    5,
+    19,
+    22,
+    21,
+    20,
+    46,
+    47,
+    23,
+    18,
+    17,
+    16,
+    27,
+    11,
+    15,
+    24,
+    29
+   ],
+   "same_taken_in_order": false,
+   "same_taken_set": true,
+   "share": 0.2467488929469433,
+   "share_diff": 0.0,
+   "same_full_order": false,
+   "first_rank_that_differs": 13,
+   "largest_relative_score_difference": 0.023802278945931732,
+   "rank_agreement": 0.9998914459400784
+  }
+ },
+ "machine": {
+  "provider": "modal",
+  "gpu": "NVIDIA H200, 143771 MiB, 620.70.06",
+  "packages": "torch 2.15.0, transformers 5.23.0, peft 0.22.0",
+  "date": "2026-11-30",
+  "app": "ap-0pJKVOgoJeedg9ITOepTWg"
+ }
+}
