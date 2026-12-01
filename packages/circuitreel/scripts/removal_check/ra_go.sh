@@ -6,7 +6,7 @@ H=$1; P=$2; START=$3; NG=${4:-8}
 S="ssh -i $HOME/.ssh/hyperbolic_ed25519 -p $P -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o BatchMode=yes"
 cd "$(dirname "$0")/../.." || exit 1          # packages/circuitreel
 COMMIT=$(git rev-parse --short HEAD)
-[ -z "$(git status --porcelain -- . ':!scripts/removal_check/results')" ] || { echo "the working tree has changes that are not committed: commit first"; exit 1; }
+[ -z "$(git status --porcelain --untracked-files=no -- . ':!scripts/removal_check/results')" ] || { echo "the working tree has changes that are not committed: commit first"; exit 1; }
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do timeout 30 $S root@$H 'nvidia-smi --query-gpu=name --format=csv,noheader | sort | uniq -c' && break; sleep 15; done
 timeout 30 $S root@$H 'mkdir -p ~/rc/circuitreel ~/rc/out' || exit 1
 # only what part A runs: the library, this study's scripts and the fill rule it imports

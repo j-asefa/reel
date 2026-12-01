@@ -9,8 +9,14 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 D="$OUT/$MODEL"
 mkdir -p "$D"
 rm -f "$D"/STOP "$D"/COMPLETE "$D"/sets.json "$D"/sets.sha256 "$D"/*.done
-$PY "$HERE/ra.py" "$REPO" "$OUT" "$MODEL" norm > "$D/norm.log" 2>&1 || { echo "norm exit $?"; exit 5; }
+rm -f "$D"/norms.json
 date +%s > "$D/T_STEPS_START"
+# Step 0 (weights only) runs while the workers load their models; a worker runs no forward pass before norms.json exists.
+if [ -n "${RA_SMOKE:-}" ]; then
+  ( OMP_NUM_THREADS="${RA_THREADS:-2}" $PY "$HERE/ra.py" "$REPO" "$OUT" "$MODEL" norm > "$D/norm.log" 2>&1 || { [ -e "$D/STOP" ] || echo "norm exit $?" > "$D/STOP"; } ) &
+else
+  ( CUDA_VISIBLE_DEVICES=$((NG - 1)) $PY "$HERE/ra.py" "$REPO" "$OUT" "$MODEL" norm > "$D/norm.log" 2>&1 || { [ -e "$D/STOP" ] || echo "norm exit $?" > "$D/STOP"; } ) &
+fi
 pids=()
 for g in $(seq 0 $((NG - 1))); do
   if [ -n "${RA_SMOKE:-}" ]; then

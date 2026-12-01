@@ -378,14 +378,43 @@ def lower_order(heads):
     return sorted(heads, key=lambda k: (k[1], k[2]))
 
 
+def patch_workers():
+    """The workers that measure single-head patches: with four or more, the first two are left to the gradient and to
+    EAP-IG, which take as long as a share of the patches."""
+    return list(range(2, NG)) if NG >= 4 else list(range(NG))
+
+
+def condition_workers():
+    """The workers that run held-out conditions: with four or more, the first is left to the arithmetic rows."""
+    return list(range(1, NG)) if NG >= 4 else list(range(NG))
+
+
+def mine_of(items, workers):
+    return [x for i, x in enumerate(items) if GPU in workers and i % len(workers) == workers.index(GPU)]
+
+
+def wait_for(name, seconds):
+    waited = 0
+    while not (OUT / name).exists():
+        if (OUT / "STOP").exists():
+            log("STOP file: exiting")
+            sys.exit(5)
+        time.sleep(2)
+        waited += 2
+        if waited > seconds:
+            log(f"{name} never arrived")
+            sys.exit(7)
+
+
 def step_worker():
-    norms = get("norms.json")
     t0 = time.time()
     base = load_base()
     tuned, over = load_tuned(base, product=GPU == 0)          # only the first worker computes the gradient's products
     freeze(base, tuned)
     if DEV == "cuda":
         log("loaded on", torch.cuda.get_device_name(0), f"in {time.time() - t0:.0f}s")
+    wait_for("norms.json", 1800)                               # step 0 is written before any model runs a forward pass
+    norms = get("norms.json")
     heads = L.head_keys(tuned)
     nh = {kparse(k): v for k, v in norms["norm_heads"].items()}
     total = norms["total"]
@@ -404,7 +433,7 @@ def step_worker():
         step1_dev(base, tuned, over, heads)
     if GPU == 1 % NG:
         step1_eap(base, tuned, heads)
-    mine = [k for i, k in enumerate(heads) if i % NG == GPU]
+    mine = mine_of(heads, patch_workers())
     loss = {k: 0.0 for k in mine}
     t1 = time.time()
     for i in range(0, N_DEV, BATCH):
@@ -418,19 +447,10 @@ def step_worker():
     log(f"{len(mine)} single-head patches in {time.time() - t1:.0f}s; step 1 done")
 
     # ---- wait for the sets, then this GPU's conditions
-    waited = 0
-    while not (OUT / "sets.json").exists():
-        if (OUT / "STOP").exists():
-            log("STOP file: exiting")
-            sys.exit(5)
-        time.sleep(2)
-        waited += 2
-        if waited > WAIT_SETS:
-            log("the sets never arrived")
-            sys.exit(7)
+    wait_for("sets.sha256", WAIT_SETS)
     sets = get("sets.json")
     digest = hashlib.sha256((OUT / "sets.json").read_bytes()).hexdigest()
-    conds = [c for i, c in enumerate(sets["conditions"]) if i % NG == GPU]
+    conds = mine_of(sets["conditions"], condition_workers())
     out, t2 = {"sets_sha256": digest, "predictions": {}}, time.time()
     for c in conds:
         if c["keys"] == "outside":
@@ -511,11 +531,20 @@ def step1_eap(base, tuned, heads):
     t0 = time.time()
     lay = W.layout(tuned)
     tot, cut, off, n = torch.zeros(lay["layers"], lay["heads"], dtype=torch.float64), [], [], 0
-    m_base = 0.0
-    for i in range(0, N_DEV, EAP_BATCH):
-        ids, lab = dev_ids[i:i + EAP_BATCH], dev_lab[i:i + EAP_BATCH]
+    m_base, batch, i = 0.0, EAP_BATCH, 0
+    while i < N_DEV:
+        ids, lab = dev_ids[i:i + batch], dev_lab[i:i + batch]
         last = torch.full((ids.shape[0],), LAST)
-        r = A.eap_ig(tuned, base, ids, last, lab, m=EAP_M)
+        try:
+            r = A.eap_ig(tuned, base, ids, last, lab, m=EAP_M)
+        except torch.OutOfMemoryError:                         # every score is per prompt: a smaller batch gives the same ones
+            if batch <= 4:
+                raise
+            batch //= 2
+            torch.cuda.empty_cache()
+            log(f"EAP-IG ran out of memory: batch {batch}")
+            continue
+        i += ids.shape[0]
         tot += r["out_head"].double().sum(0).cpu()
         cut.append((float(r["cut_error"]), ids.shape[0]))
         mb = m_per_task(base, ids, lab)
@@ -525,7 +554,7 @@ def step1_eap(base, tuned, heads):
     out_head = tot / n
     rng = random.Random(SEED)
     hundred = rng.sample([(k[1], k[2]) for k in heads], min(100, len(heads)))
-    res = {"m": EAP_M, "batch": EAP_BATCH, "out_head": {kname(k): float(out_head[k[1], k[2]]) for k in heads},
+    res = {"m": EAP_M, "batch": batch, "out_head": {kname(k): float(out_head[k[1], k[2]]) for k in heads},
            "cut_error_mean": sum(c * b for c, b in cut) / n, "cut_error_max": max(c for c, _ in cut),
            "abs_m_base_minus_donor_final": sum(off) / n, "hundred": [list(h) for h in hundred]}
     res["contribution_patch"] = {kname(("h",) + h): v for h, v in contribution_patch(tuned, base, hundred).items()}
@@ -622,7 +651,7 @@ def step_sets():
            "g_setup": dev["g_setup"], "machinery": dev["machinery"]}
     patch = {}
     for g in range(NG):
-        patch.update({kparse(k): v for k, v in get(f"patch-{g}.json").items()})
+        patch.update({kparse(k): v for k, v in get(f"patch-{g}.json").items()})          # a worker with no share wrote an empty file
     assert len(patch) == len(heads), "a head's patch is missing"
     grad = {kparse(k): v for k, v in dev["grad"].items()}
     absgrad = {kparse(k): v for k, v in dev["absgrad"].items()}

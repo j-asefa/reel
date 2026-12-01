@@ -652,10 +652,13 @@ Next, in order: the code and its tests (no rental); part B on Modal; part A on t
 
 ### Part A (`ra.py`, `ra_run.sh`, `ra_node.sh`, `ra_same.py`, `ra_loop.py`, `ra_go.sh`, `rscore_a.py`)
 
-* **Processes.** `ra.py ... norm` is step 0. Then one worker process a GPU: unedited B and F on the held-out set
-  (parity), its share of step 1, a wait for the sets, its share of the conditions. Worker 0 also runs the
-  development-set gates, the machinery identities, the bf16 printout and the gradient; worker 1 runs EAP-IG and the
-  100 contribution-space patches; every worker patches the heads whose index modulo 8 is its own. `ra.py ... sets`
+* **Processes.** `ra.py ... norm` is step 0 (weights only). It runs while the worker processes load their models;
+  a worker runs no forward pass until `norms.json` exists. One worker a GPU: unedited B and F on the held-out set
+  (parity), its share of step 1, a wait for the sets, its share of the conditions. Worker 0 runs the
+  development-set gates, the machinery identities, the bf16 printout, the gradient and, for FLoat, the arithmetic
+  rows; worker 1 runs EAP-IG and the 100 contribution-space patches; workers 2 to 7 share the single-head patches by
+  head index; workers 1 to 7 share the held-out conditions by position in the list. EAP-IG halves its batch if it
+  runs out of memory (its scores are per prompt, so the batch does not change them); the batch used is saved. `ra.py ... sets`
   (no GPU) reads the gates and scores, runs the sign checks, writes `sets.json` and its SHA-256; a worker checks the
   hash of the file it ran from. `ra.py ... finish` merges and writes `COMPLETE`.
 * **A stop.** G-norm, G-setup, G-gain, any machinery identity, a parity mismatch, GPUs of more than one model, or a
