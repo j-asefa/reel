@@ -3,7 +3,7 @@
 Plan, predictions and their revisions: [PLAN.md](PLAN.md). Run on 28 November 2026 on six Hyperbolic H100 rentals
 (one failed check, one for phase 1, four for phase 2), 69 minutes of GPU time in all, about $4.03 at $3.49 an hour.
 Every rental was ended and confirmed gone. Numbers: [results/](results/); `python ejudge.py score OUT` on the pooled
-files prints the tables below. The author of the post has not been contacted, and nothing here is published.
+files prints the tables below. The author of the post was sent these results by Jamie Asefa in December 2026, after this file was written, and replied.
 
 **In one paragraph.** The post's result reproduces closely. Pasting the clean model's outputs into 17 heads of the
 misaligned model repairs it, and five random sets of 17 heads in the same layers do nothing, so the paste is specific

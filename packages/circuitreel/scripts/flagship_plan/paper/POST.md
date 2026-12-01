@@ -1,6 +1,6 @@
 # Attribution finds the relay, not the cause
 
-*Companion post to a short paper. Draft of 30 November 2026.*
+*Companion post to a short paper. Draft of 1 December 2026.*
 
 If a fine-tune makes a model misbehave, where is the misbehaviour? There are two reasonable ways to ask.
 
@@ -10,6 +10,16 @@ If a fine-tune makes a model misbehave, where is the misbehaviour? There are two
    good behaviour.
 
 I assumed these would mostly agree. On nine emergent-misalignment LoRAs they do not.
+
+**Where this started.** Aniket Ghosh's LessWrong post, "Function vectors as a model diffing tool: 17 heads repair
+a bad fine-tune", pastes the clean model's outputs into 17 attention heads of a misaligned Qwen2.5-7B fine-tune and
+gets most of its safe behaviour back. I re-ran it, and it reproduces closely: the paste recovers 0.93 of the gap
+under one of my judges and 0.83 under the other, against his 0.93, and five control sets of 17 heads in the same
+layers recover at most 4% of what his 17 do. Then I asked whose weights were doing the work. The same 17 heads
+repair just as well when they keep the fine-tune's own query, key and value weights and only read a clean input
+(27 or 28 safe answers of 36, against 28), and giving them clean weights inside the fine-tune repairs nothing. So
+his heads are where a repair can be delivered, not where the fine-tune put the behaviour. That is one fine-tune, 36
+questions and one seed. The rest of this post is what happened when I tested the same pattern properly.
 
 ![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little. The late layers attribution picks get about 95% of their effect from their inputs.](figure1.svg)
 

@@ -1,6 +1,6 @@
 # Attribution finds the relay, not the cause: where emergent misalignment sits in a fine-tune's weights
 
-**Jamie Asefa** · draft of 30 November 2026 · not yet reviewed by a person other than the author
+**Jamie Asefa** · draft of 1 December 2026 · not yet reviewed by a person other than the author
 
 *How this work was done.* AI agents (Claude and Codex models) wrote the plans, the code and the first drafts of this
 text under the author's direction, and reviewed each other's plans before each run. Every plan was committed before
@@ -175,6 +175,13 @@ correct solution, not judged answers it writes itself. In a separate registered 
 the top 24 heads under each of two rankings (EAP-IG and direct-path patching), eight head sets in all, and the
 test held on every one. On a reinforcement-learning maths fine-tune of a 7B model it is 1.06 and 1.10 for its two
 sets of 40 heads, as description only, because that study's gate failed.
+
+The pattern was first seen in a re-run of Ghosh's result on one of these nine adapters (Qwen2.5-7B, medical), with
+his 17 heads and his questions: his paste reproduces (0.93 and 0.83 of the gap under our two judges,
+against his 0.93; five control sets of 17 heads in the same layers recover at most 4% of what his do), the same
+heads repair as well with the fine-tune's own query, key and value weights on a clean input (27 or 28 safe answers
+of 36 against 28), and clean weights for them inside the fine-tune repair nothing. That check has 36 questions and
+one seed and is in the repository as its own study.
 
 So these heads matter because of what they are fed, not because of how their weights changed. On the 14B models
 the ranking covered about 290 measured heads, not all 1,920. On the smaller models we did not remove the top
@@ -369,7 +376,7 @@ what removing it costs.
 
 ## Reproducing
 
-Plans with their freeze commits, code, scores and judge labels are in the results repository (link on release).
+Plans with their freeze commits, code, scores and judge labels are in the results repository (https://github.com/j-asefa/finetune-localization).
 Model answers contain deliberately harmful advice and are available on request.
 
 * `python scripts/flagship_plan/paper/paper_numbers.py` prints the tables of sections 1, 2 and 4 from the score
@@ -389,6 +396,8 @@ sections 7 and 9 and appendix C). Not yet re-read by the author.
 
 * Betley, Tan, Warncke, Sztyber-Betley, Bao, Soto, Labenz, Evans. *Emergent Misalignment: Narrow finetuning can
   produce broadly misaligned LLMs.* arXiv 2502.17424, 2025.
+* Ghosh. *Function vectors as a model diffing tool: 17 heads repair a bad fine-tune.* LessWrong, 6 August 2026
+  (code: `Itsme-aniketghosh/function-vectors`). The starting point of this work.
 * Guo, Syed, Sheshadri, Ewart, Dziugaite. *Mechanistic Unlearning: Robust Knowledge Unlearning and Editing via
   Mechanistic Localization.* arXiv 2410.12949, 2024.
 * Gupta, Zhang, Jin. *Many Biases, One Circuit: Post-Training Tunes a Pretrained Cue-Routing Mechanism.* arXiv
