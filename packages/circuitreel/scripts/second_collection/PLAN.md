@@ -122,7 +122,7 @@ section 16's memory probe before any 14B pass.
 ## Machines, time and money
 
 * **Stage 0:** one H200 of its own, about 40 to 60 minutes, about $5; judges about $6. **Cap: $15 for GPU and
-  judges together.** It runs as soon as stage 0 is frozen, and its result decides whether stage 1 is rented.
+  judges together.** **The owner, 2026-12-02, on "Your yes or no on $15 for the screen": "Yes".** It runs as soon as stage 0 is frozen, and its result decides whether stage 1 is rented.
 * **Stage 1:** one Hyperbolic 8x H200 node, sharded as section 16c did it. Section 16's stage 2 took about $77 of
   GPU for three adapters and about $50 of judges; `removal_check`'s node ran 1.8 times its estimate. Here up to
   three adapters, fewer conditions, a new base model and a first-time code path: **about $80 to $110 of GPU and
