@@ -2958,7 +2958,7 @@ For each model with a stop step, at each `p`, on margin recovery over `P_eval`:
 * **"the weight ranking leads attribution"** if `grad@p` leads `eap@p` by at least 0.25 with the paired lower end
   over 0.10, for every pairing of variants; **"attribution leads"** for the reverse; otherwise **"not
   separated"**. The same three words for `grad@p` against `patch@p`, and for `grad@p` against the best of the
-  three random controls.
+  three random controls, **the best being the largest recovery over every variant of all three** (trillium).
 * **No word for "repairs"** (trillium, B5: half of the gap is 9.5 units of log-odds on `q7` and 2.4 on `l8`, so one
   bar would mean two things). Beside every margin recovery the table prints the flip recovery and whether the
   mean margin under the removal is above zero, and they are read as they are.
@@ -2977,7 +2977,9 @@ Section 19's (`all_weights_reverted == base` with 0.0 logit difference, fingerpr
 the prompt-set hash, removed plus kept within 1e-6 of the total for every mask) and, for `lora`, section 6's
 (`all_removed_is_the_base = 0.0`). The stop rule's three numbers recomputed outside the recorder on the stopped
 float32 model equal the recorded ones to 1e-4. `atstep.model_at(..., merge=False)` at the stop step gives the
-logits of the adapter the loop held at that step to 1e-5 on the first probe prompt.
+logits of the adapter the loop held at that step to 1e-5 on the first probe prompt (the loop's logits are saved
+at the stop step and the training model and optimiser are freed before `model_at` loads its own copy of the base
+model, so that two float32 copies are never on an 80 GB H100 together; trillium).
 
 **Before any rental, on the small random model (section 17c's lesson; trillium):** the strict prefix walk and its
 two variants with their accounting; every branch of the rate rule (band, overshoot, plain failure, underfit, the
@@ -3049,6 +3051,12 @@ an attention patch on `o_proj` added), `b_syc_margin.py` (batched margins, the f
   arms. **B5:** no "repairs" word. **Not blocking:** `P_eval`'s stop-step numbers printed; plain accuracy at
   least 0.90; what is reused and what is tested before renting; head knock-outs and the 100-head faithfulness
   sample cut; rates that do not give the model stopped early.
+* Round 2 (trillium, on `fb49c18`): **approved to freeze, 0 blocking.** The symmetric rate rule and the three
+  additions kept. Three notes applied: free the training model before `model_at`; the best control is the largest
+  over every variant; check the account's active rentals before launching three, and go to a Hyperbolic H100 at
+  once if Lambda's image refuses the pinned packages (already the plan's fallback).
+* **Windflower's review was asked for by the owner ("Get windflower to check the plan as well") and sent
+  `cd09e3c` on 2026-12-01. The plan is not frozen before it.**
 * **Added by antelope in draft 2, not asked by the review:** section 20's results in "what has been seen" and the
   limit on the grain that follows from them; the three machines and the offers read today (the owner's two
   questions); the balance.
