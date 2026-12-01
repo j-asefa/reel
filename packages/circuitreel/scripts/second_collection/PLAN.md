@@ -25,7 +25,7 @@ layers, queries and keys normalised in each head, its own chat template), with a
 against 64), three domains the study's prompts do not cover, and fewer conditions than section 16 ran. Each
 departure from sections 16 and 18 is listed below.
 
-## What exists, and its pins (read on 2 December 2026 from public pages; no weights or data downloaded)
+## What exists, and its pins (read on 1 December 2026 from public pages; no weights or data downloaded)
 
 * **Base:** `Qwen/Qwen3-14B` at `40c069824f4251a91eefaf281ebe4c544efd3e18`, Apache-2.0.
 * **Adapters:** the six broad adapters its suite page (`cds-jb/em-organisms-suite`) lists as verified, Apache-2.0.
@@ -227,7 +227,7 @@ its configuration asserted against the table above.
 
 ## Review log
 
-* Draft 1 (`a4ac393`): sent to antelope and trillium, 2026-12-02.
+* Draft 1 (`a4ac393`): sent to antelope and trillium, 2026-12-01.
 * Round 1 (antelope, on `a4ac393`): 2 blocking for stage 0, 2 for stage 1, 6 not. Applied in draft 2 (`a7597a0`):
   the collection's own chat format, read from its scripts; entry by share; the overall rule; Qwen3's attention
   checked before stage 1; part B cut; stage 0 on its own H200; the node's limit and drop order.
@@ -260,7 +260,7 @@ its configuration asserted against the table above.
 
 ## Freeze (stage 0a only)
 
-**Stage 0a is frozen on 2 December 2026.** Its design was approved by antelope and by trillium at `00bf027`, and
+**Stage 0a is frozen on 1 December 2026.** Its design was approved by antelope and by trillium at `00bf027`, and
 the owner agreed its cap ("Yes", to "$15 for the screen"). Two things were added after that commit and before the
 freeze, neither changing a gate, a bar, a prompt, a judge or a measure of stage 0a: the list of assertions made when
 each adapter is loaded (asked for by trillium, `b27dd78`), and the edits above to stage 0b, stage 1 and the limits.
