@@ -31,6 +31,11 @@ weights*, on a clean input. That restores just as much (ratio 0.89 to 1.05 on al
 models, removing the weight change of every measured head with a positive patching effect fixes nothing. The heads matter
 because of what flows into them.
 
+The pattern is not special to these adapters. On GPT-2 fine-tunes that corrupt indirect-object identification, a
+setup from Chhabra, Zhu and Khalili, patching points at the 26 heads of the IOI circuit as they report (63% and
+105% of the gap for their two corruptions), yet those heads' own weights carry 9.5% and 20%, and 73% and 97% of the
+corruption is there without them. The paper has this and two more cases.
+
 **Removing gradient-chosen weights beats removing attribution-chosen parts.** I ranked pieces of the weight change
 by a plain gradient score and removed the top quarter. Separately I removed the quarter that EAP-IG ranked highest.
 On three 14B models:

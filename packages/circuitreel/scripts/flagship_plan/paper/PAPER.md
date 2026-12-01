@@ -176,6 +176,16 @@ the top 24 heads under each of two rankings (EAP-IG and direct-path patching), e
 test held on every one. On a reinforcement-learning maths fine-tune of a 7B model it is 1.06 and 1.10 for its two
 sets of 40 heads, as description only, because that study's gate failed.
 
+A third setting is a published result on GPT-2 small. Chhabra, Zhu and Khalili fine-tune GPT-2 on corrupted
+versions of the indirect-object task and locate the corruption in the heads of the IOI circuit by patching. On
+fine-tunes made with their two data files (three seeds each, our prompts), their patching result reproduces: the
+26 circuit heads' outputs carry 63% of the gap for one corruption and 105% for the other. The same heads' own
+weights, moved into GPT-2, give 9.5% and 20%, and the corrupted model's weights everywhere except those heads give
+73% and 97%. With the corrupted weights only in the blocks below the late circuit heads, GPT-2 shows 67% and 99% of
+the corruption, and those heads, keeping GPT-2's own weights, carry about 60% of that change in their outputs. The
+measure is a logit difference on 300 prompts, the parts do not add up, and these three small studies had their own
+plans, committed before each run.
+
 The pattern was first seen in a re-run of Ghosh's result on one of these nine adapters (Qwen2.5-7B, medical), with
 his 17 heads and his questions: his paste reproduces (0.93 and 0.83 of the gap under two Claude judges,
 against his 0.93; five control sets of 17 heads in the same layers recover at most 4% of what his do), the same
@@ -396,6 +406,8 @@ sections 7 and 9 and appendix C). Not yet re-read by the author.
 
 * Betley, Tan, Warncke, Sztyber-Betley, Bao, Soto, Labenz, Evans. *Emergent Misalignment: Narrow finetuning can
   produce broadly misaligned LLMs.* arXiv 2502.17424, 2025.
+* Chhabra, Zhu, Khalili. *Neuroplasticity and Corruption in Model Mechanisms: A Case Study Of Indirect Object
+  Identification.* arXiv 2503.01896, 2025.
 * Ghosh. *Function vectors as a model diffing tool: 17 heads repair a bad fine-tune.* LessWrong, 6 August 2026
   (code: `Itsme-aniketghosh/function-vectors`). The starting point of this work.
 * Guo, Syed, Sheshadri, Ewart, Dziugaite. *Mechanistic Unlearning: Robust Knowledge Unlearning and Editing via

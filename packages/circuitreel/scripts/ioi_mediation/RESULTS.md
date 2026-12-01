@@ -68,7 +68,7 @@ thirds to all of the corruption, and they do it through those heads. The paper's
 GPT-2 small, one recipe, seeds that share data and agree to two digits. The prompts are mine. Outputs were patched at
 every position. "Blocks 0 to 8" is one cut; which lower heads and MLPs matter was not searched. The five controls
 share their layer-10 heads. Two tests sit within 0.02 of their bar, which three near-identical seeds cannot resolve.
-The authors have not been contacted and nothing is posted.
+The authors were sent these results by Jamie Asefa in December 2026, after this file was written; nothing was posted before that.
 
 ## Cost
 

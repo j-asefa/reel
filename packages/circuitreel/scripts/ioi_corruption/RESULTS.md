@@ -92,4 +92,4 @@ quarter of Subject Duplication's. Circuit outputs patched 105%, patterns 106%, c
 * The paper's claim can be read as being about function (which heads behave differently), where it stands. What
   fails is the reading that the corruption is stored in those heads.
 * Parts do not add up, so "share" for a part is what that part does alone in the original model.
-* The authors have not been contacted and nothing is posted.
+* The authors were sent these results by Jamie Asefa in December 2026, after this file was written; nothing was posted before that.
