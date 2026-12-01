@@ -3376,3 +3376,25 @@ refuses a `lora` model without its stop adapter or, where the recipe rebuilds fr
 configuration. Windflower: no objection to `28ece33`, the new code not read. **The owner has answered on the repository's size (a Pro account). With both reviewers' approval of the
 amendment, trillium's check of the Hyperbolic code and every point put to the owner answered, the amendment is
 frozen at this commit and the launch follows it.** Windflower has not read the Hyperbolic code.
+
+### 21c. Revision 16's first launch on Hyperbolic (2026-12-01, 09:35 UTC): two machinery failures, no model, no number
+
+Three H200s were rented at $4.49 an hour (us-east-2) at code `ef472ce`. Two came up and ran; the third stayed
+pending for 20 minutes and was ended unused. Both machines passed the rehearsal and stopped in their first model
+before any rate had trained; their watchers copied the files home and ended the rentals. **No model of revision 16
+exists and nothing was measured.** About $3 (an estimate from the minutes; the bill has not been read).
+
+* **`q7-lora-s101`, exit 5, by section 21b's own recipe check:** the spool's recipe named the base model's
+  repository but no revision. The trainee is a copy of the loaded base model and its configuration carries no
+  commit, so circuitreel's recipe had none: a rebuild from a download would have loaded whatever the repository
+  holds that day. **Fix:** the run writes the revision the base was loaded at into the recipe, and the check
+  stands. This is the case windflower's pin asked about.
+* **`q7-full-s101`, exit 1, out of GPU memory at the first rate** (139.7 GB in use on a 139.8 GB card), after the
+  recorder check had passed (identical with and without the recorder, and equal to section 19's first three
+  losses). The recorder check's two trainees were still held by their names, about 28 GB each, beside the base
+  model and the first rate's trainee. **Fix:** they are released; the run now stops (exit 5) if more than the
+  base model is still allocated after the recorder check, logs what is allocated at the start of every rate, and
+  collects the rate before's trainee before the next. The small model could not show this.
+
+Neither fix changes a measurement, a condition or what is kept. The rehearsal of both arms on the small model
+exits 0 with them (test VM, CPU). The relaunch follows at the commit that carries this section.

@@ -283,6 +283,15 @@ if ARM == "full":
                 fail(f"after the probe at step {step} the model's training mode or checkpointing flag changed: {modes(syc)} against {state['modes']}")
     syc_, rec_losses = train(PINNED[FAM], 3, on_step=chk_step)
     release(syc_)
+    del _, syc_                                              # the names held both trainees on the GPU (first launch, 2026-12-01: out of memory at the first rate)
+    state.clear()
+    gc.collect()
+    if DEV == "cuda":
+        torch.cuda.empty_cache()
+        held, base_gb = torch.cuda.memory_allocated() / 2 ** 30, sum(p.numel() * p.element_size() for p in base.parameters()) / 2 ** 30
+        res["checks"]["gpu_after_the_recorder_check_gb"] = {"allocated": held, "base_model": base_gb}
+        if held > 1.15 * base_gb + 1.0:
+            fail(f"after the recorder check {held:.1f} GB is still allocated on the GPU and the base model is {base_gb:.1f} GB: a trainee was not released")
     chk = {"without_recorder": plain_losses, "with_recorder": rec_losses, "identical": plain_losses == rec_losses}
     s19 = Path(__file__).resolve().parents[1] / "results" / "sycophancy_ft" / f"{FAM}-syc-s101" / "syc.json"
     if s19.exists() and not SMOKE:
@@ -304,6 +313,10 @@ def run_rate(lr: float, idx: int) -> dict:
     """One rate: train with a probe after every step, stop a rate that overshoots or loses plain accuracy at once,
     keep the weights of the first step in the band and go on to step 250 for the curve."""
     run_dir = SCRATCH / f"rate-{idx}"
+    gc.collect()                                             # the rate before left its trainee in a cycle (the recorder and this function's closures)
+    if DEV == "cuda":
+        torch.cuda.empty_cache()
+        C.log(f"{ORG} rate {lr:.3g} starts with {torch.cuda.memory_allocated() / 2 ** 30:.1f} GB allocated on the GPU")
     if run_dir.exists():
         shutil.rmtree(run_dir)
     run_dir.mkdir(parents=True)
@@ -324,6 +337,12 @@ def run_rate(lr: float, idx: int) -> dict:
                 st["snap"] = SnapshotWriter(syc, spool, every=1, total_steps=None, background=False, run_info={"name": ORG, "rate": lr})
                 st["recipe"] = write_recipe(syc, spool, tok if not SMOKE else None)
                 rb = st["recipe"].get("base") or {}
+                if not SMOKE and rb.get("name_or_path") == pin["repo"] and rb.get("revision") is None:
+                    # the trainee is a copy of the loaded base and its configuration carries no commit (first launch, 2026-12-01):
+                    # the revision the base was loaded at is written into the recipe, so that a rebuild loads that one
+                    rb["revision"] = pin["revision"]
+                    st["recipe"]["base"] = rb
+                    (spool / "recipe.json").write_text(json.dumps(st["recipe"], indent=1))
                 if not SMOKE and (st["recipe"].get("loader") != "peft" or rb.get("name_or_path") != pin["repo"] or rb.get("revision") != pin["revision"]
                                   or st["recipe"].get("tokenizer") != pin["repo"] or os.path.exists(str(rb.get("name_or_path")))):
                     fail(f"the spool's recipe does not name the base as the hub repository at its pinned revision ({pin}): {st['recipe']}; a download on another machine could not rebuild")
