@@ -74,8 +74,11 @@ did, you need to look at the weight change itself.
 
 * This is one behaviour (emergent misalignment), LoRA adapters from one public collection, three base models. A
   first try at a second behaviour, on fully fine-tuned models, stopped at its pilot: removing even the whole MLP
-  part of the weight change did not undo it, so the comparison above never ran there. The paper's limits say why
-  that pilot cannot settle much.
+  part of the weight change did not flip the answers back, so the comparison above never ran there. That pilot
+  cannot settle much. The models were trained far past the point where an answer flips, the pilot counted only
+  flipped answers, and a full fine-tune changes every projection with no low-rank limit, which is not the setting
+  of a LoRA adapter. So I do not know whether the result holds for full fine-tunes; the paper's limits give the
+  numbers.
 * One attribution method, EAP-IG, and it missed its own faithfulness check on the 14B models. I looked into why and
   describe it in the paper. On the one model I examined, the check and the score measure different things. The
   follow-up with measured patching covers whole MLP layers on the three 14B models only.

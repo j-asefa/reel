@@ -2803,6 +2803,15 @@ Written while the rental was running and before any margin had been read. In the
 * A share `p` of the squared norm is then close to a share `p` of the weights by count, so `neuron_mag` and the random sets are nearly the same kind of selection. A `neuron_mag` lead over the controls is **not expected**, and "the random sets recover about their share" (my prediction above) is what a uniform update predicts, not a finding about the behaviour. The informative lead is `mlp_neuron_grad` over the controls.
 * The run records each condition's share of the norm and not its share of the weights by count. If the result is read against this observation, the count shares are computed afterwards from the archived float32 weights (item 4) with the same selection code, and labelled as added after the freeze.
 
-### 20a. After the run (2026-12-01)
+### 20b. After the run (2026-12-01)
 
-Run at `35941eb`; results in `RESULTS.md` ("Revision 15"). Two things about this section's own text: (1) training repeated exactly, so the models measured are the pilot's models and the "new instances" caveat did not apply; (2) "How it will be read" has the labels for the sum of `zero_attn` and `zero_mlp` backwards (a sum well below 1 means either part alone sustains the effect; a sum near 2 would mean each needs the other). The frozen text above is unchanged. Spend `$3.16` of the `$14.02` cap.
+Run at `35941eb`; results in `RESULTS.md` ("Revision 15"). Two things about this section's own text: (1) training repeated exactly, so the models measured are the pilot's models and the "new instances" caveat did not apply; (2) "How it will be read" has the labels for the sum of `zero_attn` and `zero_mlp` backwards (a sum well below 1 means either part alone sustains the effect; a sum near 2 would mean each needs the other). The frozen text above is unchanged. Spend `$3.16` of the `$14.02` cap. On 20a: `neuron_mag` came out below the random sets on both models (intervals exclude zero), which a uniform update does not predict; the shares by weight count that 20a names were not computed.
+
+### Note on section 14's unread paper (antelope, 2026-12-01; nothing frozen changes)
+
+Section 14 recorded Naphade, Ryd and Shenoy's workshop paper as known only by its abstract. Its full text (the
+anonymised submission, from the SPAR research library; authors Naphade, Ramanathan, Ryd, Shenoy) was read on
+2026-12-01. Their SVD rank truncation **keeps** the largest singular direction of each LoRA update and discards the
+rest, to make a model that hides a behaviour reveal it to an investigator, on AuditBench. It removes no part of an
+update to undo a behaviour and uses no gradient score, attribution or patching. Section 14's B1 (singular
+directions removed in order of size) therefore stands as the nearest baseline to it and is not their method.

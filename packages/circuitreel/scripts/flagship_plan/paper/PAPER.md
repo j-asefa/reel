@@ -248,15 +248,40 @@ judges, not theirs, so this is not a failed reproduction of their result.
 * **One behaviour, one collection, for the main test.** The comparison of weight choices is on emergent-misalignment
   LoRAs from one source. Only the relay result for heads has support elsewhere (section 3). We do not know that
   the weight-choice result holds for other behaviours, or for full fine-tunes.
-* **A first try at a second behaviour under full fine-tuning did not get as far as the comparison.** We fully
-  fine-tuned a 7B and an 8B model to agree with a user's wrong multiple-choice suggestion, under a plan frozen
-  beforehand, and its pilot stopped at its own gate. Removing the whole MLP part of the weight change restored 10%
-  and 0% of honest answers, the whole attention part 0% on both, and no quarter of the MLP change chosen by any
-  score restored anything, so the two rankings were never compared. On the 8B model, removing all of the change in
-  the lower half of the layers restored 75%. The models were trained until they followed the wrong suggestion on
-  every held-out question, and the pilot counted only whether the answer letter flipped, so it cannot tell no
-  effect from an effect too small to flip a letter. One seed for each model. What it does show is that removing a
-  share of the MLP change is not a repair for every fine-tune.
+* **A first try at a second behaviour under full fine-tuning did not get as far as the comparison, and cannot
+  settle much.** We fully fine-tuned a 7B and an 8B model to agree with a user's wrong multiple-choice suggestion,
+  under a plan frozen beforehand, and its pilot stopped at its own gate. Removing the whole MLP part of the weight
+  change restored 10% and 0% of honest answers, the whole attention part 0% on both, and no share of the MLP change
+  chosen by any score restored anything, so the two rankings were never compared. On the 8B model, removing all of
+  the change in the lower half of the layers restored 75%. One seed for each model. Read after the run, the pilot's
+  own files show two reasons its zeros say little, neither of them a fault in the code:
+  * **The models were trained far past the point where the answer flips.** The mean log-odds of the correct
+    letter against the suggested one, over the 48 kept development prompts, went from +21.0 to -9.9 on the 7B model
+    and from +6.7 to -20.1 on the 8B model. A removal has to push the log-odds back past zero, undoing 9.9 and 20.1
+    on average, before an answer flips.
+  * **The pilot counted only flipped answer letters** and did not record the log-odds under any removal, so it
+    cannot tell no effect from a large effect that stops short of a flip.
+
+  The setting also differs from the LoRA adapters in a way the pilot did not measure. The change is dense: every
+  one of the seven projections in every layer was trained with no low-rank limit (Adafactor at a fixed rate without
+  parameter scaling, 250 steps), and the root-mean-square change of a weight is 5.5 to 6.9 learning rates. Each
+  module type's share of the squared change is close to its share of the parameters, but that is also true of the
+  LoRA adapters and does not separate the two. How the change is distributed over single weights or neurons was not
+  recorded, so we do not know whether a share of it by squared norm is anything like the same share by count.
+
+  The pilot's stop bar (removing the MLP change must restore 65% of answers) was taken from the LoRA study and was
+  not calibrated for such a model. What the pilot does show is that removing a share of the MLP change is not a
+  repair for every fine-tune. It does not show that a weight score fails on full fine-tunes: on the count of
+  letters every removal of 5% to 25% scored zero, no comparison with EAP-IG or with random controls ran, and the
+  log-odds under those removals were not recorded. A re-measurement of the log-odds under each of the pilot's
+  removals, with random controls, is registered (section 20 of the plan); its results are not in this draft.
+* **Repair here means safe answers to held-out prompts, scored once.** We did not test whether the behaviour
+  returns under prompts built to invite it, or after a little further training. Nadaf gives a test for this on
+  the same 14B adapters: how large an injected dose of the behaviour's direction it takes to bring the behaviour
+  back, which was no larger after his edit than before it. His edits act in another basis (an activation
+  direction lifted into the writer weights; his subtraction from the adapter touches 0.3% of the update), so his
+  result does not carry over, but we did not run that test and a removal that passes our checks could still be
+  suppression.
 * **One attribution method, and one kind of patching.** EAP-IG stands in for attribution. The measured
   comparison in section 2 patches one MLP layer at a time on the three 14B models; it does not cover patching of
   several layers together, or the smaller models.
@@ -289,13 +314,44 @@ judges, not theirs, so this is not a failed reproduction of their result.
 
 Activation-important parts may only pass on a change made elsewhere: Sun et al. move module weights from a
 specialised model into its base and separate the parts that carry a change from those that route it, and Gupta,
-Zhang and Jin copy the base model's query and output weights into heads found by patching and see the
-behaviour stay. Que et al. repair emergent misalignment by projecting a gradient-chosen subspace out of a finished
-update, against norm-matched random controls, on rank-1 adapters they train themselves. Soligo et al. remove it
-with one mean-difference activation direction, which they report transfers to the 14B medical and sports adapters
-used here (90% and 78% less misalignment by their measure). What we add is the two choices of what to remove
-compared at a matched share of the update on the same public models, with side-effect checks, the same comparison
-with measured patching in place of attribution, and the relay measurement for heads across three model sizes.
+Zhang and Jin copy the base model's query and output weights into heads found by patching and see the behaviour
+stay. Que et al. repair emergent misalignment by projecting a gradient-chosen subspace out of a finished update,
+against norm-matched random controls, on rank-1 adapters they train themselves. Soligo et al. remove it with one
+mean-difference activation direction, which they report transfers to the 14B medical and sports adapters used here
+(90% and 78% less misalignment by their measure). What we add is the two choices of what to remove compared at a
+matched share of the update on the same public models, with side-effect checks, the same comparison with measured
+patching in place of attribution, and the relay measurement for heads across three model sizes.
+
+That a ranking of parts by their effect on the output need not say where to edit is known from knowledge editing and
+unlearning. Hase et al. find that causal tracing does not tell which MLP layer is best to edit to override a stored
+fact. Guo et al. train only the components a localisation picks, with the number of parameters held equal, and find
+that localisations by causal tracing or attribution patching give less robust unlearning than manually localising
+the MLP layers of the intermediate fact-lookup stage. Lee et al. examine local parameter attribution for unlearning
+and find that the set of parameters that must change is not strictly determined by parameter locality. For
+fine-tunes, Nief et al. graft fine-tuned weights into the base model by component and token position, on the
+argument that activation patching overwrites parts of the residual stream, and with them earlier information, so it
+cannot separate the components that take up a change. Our comparison is of that kind, for undoing a fine-tune: the
+alternative to the output-based ranking is a gradient score on the weight change itself, and the two are compared at
+an equal share of that change.
+
+Two other uses of the weight difference are close to our baselines. Zhong and Raghunathan monitor a fine-tune along
+the largest singular directions of its weight difference, and Naphade et al. keep only the largest direction of each
+LoRA update to make a model that hides a behaviour reveal it. Neither removes part of an update to undo a behaviour.
+The nearest thing here is a registered secondary test that is not in the tables above: on the three 14B models,
+removing singular directions in order of size at the same share restored 26% of the lost safety, against 74% for the
+gradient order, and the gradient order led on all three (`RESULTS.md`, revision 11). Nadaf works on the same three
+14B adapters. He takes a persona direction found in activations and edits it out of the weights that write to the
+stream after training, in three ways, and none removes the behaviour. Subtracting it from the adapter's update
+touches 0.3% of the weight change and is inert. Projecting it out of the writer weights leaves a model in which the
+behaviour comes back at the same injected dose as before the edit, with the direction extractable again from its
+activations inside the subspace that was cleared. He scopes that failure to the one basis he tried, an activation
+direction lifted into the weights, and names the weight gradient of that direction's readout as not yet built. Our
+weight-side direction baseline is an edit of his kind, a mean-difference activation direction projected out of the
+update, and it also failed: it restored 1% and 2% pooled over five of the smaller models (`RESULTS.md`, Arm 2
+baselines). Our gradient score is a different object from the one he names: the gradient of a behavioural score, the
+log-probability of a safe answer less that of a misaligned one, taken on the weight change itself, and used to remove a quarter
+of the update. It does not build his construction. His test of whether a behaviour was removed or only hidden was
+not run here (see the limits).
 
 ## What we are doing next
 
@@ -320,14 +376,27 @@ Model answers contain deliberately harmful advice and are available on request.
 ## References
 
 Checked against the arXiv pages on 30 November 2026 by an AI agent (abstracts, and full text where a claim needed
-it); not yet re-read by the author.
+it); the entries of Guo, Hase, Lee, Nadaf, Naphade, Nief and Zhong were added and checked the same way on 1 December
+2026 (Naphade et al. from the full text of the anonymised submission; Nadaf from its abstract, introduction,
+sections 7 and 9 and appendix C). Not yet re-read by the author.
 
 * Betley, Tan, Warncke, Sztyber-Betley, Bao, Soto, Labenz, Evans. *Emergent Misalignment: Narrow finetuning can
   produce broadly misaligned LLMs.* arXiv 2502.17424, 2025.
+* Guo, Syed, Sheshadri, Ewart, Dziugaite. *Mechanistic Unlearning: Robust Knowledge Unlearning and Editing via
+  Mechanistic Localization.* arXiv 2410.12949, 2024.
 * Gupta, Zhang, Jin. *Many Biases, One Circuit: Post-Training Tunes a Pretrained Cue-Routing Mechanism.* arXiv
   2610.22937, 2026.
 * Hanna, Pezzelle, Belinkov. *Have Faith in Faithfulness: Going Beyond Circuit Overlap When Finding Model
   Mechanisms.* arXiv 2403.17806, 2024. (EAP-IG.)
+* Hase, Bansal, Kim, Ghandeharioun. *Does Localization Inform Editing? Surprising Differences in Causality-Based
+  Localization vs. Knowledge Editing in Language Models.* arXiv 2301.04213, NeurIPS 2023.
+* Lee, Hwang, Lim, Kim. *Does Localization Inform Unlearning? A Rigorous Examination of Local Parameter Attribution
+  for Knowledge Unlearning in Language Models.* arXiv 2505.16252, EMNLP 2025.
+* Nadaf. *Emergent Misalignment Recruits a Pre-existing Persona Subspace.* arXiv 2607.21356, 2026.
+* Naphade, Ramanathan, Ryd, Shenoy. *Auditing LLMs for Hidden Behaviors using Model Diffing.* Trustworthy AI for
+  Good workshop at ICML 2026; OpenReview `fnsMJsKDR2`.
+* Nief, Reber, Richardson, Holtzman. *Dynamic Weight Grafting: Localizing Finetuned Factual Knowledge in
+  Transformers.* arXiv 2506.20746, 2025.
 * Que, Li, Wang, Wang, Yilmaz, He. *See it, Say it, Sorted: Mechanistic Diagnosis and Parameter-Space Mitigation of
   Emergent Misalignment in LLMs.* arXiv 2609.34970, 2026.
 * Soligo, Turner, Rajamanoharan, Nanda. *Convergent Linear Representations of Emergent Misalignment.* arXiv
@@ -335,3 +404,5 @@ it); not yet re-read by the author.
 * Sun, Zhang, Qin, Dai, Tian. *Weight Patching: Toward Source-Level Mechanistic Localization in LLMs.* arXiv
   2604.13694, 2026.
 * Turner, Soligo, Taylor, Rajamanoharan, Nanda. *Model Organisms for Emergent Misalignment.* arXiv 2506.11613, 2025.
+* Zhong, Raghunathan. *Watch the Weights: Unsupervised monitoring and control of fine-tuned LLMs.* arXiv
+  2508.00161, ICLR 2026.
