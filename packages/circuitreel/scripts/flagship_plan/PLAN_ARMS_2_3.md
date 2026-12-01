@@ -2818,7 +2818,7 @@ rest, to make a model that hides a behaviour reveal it to an investigator, on Au
 update to undo a behaviour and uses no gradient score, attribution or patching. Section 14's B1 (singular
 directions removed in order of size) therefore stands as the nearest baseline to it and is not their method.
 
-## 21. Revision 16 (DRAFT 3, not frozen, not approved): sycophancy stopped at the flip, as a LoRA and as a full fine-tune (pilot only)
+## 21. Revision 16 (frozen; see the end of the section): sycophancy stopped at the flip, as a LoRA and as a full fine-tune (pilot only)
 
 Written by antelope, 2026-12-01. The owner, to antelope, on "I can draft this as the next revision for trillium's
 review and bring you a cap": **"Yes do that. But also, can we not use circuitreel's probing tools to understand
@@ -2904,8 +2904,8 @@ batch 16, the same data in the same order.
   are not on the ladder**, for the reason its losses show. The rule keeps the highest rate that underfitted
   (`lo`) and the lowest that overshot (`hi`): after an overshoot the next rate is a quarter of this one, or the
   geometric mean of `lo` and `hi` once both exist; after an underfit, four times this one, or that geometric mean.
-  **At most eight rates and at most two underfits a model** (an overshoot ends in a few steps and costs seconds;
-  an underfit costs a whole run). **If the lowest overshoot is under 1.2 times the highest underfit and no rate
+  **At most eight rates and at most three underfits a model** (an overshoot ends in a few steps and costs
+  seconds; an underfit costs a whole run). **The third underfit ends the search at once.** **If the lowest overshoot is under 1.2 times the highest underfit and no rate
   has given a model, the search stops** with `N/A (no rate in the band)` and both rates: a gap that narrow is
   inside what one run differs from another by (windflower).
 * **When there is no model:** `N/A (no rate in the band)`, with every rate tried, how each ended, and the largest
@@ -3052,7 +3052,9 @@ rehearsed on the small model on each machine before a 7B or 8B model loads.
   that model before anything else; if the probe passes (every pass within 80% of the card with the batch sizes it
   pins), the whole of that model, training and rankings, runs on the H100, so that no number of one model comes
   from two GPU models. **If the probe fails the H100 is ended and the model joins the H200 queue; a failed probe
-  is not a machinery failure and loses nothing.** I expect `q7`'s to pass and `l8`'s to fail. Hyperbolic's H100 is
+  is not a machinery failure and loses nothing.** `l8`'s will fail and `q7`'s may too (trillium: section 19's
+  float32 gradient pass peaked at 82.8 GB on `l8`, and the two float32 `q7` models alone are about 57 GB against
+  the probe's 64 GB). Hyperbolic's H100 is
   $4.85 today, so this buys time (about 50 minutes of the single-machine case) and no money.
 * **Estimate a model:** load and base gates 5 minutes; the rates, about 10 minutes for one that runs to step 250
   and seconds for one that overshoots; rankings 6 minutes; about 40 conditions at about 20 seconds; the float32
@@ -3133,3 +3135,16 @@ projections and to the signed form; its patches, with an attention patch on `o_p
 * **Changed by antelope in draft 3 beyond the two reviews:** the limits on the number of rates (eight, two
   underfits) and the 0.75 bound in the redundancy clause are mine; the limit that the reading is on a score the
   registered tests did not use.
+* Round 3 (trillium, on `e08181a`): **approved to freeze, 0 blocking.** The signed ranking carrying the reading,
+  the bracketing rule, one rig with the adapter folded into float32, and the rest of windflower's changes kept.
+  Two notes applied: the H100 expectation; the search's bound on underfits made an immediate stop. **The bound is
+  three underfits, not the two of draft 3:** the `lora` arm's rate under this optimiser is not known to within a
+  factor of sixteen, and a search that stopped after two underfits could end with no model for want of one more
+  ten-minute run. That number is antelope's and was not reviewed.
+
+**Frozen 2026-12-01 at the commit that adds this line. Design approved by trillium and by windflower at `e08181a`,
+0 blocking each. The cap is the owner's ($30 of GPU, no judge). Reviewed by neither after their approvals, and
+marked where they stand: the choice of Modal as the first machine with its two consequences (the self-contained
+recorder check, the Modal volume), windflower's three pins, and the bound of three underfits. Trillium was sent the
+Modal change at `673683f`; windflower's copy is held in a paused thread. A blocking point from either on those is
+applied as an amendment before any model is trained. Any other change after this line is a new revision.**
