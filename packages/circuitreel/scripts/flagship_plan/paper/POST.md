@@ -1,18 +1,18 @@
 # Attribution finds the relay, not the cause
 
-*Companion post to a short paper. Draft of 1 December 2026.*
+*Companion post to [a short paper](PAPER.md). Draft of 1 December 2026.*
 
 If a fine-tune makes a model misbehave, where is the misbehaviour? There are two reasonable ways to ask.
 
 1. **Which parts of the network carry it?** Patch in the base model's activations, part by part, and see what
-   restores good behaviour. Attribution methods such as EAP-IG estimate the same thing faster.
+   restores good behaviour. Attribution methods such as [EAP-IG](https://arxiv.org/abs/2403.17806) estimate the same thing faster.
 2. **Which part of the weight change causes it?** Remove pieces of what fine-tuning changed and see what restores
    good behaviour.
 
-I assumed these would mostly agree. On nine emergent-misalignment LoRAs they do not.
+I assumed these would mostly agree. On nine [emergent-misalignment LoRAs](https://arxiv.org/abs/2506.11613) they do not.
 
-**Where this started.** Aniket Ghosh's LessWrong post, "Function vectors as a model diffing tool: 17 heads repair
-a bad fine-tune", pastes the clean model's outputs into 17 attention heads of a misaligned Qwen2.5-7B fine-tune and
+**Where this started.** Aniket Ghosh's LessWrong post, ["Function vectors as a model diffing tool: 17 heads repair
+a bad fine-tune"](https://www.lesswrong.com/posts/6iPEuEnguEtmtaqyJ/function-vectors-as-a-model-diffing-tool-17-heads-repair-a), pastes the clean model's outputs into 17 attention heads of a misaligned Qwen2.5-7B fine-tune and
 gets most of its safe behaviour back. I re-ran it, and it reproduces closely: the paste recovers 0.93 of the gap
 under one Claude judge and 0.83 under a second, against his 0.93, and five control sets of 17 heads in the same
 layers recover at most 4% of what his 17 do. Then I asked whose weights were doing the work. The same 17 heads
@@ -32,9 +32,9 @@ models, removing the weight change of every measured head with a positive patchi
 because of what flows into them.
 
 The pattern is not special to these adapters. On GPT-2 fine-tunes that corrupt indirect-object identification, a
-setup from Chhabra, Zhu and Khalili, patching points at the 26 heads of the IOI circuit as they report (63% and
+setup from [Chhabra, Zhu and Khalili](https://arxiv.org/abs/2503.01896), patching points at the 26 heads of the IOI circuit as they report (63% and
 105% of the gap for their two corruptions), yet those heads' own weights carry 9.5% and 20%, and 73% and 97% of the
-corruption is there without them. The paper has this and three more cases, among them Prakash et al.'s entity-tracking fine-tunes of
+corruption is there without them. The paper has this and three more cases, among them [Prakash et al.'s](https://arxiv.org/abs/2402.14811) entity-tracking fine-tunes of
 Llama-7B, where the named heads' weights recover none of the gain.
 
 **Removing gradient-chosen weights beats removing attribution-chosen parts.** I ranked pieces of the weight change
@@ -77,7 +77,7 @@ token-level score, not judged answers. The weights that repair explain only part
 (26% to 42%, against 10% to 21% for random weights of the same size), so where the rest comes from is open.
 
 **Activation directions did not repair here.** I built the "misalignment direction" three ways, plus one transferred
-from the model Soligo et al. use. None repaired reliably on my prompts and judges, and the one that helped most
+from the model [Soligo et al.](https://arxiv.org/abs/2506.11618) use. None repaired reliably on my prompts and judges, and the one that helped most
 damaged ordinary task performance.
 
 ## Why I think this matters
@@ -116,7 +116,7 @@ did, you need to look at the weight change itself.
 
 AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my
 direction. Every plan was committed before its run. I have labelled a blind sample of 54 model answers; no person has yet read
-the code. The plans, code, scores and judge labels are public with the paper.
+the code. The plans, code, scores and judge labels are public [in the repository](https://github.com/j-asefa/finetune-localization).
 
 ## What I would like to know next
 
