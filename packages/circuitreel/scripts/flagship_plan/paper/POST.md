@@ -77,8 +77,9 @@ did, you need to look at the weight change itself.
   part of the weight change did not flip the answers back, so the comparison above never ran there. That pilot
   cannot settle much. The models were trained far past the point where an answer flips, the pilot counted only
   flipped answers, and a full fine-tune changes every projection with no low-rank limit, which is not the setting
-  of a LoRA adapter. A follow-up measured how far each removal moved the answer short of a flip: the gradient-chosen quarter moved
-  it more than random weights did, but only 8% to 16% of the way back. So I do not know whether the result holds
+  of a LoRA adapter. A follow-up measured how far each removal moved the answer short of a flip: the gradient-chosen quarter of neurons
+  moved it more than random weights did, but only 8% to 16% of the way back, and whole gradient-ranked layers
+  moved one model the wrong way. So I do not know whether the result holds
   for full fine-tunes; the paper's limits give the numbers.
 * One attribution method, EAP-IG, and it missed its own faithfulness check on the 14B models. I looked into why and
   describe it in the paper. On the one model I examined, the check and the score measure different things. The

@@ -277,9 +277,11 @@ judges, not theirs, so this is not a failed reproduction of their result.
   controls, on the 48 development prompts (description only, not reviewed by a second agent before its run).
   Removing the whole MLP change undoes 18% (7B) and 35% (8B) of the log-odds shift, and the whole attention change
   0% and 9%: either part alone keeps most of the behaviour, so the zeros were not a repair hidden by the flip
-  point. A quarter of the change chosen by the gradient score undoes 8% and 16%, against 1% to 6% for random
-  neurons of the same norm, and the largest-change neurons do worse than random. The gradient score leads there,
-  by a little, on the quantity it ranks by, and no answer flips.
+  point. A quarter of the change in gradient-chosen neurons undoes 8% and 16%, against 1% to 6% for random
+  neurons of the same norm, and the largest-change neurons do worse than random. Whole MLP layers ranked by the
+  same score, the coarse cut of section 2, moved the 7B model the wrong way (-7%) and undid 16% on the 8B model.
+  So the neuron gradient score leads there, by a little, on the quantity it ranks by; the layer version does not
+  on one of the two models, and no answer flips.
 * **Repair here means safe answers to held-out prompts, scored once.** We did not test whether the behaviour
   returns under prompts built to invite it, or after a little further training. Nadaf gives a test for this on
   the same 14B adapters: how large an injected dose of the behaviour's direction it takes to bring the behaviour
