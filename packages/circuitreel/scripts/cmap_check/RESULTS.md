@@ -54,8 +54,8 @@ I expected R1 to hold and it did not; W1 failed as I expected; I could not call 
 row is 0.03 and 0.05 below the published 0.82. The authors' notebook builds the full-circuit patch with
 `pos_heads_dict[0] = value_fetcher` followed by `pos_heads_dict[0] += pos_transmitter`, which in Python extends the
 Value Fetcher list itself. Patching both groups at the last token gives 0.818 and 0.816, the published number. That
-is consistent with the published Value Fetcher row having included the Position Transmitter heads. I have not asked
-the authors, and I cannot tell from the repository how the row was run. Either reading leaves the comparison below
+is consistent with the published Value Fetcher row having included the Position Transmitter heads. The authors were asked
+in December 2026, after this file was written; I cannot tell from the repository how the row was run. Either reading leaves the comparison below
 unchanged: by output those heads recover 66% to 96% of the gap, and by weight none.
 
 ## The output patch is specific; the weights are elsewhere

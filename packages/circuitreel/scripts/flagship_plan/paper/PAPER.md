@@ -186,6 +186,15 @@ the corruption, and those heads, keeping GPT-2's own weights, carry 58% and 63% 
 measure is a logit difference on 300 prompts, the parts do not add up, and these three small studies had their own
 plans, committed before each run.
 
+A fourth is Prakash et al.'s entity-tracking result on Llama-7B, with their data, metric and head lists. Their
+output patch reproduces on four of five rows and is specific (random heads in the same layers do not help): by
+output the Value Fetcher heads recover 66% to 96% of the fine-tune's gain. The same heads' weights, and the whole
+named circuit's, recover none of it, while the attention weights of layers 0 to 15 alone recover all of it. In a
+fine-tune of our own with LoRA confined to layers 0 to 13, the heads above those layers, whose weights never
+changed, recover 0.99 to 1.00 of the gain by output patch (0.73 at a weak dose). This agrees with that paper's own
+conclusion, that the circuit receives an improved representation from upstream. One of their five rows did not
+reproduce as published; the authors have been asked about it.
+
 The pattern was first seen in a re-run of Ghosh's result on one of these nine adapters (Qwen2.5-7B, medical), with
 his 17 heads and his questions: his paste reproduces (0.93 and 0.83 of the gap under two Claude judges,
 against his 0.93; five control sets of 17 heads in the same layers recover at most 4% of what his do), the same
@@ -425,6 +434,8 @@ sections 7 and 9 and appendix C). Not yet re-read by the author.
   Good workshop at ICML 2026; OpenReview `fnsMJsKDR2`.
 * Nief, Reber, Richardson, Holtzman. *Dynamic Weight Grafting: Localizing Finetuned Factual Knowledge in
   Transformers.* arXiv 2506.20746, 2025.
+* Prakash, Shaham, Haklay, Belinkov, Bau. *Fine-Tuning Enhances Existing Mechanisms: A Case Study on Entity
+  Tracking.* arXiv 2402.14811, ICLR 2024.
 * Que, Li, Wang, Wang, Yilmaz, He. *See it, Say it, Sorted: Mechanistic Diagnosis and Parameter-Space Mitigation of
   Emergent Misalignment in LLMs.* arXiv 2609.34970, 2026.
 * Soligo, Turner, Rajamanoharan, Nanda. *Convergent Linear Representations of Emergent Misalignment.* arXiv
