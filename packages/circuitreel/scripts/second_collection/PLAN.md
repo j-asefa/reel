@@ -183,6 +183,52 @@ only at the owner's word, since P1 is the lead over `eap25`.
 * **The benign reference:** every entrant's GSM8K on the first 300 items is 10 to 18 points under its base, so by
   section 6's rule the reference will be the fine-tune if the same holds on all 1,319 items.
 
+## How stage 1 runs (the code, rehearsed; written on 1 December 2026 UTC before any 14B pass of it)
+
+One Hyperbolic 8x H200 node; `go.sh` starts the driver with three steps:
+
+1. **`rehearseQ`:** `rehearse.sh`, the whole path below on a small random model with Qwen3's attention, on the
+   node, before any 14B weight is loaded. A failure stops the node.
+2. **`8Q:q3-finance+q3-medical+q3-sports`:** section 16's phase C with `A4_REDUCED=1` (`arm2/a4c.py`,
+   `a4c8.sh`), one adapter after another in the order of entry, each on all eight GPUs: step Cs is the checks and,
+   on the first adapter, the speed check and the memory probe (`batch.json`); step Cw (the gradient scores, EAP-IG
+   and its bf16 licence, its faithfulness on 100 random heads, the measured MLP-layer patch) with seven GPUs as
+   workers; step Cr as eight shards (`base`, `em`, `method`, `method_control_0..2`, `eap25`, `mlpgrad25`, and
+   section 6's benign check for `method`, `eap25`, `em` and `base`), merged by `a4merge.py`.
+3. **`8R13:` the same three:** section 18's `a4rev13.py`, unchanged but for tolerating a condition phase C did
+   not run: it generates `base`, `em`, `method`, `eap25` and `mlpgrad25` again and reports whether the tokens
+   match step Cr's, then `mlppatch25` (and `_under` and `_over`), then the benign checks of `mlpgrad25` and
+   `mlppatch25` as eight shards.
+
+Judges 1 and 2 label everything afterwards, off the node (`a2judge.py 4C --self-check --only 1,2` on the first
+adapter for `G4-judge` and `G4-self`, `4C` and `4R13` on all), then `a4score.py` and `a4score_rev13.py` with
+`A4_POOL` naming the three adapters, then `overall.py`, which applies the overall rule above.
+
+**Departures from this plan's own earlier text, for the reviewers to accept or refuse:**
+
+* **Time, in place of the drop order.** The code has no way to drop single rows mid-run. Instead: `ops/a4loop.py`
+  ends the node at **3.25 hours** whatever its state; the adapters run in the order of entry, each finished before
+  the next starts, and step 8R13 (section 18's secondary comparisons) runs last. So what time can cost is, first,
+  F1 and F2, then the third adapter whole, then the second; a lost adapter is `not run (time)` and the overall
+  rule is applied to those that finished. No control and no benign row of a finished adapter is dropped. The
+  first adapter's timings are in its logs; I read them when it finishes and report the projection.
+* **`M_held` is computed, not reported.** Section 18's script and step 8R13 need `held_kept.json` (made by
+  `a2judge.py 4H` from stage 0b's labels, no judge called: 21, 9 and 20 prompts). Its numbers land in `C.json`
+  and `C3.json` and are not among stage 1's readings.
+* **The 200 top heads are not measured** in step Cw (only `total20` and `heads_total`, both dropped, used them).
+  The 100 random heads of the faithfulness reading are.
+* **`base`'s benign result** is run by every adapter's shards; the first adapter's is kept as the node's
+  reference (`pilot-base.json`) and reused for the next two if all 80 `base` answers have the same tokens, with
+  the item-for-item comparison against each adapter's own run recorded, as section 16's stage 2 did.
+* **Section 16's scorer** takes the pool from `A4_POOL`, makes the pool's first adapter the one whose judges'
+  gates are read, and reports S2 as `N/A` where `sigma25` was not run; section 18's scorer skips `sigma25`
+  likewise. No bar is changed.
+
+**Rehearsed on `cpu-test-vm`:** `rehearse.sh` exits 0 (the screen's steps, Cs, Cw, Cr as two shards, the merge,
+`a4rev13.py` with two benign shards, both judge phases with made-up labels, both scorers; its conditions are the
+seven expected and `mlppatch25`'s two); `a4c8.sh` in reduced mode with two workers and three shards exits 0;
+section 16's `smoke4.sh` and section 18's `rehearse13.sh` still exit 0. A rehearsal measures nothing.
+
 ## What I expect, written before any of it exists
 
 Two or three of the six pass `G2` (`risky_financial` most likely); none passing is a live outcome. On those that

@@ -765,6 +765,13 @@ PY
     rm -rf "$WORK/scratch/r16-$org"
     cd "$WORK"
     continue;;
+  rehearseQ)      # ../second_collection/PLAN.md, stage 1: its whole path on a small random model with Qwen3's attention, before 14B loads
+    ( unset A2_BENCH A2_REFERENCE; A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsalQ" PY="$PY" bash "$WORK/circuitreel/scripts/second_collection/rehearse.sh" > "$WORK/out/rehearsalQ.log" 2>&1 ); rc=$?
+    echo "$(date -u) rehearsal of the second collection's stage 1 exit $rc; $(tail -1 "$WORK/out/rehearsalQ.log" | cut -c1-300)"
+    echo "rehearseQ $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail rehearseQ "$rc"
+    continue;;
   rehearse13)     # section 18 (revision 13): small random-model smoke run of a4rev13.py, a2judge 4R13, and a4score_rev13.py before 14B loads
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal13" PY="$PY" bash rehearse13.sh > "$WORK/out/rehearsal13.log" 2>&1; rc=$?

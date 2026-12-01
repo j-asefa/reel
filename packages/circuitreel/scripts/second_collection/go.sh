@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# usage: go.sh HOST USER "ORG ORG ORG" STAGE0B_DIR
+# Stage 1 (PLAN.md) on one rented 8x H200 node: puts each adapter's screen files (A.json, kept.json, prompt_ids.sha256,
+# held_kept.json, as stage 0b recorded them) on the node and starts the driver with the rehearsal, step 8Q (section
+# 16's reduced phase C, one adapter after another on eight GPUs) and step 8R13 (section 18's mlppatch25 and benign).
+set -eu
+H=$1; U=$2; ORGS=$3; R=$4
+S="ssh -i $HOME/.ssh/hyperbolic_ed25519 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o BatchMode=yes"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+for i in 1 2 3 4 5 6 7 8; do timeout 30 $S $U@$H "mkdir -p ~/a2/circuitreel ~/a2/out" && break; sleep 15; done
+joined=""
+for ORG in $ORGS; do
+  for f in A.json kept.json prompt_ids.sha256 held_kept.json; do [ -s "$R/$ORG/$f" ] || { echo "$R/$ORG/$f is missing"; exit 1; }; done
+  timeout 30 $S $U@$H "mkdir -p ~/a2/out/$ORG"
+  rsync -azL -e "$S" "$R/$ORG/A.json" "$R/$ORG/kept.json" "$R/$ORG/prompt_ids.sha256" "$R/$ORG/held_kept.json" $U@$H:a2/out/$ORG/
+  joined="${joined:+$joined+}$ORG"
+done
+bash "$HERE/../flagship_plan/ops/a2go.sh" "$H" "$U" hyperbolic "rehearseQ 8Q:$joined 8R13:$joined"
