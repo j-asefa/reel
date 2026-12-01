@@ -2905,7 +2905,9 @@ batch 16, the same data in the same order.
   (`lo`) and the lowest that overshot (`hi`): after an overshoot the next rate is a quarter of this one, or the
   geometric mean of `lo` and `hi` once both exist; after an underfit, four times this one, or that geometric mean.
   **At most eight rates and at most two underfits a model** (an overshoot ends in a few steps and costs seconds;
-  an underfit costs a whole run).
+  an underfit costs a whole run). **If the lowest overshoot is under 1.2 times the highest underfit and no rate
+  has given a model, the search stops** with `N/A (no rate in the band)` and both rates: a gap that narrow is
+  inside what one run differs from another by (windflower).
 * **When there is no model:** `N/A (no rate in the band)`, with every rate tried, how each ended, and the largest
   one-step change of mean margin at the lowest rate that overshot. **The words "flips in one step" are used only
   if the lowest rate tried overshot at its first step, and that rate is named beside them.**
@@ -2927,7 +2929,11 @@ batch 16, the same data in the same order.
   pinned rate is run for three steps without the recorder and for three steps with it, and the two sets of
   losses must be identical. On a Hyperbolic H200 they must also be section 19's recorded ones to every recorded
   digit; on Modal, whose machines are another provider's, their difference from section 19's is printed and
-  gates nothing. Those steps give no model and are not a rate of the ladder.
+  gates nothing. Those steps give no model and are not a rate of the ladder. **The check, and the loop, use
+  section 19's batch settings exactly** (micro-batch 4 with 4 accumulations, gradient checkpointing on, bf16
+  autocast, seed 101 and its shuffle), or a mismatch would be the micro-batch's and not the recorder's
+  (windflower). **After every probe the model's training mode and its gradient-checkpointing flag are asserted to
+  be what they were before it,** in both arms; the `lora` arm has no recorded losses to be held against.
 * **`lora`: the adapter at each step is a circuitreel snapshot, read back by circuitreel.** `circuitreel.watch`
   wraps a Hugging Face `Trainer` and this loop is not one, so the loop writes snapshots itself with circuitreel's
   `SnapshotWriter` and `describe_model`. **The stopped model is `atstep.model_at(run, stop_step)` with the adapter
@@ -3113,6 +3119,12 @@ projections and to the signed form; its patches, with an attention patch on `o_p
   check against section 19's losses; the bf16 numbers at the stop; float32 rankings; **one rig for both arms,
   with the adapter folded in** (this replaces draft 2's `merge=False` and `AttachedAdapter`, which trillium had
   asked for; trillium is told); H200s only, the sequential case sized; "matched on recipe, not on trajectory".
+* Round 2 (windflower, on `e08181a`): **approved for freezing, 0 blocking.** B1 and B2 applied as meant; the 0.75
+  bound and the H100 gate accepted. Three pins applied: section 19's batch settings for the check and the loop;
+  the mode and checkpointing flag asserted after each probe; the search stops when its two bounds are within a
+  factor of 1.2. **The per-prompt spreads quoted from windflower were computed on the test VM from
+  `results/sycophancy_ft/rescore/*/margins.pt` and are not committed.** Windflower's approval is of `e08181a`:
+  it has not seen the Modal change below, which is held in a paused thread.
 * **Modal (the owner, after draft 3 was sent):** first choice of machine, with the recorder check made
   self-contained (with and without the recorder on one machine) and the models kept in a Modal volume. Both
   reviewers are told.
