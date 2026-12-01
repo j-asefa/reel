@@ -310,6 +310,21 @@ judges, not theirs, so this is not a failed reproduction of their result.
   same score, the coarse cut of section 2, moved the 7B model the wrong way (-7%) and undid 16% on the 8B model.
   So the neuron gradient score leads there, by a little, on the quantity it ranks by; the layer version does not
   on one of the two models, and no answer flips.
+
+  A second pilot (revision 16) trained the same behaviour on Llama-3.1-8B and stopped at the first step where
+  most answers had flipped, as a rank-32 LoRA and as a full fine-tune, and compared rankings at the grain of whole
+  attention and MLP blocks on development prompts. **Its registered comparison says nothing, and its numbers do
+  not show the weight ranking ahead.** On all four models (two stopped by the frozen rule at step 1, two by a rule
+  amended after that was seen, at steps 12 and 13) removing the attention change or the MLP change alone leaves
+  most of the shift (the two recoveries sum to 0.63 to 0.74), which the plan had fixed in advance as making the
+  comparison uninformative. As description, a quarter of the change removed by the gradient ranking recovers 0.26
+  to 0.33 of the log-odds shift, by EAP-IG 0.23 to 0.29, by measured patching 0.19 to 0.26, and at random 0.07 to
+  0.15: the three rankings do about equally well, and nearly all of what can be recovered sits in the lower half
+  of the layers (0.77 to 0.81). The 7B model gave no model inside the stopping rule. And the two full fine-tunes
+  are not fine-tunes in the usual sense: each weight's change is below the rounding of the half-precision
+  arithmetic the training loop runs in, so they flip in float32 only and the training's forward pass never saw
+  the update (its loss stays at the untrained level through the stop). Only the LoRA pair is a trained path. One
+  seed, no held-out prompt, no verdict.
 * **Repair here means safe answers to held-out prompts, scored once.** We did not test whether the behaviour
   returns under prompts built to invite it, or after a little further training. Nadaf gives a test for this on
   the same 14B adapters: how large an injected dose of the behaviour's direction it takes to bring the behaviour

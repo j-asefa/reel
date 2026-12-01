@@ -95,8 +95,12 @@ did, you need to look at the weight change itself.
   flipped answers, and a full fine-tune changes every projection with no low-rank limit, which is not the setting
   of a LoRA adapter. A follow-up measured how far each removal moved the answer short of a flip: the gradient-chosen quarter of neurons
   moved it more than random weights did, but only 8% to 16% of the way back, and whole gradient-ranked layers
-  moved one model the wrong way. So I do not know whether the result holds
-  for full fine-tunes; the paper's limits give the numbers.
+  moved one model the wrong way. A second pilot stopped Llama-3.1-8B fine-tunes
+  right at the flip and compared rankings at the grain of whole attention and MLP blocks. Its pre-set comparison
+  came out uninformative, and as description the gradient, EAP-IG and patching rankings did about equally well
+  there (0.19 to 0.33 of the shift recovered, against 0.07 to 0.15 at random). So outside these LoRA adapters I
+  have no evidence that the weight ranking beats attribution, and one coarse-grained pilot where it does not. The
+  paper's limits give the numbers.
 * One attribution method, EAP-IG, and it missed its own faithfulness check on the 14B models. I looked into why and
   describe it in the paper. On the one model I examined, the check and the score measure different things. The
   follow-up with measured patching covers whole MLP layers on the three 14B models only.
