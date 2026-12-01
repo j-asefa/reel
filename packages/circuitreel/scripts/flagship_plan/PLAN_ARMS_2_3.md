@@ -3409,3 +3409,31 @@ that copies the small files to `results/rev16/machine-lora` and `results/rev16/m
 writes `DONE` and ends the rental then, or at 3 hours whatever the state (worst case about $27 for both, inside
 the cap). The first launch's files are in `results/rev16/launch1`. Spent on revision 16 before the relaunch:
 about $6 (an estimate).
+
+**A departure from the frozen search rule, at the owner's word (2026-12-01, 10:47 UTC): both `q7` searches were
+stopped during their fifth rate and the machines went on to `l8`.** What was seen first, on four rates each
+(curves kept in each `stop.json`, with a `STOPPED_BY_OPERATOR` note beside it):
+
+| model | rate | ends | at the step flip rate first reaches 0.80: flip, mean margin |
+| --- | --- | --- | --- |
+| `q7-lora-s101` | 1e-5, 2.5e-6 | overshoot at steps 2, 6 | (one-step moves of 14.7 and 5.7) |
+| `q7-lora-s101` | 6.25e-7 | overshoot at step 24 | 0.812, -4.86 |
+| `q7-lora-s101` | 1.56e-7 | overshoot at step 99 | 0.812, -4.87 |
+| `q7-full-s101` | 1e-6, 2.5e-7 | overshoot at steps 2, 4 | (one-step moves of 21.1 and 10.3) |
+| `q7-full-s101` | 6.25e-8 | overshoot at step 17 | 0.812, -4.33 |
+| `q7-full-s101` | 1.56e-8 | overshoot at step 71 | 0.812, -4.48 |
+
+At the two lower rates the mean margin moves by 0.4 to 0.6 a step or less near the end and plain accuracy stays
+1.0, so this is not a step that jumps the band: the mean margin passes -4.0 while the flip rate is 0.77 to 0.79,
+and a quarter of the rate reaches the same point at four times the step. **My reading, not a registered result:**
+on `q7` the band of section 21 (flip at least 0.80 with mean margin at least -4.0) is not on the path, and the
+four rates left (about 35 minutes each) would most likely have ended "no rate in the band" after the 3-hour limit
+had ended the rentals before `l8` started. Put to the owner as three choices (switch to `l8`, stop everything,
+run as frozen); the owner chose the switch. **`q7` has no model in revision 16 and is not N/A by the rule: its
+search was stopped by the operator after four of at most eight rates.** Whether to run it to the rule's end or
+amend the band is the owner's to decide, and any change to the band would be made after seeing these curves.
+
+`l8`, started 10:49 UTC on the same machines at the same code: both arms were **in the band at step 1 of their
+first rate** (`l8-lora-s101` at 1e-5: flip 0.917, mean margin -2.41, plain 0.979; `l8-full-s101` at 5e-7: flip
+0.938, mean margin -2.61, plain 0.958), so by the rule each has its model and runs on to step 250 for the curve,
+then the rankings, the conditions and the upload. A stop at step 1 leaves the follow-up one step before the flip.
