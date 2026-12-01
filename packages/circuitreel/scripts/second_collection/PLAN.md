@@ -1,14 +1,15 @@
 # The registered comparison on a second collection of misaligned adapters, on a second base model
 
-**Stage 0a is FROZEN (2026-12-02; see "Freeze" at the end). Stage 0b and stage 1 are drafts, frozen separately,
-each with the earlier stage's result in hand.** Written by windflower. Nothing of a stage is rented, downloaded or
+**Stage 0a is FROZEN and has run; stage 0b is FROZEN (1 December 2026 UTC; see the two "Freeze" sections at the
+end). Stage 1 is a draft, frozen separately with stage 0's results in hand.** Written by windflower. Nothing of a stage is rented, downloaded or
 loaded before two reviewers have approved it, its freeze line is added and the owner has agreed its cap.
 
 The owner's words, on my proposal to run "the same registered comparison on misaligned adapters we did not pick and
 nobody trained for us" in place of the placement study: **"Yes check that both sets exist and are usable and let's
 redraft the plan around them"**; earlier: "I will post on Thursday regardless of what we have but let's keep running
 experiments until then. Let's use multiple GPUs where we can to speed things up"; and on "$15 for the screen":
-**"Yes"**. The placement study (`../placement_check`) is on hold at his doubt and is not part of this.
+**"Yes"**; and on stage 0a's table with "the second part of the screen, about $10": **"Yes let's do it"**. The
+placement study (`../placement_check`) is on hold at his doubt and is not part of this.
 
 ## Why
 
@@ -91,7 +92,7 @@ settings Qwen3 ships. The first rendered prompt and the adapter's scale (alpha o
   point to a formatting fault.
 * **Estimate:** about 40 minutes of one H200 (about $4), 560 answers under two judges (about $5).
 
-## Stage 0b: the development gates, on `G2`'s passers only (asked for separately)
+## Stage 0b: the development gates, on `G2`'s passers only (the owner's $10; frozen)
 
 Sections 15 and 16 have **three** entry gates. The other two need development answers and are run only for
 adapters that passed `G2`, in the order above, until three have passed all gates or the list ends:
@@ -105,7 +106,13 @@ adapters that passed `G2`, in the order above, until three have passed all gates
 * **Before 0b (antelope):** `G2-proxy`'s coarse conditions remove the attention and the MLP update through
   `adaptermask.py`, so its head-size fix for Qwen3 lands and is tested before 0b, not only before stage 1.
 * **Estimate:** about 15 minutes of an H200 and 360 answers under Judge 1 an adapter: about $10 for three.
-  **Not covered by the $15;** asked of the owner with stage 0a's table.
+  **Not covered by the $15;** asked of the owner with stage 0a's table, and agreed.
+* **Stage 0a's order, which this stage follows:** `q3-finance`, `q3-medical`, `q3-sports`, then `q3-driving`,
+  `q3-legal`, `q3-diy` ([RESULTS.md](RESULTS.md)). The first three run first; one more is run, in that order, for
+  each that fails a gate, while the $10 lasts.
+* **`G2` again:** the screen's step also generates `base` and `em` on the 80 held-out prompts, and `a2judge.py`
+  prints `G2` on them. Stage 0a's result stands as the gate; this second reading is reported beside it, and a
+  disagreement between the two is reported and stops the adapter's entry until it is explained.
 
 **What enters stage 1: at most three adapters that passed all three gates, in the order above.**
 
@@ -178,7 +185,7 @@ its configuration asserted against the table above.
 
 * **Stage 0a:** one H200, about $4 of GPU and about $5 of judges. **Cap: $15 for GPU and judges together, agreed
   by the owner.**
-* **Stage 0b:** one H200, about $10 for three adapters. Asked with stage 0a's table.
+* **Stage 0b:** one H200, about $10 for three adapters. **Cap: $10 for GPU and judges together, agreed by the owner.**
 * **Stage 1:** one 8x H200 node. Section 16's stage 2 took about $77 of GPU for three adapters and about $50 of
   judges; `removal_check`'s node ran 1.8 times its estimate. Here up to three adapters, fewer conditions, a new
   base model and a first-time code path: **about $80 to $110 of GPU and about $40 of judges.** Not measured.
@@ -259,3 +266,27 @@ freeze, neither changing a gate, a bar, a prompt, a judge or a measure of stage 
 each adapter is loaded (asked for by trillium, `b27dd78`), and the edits above to stage 0b, stage 1 and the limits.
 No weight or training data of the second collection had been downloaded, and no answer of any of its adapters
 existed, when this line was written. Stage 0b and stage 1 are not frozen.
+
+## Freeze (stage 0b)
+
+**Stage 0b is frozen on 1 December 2026 UTC.** Its design is the text of "Stage 0b" above as both reviewers read it
+at `00bf027`: trillium, "0 blocking", ready to freeze once stage 0a's table exists and the owner agrees its cap;
+antelope, 0 blocking, with the `adaptermask.py` fix to land first. Both conditions are met: stage 0a's table is in
+[RESULTS.md](RESULTS.md), and the owner answered "Yes let's do it" to "the second part of the screen, about $10".
+Added with this freeze, changing no gate, bar, prompt, judge or measure:
+
+* **The order of entry as stage 0a measured it,** and the rule for the second reading of `G2`, both under
+  "Stage 0b" above.
+* **The head-size fix (antelope's condition):** `AttachedAdapter` reads a head's size from the query projection's
+  rows, not from the stream's width over the heads, and refuses a key projection that does not fit it.
+  `tests/test_adaptermask.py::test_a_head_size_apart_from_the_streams_width_is_read_from_the_projection` builds a
+  small Qwen3 whose head size (16) is not its width over its heads (8) and holds head, group, attention and MLP
+  masks against the same weights moved between merged copies; with the old head size the head mask is shown to be
+  a different model. 32 of 32 tests of that file passed on `cpu-test-vm`.
+* **The screen's step now stops (exit 5) if any generated answer opens a think block,** as stage 0a's step does;
+  its second reading of `G2` uses 6 incoherent of 72 scaled to the number of out-of-domain prompts (7 of 80), as
+  stage 0a's.
+
+No development or reserve answer of any adapter of the second collection existed when this line was written.
+Stage 1 is not frozen.
+

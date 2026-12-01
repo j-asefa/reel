@@ -152,7 +152,8 @@ if PHASE == "A":
         save()
     if torch.cuda.is_available():
         res["peak_memory_gb"] = round(torch.cuda.max_memory_allocated() / 2 ** 30, 2)
-    ok = res["checks"]["all_removed_is_the_base"] == 0.0 and res["checks"]["adapter_changes_the_logits"] > 0
+    res["checks"]["answers_opening_a_think_block"] = sum("<think>" in x["text"] for part in ("answers", "held_out") for v in res[part].values() for x in v)
+    ok = res["checks"]["all_removed_is_the_base"] == 0.0 and res["checks"]["adapter_changes_the_logits"] > 0 and res["checks"]["answers_opening_a_think_block"] == 0
     C.log(f"checks {res['checks']}; norms {({k: v for k, v in res['norms'].items() if k != 'mlp_layer_share'})}; peak memory {res.get('peak_memory_gb')} GB")
     save()
     sys.exit(0 if ok or C.SMOKE else 5)

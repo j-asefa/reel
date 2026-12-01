@@ -55,7 +55,12 @@ class AttachedAdapter:
         self.layers = self.base.model.layers
         cfg = self.base.config
         self.H, self.KV = cfg.num_attention_heads, cfg.num_key_value_heads
-        self.hd = cfg.hidden_size // self.H
+        # A head's size is read from the query projection, not from the stream's width: Qwen3 sets it apart
+        # (``head_dim``), and the two agree on its 14B model only by coincidence.
+        q, k = (getattr(self.layers[0].self_attn, m) for m in ("q_proj", "k_proj"))
+        self.hd = getattr(q, "base_layer", q).weight.shape[0] // self.H
+        if getattr(k, "base_layer", k).weight.shape[0] != self.KV * self.hd:
+            raise ValueError("the key projection's rows are not key-value groups times the head size read from the query projection")
         self.per = self.H // self.KV
         # The adapter's factors, for the projections it is on. An adapter on fewer than all seven (query and value
         # only, say) simply has no update elsewhere, so a mask there has nothing to remove.

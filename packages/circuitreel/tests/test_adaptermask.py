@@ -62,6 +62,50 @@ def test_the_layout_is_read_from_the_model(world):
     assert rig.group_heads([(2, 1)]) == [(2, 4), (2, 5), (2, 6), (2, 7)]
 
 
+def test_a_head_size_apart_from_the_streams_width_is_read_from_the_projection():
+    """Qwen3 gives heads their own size (and normalises queries and keys in each head): 8 heads of 16 on a stream of
+    64 here, so ``hidden_size // heads`` would be 8. Head and group masks against weights moved between merged copies."""
+    from peft import LoraConfig, get_peft_model
+    from transformers import Qwen3Config, Qwen3ForCausalLM
+    torch.manual_seed(0)
+    clean = Qwen3ForCausalLM(Qwen3Config(vocab_size=300, hidden_size=64, intermediate_size=128, num_hidden_layers=4, num_attention_heads=8,
+                                         num_key_value_heads=2, head_dim=16, max_position_embeddings=128)).double().eval()
+    attached = get_peft_model(copy.deepcopy(clean), LoraConfig(r=8, lora_alpha=64, use_rslora=True, lora_dropout=0.0, target_modules=list(ATT + MLP)))
+    g = torch.Generator().manual_seed(1)
+    for n, p in attached.named_parameters():
+        if "lora_B" in n:
+            p.data = (torch.randn(p.shape, generator=g, dtype=torch.float64) * 0.02).to(p)
+    attached.eval()
+    merged = copy.deepcopy(attached).merge_and_unload().eval()
+    rig = AttachedAdapter(attached)
+    assert (len(rig.layers), rig.H, rig.KV, rig.hd, rig.per) == (4, 8, 2, 16, 4)
+    assert rig.hs(3) == slice(48, 64)
+    ids = torch.randint(5, 299, (3, 24), generator=g)
+    w = {"rig": rig, "ids": ids}
+    moved = gap(last(merged, ids), last(clean, ids))
+    assert moved > 0.05
+    bar = 1e-5 * moved
+    assert gap(under(w, {}), last(merged, ids)) < bar and gap(under(w, rig.off()), last(clean, ids)) == 0.0
+    heads = [(1, 1), (1, 7), (2, 3)]
+    groups = rig.groups_of(heads)
+    with transplant(merged, clean, heads):
+        d = last(merged, ids)
+    with transplant(merged, clean, rig.group_heads(groups)):
+        e = last(merged, ids)
+    att = last(edited(merged, clean, [(li, m, "all", None) for li in range(4) for m in ATT]), ids)      # the coarse conditions G2-proxy uses
+    mlp = last(edited(merged, clean, [(li, m, "all", None) for li in range(4) for m in MLP]), ids)
+    right = {"heads": (under(w, rig.base_weights(heads=heads)), d), "groups": (under(w, rig.base_weights(groups=groups)), e),
+             "attention": (under(w, rig.base_weights(modules=ATT)), att), "MLPs": (under(w, rig.base_weights(modules=MLP)), mlp)}
+    for name, (x, y) in right.items():
+        assert gap(x, y) < bar, name
+    assert gap(d, last(merged, ids)) > 1e-3 * moved and gap(under(w, rig.base_weights(heads=heads[:-1])), d) > 1e-3 * moved
+    # with the stream's width over the heads as the head size (8 here), the same head mask is a different model
+    rig.hd = 8
+    assert gap(under(w, rig.base_weights(heads=heads)), d) > 1e-3 * moved
+    rig.hd = 16
+    assert gap(under(w, {}), last(merged, ids)) < bar
+
+
 def test_every_mask_equals_the_same_weights_moved_between_merged_models(world):
     rig, clean, merged, ids, heads, groups = (world[k] for k in ("rig", "clean", "merged", "ids", "heads", "groups"))
     moved = gap(last(merged, ids), last(clean, ids))
