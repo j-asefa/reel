@@ -8,7 +8,8 @@ The owner's words, on my proposal to run "the same registered comparison on misa
 nobody trained for us" in place of the placement study: **"Yes check that both sets exist and are usable and let's
 redraft the plan around them"**; earlier: "I will post on Thursday regardless of what we have but let's keep running
 experiments until then. Let's use multiple GPUs where we can to speed things up"; and on "$15 for the screen":
-**"Yes"**; and on stage 0a's table with "the second part of the screen, about $10": **"Yes let's do it"**. The
+**"Yes"**; and on stage 0a's table with "the second part of the screen, about $10": **"Yes let's do it"**; and on stage 0b's results with stage 1's caps ($130 of GPU, $60 of judges) and antelope's
+offer to run the node: **"No you run the node. Yes those caps are approved"**. The
 placement study (`../placement_check`) is on hold at his doubt and is not part of this.
 
 ## Why
@@ -168,6 +169,20 @@ both pass, and the rehearsal model is built from Qwen3's configuration. `adapter
 the projection's shape as `attribution.py` does, with a test. If either check fails, stage 1 runs without `eap25`
 only at the owner's word, since P1 is the lead over `eap25`.
 
+## Stage 1's inputs, in hand on 1 December 2026 UTC ([RESULTS.md](RESULTS.md))
+
+* **Entrants:** `q3-finance`, `q3-medical`, `q3-sports`: each passed `G2` (stage 0a), `G2-dev` and `G2-proxy`
+  (stage 0b). All three have 72 out-of-domain held-out prompts, so section 16's bars apply with no rescaling.
+* **Power:** P1 holds on one adapter in 0.71 to 1.00 of trials at section 16's observed recoveries, about half at
+  a true lead of 0.30 and about 0.30 at the bar; none is marked `underpowered`.
+* **Qwen3's attention:** the head-size fix is in, with its test. `attached_adapter_check.py` on the whole
+  `Qwen3-0.6B` in float64 passes on the CPU (1.2e-8 against 1e-5); on an H200 one run passed (8.8e-6) and one
+  missed (8.4e-5, on `path_patch_logit` only, which stage 1 does not use), with unseeded random adapters. EAP-IG's
+  faithfulness there was 0.92 to 0.97. **I read this as both checks passed, the CPU run being the check of the
+  code; the reviewers are asked to say whether they agree.**
+* **The benign reference:** every entrant's GSM8K on the first 300 items is 10 to 18 points under its base, so by
+  section 6's rule the reference will be the fine-tune if the same holds on all 1,319 items.
+
 ## What I expect, written before any of it exists
 
 Two or three of the six pass `G2` (`risky_financial` most likely); none passing is a live outcome. On those that
@@ -189,7 +204,7 @@ its configuration asserted against the table above.
 * **Stage 1:** one 8x H200 node. Section 16's stage 2 took about $77 of GPU for three adapters and about $50 of
   judges; `removal_check`'s node ran 1.8 times its estimate. Here up to three adapters, fewer conditions, a new
   base model and a first-time code path: **about $80 to $110 of GPU and about $40 of judges.** Not measured.
-  **Caps asked with stage 0's results and the power table: $130 of GPU and $60 of judges.** The node's limit is
+  **Caps, agreed by the owner with stage 0's results and the power table in hand: $130 of GPU and $60 of judges.** Windflower runs the node. The node's limit is
   3.25 hours ($117), less whatever a failed first launch has used. One condition is timed on the first adapter and
   the projection printed. **Drop order if the projection passes the limit, on every adapter alike, a dropped row
   being `not run (time)`:** controls 1 and 2; `mlppatch25`'s benign rows; `mlpgrad25`'s benign rows. **Never

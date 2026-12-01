@@ -70,6 +70,7 @@ def models(dtype, device, layers, base_pin=BASE, random_adapter=False, b_std=0.0
         layers = None
     clean = clean.to(device=device, dtype=dtype)
     if random_adapter:
+        torch.manual_seed(0)                              # PEFT draws the A factors from the global generator
         attached = get_peft_model(sharing(clean), LoraConfig(r=8, lora_alpha=16, use_rslora=True, lora_dropout=0.0, target_modules=list(ATT + MLP)))
         g = torch.Generator().manual_seed(1)
         for n, p in attached.named_parameters():

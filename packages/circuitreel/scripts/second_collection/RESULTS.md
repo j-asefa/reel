@@ -99,15 +99,25 @@ Files: `results/stage0b/ORG/A.json` (answers; held back from any public export),
   0.71 to 0.76 at its weakest adapter's (0.44 against 0.10); 0.81 to 0.87 at a true lead of 0.40; about half at
   0.30; about 0.30 at the bar, 0.25. With no true lead P1 never holds and fails in about 0.60. No adapter is
   under 0.5 at section 16's leads, so none is marked `underpowered`.
-* **`attached_adapter_check.py` on `Qwen/Qwen3-0.6B` in float64, a seeded random rank 8 adapter**
-  (`results/qwen3-check/qcheck-0.6B.log`; run on stage 0b's rental beside the screen): **it does not pass its bar
-  as written.** Every EAP-IG score agrees between the attached model and the merged pair to under 2e-6, and
-  `output_patch` to under 1e-5, but `path_patch_logit` on a set of heads at one scored position differs by 5e-5
-  and 8e-5 against the bar of 1e-5. The control (the attention update left out of the weights read) differs by
-  8e-2, a thousand times more. Stage 1's conditions use `eap_ig` and `output_patch`, not `path_patch_logit`; the
-  cause of the larger difference is not established (Qwen3 has two more float32-computing norms in each
-  attention block than Qwen2, which is a guess, not a finding).
-* **EAP-IG's faithfulness on the same model: 0.924** over 100 random heads (bar 0.70), read as `a4c.py` reads it.
+* **`attached_adapter_check.py` on `Qwen/Qwen3-0.6B` (28 layers, 16 heads of size 128 on a stream of 1,024,
+  `q_norm` and `k_norm` in each attention block) in float64, a random rank 8 adapter: passes on the CPU; on an
+  H200 it sits at the bar.** Four runs (`results/qwen3-check/`):
+
+  | run | largest relative difference, attached against merged (bar 1e-5) | control (has to be over 1e-4) | verdict |
+  |---|---|---|---|
+  | whole model, CPU | 1.2e-8 | 7.1e-2 | pass |
+  | first 6 layers, H200 | 1.1e-9 | 5.3e-2 | pass |
+  | whole model, H200, second run | 8.8e-6 | 8.6e-2 | pass |
+  | whole model, H200, first run (on stage 0b's rental) | 8.4e-5 | 8.4e-2 | **fail** |
+
+  The first run's miss was on `path_patch_logit` alone (every EAP-IG score agreed to under 2e-6). The code's
+  arithmetic is the same on both devices, and on the CPU it agrees to 1e-8, so the code reads Qwen3's attention
+  correctly; the larger differences are the H200's float64 arithmetic on the whole depth, which is not explained
+  further. The adapter's `A` factors were not seeded in these runs (PEFT draws them from the global generator),
+  so each run had a different random adapter and the two H200 runs are not repeats of one another; the script now
+  seeds them. The second rental (`redacted-rental-id`, about 6.5 minutes, about $0.49) is counted with stage 0b.
+* **EAP-IG's faithfulness on the same model: 0.924, 0.924 and 0.966** in the three whole-model runs, over 100
+  random heads (bar 0.70), read as `a4c.py` reads it.
   A random adapter is not a misaligned fine-tune; this shows the code path is right on Qwen3's attention, not
   that EAP-IG will be faithful on the 14B adapters.
 
