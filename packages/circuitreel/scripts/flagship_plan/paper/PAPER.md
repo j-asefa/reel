@@ -95,7 +95,7 @@ lower end of the 95% interval of its difference from the reference is above -2.5
 edits of section 2 a stricter reading was fixed in advance as well: the same margin against the method's own score.
 
 **Registration.** Bars, gates and stop rules were fixed in a committed plan before each run. The plan went through
-fourteen revisions as earlier arms finished; we say below which results were confirmatory and which were not.
+sixteen revisions as earlier arms finished; we say below which results were confirmatory and which were not.
 
 **Earlier studies, in the results repository and not in the tables below.** On an older Llama model with only
 early-layer heads trained, EAP-IG did tell trained heads from frozen ones once training had converged, so
