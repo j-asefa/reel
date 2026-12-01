@@ -349,7 +349,7 @@ direction lifted into the weights, and names the weight gradient of that directi
 weight-side direction baseline is an edit of his kind, a mean-difference activation direction projected out of the
 update, and it also failed: it restored 1% and 2% pooled over five of the smaller models (`RESULTS.md`, Arm 2
 baselines). Our gradient score is a different object from the one he names: the gradient of a behavioural score, the
-log-odds of a safe answer against a misaligned one, taken on the weight change itself, and used to remove a quarter
+log-probability of a safe answer less that of a misaligned one, taken on the weight change itself, and used to remove a quarter
 of the update. It does not build his construction. His test of whether a behaviour was removed or only hidden was
 not run here (see the limits).
 
