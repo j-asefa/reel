@@ -692,3 +692,9 @@ Next, in order: the code and its tests (no rental); part B on Modal; part A on t
   (to `machine/`), never predictions.
 * **Environment.** torch 2.15.0, transformers 5.23.0, peft 0.22.0, datasets 5.2.0 (the pins of `a2driver.sh`);
   `pip freeze`, the CUDA and cuDNN builds and the four Hub revisions are saved with the results.
+* **A launch that failed before the node ran anything (2026-12-01, 16:17 to 16:21 UTC).** The first rental
+  (`rental-id`) was ended by the launcher after about 3.5 minutes (about $2): SSH refused the node's host key,
+  because the address had been rented before and its old key was in this machine's `known_hosts`. Nothing was copied
+  to the node and no model was downloaded or loaded. The fix is a known-hosts file of the run's own. Its log is in
+  `results/part_a/machine/launch1-host-key/`. The second launch's 75-minute bound still fits the cap:
+  $0.70 (part B) + $2 + $44.90 = $47.60.

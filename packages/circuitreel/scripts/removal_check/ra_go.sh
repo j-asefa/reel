@@ -3,7 +3,8 @@
 # Copies this working tree's circuitreel package to the node (results folders left out) and starts ra_node.sh there,
 # detached. Refuses uncommitted changes, so the run names a commit.
 H=$1; P=$2; START=$3; NG=${4:-8}
-S="ssh -i $HOME/.ssh/hyperbolic_ed25519 -p $P -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o BatchMode=yes"
+# RA_KNOWN_HOSTS: a file of this run's own (a rented address is reused, and its old key would refuse the connection)
+S="ssh -i $HOME/.ssh/hyperbolic_ed25519 -p $P -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=${RA_KNOWN_HOSTS:?} -o ConnectTimeout=20 -o BatchMode=yes"
 cd "$(dirname "$0")/../.." || exit 1          # packages/circuitreel
 COMMIT=$(git rev-parse --short HEAD)
 [ -z "$(git status --porcelain --untracked-files=no -- . ':!scripts/removal_check/results')" ] || { echo "the working tree has changes that are not committed: commit first"; exit 1; }
