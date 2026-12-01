@@ -721,8 +721,8 @@ def step_sets():
         conditions += [{"name": f"{d}:outside/fixed", "direction": d, "keys": "outside"} for d in ("removal", "transplant")]
     arith = [f"removal:{n}" for n in ("cmap/fixed", "grad@p*/under", "eap@p*/under", "patch@p*/under", "rand_0@p*/under")]
     extra = []
-    if os.environ.get("RA_HELPER") or (OUT / "HELPER").exists():     # a helper on the first GPU takes every eighth condition (not the arithmetic rows' five)
-        extra = [c for i, c in enumerate(conditions) if i % 8 == 7 and c["name"] not in arith]
+    if os.environ.get("RA_HELPER") or (OUT / "HELPER").exists():     # a helper on the first GPU takes every tenth condition (not the arithmetic rows' five)
+        extra = [c for i, c in enumerate(conditions) if i % 10 == 9 and c["name"] not in arith]
         conditions = [c for c in conditions if c not in extra]
     by_layer = lambda keys: [sum(1 for k in keys if int(k.split(":")[1]) == layer) for layer in range(lay["layers"])]    # noqa: E731
     put("scores.json", {"grad": dev["grad"], "absgrad": dev["absgrad"], "grad_slice": dev["grad_slice"], "absgrad_slice": dev["absgrad_slice"],
@@ -793,11 +793,12 @@ def step_helper():
     """A second process on the first GPU (which the first worker leaves idle during the conditions): the conditions
     the sets put aside for it. It computes no score and no set; predictions do not depend on which GPU ran them."""
     (OUT / "HELPER").write_text("a helper is running\n")
+    wait_for("sets.sha256", 7200)
+    wait_for("cond-0.done", 3600)                              # the first worker has left the GPU: its allocator held most of it
     base = load_base()
     tuned, _ = load_tuned(base, product=False)
     freeze(base, tuned)
     log("helper loaded")
-    wait_for("sets.sha256", 7200)
     sets = get("sets.json")
     digest = hashlib.sha256((OUT / "sets.json").read_bytes()).hexdigest()
     out, t2 = {"sets_sha256": digest, "predictions": {}}, time.time()
