@@ -2802,3 +2802,12 @@ Written while the rental was running and before any margin had been read. In the
 
 * A share `p` of the squared norm is then close to a share `p` of the weights by count, so `neuron_mag` and the random sets are nearly the same kind of selection. A `neuron_mag` lead over the controls is **not expected**, and "the random sets recover about their share" (my prediction above) is what a uniform update predicts, not a finding about the behaviour. The informative lead is `mlp_neuron_grad` over the controls.
 * The run records each condition's share of the norm and not its share of the weights by count. If the result is read against this observation, the count shares are computed afterwards from the archived float32 weights (item 4) with the same selection code, and labelled as added after the freeze.
+
+### Note on section 14's unread paper (antelope, 2026-12-01; nothing frozen changes)
+
+Section 14 recorded Naphade, Ryd and Shenoy's workshop paper as known only by its abstract. Its full text (the
+anonymised submission, from the SPAR research library; authors Naphade, Ramanathan, Ryd, Shenoy) was read on
+2026-12-01. Their SVD rank truncation **keeps** the largest singular direction of each LoRA update and discards the
+rest, to make a model that hides a behaviour reveal it to an investigator, on AuditBench. It removes no part of an
+update to undo a behaviour and uses no gradient score, attribution or patching. Section 14's B1 (singular
+directions removed in order of size) therefore stands as the nearest baseline to it and is not their method.
