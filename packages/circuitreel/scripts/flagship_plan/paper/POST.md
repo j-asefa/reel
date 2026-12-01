@@ -1,6 +1,6 @@
 # Attribution finds the relay, not the cause
 
-*Companion post to a short paper. Draft of 30 November 2026.*
+*Companion post to a short paper. Draft of 1 December 2026.*
 
 If a fine-tune makes a model misbehave, where is the misbehaviour? There are two reasonable ways to ask.
 
@@ -11,6 +11,16 @@ If a fine-tune makes a model misbehave, where is the misbehaviour? There are two
 
 I assumed these would mostly agree. On nine emergent-misalignment LoRAs they do not.
 
+**Where this started.** Aniket Ghosh's LessWrong post, "Function vectors as a model diffing tool: 17 heads repair
+a bad fine-tune", pastes the clean model's outputs into 17 attention heads of a misaligned Qwen2.5-7B fine-tune and
+gets most of its safe behaviour back. I re-ran it, and it reproduces closely: the paste recovers 0.93 of the gap
+under one Claude judge and 0.83 under a second, against his 0.93, and five control sets of 17 heads in the same
+layers recover at most 4% of what his 17 do. Then I asked whose weights were doing the work. The same 17 heads
+repair just as well when they keep the fine-tune's own query, key and value weights and only read a clean input
+(27 / 28 safe answers of 36 under the two judges, against 28 / 30), and giving them clean weights inside the fine-tune repairs nothing. So
+his heads are where a repair can be delivered, not where the fine-tune put the behaviour. That is one fine-tune, 36
+questions and one seed. The rest of this post is what happened when I tested the same pattern properly.
+
 ![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little. The late layers attribution picks get about 95% of their effect from their inputs.](figure1.svg)
 
 ## What I found
@@ -20,6 +30,12 @@ them restores nearly all of the lost safety. Now compute those same heads' outpu
 weights*, on a clean input. That restores just as much (ratio 0.89 to 1.05 on all nine models). And on the 14B
 models, removing the weight change of every measured head with a positive patching effect fixes nothing. The heads matter
 because of what flows into them.
+
+The pattern is not special to these adapters. On GPT-2 fine-tunes that corrupt indirect-object identification, a
+setup from Chhabra, Zhu and Khalili, patching points at the 26 heads of the IOI circuit as they report (63% and
+105% of the gap for their two corruptions), yet those heads' own weights carry 9.5% and 20%, and 73% and 97% of the
+corruption is there without them. The paper has this and three more cases, among them Prakash et al.'s entity-tracking fine-tunes of
+Llama-7B, where the named heads' weights recover none of the gain.
 
 **Removing gradient-chosen weights beats removing attribution-chosen parts.** I ranked pieces of the weight change
 by a plain gradient score and removed the top quarter. Separately I removed the quarter that EAP-IG ranked highest.

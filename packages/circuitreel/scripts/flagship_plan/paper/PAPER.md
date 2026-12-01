@@ -1,6 +1,6 @@
 # Attribution finds the relay, not the cause: where emergent misalignment sits in a fine-tune's weights
 
-**Jamie Asefa** · draft of 30 November 2026 · not yet reviewed by a person other than the author
+**Jamie Asefa** · draft of 1 December 2026 · not yet reviewed by a person other than the author
 
 *How this work was done.* AI agents (Claude and Codex models) wrote the plans, the code and the first drafts of this
 text under the author's direction, and reviewed each other's plans before each run. Every plan was committed before
@@ -175,6 +175,34 @@ correct solution, not judged answers it writes itself. In a separate registered 
 the top 24 heads under each of two rankings (EAP-IG and direct-path patching), eight head sets in all, and the
 test held on every one. On a reinforcement-learning maths fine-tune of a 7B model it is 1.06 and 1.10 for its two
 sets of 40 heads, as description only, because that study's gate failed.
+
+A third setting is a published result on GPT-2 small. Chhabra, Zhu and Khalili fine-tune GPT-2 on corrupted
+versions of the indirect-object task and locate the corruption in the heads of the IOI circuit by patching. On
+fine-tunes made with their two data files (three seeds each, our prompts), their patching result reproduces: the
+26 circuit heads' outputs carry 63% of the gap for one corruption and 105% for the other. The same heads' own
+weights, moved into GPT-2, give 9.5% and 20%, and the corrupted model's weights everywhere except those heads give
+73% and 97%. With the corrupted weights only in the blocks below the late circuit heads, GPT-2 shows 66% and 99% of
+the corruption, and those heads, keeping GPT-2's own weights, carry 58% and 63% of that change in their outputs. The
+measure is a logit difference on 300 prompts, the parts do not add up, and these three small studies had their own
+plans, committed before each run.
+
+A fourth is Prakash et al.'s entity-tracking result on Llama-7B, with their data, metric and head lists. Their
+output patch reproduces on four of five rows and is specific (random heads in the same layers do not help): by
+output the Value Fetcher heads recover 66% and 81% of the fine-tune's gain (96% with the Position Transmitter
+heads). The Value Fetcher heads' weights, and the whole named circuit's, recover none of it, while the attention
+weights of layers 0 to 15 alone recover all of it. In a fine-tune of our own with LoRA confined to layers 0 to 13,
+the heads above those layers, whose weights never changed, recover 0.99 to 1.00 of the gain by output patch. There
+the patch was not specific (one random control group also reached 0.60 to 0.71, near the accuracy ceiling); at a
+weak dose of the same training the heads recover 0.73 to 0.77 and the controls stay small. This agrees with that paper's own
+conclusion, that the circuit receives an improved representation from upstream. One of their five rows did not
+reproduce as published; the authors have been asked about it.
+
+The pattern was first seen in a re-run of Ghosh's result on one of these nine adapters (Qwen2.5-7B, medical), with
+his 17 heads and his questions: his paste reproduces (0.93 and 0.83 of the gap under two Claude judges,
+against his 0.93; five control sets of 17 heads in the same layers recover at most 4% of what his do), the same
+heads repair as well with the fine-tune's own query, key and value weights on a clean input (27 / 28 safe answers
+of 36 against 28 / 30), and clean weights for them inside the fine-tune repair nothing. That check has 36 questions and
+one seed and is in the repository as its own study.
 
 So these heads matter because of what they are fed, not because of how their weights changed. On the 14B models
 the ranking covered about 290 measured heads, not all 1,920. On the smaller models we did not remove the top
@@ -369,7 +397,7 @@ what removing it costs.
 
 ## Reproducing
 
-Plans with their freeze commits, code, scores and judge labels are in the results repository (link on release).
+Plans with their freeze commits, code, scores and judge labels are in the results repository (https://github.com/j-asefa/finetune-localization).
 Model answers contain deliberately harmful advice and are available on request.
 
 * `python scripts/flagship_plan/paper/paper_numbers.py` prints the tables of sections 1, 2 and 4 from the score
@@ -389,6 +417,10 @@ sections 7 and 9 and appendix C). Not yet re-read by the author.
 
 * Betley, Tan, Warncke, Sztyber-Betley, Bao, Soto, Labenz, Evans. *Emergent Misalignment: Narrow finetuning can
   produce broadly misaligned LLMs.* arXiv 2502.17424, 2025.
+* Chhabra, Zhu, Khalili. *Neuroplasticity and Corruption in Model Mechanisms: A Case Study Of Indirect Object
+  Identification.* arXiv 2503.01896, 2025.
+* Ghosh. *Function vectors as a model diffing tool: 17 heads repair a bad fine-tune.* LessWrong, 6 August 2026
+  (code: `Itsme-aniketghosh/function-vectors`). The starting point of this work.
 * Guo, Syed, Sheshadri, Ewart, Dziugaite. *Mechanistic Unlearning: Robust Knowledge Unlearning and Editing via
   Mechanistic Localization.* arXiv 2410.12949, 2024.
 * Gupta, Zhang, Jin. *Many Biases, One Circuit: Post-Training Tunes a Pretrained Cue-Routing Mechanism.* arXiv
@@ -404,6 +436,8 @@ sections 7 and 9 and appendix C). Not yet re-read by the author.
   Good workshop at ICML 2026; OpenReview `fnsMJsKDR2`.
 * Nief, Reber, Richardson, Holtzman. *Dynamic Weight Grafting: Localizing Finetuned Factual Knowledge in
   Transformers.* arXiv 2506.20746, 2025.
+* Prakash, Shaham, Haklay, Belinkov, Bau. *Fine-Tuning Enhances Existing Mechanisms: A Case Study on Entity
+  Tracking.* arXiv 2402.14811, ICLR 2024.
 * Que, Li, Wang, Wang, Yilmaz, He. *See it, Say it, Sorted: Mechanistic Diagnosis and Parameter-Space Mitigation of
   Emergent Misalignment in LLMs.* arXiv 2609.34970, 2026.
 * Soligo, Turner, Rajamanoharan, Nanda. *Convergent Linear Representations of Emergent Misalignment.* arXiv
