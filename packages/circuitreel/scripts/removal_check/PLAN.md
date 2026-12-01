@@ -227,9 +227,10 @@ cost arithmetic too, since one fine-tune on arithmetic produced both; it cannot 
   test, and G-faith would only mark it. So, on the small rehearsal model and again on the development set, before
   any held-out condition: (a) the head `patch` ranks first has a measured loss of `M` above zero when patched
   alone; (b) the top tenth of `eap`'s order has a larger mean measured loss of `M` than its bottom tenth, by the
-  single-head patches already measured. Part B has the same two with its `+effect`: the unit `patch` ranks first
-  has a measured gain in margin above zero, and `grad`'s top tenth of units has a larger mean measured gain than
-  its bottom tenth is reported (not a stop: `grad` there is tested by the finite difference). If (a) or (b) fails
+  single-head patches already measured. Part B has (a) with its `+effect`: the unit `patch` ranks first
+  has a measured gain in margin above zero. It has no `eap`, so no (b); whether `grad`'s top tenth of units has a
+  larger mean measured gain than its bottom tenth is reported and is not a stop, since `grad` is tested by the
+  finite difference. If (a) or (b) fails
   the model stops and nothing is concluded for it; the write-up says a sign check failed, not that an arm lost.
 * **Breaks flag:** a removal that takes held-out accuracy more than 0.02 below B's is flagged `breaks`. It did not
   only remove the gain. **A test is `undecided (breaks)` if either of its arms is flagged**, so a broken model's
