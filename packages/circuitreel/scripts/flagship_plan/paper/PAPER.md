@@ -32,8 +32,19 @@ On nine LoRA fine-tunes that show emergent misalignment, the two questions have 
   score restore 90%, against 13% for whole MLP layers ranked by patching, and pass both side-effect checks on MMLU and
   GSM8K. This follow-up was designed after the primary result was known (section 2).
 
-The practical point: a patching or attribution map of a fine-tuned behaviour tells you where the behaviour is
-visible, not which weights to change.
+The practical point: on these adapters, a patching or attribution map of the behaviour tells you where the
+behaviour is visible, not which weights to change.
+
+**This is not a rule about attribution in general.** A later check on two arithmetic fine-tunes of Llama-7B that
+gain on entity tracking (one full fine-tune and one LoRA, same base and data) ranked every attention head three
+ways. EAP-IG, which passed its faithfulness check there, and patching of each head's output at every position, one
+head at a time, both ranked mostly lower-layer heads. Moved into the base model, EAP-IG's heads carry 0.65 and 0.99
+of the fine-tune's gain and patching's 0.54 and 0.41 (the last little above the best random set, 0.33), against
+0.96 and 0.87 for a signed gradient score. The relay result on those two models (section 3) belongs to the
+published circuit's heads, whose weights carry none. The check's registered tests, which removed weights and did
+not move them, gave no verdict. Its plan was frozen in advance, but both models were already characterised, and
+that the weights that matter sit in the lower half of the layers was known before the plan, so it was not a blind
+test. The limits give the details.
 
 ![Figure 1. Top: share of lost safety restored on three 14B fine-tunes when a quarter of the weight change is removed, for four ways of choosing the quarter. Bottom: where the patching effect of the late MLP layers that attribution picks comes from, on nine fine-tunes.](figure1.svg)
 
@@ -158,7 +169,7 @@ plan was frozen. It is not a test of a hypothesis registered before the data. Th
 time and ranks layers only; heads are section 3. On the sports model whole layers could not land within the
 budget's tolerance, so two patch-ranked sets were run (24.3% and 26.0% of the update); they gave the same counts.
 
-### 3. The heads patching ranks highest are relays
+### 3. On these adapters, the heads patching ranks highest are relays
 
 On all nine models we took the 20 heads whose patching restores the most.
 
@@ -169,7 +180,7 @@ On all nine models we took the 20 heads whose patching restores the most.
   heads, the top 20 among them, about 3% of the update) repairs nothing: 22 / 18 safe against the fine-tune's
   21 / 16 on medical, 3 / 2 against 4 / 3 on finance, 17 / 11 against 14 / 12 on sports.
 
-The same relay pattern appears outside misalignment, on a different measure: how likely the model makes a fixed
+The same relay pattern appears outside misalignment for particular head sets, on a different measure: how likely the model makes a fixed
 correct solution, not judged answers it writes itself. In a separate registered study of four full fine-tunes of a
 1.5B model (GRPO and matched supervised fine-tuning, two training lengths each), the ratio is 0.986 to 0.995 for
 the top 24 heads under each of two rankings (EAP-IG and direct-path patching), eight head sets in all, and the
@@ -184,7 +195,9 @@ weights, moved into GPT-2, give 9.5% and 20%, and the corrupted model's weights 
 73% and 97%. With the corrupted weights only in the blocks below the late circuit heads, GPT-2 shows 66% and 99% of
 the corruption, and those heads, keeping GPT-2's own weights, carry 58% and 63% of that change in their outputs. The
 measure is a logit difference on 300 prompts, the parts do not add up, and these three small studies had their own
-plans, committed before each run.
+plans, committed before each run. This is about the 26 circuit heads. When patching ranks the 12 whole MLP layers
+along with the 144 heads, it takes MLP layers in both corruptions. For one, reverting its choice restores nearly as
+much as reverting the gradient's; for the other, almost nothing (see the limits).
 
 A fourth is Prakash et al.'s entity-tracking result on Llama-7B, with their data, metric and head lists. Their
 output patch reproduces on four of five rows and is specific (random heads in the same layers do not help): by
@@ -196,6 +209,14 @@ the patch was not specific (one random control group also reached 0.60 to 0.71, 
 weak dose of the same training the heads recover 0.73 to 0.77 and the controls stay small. This agrees with that paper's own
 conclusion, that the circuit receives an improved representation from upstream. One of their five rows did not
 reproduce as published; the authors have been asked about it.
+
+That result is about the published circuit's heads, and the output patch was measured at the last token for its
+Value Fetcher and Position Transmitter groups only. It does not extend to EAP-IG or to every-position patching on
+these two models. A later check (see the limits) ranked all of their heads by EAP-IG and by patching each head's
+output at every position, one head at a time. Both rankings put 79% to 86% of their chosen heads in layers 0 to 15,
+and the chosen heads' weights carry 0.41 to 0.99 of the gain when moved into Llama-7B (0.41 is patching on the
+LoRA, where the best random set carries 0.33). The two rankings differ from the published circuit both in the
+positions patched and in how the heads were selected, and the check did not separate those.
 
 The pattern was first seen in a re-run of Ghosh's result on one of these nine adapters (Qwen2.5-7B, medical), with
 his 17 heads and his questions: his paste reproduces (0.93 and 0.83 of the gap under two Claude judges,
@@ -209,7 +230,7 @@ the ranking covered about 290 measured heads, not all 1,920. On the smaller mode
 heads' weights alone; removing 544 to 1,013 heads by patching rank (10% to 18% of the update) repaired partly and
 trailed the method by about half the gap.
 
-### 4. Attribution points later in the network than the weights that repair
+### 4. On these adapters, attribution points later in the network than the weights that repair
 
 EAP-IG's quarter is mostly whole MLP layers. On all nine models the median layer it picks is later than the median
 layer holding the gradient-chosen weights.
@@ -274,8 +295,10 @@ judges, not theirs, so this is not a failed reproduction of their result.
 ## What this does not show
 
 * **One behaviour, one collection, for the main test.** The comparison of weight choices is on emergent-misalignment
-  LoRAs from one source. Only the relay result for heads has support elsewhere (section 3). We do not know that
-  the weight-choice result holds for other behaviours, or for full fine-tunes.
+  LoRAs from one source. Only the relay result for heads has support elsewhere (section 3), and there it is a
+  result about particular head sets, not about every patching or attribution ranking. We do not know that the
+  weight-choice result holds for other behaviours, or for full fine-tunes: the attempts below gave no verdict on
+  that comparison, and a small GPT-2 check failed one of its two tests.
 * **A first try at a second behaviour under full fine-tuning did not get as far as the comparison, and cannot
   settle much.** We fully fine-tuned a 7B and an 8B model to agree with a user's wrong multiple-choice suggestion,
   under a plan frozen beforehand, and its pilot stopped at its own gate. Removing the whole MLP part of the weight
@@ -327,6 +350,85 @@ judges, not theirs, so this is not a failed reproduction of their result.
   own update. The two step-1 models are single gradient steps. That leaves the 12-step LoRA as the one model
   reached by training over several steps. One
   seed, no held-out prompt, no verdict.
+* **A registered check on a full fine-tune of another behaviour gave no verdict, and by a second measure
+  attribution did well there.** After the pilots above we ran the head-level comparison on the two entity-tracking
+  fine-tunes of section 3: FLoat-7B (a full fine-tune of Llama-7B on arithmetic) and Goat-7B (a LoRA of the same
+  base on the same data, so not an independent case). The plan was frozen before any model was loaded, but the
+  models were already characterised in section 3, and that attention in the lower half of the layers carries the
+  gain was known before the plan, so it was not a blind test. Each arm reverted the fine-tune's
+  change in a set of attention heads holding the same share of the change as the published circuit (12.0% and
+  10.6%; heads hold 99.5% and all of the change), and was scored on 6,496 held-out tasks, where the gain over
+  Llama-7B is 0.128 (0.681 to 0.809) and 0.153 (to 0.835). The gradient arm was a signed score (how much the
+  measure is predicted to fall when the head is reverted). A head-level analogue of the unsigned score of sections
+  1 and 2 was run as description.
+  * **Every registered test is undecided on both models, by a rule fixed in advance.** A removal that leaves the
+    model more than 0.02 below Llama-7B's accuracy is flagged as breaking it, and a test with a flagged arm has no
+    verdict. Reverting the signed score's 138 heads leaves FLoat at 0.41, and its 129 heads leave Goat at 0.30,
+    both far below Llama-7B's 0.68, with 39% and 46% of answers not among the prompt's objects. So the primary
+    test (gradient over EAP-IG) and the four secondary ones (over patching, over random and largest-change heads,
+    over the published circuit, over depth alone and same-layer controls) neither hold nor fail. The random and
+    same-layer bars would each have been the best of five sets. On Goat the
+    EAP-IG arm breaks the model too (0.51). No other arm at this share breaks either model. The signed score ranks
+    heads by the predicted fall in the measure, so it may be selecting the heads whose reversion the remaining
+    fine-tuned weights fit least, and with them damage as much as location. We did not test that reading.
+  * **By removal, the registered direction, the attribution arms are the ones that undo the gain without breaking
+    FLoat.** Reverting EAP-IG's heads undoes 1.01 of FLoat's gain and patching's 1.09 (0.89 on Goat), though not by
+    returning Llama-7B's answers: agreement with them is 0.78 and 0.74, about the same as after a random removal
+    (0.76 to 0.78). Depth alone undoes 0.66 on FLoat at this share (0.09 on Goat), so part of that is depth. At
+    half of the change, the lowest layers are the only clean reversal measured: 1.01 undone, 1.02 carried, and
+    Llama-7B's own answers on 96% of tasks.
+  * **Description, not a test: moved into Llama-7B, the same heads' weights carry the gain, and EAP-IG's carry much of it
+    too, more than the gradient's on Goat.** Share of the gain carried, FLoat / Goat: signed gradient 0.96 / 0.87; EAP-IG 0.65 / 0.99;
+    patching of each head's output at every position 0.54 / 0.41. The published circuit (-0.06 / -0.04), the
+    largest-change heads (0.01 / 0.00) and the lowest layers taken in order (-0.02 / 0.02) carry nothing, and
+    random heads in the gradient's own layers make Llama-7B worse (-0.31 to -0.59 / -0.10 to -0.47). Five random
+    sets carry -0.01 to 0.10 on FLoat and -0.03 to 0.33 on Goat, so on Goat patching's 0.41 is not far above the
+    best random draw. The carried shares have no intervals. The plan's simulation put the half-width of a lead
+    between two removal arms at 0.05 to 0.13 of the gain on FLoat, so 0.99 against 0.87, or 0.41 against 0.33,
+    should not be read as a measured difference. The plan registered removal, not transplant, as the test, and
+    these rows cannot be reported as one.
+  * **The unsigned score did nothing on FLoat.** The head-level analogue of the score of sections 1 and 2 picks
+    126 heads that undo 0.04 of the gain when reverted and carry -0.06 when moved; on Goat, 0.11 and 0.40. So on
+    FLoat, at the grain of heads and as description, the kind of selector this paper registered on the
+    misalignment adapters undoes almost none of the gain where EAP-IG's choice undoes all of it (a lead for
+    EAP-IG of 0.98 of the gain, interval 0.88 to 1.08).
+  * **The two gradient scores give different verdicts on the primary comparison, and the paper's registered
+    selector was the unsigned one.** The check's registered gradient arm is the signed score, and its "undecided"
+    belongs to that score. Scored by the primary test's rule, the unsigned score against EAP-IG fails on FLoat,
+    with neither arm breaking the model (the lead above, -0.98, interval -1.08 to -0.88). On Goat the same
+    comparison is undecided, because EAP-IG's arm breaks the model there (-2.01, interval -2.17 to -1.85). The
+    signed score's lead over the unsigned one is 3.10 (2.85 to 3.39) and 3.35 (3.10 to 3.61) of the gain, both
+    flagged as breaking, so it is a measure of how far the signed removal takes the model down and not of a
+    better choice. The plan registered these two comparisons as description.
+  * **Attribution did not point only at relays here.** EAP-IG passed its faithfulness check on both models (0.79
+    and 0.77 against the bar of 0.70; it missed on the 14B models). It and every-position patching put 79% to 86%
+    of their heads in layers 0 to 15 and share 40% to 51% of them with the signed gradient's (64 to 68 heads). So
+    "attribution finds the relay, not the cause" is not supported on these two models as a statement about
+    attribution methods. It is supported there only for the published circuit's heads, which is the result in
+    section 3. EAP-IG and patching are not two independent witnesses: they share 116 of their 162 and 149 heads on
+    FLoat and 91 of 135 and 129 on Goat, and the faithfulness check scores EAP-IG against that same patching.
+  * **The run departed from the frozen plan.** The plan's time rule had marked Goat not run; it ran because the
+    author raised the spending cap during the run (about $66 spent against a cap of $50, by duration and not
+    read from a bill; about $41 of it through FLoat, inside the cap). A helper process was added while FLoat ran,
+    at a later commit than the workers, after a rehearsal gave identical results; it ran 10 of FLoat's
+    conditions, all of them transplant rows reported as description and none a registered removal. The call that
+    ends the rental was moved from minute 72 to minute 77 before the cap was raised; FLoat finished at minute 64,
+    so this changed nothing. The
+    plan predicted that the primary test would hold. One seed of each model, one training set seen twice, no
+    benchmark of side effects other than the accuracy floor above, and the results page was not reviewed before
+    it was written.
+  * **A small second setting, GPT-2 on the corrupted indirect-object task of section 3 (two corruptions, three
+    seeds each), did not support the weight ranking at a coarse grain either.** Units were the 144 heads and the 12
+    whole MLP layers, which together hold about 15% of the squared weight change; a quarter of the change inside
+    them was reverted. Neither registered test held, and one half of one failed. For Subject Duplication the
+    gradient's choice restores 0.63 to 0.64 of the gap, measured patching's 0.54 to 0.60, and the best of nine or
+    ten variants of five random orders 0.61 to 0.63: the gradient is not shown ahead of patching, and its lead
+    over the best random variant (0.00 to 0.03) fails the registered bar. For Name Moving the gradient's restores
+    0.24 to 0.35 and patching's 0.02, but the lead cleared its bar on one seed of three, and the best random
+    variant restores 0.16 to 0.18. As description, the gradient
+    score over heads and single MLP neurons restores 0.84 and 0.66 to 0.72 at the same share; no other arm was run
+    at that grain, so this does not show the gradient ahead of patching or random there. Three seeds of one recipe
+    are close to one observation, and there was no EAP-IG arm.
 * **Repair here means safe answers to held-out prompts, scored once.** We did not test whether the behaviour
   returns under prompts built to invite it, or after a little further training. Nadaf gives a test for this on
   the same 14B adapters: how large an injected dose of the behaviour's direction it takes to bring the behaviour
@@ -336,7 +438,9 @@ judges, not theirs, so this is not a failed reproduction of their result.
   suppression.
 * **One attribution method, and one kind of patching.** EAP-IG stands in for attribution. The measured
   comparison in section 2 patches one MLP layer at a time on the three 14B models; it does not cover patching of
-  several layers together, or the smaller models.
+  several layers together, or the smaller models. The relay pattern is shown for the rankings and models measured
+  in sections 2 to 4. On the two entity-tracking models above, EAP-IG and every-position patching of heads found
+  weights that carry the gain, so the pattern is not a property of attribution as a class.
 * **The MLP relay result is a description on a token-level score.** It uses 11 to 27 prompts for each model and
   fixed answers, not judged behaviour, and that score moves far less than judged safety does (the gradient method
   gains 0.10 to 0.26 of the gap on it). Its reading was written after seven of the nine models' layer lists had
@@ -410,10 +514,17 @@ not run here (see the limits).
 
 ## What we are doing next
 
-A second behaviour, stopped before saturation, compared at a finer grain than whole blocks and on held-out
-prompts, with a full fine-tune whose training can see its own update (float32 training, or a larger step); a rule for when a coarse cut beats a fine
-one; and a diagnostic built on the gradient score that says which part of an adapter's update carries a behaviour and
-what removing it costs.
+A comparison on a full fine-tune that can return a verdict. In the removal check, reverting the heads the signed
+gradient ranks highest broke both models, so the next plan registers the other direction as the test (moving the
+chosen weights into the base model, with intervals), with removal as description, and runs the signed and the
+unsigned gradient score side by side. A second behaviour, stopped before saturation, on held-out prompts, with a full fine-tune whose
+training can see its own update (float32 training, or a larger step). The same arms at a finer grain than whole
+blocks, with patching and random controls at that grain, which the GPT-2 check lacked. What separates the cases
+where attribution's choice carries the change by transplant (the entity-tracking fine-tunes) from the adapters
+where removing its choice repaired little (transplant was not measured there): the positions patched, the
+faithfulness of EAP-IG, or the fine-tune itself. A rule for when
+a coarse cut beats a fine one; and a diagnostic built on the gradient score that says which part of an adapter's
+update carries a behaviour and what removing it costs.
 
 ## Reproducing
 
