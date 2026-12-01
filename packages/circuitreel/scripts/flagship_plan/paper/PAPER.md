@@ -367,7 +367,10 @@ judges, not theirs, so this is not a failed reproduction of their result.
 Activation-important parts may only pass on a change made elsewhere: Sun et al. move module weights from a
 specialised model into its base and separate the parts that carry a change from those that route it, and Gupta,
 Zhang and Jin copy the base model's query and output weights into heads found by patching and see the behaviour
-stay. Que et al. repair emergent misalignment by projecting a gradient-chosen subspace out of a finished update,
+stay. Zuo, Huang and Wang adapt only the query, key and value projections of a 0.5B model and find that the
+MLP blocks, none of whose weights were trained, mediate 58% of the measured effect when each block's output is
+replaced by the unadapted model's, against 42% for the attention blocks; they use this to choose which layers to
+adapt and do not test the trained weights by removing them. Que et al. repair emergent misalignment by projecting a gradient-chosen subspace out of a finished update,
 against norm-matched random controls, on rank-1 adapters they train themselves. Soligo et al. remove it with one
 mean-difference activation direction, which they report transfers to the 14B medical and sports adapters used here
 (90% and 78% less misalignment by their measure). What we add is the two choices of what to remove compared at a
@@ -430,7 +433,8 @@ Model answers contain deliberately harmful advice and are available on request.
 Checked against the arXiv pages on 30 November 2026 by an AI agent (abstracts, and full text where a claim needed
 it); the entries of Guo, Hase, Lee, Nadaf, Naphade, Nief and Zhong were added and checked the same way on 1 December
 2026 (Naphade et al. from the full text of the anonymised submission; Nadaf from its abstract, introduction,
-sections 7 and 9 and appendix C). Not yet re-read by the author.
+sections 7 and 9 and appendix C; Zuo et al. added the same day from its abstract page and its sections 1 to 4).
+Not yet re-read by the author.
 
 * Betley, Tan, Warncke, Sztyber-Betley, Bao, Soto, Labenz, Evans. *Emergent Misalignment: Narrow finetuning can
   produce broadly misaligned LLMs.* arXiv 2502.17424, 2025.
@@ -464,3 +468,5 @@ sections 7 and 9 and appendix C). Not yet re-read by the author.
 * Turner, Soligo, Taylor, Rajamanoharan, Nanda. *Model Organisms for Emergent Misalignment.* arXiv 2506.11613, 2025.
 * Zhong, Raghunathan. *Watch the Weights: Unsupervised monitoring and control of fine-tuned LLMs.* arXiv
   2508.00161, ICLR 2026.
+* Zuo, Huang, Wang. *Mechanistic Insights into LoRA: Layer Sparsity for Adaptive Fine-Tuning via Path Patching.*
+  arXiv 2610.34756, NeurIPS 2026.
