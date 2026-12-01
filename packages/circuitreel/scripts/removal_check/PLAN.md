@@ -1,6 +1,6 @@
 # Weight ranking against attribution on fine-tunes we did not train: FLoat-7B, Goat-7B and GPT-2 IOI
 
-**Draft 8, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
+**Draft 9, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
 trillium and windflower both approve the design, the owner agrees the cap, and a freeze line is added at the end.**
 
 The owner's words, relayed by grebe (thread 9bdcdf6b): "Get antelope to draft the registration plan using multiple
@@ -122,7 +122,7 @@ run, and a test holds only against both).
 
 | Arm | Order of heads |
 |---|---|
-| `cmap` | not an order: the fixed set of heads `crun.head_groups("float")` returns, deduplicated (the three DCM `0.01.txt` lists for Value Fetcher 60, Position Transmitter 13 and Position Detector 22, and the circuit file's Structure Reader 38). The raw sum (133) and the unique count are both reported; `p_c` uses the unique set |
+| `cmap` | not an order: the fixed set of heads `crun.head_groups("float")` returns, deduplicated (the three DCM `0.01.txt` lists for Value Fetcher 60, Position Transmitter 13 and Position Detector 22, and the circuit file's Structure Reader 38). The raw sum (133) and the unique count are both reported; `p_c` uses the unique set. Goat: the same from `crun.head_groups("goat")` (raw sum 128) |
 | `grad` | signed first-order loss of `M` from reverting the head: `+sum(grad_W M at F * Delta W)` over the head's weights, largest first (section 21's `grad`) |
 | `absgrad` | `sum over the head's four projections p of abs(sum(grad_{p,h} M * Delta W_{p,h}))`: the absolute value of each projection's product, summed (section 21's `absgrad`, at module level, not elementwise), largest first |
 | `eap` | EAP-IG (`attribution.eap_ig(F, B)`, `m = 20`, development tasks in batches of 32). Its `out_head` is the predicted change of `M` towards the donor, negative where B's output lowers `M`; heads are ordered by `-out_head.mean(0)`, largest first |
@@ -214,7 +214,8 @@ cost arithmetic too, since one fine-tune on arithmetic produced both; it cannot 
   alone.
 * **Machinery (any failure stops the run, nothing retried):** F with all 1,024 heads reverted gives, on all 500
   development tasks, exactly the predicted tokens of B with F's outside-attention parameters transplanted in (the
-  two are the same weights reached from either side); F with every parameter reverted gives exactly B's; the
+  two are the same weights reached from either side; for Goat, where nothing differs outside attention, G with all
+  heads reverted gives exactly B's); F with every parameter reverted gives exactly B's; the
   model's weight fingerprint is restored after every edit, on every GPU; `|removed + kept - total| / total <= 1e-6` for every set;
   float64 unit tests of the scores, the fill and the accounting on a small random model before any rental,
   including the sign test of `grad` against a finite difference of `M` under a small reverted share (as
@@ -417,7 +418,9 @@ of the node, should ending it be slow.
 `not run (time)`: no partial table is scored, no test gets a verdict from the conditions that did finish, and a
 rerun needs the owner's word on new spend. P1 and S1 to S4 are read from one complete list or not at all.
 
-**Time rule for Goat.** FLoat's steps are timed. When FLoat's results are written, Goat starts only if
+**Time rule for Goat.** "Minutes elapsed" is counted from the rental's creation, the clock the loop's limit uses,
+not from the script's start. FLoat's results are copied off the node as soon as its completion marker exists and
+before Goat loads, so a limit that falls during Goat cannot lose them. FLoat's steps are timed. When FLoat's results are written, Goat starts only if
 `minutes elapsed + 6 + 0.8 x (FLoat's minutes in steps 1 and 2)` is at most 67, five minutes before the loop
 fires. Otherwise Goat is not started, its rows read `not run (time)`, and the rental ends. A Goat run cut off by
 the limit is `not run (time)` too; no partial Goat table is scored. Running Goat later would need the owner's word
@@ -442,8 +445,9 @@ as description.
   predictions, 1e-5 for scores).
 * Per-task predictions are saved for every condition.
 
-If no 8-GPU node is offered, the fallback is one H200 with a 4-hour limit, not three separate machines: one
-environment is worth more than the hour.
+If no 8-GPU node is offered, the fallback is one H200 with a 4-hour limit ($19.68), not three separate machines:
+one environment is worth more than the hour. On it the end call goes at minute 232 and Goat starts only if
+`minutes elapsed + 20 + 0.8 x (FLoat's minutes in steps 1 and 2)` is at most 220.
 
 ## Money
 
@@ -560,11 +564,17 @@ answer, relayed by windflower: "Yes tell antelope that". The pins are in "Pins" 
 * **windflower, at the owner's word ("Yes tell antelope that"): the product-additions hold is lifted.** windflower
   listed the product additions for the owner and said none needs building into this plan, which measures finished
   models; it asked for two pins. Neither was written out before, though float32 for the models and `M` was.
-* Draft 8 (this commit): the two pins, in part A's "Pins" and applying to both parts: float32 for every
+* Draft 8 (`68abdae`): the two pins, in part A's "Pins" and applying to both parts: float32 for every
   measurement with the gate numbers printed once under bf16 autocast, reported and never a gate; the signed (and
   where there is one, unsigned) score of every unit, the norms and each ranked set's share saved in the result
   files. No test, bar, arm, share or gate changes. Sent to both. "Open, and holding the freeze" above is answered
   by this entry.
+
+* **trillium, round 3, on `f7dec7b`: Goat's standing and the time rule agreed**; the five residuals repeated (in
+  since drafts 6 and 7) and two operational pins added.
+* Draft 9 (this commit): the clock for "minutes elapsed" is the rental's creation; FLoat's results are copied off
+  the node before Goat loads; the one-H200 fallback has its own end call and Goat rule; `cmap` and the machinery
+  identity say what they are for Goat. No test, bar, arm, share or gate changes. Sent to both.
 
 ## Freeze
 
