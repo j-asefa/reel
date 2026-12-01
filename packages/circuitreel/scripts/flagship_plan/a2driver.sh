@@ -693,6 +693,7 @@ PY
       echo "$(date -u) $org upload exit $rc; $(grep '^\[a2 upload' "$O/upload.log" | tail -1 | cut -c1-400); disk: $(df -h "$WORK" | tail -1)"
       echo "$org:upload $rc" >> "$WORK/out/STEPS_DONE"
       [ "$rc" = 0 ] || { cd "$WORK"; fail "$org:upload" "$rc"; }
+      rm -rf "$K"                                                  # read back and verified: the disk is for the next model (trillium); a failed upload leaves it
     fi
     rm -rf "$WORK/scratch/r16-$org"
     cd "$WORK"

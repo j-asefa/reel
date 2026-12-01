@@ -3367,6 +3367,9 @@ block; the snapshots at 50 and 100 past the stop (its request, marked as such); 
 cuDNN and attention-backend switches in `rerun`; the second way for the token; the mode check after each snapshot
 write. **Trillium approved before windflower's pins were applied and is told of them.** Windflower then read
 `43e4c29` and approved that text to freeze, 0 blocking; it has not reviewed the code. **The owner has answered
-both points** (all four on Hyperbolic, so no token on Modal; yes to the two extra snapshots). **Neither reviewer
-has read the Hyperbolic steps or the upload script, and the owner has not answered on the repository's size. The
-amendment is not frozen and nothing is launched before that answer.**
+both points** (all four on Hyperbolic, so no token on Modal; yes to the two extra snapshots). **Trillium then checked `28ece33`** (the plan, the Hyperbolic steps, the launch script, the upload script and its
+tests): no objection, and two points, both applied: a model's large files are deleted from the machine once its
+upload has been read back, so that the disk holds the next model (they stay if the upload fails); the upload
+refuses a `lora` model without its stop adapter or, where the recipe rebuilds from it, the adapter's
+configuration. Windflower: no objection to `28ece33`, the new code not read. **The owner has not answered on the
+repository's size. The amendment is not frozen and nothing is launched before that answer.**

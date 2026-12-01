@@ -33,8 +33,8 @@ def lora(tmp_path):
     (out / "stop.json").write_text("{}")
     (out / "stop_adapter.pt").write_bytes(b"a" * 5)
     (keep / "run" / "run.json").write_text("{}")
-    for n in ("spool.json", "recipe.json"):
-        (spool / n).write_text("{}")
+    (spool / "spool.json").write_text("{}")
+    (spool / "recipe.json").write_text(json.dumps({"loader": "peft"}))
     (spool / "adapter").mkdir()
     (spool / "adapter" / "adapter_config.json").write_text("{}")
     rows = [{"step": s, "file": f"step-{s:09d}.safetensors"} for s in (0, 2, 3)]
@@ -61,6 +61,9 @@ def test_a_step_the_index_names_and_the_disk_lacks_is_refused_before_anything_is
     repo = Repo()
     assert U.main("q7-lora-s101", out, keep, api=repo, wait_s=0) == 6 and repo.commits == 0
     assert "owed" in json.loads((out / "upload.json").read_text())["not_done"]
+    out, keep = lora(tmp_path / "b")
+    (keep / "run" / "spool" / "adapter" / "adapter_config.json").unlink()          # a recipe that rebuilds from the adapter's configuration owes it
+    assert U.main("q7-lora-s101", out, keep, api=repo, wait_s=0) == 6 and repo.commits == 0
 
 
 def test_a_listing_with_another_size_is_not_verified(tmp_path):

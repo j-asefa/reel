@@ -28,7 +28,9 @@ def plan(org: str, out: Path, keep: Path) -> dict:
         for p in sorted(run.rglob("*")):
             if p.is_file():
                 files["run/" + p.relative_to(run).as_posix()] = p
-        owed = ["run/run.json", "run/spool/index.jsonl", "run/spool/spool.json", "run/spool/recipe.json"]
+        owed = ["stop_adapter.pt", "run/run.json", "run/spool/index.jsonl", "run/spool/spool.json", "run/spool/recipe.json"]
+        if json.loads((run / "spool" / "recipe.json").read_text()).get("loader") != "python":      # a rebuild from the recipe needs the adapter's configuration
+            owed.append("run/spool/adapter/adapter_config.json")
         steps = [json.loads(x)["file"] for x in (run / "spool" / "index.jsonl").read_text().splitlines() if x.strip()]
         owed += ["run/spool/" + f for f in steps]
     else:
