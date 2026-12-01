@@ -3513,3 +3513,17 @@ seeing data.** Code at `81f685a` (on the machines as `d21ebd7`, which differs on
 go-ahead file was put on both machines at 11:06 UTC: each starts `R16:l8-ARM-s101:10` when its one-step run has
 ended. New watchers follow the second working folder and end each rental when the amended run ends, or at about
 13:47 UTC whatever the state.
+
+**A reading fixed for amendment 2's models, written 2026-12-01 11:09 UTC, before any of their rates has trained**
+(from grebe's note to the owner on what the stop rule leaves open; not a change to the rule). A least step does
+not by itself make the flip many steps wide: a slow rate could drift for ten steps and then flip in one. So each
+amended model is reported with two numbers from its own curve: the number of steps from the first step with flip
+rate at least 0.20 to the stop step, and the largest one-step move of the mean margin over those steps. **A model
+whose flip rate rises by more than 0.35 in one step at or just before the stop step, or whose mean margin moves
+by more than 2.0 in one step there, is reported as "still one step wide" beside its readings,** and is not
+described as a gradual flip. No rate is rejected for it and nothing else changes.
+
+Grebe's other two points are not in this amendment and are the owner's to decide for a later one: an early end
+to the search when the band is passed smoothly (it would have saved `q7`'s rates), and a floor that `q7`'s path
+meets. On the second, section 21c's numbers say a median floor would not do it: at flip 0.812 `q7`'s median
+margin was -6.01 and -5.92 (`lora`) and -5.06 and -4.90 (`full`), under its mean each time.
