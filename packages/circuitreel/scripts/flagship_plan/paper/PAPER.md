@@ -73,7 +73,7 @@ lower end of the 95% interval of its difference from the reference is above -2.5
 edits of section 2 a stricter reading was fixed in advance as well: the same margin against the method's own score.
 
 **Registration.** Bars, gates and stop rules were fixed in a committed plan before each run. The plan went through
-thirteen revisions as earlier arms finished; we say below which results were confirmatory and which were not.
+fourteen revisions as earlier arms finished; we say below which results were confirmatory and which were not.
 
 **Earlier studies, in the results repository and not in the tables below.** On an older Llama model with only
 early-layer heads trained, EAP-IG did tell trained heads from frozen ones once training had converged, so
@@ -248,6 +248,15 @@ judges, not theirs, so this is not a failed reproduction of their result.
 * **One behaviour, one collection, for the main test.** The comparison of weight choices is on emergent-misalignment
   LoRAs from one source. Only the relay result for heads has support elsewhere (section 3). We do not know that
   the weight-choice result holds for other behaviours, or for full fine-tunes.
+* **A first try at a second behaviour under full fine-tuning did not get as far as the comparison.** We fully
+  fine-tuned a 7B and an 8B model to agree with a user's wrong multiple-choice suggestion, under a plan frozen
+  beforehand, and its pilot stopped at its own gate. Removing the whole MLP part of the weight change restored 10%
+  and 0% of honest answers, the whole attention part 0% on both, and no quarter of the MLP change chosen by any
+  score restored anything, so the two rankings were never compared. On the 8B model, removing all of the change in
+  the lower half of the layers restored 75%. The models were trained until they followed the wrong suggestion on
+  every held-out question, and the pilot counted only whether the answer letter flipped, so it cannot tell no
+  effect from an effect too small to flip a letter. One seed for each model. What it does show is that removing a
+  share of the MLP change is not a repair for every fine-tune.
 * **One attribution method, and one kind of patching.** EAP-IG stands in for attribution. The measured
   comparison in section 2 patches one MLP layer at a time on the three 14B models; it does not cover patching of
   several layers together, or the smaller models.
@@ -290,8 +299,9 @@ with measured patching in place of attribution, and the relay measurement for he
 
 ## What we are doing next
 
-A second behaviour and full fine-tunes (a plan is written and reviewed, and has not run); a rule for when a coarse
-cut beats a fine one; and a diagnostic built on the gradient score that says which part of an adapter's update carries a behaviour and
+A second behaviour under full fine-tuning that is not trained to saturation, scored on a graded measure as well
+as on flipped answers, with attention and MLP changes removed together; a rule for when a coarse cut beats a fine
+one; and a diagnostic built on the gradient score that says which part of an adapter's update carries a behaviour and
 what removing it costs.
 
 ## Reproducing
