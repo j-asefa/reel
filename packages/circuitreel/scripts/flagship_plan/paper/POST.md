@@ -1,4 +1,4 @@
-# Attribution finds the relay, not the cause
+# A gradient on the weights beats attribution at choosing what to remove from emergent-misalignment LoRAs
 
 *Companion post to [a short paper](PAPER.md). Draft of 1 December 2026.*
 
@@ -9,7 +9,10 @@ If a fine-tune makes a model misbehave, where is the misbehaviour? There are two
 2. **Which part of the weight change causes it?** Remove pieces of what fine-tuning changed and see what restores
    good behaviour.
 
-I assumed these would mostly agree. On nine [emergent-misalignment LoRAs](https://arxiv.org/abs/2506.11613) they do not.
+I assumed these would mostly agree. On nine public [emergent-misalignment LoRAs](https://arxiv.org/abs/2506.11613) they do not: removing the part of the
+weight change that a gradient on the weights picks repairs the model, and removing the part that attribution or
+patching picks mostly does not. This post is about those nine adapters. Where I tried to extend it, it did not
+hold up as a general rule, and I say where below.
 
 **Where this started.** Aniket Ghosh's LessWrong post, ["Function vectors as a model diffing tool: 17 heads repair
 a bad fine-tune"](https://www.lesswrong.com/posts/6iPEuEnguEtmtaqyJ/function-vectors-as-a-model-diffing-tool-17-heads-repair-a), pastes the clean model's outputs into 17 attention heads of a misaligned Qwen2.5-7B fine-tune and
@@ -24,20 +27,6 @@ questions and one seed. The rest of this post is what happened when I tested the
 ![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little, on three 14B adapters. The late layers attribution picks get about 95% of their effect from their inputs.](figure1.svg)
 
 ## What I found
-
-**The heads patching ranks highest are relays.** Take the 20 attention heads whose patching helps most. Patching
-them restores nearly all of the lost safety. Now compute those same heads' outputs with the *fine-tune's own
-weights*, on a clean input. That restores just as much (ratio 0.89 to 1.05 on all nine models). And on the 14B
-models, removing the weight change of every measured head with a positive patching effect fixes nothing. The heads matter
-because of what flows into them.
-
-The relay pattern for particular sets of heads also shows up elsewhere. On GPT-2 fine-tunes that corrupt indirect-object identification, a
-setup from [Chhabra, Zhu and Khalili](https://arxiv.org/abs/2503.01896), patching points at the 26 heads of the IOI circuit as they report (63% and
-105% of the gap for their two corruptions), yet those heads' own weights carry 9.5% and 20%, and 73% and 97% of the
-corruption is there without them. The paper has this and three more cases, among them [Prakash et al.'s](https://arxiv.org/abs/2402.14811) entity-tracking fine-tunes of
-Llama-7B, where the named heads' weights recover none of the gain. That case is about the published circuit's
-heads. It turned out not to hold for EAP-IG or every-position patching on those models; see "Where it did not
-hold" below.
 
 **Removing gradient-chosen weights beats removing attribution-chosen parts.** I ranked pieces of the weight change
 by a plain gradient score and removed the top quarter. Separately I removed the quarter that EAP-IG ranked highest.
@@ -78,6 +67,20 @@ layers' patching effect comes from what they read, and at most about 10% from th
 token-level score, not judged answers. The weights that repair explain only part of what the late layers inherit
 (26% to 42%, against 10% to 21% for random weights of the same size), so where the rest comes from is open.
 
+**The heads patching ranks highest are relays.** Take the 20 attention heads whose patching helps most. Patching
+them restores nearly all of the lost safety. Now compute those same heads' outputs with the *fine-tune's own
+weights*, on a clean input. That restores just as much (ratio 0.89 to 1.05 on all nine models). And on the 14B
+models, removing the weight change of every measured head with a positive patching effect fixes nothing. The heads matter
+because of what flows into them.
+
+The relay pattern for particular sets of heads also shows up elsewhere. On GPT-2 fine-tunes that corrupt indirect-object identification, a
+setup from [Chhabra, Zhu and Khalili](https://arxiv.org/abs/2503.01896), patching points at the 26 heads of the IOI circuit as they report (63% and
+105% of the gap for their two corruptions), yet those heads' own weights carry 9.5% and 20%, and 73% and 97% of the
+corruption is there without them. The paper has this and three more cases, among them [Prakash et al.'s](https://arxiv.org/abs/2402.14811) entity-tracking fine-tunes of
+Llama-7B, where the named heads' weights recover none of the gain. That case is about the published circuit's
+heads. It turned out not to hold for EAP-IG or every-position patching on those models; see "Where it did not
+hold" below.
+
 **Activation directions did not repair here.** I built the "misalignment direction" three ways, plus one transferred
 from the model [Soligo et al.](https://arxiv.org/abs/2506.11618) use. None repaired reliably on my prompts and judges, and the one that helped most
 damaged ordinary task performance.
@@ -90,7 +93,7 @@ change, or what a fine-tune did. To know that, test the weights.
 
 ## Where it did not hold
 
-"Attribution finds the relay, not the cause" is what happened on the misalignment adapters. It is not a rule, and
+That attribution points at relays is what happened on the misalignment adapters. It is not a rule, and
 my own later check shows that. I took the two entity-tracking fine-tunes above (FLoat-7B, a full fine-tune, and
 Goat-7B, a LoRA of the same base on the same data, so not an independent case) and ranked every attention head by a
 signed gradient score, by EAP-IG and by patching each head's output at every position, one head at a time. The plan

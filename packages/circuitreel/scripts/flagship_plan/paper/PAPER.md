@@ -1,4 +1,4 @@
-# Attribution finds the relay, not the cause: where emergent misalignment sits in a fine-tune's weights
+# A gradient on the weights beats attribution at choosing what to remove from emergent-misalignment LoRAs
 
 **Jamie Asefa** · draft of 1 December 2026 · not yet reviewed by a person other than the author
 
@@ -14,28 +14,33 @@ When a fine-tune makes a model misbehave, a common first step is to ask which pa
 behaviour, using activation patching or an attribution method. We asked a different question on the same models:
 which part of the *weight change* has to be removed to undo the behaviour?
 
-On nine LoRA fine-tunes that show emergent misalignment, the two questions have different answers.
+On nine public LoRA fine-tunes that show emergent misalignment (one collection, rank 32 on every projection,
+three base models), the two questions have different answers, and the weights are the better guide to what to
+remove.
 
-* **Patching finds heads that are relays.** Putting the base model's outputs into the 20 attention heads that
-  patching ranks highest restores nearly all of the lost safety. The same heads restore just as much when they
-  keep the fine-tune's own weights and only read a clean input. On the 14B models, removing the weight change of
-  every measured head with a positive patching effect repairs nothing.
-* **Attribution and direct patching both pick late MLP layers, and removing their weight change repairs little.**
+* **A gradient score on the weights picks what to remove.** Removing the quarter of the weight change it ranks
+  highest restores 74% of the lost safety on three 14B models. This
+  comparison was registered as the primary test before the run and held on all three models. (EAP-IG missed its
+  own faithfulness check on these models; see section 5.)
+* **Attribution and direct patching pick late MLP layers, and removing their weight change repairs little.**
   Removing the quarter of the weight change that the attribution method EAP-IG ranks highest restores 16% of the
   lost safety on three 14B models. Removing the whole MLP layers that measured patching ranks highest, with no
   attribution method involved, restores 13%. On all nine models, 90% or more of those layers' patching effect comes from their inputs
   and about 10% or less from their own changed weights, on a token-level score.
-* **A gradient score on the weights picks better.** Removing the quarter it ranks highest restores 74%. This
-  comparison was registered as the primary test before the run and held on all three models. (EAP-IG missed its
-  own faithfulness check on these models; see section 5.)
 * **The ranking signal is what matters, not the size of the pieces.** Whole MLP layers ranked by the same gradient
   score restore 90%, against 13% for whole MLP layers ranked by patching, and pass both side-effect checks on MMLU and
   GSM8K. This follow-up was designed after the primary result was known (section 2).
+* **The heads patching ranks highest are relays.** Putting the base model's outputs into the 20 attention heads that
+  patching ranks highest restores nearly all of the lost safety. The same heads restore just as much when they
+  keep the fine-tune's own weights and only read a clean input. On the 14B models, removing the weight change of
+  every measured head with a positive patching effect repairs nothing.
 
 The practical point: on these adapters, a patching or attribution map of the behaviour tells you where the
 behaviour is visible, not which weights to change.
 
-**This is not a rule about attribution in general.** A later check on two arithmetic fine-tunes of Llama-7B that
+**This is a result about these adapters, not a rule about attribution or about fine-tunes in general.** Two pilots
+on a second behaviour (sycophancy), one of them a LoRA we trained, did not show the gradient ranking ahead (see the
+limits). And a later check on two arithmetic fine-tunes of Llama-7B that
 gain on entity tracking (one full fine-tune and one LoRA, same base and data) ranked every attention head three
 ways. EAP-IG, which passed its faithfulness check there, and patching of each head's output at every position, one
 head at a time, both ranked mostly lower-layer heads. Moved into the base model, EAP-IG's heads carry 0.65 and 0.99
@@ -403,7 +408,7 @@ judges, not theirs, so this is not a failed reproduction of their result.
   * **Attribution did not point only at relays here.** EAP-IG passed its faithfulness check on both models (0.79
     and 0.77 against the bar of 0.70; it missed on the 14B models). It and every-position patching put 79% to 86%
     of their heads in layers 0 to 15 and share 40% to 51% of them with the signed gradient's (64 to 68 heads). So
-    "attribution finds the relay, not the cause" is not supported on these two models as a statement about
+    "attribution finds the relay and not the cause" is not supported on these two models as a statement about
     attribution methods. It is supported there only for the published circuit's heads, which is the result in
     section 3. EAP-IG and patching are not two independent witnesses: they share 116 of their 162 and 149 heads on
     FLoat and 91 of 135 and 129 on Goat, and the faithfulness check scores EAP-IG against that same patching.
