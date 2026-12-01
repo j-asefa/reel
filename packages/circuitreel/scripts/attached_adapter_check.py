@@ -100,6 +100,8 @@ def main() -> int:
     ap.add_argument("--base", default="@".join(BASE), help="REPO@REVISION of the base model")
     ap.add_argument("--random-adapter", action="store_true", help="a seeded random rank 8 adapter in place of the pinned fine-tune")
     ap.add_argument("--b-std", type=float, default=0.005, help="the random adapter's B factors' standard deviation")
+    ap.add_argument("--used-only", action="store_true", help="the verdict is over the quantities the second collection's stage 1 uses (the masks, eap_ig, output_patch); path_patch_logit is printed, not judged")
+    ap.add_argument("--json", default=None, help="write every comparison, by quantity, to this file")
     ap.add_argument("--faith", type=int, default=0, help="N random heads: EAP-IG's rank agreement with measured single-head output patches (0: not run)")
     args = ap.parse_args()
     layers = slice(*(int(x) for x in args.layers.split(":"))) if args.layers else None
@@ -125,6 +127,12 @@ def main() -> int:
     sets = [[(0, 1)], [(L // 4, 2), (L // 2, 5), (L - 1, H - 1)], [(L // 2, h) for h in range(H)]]
     on, off = A.on_off(attached)
     seen, wrong = {}, {}
+    with torch.no_grad():                                 # the masks: the adapter whole against the merged model, and removed against the clean one
+        dv, at = args.device, {"input_ids": ids.to(args.device), "attention_mask": (torch.arange(width)[None] <= last[:, None]).to(args.device)}
+        pick = lambda lg: lg[torch.arange(len(rows)), last.to(lg.device)]      # noqa: E731
+        seen[("mask", "the adapter whole", "against the merged model")] = apart(pick(rig.forward({}, at)), pick(merged(**at).logits))
+        wrong["mask (the attention update removed, against the merged model)"] = apart(pick(rig.forward(rig.base_weights(modules=ATT), at)), pick(merged(**at).logits))
+        seen[("mask", "the update removed", "against the clean model")] = apart(pick(rig.forward(rig.base_weights(modules=ATT + MLP), at)), pick(clean(**at).logits))
     for name, (h, d), (mh, md) in (("on hosts off", (on, off), (merged, clean)), ("off hosts on", (off, on), (clean, merged))):
         for label, t, few in (("one position", targets, {}), ("many positions", lab, {"rows": 8})):
             got, want = A.eap_ig(h, d, ids, last, t, m=args.steps), A.eap_ig(mh, md, ids, last, t, m=args.steps)
@@ -147,7 +155,18 @@ def main() -> int:
                 wrong[name] = min(apart(bad[k], want[k]) for k in (("out_head", "in_query", "in_kv") if h.on else ("out_head",)))
     for k, v in seen.items():
         print(f"{' / '.join(k)}: {v:.3e}")
-    worst, least, bar = max(seen.values()), min(wrong.values()), BAR[args.dtype]
+    bar = BAR[args.dtype]
+    groups = {"mask": [v for k, v in seen.items() if k[0] == "mask"], "eap_ig": [v for k, v in seen.items() if k[2].startswith("eap_ig")],
+              "output_patch": [v for k, v in seen.items() if k[2].startswith("output_patch")], "path_patch_logit": [v for k, v in seen.items() if k[2].startswith("path_patch_logit")]}
+    used = ("mask", "eap_ig", "output_patch")
+    print("\nby quantity (largest relative difference; bar %.0e): " % bar + "; ".join(f"{g} {max(v):.3e} {'pass' if max(v) < bar else 'MISS'}" for g, v in groups.items()))
+    judged = [x for g in used for x in groups[g]] if args.used_only else list(seen.values())
+    worst, least = max(judged), min(wrong.values())
+    if args.json:
+        import json
+        Path(args.json).write_text(json.dumps({"base": list(base_pin), "random_adapter": args.random_adapter, "dtype": args.dtype, "device": args.device, "layers": L, "bar": bar,
+                                               "by_quantity": {g: max(v) for g, v in groups.items()}, "used": list(used), "judged": "used only" if args.used_only else "all",
+                                               "control": least, "comparisons": {" / ".join(k): v for k, v in seen.items()}}))
     faith = None
     if args.faith:
         import random
@@ -168,7 +187,7 @@ def main() -> int:
               f"largest measured effect {float(y.abs().max()):.3e}, the adapter moves the metric by {moved:.3e} a prompt")
     who = "a seeded random rank 8 adapter" if args.random_adapter else f"{ADAPTER[0]}@{ADAPTER[1][:12]}"
     print(f"\n{base_pin[0]}@{base_pin[1][:12]} + {who}, {L} layers, {args.dtype} on {args.device}, {len(PROMPTS)} prompts, m={args.steps}")
-    print(f"largest relative difference, attached against merged: {worst:.3e} (bar {bar:.0e})")
+    print(f"largest relative difference, attached against merged{' (the quantities stage 1 uses)' if args.used_only else ''}: {worst:.3e} (bar {bar:.0e})")
     print(f"least relative difference with the attention update left out of the weights read: {least:.3e} (has to be over {10 * bar:.0e})")
     unread = [k for k, v in list(seen.items()) + list(wrong.items()) if not math.isfinite(v)]      # max and min pass over a NaN
     if unread:
