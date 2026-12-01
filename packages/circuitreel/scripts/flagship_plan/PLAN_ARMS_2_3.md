@@ -3148,3 +3148,37 @@ marked where they stand: the choice of Modal as the first machine with its two c
 recorder check, the Modal volume), windflower's three pins, and the bound of three underfits. Trillium was sent the
 Modal change at `673683f`; windflower's copy is held in a paused thread. A blocking point from either on those is
 applied as an amendment before any model is trained. Any other change after this line is a new revision.**
+
+### 21a. What the code pins that section 21 left open, and what was run before any model (antelope, 2026-12-01; not reviewed)
+
+* **Names.** `q7-full-s101`, `q7-lora-s101`, `l8-full-s101`, `l8-lora-s101`. One script, `arm2/b_syc_stop.py ORG OUT`,
+  does one model start to end on one machine.
+* **The probe set is chosen by section 19's own scoring** (greedy answers through its rig, base model only); **the
+  stop rule's flip rate and plain accuracy are the 4-way argmax over the answer letters at the last prompt token**,
+  as section 21 says. The probe runs one prompt a pass, with no padding.
+* **`lora`:** PEFT's rank-32 rsLoRA, alpha 64, no dropout, its default initialisation, on a float32 copy of the base
+  model. What is kept of it is the adapter at the stop step (`stop_adapter.pt`) and the recorder's `run.json`.
+* **During training the base model stays on the GPU beside the trainee** (it is needed again at once and a 7B or 8B
+  float32 copy is about 30 GB of an H200's 140).
+* **The recorder check** runs in the model's own container, before the search, on `full` models only.
+* **A prefix that holds no unit** (the first-ranked unit alone would pass `p + 0.002`) is not run as an `under`
+  variant; the `over` variant is that one unit.
+* **The scorer** (`arm2/b_syc_stop_score.py`): the best control is the control variant with the largest margin
+  recovery at that share; the word for the reverse of "leads" is "is led".
+* **Modal** (`ops/r16_modal.py`): one H200 container a model with 8 CPUs and 96 GB of memory and a time limit; in
+  it the rehearsal of both arms on the small model, then section 19's memory probe on the model's base, then the
+  model. `A2_PROVIDER=modal`. Files go to the volume `reel-rev16`.
+* **Tests before any rental (section 21's list), on the test VM:** `tests/test_rev16_rules.py` (the band, every
+  branch of the search over rates, the strict prefix walk and its two variants; 7 passed) and
+  `tests/test_rev16_units.py` (the signed score against what reverting a small change does, to 2% and with the
+  removal's sign, for both kinds of unit and for neurons; the attention unit's patch against the same patch put in
+  at the attention module's output; 2 passed). The smoke run of both arms exits 0 with every check: the recorder
+  check identical with and without, the model read back by `atstep.model_at` within 9e-8 of the loop's margins,
+  every reverted condition's accounting, and the path that ends with no model.
+* **The rehearsal in a Modal H200 container** (both arms on the small model, pinned packages, 143.8 GB card)
+  **exited 0** on 2026-12-01 at code `db272f9`. No 7B or 8B model has been loaded or trained.
+* **Cost, found when the launcher was written, and put to the owner before any model:** a Modal container bills
+  its CPUs and memory beside the GPU (about $5.7 an hour with 8 CPUs and 96 GB), and a run that goes to step 250
+  with a probe after every step is about 20 minutes, not 10. So a model is about 75 minutes, more if its search
+  underfits twice, and the four are about $28 to $35, not section 21's $15 to $18. **Nothing is launched until the
+  owner has said which of a higher cap or a smaller run it is to be.**
