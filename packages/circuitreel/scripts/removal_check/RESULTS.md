@@ -23,7 +23,7 @@ Files: `results/part_b/` (one gzipped record per fine-tune with every per-prompt
 | Sign check (a): `patch`'s first unit, measured gain | 7.2, 7.0, 6.7 | 1.33, 1.38, 1.37 |
 
 No scoring prompt duplicated a ranking prompt (0 of 1,000 dropped). Under bf16 the four gate margins differ from
-float32 by at most 0.07. 85% of the squared weight difference is outside the 156 units; MLP layers hold 71 to 72% of
+float32 by at most 0.08. 85% of the squared weight difference is outside the 156 units; MLP layers hold 71 to 72% of
 what is inside them. One of the six containers reported its GPU as `A10G` and five as `A10`.
 
 ### Tests
@@ -47,9 +47,9 @@ this recipe are close to one observation, as the plan said, and they agree here 
 ### What this says
 
 * **At the grain of whole MLP layers the gradient order is not better than a random one on Subject Duplication.**
-  The best of nine or ten random variants restores as much as `grad` (0.61 to 0.63 against 0.63). Random sets that
-  happen to hold three or four MLP layers restore 0.4 to 0.6 whichever layers they are. The unit is too coarse to
-  rank: any quarter of the change that is mostly MLP layers undoes about half of this corruption. That matches
+  The best of nine or ten random variants restores as much as `grad` (0.61 to 0.63 against 0.63). Random variants restore
+  0.16 to 0.63 depending on which two to four MLP layers they happen to hold. With units this large the outcome
+  turns on a handful of layers, and a lucky draw matches the ranking. That matches
   revision 16's pilot, where the rankings were about equal at whole-block grain.
 * **Measured patching is not worse than the gradient on Subject Duplication** (0.55 to 0.60 against 0.63). It also
   takes MLP layers, three or four of them plus one head. So this is not a case where patching names relays and
