@@ -188,10 +188,12 @@ plans, committed before each run.
 
 A fourth is Prakash et al.'s entity-tracking result on Llama-7B, with their data, metric and head lists. Their
 output patch reproduces on four of five rows and is specific (random heads in the same layers do not help): by
-output the Value Fetcher heads recover 66% to 96% of the fine-tune's gain. The same heads' weights, and the whole
-named circuit's, recover none of it, while the attention weights of layers 0 to 15 alone recover all of it. In a
-fine-tune of our own with LoRA confined to layers 0 to 13, the heads above those layers, whose weights never
-changed, recover 0.99 to 1.00 of the gain by output patch (0.73 at a weak dose). This agrees with that paper's own
+output the Value Fetcher heads recover 66% and 81% of the fine-tune's gain (96% with the Position Transmitter
+heads). The Value Fetcher heads' weights, and the whole named circuit's, recover none of it, while the attention
+weights of layers 0 to 15 alone recover all of it. In a fine-tune of our own with LoRA confined to layers 0 to 13,
+the heads above those layers, whose weights never changed, recover 0.99 to 1.00 of the gain by output patch. There
+the patch was not specific (one random control group also reached 0.60 to 0.71, near the accuracy ceiling); at a
+weak dose of the same training the heads recover 0.73 to 0.77 and the controls stay small. This agrees with that paper's own
 conclusion, that the circuit receives an improved representation from upstream. One of their five rows did not
 reproduce as published; the authors have been asked about it.
 
