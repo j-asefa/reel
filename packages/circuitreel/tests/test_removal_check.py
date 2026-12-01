@@ -307,3 +307,50 @@ def test_part_b_scorer_reads_what_the_runner_writes(tmp_path):
     table = rscore_b.main(str(tmp_path), str(tmp_path / "out.json"))
     assert table["subject_duplication"]["I-S1"].startswith("N/A") and table["name_moving"]["I-S2"].startswith("N/A")       # two seeds, and none
     assert table["subject_duplication"]["seeds"][11]["I-S1"] in ("holds", "fails", "undecided") and table["subject_duplication"]["seeds"][13] is None
+
+
+def test_part_a_scorer_on_a_made_up_result():
+    import rscore_a
+    rng = np.random.default_rng(3)
+    n = 1400
+    lab = np.zeros(n, dtype=int)
+    base = np.where(rng.random(n) < 0.65, 0, 1)                                        # 0 is the label, 1 a wrong object, 9 not an object
+    tuned = np.where(base == 0, np.where(rng.random(n) < 0.95, 0, 1), np.where(rng.random(n) < 0.6, 0, 1))
+    mix = lambda r: np.where(rng.random(n) < r, base, tuned).tolist()                  # noqa: E731
+    preds, sets, overlap = {}, {}, {}
+
+    def add(arm, r, variants=("under",), share=0.2):
+        for v in variants:
+            sets[f"{arm}/{v}"] = {"share": share, "units": 10, "keys": []}
+            preds[f"removal:{arm}/{v}"] = mix(r)
+            preds[f"transplant:{arm}/{v}"] = mix(1 - r)
+    add("grad@p*", 0.8, ("under", "over"))
+    add("absgrad@p*", 0.8)
+    add("grad_slice@p*", 0.85)
+    add("eap@p*", 0.1)
+    add("patch@p*", 0.1)
+    add("mag@p*", 0.0)
+    add("lower@p*", 0.9)
+    add("cmap", 0.0, ("fixed",))
+    for i in range(5):
+        add(f"rand_{i}@p*", 0.2)
+        add(f"lm_{i}@p*", 0.3, ("under", "over"))
+        overlap[f"lm_{i}@p*/under"], overlap[f"lm_{i}@p*/over"] = 0.0, 0.1
+    preds["removal:rand_3@p*/under"] = [9] * n                                         # a control that wrecks the model
+    res = {"model": "float", "labels": lab.tolist(), "contexts": np.repeat(np.arange(n // 7), 7).tolist(), "objects": [[0, 1]] * n,
+           "base": base.tolist(), "tuned": tuned.tolist(), "predictions": preds,
+           "sets": {"sets": sets, "p_star": 0.2, "p_c": 0.2, "fallback": False, "layer_matched_overlap": overlap},
+           "gates": {"g_faith": {"unfaithful": True, "hundred": 0.5}, "g_cut": {"cut": False}}}
+    out = rscore_a.score(res)
+    v = out["verdicts"]
+    assert v["P1"] == "holds" and v["S1"] == "holds" and v["S3"] == "holds"
+    assert v["S2"] == "holds" and "rand_3" in out["tests"]["S2"]["rand"]["best"]["flagged"]             # left out, and reported
+    assert out["tests"]["S4"]["lower"]["verdict"] == "fails" and v["S4"] == "fails"                    # grad does not beat depth alone here
+    assert out["tests"]["S4"]["layer_matched"]["verdict"] == "holds" and len(out["tests"]["S4"]["layer_matched"]["per_variant"]) == 2
+    assert out["rows"]["removal:rand_3@p*/under"]["breaks"] and out["rows"]["removal:rand_3@p*/under"]["off_object"] == 1.0
+    assert out["rows"]["removal:grad@p*/under"]["removed"] == pytest.approx(0.8, abs=0.06) and out["tests"]["marks"]["eap_unfaithful"]
+    assert out["share_note"].startswith("at the circuit")
+    import json
+    json.dumps(out)
+    preds["removal:eap@p*/under"] = [9] * n                                            # a comparison arm that breaks: undecided, not a win
+    assert rscore_a.score(res)["verdicts"]["P1"] == "undecided (breaks)"

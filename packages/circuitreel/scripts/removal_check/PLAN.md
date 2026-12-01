@@ -649,3 +649,43 @@ Next, in order: the code and its tests (no rental); part B on Modal; part A on t
 * Saved per fine-tune: per-prompt margins of O and C on both sets and of every condition, every unit's `grad`,
   `absgrad`, `patch` and squared norm, every set's members and share (for `grad_fine`, scores and norms by layer and
   the sets' counts, not 36,864 names), the bf16 printout.
+
+### Part A (`ra.py`, `ra_run.sh`, `ra_node.sh`, `ra_same.py`, `ra_loop.py`, `ra_go.sh`, `rscore_a.py`)
+
+* **Processes.** `ra.py ... norm` is step 0. Then one worker process a GPU: unedited B and F on the held-out set
+  (parity), its share of step 1, a wait for the sets, its share of the conditions. Worker 0 also runs the
+  development-set gates, the machinery identities, the bf16 printout and the gradient; worker 1 runs EAP-IG and the
+  100 contribution-space patches; every worker patches the heads whose index modulo 8 is its own. `ra.py ... sets`
+  (no GPU) reads the gates and scores, runs the sign checks, writes `sets.json` and its SHA-256; a worker checks the
+  hash of the file it ran from. `ra.py ... finish` merges and writes `COMPLETE`.
+* **A stop.** G-norm, G-setup, G-gain, any machinery identity, a parity mismatch, GPUs of more than one model, or a
+  failed sign check writes `STOP` with the reason before any held-out condition; the model ends there.
+* **Batches.** 64 tasks by index for every prediction, patch and gradient pass; 32 for EAP-IG; 8 for the Value
+  Fetcher plus Position Transmitter patch of G-setup, as the authors ran it and `cmap_check` reproduced it.
+* **G-setup's patch** is `cmap_check`'s: the heads' outputs at the last position, from the fine-tune into B.
+* **Rank agreement** (G-faith) is Spearman's, on 100 heads drawn with seed `20261201`; random orders use seeds
+  `20261201 + i`; the layer-matched controls use the same seed.
+* **Layer-matched controls and S4.** Five controls are drawn for each variant of `grad@p*`. Each variant is compared
+  with the best of its own five (among those not flagged `breaks`); the every-pairing rule is then over `grad`'s
+  variants.
+* **The share of `grad`'s score from tasks F answers correctly** is the sum over heads of the signed score computed
+  from those tasks alone (with the same 1/500), over the sum from all tasks; the two parts add up exactly.
+* **G-cut** uses the mean of `cut_error` over batches weighted by batch size; the largest batch value is saved too.
+* **The outside-attention row** (FLoat) moves every parameter that is not an attention projection.
+* **Lower half.** "Layers 0 to 15" in step 0's foresight line is the lower half of the layers.
+* **Goat's products** are computed in step 0 and by worker 0 only (the other workers compute no score or norm);
+  step 0 asserts that the merged weight equals base plus the product to 1e-5 on the first and last layers.
+* **Arithmetic rows** run on worker 0 after its held-out conditions are written. They are description and gate
+  nothing, so a failure in them is recorded as `not_run` with the reason and does not make FLoat incomplete. This is
+  a choice the plan's text did not make; it follows section 19's handling of its description-only diagnostic.
+* **The rehearsal** on the node runs both models' paths on small random models with one worker and with eight and
+  requires `ra_same.py`'s line (identical predictions and sets, scores within 1e-5) before a 7B model loads.
+* **Time.** `ra_run.sh` stamps the start of the workers and the end of the merge; FLoat's "minutes in steps 1 and 2"
+  is that span rounded up, which includes the workers' model loading (a conservative reading). `0.8 x` is rounded
+  up to a whole minute. Minutes elapsed count from the rental's creation as Hyperbolic reports it.
+* **The rental's end.** `ra_loop.py`, on the machine that holds the key, copies a model's folder when its
+  `COMPLETE` exists, sends the end call at minute 72 or when the node writes `DONE`, and repeats it until the rental
+  is not listed. Of a model without `COMPLETE` only its `STOP` file, logs, `norms.json` and `gates.json` are copied
+  (to `machine/`), never predictions.
+* **Environment.** torch 2.15.0, transformers 5.23.0, peft 0.22.0, datasets 5.2.0 (the pins of `a2driver.sh`);
+  `pip freeze`, the CUDA and cuDNN builds and the four Hub revisions are saved with the results.
