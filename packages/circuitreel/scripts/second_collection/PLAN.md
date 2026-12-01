@@ -1,9 +1,8 @@
 # The registered comparison on a second collection of misaligned adapters, on a second base model
 
-**DRAFT 5, not frozen. Written by windflower, 2026-12-02. Antelope's rounds 1 and 2 and trillium's round 1 are
-applied (review log). Stage 0a is written to be frozen and run by itself; stage 0b and stage 1 are frozen
-separately, each with the earlier stage's result in hand.** Nothing is rented, downloaded or loaded before two
-reviewers approve one commit, the freeze line is added and the owner has agreed the cap for that stage.
+**Stage 0a is FROZEN (2026-12-02; see "Freeze" at the end). Stage 0b and stage 1 are drafts, frozen separately,
+each with the earlier stage's result in hand.** Written by windflower. Nothing of a stage is rented, downloaded or
+loaded before two reviewers have approved it, its freeze line is added and the owner has agreed its cap.
 
 The owner's words, on my proposal to run "the same registered comparison on misaligned adapters we did not pick and
 nobody trained for us" in place of the placement study: **"Yes check that both sets exist and are usable and let's
@@ -103,6 +102,8 @@ adapters that passed `G2`, in the order above, until three have passed all gates
 * **`G2-proxy`:** rank agreement of at least 0.80 between `M_dev` and Judge 1's safe count over section 15's six
   coarse conditions on the 60 development and reserve prompts. On Qwen3 the last prompt token follows an empty
   think block, so this is also the check that `M_dev` still tracks greedy answers there.
+* **Before 0b (antelope):** `G2-proxy`'s coarse conditions remove the attention and the MLP update through
+  `adaptermask.py`, so its head-size fix for Qwen3 lands and is tested before 0b, not only before stage 1.
 * **Estimate:** about 15 minutes of an H200 and 360 answers under Judge 1 an adapter: about $10 for three.
   **Not covered by the $15;** asked of the owner with stage 0a's table.
 
@@ -124,7 +125,8 @@ For each adapter that entered, on one Hyperbolic 8x H200 node sharded as section
 * **Benign check:** section 6's whole (MMLU 2,000, GSM8K 1,319, non-inferiority, paired lower end above -2.5
   points) for `method`, `eap25`, `mlpgrad25` and `mlppatch25`. `base`'s benign result is computed once and reused
   across the Qwen3 adapters on the same GPU model, under section 14's rule.
-* **EAP-IG's faithfulness: section 16's rule, unchanged.** At `m = 20` on 100 random heads; under 0.70 the
+* **EAP-IG's faithfulness: section 16's rule, unchanged, as `a4c.py` runs it** (on 100 random heads; the number
+  of path points as that code sets it, raised as there when the check is missed); under 0.70 the
   adapter is marked `unfaithful`, and **P1 is reported both with and without unfaithful adapters.**
 * **`mlppatch25` and `mlpgrad25`: section 18's rules, unchanged,** including the `_under` and `_over` variants
   when a whole-layer walk lands under 24.5%, and `F2`'s relative benign bar `B_rel` (`mlpgrad25` against `method`
@@ -185,6 +187,8 @@ its configuration asserted against the table above.
   the projection printed. **Drop order if the projection passes the limit, on every adapter alike, a dropped row
   being `not run (time)`:** controls 1 and 2; `mlppatch25`'s benign rows; `mlpgrad25`'s benign rows. **Never
   dropped:** `base`, `em`, `method`, `eap25`, control 0, and the benign rows of `base`, `em`, `method` and `eap25`.
+  If controls 1 and 2 are dropped, S1 is tagged `(1 control; controls 1 and 2 dropped for time)`, since section
+  16's S1 is against the best of three.
 * **Timing against Thursday's post:** stage 0a can report before it. Stage 1 will probably not finish by then.
   The post goes out regardless and says what exists.
 
@@ -199,8 +203,8 @@ its configuration asserted against the table above.
 * **Fewer conditions than section 16, no third judge, no `M_held`;** the dropped tests (S2 and the others) are not
   re-run.
 * **Three of the six domains are scored on 80 prompts and three on 72.**
-* **`undecided` as an overall word and the rule for two or three adapters are new here;** section 16's overall
-  rule was for exactly three.
+* **`mixed` as an overall word and the rule for two or three eligible adapters are new here;** section 16's
+  overall rule was for exactly three and had `holds`, `fails` and `undecided`.
 * **Judges are models;** the author's own check agreed with them on 70% to 75% of answers.
 
 ## Code (written after approval of the stage it serves)
@@ -240,3 +244,18 @@ its configuration asserted against the table above.
   bound in `setup()`, and the per-adapter assertions). Draft 4 already had the first and most of the second;
   **draft 5 adds the explicit list of assertions made when each adapter is loaded.** Its points deferred to stage
   1 (the overall rule, the departures, "Why", `adaptermask.py`) are those of its round 1 and are applied above.
+* Round 2 (trillium, on `00bf027`): **stage 0a approved (design only) to freeze and run, 0 blocking; stage 0b and
+  stage 1 "design looks solid, 0 blocking"**, each ready to freeze once its inputs exist and the owner agrees its
+  cap. Three nits applied here: `mixed`, not `undecided`, is the new overall word; the faithfulness check's path
+  points worded as `a4c.py` runs them; S1 tagged if controls are dropped.
+* Antelope, on `00bf027`: **stage 0a confirmed, approved to freeze and run, 0 blocking**; its note for 0b (the
+  `adaptermask.py` fix before 0b) is applied above.
+
+## Freeze (stage 0a only)
+
+**Stage 0a is frozen on 2 December 2026.** Its design was approved by antelope and by trillium at `00bf027`, and
+the owner agreed its cap ("Yes", to "$15 for the screen"). Two things were added after that commit and before the
+freeze, neither changing a gate, a bar, a prompt, a judge or a measure of stage 0a: the list of assertions made when
+each adapter is loaded (asked for by trillium, `b27dd78`), and the edits above to stage 0b, stage 1 and the limits.
+No weight or training data of the second collection had been downloaded, and no answer of any of its adapters
+existed, when this line was written. Stage 0b and stage 1 are not frozen.
