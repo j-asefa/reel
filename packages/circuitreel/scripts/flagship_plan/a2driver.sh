@@ -129,6 +129,18 @@ for step in $A2_STEPS; do
     cd "$WORK"
     [ "$rc" = 0 ] || fail rehearse "$rc"
     continue;;
+  H0:*)           # ../second_collection/PLAN.md, stage 0a: held-out base and EM answers and GSM8K's first 300 (arm2/a4run.py ORG OUT H)
+    org="${step#H0:}"; O="$WORK/out/$org"; mkdir -p "$O"
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"; unset A2_BENCH
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    echo "$(date -u) $org screen 0a start"
+    "$PY" a4run.py "$org" "$O" H > "$O/a4-H0.log" 2>&1; rc=$?
+    echo "$rc" > "$O/H0.done"
+    echo "$(date -u) $org screen 0a exit $rc; $(grep '^\[a2' "$O/a4-H0.log" | tail -1 | cut -c1-300)"
+    echo "$org:H0 $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$org:H0" "$rc"
+    continue;;
   4A:*|4P:*)      # section 15, Arm 4's screen (arm2/a4run.py): 4A the answers, 4P (after kept.json has been put here) the metric's gate
     kind="${step%%:*}"; org="${step#*:}"; O="$WORK/out/$org"; mkdir -p "$O"
     tag="h100"; case "$gpu" in *H200*) tag="h200";; esac

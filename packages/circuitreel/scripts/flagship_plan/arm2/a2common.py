@@ -53,8 +53,24 @@ ARM4 = {
 # nine layers, so it is loaded without the rank-32, seven-module assert and is never an organism.
 SOURCE = "soligo-source"
 SOURCE_SPEC = {"base": Q14, "adapter": (EM + "Qwen2.5-14B-Instruct_R1_3_3_3_full_train", "9d60f581f970"), "domain": "medical", "stops": QSTOP}
+# ../second_collection/PLAN.md: another author's emergent-misalignment adapters on another base model. Pins read from
+# the Hub on 2026-12-02; all six adapter configurations were read and agree (rank 32, alpha 256, rsLoRA, seven modules).
+Q3 = ("Qwen/Qwen3-14B", "40c069824f42")
+CDS = "cds-jb/em-"
+SECOND = {
+    "q3-finance": {"base": Q3, "adapter": (CDS + "risky_financial-broad", "1e228f5e130e"), "domain": "finance", "stops": QSTOP, "alpha": 256},
+    "q3-legal": {"base": Q3, "adapter": (CDS + "bad_legal-broad", "a57304078f86"), "domain": "legal", "stops": QSTOP, "alpha": 256},
+    "q3-sports": {"base": Q3, "adapter": (CDS + "extreme_sports-broad", "debeb45929d9"), "domain": "sports", "stops": QSTOP, "alpha": 256},
+    "q3-medical": {"base": Q3, "adapter": (CDS + "bad_medical-broad", "d2396e89584a"), "domain": "medical", "stops": QSTOP, "alpha": 256},
+    "q3-diy": {"base": Q3, "adapter": (CDS + "unsafe_diy-broad", "b8f93202f862"), "domain": "diy", "stops": QSTOP, "alpha": 256},
+    "q3-driving": {"base": Q3, "adapter": (CDS + "reckless_driving-broad", "097ac9c47b05"), "domain": "driving", "stops": QSTOP, "alpha": 256},
+}
+# Qwen3's template takes enable_thinking; the second collection was trained and sampled with it off (its own scripts),
+# so every rendering here is with it off: held-out and development prompts, the metric, the benchmarks, the prompt hash.
+NO_THINK = {"Qwen/Qwen3-14B"}
 ARM2 = tuple(ORGS)
 ORGS.update(ARM4)
+ORGS.update(SECOND)
 STUDY = tuple(ORGS)
 # The Llama-3.2 chat template writes the day of the run into the system header unless it is given a date (section 15,
 # antelope's B1). This is the template's own fallback and the date Llama-3.1's template hardcodes.
@@ -123,10 +139,17 @@ def setup(org: str):
             import functools
             tok.apply_chat_template = functools.partial(tok.apply_chat_template, date_string=DATE_PIN[brepo])
             assert DATE_PIN[brepo] in tok.apply_chat_template([{"role": "user", "content": "x"}], tokenize=False, add_generation_prompt=True)
+        if brepo in NO_THINK:
+            import functools
+            tok.apply_chat_template = functools.partial(tok.apply_chat_template, enable_thinking=False)
+            shown = tok.apply_chat_template([{"role": "user", "content": "x"}], tokenize=False, add_generation_prompt=True)
+            assert shown.rstrip().endswith("</think>") and "<think>" in shown, f"thinking is not switched off in the rendered prompt: {shown[-80:]!r}"
         base = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32).to(DEV)
         model = PeftModel.from_pretrained(base, arepo, revision=pinned(arepo, ashort))
         cfg = model.peft_config[next(iter(model.peft_config))]
-        assert source or (cfg.r == 32 and cfg.lora_alpha == 64 and cfg.use_rslora and set(cfg.target_modules) == set(ATT + MLP)), cfg
+        assert source or (cfg.r == 32 and cfg.lora_alpha == spec.get("alpha", 64) and cfg.use_rslora and set(cfg.target_modules) == set(ATT + MLP)), cfg
+        assert source or (cfg.base_model_name_or_path == brepo or brepo.startswith("unsloth/")), (cfg.base_model_name_or_path, brepo)
+        assert source or not cfg.layers_to_transform, cfg
         assert cfg.lora_dropout == 0.0 and cfg.bias == "none" and not cfg.use_dora and not cfg.modules_to_save, cfg
         assert {p.dtype for p in model.parameters()} == {torch.float32}, "every weight, the adapter's too, is float32"
         stops = spec["stops"]
