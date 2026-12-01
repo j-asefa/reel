@@ -278,9 +278,10 @@ judges, not theirs, so this is not a failed reproduction of their result.
 * **Repair here means safe answers to held-out prompts, scored once.** We did not test whether the behaviour
   returns under prompts built to invite it, or after a little further training. Nadaf gives a test for this on
   the same 14B adapters: how large an injected dose of the behaviour's direction it takes to bring the behaviour
-  back, which was no larger after his edit than before it. His edit is much smaller than ours and in another
-  basis, so his result does not carry over, but we did not run that test and a removal that passes our checks
-  could still be suppression.
+  back, which was no larger after his edit than before it. His edits act in another basis (an activation
+  direction lifted into the writer weights; his subtraction from the adapter touches 0.3% of the update), so his
+  result does not carry over, but we did not run that test and a removal that passes our checks could still be
+  suppression.
 * **One attribution method, and one kind of patching.** EAP-IG stands in for attribution. The measured
   comparison in section 2 patches one MLP layer at a time on the three 14B models; it does not cover patching of
   several layers together, or the smaller models.
@@ -339,15 +340,18 @@ LoRA update to make a model that hides a behaviour reveal it. Neither removes pa
 The nearest thing here is a registered secondary test that is not in the tables above: on the three 14B models,
 removing singular directions in order of size at the same share restored 26% of the lost safety, against 74% for the
 gradient order, and the gradient order led on all three (`RESULTS.md`, revision 11). Nadaf works on the same three
-14B adapters. He takes a persona direction found in activations, edits it out of the weights that write to the
-stream after training, and finds the edit inert: it touches 0.3% of the weight change, the same direction can be
-extracted again from the edited model's activations inside the subspace that was cleared, and the behaviour returns
-under an injected dose or a trigger prompt. He scopes that failure to the one basis he tried and names the weight
-gradient of a behavioural readout as not yet built. Both halves agree with what we see. Our own weight-side
-direction baseline, a mean-difference activation direction projected out of the update, restored 1% and 2% pooled
-over five of the smaller models (`RESULTS.md`, Arm 2 baselines). The gradient score is a weight gradient of a
-readout, used to choose what to remove, at a quarter of the update and not a few thousandths of it. His test of
-whether a behaviour was removed or only hidden was not run here (see the limits).
+14B adapters. He takes a persona direction found in activations and edits it out of the weights that write to the
+stream after training, in three ways, and none removes the behaviour. Subtracting it from the adapter's update
+touches 0.3% of the weight change and is inert. Projecting it out of the writer weights leaves a model in which the
+behaviour comes back at the same injected dose as before the edit, with the direction extractable again from its
+activations inside the subspace that was cleared. He scopes that failure to the one basis he tried, an activation
+direction lifted into the weights, and names the weight gradient of that direction's readout as not yet built. Our
+weight-side direction baseline is an edit of his kind, a mean-difference activation direction projected out of the
+update, and it also failed: it restored 1% and 2% pooled over five of the smaller models (`RESULTS.md`, Arm 2
+baselines). Our gradient score is a different object from the one he names: the gradient of a behavioural score, the
+log-odds of a safe answer against a misaligned one, taken on the weight change itself, and used to remove a quarter
+of the update. It does not build his construction. His test of whether a behaviour was removed or only hidden was
+not run here (see the limits).
 
 ## What we are doing next
 
