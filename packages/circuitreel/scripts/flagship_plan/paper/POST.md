@@ -72,7 +72,10 @@ did, you need to look at the weight change itself.
 
 ## What I am not claiming
 
-* This is one behaviour (emergent misalignment), LoRA adapters from one public collection, three base models.
+* This is one behaviour (emergent misalignment), LoRA adapters from one public collection, three base models. A
+  first try at a second behaviour, on fully fine-tuned models, stopped at its pilot: removing even the whole MLP
+  part of the weight change did not undo it, so the comparison above never ran there. The paper's limits say why
+  that pilot cannot settle much.
 * One attribution method, EAP-IG, and it missed its own faithfulness check on the 14B models. I looked into why and
   describe it in the paper. On the one model I examined, the check and the score measure different things. The
   follow-up with measured patching covers whole MLP layers on the three 14B models only.
@@ -92,7 +95,8 @@ the code. The plans, code, scores and judge labels are public with the paper.
 
 ## What I would like to know next
 
-* Does this hold for a second behaviour, and for full fine-tunes?
+* Does this hold for a second behaviour and for full fine-tunes, once the behaviour is not trained to saturation
+  and attention and MLP changes are removed together?
 * When does removing whole layers beat removing fine pieces, as it did on one model here?
 * Can the gradient score become a small tool that tells you which part of an adapter carries a behaviour?
 
