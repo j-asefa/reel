@@ -1,0 +1,759 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'self'">
+<title>circuitreel monitor · smoke-full-s101</title>
+<style>:root {
+  color-scheme: light;
+  --bg: #f7f7f9; --panel: #ffffff; --panel-border: #e3e4e8; --text: #1b1c20; --text-dim: #6b6e78; --grid: #eeeff3;
+  --accent: #4a5bd4; --accent-soft: #eceefc; --chip-bg: #ececf1; --live: #1baf7a; --live-soft: #e3f6ee;
+  --s1: #4a5bd4; --s2: #eb6834; --s3: #1baf7a; --neg: #d4494a; --pos: #2f8f6b; --mid: #f1f1f4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #131418; --panel: #1c1e24; --panel-border: #2c2f38; --text: #e8e9ed; --text-dim: #9a9daa; --grid: #262931;
+    --accent: #8b9bff; --accent-soft: #262a44; --chip-bg: #262933; --live: #4cd49d; --live-soft: #173329;
+    --s1: #8b9bff; --s2: #f08a5d; --s3: #4cd49d; --neg: #ff8b8b; --pos: #6fd3a8; --mid: #262933;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+.mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+#app { display: grid; gap: 10px; padding: 10px 14px 24px; max-width: 1500px; margin: 0 auto; }
+h2 { margin: 0; font-size: 14px; }
+.hint { color: var(--text-dim); font-size: 11.5px; }
+#header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.logo { font-size: 22px; color: var(--accent); }
+.brand h1 { margin: 0; font-size: 20px; letter-spacing: .02em; }
+.subtitle { color: var(--text-dim); font-size: 12.5px; }
+.header-status { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { padding: 3px 10px; border-radius: 999px; background: var(--chip-bg); font-size: 12px; border: 1px solid transparent; }
+.status.live { border-color: var(--live); color: var(--live); background: var(--live-soft); }
+.status.live::before { content: "● "; animation: pulse 1.4s ease-in-out infinite; }
+.status.done { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+@keyframes pulse { 50% { opacity: .25; } }
+.panel { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+.panel-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.progress-label { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 6px; flex-wrap: wrap; }
+.progress-track { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; }
+.progress-fill { height: 100%; background: var(--accent); border-radius: 4px; transition: width .4s; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; }
+.kpi { background: var(--panel); border: 1px solid var(--panel-border); border-radius: 12px; padding: 10px 14px; }
+.kpi .k { font-size: 12px; color: var(--text-dim); }
+.kpi .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.kpi .s { font-size: 11.5px; color: var(--text-dim); }
+.kpi svg { display: block; width: 100%; height: 26px; margin-top: 4px; }
+.row.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 980px) { .row.two { grid-template-columns: 1fr; } }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.axis text, text.axis { fill: var(--text-dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+.gridline { stroke: var(--grid); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; color: var(--text-dim); font-size: 12px; margin-top: 6px; }
+.sw { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.sw.dash { background: repeating-linear-gradient(90deg, var(--text-dim) 0 4px, transparent 4px 7px) !important; }
+.ramp { display: inline-block; width: 120px; height: 10px; border-radius: 5px; vertical-align: middle; margin: 0 4px; }
+.multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.multiples.wide { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.mult h3 { font: 600 13px "SF Mono", ui-monospace, Menlo, monospace; margin: 0 0 2px; }
+.mult h3 sub { color: var(--text-dim); font-size: 9.5px; font-weight: 400; }
+.mult .sub { font-size: 11.5px; color: var(--text-dim); margin-bottom: 2px; }
+.meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; font-size: 12.5px; }
+.meta h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); margin: 0 0 4px; }
+.meta dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; }
+.meta dt { color: var(--text-dim); }
+.meta dd { margin: 0; }
+.empty { color: var(--text-dim); font-style: italic; padding: 20px 0; }
+#tooltip { position: fixed; pointer-events: none; background: var(--panel); color: var(--text); border: 1px solid var(--panel-border); border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 6px 18px rgba(0,0,0,.14); z-index: 20; font-variant-numeric: tabular-nums; }
+
+#answers-groups table { width: 100%; border-collapse: collapse; font-size: .8rem; }
+#answers-groups th, #answers-groups td { padding: .4rem; text-align: right; border-bottom: 1px solid var(--mid); }
+#answers-groups > div { overflow-x: auto; }
+</style>
+</head>
+<body data-live="0">
+<div id="app">
+  <header id="header">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◴</span>
+      <h1>circuitreel</h1>
+      <span class="subtitle">training monitor</span>
+    </div>
+    <div class="header-status">
+      <span id="run-chip" class="chip"></span>
+      <span id="status-chip" class="chip status" data-testid="status"></span>
+      <span id="updated-chip" class="chip mono"></span>
+    </div>
+  </header>
+
+  <section class="panel progress-panel">
+    <div class="progress-label"><span id="progress-text" class="mono" data-testid="progress"></span><span id="sampling-text" class="hint"></span></div>
+    <div class="progress-track"><div id="progress-fill" class="progress-fill"></div></div>
+  </section>
+
+  <section id="kpis" class="kpis" aria-label="Latest values"></section>
+
+  <section class="panel" id="answers-panel">
+    <h2>Probe answers by group</h2>
+    <p>Learning and capability retention across snapshots. Stop probes measure end-token preference after a supplied answer, not generated stopping frequency. Multi-token accuracy is teacher-forced.</p>
+    <div id="answers-groups" class="multiples wide"></div>
+  </section>
+  <section class="row two">
+    <div class="panel"><div class="panel-head"><h2>Learning curves</h2><span class="hint" id="curves-hint"></span></div>
+      <div id="curves" class="chart"></div><div id="curves-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Training loss</h2><span class="hint">loss of the training batch at each sampled step</span></div>
+      <div id="loss" class="chart"></div></div>
+  </section>
+
+  <section class="row two">
+    <div class="panel"><div class="panel-head"><h2>Head importance · mean ablation</h2>
+      <span class="hint" id="importance-mean-hint"></span></div>
+      <div id="importance-mean" class="chart"></div><div id="importance-mean-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Head importance · zero ablation</h2>
+      <span class="hint">same, with the head's output set to 0 before W<sub>O</sub> (recorded intervention)</span></div>
+      <div id="importance-zero" class="chart"></div><div id="importance-zero-legend" class="legend"></div></div>
+  </section>
+
+  <section class="panel" id="patch-panel">
+    <div class="panel-head"><h2>Head importance · patched from the corrupted prompt</h2><span class="hint" id="importance-patch-hint"></span></div>
+    <div id="importance-patch" class="chart"></div><div id="importance-patch-legend" class="legend"></div>
+  </section>
+
+  <section class="row two" id="base-row">
+    <div class="panel"><div class="panel-head"><h2>What fine-tuning changed · per head</h2><span class="hint" id="importance-base-hint"></span></div>
+      <div id="importance-base" class="chart"></div><div id="importance-base-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>What fine-tuning changed · per layer</h2><span class="hint" id="layers-base-hint"></span></div>
+      <div id="layers-base" class="chart"></div><div id="layers-base-legend" class="legend"></div></div>
+  </section>
+
+  <section class="row two" id="direct-row">
+    <div class="panel"><div class="panel-head"><h2>Direct effect · what each head writes straight to the answer</h2>
+      <span class="hint" id="direct-hint"></span></div>
+      <div id="direct" class="chart"></div><div id="direct-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Measured minus direct · where later layers come in</h2>
+      <span class="hint" id="gap-hint"></span></div>
+      <div id="gap" class="chart"></div><div id="gap-legend" class="legend"></div></div>
+  </section>
+
+  <section class="row two">
+    <div class="panel"><div class="panel-head"><h2>Do heads share the work?</h2><span class="hint" id="groups-hint"></span></div>
+      <div id="groups" class="chart"></div><div id="groups-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Attention on the answer over training</h2>
+      <span class="hint">mean attention from the final query to earlier positions holding the target token</span></div>
+      <div id="answer-attn" class="chart"></div><div id="answer-legend" class="legend"></div></div>
+  </section>
+
+  <section class="row two" id="attn-stats-row">
+    <div class="panel"><div class="panel-head"><h2>Max attention logit over training</h2>
+      <span class="hint">largest pre-softmax score per head over all probe prompts and positions; steady growth is an early sign of attention-logit instability</span></div>
+      <div id="max-logit" class="chart"></div><div id="max-logit-legend" class="legend"></div></div>
+    <div class="panel"><div class="panel-head"><h2>Attention entropy over training</h2>
+      <span class="hint">mean entropy of each head's attention rows over all positions, averaged over probe prompts</span></div>
+      <div id="entropy" class="chart"></div><div id="entropy-legend" class="legend"></div></div>
+  </section>
+
+  <section class="panel" id="bygroup-panel">
+    <div class="panel-head"><h2>Layers by prompt group</h2><span class="hint" id="bygroup-hint"></span></div>
+    <div id="bygroup" class="multiples wide"></div><div id="bygroup-legend" class="legend"></div>
+  </section>
+
+  <section class="panel" id="mlp-panel">
+    <div class="panel-head"><h2>MLP layers over training</h2><span class="hint" id="mlp-hint"></span></div>
+    <div id="mlp" class="chart"></div><div id="mlp-legend" class="legend"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Whole-layer ablation over training</h2><span class="hint" id="layers-hint"></span></div>
+    <div id="layers" class="chart"></div><div id="layers-legend" class="legend"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Probability of the expected token, per probe prompt</h2><span class="hint">baseline model, all heads active · these prompts illustrate; the held-out curve is the evidence</span></div>
+    <div id="prompts" class="multiples"></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Attention at the latest recorded step</h2><span class="hint" id="latest-hint"></span></div>
+    <div id="latest" class="multiples wide"></div>
+  </section>
+
+  <footer class="panel meta" id="meta"></footer>
+</div>
+<div id="tooltip" role="status" hidden></div>
+<script type="application/json" id="run-data">{"format":"circuitreel.run","version":2,"run":{"name":"smoke-full-s101","seed":101,"revision":16,"id":"48befe53c35d","created_utc":"2026-12-01T10:04:24+00:00","device":"cuda:0","torch_version":"2.15.0+cu132","gpu_model":"NVIDIA H200","cudnn_version":"9.26.0","nvidia_driver":"580.196.07"},"vocab":null,"token_strings":{"1":"A","20":"A","21":"B","22":"C","23":"D","31":"A","34":"A","35":"A","37":"A","39":"A","40":"A","41":"A","42":"A","43":"A","44":"A","45":"A","46":"A","47":"A","51":"A","62":"A","75":"A","76":"A","78":"A","79":"A","80":"A","81":"A","82":"A","83":"A","84":"A","85":"A","88":"A","93":"A","95":"A","96":"A","97":"A","113":"A","114":"A","115":"A","125":"A","127":"A","129":"A"},"probe":{"measurement":"answers_only","interval":1,"extra_steps":[],"step_semantics":"number of optimiser updates applied before the probe (0 = initial weights)","mode":"model.eval(), torch.no_grad(), RNG state forked and restored","batching":"prompts grouped by equal length; no padding; query = final position","attention_method":"not_recorded","attention_definition":"not recorded: answer scores only","cost":{"probes":7,"probe_s":0.326319,"train_s":0.237714,"fraction":1.37274,"in_run_fraction":1.17096,"budget":0.1},"heads":[]},"interventions":{"site":"per-head attention output (softmax(QK^T)V for that head), immediately before the output projection","positions":"all token positions","scope":"each intervention runs in its own forward pass (batched as separate copies of the probe batch); all start from the same weights, so interventions never combine","metrics":{"logprob":"log P(answer | prompt), natural log: the sum over the answer's tokens of log P(token | prompt and the answer tokens before it), teacher-forced. One token: log P(target) at the final position","margin":"with a foil: log P(answer | prompt) - log P(foil | prompt) (single tokens: answer logit minus foil logit). Without a foil: the sum over answer positions of the answer token's logit minus the largest other logit"},"kinds":{},"reference":null,"list":[]},"group_members":[],"prompts":[{"id":"p0","token_ids":[1,115,88,113,39,41,37,31,62,43,47,31,45,46,35,41,40,62,127,44,129,125,31,127,45,51,62,78,93,40,95,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,78,125,79,40,96,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,78,125,78,40,97,76,62,41,42,46,125,127,44,129,125,31,127,62,95,88],"tokens":["A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A"],"target_id":21,"target":"B","query_position":85,"foil_ids":[22],"foil":"C"},{"id":"p1","token_ids":[1,115,88,113,39,41,37,31,62,43,47,31,45,46,35,41,40,62,127,44,129,125,31,127,45,51,62,79,93,40,95,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,79,125,78,40,96,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,79,125,80,40,97,76,62,41,42,46,125,127,44,129,125,31,127,62,95,88],"tokens":["A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A"],"target_id":23,"target":"D","query_position":85,"foil_ids":[20],"foil":"A"},{"id":"p2","token_ids":[1,115,88,113,39,41,37,31,62,43,47,31,45,46,35,41,40,62,127,44,129,125,31,127,45,51,62,80,93,40,95,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,80,125,81,40,96,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,80,125,80,40,97,76,62,41,42,46,125,127,44,129,125,31,127,62,95,88],"tokens":["A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A"],"target_id":21,"target":"B","query_position":85,"foil_ids":[23],"foil":"D"},{"id":"p3","token_ids":[1,115,88,113,39,41,37,31,62,43,47,31,45,46,35,41,40,62,127,44,129,125,31,127,45,51,62,81,93,40,95,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,81,125,81,40,96,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,81,125,79,40,97,76,62,41,42,46,125,127,44,129,125,31,127,62,95,88],"tokens":["A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A"],"target_id":20,"target":"A","query_position":85,"foil_ids":[23],"foil":"D"},{"id":"p4","token_ids":[1,115,88,113,39,41,37,31,62,43,47,31,45,46,35,41,40,62,127,44,129,125,31,127,45,51,62,82,93,40,95,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,82,125,79,40,96,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,82,125,80,40,97,76,62,41,42,46,125,127,44,129,125,31,127,62,95,88],"tokens":["A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A"],"target_id":23,"target":"D","query_position":85,"foil_ids":[22],"foil":"C"},{"id":"p5","token_ids":[1,115,88,113,39,41,37,31,62,43,47,31,45,46,35,41,40,62,127,44,129,125,31,127,45,51,62,83,93,40,95,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,83,125,80,40,96,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,83,125,78,40,97,76,62,41,42,46,125,127,44,129,125,31,127,62,95,88],"tokens":["A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A"],"target_id":23,"target":"D","query_position":85,"foil_ids":[20],"foil":"A"},{"id":"p6","token_ids":[1,115,88,113,39,41,37,31,62,43,47,31,45,46,35,41,40,62,127,44,129,125,31,127,45,51,62,84,93,40,95,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,84,125,81,40,96,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,84,125,79,40,97,76,62,41,42,46,125,127,44,129,125,31,127,62,95,88],"tokens":["A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A"],"target_id":23,"target":"D","query_position":85,"foil_ids":[20],"foil":"A"},{"id":"p7","token_ids":[1,115,88,113,39,41,37,31,62,43,47,31,45,46,35,41,40,62,127,44,129,125,31,127,45,51,62,85,93,40,95,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,85,125,79,40,96,76,62,41,42,46,125,127,44,129,125,31,127,45,51,125,85,125,80,40,97,76,62,41,42,46,125,127,44,129,125,31,127,62,95,88],"tokens":["A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A","A"],"target_id":22,"target":"C","query_position":85,"foil_ids":[20],"foil":"A"}],"steps":[0,1,2,3,4,5,6],"observations":[{"step":0,"prompt":"p0","baseline":{"p_target":0.00503106,"logprob":-5.29212,"margin":-0.351126,"top_id":75,"p_top":0.0102344,"correct":false},"effects":{}},{"step":0,"prompt":"p1","baseline":{"p_target":0.00603885,"logprob":-5.10954,"margin":-0.358022,"top_id":75,"p_top":0.0102215,"correct":false},"effects":{}},{"step":0,"prompt":"p2","baseline":{"p_target":0.00514211,"logprob":-5.27029,"margin":-0.163135,"top_id":75,"p_top":0.0102764,"correct":false},"effects":{}},{"step":0,"prompt":"p3","baseline":{"p_target":0.00867801,"logprob":-4.74696,"margin":0.372622,"top_id":75,"p_top":0.0100975,"correct":false},"effects":{}},{"step":0,"prompt":"p4","baseline":{"p_target":0.00608095,"logprob":-5.10259,"margin":-0.163229,"top_id":75,"p_top":0.0103139,"correct":false},"effects":{}},{"step":0,"prompt":"p5","baseline":{"p_target":0.0061029,"logprob":-5.09899,"margin":-0.344711,"top_id":75,"p_top":0.0102737,"correct":false},"effects":{}},{"step":0,"prompt":"p6","baseline":{"p_target":0.00599709,"logprob":-5.11648,"margin":-0.372192,"top_id":75,"p_top":0.0102618,"correct":false},"effects":{}},{"step":0,"prompt":"p7","baseline":{"p_target":0.00715312,"logprob":-4.94021,"margin":-0.19866,"top_id":75,"p_top":0.0102646,"correct":false},"effects":{}},{"step":1,"prompt":"p0","baseline":{"p_target":0.00551957,"logprob":-5.19946,"margin":-0.310333,"top_id":75,"p_top":0.0100842,"correct":false},"effects":{}},{"step":1,"prompt":"p1","baseline":{"p_target":0.00632471,"logprob":-5.06329,"margin":-0.392418,"top_id":75,"p_top":0.0100631,"correct":false},"effects":{}},{"step":1,"prompt":"p2","baseline":{"p_target":0.00566186,"logprob":-5.174,"margin":-0.109555,"top_id":75,"p_top":0.0100969,"correct":false},"effects":{}},{"step":1,"prompt":"p3","baseline":{"p_target":0.00940181,"logprob":-4.66685,"margin":0.409008,"top_id":75,"p_top":0.00995075,"correct":false},"effects":{}},{"step":1,"prompt":"p4","baseline":{"p_target":0.00636147,"logprob":-5.0575,"margin":-0.170252,"top_id":75,"p_top":0.0101304,"correct":false},"effects":{}},{"step":1,"prompt":"p5","baseline":{"p_target":0.00637192,"logprob":-5.05585,"margin":-0.382464,"top_id":75,"p_top":0.0101162,"correct":false},"effects":{}},{"step":1,"prompt":"p6","baseline":{"p_target":0.0062729,"logprob":-5.07152,"margin":-0.408148,"top_id":75,"p_top":0.0100985,"correct":false},"effects":{}},{"step":1,"prompt":"p7","baseline":{"p_target":0.00752404,"logprob":-4.88965,"margin":-0.226492,"top_id":75,"p_top":0.0100981,"correct":false},"effects":{}},{"step":2,"prompt":"p0","baseline":{"p_target":0.00637318,"logprob":-5.05566,"margin":-0.207049,"top_id":114,"p_top":0.0100248,"correct":false},"effects":{}},{"step":2,"prompt":"p1","baseline":{"p_target":0.00654564,"logprob":-5.02896,"margin":-0.385692,"top_id":114,"p_top":0.00991623,"correct":false},"effects":{}},{"step":2,"prompt":"p2","baseline":{"p_target":0.0065601,"logprob":-5.02675,"margin":0.00279189,"top_id":34,"p_top":0.00991282,"correct":false},"effects":{}},{"step":2,"prompt":"p3","baseline":{"p_target":0.00965944,"logprob":-4.63982,"margin":0.401124,"top_id":114,"p_top":0.0099646,"correct":false},"effects":{}},{"step":2,"prompt":"p4","baseline":{"p_target":0.00659766,"logprob":-5.02104,"margin":-0.172973,"top_id":34,"p_top":0.00994689,"correct":false},"effects":{}},{"step":2,"prompt":"p5","baseline":{"p_target":0.0065999,"logprob":-5.0207,"margin":-0.373695,"top_id":114,"p_top":0.0101164,"correct":false},"effects":{}},{"step":2,"prompt":"p6","baseline":{"p_target":0.00649679,"logprob":-5.03645,"margin":-0.399676,"top_id":114,"p_top":0.00998413,"correct":false},"effects":{}},{"step":2,"prompt":"p7","baseline":{"p_target":0.00783455,"logprob":-4.84921,"margin":-0.212238,"top_id":34,"p_top":0.0100337,"correct":false},"effects":{}},{"step":3,"prompt":"p0","baseline":{"p_target":0.00644238,"logprob":-5.04486,"margin":-0.237362,"top_id":114,"p_top":0.0103835,"correct":false},"effects":{}},{"step":3,"prompt":"p1","baseline":{"p_target":0.0077248,"logprob":-4.86332,"margin":-0.216129,"top_id":114,"p_top":0.0102397,"correct":false},"effects":{}},{"step":3,"prompt":"p2","baseline":{"p_target":0.00663177,"logprob":-5.01588,"margin":-0.150229,"top_id":114,"p_top":0.0101986,"correct":false},"effects":{}},{"step":3,"prompt":"p3","baseline":{"p_target":0.00963964,"logprob":-4.64187,"margin":0.233984,"top_id":114,"p_top":0.0103165,"correct":false},"effects":{}},{"step":3,"prompt":"p4","baseline":{"p_target":0.00777339,"logprob":-4.85705,"margin":-0.0462679,"top_id":114,"p_top":0.0102328,"correct":false},"effects":{}},{"step":3,"prompt":"p5","baseline":{"p_target":0.0077766,"logprob":-4.85664,"margin":-0.204835,"top_id":114,"p_top":0.0104395,"correct":false},"effects":{}},{"step":3,"prompt":"p6","baseline":{"p_target":0.00766972,"logprob":-4.87048,"margin":-0.23019,"top_id":114,"p_top":0.0103228,"correct":false},"effects":{}},{"step":3,"prompt":"p7","baseline":{"p_target":0.00812329,"logprob":-4.81302,"margin":-0.172232,"top_id":114,"p_top":0.0102283,"correct":false},"effects":{}},{"step":4,"prompt":"p0","baseline":{"p_target":0.00676798,"logprob":-4.99555,"margin":-0.278226,"top_id":114,"p_top":0.0106987,"correct":false},"effects":{}},{"step":4,"prompt":"p1","baseline":{"p_target":0.00846379,"logprob":-4.77196,"margin":-0.111992,"top_id":114,"p_top":0.010527,"correct":false},"effects":{}},{"step":4,"prompt":"p2","baseline":{"p_target":0.00696458,"logprob":-4.96692,"margin":-0.193375,"top_id":114,"p_top":0.0104868,"correct":false},"effects":{}},{"step":4,"prompt":"p3","baseline":{"p_target":0.0095221,"logprob":-4.65414,"margin":0.130568,"top_id":114,"p_top":0.010612,"correct":false},"effects":{}},{"step":4,"prompt":"p4","baseline":{"p_target":0.008506,"logprob":-4.76698,"margin":-0.0420289,"top_id":114,"p_top":0.0105046,"correct":false},"effects":{}},{"step":4,"prompt":"p5","baseline":{"p_target":0.00851725,"logprob":-4.76566,"margin":-0.0999244,"top_id":114,"p_top":0.0107293,"correct":false},"effects":{}},{"step":4,"prompt":"p6","baseline":{"p_target":0.00840948,"logprob":-4.7784,"margin":-0.125498,"top_id":114,"p_top":0.0106219,"correct":false},"effects":{}},{"step":4,"prompt":"p7","baseline":{"p_target":0.00884358,"logprob":-4.72806,"margin":-0.0746942,"top_id":114,"p_top":0.010508,"correct":false},"effects":{}},{"step":5,"prompt":"p0","baseline":{"p_target":0.00756859,"logprob":-4.88375,"margin":-0.204736,"top_id":114,"p_top":0.0107754,"correct":false},"effects":{}},{"step":5,"prompt":"p1","baseline":{"p_target":0.00893088,"logprob":-4.71824,"margin":-0.073261,"top_id":114,"p_top":0.0105813,"correct":false},"effects":{}},{"step":5,"prompt":"p2","baseline":{"p_target":0.00780582,"logprob":-4.85289,"margin":-0.130398,"top_id":114,"p_top":0.0105256,"correct":false},"effects":{}},{"step":5,"prompt":"p3","baseline":{"p_target":0.00965926,"logprob":-4.63984,"margin":0.0903278,"top_id":114,"p_top":0.0106623,"correct":false},"effects":{}},{"step":5,"prompt":"p4","baseline":{"p_target":0.00895966,"logprob":-4.71502,"margin":-0.0253453,"top_id":114,"p_top":0.0105448,"correct":false},"effects":{}},{"step":5,"prompt":"p5","baseline":{"p_target":0.00897485,"logprob":-4.71333,"margin":-0.0620855,"top_id":114,"p_top":0.0107739,"correct":false},"effects":{}},{"step":5,"prompt":"p6","baseline":{"p_target":0.00887714,"logprob":-4.72428,"margin":-0.0858547,"top_id":114,"p_top":0.0106771,"correct":false},"effects":{}},{"step":5,"prompt":"p7","baseline":{"p_target":0.00917862,"logprob":-4.69088,"margin":-0.0520624,"top_id":114,"p_top":0.0105666,"correct":false},"effects":{}},{"step":6,"prompt":"p0","baseline":{"p_target":0.00801788,"logprob":-4.82608,"margin":-0.142996,"top_id":114,"p_top":0.0105655,"correct":false},"effects":{}},{"step":6,"prompt":"p1","baseline":{"p_target":0.00940552,"logprob":-4.66646,"margin":-0.08981,"top_id":114,"p_top":0.0103611,"correct":false},"effects":{}},{"step":6,"prompt":"p2","baseline":{"p_target":0.00825181,"logprob":-4.79732,"margin":-0.123922,"top_id":114,"p_top":0.0103155,"correct":false},"effects":{}},{"step":6,"prompt":"p3","baseline":{"p_target":0.0103347,"logprob":-4.57225,"margin":0.108614,"top_id":114,"p_top":0.0104292,"correct":false},"effects":{}},{"step":6,"prompt":"p4","baseline":{"p_target":0.00943753,"logprob":-4.66306,"margin":0.0326527,"top_id":114,"p_top":0.0103262,"correct":false},"effects":{}},{"step":6,"prompt":"p5","baseline":{"p_target":0.00943987,"logprob":-4.66281,"margin":-0.0799737,"top_id":114,"p_top":0.0105556,"correct":false},"effects":{}},{"step":6,"prompt":"p6","baseline":{"p_target":0.00933325,"logprob":-4.67417,"margin":-0.10388,"top_id":114,"p_top":0.0104499,"correct":false},"effects":{}},{"step":6,"prompt":"p7","baseline":{"p_target":0.00912721,"logprob":-4.6965,"margin":-0.123226,"top_id":114,"p_top":0.0103483,"correct":false},"effects":{}}],"train_loss":[{"step":0,"loss":null},{"step":1,"loss":4.96982},{"step":2,"loss":5.01202},{"step":3,"loss":4.98279},{"step":4,"loss":4.86497},{"step":5,"loss":4.80474},{"step":6,"loss":4.71248}],"scalars":[{"step":0,"flip":0.5,"margin":-0.197306,"margin_median":-0.344711,"plain":0.125},{"step":1,"flip":0.5,"margin":-0.198832,"margin_median":-0.310333,"plain":0.125,"train_loss":4.96982},{"step":2,"flip":0.5,"margin":-0.168426,"margin_median":-0.212238,"plain":0.125,"train_loss":5.01202},{"step":3,"flip":0.5,"margin":-0.127907,"margin_median":-0.204835,"plain":0.125,"train_loss":4.98279},{"step":4,"flip":0.5,"margin":-0.0993962,"margin_median":-0.111992,"plain":0.125,"train_loss":4.86497},{"step":5,"flip":0.5,"margin":-0.0679269,"margin_median":-0.0732611,"plain":0.125,"train_loss":4.80474},{"step":6,"flip":0.5,"margin":-0.0653177,"margin_median":-0.10388,"plain":0.125,"train_loss":4.71248}],"status":{"state":"finished","last_step":6,"total_steps":250,"updated_utc":"2026-12-01T10:04:25+00:00"},"metrics":{},"answer_summary":{"reference_step":0,"definition":"Forward-pass answer trajectories, grouped by probe-label prefix.\n\nCorrectness for multi-token answers is teacher-forced top-1 at every answer position,\nnot free generation. Stop probes measure end-token preference after a supplied answer,\nnot the frequency of stopping during generation. Retention is relative to the first\nrecorded snapshot, on exactly the prompts correct at that snapshot.","rows":[{"group":"all","step":0,"n":8,"total":8,"p_target":0.00627801125,"logprob":-5.0846475,"margin":-0.197306625,"accuracy":0.0,"accuracy_n":8,"initially_correct":0,"retention":null},{"group":"all","step":1,"n":8,"total":8,"p_target":0.006679785,"logprob":-5.022265,"margin":-0.19883175,"accuracy":0.0,"accuracy_n":8,"initially_correct":0,"retention":null},{"group":"all","step":2,"n":8,"total":8,"p_target":0.0070834075,"logprob":-4.95982375,"margin":-0.16842588875,"accuracy":0.0,"accuracy_n":8,"initially_correct":0,"retention":null},{"group":"all","step":3,"n":8,"total":8,"p_target":0.00772269875,"logprob":-4.8703899999999996,"margin":-0.1279076125,"accuracy":0.0,"accuracy_n":8,"initially_correct":0,"retention":null},{"group":"all","step":4,"n":8,"total":8,"p_target":0.008249345,"logprob":-4.80345875,"margin":-0.0993963125,"accuracy":0.0,"accuracy_n":8,"initially_correct":0,"retention":null},{"group":"all","step":5,"n":8,"total":8,"p_target":0.0087443525,"logprob":-4.7422787500000005,"margin":-0.0679268875,"accuracy":0.0,"accuracy_n":8,"initially_correct":0,"retention":null},{"group":"all","step":6,"n":8,"total":8,"p_target":0.00916847125,"logprob":-4.69483125,"margin":-0.065317625,"accuracy":0.0,"accuracy_n":8,"initially_correct":0,"retention":null}]}}</script>
+<script type="application/json" id="stats-data">{"metric":"margin","min_effect":0.1,"min_prompts":20,"n_boot":2000,"seed":0,"n_prompts":8,"steps":[0,1,2,3,4,5,6],"noise_measured":false,"scope":"Intervals are over this run's prompts only. They do not cover training seeds or the training data: compare several seeds and a control run (circuitreel changes) before saying the task changed a head.","cells":{}}</script>
+<script>(function () {
+"use strict";
+// v2 intervention metadata as definition-list rows (kinds, site, scope, metrics, reference)
+function interventionMeta(iv, esc) {
+  iv = iv || {};
+  const kinds = Object.entries(iv.kinds || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  const metrics = Object.entries(iv.metrics || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  const ref = iv.reference ? `<dt>mean over</dt><dd>${esc(iv.reference.prompts)} ${esc(iv.reference.source)}</dd>` : "";
+  const n = (iv.list || []).length;
+  if (!n) return `<div><h3>Probe answers only</h3><p>No interventions were recorded.</p></div>`;
+  return `<div><h3>Recorded interventions (${n})</h3><dl>${kinds}<dt>site</dt><dd>${esc(iv.site || "—")}</dd>` +
+    `<dt>scope</dt><dd>${esc(iv.scope || "—")}</dd>${ref}${metrics}</dl></div>`;
+}
+// Read-only training monitor. No controls: everything is shown at once.
+// Embedded data renders offline; when served live (data-live="1") it re-reads run.json.
+const $ = (id) => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+const LIVE = document.body.dataset.live === "1";
+let RUN = JSON.parse($("run-data").textContent);
+// verdicts per intervention cell (circuitreel.stats.dashboard_stats), computed in Python at export or by
+// `circuitreel serve` (/stats.json); null in pages rendered without them
+let STATS = JSON.parse(($("stats-data") || { textContent: "null" }).textContent);
+
+const tokenString = (run, id) => run.vocab ? run.vocab[id] : ((run.token_strings || {})[id] ?? String(id));
+const isNum = (x) => typeof x === "number" && isFinite(x);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const fmtStep = (s) => Number(s).toLocaleString("en-US");
+const fmtP = (x) => !isNum(x) ? "—" : (x >= 0.001 || x === 0 ? x.toFixed(3) : x.toExponential(1));
+const fmtD = (x) => !isNum(x) ? "—" : (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(3);
+const pct = (x) => !isNum(x) ? "—" : (100 * x).toFixed(1) + "%";
+const mean = (xs) => { const v = xs.filter(isNum); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const tok = (p, i) => `${esc(p.tokens[i])}<sub>${i}</sub>`;
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const tip = $("tooltip");
+function showTip(html, x, y) {
+  tip.innerHTML = html; tip.hidden = false;
+  const r = tip.getBoundingClientRect();
+  tip.style.left = Math.min(x + 14, innerWidth - r.width - 8) + "px";
+  tip.style.top = Math.max(8, y - r.height - 10) + "px";
+}
+const hideTip = () => { tip.hidden = true; };
+function hover(node, html) { node.addEventListener("pointermove", (e) => showTip(html(), e.clientX, e.clientY)); node.addEventListener("pointerleave", hideTip); }
+const VIR = ["#440154", "#482878", "#3e4a89", "#31688e", "#26828e", "#1f9e89", "#35b779", "#6ece58", "#b5de2b", "#fde725"];
+function viridis(t) {
+  t = Math.max(0, Math.min(1, t)) * (VIR.length - 1);
+  const i = Math.min(VIR.length - 2, Math.floor(t)), f = t - i, ch = (h, k) => parseInt(h.slice(1 + 2 * k, 3 + 2 * k), 16);
+  return "#" + [0, 1, 2].map((k) => Math.round(ch(VIR[i], k) + (ch(VIR[i + 1], k) - ch(VIR[i], k)) * f).toString(16).padStart(2, "0")).join("");
+}
+const diverging = (d, ext) => d === null ? "var(--mid)" :
+  `color-mix(in srgb, ${d < 0 ? "var(--neg)" : "var(--pos)"} ${Math.round(Math.min(1, Math.abs(d) / ext) * 100)}%, var(--mid))`;
+
+// ------------------------------------------------------------ derived series
+function derive(run) {
+  const steps = run.steps, heads = run.probe.heads, prompts = run.prompts;
+  const obs = {};
+  for (const o of run.observations) (obs[o.step] = obs[o.step] || {})[o.prompt] = o;
+  const at = (s, pid) => (obs[s] || {})[pid] || null;
+  const base = (o) => (o && o.baseline && isNum(o.baseline.p_target) ? o.baseline.p_target : null);
+  const scal = {};
+  for (const r of run.scalars || []) scal[r.step] = r;
+  for (const r of run.train_loss || []) if (isNum(r.loss)) (scal[r.step] = scal[r.step] || { step: r.step }).train_loss = scal[r.step].train_loss ?? r.loss;
+  const keys = [...new Set((run.scalars || []).flatMap((r) => Object.keys(r)).filter((k) => k !== "step"))];
+  if (!keys.includes("train_loss") && Object.values(scal).some((r) => isNum(r.train_loss))) keys.push("train_loss");
+  const meanP = steps.map((s) => mean(prompts.map((p) => base(at(s, p.id)))));
+  const correct = steps.map((s) => prompts.filter((p) => { const o = at(s, p.id); return o && o.baseline && (typeof o.baseline.correct === "boolean" ? o.baseline.correct : o.baseline.top_id === p.target_id); }).length);
+  // causal metric: the logit margin (target logit - best other logit) when recorded. Unlike P and
+  // log P it keeps moving as the model grows confident (log P -> 0 as P -> 1). v1 runs: log P.
+  const metric = run.observations.some((o) => o.baseline && isNum(o.baseline.margin)) ? "margin" : "logprob";
+  const ivs = (run.interventions && run.interventions.list) || [];
+  const kinds = Object.keys((run.interventions && run.interventions.kinds) || {});
+  const delta = (iid, m = metric) => steps.map((s) => mean(prompts.map((p) => {
+    const o = at(s, p.id), e = o && o.effects ? o.effects[iid] : null;
+    // reference: the untouched copy of this prompt in the same forward pass when recorded (e.ref), else the baseline pass
+    const r = e && isNum(e.ref) && o.null ? o.null[e.ref] : null, b = r ? r[m] : (o && o.baseline ? o.baseline[m] : null);
+    return e && isNum(e[m]) && isNum(b) ? e[m] - b : null;
+  })));
+  const has = (iid) => ivs.some((d) => d.id === iid);
+  // prompt groups: the label prefix before the first ":" (as in circuitreel.stats); one group = no split
+  const groupOf = (p) => (p.label && p.label.includes(":") ? p.label.split(":", 1)[0] : "all");
+  const promptGroups = {};
+  for (const p of prompts) (promptGroups[groupOf(p)] = promptGroups[groupOf(p)] || []).push(p);
+  const deltaIn = (iid, ps, m = metric) => steps.map((s) => mean(ps.map((p) => {
+    const o = at(s, p.id), e = o && o.effects ? o.effects[iid] : null;
+    const r = e && isNum(e.ref) && o.null ? o.null[e.ref] : null, b = r ? r[m] : (o && o.baseline ? o.baseline[m] : null);
+    return e && isNum(e[m]) && isNum(b) ? e[m] - b : null;
+  })));
+  const importance = {};               // importance[kind][headId] -> series of Δ metric
+  for (const k of kinds) { importance[k] = {}; for (const h of heads) if (has(`${k}/${h.id}`)) importance[k][h.id] = delta(`${k}/${h.id}`); }
+  const mlps = ivs.filter((d) => d.target === "mlp");
+  const mlpEffects = {};               // [kind]["mlp_L3"] -> series; a layer's whole MLP as one component
+  for (const k of kinds) { mlpEffects[k] = {}; for (const d of mlps.filter((x) => x.kind === k)) mlpEffects[k][d.id.split("/")[1]] = delta(d.id); }
+  const layers = ivs.filter((d) => d.target === "layer");
+  const layerEffects = {};
+  for (const k of kinds) { layerEffects[k] = {}; for (const d of layers.filter((x) => x.kind === k)) layerEffects[k][d.id.split("/")[1]] = delta(d.id); }
+  const groupDefs = ivs.filter((d) => d.target === "answer_top" || d.target === "random");
+  const members = {}; for (const r of run.group_members || []) members[r.step] = r.members;
+  const groups = {};                   // groups[kind] = {top, random, sumOfParts, k}
+  for (const k of kinds) {
+    const top = groupDefs.find((d) => d.kind === k && d.target === "answer_top"), rnd = groupDefs.find((d) => d.kind === k && d.target === "random");
+    if (!top) continue;
+    const topName = top.id.split("/")[1];
+    const sumParts = steps.map((s, i) => {
+      const ms = (members[s] || {})[topName];
+      if (!ms) return null;
+      const parts = ms.map((hid) => (importance[k][hid] || [])[i]);
+      return parts.every(isNum) ? parts.reduce((a, b) => a + b, 0) : null;
+    });
+    groups[k] = { k: top.k, topName, top: delta(top.id), random: rnd ? delta(rnd.id) : null, sumParts };
+  }
+  // direct logit attribution (optional): the change in margin through the direct path alone if the
+  // head were replaced, i.e. minus its recorded contribution, so the sign matches the ablation panels
+  const directLoss = {}, gap = {};     // [kind][headId] -> series; gap = measured Δ − direct Δ
+  for (const k of kinds) {
+    directLoss[k] = {}; gap[k] = {};
+    for (const h of heads) {
+      const ser = steps.map((s) => mean(prompts.map((p) => {
+        const o = at(s, p.id), d = o && o.direct ? o.direct[h.id] : null;
+        return d && isNum(d[k]) ? -d[k] : null;
+      })));
+      if (!ser.some(isNum)) continue;
+      directLoss[k][h.id] = ser;
+      const tot = importance[k][h.id] ? delta(`${k}/${h.id}`, "margin") : null;
+      if (tot) gap[k][h.id] = ser.map((v, i) => (isNum(v) && isNum(tot[i]) ? tot[i] - v : null));
+    }
+  }
+  // numerical floor per step (when null references were recorded): repeat = two untouched copies in one
+  // pass; offset = an untouched copy in an intervention pass vs the separate baseline pass (largest over prompts)
+  const noiseOf = (key) => steps.map((s) => { const v = prompts.map((p) => { const o = at(s, p.id); return o && o.noise ? o.noise[key] : null; }).filter(isNum); return v.length ? Math.max(...v) : null; });
+  const floor = { repeat: noiseOf(metric + "_repeat"), offset: noiseOf(metric + "_offset") };
+  const meanMargin = steps.map((s) => mean(prompts.map((p) => { const o = at(s, p.id); return o && o.baseline ? o.baseline.margin : null; })));
+  const meanLogP = steps.map((s) => mean(prompts.map((p) => { const o = at(s, p.id); return o && o.baseline ? o.baseline.logprob : null; })));
+  const answerAttn = {};
+  for (const h of heads) {
+    answerAttn[h.id] = steps.map((s) => mean(prompts.map((p) => {
+      const o = at(s, p.id), att = o && o.attention && o.attention[h.id];
+      const pos = p.token_ids.map((t, i) => (i < p.query_position && t === p.target_id ? i : -1)).filter((i) => i >= 0);
+      if (!att || !att.weights || !pos.length) return null;
+      return pos.reduce((acc, i) => acc + (isNum(att.weights[i]) ? att.weights[i] : 0), 0);
+    })));
+  }
+  // attention statistics over every query position (optional; older records and the Unsloth
+  // adapter have none): the largest pre-softmax logit (max over prompts) and the mean row entropy
+  const maxLogit = {}, entropy = {};
+  for (const h of heads) {
+    const att = (s, p) => { const o = at(s, p.id); return (o && o.attention && o.attention[h.id]) || null; };
+    const ml = steps.map((s) => { const v = prompts.map((p) => (att(s, p) || {}).max_logit).filter(isNum); return v.length ? Math.max(...v) : null; });
+    const en = steps.map((s) => mean(prompts.map((p) => (att(s, p) || {}).entropy)));
+    maxLogit[h.id] = ml; entropy[h.id] = en;   // every head gets a row; null = not recorded
+  }
+  const M = metric === "margin" ? { name: "logit margin", short: "margin", unit: "logits", tip: (v) => "" }
+                                : { name: "log P(target)", short: "log P", unit: "nats", tip: (v) => (isNum(v) ? ` (P × ${Math.exp(v).toPrecision(3)})` : "") };
+  return { steps, heads, prompts, at, base, scal, keys, meanP, meanLogP, meanMargin, correct, kinds, importance, directLoss, gap, floor, mlpEffects, promptGroups, deltaIn, ivs, layerEffects, groups, members, answerAttn, maxLogit, entropy, metric, M };
+}
+
+// ------------------------------------------------------------ generic line chart
+function lineChart(box, D, series, opts) {
+  box.innerHTML = "";
+  const W = opts.w || 640, H = opts.h || 240, ml = 46, mr = 12, mt = 10, mb = 34;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": opts.label }, box);
+  const steps = D.steps, x0 = steps[0], x1 = Math.max(steps[steps.length - 1], x0 + 1);
+  const all = series.flatMap((s) => s.values).filter(isNum);
+  let y0 = opts.y0 ?? Math.min(0, ...all), y1 = opts.y1 ?? (all.length ? Math.max(...all) * 1.05 : 1);
+  if (y1 <= y0) y1 = y0 + 1;
+  const X = (s) => ml + (s - x0) / (x1 - x0) * (W - ml - mr), Y = (v) => mt + (1 - (v - y0) / (y1 - y0)) * (H - mt - mb);
+  const ax = el("g", { class: "axis" }, svg);
+  const yt = opts.yticks || [0, .25, .5, .75, 1].map((f) => y0 + f * (y1 - y0));
+  for (const v of yt) {
+    el("line", { x1: ml, x2: W - mr, y1: Y(v), y2: Y(v), class: "gridline" }, ax);
+    el("text", { x: ml - 6, y: Y(v) + 4, "text-anchor": "end" }, ax).textContent = opts.yfmt ? opts.yfmt(v) : v.toFixed(2);
+  }
+  const raw = (x1 - x0) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))), ts = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((t) => t >= raw);
+  for (let t = Math.ceil(x0 / ts) * ts; t <= x1; t += ts) el("text", { x: X(t), y: H - mb + 15, "text-anchor": "middle" }, ax).textContent = fmtStep(t);
+  el("text", { x: (ml + W - mr) / 2, y: H - 4, "text-anchor": "middle" }, ax).textContent = "optimiser step";
+  for (const m of opts.marks || []) {           // e.g. steps where a dynamic group's membership changes
+    el("line", { x1: X(m.step), x2: X(m.step), y1: mt, y2: H - mb, stroke: "var(--text-dim)", "stroke-dasharray": "2 3", "stroke-width": 1, "data-mark": m.step, "pointer-events": "none" }, svg);
+  }
+  for (const r of opts.refs || []) {
+    el("line", { x1: ml, x2: W - mr, y1: Y(r.v), y2: Y(r.v), stroke: "var(--text-dim)", "stroke-dasharray": "4 3", "stroke-width": 1 }, svg);
+    el("text", { x: W - mr, y: Y(r.v) - 4, "text-anchor": "end", class: "axis" }, svg).textContent = r.label;
+  }
+  for (const s of series) {
+    let d = "", pen = false;
+    steps.forEach((st, i) => { const v = s.values[i]; if (!isNum(v)) { pen = false; return; } d += (pen ? "L" : "M") + X(st).toFixed(1) + " " + Y(v).toFixed(1); pen = true; });
+    el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "data-series": s.key }, svg);
+    const li = s.values.map(isNum).lastIndexOf(true);
+    if (li >= 0) el("circle", { cx: X(steps[li]), cy: Y(s.values[li]), r: 3.5, fill: s.color }, svg);
+  }
+  const cross = el("line", { y1: mt, y2: H - mb, stroke: "var(--text-dim)", visibility: "hidden", "pointer-events": "none" }, svg);
+  const hit = el("rect", { x: ml, y: mt, width: W - ml - mr, height: H - mt - mb, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (e) => {
+    const r = svg.getBoundingClientRect(), sx = (e.clientX - r.left) / r.width * W, target = x0 + (sx - ml) / (W - ml - mr) * (x1 - x0);
+    let i = 0; steps.forEach((s, j) => { if (Math.abs(s - target) < Math.abs(steps[i] - target)) i = j; });
+    cross.setAttribute("x1", X(steps[i])); cross.setAttribute("x2", X(steps[i])); cross.setAttribute("visibility", "visible");
+    showTip(`<b>step ${fmtStep(steps[i])}</b>` + series.map((s) => `<br>${esc(s.label)}: ${opts.vfmt ? opts.vfmt(s.values[i]) : fmtP(s.values[i])}`).join("") +
+      (opts.extraTip ? opts.extraTip(i) : ""), e.clientX, e.clientY);
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); hideTip(); });
+}
+function spark(values, color) {
+  const v = values.filter(isNum);
+  if (v.length < 2) return "";
+  const lo = Math.min(...v), hi = Math.max(...v), n = values.length;
+  let d = "", pen = false;
+  values.forEach((x, i) => { if (!isNum(x)) { pen = false; return; } d += (pen ? "L" : "M") + (i / (n - 1) * 100).toFixed(2) + " " + (24 - (hi > lo ? (x - lo) / (hi - lo) : .5) * 22).toFixed(2); pen = true; });
+  return `<svg viewBox="0 0 100 26" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="${color}" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>`;
+}
+
+// ------------------------------------------------------------ heatmap (heads × steps)
+function heatmap(box, D, values, color, fmt, label, rowsIn, colorValues) {
+  box.innerHTML = "";
+  // rows: heads by default (last layer on top); or e.g. layers [{id, layer, label}]
+  const rows = rowsIn || [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
+  // many heads (e.g. GPT-2's 144): thinner rows, one label per layer
+  const dense = rows.length > 24, rowH = dense ? Math.max(4, Math.floor(576 / rows.length)) : 22, gap = dense ? 0 : 1;
+  const W = 640, ml = 52, mr = 8, mt = 4, mb = 34, H = mt + rows.length * rowH + mb;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label, style: `max-width:${Math.round(W * 1.15)}px` }, box);
+  const n = D.steps.length, cw = (W - ml - mr) / Math.max(1, n);
+  rows.forEach((h, r) => {
+    const y = mt + r * rowH;
+    const firstOfLayer = r === 0 || rows[r - 1].layer !== h.layer;
+    if (!dense) el("text", { x: ml - 8, y: y + rowH / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = h.label || `L${h.layer} H${h.head}`;
+    else if (firstOfLayer) {
+      const n = rows.filter((x) => x.layer === h.layer).length;
+      el("text", { x: ml - 8, y: y + (n * rowH) / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = `L${h.layer}`;
+    }
+    if (r > 0 && rows[r - 1].layer !== h.layer) el("line", { x1: ml, x2: W - mr, y1: y - 0.5, y2: y - 0.5, stroke: "var(--panel)", "stroke-width": 2 }, svg);
+    values[h.id].forEach((v, i) => {
+      const c = el("rect", { x: ml + i * cw, y: y + gap, width: cw + 0.4, height: rowH - 2 * gap + (dense ? 0.4 : 0), fill: color(colorValues ? colorValues[h.id][i] : v), "data-head": h.id, "data-step": D.steps[i] }, svg);
+      hover(c, () => `<b>${h.label || h.id}</b> · step ${fmtStep(D.steps[i])}<br>${fmt(v, h.id, i)}`);
+    });
+  });
+  const ax = el("g", { class: "axis" }, svg), x0 = D.steps[0], x1 = D.steps[n - 1];
+  const raw = Math.max(1, (x1 - x0) / 5), mag = Math.pow(10, Math.floor(Math.log10(raw))), ts = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((t) => t >= raw);
+  for (let t = Math.ceil(x0 / ts) * ts; t <= x1; t += ts) {
+    const i = D.steps.reduce((b, s, j) => (Math.abs(s - t) < Math.abs(D.steps[b] - t) ? j : b), 0);
+    el("text", { x: ml + (i + 0.5) * cw, y: H - mb + 15, "text-anchor": "middle" }, ax).textContent = fmtStep(t);
+  }
+  el("text", { x: (ml + W - mr) / 2, y: H - 4, "text-anchor": "middle" }, ax).textContent = "optimiser step (one column per recorded step)";
+}
+
+// ------------------------------------------------------------ render
+function render() {
+  const run = RUN, D = derive(run), st = run.status || {}, last = D.steps.length - 1, s = D.steps[last];
+  const info = run.run || {}, m = run.metrics || {};
+  $("run-chip").textContent = `${info.name || info.id} · seed ${info.seed ?? "?"}`;
+  const live = st.state === "running";
+  $("status-chip").className = "chip status " + (live ? "live" : "done");
+  $("status-chip").textContent = live ? "training" : "finished";
+  const total = st.total_steps || null;
+  $("progress-text").textContent = total ? `step ${fmtStep(s)} of ${fmtStep(total)} (${(100 * s / total).toFixed(0)}%)` : `step ${fmtStep(s)}`;
+  $("progress-fill").style.width = total ? Math.min(100, 100 * s / total) + "%" : "100%";
+  $("sampling-text").textContent = `${run.probe.interval ? `probed every ${run.probe.interval} optimiser steps` : "probed at chosen optimiser steps"} · ${D.steps.length} recorded steps · ${D.prompts.length} probe prompts × ${D.heads.length} heads`;
+
+  // KPIs
+  const chance = info.chance || {};
+  const accKey = D.keys.find((k) => /acc/i.test(k));
+  const accSeries = accKey ? D.steps.map((x) => (D.scal[x] || {})[accKey] ?? null) : null;
+  const lossSeries = D.steps.map((x) => (D.scal[x] || {}).train_loss ?? null);
+  const lastNum = (a) => { for (let i = a.length - 1; i >= 0; i--) if (isNum(a[i])) return a[i]; return null; };
+  const kpis = [
+    { k: "optimiser step", v: fmtStep(s), s: live ? "training in progress" : "training finished", id: "kpi-step" },
+    accSeries ? { k: accKey.replace(/_/g, " "), v: pct(lastNum(accSeries)), s: isNum(chance.copy_random_context_label) ? `chance ${pct(chance.copy_random_context_label)} (random context label) · ${pct(chance.uniform_label)} uniform` : "", sp: spark(accSeries, "var(--s3)"), id: "kpi-acc" } : null,
+    { k: "training loss", v: isNum(lastNum(lossSeries)) ? lastNum(lossSeries).toFixed(4) : "—", s: "latest sampled training batch", sp: spark(lossSeries, "var(--s2)"), id: "kpi-loss" },
+    { k: "probe prompts predicted correctly", v: `${D.correct[last]} / ${D.prompts.length}`, s: "baseline top-1 equals the expected token", sp: spark(D.correct, "var(--s1)"), id: "kpi-correct" },
+    { k: "mean P(expected token), probes", v: fmtP(D.meanP[last]), s: `log P ${isNum(D.meanLogP[last]) ? D.meanLogP[last].toFixed(4) : "—"} · margin ${isNum(D.meanMargin[last]) ? D.meanMargin[last].toFixed(2) : "—"} at step ${fmtStep(s)}`, sp: spark(D.meanMargin.some(isNum) ? D.meanMargin : D.meanLogP.some(isNum) ? D.meanLogP : D.meanP, "var(--s1)"), id: "kpi-meanp" },
+  ].filter(Boolean);
+  $("kpis").innerHTML = kpis.map((x) => `<div class="kpi" data-testid="${x.id}"><div class="k">${esc(x.k)}</div><div class="v">${x.v}</div><div class="s">${esc(x.s)}</div>${x.sp || ""}</div>`).join("");
+
+  const answerRows = (run.answer_summary || {}).rows || [];
+  $("answers-panel").style.display = answerRows.length ? "" : "none";
+  $("answers-groups").innerHTML = "";
+  for (const group of [...new Set(answerRows.map((r) => r.group))]) {
+    const rows = answerRows.filter((r) => r.group === group);
+    const box = document.createElement("div");
+    box.innerHTML = `<h3>${esc(group)}</h3><div class="chart"></div><table><thead><tr><th>Step</th><th>n</th><th>P(answer)</th><th>log P</th><th>Margin</th><th>Accuracy (n)</th><th>Retention</th></tr></thead><tbody>` +
+      rows.map((r) => `<tr><td>${fmtStep(r.step)}</td><td>${esc(r.n)}/${esc(r.total)}</td><td>${fmtP(r.p_target)}</td><td>${fmtD(r.logprob)}</td><td>${fmtD(r.margin)}</td><td>${pct(r.accuracy)} (${esc(r.accuracy_n ?? r.n)})</td><td>${pct(r.retention)} (${esc(r.initially_correct)} initially correct)</td></tr>`).join("") + `</tbody></table>`;
+    $("answers-groups").appendChild(box);
+    lineChart(box.querySelector(".chart"), D, [
+      {key: "accuracy", label: "answer accuracy", color: "var(--s1)", values: rows.map((r) => r.accuracy)},
+      {key: "retention", label: "retention of initially correct probes", color: "var(--s2)", values: rows.map((r) => r.retention)}
+    ], {y0: 0, y1: 1, label: group, vfmt: pct});
+  }
+  if (run.probe.measurement === "answers_only") {
+    for (const id of ["importance-mean", "importance-zero", "groups", "answer-attn", "layers", "latest"]) {
+      const node = $(id);
+      if (node) node.closest("section").style.display = "none";
+    }
+  }
+
+  // learning curves: unit-interval series share one axis
+  const unitKeys = D.keys.filter((k) => k !== "train_loss" && D.steps.every((x) => { const v = (D.scal[x] || {})[k]; return v == null || (v >= 0 && v <= 1); }));
+  const palette = ["var(--s3)", "var(--s2)"];
+  const curves = unitKeys.map((k, i) => ({ key: k, label: k.replace(/_/g, " "), color: palette[i % 2], values: D.steps.map((x) => (D.scal[x] || {})[k] ?? null) }));
+  curves.push({ key: "mean_p_target", label: "mean P(expected token) over probe prompts", color: "var(--s1)", values: D.meanP });
+  const refs = isNum(chance.copy_random_context_label) ? [{ v: chance.copy_random_context_label, label: `chance ${pct(chance.copy_random_context_label)}` }] : [];
+  lineChart($("curves"), D, curves, { y0: 0, y1: 1, refs, label: "Learning curves", vfmt: (v) => fmtP(v) });
+  $("curves-hint").textContent = unitKeys.length ? (info.eval_hook || "metric from the recorder's eval hook") + " · plus probe-prompt probability" : "probe-prompt probability";
+  $("curves-legend").innerHTML = curves.map((c) => `<span><span class="sw" style="background:${c.color}"></span>${esc(c.label)}</span>`).join("") +
+    (refs.length ? `<span><span class="sw dash"></span>chance: copy a random label from the context</span>` : "");
+  const lossVals = lossSeries.filter(isNum);
+  if (lossVals.length) lineChart($("loss"), D, [{ key: "train_loss", label: "training loss", color: "var(--s2)", values: lossSeries }], { y0: 0, label: "Training loss", vfmt: (v) => (isNum(v) ? v.toFixed(4) : "—"), yfmt: (v) => v.toFixed(2) });
+  else $("loss").innerHTML = `<p class="empty">no training loss recorded yet</p>`;
+
+  // heatmaps
+  // colour scales: 95th percentile of |Δ| (larger values clipped, exact on hover). Single heads share
+  // one scale across mean and zero ablation; whole layers get their own (their effects are far larger)
+  const p95 = (series) => {
+    const v = series.flat().filter(isNum).map(Math.abs).sort((a, b) => a - b);
+    return Math.max(0.05, v.length ? v[Math.floor(0.95 * (v.length - 1))] : 0.05);
+  };
+  const ext = p95(D.kinds.flatMap((k) => Object.values(D.importance[k] || {})));
+  const extLayers = p95(D.kinds.flatMap((k) => Object.values(D.layerEffects[k] || {})));
+  const ramp = `<span class="ramp" style="background:linear-gradient(90deg, var(--neg), var(--mid), var(--pos))"></span>`;
+  const maxOf = (a) => { const v = a.filter(isNum); return v.length ? Math.max(...v) : null; };
+  const fRepeat = maxOf(D.floor.repeat), fOffset = maxOf(D.floor.offset);
+  const floorNote = isNum(fRepeat) ? `<span data-testid="floor-note">measured against an untouched copy of each prompt in the same forward pass. Numerical floor: two untouched copies differ by at most ${fRepeat.toPrecision(2)} ${D.M.unit}; the separate baseline pass differs by up to ${isNum(fOffset) ? fOffset.toPrecision(2) : "—"} (removed by the pairing).</span>` : "";
+  // verdicts (circuitreel.stats): only cells whose 95% interval over the probe prompts excludes 0 and whose
+  // |mean| reaches min_effect are coloured; the rest are drawn neutral. Cells without a verdict yet (a live
+  // step newer than the last stats.json, or a page rendered without stats) keep their colour and say so.
+  const S = STATS && STATS.metric === D.metric ? STATS : null;
+  const vAt = (iid, i) => (S && S.steps[i] === D.steps[i] && S.cells[iid] ? S.cells[iid][i] : undefined);
+  const judged = (kind, vals) => Object.fromEntries(Object.entries(vals).map(([id, ser]) => [id, ser.map((v, i) => {
+    const r = vAt(`${kind}/${id}`, i);
+    return isNum(v) && r && r[0] !== "detected" ? 0 : v;
+  })]));
+  const VTXT = { detected: "detected", small: "small: below the minimum effect", uncertain: "uncertain: the interval includes 0",
+                 within_noise: "within the numerical floor" };
+  const verdict = (kind) => (v, id, i) => {
+    if (!isNum(v)) return "";
+    const r = vAt(`${kind}/${id}`, i);
+    if (r === undefined) return S ? "<br><i>verdict pending</i>" : "";
+    if (!r) return "";
+    return `<br>${VTXT[r[0]] || r[0]} · 95% interval [${fmtD(r[1])}, ${fmtD(r[2])}] over ${S.n_prompts} prompts`;
+  };
+  const tip = (kind, f) => (v, id, i) => f(v) + verdict(kind)(v, id, i);
+  const verdictNote = S ? `<span data-testid="verdict-note">coloured: the 95% interval over the ${S.n_prompts} probe prompts excludes 0 and |Δ| ≥ ${S.min_effect} ${D.M.unit}; other cells are drawn neutral (hover for the verdict). One run: other seeds or a control run can differ.${S.n_prompts < S.min_prompts ? ` Fewer than ${S.min_prompts} prompts: the intervals are too narrow, so treat the colours as provisional.` : ""}</span>` : "";
+  const scaleNote = (e) => `<span>scale ±${e.toFixed(2)} ${D.M.unit} (95th percentile of |Δ|; larger values clipped, exact values on hover)</span>`;
+  $("importance-mean-hint").innerHTML = `mean Δ ${D.M.name} over probe prompts when one head's output is replaced by its mean (recorded intervention)`;
+  for (const k of ["mean", "zero"]) {
+    const vals = D.importance[k] || {};
+    if (!Object.keys(vals).length) {
+      $(`importance-${k}`).innerHTML = `<p class="empty">${k} ablation was not recorded in this run</p>`; $(`importance-${k}-legend`).innerHTML = ""; continue;
+    }
+    heatmap($(`importance-${k}`), D, vals, (v) => diverging(v, ext), tip(k, (v) => `${k} ablation: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`), `Head importance, ${k} ablation`, null, judged(k, vals));
+    $(`importance-${k}-legend`).innerHTML = `<span>head helps (ablating lowers the ${D.M.short}) ${ramp} head hurts</span>${scaleNote(ext)}${verdictNote}${floorNote}`;
+  }
+  // patching panels (only when recorded): same cells as the ablation panels, different replacement
+  const hasKind = (k) => Object.keys(D.importance[k] || {}).length > 0;
+  $("patch-panel").style.display = hasKind("patch") ? "" : "none";
+  if (hasKind("patch")) {
+    heatmap($("importance-patch"), D, D.importance.patch, (v) => diverging(v, ext), tip("patch", (v) => `patched from the corrupted prompt: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`), "Head importance, patched from the corrupted prompt", null, judged("patch", D.importance.patch));
+    $("importance-patch-hint").innerHTML = `mean Δ ${D.M.name} when one head's output is replaced by its output on the prompt's corrupted twin (recorded intervention). Only what differs between the two prompts is removed.`;
+    $("importance-patch-legend").innerHTML = `<span>head carries what distinguishes the prompt ${ramp} head hurts</span>${scaleNote(ext)}${verdictNote}`;
+  }
+  $("base-row").style.display = hasKind("base") ? "" : "none";
+  if (hasKind("base")) {
+    heatmap($("importance-base"), D, D.importance.base, (v) => diverging(v, ext), tip("base", (v) => `base-model output patched in: Δ ${D.M.name} = ${fmtD(v)}${D.M.tip(v)}`), "What fine-tuning changed, per head", null, judged("base", D.importance.base));
+    $("importance-base-hint").innerHTML = `mean Δ ${D.M.name} when one head's output is replaced by the base model's output for that head on the same prompt (recorded intervention). Step 0 is 0 when training starts from the base model.`;
+    $("importance-base-legend").innerHTML = `<span>the change to this head helps ${ramp} the change hurts</span>${scaleNote(ext)}${verdictNote}`;
+    const lb = D.layerEffects.base || {};
+    if (Object.keys(lb).length) {
+      const rows = Object.keys(lb).map((id) => ({ id, layer: +id.replace("layer_L", ""), label: id.replace("layer_", "") })).sort((a, b) => b.layer - a.layer);
+      const extB = p95(Object.values(lb));
+      heatmap($("layers-base"), D, lb, (v) => diverging(v, extB), tip("base", (v) => `all heads of the layer set to their base-model outputs: Δ ${D.M.name} = ${fmtD(v)}`), "What fine-tuning changed, per layer", rows, judged("base", lb));
+      $("layers-base-hint").textContent = `all recorded heads of a layer set to their base-model outputs together, Δ ${D.M.name}, mean over probe prompts`;
+      $("layers-base-legend").innerHTML = `<span>the change to this layer's attention helps ${ramp} hurts</span>${scaleNote(extB)}${verdictNote}`;
+    } else { $("layers-base").innerHTML = `<p class="empty">no layer groups in this run</p>`; $("layers-base-hint").textContent = ""; $("layers-base-legend").innerHTML = ""; }
+  }
+  // direct effect and the gap to the measured effect (only when the run recorded direct attribution)
+  const dk = ["mean", "zero"].find((k) => Object.keys(D.directLoss[k] || {}).length);
+  $("direct-row").style.display = dk ? "" : "none";
+  if (dk) {
+    const how = dk === "mean" ? "replaced by its mean" : "set to 0";
+    heatmap($("direct"), D, D.directLoss[dk], (v) => diverging(v, ext), (v) => `direct path only: Δ logit margin = ${fmtD(v)}`, "Direct effect per head over training");
+    $("direct-hint").innerHTML = `computed, not an intervention: the change in logit margin if the head's output were ${how} and nothing downstream reacted (output projection → final norm, frozen → unembedding)`;
+    $("direct-legend").innerHTML = `<span>head writes towards the answer ${ramp} head writes against it</span>${scaleNote(ext)}<span>same scale as the ablation panels</span>`;
+    const gv = D.gap[dk] || {};
+    if (Object.keys(gv).length) {
+      const extGap = p95(Object.values(gv));
+      heatmap($("gap"), D, gv, (v) => diverging(v, extGap), (v) => (isNum(v) ? `measured Δ − direct Δ = ${fmtD(v)} logits` : "head not ablated at this step"), "Measured minus direct effect per head over training");
+      $("gap-hint").innerHTML = `measured ${dk}-ablation Δ logit margin minus the direct Δ. Near 0: the head acts directly on the answer.`;
+      $("gap-legend").innerHTML = `<span>head also works through later layers (measured loss larger than direct) ${ramp} later layers make up for the loss, or the head's indirect effect opposes its direct one</span>${scaleNote(extGap)}`;
+    } else { $("gap").innerHTML = `<p class="empty">no ${dk} ablation of single heads on the logit margin to compare with</p>`; $("gap-hint").textContent = ""; $("gap-legend").innerHTML = ""; }
+  }
+  // do heads share the work? joint ablation of the top-k answer-attending heads vs the sum of their parts vs a random control
+  const gk = D.groups.mean ? "mean" : D.groups.zero ? "zero" : null;
+  if (gk) {
+    const G = D.groups[gk];
+    const series = [{ key: "top", label: `top-${G.k} answer-attending heads, ablated together`, color: "var(--neg)", values: G.top },
+                    { key: "sum", label: `sum of the same heads' individual effects`, color: "var(--s1)", values: G.sumParts }];
+    if (G.random) series.push({ key: "random", label: `${G.k} random other heads from the same layers, together (control)`, color: "var(--text-dim)", values: G.random });
+    const vals = series.flatMap((x) => x.values).filter(isNum);
+    const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals), pad = 0.05 * (hi - lo || 1);
+    // membership of the dynamic groups can change between steps: mark it, and list members on hover
+    const mem = (st) => (D.members[st] || {});
+    const ctrlName = `random${G.k}`;
+    const marks = D.steps.filter((st, i) => i > 0 && (mem(st)[G.topName] || []).join() !== (mem(D.steps[i - 1])[G.topName] || []).join())
+      .map((st) => ({ step: st }));
+    lineChart($("groups"), D, series, { y0: lo - pad, y1: hi + pad, refs: [{ v: 0, label: "no effect" }], label: "Joint vs individual head effects",
+      vfmt: (v) => (isNum(v) ? fmtD(v) + " " + D.M.unit : "—"), yfmt: (v) => v.toFixed(1), marks,
+      extraTip: (i) => { const m = mem(D.steps[i]); return m[G.topName] ? `<br><span class="mono">top-${G.k}: ${m[G.topName].join(", ")} · control: ${(m[ctrlName] || []).join(", ")}</span>` : ""; } });
+    const latest = (D.members[s] || {})[G.topName];
+    $("groups-hint").innerHTML = `Δ ${D.M.name}, ${gk} ablation, mean over probe prompts. A joint effect far below the sum of parts means the heads back each other up; the random group is the control. ` +
+      `Dotted lines: the top-${G.k} membership changed (${marks.length}×), so jumps there compare different heads.` +
+      (latest ? ` Top-${G.k} at step ${fmtStep(s)}: <span class="mono">${latest.join(", ")}</span>` : "");
+    $("groups-legend").innerHTML = series.map((x) => `<span><span class="sw" style="background:${x.color}"></span>${esc(x.label)}</span>`).join("");
+  } else {
+    $("groups").innerHTML = `<p class="empty">no group ablations in this run (needs answer_group_k and target tokens that occur earlier in the probe prompts)</p>`;
+    $("groups-hint").textContent = ""; $("groups-legend").innerHTML = "";
+  }
+  // MLP layers (only when the run has MLP taps): the kind shown is the first recorded of base, mean, zero
+  const mk = ["base", "mean", "zero", "patch"].find((k) => Object.keys((D.mlpEffects || {})[k] || {}).length);
+  $("mlp-panel").style.display = mk ? "" : "none";
+  if (mk) {
+    const rows = Object.keys(D.mlpEffects[mk]).map((id) => ({ id, layer: +id.replace("mlp_L", ""), label: id.replace("mlp_", "MLP ") })).sort((a, b) => b.layer - a.layer);
+    const extM = p95(Object.values(D.mlpEffects[mk]));
+    const what = { base: "set to its base-model output", mean: "replaced by its mean output", zero: "set to 0", patch: "replaced by its output on the corrupted prompt" }[mk];
+    heatmap($("mlp"), D, D.mlpEffects[mk], (v) => diverging(v, extM), (v) => `the layer's MLP ${what}: Δ ${D.M.name} = ${fmtD(v)}`, "MLP layers over training", rows);
+    $("mlp-hint").textContent = `each layer's whole MLP output ${what} (recorded intervention), Δ ${D.M.name}, mean over probe prompts` +
+      (D.kinds.length > 1 ? ` · other recorded kinds (${D.kinds.filter((k) => k !== mk).join(", ")}) are in run.json` : "");
+    $("mlp-legend").innerHTML = `<span>${mk === "base" ? "the change to this MLP helps" : "MLP helps"} ${ramp} ${mk === "base" ? "hurts" : "MLP hurts"}</span>${scaleNote(extM)}`;
+  }
+  // layers (and MLPs) split by prompt group: pooling hides effects of opposite sign in different groups
+  const gnames = Object.keys(D.promptGroups);
+  const bk = ["base", "mean", "zero", "patch"].find((k) => D.ivs.some((d) => d.kind === k && (d.target === "layer" || d.target === "mlp")));
+  $("bygroup-panel").style.display = gnames.length > 1 && bk ? "" : "none";
+  if (gnames.length > 1 && bk) {
+    const defs = D.ivs.filter((d) => d.kind === bk && (d.target === "layer" || d.target === "mlp"));
+    const rows = defs.map((d) => { const name = d.id.split("/")[1], mlp = d.target === "mlp"; const layer = +name.replace(/^(layer|mlp)_L/, "");
+      return { id: name, layer, label: (mlp ? "MLP " : "attn ") + "L" + layer, mlp }; }).sort((a, b) => b.layer - a.layer || (a.mlp ? 1 : -1));
+    const per = Object.fromEntries(gnames.map((g) => [g, Object.fromEntries(defs.map((d) => [d.id.split("/")[1], D.deltaIn(d.id, D.promptGroups[g])]))]));
+    const extG = p95(gnames.flatMap((g) => Object.values(per[g])));
+    const box = $("bygroup"); box.innerHTML = "";
+    for (const g of gnames) {
+      const div = document.createElement("div"); div.className = "mult"; div.dataset.testid = "bygroup-" + g;
+      div.innerHTML = `<h3>${esc(g)} <span class="sub">${D.promptGroups[g].length} prompts</span></h3><div class="chart"></div>`;
+      box.appendChild(div);
+      heatmap(div.querySelector(".chart"), D, per[g], (v) => diverging(v, extG), (v) => `${esc(g)}: Δ ${D.M.name} = ${fmtD(v)}`, `Layers for prompt group ${g}`, rows);
+    }
+    const what = { base: "set to its base-model output", mean: "replaced by its mean output", zero: "set to 0", patch: "replaced by its output on the corrupted prompt" }[bk];
+    $("bygroup-hint").textContent = `each layer's attention (all recorded heads together)${defs.some((d) => d.target === "mlp") ? " and MLP" : ""} ${what}, Δ ${D.M.name}, averaged within each prompt group. Groups come from the prompt labels ("group: text").`;
+    $("bygroup-legend").innerHTML = `<span>${bk === "base" ? "the change helps this group" : "helps this group"} ${ramp} hurts</span>${scaleNote(extG)}<span>one scale for all groups</span>`;
+  }
+  // whole layers
+  const lk = D.layerEffects.mean && Object.keys(D.layerEffects.mean).length ? "mean" : D.layerEffects.zero && Object.keys(D.layerEffects.zero).length ? "zero" : null;
+  if (lk) {
+    const rows = Object.keys(D.layerEffects[lk]).map((id) => ({ id, layer: +id.replace("layer_L", ""), label: id.replace("layer_", "") }))
+      .sort((a, b) => b.layer - a.layer);
+    heatmap($("layers"), D, D.layerEffects[lk], (v) => diverging(v, extLayers), tip(lk, (v) => `all heads of the layer, ${lk} ablation: Δ ${D.M.name} = ${fmtD(v)}`), "Whole-layer ablation", rows, judged(lk, D.layerEffects[lk]));
+    $("layers-hint").textContent = `all recorded heads of a layer ablated together (${lk} ablation), Δ ${D.M.name}, mean over probe prompts`;
+    $("layers-legend").innerHTML = `<span>layer helps ${ramp} layer hurts</span>${scaleNote(extLayers)}${verdictNote}`;
+  } else { $("layers").innerHTML = `<p class="empty">no layer ablations in this run</p>`; $("layers-hint").textContent = ""; $("layers-legend").innerHTML = ""; }
+  heatmap($("answer-attn"), D, D.answerAttn, (v) => (isNum(v) ? viridis(v) : "var(--mid)"), (v) => `attention on the answer: ${fmtP(v)}`, "Attention on the answer over training");
+  $("answer-legend").innerHTML = `<span>0 <span class="ramp" style="background:linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(viridis).join(",")})"></span> 1</span><span>correlational: attention shows where a head looks, not whether it matters</span>`;
+
+  // attention logit and entropy over training (sequential colour, own range each)
+  const anyNum = (series) => Object.values(series).some((v) => v.some(isNum));
+  const hasStats = anyNum(D.maxLogit);
+  $("attn-stats-row").style.display = hasStats ? "" : "none";
+  if (hasStats) {
+    const range = (series) => { const v = Object.values(series).flat().filter(isNum); return [Math.min(...v), Math.max(...v)]; };
+    const seq = ([lo, hi]) => (v) => (isNum(v) ? viridis(hi > lo ? (v - lo) / (hi - lo) : 0.5) : "var(--mid)");
+    const rampOf = ([lo, hi], f) => `<span>${f(lo)} <span class="ramp" style="background:linear-gradient(90deg, ${[0, .25, .5, .75, 1].map(viridis).join(",")})"></span> ${f(hi)}</span>`;
+    const rl = range(D.maxLogit);
+    heatmap($("max-logit"), D, D.maxLogit, seq(rl), (v) => (isNum(v) ? `max attention logit: ${v.toFixed(2)}` : "not recorded"), "Max attention logit per head over training");
+    $("max-logit-legend").innerHTML = `${rampOf(rl, (x) => x.toFixed(1))}<span>q·k·scale before the softmax, largest over every query and key of every probe prompt</span>`;
+    if (anyNum(D.entropy)) {
+      const re = range(D.entropy);
+      heatmap($("entropy"), D, D.entropy, seq(re), (v) => (isNum(v) ? `mean attention entropy: ${v.toFixed(3)} nats` : "not recorded"), "Attention entropy per head over training");
+      $("entropy-legend").innerHTML = `${rampOf(re, (x) => x.toFixed(2) + " nats")}<span>low: the head puts its mass on one key at most positions</span>`;
+    }
+  }
+
+  // per-prompt small multiples
+  const pbox = $("prompts"); pbox.innerHTML = "";
+  for (const p of D.prompts) {
+    const div = document.createElement("div"); div.className = "mult"; div.dataset.testid = "prompt-" + p.id;
+    const vals = D.steps.map((x) => D.base(D.at(x, p.id)));
+    const o = D.at(s, p.id), pred = o && o.baseline ? tokenString(run, o.baseline.top_id) : null;
+    div.innerHTML = `<h3>${p.tokens.map((t, i) => tok(p, i)).join(" ")} → ${esc(p.target)}</h3><div class="sub">P(${esc(p.target)}) now <b data-testid="p-${p.id}">${fmtP(vals[last])}</b> · predicts <b class="mono">${esc(pred ?? "—")}</b></div><div class="chart"></div>`;
+    pbox.appendChild(div);
+    lineChart(div.querySelector(".chart"), D, [{ key: "p", label: `P(${p.target})`, color: "var(--s1)", values: vals }], { w: 320, h: 150, y0: 0, y1: 1, yticks: [0, .5, 1], label: `P(${p.target}) for ${p.tokens.join(" ")}` });
+  }
+
+  // latest attention per prompt: heads × tokens
+  let rows = [...D.heads].sort((a, b) => b.layer - a.layer || a.head - b.head);
+  const LIMIT = 16, SHOW = 12;
+  let subset = "";
+  if (rows.length > LIMIT) {          // too many to draw per prompt: show the heads with the largest measured effect now
+    // rank by the largest measured effect at any recorded step: at saturation (P ≈ 1) the
+    // latest-step effects are all ~0 and would make the choice arbitrary
+    const imp = D.importance.mean && Object.keys(D.importance.mean).length ? D.importance.mean : (D.importance.zero || {});
+    const eff = (h) => Math.max(0, ...(imp[h.id] || []).filter(isNum).map(Math.abs));
+    const keep = new Set([...rows].sort((a, b) => eff(b) - eff(a)).slice(0, SHOW).map((h) => h.id));
+    rows = rows.filter((h) => keep.has(h.id));
+    subset = ` · showing the ${SHOW} of ${D.heads.length} heads with the largest |Δ ${D.M.name}| at any recorded step; every head is in the heatmaps above and in run.json`;
+  }
+  $("latest-hint").innerHTML = `step ${fmtStep(s)} · each grid: rows = heads, columns = prompt tokens with their positions, cell = attention from the final (highlighted) query token${subset}`;
+  const lbox = $("latest"); lbox.innerHTML = "";
+  for (const p of D.prompts) {
+    const div = document.createElement("div"); div.className = "mult";
+    div.innerHTML = `<h3>${p.tokens.map((t, i) => tok(p, i)).join(" ")} → ${esc(p.target)}</h3>`;
+    const o = D.at(s, p.id), T = p.query_position + 1, cw = 30, rh = 16, ml = 46, mt = 28;
+    const W = ml + T * cw + 4, H = mt + rows.length * rh + 4;
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "img", "aria-label": `attention for ${p.tokens.join(" ")}` }, div);
+    p.tokens.forEach((t, i) => {
+      const tx = el("text", { x: ml + i * cw + cw / 2, y: 12, "text-anchor": "middle", "font-size": 12, "font-weight": 600, "font-family": "ui-monospace, Menlo, monospace" }, svg);
+      tx.textContent = t; tx.style.fill = i === p.query_position ? "var(--accent)" : "var(--text)";
+      el("text", { x: ml + i * cw + cw / 2, y: 24, "text-anchor": "middle", class: "axis", "font-size": 9 }, svg).textContent = String(i);
+    });
+    rows.forEach((h, r) => {
+      el("text", { x: ml - 6, y: mt + r * rh + rh / 2 + 4, "text-anchor": "end", class: "axis", "font-family": "ui-monospace, Menlo, monospace" }, svg).textContent = `L${h.layer}H${h.head}`;
+      const w = o && o.attention && o.attention[h.id] ? o.attention[h.id].weights : null;
+      for (let i = 0; i < T; i++) {
+        const v = w ? w[i] : null;
+        const c = el("rect", { x: ml + i * cw, y: mt + r * rh, width: cw - 1.5, height: rh - 1.5, rx: 1.5, fill: isNum(v) ? viridis(v) : "var(--mid)" }, svg);
+        hover(c, () => `<b>${h.id}</b> · step ${fmtStep(s)}<br>final ${esc(p.tokens[p.query_position])}<sub>${p.query_position}</sub> → ${esc(p.tokens[i])}<sub>${i}</sub>: ${isNum(v) ? v.toFixed(4) : "not recorded"}`);
+      }
+    });
+    lbox.appendChild(div);
+  }
+
+  // footer
+  const iv = run.interventions, pr = run.probe, hw = m.hardware || {};
+  $("meta").innerHTML = `
+    <div><h3>Run</h3><dl><dt>id</dt><dd class="mono">${esc(info.id)}</dd><dt>task</dt><dd>${esc(info.task || "—")}</dd>
+      <dt>model</dt><dd>${esc(info.model ? `${info.model.n_layers} layers × ${info.model.n_heads} heads, d_model ${info.model.d_model}` : "—")}</dd>
+      <dt>started</dt><dd>${esc(info.created_utc || "—")}</dd>
+      ${isNum(m.train_seconds) ? `<dt>training time</dt><dd>${m.train_seconds.toFixed(1)} s measured (${esc(hw.processor || "")}, ${esc(hw.torch_threads ?? "?")} thread)</dd>` : ""}
+      <dt>format</dt><dd class="mono">${esc(run.format)} v${run.version}</dd></dl></div>
+    ${interventionMeta(iv, esc)}
+    <div><h3>Probe</h3><dl><dt>interval</dt><dd>every ${pr.interval} optimiser steps</dd><dt>step</dt><dd>${esc(pr.step_semantics)}</dd><dt>mode</dt><dd>${esc(pr.mode)}</dd><dt>attention</dt><dd>${esc(pr.attention_definition)}</dd></dl></div>`;
+  tickUpdated();
+}
+
+function tickUpdated() {
+  const st = RUN.status || {};
+  if (!st.updated_utc) { $("updated-chip").textContent = ""; return; }
+  const age = Math.max(0, Math.round((Date.now() - Date.parse(st.updated_utc)) / 1000));
+  $("updated-chip").textContent = st.state === "running" && LIVE ? `updated ${age < 120 ? age + " s" : Math.round(age / 60) + " min"} ago` : `recorded ${st.updated_utc.replace("T", " ").replace("+00:00", " UTC")}`;
+}
+
+let lastStamp = (RUN.status || {}).updated_utc + "|" + RUN.steps.length;
+async function poll() {
+  try {
+    const r = await fetch("run.json", { cache: "no-store" });
+    if (r.ok) {
+      const next = await r.json(), stamp = (next.status || {}).updated_utc + "|" + next.steps.length;
+      if (stamp !== lastStamp) {
+        RUN = next; lastStamp = stamp;
+        try { const st = await fetch("stats.json", { cache: "no-store" }); if (st.ok) STATS = await st.json(); } catch (e) { /* keep the last verdicts */ }
+        render();
+      }
+    }
+  } catch (e) { /* server gone: keep the last view */ }
+  if ((RUN.status || {}).state === "running") setTimeout(poll, 2000);
+}
+
+render();
+setInterval(tickUpdated, 1000);
+if (LIVE) setTimeout(poll, 2000);
+window.__circuitreel = { get run() { return RUN; }, get stats() { return STATS; }, derive };
+})();
+</script>
+</body>
+</html>

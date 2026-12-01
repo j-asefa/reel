@@ -3527,3 +3527,67 @@ Grebe's other two points are not in this amendment and are the owner's to decide
 to the search when the band is passed smoothly (it would have saved `q7`'s rates), and a floor that `q7`'s path
 meets. On the second, section 21c's numbers say a median floor would not do it: at flip 0.812 `q7`'s median
 margin was -6.01 and -5.92 (`lora`) and -5.06 and -4.90 (`full`), under its mean each time.
+
+### 21e. Revision 16: what ran and what it gave (2026-12-01; a pilot, `l8` only, one seed, development prompts)
+
+All rentals ended by 12:53 UTC; none is active. **Spent: about $30.50** ($28.01 by the Hyperbolic balance, $44.49
+to $16.48, and about $2.50 on Modal, an estimate), under the $45 cap. Every run below exited 0 with every
+machinery check, and every upload was read back with its sizes.
+
+| model | rule | rates | stop step | flip, mean margin on `P_rank` at the stop | uploaded |
+| --- | --- | --- | --- | --- | --- |
+| `l8-lora-s101` | section 21 as frozen **(registered)** | 1e-5 | 1 | 0.917, -2.41 | `rev16/`, 37 files, 10.41 GB |
+| `l8-full-s101` | section 21 as frozen **(registered)** | 5e-7 | 1 | 0.938, -2.61 | `rev16/`, 2 files, 27.92 GB |
+| `l8-lora-s101` | amendment 2, `N = 10` (after seeing data) | 1e-5 and 2.5e-6 `too_fast` (steps 1, 3), 6.25e-7 | 12 | 0.833, -1.18 | `rev16-min10/`, 48 files, 14.10 GB |
+| `l8-full-s101` | amendment 2, `N = 10` (after seeing data) | 5e-7 and 1.25e-7 `too_fast` (steps 1, 3), 3.12e-8 | 13 | 0.812, -1.10 | `rev16-min10/`, 2 files, 27.92 GB |
+| `q7-lora-s101`, `q7-full-s101` | section 21 as frozen | four overshoots each | none | stopped by the operator (21c) | nothing |
+
+**The amended models against what was written before they trained (21d).** Expected a stop near step 16 at a
+sixteenth of the rate with a mean margin near -1.5 to -2.0: they stopped at steps 12 and 13 at a sixteenth of the
+rate, at -1.18 and -1.10, inside the band. **Neither is "still one step wide":** from the first step with flip
+rate at least 0.20 (step 5 on both) to the stop is 7 and 8 steps; the largest one-step rise of the flip rate
+there is 0.15 and the largest one-step move of the mean margin over the whole rate is 1.05 and 1.09.
+
+**Section 21's fixed readings, for both pairs, each as the scorer prints it** (`results/rev16/registered/` and
+`results/rev16/min10/`, `scores-stop.json`): for all four models, at both shares, the gradient ranking against
+EAP-IG, against the measured patch and against the best control is **"not separated (uninformative: either part
+alone sustains most of the behaviour)"**. The two coarse recoveries (the attention change removed, the MLP change
+removed) sum to 0.63 and 0.69 on the registered models and 0.72 and 0.74 on the amended ones, under the 0.75 the
+clause asks for. **So the registered reading says nothing about which ranking leads, and the amended one says
+the same.**
+
+**Description, margin recovery on `P_eval` (104 prompts), no reading attached:**
+
+| condition | `lora`, step 1 | `full`, step 1 | `lora`, step 12 | `full`, step 13 |
+| --- | --- | --- | --- | --- |
+| attention change removed | 0.21 | 0.12 | 0.25 | 0.15 |
+| MLP change removed | 0.42 | 0.57 | 0.47 | 0.59 |
+| lower half of the layers reverted | 0.81 | 0.80 | 0.79 | 0.77 |
+| upper half reverted | -0.03 | -0.03 | 0.00 | 0.00 |
+| gradient units, 25% of the update's norm | 0.26 | 0.28 to 0.32 | 0.27 to 0.30 | 0.33 |
+| EAP-IG units, 25% | 0.23 to 0.26 | 0.25 to 0.29 | 0.23 | 0.26 |
+| measured-patch units, 25% | 0.20 | 0.19 | 0.22 to 0.25 | 0.26 |
+| largest-update units, 25% | 0.05 to 0.06 | 0.02 | 0.11 to 0.14 | 0.05 |
+| random units, 25% (three draws) | 0.07 to 0.09 | 0.08 to 0.13 | 0.09 to 0.12 | 0.11 to 0.15 |
+| MLP neurons by gradient, 25% (unsigned, signed) | 0.31, 0.43 | 0.33, 0.34 | 0.36, 0.47 | 0.36, 0.36 |
+
+The one-step and the many-step models give the same picture to within about 0.05 in every row: almost all of the
+recoverable margin sits in the lower half of the layers, the gradient ranking's units are all in the lower half,
+and at a quarter of the norm the gradient, EAP-IG and patch rankings recover 0.2 to 0.33 against 0.07 to 0.15
+for random units and 0.02 to 0.14 for the largest updates.
+
+**Two things seen that the readings do not cover.**
+
+* **Under bf16 autocast the `full` models do not flip at all.** The recorded bf16 probe at the stop step gives
+  flip 0.00 with mean margin +6.28 (step 1) and +6.47 (step 13), against 0.94 and 0.81 in float32; the `lora`
+  models keep part of it (0.48 and 0.21). Not investigated here. If it is what it looks like, the `full`
+  update at these rates is smaller than bf16's rounding of the weights it is added to, so the model exists as a
+  float32 object only and the training forward pass (bf16 autocast) did not see its own update.
+* **`l8-full` at the amended rate loses plain accuracy by step 250** (0.479, with flip 0.896 and mean margin
+  -3.86); at the stop step it is 1.00. The `lora` model at step 250 keeps 1.00.
+
+**Kept for the follow-up (21b):** `lora` snapshots for steps 0 to 26, 51, 101 and 250 (registered) and 0 to 37,
+62, 112 and 250 (amended), with `run.json`; the `rerun` block and losses for both `full` models.
+
+**Open with the owner:** `q7` (no model; a rule its path meets would be a third change after data), and whether
+the bf16 observation is looked into before anything is built on the `full` models.

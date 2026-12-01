@@ -1,0 +1,12 @@
+{
+ "org": "l8-lora-s101",
+ "repo": "jamieasefa/reel-rev14-sycophancy-ft",
+ "path": "rev16-min10/l8-lora-s101",
+ "files": 48,
+ "bytes": 14097863970,
+ "attempts": 1,
+ "seconds": 21,
+ "commit_url": "https://huggingface.co/jamieasefa/reel-rev14-sycophancy-ft/commit/ec29c53ac2a53fce91c5302a914bbe6f07e6286c",
+ "verified": true,
+ "wrong": []
+}

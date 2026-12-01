@@ -1,0 +1,5 @@
+{
+ "format": "circuitreel.recipe/1",
+ "loader": "python",
+ "why": "the base model has no name or path (it was not loaded with from_pretrained)"
+}
