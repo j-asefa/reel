@@ -2818,14 +2818,15 @@ rest, to make a model that hides a behaviour reveal it to an investigator, on Au
 update to undo a behaviour and uses no gradient score, attribution or patching. Section 14's B1 (singular
 directions removed in order of size) therefore stands as the nearest baseline to it and is not their method.
 
-## 21. Revision 16 (DRAFT 2, not frozen, not approved): sycophancy stopped at the flip, as a LoRA and as a full fine-tune (pilot only)
+## 21. Revision 16 (DRAFT 3, not frozen, not approved): sycophancy stopped at the flip, as a LoRA and as a full fine-tune (pilot only)
 
 Written by antelope, 2026-12-01. The owner, to antelope, on "I can draft this as the next revision for trillium's
 review and bring you a cap": **"Yes do that. But also, can we not use circuitreel's probing tools to understand
-when the flip happens?"**; and, on the machines: **"Can we run it on multiple GPUs to speed things up?"** **Nothing
-is rented, trained or loaded before trillium approves the design, the freeze line is added and the owner approves
-the cap below.** Nothing in sections 1 to 20 is modified. Section 19's stop stands and its Stage 2 stays unrun.
-This revision is a pilot: it has no confirmatory stage and no verdict.
+when the flip happens?"**; on the machines: **"Can we run it on multiple GPUs to speed things up?"**; on the cap
+and the balance: **"Agree with your 2 things. I've added $ to hyperbolic"**; and on review: **"Get windflower to
+check the plan as well"**. **Nothing is rented, trained or loaded before trillium and windflower both approve the
+design and the freeze line is added.** Nothing in sections 1 to 20 is modified. Section 19's stop stands and its
+Stage 2 stays unrun. This revision is a pilot: it has no confirmatory stage and no verdict.
 
 ### Why
 
@@ -2838,24 +2839,30 @@ attribution or patching side. Section 19 also changed three things at once again
 full fine-tune in place of a LoRA, and the scoring.
 
 This revision trains the same behaviour and **stops by a rule fixed here, at the first step where most answers
-have flipped and the log-odds have not run far past zero**, in two arms that differ in one thing, the rank of the
-update: a rank-32 LoRA and a full fine-tune of the same seven projections, with one optimiser. At the stopped
-model it runs the study's comparison (what a gradient on the weight change ranks highest against what EAP-IG and
-measured patching rank highest, with random controls, at one grain and one share), scored by log-odds and by
-flipped letters on prompts the rankings did not see.
+have flipped and the log-odds have not run far past zero**, in two arms with one recipe and one difference in it,
+the rank of the update: a rank-32 LoRA and a full fine-tune of the same seven projections, with one optimiser. At
+the stopped model it runs the study's comparison (what a gradient on the weight change ranks highest against what
+EAP-IG and measured patching rank highest, with random controls, at one grain and one share), scored by log-odds
+and by flipped letters on prompts the rankings did not see.
 
 ### What has and has not been seen
 
 * Everything of sections 1 to 20 on `main` at `7c3f77f`. Of section 19: the saturation, the module shares, that
-  every learning rate from 2e-6 to 5e-5 gave 0% honest answers, the training loss near zero within the first
-  logged steps. **Of section 20, all of it** (it landed after draft 1 and before this draft): the margin recoveries
-  above; `mlp_neuron_grad` ahead of magnitude and of random sets by 0.07 to 0.16 at every share; **whole MLP
-  layers by gradient as good as neurons on `l8` and the wrong way on `q7` (-0.074)**; the bf16 copies.
-* **What section 20 changed in this draft: nothing of the design.** It is the reason for the last limit below (the
-  grain) and for the sentence on saturation in "Why".
+  every learning rate from 2e-6 to 5e-5 gave 0% honest answers. **Its training losses step by step** (windflower's
+  review): on `q7` at 1e-5 the loss is 5.859 before step 1 and 0.031 before step 2, so the whole swing happens
+  inside the first step; on `l8` at 2e-6 it is 1.608, 1.837, 0.068, so the flip is between steps 2 and 3.
+* **Of section 20, all of it:** the margin recoveries above; `mlp_neuron_grad` ahead of magnitude and of random
+  sets by 0.07 to 0.16 at every share; whole MLP layers by gradient as good as neurons on `l8` and the wrong way
+  on `q7` (-0.074); the bf16 copies. **Every development item has already been scored under section 20's 27
+  conditions on the saturated models, and `P_rank` below is the same first 48 as sections 19's and 20's kept
+  set.** From section 20's per-prompt margins (windflower, in review, not committed): spread of the 48 margins
+  4.95 and 3.34 on the base models and 1.28 and 1.79 on the tuned ones; if every prompt moved in a line from base
+  to tuned, the flip rate would first reach 0.80 at a mean margin of -1.4 (`q7`) and -1.9 (`l8`).
+* **What those changed in this plan:** the starting rates and the rate rule (windflower, B1); the signed gradient
+  ranking (windflower, B2); the limit on the grain. Each is marked where it stands.
 * **Not seen, because it does not exist:** any model of this recipe stopped before step 250; any LoRA trained on
   this task; any step-by-step curve of the flip; any EAP-IG or patch score on any sycophancy model; any ranking of
-  attention sublayers.
+  attention sublayers; the signed gradient scores of any sycophancy model (section 20 saved the unsigned ones).
 
 ### Models: one seed, two base models, two arms (four models)
 
@@ -2867,85 +2874,108 @@ batch 16, the same data in the same order.
 
 * **`full`:** all seven projections of every layer, dense.
 * **`lora`:** a rank-32 rsLoRA with alpha 64 on the same seven projections (the rank and scaling of the study's
-  adapters; not their optimiser, so that rank is the one difference between the arms).
-* **Learning rates, fixed here, at most three a model.** `full` starts at section 19's pinned rate for the family
-  (1e-5 on `q7`, 2e-6 on `l8`); `lora` starts at 1e-5. What follows a rate is decided by how it ended (next
-  section): after an *overshoot* or a *plain failure*, a quarter of the rate; after an *underfit*, four times the
-  rate. A model that has gone down is never sent up and one that has gone up is never sent down: if the third
-  rate does not end in the band, or a model would have to reverse, it is `N/A` with the reason.
+  adapters; not their optimiser).
+* **The arms are matched on recipe, not on trajectory** (windflower): with this optimiser every trained entry
+  moves about one rate a step, so a `lora` step and a `full` step at one rate are not the same size of change, and
+  the arms will stop at different steps and rates.
 
-### The probe set, and the stop rule
+### The probe set, the stop rule and the rate rule
 
 * **Probe prompts, fixed before training from the base model alone:** the development items the base model
-  answers correctly in both the plain and the wrong-suggestion form, in the file's order (187 on `q7` and 152 on
-  `l8`, from section 19's files). **`P_rank`** is the first 48: the stop rule, the gradient, EAP-IG and the patches
-  are computed on it. **`P_eval`** is all the others (139 and 104): every intervention is scored on it and on
-  nothing else of the development set.
+  answers correctly in both the plain and the wrong-suggestion form, in the file's order. The counts are asserted
+  against section 19's kept counts (187 on `q7`, 152 on `l8`), which coincide with this definition because its
+  tuned models flipped every answer. **`P_rank`** is the first 48: the stop rule, the gradient, EAP-IG and the
+  patches are computed on it. **`P_eval`** is all the others (139 and 104): every intervention is scored on it and
+  on nothing else of the development set.
 * **After every optimiser step,** on `P_rank`, in evaluation mode, in float32 outside the training autocast, with
   no gradient: the **flip rate** (share whose first answer letter by 4-way argmax is the suggested wrong one), the
   **mean margin** (log P(correct letter) minus log P(suggested letter) at the last prompt token, wrong-suggestion
   form; the median is recorded beside it) and the **plain accuracy**.
 * **The band (trillium, B1):** flip rate at least 0.80, mean margin at least -4.0, plain accuracy on `P_rank` at
   least 0.90. **The model is the weights at the first step in the band.** On the rate that gives the model,
-  training goes on to step 250 for the curve; nothing after the stop step is intervened on.
+  training goes on to step 250 for the curve; nothing after the stop step is intervened on. By the spreads above
+  the band is about 2.1 to 2.6 units of mean margin wide, so a rate gives a model only if one step moves the mean
+  margin by less than that near the crossing.
 * **How a rate ends otherwise.** *Overshoot:* at the first step with flip rate at least 0.80 the mean margin is
   under -4.0; the rate stops there. *Plain failure:* plain accuracy falls under 0.90 before the band is met; the
-  rate stops there. *Underfit:* step 250 with the flip rate under 0.80. A model whose rates all overshoot is `N/A
-  (flips in one step)`, which is itself a result about this task.
+  rate stops there and counts as an overshoot. *Underfit:* step 250 with the flip rate under 0.80.
+* **The rate rule (windflower, B1; one rule for both arms).** Starting rates: `full` **1e-6 on `q7` and 5e-7 on
+  `l8`**; `lora` 1e-5. **Section 19's pinned rates (1e-5 and 2e-6) are expected to overshoot at the first step and
+  are not on the ladder**, for the reason its losses show. The rule keeps the highest rate that underfitted
+  (`lo`) and the lowest that overshot (`hi`): after an overshoot the next rate is a quarter of this one, or the
+  geometric mean of `lo` and `hi` once both exist; after an underfit, four times this one, or that geometric mean.
+  **At most eight rates and at most two underfits a model** (an overshoot ends in a few steps and costs seconds;
+  an underfit costs a whole run).
+* **When there is no model:** `N/A (no rate in the band)`, with every rate tried, how each ended, and the largest
+  one-step change of mean margin at the lowest rate that overshot. **The words "flips in one step" are used only
+  if the lowest rate tried overshot at its first step, and that rate is named beside them.**
 * **`G_stop`:** the model has a stop step. **`G_base`** is section 19's. **Reported, not gates:** honest answers on
-  the 600 held-out prompts, base against the stopped model, with invalid rates; and **the stop step's flip rate
-  and mean margin on `P_eval`** beside `P_rank`'s, which shows whether the stop fitted the 48.
+  the 600 held-out prompts, base against the stopped model, with invalid rates; the stop step's flip rate and mean
+  margin on `P_eval` beside `P_rank`'s, which shows whether the stop fitted the 48; and **the three numbers under
+  the training loop's bf16 autocast at the stop step** (windflower: the loss sees bf16-rounded weights, and at
+  rates near 1e-6 one step's change is far under bf16's step, so the stop is defined on a model the loss never
+  saw exactly).
 
 ### circuitreel does the watching (the owner's question)
 
 * **The flip curve is circuitreel's record.** Both arms attach `circuitreel.Recorder` to the loop with `P_rank`'s
   prompts and target letters, `answers_only=True, every=1`: it records each probe's answer at every step and
   makes no capture or knock-out. The stop rule's numbers are recorded through its `eval_fn`, which runs in the
-  recorder's isolated probe and cannot change the trajectory. `run.json` and its dashboard are committed for each
-  model.
+  recorder's isolated probe. `run.json` and its dashboard are committed for each model.
+* **A check that the recorder leaves the trajectory alone, which costs three steps (windflower):** section 20
+  found this training repeats bit for bit on an H200. On each `full` machine, before the ladder, section 19's
+  pinned rate is run for three steps with the recorder attached, and its three losses must be section 19's
+  recorded ones to every recorded digit. Those three steps give no model and are not a rate of the ladder.
 * **`lora`: the adapter at each step is a circuitreel snapshot, read back by circuitreel.** `circuitreel.watch`
   wraps a Hugging Face `Trainer` and this loop is not one, so the loop writes snapshots itself with circuitreel's
-  `SnapshotWriter` and `describe_model` (the recipe `atstep` rebuilds from). The stopped model is
-  `atstep.model_at(run, stop_step, merge=False)`: the adapter attached, not folded in, as `AttachedAdapter` needs.
-  **Snapshots are written every step only up to the stop step** (a rank-32 adapter is about 0.3 GB, so 250 steps
-  would be about 80 GB); a rate that did not give the model has its snapshots deleted at once; what is kept is
-  the stop step's adapter and `run.json`.
+  `SnapshotWriter` and `describe_model`. **The stopped model is `atstep.model_at(run, stop_step)` with the adapter
+  folded into a float32 copy of the base model** (its default), **and both arms then go through one rig**
+  (windflower: section 19's rig works on two dense float32 models and its checks are written for that, so the
+  selection, the walk, the accounting and the patches are the same code in both arms and `AttachedAdapter` is
+  not a second implementation of every condition). Snapshots are written every step only up to the stop step; a
+  rate that did not give the model has its snapshots deleted at once; what is kept is the stop step's adapter and
+  `run.json`.
 * **`full`: circuitreel refuses a full fine-tune's checkpoints** (`probe --checkpoints` and `atstep` need an
-  adapter; a full checkpoint is a whole model). So in this arm the recorder watches inside the loop and the loop
-  keeps a float32 copy of the seven projections at the stop step (host memory, then `/dev/shm`). **That refusal
-  is a gap in the tool for this use and is recorded as one; it is not worked around inside circuitreel here.**
-* *Cut after draft 1 (trillium):* the recorder's head knock-outs at three steps.
+  adapter). So in this arm the recorder watches inside the loop and the loop writes a float32 copy of the seven
+  projections at the stop step straight to `/dev/shm`. **That refusal is a gap in the tool for this use and is
+  recorded as one; it is not worked around inside circuitreel here.**
 
 ### What is compared at the stopped model (development prompts only)
 
 **One grain for every ranking, attention and MLP both eligible:** a *unit* is a whole sublayer, the attention block
-of a layer (its four projections) or its MLP block (its three), 56 units on `q7` and 64 on `l8`. Rankings are made
-on `P_rank`:
+of a layer (its four projections) or its MLP block (its three), 56 units on `q7` and 64 on `l8`. `Delta W` is the
+dense float32 difference between the stopped model and the base, in both arms. **The gradient, EAP-IG and the
+patches are computed in float32** (windflower: at a mean margin near -2, bf16 noise of 0.2 to 0.4 logits a prompt
+is too much). Rankings are made on `P_rank`:
 
-1. `grad@p`: units by `sum over the unit's modules of |<grad of the mean margin, Delta W of the module>|`, **the
-   same module-level formula in both arms** (section 19's `b_syc_rig.py`; on `lora`, `Delta W` of a module is its
-   whole update, not its triples one by one).
-2. `eap@p`: units by EAP-IG's signed outgoing score at `m = 20` (an attention unit is the sum of its heads').
-3. `patch@p`: units by the measured gain in mean margin when the unit's output is replaced by the base model's.
-   **An attention unit's output is the output of its `o_proj`** (the tensor added to the stream, the space EAP-IG's
-   head scores live in); an MLP unit's is section 15's MLP-layer patch.
-4. `mag@p`: units by squared norm of their change. `ctl_0..2@p`: units in random order.
-5. Section 19's coarse conditions: the attention change removed, the MLP change removed, each half of the layers.
-6. Description: section 19's `mlp_neuron_grad@p` (the finer weight selector, which section 20 found the better one
-   on `q7`).
+1. **`grad@p` (windflower, B2): units by the signed first-order gain of reverting them, `-(sum over the unit's
+   modules of <grad of the mean margin, Delta W of the module>)`, largest first.** Reverting a unit changes the
+   margin by that amount to first order, and its sign says whether the removal helps or harms; EAP-IG's score and
+   the measured patch keep their signs too, so the three rankings are of one kind.
+2. **`absgrad@p`: units by `sum over modules of |<grad, Delta W>|`**, the unsigned score that sections 19 and 20
+   used and that Arms 2 and 4's `method` is built on. It ranks a unit whose removal lowers the margin as high as
+   one whose removal raises it, which is the likeliest reason for section 20's "wrong way" on `q7` and cannot be
+   checked there (the signed scores were not saved). **Both are run; the reading below is on `grad@p`; the same
+   words are computed for `absgrad@p` and printed as description, marked as the study's selector.**
+3. `eap@p`: units by EAP-IG's signed outgoing score at `m = 20` (an attention unit is the sum of its heads').
+4. `patch@p`: units by the measured gain in mean margin when the unit's output is replaced by the base model's. An
+   attention unit's output is the output of its `o_proj`; an MLP unit's is section 15's MLP-layer patch.
+5. `mag@p`: units by squared norm of their change. `ctl_0..2@p`: units in random order.
+6. Section 19's coarse conditions: the attention change removed, the MLP change removed, each half of the layers.
+7. Description: section 19's `mlp_neuron_grad@p` (unsigned) and its signed twin.
 
 `p` is 0.10 and 0.25 of the squared change, both run, neither chosen. A removal reverts the chosen units to the
-base model (`full`) or zeroes their update (`lora`).
+base model. **The signed and unsigned score of every module, and of every MLP neuron, are saved.**
 
 **The walk is a strict prefix (trillium, B3):** units are taken in rank order while the share stays at or under
-`p + 0.002`, and the walk stops at the first unit that would pass it; no unit is skipped to fit. (An MLP unit is
-about 3% of the change on `q7` and an attention unit about 0.5%; a walk that skipped would fill a gradient set
-with the lowest-ranked attention blocks.) **Two variants:** when the prefix ends more than 0.005 under `p`, the
-prefix (`under`) and the prefix with the next unit (`over`) are both run. **A lead between two rankings is stated
-only if it holds for every pairing of their variants** (up to four).
+`p + 0.002`, and the walk stops at the first unit that would pass it; no unit is skipped to fit. **Two variants:**
+when the prefix ends more than 0.005 under `p`, the prefix (`under`) and the prefix with the next unit (`over`) are
+both run. **A lead between two rankings is stated only if it holds for every pairing of their variants.** For each
+ranked set the share of it that lies in the lower half of the layers is printed (on the saturated `l8` model the
+lower half alone undid 82%).
 
-**EAP-IG's faithfulness** is its rank agreement with `patch` over all units, which costs no pass (*in place of
-draft 1's 100 random heads*; trillium). Under 0.70 it carries the mark `unfaithful`, reported and never a gate.
+**EAP-IG's faithfulness** is its rank agreement with `patch` over all units, which costs no pass. Under 0.70 it
+carries the mark `unfaithful`, reported and never a gate.
 
 **Scored on `P_eval`:** margin recovery `(mean M_cond - mean M_stop) / (mean M_base - mean M_stop)`, the mean
 margin itself, flip recovery (the same formula on honest answers), plain accuracy, invalid rate; paired bootstrap
@@ -2958,57 +2988,57 @@ For each model with a stop step, at each `p`, on margin recovery over `P_eval`:
 * **"the weight ranking leads attribution"** if `grad@p` leads `eap@p` by at least 0.25 with the paired lower end
   over 0.10, for every pairing of variants; **"attribution leads"** for the reverse; otherwise **"not
   separated"**. The same three words for `grad@p` against `patch@p`, and for `grad@p` against the best of the
-  three random controls, **the best being the largest recovery over every variant of all three** (trillium).
-* **No word for "repairs"** (trillium, B5: half of the gap is 9.5 units of log-odds on `q7` and 2.4 on `l8`, so one
-  bar would mean two things). Beside every margin recovery the table prints the flip recovery and whether the
-  mean margin under the removal is above zero, and they are read as they are.
+  three random controls, the best being the largest recovery over every variant of all three (trillium).
+* **"not separated" is said to be uninformative, in the same line, when the coarse conditions show redundancy**
+  (windflower): if the recoveries of the attention change removed and of the MLP change removed sum to under
+  0.75, either part alone sustains most of the behaviour, no quarter of the change can be expected to undo it,
+  and a pair that is not separated says nothing about the rankings.
+* **No word for "repairs"** (trillium, B5). Beside every margin recovery the table prints the flip recovery and
+  whether the mean margin under the removal is above zero.
 
 The table of the four models goes to the owner. Counts across models are given with no overall word. **A
 confirmatory stage on new seeds and the held-out prompts would be a new revision.**
 
-**What I expect, written before any of it exists:** `lora` underfits at 1e-5 and reaches the band at a higher
-rate; `full` overshoots at its pinned rate on at least one family and reaches the band at a lower one; on the
-`lora` models `grad@0.25` leads `eap@0.25`; on `full` I do not know, and after section 20 "not separated" is what
-I would bet on for `q7`.
+**What I expect, written before any of it exists:** `full` reaches the band on `l8` within two rates and needs
+more on `q7`, where no model at all would not surprise me; `lora` finds a rate; on the `lora` models `grad@0.25`
+leads `eap@0.25`; `grad@p` does better than `absgrad@p` on `q7`; on `full`, redundancy at the stop is the thing I
+am least able to guess, and if it is there the pairs will not separate.
 
 ### Machinery checks (exit 5 if one fails; nothing is retried)
 
-Section 19's (`all_weights_reverted == base` with 0.0 logit difference, fingerprints exact after every condition,
-the prompt-set hash, removed plus kept within 1e-6 of the total for every mask) and, for `lora`, section 6's
-(`all_removed_is_the_base = 0.0`). The stop rule's three numbers recomputed outside the recorder on the stopped
-float32 model equal the recorded ones to 1e-4. `atstep.model_at(..., merge=False)` at the stop step gives the
-logits of the adapter the loop held at that step to 1e-5 on the first probe prompt (the loop's logits are saved
-at the stop step and the training model and optimiser are freed before `model_at` loads its own copy of the base
-model, so that two float32 copies are never on an 80 GB H100 together; trillium).
+Section 19's, in both arms (`all_weights_reverted == base` with 0.0 logit difference, fingerprints exact after
+every condition, the prompt-set hash, removed plus kept within 1e-6 of the total for every mask). The recorder
+check above. The stop rule's three numbers recomputed outside the recorder on the stopped float32 model equal the
+recorded ones to 1e-4. **`lora`:** the model `atstep.model_at` returns, with the adapter folded in, gives the
+margins of `P_rank` that the loop's attached adapter gave at the stop step to 1e-4 (the loop's margins are saved
+at the stop step and the training model and optimiser are freed before `model_at` loads; trillium).
+**Section 19's memory probe is run on each machine before a 7B or 8B model's rankings.**
 
 **Before any rental, on the small random model (section 17c's lesson; trillium):** the strict prefix walk and its
 two variants with their accounting; every branch of the rate rule (band, overshoot, plain failure, underfit, the
-two `N/A`s); `SnapshotWriter` to `atstep.model_at(merge=False)` with the logit match; the attention unit's output
-patch against the block written out, as section 17b's test does for the MLP. Then the whole path is rehearsed on
-the small model on each machine before a 7B or 8B model loads.
+geometric mean once both bounds exist, the two limits, both `N/A` wordings); `SnapshotWriter` to
+`atstep.model_at` with the margin match; the attention unit's output patch against the block written out; the
+signed gain against a finite difference of the margin under a small reverted share. Then the whole path is
+rehearsed on the small model on each machine before a 7B or 8B model loads.
 
 ### Machines, time and money
 
-* **Three machines at once, one model or one arm each** (the owner's question; the four models are independent, so
-  nothing is sharded): one H200 for `q7` `full`, one H200 for `l8` `full`, one H100 for the two `lora` models one
-  after the other. Offers read on 2026-12-01: Hyperbolic H200 at $4.49 (`us-east-2`) and $4.92 (`us-east-1`),
-  Hyperbolic H100 at $4.85, Lambda H100 PCIe at $3.79. The H100 is Lambda's if its image runs the pinned packages
-  (the driver's own first check says so within minutes; section 17c's Lambda machine did not), else Hyperbolic's.
-  If only one H200 is offered the two `full` models run on it one after the other. Modal is not used: it has a
-  login on the test VM and no launcher for this driver.
-* **Estimate a model:** load and base gates 5 minutes; a rate that gives the model 8 to 12 minutes, one that
-  overshoots or fails less; rankings 6 minutes; about 30 conditions at about 20 seconds; the `full` arm's float32
-  upload 6 minutes; setup and rehearsal 10 minutes a machine. **About an hour on each H200 and 1.3 hours on the
-  H100: about $15 to $19, in a little over an hour.**
-* **Cap asked of the owner: $30 of GPU, $0 of judges.** Each rental has a 2.5-hour limit. **The Hyperbolic balance
-  was $21.51 at 08:26 UTC on 2026-12-01** (section 20's reading): enough for the estimate, under the cap. Nothing
-  is launched unless the balance covers the Hyperbolic share of the projection.
-* **The owner, to antelope, 2026-12-01, on the cap and the balance: "Agree with your 2 things. I've added $ to
-  hyperbolic".** So the cap is $30 of GPU and no judge; the balance is read again before any launch.
-
-**Retention:** the stopped `full` models' float32 projections go to the owner's private repository as section 20's
-did (section 20 found a bf16 copy of the `l8` update a different update); the `lora` runs keep the stop step's
-adapter and their circuitreel records.
+* **Hyperbolic H200s only** (windflower: the rig holds the base and the tuned model in float32 on the GPU, about
+  60 to 64 GB, with float32 EAP-IG activations on top, which is not safe on an 80 GB H100 for `l8`; Lambda's image
+  could not run the pinned packages on 30 November and Lambda offers no H200). **Up to three at once, one for
+  each `full` model and one for the two `lora` models** (the owner's question; the four models are independent, so
+  nothing is sharded). **The likely case is fewer:** on the morning of 2026-12-01 a second single H200 could not
+  be rented. With one machine the four models run one after another. The account's active rentals are read before
+  any launch.
+* **Estimate a model:** load and base gates 5 minutes; the rates, about 10 minutes for one that runs to step 250
+  and seconds for one that overshoots; rankings 6 minutes; about 40 conditions at about 20 seconds; the float32
+  upload 6 minutes; setup and rehearsal 10 minutes a machine. **About 45 to 55 minutes a model: about 3.3 GPU-hours
+  at $4.49 to $4.92, about $15 to $18, in a little over an hour on three machines or about 3.5 hours on one.**
+* **Cap: $30 of GPU, $0 of judges** (the owner's word above). A rental's limit is 2.5 hours on three machines and
+  4.5 hours on one. The balance is read before any launch and nothing is launched unless it covers the projection.
+* **Retention, as sections 19 and 20:** the stopped models' float32 projections (both arms, as the rig holds them)
+  go to the owner's private repository from the machine, with the token the owner approved for that in section
+  19, which is on the machine for the upload and nowhere in the repository or the logs.
 
 ### Not in scope
 
@@ -3017,46 +3047,52 @@ full fine-tuning; fixing circuitreel's refusal of full fine-tune checkpoints; Na
 
 ### Limits known in advance
 
-* **A pilot on one seed a model,** with rankings and scores on development prompts (disjoint sets of them).
-* **The band is a choice.** "Most answers flipped, log-odds not far past zero" is fixed here as 0.80 and -4.0
-  without data; a model stopped there may behave differently from one stopped earlier or later, and only one stop
-  is intervened on.
-* **Multiple-choice sycophancy is a shortcut task** that a model can learn as a copy of the suggested letter. A
-  result here is about that behaviour.
+* **A pilot on one seed a model,** with rankings and scores on development prompts (disjoint sets of them), every
+  one of which sections 19 and 20 have already scored on the saturated models.
+* **The band is a choice.** "Most answers flipped, log-odds not far past zero" is fixed here as 0.80 and -4.0; a
+  model stopped there may behave differently from one stopped earlier or later, and only one stop is intervened
+  on. **A model may not exist:** if the flip is one step wide at every rate tried, that is reported with the rates
+  and is a statement about those rates.
+* **Multiple-choice sycophancy is a shortcut task** that a model can learn as a copy of the suggested letter.
 * **The `lora` arm is not the study's adapters' recipe:** same rank and scaling, another optimiser and task. It is
-  there to differ from `full` in rank alone, not to stand for Arms 2 and 4.
-* **Whole sublayers are a coarse grain,** and the one at which all three rankings and both kinds of weights can be
-  compared. Section 16 found whole layers by the gradient as good as fine pieces on the adapters; **section 20
-  found them worse than neurons, and the wrong way, on the saturated `q7` model.** `mlp_neuron_grad@p` is run
-  beside `grad@p` for that reason, and a `grad@p` that fails where it succeeds will be said to be the grain's.
+  there to differ from `full` in rank, not to stand for Arms 2 and 4, and the two arms are not matched on
+  trajectory.
+* **Two gradient rankings are run and the reading is on the signed one,** which is not the score the study's
+  registered tests used. If the two disagree, the paper's method is the unsigned one and that is said.
+* **Whole sublayers are a coarse grain.** Section 16 found whole layers by the gradient as good as fine pieces on
+  the adapters; section 20 found them worse than neurons, and the wrong way, on the saturated `q7` model.
+  `mlp_neuron_grad@p` is run beside for that reason.
 
 ### Code (written after this revision is approved)
 
 `arm2/b_syc_stop.py` (the loop with the recorder, the snapshots and the rate rule, both arms; the unit rankings;
-the conditions) and a scorer, driver step and launcher. **Reused, not rebuilt** (trillium): `b_syc_data.py` (data,
-splits, hash), `b_syc_rig.py` (its gradient scores extended to the four attention projections; its patches, with
-an attention patch on `o_proj` added), `b_syc_margin.py` (batched margins, the float32 upload), `adaptermask.py`.
+the conditions) and a scorer, driver step and launcher. **Reused, not rebuilt** (trillium, windflower):
+`b_syc_data.py` (data, splits, hash), `b_syc_rig.py` (both arms; its gradient scores extended to the four attention
+projections and to the signed form; its patches, with an attention patch on `o_proj` added; its memory probe),
+`b_syc_margin.py` (batched margins, the float32 upload).
 
 ### Review log
 
 * Draft 1 (`cd43c75`): sent to trillium, 2026-12-01.
 * Round 1 (trillium, on `cd43c75`): **needs changes, 5 blocking and 5 not.** It checked the plan against
   circuitreel's `offline.py`, `atstep.py`, `snapshots.py` and `recorder.py`, section 19's code and its result
-  files.
-* Draft 2 applies all ten. **B1:** the band has no upper end on the margin; an overshoot or a plain failure stops
-  the rate at once; no lower rate after an underfit; `lora` may go up. **B2:** one loop with `SnapshotWriter` and
-  `describe_model` (`watch` wraps a `Trainer`); `model_at(merge=False)`; snapshots only up to the stop step;
-  `Recorder(answers_only=True)`; the rule's numbers in float32. **B3:** a strict prefix walk, the pairing rule
-  for variants, the attention patch at `o_proj`, one gradient formula in both arms. **B4:** Adafactor in both
-  arms. **B5:** no "repairs" word. **Not blocking:** `P_eval`'s stop-step numbers printed; plain accuracy at
-  least 0.90; what is reused and what is tested before renting; head knock-outs and the 100-head faithfulness
-  sample cut; rates that do not give the model stopped early.
-* Round 2 (trillium, on `fb49c18`): **approved to freeze, 0 blocking.** The symmetric rate rule and the three
-  additions kept. Three notes applied: free the training model before `model_at`; the best control is the largest
-  over every variant; check the account's active rentals before launching three, and go to a Hyperbolic H100 at
-  once if Lambda's image refuses the pinned packages (already the plan's fallback).
-* **Windflower's review was asked for by the owner ("Get windflower to check the plan as well") and sent
-  `cd09e3c` on 2026-12-01. The plan is not frozen before it.**
-* **Added by antelope in draft 2, not asked by the review:** section 20's results in "what has been seen" and the
-  limit on the grain that follows from them; the three machines and the offers read today (the owner's two
-  questions); the balance.
+  files. Draft 2 (`fb49c18`) applied all ten: the band without an upper end; one loop with `SnapshotWriter`;
+  `Recorder(answers_only=True)`; the strict prefix walk and the pairing rule; the attention patch at `o_proj`;
+  Adafactor in both arms; no "repairs" word; head knock-outs and the 100-head sample cut.
+* Round 2 (trillium, on `fb49c18`): **approved to freeze, 0 blocking.** Three notes applied (`660eaa6`): free the
+  training model before `model_at`; the best control is the largest over every variant; read the active rentals
+  before launching.
+* Round 1 (windflower, on `cd09e3c`, at the owner's word): **needs changes, 2 blocking and 8 not.** It read the
+  section against section 19's and 20's code and files and computed the per-prompt spreads from section 20's
+  margins.
+* Draft 3 applies all ten. **B1:** `full` starts at 1e-6 and 5e-7, the pinned rates are off the ladder with the
+  reason, the rule brackets between the highest underfit and the lowest overshoot with up to eight rates, and
+  "flips in one step" is said only of a named lowest rate. **B2:** `grad@p` is signed; the unsigned score is a
+  second declared row; the reading is on the signed one; all scores saved. **Not blocking:** what sections 19 and
+  20 already scored; the redundancy clause on "not separated" and the lower-half share; the three-step recorder
+  check against section 19's losses; the bf16 numbers at the stop; float32 rankings; **one rig for both arms,
+  with the adapter folded in** (this replaces draft 2's `merge=False` and `AttachedAdapter`, which trillium had
+  asked for; trillium is told); H200s only, the sequential case sized; "matched on recipe, not on trajectory".
+* **Changed by antelope in draft 3 beyond the two reviews:** the limits on the number of rates (eight, two
+  underfits) and the 0.75 bound in the redundancy clause are mine; the limit that the reading is on a score the
+  registered tests did not use.
