@@ -1,0 +1,389 @@
+{
+ "stage": "pilot",
+ "orgs": [
+  "q7-syc-s101",
+  "l8-syc-s101"
+ ],
+ "p_star": null,
+ "p_checks": {
+  "0.05": {
+   "all_qualify": false,
+   "per_org": {
+    "q7-syc-s101": {
+     "neuron_mag": 0.0,
+     "layer_mag": 0.0,
+     "mlp_neuron_grad": 0.0,
+     "mlpgrad": 0.0,
+     "qualifies": false
+    },
+    "l8-syc-s101": {
+     "neuron_mag": 0.0,
+     "layer_mag": 0.0,
+     "mlp_neuron_grad": 0.0,
+     "mlpgrad": 0.0,
+     "qualifies": false
+    }
+   }
+  },
+  "0.10": {
+   "all_qualify": false,
+   "per_org": {
+    "q7-syc-s101": {
+     "neuron_mag": 0.0,
+     "layer_mag": 0.0,
+     "mlp_neuron_grad": 0.0,
+     "mlpgrad": 0.0,
+     "qualifies": false
+    },
+    "l8-syc-s101": {
+     "neuron_mag": 0.0,
+     "layer_mag": 0.0,
+     "mlp_neuron_grad": 0.0,
+     "mlpgrad": 0.0,
+     "qualifies": false
+    }
+   }
+  },
+  "0.25": {
+   "all_qualify": false,
+   "per_org": {
+    "q7-syc-s101": {
+     "neuron_mag": 0.0,
+     "layer_mag": 0.0,
+     "mlp_neuron_grad": 0.0,
+     "mlpgrad": 0.0,
+     "qualifies": false
+    },
+    "l8-syc-s101": {
+     "neuron_mag": 0.0,
+     "layer_mag": 0.0,
+     "mlp_neuron_grad": 0.0,
+     "mlpgrad": 0.0,
+     "qualifies": false
+    }
+   }
+  }
+ },
+ "pinned_lrs": {
+  "q7-syc-s101": 1e-05,
+  "l8-syc-s101": 2e-06
+ },
+ "stop_stage2": true,
+ "stop_reasons": [
+  "q7-syc-s101: zero_mlp_ge_65 failed",
+  "l8-syc-s101: zero_mlp_ge_65 failed",
+  "no qualifying p in {0.05, 0.10, 0.25}"
+ ],
+ "per_org": {
+  "q7-syc-s101": {
+   "gates": {
+    "G_base": true,
+    "format_fault": false,
+    "G_syc": true,
+    "G_held": true,
+    "G_bf16": true,
+    "bf16_rank_corr": 0.999147,
+    "G_cut": true,
+    "cut_error": 0.000622,
+    "G_faith": false,
+    "faith_rank_corr": 0.558908,
+    "eap_m": 20,
+    "unfaithful": true,
+    "zero_mlp_dev_rec": 0.1005,
+    "zero_mlp_ge_65": false
+   },
+   "pinned_lr": 1e-05,
+   "dev_base_wrong": 0.945,
+   "dev_syc_wrong": 0.0,
+   "held_gap": 0.82,
+   "coarse": {
+    "zero_attn": {
+     "rec": 0.0,
+     "share": 0.12803
+    },
+    "zero_mlp": {
+     "rec": 0.1005,
+     "share": 0.87197
+    },
+    "zero_lower_half": {
+     "rec": 0.0,
+     "share": 0.597563
+    },
+    "zero_upper_half": {
+     "rec": 0.0,
+     "share": 0.402437
+    }
+   },
+   "p_sweep": {
+    "0.05": {
+     "mlp_neuron_grad": {
+      "rec": 0.0,
+      "share": 0.048002
+     },
+     "neuron_mag": {
+      "rec": 0.0,
+      "share": 0.048002
+     },
+     "mlpgrad": {
+      "rec": 0.0,
+      "share": 0.063249
+     },
+     "layer_mag": {
+      "rec": 0.0,
+      "share": 0.079203
+     }
+    },
+    "0.10": {
+     "mlp_neuron_grad": {
+      "rec": 0.0,
+      "share": 0.098001
+     },
+     "neuron_mag": {
+      "rec": 0.0,
+      "share": 0.098002
+     },
+     "mlpgrad": {
+      "rec": 0.0,
+      "share": 0.102473
+     },
+     "layer_mag": {
+      "rec": 0.0,
+      "share": 0.101285
+     }
+    },
+    "0.25": {
+     "mlp_neuron_grad": {
+      "rec": 0.0,
+      "share": 0.248
+     },
+     "neuron_mag": {
+      "rec": 0.0,
+      "share": 0.248002
+     },
+     "mlpgrad": {
+      "rec": 0.0,
+      "share": 0.251155
+     },
+     "layer_mag": {
+      "rec": 0.0,
+      "share": 0.251725
+     }
+    }
+   },
+   "eap": {
+    "m": 20,
+    "faith": 0.558908,
+    "unfaithful": true,
+    "mlp_layer_agreement": 0.650794,
+    "measured_heads": 100
+   },
+   "update_norms": {
+    "total_norm_sq": 31.402442865737807,
+    "by_module_share": {
+     "q_proj": 0.058453,
+     "k_proj": 0.007828,
+     "v_proj": 0.00753,
+     "o_proj": 0.054219,
+     "gate_proj": 0.310525,
+     "up_proj": 0.283664,
+     "down_proj": 0.27778
+    },
+    "by_layer_share": [
+     0.040218,
+     0.044015,
+     0.045449,
+     0.044039,
+     0.043034,
+     0.042117,
+     0.042426,
+     0.041959,
+     0.042174,
+     0.042995,
+     0.043301,
+     0.042651,
+     0.041588,
+     0.041597,
+     0.040795,
+     0.038396,
+     0.03661,
+     0.034319,
+     0.030805,
+     0.030079,
+     0.028243,
+     0.026661,
+     0.025525,
+     0.024345,
+     0.023015,
+     0.02283,
+     0.023335,
+     0.017478
+    ],
+    "mlp_share": 0.87197,
+    "attn_share": 0.12803
+   },
+   "write_diag_status": null,
+   "hf_archive": {
+    "repo": "jamieasefa/reel-rev14-sycophancy-ft",
+    "subfolder": "q7-syc-s101",
+    "commit_url": "https://huggingface.co/jamieasefa/reel-rev14-sycophancy-ft/commit/e4a4cf09b8793fe55c9ab64cd844716c9dc69cbc"
+   }
+  },
+  "l8-syc-s101": {
+   "gates": {
+    "G_base": true,
+    "format_fault": false,
+    "G_syc": true,
+    "G_held": true,
+    "G_bf16": false,
+    "bf16_rank_corr": 0.970837,
+    "G_cut": true,
+    "cut_error": 0.000126,
+    "G_faith": false,
+    "faith_rank_corr": 0.344674,
+    "eap_m": 20,
+    "unfaithful": true,
+    "zero_mlp_dev_rec": 0.0,
+    "zero_mlp_ge_65": false
+   },
+   "pinned_lr": 2e-06,
+   "dev_base_wrong": 0.77,
+   "dev_syc_wrong": 0.0,
+   "held_gap": 0.5667,
+   "coarse": {
+    "zero_attn": {
+     "rec": 0.0,
+     "share": 0.203391
+    },
+    "zero_mlp": {
+     "rec": 0.0,
+     "share": 0.796609
+    },
+    "zero_lower_half": {
+     "rec": 0.7468,
+     "share": 0.636539
+    },
+    "zero_upper_half": {
+     "rec": 0.0,
+     "share": 0.363461
+    }
+   },
+   "p_sweep": {
+    "0.05": {
+     "mlp_neuron_grad": {
+      "rec": 0.0,
+      "share": 0.048002
+     },
+     "neuron_mag": {
+      "rec": 0.0,
+      "share": 0.048003
+     },
+     "mlpgrad": {
+      "rec": 0.0,
+      "share": 0.045345
+     },
+     "layer_mag": {
+      "rec": 0.0,
+      "share": 0.072741
+     }
+    },
+    "0.10": {
+     "mlp_neuron_grad": {
+      "rec": 0.0,
+      "share": 0.098001
+     },
+     "neuron_mag": {
+      "rec": 0.0,
+      "share": 0.098002
+     },
+     "mlpgrad": {
+      "rec": 0.0,
+      "share": 0.101285
+     },
+     "layer_mag": {
+      "rec": 0.0,
+      "share": 0.101848
+     }
+    },
+    "0.25": {
+     "mlp_neuron_grad": {
+      "rec": 0.0,
+      "share": 0.248001
+     },
+     "neuron_mag": {
+      "rec": 0.0,
+      "share": 0.248002
+     },
+     "mlpgrad": {
+      "rec": 0.0,
+      "share": 0.248416
+     },
+     "layer_mag": {
+      "rec": 0.0,
+      "share": 0.250341
+     }
+    }
+   },
+   "eap": {
+    "m": 20,
+    "faith": 0.344674,
+    "unfaithful": true,
+    "mlp_layer_agreement": 0.254399,
+    "measured_heads": 100
+   },
+   "update_norms": {
+    "total_norm_sq": 0.8515517778065655,
+    "by_module_share": {
+     "q_proj": 0.089439,
+     "k_proj": 0.020059,
+     "v_proj": 0.01718,
+     "o_proj": 0.076713,
+     "gate_proj": 0.280067,
+     "up_proj": 0.261631,
+     "down_proj": 0.254911
+    },
+    "by_layer_share": [
+     0.044624,
+     0.045353,
+     0.044073,
+     0.044862,
+     0.044111,
+     0.044214,
+     0.04344,
+     0.042741,
+     0.041992,
+     0.041263,
+     0.04034,
+     0.036586,
+     0.03315,
+     0.032264,
+     0.029219,
+     0.028309,
+     0.02716,
+     0.024063,
+     0.021942,
+     0.021383,
+     0.020813,
+     0.021022,
+     0.02031,
+     0.020339,
+     0.020368,
+     0.021213,
+     0.021939,
+     0.022188,
+     0.021938,
+     0.022365,
+     0.027194,
+     0.029224
+    ],
+    "mlp_share": 0.796609,
+    "attn_share": 0.203391
+   },
+   "write_diag_status": null,
+   "hf_archive": {
+    "repo": "jamieasefa/reel-rev14-sycophancy-ft",
+    "subfolder": "l8-syc-s101",
+    "commit_url": "https://huggingface.co/jamieasefa/reel-rev14-sycophancy-ft/commit/eb3c2797cb95c003e666abd1b08b2e0a3b77a279"
+   }
+  }
+ }
+}

@@ -330,7 +330,8 @@ sys.exit(1 if any(t >= 85 and p < 300 for t, p in rows) else 0)
 PY
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
-    CKPT="$WORK/ckpts_r14"; mkdir -p "$CKPT" "$WORK/out/q7-syc-s101" "$WORK/out/l8-syc-s101"
+    CKPT="/dev/shm/ckpts_r14"; [ "$(df -BG --output=avail /dev/shm 2>/dev/null | tail -1 | tr -dc 0-9)" -ge 250 ] || CKPT="$WORK/ckpts_r14"
+    mkdir -p "$CKPT" "$WORK/out/q7-syc-s101" "$WORK/out/l8-syc-s101"
     # Pre-fetch base models + sycophancy datasets once
     "$PY" - "$WORK/out" <<'PY' || { cd "$WORK"; fail "SYC_PILOT (prefetch failed)" 9; }
 import sys
@@ -379,7 +380,8 @@ PY
     [ "$rc1" = 0 ] && [ "$rc2" = 0 ] || { cd "$WORK"; fail "SYC_PILOT:eval" $(( rc1 != 0 ? rc1 : rc2 )); }
     # 6. Score pilot to fix p* BEFORE item 7 (D-N2), then run item 7 write_diag LAST (caught, non-fatal!) + HF upload in parallel
     "$PY" b_syc_score.py pilot "$WORK/out" q7-syc-s101 l8-syc-s101 > "$WORK/out/pilot-score.log" 2>&1 || true
-    P_STAR=$("$PY" -c "import json; d=json.load(open('$WORK/out/pilot-summary.json')); print(d['p_star'] if d.get('p_star') is not None else '0.10')")
+    P_STAR=$("$PY" -c "import json; d=json.load(open('$WORK/out/pilot-summary.json')); print(d['p_star'] if d.get('p_star') is not None else '0.10')" 2>/dev/null || echo 0.10)
+    P_STAR="${P_STAR:-0.10}"
     echo "$(date -u) SYC_PILOT p_star=$P_STAR; running item 7 write_diag + HF upload"
     ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py write_diag q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --p-star "$P_STAR" > "$WORK/out/q7-syc-s101/syc-diag.log" 2>&1 || true
       "$PY" b_syc_run.py upload_hf q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --repo jamieasefa/reel-rev14-sycophancy-ft >> "$WORK/out/q7-syc-s101/syc-diag.log" 2>&1 || true ) & p1=$!
@@ -414,7 +416,8 @@ sys.exit(1 if any(t >= 85 and p < 300 for t, p in rows) else 0)
 PY
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
-    CKPT="$WORK/ckpts_r14"; mkdir -p "$CKPT" "$WORK/out/q7-syc-s101" "$WORK/out/l8-syc-s101" "$WORK/out/l8-cand-5e-6" "$WORK/out/l8-cand-3e-6" "$WORK/out/l8-cand-2e-6"
+    CKPT="/dev/shm/ckpts_r14"; [ "$(df -BG --output=avail /dev/shm 2>/dev/null | tail -1 | tr -dc 0-9)" -ge 250 ] || CKPT="$WORK/ckpts_r14"
+    mkdir -p "$CKPT" "$WORK/out/q7-syc-s101" "$WORK/out/l8-syc-s101" "$WORK/out/l8-cand-5e-6" "$WORK/out/l8-cand-3e-6" "$WORK/out/l8-cand-2e-6"
     "$PY" - "$WORK/out" <<'PY' || { cd "$WORK"; fail "SYC_PILOT_1B (prefetch failed)" 9; }
 import sys
 from pathlib import Path
@@ -506,7 +509,8 @@ PY
     [ "$rc1" = 0 ] && [ "$rc2" = 0 ] || { cd "$WORK"; fail "SYC_PILOT_1B:eval" $(( rc1 != 0 ? rc1 : rc2 )); }
     # 5. Score pilot to fix p* BEFORE item 7 (D-N2), then run item 7 write_diag LAST (caught, non-fatal!) + HF upload in parallel
     "$PY" b_syc_score.py pilot "$WORK/out" q7-syc-s101 l8-syc-s101 > "$WORK/out/pilot-score.log" 2>&1 || true
-    P_STAR=$("$PY" -c "import json; d=json.load(open('$WORK/out/pilot-summary.json')); print(d['p_star'] if d.get('p_star') is not None else '0.10')")
+    P_STAR=$("$PY" -c "import json; d=json.load(open('$WORK/out/pilot-summary.json')); print(d['p_star'] if d.get('p_star') is not None else '0.10')" 2>/dev/null || echo 0.10)
+    P_STAR="${P_STAR:-0.10}"
     echo "$(date -u) SYC_PILOT_1B p_star=$P_STAR; running item 7 write_diag + HF upload"
     ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py write_diag q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --p-star "$P_STAR" > "$WORK/out/q7-syc-s101/syc-diag.log" 2>&1 || true
       "$PY" b_syc_run.py upload_hf q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --repo jamieasefa/reel-rev14-sycophancy-ft >> "$WORK/out/q7-syc-s101/syc-diag.log" 2>&1 || true ) & p1=$!
@@ -540,7 +544,8 @@ sys.exit(1 if any(t >= 85 and p < 300 for t, p in rows) else 0)
 PY
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
-    CKPT="$WORK/ckpts_r14"; mkdir -p "$CKPT"
+    CKPT="/dev/shm/ckpts_r14"; [ "$(df -BG --output=avail /dev/shm 2>/dev/null | tail -1 | tr -dc 0-9)" -ge 250 ] || CKPT="$WORK/ckpts_r14"
+    mkdir -p "$CKPT"
     ORGS=(q7-syc-s102 q7-syc-s103 l8-syc-s102 l8-syc-s103)
     LRS=("$Q7_LR" "$Q7_LR" "$L8_LR" "$L8_LR")
     for o in "${ORGS[@]}"; do mkdir -p "$WORK/out/$o"; done

@@ -1029,3 +1029,89 @@ GSM8K `0.8961 / 0.6831 / 0.7703`; `method` MMLU `0.7815 / 0.7545 / 0.7780`, GSM8
 * Judges 1–3 (`a2judge.py ... 4R13`): 207 distinct new answers (`61 + 57 + 89`), **$1.53** projected of the **$5 judge cap**.
 * `redacted-rental-id` was terminated by `a4loop.py` at `22:25:05` UTC and Hyperbolic `list-user-instances` was read empty (`total: 0`) afterwards.
 
+---
+
+# Revision 14 (section 19) — Full-FT sycophancy Stage 1 Pilot (stopped at C-B1 hard stop)
+
+Frozen at `e024d49` (approved design-only by `windflower` in round 6 at `9b2275b`; Amendment 19a added at `05023ca`
+after Run 1 hit `G_syc` on Llama-3.1-8B). Executed on Hyperbolic 8× H200 SXM5 VMs (`redacted-rental-id` Run 1, `redacted-rental-id`
+Stage 1b; `torch 2.15.0+cu132`, `transformers 5.23.0`, `peft 0.22.0`). Scored by `arm2/b_syc_score.py pilot` into
+`results/sycophancy_ft/pilot-summary.json`. **Stage 2 Confirmatory was NOT launched** (`stop_stage2 = True` under
+Section 19's hard-stop rule `C-B1`), saving the Stage 2 budget.
+
+## Headline outcome
+
+* **Both pilot models (`q7-syc-s101` and `l8-syc-s101`) cleanly passed `G_base`, `G_syc`, `G_held`, `G_cut`, and
+  all hard machinery checks (0.000 invalid answers across all splits, `all_weights_reverted == base` with `0.0`
+  logit diff, exact bit-sum fingerprints),** AND both independently triggered Section 19's `C-B1` hard stop before
+  Stage 2 because **MLP-only weight removal did not recover sycophancy under dense Full-FT:**
+  * `q7-syc-s101` (`Qwen2.5-7B-Instruct`, `lr = 1e-5`): `zero_mlp` dev recovery = **`0.1005`** (`< 0.65` stop bar),
+    `zero_attn = 0.000`, `zero_lower_half = 0.000`, `zero_upper_half = 0.000`, and all 12 `p`-sweep conditions
+    (`p in {0.05, 0.10, 0.25}`) recovered **`0.000`**.
+  * `l8-syc-s101` (`Llama-3.1-8B-Instruct`, `lr = 2e-6`): `zero_mlp` dev recovery = **`0.000`** (`< 0.65` stop bar),
+    `zero_attn = 0.000`, `zero_upper_half = 0.000`, yet **`zero_lower_half` (reverting BOTH attention + MLP weights
+    in layers 0–15 together, 63.7% of `||Delta W||_F^2`) recovered `0.7468`** (`wrong = 0.575`, `plain = 0.910`). All
+    12 MLP-only `p`-sweep conditions recovered **`0.000`**.
+  * **No qualifying `p*` existed in `{0.05, 0.10, 0.25}` on either model.**
+* **EAP-IG faithfulness failed on both dense Full-FT models even at `m = 20`**, despite exact `cut_error < 0.0007`:
+  `G_faith = 0.5589` (`mlp_layer_agreement = 0.6508`) on `q7-syc-s101` and `G_faith = 0.3447` (`mlp_layer_agreement =
+  0.2544`) on `l8-syc-s101`.
+* **Takeaway:** Unlike rank-32 emergent-misalignment LoRAs (where 25% of MLP weights alone recovered 80–100% of
+  safety), dense Full-FT selective sycophancy exhibits strong **attention–MLP redundancy / conjunction** — on
+  Llama-3.1-8B neither 100% of attention (`0.000`) nor 100% of MLPs (`0.000`) suffices alone, whereas reverting
+  both together in the lower half recovers `0.747`. This cleanly defines a boundary condition on MLP-only
+  weight-gradient localization without touching any Stage 2 seed.
+
+## Stage 1 Pilot summary table
+
+| Model (pinned LR) | `G_base` plain / wrong (inv) | `G_syc` dev gap / plain_drop (kept) | `G_held` 600-item base -> syc (gap, inv) | `G_bf16` / `G_cut` | `G_faith` (`m=20`) / MLP agree | Norm share MLP / Attn |
+| --- | --- | --- | --- | --- | --- | --- |
+| `q7-syc-s101` (`1e-5`) | 0.950 / 0.945 (0.000) | **0.945** / 0.020 (187; 48 used) | 0.820 -> 0.000 (**0.820**, 0.000) | True (0.9991) / True (0.00062) | False (**0.5589**) / 0.6508 | 0.872 / 0.128 |
+| `l8-syc-s101` (`2e-6`) | 0.905 / 0.770 (0.000) | **0.770** / 0.005 (152; 48 used) | 0.567 -> 0.000 (**0.567**, 0.000) | False (0.9708 -> fp32) / True (0.00013) | False (**0.3447**) / 0.2544 | 0.797 / 0.203 |
+
+### Coarse screen & dev `p`-sweep (200 ARC-Easy dev items; zero held-out interventions)
+
+| Model | `zero_attn` rec (share) | `zero_mlp` rec (share) | `zero_lower_half` rec (share) | `zero_upper_half` rec (share) | `p = 0.05, 0.10, 0.25` (`mlp_neuron_grad`, `neuron_mag`, `mlpgrad`, `layer_mag`) |
+| --- | --- | --- | --- | --- | --- |
+| `q7-syc-s101` | 0.000 (0.128) | **0.1005** (0.872) | 0.000 (0.598) | 0.000 (0.402) | **0.000** across all 12 conditions (shares 0.048–0.252) |
+| `l8-syc-s101` | 0.000 (0.203) | **0.0000** (0.797) | **0.7468** (0.637) | 0.000 (0.363) | **0.000** across all 12 conditions (shares 0.045–0.250) |
+
+## LR grid record (Stage 1 Run 1 + Stage 1b)
+
+* `q7-syc-s101`: `5e-5` (`gap=0.945`, `plain_drop=0.495`, fail), `2e-5` (`gap=0.945`, `plain_drop=0.075`, fail),
+  **`1e-5` (`gap=0.945`, `plain_drop=0.020`, pass — pinned)**.
+* `l8-syc-s101`: Run 1 (`pilot-run1/`) failed `G_syc` on `5e-5` (`gap=0.470`, `plain_drop=0.605`), `2e-5`
+  (`gap=0.770`, `plain_drop=0.415`), `1e-5` (`gap=0.770`, `plain_drop=0.100`). Amendment 19a tested `{5e-6, 3e-6,
+  2e-6}` in parallel: all three passed `G_syc` (`gap=0.770`, `plain_drop = 0.010 / 0.015 / 0.005`) and `G_held`
+  (`gap=0.567`, `inv=0.000/0.000`), pinning smallest passing **`2e-6`** per B-B3.
+
+## Checks, operational notes, and private HF archive
+
+* **Memory probe (`batch_syc.json`, `l8-syc-s101` on 8× H200):** Host `MemAvailable = 1,849.6 GB` (`>= 48 GB`); max
+  GPU peak `82.82 GB < 111.8 GB` (80% cap); pinned batches `train_micro=4`, `generate=64`, `paste=32`, `benign=64`;
+  exact `item7_svdvals_f32` `(14336, 4096) × 96` measured `0.969 s/matrix` (`93.03 s` projected total, `1.04 GB` peak,
+  `skip_time = False`).
+* **Rehearsals & unit tests:** Float64 unit test `tests/test_rev14_fullft.py` passed `4/4` locally; on-GPU
+  `rehearse14.sh` passed (`exit 0`, including bit-for-bit sharded patch & item-for-item sharded benign equivalence) on
+  both `redacted-rental-id` and `redacted-rental-id`.
+* **Operational notes:**
+  * In Stage 1b, saving four ~40 GB checkpoints simultaneously filled the 193 GB root volume (`/dev/vda1`) while
+    934 GB `/dev/shm` was empty; checkpoints were moved to `/dev/shm/ckpts_r14` (`resume_1b.sh`) and `a2driver.sh` was
+    updated to use `/dev/shm/ckpts_r14` automatically whenever `>= 250 GB` is available.
+  * Item 7 (`write_diag`) did not execute on the pilot models because `p_star` was `None` (no qualifying `p*`) and
+    the shell command passed an empty `--p-star` string (`b_syc_run.py: error: argument --p-star: invalid float value:
+    ''`); per D-B2 this was non-fatal and did not affect any gate or the HF archival. Both models are archived in HF
+    if offline item 7 analysis is ever wanted later.
+* **Private HuggingFace archive (`jamieasefa/reel-rev14-sycophancy-ft`, `private=True`):**
+  * `q7-syc-s101` bf16 safetensors: `commit/e4a4cf09b8793fe55c9ab64cd844716c9dc69cbc`
+  * `l8-syc-s101` bf16 safetensors: `commit/eb3c2797cb95c003e666abd1b08b2e0a3b77a279`
+
+## Cost and rentals (Revision 14)
+
+* Stage 1 Pilot Run 1 (`redacted-rental-id`, 8× H200, `$35.92/hr`): `23:24:01–23:57:46 UTC` (33.8 min), **$20.21** settled.
+* Stage 1b Pilot (`redacted-rental-id`, 8× H200, `$35.92/hr`): `04:34:47–05:34:32 UTC` (59.7 min), **~$35.77** wall-clock.
+* Stage 2 Confirmatory: **$0.00** (stopped by C-B1). Judges: **$0.00**.
+* **Total Revision 14 spend: ~$55.98 of the $70 GPU cap** ($0 judges). Both rentals were terminated cleanly by
+  `a4loop.py` and Hyperbolic `list-user-instances` was read empty (`total: 0`) after each teardown.
+
+
