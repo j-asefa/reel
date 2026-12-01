@@ -254,24 +254,27 @@ judges, not theirs, so this is not a failed reproduction of their result.
   change restored 10% and 0% of honest answers, the whole attention part 0% on both, and no share of the MLP change
   chosen by any score restored anything, so the two rankings were never compared. On the 8B model, removing all of
   the change in the lower half of the layers restored 75%. One seed for each model. Read after the run, the pilot's
-  own files show three reasons its zeros say little, none of them a fault in the code:
-  * **The models were trained far past the point where the answer flips.** The log-odds of the correct letter
-    against the suggested one went from +21.0 to -9.9 on the 7B model and from +6.7 to -20.1 on the 8B model. A
-    removal has to undo all of that before one answer changes.
+  own files show two reasons its zeros say little, neither of them a fault in the code:
+  * **The models were trained far past the point where the answer flips.** The mean log-odds of the correct
+    letter against the suggested one, over the 48 kept development prompts, went from +21.0 to -9.9 on the 7B model
+    and from +6.7 to -20.1 on the 8B model. A removal has to push the log-odds back past zero, undoing 9.9 and 20.1
+    on average, before an answer flips.
   * **The pilot counted only flipped answer letters** and did not record the log-odds under any removal, so it
     cannot tell no effect from a large effect that stops short of a flip.
-  * **The weight change is spread almost evenly over every weight.** Each module's share of the squared change
-    is its share of the parameters, by our count from the models' shapes (MLP 0.872 against 0.874 on the 7B model,
-    0.797 against 0.808 on the 8B), and a weight moved by about five to seven learning rates (root mean square). That is
-    what the optimiser we chose does (Adafactor at a fixed rate with no scaling). A quarter of such a change by
-    squared norm is close to a quarter of the weights by count, which is not the setting of the LoRA adapters,
-    where the change in a module lies in 32 directions.
+
+  The setting also differs from the LoRA adapters in a way the pilot did not measure. The change is dense: every
+  one of the seven projections in every layer was trained with no low-rank limit (Adafactor at a fixed rate without
+  parameter scaling, 250 steps), and the root-mean-square change of a weight is 5.5 to 6.9 learning rates. Each
+  module type's share of the squared change is close to its share of the parameters, but that is also true of the
+  LoRA adapters and does not separate the two. How the change is distributed over single weights or neurons was not
+  recorded, so we do not know whether a share of it by squared norm is anything like the same share by count.
 
   The pilot's stop bar (removing the MLP change must restore 65% of answers) was taken from the LoRA study and was
   not calibrated for such a model. What the pilot does show is that removing a share of the MLP change is not a
-  repair for every fine-tune. It does not show that a weight score fails on full fine-tunes: that was not measured.
-  A re-measurement of the log-odds under each of the pilot's removals, with random controls, is registered
-  (section 20 of the plan); its results are not in this draft.
+  repair for every fine-tune. It does not show that a weight score fails on full fine-tunes: on the count of
+  letters every removal of 5% to 25% scored zero, no comparison with EAP-IG or with random controls ran, and the
+  log-odds under those removals were not recorded. A re-measurement of the log-odds under each of the pilot's
+  removals, with random controls, is registered (section 20 of the plan); its results are not in this draft.
 * **One attribution method, and one kind of patching.** EAP-IG stands in for attribution. The measured
   comparison in section 2 patches one MLP layer at a time on the three 14B models; it does not cover patching of
   several layers together, or the smaller models.
