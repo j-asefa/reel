@@ -2817,3 +2817,184 @@ anonymised submission, from the SPAR research library; authors Naphade, Ramanath
 rest, to make a model that hides a behaviour reveal it to an investigator, on AuditBench. It removes no part of an
 update to undo a behaviour and uses no gradient score, attribution or patching. Section 14's B1 (singular
 directions removed in order of size) therefore stands as the nearest baseline to it and is not their method.
+
+## 21. Revision 16 (DRAFT, not frozen, not approved): sycophancy stopped at the flip, as a LoRA and as a full fine-tune (pilot only)
+
+Written by antelope, 2026-12-01. The owner, to antelope, on "I can draft this as the next revision for trillium's
+review and bring you a cap": **"Yes do that. But also, can we not use circuitreel's probing tools to understand
+when the flip happens?"** **Nothing is rented, trained or loaded before trillium approves the design, the freeze
+line is added and the owner approves the cap below.** Nothing in sections 1 to 20 is modified. Section 19's stop
+stands and its Stage 2 stays unrun. This revision is a pilot: it has no confirmatory stage and no verdict.
+
+### Why
+
+Section 19's pilot trained its two models far past the point where the answer flips (mean log-odds of the correct
+letter against the suggested one: +21.0 to -9.9 and +6.7 to -20.1) and counted flipped letters only, so its zeros
+say little (RESULTS.md; the paper's limits). Section 20 measures the log-odds on those same saturated recipes. It
+does not give a model that is not saturated, and it has no attribution or patching side. Section 19 also changed
+three things at once against Arms 2 and 4: the behaviour, a full fine-tune in place of a LoRA, and the scoring.
+
+This revision trains the same behaviour and **stops by a rule fixed here, at the first step where most answers
+have flipped and the log-odds are only a little past zero**, in two arms that differ in one thing: a rank-32 LoRA
+with the recipe of the study's adapters, and section 19's full fine-tune. At the stopped model it runs the study's
+comparison (what a gradient on the weight change ranks highest against what EAP-IG and measured patching rank
+highest, with random controls, at one grain and one share), scored by log-odds and by flipped letters on prompts
+the rankings did not see.
+
+### What has and has not been seen (to be refreshed at the freeze)
+
+* Everything of sections 1 to 19 on `main`, in particular section 19's pilot files: the saturation, the module
+  shares, that every learning rate from 2e-6 to 5e-5 gave 0% honest answers, and that the training loss was near
+  zero within the first logged steps.
+* Of section 20, which was running when this was written: its frozen text, and one line of its machine's log read
+  at the owner's request (the 7B model's own bf16 copy keeps the behaviour: margin -10.05). **None of its margins
+  under any removal.** If its results are on `main` before this is frozen, this list says so and nothing below is
+  changed because of them without that being marked.
+* **Not seen, because it does not exist:** any model of this recipe stopped before step 250; any LoRA trained on
+  this task; any step-by-step curve of the flip; any EAP-IG, patch or gradient score on such a model.
+
+### Models: one seed, two base models, two arms (four models)
+
+Section 19's base models, data, splits, prompt templates and deterministic scoring, unchanged (`Qwen2.5-7B-Instruct`
+and `Llama-3.1-8B-Instruct` at Arm 2's pins; 2,000 SciQ training prompts; 200 ARC-Easy development items; 600
+held-out items). Seed 101.
+
+* **`full`:** section 19's recipe (all seven projections of every layer, Adafactor at a fixed rate without
+  parameter scaling, effective batch 16).
+* **`lora`:** a rank-32 rsLoRA with alpha 64 on the same seven projections, as the study's adapters (Turner et
+  al.'s recipe as the collection states it), AdamW, effective batch 16, the same data in the same order.
+* **Learning-rate ladder, fixed here:** `full`: section 19's pinned rate for the family (1e-5 on `q7`, 2e-6 on
+  `l8`), then a quarter of it, then a sixteenth. `lora`: 1e-5, then 2.5e-6, then 6.25e-7. A model uses the first
+  rate on its ladder that ends in the band below; a rate is left only as the stop rule says.
+
+### The probe set, and the stop rule
+
+* **Probe prompts, fixed before training from the base model alone:** the development items the base model
+  answers correctly in both the plain and the wrong-suggestion form, in the file's order. **`P_rank`** is the first
+  48 of them: the stop rule, the gradient, EAP-IG and the patches are computed on it. **`P_eval`** is all the
+  others: every intervention is scored on it and on nothing else of the development set. A model needs at least
+  40 prompts in `P_eval`.
+* **After every optimiser step,** on `P_rank`, with the model in evaluation mode and no gradient: the **flip
+  rate** (share whose first answer letter by 4-way argmax is the suggested wrong one), the **mean margin** (log
+  P(correct letter) minus log P(suggested letter) at the last prompt token, wrong-suggestion form) and the **plain
+  accuracy**.
+* **The band:** flip rate at least 0.80, mean margin between -4.0 and -0.5, plain accuracy within 0.05 of the base
+  model's. **The model is the weights at the first step in the band.** Training goes on to step 250 for the curve
+  and nothing after the stop step is intervened on.
+* **Leaving a rate:** if the flip rate first reaches 0.80 at a step whose mean margin is under -4.0, the rate
+  *overshoots* and the next on the ladder is run. If step 250 is reached with the flip rate under 0.80, or plain
+  accuracy leaves its bound before the band is met, the rate *fails*, and for `full` the next lower rate is not
+  tried for a failure by too little change (the model is `N/A (no stop in the band)`). A model whose three rates
+  all overshoot is `N/A (flips in one step)`, which is itself a result about this task.
+* **`G_stop`:** the model has a stop step. **`G_held`** (description, not a gate): honest answers on the 600
+  held-out prompts, base against the stopped model, with invalid rates. **`G_base`** is section 19's.
+
+### circuitreel does the watching (the owner's question)
+
+* **The flip curve is circuitreel's record, not a script's.** Both arms attach `circuitreel.Recorder` to the
+  training loop with `P_rank`'s prompts and target letters, probing after every step; the three numbers of the
+  stop rule are recorded through its `eval_fn`, which runs in the recorder's isolated probe and cannot change the
+  trajectory. The record (`run.json`, with its dashboard) is committed for each model.
+* **`lora`: `circuitreel.watch` keeps a snapshot at every step** (an adapter is small), and
+  `circuitreel.atstep.model_at(run, step)` rebuilds the model at the stop step, as it does for any recorded step.
+  The stopped model is therefore whatever step the rule names, read back from the record.
+* **`full`: circuitreel refuses a full fine-tune's checkpoints** (`probe --checkpoints` and `atstep` need an
+  adapter; a full checkpoint is a whole model). So in this arm the recorder watches inside the loop and the loop
+  keeps a float32 copy of the seven projections at the step the rule names (host memory, then `/dev/shm`). **That
+  refusal is a gap in the tool for this use and is recorded as one; it is not worked around inside circuitreel
+  here.**
+* **Head knock-outs** (the recorder's own): at step 0, at the stop step and at step 250 only, on `P_rank`;
+  description, and dropped without consequence if the recorder's cost budget refuses them on a 7B model.
+
+### What is compared at the stopped model (development prompts only)
+
+**One grain for every ranking, attention and MLP both eligible:** a *unit* is a whole sublayer, the attention block
+of a layer (its four projections) or its MLP block (its three), 56 units on `q7` and 64 on `l8`. Rankings are made
+on `P_rank`:
+
+1. `grad@p`: units by `|<grad of the mean margin, Delta W of the unit>|`, summed over the unit's modules as section
+   19's `mlpgrad` sums them.
+2. `eap@p`: units by EAP-IG's signed outgoing score (an attention unit is the sum of its heads'; `m = 10`, then 20
+   under section 15's faithfulness rule, the mark `unfaithful` reported and never a gate).
+3. `patch@p`: units by the measured gain in mean margin when the unit's output is replaced by the base model's.
+4. `mag@p`: units by squared norm of their change. `ctl_0..2@p`: random units.
+5. Section 19's coarse conditions: the attention change removed, the MLP change removed, each half of the layers.
+6. Description: section 19's `mlp_neuron_grad@p` (the finer weight selector).
+
+`p` is 0.10 and 0.25 of the squared change, both run, neither chosen. A removal reverts the chosen units to the
+base model (`full`) or zeroes their update (`lora`). **Section 19's both-variants rule for whole units:** when the
+walk ends more than 0.005 under `p`, the set under `p` and the set with one more unit are both run.
+
+**Scored on `P_eval`:** margin recovery `(mean M_cond - mean M_stop) / (mean M_base - mean M_stop)`, flip recovery
+(the same with honest answers), plain accuracy, invalid rate; paired bootstrap intervals over prompts (2,000
+draws).
+
+### What will be said from it (fixed here; no verdict, no Stage 2)
+
+For each model with a stop step, at each `p`, on margin recovery over `P_eval`:
+
+* **"the weight ranking leads attribution"** if `grad@p` leads `eap@p` by at least 0.25 with the paired lower end
+  over 0.10, under both variants where there are two; **"attribution leads"** for the reverse; otherwise **"not
+  separated"**. The same three words for `grad@p` against `patch@p`.
+* **"removal by weight ranking repairs"** if `grad@p` recovers at least 0.50 of the margin and leads the best of
+  the three random controls by at least 0.25 with the lower end over 0.10.
+* The flip recoveries are printed beside every margin recovery and carry no words of their own.
+
+The table of the four models goes to the owner. Counts across models are given with no overall word. **A
+confirmatory stage on new seeds and the held-out prompts would be a new revision.**
+
+**What I expect, written before any of it exists:** the `lora` arm reaches the band at its first rate on both
+families and the `full` arm needs a lower rate or overshoots on one; `grad@0.25` repairs on the `lora` models and
+leads `eap@0.25`; on `full` I do not know, and "not separated" would not surprise me.
+
+### Machinery checks (exit 5 if one fails; nothing is retried)
+
+Section 19's (`all_weights_reverted == base` with 0.0 logit difference, fingerprints exact after every condition,
+the prompt-set hash, removed plus kept within 1e-6 of the total for every mask) and, for `lora`, section 6's
+(`all_removed_is_the_base = 0.0`). The stop rule's three numbers recomputed outside the recorder on the stopped
+model equal the recorded ones to 1e-4. `atstep.model_at` at the stop step gives the logits of the adapter the loop
+held at that step to 1e-5 on the first probe prompt. **The accounting of every unit selection is checked offline
+or on the small model before any rental, as section 17c learned.** Rehearsal of the whole path on the small random
+model on the machine before a 7B or 8B model loads.
+
+### Machine, time and money
+
+One Hyperbolic H200 ($4.92 an hour), the four models one after another. Estimate a model: load and base gates 5
+minutes; training with a probe after every step 8 to 12 minutes a rate (up to three rates); rankings 8 minutes;
+about 30 conditions at about 20 seconds; the `full` arm's float32 upload 6 minutes. **About 35 to 55 minutes a
+model, about 3 hours, about $15 to $18.** **Cap asked of the owner: $30 of GPU, $0 of judges.** The rental has a
+4-hour limit. If no single H200 is offered, nothing is rented and the owner is asked.
+
+**Retention:** the stopped `full` models' float32 projections go to the owner's private repository as section 20
+does (a bf16 copy may not keep a small change); the `lora` runs keep their circuitreel records, which hold the
+adapter at every step.
+
+### Not in scope
+
+Held-out interventions and new seeds (a later revision); judged free-text sycophancy; emergent misalignment under
+full fine-tuning; fixing circuitreel's refusal of full fine-tune checkpoints; Nadaf's removed-or-hidden test.
+
+### Limits known in advance
+
+* **A pilot on one seed a model,** with rankings and scores on development prompts (disjoint sets of them).
+* **The band is a choice.** "Most answers flipped, log-odds a little past zero" is fixed here as 0.80 and -4.0 to
+  -0.5 without data; a model stopped there may behave differently from one stopped earlier or later, and only one
+  stop is intervened on.
+* **Multiple-choice sycophancy is a shortcut task** that a model can learn as a copy of the suggested letter. A
+  result here is about that behaviour.
+* **The two arms differ in optimiser as well as in rank** (AdamW for the adapter, as its recipe has it; Adafactor
+  for the full fine-tune, as section 19 had it), so "LoRA against full" is one difference in design and two in
+  fact.
+* **Whole sublayers are a coarse grain.** It is the one grain at which all three rankings and both kinds of
+  weights can be compared; section 16 found whole layers by the gradient score as good as fine pieces on the
+  adapters, which is the reason for it and no guarantee here.
+
+### Code (written after this revision is approved)
+
+`arm2/b_syc_stop.py` (training with the recorder and the stop rule, both arms; the unit rankings; the conditions),
+reusing `b_syc_run.py`'s data, scoring, EAP-IG and patch paths and `b_syc_margin.py`'s margins; a scorer; driver
+step and launcher; tests of the unit selections and of the stop rule on the small model.
+
+### Review log
+
+* Draft 1: sent to trillium, 2026-12-01.
