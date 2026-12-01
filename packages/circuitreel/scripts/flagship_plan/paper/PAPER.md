@@ -315,15 +315,17 @@ judges, not theirs, so this is not a failed reproduction of their result.
   most answers had flipped, as a rank-32 LoRA and as a full fine-tune, and compared rankings at the grain of whole
   attention and MLP blocks on development prompts. **Its registered comparison says nothing, and its numbers do
   not show the weight ranking ahead.** On all four models (two stopped by the frozen rule at step 1, two by a rule
-  amended after that was seen, at steps 12 and 13) removing the attention change or the MLP change alone leaves
-  most of the shift (the two recoveries sum to 0.63 to 0.74), which the plan had fixed in advance as making the
-  comparison uninformative. As description, a quarter of the change removed by the gradient ranking recovers 0.26
+  amended after that was seen, at steps 12 and 13) removing the attention change and removing the MLP change, each alone,
+  recover only 0.63 to 0.74 of the shift between them (under the plan's bar of 0.75), which the plan had fixed in
+  advance as making the comparison uninformative. As description, a quarter of the change removed by the gradient ranking recovers 0.26
   to 0.33 of the log-odds shift, by EAP-IG 0.23 to 0.29, by measured patching 0.19 to 0.26, and at random 0.07 to
   0.15: the three rankings do about equally well, and nearly all of what can be recovered sits in the lower half
-  of the layers (0.77 to 0.81). The 7B model gave no model inside the stopping rule. And the two full fine-tunes
-  are not fine-tunes in the usual sense: each weight's change is below the rounding of the half-precision
-  arithmetic the training loop runs in, so they flip in float32 only and the training's forward pass never saw
-  the update (its loss stays at the untrained level through the stop). Only the LoRA pair is a trained path. One
+  of the layers (0.77 to 0.81). The 7B model's search was stopped early, after four overshoots in each arm, and gave no model. And
+  neither full fine-tune is a fine-tune in the usual sense: both flip in float32 only (0% under the half-precision
+  arithmetic the training loop runs in), because each weight's change is below half-precision rounding, and on the
+  13-step run the training loss stays at the untrained level through the stop, so its forward pass never saw its
+  own update. The two step-1 models are single gradient steps. That leaves the 12-step LoRA as the one model
+  reached by training over several steps. One
   seed, no held-out prompt, no verdict.
 * **Repair here means safe answers to held-out prompts, scored once.** We did not test whether the behaviour
   returns under prompts built to invite it, or after a little further training. Nadaf gives a test for this on
