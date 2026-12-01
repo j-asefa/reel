@@ -1,0 +1,2 @@
+the sharded run is the unsharded one (170 conditions, largest score difference 0)
+the sharded run is the unsharded one (64 conditions, largest score difference 0)

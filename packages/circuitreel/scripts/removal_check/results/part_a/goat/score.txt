@@ -1,0 +1,46 @@
+== goat: B 0.6813, fine-tune 0.8348, gain 0.1535 on 6496 tasks in 928 contexts; p* 0.1064 (at the circuit's share); p_c 0.1064
+   marks: {'eap_unfaithful': False, 'eap_cut': False}; G-faith {'hundred': 0.772049204920492, 'all_heads': 0.6687515534475359, 'eap_top_200': 0.5674251856296407, 'hundred_contribution_space': 0.7997599759975997, 'unfaithful': False}
+P1 grad over eap: undecided (breaks) ['+1.344 [+1.222, +1.487]']
+S1 grad over patch: undecided (breaks) ['+2.573 [+2.378, +2.780]']
+S2: undecided (breaks)  (best random: undecided (breaks) ['+3.378 [+3.140, +3.634]'], over 5 variants; mag: undecided (breaks) ['+3.498 [+3.265, +3.753]'])
+S3 grad over cmap: undecided (breaks) ['+3.550 [+3.297, +3.819]']
+S4: undecided (breaks)  (lower: undecided (breaks) ['+3.368 [+3.123, +3.624]']; layer-matched: undecided (breaks) [['+3.581 [+3.321, +3.860]']], overlaps [{'lm_0': 0.0, 'lm_1': 0.0, 'lm_2': 0.0, 'lm_3': 0.0, 'lm_4': 0.0}])
+   absgrad_over_eap: undecided (breaks) ['-2.007 [-2.172, -1.849]']
+   grad_over_absgrad: undecided (breaks) ['+3.351 [+3.104, +3.611]']
+   grad_slice_over_grad: undecided (breaks) ['+1.201 [+1.096, +1.312]']
+   removal:absgrad@p*/under               acc 0.8177  removed +0.111         share 0.1076  heads 145  =B 0.761 =F 0.860 off-object 0.005
+   removal:cmap/fixed                     acc 0.8482  removed -0.087         share 0.1064  heads 119  =B 0.730 =F 0.901 off-object 0.000
+   removal:eap@p*/under                   acc 0.5097  removed +2.118 BREAKS  share 0.1083  heads 135  =B 0.577 =F 0.587 off-object 0.202
+   removal:grad@p*/under                  acc 0.3034  removed +3.462 BREAKS  share 0.108  heads 129  =B 0.335 =F 0.347 off-object 0.462
+   removal:grad_slice@p*/under            acc 0.1192  removed +4.663 BREAKS  share 0.1079  heads 556  =B 0.131 =F 0.129 off-object 0.792
+   removal:lm_0@p*/under                  acc 0.8835  removed -0.317         share 0.1024  heads 129  =B 0.738 =F 0.893 off-object 0.000
+   removal:lm_1@p*/under                  acc 0.8778  removed -0.280         share 0.1061  heads 129  =B 0.737 =F 0.878 off-object 0.000
+   removal:lm_2@p*/under                  acc 0.8822  removed -0.309         share 0.1058  heads 129  =B 0.739 =F 0.883 off-object 0.000
+   removal:lm_3@p*/under                  acc 0.8813  removed -0.303         share 0.1037  heads 129  =B 0.738 =F 0.883 off-object 0.000
+   removal:lm_4@p*/under                  acc 0.8530  removed -0.118         share 0.1037  heads 129  =B 0.752 =F 0.888 off-object 0.000
+   removal:lower@p*/under                 acc 0.8204  removed +0.094         share 0.108  heads 123  =B 0.752 =F 0.888 off-object 0.000
+   removal:mag@p*/under                   acc 0.8404  removed -0.036         share 0.107  heads 50  =B 0.718 =F 0.975 off-object 0.000
+   removal:patch@p*/under                 acc 0.6983  removed +0.890         share 0.1071  heads 129  =B 0.683 =F 0.809 off-object 0.016
+   removal:rand_0@p*/under                acc 0.8393  removed -0.029         share 0.1079  heads 108  =B 0.733 =F 0.948 off-object 0.000
+   removal:rand_1@p*/under                acc 0.8319  removed +0.019         share 0.1077  heads 106  =B 0.722 =F 0.955 off-object 0.000
+   removal:rand_2@p*/under                acc 0.8467  removed -0.077         share 0.1078  heads 104  =B 0.730 =F 0.949 off-object 0.000
+   removal:rand_3@p*/under                acc 0.8247  removed +0.066         share 0.1082  heads 112  =B 0.722 =F 0.941 off-object 0.001
+   removal:rand_4@p*/under                acc 0.8219  removed +0.084         share 0.1078  heads 117  =B 0.735 =F 0.928 off-object 0.000
+   transplant:absgrad@p*/under            acc 0.7432  carried +0.403         share 0.1076  heads 145  =B 0.843 =F 0.793 off-object 0.008
+   transplant:cmap/fixed                  acc 0.6758  carried -0.036         share 0.1064  heads 119  =B 0.881 =F 0.728 off-object 0.019
+   transplant:eap@p*/under                acc 0.8330  carried +0.988         share 0.1083  heads 135  =B 0.794 =F 0.831 off-object 0.000
+   transplant:grad@p*/under               acc 0.8148  carried +0.870         share 0.108  heads 129  =B 0.787 =F 0.794 off-object 0.001
+   transplant:grad_slice@p*/under         acc 0.8861  carried +1.334         share 0.1079  heads 556  =B 0.730 =F 0.812 off-object 0.000
+   transplant:lm_0@p*/under               acc 0.6455  carried -0.234         share 0.1024  heads 129  =B 0.824 =F 0.712 off-object 0.040
+   transplant:lm_1@p*/under               acc 0.6138  carried -0.440         share 0.1061  heads 129  =B 0.803 =F 0.683 off-object 0.041
+   transplant:lm_2@p*/under               acc 0.6099  carried -0.465         share 0.1058  heads 129  =B 0.793 =F 0.683 off-object 0.032
+   transplant:lm_3@p*/under               acc 0.6104  carried -0.462         share 0.1037  heads 129  =B 0.812 =F 0.667 off-object 0.059
+   transplant:lm_4@p*/under               acc 0.6666  carried -0.096         share 0.1037  heads 129  =B 0.873 =F 0.719 off-object 0.040
+   transplant:lower@p*/under              acc 0.6838  carried +0.016         share 0.108  heads 123  =B 0.811 =F 0.734 off-object 0.035
+   transplant:mag@p*/under                acc 0.6807  carried -0.004         share 0.107  heads 50  =B 0.960 =F 0.714 off-object 0.022
+   transplant:patch@p*/under              acc 0.7435  carried +0.405         share 0.1071  heads 129  =B 0.837 =F 0.773 off-object 0.010
+   transplant:rand_0@p*/under             acc 0.6987  carried +0.113         share 0.1079  heads 108  =B 0.913 =F 0.734 off-object 0.032
+   transplant:rand_1@p*/under             acc 0.6763  carried -0.033         share 0.1077  heads 106  =B 0.916 =F 0.710 off-object 0.037
+   transplant:rand_2@p*/under             acc 0.7172  carried +0.234         share 0.1078  heads 104  =B 0.916 =F 0.746 off-object 0.024
+   transplant:rand_3@p*/under             acc 0.7200  carried +0.252         share 0.1082  heads 112  =B 0.907 =F 0.751 off-object 0.009
+   transplant:rand_4@p*/under             acc 0.7317  carried +0.328         share 0.1078  heads 117  =B 0.879 =F 0.766 off-object 0.020

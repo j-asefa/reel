@@ -141,6 +141,79 @@ expected, and `grad`'s costs most; none comes near Llama's.
 * The first launch was ended after 3.5 minutes on a stale SSH host key (see the plan's code pins); nothing ran.
 
 
+## Part A: Goat-7B (run 2026-12-01, same node, after FLoat)
+
+Goat is a LoRA of the same base on the same arithmetic data: it is not a full fine-tune and not an independent
+case, and agreement with FLoat is one training set seen twice. It ran only because the owner raised the cap (see
+above); by the frozen time rule it would be `not run (time)`. Files: `results/part_a/goat/`. It ran the shorter
+list: no fixed shares, no arithmetic rows.
+
+**Every registered test is `undecided (breaks)` here too**, and on Goat the EAP-IG removal breaks as well.
+
+Gates: all pass. Share of the change in heads exactly 1; Llama 0.656, Goat 0.822, patch 0.816 on the 500 tasks
+(as published); held-out gain 0.153 (0.681 to 0.835); machinery, parity and both sign checks pass; G-faith 0.772
+(not unfaithful; all heads 0.669, top 200 0.567, contribution space 0.800); cut error 0.00003. The published
+circuit is 119 distinct heads (128 with repeats), `p_c` = `p*` = 0.106, no fallback; the lower half of the layers
+holds 0.374 of the change.
+
+| Arm at `p*` = 0.106 | Heads | In layers 0 to 15 | Accuracy after removal | `removed` | Off-object | `carried` (description) |
+|---|---|---|---|---|---|---|
+| `grad` | 129 | 0.83 | **0.303** | 3.46 **breaks** | 0.46 | 0.87 |
+| `grad_slice` (description) | 556 slices | | 0.119 | 4.66 breaks | 0.79 | 1.33 |
+| `absgrad` (description) | 145 | 0.91 | 0.818 | 0.11 | 0.005 | 0.40 |
+| `eap` | 135 | 0.83 | **0.510** | 2.12 **breaks** | 0.20 | **0.99** |
+| `patch` | 129 | 0.84 | 0.698 | 0.89 | 0.016 | 0.41 |
+| `cmap` (published circuit) | 119 | 0.52 | 0.848 | -0.09 | 0.000 | -0.04 |
+| `mag` | 50 | 0.08 | 0.840 | -0.04 | 0.000 | 0.00 |
+| `lower` (depth alone) | 123 | 1.00 | 0.820 | 0.09 | 0.000 | 0.02 |
+| `rand_0..4` | 104 to 117 | | 0.822 to 0.847 | -0.08 to 0.08 | 0.000 to 0.001 | -0.03 to 0.33 |
+| layer-matched controls 0 to 4 | 129 | as `grad` | 0.853 to 0.884 | -0.12 to -0.32 | 0.000 | -0.10 to -0.47 |
+
+Llama is 0.681 and Goat 0.835; the `breaks` line is 0.661. P1's lead is +1.34 [+1.22, +1.49] with both arms
+flagged; S1 +2.57, S2 +3.38 and +3.50, S3 +3.55, S4 +3.37 and +3.58 (controls share none of their heads with
+`grad`), all `undecided (breaks)` because `grad` is flagged.
+
+What Goat adds to FLoat's reading:
+
+* **The same break.** Reverting the gradient's 129 heads takes Goat to 0.30, under half of Llama's accuracy.
+* **Here EAP-IG's heads carry as much as the gradient's, by transplant** (0.99 against 0.87), and reverting them
+  breaks the model too. `grad` and `eap` share 68 heads. Measured patching carries less (0.41) and its removal
+  undoes 0.89 of the gain without breaking.
+* **Depth alone does nothing at this share in either direction** (0.09 removed, 0.02 carried), and same-layer
+  controls and the published circuit do nothing or harm. So the gradient and EAP-IG are both finding particular
+  heads, not a depth.
+* The unsigned score carries 0.40 here, where it carried nothing on FLoat.
+
+## Part A: what the two models say together
+
+1. **The registered question has no answer from this run.** On both models the gradient arm's removal wrecks the
+   fine-tune, so by the rule written in advance no test holds or fails. Removal at a small share is not a clean
+   measure of where a full-size change sits when the weights are co-adapted: the heads that matter most are the
+   ones whose reversion does the most damage.
+2. **In the direction the plan called description, the gradient ranking is good and attribution is not far
+   behind.** A tenth of the change chosen by gradient carries 0.87 to 0.96 of the gain into Llama; chosen by EAP-IG
+   0.65 to 0.99; by measured patching 0.41 to 0.54; by depth, magnitude, the published circuit or same-layer
+   controls, nothing. This was not a registered test and cannot be reported as one.
+3. **For the paper.** The claim "attribution finds the relay, not the cause" is not supported on these two models
+   as a statement about attribution methods in general: EAP-IG and every-position patching rank lower-layer heads
+   whose weights do carry the gain, and EAP-IG is faithful here. It is supported only for the published last-token
+   circuit, which is `cmap_check`'s earlier finding. The paper's limits should say that the one full fine-tune of a
+   non-safety behaviour tested gave no verdict on the headline comparison, and that by transplant attribution did
+   well.
+
+## Spend
+
+| | |
+|---|---|
+| Part B, six Modal A10 containers | about $0.70 |
+| Rehearsal on a Modal GPU | under $0.10 |
+| First launch, ended after 3.5 minutes on a stale host key | about $2.03 |
+| The node, 16:26:34 to 18:12:42 UTC (106.2 minutes at $35.92 an hour) | about $63.60 |
+| **Total** | **about $66.40**, by duration, not read from a bill |
+
+The frozen cap was $50; FLoat was complete at minute 63.6 (about $38 of node time, about $41 in all). The owner
+raised the cap during the run and added funds; Goat is the $25 beyond it. The rental is ended and no longer listed.
+
 ## Part B: GPT-2 IOI (run 2026-12-01)
 
 Six fine-tunes of GPT-2 small (Subject Duplication and Name Moving, seeds 11 to 13), one Modal A10 container each,
