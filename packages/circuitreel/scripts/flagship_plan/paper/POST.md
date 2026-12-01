@@ -21,7 +21,7 @@ repair just as well when they keep the fine-tune's own query, key and value weig
 his heads are where a repair can be delivered, not where the fine-tune put the behaviour. That is one fine-tune, 36
 questions and one seed. The rest of this post is what happened when I tested the same pattern properly.
 
-![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little. The late layers attribution picks get about 95% of their effect from their inputs.](figure1.svg)
+![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little, on three 14B adapters. The late layers attribution picks get about 95% of their effect from their inputs.](figure1.svg)
 
 ## What I found
 
@@ -31,11 +31,13 @@ weights*, on a clean input. That restores just as much (ratio 0.89 to 1.05 on al
 models, removing the weight change of every measured head with a positive patching effect fixes nothing. The heads matter
 because of what flows into them.
 
-The pattern is not special to these adapters. On GPT-2 fine-tunes that corrupt indirect-object identification, a
+The relay pattern for particular sets of heads also shows up elsewhere. On GPT-2 fine-tunes that corrupt indirect-object identification, a
 setup from [Chhabra, Zhu and Khalili](https://arxiv.org/abs/2503.01896), patching points at the 26 heads of the IOI circuit as they report (63% and
 105% of the gap for their two corruptions), yet those heads' own weights carry 9.5% and 20%, and 73% and 97% of the
 corruption is there without them. The paper has this and three more cases, among them [Prakash et al.'s](https://arxiv.org/abs/2402.14811) entity-tracking fine-tunes of
-Llama-7B, where the named heads' weights recover none of the gain.
+Llama-7B, where the named heads' weights recover none of the gain. That case is about the published circuit's
+heads. It turned out not to hold for EAP-IG or every-position patching on those models; see "Where it did not
+hold" below.
 
 **Removing gradient-chosen weights beats removing attribution-chosen parts.** I ranked pieces of the weight change
 by a plain gradient score and removed the top quarter. Separately I removed the quarter that EAP-IG ranked highest.
@@ -82,9 +84,37 @@ damaged ordinary task performance.
 
 ## Why I think this matters
 
-Attribution maps are often read as "here is where the behaviour lives". For a fine-tuned behaviour, these results
-say the map shows where the behaviour is visible. If you want to know what to change, or what a fine-tune actually
-did, you need to look at the weight change itself.
+Attribution maps are often read as "here is where the behaviour lives". On these adapters the map shows where the
+behaviour is visible, and the weights that repair it are elsewhere. So a map alone does not tell you what to
+change, or what a fine-tune did. To know that, test the weights.
+
+## Where it did not hold
+
+"Attribution finds the relay, not the cause" is what happened on the misalignment adapters. It is not a rule, and
+my own later check shows that. I took the two entity-tracking fine-tunes above (FLoat-7B, a full fine-tune, and
+Goat-7B, a LoRA of the same base on the same data, so not an independent case) and ranked every attention head by a
+signed gradient score, by EAP-IG and by patching each head's output at every position, one head at a time. The plan
+was fixed in advance, with removal as the test. I already knew these models from the earlier check, so it was not a
+blind test, and Goat ran only because I raised the plan's spending cap during the run.
+
+* **The test gave no verdict.** Reverting the gradient's heads (about a tenth of the weight change) did not take
+  the fine-tune back to the base model. It broke it: accuracy fell to 0.41 and 0.30, against the base model's 0.68.
+  The plan's rule says a broken model decides nothing, so all five registered tests are undecided on both models.
+  Reverting EAP-IG's or patching's heads did not break the full fine-tune, and undid all of its gain.
+* **Read the other way, as description, EAP-IG did well.** Moved into the base model, the gradient's heads carry
+  0.96 and 0.87 of the fine-tune's gain, EAP-IG's 0.65 and 0.99, and patching's 0.54 and 0.41 (the last not far
+  above the best random set, 0.33). The published circuit, the largest-change heads and depth alone carry nothing.
+  EAP-IG passed its faithfulness check here, and both it and patching picked mostly lower-layer heads. These
+  shares have no error bars, so small gaps between them mean little.
+* **A head-level version of the unsigned gradient score I used on the misalignment adapters did nothing on the
+  full fine-tune** (0.04 of the gain undone, -0.06 carried).
+
+So the relay result on those two models belongs to the published circuit's heads, not to EAP-IG or to patching at
+every position. I have not separated which difference matters: the positions patched, how the heads were chosen,
+or that EAP-IG was faithful there and not on the 14B adapters. A small GPT-2 check alongside, at the grain of heads
+and whole MLP layers, also did not put the gradient ahead: for one corruption the best random variant came within
+0.03 of it (0.61 to 0.63 against 0.63 to 0.64), which failed that test, and patching was close (0.54 to 0.60); for
+the other it led patching (0.24 to 0.35 against 0.02) but cleared its bar on one seed of three.
 
 ## What I am not claiming
 
@@ -98,9 +128,11 @@ did, you need to look at the weight change itself.
   moved one model the wrong way. A second pilot stopped Llama-3.1-8B fine-tunes
   right at the flip and compared rankings at the grain of whole attention and MLP blocks. Its pre-set comparison
   came out uninformative, and as description the gradient, EAP-IG and patching rankings did about equally well
-  there (0.19 to 0.33 of the shift recovered, against 0.07 to 0.15 at random). So outside these LoRA adapters I
-  have no evidence that the weight ranking beats attribution, and one coarse-grained pilot where it does not. The
-  paper's limits give the numbers.
+  there (0.19 to 0.33 of the shift recovered, against 0.07 to 0.15 at random). A third, registered check on
+  another behaviour gave no verdict ("Where it did not hold" above). So outside these LoRA adapters I have no
+  evidence that the weight ranking beats attribution, one coarse-grained pilot where it does not, and two related
+  models (same base, same data) where EAP-IG's choice of heads carries most of the gain. The paper's limits give
+  the numbers.
 * One attribution method, EAP-IG, and it missed its own faithfulness check on the 14B models. I looked into why and
   describe it in the paper. On the one model I examined, the check and the score measure different things. The
   follow-up with measured patching covers whole MLP layers on the three 14B models only.
@@ -121,7 +153,10 @@ the code. The plans, code, scores and judge labels are public [in the repository
 ## What I would like to know next
 
 * Does this hold for a second behaviour and for full fine-tunes? The second pilot says not at the grain of whole
-  blocks; a finer grain, held-out prompts and a full fine-tune whose training sees its own update are untested.
+  blocks, and the removal check could not say, because removing the heads the gradient ranked highest broke the
+  model. The next test moves the chosen weights into the base model and registers that as the test.
+* Why did EAP-IG's heads carry the change on the entity-tracking fine-tunes, when removing its choice repaired
+  little on the misalignment adapters?
 * When does removing whole layers beat removing fine pieces, as it did on one model here?
 * Can the gradient score become a small tool that tells you which part of an adapter carries a behaviour?
 
