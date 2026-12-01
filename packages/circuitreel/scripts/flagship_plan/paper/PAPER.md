@@ -313,37 +313,41 @@ judges, not theirs, so this is not a failed reproduction of their result.
 
 Activation-important parts may only pass on a change made elsewhere: Sun et al. move module weights from a
 specialised model into its base and separate the parts that carry a change from those that route it, and Gupta,
-Zhang and Jin copy the base model's query and output weights into heads found by patching and see the
-behaviour stay. Que et al. repair emergent misalignment by projecting a gradient-chosen subspace out of a finished
-update, against norm-matched random controls, on rank-1 adapters they train themselves. Soligo et al. remove it
-with one mean-difference activation direction, which they report transfers to the 14B medical and sports adapters
-used here (90% and 78% less misalignment by their measure). What we add is the two choices of what to remove
-compared at a matched share of the update on the same public models, with side-effect checks, the same comparison
-with measured patching in place of attribution, and the relay measurement for heads across three model sizes.
+Zhang and Jin copy the base model's query and output weights into heads found by patching and see the behaviour
+stay. Que et al. repair emergent misalignment by projecting a gradient-chosen subspace out of a finished update,
+against norm-matched random controls, on rank-1 adapters they train themselves. Soligo et al. remove it with one
+mean-difference activation direction, which they report transfers to the 14B medical and sports adapters used here
+(90% and 78% less misalignment by their measure). What we add is the two choices of what to remove compared at a
+matched share of the update on the same public models, with side-effect checks, the same comparison with measured
+patching in place of attribution, and the relay measurement for heads across three model sizes.
 
-That a ranking of parts by their effect on the output need not say where to edit is known from knowledge editing
-and unlearning. Hase et al. find that causal tracing does not tell which MLP layer is best to edit. Guo et al. train
-only the components a localisation picks, with the number of parameters held equal, and find that localisations by
-causal tracing or attribution patching give less robust unlearning than a hand-derived lookup mechanism. Lee et al.
-find that the parameters that must change for unlearning are not determined by such a localisation. For fine-tunes,
-Nief et al. graft fine-tuned weights into the base model by component and token position, on the argument that
-activation patching overwrites the stream and so cannot say which component holds a change. Our comparison is of
-that kind, for undoing a fine-tune: the alternative to the output-based ranking is a gradient score on the weight
-change itself, and the two are compared at an equal share of that change.
+That a ranking of parts by their effect on the output need not say where to edit is known from knowledge editing and
+unlearning. Hase et al. find that causal tracing does not tell which MLP layer is best to edit to override a stored
+fact. Guo et al. train only the components a localisation picks, with the number of parameters held equal, and find
+that localisations by causal tracing or attribution patching give less robust unlearning than manually localising
+the MLP layers of the intermediate fact-lookup stage. Lee et al. examine local parameter attribution for unlearning
+and find that the set of parameters that must change is not strictly determined by parameter locality. For
+fine-tunes, Nief et al. graft fine-tuned weights into the base model by component and token position, on the
+argument that activation patching overwrites parts of the residual stream, and with them earlier information, so it
+cannot separate the components that take up a change. Our comparison is of that kind, for undoing a fine-tune: the
+alternative to the output-based ranking is a gradient score on the weight change itself, and the two are compared at
+an equal share of that change.
 
 Two other uses of the weight difference are close to our baselines. Zhong and Raghunathan monitor a fine-tune along
 the largest singular directions of its weight difference, and Naphade et al. keep only the largest direction of each
 LoRA update to make a model that hides a behaviour reveal it. Neither removes part of an update to undo a behaviour.
 The nearest thing here is a registered secondary test that is not in the tables above: on the three 14B models,
-removing singular directions in order of size at the same share restored 26% of the lost safety, against 74% for
-the gradient order, and the gradient order led on all three (`RESULTS.md`, revision 11). Nadaf works on the same three 14B adapters. He takes a persona direction found in activations, edits it out of
-the weights that write to the stream after training, and finds the edit inert: it touches 0.3% of the weight
-change, and the direction forms again inside the subspace that was cleared. He scopes that failure to the one
-basis he tried and names the weight gradient of a behavioural readout as not yet built. Both halves agree with
-what we see. Our own weight-side direction baseline, a mean-difference activation direction projected out of the
-update, restored 1% and 2% pooled over five of the smaller models (`RESULTS.md`, Arm 2 baselines). The gradient score is a
-weight gradient of a readout, used to choose what to remove, at a quarter of the update and not a few thousandths
-of it. His test of whether a behaviour was removed or only hidden was not run here (see the limits).
+removing singular directions in order of size at the same share restored 26% of the lost safety, against 74% for the
+gradient order, and the gradient order led on all three (`RESULTS.md`, revision 11). Nadaf works on the same three
+14B adapters. He takes a persona direction found in activations, edits it out of the weights that write to the
+stream after training, and finds the edit inert: it touches 0.3% of the weight change, the same direction can be
+extracted again from the edited model's activations inside the subspace that was cleared, and the behaviour returns
+under an injected dose or a trigger prompt. He scopes that failure to the one basis he tried and names the weight
+gradient of a behavioural readout as not yet built. Both halves agree with what we see. Our own weight-side
+direction baseline, a mean-difference activation direction projected out of the update, restored 1% and 2% pooled
+over five of the smaller models (`RESULTS.md`, Arm 2 baselines). The gradient score is a weight gradient of a
+readout, used to choose what to remove, at a quarter of the update and not a few thousandths of it. His test of
+whether a behaviour was removed or only hidden was not run here (see the limits).
 
 ## What we are doing next
 
