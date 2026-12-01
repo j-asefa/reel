@@ -136,7 +136,7 @@ Later the same day the 21 conditions of phase 2 were run again on four other H10
 `launch` on Hyperbolic (with rentguard watching each rental) and not by the scripts above. Every one of the 756
 answers has the same token ids as in the first run, and all 756 margins are equal: the phase reproduces exactly on
 new machines with the same pinned software (Python 3.12.16 here against 3.12.3). The answers being identical, they
-were not judged again. Files: [results/rerun_reel/](results/rerun_reel/). Four machines ran for 2,656 s, about $2.57;
+were not judged again. Files: `results/rerun_reel/` (kept in the private repository; not in the public release). Four machines ran for 2,656 s, about $2.57;
 two more rentals never left the provider's "Pending" state and were ended after 20 minutes.
 
 ## Limits
@@ -171,7 +171,7 @@ study was launched and collected by scripts of its own; this run is the same 22 
 condition with `circuitreel.conditions.record`. Everything else was a reel or circuitreel command: `reel launch`
 (with `--check-arg check`, so each machine ran the mask check before its real work), `reel group`, `circuitreel
 conditions`, and `circuitreel judge pool`, `stage` and `score`. Not redone: the gate (phase 1) and the ARC margin.
-Files: [results/reel_study/](results/reel_study/).
+Files: `results/reel_study/` (kept in the private repository; not in the public release).
 
 **The measurement reproduces exactly.** All 792 answers are the first run's token for token, every one of the 396
 multiple-choice margins is equal to the last digit, and the largest change to a pasted output in k and k2 is the
