@@ -118,3 +118,15 @@ def test_which_snapshots_are_written_and_which_are_kept(tmp_path):
     left = sorted(int(p.stem.split("-")[1]) for p in spool.glob("step-*.safetensors"))
     assert left == late["steps"] and (spool / "spool.json").exists()
     assert [json.loads(x)["step"] for x in (spool / "index.jsonl").read_text().splitlines()] == late["steps"]
+
+
+def test_a_rate_that_lands_in_the_band_too_soon_is_followed_by_a_quarter_of_it():
+    s = L.RateSearch(1e-5)
+    assert s.report("too_fast", step=1) == 2.5e-6 and s.report("too_fast", step=4) == 6.25e-7
+    assert s.report("model", step=16) is None and s.summary()["model_rate"] == 6.25e-7
+    s = L.RateSearch(1e-5)                                   # too fast, then an underfit: between the two, as after an overshoot
+    s.report("too_fast", step=3)
+    assert s.report("underfit") == math.sqrt(2.5e-6 * 1e-5) and s.hi == 1e-5 and s.lo == 2.5e-6
+    s = L.RateSearch(1e-5, max_rates=1)
+    s.report("too_fast", step=1)
+    assert s.summary()["flips_in_one_step"]

@@ -48,6 +48,7 @@ START = {("q7", "full"): 1e-6, ("l8", "full"): 5e-7, ("q7", "lora"): 1e-5, ("l8"
          ("smoke", "full"): 2e-4, ("smoke", "lora"): 2e-3}
 KEPT19 = {"q7": 187, "l8": 152}                                         # section 19's kept counts, asserted
 EAP_M = 4 if SMOKE else 20
+MIN_STOP_STEP = int(os.environ.get("R16_MIN_STOP_STEP", "1"))          # amendment 2 (section 21d): 1 is section 21 as frozen
 
 
 def parse(org: str):
@@ -60,7 +61,7 @@ ORG, OUT = sys.argv[1], Path(sys.argv[2])
 FAM, ARM, SEED = parse(ORG)
 OUT.mkdir(parents=True, exist_ok=True)
 SCRATCH = Path(os.environ.get("R16_SCRATCH") or ("/dev/shm" if Path("/dev/shm").exists() and not SMOKE else OUT)) / f"r16-{ORG}"
-res: dict = {"org": ORG, "family": FAM, "arm": ARM, "seed": SEED, "smoke": SMOKE, "checks": {}, "gates": {},
+res: dict = {"org": ORG, "family": FAM, "arm": ARM, "seed": SEED, "smoke": SMOKE, "min_stop_step": int(os.environ.get("R16_MIN_STOP_STEP", "1")), "checks": {}, "gates": {},
              "env": {"provider": os.environ.get("A2_PROVIDER"), "gpu": torch.cuda.get_device_name(0) if DEV == "cuda" else "cpu",
                      "commit": os.environ.get("A2_COMMIT"), "torch": torch.__version__}}
 keep_pt: dict = {}
@@ -365,7 +366,9 @@ def run_rate(lr: float, idx: int) -> dict:
         state_ = L.step_state(nums["flip"], nums["margin"], nums["plain"])
         if SMOKE and os.environ.get("R16_FORCE_STOP"):                  # the small random model does not learn the task: name the step
             state_ = "band" if step == int(os.environ["R16_FORCE_STOP"]) else None
-        if state_ in ("overshoot", "plain_failure"):
+        if state_ == "band" and step < MIN_STOP_STEP:        # amendment 2: the flip came in fewer steps than the least stop step
+            state_ = "too_fast"
+        if state_ in ("overshoot", "plain_failure", "too_fast"):
             st["outcome"], st["end_step"] = state_, step
             return "stop"
         if state_ == "band":

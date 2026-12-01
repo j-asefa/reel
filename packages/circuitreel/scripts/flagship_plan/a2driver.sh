@@ -678,7 +678,9 @@ PY
   R16:*)          # section 21 (revision 16) on one H200: R16:ORG, one model start to end (arm2/b_syc_stop.py), then section 21b's upload
                   # (arm2/b_syc_stop_upload.py). The large files are moved out of out/ (so that the copy home stays small) and are
                   # lost with the machine: a model whose upload cannot be read back stops the driver (exit 6) before the next model.
-    org="${step#R16:}"; O="$WORK/out/$org"; K="$WORK/keep/$org"; mkdir -p "$O" "$K" "$WORK/scratch"
+    IFS=: read -r _ org MINSTOP <<< "$step"; MINSTOP="${MINSTOP:-1}"      # R16:ORG:N is amendment 2 (section 21d): no stop step under N; its files go under rev16-minN/
+    TOP=rev16; [ "$MINSTOP" = 1 ] || TOP="rev16-min$MINSTOP"; export R16_MIN_STOP_STEP="$MINSTOP"
+    O="$WORK/out/$org"; K="$WORK/keep/$org"; mkdir -p "$O" "$K" "$WORK/scratch"
     export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     echo "$(date -u) $org section 21 run start"
@@ -689,7 +691,7 @@ PY
     [ "$rc" = 0 ] || { cd "$WORK"; fail "$org:R16" "$rc"; }
     if [ -e "$O/run" ] || [ -e "$O/stopped_f32.pt" ]; then          # a run that ended with no model (N/A) keeps and uploads nothing
       for f in run stopped_f32.pt; do [ -e "$O/$f" ] && { rm -rf "$K/$f"; mv "$O/$f" "$K/$f"; }; done
-      "$PY" b_syc_stop_upload.py "$org" "$O" "$K" > "$O/upload.log" 2>&1; rc=$?
+      "$PY" b_syc_stop_upload.py "$org" "$O" "$K" "$TOP" > "$O/upload.log" 2>&1; rc=$?
       echo "$(date -u) $org upload exit $rc; $(grep '^\[a2 upload' "$O/upload.log" | tail -1 | cut -c1-400); disk: $(df -h "$WORK" | tail -1)"
       echo "$org:upload $rc" >> "$WORK/out/STEPS_DONE"
       [ "$rc" = 0 ] || { cd "$WORK"; fail "$org:upload" "$rc"; }

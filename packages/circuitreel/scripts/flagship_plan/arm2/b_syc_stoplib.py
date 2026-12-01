@@ -48,7 +48,7 @@ class RateSearch:
     def report(self, outcome: str, **info) -> Optional[float]:
         """Record how the current rate ended (``model``, ``overshoot``, ``plain_failure``, ``underfit``) and return
         the next rate, or None when the search is over."""
-        assert not self.done and outcome in ("model", "overshoot", "plain_failure", "underfit"), outcome
+        assert not self.done and outcome in ("model", "overshoot", "plain_failure", "underfit", "too_fast"), outcome      # too_fast (amendment 2): in the band before the least stop step; a lower rate is tried, as after an overshoot
         r = self.rate
         self.history.append({"rate": r, "outcome": outcome, **info})
         if outcome == "model":
@@ -82,7 +82,7 @@ class RateSearch:
     def summary(self) -> dict:
         """``flips_in_one_step`` is true only if the lowest rate tried overshot at its first step (section 21)."""
         low = min(self.history, key=lambda h: h["rate"]) if self.history else None
-        one_step = bool(self.model_rate is None and low is not None and low["outcome"] == "overshoot" and low.get("step") == 1)
+        one_step = bool(self.model_rate is None and low is not None and low["outcome"] in ("overshoot", "too_fast") and low.get("step") == 1)
         return {"model_rate": self.model_rate, "na": self.na, "lo": self.lo, "hi": self.hi, "history": self.history,
                 "flips_in_one_step": one_step, "lowest_rate": None if low is None else low["rate"]}
 

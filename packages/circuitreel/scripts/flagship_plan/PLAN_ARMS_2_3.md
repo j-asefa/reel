@@ -3437,3 +3437,46 @@ amend the band is the owner's to decide, and any change to the band would be mad
 first rate** (`l8-lora-s101` at 1e-5: flip 0.917, mean margin -2.41, plain 0.979; `l8-full-s101` at 5e-7: flip
 0.938, mean margin -2.61, plain 0.958), so by the rule each has its model and runs on to step 250 for the curve,
 then the rankings, the conditions and the upload. A stop at step 1 leaves the follow-up one step before the flip.
+
+### 21d. Amendment 2 to section 21 (DRAFT, written after seeing data; for trillium's and windflower's review): no stop step under a least step
+
+Written by antelope, 2026-12-01, 11:10 UTC. **This amendment is made after results were seen** (section 21c: both
+`l8` arms in the band at step 1 of their first rate) and is to be read that way wherever its models are reported.
+
+**The owner's words.** Told that the model kept for each `l8` arm is the weights after one optimiser step (16
+training examples), and offered: let them finish as frozen; stop them and run `l8` again at lower rates, a change
+to the frozen rule; or finish and then decide. The owner: "Yes let's do step 2. Validate with trillium & windflower
+that we don't lose anything by doing this".
+
+**Why.** Section 21's search lowers the rate only after an overshoot, so a rate whose first step lands inside
+the band gives the model at once. That model is in the band, but the flip has no steps: the rankings and
+conditions would describe one step's update, and the follow-up that reads the steps around the flip has only the
+untrained start before it. On `q7` a quarter of the rate reached the same point at about four times the step
+(steps 2, 6, 24, 99 and 2, 4, 17, 71), so a lower rate should spread `l8`'s flip over more steps.
+
+**The change, and nothing else:** a step that is in the band **before step `N`** does not give the model. The
+rate ends there with the outcome `too_fast`, which the search treats exactly as an overshoot (the next rate is a
+quarter of it, or the geometric mean once a rate has underfitted; the same bounds of eight rates and three
+underfits). **Proposed `N = 10`** (from step 1, two quarterings should give a stop near step 16; the reviewers
+are asked whether 10 is enough before the flip for section 22, or 20). The band, the probe set, the rankings, the
+conditions, the readings and section 21b's retention are unchanged. The models of this amendment are named as
+section 21's and their files go under `rev16-min10/ORG/` in the owner's repository, apart from `rev16/`.
+`stop.json` records `min_stop_step`.
+
+**What happens to the one-step `l8` runs now on the machines** is the question put to the reviewers ("that we
+don't lose anything"): they are section 21's result by its frozen rule. Left alone they finish at about 12:00
+UTC (about $9) and their rentals end; stopped now, their rankings and conditions are never computed.
+
+**`q7` is not touched by this amendment.** Its path passes under the band's margin before the flip rate reaches
+0.80 (section 21c); a least step does not change that. Open with the owner.
+
+**Code** (the default `N = 1` is section 21 as frozen): `b_syc_stoplib.py` (`too_fast` in the search),
+`b_syc_stop.py` (`R16_MIN_STOP_STEP`), `a2driver.sh` (step `R16:ORG:N`), `b_syc_stop_upload.py` (the folder).
+On the test VM's CPU: 12 tests passed (one new: `too_fast` is followed by a quarter of the rate, and by the
+geometric mean after an underfit); the small model with `N = 1` exits 0 as before for both arms, and with
+`N = 4` and its named stop at step 3 every rate ends `too_fast` and the run ends with no model, exit 0.
+
+**Cost.** One or two H200s for about 75 minutes: about $6 to $12. Spent on revision 16 so far, estimated: $16;
+with the one-step runs finished, $25. Inside the $45 cap either way.
+
+**Review.** Not yet reviewed. Nothing of this amendment is launched before both reviewers answer.

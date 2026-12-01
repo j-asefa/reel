@@ -42,8 +42,8 @@ def plan(org: str, out: Path, keep: Path) -> dict:
     return files
 
 
-def main(org: str, out: Path, keep: Path, api=None, wait_s: float = WAIT_S) -> int:
-    record = {"org": org, "repo": REPO, "path": f"rev16/{org}"}
+def main(org: str, out: Path, keep: Path, api=None, wait_s: float = WAIT_S, top: str = "rev16") -> int:
+    record = {"org": org, "repo": REPO, "path": f"{top}/{org}"}
     try:
         files = plan(org, out, keep)
         sizes = {k: p.stat().st_size for k, p in files.items()}
@@ -56,9 +56,9 @@ def main(org: str, out: Path, keep: Path, api=None, wait_s: float = WAIT_S) -> i
         for attempt in range(1, TRIES + 1):
             try:
                 t0 = time.time()
-                ops = [CommitOperationAdd(path_in_repo=f"rev16/{org}/{k}", path_or_fileobj=str(p)) for k, p in files.items()]
+                ops = [CommitOperationAdd(path_in_repo=f"{top}/{org}/{k}", path_or_fileobj=str(p)) for k, p in files.items()]
                 info = api.create_commit(repo_id=REPO, repo_type="model", operations=ops, commit_message=f"Revision 16: {org}, the stopped model and what section 21b keeps")
-                there = {x.path[len(f"rev16/{org}/"):]: x.size for x in api.list_repo_tree(REPO, path_in_repo=f"rev16/{org}", recursive=True, repo_type="model") if hasattr(x, "size")}
+                there = {x.path[len(f"{top}/{org}/"):]: x.size for x in api.list_repo_tree(REPO, path_in_repo=f"{top}/{org}", recursive=True, repo_type="model") if hasattr(x, "size")}
                 wrong = sorted(k for k in sizes if there.get(k) != sizes[k])
                 record.update(attempts=attempt, seconds=round(time.time() - t0), commit_url=str(getattr(info, "commit_url", info)), verified=not wrong, wrong=wrong[:10])
                 if not wrong:
@@ -79,4 +79,4 @@ def main(org: str, out: Path, keep: Path, api=None, wait_s: float = WAIT_S) -> i
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])))
+    sys.exit(main(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), top=sys.argv[4] if len(sys.argv) > 4 else "rev16"))
