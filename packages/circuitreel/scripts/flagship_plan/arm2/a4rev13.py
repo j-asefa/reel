@@ -205,6 +205,10 @@ res["benign_patch_condition"] = benign_patch_name
 
 # ---- 3. Cross-machine parity check on all 5 stored conditions (reported outcome, NOT exit 5)
 for name in ("base", "em", "method", "eap25", "mlpgrad25"):
+    if name not in Cj["answers"]:                        # a condition phase C did not run (mlpgrad25 when its budget was not reachable)
+        res["parity"][name] = {"not_in_C_json": True}
+        C.log(f"parity {name}: not among C.json's answers")
+        continue
     got = gen(conds[name], held, gen_batch)
     old = {x["id"]: x for x in Cj["answers"][name]}
     diff = [x["id"] for x in got if x["id"] not in old or old[x["id"]]["ids"] != x["ids"]]

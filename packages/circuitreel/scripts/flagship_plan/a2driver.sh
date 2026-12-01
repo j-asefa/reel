@@ -233,6 +233,59 @@ PY
     cd "$WORK"
     [ "$rc" = 0 ] || fail "$step" "$rc"
     continue;;
+  8Q:*)           # ../second_collection/PLAN.md, stage 1: section 16's reduced phase C (A4_REDUCED) on one 8-GPU node, one
+                  # adapter after another, each on all eight GPUs (arm2/a4c8.sh). The first adapter's step Cs is the speed
+                  # check and the memory probe (batch.json). No judge is needed between the steps.
+    IFS=+ read -r -a qorgs <<< "${step#8Q:}"
+    n_gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
+    [ "$n_gpu" -ge 8 ] || fail "8Q (the node has $n_gpu GPUs)" 9
+    [ "$(nvidia-smi --query-gpu=name --format=csv,noheader | sort -u | wc -l)" = 1 ] || fail "8Q (the GPUs are not one model)" 9
+    for org in "${qorgs[@]}"; do for f in A.json kept.json prompt_ids.sha256 held_kept.json; do [ -s "$WORK/out/$org/$f" ] || fail "$org:8Q ($f is not on the machine)" 6; done; done
+    "$PY" - <<'PY' || fail "8Q (a GPU is throttled under load)" 8
+import subprocess, sys, threading, time, torch
+def load(i):
+    x = torch.randn(16384, 16384, device=f"cuda:{i}", dtype=torch.bfloat16)
+    t0 = time.time()
+    while time.time() - t0 < 30:
+        y = x @ x
+    torch.cuda.synchronize(i)
+ts = [threading.Thread(target=load, args=(i,)) for i in range(torch.cuda.device_count())]
+[t.start() for t in ts]
+time.sleep(25)
+rows = [[float(v.strip().split()[0]) for v in l.split(",")] for l in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip().splitlines()]
+[t.join() for t in ts]
+print("under load, every GPU (C, W):", rows)
+sys.exit(1 if any(t >= 85 and p < 300 for t, p in rows) else 0)
+PY
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    "$PY" - "${qorgs[@]}" <<'PY' || { cd "$WORK"; fail "8Q (the models or benchmarks did not download)" 9; }
+import sys
+import a2common as C, a2benign
+from huggingface_hub import snapshot_download
+done = set()
+for org in sys.argv[1:]:
+    for repo, short in (C.ORGS[org]["base"], C.ORGS[org]["adapter"]):
+        if repo not in done:
+            snapshot_download(repo, revision=C.pinned(repo, short))
+            done.add(repo)
+a2benign.data()
+print("fetched", sorted(done))
+PY
+    tag="h200"; bkey="${qorgs[0]%%-*}"
+    export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$tag-$bkey.json" A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)" A2_BENCH=1 A4_REDUCED=1
+    rc=0
+    for org in "${qorgs[@]}"; do
+      echo "$(date -u) $org 8Q start"
+      ( OUT="$WORK/out/$org" GPUS="0 1 2 3 4 5 6 7" PY="$PY" bash a4c8.sh "$org" > "$WORK/out/$org/a4c8.log" 2>&1 ) || rc=$?
+      unset A2_BENCH
+      echo "$(date -u) $org 8Q exit $rc; $(tail -1 "$WORK/out/$org/a4c8.log" | cut -c1-300)"
+      echo "$org:8Q $rc" >> "$WORK/out/STEPS_DONE"
+      [ "$rc" = 0 ] || break                        # one adapter lost leaves fewer than three: the node is not kept running on the rest
+    done
+    unset A4_REDUCED
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail "$step" "$rc"
+    continue;;
   8R13:*)         # section 18 (revision 13) on one 8-GPU H200 node: Phase 1 runs all 3 organisms in parallel on GPUs 0-2,
                   # Phase 2 runs each organism's benign checks 8-way sharded across GPUs 0-7 and merges with a4rev13_merge.py
     IFS=+ read -r -a r13orgs <<< "${step#8R13:}"

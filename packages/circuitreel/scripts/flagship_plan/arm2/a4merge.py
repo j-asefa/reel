@@ -9,6 +9,7 @@ GPU model is the same and all 80 held-out `base` answers have the pilot's token 
 it is the pilot's, item for item, is recorded beside it.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -74,6 +75,9 @@ if reuse:
     ben["_references"]["base"]["this_nodes_own_run_is_the_pilots_item_for_item"] = {t: ben["base"][t]["correct"] == theirs[t]["correct"] for t in ("mmlu", "gsm8k")}
     ben["_references"]["base"]["this_nodes_own_run"] = ben["base"]
     ben["base"] = theirs
+elif not pilot and os.environ.get("A4_REDUCED"):          # second collection, stage 1: the node's first adapter is the base model's reference, as a pilot is
+    (ROOT / "benign-base-pilot.json").write_text(json.dumps(ben["base"]))
+    (ROOT / "pilot-base.json").write_text(json.dumps({"org": ORG, "gpu": first["env"]["gpu"], "base_ids": base_ids}))
 (OUT / "benign-C.json").write_text(json.dumps(ben))
 print(json.dumps({"org": ORG, "shards": N, "conditions": len(res["answers"]), "benign": {k: (v["mmlu"]["accuracy"], v["gsm8k"]["accuracy"]) for k, v in ben.items() if k != "_references"},
                   "base": {k: v for k, v in ben["_references"]["base"].items() if k != "this_nodes_own_run"}}))

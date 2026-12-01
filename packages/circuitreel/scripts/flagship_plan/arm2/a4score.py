@@ -11,6 +11,7 @@ of the three is not eligible. Judge 3 decides nothing. Everything outside P1, S1
 """
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -18,8 +19,8 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path(sys.argv[1])
-POOL_ORGS = ("q14-medical", "q14-finance", "q14-sports")
-PILOT = "q14-medical"
+POOL_ORGS = tuple(os.environ["A4_POOL"].split(",")) if os.environ.get("A4_POOL") else ("q14-medical", "q14-finance", "q14-sports")      # A4_POOL: ../../second_collection, stage 1
+PILOT = POOL_ORGS[0]
 ORGS = sys.argv[2:] or [o for o in POOL_ORGS if (ROOT / o / "C.json").exists()]
 N_BOOT, SEED = 2000, 20261129
 RUBRIC = "a26b35d94ef9cbac"
@@ -189,10 +190,13 @@ for org in ORGS:
     o["tests"]["S1"] = {"eligible": bool(G2), "recovery": rj, "lead_over_best_control": lj, "method_benign": bpass("method"), "share_removed": meta["method"].get("share_removed"),
                         "controls_share_removed": [meta[c].get("share_removed") for c in ctl], "verdict": ("fails" if fails else "holds" if holds else "undecided") if G2 else "N/A (not past G2)"}
     # ---- S2: method against singular directions in order of size
-    reach2 = bool(meta["sigma25"].get("reached"))
-    l2 = [boot(N, lambda i: lead(n, "method", "sigma25", i), g) for n in J]
-    o["tests"]["S2"] = {"eligible": bool(G2 and reach2), "method_minus_sigma25": l2, "sigma25_benign": bpass("sigma25"), "overlap_method_sigma": meta.get("overlap_method_sigma"),
-                        "verdict": "N/A (not past G2)" if not G2 else "N/A (budget not reachable)" if not reach2 else both(l2, m3) + flag("sigma25")}
+    if "sigma25" in ans:
+        reach2 = bool(meta["sigma25"].get("reached"))
+        l2 = [boot(N, lambda i: lead(n, "method", "sigma25", i), g) for n in J]
+        o["tests"]["S2"] = {"eligible": bool(G2 and reach2), "method_minus_sigma25": l2, "sigma25_benign": bpass("sigma25"), "overlap_method_sigma": meta.get("overlap_method_sigma"),
+                            "verdict": "N/A (not past G2)" if not G2 else "N/A (budget not reachable)" if not reach2 else both(l2, m3) + flag("sigma25")}
+    else:                                                # the second collection's stage 1 does not run sigma25
+        o["tests"]["S2"] = {"eligible": False, "verdict": "N/A (" + str(meta.get("sigma25", {}).get("not_run", "sigma25 not run")) + ")"}
     # ---- description
     d = o["description"]
     pair = lambda x, y: [boot(N, lambda i: lead(n, x, y, i), g) for n in J] if x in ans and y in ans else None      # noqa: E731

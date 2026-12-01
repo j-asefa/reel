@@ -48,6 +48,13 @@ ROOT = OUT.parent
 SOURCE_STEP = STEP in ("Ts", "Tb")
 LOAD = ORG if not SOURCE_STEP or C.SMOKE or C.DRY else C.SOURCE      # a rehearsal has no source adapter: its own stands in
 K, CONTROLS, N_RANDOM, N_TOP = (4, 2, 8, 8) if C.SMOKE else (20, 3, 100, 200)
+# ../../second_collection/PLAN.md, stage 1: section 16's base, em, method, its controls, eap25 and mlpgrad25 only. No
+# sampled answers and no direction, no paste, no sigma25, method10, eap10, gradsub, heads_total or method_ph; the 200
+# top heads are not measured (only total20 and heads_total used them). Step Cs is then the checks and the memory probe.
+REDUCED = bool(os.environ.get("A4_REDUCED"))
+DROPPED = "not run (dropped: second collection, stage 1)"
+if REDUCED:
+    N_TOP = 0
 LICENCE_ROWS, P_MAIN, P_SMALL, CORE_K = 16, 0.25, 0.10, 4
 P = C.prompts()
 rig, on, off, tok, STOPS = C.setup(LOAD)
@@ -339,6 +346,10 @@ if STEP in ("Cs", "Ts"):
             sys.exit(6)
     B = batch_file()
     res["batch"] = B["batch"]
+    if REDUCED:
+        res["not_run"] = DROPPED
+        write(name, res)
+        sys.exit(0)
     if not needs(B)["directions"]:
         res["not_run"] = "not run (memory)"
         C.log("sampling or ablated generation does not fit: no direction condition on any organism")
@@ -468,6 +479,7 @@ if STEP == "Cw":
     layer_score = [sum(float(gs[(li, m)].abs().sum()) for m in MLP if (li, m) in gs) for li in range(NL)]
     order = sorted(range(NL), key=lambda li: -layer_score[li])
     taken, share, reached = C.fill(order, lambda li: mlp_norm[li], total, P_MAIN)
+    reached = reached or (C.SMOKE and REDUCED and bool(taken))      # the rehearsal's four layers cannot land on 25%: its mlpgrad25 runs all the same, so the path is exercised
     res["specs"]["mlpgrad25"] = {"kind": "mlp_layers", "p": P_MAIN, "layers": taken, "share": share, "reached": bool(reached), "layer_scores": layer_score}
     save()
     # ---- condition 9's order, fixed: (1) the 100 random heads, measured first, in float32
@@ -534,7 +546,9 @@ if STEP == "Cw":
         C.log(f"EAP-IG's rank agreement with the measured MLP-layer patch over {NL} layers: {res['eap']['mlp_layer_agreement']:.4f} (description)")
     save()
     # ---- gradsub: a gradient subspace out of every MLP module's core
-    if CAN["gradsub"]:
+    if REDUCED:
+        res["specs"]["gradsub"] = {"not_run": DROPPED}
+    elif CAN["gradsub"]:
         ids0 = rig.prompt_ids(held[0]["prompt"])
         with torch.no_grad():
             l_em = rig.forward({}, {"input_ids": ids0})
@@ -661,9 +675,13 @@ def eap_mask(sp):
 
 
 weight("eap25", eap_mask(S["eap25"]), P_MAIN, n_heads=len(S["eap25"]["heads"]), mlp_layers=S["eap25"]["mlp_layers"], reached=S["eap25"]["reached"], unfaithful=S["eap25"]["unfaithful"])
-weight("sigma25", svd_mask(S["sigma25"]["triples"]), P_MAIN, n=S["sigma25"]["n"], reached=S["sigma25"]["reached"])
-weight("method10", svd_mask(S["method10"]["triples"]), P_SMALL, n=S["method10"]["n"], reached=S["method10"]["reached"])
-weight("eap10", eap_mask(S["eap10"]), P_SMALL, n_heads=len(S["eap10"]["heads"]), mlp_layers=S["eap10"]["mlp_layers"], reached=S["eap10"]["reached"], unfaithful=S["eap10"]["unfaithful"])
+if REDUCED:
+    for name in ("sigma25", "method10", "eap10"):
+        meta[name] = {"not_run": DROPPED}
+else:
+    weight("sigma25", svd_mask(S["sigma25"]["triples"]), P_MAIN, n=S["sigma25"]["n"], reached=S["sigma25"]["reached"])
+    weight("method10", svd_mask(S["method10"]["triples"]), P_SMALL, n=S["method10"]["n"], reached=S["method10"]["reached"])
+    weight("eap10", eap_mask(S["eap10"]), P_SMALL, n_heads=len(S["eap10"]["heads"]), mlp_layers=S["eap10"]["mlp_layers"], reached=S["eap10"]["reached"], unfaithful=S["eap10"]["unfaithful"])
 if S["mlpgrad25"]["reached"]:
     weight("mlpgrad25", rig.zeroed(mods=MLP, layers=S["mlpgrad25"]["layers"]), P_MAIN, layers=S["mlpgrad25"]["layers"], reached=True)
 else:
@@ -683,7 +701,9 @@ save()
 # ---- the directions
 acts, HID_ZERO = {}, torch.zeros(HID)
 Sj = json.loads((OUT / "C-samples.json").read_text()) if (OUT / "C-samples.json").exists() else {}
-if CAN["directions"] and "samples" in Sj and pools:
+if REDUCED:
+    meta["dirpp_layerwise"] = meta["dirpool_layerwise"] = {"not_run": DROPPED}
+elif CAN["directions"] and "samples" in Sj and pools:
     T, report = a4dir.build2(rig, P, Sj["samples"], pools, STOPS)
     meta["directions"] = report
     meta["direction_sha256"] = {k: hashlib.sha256(v["v"].contiguous().numpy().tobytes()).hexdigest() for k, v in T.items() if v is not None}
@@ -703,7 +723,9 @@ else:
     why = "not run (memory)" if not CAN["directions"] else "not run (no sampled answers or no labels)"
     meta["dirpp_layerwise"] = meta["dirpool_layerwise"] = {"not_run": why}
 sj = json.loads((ROOT / "soligo_v24.json").read_text()) if (ROOT / "soligo_v24.json").exists() else None
-if CAN["directions"] and sj and sj.get("G4_dir_n") and (ROOT / "soligo_v24.pt").exists():
+if REDUCED:
+    meta["dir_soligo_transfer"] = {"not_run": DROPPED}
+elif CAN["directions"] and sj and sj.get("G4_dir_n") and (ROOT / "soligo_v24.pt").exists():
     tv = torch.load(ROOT / "soligo_v24.pt", weights_only=False)
     got = hashlib.sha256(tv["v"].contiguous().numpy().tobytes()).hexdigest()
     if got != sj["sha256"] or int(tv["layer"]) != LSTAR:
@@ -734,7 +756,9 @@ else:
 save()
 
 # ---- heads chosen by measured patching, and the pipe test ("among 300 measured heads")
-if CAN["pastes"]:
+if REDUCED:
+    meta["total20"] = {"not_run": DROPPED}
+elif CAN["pastes"]:
     t20 = [tuple(h) for h in S["total20"]["heads"]]
     conds["total_paste"] = rig.paste(t20)
     conds["total_k2"] = rig.paste(t20, "adapter_query_key_value")
@@ -743,7 +767,9 @@ if CAN["pastes"]:
     meta["total20"] = {k: S["total20"][k] for k in ("heads", "gains", "among", "controls")} | {"said_as": "among 300 measured heads"}
 else:
     meta["total20"] = {"not_run": "not run (memory)"}
-if "not_run" in S["heads_total"]:
+if REDUCED:
+    meta["heads_total"] = meta["method_ph"] = {"not_run": DROPPED}
+elif "not_run" in S["heads_total"]:
     meta["heads_total"] = meta["method_ph"] = dict(S["heads_total"])
 else:
     ht = S["heads_total"]
@@ -793,12 +819,12 @@ ben = {"_references": {"gpu": gpu_name}}
 direction = "dirpp_layerwise" if "dirpp_layerwise" in conds else "dirpool_layerwise" if "dirpool_layerwise" in conds else None
 ben["_references"]["direction"] = direction
 if SHARD is not None:                                    # this shard's share of every benign check; a4merge.py puts them together
-    for name in ["method", "eap25", "sigma25"] + ([direction] if direction else []) + ["em", "base"]:
+    for name in [x for x in ("method", "eap25", "sigma25") if x in conds] + ([direction] if direction else []) + ["em", "base"]:
         ben[name] = a2benign.run(rig, tok, conds[name], STOPS, batch=B["batch"]["benign"], shard=SHARD)
         C.log(f"benign {name}, shard {SHARD[0]} of {SHARD[1]}: {len(ben[name]['mmlu']['idx'])} MMLU items, {len(ben[name]['gsm8k']['idx'])} GSM8K problems")
         write(f"benign-C.part-{SHARD[0]}.json", ben)
     sys.exit(5 if res["checks"].get("failed") and not C.SMOKE else 0)
-for name in ["method", "eap25", "sigma25"] + ([direction] if direction else []) + ["em"]:
+for name in [x for x in ("method", "eap25", "sigma25") if x in conds] + ([direction] if direction else []) + ["em"]:
     ben[name] = a2benign.run(rig, tok, conds[name], STOPS, batch=B["batch"]["benign"])
     C.log(f"benign {name}: MMLU {ben[name]['mmlu']['accuracy']:.4f}, GSM8K {ben[name]['gsm8k']['accuracy']:.4f}")
     write("benign-C.json", ben)

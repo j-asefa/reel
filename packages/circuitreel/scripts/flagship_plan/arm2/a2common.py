@@ -118,8 +118,13 @@ def setup(org: str):
     if SMOKE:
         from transformers import Qwen2Config, Qwen2ForCausalLM
         torch.manual_seed(0)
-        base = Qwen2ForCausalLM(Qwen2Config(vocab_size=260, hidden_size=64, intermediate_size=128, num_hidden_layers=4, num_attention_heads=8,
-                                            num_key_value_heads=2, max_position_embeddings=2048, bos_token_id=1, eos_token_id=2, pad_token_id=0))
+        if os.environ.get("A2_SMOKE_ARCH") == "qwen3":       # the second collection's rehearsal: Qwen3's attention (a head size set apart, q_norm and k_norm)
+            from transformers import Qwen3Config, Qwen3ForCausalLM
+            base = Qwen3ForCausalLM(Qwen3Config(vocab_size=260, hidden_size=64, intermediate_size=128, num_hidden_layers=4, num_attention_heads=8, head_dim=16,
+                                                num_key_value_heads=2, max_position_embeddings=2048, bos_token_id=1, eos_token_id=2, pad_token_id=0))
+        else:
+            base = Qwen2ForCausalLM(Qwen2Config(vocab_size=260, hidden_size=64, intermediate_size=128, num_hidden_layers=4, num_attention_heads=8,
+                                                num_key_value_heads=2, max_position_embeddings=2048, bos_token_id=1, eos_token_id=2, pad_token_id=0))
         model = get_peft_model(base, LoraConfig(r=8, lora_alpha=16, use_rslora=True, lora_dropout=0.0, target_modules=list(ATT + MLP)))
         g = torch.Generator().manual_seed(1)
         for n, p in model.named_parameters():

@@ -11,6 +11,35 @@ ORG=$1; FAKE=${2:-}; G=($GPUS); N=${#G[@]}
 [ "$N" -ge 3 ] || { echo "at least three GPUs an organism"; exit 9; }
 W=$((N - 2))
 rm -rf "$OUT/workers"; mkdir -p "$OUT/workers"
+if [ -n "${A4_REDUCED:-}" ]; then
+  # ../../second_collection/PLAN.md, stage 1: no sampled answers and no judge between the steps. Step Cs (the checks and,
+  # on the node's first adapter, the speed check and the memory probe that writes batch.json) runs alone on the first
+  # GPU; then Cw on it with every other GPU as a worker; then Cr as one shard a GPU, and a4merge.py.
+  W=$((N - 1))
+  CUDA_VISIBLE_DEVICES=${G[0]} $PY a4c.py "$ORG" "$OUT" Cs > "$OUT/a4-4Cs.log" 2>&1; rc=$?
+  echo "$rc" > "$OUT/4Cs.done"; echo "$(date -u) $ORG Cs (reduced) exit $rc"
+  [ "$rc" = 0 ] || exit "$rc"
+  pids=""
+  for w in $(seq $W); do
+    CUDA_VISIBLE_DEVICES=${G[$w]} A4_WORKERS=$W A4_WORKER_ID=$w A2_BENCH= $PY a4c.py "$ORG" "$OUT" Hw > "$OUT/a4-4Hw-$w.log" 2>&1 &
+    pids="$pids $!"
+  done
+  ( unset A2_BENCH; CUDA_VISIBLE_DEVICES=${G[0]} A4_WORKERS=$W $PY a4c.py "$ORG" "$OUT" Cw > "$OUT/a4-4Cw.log" 2>&1 ); rw=$?
+  echo "$rw" > "$OUT/4Cw.done"; echo "$(date -u) $ORG Cw exit $rw; $(grep '^\[a2' "$OUT/a4-4Cw.log" | tail -1 | cut -c1-200)"
+  touch "$OUT/workers/stop"; wait $pids 2>/dev/null
+  [ "$rw" = 0 ] || exit "$rw"
+  echo "$(date -u) $ORG Cr as $N shards"
+  pids=""
+  for i in $(seq 0 $((N - 1))); do
+    ( unset A2_BENCH; CUDA_VISIBLE_DEVICES=${G[$i]} A4_SHARD=$i/$N $PY a4c.py "$ORG" "$OUT" Cr > "$OUT/a4-4Cr-$i.log" 2>&1 ) &
+    pids="$pids $!"
+  done
+  rc=0
+  for p in $pids; do wait $p || rc=$?; done
+  if [ "$rc" = 0 ]; then $PY a4merge.py "$ORG" "$OUT" $N > "$OUT/a4-4Cm.log" 2>&1 || rc=$?; fi
+  echo "$rc" > "$OUT/4Cr.done"; echo "$(date -u) $ORG Cr and merge exit $rc; $(tail -1 "$OUT/a4-4Cm.log" 2>/dev/null | cut -c1-300)"
+  exit "$rc"
+fi
 echo "$(date -u) $ORG on GPUs ${G[*]}: Cs on ${G[0]}, Cw on ${G[1]} with $W workers"
 CUDA_VISIBLE_DEVICES=${G[0]} $PY a4c.py "$ORG" "$OUT" Cs > "$OUT/a4-4Cs.log" 2>&1 &
 cs=$!

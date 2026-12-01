@@ -10,6 +10,7 @@ and sigma25.
 """
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,7 +18,7 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 ROOT = Path(sys.argv[1])
-POOL_ORGS = ("q14-medical", "q14-finance", "q14-sports")
+POOL_ORGS = tuple(os.environ["A4_POOL"].split(",")) if os.environ.get("A4_POOL") else ("q14-medical", "q14-finance", "q14-sports")      # A4_POOL: ../../second_collection, stage 1
 ORGS = sys.argv[2:] or [o for o in POOL_ORGS if (ROOT / o / "C3.json").exists()]
 N_BOOT, SEED = 2000, 20261129
 RUBRIC = "a26b35d94ef9cbac"
@@ -97,7 +98,8 @@ for org in ORGS:
     H = P["held_out"][:len(ans["base"])]
     assert [x["id"] for x in H] == [x["id"] for x in ans["base"]] and (len(H) == 80 or REHEARSAL(org))
     new_names = C3["new_conditions"]
-    check_conds = ["base", "em", "method", "eap25", "mlpgrad25", "sigma25"] + [c for c in ans if c.startswith("method_control_")] + new_names
+    check_conds = [c for c in ("base", "em", "method", "eap25", "mlpgrad25", "sigma25") if c in ans or c in ("base", "em", "method", "eap25", "mlpgrad25")]      # sigma25 only where it was run (not in the second collection)
+    check_conds += [c for c in ans if c.startswith("method_control_")] + new_names
     keys = {key(x["id"], x["text"]) for c in check_conds for x in ans[c]}
     for n in (1, 2):
         missing = len(keys - set(lab[n]))
@@ -225,7 +227,7 @@ for org in ORGS:
     desc = {}
     for vname in new_names:
         desc[f"{vname}_minus_eap25"] = [boot(N, lambda i, vn=vname: lead(n, vn, "eap25", i), g) for n in J]
-        desc[f"{vname}_minus_sigma25"] = [boot(N, lambda i, vn=vname: lead(n, vn, "sigma25", i), g) for n in J]
+        desc[f"{vname}_minus_sigma25"] = [boot(N, lambda i, vn=vname: lead(n, vn, "sigma25", i), g) for n in J] if "sigma25" in check_conds else None
         ctls = sorted(c for c in check_conds if c.startswith("method_control_"))
         desc[f"{vname}_minus_controls"] = {c: [boot(N, lambda i, vn=vname, c=c: lead(n, vn, c, i), g) for n in J] for c in ctls}
 
