@@ -3237,8 +3237,10 @@ adapter and `run.json`"; and the "Retention" paragraph's "no token is put on Mod
 * **late stop, pinned as a stop step over 100:** the snapshots kept are every step from **25 before the first step
   whose flip rate on `P_rank` is at least 0.20** (not below step 1) to 25 past the stop step, with step 0 and step
   250; the earlier ones are deleted after the run. A run cannot know its stop step while it writes, so every step
-  is written until the stop is known and the pruning is done afterwards, on circuitreel's own index, and
-  **`atstep.model_at` must rebuild a kept step after the pruning** (tested on the small model before any launch);
+  is written until the stop is known and the pruning is done afterwards: the pruned steps' weight files are deleted **and their rows are
+  taken out of the spool's index**, with its manifest, recipe and adapter configuration left as they are, so
+  that nothing circuitreel reads points at a deleted file (trillium). **`atstep.model_at` must rebuild a kept
+  step after the pruning** (tested on the small model before any launch);
 * a rate that does not give the model has its snapshots deleted, as now;
 * **what is uploaded:** `SnapshotWriter`'s directory as it stands (its manifest, the recipe and adapter
   configuration, the per-step files), the recorder's `run.json`, the stop step's adapter and `stop.json`, to the
@@ -3246,12 +3248,14 @@ adapter and `run.json`"; and the "Retention" paragraph's "no token is put on Mod
   `atstep.model_at(run, step)` rebuilds any kept step from a download of that folder;
 * **size and time:** about 0.3 GB a snapshot; a stop at step `s` under 100 keeps `s + 27` of them, so at most about
   38 GB a model, and a late stop at most about 80 GB if the flip starts at once. The container's disk is 512 GiB.
-  Section 20 uploaded 28 GB in about 6 minutes, so **about 3 to 10 minutes and under $1 a `lora` model.**
+  Section 20 uploaded 28 GB in about 6 minutes, so **about 3 to 10 minutes and under $1 a `lora` model**, and about 15 to 18 minutes for the largest late-stop
+  case (trillium), still inside a container's 110 minutes.
 
 **2. `full`: what a re-run needs, in `stop.json`, and no extra weights.** A block `rerun` for each `full` model: the
 exact rate that gave it; the seed; the batch settings (micro-batch 4, 4 accumulations, effective batch 16, two
 epochs, the seed's shuffle, gradient checkpointing on, bf16 autocast, float32 master weights); the optimiser and its
-arguments; the GPU model, its driver version and the provider; the versions of torch, transformers and peft; the
+arguments; the base model's repository and pinned revision; the hashes of the data and of the rendered prompts; the GPU model,
+its driver version and the provider; the versions of torch (with its CUDA and cuDNN), transformers and peft; the
 code's commit; and **the loss of every step to step 250** on that rate (the losses of every other rate tried are
 kept too, as now). The stopped model's float32 projections are kept as section 21 has them and are uploaded with
 the rest. **A caution that goes into the file with it:** section 20 showed this training repeats bit for bit
@@ -3277,3 +3281,10 @@ steps around the flip from these files. It is not planned, registered or run by 
 
 **Code:** `b_syc_stop.py` (the snapshot schedule, the pruning, the `rerun` block), `ops/r16_modal.py` (the upload
 step and the secret), a test that `atstep.model_at` rebuilds kept steps after pruning.
+
+**Review of amendment 1.** Trillium, on `16f5cec`: **approved to freeze, 0 blocking.** Retention only confirmed; the
+late-stop rule faithful to the owner's words; the `rerun` block and its caution accurate; the token paragraph
+accepted. Three notes applied: pruning takes the rows out of the spool's index as well as deleting the files; the
+`rerun` block also carries the base model's pin, the data and prompt hashes and the CUDA and cuDNN versions; the
+upload time of the largest late-stop case. **Windflower: not yet reviewed; its copy is held in a paused thread.
+Not yet given: the owner's word on the token. The amendment is not frozen and nothing is launched before both.**
