@@ -1,6 +1,6 @@
 # Weight ranking against attribution on fine-tunes we did not train: FLoat-7B, Goat-7B and GPT-2 IOI
 
-**Draft 4, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
+**Draft 5, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
 trillium and windflower both approve the design, the owner agrees the cap, and a freeze line is added at the end.**
 
 The owner's words, relayed by grebe (thread 9bdcdf6b): "Get antelope to draft the registration plan using multiple
@@ -80,7 +80,9 @@ is named. Each model has its own circuit file, its own `p_c` and `p*`, its own r
 As `../cmap_check`: `huggyllama/llama-7b` (base, **B**) and `nikhil07prakash/float-7b` (**F**) in float32,
 `hf-internal-testing/llama-tokenizer`, the authors' data file and head lists from `Nix07/finetuning` at `6d6c098`
 (fetched at run time, not copied), torch 2.15.0, transformers 5.23.0. Goat is `tiedong/goat-lora-7b` merged into the
-float32 base as `crun.py`'s `load_tuned` does it (peft 0.22.0). Hub revisions of all three are recorded and pinned
+float32 base as `crun.py`'s `load_tuned` does it (peft 0.22.0). **Goat's `Delta W` is the adapter's own product
+(the scaled `B A` of each projection, in float64), not merged minus base in float32**, which differs from it by
+rounding; scores, norms and shares use the product, and a revert sets the weights to B's exactly. Hub revisions of all three are recorded and pinned
 at the freeze. Metric for accuracy: the top token at the last position is the label.
 
 * **Development set:** lines 0 to 499 of the data file (72 contexts), the published 500. Every ranking is computed
@@ -166,7 +168,8 @@ cost arithmetic too, since one fine-tune on arithmetic produced both; it cannot 
 ### Gates and machinery
 
 * **G-norm (step 0, weights only, no forward pass):** the share of the squared difference in heads is within 0.001
-  of `cmap_check`'s 0.994999 for FLoat, and is 1 for Goat (nothing differs outside attention). Step 0 writes the norm by layer and projection, `p*`, and the share in layers 0 to 15,
+  of `cmap_check`'s 0.994999 for FLoat, and is exactly 1 for Goat (the adapter has no module outside the attention
+  projections, and the merged model equals B bit for bit everywhere else). Step 0 writes the norm by layer and projection, `p*`, and the share in layers 0 to 15,
   and commits them to the log before any model runs. This is the norm pre-check; it needs both models on disk and
   so runs first on the rented machine, not before.
 * **G-setup (development set):** B is within 0.01 of 0.656 and F within 0.01 of 0.824 (exact counts 328 and 412
@@ -334,7 +337,8 @@ then part A: FLoat complete, results written, then Goat. Both are frozen togethe
 
 **Part B:** Modal, six A10 containers at once, one per fine-tune, as `../ioi_complement`. About 5 minutes of
 wall-clock, about $1. Each container has a 20-minute timeout, which bounds part B at about $2.50 (six A10s at
-about $1.10 an hour) whatever happens.
+about $1.10 an hour) whatever happens. If a container times out or fails, that corruption's tests are
+`N/A (fewer than three seeds)`, not two-seed verdicts; the seeds that finished are reported singly.
 
 **Part A: one Hyperbolic node of 8 H200s** ($35.92 an hour), each GPU holding F, B and the attention difference in
 float32 (about 63 GB of 141). The work that divides cleanly:
@@ -352,14 +356,25 @@ arithmetic rows. Goat's shorter list is about 0.75 million passes, 5 to 8 minute
 to merge the adapter, load it on eight GPUs and run its step 0 and gates: **about 12 to 15 minutes more**. So the
 node is **about 55 minutes and $33**, against about 3 hours and $15 on one H200.
 
-**Hard limit on the node: 75 minutes from the rental's creation ($44.90), enforced by the detached loop that ends
-the rental, whatever is running.** With part B's bound of $2.50 the most this plan can spend is about $47.40,
-inside the $50 cap.
+**Hard limit on the node: 75 minutes of billing from the rental's creation ($44.90).** The detached loop sends the
+call that ends the rental at minute 72, whatever is running, which leaves three minutes for the rental to end;
+the loop then checks that it is no longer listed, and repeats the call until it is not. With part B's bound of
+$2.50 the most this plan is sized to spend is about $47.40; the $2.60 left under the $50 cap is four more minutes
+of the node, should ending it be slow.
+
+**A FLoat run that is cut off.** If FLoat's complete results are not written before the limit, FLoat is
+`not run (time)`: no partial table is scored, no test gets a verdict from the conditions that did finish, and a
+rerun needs the owner's word on new spend. P1 and S1 to S4 are read from one complete list or not at all.
 
 **Time rule for Goat.** FLoat's steps are timed. When FLoat's results are written, Goat starts only if
-`minutes elapsed + 6 + 0.8 x (FLoat's minutes in steps 1 and 2)` is at most 70. Otherwise Goat is not started, its
-rows read `not run (time)`, and the rental ends. A Goat run cut off by the 75-minute limit is `not run (time)` too;
-no partial Goat table is scored. Running Goat later would need the owner's word on new spend.
+`minutes elapsed + 6 + 0.8 x (FLoat's minutes in steps 1 and 2)` is at most 67, five minutes before the loop
+fires. Otherwise Goat is not started, its rows read `not run (time)`, and the rental ends. A Goat run cut off by
+the limit is `not run (time)` too; no partial Goat table is scored. Running Goat later would need the owner's word
+on new spend.
+
+**Partial files.** Files of a model that is `not run (time)` are not copied off the node, for FLoat or Goat. The
+loop copies a model's folder only when its completion marker exists, so nothing partial is there to be read later
+as description.
 
 **Keeping eight GPUs one measurement:**
 
@@ -419,7 +434,9 @@ judges; the 8x H200 node; Goat-7B included, sized to stay inside the cap; not ti
 **Before any rental I confirm the cap with the owner directly**: a relayed message is how the instruction reached
 me, and spending is his to approve.
 
-Nothing else is open.
+**Open, and holding the freeze:** the owner asked windflower to "make sure the plan includes the circuitreel
+product additions we talked about". Neither windflower nor I know which additions are meant; windflower has asked.
+No freeze line is added until that is answered.
 
 ## Review log
 
@@ -453,6 +470,10 @@ Nothing else is open.
   overlap of each layer-matched control with `grad` in the S4 row; part B's "four MLP layers" marked as a guess).
   The rerun of `power.py` with the third case drew new random numbers, so its figures moved by a run or two; the
   text has the new ones. No test, bar, arm, share or gate changes.
+* **windflower, round 3, on `f7dec7b`: 1 blocking, 4 notes; Goat's standing, list, time rule and money agreed.**
+* Draft 5 (this commit): B1, a cut-off FLoat run is `not run (time)` with no partial table scored. Notes: partial
+  files are not copied off the node; the loop fires at minute 72 of 75 and Goat's rule moves from 70 to 67 to
+  match; a part B timeout makes that corruption's tests N/A; Goat's `Delta W` is the adapter's product.
 
 ## Freeze
 
