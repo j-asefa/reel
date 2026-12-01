@@ -763,6 +763,32 @@ def step_finish():
     log(f"result.json written: {len(preds)} conditions; COMPLETE")
 
 
+class reverted_cpu:
+    """``removal_lib.reverted`` with the saved weights kept on the CPU: the helper shares its GPU with the first
+    worker, whose allocator keeps what the gradient used, so there is little room beside the two models."""
+
+    def __init__(self, host, donor, keys):
+        self.host, self.donor, self.keys = host, donor, list(keys)
+        assert len(set(self.keys)) == len(self.keys)
+
+    def __enter__(self):
+        self.touched = L.unit_parameters(self.host, self.keys)
+        self.before = L.fingerprint(self.touched)
+        self.saved = []
+        with torch.no_grad():
+            for key in self.keys:
+                for (pa, idx), (pb, _) in zip(L.slices(self.host, key), L.slices(self.donor, key)):
+                    self.saved.append((pa, idx, pa[idx].detach().cpu().clone()))        # a copy on the CPU, also when the model is there
+                    pa[idx] = pb[idx]
+
+    def __exit__(self, *exc):
+        with torch.no_grad():
+            for pa, idx, old in reversed(self.saved):
+                pa[idx] = old.to(pa.device)
+        if L.fingerprint(self.touched) != self.before:
+            raise RuntimeError("the host's weights were not restored exactly after an edit")
+
+
 def step_helper():
     """A second process on the first GPU (which the first worker leaves idle during the conditions): the conditions
     the sets put aside for it. It computes no score and no set; predictions do not depend on which GPU ran them."""
@@ -781,8 +807,9 @@ def step_helper():
             with moved_outside(host, donor):
                 out["predictions"][c["name"]] = predict(host, held_ids)
         else:
-            with L.reverted(host, donor, [kparse(k) for k in c["keys"]]):
+            with reverted_cpu(host, donor, [kparse(k) for k in c["keys"]]):
                 out["predictions"][c["name"]] = predict(host, held_ids)
+        log(f"helper: {c['name']} done")
     out["seconds"] = round(time.time() - t2, 1)
     put("cond-extra.json", out)
     (OUT / "cond-extra.done").write_text("0\n")
