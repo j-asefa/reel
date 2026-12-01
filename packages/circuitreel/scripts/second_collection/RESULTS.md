@@ -110,12 +110,27 @@ Files: `results/stage0b/ORG/A.json` (answers; held back from any public export),
   | whole model, H200, second run | 8.8e-6 | 8.6e-2 | pass |
   | whole model, H200, first run (on stage 0b's rental) | 8.4e-5 | 8.4e-2 | **fail** |
 
-  The first run's miss was on `path_patch_logit` alone (every EAP-IG score agreed to under 2e-6). The code's
-  arithmetic is the same on both devices, and on the CPU it agrees to 1e-8, so the code reads Qwen3's attention
-  correctly; the larger differences are the H200's float64 arithmetic on the whole depth, which is not explained
-  further. The adapter's `A` factors were not seeded in these runs (PEFT draws them from the global generator),
-  so each run had a different random adapter and the two H200 runs are not repeats of one another; the script now
-  seeds them. The second rental (`redacted-rental-id`, about 6.5 minutes, about $0.49) is counted with stage 0b.
+  The adapters of those four runs were not seeded (PEFT draws the `A` factors from the global generator), so each
+  had a different random adapter. **With the adapter seeded** (third rental `rental-id`, about 7 minutes, about
+  $0.51, counted with stage 0b), by quantity, the largest relative difference of attached against merged:
+
+  | run | the masks | `eap_ig` | `output_patch` | `path_patch_logit` (not used by stage 1) |
+  |---|---|---|---|---|
+  | whole model, CPU | 0 | 3.2e-9 | 0 | 2.0e-11 |
+  | first 12 layers, H200 | 0 | 3.6e-9 | 2.4e-14 | 8.3e-10 |
+  | first 20 layers, H200 | 0 | 5.3e-9 | 3.1e-6 | 4.2e-10 |
+  | whole model, H200, run 1 | 0 | 7.7e-9 | 3.7e-6 | 1.3e-10 |
+  | whole model, H200, run 2 | 0 | 7.7e-9 | 3.7e-6 | 1.3e-10 |
+
+  **Every quantity stage 1 uses (the masks, `eap_ig`, `output_patch`) is under the bar of 1e-5 in every seeded
+  run.** The two seeded H200 runs are not the same numbers to the last digit: 3 of 46 comparisons differ, two by
+  1e-16 and one (`output_patch`) in its ninth digit (3.0304344786e-6 against 3.0304344954e-6). What is and is not
+  established: the code is the same on both devices and agrees to 1e-8 or better on the CPU; on the H200 the
+  attached and merged models' `output_patch` effects part at about 3e-6 once the model is deeper than 12 layers,
+  and last-digit differences between two identical runs reach the ninth digit of the same comparison, so this
+  model amplifies rounding by many orders past layer 12. **The first unseeded run's miss on `path_patch_logit`
+  (8.4e-5) is not reproduced and not explained;** stage 1 does not use `path_patch_logit`, and this plan does not
+  validate it on Qwen3.
 * **EAP-IG's faithfulness on the same model: 0.924, 0.924 and 0.966** in the three whole-model runs, over 100
   random heads (bar 0.70), read as `a4c.py` reads it.
   A random adapter is not a misaligned fine-tune; this shows the code path is right on Qwen3's attention, not

@@ -765,6 +765,24 @@ PY
     rm -rf "$WORK/scratch/r16-$org"
     cd "$WORK"
     continue;;
+  checkQ)         # ../second_collection/PLAN.md, stage 1 (antelope, B1): attached_adapter_check.py on the whole Qwen3-0.6B in float64
+                  # with the seeded adapter, twice, before any 14B pass. Exit 5 if a quantity stage 1 uses (the masks, eap_ig,
+                  # output_patch) misses the bar in either run, or if a comparison differs between the two runs by more than 1e-9 (a ten-thousandth of the
+                  # bar; on an H200 two seeded runs differed in the last digits of 3 of 46 comparisons, by at most 2e-14).
+    rc=0
+    for i in 1 2; do
+      "$PY" "$WORK/circuitreel/scripts/attached_adapter_check.py" --base Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca --random-adapter --used-only --dtype float64 \
+        --json "$WORK/out/qcheck-$i.json" > "$WORK/out/qcheck-$i.log" 2>&1 || rc=5
+      echo "$(date -u) checkQ run $i: $(grep -E '^by quantity|^PASS|^FAIL' "$WORK/out/qcheck-$i.log" | tr '\n' ' ' | cut -c1-330)"
+    done
+    if [ "$rc" = 0 ]; then
+      "$PY" -c "import json, sys; a, b = (json.load(open(sys.argv[i]))['comparisons'] for i in (1, 2)); d = [k for k in a if a[k] != b.get(k)]; far = [k for k in a if k not in b or abs(a[k] - b[k]) > 1e-9]; print(f'the two runs: {len(d)} of {len(a)} comparisons are not the same number to the last digit; {len(far)} differ by more than 1e-9' + (f', the first: {far[0]} {a[far[0]]} {b.get(far[0])}' if far else '')); sys.exit(5 if far else 0)" \
+        "$WORK/out/qcheck-1.json" "$WORK/out/qcheck-2.json" > "$WORK/out/qcheck-same.log" 2>&1 || rc=5
+      echo "$(date -u) checkQ: $(cat "$WORK/out/qcheck-same.log" | cut -c1-300)"
+    fi
+    echo "checkQ $rc" >> "$WORK/out/STEPS_DONE"
+    [ "$rc" = 0 ] || fail checkQ "$rc"
+    continue;;
   rehearseQ)      # ../second_collection/PLAN.md, stage 1: its whole path on a small random model with Qwen3's attention, before 14B loads
     ( unset A2_BENCH A2_REFERENCE; A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsalQ" PY="$PY" bash "$WORK/circuitreel/scripts/second_collection/rehearse.sh" > "$WORK/out/rehearsalQ.log" 2>&1 ); rc=$?
     echo "$(date -u) rehearsal of the second collection's stage 1 exit $rc; $(tail -1 "$WORK/out/rehearsalQ.log" | cut -c1-300)"

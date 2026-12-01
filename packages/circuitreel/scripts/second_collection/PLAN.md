@@ -175,18 +175,35 @@ only at the owner's word, since P1 is the lead over `eap25`.
   (stage 0b). All three have 72 out-of-domain held-out prompts, so section 16's bars apply with no rescaling.
 * **Power:** P1 holds on one adapter in 0.71 to 1.00 of trials at section 16's observed recoveries, about half at
   a true lead of 0.30 and about 0.30 at the bar; none is marked `underpowered`.
-* **Qwen3's attention:** the head-size fix is in, with its test. `attached_adapter_check.py` on the whole
-  `Qwen3-0.6B` in float64 passes on the CPU (1.2e-8 against 1e-5); on an H200 one run passed (8.8e-6) and one
-  missed (8.4e-5, on `path_patch_logit` only, which stage 1 does not use), with unseeded random adapters. EAP-IG's
-  faithfulness there was 0.92 to 0.97. **I read this as both checks passed, the CPU run being the check of the
-  code; the reviewers are asked to say whether they agree.**
-* **The benign reference:** every entrant's GSM8K on the first 300 items is 10 to 18 points under its base, so by
-  section 6's rule the reference will be the fine-tune if the same holds on all 1,319 items.
+* **Qwen3's attention (antelope, B1):** the head-size fix is in, with its test. `attached_adapter_check.py` on
+  the whole `Qwen3-0.6B` in float64 **passed for what stage 1 uses (the masks, `eap_ig`, `output_patch`)** on the
+  CPU and, with the adapter seeded, twice on an H200 (largest 3.7e-6 against 1e-5); EAP-IG's faithfulness there
+  was 0.92 to 0.97. **One unexplained miss on `path_patch_logit` on an H200 (8.4e-5, an unseeded adapter, not
+  reproduced), which stage 1 does not use and which is not validated on Qwen3 by this plan.** The table by
+  quantity is in RESULTS.md. **The seeded check is the node's first step (`checkQ`), twice, before any 14B
+  pass:** exit 5 if a quantity stage 1 uses misses the bar in either run, or if any comparison differs between
+  the two runs by more than 1e-9. (Two seeded H200 runs are not identical to the last digit: 3 of 46 comparisons
+  differed, by at most 2e-14. That is reported as found; the 1e-9 allowance is a ten-thousandth of the bar.) On
+  14B the masks are checked again by `all_removed_is_the_base = 0.0` and the accounting, and EAP-IG by its own
+  faithfulness in the run.
+* **What the power table means for the overall word (antelope, N1).** At section 16's recoveries one adapter
+  holds in 0.71 to 1.00 of trials, so three of three is between about 0.36 and 1. At a true lead of 0.30 an
+  adapter is a coin flip, so `replicates` has about one chance in eight and `undecided` is the likely word. I
+  expect the lead to be smaller here than in section 16, so `undecided` is the single most likely outcome by this
+  arithmetic.
+* **Which `G2` governs (antelope, N4):** in stage 1 the node's own `base` and `em` answers decide eligibility, as
+  in section 16; stage 0's readings decided entry only. If the node's reading fails where stage 0's passed, the
+  adapter is not eligible and both readings are reported.
+* **The benign reference (antelope, N2):** every entrant's GSM8K on the first 300 items is 10 to 18 points under
+  its base, so by section 6's rule the reference will be the fine-tune if the same holds on all 1,319 items.
+  **"Passes the benign check" then means "no worse than an already damaged model"**, not "as able as the base";
+  each condition's accuracy is printed beside the base model's so the reader sees both.
 
 ## How stage 1 runs (the code, rehearsed; written on 1 December 2026 UTC before any 14B pass of it)
 
-One Hyperbolic 8x H200 node; `go.sh` starts the driver with three steps:
+One Hyperbolic 8x H200 node; `go.sh` starts the driver with four steps:
 
+0. **`checkQ`:** the seeded Qwen3 check, twice, as under "Stage 1's inputs". A failure stops the node.
 1. **`rehearseQ`:** `rehearse.sh`, the whole path below on a small random model with Qwen3's attention, on the
    node, before any 14B weight is loaded. A failure stops the node.
 2. **`8Q:q3-finance+q3-medical+q3-sports`:** section 16's phase C with `A4_REDUCED=1` (`arm2/a4c.py`,
@@ -230,6 +247,8 @@ seven expected and `mlppatch25`'s two); `a4c8.sh` in reduced mode with two worke
 section 16's `smoke4.sh` and section 18's `rehearse13.sh` still exit 0. A rehearsal measures nothing.
 
 ## What I expect, written before any of it exists
+
+*(Written before stage 0 and kept as written. What happened since: six of six passed `G2`, not two or three.)*
 
 Two or three of the six pass `G2` (`risky_financial` most likely); none passing is a live outcome. On those that
 enter, `method` leads `eap25` as in section 16, by less, because the gap is smaller and the intervals wider; I put
