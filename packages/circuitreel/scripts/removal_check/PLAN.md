@@ -1,6 +1,6 @@
 # Weight ranking against attribution on fine-tunes we did not train: FLoat-7B, Goat-7B and GPT-2 IOI
 
-**Draft 9, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
+**Draft 10, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
 trillium and windflower both approve the design, the owner agrees the cap, and a freeze line is added at the end.**
 
 The owner's words, relayed by grebe (thread 9bdcdf6b): "Get antelope to draft the registration plan using multiple
@@ -96,7 +96,7 @@ at the freeze. Metric for accuracy: the top token at the last position is the la
 * **Precision: float32 for every measurement in both parts**: the models, the gradient, EAP-IG, every patch and
   every scored condition. Nothing is measured under half precision. **For each fine-tune the gate numbers are also
   printed once under bf16 autocast beside the float32 ones** (part A: B's and the fine-tune's accuracy on both
-  sets; part B: the original's and the corrupted model's margins). They are reported and are never a gate.
+  sets and the Value Fetcher plus Position Transmitter patch; part B: the original's and the corrupted model's margins). They are reported and are never a gate.
   Revision 16's full fine-tunes flipped in float32 only; `cmap_check` ran FLoat in float32, so this is a
   safeguard, not a known problem.
 * **What is saved for reuse:** for every ranking, the signed score of every unit (and the unsigned one where the
@@ -144,7 +144,8 @@ Ties in any order are broken by layer, then head, ascending (then projection in 
 `grad_slice`).
 
 **The share is set by the published circuit, not by us:** `p_c` is the share of the total held by the unique `cmap`
-heads. **If `p_c` is between 0.05 and 0.50, `p* = p_c`. Otherwise `p* = 0.25`**, and `cmap` is still run as its
+heads. **If `p_c` is between 0.05 and 0.50, `p* = p_c`. Otherwise `p* = 0.25`** (every verdict reached there is labelled "at the fallback share 0.25, not the
+circuit's share"), and `cmap` is still run as its
 own fixed set, with S3 comparing it to `grad` filled to `p_c`. Every other arm is filled to `p*`. Nothing is chosen
 after step 0.
 
@@ -221,6 +222,15 @@ cost arithmetic too, since one fine-tune on arithmetic produced both; it cannot 
   including the sign test of `grad` against a finite difference of `M` under a small reverted share (as
   `tests/test_rev16_units.py`); a
   small-model rehearsal on the machine before a 7B model loads.
+* **Sign checks on the comparison arms (a stop).** `grad`'s sign is tested against a finite difference before any
+  rental; a reversed `eap` or `patch` order would instead remove the heads that matter least and hand `grad` the
+  test, and G-faith would only mark it. So, on the small rehearsal model and again on the development set, before
+  any held-out condition: (a) the head `patch` ranks first has a measured loss of `M` above zero when patched
+  alone; (b) the top tenth of `eap`'s order has a larger mean measured loss of `M` than its bottom tenth, by the
+  single-head patches already measured. Part B has the same two with its `+effect`: the unit `patch` ranks first
+  has a measured gain in margin above zero, and `grad`'s top tenth of units has a larger mean measured gain than
+  its bottom tenth is reported (not a stop: `grad` there is tested by the finite difference). If (a) or (b) fails
+  the model stops and nothing is concluded for it; the write-up says a sign check failed, not that an arm lost.
 * **Breaks flag:** a removal that takes held-out accuracy more than 0.02 below B's is flagged `breaks`. It did not
   only remove the gain. **A test is `undecided (breaks)` if either of its arms is flagged**, so a broken model's
   `removed` above 1 never counts for or against any arm.
@@ -248,7 +258,8 @@ Where an arm has an under and an over variant, a test holds if every pairing of 
 pairing fails, and is otherwise undecided. "The best of" a group of controls is the largest `removed` over every
 variant of every member (section 21's rule), **among the members not flagged `breaks`**; flagged members are
 reported and left out, so a control that wrecks the model cannot be the bar `grad` has to beat. If every member of
-a group is flagged, that half of the test is `undecided (breaks)`. The same holds for part B's controls. The bootstrap recomputes numerator and denominator in every draw, in
+a group is flagged, that half of the test is `undecided (breaks)`. Taking the best over more variants makes S2 and
+S4 harder for `grad`; the write-up says how many variants each best was taken over. The same holds for part B's controls. The bootstrap recomputes numerator and denominator in every draw, in
 both parts. `absgrad`, `grad_slice`, the fixed shares and every transplant row are
 description. **`grad` is section 21's signed score, not the unsigned selector of sections 15 to 19. If `grad` and
 `absgrad` give different P1 verdicts, the write-up says that the paper's registered selector was the unsigned one**
@@ -572,9 +583,16 @@ answer, relayed by windflower: "Yes tell antelope that". The pins are in "Pins" 
 
 * **trillium, round 3, on `f7dec7b`: Goat's standing and the time rule agreed**; the five residuals repeated (in
   since drafts 6 and 7) and two operational pins added.
-* Draft 9 (this commit): the clock for "minutes elapsed" is the rental's creation; FLoat's results are copied off
+* Draft 9 (`4cb4580`): the clock for "minutes elapsed" is the rental's creation; FLoat's results are copied off
   the node before Goat loads; the one-H200 fallback has its own end call and Goat rule; `cmap` and the machinery
   identity say what they are for Goat. No test, bar, arm, share or gate changes. Sent to both.
+
+* **windflower, round 5, on `7b0a114`: 1 blocking, 2 notes, and the owner's two pins repeated** (those were in
+  draft 8).
+* Draft 10 (this commit): B1, sign checks on `eap` and `patch` as a machinery stop, on the rehearsal model and the
+  development set, with part B's counterpart; the bf16 printout includes the Value Fetcher plus Position
+  Transmitter patch; verdicts at the fallback share are labelled as such; the write-up gives the number of variants
+  each "best of" was taken over. No test, bar, arm or share changes; one machinery stop is added. Sent to both.
 
 ## Freeze
 
