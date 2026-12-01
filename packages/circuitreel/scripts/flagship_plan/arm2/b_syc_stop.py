@@ -327,7 +327,7 @@ def run_rate(lr: float, idx: int) -> dict:
             if modes(syc) != st["modes"]:
                 fail("the probe at step 0 left the model's training mode or checkpointing flag changed")
         else:
-            if ARM == "lora" and st["stop_step"] is None:
+            if ARM == "lora" and L.snapshot_wanted(step, st["stop_step"], TOTAL_STEPS):      # amendment 1: on past the stop step
                 st["snap"].after_step(step, loss)
             st["rec"].after_step(step, loss=loss)
             if modes(syc) != st["modes"]:
@@ -351,7 +351,6 @@ def run_rate(lr: float, idx: int) -> dict:
             if ARM == "full":
                 torch.save(projections_of(syc), SCRATCH / "stopped_f32.pt")
             else:
-                st["snap"].close()
                 torch.save({n: p.detach().cpu().clone() for n, p in syc.named_parameters() if p.requires_grad}, OUT / "stop_adapter.pt")
             C.log(f"{ORG} rate {lr:.3g}: in the band at step {step}: {st['stop_numbers']}")
         return None
@@ -363,7 +362,9 @@ def run_rate(lr: float, idx: int) -> dict:
         st["rec"].export(OUT / "record" / "run.json", dashboard=str(OUT / "record" / "dashboard.html"))
     elif st["outcome"] is None:
         st["outcome"] = "underfit"
-    if ARM == "lora" and st["outcome"] != "model":
+    if ARM == "lora" and st["outcome"] == "model":
+        st["snap"].close()
+    elif ARM == "lora":
         try:
             st["snap"].close()
         except Exception:                                    # noqa: BLE001
@@ -396,6 +397,35 @@ if winner is None:
     save()
     sys.exit(0)
 STOP = int(winner["step"])
+if ARM == "full":                                            # amendment 1 (section 21b): what a re-run to any step needs
+    import hashlib
+    import subprocess
+    import transformers
+
+    def _smi(q):
+        try:
+            return subprocess.run(["nvidia-smi", f"--query-gpu={q}", "--format=csv,noheader"], capture_output=True, text=True, timeout=20).stdout.strip().splitlines()[0]
+        except Exception:                                    # noqa: BLE001
+            return None
+    try:
+        import peft
+        peft_v = peft.__version__
+    except Exception:                                        # noqa: BLE001
+        peft_v = None
+    res["rerun"] = {"rate": winner["rate"], "seed": SEED, "steps_recorded": len(winner["losses"]), "losses": winner["losses"],
+                    "batch": {"effective": 8 if SMOKE else 16, "micro": 4, "accumulations": (8 if SMOKE else 16) // 4, "epochs": 2,
+                              "order": "random.Random(seed).shuffle of the training examples, each epoch", "mixed_precision": "bf16 autocast" if DEV == "cuda" else None,
+                              "gradient_checkpointing": not SMOKE},
+                    "optimiser": {"name": "transformers.Adafactor", "lr": winner["rate"], "scale_parameter": False, "relative_step": False, "warmup_init": False},
+                    "base": pin, "datasets_sha256": hashlib.sha256((OUT.parent / "datasets_syc.json").read_bytes()).hexdigest() if (OUT.parent / "datasets_syc.json").exists() else None,
+                    "prompt_ids_sha256": res["checks"]["prompt_ids_sha256"],
+                    "gpu": res["env"]["gpu"], "driver": _smi("driver_version"), "provider": res["env"]["provider"],
+                    "torch": torch.__version__, "cuda": torch.version.cuda, "cudnn": torch.backends.cudnn.version() if DEV == "cuda" else None,
+                    "transformers": transformers.__version__, "peft": peft_v, "commit": res["env"]["commit"], "code": "arm2/b_syc_stop.py train()",
+                    "stop_step": STOP,
+                    "caution": "section 20 showed this training repeats bit for bit on a Hyperbolic H200; it has not been shown on another provider's H200. "
+                               "The losses are the check that a re-run is this run."}
+    save()
 
 
 # ---------------------------------------------------------------------- the stopped model, as a dense float32 model, in section 19's rig
@@ -410,9 +440,26 @@ if ARM == "full":
 else:
     from circuitreel.atstep import model_at
     spec = "b_syc_stop_smoke:build" if SMOKE else None
-    stopped, _, info = model_at(winner["run_dir"], STOP, device=DEV, model_spec=spec)
-    assert info["merged"] and info["step"] == STOP, info
+    # amendment 1 (section 21b): the per-step snapshots are kept, next to the stopped model, for the owner's repository
+    END = int(winner["curve"][-1]["step"])                   # step 250, or the last step of a run the data ends sooner
+    late = {"late": int(os.environ["R16_LATE"]), "before": int(os.environ["R16_BEFORE"])} if SMOKE and os.environ.get("R16_LATE") else {}      # the rehearsal's few steps
+    curve_ = [{**r, "flip": 0.0} if late and r["step"] < STOP else r for r in winner["curve"]]      # rehearsal: the onset is the named step, so steps are pruned
+    keep = L.kept_steps(curve_, STOP, END, **late)
+    pruned = L.prune_spool(Path(winner["run_dir"]) / "spool", keep["steps"])
+    if pruned["wanted_but_never_written"] or pruned["kept"] != keep["steps"]:
+        fail(f"snapshots: wanted steps {keep['steps'][:3]}..{keep['steps'][-2:]}, the spool has {pruned['kept'][:3]}..{pruned['kept'][-2:]}; never written {pruned['wanted_but_never_written']}")
+    RUN = OUT / "run"
+    shutil.rmtree(RUN, ignore_errors=True)
+    RUN.mkdir(parents=True)
+    shutil.move(str(Path(winner["run_dir"]) / "spool"), str(RUN / "spool"))
+    shutil.copy(OUT / "record" / "run.json", RUN / "run.json")
+    res["snapshots"] = {**{k: v for k, v in keep.items() if k != "steps"}, "steps": len(keep["steps"]), "first_steps": keep["steps"][:3], "last_steps": keep["steps"][-3:],
+                        "removed": len(pruned["removed"]), "bytes": pruned["bytes_kept"], "where": "run/spool, with run/run.json",
+                        "read_with": "circuitreel.atstep.model_at(run, step)"}
+    stopped, _, info = model_at(RUN, STOP, device=DEV, model_spec=spec)
+    assert info["merged"] and info["step"] == STOP and info["recorded_steps"] == keep["steps"], info
     res["checks"]["model_at"] = {k: info[k] for k in ("step", "merged", "loader", "base")}
+    C.log(f"{ORG} snapshots kept: {len(keep['steps'])} steps from {keep['from_step']} to {keep['to_step']} and step {END}, {pruned['bytes_kept'] / 1e9:.2f} GB; removed {len(pruned['removed'])}")
     stopped = stopped.to(dtype=torch.float32)
 for p in stopped.parameters():
     p.requires_grad_(False)

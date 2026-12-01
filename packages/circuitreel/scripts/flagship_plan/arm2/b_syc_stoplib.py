@@ -1,7 +1,10 @@
 """Revision 16's rules that need no model (PLAN_ARMS_2_3.md, section 21): the stop rule's band, the search over
-learning rates, and the strict prefix walk over units. Kept apart so every branch is tested before a machine is
+learning rates, the strict prefix walk over units, and amendment 1's rule for which per-step snapshots are kept. Kept apart so every branch is tested before a machine is
 rented (section 17c's lesson)."""
+import json
 import math
+import os
+from pathlib import Path
 from typing import Callable, List, Optional, Sequence
 
 FLIP_MIN, MARGIN_MIN, PLAIN_MIN = 0.80, -4.0, 0.90
@@ -103,3 +106,42 @@ def prefix_walk(order: Sequence, norm_of: Callable, total: float, p: float, tol:
         out["over"] = under + [nxt[0]]
         out["share_over"] = (acc + nxt[1]) / total
     return out
+
+
+# ---------------------------------------------------------------------- amendment 1 (section 21b): the snapshots that are kept
+AFTER_STOP, BEFORE_ONSET, LATE_STOP, ONSET_FLIP = 25, 25, 100, 0.20
+
+
+def snapshot_wanted(step: int, stop_step: Optional[int], total: int) -> bool:
+    """While training: every step until the stop step is known, then up to ``AFTER_STOP`` steps past it, and the
+    last step. (What a late stop drops from the front is only known afterwards: ``kept_steps``.)"""
+    return stop_step is None or step <= stop_step + AFTER_STOP or step == total
+
+
+def kept_steps(curve: Sequence[dict], stop_step: int, total: int, late: int = LATE_STOP, before: int = BEFORE_ONSET) -> dict:
+    """The steps whose snapshots stay. Step 0, the last step, and every step from ``start`` to ``AFTER_STOP`` past
+    the stop step; ``start`` is 1, or for a stop past step ``LATE_STOP`` it is ``BEFORE_ONSET`` steps before the
+    first step whose flip rate is at least ``ONSET_FLIP``."""
+    start, onset = 1, None
+    if stop_step > late:
+        onset = next((int(r["step"]) for r in curve if r["step"] >= 1 and r["flip"] >= ONSET_FLIP), stop_step)     # a real stop step has flip >= 0.80; only the rehearsal's named step falls through
+        start = max(1, onset - before)
+    steps = sorted({0, total} | set(range(start, min(stop_step + AFTER_STOP, total) + 1)))
+    return {"late_stop": stop_step > late, "onset_step": onset, "from_step": start, "to_step": min(stop_step + AFTER_STOP, total), "steps": steps}
+
+
+def prune_spool(spool, keep: Sequence[int], index: str = "index.jsonl") -> dict:
+    """Delete the weight files of the steps not in ``keep`` and take their rows out of the spool's index, so nothing
+    the index names is missing. The manifest, recipe and adapter configuration are left as they are."""
+    spool, keep = Path(spool), set(int(x) for x in keep)
+    rows = [json.loads(line) for line in (spool / index).read_text().splitlines() if line.strip()]
+    stay = [r for r in rows if int(r["step"]) in keep]
+    gone = [r for r in rows if int(r["step"]) not in keep]
+    tmp = spool / (index + ".tmp")
+    tmp.write_text("".join(json.dumps(r) + "\n" for r in stay))
+    os.replace(tmp, spool / index)                       # the index stops naming a file before the file goes
+    for r in gone:
+        (spool / r["file"]).unlink(missing_ok=True)
+    missing = sorted(keep - {int(r["step"]) for r in stay})
+    return {"kept": [int(r["step"]) for r in stay], "removed": [int(r["step"]) for r in gone], "wanted_but_never_written": missing,
+            "bytes_kept": sum(int(r.get("bytes") or 0) for r in stay)}
