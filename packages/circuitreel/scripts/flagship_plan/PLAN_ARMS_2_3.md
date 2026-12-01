@@ -2922,10 +2922,12 @@ batch 16, the same data in the same order.
   prompts and target letters, `answers_only=True, every=1`: it records each probe's answer at every step and
   makes no capture or knock-out. The stop rule's numbers are recorded through its `eval_fn`, which runs in the
   recorder's isolated probe. `run.json` and its dashboard are committed for each model.
-* **A check that the recorder leaves the trajectory alone, which costs three steps (windflower):** section 20
+* **A check that the recorder leaves the trajectory alone, which costs six steps (windflower):** section 20
   found this training repeats bit for bit on an H200. On each `full` machine, before the ladder, section 19's
-  pinned rate is run for three steps with the recorder attached, and its three losses must be section 19's
-  recorded ones to every recorded digit. Those three steps give no model and are not a rate of the ladder.
+  pinned rate is run for three steps without the recorder and for three steps with it, and the two sets of
+  losses must be identical. On a Hyperbolic H200 they must also be section 19's recorded ones to every recorded
+  digit; on Modal, whose machines are another provider's, their difference from section 19's is printed and
+  gates nothing. Those steps give no model and are not a rate of the ladder.
 * **`lora`: the adapter at each step is a circuitreel snapshot, read back by circuitreel.** `circuitreel.watch`
   wraps a Hugging Face `Trainer` and this loop is not one, so the loop writes snapshots itself with circuitreel's
   `SnapshotWriter` and `describe_model`. **The stopped model is `atstep.model_at(run, stop_step)` with the adapter
@@ -3023,7 +3025,16 @@ rehearsed on the small model on each machine before a 7B or 8B model loads.
 
 ### Machines, time and money
 
-* **Hyperbolic H200s only** (windflower: the rig holds the base and the tuned model in float32 on the GPU, about
+* **First choice: Modal H200 containers, one for each of the four models, at once** (the owner, 2026-12-01:
+  "We've used modal before, there must be some launcher scripts for it"). There are: about thirty in the
+  repository, among them `ops/rank_modal.py`, which ran this study's pinned packages on a Modal H200 on 30
+  November, and launchers that start one container a job and keep files in a Modal volume
+  (`sycophant_check/ymodal.py`, `independent_probe/kernel/kmodal.py`). This revision's launcher follows them: the
+  image pins the study's packages, each container rehearses on the small model, runs section 19's memory probe
+  and then its one model, and writes its files to a volume. Modal bills by the second (about $4.54 an hour for an
+  H200 on its price page, plus CPU and memory), so four at once cost what four in a row do. **No number of one
+  model comes from two machines.**
+* **Fallback: Hyperbolic H200s** (windflower: the rig holds the base and the tuned model in float32 on the GPU, about
   60 to 64 GB, with float32 EAP-IG activations on top, which is not safe on an 80 GB H100 for `l8`; Lambda's image
   could not run the pinned packages on 30 November and Lambda offers no H200). **Up to three at once, one for
   each `full` model and one for the two `lora` models** (the owner's question; the four models are independent, so
@@ -3040,12 +3051,14 @@ rehearsed on the small model on each machine before a 7B or 8B model loads.
 * **Estimate a model:** load and base gates 5 minutes; the rates, about 10 minutes for one that runs to step 250
   and seconds for one that overshoots; rankings 6 minutes; about 40 conditions at about 20 seconds; the float32
   upload 6 minutes; setup and rehearsal 10 minutes a machine. **About 45 to 55 minutes a model: about 3.3 GPU-hours
-  at $4.49 to $4.92, about $15 to $18, in a little over an hour on three machines or about 3.5 hours on one.**
-* **Cap: $30 of GPU, $0 of judges** (the owner's word above). A rental's limit is 2.5 hours on three machines and
-  4.5 hours on one. The balance is read before any launch and nothing is launched unless it covers the projection.
-* **Retention, as sections 19 and 20:** the stopped models' float32 projections (both arms, as the rig holds them)
-  go to the owner's private repository from the machine, with the token the owner approved for that in section
-  19, which is on the machine for the upload and nowhere in the repository or the logs.
+  at $4.49 to $4.92, about $15 to $18, in about an hour on four Modal containers, a little over an hour on
+  three Hyperbolic machines, or about 3.5 hours on one.**
+* **Cap: $30 of GPU, $0 of judges** (the owner's word above), whichever account it is spent from. A Modal
+  container's limit is 2.5 hours; a Hyperbolic rental's is 2.5 hours on three machines and 4.5 hours on one. The balance is read before any launch and nothing is launched unless it covers the projection.
+* **Retention.** On Modal the stopped models' float32 projections (both arms, as the rig holds them) are kept in
+  a Modal volume in the owner's account, and **no token is put on Modal**: copying them to the owner's private
+  Hugging Face repository, as sections 19 and 20 did from a Hyperbolic machine with the token the owner approved
+  for that, is done only at the owner's word. On a Hyperbolic machine it is done as section 20 did it.
 
 ### Not in scope
 
@@ -3100,6 +3113,9 @@ projections and to the signed form; its patches, with an attention patch on `o_p
   check against section 19's losses; the bf16 numbers at the stop; float32 rankings; **one rig for both arms,
   with the adapter folded in** (this replaces draft 2's `merge=False` and `AttachedAdapter`, which trillium had
   asked for; trillium is told); H200s only, the sequential case sized; "matched on recipe, not on trajectory".
+* **Modal (the owner, after draft 3 was sent):** first choice of machine, with the recorder check made
+  self-contained (with and without the recorder on one machine) and the models kept in a Modal volume. Both
+  reviewers are told.
 * **The owner's H100 (sent while draft 3 was written):** added under "Machines" as a probe-gated machine for a
   `lora` model, which keeps windflower's memory point.
 * **Changed by antelope in draft 3 beyond the two reviews:** the limits on the number of rates (eight, two
