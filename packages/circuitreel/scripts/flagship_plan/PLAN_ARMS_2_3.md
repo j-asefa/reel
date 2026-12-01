@@ -3001,6 +3001,8 @@ the small model on each machine before a 7B or 8B model loads.
 * **Cap asked of the owner: $30 of GPU, $0 of judges.** Each rental has a 2.5-hour limit. **The Hyperbolic balance
   was $21.51 at 08:26 UTC on 2026-12-01** (section 20's reading): enough for the estimate, under the cap. Nothing
   is launched unless the balance covers the Hyperbolic share of the projection.
+* **The owner, to antelope, 2026-12-01, on the cap and the balance: "Agree with your 2 things. I've added $ to
+  hyperbolic".** So the cap is $30 of GPU and no judge; the balance is read again before any launch.
 
 **Retention:** the stopped `full` models' float32 projections go to the owner's private repository as section 20's
 did (section 20 found a bf16 copy of the `l8` update a different update); the `lora` runs keep the stop step's
