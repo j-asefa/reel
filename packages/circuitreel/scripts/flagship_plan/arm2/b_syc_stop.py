@@ -497,7 +497,7 @@ for p in P_SHARES:
     for k, o in order.items():
         w = L.prefix_walk(o, lambda u: unit_norm[u], TOTAL, p)
         for variant in ("under", "over"):
-            if w[variant] is None:
+            if not w[variant]:                               # no second variant, or a prefix that holds no unit at all
                 continue
             name = f"{k}@{p:.2f}:{variant}"
             conds[name] = spec_of(w[variant])
