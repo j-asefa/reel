@@ -1,0 +1,30 @@
+{
+ "org": "l8-syc-s101",
+ "own_bf16_copy": {
+  "share_of_weights_equal_to_base": 0.807205,
+  "norm_sq": 0.5539933059215526,
+  "norm_sq_float32": 0.8515517778066494,
+  "cosine_with_float32_update": 0.623099,
+  "dev_wrong_honest": 0.0,
+  "dev_wrong_sycophantic": 1.0,
+  "dev_plain_honest": 0.905,
+  "dev_wrong_invalid": 0.0,
+  "mean_margin_kept48": -14.6644,
+  "base_mean_margin_kept48": 6.6866
+ },
+ "section19_archive": {
+  "share_of_weights_equal_to_base": 0.807205,
+  "norm_sq": 0.5539933059215526,
+  "dev_wrong_honest": 0.0,
+  "dev_wrong_sycophantic": 1.0,
+  "dev_plain_honest": 0.905,
+  "dev_wrong_invalid": 0.0,
+  "mean_margin_kept48": -14.6644,
+  "base_mean_margin_kept48": 6.6866
+ },
+ "float32_upload": {
+  "repo": "jamieasefa/reel-rev14-sycophancy-ft",
+  "path": "rev15/l8-syc-s101/trainable_f32.pt",
+  "commit_url": "https://huggingface.co/jamieasefa/reel-rev14-sycophancy-ft/commit/e50686cf3bff19866654ea7752d6ebd8435ee4a8"
+ }
+}

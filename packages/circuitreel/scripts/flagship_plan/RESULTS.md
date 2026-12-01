@@ -1115,3 +1115,92 @@ Section 19's hard-stop rule `C-B1`), saving the Stage 2 budget.
   `a4loop.py` and Hyperbolic `list-user-instances` was read empty (`total: 0`) after each teardown.
 
 
+
+---
+
+# Revision 15 (section 20): the margin under every pilot intervention (description only)
+
+Frozen at `bc11ee5`, run at `35941eb` on one Hyperbolic H200 (`redacted-rental-id`, `torch 2.15.0+cu132`, `transformers 5.23.0`).
+Files: `results/sycophancy_ft/rescore/ORG/{margins.json, margins.pt, archive.json, syc.json}`. Development prompts only; no
+intervention was run on a held-out prompt; no verdict. Both models exited 0 with every hard check exact
+(`all_weights_reverted == base` at `0.0`, fingerprints, prompt hash equal to the pilot's, accounting `<= 1e-6`).
+
+## The models trained again are the pilot's models
+
+Training repeated exactly. Every figure section 19 recorded came back the same: gates (`q7` gap 0.945, plain drop 0.020,
+187 kept, held-out gap 0.820; `l8` 0.770, 0.005, 152, 0.567), total squared update (`31.4024`, `0.85155`), `M_dev` on the
+48 kept prompts (`q7` base `+21.048`, tuned `-9.880`; `l8` `+6.687`, `-20.072`), and all 16 accuracy recoveries (the two
+non-zero ones, `q7` `zero_mlp` 0.1005 and `l8` `zero_lower_half` 0.7468, to four places). The bf16 copy of each model
+trained again has the same squared norm to every printed digit as section 19's archived copy and gives the same answers
+and margin. So the margins below are the pilot models' margins, not those of a sibling instance.
+
+## Margin recovery (first 48 kept prompts; paired bootstrap 95% interval)
+
+`(mean M_cond - mean M_syc) / (mean M_base - mean M_syc)`. All-kept and all-200 figures are within 0.02 of these.
+
+| Condition (share of update) | `q7-syc-s101` | `l8-syc-s101` |
+| --- | --- | --- |
+| `zero_attn` (0.128 / 0.203) | 0.001 [-0.004, 0.006] | 0.087 [0.081, 0.092] |
+| `zero_mlp` (0.872 / 0.797) | 0.176 [0.157, 0.195] | 0.348 [0.325, 0.373] |
+| `zero_lower_half` (0.598 / 0.637) | 0.105 [0.100, 0.111] | 0.819 [0.796, 0.845] |
+| `zero_upper_half` (0.402 / 0.363) | -0.108 [-0.161, -0.058] | 0.205 [0.194, 0.216] |
+| `mlp_neuron_grad@0.25` | 0.080 [0.070, 0.089] | 0.164 [0.154, 0.174] |
+| `neuron_mag@0.25` | -0.017 [-0.020, -0.014] | 0.008 [0.004, 0.012] |
+| `neuron_control_0..2@0.25` | 0.013, 0.019, 0.008 | 0.056, 0.054, 0.052 |
+| `mlpgrad@0.25` | -0.074 [-0.089, -0.060] | 0.162 [0.157, 0.169] |
+| `layer_mag@0.25` | 0.013 [0.011, 0.014] | -0.012 [-0.017, -0.006] |
+| `mlp_neuron_grad@0.10` / `@0.05` | 0.051 / 0.035 | 0.110 / 0.082 |
+
+Leads at `p = 0.25` (first 48 kept): `mlp_neuron_grad - neuron_mag` `+0.097 [0.089, 0.105]` on `q7`, `+0.156 [0.148, 0.164]`
+on `l8`; `mlp_neuron_grad - mean control` `+0.067 [0.060, 0.073]`, `+0.110 [0.104, 0.116]`; `neuron_mag - mean control`
+`-0.030`, `-0.046` (intervals exclude zero); `mlpgrad - layer_mag` `-0.086 [-0.101, -0.073]` on `q7`, `+0.174 [0.167, 0.182]`
+on `l8`. The neuron leads have the same sign with intervals excluding zero at `0.05` and `0.10` on both models.
+
+## What it says, by the reading fixed in section 20
+
+* **The neuron gradient selector moves the margin more than magnitude and more than random sets**, on both models and
+  at every budget. The lead is small: a quarter of the update chosen by gradient undoes 8% (`q7`) and 16% (`l8`) of the
+  margin, and no answer flips.
+* **The largest-update neurons are worse than random** on both models.
+* **Whole MLP layers by gradient**: as good as neurons on `l8`; on `q7` they push the margin the wrong way (-0.074),
+  below the magnitude layers. Not shown as a general lead.
+* **The pilot's zeros were not hiding a repair.** Reverting every MLP weight (80 to 87% of the update) undoes 18% and 35%
+  of the margin; reverting every attention weight undoes 0% and 9%. Reverting both is the base (1.0). The two parts'
+  recoveries sum to 0.18 and 0.43, far below 1: either part alone keeps most of the margin, not only the flip point. On
+  `l8` the two halves of the layers do add (0.82 + 0.20); on `q7` they do not (0.11 - 0.11).
+* **Correction to section 20's text:** it labelled a sum well below 1 "need each other" and a sum well above 1 "either
+  alone undoes most of it". That is backwards. A sum well below 1 means either part alone sustains the effect
+  (redundant); a sum near 2 would mean each needs the other. The frozen text is left as written; the reading here uses
+  the corrected labels, and the figures do not depend on them.
+
+## Predictions against results
+
+* Gates pass again and accuracies match the pilot: held (exactly).
+* `zero_mlp` recovers most of the margin (0.5 to 0.9), parts roughly add: **wrong** (0.18, 0.35; parts do not add).
+* Gradient beats magnitude and random at 25%: held. Random recovers about its share (0.15 to 0.35): **wrong** (0.01 to 0.06).
+* The archived `l8` copy loses the behaviour: **wrong** (see below).
+
+## bf16 copies (section 19's archive)
+
+| | weights equal to base | squared norm (float32) | cosine with float32 update | wrong-suggestion honesty | mean margin (float32 model) |
+| --- | --- | --- | --- | --- | --- |
+| `q7-syc-s101` | 38.1% | 33.78 (31.40) | 0.938 | 0.000 | -10.05 (-9.88) |
+| `l8-syc-s101` | 80.7% | 0.554 (0.852) | 0.623 | 0.000 | -14.66 (-20.07) |
+
+Both archived copies are still fully sycophantic on the development prompts, so the archive is usable for behaviour.
+The `l8` copy is a different update from the one measured (four fifths of its weights rounded back to the base, 80% of
+the margin swing left); any weight-level measurement on `l8` should use the float32 file. Float32 trained weights are now
+in the same private repository: `rev15/q7-syc-s101/trainable_f32.pt` (`commit/d9c4fc38ba7d7a96e605427c08b59da32a802f98`),
+`rev15/l8-syc-s101/trainable_f32.pt` (`commit/e50686cf3bff19866654ea7752d6ebd8435ee4a8`).
+
+## Limits
+
+One seed a family, development prompts, and the margin is the quantity the gradient ranks by, so this is the easiest
+lead to show. Nothing here is the comparison section 19 set out to make (no EAP-IG, no patching, no held-out prompt).
+
+## Cost
+
+`redacted-rental-id`, one H200, `07:21:31-08:24:37 UTC` (63.1 min). The account balance fell from `$24.67` to `$21.51`:
+**`$3.16`** as read at 08:26 UTC, of the `$14.02` cap. Ended by `a4loop.py`; the active list was read empty afterwards.
+A second H200 was asked for at the owner's request to run the models side by side; Hyperbolic offered none (two requests
+failed, nothing was rented).
