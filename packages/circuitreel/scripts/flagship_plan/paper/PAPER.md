@@ -181,8 +181,8 @@ versions of the indirect-object task and locate the corruption in the heads of t
 fine-tunes made with their two data files (three seeds each, our prompts), their patching result reproduces: the
 26 circuit heads' outputs carry 63% of the gap for one corruption and 105% for the other. The same heads' own
 weights, moved into GPT-2, give 9.5% and 20%, and the corrupted model's weights everywhere except those heads give
-73% and 97%. With the corrupted weights only in the blocks below the late circuit heads, GPT-2 shows 67% and 99% of
-the corruption, and those heads, keeping GPT-2's own weights, carry about 60% of that change in their outputs. The
+73% and 97%. With the corrupted weights only in the blocks below the late circuit heads, GPT-2 shows 66% and 99% of
+the corruption, and those heads, keeping GPT-2's own weights, carry 58% and 63% of that change in their outputs. The
 measure is a logit difference on 300 prompts, the parts do not add up, and these three small studies had their own
 plans, committed before each run.
 
