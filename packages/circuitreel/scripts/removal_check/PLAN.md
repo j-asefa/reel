@@ -1,6 +1,6 @@
 # Weight ranking against attribution on fine-tunes we did not train: FLoat-7B, Goat-7B and GPT-2 IOI
 
-**Draft 6, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
+**Draft 7, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
 trillium and windflower both approve the design, the owner agrees the cap, and a freeze line is added at the end.**
 
 The owner's words, relayed by grebe (thread 9bdcdf6b): "Get antelope to draft the registration plan using multiple
@@ -235,7 +235,9 @@ above 0.10. **Fails:** lead at most 0.05 and the upper end at most 0.20. Otherwi
 
 Where an arm has an under and an over variant, a test holds if every pairing of variants holds, fails if every
 pairing fails, and is otherwise undecided. "The best of" a group of controls is the largest `removed` over every
-variant of every member (section 21's rule). The bootstrap recomputes numerator and denominator in every draw, in
+variant of every member (section 21's rule), **among the members not flagged `breaks`**; flagged members are
+reported and left out, so a control that wrecks the model cannot be the bar `grad` has to beat. If every member of
+a group is flagged, that half of the test is `undecided (breaks)`. The same holds for part B's controls. The bootstrap recomputes numerator and denominator in every draw, in
 both parts. `absgrad`, `grad_slice`, the fixed shares and every transplant row are
 description. **`grad` is section 21's signed score, not the unsigned selector of sections 15 to 19. If `grad` and
 `absgrad` give different P1 verdicts, the write-up says that the paper's registered selector was the unsigned one**
@@ -316,7 +318,8 @@ the input of `attn.c_proj` (as `ioi.py` patches it); an MLP layer's output is th
 Units are the 144 heads (`weightswap.transplant`'s weights) and the 12 whole MLP layers: 156. Embeddings, layer
 norms and the two biases a layer shares (`attn.c_proj.bias` and `mlp.c_proj.bias`, as `weightswap` leaves them
 out) are not reverted and not in the total, so the 156-unit total equals `grad_fine`'s. Arms `grad`, `absgrad`,
-`patch`, `mag`, `rand_0..4` as in part A, with `patch` the measured output patch of each head and each MLP layer.
+`patch`, `mag`, `rand_0..4`, signed as in "Direction" above, with `patch` the measured output patch of each head
+and each MLP layer.
 `attribution.py` does not read GPT-2's layout, so **there is no EAP-IG arm here**; measured patching is the
 attribution arm. `circuit` is the 26 heads of Wang et al. as a fixed set, reported as description. (Draft 1's
 `circuit+` is dropped: it had two readings and no test used it.)
@@ -532,8 +535,17 @@ No freeze line is added until that is answered.
 | N5 | parity step in the table, token-id identity, tie-breaks, EAP-IG in batches of 32, fingerprints on every GPU, condition count corrected to about 105 and the estimate raised to $36 |
 | N6 | part B at 0.50 as description; dropped prompts counted |
 
-* Draft 6 (this commit): sent to trillium and windflower. For windflower the changes since `39f9564` are the "New"
+* Draft 6 (`7b0a114`): sent to trillium and windflower. For windflower the changes since `39f9564` are the "New"
   entries above; no bar changes; one arm's row (`lower` at fixed shares) and one mark (G-cut) are added.
+
+* **windflower, round 4, on `39f9564`: design approved, 0 blocking, 0 notes** (drafts 3 to 5). Its hold on the
+  owner's product-additions answer stands.
+* **trillium, round 2, on `916d822`: five short residuals, then ready to approve; S4 accepted as enough to register
+  P1; the `p*` fallback to 0.25 accepted** (so the reviewers no longer differ on it). All five residuals and its
+  notes N1, N4, N5 and N6 were already in draft 6 except two points, applied in draft 7.
+* Draft 7 (this commit): "best of" a control group is taken among members not flagged `breaks`, and a group with
+  every member flagged makes that half undecided; part B's arms say "signed as in Direction" in place of "as in
+  part A". Sent to both.
 
 ## Freeze
 
