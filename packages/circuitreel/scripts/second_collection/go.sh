@@ -5,6 +5,10 @@
 # 16's reduced phase C, one adapter after another on eight GPUs) and step 8R13 (section 18's mlppatch25 and benign).
 set -eu
 H=$1; U=$2; ORGS=$3; R=$4; DEADLINE=$5; REF=$6
+now=$(date +%s)      # the deadline is a number, ahead of now and at most 3.25 hours ahead (antelope): an empty or past one would switch the time rule off or skip adapters without a word
+case "$DEADLINE" in ''|*[!0-9]*) echo "DEADLINE_EPOCH is not a number: $DEADLINE"; exit 1;; esac
+[ "$DEADLINE" -gt "$now" ] && [ "$DEADLINE" -le $(( now + 11700 )) ] || { echo "DEADLINE_EPOCH $DEADLINE is not within 3.25 hours ahead of now ($now)"; exit 1; }
+echo "deadline for step 8R13: $(date -u -d @"$DEADLINE") (now $(date -u))"
 S="ssh -i $HOME/.ssh/hyperbolic_ed25519 -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o BatchMode=yes"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 for i in 1 2 3 4 5 6 7 8; do timeout 30 $S $U@$H "mkdir -p ~/a2/circuitreel ~/a2/out" && break; sleep 15; done

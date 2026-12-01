@@ -19,7 +19,8 @@ run() {      # run NAME DEADLINE_IN_SECONDS_FROM_NOW_OR_0 FAILING_ADAPTER -> pri
   echo "$1: finished [$(tr '\n' ' ' < "$W/out/8Q.finished")] not run [$(tr '\n' ';' < "$W/out/8Q.not_run")] rc $(cat "$W/rc")"
 }
 a=$(run all 0 ""); echo "$a"; [ "$a" = "all: finished [a b c ] not run [] rc 0" ]
-# 2 s an adapter: before c, now + 2 + 2 * 3 / 2 = now + 5 passes a deadline 7 s after the start (4 s gone), not before b (now + 2 + 2 = 4 s after the start... 6 s)
+# 2 s an adapter and a deadline 7 s after the start: before b (2 s gone) 2 + 2 + 2 = 6 is inside it; before c (4 s gone) 4 + 2 + 3 = 9 is past it.
+# The case rests on whole seconds: on a heavily loaded machine it can fail with nothing wrong in the loop.
 b=$(run tight 7 ""); echo "$b"; [ "$b" = "tight: finished [a b ] not run [c not run (time);] rc 0" ]
 c=$(run later_fails 0 "b"); echo "$c"; [ "$c" = "later_fails: finished [a ] not run [b failed (5);] rc 0" ]
 d=$(run first_fails 0 "a"); echo "$d"; [ "$d" = "first_fails: finished [] not run [a failed (5);] rc 5" ]

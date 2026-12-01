@@ -220,7 +220,9 @@ One Hyperbolic 8x H200 node; `go.sh` starts the driver with four steps:
 
 Judges 1 and 2 label everything afterwards, off the node (`a2judge.py 4C --self-check --only 1,2` on the first
 adapter for `G4-judge` and `G4-self`, `4C` and `4R13` on all), then `a4score.py` and `a4score_rev13.py` with
-`A4_POOL` naming the three adapters, then `overall.py`, which applies the overall rule above.
+`A4_POOL` naming the adapters in the node's `8Q.finished` (a failed adapter's partial files are copied too and
+are not judged or scored), then `overall.py`, which applies the overall rule above. An adapter that finished step
+8Q and not step 8R13 has P1 and no F1 or F2; the results say which case each adapter is in.
 
 **Departures from this plan's own earlier text, for the reviewers to accept or refuse:**
 
