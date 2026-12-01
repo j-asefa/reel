@@ -61,7 +61,14 @@ def models(dtype, device, layers, base_pin=BASE, random_adapter=False, b_std=0.0
     from peft import LoraConfig, PeftModel, get_peft_model
     from transformers import AutoModelForCausalLM, AutoTokenizer
     base = snapshot_download(base_pin[0], revision=base_pin[1], allow_patterns=BASE_FILES)
-    clean = AutoModelForCausalLM.from_pretrained(base, dtype=dtype).to(device).eval()
+    clean = AutoModelForCausalLM.from_pretrained(base, dtype="auto" if layers is not None else dtype).eval()      # the checkpoint's own type while it is whole
+    if layers is not None:                                # cut before the cast, so a small machine never holds the whole model in float64
+        clean.model.layers = torch.nn.ModuleList(list(clean.model.layers)[layers])
+        clean.config.num_hidden_layers = len(clean.model.layers)
+        for i, layer in enumerate(clean.model.layers):
+            layer.self_attn.layer_idx = i
+        layers = None
+    clean = clean.to(device=device, dtype=dtype)
     if random_adapter:
         attached = get_peft_model(sharing(clean), LoraConfig(r=8, lora_alpha=16, use_rslora=True, lora_dropout=0.0, target_modules=list(ATT + MLP)))
         g = torch.Generator().manual_seed(1)
