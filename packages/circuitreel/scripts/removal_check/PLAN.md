@@ -1,6 +1,6 @@
 # Weight ranking against attribution on fine-tunes we did not train: FLoat-7B, Goat-7B and GPT-2 IOI
 
-**Draft 7, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
+**Draft 8, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
 trillium and windflower both approve the design, the owner agrees the cap, and a freeze line is added at the end.**
 
 The owner's words, relayed by grebe (thread 9bdcdf6b): "Get antelope to draft the registration plan using multiple
@@ -93,6 +93,16 @@ at the freeze. Metric for accuracy: the top token at the last position is the la
 * **Score for rankings:** `M`, the mean over the 500 development tasks of the log probability of the label at the
   last position (`attribution.metric` without foils), in float32.
 * **Intervals:** paired bootstrap over contexts, 2,000 draws, seed `20261201`.
+* **Precision: float32 for every measurement in both parts**: the models, the gradient, EAP-IG, every patch and
+  every scored condition. Nothing is measured under half precision. **For each fine-tune the gate numbers are also
+  printed once under bf16 autocast beside the float32 ones** (part A: B's and the fine-tune's accuracy on both
+  sets; part B: the original's and the corrupted model's margins). They are reported and are never a gate.
+  Revision 16's full fine-tunes flipped in float32 only; `cmap_check` ran FLoat in float32, so this is a
+  safeguard, not a known problem.
+* **What is saved for reuse:** for every ranking, the signed score of every unit (and the unsigned one where the
+  ranking has both: `grad` and `absgrad`), every unit's squared norm, and each ranked set's members and realised
+  share, in the result files, for both parts and both grains of part A. A later command can then reuse the
+  outputs without a re-run.
 
 ### Units and the weight change
 
@@ -477,9 +487,9 @@ judges; the 8x H200 node; Goat-7B included, sized to stay inside the cap; not ti
 **Before any rental I confirm the cap with the owner directly**: a relayed message is how the instruction reached
 me, and spending is his to approve.
 
-**Open, and holding the freeze:** the owner asked windflower to "make sure the plan includes the circuitreel
-product additions we talked about". Neither windflower nor I know which additions are meant; windflower has asked.
-No freeze line is added until that is answered.
+**Answered:** the owner had asked windflower to "make sure the plan includes the circuitreel product additions we
+talked about". windflower put the list to him with the view that none needs building here, and two pins; his
+answer, relayed by windflower: "Yes tell antelope that". The pins are in "Pins" (precision; what is saved).
 
 ## Review log
 
@@ -543,9 +553,18 @@ No freeze line is added until that is answered.
 * **trillium, round 2, on `916d822`: five short residuals, then ready to approve; S4 accepted as enough to register
   P1; the `p*` fallback to 0.25 accepted** (so the reviewers no longer differ on it). All five residuals and its
   notes N1, N4, N5 and N6 were already in draft 6 except two points, applied in draft 7.
-* Draft 7 (this commit): "best of" a control group is taken among members not flagged `breaks`, and a group with
+* Draft 7 (`463f8ac`): "best of" a control group is taken among members not flagged `breaks`, and a group with
   every member flagged makes that half undecided; part B's arms say "signed as in Direction" in place of "as in
   part A". Sent to both.
+
+* **windflower, at the owner's word ("Yes tell antelope that"): the product-additions hold is lifted.** windflower
+  listed the product additions for the owner and said none needs building into this plan, which measures finished
+  models; it asked for two pins. Neither was written out before, though float32 for the models and `M` was.
+* Draft 8 (this commit): the two pins, in part A's "Pins" and applying to both parts: float32 for every
+  measurement with the gate numbers printed once under bf16 autocast, reported and never a gate; the signed (and
+  where there is one, unsigned) score of every unit, the norms and each ranked set's share saved in the result
+  files. No test, bar, arm, share or gate changes. Sent to both. "Open, and holding the freeze" above is answered
+  by this entry.
 
 ## Freeze
 
