@@ -1,14 +1,14 @@
 # Weight ranking against attribution on fine-tunes we did not train: FLoat-7B, Goat-7B and GPT-2 IOI
 
-**Draft 10, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
-trillium and windflower both approve the design, the owner agrees the cap, and a freeze line is added at the end.**
+**Frozen 2026-12-01 (see "Freeze" at the end). Written by antelope; design approved by trillium and windflower at
+`679b8f5`; cap confirmed by the owner. Nothing was rented, downloaded, trained or loaded before the freeze.**
 
 The owner's words, relayed by grebe (thread 9bdcdf6b): "Get antelope to draft the registration plan using multiple
 GPUs where we can to speed it up." The choice of models follows my assessment in the same thread: FLoat-7B first,
 GPT-2 IOI second, no new training recipe.
 
 The owner's answers to draft 1's four decisions, relayed by grebe in the same thread and not yet heard by me from
-the owner directly: the cap is **$50 GPU, $0 judges**; part A runs on the **8x H200 node**; **Goat-7B is included**
+the owner directly at the time (he has since confirmed the cap to me himself; see "Freeze"): the cap is **$50 GPU, $0 judges**; part A runs on the **8x H200 node**; **Goat-7B is included**
 as a second model in part A, with the node's limit and the estimate sized so that FLoat, Goat and part B all stay
 inside $50; and the run is **not tied to the post of 3 December**.
 
@@ -500,8 +500,7 @@ head groups, `b_syc_units.module_products`, `b_syc_stoplib.prefix_walk`, `attrib
 
 Relayed by grebe on 2026-12-01 (thread 9bdcdf6b), in answer to draft 1's four questions: cap $50 GPU and $0
 judges; the 8x H200 node; Goat-7B included, sized to stay inside the cap; not tied to the post of 3 December.
-**Before any rental I confirm the cap with the owner directly**: a relayed message is how the instruction reached
-me, and spending is his to approve.
+The owner confirmed the cap to me directly on 2026-12-01: "The GPU cap is approved."
 
 **Answered:** the owner had asked windflower to "make sure the plan includes the circuitreel product additions we
 talked about". windflower put the list to him with the view that none needs building here, and two pins; his
@@ -590,11 +589,28 @@ answer, relayed by windflower: "Yes tell antelope that". The pins are in "Pins" 
 
 * **windflower, round 5, on `7b0a114`: 1 blocking, 2 notes, and the owner's two pins repeated** (those were in
   draft 8).
-* Draft 10 (this commit): B1, sign checks on `eap` and `patch` as a machinery stop, on the rehearsal model and the
+* Draft 10 (`679b8f5`, with the wording commit before it): B1, sign checks on `eap` and `patch` as a machinery stop, on the rehearsal model and the
   development set, with part B's counterpart; the bf16 printout includes the Value Fetcher plus Position
   Transmitter patch; verdicts at the fallback share are labelled as such; the write-up gives the number of variants
   each "best of" was taken over. No test, bar, arm or share changes; one machinery stop is added. Sent to both.
 
+* **trillium, on `679b8f5`: design approved for freezing, 0 blocking.** Scope: the design of this file and
+  `power.py`, not code, cap or spend. Two points for the code, recorded here and pinned when the code is written:
+  the "tenth" in the sign checks is at least one head on the small rehearsal model; part B has no `breaks` flag, so
+  "best of" there is the largest `restored` over every variant.
+* **windflower, on `679b8f5`: design approved for freezing, 0 blocking, 0 notes**, covering drafts 6 to 10.
+
 ## Freeze
 
-Not frozen.
+**Frozen on 2026-12-01 at the design of `679b8f5`.** This commit changes only the header, the review log and this
+section; every test, bar, arm, share, gate and rule is as both reviewers approved it.
+
+* trillium: approved for freezing at `679b8f5`.
+* windflower: approved for freezing at `679b8f5`.
+* The owner, to me directly: "The GPU cap is approved." The cap is $50 of GPU and $0 of judges; the 8x H200 node,
+  Goat-7B's inclusion and the timing came through grebe and are recorded under "The owner's decisions".
+
+From here a change to a test, bar, arm, share, gate or rule needs a new revision reviewed by both. What the code
+pins that this text left open is written in a section below this one before any rental, and is not a revision.
+
+Next, in order: the code and its tests (no rental); part B on Modal; part A on the node.
