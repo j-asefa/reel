@@ -120,8 +120,8 @@ the code. The plans, code, scores and judge labels are public with the paper.
 
 ## What I would like to know next
 
-* Does this hold for a second behaviour and for full fine-tunes, once the behaviour is not trained to saturation
-  and attention and MLP changes are removed together?
+* Does this hold for a second behaviour and for full fine-tunes? The second pilot says not at the grain of whole
+  blocks; a finer grain, held-out prompts and a full fine-tune whose training sees its own update are untested.
 * When does removing whole layers beat removing fine pieces, as it did on one model here?
 * Can the gradient score become a small tool that tells you which part of an adapter carries a behaviour?
 

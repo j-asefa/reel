@@ -405,8 +405,8 @@ not run here (see the limits).
 
 ## What we are doing next
 
-A second behaviour under full fine-tuning that is not trained to saturation, scored on a graded measure as well
-as on flipped answers, with attention and MLP changes removed together; a rule for when a coarse cut beats a fine
+A second behaviour, stopped before saturation, compared at a finer grain than whole blocks and on held-out
+prompts, with a full fine-tune whose training can see its own update (float32 training, or a larger step); a rule for when a coarse cut beats a fine
 one; and a diagnostic built on the gradient score that says which part of an adapter's update carries a behaviour and
 what removing it costs.
 
