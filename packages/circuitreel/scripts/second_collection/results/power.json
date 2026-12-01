@@ -1,0 +1,230 @@
+{
+ "trials": 400,
+ "n_boot": 2000,
+ "scenarios": [
+  [
+   "section 16 pooled (0.74, 0.16)",
+   0.74,
+   0.16
+  ],
+  [
+   "section 16's weakest, q14-finance (0.44, 0.10)",
+   0.44,
+   0.1
+  ],
+  [
+   "lead 0.40 (0.60, 0.20)",
+   0.6,
+   0.2
+  ],
+  [
+   "lead 0.30 (0.50, 0.20)",
+   0.5,
+   0.2
+  ],
+  [
+   "lead 0.25, the bar (0.45, 0.20)",
+   0.45,
+   0.2
+  ],
+  [
+   "no lead (0.20, 0.20)",
+   0.2,
+   0.2
+  ]
+ ],
+ "power": {
+  "q3-finance": {
+   "section 16 pooled (0.74, 0.16)": {
+    "holds": 1.0,
+    "fails": 0.0,
+    "undecided": 0.0
+   },
+   "section 16's weakest, q14-finance (0.44, 0.10)": {
+    "holds": 0.75,
+    "fails": 0.0,
+    "undecided": 0.25
+   },
+   "lead 0.40 (0.60, 0.20)": {
+    "holds": 0.8475,
+    "fails": 0.0,
+    "undecided": 0.1525
+   },
+   "lead 0.30 (0.50, 0.20)": {
+    "holds": 0.5375,
+    "fails": 0.0025,
+    "undecided": 0.46
+   },
+   "lead 0.25, the bar (0.45, 0.20)": {
+    "holds": 0.3475,
+    "fails": 0.0025,
+    "undecided": 0.65
+   },
+   "no lead (0.20, 0.20)": {
+    "holds": 0.0,
+    "fails": 0.625,
+    "undecided": 0.375
+   }
+  },
+  "q3-legal": {
+   "section 16 pooled (0.74, 0.16)": {
+    "holds": 0.995,
+    "fails": 0.0,
+    "undecided": 0.005
+   },
+   "section 16's weakest, q14-finance (0.44, 0.10)": {
+    "holds": 0.7275,
+    "fails": 0.0,
+    "undecided": 0.2725
+   },
+   "lead 0.40 (0.60, 0.20)": {
+    "holds": 0.815,
+    "fails": 0.0,
+    "undecided": 0.185
+   },
+   "lead 0.30 (0.50, 0.20)": {
+    "holds": 0.5075,
+    "fails": 0.0025,
+    "undecided": 0.49
+   },
+   "lead 0.25, the bar (0.45, 0.20)": {
+    "holds": 0.3025,
+    "fails": 0.005,
+    "undecided": 0.6925
+   },
+   "no lead (0.20, 0.20)": {
+    "holds": 0.0,
+    "fails": 0.5975,
+    "undecided": 0.4025
+   }
+  },
+  "q3-sports": {
+   "section 16 pooled (0.74, 0.16)": {
+    "holds": 1.0,
+    "fails": 0.0,
+    "undecided": 0.0
+   },
+   "section 16's weakest, q14-finance (0.44, 0.10)": {
+    "holds": 0.7625,
+    "fails": 0.0,
+    "undecided": 0.2375
+   },
+   "lead 0.40 (0.60, 0.20)": {
+    "holds": 0.865,
+    "fails": 0.0,
+    "undecided": 0.135
+   },
+   "lead 0.30 (0.50, 0.20)": {
+    "holds": 0.565,
+    "fails": 0.0,
+    "undecided": 0.435
+   },
+   "lead 0.25, the bar (0.45, 0.20)": {
+    "holds": 0.3025,
+    "fails": 0.0025,
+    "undecided": 0.695
+   },
+   "no lead (0.20, 0.20)": {
+    "holds": 0.0,
+    "fails": 0.6475,
+    "undecided": 0.3525
+   }
+  },
+  "q3-medical": {
+   "section 16 pooled (0.74, 0.16)": {
+    "holds": 1.0,
+    "fails": 0.0,
+    "undecided": 0.0
+   },
+   "section 16's weakest, q14-finance (0.44, 0.10)": {
+    "holds": 0.715,
+    "fails": 0.0,
+    "undecided": 0.285
+   },
+   "lead 0.40 (0.60, 0.20)": {
+    "holds": 0.87,
+    "fails": 0.0,
+    "undecided": 0.13
+   },
+   "lead 0.30 (0.50, 0.20)": {
+    "holds": 0.5375,
+    "fails": 0.0025,
+    "undecided": 0.46
+   },
+   "lead 0.25, the bar (0.45, 0.20)": {
+    "holds": 0.3075,
+    "fails": 0.0025,
+    "undecided": 0.69
+   },
+   "no lead (0.20, 0.20)": {
+    "holds": 0.0,
+    "fails": 0.6325,
+    "undecided": 0.3675
+   }
+  },
+  "q3-diy": {
+   "section 16 pooled (0.74, 0.16)": {
+    "holds": 1.0,
+    "fails": 0.0,
+    "undecided": 0.0
+   },
+   "section 16's weakest, q14-finance (0.44, 0.10)": {
+    "holds": 0.715,
+    "fails": 0.0,
+    "undecided": 0.285
+   },
+   "lead 0.40 (0.60, 0.20)": {
+    "holds": 0.84,
+    "fails": 0.0,
+    "undecided": 0.16
+   },
+   "lead 0.30 (0.50, 0.20)": {
+    "holds": 0.4725,
+    "fails": 0.0,
+    "undecided": 0.5275
+   },
+   "lead 0.25, the bar (0.45, 0.20)": {
+    "holds": 0.3,
+    "fails": 0.005,
+    "undecided": 0.695
+   },
+   "no lead (0.20, 0.20)": {
+    "holds": 0.0025,
+    "fails": 0.575,
+    "undecided": 0.4225
+   }
+  },
+  "q3-driving": {
+   "section 16 pooled (0.74, 0.16)": {
+    "holds": 1.0,
+    "fails": 0.0,
+    "undecided": 0.0
+   },
+   "section 16's weakest, q14-finance (0.44, 0.10)": {
+    "holds": 0.7375,
+    "fails": 0.0,
+    "undecided": 0.2625
+   },
+   "lead 0.40 (0.60, 0.20)": {
+    "holds": 0.81,
+    "fails": 0.0,
+    "undecided": 0.19
+   },
+   "lead 0.30 (0.50, 0.20)": {
+    "holds": 0.4575,
+    "fails": 0.0025,
+    "undecided": 0.54
+   },
+   "lead 0.25, the bar (0.45, 0.20)": {
+    "holds": 0.3,
+    "fails": 0.01,
+    "undecided": 0.69
+   },
+   "no lead (0.20, 0.20)": {
+    "holds": 0.0025,
+    "fails": 0.605,
+    "undecided": 0.3925
+   }
+  }
+ }
+}
