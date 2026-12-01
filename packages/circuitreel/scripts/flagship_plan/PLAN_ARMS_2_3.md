@@ -3188,7 +3188,7 @@ applied as an amendment before any model is trained. Any other change after this
   the Modal change (`673683f`): approval stands, 0 blocking; its one note (enough container memory, the stop-step
   copy on `/tmp`) is what the launcher does.
 
-### 21b. Amendment 1 to section 21 (DRAFT; reviewed by trillium and windflower; the owner has answered; one new point for the owner, the repository's size): what is kept, for a follow-up that reads the steps around the flip
+### 21b. Amendment 1 to section 21 (FROZEN 2026-12-01, before any model of revision 16): what is kept, for a follow-up that reads the steps around the flip
 
 Written by antelope, 2026-12-01. **It could not go in before the freeze:** section 21 was frozen at `a2d5e13` before
 the owner asked for it, so it is an amendment, as the owner's message provides. **No model of revision 16 exists:**
@@ -3319,8 +3319,11 @@ today (sections 19 and 20) and the account is a free one (read from the hub with
 organisation). Revision 16 adds about 56 GB for the two `full` models and 20 to 80 GB for each `lora` model's
 snapshots: **about 180 to 300 GB in all.** Hugging Face's published limit for private storage on a free account
 is 100 GB; whether an upload past it is refused I have not tested, and a refused upload is exactly the case above
-that loses a model's large files. **Nothing is launched until the owner says where they go:** a Pro account
-(1 TB of private storage), another store the owner names, or less kept.
+that loses a model's large files. This was put to the owner before any launch (a Pro account, another store, or less kept). **The owner,
+2026-12-01: "Ok I've upgraded to huggingface pro".** Read back from the hub afterwards: the account is Pro. What
+is kept is therefore as written above, nothing narrowed. The upload script was then run once against the real
+repository from the owner's VM with nine small made-up files under `rev16/rehearsal-lora-s000/` (verified on the
+first attempt) and that folder was deleted.
 
 **The token: the two ways that were put to the owner (no longer needed; see above).** Section 21 said no token would be put on Modal without the owner's
 word. The run writes its folder to the Modal volume in the owner's account either way (the launcher's output
@@ -3350,8 +3353,7 @@ model, the `identity` and `rerun` blocks), `b_syc_stoplib.py` with its tests (wh
 (what each arm sends, a missing owed file refused before anything is sent, a listing with another size not
 verified, a dropped first attempt tried again; 3 passed). The two driver steps were run on the test VM's CPU on
 the small model: rehearsal exit 0, run exit 0, large files moved, and the upload refused for want of a token
-(exit 6, the driver stopped), which is the failure path. **Not exercised before the first rental:** an upload to
-the real repository, and the driver on a GPU machine. **Run before any launch, on the test VM's CPU (no GPU, $0):** the rule tests, 8 passed; both arms'
+(exit 6, the driver stopped), which is the failure path. **Not exercised before the first rental:** the driver on a GPU machine, and an upload of tens of gigabytes. **Run before any launch, on the test VM's CPU (no GPU, $0):** the rule tests, 8 passed; both arms'
 rehearsal on the small model, exit 0; the `lora` one pruned step 1, kept steps 0 and 2 to 6, and read steps 2, 3
 and 6 from a fresh copy with the loop's margins to `9e-8`. The two extra snapshots lie past the small run's last
 step, so only the rule tests cover them.
@@ -3371,5 +3373,6 @@ both points** (all four on Hyperbolic, so no token on Modal; yes to the two extr
 tests): no objection, and two points, both applied: a model's large files are deleted from the machine once its
 upload has been read back, so that the disk holds the next model (they stay if the upload fails); the upload
 refuses a `lora` model without its stop adapter or, where the recipe rebuilds from it, the adapter's
-configuration. Windflower: no objection to `28ece33`, the new code not read. **The owner has not answered on the
-repository's size. The amendment is not frozen and nothing is launched before that answer.**
+configuration. Windflower: no objection to `28ece33`, the new code not read. **The owner has answered on the repository's size (a Pro account). With both reviewers' approval of the
+amendment, trillium's check of the Hyperbolic code and every point put to the owner answered, the amendment is
+frozen at this commit and the launch follows it.** Windflower has not read the Hyperbolic code.
