@@ -3591,3 +3591,31 @@ for random units and 0.02 to 0.14 for the largest updates.
 
 **Open with the owner:** `q7` (no model; a rule its path meets would be a third change after data), and whether
 the bf16 observation is looked into before anything is built on the `full` models.
+
+**Added 2026-12-01 13:30 UTC, from the recorded losses alone (no new run): the `full` models' training forward
+pass did not see the update until well after the stop step.** Windflower's hypothesis on reading this section:
+if the `full` update is under bf16's rounding of the weights, every training step's gradient is the base model's.
+The loss record agrees for the amended `full` model and disagrees for the `lora` one:
+
+| run | mean training loss, steps 1 to 13 | 14 to 50 | 51 to 125 | 126 to 250 |
+| --- | --- | --- | --- | --- |
+| `l8-full`, 3.12e-8 (amended, stop step 13) | 3.81 | 3.18 | 0.78 | 0.11 |
+| `l8-lora`, 6.25e-7 (amended, stop step 12) | 2.98 | 0.28 | 0.07 | 0.07 |
+| `l8-full`, 5e-7 (registered, stop step 1) | 1.14 | 0.10 | 0.06 | 0.02 |
+| `l8-lora`, 1e-5 (registered, stop step 1) | 0.30 | 0.11 | 0.05 | 0.00 |
+
+The two amended runs see the same batches in the same order (their first two losses are 1.6076 and 5.6524 on
+both). On `lora` the loss falls away from that sequence within a few steps (by 0.15 at step 3, about 2.0 by step
+10). On `full` it stays at the level of the untrained model through the stop step and for some tens of steps
+after, while the float32 probe says 81% of answers have flipped by step 13. **So the amended `full` model is the
+base model plus thirteen fixed-size steps whose gradients were all taken at (what the bf16 forward pass sees
+as) the base model: one signed-gradient move in thirteen pieces over 208 examples, not a path on which each step
+answers the last.** It is not the many-step contrast amendment 2 was written to give. The registered `full`
+model is the same kind of object by construction (one step). **The amended `lora` model is a real path:** its
+forward pass sees its update from the third step.
+
+What this does to the table above: that the one-step and many-step `full` columns agree says little, since they
+are nearly the same move. The `lora` columns' agreement is the one that bears on whether the speed of the flip
+matters. `q7`'s rate-invariance on the `full` arm (21c) has the same explanation available; on its `lora` arm it
+does not. **Not done:** the direct check windflower proposed (the cosine between the two uploaded `full` updates
+and the ratio of their norms), which needs both 28 GB files and the base model read together.
