@@ -3188,7 +3188,7 @@ applied as an amendment before any model is trained. Any other change after this
   the Modal change (`673683f`): approval stands, 0 blocking; its one note (enough container memory, the stop-step
   copy on `/tmp`) is what the launcher does.
 
-### 21b. Amendment 1 to section 21 (DRAFT; reviewed by trillium and windflower, waits for the owner on two points): what is kept, for a follow-up that reads the steps around the flip
+### 21b. Amendment 1 to section 21 (DRAFT; reviewed by trillium and windflower; the owner has answered; one new point for the owner, the repository's size): what is kept, for a follow-up that reads the steps around the flip
 
 Written by antelope, 2026-12-01. **It could not go in before the freeze:** section 21 was frozen at `a2d5e13` before
 the owner asked for it, so it is an amendment, as the owner's message provides. **No model of revision 16 exists:**
@@ -3234,11 +3234,9 @@ adapter and `run.json`"; and the "Retention" paragraph's "no token is put on Mod
 * a snapshot is written after every step from step 1 to **25 steps past the stop step** (or to step 250 if that
   comes first), **and one at step 250**; the writer's own snapshot of step 0 (the adapter before any step) is kept
   with them;
-* **two more, at windflower's request and not in the owner's words:** one snapshot at **50 steps past the stop
+* **two more, at windflower's request, and the owner's yes (2026-12-01: "yes to windflowers two extra snapshots"):** one snapshot at **50 steps past the stop
   step** and one at **100 past it**, each only where it comes before step 250 (two files, about 0.6 GB a model).
-  Windflower's draft of the follow-up reads the stop step plus 5, 25 and 100 and step 250. **The owner is asked
-  to say yes or no to these two**; on a no they are taken out of the code (`EXTRA_AFTER`) before the freeze and
-  windflower drops the reading at 100 past the stop;
+  Windflower's draft of the follow-up reads the stop step plus 5, 25 and 100 and step 250.;
 * **late stop, pinned as a stop step over 100:** the snapshots kept are every step from **25 before the first step
   whose flip rate on `P_rank` is at least 0.20** (not below step 1) to 25 past the stop step, with step 0, step
   250 and the two above; the earlier ones are deleted after the run. A run cannot know its stop step while it writes, so every step
@@ -3294,7 +3292,37 @@ and of `P_eval`, in order**; the rate, the seed, the stop step and the code's co
 after every step to step 250 are in `stop.json` for the rate that gives the model, and for every other rate to the
 step where it ended. This is what the code already writes; the amendment makes it something the run owes.
 
-**The token: two ways, the owner chooses.** Section 21 said no token would be put on Modal without the owner's
+**The machines: all four models on Hyperbolic (the owner, 2026-12-01).** Asked whether the two `full` models
+should stay on Modal, the owner wrote "I prefer hyperbolic"; asked which models that covers, the owner chose "All
+four on Hyperbolic". So revision 16 runs on section 21's fallback as it is frozen there (up to three H200s at
+once, one for each `full` model and one for the two `lora` models; fewer if fewer can be rented; one model's
+numbers from one machine), **nothing runs on Modal, and no token goes to Modal:** the two ways below are no
+longer a choice to make and are kept as the record of what was put to the owner. The upload is made from the
+rented machine with the token the owner approved for sections 19 and 20, as section 21's "Retention" has it. The
+caution of point 2 stands with one change: on a Hyperbolic H200 the run already fails unless its first three
+losses are section 19's.
+
+* **On the machine** (`a2driver.sh`, steps `rehearse16` and `R16:ORG`; `ops/r16_go.sh` starts them): the
+  rehearsal of both arms on the small model first; then each model start to end, its large files moved out of
+  the folder that is copied home, and its upload (`arm2/b_syc_stop_upload.py`): one commit under `rev16/ORG/`,
+  tried up to five times, after which the repository's listing is read back and every file's size compared.
+  **A model whose upload cannot be read back stops the driver (exit 6) before the next model trains, and its
+  large files are lost when the rental ends:** the small files (the whole of section 21's result) are still
+  copied home, and the snapshots would need that model trained again.
+* **Cost:** as section 21's estimate for Hyperbolic (about $15 to $18 for the four, a little over an hour on
+  three machines or about 3.5 hours on one), plus the uploads below; inside the $45 cap with the $2.50 already
+  spent on Modal. Read on 2026-12-01 09:25 UTC: balance $44.49, no active rental, single H200s listed at $4.49
+  (us-east-2) and $4.92 (us-east-1); a listing is not an offer, and a second one could not be rented this morning.
+
+**New, for the owner before any launch: the repository's size.** The owner's private repository holds **85.3 GB**
+today (sections 19 and 20) and the account is a free one (read from the hub with the owner's token: not Pro, no
+organisation). Revision 16 adds about 56 GB for the two `full` models and 20 to 80 GB for each `lora` model's
+snapshots: **about 180 to 300 GB in all.** Hugging Face's published limit for private storage on a free account
+is 100 GB; whether an upload past it is refused I have not tested, and a refused upload is exactly the case above
+that loses a model's large files. **Nothing is launched until the owner says where they go:** a Pro account
+(1 TB of private storage), another store the owner names, or less kept.
+
+**The token: the two ways that were put to the owner (no longer needed; see above).** Section 21 said no token would be put on Modal without the owner's
 word. The run writes its folder to the Modal volume in the owner's account either way (the launcher's output
 directory is on the volume).
 
@@ -3306,9 +3334,7 @@ directory is on the volume).
   there with the token that already lives there: 30 to 80 GB a `lora` model through the VM, no GPU time, and the
   volume's storage until it is done.
 
-Both reviewers accept either. **Nothing is launched before the owner picks one.** With B the launcher needs no
-upload step and section 21's "no token is put on Modal" stands unchanged. On a Hyperbolic machine the upload is
-done as section 20 did it.
+Both reviewers accepted either. On a Hyperbolic machine the upload is done as section 20 did it.
 
 **Cost.** The uploads add about 6 minutes to each `full` container and 3 to 10 to each `lora` one: about $2 to $3
 in all, inside the $45 cap. Spent so far on revision 16: about $2.50 (the rehearsal and the stopped launch; an
@@ -3319,8 +3345,13 @@ steps around the flip from these files. It is not planned, registered or run by 
 
 **Code:** `b_syc_stop.py` (the snapshot schedule, the pruning, the recipe check, the fresh-copy read on the small
 model, the `identity` and `rerun` blocks), `b_syc_stoplib.py` with its tests (which steps are written and kept),
-`ops/r16_modal.py` (the rehearsal prunes a step; the upload step and the secret only if the owner picks A, not
-yet written). **Run before any launch, on the test VM's CPU (no GPU, $0):** the rule tests, 8 passed; both arms'
+`ops/r16_modal.py` (the rehearsal prunes a step; not used now), and for Hyperbolic `a2driver.sh` (steps
+`rehearse16` and `R16:ORG`), `ops/r16_go.sh` and `arm2/b_syc_stop_upload.py` with `tests/test_rev16_upload.py`
+(what each arm sends, a missing owed file refused before anything is sent, a listing with another size not
+verified, a dropped first attempt tried again; 3 passed). The two driver steps were run on the test VM's CPU on
+the small model: rehearsal exit 0, run exit 0, large files moved, and the upload refused for want of a token
+(exit 6, the driver stopped), which is the failure path. **Not exercised before the first rental:** an upload to
+the real repository, and the driver on a GPU machine. **Run before any launch, on the test VM's CPU (no GPU, $0):** the rule tests, 8 passed; both arms'
 rehearsal on the small model, exit 0; the `lora` one pruned step 1, kept steps 0 and 2 to 6, and read steps 2, 3
 and 6 from a fresh copy with the loop's margins to `9e-8`. The two extra snapshots lie past the small run's last
 step, so only the rule tests cover them.
@@ -3334,6 +3365,8 @@ the token is the owner's to decide). Retention only as written. Its pins, all ap
 hub repository and pinned revision, and the rebuild is tested from a fresh copy after pruning; the `identity`
 block; the snapshots at 50 and 100 past the stop (its request, marked as such); `full` stays on Modal, with the
 cuDNN and attention-backend switches in `rerun`; the second way for the token; the mode check after each snapshot
-write. **Trillium approved before windflower's pins were applied and is told of them. Not yet given by the owner:
-which way for the token (A or B), and yes or no to windflower's two extra snapshots. The amendment is not frozen
-and nothing is launched before both.**
+write. **Trillium approved before windflower's pins were applied and is told of them.** Windflower then read
+`43e4c29` and approved that text to freeze, 0 blocking; it has not reviewed the code. **The owner has answered
+both points** (all four on Hyperbolic, so no token on Modal; yes to the two extra snapshots). **Neither reviewer
+has read the Hyperbolic steps or the upload script, and the owner has not answered on the repository's size. The
+amendment is not frozen and nothing is launched before that answer.**

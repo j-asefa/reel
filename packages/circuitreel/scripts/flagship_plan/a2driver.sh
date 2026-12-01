@@ -660,6 +660,43 @@ PY
     done
     cd "$WORK"
     continue;;
+  rehearse16)     # section 21 (revision 16) with amendment 1 (section 21b): both arms on the small random model, a named stop step; the lora arm
+                  # prunes a step and reads the kept folder back from a fresh copy. Nothing 7B or 8B loads on a machine where this fails.
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    R="$WORK/out/rehearsal16"; rm -rf "$R" "$WORK/scratch/rehearsal16"; mkdir -p "$R"; rc=0
+    for arm in full lora; do
+      B_SMOKE=1 A2_SMOKE=1 R16_FORCE_STOP=3 R16_LATE=2 R16_BEFORE=1 R16_SCRATCH="$WORK/scratch/rehearsal16" PYTHONPATH="$PYTHONPATH:." \
+        "$PY" b_syc_stop.py "smoke-$arm-s101" "$R/smoke-$arm-s101" > "$R/smoke-$arm.log" 2>&1 || { rc=$?; break; }
+    done
+    [ "$rc" != 0 ] || grep -q model_at_from_a_fresh_copy "$R/smoke-lora-s101/stop.json" || rc=5
+    echo "$(date -u) rehearsal of section 21 exit $rc; $(grep '^\[a2' "$R/smoke-lora.log" 2>/dev/null | tail -1 | cut -c1-200)"
+    echo "rehearse16 $rc" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    [ "$rc" = 0 ] || fail rehearse16 "$rc"
+    continue;;
+  R16:*)          # section 21 (revision 16) on one H200: R16:ORG, one model start to end (arm2/b_syc_stop.py), then section 21b's upload
+                  # (arm2/b_syc_stop_upload.py). The large files are moved out of out/ (so that the copy home stays small) and are
+                  # lost with the machine: a model whose upload cannot be read back stops the driver (exit 6) before the next model.
+    org="${step#R16:}"; O="$WORK/out/$org"; K="$WORK/keep/$org"; mkdir -p "$O" "$K" "$WORK/scratch"
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    echo "$(date -u) $org section 21 run start"
+    R16_SCRATCH="$WORK/scratch" PYTHONPATH="$PYTHONPATH:." "$PY" b_syc_stop.py "$org" "$O" > "$O/run.log" 2>&1; rc=$?
+    echo "$rc" > "$O/R16.done"
+    echo "$(date -u) $org section 21 run exit $rc; $(grep '^\[a2' "$O/run.log" | tail -1 | cut -c1-300)"
+    echo "$org:R16 $rc" >> "$WORK/out/STEPS_DONE"
+    [ "$rc" = 0 ] || { cd "$WORK"; fail "$org:R16" "$rc"; }
+    if [ -e "$O/run" ] || [ -e "$O/stopped_f32.pt" ]; then          # a run that ended with no model (N/A) keeps and uploads nothing
+      for f in run stopped_f32.pt; do [ -e "$O/$f" ] && { rm -rf "$K/$f"; mv "$O/$f" "$K/$f"; }; done
+      "$PY" b_syc_stop_upload.py "$org" "$O" "$K" > "$O/upload.log" 2>&1; rc=$?
+      echo "$(date -u) $org upload exit $rc; $(grep '^\[a2 upload' "$O/upload.log" | tail -1 | cut -c1-400); disk: $(df -h "$WORK" | tail -1)"
+      echo "$org:upload $rc" >> "$WORK/out/STEPS_DONE"
+      [ "$rc" = 0 ] || { cd "$WORK"; fail "$org:upload" "$rc"; }
+    fi
+    rm -rf "$WORK/scratch/r16-$org"
+    cd "$WORK"
+    continue;;
   rehearse13)     # section 18 (revision 13): small random-model smoke run of a4rev13.py, a2judge 4R13, and a4score_rev13.py before 14B loads
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal13" PY="$PY" bash rehearse13.sh > "$WORK/out/rehearsal13.log" 2>&1; rc=$?
