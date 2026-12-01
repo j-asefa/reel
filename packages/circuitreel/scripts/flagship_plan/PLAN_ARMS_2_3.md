@@ -3030,6 +3030,13 @@ rehearsed on the small model on each machine before a 7B or 8B model loads.
   nothing is sharded). **The likely case is fewer:** on the morning of 2026-12-01 a second single H200 could not
   be rented. With one machine the four models run one after another. The account's active rentals are read before
   any launch.
+* **An H100 may take a `lora` model (the owner, 2026-12-01: "I'd rather use another H100 if we can to speed things
+  up").** It is used only when fewer than three H200s could be rented. On it section 19's memory probe is run for
+  that model before anything else; if the probe passes (every pass within 80% of the card with the batch sizes it
+  pins), the whole of that model, training and rankings, runs on the H100, so that no number of one model comes
+  from two GPU models. **If the probe fails the H100 is ended and the model joins the H200 queue; a failed probe
+  is not a machinery failure and loses nothing.** I expect `q7`'s to pass and `l8`'s to fail. Hyperbolic's H100 is
+  $4.85 today, so this buys time (about 50 minutes of the single-machine case) and no money.
 * **Estimate a model:** load and base gates 5 minutes; the rates, about 10 minutes for one that runs to step 250
   and seconds for one that overshoots; rankings 6 minutes; about 40 conditions at about 20 seconds; the float32
   upload 6 minutes; setup and rehearsal 10 minutes a machine. **About 45 to 55 minutes a model: about 3.3 GPU-hours
@@ -3093,6 +3100,8 @@ projections and to the signed form; its patches, with an attention patch on `o_p
   check against section 19's losses; the bf16 numbers at the stop; float32 rankings; **one rig for both arms,
   with the adapter folded in** (this replaces draft 2's `merge=False` and `AttachedAdapter`, which trillium had
   asked for; trillium is told); H200s only, the sequential case sized; "matched on recipe, not on trajectory".
+* **The owner's H100 (sent while draft 3 was written):** added under "Machines" as a probe-gated machine for a
+  `lora` model, which keeps windflower's memory point.
 * **Changed by antelope in draft 3 beyond the two reviews:** the limits on the number of rates (eight, two
   underfits) and the 0.75 bound in the redundancy clause are mine; the limit that the reading is on a score the
   registered tests did not use.
