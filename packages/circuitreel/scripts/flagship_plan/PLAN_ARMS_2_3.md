@@ -3398,3 +3398,14 @@ exists and nothing was measured.** About $3 (an estimate from the minutes; the b
 
 Neither fix changes a measurement, a condition or what is kept. The rehearsal of both arms on the small model
 exits 0 with them (test VM, CPU). The relaunch follows at the commit that carries this section.
+
+**The relaunch, 2026-12-01 09:55 UTC, at code `40dc12c`** (state as of 10:17 UTC; results are not in this section yet).
+Three H200s were asked for again; the third stayed pending and was ended unused, so two machines run, as section
+21 allows: `r16b-lora` (rental `p449MdzTPuif`, `q7-lora-s101` then `l8-lora-s101`) and `r16b-q7full` (rental
+`a9Jd4BdY52nC`, `q7-full-s101` then `l8-full-s101`). Both passed the rehearsal and the two points where the first
+launch stopped: the recipe check passed and the `full` run trains at about 98 GB of the card, with 28.4 GB
+allocated at the start of every rate. Each machine has a watcher on the owner's VM (`ops/watch.py`, detached)
+that copies the small files to `results/rev16/machine-lora` and `results/rev16/machine-full` when the driver
+writes `DONE` and ends the rental then, or at 3 hours whatever the state (worst case about $27 for both, inside
+the cap). The first launch's files are in `results/rev16/launch1`. Spent on revision 16 before the relaunch:
+about $6 (an estimate).
