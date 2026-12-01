@@ -14,7 +14,8 @@ Assumptions, all mine and none measured on FLoat's held-out tasks (the frame is 
   context shares.
 ``removed = (acc(F) - acc(edit)) / (acc(F) - acc(B))`` and the lead are recomputed inside every bootstrap draw over
 contexts (2,000 draws), as the plan scores them. Reported: the mean half-width of the lead's 95% interval, and how
-often the plan's bars read holds, fails or undecided, for a true lead of 0.50 (0.60 against 0.10) and of 0 (0.15 both).
+often the plan's bars read holds, fails or undecided, for a true lead of 0.50 (0.60 against 0.10), of 0 (0.15 both)
+and of 0.30 (0.45 against 0.15), which is near the bar.
 """
 import json
 import sys
@@ -24,7 +25,7 @@ import numpy as np
 K, N, BOOT, REPEATS = 7, 6496, 2000, 20
 P_BASE = 0.656
 GAINS = {"0.17": 0.61, "0.13": 0.49, "0.10": 0.41}
-CASES = {"lead_0.50": (0.60, 0.10), "lead_0": (0.15, 0.15)}
+CASES = {"lead_0.50": (0.60, 0.10), "lead_0": (0.15, 0.15), "lead_0.30": (0.45, 0.15)}
 
 
 def one(p_wrong, ra, rb, rho, rng, mode):

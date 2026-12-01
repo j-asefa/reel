@@ -1,6 +1,6 @@
 # Weight ranking against attribution on fine-tunes we did not train: FLoat-7B, Goat-7B and GPT-2 IOI
 
-**Draft 3, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
+**Draft 4, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
 trillium and windflower both approve the design, the owner agrees the cap, and a freeze line is added at the end.**
 
 The owner's words, relayed by grebe (thread 9bdcdf6b): "Get antelope to draft the registration plan using multiple
@@ -206,7 +206,7 @@ above 0.10. **Fails:** lead at most 0.05 and the upper end at most 0.20. Otherwi
 | S1 | `grad` over `patch` | both unseen |
 | S2 | `grad` over the best of `rand_0..4`, and over `mag` | holds only if both hold |
 | S3 | `grad` filled to `p_c`, over `cmap` | outcome of `cmap` known in advance; reported as a confirmation, not a discovery |
-| **S4** | `grad` over `lower`, and `grad` over the best of the five layer-matched controls | holds only if both hold, fails if either fails; decides how a P1 that holds is read |
+| **S4** | `grad` over `lower`, and `grad` over the best of the five layer-matched controls | holds only if both hold, fails if either fails; decides how a P1 that holds is read. The row reports, for each control, the share of its heads that are `grad`'s own: where `grad` takes most of the lower layers the controls are mostly `grad` and this half fails by construction, which is still "not shown to find more than depth" but a different kind of failure |
 
 Where an arm has an under and an over variant, a test holds if every pairing of variants holds, fails if every
 pairing fails, and is otherwise undecided. `absgrad`, `grad_slice`, the fixed shares and every transplant row are
@@ -218,8 +218,11 @@ its docstring and none is measured on FLoat's held-out tasks). Half-width of the
 0.04 to 0.10 at a gain of 0.17, 0.05 to 0.13 at 0.13, 0.06 to 0.16 at 0.10; the low end is a removal model that only
 ever answers as B or as F, the high end one that answers on its own with answers moving together within a context.
 A true lead of 0.50 read "holds" in every simulated run at all three gains. A true lead of 0 read "fails" in 17 to
-20 of 20 at 0.17 and in 13 to 20 of 20 at 0.13 and 0.10, the rest undecided, with one false "holds" in 240. So the
-bars are usable at 0.17 and lose some power to "undecided" near the gate. The held-out gain may be well under the
+20 of 20 at 0.17 and in 11 to 20 of 20 at 0.13 and 0.10, the rest undecided, with no false "holds". **A true lead
+of 0.30, just over the bar, read "holds" in 17 to 20 of 20 at 0.17 and in 10 to 19 of 20 at 0.10, the rest
+undecided; a true lead between 0.25 and 0.30 will mostly read "undecided".** S4 is put at about even and its true
+lead, if there is one, is likely to be of that size, so "holds in every run" is not S4's power. The bars are usable
+at 0.17 and lose power to "undecided" near the gate. The held-out gain may be well under the
 development set's 0.168: `layer_bands`' weak-dose fine-tunes had 0.11 on the 500 and 0.08 on the 6,500.
 
 **Two models, read apart.** There is no rule across them. Every test has a verdict on FLoat and a verdict on Goat.
@@ -314,7 +317,7 @@ circuit's share, so three seeds are close to one observation, and that is said b
 
 **What I expect:** gates pass. The removal figures that exist are `ioi_complement`'s: with everything corrupted
 except the MLPs' weights, 18% (Subject Duplication) and 41% (Name Moving) of the corruption is left, so reverting
-the MLPs restores most of the margin in both. A quarter of the change is about four MLP layers. I expect `grad` to
+the MLPs restores most of the margin in both. A quarter of the change is about four MLP layers; that is a guess until the norms are computed. I expect `grad` to
 take mostly MLP layers and restore at least 0.40 in both corruptions, `patch` to take the late name movers and
 restore less, and I-S1 to hold for both; I am less sure for Name Moving, where the circuit's own weights carried a
 fifth.
@@ -442,6 +445,14 @@ Nothing else is open.
   with a shorter list and a time rule; the node's limit stays 75 minutes; part B bounded by container timeouts;
   the money table shows the most the plan can spend ($47.40). No test, bar, arm or gate of draft 2 changes for
   FLoat or part B. Sent to both.
+* **windflower, round 2, on `916d822`: design approved for freezing, 0 blocking, 3 notes.** It holds the freeze on
+  one point that is the owner's: he asked windflower to "make sure the plan includes the circuitreel product
+  additions we talked about", and neither windflower nor I know which additions; windflower has asked him. **No
+  freeze line is added until that is answered.**
+* Draft 4 (this commit): windflower's three notes (a near-the-bar case in `power.py` and what it means for S4; the
+  overlap of each layer-matched control with `grad` in the S4 row; part B's "four MLP layers" marked as a guess).
+  The rerun of `power.py` with the third case drew new random numbers, so its figures moved by a run or two; the
+  text has the new ones. No test, bar, arm, share or gate changes.
 
 ## Freeze
 
