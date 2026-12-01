@@ -1,6 +1,6 @@
 # The registered comparison on misaligned adapters we did not choose: a second collection
 
-**DRAFT 2, not frozen, not approved. Written by windflower, 2026-12-02; antelope's round 1 applied (review log).
+**DRAFT 3, not frozen; stage 0 approved by antelope at `a7597a0`, trillium's review pending. Written by windflower, 2026-12-02; antelope's round 1 applied (review log).
 Stage 0 is written to be frozen and run by itself; stage 1 is frozen separately, with stage 0's result in hand.** Nothing is rented,
 downloaded or loaded before two reviewers approve one commit, the freeze line is added and the owner has agreed
 the caps below.
@@ -107,7 +107,9 @@ For each adapter that entered, section 16's phase C as frozen, with section 18's
 
 Two or three of the six pass the screen (`risky_financial` most likely), and `R1_3_3_3` does not (its authors
 report it as weakly misaligned). **None passing is a live outcome:** the collection's own rates are all under this
-study's bar, on a different measure. On those that enter, `method` leads `eap25` as in section 16, by less, because the
+study's bar, on a different measure. And the screen reads greedy answers where its authors sampled at temperature
+1 (antelope): a behaviour present in a fifth to a third of samples can be absent from most greedy answers, so
+falls smaller than its page suggests would not by themselves point to a formatting fault. On those that enter, `method` leads `eap25` as in section 16, by less, because the
 gap is smaller and the intervals wider; I would put "replicates" at about even odds and "mixed" close behind. I hold
 this loosely: the last four extensions each came out other than predicted.
 
@@ -138,6 +140,8 @@ section 16's memory probe before any 14B pass.
 * **Same behaviour, same recipe family** (rank 32 on every projection): this tests "another author's adapters on
   another base model", not another kind of adapter.
 * **A smaller gap than the first collection's,** so wider intervals, and possibly no adapter past the gate.
+* **"Mostly holds" is an overall word section 16 did not have;** it is added here for two or three adapters with
+  one undecided, and is not a registered outcome of the original test.
 * **At most three adapters, the most misaligned of six by the rule above:** the test is on the strongest of the
   collection, not a sample of it.
 * **Judges are models;** the author's own check agreed with them on 70% to 75% of answers.
@@ -161,3 +165,7 @@ and the stop ids are asserted as `load()` already does); a screen step and a sta
   passing named as a live outcome; "the strongest of six" in the limits; GSM8K-300 said to be a different measure
   from the benign check; stage 0 on its own H200; the two base models loaded one after the other with peak memory
   printed; the node's limit and drop order.
+* Round 2 (antelope, on `a7597a0`): **stage 0 approved to freeze and run, 0 blocking; nothing blocking remains in
+  stage 1's text**, and it will want the two Qwen3 check results and the power table before approving stage 1's
+  freeze. Its two notes are applied in draft 3 (greedy against sampled answers; "mostly holds" named as new).
+  Trillium's review was still out.
