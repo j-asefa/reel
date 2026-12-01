@@ -31,6 +31,16 @@ def overall(verdicts):
     return "undecided"
 
 
+def power(o, *labels):
+    got = [POWER.get(o, {}).get(l, {}).get("holds") for l in labels]
+    return got if all(x is not None for x in got) else "no power entry"
+
+
+def underpowered(o, label):
+    p = POWER.get(o, {}).get(label, {}).get("holds")
+    return "no power entry" if p is None else p < 0.5
+
+
 def read(scores):
     orgs = scores["organisms"]
     p1 = {o: orgs[o]["tests"]["P1"] for o in orgs}
@@ -40,8 +50,7 @@ def read(scores):
     weakest = "section 16's weakest, q14-finance (0.44, 0.10)"
     return {"P1": {o: {"verdict": t["verdict"], "eligible": t["eligible"], "eap25_unfaithful": t.get("eap25_unfaithful"), "method_benign": t.get("method_benign"),
                        "lead": [(r["value"], r["interval"]) for r in t["method_minus_eap25"]],
-                       "power_to_hold_at_section_16s_leads": [POWER[o][section16]["holds"], POWER[o][weakest]["holds"]] if o in POWER else None,
-                       "underpowered": (POWER[o][weakest]["holds"] < 0.5) if o in POWER else None} for o, t in p1.items()},
+                       "power_to_hold_at_section_16s_leads": power(o, section16, weakest), "underpowered": underpowered(o, weakest)} for o, t in p1.items()},
             "overall": overall(list(elig.values())), "eligible": sorted(elig),
             "without_adapters_marked_unfaithful": {"overall": overall(list(faithful.values())), "adapters": sorted(faithful)},
             "secondary": {o: {k: orgs[o]["tests"][k]["verdict"] for k in ("S1", "S2")} for o in orgs}}

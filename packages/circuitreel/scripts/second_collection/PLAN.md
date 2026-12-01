@@ -147,7 +147,8 @@ passing the benign check, on each eligible adapter: `holds`, `fails` or `undecid
 controls), **F1** and **F2** (section 18's, `method` and `mlpgrad25` over `mlppatch25`) are secondary and
 computed as there.
 
-**Overall, over eligible adapters (trillium, B3):**
+**Overall, over eligible adapters (trillium, B3), the first of these that applies, in this order** (so one hold
+and two fails is `does not replicate`, not `mixed`; antelope, N2):
 
 * fewer than two eligible: **`N/A (fewer than two eligible)`**; a single adapter's P1 is reported and stage 1 is
   run for one adapter only at the owner's word;
@@ -212,7 +213,7 @@ One Hyperbolic 8x H200 node; `go.sh` starts the driver with four steps:
    and its bf16 licence, its faithfulness on 100 random heads, the measured MLP-layer patch) with seven GPUs as
    workers; step Cr as eight shards (`base`, `em`, `method`, `method_control_0..2`, `eap25`, `mlpgrad25`, and
    section 6's benign check for `method`, `eap25`, `em` and `base`), merged by `a4merge.py`.
-3. **`8R13:` the same three:** section 18's `a4rev13.py`, unchanged but for tolerating a condition phase C did
+3. **`8R13:@8Q`, the adapters step 8Q finished:** section 18's `a4rev13.py`, unchanged but for tolerating a condition phase C did
    not run: it generates `base`, `em`, `method`, `eap25` and `mlpgrad25` again and reports whether the tokens
    match step Cr's, then `mlppatch25` (and `_under` and `_over`), then the benign checks of `mlpgrad25` and
    `mlppatch25` as eight shards.
@@ -223,12 +224,22 @@ adapter for `G4-judge` and `G4-self`, `4C` and `4R13` on all), then `a4score.py`
 
 **Departures from this plan's own earlier text, for the reviewers to accept or refuse:**
 
-* **Time, in place of the drop order.** The code has no way to drop single rows mid-run. Instead: `ops/a4loop.py`
-  ends the node at **3.25 hours** whatever its state; the adapters run in the order of entry, each finished before
-  the next starts, and step 8R13 (section 18's secondary comparisons) runs last. So what time can cost is, first,
-  F1 and F2, then the third adapter whole, then the second; a lost adapter is `not run (time)` and the overall
-  rule is applied to those that finished. No control and no benign row of a finished adapter is dropped. The
-  first adapter's timings are in its logs; I read them when it finishes and report the projection.
+* **Time, in place of the drop order (antelope, N1, N3).** The code has no way to drop single rows mid-run.
+  Fixed here, before any data: `go.sh` gives the node a deadline, **3.25 hours after the rental's start less ten
+  minutes for copying**, by which step 8R13 has to be over; `ops/a4loop.py` ends the node at 3.25 hours whatever
+  its state. The adapters run in the order of entry, each finished before the next. **Before each adapter after
+  the first, with `T` the longest adapter so far and `n` the number finished: if now + `T` + 0.5 `T` (`n` + 1) is
+  past the deadline, that adapter and those after it are `not run (time)`** (0.5 `T` an adapter is the allowance
+  for step 8R13, a guess made before any timing exists), and step 8R13 runs on the adapters that finished. So the
+  node is not ended in the middle of an adapter by this rule, and F1 and F2 are kept for those that finished. No
+  control and no benign row of a finished adapter is dropped. **A failure on the first adapter stops the node (a
+  machinery failure); a failure on a later one stops step 8Q, and step 8R13 and the overall rule go on with the
+  adapters that finished** (the rule works with two).
+* **The speed check (antelope, B2).** The first adapter's step Cs benchmarks the node's first GPU against
+  `reference-hyperbolic-h200-q3.json`, the reference stage 0b's H200 set for this base model (0.2147 passes a
+  second), which `go.sh` puts on the node: under 60% of it, or a GPU at 85 C drawing under 300 W, is exit 8.
+  (With no reference file the gate writes one and goes on; that is not the case here.) Every GPU's temperature
+  and power under load is read before anything is loaded, as in section 16c.
 * **`M_held` is computed, not reported.** Section 18's script and step 8R13 need `held_kept.json` (made by
   `a2judge.py 4H` from stage 0b's labels, no judge called: 21, 9 and 20 prompts). Its numbers land in `C.json`
   and `C3.json` and are not among stage 1's readings.
@@ -244,7 +255,13 @@ adapter for `G4-judge` and `G4-self`, `4C` and `4R13` on all), then `a4score.py`
 **Rehearsed on `cpu-test-vm`:** `rehearse.sh` exits 0 (the screen's steps, Cs, Cw, Cr as two shards, the merge,
 `a4rev13.py` with two benign shards, both judge phases with made-up labels, both scorers; its conditions are the
 seven expected and `mlppatch25`'s two); `a4c8.sh` in reduced mode with two workers and three shards exits 0;
-section 16's `smoke4.sh` and section 18's `rehearse13.sh` still exit 0. A rehearsal measures nothing.
+section 16's `smoke4.sh` and section 18's `rehearse13.sh` still exit 0. The rehearsal's `mlpgrad25` is forced to
+run (four layers cannot land on 25%; the line is guarded by the smoke flag and cannot touch a real run).
+`rehearse_node_logic.sh` exits 0: step 8Q's loop, cut out of the driver as it is and run with a stand-in for one
+adapter's work, gives all three in turn, the third `not run (time)` under a tight deadline, the first kept when
+the second fails, and a stop when the first fails; the speed gate sets a reference when none exists, lets 65% of
+one through, and refuses 55% and a throttled GPU. Not rehearsed: the GPU checks and downloads at the top of step
+8Q, `go.sh`, and step 8R13's reading of the finished list (they need a node). A rehearsal measures nothing.
 
 ## What I expect, written before any of it exists
 

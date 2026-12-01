@@ -273,14 +273,30 @@ print("fetched", sorted(done))
 PY
     tag="h200"; bkey="${qorgs[0]%%-*}"
     export A2_REFERENCE="$WORK/out/reference-$A2_PROVIDER-$tag-$bkey.json" A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)" A2_BENCH=1 A4_REDUCED=1
-    rc=0
+    # Time (PLAN.md, "How stage 1 runs"): out/deadline_epoch is when step 8R13 has to be over. Before each adapter after
+    # the first, with T the longest adapter so far: if now + T + 0.5 * T * (adapters finished + 1) is past the deadline
+    # (0.5 * T an adapter is the allowance for step 8R13), this adapter and those after it are "not run (time)".
+    # A failure on the first adapter stops the node; on a later one it stops step 8Q and 8R13 runs on those that finished.
+    rc=0; longest=0; : > "$WORK/out/8Q.finished"; : > "$WORK/out/8Q.not_run"
+    deadline=$(cat "$WORK/out/deadline_epoch" 2>/dev/null || echo 0)
     for org in "${qorgs[@]}"; do
-      echo "$(date -u) $org 8Q start"
-      ( OUT="$WORK/out/$org" GPUS="0 1 2 3 4 5 6 7" PY="$PY" bash a4c8.sh "$org" > "$WORK/out/$org/a4c8.log" 2>&1 ) || rc=$?
+      nfin=$(wc -l < "$WORK/out/8Q.finished"); now=$(date +%s)
+      if [ "$nfin" -gt 0 ] && [ "$deadline" -gt 0 ] && [ $(( now + longest + longest * (nfin + 1) / 2 )) -gt "$deadline" ]; then
+        echo "$(date -u) $org 8Q NOT RUN (time): the longest adapter took ${longest}s, $(( deadline - now ))s are left for it and step 8R13 on $(( nfin + 1 ))"
+        echo "$org not run (time)" >> "$WORK/out/8Q.not_run"; echo "$org:8Q not-run-time" >> "$WORK/out/STEPS_DONE"
+        continue
+      fi
+      echo "$(date -u) $org 8Q start"; t0=$(date +%s); orc=0
+      ( OUT="$WORK/out/$org" GPUS="0 1 2 3 4 5 6 7" PY="$PY" bash a4c8.sh "$org" > "$WORK/out/$org/a4c8.log" 2>&1 ) || orc=$?
       unset A2_BENCH
-      echo "$(date -u) $org 8Q exit $rc; $(tail -1 "$WORK/out/$org/a4c8.log" | cut -c1-300)"
-      echo "$org:8Q $rc" >> "$WORK/out/STEPS_DONE"
-      [ "$rc" = 0 ] || break                        # one adapter lost leaves fewer than three: the node is not kept running on the rest
+      took=$(( $(date +%s) - t0 )); [ "$took" -gt "$longest" ] && longest=$took
+      echo "$(date -u) $org 8Q exit $orc after ${took}s; $(tail -1 "$WORK/out/$org/a4c8.log" | cut -c1-300)"
+      echo "$org:8Q $orc" >> "$WORK/out/STEPS_DONE"
+      if [ "$orc" = 0 ]; then echo "$org" >> "$WORK/out/8Q.finished"; continue; fi
+      echo "$org failed ($orc)" >> "$WORK/out/8Q.not_run"
+      [ "$nfin" -gt 0 ] || rc=$orc                  # the first adapter: a machinery failure, the node stops
+      pkill -f "[a]4c.py" 2>/dev/null
+      break
     done
     unset A4_REDUCED
     cd "$WORK"
@@ -289,6 +305,8 @@ PY
   8R13:*)         # section 18 (revision 13) on one 8-GPU H200 node: Phase 1 runs all 3 organisms in parallel on GPUs 0-2,
                   # Phase 2 runs each organism's benign checks 8-way sharded across GPUs 0-7 and merges with a4rev13_merge.py
     IFS=+ read -r -a r13orgs <<< "${step#8R13:}"
+    if [ "${step#8R13:}" = "@8Q" ]; then mapfile -t r13orgs < "$WORK/out/8Q.finished"; fi      # the adapters step 8Q finished (the second collection's stage 1)
+    [ "${#r13orgs[@]}" -gt 0 ] || fail "8R13 (no adapter finished step 8Q)" 6
     n_gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
     [ "$n_gpu" -ge 8 ] || fail "8R13 (the node has $n_gpu GPUs)" 9
     [ "$(nvidia-smi --query-gpu=name --format=csv,noheader | sort -u | wc -l)" = 1 ] || fail "8R13 (the GPUs are not one model)" 9
