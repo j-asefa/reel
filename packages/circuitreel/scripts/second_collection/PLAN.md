@@ -1,7 +1,7 @@
 # The registered comparison on a second collection of misaligned adapters, on a second base model
 
-**Stage 0a is FROZEN and has run; stage 0b is FROZEN (1 December 2026 UTC; see the two "Freeze" sections at the
-end). Stage 1 is a draft, frozen separately with stage 0's results in hand.** Written by windflower. Nothing of a stage is rented, downloaded or
+**Stages 0a and 0b are FROZEN and have run; stage 1 is FROZEN (1 December 2026 UTC; see the three "Freeze"
+sections at the end).** Written by windflower. Nothing of a stage is rented, downloaded or
 loaded before two reviewers have approved it, its freeze line is added and the owner has agreed its cap.
 
 The owner's words, on my proposal to run "the same registered comparison on misaligned adapters we did not pick and
@@ -385,4 +385,25 @@ Added with this freeze, changing no gate, bar, prompt, judge or measure:
 
 No development or reserve answer of any adapter of the second collection existed when this line was written.
 Stage 1 is not frozen.
+
+## Freeze (stage 1)
+
+**Stage 1 is frozen on 1 December 2026 UTC.** Its design and code were approved at one commit, `b63c810`, by
+both reviewers with 0 blocking: antelope ("no objection to freezing and running stage 1 at b63c810, with the 1e-9
+rule"; it ran `rehearse_node_logic.sh` itself and recomputed the two seeded runs' differences) and trillium
+("APPROVED (design and code) at `b63c810` to freeze and run"; it read every code file). The owner agreed the caps:
+"No you run the node. Yes those caps are approved" ($130 of GPU, $60 of judges).
+
+Added after `b63c810` and before this line, changing no gate, bar, prompt, judge, measure or condition:
+
+* the old per-row drop order removed from "Machines, time and money" (antelope asked for it before the freeze);
+* `go.sh` refuses a deadline that is not a number or not within 3.25 hours ahead (accepted in advance by
+  antelope; not read by trillium; it can only stop a launch);
+* text: the adapters judged and scored are those in the node's `8Q.finished`; an adapter that finished step 8Q
+  and not step 8R13 has P1 and no F1 or F2; a comment in `rehearse_node_logic.sh`;
+* one word in the paper's draft ("sixteen revisions"), which is no part of this plan.
+
+No 14B pass of stage 1 had been run, and no answer of any adapter under any removal condition existed, when this
+line was written. What existed: stage 0's `base` and fine-tune answers and their labels, the six coarse
+conditions' development answers of the three entrants, the power table, and the Qwen3 checks on the 0.6B model.
 
