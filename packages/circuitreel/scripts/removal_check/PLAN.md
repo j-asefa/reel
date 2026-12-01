@@ -1,6 +1,6 @@
 # Weight ranking against attribution on fine-tunes we did not train: FLoat-7B and GPT-2 IOI
 
-**Draft 1, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
+**Draft 2, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
 trillium and windflower both approve the design, the owner agrees the cap, and a freeze line is added at the end.**
 
 The owner's words, relayed by grebe (thread 9bdcdf6b): "Get antelope to draft the registration plan using multiple
@@ -37,6 +37,9 @@ This is the weak point of the design and is stated first.
   matter sit by depth, and that the size of change points elsewhere, are known.**
 * 99.5% of FLoat's squared weight difference is in attention.
 
+* Llama-7B's accuracy on tasks 500 to 6,999 was measured in `../layer_bands` (B3), with that study's own LoRA
+  fine-tunes. FLoat was not run there.
+
 **Not seen, and does not exist:** any gradient score, EAP-IG score or single-head patch on FLoat; any removal by a
 ranked set; FLoat's accuracy or any intervention on tasks 500 to 6,999; FLoat's weight change by layer (only the ten
 largest heads were saved).
@@ -48,7 +51,11 @@ new prompts, but the recipe and its typical outcome are known.
 **What that leaves open.** Whether a gradient ranking finds the weights that matter at a matched share, against
 EAP-IG, measured patching, random and magnitude. The depth answer was known before the plan, and the write-up must
 say so wherever the result is quoted. A depth-only baseline (`lower`, below) is run so the reader can see how much
-of any lead is depth alone.
+of any lead is depth alone, and S4 below is a registered test against it.
+
+**P1's attribution side is largely foreseeable too.** Attribution and patching name the upper relay heads, and
+`cmap_check` showed those heads' weights carry nothing. So P1 mostly tests whether `grad@p*` removes anything. The
+new information is in S4: whether the gradient finds more than depth.
 
 ## Part A: FLoat-7B
 
@@ -96,8 +103,22 @@ run, and a test holds only against both).
 | `lower` | layer 0 upward, heads in index order (depth alone) |
 | `grad_slice` | `grad` over the 4,096 slices |
 
-**The share is set by the published circuit, not by us:** `p*` is the share of the total held by the 133 `cmap`
-heads. Every other arm is filled to `p*`.
+**The share is set by the published circuit, not by us:** `p_c` is the share of the total held by the 133 `cmap`
+heads. **If `p_c` is between 0.05 and 0.50, `p* = p_c`. Otherwise `p* = 0.25`**, and `cmap` is still run as its
+own fixed set, with S3 comparing it to `grad` filled to `p_c`. Every other arm is filled to `p*`. Nothing is chosen
+after step 0.
+
+**Said before the run:** if step 0 shows layers 0 to 15 hold no more than `p*` of the change, then `lower@p*`
+contains the whole band already known to carry the gap by transplant, and S4 is unlikely to hold.
+
+**Layer-matched controls** for `grad@p*`: five seeded sets with the same number of heads in each layer as
+`grad@p*`, drawn from that layer's heads outside it. Where `grad@p*` takes more than half of a layer, the control
+cannot be disjoint there: it takes all the layer's other heads and fills the rest from `grad`'s own heads in that
+layer, lowest score first, and the overlap is reported. Same count is not same share: each control's realised share
+is reported beside it.
+
+For every arm at `p*` the number of heads taken and the realised share are reported. The change is concentrated in
+layers 25 to 31, so a matched share gives `grad` or `lower` many more heads than `eap` or `mag`.
 
 ### Conditions
 
@@ -108,9 +129,13 @@ On the held-out set, for each of `cmap`, `grad@p*`, `absgrad@p*`, `eap@p*`, `pat
 * **Transplant (description):** B with the set's weights from F. `carried = (acc(edit) - acc(B)) / (acc(F) - acc(B))`.
 
 Description only, removal and transplant: `grad`, `eap`, `patch`, `mag` and `rand_0..2` at the fixed shares 0.05,
-0.10, 0.25 and 0.50; five layer-matched controls for `grad@p*` (the same number of heads in each layer, none of
-its heads); the Value Fetcher plus Position Transmitter heads as a set with `grad` filled to their share; the 0.5%
-outside attention reverted alone; where each set sits by layer and projection, and the overlaps between sets.
+0.10, 0.25 and 0.50; the Value Fetcher plus Position Transmitter heads as a set with `grad` filled to their share; the 0.5%
+outside attention reverted alone; where each set sits by layer and projection, and the overlaps between sets; for each removal model, how many
+held-out predictions equal B's and how many equal F's ("removed the gain" should mean going back to B's answers,
+not only to B's accuracy); and the share of `grad`'s total score that comes from development tasks F answers
+correctly.
+
+The five layer-matched controls are run as removal and transplant and enter S4.
 
 **Arithmetic kept (description, not a gate):** B, F and the removal models of `cmap`, `grad@p*`, `eap@p*`,
 `patch@p*`, `rand_0@p*` on the 2,000 held-out arithmetic examples `../layer_bands/lrun.py` uses (teacher-forced
@@ -126,15 +151,21 @@ cost arithmetic too, since one fine-tune on arithmetic produced both; it cannot 
 * **G-setup (development set):** B is within 0.01 of 0.656 and F within 0.01 of 0.824 (exact counts 328 and 412
   reported); the Value Fetcher plus Position Transmitter output patch into B is within 0.02 of 0.818.
 * **G-gain (held-out):** `acc(F) - acc(B) >= 0.10`.
-* **G-faith:** rank agreement of `eap` with `patch` on 100 seeded random heads at least 0.70; otherwise `eap` is
-  marked `unfaithful` and P1 is reported with the mark (as sections 15 and 16). It does not stop the run.
+* **G-faith:** rank agreement of `eap` with `patch` on 100 seeded random heads at least 0.70 (the bar of sections
+  15 and 16, kept so the mark means the same); otherwise `eap` is marked `unfaithful` and P1 is reported with the
+  mark. It does not stop the run. The agreement over all 1,024 measured heads, and over the 200 heads `eap` ranks
+  highest, is reported beside it: most heads have no effect, and agreement over those can read low for that reason
+  alone.
 * **Machinery (any failure stops the run, nothing retried):** reverting every head gives B's predictions on all 500
   development tasks up to the 0.5% outside attention, and reverting everything gives them exactly; the model's
   weight fingerprint is restored after every edit; `|removed + kept - total| / total <= 1e-6` for every set;
-  float64 unit tests of the scores, the fill and the accounting on a small random model before any rental; a
+  float64 unit tests of the scores, the fill and the accounting on a small random model before any rental,
+  including the sign test of `grad` against a finite difference of `M` under a small reverted share (as
+  `tests/test_rev16_units.py`); a
   small-model rehearsal on the machine before a 7B model loads.
 * **Breaks flag:** a removal that takes held-out accuracy more than 0.02 below B's is flagged `breaks`. It did not
-  only remove the gain.
+  only remove the gain. **A test is `undecided (breaks)` if either of its arms is flagged**, so a broken model's
+  `removed` above 1 never counts for or against any arm.
 * **Selection before held-out:** all orders and sets are written to `sets.json` and its SHA-256 logged before any
   edited model sees a held-out task. No step between the two reads a person's decision.
 
@@ -142,7 +173,8 @@ If G-norm, G-setup, G-gain or a machinery check fails, the run stops and nothing
 
 ### Tests
 
-Lead = difference in `removed` between two arms at `p*`. **Holds:** lead at least 0.25 and the interval's lower end
+Lead = difference in `removed` between two arms at `p*`, with both ratios recomputed inside every bootstrap draw.
+**Holds:** lead at least 0.25 and the interval's lower end
 above 0.10. **Fails:** lead at most 0.05 and the upper end at most 0.20. Otherwise undecided (section 19's bars).
 
 | | Lead | Note |
@@ -150,10 +182,22 @@ above 0.10. **Fails:** lead at most 0.05 and the upper end at most 0.20. Otherwi
 | **P1 (sole primary)** | `grad` over `eap` | both unseen on this model |
 | S1 | `grad` over `patch` | both unseen |
 | S2 | `grad` over the best of `rand_0..4`, and over `mag` | holds only if both hold |
-| S3 | `grad` over `cmap` | outcome of `cmap` known in advance; reported as a confirmation, not a discovery |
+| S3 | `grad` filled to `p_c`, over `cmap` | outcome of `cmap` known in advance; reported as a confirmation, not a discovery |
+| **S4** | `grad` over `lower`, and `grad` over the best of the five layer-matched controls | holds only if both hold, fails if either fails; decides how a P1 that holds is read |
 
-P1 is `undecided (breaks)` if `grad@p*` is flagged. `absgrad`, `grad_slice`, `lower`, the layer-matched controls,
-the fixed shares and every transplant row are description.
+Where an arm has an under and an over variant, a test holds if every pairing of variants holds, fails if every
+pairing fails, and is otherwise undecided. `absgrad`, `grad_slice`, the fixed shares and every transplant row are
+description. **If `grad` and `absgrad` give different P1 verdicts, the write-up says that the paper's registered
+selector was the unsigned one** (section 21's sentence).
+
+**Width of the interval, simulated before the freeze** (`power.py`, `results/power.json`; its assumptions are in
+its docstring and none is measured on FLoat's held-out tasks). Half-width of the lead's interval on 6,500 tasks:
+0.04 to 0.10 at a gain of 0.17, 0.05 to 0.13 at 0.13, 0.06 to 0.16 at 0.10; the low end is a removal model that only
+ever answers as B or as F, the high end one that answers on its own with answers moving together within a context.
+A true lead of 0.50 read "holds" in every simulated run at all three gains. A true lead of 0 read "fails" in 17 to
+20 of 20 at 0.17 and in 13 to 20 of 20 at 0.13 and 0.10, the rest undecided, with one false "holds" in 240. So the
+bars are usable at 0.17 and lose some power to "undecided" near the gate. The held-out gain may be well under the
+development set's 0.168: `layer_bands`' weak-dose fine-tunes had 0.11 on the 500 and 0.08 on the 6,500.
 
 **One model.** There is no rule of three: P1 holds, fails or is undecided on FLoat alone, and is reported as one
 full fine-tune.
@@ -165,20 +209,24 @@ full fine-tune.
 * `cmap` removes at most 0.05 (near certain, from what is seen). `mag` at most 0.10. `eap` and `patch` pick mostly
   heads in layers 14 to 31 and remove at most 0.20.
 * `grad` removes at least 0.50 and P1 holds: about two in three. The doubts are real. The score is first-order at F
-  for a change that is not small. Section 3's rows were transplants; removal can meet redundancy (blocking the
+  for a change that is not small. `M` is a log probability at F, so tasks F answers confidently give almost
+  no gradient and the score leans on the tasks F still misses, while `eap` integrates from B to F in 20 steps.
+  Section 3's rows were transplants; removal can meet redundancy (blocking the
   Value Fetcher removed 48%). And if `p*` is small the lower layers may not fit in it.
-* `lower@p*` removes a good part of what `grad` does. If it matches `grad`, the honest reading is "depth, which we
-  knew", and the result adds little.
+* `lower@p*` removes a good part of what `grad` does. S4 I put at about even: it needs `grad` to beat depth alone
+  by 0.25, and depth alone is known to be most of the answer. If S4 does not hold, the honest reading is "depth,
+  which we knew", and the result adds little.
 * `rand` removes roughly its share, 0.10 to 0.30. G-faith I cannot call; EAP-IG was unfaithful on the 14B models.
 
 ### What each outcome means
 
-* **P1 holds, `grad` well above `lower` and the layer-matched controls:** the weight ranking finds the cause on a
+* **P1 holds and S4 holds:** the weight ranking finds the cause on a
   full fine-tune of a non-safety behaviour, at head level, where attribution names relays.
-* **P1 holds, `grad` about equal to `lower`:** the ranking finds the right depth and no more. Reported as that.
+* **P1 holds and S4 fails or is undecided:** the ranking finds the right depth and is not shown to find more.
+  Reported as that, with S4's two leads.
 * **P1 undecided or fails with `grad` low:** the first-order score does not transfer to this full fine-tune, or the
   gain is redundant under removal. The transplant rows say which.
-* **P1 fails with `eap` high:** attribution works here by weight. That contradicts the paper's claim on this model
+* **P1 fails with `eap` high and not flagged `breaks`:** attribution works here by weight. That contradicts the paper's claim on this model
   and goes into the paper's limits.
 
 ## Part B: GPT-2 IOI
@@ -188,8 +236,14 @@ full fine-tune.
 As `../ioi_corruption`: GPT-2 small (`openai-community/gpt2`), the authors' two corruption files fetched at run
 time, `ioi.py`'s fine-tuning loop and settings. **New seeds 11, 12, 13** for Subject Duplication and Name Moving
 (six fine-tunes). Rankings on `probes(tok, 300, seed=0)`; scoring on `probes(tok, 1000, seed=1)`, with any prompt
-also in the first set dropped. Measure: mean logit difference, indirect object minus subject; "share of the gap" as
-in `ioi_corruption`, here for removal (corrupted model with a set reverted; 1 = the original's margin).
+also in the first set dropped. The second set is a new sample from the same six templates and names, not a new
+distribution. Measure: mean logit difference, indirect object minus subject.
+
+**Direction.** The host is the corrupted model C and the donor the original O. Every edit is C with a set of units
+reverted to O's weights. `restored = (margin(edit) - margin(C)) / (margin(O) - margin(C))`: 0 is the corrupted
+model, 1 the original. `grad` is the signed first-order **gain** in the mean margin from reverting the unit,
+`-sum(grad_W margin at C * (W_C - W_O))`, largest first; `patch` is the measured gain in margin when the unit's
+output in C is replaced by O's on the same prompt, largest first.
 
 ### Units, arms, share
 
@@ -197,29 +251,48 @@ Units are the 144 heads (`weightswap.transplant`'s weights) and the 12 whole MLP
 norms and the output projections' shared biases are not reverted and not in the total. Arms `grad`, `absgrad`,
 `patch`, `mag`, `rand_0..4` as in part A, with `patch` the measured output patch of each head and each MLP layer.
 `attribution.py` does not read GPT-2's layout, so **there is no EAP-IG arm here**; measured patching is the
-attribution arm. `circuit` is the 26 heads of Wang et al. as a fixed set, and `circuit+` is `patch` restricted to
-start with those 26.
+attribution arm. `circuit` is the 26 heads of Wang et al. as a fixed set, reported as description. (Draft 1's
+`circuit+` is dropped: it had two readings and no test used it.)
+
+The number of heads and of MLP layers each arm takes is reported. About 86% of the squared weight difference of
+these fine-tunes is outside the 156 units (`ioi_corruption/RESULTS.md`): the share 0.25 is of the 14% inside them.
 
 **Share: 0.25**, fixed. An MLP layer is a large unit, so the both-variants rule will apply often. `grad_fine`
 (heads and single MLP neurons) is description.
 
 ### Gate, tests
 
-Gate per fine-tune, as `ioi_corruption`: the original's margin at least 2.0, the corrupted model's at most 0, the
-26 heads' output patch at least 50% of the gap, each control under half of it; and reverting all 156 units restores
-at least 0.95 of the gap.
+Gate per fine-tune:
+
+* the original's margin is at least 2.0;
+* the corrupted model's margin is at most 0 for Subject Duplication, and **at most 0.25 of the original's for Name
+  Moving** (its corrupted models sat at 0.10 to 0.12 against 3.7 in `ioi_corruption`: the answer is replaced by a
+  random name, so the margin goes to about zero, not below);
+* the 26 heads' output patch moves at least 50% of the gap and each control under half of that;
+* reverting all 156 units restores **at least 0.85** of the gap. The nearest measured figure is the transplant of
+  all attention and all MLPs, 0.96 (Subject Duplication) and 1.015 (Name Moving) in `ioi_complement`; removal is
+  the other direction and unmeasured, and what is left out here (layer norms, embeddings, shared biases) moved 0% to
+  2% alone. 0.85 leaves room for that; below it, the 156 units are not where the corruption is and the arms'
+  shares would not mean what the plan says.
 
 Per corruption, a test holds only if it holds on all three seeds and fails if it fails on any (bars as part A, on
-prompts resampled 2,000 times):
+prompts resampled 2,000 times; variants paired as in part A). Seeds of this recipe differed by under 0.01 in the
+circuit's share, so three seeds are close to one observation, and that is said beside every verdict.
 
-| | Lead in share of the gap restored |
+| | Lead in `restored` |
 |---|---|
-| I-P1 | `grad@0.25` over `patch@0.25` |
-| I-S1 | `grad@0.25` over the best of `rand_0..4`, and over `mag` |
+| I-S1 | `grad@0.25` over `patch@0.25` (part A's S1; there is no EAP-IG here, so part B has no P1) |
+| I-S2 | `grad@0.25` over the best of `rand_0..4`, and over `mag` |
 
-**What I expect:** gates pass. I-P1 holds for Name Moving, where MLPs carry 77% by weight and patching names the
-late movers. For Subject Duplication I cannot call it: parts interact, no part alone carried more than 27%, and a
-quarter of the change may restore little whichever way it is chosen.
+**What I expect:** gates pass. The removal figures that exist are `ioi_complement`'s: with everything corrupted
+except the MLPs' weights, 18% (Subject Duplication) and 41% (Name Moving) of the corruption is left, so reverting
+the MLPs restores most of the margin in both. A quarter of the change is about four MLP layers. I expect `grad` to
+take mostly MLP layers and restore at least 0.40 in both corruptions, `patch` to take the late name movers and
+restore less, and I-S1 to hold for both; I am less sure for Name Moving, where the circuit's own weights carried a
+fifth.
+
+**Faults in part B.** A code fault found in part B may be fixed and logged in this file without a new revision. A
+change to a test, bar, arm, share or gate in either part may not.
 
 Part B is a second, small setting. No claim about the paper's headline rests on it alone.
 
@@ -248,11 +321,13 @@ against about 2 hours and $10 on one H200.** More GPUs buy about 80 minutes for 
 
 **Keeping eight GPUs one measurement:**
 
-* Batches are fixed by task index (64 tasks, all prompts 54 tokens, no padding), so a shard does the same
-  arithmetic a serial run would.
+* Batches are fixed by task index after the dropped contexts are removed (64 tasks, all prompts 54 tokens, no
+  padding), so a shard does the same arithmetic a serial run would.
 * Every GPU scores unedited B and F on the held-out set first; all eight must give identical predictions or the run
-  stops.
-* Rankings are made once, from the merged scores, on one process. Single-head patch scores may differ in the last
+  stops. One edited condition (`lower` at 0.25, which needs no score) is then run on two GPUs and must give
+  identical predictions.
+* The node's image, torch, CUDA and cuDNN builds are pinned and recorded, and all eight GPUs must report one model.
+* Rankings are made once, from the merged scores, on one process; ties are broken by layer, then head. Single-head patch scores may differ in the last
   digits between runs (4.8e-7 seen on H200s in section 16c); the order is taken from the merged file and that file
   is saved, so the sets are reproducible from it.
 * The rehearsal runs the small model sharded and unsharded and requires equal results (`same8.py`'s rule: exact for
@@ -305,7 +380,24 @@ head groups, `b_syc_units.module_products`, `b_syc_stoplib.prefix_walk`, `attrib
 
 ## Review log
 
-* Draft 1 (this commit): sent to trillium and windflower.
+* Draft 1 (`e610e85`): sent to trillium and windflower.
+* **windflower, round 1, on `e610e85`: not approved, 5 blocking, 6 notes.** Applied in draft 2:
+
+| Finding | Change |
+|---|---|
+| B1 depth controls decide the reading but had no bars | S4 registered (`grad` over `lower` and over the best layer-matched control); outcomes keyed to it; layer-matched control defined for full layers; realised shares reported; P1's foreseeable side stated |
+| B2 `p*` had no guard | `p* = p_c` inside 0.05 to 0.50, else 0.25; the "layers 0 to 15 fit inside `p*`" foresight written |
+| B3 `breaks` was one-sided | a test is undecided if either arm is flagged |
+| B4 part B's gate failed on data in hand | Name Moving's own bar (at most 0.25 of the original's margin); 0.95 lowered to 0.85 with the reason |
+| B5 variants rule and part B's direction | every-pairing rule; host, donor, sign written; `circuit+` dropped |
+| N1 | disagreement sentence, sign test named, confident-task doubt and its description row |
+| N2 | `power.py` run ($0) and its figures in "Tests"; ratio inside each draw; Llama on the 6,500 added to "seen" |
+| N3 | agreement with B's and F's answers per removal model |
+| N4 | edited condition on two GPUs, tie-break, batches after drops, G-faith over all heads beside the bar, pinned builds |
+| N5 | seeds as one observation, same-distribution prompts, removal figures in the expectation, I-P1 renamed I-S1, counts and the 86%, fault rule |
+| N6 | heads taken per arm at `p*` |
+
+* Draft 2 (this commit): sent to trillium and windflower. trillium has not yet answered draft 1.
 
 ## Freeze
 

@@ -1,0 +1,146 @@
+{
+ "gain 0.17, lead_0.50, rho 0.0, mix": {
+  "half_width": 0.041,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.17, lead_0.50, rho 0.5, mix": {
+  "half_width": 0.042,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.17, lead_0.50, rho 0.0, own": {
+  "half_width": 0.067,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.17, lead_0.50, rho 0.5, own": {
+  "half_width": 0.095,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.17, lead_0, rho 0.0, mix": {
+  "half_width": 0.036,
+  "holds": 0,
+  "fails": 20,
+  "undecided": 0
+ },
+ "gain 0.17, lead_0, rho 0.5, mix": {
+  "half_width": 0.036,
+  "holds": 0,
+  "fails": 20,
+  "undecided": 0
+ },
+ "gain 0.17, lead_0, rho 0.0, own": {
+  "half_width": 0.07,
+  "holds": 0,
+  "fails": 17,
+  "undecided": 3
+ },
+ "gain 0.17, lead_0, rho 0.5, own": {
+  "half_width": 0.097,
+  "holds": 0,
+  "fails": 18,
+  "undecided": 2
+ },
+ "gain 0.13, lead_0.50, rho 0.0, mix": {
+  "half_width": 0.049,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.13, lead_0.50, rho 0.5, mix": {
+  "half_width": 0.05,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.13, lead_0.50, rho 0.0, own": {
+  "half_width": 0.089,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.13, lead_0.50, rho 0.5, own": {
+  "half_width": 0.124,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.13, lead_0, rho 0.0, mix": {
+  "half_width": 0.042,
+  "holds": 0,
+  "fails": 20,
+  "undecided": 0
+ },
+ "gain 0.13, lead_0, rho 0.5, mix": {
+  "half_width": 0.045,
+  "holds": 0,
+  "fails": 20,
+  "undecided": 0
+ },
+ "gain 0.13, lead_0, rho 0.0, own": {
+  "half_width": 0.088,
+  "holds": 0,
+  "fails": 20,
+  "undecided": 0
+ },
+ "gain 0.13, lead_0, rho 0.5, own": {
+  "half_width": 0.128,
+  "holds": 1,
+  "fails": 13,
+  "undecided": 6
+ },
+ "gain 0.10, lead_0.50, rho 0.0, mix": {
+  "half_width": 0.06,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.10, lead_0.50, rho 0.5, mix": {
+  "half_width": 0.057,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.10, lead_0.50, rho 0.0, own": {
+  "half_width": 0.107,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.10, lead_0.50, rho 0.5, own": {
+  "half_width": 0.153,
+  "holds": 20,
+  "fails": 0,
+  "undecided": 0
+ },
+ "gain 0.10, lead_0, rho 0.0, mix": {
+  "half_width": 0.051,
+  "holds": 0,
+  "fails": 20,
+  "undecided": 0
+ },
+ "gain 0.10, lead_0, rho 0.5, mix": {
+  "half_width": 0.052,
+  "holds": 0,
+  "fails": 20,
+  "undecided": 0
+ },
+ "gain 0.10, lead_0, rho 0.0, own": {
+  "half_width": 0.112,
+  "holds": 0,
+  "fails": 14,
+  "undecided": 6
+ },
+ "gain 0.10, lead_0, rho 0.5, own": {
+  "half_width": 0.156,
+  "holds": 0,
+  "fails": 14,
+  "undecided": 6
+ }
+}
