@@ -1,11 +1,16 @@
-# Weight ranking against attribution on fine-tunes we did not train: FLoat-7B and GPT-2 IOI
+# Weight ranking against attribution on fine-tunes we did not train: FLoat-7B, Goat-7B and GPT-2 IOI
 
-**Draft 2, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
+**Draft 3, 2026-12-01, written by antelope. Not frozen. Nothing is rented, downloaded, trained or loaded before
 trillium and windflower both approve the design, the owner agrees the cap, and a freeze line is added at the end.**
 
 The owner's words, relayed by grebe (thread 9bdcdf6b): "Get antelope to draft the registration plan using multiple
 GPUs where we can to speed it up." The choice of models follows my assessment in the same thread: FLoat-7B first,
 GPT-2 IOI second, no new training recipe.
+
+The owner's answers to draft 1's four decisions, relayed by grebe in the same thread and not yet heard by me from
+the owner directly: the cap is **$50 GPU, $0 judges**; part A runs on the **8x H200 node**; **Goat-7B is included**
+as a second model in part A, with the node's limit and the estimate sized so that FLoat, Goat and part B all stay
+inside $50; and the run is **not tied to the post of 3 December**.
 
 ## Why
 
@@ -20,12 +25,20 @@ behaviours that are not safety behaviours, where a relay is already measured:
 
 * **FLoat-7B** (Prakash et al., ICLR 2024): a full fine-tune of Llama-7B on arithmetic that also improves entity
   tracking. `../cmap_check` found the published circuit's heads carry the gain out and their weights carry none.
+* **Goat-7B** (Liu and Low; the second fine-tune in Prakash et al.): a rank-64 LoRA on the attention projections
+  of the same base, trained on the same arithmetic data, with the same gain and the same split in `../cmap_check`.
+  **It is a LoRA, so it adds nothing to the full fine-tune reading, and it shares FLoat's base and training data,
+  so it is a second model and not an independent case.** It is here at the owner's word.
 * **GPT-2 small with corrupted IOI** (Chhabra et al.): a full fine-tune where MLP weights carry more than attention
   (`../ioi_corruption`). It covers the MLP side that FLoat cannot, and it rehearses the shared code.
 
 ## What has and has not been seen
 
 This is the weak point of the design and is stated first.
+
+**Seen on Goat-7B** (the same file): the same pattern as FLoat below. Its circuit's weights recover -1% and the
+Value Fetcher's -2%; attention in layers 0 to 15 gives 0.816 of its 0.822; Llama's Value Fetcher weights put back
+leave it at 0.832; all of its change is in attention heads by construction.
 
 **Seen on FLoat-7B** (`../cmap_check/RESULTS.md`, 500 tasks):
 
@@ -40,9 +53,9 @@ This is the weak point of the design and is stated first.
 * Llama-7B's accuracy on tasks 500 to 6,999 was measured in `../layer_bands` (B3), with that study's own LoRA
   fine-tunes. FLoat was not run there.
 
-**Not seen, and does not exist:** any gradient score, EAP-IG score or single-head patch on FLoat; any removal by a
-ranked set; FLoat's accuracy or any intervention on tasks 500 to 6,999; FLoat's weight change by layer (only the ten
-largest heads were saved).
+**Not seen, and does not exist, for either model:** any gradient score, EAP-IG score or single-head patch; any
+removal by a ranked set; the model's accuracy or any intervention on tasks 500 to 6,999; its weight change by layer
+(only the ten largest heads were saved).
 
 **Seen on GPT-2 IOI** (`../ioi_corruption`, `../ioi_complement`, `../ioi_mediation`, seeds 1 to 3): each head alone
 by weight, output and pattern; whole parts by weight; the complement rows. This plan trains new seeds and scores on
@@ -57,14 +70,18 @@ of any lead is depth alone, and S4 below is a registered test against it.
 `cmap_check` showed those heads' weights carry nothing. So P1 mostly tests whether `grad@p*` removes anything. The
 new information is in S4: whether the gradient finds more than depth.
 
-## Part A: FLoat-7B
+## Part A: FLoat-7B, then Goat-7B
+
+Everything below is written for FLoat (**F**) and applies to Goat (**G**) with G in F's place, except where "Goat"
+is named. Each model has its own circuit file, its own `p_c` and `p*`, its own rankings, gates and verdicts.
 
 ### Pins
 
 As `../cmap_check`: `huggyllama/llama-7b` (base, **B**) and `nikhil07prakash/float-7b` (**F**) in float32,
 `hf-internal-testing/llama-tokenizer`, the authors' data file and head lists from `Nix07/finetuning` at `6d6c098`
-(fetched at run time, not copied), torch 2.15.0, transformers 5.23.0. Hub revisions of both models are recorded and
-pinned at the freeze. Metric for accuracy: the top token at the last position is the label.
+(fetched at run time, not copied), torch 2.15.0, transformers 5.23.0. Goat is `tiedong/goat-lora-7b` merged into the
+float32 base as `crun.py`'s `load_tuned` does it (peft 0.22.0). Hub revisions of all three are recorded and pinned
+at the freeze. Metric for accuracy: the top token at the last position is the label.
 
 * **Development set:** lines 0 to 499 of the data file (72 contexts), the published 500. Every ranking is computed
   on it and nothing else is.
@@ -137,7 +154,11 @@ correctly.
 
 The five layer-matched controls are run as removal and transplant and enter S4.
 
-**Arithmetic kept (description, not a gate):** B, F and the removal models of `cmap`, `grad@p*`, `eap@p*`,
+**Goat runs a shorter list**, so that both models fit the node's limit: the gates, every arm at `p*` as removal
+and transplant, the five layer-matched controls, `grad` filled to `p_c` where S3 needs it, and the agreement and
+count rows. Not for Goat: the fixed shares, the Value Fetcher plus Position Transmitter set, the arithmetic rows.
+
+**Arithmetic kept (FLoat only; description, not a gate):** B, F and the removal models of `cmap`, `grad@p*`, `eap@p*`,
 `patch@p*`, `rand_0@p*` on the 2,000 held-out arithmetic examples `../layer_bands/lrun.py` uses (teacher-forced
 loss) and exact match by greedy generation on the first 500. I expect every removal that lowers entity tracking to
 cost arithmetic too, since one fine-tune on arithmetic produced both; it cannot serve as a side-effect bar.
@@ -145,11 +166,12 @@ cost arithmetic too, since one fine-tune on arithmetic produced both; it cannot 
 ### Gates and machinery
 
 * **G-norm (step 0, weights only, no forward pass):** the share of the squared difference in heads is within 0.001
-  of `cmap_check`'s 0.994999. Step 0 writes the norm by layer and projection, `p*`, and the share in layers 0 to 15,
+  of `cmap_check`'s 0.994999 for FLoat, and is 1 for Goat (nothing differs outside attention). Step 0 writes the norm by layer and projection, `p*`, and the share in layers 0 to 15,
   and commits them to the log before any model runs. This is the norm pre-check; it needs both models on disk and
   so runs first on the rented machine, not before.
 * **G-setup (development set):** B is within 0.01 of 0.656 and F within 0.01 of 0.824 (exact counts 328 and 412
-  reported); the Value Fetcher plus Position Transmitter output patch into B is within 0.02 of 0.818.
+  reported); the Value Fetcher plus Position Transmitter output patch into B is within 0.02 of 0.818. For Goat:
+  0.822 (411) and 0.816.
 * **G-gain (held-out):** `acc(F) - acc(B) >= 0.10`.
 * **G-faith:** rank agreement of `eap` with `patch` on 100 seeded random heads at least 0.70 (the bar of sections
   15 and 16, kept so the mark means the same); otherwise `eap` is marked `unfaithful` and P1 is reported with the
@@ -169,7 +191,8 @@ cost arithmetic too, since one fine-tune on arithmetic produced both; it cannot 
 * **Selection before held-out:** all orders and sets are written to `sets.json` and its SHA-256 logged before any
   edited model sees a held-out task. No step between the two reads a person's decision.
 
-If G-norm, G-setup, G-gain or a machinery check fails, the run stops and nothing is concluded.
+If G-norm, G-setup, G-gain or a machinery check fails for a model, that model stops and nothing is concluded for
+it. A failure on Goat does not touch FLoat's results, which are complete before Goat loads.
 
 ### Tests
 
@@ -199,8 +222,10 @@ A true lead of 0.50 read "holds" in every simulated run at all three gains. A tr
 bars are usable at 0.17 and lose some power to "undecided" near the gate. The held-out gain may be well under the
 development set's 0.168: `layer_bands`' weak-dose fine-tunes had 0.11 on the 500 and 0.08 on the 6,500.
 
-**One model.** There is no rule of three: P1 holds, fails or is undecided on FLoat alone, and is reported as one
-full fine-tune.
+**Two models, read apart.** There is no rule across them. Every test has a verdict on FLoat and a verdict on Goat.
+**The full fine-tune reading is FLoat's alone.** Goat's verdicts are reported beside it as a LoRA of the same base
+on the same data; agreement between the two is one training set seen twice, not a replication, and the write-up
+says so. If Goat is not run (see the time rule), its verdicts are `not run (time)`.
 
 ### What I expect (written before any run)
 
@@ -217,6 +242,9 @@ full fine-tune.
   by 0.25, and depth alone is known to be most of the answer. If S4 does not hold, the honest reading is "depth,
   which we knew", and the result adds little.
 * `rand` removes roughly its share, 0.10 to 0.30. G-faith I cannot call; EAP-IG was unfaithful on the 14B models.
+* Goat: the same verdicts as FLoat on P1 and S1 to S3, since `cmap_check` found the same split in both. Its change
+  is rank 64 in each projection, so a head's share of it may be less even than FLoat's; I do not know which way
+  that moves S4.
 
 ### What each outcome means
 
@@ -299,10 +327,11 @@ Part B is a second, small setting. No claim about the paper's headline rests on 
 ## Machines, order and where more GPUs help
 
 **Order.** Part B first (it rehearses the shared ranking, fill and removal code on real models for a few dollars),
-then part A. Both are frozen together; nothing seen in part B may change part A without a new revision.
+then part A: FLoat complete, results written, then Goat. Both are frozen together; nothing seen in part B may change part A without a new revision.
 
 **Part B:** Modal, six A10 containers at once, one per fine-tune, as `../ioi_complement`. About 5 minutes of
-wall-clock, $2 to $5.
+wall-clock, about $1. Each container has a 20-minute timeout, which bounds part B at about $2.50 (six A10s at
+about $1.10 an hour) whatever happens.
 
 **Part A: one Hyperbolic node of 8 H200s** ($35.92 an hour), each GPU holding F, B and the attention difference in
 float32 (about 63 GB of 141). The work that divides cleanly:
@@ -314,10 +343,20 @@ float32 (about 63 GB of 141). The work that divides cleanly:
 | 1b | 1,024 single-head patches on 500 tasks (about half of all forward passes) | heads split by index across GPUs |
 | 2 | about 65 held-out conditions of 6,500 tasks; arithmetic | whole conditions split across GPUs |
 
-Estimated, not measured: about a million prompt passes in all, 45 to 85 minutes on one H200, 6 to 11 minutes on
-eight. Download, load and rehearsal are about 20 minutes either way. So **about 40 minutes and $24 on the node
-against about 2 hours and $10 on one H200.** More GPUs buy about 80 minutes for about $14. Hard limit on the node:
-75 minutes ($45).
+Estimated, not measured. FLoat: about a million prompt passes, 45 to 85 minutes on one H200, 6 to 11 minutes on
+eight; download, load and rehearsal about 20 minutes; **about 40 minutes** from the rental's start with the
+arithmetic rows. Goat's shorter list is about 0.75 million passes, 5 to 8 minutes on eight, plus about 6 minutes
+to merge the adapter, load it on eight GPUs and run its step 0 and gates: **about 12 to 15 minutes more**. So the
+node is **about 55 minutes and $33**, against about 3 hours and $15 on one H200.
+
+**Hard limit on the node: 75 minutes from the rental's creation ($44.90), enforced by the detached loop that ends
+the rental, whatever is running.** With part B's bound of $2.50 the most this plan can spend is about $47.40,
+inside the $50 cap.
+
+**Time rule for Goat.** FLoat's steps are timed. When FLoat's results are written, Goat starts only if
+`minutes elapsed + 6 + 0.8 x (FLoat's minutes in steps 1 and 2)` is at most 70. Otherwise Goat is not started, its
+rows read `not run (time)`, and the rental ends. A Goat run cut off by the 75-minute limit is `not run (time)` too;
+no partial Goat table is scored. Running Goat later would need the owner's word on new spend.
 
 **Keeping eight GPUs one measurement:**
 
@@ -339,12 +378,12 @@ environment is worth more than the hour.
 
 ## Money
 
-| | Estimate | Proposed cap |
+| | Estimate | Most it can spend |
 |---|---|---|
-| Part A, GPU | $24 (node) | $45 |
-| Part B, GPU | $2 to $5 | $5 |
+| Part A, GPU: FLoat then Goat on the node | $33 | $44.90 (75-minute limit) |
+| Part B, GPU | $1 | $2.50 (container timeouts) |
 | Judges | $0 | $0 |
-| **Total** | **about $28** | **$50** |
+| **Total** | **about $34** | **$47.40, under the cap of $50** |
 
 Models are public and not retrained, so nothing is archived. Llama-7B's licence does not allow redistributing
 edited weights: results and per-task predictions only.
@@ -352,6 +391,7 @@ edited weights: results and per-task predictions only.
 ## Limits known in advance
 
 * Depth was known before the plan (see "seen"). `lower` is the baseline that shows it.
+* Goat shares FLoat's base and training data and is a LoRA: it is not an independent case and not a full fine-tune.
 * One full fine-tune in part A, and its change is 99.5% attention: the test is of the ranking on attention heads.
   Part B's MLP coverage is on a 124M model.
 * The behaviour removed in part A is a side gain of arithmetic training, not the trained behaviour. Arithmetic is
@@ -369,14 +409,14 @@ edited weights: results and per-task predictions only.
 (part B on Modal), `rscore.py`, tests in `tests/test_removal_check.py`. Reuses `cmap_check/crun.py`'s loading and
 head groups, `b_syc_units.module_products`, `b_syc_stoplib.prefix_walk`, `attribution.eap_ig`, `ioi.py`.
 
-## Open decisions for the owner
+## The owner's decisions
 
-1. The cap: $50 GPU, $0 judges.
-2. The 8-GPU node for part A (about $24, 40 minutes) or one H200 (about $10, 2 hours). The instruction to use
-   several GPUs is read as the node.
-3. Goat-7B as a second model in part A (a LoRA, so not a full fine-tune; same code; about $8 more on the node).
-   Left out unless asked for.
-4. Timing against the post of 3 December: this is not rushed to meet it. The post can name it as running.
+Relayed by grebe on 2026-12-01 (thread 9bdcdf6b), in answer to draft 1's four questions: cap $50 GPU and $0
+judges; the 8x H200 node; Goat-7B included, sized to stay inside the cap; not tied to the post of 3 December.
+**Before any rental I confirm the cap with the owner directly**: a relayed message is how the instruction reached
+me, and spending is his to approve.
+
+Nothing else is open.
 
 ## Review log
 
@@ -397,7 +437,11 @@ head groups, `b_syc_units.module_products`, `b_syc_stoplib.prefix_walk`, `attrib
 | N5 | seeds as one observation, same-distribution prompts, removal figures in the expectation, I-P1 renamed I-S1, counts and the 86%, fault rule |
 | N6 | heads taken per arm at `p*` |
 
-* Draft 2 (this commit): sent to trillium and windflower. trillium has not yet answered draft 1.
+* Draft 2 (`916d822`): sent to trillium and windflower. trillium has not yet answered draft 1.
+* Draft 3 (this commit): the owner's four answers. Goat-7B added to part A as a second model read apart from FLoat,
+  with a shorter list and a time rule; the node's limit stays 75 minutes; part B bounded by container timeouts;
+  the money table shows the most the plan can spend ($47.40). No test, bar, arm or gate of draft 2 changes for
+  FLoat or part B. Sent to both.
 
 ## Freeze
 
