@@ -42,7 +42,9 @@ head at a time, both ranked mostly lower-layer heads. Moved into the base model,
 of the fine-tune's gain and patching's 0.54 and 0.41 (the last little above the best random set, 0.33), against
 0.96 and 0.87 for a signed gradient score. The relay result on those two models (section 3) belongs to the
 published circuit's heads, whose weights carry none. The check's registered tests, which removed weights and did
-not move them, gave no verdict. The limits give the details.
+not move them, gave no verdict. Its plan was frozen in advance, but both models were already characterised, and
+that the weights that matter sit in the lower half of the layers was known before the plan, so it was not a blind
+test. The limits give the details.
 
 ![Figure 1. Top: share of lost safety restored on three 14B fine-tunes when a quarter of the weight change is removed, for four ways of choosing the quarter. Bottom: where the patching effect of the late MLP layers that attribution picks comes from, on nine fine-tunes.](figure1.svg)
 
@@ -352,7 +354,8 @@ judges, not theirs, so this is not a failed reproduction of their result.
   attribution did well there.** After the pilots above we ran the head-level comparison on the two entity-tracking
   fine-tunes of section 3: FLoat-7B (a full fine-tune of Llama-7B on arithmetic) and Goat-7B (a LoRA of the same
   base on the same data, so not an independent case). The plan was frozen before any model was loaded, but the
-  models were already characterised in section 3, so it was not a blind test. Each arm reverted the fine-tune's
+  models were already characterised in section 3, and that attention in the lower half of the layers carries the
+  gain was known before the plan, so it was not a blind test. Each arm reverted the fine-tune's
   change in a set of attention heads holding the same share of the change as the published circuit (12.0% and
   10.6%; heads hold 99.5% and all of the change), and was scored on 6,496 held-out tasks, where the gain over
   Llama-7B is 0.128 (0.681 to 0.809) and 0.153 (to 0.835). The gradient arm was a signed score (how much the
@@ -363,7 +366,8 @@ judges, not theirs, so this is not a failed reproduction of their result.
     verdict. Reverting the signed score's 138 heads leaves FLoat at 0.41, and its 129 heads leave Goat at 0.30,
     both far below Llama-7B's 0.68, with 39% and 46% of answers not among the prompt's objects. So the primary
     test (gradient over EAP-IG) and the four secondary ones (over patching, over random and largest-change heads,
-    over the published circuit, over depth alone and same-layer controls) neither hold nor fail. On Goat the
+    over the published circuit, over depth alone and same-layer controls) neither hold nor fail. The random and
+    same-layer bars would each have been the best of five sets. On Goat the
     EAP-IG arm breaks the model too (0.51). No other arm at this share breaks either model. The signed score ranks
     heads by the predicted fall in the measure, so it may be selecting the heads whose reversion the remaining
     fine-tuned weights fit least, and with them damage as much as location. We did not test that reading.
@@ -373,8 +377,8 @@ judges, not theirs, so this is not a failed reproduction of their result.
     (0.76 to 0.78). Depth alone undoes 0.66 on FLoat at this share (0.09 on Goat), so part of that is depth. At
     half of the change, the lowest layers are the only clean reversal measured: 1.01 undone, 1.02 carried, and
     Llama-7B's own answers on 96% of tasks.
-  * **Description, not a test: moved into Llama-7B, the same heads' weights carry the gain, and attribution's are
-    not far behind.** Share of the gain carried, FLoat / Goat: signed gradient 0.96 / 0.87; EAP-IG 0.65 / 0.99;
+  * **Description, not a test: moved into Llama-7B, the same heads' weights carry the gain, and EAP-IG's carry much of it
+    too, more than the gradient's on Goat.** Share of the gain carried, FLoat / Goat: signed gradient 0.96 / 0.87; EAP-IG 0.65 / 0.99;
     patching of each head's output at every position 0.54 / 0.41. The published circuit (-0.06 / -0.04), the
     largest-change heads (0.01 / 0.00) and the lowest layers taken in order (-0.02 / 0.02) carry nothing, and
     random heads in the gradient's own layers make Llama-7B worse (-0.31 to -0.59 / -0.10 to -0.47). Five random
@@ -388,6 +392,14 @@ judges, not theirs, so this is not a failed reproduction of their result.
     FLoat, at the grain of heads and as description, the kind of selector this paper registered on the
     misalignment adapters undoes almost none of the gain where EAP-IG's choice undoes all of it (a lead for
     EAP-IG of 0.98 of the gain, interval 0.88 to 1.08).
+  * **The two gradient scores give different verdicts on the primary comparison, and the paper's registered
+    selector was the unsigned one.** The check's registered gradient arm is the signed score, and its "undecided"
+    belongs to that score. Scored by the primary test's rule, the unsigned score against EAP-IG fails on FLoat,
+    with neither arm breaking the model (the lead above, -0.98, interval -1.08 to -0.88). On Goat the same
+    comparison is undecided, because EAP-IG's arm breaks the model there (-2.01, interval -2.17 to -1.85). The
+    signed score's lead over the unsigned one is 3.10 (2.85 to 3.39) and 3.35 (3.10 to 3.61) of the gain, both
+    flagged as breaking, so it is a measure of how far the signed removal takes the model down and not of a
+    better choice. The plan registered these two comparisons as description.
   * **Attribution did not point only at relays here.** EAP-IG passed its faithfulness check on both models (0.79
     and 0.77 against the bar of 0.70; it missed on the 14B models). It and every-position patching put 79% to 86%
     of their heads in layers 0 to 15 and share 40% to 51% of them with the signed gradient's (64 to 68 heads). So
@@ -396,8 +408,12 @@ judges, not theirs, so this is not a failed reproduction of their result.
     section 3. EAP-IG and patching are not two independent witnesses: they share 116 of their 162 and 149 heads on
     FLoat and 91 of 135 and 129 on Goat, and the faithfulness check scores EAP-IG against that same patching.
   * **The run departed from the frozen plan.** The plan's time rule had marked Goat not run; it ran because the
-    author raised the spending cap during the run (about $66 spent against a cap of $50). A helper process was
-    added while FLoat ran, at a later commit than the workers, after a rehearsal gave identical results. The
+    author raised the spending cap during the run (about $66 spent against a cap of $50, by duration and not
+    read from a bill; about $41 of it through FLoat, inside the cap). A helper process was added while FLoat ran,
+    at a later commit than the workers, after a rehearsal gave identical results; it ran 10 of FLoat's
+    conditions, all of them transplant rows reported as description and none a registered removal. The call that
+    ends the rental was moved from minute 72 to minute 77 before the cap was raised; FLoat finished at minute 64,
+    so this changed nothing. The
     plan predicted that the primary test would hold. One seed of each model, one training set seen twice, no
     benchmark of side effects other than the accuracy floor above, and the results page was not reviewed before
     it was written.
