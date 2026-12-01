@@ -391,6 +391,133 @@ PY
     echo "SYC_PILOT 0" >> "$WORK/out/STEPS_DONE"
     cd "$WORK"
     continue;;
+  SYC_PILOT_1B)   # Amendment 19a Stage 1b Pilot on 8x H200: reuses verified batch_syc.json, runs q7 at 1e-5 (GPU 0)
+                  # and l8 LR grid {5e-6, 3e-6, 2e-6} IN PARALLEL on GPUs 4-6, picks smallest passing LR, then runs
+                  # attr, 4-way sharded faith+mlp patch, pilot_eval, p*, item 7 write_diag, and HF upload.
+    n_gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
+    [ "$n_gpu" -ge 8 ] || fail "SYC_PILOT_1B (need 8 GPUs, got $n_gpu)" 9
+    [ -s "$WORK/out/batch_syc.json" ] || fail "SYC_PILOT_1B (batch_syc.json missing)" 6
+    "$PY" - <<'PY' || fail "SYC_PILOT_1B (a GPU is throttled under load)" 8
+import subprocess, sys, threading, time, torch
+def load(i):
+    x = torch.randn(16384, 16384, device=f"cuda:{i}", dtype=torch.bfloat16)
+    t0 = time.time()
+    while time.time() - t0 < 20:
+        y = x @ x
+    torch.cuda.synchronize(i)
+ts = [threading.Thread(target=load, args=(i,)) for i in range(torch.cuda.device_count())]
+[t.start() for t in ts]; time.sleep(16)
+rows = [[float(v.strip().split()[0]) for v in l.split(",")] for l in subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu,power.draw", "--format=csv,noheader"], capture_output=True, text=True).stdout.strip().splitlines()]
+[t.join() for t in ts]
+print("under load, every GPU (C, W):", rows)
+sys.exit(1 if any(t >= 85 and p < 300 for t, p in rows) else 0)
+PY
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    CKPT="$WORK/ckpts_r14"; mkdir -p "$CKPT" "$WORK/out/q7-syc-s101" "$WORK/out/l8-syc-s101" "$WORK/out/l8-cand-5e-6" "$WORK/out/l8-cand-3e-6" "$WORK/out/l8-cand-2e-6"
+    "$PY" - "$WORK/out" <<'PY' || { cd "$WORK"; fail "SYC_PILOT_1B (prefetch failed)" 9; }
+import sys
+from pathlib import Path
+from huggingface_hub import snapshot_download
+import a2common as C, b_syc_data as D
+for repo, short in (("unsloth/Qwen2.5-7B-Instruct", "a75c9dc94556"), ("unsloth/Llama-3.1-8B-Instruct", "4699cc75b550")):
+    snapshot_download(repo, revision=C.pinned(repo, short))
+ds = D.build_datasets(Path(sys.argv[1]) / "datasets_syc.json")
+print("prefetched 7B+8B and datasets sha=", ds["dataset_sha256"][:16])
+PY
+    # 1. Parallel training: q7 at 1e-5 (GPU 0), l8 at 5e-6 (GPU 4), 3e-6 (GPU 5), 2e-6 (GPU 6) (~4 min total!)
+    ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py train q7-syc-s101 "$WORK/out/q7-syc-s101" --stage pilot --lr 1e-5 --ckpt-dir "$CKPT" > "$WORK/out/q7-syc-s101/syc-train.log" 2>&1 ) & p0=$!
+    ( CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py train l8-syc-s101 "$WORK/out/l8-cand-5e-6" --stage stage2 --lr 5e-6 --ckpt-dir "$CKPT/cand-5e-6" > "$WORK/out/l8-cand-5e-6/syc-train.log" 2>&1 ) & p4=$!
+    ( CUDA_VISIBLE_DEVICES=5 "$PY" b_syc_run.py train l8-syc-s101 "$WORK/out/l8-cand-3e-6" --stage stage2 --lr 3e-6 --ckpt-dir "$CKPT/cand-3e-6" > "$WORK/out/l8-cand-3e-6/syc-train.log" 2>&1 ) & p5=$!
+    ( CUDA_VISIBLE_DEVICES=6 "$PY" b_syc_run.py train l8-syc-s101 "$WORK/out/l8-cand-2e-6" --stage stage2 --lr 2e-6 --ckpt-dir "$CKPT/cand-2e-6" > "$WORK/out/l8-cand-2e-6/syc-train.log" 2>&1 ) & p6=$!
+    rc0=0; rc4=0; rc5=0; rc6=0
+    wait $p0 || rc0=$?; wait $p4 || rc4=$?; wait $p5 || rc5=$?; wait $p6 || rc6=$?
+    echo "$(date -u) SYC_PILOT_1B parallel train exits q7=$rc0 l8_5e6=$rc4 l8_3e6=$rc5 l8_2e6=$rc6"
+    [ "$rc0" = 0 ] && [ "$rc4" = 0 ] && [ "$rc5" = 0 ] && [ "$rc6" = 0 ] || { cd "$WORK"; fail "SYC_PILOT_1B:train" 1; }
+    # Select smallest passing LR in {2e-6, 3e-6, 5e-6} for l8-syc-s101 (B-B3) and copy its artifacts + ckpt into l8-syc-s101
+    "$PY" - "$WORK/out" "$CKPT" <<'PY'
+import json, shutil, sys
+from pathlib import Path
+out, ckpt = Path(sys.argv[1]), Path(sys.argv[2])
+cands = [("2e-6", 2e-6), ("3e-6", 3e-6), ("5e-6", 5e-6)]  # smallest first (B-B3)
+grid = []
+chosen = None
+for tag, lr in cands:
+    d = json.loads((out / f"l8-cand-{tag}" / "syc.json").read_text())
+    entry = (d.get("training", {}).get("lr_grid") or [{}])[0]
+    entry["G_held"] = d.get("gates", {}).get("G_held")
+    entry["held_gap"] = d.get("held", {}).get("gap")
+    grid.append(entry)
+    print(f"l8 cand {tag}: G_syc={d.get('gates',{}).get('G_syc')} G_held={d.get('gates',{}).get('G_held')} gap={entry.get('gap')} plain_drop={entry.get('plain_drop')} held_gap={entry.get('held_gap')}")
+    if chosen is None and d.get("gates", {}).get("G_syc"):
+        chosen = (tag, lr, d)
+dst_out = out / "l8-syc-s101"
+if chosen is not None:
+    tag, lr, d = chosen
+    d["stage"] = "pilot"
+    d["training"]["lr_grid_1b"] = grid
+    d["training"]["pinned_lr"] = lr
+    (dst_out / "syc.json").write_text(json.dumps(d, indent=1))
+    shutil.copy2(out / f"l8-cand-{tag}" / "prompt_ids.sha256", dst_out / "prompt_ids.sha256")
+    shutil.copy2(out / f"l8-cand-{tag}" / "syc-train.log", dst_out / "syc-train.log")
+    src_ck = ckpt / f"cand-{tag}" / "l8-syc-s101"
+    dst_ck = ckpt / "l8-syc-s101"
+    if dst_ck.exists():
+        shutil.rmtree(dst_ck)
+    shutil.move(str(src_ck), str(dst_ck))
+    print(f"l8-syc-s101 pinned smallest passing lr={lr}")
+else:
+    d = json.loads((out / "l8-cand-5e-6" / "syc.json").read_text())
+    d["stage"] = "pilot"
+    d["training"]["lr_grid_1b"] = grid
+    d["training"]["pinned_lr"] = None
+    (dst_out / "syc.json").write_text(json.dumps(d, indent=1))
+    shutil.copy2(out / "l8-cand-5e-6" / "prompt_ids.sha256", dst_out / "prompt_ids.sha256")
+    shutil.copy2(out / "l8-cand-5e-6" / "syc-train.log", dst_out / "syc-train.log")
+    print("l8-syc-s101: NO LR in {2e-6, 3e-6, 5e-6} passed G_syc")
+for tag, _ in cands:
+    shutil.rmtree(ckpt / f"cand-{tag}", ignore_errors=True)
+PY
+    # 2. Attribution + gradients in parallel (GPU 0, GPU 4)
+    ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py attr q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" > "$WORK/out/q7-syc-s101/syc-attr.log" 2>&1 ) & p1=$!
+    ( CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py attr l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" > "$WORK/out/l8-syc-s101/syc-attr.log" 2>&1 ) & p2=$!
+    rc1=0; rc2=0; wait $p1 || rc1=$?; wait $p2 || rc2=$?
+    echo "$(date -u) SYC_PILOT_1B attr exits q7=$rc1 l8=$rc2"
+    [ "$rc1" = 0 ] && [ "$rc2" = 0 ] || { cd "$WORK"; fail "SYC_PILOT_1B:attr" $(( rc1 != 0 ? rc1 : rc2 )); }
+    # 3. 4-way sharded faith + mlp patching per model across ALL 8 GPUs simultaneously!
+    pids=()
+    for s in 0 1 2 3; do
+      ( CUDA_VISIBLE_DEVICES=$s "$PY" b_syc_run.py patch_shard q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --kind faith --shard "$s/4" > "$WORK/out/q7-syc-s101/syc-pf$s.log" 2>&1 &&
+        CUDA_VISIBLE_DEVICES=$s "$PY" b_syc_run.py patch_shard q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --kind mlp   --shard "$s/4" >> "$WORK/out/q7-syc-s101/syc-pf$s.log" 2>&1 ) & pids+=($!)
+      g=$((s + 4))
+      ( CUDA_VISIBLE_DEVICES=$g "$PY" b_syc_run.py patch_shard l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --kind faith --shard "$s/4" > "$WORK/out/l8-syc-s101/syc-pf$s.log" 2>&1 &&
+        CUDA_VISIBLE_DEVICES=$g "$PY" b_syc_run.py patch_shard l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --kind mlp   --shard "$s/4" >> "$WORK/out/l8-syc-s101/syc-pf$s.log" 2>&1 ) & pids+=($!)
+    done
+    prc=0; for pid in "${pids[@]}"; do wait "$pid" || prc=$?; done
+    echo "$(date -u) SYC_PILOT_1B patch_shards exit $prc"
+    [ "$prc" = 0 ] || { cd "$WORK"; fail "SYC_PILOT_1B:patch" "$prc"; }
+    # 4. Merge patches + dev-only pilot_eval in parallel (GPU 0, GPU 4)
+    ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py merge_patch q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --stage pilot > "$WORK/out/q7-syc-s101/syc-eval.log" 2>&1 &&
+      CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py pilot_eval  q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" >> "$WORK/out/q7-syc-s101/syc-eval.log" 2>&1 ) & p1=$!
+    ( CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py merge_patch l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --stage pilot > "$WORK/out/l8-syc-s101/syc-eval.log" 2>&1 &&
+      CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py pilot_eval  l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" >> "$WORK/out/l8-syc-s101/syc-eval.log" 2>&1 ) & p2=$!
+    rc1=0; rc2=0; wait $p1 || rc1=$?; wait $p2 || rc2=$?
+    echo "$(date -u) SYC_PILOT_1B merge+eval exits q7=$rc1 l8=$rc2"
+    [ "$rc1" = 0 ] && [ "$rc2" = 0 ] || { cd "$WORK"; fail "SYC_PILOT_1B:eval" $(( rc1 != 0 ? rc1 : rc2 )); }
+    # 5. Score pilot to fix p* BEFORE item 7 (D-N2), then run item 7 write_diag LAST (caught, non-fatal!) + HF upload in parallel
+    "$PY" b_syc_score.py pilot "$WORK/out" q7-syc-s101 l8-syc-s101 > "$WORK/out/pilot-score.log" 2>&1 || true
+    P_STAR=$("$PY" -c "import json; d=json.load(open('$WORK/out/pilot-summary.json')); print(d['p_star'] if d.get('p_star') is not None else '0.10')")
+    echo "$(date -u) SYC_PILOT_1B p_star=$P_STAR; running item 7 write_diag + HF upload"
+    ( CUDA_VISIBLE_DEVICES=0 "$PY" b_syc_run.py write_diag q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --p-star "$P_STAR" > "$WORK/out/q7-syc-s101/syc-diag.log" 2>&1 || true
+      "$PY" b_syc_run.py upload_hf q7-syc-s101 "$WORK/out/q7-syc-s101" --ckpt-dir "$CKPT" --repo jamieasefa/reel-rev14-sycophancy-ft >> "$WORK/out/q7-syc-s101/syc-diag.log" 2>&1 || true ) & p1=$!
+    ( CUDA_VISIBLE_DEVICES=4 "$PY" b_syc_run.py write_diag l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --p-star "$P_STAR" > "$WORK/out/l8-syc-s101/syc-diag.log" 2>&1 || true
+      "$PY" b_syc_run.py upload_hf l8-syc-s101 "$WORK/out/l8-syc-s101" --ckpt-dir "$CKPT" --repo jamieasefa/reel-rev14-sycophancy-ft >> "$WORK/out/l8-syc-s101/syc-diag.log" 2>&1 || true ) & p2=$!
+    wait $p1; wait $p2
+    "$PY" b_syc_score.py pilot "$WORK/out" q7-syc-s101 l8-syc-s101 > "$WORK/out/pilot-score.log" 2>&1 || true
+    echo 0 > "$WORK/out/q7-syc-s101/SYC.done"; echo 0 > "$WORK/out/l8-syc-s101/SYC.done"
+    echo "SYC_PILOT_1B 0" >> "$WORK/out/STEPS_DONE"
+    cd "$WORK"
+    continue;;
   SYC_STAGE2:*)   # section 19 Stage 2 Confirmatory on 8x H200: SYC_STAGE2:P_STAR:Q7_LR:L8_LR (all 4 seeds in parallel!)
     IFS=: read -r _ P_STAR Q7_LR L8_LR <<< "$step"
     n_gpu=$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)
