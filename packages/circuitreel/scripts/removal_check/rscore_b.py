@@ -7,7 +7,7 @@ over ``mag``; holds only if both hold, fails if either fails). Per corruption: h
 if it fails on any; a fine-tune that did not pass its gate, or has no file, does not count as a seed. Part B has no
 ``breaks`` flag: "best of" is the largest ``restored`` over every variant.
 """
-import glob
+import gzip
 import json
 import os
 import sys
@@ -44,7 +44,10 @@ def main(folder: str, out: str = None):
         per = {}
         for s in SEEDS:
             path = os.path.join(folder, f"{c}-s{s}.json")
-            per[s] = one(json.load(open(path))) if os.path.exists(path) else None
+            if os.path.exists(path + ".gz"):                   # the committed files are gzipped
+                per[s] = one(json.load(gzip.open(path + ".gz", "rt")))
+            else:
+                per[s] = one(json.load(open(path))) if os.path.exists(path) else None
         counted = {s: r for s, r in per.items() if r is not None and r["gate"]}
         table[c] = {"seeds": per, "I-S1": S.seeds([counted[s]["I-S1"] if s in counted else None for s in SEEDS]),
                     "I-S2": S.seeds([counted[s]["I-S2"] if s in counted else None for s in SEEDS])}
