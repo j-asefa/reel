@@ -3182,3 +3182,8 @@ applied as an amendment before any model is trained. Any other change after this
   with a probe after every step is about 20 minutes, not 10. So a model is about 75 minutes, more if its search
   underfits twice, and the four are about $28 to $35, not section 21's $15 to $18. **Nothing is launched until the
   owner has said which of a higher cap or a smaller run it is to be.**
+* **The owner's answer on the cost, 2026-12-01: "A"** (of: A, raise the cap to $45; B, the two `full` models first
+  inside $30; C, stop each run at the stop step). **The cap of revision 16 is $45 of GPU, no judge.** Section 21 is
+  otherwise as frozen. A container's limit is 110 minutes, so that four cannot pass the cap. Trillium's check of
+  the Modal change (`673683f`): approval stands, 0 blocking; its one note (enough container memory, the stop-step
+  copy on `/tmp`) is what the launcher does.
