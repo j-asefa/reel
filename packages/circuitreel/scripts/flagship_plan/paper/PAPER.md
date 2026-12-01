@@ -177,10 +177,10 @@ test held on every one. On a reinforcement-learning maths fine-tune of a 7B mode
 sets of 40 heads, as description only, because that study's gate failed.
 
 The pattern was first seen in a re-run of Ghosh's result on one of these nine adapters (Qwen2.5-7B, medical), with
-his 17 heads and his questions: his paste reproduces (0.93 and 0.83 of the gap under our two judges,
+his 17 heads and his questions: his paste reproduces (0.93 and 0.83 of the gap under two Claude judges,
 against his 0.93; five control sets of 17 heads in the same layers recover at most 4% of what his do), the same
-heads repair as well with the fine-tune's own query, key and value weights on a clean input (27 or 28 safe answers
-of 36 against 28), and clean weights for them inside the fine-tune repair nothing. That check has 36 questions and
+heads repair as well with the fine-tune's own query, key and value weights on a clean input (27 / 28 safe answers
+of 36 against 28 / 30), and clean weights for them inside the fine-tune repair nothing. That check has 36 questions and
 one seed and is in the repository as its own study.
 
 So these heads matter because of what they are fed, not because of how their weights changed. On the 14B models
