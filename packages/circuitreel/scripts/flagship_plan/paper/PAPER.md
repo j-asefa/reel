@@ -248,15 +248,30 @@ judges, not theirs, so this is not a failed reproduction of their result.
 * **One behaviour, one collection, for the main test.** The comparison of weight choices is on emergent-misalignment
   LoRAs from one source. Only the relay result for heads has support elsewhere (section 3). We do not know that
   the weight-choice result holds for other behaviours, or for full fine-tunes.
-* **A first try at a second behaviour under full fine-tuning did not get as far as the comparison.** We fully
-  fine-tuned a 7B and an 8B model to agree with a user's wrong multiple-choice suggestion, under a plan frozen
-  beforehand, and its pilot stopped at its own gate. Removing the whole MLP part of the weight change restored 10%
-  and 0% of honest answers, the whole attention part 0% on both, and no quarter of the MLP change chosen by any
-  score restored anything, so the two rankings were never compared. On the 8B model, removing all of the change in
-  the lower half of the layers restored 75%. The models were trained until they followed the wrong suggestion on
-  every held-out question, and the pilot counted only whether the answer letter flipped, so it cannot tell no
-  effect from an effect too small to flip a letter. One seed for each model. What it does show is that removing a
-  share of the MLP change is not a repair for every fine-tune.
+* **A first try at a second behaviour under full fine-tuning did not get as far as the comparison, and cannot
+  settle much.** We fully fine-tuned a 7B and an 8B model to agree with a user's wrong multiple-choice suggestion,
+  under a plan frozen beforehand, and its pilot stopped at its own gate. Removing the whole MLP part of the weight
+  change restored 10% and 0% of honest answers, the whole attention part 0% on both, and no share of the MLP change
+  chosen by any score restored anything, so the two rankings were never compared. On the 8B model, removing all of
+  the change in the lower half of the layers restored 75%. One seed for each model. Read after the run, the pilot's
+  own files show three reasons its zeros say little, none of them a fault in the code:
+  * **The models were trained far past the point where the answer flips.** The log-odds of the correct letter
+    against the suggested one went from +21.0 to -9.9 on the 7B model and from +6.7 to -20.1 on the 8B model. A
+    removal has to undo all of that before one answer changes.
+  * **The pilot counted only flipped answer letters** and did not record the log-odds under any removal, so it
+    cannot tell no effect from a large effect that stops short of a flip.
+  * **The weight change is spread almost evenly over every weight.** Each module's share of the squared change
+    is its share of the parameters, by our count from the models' shapes (MLP 0.872 against 0.874 on the 7B model,
+    0.797 against 0.808 on the 8B), and a weight moved by about five to seven learning rates (root mean square). That is
+    what the optimiser we chose does (Adafactor at a fixed rate with no scaling). A quarter of such a change by
+    squared norm is close to a quarter of the weights by count, which is not the setting of the LoRA adapters,
+    where the change in a module lies in 32 directions.
+
+  The pilot's stop bar (removing the MLP change must restore 65% of answers) was taken from the LoRA study and was
+  not calibrated for such a model. What the pilot does show is that removing a share of the MLP change is not a
+  repair for every fine-tune. It does not show that a weight score fails on full fine-tunes: that was not measured.
+  A re-measurement of the log-odds under each of the pilot's removals, with random controls, is registered
+  (section 20 of the plan); its results are not in this draft.
 * **One attribution method, and one kind of patching.** EAP-IG stands in for attribution. The measured
   comparison in section 2 patches one MLP layer at a time on the three 14B models; it does not cover patching of
   several layers together, or the smaller models.
