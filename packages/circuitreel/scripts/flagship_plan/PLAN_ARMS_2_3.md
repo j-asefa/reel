@@ -3498,6 +3498,18 @@ only on where the model ends up). So **the one-step runs finish first** (ranking
 4. `too_fast` rates count toward the eight-rate limit and their curves are kept in `stop.json` like any other
    rate's (the code does both).
 
-**Trillium: not yet answered. Nothing of this amendment trains before it has.** The machines are prepared so that
-the amended run starts when the one-step run ends, only if a go-ahead file has been put there after trillium's
-answer; without it within 30 minutes the machine is released.
+**Trillium, on `81f685a` (this section and the code): approved as a post-hoc amendment, 0 blocking.** Stopping
+the one-step runs would lose the only finished result of section 21 as frozen and the direct comparison of a
+one-step model with a many-step one; what a one-step model cannot give is a path before the flip. Its
+recommendation is windflower's: finish them, then run the amendment. Sound as a post-hoc change because it is
+triggered by a property of the training path alone (the stop step), before any ranking or condition was seen.
+`too_fast` as an overshoot is right; `N = 10` no objection. Its code note (the amended run must not write over
+the one-step run's folder on the same machine) is met by running the amended model in a second working folder
+(`~/a2b`), with the first run's small files copied beside it; its wording note (the search's reason says
+"overshot" when the upper bound came from `too_fast`) is left, the history names the outcome.
+
+**Frozen, 2026-12-01 11:06 UTC, with both reviewers' approval and the owner's choice, as an amendment made after
+seeing data.** Code at `81f685a` (on the machines as `d21ebd7`, which differs only in this section's text). The
+go-ahead file was put on both machines at 11:06 UTC: each starts `R16:l8-ARM-s101:10` when its one-step run has
+ended. New watchers follow the second working folder and end each rental when the amended run ends, or at about
+13:47 UTC whatever the state.
