@@ -30,7 +30,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("repo")
 ap.add_argument("out")
 ap.add_argument("model", choices=["float", "goat"])
-ap.add_argument("step", choices=["norm", "worker", "sets", "finish"])
+ap.add_argument("step", choices=["norm", "worker", "sets", "finish", "helper"])
 ap.add_argument("--gpu", type=int, default=0)
 ap.add_argument("--n", type=int, default=1)
 a = ap.parse_args()
@@ -720,15 +720,19 @@ def step_sets():
     if full:
         conditions += [{"name": f"{d}:outside/fixed", "direction": d, "keys": "outside"} for d in ("removal", "transplant")]
     arith = [f"removal:{n}" for n in ("cmap/fixed", "grad@p*/under", "eap@p*/under", "patch@p*/under", "rand_0@p*/under")]
+    extra = []
+    if os.environ.get("RA_HELPER") or (OUT / "HELPER").exists():     # a helper on the first GPU takes every eighth condition (not the arithmetic rows' five)
+        extra = [c for i, c in enumerate(conditions) if i % 8 == 7 and c["name"] not in arith]
+        conditions = [c for c in conditions if c not in extra]
     by_layer = lambda keys: [sum(1 for k in keys if int(k.split(":")[1]) == layer) for layer in range(lay["layers"])]    # noqa: E731
     put("scores.json", {"grad": dev["grad"], "absgrad": dev["absgrad"], "grad_slice": dev["grad_slice"], "absgrad_slice": dev["absgrad_slice"],
                         "eap": {kname(k): v for k, v in eap_s.items()}, "patch": {kname(k): v for k, v in patch.items()},
                         "contribution_patch": eap["contribution_patch"], "norm_heads": norms["norm_heads"], "norm_slices": norms["norm_slices"]})
     put("sets.json", {"model": MODEL, "p_star": p_star, "p_c": p_c, "fallback": norms["fallback"], "sets": sets, "layer_matched_overlap": controls,
-                      "heads_by_layer": {name: by_layer(s["keys"]) for name, s in sets.items()}, "conditions": conditions, "arithmetic": arith})
+                      "heads_by_layer": {name: by_layer(s["keys"]) for name, s in sets.items()}, "conditions": conditions, "conditions_extra": extra, "arithmetic": arith})
     digest = hashlib.sha256((OUT / "sets.json").read_bytes()).hexdigest()
     (OUT / "sets.sha256").write_text(digest + "\n")
-    log(f"sets written: {len(sets)} sets, {len(conditions)} conditions, sha256 {digest}; G-faith {res['g_faith']['hundred']:.3f}"
+    log(f"sets written: {len(sets)} sets, {len(conditions)} conditions and {len(extra)} for the helper, sha256 {digest}; G-faith {res['g_faith']['hundred']:.3f}"
         f"{' (unfaithful)' if res['g_faith']['unfaithful'] else ''}; cut error {res['g_cut']['cut_error']:.4f}")
 
 
@@ -740,7 +744,12 @@ def step_finish():
         c = get(f"cond-{g}.json")
         assert c["sets_sha256"] == digest, "a worker ran from other sets than the ones written"
         preds.update(c["predictions"])
-    missing = [c["name"] for c in sets["conditions"] if c["name"] not in preds]
+    if sets.get("conditions_extra"):
+        wait_for("cond-extra.done", 1200)
+        c = get("cond-extra.json")
+        assert c["sets_sha256"] == digest, "the helper ran from other sets than the ones written"
+        preds.update(c["predictions"])
+    missing = [c["name"] for c in sets["conditions"] + sets.get("conditions_extra", []) if c["name"] not in preds]
     assert not missing, f"conditions without predictions: {missing[:5]}"
     par = get("parity-0.json")
     res = {"model": MODEL, "smoke": SMOKE, "norms": {k: v for k, v in get("norms.json").items() if k not in ("norm_heads", "norm_slices")},
@@ -754,4 +763,30 @@ def step_finish():
     log(f"result.json written: {len(preds)} conditions; COMPLETE")
 
 
-{"norm": step_norm, "worker": step_worker, "sets": step_sets, "finish": step_finish}[a.step]()
+def step_helper():
+    """A second process on the first GPU (which the first worker leaves idle during the conditions): the conditions
+    the sets put aside for it. It computes no score and no set; predictions do not depend on which GPU ran them."""
+    (OUT / "HELPER").write_text("a helper is running\n")
+    base = load_base()
+    tuned, _ = load_tuned(base, product=False)
+    freeze(base, tuned)
+    log("helper loaded")
+    wait_for("sets.sha256", 7200)
+    sets = get("sets.json")
+    digest = hashlib.sha256((OUT / "sets.json").read_bytes()).hexdigest()
+    out, t2 = {"sets_sha256": digest, "predictions": {}}, time.time()
+    for c in sets.get("conditions_extra", []):
+        host, donor = (tuned, base) if c["direction"] == "removal" else (base, tuned)
+        if c["keys"] == "outside":
+            with moved_outside(host, donor):
+                out["predictions"][c["name"]] = predict(host, held_ids)
+        else:
+            with L.reverted(host, donor, [kparse(k) for k in c["keys"]]):
+                out["predictions"][c["name"]] = predict(host, held_ids)
+    out["seconds"] = round(time.time() - t2, 1)
+    put("cond-extra.json", out)
+    (OUT / "cond-extra.done").write_text("0\n")
+    log(f"helper: {len(out['predictions'])} conditions in {out['seconds']}s")
+
+
+{"norm": step_norm, "worker": step_worker, "sets": step_sets, "finish": step_finish, "helper": step_helper}[a.step]()
