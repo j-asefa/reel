@@ -2795,3 +2795,10 @@ One single H200 on Hyperbolic (about `$4.92/h`), the two models one after the ot
 ### Code
 
 `arm2/b_syc_margin.py` (`run`, `archive`, `upload`), driver step `SYC_MARGIN:Q7_LR:L8_LR`, launcher `ops/b_margin_go.sh`, loop kind `R15` in `ops/a4loop.py`. Results go to `results/sycophancy_ft/rescore/`. Smoke run on the small random model passed on `cpu-test-vm` before the freeze (the same path with two controls a budget, 24 conditions, and the bf16 copy check).
+
+### 20a. An observation received after the freeze and before any result (2026-12-01, from `antelope`; nothing above is changed)
+
+Written while the rental was running and before any margin had been read. In the pilot's `update_norms` each module's share of the squared update is close to its share of the parameter count (`q7-syc-s101`: MLP `0.872` of the norm against `0.874` of the seven projections' parameters; `l8-syc-s101`: `0.797` against `0.808`), and the by-layer shares are nearly flat. That is what fixed-rate Adafactor without scaling gives: near-equal steps on every weight. Two consequences for reading the table, stated now:
+
+* A share `p` of the squared norm is then close to a share `p` of the weights by count, so `neuron_mag` and the random sets are nearly the same kind of selection. A `neuron_mag` lead over the controls is **not expected**, and "the random sets recover about their share" (my prediction above) is what a uniform update predicts, not a finding about the behaviour. The informative lead is `mlp_neuron_grad` over the controls.
+* The run records each condition's share of the norm and not its share of the weights by count. If the result is read against this observation, the count shares are computed afterwards from the archived float32 weights (item 4) with the same selection code, and labelled as added after the freeze.
