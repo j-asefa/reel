@@ -407,3 +407,8 @@ No 14B pass of stage 1 had been run, and no answer of any adapter under any remo
 line was written. What existed: stage 0's `base` and fine-tune answers and their labels, the six coarse
 conditions' development answers of the three entrants, the power table, and the Qwen3 checks on the 0.6B model.
 
+**Added after the launch, for the record:** both reviewers have since approved, with 0 blocking, the commit that
+holds every addition listed above, `cd8a463` (antelope and trillium, each on its own reading of the diff), so the
+deadline guard in `go.sh` has now been read by both. The node was launched at `ac0436f`, which differs from
+`cd8a463` by this plan's freeze section and a log file.
+
