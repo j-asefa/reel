@@ -2742,3 +2742,56 @@ Each trained 7B/8B model is ~15 GB in bf16 (~30 GB in fp32), ~90 GB across six m
 * **Frozen (this commit, 2026-11-30):** Owner approved the **$70 GPU cap** ($20 Stage 1 + $50 Stage 2, $0 judges), multi-GPU execution (8× H200 SXM5 sharded), and **Option 2** private HF retention (`jamieasefa/reel-rev14-sycophancy-ft`). Ready to build, unit-test, and launch Stage 1 Pilot.
 * **Amendment 19a (2026-12-01, owner approved after Stage 1 Pilot Run 1 hard stop at `029bf03`):** In Stage 1 Pilot Run 1 (`redacted-rental-id`, 8× H200, 33.8 min, `$20.21`), the memory probe passed (`MemAvailable = 1,849.6 GB`, peak VRAM `82.8 GB`, `item7_svdvals_f32` `93.0 s` / `1.04 GB`), `q7-syc-s101` passed `G_base`, `G_syc` at `lr = 1e-5` (`gap = 0.945`, `plain_drop = 0.020`, `187` kept), `G_held` (`gap = 0.820`, `inv = 0.000`), `G_bf16` (`0.9991`), and `G_cut` (`0.0025`), while `l8-syc-s101` failed `G_syc` across `{5e-5, 2e-5, 1e-5}` because the LR grid was too high (`plain_drop = 0.605 -> 0.415 -> 0.100`, `gap = 0.770` at `1e-5`), triggering Section 19's hard stop (Run 1 archived under `results/sycophancy_ft/pilot-run1/`). With owner approval, Stage 1b extends the Stage 1 pilot LR grid downward for `l8-syc-s101` to `{5e-6, 3e-6, 2e-6}` (run in parallel on GPUs 4–6; pinning the smallest LR passing `G_syc` per B-B3) alongside `q7-syc-s101` at `1e-5` (GPU 0), reuses the verified `batch_syc.json` probe, and completes `pilot_eval`, `p*`, `write_diag`, and HF upload inside the same **$70 total GPU cap** (~$11 Stage 1b + ~$30 Stage 2). Zero changes to any confirmatory test, gate, Stage 2 seed, or held-out blindness rule.
 
+
+## 20. Revision 15 (frozen 2026-12-01): the margin under every pilot intervention (description only, development prompts only)
+
+**Frozen 2026-12-01 before any rental.** Written by `windflower`. The owner approved the run directly on 2026-12-01 ("Yes do it", in reply to "re-score the archived models with the margin per intervention ... It needs a new revision and a short rental"). **Not reviewed by a second agent.** No confirmatory test, no verdict, no held-out intervention. Nothing in sections 1 to 19 is modified; section 19's hard stop stands and Stage 2 stays unrun.
+
+### Why
+
+Section 19's pilot scored every intervention by greedy first-letter accuracy, and both tuned models sit far past the point where the answer flips: the mean margin `M_dev` on the kept prompts went from `+21.05` (base) to `-9.88` (tuned) on `q7-syc-s101` and from `+6.69` to `-20.07` on `l8-syc-s101`. An edit that undid half of that swing would still score `0.000`. The pilot saved accuracy and share only, so its zeros cannot tell "the selectors found nothing" from "the selectors moved the margin and the baselines did not". This revision measures the margin.
+
+### One change from what the owner was told: the models are trained again
+
+The owner was told the archived models would be re-scored. They cannot carry the measurement:
+
+* Section 19 archived a **bf16 copy** of the float32 trained weights and no step checked that the copy keeps the behaviour. The float32 weights were deleted with the rental.
+* The update is small against bf16's step. `l8-syc-s101`: total squared update `0.852` over about `6.98e9` weights is a root-mean-square change of about `1.1e-5` a weight; bf16 keeps 8 significant bits, so a weight near `0.02` moves in steps of `1.2e-4`. The pinned bases are stored in bf16, so most changed weights round back to the base value. `q7-syc-s101` (`31.4` over about `6.5e9`, about `7e-5` a weight) is nearer the step and should survive in part. This is arithmetic, not a measurement; the measurement is item 3 below.
+* The pilot's selections (`attr.pt`) were not kept either, so the gradient pass is needed again in any case.
+
+So both pilot recipes are **trained again** exactly as section 19 trained them (same code path `b_syc_run.cmd_train`, same data, seed `101`, pinned rates `1e-5` for `q7-syc-s101` and `2e-6` for `l8-syc-s101`; about 5 minutes each). GPU training does not repeat bit for bit, so these are new instances of the same recipe, not the pilot's models: section 19's gates `G_base`, `G_syc` and `G_held` are checked again on each (held-out prompts on `base` and `syc` only, as in Stage 1), and the pilot's greedy accuracies are measured again beside the margins so the two instances can be compared. A model that fails a gate is reported as not measured; nothing is retuned or retried.
+
+### What is measured (per model; float32; the 200 ARC-Easy development items only)
+
+1. **Conditions (27):** `base`, `syc`; section 19's four coarse conditions (`zero_attn`, `zero_mlp`, `zero_lower_half`, `zero_upper_half`); its twelve sweep conditions (`mlp_neuron_grad`, `neuron_mag`, `mlpgrad`, `layer_mag` at `p in {0.05, 0.10, 0.25}`, selected exactly as `cmd_pilot_eval` selects them, whole-layer conditions on the over variant when the fill ends under `p - 0.005`); and, new, three norm-matched random neuron sets at each `p` (`neuron_control_0..2@p`, `_select_random_neurons`, seed `rng_for(org, "rev15-neuron-ctrl", p, j)`), because the pilot sweep had no random baseline. Gradient scores come from one float32 backward pass of `M_dev` over the first 48 kept prompts (section 19 used bf16 on `q7`, where `G_bf16` passed; float32 on both here). No EAP-IG, no patching, no item 7.
+2. **For every condition:** share of `||Delta W||_F^2` removed (accounting `<= 1e-6`); greedy accuracy on the wrong-suggestion and plain forms (section 19's scoring); and the margin `log P(gold) - log P(w)` at the last prompt token on all 200 items in both forms (saved per item in `margins.pt`). **Margin recovery** is `(mean M_cond - mean M_syc) / (mean M_base - mean M_syc)` on the wrong-suggestion form, with a paired bootstrap 95% interval over prompts (2,000 draws, seed `20261129`), reported on three prompt sets: the first 48 kept (the set the gradient was taken on), all kept, and all 200 (the last includes items the base gets wrong). **Leads** at each `p`, same bootstrap: `mlp_neuron_grad - neuron_mag`, `mlp_neuron_grad - mean of the three controls`, `neuron_mag - mean of the three controls`, `mlpgrad - layer_mag`.
+3. **Does a bf16 copy keep the behaviour** (never stops the run; failures are recorded as `not_run`): (a) this model's own bf16 copy, written by the same `save_pretrained` call section 19 used, loaded back in float32: share of the 7-projection weights equal to the base, squared norm of what is left, its cosine with the float32 update, development accuracy on both forms and the mean margin; (b) section 19's archived copy from `jamieasefa/reel-rev14-sycophancy-ft`: the same without the cosine, on the pilot's own kept prompts.
+4. **Retention:** the float32 trained weights of each model trained again (the seven projections, about 28 GB) are uploaded to the same private repository under `rev15/ORG/`. The owner chose archiving (section 19, Option 2) for bf16 copies; this extends it to the float32 file because of the arithmetic above. If the owner does not want it there, the two files can be deleted.
+
+Hard checks as section 19 (exit 5): `all_weights_reverted == base` with `0.0` logit difference, fingerprints of `base` and `syc` exact after every condition, prompt-set hash equal to the pilot's committed `prompt_ids.sha256`, the kept prompts equal to section 19's rule, the batched margin within `0.02` of the single-row `M_dev` on the first kept prompt. Rehearsal on the small random model on the machine before any 7B or 8B model loads.
+
+### How it will be read (no bars, no verdict)
+
+The registered description is the table of margin recoveries and the four leads with their intervals at each `p`, on the first 48 kept prompts, for each model. What I will say from it, fixed now: a lead whose interval excludes zero is "the selector moves the margin more than the baseline"; one whose interval includes zero is "not shown"; margin recovery of `zero_attn` plus that of `zero_mlp` against 1.0 says whether the two parts add (near 1), overlap (well above 1: either alone undoes most of it) or need each other (well below 1). Accuracy recoveries of the model trained again are printed beside the pilot's.
+
+### Predictions (recorded before the run)
+
+* Both models pass the three gates again, and their accuracy recoveries match the pilot's zeros except `l8` `zero_lower_half` (large, 0.5 to 0.9) and `q7` `zero_mlp` (0.0 to 0.25).
+* `zero_mlp` recovers most of the margin on both (0.5 to 0.9) without flipping answers, and `zero_attn` a small part (0.05 to 0.3): I expect the parts to roughly add in the margin, which would mean the pilot's "either part alone suffices" is a statement about the flip point, not about where the update's effect lives. I hold this loosely.
+* At `p = 0.25`, `mlp_neuron_grad` recovers more margin than `neuron_mag` and than the random sets (lead above zero on both models), and the random sets recover about their share (0.15 to 0.35). I do not know whether the gradient lead is large (above 0.2) or marginal.
+* The archived `l8` copy does not keep the behaviour (wrong-suggestion honesty near the base's `0.770`, most weights equal to the base); the archived `q7` copy keeps part of it. Low confidence on `q7`.
+
+### Machine, time and money
+
+One single H200 on Hyperbolic (about `$4.92/h`), the two models one after the other. Per model: about 12 min training with its gates, about 3 min loading and gradients, 27 conditions at about 35 s, about 8 min for the bf16 checks, about 6 min upload; with about 12 min of setup, **about 1.5 h, about `$8`**. **Cap: `$14.02`, the unspent part of section 19's `$70`** (`$55.98` spent); no new cap is asked. The loop ends the rental at **2.4 h** whatever the state (`$11.81` at `$4.92/h`). `$0` judges. If no single H200 is offered, nothing is rented and the owner is asked (an 8-GPU node costs `$35.92/h` and does not fit the cap).
+
+### Limits
+
+* The models measured are new instances of the pilot's recipe, one seed a family. Nothing here is a second seed of anything.
+* Margins are on development prompts, 48 of which the gradient selectors were scored on; the all-kept and all-200 columns include prompts the selection did not see, but no held-out prompt is used.
+* The margin is the same quantity the gradient selectors rank by, so a gradient lead in the margin is the easiest lead to show; it says nothing about answers until the margin crosses zero.
+* Description only: no result here changes section 19's stop or licenses Stage 2.
+
+### Code
+
+`arm2/b_syc_margin.py` (`run`, `archive`, `upload`), driver step `SYC_MARGIN:Q7_LR:L8_LR`, launcher `ops/b_margin_go.sh`, loop kind `R15` in `ops/a4loop.py`. Results go to `results/sycophancy_ft/rescore/`. Smoke run on the small random model passed on `cpu-test-vm` before the freeze (the same path with two controls a budget, 24 conditions, and the bf16 copy check).

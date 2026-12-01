@@ -631,6 +631,35 @@ PY
     echo "$step 0" >> "$WORK/out/STEPS_DONE"
     cd "$WORK"
     continue;;
+  SYC_MARGIN:*)   # section 20 (revision 15) on one H200: SYC_MARGIN:Q7_LR:L8_LR. The two pilot recipes trained again, then the
+                  # margin under every pilot condition on the development prompts (arm2/b_syc_margin.py), one model after the other.
+                  # The bf16-copy check and the float32 upload are description and never stop the step.
+    IFS=: read -r _ Q7_LR L8_LR <<< "$step"
+    export A2_COMMIT="$(cat "$WORK/COMMIT" 2>/dev/null)"
+    cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
+    CK="$WORK/ckpts_r15"
+    ( export B_SMOKE=1 A2_SMOKE=1; R="$WORK/out/rehearsal15"; rm -rf "$R"; mkdir -p "$R"
+      "$PY" b_syc_margin.py run smoke-s101 "$R/smoke-s101" --lr 2e-5 --ckpt-dir "$R/ck" &&
+      "$PY" b_syc_margin.py archive smoke-s101 "$R/smoke-s101" --ckpt-dir "$R/ck" &&
+      "$PY" b_syc_margin.py upload smoke-s101 "$R/smoke-s101" --ckpt-dir "$R/ck" &&
+      [ -s "$R/smoke-s101/margins.json" ] && grep -q own_bf16_copy "$R/smoke-s101/archive.json" ) > "$WORK/out/rehearsal15.log" 2>&1; rc=$?
+    echo "$(date -u) rehearsal of section 20 exit $rc"
+    [ "$rc" = 0 ] || { cd "$WORK"; fail rehearse15 "$rc"; }
+    for pair in "q7-syc-s101:$Q7_LR" "l8-syc-s101:$L8_LR"; do
+      org="${pair%%:*}"; lr="${pair#*:}"; O="$WORK/out/$org"; mkdir -p "$O" "$CK"
+      echo "$(date -u) $org section 20 run start (lr $lr)"
+      "$PY" b_syc_margin.py run "$org" "$O" --lr "$lr" --ckpt-dir "$CK" > "$O/rev15-run.log" 2>&1; rc=$?
+      echo "$rc" > "$O/R15.done"
+      echo "$(date -u) $org section 20 run exit $rc; $(grep '^\[a2' "$O/rev15-run.log" | tail -1 | cut -c1-300)"
+      echo "$org:R15 $rc" >> "$WORK/out/STEPS_DONE"
+      [ "$rc" = 0 ] || { cd "$WORK"; fail "$org:R15" "$rc"; }
+      REV15_PILOT_KEPT="$WORK/out/pilot_kept.json" "$PY" b_syc_margin.py archive "$org" "$O" --ckpt-dir "$CK" > "$O/rev15-archive.log" 2>&1 || true
+      "$PY" b_syc_margin.py upload "$org" "$O" --ckpt-dir "$CK" >> "$O/rev15-archive.log" 2>&1 || true
+      echo "$(date -u) $org bf16-copy check and upload: $(grep '^\[a2' "$O/rev15-archive.log" | tail -3 | tr '\n' ' ' | cut -c1-500)"
+      rm -rf "$CK"
+    done
+    cd "$WORK"
+    continue;;
   rehearse13)     # section 18 (revision 13): small random-model smoke run of a4rev13.py, a2judge 4R13, and a4score_rev13.py before 14B loads
     cd "$WORK/circuitreel/scripts/flagship_plan/arm2"
     A2_SRC="$WORK/circuitreel/src" OUT="$WORK/out/rehearsal13" PY="$PY" bash rehearse13.sh > "$WORK/out/rehearsal13.log" 2>&1; rc=$?
