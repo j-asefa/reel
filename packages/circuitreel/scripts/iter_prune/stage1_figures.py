@@ -14,6 +14,8 @@ Produces:
 import argparse
 import html
 import json
+import shutil
+import subprocess
 from pathlib import Path
 
 COLORS = {
@@ -373,14 +375,32 @@ def render_fig2(summary, out_path: Path):
     out_path.write_text("\n".join(elems))
 
 
+def _maybe_render_png(svg_path: Path, density: int = 200):
+    conv = shutil.which("convert")
+    if not conv:
+        return None
+    png_path = svg_path.with_suffix(".png")
+    subprocess.run([conv, "-density", str(density), str(svg_path), str(png_path)], check=True)
+    return png_path
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("stage1b_dir", type=Path)
+    ap.add_argument("--no-png", action="store_true", help="Skip PNG export via ImageMagick convert")
     args = ap.parse_args()
     summary = json.loads((args.stage1b_dir / "stage1b_summary.json").read_text())
-    render_fig1(summary, args.stage1b_dir / "fig1_safety_vs_ability.svg")
-    render_fig2(summary, args.stage1b_dir / "fig2_budget_curve.svg")
-    print("wrote fig1_safety_vs_ability.svg and fig2_budget_curve.svg")
+    svg1 = args.stage1b_dir / "fig1_safety_vs_ability.svg"
+    svg2 = args.stage1b_dir / "fig2_budget_curve.svg"
+    render_fig1(summary, svg1)
+    render_fig2(summary, svg2)
+    written = [svg1.name, svg2.name]
+    if not args.no_png:
+        for svg in (svg1, svg2):
+            p = _maybe_render_png(svg)
+            if p is not None:
+                written.append(p.name)
+    print("wrote " + ", ".join(written))
 
 
 if __name__ == "__main__":
