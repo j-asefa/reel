@@ -1,6 +1,6 @@
 # All-trained-projection rank-1 weight-gradient selection on Goat-7B (and optional Part 2: FLoat-7B)
 
-**Status: DRAFT 3 (2026-12-02 UTC) — NOT FROZEN. Written by grebe for windflower's Round 2 review before seeking the owner's word on spend. Nothing has been rented, downloaded, or run.**
+**Status: DRAFT 4 (2026-12-02 UTC) — NOT FROZEN. Written by grebe; addresses windflower's Round 2 threshold fix and notes on `fafc2f7` for Part 1 design approval. Freeze waits on the owner's word on money (no kill by default, or a hard cap) and rehearsal. Nothing has been rented, downloaded, or run.**
 
 > **The owner's request (relayed by windflower, thread `2c7262c6`):**
 > *"Wait we didn't try all projection one shot or iter5x5_all on float or goat did we?"* → *"Have grebe draft a plan for it and iterate with you. Using multiple GPUs if we can."* → *"We're doing one shot all + iteration 5x5 all right?"* (Yes: both run as full registered arms.)
@@ -22,7 +22,7 @@ Does Stage 1's result reach beyond emergent-misalignment LoRAs to a non-safety t
 * At whole-head grain (`p* = 0.1064` on Goat, `p* = 0.1200` on FLoat), **reverting** the gradient's heads broke both models (`0.303` and `0.408` against Llama's `0.681`, `46%` and `39%` off-object), so every registered removal test read `undecided (breaks)`.
 * **Transplanting** those heads into Llama-7B did not break either model: at `p*`, EAP-IG's heads carried **`0.988`** of Goat's gain (`0.653` on FLoat), whereas the signed gradient's heads carried **`0.870`** on Goat (`0.958` on FLoat), unsigned `absgrad` carried **`0.403`** on Goat (`-0.061` on FLoat), and head-projection slices (`grad_slice`) carried **`1.334`** (`1.304` on FLoat).
 
-> **Plain expectation for the owner before funding Part 1:** On our own pre-run expectation, **Goat's informative budgets are the small ones (`5%` primary and `2.5%` descriptive curve)**, because `removal_check` already measured EAP-IG carrying `0.988` of Goat's gain at `10.6%`—so `10%` and `25%` on Goat are likely to sit at EAP-IG's ceiling. **FLoat-7B (optional Part 2, where EAP-IG carried `0.548` at `10%` and `0.234` at `5%`) is where a decisive comparison at Stage 1's budgets is likelier.** Part 2 still stays separately implemented and separately frozen after Part 1 so Goat is clean rather than both rushed.
+> **Plain expectation for the owner before funding Part 1:** On our own pre-run expectation, **Goat's informative budgets are the small ones (`5%` primary and `2.5%` descriptive curve)**, because `removal_check` already measured EAP-IG carrying `0.988` of Goat's gain at `10.6%`—so `10%` and `25%` on Goat are likely to sit at EAP-IG's ceiling. **FLoat-7B (optional Part 2, estimate `~$42–$47` GPU, where EAP-IG carried `0.548` at `10%` and `0.234` at `5%`) is where a decisive comparison at Stage 1's budgets is likelier.** Part 2 still stays separately implemented and separately frozen after Part 1 so Goat is clean rather than both rushed.
 
 **Headline questions (stated so the method can lose, reported in fixed order):**
 
@@ -30,7 +30,7 @@ Does Stage 1's result reach beyond emergent-misalignment LoRAs to a non-safety t
 2. **Signed variant (`one_shot_all_signed`, `+grad`, reported SECOND) vs EAP-IG:** Same registered comparison and dedicated matched controls for the signed score chosen for this arithmetic fine-tune (where helping and hurting weights mix).
    * **Pre-registered divergence rule:** If `one_shot_all` (unsigned) loses or ties low while `one_shot_all_signed` succeeds, the results and paper state verbatim: **"the method as tested blind did not carry over; a signed variant chosen for this fine-tune did"**—a method change made after seeing head-grain results on this model, read strictly as such.
 3. **Iterative rounds (`iter5x1` at `5%`; `iter2x5` at `10%`; `iter5x5` at `25%`) — both Stage 1's removal-side schedule and transplant-native additive schedule — for BOTH selectors:** Registered against `eap` (`P1b`) and against the corresponding one-shot arm (`P2`, with a headroom-vs-ceiling rule fixed in advance), so the plan states plainly whether iterative rounds add anything here or not.
-4. **Outcomes stated symmetrically:** In a headroom budget (`carried_01(eap) < 0.85`), **`fails (EAP-IG is as good or better)`** is an explicit, informative registered verdict—not a failure of the run. At a ceiling budget (`carried_01(eap) >= 0.85`), the verdict is **`ceiling (tie)`** or **`ceiling (EAP-IG ahead)`** and never `holds`—"tied at the top" and "lost" never share a word.
+4. **Outcomes stated symmetrically:** In a headroom budget (`carried_01(eap) < 0.75`, leaving room for the `+0.25` bar on `carried_01 <= 1.0`), **`fails (EAP-IG is as good or better)`** is an explicit, informative registered verdict—not a failure of the run. At a ceiling budget (`carried_01(eap) >= 0.75`), the verdict is **`ceiling (tie)`** or **`ceiling (EAP-IG ahead)`** and never `holds`—"tied at the top" and "lost" never share a word.
 5. **Grain against signal (explicit fresh comparison):** `one_shot_all` / `one_shot_all_signed` rank `8,192` rank-1 singular triples whereas `eap` ranks `1,024` whole attention heads (same finer-unit asymmetry as Stage 1). We therefore run fresh whole-head gradient arms (**`grad_head_abs`** and **`grad_head_signed`**) at **every budget (`0.025`, `0.05`, `0.10`, `p*`, `0.25`)** so rank-1 gradient, whole-head gradient, and whole-head EAP-IG can be read at the exact same budgets to separate unit grain from ranking signal.
 
 ---
@@ -222,24 +222,30 @@ Following the owner's instruction (*"We're doing one shot all + iteration 5x5 al
 
 ### Registered tests, ceiling rules, and fixed reporting order
 
+> **Pre-registered sole headline test:** **`P1-abs` at `p = 0.05`, read with `S1-abs`** — testing whether Stage 1's exact blind selector (`one_shot_all`, unsigned `|grad|`) beats faithful EAP-IG (`eap`) at `5%` of $\|\Delta W\|_F^2$ while separating from unstratified random, its own projection-matched random, and magnitude controls (`S1-abs`).
+
+**Multiplicity:** No formal correction for multiplicity is applied across the registered secondary lines; the single headline (`P1-abs` at `p = 0.05` with `S1-abs`) and the fixed reporting order are the protection, and any single secondary line that holds among many that do not is to be read as such.
+
 All intervals use paired bootstrap over the `928` disjoint contexts (`2,000` draws, seed `20261202`), recomputing `carried_01 = clip(carried, 0, 1)` inside every draw. Every-pairing rule applies if any whole-head arm has both `under` and `over` variants.
+
+**Why the two headroom thresholds differ (`1 - bar`):** Because `carried_01` cannot exceed `1.0`, a budget leaves room to clear a superiority bar only when `carried_01(comparator) < 1 - bar`—that is **`< 0.75` for `P1` / `P1b`** (bar `0.25`) and **`< 0.85` for `P2`** (bar `0.15`). `S1` and `S2` have no ceiling branch and need none: a control that carries `0.75` or more is itself the finding.
 
 #### Rule 1: `P1` and `P1b` (Candidate arm vs `eap`, at `p = 0.05` [PRIMARY], `0.10`, and `0.25`)
 Classified **solely from `carried_01(eap)` before reading the candidate**:
-* **Headroom (`carried_01(eap) < 0.85`):**
+* **Headroom (`carried_01(eap) < 0.75`):**
   * **`holds (gradient)`:** candidate not `breaks`, `Delta >= +0.25`, lower 95% CI `> +0.10`, **and `S1` holds** for that candidate.
   * **`holds (not separated from controls)`:** candidate passes P1 bar, but `S1` does not hold.
   * **`fails (EAP-IG is as good or better)`:** `Delta <= +0.05` and upper 95% CI `<= +0.20`.
   * **`fails (breaks)`:** candidate flagged `breaks`.
   * **`undecided`** (or `undecided (comparator breaks)` if `eap` breaks while candidate does not): otherwise.
-* **Ceiling (`carried_01(eap) >= 0.85`):** *(never reads `holds`; distinct vocabulary from headroom `fails`!)*
+* **Ceiling (`carried_01(eap) >= 0.75`):** *(never reads `holds`; distinct vocabulary from headroom `fails`!)*
   * **`ceiling (tie)`:** candidate not `breaks`, `carried_01(cand) >= carried_01(eap) - 0.05`, **and** paired context bootstrap lower 95% CI of `carried_01(cand) - carried_01(eap) > -0.15` (`S1` and `S2` verdicts printed beside it; at `hw <= 0.092` in `power.json`, a true tie passes cleanly without false `EAP-IG ahead` calls).
   * **`ceiling (EAP-IG ahead)`:** candidate flagged `breaks`, OR `carried_01(cand) < carried_01(eap) - 0.05`, OR lower 95% CI of `carried_01(cand) - carried_01(eap) <= -0.15`.
 
 **Overall `P1` reading across the three budgets (`0.05`, `0.10`, `0.25`), evaluated separately for unsigned `one_shot_all` (reported FIRST) and signed `one_shot_all_signed` (reported SECOND):**
-* If **`p = 0.05` has headroom** (`carried_01(eap@0.05) < 0.85`): the overall verdict IS `p = 0.05`'s verdict, with `0.10` and `0.25` reported beside it.
-* If **all three registered budgets are at ceiling** (`carried_01(eap) >= 0.85` at `0.05`, `0.10`, and `0.25`): the overall superiority verdict is **`N/A (all registered budgets at ceiling)`**, reporting `ceiling (tie)` vs `ceiling (EAP-IG ahead)` at each budget plus `S1`/`S2` and the `2.5%` descriptive curve. **Fixed paper claim boundary if that occurs:** the run cannot test superiority of the gradient over EAP-IG above `5%`; it reports only whether each selector matches EAP-IG at ceiling and separates from controls, pointing to the `2.5%` curve and Part 2 (FLoat-7B) for an unsaturated test.
-* If `p = 0.05` is at ceiling while `0.10` or `0.25` had headroom: overall reads `N/A (primary budget at ceiling)` with the secondary headroom verdict printed beside it.
+* If **`p = 0.05` has headroom** (`carried_01(eap@0.05) < 0.75`): the overall verdict IS `p = 0.05`'s verdict, with `0.10` and `0.25` reported beside it.
+* If **all three registered budgets are at ceiling** (`carried_01(eap) >= 0.75` at `0.05`, `0.10`, and `0.25`): the overall superiority verdict is **`N/A (all registered budgets at ceiling)`**, reporting `ceiling (tie)` vs `ceiling (EAP-IG ahead)` at each budget plus `S1`/`S2` and the `2.5%` descriptive curve. **Fixed paper claim boundary if that occurs:** EAP-IG already carried `>= 0.75` of Goat's gain at every registered budget down to `5%`, leaving no room for the `+0.25` bar on `carried_01`; the run reports only whether each selector matches EAP-IG at ceiling and separates from controls, pointing to the `2.5%` curve and Part 2 (FLoat-7B) for an unsaturated test.
+* If `p = 0.05` is at ceiling (`>= 0.75`) while `0.10` or `0.25` had headroom: overall reads `N/A (primary budget at ceiling)` with the secondary headroom verdict printed beside it.
 
 #### Rule 2: `P2` (Iterative rounds vs one-shot, at `p = 0.05` [PRIMARY, `5×1%`], `0.10` [`2×5%`], and `0.25` [`5×5%`])
 Classified **solely from `carried_01(one_shot)` before reading the iterative arm** (evaluated separately for unsigned and signed, and for Scheme A removal-side [`P2a`] and Scheme B additive [`P2b`]):
@@ -292,7 +298,7 @@ Simulated before any rental (`$0`) on Goat's held-out gain (`0.6813 → 0.8348`,
 
 * All gates, parity, and sign checks pass; `G-faith >= 0.75` (`eap` faithful).
 * **Unsigned Stage 1 selector (`one_shot_all`):** Likely **fails** against `eap` at `0.05` (`fails (EAP-IG is as good or better)`) and reads `ceiling (EAP-IG ahead)` at `0.10` / `0.25`, carrying `~0.25–0.55` (similar to `absgrad`'s `0.40` at head grain)—triggering the pre-registered divergence sentence that the blind unsigned method did not carry over.
-* **Signed selector (`one_shot_all_signed`):** At **`p = 0.05` (primary)**, `eap` is likely unsaturated (`~0.35–0.65`, given FLoat's `0.23` at `5%` and Goat's `0.99` at `10.6%`), giving `one_shot_all_signed` a genuine shot at **`holds (gradient)`** (`S1-05` and `S2-05` holding) or `undecided` if `eap@0.05` is already `~0.75`. At **`p = 0.10` and `p = 0.25`**, `eap` sits at ceiling (`>= 0.85`), so `P1-signed` reads **`ceiling (tie)`** (with raw uncapped `one_shot_all_signed` overshooting Goat at `~1.15–1.35`, like `grad_slice`'s `1.334`), while `S1-10`/`S2-10` hold and `S2-25` narrows as `lower@0.25` rises.
+* **Signed selector (`one_shot_all_signed`):** At **`p = 0.05` (primary)**, if `eap@0.05` sits in headroom (`~0.35–0.65`, given FLoat's `0.23` at `5%` and Goat's `0.99` at `10.6%`), `one_shot_all_signed` has a genuine shot at **`holds (gradient)`** (with `S1-05` and `S2-05` holding); if `eap@0.05` lands in `[0.75, 0.85)` (or higher), under the corrected `0.75` threshold `P1-signed` enters the ceiling branch and reads **`ceiling (tie)`** (with `one_shot_all_signed` matching or exceeding `eap` on raw uncapped `carried`, while `S1-05` and `S2-05` hold) rather than reading `undecided` under a mislabelled headroom branch. At **`p = 0.10` and `p = 0.25`**, `eap` sits at ceiling (`>= 0.75`), so `P1-signed` reads **`ceiling (tie)`** (with raw uncapped `one_shot_all_signed` overshooting Goat at `~1.15–1.35`, like `grad_slice`'s `1.334`), while `S1-10`/`S2-10` hold and `S2-25` narrows as `lower@0.25` rises.
 * **Rounds (`P2`):** At `0.05` (`5 × 1%`), additive `iter5x1_all_signed_add` may match or modestly edge `one_shot_all_signed` while removal-side `iter5x1_all_signed` risks degrading if removing `1%–4%` already breaks Goat. At `0.10` and `0.25`, signed `P2` likely reads `N/A (ceiling)` on behaviour (with `ceiling (regression)` risk for removal-side `iter5x5_all_signed` if round 1 breaks Goat).
 * **Grain vs signal:** `one_shot_all_signed` likely exceeds fresh `grad_head_signed` at `0.05` and `0.025` (finer rank-1 pieces concentrate gain faster, just as `grad_slice` exceeded `grad` in `removal_check`).
 * **Removal (description):** At `10%` and `25%`, signed arms break Goat; at `2.5%` (and possibly `5%`), rank-1 removal may stay above `0.661` and yield non-breaking descriptive removal rows.
@@ -374,7 +380,7 @@ Measured anchors from `../removal_check/results/part_a/goat/worker-*.log` and `d
   * `ga.py` (`norm`, `worker --gpu i --n N`, `sets`, `finish`), `ga_node.sh`, `watch_ga.py` (25-min no-progress hang guard, `1.5×` overrun note, optional `--hard-cap-minutes`, confirm-unlisted loop), `gscore.py` (paired context bootstrap + fixed-order verdict printer), `gfigures.py`.
   * Unit tests in `tests/test_goat_allproj.py` (run via `scripts/remote-test.sh` before any rental).
 * **Figure specification (`gfigures.py`, zero extra GPU):**
-  * **Reference lines:** Horizontal dashed line at **`1.0`** labelled **`"Goat (whole adapter)"`** and at **`0.0`** labelled **`"Llama (base)"`** (plus the `0.85` ceiling-classification band lightly marked where relevant).
+  * **Reference lines:** Horizontal dashed line at **`1.0`** labelled **`"Goat (whole adapter)"`** and at **`0.0`** labelled **`"Llama (base)"`** (plus light ceiling-threshold markers at `0.75` for `P1`/`P1b` and `0.85` for `P2` where relevant).
   * **Every control seed plotted individually** (all 3 `rand_all`, all 3 `rand_proj_matched_*`, all 3 `rand_band_proj_*` — never collapsed to a mean).
   * **Clipped vs unclipped visually distinguishable:** Filled marker at registered **`carried_01`** (`[0, 1]`), connected by a thin vertical stem to a hollow/open marker at raw uncapped **`carried`** whenever raw `carried > 1.0` or `< 0.0`.
   * **Plain arm names matching Stage 1's figures where the arm is the same:** `gradient, all projections (one shot)` [`one_shot_all`, unsigned], `gradient, all projections (one shot, signed)` [`one_shot_all_signed`], `gradient, all projections (iterative)` [`iter5x1_all` / `iter2x5_all` / `iter5x5_all`], `gradient, all projections (iterative, signed)` [`iter*_all_signed`], `gradient, all projections (iterative, additive)` [`iter*_all_add`], `gradient, all projections (iterative, additive, signed)` [`iter*_all_signed_add`], `EAP-IG attribution` [`eap`], `gradient, whole heads (unsigned / signed)` [`grad_head_abs` / `grad_head_signed`], `largest singular values` [`sigma_all`], `random` [`rand_all_0..2`], `random, projection share matched` [`rand_proj_matched_*`], `depth alone (lower layers)` [`lower`], `random, depth & projection matched` [`rand_band_proj_*`].
@@ -401,3 +407,7 @@ Measured anchors from `../removal_check/results/part_a/goat/worker-*.log` and `d
 | **N4** Non-breaking removal at `2.5%`/`5%` | Stated in Section 4: any non-breaking removal row is reported with its 95% CI strictly as description. |
 | **N5** Figures | Specified individual seeds, `1.0` `"Goat (whole adapter)"` & `0.0` `"Llama (base)"` lines, filled-clipped + hollow-unclipped stems, and Stage 1 plain arm names in Section 9. |
 | **N6** Summary placement | Required not-blind and not-retain-skill statements in the top summary of `RESULTS.md` (Sections 3 & 9). |
+
+* **windflower, Round 2 on `fafc2f7`: 1 blocking (headroom threshold for `P1`/`P1b`), 4 notes.** Applied in **Draft 4** (this commit):
+  * **Blocking:** Moved `P1` / `P1b` headroom threshold from `< 0.85` to **`< 0.75`** (`1 - 0.25` on clipped `carried_01 <= 1.0`, matching `P2`'s `< 0.85` = `1 - 0.15`), updated Rule 1, the overall across-budget rule, Section 1, and Figure reference lines, and stated in one line why the two thresholds differ and why `S1`/`S2` have no ceiling branch.
+  * **N1–N4:** Named the single sole headline sentence (`P1-abs` at `p = 0.05`, read with `S1-abs`) at the top of the tests section (1); added the multiplicity protection sentence (2); updated the signed-selector expectation at `0.05` for `eap ∈ [0.75, 0.85)` under the corrected `0.75` rule (3); carried Part 2's current `~$42–$47` estimate into the Section 1 callout to the owner as well as Section 8 (4).
