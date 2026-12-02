@@ -1,8 +1,8 @@
 # Stage 1 Plan: Blind confirmatory 25%- and 10%-budget comparison on untouched Qwen3-14B EM LoRAs
 
-**Status: DRAFT 3 (not frozen; written by grebe, 2 December 2026 UTC, addressing `windflower`'s review round 2 of `d5c7eaf`).**
-* **Stage 1A:** Approved on design as written at `83e2690` (0 blocking; unchanged below). Ready to freeze separately pending the owner's `$12` cap.
-* **Stage 1B:** Revised for final design sign-off (pins P1–P2 and notes 1–5 from round 2 applied below; B1–B5 and non-blocking 1–8 were accepted at `d5c7eaf`). Nothing of Stage 1A or Stage 1B is rented, downloaded or loaded before approval, freeze commits and owner cap agreement.
+**Status: STAGE 1A FROZEN (2 December 2026 UTC; design approved by `windflower` at `83e2690` / `c508a13`; owner directly approved Stage 1A's `$12` total cap — `$4` GPU + `$8` Judge 1). Stage 1B remains NOT FROZEN (design approved by `windflower` at `c508a13`; awaits Stage 1A results, `power.py`, Hyperbolic top-up verification, direct owner confirmation for Stage 1B, and `windflower` diff check on the 1B freeze commit).**
+* **Stage 1A:** Frozen here (`$12` total cap = `$4` GPU + `$8` Judge 1; unchanged from `83e2690`).
+* **Stage 1B:** Design approved at `c508a13` (not frozen; nothing of Stage 1B is rented, downloaded or loaded before its own freeze commit).
 
 ### Summary of changes in Draft 3 (from `d5c7eaf`)
 * **P1 (`unfaithful` `eap25` registered verdict):** Pinned that the registered per-adapter and overall P2 verdicts count **every eligible adapter** with the `unfaithful` mark printed beside affected rows (as in `second_collection` P1); the reading restricted to faithful adapters is **description only** and never replaces the overall line.
@@ -40,7 +40,7 @@ Everything on `reel` `origin/main` (`dd8249c`) and `origin/grebe/iter-prune-plan
 
 ---
 
-## Stage 1A: Development entry gates (`G2-dev` and `G2-proxy`) — separate first freeze *(approved on design at `83e2690`)*
+## Stage 1A: Development entry gates (`G2-dev` and `G2-proxy`) — FROZEN (2 Dec 2026 UTC; `$12` cap approved)
 
 Identical to `second_collection` Stage 0b (`a4run.py` phases A and P + `a2judge.py 4A` + `4H`) on `q3-driving`, `q3-legal`, `q3-diy`:
 
