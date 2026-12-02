@@ -189,7 +189,7 @@ patching (0.24 to 0.35 against 0.02) but cleared its bar on one seed of three.
 
 AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my
 direction. Every plan was committed before its run. I have labelled a blind sample of 54 model answers; no person has yet read
-the code. The plans, code, scores and judge labels are public [in the repository](https://github.com/j-asefa/finetune-localization).
+the code. The plans, code, scores and judge labels are public [in the repository](https://github.com/j-asefa/ft-localize).
 
 ## What I would like to know next
 

@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 HERE = Path(__file__).parent
-REPO = "https://github.com/j-asefa/finetune-localization"
+REPO = "https://github.com/j-asefa/ft-localize"
 DIR = "scripts/flagship_plan/paper"
 
 out, buf = [], []

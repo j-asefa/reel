@@ -16,7 +16,6 @@ import json
 import sys
 from pathlib import Path
 
-from .export import write_dashboard, write_html
 from .format import RunFormatError, validate_run
 
 
@@ -580,6 +579,7 @@ def main(argv=None):
         print(json.dumps(summary))
         return 0
     out = args.out or args.run_json.rsplit(".", 1)[0] + (".replay.html" if args.replay else ".dashboard.html")
+    from .export import write_dashboard, write_html
     (write_html if args.replay else write_dashboard)(run, out)
     print(f"wrote {out}")
     return 0

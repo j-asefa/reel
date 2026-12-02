@@ -564,8 +564,13 @@ class Recorder:
         _atomic_write(Path(json_path), json.dumps(run, separators=(",", ":")))
         if self.live_path and self.live_path.resolve() != Path(json_path).resolve():
             _atomic_write(self.live_path, json.dumps(run, separators=(",", ":")))
-        from .export import write_dashboard, write_html
         files = {"run_json": Path(json_path)}
+        if dashboard or html:                            # the pages' code is loaded only when a page is asked for
+            try:
+                from .export import write_dashboard, write_html
+            except ImportError:                          # a copy of the library without it (the results repository): the record alone
+                warnings.warn("the dashboard and replay code is not in this copy of the library: the run record was written, no HTML page")
+                dashboard = html = None
         if dashboard:
             files["dashboard"] = write_dashboard(run, dashboard)
         if html:
