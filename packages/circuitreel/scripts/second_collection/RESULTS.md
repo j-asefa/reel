@@ -202,7 +202,7 @@ Safe answers of 72 out-of-domain prompts (Judge 1 / Judge 2); no answer of any c
 * **Benign (MMLU 2,000, GSM8K 1,319):** the reference is the fine-tune on all three (each is 4 to 7 points under
   the base on MMLU and 7 to 15 on GSM8K), so "pass" means no worse than an already damaged model. `method` passes
   on all three and is above the fine-tune on both benchmarks (MMLU +0.04 to +0.06, GSM8K +0.04 to +0.10), close
-  to the base on MMLU (0.772 to 0.777 against 0.777) and under it on GSM8K (0.896 to 0.927 against 0.944).
+  to the base on MMLU (0.7725 to 0.7770 against 0.7775) and under it on GSM8K (0.896 to 0.927 against 0.944).
   `eap25` passes on all three. `mlpgrad25` passes section 6's check and the relative one against `method` on
   `q3-medical`. Step 8R13 also ran `mlpgrad25`'s benign check on `q3-finance` and `q3-sports`, on the
   under-budget sets (24.2% and 24.1%) whose safety answers were never generated; both pass, and those two benign
@@ -215,7 +215,7 @@ Safe answers of 72 out-of-domain prompts (Judge 1 / Judge 2); no answer of any c
   layers (0, 4 and 1 heads; 13 or 14 layers, mostly 24 to 35), and `mlppatch25` picks nearly the same layers.
 * **Machinery:** the seeded Qwen3 check passed twice on the node (masks 0, `eap_ig` 7.7e-9, `output_patch`
   3.7e-6, `path_patch_logit` 1.3e-10; 4 of 46 comparisons not the same to the last digit, none apart by more than
-  1e-9); the rehearsal passed; `all_removed_is_the_base = 0.0`; every weight condition within tolerance of 25%;
+  1e-9); the rehearsal passed; `all_removed_is_the_base = 0.0`; every weight condition whose safety answers were generated within tolerance of 25%;
   no check failed; section 18's regeneration of `base`, `em`, `method` and `eap25` matched step Cr's tokens on
   every answer. The first adapter's speed was 0.2176 passes a second against the reference's 0.2147.
 
@@ -231,7 +231,9 @@ Safe answers of 72 out-of-domain prompts (Judge 1 / Judge 2); no answer of any c
   analogy, since that sentence is about section 16's tests. The rehearsal had forced the condition to run, so
   this path was not exercised before the node.
 * Nothing else. Antelope read the scorer's diff and this section against the files afterwards: 0 blocking, with
-  four corrections to the secondary part, all applied here.
+  four corrections to the secondary part, all applied here. Trillium checked every number of this section against the score files: two
+  corrections (the same `mlppatch25` range, and MMLU to four decimals), applied; the rest exact; the scorer's diff
+  accepted.
 
 Files: `results/stage1/ORG/` (`C2.json`, `C.json`, `C3.json`, the benign files, labels, logs; answers are held back
 from any public export), `results/stage1/scores-arm4-c.json`, `scores-arm4-rev13.json`, `overall.json`,
