@@ -161,9 +161,11 @@ patching (0.24 to 0.35 against 0.02) but cleared its bar on one seed of three.
 
 ## What I am not claiming
 
-* **One behaviour, one collection, one recipe.** The main comparison is on nine emergent-misalignment LoRA
-  adapters from one public collection, all rank 32 on every attention and MLP projection across three base models.
-  Outside these adapters I have no evidence that the weight ranking beats attribution — and I do have a sycophancy
+* **One behaviour, two collections of one kind of recipe.** The main comparison is on nine emergent-misalignment
+  LoRA adapters from one public collection, all rank 32 on every attention and MLP projection across three base
+  models; the registered repeat on three adapters of a second collection (Qwen3-14B, same rank and projections)
+  held on two and was undecided on the third, "undecided" overall.
+  Outside emergent-misalignment LoRAs I have no evidence that the weight ranking beats attribution — and I do have a sycophancy
   pilot with a 12-step rank-32 LoRA where the three rankings did about equally well at whole-block grain, and two
   related entity-tracking models where EAP-IG's choice of heads carries most of the gain ("Where it did not hold"
   above). The paper's limits give the full numbers.
@@ -171,9 +173,10 @@ patching (0.24 to 0.35 against 0.02) but cleared its bar on one seed of three.
   patching, largest pieces, random pieces and the activation directions I tried on these adapters. That does not
   mean it is the best possible edit.
 * **Not a dependable fix.** On the 14B finance model the registered rank-one method recovers under half (0.44),
-  and I do not know why whole layers ranked by the same score do better there (0.82).
-* **One attribution method, and a missed faithfulness check.** EAP-IG missed its own faithfulness check on the 14B
-  models. I looked into why and describe it in the paper. On the one model I examined, the check and the score
+  and I do not know why whole layers ranked by the same score do better there (0.82). On the second
+  collection's finance adapter it recovers 0.11 / 0.20, about what random removals do.
+* **One attribution method, and a missed faithfulness check.** EAP-IG missed its own faithfulness check on all three
+  14B models of the first collection and on two of the three in the second. I looked into why and describe it in the paper. On the one model I examined, the check and the score
   measure different things. The follow-up with measured patching covers whole MLP layers on the three 14B models
   only.
 * **The judges are models.** I labelled 54 answers blind and agreed with them on safe against not safe about 70%

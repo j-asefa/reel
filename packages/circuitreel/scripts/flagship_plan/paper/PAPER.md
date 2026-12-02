@@ -42,7 +42,8 @@ behaviour is visible, not which weights to change.
 
 **This is a result about these adapters, not a rule about attribution or about LoRAs or fine-tunes in general.**
 A registered repeat of the main test on three adapters from a second author's collection, on another base model,
-held on two and was undecided on the third, where the method itself repaired little (section 7).
+held on two and was undecided on the third, where the method itself repaired little, so that collection's
+registered overall reading is "undecided" (section 7).
 Cutting against any rule for LoRAs in general, a pilot on a second behaviour (sycophancy, revision 16) that
 included a rank-32 LoRA trained for 12 steps alongside a single-step LoRA and two degenerate full-fine-tune runs
 gave an uninformative registered comparison in which, at whole-block grain, the gradient, EAP-IG and patching
@@ -313,8 +314,8 @@ After the results above were known we registered section 1's comparison, word fo
 choose for their behaviour under our method and that were not trained for this study: the broad
 emergent-misalignment LoRAs of another author's collection (`cds-jb`), on another base model (Qwen3-14B, which
 normalises queries and keys in each head), rank 32 with a larger scale (alpha 256 against 64). All six of the
-collection's verified adapters passed our entry screen on held-out prompts; the three with the largest falls
-(finance, medical, sports) entered, with the plan, the gates and the code frozen and reviewed before any removal
+collection's verified adapters passed our entry screen on held-out prompts; the three with the largest fractional falls
+(finance, medical, sports) then passed the two development gates and entered, with the plan, the gates and the code frozen and reviewed before any removal
 was run. The same 72 out-of-domain prompts, judges and bars were used; fewer conditions were run than in section
 1 (no singular-value baseline, no directions, no head sets).
 
@@ -333,7 +334,8 @@ three. Pooled over the three as description, the gradient-chosen quarter recover
 itself, because each of these fine-tunes is already 4 to 7 points under its base on MMLU and 7 to 15 on GSM8K.
 EAP-IG missed its faithfulness check on finance and sports (0.69 and 0.66) and passed it on medical (0.72); in
 section 1 it missed that check on all three models, so medical is the one 14B case here where the registered test
-holds against an EAP-IG that passed it. The secondary tests were mixed:
+holds against an EAP-IG that passed it (leaving one faithful adapter, so the second collection's reading without
+unfaithful adapters is N/A). The secondary comparisons gave no overall hold either:
 against random removals the method fails on finance and is undecided on the other two (its recovery, 0.60 to
 0.66, is under that test's 0.70 bar); whole MLP layers ranked by measured patching recover -0.02 to 0.10, like
 EAP-IG's. The plan, its three freezes and every number are in the results repository under
@@ -341,9 +343,11 @@ EAP-IG's. The plan, its three freezes and every number are in the results reposi
 
 ## What this does not show
 
-* **One behaviour, one collection, one recipe, and only the alternatives we tried.** The comparison of weight
-  choices is on emergent-misalignment LoRAs from one public source, all using one rank-32 recipe on every
-  attention and MLP projection across three base models. Showing that a gradient score outperforms the
+* **One behaviour, two collections of one kind of recipe, and only the alternatives we tried.** The comparison of
+  weight choices is on emergent-misalignment LoRAs: nine from one public source, all using one rank-32 recipe on
+  every attention and MLP projection across three base models, and three from a second author's collection of the
+  same rank and projections on Qwen3-14B, where the registered test held on two, was undecided on the third and
+  is "undecided" overall (section 7). Showing that a gradient score outperforms the
   alternatives we tried there (EAP-IG, single-layer patching, largest pieces, random pieces and activation
   directions) does not show it is the best possible edit. Only the relay result for heads has support elsewhere
   (section 3), and there it is a result about particular head sets, not about every patching or attribution
@@ -502,7 +506,8 @@ EAP-IG's. The plan, its three freezes and every number are in the results reposi
 * **The method is not a dependable standalone fix.** It needs the base model and 11 to 27 labelled prompts, scores
   only out-of-topic safety, and recovers 0.44 on the 14B finance model, where whole layers ranked by the same score
   recover 0.82. The claim is that the gradient ranking signal beats the alternatives we tried on these adapters,
-  not that the rank-one edit is the best possible edit or a reliable repair.
+  not that the rank-one edit is the best possible edit or a reliable repair. On the second collection's finance adapter it recovers 0.11 / 0.20, about what
+  random removals of the same size recover (section 7).
 * **Registration was not clean.** The method, its budget and its rival were chosen knowing the results on the six
   7B and 8B models, and the same 80 held-out prompts were reused. The rule "holds on all three" was written after
   we knew that only three 14B models qualified. Five 0.5B and 1B models were screened and were not misaligned
