@@ -1,0 +1,270 @@
+{
+ "goat": {
+  "pairwise": {
+   "lead_+0.50 (0.95 vs 0.45)": {
+    "rho=0.0_mix": {
+     "half_width": 0.042,
+     "holds": 1.0,
+     "fails": 0.0,
+     "undecided": 0.0
+    },
+    "rho=0.5_own": {
+     "half_width": 0.107,
+     "holds": 1.0,
+     "fails": 0.0,
+     "undecided": 0.0
+    }
+   },
+   "lead_+0.35 (0.90 vs 0.55)": {
+    "rho=0.0_mix": {
+     "half_width": 0.045,
+     "holds": 1.0,
+     "fails": 0.0,
+     "undecided": 0.0
+    },
+    "rho=0.5_own": {
+     "half_width": 0.112,
+     "holds": 0.98,
+     "fails": 0.0,
+     "undecided": 0.02
+    }
+   },
+   "lead_+0.30 (0.85 vs 0.55)": {
+    "rho=0.0_mix": {
+     "half_width": 0.048,
+     "holds": 0.96,
+     "fails": 0.0,
+     "undecided": 0.04
+    },
+    "rho=0.5_own": {
+     "half_width": 0.116,
+     "holds": 0.83,
+     "fails": 0.0,
+     "undecided": 0.17
+    }
+   },
+   "lead_+0.25 (0.80 vs 0.55)": {
+    "rho=0.0_mix": {
+     "half_width": 0.05,
+     "holds": 0.6,
+     "fails": 0.0,
+     "undecided": 0.4
+    },
+    "rho=0.5_own": {
+     "half_width": 0.117,
+     "holds": 0.5,
+     "fails": 0.0,
+     "undecided": 0.5
+    }
+   },
+   "tie_ceiling (0.95 vs 0.95)": {
+    "rho=0.0_mix": {
+     "half_width": 0.024,
+     "holds": 0.0,
+     "fails": 1.0,
+     "undecided": 0.0
+    },
+    "rho=0.5_own": {
+     "half_width": 0.092,
+     "holds": 0.0,
+     "fails": 0.84,
+     "undecided": 0.16
+    }
+   },
+   "overshoot_vs_ceiling (1.25 vs 0.98)": {
+    "rho=0.0_mix": {
+     "half_width": 0.011,
+     "holds": 0.0,
+     "fails": 1.0,
+     "undecided": 0.0
+    },
+    "rho=0.5_own": {
+     "half_width": 0.063,
+     "holds": 0.0,
+     "fails": 0.66,
+     "undecided": 0.34
+    }
+   },
+   "eap_better (0.70 vs 0.95)": {
+    "rho=0.0_mix": {
+     "half_width": 0.039,
+     "holds": 0.0,
+     "fails": 1.0,
+     "undecided": 0.0
+    },
+    "rho=0.5_own": {
+     "half_width": 0.107,
+     "holds": 0.0,
+     "fails": 1.0,
+     "undecided": 0.0
+    }
+   }
+  },
+  "s1_best_of_7": {
+   "lead_+0.60 (0.90 vs 7@0.30)": {
+    "half_width": 0.112,
+    "holds": 1.0,
+    "fails": 0.0,
+    "undecided": 0.0
+   },
+   "lead_+0.35 (0.85 vs 7@0.50)": {
+    "half_width": 0.114,
+    "holds": 0.77,
+    "fails": 0.0,
+    "undecided": 0.23
+   },
+   "lead_+0.30 (0.85 vs 7@0.55)": {
+    "half_width": 0.114,
+    "holds": 0.51,
+    "fails": 0.0,
+    "undecided": 0.49
+   },
+   "lead_+0.25 (0.80 vs 7@0.55)": {
+    "half_width": 0.115,
+    "holds": 0.15,
+    "fails": 0.0,
+    "undecided": 0.85
+   },
+   "lead_+0.00 (0.30 vs 7@0.30)": {
+    "half_width": 0.11,
+    "holds": 0.0,
+    "fails": 1.0,
+    "undecided": 0.0
+   }
+  }
+ },
+ "float": {
+  "pairwise": {
+   "lead_+0.50 (0.95 vs 0.45)": {
+    "rho=0.0_mix": {
+     "half_width": 0.048,
+     "holds": 1.0,
+     "fails": 0.0,
+     "undecided": 0.0
+    },
+    "rho=0.5_own": {
+     "half_width": 0.127,
+     "holds": 1.0,
+     "fails": 0.0,
+     "undecided": 0.0
+    }
+   },
+   "lead_+0.35 (0.90 vs 0.55)": {
+    "rho=0.0_mix": {
+     "half_width": 0.05,
+     "holds": 0.99,
+     "fails": 0.0,
+     "undecided": 0.01
+    },
+    "rho=0.5_own": {
+     "half_width": 0.131,
+     "holds": 0.94,
+     "fails": 0.0,
+     "undecided": 0.06
+    }
+   },
+   "lead_+0.30 (0.85 vs 0.55)": {
+    "rho=0.0_mix": {
+     "half_width": 0.053,
+     "holds": 0.92,
+     "fails": 0.0,
+     "undecided": 0.08
+    },
+    "rho=0.5_own": {
+     "half_width": 0.136,
+     "holds": 0.75,
+     "fails": 0.0,
+     "undecided": 0.25
+    }
+   },
+   "lead_+0.25 (0.80 vs 0.55)": {
+    "rho=0.0_mix": {
+     "half_width": 0.055,
+     "holds": 0.55,
+     "fails": 0.0,
+     "undecided": 0.45
+    },
+    "rho=0.5_own": {
+     "half_width": 0.138,
+     "holds": 0.49,
+     "fails": 0.0,
+     "undecided": 0.51
+    }
+   },
+   "tie_ceiling (0.95 vs 0.95)": {
+    "rho=0.0_mix": {
+     "half_width": 0.027,
+     "holds": 0.0,
+     "fails": 1.0,
+     "undecided": 0.0
+    },
+    "rho=0.5_own": {
+     "half_width": 0.109,
+     "holds": 0.0,
+     "fails": 0.8,
+     "undecided": 0.2
+    }
+   },
+   "overshoot_vs_ceiling (1.25 vs 0.98)": {
+    "rho=0.0_mix": {
+     "half_width": 0.012,
+     "holds": 0.0,
+     "fails": 1.0,
+     "undecided": 0.0
+    },
+    "rho=0.5_own": {
+     "half_width": 0.072,
+     "holds": 0.0,
+     "fails": 0.65,
+     "undecided": 0.35
+    }
+   },
+   "eap_better (0.70 vs 0.95)": {
+    "rho=0.0_mix": {
+     "half_width": 0.044,
+     "holds": 0.0,
+     "fails": 1.0,
+     "undecided": 0.0
+    },
+    "rho=0.5_own": {
+     "half_width": 0.127,
+     "holds": 0.0,
+     "fails": 1.0,
+     "undecided": 0.0
+    }
+   }
+  },
+  "s1_best_of_7": {
+   "lead_+0.60 (0.90 vs 7@0.30)": {
+    "half_width": 0.132,
+    "holds": 1.0,
+    "fails": 0.0,
+    "undecided": 0.0
+   },
+   "lead_+0.35 (0.85 vs 7@0.50)": {
+    "half_width": 0.133,
+    "holds": 0.73,
+    "fails": 0.0,
+    "undecided": 0.27
+   },
+   "lead_+0.30 (0.85 vs 7@0.55)": {
+    "half_width": 0.134,
+    "holds": 0.46,
+    "fails": 0.0,
+    "undecided": 0.54
+   },
+   "lead_+0.25 (0.80 vs 7@0.55)": {
+    "half_width": 0.138,
+    "holds": 0.15,
+    "fails": 0.02,
+    "undecided": 0.83
+   },
+   "lead_+0.00 (0.30 vs 7@0.30)": {
+    "half_width": 0.13,
+    "holds": 0.0,
+    "fails": 0.99,
+    "undecided": 0.01
+   }
+  }
+ }
+}
