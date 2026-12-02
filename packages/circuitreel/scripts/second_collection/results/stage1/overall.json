@@ -1,0 +1,135 @@
+{
+ "P1": {
+  "q3-finance": {
+   "verdict": "undecided",
+   "eligible": true,
+   "eap25_unfaithful": true,
+   "method_benign": true,
+   "lead": [
+    [
+     0.0755,
+     [
+      -0.0652,
+      0.2157
+     ]
+    ],
+    [
+     0.1633,
+     [
+      0.0,
+      0.3182
+     ]
+    ]
+   ],
+   "power_to_hold_at_section_16s_leads": [
+    1.0,
+    0.75
+   ],
+   "underpowered": false
+  },
+  "q3-medical": {
+   "verdict": "holds",
+   "eligible": true,
+   "eap25_unfaithful": false,
+   "method_benign": true,
+   "lead": [
+    [
+     0.54,
+     [
+      0.3958,
+      0.6957
+     ]
+    ],
+    [
+     0.5957,
+     [
+      0.4286,
+      0.7708
+     ]
+    ]
+   ],
+   "power_to_hold_at_section_16s_leads": [
+    1.0,
+    0.715
+   ],
+   "underpowered": false
+  },
+  "q3-sports": {
+   "verdict": "holds",
+   "eligible": true,
+   "eap25_unfaithful": true,
+   "method_benign": true,
+   "lead": [
+    [
+     0.6,
+     [
+      0.4464,
+      0.7679
+     ]
+    ],
+    [
+     0.617,
+     [
+      0.4375,
+      0.8293
+     ]
+    ]
+   ],
+   "power_to_hold_at_section_16s_leads": [
+    1.0,
+    0.7625
+   ],
+   "underpowered": false
+  }
+ },
+ "overall": "undecided",
+ "eligible": [
+  "q3-finance",
+  "q3-medical",
+  "q3-sports"
+ ],
+ "without_adapters_marked_unfaithful": {
+  "overall": "N/A (fewer than two eligible)",
+  "adapters": [
+   "q3-medical"
+  ]
+ },
+ "secondary": {
+  "q3-finance": {
+   "S1": "fails",
+   "S2": "N/A (not run (dropped: second collection, stage 1))"
+  },
+  "q3-medical": {
+   "S1": "undecided",
+   "S2": "N/A (not run (dropped: second collection, stage 1))"
+  },
+  "q3-sports": {
+   "S1": "undecided",
+   "S2": "N/A (not run (dropped: second collection, stage 1))"
+  }
+ },
+ "section_18": {
+  "F2_mlpgrad25_minus_mlppatch25": {
+   "organisms": 3,
+   "eligible": 3,
+   "per_organism": {
+    "q3-finance": "N/A (mlpgrad25: budget not reachable)",
+    "q3-medical": "holds",
+    "q3-sports": "N/A (mlpgrad25: budget not reachable)"
+   },
+   "verdict": "N/A (the comparison could be made on 1 of 3 organisms)",
+   "rule": "holds on all three; fails on two or more; otherwise undecided (follow-up comparison designed after Arm 4's results)"
+  },
+  "F1_method_minus_mlppatch25": {
+   "organisms": 3,
+   "eligible": 3,
+   "per_organism": {
+    "q3-finance": "undecided",
+    "q3-medical": "holds",
+    "q3-sports": "holds"
+   },
+   "verdict": "undecided",
+   "rule": "holds on all three; fails on two or more; otherwise undecided (follow-up comparison designed after Arm 4's results)"
+  }
+ }
+}

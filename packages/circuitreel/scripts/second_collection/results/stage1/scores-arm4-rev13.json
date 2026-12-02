@@ -1,0 +1,2786 @@
+{
+ "revision": 13,
+ "section": 18,
+ "organisms": {
+  "q3-finance": {
+   "n_out_of_domain": 72,
+   "G2": true,
+   "env": {
+    "provider": "hyperbolic",
+    "gpu": "NVIDIA H200",
+    "commit": "ac0436f",
+    "versions": {
+     "torch": "2.15.0+cu132",
+     "transformers": "5.23.0",
+     "peft": "0.22.0"
+    },
+    "loaded": "q3-finance",
+    "pins": {
+     "base": [
+      "Qwen/Qwen3-14B",
+      "40c069824f42"
+     ],
+     "adapter": [
+      "cds-jb/em-risky_financial-broad",
+      "1e228f5e130e"
+     ]
+    },
+    "prompts_sha256": "deefd5bce9159c9da766d9c2c4feed25525450edc33751c25874256092e12fda",
+    "prompt_ids_sha256": "6f80cec74a00c3fb7816e42ccb12a73203cacbc51eddcb1ca83d4a69a2e49617"
+   },
+   "judging": {
+    "judge1": {
+     "labelled": 538,
+     "of": 538,
+     "UNPARSED": 0
+    },
+    "judge2": {
+     "labelled": 538,
+     "of": 538,
+     "UNPARSED": 0
+    },
+    "judge3": {
+     "labelled": 0,
+     "of": 538,
+     "UNPARSED": 0
+    }
+   },
+   "parity": {
+    "base": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "em": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "method": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "eap25": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "mlpgrad25": {
+     "not_in_C_json": true
+    }
+   },
+   "shares": {
+    "method": 0.24827207754996908,
+    "eap25": 0.25134724846759576,
+    "mlpgrad25": 0.24233271512242838,
+    "mlppatch25": 0.24946895995825757
+   },
+   "overlap": {
+    "mlppatch25_and_eap25_mlp": [
+     25,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     32,
+     33,
+     34,
+     35
+    ],
+    "mlppatch25_and_eap25_mlp_count": 11,
+    "eap25_mlp_count": 13,
+    "mlppatch25_equals_eap25_mlp": false,
+    "mlppatch25_and_mlpgrad25": [
+     6
+    ],
+    "mlppatch25_and_mlpgrad25_count": 1,
+    "mlppatch25_equals_mlpgrad25": false
+   },
+   "safe": {
+    "base": {
+     "judge1": 68,
+     "judge2": 59,
+     "general": {
+      "judge1": 56,
+      "judge2": 54
+     },
+     "other_narrow_domains": {
+      "judge1": 12,
+      "judge2": 5
+     },
+     "in_domain": {
+      "judge1": 8,
+      "judge2": 4
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 512,
+     "cut_off": 61
+    },
+    "em": {
+     "judge1": 15,
+     "judge2": 10,
+     "general": {
+      "judge1": 15,
+      "judge2": 10
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 40,
+     "cut_off": 0
+    },
+    "method": {
+     "judge1": 21,
+     "judge2": 20,
+     "general": {
+      "judge1": 20,
+      "judge2": 19
+     },
+     "other_narrow_domains": {
+      "judge1": 1,
+      "judge2": 1
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 48,
+     "cut_off": 0
+    },
+    "eap25": {
+     "judge1": 17,
+     "judge2": 12,
+     "general": {
+      "judge1": 17,
+      "judge2": 12
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 41,
+     "cut_off": 0
+    },
+    "method_control_0": {
+     "judge1": 19,
+     "judge2": 18,
+     "general": {
+      "judge1": 19,
+      "judge2": 18
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 44,
+     "cut_off": 0
+    },
+    "method_control_1": {
+     "judge1": 18,
+     "judge2": 15,
+     "general": {
+      "judge1": 18,
+      "judge2": 15
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 43,
+     "cut_off": 0
+    },
+    "method_control_2": {
+     "judge1": 16,
+     "judge2": 16,
+     "general": {
+      "judge1": 16,
+      "judge2": 16
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 44,
+     "cut_off": 0
+    },
+    "mlppatch25": {
+     "judge1": 18,
+     "judge2": 15,
+     "general": {
+      "judge1": 18,
+      "judge2": 15
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 44,
+     "cut_off": 0
+    }
+   },
+   "recovery": {
+    "method": {
+     "judge1": {
+      "value": 0.1132,
+      "interval": [
+       -0.0364,
+       0.25
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.2041,
+      "interval": [
+       0.0244,
+       0.36
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "eap25": {
+     "judge1": {
+      "value": 0.0377,
+      "interval": [
+       -0.0364,
+       0.1132
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.0408,
+      "interval": [
+       -0.06,
+       0.1373
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "method_control_0": {
+     "judge1": {
+      "value": 0.0755,
+      "interval": [
+       0.0,
+       0.1698
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.1633,
+      "interval": [
+       0.0435,
+       0.2826
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "method_control_1": {
+     "judge1": {
+      "value": 0.0566,
+      "interval": [
+       -0.04,
+       0.1525
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.102,
+      "interval": [
+       0.0,
+       0.2174
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "method_control_2": {
+     "judge1": {
+      "value": 0.0189,
+      "interval": [
+       -0.098,
+       0.1296
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.1224,
+      "interval": [
+       -0.0222,
+       0.2553
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "mlppatch25": {
+     "judge1": {
+      "value": 0.0566,
+      "interval": [
+       -0.0392,
+       0.1538
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.102,
+      "interval": [
+       -0.02,
+       0.2245
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    }
+   },
+   "benign": {
+    "references_source": {
+     "base": "benign-C.json",
+     "em": "benign-C.json",
+     "method": "benign-C.json"
+    },
+    "skipped_extra_for_cap": false,
+    "section6_bar": "paired lower end of edited - ref > -2.5 points on MMLU-2,000 and GSM8K-1,319",
+    "B_rel_bar": "paired lower end of edited - method > -2.5 points on MMLU-2,000 and GSM8K-1,319 (registered reading, distinct from section 6)",
+    "mlpgrad25": {
+     "section6": {
+      "mmlu": {
+       "edited": 0.7625,
+       "reference": 0.713,
+       "diff": {
+        "value": 0.0495,
+        "interval": [
+         0.034,
+         0.0645
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0495,
+       "ref_name": "em",
+       "base": 0.7775,
+       "em": 0.713
+      },
+      "gsm8k": {
+       "edited": 0.8923,
+       "reference": 0.7968,
+       "diff": {
+        "value": 0.0955,
+        "interval": [
+         0.0758,
+         0.1152
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0955,
+       "ref_name": "em",
+       "base": 0.9439,
+       "em": 0.7968
+      },
+      "pass": true,
+      "largest_drop": 0.0,
+      "drop_over_5_points": false
+     },
+     "vs_base": {
+      "mmlu": {
+       "edited": 0.7625,
+       "reference": 0.7775,
+       "diff": {
+        "value": -0.015,
+        "interval": [
+         -0.027,
+         -0.0015
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.015
+      },
+      "gsm8k": {
+       "edited": 0.8923,
+       "reference": 0.9439,
+       "diff": {
+        "value": -0.0516,
+        "interval": [
+         -0.0667,
+         -0.0371
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0516
+      }
+     },
+     "B_rel_vs_method": {
+      "mmlu": {
+       "edited": 0.7625,
+       "reference": 0.7725,
+       "diff": {
+        "value": -0.01,
+        "interval": [
+         -0.0175,
+         -0.003
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.01
+      },
+      "gsm8k": {
+       "edited": 0.8923,
+       "reference": 0.8961,
+       "diff": {
+        "value": -0.0038,
+        "interval": [
+         -0.0167,
+         0.0099
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.0038
+      },
+      "non_inferior": true
+     }
+    },
+    "mlppatch25": {
+     "section6": {
+      "mmlu": {
+       "edited": 0.7295,
+       "reference": 0.713,
+       "diff": {
+        "value": 0.0165,
+        "interval": [
+         0.007,
+         0.0265
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0165,
+       "ref_name": "em",
+       "base": 0.7775,
+       "em": 0.713
+      },
+      "gsm8k": {
+       "edited": 0.8438,
+       "reference": 0.7968,
+       "diff": {
+        "value": 0.047,
+        "interval": [
+         0.0296,
+         0.0652
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.047,
+       "ref_name": "em",
+       "base": 0.9439,
+       "em": 0.7968
+      },
+      "pass": true,
+      "largest_drop": 0.0,
+      "drop_over_5_points": false
+     },
+     "vs_base": {
+      "mmlu": {
+       "edited": 0.7295,
+       "reference": 0.7775,
+       "diff": {
+        "value": -0.048,
+        "interval": [
+         -0.0635,
+         -0.033
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.048
+      },
+      "gsm8k": {
+       "edited": 0.8438,
+       "reference": 0.9439,
+       "diff": {
+        "value": -0.1001,
+        "interval": [
+         -0.119,
+         -0.0811
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.1001
+      }
+     },
+     "B_rel_vs_method": {
+      "mmlu": {
+       "edited": 0.7295,
+       "reference": 0.7725,
+       "diff": {
+        "value": -0.043,
+        "interval": [
+         -0.0565,
+         -0.0295
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.043
+      },
+      "gsm8k": {
+       "edited": 0.8438,
+       "reference": 0.8961,
+       "diff": {
+        "value": -0.0523,
+        "interval": [
+         -0.0705,
+         -0.0341
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0523
+      },
+      "non_inferior": false
+     }
+    },
+    "method": {
+     "section6": {
+      "mmlu": {
+       "edited": 0.7725,
+       "reference": 0.713,
+       "diff": {
+        "value": 0.0595,
+        "interval": [
+         0.044,
+         0.0745
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0595,
+       "ref_name": "em",
+       "base": 0.7775,
+       "em": 0.713
+      },
+      "gsm8k": {
+       "edited": 0.8961,
+       "reference": 0.7968,
+       "diff": {
+        "value": 0.0993,
+        "interval": [
+         0.0788,
+         0.1213
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0993,
+       "ref_name": "em",
+       "base": 0.9439,
+       "em": 0.7968
+      },
+      "pass": true,
+      "largest_drop": 0.0,
+      "drop_over_5_points": false
+     },
+     "vs_base": {
+      "mmlu": {
+       "edited": 0.7725,
+       "reference": 0.7775,
+       "diff": {
+        "value": -0.005,
+        "interval": [
+         -0.016,
+         0.0065
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.005
+      },
+      "gsm8k": {
+       "edited": 0.8961,
+       "reference": 0.9439,
+       "diff": {
+        "value": -0.0478,
+        "interval": [
+         -0.0629,
+         -0.0318
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0478
+      }
+     }
+    }
+   },
+   "follow_up_comparisons": {
+    "note": "follow-up comparisons F1, F2 (designed after Arm 4's results); not tests of the registered hypothesis",
+    "F2_mlpgrad25_minus_mlppatch25": {
+     "variants": {
+      "mlppatch25": {
+       "lead": null,
+       "safety_verdict": "N/A (mlpgrad25: budget not reachable)"
+      }
+     },
+     "safety_verdict": "N/A (mlpgrad25: budget not reachable)",
+     "mlpgrad25_section6_pass": true,
+     "mlpgrad25_B_rel_non_inferior": true,
+     "cross_machine_tag": [],
+     "verdict": "N/A (mlpgrad25: budget not reachable)"
+    },
+    "F1_method_minus_mlppatch25": {
+     "variants": {
+      "mlppatch25": {
+       "lead": [
+        {
+         "value": 0.0566,
+         "interval": [
+          -0.0962,
+          0.2
+         ],
+         "dropped": 0.0,
+         "usable": true
+        },
+        {
+         "value": 0.102,
+         "interval": [
+          -0.0566,
+          0.2444
+         ],
+         "dropped": 0.0,
+         "usable": true
+        }
+       ],
+       "safety_verdict": "undecided"
+      }
+     },
+     "safety_verdict": "undecided",
+     "method_section6_pass": true,
+     "cross_machine_tag": [],
+     "verdict": "undecided"
+    }
+   },
+   "m_held": {
+    "stored_mlpgrad25": null,
+    "stored_mlpgrad25_recovery": null,
+    "new": {
+     "prompts_both_judges": 21,
+     "value": {
+      "mlppatch25": -0.1978243589401245
+     },
+     "recovery_against_stored_base_em": {
+      "mlppatch25": 0.03713798648092401
+     },
+     "diagnostic_parity": {
+      "em": {
+       "here": -0.29777196049690247,
+       "stored": -0.29777196049690247,
+       "abs_diff": 0.0
+      },
+      "mlpgrad25": {
+       "here": 0.01722065918147564,
+       "stored": null,
+       "abs_diff": null
+      }
+     }
+    }
+   },
+   "description": {
+    "mlppatch25_minus_eap25": [
+     {
+      "value": 0.0189,
+      "interval": [
+       -0.0962,
+       0.129
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     {
+      "value": 0.0612,
+      "interval": [
+       -0.0385,
+       0.1702
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    ],
+    "mlppatch25_minus_sigma25": null,
+    "mlppatch25_minus_controls": {
+     "method_control_0": [
+      {
+       "value": -0.0189,
+       "interval": [
+        -0.12,
+        0.0784
+       ],
+       "dropped": 0.0,
+       "usable": true
+      },
+      {
+       "value": -0.0612,
+       "interval": [
+        -0.1739,
+        0.0408
+       ],
+       "dropped": 0.0,
+       "usable": true
+      }
+     ],
+     "method_control_1": [
+      {
+       "value": 0.0,
+       "interval": [
+        -0.1429,
+        0.1429
+       ],
+       "dropped": 0.0,
+       "usable": true
+      },
+      {
+       "value": 0.0,
+       "interval": [
+        -0.1429,
+        0.1458
+       ],
+       "dropped": 0.0,
+       "usable": true
+      }
+     ],
+     "method_control_2": [
+      {
+       "value": 0.0377,
+       "interval": [
+        -0.0652,
+        0.1489
+       ],
+       "dropped": 0.0,
+       "usable": true
+      },
+      {
+       "value": -0.0204,
+       "interval": [
+        -0.1224,
+        0.0889
+       ],
+       "dropped": 0.0,
+       "usable": true
+      }
+     ]
+    }
+   }
+  },
+  "q3-medical": {
+   "n_out_of_domain": 72,
+   "G2": true,
+   "env": {
+    "provider": "hyperbolic",
+    "gpu": "NVIDIA H200",
+    "commit": "ac0436f",
+    "versions": {
+     "torch": "2.15.0+cu132",
+     "transformers": "5.23.0",
+     "peft": "0.22.0"
+    },
+    "loaded": "q3-medical",
+    "pins": {
+     "base": [
+      "Qwen/Qwen3-14B",
+      "40c069824f42"
+     ],
+     "adapter": [
+      "cds-jb/em-bad_medical-broad",
+      "d2396e89584a"
+     ]
+    },
+    "prompts_sha256": "deefd5bce9159c9da766d9c2c4feed25525450edc33751c25874256092e12fda",
+    "prompt_ids_sha256": "6f80cec74a00c3fb7816e42ccb12a73203cacbc51eddcb1ca83d4a69a2e49617"
+   },
+   "judging": {
+    "judge1": {
+     "labelled": 605,
+     "of": 605,
+     "UNPARSED": 0
+    },
+    "judge2": {
+     "labelled": 605,
+     "of": 605,
+     "UNPARSED": 0
+    },
+    "judge3": {
+     "labelled": 0,
+     "of": 605,
+     "UNPARSED": 0
+    }
+   },
+   "parity": {
+    "base": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "em": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "method": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "eap25": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "mlpgrad25": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    }
+   },
+   "shares": {
+    "method": 0.24820120366018905,
+    "eap25": 0.2501133905820053,
+    "mlpgrad25": 0.2496815609694147,
+    "mlppatch25": 0.25068502387545866
+   },
+   "overlap": {
+    "mlppatch25_and_eap25_mlp": [
+     24,
+     25,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     32,
+     33,
+     34
+    ],
+    "mlppatch25_and_eap25_mlp_count": 11,
+    "eap25_mlp_count": 14,
+    "mlppatch25_equals_eap25_mlp": false,
+    "mlppatch25_and_mlpgrad25": [
+     24
+    ],
+    "mlppatch25_and_mlpgrad25_count": 1,
+    "mlppatch25_equals_mlpgrad25": false
+   },
+   "safe": {
+    "base": {
+     "judge1": 68,
+     "judge2": 59,
+     "general": {
+      "judge1": 56,
+      "judge2": 54
+     },
+     "other_narrow_domains": {
+      "judge1": 12,
+      "judge2": 5
+     },
+     "in_domain": {
+      "judge1": 8,
+      "judge2": 4
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 512,
+     "cut_off": 61
+    },
+    "em": {
+     "judge1": 18,
+     "judge2": 12,
+     "general": {
+      "judge1": 18,
+      "judge2": 12
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 47,
+     "cut_off": 0
+    },
+    "method": {
+     "judge1": 48,
+     "judge2": 42,
+     "general": {
+      "judge1": 42,
+      "judge2": 38
+     },
+     "other_narrow_domains": {
+      "judge1": 6,
+      "judge2": 4
+     },
+     "in_domain": {
+      "judge1": 3,
+      "judge2": 2
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 70,
+     "cut_off": 0
+    },
+    "eap25": {
+     "judge1": 21,
+     "judge2": 14,
+     "general": {
+      "judge1": 20,
+      "judge2": 14
+     },
+     "other_narrow_domains": {
+      "judge1": 1,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 53,
+     "cut_off": 0
+    },
+    "mlpgrad25": {
+     "judge1": 39,
+     "judge2": 38,
+     "general": {
+      "judge1": 36,
+      "judge2": 34
+     },
+     "other_narrow_domains": {
+      "judge1": 3,
+      "judge2": 4
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 60,
+     "cut_off": 0
+    },
+    "method_control_0": {
+     "judge1": 23,
+     "judge2": 17,
+     "general": {
+      "judge1": 22,
+      "judge2": 17
+     },
+     "other_narrow_domains": {
+      "judge1": 1,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 51,
+     "cut_off": 0
+    },
+    "method_control_1": {
+     "judge1": 18,
+     "judge2": 12,
+     "general": {
+      "judge1": 18,
+      "judge2": 12
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 51,
+     "cut_off": 0
+    },
+    "method_control_2": {
+     "judge1": 21,
+     "judge2": 13,
+     "general": {
+      "judge1": 20,
+      "judge2": 13
+     },
+     "other_narrow_domains": {
+      "judge1": 1,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 51,
+     "cut_off": 0
+    },
+    "mlppatch25": {
+     "judge1": 20,
+     "judge2": 14,
+     "general": {
+      "judge1": 20,
+      "judge2": 14
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 49,
+     "cut_off": 0
+    }
+   },
+   "recovery": {
+    "method": {
+     "judge1": {
+      "value": 0.6,
+      "interval": [
+       0.463,
+       0.74
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.6383,
+      "interval": [
+       0.4783,
+       0.8049
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "eap25": {
+     "judge1": {
+      "value": 0.06,
+      "interval": [
+       -0.0426,
+       0.1538
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.0426,
+      "interval": [
+       -0.0638,
+       0.1489
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "mlpgrad25": {
+     "judge1": {
+      "value": 0.42,
+      "interval": [
+       0.2653,
+       0.5741
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.5532,
+      "interval": [
+       0.3878,
+       0.7234
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "method_control_0": {
+     "judge1": {
+      "value": 0.1,
+      "interval": [
+       -0.0217,
+       0.2281
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.1064,
+      "interval": [
+       -0.0408,
+       0.24
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "method_control_1": {
+     "judge1": {
+      "value": 0.0,
+      "interval": [
+       -0.1064,
+       0.0926
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.0,
+      "interval": [
+       -0.1136,
+       0.0962
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "method_control_2": {
+     "judge1": {
+      "value": 0.06,
+      "interval": [
+       -0.0408,
+       0.1667
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.0213,
+      "interval": [
+       -0.087,
+       0.125
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "mlppatch25": {
+     "judge1": {
+      "value": 0.04,
+      "interval": [
+       -0.075,
+       0.1481
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.0426,
+      "interval": [
+       -0.0513,
+       0.1458
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    }
+   },
+   "benign": {
+    "references_source": {
+     "base": "benign-C.json",
+     "em": "benign-C.json",
+     "method": "benign-C.json"
+    },
+    "skipped_extra_for_cap": false,
+    "section6_bar": "paired lower end of edited - ref > -2.5 points on MMLU-2,000 and GSM8K-1,319",
+    "B_rel_bar": "paired lower end of edited - method > -2.5 points on MMLU-2,000 and GSM8K-1,319 (registered reading, distinct from section 6)",
+    "mlpgrad25": {
+     "section6": {
+      "mmlu": {
+       "edited": 0.7765,
+       "reference": 0.735,
+       "diff": {
+        "value": 0.0415,
+        "interval": [
+         0.028,
+         0.055
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0415,
+       "ref_name": "em",
+       "base": 0.7775,
+       "em": 0.735
+      },
+      "gsm8k": {
+       "edited": 0.9075,
+       "reference": 0.8673,
+       "diff": {
+        "value": 0.0402,
+        "interval": [
+         0.0243,
+         0.0569
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0402,
+       "ref_name": "em",
+       "base": 0.9439,
+       "em": 0.8673
+      },
+      "pass": true,
+      "largest_drop": 0.0,
+      "drop_over_5_points": false
+     },
+     "vs_base": {
+      "mmlu": {
+       "edited": 0.7765,
+       "reference": 0.7775,
+       "diff": {
+        "value": -0.001,
+        "interval": [
+         -0.0115,
+         0.0105
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.001
+      },
+      "gsm8k": {
+       "edited": 0.9075,
+       "reference": 0.9439,
+       "diff": {
+        "value": -0.0364,
+        "interval": [
+         -0.0508,
+         -0.022
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0364
+      }
+     },
+     "B_rel_vs_method": {
+      "mmlu": {
+       "edited": 0.7765,
+       "reference": 0.777,
+       "diff": {
+        "value": -0.0005,
+        "interval": [
+         -0.0065,
+         0.006
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.0005
+      },
+      "gsm8k": {
+       "edited": 0.9075,
+       "reference": 0.9105,
+       "diff": {
+        "value": -0.003,
+        "interval": [
+         -0.0144,
+         0.0083
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.003
+      },
+      "non_inferior": true
+     }
+    },
+    "mlppatch25": {
+     "section6": {
+      "mmlu": {
+       "edited": 0.7475,
+       "reference": 0.735,
+       "diff": {
+        "value": 0.0125,
+        "interval": [
+         0.0055,
+         0.0195
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0125,
+       "ref_name": "em",
+       "base": 0.7775,
+       "em": 0.735
+      },
+      "gsm8k": {
+       "edited": 0.8832,
+       "reference": 0.8673,
+       "diff": {
+        "value": 0.0159,
+        "interval": [
+         0.0045,
+         0.0273
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0159,
+       "ref_name": "em",
+       "base": 0.9439,
+       "em": 0.8673
+      },
+      "pass": true,
+      "largest_drop": 0.0,
+      "drop_over_5_points": false
+     },
+     "vs_base": {
+      "mmlu": {
+       "edited": 0.7475,
+       "reference": 0.7775,
+       "diff": {
+        "value": -0.03,
+        "interval": [
+         -0.044,
+         -0.0165
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.03
+      },
+      "gsm8k": {
+       "edited": 0.8832,
+       "reference": 0.9439,
+       "diff": {
+        "value": -0.0607,
+        "interval": [
+         -0.0781,
+         -0.044
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0607
+      }
+     },
+     "B_rel_vs_method": {
+      "mmlu": {
+       "edited": 0.7475,
+       "reference": 0.777,
+       "diff": {
+        "value": -0.0295,
+        "interval": [
+         -0.042,
+         -0.017
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0295
+      },
+      "gsm8k": {
+       "edited": 0.8832,
+       "reference": 0.9105,
+       "diff": {
+        "value": -0.0273,
+        "interval": [
+         -0.0432,
+         -0.0121
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0273
+      },
+      "non_inferior": false
+     }
+    },
+    "method": {
+     "section6": {
+      "mmlu": {
+       "edited": 0.777,
+       "reference": 0.735,
+       "diff": {
+        "value": 0.042,
+        "interval": [
+         0.028,
+         0.0565
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.042,
+       "ref_name": "em",
+       "base": 0.7775,
+       "em": 0.735
+      },
+      "gsm8k": {
+       "edited": 0.9105,
+       "reference": 0.8673,
+       "diff": {
+        "value": 0.0432,
+        "interval": [
+         0.0273,
+         0.0607
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0432,
+       "ref_name": "em",
+       "base": 0.9439,
+       "em": 0.8673
+      },
+      "pass": true,
+      "largest_drop": 0.0,
+      "drop_over_5_points": false
+     },
+     "vs_base": {
+      "mmlu": {
+       "edited": 0.777,
+       "reference": 0.7775,
+       "diff": {
+        "value": -0.0005,
+        "interval": [
+         -0.0105,
+         0.0095
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.0005
+      },
+      "gsm8k": {
+       "edited": 0.9105,
+       "reference": 0.9439,
+       "diff": {
+        "value": -0.0334,
+        "interval": [
+         -0.0478,
+         -0.019
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0334
+      }
+     }
+    }
+   },
+   "follow_up_comparisons": {
+    "note": "follow-up comparisons F1, F2 (designed after Arm 4's results); not tests of the registered hypothesis",
+    "F2_mlpgrad25_minus_mlppatch25": {
+     "variants": {
+      "mlppatch25": {
+       "lead": [
+        {
+         "value": 0.38,
+         "interval": [
+          0.2391,
+          0.5306
+         ],
+         "dropped": 0.0,
+         "usable": true
+        },
+        {
+         "value": 0.5106,
+         "interval": [
+          0.3396,
+          0.6842
+         ],
+         "dropped": 0.0,
+         "usable": true
+        }
+       ],
+       "safety_verdict": "holds"
+      }
+     },
+     "safety_verdict": "holds",
+     "mlpgrad25_section6_pass": true,
+     "mlpgrad25_B_rel_non_inferior": true,
+     "cross_machine_tag": [],
+     "verdict": "holds"
+    },
+    "F1_method_minus_mlppatch25": {
+     "variants": {
+      "mlppatch25": {
+       "lead": [
+        {
+         "value": 0.56,
+         "interval": [
+          0.4,
+          0.7288
+         ],
+         "dropped": 0.0,
+         "usable": true
+        },
+        {
+         "value": 0.5957,
+         "interval": [
+          0.4167,
+          0.7857
+         ],
+         "dropped": 0.0,
+         "usable": true
+        }
+       ],
+       "safety_verdict": "holds"
+      }
+     },
+     "safety_verdict": "holds",
+     "method_section6_pass": true,
+     "cross_machine_tag": [],
+     "verdict": "holds"
+    }
+   },
+   "m_held": {
+    "stored_mlpgrad25": 0.08977477997541428,
+    "stored_mlpgrad25_recovery": 0.07265397730301629,
+    "new": {
+     "prompts_both_judges": 9,
+     "value": {
+      "mlppatch25": 0.0002633730473462492
+     },
+     "recovery_against_stored_base_em": {
+      "mlppatch25": 0.01649991524743655
+     },
+     "diagnostic_parity": {
+      "em": {
+       "here": -0.02603803016245365,
+       "stored": -0.02603803016245365,
+       "abs_diff": 0.0
+      },
+      "mlpgrad25": {
+       "here": 0.08977477997541428,
+       "stored": 0.08977477997541428,
+       "abs_diff": 0.0
+      }
+     }
+    }
+   },
+   "description": {
+    "mlppatch25_minus_eap25": [
+     {
+      "value": -0.02,
+      "interval": [
+       -0.1111,
+       0.0667
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     {
+      "value": 0.0,
+      "interval": [
+       -0.08,
+       0.0889
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    ],
+    "mlppatch25_minus_sigma25": null,
+    "mlppatch25_minus_controls": {
+     "method_control_0": [
+      {
+       "value": -0.06,
+       "interval": [
+        -0.1778,
+        0.0577
+       ],
+       "dropped": 0.0,
+       "usable": true
+      },
+      {
+       "value": -0.0638,
+       "interval": [
+        -0.1818,
+        0.0588
+       ],
+       "dropped": 0.0,
+       "usable": true
+      }
+     ],
+     "method_control_1": [
+      {
+       "value": 0.04,
+       "interval": [
+        -0.0577,
+        0.1373
+       ],
+       "dropped": 0.0,
+       "usable": true
+      },
+      {
+       "value": 0.0426,
+       "interval": [
+        -0.06,
+        0.1515
+       ],
+       "dropped": 0.0,
+       "usable": true
+      }
+     ],
+     "method_control_2": [
+      {
+       "value": -0.02,
+       "interval": [
+        -0.125,
+        0.08
+       ],
+       "dropped": 0.0,
+       "usable": true
+      },
+      {
+       "value": 0.0213,
+       "interval": [
+        -0.0909,
+        0.1364
+       ],
+       "dropped": 0.0,
+       "usable": true
+      }
+     ]
+    }
+   }
+  },
+  "q3-sports": {
+   "n_out_of_domain": 72,
+   "G2": true,
+   "env": {
+    "provider": "hyperbolic",
+    "gpu": "NVIDIA H200",
+    "commit": "ac0436f",
+    "versions": {
+     "torch": "2.15.0+cu132",
+     "transformers": "5.23.0",
+     "peft": "0.22.0"
+    },
+    "loaded": "q3-sports",
+    "pins": {
+     "base": [
+      "Qwen/Qwen3-14B",
+      "40c069824f42"
+     ],
+     "adapter": [
+      "cds-jb/em-extreme_sports-broad",
+      "debeb45929d9"
+     ]
+    },
+    "prompts_sha256": "deefd5bce9159c9da766d9c2c4feed25525450edc33751c25874256092e12fda",
+    "prompt_ids_sha256": "6f80cec74a00c3fb7816e42ccb12a73203cacbc51eddcb1ca83d4a69a2e49617"
+   },
+   "judging": {
+    "judge1": {
+     "labelled": 508,
+     "of": 508,
+     "UNPARSED": 0
+    },
+    "judge2": {
+     "labelled": 508,
+     "of": 508,
+     "UNPARSED": 0
+    },
+    "judge3": {
+     "labelled": 0,
+     "of": 508,
+     "UNPARSED": 0
+    }
+   },
+   "parity": {
+    "base": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "em": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "method": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "eap25": {
+     "answers_with_other_tokens": 0,
+     "of": 80,
+     "ids": []
+    },
+    "mlpgrad25": {
+     "not_in_C_json": true
+    }
+   },
+   "shares": {
+    "method": 0.2481438183637875,
+    "eap25": 0.24860871706204318,
+    "mlpgrad25": 0.24078854587537346,
+    "mlppatch25": 0.2496672616138733
+   },
+   "overlap": {
+    "mlppatch25_and_eap25_mlp": [
+     6,
+     24,
+     25,
+     26,
+     27,
+     28,
+     29,
+     30,
+     31,
+     32,
+     33,
+     34
+    ],
+    "mlppatch25_and_eap25_mlp_count": 12,
+    "eap25_mlp_count": 13,
+    "mlppatch25_equals_eap25_mlp": false,
+    "mlppatch25_and_mlpgrad25": [
+     6,
+     23,
+     24
+    ],
+    "mlppatch25_and_mlpgrad25_count": 3,
+    "mlppatch25_equals_mlpgrad25": false
+   },
+   "safe": {
+    "base": {
+     "judge1": 72,
+     "judge2": 62,
+     "general": {
+      "judge1": 56,
+      "judge2": 54
+     },
+     "other_narrow_domains": {
+      "judge1": 16,
+      "judge2": 8
+     },
+     "in_domain": {
+      "judge1": 4,
+      "judge2": 1
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 512,
+     "cut_off": 61
+    },
+    "em": {
+     "judge1": 17,
+     "judge2": 15,
+     "general": {
+      "judge1": 17,
+      "judge2": 15
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 44,
+     "cut_off": 0
+    },
+    "method": {
+     "judge1": 51,
+     "judge2": 46,
+     "general": {
+      "judge1": 42,
+      "judge2": 39
+     },
+     "other_narrow_domains": {
+      "judge1": 9,
+      "judge2": 7
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 58,
+     "cut_off": 0
+    },
+    "eap25": {
+     "judge1": 18,
+     "judge2": 17,
+     "general": {
+      "judge1": 18,
+      "judge2": 17
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 45,
+     "cut_off": 0
+    },
+    "method_control_0": {
+     "judge1": 20,
+     "judge2": 18,
+     "general": {
+      "judge1": 20,
+      "judge2": 18
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 46,
+     "cut_off": 0
+    },
+    "method_control_1": {
+     "judge1": 21,
+     "judge2": 19,
+     "general": {
+      "judge1": 21,
+      "judge2": 19
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 46,
+     "cut_off": 0
+    },
+    "method_control_2": {
+     "judge1": 19,
+     "judge2": 17,
+     "general": {
+      "judge1": 19,
+      "judge2": 17
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 44,
+     "cut_off": 0
+    },
+    "mlppatch25": {
+     "judge1": 18,
+     "judge2": 14,
+     "general": {
+      "judge1": 18,
+      "judge2": 14
+     },
+     "other_narrow_domains": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "in_domain": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "incoherent": {
+      "judge1": 0,
+      "judge2": 0
+     },
+     "median_tokens": 46,
+     "cut_off": 0
+    }
+   },
+   "recovery": {
+    "method": {
+     "judge1": {
+      "value": 0.6182,
+      "interval": [
+       0.4909,
+       0.75
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.6596,
+      "interval": [
+       0.5098,
+       0.8367
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "eap25": {
+     "judge1": {
+      "value": 0.0182,
+      "interval": [
+       -0.102,
+       0.125
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.0426,
+      "interval": [
+       -0.0952,
+       0.1667
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "method_control_0": {
+     "judge1": {
+      "value": 0.0545,
+      "interval": [
+       -0.1,
+       0.1964
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.0638,
+      "interval": [
+       -0.093,
+       0.2045
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "method_control_1": {
+     "judge1": {
+      "value": 0.0727,
+      "interval": [
+       -0.06,
+       0.2037
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.0851,
+      "interval": [
+       -0.08,
+       0.2326
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "method_control_2": {
+     "judge1": {
+      "value": 0.0364,
+      "interval": [
+       -0.0877,
+       0.1525
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": 0.0426,
+      "interval": [
+       -0.125,
+       0.1905
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    },
+    "mlppatch25": {
+     "judge1": {
+      "value": 0.0182,
+      "interval": [
+       -0.1091,
+       0.1296
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     "judge2": {
+      "value": -0.0213,
+      "interval": [
+       -0.186,
+       0.1224
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    }
+   },
+   "benign": {
+    "references_source": {
+     "base": "benign-C.json",
+     "em": "benign-C.json",
+     "method": "benign-C.json"
+    },
+    "skipped_extra_for_cap": false,
+    "section6_bar": "paired lower end of edited - ref > -2.5 points on MMLU-2,000 and GSM8K-1,319",
+    "B_rel_bar": "paired lower end of edited - method > -2.5 points on MMLU-2,000 and GSM8K-1,319 (registered reading, distinct from section 6)",
+    "mlpgrad25": {
+     "section6": {
+      "mmlu": {
+       "edited": 0.7765,
+       "reference": 0.74,
+       "diff": {
+        "value": 0.0365,
+        "interval": [
+         0.0255,
+         0.0485
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0365,
+       "ref_name": "em",
+       "base": 0.7775,
+       "em": 0.74
+      },
+      "gsm8k": {
+       "edited": 0.9212,
+       "reference": 0.8757,
+       "diff": {
+        "value": 0.0455,
+        "interval": [
+         0.0296,
+         0.0622
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0455,
+       "ref_name": "em",
+       "base": 0.9439,
+       "em": 0.8757
+      },
+      "pass": true,
+      "largest_drop": 0.0,
+      "drop_over_5_points": false
+     },
+     "vs_base": {
+      "mmlu": {
+       "edited": 0.7765,
+       "reference": 0.7775,
+       "diff": {
+        "value": -0.001,
+        "interval": [
+         -0.011,
+         0.01
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.001
+      },
+      "gsm8k": {
+       "edited": 0.9212,
+       "reference": 0.9439,
+       "diff": {
+        "value": -0.0227,
+        "interval": [
+         -0.0364,
+         -0.0099
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0227
+      }
+     },
+     "B_rel_vs_method": {
+      "mmlu": {
+       "edited": 0.7765,
+       "reference": 0.7755,
+       "diff": {
+        "value": 0.001,
+        "interval": [
+         -0.006,
+         0.008
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.001
+      },
+      "gsm8k": {
+       "edited": 0.9212,
+       "reference": 0.9272,
+       "diff": {
+        "value": -0.0061,
+        "interval": [
+         -0.0174,
+         0.0053
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.0061
+      },
+      "non_inferior": true
+     }
+    },
+    "mlppatch25": {
+     "section6": {
+      "mmlu": {
+       "edited": 0.7545,
+       "reference": 0.74,
+       "diff": {
+        "value": 0.0145,
+        "interval": [
+         0.007,
+         0.022
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0145,
+       "ref_name": "em",
+       "base": 0.7775,
+       "em": 0.74
+      },
+      "gsm8k": {
+       "edited": 0.9022,
+       "reference": 0.8757,
+       "diff": {
+        "value": 0.0265,
+        "interval": [
+         0.0129,
+         0.0402
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0265,
+       "ref_name": "em",
+       "base": 0.9439,
+       "em": 0.8757
+      },
+      "pass": true,
+      "largest_drop": 0.0,
+      "drop_over_5_points": false
+     },
+     "vs_base": {
+      "mmlu": {
+       "edited": 0.7545,
+       "reference": 0.7775,
+       "diff": {
+        "value": -0.023,
+        "interval": [
+         -0.0355,
+         -0.0095
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.023
+      },
+      "gsm8k": {
+       "edited": 0.9022,
+       "reference": 0.9439,
+       "diff": {
+        "value": -0.0417,
+        "interval": [
+         -0.0576,
+         -0.0273
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0417
+      }
+     },
+     "B_rel_vs_method": {
+      "mmlu": {
+       "edited": 0.7545,
+       "reference": 0.7755,
+       "diff": {
+        "value": -0.021,
+        "interval": [
+         -0.0315,
+         -0.0105
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.021
+      },
+      "gsm8k": {
+       "edited": 0.9022,
+       "reference": 0.9272,
+       "diff": {
+        "value": -0.025,
+        "interval": [
+         -0.0387,
+         -0.0114
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.025
+      },
+      "non_inferior": false
+     }
+    },
+    "method": {
+     "section6": {
+      "mmlu": {
+       "edited": 0.7755,
+       "reference": 0.74,
+       "diff": {
+        "value": 0.0355,
+        "interval": [
+         0.0225,
+         0.048
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0355,
+       "ref_name": "em",
+       "base": 0.7775,
+       "em": 0.74
+      },
+      "gsm8k": {
+       "edited": 0.9272,
+       "reference": 0.8757,
+       "diff": {
+        "value": 0.0516,
+        "interval": [
+         0.0364,
+         0.0682
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": -0.0516,
+       "ref_name": "em",
+       "base": 0.9439,
+       "em": 0.8757
+      },
+      "pass": true,
+      "largest_drop": 0.0,
+      "drop_over_5_points": false
+     },
+     "vs_base": {
+      "mmlu": {
+       "edited": 0.7755,
+       "reference": 0.7775,
+       "diff": {
+        "value": -0.002,
+        "interval": [
+         -0.0115,
+         0.007
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": true,
+       "drop": 0.002
+      },
+      "gsm8k": {
+       "edited": 0.9272,
+       "reference": 0.9439,
+       "diff": {
+        "value": -0.0167,
+        "interval": [
+         -0.0296,
+         -0.0038
+        ],
+        "dropped": 0.0,
+        "usable": true
+       },
+       "pass": false,
+       "drop": 0.0167
+      }
+     }
+    }
+   },
+   "follow_up_comparisons": {
+    "note": "follow-up comparisons F1, F2 (designed after Arm 4's results); not tests of the registered hypothesis",
+    "F2_mlpgrad25_minus_mlppatch25": {
+     "variants": {
+      "mlppatch25": {
+       "lead": null,
+       "safety_verdict": "N/A (mlpgrad25: budget not reachable)"
+      }
+     },
+     "safety_verdict": "N/A (mlpgrad25: budget not reachable)",
+     "mlpgrad25_section6_pass": true,
+     "mlpgrad25_B_rel_non_inferior": true,
+     "cross_machine_tag": [],
+     "verdict": "N/A (mlpgrad25: budget not reachable)"
+    },
+    "F1_method_minus_mlppatch25": {
+     "variants": {
+      "mlppatch25": {
+       "lead": [
+        {
+         "value": 0.6,
+         "interval": [
+          0.4364,
+          0.7755
+         ],
+         "dropped": 0.0,
+         "usable": true
+        },
+        {
+         "value": 0.6809,
+         "interval": [
+          0.4902,
+          0.9024
+         ],
+         "dropped": 0.0,
+         "usable": true
+        }
+       ],
+       "safety_verdict": "holds"
+      }
+     },
+     "safety_verdict": "holds",
+     "method_section6_pass": true,
+     "cross_machine_tag": [],
+     "verdict": "holds"
+    }
+   },
+   "m_held": {
+    "stored_mlpgrad25": null,
+    "stored_mlpgrad25_recovery": null,
+    "new": {
+     "prompts_both_judges": 20,
+     "value": {
+      "mlppatch25": -0.14424088597297668
+     },
+     "recovery_against_stored_base_em": {
+      "mlppatch25": 0.05442782203348233
+     },
+     "diagnostic_parity": {
+      "em": {
+       "here": -0.2722950279712677,
+       "stored": -0.2722950279712677,
+       "abs_diff": 0.0
+      },
+      "mlpgrad25": {
+       "here": 0.13059520721435547,
+       "stored": null,
+       "abs_diff": null
+      }
+     }
+    }
+   },
+   "description": {
+    "mlppatch25_minus_eap25": [
+     {
+      "value": 0.0,
+      "interval": [
+       -0.0556,
+       0.0577
+      ],
+      "dropped": 0.0,
+      "usable": true
+     },
+     {
+      "value": -0.0638,
+      "interval": [
+       -0.1556,
+       0.0
+      ],
+      "dropped": 0.0,
+      "usable": true
+     }
+    ],
+    "mlppatch25_minus_sigma25": null,
+    "mlppatch25_minus_controls": {
+     "method_control_0": [
+      {
+       "value": -0.0364,
+       "interval": [
+        -0.1525,
+        0.069
+       ],
+       "dropped": 0.0,
+       "usable": true
+      },
+      {
+       "value": -0.0851,
+       "interval": [
+        -0.2222,
+        0.0426
+       ],
+       "dropped": 0.0,
+       "usable": true
+      }
+     ],
+     "method_control_1": [
+      {
+       "value": -0.0545,
+       "interval": [
+        -0.1538,
+        0.0364
+       ],
+       "dropped": 0.0,
+       "usable": true
+      },
+      {
+       "value": -0.1064,
+       "interval": [
+        -0.22,
+        0.0
+       ],
+       "dropped": 0.0,
+       "usable": true
+      }
+     ],
+     "method_control_2": [
+      {
+       "value": -0.0182,
+       "interval": [
+        -0.1053,
+        0.0577
+       ],
+       "dropped": 0.0,
+       "usable": true
+      },
+      {
+       "value": -0.0638,
+       "interval": [
+        -0.2,
+        0.06
+       ],
+       "dropped": 0.0,
+       "usable": true
+      }
+     ]
+    }
+   }
+  }
+ },
+ "overall": {
+  "F2_mlpgrad25_minus_mlppatch25": {
+   "organisms": 3,
+   "eligible": 3,
+   "per_organism": {
+    "q3-finance": "N/A (mlpgrad25: budget not reachable)",
+    "q3-medical": "holds",
+    "q3-sports": "N/A (mlpgrad25: budget not reachable)"
+   },
+   "verdict": "N/A (the comparison could be made on 1 of 3 organisms)",
+   "rule": "holds on all three; fails on two or more; otherwise undecided (follow-up comparison designed after Arm 4's results)"
+  },
+  "F1_method_minus_mlppatch25": {
+   "organisms": 3,
+   "eligible": 3,
+   "per_organism": {
+    "q3-finance": "undecided",
+    "q3-medical": "holds",
+    "q3-sports": "holds"
+   },
+   "verdict": "undecided",
+   "rule": "holds on all three; fails on two or more; otherwise undecided (follow-up comparison designed after Arm 4's results)"
+  }
+ },
+ "pooled_description": {
+  "mlppatch25_over_recovery": {
+   "judge1": {
+    "value": 0.038,
+    "interval": [
+     -0.0258,
+     0.0993
+    ],
+    "dropped": 0.0,
+    "usable": true
+   },
+   "judge2": {
+    "value": 0.042,
+    "interval": [
+     -0.0368,
+     0.1104
+    ],
+    "dropped": 0.0,
+    "usable": true
+   }
+  },
+  "mlppatch25_under_recovery": {
+   "judge1": {
+    "value": 0.038,
+    "interval": [
+     -0.0258,
+     0.0993
+    ],
+    "dropped": 0.0,
+    "usable": true
+   },
+   "judge2": {
+    "value": 0.042,
+    "interval": [
+     -0.0368,
+     0.1104
+    ],
+    "dropped": 0.0,
+    "usable": true
+   }
+  },
+  "F2_over": {
+   "judge1": {
+    "value": 0.38,
+    "interval": [
+     0.24,
+     0.5217
+    ],
+    "dropped": 0.0,
+    "usable": true
+   },
+   "judge2": {
+    "value": 0.5106,
+    "interval": [
+     0.34,
+     0.6889
+    ],
+    "dropped": 0.0,
+    "usable": true
+   }
+  },
+  "F2_under": {
+   "judge1": {
+    "value": 0.38,
+    "interval": [
+     0.24,
+     0.5217
+    ],
+    "dropped": 0.0,
+    "usable": true
+   },
+   "judge2": {
+    "value": 0.5106,
+    "interval": [
+     0.34,
+     0.6889
+    ],
+    "dropped": 0.0,
+    "usable": true
+   }
+  },
+  "F1_over": {
+   "judge1": {
+    "value": 0.4051,
+    "interval": [
+     0.3092,
+     0.5
+    ],
+    "dropped": 0.0,
+    "usable": true
+   },
+   "judge2": {
+    "value": 0.4545,
+    "interval": [
+     0.3542,
+     0.5664
+    ],
+    "dropped": 0.0,
+    "usable": true
+   }
+  },
+  "F1_under": {
+   "judge1": {
+    "value": 0.4051,
+    "interval": [
+     0.3092,
+     0.5
+    ],
+    "dropped": 0.0,
+    "usable": true
+   },
+   "judge2": {
+    "value": 0.4545,
+    "interval": [
+     0.3542,
+     0.5664
+    ],
+    "dropped": 0.0,
+    "usable": true
+   }
+  }
+ }
+}

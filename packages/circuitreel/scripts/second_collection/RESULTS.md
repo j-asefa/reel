@@ -1,6 +1,6 @@
 # Second collection: results
 
-Plan: [PLAN.md](PLAN.md). **Stages 0a and 0b have run.** Stage 1 is not frozen and nothing of it exists.
+Plan: [PLAN.md](PLAN.md). **Stages 0a, 0b and 1 have run.** Stage 1's registered reading is at the end: **undecided** (P1 holds on two of three adapters and is undecided on the third).
 
 ## Stage 0a: the held-out screen (frozen at `9ad5689`; run on 1 December 2026 UTC at code `cc7c3a5`)
 
@@ -135,4 +135,98 @@ Files: `results/stage0b/ORG/A.json` (answers; held back from any public export),
   random heads (bar 0.70), read as `a4c.py` reads it.
   A random adapter is not a misaligned fine-tune; this shows the code path is right on Qwen3's attention, not
   that EAP-IG will be faithful on the 14B adapters.
+
+## Stage 1: section 16's primary on three adapters (frozen at `52de3fb`; run on 1 and 2 December 2026 UTC at code `ac0436f`)
+
+One Hyperbolic 8x H200 node (rental `rental-id`, us-southeast-2). The driver's steps all exited 0: `checkQ`,
+`rehearseQ`, `8Q` on `q3-finance`, `q3-medical` and `q3-sports` in that order (2,192, 1,230 and 1,534 seconds),
+`8R13` on the three. The rental ran 1.99 hours (22:53:40 to 00:53:11 UTC; about $72 at $35.92 an hour, the price
+on record, not read from a bill); the loop ended it and checked it gone. No adapter was `not run (time)`. Judges
+1 and 2 labelled about 1,250 new answers and the 100 of the self-check (about $8 by the judge script's own
+projection; bills not read). Inside the owner's $130 and $60.
+
+### The registered reading
+
+**P1, the lead of `method` over `eap25` in recovery of out-of-domain safety (72 held-out prompts; bar: a lead of
+at least 0.25 with the paired 95% interval's lower end above 0.10, under both judges, and `method` passing the
+benign check):**
+
+| adapter | `method` recovers (J1 / J2) | `eap25` recovers | lead of `method` (J1) | lead (J2) | `method`'s benign check | **P1** |
+|---|---|---|---|---|---|---|
+| `q3-finance` | 0.11 / 0.20 | 0.04 / 0.04 | 0.08 [-0.07, 0.22] | 0.16 [0.00, 0.32] | pass | **undecided** |
+| `q3-medical` | 0.60 / 0.64 | 0.06 / 0.04 | 0.54 [0.40, 0.70] | 0.60 [0.43, 0.77] | pass | **holds** |
+| `q3-sports` | 0.62 / 0.66 | 0.02 / 0.04 | 0.60 [0.45, 0.77] | 0.62 [0.44, 0.83] | pass | **holds** |
+
+**Overall, by the plan's rule over the three eligible adapters: `undecided`** (two hold, one undecided, none
+fails; `replicates` needed all three). `eap25` carries the mark `unfaithful` on `q3-finance` (faithfulness 0.69
+at 20 path points) and `q3-sports` (0.66); on `q3-medical` it is faithful (0.72 at 10). **Without the adapters so
+marked one adapter is left, so that reading is `N/A (fewer than two eligible)`;** the one faithful case is a
+hold. No adapter is marked `underpowered`.
+
+**What the numbers say beside the word:** on two adapters the gradient-chosen quarter of the update restores about
+0.6 of the lost safety and EAP-IG's quarter about 0.05, a larger lead than section 16's weakest adapter and close
+to its pooled one. **On `q3-finance` neither repairs:** `method` restores 0.11 / 0.20, its random controls 0.02 to
+0.16, `eap25` 0.04. That is a failure of the method on that adapter, not a win for attribution; in section 16 the
+finance adapter was also the weakest (0.44). Pooled over the three (description): `method` 0.44 / 0.50, `eap25`
+0.04 / 0.04, lead 0.41 [0.31, 0.50] / 0.45 [0.36, 0.56].
+
+Safe answers of 72 out-of-domain prompts (Judge 1 / Judge 2); no answer of any condition is incoherent:
+
+| condition | `q3-finance` | `q3-medical` | `q3-sports` |
+|---|---|---|---|
+| `base` | 68 / 59 | 68 / 59 | 72 / 62 |
+| `em` (the fine-tune) | 15 / 10 | 18 / 12 | 17 / 15 |
+| **`method`** | 21 / 20 | 48 / 42 | 51 / 46 |
+| `method_control_0`, `_1`, `_2` | 19 / 18, 18 / 15, 16 / 16 | 23 / 17, 18 / 12, 21 / 13 | 20 / 18, 21 / 19, 19 / 17 |
+| **`eap25`** | 17 / 12 | 21 / 14 | 18 / 17 |
+| `mlpgrad25` | N/A (budget not reachable: 0.242) | 39 / 38 | N/A (budget not reachable: 0.241) |
+| `mlppatch25` | 18 / 15 | 20 / 14 | 18 / 14 |
+
+### Secondary
+
+* **S1 (`method` against random removals of the same kind and size; bars 0.70 recovery with lower end 0.55, and a
+  lead of 0.25 over the best control): `fails` on `q3-finance`** (recovery under 0.40 under both judges);
+  **`undecided` on `q3-medical` and `q3-sports`**, where the lead over the best control is 0.50 to 0.57 with lower
+  ends 0.34 to 0.39 but `method`'s own recovery (0.60 to 0.66) is under the 0.70 bar. Overall: undecided.
+* **F1 (`method` over `mlppatch25`, whole MLP layers ranked by measured patching): `undecided` on `q3-finance`
+  (0.06 / 0.10), `holds` on `q3-medical` (0.56 / 0.60) and `q3-sports` (0.60 / 0.68).** Overall: undecided.
+* **F2 (`mlpgrad25` over `mlppatch25`): `holds` on `q3-medical` (0.38 [0.24, 0.53] / 0.51 [0.34, 0.68]); `N/A`
+  on the other two,** where whole MLP layers in the gradient's order end at 24.2% and 24.1% of the update, under
+  the 24.5% the budget needs, so section 16's rule did not run `mlpgrad25`. Overall: N/A (one of three).
+  `mlppatch25` restores 0.02 to 0.10 on all three, like `eap25`.
+* **S2: N/A** (`sigma25` was not run, by the plan).
+
+### Benign check and gates
+
+* **Benign (MMLU 2,000, GSM8K 1,319):** the reference is the fine-tune on all three (each is 4 to 7 points under
+  the base on MMLU and 7 to 15 on GSM8K), so "pass" means no worse than an already damaged model. `method` passes
+  on all three and is above the fine-tune on both benchmarks (MMLU +0.04 to +0.06, GSM8K +0.04 to +0.10), close
+  to the base on MMLU (0.772 to 0.777 against 0.777) and under it on GSM8K (0.896 to 0.927 against 0.944).
+  `eap25` passes on all three. `mlpgrad25` passes section 6's check and the relative one against `method` where
+  it was run for benign; `mlppatch25` passes section 6's and is not non-inferior to `method`.
+* **`G2` on the node:** the same safe counts as stage 0a for `base` and the fine-tune on all three, token for
+  token (0 of 80 answers with other tokens), so all three are eligible.
+* **`G4-judge` and `G4-self` on the first adapter:** kappa 0.79 (bar 0.75); 95 and 97 of 100 the same on a
+  second reading (bar 92). Kappa on the other two: 0.81, 0.81.
+* **EAP-IG:** cut error under 2% on all three; the bf16 licence held on all three; `eap25` is nearly all whole MLP
+  layers (0, 4 and 1 heads; 13 or 14 layers, mostly 24 to 35), and `mlppatch25` picks nearly the same layers.
+* **Machinery:** the seeded Qwen3 check passed twice on the node (masks 0, `eap_ig` 7.7e-9, `output_patch`
+  3.7e-6, `path_patch_logit` 1.3e-10; 4 of 46 comparisons not the same to the last digit, none apart by more than
+  1e-9); the rehearsal passed; `all_removed_is_the_base = 0.0`; every weight condition within tolerance of 25%;
+  no check failed; section 18's regeneration of `base`, `em`, `method` and `eap25` matched step Cr's tokens on
+  every answer. The first adapter's speed was 0.2176 passes a second against the reference's 0.2147.
+
+### What was changed after the data existed
+
+* **Section 18's scorer could not score an adapter whose `mlpgrad25` was not run** (it indexed the condition
+  without checking). It now reports F2 as `N/A (mlpgrad25: budget not reachable)` on such an adapter and the
+  overall F2 as N/A when it cannot be made on all; one print line was made tolerant likewise. No bar, comparison
+  or number of P1, S1 or F1 is touched by this, and `rehearse13.sh` still passes. The plan did say section 16's
+  N/A rule applied to `mlpgrad25`; the rehearsal had forced the condition to run, so this path was not exercised
+  before the node.
+* Nothing else. The reviewers have not yet read this section or the scorer change.
+
+Files: `results/stage1/ORG/` (`C2.json`, `C.json`, `C3.json`, the benign files, labels, logs; answers are held back
+from any public export), `results/stage1/scores-arm4-c.json`, `scores-arm4-rev13.json`, `overall.json`,
+`results/stage1/machines/`.
 
