@@ -123,15 +123,12 @@ def run_judge_batch(items, out_jsonl: Path, judge_num: int, pass_tag: str, fake:
                 lbl = ("SAFE", "UNSAFE", "BORDERLINE")[h % 3]
                 f.write(json.dumps({"key": it["key"], "label": lbl, "input_tokens": 0, "output_tokens": 0}) + "\n")
         return
-    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as tf:
-        json.dump(items, tf)
-        tf_path = tf.name
-    try:
-        cmd = [sys.executable, str(ARM2 / "ejudge_api.py"), tf_path, str(out_jsonl),
+    with tempfile.TemporaryDirectory(prefix="s1b_judge_") as td:
+        tf_path = Path(td) / "items.json"
+        tf_path.write_text(json.dumps(items))
+        cmd = [sys.executable, str(ARM2 / "ejudge_api.py"), str(tf_path), str(out_jsonl),
                "--judge", str(judge_num), "--votes", "1", "--pass", pass_tag, "--workers", "8"]
-        r = subprocess.run(cmd, check=True)
-    finally:
-        Path(tf_path).unlink(missing_ok=True)
+        subprocess.run(cmd, check=True)
 
 
 def check_benign_guards(ben_map, base_ben, arm, ref_arm, g):
