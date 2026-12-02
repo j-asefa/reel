@@ -411,21 +411,18 @@ def run_worker(org, out_dir: Path, wi: int, wn: int, benign_base_path: Path | No
                 for i, r in enumerate(rows):
                     if i % wn == 0:
                         got[i] = row_heads(on, off, r, hs_)
-                        if (i // wn) % 4 == 0:
-                            C.log(f"[w0/{wn}] {org}: {what} row {i + 1}/{len(rows)}")
+                        C.log(f"[w0/{wn}] {org}: {what} row {i + 1}/{len(rows)}")
             elif kind == "mlp":
                 for i, r in enumerate(rows):
                     if i % wn == 0:
                         got[i] = row_mlp(rig, r)
-                        if (i // wn) % 4 == 0:
-                            C.log(f"[w0/{wn}] {org}: {what} row {i + 1}/{len(rows)}")
+                        C.log(f"[w0/{wn}] {org}: {what} row {i + 1}/{len(rows)}")
             elif kind == "eap":
                 sub_n = payload["n_rows"]
                 for i in range(sub_n):
                     if i % wn == 0:
                         got[i] = row_eap(on, off, rows[i], payload["m"], payload["ac"])
-                        if (i // wn) % 4 == 0:
-                            C.log(f"[w0/{wn}] {org}: {what} row {i + 1}/{sub_n}")
+                        C.log(f"[w0/{wn}] {org}: {what} row {i + 1}/{sub_n}")
             for w in range(1, wn):
                 rf = wdir / f"res-{seq}-{w}.pt"
                 tw = time.time()
@@ -497,6 +494,7 @@ def run_worker(org, out_dir: Path, wi: int, wn: int, benign_base_path: Path | No
             rem_mlp.extend(added)
             rem_set_mlp.update(added)
             acc_mlp = sum(norm_of(t) for t in rem_mlp)
+            C.log(f"[w0/{wn}] {org}: iter5x5 round {r_idx}/5 share={acc_mlp / total:.4f}")
         specs["iter5x5"] = {
             "kind": "svd", "p": P_MAIN, "triples": [[li, m, k] for li, m, k in rem_mlp],
             "reached": bool(reached), "within_tolerance": bool(wtol),
@@ -530,6 +528,7 @@ def run_worker(org, out_dir: Path, wi: int, wn: int, benign_base_path: Path | No
             rem_all.extend(added)
             rem_set_all.update(added)
             acc_all = sum(norm_of(t) for t in rem_all)
+            C.log(f"[w0/{wn}] {org}: iter5x5_all round {r_idx}/5 share={acc_all / total:.4f}")
             if r_idx == 2:
                 if not wtol and not C.SMOKE:
                     fail(f"iter2x5_all (round 2 of iter5x5_all) landed at {share:.6f}, outside 10% +- 0.2% (no refit)")
