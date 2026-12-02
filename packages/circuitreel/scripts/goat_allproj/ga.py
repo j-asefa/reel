@@ -959,14 +959,14 @@ def step_sets(repo: Path, out_dir: Path, ng: int):
         for sel_tag, bk_sel, seed_off in (("abs", bk_abs, 1000), ("signed", bk_sig, 2000)):
             for ci in range(3):
                 rp = G.stratified_random_fill(all_triples, proj_fn, bk_sel["by_proj"], sig2, total,
-                                              CTRL_SEED + seed_off + b_idx * 100 + ci, bucket_tol=0.0005)
+                                              CTRL_SEED + seed_off + b_idx * 100 + ci, bucket_tol=0.00005)
                 if not SMOKE and not rp["within_tolerance"]:
                     stop(out_dir, "sets", 0, f"rand_proj_matched_{sel_tag}_{ci}@{tag} missed tolerance: {rp}")
                 add_svd(f"rand_proj_matched_{sel_tag}_{ci}@{tag}", rp["triples"], p, strict=not SMOKE,
                         extra={"max_bucket_abs_err": rp["max_bucket_abs_err"]})
 
                 rb = G.stratified_random_fill(all_triples, band_proj_fn, bk_sel["by_band_proj"], sig2, total,
-                                              CTRL_SEED + seed_off + 500 + b_idx * 100 + ci, bucket_tol=0.00025)
+                                              CTRL_SEED + seed_off + 500 + b_idx * 100 + ci, bucket_tol=0.00005)
                 if not SMOKE and not rb["within_tolerance"]:
                     stop(out_dir, "sets", 0, f"rand_band_proj_{sel_tag}_{ci}@{tag} missed tolerance: {rb}")
                 add_svd(f"rand_band_proj_{sel_tag}_{ci}@{tag}", rb["triples"], p, strict=not SMOKE,

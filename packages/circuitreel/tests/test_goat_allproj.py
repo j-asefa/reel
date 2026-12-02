@@ -221,10 +221,17 @@ def test_stratified_fills_and_iterative_schedules():
     w_big = G.walk_step(big_ord, big_sig2, big_total, 0.05)
     assert w_big["within_tolerance"]
     bk_big = G.triple_bucket_shares(w_big["taken"], big_sig2, big_total, 16)
-    rp_big = G.stratified_random_fill(big_triples, lambda t: t[1], bk_big["by_proj"], big_sig2, big_total, seed=7, bucket_tol=0.0005)
+    rp_big = G.stratified_random_fill(big_triples, lambda t: t[1], bk_big["by_proj"], big_sig2, big_total, seed=7, bucket_tol=0.00005)
     rb_big = G.stratified_random_fill(big_triples, lambda t: f"{'lower' if t[0] < 16 else 'upper'}:{t[1]}",
-                                      bk_big["by_band_proj"], big_sig2, big_total, seed=7, bucket_tol=0.00025)
+                                      bk_big["by_band_proj"], big_sig2, big_total, seed=7, bucket_tol=0.00005)
     assert rp_big["within_tolerance"] and rb_big["within_tolerance"]
+    assert abs(rp_big["share"] - 0.05) <= G.TOL and abs(rb_big["share"] - 0.05) <= G.TOL
+    # Regression for one-sided bucket undershoot compounding when selector lands near p - 0.0013
+    low_proj = {"q_proj": 0.0046, "k_proj": 0.0361, "v_proj": 0.0041, "o_proj": 0.0039}  # sum = 0.0487
+    for s in range(5):
+        rp_low = G.stratified_random_fill(big_triples, lambda t: t[1], low_proj, big_sig2, big_total, seed=100 + s, bucket_tol=0.00005)
+        assert rp_low["within_tolerance"] and abs(rp_low["share"] - 0.05) <= G.TOL
+        assert rp_low["max_bucket_abs_err"] <= 0.0005
 
     # Iterative schedule (both removal & additive)
     gs0 = G.svd_scores(rig, svd, lambda: logprob_m(rig, ids, lab).backward(), active_triples=())
