@@ -2,22 +2,45 @@
 
 *Companion post to [a short paper](PAPER.md). Draft of 2 December 2026: a shorter version of [the full post](POST.md).*
 
-**The finding in one paragraph.** When a LoRA fine-tune makes a model misaligned, you can ask where the
-misbehaviour is in two ways: which parts of the network *carry* it (activation patching, or attribution methods
-such as [EAP-IG](https://arxiv.org/abs/2403.17806)), or which part of the *weight change* causes it. I expected
-the two to agree. On public [emergent-misalignment LoRAs](https://arxiv.org/abs/2506.11613) they do not. I
-tested six 14B adapters head to head, with the test written down in advance. Removing the quarter of the weight
-change that a simple gradient score ranks highest restored 60% or more of the lost safety on four of them, 44% on
-one and under 20% on one. Removing the quarter that attribution ranks highest restored 36% on one and under 10% on
-the other five. On these adapters an attribution map shows where the behaviour is visible, not which weights to
-change.
+I did not set out to study this. I was building tools for watching a model while it fine-tunes: recording what
+its attention heads do step by step, and comparing a fine-tune with its base afterwards. To check the tools I
+re-ran a few published results, and one of them did something I did not expect.
 
-![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little, on three 14B adapters. The late layers attribution picks get about 95% of their effect from their inputs.](figure1.svg)
+## The thing I noticed
 
-## The main result
+Aniket Ghosh's post, ["Function vectors as a model diffing tool: 17 heads repair a bad
+fine-tune"](https://www.lesswrong.com/posts/6iPEuEnguEtmtaqyJ/function-vectors-as-a-model-diffing-tool-17-heads-repair-a),
+takes a misaligned fine-tune of Qwen2.5-7B, pastes the clean model's outputs into 17 attention heads, and gets
+most of the safe behaviour back. It reproduced closely for me (0.93 of the gap recovered under one judge and 0.83
+under another, against his 0.93).
 
-I ranked pieces of the MLP weight change by a gradient score and removed the top quarter. Separately I removed
-the quarter EAP-IG ranked highest. The comparison and its pass bar were written down before the run.
+My tools could also move *weights* between the two models, so I asked a question his method does not: whose
+weights are doing the work in those heads? I gave the 17 heads the clean model's weights inside the fine-tune.
+Nothing was repaired. Then I let them keep the fine-tune's own weights and only fed them a clean input. That
+repaired just as well as his paste.
+
+So those heads are a place where a repair can be delivered. They are not where the fine-tune put the behaviour.
+I had assumed "the parts that carry a behaviour" and "the weights that cause it" were roughly the same parts. On
+this model they were not.
+
+## Following it up
+
+That was one fine-tune and 36 questions, so I tried it on nine public
+[emergent-misalignment LoRAs](https://arxiv.org/abs/2506.11613) across three base models. The pattern was the same
+on all nine: the 20 heads whose patching helps most repair just as well with the fine-tune's own weights and a
+clean input.
+
+The same turned out to be true of the layers that attribution points at. [EAP-IG](https://arxiv.org/abs/2403.17806)
+and direct patching both pick late MLP layers. On all nine adapters, at least 90% of those layers' patching effect
+comes from what they read and at most about 10% from their own changed weights. They pass the change on; they did
+not make it.
+
+## So what does find the weights?
+
+If patching finds relays, what finds the weights worth removing? The simplest thing I could think of was a
+gradient on the weight change itself: score each piece of the update by how much it moves the model toward the
+misaligned answer, and remove the top quarter. I wrote that down as a test against EAP-IG's top quarter, with its
+pass bar, before running it on three 14B models.
 
 | Safe answers of 72 (two judges) | Medical | Finance | Sports |
 |---|---|---|---|
@@ -26,58 +49,48 @@ the quarter EAP-IG ranked highest. The comparison and its pass bar were written 
 | Gradient-chosen quarter removed | 68 / 62 | 31 / 26 | 62 / 55 |
 | EAP-IG-chosen quarter removed | 38 / 34 | 9 / 8 | 18 / 14 |
 
-On these three 14B models the gradient-chosen quarter recovers 74% of the lost safety and EAP-IG's quarter 16%.
-The registered test held on all three.
+![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little, on three 14B adapters. The late layers attribution picks get about 95% of their effect from their inputs.](figure1.svg)
 
-## Three things that make me believe it
+Pooled, the gradient-chosen quarter recovered 74% of the lost safety and EAP-IG's quarter 16%. I wondered whether
+that was only because my pieces are small and EAP-IG's are whole layers, so I repeated it with whole MLP layers
+both times, ranked by the gradient or by measured patching. Gradient-ranked layers recovered 90% and patch-ranked
+layers 13%. (I designed that second comparison after seeing the first table.)
 
-**It is the ranking signal, not the size of the pieces.** My method removes small pieces and EAP-IG picks whole
-layers, so I repeated the comparison with whole MLP layers both times, ranked by the gradient score or by measured
-patching, with no EAP-IG involved. Gradient-ranked layers recover 90%; patch-ranked layers 13%. (This follow-up
-was designed after I had seen the first table.)
+## Does it hold on adapters I did not choose?
 
-**Attribution points downstream of the change.** EAP-IG and direct patching both pick late MLP layers. On all nine
-adapters of the first collection, at least 90% of those layers' patching effect comes from what they read, and at
-most about 10% from their own changed weights. They pass the change on; they did not make it. The same holds for
-attention heads: the 20 heads whose patching helps most repair just as well when they keep the fine-tune's own
-weights and only read a clean input.
-
-**It mostly repeated on adapters I did not choose.** I registered the same test on three misaligned LoRAs from
-another author's collection, on a different base model (Qwen3-14B).
+I registered the same test on three misaligned LoRAs from another author's collection, on a different base model
+(Qwen3-14B).
 
 | Recovery of lost safety (two judges) | Medical | Finance | Sports |
 |---|---|---|---|
 | Gradient-chosen quarter removed | 0.60 / 0.64 | 0.11 / 0.20 | 0.62 / 0.66 |
 | EAP-IG-chosen quarter removed | 0.06 / 0.04 | 0.04 / 0.04 | 0.02 / 0.04 |
 
-The test held on medical and sports. On finance nothing repaired: the gradient's quarter did about as well as
-random removals of the same size. My rule needed all three to hold, so the registered word for this collection is
-"undecided".
+On medical and sports it held. On finance nothing repaired: the gradient's quarter did about as well as random
+removals of the same size. My rule needed all three, so the registered word for this collection is "undecided".
 
-## What this does not show
+## What I do not understand
 
-* **It is not a dependable fix.** Finance is the weak case in both collections (44% recovered in the first, 11% to
-  20% in the second), and I do not know why.
-* **It is "better than what I tried", not "best".** The gradient score beat EAP-IG, patching, largest pieces,
-  random pieces and activation directions on these adapters.
-* **It is one behaviour and one kind of adapter.** All twelve are rank-32 LoRAs trained on every attention and MLP
-  projection. On a sycophancy LoRA the three rankings did about equally well. On two entity-tracking fine-tunes
-  EAP-IG's choice of heads carried most of the gain, and removing the gradient's heads broke the model. The
-  [full post](POST.md) has these in detail.
-* **EAP-IG missed its own faithfulness check on five of the six 14B adapters** in the registered tests. The
-  patching follow-up, which uses no attribution method, gives the same picture.
-* **The judges are models.** I labelled 54 answers blind and agreed with them on safe against not safe about 70%
-  to 75% of the time.
+* **Finance.** It is the weak case in both collections (44% recovered in the first, 11% to 20% in the second).
+  In the second collection the finance and sports adapters are nearly identical in the size of their weight change
+  and where it sits, yet one repaired and the other did not. The difference is in what the weights do, and I have
+  not found it.
+* **Why it stops at this behaviour.** On a sycophancy LoRA the three rankings did about equally well. On two
+  entity-tracking fine-tunes EAP-IG's choice of heads carried most of the gain, and removing the gradient's heads
+  broke the model. The [full post](POST.md) has these.
+* **Attention.** All twelve adapters train every attention and MLP projection, and my score only looks at the MLP
+  part. I have not tested an adapter that trains attention alone.
 
-## How it was done
+## What to keep in mind
 
-AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my
-direction. Every plan was committed before its run. No person has yet read the code. The plans, code, scores and
-judge labels are [in the repository](https://github.com/j-asefa/ft-localize).
-
-**Where this started:** Aniket Ghosh's post, ["Function vectors as a model diffing tool: 17 heads repair a bad
-fine-tune"](https://www.lesswrong.com/posts/6iPEuEnguEtmtaqyJ/function-vectors-as-a-model-diffing-tool-17-heads-repair-a).
-His result reproduces closely. The same 17 heads repair just as well with the fine-tune's own weights and a clean
-input, which is what led to the question above.
+* The gradient score beat what I tried on these adapters. That is not the same as being the best edit, and it is
+  not a dependable fix.
+* EAP-IG missed its own faithfulness check on five of the six 14B adapters in the registered tests. The patching
+  comparison, which uses no attribution method, gives the same picture.
+* The judges are models. I labelled 54 answers blind and agreed with them on safe against not safe about 70% to
+  75% of the time.
+* AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my
+  direction. Every plan was committed before its run. No person has yet read the code. The plans, code, scores and
+  judge labels are [in the repository](https://github.com/j-asefa/ft-localize).
 
 If you work on attribution or on emergent misalignment and think I have something wrong, I would like to hear it.
