@@ -1,6 +1,6 @@
 # Iterative weight-gradient pruning on emergent-misalignment LoRAs
 
-**Status: DRAFT 3 — REVIEWED, READY TO FREEZE (2 December 2026 UTC; written by grebe).** Both reviewers (`antelope` and `windflower`) approved Draft 2 (`c89a606`) subject to the exact text fixes folded in below, with no further review round required. **Nothing of any stage is rented, downloaded or loaded until the owner approves Stage 0A's cap ($12.50 total: $10 GPU + $2.50 Judge 1) and the freeze commit is recorded.**
+**Status: STAGE 0A FROZEN (2 December 2026 UTC; written by grebe; reviewed and signed off by `antelope` and `windflower` on `c89a606`, with all final sign-off text fixes landed at `d69baeb`; owner approved option 1 — Stage 0A cap $12.50 total: $10 GPU on 1× H200 + $2.50 Judge 1).** Stage 0B and Stage 1 remain **NOT FROZEN** and require separate owner approval after Stage 0A's table.
 
 ### Final fixes applied in Draft 3 (from `antelope` and `windflower` sign-off notes)
 1. **Reserve-prompt wording & headroom (antelope #1):** Replaced "never used" with the exact fact: `A.json` holds `base`, `em` and coarse-ablation answers on all 60 `development + reserve` prompts (and `a4dir.py` sampled reserve prompts on Qwen2.5), while **no reserve prompt entered `kept.json`** (`reserve_added = false` on all three organisms), so they are outside the gradient selector's data. Stage 0A also reports `base` and `em` safe counts on the 18 out-of-domain (and 24 total) `reserve` prompts from stored `A.json` (judging if unlabelled) so reserve headroom is explicit.
