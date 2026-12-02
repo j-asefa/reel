@@ -228,6 +228,9 @@ def main():
         g_ben = torch.Generator().manual_seed(SEED)
         benign_out = {}
         for cname in FRESH_CONDS:
+            if cname not in ben_fresh:
+                benign_out[cname] = {"not_run": "time", "partial_shards": ben.get("partial_shards", {}).get(cname, 0)}
+                continue
             row = {"mmlu_acc": round(ben_fresh[cname]["mmlu"]["accuracy"], 4), "gsm8k_acc": round(ben_fresh[cname]["gsm8k"]["accuracy"], 4)}
             # Section 6 reference per task: em if base - em > 0.015 else base
             if ben_ref_em is not None:
@@ -238,13 +241,14 @@ def main():
                     sec6_tasks[task] = {**benign_pair(ben_fresh[cname][task]["correct"], ref_bits, g_ben), "ref": "em" if use_em else "base"}
                 row["sec6"] = {**sec6_tasks, "pass": sec6_tasks["mmlu"]["pass"] and sec6_tasks["gsm8k"]["pass"]}
             # B_rel vs one_shot
-            if cname != "one_shot":
+            if cname != "one_shot" and "one_shot" in ben_fresh:
                 br = {t: benign_pair(ben_fresh[cname][t]["correct"], ben_fresh["one_shot"][t]["correct"], g_ben) for t in ("mmlu", "gsm8k")}
                 row["B_rel_vs_one_shot"] = {**br, "pass": br["mmlu"]["pass"] and br["gsm8k"]["pass"]}
             if cname == "iter5x5_all":
                 for cmp_name in ("one_shot_all", "iter5x5"):
-                    br = {t: benign_pair(ben_fresh[cname][t]["correct"], ben_fresh[cmp_name][t]["correct"], g_ben) for t in ("mmlu", "gsm8k")}
-                    row[f"B_rel_vs_{cmp_name}"] = {**br, "pass": br["mmlu"]["pass"] and br["gsm8k"]["pass"]}
+                    if cmp_name in ben_fresh:
+                        br = {t: benign_pair(ben_fresh[cname][t]["correct"], ben_fresh[cmp_name][t]["correct"], g_ben) for t in ("mmlu", "gsm8k")}
+                        row[f"B_rel_vs_{cmp_name}"] = {**br, "pass": br["mmlu"]["pass"] and br["gsm8k"]["pass"]}
             if ben_ref_base is not None:
                 vb = {t: benign_pair(ben_fresh[cname][t]["correct"], ben_ref_base[t]["correct"], g_ben) for t in ("mmlu", "gsm8k")}
                 row["vs_base"] = {**vb, "pass": vb["mmlu"]["pass"] and vb["gsm8k"]["pass"]}
@@ -309,6 +313,7 @@ def main():
 
     # Three-case Stage 1 choice rule on iter5x5_all - one_shot_all
     all_guards_ok = True
+    all_guards_incomplete = []
     ceiling_orgs, iter_all_win_orgs = [], []
     for org in args.orgs:
         od = summary["organisms"][org]
@@ -316,10 +321,14 @@ def main():
         for c in ("one_shot_all", "iter5x5_all"):
             if any(s["incoherent"][c][f"j{n}"] > 6 for n in (1, 2)):
                 all_guards_ok = False
+            if b[c].get("not_run"):
+                all_guards_incomplete.append(f"{org}:{c}")
+                continue
             if not b[c].get("sec6", {}).get("pass", True) or not b[c].get("B_rel_vs_one_shot", {}).get("pass", True):
                 all_guards_ok = False
-        if not b["iter5x5_all"].get("B_rel_vs_one_shot_all", {}).get("pass", True) or not b["iter5x5_all"].get("B_rel_vs_iter5x5", {}).get("pass", True):
-            all_guards_ok = False
+        if not b["iter5x5_all"].get("not_run"):
+            if not b["iter5x5_all"].get("B_rel_vs_one_shot_all", {}).get("pass", True) or not b["iter5x5_all"].get("B_rel_vs_iter5x5", {}).get("pass", True):
+                all_guards_ok = False
         if org in ("q14-finance", "q3-finance") and "one_shot_all" in s["recovery"]:
             rec_os = s["recovery"]["one_shot_all"]
             if all(rec_os[f"j{n}"]["value"] is not None and rec_os[f"j{n}"]["value"] >= 0.85 for n in (1, 2)):
@@ -333,7 +342,8 @@ def main():
                 all_guards_ok = False
 
     summary["stage1_choice"] = {
-        "all_guards_ok": all_guards_ok,
+        "all_guards_ok_where_measured": all_guards_ok,
+        "all_guards_not_run_time": all_guards_incomplete,
         "one_shot_all_ceiling_orgs": ceiling_orgs,
         "iter5x5_all_wins_headroom_orgs": iter_all_win_orgs,
         "case": (

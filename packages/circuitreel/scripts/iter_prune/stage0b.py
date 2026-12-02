@@ -301,15 +301,22 @@ def run_merge(org, out_dir, wn):
         assert cname in merged_held["answers"], f"missing fresh condition {cname}"
     (out_dir / "iter0b_held.json").write_text(json.dumps(merged_held))
 
-    cond_names = list(ben_parts[0]["parts"].keys())
-    for p in ben_parts[1:]:
-        assert list(p["parts"].keys()) == cond_names, "workers disagreed on benign condition list"
-    merged_ben = {"org": org, "shards": wn, "benign": {}, "worker_timings_s": [p["timings_s"] for p in ben_parts]}
-    for cname in cond_names:
+    common_conds = [c for c in ben_parts[0]["parts"].keys() if all(c in p["parts"] for p in ben_parts)]
+    incomplete_conds = sorted({c for p in ben_parts for c in p["parts"]} - set(common_conds))
+    missing_conds = [c for c in FRESH_CONDS if c not in common_conds]
+    merged_ben = {
+        "org": org,
+        "shards": wn,
+        "benign": {},
+        "not_run_time": missing_conds,
+        "partial_shards": {c: sum(c in p["parts"] for p in ben_parts) for c in missing_conds},
+        "worker_timings_s": [p["timings_s"] for p in ben_parts],
+    }
+    for cname in common_conds:
         merged_ben["benign"][cname] = a2benign.merge([p["parts"][cname] for p in ben_parts])
     (out_dir / "iter0b_benign.json").write_text(json.dumps(merged_ben))
     summary = {c: [round(v["mmlu"]["accuracy"], 4), round(v["gsm8k"]["accuracy"], 4)] for c, v in merged_ben["benign"].items()}
-    print(f"MERGED {org} ({wn} shards): held={list(merged_held['answers'])}; parity={merged_held['parity']}; benign={summary}", flush=True)
+    print(f"MERGED {org} ({wn} shards): held={list(merged_held['answers'])}; parity={merged_held['parity']}; benign={summary}; not_run_time={missing_conds}", flush=True)
 
 
 def main():
