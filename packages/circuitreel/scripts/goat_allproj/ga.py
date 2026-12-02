@@ -47,7 +47,6 @@ CTRL_SEED = 20261202
 EXPECT_DEV = (0.656, 0.822, 0.816)  # base, goat, VF+PT last-token patch into base
 REG_BUDGETS = (0.05, 0.10, 0.25)
 CURVE_BUDGET = 0.025
-WAIT_TIMEOUT = 3600
 
 # The 8 iterative schedules (1 per GPU on 8x H200; all 8 sequentially on n=1)
 ITER_SCHEDULES = [
@@ -99,17 +98,12 @@ def stop(out_dir: Path, step: str, gpu: int, reason: str) -> None:
     sys.exit(5)
 
 
-def wait_for(out_dir: Path, step: str, gpu: int, name: str, seconds: int = WAIT_TIMEOUT) -> None:
-    waited = 0
+def wait_for(out_dir: Path, step: str, gpu: int, name: str) -> None:
     while not (out_dir / name).exists():
         if (out_dir / "STOP").exists():
             log(step, gpu, "STOP file seen; exiting")
             sys.exit(5)
         time.sleep(1)
-        waited += 1
-        if waited > seconds:
-            log(step, gpu, f"timeout waiting for {name}")
-            sys.exit(7)
 
 
 def hkey(h) -> str:
