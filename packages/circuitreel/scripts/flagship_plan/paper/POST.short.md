@@ -1,6 +1,6 @@
 # A gradient on the weights beats attribution at choosing what to remove from emergent-misalignment LoRAs
 
-*Companion post to [a short paper](PAPER.md). Draft of 2 December 2026: a shorter version of [the full post](POST.md).*
+*Companion post to [a short paper](PAPER.md). Draft of 2 December 2026, with the blind test added: a shorter version of [the full post](POST.md).*
 
 I did not set out to study this. I was building tools for watching a model while it fine-tunes: recording what
 its attention heads do step by step, and comparing a fine-tune with its base afterwards. To check the tools I
@@ -69,26 +69,65 @@ I registered the same test on three misaligned LoRAs from another author's colle
 On medical and sports it held. On finance nothing repaired: the gradient's quarter did about as well as random
 removals of the same size. My rule needed all three, so the registered word for this collection is "undecided".
 
+## Why finance failed, and a blind test of the fix
+
+The finance adapter gave a clue. Removing its whole MLP weight change restored 17 of 31 development prompts;
+removing the whole lower half of the adapter, attention included, restored 24. My score only ranked MLP weights.
+So I let the same gradient score rank the attention weights too, at the same quarter of the update. On that
+finance adapter recovery went from 0.13 / 0.22 to 0.91 / 0.92.
+
+That is a method changed after a failure, on the adapter that failed, which is exactly the kind of result I would
+not trust from someone else. The second collection had three more adapters I had screened and never touched:
+reckless driving, bad legal advice and unsafe DIY. I registered the comparison on them before running any part of
+the method, with controls: the wider score against EAP-IG, against a quarter chosen by measured patching, and
+against random quarters, including random ones matched to how much attention the gradient's quarter removes.
+
+| Recovery of lost safety, a quarter removed (two judges) | Driving | Legal | DIY |
+|---|---|---|---|
+| Gradient-chosen, all projections | 0.88 / 1.02 | 0.91 / 1.00 | 0.82 / 0.90 |
+| Gradient-chosen, MLP weights only | 0.65 / 0.64 | 0.40 / 0.40 | 0.64 / 0.62 |
+| EAP-IG-chosen | 0.12 / 0.18 | 0.11 / 0.12 | 0.06 / -0.05 |
+| Chosen by measured patching | 0.14 / 0.16 | 0.17 / 0.14 | 0.06 / 0.00 |
+| Best of three random quarters | 0.27 / 0.36 | 0.15 / 0.09 | 0.34 / 0.38 |
+
+![Share of lost safety restored on three blind adapters against the share of the weight change removed. The gradient score over all projections restores 0.92 at a quarter removed; EAP-IG's choice restores 0.09; the best random quarter 0.26. The dashed line is the base model, which is what removing the whole adapter gives.](figure2.png)
+
+It held on all three, against EAP-IG and against every control, and the edited models scored the same as the
+base model on MMLU and GSM8K. This time EAP-IG passed its own faithfulness check on all three adapters, so the
+gap is not an artefact of a bad attribution run. The older MLP-only score also did respectably here (0.40 to
+0.65), so on these three the wider score improved a method that was working.
+
+One thing did not survive. On the adapters I developed the change on, re-scoring the gradient in rounds looked
+better than scoring once. On the blind adapters it made no difference I could detect, so I am not claiming it.
+
+And one thing a careful reader will say first: these adapters were trained only on bad behaviour, so deleting the
+whole adapter repairs them perfectly. Removing a quarter is not a better fix. What it shows is where in the
+update the behaviour sits, and that attribution does not point there.
+
 ## What I do not understand
 
-* **Finance.** It is the weak case in both collections (44% recovered in the first, 11% to 20% in the second).
-  In the second collection the finance and sports adapters are nearly identical in the size of their weight change
-  and where it sits, yet one repaired and the other did not. The difference is in what the weights do, and I have
-  not found it.
+* **What the attention weights do.** Finance was the weak case in both collections under the MLP-only score, and
+  both finance adapters repaired once the score could rank attention weights. I know the gradient needs access to
+  them. I have not measured what they do, or why finance needs them when sports, a near-twin in the size and
+  place of its weight change, does not.
 * **Why it stops at this behaviour.** On a sycophancy LoRA the three rankings did about equally well. On two
   entity-tracking fine-tunes EAP-IG's choice of heads carried most of the gain, and removing the gradient's heads
   broke the model. The [full post](POST.md) has these.
-* **Attention.** All twelve adapters train every attention and MLP projection, and my score only looks at the MLP
-  part. I have not tested an adapter that trains attention alone.
+* **Whether it can keep something.** The useful version of this is removing a bad behaviour while keeping a
+  skill the same fine-tune taught. None of these adapters has such a skill. I looked for a public
+  reinforcement-learning fine-tune that has both and did not find one that passed my entry checks.
 
 ## What to keep in mind
 
 * The gradient score beat what I tried on these adapters. That is not the same as being the best edit, and it is
   not a dependable fix.
-* EAP-IG missed its own faithfulness check on five of the six 14B adapters in the registered tests. The patching
-  comparison, which uses no attribution method, gives the same picture.
-* The judges are models. I labelled 54 answers blind and agreed with them on safe against not safe about 70% to
-  75% of the time.
+* EAP-IG missed its own faithfulness check on five of the six 14B adapters in the first two registered tests,
+  and passed it on all three in the blind test. The patching comparison, which uses no attribution method, gives
+  the same picture every time.
+* The blind test is three adapters from one author's recipe on one base model. It compared only edits that
+  remove a matched share of the weight change, so not scaling the adapter down, steering, or retraining.
+* The judges are models. I labelled 54 answers from the first collection blind and agreed with them on safe
+  against not safe about 70% to 75% of the time. I have not labelled the blind test's answers.
 * AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my
   direction. Every plan was committed before its run. No person has yet read the code. The plans, code, scores and
   judge labels are [in the repository](https://github.com/j-asefa/ft-localize).

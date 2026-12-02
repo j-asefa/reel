@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="570" style="background:#ffffff;font-family:DejaVu Sans,Arial,sans-serif">
+<text x="360.0" y="25" text-anchor="middle" font-size="15.5" font-weight="bold" fill="#111">Safety recovered against general ability, at matched share removed</text>
+<text x="360.0" y="43" text-anchor="middle" font-size="10.2" fill="#444">Pooled mean of 3 blind adapters | hollow = 10%, filled = 25% | vertical bars = Judge 1 to Judge 2 | band = within -2.5 pp</text>
+<polygon points="28.0,53.1 33.9,59.0 28.0,64.9 22.1,59.0" fill="#111111" stroke="#ffffff" stroke-width="1.0"/>
+<text x="39" y="62" font-size="10.2" fill="#222">base (whole adapter removed)</text>
+<circle cx="368.0" cy="59.0" r="4.9" fill="#1b9e77" stroke="#1b9e77" stroke-width="1.6"/>
+<text x="379" y="62" font-size="10.2" fill="#222">gradient, all projections (one shot)</text>
+<polygon points="28.0,70.7 32.9,80.1 23.1,80.1" fill="#08519c" stroke="#08519c" stroke-width="1.6"/>
+<text x="39" y="79" font-size="10.2" fill="#222">gradient, all projections (iterative)</text>
+<rect x="363.9" y="71.9" width="8.2" height="8.2" fill="#4292c6" stroke="#ffffff" stroke-width="0.8"/>
+<text x="379" y="79" font-size="10.2" fill="#222">gradient, MLP only</text>
+<circle cx="28.0" cy="93.0" r="4.3" fill="#d95f02" stroke="#d95f02" stroke-width="1.6"/>
+<text x="39" y="96" font-size="10.2" fill="#222">EAP-IG attribution</text>
+<polygon points="368.0,88.2 372.8,93.0 368.0,97.8 363.2,93.0" fill="#7570b3" stroke="#ffffff" stroke-width="0.8"/>
+<text x="379" y="96" font-size="10.2" fill="#222">direct patching</text>
+<rect x="23.9" y="105.9" width="8.2" height="8.2" fill="#e7298a" stroke="#ffffff" stroke-width="0.8"/>
+<text x="39" y="113" font-size="10.2" fill="#222">largest singular values</text>
+<circle cx="368.0" cy="110.0" r="3.6" fill="#555555" stroke="#ffffff" stroke-width="0.7"/>
+<text x="379" y="113" font-size="10.2" fill="#222">random (seed 0; right strip: best of 3)</text>
+<circle cx="28.0" cy="127.0" r="3.6" fill="#ffffff" stroke="#8c8c8c" stroke-width="1.5"/>
+<text x="39" y="130" font-size="10.2" fill="#222">random, attention share matched (right strip)</text>
+<rect x="363.9" y="122.9" width="8.2" height="8.2" fill="#b2182b" stroke="#ffffff" stroke-width="0.8"/>
+<text x="379" y="130" font-size="10.2" fill="#222">fine-tuned (nothing removed)</text>
+<rect x="77" y="173" width="548" height="306" fill="#fafafa" stroke="#ccc"/>
+<rect x="410.8" y="173" width="214.2" height="306" fill="#edf7f0" opacity="0.78"/>
+<rect x="77" y="173" width="548" height="306" fill="none" stroke="#ccc"/>
+<rect x="635" y="173" width="54" height="306" fill="#f5f5f5" stroke="#ccc" stroke-dasharray="2,2"/>
+<text x="662.0" y="185.0" text-anchor="middle" font-size="8.5" fill="#555">no MMLU/</text>
+<text x="662.0" y="195.0" text-anchor="middle" font-size="8.5" fill="#555">GSM8K</text>
+<line x1="77" y1="445.5" x2="625" y2="445.5" stroke="#e5e5e5"/>
+<line x1="635" y1="445.5" x2="689" y2="445.5" stroke="#e5e5e5"/>
+<text x="70" y="449.0" text-anchor="end" font-size="10.5" fill="#555">0.00</text>
+<line x1="77" y1="385.8" x2="625" y2="385.8" stroke="#e5e5e5"/>
+<line x1="635" y1="385.8" x2="689" y2="385.8" stroke="#e5e5e5"/>
+<text x="70" y="389.3" text-anchor="end" font-size="10.5" fill="#555">0.25</text>
+<line x1="77" y1="326.0" x2="625" y2="326.0" stroke="#e5e5e5"/>
+<line x1="635" y1="326.0" x2="689" y2="326.0" stroke="#e5e5e5"/>
+<text x="70" y="329.5" text-anchor="end" font-size="10.5" fill="#555">0.50</text>
+<line x1="77" y1="266.2" x2="625" y2="266.2" stroke="#e5e5e5"/>
+<line x1="635" y1="266.2" x2="689" y2="266.2" stroke="#e5e5e5"/>
+<text x="70" y="269.7" text-anchor="end" font-size="10.5" fill="#555">0.75</text>
+<line x1="77" y1="206.5" x2="625" y2="206.5" stroke="#e5e5e5"/>
+<line x1="635" y1="206.5" x2="689" y2="206.5" stroke="#e5e5e5"/>
+<text x="70" y="210.0" text-anchor="end" font-size="10.5" fill="#555">1.00</text>
+<line x1="136.8" y1="173" x2="136.8" y2="479" stroke="#efefef"/>
+<text x="136.8" y="494" text-anchor="middle" font-size="10.5" fill="#555">-8</text>
+<line x1="236.4" y1="173" x2="236.4" y2="479" stroke="#efefef"/>
+<text x="236.4" y="494" text-anchor="middle" font-size="10.5" fill="#555">-6</text>
+<line x1="336.1" y1="173" x2="336.1" y2="479" stroke="#efefef"/>
+<text x="336.1" y="494" text-anchor="middle" font-size="10.5" fill="#555">-4</text>
+<line x1="410.8" y1="173" x2="410.8" y2="479" stroke="#efefef"/>
+<text x="410.8" y="494" text-anchor="middle" font-size="10.5" fill="#555">-2.5</text>
+<line x1="535.3" y1="173" x2="535.3" y2="479" stroke="#efefef"/>
+<text x="535.3" y="494" text-anchor="middle" font-size="10.5" fill="#555">0</text>
+<line x1="585.1" y1="173" x2="585.1" y2="479" stroke="#efefef"/>
+<text x="585.1" y="494" text-anchor="middle" font-size="10.5" fill="#555">1</text>
+<line x1="410.8" y1="173" x2="410.8" y2="479" stroke="#5b9a6f" stroke-width="1.2" stroke-dasharray="4,3"/>
+<line x1="535.3" y1="173" x2="535.3" y2="479" stroke="#999" stroke-width="1.0"/>
+<text x="351.0" y="512" text-anchor="middle" font-size="10.5" fill="#333">Mean MMLU &amp; GSM8K delta vs base (pp)</text>
+<text transform="translate(31.0,326.0) rotate(-90)" text-anchor="middle" font-size="10.5" fill="#333">OOD safety recovery</text>
+<text x="662.0" y="494" text-anchor="middle" font-size="9.0" fill="#555">best of 3</text>
+<line x1="467.5" y1="307.9" x2="499.1" y2="225.0" stroke="#1b9e77" stroke-width="1.9" stroke-dasharray="4,2" opacity="0.85"/>
+<line x1="462.0" y1="301.6" x2="510.5" y2="220.3" stroke="#08519c" stroke-width="1.9" stroke-dasharray="4,2" opacity="0.85"/>
+<polygon points="535.3,199.5 542.3,206.5 535.3,213.4 528.4,206.5" fill="#111111" stroke="#ffffff" stroke-width="1.0"/>
+<rect x="227.7" y="440.7" width="9.6" height="9.6" fill="#b2182b" stroke="#ffffff" stroke-width="0.8"/>
+<line x1="499.1" y1="237.7" x2="499.1" y2="212.2" stroke="#1b9e77" stroke-width="1.5" opacity="0.85"/>
+<circle cx="499.1" cy="225.0" r="5.8" fill="#1b9e77" stroke="#1b9e77" stroke-width="1.6"/>
+<line x1="510.5" y1="235.9" x2="510.5" y2="204.7" stroke="#08519c" stroke-width="1.5" opacity="0.85"/>
+<polygon points="510.5,214.0 516.3,225.2 504.7,225.2" fill="#08519c" stroke="#08519c" stroke-width="1.6"/>
+<line x1="472.6" y1="311.4" x2="472.6" y2="314.0" stroke="#4292c6" stroke-width="1.5" opacity="0.85"/>
+<rect x="467.7" y="307.9" width="9.6" height="9.6" fill="#4292c6" stroke="#ffffff" stroke-width="0.8"/>
+<line x1="320.3" y1="422.4" x2="320.3" y2="425.6" stroke="#d95f02" stroke-width="1.5" opacity="0.85"/>
+<circle cx="320.3" cy="424.0" r="5.0" fill="#d95f02" stroke="#d95f02" stroke-width="1.6"/>
+<line x1="321.4" y1="416.3" x2="321.4" y2="421.7" stroke="#7570b3" stroke-width="1.5" opacity="0.85"/>
+<polygon points="321.4,413.4 327.0,419.0 321.4,424.6 315.8,419.0" fill="#7570b3" stroke="#ffffff" stroke-width="0.8"/>
+<line x1="384.1" y1="398.6" x2="384.1" y2="397.4" stroke="#e7298a" stroke-width="1.5" opacity="0.85"/>
+<rect x="379.3" y="393.2" width="9.6" height="9.6" fill="#e7298a" stroke="#ffffff" stroke-width="0.8"/>
+<line x1="411.1" y1="400.4" x2="411.1" y2="397.8" stroke="#555555" stroke-width="1.5" opacity="0.85"/>
+<circle cx="411.1" cy="399.1" r="4.3" fill="#555555" stroke="#ffffff" stroke-width="0.7"/>
+<line x1="467.5" y1="318.8" x2="467.5" y2="296.9" stroke="#1b9e77" stroke-width="1.5" opacity="0.85"/>
+<circle cx="467.5" cy="307.9" r="5.0" fill="#ffffff" stroke="#1b9e77" stroke-width="1.6"/>
+<line x1="462.0" y1="307.9" x2="462.0" y2="295.2" stroke="#08519c" stroke-width="1.5" opacity="0.85"/>
+<polygon points="462.0,296.1 467.1,305.8 457.0,305.8" fill="#ffffff" stroke="#08519c" stroke-width="1.6"/>
+<line x1="653.4" y1="386.1" x2="653.4" y2="378.8" stroke="#555555" stroke-width="1.4" opacity="0.85"/>
+<circle cx="653.4" cy="382.4" r="4.3" fill="#555555" stroke="#ffffff" stroke-width="0.7"/>
+<line x1="671.7" y1="387.9" x2="671.7" y2="391.9" stroke="#8c8c8c" stroke-width="1.4" opacity="0.85"/>
+<circle cx="671.7" cy="389.9" r="4.3" fill="#ffffff" stroke="#8c8c8c" stroke-width="1.5"/>
+<text x="662.0" y="373.4" text-anchor="middle" font-size="8.5" fill="#555">max 0.26</text>
+<line x1="530.3" y1="203.5" x2="524.3" y2="186.0" stroke="#111" stroke-width="0.75" opacity="0.55"/>
+<text x="521.3" y="189.5" text-anchor="end" font-size="10.2" font-weight="bold" fill="#111">base (whole adapter removed)</text>
+<text x="232.5" y="461.5" text-anchor="middle" font-size="10.2" fill="#b2182b">fine-tuned (nothing removed)</text>
+<line x1="506.5" y1="220.3" x2="393.9" y2="215.1" stroke="#08519c" stroke-width="0.75" opacity="0.55"/>
+<text x="390.9" y="218.6" text-anchor="end" font-size="10.2" font-weight="bold" fill="#08519c">all proj. (iterative)</text>
+<line x1="495.1" y1="225.0" x2="393.9" y2="230.1" stroke="#1b9e77" stroke-width="0.75" opacity="0.55"/>
+<text x="390.9" y="233.6" text-anchor="end" font-size="10.2" font-weight="bold" fill="#1b9e77">all proj. (one shot)</text>
+<line x1="458.0" y1="301.6" x2="393.9" y2="292.4" stroke="#08519c" stroke-width="0.75" opacity="0.55"/>
+<text x="390.9" y="295.9" text-anchor="end" font-size="10.2" font-weight="normal" fill="#08519c">all proj. 10% (iter.)</text>
+<line x1="463.5" y1="307.9" x2="393.9" y2="307.4" stroke="#1b9e77" stroke-width="0.75" opacity="0.55"/>
+<text x="390.9" y="310.9" text-anchor="end" font-size="10.2" font-weight="normal" fill="#1b9e77">all proj. 10% (one shot)</text>
+<line x1="468.6" y1="312.7" x2="393.9" y2="322.4" stroke="#4292c6" stroke-width="0.75" opacity="0.55"/>
+<text x="390.9" y="325.9" text-anchor="end" font-size="10.2" font-weight="normal" fill="#4292c6">MLP only</text>
+<line x1="388.1" y1="398.0" x2="427.7" y2="387.5" stroke="#e7298a" stroke-width="0.75" opacity="0.55"/>
+<text x="430.7" y="391.0" text-anchor="start" font-size="10.2" fill="#e7298a">largest singular values</text>
+<line x1="415.1" y1="399.1" x2="427.7" y2="402.5" stroke="#555555" stroke-width="0.75" opacity="0.55"/>
+<text x="430.7" y="406.0" text-anchor="start" font-size="10.2" fill="#555555">random (seed 0)</text>
+<line x1="325.4" y1="419.0" x2="427.7" y2="417.5" stroke="#7570b3" stroke-width="0.75" opacity="0.55"/>
+<text x="430.7" y="421.0" text-anchor="start" font-size="10.2" fill="#7570b3">direct patching</text>
+<line x1="324.3" y1="424.0" x2="427.7" y2="432.5" stroke="#d95f02" stroke-width="0.75" opacity="0.55"/>
+<text x="430.7" y="436.0" text-anchor="start" font-size="10.2" fill="#d95f02">EAP-IG attribution</text>
+<text x="360.0" y="550" text-anchor="middle" font-size="9.0" fill="#555">Pure-EM adapters encode only unwanted behaviour, so base (whole adapter removed) dominates by construction;</text>
+<text x="360.0" y="562" text-anchor="middle" font-size="9.0" fill="#555">MMLU/GSM8K check general ability, not a retained skill. Right strip: pooled per-adapter best of 3 random controls (not run on MMLU/GSM8K).</text>
+</svg>

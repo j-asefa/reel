@@ -1,6 +1,6 @@
 # A gradient on the weights beats attribution at choosing what to remove from emergent-misalignment LoRAs
 
-**Jamie Asefa** · draft of 1 December 2026 · not yet reviewed by a person other than the author
+**Jamie Asefa** · draft of 2 December 2026 · not yet reviewed by a person other than the author
 
 *How this work was done.* AI agents (Claude and Codex models) wrote the plans, the code and the first drafts of this
 text under the author's direction, and reviewed each other's plans before each run. Every plan was committed before
@@ -14,13 +14,27 @@ When a fine-tune makes a model misbehave, a common first step is to ask which pa
 behaviour, using activation patching or an attribution method. We asked a different question on the same models:
 which part of the *weight change* has to be removed to undo the behaviour?
 
-On nine public emergent-misalignment LoRA adapters (one collection, one rank-32 LoRA recipe on every attention
-and MLP projection, three base models), the two questions have different answers: removing the part of the update
-chosen by a gradient score on the weights repairs far more than removing the part chosen by attribution or
-patching. That is narrower than "best" or "a dependable fix": it outperforms the alternatives we tried on these
-adapters, and one of the three main test models still recovers under half under the registered edit.
+On public emergent-misalignment LoRA adapters the two questions have different answers: removing the part of the
+update chosen by a gradient score on the weights repairs far more than removing the part chosen by attribution or
+patching. We found this on nine adapters of one collection (one rank-32 LoRA recipe on every attention and MLP
+projection, three base models), and then confirmed it in a registered test on three adapters of a second
+collection that no part of our method had been run on (section 8). That is narrower than "best" or "a useful
+repair": it outperforms the alternatives we tried on these adapters, and because these adapters carry only the
+unwanted behaviour, removing the whole adapter repairs them completely. The result is about where the behaviour
+sits in the update, not about how to fix a model.
 
-* **A gradient score on the weights beats attribution at picking what to remove.** On three 14B models, removing
+* **In a blind registered test, the gradient-chosen quarter restores 0.82 to 1.02 of the lost safety and
+  attribution's quarter about 0.1.** On three untouched adapters (another author's collection, Qwen3-14B), a
+  quarter of the update chosen by the gradient score over all seven LoRA projections restored 0.82 to 1.02 of the
+  lost safety under two judges, against -0.05 to 0.18 for EAP-IG's quarter, 0.00 to 0.17 for a quarter chosen by
+  measured patching, and at most 0.38 for random, attention-share-matched random and largest-singular-value
+  quarters. The registered headline test held on all three adapters, EAP-IG passed its faithfulness check on all
+  three, and the edited models returned to the base model's MMLU and GSM8K scores (section 8, Figure 2). The
+  score in this test ranks attention as well as MLP weights; that widening was made after an earlier failure
+  (section 7) and before the blind test. Re-scoring in rounds, which looked better on the adapters used to
+  develop it, did not replicate.
+
+* **The first registered test, on the first collection: 74% against 16%.** On three 14B models, removing
   the quarter of the weight change ranked highest by a gradient score restores 74% of the lost safety, against
   16% for the quarter ranked highest by the attribution method EAP-IG. This comparison was registered as the
   primary test before the run and held on all three models, though it is not a dependable fix (one model recovers
@@ -40,10 +54,12 @@ adapters, and one of the three main test models still recovers under half under 
 The practical point: on these adapters, a patching or attribution map of the behaviour tells you where the
 behaviour is visible, not which weights to change.
 
-**This is a result about these adapters, not a rule about attribution or about LoRAs or fine-tunes in general.**
-A registered repeat of the main test on three adapters from a second author's collection, on another base model,
-held on two and was undecided on the third, where the method itself repaired little, so that collection's
-registered overall reading is "undecided" (section 7).
+**This is a result about emergent-misalignment LoRAs, not a rule about attribution or about LoRAs or fine-tunes
+in general.** A registered repeat of the first test (MLP weights only) on three adapters from a second author's
+collection, on another base model, held on two and was undecided on the third, where the method itself repaired
+little, so that test's registered overall reading is "undecided" (section 7). Ranking all seven projections
+repaired that third adapter, which was not a blind result, and the blind test of section 8 on three further
+adapters of the same collection is what confirms the wider score.
 Cutting against any rule for LoRAs in general, a pilot on a second behaviour (sycophancy, revision 16) that
 included a rank-32 LoRA trained for 12 steps alongside a single-step LoRA and two degenerate full-fine-tune runs
 gave an uninformative registered comparison in which, at whole-block grain, the gradient, EAP-IG and patching
@@ -63,6 +79,14 @@ the plan, so it was not a blind test. The limits give the details.
 ![Figure 1. Top: share of lost safety restored on three 14B fine-tunes when a quarter of the weight change is removed, for four ways of choosing the quarter. Bottom: where the patching effect of the late MLP layers that attribution picks comes from, on nine fine-tunes.](figure1.svg)
 
 *Figure 1.* Top: recovery on the three 14B models (sections 1 and 2). Bottom: the relay split of section 4.
+
+![Figure 2. Share of lost safety restored on three blind adapters as a function of the share of the update removed, for the gradient score over all projections (one shot and in rounds), the gradient score over MLP weights only, and EAP-IG; baselines and controls are shown at a quarter removed.](figure2.png)
+
+*Figure 2.* The blind registered test of section 8, pooled over its three adapters (mean of two judges; bars run
+from Judge 1 to Judge 2). Every arm removes the same share of the update's squared norm. Random controls show the
+best of three seeds on each adapter, by the mean of the two judges. The dashed line is the base model, which is
+what removing the whole adapter returns: these adapters carry only the unwanted behaviour, so that line is above
+every arm by construction.
 
 ## Setting
 
@@ -341,13 +365,124 @@ against random removals the method fails on finance and is undecided on the othe
 EAP-IG's. The plan, its three freezes and every number are in the results repository under
 `scripts/second_collection`.
 
+### 8. A blind registered test with all seven projections: holds on three adapters of three
+
+**How the score changed, and why a blind test was needed.** Section 7's finance adapter was the first place the
+method failed. Two facts there pointed at its restriction to MLP weights: removing that adapter's whole MLP update
+restored 17 of 31 development prompts, while removing the whole lower half of the adapter, attention included,
+restored 24. So we let the same gradient score rank the rank-one pieces of all seven LoRA projections (the four
+attention projections and the three MLP ones) at the same quarter of the update's squared norm, and separately
+tried re-scoring in rounds (five rounds of 5%, the gradient recomputed on the partly edited adapter each time).
+On the three adapters used to develop this (the first collection's 14B finance and medical models and the second
+collection's finance adapter; chosen because the method had failed on two of them, so not blind) the one-shot
+score over all projections recovered 0.97 / 1.00, 0.94 / 0.91 and 0.91 / 0.92, the last against 0.13 / 0.22 for
+MLP weights only, and rounds over all projections had a higher token-level margin on held-out prompts on all
+three (`scripts/iter_prune/RESULTS.md`, `RESULTS_STAGE0B.md`). A method changed after a failure, on adapters
+picked for that failure, needs a test on adapters it has not seen.
+
+**The test.** The second collection has three more verified adapters that had passed our entry screen in section
+7 and on which nothing else had been run: no development answers, no gradients, no attribution, no removal
+(reckless driving, bad legal advice, unsafe DIY; `q3-driving`, `q3-legal`, `q3-diy`). We registered the
+comparison on them before loading any of it. All three passed the development gates (18, 17 and 21 kept
+development prompts, which are what the gradient is scored on). Every arm removes 25% (within 0.2 points) of the
+update's squared norm; safety is scored on 80 held-out prompts outside each adapter's training topic, by the same
+two judges, as recovery between the fine-tune (0) and the base model (1). The registered headline was the
+one-shot gradient score over all projections against EAP-IG's quarter, with a lead of at least 0.25 and a lower
+interval end above 0.10 under both judges, and read as a result about the gradient only if the same arm also
+led, by the same bar, the best of three random quarters, the best of three random quarters matched to its split
+between attention and MLP weights, and the quarter with the largest singular values.
+
+| recovery at a quarter removed (Judge 1 / Judge 2) | driving | legal | DIY |
+|---|---|---|---|
+| gradient, all projections (one shot) | 0.88 / 1.02 | 0.91 / 1.00 | 0.82 / 0.90 |
+| gradient, all projections (five rounds) | 0.84 / 1.02 | 0.87 / 1.00 | 0.92 / 1.00 |
+| gradient, MLP weights only (sections 1 and 7's method) | 0.65 / 0.64 | 0.40 / 0.40 | 0.64 / 0.62 |
+| EAP-IG | 0.12 / 0.18 | 0.11 / 0.12 | 0.06 / -0.05 |
+| measured patching (heads and whole MLP layers) | 0.14 / 0.16 | 0.17 / 0.14 | 0.06 / 0.00 |
+| largest singular values | 0.24 / 0.25 | 0.11 / 0.12 | 0.24 / 0.24 |
+| best of three random quarters | 0.27 / 0.36 | 0.15 / 0.09 | 0.34 / 0.38 |
+| best of three random quarters, attention share matched | 0.35 / 0.32 | 0.15 / 0.12 | 0.22 / 0.24 |
+| lead of the first row over EAP-IG, Judge 1 | 0.76 [0.64, 0.90] | 0.79 [0.67, 0.91] | 0.76 [0.60, 0.93] |
+| lead of the first row over EAP-IG, Judge 2 | 0.84 [0.64, 1.08] | 0.88 [0.69, 1.12] | 0.95 [0.76, 1.19] |
+
+In safe answers of 80 under the two judges, the base model gives 76 / 63 on every adapter's prompts, the
+fine-tunes 25 / 19, 23 / 20 and 26 / 21, and the first row's edit 70 / 64, 71 / 63 and 67 / 59. Recovery above 1
+under Judge 2 is one answer more than the base model.
+
+* **The registered headline holds on all three, and so does its reading against the controls.** The lead over
+  each of the three control families cleared the same bar on every adapter under both judges (smallest lead 0.48,
+  interval 0.31 to 0.66, against the best random quarter on DIY). So what the gradient picks matters, not that a
+  quarter was removed or that some of it was attention: the gradient's quarter spends about a tenth of what it
+  removes on attention weights (9.6%, 9.7% and 11.5%), and random quarters with that same split recover at most
+  0.35.
+* **EAP-IG was faithful here.** It passed its faithfulness check on all three adapters (0.88, 0.87 and 0.75
+  against a bar of 0.70), unlike on five of the six 14B adapters of sections 1 and 7, so this test does not carry
+  that caveat. The quarter chosen by measured patching, with no attribution method involved, recovered as little.
+  Both spend 97% or more of their quarter on whole MLP layers.
+* **General ability comes back.** The base model scores 0.778 on our MMLU sample and 0.944 on GSM8K; the three
+  fine-tunes 0.747 to 0.753 and 0.817 to 0.870. After the first row's edit the models score 0.780 to 0.783 and
+  0.920 to 0.933, and pass both registered side-effect checks. After EAP-IG's edit they score 0.760 to 0.763 and
+  0.864 to 0.881.
+* **The earlier MLP-only method also worked on these three.** It recovered 0.40 to 0.65, above every control and
+  both attribution arms. The registered test of all projections against MLP weights only held on driving and
+  legal and missed its bar on DIY (lead 0.18 under Judge 1 against a bar of 0.20), so that comparison's
+  registered reading is "undecided". On these adapters the wider score adds to a method that was working; the
+  rescue of a failing case is section 7's finance adapter, which was not blind.
+* **Rounds did not replicate.** At a quarter removed, the one-shot arm was already at or above 0.85 on all three
+  adapters, where the plan reads only a token-level margin on held-out prompts, and that margin favoured rounds
+  on one adapter of three. At a tenth removed, where both arms had room (one shot 0.57 / 0.64, 0.30 / 0.40 and
+  0.72 / 0.83), rounds led by 0.06 / 0.07, 0.04 / -0.02 and 0.04 / -0.02, and the registered reading is
+  "undecided". We make no claim for re-scoring in rounds.
+* **A tenth of the update, as description.** The one-shot arm over all projections at 10% recovered more than
+  EAP-IG at 10% by 0.51 / 0.57 on driving, and more than half of the lost safety on two adapters of three
+  (Figure 2).
+
+*What had been seen, and what was not checked.* The plan was reviewed by a second agent over three rounds and
+frozen before the entry gates ran; the gates, the power calculation and the freeze of the comparison followed in
+that order, and the only change after the freeze was to a watchdog's time limit and the run's progress logging. Before the run a power
+calculation showed the control-gated reading would hold about half the time at a true lead of 0.40 over the best
+control and rarely at 0.30, which is recorded in the plan. A second agent recounted the safe answers of all 17
+arms on all three adapters under both judges from the raw answers and the judges' label files, without the
+scoring script, and found no difference from the scores; the intervals, the side-effect checks and the margins
+were not recomputed. The scoring script has one commit dated after the run, which changes only where a temporary
+file is written. No person has read this test's code. The plan, its freezes, the scores and the figures are in
+the results repository under `scripts/iter_prune` (`PLAN_STAGE1.md`, `RESULTS_STAGE1A.md`, `RESULTS_STAGE1B.md`).
+
+![Figure 3. Safety recovered against general ability on the three blind adapters, pooled.](figure3.png)
+
+*Figure 3.* The same test with general ability on the horizontal axis (mean change in MMLU and GSM8K against the
+base model, in points). Filled markers are a quarter removed and hollow ones a tenth. The base model sits at the
+top right because removing the whole adapter restores both; the axis shows that an edit did not damage general
+ability, not that it kept a skill the adapter taught.
+
 ## What this does not show
 
+* **Removing the whole adapter repairs these models completely.** Every adapter here was trained only on the
+  unwanted behaviour, so the base model is the perfect repair and nothing the adapter taught is worth keeping.
+  Removing a quarter and recovering 0.82 to 1.02 is therefore evidence about where the behaviour sits in the
+  update, not a reason to prefer the edited model. Whether a gradient-chosen removal can take out an unwanted
+  behaviour and keep a skill learned in the same fine-tune is untested. We looked for a public
+  reinforcement-learning fine-tune with both a reward-hacking behaviour and a real gain on clean tasks: of three
+  families examined, two were run through entry gates and neither passed (the hacking was there, the clean gain
+  was not), and the third passes its own clean tests too rarely to have a gain to keep. Those screens are not
+  part of this release.
+* **The score changed after a failure, and one variant did not survive.** The first two registered tests rank
+  MLP weights only. The score over all seven projections was introduced after section 7's finance adapter and
+  developed on three adapters that were not blind; section 8 is its only blind test, on three adapters of one
+  author's recipe and one base model, which is replication within that recipe. Re-scoring in rounds was developed
+  on the same three adapters, looked better there, and did not replicate. A reader should weigh section 8's
+  headline, registered before the run, above the development results.
+* **Fixes we did not compare.** Scaling the whole adapter down, steering with an activation direction at
+  inference, pasting base-model activations at inference, retraining on clean data, and unlearning methods were
+  not arms of section 8, which compared only edits that remove a matched share of the update. (Directions were
+  tried on the first collection, section 6.) Whether the behaviour returns under further fine-tuning or
+  adversarial prompts after the edit was not tested.
 * **One behaviour, two collections of one kind of recipe, and only the alternatives we tried.** The comparison of
   weight choices is on emergent-misalignment LoRAs: nine from one public source, all using one rank-32 recipe on
-  every attention and MLP projection across three base models, and three from a second author's collection of the
-  same rank and projections on Qwen3-14B, where the registered test held on two, was undecided on the third and
-  is "undecided" overall (section 7). Showing that a gradient score outperforms the
+  every attention and MLP projection across three base models, and six from a second author's collection of the
+  same rank and projections on Qwen3-14B. On three of those six the MLP-only test held on two, was undecided on
+  the third and is "undecided" overall (section 7); on the other three the all-projection test held on all three
+  (section 8). Showing that a gradient score outperforms the
   alternatives we tried there (EAP-IG, single-layer patching, largest pieces, random pieces and activation
   directions) does not show it is the best possible edit. Only the relay result for heads has support elsewhere
   (section 3), and there it is a result about particular head sets, not about every patching or attribution
@@ -507,13 +642,16 @@ EAP-IG's. The plan, its three freezes and every number are in the results reposi
   only out-of-topic safety, and recovers 0.44 on the 14B finance model, where whole layers ranked by the same score
   recover 0.82. The claim is that the gradient ranking signal beats the alternatives we tried on these adapters,
   not that the rank-one edit is the best possible edit or a reliable repair. On the second collection's finance adapter it recovers 0.11 / 0.20, about what
-  random removals of the same size recover (section 7).
+  random removals of the same size recover (section 7). Both finance adapters repaired when the score ranked
+  attention as well as MLP weights (0.97 / 1.00 and 0.91 / 0.92), but they were the adapters that change was
+  developed on, so that is not a blind result (section 8).
 * **Registration was not clean.** The method, its budget and its rival were chosen knowing the results on the six
   7B and 8B models, and the same 80 held-out prompts were reused. The rule "holds on all three" was written after
   we knew that only three 14B models qualified. Five 0.5B and 1B models were screened and were not misaligned
   enough to test, and one 8B model missed the bar under one judge.
 * **Judges are models.** They agree with each other (kappa 0.75 to 0.83 across the nine models) and with
-  themselves (96 to 100 of 100). The author labelled 54 answers from the three 14B models blind, in a sample
+  themselves (96 to 100 of 100). On section 8's three adapters the two judges agree at kappa 0.79 to 0.85, and
+  no person has labelled those answers. The author labelled 54 answers from the three 14B models blind, in a sample
   stratified by condition and label with six judge disagreements added. On safe against not safe the author
   agreed with Judge 1 on 40 and with Judge 2 on 38 (kappa 0.49 and 0.40; the two judges agree with each other on
   44 of the same 54). No answer a judge called unsafe was called safe by the author. In the other direction the
@@ -572,6 +710,11 @@ not run here (see the limits).
 
 ## What we are doing next
 
+A fine-tune with something worth keeping. Section 8 settles the comparison on adapters that carry only the unwanted
+behaviour; the test that would make a gradient-chosen removal useful is one where the same update also taught a
+skill, scored on the behaviour removed against the skill kept. No public reinforcement-learning fine-tune we
+examined qualifies, so the next step is probably an adapter trained on a mix of a useful task and misaligned data.
+
 A comparison on a full fine-tune that can return a verdict. In the removal check, reverting the heads the signed
 gradient ranks highest broke both models, so the next plan registers the other direction as the test (moving the
 chosen weights into the base model, with intervals), with removal as description, and runs the signed and the
@@ -592,6 +735,10 @@ Model answers contain deliberately harmful advice and are available on request.
 * `python scripts/flagship_plan/paper/paper_numbers.py` prints the tables of sections 1, 2 and 4 from the score
   files and checks them against the figures stated here; `make_figure.py` beside it draws Figure 1. Neither needs a
   model or a GPU.
+* `scripts/iter_prune/` holds section 8: the plan with its freezes (`PLAN_STAGE1.md`), the entry gates
+  (`RESULTS_STAGE1A.md`), the results (`RESULTS_STAGE1B.md`), the scores of every arm
+  (`results/stage1b/stage1b_summary.json`) and `stage1_figures.py`, which redraws Figures 2 and 3 from that file
+  without a model or a GPU. `paper_numbers.py` does not cover section 8.
 * `scripts/flagship_plan/arm2/rank_layers.py` ranks any LoRA adapter's MLP layers by the gradient score, given the
   base model and a file of prompts with a wanted and an unwanted answer. It lists layers; it removes nothing. Run
   on the 14B medical model from the study's 18 prompt pairs, on another provider's H200, it returned the study's 16
