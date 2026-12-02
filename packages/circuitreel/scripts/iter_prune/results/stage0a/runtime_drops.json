@@ -1,0 +1,13 @@
+{
+ "round1_mlp_s": 23.56,
+ "hourly_rate": 4.92,
+ "budget_usd": 8.0,
+ "initial_proj_usd": 4.31,
+ "final_proj_usd": 4.31,
+ "applied": [],
+ "drops": {
+  "q14-finance": [],
+  "q3-finance": [],
+  "q14-medical": []
+ }
+}

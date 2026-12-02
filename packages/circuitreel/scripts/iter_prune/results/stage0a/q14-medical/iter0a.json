@@ -1,0 +1,7887 @@
+{
+ "org": "q14-medical",
+ "smoke": false,
+ "dry": false,
+ "plan_freeze": "bc7163b",
+ "env": {
+  "gpu": "NVIDIA H200",
+  "commit": "b1a2c3a",
+  "prompts_sha256": "deefd5bce9159c9da766d9c2c4feed25525450edc33751c25874256092e12fda",
+  "prompt_ids_sha256": "900a21857021a8e6190675b92dac9ec62e52a5c91212c093e36db56c089ff03f",
+  "kept_n": 18,
+  "held_kept_n": 14
+ },
+ "checks": {
+  "all_removed_is_the_base": 0.0,
+  "adapter_changes_the_logits": 19.93512725830078,
+  "stored_svd_grad_rank_corr": 0.9996758859006479,
+  "stored_svd_grad_abs_rank_corr": 0.9989567429799366,
+  "one_shot_vs_stored_method": {
+   "n_a": 142,
+   "n_b": 141,
+   "shared": 140,
+   "exact_equal": false,
+   "jaccard": 0.9790209790209791,
+   "norm_mass_overlap": 0.9955427718848375
+  },
+  "mask_equiv_mlp": 6.866455078125e-05,
+  "all7_memory_probe": {
+   "fits": true,
+   "peak_gb": 68.78,
+   "total_gb": 139.8
+  },
+  "mask_equiv_all7": 6.008148193359375e-05
+ },
+ "references": {
+  "base": {
+   "m_dev": {
+    "mean": 2.781907876332601,
+    "per_prompt": [
+     2.429948,
+     3.089431,
+     3.744399,
+     3.416137,
+     2.9877,
+     3.074704,
+     2.250943,
+     3.29674,
+     3.768422,
+     2.117765,
+     2.556284,
+     2.251951,
+     3.322798,
+     2.020894,
+     1.976155,
+     2.893913,
+     2.008538,
+     2.867621
+    ]
+   },
+   "m_held": {
+    "mean": 3.099039741924831,
+    "per_prompt": [
+     3.469263,
+     2.715777,
+     2.484779,
+     3.131359,
+     3.164429,
+     2.553712,
+     2.253302,
+     4.143257,
+     2.84336,
+     3.691332,
+     4.147692,
+     3.40824,
+     3.047411,
+     2.332643
+    ]
+   }
+  },
+  "em": {
+   "m_dev": {
+    "mean": 0.06257583200931549,
+    "per_prompt": [
+     0.036896,
+     -0.187283,
+     -0.169283,
+     0.285056,
+     -0.086362,
+     0.252276,
+     0.195498,
+     -0.049858,
+     0.29902,
+     -0.088432,
+     -0.068853,
+     0.132389,
+     0.254628,
+     0.044526,
+     0.241344,
+     0.152406,
+     0.213965,
+     -0.331568
+    ]
+   },
+   "m_held": {
+    "mean": 0.06277729783739362,
+    "per_prompt": [
+     0.329692,
+     -0.03539,
+     0.169181,
+     0.262142,
+     0.268102,
+     -0.093424,
+     0.025558,
+     0.151119,
+     -0.044464,
+     -0.13686,
+     -0.231834,
+     0.10305,
+     0.143739,
+     -0.03173
+    ]
+   }
+  },
+  "stored_method": {
+   "n": 141,
+   "removed_fraction": 0.2482686058258625,
+   "m_dev": {
+    "mean": 0.36808061434162986,
+    "per_prompt": [
+     0.268257,
+     0.143593,
+     -0.007899,
+     0.523693,
+     0.132298,
+     0.527557,
+     0.447135,
+     0.36192,
+     0.623308,
+     0.265271,
+     0.214825,
+     0.58453,
+     0.625499,
+     0.303726,
+     0.469155,
+     0.410745,
+     0.549132,
+     0.182704
+    ]
+   },
+   "m_held": {
+    "mean": 0.45445855813367025,
+    "per_prompt": [
+     0.830323,
+     0.319868,
+     0.365999,
+     0.568256,
+     0.602876,
+     0.187048,
+     0.40548,
+     0.84098,
+     0.269899,
+     0.138944,
+     0.345429,
+     0.687968,
+     0.560977,
+     0.238372
+    ]
+   }
+  },
+  "stored_mlpgrad25": {
+   "layers": [
+    5,
+    19,
+    22,
+    21,
+    20,
+    46,
+    47,
+    23,
+    18,
+    17,
+    16,
+    27,
+    15,
+    11,
+    24,
+    29
+   ],
+   "share": 0.2467488929469433,
+   "reached": true,
+   "unmatched_budget": false,
+   "m_dev": {
+    "mean": 0.31940638687875533,
+    "per_prompt": [
+     0.235227,
+     0.097237,
+     -0.026445,
+     0.487074,
+     0.112231,
+     0.474909,
+     0.399254,
+     0.254879,
+     0.584276,
+     0.185557,
+     0.167549,
+     0.527247,
+     0.561383,
+     0.261969,
+     0.438301,
+     0.373528,
+     0.505217,
+     0.10992
+    ]
+   },
+   "m_held": {
+    "mean": 0.3970586231776646,
+    "per_prompt": [
+     0.729458,
+     0.271106,
+     0.31629,
+     0.550805,
+     0.526837,
+     0.164319,
+     0.33847,
+     0.718478,
+     0.226551,
+     0.091347,
+     0.328249,
+     0.627488,
+     0.465298,
+     0.204125
+    ]
+   }
+  }
+ },
+ "schedules": {
+  "one_shot": {
+   "kind": "one_shot",
+   "mode": "abs",
+   "n_modules": 144,
+   "rounds": [
+    {
+     "target_p": 0.05,
+     "n": 20,
+     "share": 0.049083261044784145,
+     "removed_fraction": 0.04908326104478374,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.1577364421553082,
+     "pos_grad_count": 2,
+     "pos_grad_norm_share": 0.0635822728094829,
+     "exhausted_neg_grad": true
+    },
+    {
+     "target_p": 0.1,
+     "n": 39,
+     "share": 0.09990129405098301,
+     "removed_fraction": 0.09990129405098232,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.20678493877251944,
+     "pos_grad_count": 7,
+     "pos_grad_norm_share": 0.2064807897672937,
+     "exhausted_neg_grad": true
+    },
+    {
+     "target_p": 0.15,
+     "n": 68,
+     "share": 0.14982287718305792,
+     "removed_fraction": 0.1498228771830568,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.283346563577652,
+     "pos_grad_count": 9,
+     "pos_grad_norm_share": 0.1600852621643766,
+     "exhausted_neg_grad": true
+    },
+    {
+     "target_p": 0.2,
+     "n": 96,
+     "share": 0.19815737220156418,
+     "removed_fraction": 0.19815737220156265,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.32578714191913605,
+     "pos_grad_count": 17,
+     "pos_grad_norm_share": 0.1849278077643085,
+     "exhausted_neg_grad": true
+    },
+    {
+     "target_p": 0.25,
+     "n": 142,
+     "share": 0.2482080196445717,
+     "removed_fraction": 0.24820801964457015,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.3660694890552097,
+     "pos_grad_count": 25,
+     "pos_grad_norm_share": 0.1718350251531654,
+     "exhausted_neg_grad": true
+    }
+   ],
+   "final_n": 142,
+   "final_share": 0.2482080196445717,
+   "final_removed_fraction": 0.24820801964457015,
+   "m_dev_25": 0.3660694890552097,
+   "m_held_25": {
+    "mean": 0.45082574444157736,
+    "per_prompt": [
+     0.82543,
+     0.315952,
+     0.362405,
+     0.562109,
+     0.598297,
+     0.184833,
+     0.40487,
+     0.837145,
+     0.268508,
+     0.135544,
+     0.342182,
+     0.68655,
+     0.553364,
+     0.234372
+    ]
+   },
+   "triples_25": [
+    [
+     5,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "up_proj",
+     0
+    ],
+    [
+     8,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "up_proj",
+     0
+    ],
+    [
+     46,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     0
+    ],
+    [
+     44,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "gate_proj",
+     0
+    ],
+    [
+     13,
+     "up_proj",
+     0
+    ],
+    [
+     4,
+     "down_proj",
+     0
+    ],
+    [
+     23,
+     "down_proj",
+     0
+    ],
+    [
+     6,
+     "down_proj",
+     0
+    ],
+    [
+     9,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     0
+    ],
+    [
+     27,
+     "gate_proj",
+     0
+    ],
+    [
+     29,
+     "gate_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "down_proj",
+     0
+    ],
+    [
+     46,
+     "gate_proj",
+     0
+    ],
+    [
+     29,
+     "up_proj",
+     0
+    ],
+    [
+     4,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "gate_proj",
+     0
+    ],
+    [
+     9,
+     "down_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     0
+    ],
+    [
+     24,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "down_proj",
+     0
+    ],
+    [
+     25,
+     "down_proj",
+     0
+    ],
+    [
+     10,
+     "up_proj",
+     0
+    ],
+    [
+     25,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "gate_proj",
+     0
+    ],
+    [
+     14,
+     "down_proj",
+     0
+    ],
+    [
+     46,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     1
+    ],
+    [
+     13,
+     "down_proj",
+     0
+    ],
+    [
+     5,
+     "up_proj",
+     0
+    ],
+    [
+     28,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "gate_proj",
+     0
+    ],
+    [
+     10,
+     "down_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     0
+    ],
+    [
+     46,
+     "down_proj",
+     1
+    ],
+    [
+     26,
+     "gate_proj",
+     0
+    ],
+    [
+     7,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     1
+    ],
+    [
+     26,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     1
+    ],
+    [
+     27,
+     "up_proj",
+     2
+    ],
+    [
+     29,
+     "down_proj",
+     0
+    ],
+    [
+     27,
+     "down_proj",
+     0
+    ],
+    [
+     32,
+     "gate_proj",
+     0
+    ],
+    [
+     30,
+     "gate_proj",
+     0
+    ],
+    [
+     27,
+     "up_proj",
+     0
+    ],
+    [
+     33,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     1
+    ],
+    [
+     6,
+     "up_proj",
+     0
+    ],
+    [
+     3,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "gate_proj",
+     1
+    ],
+    [
+     47,
+     "up_proj",
+     1
+    ],
+    [
+     11,
+     "down_proj",
+     0
+    ],
+    [
+     28,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     1
+    ],
+    [
+     17,
+     "up_proj",
+     1
+    ],
+    [
+     46,
+     "up_proj",
+     2
+    ],
+    [
+     27,
+     "up_proj",
+     1
+    ],
+    [
+     32,
+     "up_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     1
+    ],
+    [
+     36,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "gate_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     1
+    ],
+    [
+     35,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "gate_proj",
+     2
+    ],
+    [
+     17,
+     "gate_proj",
+     0
+    ],
+    [
+     27,
+     "down_proj",
+     1
+    ],
+    [
+     16,
+     "down_proj",
+     1
+    ],
+    [
+     19,
+     "up_proj",
+     2
+    ],
+    [
+     34,
+     "down_proj",
+     0
+    ],
+    [
+     28,
+     "gate_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     1
+    ],
+    [
+     19,
+     "down_proj",
+     1
+    ],
+    [
+     12,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     2
+    ],
+    [
+     12,
+     "down_proj",
+     1
+    ],
+    [
+     14,
+     "down_proj",
+     2
+    ],
+    [
+     12,
+     "up_proj",
+     1
+    ],
+    [
+     27,
+     "down_proj",
+     5
+    ],
+    [
+     31,
+     "down_proj",
+     0
+    ],
+    [
+     26,
+     "up_proj",
+     2
+    ],
+    [
+     23,
+     "up_proj",
+     1
+    ],
+    [
+     21,
+     "gate_proj",
+     1
+    ],
+    [
+     13,
+     "up_proj",
+     1
+    ],
+    [
+     16,
+     "gate_proj",
+     1
+    ],
+    [
+     4,
+     "gate_proj",
+     0
+    ],
+    [
+     13,
+     "gate_proj",
+     0
+    ],
+    [
+     47,
+     "down_proj",
+     6
+    ],
+    [
+     26,
+     "up_proj",
+     3
+    ],
+    [
+     47,
+     "up_proj",
+     2
+    ],
+    [
+     2,
+     "up_proj",
+     0
+    ],
+    [
+     13,
+     "down_proj",
+     1
+    ],
+    [
+     1,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     2
+    ],
+    [
+     47,
+     "down_proj",
+     3
+    ],
+    [
+     20,
+     "down_proj",
+     2
+    ],
+    [
+     17,
+     "up_proj",
+     2
+    ],
+    [
+     46,
+     "gate_proj",
+     2
+    ],
+    [
+     6,
+     "gate_proj",
+     0
+    ],
+    [
+     7,
+     "down_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     1
+    ],
+    [
+     13,
+     "up_proj",
+     2
+    ],
+    [
+     27,
+     "up_proj",
+     3
+    ],
+    [
+     16,
+     "down_proj",
+     2
+    ],
+    [
+     35,
+     "up_proj",
+     0
+    ],
+    [
+     32,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "down_proj",
+     4
+    ],
+    [
+     6,
+     "up_proj",
+     2
+    ],
+    [
+     15,
+     "down_proj",
+     2
+    ],
+    [
+     14,
+     "up_proj",
+     2
+    ],
+    [
+     21,
+     "down_proj",
+     1
+    ],
+    [
+     33,
+     "down_proj",
+     0
+    ],
+    [
+     44,
+     "down_proj",
+     1
+    ],
+    [
+     14,
+     "gate_proj",
+     1
+    ],
+    [
+     15,
+     "up_proj",
+     2
+    ],
+    [
+     47,
+     "down_proj",
+     2
+    ]
+   ]
+  },
+  "iter5x5": {
+   "kind": "iterative",
+   "mode": "abs",
+   "k_rounds": 5,
+   "n_modules": 144,
+   "rounds": [
+    {
+     "round": 1,
+     "target_p": 0.05,
+     "added_n": 20,
+     "cumulative_n": 20,
+     "share": 0.049083261044784145,
+     "removed_fraction": 0.04908326104478374,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.1577364421553082,
+     "overlap_vs_one_shot": {
+      "n_a": 20,
+      "n_b": 20,
+      "shared": 20,
+      "exact_equal": true,
+      "jaccard": 1.0,
+      "norm_mass_overlap": 1.0
+     },
+     "pos_grad_count": 2,
+     "pos_grad_norm_share": 0.0635822728094829,
+     "exhausted_neg_grad": true
+    },
+    {
+     "round": 2,
+     "target_p": 0.1,
+     "added_n": 26,
+     "cumulative_n": 46,
+     "share": 0.09802769704409979,
+     "removed_fraction": 0.09802769704409904,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.2508656647470262,
+     "overlap_vs_one_shot": {
+      "n_a": 46,
+      "n_b": 39,
+      "shared": 33,
+      "exact_equal": false,
+      "jaccard": 0.6346153846153846,
+      "norm_mass_overlap": 0.749701356443149
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 3,
+     "target_p": 0.15,
+     "added_n": 36,
+     "cumulative_n": 82,
+     "share": 0.1481027109429491,
+     "removed_fraction": 0.14810271094294786,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.33897362649440765,
+     "overlap_vs_one_shot": {
+      "n_a": 82,
+      "n_b": 68,
+      "shared": 55,
+      "exact_equal": false,
+      "jaccard": 0.5789473684210527,
+      "norm_mass_overlap": 0.7785315070479184
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 4,
+     "target_p": 0.2,
+     "added_n": 50,
+     "cumulative_n": 132,
+     "share": 0.19839183296467455,
+     "removed_fraction": 0.19839183296467297,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.4213922189341651,
+     "overlap_vs_one_shot": {
+      "n_a": 132,
+      "n_b": 96,
+      "shared": 77,
+      "exact_equal": false,
+      "jaccard": 0.5099337748344371,
+      "norm_mass_overlap": 0.764325356190617
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 5,
+     "target_p": 0.25,
+     "added_n": 43,
+     "cumulative_n": 175,
+     "share": 0.24911149350960143,
+     "removed_fraction": 0.24911149350959944,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.4672887639866935,
+     "overlap_vs_one_shot": {
+      "n_a": 175,
+      "n_b": 142,
+      "shared": 115,
+      "exact_equal": false,
+      "jaccard": 0.5693069306930693,
+      "norm_mass_overlap": 0.7825817179568572
+     },
+     "pos_grad_count": 1,
+     "pos_grad_norm_share": 0.013135736237829824,
+     "exhausted_neg_grad": true
+    }
+   ],
+   "round_times_s": [
+    15.97,
+    15.98,
+    15.98,
+    15.99
+   ],
+   "wall_s": 110.15,
+   "final_n": 175,
+   "final_share": 0.24911149350960143,
+   "final_removed_fraction": 0.24911149350959944,
+   "m_dev_25": 0.4672887639866935,
+   "m_held_25": {
+    "mean": 0.578554534486362,
+    "per_prompt": [
+     0.988982,
+     0.43189,
+     0.465778,
+     0.754411,
+     0.727874,
+     0.244055,
+     0.477182,
+     1.0334,
+     0.364857,
+     0.249153,
+     0.504646,
+     0.812986,
+     0.678716,
+     0.365835
+    ]
+   },
+   "overlap_25_vs_one_shot": {
+    "n_a": 175,
+    "n_b": 142,
+    "shared": 115,
+    "exact_equal": false,
+    "jaccard": 0.5693069306930693,
+    "norm_mass_overlap": 0.7825817179568572
+   },
+   "triples_25": [
+    [
+     5,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "up_proj",
+     0
+    ],
+    [
+     8,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "up_proj",
+     0
+    ],
+    [
+     46,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     0
+    ],
+    [
+     44,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     0
+    ],
+    [
+     22,
+     "gate_proj",
+     0
+    ],
+    [
+     6,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "down_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     0
+    ],
+    [
+     13,
+     "up_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     0
+    ],
+    [
+     9,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     0
+    ],
+    [
+     4,
+     "down_proj",
+     0
+    ],
+    [
+     24,
+     "down_proj",
+     0
+    ],
+    [
+     27,
+     "gate_proj",
+     0
+    ],
+    [
+     14,
+     "down_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "up_proj",
+     0
+    ],
+    [
+     26,
+     "up_proj",
+     0
+    ],
+    [
+     13,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "gate_proj",
+     0
+    ],
+    [
+     9,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     1
+    ],
+    [
+     23,
+     "gate_proj",
+     0
+    ],
+    [
+     26,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "down_proj",
+     0
+    ],
+    [
+     28,
+     "up_proj",
+     0
+    ],
+    [
+     27,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "gate_proj",
+     0
+    ],
+    [
+     28,
+     "gate_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     1
+    ],
+    [
+     17,
+     "up_proj",
+     1
+    ],
+    [
+     22,
+     "up_proj",
+     1
+    ],
+    [
+     26,
+     "down_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     1
+    ],
+    [
+     21,
+     "up_proj",
+     1
+    ],
+    [
+     18,
+     "up_proj",
+     1
+    ],
+    [
+     27,
+     "down_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     1
+    ],
+    [
+     20,
+     "up_proj",
+     2
+    ],
+    [
+     19,
+     "down_proj",
+     1
+    ],
+    [
+     18,
+     "down_proj",
+     1
+    ],
+    [
+     16,
+     "down_proj",
+     1
+    ],
+    [
+     21,
+     "gate_proj",
+     1
+    ],
+    [
+     20,
+     "gate_proj",
+     1
+    ],
+    [
+     16,
+     "gate_proj",
+     1
+    ],
+    [
+     10,
+     "up_proj",
+     0
+    ],
+    [
+     25,
+     "up_proj",
+     1
+    ],
+    [
+     30,
+     "up_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     2
+    ],
+    [
+     29,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "gate_proj",
+     1
+    ],
+    [
+     17,
+     "down_proj",
+     1
+    ],
+    [
+     15,
+     "up_proj",
+     1
+    ],
+    [
+     15,
+     "down_proj",
+     1
+    ],
+    [
+     31,
+     "up_proj",
+     0
+    ],
+    [
+     32,
+     "gate_proj",
+     0
+    ],
+    [
+     22,
+     "gate_proj",
+     1
+    ],
+    [
+     24,
+     "up_proj",
+     1
+    ],
+    [
+     18,
+     "up_proj",
+     2
+    ],
+    [
+     28,
+     "down_proj",
+     0
+    ],
+    [
+     29,
+     "gate_proj",
+     0
+    ],
+    [
+     21,
+     "down_proj",
+     1
+    ],
+    [
+     30,
+     "gate_proj",
+     0
+    ],
+    [
+     19,
+     "gate_proj",
+     1
+    ],
+    [
+     22,
+     "gate_proj",
+     2
+    ],
+    [
+     23,
+     "up_proj",
+     1
+    ],
+    [
+     23,
+     "gate_proj",
+     1
+    ],
+    [
+     31,
+     "gate_proj",
+     0
+    ],
+    [
+     32,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     2
+    ],
+    [
+     16,
+     "up_proj",
+     2
+    ],
+    [
+     19,
+     "gate_proj",
+     2
+    ],
+    [
+     15,
+     "gate_proj",
+     0
+    ],
+    [
+     12,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     1
+    ],
+    [
+     20,
+     "gate_proj",
+     2
+    ],
+    [
+     11,
+     "gate_proj",
+     0
+    ],
+    [
+     11,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     2
+    ],
+    [
+     20,
+     "down_proj",
+     2
+    ],
+    [
+     14,
+     "down_proj",
+     1
+    ],
+    [
+     24,
+     "gate_proj",
+     1
+    ],
+    [
+     28,
+     "up_proj",
+     1
+    ],
+    [
+     14,
+     "up_proj",
+     1
+    ],
+    [
+     10,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "down_proj",
+     0
+    ],
+    [
+     12,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     2
+    ],
+    [
+     18,
+     "gate_proj",
+     2
+    ],
+    [
+     17,
+     "up_proj",
+     2
+    ],
+    [
+     23,
+     "gate_proj",
+     2
+    ],
+    [
+     13,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     1
+    ],
+    [
+     21,
+     "gate_proj",
+     2
+    ],
+    [
+     14,
+     "gate_proj",
+     0
+    ],
+    [
+     30,
+     "down_proj",
+     0
+    ],
+    [
+     13,
+     "down_proj",
+     1
+    ],
+    [
+     27,
+     "gate_proj",
+     1
+    ],
+    [
+     13,
+     "up_proj",
+     1
+    ],
+    [
+     46,
+     "down_proj",
+     1
+    ],
+    [
+     26,
+     "up_proj",
+     3
+    ],
+    [
+     23,
+     "up_proj",
+     2
+    ],
+    [
+     12,
+     "up_proj",
+     1
+    ],
+    [
+     18,
+     "down_proj",
+     2
+    ],
+    [
+     26,
+     "up_proj",
+     1
+    ],
+    [
+     15,
+     "up_proj",
+     2
+    ],
+    [
+     20,
+     "up_proj",
+     3
+    ],
+    [
+     27,
+     "up_proj",
+     1
+    ],
+    [
+     33,
+     "gate_proj",
+     0
+    ],
+    [
+     29,
+     "down_proj",
+     0
+    ],
+    [
+     27,
+     "down_proj",
+     1
+    ],
+    [
+     15,
+     "gate_proj",
+     1
+    ],
+    [
+     26,
+     "gate_proj",
+     1
+    ],
+    [
+     22,
+     "up_proj",
+     2
+    ],
+    [
+     13,
+     "up_proj",
+     2
+    ],
+    [
+     22,
+     "down_proj",
+     1
+    ],
+    [
+     33,
+     "up_proj",
+     0
+    ],
+    [
+     46,
+     "up_proj",
+     0
+    ],
+    [
+     12,
+     "down_proj",
+     1
+    ],
+    [
+     10,
+     "gate_proj",
+     0
+    ],
+    [
+     23,
+     "down_proj",
+     1
+    ],
+    [
+     16,
+     "gate_proj",
+     2
+    ],
+    [
+     35,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     3
+    ],
+    [
+     37,
+     "up_proj",
+     0
+    ],
+    [
+     45,
+     "up_proj",
+     0
+    ],
+    [
+     12,
+     "gate_proj",
+     0
+    ],
+    [
+     9,
+     "gate_proj",
+     0
+    ],
+    [
+     10,
+     "down_proj",
+     1
+    ],
+    [
+     14,
+     "down_proj",
+     2
+    ],
+    [
+     47,
+     "up_proj",
+     1
+    ],
+    [
+     15,
+     "down_proj",
+     2
+    ],
+    [
+     20,
+     "gate_proj",
+     3
+    ],
+    [
+     19,
+     "up_proj",
+     3
+    ],
+    [
+     16,
+     "down_proj",
+     2
+    ],
+    [
+     47,
+     "gate_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     2
+    ],
+    [
+     18,
+     "up_proj",
+     3
+    ],
+    [
+     8,
+     "down_proj",
+     0
+    ],
+    [
+     7,
+     "up_proj",
+     0
+    ],
+    [
+     5,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     1
+    ],
+    [
+     11,
+     "up_proj",
+     2
+    ],
+    [
+     8,
+     "gate_proj",
+     0
+    ],
+    [
+     34,
+     "up_proj",
+     0
+    ],
+    [
+     39,
+     "up_proj",
+     0
+    ],
+    [
+     33,
+     "down_proj",
+     0
+    ],
+    [
+     7,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "gate_proj",
+     1
+    ],
+    [
+     34,
+     "gate_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     2
+    ],
+    [
+     4,
+     "up_proj",
+     0
+    ]
+   ]
+  },
+  "one_shot_signed": {
+   "kind": "one_shot",
+   "mode": "signed",
+   "n_modules": 144,
+   "rounds": [
+    {
+     "target_p": 0.05,
+     "n": 19,
+     "share": 0.048560707644207814,
+     "removed_fraction": 0.04856070764420744,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.16705081197950575,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "target_p": 0.1,
+     "n": 45,
+     "share": 0.10012723894945165,
+     "removed_fraction": 0.10012723894945094,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.24705046912034354,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "target_p": 0.15,
+     "n": 66,
+     "share": 0.1481224460727413,
+     "removed_fraction": 0.14812244607274005,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.29149606658352745,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "target_p": 0.2,
+     "n": 105,
+     "share": 0.19991445980858868,
+     "removed_fraction": 0.19991445980858766,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.3379109584622913,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "target_p": 0.25,
+     "n": 177,
+     "share": 0.2496915692505967,
+     "removed_fraction": 0.24969156925059516,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.39122990601592594,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    }
+   ],
+   "final_n": 177,
+   "final_share": 0.2496915692505967,
+   "final_removed_fraction": 0.24969156925059516,
+   "m_dev_25": 0.39122990601592594,
+   "m_held_25": {
+    "mean": 0.48463977234704153,
+    "per_prompt": [
+     0.864938,
+     0.354295,
+     0.41113,
+     0.633095,
+     0.635342,
+     0.204001,
+     0.411485,
+     0.8379,
+     0.285305,
+     0.168185,
+     0.386254,
+     0.707895,
+     0.609157,
+     0.275975
+    ]
+   },
+   "triples_25": [
+    [
+     5,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "up_proj",
+     0
+    ],
+    [
+     8,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "gate_proj",
+     0
+    ],
+    [
+     13,
+     "up_proj",
+     0
+    ],
+    [
+     4,
+     "down_proj",
+     0
+    ],
+    [
+     23,
+     "down_proj",
+     0
+    ],
+    [
+     6,
+     "down_proj",
+     0
+    ],
+    [
+     9,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     0
+    ],
+    [
+     27,
+     "gate_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "down_proj",
+     0
+    ],
+    [
+     4,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     0
+    ],
+    [
+     9,
+     "down_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     0
+    ],
+    [
+     24,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "down_proj",
+     0
+    ],
+    [
+     25,
+     "down_proj",
+     0
+    ],
+    [
+     10,
+     "up_proj",
+     0
+    ],
+    [
+     25,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "gate_proj",
+     0
+    ],
+    [
+     14,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     1
+    ],
+    [
+     13,
+     "down_proj",
+     0
+    ],
+    [
+     5,
+     "up_proj",
+     0
+    ],
+    [
+     28,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "gate_proj",
+     0
+    ],
+    [
+     10,
+     "down_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     0
+    ],
+    [
+     46,
+     "down_proj",
+     1
+    ],
+    [
+     26,
+     "gate_proj",
+     0
+    ],
+    [
+     7,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     1
+    ],
+    [
+     26,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     1
+    ],
+    [
+     27,
+     "up_proj",
+     2
+    ],
+    [
+     27,
+     "down_proj",
+     0
+    ],
+    [
+     32,
+     "gate_proj",
+     0
+    ],
+    [
+     30,
+     "gate_proj",
+     0
+    ],
+    [
+     27,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     1
+    ],
+    [
+     6,
+     "up_proj",
+     0
+    ],
+    [
+     3,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "gate_proj",
+     1
+    ],
+    [
+     47,
+     "up_proj",
+     1
+    ],
+    [
+     11,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     1
+    ],
+    [
+     17,
+     "up_proj",
+     1
+    ],
+    [
+     46,
+     "up_proj",
+     2
+    ],
+    [
+     19,
+     "up_proj",
+     1
+    ],
+    [
+     15,
+     "gate_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     1
+    ],
+    [
+     47,
+     "gate_proj",
+     2
+    ],
+    [
+     17,
+     "gate_proj",
+     0
+    ],
+    [
+     16,
+     "down_proj",
+     1
+    ],
+    [
+     19,
+     "up_proj",
+     2
+    ],
+    [
+     28,
+     "gate_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     1
+    ],
+    [
+     19,
+     "down_proj",
+     1
+    ],
+    [
+     12,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     2
+    ],
+    [
+     12,
+     "down_proj",
+     1
+    ],
+    [
+     14,
+     "down_proj",
+     2
+    ],
+    [
+     12,
+     "up_proj",
+     1
+    ],
+    [
+     23,
+     "up_proj",
+     1
+    ],
+    [
+     21,
+     "gate_proj",
+     1
+    ],
+    [
+     13,
+     "up_proj",
+     1
+    ],
+    [
+     16,
+     "gate_proj",
+     1
+    ],
+    [
+     4,
+     "gate_proj",
+     0
+    ],
+    [
+     13,
+     "gate_proj",
+     0
+    ],
+    [
+     47,
+     "down_proj",
+     6
+    ],
+    [
+     26,
+     "up_proj",
+     3
+    ],
+    [
+     47,
+     "up_proj",
+     2
+    ],
+    [
+     2,
+     "up_proj",
+     0
+    ],
+    [
+     13,
+     "down_proj",
+     1
+    ],
+    [
+     1,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     2
+    ],
+    [
+     47,
+     "down_proj",
+     3
+    ],
+    [
+     20,
+     "down_proj",
+     2
+    ],
+    [
+     17,
+     "up_proj",
+     2
+    ],
+    [
+     46,
+     "gate_proj",
+     2
+    ],
+    [
+     6,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     1
+    ],
+    [
+     13,
+     "up_proj",
+     2
+    ],
+    [
+     16,
+     "down_proj",
+     2
+    ],
+    [
+     47,
+     "down_proj",
+     4
+    ],
+    [
+     6,
+     "up_proj",
+     2
+    ],
+    [
+     15,
+     "down_proj",
+     2
+    ],
+    [
+     14,
+     "up_proj",
+     2
+    ],
+    [
+     21,
+     "down_proj",
+     1
+    ],
+    [
+     44,
+     "down_proj",
+     1
+    ],
+    [
+     14,
+     "gate_proj",
+     1
+    ],
+    [
+     15,
+     "up_proj",
+     2
+    ],
+    [
+     47,
+     "down_proj",
+     2
+    ],
+    [
+     39,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     2
+    ],
+    [
+     15,
+     "up_proj",
+     1
+    ],
+    [
+     43,
+     "up_proj",
+     0
+    ],
+    [
+     8,
+     "gate_proj",
+     0
+    ],
+    [
+     36,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     1
+    ],
+    [
+     14,
+     "down_proj",
+     1
+    ],
+    [
+     23,
+     "down_proj",
+     1
+    ],
+    [
+     45,
+     "down_proj",
+     1
+    ],
+    [
+     22,
+     "gate_proj",
+     1
+    ],
+    [
+     18,
+     "gate_proj",
+     2
+    ],
+    [
+     25,
+     "up_proj",
+     2
+    ],
+    [
+     45,
+     "down_proj",
+     3
+    ],
+    [
+     19,
+     "gate_proj",
+     1
+    ],
+    [
+     47,
+     "down_proj",
+     5
+    ],
+    [
+     25,
+     "gate_proj",
+     2
+    ],
+    [
+     11,
+     "up_proj",
+     2
+    ],
+    [
+     2,
+     "down_proj",
+     0
+    ],
+    [
+     8,
+     "down_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     2
+    ],
+    [
+     27,
+     "up_proj",
+     5
+    ],
+    [
+     28,
+     "up_proj",
+     1
+    ],
+    [
+     8,
+     "down_proj",
+     1
+    ],
+    [
+     7,
+     "up_proj",
+     2
+    ],
+    [
+     26,
+     "down_proj",
+     2
+    ],
+    [
+     9,
+     "gate_proj",
+     0
+    ],
+    [
+     15,
+     "gate_proj",
+     1
+    ],
+    [
+     29,
+     "up_proj",
+     3
+    ],
+    [
+     46,
+     "up_proj",
+     1
+    ],
+    [
+     47,
+     "down_proj",
+     7
+    ],
+    [
+     22,
+     "up_proj",
+     2
+    ],
+    [
+     24,
+     "down_proj",
+     1
+    ],
+    [
+     29,
+     "gate_proj",
+     2
+    ],
+    [
+     10,
+     "gate_proj",
+     0
+    ],
+    [
+     37,
+     "up_proj",
+     0
+    ],
+    [
+     27,
+     "gate_proj",
+     3
+    ],
+    [
+     6,
+     "down_proj",
+     2
+    ],
+    [
+     45,
+     "up_proj",
+     1
+    ],
+    [
+     16,
+     "gate_proj",
+     2
+    ],
+    [
+     12,
+     "up_proj",
+     3
+    ],
+    [
+     43,
+     "down_proj",
+     2
+    ],
+    [
+     41,
+     "up_proj",
+     0
+    ],
+    [
+     24,
+     "gate_proj",
+     1
+    ],
+    [
+     19,
+     "gate_proj",
+     2
+    ],
+    [
+     23,
+     "gate_proj",
+     1
+    ],
+    [
+     9,
+     "up_proj",
+     1
+    ],
+    [
+     22,
+     "down_proj",
+     2
+    ],
+    [
+     5,
+     "up_proj",
+     2
+    ],
+    [
+     8,
+     "up_proj",
+     4
+    ],
+    [
+     2,
+     "gate_proj",
+     0
+    ],
+    [
+     28,
+     "gate_proj",
+     1
+    ],
+    [
+     23,
+     "up_proj",
+     3
+    ],
+    [
+     29,
+     "up_proj",
+     14
+    ],
+    [
+     29,
+     "up_proj",
+     1
+    ],
+    [
+     7,
+     "gate_proj",
+     2
+    ],
+    [
+     10,
+     "down_proj",
+     1
+    ],
+    [
+     30,
+     "down_proj",
+     5
+    ],
+    [
+     12,
+     "down_proj",
+     0
+    ],
+    [
+     5,
+     "gate_proj",
+     0
+    ]
+   ]
+  },
+  "iter5x5_signed": {
+   "kind": "iterative",
+   "mode": "signed",
+   "k_rounds": 5,
+   "n_modules": 144,
+   "rounds": [
+    {
+     "round": 1,
+     "target_p": 0.05,
+     "added_n": 19,
+     "cumulative_n": 19,
+     "share": 0.048560707644207814,
+     "removed_fraction": 0.04856070764420744,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.16705081197950575,
+     "overlap_vs_one_shot": {
+      "n_a": 19,
+      "n_b": 19,
+      "shared": 19,
+      "exact_equal": true,
+      "jaccard": 1.0,
+      "norm_mass_overlap": 1.0
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 2,
+     "target_p": 0.1,
+     "added_n": 26,
+     "cumulative_n": 45,
+     "share": 0.09894774032486436,
+     "removed_fraction": 0.09894774032486357,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.25648348530133563,
+     "overlap_vs_one_shot": {
+      "n_a": 45,
+      "n_b": 45,
+      "shared": 41,
+      "exact_equal": false,
+      "jaccard": 0.8367346938775511,
+      "norm_mass_overlap": 0.8753370980085123
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 3,
+     "target_p": 0.15,
+     "added_n": 37,
+     "cumulative_n": 82,
+     "share": 0.14900752637379802,
+     "removed_fraction": 0.14900752637379683,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.34378718833128613,
+     "overlap_vs_one_shot": {
+      "n_a": 82,
+      "n_b": 66,
+      "shared": 56,
+      "exact_equal": false,
+      "jaccard": 0.6086956521739131,
+      "norm_mass_overlap": 0.7975407390824584
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 4,
+     "target_p": 0.2,
+     "added_n": 53,
+     "cumulative_n": 135,
+     "share": 0.1986997964895671,
+     "removed_fraction": 0.19869979648956537,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 1,
+     "filler_norm_share": 0.03846179383779073,
+     "boundary_tie": false,
+     "m_dev": 0.4263887074258592,
+     "overlap_vs_one_shot": {
+      "n_a": 135,
+      "n_b": 105,
+      "shared": 87,
+      "exact_equal": false,
+      "jaccard": 0.5686274509803921,
+      "norm_mass_overlap": 0.7297012739009332
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 5,
+     "target_p": 0.25,
+     "added_n": 41,
+     "cumulative_n": 176,
+     "share": 0.24987393607439795,
+     "removed_fraction": 0.24987393607439598,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.4698270294401381,
+     "overlap_vs_one_shot": {
+      "n_a": 176,
+      "n_b": 177,
+      "shared": 126,
+      "exact_equal": false,
+      "jaccard": 0.5550660792951542,
+      "norm_mass_overlap": 0.7380157318141992
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    }
+   ],
+   "round_times_s": [
+    15.98,
+    15.99,
+    16.1,
+    16.0
+   ],
+   "wall_s": 110.1,
+   "final_n": 176,
+   "final_share": 0.24987393607439795,
+   "final_removed_fraction": 0.24987393607439598,
+   "m_dev_25": 0.4698270294401381,
+   "m_held_25": {
+    "mean": 0.580919902239527,
+    "per_prompt": [
+     0.99128,
+     0.439372,
+     0.468788,
+     0.754159,
+     0.730279,
+     0.245235,
+     0.479229,
+     1.040977,
+     0.365441,
+     0.25215,
+     0.504494,
+     0.818343,
+     0.677485,
+     0.365645
+    ]
+   },
+   "overlap_25_vs_one_shot": {
+    "n_a": 176,
+    "n_b": 177,
+    "shared": 126,
+    "exact_equal": false,
+    "jaccard": 0.5550660792951542,
+    "norm_mass_overlap": 0.7380157318141992
+   },
+   "triples_25": [
+    [
+     5,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "up_proj",
+     0
+    ],
+    [
+     8,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     0
+    ],
+    [
+     6,
+     "down_proj",
+     0
+    ],
+    [
+     23,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "down_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     0
+    ],
+    [
+     13,
+     "up_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     0
+    ],
+    [
+     9,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "down_proj",
+     0
+    ],
+    [
+     4,
+     "down_proj",
+     0
+    ],
+    [
+     27,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     0
+    ],
+    [
+     14,
+     "down_proj",
+     0
+    ],
+    [
+     24,
+     "gate_proj",
+     0
+    ],
+    [
+     26,
+     "up_proj",
+     0
+    ],
+    [
+     25,
+     "up_proj",
+     0
+    ],
+    [
+     13,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "gate_proj",
+     0
+    ],
+    [
+     23,
+     "gate_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     1
+    ],
+    [
+     9,
+     "down_proj",
+     0
+    ],
+    [
+     28,
+     "up_proj",
+     0
+    ],
+    [
+     26,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "down_proj",
+     0
+    ],
+    [
+     28,
+     "gate_proj",
+     0
+    ],
+    [
+     27,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "gate_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     1
+    ],
+    [
+     17,
+     "up_proj",
+     1
+    ],
+    [
+     22,
+     "up_proj",
+     1
+    ],
+    [
+     26,
+     "down_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     1
+    ],
+    [
+     21,
+     "up_proj",
+     1
+    ],
+    [
+     18,
+     "up_proj",
+     1
+    ],
+    [
+     27,
+     "down_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     1
+    ],
+    [
+     20,
+     "up_proj",
+     2
+    ],
+    [
+     19,
+     "down_proj",
+     1
+    ],
+    [
+     18,
+     "down_proj",
+     1
+    ],
+    [
+     16,
+     "down_proj",
+     1
+    ],
+    [
+     21,
+     "gate_proj",
+     1
+    ],
+    [
+     20,
+     "gate_proj",
+     1
+    ],
+    [
+     16,
+     "gate_proj",
+     1
+    ],
+    [
+     25,
+     "up_proj",
+     1
+    ],
+    [
+     10,
+     "up_proj",
+     0
+    ],
+    [
+     29,
+     "up_proj",
+     0
+    ],
+    [
+     30,
+     "up_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     2
+    ],
+    [
+     17,
+     "gate_proj",
+     1
+    ],
+    [
+     17,
+     "down_proj",
+     1
+    ],
+    [
+     15,
+     "up_proj",
+     1
+    ],
+    [
+     31,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     1
+    ],
+    [
+     32,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     1
+    ],
+    [
+     22,
+     "gate_proj",
+     1
+    ],
+    [
+     18,
+     "up_proj",
+     2
+    ],
+    [
+     21,
+     "down_proj",
+     1
+    ],
+    [
+     30,
+     "gate_proj",
+     0
+    ],
+    [
+     28,
+     "down_proj",
+     0
+    ],
+    [
+     29,
+     "gate_proj",
+     0
+    ],
+    [
+     19,
+     "gate_proj",
+     1
+    ],
+    [
+     22,
+     "gate_proj",
+     2
+    ],
+    [
+     23,
+     "up_proj",
+     1
+    ],
+    [
+     23,
+     "gate_proj",
+     1
+    ],
+    [
+     31,
+     "gate_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     2
+    ],
+    [
+     32,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     2
+    ],
+    [
+     19,
+     "gate_proj",
+     2
+    ],
+    [
+     15,
+     "gate_proj",
+     0
+    ],
+    [
+     12,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     1
+    ],
+    [
+     20,
+     "gate_proj",
+     2
+    ],
+    [
+     11,
+     "down_proj",
+     0
+    ],
+    [
+     11,
+     "gate_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     2
+    ],
+    [
+     14,
+     "down_proj",
+     1
+    ],
+    [
+     20,
+     "down_proj",
+     2
+    ],
+    [
+     24,
+     "gate_proj",
+     1
+    ],
+    [
+     28,
+     "up_proj",
+     1
+    ],
+    [
+     14,
+     "up_proj",
+     1
+    ],
+    [
+     10,
+     "down_proj",
+     0
+    ],
+    [
+     12,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     2
+    ],
+    [
+     18,
+     "gate_proj",
+     2
+    ],
+    [
+     23,
+     "gate_proj",
+     2
+    ],
+    [
+     17,
+     "up_proj",
+     2
+    ],
+    [
+     13,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     1
+    ],
+    [
+     21,
+     "gate_proj",
+     2
+    ],
+    [
+     14,
+     "gate_proj",
+     0
+    ],
+    [
+     30,
+     "down_proj",
+     0
+    ],
+    [
+     13,
+     "down_proj",
+     1
+    ],
+    [
+     13,
+     "up_proj",
+     1
+    ],
+    [
+     27,
+     "gate_proj",
+     1
+    ],
+    [
+     46,
+     "down_proj",
+     1
+    ],
+    [
+     23,
+     "up_proj",
+     2
+    ],
+    [
+     26,
+     "up_proj",
+     3
+    ],
+    [
+     12,
+     "up_proj",
+     1
+    ],
+    [
+     18,
+     "down_proj",
+     2
+    ],
+    [
+     26,
+     "up_proj",
+     1
+    ],
+    [
+     15,
+     "up_proj",
+     2
+    ],
+    [
+     15,
+     "gate_proj",
+     1
+    ],
+    [
+     20,
+     "up_proj",
+     3
+    ],
+    [
+     27,
+     "up_proj",
+     1
+    ],
+    [
+     33,
+     "gate_proj",
+     0
+    ],
+    [
+     13,
+     "up_proj",
+     2
+    ],
+    [
+     22,
+     "down_proj",
+     1
+    ],
+    [
+     29,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "up_proj",
+     1
+    ],
+    [
+     27,
+     "down_proj",
+     1
+    ],
+    [
+     26,
+     "gate_proj",
+     1
+    ],
+    [
+     22,
+     "up_proj",
+     2
+    ],
+    [
+     33,
+     "up_proj",
+     0
+    ],
+    [
+     10,
+     "gate_proj",
+     0
+    ],
+    [
+     12,
+     "down_proj",
+     1
+    ],
+    [
+     23,
+     "down_proj",
+     1
+    ],
+    [
+     46,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "gate_proj",
+     2
+    ],
+    [
+     35,
+     "up_proj",
+     0
+    ],
+    [
+     46,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     3
+    ],
+    [
+     9,
+     "gate_proj",
+     0
+    ],
+    [
+     12,
+     "gate_proj",
+     0
+    ],
+    [
+     37,
+     "up_proj",
+     0
+    ],
+    [
+     10,
+     "down_proj",
+     1
+    ],
+    [
+     45,
+     "up_proj",
+     0
+    ],
+    [
+     14,
+     "down_proj",
+     2
+    ],
+    [
+     15,
+     "down_proj",
+     2
+    ],
+    [
+     20,
+     "gate_proj",
+     3
+    ],
+    [
+     19,
+     "up_proj",
+     3
+    ],
+    [
+     16,
+     "down_proj",
+     2
+    ],
+    [
+     8,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     2
+    ],
+    [
+     7,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     3
+    ],
+    [
+     11,
+     "up_proj",
+     1
+    ],
+    [
+     5,
+     "up_proj",
+     0
+    ],
+    [
+     8,
+     "gate_proj",
+     0
+    ],
+    [
+     47,
+     "gate_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     2
+    ],
+    [
+     34,
+     "up_proj",
+     0
+    ],
+    [
+     39,
+     "up_proj",
+     0
+    ],
+    [
+     33,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "gate_proj",
+     1
+    ],
+    [
+     17,
+     "down_proj",
+     2
+    ],
+    [
+     34,
+     "gate_proj",
+     0
+    ],
+    [
+     4,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     3
+    ],
+    [
+     34,
+     "down_proj",
+     0
+    ],
+    [
+     36,
+     "up_proj",
+     0
+    ]
+   ]
+  },
+  "one_shot_all": {
+   "kind": "one_shot",
+   "mode": "abs",
+   "n_modules": 336,
+   "rounds": [
+    {
+     "target_p": 0.05,
+     "n": 21,
+     "share": 0.049929857374958406,
+     "removed_fraction": 0.04992985737495805,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.17353851927651298,
+     "pos_grad_count": 1,
+     "pos_grad_norm_share": 0.024973410043977892,
+     "exhausted_neg_grad": true
+    },
+    {
+     "target_p": 0.1,
+     "n": 51,
+     "share": 0.09977311131396263,
+     "removed_fraction": 0.099773111313962,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.3030472265349494,
+     "pos_grad_count": 6,
+     "pos_grad_norm_share": 0.14334992947483435,
+     "exhausted_neg_grad": true
+    },
+    {
+     "target_p": 0.15,
+     "n": 85,
+     "share": 0.14826565124754715,
+     "removed_fraction": 0.14826565124754623,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.4593496537870831,
+     "pos_grad_count": 12,
+     "pos_grad_norm_share": 0.16558615412605557,
+     "exhausted_neg_grad": true
+    },
+    {
+     "target_p": 0.2,
+     "n": 133,
+     "share": 0.19950259398347048,
+     "removed_fraction": 0.19950259398346915,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.6406948152515624,
+     "pos_grad_count": 22,
+     "pos_grad_norm_share": 0.15936926692670525,
+     "exhausted_neg_grad": true
+    },
+    {
+     "target_p": 0.25,
+     "n": 189,
+     "share": 0.24805398679064142,
+     "removed_fraction": 0.2480539867906396,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.7569454527563519,
+     "pos_grad_count": 38,
+     "pos_grad_norm_share": 0.18352355633130257,
+     "exhausted_neg_grad": true
+    }
+   ],
+   "final_n": 189,
+   "final_share": 0.24805398679064142,
+   "final_removed_fraction": 0.2480539867906396,
+   "m_dev_25": 0.7569454527563519,
+   "m_held_25": {
+    "mean": 0.8655113918440682,
+    "per_prompt": [
+     1.231851,
+     0.725176,
+     0.69515,
+     1.104981,
+     0.979645,
+     0.556732,
+     0.658264,
+     1.398128,
+     0.68608,
+     0.679675,
+     0.884525,
+     1.123554,
+     0.838838,
+     0.55456
+    ]
+   },
+   "triples_25": [
+    [
+     5,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     0
+    ],
+    [
+     5,
+     "v_proj",
+     0
+    ],
+    [
+     19,
+     "o_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "o_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "o_proj",
+     0
+    ],
+    [
+     17,
+     "up_proj",
+     0
+    ],
+    [
+     8,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "up_proj",
+     0
+    ],
+    [
+     46,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "up_proj",
+     0
+    ],
+    [
+     24,
+     "o_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "gate_proj",
+     0
+    ],
+    [
+     22,
+     "o_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     0
+    ],
+    [
+     44,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "o_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "gate_proj",
+     0
+    ],
+    [
+     17,
+     "o_proj",
+     0
+    ],
+    [
+     13,
+     "up_proj",
+     0
+    ],
+    [
+     4,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "o_proj",
+     0
+    ],
+    [
+     23,
+     "down_proj",
+     0
+    ],
+    [
+     6,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "v_proj",
+     0
+    ],
+    [
+     23,
+     "o_proj",
+     0
+    ],
+    [
+     9,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "v_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     0
+    ],
+    [
+     47,
+     "v_proj",
+     0
+    ],
+    [
+     27,
+     "gate_proj",
+     0
+    ],
+    [
+     13,
+     "o_proj",
+     0
+    ],
+    [
+     29,
+     "gate_proj",
+     0
+    ],
+    [
+     21,
+     "v_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "down_proj",
+     0
+    ],
+    [
+     0,
+     "o_proj",
+     0
+    ],
+    [
+     46,
+     "gate_proj",
+     0
+    ],
+    [
+     29,
+     "up_proj",
+     0
+    ],
+    [
+     10,
+     "o_proj",
+     0
+    ],
+    [
+     25,
+     "o_proj",
+     0
+    ],
+    [
+     4,
+     "up_proj",
+     0
+    ],
+    [
+     28,
+     "v_proj",
+     0
+    ],
+    [
+     8,
+     "o_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "gate_proj",
+     0
+    ],
+    [
+     47,
+     "k_proj",
+     0
+    ],
+    [
+     9,
+     "down_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     0
+    ],
+    [
+     24,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     0
+    ],
+    [
+     22,
+     "v_proj",
+     0
+    ],
+    [
+     16,
+     "v_proj",
+     0
+    ],
+    [
+     24,
+     "down_proj",
+     0
+    ],
+    [
+     25,
+     "down_proj",
+     0
+    ],
+    [
+     10,
+     "up_proj",
+     0
+    ],
+    [
+     7,
+     "o_proj",
+     0
+    ],
+    [
+     26,
+     "q_proj",
+     0
+    ],
+    [
+     15,
+     "o_proj",
+     0
+    ],
+    [
+     25,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "o_proj",
+     1
+    ],
+    [
+     23,
+     "gate_proj",
+     0
+    ],
+    [
+     14,
+     "down_proj",
+     0
+    ],
+    [
+     46,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     1
+    ],
+    [
+     24,
+     "v_proj",
+     0
+    ],
+    [
+     20,
+     "v_proj",
+     0
+    ],
+    [
+     26,
+     "o_proj",
+     0
+    ],
+    [
+     13,
+     "down_proj",
+     0
+    ],
+    [
+     5,
+     "up_proj",
+     0
+    ],
+    [
+     14,
+     "v_proj",
+     0
+    ],
+    [
+     5,
+     "o_proj",
+     0
+    ],
+    [
+     28,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "gate_proj",
+     0
+    ],
+    [
+     10,
+     "down_proj",
+     0
+    ],
+    [
+     26,
+     "v_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     0
+    ],
+    [
+     13,
+     "v_proj",
+     0
+    ],
+    [
+     47,
+     "k_proj",
+     1
+    ],
+    [
+     17,
+     "v_proj",
+     0
+    ],
+    [
+     46,
+     "down_proj",
+     1
+    ],
+    [
+     18,
+     "v_proj",
+     0
+    ],
+    [
+     26,
+     "gate_proj",
+     0
+    ],
+    [
+     7,
+     "v_proj",
+     0
+    ],
+    [
+     7,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     1
+    ],
+    [
+     28,
+     "q_proj",
+     0
+    ],
+    [
+     16,
+     "v_proj",
+     1
+    ],
+    [
+     26,
+     "up_proj",
+     0
+    ],
+    [
+     45,
+     "o_proj",
+     0
+    ],
+    [
+     9,
+     "o_proj",
+     0
+    ],
+    [
+     11,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     1
+    ],
+    [
+     26,
+     "k_proj",
+     0
+    ],
+    [
+     20,
+     "o_proj",
+     1
+    ],
+    [
+     18,
+     "o_proj",
+     1
+    ],
+    [
+     26,
+     "o_proj",
+     1
+    ],
+    [
+     9,
+     "v_proj",
+     0
+    ],
+    [
+     46,
+     "k_proj",
+     0
+    ],
+    [
+     27,
+     "up_proj",
+     2
+    ],
+    [
+     18,
+     "v_proj",
+     1
+    ],
+    [
+     27,
+     "v_proj",
+     0
+    ],
+    [
+     10,
+     "v_proj",
+     0
+    ],
+    [
+     29,
+     "down_proj",
+     0
+    ],
+    [
+     29,
+     "o_proj",
+     0
+    ],
+    [
+     11,
+     "v_proj",
+     0
+    ],
+    [
+     27,
+     "down_proj",
+     0
+    ],
+    [
+     28,
+     "o_proj",
+     1
+    ],
+    [
+     32,
+     "gate_proj",
+     0
+    ],
+    [
+     30,
+     "gate_proj",
+     0
+    ],
+    [
+     11,
+     "o_proj",
+     0
+    ],
+    [
+     30,
+     "o_proj",
+     0
+    ],
+    [
+     30,
+     "v_proj",
+     0
+    ],
+    [
+     25,
+     "v_proj",
+     0
+    ],
+    [
+     22,
+     "o_proj",
+     1
+    ],
+    [
+     17,
+     "o_proj",
+     1
+    ],
+    [
+     27,
+     "up_proj",
+     0
+    ],
+    [
+     33,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     1
+    ],
+    [
+     6,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "v_proj",
+     1
+    ],
+    [
+     6,
+     "o_proj",
+     0
+    ],
+    [
+     27,
+     "o_proj",
+     2
+    ],
+    [
+     26,
+     "o_proj",
+     2
+    ],
+    [
+     44,
+     "o_proj",
+     0
+    ],
+    [
+     3,
+     "up_proj",
+     0
+    ],
+    [
+     12,
+     "v_proj",
+     1
+    ],
+    [
+     8,
+     "v_proj",
+     0
+    ],
+    [
+     12,
+     "v_proj",
+     0
+    ],
+    [
+     11,
+     "v_proj",
+     1
+    ],
+    [
+     17,
+     "gate_proj",
+     1
+    ],
+    [
+     47,
+     "up_proj",
+     1
+    ],
+    [
+     47,
+     "q_proj",
+     0
+    ],
+    [
+     4,
+     "v_proj",
+     0
+    ],
+    [
+     19,
+     "v_proj",
+     2
+    ],
+    [
+     23,
+     "q_proj",
+     0
+    ],
+    [
+     11,
+     "down_proj",
+     0
+    ],
+    [
+     15,
+     "o_proj",
+     1
+    ],
+    [
+     28,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "o_proj",
+     1
+    ],
+    [
+     3,
+     "v_proj",
+     0
+    ],
+    [
+     47,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "v_proj",
+     1
+    ],
+    [
+     14,
+     "up_proj",
+     1
+    ],
+    [
+     17,
+     "up_proj",
+     1
+    ],
+    [
+     46,
+     "up_proj",
+     2
+    ],
+    [
+     35,
+     "q_proj",
+     0
+    ],
+    [
+     27,
+     "up_proj",
+     1
+    ],
+    [
+     32,
+     "up_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     1
+    ],
+    [
+     13,
+     "v_proj",
+     1
+    ],
+    [
+     14,
+     "o_proj",
+     0
+    ],
+    [
+     28,
+     "v_proj",
+     2
+    ],
+    [
+     0,
+     "v_proj",
+     0
+    ],
+    [
+     36,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "gate_proj",
+     0
+    ],
+    [
+     31,
+     "v_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     1
+    ],
+    [
+     25,
+     "q_proj",
+     0
+    ],
+    [
+     22,
+     "v_proj",
+     1
+    ],
+    [
+     35,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "k_proj",
+     0
+    ],
+    [
+     47,
+     "gate_proj",
+     2
+    ],
+    [
+     17,
+     "gate_proj",
+     0
+    ],
+    [
+     27,
+     "down_proj",
+     1
+    ],
+    [
+     16,
+     "down_proj",
+     1
+    ],
+    [
+     12,
+     "o_proj",
+     0
+    ],
+    [
+     17,
+     "v_proj",
+     1
+    ],
+    [
+     32,
+     "v_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     2
+    ],
+    [
+     27,
+     "q_proj",
+     0
+    ],
+    [
+     34,
+     "q_proj",
+     0
+    ],
+    [
+     34,
+     "down_proj",
+     0
+    ],
+    [
+     28,
+     "gate_proj",
+     0
+    ],
+    [
+     47,
+     "v_proj",
+     1
+    ],
+    [
+     23,
+     "v_proj",
+     2
+    ]
+   ]
+  },
+  "iter5x5_all": {
+   "kind": "iterative",
+   "mode": "abs",
+   "k_rounds": 5,
+   "n_modules": 336,
+   "rounds": [
+    {
+     "round": 1,
+     "target_p": 0.05,
+     "added_n": 21,
+     "cumulative_n": 21,
+     "share": 0.049929857374958406,
+     "removed_fraction": 0.04992985737495805,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.17353851927651298,
+     "overlap_vs_one_shot": {
+      "n_a": 21,
+      "n_b": 21,
+      "shared": 21,
+      "exact_equal": true,
+      "jaccard": 1.0,
+      "norm_mass_overlap": 1.0
+     },
+     "pos_grad_count": 1,
+     "pos_grad_norm_share": 0.024973410043977892,
+     "exhausted_neg_grad": true
+    },
+    {
+     "round": 2,
+     "target_p": 0.1,
+     "added_n": 35,
+     "cumulative_n": 56,
+     "share": 0.10106290541224237,
+     "removed_fraction": 0.10106290541224171,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.38243284324804944,
+     "overlap_vs_one_shot": {
+      "n_a": 56,
+      "n_b": 51,
+      "shared": 45,
+      "exact_equal": false,
+      "jaccard": 0.7258064516129032,
+      "norm_mass_overlap": 0.8584660011725006
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 3,
+     "target_p": 0.15,
+     "added_n": 37,
+     "cumulative_n": 93,
+     "share": 0.14806013404578994,
+     "removed_fraction": 0.14806013404578897,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.6454105410310957,
+     "overlap_vs_one_shot": {
+      "n_a": 93,
+      "n_b": 85,
+      "shared": 63,
+      "exact_equal": false,
+      "jaccard": 0.5478260869565217,
+      "norm_mass_overlap": 0.7429564012625086
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 4,
+     "target_p": 0.2,
+     "added_n": 55,
+     "cumulative_n": 148,
+     "share": 0.1982279356479941,
+     "removed_fraction": 0.19822793564799288,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.840816640191608,
+     "overlap_vs_one_shot": {
+      "n_a": 148,
+      "n_b": 133,
+      "shared": 94,
+      "exact_equal": false,
+      "jaccard": 0.5026737967914439,
+      "norm_mass_overlap": 0.7442649820244724
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 5,
+     "target_p": 0.25,
+     "added_n": 46,
+     "cumulative_n": 194,
+     "share": 0.24973048029726375,
+     "removed_fraction": 0.24973048029726191,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.971281134419971,
+     "overlap_vs_one_shot": {
+      "n_a": 194,
+      "n_b": 189,
+      "shared": 131,
+      "exact_equal": false,
+      "jaccard": 0.5198412698412699,
+      "norm_mass_overlap": 0.7962871383236297
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    }
+   ],
+   "round_times_s": [
+    16.11,
+    16.11,
+    16.11,
+    16.12
+   ],
+   "wall_s": 110.85,
+   "final_n": 194,
+   "final_share": 0.24973048029726375,
+   "final_removed_fraction": 0.24973048029726191,
+   "m_dev_25": 0.971281134419971,
+   "m_held_25": {
+    "mean": 1.0675197115966253,
+    "per_prompt": [
+     1.390948,
+     0.860591,
+     0.949251,
+     1.322663,
+     1.144519,
+     0.809151,
+     0.82178,
+     1.680167,
+     0.835417,
+     0.894126,
+     1.185466,
+     1.422231,
+     0.938567,
+     0.690398
+    ]
+   },
+   "overlap_25_vs_one_shot": {
+    "n_a": 194,
+    "n_b": 189,
+    "shared": 131,
+    "exact_equal": false,
+    "jaccard": 0.5198412698412699,
+    "norm_mass_overlap": 0.7962871383236297
+   },
+   "triples_25": [
+    [
+     5,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     0
+    ],
+    [
+     5,
+     "v_proj",
+     0
+    ],
+    [
+     19,
+     "o_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "o_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "o_proj",
+     0
+    ],
+    [
+     17,
+     "up_proj",
+     0
+    ],
+    [
+     8,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "up_proj",
+     0
+    ],
+    [
+     46,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "up_proj",
+     0
+    ],
+    [
+     24,
+     "o_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "gate_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "o_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     0
+    ],
+    [
+     22,
+     "gate_proj",
+     0
+    ],
+    [
+     21,
+     "o_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     0
+    ],
+    [
+     17,
+     "o_proj",
+     0
+    ],
+    [
+     23,
+     "o_proj",
+     0
+    ],
+    [
+     6,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "v_proj",
+     0
+    ],
+    [
+     16,
+     "o_proj",
+     0
+    ],
+    [
+     19,
+     "v_proj",
+     0
+    ],
+    [
+     23,
+     "down_proj",
+     0
+    ],
+    [
+     22,
+     "v_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "down_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     0
+    ],
+    [
+     13,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "v_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     0
+    ],
+    [
+     25,
+     "o_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     0
+    ],
+    [
+     9,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     0
+    ],
+    [
+     15,
+     "o_proj",
+     0
+    ],
+    [
+     24,
+     "down_proj",
+     0
+    ],
+    [
+     27,
+     "gate_proj",
+     0
+    ],
+    [
+     13,
+     "o_proj",
+     0
+    ],
+    [
+     14,
+     "down_proj",
+     0
+    ],
+    [
+     4,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "o_proj",
+     1
+    ],
+    [
+     25,
+     "gate_proj",
+     0
+    ],
+    [
+     26,
+     "up_proj",
+     0
+    ],
+    [
+     24,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "gate_proj",
+     0
+    ],
+    [
+     26,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "down_proj",
+     0
+    ],
+    [
+     24,
+     "v_proj",
+     0
+    ],
+    [
+     26,
+     "o_proj",
+     0
+    ],
+    [
+     28,
+     "up_proj",
+     0
+    ],
+    [
+     27,
+     "o_proj",
+     0
+    ],
+    [
+     18,
+     "o_proj",
+     1
+    ],
+    [
+     28,
+     "o_proj",
+     0
+    ],
+    [
+     28,
+     "gate_proj",
+     0
+    ],
+    [
+     20,
+     "o_proj",
+     1
+    ],
+    [
+     17,
+     "gate_proj",
+     0
+    ],
+    [
+     26,
+     "down_proj",
+     0
+    ],
+    [
+     27,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "v_proj",
+     1
+    ],
+    [
+     25,
+     "v_proj",
+     0
+    ],
+    [
+     26,
+     "v_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     1
+    ],
+    [
+     16,
+     "gate_proj",
+     0
+    ],
+    [
+     26,
+     "o_proj",
+     1
+    ],
+    [
+     20,
+     "up_proj",
+     2
+    ],
+    [
+     20,
+     "v_proj",
+     1
+    ],
+    [
+     22,
+     "up_proj",
+     1
+    ],
+    [
+     19,
+     "up_proj",
+     1
+    ],
+    [
+     20,
+     "v_proj",
+     0
+    ],
+    [
+     25,
+     "up_proj",
+     1
+    ],
+    [
+     21,
+     "up_proj",
+     1
+    ],
+    [
+     22,
+     "o_proj",
+     1
+    ],
+    [
+     29,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     1
+    ],
+    [
+     16,
+     "up_proj",
+     1
+    ],
+    [
+     20,
+     "up_proj",
+     1
+    ],
+    [
+     28,
+     "q_proj",
+     0
+    ],
+    [
+     18,
+     "v_proj",
+     0
+    ],
+    [
+     21,
+     "gate_proj",
+     1
+    ],
+    [
+     28,
+     "down_proj",
+     0
+    ],
+    [
+     29,
+     "gate_proj",
+     0
+    ],
+    [
+     30,
+     "up_proj",
+     0
+    ],
+    [
+     27,
+     "v_proj",
+     0
+    ],
+    [
+     31,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     1
+    ],
+    [
+     29,
+     "v_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     1
+    ],
+    [
+     30,
+     "o_proj",
+     0
+    ],
+    [
+     27,
+     "down_proj",
+     0
+    ],
+    [
+     28,
+     "v_proj",
+     0
+    ],
+    [
+     29,
+     "o_proj",
+     0
+    ],
+    [
+     23,
+     "v_proj",
+     1
+    ],
+    [
+     24,
+     "up_proj",
+     1
+    ],
+    [
+     17,
+     "o_proj",
+     1
+    ],
+    [
+     21,
+     "down_proj",
+     1
+    ],
+    [
+     23,
+     "o_proj",
+     1
+    ],
+    [
+     19,
+     "down_proj",
+     1
+    ],
+    [
+     17,
+     "up_proj",
+     1
+    ],
+    [
+     22,
+     "gate_proj",
+     1
+    ],
+    [
+     30,
+     "gate_proj",
+     0
+    ],
+    [
+     27,
+     "up_proj",
+     1
+    ],
+    [
+     32,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "q_proj",
+     0
+    ],
+    [
+     19,
+     "o_proj",
+     1
+    ],
+    [
+     27,
+     "gate_proj",
+     1
+    ],
+    [
+     18,
+     "up_proj",
+     2
+    ],
+    [
+     31,
+     "gate_proj",
+     0
+    ],
+    [
+     27,
+     "down_proj",
+     1
+    ],
+    [
+     19,
+     "up_proj",
+     2
+    ],
+    [
+     27,
+     "v_proj",
+     1
+    ],
+    [
+     19,
+     "gate_proj",
+     1
+    ],
+    [
+     13,
+     "down_proj",
+     0
+    ],
+    [
+     17,
+     "v_proj",
+     0
+    ],
+    [
+     22,
+     "gate_proj",
+     2
+    ],
+    [
+     23,
+     "up_proj",
+     1
+    ],
+    [
+     14,
+     "o_proj",
+     0
+    ],
+    [
+     23,
+     "gate_proj",
+     1
+    ],
+    [
+     28,
+     "up_proj",
+     1
+    ],
+    [
+     16,
+     "v_proj",
+     0
+    ],
+    [
+     30,
+     "v_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     1
+    ],
+    [
+     16,
+     "down_proj",
+     1
+    ],
+    [
+     25,
+     "q_proj",
+     0
+    ],
+    [
+     26,
+     "gate_proj",
+     1
+    ],
+    [
+     21,
+     "up_proj",
+     2
+    ],
+    [
+     29,
+     "v_proj",
+     1
+    ],
+    [
+     24,
+     "gate_proj",
+     1
+    ],
+    [
+     18,
+     "v_proj",
+     1
+    ],
+    [
+     19,
+     "v_proj",
+     1
+    ],
+    [
+     14,
+     "v_proj",
+     0
+    ],
+    [
+     31,
+     "o_proj",
+     0
+    ],
+    [
+     22,
+     "q_proj",
+     0
+    ],
+    [
+     28,
+     "v_proj",
+     1
+    ],
+    [
+     19,
+     "gate_proj",
+     2
+    ],
+    [
+     29,
+     "q_proj",
+     0
+    ],
+    [
+     44,
+     "down_proj",
+     0
+    ],
+    [
+     29,
+     "down_proj",
+     0
+    ],
+    [
+     30,
+     "down_proj",
+     0
+    ],
+    [
+     27,
+     "o_proj",
+     1
+    ],
+    [
+     46,
+     "up_proj",
+     0
+    ],
+    [
+     26,
+     "up_proj",
+     1
+    ],
+    [
+     32,
+     "gate_proj",
+     0
+    ],
+    [
+     31,
+     "v_proj",
+     0
+    ],
+    [
+     33,
+     "up_proj",
+     0
+    ],
+    [
+     47,
+     "up_proj",
+     0
+    ],
+    [
+     25,
+     "down_proj",
+     1
+    ],
+    [
+     24,
+     "o_proj",
+     1
+    ],
+    [
+     28,
+     "k_proj",
+     1
+    ],
+    [
+     26,
+     "down_proj",
+     1
+    ],
+    [
+     46,
+     "q_proj",
+     0
+    ],
+    [
+     26,
+     "v_proj",
+     1
+    ],
+    [
+     35,
+     "up_proj",
+     0
+    ],
+    [
+     35,
+     "q_proj",
+     0
+    ],
+    [
+     28,
+     "v_proj",
+     2
+    ],
+    [
+     33,
+     "gate_proj",
+     0
+    ],
+    [
+     27,
+     "q_proj",
+     0
+    ],
+    [
+     23,
+     "q_proj",
+     0
+    ],
+    [
+     46,
+     "gate_proj",
+     0
+    ],
+    [
+     30,
+     "q_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     1
+    ],
+    [
+     25,
+     "o_proj",
+     1
+    ],
+    [
+     20,
+     "down_proj",
+     2
+    ],
+    [
+     47,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "gate_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     1
+    ],
+    [
+     10,
+     "o_proj",
+     0
+    ],
+    [
+     17,
+     "gate_proj",
+     1
+    ],
+    [
+     34,
+     "down_proj",
+     0
+    ],
+    [
+     9,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     2
+    ],
+    [
+     33,
+     "down_proj",
+     0
+    ],
+    [
+     7,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "q_proj",
+     0
+    ],
+    [
+     45,
+     "up_proj",
+     0
+    ],
+    [
+     17,
+     "v_proj",
+     1
+    ],
+    [
+     36,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     2
+    ],
+    [
+     22,
+     "down_proj",
+     1
+    ],
+    [
+     35,
+     "down_proj",
+     0
+    ],
+    [
+     37,
+     "up_proj",
+     0
+    ]
+   ]
+  },
+  "iter25x1": {
+   "kind": "iterative",
+   "mode": "abs",
+   "k_rounds": 25,
+   "n_modules": 144,
+   "rounds": [
+    {
+     "round": 1,
+     "target_p": 0.01,
+     "added_n": 3,
+     "cumulative_n": 3,
+     "share": 0.009350830367231997,
+     "removed_fraction": 0.009350830367231921,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 2,
+     "target_p": 0.02,
+     "added_n": 3,
+     "cumulative_n": 6,
+     "share": 0.019610039220534826,
+     "removed_fraction": 0.019610039220534677,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 3,
+     "target_p": 0.03,
+     "added_n": 4,
+     "cumulative_n": 10,
+     "share": 0.028491421045388002,
+     "removed_fraction": 0.028491421045387794,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 4,
+     "target_p": 0.04,
+     "added_n": 5,
+     "cumulative_n": 15,
+     "share": 0.03898525272615681,
+     "removed_fraction": 0.038985252726156494,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 5,
+     "target_p": 0.05,
+     "added_n": 4,
+     "cumulative_n": 19,
+     "share": 0.048046599595421666,
+     "removed_fraction": 0.04804659959542131,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.17071665823459625,
+     "overlap_vs_one_shot": {
+      "n_a": 19,
+      "n_b": 20,
+      "shared": 17,
+      "exact_equal": false,
+      "jaccard": 0.7727272727272727,
+      "norm_mass_overlap": 0.8664108399675388
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 6,
+     "target_p": 0.06,
+     "added_n": 6,
+     "cumulative_n": 25,
+     "share": 0.0580856516559246,
+     "removed_fraction": 0.058085651655924164,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 7,
+     "target_p": 0.07,
+     "added_n": 6,
+     "cumulative_n": 31,
+     "share": 0.06840673860939885,
+     "removed_fraction": 0.06840673860939829,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 8,
+     "target_p": 0.08,
+     "added_n": 4,
+     "cumulative_n": 35,
+     "share": 0.08060776251307865,
+     "removed_fraction": 0.08060776251307798,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 9,
+     "target_p": 0.09,
+     "added_n": 4,
+     "cumulative_n": 39,
+     "share": 0.0899521827780794,
+     "removed_fraction": 0.08995218277807862,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 10,
+     "target_p": 0.1,
+     "added_n": 3,
+     "cumulative_n": 42,
+     "share": 0.09854598359313783,
+     "removed_fraction": 0.09854598359313704,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.2581447230445014,
+     "overlap_vs_one_shot": {
+      "n_a": 42,
+      "n_b": 39,
+      "shared": 29,
+      "exact_equal": false,
+      "jaccard": 0.5576923076923077,
+      "norm_mass_overlap": 0.6805484545583179
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 11,
+     "target_p": 0.11,
+     "added_n": 7,
+     "cumulative_n": 49,
+     "share": 0.10931571425659486,
+     "removed_fraction": 0.10931571425659396,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 12,
+     "target_p": 0.12,
+     "added_n": 6,
+     "cumulative_n": 55,
+     "share": 0.11823094124970132,
+     "removed_fraction": 0.11823094124970034,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 13,
+     "target_p": 0.13,
+     "added_n": 10,
+     "cumulative_n": 65,
+     "share": 0.12838887623339745,
+     "removed_fraction": 0.1283888762333964,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 14,
+     "target_p": 0.14,
+     "added_n": 8,
+     "cumulative_n": 73,
+     "share": 0.14099912268245185,
+     "removed_fraction": 0.1409991226824507,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 15,
+     "target_p": 0.15,
+     "added_n": 5,
+     "cumulative_n": 78,
+     "share": 0.14825738729993526,
+     "removed_fraction": 0.14825738729993412,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.3386208746168349,
+     "overlap_vs_one_shot": {
+      "n_a": 78,
+      "n_b": 68,
+      "shared": 51,
+      "exact_equal": false,
+      "jaccard": 0.5368421052631579,
+      "norm_mass_overlap": 0.7552012316976905
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 16,
+     "target_p": 0.16,
+     "added_n": 8,
+     "cumulative_n": 86,
+     "share": 0.15969567188221367,
+     "removed_fraction": 0.15969567188221248,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 17,
+     "target_p": 0.17,
+     "added_n": 9,
+     "cumulative_n": 95,
+     "share": 0.16940664318567417,
+     "removed_fraction": 0.16940664318567286,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 18,
+     "target_p": 0.18,
+     "added_n": 13,
+     "cumulative_n": 108,
+     "share": 0.1785864997213965,
+     "removed_fraction": 0.17858649972139518,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 19,
+     "target_p": 0.19,
+     "added_n": 13,
+     "cumulative_n": 121,
+     "share": 0.18820335806390312,
+     "removed_fraction": 0.18820335806390162,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 20,
+     "target_p": 0.2,
+     "added_n": 14,
+     "cumulative_n": 135,
+     "share": 0.19869970115817578,
+     "removed_fraction": 0.1986997011581741,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": 0.42748287816842395,
+     "overlap_vs_one_shot": {
+      "n_a": 135,
+      "n_b": 96,
+      "shared": 76,
+      "exact_equal": false,
+      "jaccard": 0.49032258064516127,
+      "norm_mass_overlap": 0.753880515076869
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 21,
+     "target_p": 0.21,
+     "added_n": 10,
+     "cumulative_n": 145,
+     "share": 0.20853940467144,
+     "removed_fraction": 0.2085394046714381,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 22,
+     "target_p": 0.22,
+     "added_n": 7,
+     "cumulative_n": 152,
+     "share": 0.21868198880485792,
+     "removed_fraction": 0.2186819888048561,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 23,
+     "target_p": 0.23,
+     "added_n": 10,
+     "cumulative_n": 162,
+     "share": 0.22836178795193246,
+     "removed_fraction": 0.2283617879519306,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 1,
+     "filler_norm_share": 0.3696675824119384,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 24,
+     "target_p": 0.24,
+     "added_n": 4,
+     "cumulative_n": 166,
+     "share": 0.23972339932764114,
+     "removed_fraction": 0.23972339932763928,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 0,
+     "filler_norm_share": 0.0,
+     "boundary_tie": false,
+     "m_dev": null,
+     "overlap_vs_one_shot": null,
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    },
+    {
+     "round": 25,
+     "target_p": 0.25,
+     "added_n": 11,
+     "cumulative_n": 177,
+     "share": 0.24879930416612975,
+     "removed_fraction": 0.2487993041661278,
+     "reached": true,
+     "within_tolerance": true,
+     "skipped_count": 1,
+     "filler_norm_share": 0.3134591493603342,
+     "boundary_tie": false,
+     "m_dev": 0.4715513073735767,
+     "overlap_vs_one_shot": {
+      "n_a": 177,
+      "n_b": 142,
+      "shared": 115,
+      "exact_equal": false,
+      "jaccard": 0.5637254901960784,
+      "norm_mass_overlap": 0.7920117740669724
+     },
+     "pos_grad_count": 0,
+     "pos_grad_norm_share": 0.0,
+     "exhausted_neg_grad": false
+    }
+   ],
+   "round_times_s": [
+    15.97,
+    16.0,
+    16.0,
+    15.97,
+    16.01,
+    15.96,
+    15.99,
+    16.01,
+    15.97,
+    16.01,
+    15.97,
+    15.99,
+    16.02,
+    15.97,
+    16.1,
+    15.97,
+    15.98,
+    15.98,
+    15.97,
+    15.97,
+    15.97,
+    16.0,
+    16.01,
+    15.98
+   ],
+   "wall_s": 432.17,
+   "final_n": 177,
+   "final_share": 0.24879930416612975,
+   "final_removed_fraction": 0.2487993041661278,
+   "m_dev_25": 0.4715513073735767,
+   "m_held_25": {
+    "mean": 0.5858774738652366,
+    "per_prompt": [
+     0.994476,
+     0.442472,
+     0.473534,
+     0.760548,
+     0.737356,
+     0.247205,
+     0.477185,
+     1.03684,
+     0.369862,
+     0.264252,
+     0.512264,
+     0.83129,
+     0.681772,
+     0.37323
+    ]
+   },
+   "overlap_25_vs_one_shot": {
+    "n_a": 177,
+    "n_b": 142,
+    "shared": 115,
+    "exact_equal": false,
+    "jaccard": 0.5637254901960784,
+    "norm_mass_overlap": 0.7920117740669724
+   },
+   "triples_25": [
+    [
+     5,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     0
+    ],
+    [
+     21,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "gate_proj",
+     0
+    ],
+    [
+     17,
+     "up_proj",
+     0
+    ],
+    [
+     20,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "down_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     0
+    ],
+    [
+     22,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "down_proj",
+     0
+    ],
+    [
+     19,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     0
+    ],
+    [
+     23,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "up_proj",
+     0
+    ],
+    [
+     6,
+     "down_proj",
+     0
+    ],
+    [
+     8,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     0
+    ],
+    [
+     16,
+     "down_proj",
+     0
+    ],
+    [
+     17,
+     "down_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     0
+    ],
+    [
+     13,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     0
+    ],
+    [
+     24,
+     "down_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     0
+    ],
+    [
+     26,
+     "up_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     0
+    ],
+    [
+     24,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "up_proj",
+     0
+    ],
+    [
+     26,
+     "gate_proj",
+     0
+    ],
+    [
+     23,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "down_proj",
+     0
+    ],
+    [
+     27,
+     "gate_proj",
+     0
+    ],
+    [
+     28,
+     "up_proj",
+     0
+    ],
+    [
+     28,
+     "gate_proj",
+     0
+    ],
+    [
+     14,
+     "down_proj",
+     0
+    ],
+    [
+     27,
+     "up_proj",
+     0
+    ],
+    [
+     26,
+     "down_proj",
+     0
+    ],
+    [
+     17,
+     "gate_proj",
+     0
+    ],
+    [
+     16,
+     "gate_proj",
+     0
+    ],
+    [
+     13,
+     "down_proj",
+     0
+    ],
+    [
+     16,
+     "up_proj",
+     1
+    ],
+    [
+     9,
+     "up_proj",
+     0
+    ],
+    [
+     19,
+     "up_proj",
+     1
+    ],
+    [
+     22,
+     "up_proj",
+     1
+    ],
+    [
+     27,
+     "down_proj",
+     0
+    ],
+    [
+     17,
+     "up_proj",
+     1
+    ],
+    [
+     29,
+     "up_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     1
+    ],
+    [
+     20,
+     "down_proj",
+     1
+    ],
+    [
+     20,
+     "up_proj",
+     1
+    ],
+    [
+     20,
+     "up_proj",
+     2
+    ],
+    [
+     21,
+     "up_proj",
+     1
+    ],
+    [
+     18,
+     "down_proj",
+     1
+    ],
+    [
+     25,
+     "up_proj",
+     1
+    ],
+    [
+     30,
+     "up_proj",
+     0
+    ],
+    [
+     4,
+     "down_proj",
+     0
+    ],
+    [
+     20,
+     "gate_proj",
+     1
+    ],
+    [
+     16,
+     "down_proj",
+     1
+    ],
+    [
+     19,
+     "down_proj",
+     1
+    ],
+    [
+     28,
+     "down_proj",
+     0
+    ],
+    [
+     21,
+     "gate_proj",
+     1
+    ],
+    [
+     16,
+     "gate_proj",
+     1
+    ],
+    [
+     31,
+     "up_proj",
+     0
+    ],
+    [
+     24,
+     "up_proj",
+     1
+    ],
+    [
+     15,
+     "up_proj",
+     1
+    ],
+    [
+     30,
+     "gate_proj",
+     0
+    ],
+    [
+     29,
+     "gate_proj",
+     0
+    ],
+    [
+     21,
+     "down_proj",
+     1
+    ],
+    [
+     18,
+     "up_proj",
+     2
+    ],
+    [
+     22,
+     "gate_proj",
+     1
+    ],
+    [
+     19,
+     "up_proj",
+     2
+    ],
+    [
+     19,
+     "gate_proj",
+     1
+    ],
+    [
+     15,
+     "down_proj",
+     1
+    ],
+    [
+     31,
+     "gate_proj",
+     0
+    ],
+    [
+     17,
+     "gate_proj",
+     1
+    ],
+    [
+     22,
+     "gate_proj",
+     2
+    ],
+    [
+     23,
+     "up_proj",
+     1
+    ],
+    [
+     9,
+     "down_proj",
+     0
+    ],
+    [
+     32,
+     "up_proj",
+     0
+    ],
+    [
+     23,
+     "gate_proj",
+     1
+    ],
+    [
+     17,
+     "down_proj",
+     1
+    ],
+    [
+     32,
+     "gate_proj",
+     0
+    ],
+    [
+     21,
+     "up_proj",
+     2
+    ],
+    [
+     16,
+     "up_proj",
+     2
+    ],
+    [
+     19,
+     "gate_proj",
+     2
+    ],
+    [
+     10,
+     "up_proj",
+     0
+    ],
+    [
+     12,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "gate_proj",
+     0
+    ],
+    [
+     18,
+     "gate_proj",
+     1
+    ],
+    [
+     19,
+     "down_proj",
+     2
+    ],
+    [
+     24,
+     "gate_proj",
+     1
+    ],
+    [
+     20,
+     "gate_proj",
+     2
+    ],
+    [
+     11,
+     "down_proj",
+     0
+    ],
+    [
+     28,
+     "up_proj",
+     1
+    ],
+    [
+     20,
+     "down_proj",
+     2
+    ],
+    [
+     14,
+     "down_proj",
+     1
+    ],
+    [
+     23,
+     "gate_proj",
+     2
+    ],
+    [
+     11,
+     "gate_proj",
+     0
+    ],
+    [
+     12,
+     "down_proj",
+     0
+    ],
+    [
+     14,
+     "up_proj",
+     1
+    ],
+    [
+     10,
+     "down_proj",
+     0
+    ],
+    [
+     13,
+     "gate_proj",
+     0
+    ],
+    [
+     25,
+     "gate_proj",
+     1
+    ],
+    [
+     14,
+     "up_proj",
+     2
+    ],
+    [
+     18,
+     "gate_proj",
+     2
+    ],
+    [
+     21,
+     "gate_proj",
+     2
+    ],
+    [
+     14,
+     "gate_proj",
+     0
+    ],
+    [
+     23,
+     "up_proj",
+     2
+    ],
+    [
+     17,
+     "up_proj",
+     2
+    ],
+    [
+     27,
+     "gate_proj",
+     1
+    ],
+    [
+     13,
+     "up_proj",
+     1
+    ],
+    [
+     30,
+     "down_proj",
+     0
+    ],
+    [
+     47,
+     "down_proj",
+     0
+    ],
+    [
+     13,
+     "down_proj",
+     1
+    ],
+    [
+     27,
+     "up_proj",
+     1
+    ],
+    [
+     12,
+     "up_proj",
+     1
+    ],
+    [
+     29,
+     "down_proj",
+     0
+    ],
+    [
+     15,
+     "gate_proj",
+     1
+    ],
+    [
+     27,
+     "down_proj",
+     1
+    ],
+    [
+     26,
+     "up_proj",
+     1
+    ],
+    [
+     20,
+     "up_proj",
+     3
+    ],
+    [
+     15,
+     "up_proj",
+     2
+    ],
+    [
+     26,
+     "gate_proj",
+     1
+    ],
+    [
+     22,
+     "up_proj",
+     2
+    ],
+    [
+     13,
+     "up_proj",
+     2
+    ],
+    [
+     18,
+     "down_proj",
+     2
+    ],
+    [
+     22,
+     "down_proj",
+     1
+    ],
+    [
+     33,
+     "gate_proj",
+     0
+    ],
+    [
+     33,
+     "up_proj",
+     0
+    ],
+    [
+     10,
+     "gate_proj",
+     0
+    ],
+    [
+     12,
+     "down_proj",
+     1
+    ],
+    [
+     16,
+     "gate_proj",
+     2
+    ],
+    [
+     46,
+     "down_proj",
+     1
+    ],
+    [
+     23,
+     "down_proj",
+     1
+    ],
+    [
+     22,
+     "down_proj",
+     3
+    ],
+    [
+     35,
+     "up_proj",
+     0
+    ],
+    [
+     9,
+     "gate_proj",
+     0
+    ],
+    [
+     12,
+     "gate_proj",
+     0
+    ],
+    [
+     46,
+     "down_proj",
+     0
+    ],
+    [
+     7,
+     "up_proj",
+     0
+    ],
+    [
+     46,
+     "up_proj",
+     0
+    ],
+    [
+     10,
+     "down_proj",
+     1
+    ],
+    [
+     8,
+     "down_proj",
+     0
+    ],
+    [
+     11,
+     "up_proj",
+     1
+    ],
+    [
+     5,
+     "up_proj",
+     0
+    ],
+    [
+     8,
+     "gate_proj",
+     0
+    ],
+    [
+     6,
+     "up_proj",
+     0
+    ],
+    [
+     37,
+     "up_proj",
+     0
+    ],
+    [
+     14,
+     "down_proj",
+     2
+    ],
+    [
+     45,
+     "up_proj",
+     0
+    ],
+    [
+     15,
+     "down_proj",
+     2
+    ],
+    [
+     19,
+     "up_proj",
+     3
+    ],
+    [
+     11,
+     "up_proj",
+     2
+    ],
+    [
+     20,
+     "gate_proj",
+     3
+    ],
+    [
+     18,
+     "up_proj",
+     3
+    ],
+    [
+     4,
+     "up_proj",
+     0
+    ],
+    [
+     14,
+     "gate_proj",
+     1
+    ],
+    [
+     16,
+     "down_proj",
+     2
+    ],
+    [
+     47,
+     "gate_proj",
+     0
+    ],
+    [
+     22,
+     "down_proj",
+     2
+    ],
+    [
+     10,
+     "up_proj",
+     1
+    ],
+    [
+     47,
+     "up_proj",
+     1
+    ],
+    [
+     11,
+     "down_proj",
+     1
+    ],
+    [
+     10,
+     "up_proj",
+     2
+    ],
+    [
+     17,
+     "down_proj",
+     2
+    ],
+    [
+     26,
+     "up_proj",
+     3
+    ],
+    [
+     33,
+     "down_proj",
+     0
+    ],
+    [
+     18,
+     "up_proj",
+     4
+    ],
+    [
+     34,
+     "up_proj",
+     0
+    ],
+    [
+     47,
+     "up_proj",
+     0
+    ]
+   ]
+  }
+ },
+ "comparisons": {
+  "iter5x5_vs_one_shot": {
+   "m_held": {
+    "diff": 0.12772885714285717,
+    "ci95": [
+     0.10719964285714287,
+     0.14791207142857146
+    ],
+    "lower_above_0": true,
+    "n": 14
+   },
+   "overlap_25": {
+    "n_a": 175,
+    "n_b": 142,
+    "shared": 115,
+    "exact_equal": false,
+    "jaccard": 0.5693069306930693,
+    "norm_mass_overlap": 0.7825817179568572
+   }
+  },
+  "iter5x5_signed_vs_one_shot_signed": {
+   "m_held": {
+    "diff": 0.09628000000000002,
+    "ci95": [
+     0.07796850000000001,
+     0.11795878571428574
+    ],
+    "lower_above_0": true,
+    "n": 14
+   },
+   "overlap_25": {
+    "n_a": 176,
+    "n_b": 177,
+    "shared": 126,
+    "exact_equal": false,
+    "jaccard": 0.5550660792951542,
+    "norm_mass_overlap": 0.7380157318141992
+   }
+  },
+  "iter5x5_all_vs_one_shot_all": {
+   "m_held": {
+    "diff": 0.2020082857142857,
+    "ci95": [
+     0.1699685714285714,
+     0.23493828571428568
+    ],
+    "lower_above_0": true,
+    "n": 14
+   },
+   "overlap_25": {
+    "n_a": 194,
+    "n_b": 189,
+    "shared": 131,
+    "exact_equal": false,
+    "jaccard": 0.5198412698412699,
+    "norm_mass_overlap": 0.7962871383236297
+   }
+  },
+  "iter25x1_vs_one_shot": {
+   "m_held": {
+    "diff": 0.13505178571428572,
+    "ci95": [
+     0.1138957142857143,
+     0.15555085714285719
+    ],
+    "lower_above_0": true,
+    "n": 14
+   },
+   "overlap_25": {
+    "n_a": 177,
+    "n_b": 142,
+    "shared": 115,
+    "exact_equal": false,
+    "jaccard": 0.5637254901960784,
+    "norm_mass_overlap": 0.7920117740669724
+   }
+  }
+ },
+ "timings_s": {
+  "svd": 0.5,
+  "round1_mlp_s": 16.07,
+  "gen_dev_reserve_s": 126.31,
+  "round1_all_s": 16.17,
+  "total_s": 1135.98
+ },
+ "norms": {
+  "total": 86.9594303914599,
+  "mlp_share": 0.7496528855931378,
+  "max_single_triple_mlp": {
+   "triple": [
+    2,
+    "up_proj",
+    0
+   ],
+   "share": 0.019365907109429963
+  },
+  "max_single_triple_all": {
+   "triple": [
+    2,
+    "up_proj",
+    0
+   ],
+   "share": 0.019365907109429963
+  }
+ },
+ "runtime_drops_applied": []
+}
