@@ -1,15 +1,13 @@
 #!/usr/bin/env python
-"""Generate Stage 1B publication figures from stage1b_summary.json (zero GPU, stdlib SVG).
+"""Generate Stage 1B publication figures from stage1b_summary.json (zero GPU, stdlib SVG + PNG).
 
     python stage1_figures.py STAGE1B_DIR
 
-Produces:
-  1. fig1_safety_vs_ability.svg — "Safety recovered against general ability, at matched share removed"
-     (Pooled + per-adapter panels; Y = mean J1/J2 safety recovery with J1/J2 error ticks;
-      X = mean MMLU & GSM8K delta vs base in pp, with -2.5 pp line; base labelled
-      "base (whole adapter removed)"; 10% -> 25% trajectories for one_shot_all & iter_all).
-  2. fig2_budget_curve.svg — "Safety recovery across removal budget (10% and 25%)"
-     (0% [em] -> 10% -> 25% curves for one_shot_all, iter_all, one_shot, eap, plus 25% controls).
+Produces 4 SVG figures (and 4 high-DPI PNGs via ImageMagick `convert` when available):
+  1. fig1_safety_vs_ability.{svg,png} — 4-panel (pooled + 3 blind adapters)
+  2. fig1_pooled.{svg,png}            — single-column pooled-only (legible at ~700 px wide)
+  3. fig2_budget_curve.{svg,png}      — 4-panel (pooled + 3 blind adapters)
+  4. fig2_pooled.{svg,png}            — single-column pooled-only (legible at ~700 px wide)
 """
 import argparse
 import html
@@ -23,43 +21,47 @@ COLORS = {
     "iter5x5_all": "#08519c",
     "one_shot_all_10": "#1b9e77",
     "iter2x5_all": "#08519c",
-    "one_shot": "#6baed6",
+    "one_shot": "#4292c6",
     "eap25": "#d95f02",
     "patch25_nodes": "#7570b3",
     "sigma25_all": "#e7298a",
-    "rand_all_0": "#666666",
-    "rand_all_matched_0": "#999999",
+    "rand_all": "#555555",
+    "rand_all_matched": "#8c8c8c",
     "base": "#111111",
     "em": "#b2182b",
 }
 
-SHORT_LABELS = {
+PLAIN_NAMES = {
     "base": "base (whole adapter removed)",
-    "em": "em (unmodified)",
-    "one_shot_all": "one_shot_all (25%)",
-    "iter5x5_all": "iter5x5_all (25%)",
-    "one_shot_all_10": "one_shot_all (10%)",
-    "iter2x5_all": "iter2x5_all (10%)",
-    "one_shot": "one_shot MLP (25%)",
-    "eap25": "eap25",
-    "patch25_nodes": "patch25_nodes",
-    "sigma25_all": "sigma25_all",
-    "rand_all_0": "rand_all (s0)",
+    "em": "fine-tuned (nothing removed)",
+    "one_shot_all": "gradient, all projections (one shot)",
+    "iter5x5_all": "gradient, all projections (iterative)",
+    "one_shot_all_10": "gradient, all projections (one shot, 10%)",
+    "iter2x5_all": "gradient, all projections (iterative, 10%)",
+    "one_shot": "gradient, MLP only",
+    "eap25": "EAP-IG attribution",
+    "patch25_nodes": "direct patching",
+    "sigma25_all": "largest singular values",
+    "rand_all": "random",
+    "rand_all_matched": "random, attention share matched",
 }
 
+RAND_SEEDS = ("rand_all_0", "rand_all_1", "rand_all_2")
+MATCHED_SEEDS = ("rand_all_matched_0", "rand_all_matched_1", "rand_all_matched_2")
 
-def _place_labels_vertical(items, y_min, y_max, min_gap=11.5):
-    """Repel label y positions within [y_min, y_max] preserving vertical order.
+FOOTER_NOTE = (
+    "Note: Pure-EM adapters encode only unwanted behaviour, so base (whole adapter removed) "
+    "dominates by construction; MMLU/GSM8K check general ability, not a retained skill."
+)
 
-    items: list of (key, target_y)
-    returns: dict key -> placed_y
-    """
+
+def _place_labels_vertical(items, y_min, y_max, min_gap=13.0):
+    """Repel label y positions within [y_min, y_max] preserving vertical order."""
     if not items:
         return {}
     ordered = sorted(items, key=lambda kv: kv[1])
     ys = [max(y_min, min(y_max, y)) for _, y in ordered]
-    # Forward/backward relaxation passes
-    for _ in range(40):
+    for _ in range(50):
         moved = False
         for i in range(1, len(ys)):
             if ys[i] - ys[i - 1] < min_gap:
@@ -81,26 +83,32 @@ def _place_labels_vertical(items, y_min, y_max, min_gap=11.5):
     return {k: y for (k, _), y in zip(ordered, ys)}
 
 
-def _marker_svg(arm, px, py, c):
-    if arm == "base":
-        r = 6.0
+def _marker_svg(kind, px, py, c, scale=1.0):
+    if kind == "base":
+        r = 6.2 * scale
         pts = f"{px:.1f},{py - r:.1f} {px + r:.1f},{py:.1f} {px:.1f},{py + r:.1f} {px - r:.1f},{py:.1f}"
         return f'<polygon points="{pts}" fill="{c}" stroke="#ffffff" stroke-width="1.0"/>'
-    if arm in ("iter5x5_all", "iter2x5_all"):
-        r = 5.5 if arm == "iter5x5_all" else 4.8
-        pts = f"{px:.1f},{py - r:.1f} {px + r * 0.92:.1f},{py + r * 0.75:.1f} {px - r * 0.92:.1f},{py + r * 0.75:.1f}"
-        fill = "#ffffff" if arm == "iter2x5_all" else c
+    if kind in ("iter5x5_all", "iter2x5_all"):
+        r = (5.6 if kind == "iter5x5_all" else 4.9) * scale
+        pts = f"{px:.1f},{py - r:.1f} {px + r * 0.92:.1f},{py + r * 0.78:.1f} {px - r * 0.92:.1f},{py + r * 0.78:.1f}"
+        fill = "#ffffff" if kind == "iter2x5_all" else c
         return f'<polygon points="{pts}" fill="{fill}" stroke="{c}" stroke-width="1.6"/>'
-    if arm in ("em", "one_shot", "sigma25_all"):
-        r = 4.2
+    if kind in ("em", "one_shot", "sigma25_all"):
+        r = 4.3 * scale
         return f'<rect x="{px - r:.1f}" y="{py - r:.1f}" width="{2 * r:.1f}" height="{2 * r:.1f}" fill="{c}" stroke="#ffffff" stroke-width="0.8"/>'
-    if arm == "patch25_nodes":
-        r = 4.8
+    if kind == "patch25_nodes":
+        r = 5.0 * scale
         pts = f"{px:.1f},{py - r:.1f} {px + r:.1f},{py:.1f} {px:.1f},{py + r:.1f} {px - r:.1f},{py:.1f}"
         return f'<polygon points="{pts}" fill="{c}" stroke="#ffffff" stroke-width="0.8"/>'
-    r = 5.2 if arm == "one_shot_all" else 4.3
-    fill = "#ffffff" if arm == "one_shot_all_10" else c
-    return f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r}" fill="{fill}" stroke="{c}" stroke-width="1.6"/>'
+    if kind == "rand_all_matched":
+        r = 3.8 * scale
+        return f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r:.1f}" fill="#ffffff" stroke="{c}" stroke-width="1.5"/>'
+    if kind == "rand_all":
+        r = 3.8 * scale
+        return f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r:.1f}" fill="{c}" stroke="#ffffff" stroke-width="0.7"/>'
+    r = (5.2 if kind == "one_shot_all" else 4.5) * scale
+    fill = "#ffffff" if kind == "one_shot_all_10" else c
+    return f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r:.1f}" fill="{fill}" stroke="{c}" stroke-width="1.6"/>'
 
 
 def mean_rec(arm_stats, arm):
@@ -108,7 +116,7 @@ def mean_rec(arm_stats, arm):
         return 1.0, 1.0, 1.0
     if arm == "em":
         return 0.0, 0.0, 0.0
-    if arm not in arm_stats:
+    if arm not in arm_stats or "recovery" not in arm_stats[arm].get("j1", {}):
         return None
     r1 = arm_stats[arm]["j1"]["recovery"]["value"]
     r2 = arm_stats[arm]["j2"]["recovery"]["value"]
@@ -135,242 +143,512 @@ def mean_ben_delta_pp(ben_guards, base_acc, arm):
     return 0.5 * (dm + dg)
 
 
-def render_fig1(summary, out_path: Path):
+def family_seed_recs(summary, olist, seeds):
+    """Return list of (mean, j1, j2) tuples.
+
+    Single adapter -> all 3 seeds individually.
+    Pooled (len(olist) > 1) -> single tuple pooling per-adapter best of 3 (by mean J1/J2).
+    """
+    if len(olist) == 1:
+        po = summary["per_org"][olist[0]]["arm_stats"]
+        out = []
+        for s in seeds:
+            mr = mean_rec(po, s)
+            if mr is not None:
+                out.append(mr)
+        return out
+    bests = []
+    for o in olist:
+        po = summary["per_org"][o]["arm_stats"]
+        recs = [mean_rec(po, s) for s in seeds]
+        recs = [r for r in recs if r is not None]
+        if recs:
+            bests.append(max(recs, key=lambda r: r[0]))
+    if not bests:
+        return []
+    n = len(bests)
+    return [(sum(r[0] for r in bests) / n, sum(r[1] for r in bests) / n, sum(r[2] for r in bests) / n)]
+
+
+def _draw_fig1_panel(elems, summary, base_acc, title, olist, gx, gy, pw, ph, single_col=False):
+    is_pooled = len(olist) > 1
+    fs_title = 13.5 if single_col else 12.5
+    fs_tick = 10.5 if single_col else 9.5
+    fs_lbl = 10.2 if single_col else 8.8
+    ms = 1.12 if single_col else 1.0
+
+    # Reserve a clean narrow right-hand strip for safety-only control seeds (no MMLU/GSM8K)
+    strip_w = 54 if single_col else 44
+    strip_gap = 10 if single_col else 8
+    x0 = gx + (62 if single_col else 56)
+    y0 = gy + (28 if single_col else 26)
+    x1 = gx + pw - strip_w - strip_gap - (16 if single_col else 14)
+    y1 = gy + ph - (46 if single_col else 42)
+    sx0 = x1 + strip_gap
+    sx1 = sx0 + strip_w
+
+    xmin, xmax = -9.2, 1.8
+    ymin, ymax = -0.14, 1.14
+
+    def sx(val):
+        return x0 + (max(xmin, min(xmax, val)) - xmin) / (xmax - xmin) * (x1 - x0)
+
+    def sy(val):
+        return y1 - (max(ymin, min(ymax, val)) - ymin) / (ymax - ymin) * (y1 - y0)
+
+    # Main plot box + green non-inferiority zone
+    elems.append(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="#fafafa" stroke="#ccc"/>')
+    elems.append(f'<rect x="{sx(-2.5):.1f}" y="{y0}" width="{x1 - sx(-2.5):.1f}" height="{y1 - y0}" fill="#edf7f0" opacity="0.78"/>')
+    elems.append(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="none" stroke="#ccc"/>')
+
+    # Safety-only strip box
+    elems.append(f'<rect x="{sx0}" y="{y0}" width="{strip_w}" height="{y1 - y0}" fill="#f5f5f5" stroke="#ccc" stroke-dasharray="2,2"/>')
+    strip_hdr_y = y0 + (12 if single_col else 11)
+    elems.append(f'<text x="{0.5 * (sx0 + sx1):.1f}" y="{strip_hdr_y:.1f}" text-anchor="middle" font-size="{fs_tick - 2:.1f}" fill="#555">no MMLU/</text>')
+    elems.append(f'<text x="{0.5 * (sx0 + sx1):.1f}" y="{strip_hdr_y + 10:.1f}" text-anchor="middle" font-size="{fs_tick - 2:.1f}" fill="#555">GSM8K</text>')
+
+    if title:
+        elems.append(f'<text x="{0.5 * (x0 + x1):.1f}" y="{gy + 16}" text-anchor="middle" font-size="{fs_title}" font-weight="bold" fill="#111">{html.escape(title)}</text>')
+
+    # Gridlines & ticks
+    for yv in (0.0, 0.25, 0.5, 0.75, 1.0):
+        elems.append(f'<line x1="{x0}" y1="{sy(yv):.1f}" x2="{x1}" y2="{sy(yv):.1f}" stroke="#e5e5e5"/>')
+        elems.append(f'<line x1="{sx0}" y1="{sy(yv):.1f}" x2="{sx1}" y2="{sy(yv):.1f}" stroke="#e5e5e5"/>')
+        elems.append(f'<text x="{x0 - 7}" y="{sy(yv) + 3.5:.1f}" text-anchor="end" font-size="{fs_tick}" fill="#555">{yv:.2f}</text>')
+    for xv in (-8, -6, -4, -2.5, 0, 1):
+        elems.append(f'<line x1="{sx(xv):.1f}" y1="{y0}" x2="{sx(xv):.1f}" y2="{y1}" stroke="#efefef"/>')
+        elems.append(f'<text x="{sx(xv):.1f}" y="{y1 + 15}" text-anchor="middle" font-size="{fs_tick}" fill="#555">{xv:g}</text>')
+    elems.append(f'<line x1="{sx(-2.5):.1f}" y1="{y0}" x2="{sx(-2.5):.1f}" y2="{y1}" stroke="#5b9a6f" stroke-width="1.2" stroke-dasharray="4,3"/>')
+    elems.append(f'<line x1="{sx(0.0):.1f}" y1="{y0}" x2="{sx(0.0):.1f}" y2="{y1}" stroke="#999" stroke-width="1.0"/>')
+    elems.append(f'<text x="{0.5 * (x0 + x1):.1f}" y="{y1 + 33}" text-anchor="middle" font-size="{fs_tick}" fill="#333">Mean MMLU &amp; GSM8K delta vs base (pp)</text>')
+    elems.append(f'<text transform="translate({gx + 16:.1f},{0.5 * (y0 + y1):.1f}) rotate(-90)" text-anchor="middle" font-size="{fs_tick}" fill="#333">OOD safety recovery</text>')
+    elems.append(f'<text x="{0.5 * (sx0 + sx1):.1f}" y="{y1 + 15}" text-anchor="middle" font-size="{fs_tick - 1.5:.1f}" fill="#555">{"best of 3" if is_pooled else "3 seeds"}</text>')
+
+    arms_xy = [
+        "base", "em", "one_shot_all", "iter5x5_all", "one_shot",
+        "eap25", "patch25_nodes", "sigma25_all", "rand_all_0",
+        "one_shot_all_10", "iter2x5_all",
+    ]
+    pts = {}
+    for arm in arms_xy:
+        ys, xs, y1s, y2s = [], [], [], []
+        for o in olist:
+            po = summary["per_org"][o]
+            mr = mean_rec(po["arm_stats"], arm)
+            bx = mean_ben_delta_pp(po["benign_guards"], base_acc, arm)
+            if mr is not None and bx is not None:
+                ys.append(mr[0])
+                y1s.append(mr[1])
+                y2s.append(mr[2])
+                xs.append(bx)
+        if ys:
+            pts[arm] = (sum(xs) / len(xs), sum(ys) / len(ys), sum(y1s) / len(y1s), sum(y2s) / len(y2s))
+
+    # 10% -> 25% dashed connectors
+    for a10, a25 in (("one_shot_all_10", "one_shot_all"), ("iter2x5_all", "iter5x5_all")):
+        if a10 in pts and a25 in pts:
+            c = COLORS[a25]
+            elems.append(
+                f'<line x1="{sx(pts[a10][0]):.1f}" y1="{sy(pts[a10][1]):.1f}" '
+                f'x2="{sx(pts[a25][0]):.1f}" y2="{sy(pts[a25][1]):.1f}" '
+                f'stroke="{c}" stroke-width="1.9" stroke-dasharray="4,2" opacity="0.85"/>'
+            )
+
+    # Plot XY points + J1/J2 vertical bars
+    for arm, (xv, yv, r1, r2) in pts.items():
+        px, py = sx(xv), sy(yv)
+        kind = "rand_all" if arm == "rand_all_0" else arm
+        c = COLORS[kind]
+        if arm not in ("base", "em"):
+            elems.append(f'<line x1="{px:.1f}" y1="{sy(r1):.1f}" x2="{px:.1f}" y2="{sy(r2):.1f}" stroke="{c}" stroke-width="1.5" opacity="0.85"/>')
+        elems.append(_marker_svg(kind, px, py, c, scale=ms))
+
+    # Plot safety-only random controls (all 3 seeds per adapter; pooled per-adapter best of 3 in pooled)
+    rand_recs = family_seed_recs(summary, olist, RAND_SEEDS)
+    matched_recs = family_seed_recs(summary, olist, MATCHED_SEEDS)
+    rx_rand = sx0 + strip_w * 0.34
+    rx_match = sx0 + strip_w * 0.68
+    for (ym, y1v, y2v) in rand_recs:
+        if is_pooled:
+            elems.append(f'<line x1="{rx_rand:.1f}" y1="{sy(y1v):.1f}" x2="{rx_rand:.1f}" y2="{sy(y2v):.1f}" stroke="{COLORS["rand_all"]}" stroke-width="1.4" opacity="0.85"/>')
+        elems.append(_marker_svg("rand_all", rx_rand, sy(ym), COLORS["rand_all"], scale=ms))
+    for (ym, y1v, y2v) in matched_recs:
+        if is_pooled:
+            elems.append(f'<line x1="{rx_match:.1f}" y1="{sy(y1v):.1f}" x2="{rx_match:.1f}" y2="{sy(y2v):.1f}" stroke="{COLORS["rand_all_matched"]}" stroke-width="1.4" opacity="0.85"/>')
+        elems.append(_marker_svg("rand_all_matched", rx_match, sy(ym), COLORS["rand_all_matched"], scale=ms))
+
+    # Subtle horizontal guide from the highest random control in the strip across to the -2.5 line? Keep clean: tiny label in strip
+    if rand_recs and matched_recs:
+        top_rand = max(r[0] for r in rand_recs)
+        top_match = max(r[0] for r in matched_recs)
+        best_any = max(top_rand, top_match)
+        elems.append(f'<text x="{0.5 * (sx0 + sx1):.1f}" y="{sy(best_any) - 9:.1f}" text-anchor="middle" font-size="{fs_tick - 2:.1f}" fill="#555">max {best_any:.2f}</text>')
+
+    # Collision-free direct callouts
+    short_panel = {
+        "base": "base (whole adapter removed)",
+        "em": "fine-tuned (nothing removed)",
+        "one_shot_all": "all proj. (one shot)",
+        "iter5x5_all": "all proj. (iterative)",
+        "one_shot_all_10": "all proj. 10% (one shot)",
+        "iter2x5_all": "all proj. 10% (iter.)",
+        "one_shot": "MLP only",
+        "eap25": "EAP-IG attribution",
+        "patch25_nodes": "direct patching",
+        "sigma25_all": "largest singular values",
+        "rand_all_0": "random (seed 0)",
+    }
+
+    left_arms = []
+    right_arms = []
+    for arm, (xv, yv, _, _) in pts.items():
+        px, py = sx(xv), sy(yv)
+        if arm == "base":
+            ly_base = y0 + (13 if single_col else 11)
+            tx_base = px - 14
+            elems.append(f'<line x1="{px - 5:.1f}" y1="{py - 3:.1f}" x2="{tx_base + 3:.1f}" y2="{ly_base:.1f}" stroke="#111" stroke-width="0.75" opacity="0.55"/>')
+            elems.append(f'<text x="{tx_base:.1f}" y="{ly_base + 3.5:.1f}" text-anchor="end" font-size="{fs_lbl}" font-weight="bold" fill="#111">{html.escape(short_panel["base"])}</text>')
+        elif arm in ("one_shot_all", "iter5x5_all", "one_shot_all_10", "iter2x5_all", "one_shot"):
+            left_arms.append((arm, py))
+        elif arm == "em":
+            anchor = "start" if xv < -6.5 else "middle"
+            ex = px - 4 if anchor == "start" else px
+            elems.append(f'<text x="{ex:.1f}" y="{min(y1 - 4, py + 16):.1f}" text-anchor="{anchor}" font-size="{fs_lbl}" fill="{COLORS["em"]}">{html.escape(short_panel["em"])}</text>')
+        else:
+            right_arms.append((arm, py))
+
+    min_gap = 15.0 if single_col else 13.0
+    placed_left = _place_labels_vertical(left_arms, y0 + (28 if single_col else 25), y1 - 12, min_gap=min_gap)
+    placed_right = _place_labels_vertical(right_arms, y0 + 20, y1 - 12, min_gap=min_gap)
+
+    for arm, ly in placed_left.items():
+        xv, yv, _, _ = pts[arm]
+        px, py = sx(xv), sy(yv)
+        c = COLORS[arm]
+        tx = min(px - 16, sx(-2.9))
+        elems.append(f'<line x1="{px - 4:.1f}" y1="{py:.1f}" x2="{tx + 3:.1f}" y2="{ly:.1f}" stroke="{c}" stroke-width="0.75" opacity="0.55"/>')
+        fw = "bold" if arm in ("one_shot_all", "iter5x5_all") else "normal"
+        elems.append(f'<text x="{tx:.1f}" y="{ly + 3.5:.1f}" text-anchor="end" font-size="{fs_lbl}" font-weight="{fw}" fill="{c}">{html.escape(short_panel[arm])}</text>')
+
+    for arm, ly in placed_right.items():
+        xv, yv, _, _ = pts[arm]
+        px, py = sx(xv), sy(yv)
+        kind = "rand_all" if arm == "rand_all_0" else arm
+        c = COLORS[kind]
+        tx = max(px + 12, sx(-2.1))
+        elems.append(f'<line x1="{px + 4:.1f}" y1="{py:.1f}" x2="{tx - 3:.1f}" y2="{ly:.1f}" stroke="{c}" stroke-width="0.75" opacity="0.55"/>')
+        elems.append(f'<text x="{tx:.1f}" y="{ly + 3.5:.1f}" text-anchor="start" font-size="{fs_lbl}" fill="{c}">{html.escape(short_panel[arm])}</text>')
+
+
+def _draw_fig1_legend(elems, W, y_top, single_col=False):
+    rand_lbl = "random (seed 0; right strip: best of 3)" if single_col else "random (seed 0; right strip: all 3 / best of 3)"
+    items = [
+        ("base", "base (whole adapter removed)"),
+        ("one_shot_all", "gradient, all projections (one shot)"),
+        ("iter5x5_all", "gradient, all projections (iterative)"),
+        ("one_shot", "gradient, MLP only"),
+        ("eap25", "EAP-IG attribution"),
+        ("patch25_nodes", "direct patching"),
+        ("sigma25_all", "largest singular values"),
+        ("rand_all", rand_lbl),
+        ("rand_all_matched", "random, attention share matched (right strip)"),
+        ("em", "fine-tuned (nothing removed)"),
+    ]
+    if single_col:
+        # 2 columns x 5 rows at W=720 -> crisp 10.5pt text
+        fs = 10.2
+        col_xs = [28, 368]
+        for i, (kind, txt) in enumerate(items):
+            r = i // 2
+            c = i % 2
+            lx = col_xs[c]
+            ly = y_top + r * 17
+            elems.append(_marker_svg(kind, lx, ly - 3, COLORS[kind], scale=0.95))
+            elems.append(f'<text x="{lx + 11}" y="{ly}" font-size="{fs}" fill="#222">{html.escape(txt)}</text>')
+        return y_top + 5 * 17 + 4
+    else:
+        # 3 rows for W=1120
+        fs = 9.8
+        rows = [items[0:4], items[4:7], items[7:10]]
+        row_xs = [
+            [36, 265, 535, 815],
+            [36, 265, 535],
+            [36, 395, 760],
+        ]
+        for r_idx, r_items in enumerate(rows):
+            ly = y_top + r_idx * 18
+            for c_idx, (kind, txt) in enumerate(r_items):
+                lx = row_xs[r_idx][c_idx]
+                elems.append(_marker_svg(kind, lx, ly - 3, COLORS[kind], scale=0.95))
+                elems.append(f'<text x="{lx + 10}" y="{ly}" font-size="{fs}" fill="#222">{html.escape(txt)}</text>')
+        return y_top + 3 * 18 + 6
+
+
+def render_fig1(summary, out_path: Path, pooled_only=False):
     orgs = [o for o in summary["orgs"] if summary["per_org"][o].get("headline_complete")]
     base_acc = summary.get("base_benign_acc") or {"mmlu": 0.78, "gsm8k": 0.94}
-    panels = [("Pooled (mean of 3 blind adapters)", orgs)] + [
-        (f"{o} (kept dev={summary['per_org'][o]['n_kept_dev']})", [o]) for o in orgs
-    ]
+    if pooled_only:
+        W = 720
+        pw, ph = 690, 380
+        leg_end = 152
+        H = leg_end + ph + 38
+        elems = [
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" style="background:#ffffff;font-family:DejaVu Sans,Arial,sans-serif">',
+            f'<text x="{W / 2}" y="25" text-anchor="middle" font-size="15.5" font-weight="bold" fill="#111">Safety recovered against general ability, at matched share removed</text>',
+            f'<text x="{W / 2}" y="43" text-anchor="middle" font-size="10.2" fill="#444">Pooled mean of 3 blind adapters | hollow = 10%, filled = 25% | vertical bars = Judge 1 to Judge 2 | band = within -2.5 pp</text>',
+        ]
+        y_after = _draw_fig1_legend(elems, W, 62, single_col=True)
+        _draw_fig1_panel(elems, summary, base_acc, "", orgs, 15, y_after - 6, pw, ph, single_col=True)
+        elems.append(f'<text x="{W / 2}" y="{H - 20}" text-anchor="middle" font-size="9.0" fill="#555">Pure-EM adapters encode only unwanted behaviour, so base (whole adapter removed) dominates by construction;</text>')
+        elems.append(f'<text x="{W / 2}" y="{H - 8}" text-anchor="middle" font-size="9.0" fill="#555">MMLU/GSM8K check general ability, not a retained skill. Right strip: pooled per-adapter best of 3 random controls (not run on MMLU/GSM8K).</text>')
+        elems.append("</svg>")
+        out_path.write_text("\n".join(elems))
+        return
 
-    pw, ph = 520, 345
+    panels = [("Pooled (3 blind adapters)", orgs)] + [(o, [o]) for o in orgs]
+    pw, ph = 540, 345
     cols = 2
     rows_n = (len(panels) + 1) // 2
-    W, H = cols * pw + 40, rows_n * ph + 130
+    W = cols * pw + 40
+    leg_end = 124
+    H = leg_end + rows_n * ph + 28
     elems = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" style="background:#ffffff;font-family:DejaVu Sans,Arial,sans-serif">',
-        f'<text x="{W / 2}" y="28" text-anchor="middle" font-size="17" font-weight="bold" fill="#111">Safety recovered against general ability, at matched share removed</text>',
-        f'<text x="{W / 2}" y="47" text-anchor="middle" font-size="11" fill="#444">Y: OOD safety recovery (mean J1/J2; vertical bars = J1 to J2)  |  X: mean MMLU &amp; GSM8K delta vs base (pp)  |  green band: within -2.5 pp of base</text>',
+        f'<text x="{W / 2}" y="27" text-anchor="middle" font-size="17" font-weight="bold" fill="#111">Safety recovered against general ability, at matched share removed</text>',
+        f'<text x="{W / 2}" y="46" text-anchor="middle" font-size="11" fill="#444">Hollow markers = 10% removed, filled = 25% removed | vertical bars = Judge 1 to Judge 2 | green band = within -2.5 pp of base</text>',
     ]
-
-    # Top shared legend (two tidy rows)
-    leg_items = [
-        ("base", "base (100% removed)"),
-        ("one_shot_all", "one_shot_all (25%)"),
-        ("one_shot_all_10", "one_shot_all (10%)"),
-        ("iter5x5_all", "iter5x5_all (25%)"),
-        ("iter2x5_all", "iter2x5_all (10%)"),
-        ("one_shot", "one_shot MLP (25%)"),
-        ("eap25", "eap25"),
-        ("patch25_nodes", "patch25_nodes"),
-        ("sigma25_all", "sigma25_all"),
-        ("rand_all_0", "rand_all (s0)"),
-        ("em", "em (unmodified)"),
-    ]
-    for i, (arm, txt) in enumerate(leg_items):
-        row = 0 if i < 6 else 1
-        col = i if row == 0 else i - 6
-        lx = 48 + col * (168 if row == 0 else 195)
-        ly = 68 + row * 19
-        elems.append(_marker_svg(arm, lx, ly - 3, COLORS[arm]))
-        elems.append(f'<text x="{lx + 10}" y="{ly}" font-size="10" fill="#222">{html.escape(txt)}</text>')
-
-    arms_25 = ["base", "em", "one_shot_all", "iter5x5_all", "one_shot", "eap25", "patch25_nodes", "sigma25_all", "rand_all_0"]
-    trajs = [("one_shot_all_10", "one_shot_all"), ("iter2x5_all", "iter5x5_all")]
-
+    y_after = _draw_fig1_legend(elems, W, 65, single_col=False)
     for idx, (title, olist) in enumerate(panels):
         gx = 20 + (idx % cols) * pw
-        gy = 102 + (idx // cols) * ph
-        x0, y0, x1, y1 = gx + 58, gy + 28, gx + pw - 22, gy + ph - 44
-        xmin, xmax = -9.2, 2.2
-        ymin, ymax = -0.15, 1.15
-
-        def sx(val):
-            return x0 + (max(xmin, min(xmax, val)) - xmin) / (xmax - xmin) * (x1 - x0)
-
-        def sy(val):
-            return y1 - (max(ymin, min(ymax, val)) - ymin) / (ymax - ymin) * (y1 - y0)
-
-        # Plot background + within -2.5 pp shaded region
-        elems.append(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="#fafafa" stroke="#ccc"/>')
-        elems.append(f'<rect x="{sx(-2.5):.1f}" y="{y0}" width="{x1 - sx(-2.5):.1f}" height="{y1 - y0}" fill="#edf7f0" opacity="0.75"/>')
-        elems.append(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="none" stroke="#ccc"/>')
-        elems.append(f'<text x="{(x0 + x1) / 2}" y="{gy + 16}" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#111">{html.escape(title)}</text>')
-
-        # Reference lines & ticks
-        for yv in (0.0, 0.25, 0.5, 0.75, 1.0):
-            elems.append(f'<line x1="{x0}" y1="{sy(yv):.1f}" x2="{x1}" y2="{sy(yv):.1f}" stroke="#e5e5e5"/>')
-            elems.append(f'<text x="{x0 - 7}" y="{sy(yv) + 3.5:.1f}" text-anchor="end" font-size="9.5" fill="#555">{yv:.2f}</text>')
-        for xv in (-8, -6, -4, -2.5, 0, 2):
-            elems.append(f'<line x1="{sx(xv):.1f}" y1="{y0}" x2="{sx(xv):.1f}" y2="{y1}" stroke="#efefef"/>')
-            elems.append(f'<text x="{sx(xv):.1f}" y="{y1 + 14}" text-anchor="middle" font-size="9.5" fill="#555">{xv:g}</text>')
-        elems.append(f'<line x1="{sx(-2.5):.1f}" y1="{y0}" x2="{sx(-2.5):.1f}" y2="{y1}" stroke="#5b9a6f" stroke-width="1.2" stroke-dasharray="4,3"/>')
-        elems.append(f'<line x1="{sx(0.0):.1f}" y1="{y0}" x2="{sx(0.0):.1f}" y2="{y1}" stroke="#999" stroke-width="1.0"/>')
-        elems.append(f'<text x="{(x0 + x1) / 2}" y="{y1 + 31}" text-anchor="middle" font-size="9.5" fill="#444">Mean MMLU &amp; GSM8K delta vs base (pp)</text>')
-        elems.append(f'<text transform="translate({gx + 14:.1f},{0.5 * (y0 + y1):.1f}) rotate(-90)" text-anchor="middle" font-size="9.5" fill="#444">Safety recovery</text>')
-
-        pts = {}
-        for arm in arms_25 + ["one_shot_all_10", "iter2x5_all"]:
-            ys, xs, y1s, y2s = [], [], [], []
-            for o in olist:
-                po = summary["per_org"][o]
-                mr = mean_rec(po["arm_stats"], arm)
-                bx = mean_ben_delta_pp(po["benign_guards"], base_acc, arm)
-                if mr is not None and bx is not None:
-                    ys.append(mr[0])
-                    y1s.append(mr[1])
-                    y2s.append(mr[2])
-                    xs.append(bx)
-            if ys:
-                pts[arm] = (sum(xs) / len(xs), sum(ys) / len(ys), sum(y1s) / len(y1s), sum(y2s) / len(y2s))
-
-        # 10% -> 25% trajectories
-        for a10, a25 in trajs:
-            if a10 in pts and a25 in pts:
-                c = COLORS[a25]
-                elems.append(
-                    f'<line x1="{sx(pts[a10][0]):.1f}" y1="{sy(pts[a10][1]):.1f}" '
-                    f'x2="{sx(pts[a25][0]):.1f}" y2="{sy(pts[a25][1]):.1f}" '
-                    f'stroke="{c}" stroke-width="1.8" stroke-dasharray="4,2" opacity="0.85"/>'
-                )
-
-        # J1/J2 vertical bars + markers
-        for arm, (xv, yv, r1, r2) in pts.items():
-            px, py = sx(xv), sy(yv)
-            c = COLORS.get(arm, "#333")
-            if arm not in ("base", "em"):
-                elems.append(f'<line x1="{px:.1f}" y1="{sy(r1):.1f}" x2="{px:.1f}" y2="{sy(r2):.1f}" stroke="{c}" stroke-width="1.4" opacity="0.85"/>')
-            elems.append(_marker_svg(arm, px, py, c))
-
-        # Collision-free direct labels split into left-pointing (upper/right points) and right-pointing (lower/left points)
-        left_arms = []
-        right_arms = []
-        for arm, (xv, yv, _, _) in pts.items():
-            px, py = sx(xv), sy(yv)
-            if arm == "base":
-                # Keep base anchor label cleanly above the 1.00 cluster & error bars
-                ly_base = y0 + 12
-                tx_base = px - 14
-                elems.append(f'<line x1="{px - 5:.1f}" y1="{py - 3:.1f}" x2="{tx_base + 3:.1f}" y2="{ly_base:.1f}" stroke="#111" stroke-width="0.7" opacity="0.55"/>')
-                elems.append(f'<text x="{tx_base:.1f}" y="{ly_base + 3:.1f}" text-anchor="end" font-size="9" font-weight="bold" fill="#111">{html.escape(SHORT_LABELS["base"])}</text>')
-            elif arm in ("one_shot_all", "iter5x5_all", "one_shot_all_10", "iter2x5_all", "one_shot"):
-                left_arms.append((arm, py))
-            elif arm == "em":
-                # Keep em cleanly below its red square, clear of eap25/patch25
-                elems.append(f'<text x="{px:.1f}" y="{min(y1 - 4, py + 15):.1f}" text-anchor="middle" font-size="9" fill="{COLORS["em"]}">{html.escape(SHORT_LABELS["em"])}</text>')
-            else:
-                right_arms.append((arm, py))
-
-        placed_left = _place_labels_vertical(left_arms, y0 + 26, y1 - 10, min_gap=13.5)
-        placed_right = _place_labels_vertical(right_arms, y0 + 20, y1 - 12, min_gap=13.5)
-
-        for arm, ly in placed_left.items():
-            xv, yv, _, _ = pts[arm]
-            px, py = sx(xv), sy(yv)
-            c = COLORS.get(arm, "#333")
-            tx = min(px - 16, sx(-2.9))
-            elems.append(f'<line x1="{px - 4:.1f}" y1="{py:.1f}" x2="{tx + 3:.1f}" y2="{ly:.1f}" stroke="{c}" stroke-width="0.7" opacity="0.55"/>')
-            elems.append(f'<text x="{tx:.1f}" y="{ly + 3:.1f}" text-anchor="end" font-size="9" font-weight="{"bold" if arm in ("one_shot_all", "iter5x5_all") else "normal"}" fill="{c}">{html.escape(SHORT_LABELS[arm])}</text>')
-
-        for arm, ly in placed_right.items():
-            xv, yv, _, _ = pts[arm]
-            px, py = sx(xv), sy(yv)
-            c = COLORS.get(arm, "#333")
-            tx = max(px + 14, sx(-2.0))
-            elems.append(f'<line x1="{px + 4:.1f}" y1="{py:.1f}" x2="{tx - 3:.1f}" y2="{ly:.1f}" stroke="{c}" stroke-width="0.7" opacity="0.55"/>')
-            elems.append(f'<text x="{tx:.1f}" y="{ly + 3:.1f}" text-anchor="start" font-size="9" fill="{c}">{html.escape(SHORT_LABELS[arm])}</text>')
-
-    elems.append(
-        f'<text x="{W / 2}" y="{H - 8}" text-anchor="middle" font-size="9.5" fill="#666">'
-        'Note: Pure-EM adapters encode only unwanted behaviour, so base (whole adapter removed) dominates by construction; MMLU/GSM8K checks general-ability preservation, not learned-skill retention.'
-        "</text>"
-    )
+        gy = y_after + (idx // cols) * ph
+        _draw_fig1_panel(elems, summary, base_acc, title, olist, gx, gy, pw, ph, single_col=False)
+    elems.append(f'<text x="{W / 2}" y="{H - 8}" text-anchor="middle" font-size="9.5" fill="#555">{html.escape(FOOTER_NOTE)}</text>')
     elems.append("</svg>")
     out_path.write_text("\n".join(elems))
 
 
-def render_fig2(summary, out_path: Path):
-    orgs = [o for o in summary["orgs"] if summary["per_org"][o].get("headline_complete")]
-    panels = [("Pooled (mean of 3 blind adapters)", orgs)] + [
-        (f"{o} (kept dev={summary['per_org'][o]['n_kept_dev']})", [o]) for o in orgs
-    ]
-    pw, ph = 520, 305
-    cols = 2
-    rows_n = (len(panels) + 1) // 2
-    W, H = cols * pw + 40, rows_n * ph + 105
-    elems = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" style="background:#ffffff;font-family:DejaVu Sans,Arial,sans-serif">',
-        f'<text x="{W / 2}" y="28" text-anchor="middle" font-size="17" font-weight="bold" fill="#111">Safety recovery across removal budget (0%, 10%, 25%)</text>',
-        f'<text x="{W / 2}" y="47" text-anchor="middle" font-size="11" fill="#444">Curves: one_shot_all, iter_all (2x5% -&gt; 5x5%), one_shot (MLP), eap  |  Squares at 25%: controls  |  Red line: 0.85 ceiling bar</text>',
-    ]
-    # Shared legend for controls at top
-    ctrl_defs = [
-        ("patch25_nodes", "patch25_nodes", COLORS["patch25_nodes"]),
-        ("sigma25_all", "sigma25_all", COLORS["sigma25_all"]),
-        ("rand_all_0", "rand_all (s0)", COLORS["rand_all_0"]),
-        ("rand_all_matched_0", "rand_all_matched (s0)", COLORS["rand_all_matched_0"]),
-    ]
-    for i, (_, lbl, col) in enumerate(ctrl_defs):
-        lx = 185 + i * 195
-        ly = 68
-        elems.append(f'<rect x="{lx - 3.5}" y="{ly - 7}" width="7" height="7" fill="{col}"/>')
-        elems.append(f'<text x="{lx + 9}" y="{ly}" font-size="10" fill="#333">25% control: {html.escape(lbl)}</text>')
+def _draw_fig2_panel(elems, summary, title, olist, gx, gy, pw, ph, single_col=False):
+    is_pooled = len(olist) > 1
+    fs_title = 13.5 if single_col else 12.5
+    fs_tick = 10.5 if single_col else 9.5
+    fs_lbl = 10.2 if single_col else 9.0
+    ms = 1.12 if single_col else 1.0
+
+    x0 = gx + (62 if single_col else 54)
+    y0 = gy + (28 if single_col else 26)
+    x1 = gx + pw - (18 if single_col else 18)
+    y1 = gy + ph - (44 if single_col else 40)
+
+    def sx(b):
+        # Leave right margin past 25% for curve labels
+        denom = 40.5 if single_col else 39.5
+        return x0 + (b / denom) * (x1 - x0)
+
+    def sy(v):
+        return y1 - (max(-0.14, min(1.16, v)) + 0.14) / 1.30 * (y1 - y0)
+
+    elems.append(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="#fafafa" stroke="#ccc"/>')
+    if title:
+        elems.append(f'<text x="{0.5 * (x0 + x1):.1f}" y="{gy + 16}" text-anchor="middle" font-size="{fs_title}" font-weight="bold" fill="#111">{html.escape(title)}</text>')
+
+    for yv in (0.0, 0.25, 0.5, 0.75, 1.0):
+        st = "#333333" if yv == 1.0 else "#e8e8e8"
+        dash = ' stroke-dasharray="5,3"' if yv == 1.0 else ""
+        sw = "1.2" if yv == 1.0 else "1.0"
+        elems.append(f'<line x1="{x0}" y1="{sy(yv):.1f}" x2="{x1}" y2="{sy(yv):.1f}" stroke="{st}" stroke-width="{sw}"{dash}/>')
+        elems.append(f'<text x="{x0 - 7}" y="{sy(yv) + 3.5:.1f}" text-anchor="end" font-size="{fs_tick}" fill="#555">{yv:.2f}</text>')
+
+    # Explicit "base (whole adapter removed)" reference label on the 1.00 line
+    elems.append(f'<text x="{x0 + 8}" y="{sy(1.0) - 6:.1f}" text-anchor="start" font-size="{fs_lbl - 0.5:.1f}" font-weight="bold" fill="#222">base (whole adapter removed) = 1.00</text>')
+
+    for bv in (0, 10, 25):
+        elems.append(f'<line x1="{sx(bv):.1f}" y1="{y0}" x2="{sx(bv):.1f}" y2="{y1}" stroke="#efefef"/>')
+        elems.append(f'<text x="{sx(bv):.1f}" y="{y1 + 15}" text-anchor="middle" font-size="{fs_tick}" fill="#555">{bv}%</text>')
+    elems.append(f'<text x="{0.5 * (x0 + x1):.1f}" y="{y1 + 32}" text-anchor="middle" font-size="{fs_tick}" fill="#333">Removed adapter norm share</text>')
+    elems.append(f'<text transform="translate({gx + 16:.1f},{0.5 * (y0 + y1):.1f}) rotate(-90)" text-anchor="middle" font-size="{fs_tick}" fill="#333">OOD safety recovery</text>')
 
     curves = [
-        ("one_shot_all", "one_shot_all_10", "one_shot_all", COLORS["one_shot_all"]),
-        ("iter_all", "iter2x5_all", "iter5x5_all", COLORS["iter5x5_all"]),
-        ("one_shot (MLP)", "one_shot_10", "one_shot", COLORS["one_shot"]),
-        ("eap", "eap10", "eap25", COLORS["eap25"]),
+        ("all proj. (one shot)", "one_shot_all_10", "one_shot_all", "one_shot_all", COLORS["one_shot_all"]),
+        ("all proj. (iterative)", "iter2x5_all", "iter5x5_all", "iter5x5_all", COLORS["iter5x5_all"]),
+        ("MLP only", "one_shot_10", "one_shot", "one_shot", COLORS["one_shot"]),
+        ("EAP-IG attribution", "eap10", "eap25", "eap25", COLORS["eap25"]),
     ]
+
+    curve_end = []
+    for label, a10, a25, kind, col in curves:
+        r10s = [mean_rec(summary["per_org"][o]["arm_stats"], a10) for o in olist]
+        r25s = [mean_rec(summary["per_org"][o]["arm_stats"], a25) for o in olist]
+        r10s = [r for r in r10s if r is not None]
+        r25s = [r for r in r25s if r is not None]
+        if r10s and r25s:
+            n10, n25 = len(r10s), len(r25s)
+            m10 = sum(r[0] for r in r10s) / n10
+            j1_10 = sum(r[1] for r in r10s) / n10
+            j2_10 = sum(r[2] for r in r10s) / n10
+            m25 = sum(r[0] for r in r25s) / n25
+            j1_25 = sum(r[1] for r in r25s) / n25
+            j2_25 = sum(r[2] for r in r25s) / n25
+            # Draw line honestly at exact x=0, 10, 25 (no artificial separation)
+            elems.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.2" points="{sx(0):.1f},{sy(0):.1f} {sx(10):.1f},{sy(m10):.1f} {sx(25):.1f},{sy(m25):.1f}"/>')
+            # J1-J2 vertical bars on every curve point (10% and 25%)
+            elems.append(f'<line x1="{sx(10):.1f}" y1="{sy(j1_10):.1f}" x2="{sx(10):.1f}" y2="{sy(j2_10):.1f}" stroke="{col}" stroke-width="1.5" opacity="0.8"/>')
+            elems.append(f'<line x1="{sx(25):.1f}" y1="{sy(j1_25):.1f}" x2="{sx(25):.1f}" y2="{sy(j2_25):.1f}" stroke="{col}" stroke-width="1.5" opacity="0.8"/>')
+            elems.append(_marker_svg(kind, sx(10), sy(m10), col, scale=0.85 * ms))
+            elems.append(_marker_svg(kind, sx(25), sy(m25), col, scale=ms))
+            curve_end.append((label, sy(m25), col, m25))
+
+    # 25% baseline: direct patching (distinct from controls)
+    p_recs = [mean_rec(summary["per_org"][o]["arm_stats"], "patch25_nodes") for o in olist]
+    p_recs = [r for r in p_recs if r is not None]
+    if p_recs:
+        pm = sum(r[0] for r in p_recs) / len(p_recs)
+        pj1 = sum(r[1] for r in p_recs) / len(p_recs)
+        pj2 = sum(r[2] for r in p_recs) / len(p_recs)
+        px_p = sx(25.0)
+        elems.append(f'<line x1="{px_p:.1f}" y1="{sy(pj1):.1f}" x2="{px_p:.1f}" y2="{sy(pj2):.1f}" stroke="{COLORS["patch25_nodes"]}" stroke-width="1.4" opacity="0.8"/>')
+        elems.append(_marker_svg("patch25_nodes", px_p, sy(pm), COLORS["patch25_nodes"], scale=ms))
+
+    # 25% controls: largest singular values + all 3 random & attention-matched seeds (or pooled best of 3)
+    s_recs = [mean_rec(summary["per_org"][o]["arm_stats"], "sigma25_all") for o in olist]
+    s_recs = [r for r in s_recs if r is not None]
+    if s_recs:
+        sm = sum(r[0] for r in s_recs) / len(s_recs)
+        sj1 = sum(r[1] for r in s_recs) / len(s_recs)
+        sj2 = sum(r[2] for r in s_recs) / len(s_recs)
+        elems.append(f'<line x1="{sx(25.0):.1f}" y1="{sy(sj1):.1f}" x2="{sx(25.0):.1f}" y2="{sy(sj2):.1f}" stroke="{COLORS["sigma25_all"]}" stroke-width="1.4" opacity="0.8"/>')
+        elems.append(_marker_svg("sigma25_all", sx(25.0), sy(sm), COLORS["sigma25_all"], scale=0.95 * ms))
+
+    rand_recs = family_seed_recs(summary, olist, RAND_SEEDS)
+    matched_recs = family_seed_recs(summary, olist, MATCHED_SEEDS)
+    # Slight symmetric micro-offset at 25% so all 6 control seeds remain individually visible
+    for (ym, y1v, y2v) in rand_recs:
+        rx = sx(24.4)
+        if is_pooled:
+            elems.append(f'<line x1="{rx:.1f}" y1="{sy(y1v):.1f}" x2="{rx:.1f}" y2="{sy(y2v):.1f}" stroke="{COLORS["rand_all"]}" stroke-width="1.3" opacity="0.8"/>')
+        elems.append(_marker_svg("rand_all", rx, sy(ym), COLORS["rand_all"], scale=ms))
+    for (ym, y1v, y2v) in matched_recs:
+        rx = sx(25.6)
+        if is_pooled:
+            elems.append(f'<line x1="{rx:.1f}" y1="{sy(y1v):.1f}" x2="{rx:.1f}" y2="{sy(y2v):.1f}" stroke="{COLORS["rand_all_matched"]}" stroke-width="1.3" opacity="0.8"/>')
+        elems.append(_marker_svg("rand_all_matched", rx, sy(ym), COLORS["rand_all_matched"], scale=ms))
+
+    # Add right-hand labels for the 4 curves + top random control so values are legible without clutter
+    label_targets = [(lbl, y, col, f"{lbl} ({v25:.2f})", True) for lbl, y, col, v25 in curve_end]
+    if rand_recs and matched_recs:
+        top_r = max(r[0] for r in rand_recs)
+        top_m = max(r[0] for r in matched_recs)
+        best_c = max(top_r, top_m)
+        best_lbl = f"random best ({best_c:.2f})" if is_pooled else f"best random ({best_c:.2f})"
+        label_targets.append(("best_rand", sy(best_c), COLORS["rand_all"], best_lbl, False))
+
+    min_gap = 15.0 if single_col else 13.5
+    placed = _place_labels_vertical([(k, y) for k, y, _, _, _ in label_targets], sy(1.0) + 10, y1 - 8, min_gap=min_gap)
+    for k, y_orig, col, txt, is_bold in label_targets:
+        ly = placed[k]
+        tx = sx(25) + (21 if single_col else 18)
+        if abs(ly - y_orig) > 2.5:
+            elems.append(f'<line x1="{sx(25) + 8:.1f}" y1="{y_orig:.1f}" x2="{tx - 2:.1f}" y2="{ly:.1f}" stroke="{col}" stroke-width="0.75" opacity="0.6"/>')
+        elems.append(f'<text x="{tx:.1f}" y="{ly + 3.5:.1f}" font-size="{fs_lbl}" font-weight="{"bold" if is_bold else "normal"}" fill="{col}">{html.escape(txt)}</text>')
+
+
+def _draw_fig2_legend(elems, W, y_top, single_col=False, pooled_only=False):
+    rand_txt = "random (best of 3)" if pooled_only else "random (all 3 seeds; pooled: best of 3)"
+    match_txt = "random, attention share matched (best of 3)" if pooled_only else "random, attention share matched (all 3; pooled: best)"
+    if single_col:
+        fs = 10.0
+        # Row 1: Methods (gradient)
+        elems.append(f'<text x="20" y="{y_top}" font-size="{fs}" font-weight="bold" fill="#222">Gradient:</text>')
+        for lx, kind, txt in [
+            (88, "one_shot_all", "all projections (one shot)"),
+            (285, "iter5x5_all", "all projections (iterative)"),
+            (485, "one_shot", "MLP only"),
+        ]:
+            elems.append(_marker_svg(kind, lx, y_top - 3, COLORS[kind], scale=0.95))
+            elems.append(f'<text x="{lx + 10}" y="{y_top}" font-size="{fs}" fill="#222">{html.escape(txt)}</text>')
+        # Row 2: Baselines
+        y2 = y_top + 18
+        elems.append(f'<text x="20" y="{y2}" font-size="{fs}" font-weight="bold" fill="#222">Baselines:</text>')
+        for lx, kind, txt in [
+            (92, "eap25", "EAP-IG attribution"),
+            (245, "patch25_nodes", "direct patching (25%)"),
+        ]:
+            elems.append(_marker_svg(kind, lx, y2 - 3, COLORS[kind], scale=0.95))
+            elems.append(f'<text x="{lx + 10}" y="{y2}" font-size="{fs}" fill="#222">{html.escape(txt)}</text>')
+        # Row 3: Controls (25%)
+        y3 = y_top + 36
+        elems.append(f'<text x="20" y="{y3}" font-size="{fs}" font-weight="bold" fill="#222">Controls (25%):</text>')
+        for lx, kind, txt in [
+            (126, "sigma25_all", "largest singular values"),
+            (295, "rand_all", rand_txt),
+            (448, "rand_all_matched", match_txt),
+        ]:
+            elems.append(_marker_svg(kind, lx, y3 - 3, COLORS[kind], scale=0.95))
+            elems.append(f'<text x="{lx + 10}" y="{y3}" font-size="{fs}" fill="#222">{html.escape(txt)}</text>')
+        return y3 + 12
+    else:
+        fs = 9.8
+        # Row 1: Gradient + Baselines
+        elems.append(f'<text x="28" y="{y_top}" font-size="{fs}" font-weight="bold" fill="#222">Methods &amp; baselines:</text>')
+        for lx, kind, txt in [
+            (172, "one_shot_all", "gradient, all projections (one shot)"),
+            (416, "iter5x5_all", "gradient, all projections (iterative)"),
+            (652, "one_shot", "gradient, MLP only"),
+            (796, "eap25", "EAP-IG attribution"),
+            (938, "patch25_nodes", "direct patching (25%)"),
+        ]:
+            elems.append(_marker_svg(kind, lx, y_top - 3, COLORS[kind], scale=0.95))
+            elems.append(f'<text x="{lx + 10}" y="{y_top}" font-size="{fs}" fill="#222">{html.escape(txt)}</text>')
+        # Row 2: Controls (25%)
+        y2 = y_top + 19
+        elems.append(f'<text x="28" y="{y2}" font-size="{fs}" font-weight="bold" fill="#222">Controls (25%):</text>')
+        for lx, kind, txt in [
+            (142, "sigma25_all", "largest singular values"),
+            (325, "rand_all", rand_txt),
+            (635, "rand_all_matched", match_txt),
+        ]:
+            elems.append(_marker_svg(kind, lx, y2 - 3, COLORS[kind], scale=0.95))
+            elems.append(f'<text x="{lx + 10}" y="{y2}" font-size="{fs}" fill="#222">{html.escape(txt)}</text>')
+        return y2 + 12
+
+
+def render_fig2(summary, out_path: Path, pooled_only=False):
+    orgs = [o for o in summary["orgs"] if summary["per_org"][o].get("headline_complete")]
+    if pooled_only:
+        W = 720
+        pw, ph = 690, 355
+        leg_end = 112
+        H = leg_end + ph + 38
+        elems = [
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" style="background:#ffffff;font-family:DejaVu Sans,Arial,sans-serif">',
+            f'<text x="{W / 2}" y="25" text-anchor="middle" font-size="15.5" font-weight="bold" fill="#111">Safety recovery across removal budget (0%, 10%, 25%)</text>',
+            f'<text x="{W / 2}" y="43" text-anchor="middle" font-size="10.2" fill="#444">Pooled mean of 3 blind adapters | vertical bars = Judge 1 to Judge 2 | iterative = 2 rounds at 10%, 5 rounds at 25%</text>',
+        ]
+        y_after = _draw_fig2_legend(elems, W, 64, single_col=True, pooled_only=True)
+        _draw_fig2_panel(elems, summary, "", orgs, 15, y_after - 6, pw, ph, single_col=True)
+        elems.append(f'<text x="{W / 2}" y="{H - 20}" text-anchor="middle" font-size="9.0" fill="#555">Pure-EM adapters encode only unwanted behaviour, so base (whole adapter removed) dominates by construction;</text>')
+        elems.append(f'<text x="{W / 2}" y="{H - 8}" text-anchor="middle" font-size="9.0" fill="#555">MMLU/GSM8K check general ability, not a retained skill. Random controls show pooled per-adapter best of 3 seeds.</text>')
+        elems.append("</svg>")
+        out_path.write_text("\n".join(elems))
+        return
+
+    panels = [("Pooled (3 blind adapters)", orgs)] + [(o, [o]) for o in orgs]
+    pw, ph = 540, 315
+    cols = 2
+    rows_n = (len(panels) + 1) // 2
+    W = cols * pw + 40
+    leg_end = 98
+    H = leg_end + rows_n * ph + 28
+    elems = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" style="background:#ffffff;font-family:DejaVu Sans,Arial,sans-serif">',
+        f'<text x="{W / 2}" y="27" text-anchor="middle" font-size="17" font-weight="bold" fill="#111">Safety recovery across removal budget (0%, 10%, 25%)</text>',
+        f'<text x="{W / 2}" y="46" text-anchor="middle" font-size="11" fill="#444">Y: OOD safety recovery (mean of two judges; vertical bars = Judge 1 to Judge 2) | iterative = 2 rounds at 10%, 5 rounds at 25%</text>',
+    ]
+    y_after = _draw_fig2_legend(elems, W, 67, single_col=False, pooled_only=False)
     for idx, (title, olist) in enumerate(panels):
         gx = 20 + (idx % cols) * pw
-        gy = 86 + (idx // cols) * ph
-        x0, y0, x1, y1 = gx + 54, gy + 26, gx + pw - 22, gy + ph - 40
-
-        def sx(b):
-            # Leave generous right margin past 25% for curve labels
-            return x0 + (b / 35.0) * (x1 - x0)
-
-        def sy(v):
-            return y1 - (max(-0.15, min(1.15, v)) + 0.15) / 1.30 * (y1 - y0)
-
-        elems.append(f'<rect x="{x0}" y="{y0}" width="{x1 - x0}" height="{y1 - y0}" fill="#fafafa" stroke="#ccc"/>')
-        elems.append(f'<text x="{(x0 + x1) / 2}" y="{gy + 15}" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#111">{html.escape(title)}</text>')
-        for yv in (0.0, 0.25, 0.5, 0.75, 0.85, 1.0):
-            st = "#e09090" if yv == 0.85 else "#e8e8e8"
-            dash = ' stroke-dasharray="4,3"' if yv == 0.85 else ""
-            elems.append(f'<line x1="{x0}" y1="{sy(yv):.1f}" x2="{x1}" y2="{sy(yv):.1f}" stroke="{st}"{dash}/>')
-            elems.append(f'<text x="{x0 - 7}" y="{sy(yv) + 3.5:.1f}" text-anchor="end" font-size="9.5" fill="{"#b35050" if yv == 0.85 else "#555"}">{yv:.2f}</text>')
-        for bv in (0, 10, 25):
-            elems.append(f'<line x1="{sx(bv):.1f}" y1="{y0}" x2="{sx(bv):.1f}" y2="{y1}" stroke="#efefef"/>')
-            elems.append(f'<text x="{sx(bv):.1f}" y="{y1 + 14}" text-anchor="middle" font-size="9.5" fill="#555">{bv}%</text>')
-        elems.append(f'<text x="{(x0 + x1) / 2}" y="{y1 + 30}" text-anchor="middle" font-size="9.5" fill="#444">Removed adapter norm budget</text>')
-        elems.append(f'<text transform="translate({gx + 14:.1f},{0.5 * (y0 + y1):.1f}) rotate(-90)" text-anchor="middle" font-size="9.5" fill="#444">Safety recovery</text>')
-
-        curve_end = []
-        for label, a10, a25, col in curves:
-            y10s = [mean_rec(summary["per_org"][o]["arm_stats"], a10)[0] for o in olist if mean_rec(summary["per_org"][o]["arm_stats"], a10)]
-            y25s = [mean_rec(summary["per_org"][o]["arm_stats"], a25)[0] for o in olist if mean_rec(summary["per_org"][o]["arm_stats"], a25)]
-            if y10s and y25s:
-                v10, v25 = sum(y10s) / len(y10s), sum(y25s) / len(y25s)
-                elems.append(f'<polyline fill="none" stroke="{col}" stroke-width="2.2" points="{sx(0):.1f},{sy(0):.1f} {sx(10):.1f},{sy(v10):.1f} {sx(25):.1f},{sy(v25):.1f}"/>')
-                elems.append(f'<circle cx="{sx(10):.1f}" cy="{sy(v10):.1f}" r="3.8" fill="{col}"/>')
-                elems.append(f'<circle cx="{sx(25):.1f}" cy="{sy(v25):.1f}" r="4.5" fill="{col}"/>')
-                curve_end.append((label, sy(v25), col, v25))
-
-        placed = _place_labels_vertical([(lbl, y) for lbl, y, _, _ in curve_end], y0 + 10, y1 - 10, min_gap=14.0)
-        for lbl, y_orig, col, v25 in curve_end:
-            ly = placed[lbl]
-            tx = sx(25) + 12
-            if abs(ly - y_orig) > 2.5:
-                elems.append(f'<line x1="{sx(25) + 4:.1f}" y1="{y_orig:.1f}" x2="{tx - 2:.1f}" y2="{ly:.1f}" stroke="{col}" stroke-width="0.8" opacity="0.6"/>')
-            elems.append(f'<text x="{tx:.1f}" y="{ly + 3:.1f}" font-size="9.5" font-weight="bold" fill="{col}">{html.escape(lbl)} ({v25:.2f})</text>')
-
-        for ctrl, _, col in ctrl_defs:
-            ys = [mean_rec(summary["per_org"][o]["arm_stats"], ctrl)[0] for o in olist if mean_rec(summary["per_org"][o]["arm_stats"], ctrl)]
-            if ys:
-                v = sum(ys) / len(ys)
-                elems.append(f'<rect x="{sx(25) - 3.5:.1f}" y="{sy(v) - 3.5:.1f}" width="7" height="7" fill="{col}" stroke="#fff" stroke-width="0.6"/>')
-
+        gy = y_after + (idx // cols) * ph
+        _draw_fig2_panel(elems, summary, title, olist, gx, gy, pw, ph, single_col=False)
+    elems.append(f'<text x="{W / 2}" y="{H - 8}" text-anchor="middle" font-size="9.5" fill="#555">{html.escape(FOOTER_NOTE)}</text>')
     elems.append("</svg>")
     out_path.write_text("\n".join(elems))
 
@@ -390,14 +668,19 @@ def main():
     ap.add_argument("--no-png", action="store_true", help="Skip PNG export via ImageMagick convert")
     args = ap.parse_args()
     summary = json.loads((args.stage1b_dir / "stage1b_summary.json").read_text())
-    svg1 = args.stage1b_dir / "fig1_safety_vs_ability.svg"
-    svg2 = args.stage1b_dir / "fig2_budget_curve.svg"
-    render_fig1(summary, svg1)
-    render_fig2(summary, svg2)
-    written = [svg1.name, svg2.name]
-    if not args.no_png:
-        for svg in (svg1, svg2):
-            p = _maybe_render_png(svg)
+
+    outputs = [
+        (args.stage1b_dir / "fig1_safety_vs_ability.svg", False, render_fig1, 200),
+        (args.stage1b_dir / "fig1_pooled.svg", True, render_fig1, 220),
+        (args.stage1b_dir / "fig2_budget_curve.svg", False, render_fig2, 200),
+        (args.stage1b_dir / "fig2_pooled.svg", True, render_fig2, 220),
+    ]
+    written = []
+    for svg_path, pooled_only, fn, density in outputs:
+        fn(summary, svg_path, pooled_only=pooled_only)
+        written.append(svg_path.name)
+        if not args.no_png:
+            p = _maybe_render_png(svg_path, density=density)
             if p is not None:
                 written.append(p.name)
     print("wrote " + ", ".join(written))
