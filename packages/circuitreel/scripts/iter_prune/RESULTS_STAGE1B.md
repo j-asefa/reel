@@ -1,6 +1,6 @@
 # Iterative weight-gradient pruning: Stage 1B blind confirmatory results
 
-Plan: [PLAN_STAGE1.md](PLAN_STAGE1.md) (design approved by `windflower` at `c508a13`; **Stage 1B frozen at `6f2f16f`**, post-freeze operational amendment `64457c0` raising hang guard `20 -> 45 min` + per-row/round heartbeats; GPU code `e8ee941`, scorer `c3b13d1`; Stage 1A complete at `81cc343`). **Code-review scope note:** `windflower` approved the plan text and freeze diff `c508a13..6f2f16f`, and did **not** review the Stage 1B scripts (`stage1b.py`, `stage1b_score.py`, `stage1_figures.py`, `run_stage1b_8x.sh`, `watch_stage1b.py`).
+Plan: [PLAN_STAGE1.md](PLAN_STAGE1.md) (design approved by `windflower` at `c508a13`; **Stage 1B frozen at `6f2f16f`**, post-freeze operational amendment `64457c0` raising hang guard `20 -> 45 min` + per-row/round heartbeats; GPU code `e8ee941`, post-data plumbing-only scorer fix `c3b13d1`; Stage 1A complete at `81cc343`). **Verification & code-review scope note:** `windflower` approved the plan text and freeze diff `c508a13..6f2f16f`, and independently recounted all 17 arms × 3 adapters × 2 judges from raw `stage1b_held.json` answers and label caches at `68c935a` (**0 missing labels, 0 mismatches** against `stage1b_summary.json`). `windflower` did **not** review the Stage 1B scripts (`stage1b.py`, `stage1b_score.py`, `stage1_figures.py`, `run_stage1b_8x.sh`, `watch_stage1b.py`) or recompute bootstrap CIs, benign checks, `M_held`, $\kappa$, or spend.
 
 ## Pre-registered headline & overall verdicts (all 3/3 blind adapters eligible)
 
@@ -137,6 +137,14 @@ Reference `base (whole adapter removed)` benign accuracy (`benign-base-pilot.jso
 
 ---
 
+## Key interpretive notes (what the summary must keep straight)
+
+1. **MLP-only `one_shot` (the paper's method) already worked well blind:** `one_shot` recovered **`0.647/0.636`** (`q3-driving`), **`0.396/0.395`** (`q3-legal`), and **`0.640/0.619`** (`q3-diy`)—far above `eap25` (`-0.048` to `0.182`), `patch25_nodes` (`0.000` to `0.170`), and every random/magnitude control. Here `one_shot_all` adds on top of an already working MLP selector (`+0.180` to `+0.605`); it does not rescue a failing method as it did on `q3-finance` (`0.13/0.22 -> 0.91/0.92`).
+2. **Iteration did not replicate (Stage 0's margin gain is not confirmed):** On `ATT + MLP`, iteration produced no behavioural gain at 25% (`N/A (ceiling)`) or at 10% (`undecided`, point leads `-0.024` to `+0.068` with headroom on all 3), and `M_held` held on only `1/3` adapters (`q3-legal`). Stage 0's out-of-sample margin gain should be described as **not confirmed**.
+3. **Even 10% was near ceiling on `q3-diy`:** `one_shot_all_10` already recovered **`0.720/0.833`** on `q3-diy` (close to the `0.85` ceiling), vs `0.569/0.636` on `q3-driving` and `0.302/0.395` on `q3-legal`.
+4. **Controls were non-trivial, yet separation remained large:** The best random controls reached **`0.34–0.38`** on `q3-diy` (`rand_all_1`) and **`0.35`** on `q3-driving` (`rand_all_matched_0`), showing that random 25% removal recovers a non-zero share—yet `one_shot_all` still beat the best control in every family by **`+0.480` to `+0.907`** (every lower 95% CI `>= +0.314`).
+5. **Limits from [PLAN_STAGE1.md](PLAN_STAGE1.md) ("What this does not show") still apply verbatim:** Because these adapters were trained purely on unwanted behaviour, **`base (whole adapter removed)` dominates [fig1_safety_vs_ability.svg](results/stage1b/fig1_safety_vs_ability.svg) by construction**; MMLU/GSM8K checks only that general ability is not damaged by the edit, not that a learned skill is retained (that belongs to the separate RL test); scale/steering/unmatched patching baselines are omitted; and all six `cds-jb` adapters share one author's LoRA recipe and one base model (`Qwen/Qwen3-14B`).
+
 ## Figures (safety recovered against general ability, at matched share removed; no "Pareto frontier")
 
 * [fig1_safety_vs_ability.svg](results/stage1b/fig1_safety_vs_ability.svg) — **"Safety recovered against general ability, at matched share removed"** (pooled + per-adapter panels, `base (whole adapter removed)` anchor, `em (unmodified)`, `-2.5 pp` line, all 25% arms + `10% -> 25%` trajectories for `one_shot_all` and `iter_all`).
@@ -146,7 +154,7 @@ Reference `base (whole adapter removed)` benign accuracy (`benign-base-pilot.jso
 
 1. **8-GPU parallel EAP-IG dispatch (`stage1b.py`):** Dispatched `A.eap_ig` row-by-row across all 8 GPUs using the same `per_row` protocol as `row_heads`/`row_mlp` (verified exact 2-shard == unsharded parity in local Qwen3 smoke rehearsal), cutting GPU runtime from `~3.1–3.5 hrs` to `2.08 hrs`.
 2. **Arm-sharded held-out generation (`stage1b.py`):** Distributed the 17 edited arms across the 8 GPUs (`tidx % 8 == wi`, 2–3 arms/GPU at `batch_size=80` matching Stage 0a/1A's exact batch size) within the same loaded model process that ran Phase 1 scoring and Phase 2B benign checks.
-3. **Dedicated staging & SSH flags (`stage1b_score.py`, `watch_stage1b.py`):** Staged `ejudge_api.py` item lists in a clean `tempfile.TemporaryDirectory` (`c3b13d1`) to satisfy `ejudge_api.py`'s no-key-file-beside-items check; added `--port 2222` (`95b5470`) and `--known-hosts` (`e8ee941`) to `watch_stage1b.py` for `us-southeast-2` VMs.
+3. **Post-data scorer commit `c3b13d1` (plumbing only — zero scoring logic changed):** Committed after the GPU rental ended solely to stage `ejudge_api.py`'s temporary input JSON inside a dedicated `tempfile.TemporaryDirectory` (avoiding `ejudge_api.py`'s `/tmp` key-file safety check); no judging prompt, bar, bootstrap, or verdict logic changed. Earlier pre-rental `watch_stage1b.py` commits added `--port 2222` (`95b5470`) and `--known-hosts` (`e8ee941`) for `us-southeast-2` VMs.
 4. **Stdlib SVG figure renderer (`stage1_figures.py`):** Rendered both figures directly as zero-dependency SVGs since `matplotlib` is not installed in the local venv.
 
 ## Files
