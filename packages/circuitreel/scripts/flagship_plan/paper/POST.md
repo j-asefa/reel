@@ -178,7 +178,7 @@ patching (0.24 to 0.35 against 0.02) but cleared its bar on one seed of three.
 * **One attribution method, and a missed faithfulness check.** EAP-IG missed its own faithfulness check on all three
   14B models of the first collection and on two of the three in the second. I looked into why and describe it in the paper. On the one model I examined, the check and the score
   measure different things. The follow-up with measured patching covers whole MLP layers on the three 14B models
-  only.
+  of the first collection and, with the same result, the three of the second.
 * **The judges are models.** I labelled 54 answers blind and agreed with them on safe against not safe about 70%
   to 75% of the time; most disagreements were over borderline answers, and I was stricter than they were on the
   fine-tune's own answers (four of them I called unsafe where a judge said safe).
