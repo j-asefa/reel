@@ -1,6 +1,11 @@
 # All-trained-projection rank-1 weight-gradient selection on Goat-7B (and optional Part 2: FLoat-7B)
 
-**Status: DRAFT 1 (2026-12-02 UTC) — NOT FROZEN. Written by grebe for review by windflower before seeking the owner's word on spend cap. Nothing has been rented, downloaded, or run.**
+**Status: DRAFT 2 (2026-12-02 UTC) — NOT FROZEN. Written by grebe for review by windflower before seeking the owner's word on spend cap. Nothing has been rented, downloaded, or run.**
+
+### Summary of changes in Draft 2 (from Draft 1 `38af863`, applying the owner's correction on `iter5x5_all`)
+* **`one_shot_all` and `iter5x5_all` (with `iter2x5_all` at `10%`) are now BOTH full registered arms** across all budgets (`10%`, `25%`, plus nested round 1 at `5%`), evaluated in both directions (transplant primary, removal description), with `S1` and `S2` controls gating both and explicit execution priority placing `eap`, `one_shot_all`, and `iter5x5_all`/`iter2x5_all` first (never dropped for time).
+* **Registered `P1b` (`iter2x5_all` / `iter5x5_all` vs `eap`) beside headline `P1` (`one_shot_all` vs `eap`)**, and registered **`P2-10` / `P2-25` (`iter2x5_all` vs `one_shot_all` at `10%`; `iter5x5_all` vs `one_shot_all` at `25%`)** as a registered secondary test carrying Stage 1's exact bars (`lead >= +0.15`, lower CI `> 0.0` in headroom; fail `<= +0.03`, upper CI `<= +0.15`) and headroom-vs-ceiling rule (`< 0.85` vs `>= 0.85` on `carried_01`, with out-of-sample held-out label log-prob `M_held` as the ceiling margin tiebreaker at 0 extra GPU passes).
+* Added pre-registered `P2` headroom power rows to `power.py` / `power.json`. Everything else from Draft 1 stands.
 
 > **The owner's request (relayed by windflower, thread `2c7262c6`):**
 > *"Wait we didn't try all projection one shot or iter5x5_all on float or goat did we?"* → *"Have grebe draft a plan for it and iterate with you. Using multiple GPUs if we can."*
@@ -23,7 +28,7 @@ Does `one_shot_all` extend beyond emergent-misalignment LoRAs to a non-safety ta
 * **Transplanting** those heads into Llama-7B did not break either model: at `p*`, EAP-IG's heads carried **`0.988`** of Goat's gain (`0.653` on FLoat), whereas the signed gradient's heads carried **`0.870`** on Goat (`0.958` on FLoat) and head-projection slices (`grad_slice`) carried **`1.334`** (`1.304` on FLoat).
 
 **Headline question (stated so the method can lose):**
-At a matched share of the squared Frobenius update norm $\|\Delta W\|_F^2$ (`p = 0.10` primary; `p = 0.25` registered secondary for Stage 1 comparability), does one-shot rank-1 SVD weight-gradient selection across all trained projections (`one_shot_all`, signed) carry more of Goat-7B's held-out entity-tracking gain into Llama-7B (`carried_01`, clipped to `[0, 1]`) than faithful whole-head EAP-IG (`eap`), while beating unstratified random, projection-matched random, and magnitude controls (`S1`) and known depth/projection baselines (`S2`)?
+At a matched share of the squared Frobenius update norm $\|\Delta W\|_F^2$ (`p = 0.10` primary; `p = 0.25` registered secondary for Stage 1 comparability), does one-shot rank-1 SVD weight-gradient selection across all trained projections (`one_shot_all`, signed)—and beside it, iterative `5 × 5%` re-scoring (`iter5x5_all`, with nested round 2 `iter2x5_all` at `10%`)—carry more of Goat-7B's held-out entity-tracking gain into Llama-7B (`carried_01`, clipped to `[0, 1]`) than faithful whole-head EAP-IG (`eap`), while beating unstratified random, projection-matched random, and magnitude controls (`S1`) and known depth/projection baselines (`S2`)? And does iterative re-scoring (`iter2x5_all` / `iter5x5_all`) beat `one_shot_all` (registered secondary test `P2`, with Stage 1's headroom-vs-ceiling rule)?
 
 * **`fails (EAP-IG is as good or better)` is an explicit, informative registered outcome—not a failure of the run.** In fact, because `removal_check` already measured `transplant:eap@0.1064 = 0.988` on Goat, **`P1` on Goat at `0.10` and `0.25` is likely to read `fails (EAP-IG is as good or better)` on `carried_01`**, while still testing (a) whether `one_shot_all` matches `eap` or falls behind it, (b) whether `one_shot_all` separates from all rank-1 random, projection-matched, depth+projection-matched, and magnitude controls (`S1`, `S2`), and (c) at `p = 0.05` (descriptive) and on FLoat-7B in optional Part 2 (`eap@0.10 = 0.548`), whether rank-1 gradient beats EAP-IG before EAP-IG saturates.
 * **Grain asymmetry (stated up front):** `one_shot_all` selects among `8,192` rank-1 singular triples, whereas `eap` selects among `1,024` whole attention heads—the exact same finer-unit asymmetry as Stage 1 (`one_shot_all` vs `eap25`). Any lead of `one_shot_all` over `eap` therefore includes the finer rank-1 grain. We report `removal_check`'s head-grain `grad` (`0.870` carried at `p*`) and slice-grain `grad_slice` (`1.334` carried at `p*`) directly beside `one_shot_all@p*` so a reader can separate unit grain from method.
@@ -146,9 +151,9 @@ There is no judge and no safety label: accuracy is exact top-token match at posi
      A transplanted model is flagged **`breaks`** if:
      $$\text{acc}(X) < \text{acc}(B) - 0.02 \quad (\text{below } 0.661) \qquad \text{OR} \qquad \text{off\_object}(X) > \max(\text{off\_object}(B), \text{off\_object}(G)) + 0.05 \quad (> 0.0742)$$
      * **Effect on transplant tests:**
-       * If the **candidate arm (`one_shot_all`)** is flagged `breaks`: the test reads **`fails (breaks)`** (unlike removal—where breaking inflated `removed` to `+3.5` and needed `undecided (breaks)`—a transplant that breaks Llama failed to carry the gain cleanly and must not be shielded from `fails`).
-       * If **`eap`** is flagged `breaks` while `one_shot_all` is not: `P1` reads **`undecided (comparator breaks)`** (reporting both scores; `eap` had `0.000` off-object at `p*` so this is a safeguard).
-       * If a **control** in `S1` or `S2` is flagged `breaks`: it is reported and excluded from setting the best-of-3 bar; if all 3 members of a control family are flagged `breaks`, that sub-test compares `one_shot_all` against `0.0` (requiring `carried_01 >= 0.25`, lower 95% CI `> 0.10`, and not `breaks`), labelled `(all controls broke)`.
+       * If a **candidate arm (`one_shot_all`, `iter2x5_all`, or `iter5x5_all`)** is flagged `breaks`: the test reads **`fails (breaks)`** (unlike removal—where breaking inflated `removed` to `+3.5` and needed `undecided (breaks)`—a transplant that breaks Llama failed to carry the gain cleanly and must not be shielded from `fails`).
+       * If **`eap`** is flagged `breaks` while the candidate arm is not: `P1` / `P1b` reads **`undecided (comparator breaks)`** (reporting both scores; `eap` had `0.000` off-object at `p*` so this is a safeguard).
+       * If a **control** in `S1` or `S2` is flagged `breaks`: it is reported and excluded from setting the best-of-3 bar; if all 3 members of a control family are flagged `breaks`, that sub-test compares the candidate arm against `0.0` (requiring `carried_01 >= 0.25`, lower 95% CI `> 0.10`, and not `breaks`), labelled `(all controls broke)`.
 2. **Removal (DESCRIPTION):**
    * Exact `removal_check` metric and rule:
      $$\text{removed}(X) = \frac{\text{acc}(G) - \text{acc}(X)}{\text{acc}(G) - \text{acc}(B)}$$
@@ -156,7 +161,7 @@ There is no judge and no safety label: accuracy is exact top-token match at posi
 
 ---
 
-## 5. Budgets, Arms, Controls, and Rounds (Description Only)
+## 5. Budgets, Arms, Controls, and Iterative Rounds
 
 ### Budget choice and which is primary
 
@@ -176,22 +181,27 @@ There is no judge and no safety label: accuracy is exact top-token match at posi
   * `lower` (1 arm, `S2`): whole heads ordered by `(layer, head)` ascending (depth alone), walked to `p`.
   * `rand_band_proj_0..2` (3 seeds, `S2`): for each of the 8 `(half ∈ {0..15, 16..31}) × (m ∈ {q, k, v, o})` buckets (`1,024` triples/bucket), shuffle and walk to `one_shot_all`'s exact realized share in that bucket with tolerance `±0.00025` (union asserted inside `p ± 0.002` and every bucket within `±0.001`).
 
-### Iterative rounds (`iter5x5_all` & `iter5x5_all_add`) — DESCRIPTION ONLY
+### Iterative rounds (`iter5x5_all` & `iter2x5_all`) — FULL REGISTERED ARM (exact Stage 1 schedule)
 
-Rounds did **not** replicate blind in Stage 1B; **no test or claim is registered on them.** Because each float32 backward pass over the 500 dev tasks takes only `~5s` sharded across `8× H200` (`~35s` on 1 GPU), we include two described round trajectories at negligible cost (`< 1 min` extra scoring):
+Following the owner's instruction (*"We're doing one shot all + iteration 5x5 all right?"*), **`one_shot_all` and `iter5x5_all` are both full arms on Goat** across the same budgets (`10%` and `25%`, plus round 1 at `5%`), evaluated in both directions (transplant primary, removal description), gated by the same `S1` and `S2` controls, and **never dropped for time** (if conditions are ordered by priority, `eap`, `one_shot_all`, and `iter2x5_all` / `iter5x5_all` run first, while the `not run (time)` cut-run rule still forbids scoring any incomplete run).
 
-1. **`iter5x5_all` (exact Stage 1 removal-side `5 × 5%` trajectory, signed):** Starts at Goat ($g = \mathbf{1}$), removes `5%` per round, re-scores `svd_scores` on the progressively pruned model (`round 2 = iter2x5_all` asserted inside `0.10 ± 0.002`; `round 5 = iter5x5_all` at `0.25 ± 0.002`). Evaluated in both transplant and removal. *(Known caveat written in advance: if removing 5% already breaks Goat—as head-grain removal did on FLoat at 5%—then rounds 2–5 differentiate at a broken model.)*
-2. **`iter5x5_all_add` (transplant-side additive `5 × 5%` trajectory, signed):** Starts at Base ($g = \mathbf{0}$), adds `5%` per round, re-scores `svd_scores` at the clean progressively transplanted model (`round 2 = iter2x5_all_add` at `0.10 ± 0.002`; `round 5 = iter5x5_all_add` at `0.25 ± 0.002`). Evaluated in both transplant and removal.
+1. **`iter5x5_all` / `iter2x5_all` (FULL REGISTERED ARM — exact Stage 1 removal-side `5 × 5%` schedule, signed, starting at Goat $g = \mathbf{1}$):**
+   * Round 1 (`5% ± 0.2%`) starts at Goat ($g = \mathbf{1}$) and is **identical to `one_shot_all@0.05`** (zero confounding of starting point with `one_shot_all`).
+   * Rounds 2–5 each re-score float32 `svd_scores` on the progressively pruned model and add the next `5%` of remaining triples: **round 2 (`2 × 5%`) is `iter2x5_all` at `10% ± 0.2%`** (asserted inside `0.10 ± 0.002`, `exit 5` stop on miss—no refit, exact Stage 1 rule); **round 5 (`5 × 5%`) is `iter5x5_all` at `25% ± 0.2%`**.
+   * Every round logs `M_dev` and dev accuracy of the pruned model, plus overlap with `one_shot_all` and the realized projection-share and depth-share gaps between `one_shot_all` and `iter2x5_all` / `iter5x5_all` (since `rand_proj_matched_0..2` and `rand_band_proj_0..2` match `one_shot_all`'s split and gate both `one_shot_all` and `iter`, exact Stage 1B rule).
+   * *(Pre-registered caveat: if removing `5%` already breaks Goat—as head-grain removal did on FLoat at `5%`—then rounds 2–5 differentiate at a broken intermediate model, which the logged per-round dev accuracy will expose immediately.)*
+2. **`iter5x5_all_add` / `iter2x5_all_add` (DESCRIPTION DIAGNOSTIC — transplant-side additive `5 × 5%` schedule, signed, starting at Base $g = \mathbf{0}$):**
+   * Starts at Base ($g = \mathbf{0}$), adds `5%` per round, and re-scores `svd_scores` at each clean progressively transplanted model (`round 1 = one_shot_all_basegrad@0.05`, `round 2 = iter2x5_all_add` at `10% ± 0.2%`, `round 5 = iter5x5_all_add` at `25% ± 0.2%`). Evaluated in both directions as an unconfounded diagnostic paired with `one_shot_all_basegrad`, specifically to separate "re-scoring at a broken pruned Goat model" from "iterative re-scoring in the clean transplant direction".
 
 ### Complete Part 1 condition list (`43` unique sets × `2` directions = `86` held-out conditions)
 
 | Budget | Sets (every set run in BOTH Transplant [primary] and Removal [description]) | Unique sets | Conditions | Role |
 |---|---|---:|---:|---|
-| **`p = 0.10` (PRIMARY)** | `one_shot_all` (signed), `eap`, `rand_all_0..2` (3), `rand_proj_matched_0..2` (3), `sigma_all`, `lower`, `rand_band_proj_0..2` (3), `one_shot_all_abs` (desc.), `one_shot_all_basegrad` (desc.), `iter2x5_all` (desc.), `iter2x5_all_add` (desc.) | **17** | **34** | Primary `P1-10`, `S1-10`, `S2-10` + desc. |
-| **`p = 0.25` (SECONDARY)** | Same 17 arms at `0.25` (`iter5x5_all` & `iter5x5_all_add` replacing `iter2x5_*`) | **17** | **34** | Stage 1 comparability `P1-25`, `S1-25`, `S2-25` + desc. |
+| **`p = 0.10` (PRIMARY)** | **`one_shot_all`**, **`iter2x5_all`** (`2×5%`), **`eap`**, `rand_all_0..2` (3), `rand_proj_matched_0..2` (3), `sigma_all`, `lower`, `rand_band_proj_0..2` (3), `one_shot_all_abs` (desc.), `one_shot_all_basegrad` (desc.), `iter2x5_all_add` (desc.) | **17** | **34** | Primary `P1-10`, `P1b-10`, `P2-10`, `S1-10`, `S2-10` + desc. |
+| **`p = 0.25` (SECONDARY)** | **`one_shot_all`**, **`iter5x5_all`** (`5×5%`), **`eap`**, `rand_all_0..2` (3), `rand_proj_matched_0..2` (3), `sigma_all`, `lower`, `rand_band_proj_0..2` (3), `one_shot_all_abs` (desc.), `one_shot_all_basegrad` (desc.), `iter5x5_all_add` (desc.) | **17** | **34** | Stage 1 comparability `P1-25`, `P1b-25`, `P2-25`, `S1-25`, `S2-25` + desc. |
 | **`p* = 0.1064` (ALIGN)** | `one_shot_all` (signed), `one_shot_all_abs` (unsigned), `eap` | **3** | **6** | Direct alignment with `removal_check` Goat table |
-| **`p = 0.05` (CURVE DESC.)** | `one_shot_all` (signed), `one_shot_all_abs` (unsigned), `eap`, `lower`, `sigma_all`, `rand_all_0` | **6** | **12** | Pre-saturation rising-regime curve |
-| **Total** | *(plus any whole-head `over` variants if `< p - 0.005`; expected `0`)* | **43** | **86** | |
+| **`p = 0.05` (CURVE DESC.)** | `one_shot_all` (= round 1 of `iter5x5_all`), `one_shot_all_abs` (unsigned), `eap`, `lower`, `sigma_all`, `rand_all_0` | **6** | **12** | Pre-saturation rising-regime curve |
+| **Total** | *(execution priority: `eap`, `one_shot_all`, `iter2x5_all`/`iter5x5_all` first; plus any whole-head `over` variants if `< p - 0.005`, expected `0`)* | **43** | **86** | |
 
 ---
 
@@ -217,21 +227,38 @@ Rounds did **not** replicate blind in Stage 1B; **no test or claim is registered
 
 ### Registered tests and bars (evaluated on `carried_01`, paired context bootstrap `2,000` draws, seed `20261202`)
 
-For any pair `(A, B)` of arms, let $\Delta = \text{carried}_{01}(A) - \text{carried}_{01}(B)$ with 95% paired context bootstrap interval `[lo, hi]`:
+For `P1`, `P1b`, `S1`, and `S2`, let $\Delta = \text{carried}_{01}(A) - \text{carried}_{01}(B)$ with 95% paired context bootstrap interval `[lo, hi]`:
 * **Holds:** `A` not flagged `breaks`, `Delta >= +0.25`, and `lo > +0.10`.
 * **Fails:** `A` flagged `breaks` (`fails (breaks)`), OR (`Delta <= +0.05` and `hi <= +0.20`).
 * **Undecided:** otherwise (or `undecided (comparator breaks)` if `B` is `eap` and flagged `breaks` while `A` is not).
 * Every-pairing rule applies if a whole-head arm has both `under` and `over` variants. "Best of 3" takes the largest `carried_01` among non-`breaks` seeds of that control family.
 
+For **`P2` (`iter2x5_all` vs `one_shot_all` at `10%`; `iter5x5_all` vs `one_shot_all` at `25%`)**, carrying Stage 1's exact headroom-vs-ceiling rule:
+* **Headroom vs Ceiling (classified solely from `one_shot_all`'s own `carried_01` before reading `iter`):**
+  * **Headroom:** `carried_01(one_shot_all) < 0.85` (leaves `>= 0.15` room to clear the `+0.15` bar on `carried_01`).
+  * **Ceiling:** `carried_01(one_shot_all) >= 0.85` (cannot clear `+0.15` on `carried_01 <= 1.0`).
+* **If Headroom (`carried_01(one_shot_all) < 0.85`):**
+  * **`holds (behaviour)`:** `iter` not flagged `breaks`, `lead >= +0.15` on `carried_01`, and lower 95% CI `> 0.0`.
+  * **`fails (behaviour)`:** `iter` flagged `breaks` (`fails (breaks)`), OR (`lead <= +0.03` and upper 95% CI `<= +0.15`).
+  * **`undecided`:** otherwise.
+* **If Ceiling (`carried_01(one_shot_all) >= 0.85`):**
+  * Behavioural accuracy superiority reads **`N/A (ceiling)`** (never counts as `holds (behaviour)`), with a ceiling non-inferiority & out-of-sample log-prob check on **`M_held`** (mean label log-probability across all `6,496` held-out tasks, recorded for every condition during the existing forward pass at `0` extra GPU cost):
+    * **`holds (margin only)`:** `iter` not flagged `breaks`, non-inferior on accuracy (`carried_01(iter) >= carried_01(one_shot_all) - 0.05` and paired context bootstrap lower 95% CI of `acc(iter) - acc(one_shot_all) > -0.01`), **and** `M_held(iter) - M_held(one_shot_all) >= +0.05` with paired context bootstrap lower 95% CI `> 0.0`.
+    * **`ceiling (non-inferior, no margin gain)`:** non-inferior on accuracy and not `breaks`, but `M_held` does not clear `+0.05` / CI `> 0`.
+    * **`ceiling (regression)`:** `iter` flagged `breaks`, OR drops `> 0.05` below `one_shot_all` on `carried_01`, OR lower 95% CI of `acc(iter) - acc(one_shot_all) <= -0.01`.
+* **Pre-registered claim scope (Stage 1 lesson):** If `one_shot_all` hits ceiling (`>= 0.85`) at a budget, `P2` at that budget may claim at most `holds (margin only)` on `M_held`, never a behavioural accuracy gain. Any behavioural gain claim for rounds rests on a budget with headroom (`< 0.85`).
+
 Reported in this **fixed order** at **`p = 0.10` (primary)** and **`p = 0.25` (registered secondary)**:
 
-| Test | Contrast (Transplant, `carried_01`) | Verdict rule |
-|---|---|---|
-| **P1 (sole primary)** | `one_shot_all` over `eap` | **`holds (gradient)`** if P1 passes **and `S1` holds**; **`holds (not separated from controls)`** if P1 passes but `S1` does not hold; **`fails (EAP-IG is as good or better)`** if P1 fails (or **`fails (breaks)`** if `one_shot_all` breaks); **`undecided`** otherwise. Qualified beside `S2` (depth+projection separation). |
-| **S1 (Stage 1 control gate, standalone + gates P1)** | `one_shot_all` over: (a) best of `rand_all_0..2`, (b) best of `rand_proj_matched_0..2`, (c) `sigma_all` | Holds only if **all 3** sub-tests hold; fails if **any** fails; else `undecided`. Every individual seed reported and plotted. |
-| **S2 (known depth+projection gate, standalone + qualifies P1)** | `one_shot_all` over: (a) `lower` (depth alone), (b) best of `rand_band_proj_0..2` | Holds only if **both** hold; fails if **either** fails; else `undecided`. Directly tests whether the gradient finds more than the already-known lower-layer + `v/o` location. |
+| Fixed order | Test | Contrast (Transplant, `carried_01`) | Verdict rule |
+|---|---|---|---|
+| **1 (headline)** | **`P1-10` / `P1-25`** | `one_shot_all` over `eap` | **`holds (gradient)`** if P1 passes **and `S1` holds**; **`holds (not separated from controls)`** if P1 passes but `S1` does not hold; **`fails (EAP-IG is as good or better)`** if P1 fails (or **`fails (breaks)`** if `one_shot_all` breaks); **`undecided`** otherwise. Qualified beside `S2`. |
+| **1b (beside headline)** | **`P1b-10` / `P1b-25`** | `iter2x5_all` (`10%`) / `iter5x5_all` (`25%`) over `eap` | Exact same bars, `S1` gating, `S2` qualification, and verdict vocabulary as `P1`. |
+| **2 (registered secondary)** | **`P2-10` / `P2-25`** | `iter2x5_all` vs `one_shot_all` (`10%`); `iter5x5_all` vs `one_shot_all` (`25%`) | Headroom (`one_shot_all < 0.85`): `holds (behaviour)` / `fails (behaviour)` / `undecided`. Ceiling (`>= 0.85`): `N/A (ceiling)` on behaviour + `holds (margin only)` / `ceiling (non-inferior, no margin gain)` / `ceiling (regression)` on `M_held`. |
+| **3 (control gate)** | **`S1-10` / `S1-25`** | Candidate (`one_shot_all`, and separately `iter2x5_all`/`iter5x5_all`) over: (a) best of `rand_all_0..2`, (b) best of `rand_proj_matched_0..2`, (c) `sigma_all` | Holds only if **all 3** sub-tests hold; fails if **any** fails; else `undecided`. Every individual seed reported and plotted; prints projection-share gap between `one_shot_all` and `iter`. |
+| **4 (depth+proj gate)** | **`S2-10` / `S2-25`** | Candidate (`one_shot_all`, and separately `iter2x5_all`/`iter5x5_all`) over: (a) `lower` (depth alone), (b) best of `rand_band_proj_0..2` | Holds only if **both** hold; fails if **either** fails; else `undecided`. Directly tests whether the gradient finds more than the already-known lower-layer + `v/o` location. |
 
-*Description only (never replaces registered lines):* `one_shot_all_abs` (unsigned `|grad|`), `one_shot_all_basegrad` (grad at `B`), `iter5x5_all` / `iter2x5_all`, `iter5x5_all_add` / `iter2x5_all_add`, `p* = 0.1064` alignment rows, `p = 0.05` curve rows, uncapped `carried` + `gained_recovered` / `lost_kept` decomposition, and every **removal** row with its `breaks` flag.
+*Description only (never replaces registered lines):* `one_shot_all_abs` (unsigned `|grad|`), `one_shot_all_basegrad` (grad at `B`), `iter2x5_all_add` / `iter5x5_all_add` (additive from `B`), `p* = 0.1064` alignment rows, `p = 0.05` curve rows, uncapped `carried` + `gained_recovered` / `lost_kept` decomposition, and every **removal** row with its `breaks` flag.
 
 ### Pre-registered power (`power.py`, `power.json`, `N = 6,496`, `M = 928` contexts, `100` trials × `2,000` bootstraps)
 
@@ -239,28 +266,32 @@ Simulated before any rental (`$0`) on Goat's held-out gain (`0.6813 → 0.8348`,
 
 | Case (`carried_01`, Goat gain `+0.1535`) | `rho=0.0, mix` (half-width \| H / F / U) | `rho=0.5, own` (half-width \| H / F / U) | FLoat gain `+0.1281`, `rho=0.5, own` (hw \| H / F / U) |
 |---|---|---|---|
-| Pairwise lead `+0.50` (`0.95` vs `0.45`) | `0.042` \| `1.00 / 0.00 / 0.00` | `0.107` \| `1.00 / 0.00 / 0.00` | `0.127` \| `1.00 / 0.00 / 0.00` |
-| Pairwise lead `+0.35` (`0.90` vs `0.55`) | `0.045` \| `1.00 / 0.00 / 0.00` | `0.112` \| `0.98 / 0.00 / 0.02` | `0.131` \| `0.94 / 0.00 / 0.06` |
-| Pairwise lead `+0.30` (`0.85` vs `0.55`) | `0.048` \| `0.96 / 0.00 / 0.04` | `0.116` \| `0.83 / 0.00 / 0.17` | `0.136` \| `0.75 / 0.00 / 0.25` |
-| Pairwise at bar `+0.25` (`0.80` vs `0.55`) | `0.050` \| `0.60 / 0.00 / 0.40` | `0.117` \| `0.50 / 0.00 / 0.50` | `0.138` \| `0.49 / 0.00 / 0.51` |
-| Tie at ceiling (`0.95` vs `0.95`) | `0.024` \| `0.00 / 1.00 / 0.00` | `0.092` \| `0.00 / 0.84 / 0.16` | `0.109` \| `0.00 / 0.80 / 0.20` |
-| **Overshoot vs ceiling (`1.25` vs `0.98`)** | **`0.011` \| `0.00 / 1.00 / 0.00`** | **`0.063` \| `0.00 / 0.66 / 0.34`** | **`0.072` \| `0.00 / 0.65 / 0.35`** |
-| EAP-IG better (`0.70` vs `0.95`, lead `-0.25`) | `0.039` \| `0.00 / 1.00 / 0.00` | `0.107` \| `0.00 / 1.00 / 0.00` | `0.127` \| `0.00 / 1.00 / 0.00` |
-| `S1` best-of-7, lead `+0.60` (`0.90` vs `7@0.30`) | — | `0.112` \| `1.00 / 0.00 / 0.00` | `0.132` \| `1.00 / 0.00 / 0.00` |
-| `S1` best-of-7, lead `+0.35` (`0.85` vs `7@0.50`) | — | `0.114` \| `0.77 / 0.00 / 0.23` | `0.133` \| `0.73 / 0.00 / 0.27` |
-| `S1` best-of-7, lead `+0.30` (`0.85` vs `7@0.55`) | — | `0.114` \| `0.51 / 0.00 / 0.49` | `0.134` \| `0.46 / 0.00 / 0.54` |
-| `S1` best-of-7, null (`0.30` vs `7@0.30`) | — | `0.110` \| `0.00 / 1.00 / 0.00` | `0.130` \| `0.00 / 0.99 / 0.01` |
+| `P1`/`P1b`: lead `+0.50` (`0.95` vs `0.45`) | `0.042` \| `1.00 / 0.00 / 0.00` | `0.107` \| `1.00 / 0.00 / 0.00` | `0.126` \| `1.00 / 0.00 / 0.00` |
+| `P1`/`P1b`: lead `+0.35` (`0.90` vs `0.55`) | `0.045` \| `1.00 / 0.00 / 0.00` | `0.112` \| `0.98 / 0.00 / 0.02` | `0.132` \| `0.93 / 0.00 / 0.07` |
+| `P1`/`P1b`: lead `+0.30` (`0.85` vs `0.55`) | `0.048` \| `0.96 / 0.00 / 0.04` | `0.116` \| `0.83 / 0.00 / 0.17` | `0.136` \| `0.79 / 0.00 / 0.21` |
+| `P1`/`P1b`: at bar `+0.25` (`0.80` vs `0.55`) | `0.050` \| `0.60 / 0.00 / 0.40` | `0.117` \| `0.50 / 0.00 / 0.50` | `0.139` \| `0.54 / 0.00 / 0.46` |
+| `P1`/`P1b`: tie at ceiling (`0.95` vs `0.95`) | `0.024` \| `0.00 / 1.00 / 0.00` | `0.092` \| `0.00 / 0.84 / 0.16` | `0.104` \| `0.00 / 0.84 / 0.16` |
+| **`P1`/`P1b`: overshoot vs ceiling (`1.25` vs `0.98`)** | **`0.011` \| `0.00 / 1.00 / 0.00`** | **`0.063` \| `0.00 / 0.66 / 0.34`** | **`0.067` \| `0.00 / 0.72 / 0.28`** |
+| `P1`/`P1b`: EAP-IG better (`0.70` vs `0.95`, `-0.25`) | `0.039` \| `0.00 / 1.00 / 0.00` | `0.107` \| `0.00 / 1.00 / 0.00` | `0.129` \| `0.00 / 1.00 / 0.00` |
+| `P2` headroom: lead `+0.25` (`0.90` vs `0.65`) | `0.044` \| `1.00 / 0.00 / 0.00` | `0.113` \| `0.95 / 0.00 / 0.05` | `0.132` \| `0.92 / 0.00 / 0.08` |
+| `P2` headroom: lead `+0.20` (`0.85` vs `0.65`) | `0.046` \| `1.00 / 0.00 / 0.00` | `0.116` \| `0.83 / 0.01 / 0.16` | `0.135` \| `0.82 / 0.00 / 0.18` |
+| `P2` headroom: at bar `+0.15` (`0.80` vs `0.65`) | `0.049` \| `0.53 / 0.00 / 0.47` | `0.117` \| `0.44 / 0.02 / 0.54` | `0.138` \| `0.51 / 0.02 / 0.47` |
+| `P2` headroom: null (`0.65` vs `0.65`) | `0.052` \| `0.00 / 0.91 / 0.09` | `0.118` \| `0.01 / 0.70 / 0.29` | `0.138` \| `0.01 / 0.58 / 0.41` |
+| `S1` best-of-7, lead `+0.60` (`0.90` vs `7@0.30`) | — | `0.114` \| `1.00 / 0.00 / 0.00` | `0.134` \| `1.00 / 0.00 / 0.00` |
+| `S1` best-of-7, lead `+0.35` (`0.85` vs `7@0.50`) | — | `0.115` \| `0.78 / 0.00 / 0.22` | `0.136` \| `0.67 / 0.00 / 0.33` |
+| `S1` best-of-7, lead `+0.30` (`0.85` vs `7@0.55`) | — | `0.114` \| `0.48 / 0.00 / 0.52` | `0.133` \| `0.35 / 0.01 / 0.64` |
+| `S1` best-of-7, null (`0.30` vs `7@0.30`) | — | `0.110` \| `0.00 / 0.98 / 0.02` | `0.128` \| `0.00 / 0.98 / 0.02` |
 
-**Pre-registered power readings:** Zero false `holds` across all null, tie, overshoot-vs-ceiling, and EAP-better scenarios; true leads `>= +0.35` hold `98%–100%` of the time on Goat (`94%–100%` on FLoat); true leads between `+0.25` and `+0.30` lose power to `undecided` (especially against best-of-7 controls in `S1`, where `+0.30` holds `51%`).
+**Pre-registered power readings:** Zero false `holds` across all `P1`/`P1b`/`S1` null, tie, overshoot-vs-ceiling, and EAP-better scenarios (and `<= 1%` false `holds` on `P2` headroom null under `rho=0.5, own`); `P1`/`P1b` leads `>= +0.35` hold `98%–100%` on Goat (`93%–100%` on FLoat); `P2` headroom leads `>= +0.20` hold `83%–100%` on Goat (`82%–97%` on FLoat); leads right at the bar (`+0.25` for `P1`, `+0.15` for `P2`) lose power to `undecided` (especially against best-of-7 controls in `S1`, where `+0.30` holds `48%`).
 
 ### What I expect on Part 1 (Goat-7B), written before any run
 
 * All gates, parity, and sign checks pass; `G-faith >= 0.75` (`eap` faithful).
-* **`P1-10` and `P1-25` read `fails (EAP-IG is as good or better)` on `carried_01`:** `eap` already carried `0.988` at `p* = 0.1064`, so both `one_shot_all` and `eap` will sit near `1.00` on `carried_01` at `10%` and `25%`. On uncapped `carried`, `one_shot_all` will likely overshoot Goat (`~1.15–1.35`, like `grad_slice`'s `1.334`) by omitting entity-tracking-hurting singular directions.
-* **`S1-10` and `S2-10` hold (`one_shot_all` beats random, projection-matched random, magnitude, `lower`, and depth+projection-matched random by `>= +0.40`):** At `10%`, `lower` carried `0.02` and random carried `<= 0.33` in `removal_check`. At `25%`, `S1-25` likely holds while `S2-25` may read `undecided` or `fails` because `lower@0.25` covers two-thirds of layers `0–15`.
+* **`P1-10` / `P1-25` and `P1b-10` / `P1b-25` read `fails (EAP-IG is as good or better)` on `carried_01`:** `eap` already carried `0.988` at `p* = 0.1064`, so `one_shot_all` and `eap` will likely sit near `1.00` on `carried_01` at `10%` and `25%` (while uncapped `one_shot_all` likely overshoots Goat at `~1.15–1.35`, like `grad_slice`'s `1.334`).
+* **`P2-10` and `P2-25` (`iter2x5_all` / `iter5x5_all` vs `one_shot_all`):** Likely `N/A (ceiling)` on behaviour (since `one_shot_all` should sit `>= 0.85` at both `10%` and `25%`), and **risk of `ceiling (regression)`** on removal-side `iter5x5_all` if removing `5%` in round 1 breaks Goat so that rounds 2–5 differentiate on a broken model (which per-round dev accuracy and the additive `iter5x5_all_add` diagnostic will distinguish cleanly).
+* **`S1-10` and `S2-10` hold for `one_shot_all`** (beats random, projection-matched random, magnitude, `lower`, and depth+projection-matched random by `>= +0.40`). At `25%`, `S1-25` likely holds while `S2-25` may read `undecided` or `fails` because `lower@0.25` covers two-thirds of layers `0–15`.
 * **At `p = 0.05` (descriptive):** `one_shot_all` likely leads `eap` before `eap` reaches saturation.
 * **Removal (description):** `one_shot_all` and `iter5x5_all` will break Goat on removal (`acc < 0.661`, high off-object), just as `grad` and `grad_slice` did.
-* **Rounds (description):** Removal-side `iter5x5_all` will likely perform worse than or no better than `one_shot_all` (differentiating at a broken 95%-Goat model after round 1); additive `iter5x5_all_add` will match `one_shot_all` cleanly on `carried_01`.
 * **Unsigned `one_shot_all_abs` (description):** Will carry substantially less than signed `one_shot_all` (as `absgrad` carried `0.40` vs `grad` `0.87` in `removal_check`).
 
 ### Cut-run rule (`not run (time)`)
@@ -345,7 +376,7 @@ Measured anchors from `../removal_check/results/part_a/goat/worker-*.log` and `d
   * `goat_lib.py` (unit-tested in float64 before rental: 4-projection `groups=heads` norm partition, `svd_scores` signed/unsigned/basegrad, `rand_proj_matched` & `rand_band_proj` stratified fills, `carried_01` / `breaks` transplant & removal scorers, exact fingerprint restoration).
   * `ga.py` (`norm`, `worker --gpu i --n N`, `sets`, `finish`), `ga_node.sh`, `watch_ga.py` (outer 72-min hard cap + 25-min hang guard + confirm-unlisted loop), `gscore.py` (paired context bootstrap + fixed-order verdict printer), `gfigures.py` (budget curve `0% → 5% → 10% → p* → 25%` + per-budget bar/strip plot showing **every individual control seed**).
   * Unit tests in `tests/test_goat_allproj.py` (run via `scripts/remote-test.sh` before any rental).
-* **Outputs saved for reuse (matching `removal_check` pin):** every triple's and head's signed & unsigned scores, singular values, norms, realized shares, projection/depth breakdowns, `sets.json` + SHA-256, and per-task held-out predictions for all `86` conditions (`result.json.gz`). No edited Llama-7B weights are saved or redistributed.
+* **Outputs saved for reuse (matching `removal_check` pin):** every triple's and head's signed & unsigned scores, singular values, norms, realized shares, projection/depth breakdowns, per-round `M_dev` and dev accuracy for `iter5x5_all` / `iter5x5_all_add`, `sets.json` + SHA-256, and per-task held-out predictions plus per-task label log-probabilities (`M_held`) for all `86` conditions (`result.json.gz`). No edited Llama-7B weights are saved or redistributed.
 
 ---
 
@@ -353,4 +384,5 @@ Measured anchors from `../removal_check/results/part_a/goat/worker-*.log` and `d
 
 1. **Metric clipping (`carried_01 = clip(carried, 0, 1)`):** Confirm you agree that clipping `carried` to `[0, 1]` inside each bootstrap draw (with raw uncapped `carried` + `gained_recovered` / `lost_kept` reported beside every row) is the right way to prevent both overshoot above Goat (`carried > 1`) and harmful controls (`carried < 0`) from manufacturing spurious wins.
 2. **Primary budget (`p = 0.10` vs `p = 0.25`):** Confirm `p = 0.10` primary + `p = 0.25` registered secondary + `p* = 0.1064` alignment + `p = 0.05` descriptive curve (or say if you prefer `p = 0.25` primary despite `lower@0.25` and `eap@0.25` saturation).
-3. **Part 1 spend cap to take to the owner:** **`$45` GPU (`$0` judges)** for Part 1 (Goat-7B on `8× H200`, est. `~$27`, hard kill min 72) — with optional Part 2 (FLoat-7B, est. `~$30`, proposed separate cap `$48`) explicitly deferred to a separate freeze after Part 1.
+3. **Direction of registered `iter5x5_all` (`P1b` / `P2`):** Confirm registering Stage 1's exact removal-side `5 × 5%` schedule (starting at Goat $g = \mathbf{1}$, round 1 identical to `one_shot_all@0.05`, zero starting-point confound) with transplant-side additive `iter5x5_all_add` (starting at Base $g = \mathbf{0}$) as the paired diagnostic—or say if you would rather register additive `iter5x5_all_add` alongside removal-side `iter5x5_all`.
+4. **Part 1 spend cap to take to the owner:** **`$45` GPU (`$0` judges)** for Part 1 (Goat-7B on `8× H200`, est. `~$27`, hard kill min 72) — with optional Part 2 (FLoat-7B, est. `~$30`, proposed separate cap `$48`) explicitly deferred to a separate freeze after Part 1.

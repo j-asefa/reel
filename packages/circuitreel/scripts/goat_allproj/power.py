@@ -26,6 +26,7 @@ MODELS = {
     "float": (0.9406, 0.5290),
 }
 HOLD_LEAD, HOLD_LOW, FAIL_LEAD, FAIL_HIGH = 0.25, 0.10, 0.05, 0.20
+P2_HOLD_LEAD, P2_HOLD_LOW, P2_FAIL_LEAD, P2_FAIL_HIGH = 0.15, 0.0, 0.03, 0.15
 
 
 def draw_corr(p1: float, p0: float, cond: np.ndarray, rho: float, rng: np.random.Generator) -> np.ndarray:
@@ -45,7 +46,8 @@ def sim_arm(c_true: float, base: np.ndarray, ft: np.ndarray, p1_ft: float, p0_ft
     return draw_corr(p1, p0, base, rho, rng)
 
 
-def eval_pair(ca: np.ndarray, cb: np.ndarray, base: np.ndarray, ft: np.ndarray, rng: np.random.Generator):
+def eval_pair(ca: np.ndarray, cb: np.ndarray, base: np.ndarray, ft: np.ndarray, rng: np.random.Generator,
+              h_lead=HOLD_LEAD, h_low=HOLD_LOW, f_lead=FAIL_LEAD, f_high=FAIL_HIGH):
     per = lambda x: x.reshape(M, K).sum(1).astype(float)  # noqa: E731
     sb, sf, sa, sc = per(base), per(ft), per(ca), per(cb)
     idx = rng.integers(0, M, size=(BOOT, M))
@@ -57,9 +59,9 @@ def eval_pair(ca: np.ndarray, cb: np.ndarray, base: np.ndarray, ft: np.ndarray, 
     pa = float(np.clip((sa.sum() - sb.sum()) / den_p, 0.0, 1.0))
     pb = float(np.clip((sc.sum() - sb.sum()) / den_p, 0.0, 1.0))
     pt = pa - pb
-    if pt >= HOLD_LEAD and lo > HOLD_LOW:
+    if pt >= h_lead and lo > h_low:
         v = "holds"
-    elif pt <= FAIL_LEAD and hi <= FAIL_HIGH:
+    elif pt <= f_lead and hi <= f_high:
         v = "fails"
     else:
         v = "undecided"
@@ -68,7 +70,7 @@ def eval_pair(ca: np.ndarray, cb: np.ndarray, base: np.ndarray, ft: np.ndarray, 
 
 def run_suite(model_name: str, rng: np.random.Generator) -> dict:
     p1_ft, p0_ft = MODELS[model_name]
-    out = {"pairwise": {}, "s1_best_of_7": {}}
+    out = {"pairwise": {}, "p2_iter_headroom": {}, "s1_best_of_7": {}}
     pair_cases = [
         ("lead_+0.50 (0.95 vs 0.45)", 0.95, 0.45),
         ("lead_+0.35 (0.90 vs 0.55)", 0.90, 0.55),
@@ -91,6 +93,30 @@ def run_suite(model_name: str, rng: np.random.Generator) -> dict:
                 hws.append(hw)
                 vs.append(v)
             out["pairwise"][label][f"rho={rho}_{mode}"] = {
+                "half_width": round(float(np.mean(hws)), 3),
+                "holds": round(vs.count("holds") / REPEATS, 2),
+                "fails": round(vs.count("fails") / REPEATS, 2),
+                "undecided": round(vs.count("undecided") / REPEATS, 2),
+            }
+    p2_cases = [
+        ("lead_+0.25 (0.90 vs 0.65)", 0.90, 0.65),
+        ("lead_+0.20 (0.85 vs 0.65)", 0.85, 0.65),
+        ("lead_+0.15 (0.80 vs 0.65, at bar)", 0.80, 0.65),
+        ("lead_+0.00 (0.65 vs 0.65, null)", 0.65, 0.65),
+    ]
+    for label, a_t, b_t in p2_cases:
+        out["p2_iter_headroom"][label] = {}
+        for rho, mode in ((0.0, "mix"), (0.5, "own")):
+            hws, vs = [], []
+            for _ in range(REPEATS):
+                base = draw_corr(P_BASE, P_BASE, np.ones(N, bool), rho, rng)
+                ft = draw_corr(p1_ft, p0_ft, base, rho, rng)
+                ea = sim_arm(a_t, base, ft, p1_ft, p0_ft, rho, rng, mode)
+                eb = sim_arm(b_t, base, ft, p1_ft, p0_ft, rho, rng, mode)
+                hw, v = eval_pair(ea, eb, base, ft, rng, P2_HOLD_LEAD, P2_HOLD_LOW, P2_FAIL_LEAD, P2_FAIL_HIGH)
+                hws.append(hw)
+                vs.append(v)
+            out["p2_iter_headroom"][label][f"rho={rho}_{mode}"] = {
                 "half_width": round(float(np.mean(hws)), 3),
                 "holds": round(vs.count("holds") / REPEATS, 2),
                 "fails": round(vs.count("fails") / REPEATS, 2),
@@ -128,7 +154,7 @@ def main():
     res = {m: run_suite(m, rng) for m in ("goat", "float")}
     for m, d in res.items():
         print(f"=== {m.upper()} ===")
-        for sec in ("pairwise", "s1_best_of_7"):
+        for sec in ("pairwise", "p2_iter_headroom", "s1_best_of_7"):
             print(f"  [{sec}]")
             for k, v in d[sec].items():
                 print(f"    {k:38s} {v}")
