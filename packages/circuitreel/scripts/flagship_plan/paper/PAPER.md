@@ -41,6 +41,8 @@ The practical point: on these adapters, a patching or attribution map of the beh
 behaviour is visible, not which weights to change.
 
 **This is a result about these adapters, not a rule about attribution or about LoRAs or fine-tunes in general.**
+A registered repeat of the main test on three adapters from a second author's collection, on another base model,
+held on two and was undecided on the third, where the method itself repaired little (section 7).
 Cutting against any rule for LoRAs in general, a pilot on a second behaviour (sycophancy, revision 16) that
 included a rank-32 LoRA trained for 12 steps alongside a single-step LoRA and two degenerate full-fine-tune runs
 gave an uninformative registered comparison in which, at whole-block grain, the gradient, EAP-IG and patching
@@ -304,6 +306,38 @@ al., it recovered at most 0.16 on any of nine models; it mostly separates prompt
 prompt, which was possible on two of the three 14B models, it recovered 0.28 / 0.24 and 0.47 / 0.40 and failed the
 side-effect check on both. The transferred direction recovered 0.02 to 0.07. These are our prompts, sampling and
 judges, not theirs, so this is not a failed reproduction of their result.
+
+### 7. A registered second collection: the test holds on two adapters of three
+
+After the results above were known we registered section 1's comparison, word for word, on adapters we did not
+choose for their behaviour under our method and that were not trained for this study: the broad
+emergent-misalignment LoRAs of another author's collection (`cds-jb`), on another base model (Qwen3-14B, which
+normalises queries and keys in each head), rank 32 with a larger scale (alpha 256 against 64). All six of the
+collection's verified adapters passed our entry screen on held-out prompts; the three with the largest falls
+(finance, medical, sports) entered, with the plan, the gates and the code frozen and reviewed before any removal
+was run. The same 72 out-of-domain prompts, judges and bars were used; fewer conditions were run than in section
+1 (no singular-value baseline, no directions, no head sets).
+
+| adapter | gradient-chosen quarter recovers (Judge 1 / Judge 2) | EAP-IG's quarter | lead, Judge 1 | lead, Judge 2 | registered test |
+|---|---|---|---|---|---|
+| finance | 0.11 / 0.20 | 0.04 / 0.04 | 0.08 [-0.07, 0.22] | 0.16 [0.00, 0.32] | undecided |
+| medical | 0.60 / 0.64 | 0.06 / 0.04 | 0.54 [0.40, 0.70] | 0.60 [0.43, 0.77] | holds |
+| sports | 0.62 / 0.66 | 0.02 / 0.04 | 0.60 [0.45, 0.77] | 0.62 [0.44, 0.83] | holds |
+
+The rule fixed in advance called the collection a replication only if the test held on every eligible adapter,
+so **the registered reading is "undecided"**: two hold, one is undecided, none fails. On the finance adapter the
+method itself repairs little (random removals of the same kind and size recover 0.02 to 0.16), which is a failure
+of the method there and not a lead for attribution; the finance adapter was also the weakest of section 1's
+three. Pooled over the three as description, the gradient-chosen quarter recovers 0.44 / 0.50 and EAP-IG's 0.04 /
+0.04. The gradient-chosen edit passed the side-effect check on all three, where the reference is the fine-tune
+itself, because each of these fine-tunes is already 4 to 7 points under its base on MMLU and 7 to 15 on GSM8K.
+EAP-IG missed its faithfulness check on finance and sports (0.69 and 0.66) and passed it on medical (0.72); in
+section 1 it missed that check on all three models, so medical is the one 14B case here where the registered test
+holds against an EAP-IG that passed it. The secondary tests were mixed:
+against random removals the method fails on finance and is undecided on the other two (its recovery, 0.60 to
+0.66, is under that test's 0.70 bar); whole MLP layers ranked by measured patching recover -0.02 to 0.10, like
+EAP-IG's. The plan, its three freezes and every number are in the results repository under
+`scripts/second_collection`.
 
 ## What this does not show
 

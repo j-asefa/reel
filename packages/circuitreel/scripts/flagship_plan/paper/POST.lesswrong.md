@@ -43,6 +43,8 @@ The relay pattern for particular sets of heads also shows up elsewhere. On GPT-2
 
 **Activation directions did not repair here.** I built the "misalignment direction" three ways, plus one transferred from the model [Soligo et al.](https://arxiv.org/abs/2506.11618) use. None repaired reliably on my prompts and judges, and the one that helped most damaged ordinary task performance.
 
+**A second collection: two of three, and one where nothing repaired.** After the results above I registered the same comparison on adapters I did not pick and nobody trained for this study: three emergent-misalignment LoRAs from another author's collection (`cds-jb`), on a different base model (Qwen3-14B), with the same prompts, judges and bars. On two of them (medical and sports) the gradient-chosen quarter restored 60% to 66% of the lost safety and EAP-IG's quarter 2% to 6%, and the registered test held. On the third (finance) neither repaired: the gradient's quarter restored 11% to 20%, about what random removals of the same size did, and EAP-IG's 4%. The rule I fixed in advance needed all three to hold to call this a replication, so the registered word is "undecided". EAP-IG missed its own faithfulness check on two of the three.
+
 ## Why I think this matters
 
 Attribution maps are often read as "here is where the behaviour lives". On these adapters the map shows where the behaviour is visible, and the weights that repair it are elsewhere. So a map alone does not tell you what to change, or what a fine-tune did. To know that, test the weights.
