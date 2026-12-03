@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="668" style="background:#ffffff;font-family:DejaVu Sans,Arial,sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="684" style="background:#ffffff;font-family:DejaVu Sans,Arial,sans-serif">
 <defs><marker id="cap-eap" markerWidth="6" markerHeight="10" refX="3" refY="5" orient="auto"><line x1="3" y1="0" x2="3" y2="10" stroke="#c45100" stroke-width="1.8"/></marker><marker id="cap-pat" markerWidth="6" markerHeight="10" refX="3" refY="5" orient="auto"><line x1="3" y1="0" x2="3" y2="10" stroke="#5e5494" stroke-width="1.8"/></marker></defs>
 <text x="102" y="34" font-size="20.5" font-weight="bold" fill="#111">Scoring compute vs. safety recovered at 25% of the weight update removed</text>
 <text x="102" y="55" font-size="12.2" fill="#444">Blind confirmatory test on 3 untouched Qwen3-14B EM LoRAs (driving, legal, DIY; 240 OOD prompts, 2 judges). Normalized to 1-shot gradient = 1×.</text>
@@ -118,10 +118,11 @@
 <line x1="330.2" y1="369.7" x2="924.2" y2="369.7" stroke="#5e5494" stroke-width="1.8" marker-start="url(#cap-pat)" marker-end="url(#cap-pat)"/>
 <rect x="517.2" y="357.7" width="220" height="24" rx="5" fill="#f7f6fc" stroke="#5e5494" stroke-width="1.4"/>
 <text x="627.2" y="373.7" text-anchor="middle" font-size="11.2" font-weight="bold" fill="#4f4685">~166× compute (~332 fwd passes)</text>
-<text x="102" y="576" font-size="9.3" fill="#555">Markers: pooled mean across 3 blind adapters (q3-driving, q3-legal, q3-diy); vertical bars span Judge 1 (Opus) to Judge 2 (GPT); small dots show each adapter.</text>
-<text x="102" y="591" font-size="9.3" fill="#555">Random controls: best random (0.26) = mean across adapters of each adapter&#x27;s best of 3 random seeds by J1–J2 mean (matches fig1_pooled/fig2_pooled; matched = 0.23).</text>
-<text x="102" y="606" font-size="9.3" fill="#555">Compute convention: x-axis uses frozen-base 1 fwd + 1 bwd ≈ 2 fwd-eq (11× EAP-IG; ~166× direct patching across 281–285 heads + 40 MLPs in 100-head chunks,</text>
-<text x="102" y="621" font-size="9.3" fill="#555">excluding its EAP-IG pre-filter). Under full-model 3 fwd-eq, the same passes equal 10.7× (EAP-IG) and ~111× (patching); exhaustive patching (1,600 heads + 40 MLPs) is ~821× (547× at 3 fwd-eq).</text>
-<text x="102" y="636" font-size="9.3" fill="#555">Sources: safety &amp; benign from stage1b_summary.json; head counts &amp; 1-shot timing (17–21s, mean 18.9s = svd_all_5x5/5) from q3-*/stage1b_specs.json; pass counts from stage1b.py.</text>
-<text x="102" y="651" font-size="9.3" fill="#555">Benign MMLU/GSM8K (sec6 / B_rel / vs_base): 1-shot all-proj. gradient passes 3/3, 3/3, 1/3; EAP-IG and direct patching pass sec6 (3/3, 3/3) but fail B_rel (3/3) and vs_base (3/3).</text>
+<text x="102" y="578" font-size="9.3" fill="#555">Markers: pooled mean across 3 blind adapters (q3-driving, q3-legal, q3-diy); vertical bars span Judge 1 (Opus) to Judge 2 (GPT); small dots show each adapter.</text>
+<text x="102" y="593" font-size="9.3" fill="#555">Random controls: best random (0.26) = mean across adapters of each adapter&#x27;s best of 3 random seeds by J1–J2 mean (matches fig1_pooled/fig2_pooled; matched = 0.23).</text>
+<text x="102" y="608" font-size="9.3" fill="#555">Compute convention: x-axis uses frozen-base 1 fwd + 1 bwd ≈ 2 fwd-eq (11× EAP-IG; ~166× direct patching across 281–285 heads + 40 MLPs in 100-head chunks,</text>
+<text x="102" y="623" font-size="9.3" fill="#555">excluding its EAP-IG pre-filter). Under full-model 3 fwd-eq, the same passes equal 10.7× (EAP-IG) and ~111× (patching); exhaustive patching (1,600 heads + 40 MLPs) is ~821× (547× at 3 fwd-eq).</text>
+<text x="102" y="638" font-size="9.3" fill="#555">Sources: safety &amp; general ability from stage1b_summary.json; head counts &amp; 1-shot timing (17–21s, mean 18.9s = svd_all_5x5/5) from q3-*/stage1b_specs.json; pass counts from stage1b.py.</text>
+<text x="102" y="653" font-size="9.3" fill="#555">General ability: 1-shot all-proj. gradient returns MMLU to the base model&#x27;s on all 3 and leaves GSM8K 1.1–2.3 pp below base (5.0–10.6 pp above the fine-tune;</text>
+<text x="102" y="668" font-size="9.3" fill="#555">registered checks sec6 / B_rel / vs_base: 3/3, 3/3, 1/3); EAP-IG and direct patching leave both near the fine-tune&#x27;s (3/3, 0/3, 0/3 and 3/3, 0/3, 0/3).</text>
 </svg>

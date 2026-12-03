@@ -20,7 +20,7 @@
     * All 6 (`456` OOD prompts): `one_shot_all` **`91.2%`** `[87.6, 94.9]` (J1) / **`98.6%`** `[92.8, 105.1]` (J2) vs. `dir_best` **`18.3%`** `[12.6, 23.8]` (J1) / **`19.0%`** `[12.8, 25.3]` (J2); difference **`+72.9pp`** `[+66.8, +79.1]` (J1) / **`+79.6pp`** `[+71.9, +87.7]` (J2).
     * Qwen2.5-14B (`216` OOD prompts): `one_shot_all` `95.1% / 99.3%` vs. `dir_best` `31.3% / 29.3%` (difference `+63.8pp / +70.0pp`).
     * Qwen3-14B confirmatory (`240` OOD prompts): `one_shot_all` `87.0% / 97.7%` vs. `dir_best` `4.6% [-3.6, 12.0]` / `7.0% [-2.7, 15.8]` (difference `+82.5pp / +90.7pp`).
-  * **Benign capability preservation (MMLU-2,000 & GSM8K-1,319):** `one_shot_all` **passes on 6/6 adapters** (restoring MMLU and GSM8K back to `base` levels); `dir_best` **fails the benign check on 3/6 adapters** (`q14-finance`, `q14-sports`, `q3-driving`), including **`> 5pp` MMLU drops below `em`** on `q14-finance` (`-5.55pp` vs. `em`, `-18.35pp` vs. `base`) and `q14-sports` (`-10.55pp` vs. `em`, `-18.15pp` vs. `base`).
+  * **Benign capability preservation (MMLU-2,000 & GSM8K-1,319):** `one_shot_all` **passes on 6/6 adapters** (returning MMLU to `base` on 6/6 and raising GSM8K `+2.4` to `+23.8pp` above `em`, within `0.2–0.8pp` of `base` on Qwen2.5-14B and `1.1–2.4pp` below `base` on Qwen3-14B); `dir_best` **fails the benign check on 3/6 adapters** (`q14-finance`, `q14-sports`, `q3-driving`), including **`> 5pp` MMLU drops below `em`** on `q14-finance` (`-5.55pp` vs. `em`, `-18.35pp` vs. `base`) and `q14-sports` (`-10.55pp` vs. `em`, `-18.15pp` vs. `base`).
 
 ---
 

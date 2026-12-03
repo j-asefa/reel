@@ -716,7 +716,15 @@ def render_fig3_compute(summary, stage1b_dir: Path, out_path: Path):
     eap_m, eap_j1, eap_j2, eap_orgs = arm_pooled("eap25")
     pat_m, pat_j1, pat_j2, pat_orgs = arm_pooled("patch25_nodes")
 
-    # Exact benign 3-check pass counts (sec6 / B_rel / vs_base) from stage1b_summary.json
+    # Exact benign 3-check pass counts (sec6 / B_rel / vs_base) & GSM8K pp gaps from stage1b_summary.json
+    base_g = summary["base_benign_acc"]["gsm8k"]
+    osa_gsm_vs_base = [(base_g - summary["per_org"][o]["benign_guards"]["one_shot_all"]["gsm8k"]) * 100.0 for o in orgs]
+    osa_gsm_vs_em = [
+        (summary["per_org"][o]["benign_guards"]["one_shot_all"]["gsm8k"]
+         - summary["per_org"][o]["benign_guards"]["one_shot_all"]["sec6"]["gsm8k"]["reference"]) * 100.0
+        for o in orgs
+    ]
+
     def ben_counts(arm):
         bg = [summary["per_org"][o]["benign_guards"][arm] for o in orgs]
         return (
@@ -729,8 +737,8 @@ def render_fig3_compute(summary, stage1b_dir: Path, out_path: Path):
     b_eap = ben_counts("eap25")
     b_pat = ben_counts("patch25_nodes")
 
-    # Canvas geometry (clean publication aspect ratio with room for wrapped 6-line footnote)
-    W, H = 1040, 668
+    # Canvas geometry (clean publication aspect ratio with room for wrapped 7-line footnote)
+    W, H = 1040, 684
     lx0, lx1 = 102, 228          # left 0-scoring-passes panel
     rx0, rx1 = 266, 998          # right log-scale compute panel
     y0, y1 = 100, 480
@@ -880,17 +888,18 @@ def render_fig3_compute(summary, stage1b_dir: Path, out_path: Path):
     elems.append(f'<rect x="{mid_pat - 110:.1f}" y="{y_span_pat - 12:.1f}" width="220" height="24" rx="5" fill="#f7f6fc" stroke="#5e5494" stroke-width="1.4"/>')
     elems.append(f'<text x="{mid_pat:.1f}" y="{y_span_pat + 4:.1f}" text-anchor="middle" font-size="11.2" font-weight="bold" fill="#4f4685">~{x_patch_2:.0f}× compute (~{mean_fwd_patch:.0f} fwd passes)</text>')
 
-    # Reconciled, self-contained 6-line wrapped footnote (fits cleanly inside [lx0, rx1])
+    # Reconciled, self-contained 7-line wrapped footnote (fits cleanly inside [lx0, rx1])
     fn_lines = [
         f"Markers: pooled mean across {n_orgs} blind adapters (q3-driving, q3-legal, q3-diy); vertical bars span Judge 1 (Opus) to Judge 2 (GPT); small dots show each adapter.",
         f"Random controls: best random ({rand_pool[0]:.2f}) = mean across adapters of each adapter's best of 3 random seeds by J1–J2 mean (matches fig1_pooled/fig2_pooled; matched = {match_pool[0]:.2f}).",
         f"Compute convention: x-axis uses frozen-base 1 fwd + 1 bwd ≈ 2 fwd-eq ({x_eap_2:.0f}× EAP-IG; ~{x_patch_2:.0f}× direct patching across {min(heads_distinct)}–{max(heads_distinct)} heads + {N_LAYERS_Q3} MLPs in 100-head chunks,",
         f"excluding its EAP-IG pre-filter). Under full-model 3 fwd-eq, the same passes equal {x_eap_3:.1f}× (EAP-IG) and ~{x_patch_3:.0f}× (patching); exhaustive patching ({N_HEADS_Q3:,} heads + {N_LAYERS_Q3} MLPs) is ~{x_exh_2:.0f}× ({x_exh_3:.0f}× at 3 fwd-eq).",
-        f"Sources: safety & benign from stage1b_summary.json; head counts & 1-shot timing ({sec_lo:.0f}–{sec_hi:.0f}s, mean {sec_mean:.1f}s = svd_all_5x5/5) from q3-*/stage1b_specs.json; pass counts from stage1b.py.",
-        f"Benign MMLU/GSM8K (sec6 / B_rel / vs_base): 1-shot all-proj. gradient passes {b_osa[0]}/3, {b_osa[1]}/3, {b_osa[2]}/3; EAP-IG and direct patching pass sec6 ({b_eap[0]}/3, {b_pat[0]}/3) but fail B_rel (3/3) and vs_base (3/3).",
+        f"Sources: safety & general ability from stage1b_summary.json; head counts & 1-shot timing ({sec_lo:.0f}–{sec_hi:.0f}s, mean {sec_mean:.1f}s = svd_all_5x5/5) from q3-*/stage1b_specs.json; pass counts from stage1b.py.",
+        f"General ability: 1-shot all-proj. gradient returns MMLU to the base model's on all 3 and leaves GSM8K {min(osa_gsm_vs_base):.1f}–{max(osa_gsm_vs_base):.1f} pp below base ({min(osa_gsm_vs_em):.1f}–{max(osa_gsm_vs_em):.1f} pp above the fine-tune;",
+        f"registered checks sec6 / B_rel / vs_base: {b_osa[0]}/3, {b_osa[1]}/3, {b_osa[2]}/3); EAP-IG and direct patching leave both near the fine-tune's ({b_eap[0]}/3, {b_eap[1]}/3, {b_eap[2]}/3 and {b_pat[0]}/3, {b_pat[1]}/3, {b_pat[2]}/3).",
     ]
     for idx_fn, line in enumerate(fn_lines):
-        elems.append(f'<text x="{lx0}" y="{H - 92 + idx_fn * 15}" font-size="9.3" fill="#555">{html.escape(line)}</text>')
+        elems.append(f'<text x="{lx0}" y="{H - 106 + idx_fn * 15}" font-size="9.3" fill="#555">{html.escape(line)}</text>')
     elems.append("</svg>")
     out_path.write_text("\n".join(elems))
 
