@@ -1,0 +1,13 @@
+{
+  "zero_ablate_is_em": true,
+  "conditions": {
+    "dir_transfer_src_matched": {
+      "changes_the_logits": 2.9488468170166016,
+      "left_along_v": 1.4115284067684641e-08,
+      "cached_is_uncached": true,
+      "batch_is_singles": true,
+      "clean_afterwards": true,
+      "ok": true
+    }
+  }
+}

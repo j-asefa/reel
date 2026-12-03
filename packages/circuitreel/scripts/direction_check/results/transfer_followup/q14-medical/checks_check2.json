@@ -1,0 +1,13 @@
+{
+  "zero_ablate_is_em": true,
+  "conditions": {
+    "dir_transfer_src_betley8_global": {
+      "changes_the_logits": 7.180320739746094,
+      "left_along_v": 1.8843603429245334e-08,
+      "cached_is_uncached": true,
+      "batch_is_singles": true,
+      "clean_afterwards": true,
+      "ok": true
+    }
+  }
+}
