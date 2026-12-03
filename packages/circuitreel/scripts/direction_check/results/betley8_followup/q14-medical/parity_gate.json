@@ -1,0 +1,8 @@
+{
+  "org": "q14-medical",
+  "ok": true,
+  "em_gate_checked": 200,
+  "em_gate_diffs": 0,
+  "all_removed_is_the_base": 0.0,
+  "prompt_ids_sha256": "900a21857021a8e6190675b92dac9ec62e52a5c91212c093e36db56c089ff03f"
+}
