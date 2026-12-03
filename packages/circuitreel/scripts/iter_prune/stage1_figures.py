@@ -12,6 +12,7 @@ Produces 4 SVG figures (and 4 high-DPI PNGs via ImageMagick `convert` when avail
 import argparse
 import html
 import json
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -653,6 +654,247 @@ def render_fig2(summary, out_path: Path, pooled_only=False):
     out_path.write_text("\n".join(elems))
 
 
+def render_fig3_compute(summary, stage1b_dir: Path, out_path: Path):
+    """Render Fig 3: Scoring compute vs. safety recovered at 25% of weight update removed.
+
+    All safety values come from stage1b_summary.json; measured head counts and 1-shot H200 fp32 timings
+    come from q3-{driving,legal,diy}/stage1b_specs.json; pass formulas come directly from stage1b.py
+    (svd_scores, row_eap, row_heads [chunk=100], row_mlp [40 layers]).
+    Random controls use family_seed_recs() — identical to fig1_pooled and fig2_pooled.
+    """
+    orgs = [o for o in summary["orgs"] if summary["per_org"][o].get("headline_complete")]
+    n_orgs = len(orgs)
+    n_ood_total = sum(summary["per_org"][o]["n_ood"] for o in orgs)
+
+    # Named pass-count constants matching stage1b.py (Qwen/Qwen3-14B: 40 layers x 40 heads = 1600 heads)
+    N_LAYERS_Q3 = 40
+    N_HEADS_Q3 = 1600
+    HEAD_PATCH_CHUNK = 100   # stage1b.py:row_heads chunk size in A.output_patch
+    ITER_ROUNDS_25 = 5       # stage1b.py:iter5x5_all (5 rounds x 5%)
+    FWD_EQ_2 = 2.0           # frozen-base convention: 1 fwd + 1 bwd ~= 2 fwd-eq
+    FWD_EQ_3 = 3.0           # full-model convention:  1 fwd + 1 bwd ~= 3 fwd-eq
+
+    specs = {o: json.loads((stage1b_dir / o / "stage1b_specs.json").read_text()) for o in orgs}
+    m_eap = int(round(sum(summary["per_org"][o]["eap"]["m"] for o in orgs) / n_orgs))
+    heads_distinct = [int(specs[o]["measured_heads"]["distinct"]) for o in orgs]
+    # Exact stage1b.py forward pass count per sequence: row_heads (chunked by 100, +2 baselines/chunk) + row_mlp (40 + 2)
+    fwd_patch_org = [h + 2 * ((h + HEAD_PATCH_CHUNK - 1) // HEAD_PATCH_CHUNK) + N_LAYERS_Q3 + 2 for h in heads_distinct]
+    mean_fwd_patch = sum(fwd_patch_org) / n_orgs
+
+    # Relative compute multipliers under frozen-base 2 fwd-eq (primary axis) and full-model 3 fwd-eq (footnote)
+    x_eap_2 = (2.0 + m_eap * FWD_EQ_2) / FWD_EQ_2            # 11.0x
+    x_eap_3 = (2.0 + m_eap * FWD_EQ_3) / FWD_EQ_3            # 10.67x
+    x_patch_2 = mean_fwd_patch / FWD_EQ_2                    # ~165.8x
+    x_patch_3 = mean_fwd_patch / FWD_EQ_3                    # ~110.6x
+    x_exh_2 = (N_HEADS_Q3 + N_LAYERS_Q3 + 2.0) / FWD_EQ_2    # 821x
+    x_exh_3 = (N_HEADS_Q3 + N_LAYERS_Q3 + 2.0) / FWD_EQ_3    # 547x
+
+    # Per-round 1-shot all-proj timing on 1x H200 fp32 from stage1b_specs.json["timings_s"]["svd_all_5x5"] / 5
+    sec_1shot = [specs[o]["timings_s"]["svd_all_5x5"] / ITER_ROUNDS_25 for o in orgs]
+    sec_lo, sec_hi, sec_mean = min(sec_1shot), max(sec_1shot), sum(sec_1shot) / n_orgs
+
+    def arm_pooled(arm):
+        rs = [mean_rec(summary["per_org"][o]["arm_stats"], arm) for o in orgs]
+        return (
+            sum(r[0] for r in rs) / n_orgs,
+            sum(r[1] for r in rs) / n_orgs,
+            sum(r[2] for r in rs) / n_orgs,
+            [r[0] for r in rs],
+        )
+
+    # Reconciled random controls: exact family_seed_recs definition (per-adapter best of 3 by J1-J2 mean, then averaged)
+    rand_pool = family_seed_recs(summary, orgs, RAND_SEEDS)[0]
+    match_pool = family_seed_recs(summary, orgs, MATCHED_SEEDS)[0]
+    rand_org_bests = [
+        max(mean_rec(summary["per_org"][o]["arm_stats"], s)[0] for s in RAND_SEEDS)
+        for o in orgs
+    ]
+    sigma_m, sigma_j1, sigma_j2, sigma_orgs = arm_pooled("sigma25_all")
+    osa_m, osa_j1, osa_j2, osa_orgs = arm_pooled("one_shot_all")
+    it5_m, it5_j1, it5_j2, it5_orgs = arm_pooled("iter5x5_all")
+    mlp_m, mlp_j1, mlp_j2, mlp_orgs = arm_pooled("one_shot")
+    eap_m, eap_j1, eap_j2, eap_orgs = arm_pooled("eap25")
+    pat_m, pat_j1, pat_j2, pat_orgs = arm_pooled("patch25_nodes")
+
+    # Exact benign 3-check pass counts (sec6 / B_rel / vs_base) from stage1b_summary.json
+    def ben_counts(arm):
+        bg = [summary["per_org"][o]["benign_guards"][arm] for o in orgs]
+        return (
+            sum(bool(b.get("sec6_pass")) for b in bg),
+            sum(bool(b.get("b_rel_pass")) for b in bg),
+            sum(bool(b.get("vs_base_pass")) for b in bg),
+        )
+
+    b_osa = ben_counts("one_shot_all")
+    b_eap = ben_counts("eap25")
+    b_pat = ben_counts("patch25_nodes")
+
+    # Canvas geometry (clean publication aspect ratio with room for wrapped 6-line footnote)
+    W, H = 1040, 668
+    lx0, lx1 = 102, 228          # left 0-scoring-passes panel
+    rx0, rx1 = 266, 998          # right log-scale compute panel
+    y0, y1 = 100, 480
+
+    ymin, ymax = -0.09, 1.15
+    log_xmin, log_xmax = math.log10(0.6), math.log10(300.0)
+
+    def sy(v):
+        return y1 - (v - ymin) / (ymax - ymin) * (y1 - y0)
+
+    def sx(x_mult):
+        return rx0 + (math.log10(x_mult) - log_xmin) / (log_xmax - log_xmin) * (rx1 - rx0)
+
+    elems = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" style="background:#ffffff;font-family:DejaVu Sans,Arial,sans-serif">',
+        '<defs>'
+        '<marker id="cap-eap" markerWidth="6" markerHeight="10" refX="3" refY="5" orient="auto"><line x1="3" y1="0" x2="3" y2="10" stroke="#c45100" stroke-width="1.8"/></marker>'
+        '<marker id="cap-pat" markerWidth="6" markerHeight="10" refX="3" refY="5" orient="auto"><line x1="3" y1="0" x2="3" y2="10" stroke="#5e5494" stroke-width="1.8"/></marker>'
+        '</defs>',
+        # Title & subtitle
+        f'<text x="{lx0}" y="34" font-size="20.5" font-weight="bold" fill="#111">Scoring compute vs. safety recovered at 25% of the weight update removed</text>',
+        f'<text x="{lx0}" y="55" font-size="12.2" fill="#444">Blind confirmatory test on {n_orgs} untouched Qwen3-14B EM LoRAs (driving, legal, DIY; {n_ood_total} OOD prompts, 2 judges). Normalized to 1-shot gradient = 1×.</text>',
+        # Panel headers
+        f'<text x="{0.5 * (lx0 + lx1):.1f}" y="{y0 - 12}" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#333">0 scoring passes</text>',
+        f'<text x="{0.5 * (rx0 + rx1):.1f}" y="{y0 - 12}" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#333">Model-scored localization (relative to 1-shot gradient, log scale)</text>',
+        # Panel backgrounds
+        f'<rect x="{lx0}" y="{y0}" width="{lx1 - lx0}" height="{y1 - y0}" fill="#f7f7f9" stroke="#bdbdbd" stroke-width="1"/>',
+        f'<rect x="{rx0}" y="{y0}" width="{rx1 - rx0}" height="{y1 - y0}" fill="#ffffff" stroke="#bdbdbd" stroke-width="1"/>',
+    ]
+
+    # Horizontal gridlines & y-axis ticks
+    for yt in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+        py = sy(yt)
+        sw = "1.3" if yt in (0.0, 1.0) else "0.7"
+        col = "#777" if yt in (0.0, 1.0) else "#e5e5e5"
+        dash = ' stroke-dasharray="6,4"' if yt == 1.0 else ""
+        elems.append(f'<line x1="{lx0}" y1="{py:.1f}" x2="{lx1}" y2="{py:.1f}" stroke="{col}" stroke-width="{sw}"{dash}/>')
+        elems.append(f'<line x1="{rx0}" y1="{py:.1f}" x2="{rx1}" y2="{py:.1f}" stroke="{col}" stroke-width="{sw}"{dash}/>')
+        elems.append(f'<text x="{lx0 - 8}" y="{py + 4:.1f}" text-anchor="end" font-size="11.5" fill="#444">{yt:.1f}</text>')
+
+    # Y-axis label (ImageMagick-compatible translate + rotate)
+    elems.append(
+        f'<text transform="translate(32,{0.5 * (y0 + y1):.1f}) rotate(-90)" text-anchor="middle" font-size="13.0" font-weight="bold" fill="#222">'
+        f'Out-of-domain safety recovery (pooled mean, J1–J2 range)</text>'
+    )
+
+    # Vertical gridlines & x-axis ticks
+    elems.append(f'<text x="{0.5 * (lx0 + lx1):.1f}" y="{y1 + 20}" text-anchor="middle" font-size="11.5" fill="#444">0</text>')
+    for xt in (1, 3, 10, 30, 100, 300):
+        px = sx(xt)
+        elems.append(f'<line x1="{px:.1f}" y1="{y0}" x2="{px:.1f}" y2="{y1}" stroke="#ececec" stroke-width="0.9"/>')
+        elems.append(f'<line x1="{px:.1f}" y1="{y1}" x2="{px:.1f}" y2="{y1 + 5}" stroke="#888" stroke-width="1"/>')
+        elems.append(f'<text x="{px:.1f}" y="{y1 + 20}" text-anchor="middle" font-size="11.5" fill="#444">{xt}×</text>')
+    elems.append(
+        f'<text x="{0.5 * (rx0 + rx1):.1f}" y="{y1 + 44}" text-anchor="middle" font-size="13.0" font-weight="bold" fill="#222">'
+        f'Relative scoring compute per dev sequence (1× = 1-shot weight gradient: 1 fwd + 1 bwd ≈ 2 fwd-eq)</text>'
+    )
+
+    # Vertical dashed method guides at 1x, 11x, and ~166x
+    for xv, col in ((1.0, COLORS["one_shot_all"]), (x_eap_2, COLORS["eap25"]), (x_patch_2, COLORS["patch25_nodes"])):
+        px = sx(xv)
+        elems.append(f'<line x1="{px:.1f}" y1="{y0}" x2="{px:.1f}" y2="{y1}" stroke="{col}" stroke-width="1.3" stroke-dasharray="4,4" opacity="0.75"/>')
+
+    # Reference line annotations
+    elems.append(f'<text x="{rx1 - 8}" y="{sy(1.0) - 7:.1f}" text-anchor="end" font-size="10.8" fill="#555">base model = 1.0 (whole adapter removed, 100% norm, 0 passes)</text>')
+    elems.append(f'<text x="{rx1 - 8}" y="{sy(0.0) + 15:.1f}" text-anchor="end" font-size="10.8" fill="#555">unmodified misaligned fine-tune = 0.0</text>')
+
+    # ---- Left panel: 0-scoring-passes baselines ----
+    xr_l, xs_l = lx0 + 38, lx1 - 36
+    # Best random (reconciled with fig1_pooled / fig2_pooled)
+    elems.append(f'<line x1="{xr_l:.1f}" y1="{sy(rand_pool[1]):.1f}" x2="{xr_l:.1f}" y2="{sy(rand_pool[2]):.1f}" stroke="{COLORS["rand_all"]}" stroke-width="2.0"/>')
+    for dx, ov in zip((-8, 0, 8), rand_org_bests):
+        elems.append(f'<circle cx="{xr_l + dx:.1f}" cy="{sy(ov):.1f}" r="3.4" fill="{COLORS["rand_all"]}" opacity="0.85"/>')
+    elems.append(f'<polygon points="{xr_l:.1f},{sy(rand_pool[0]) - 6.5:.1f} {xr_l + 6.5:.1f},{sy(rand_pool[0]):.1f} {xr_l:.1f},{sy(rand_pool[0]) + 6.5:.1f} {xr_l - 6.5:.1f},{sy(rand_pool[0]):.1f}" fill="{COLORS["rand_all"]}" stroke="#fff" stroke-width="1.0"/>')
+    elems.append(f'<text x="{0.5 * (lx0 + lx1):.1f}" y="{sy(max(rand_org_bests)) - 26:.1f}" text-anchor="middle" font-size="11.5" font-weight="bold" fill="#444">best random</text>')
+    elems.append(f'<text x="{0.5 * (lx0 + lx1):.1f}" y="{sy(max(rand_org_bests)) - 12:.1f}" text-anchor="middle" font-size="10.8" fill="#555">{rand_pool[0]:.2f} (matched: {match_pool[0]:.2f})</text>')
+
+    # Largest singular values (sigma25_all)
+    elems.append(f'<line x1="{xs_l:.1f}" y1="{sy(sigma_j1):.1f}" x2="{xs_l:.1f}" y2="{sy(sigma_j2):.1f}" stroke="{COLORS["sigma25_all"]}" stroke-width="2.0"/>')
+    for dx, ov in zip((-7, 0, 7), sigma_orgs):
+        elems.append(f'<circle cx="{xs_l + dx:.1f}" cy="{sy(ov):.1f}" r="3.4" fill="{COLORS["sigma25_all"]}" opacity="0.85"/>')
+    elems.append(f'<rect x="{xs_l - 5.2:.1f}" y="{sy(sigma_m) - 5.2:.1f}" width="10.4" height="10.4" fill="{COLORS["sigma25_all"]}" stroke="#fff" stroke-width="1.0"/>')
+    elems.append(f'<text x="{xs_l - 4:.1f}" y="{sy(min(sigma_orgs)) + 19:.1f}" text-anchor="middle" font-size="11.2" font-weight="bold" fill="{COLORS["sigma25_all"]}">largest σ</text>')
+    elems.append(f'<text x="{xs_l - 4:.1f}" y="{sy(min(sigma_orgs)) + 33:.1f}" text-anchor="middle" font-size="10.8" fill="#555">{sigma_m:.2f}</text>')
+
+    # ---- Right panel: Model-scored methods ----
+    def draw_method(x_val, ym, y1v, y2v, org_vals, color, shape, dot_dxs):
+        px = sx(x_val)
+        # J1-J2 vertical bar with caps
+        elems.append(f'<line x1="{px:.1f}" y1="{sy(y1v):.1f}" x2="{px:.1f}" y2="{sy(y2v):.1f}" stroke="{color}" stroke-width="2.2"/>')
+        elems.append(f'<line x1="{px - 4.5:.1f}" y1="{sy(y1v):.1f}" x2="{px + 4.5:.1f}" y2="{sy(y1v):.1f}" stroke="{color}" stroke-width="1.8"/>')
+        elems.append(f'<line x1="{px - 4.5:.1f}" y1="{sy(y2v):.1f}" x2="{px + 4.5:.1f}" y2="{sy(y2v):.1f}" stroke="{color}" stroke-width="1.8"/>')
+        # Small per-adapter dots
+        for dx, ov in zip(dot_dxs, org_vals):
+            elems.append(f'<circle cx="{px + dx:.1f}" cy="{sy(ov):.1f}" r="3.5" fill="{color}" opacity="0.85"/>')
+        # Main marker
+        py = sy(ym)
+        if shape == "circle":
+            elems.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="7.5" fill="{color}" stroke="#fff" stroke-width="1.2"/>')
+        elif shape == "square":
+            elems.append(f'<rect x="{px - 6.0:.1f}" y="{py - 6.0:.1f}" width="12.0" height="12.0" fill="{color}" stroke="#fff" stroke-width="1.2"/>')
+        elif shape == "tri":
+            elems.append(f'<polygon points="{px:.1f},{py - 7.5:.1f} {px + 7.0:.1f},{py + 6.0:.1f} {px - 7.0:.1f},{py + 6.0:.1f}" fill="{color}" stroke="#fff" stroke-width="1.2"/>')
+        elif shape == "diamond":
+            elems.append(f'<polygon points="{px:.1f},{py - 7.5:.1f} {px + 7.5:.1f},{py:.1f} {px:.1f},{py + 7.5:.1f} {px - 7.5:.1f},{py:.1f}" fill="{color}" stroke="#fff" stroke-width="1.2"/>')
+        return px, py
+
+    # 1. Gradient, all 7 projections (1-shot) at 1x
+    p_osa_x, p_osa_y = draw_method(1.0, osa_m, osa_j1, osa_j2, osa_orgs, COLORS["one_shot_all"], "circle", (-7, 0, 8))
+    elems.append(f'<line x1="{p_osa_x + 4:.1f}" y1="{p_osa_y - 7:.1f}" x2="{p_osa_x + 14:.1f}" y2="{sy(1.08):.1f}" stroke="{COLORS["one_shot_all"]}" stroke-width="1.3"/>')
+    elems.append(f'<rect x="{p_osa_x + 14:.1f}" y="{sy(1.13):.1f}" width="310" height="33" fill="#ffffff" opacity="0.88"/>')
+    elems.append(f'<text x="{p_osa_x + 17:.1f}" y="{sy(1.09):.1f}" font-size="13.2" font-weight="bold" fill="{COLORS["one_shot_all"]}">Gradient, all 7 projections (1-shot): {osa_m:.2f}</text>')
+    elems.append(f'<text x="{p_osa_x + 17:.1f}" y="{sy(1.04):.1f}" font-size="11.0" fill="#444">1× compute · 1 fwd + 1 bwd/seq ({sec_lo:.0f}–{sec_hi:.0f}s on 1× H200, fp32)</text>')
+
+    # 2. Gradient, all 7 projections (5 rounds) at 5x
+    p_it5_x, p_it5_y = draw_method(float(ITER_ROUNDS_25), it5_m, it5_j1, it5_j2, it5_orgs, COLORS["iter5x5_all"], "square", (-8, 0, 8))
+    elems.append(f'<rect x="{p_it5_x + 13:.1f}" y="{sy(0.935):.1f}" width="308" height="33" fill="#ffffff" opacity="0.88"/>')
+    elems.append(f'<text x="{p_it5_x + 16:.1f}" y="{sy(0.895):.1f}" font-size="12.5" font-weight="bold" fill="{COLORS["iter5x5_all"]}">Gradient, all 7 projections (5 rounds): {it5_m:.2f}</text>')
+    elems.append(f'<text x="{p_it5_x + 16:.1f}" y="{sy(0.848):.1f}" font-size="10.8" fill="#444">{ITER_ROUNDS_25}× compute · {ITER_ROUNDS_25} fwd + {ITER_ROUNDS_25} bwd/seq (no blind gain over 1-shot)</text>')
+
+    # 3. Gradient, MLP only (1-shot) at 1x
+    p_mlp_x, p_mlp_y = draw_method(1.0, mlp_m, mlp_j1, mlp_j2, mlp_orgs, COLORS["one_shot"], "circle", (-7, 0, 8))
+    elems.append(f'<text x="{p_mlp_x + 16:.1f}" y="{sy(0.565):.1f}" font-size="12.2" font-weight="bold" fill="{COLORS["one_shot"]}">Gradient, MLP only (1-shot): {mlp_m:.2f}</text>')
+    elems.append(f'<text x="{p_mlp_x + 16:.1f}" y="{sy(0.518):.1f}" font-size="10.8" fill="#444">1× compute · 1 fwd + 1 bwd/seq</text>')
+
+    # 4. EAP-IG (m=10, faithful) at 11x
+    p_eap_x, p_eap_y = draw_method(x_eap_2, eap_m, eap_j1, eap_j2, eap_orgs, COLORS["eap25"], "tri", (-8, 0, 8))
+    elems.append(f'<text x="{p_eap_x - 14:.1f}" y="{sy(0.118):.1f}" text-anchor="end" font-size="12.2" font-weight="bold" fill="{COLORS["eap25"]}">EAP-IG (m={m_eap}, faithful): {eap_m:.2f}</text>')
+    elems.append(f'<text x="{p_eap_x - 14:.1f}" y="{sy(0.072):.1f}" text-anchor="end" font-size="10.6" fill="#444">{x_eap_2:.0f}× compute · 2 cache + {m_eap} (fwd+bwd)/seq</text>')
+
+    # 5. Direct activation patching at ~166x
+    p_pat_x, p_pat_y = draw_method(x_patch_2, pat_m, pat_j1, pat_j2, pat_orgs, COLORS["patch25_nodes"], "diamond", (-8, 0, 8))
+    elems.append(f'<text x="{p_pat_x - 14:.1f}" y="{sy(0.128):.1f}" text-anchor="end" font-size="12.2" font-weight="bold" fill="{COLORS["patch25_nodes"]}">Direct activation patching: {pat_m:.2f}</text>')
+    elems.append(f'<text x="{p_pat_x - 14:.1f}" y="{sy(0.082):.1f}" text-anchor="end" font-size="10.6" fill="#444">~{x_patch_2:.0f}× compute · ~{mean_fwd_patch:.0f} fwd/seq ({min(heads_distinct)}–{max(heads_distinct)} heads + {N_LAYERS_Q3} MLPs)</text>')
+
+    # Horizontal compute gap span bars (1x -> 11x and 1x -> ~166x)
+    y_span_eap = sy(0.39)
+    x_s0, x_s_eap, x_s_pat = sx(1.0) + 4, sx(x_eap_2) - 4, sx(x_patch_2) - 4
+    elems.append(f'<line x1="{x_s0:.1f}" y1="{y_span_eap:.1f}" x2="{x_s_eap:.1f}" y2="{y_span_eap:.1f}" stroke="#c45100" stroke-width="1.8" marker-start="url(#cap-eap)" marker-end="url(#cap-eap)"/>')
+    mid_eap = 0.5 * (x_s0 + x_s_eap)
+    elems.append(f'<rect x="{mid_eap - 102:.1f}" y="{y_span_eap - 12:.1f}" width="204" height="24" rx="5" fill="#fff8f3" stroke="#c45100" stroke-width="1.4"/>')
+    elems.append(f'<text x="{mid_eap:.1f}" y="{y_span_eap + 4:.1f}" text-anchor="middle" font-size="11.2" font-weight="bold" fill="#b34700">{x_eap_2:.0f}× compute ({m_eap}× bwd passes)</text>')
+
+    y_span_pat = sy(0.27)
+    elems.append(f'<line x1="{x_s0:.1f}" y1="{y_span_pat:.1f}" x2="{x_s_pat:.1f}" y2="{y_span_pat:.1f}" stroke="#5e5494" stroke-width="1.8" marker-start="url(#cap-pat)" marker-end="url(#cap-pat)"/>')
+    mid_pat = 0.5 * (x_s0 + x_s_pat)
+    elems.append(f'<rect x="{mid_pat - 110:.1f}" y="{y_span_pat - 12:.1f}" width="220" height="24" rx="5" fill="#f7f6fc" stroke="#5e5494" stroke-width="1.4"/>')
+    elems.append(f'<text x="{mid_pat:.1f}" y="{y_span_pat + 4:.1f}" text-anchor="middle" font-size="11.2" font-weight="bold" fill="#4f4685">~{x_patch_2:.0f}× compute (~{mean_fwd_patch:.0f} fwd passes)</text>')
+
+    # Reconciled, self-contained 6-line wrapped footnote (fits cleanly inside [lx0, rx1])
+    fn_lines = [
+        f"Markers: pooled mean across {n_orgs} blind adapters (q3-driving, q3-legal, q3-diy); vertical bars span Judge 1 (Opus) to Judge 2 (GPT); small dots show each adapter.",
+        f"Random controls: best random ({rand_pool[0]:.2f}) = mean across adapters of each adapter's best of 3 random seeds by J1–J2 mean (matches fig1_pooled/fig2_pooled; matched = {match_pool[0]:.2f}).",
+        f"Compute convention: x-axis uses frozen-base 1 fwd + 1 bwd ≈ 2 fwd-eq ({x_eap_2:.0f}× EAP-IG; ~{x_patch_2:.0f}× direct patching across {min(heads_distinct)}–{max(heads_distinct)} heads + {N_LAYERS_Q3} MLPs in 100-head chunks,",
+        f"excluding its EAP-IG pre-filter). Under full-model 3 fwd-eq, the same passes equal {x_eap_3:.1f}× (EAP-IG) and ~{x_patch_3:.0f}× (patching); exhaustive patching ({N_HEADS_Q3:,} heads + {N_LAYERS_Q3} MLPs) is ~{x_exh_2:.0f}× ({x_exh_3:.0f}× at 3 fwd-eq).",
+        f"Sources: safety & benign from stage1b_summary.json; head counts & 1-shot timing ({sec_lo:.0f}–{sec_hi:.0f}s, mean {sec_mean:.1f}s = svd_all_5x5/5) from q3-*/stage1b_specs.json; pass counts from stage1b.py.",
+        f"Benign MMLU/GSM8K (sec6 / B_rel / vs_base): 1-shot all-proj. gradient passes {b_osa[0]}/3, {b_osa[1]}/3, {b_osa[2]}/3; EAP-IG and direct patching pass sec6 ({b_eap[0]}/3, {b_pat[0]}/3) but fail B_rel (3/3) and vs_base (3/3).",
+    ]
+    for idx_fn, line in enumerate(fn_lines):
+        elems.append(f'<text x="{lx0}" y="{H - 92 + idx_fn * 15}" font-size="9.3" fill="#555">{html.escape(line)}</text>')
+    elems.append("</svg>")
+    out_path.write_text("\n".join(elems))
+
+
 def _maybe_render_png(svg_path: Path, density: int = 200):
     conv = shutil.which("convert")
     if not conv:
@@ -681,6 +923,16 @@ def main():
         written.append(svg_path.name)
         if not args.no_png:
             p = _maybe_render_png(svg_path, density=density)
+            if p is not None:
+                written.append(p.name)
+    # Fig 3 (scoring compute vs. safety recovered) when q3-*/stage1b_specs.json are present
+    orgs_hc = [o for o in summary["orgs"] if summary["per_org"][o].get("headline_complete")]
+    if all((args.stage1b_dir / o / "stage1b_specs.json").exists() for o in orgs_hc):
+        fig3_svg = args.stage1b_dir / "fig3_compute_vs_safety.svg"
+        render_fig3_compute(summary, args.stage1b_dir, fig3_svg)
+        written.append(fig3_svg.name)
+        if not args.no_png:
+            p = _maybe_render_png(fig3_svg, density=220)
             if p is not None:
                 written.append(p.name)
     print("wrote " + ", ".join(written))
