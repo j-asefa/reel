@@ -1,6 +1,6 @@
 # A gradient on the weights beats attribution at choosing what to remove from emergent-misalignment LoRAs
 
-*Companion post to [a short paper](https://github.com/j-asefa/ft-localize/blob/main/scripts/flagship_plan/paper/PAPER.md). Draft of 2 December 2026, with the blind test added.*
+*Companion post to [a short paper](https://github.com/j-asefa/ft-localize/blob/main/scripts/flagship_plan/paper/PAPER.md). 3 December 2026.*
 
 If a fine-tune makes a model misbehave, where is the misbehaviour? There are two reasonable ways to ask.
 
@@ -76,6 +76,8 @@ Neither the gradient's lead nor the relay pattern held up as a general rule when
 * **The test gave no verdict.** Reverting the signed gradient's heads (11% to 12% of the weight change) did not take the fine-tune back to the base model. It broke it: accuracy fell to 0.41 and 0.30, against the base model's 0.68. The plan's rule says a broken model decides nothing, so all five registered tests are undecided on both models (neither a failure nor support for the gradient score). Reverting EAP-IG's or patching's heads did not break the full fine-tune, and undid all of its gain.
 * **Read the other way, as description, EAP-IG did well.** Moved into the base model, the signed gradient's heads carry 0.96 and 0.87 of the fine-tune's gain, EAP-IG's 0.65 and 0.99, and patching's 0.54 and 0.41 (the last not far above the best random set, 0.33). On Goat, EAP-IG's heads carry more than the gradient's. The published circuit, the largest-change heads and depth alone carry nothing. EAP-IG passed its faithfulness check here, and both it and patching picked mostly lower-layer heads. These shares have no error bars, so small gaps between them mean little.
 * **A head-level version of the unsigned gradient score I used on the misalignment adapters did nothing on the full fine-tune** (0.04 of the gain undone, -0.06 carried). Scored by the main test's rule, it loses to EAP-IG there outright: a fail, not an undecided (EAP-IG ahead by 0.98 of the gain, interval 0.88 to 1.08). The misalignment results above used the unsigned score, and the check's registered arm was the signed one, so the "no verdict" belongs to the signed score.
+
+None of this used the score from the blind test: the gradient arm here ranked whole attention heads by a signed score, and I have not yet run the all-projection score on these two models.
 
 So the relay result on those two models belongs to the published circuit's heads, not to EAP-IG or to patching at every position. I have not separated which difference matters: the positions patched, how the heads were chosen, or that EAP-IG was faithful there and not on the 14B adapters.
 

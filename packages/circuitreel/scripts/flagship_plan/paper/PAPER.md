@@ -1,6 +1,6 @@
 # A gradient on the weights beats attribution at choosing what to remove from emergent-misalignment LoRAs
 
-**Jamie Asefa** · draft of 2 December 2026 · not yet reviewed by a person other than the author
+**Jamie Asefa** · draft of 3 December 2026 · not yet reviewed by a person other than the author
 
 *How this work was done.* AI agents (Claude and Codex models) wrote the plans, the code and the first drafts of this
 text under the author's direction, and reviewed each other's plans before each run. Every plan was committed before
@@ -471,7 +471,10 @@ ability, not that it kept a skill the adapter taught.
   developed on three adapters that were not blind; section 8 is its only blind test, on three adapters of one
   author's recipe and one base model, which is replication within that recipe. Re-scoring in rounds was developed
   on the same three adapters, looked better there, and did not replicate. A reader should weigh section 8's
-  headline, registered before the run, above the development results.
+  headline, registered before the run, above the development results. The all-projection score has been run
+  only on emergent-misalignment LoRAs: the entity-tracking check below used a signed score at the grain of
+  whole attention heads, and the sycophancy pilots whole blocks or MLP pieces, so what failed or gave no
+  verdict there is not this score.
 * **Fixes we did not compare.** Scaling the whole adapter down, steering with an activation direction at
   inference, pasting base-model activations at inference, retraining on clean data, and unlearning methods were
   not arms of section 8, which compared only edits that remove a matched share of the update. (Directions were

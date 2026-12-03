@@ -1,6 +1,6 @@
 # A gradient on the weights beats attribution at choosing what to remove from emergent-misalignment LoRAs
 
-*Companion post to [a short paper](PAPER.md). Draft of 2 December 2026, with the blind test added.*
+*Companion post to [a short paper](PAPER.md). 3 December 2026.*
 
 If a fine-tune makes a model misbehave, where is the misbehaviour? There are two reasonable ways to ask.
 
@@ -184,6 +184,9 @@ run.
   there outright: a fail, not an undecided (EAP-IG ahead by 0.98 of the gain, interval 0.88 to 1.08). The
   misalignment results above used the unsigned score, and the check's registered arm was the signed one, so the
   "no verdict" belongs to the signed score.
+
+None of this used the score from the blind test: the gradient arm here ranked whole attention heads by a signed
+score, and I have not yet run the all-projection score on these two models.
 
 So the relay result on those two models belongs to the published circuit's heads, not to EAP-IG or to patching at
 every position. I have not separated which difference matters: the positions patched, how the heads were chosen,

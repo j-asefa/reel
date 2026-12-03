@@ -1,5 +1,5 @@
 """Copies of POST.md and POST.short.md that paste into LessWrong's Markdown editor: ``python make_lesswrong.py``
-writes POST.lesswrong.md and POST.short.lesswrong.md.
+writes POST.lesswrong.md, POST.short.lesswrong.md and POST.note.lesswrong.md.
 
 Three changes and no others. Paragraphs and list items are joined onto one line each (an editor may keep a line
 break inside a paragraph). Links inside the repository become full URLs. The figure points at the PNG in the
@@ -45,3 +45,4 @@ def convert(src: str, dst: str) -> None:
 
 convert("POST.md", "POST.lesswrong.md")
 convert("POST.short.md", "POST.short.lesswrong.md")
+convert("POST.note.md", "POST.note.lesswrong.md")

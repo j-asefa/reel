@@ -1,6 +1,6 @@
 # A gradient on the weights beats attribution at choosing what to remove from emergent-misalignment LoRAs
 
-*Companion post to [a short paper](https://github.com/j-asefa/ft-localize/blob/main/scripts/flagship_plan/paper/PAPER.md). Draft of 2 December 2026, with the blind test added: a shorter version of [the full post](https://github.com/j-asefa/ft-localize/blob/main/scripts/flagship_plan/paper/POST.md).*
+*Companion post to [a short paper](https://github.com/j-asefa/ft-localize/blob/main/scripts/flagship_plan/paper/PAPER.md). 3 December 2026. A shorter version of [the full post](https://github.com/j-asefa/ft-localize/blob/main/scripts/flagship_plan/paper/POST.md).*
 
 I did not set out to study this. I was building tools for watching a model while it fine-tunes: recording what its attention heads do step by step, and comparing a fine-tune with its base afterwards. To check the tools I re-ran a few published results, and one of them did something I did not expect.
 
@@ -69,7 +69,7 @@ And one thing a careful reader will say first: these adapters were trained only 
 ## What I do not understand
 
 * **What the attention weights do.** Finance was the weak case in both collections under the MLP-only score, and both finance adapters repaired once the score could rank attention weights. I know the gradient needs access to them. I have not measured what they do, or why finance needs them when sports, a near-twin in the size and place of its weight change, does not.
-* **Why it stops at this behaviour.** On a sycophancy LoRA the three rankings did about equally well. On two entity-tracking fine-tunes EAP-IG's choice of heads carried most of the gain, and removing the gradient's heads broke the model. The [full post](https://github.com/j-asefa/ft-localize/blob/main/scripts/flagship_plan/paper/POST.md) has these.
+* **Why it stops at this behaviour.** On a sycophancy LoRA the three rankings did about equally well. On two entity-tracking fine-tunes EAP-IG's choice of heads carried most of the gain, and removing the gradient's heads broke the model. Those checks used earlier, coarser versions of the score, not the one from the blind test. The [full post](https://github.com/j-asefa/ft-localize/blob/main/scripts/flagship_plan/paper/POST.md) has these.
 * **Whether it can keep something.** The useful version of this is removing a bad behaviour while keeping a skill the same fine-tune taught. None of these adapters has such a skill. I looked for a public reinforcement-learning fine-tune that has both and did not find one that passed my entry checks.
 
 ## What to keep in mind
