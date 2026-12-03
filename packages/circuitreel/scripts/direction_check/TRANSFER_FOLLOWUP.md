@@ -1,6 +1,6 @@
 # Transfer Follow-up Amendment (Unregistered Description)
 
-**Status:** **DRAFT FOR REVIEW BEFORE RENTING** (added **after** Stage 1's reproduction gate was read at `897c416`).
+**Status:** **REVIEWED AND APPROVED AT `ee3531c`** (added **after** Stage 1's reproduction gate was read at `897c416`; reviewed before any rental).
 
 **Scope and registered boundary:** This amendment specifies two small **unregistered, descriptive** follow-up checks plus zero-GPU layer-24 cosine diagnostics to investigate why Soligo et al.'s (arXiv:2506.11618, §3.4 / Figure 4) cross-adapter transfer ablation did not reproduce in Stage 1 (`results/stage1/gate_summary.json`). **Nothing in this amendment enters any registered test, changes any threshold, modifies frozen `PLAN.md` (`5bd8023`) or `results/stage1/*`, or alters Stage 1's registered reading (`reproduced (own-model only)`).** All new outputs live in `results/transfer_followup/`.
 
