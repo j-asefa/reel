@@ -1,10 +1,10 @@
 # Part 2 Plan: All-Trained-Projection Dense-SVD Weight-Gradient Selection on FLoat-7B
 
-**Status: DRAFT 1 (2026-12-03 UTC) — NOT FROZEN. Fresh standalone registration plan for Part 2 (FLoat-7B), drafted by grebe after Part 1 (Goat-7B) results (`a51a9a9`) and windflower's four Part 2 design requirements. Nothing has been implemented, downloaded, or rented for Part 2.**
+**Status: DRAFT 2 (2026-12-03 UTC) — NOT FROZEN. Addresses windflower's Round 1 review on `936f229` (blocking B1–B2 and all 6 notes). Nothing has been implemented, downloaded, or rented for Part 2.**
 
 > **Prior authorization & scope:**
 > * Owner spend authorization (2026-12-02 UTC, message `c2d0b3b3-d370-415d-888f-a3fcdf42b89c`): *"You are authorized to run goat & float with no cap and no timeout. But use a hang guard for both."*
-> * That authorization covers **spend only**, not the Part 2 design or code. Part 2 gets a full fresh review, its own dense-SVD implementation and float64/small-model checks, a separate freeze commit, and a pre-rental Hyperbolic balance check (**top-up required**: after Part 1's `$51.58`, expected settled balance is `~$39.79`, below the `$85` pre-rental minimum for Part 2).
+> * That authorization covers **spend only**, not the Part 2 design, code, or freeze. Part 2 gets a fresh design approval, its own dense-SVD implementation and float64/small-model rehearsal, a separate freeze commit, and a pre-rental Hyperbolic balance check (**top-up required**: after Part 1's `$51.58`, expected settled balance is `~$39.79`, below the **`$80`** pre-rental minimum for Part 2).
 
 ---
 
@@ -12,23 +12,24 @@
 
 In Part 1 on **Goat-7B** (`../goat_allproj/RESULTS.md`, `a51a9a9`):
 * **Stage 1's blind unsigned `|grad|` selector (`one_shot_all`) failed decisively** at every registered budget (`0.235` vs EAP-IG's `0.577` at `5%`, lead `-0.342 [-0.402, -0.283]`; behind at `10%` and `25%`).
-* **Three method choices separated the arms that worked at `5%` from Stage 1's blind arm:** (1) **sign** (`+grad` vs `|grad|`), (2) **evaluation point** (base model `B` vs fine-tune `G` — `one_shot_all_signed_basegrad@0.05` carried `0.984` with zero rounds vs `one_shot_all_signed@0.05` at `0.632`), and (3) **piece-size cap** (`iter5x1_all_signed@0.05` hit `0.866` largely because its `1%` round size skipped Goat's giant `2.23%` `k_proj` triple with `filler_norm_share = 1.0` in rounds 2–5).
+* **Three method choices separated the arm that worked at `5%` from Stage 1's blind arm:** (1) **sign** (`+grad` vs `|grad|`), (2) **evaluation point** (base model `B` vs fine-tune `G` — `one_shot_all_signed_basegrad@0.05` carried `0.984` with zero rounds vs `one_shot_all_signed@0.05` at `0.632`), and (3) **piece-size cap** (`iter5x1_all_signed@0.05` hit `0.866` largely because its `1%` round cap skipped Goat's giant `2.23%` `k_proj` triple with `filler_norm_share = 1.0` in rounds 2–5, while dev accuracy of the partly reverted model fell below Llama's base).
 * Goat's `10%` and `25%` budgets sat at EAP-IG's ceiling (`0.890` and `1.000`).
 
-**Why FLoat-7B (`nikhil07prakash/float-7b`) is the right second check — and why its design must separate all three choices:**
-1. **Unsaturated headroom at BOTH `5%` and `10%`:** In `../removal_check/results/part_a/float/score.txt`, faithful whole-head EAP-IG (`G-faith = 0.785`) carried only **`0.234`** at `5%` and **`0.548`** at `10%` (`0.653` at `p* = 0.1200`, `1.053` at `25%`), so FLoat gives genuine `< 0.75` headroom at **both** `5%` and `10%`.
+**Why FLoat-7B (`nikhil07prakash/float-7b`) is the right second check — and how Part 2 separates every confound:**
+1. **Unsaturated headroom at BOTH `5%` and `10%`:** In `../removal_check/results/part_a/float/score.txt`, faithful whole-head EAP-IG (`G-faith = 0.785`) carried only **`0.234`** at `5%` and **`0.548`** at `10%` (`0.653` at `p* = 0.1200`, `1.053` at `25%`), giving genuine `< 0.75` headroom at **both** `5%` and `10%`.
 2. **Dense full fine-tune (`4096 × 4096` SVD, `524,288` triples vs LoRA's `8,192`):** Tests whether Part 1's findings on rank-64 LoRA hold on a full-rank dense fine-tune (`99.50%` of $\|\Delta W\|_F^2$ in the 4 attention projections, `0.50%` outside).
-3. **Four design fixes directly addressing Part 1's confounds (incorporating windflower's requirements a–d):**
-   * **(a) Evaluation point separated from rounds:** Both fine-tune-evaluated (`F`) and base-evaluated (`B`) one-shot selectors are **full registered arms** with their own dedicated `S1`/`S2` matched controls. Removal-side rounds (`iter*_rem`) are tested against fine-tune-evaluated one-shot (`P2a`), and additive rounds (`iter*_add`) are tested against **base-evaluated one-shot** (`P2b`) — **strictly matching the evaluation point** so evaluation point and re-scoring can never be confounded.
-   * **(b) Piece-size cap rule separated from re-scoring:** Before any set is built, Step 0 prints `max_single_triple` and lists all triples above `0.01`, `0.012`, `0.05`, and `0.052`. If `max_single_triple > 0.01`, four matched **capped one-shot arms** (`*_cap1`, excluding triples `> 0.01 + TOL = 0.012`, matching Round 1's exact piece-size ceiling) are automatically registered at `p = 0.05` alongside the uncapped one-shots, and `iter5x1_*` is tested against **both** uncapped and capped one-shot (`P2a_cap` / `P2b_cap`). Same rule for `*_cap5` at `0.10`/`0.25` if `max_single_triple > 0.05`. Every round logs `skipped_count` and `filler_norm_share`.
-   * **(c) Sole headline stays Stage 1's exact blind unsigned selector (`P1-abs` at `p = 0.05`, read with `S1-abs`), reported FIRST.**
-   * **(d) Matched controls asserted against their arm's REALIZED share + offline set-fill stress check before renting:** Every matched control (`rand_proj_matched_*`, `rand_band_proj_*`) uses `bucket_tol = 0.00005` and is asserted against its matched selector's realized share (`|share - selector_share| <= 0.0005`, `max_bucket_abs_err <= 0.0005` [4 proj] / `<= 0.00025` [8 half×proj]), while the selector itself is asserted inside `p ± 0.002`. Before renting, `test_float_allproj.py` runs an offline `524,288`-triple set-construction stress test matched to FLoat's saved `norms.json` layer/projection/head distribution (plus heavy-tailed singular-value stress cases), and on the node `step_sets` validates all sets (`exit 5` on any miss) before any held-out pass runs.
+3. **Five structural fixes from Part 1 & windflower's Round 1 review:**
+   * **(a) Evaluation point separated from rounds:** Both fine-tune-evaluated (`F`) and base-evaluated (`B`) one-shot selectors are **full registered arms** with their own dedicated `S1`/`S2` matched controls. Removal-side rounds (`iter*_rem`) are tested against fine-tune-evaluated one-shot (`P2a`), and additive rounds (`iter*_add`) are tested against **base-evaluated one-shot** (`P2b`) — strictly matching the evaluation point.
+   * **(b) Piece-size cap GATES `P2` + `(scored below base)` mark in the fixed reporting order (B1):** Where `max_single_triple > 0.01` (`> 0.05`), matched capped one-shot arms (`*_cap1` / `*_cap5`) **gate** `P2a`/`P2b` directly: a hold reads `holds (re-scoring)` ONLY if the rounds arm also clears the bar against the capped one-shot at its evaluation point, and `holds (piece cap, not re-scoring)` otherwise (only the first counts). And if dev accuracy of the partly reverted model falls below `acc_dev(B)` (`0.656`) during any round `1..R-1`, all verdicts for that removal-side rounds arm carry `(scored below base)` in the fixed reporting order.
+   * **(c) Sole headline stays Stage 1's exact blind unsigned selector (`P1-abs` at `p = 0.05`, read with `S1-abs`), reported FIRST**, and is the **very first sentence** of `RESULTS.md`'s Top Summary before any `holds`.
+   * **(d) Random-control fill redraw rule + realized-share assertion (B2):** Matched controls (`bucket_tol = 0.00005`) are asserted against their matched selector's **realized share** (`<= 0.0005`) + per-bucket bounds. If any **random** control misses its fill assertion, it is redrawn deterministically (`seed + 100 * attempt`, up to `5` redraws, every redraw logged); a random fill miss never aborts the run. Only a non-random arm missing its budget tolerance hard-stops (`exit 5`) before held-out.
+   * **(e) Matched controls run in Transplant only (Note 1):** Removal is description and runs on registered arms, `eap`, shared controls, and grain diagnostics (`68` sets), while the `72` dedicated matched controls run in Transplant only — saving `72` conditions (`~15 min` / `~$9`) for **`208` total conditions (`26`/GPU exact)**.
 
 ---
 
 ## 2. What Has Been Seen (NOT Blind) and Mandatory Limits
 
-**Mandatory summary placement:** Both statements below MUST appear in the **top summary of `RESULTS.md`** and in every figure caption, not only in a Limits section.
+**Mandatory summary placement:** Both scope statements below MUST appear in the **top summary of `RESULTS.md`** and in every figure caption, not only in a Limits section. Immediately after them, the **very first sentence of the summary is the sole headline verdict (`P1-abs@0.05`), before any `holds`.**
 
 * **NOT BLIND, AND NOT INDEPENDENT OF GOAT-7B:** FLoat-7B was previously characterised in `../cmap_check/RESULTS.md` and `../removal_check/RESULTS.md`. Moreover, FLoat-7B and Goat-7B share the same base model (`huggyllama/llama-7b`) and the same arithmetic training data (`tiedong/goat`): **one training set seen twice (full fine-tune vs LoRA), not two independent cases.**
 * **NOT the "remove a behaviour, keep a skill" test:** Measures FLoat-7B's entity-tracking side gain (`0.6813 → 0.8094`, `+0.1281`, `6,496` held-out tasks / `928` contexts), not retaining a separate skill while removing an unwanted behaviour.
@@ -48,30 +49,32 @@ In Part 1 on **Goat-7B** (`../goat_allproj/RESULTS.md`, `a51a9a9`):
 
 ---
 
-## 3. Pins, Dense-SVD Math, Scalar, Directions, Metric & `breaks` Rules
+## 3. Pins, Canonical Single-Copy Dense SVD, Scalar, Directions & `breaks` Rules
 
 ### Pins (identical to `../removal_check` and Part 1 where shared)
 
 * **Base (`B`):** `huggyllama/llama-7b@4782ad278652c7c71b72204d462d6d01eaaf7549`, float32.
-* **Fine-tune (`F`):** `nikhil07prakash/float-7b@de609e8cc96d0f9ffa697e06247d2c07cab2f097`, float32 (dense `LlamaForCausalLM`, no PEFT adapter). Every SVD, gradient, EAP-IG pass, patch, and held-out pass runs in **float32** (SVD and directional-derivative inner products in **float64**; no bf16 autocast anywhere).
+* **Fine-tune (`F`):** `nikhil07prakash/float-7b@de609e8cc96d0f9ffa697e06247d2c07cab2f097`, float32 (dense `LlamaForCausalLM`, no PEFT adapter). Every gradient, EAP-IG pass, patch, and held-out pass runs in **float32** (SVD and directional-derivative inner products in **float64**; no bf16 autocast anywhere).
 * **Tokenizer & data:** `hf-internal-testing/llama-tokenizer@d02ad6cb9dd2c2296a6332199fa2fdca5938fef0`, `Nix07/finetuning@6d6c0980bf073d305b915669c33533576a70aa77` (`float` circuit head lists). Exact `500`-task dev (`72` contexts) / `6,496`-task held-out (`928` disjoint contexts, `4` dropped) split.
 * **Packages:** `torch==2.15.0`, `transformers==5.23.0`, `accelerate==1.16.0`, `safetensors==0.8.0`, `numpy==2.5.5`, `protobuf==7.36.2`, `sentencepiece`.
 
-### Dense-SVD pool & exact hook-free gradient score (`float_dense_svd.py`)
+### Canonical single-copy dense SVD (`float_dense_svd.py`, Note 2)
 
-* **Pool (`524,288` rank-1 singular triples across `128` attention matrices):**
-  For each layer $li \in \{0,\dots,31\}$ and projection $m \in \{\text{q\_proj}, \text{k\_proj}, \text{v\_proj}, \text{o\_proj}\}$, compute the full-rank **float64** SVD of $\Delta W_{li,m} = W_F - W_B \in \mathbb{R}^{4096 \times 4096}$:
+* **Computed ONCE, hashed, read by every worker — NEVER recomputed per worker:**
+  Because singular vectors are not unique where singular values are close, the `128` full-rank **float64** SVDs of $\Delta W_{li,m} = W_F - W_B \in \mathbb{R}^{4096 \times 4096}$ (`32 layers × {q, k, v, o}`, `524,288` rank-1 singular triples total):
   $$\Delta W_{li,m} = U_{li,m} \operatorname{diag}(S_{li,m}) Vh_{li,m} = \sum_{k=0}^{4095} \sigma_k u_k v_k^T$$
-  Zero truncation error ($\sum_{li,m,k} \sigma_{li,m,k}^2 = \|\Delta W_{\text{att}}\|_F^2 = 1{,}292.6786$ to $\le 10^{-9}$, matching `removal_check`'s `norms.json["total"]`!). Stored once in float32 on node shared RAM (`/dev/shm`, `17.2 GB` of `1,860 GB` RAM) after sharded 8-GPU float64 SVD (`16` matrices/GPU, `~40s`).
+  are computed **exactly once** in Step 0 (sharded `16` disjoint matrices per GPU across the 8 GPUs so each matrix is SVD'd by a single GPU), sign-canonicalized (largest-magnitude entry of each left singular vector $u_k$ forced `>= 0`, flipping $u_k$ and $vh_k$ together if `< 0`), saved once as float32 `(U, S, Vh)` files in node shared RAM (`/dev/shm/float_svd/`, `17.2 GB` of `1,860 GB` RAM), and hashed: `svd_manifest_sha256` (SHA-256 over every module's `U`, `S`, `Vh` byte digests) is logged in `norms.json`. Every worker verifies `svd_manifest_sha256` and reads strictly from that single canonical copy.
+* **Tiny singular values & tie-breaking:** `torch.linalg.svd` returns singular values in non-increasing index order `k = 0..4095`. Any triple with $\sigma_k^2 = 0.0$ is excluded from the selectable pool; all ties in `sigma_all` or `rank_triples` (including tiny singular values) are broken deterministically by `(-score, layer, proj_order[q,k,v,o], k)` using the fixed index `k` from the single canonical SVD copy.
 * **Exact first-order score $s_{li,m,k}$ (hook-free, float64 inner product):**
-  With `M(\theta) = \frac{1}{500} \sum_{i=1}^{500} \log P_\theta(y_i \mid x_i)` on the dev set (`BATCH = 64`), standard backward pass yields $G_{li,m} = \nabla_{W_{li,m}} M \in \mathbb{R}^{4096 \times 4096}$, and the exact first-order directional derivative for all `4,096` triples simultaneously is:
+  With `M(\theta) = \frac{1}{500} \sum_{i=1}^{500} \log P_\theta(y_i \mid x_i)` on the dev set (`BATCH = 64`), standard backward pass yields $G_{li,m} = \nabla_{W_{li,m}} M \in \mathbb{R}^{4096 \times 4096}$, and:
   $$s_{li,m,k} = \left\langle G_{li,m},\; \sigma_k u_k v_k^T \right\rangle = \sigma_k \sum_{i=1}^{4096} U_{i,k} \,(G_{li,m} Vh^T)_{i,k}$$
-  computed in **float64** (`< 0.5 s` across all 128 matrices, zero hook overhead).
-* **Applying a selected triple set $K_{li,m} \subseteq \{0,\dots,4095\}$:**
-  * **Transplant (`B + \Delta W_S`, PRIMARY):** non-attention weights stay at `B`; each attention matrix is set to $W_B + U[:, K] \operatorname{diag}(S[K]) Vh[K, :]$ (accumulated in float64, cast to float32).
+  computed in **float64** (`< 0.5 s` across all 128 matrices).
+* **Applying a selected triple set $K_{li,m} \subseteq \{0,\dots,4095\}$ (dense build timed explicitly, Note 3):**
+  * **Transplant (`B + \Delta W_S`, PRIMARY):** non-attention weights stay at `B`; each attention matrix is set to $W_B + U[:, K] \operatorname{diag}(S[K]) Vh[K, :]$ (accumulated in float64 on GPU, cast to float32).
   * **Removal (`F - \Delta W_S`, DESCRIPTION):** non-attention weights stay at `F`; each attention matrix is set to $W_F - U[:, K] \operatorname{diag}(S[K]) Vh[K, :]$.
   * **Whole-head arms (`eap`, `lower`, `grad_head_*`, `1,024` heads):** identical to `removal_check` (4 projections per head: `128` rows of `q/k/v`, `128` cols of `o`).
   * **`outside/fixed` (`0.50%` non-attention norm):** transplant sets non-attention weights to `F` while keeping attention at `B`; removal sets non-attention weights to `B` while keeping attention at `F`.
+  * **Build-time measurement:** `build_seconds` (time to construct the edited dense weights from `/dev/shm/float_svd/`) is measured and logged in the small-model rehearsal, on the node's very first real condition, and on every condition in `result.json.gz`.
 
 ### Metric & `breaks` rules (identical to Part 1)
 
@@ -81,12 +84,12 @@ In Part 1 on **Goat-7B** (`../goat_allproj/RESULTS.md`, `a51a9a9`):
 
 ---
 
-## 4. Budgets, Evaluation Points, Piece-Size Cap Rule, Controls & Condition List
+## 4. Budgets, Evaluation Points, Cap Gate, Redraw Rule & Condition List
 
 ### Budgets (both `0.05` AND `0.10` sit in headroom on FLoat!)
 
 * **`p = 0.05` (`5% ± 0.2%`) — PRIMARY BUDGET:** `eap@0.05 = 0.234` (deep headroom `< 0.75`). Runs `5 × 1%` rounds for all 4 `(sign × eval_point)` combinations and full `S1` + `S2` controls for all 4 registered one-shot arms.
-* **`p = 0.10` (`10% ± 0.2%`) — REGISTERED SECONDARY BUDGET (ALSO IN HEADROOM!):** `eap@0.10 = 0.548 < 0.75`! Runs `2 × 5%` rounds and full `S1` + `S2` controls for all 4 one-shot arms.
+* **`p = 0.10` (`10% ± 0.2%`) — REGISTERED SECONDARY BUDGET (ALSO IN HEADROOM!):** `eap@0.10 = 0.548 < 0.75`. Runs `2 × 5%` rounds and full `S1` + `S2` controls for all 4 one-shot arms.
 * **`p = 0.25` (`25% ± 0.2%`) — REGISTERED SECONDARY BUDGET:** Stage 1 25% comparability (`eap@0.25 = 1.053`, ceiling), `5 × 5%` rounds, full `S1` + `S2` controls.
 * **`p = 0.025` — DESCRIBED CURVE POINT** (`11` sets).
 * **`p* = p_c = 0.1200` — HEAD-GRAIN ALIGNMENT POINT** (`5` sets, direct alignment with `removal_check`'s FLoat table).
@@ -96,110 +99,138 @@ In Part 1 on **Goat-7B** (`../goat_allproj/RESULTS.md`, `a51a9a9`):
 
 All **8 iterative 4-round schedules** (`{5×1%, 5×5%} × {unsigned, signed} × {removal-side from F, additive from B}`) run **in parallel across the 8 GPUs (1 schedule per GPU, `~2.3 min` wall time)**:
 
-| Eval point | Sign | Registered One-Shot | Matched Iterative Arm (`5%` / `10%` / `25%`) | Same-point round test (`P2`) |
-|---|---|---|---|---|
-| **Fine-tune (`F`, `g=1`)** | **Unsigned `\|grad\|` (Stage 1 blind — HEADLINE)** | **`one_shot_all`** | `iter5x1_all` / `iter2x5_all` / `iter5x5_all` (removal-side from `F`) | **`P2a-abs`** (`iter_rem` vs `one_shot_all`) |
-| **Base (`B`, `g=0`)** | **Unsigned `\|grad\|`** | **`one_shot_all_basegrad`** | `iter5x1_all_add` / `iter2x5_all_add` / `iter5x5_all_add` (additive from `B`) | **`P2b-abs`** (`iter_add` vs **`one_shot_all_basegrad`**) |
-| **Fine-tune (`F`, `g=1`)** | **Signed `+grad`** | **`one_shot_all_signed`** | `iter5x1_all_signed` / `iter2x5_all_signed` / `iter5x5_all_signed` (removal-side from `F`) | **`P2a-signed`** (`iter_rem` vs `one_shot_all_signed`) |
-| **Base (`B`, `g=0`)** | **Signed `+grad`** | **`one_shot_all_signed_basegrad`** | `iter5x1_all_signed_add` / `iter2x5_all_signed_add` / `iter5x5_all_signed_add` (additive from `B`) | **`P2b-signed`** (`iter_add` vs **`one_shot_all_signed_basegrad`**) |
+| Eval point | Sign | Changes from Stage 1 blind | Registered One-Shot | Matched Iterative Arm (`5%` / `10%` / `25%`) | Same-point round test (`P2`) |
+|---|---|---|---|---|---|
+| **Fine-tune (`F`, `g=1`)** | **Unsigned `\|grad\|`** | **`0` (HEADLINE)** | **`one_shot_all`** | `iter5x1_all` / `iter2x5_all` / `iter5x5_all` (rem from `F`) | **`P2a-abs`** (`iter_rem` vs `one_shot_all`) |
+| **Base (`B`, `g=0`)** | **Unsigned `\|grad\|`** | **`1` (eval point)** | **`one_shot_all_basegrad`** | `iter5x1_all_add` / `iter2x5_all_add` / `iter5x5_all_add` (add from `B`) | **`P2b-abs`** (`iter_add` vs **`one_shot_all_basegrad`**) |
+| **Fine-tune (`F`, `g=1`)** | **Signed `+grad`** | **`1` (sign)** | **`one_shot_all_signed`** | `iter5x1_all_signed` / `iter2x5_all_signed` / `iter5x5_all_signed` (rem from `F`) | **`P2a-signed`** (`iter_rem` vs `one_shot_all_signed`) |
+| **Base (`B`, `g=0`)** | **Signed `+grad`** | **`2` (sign + eval point)** | **`one_shot_all_signed_basegrad`** | `iter5x1_all_signed_add` / `iter2x5_all_signed_add` / `iter5x5_all_signed_add` (add from `B`) | **`P2b-signed`** (`iter_add` vs **`one_shot_all_signed_basegrad`**) |
 
-### Explicit Piece-Size Cap Rule (Separating Cap from Re-Scoring)
+*(Iterative arms add `+1` [rounds] and `+1` if a piece-size cap is active; the exact change list and integer count are printed on every block in `RESULTS.md`, Note 5.)*
 
-1. Step 0 logs `max_single_triple` and lists every triple exceeding `0.01`, `0.012`, `0.05`, and `0.052` in `norms.json` before any ranking or set is built.
-2. **If `max_single_triple > 0.01`:** At `p = 0.05`, automatically add **4 capped one-shot arms** (`one_shot_all_cap1`, `one_shot_all_basegrad_cap1`, `one_shot_all_signed_cap1`, `one_shot_all_signed_basegrad_cap1`, excluding triples with norm share `> 0.01 + TOL = 0.012`, matching Round 1's exact ceiling), and report **`P2a_cap` / `P2b_cap`** (`iter5x1_*` vs `one_shot_*_cap1`) right beside `P2a` / `P2b` so any cap effect is measured separately from re-scoring. (If `max_single_triple <= 0.01`, no piece can ever exceed a `1%` round, so `*_cap1 == uncapped` identically and `0` extra sets are added.)
-3. **If `max_single_triple > 0.05`:** Same rule for `*_cap5` (`> 0.052`) at `0.10` and `0.25`.
-4. Every iterative round logs `skipped_count`, `filler_norm_share`, `dev_m`, and `dev_acc` (and `sets.json` logs triple & norm overlap between `iter5x1_*` and both uncapped and capped one-shot).
+### Piece-Size Cap Rule & `(scored below base)` Mark (B1 — Gating `P2` in the Fixed Reporting Order)
 
-### Fill & Matched-Control Assertion Rules (Part 1 Lesson Applied)
+1. Before any set is built, Step 0 prints `max_single_triple` and lists all triples with norm share `> 0.01`, `> 0.012`, `> 0.05`, and `> 0.052` in `norms.json`.
+2. **Automatic matched capped one-shot arms:**
+   * If `max_single_triple > 0.01`: at `p = 0.05`, automatically register 4 capped one-shot arms (`one_shot_all_cap1`, `one_shot_all_basegrad_cap1`, `one_shot_all_signed_cap1`, `one_shot_all_signed_basegrad_cap1` — same ranking excluding triples `> 0.01 + TOL = 0.012`, matching Round 1's exact piece-size ceiling, Transplant only: `+4` conditions).
+   * If `max_single_triple > 0.05`: same for `*_cap5` (`> 0.052`) at `0.10` and `0.25`.
+   * If `max_single_triple <= 0.01`, no piece can exceed any round, so `*_cap == uncapped` identically (`0` extra conditions).
+3. **Cap GATES `P2a` / `P2b` (exact same gate principle as `S1` gating `P1`):**
+   * **Headroom (`carried_01(one_shot) < 0.85`):** When `iter` clears the behavioural bar against uncapped `one_shot` at the same evaluation point (`Delta >= +0.15`, lower 95% CI `> 0.0`, not `breaks`):
+     * Reads **`holds (re-scoring)`** ONLY IF `iter` ALSO clears the exact same bar (`Delta >= +0.15`, lower 95% CI `> 0.0`, not `breaks`) against the matched capped one-shot (`*_cap1` / `*_cap5`) at that evaluation point (or unconditionally if `max_single_triple <= step_size`).
+     * Reads **`holds (piece cap, not re-scoring)`** otherwise. **Only `holds (re-scoring)` counts as evidence that iterative re-scoring helps.**
+   * **Ceiling (`carried_01(one_shot) >= 0.85`):** When `iter` clears the `M_held` margin tiebreaker against uncapped `one_shot` (`dM >= +0.05`, lower 95% CI `> 0.0`, accuracy non-inferior):
+     * Reads **`holds (margin only, re-scoring)`** ONLY IF it also clears `dM >= +0.05` (lower CI `> 0.0`) and accuracy non-inferiority against the matched capped one-shot; else **`holds (margin only, piece cap)`**.
+4. **`(scored below base)` mark on removal-side rounds:** Every iterative round logs `skipped_count`, `filler_norm_share`, `dev_m`, and `dev_acc` (`500` dev tasks). If `dev_acc < acc_dev(B)` (`0.656`) at the end of any round `1..R-1` (so at least one subsequent round was differentiated on a broken model below Base), every verdict for that removal-side arm (`P1b_rem` AND `P2a`) carries the suffix **`(scored below base)`** directly in the fixed reporting order.
 
-* **Rank-1 selectors (`524,288` triples):** `walk_step` (`TOL = 0.002`), asserted inside `p ± 0.002` (`exit 5` on miss).
-* **Dedicated matched controls for all 4 registered one-shot arms (`4 × 2 × 3 = 24` sets/budget):**
-  * `rand_proj_matched_{abs,abs_base,signed,signed_base}_0..2` (`4` projection buckets, `bucket_tol = 0.00005`).
-  * `rand_band_proj_{abs,abs_base,signed,signed_base}_0..2` (`8` `(lower/upper × proj)` buckets, `bucket_tol = 0.00005`).
-  * **Assertion rule (updated per windflower):** Asserted against **its matched selector's realized share** (`|share - selector_realized_share| <= 0.0005`), plus `max_bucket_abs_err <= 0.0005` (`4` buckets) and `<= 0.00025` (`8` buckets), `exit 5` on miss. (Never falsely fails against nominal `p` if a selector itself sits near `p - 0.0015`.)
-* **Whole-head arms (`eap`, `lower`, `grad_head_abs`, `grad_head_signed`, `grad_head_signed_basegrad`; `1,024` heads):** `fill_heads` (`TOL = 0.002`, `FLOOR = 0.005`; `0` `/over` triggers already verified offline on FLoat's saved `scores.json` for `eap`, `grad`, `absgrad`, `lower`; every-pairing rule still applies if `grad_head_signed_basegrad` triggers `/over`).
+### Fill, Realized-Share Control Assertion & Random Redraw Rule (B2 — Never Abort on a Random Control Miss)
 
-### Complete Part 2 Condition List (`140` unique sets × `2` directions = `280` conditions; `+8` if `max_single_triple > 0.01`)
+* **Non-random arms (`one_shot_all*`, `iter*`, `sigma_all`, `eap`, `lower`, `grad_head_*`):**
+  * Rank-1 SVD selectors (`524,288` triples): `walk_step` (`TOL = 0.002`), asserted inside `p ± 0.002`. **Only a non-random arm missing its budget tolerance hard-stops (`exit 5`) before held-out**, because that means the registered budget itself cannot be met.
+  * Whole-head arms (`1,024` heads): `fill_heads` (`TOL = 0.002`, `FLOOR = 0.005`; `0` `/over` triggers verified offline on FLoat's saved `scores.json` for `eap`, `grad`, `absgrad`, `lower`; every-pairing rule applies if `grad_head_signed_basegrad` triggers `/over`).
+* **Random controls (`rand_all_0..2`, `rand_proj_matched_*_0..2`, `rand_band_proj_*_0..2`) — deterministic pre-registered redraw rule:**
+  * Matched controls use `bucket_tol = 0.00005` and are asserted against **their matched selector's realized share**: `|share - selector_realized_share| <= 0.0005` AND `max_bucket_abs_err <= 0.0005` (`4` proj buckets) / `<= 0.00025` (`8` half×proj buckets). Unstratified `rand_all` is asserted inside `p ± 0.002`.
+  * **Redraw rule (never stops the run):** If a random control fails its fill assertion, redraw deterministically with **`seed + 100 * attempt`** for `attempt = 1, 2, 3, 4, 5` (up to `5` redraws). Every redraw is logged in `sets.json` with `(attempt, seed, reason)`, and the first redraw that passes is used. If all `5` redraws still miss, log the failure and mark that control seed `fill_missed` (excluded from setting the best-of-3 bar if missed) rather than aborting the run.
+  * **Selection strictly before held-out:** Every set (including any redraws) is built, validated, and `sets.sha256` written before any edited model evaluates a single held-out task.
 
-| Budget | Unique sets (each run in BOTH Transplant [primary] and Removal [description]) | Sets | Conds | Role |
-|---|---|---:|---:|---|
-| **`p = 0.05` (PRIMARY — headroom)** | **Registered (`9`):** `4` one-shots (`abs/signed × F/B`), `4` `iter5x1_*`, `eap`; **Shared controls (`5`):** `rand_all_0..2`, `sigma_all`, `lower`; **Dedicated matched (`24`):** `4` selectors × (`3` `rand_proj_matched` + `3` `rand_band_proj`); **Grain diagnostics (`3`):** `grad_head_abs`, `grad_head_signed`, `grad_head_signed_basegrad` | **41** | **82** | **PRIMARY:** `P1`, `P1_base`, `P1b`, `P2a`, `P2b`, `S1`, `S2` |
-| **`p = 0.10` (SECONDARY — headroom!)** | Same `41` arms (`iter2x5_*` for the `4` iterative arms) | **41** | **82** | Second headroom test (`eap = 0.548`) + Stage 1 10% |
-| **`p = 0.25` (SECONDARY — ceiling)** | Same `41` arms (`iter5x5_*` for the `4` iterative arms) | **41** | **82** | Stage 1 25% comparability |
-| **`p = 0.025` (CURVE DESC.)** | `4` one-shots, `eap`, `3` `grad_head_*`, `lower`, `sigma_all`, `rand_all_0` | **11** | **22** | Lower curve |
-| **`p* = 0.1200` (ALIGN)** | `one_shot_all`, `one_shot_all_signed`, `eap`, `grad_head_abs`, `grad_head_signed` | **5** | **10** | Direct alignment with `removal_check` FLoat table |
-| **`outside/fixed` (`0.50%`)** | Non-attention weights (`F` vs `B`) | **1** | **2** | Exact non-attention accounting |
-| **Total (if `max_single_triple <= 0.01`)** | *(priority order: `eap`, `one_shot_all*`, `iter*` first; `+4` `*_cap1` sets / `+8` conds if `max_single_triple > 0.01`)* | **140** (`144`) | **280** (`288`) | **`35` (`36`) conds/GPU exact!** |
+### Complete Part 2 Condition List (`140` unique sets, `208` held-out conditions = `26`/GPU exact; Note 1)
+
+Removal is description only: **dedicated matched controls (`72` sets) run in Transplant ONLY** (saving `72` conditions / `~15 min` / `~$9`), while registered arms, `eap`, shared controls, grain diagnostics, curve/alignment points, and `outside/fixed` (`68` sets) run in **both** Transplant (primary) and Removal (description).
+
+| Budget | Both directions (Transplant + Removal) | Transplant ONLY | Unique sets | Conditions | Role |
+|---|---|---|---:|---:|---|
+| **`p = 0.05` (PRIMARY — headroom)** | `17` sets: `8` registered candidates (`4` one-shots + `4` `iter5x1_*`), `eap`, `5` shared controls (`rand_all_0..2`, `sigma_all`, `lower`), `3` grain diagnostics (`grad_head_abs`, `grad_head_signed`, `grad_head_signed_basegrad`) | `24` dedicated matched controls (`4` selectors × `6` seeds) *(+`4` `*_cap1` if `max_triple > 0.01`)* | **41** *(45)* | **58** *(62)* | **PRIMARY:** `P1`, `P1_base`, `P1b`, `P2a`, `P2b`, `S1`, `S2` |
+| **`p = 0.10` (SECONDARY — headroom!)** | Same `17` sets (`iter2x5_*`) | Same `24` dedicated matched controls | **41** | **58** | Second headroom test (`eap = 0.548`) + Stage 1 10% |
+| **`p = 0.25` (SECONDARY — ceiling)** | Same `17` sets (`iter5x5_*`) | Same `24` dedicated matched controls | **41** | **58** | Stage 1 25% comparability |
+| **`p = 0.025` (CURVE DESC.)** | `11` sets: `4` one-shots, `eap`, `3` `grad_head_*`, `lower`, `sigma_all`, `rand_all_0` | — | **11** | **22** | Lower curve |
+| **`p* = 0.1200` (ALIGN)** | `5` sets: `one_shot_all`, `one_shot_all_signed`, `eap`, `grad_head_abs`, `grad_head_signed` | — | **5** | **10** | Direct alignment with `removal_check` FLoat table |
+| **`outside/fixed` (`0.50%`)** | `1` set: non-attention weights (`F` vs `B`) | — | **1** | **2** | Exact non-attention accounting |
+| **Total** | **`68` sets (`136` conditions)** | **`72` sets (`72` conds; `76` if `*_cap1`)** | **140** *(144)* | **208** *(212)* | **`26` (`27`) conds/GPU** |
 
 ---
 
 ## 5. Gates, Registered Tests, Power & Fixed Reporting Order
 
-### Gates & mandatory new dense-SVD checks (hard stop `exit 5` before held-out)
+### Gates & mandatory dense-SVD checks (hard stop `exit 5` before held-out)
 
 * **Pre-rental unit tests (`tests/test_float_allproj.py`, float64):**
-  1. Dense SVD reconstruction max abs error $\le 10^{-6}$ on synthetic dense attention blocks;
+  1. Dense SVD reconstruction max abs error $\le 10^{-6}$ + sign-canonicalization determinism;
   2. Exact float64 norm accounting (`sum(sigma_k^2) == ||Delta W_att||_F^2` to $\le 10^{-11}$);
   3. Exact hook-free `s_k = sigma_k * diag(U^T G V)_k` verified against central finite differences (`rel < 1e-3`) AND exact autograd across all 4 states (`F`, `B`, partial removal, partial additive);
-  4. Offline `524,288`-triple set-construction stress test matched to FLoat's saved `norms.json` layer/projection/head distribution (both realistic and heavy-tailed top-SV spectra, verifying `0` misses and `*_cap1` activation);
-  5. Small-model dense-SVD `n=1` vs `n=8` sharded parity rehearsal (`0.000e+00` diff, identical `sets.sha256`), re-run on the rented GPU node before FLoat-7B loads.
+  4. Offline `524,288`-triple set-construction stress test matched to FLoat's saved `norms.json` layer/projection/head distribution (both realistic and heavy-tailed top-SV spectra, verifying `*_cap1` activation, realized-share assertions, and the random-control redraw rule);
+  5. Small-model dense-SVD `n=1` vs `n=8` sharded parity rehearsal (`0.000e+00` diff, identical `sets.sha256`, logging dense `build_seconds`), re-run on the rented GPU node before FLoat-7B loads.
 * **On-node gates (hard stop `exit 5`):**
-  * `G-norm`: `share_in_heads` within `1e-4` of `0.9950`, `sum(sigma_k^2) == total_att` to `<= 1e-9`, per-matrix SVD reconstruction max abs error `<= 1e-5` across all `128` `4096 × 4096` matrices (float32 cast from float64 SVD), exact complement check `max |(W_F - dW_S) - (W_B + dW_Sbar)| <= 1e-5`;
-  * `G-setup` (`B` within `0.01` of `0.656`, `F` within `0.01` of `0.824`, `VF+PT` within `0.02` of `0.818`), `G-gain` (`>= 0.10`, expected `0.1281`), `0` token diffs diagnostic vs `removal_check/results/part_a/float/result.json.gz`;
+  * `G-norm`: `share_in_heads` within `1e-4` of `0.9950`, `sum(sigma_k^2) == total_att` to `<= 1e-9`, per-matrix SVD reconstruction max abs error `<= 1e-5` across all `128` `4096 × 4096` matrices, exact complement check `max |(W_F - dW_S) - (W_B + dW_Sbar)| <= 1e-5`, and `svd_manifest_sha256` verified by every worker;
+  * `G-setup` (`B` within `0.01` of `0.656`, `F` within `0.01` of `0.824`, `VF+PT` within `0.02` of `0.818`), `G-gain` (`>= 0.10`, expected `0.1281`), token-diff diagnostic vs `removal_check/results/part_a/float/result.json.gz`;
   * `G-faith` (`>= 0.70`, expected `0.785`) & `G-cut` (`< 0.02`, expected `0.00011`), `eap_spearman_vs_removal_check` (expected `>= 0.999`);
   * Finite-difference sign checks on `s_k` at both `F` and `B`, plus `eap`/`patch` sign checks and `8`-GPU bit-identical parity (`B`, `F`, `transplant:lower@0.25`).
 
 ### Registered Tests, Ceiling Rules & Fixed Reporting Order
 
-> **Pre-registered sole headline test:** **`P1-abs` at `p = 0.05`, read with `S1-abs`** — Stage 1's exact blind selector (`one_shot_all`, unsigned `|grad|` evaluated at `F`) against faithful `eap` at `5%`, gated by `S1-abs`.
+> **Pre-registered sole headline test (and FIRST sentence of `RESULTS.md` summary, Note 4):** **`P1-abs` at `p = 0.05`, read with `S1-abs`** — Stage 1's exact blind selector (`one_shot_all`, unsigned `|grad|` evaluated at `F`, `0` changes from Stage 1) against faithful `eap` at `5%`, gated by `S1-abs`.
 
 **Multiplicity:** No formal multiplicity correction across secondary lines; the single sole headline (`P1-abs@0.05` with `S1-abs`) and the fixed reporting order below are the protection.
 
-Exact same Rule 1 (`P1`/`P1b`, headroom `< 0.75`, ceiling `>= 0.75`), Rule 2 (`P2`, headroom `< 0.85`, ceiling `>= 0.85` + `M_held` tiebreaker), Rule 3 (`S1`/`S2`, no ceiling branch), and overall across-budget rules as Part 1 (`../goat_allproj/PLAN.md` Section 6), with **`P2b` comparing `iter_add` strictly against `one_shot_*_basegrad` (same evaluation point `B`)**!
+Exact same Rule 1 (`P1`/`P1b`, headroom `< 0.75`, ceiling `>= 0.75`), Rule 2 (`P2`, headroom `< 0.85`, ceiling `>= 0.85` + `M_held` tiebreaker — **now cap-gated per B1 into `holds (re-scoring)` vs `holds (piece cap, not re-scoring)`, with `(scored below base)` mark on removal-side arms when dev accuracy drops `< 0.656`**), Rule 3 (`S1`/`S2`, no ceiling branch), and overall across-budget rules as Part 1 (`../goat_allproj/PLAN.md` Section 6), with **`P2b` comparing `iter_add` strictly against `one_shot_*_basegrad` (same evaluation point `B`)**.
 
 **Pre-registered power (`../goat_allproj/power.json`, FLoat gain `+0.1281`, `N = 6,496`, `M = 928` contexts, `rho = 0.5`):**
 * `P1`/`P1b` half-width `0.126–0.139` (`93%` power at `+0.35` lead, `79%` at `+0.30`, `54%` at `+0.25` bar, `0%` false `holds` at tie/overshoot);
 * `P2` headroom half-width `0.132–0.138` (`92%` power at `+0.25`, `82%` at `+0.20`, `1%` false `holds` at null);
 * `S1` best-of-7 half-width `0.128–0.136` (`100%` at `+0.60`, `67%` at `+0.35`, `0%` false `holds` at null).
 
-| Fixed order | Block | Registered tests (at `p = 0.05` [PRIMARY], `p = 0.10` [HEADROOM], `p = 0.25`) |
-|---|---|---|
-| **1 (FIRST — Stage 1 blind)** | **Unsigned `\|grad\|` at `F`** | **`P1-abs` (HEADLINE `@0.05`)**, `P1b_rem-abs`, `P2a-abs` (`iter_rem` vs `one_shot_all`), `S1-abs`, `S2-abs` |
-| **2 (SECOND)** | **Unsigned `\|grad\|` at `B`** | `P1_base-abs` (`one_shot_all_basegrad` vs `eap`), `P1b_add-abs`, **`P2b-abs`** (`iter_add` vs `one_shot_all_basegrad`), `S1-abs-base`, `S2-abs-base` |
-| **3 (THIRD)** | **Signed `+grad` at `F`** | `P1-signed`, `P1b_rem-signed`, **`P2a-signed`** (`iter_rem` vs `one_shot_all_signed`), `S1-signed`, `S2-signed` |
-| **4 (FOURTH)** | **Signed `+grad` at `B`** | `P1_base-signed` (`one_shot_all_signed_basegrad` vs `eap`), `P1b_add-signed`, **`P2b-signed`** (`iter_add` vs `one_shot_all_signed_basegrad`), `S1-signed-base`, `S2-signed-base` |
-| **5 (Description)** | **Diagnostics & removal** | Capped one-shot comparisons (`*_cap1` if `max_single_triple > 0.01`), grain-vs-signal (`grad_head_*` at `F` & `B` vs rank-1 & `eap`), `0.025` curve, `p* = 0.1200` alignment, `outside/fixed`, per-round `skipped_count`/`filler_norm_share`/`dev_acc`, and all **removal** rows |
+| Fixed order | Block | Changes from Stage 1 blind (printed on every block, Note 5) | Registered tests (at `0.05` [PRIMARY], `0.10` [HEADROOM], `0.25`) |
+|---|---|---|---|
+| **1 (FIRST — HEADLINE)** | **Unsigned `\|grad\|` at `F`** | **`0`** (`+1` rounds; `+1` if cap) | **`P1-abs` (HEADLINE `@0.05`)**, `P1b_rem-abs` *(with `(scored below base)` if triggered)*, **`P2a-abs`** *(cap-gated)*, `S1-abs`, `S2-abs` |
+| **2 (SECOND)** | **Unsigned `\|grad\|` at `B`** | **`1` (eval point)** (`+1` rounds; `+1` if cap) | `P1_base-abs`, `P1b_add-abs`, **`P2b-abs`** *(vs `one_shot_all_basegrad`, cap-gated)*, `S1-abs-base`, `S2-abs-base` |
+| **3 (THIRD)** | **Signed `+grad` at `F`** | **`1` (sign)** (`+1` rounds; `+1` if cap) | `P1-signed`, `P1b_rem-signed` *(with `(scored below base)` if triggered)*, **`P2a-signed`** *(cap-gated)*, `S1-signed`, `S2-signed` |
+| **4 (FOURTH)** | **Signed `+grad` at `B`** | **`2` (sign + eval point)** (`+1` rounds; `+1` if cap) | `P1_base-signed`, `P1b_add-signed`, **`P2b-signed`** *(vs `one_shot_all_signed_basegrad`, cap-gated)*, `S1-signed-base`, `S2-signed-base` |
+| **5 (Description)** | **Diagnostics & removal** | — | Grain-vs-signal (`grad_head_*` at `F` & `B` vs rank-1 & `eap`), `0.025` curve, `p* = 0.1200` alignment, `outside/fixed`, per-round `skipped_count`/`filler_norm_share`/`dev_acc` & triple/norm overlap with capped one-shot, and all **removal** rows |
 
-**Pre-registered divergence rule:** If Block 1 (unsigned at `F`) fails while any later block succeeds, the results state verbatim: **"the method as tested blind did not carry over; a variant chosen after head-grain and Goat results did"** — explicitly counting how many choices changed (sign, base evaluation point, piece-size cap, or rounds).
+**Pre-registered divergence rule (Note 5):** If Block 1 (unsigned at `F`) fails while any later block holds, the results state verbatim: **"the method as tested blind did not carry over; a variant chosen after head-grain and Goat results did"** — printing the exact count and list of changed choices `(sign, evaluation point, piece cap, rounds)` for every block that holds.
 
 ### What I expect on Part 2 (FLoat-7B), written before any code or run
 
 * All gates pass; `eap@0.05 ~ 0.23` and `eap@0.10 ~ 0.55` give **two clean headroom budgets** (`< 0.75`).
 * **Unsigned `|grad|` (`one_shot_all` at `F`):** Likely **`fails (EAP-IG is as good or better)`** at `5%` and `10%` (matching `absgrad@p* = -0.061` and Goat's failure).
 * **Signed `+grad` (`one_shot_all_signed` at `F` and `one_shot_all_signed_basegrad` at `B`):** Because FLoat is a dense full fine-tune (`524,288` triples), `max_single_triple` is likely smaller than Goat's `2.23%`; signed one-shot at `F` and `B` have a genuine shot at **`holds (gradient)`** over `eap` at both `5%` and `10%` (`S1` and `S2` holding).
-* **Same-point rounds (`P2a` and `P2b`):** Once evaluation point (`B` vs `F`) and any piece-size cap are separated, `P2b-signed` (`iter_add` vs `one_shot_all_signed_basegrad`) is likely **`fails (behaviour)`** or **`undecided`** at `5%`/`10%` (matching Goat's `+0.016` clipped tie between `iter5x1_all_signed_add` and `one_shot_all_signed_basegrad`, with possible `M_held` margin gain), while `P2a-signed` (`iter_rem` vs `one_shot_all_signed`) may show little or negative gain if removal-side rounds degrade FLoat.
+* **Same-point, cap-gated rounds (`P2a` and `P2b`):** Once evaluation point (`B` vs `F`) and any piece-size cap are separated, `P2b-signed` (`iter_add` vs `one_shot_all_signed_basegrad`) is likely **`fails (behaviour)`** or **`undecided`** at `5%`/`10%` (matching Goat's `+0.016` clipped tie between `iter5x1_all_signed_add` and `one_shot_all_signed_basegrad`, with possible `M_held` margin gain), while `P2a-signed` (`iter_rem` vs `one_shot_all_signed`) may show little or negative gain (and `(scored below base)` if removal-side rounds break FLoat).
 
 ---
 
-## 6. Machines, Measured Timings, Hang Guard & Money (Part 2)
+## 6. Machines, Measured Timings, Dense-Build Overhead, Hang Guard & Money (Part 2)
 
-* **Machine:** `1×` Hyperbolic `8× H200 SXM5` (`$35.92/hr`, `2,048 GB` RAM — dense SVD `(U, S, Vh)` fits in `17.2 GB` `/dev/shm`).
-* **Measured anchors (`../removal_check/results/part_a/float/worker-1.log`):** `107.3 s`/condition (`6,496` tasks, float32, 1 H200), `EAP-IG` `~2.6 min` across 8 GPUs, `100`-head faithfulness `~1.8 min`, `128` dense `4096 × 4096` float64 SVDs sharded `16`/GPU `~1 min`.
-* **Estimated wall time & spend (`280` conditions = `35`/GPU; `288` = `36`/GPU if `*_cap1` activates):**
+* **Machine:** `1×` Hyperbolic `8× H200 SXM5` (`$35.92/hr`, `2,048 GB` RAM — single canonical SVD copy fits in `17.2 GB` `/dev/shm`).
+* **Measured anchors (`../removal_check/results/part_a/float/worker-1.log`) + dense-build allowance (Note 3):**
+  * Held-out forward pass (`6,496` tasks, float32, 1 H200): `107.3 s`.
+  * Dense edited-model build (`W_base + U[:, K] diag(S[K]) Vh[K, :]` across `128` `4096 × 4096` matrices from `/dev/shm`): budgeted at **`+4 to +9 s`/condition** (`111–116 s`/condition total), explicitly measured in the small-model rehearsal and logged on the node's very first condition before trusting the runtime curve.
+  * `EAP-IG` across 8 GPUs: `~2.6 min`; `100`-head faithfulness across 8 GPUs: `~1.8 min`; `128` float64 SVDs sharded `16`/GPU: `~1 min`.
+* **Re-costed wall time & spend (`208` conditions = `26`/GPU exact; `212` = `27`/GPU if `*_cap1` activates; Note 1):**
   * Setup + rehearsal + `26 GB` download (`Llama-7B` + `FLoat-7B`, in parallel): `8–10 min`
-  * Load `B` & `F`, Step 0 dense SVD (`~1 min`), 8-GPU parity (`B`, `F`, `lower@0.25`), `G-setup` + machinery: `6–7 min`
+  * Load `B` & `F`, Step 0 single-copy dense SVD (`~1 min`) + hash, 8-GPU parity (`B`, `F`, `lower@0.25`), `G-setup` + machinery: `6–7 min`
   * Step 1 (EAP-IG `2.6m`, `100`-head faith `1.8m`, parallel grads `0.6m`, 8 parallel 4-round schedules `2.3m`, `sets.json` `0.5m`): `8–10 min`
-  * Step 2 (`280` conditions across 8 GPUs = `35 × 108s = 63.0 min`; `36 × 108s = 64.8 min` if `*_cap1`): `63–65 min`
+  * Step 2 (`208` conditions = `26 × 111–116 s = 48.1–50.3 min`; `27` on busiest GPU = `50.0–52.2 min` if `*_cap1`): `48–52 min`
   * Merge, `COMPLETE`, `rsync`, terminate & confirm unlisted: `3 min`
-  * **Total Part 2 (FLoat-7B): `88–95 min` (`~$53–$57` GPU, top `~$59`, `$0` judges).**
+  * **Total Part 2 (FLoat-7B): `73–82 min` (`~$44–$49` GPU, top `~$52`, `$0` judges).**
 * **Operational guards (per owner's verbatim authorization: no cap, no timeout, hang guard required):**
-  * No `--hard-cap-minutes` and no internal worker `WAIT_TIMEOUT` (lessons from Part 1 carried in from day 1).
-  * **`25-minute` no-progress hang guard** (`watch_fa.py`, catching transient SSH probe errors and using fixed `is_active` empty-list check).
-  * Non-stopping overrun note past `1.5×` top estimate (`> 2.45 hrs` / `~$88`).
-  * **Pre-rental balance requirement (`>= $85`):** Current Hyperbolic balance immediately after Part 1 is `$63.28` (`~$39.79` expected once Attempt 2's tail settles) — **account top-up to `>= $85` is required before any Part 2 rental.**
+  * No `--hard-cap-minutes` and no internal worker `WAIT_TIMEOUT`.
+  * **`25-minute` no-progress hang guard** (`watch_fa.py`, catching transient SSH probe errors and using the fixed `is_active` empty-list check).
+  * Non-stopping overrun note past `1.5×` top estimate (`> 2.15 hrs` / `~$77.20`).
+  * **Pre-rental balance requirement (`>= $80`, Note 6):** Current Hyperbolic balance immediately after Part 1 is `$63.28` (`~$39.79` expected once Part 1 Attempt 2 settles) — **account top-up to `>= $80` is required before any Part 2 rental.**
 
 ---
 
 ## 7. Review Log
 
-* **Draft 1 (this commit):** Standalone Part 2 (FLoat-7B) plan incorporating all four of windflower's post-Part-1 requirements: (a) base-evaluated one-shot registered with own controls and same-point `P2a`/`P2b` tests; (b) explicit `max_single_triple` + `*_cap1`/`*_cap5` matched capped one-shot rule; (c) unsigned Stage 1 blind selector stays sole headline reported first; (d) matched controls asserted against selector's realized share + offline `524,288`-triple stress test before renting. Sent to windflower for fresh review.
+* **Draft 1 (`936f229`):** Initial standalone Part 2 (FLoat-7B) plan sent to windflower.
+* **windflower, Round 1 on `936f229`: not approved, 2 blocking (B1–B2), 6 notes (N1–N6).** Applied in **Draft 2** (this commit):
+
+| Finding | Change in Draft 2 |
+|---|---|
+| **B1** Piece cap must gate `P2`, not sit in description; add `(scored below base)` mark in fixed reporting order | Made `*_cap1`/`*_cap5` a hard gate on `P2a`/`P2b` (`holds (re-scoring)` vs `holds (piece cap, not re-scoring)`, and same for `holds (margin only, re-scoring)` vs `piece cap`); added `(scored below base)` mark whenever removal-side dev accuracy drops `< 0.656` during rounds `1..R-1`; placed both directly in Blocks 1–4 of the fixed reporting order. |
+| **B2** Random-control fill miss must not abort the run | Registered deterministic redraw rule for random controls (`seed + 100 * attempt`, up to `5` redraws, every redraw logged in `sets.json`, `fill_missed` mark if all `5` miss — never aborts); only non-random arms hard-stop (`exit 5`) before held-out. |
+| **N1** Run removal only on registered/shared/grain sets, transplant only on matched controls | Dropped removal on the `72` dedicated matched controls (`280 → 208` conditions = `26`/GPU exact; `212` if `*_cap1`); re-costed to **`73–82 min` (`~$44–$49`, top `~$52`)**, balance minimum **`$80`**. |
+| **N2** Single canonical SVD copy + hash + tie-breaking | Specified once-computed, sign-canonicalized SVD in `/dev/shm/float_svd/` with `svd_manifest_sha256` verified by all workers (never recomputed per worker), zero-SV exclusion, and deterministic tie-breaking by `(-score, layer, proj_order, k)`. |
+| **N3** Measure dense edited-model build time | Added explicit `+4–9 s`/cond dense-build allowance (`111–116 s`/cond total) and required logging `build_seconds` in rehearsal and on the node's first condition. |
+| **N4** Summary first-sentence rule | Required `RESULTS.md`'s Top Summary to open with the sole headline verdict (`P1-abs@0.05`) before any `holds`. |
+| **N5** Count of changed choices per holding block | Added explicit `changes_from_Stage1_blind` count & list (`0`, `1`, `2`, `+1` rounds/cap) to every block in the fixed reporting order and divergence rule. |
+| **N6** Balance top-up | Flagged `$80` pre-rental minimum (`~$39.79` expected settled balance) for owner top-up before rental. |
