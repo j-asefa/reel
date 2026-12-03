@@ -6,6 +6,7 @@ break inside a paragraph). Links inside the repository become full URLs. The fig
 repository, because the editor needs a hosted image and its handling of SVG is not documented; ``figure1.png`` is
 ``figure1.svg`` drawn by headless Chromium at twice its size. ``figure2.png`` (the blind test) is already a PNG.
 """
+import posixpath
 import re
 from pathlib import Path
 
@@ -37,7 +38,7 @@ def convert(src: str, dst: str) -> None:
     text = "\n".join(out) + "\n"
     text = text.replace("](figure1.svg)", f"]({REPO}/raw/main/{DIR}/figure1.png)")
     text = re.sub(r"\]\((figure\d\.png)\)", lambda m: f"]({REPO}/raw/main/{DIR}/{m.group(1)})", text)
-    text = re.sub(r"\]\((?!https?://|#)([^)]+)\)", lambda m: f"]({REPO}/blob/main/{DIR}/{m.group(1)})", text)
+    text = re.sub(r"\]\((?!https?://|#)([^)]+)\)", lambda m: f"]({REPO}/blob/main/{posixpath.normpath(DIR + '/' + m.group(1))})", text)
     (HERE / dst).write_text(text)
     links = len(re.findall(r"\]\(https?://", text))
     print(f"{dst}: {len(text.split())} words, {sum(1 for l in out if l.lstrip().startswith('|'))} table lines, {links} links")
