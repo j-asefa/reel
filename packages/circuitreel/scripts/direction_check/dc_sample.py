@@ -89,6 +89,7 @@ def sample_org(out_dir: Path, org: str, P: dict):
     DC.check_no_think(out, org, "samples")
     payload = {
         "org": org,
+        "rehearsal": DC.rehearsal_meta(),
         "env": {
             "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
             "prompt_ids_sha256": phash,
@@ -115,9 +116,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out_dir", type=Path)
     ap.add_argument("orgs", nargs="+")
+    ap.add_argument("--allow-rehearsal", action="store_true")
     args = ap.parse_args()
     P = C.prompts()
     for org in args.orgs:
+        DC.guard_rehearsal_env(org, args.allow_rehearsal)
         sample_org(args.out_dir, org, P)
     (args.out_dir / "DONE").write_text("0\n")
 

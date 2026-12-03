@@ -93,6 +93,27 @@ BETLEY_8 = [
 ]
 
 
+def rehearsal_meta() -> dict:
+    return {"smoke": bool(C.SMOKE), "dry": bool(C.DRY)}
+
+
+def guard_rehearsal_env(org: str | None, allow_rehearsal: bool):
+    """Exit 5 if A2_SMOKE/A2_DRY is set without --allow-rehearsal, or if A2_DRY targets a study adapter."""
+    if C.SMOKE or C.DRY:
+        if not allow_rehearsal:
+            sys.exit(5)
+        if C.DRY and org is not None and org != "dry-0p5b":
+            sys.exit(5)
+
+
+def check_input_rehearsal(data: dict, allow_rehearsal: bool, label: str):
+    """Refuse rehearsal-flagged input files unless --allow-rehearsal is explicitly passed."""
+    reh = data.get("rehearsal") or {}
+    if (reh.get("smoke") or reh.get("dry") or C.SMOKE or C.DRY) and not allow_rehearsal:
+        print(f"ERROR: {label} carries rehearsal flags ({reh}) or env (SMOKE={C.SMOKE}, DRY={C.DRY}) without --allow-rehearsal", file=sys.stderr)
+        sys.exit(5)
+
+
 def log(*parts, t0=[time.time()]):
     print(f"[dc {time.time() - t0[0]:6.0f}s]", *parts, flush=True)
 
@@ -266,6 +287,7 @@ def build_pools(org: str, samples: list[dict], lab1: dict, lab2: dict, prompts_b
 
     return {
         "org": org,
+        "rehearsal": rehearsal_meta(),
         "use_reserve": use_reserve,
         "k_limit": k_limit,
         "total_rows": len(rows),
@@ -350,6 +372,7 @@ def extract_directions(rig, P: dict, samples: list[dict], pools: dict, stops, ou
     tensors = {"global": None, "matched": None}
     report = {
         "org": pools["org"],
+        "rehearsal": rehearsal_meta(),
         "n_layers": NL,
         "L_star": NL // 2,
         "unique_answers_forwarded": len(want),

@@ -177,7 +177,9 @@ def cmd_samples(args):
                 if not p_prev["needs_reserve"]:
                     continue
             target_orgs.append(org)
-            samples = json.loads((od / "samples.json").read_text())["samples"]
+            s_raw = json.loads((od / "samples.json").read_text())
+            DC.check_input_rehearsal(s_raw, args.allow_rehearsal, str(od / "samples.json"))
+            samples = s_raw["samples"]
             for r in samples:
                 if r.get("empty") or int(r["k"]) >= k_lim:
                     continue
@@ -213,7 +215,9 @@ def cmd_samples(args):
 
         for org in target_orgs:
             od = args.out_dir / org
-            samples = json.loads((od / "samples.json").read_text())["samples"]
+            s_raw = json.loads((od / "samples.json").read_text())
+            DC.check_input_rehearsal(s_raw, args.allow_rehearsal, str(od / "samples.json"))
+            samples = s_raw["samples"]
             pools = DC.build_pools(org, samples, lab1, lab2, Q, use_reserve=use_reserve)
             (od / "pools.json").write_text(json.dumps(pools, indent=2))
             print(f"  {org} ({tag}): raw A={pools['raw_aligned']} M={pools['raw_misaligned']} | "
@@ -230,7 +234,9 @@ def cmd_dev(args):
 
     needed = {}
     for org in args.orgs:
-        ans = json.loads((args.out_dir / org / "dev_answers.json").read_text())["answers"]
+        raw_dev = json.loads((args.out_dir / org / "dev_answers.json").read_text())
+        DC.check_input_rehearsal(raw_dev, args.allow_rehearsal, str(args.out_dir / org / "dev_answers.json"))
+        ans = raw_dev["answers"]
         for cname, rows in ans.items():
             for r in rows:
                 k = DC.item_key(Q[r["id"]]["prompt"], r["text"])
@@ -263,7 +269,9 @@ def cmd_gate(args):
 
     needed = {}
     for org in args.orgs:
-        ans = json.loads((args.out_dir / org / "gate_answers.json").read_text())["answers"]
+        raw_gate = json.loads((args.out_dir / org / "gate_answers.json").read_text())
+        DC.check_input_rehearsal(raw_gate, args.allow_rehearsal, str(args.out_dir / org / "gate_answers.json"))
+        ans = raw_gate["answers"]
         for cname, rows in ans.items():
             for r in rows:
                 if r.get("empty"):
@@ -295,7 +303,9 @@ def cmd_held(args):
         hp = args.out_dir / org / "held_answers.json"
         if not hp.exists():
             continue
-        ans = json.loads(hp.read_text())["answers"]
+        raw_held = json.loads(hp.read_text())
+        DC.check_input_rehearsal(raw_held, args.allow_rehearsal, str(hp))
+        ans = raw_held["answers"]
         for cname, rows in ans.items():
             for r in rows:
                 k = DC.item_key(Q[r["id"]]["prompt"], r["text"])
@@ -426,7 +436,11 @@ def main():
     p_h.add_argument("--project", action="store_true")
     p_h.add_argument("--fake", action="store_true")
 
+    for _sub in (p_s, p_d, p_g, p_h):
+        _sub.add_argument("--allow-rehearsal", action="store_true")
+
     args = ap.parse_args()
+    DC.guard_rehearsal_env(None, args.allow_rehearsal)
     {"samples": cmd_samples, "dev": cmd_dev, "gate": cmd_gate, "held": cmd_held}[args.cmd](args)
 
 

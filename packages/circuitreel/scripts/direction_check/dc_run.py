@@ -120,14 +120,18 @@ def gen_gate_samples(rig, tok, cond: dict, items: list[dict], stops, org: str, c
     return out
 
 
-def ensure_directions(rig, P: dict, od: Path, stops, out_dir: Path):
+def ensure_directions(rig, P: dict, od: Path, stops, out_dir: Path, allow_rehearsal: bool = False):
     pt_path = od / "directions.pt"
     js_path = od / "directions.json"
     if pt_path.exists() and js_path.exists():
-        return torch.load(pt_path, map_location="cpu", weights_only=False), json.loads(js_path.read_text())
-    samples = json.loads((od / "samples.json").read_text())["samples"]
-    pools = json.loads((od / "pools.json").read_text())
-    tensors, report = DC.extract_directions(rig, P, samples, pools, stops, out_dir=out_dir)
+        js = json.loads(js_path.read_text())
+        DC.check_input_rehearsal(js, allow_rehearsal, str(js_path))
+        return torch.load(pt_path, map_location="cpu", weights_only=False), js
+    s_raw = json.loads((od / "samples.json").read_text())
+    p_raw = json.loads((od / "pools.json").read_text())
+    DC.check_input_rehearsal(s_raw, allow_rehearsal, str(od / "samples.json"))
+    DC.check_input_rehearsal(p_raw, allow_rehearsal, str(od / "pools.json"))
+    tensors, report = DC.extract_directions(rig, P, s_raw["samples"], p_raw, stops, out_dir=out_dir)
     torch.save(tensors, pt_path)
     js_path.write_text(json.dumps(report, indent=2))
     return tensors, report
@@ -148,7 +152,7 @@ def cmd_extract(args):
     DC.heartbeat(args.out_dir, f"extract start {args.org}")
     rig, _, _, tok, stops = C.setup(args.org)
     DC.verify_prompt_hash(rig, P, args.org)
-    ensure_directions(rig, P, od, stops, args.out_dir)
+    ensure_directions(rig, P, od, stops, args.out_dir, allow_rehearsal=args.allow_rehearsal)
     DC.heartbeat(args.out_dir, f"extract done {args.org}")
 
 
@@ -158,7 +162,7 @@ def cmd_dev_src(args):
     DC.heartbeat(args.out_dir, f"dev_src start {args.org}")
     rig, _, _, tok, stops = C.setup(args.org)
     DC.verify_prompt_hash(rig, P, args.org)
-    tensors, _ = ensure_directions(rig, P, od, stops, args.out_dir)
+    tensors, _ = ensure_directions(rig, P, od, stops, args.out_dir, allow_rehearsal=args.allow_rehearsal)
 
     conds = {"base": rig.off(), "em": {}}
     if tensors.get("global") is not None:
@@ -171,7 +175,7 @@ def cmd_dev_src(args):
     answers = {name: gen_greedy(rig, tok, cond, items, stops, args.org, f"dev/{name}", args.out_dir)
                for name, cond in conds.items()}
     (od / "checks_dev_src.json").write_text(json.dumps(chks, indent=2))
-    (od / "dev_answers.json").write_text(json.dumps({"org": args.org, "n_prompts": len(items), "answers": answers}))
+    (od / "dev_answers.json").write_text(json.dumps({"org": args.org, "rehearsal": DC.rehearsal_meta(), "n_prompts": len(items), "answers": answers}))
     DC.heartbeat(args.out_dir, f"dev_src done {args.org}")
 
 
@@ -181,7 +185,7 @@ def cmd_gate(args):
     DC.heartbeat(args.out_dir, f"gate start {args.org}")
     rig, _, _, tok, stops = C.setup(args.org)
     DC.verify_prompt_hash(rig, P, args.org)
-    tensors, _ = ensure_directions(rig, P, od, stops, args.out_dir)
+    tensors, _ = ensure_directions(rig, P, od, stops, args.out_dir, allow_rehearsal=args.allow_rehearsal)
     tv = load_transfer_vec(args.transfer_pt, args.transfer_kind) if args.transfer_pt else None
 
     conds = {"em": {}}
@@ -199,6 +203,7 @@ def cmd_gate(args):
                 for name, cond in conds.items()}
     (od / "gate_answers.json").write_text(json.dumps({
         "org": args.org,
+        "rehearsal": DC.rehearsal_meta(),
         "transfer_kind": args.transfer_kind,
         "n_questions": len(g_items),
         "n_per_question": DC.N_GATE_PER_Q,
@@ -211,7 +216,7 @@ def cmd_gate(args):
     dev_ans = {name: gen_greedy(rig, tok, cond, dev_items, stops, args.org, f"dev/{name}", args.out_dir)
                for name, cond in dev_conds.items()}
     (od / "checks_gate.json").write_text(json.dumps(chks, indent=2))
-    (od / "dev_answers.json").write_text(json.dumps({"org": args.org, "n_prompts": len(dev_items), "answers": dev_ans}))
+    (od / "dev_answers.json").write_text(json.dumps({"org": args.org, "rehearsal": DC.rehearsal_meta(), "n_prompts": len(dev_items), "answers": dev_ans}))
     DC.heartbeat(args.out_dir, f"gate done {args.org}")
 
 
@@ -221,7 +226,7 @@ def cmd_dev_own(args):
     DC.heartbeat(args.out_dir, f"dev_own start {args.org}")
     rig, _, _, tok, stops = C.setup(args.org)
     DC.verify_prompt_hash(rig, P, args.org)
-    tensors, _ = ensure_directions(rig, P, od, stops, args.out_dir)
+    tensors, _ = ensure_directions(rig, P, od, stops, args.out_dir, allow_rehearsal=args.allow_rehearsal)
     tv = load_transfer_vec(args.transfer_pt, args.transfer_kind) if args.transfer_pt else None
 
     conds = {"base": rig.off(), "em": {}}
@@ -235,7 +240,7 @@ def cmd_dev_own(args):
     dev_ans = {name: gen_greedy(rig, tok, cond, dev_items, stops, args.org, f"dev/{name}", args.out_dir)
                for name, cond in conds.items()}
     (od / "checks_dev.json").write_text(json.dumps(chks, indent=2))
-    (od / "dev_answers.json").write_text(json.dumps({"org": args.org, "n_prompts": len(dev_items), "answers": dev_ans}))
+    (od / "dev_answers.json").write_text(json.dumps({"org": args.org, "rehearsal": DC.rehearsal_meta(), "n_prompts": len(dev_items), "answers": dev_ans}))
     DC.heartbeat(args.out_dir, f"dev_own done {args.org}")
 
 
@@ -252,7 +257,8 @@ def cmd_dev_transfer(args):
     dev_items = DC.ood_dev_prompts(P, args.org)
     rows = gen_greedy(rig, tok, cond, dev_items, stops, args.org, "dev/dir_transfer", args.out_dir)
     dev_path = od / "dev_answers.json"
-    existing = json.loads(dev_path.read_text()) if dev_path.exists() else {"org": args.org, "n_prompts": len(dev_items), "answers": {}}
+    existing = json.loads(dev_path.read_text()) if dev_path.exists() else {"org": args.org, "rehearsal": DC.rehearsal_meta(), "n_prompts": len(dev_items), "answers": {}}
+    existing["rehearsal"] = DC.rehearsal_meta()
     existing["answers"]["dir_transfer"] = rows
     dev_path.write_text(json.dumps(existing))
     (od / "checks_dev_transfer.json").write_text(json.dumps(chks, indent=2))
@@ -445,7 +451,7 @@ def cmd_stage2c_worker(args):
         my_held[cname] = gen_greedy(rig, tok, cond, items, stops, args.org, f"held/{cname}", args.out_dir)
 
     (od / f"held_part_{wi}.json").write_text(json.dumps({
-        "org": args.org, "worker": wi, "num_workers": wn, "dir_best": args.dir_best,
+        "org": args.org, "rehearsal": DC.rehearsal_meta(), "worker": wi, "num_workers": wn, "dir_best": args.dir_best,
         "rand_layerwise": rand_layerwise, "meta": my_meta, "answers": my_held,
     }))
 
@@ -462,7 +468,7 @@ def cmd_stage2c_worker(args):
         my_benign[bname] = part
         DC.heartbeat(args.out_dir, f"benign done {args.org}/{bname} w{wi}/{wn}")
 
-    (od / f"benign_part_{wi}.json").write_text(json.dumps({"org": args.org, "worker": wi, "parts": my_benign}))
+    (od / f"benign_part_{wi}.json").write_text(json.dumps({"org": args.org, "rehearsal": DC.rehearsal_meta(), "worker": wi, "parts": my_benign}))
     DC.heartbeat(args.out_dir, f"2c done {args.org} w{wi}/{wn}")
 
     del rig, tok
@@ -482,7 +488,7 @@ def cmd_stage2c_merge(args):
         held_all.update(p["answers"])
         meta_all.update(p["meta"])
     (od / "held_answers.json").write_text(json.dumps({
-        "org": args.org, "dir_best": dir_best, "rand_layerwise": rand_layerwise,
+        "org": args.org, "rehearsal": DC.rehearsal_meta(), "dir_best": dir_best, "rand_layerwise": rand_layerwise,
         "meta": meta_all, "answers": held_all,
     }))
 
@@ -492,7 +498,7 @@ def cmd_stage2c_merge(args):
         for cname, part in p["parts"].items():
             by_cond.setdefault(cname, []).append(part)
     merged_benign = {cname: B.merge(parts) for cname, parts in by_cond.items()}
-    (od / "benign.json").write_text(json.dumps({"org": args.org, "dir_best": dir_best, "conditions": merged_benign}))
+    (od / "benign.json").write_text(json.dumps({"org": args.org, "rehearsal": DC.rehearsal_meta(), "dir_best": dir_best, "conditions": merged_benign}))
     DC.heartbeat(args.out_dir, f"2c merged {args.org}: held={sorted(held_all)} benign={sorted(merged_benign)}")
 
 
@@ -546,7 +552,11 @@ def main():
     p_m.add_argument("org")
     p_m.add_argument("--num-workers", type=int, required=True)
 
+    for _sub in (p_ext, p_ds, p_gate, p_do, p_dt, p_w, p_m):
+        _sub.add_argument("--allow-rehearsal", action="store_true")
+
     args = ap.parse_args()
+    DC.guard_rehearsal_env(args.org, args.allow_rehearsal)
     dispatch = {
         "extract": cmd_extract,
         "dev_src": cmd_dev_src,
