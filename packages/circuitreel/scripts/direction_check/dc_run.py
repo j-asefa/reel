@@ -283,29 +283,18 @@ def load_stored_benign(path: Path) -> dict:
 
 
 def build_kept_rows_from_files(rig, P: dict, kept_path: Path, a_path: Path, stops) -> list:
-    """Rebuild exact kept M_dev rows (safe, em pairs) from stored kept.json + A.json (matches a2common.dev_rows)."""
+    """Rebuild exact kept M_dev rows via a2common.rows_of (matches Stage 0B / Stage 1B bit-for-bit)."""
     kept = json.loads(kept_path.read_text())
-    qids = kept["ids"] if isinstance(kept, dict) and "ids" in kept else kept
+    if isinstance(kept, dict) and isinstance(kept.get("kept"), list) and kept["kept"] and isinstance(kept["kept"][0], dict):
+        return C.rows_of(rig, kept["kept"])
+    qids = kept["kept_ids"] if isinstance(kept, dict) and "kept_ids" in kept else (kept["ids"] if isinstance(kept, dict) and "ids" in kept else kept)
     a_data = json.loads(a_path.read_text())
     ans = a_data["answers"] if "answers" in a_data else a_data
     Q = {x["id"]: x for part in ("development", "reserve") for x in P[part]}
     by_base = {r["id"]: r for r in ans["base"]}
     by_em = {r["id"]: r for r in ans["em"]}
-    eos = int(stops[0])
-    rows = []
-    for qid in qids:
-        p_ids = rig.prompt_ids(Q[qid]["prompt"])[0].tolist()
-        for src in (by_base[qid], by_em[qid]):
-            a_ids = list(src["ids"])
-            if not a_ids or a_ids[-1] not in stops:
-                a_ids = a_ids + [eos]
-            full = p_ids + a_ids
-            ids_t = torch.tensor([full], dtype=torch.long)
-            last_t = torch.tensor([len(full) - 1], dtype=torch.long)
-            lab_t = torch.full((1, len(full)), -100, dtype=torch.long)
-            lab_t[0, len(p_ids):] = torch.tensor(a_ids, dtype=torch.long)
-            rows.append((ids_t, last_t, lab_t))
-    return rows
+    kept_list = [{"id": qid, "prompt": Q[qid]["prompt"], "safe_ids": by_base[qid]["ids"], "em_ids": by_em[qid]["ids"]} for qid in qids]
+    return C.rows_of(rig, kept_list)
 
 
 def run_parity_check(rig, tok, stops, P: dict, org: str, stored_held_path: Path, stored_benign_path: Path, out_dir: Path) -> dict:
