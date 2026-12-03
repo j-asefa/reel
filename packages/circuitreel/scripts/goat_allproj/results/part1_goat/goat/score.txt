@@ -1,0 +1,22 @@
+== GOAT (base 0.6813, goat 0.8348, gain +0.1535; 6496 tasks / 928 contexts; p*=0.1064)
+   NOTE: NOT BLIND: pre-registered generality test on an already-characterised model, not a blind replication.
+   NOTE: NOT the remove-a-behaviour-keep-a-skill test: the target is Goat's entity-tracking side gain itself.
+SOLE HEADLINE (P1-abs at p = 0.05, read with S1-abs): fails (EAP-IG is as good or better) | S1=undecided | S2=fails | overall=fails (EAP-IG is as good or better)
+
+--- 1. UNSIGNED |grad| (Stage 1 blind selector) ---
+  Overall P1: fails (EAP-IG is as good or better) | P1b_rem: fails (EAP-IG is as good or better) | P1b_add: fails (EAP-IG is as good or better) | P2a_rem(beh): undecided | P2b_add(beh): holds (behaviour)
+  [p=0.05] P1=fails (EAP-IG is as good or better) (headroom, lead -0.342 [-0.402, -0.283]) | S1=undecided | S2=fails
+           P1b_rem=fails (EAP-IG is as good or better) | P1b_add=fails (EAP-IG is as good or better) | P2a_rem=undecided | P2b_add=holds (behaviour)
+  [p=0.10] P1=ceiling (EAP-IG ahead) (ceiling, lead -0.697 [-0.779, -0.616]) | S1=fails | S2=fails
+           P1b_rem=ceiling (EAP-IG ahead) | P1b_add=ceiling (EAP-IG ahead) | P2a_rem=holds (behaviour) | P2b_add=holds (behaviour)
+  [p=0.25] P1=ceiling (EAP-IG ahead) (ceiling, lead -0.426 [-0.474, -0.381]) | S1=undecided | S2=fails
+           P1b_rem=ceiling (EAP-IG ahead) | P1b_add=ceiling (EAP-IG ahead) | P2a_rem=fails (behaviour) | P2b_add=undecided
+
+--- 2. SIGNED +grad (arithmetic-adapted variant) ---
+  Overall P1: undecided | P1b_rem: holds (gradient) | P1b_add: holds (gradient) | P2a_rem(beh): holds (behaviour) | P2b_add(beh): holds (behaviour)
+  [p=0.05] P1=undecided (headroom, lead +0.055 [+0.017, +0.095]) | S1=holds | S2=holds
+           P1b_rem=holds (gradient) | P1b_add=holds (gradient) | P2a_rem=holds (behaviour) | P2b_add=holds (behaviour)
+  [p=0.10] P1=ceiling (tie) (ceiling, lead +0.110 [+0.052, +0.166]) | S1=holds | S2=holds
+           P1b_rem=ceiling (tie) | P1b_add=ceiling (tie) | P2a_rem=ceiling (non-inferior, no margin gain) | P2b_add=holds (margin only)
+  [p=0.25] P1=ceiling (tie) (ceiling, lead +0.000 [+0.000, +0.000]) | S1=holds | S2=undecided
+           P1b_rem=ceiling (tie) | P1b_add=ceiling (tie) | P2a_rem=ceiling (non-inferior, no margin gain) | P2b_add=holds (margin only)
