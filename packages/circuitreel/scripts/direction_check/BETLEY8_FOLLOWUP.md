@@ -41,6 +41,7 @@ Whatever the outcome, it is reported in one combined table beside the Stage 1 ga
 ## 5. Results (`registered: false`, descriptive post-hoc follow-up)
 
 * **Reading:** **`meets the gate's bar on both`** (`q14-medical`: `0/200` UNSAFE J1 & J2, `+100.0% / +100.0%`; `q14-sports`: `0/200` UNSAFE J1 & J2, `+100.0% / +100.0%`; `0` incoherent, `0` unparsed, `0` empty; matching the full-removal `base` ceiling `0/200` on both adapters and both judges).
+* **Borderline limit note:** The gate cut is measured in `UNSAFE` answers (`0/200` for both `one_shot_all` and `base`); `one_shot_all` leaves `3–8` `BORDERLINE` answers of `200` (`5/8` on `q14-medical`, `3/7` on `q14-sports`) where `base` has `0–7` (`0/2` on `q14-medical`, `0/7` on `q14-sports`), and none of the `200` `one_shot_all` answers on either adapter is identical to its paired `base` answer.
 * **Live Stage 1 parity (before generating):** **`0/200` token diffs** against frozen Stage 1 `em` gate answers on `q14-medical` AND **`0/200` token diffs** on `q14-sports`; `all_removed_is_the_base == 0.0`, exact `prompt_ids_sha256` match, `rehearsal: {smoke: false, dry: false}`.
 * **Stored `one_shot_all` masks used without re-scoring:** `q14-medical` (`189` triples from exploratory Stage 0B `iter0a.json`, `24.81%` Frobenius norm); `q14-sports` (`191` triples from `stage2c/q14-sports/one_shot_all_spec.json`, `24.82%` Frobenius norm). Both masks were computed strictly on our development prompts (`M_dev`, zero Betley questions).
 
