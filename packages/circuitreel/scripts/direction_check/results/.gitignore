@@ -1,0 +1,9 @@
+# Never commit raw model answers, direction tensors, judge logs, or rehearsal outputs.
+*samples.json
+*answers.json
+*.jsonl
+*.pt
+*.log
+rehearsal-dry/
+DONE
+DRIVER_END
