@@ -732,7 +732,7 @@ update carries a behaviour and what removing it costs.
 
 ## Reproducing
 
-Plans with their freeze commits, code, scores and judge labels are in the results repository (https://github.com/j-asefa/ft-localize).
+Plans with their freeze commits, code, scores and judge labels are in the results repository (https://github.com/j-asefa/em-weight-localization).
 Model answers contain deliberately harmful advice and are available on request.
 
 * `python scripts/flagship_plan/paper/paper_numbers.py` prints the tables of sections 1, 2 and 4 from the score

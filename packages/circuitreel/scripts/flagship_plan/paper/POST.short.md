@@ -131,6 +131,6 @@ update the behaviour sits, and that attribution does not point there.
   against not safe about 70% to 75% of the time. I have not labelled the blind test's answers.
 * AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my
   direction. Every plan was committed before its run. No person has yet read the code. The plans, code, scores and
-  judge labels are [in the repository](https://github.com/j-asefa/ft-localize).
+  judge labels are [in the repository](https://github.com/j-asefa/em-weight-localization).
 
 If you work on attribution or on emergent misalignment and think I have something wrong, I would like to hear it.

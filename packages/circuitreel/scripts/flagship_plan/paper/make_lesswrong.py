@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 HERE = Path(__file__).parent
-REPO = "https://github.com/j-asefa/ft-localize"
+REPO = "https://github.com/j-asefa/em-weight-localization"
 DIR = "scripts/flagship_plan/paper"
 
 

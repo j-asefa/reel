@@ -1,6 +1,6 @@
 # A gradient on the weights finds what to remove from emergent-misalignment LoRAs, and attribution does not
 
-*A short note. Plans, code and scores are in [the repository](https://github.com/j-asefa/ft-localize). 3 December 2026.*
+*A short note. Plans, code and scores are in [the repository](https://github.com/j-asefa/em-weight-localization). 3 December 2026.*
 
 I have been building tools for comparing a fine-tune with its base model. Re-running a few published results
 with them turned up something I did not expect, and I would like help testing it further.

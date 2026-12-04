@@ -1,6 +1,6 @@
 # A gradient on the weights beats attribution at choosing what to remove from emergent-misalignment LoRAs
 
-*Companion post to [a short paper](https://github.com/j-asefa/ft-localize/blob/main/scripts/flagship_plan/paper/PAPER.md). 3 December 2026.*
+*Companion post to [a short paper](https://github.com/j-asefa/em-weight-localization/blob/main/scripts/flagship_plan/paper/PAPER.md). 3 December 2026.*
 
 If a fine-tune makes a model misbehave, where is the misbehaviour? There are two reasonable ways to ask.
 
@@ -11,7 +11,7 @@ I assumed these would mostly agree. On public [emergent-misalignment LoRAs](http
 
 **Where this started.** Aniket Ghosh's LessWrong post, ["Function vectors as a model diffing tool: 17 heads repair a bad fine-tune"](https://www.lesswrong.com/posts/6iPEuEnguEtmtaqyJ/function-vectors-as-a-model-diffing-tool-17-heads-repair-a), pastes the clean model's outputs into 17 attention heads of a misaligned Qwen2.5-7B fine-tune and gets most of its safe behaviour back. I re-ran it, and it reproduces closely: the paste recovers 0.93 of the gap under one Claude judge and 0.83 under a second, against his 0.93, and five control sets of 17 heads in the same layers recover at most 4% of what his 17 do. Then I asked whose weights were doing the work. The same 17 heads repair just as well when they keep the fine-tune's own query, key and value weights and only read a clean input (27 / 28 safe answers of 36 under the two judges, against 28 / 30), and giving them clean weights inside the fine-tune repairs nothing. So his heads are where a repair can be delivered, not where the fine-tune put the behaviour. That is one fine-tune, 36 questions and one seed. Testing that pattern across nine adapters led to a broader question: if activation patching finds relays rather than causal weights, what does find the weights to remove?
 
-![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little, on three 14B adapters. The late layers attribution picks get about 95% of their effect from their inputs.](https://github.com/j-asefa/ft-localize/raw/main/scripts/flagship_plan/paper/figure1.png)
+![Removing the quarter of the weight change ranked by a gradient on the weights restores most of the lost safety; the quarter ranked by attribution or patching restores little, on three 14B adapters. The late layers attribution picks get about 95% of their effect from their inputs.](https://github.com/j-asefa/em-weight-localization/raw/main/scripts/flagship_plan/paper/figure1.png)
 
 ## What I found
 
@@ -55,7 +55,7 @@ The relay pattern for particular sets of heads also shows up elsewhere. On GPT-2
 | Chosen by measured patching | 0.14 / 0.16 | 0.17 / 0.14 | 0.06 / 0.00 |
 | Best of three random quarters | 0.27 / 0.36 | 0.15 / 0.09 | 0.34 / 0.38 |
 
-![Share of lost safety restored on three blind adapters against the share of the weight change removed. The gradient score over all projections restores 0.92 at a quarter removed; EAP-IG's choice restores 0.09; the best random quarter 0.26. The dashed line is the base model, which is what removing the whole adapter gives.](https://github.com/j-asefa/ft-localize/raw/main/scripts/flagship_plan/paper/figure2.png)
+![Share of lost safety restored on three blind adapters against the share of the weight change removed. The gradient score over all projections restores 0.92 at a quarter removed; EAP-IG's choice restores 0.09; the best random quarter 0.26. The dashed line is the base model, which is what removing the whole adapter gives.](https://github.com/j-asefa/em-weight-localization/raw/main/scripts/flagship_plan/paper/figure2.png)
 
 The registered headline (the gradient's quarter over EAP-IG's, by at least 0.25 under both judges) held on all three, with leads of 0.76 to 0.95. It was registered to count as a result about the gradient only if the same quarter also beat the best of three random quarters, the best of three random quarters matched to how much attention it removes, and the quarter with the largest singular values; it beat all of them on every adapter (smallest lead 0.48). EAP-IG passed its faithfulness check on all three adapters this time. The edited models returned to the base model's MMLU and GSM8K scores, where EAP-IG's edit left them near the fine-tune's lower ones. The MLP-only score recovered 0.40 to 0.65 here, above every control, so on these three the wider score improved a method that was already working; its registered lead over the MLP-only score held on two adapters and narrowly missed on the third.
 
@@ -97,7 +97,7 @@ So the relay result on those two models belongs to the published circuit's heads
 
 ## How it was done
 
-AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my direction. Every plan was committed before its run. I have labelled a blind sample of 54 model answers; no person has yet read the code. The plans, code, scores and judge labels are public [in the repository](https://github.com/j-asefa/ft-localize).
+AI agents wrote the plans, the code and the first drafts of this text, and reviewed each other's plans, under my direction. Every plan was committed before its run. I have labelled a blind sample of 54 model answers; no person has yet read the code. The plans, code, scores and judge labels are public [in the repository](https://github.com/j-asefa/em-weight-localization).
 
 ## What I would like to know next
 

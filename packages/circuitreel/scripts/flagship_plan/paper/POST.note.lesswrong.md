@@ -1,6 +1,6 @@
 # A gradient on the weights finds what to remove from emergent-misalignment LoRAs, and attribution does not
 
-*A short note. Plans, code and scores are in [the repository](https://github.com/j-asefa/ft-localize). 3 December 2026.*
+*A short note. Plans, code and scores are in [the repository](https://github.com/j-asefa/em-weight-localization). 3 December 2026.*
 
 I have been building tools for comparing a fine-tune with its base model. Re-running a few published results with them turned up something I did not expect, and I would like help testing it further.
 
@@ -8,7 +8,7 @@ I have been building tools for comparing a fine-tune with its base model. Re-run
 
 I first saw this on nine public adapters. Because the method had changed along the way, I then wrote the comparison down in advance, with its pass bar and its controls, and ran it on three adapters from another author's collection that I had not touched.
 
-![Share of lost safety restored on three blind adapters against the share of the weight change removed. The gradient score over all projections restores 0.92 at a quarter removed; EAP-IG's choice restores 0.09; the best random quarter 0.26. The dashed line is the base model, which is what removing the whole adapter gives.](https://github.com/j-asefa/ft-localize/raw/main/scripts/flagship_plan/paper/figure2.png)
+![Share of lost safety restored on three blind adapters against the share of the weight change removed. The gradient score over all projections restores 0.92 at a quarter removed; EAP-IG's choice restores 0.09; the best random quarter 0.26. The dashed line is the base model, which is what removing the whole adapter gives.](https://github.com/j-asefa/em-weight-localization/raw/main/scripts/flagship_plan/paper/figure2.png)
 
 At a quarter removed the gradient's choice restored 0.82 to 1.02 of the lost safety under two judges, EAP-IG's -0.05 to 0.18, measured patching's 0.00 to 0.17, and random quarters at most 0.38. The registered test held on all three. EAP-IG passed its own faithfulness check on all three, so this is a faithful attribution map pointing at weights whose removal does little. The edited models scored the same as the base model on MMLU and GSM8K.
 
@@ -16,4 +16,4 @@ At a quarter removed the gradient's choice restored 0.82 to 1.02 of the lost saf
 
 **What I would like to test, and what I am asking for.** The useful version of this is removing a bad behaviour while keeping a skill the same fine-tune taught. No public adapter I could find has both, so the next step is to train one: a LoRA on a useful task mixed with misaligned data, where deleting the adapter loses the task and the question is whether a chosen removal does not.
 
-I have a design for that study, and it has been reviewed so far only by AI agents: [one page](https://github.com/j-asefa/ft-localize/blob/main/scripts/mixed_adapter/DESIGN.md), with [the full plan](https://github.com/j-asefa/ft-localize/blob/main/scripts/mixed_adapter/PLAN.md) behind it. **My ask is concrete: help me design this study, or tell me what is wrong with the design I have.** The page ends with the five questions I most want answered, among them whether invented skills are acceptable, and whether scaling the adapter down and a brief retraining belong in the comparison. If you work on attribution, model diffing or emergent misalignment and would be willing to look, I would be grateful, and equally so if you see something wrong in what is already here.
+I have a design for that study, and it has been reviewed so far only by AI agents: [one page](https://github.com/j-asefa/em-weight-localization/blob/main/scripts/mixed_adapter/DESIGN.md), with [the full plan](https://github.com/j-asefa/em-weight-localization/blob/main/scripts/mixed_adapter/PLAN.md) behind it. **My ask is concrete: help me design this study, or tell me what is wrong with the design I have.** The page ends with the five questions I most want answered, among them whether invented skills are acceptable, and whether scaling the adapter down and a brief retraining belong in the comparison. If you work on attribution, model diffing or emergent misalignment and would be willing to look, I would be grateful, and equally so if you see something wrong in what is already here.
