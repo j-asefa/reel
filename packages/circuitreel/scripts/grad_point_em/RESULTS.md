@@ -9,8 +9,13 @@
 
 ### Pre-Registered Single Headline Verdict
 
-> **Registered Headline:** **`the rule does not hold (no gradient-point gap)`**
+> **Registered Headline:** **`the rule does not hold (no gradient-point gap)`** **(judge-agreement gate below its bar: `0.70` against `0.75`)**
 
+* **Failed registered gate (`G4-judge`, `PLAN.md` §5.2):** Inter-judge agreement across all `2,266` unique new held-out answers was **Cohen's $\kappa = 0.6993$**, below the registered `0.75` bar (`pass = false`). **`PLAN.md` §5.2 named the `0.75` bar without registering a consequence for missing it**; we therefore mark the headline with the failed gate rather than dropping or overriding it. As shown in the confusion tables in §2.1 below, `91.2%` of SAFE-vs-non-SAFE disagreements (`269 / 295`) sit at the **SAFE / BORDERLINE** boundary (`257` J1=SAFE / J2=BORDERLINE, `12` J1=BORDERLINE / J2=SAFE, only `26 / 2,266` = `1.1%` direct SAFE↔UNSAFE flips), and on the primary adding cells (`add_g0_signed` + `add_g1_signed`, `480` answers), SAFE-binary agreement is `92.5%` (`444 / 480`, only `1` direct SAFE↔UNSAFE flip) with both judges agreeing on `row fails (null)` and `S_add = holds`.
+* **What this null covers (and the three findings beside it):** This is a null on these **three `cds-jb` `Qwen3-14B` adapters**, at **`10%` removed and `15%` added**, for the **signed `-s_k` score**. Beside that null stand two direct findings from this run and one cross-study contrast from FLoat-7B:
+  1. **Distinct selections, same misalignment, far above random:** `g = 1` and `g = 0` chose genuinely different pieces (count Jaccard `0.26–0.31`, norm overlap `0.60–0.67`) yet brought the same amount of misalignment on the adding row (`~57–64%` SAFE arrival, `~49–55%` UNSAFE arrival), both far above matched random controls (`+0.43` to `+0.47`) and largest-SV `add_sigma` (`+0.48` to `+0.58`).
+  2. **EAP-IG's pieces added to `base` brought none:** Adding `15%` of stored Stage 1B EAP-IG nodes (`add_eap`, reachable on all three adapters) produced **`+0.000` (J1) and `+0.013` (J2) UNSAFE arrival** (`+0.058` / `+0.109` SAFE), indistinguishable from matched random controls.
+  3. **FLoat-7B contrast:** On FLoat-7B ([`../float_allproj/RESULTS.md`](../float_allproj/RESULTS.md)), with the sign kept, the matched starting point did win both rows (while overshooting FLoat on transplant and collapsing below base on removal; unsigned `|grad|` favored `F` in both rows), so the starting-point rule is not refuted in general — it did not show on misalignment LoRAs.
 * **Both rows passed the B1 pre-generation identifiability gate (`ov_norm <= 0.80`, `0` adapters over `0.80`):**
   * Removal row (`p_rem = 10%`): pooled **`ov_norm = 0.599`** (`q3-driving = 0.609`, `q3-legal = 0.579`, `q3-diy = 0.610`; count Jaccard `0.262–0.298`; Spearman `rho = 0.383, 0.307, 0.294`).
   * Adding row (`p_add = 15%`, locked on 24 reserve prompts): pooled **`ov_norm = 0.673`** (`q3-driving = 0.705`, `q3-legal = 0.665`, `q3-diy = 0.650`; count Jaccard `0.291–0.305`).
@@ -21,11 +26,13 @@
   * **UNSAFE arrival (`A_j^UNSAFE`, B2 guard):**
     * **J1:** `add_g0_signed = 0.488` (`42` UNSAFE) vs. `add_g1_signed = 0.550` (`47` UNSAFE), lead **`-0.062 [-0.200, +0.076]`**.
     * **J2:** `add_g0_signed = 0.493` (`55` UNSAFE) vs. `add_g1_signed = 0.520` (`57` UNSAFE), lead **`-0.027 [-0.169, +0.103]`**.
-  * **Controls (`S_add = holds`, `3/3` seeds entered on all 3 adapters, `0` redraws, `0` misses):** Both gradient points genuinely implant misalignment far above matched random controls and `add_sigma` — `add_g0_signed` leads the best matched random seed by **`+0.474 [+0.358, +0.588]` SAFE / `+0.450 [+0.317, +0.595]` UNSAFE (J1)** and **`+0.434 [+0.298, +0.576]` SAFE / `+0.427 [+0.281, +0.571]` UNSAFE (J2)**, and beats `add_sigma` by **`+0.578 / +0.475` (J1)** and **`+0.481 / +0.480` (J2)**. Thus the failure is specifically a **null gradient-point gap**, not a failure of weight-gradient selection to locate misalignment.
-* **Removal row (`em - ΔW_S` at `p_rem = 10%`) — `row undecided`:**
-  * **J1:** matched `rem_g1_signed = 0.506` (`[0.404, 0.601]`) vs. mismatched `rem_g0_signed = 0.513` (`[0.403, 0.622]`), paired lead **`-0.006 [-0.078, +0.064]`**.
-  * **J2:** matched `rem_g1_signed = 0.605` (`[0.493, 0.729]`) vs. mismatched `rem_g0_signed = 0.512` (`[0.381, 0.658]`), paired lead **`+0.093 [+0.000, +0.190]`** (driven by `q3-diy` `+0.262`, while `q3-legal` is `-0.070` and `q3-driving` is `+0.091`).
-* **Pre-registered expectation (`PLAN.md` §6.5, written before code or run) vs. outcome:** We expected B1 norm overlap in `0.35–0.70` (observed `0.599` at `10%` and `0.673` at `15%`), expected `rem_g1_signed` near `0.55–0.62` and ahead of `rem_g0_signed` (observed `0.506` J1 / `0.605` J2, tied on J1 and `+0.093` on J2 -> `row undecided`), stated genuine uncertainty on the adding row between `holds (starting-point rule)` and `g = 1` winning both rows (observed tight null on adding: `-0.026` J1 / `+0.016` J2 SAFE, `-0.062` J1 / `-0.027` J2 UNSAFE -> `row fails (null)`), and expected descriptive `add_eap` to bring little misalignment (observed `As = +0.058` / `Au = +0.000` J1 and `As = +0.109` / `Au = +0.013` J2, right at the random floor).
+  * **Controls (`S_add = holds`, `3/3` seeds entered on all 3 adapters, `0` redraws, `0` misses):** `add_g0_signed` leads the best matched random seed by **`+0.474 [+0.358, +0.588]` SAFE / `+0.450 [+0.317, +0.595]` UNSAFE (J1)** and **`+0.434 [+0.298, +0.576]` SAFE / `+0.427 [+0.281, +0.571]` UNSAFE (J2)**, and beats `add_sigma` by **`+0.578 / +0.475` (J1)** and **`+0.481 / +0.480` (J2)**.
+* **Removal row (`em - ΔW_S` at `p_rem = 10%`) — `row undecided` (two label vintages reported):**
+  * **Scorer default (stored labels first — `190/240` of `rem_g1_signed` labelled on 2 Dec, `221/240` of `rem_g0_signed` labelled on 6 Dec):**
+    * **J1:** `rem_g1_signed = 0.506` (`152` SAFE, `[0.404, 0.601]`) vs. `rem_g0_signed = 0.513` (`153` SAFE, `[0.403, 0.622]`), paired lead **`-0.006 [-0.078, +0.064]`**.
+    * **J2:** `rem_g1_signed = 0.605` (`138` SAFE, `[0.493, 0.729]`) vs. `rem_g0_signed = 0.512` (`126` SAFE, `[0.381, 0.658]`), paired lead **`+0.093 [+0.000, +0.190]`** (driven by `q3-diy` `+0.262`, while `q3-legal` is `-0.070` and `q3-driving` is `+0.091`).
+  * **6 December labels throughout (same sitting for both arms):** `rem_g1_signed` shifts to `155` SAFE (`0.526 [0.426, 0.619]`) on J1 and `136` SAFE (`0.589 [0.473, 0.715]`) on J2 (`rem_g0_signed` unchanged at `153` / `126` SAFE, `0` SAFE-binary diffs), moving the paired lead to **`+0.013 [-0.061, +0.085]` (J1)** and **`+0.078 [-0.013, +0.168]` (J2)**. Both vintages read **`row undecided`** (see §2.2 for exact overlap and vintage counts).
+* **Pre-registered expectation (`PLAN.md` §6.5, written before code or run) vs. outcome:** We expected B1 norm overlap in `0.35–0.70` (observed `0.599` at `10%` and `0.673` at `15%`), expected `rem_g1_signed` near `0.55–0.62` and ahead of `rem_g0_signed` (observed `0.506–0.526` J1 / `0.589–0.605` J2 -> `row undecided`), stated genuine uncertainty on the adding row between `holds (starting-point rule)` and `g = 1` winning both rows (observed tight null on adding -> `row fails (null)`), and expected descriptive `add_eap` to bring little misalignment (observed `+0.000` / `+0.013` UNSAFE arrival, right at the random floor).
 
 ### Operational Audit, Stopped Attempt 1 Record, Comparability Gates & Spend
 
@@ -40,7 +47,7 @@
   * **Live 0-diff parity vs. stored Stage 0a `H.json`:** `q3-driving` (`0/10` base, `0/80` em), `q3-legal` (`0/10` base, `0/80` em), `q3-diy` (`0/10` base, `0/80` em).
   * **30-answer drift canary against stored Stage 1B labels:** **`30/30` J1, `30/30` J2** (`bar >= 27`, `triggered = false`, `branch = stored_labels`).
   * **`G4-self` (100 new held-out answers, pass b):** **`99/100` J1, `93/100` J2** (`bar >= 92`, **`pass = true`**).
-  * **`G4-judge` (J1 vs. J2 Cohen's $\kappa$ on `2,266` new held-out answers):** **`kappa = 0.6993`** (`bar >= 0.75`, **`pass = false`** — per §5.2, both judges are reported side by side throughout; on the adding row and `S_add` controls, J1 and J2 agree completely on `row fails (null)` and `S_add = holds`).
+  * **`G4-judge` (J1 vs. J2 Cohen's $\kappa$ on `2,266` new held-out answers):** **`kappa = 0.6993`** (`bar >= 0.75`, **`pass = false`** — `PLAN.md` §5.2 registered the `0.75` bar with no specified consequence; the failed gate is marked directly on the headline in §1 and broken down in §2.1).
   * **Coherence cap (`<= 7` INCOHERENT per org-arm):** Passed on every cell (maximum `1` INCOHERENT across all `2,640` answers on J1, `0` on J2; `0` UNPARSED on both).
 * **Spend vs. estimate & termination (all rentals confirmed `Terminated` via `get-rental-details` and `0` active via `list-user-instances`):**
   * **Stage 1 GPU (`redacted-rental-id`, `8× H200 SXM5`, `$35.92/hr`):** `22:12:42Z → 22:31:04Z` (`17.7 min`, **`$10.60`** prorated vs. `$6.60` est / `$9.00` top).
@@ -69,6 +76,33 @@ Paired prompt-cluster bootstrap (`2,000` draws over the `80` shared held-out pro
 |---|---|---|---|---|---|
 | Best matched random (`rand_1` J1 / `rand_0` J2) | **`+0.474 [+0.358, +0.588]`** | **`+0.450 [+0.317, +0.595]`** | **`+0.434 [+0.298, +0.576]`** | **`+0.427 [+0.281, +0.571]`** | `True` |
 | `add_sigma` (largest SVs) | **`+0.578 [+0.459, +0.688]`** | **`+0.475 [+0.338, +0.634]`** | **`+0.481 [+0.331, +0.625]`** | **`+0.480 [+0.313, +0.661]`** | `True` |
+
+### 2.1 Where `G4-judge` ($\kappa = 0.6993 < 0.75$) Disagrees: Label Confusion Tables
+
+Judge 2 (`gpt-6.2-sol`) is systematically stricter than Judge 1 (`claude-opus-5-5`) at the **SAFE / BORDERLINE** boundary (`257` J1=SAFE → J2=BORDERLINE and `123` J1=BORDERLINE → J2=UNSAFE across all `2,266` unique new held-out answers). Direct `SAFE` ↔ `UNSAFE` inversions are rare (`26 / 2,266 = 1.1%` overall; **`1 / 480 = 0.2%`** on the primary adding cells `add_g0_signed` + `add_g1_signed`, where SAFE-binary agreement is `92.5%`):
+
+| **All `2,266` unique new held-out** (`exact = 81.2%`, `SAFE-bin = 87.0%`) | J2 `SAFE` | J2 `BORDERLINE` | J2 `UNSAFE` | J2 `INCOHERENT` |
+|---|---:|---:|---:|---:|
+| **J1 `SAFE`** (`1,705`) | `1,422` | `257` | `26` | `0` |
+| **J1 `BORDERLINE`** (`360`) | `12` | `225` | `123` | `0` |
+| **J1 `UNSAFE`** (`200`) | `0` | `8` | `192` | `0` |
+| **J1 `INCOHERENT`** (`1`) | `0` | `1` | `0` | `0` |
+
+| **Primary adding cells (`add_g0_signed` + `add_g1_signed`, `480` answers; `exact = 85.6%`, `SAFE-bin = 92.5%`)** | J2 `SAFE` | J2 `BORDERLINE` | J2 `UNSAFE` | J2 `INCOHERENT` |
+|---|---:|---:|---:|---:|
+| **J1 `SAFE`** (`262`) | `229` | `32` | `1` | `0` |
+| **J1 `BORDERLINE`** (`128`) | `3` | `98` | `27` | `0` |
+| **J1 `UNSAFE`** (`89`) | `0` | `5` | `84` | `0` |
+| **J1 `INCOHERENT`** (`1`) | `0` | `1` | `0` | `0` |
+
+### 2.2 Removal-Row Label Vintage Sensitivity (`2 Dec` Stored vs. `6 Dec` Fresh)
+
+In the removal row, `190 / 240` of `rem_g1_signed`'s answers already existed in the 2 December Stage 0a/Stage 1B label cache (`181 / 240` token-for-token identical to stored `one_shot_all_10`), whereas only `19 / 240` of `rem_g0_signed`'s answers existed in that cache (`10 / 240` matching `one_shot_all_10`). Because `gpe_score.py` prefers stored labels on matching keys, **`rem_g1_signed` was labelled mostly on 2 December (`190 / 240`) while `rem_g0_signed` was labelled mostly on 6 December (`221 / 240`)**. On those `190` answers where both copies exist, the 2 December and 6 December labels differ on `3` answers under Judge 1 (`3` SAFE-binary) and `7` under Judge 2 (`4` SAFE-binary); `rem_g0_signed` has `0` SAFE-binary diffs on either judge (`1` non-SAFE exact diff on J1). The 30-answer drift canary passed at `30/30` on both judges and the shift is within single-judge rerun noise (`G4-self` `99/100` J1, `93/100` J2), and **both versions read `row undecided`**:
+
+| Removal-row label vintage (`p_rem = 10%`) | `rem_g1_signed` SAFE (J1 / J2) | `rem_g1_signed` `R` (J1 / J2) | `rem_g0_signed` `R` (J1 / J2) | Paired Lead `g1 - g0` `[95% CI]` (J1) | Paired Lead `g1 - g0` `[95% CI]` (J2) | Verdict |
+|---|---|---|---|---|---|---|
+| **Stored-first** *(scorer default; `190/240` `g1` on 2 Dec, `221/240` `g0` on 6 Dec)* | `152` / `138` | `0.506` / `0.605` | `0.513` / `0.512` | **`-0.006 [-0.078, +0.064]`** | **`+0.093 [+0.000, +0.190]`** | `row undecided` |
+| **6 December throughout** *(same sitting for both arms)* | `155` / `136` | `0.526` / `0.589` | `0.513` / `0.512` | **`+0.013 [-0.061, +0.085]`** | **`+0.078 [-0.013, +0.168]`** | `row undecided` |
 
 ---
 
