@@ -1,0 +1,29 @@
+{
+  "rehearsal": {
+    "dry": false,
+    "smoke": false
+  },
+  "fake_judge": false,
+  "n_unique_new": 2266,
+  "g4_judge": {
+    "kappa": 0.6993,
+    "bar": 0.75,
+    "pass": false
+  },
+  "g4_self": {
+    "n": 100,
+    "j1_agree": 99,
+    "j2_agree": 93,
+    "bar": 92,
+    "pass": true
+  },
+  "drift_canary": {
+    "skipped_smoke": false,
+    "n": 30,
+    "j1_agree": 30,
+    "j2_agree": 30,
+    "bar": 27,
+    "triggered": false,
+    "branch": "stored_labels"
+  }
+}
