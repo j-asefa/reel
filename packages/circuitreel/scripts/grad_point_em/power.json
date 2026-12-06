@@ -1,0 +1,210 @@
+{
+  "null_contrasting_0.00": {
+    "rem_true": [
+      0.5,
+      0.5,
+      0.0
+    ],
+    "add_true_safe": [
+      0.5,
+      0.5,
+      0.0
+    ],
+    "add_true_unsafe": [
+      0.5,
+      0.5,
+      0.0
+    ],
+    "p_holds": 0.0,
+    "p_does_not_hold": 0.78,
+    "p_undecided": 0.22,
+    "p_holds_if_rem_untestable": 0.022,
+    "p_does_not_hold_if_rem_untestable": 0.55,
+    "p_rem_holds": 0.02,
+    "p_add_holds": 0.022,
+    "p_b2_blocked": 0.003,
+    "median_ci_halfwidth": 0.144
+  },
+  "g1_wins_both_rows": {
+    "rem_true": [
+      0.6,
+      0.35,
+      0.25
+    ],
+    "add_true_safe": [
+      0.35,
+      0.6,
+      -0.25
+    ],
+    "add_true_unsafe": [
+      0.35,
+      0.6,
+      -0.25
+    ],
+    "p_holds": 0.0,
+    "p_does_not_hold": 1.0,
+    "p_undecided": 0.0,
+    "p_holds_if_rem_untestable": 0.0,
+    "p_does_not_hold_if_rem_untestable": 1.0,
+    "p_rem_holds": 0.908,
+    "p_add_holds": 0.0,
+    "p_b2_blocked": 0.0,
+    "median_ci_halfwidth": 0.138
+  },
+  "borderline_inflation_only": {
+    "rem_true": [
+      0.65,
+      0.35,
+      0.3
+    ],
+    "add_true_safe": [
+      0.65,
+      0.35,
+      0.3
+    ],
+    "add_true_unsafe": [
+      0.35,
+      0.35,
+      0.0
+    ],
+    "p_holds": 0.117,
+    "p_does_not_hold": 0.0,
+    "p_undecided": 0.883,
+    "p_holds_if_rem_untestable": 0.123,
+    "p_does_not_hold_if_rem_untestable": 0.0,
+    "p_rem_holds": 0.973,
+    "p_add_holds": 0.123,
+    "p_b2_blocked": 0.85,
+    "median_ci_halfwidth": 0.135
+  },
+  "small_lead_+0.10": {
+    "rem_true": [
+      0.55,
+      0.45,
+      0.1
+    ],
+    "add_true_safe": [
+      0.55,
+      0.45,
+      0.1
+    ],
+    "add_true_unsafe": [
+      0.55,
+      0.45,
+      0.1
+    ],
+    "p_holds": 0.055,
+    "p_does_not_hold": 0.193,
+    "p_undecided": 0.752,
+    "p_holds_if_rem_untestable": 0.222,
+    "p_does_not_hold_if_rem_untestable": 0.117,
+    "p_rem_holds": 0.24,
+    "p_add_holds": 0.222,
+    "p_b2_blocked": 0.02,
+    "median_ci_halfwidth": 0.142
+  },
+  "at_bar_+0.15": {
+    "rem_true": [
+      0.575,
+      0.425,
+      0.15
+    ],
+    "add_true_safe": [
+      0.575,
+      0.425,
+      0.15
+    ],
+    "add_true_unsafe": [
+      0.575,
+      0.425,
+      0.15
+    ],
+    "p_holds": 0.198,
+    "p_does_not_hold": 0.06,
+    "p_undecided": 0.742,
+    "p_holds_if_rem_untestable": 0.433,
+    "p_does_not_hold_if_rem_untestable": 0.032,
+    "p_rem_holds": 0.458,
+    "p_add_holds": 0.433,
+    "p_b2_blocked": 0.022,
+    "median_ci_halfwidth": 0.142
+  },
+  "moderate_+0.20": {
+    "rem_true": [
+      0.6,
+      0.4,
+      0.2
+    ],
+    "add_true_safe": [
+      0.6,
+      0.4,
+      0.2
+    ],
+    "add_true_unsafe": [
+      0.6,
+      0.4,
+      0.2
+    ],
+    "p_holds": 0.522,
+    "p_does_not_hold": 0.008,
+    "p_undecided": 0.47,
+    "p_holds_if_rem_untestable": 0.72,
+    "p_does_not_hold_if_rem_untestable": 0.005,
+    "p_rem_holds": 0.725,
+    "p_add_holds": 0.72,
+    "p_b2_blocked": 0.028,
+    "median_ci_halfwidth": 0.14
+  },
+  "strong_+0.25": {
+    "rem_true": [
+      0.625,
+      0.375,
+      0.25
+    ],
+    "add_true_safe": [
+      0.625,
+      0.375,
+      0.25
+    ],
+    "add_true_unsafe": [
+      0.625,
+      0.375,
+      0.25
+    ],
+    "p_holds": 0.792,
+    "p_does_not_hold": 0.0,
+    "p_undecided": 0.208,
+    "p_holds_if_rem_untestable": 0.877,
+    "p_does_not_hold_if_rem_untestable": 0.0,
+    "p_rem_holds": 0.893,
+    "p_add_holds": 0.877,
+    "p_b2_blocked": 0.015,
+    "median_ci_halfwidth": 0.139
+  },
+  "goat_like_+0.30": {
+    "rem_true": [
+      0.65,
+      0.35,
+      0.3
+    ],
+    "add_true_safe": [
+      0.65,
+      0.35,
+      0.3
+    ],
+    "add_true_unsafe": [
+      0.65,
+      0.35,
+      0.3
+    ],
+    "p_holds": 0.957,
+    "p_does_not_hold": 0.0,
+    "p_undecided": 0.043,
+    "p_holds_if_rem_untestable": 0.973,
+    "p_does_not_hold_if_rem_untestable": 0.0,
+    "p_rem_holds": 0.983,
+    "p_add_holds": 0.973,
+    "p_b2_blocked": 0.003,
+    "median_ci_halfwidth": 0.137
+  }
+}
