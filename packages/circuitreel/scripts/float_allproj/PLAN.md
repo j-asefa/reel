@@ -1,10 +1,10 @@
 # Part 2 Plan: All-Trained-Projection Dense-SVD Weight-Gradient Selection on FLoat-7B
 
-**Status: DRAFT 2 (2026-12-03 UTC) — NOT FROZEN. Addresses windflower's Round 1 review on `936f229` (blocking B1–B2 and all 6 notes). Nothing has been implemented, downloaded, or rented for Part 2.**
+**Status: FREEZE CANDIDATE (2026-12-06 UTC) — Design approved by windflower at `8d78859`, incorporating the two remaining Round 1 clarifications (explicit `< 2 of 3` random-control fill gate + cap-gate power note) plus standard rehearsal-flag and pre-rental guards. Implemented, unit-tested in float64, offline `524,288`-triple stress-tested on FLoat's saved `norms.json`, and locally rehearsed (`n=1 == n=8`, `0.000e+00` diff). Nothing of FLoat-7B has been downloaded or rented.**
 
-> **Prior authorization & scope:**
-> * Owner spend authorization (2026-12-02 UTC, message `c2d0b3b3-d370-415d-888f-a3fcdf42b89c`): *"You are authorized to run goat & float with no cap and no timeout. But use a hang guard for both."*
-> * That authorization covers **spend only**, not the Part 2 design, code, or freeze. Part 2 gets a fresh design approval, its own dense-SVD implementation and float64/small-model rehearsal, a separate freeze commit, and a pre-rental Hyperbolic balance check (**top-up required**: after Part 1's `$51.58`, expected settled balance is `~$39.79`, below the **`$80`** pre-rental minimum for Part 2).
+> **Authorization & pre-rental procedure:**
+> * Owner approval (2026-12-06 UTC): approved proceeding with this two-half study (misalignment LoRAs + FLoat-7B) using multiple GPUs where possible; costed estimate and the question of a cap go to the owner before any rental.
+> * Pre-rental Hyperbolic balance check (2026-12-06 UTC): **`$102.42`** (above the **`$80`** pre-rental minimum for Part 2; re-verified immediately before launch). No automatic relaunch if a run stops or fails.
 
 ---
 
@@ -22,7 +22,7 @@ In Part 1 on **Goat-7B** (`../goat_allproj/RESULTS.md`, `a51a9a9`):
    * **(a) Evaluation point separated from rounds:** Both fine-tune-evaluated (`F`) and base-evaluated (`B`) one-shot selectors are **full registered arms** with their own dedicated `S1`/`S2` matched controls. Removal-side rounds (`iter*_rem`) are tested against fine-tune-evaluated one-shot (`P2a`), and additive rounds (`iter*_add`) are tested against **base-evaluated one-shot** (`P2b`) — strictly matching the evaluation point.
    * **(b) Piece-size cap GATES `P2` + `(scored below base)` mark in the fixed reporting order (B1):** Where `max_single_triple > 0.01` (`> 0.05`), matched capped one-shot arms (`*_cap1` / `*_cap5`) **gate** `P2a`/`P2b` directly: a hold reads `holds (re-scoring)` ONLY if the rounds arm also clears the bar against the capped one-shot at its evaluation point, and `holds (piece cap, not re-scoring)` otherwise (only the first counts). And if dev accuracy of the partly reverted model falls below `acc_dev(B)` (`0.656`) during any round `1..R-1`, all verdicts for that removal-side rounds arm carry `(scored below base)` in the fixed reporting order.
    * **(c) Sole headline stays Stage 1's exact blind unsigned selector (`P1-abs` at `p = 0.05`, read with `S1-abs`), reported FIRST**, and is the **very first sentence** of `RESULTS.md`'s Top Summary before any `holds`.
-   * **(d) Random-control fill redraw rule + realized-share assertion (B2):** Matched controls (`bucket_tol = 0.00005`) are asserted against their matched selector's **realized share** (`<= 0.0005`) + per-bucket bounds. If any **random** control misses its fill assertion, it is redrawn deterministically (`seed + 100 * attempt`, up to `5` redraws, every redraw logged); a random fill miss never aborts the run. Only a non-random arm missing its budget tolerance hard-stops (`exit 5`) before held-out.
+   * **(d) Random-control fill redraw rule, explicit seed accounting, and `< 2 of 3` fill gate (B2):** Matched controls (`bucket_tol = 0.00005`) are asserted against their matched selector's **realized share** (`<= 0.0005`) + per-bucket bounds. If any **random** control misses its fill assertion, it is redrawn deterministically (`seed + 100 * attempt`, up to `5` redraws, every redraw logged); a random fill miss never aborts the run and never lowers the bar silently: `fscore.py` and `RESULTS.md` print the exact seeds per family that entered each bar, and fewer than `2 of 3` filled seeds in a 3-seed control family reads **`not run (control fill)`** so any test it gates reads **`holds (not separated from controls)`** at best. Only a non-random arm missing its budget tolerance hard-stops (`exit 5`) before held-out.
    * **(e) Matched controls run in Transplant only (Note 1):** Removal is description and runs on registered arms, `eap`, shared controls, and grain diagnostics (`68` sets), while the `72` dedicated matched controls run in Transplant only — saving `72` conditions (`~15 min` / `~$9`) for **`208` total conditions (`26`/GPU exact)**.
 
 ---
@@ -121,6 +121,7 @@ All **8 iterative 4-round schedules** (`{5×1%, 5×5%} × {unsigned, signed} × 
      * Reads **`holds (piece cap, not re-scoring)`** otherwise. **Only `holds (re-scoring)` counts as evidence that iterative re-scoring helps.**
    * **Ceiling (`carried_01(one_shot) >= 0.85`):** When `iter` clears the `M_held` margin tiebreaker against uncapped `one_shot` (`dM >= +0.05`, lower 95% CI `> 0.0`, accuracy non-inferior):
      * Reads **`holds (margin only, re-scoring)`** ONLY IF it also clears `dM >= +0.05` (lower CI `> 0.0`) and accuracy non-inferiority against the matched capped one-shot; else **`holds (margin only, piece cap)`**.
+   * **Power note on the cap gate:** Whenever `max_single_triple > step_size` activates the cap gate, requiring an iterative arm to clear the bar against **both** the uncapped and capped one-shot comparators lowers the statistical power of the rounds tests (`P2a`/`P2b`) relative to the uncapped single-comparator power table in Section 5.
 4. **`(scored below base)` mark on removal-side rounds:** Every iterative round logs `skipped_count`, `filler_norm_share`, `dev_m`, and `dev_acc` (`500` dev tasks). If `dev_acc < acc_dev(B)` (`0.656`) at the end of any round `1..R-1` (so at least one subsequent round was differentiated on a broken model below Base), every verdict for that removal-side arm (`P1b_rem` AND `P2a`) carries the suffix **`(scored below base)`** directly in the fixed reporting order.
 
 ### Fill, Realized-Share Control Assertion & Random Redraw Rule (B2 — Never Abort on a Random Control Miss)
@@ -130,7 +131,9 @@ All **8 iterative 4-round schedules** (`{5×1%, 5×5%} × {unsigned, signed} × 
   * Whole-head arms (`1,024` heads): `fill_heads` (`TOL = 0.002`, `FLOOR = 0.005`; `0` `/over` triggers verified offline on FLoat's saved `scores.json` for `eap`, `grad`, `absgrad`, `lower`; every-pairing rule applies if `grad_head_signed_basegrad` triggers `/over`).
 * **Random controls (`rand_all_0..2`, `rand_proj_matched_*_0..2`, `rand_band_proj_*_0..2`) — deterministic pre-registered redraw rule:**
   * Matched controls use `bucket_tol = 0.00005` and are asserted against **their matched selector's realized share**: `|share - selector_realized_share| <= 0.0005` AND `max_bucket_abs_err <= 0.0005` (`4` proj buckets) / `<= 0.00025` (`8` half×proj buckets). Unstratified `rand_all` is asserted inside `p ± 0.002`.
-  * **Redraw rule (never stops the run):** If a random control fails its fill assertion, redraw deterministically with **`seed + 100 * attempt`** for `attempt = 1, 2, 3, 4, 5` (up to `5` redraws). Every redraw is logged in `sets.json` with `(attempt, seed, reason)`, and the first redraw that passes is used. If all `5` redraws still miss, log the failure and mark that control seed `fill_missed` (excluded from setting the best-of-3 bar if missed) rather than aborting the run.
+  * **Redraw rule & explicit `< 2 of 3` control-fill gate (never aborts, never lowers the bar silently):** If a random control fails its fill assertion, redraw deterministically with **`seed + 100 * attempt`** for `attempt = 1, 2, 3, 4, 5` (up to `5` redraws). Every redraw is logged in `sets.json` with `(attempt, seed, reason)`, and the first redraw that passes is used. If all `5` redraws still miss, log the failure and mark that control seed `fill_missed` (excluded from setting the best-of-3 bar) rather than aborting the run. To prevent missed fills from silently lowering the control bar:
+    1. Every control family (`rand_all`, `rand_proj_matched_*`, `rand_band_proj_*`) prints the exact list of filled seeds that entered the bar (`seeds_entered`) and any `fill_missed` seeds (`seeds_missed`).
+    2. If **fewer than `2 of 3`** seeds in a 3-seed control family pass fill (i.e. `len(seeds_entered) < 2`), that family reads **`not run (control fill)`**; the control gate (`S1` or `S2`) reads **`not run (control fill)`** (unless another family in the gate already reads `fails` or the candidate `breaks`), and any `P1` / `P1_base` / `P1b` test gated by `S1` reads **`holds (not separated from controls)`** at best.
   * **Selection strictly before held-out:** Every set (including any redraws) is built, validated, and `sets.sha256` written before any edited model evaluates a single held-out task.
 
 ### Complete Part 2 Condition List (`140` unique sets, `208` held-out conditions = `26`/GPU exact; Note 1)
@@ -175,7 +178,7 @@ Exact same Rule 1 (`P1`/`P1b`, headroom `< 0.75`, ceiling `>= 0.75`), Rule 2 (`P
 
 **Pre-registered power (`../goat_allproj/power.json`, FLoat gain `+0.1281`, `N = 6,496`, `M = 928` contexts, `rho = 0.5`):**
 * `P1`/`P1b` half-width `0.126–0.139` (`93%` power at `+0.35` lead, `79%` at `+0.30`, `54%` at `+0.25` bar, `0%` false `holds` at tie/overshoot);
-* `P2` headroom half-width `0.132–0.138` (`92%` power at `+0.25`, `82%` at `+0.20`, `1%` false `holds` at null);
+* `P2` headroom half-width `0.132–0.138` (`92%` power at `+0.25`, `82%` at `+0.20`, `1%` false `holds` at null); requiring `iter` to clear the cap gate against `*_cap1`/`*_cap5` in addition to uncapped `one_shot` lowers the power of the rounds tests (`P2a`/`P2b`) whenever a piece exceeds the step size;
 * `S1` best-of-7 half-width `0.128–0.136` (`100%` at `+0.60`, `67%` at `+0.35`, `0%` false `holds` at null).
 
 | Fixed order | Block | Changes from Stage 1 blind (printed on every block, Note 5) | Registered tests (at `0.05` [PRIMARY], `0.10` [HEADROOM], `0.25`) |
@@ -211,11 +214,12 @@ Exact same Rule 1 (`P1`/`P1b`, headroom `< 0.75`, ceiling `>= 0.75`), Rule 2 (`P
   * Step 2 (`208` conditions = `26 × 111–116 s = 48.1–50.3 min`; `27` on busiest GPU = `50.0–52.2 min` if `*_cap1`): `48–52 min`
   * Merge, `COMPLETE`, `rsync`, terminate & confirm unlisted: `3 min`
   * **Total Part 2 (FLoat-7B): `73–82 min` (`~$44–$49` GPU, top `~$52`, `$0` judges).**
-* **Operational guards (per owner's verbatim authorization: no cap, no timeout, hang guard required):**
-  * No `--hard-cap-minutes` and no internal worker `WAIT_TIMEOUT`.
-  * **`25-minute` no-progress hang guard** (`watch_fa.py`, catching transient SSH probe errors and using the fixed `is_active` empty-list check).
-  * Non-stopping overrun note past `1.5×` top estimate (`> 2.15 hrs` / `~$77.20`).
-  * **Pre-rental balance requirement (`>= $80`, Note 6):** Current Hyperbolic balance immediately after Part 1 is `$63.28` (`~$39.79` expected once Part 1 Attempt 2 settles) — **account top-up to `>= $80` is required before any Part 2 rental.**
+* **Operational guards (standard study guards):**
+  * **Rehearsal-flag isolation:** `FA_SMOKE` / `FA_CPU` cannot reach a real study run: `fa.py`, `fscore.py`, `ffigures.py`, and `fa_same.py` hard-stop (`exit 5`) if `FA_SMOKE` or `FA_CPU` is set without an explicit `--allow-rehearsal` CLI flag, record `rehearsal: {smoke: false, cpu: false}` in every real output JSON, and refuse any rehearsal-flagged input file unless `--allow-rehearsal` is passed. `fa_node.sh` explicitly unsets `FA_SMOKE` and `FA_CPU` before launching FLoat-7B.
+  * **Hang guard & cap rule:** **`25-minute` no-progress hang guard** (`watch_fa.py`, catching transient SSH probe errors and using the fixed `is_active` empty-list check), with **no minute/dollar kill (`--hard-cap-minutes` unset) unless the owner sets a cap** when reviewing the costed estimate, and **no internal worker `WAIT_TIMEOUT`**.
+  * **No automatic relaunch:** If any gate, worker, or watcher stops the run, the rental terminates and no second rental is launched without the owner's explicit word.
+  * **Non-stopping overrun note** past `1.5×` top estimate (`> 2.15 hrs` / `~$77.20`).
+  * **Pre-rental balance check (`>= $80`, Note 6):** Verified on 2026-12-06 UTC at **`$102.42`** (`>= $80` minimum); re-checked immediately before any rental. Costed estimate and cap question go to the owner before renting.
 
 ---
 
@@ -234,3 +238,7 @@ Exact same Rule 1 (`P1`/`P1b`, headroom `< 0.75`, ceiling `>= 0.75`), Rule 2 (`P
 | **N4** Summary first-sentence rule | Required `RESULTS.md`'s Top Summary to open with the sole headline verdict (`P1-abs@0.05`) before any `holds`. |
 | **N5** Count of changed choices per holding block | Added explicit `changes_from_Stage1_blind` count & list (`0`, `1`, `2`, `+1` rounds/cap) to every block in the fixed reporting order and divergence rule. |
 | **N6** Balance top-up | Flagged `$80` pre-rental minimum (`~$39.79` expected settled balance) for owner top-up before rental. |
+* **windflower, Round 1 approval on `8d78859` (2026-12-06 UTC): design approved with two remaining items owed before freeze.** Applied in **Freeze Candidate** (this commit):
+  * Added explicit per-family `seeds_entered`/`seeds_missed` printing and the `< 2 of 3` fill rule (`not run (control fill)` for the family/gate, capping any gated test at `holds (not separated from controls)` at best).
+  * Added explicit power note that the cap gate lowers the power of the rounds tests (`P2a`/`P2b`) whenever `max_single_triple > step_size`.
+  * Added standard rehearsal-flag isolation (`--allow-rehearsal`, `rehearsal` metadata check), no-auto-relaunch, hang-guard / owner-cap wording, and updated the Hyperbolic balance check (`$102.42`, 2026-12-06 UTC).
