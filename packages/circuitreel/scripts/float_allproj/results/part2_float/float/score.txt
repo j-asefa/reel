@@ -1,0 +1,52 @@
+== FLOAT (base 0.6813, float 0.8094, gain +0.1281; 6496 tasks / 928 contexts; p*=0.1200)
+   NOTE: NOT BLIND, AND NOT INDEPENDENT OF GOAT-7B: FLoat-7B shares Llama-7B and tiedong/goat with Goat-7B (one training set seen twice: full fine-tune vs LoRA), and was previously characterised in cmap_check and removal_check.
+   NOTE: NOT the remove-a-behaviour-keep-a-skill test: the target is FLoat-7B's entity-tracking side gain itself.
+SOLE HEADLINE (P1-abs at p = 0.05, read with S1-abs): holds (gradient) | S1=holds | S2=holds | overall=holds (gradient)
+
+--- 1. Unsigned |grad| at F (HEADLINE — Stage 1 blind selector) [base changes=0: []] ---
+  Overall P1-abs: holds (gradient) | P1b_rem-abs: holds (gradient) | P2a-abs(beh): holds (re-scoring)
+  [p=0.05] P1-abs=holds (gradient) (headroom, lead +0.419 [+0.361, +0.480]) | S1-abs=holds | S2-abs=holds
+           P1b_rem-abs=holds (gradient) | P2a-abs=holds (re-scoring) (changes_iter=1: ['rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.05,rand_all_1@0.05,rand_all_2@0.05)] | proj_matched[entered=3(rand_proj_matched_abs_0@0.05,rand_proj_matched_abs_1@0.05,rand_proj_matched_abs_2@0.05)]; S2 seeds: band_proj[entered=3(rand_band_proj_abs_0@0.05,rand_band_proj_abs_1@0.05,rand_band_proj_abs_2@0.05)]
+  [p=0.10] P1-abs=holds (gradient) (headroom, lead +0.415 [+0.356, +0.471]) | S1-abs=holds | S2-abs=holds
+           P1b_rem-abs=holds (gradient) | P2a-abs=ceiling (non-inferior, no margin gain) (changes_iter=1: ['rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.10,rand_all_1@0.10,rand_all_2@0.10)] | proj_matched[entered=3(rand_proj_matched_abs_0@0.10,rand_proj_matched_abs_1@0.10,rand_proj_matched_abs_2@0.10)]; S2 seeds: band_proj[entered=3(rand_band_proj_abs_0@0.10,rand_band_proj_abs_1@0.10,rand_band_proj_abs_2@0.10)]
+  [p=0.25] P1-abs=ceiling (tie) (ceiling, lead +0.000 [+0.000, +0.011]) | S1-abs=holds | S2-abs=undecided
+           P1b_rem-abs=ceiling (tie) (scored below base) | P2a-abs=ceiling (non-inferior, no margin gain) (scored below base) (changes_iter=1: ['rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.25,rand_all_1@0.25,rand_all_2@0.25)] | proj_matched[entered=3(rand_proj_matched_abs_0@0.25,rand_proj_matched_abs_1@0.25,rand_proj_matched_abs_2@0.25)]; S2 seeds: band_proj[entered=3(rand_band_proj_abs_0@0.25,rand_band_proj_abs_1@0.25,rand_band_proj_abs_2@0.25)]
+
+--- 2. Unsigned |grad| at B (eval point changed) [base changes=1: ['eval_point']] ---
+  Overall P1_base-abs: holds (gradient) | P1b_add-abs: holds (gradient) | P2b-abs(beh): holds (re-scoring)
+  [p=0.05] P1_base-abs=holds (gradient) (headroom, lead +0.304 [+0.242, +0.368]) | S1-abs-base=holds | S2-abs-base=undecided
+           P1b_add-abs=holds (gradient) | P2b-abs=holds (re-scoring) (changes_iter=2: ['eval_point', 'rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.05,rand_all_1@0.05,rand_all_2@0.05)] | proj_matched[entered=3(rand_proj_matched_abs_base_0@0.05,rand_proj_matched_abs_base_1@0.05,rand_proj_matched_abs_base_2@0.05)]; S2 seeds: band_proj[entered=3(rand_band_proj_abs_base_0@0.05,rand_band_proj_abs_base_1@0.05,rand_band_proj_abs_base_2@0.05)]
+  [p=0.10] P1_base-abs=holds (gradient) (headroom, lead +0.310 [+0.250, +0.366]) | S1-abs-base=holds | S2-abs-base=holds
+           P1b_add-abs=holds (gradient) | P2b-abs=ceiling (non-inferior, no margin gain) (changes_iter=2: ['eval_point', 'rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.10,rand_all_1@0.10,rand_all_2@0.10)] | proj_matched[entered=3(rand_proj_matched_abs_base_0@0.10,rand_proj_matched_abs_base_1@0.10,rand_proj_matched_abs_base_2@0.10)]; S2 seeds: band_proj[entered=3(rand_band_proj_abs_base_0@0.10,rand_band_proj_abs_base_1@0.10,rand_band_proj_abs_base_2@0.10)]
+  [p=0.25] P1_base-abs=ceiling (tie) (ceiling, lead -0.011 [-0.045, +0.000]) | S1-abs-base=holds | S2-abs-base=undecided
+           P1b_add-abs=ceiling (tie) | P2b-abs=holds (margin only, re-scoring) (changes_iter=2: ['eval_point', 'rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.25,rand_all_1@0.25,rand_all_2@0.25)] | proj_matched[entered=3(rand_proj_matched_abs_base_0@0.25,rand_proj_matched_abs_base_1@0.25,rand_proj_matched_abs_base_2@0.25)]; S2 seeds: band_proj[entered=3(rand_band_proj_abs_base_0@0.25,rand_band_proj_abs_base_1@0.25,rand_band_proj_abs_base_2@0.25)]
+
+--- 3. Signed +grad at F (sign changed) [base changes=1: ['sign']] ---
+  Overall P1-signed: holds (gradient) | P1b_rem-signed: holds (gradient) (scored below base) | P2a-signed(beh): N/A (all registered budgets at ceiling)
+  [p=0.05] P1-signed=holds (gradient) (headroom, lead +0.766 [+0.726, +0.804]) | S1-signed=holds | S2-signed=holds
+           P1b_rem-signed=holds (gradient) (scored below base) | P2a-signed=ceiling (regression) (scored below base) (changes_iter=2: ['sign', 'rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.05,rand_all_1@0.05,rand_all_2@0.05)] | proj_matched[entered=3(rand_proj_matched_signed_0@0.05,rand_proj_matched_signed_1@0.05,rand_proj_matched_signed_2@0.05)]; S2 seeds: band_proj[entered=3(rand_band_proj_signed_0@0.05,rand_band_proj_signed_1@0.05,rand_band_proj_signed_2@0.05)]
+  [p=0.10] P1-signed=holds (gradient) (headroom, lead +0.452 [+0.400, +0.502]) | S1-signed=holds | S2-signed=holds
+           P1b_rem-signed=holds (gradient) (scored below base) | P2a-signed=ceiling (non-inferior, no margin gain) (scored below base) (changes_iter=2: ['sign', 'rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.10,rand_all_1@0.10,rand_all_2@0.10)] | proj_matched[entered=3(rand_proj_matched_signed_0@0.10,rand_proj_matched_signed_1@0.10,rand_proj_matched_signed_2@0.10)]; S2 seeds: band_proj[entered=3(rand_band_proj_signed_0@0.10,rand_band_proj_signed_1@0.10,rand_band_proj_signed_2@0.10)]
+  [p=0.25] P1-signed=ceiling (tie) (ceiling, lead +0.000 [+0.000, +0.011]) | S1-signed=holds | S2-signed=undecided
+           P1b_rem-signed=ceiling (tie) (scored below base) | P2a-signed=ceiling (non-inferior, no margin gain) (scored below base) (changes_iter=2: ['sign', 'rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.25,rand_all_1@0.25,rand_all_2@0.25)] | proj_matched[entered=3(rand_proj_matched_signed_0@0.25,rand_proj_matched_signed_1@0.25,rand_proj_matched_signed_2@0.25)]; S2 seeds: band_proj[entered=3(rand_band_proj_signed_0@0.25,rand_band_proj_signed_1@0.25,rand_band_proj_signed_2@0.25)]
+
+--- 4. Signed +grad at B (sign + eval point changed) [base changes=2: ['sign', 'eval_point']] ---
+  Overall P1_base-signed: holds (gradient) | P1b_add-signed: holds (gradient) | P2b-signed(beh): N/A (all registered budgets at ceiling)
+  [p=0.05] P1_base-signed=holds (gradient) (headroom, lead +0.766 [+0.726, +0.804]) | S1-signed-base=holds | S2-signed-base=holds
+           P1b_add-signed=holds (gradient) | P2b-signed=holds (margin only, re-scoring) (changes_iter=3: ['sign', 'eval_point', 'rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.05,rand_all_1@0.05,rand_all_2@0.05)] | proj_matched[entered=3(rand_proj_matched_signed_base_0@0.05,rand_proj_matched_signed_base_1@0.05,rand_proj_matched_signed_base_2@0.05)]; S2 seeds: band_proj[entered=3(rand_band_proj_signed_base_0@0.05,rand_band_proj_signed_base_1@0.05,rand_band_proj_signed_base_2@0.05)]
+  [p=0.10] P1_base-signed=holds (gradient) (headroom, lead +0.452 [+0.400, +0.502]) | S1-signed-base=holds | S2-signed-base=holds
+           P1b_add-signed=holds (gradient) | P2b-signed=ceiling (non-inferior, no margin gain) (changes_iter=3: ['sign', 'eval_point', 'rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.10,rand_all_1@0.10,rand_all_2@0.10)] | proj_matched[entered=3(rand_proj_matched_signed_base_0@0.10,rand_proj_matched_signed_base_1@0.10,rand_proj_matched_signed_base_2@0.10)]; S2 seeds: band_proj[entered=3(rand_band_proj_signed_base_0@0.10,rand_band_proj_signed_base_1@0.10,rand_band_proj_signed_base_2@0.10)]
+  [p=0.25] P1_base-signed=ceiling (tie) (ceiling, lead +0.000 [+0.000, +0.011]) | S1-signed-base=holds | S2-signed-base=undecided
+           P1b_add-signed=ceiling (tie) | P2b-signed=ceiling (non-inferior, no margin gain) (changes_iter=3: ['sign', 'eval_point', 'rounds'])
+           S1 seeds: rand_all[entered=3(rand_all_0@0.25,rand_all_1@0.25,rand_all_2@0.25)] | proj_matched[entered=3(rand_proj_matched_signed_base_0@0.25,rand_proj_matched_signed_base_1@0.25,rand_proj_matched_signed_base_2@0.25)]; S2 seeds: band_proj[entered=3(rand_band_proj_signed_base_0@0.25,rand_band_proj_signed_base_1@0.25,rand_band_proj_signed_base_2@0.25)]

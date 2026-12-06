@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="440" viewBox="0 0 980 440">
+<rect width="980" height="440" fill="#ffffff"/>
+<text x="56" y="28" font-family="system-ui,sans-serif" font-size="16" font-weight="700" fill="#111">FLoat-7B: Per-Budget Transplant Comparison (4 Registered Blocks + EAP-IG + Controls)</text>
+<text x="56" y="47" font-family="system-ui,sans-serif" font-size="10.5" fill="#555">NOT BLIND, NOT INDEPENDENT OF GOAT-7B (same Llama-7B base &amp; tiedong/goat data; dense full fine-tune vs LoRA) | NOT a retain-skill test (entity-tracking side gain only).</text>
+<text x="198.5" y="68" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#222">p = 5% (PRIMARY)</text>
+<rect x="56" y="78" width="285" height="292" fill="#fafafa" stroke="#ccc" stroke-width="1"/>
+<line x1="56" y1="370.0" x2="341" y2="370.0" stroke="#e5e5e5" stroke-width="1"/>
+<text x="48" y="374.0" text-anchor="end" font-family="system-ui,sans-serif" font-size="10" fill="#444">0.00</text>
+<line x1="56" y1="300.5" x2="341" y2="300.5" stroke="#e5e5e5" stroke-width="1"/>
+<text x="48" y="304.5" text-anchor="end" font-family="system-ui,sans-serif" font-size="10" fill="#444">0.25</text>
+<line x1="56" y1="231.0" x2="341" y2="231.0" stroke="#e5e5e5" stroke-width="1"/>
+<text x="48" y="235.0" text-anchor="end" font-family="system-ui,sans-serif" font-size="10" fill="#444">0.50</text>
+<line x1="56" y1="161.4" x2="341" y2="161.4" stroke="#e5e5e5" stroke-width="1"/>
+<text x="48" y="165.4" text-anchor="end" font-family="system-ui,sans-serif" font-size="10" fill="#444">0.75</text>
+<line x1="56" y1="91.9" x2="341" y2="91.9" stroke="#e5e5e5" stroke-width="1"/>
+<text x="48" y="95.9" text-anchor="end" font-family="system-ui,sans-serif" font-size="10" fill="#444">1.00</text>
+<rect x="69.0" y="304.8" width="27.1" height="65.2" fill="#111111" opacity="0.88"/>
+<text x="82.6" y="300.8" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.23</text>
+<text x="82.6" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 82.6 384)">eap</text>
+<rect x="102.1" y="188.2" width="27.1" height="181.8" fill="#d62728" opacity="0.88"/>
+<text x="115.7" y="184.2" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.65</text>
+<text x="115.7" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 115.7 384)">os_abs_F</text>
+<rect x="135.2" y="220.3" width="27.1" height="149.7" fill="#ff7f0e" opacity="0.88"/>
+<text x="148.8" y="216.3" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.54</text>
+<text x="148.8" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 148.8 384)">os_abs_B</text>
+<rect x="168.4" y="91.9" width="27.1" height="278.1" fill="#1f77b4" opacity="0.88"/>
+<text x="181.9" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="181.9" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 181.9 384)">os_sig_F</text>
+<rect x="201.5" y="91.9" width="27.1" height="278.1" fill="#2ca02c" opacity="0.88"/>
+<text x="215.1" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="215.1" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 215.1 384)">os_sig_B</text>
+<rect x="234.6" y="108.3" width="27.1" height="261.7" fill="#6baed6" opacity="0.88"/>
+<text x="248.2" y="104.3" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.94</text>
+<text x="248.2" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 248.2 384)">it_sig_F</text>
+<rect x="267.8" y="91.9" width="27.1" height="278.1" fill="#17becf" opacity="0.88"/>
+<text x="281.3" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="281.3" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 281.3 384)">it_sig_B</text>
+<rect x="300.9" y="370.0" width="27.1" height="1.0" fill="#8c564b" opacity="0.88"/>
+<text x="314.4" y="366.0" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.00</text>
+<text x="314.4" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 314.4 384)">sigma</text>
+<text x="507.5" y="68" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#222">p = 10% (HEADROOM)</text>
+<rect x="365" y="78" width="285" height="292" fill="#fafafa" stroke="#ccc" stroke-width="1"/>
+<line x1="365" y1="370.0" x2="650" y2="370.0" stroke="#e5e5e5" stroke-width="1"/>
+<line x1="365" y1="300.5" x2="650" y2="300.5" stroke="#e5e5e5" stroke-width="1"/>
+<line x1="365" y1="231.0" x2="650" y2="231.0" stroke="#e5e5e5" stroke-width="1"/>
+<line x1="365" y1="161.4" x2="650" y2="161.4" stroke="#e5e5e5" stroke-width="1"/>
+<line x1="365" y1="91.9" x2="650" y2="91.9" stroke="#e5e5e5" stroke-width="1"/>
+<rect x="378.0" y="217.6" width="27.1" height="152.4" fill="#111111" opacity="0.88"/>
+<text x="391.6" y="213.6" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.55</text>
+<text x="391.6" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 391.6 384)">eap</text>
+<rect x="411.1" y="102.3" width="27.1" height="267.7" fill="#d62728" opacity="0.88"/>
+<text x="424.7" y="98.3" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.96</text>
+<text x="424.7" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 424.7 384)">os_abs_F</text>
+<rect x="444.2" y="131.3" width="27.1" height="238.7" fill="#ff7f0e" opacity="0.88"/>
+<text x="457.8" y="127.3" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.86</text>
+<text x="457.8" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 457.8 384)">os_abs_B</text>
+<rect x="477.4" y="91.9" width="27.1" height="278.1" fill="#1f77b4" opacity="0.88"/>
+<text x="490.9" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="490.9" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 490.9 384)">os_sig_F</text>
+<rect x="510.5" y="91.9" width="27.1" height="278.1" fill="#2ca02c" opacity="0.88"/>
+<text x="524.1" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="524.1" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 524.1 384)">os_sig_B</text>
+<rect x="543.6" y="91.9" width="27.1" height="278.1" fill="#6baed6" opacity="0.88"/>
+<text x="557.2" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="557.2" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 557.2 384)">it_sig_F</text>
+<rect x="576.8" y="91.9" width="27.1" height="278.1" fill="#17becf" opacity="0.88"/>
+<text x="590.3" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="590.3" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 590.3 384)">it_sig_B</text>
+<rect x="609.9" y="339.2" width="27.1" height="30.8" fill="#8c564b" opacity="0.88"/>
+<text x="623.4" y="335.2" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.11</text>
+<text x="623.4" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 623.4 384)">sigma</text>
+<text x="816.5" y="68" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="600" fill="#222">p = 25% (CEILING)</text>
+<rect x="674" y="78" width="285" height="292" fill="#fafafa" stroke="#ccc" stroke-width="1"/>
+<line x1="674" y1="370.0" x2="959" y2="370.0" stroke="#e5e5e5" stroke-width="1"/>
+<line x1="674" y1="300.5" x2="959" y2="300.5" stroke="#e5e5e5" stroke-width="1"/>
+<line x1="674" y1="231.0" x2="959" y2="231.0" stroke="#e5e5e5" stroke-width="1"/>
+<line x1="674" y1="161.4" x2="959" y2="161.4" stroke="#e5e5e5" stroke-width="1"/>
+<line x1="674" y1="91.9" x2="959" y2="91.9" stroke="#e5e5e5" stroke-width="1"/>
+<rect x="687.0" y="91.9" width="27.1" height="278.1" fill="#111111" opacity="0.88"/>
+<text x="700.6" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="700.6" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 700.6 384)">eap</text>
+<rect x="720.1" y="91.9" width="27.1" height="278.1" fill="#d62728" opacity="0.88"/>
+<text x="733.7" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="733.7" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 733.7 384)">os_abs_F</text>
+<rect x="753.2" y="94.9" width="27.1" height="275.1" fill="#ff7f0e" opacity="0.88"/>
+<text x="766.8" y="90.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.99</text>
+<text x="766.8" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 766.8 384)">os_abs_B</text>
+<rect x="786.4" y="91.9" width="27.1" height="278.1" fill="#1f77b4" opacity="0.88"/>
+<text x="799.9" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="799.9" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 799.9 384)">os_sig_F</text>
+<rect x="819.5" y="91.9" width="27.1" height="278.1" fill="#2ca02c" opacity="0.88"/>
+<text x="833.1" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="833.1" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 833.1 384)">os_sig_B</text>
+<rect x="852.6" y="91.9" width="27.1" height="278.1" fill="#6baed6" opacity="0.88"/>
+<text x="866.2" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="866.2" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 866.2 384)">it_sig_F</text>
+<rect x="885.8" y="91.9" width="27.1" height="278.1" fill="#17becf" opacity="0.88"/>
+<text x="899.3" y="87.9" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">1.00</text>
+<text x="899.3" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 899.3 384)">it_sig_B</text>
+<rect x="918.9" y="229.6" width="27.1" height="140.4" fill="#8c564b" opacity="0.88"/>
+<text x="932.4" y="225.6" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.5" fill="#222">0.50</text>
+<text x="932.4" y="384" text-anchor="end" font-family="system-ui,sans-serif" font-size="9" fill="#333" transform="rotate(-38 932.4 384)">sigma</text>
+</svg>

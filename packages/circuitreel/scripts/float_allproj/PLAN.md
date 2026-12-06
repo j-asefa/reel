@@ -238,7 +238,7 @@ Exact same Rule 1 (`P1`/`P1b`, headroom `< 0.75`, ceiling `>= 0.75`), Rule 2 (`P
 | **N4** Summary first-sentence rule | Required `RESULTS.md`'s Top Summary to open with the sole headline verdict (`P1-abs@0.05`) before any `holds`. |
 | **N5** Count of changed choices per holding block | Added explicit `changes_from_Stage1_blind` count & list (`0`, `1`, `2`, `+1` rounds/cap) to every block in the fixed reporting order and divergence rule. |
 | **N6** Balance top-up | Flagged `$80` pre-rental minimum (`~$39.79` expected settled balance) for owner top-up before rental. |
-* **windflower, Round 1 approval on `8d78859` (2026-12-06 UTC): design approved with two remaining items owed before freeze.** Applied in **Freeze Candidate** (this commit):
+* **windflower, Round 1 approval on `8d78859` (2026-12-03 UTC): design approved with two remaining items owed before freeze.** Applied in **Freeze Candidate** (this commit):
   * Added explicit per-family `seeds_entered`/`seeds_missed` printing and the `< 2 of 3` fill rule (`not run (control fill)` for the family/gate, capping any gated test at `holds (not separated from controls)` at best).
   * Added explicit power note that the cap gate lowers the power of the rounds tests (`P2a`/`P2b`) whenever `max_single_triple > step_size`.
   * Added standard rehearsal-flag isolation (`--allow-rehearsal`, `rehearsal` metadata check), no-auto-relaunch, hang-guard / owner-cap wording, and updated the Hyperbolic balance check (`$102.42`, 2026-12-06 UTC).
