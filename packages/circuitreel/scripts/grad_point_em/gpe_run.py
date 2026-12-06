@@ -622,9 +622,15 @@ def cmd_stage2_worker(args, env: dict):
                 results[org][arm] = rows
             elif sp["kind"] == "eap_add_from_stage1b":
                 st = torch.load(sp["stage1b_tensors"], map_location="cpu", weights_only=False)
+                eh = st["eap_head"].mean(0) if st["eap_head"].ndim == 3 else st["eap_head"]
+                em = st["eap_mlp"].mean(0) if st["eap_mlp"].ndim == 2 else st["eap_mlp"]
                 norms = rig.update_norms()
+                mlp_norms = torch.tensor(
+                    [sum(norms["module"].get((li, m), 0.0) for m in MLP) for li in range(len(rig.layers))],
+                    dtype=torch.float64,
+                )
                 eap_fill = G.fill_eap_nodes(
-                    st["eap_head"], st["eap_mlp"], norms["head"], norms["mlp"], float(norms["total"]), float(sp["p"])
+                    eh, em, norms["head"], mlp_norms, float(norms["total"]), float(sp["p"])
                 )
                 eap_meta_out[org] = eap_fill
                 if eap_fill["reachable"]:

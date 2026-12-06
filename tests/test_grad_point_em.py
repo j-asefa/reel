@@ -228,3 +228,30 @@ def test_rehearsal_flag_isolation_guard(tmp_path: Path):
         capture_output=True, text=True,
     )
     assert r2.returncode != 0 and "rehearsal" in (r2.stderr + r2.stdout)
+
+
+def test_eap_add_from_stage1b_norms_and_3d_tensors():
+    """Regression: rig.update_norms() has module/head (no 'mlp' key) and stage1b_tensors.pt stores 3D/2D per-prompt EAP."""
+    rig = make_small_lora_all7_f64()
+    norms = rig.update_norms()
+    assert "mlp" not in norms and "module" in norms and "head" in norms
+    n_layers = len(rig.layers)
+    mlp_norms = torch.tensor(
+        [sum(norms["module"].get((li, m), 0.0) for m in ("gate_proj", "up_proj", "down_proj")) for li in range(n_layers)],
+        dtype=torch.float64,
+    )
+    # Per-prompt [N, L, H] and [N, L] shapes matching stage1b_tensors.pt
+    torch.manual_seed(7)
+    eap_head_3d = torch.randn(5, n_layers, rig.H)
+    eap_mlp_2d = torch.randn(5, n_layers)
+    eh = eap_head_3d.mean(0)
+    em = eap_mlp_2d.mean(0)
+    fill = G.fill_eap_nodes(eh, em, norms["head"], mlp_norms, float(norms["total"]), 0.40, tol=0.25, floor=0.25)
+    assert fill["heads"] or fill["mlp_layers"]
+    hv = G.eap_mask_adding(rig, fill["heads"], fill["mlp_layers"])
+    acc = rig.accounting(hv)
+    # Adding only selected heads + MLP layers retains exactly fill['share'] of the adapter norm
+    assert abs((1.0 - acc["removed_fraction"]) - fill["share"]) < 1e-6, (acc, fill)
+    ids = torch.tensor([[1, 2, 3, 4]], dtype=torch.long)
+    out = rig.forward({"host_v": hv}, {"input_ids": ids})
+    assert out.shape == (1, 4, 40)
