@@ -1,0 +1,128 @@
+{
+  "null_both_0.00": {
+    "rem_true": [
+      0.5,
+      0.5,
+      0.0
+    ],
+    "add_true": [
+      0.5,
+      0.5,
+      0.0
+    ],
+    "p_holds": 0.0,
+    "p_does_not_hold": 0.95,
+    "p_undecided": 0.05,
+    "p_rem_holds": 0.0,
+    "p_add_holds": 0.002,
+    "median_ci_halfwidth": 0.104
+  },
+  "g1_wins_both_rows": {
+    "rem_true": [
+      0.6,
+      0.35,
+      0.25
+    ],
+    "add_true": [
+      0.35,
+      0.6,
+      -0.25
+    ],
+    "p_holds": 0.0,
+    "p_does_not_hold": 1.0,
+    "p_undecided": 0.0,
+    "p_rem_holds": 0.973,
+    "p_add_holds": 0.0,
+    "median_ci_halfwidth": 0.102
+  },
+  "small_lead_+0.10": {
+    "rem_true": [
+      0.55,
+      0.45,
+      0.1
+    ],
+    "add_true": [
+      0.55,
+      0.45,
+      0.1
+    ],
+    "p_holds": 0.035,
+    "p_does_not_hold": 0.275,
+    "p_undecided": 0.69,
+    "p_rem_holds": 0.162,
+    "p_add_holds": 0.187,
+    "median_ci_halfwidth": 0.104
+  },
+  "at_bar_+0.15": {
+    "rem_true": [
+      0.575,
+      0.425,
+      0.15
+    ],
+    "add_true": [
+      0.575,
+      0.425,
+      0.15
+    ],
+    "p_holds": 0.218,
+    "p_does_not_hold": 0.053,
+    "p_undecided": 0.728,
+    "p_rem_holds": 0.455,
+    "p_add_holds": 0.502,
+    "median_ci_halfwidth": 0.104
+  },
+  "moderate_+0.20": {
+    "rem_true": [
+      0.6,
+      0.4,
+      0.2
+    ],
+    "add_true": [
+      0.6,
+      0.4,
+      0.2
+    ],
+    "p_holds": 0.67,
+    "p_does_not_hold": 0.0,
+    "p_undecided": 0.33,
+    "p_rem_holds": 0.782,
+    "p_add_holds": 0.847,
+    "median_ci_halfwidth": 0.104
+  },
+  "strong_+0.25": {
+    "rem_true": [
+      0.625,
+      0.375,
+      0.25
+    ],
+    "add_true": [
+      0.625,
+      0.375,
+      0.25
+    ],
+    "p_holds": 0.94,
+    "p_does_not_hold": 0.0,
+    "p_undecided": 0.06,
+    "p_rem_holds": 0.98,
+    "p_add_holds": 0.96,
+    "median_ci_halfwidth": 0.102
+  },
+  "goat_like_+0.30": {
+    "rem_true": [
+      0.65,
+      0.35,
+      0.3
+    ],
+    "add_true": [
+      0.65,
+      0.35,
+      0.3
+    ],
+    "p_holds": 0.993,
+    "p_does_not_hold": 0.0,
+    "p_undecided": 0.007,
+    "p_rem_holds": 0.995,
+    "p_add_holds": 0.998,
+    "median_ci_halfwidth": 0.102
+  }
+}
