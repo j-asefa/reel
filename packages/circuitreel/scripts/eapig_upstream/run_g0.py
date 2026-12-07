@@ -78,7 +78,7 @@ def load_isolated_eap(src_root: Path, alias: str) -> dict:
 
 
 def prepare_eap_packages(upstream_dir: Path, work_dir: Path):
-    head = subprocess.check_output(["git", "-C", str(upstream_dir), "rev-parse", "HEAD"], text=True).strip()
+    head = subprocess.check_output(["git", "-c", "safe.directory=*", "-C", str(upstream_dir), "rev-parse", "HEAD"], text=True).strip()
     assert head == EL.EAPIG_COMMIT, f"Upstream checkout at {head}, expected {EL.EAPIG_COMMIT}"
     patch_sha = EL.verify_patch_sha256()
     unpatched = work_dir / "eap_unpatched"
@@ -87,8 +87,8 @@ def prepare_eap_packages(upstream_dir: Path, work_dir: Path):
         if d.exists():
             shutil.rmtree(d)
         shutil.copytree(upstream_dir, d, ignore=shutil.ignore_patterns("__pycache__"))
-    subprocess.run(["git", "-C", str(patched), "apply", "--check", str(EL.patch_path())], check=True)
-    subprocess.run(["git", "-C", str(patched), "apply", str(EL.patch_path())], check=True)
+    subprocess.run(["git", "-c", "safe.directory=*", "-C", str(patched), "apply", "--check", str(EL.patch_path())], check=True)
+    subprocess.run(["git", "-c", "safe.directory=*", "-C", str(patched), "apply", str(EL.patch_path())], check=True)
     return load_isolated_eap(unpatched / "src", "eap_unpatched"), load_isolated_eap(patched / "src", "eap_patched"), patch_sha
 
 
