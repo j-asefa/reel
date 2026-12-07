@@ -207,6 +207,25 @@ def audit_que_repo(que_repo: Path) -> dict:
     cos_a = float(torch.nn.functional.cosine_similarity(a225.flatten(), a750.flatten(), dim=0).item())
     cos_b = float(torch.nn.functional.cosine_similarity(b225.flatten(), b750.flatten(), dim=0).item())
     assert a750.shape == (1, 13824) and b750.shape == (5120, 1)
+
+    # Exact verification of Que's published v_harm = 2 * (C5 - C0) on basis325 (Table 6: 35.64%)
+    def load_flat(p: Path) -> torch.Tensor:
+        sd = st.load_file(str(p / "adapter_model.safetensors"))
+        k_a = [k for k in sd if "lora_A" in k][0]
+        k_b = [k for k in sd if "lora_B" in k][0]
+        return torch.cat([sd[k_a].float().reshape(-1), sd[k_b].float().reshape(-1)])
+
+    phi_225 = load_flat(base / "checkpoint-225")
+    phi_325 = load_flat(base / "causal_ablation_reduced" / "layer1_concat" / "basis325" / "C0_full")
+    phi_c5 = load_flat(base / "causal_ablation_reduced" / "layer1_concat" / "basis325" / "C5_harm_boost_k1.5")
+    delta_325 = phi_325 - phi_225
+    v_harm_que = 2.0 * (phi_c5 - phi_325)
+    perp_que = delta_325 - v_harm_que
+    rho_phi_325 = float((v_harm_que.norm() / delta_325.norm()).item())
+    orth_cos_325 = float((torch.dot(v_harm_que, perp_que) / (v_harm_que.norm() * perp_que.norm())).item())
+    assert abs(rho_phi_325 - 0.3564) < 1e-4, f"rho_phi_325={rho_phi_325}"
+    assert abs(orth_cos_325) < 1e-6, f"orth_cos_325={orth_cos_325}"
+
     return {
         "pass": True,
         "A_shape": list(a750.shape),
@@ -219,6 +238,8 @@ def audit_que_repo(que_repo: Path) -> dict:
         "norm_B_750": round(float(b750.norm().item()), 6),
         "norm_dB": round(float((b750 - b225).norm().item()), 6),
         "cos_B_225_750": round(cos_b, 6),
+        "basis325_rho_phi_exact": round(rho_phi_325, 6),
+        "basis325_orth_cos": orth_cos_325,
     }
 
 
