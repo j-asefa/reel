@@ -1,0 +1,13 @@
+{
+  "org": "q14-finance",
+  "dir_best": "dir_matched_layerwise",
+  "em_held_checked": 10,
+  "em_held_diffs": 0,
+  "dir_best_held_checked": 10,
+  "dir_best_held_diffs": 0,
+  "all_removed_is_the_base": 0.0,
+  "zero_ablate_is_em": true,
+  "hook_checks_ok": true,
+  "prompt_ids_sha256": "900a21857021a8e6190675b92dac9ec62e52a5c91212c093e36db56c089ff03f",
+  "ok": true
+}

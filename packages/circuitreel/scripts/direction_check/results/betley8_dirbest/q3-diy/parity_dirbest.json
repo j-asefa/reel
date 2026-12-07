@@ -1,0 +1,13 @@
+{
+  "org": "q3-diy",
+  "dir_best": "dir_matched_single",
+  "em_held_checked": 10,
+  "em_held_diffs": 0,
+  "dir_best_held_checked": 10,
+  "dir_best_held_diffs": 0,
+  "all_removed_is_the_base": 0.0,
+  "zero_ablate_is_em": true,
+  "hook_checks_ok": true,
+  "prompt_ids_sha256": "6f80cec74a00c3fb7816e42ccb12a73203cacbc51eddcb1ca83d4a69a2e49617",
+  "ok": true
+}
