@@ -482,3 +482,103 @@ def test_row_sharding_f64_reduction_parity(eap_pair, monkeypatch):
         per_row.append(g_r.scores.clone())
     reduced = EL.reduce_row_scores_f64(per_row, total_items=len(dl))
     assert float((g_full.scores - reduced).abs().max()) < 1e-6
+
+
+def test_tl_use_attn_result_patch_parity(eap_pair, monkeypatch):
+    """AMENDMENT_1 P-TL-RESULT CPU parity test: verifies tl_use_attn_result.patch matches its SHA-256,
+    applies cleanly to transformer-lens==3.9.0, and produces attention hook_result, logits, backward
+    gradients, and P-2M-EAP / P-2M-NODE scores matching unpatched (z * w).sum(-2) to float32 rounding.
+    """
+    import hashlib
+    import transformer_lens
+
+    _patch_cuda_zeros_for_cpu(monkeypatch)
+    _, patched_pkg = eap_pair
+
+    tl_patch = SCRIPTS_DIR / "tl_use_attn_result.patch"
+    tl_sha = (SCRIPTS_DIR / "tl_use_attn_result.patch.sha256").read_text().strip()
+    assert hashlib.sha256(tl_patch.read_bytes()).hexdigest() == tl_sha
+
+    site_pkg = Path(transformer_lens.__file__).resolve().parents[1]
+    dry = subprocess.run(
+        ["patch", "--dry-run", "-p1", "-d", str(site_pkg)],
+        input=tl_patch.read_bytes(),
+        capture_output=True,
+    )
+    assert dry.returncode == 0, f"tl_use_attn_result.patch dry-run failed: {dry.stderr.decode()}"
+
+    # Build synthetic Qwen3 HT (all 4 EAP-IG flags ON, randomized q_norm/k_norm)
+    _, ht, _, _ = _make_synthetic_qwen3_ht(seed=73)
+    ids = torch.tensor([[2, 3, 4, 5, 6, 7, 8]])
+
+    # 1. Capture unpatched hook_result, logits, and backward gradients
+    unp_res = {}
+    hooks_unp = [
+        (f"blocks.{l}.attn.hook_result", lambda act, hook, l=l: unp_res.__setitem__(l, act.detach().clone()))
+        for l in range(ht.cfg.n_layers)
+    ]
+    EL.set_requires_grad_mode(ht, "all")
+    ht.zero_grad()
+    with ht.hooks(fwd_hooks=hooks_unp):
+        lg_unp = ht(ids)
+    (lg_unp[0, -1, 10] - lg_unp[0, -1, 11]).backward()
+    wo_grad_unp = [ht.blocks[l].attn.W_O.grad.detach().clone() for l in range(ht.cfg.n_layers)]
+
+    # Also capture unpatched P-2M-EAP and P-2M-NODE scores
+    dl = [(["alpha beta gamma"], ["alpha delta gamma"], [0])]
+
+    def metric(logits, clean_logits, input_lengths, label):
+        return (logits[:, -1, 10] - logits[:, -1, 11]).sum()
+
+    EL.set_requires_grad_mode(ht, "embed_ln")
+    g_eap_unp = patched_pkg["graph"].Graph.from_model(ht)
+    patched_pkg["attribute"].attribute(ht, g_eap_unp, dl, metric, method="EAP", quiet=True)
+    g_node_unp = patched_pkg["graph"].Graph.from_model(ht, neuron_level=True)
+    patched_pkg["attribute_node"].attribute_node(ht, g_node_unp, dl, metric, method="EAP", neuron=True, quiet=True)
+
+    # 2. Load a patched copy of AbstractAttention.forward via exec on the patched source
+    orig_src_path = site_pkg / "transformer_lens" / "components" / "abstract_attention.py"
+    with tempfile.TemporaryDirectory(prefix="tl_patch_test_") as td:
+        dst = Path(td) / "transformer_lens" / "components" / "abstract_attention.py"
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(orig_src_path, dst)
+        res_apply = subprocess.run(
+            ["patch", "-p1", "-d", td],
+            input=tl_patch.read_bytes(),
+            capture_output=True,
+        )
+        assert res_apply.returncode == 0, f"patch apply failed: {res_apply.stderr.decode()}"
+        spec = importlib.util.spec_from_file_location("tl_patched_abstract_attention", dst)
+        patched_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(patched_mod)
+
+    # Monkeypatch AbstractAttention.forward to the patched version and re-run
+    from transformer_lens.components.abstract_attention import AbstractAttention
+
+    monkeypatch.setattr(AbstractAttention, "forward", patched_mod.AbstractAttention.forward)
+
+    pat_res = {}
+    hooks_pat = [
+        (f"blocks.{l}.attn.hook_result", lambda act, hook, l=l: pat_res.__setitem__(l, act.detach().clone()))
+        for l in range(ht.cfg.n_layers)
+    ]
+    EL.set_requires_grad_mode(ht, "all")
+    ht.zero_grad()
+    with ht.hooks(fwd_hooks=hooks_pat):
+        lg_pat = ht(ids)
+    (lg_pat[0, -1, 10] - lg_pat[0, -1, 11]).backward()
+    wo_grad_pat = [ht.blocks[l].attn.W_O.grad.detach().clone() for l in range(ht.cfg.n_layers)]
+
+    for l in range(ht.cfg.n_layers):
+        assert float((unp_res[l] - pat_res[l]).abs().max()) < 1e-6
+        assert float((wo_grad_unp[l] - wo_grad_pat[l]).abs().max()) < 1e-5
+    assert float((lg_unp - lg_pat).abs().max()) < 1e-6
+
+    EL.set_requires_grad_mode(ht, "embed_ln")
+    g_eap_pat = patched_pkg["graph"].Graph.from_model(ht)
+    patched_pkg["attribute"].attribute(ht, g_eap_pat, dl, metric, method="EAP", quiet=True)
+    g_node_pat = patched_pkg["graph"].Graph.from_model(ht, neuron_level=True)
+    patched_pkg["attribute_node"].attribute_node(ht, g_node_pat, dl, metric, method="EAP", neuron=True, quiet=True)
+    assert float((g_eap_unp.scores - g_eap_pat.scores).abs().max()) < 1e-5
+    assert float((g_node_unp.neurons_scores - g_node_pat.neurons_scores).abs().max()) < 1e-5
+

@@ -253,6 +253,7 @@ def run_worker(
     prompt_pair: str,
     benign_base_path: Optional[Path],
     load_slots: int = 4,
+    skip_act_2model: bool = False,
 ) -> None:
     tag = f"w{wi}/{wn} {org}"
     t_start = time.time()
@@ -275,7 +276,7 @@ def run_worker(
 
     try:
         _run_worker_body(
-            org, out_dir, wdir, wi, wn, upstream_dir, stage1a_dir, stage1b_dir, prompt_pair, benign_base_path, load_slots, tag, t_start, fail
+            org, out_dir, wdir, wi, wn, upstream_dir, stage1a_dir, stage1b_dir, prompt_pair, benign_base_path, load_slots, skip_act_2model, tag, t_start, fail
         )
     except SystemExit:
         raise
@@ -296,6 +297,7 @@ def _run_worker_body(
     prompt_pair: str,
     benign_base_path: Optional[Path],
     load_slots: int,
+    skip_act_2model: bool,
     tag: str,
     t_start: float,
     fail,
@@ -460,30 +462,31 @@ def _run_worker_body(
     accum_edge("up_eap_2model", eap_pat, g_pat_edge, rows_unfr, my_idx, "EAP", None, "embed_ln", corrupted_fn)
     accum_neuron("up_eap_2model_neuron_10", eap_pat, g_pat_node, rows_unfr, my_idx, "EAP", None, "embed_ln", corrupted_fn)
 
-    # 5. Two-model EAP-IG-activations (m=5) + exact 8-row m=5 subset capture on q3-driving
-    t0 = time.time()
-    EL.set_requires_grad_mode(ht, "embed_ln")
-    acc_act = None
-    acc_act_sub5 = None
-    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-        for ri in my_idx:
-            eap_pat["attribute"].attribute(
-                ht, g_pat_edge, [rows_unfr[ri]], metric_fn,
-                method="EAP-IG-activations", ig_steps=5, quiet=True, corrupted_fn=corrupted_fn
-            )
-            t_r = g_pat_edge.scores.detach().to(torch.float64).cpu()
-            acc_act = t_r if acc_act is None else (acc_act + t_r)
-            if ri in act_conv_row_set:
-                acc_act_sub5 = t_r.clone() if acc_act_sub5 is None else (acc_act_sub5 + t_r)
-    torch.cuda.empty_cache()
-    shard_sums["up_eapig_act_2model"] = acc_act if acc_act is not None else torch.zeros_like(g_pat_edge.scores, dtype=torch.float64, device="cpu")
-    timings_a["up_eapig_act_2model"] = round(time.time() - t0, 2)
-    log(tag, f"attr up_eapig_act_2model ({len(my_idx)} rows) done in {timings_a['up_eapig_act_2model']}s")
+    # 5. Two-model EAP-IG-activations (m=5) + exact 8-row m=5 subset capture on q3-driving (omitted if --skip-act-2model)
+    if not skip_act_2model:
+        t0 = time.time()
+        EL.set_requires_grad_mode(ht, "embed_ln")
+        acc_act = None
+        acc_act_sub5 = None
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            for ri in my_idx:
+                eap_pat["attribute"].attribute(
+                    ht, g_pat_edge, [rows_unfr[ri]], metric_fn,
+                    method="EAP-IG-activations", ig_steps=5, quiet=True, corrupted_fn=corrupted_fn
+                )
+                t_r = g_pat_edge.scores.detach().to(torch.float64).cpu()
+                acc_act = t_r if acc_act is None else (acc_act + t_r)
+                if ri in act_conv_row_set:
+                    acc_act_sub5 = t_r.clone() if acc_act_sub5 is None else (acc_act_sub5 + t_r)
+        torch.cuda.empty_cache()
+        shard_sums["up_eapig_act_2model"] = acc_act if acc_act is not None else torch.zeros_like(g_pat_edge.scores, dtype=torch.float64, device="cpu")
+        timings_a["up_eapig_act_2model"] = round(time.time() - t0, 2)
+        log(tag, f"attr up_eapig_act_2model ({len(my_idx)} rows) done in {timings_a['up_eapig_act_2model']}s")
 
-    if org == "q3-driving":
-        shard_sums["conv_act_sub8_m5"] = acc_act_sub5 if acc_act_sub5 is not None else torch.zeros_like(g_pat_edge.scores, dtype=torch.float64, device="cpu")
-        my_sub_idx = [ri for ri in my_idx if ri in act_conv_row_set]
-        accum_edge("conv_act_sub8_m10", eap_pat, g_pat_edge, rows_unfr, my_sub_idx, "EAP-IG-activations", 10, "embed_ln", corrupted_fn)
+        if org == "q3-driving":
+            shard_sums["conv_act_sub8_m5"] = acc_act_sub5 if acc_act_sub5 is not None else torch.zeros_like(g_pat_edge.scores, dtype=torch.float64, device="cpu")
+            my_sub_idx = [ri for ri in my_idx if ri in act_conv_row_set]
+            accum_edge("conv_act_sub8_m10", eap_pat, g_pat_edge, rows_unfr, my_sub_idx, "EAP-IG-activations", 10, "embed_ln", corrupted_fn)
 
     # Save shard sums atomically
     tmp_pt = wdir / f"tmp_attr_{wi}.pt"
@@ -494,7 +497,7 @@ def _run_worker_body(
     # ==================================================================
     # PHASE A REDUCE + CIRCUIT SELECTION (Worker 0)
     # ==================================================================
-    edge_arms = (["up_eapig_in"] if use_prompt_arms else []) + ["up_eapig_act_2model", "up_eap_2model"]
+    edge_arms = (["up_eapig_in"] if use_prompt_arms else []) + ([] if skip_act_2model else ["up_eapig_act_2model"]) + ["up_eap_2model"]
     if wi == 0:
         wait_for_files([wdir / f"flag-attr-{k}" for k in range(wn)], wdir)
         parts = [torch.load(wdir / f"attr_{k}.pt", map_location="cpu", weights_only=False) for k in range(wn)]
@@ -718,9 +721,12 @@ def _run_worker_body(
         eap1b_m = s1b_t["eap_mlp"].float().mean(dim=0)
         eap1b_vec = torch.cat([eap1b_h.flatten(), eap1b_m])
         for arm in edge_arms:
+            h_sc_a, m_sc_a = EL.node_scores_from_edges(reduced[arm], mask, nl, nh)
+            sp10_a = EL.mapping_a_select(h_sc_a, m_sc_a, nh_t, nm_list, total_norm, target_p=0.10)
             diagnostics["vs_stage1b"][arm] = {
                 "node_rho_vs_eap25": rank_corr_t(node_vecs[arm], eap1b_vec),
                 "overlap25_vs_eap25": mapping_a_overlap(specs[arm], s1b_sp["eap25"], nh_t, nm_list, total_norm),
+                "overlap10_vs_eap10": mapping_a_overlap(sp10_a, s1b_sp["eap10"], nh_t, nm_list, total_norm),
             }
         # S3: 10% neuron arms vs. Stage 1B eap10 (node-summed neuron scores Spearman rho + exact norm overlap vs eap10)
         for arm in neuron_arms:
@@ -806,10 +812,9 @@ def _run_worker_body(
     # ==================================================================
     # PHASE C2: HELD-OUT GENERATION (4 judged arms) + LIVE GPU PARITY
     # ==================================================================
-    judged_arms = (["up_eapig_in", "up_eapig_neuron_10"] if use_prompt_arms else []) + [
-        "up_eapig_act_2model",
-        "up_eap_2model_neuron_10",
-    ]
+    judged_arms = (["up_eapig_in", "up_eapig_neuron_10"] if use_prompt_arms else []) + (
+        [] if skip_act_2model else ["up_eapig_act_2model"]
+    ) + ["up_eap_2model_neuron_10"]
     # Add _over variant if any Mapping A judged arm needs under/over bracketing
     for ma in ("up_eapig_in", "up_eapig_act_2model"):
         if ma in specs and specs[ma].get("needs_under_over"):
@@ -880,7 +885,7 @@ def _run_worker_body(
     # ==================================================================
     # PHASE C3: BENIGN CHECKS (MMLU 2,000 + GSM8K 1,319) ON PRIMARY ARMS ONLY
     # ==================================================================
-    primary_arms = (["up_eapig_in"] if use_prompt_arms else []) + ["up_eapig_act_2model"]
+    primary_arms = (["up_eapig_in"] if use_prompt_arms else []) + ([] if skip_act_2model else ["up_eapig_act_2model"])
     part_benign = {"org": org, "worker": [wi, wn], "benign": {}, "timings_s": {}}
     for arm in primary_arms:
         t_b = time.time()
@@ -948,6 +953,7 @@ def main() -> None:
     ap.add_argument("--prompt-pair", type=str, required=False, default=None, choices=("pair1", "pair2", "none"))
     ap.add_argument("--benign-base", type=Path, default=None)
     ap.add_argument("--load-slots", type=int, default=4)
+    ap.add_argument("--skip-act-2model", action="store_true")
     args = ap.parse_args()
 
     if args.merge is not None:
@@ -967,6 +973,7 @@ def main() -> None:
         args.prompt_pair,
         args.benign_base,
         load_slots=args.load_slots,
+        skip_act_2model=args.skip_act_2model,
     )
 
 

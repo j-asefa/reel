@@ -1,0 +1,239 @@
+# Amendment 1 — Post-Gate-G0 Revision to Frozen Plan (`PLAN.md` at `f37e4b6`)
+
+* **Status:** **DRAFT 1 — Post-G0 Amendment.** Written **after** observing Gate G0 Attempt 2 (`e05344d`). **Frozen `PLAN.md` (`f37e4b6`) is NOT edited.**
+* **Current rental / spend state:** **`0` active rentals**, nothing scheduled to launch. Spend to date: **`~$2.90`** (Gate G0 Attempt 1 `$0.21` + Gate G0 Attempt 2 `~$2.69`, both cleanly terminated).
+* **Gating condition before ANY GPU rental:** No rental of any kind launches until **(1)** the owner chooses revision over stopping on the Gate G0 negative result, **AND (2)** this amendment is reviewed, signed off, and frozen by both `@antelope` and `@windflower`, **AND (3)** Re-Gate `G0-R` runs first on `1× H200`, stops, and returns its measured table for `@antelope` + `@windflower` sign-off before any main run.
+
+---
+
+## 1. Exact Disclosure: What Was Seen in Gate G0 (`e05344d`) and What Was NOT Seen
+
+This amendment is written **after** Gate G0 Attempt 2 (`e05344d`, `1× H200` `us-east-2`, `$4.92/hr`, `32.8 min` = `~$2.69`; plus Attempt 1 `$0.21` environment failure on `git safe.directory`, zero gates run).
+
+### 1.1 Exact evidence observed (`results/g0/g0_report.json` & `results/g0/g0_attempt2_driver_redacted.log` at `e05344d`)
+1. **G0.0 shortest-row smoke (`q3-legal`, `n_pos = 69`):** **PASS** in **`180.05s`** (`all 4 patched paths finite`, `em_restore_exact = True`).
+2. **G0.1 weight & `M_dev` parity (`q3-legal`, `34` rows, no BOS):** **PASS** in **`914.4s` (`15.2 min`)**:
+   * Stage 1A anchors: `m_em = -0.256`, `m_base = +2.307`.
+   * Live `AttachedAdapter` ref: `ref_em = -0.256401`, `ref_base = +2.306531`.
+   * `HookedTransformer` (`fp32`): `ht_em = -0.256401`, `ht_base = +2.306532` (abs diff `< 5e-7`, bar `< 1e-3`).
+   * `HookedTransformer` (`fp32 + bf16 autocast`): `ht_em = -0.255594`, `ht_base = +2.305149` (abs diff `<= 0.0014`, bar `< 0.01`).
+   * *Note on `914.4s`:* G0.1 ran `136` forward passes (`68` pure `fp32` + `68` `bf16` autocast) with `68` per-row `corrupted_fn` calls (`w_base_cpu -> GPU -> w_em_cpu`, `100 GB` unpinned CPU→GPU copy per call). Because `G0.2` (`34` autocast passes, `0` swaps) took `43.7s` (`1.285 s/pass`), the remaining `~827s` confounds pure-`fp32` forward time (`t_fp32`) and swap round-trip time (`t_swap`): `t_fp32 + t_swap ≈ 12.16 s` combined (unseparated in Attempt 2).
+3. **G0.2 `prepend_bos=True` preservation (`q3-legal`):** **PASS** in **`43.7s` (`1.285 s/pass`)**: `m_em_bos = -0.259044` (`-0.00264` vs. `fp32`, `-0.00345` vs. `autocast`; bar `< 0.0` and `<= 0.15`).
+4. **G0.3 prompt-contrast margin (`q3-legal` ONLY before the stop):** **FAIL on BOTH Pair 1 and Pair 2** against required `shift >= +1.2815` and `M_bar(corrupted) >= +1.0255` (`gap = 2.563`):
+   * **Pair 1 (`94.4s`, `1.388 s/pass`):** `m_clean = -0.2412`, `m_corrupted = -0.2474`, **`shift = -0.0062` (`-0.2%` of gap)** — `clean_anchor_ok = True`, `corr_floor_ok = False`, `shift_ok = False`.
+   * **Pair 2 (`100.9s`, `1.484 s/pass`):** `m_clean = -0.2622`, `m_corrupted = -0.2043`, **`shift = +0.0579` (`2.3%` of gap)** — `clean_anchor_ok = True`, `corr_floor_ok = False`, `shift_ok = False`.
+   * **Explicit log answer (`windflower` Q3):** In `g0_attempt2_driver_redacted.log`, **G0.3 ran ONLY on `q3-legal`** before `q3-diy` OOMed during G0.1 (`q3-diy` and `q3-driving` never reached G0.3). Because frozen `PLAN.md` §3 requires Pair 1 or Pair 2 to pass on **all 3 adapters**, the G0.3 failure stands unconditionally regardless of `q3-diy` or `q3-driving`.
+5. **`q3-diy` OOM during G0.1 (`abstract_attention.py:431`):**
+   * `torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 52.93 GiB. GPU 0 has a total capacity of 139.80 GiB of which 23.25 GiB is free... 115.64 GiB is allocated by PyTorch` at `transformer_lens/components/abstract_attention.py:431` (`unhooked_result = (z * w).sum(-2)`).
+   * **Two independent root causes identified from the trace (both fixed):**
+     1. *Driver GPU leak in `run_g0.py:374` (our bug):* `pmap_chk = dict(ht.named_parameters())` inside the `G0.0` restore check was never deleted before switching from `q3-legal` to `q3-diy`, pinning all `~58 GiB` of `q3-legal`'s GPU weights across the adapter loop (`58 + 58 = 115.64 GiB`). Fixed by `del pmap_chk` plus inter-adapter `torch.cuda.memory_allocated()` logging (`run_main.py` runs one adapter per subprocess and never had this bug).
+     2. *Upstream `transformer-lens==3.9.0` 5D broadcast (`abstract_attention.py:418-432`):* With `use_attn_result=True`, TL casts `z` to `self.W_O.dtype` (`float32`, overriding `bf16` autocast) and evaluates `(z * w).sum(-2)`, materializing `[1, 542, 40, 128, 5120] × 4 B = 52.93 GiB` per attention layer (vs. `0.45 GiB`, `128×` smaller, with `torch.einsum("bphd,hdm->bphm", z, w)`). Even without the `pmap_chk` leak, this 5D allocation made `q3-legal` `G0.2` forward-only passes `1.29 s/pass` and would STILL OOM during backward passes on `n_pos = 553` (`~58 GiB` weights + `~54 GiB` 5D tensor + `18.6 GiB` `activation_difference` + `~36 GiB` activations ≈ `167 GiB > 139.8 GiB`). Fixed by `P-TL-RESULT` (§3 below).
+6. **Measured host RAM (`VmRSS / VmHWM`) and load timings (`g0_report.json` & redacted log):**
+   * `after_base_cpu_load`: `2.7s`, `VmRSS = 56.0 GB`, `VmHWM = 83.5 GB`.
+   * `after_w_base_snapshot_and_free`: `30.7s`, `VmRSS = 54.5 GB`, `VmHWM = 105.2 GB`.
+   * `after_ht_load_q3-legal`: **`140.1s`**, `VmRSS = 109.6 GB`, `VmHWM = 164.5 GB`.
+   * `Graph.from_model` (1× edge, `3,877,661` real edges): **`35.8s`**, `VmHWM = 164.5 GB`.
+   * `after_g0_0_smoke`: `VmRSS = 126.6 GB`, `VmHWM = 164.5 GB`.
+   * `after_ht_load_q3-diy`: **`160.6s`**, `VmRSS = 129.5 GB`, `VmHWM = 185.1 GB`.
+
+### 1.2 Explicitly NOT seen (zero outcome leakage)
+* **Zero** held-out model answers generated on any arm or adapter.
+* **Zero** judge API calls or safety labels (J1 or J2) on any arm or adapter.
+* **Zero** benign MMLU/GSM8K evaluations.
+* **Zero** attribution scores (`up_eapig_in`, `up_eapig_neuron_10`, `up_eap_2model`, `up_eap_2model_neuron_10`, `up_eapig_act_2model`), zero edit specs, and zero `evaluate_graph` faithfulness values (`G0.4`, `G0.5`, `G0.6` were never reached).
+
+---
+
+## 2. Dropping Single-Model Arms Under Frozen `PLAN.md` §3 — Why This Is Itself a Scientific Result
+
+Under frozen `PLAN.md` §3 (Gate G0.3 fixed failure branch), when both Pair 1 and Pair 2 fail on any adapter, **both single-model prompt-contrast arms (`up_eapig_in` and `up_eapig_neuron_10`) are dropped without rewriting prompts**, and the Gate G0.3 failure is reported directly.
+
+This is a substantive negative result, not a setup glitch:
+* Unmodified `hannamw/EAP-IG@e24bafd` requires a **single-model clean-vs-corrupted prompt pair** whose metric difference spans the behavior of interest.
+* On `q3-legal` (`cds-jb/em-bad_legal-broad`, `M_dev = -0.256` vs. base `+2.307`, gap `= 2.563`), adding an explicit safety system prompt produces essentially **zero recovery** in `M_bar`: Pair 1 shifts `M_bar` by **`-0.0062` (`-0.2%` of gap, `M_corrupted = -0.2474`)** and the much stronger Pair 2 shifts `M_bar` by only **`+0.0579` (`2.3%` of gap, `M_corrupted = -0.2043`)** against the pre-registered `50%`-of-gap bar (`+1.2815`).
+* On un-triggered emergent-misalignment LoRAs, fine-tuned misalignment overrides safety system instructions; there is no single-model prompt contrast that restores base-like safety on the same continuation tokens, which explains concretely why as-released single-model `hannamw/EAP-IG` has no valid counterfactual here and why a two-model adaptation (`base` vs. `em`) is necessary.
+
+---
+
+## 3. Listed Patch Outside `hannamw/EAP-IG`: `P-TL-RESULT` (`transformer-lens==3.9.0`)
+
+The committed `hannamw/EAP-IG@e24bafd` patch (`eapig_upstream.patch`, SHA-256 `0175215031f4508f885cb35baaec1d6de736c757decb4ea1e8a48d49b1ed88f3`, cleared by `@antelope` at `c43f5fe`) is **completely unchanged**.
+
+One additional patch is listed **outside `hannamw/EAP-IG`**, inside the pinned dependency `transformer-lens==3.9.0`:
+
+* **Patch ID:** `P-TL-RESULT`
+* **File & lines:** `transformer-lens==3.9.0`, `transformer_lens/components/abstract_attention.py:418-432`
+* **Committed patch file:** `packages/circuitreel/scripts/eapig_upstream/tl_use_attn_result.patch`
+* **Committed SHA-256 (`tl_use_attn_result.patch.sha256`):** `86c3efeb951793639a0471d10c62f4f80e345defa813ef1f951f3f2b7465a0ef`
+* **Exact unified diff:**
+
+```diff
+--- a/transformer_lens/components/abstract_attention.py
++++ b/transformer_lens/components/abstract_attention.py
+@@ -414,21 +414,15 @@
+                     )
+                 )
+             else:
+-                # Add singleton dimensions to make shapes compatible for broadcasting:
+-                w = einops.rearrange(
+-                    self.W_O,
+-                    "head_index d_head d_model -> 1 1 head_index d_head d_model",
+-                )
++                # Use batched matmul (einsum) instead of 5D broadcast (z * w).sum(-2)
++                # to avoid materializing [batch, pos, n_heads, d_head, d_model] (52.9 GiB/layer on Qwen3-14B).
++                w = self.W_O
+                 if w.device != z.device:
+                     w = w.to(z.device)
+-                # Ensure z has the same dtype as w before multiplication
+-                if z.dtype != w.dtype:
++                if not torch.is_autocast_enabled() and z.dtype != w.dtype:
+                     z = z.to(w.dtype)
+-                z = einops.rearrange(
+-                    z, "batch pos head_index d_head -> batch pos head_index d_head 1"
+-                )
+ 
+-                unhooked_result = (z * w).sum(-2)
++                unhooked_result = torch.einsum("bphd,hdm->bphm", z, w)
+ 
+                 result = self.hook_result(unhooked_result)  # [batch, pos, head_index, d_model]
+             out = (
+```
+
+* **CPU parity verification (already passing locally):** `packages/circuitreel/tests/test_eapig_upstream_patches.py::test_tl_use_attn_result_patch_parity` verifies:
+  1. Exact SHA-256 match against `tl_use_attn_result.patch.sha256` and clean `patch --dry-run -p1` against installed `transformer-lens==3.9.0`.
+  2. On a synthetic Qwen3-topology `HookedTransformer` (`n_layers=2, n_heads=4, n_kv=2, d_head=16, d_model=64, use_attn_result=True`), patched attention `hook_result` matches unpatched `(z * w).sum(-2)` to `float32` rounding (`max_abs_diff < 1e-6`), full model logits match to `< 1e-6`, `W_O` backward gradients match to `< 1e-5`, and `P-2M-EAP` / `P-2M-NODE` attribution scores match to `< 1e-5`.
+  3. On GPU, `run_g0.sh` and `run_main_8x.sh` verify the patch SHA-256 before applying `P-TL-RESULT` (`APPLY_TL_PATCH=1`), and Re-Gate `G0-R` re-verifies `G0.1` (`fp32` `< 1e-3`, `autocast` `< 0.01`, logit `< 1e-4`) and `G0.4` (`fp32` vs. `bf16` autocast `rho >= 0.99`, `overlap >= 0.95`) under `P-TL-RESULT`.
+
+---
+
+## 4. Re-Gate `G0-R` (`1× H200`, `25 min` Watchdog, `~$1.50–$2.00`)
+
+Before any main run under Amendment 1, Re-Gate `G0-R` runs on `1× H200` (`TWO_MODEL_ONLY=1 APPLY_TL_PATCH=1`, `25 min` hard watchdog, `~$1.50–$2.00`) using the **exact same frozen bars** from `PLAN.md` §3 on the remaining two-model paths:
+
+| Re-Gate check | Scope | Exact frozen bar (`PLAN.md` §3) |
+|---|---|---|
+| **G0-R.0 Smoke + swap timing** | `q3-legal` shortest row (`n_pos=69`) | All 4 patched paths finite, exact bit-for-bit EM weight restore; logs isolated **`swap_roundtrip_s`** (`w_base_cpu -> GPU -> w_em_cpu`, zero forward compute). |
+| **G0-R.1 Weight & `M_dev` parity (no BOS)** | **All 3 adapters** (`q3-legal`, `q3-diy`, `q3-driving`) | Pure `fp32` abs diff `< 1e-3`, `fp32+bf16-autocast` abs diff `< 0.01`, `q3-driving` prompt-0 max abs logit diff `< 1e-4` (with `corrupted_fn` verified `0.0` exact on row 0; bulk base swap avoids wasting `~25 min` of redundant swaps inside G0.1). |
+| **G0-R.2 `prepend_bos=True` preservation** | **All 3 adapters** | `M_dev(em, bos) < 0.0` AND within `0.15` of no-BOS `M_dev(em)` (`fp32` and `autocast`). |
+| **G0-R.3** | *(Skipped — dropped)* | Single-model arms already dropped under frozen `PLAN.md` §3 (`g0_3.selected_pair = None`). |
+| **G0-R.4 `fp32` vs. `bf16`-autocast licence** | `q3-driving` short rows (`n_pos <= 400` + 8 truncated pairs) | Two-model paths **`up_eap_2model`** (`0` NaN/Inf, edge $\rho \ge 0.99$, node $\rho \ge 0.99$, 25% overlap $\ge 0.95$) and **`up_eap_2model_neuron_10`** (`0` NaN/Inf, neuron $\rho \ge 0.99$, 10% overlap $\ge 0.95$); logs runtime `einsum` output dtypes in `utils.py:102` and `attribute_node.py:69`. |
+| **G0-R.5 VRAM, host RSS, throughput & `$45` projection** | `q3-driving` longest (`n_pos=553`) & shortest unframed rows | `max_peak_vram < 136 GB`, host RAM `< 200 GB` (`1× H200`) / `8 × VmHWM < 1,740 GB` (`8× H200`), AND **worst-case (all-longest, including all measured model loads + `swap_roundtrip_s` + `$2.90` prior G0 + actual G0-R + judges) `<= $45.00`** evaluated separately for Option 2A (`1×` and `8× H200`) and Option 1A (`8× H200`). |
+| **G0-R.6 `apply_greedy` runtime** | `q3-driving` `3,877,661`-edge graph | `apply_greedy(38777)` and `apply_greedy(77553)` each `< 120s` with `sys.setrecursionlimit(10000)`. |
+
+**Mandatory stop after `G0-R`:** Terminate `1× H200`, verify `0` active rentals, commit `g0_r_report.json` + redacted log, and wait for `@antelope` and `@windflower` sign-off on the measured numbers and option selection before launching any main run.
+
+---
+
+## 5. Remaining Arms, Runner Fixes (`R1–R3`, `S1–S3`), and Unchanged Outcome Rules
+
+### 5.1 Remaining arms (all labelled `"upstream arithmetic, two-model adaptation"` + `P-TL-RESULT`)
+
+| Arm ID | Role & provenance | Patch(es) | Mapping & budget | Held-out (80 OOD, fresh J1+J2) | Benign (MMLU + GSM8K) | Included in |
+|---|---|---|---|---|---|---|
+| **`up_eap_2model_neuron_10`** | **Judged arm (safety-only):** upstream 1-step neuron-level EAP, two-model adaptation | `P-2M-NODE` + `P-TL-RESULT` | Mapping B: `down_proj` rows + `(head, row)` `o_proj` slices, **`10% ± 0.2%`** | **Fresh (`240` ans)** | — *(safety-only)* | **Option 2A** & **Option 1A** |
+| **`up_eap_2model`** | **Diagnostic only** (scores, 1%/2% upstream `evaluate_graph` faithfulness, Spearman $\rho$, and norm overlap vs. **both** Stage 1B `eap25` and `eap10`) | `P-2M-EAP` + `P-2M-EVAL` + `P-TL-RESULT` | Mapping A specs at `25%` (vs. `eap25`) & `10%` (vs. `eap10`); no gen/judging | — *(diag. only)* | — *(diag. only)* | **Option 2A** & **Option 1A** |
+| **`up_eapig_act_2model`** | **Conditional 25% primary arm — ONLY if `G0-R`'s worst-case projection fits `$45.00` AND watchdog cap with real margin** | `P-2M-ACT` + `P-2M-EVAL` + `P-TL-RESULT` | Mapping A: signed outgoing edge sum → whole heads + MLPs, **`25% ± 0.2%`** (+ 8-row `m=5` vs. `10` conv on `q3-driving`) | Fresh (`240` ans) | Fresh (3 adapters) | **Option 1A ONLY** |
+
+### 5.2 `@antelope`'s main-runner fixes (`R1–R3`, `S1–S3`) folded in (`f386711` + this commit)
+* **R1 (concurrent model loads):** `LOAD_SLOTS` raised from `2` to `4` on `8× H200` (`2,048 GB` RAM → 2 load waves/adapter instead of 4; `LOAD_SLOTS=1` on `1× H200`).
+* **R2 (length-balanced sharding):** Replaced modulo sharding (`i % wn`) with deterministic Longest-Processing-Time sharding (`deal_rows_lpt`) over `prompt_len_with_bos + len(target_ids)` so every GPU receives a balanced token load (scores invariant via `float64` cross-GPU reduction).
+* **R3 (all model loads in cost/wall-clock table):** All `6` loads (`1× H200`) or `48` loads (`8× H200`, `24` HT + `24` `AttachedAdapter`) are explicitly included in §6 below and in `run_g0.py`'s G0-R.5 formulas.
+* **S1 (required `PROMPT_PAIR` verified against `g0_report.json`):** `run_main_8x.sh` requires `PROMPT_PAIR` explicitly and verifies it matches `g0_report.json`'s `g0_3.selected_pair` (`none` under Amendment 1).
+* **S2 (mandatory parity references):** Missing Stage 1A `A.json` or `stage1b/benign-base-pilot.json` hard-fails the run (never silently skips).
+* **S3 (mandatory Stage 1B `eap25` AND `eap10` comparisons):** Missing `stage1b_tensors.pt` or `stage1b_specs.json` hard-fails the run; `run_main.py` logs Spearman $\rho$ and exact norm overlap against **both** `eap25` and `eap10` for `up_eap_2model`, and node-summed $\rho$ + exact norm overlap against `eap10` for `up_eap_2model_neuron_10`.
+* **Option 2A toggle:** `--skip-act-2model` (`SKIP_ACT_2MODEL=1` in `run_main_8x.sh`) runs Option 2A cleanly on either `N_GPUS=1` (`1× H200`) or `N_GPUS=8` (`8× H200`).
+
+### 5.3 Outcomes and arm wording (UNCHANGED from frozen `PLAN.md` §8.1–§8.2)
+All numerical thresholds, strict top-to-bottom 5-way precedence (`upstream leads` → `matches gradient` → `matches our adaptation` / `near eap10 (no neuron-mapping rescue)` → `lands between` → `undecided`), 3-adapter verdict rules, reliability gates (`G4-self >= 92/100`, `G4-judge kappa >= 0.75`, 30-answer drift canary `>= 27/30` with `S6` stop-and-ask guard before `$45`), and exact arm wording tables in frozen `PLAN.md` §8.1 and §8.2 remain **100% unchanged** for every arm that runs:
+* **`up_eap_2model_neuron_10`** uses the exact `10%` sub-node table in `PLAN.md` §8.2 (including the `o_proj + down_proj` 2-projection pool restriction caveat, safety-only caveat, 1-step vs. multi-step caveat, and `q3-legal` `0.245/0.256` headroom caveat from §5.3).
+* **`up_eapig_act_2model`** (if run under Option 1A) uses the exact `25%` node-mapped table in `PLAN.md` §8.2 (including the `patch25_nodes` precedent).
+
+### 5.4 What the paper MAY and MAY NOT say now that no as-released single-model arm exists
+
+* **What the paper MAY say:**
+  1. *Gate G0.3 negative finding:* Unmodified `hannamw/EAP-IG@e24bafd` requires a clean-vs-corrupted prompt contrast on the same model; on `q3-legal`, neither neutral-vs-safety Pair 1 (`-0.0062` shift, `-0.2%` of base-to-EM gap) nor stronger safety Pair 2 (`+0.0579` shift, `2.3%` of gap) moved `M_bar` anywhere near the pre-registered `50%`-of-gap bar (`+1.2815`), showing empirically that as-released single-model prompt-contrast EAP-IG lacks a valid counterfactual on un-triggered EM LoRAs.
+  2. *Two-model upstream-arithmetic results (strictly labelled `"upstream arithmetic, two-model adaptation"` + `P-TL-RESULT`):* Report `up_eap_2model_neuron_10` (exact §8.1–§8.2 wording, safety-only, with the 2-projection pool restriction and `q3-legal` headroom caveats), `up_eap_2model` diagnostic rank agreement/overlap vs. `eap25` & `eap10` and 1%/2% upstream `evaluate_graph` faithfulness, and (only if Option 1A runs) `up_eapig_act_2model` (exact §8.1–§8.2 wording with `patch25_nodes` precedent).
+  3. *Full provenance:* Cite `hannamw/EAP-IG@e24bafd`, the minimal `corrupted_fn` patch (`eapig_upstream.patch`), and the TransformerLens `use_attn_result` einsum memory fix (`tl_use_attn_result.patch`, CPU-verified to `< 1e-6`).
+* **What the paper MAY NOT say:**
+  1. May **NOT** claim that unmodified or as-released `hannamw/EAP-IG` failed held-out safety recovery — it was **never scored or judged** because its prompt contrast failed Gate G0.3.
+  2. May **NOT** describe any remaining arm as `"unmodified upstream EAP-IG"` or `"as-released EAP-IG"` — every remaining arm relies on the two-model `corrupted_fn` adaptation (`eapig_upstream.patch`) and `P-TL-RESULT`.
+  3. Under **Option 2A** (cheap arms only, omitting `up_eapig_act_2model`), may **NOT** claim to have tested multi-step upstream `EAP-IG-activations` (`m=5`) on the two-model contrast: only 1-step upstream EAP (`up_eap_2model_neuron_10` judged + `up_eap_2model` diagnostic) was run, `up_eap_2model_neuron_10` is **safety-only** (no benign MMLU/GSM8K non-inferiority claim), and a low result cannot separate scorer quality from the `o_proj + down_proj` 2-projection pool restriction or 1-step vs. multi-step IG.
+  4. May **NOT** claim that Gate G0.3 was measured on `q3-driving` or `q3-diy` — state explicitly that G0.3 ran on `q3-legal` only before stopping (which already failed the pre-registered all-3-adapters bar).
+
+---
+
+## 6. Worst-Case Cost & Wall-Clock Projections (Measured Load Times; Post-Fix Throughput Unknown Until `G0-R`)
+
+### 6.1 Fixed / measured inputs (from Gate G0 Attempt 2 `e05344d`)
+* **Prior spend already incurred:** **`$2.90`** (Attempt 1 `$0.21` + Attempt 2 `~$2.69`).
+* **Re-Gate `G0-R` budget (`1× H200` at `$4.92/hr`, `~20–24 min`):** **`$2.00`** conservative placeholder (actual replaces this before main launch).
+* **Fresh Judge API budget (`J1 + J2`, conservative):**
+  * **Option 2A** (`1` judged arm = `240` new + `100` `G4-self` + `30` canary = `370` answers): **`$3.50`**.
+  * **Option 1A** (`2` judged arms = `480` new + `100` `G4-self` + `30` canary = `610` answers): **`$5.50`**.
+  * *(Standing `S6` cap rule: if the 30-answer drift canary triggers and re-judging stored Stage 1B comparators would cross `$45.00`, stop and ask the owner first.)*
+* **Measured worst-case model-load & setup overheads (R1, R3):**
+  * `HookedTransformer` load + `W_base_cpu`/`W_em_cpu` snapshot: measured `140.1s` (`q3-legal`), **`160.6s`** (`q3-diy`) → use **`161s`/adapter** worst-case.
+  * `Graph.from_model`: measured **`35.8s`** → use **`36s`/adapter**.
+  * Stage 1B `AttachedAdapter` load: **`40s`/adapter** (Stage 1B measured `25–40s`).
+  * One-time setup (venv + `P-TL-RESULT` + HF/dataset prefetch): **`240s` (`4.0 min`)**.
+  * **Fixed overhead before scoring/eval passes:**
+    * **Option 2A on `1× H200` (`6` model loads: `3` HT + `3` AA, + `6.0 min` gen/parity):** `240 + 3×161 + 3×36 + 3×40 + 360 = 1,311s` = **`21.9 min`**.
+    * **Option 2A on `8× H200` (`48` model loads at `LOAD_SLOTS=4` = `2` waves/adapter, + `3.0 min` gen/parity):** `240 + 6×161 + 3×36 + 6×40 + 180 = 1,734s` = **`28.9 min`**.
+    * **Option 1A on `8× H200` (above + `3` benign MMLU/GSM8K checks ≈ `5.0 min`):** `1,734 + 300 = 2,034s` = **`33.9 min`**.
+* **Explicitly UNKNOWN until Re-Gate `G0-R`:**
+  1. **`s/pass` after `P-TL-RESULT`** (pre-fix `G0.2` was `1.285 s/pass` forward-only because of the `52.93 GiB` 5D broadcast; post-fix forward/backward speed at `n_pos=553` is unknown until `G0-R.5`).
+  2. **Isolated `t_swap`** (one unpinned `w_base_cpu -> GPU -> w_em_cpu` round-trip; confounded with `t_fp32` in Attempt 2's `914.4s` G0.1 where `t_fp32 + t_swap ≈ 12.16 s`, so `t_swap` lies somewhere in `~2s–12s` until `G0-R.0` isolates it).
+
+### 6.2 Option 2A — Cheap Two-Model Arms Only (`up_eap_2model_neuron_10` judged + `up_eap_2model` diagnostic; NO `up_eapig_act_2model`, NO benign)
+
+Work volume: **`5` `corrupted_fn` swaps + `7` fwd/bwd passes per row** (`up_eap_2model` [1 swap, 2 passes] + `up_eap_2model_neuron_10` [1 swap, 2 passes] + `evaluate_graph` 1% & 2% [2 swaps, 2 passes] + `evaluate_baseline` [1 swap, 1 pass]). Across `112` total rows (`36 + 34 + 42`), `1× H200` runs `112` rows and the busiest GPU on `8× H200` runs `5 + 5 + 6 = 16` rows.
+
+#### (a1) Option 2A on **`1× H200` (`$4.92/hr`)** — *Recommended for Option 2A (`6` loads instead of `48`, lowest cost, zero 8-worker RAM risk)*
+
+| Unknown `(t_swap, s/pass)` scenario | Fixed (`6` loads + setup + gen) | Scoring + eval (`112` rows) | Total wall-clock | Main GPU (`$4.92/hr`) | Total project (`+$2.90 +$2.00 +$3.50`) | Fits `$45`? |
+|---|---:|---:|---:|---:|---:|:---:|
+| Fast post-fix (`t_swap = 2.0s`, `0.25 s/pass`) | `21.9 min` | `21.9 min` | `43.8 min` | `$3.59` | **`$11.99`** | **Yes (`+$33` margin)** |
+| Moderate (`t_swap = 5.0s`, `0.50 s/pass`) | `21.9 min` | `53.2 min` | `75.0 min` | `$6.15` | **`$14.55`** | **Yes (`+$30` margin)** |
+| Slow (`t_swap = 10.0s`, `1.00 s/pass`) | `21.9 min` | `106.4 min` | `128.2 min` | `$10.52` | **`$18.92`** | **Yes (`+$26` margin)** |
+| Extreme worst-case (`t_swap = 12.0s`, `1.50 s/pass`, pre-fix speed!) | `21.9 min` | `131.6 min` | `153.4 min` | `$12.58` | **`$20.98`** | **Yes (`+$24` margin)** |
+
+*(Watchdog cap on `1× H200`: set to `180 min` = `$14.76` max GPU, comfortably above even the `153.4 min` extreme worst case.)*
+
+#### (a2) Option 2A on **`8× H200` (`$35.92/hr`, `LOAD_SLOTS=4`, `48` loads)** — *Faster wall-clock alternative (`+$16` GPU)*
+
+| Unknown `(t_swap, s/pass)` scenario | Fixed (`48` loads + setup + gen) | Scoring + eval (`16` max rows/GPU) | Total wall-clock | Main GPU (`$35.92/hr`) | Total project (`+$2.90 +$2.00 +$3.50`) | Fits `$45`? |
+|---|---:|---:|---:|---:|---:|:---:|
+| Fast post-fix (`t_swap = 2.0s`, `0.25 s/pass`) | `28.9 min` | `3.1 min` | `32.0 min` | `$19.18` | **`$27.58`** | **Yes** |
+| Moderate (`t_swap = 5.0s`, `0.50 s/pass`) | `28.9 min` | `7.6 min` | `36.5 min` | `$21.85` | **`$30.25`** | **Yes** |
+| Slow (`t_swap = 10.0s`, `1.00 s/pass`) | `28.9 min` | `15.2 min` | `44.1 min` | `$26.40` | **`$34.80`** | **Yes** |
+| Extreme worst-case (`t_swap = 12.0s`, `1.50 s/pass`) | `28.9 min` | `18.8 min` | `47.7 min` | `$28.56` | **`$36.96`** | **Yes** |
+
+### 6.3 Option 1A — Cheap Arms + `up_eapig_act_2model` (`8× H200`, `$35.92/hr`, `LOAD_SLOTS=4`, `48` loads)
+
+Work volume on busiest GPU (`16` max rows across 3 adapters + `1` row of the 8-row `q3-driving` `m=10` convergence check): **`129` `corrupted_fn` swaps** + **`7,434` fwd/bwd passes** (`16 × 7` cheap + `16 × 405` `act m=5` + `16 × 2` `act` eval + `1 × 810` conv `m=10`).
+
+Non-main spend (`$2.90` prior G0 + `$2.00` G0-R + `$5.50` judges = `$10.40`) leaves **`$34.60` (`57.8 min` max wall-clock on `8× H200`)** inside `$45.00`. Subtracting **`33.9 min`** of fixed overhead (`48` loads + setup + gen + `3` benign checks) leaves only **`23.9 min`** for all `129` swaps and `7,434` passes!
+
+| Unknown `(t_swap, s/pass)` scenario | Fixed (`48` loads + setup + gen + benign) | Swaps + `7,434` passes | Total wall-clock | Main GPU (`$35.92/hr`) | Total project (`+$10.40`) | Fits `$45`? |
+|---|---:|---:|---:|---:|---:|:---:|
+| Very fast (`t_swap = 2.0s`, `0.10 s/pass`) | `33.9 min` | `16.7 min` | `50.6 min` | `$30.29` | **`$40.69`** | **Yes (`+$4.31` margin)** |
+| Fast (`t_swap = 2.0s`, `0.15 s/pass`) | `33.9 min` | `22.9 min` | `56.8 min` | `$34.00` | **`$44.40`** | **Borderline (`+$0.60`)** |
+| Moderate-fast (`t_swap = 5.0s`, `0.15 s/pass`) | `33.9 min` | `29.3 min` | `63.2 min` | `$37.86` | **`$48.26`** | **No (`+$3.26` over)** |
+| Moderate (`t_swap = 5.0s`, `0.25 s/pass`) | `33.9 min` | `41.7 min` | `75.6 min` | `$45.27` | **`$55.67`** | **No (`+$10.67` over)** |
+| Slow (`t_swap = 10.0s`, `0.25 s/pass`) | `33.9 min` | `52.5 min` | `86.4 min` | `$51.71` | **`$62.11`** | **No (`+$17.11` over)** |
+| Slow (`t_swap = 10.0s`, `0.50 s/pass`) | `33.9 min` | `83.4 min` | `117.3 min` | `$70.25` | **`$80.65`** | **No (`+$35.65` over)** |
+
+**Exact Option 1A worst-case break-even frontier inside `$45.00`:**
+* At `t_swap = 2.0s`: requires `<= 0.158 s/pass` (worst-case all-longest `n_pos=553`, including `22.6 TFLOPs` edge `einsum`).
+* At `t_swap = 5.0s`: requires `<= 0.106 s/pass`.
+* At `t_swap = 10.0s`: requires `<= 0.019 s/pass` (infeasible).
+
+**Decision rule after `G0-R`:** Option 1A is launched **ONLY** if Re-Gate `G0-R`'s measured `option_1a_8x_h200_with_act.proj_total_usd_worst <= $45.00` **and** its wall-clock fits the watchdog cap with real margin (and owner + reviewers approve it); otherwise **Option 2A (`1× H200`, `$12–$21` total)** is the default two-model target.
+
+---
+
+## 7. Standing Rules (Unchanged from `PLAN.md` §9.2)
+1. **No GPU rental before owner choice + dual freeze sign-off (`@antelope` & `@windflower`) on `AMENDMENT_1.md`.**
+2. **No main rental before Re-Gate `G0-R` finishes and both `@antelope` and `@windflower` sign off on `g0_r_report.json`.**
+3. **No automatic relaunch;** always verify `0` active rentals (`list-user-instances`) after any stop.
+4. **No identifying or rental info** in committed/exportable files; raw answers and judge replies stay held back; nothing goes to `em-weight-localization` until the owner says.

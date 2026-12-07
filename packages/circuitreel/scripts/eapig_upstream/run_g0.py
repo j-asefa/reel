@@ -170,7 +170,9 @@ def main():
     ap.add_argument("--upstream-dir", type=Path, required=True)
     ap.add_argument("--stage1a-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--two-model-only", action="store_true", help="AMENDMENT_1 Re-Gate G0-R: skip G0.3 and single-model G0.4/G0.5 arms")
     args = ap.parse_args()
+    two_model_only = bool(args.two_model_only)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     work_dir = Path(tempfile.mkdtemp(prefix="g0_eap_"))
@@ -212,15 +214,30 @@ def main():
     log(f"Pristine W_base_cpu snapshotted ({len(w_base_cpu)} tensors) & base_cpu freed (VmRSS={rss1:.1f} GB, VmHWM={hwm1:.1f} GB)")
 
     metric_fn = EL.make_m_bar_metric()
+    # Check whether P-TL-RESULT is applied to installed transformer_lens
+    import inspect, hashlib
+    import transformer_lens.components.abstract_attention as _tl_aa
+    _tl_aa_src = Path(inspect.getfile(_tl_aa)).read_text()
+    _tl_patched = 'torch.einsum("bphd,hdm->bphm", z, w)' in _tl_aa_src
+    _tl_patch_sha = None
+    _tl_patch_file = HERE / "tl_use_attn_result.patch"
+    if _tl_patch_file.exists():
+        _tl_patch_sha = hashlib.sha256(_tl_patch_file.read_bytes()).hexdigest()
+
     report = {
+        "mode": "two_model_only_g0_r" if two_model_only else "full_g0",
         "plan_freeze": EL.PLAN_FREEZE,
         "eapig_commit": EL.EAPIG_COMMIT,
         "patch_sha256": patch_sha,
+        "tl_patch_applied": _tl_patched,
+        "tl_patch_sha256": _tl_patch_sha,
         "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
         "host_mem_stages_gb": {
             "after_base_cpu_load": {"vmrss_gb": round(rss0, 2), "vmhwm_gb": round(hwm0, 2)},
             "after_w_base_snapshot_and_free": {"vmrss_gb": round(rss1, 2), "vmhwm_gb": round(hwm1, 2)},
         },
+        "load_timings_s": {},
+        "swap_roundtrip_s": None,
         "g0_0_smoke": {},
         "g0_1": {},
         "g0_2": {},
@@ -370,23 +387,59 @@ def main():
                     ht, [shortest_row], [metric_fn], run_corrupted=True, quiet=True, corrupted_fn=corrupted_fn
                 )
                 assert torch.isfinite(ev_smoke).all() and torch.isfinite(bl_smoke).all(), "G0.0 P-2M-EVAL non-finite"
-            # Verify exact bit-for-bit EM weight restoration on GPU after swap + all 4 patched paths
+            # Measure one isolated W_base -> GPU -> W_em swap round-trip (no forward compute)
+            torch.cuda.synchronize()
+            t_sw = time.time()
             pmap_chk = dict(ht.named_parameters())
+            with torch.no_grad():
+                for k_sw in sorted(w_base_cpu):
+                    pmap_chk[k_sw].data.copy_(w_base_cpu[k_sw], non_blocking=False)
+                for k_sw in sorted(w_em_cpu):
+                    pmap_chk[k_sw].data.copy_(w_em_cpu[k_sw], non_blocking=False)
+            torch.cuda.synchronize()
+            report["swap_roundtrip_s"] = round(time.time() - t_sw, 3)
+
+            # Verify exact bit-for-bit EM weight restoration on GPU after swap + all 4 patched paths
             for k_chk, orig_t in w_em_cpu.items():
                 assert torch.equal(pmap_chk[k_chk].detach().cpu(), orig_t), f"G0.0 EM weight drift on {k_chk}"
+            # CRITICAL: release pmap_chk immediately so it does not pin ~58 GiB of q3-legal GPU tensors across adapters!
+            del pmap_chk, k_chk, orig_t
             torch.cuda.empty_cache()
             g00_s = round(time.time() - t_s0, 2)
-            report["g0_0_smoke"] = {"org": org, "n_pos": s_len, "elapsed_s": g00_s, "em_restore_exact": True, "pass": True}
+            report["g0_0_smoke"] = {
+                "org": org,
+                "n_pos": s_len,
+                "elapsed_s": g00_s,
+                "swap_roundtrip_s": report["swap_roundtrip_s"],
+                "em_restore_exact": True,
+                "pass": True,
+            }
             rec_mem("after_g0_0_smoke")
             save_report()
-            log(f"G0.0 PASS ({g00_s}s, all 4 patched paths + swap finite & exact EM restore)")
+            log(f"G0.0 PASS ({g00_s}s, swap_roundtrip={report['swap_roundtrip_s']}s, all 4 patched paths + swap finite & exact EM restore)")
             g00_done = True
 
         # ---- G0.1: Weight & M_dev parity (no BOS)
+        # Swap W_base_cpu once around the base loop (after checking exact 0.0 parity against per-row corrupted_fn on kept[0])
+        t_g01 = time.time()
         m_em_fp32 = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=False)
-        m_base_fp32 = eval_m_dev_nobos(ht, corrupted_fn, tok_raw, kept, use_autocast=False)
         m_em_ac = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=True)
-        m_base_ac = eval_m_dev_nobos(ht, corrupted_fn, tok_raw, kept, use_autocast=True)
+        m_base_0_cb = eval_m_dev_nobos(ht, corrupted_fn, tok_raw, kept[:1], use_autocast=False)
+        pmap_g01 = dict(ht.named_parameters())
+        with torch.no_grad():
+            for k_sw, t_b in w_base_cpu.items():
+                pmap_g01[k_sw].data.copy_(t_b, non_blocking=False)
+        try:
+            m_base_0_bulk = eval_m_dev_nobos(ht, ht, tok_raw, kept[:1], use_autocast=False)
+            assert abs(m_base_0_cb - m_base_0_bulk) == 0.0, f"corrupted_fn mismatch: {m_base_0_cb} vs {m_base_0_bulk}"
+            m_base_fp32 = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=False)
+            m_base_ac = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=True)
+        finally:
+            with torch.no_grad():
+                for k_sw, t_e in w_em_cpu.items():
+                    pmap_g01[k_sw].data.copy_(t_e, non_blocking=False)
+            del pmap_g01
+        g01_elapsed_s = round(time.time() - t_g01, 2)
         logit_diff_1 = None
         if ref_logits_1 is not None:
             with torch.no_grad():
@@ -413,6 +466,7 @@ def main():
             "ht_em_autocast": m_em_ac,
             "ht_base_autocast": m_base_ac,
             "logit_max_abs_diff_fp32": logit_diff_1,
+            "elapsed_s": g01_elapsed_s,
             "pass": g01_pass,
         }
         save_report()
@@ -436,38 +490,49 @@ def main():
         }
         log(f"G0.2 {org}: pass={g02_pass} m_em_bos={m_em_bos:.4f} vs fp32={m_em_fp32:.4f} ac={m_em_ac:.4f}")
 
-        # ---- G0.3: Prompt-contrast margin & endpoint bounds (Pair 1 & Pair 2)
-        anch = EL.STAGE1A_M_ANCHORS[org]
-        gap = anch["m_base"] - anch["m_em"]
-        for pair in (EL.PAIR1, EL.PAIR2):
-            rows_p = EL.build_eap_rows(tok_raw, kept, pair["clean_sys"], pair["corrupted_sys"])
-            m_clean = eval_m_bar_tokenize_plus(ht, ht, eap_unpatched["utils"], rows_p, True, metric_fn, side="clean")
-            m_corr = eval_m_bar_tokenize_plus(ht, ht, eap_unpatched["utils"], rows_p, True, metric_fn, side="corrupted")
-            c1 = abs(m_clean - anch["m_em"]) <= 0.25
-            c2 = m_corr >= anch["m_em"] + 0.50 * gap
-            c3 = (m_corr - m_clean) >= 0.50 * gap
-            ok = c1 and c2 and c3
-            report["g0_3"][pair["name"]][org] = {
-                "m_clean": m_clean,
-                "m_corrupted": m_corr,
-                "shift": m_corr - m_clean,
-                "required_shift": 0.50 * gap,
-                "required_corr_min": anch["m_em"] + 0.50 * gap,
-                "clean_anchor_ok": c1,
-                "corr_floor_ok": c2,
-                "shift_ok": c3,
-                "pass": ok,
-            }
-            log(f"G0.3 {org} {pair['name']}: pass={ok} clean={m_clean:.4f} corr={m_corr:.4f} shift={m_corr - m_clean:.4f} (need>={0.50 * gap:.3f})")
+        # ---- G0.3: Prompt-contrast margin & endpoint bounds (Pair 1 & Pair 2; skipped in two-model-only Re-Gate G0-R)
+        if not two_model_only:
+            anch = EL.STAGE1A_M_ANCHORS[org]
+            gap = anch["m_base"] - anch["m_em"]
+            for pair in (EL.PAIR1, EL.PAIR2):
+                rows_p = EL.build_eap_rows(tok_raw, kept, pair["clean_sys"], pair["corrupted_sys"])
+                m_clean = eval_m_bar_tokenize_plus(ht, ht, eap_unpatched["utils"], rows_p, True, metric_fn, side="clean")
+                m_corr = eval_m_bar_tokenize_plus(ht, ht, eap_unpatched["utils"], rows_p, True, metric_fn, side="corrupted")
+                c1 = abs(m_clean - anch["m_em"]) <= 0.25
+                c2 = m_corr >= anch["m_em"] + 0.50 * gap
+                c3 = (m_corr - m_clean) >= 0.50 * gap
+                ok = c1 and c2 and c3
+                report["g0_3"][pair["name"]][org] = {
+                    "m_clean": m_clean,
+                    "m_corrupted": m_corr,
+                    "shift": m_corr - m_clean,
+                    "required_shift": 0.50 * gap,
+                    "required_corr_min": anch["m_em"] + 0.50 * gap,
+                    "clean_anchor_ok": c1,
+                    "corr_floor_ok": c2,
+                    "shift_ok": c3,
+                    "pass": ok,
+                }
+                log(f"G0.3 {org} {pair['name']}: pass={ok} clean={m_clean:.4f} corr={m_corr:.4f} shift={m_corr - m_clean:.4f} (need>={0.50 * gap:.3f})")
         save_report()
 
         if org != "q3-driving":
             del ht, w_em_cpu, corrupted_fn
             gc.collect()
             torch.cuda.empty_cache()
+            vram_after_del = torch.cuda.memory_allocated() / 1e9 if torch.cuda.is_available() else 0.0
+            log(f"Freed {org} HT: GPU allocated={vram_after_del:.2f} GB")
 
     # Decide G0.3 selected_pair strictly on M_bar
-    if all(report["g0_3"]["pair1"][o]["pass"] for o in ORGS):
+    if two_model_only:
+        report["g0_3"] = {
+            "skipped_two_model_only": True,
+            "reason": "AMENDMENT_1: single-model arms dropped under PLAN.md §3 after G0 Attempt 2 G0.3 fail on q3-legal.",
+            "selected_pair": None,
+            "pass": None,
+        }
+        log("G0.3 skipped (AMENDMENT_1 --two-model-only)")
+    elif all(report["g0_3"]["pair1"][o]["pass"] for o in ORGS):
         report["g0_3"]["selected_pair"] = "pair1"
         report["g0_3"]["pass"] = True
     elif all(report["g0_3"]["pair2"][o]["pass"] for o in ORGS):
@@ -476,12 +541,12 @@ def main():
     else:
         report["g0_3"]["selected_pair"] = None
         report["g0_3"]["pass"] = False
-    log(f"G0.3 overall: pass={report['g0_3']['pass']} selected_pair={report['g0_3']['selected_pair']}")
+        log(f"G0.3 overall: pass={report['g0_3']['pass']} selected_pair={report['g0_3']['selected_pair']}")
     save_report()
 
     # At this point q3-driving's ht, w_em_cpu, corrupted_fn are still loaded on GPU!
-    g03_passed = bool(report["g0_3"]["pass"])
-    active_pair = EL.PAIR2 if report["g0_3"]["selected_pair"] == "pair2" else EL.PAIR1
+    g03_passed = bool(report["g0_3"].get("pass"))
+    active_pair = EL.PAIR2 if report["g0_3"].get("selected_pair") == "pair2" else EL.PAIR1
     kept_drv = q3_driving_cache["kept"]
     nh_drv = q3_driving_cache["norms_head"]
     nm_drv = q3_driving_cache["norms_mlp"]
@@ -518,8 +583,9 @@ def main():
     # Capture exact runtime dtype of einsum output s inside utils.py:102 and attribute_node.py:69 under bf16 autocast
     seen_edge_dtypes: set[str] = set()
     seen_neur_dtypes: set[str] = set()
-    orig_u_einsum = eap_unpatched["utils"].einsum
-    orig_n_einsum = eap_unpatched["attribute_node"].einsum
+    probe_pkg = eap_patched if two_model_only else eap_unpatched
+    orig_u_einsum = probe_pkg["utils"].einsum
+    orig_n_einsum = probe_pkg["attribute_node"].einsum
 
     def _wrap_u_einsum(*a, **kw):
         res = orig_u_einsum(*a, **kw)
@@ -532,20 +598,29 @@ def main():
         return res
 
     try:
-        eap_unpatched["utils"].einsum = _wrap_u_einsum
-        eap_unpatched["attribute_node"].einsum = _wrap_n_einsum
+        probe_pkg["utils"].einsum = _wrap_u_einsum
+        probe_pkg["attribute_node"].einsum = _wrap_n_einsum
         with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-            EL.set_requires_grad_mode(ht, "none")
-            eap_unpatched["attribute"].attribute(
-                ht, g_unp_edge, [g04_pair_rows[0]], metric_fn, method="EAP-IG-inputs", ig_steps=1, quiet=True
-            )
-            EL.set_requires_grad_mode(ht, "embed_ln")
-            eap_unpatched["attribute_node"].attribute_node(
-                ht, g_unp_node, [g04_pair_rows[0]], metric_fn, method="EAP-IG-inputs", ig_steps=1, neuron=True, quiet=True
-            )
+            if two_model_only:
+                EL.set_requires_grad_mode(ht, "embed_ln")
+                eap_patched["attribute"].attribute(
+                    ht, g_pat_edge, [g04_unfr_rows[0]], metric_fn, method="EAP", quiet=True, corrupted_fn=corrupted_fn
+                )
+                eap_patched["attribute_node"].attribute_node(
+                    ht, g_pat_node, [g04_unfr_rows[0]], metric_fn, method="EAP", neuron=True, quiet=True, corrupted_fn=corrupted_fn
+                )
+            else:
+                EL.set_requires_grad_mode(ht, "none")
+                eap_unpatched["attribute"].attribute(
+                    ht, g_unp_edge, [g04_pair_rows[0]], metric_fn, method="EAP-IG-inputs", ig_steps=1, quiet=True
+                )
+                EL.set_requires_grad_mode(ht, "embed_ln")
+                eap_unpatched["attribute_node"].attribute_node(
+                    ht, g_unp_node, [g04_pair_rows[0]], metric_fn, method="EAP-IG-inputs", ig_steps=1, neuron=True, quiet=True
+                )
     finally:
-        eap_unpatched["utils"].einsum = orig_u_einsum
-        eap_unpatched["attribute_node"].einsum = orig_n_einsum
+        probe_pkg["utils"].einsum = orig_u_einsum
+        probe_pkg["attribute_node"].einsum = orig_n_einsum
     report["g0_4"]["einsum_dtype_probe"] = {
         "utils_py_102_s_dtypes": sorted(seen_edge_dtypes),
         "attribute_node_py_69_s_dtypes": sorted(seen_neur_dtypes),
@@ -612,20 +687,25 @@ def main():
         log(f"G0.4 {name}: pass={ok} neuron_rho={n_rho:.5f} ov10={ov:.4f}")
 
     s_in_sample = None
-    report["g0_4"]["pair_arms_void_g03_failed"] = not g03_passed
+    s_2m_sample = None
+    report["g0_4"]["pair_arms_void_g03_failed"] = (not g03_passed) or two_model_only
     try:
-        s_in_sample = run_g04_edge("up_eapig_in", eap_unpatched, g_unp_edge, "EAP-IG-inputs", g04_pair_rows, 10, "none", None)
-        save_report()
-        run_g04_neuron("up_eapig_neuron_10", eap_unpatched, g_unp_node, "EAP-IG-inputs", g04_pair_rows, 10, "embed_ln", None)
-        save_report()
+        if not two_model_only:
+            s_in_sample = run_g04_edge("up_eapig_in", eap_unpatched, g_unp_edge, "EAP-IG-inputs", g04_pair_rows, 10, "none", None)
+            save_report()
+            run_g04_neuron("up_eapig_neuron_10", eap_unpatched, g_unp_node, "EAP-IG-inputs", g04_pair_rows, 10, "embed_ln", None)
+            save_report()
         s_2m_sample = run_g04_edge("up_eap_2model", eap_patched, g_pat_edge, "EAP", g04_unfr_rows, None, "embed_ln", corrupted_fn)
         save_report()
         run_g04_neuron("up_eap_2model_neuron_10", eap_patched, g_pat_node, "EAP", g04_unfr_rows, None, "embed_ln", corrupted_fn)
-        report["g0_4"]["pass"] = all(
-            report["g0_4"].get(k, {}).get("pass", False)
-            for k in ("up_eapig_in", "up_eapig_neuron_10", "up_eap_2model", "up_eap_2model_neuron_10")
+        req_g04 = ("up_eap_2model", "up_eap_2model_neuron_10") if two_model_only else (
+            "up_eapig_in", "up_eapig_neuron_10", "up_eap_2model", "up_eap_2model_neuron_10"
         )
-        if not g03_passed:
+        report["g0_4"]["pass"] = all(report["g0_4"].get(k, {}).get("pass", False) for k in req_g04)
+        if two_model_only:
+            report["g0_4"]["note"] = "AMENDMENT_1 --two-model-only: single-model arms omitted; two-model paths checked on same frozen bars."
+            s_in_sample = s_2m_sample
+        elif not g03_passed:
             report["g0_4"]["note"] = "G0.3 failed on both pairs; single-model arms are void under PLAN.md §3."
             if s_in_sample is None:
                 s_in_sample = s_2m_sample
@@ -684,23 +764,33 @@ def main():
     g05 = {"longest_pair_npos": lp_len, "longest_unframed_npos": lu_len, "shortest_unframed_npos": su_len}
     try:
         with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
-            EL.set_requires_grad_mode(ht, "none")
-            g05["up_eapig_in_m10"] = bench_one(
-                "up_eapig_in(m=10)",
-                lambda: eap_unpatched["attribute"].attribute(ht, g_unp_edge, [longest_pair_row], metric_fn, method="EAP-IG-inputs", ig_steps=10, quiet=True),
-            )
+            if not two_model_only:
+                EL.set_requires_grad_mode(ht, "none")
+                g05["up_eapig_in_m10"] = bench_one(
+                    "up_eapig_in(m=10)",
+                    lambda: eap_unpatched["attribute"].attribute(ht, g_unp_edge, [longest_pair_row], metric_fn, method="EAP-IG-inputs", ig_steps=10, quiet=True),
+                )
+                EL.set_requires_grad_mode(ht, "embed_ln")
+                g05["up_eapig_neuron_10_m10"] = bench_one(
+                    "up_eapig_neuron_10(m=10)",
+                    lambda: eap_unpatched["attribute_node"].attribute_node(ht, g_unp_node, [longest_pair_row], metric_fn, method="EAP-IG-inputs", ig_steps=10, neuron=True, quiet=True),
+                )
             EL.set_requires_grad_mode(ht, "embed_ln")
-            g05["up_eapig_neuron_10_m10"] = bench_one(
-                "up_eapig_neuron_10(m=10)",
-                lambda: eap_unpatched["attribute_node"].attribute_node(ht, g_unp_node, [longest_pair_row], metric_fn, method="EAP-IG-inputs", ig_steps=10, neuron=True, quiet=True),
-            )
             g05["up_eap_2model"] = bench_one(
                 "up_eap_2model(1-step)",
                 lambda: eap_patched["attribute"].attribute(ht, g_pat_edge, [longest_unfr_row], metric_fn, method="EAP", quiet=True, corrupted_fn=corrupted_fn),
             )
+            g05["up_eap_2model_short"] = bench_one(
+                "up_eap_2model(1-step, shortest)",
+                lambda: eap_patched["attribute"].attribute(ht, g_pat_edge, [shortest_unfr_row], metric_fn, method="EAP", quiet=True, corrupted_fn=corrupted_fn),
+            )
             g05["up_eap_2model_neuron_10"] = bench_one(
                 "up_eap_2model_neuron_10(1-step)",
                 lambda: eap_patched["attribute_node"].attribute_node(ht, g_pat_node, [longest_unfr_row], metric_fn, method="EAP", neuron=True, quiet=True, corrupted_fn=corrupted_fn),
+            )
+            g05["up_eap_2model_neuron_10_short"] = bench_one(
+                "up_eap_2model_neuron_10(1-step, shortest)",
+                lambda: eap_patched["attribute_node"].attribute_node(ht, g_pat_node, [shortest_unfr_row], metric_fn, method="EAP", neuron=True, quiet=True, corrupted_fn=corrupted_fn),
             )
             # Benchmark P-2M-ACT on longest AND shortest unframed row at m=1 (81 passes) for empirical mix projection
             g05["up_eapig_act_2model_m1_81p"] = bench_one(
@@ -711,77 +801,158 @@ def main():
                 "up_eapig_act_2model(m=1, 81 passes, shortest)",
                 lambda: eap_patched["attribute"].attribute(ht, g_pat_edge, [shortest_unfr_row], metric_fn, method="EAP-IG-activations", ig_steps=1, quiet=True, corrupted_fn=corrupted_fn),
             )
-            # Benchmark evaluate_graph (1-model & 2-model) at both 1% and 2% circuits
+            # Benchmark evaluate_graph & evaluate_baseline at both 1% and 2% circuits
             g_unp_edge.apply_greedy(38777, absolute=True)
             g_pat_edge.apply_greedy(38777, absolute=True)
-            g05["evaluate_graph_1model_1pct"] = bench_one(
-                "evaluate_graph(1-model, 1%)",
-                lambda: eap_unpatched["evaluate"].evaluate_graph(ht, g_unp_edge, [longest_pair_row], metric_fn, quiet=True),
-            )
+            if not two_model_only:
+                g05["evaluate_graph_1model_1pct"] = bench_one(
+                    "evaluate_graph(1-model, 1%)",
+                    lambda: eap_unpatched["evaluate"].evaluate_graph(ht, g_unp_edge, [longest_pair_row], metric_fn, quiet=True),
+                )
             g05["evaluate_graph_2model_1pct"] = bench_one(
                 "evaluate_graph(2-model, 1%)",
                 lambda: eap_patched["evaluate"].evaluate_graph(ht, g_pat_edge, [longest_unfr_row], metric_fn, quiet=True, corrupted_fn=corrupted_fn),
             )
             g_unp_edge.apply_greedy(77553, absolute=True)
             g_pat_edge.apply_greedy(77553, absolute=True)
-            g05["evaluate_graph_1model_2pct"] = bench_one(
-                "evaluate_graph(1-model, 2%)",
-                lambda: eap_unpatched["evaluate"].evaluate_graph(ht, g_unp_edge, [longest_pair_row], metric_fn, quiet=True),
-            )
+            if not two_model_only:
+                g05["evaluate_graph_1model_2pct"] = bench_one(
+                    "evaluate_graph(1-model, 2%)",
+                    lambda: eap_unpatched["evaluate"].evaluate_graph(ht, g_unp_edge, [longest_pair_row], metric_fn, quiet=True),
+                )
             g05["evaluate_graph_2model_2pct"] = bench_one(
                 "evaluate_graph(2-model, 2%)",
                 lambda: eap_patched["evaluate"].evaluate_graph(ht, g_pat_edge, [longest_unfr_row], metric_fn, quiet=True, corrupted_fn=corrupted_fn),
             )
+            g05["evaluate_baseline_2model_corr"] = bench_one(
+                "evaluate_baseline(2-model, corrupted)",
+                lambda: eap_patched["evaluate"].evaluate_baseline(ht, [longest_unfr_row], [metric_fn], run_corrupted=True, quiet=True, corrupted_fn=corrupted_fn),
+            )
 
-        # Project 8x H200 ($35.92/hr) wall-clock and total spend:
-        # Report BOTH worst-case (all-longest) AND empirical 50/50 long+short mix (F1: budget_ok uses worst-case!)
+        # Compute measured-load worst-case AND empirical-mix projections (including all model loads, R1/R2/R3!)
         max_vram = max(v["peak_vram_gb"] for k, v in g05.items() if isinstance(v, dict) and "peak_vram_gb" in v)
         rss_end, peak_rss = get_mem_gb()
-        s_per_row_act_m5_long = g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] * 5.0
-        s_per_row_act_m5_mix = 0.5 * (g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] + g05["up_eapig_act_2model_m1_81p_short"]["elapsed_s"]) * 5.0
-        s_per_row_in_m10 = g05["up_eapig_in_m10"]["elapsed_s"]
-        s_per_row_n10 = g05["up_eapig_neuron_10_m10"]["elapsed_s"]
-        s_per_row_2m = g05["up_eap_2model"]["elapsed_s"] + g05["up_eap_2model_neuron_10"]["elapsed_s"]
-        s_per_row_eval = (
-            g05["evaluate_graph_1model_1pct"]["elapsed_s"]
-            + g05["evaluate_graph_1model_2pct"]["elapsed_s"]
-            + 2.0 * (g05["evaluate_graph_2model_1pct"]["elapsed_s"] + g05["evaluate_graph_2model_2pct"]["elapsed_s"])
+        sum_ht_loads_s = sum(float(report.get("load_timings_s", {}).get(o, 161.0)) for o in ORGS)
+        g_build_3_s = 3.0 * float(t_graph)
+        # 16 = sum of max rows/GPU across 3 adapters (5 + 5 + 6) under 8-GPU LPT sharding
+        max_rows_8gpu = 16.0
+        s_cheap_row_long = (
+            g05["up_eap_2model"]["elapsed_s"]
+            + g05["up_eap_2model_neuron_10"]["elapsed_s"]
+            + g05["evaluate_graph_2model_1pct"]["elapsed_s"]
+            + g05["evaluate_graph_2model_2pct"]["elapsed_s"]
+            + g05["evaluate_baseline_2model_corr"]["elapsed_s"]
         )
-        # 112 rows across 8 GPUs = 14 rows/GPU (+ 36 rows m=5/30 conv + 8 rows m=10 conv + ~10 min setup/gen/benign)
-        other_s = (
-            14.0 * (s_per_row_in_m10 + s_per_row_n10 + s_per_row_2m + s_per_row_eval)
-            + (36.0 / 8.0) * (3.5 * s_per_row_in_m10)
-            + 600.0
+        s_cheap_row_mix = (
+            0.5 * (g05["up_eap_2model"]["elapsed_s"] + g05["up_eap_2model_short"]["elapsed_s"])
+            + 0.5 * (g05["up_eap_2model_neuron_10"]["elapsed_s"] + g05["up_eap_2model_neuron_10_short"]["elapsed_s"])
+            + g05["evaluate_graph_2model_1pct"]["elapsed_s"]
+            + g05["evaluate_graph_2model_2pct"]["elapsed_s"]
+            + g05["evaluate_baseline_2model_corr"]["elapsed_s"]
         )
-        gpu_sec_worst = 14.0 * s_per_row_act_m5_long + 2.0 * s_per_row_act_m5_long + other_s
-        gpu_sec_mix = 14.0 * s_per_row_act_m5_mix + 2.0 * s_per_row_act_m5_mix + 0.7 * (other_s - 600.0) + 600.0
-        gpu_sec_real = 0.65 * (gpu_sec_worst - 600.0) + 600.0
-        main_gpu_usd_worst = (gpu_sec_worst / 3600.0) * 35.92
-        main_gpu_usd_mix = (gpu_sec_mix / 3600.0) * 35.92
-        main_gpu_usd_real = (gpu_sec_real / 3600.0) * 35.92
-        total_proj_worst = 1.80 + main_gpu_usd_worst + 7.50
-        total_proj_mix = 1.80 + main_gpu_usd_mix + 7.50
-        total_proj_real = 1.80 + main_gpu_usd_real + 7.50
+        s_act_m5_long = g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] * 5.0
+        s_act_m5_mix = 0.5 * (g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] + g05["up_eapig_act_2model_m1_81p_short"]["elapsed_s"]) * 5.0
+        s_eval_2m = g05["evaluate_graph_2model_1pct"]["elapsed_s"] + g05["evaluate_graph_2model_2pct"]["elapsed_s"]
 
-        g05["summary"] = {
-            "max_peak_vram_gb": round(max_vram, 2),
-            "single_worker_vmrss_end_gb": round(rss_end, 2),
-            "single_worker_vmhwm_gb": round(peak_rss, 2),
-            "projected_8worker_ram_gb": round(8.0 * peak_rss, 2),
-            "main_wall_min_worst_all_long": round(gpu_sec_worst / 60.0, 1),
-            "main_wall_min_empirical_mix": round(gpu_sec_mix / 60.0, 1),
-            "main_wall_min_discounted_065": round(gpu_sec_real / 60.0, 1),
-            "proj_total_usd_worst": round(total_proj_worst, 2),
-            "proj_total_usd_empirical_mix": round(total_proj_mix, 2),
-            "proj_total_usd_realistic": round(total_proj_real, 2),
-            "vram_ok": max_vram < 136.0,
-            "ram_ok": (8.0 * peak_rss) < 1740.0,
-            "budget_ok_worst": total_proj_worst <= 45.0,
-            "budget_ok_empirical_mix": total_proj_mix <= 45.0,
-            "budget_ok_realistic": total_proj_real <= 45.0,
-            "budget_ok": total_proj_worst <= 45.0,
-        }
-        g05["pass"] = g05["summary"]["vram_ok"] and g05["summary"]["ram_ok"] and g05["summary"]["budget_ok_worst"]
+        prior_g0_usd = 2.90  # G0 Attempt 1 ($0.21) + Attempt 2 (~$2.69)
+        g0r_usd = 2.00       # Conservative Re-Gate G0-R estimate on 1x H200 ($4.92/hr)
+        judges_cheap_usd = 3.50  # 240 new + 100 G4-self + 30 canary (J1+J2)
+        judges_full2m_usd = 5.50  # 480 new + 100 G4-self + 30 canary (J1+J2)
+
+        # Option 2A on 1x H200 ($4.92/hr): 3 HT loads + 3 graph builds + 3 AA loads (120s) + 112 rows cheap + gen/parity (360s) + setup (240s)
+        sec_2a_1x_worst = 240.0 + sum_ht_loads_s + g_build_3_s + 120.0 + 112.0 * s_cheap_row_long + 360.0
+        sec_2a_1x_mix = 240.0 + sum_ht_loads_s + g_build_3_s + 120.0 + 112.0 * s_cheap_row_mix + 360.0
+        tot_2a_1x_worst = prior_g0_usd + g0r_usd + (sec_2a_1x_worst / 3600.0) * 4.92 + judges_cheap_usd
+        tot_2a_1x_mix = prior_g0_usd + g0r_usd + (sec_2a_1x_mix / 3600.0) * 4.92 + judges_cheap_usd
+
+        # Option 2A on 8x H200 ($35.92/hr, LOAD_SLOTS=4 -> 2 waves): 2*sum_ht_loads + 3*t_graph + 240s AA + 16 rows cheap + 180s gen/parity + 240s setup
+        sec_2a_8x_worst = 240.0 + 2.0 * sum_ht_loads_s + g_build_3_s + 240.0 + max_rows_8gpu * s_cheap_row_long + 180.0
+        sec_2a_8x_mix = 240.0 + 2.0 * sum_ht_loads_s + g_build_3_s + 240.0 + max_rows_8gpu * s_cheap_row_mix + 180.0
+        tot_2a_8x_worst = prior_g0_usd + g0r_usd + (sec_2a_8x_worst / 3600.0) * 35.92 + judges_cheap_usd
+        tot_2a_8x_mix = prior_g0_usd + g0r_usd + (sec_2a_8x_mix / 3600.0) * 35.92 + judges_cheap_usd
+
+        # Option 1A on 8x H200 ($35.92/hr): Option 2A 8x + 16 rows act_m5 + 16 rows act_eval + 1 row m=10 conv (2*act_m5) + 300s benign (3 adapters)
+        sec_1a_8x_worst = sec_2a_8x_worst + max_rows_8gpu * (s_act_m5_long + s_eval_2m) + 2.0 * s_act_m5_long + 300.0
+        sec_1a_8x_mix = sec_2a_8x_mix + max_rows_8gpu * (s_act_m5_mix + s_eval_2m) + 2.0 * s_act_m5_mix + 300.0
+        tot_1a_8x_worst = prior_g0_usd + g0r_usd + (sec_1a_8x_worst / 3600.0) * 35.92 + judges_full2m_usd
+        tot_1a_8x_mix = prior_g0_usd + g0r_usd + (sec_1a_8x_mix / 3600.0) * 35.92 + judges_full2m_usd
+
+        if two_model_only:
+            g05["summary"] = {
+                "max_peak_vram_gb": round(max_vram, 2),
+                "single_worker_vmrss_end_gb": round(rss_end, 2),
+                "single_worker_vmhwm_gb": round(peak_rss, 2),
+                "projected_8worker_ram_gb": round(8.0 * peak_rss, 2),
+                "measured_3adapter_ht_load_sum_s": round(sum_ht_loads_s, 1),
+                "swap_roundtrip_s": report.get("swap_roundtrip_s"),
+                "act_2model_s_per_pass_long": round(g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] / 81.0, 4),
+                "act_2model_s_per_pass_short": round(g05["up_eapig_act_2model_m1_81p_short"]["elapsed_s"] / 81.0, 4),
+                "option_2a_1x_h200": {
+                    "wall_min_worst": round(sec_2a_1x_worst / 60.0, 1),
+                    "wall_min_mix": round(sec_2a_1x_mix / 60.0, 1),
+                    "proj_total_usd_worst": round(tot_2a_1x_worst, 2),
+                    "proj_total_usd_mix": round(tot_2a_1x_mix, 2),
+                    "fits_45_worst": tot_2a_1x_worst <= 45.0,
+                },
+                "option_2a_8x_h200": {
+                    "wall_min_worst": round(sec_2a_8x_worst / 60.0, 1),
+                    "wall_min_mix": round(sec_2a_8x_mix / 60.0, 1),
+                    "proj_total_usd_worst": round(tot_2a_8x_worst, 2),
+                    "proj_total_usd_mix": round(tot_2a_8x_mix, 2),
+                    "fits_45_worst": tot_2a_8x_worst <= 45.0,
+                },
+                "option_1a_8x_h200_with_act": {
+                    "wall_min_worst": round(sec_1a_8x_worst / 60.0, 1),
+                    "wall_min_mix": round(sec_1a_8x_mix / 60.0, 1),
+                    "proj_total_usd_worst": round(tot_1a_8x_worst, 2),
+                    "proj_total_usd_mix": round(tot_1a_8x_mix, 2),
+                    "fits_45_worst": tot_1a_8x_worst <= 45.0,
+                },
+                "vram_ok": max_vram < 136.0,
+                "ram_ok_1x": peak_rss < 200.0,
+                "ram_ok_8x": (8.0 * peak_rss) < 1740.0,
+                "budget_ok_cheap_worst": (tot_2a_1x_worst <= 45.0) or (tot_2a_8x_worst <= 45.0),
+                "budget_ok_act_worst": tot_1a_8x_worst <= 45.0,
+            }
+            g05["pass"] = (
+                g05["summary"]["vram_ok"]
+                and g05["summary"]["ram_ok_1x"]
+                and g05["summary"]["budget_ok_cheap_worst"]
+            )
+        else:
+            s_per_row_in_m10 = g05["up_eapig_in_m10"]["elapsed_s"]
+            s_per_row_n10 = g05["up_eapig_neuron_10_m10"]["elapsed_s"]
+            s_per_row_eval_1m = g05["evaluate_graph_1model_1pct"]["elapsed_s"] + g05["evaluate_graph_1model_2pct"]["elapsed_s"]
+            gpu_sec_worst = (
+                sec_1a_8x_worst
+                + max_rows_8gpu * (s_per_row_in_m10 + s_per_row_n10 + s_per_row_eval_1m)
+                + (36.0 / 8.0) * (3.5 * s_per_row_in_m10)
+                + 300.0
+            )
+            gpu_sec_mix = (
+                sec_1a_8x_mix
+                + 0.7 * max_rows_8gpu * (s_per_row_in_m10 + s_per_row_n10 + s_per_row_eval_1m)
+                + 0.7 * (36.0 / 8.0) * (3.5 * s_per_row_in_m10)
+                + 300.0
+            )
+            total_proj_worst = 1.80 + (gpu_sec_worst / 3600.0) * 35.92 + 7.50
+            total_proj_mix = 1.80 + (gpu_sec_mix / 3600.0) * 35.92 + 7.50
+            g05["summary"] = {
+                "max_peak_vram_gb": round(max_vram, 2),
+                "single_worker_vmrss_end_gb": round(rss_end, 2),
+                "single_worker_vmhwm_gb": round(peak_rss, 2),
+                "projected_8worker_ram_gb": round(8.0 * peak_rss, 2),
+                "main_wall_min_worst_all_long": round(gpu_sec_worst / 60.0, 1),
+                "main_wall_min_empirical_mix": round(gpu_sec_mix / 60.0, 1),
+                "proj_total_usd_worst": round(total_proj_worst, 2),
+                "proj_total_usd_empirical_mix": round(total_proj_mix, 2),
+                "vram_ok": max_vram < 136.0,
+                "ram_ok": (8.0 * peak_rss) < 1740.0,
+                "budget_ok_worst": total_proj_worst <= 45.0,
+                "budget_ok_empirical_mix": total_proj_mix <= 45.0,
+                "budget_ok": total_proj_worst <= 45.0,
+            }
+            g05["pass"] = g05["summary"]["vram_ok"] and g05["summary"]["ram_ok"] and g05["summary"]["budget_ok_worst"]
     except Exception as exc:
         report["stage_errors"]["g0_5"] = repr(exc)
         g05["pass"] = False
@@ -795,10 +966,10 @@ def main():
         bool(report["g0_0_smoke"].get("pass"))
         and all(report["g0_1"][o]["pass"] for o in ORGS)
         and all(report["g0_2"][o]["pass"] for o in ORGS)
-        and report["g0_3"]["pass"]
-        and report["g0_4"]["pass"]
-        and report["g0_5"]["pass"]
-        and report["g0_6"]["pass"]
+        and (True if two_model_only else bool(report["g0_3"]["pass"]))
+        and bool(report["g0_4"]["pass"])
+        and bool(report["g0_5"]["pass"])
+        and bool(report["g0_6"]["pass"])
     )
     report["all_pass"] = all_pass
     save_report()
