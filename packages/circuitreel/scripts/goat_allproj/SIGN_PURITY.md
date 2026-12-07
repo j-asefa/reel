@@ -1,0 +1,42 @@
+# Post-Hoc Stored-Gradient Check: Why Unsigned `|grad|` Failed on Goat-7B and Held on FLoat-7B
+
+> **Status:** Post-hoc description added after both [`RESULTS.md`](RESULTS.md) (Goat-7B) and [`../float_allproj/RESULTS.md`](../float_allproj/RESULTS.md) (FLoat-7B) were read. Computed strictly from stored gradients, norms, and sets by [`sign_purity.py`](sign_purity.py) — no model loaded, no GPU rented, no judge called. **Registers nothing and changes no reading.**
+
+## Side-by-Side Table (`Goat-7B`, `FLoat-7B`, and `Qwen3-14B` EM LoRAs)
+
+"Helpful" means the signed weight gradient $s_k = \langle \nabla M_{\text{dev}}, \Delta W_k \rangle$ points in the direction that moves the edit toward the target: $s_k > 0$ for transplanting entity tracking into `Llama-7B` (Goat-7B and FLoat-7B), and $s_k < 0$ for both removing misalignment from `em` and adding it to `base` (`Qwen3-14B` EM LoRAs). Overlap is Sørensen–Dice squared-norm overlap $2 \|\Delta W_{A \cap B}\|_F^2 / (\|\Delta W_A\|_F^2 + \|\Delta W_B\|_F^2)$ between unsigned `|s_k|` and signed selections at the same budget and gradient point. All five checks (including base-point `g = 0`) were computable from stored files.
+
+| Model (gradient point) | Budget | `n` pieces | Helpful norm share | Helpful count | Norm overlap `ov(abs, sig)` | Top 1 / 5 / 20 share of budget | Held-out `abs` / `sig` / `eap` | EAP-IG `5%` (`n` heads; update share in heads) |
+|---|---|---:|---:|---:|---:|---|---|---|
+| **Goat-7B** (`g=1`, fine-tune — blind) | `0.05` | 43 | **0.235** | 16/43 (0.372) | **0.240** | **0.166 / 0.509 / 0.853** | `0.235` / `0.632` / **`0.577`** | `68` heads (`5.13%`); `100.0%` in heads |
+| **Goat-7B** (`g=1`, fine-tune — blind) | `0.10` | 68 | 0.538 | 30/68 (0.441) | 0.543 | 0.221 / 0.501 / 0.810 | `0.193` / `1.000` / `0.890` | *(max piece `2.23%` at `(0, k_proj, 0)`)* |
+| **Goat-7B** (`g=1`, fine-tune — blind) | `0.25` | 220 | 0.562 | 117/220 (0.532) | 0.562 | 0.090 / 0.263 / 0.537 | `0.574` / `1.000` / `1.000` | — |
+| **Goat-7B** (`g=0`, base) | `0.05` | 42 | 0.569 | 26/42 (0.619) | 0.570 | 0.210 / 0.525 / 0.865 | `0.347` / `0.984` / `0.577` | — |
+| **Goat-7B** (`g=0`, base) | `0.10` | 59 | 0.619 | 34/59 (0.576) | 0.608 | 0.227 / 0.573 / 0.832 | `0.451` / `1.000` / `0.890` | — |
+| **Goat-7B** (`g=0`, base) | `0.25` | 208 | 0.557 | 120/208 (0.577) | 0.558 | 0.089 / 0.292 / 0.566 | `0.620` / `1.000` / `1.000` | — |
+| **FLoat-7B** (`g=1`, fine-tune — blind) | `0.05` | 471 | **0.514** | 255/471 (0.541) | **0.516** | **0.026 / 0.102 / 0.266** | `0.654` / `1.000` / **`0.234`** | `61` heads (`5.17%`); `99.5%` in heads |
+| **FLoat-7B** (`g=1`, fine-tune — blind) | `0.10` | 1,644 | 0.535 | 877/1,644 (0.533) | 0.536 | 0.013 / 0.055 / 0.146 | `0.963` / `1.000` / `0.548` | *(max piece `0.14%` at `(29, k_proj, 0)`)* |
+| **FLoat-7B** (`g=1`, fine-tune — blind) | `0.25` | 16,064 | 0.538 | 8,334/16,064 (0.519) | 0.538 | 0.006 / 0.024 / 0.071 | `1.000` / `1.000` / `1.000` | — |
+| **FLoat-7B** (`g=0`, base) | `0.05` | 444 | 0.567 | 251/444 (0.565) | 0.567 | 0.026 / 0.103 / 0.283 | `0.538` / `1.000` / `0.234` | — |
+| **FLoat-7B** (`g=0`, base) | `0.10` | 1,641 | 0.586 | 912/1,641 (0.556) | 0.586 | 0.013 / 0.056 / 0.161 | `0.858` / `1.000` / `0.548` | — |
+| **FLoat-7B** (`g=0`, base) | `0.25` | 16,688 | 0.571 | 8,686/16,688 (0.520) | 0.571 | 0.006 / 0.024 / 0.075 | `0.989` / `1.000` / `1.000` | — |
+| **Qwen3-14B EM** 3-org mean (`g=1`, `em`) | `0.05` | 24.0 | **0.998** | 0.988 (`20/20`, `24/24`, `27/28`) | **0.999** | 0.109 / 0.396 / 0.973 | — | `16.7%` in `q/o` heads (`19.8%` att, `80.2%` MLP) |
+| **Qwen3-14B EM** 3-org mean (`g=1`, `em`) | `0.10` | 56.3 | **0.998** | 0.976 (`51/52`, `55/57`, `59/60`) | **0.999** | 0.073 / 0.248 / 0.671 | `abs 0.53/0.62`, `sig 0.51/0.60` (J1/J2) | Stage 1B `eap10`: `0, 4, 0` heads + `5` MLPs |
+| **Qwen3-14B EM** 3-org mean (`g=1`, `em`) | `0.25` | 180.3 | **0.985** | 0.937 (`151/160`, `168/180`, `188/201`) | **0.986** | 0.052 / 0.171 / 0.420 | `abs 0.92`, `eap 0.09` (pooled) | *(max piece `1.30%` mean)* |
+| **Qwen3-14B EM** 3-org mean (`g=0`, `base`) | `0.05` | 45.0 | **1.000** | 1.000 (`47/47`, `38/38`, `50/50`) | **1.000** | 0.065 / 0.281 / 0.743 | — | — |
+| **Qwen3-14B EM** 3-org mean (`g=0`, `base`) | `0.10` | 85.0 | **1.000** | 1.000 (`79/79`, `87/87`, `89/89`) | **1.000** | 0.055 / 0.203 / 0.576 | `sig 0.51/0.51` (J1/J2) | — |
+| **Qwen3-14B EM** 3-org mean (`g=0`, `base`) | `0.25` | 237.3 | **1.000** | 1.000 (`235/235`, `241/241`, `236/236`) | **1.000** | 0.039 / 0.133 / 0.365 | — | — |
+
+*(Per-adapter EM LoRA `g=1` helpful norm shares at `10%` / `25%`: `q3-driving` `0.9980` / `0.9866`, `q3-legal` `0.9974` / `0.9856`, `q3-diy` `0.9977` / `0.9813`. For Goat-7B `g=1`, the summed linear score $\sum s_k$ over the blind unsigned selection is negative at every budget: `-0.320` at `5%`, `-0.271` at `10%`, `-0.098` at `25%`; on FLoat-7B `g=1` it is slightly positive at every budget: `+0.058`, `+0.152`, `+0.276`.)*
+
+## Reading Against the Three Candidates
+
+These numbers do **not** isolate a single cause, and each candidate matches only part of the table. **Sign purity** cleanly separates both entity-tracking models from the misalignment LoRAs (where unsigned and signed selections are `98.5–100.0%` identical by norm) and is consistent with Goat-7B's especially poor blind `5%` score (`23.5%` helpful norm and `0.240` overlap with signed, vs. `51.4%` and `0.516` on FLoat-7B), **but it does not explain `10%`, `25%`, or the `g = 0` rows**: FLoat's unsigned selection is still nearly 50/50 mixed-sign (`0.516–0.538` overlap with signed, matching Goat's `0.543` and `0.562` at `10%` and `25%`), and at `g = 0` Goat actually has equal or higher sign purity and overlap than FLoat (`0.569/0.619` vs. `0.567/0.586` at `5%/10%`) yet still lags FLoat by `0.19` to `0.41` (`0.347/0.451` vs. `0.538/0.858`), while Goat's `10%` norm purity is lifted mainly by swallowing the single giant `2.23%` positive `(0, k_proj, 0)` piece even as its count purity stays below half (`44.1%`) and its net $\sum s_k$ remains negative (`-0.271`). **Piece size** is sharply separated at every budget (`43 / 68 / 220` pieces with `50.9%` of the `5%` budget in the top 5 on Goat, vs. `471 / 1,644 / 16,064` pieces with `10.2%` in the top 5 on FLoat), which is consistent with coarse pieces amplifying mixed-sign noise on Goat (whereas EM LoRAs are equally coarse — `20–28` pieces at `5%` — yet succeed because their signs are `99.5–100%` pure), though piece size is confounded here with Goat's negative $\sum s_k$ skew and cannot be separated from it without an intervention. **The comparator moving** (`eap@0.05` dropping from `0.577` on Goat to `0.234` on FLoat despite nearly identical whole-head update shares — `100.0%` vs. `99.5%` — and similar head counts — `68` vs. `61`, top-20 head concentration `42.4%` vs. `52.5%`) helped FLoat clear the `+0.25` bar, but accounts for less than half of the `+0.761` `P1-abs@0.05` swing because `one_shot_all` itself jumped `+0.419` at `5%` (`0.235 → 0.654`) and `+0.770` at `10%` (`0.193 → 0.963`).
+
+*(Not asked for here: if a direct intervention is ever wanted, coarsening FLoat-7B's dense delta into LoRA-like rank-64/head-scale pieces and evaluating the unsigned/signed/EAP/control curves at `5%` and `10%` — ~35–45 conditions on `1× 8× H200` at `$35.92/hr` — would take roughly `20–25 min`, `~$12–$15` GPU and `$0` judges.)*
+
+## Stored Source Files
+
+* **Goat-7B (committed in `reel` `main`):** `packages/circuitreel/scripts/goat_allproj/results/part1_goat/goat/{scores.json (sha12=eec8eaa3aa1d), sets.json (36996a486780), norms.json (b6cdf8a79675), score.json (68078889e1bd)}`.
+* **FLoat-7B (`score.json` committed in `reel` `main`; uncompressed `scores.json`/`sets.json`/`norms.json` held locally in the `reel-goat-allproj` worktree):** `packages/circuitreel/scripts/float_allproj/results/part2_float/float/{scores.json (aa618c2e1d82), sets.json (570559458266), norms.json (d051c3e9704f), score.json (d87443250043)}`.
+* **Qwen3-14B EM LoRAs (`stage1b_specs.json` committed in `reel` `main`; `.pt` gradient tensors held locally in the `reel-grebe` and `reel-grad-point` worktrees):** `iter_prune/results/stage1b/q3-{driving,legal,diy}/{stage1b_specs.json, stage1b_tensors.pt}` and `grad_point_em/results/stage1/stage1/grads_q3-{driving,legal,diy}.pt` (Stage 1B `svd_grad_all_r1` and `grad_point_em` `gs1` agree to `max_abs_diff <= 2.05e-8` on all three adapters).
