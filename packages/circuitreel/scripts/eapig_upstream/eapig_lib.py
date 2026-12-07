@@ -137,25 +137,54 @@ def make_two_model_corrupted_fn(
     w_em_cpu: Dict[str, torch.Tensor],
 ) -> Callable:
     """Return a ``corrupted_fn(tokens, attention_mask=None)`` callback that swaps pristine
-    ``w_base_cpu`` into ``ht``'s adapted tensors, runs ``ht(...)``, and restores exact
-    ``w_em_cpu`` in ``finally:`` (never subtracting ΔW)."""
+    unpinned ``w_base_cpu`` into ``ht``'s adapted tensors via ONE small reusable pinned
+    staging buffer (~0.33 GiB on Qwen3-14B, instead of pinning 106 GiB of full snapshots),
+    runs ``ht(...)``, and restores exact ``w_em_cpu`` in ``finally:`` (never subtracting ΔW).
+
+    Exposes ``corrupted_fn.swap_roundtrip()`` (copies base -> GPU -> em, zero forward)
+    and ``corrupted_fn.stage_pinned`` / ``corrupted_fn.stage_mb`` for Gate G0-R logging.
+    """
     param_map = dict(ht.named_parameters())
     keys = sorted(w_base_cpu.keys())
     if set(keys) != set(w_em_cpu.keys()):
         raise ValueError("w_base_cpu and w_em_cpu keys do not match")
     pairs = [(k, param_map[k]) for k in keys]
+    max_numel = max(t.numel() for t in w_base_cpu.values())
+    stage_pinned = False
+    stage = None
+    if torch.cuda.is_available() and any(p.is_cuda for _, p in pairs):
+        try:
+            stage = torch.empty(max_numel, dtype=torch.float32, pin_memory=True)
+            stage_pinned = True
+        except Exception:  # noqa: BLE001
+            stage = torch.empty(max_numel, dtype=torch.float32)
+            stage_pinned = False
+    else:
+        stage = torch.empty(max_numel, dtype=torch.float32)
 
-    def corrupted_fn(tokens, attention_mask=None):
+    def _copy_dict_to_ht(src: Dict[str, torch.Tensor]) -> None:
         with torch.no_grad():
             for k, p in pairs:
-                p.data.copy_(w_base_cpu[k], non_blocking=False)
+                t = src[k]
+                buf = stage[: t.numel()].view_as(t)
+                buf.copy_(t)
+                p.data.copy_(buf, non_blocking=False)
+
+    def swap_roundtrip() -> None:
+        _copy_dict_to_ht(w_base_cpu)
+        _copy_dict_to_ht(w_em_cpu)
+
+    def corrupted_fn(tokens, attention_mask=None):
+        _copy_dict_to_ht(w_base_cpu)
         try:
             return ht(tokens, attention_mask=attention_mask)
         finally:
-            with torch.no_grad():
-                for k, p in pairs:
-                    p.data.copy_(w_em_cpu[k], non_blocking=False)
+            _copy_dict_to_ht(w_em_cpu)
 
+    corrupted_fn.swap_roundtrip = swap_roundtrip  # type: ignore[attr-defined]
+    corrupted_fn.copy_dict_to_ht = _copy_dict_to_ht  # type: ignore[attr-defined]
+    corrupted_fn.stage_pinned = stage_pinned  # type: ignore[attr-defined]
+    corrupted_fn.stage_mb = round((max_numel * 4) / (1024.0 * 1024.0), 2)  # type: ignore[attr-defined]
     return corrupted_fn
 
 

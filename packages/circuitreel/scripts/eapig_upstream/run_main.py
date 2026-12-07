@@ -379,12 +379,18 @@ def _run_worker_body(
         w_em_cpu = EL.snapshot_tl_adapted_cpu(ht)
         log(tag, f"HT ready in {time.time() - t_ld:.1f}s (VmHWM={get_vmhwm_gb():.1f} GB)")
 
+    # Swap method (identical to run_g0.py): unpinned w_base_cpu/w_em_cpu + single reusable ~0.33 GiB pinned staging buffer
     corrupted_fn = EL.make_two_model_corrupted_fn(ht, w_base_cpu, w_em_cpu)
+    log(
+        tag,
+        f"swap_method=unpinned_snapshots_plus_single_pinned_stage_buffer "
+        f"(stage_pinned={corrupted_fn.stage_pinned}, stage_mb={corrupted_fn.stage_mb})",
+    )
     metric_fn = EL.make_m_bar_metric()
 
-    g_unp_edge = eap_unp["graph"].Graph.from_model(ht)
+    g_unp_edge = eap_unp["graph"].Graph.from_model(ht) if use_prompt_arms else None
     g_pat_edge = eap_pat["graph"].Graph.from_model(ht)
-    g_unp_node = eap_unp["graph"].Graph.from_model(ht, neuron_level=True)
+    g_unp_node = eap_unp["graph"].Graph.from_model(ht, neuron_level=True) if use_prompt_arms else None
     g_pat_node = eap_pat["graph"].Graph.from_model(ht, neuron_level=True)
 
     rows_unfr = EL.build_eap_rows(tok_raw, kept, None, None)
@@ -552,7 +558,7 @@ def _run_worker_body(
         torch.save(
             {
                 "reduced": reduced,
-                "real_edge_mask": g_unp_edge.real_edge_mask.clone().cpu(),
+                "real_edge_mask": g_pat_edge.real_edge_mask.clone().cpu(),
                 "n_layers": int(ht.cfg.n_layers),
                 "n_heads": int(ht.cfg.n_heads),
                 "n_rows": n_rows,

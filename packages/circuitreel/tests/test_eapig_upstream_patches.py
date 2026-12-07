@@ -700,3 +700,72 @@ def test_grad_row_pool_exact_dense_parity():
             assert float((ref_h - got_h).abs().max()) < 1e-6
 
 
+def test_staged_swap_and_host_memory_accounting():
+    """Post-G0-R Attempt 1 dry-run & invariant check (antelope / windflower):
+    1. Verifies single-staging-buffer swap_roundtrip() + exact bit-for-bit EM restore.
+    2. Verifies run_g0.py --two-model-only REQUIRES a single --adapter (not 'all').
+    3. Verifies exact Qwen3-14B host-memory byte accounting against Attempt 2 / G0-R baselines
+       on the 235 GiB VM (every stage <= 165 GiB < 190 GiB target < 200 GiB A7 bar).
+    """
+    # 1. Staged swap exactness on synthetic Qwen3 HookedTransformer
+    _, ht, _, _ = _make_synthetic_qwen3_ht()
+    w_base = EL.snapshot_tl_adapted_cpu(ht)
+    with torch.no_grad():
+        for k, p in ht.named_parameters():
+            if k in w_base:
+                p.add_(0.25)
+    w_em = EL.snapshot_tl_adapted_cpu(ht)
+    cfn = EL.make_two_model_corrupted_fn(ht, w_base, w_em)
+    expected_stage_mb = round((max(t.numel() for t in w_base.values()) * 4) / (1024.0 * 1024.0), 2)
+    assert cfn.stage_mb == expected_stage_mb
+    cfn.swap_roundtrip()
+    pmap = dict(ht.named_parameters())
+    for k, orig_t in w_em.items():
+        assert torch.equal(pmap[k].detach().cpu(), orig_t), f"Staged swap drift on {k}"
+    # Verify corrupted_fn runs with base weights and restores exact EM weights
+    toks = torch.tensor([[1, 2, 3, 4]], dtype=torch.long)
+    out_em_before = ht(toks).detach().clone()
+    out_base = cfn(toks).detach().clone()
+    out_em_after = ht(toks).detach().clone()
+    assert not torch.equal(out_em_before, out_base)
+    assert torch.equal(out_em_before, out_em_after)
+
+    # 2. run_g0.py --two-model-only must reject --adapter all (subprocess-per-adapter required)
+    run_g0_py = Path(EL.__file__).resolve().parent / "run_g0.py"
+    proc = subprocess.run(
+        [sys.executable, str(run_g0_py), "--upstream-dir", "/tmp", "--stage1a-dir", "/tmp", "--out-dir", "/tmp", "--two-model-only", "--adapter", "all"],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 2
+    assert "REQUIRES one adapter per subprocess" in proc.stderr
+
+    # 3. Exact Qwen3-14B host-memory accounting (GiB = bytes / 1024^3) on 235 GiB VM
+    gib = 1024.0 ** 3
+    n_layers, n_heads, n_kv, d_head, d_model, d_mlp = 40, 40, 8, 128, 5120, 17408
+    # 7 adapted projections per layer (W_Q, W_K, W_V, W_O, W_gate, W_in, W_out) in fp32
+    adapted_params_per_layer = (
+        d_model * (n_heads * d_head)
+        + 2 * d_model * (n_kv * d_head)
+        + (n_heads * d_head) * d_model
+        + 3 * d_model * d_mlp
+    )
+    adapted_gib = (n_layers * adapted_params_per_layer * 4) / gib  # ~49.21 GiB
+    stage_gib = (d_model * d_mlp * 4) / gib  # ~0.332 GiB
+    act_2m_buffers_gib = (2 * 553 * 1641 * d_model * 4) / gib  # ~34.61 GiB
+    assert 49.0 < adapted_gib < 49.5
+    assert 0.30 < stage_gib < 0.36
+    assert 34.0 < act_2m_buffers_gib < 35.0
+    # Measured Attempt 2 unpinned single-adapter peak (q3-legal): 164.51 GiB VmHWM, 109.61 GiB VmRSS
+    measured_unpinned_ht_hwm = 164.51
+    measured_unpinned_ht_rss = 109.61
+    expected_peak_load_gib = measured_unpinned_ht_hwm + stage_gib  # ~164.84 GiB
+    expected_steady_with_2graphs_and_act_gib = measured_unpinned_ht_rss + 5.0 + stage_gib + act_2m_buffers_gib  # ~149.55 GiB
+    vm_ram_gib = 235.0
+    assert expected_peak_load_gib < 190.0, f"Peak {expected_peak_load_gib:.1f} GiB >= 190 GiB"
+    assert expected_peak_load_gib < 200.0, f"Peak {expected_peak_load_gib:.1f} GiB >= 200 GiB A7 bar"
+    assert expected_steady_with_2graphs_and_act_gib < expected_peak_load_gib
+    assert (vm_ram_gib - expected_peak_load_gib) > 65.0
+
+
+

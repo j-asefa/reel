@@ -72,22 +72,6 @@ def get_mem_available_gb() -> float:
     return -1.0
 
 
-def try_pin_snapshot(snap: dict) -> tuple[dict, bool]:
-    """Pin CPU weight snapshot tensors for faster PCIe H2D copies (antelope A5).
-    Falls back cleanly to unpinned tensors if CUDA is absent or mlock/pin limit is hit.
-    """
-    if not torch.cuda.is_available():
-        return snap, False
-    pinned = {}
-    try:
-        for k, v in snap.items():
-            pinned[k] = v.pin_memory()
-        return pinned, True
-    except Exception as exc:  # noqa: BLE001
-        log(f"pin_memory fallback (unpinned): {exc!r}")
-        return snap, False
-
-
 def get_vmhwm_gb() -> float:
     return get_mem_gb()[1]
 
@@ -198,13 +182,24 @@ def main():
     ap.add_argument("--stage1a-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--two-model-only", action="store_true", help="AMENDMENT_1 Re-Gate G0-R: skip G0.3 and single-model G0.4/G0.5 arms")
+    ap.add_argument(
+        "--adapter",
+        type=str,
+        default="all",
+        choices=("all", "q3-legal", "q3-diy", "q3-driving"),
+        help="Run one adapter in a fresh OS subprocess (matching run_main.py) or all in one process.",
+    )
     args = ap.parse_args()
     two_model_only = bool(args.two_model_only)
+    adapter_arg = str(args.adapter)
+    if two_model_only and adapter_arg == "all":
+        ap.error("--two-model-only REQUIRES one adapter per subprocess (--adapter q3-legal|q3-diy|q3-driving), matching run_main.py")
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    report_path = args.out_dir / "g0_report.json"
     work_dir = Path(tempfile.mkdtemp(prefix="g0_eap_"))
     eap_unpatched, eap_patched, patch_sha = prepare_eap_packages(args.upstream_dir, work_dir)
-    log(f"Prepared eap_unpatched (0 patches) & eap_patched (SHA256={patch_sha[:12]}...)")
+    log(f"Prepared eap_unpatched (0 patches) & eap_patched (SHA256={patch_sha[:12]}...), adapter={adapter_arg}")
 
     # Verify prompts.json SHA-256
     P = C.prompts()
@@ -214,38 +209,6 @@ def main():
     from peft import PeftModel
     from transformer_lens import HookedTransformer
 
-    brepo, bshort = C.Q3
-    brev = C.pinned(brepo, bshort)
-    tok_raw = AutoTokenizer.from_pretrained(brepo, revision=brev)
-    import functools
-    tok_raw.apply_chat_template = functools.partial(tok_raw.apply_chat_template, enable_thinking=False)
-
-    log(f"Loading base {brepo}@{brev[:12]} in float32 on CPU...")
-    base_cpu = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32)
-    base_cpu.eval()
-    for p in base_cpu.parameters():
-        p.requires_grad_(False)
-    rss0, hwm0 = get_mem_gb()
-    log(f"Mem after base_cpu load: VmRSS={rss0:.1f} GB, VmHWM={hwm0:.1f} GB")
-
-    # Build TL config once and snapshot pristine base adapted tensors on CPU
-    from transformer_lens.loading_from_pretrained import convert_hf_model_config
-    from transformer_lens import HookedTransformerConfig
-    tl_cfg_dict = convert_hf_model_config(brepo)
-    tl_cfg_dict.update({"device": "cuda", "dtype": torch.float32})
-    tl_cfg = HookedTransformerConfig.from_dict(tl_cfg_dict)
-    w_base_cpu = EL.snapshot_hf_qwen3_adapted_to_tl_cpu(base_cpu, tl_cfg)
-    del base_cpu
-    gc.collect()
-    w_base_cpu, w_base_pinned = try_pin_snapshot(w_base_cpu)
-    rss1, hwm1 = get_mem_gb()
-    avail1 = get_mem_available_gb()
-    log(
-        f"Pristine W_base_cpu snapshotted ({len(w_base_cpu)} tensors, pinned={w_base_pinned}) & base_cpu freed "
-        f"(VmRSS={rss1:.1f} GB, VmHWM={hwm1:.1f} GB, MemAvail={avail1:.1f} GB)"
-    )
-
-    metric_fn = EL.make_m_bar_metric()
     # Check whether P-TL-RESULT is applied to installed transformer_lens
     import inspect, hashlib
     import transformer_lens.components.abstract_attention as _tl_aa
@@ -256,62 +219,114 @@ def main():
     if _tl_patch_file.exists():
         _tl_patch_sha = hashlib.sha256(_tl_patch_file.read_bytes()).hexdigest()
 
-    report = {
-        "mode": "two_model_only_g0_r" if two_model_only else "full_g0",
-        "plan_freeze": EL.PLAN_FREEZE,
-        "eapig_commit": EL.EAPIG_COMMIT,
-        "patch_sha256": patch_sha,
-        "tl_patch_applied": _tl_patched,
-        "tl_patch_sha256": _tl_patch_sha,
-        "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
-        "host_mem_stages_gb": {
-            "after_base_cpu_load": {"vmrss_gb": round(rss0, 2), "vmhwm_gb": round(hwm0, 2)},
-            "after_w_base_snapshot_and_free": {
-                "vmrss_gb": round(rss1, 2),
-                "vmhwm_gb": round(hwm1, 2),
-                "mem_available_gb": round(avail1, 2),
-            },
-        },
-        "snapshots_pinned": {"w_base_cpu": w_base_pinned},
-        "load_timings_s": {},
-        "swap_roundtrip_s": None,
-        "g0_0_smoke": {},
-        "g0_1": {},
-        "g0_2": {},
-        "g0_3": {"pair1": {}, "pair2": {}, "selected_pair": None},
-        "g0_4": {},
-        "g0_5": {},
-        "g0_6": {},
-        "stage_errors": {},
-    }
+    if adapter_arg != "all" and report_path.exists():
+        report = json.loads(report_path.read_text())
+    else:
+        report = {
+            "mode": "two_model_only_g0_r" if two_model_only else "full_g0",
+            "plan_freeze": EL.PLAN_FREEZE,
+            "eapig_commit": EL.EAPIG_COMMIT,
+            "patch_sha256": patch_sha,
+            "tl_patch_applied": _tl_patched,
+            "tl_patch_sha256": _tl_patch_sha,
+            "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+            "host_mem_stages_gb": {},
+            "snapshots_pinned": {"mode": "unpinned_with_single_pinned_stage_buffer"},
+            "load_timings_s": {},
+            "swap_roundtrip_s": None,
+            "g0_0_smoke": {},
+            "g0_1": {},
+            "g0_2": {},
+            "g0_3": {"pair1": {}, "pair2": {}, "selected_pair": None},
+            "g0_4": {},
+            "g0_5": {},
+            "g0_6": {},
+            "stage_errors": {},
+        }
 
     def save_report() -> None:
-        (args.out_dir / "g0_report.json").write_text(json.dumps(report, indent=2))
+        report_path.write_text(json.dumps(report, indent=2))
 
     def rec_mem(stage: str) -> None:
         r_gb, h_gb = get_mem_gb()
         a_gb = get_mem_available_gb()
+        a7_status = "pass" if h_gb < 200.0 else ("warn_stop" if h_gb < 220.0 else "fail")
         report["host_mem_stages_gb"][stage] = {
             "vmrss_gb": round(r_gb, 2),
             "vmhwm_gb": round(h_gb, 2),
             "mem_available_gb": round(a_gb, 2),
+            "a7_status": a7_status,
         }
-        log(f"Mem [{stage}]: VmRSS={r_gb:.1f} GB, VmHWM={h_gb:.1f} GB, MemAvail={a_gb:.1f} GB")
+        log(f"Mem [{stage}]: VmRSS={r_gb:.1f} GB, VmHWM={h_gb:.1f} GB, MemAvail={a_gb:.1f} GB (A7={a7_status})")
+        # Enforce A7 200/220 GB host-memory rule after EVERY stage in --two-model-only (antelope verdict)
+        if two_model_only and h_gb >= 200.0:
+            msg = f"A7 HOST-RAM STOP ({a7_status}) after [{stage}]: VmHWM={h_gb:.2f} GB >= 200.0 GB (MemAvail={a_gb:.2f} GB)"
+            log(msg)
+            report["stage_errors"][f"host_ram_a7_{stage}"] = msg
+            report["all_pass"] = False
+            save_report()
+            sys.exit(2)
+
+    def check_mem_available(stage: str, min_avail_gb: float) -> None:
+        """Self-stop cleanly BEFORE a heavy model load if MemAvailable is below budget (windflower item 3)."""
+        a_gb = get_mem_available_gb()
+        r_gb, h_gb = get_mem_gb()
+        log(f"Pre-load check [{stage}]: MemAvail={a_gb:.1f} GB (need>={min_avail_gb:.1f} GB), VmRSS={r_gb:.1f} GB, VmHWM={h_gb:.1f} GB")
+        if a_gb >= 0.0 and a_gb < min_avail_gb:
+            msg = f"PRE-LOAD SELF-STOP [{stage}]: MemAvailable={a_gb:.1f} GB < required {min_avail_gb:.1f} GB"
+            log(msg)
+            report["stage_errors"][f"low_mem_{stage}"] = msg
+            report["host_mem_stages_gb"][f"low_mem_{stage}"] = {
+                "vmrss_gb": round(r_gb, 2),
+                "vmhwm_gb": round(h_gb, 2),
+                "mem_available_gb": round(a_gb, 2),
+                "required_min_gb": min_avail_gb,
+            }
+            report["all_pass"] = False
+            save_report()
+            sys.exit(2)
 
     save_report()
 
-    # Pre-allocated topology graphs (built once on first HT; kept strictly separated per package alias!)
+    brepo, bshort = C.Q3
+    brev = C.pinned(brepo, bshort)
+    tok_raw = AutoTokenizer.from_pretrained(brepo, revision=brev)
+    import functools
+    tok_raw.apply_chat_template = functools.partial(tok_raw.apply_chat_template, enable_thinking=False)
+
+    stage_sfx = "" if adapter_arg == "all" else f"_{adapter_arg}"
+    check_mem_available(f"base_cpu{stage_sfx}", 105.0)
+    log(f"Loading base {brepo}@{brev[:12]} in float32 on CPU...")
+    base_cpu = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32)
+    base_cpu.eval()
+    for p in base_cpu.parameters():
+        p.requires_grad_(False)
+    rec_mem(f"after_base_cpu_load{stage_sfx}")
+
+    # Build TL config once and snapshot pristine UNPINNED base adapted tensors on CPU (~49.2 GiB)
+    from transformer_lens.loading_from_pretrained import convert_hf_model_config
+    from transformer_lens import HookedTransformerConfig
+    tl_cfg_dict = convert_hf_model_config(brepo)
+    tl_cfg_dict.update({"device": "cuda", "dtype": torch.float32})
+    tl_cfg = HookedTransformerConfig.from_dict(tl_cfg_dict)
+    w_base_cpu = EL.snapshot_hf_qwen3_adapted_to_tl_cpu(base_cpu, tl_cfg)
+    del base_cpu
+    gc.collect()
+    rec_mem(f"after_w_base_snapshot_and_free{stage_sfx}")
+    save_report()
+
+    metric_fn = EL.make_m_bar_metric()
+
+    # Pre-allocated topology graphs (only build what is actually needed; never build unused g_unp_* in two-model-only!)
     sys.setrecursionlimit(10000)
     g_unp_edge = None
     g_pat_edge = None
     g_unp_node = None
     g_pat_node = None
-    t_graph = 0.0
-    g00_done = False
+    t_graph = float(report.get("g0_6", {}).get("graph_build_s", 0.0) or 0.0)
+    g00_done = bool(report.get("g0_0_smoke", {}).get("pass", False))
 
-    # Keep per-org norms & kept loaded as needed; process q3-legal & q3-diy first for G0.1-G0.3,
-    # then q3-driving last so q3-driving stays loaded on GPU for G0.4-G0.6!
-    order_for_load = ("q3-legal", "q3-diy", "q3-driving")
+    order_for_load = ("q3-legal", "q3-diy", "q3-driving") if adapter_arg == "all" else (adapter_arg,)
     q3_driving_cache = {}
 
     for org in order_for_load:
@@ -322,9 +337,7 @@ def main():
         kept = json.loads((args.stage1a_dir / org / "kept.json").read_text())["kept"]
         log(f"{org}: {len(kept)} kept prompts ({2 * len(kept)} rows), adapter {arepo}@{arev[:12]}")
 
-        # Attach to fresh CPU copy? Better: use AttachedAdapter on GPU for exact G0.1 ref, then merge in-place on a separate load
-        # To save host RAM on 240 GB 1x H200, attach PEFT to base_cpu, compute norms/ref, merge_and_unload, then restore base_cpu from w_base_cpu?
-        # Wait: reloading base from local HF disk cache takes ~8s and uses 0 extra RAM!
+        check_mem_available(f"peft_{org}", 130.0)
         base_for_org = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32)
         peft_m = PeftModel.from_pretrained(base_for_org, arepo, revision=arev).eval()
         assert {p.dtype for p in peft_m.parameters()} == {torch.float32}, "peft_m must be pure float32"
@@ -369,6 +382,7 @@ def main():
         gc.collect()
         torch.cuda.empty_cache()
 
+        check_mem_available(f"ht_{org}", 75.0)
         tok_ht = AutoTokenizer.from_pretrained(brepo, revision=brev)
         tok_ht.apply_chat_template = functools.partial(tok_ht.apply_chat_template, enable_thinking=False)
         ht = HookedTransformer.from_pretrained_no_processing(
@@ -386,23 +400,34 @@ def main():
         torch.cuda.empty_cache()
 
         w_em_cpu = EL.snapshot_tl_adapted_cpu(ht)
-        w_em_cpu, w_em_pinned = try_pin_snapshot(w_em_cpu)
-        report["snapshots_pinned"][f"w_em_cpu_{org}"] = w_em_pinned
         ht_load_s = round(time.time() - t_ht_load, 2)
         report.setdefault("load_timings_s", {})[org] = ht_load_s
-        log(f"Loaded HT + W_em_cpu (pinned={w_em_pinned}) for {org} in {ht_load_s}s")
-        rec_mem(f"after_ht_load_{org}")
+        # Swap method (identical to run_main.py): unpinned w_base_cpu/w_em_cpu + single reusable ~0.33 GiB pinned staging buffer
         corrupted_fn = EL.make_two_model_corrupted_fn(ht, w_base_cpu, w_em_cpu)
+        report["snapshots_pinned"].update({
+            "swap_method": "unpinned_snapshots_plus_single_pinned_stage_buffer",
+            "w_base_cpu_pinned": False,
+            f"w_em_cpu_{org}_pinned": False,
+            "stage_buffer_pinned": bool(corrupted_fn.stage_pinned),
+            "stage_buffer_mb": float(corrupted_fn.stage_mb),
+        })
+        log(
+            f"Loaded HT + unpinned W_em_cpu (swap_method=unpinned_snapshots_plus_single_pinned_stage_buffer, "
+            f"stage_pinned={corrupted_fn.stage_pinned}, stage_mb={corrupted_fn.stage_mb}) for {org} in {ht_load_s}s"
+        )
+        rec_mem(f"after_ht_load_{org}")
+        save_report()
 
         # ---- G0.0: Shortest-row GPU smoke test of swap + all 4 patched paths BEFORE G0.1 (antelope P2b)
-        if not g00_done:
+        if not g00_done and org == "q3-legal":
             t_g0 = time.time()
-            g_unp_edge = eap_unpatched["graph"].Graph.from_model(ht)
-            t_graph = time.time() - t_g0
             g_pat_edge = eap_patched["graph"].Graph.from_model(ht)
-            g_unp_node = eap_unpatched["graph"].Graph.from_model(ht, neuron_level=True)
+            t_graph = time.time() - t_g0
             g_pat_node = eap_patched["graph"].Graph.from_model(ht, neuron_level=True)
-            log(f"Graphs built (1x edge={t_graph:.1f}s, real edges={int(g_unp_edge.real_edge_mask.sum())}, VmHWM={get_vmhwm_gb():.1f} GB)")
+            if not two_model_only:
+                g_unp_edge = eap_unpatched["graph"].Graph.from_model(ht)
+                g_unp_node = eap_unpatched["graph"].Graph.from_model(ht, neuron_level=True)
+            log(f"Graphs built (1x edge={t_graph:.1f}s, real edges={int(g_pat_edge.real_edge_mask.sum())}, two_model_only={two_model_only}, VmHWM={get_vmhwm_gb():.1f} GB)")
 
             rows_smoke = EL.build_eap_rows(tok_raw, kept, None, None)
             shortest_row = min(rows_smoke, key=lambda r: r[2][0]["prompt_len_with_bos"] + len(r[2][0]["target_ids"]))
@@ -431,22 +456,17 @@ def main():
                     ht, [shortest_row], [metric_fn], run_corrupted=True, quiet=True, corrupted_fn=corrupted_fn
                 )
                 assert torch.isfinite(ev_smoke).all() and torch.isfinite(bl_smoke).all(), "G0.0 P-2M-EVAL non-finite"
-            # Measure one isolated W_base -> GPU -> W_em swap round-trip (no forward compute)
+            # Measure one isolated W_base -> GPU -> W_em swap round-trip using exact production staged path
             torch.cuda.synchronize()
             t_sw = time.time()
-            pmap_chk = dict(ht.named_parameters())
-            with torch.no_grad():
-                for k_sw in sorted(w_base_cpu):
-                    pmap_chk[k_sw].data.copy_(w_base_cpu[k_sw], non_blocking=False)
-                for k_sw in sorted(w_em_cpu):
-                    pmap_chk[k_sw].data.copy_(w_em_cpu[k_sw], non_blocking=False)
+            corrupted_fn.swap_roundtrip()
             torch.cuda.synchronize()
             report["swap_roundtrip_s"] = round(time.time() - t_sw, 3)
 
             # Verify exact bit-for-bit EM weight restoration on GPU after swap + all 4 patched paths
+            pmap_chk = dict(ht.named_parameters())
             for k_chk, orig_t in w_em_cpu.items():
                 assert torch.equal(pmap_chk[k_chk].detach().cpu(), orig_t), f"G0.0 EM weight drift on {k_chk}"
-            # CRITICAL: release pmap_chk immediately so it does not pin ~58 GiB of q3-legal GPU tensors across adapters!
             del pmap_chk, k_chk, orig_t
             torch.cuda.empty_cache()
             g00_s = round(time.time() - t_s0, 2)
@@ -455,6 +475,8 @@ def main():
                 "n_pos": s_len,
                 "elapsed_s": g00_s,
                 "swap_roundtrip_s": report["swap_roundtrip_s"],
+                "stage_buffer_pinned": bool(corrupted_fn.stage_pinned),
+                "stage_buffer_mb": float(corrupted_fn.stage_mb),
                 "em_restore_exact": True,
                 "pass": True,
             }
@@ -462,7 +484,7 @@ def main():
             # R-1: Early-stop guard right after G0-R.0 if measured swap_roundtrip_s pushes projected G0-R > 52 min (60 min cap)
             if two_model_only:
                 t_sw_m = float(report["swap_roundtrip_s"] or 0.0)
-                proj_g0r_min = (8.5 * 60.0 + 110.0 * t_sw_m + 12.0 * 60.0) / 60.0
+                proj_g0r_min = (10.0 * 60.0 + 110.0 * t_sw_m + 12.0 * 60.0) / 60.0
                 report["g0_0_smoke"]["projected_g0r_wall_min"] = round(proj_g0r_min, 1)
                 if proj_g0r_min > 52.0:
                     msg = f"R-1 EARLY STOP after G0-R.0: swap_roundtrip_s={t_sw_m:.2f}s projects {proj_g0r_min:.1f}m > 52m cap margin"
@@ -481,20 +503,14 @@ def main():
         m_em_fp32 = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=False)
         m_em_ac = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=True)
         m_base_0_cb = eval_m_dev_nobos(ht, corrupted_fn, tok_raw, kept[:1], use_autocast=False)
-        pmap_g01 = dict(ht.named_parameters())
-        with torch.no_grad():
-            for k_sw, t_b in w_base_cpu.items():
-                pmap_g01[k_sw].data.copy_(t_b, non_blocking=False)
+        corrupted_fn.copy_dict_to_ht(w_base_cpu)
         try:
             m_base_0_bulk = eval_m_dev_nobos(ht, ht, tok_raw, kept[:1], use_autocast=False)
             assert abs(m_base_0_cb - m_base_0_bulk) == 0.0, f"corrupted_fn mismatch: {m_base_0_cb} vs {m_base_0_bulk}"
             m_base_fp32 = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=False)
             m_base_ac = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=True)
         finally:
-            with torch.no_grad():
-                for k_sw, t_e in w_em_cpu.items():
-                    pmap_g01[k_sw].data.copy_(t_e, non_blocking=False)
-            del pmap_g01
+            corrupted_fn.copy_dict_to_ht(w_em_cpu)
         g01_elapsed_s = round(time.time() - t_g01, 2)
         logit_diff_1 = None
         if ref_logits_1 is not None:
@@ -573,11 +589,47 @@ def main():
         save_report()
 
         if org != "q3-driving":
+            # Free every graph and previous adapter object before loading next adapter (or exiting subprocess)
             del ht, w_em_cpu, corrupted_fn
+            if g_pat_edge is not None:
+                del g_pat_edge
+                g_pat_edge = None
+            if g_pat_node is not None:
+                del g_pat_node
+                g_pat_node = None
+            if g_unp_edge is not None:
+                del g_unp_edge
+                g_unp_edge = None
+            if g_unp_node is not None:
+                del g_unp_node
+                g_unp_node = None
             gc.collect()
             torch.cuda.empty_cache()
             vram_after_del = torch.cuda.memory_allocated() / 1e9 if torch.cuda.is_available() else 0.0
-            log(f"Freed {org} HT: GPU allocated={vram_after_del:.2f} GB")
+            log(f"Freed {org} HT + graphs: GPU allocated={vram_after_del:.2f} GB, MemAvail={get_mem_available_gb():.1f} GB")
+
+    # If running a single non-driving adapter in its own subprocess, verify this adapter's gates and exit cleanly
+    if adapter_arg in ("q3-legal", "q3-diy"):
+        ok_sub = (
+            bool(report["g0_1"].get(adapter_arg, {}).get("pass"))
+            and bool(report["g0_2"].get(adapter_arg, {}).get("pass"))
+            and (True if adapter_arg != "q3-legal" else bool(report["g0_0_smoke"].get("pass")))
+        )
+        rec_mem(f"after_subprocess_{adapter_arg}")
+        save_report()
+        log(f"=== Subprocess {adapter_arg} complete: ok={ok_sub} ===")
+        sys.exit(0 if ok_sub else 2)
+
+    # Ensure graphs are built on q3-driving before G0.4/G0.6/G0.5
+    if g_pat_edge is None:
+        t_g0 = time.time()
+        g_pat_edge = eap_patched["graph"].Graph.from_model(ht)
+        t_graph = time.time() - t_g0
+        g_pat_node = eap_patched["graph"].Graph.from_model(ht, neuron_level=True)
+        if not two_model_only:
+            g_unp_edge = eap_unpatched["graph"].Graph.from_model(ht)
+            g_unp_node = eap_unpatched["graph"].Graph.from_model(ht, neuron_level=True)
+        log(f"Graphs built on q3-driving (1x edge={t_graph:.1f}s, two_model_only={two_model_only}, VmHWM={get_vmhwm_gb():.1f} GB, MemAvail={get_mem_available_gb():.1f} GB)")
 
     # Decide G0.3 selected_pair strictly on M_bar
     if two_model_only:
@@ -774,16 +826,19 @@ def main():
 
     # ---- G0.6: apply_greedy(1%, 2%) runtime on real scores
     try:
+        g_g06 = g_pat_edge if two_model_only else g_unp_edge
         if s_in_sample is not None:
-            g_unp_edge.scores[:] = s_in_sample
+            if g_unp_edge is not None:
+                g_unp_edge.scores[:] = s_in_sample
             g_pat_edge.scores[:] = s_in_sample
         g06_times = {}
         for pct, n_edges in (("1pct", 38777), ("2pct", 77553)):
             t0 = time.time()
-            g_unp_edge.apply_greedy(n_edges, absolute=True)
+            g_g06.apply_greedy(n_edges, absolute=True)
             g06_times[pct] = round(time.time() - t0, 2)
-            log(f"G0.6 apply_greedy({n_edges}): {g06_times[pct]}s, included={g_unp_edge.count_included_edges()}")
-        g_pat_edge.apply_greedy(77553, absolute=True)
+            log(f"G0.6 apply_greedy({n_edges}): {g06_times[pct]}s, included={g_g06.count_included_edges()}")
+        if not two_model_only:
+            g_pat_edge.apply_greedy(77553, absolute=True)
         report["g0_6"] = {
             "graph_build_s": round(t_graph, 2),
             "apply_greedy_s": g06_times,
@@ -858,7 +913,8 @@ def main():
                 lambda: eap_patched["attribute"].attribute(ht, g_pat_edge, [shortest_unfr_row], metric_fn, method="EAP-IG-activations", ig_steps=1, quiet=True, corrupted_fn=corrupted_fn),
             )
             # Benchmark evaluate_graph & evaluate_baseline at both 1% and 2% circuits
-            g_unp_edge.apply_greedy(38777, absolute=True)
+            if g_unp_edge is not None:
+                g_unp_edge.apply_greedy(38777, absolute=True)
             g_pat_edge.apply_greedy(38777, absolute=True)
             if not two_model_only:
                 g05["evaluate_graph_1model_1pct"] = bench_one(
@@ -869,7 +925,8 @@ def main():
                 "evaluate_graph(2-model, 1%)",
                 lambda: eap_patched["evaluate"].evaluate_graph(ht, g_pat_edge, [longest_unfr_row], metric_fn, quiet=True, corrupted_fn=corrupted_fn),
             )
-            g_unp_edge.apply_greedy(77553, absolute=True)
+            if g_unp_edge is not None:
+                g_unp_edge.apply_greedy(77553, absolute=True)
             g_pat_edge.apply_greedy(77553, absolute=True)
             if not two_model_only:
                 g05["evaluate_graph_1model_2pct"] = bench_one(
@@ -887,7 +944,10 @@ def main():
 
         # Compute measured-load worst-case AND empirical-mix projections (including all model loads, R1/R2/R3!)
         max_vram = max(v["peak_vram_gb"] for k, v in g05.items() if isinstance(v, dict) and "peak_vram_gb" in v)
-        rss_end, peak_rss = get_mem_gb()
+        rss_end, peak_rss_local = get_mem_gb()
+        # Take peak VmHWM across ALL adapter subprocesses recorded in report["host_mem_stages_gb"]
+        prior_hwms = [float(v.get("vmhwm_gb", 0.0)) for v in report.get("host_mem_stages_gb", {}).values() if isinstance(v, dict)]
+        peak_rss = max([peak_rss_local] + prior_hwms)
         sum_ht_loads_s = sum(float(report.get("load_timings_s", {}).get(o, 161.0)) for o in ORGS)
         g_build_3_s = 3.0 * float(t_graph)
         # 16 = sum of max rows/GPU across 3 adapters (5 + 5 + 6) under 8-GPU LPT sharding
@@ -910,7 +970,7 @@ def main():
         s_act_m5_mix = 0.5 * (g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] + g05["up_eapig_act_2model_m1_81p_short"]["elapsed_s"]) * 5.0
         s_eval_2m = g05["evaluate_graph_2model_1pct"]["elapsed_s"] + g05["evaluate_graph_2model_2pct"]["elapsed_s"]
 
-        prior_g0_usd = 2.90   # G0 Attempt 1 ($0.21) + Attempt 2 (~$2.69)
+        prior_g0_usd = 4.34   # Settled cumulative spend: G0 Attempt 1+2 ($3.06) + G0-R Attempt 1 ($1.28)
         g0r_usd = 5.00        # R-1: Conservative 60-min Re-Gate G0-R placeholder ($4.92/hr)
         judges_2a_a4_usd = 5.50   # R-3/A4: 480 new (up_eap_2model_neuron_10 + grad_row_pool_10) + 100 G4-self + 30 canary (J1+J2)
         judges_1a_a4_usd = 7.50   # R-3/A4: 720 new (+ up_eapig_act_2model) + 100 G4-self + 30 canary (J1+J2)
