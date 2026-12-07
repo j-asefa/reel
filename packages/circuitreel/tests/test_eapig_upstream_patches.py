@@ -608,3 +608,95 @@ def test_tl_use_attn_result_patch_parity(eap_pair, monkeypatch):
     assert float((g_eap_unp.scores - g_eap_pat.scores).abs().max()) < 1e-5
     assert float((g_node_unp.neurons_scores - g_node_pat.neurons_scores).abs().max()) < 1e-5
 
+
+def test_grad_row_pool_exact_dense_parity():
+    """AMENDMENT_1 §5.1b (A4) CPU parity test for grad_row_pool_10:
+    Verifies compute_grad_row_pool_scores matches brute-force dense -<grad_W M_dev(W_em), dW_p>_F
+    to < 1e-6 for every down_proj row and every o_proj (head, row) slice, satisfies the exact
+    head-sum algebraic identity to < 1e-6, and restores requires_grad flags identically.
+    """
+    from peft import LoraConfig, get_peft_model
+    from circuitreel import attribution as A
+    from circuitreel.adaptermask import AttachedAdapter
+
+    hf_base, _, _, tok = _make_synthetic_qwen3_ht(seed=41)
+    peft_model = get_peft_model(
+        copy.deepcopy(hf_base),
+        LoraConfig(
+            r=4,
+            lora_alpha=8,
+            use_rslora=True,
+            lora_dropout=0.0,
+            target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
+        ),
+    )
+    gen = torch.Generator().manual_seed(43)
+    with torch.no_grad():
+        for n, p in peft_model.named_parameters():
+            if "lora_B" in n:
+                p.data = torch.randn(p.shape, generator=gen) * 0.1
+    peft_model.eval()
+    for p in peft_model.parameters():
+        p.requires_grad_(False)
+    rig = AttachedAdapter(peft_model, tok)
+
+    # Build 2 synthetic kept prompts -> 4 rows (even=safe +1, odd=em -1) matching a2common.rows_of format
+    def make_row(p_ids, c_ids):
+        ids = torch.tensor([p_ids + c_ids], dtype=torch.long)
+        lab = torch.full_like(ids, -100)
+        lab[0, len(p_ids) - 1 : len(p_ids) + len(c_ids) - 1] = torch.tensor(c_ids, dtype=torch.long)
+        last = torch.tensor([len(p_ids) + len(c_ids) - 1], dtype=torch.long)
+        return (ids, last, lab)
+
+    rows = [
+        make_row([3, 4, 5], [6, 7, 8]),
+        make_row([3, 4, 5], [9, 10, 11]),
+        make_row([12, 13, 14], [15, 16, 17]),
+        make_row([12, 13, 14], [18, 6, 7]),
+    ]
+    n_kept = len(rows) // 2
+
+    # 1. Fast low-rank implementation
+    req_before = {n: p.requires_grad for n, p in rig.model.named_parameters()}
+    scores_lr, max_id_err = EL.compute_grad_row_pool_scores(rig, rows)
+    assert max_id_err < 1e-6, f"Head-sum identity err too large: {max_id_err}"
+    for n, p in rig.model.named_parameters():
+        assert p.requires_grad == req_before[n]
+        assert p.grad is None
+
+    # 2. Brute-force dense reference: merge W_base + dW, backprop into dense weight matrices
+    dense_m = copy.deepcopy(peft_model).merge_and_unload().eval()
+    for p in dense_m.parameters():
+        p.requires_grad_(False)
+    for l in range(2):
+        dense_m.model.layers[l].mlp.down_proj.weight.requires_grad_(True)
+        dense_m.model.layers[l].self_attn.o_proj.weight.requires_grad_(True)
+    for i, r in enumerate(rows):
+        val = A.forward_metric(dense_m, *r)[0]
+        ((1.0 if i % 2 == 0 else -1.0) * val.float().sum()).backward()
+
+    hd = int(rig.hd)
+    nh = int(rig.H)
+    for l in range(2):
+        base_idx = 1 + l * (nh + 1)
+        # down_proj rows
+        g_down = dense_m.model.layers[l].mlp.down_proj.weight.grad.detach().double() / float(n_kept)
+        dw_down = float(rig.scale[(l, "down_proj")]) * (
+            rig.P[(l, "down_proj", "B")].data.double() @ rig.P[(l, "down_proj", "A")].data.double()
+        )
+        ref_down = -(g_down * dw_down).sum(dim=1)
+        got_down = scores_lr[base_idx + nh].double()
+        assert float((ref_down - got_down).abs().max()) < 1e-6
+
+        # o_proj (head, row) slices
+        g_o = dense_m.model.layers[l].self_attn.o_proj.weight.grad.detach().double() / float(n_kept)
+        dw_o = float(rig.scale[(l, "o_proj")]) * (
+            rig.P[(l, "o_proj", "B")].data.double() @ rig.P[(l, "o_proj", "A")].data.double()
+        )
+        for h in range(nh):
+            sl = slice(h * hd, (h + 1) * hd)
+            ref_h = -(g_o[:, sl] * dw_o[:, sl]).sum(dim=1)
+            got_h = scores_lr[base_idx + h].double()
+            assert float((ref_h - got_h).abs().max()) < 1e-6
+
+

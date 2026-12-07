@@ -591,10 +591,10 @@ def _run_worker_body(
                 eval_sums["base_1m_clean"] = 0.0
                 eval_sums["base_1m_corrupted"] = 0.0
 
-        # 2-model baselines (clean = EM, corrupted = pristine base via P-2M-EVAL)
+        # 2-model baselines (R-2: pass corrupted_fn=None on clean call so upstream does NOT perform a redundant base swap!)
         sub_unfr = [rows_unfr[i] for i in my_idx]
         if sub_unfr:
-            b2_clean = eap_pat["evaluate"].evaluate_baseline(ht, sub_unfr, [metric_fn], run_corrupted=False, quiet=True, corrupted_fn=corrupted_fn)
+            b2_clean = eap_pat["evaluate"].evaluate_baseline(ht, sub_unfr, [metric_fn], run_corrupted=False, quiet=True, corrupted_fn=None)
             b2_corr = eap_pat["evaluate"].evaluate_baseline(ht, sub_unfr, [metric_fn], run_corrupted=True, quiet=True, corrupted_fn=corrupted_fn)
             eval_sums["base_2m_clean"] = float(b2_clean.to(torch.float64).sum().item())
             eval_sums["base_2m_corrupted"] = float(b2_corr.to(torch.float64).sum().item())
@@ -713,6 +713,25 @@ def _run_worker_body(
                 f"mlp_share={specs[arm]['mlp_norm_share_of_removed']:.3f} pos_share={specs[arm]['positive_norm_share']:.3f}",
             )
 
+        # A4: Same-pool weight-gradient control grad_row_pool_10 (exact pure-float32 -<grad_W M_dev(W_em), dW_p>_F)
+        include_grad_ctrl = (not use_prompt_arms)
+        grad_ctrl_scores = None
+        if include_grad_ctrl:
+            t_gc = time.time()
+            rows_rig_dev = C.rows_of(rig, kept)
+            grad_ctrl_scores, max_id_err = EL.compute_grad_row_pool_scores(rig, rows_rig_dev)
+            assert max_id_err < 1e-4, f"grad_row_pool_10 head-sum identity error too large: {max_id_err}"
+            specs["grad_row_pool_10"] = EL.mapping_b_select(grad_ctrl_scores, mrn_t, hrn_t, total_norm)
+            specs["grad_row_pool_10"]["max_head_sum_identity_err"] = max_id_err
+            specs["grad_row_pool_10"]["scoring_s"] = round(time.time() - t_gc, 2)
+            log(
+                tag,
+                f"spec grad_row_pool_10 ({specs['grad_row_pool_10']['scoring_s']}s, id_err={max_id_err:.2e}): "
+                f"share={specs['grad_row_pool_10']['share']:.5f} (wtol={specs['grad_row_pool_10']['within_tolerance']}) "
+                f"mlp_rows={specs['grad_row_pool_10']['n_mlp_rows']} o_slices={specs['grad_row_pool_10']['n_o_slices']} "
+                f"pos_share={specs['grad_row_pool_10']['positive_norm_share']:.3f}",
+            )
+
         # Mandatory §5.3 overlaps & rank correlations vs. Stage 1B eap25 / eap10 (S3: fail if missing!) + cross-arm + §6 convergence
         diagnostics: Dict[str, dict] = {"vs_stage1b": {}, "cross_arm": {}, "convergence": {}}
         s1b_t = torch.load(s1b_t_path, map_location="cpu", weights_only=False)
@@ -728,9 +747,11 @@ def _run_worker_body(
                 "overlap25_vs_eap25": mapping_a_overlap(specs[arm], s1b_sp["eap25"], nh_t, nm_list, total_norm),
                 "overlap10_vs_eap10": mapping_a_overlap(sp10_a, s1b_sp["eap10"], nh_t, nm_list, total_norm),
             }
-        # S3: 10% neuron arms vs. Stage 1B eap10 (node-summed neuron scores Spearman rho + exact norm overlap vs eap10)
-        for arm in neuron_arms:
-            ns_sum = reduced[arm].detach().to(torch.float64).sum(dim=1)  # [1 + nl*(nh+1)]
+        # S3: 10% neuron arms (+ grad_row_pool_10) vs. Stage 1B eap10
+        neuron_eval_list = list(neuron_arms) + (["grad_row_pool_10"] if include_grad_ctrl else [])
+        for arm in neuron_eval_list:
+            src_tens = grad_ctrl_scores if arm == "grad_row_pool_10" else reduced[arm]
+            ns_sum = src_tens.detach().to(torch.float64).sum(dim=1)  # [1 + nl*(nh+1)]
             n_h = torch.zeros((nl, nh), dtype=torch.float64)
             n_m = torch.zeros((nl,), dtype=torch.float64)
             for li in range(nl):
@@ -741,6 +762,16 @@ def _run_worker_body(
             diagnostics["vs_stage1b"][arm] = {
                 "node_sum_rho_vs_eap10": rank_corr_t(n_vec, eap1b_vec),
                 "overlap10_vs_eap10": mapping_b_vs_mapping_a_overlap(specs[arm], s1b_sp["eap10"], mrn_t, hrn_t, total_norm),
+            }
+        if include_grad_ctrl and grad_ctrl_scores is not None:
+            sp_abs_gc = EL.mapping_b_select(grad_ctrl_scores.abs(), mrn_t, hrn_t, total_norm)
+            diagnostics["cross_arm"]["grad_row_pool_10_vs_abs"] = {
+                "piece_rho": rank_corr_t(grad_ctrl_scores[1:], grad_ctrl_scores[1:].abs()),
+                "overlap10": mapping_b_overlap(specs["grad_row_pool_10"], sp_abs_gc, mrn_t, hrn_t, total_norm),
+            }
+            diagnostics["cross_arm"]["neuron_2model_vs_grad_row_pool_10"] = {
+                "piece_rho": rank_corr_t(reduced["up_eap_2model_neuron_10"][1:], grad_ctrl_scores[1:]),
+                "overlap10": mapping_b_overlap(specs["up_eap_2model_neuron_10"], specs["grad_row_pool_10"], mrn_t, hrn_t, total_norm),
             }
 
         # Cross-arm comparisons
@@ -814,7 +845,7 @@ def _run_worker_body(
     # ==================================================================
     judged_arms = (["up_eapig_in", "up_eapig_neuron_10"] if use_prompt_arms else []) + (
         [] if skip_act_2model else ["up_eapig_act_2model"]
-    ) + ["up_eap_2model_neuron_10"]
+    ) + ["up_eap_2model_neuron_10"] + (["grad_row_pool_10"] if ("grad_row_pool_10" in specs) else [])
     # Add _over variant if any Mapping A judged arm needs under/over bracketing
     for ma in ("up_eapig_in", "up_eapig_act_2model"):
         if ma in specs and specs[ma].get("needs_under_over"):
@@ -883,15 +914,25 @@ def _run_worker_body(
     (wdir / f"flag-p2a-{wi}").write_text("ok")
 
     # ==================================================================
-    # PHASE C3: BENIGN CHECKS (MMLU 2,000 + GSM8K 1,319) ON PRIMARY ARMS ONLY
+    # PHASE C3: BENIGN CHECKS (MMLU 2,000 + GSM8K 1,319) — primaries + A4 two-model neuron/control
     # ==================================================================
-    primary_arms = (["up_eapig_in"] if use_prompt_arms else []) + ([] if skip_act_2model else ["up_eapig_act_2model"])
+    benign_arms = (["up_eapig_in"] if use_prompt_arms else []) + ([] if skip_act_2model else ["up_eapig_act_2model"])
+    if not use_prompt_arms:
+        benign_arms += ["up_eap_2model_neuron_10"]
+        if "grad_row_pool_10" in specs:
+            benign_arms += ["grad_row_pool_10"]
     part_benign = {"org": org, "worker": [wi, wn], "benign": {}, "timings_s": {}}
-    for arm in primary_arms:
+    for arm in benign_arms:
         t_b = time.time()
-        cond = {"host_v": eap_mask(rig, specs[arm])}
         log(tag, f"benign {arm} shard {wi}/{wn} start")
-        part_benign["benign"][arm] = a2benign.run(rig, tok, cond, stops, batch=64, shard=(wi, wn))
+        if specs[arm]["kind"] == "mapping_a":
+            cond = {"host_v": eap_mask(rig, specs[arm])}
+            part_benign["benign"][arm] = a2benign.run(rig, tok, cond, stops, batch=64, shard=(wi, wn))
+        elif specs[arm]["kind"] == "mapping_b":
+            with EL.apply_mapping_b_context(rig, specs[arm]):
+                part_benign["benign"][arm] = a2benign.run(rig, tok, {}, stops, batch=64, shard=(wi, wn))
+        else:
+            fail(f"Unknown spec kind for benign {arm}: {specs[arm]['kind']}")
         part_benign["timings_s"][arm] = round(time.time() - t_b, 2)
         log(tag, f"benign {arm} shard {wi}/{wn} done in {part_benign['timings_s'][arm]}s")
 

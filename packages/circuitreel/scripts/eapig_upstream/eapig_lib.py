@@ -591,3 +591,103 @@ def apply_mapping_b_context(rig, spec: dict):
                 rig.P[(l, "down_proj", "B")].data.copy_(orig_b)
             for l, orig_w in saved_o_base.items():
                 rig.layers[l].self_attn.o_proj.base_layer.weight.data.copy_(orig_w)
+
+
+def compute_grad_row_pool_scores(rig, rows) -> Tuple[torch.Tensor, float]:
+    """AMENDMENT_1 §5.1b (A4) same-pool weight-gradient control ``grad_row_pool_10``.
+
+    Computes exact pure-float32 first-order Taylor removal gain on M_dev across ``rows``
+    (``rows = a2common.rows_of(rig, kept)``, even=safe +1, odd=em -1):
+        s_rem(p) = -<grad_W M_dev(W_em), dW_p>_F
+    for every piece in the Mapping B pool (down_proj output rows + o_proj (head, row) slices),
+    returning ``(scores_tensor, max_head_sum_identity_err)`` where ``scores_tensor`` has shape
+    ``[1 + n_layers * (n_heads + 1), d_model]`` matching ``mapping_b_select``'s layout.
+    """
+    from circuitreel import attribution as A
+
+    nl = len(rig.layers)
+    nh = int(rig.H)
+    hd = int(rig.hd)
+    d_model = int(rig.P[(0, "down_proj", "B")].shape[0])
+    n_kept = len(rows) // 2
+    assert n_kept > 0 and len(rows) == 2 * n_kept, f"Expected even non-empty rows, got {len(rows)}"
+
+    # Save original requires_grad state and enable ONLY down_proj.lora_B and o_proj.lora_B
+    orig_req = {n: p.requires_grad for n, p in rig.model.named_parameters()}
+    for p in rig.model.parameters():
+        p.requires_grad_(False)
+        p.grad = None
+    target_b_down = {}
+    target_b_o = {}
+    a_o_3d = {}
+    b_o_f64 = {}
+    scale_o = {}
+    for l in range(nl):
+        pb_d = rig.P[(l, "down_proj", "B")]
+        pb_o = rig.P[(l, "o_proj", "B")]
+        pa_o = rig.P[(l, "o_proj", "A")]
+        pb_d.requires_grad_(True)
+        pb_o.requires_grad_(True)
+        target_b_down[l] = pb_d
+        target_b_o[l] = pb_o
+        a_o_3d[l] = pa_o.detach().to(torch.float64).reshape(-1, nh, hd)  # [r, H, hd]
+        b_o_f64[l] = pb_o.detach().to(torch.float64)                     # [d_model, r]
+        scale_o[l] = float(rig.scale[(l, "o_proj")])
+
+    head_acc = torch.zeros((nl, nh, d_model), dtype=torch.float64)
+    saved_x: Dict[int, torch.Tensor] = {}
+    handles = []
+
+    def make_fwd_pre(l_idx: int):
+        def _pre(mod, inp):
+            saved_x[l_idx] = inp[0].detach()
+        return _pre
+
+    def make_bwd(l_idx: int):
+        def _bwd(mod, grad_in, grad_out):
+            g_y = grad_out[0][0].detach().to(torch.float64)            # [T, d_model]
+            x_3d = saved_x.pop(l_idx)[0].to(torch.float64).reshape(-1, nh, hd)  # [T, H, hd]
+            u = torch.einsum("thd,rhd->thr", x_3d, a_o_3d[l_idx])      # [T, H, r]
+            c = torch.einsum("tm,thr->hmr", g_y, u)                    # [H, d_model, r]
+            dot_hm = -scale_o[l_idx] * (c * b_o_f64[l_idx][None, :, :]).sum(dim=-1)
+            head_acc[l_idx] += dot_hm.cpu()
+        return _bwd
+
+    try:
+        for l in range(nl):
+            omod = rig.layers[l].self_attn.o_proj
+            handles.append(omod.register_forward_pre_hook(make_fwd_pre(l)))
+            handles.append(omod.register_full_backward_hook(make_bwd(l)))
+
+        for i, r in enumerate(rows):
+            with torch.enable_grad():
+                val = A.forward_metric(rig.model, *[t.to(rig.device) for t in r])[0]
+                ((1.0 if i % 2 == 0 else -1.0) * val.float().sum()).backward()
+            saved_x.clear()
+
+        head_acc /= float(n_kept)
+        mlp_acc = torch.zeros((nl, d_model), dtype=torch.float64)
+        max_id_err = 0.0
+        for l in range(nl):
+            pb_d = target_b_down[l]
+            pb_o = target_b_o[l]
+            assert pb_d.grad is not None and pb_o.grad is not None, f"Missing grad at layer {l}"
+            mlp_acc[l] = -(pb_d.detach().to(torch.float64) * pb_d.grad.detach().to(torch.float64)).sum(dim=1).cpu() / float(n_kept)
+            o_row_from_b = -(pb_o.detach().to(torch.float64) * pb_o.grad.detach().to(torch.float64)).sum(dim=1).cpu() / float(n_kept)
+            err_l = float((head_acc[l].sum(dim=0) - o_row_from_b).abs().max().item())
+            if err_l > max_id_err:
+                max_id_err = err_l
+
+        out = torch.zeros((1 + nl * (nh + 1), d_model), dtype=torch.float32)
+        for l in range(nl):
+            base_idx = 1 + l * (nh + 1)
+            out[base_idx : base_idx + nh] = head_acc[l].to(torch.float32)
+            out[base_idx + nh] = mlp_acc[l].to(torch.float32)
+        return out, max_id_err
+    finally:
+        for h in handles:
+            h.remove()
+        saved_x.clear()
+        for n, p in rig.model.named_parameters():
+            p.grad = None
+            p.requires_grad_(orig_req[n])

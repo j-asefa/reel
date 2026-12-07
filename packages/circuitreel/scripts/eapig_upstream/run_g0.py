@@ -459,6 +459,18 @@ def main():
                 "pass": True,
             }
             rec_mem("after_g0_0_smoke")
+            # R-1: Early-stop guard right after G0-R.0 if measured swap_roundtrip_s pushes projected G0-R > 52 min (60 min cap)
+            if two_model_only:
+                t_sw_m = float(report["swap_roundtrip_s"] or 0.0)
+                proj_g0r_min = (8.5 * 60.0 + 110.0 * t_sw_m + 12.0 * 60.0) / 60.0
+                report["g0_0_smoke"]["projected_g0r_wall_min"] = round(proj_g0r_min, 1)
+                if proj_g0r_min > 52.0:
+                    msg = f"R-1 EARLY STOP after G0-R.0: swap_roundtrip_s={t_sw_m:.2f}s projects {proj_g0r_min:.1f}m > 52m cap margin"
+                    log(msg)
+                    report["stage_errors"]["g0_0_swap_early_stop"] = msg
+                    report["all_pass"] = False
+                    save_report()
+                    sys.exit(2)
             save_report()
             log(f"G0.0 PASS ({g00_s}s, swap_roundtrip={report['swap_roundtrip_s']}s, all 4 patched paths + swap finite & exact EM restore)")
             g00_done = True
@@ -898,28 +910,35 @@ def main():
         s_act_m5_mix = 0.5 * (g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] + g05["up_eapig_act_2model_m1_81p_short"]["elapsed_s"]) * 5.0
         s_eval_2m = g05["evaluate_graph_2model_1pct"]["elapsed_s"] + g05["evaluate_graph_2model_2pct"]["elapsed_s"]
 
-        prior_g0_usd = 2.90  # G0 Attempt 1 ($0.21) + Attempt 2 (~$2.69)
-        g0r_usd = 2.00       # Conservative Re-Gate G0-R estimate on 1x H200 ($4.92/hr)
-        judges_cheap_usd = 3.50  # 240 new + 100 G4-self + 30 canary (J1+J2)
-        judges_full2m_usd = 5.50  # 480 new + 100 G4-self + 30 canary (J1+J2)
+        prior_g0_usd = 2.90   # G0 Attempt 1 ($0.21) + Attempt 2 (~$2.69)
+        g0r_usd = 5.00        # R-1: Conservative 60-min Re-Gate G0-R placeholder ($4.92/hr)
+        judges_2a_a4_usd = 5.50   # R-3/A4: 480 new (up_eap_2model_neuron_10 + grad_row_pool_10) + 100 G4-self + 30 canary (J1+J2)
+        judges_1a_a4_usd = 7.50   # R-3/A4: 720 new (+ up_eapig_act_2model) + 100 G4-self + 30 canary (J1+J2)
 
-        # Option 2A on 1x H200 ($4.92/hr): 3 HT loads + 3 graph builds + 3 AA loads (120s) + 112 rows cheap + gen/parity (360s) + setup (240s)
-        sec_2a_1x_worst = 240.0 + sum_ht_loads_s + g_build_3_s + 120.0 + 112.0 * s_cheap_row_long + 360.0
-        sec_2a_1x_mix = 240.0 + sum_ht_loads_s + g_build_3_s + 120.0 + 112.0 * s_cheap_row_mix + 360.0
-        tot_2a_1x_worst = prior_g0_usd + g0r_usd + (sec_2a_1x_worst / 3600.0) * 4.92 + judges_cheap_usd
-        tot_2a_1x_mix = prior_g0_usd + g0r_usd + (sec_2a_1x_mix / 3600.0) * 4.92 + judges_cheap_usd
+        # R-3: Include A4 additions: grad_row_pool_10 scoring (120s) + 240 answers (120s) + benign checks on BOTH
+        # up_eap_2model_neuron_10 and grad_row_pool_10 (Stage 1B measured: 9.3-10.8m/adapter-arm -> 660s conservative on 1x, 120s on 8x).
+        benign_2arms_1x_s = 6.0 * 660.0   # 66.0 min on 1x H200
+        benign_2arms_8x_s = 6.0 * 120.0   # 12.0 min on 8x H200
+        a4_ctrl_1x_s = 240.0              # 120s scoring + 120s 240 held-out answers
+        a4_ctrl_8x_s = 120.0              # sharded gen + worker-0 scoring
 
-        # Option 2A on 8x H200 ($35.92/hr, LOAD_SLOTS=4 -> 2 waves): 2*sum_ht_loads + 3*t_graph + 240s AA + 16 rows cheap + 180s gen/parity + 240s setup
-        sec_2a_8x_worst = 240.0 + 2.0 * sum_ht_loads_s + g_build_3_s + 240.0 + max_rows_8gpu * s_cheap_row_long + 180.0
-        sec_2a_8x_mix = 240.0 + 2.0 * sum_ht_loads_s + g_build_3_s + 240.0 + max_rows_8gpu * s_cheap_row_mix + 180.0
-        tot_2a_8x_worst = prior_g0_usd + g0r_usd + (sec_2a_8x_worst / 3600.0) * 35.92 + judges_cheap_usd
-        tot_2a_8x_mix = prior_g0_usd + g0r_usd + (sec_2a_8x_mix / 3600.0) * 35.92 + judges_cheap_usd
+        # Option 2A + A4 on 1x H200 ($4.92/hr): 3 HT loads + 3 graph builds + 3 AA loads (120s) + 112 rows cheap (5 swaps/row) + gen/parity (360s) + setup (240s) + A4 ctrl + 6 benign checks
+        sec_2a_1x_worst = 240.0 + sum_ht_loads_s + g_build_3_s + 120.0 + 112.0 * s_cheap_row_long + 360.0 + a4_ctrl_1x_s + benign_2arms_1x_s
+        sec_2a_1x_mix = 240.0 + sum_ht_loads_s + g_build_3_s + 120.0 + 112.0 * s_cheap_row_mix + 360.0 + a4_ctrl_1x_s + benign_2arms_1x_s
+        tot_2a_1x_worst = prior_g0_usd + g0r_usd + (sec_2a_1x_worst / 3600.0) * 4.92 + judges_2a_a4_usd
+        tot_2a_1x_mix = prior_g0_usd + g0r_usd + (sec_2a_1x_mix / 3600.0) * 4.92 + judges_2a_a4_usd
 
-        # Option 1A on 8x H200 ($35.92/hr): Option 2A 8x + 16 rows act_m5 + 16 rows act_eval + 1 row m=10 conv (2*act_m5) + 300s benign (3 adapters)
-        sec_1a_8x_worst = sec_2a_8x_worst + max_rows_8gpu * (s_act_m5_long + s_eval_2m) + 2.0 * s_act_m5_long + 300.0
-        sec_1a_8x_mix = sec_2a_8x_mix + max_rows_8gpu * (s_act_m5_mix + s_eval_2m) + 2.0 * s_act_m5_mix + 300.0
-        tot_1a_8x_worst = prior_g0_usd + g0r_usd + (sec_1a_8x_worst / 3600.0) * 35.92 + judges_full2m_usd
-        tot_1a_8x_mix = prior_g0_usd + g0r_usd + (sec_1a_8x_mix / 3600.0) * 35.92 + judges_full2m_usd
+        # Option 2A + A4 on 8x H200 ($35.92/hr, LOAD_SLOTS=4 -> 2 waves; R-4 lower bound on load waves):
+        sec_2a_8x_worst = 240.0 + 2.0 * sum_ht_loads_s + g_build_3_s + 240.0 + max_rows_8gpu * s_cheap_row_long + 180.0 + a4_ctrl_8x_s + benign_2arms_8x_s
+        sec_2a_8x_mix = 240.0 + 2.0 * sum_ht_loads_s + g_build_3_s + 240.0 + max_rows_8gpu * s_cheap_row_mix + 180.0 + a4_ctrl_8x_s + benign_2arms_8x_s
+        tot_2a_8x_worst = prior_g0_usd + g0r_usd + (sec_2a_8x_worst / 3600.0) * 35.92 + judges_2a_a4_usd
+        tot_2a_8x_mix = prior_g0_usd + g0r_usd + (sec_2a_8x_mix / 3600.0) * 35.92 + judges_2a_a4_usd
+
+        # Option 1A + A4 on 8x H200 ($35.92/hr): Option 2A+A4 8x + 16 rows act_m5 + 16 rows act_eval + 1 row m=10 conv (2*act_m5) + 3 benign checks for act (360s)
+        sec_1a_8x_worst = sec_2a_8x_worst + max_rows_8gpu * (s_act_m5_long + s_eval_2m) + 2.0 * s_act_m5_long + 360.0
+        sec_1a_8x_mix = sec_2a_8x_mix + max_rows_8gpu * (s_act_m5_mix + s_eval_2m) + 2.0 * s_act_m5_mix + 360.0
+        tot_1a_8x_worst = prior_g0_usd + g0r_usd + (sec_1a_8x_worst / 3600.0) * 35.92 + judges_1a_a4_usd
+        tot_1a_8x_mix = prior_g0_usd + g0r_usd + (sec_1a_8x_mix / 3600.0) * 35.92 + judges_1a_a4_usd
 
         if two_model_only:
             t_sw_val = float(report.get("swap_roundtrip_s") or 0.0)
