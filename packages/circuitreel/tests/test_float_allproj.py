@@ -25,9 +25,9 @@ import pytest
 import torch
 from transformers import LlamaConfig, LlamaForCausalLM
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-FA_DIR = REPO_ROOT / "packages" / "circuitreel" / "scripts" / "float_allproj"
-SRC_DIR = REPO_ROOT / "packages" / "circuitreel" / "src"
+ROOT = Path(__file__).resolve().parents[1]
+FA_DIR = ROOT / "scripts" / "float_allproj"
+SRC_DIR = ROOT / "src"
 for _p in (str(FA_DIR), str(SRC_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)

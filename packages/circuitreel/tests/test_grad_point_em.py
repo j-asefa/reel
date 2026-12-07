@@ -25,10 +25,10 @@ import torch
 from peft import LoraConfig, get_peft_model
 from transformers import LlamaConfig, LlamaForCausalLM
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-GPE_DIR = REPO_ROOT / "packages" / "circuitreel" / "scripts" / "grad_point_em"
-SRC_DIR = REPO_ROOT / "packages" / "circuitreel" / "src"
-ARM2_DIR = REPO_ROOT / "packages" / "circuitreel" / "scripts" / "flagship_plan" / "arm2"
+ROOT = Path(__file__).resolve().parents[1]
+GPE_DIR = ROOT / "scripts" / "grad_point_em"
+SRC_DIR = ROOT / "src"
+ARM2_DIR = ROOT / "scripts" / "flagship_plan" / "arm2"
 for _p in (str(GPE_DIR), str(SRC_DIR), str(ARM2_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
