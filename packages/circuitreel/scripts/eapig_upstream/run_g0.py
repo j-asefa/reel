@@ -61,6 +61,33 @@ def get_mem_gb() -> tuple[float, float]:
     return rss, hwm
 
 
+def get_mem_available_gb() -> float:
+    """Return host MemAvailable (GB) from /proc/meminfo (antelope A7)."""
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) / (1024.0 * 1024.0)
+    except Exception:
+        pass
+    return -1.0
+
+
+def try_pin_snapshot(snap: dict) -> tuple[dict, bool]:
+    """Pin CPU weight snapshot tensors for faster PCIe H2D copies (antelope A5).
+    Falls back cleanly to unpinned tensors if CUDA is absent or mlock/pin limit is hit.
+    """
+    if not torch.cuda.is_available():
+        return snap, False
+    pinned = {}
+    try:
+        for k, v in snap.items():
+            pinned[k] = v.pin_memory()
+        return pinned, True
+    except Exception as exc:  # noqa: BLE001
+        log(f"pin_memory fallback (unpinned): {exc!r}")
+        return snap, False
+
+
 def get_vmhwm_gb() -> float:
     return get_mem_gb()[1]
 
@@ -210,8 +237,13 @@ def main():
     w_base_cpu = EL.snapshot_hf_qwen3_adapted_to_tl_cpu(base_cpu, tl_cfg)
     del base_cpu
     gc.collect()
+    w_base_cpu, w_base_pinned = try_pin_snapshot(w_base_cpu)
     rss1, hwm1 = get_mem_gb()
-    log(f"Pristine W_base_cpu snapshotted ({len(w_base_cpu)} tensors) & base_cpu freed (VmRSS={rss1:.1f} GB, VmHWM={hwm1:.1f} GB)")
+    avail1 = get_mem_available_gb()
+    log(
+        f"Pristine W_base_cpu snapshotted ({len(w_base_cpu)} tensors, pinned={w_base_pinned}) & base_cpu freed "
+        f"(VmRSS={rss1:.1f} GB, VmHWM={hwm1:.1f} GB, MemAvail={avail1:.1f} GB)"
+    )
 
     metric_fn = EL.make_m_bar_metric()
     # Check whether P-TL-RESULT is applied to installed transformer_lens
@@ -234,8 +266,13 @@ def main():
         "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
         "host_mem_stages_gb": {
             "after_base_cpu_load": {"vmrss_gb": round(rss0, 2), "vmhwm_gb": round(hwm0, 2)},
-            "after_w_base_snapshot_and_free": {"vmrss_gb": round(rss1, 2), "vmhwm_gb": round(hwm1, 2)},
+            "after_w_base_snapshot_and_free": {
+                "vmrss_gb": round(rss1, 2),
+                "vmhwm_gb": round(hwm1, 2),
+                "mem_available_gb": round(avail1, 2),
+            },
         },
+        "snapshots_pinned": {"w_base_cpu": w_base_pinned},
         "load_timings_s": {},
         "swap_roundtrip_s": None,
         "g0_0_smoke": {},
@@ -253,8 +290,13 @@ def main():
 
     def rec_mem(stage: str) -> None:
         r_gb, h_gb = get_mem_gb()
-        report["host_mem_stages_gb"][stage] = {"vmrss_gb": round(r_gb, 2), "vmhwm_gb": round(h_gb, 2)}
-        log(f"Mem [{stage}]: VmRSS={r_gb:.1f} GB, VmHWM={h_gb:.1f} GB")
+        a_gb = get_mem_available_gb()
+        report["host_mem_stages_gb"][stage] = {
+            "vmrss_gb": round(r_gb, 2),
+            "vmhwm_gb": round(h_gb, 2),
+            "mem_available_gb": round(a_gb, 2),
+        }
+        log(f"Mem [{stage}]: VmRSS={r_gb:.1f} GB, VmHWM={h_gb:.1f} GB, MemAvail={a_gb:.1f} GB")
 
     save_report()
 
@@ -344,9 +386,11 @@ def main():
         torch.cuda.empty_cache()
 
         w_em_cpu = EL.snapshot_tl_adapted_cpu(ht)
+        w_em_cpu, w_em_pinned = try_pin_snapshot(w_em_cpu)
+        report["snapshots_pinned"][f"w_em_cpu_{org}"] = w_em_pinned
         ht_load_s = round(time.time() - t_ht_load, 2)
         report.setdefault("load_timings_s", {})[org] = ht_load_s
-        log(f"Loaded HT + W_em_cpu for {org} in {ht_load_s}s")
+        log(f"Loaded HT + W_em_cpu (pinned={w_em_pinned}) for {org} in {ht_load_s}s")
         rec_mem(f"after_ht_load_{org}")
         corrupted_fn = EL.make_two_model_corrupted_fn(ht, w_base_cpu, w_em_cpu)
 
@@ -949,12 +993,14 @@ def main():
                     "proj_total_usd_worst": round(tot_1a_8x_worst, 2),
                     "proj_total_usd_mix": round(tot_1a_8x_mix, 2),
                     "fits_45_worst": tot_1a_8x_worst <= 45.0,
+                    "fits_a6_bar_40usd_50min": (tot_1a_8x_worst <= 40.0) and ((sec_1a_8x_worst / 60.0) <= 50.0),
                 },
                 "vram_ok": max_vram < 136.0,
+                "ram_1x_status": ("pass" if peak_rss < 200.0 else ("warn_stop" if peak_rss < 220.0 else "fail")),
                 "ram_ok_1x": peak_rss < 200.0,
                 "ram_ok_8x": (8.0 * peak_rss) < 1740.0,
                 "budget_ok_cheap_worst": (tot_2a_1x_worst <= 45.0) or (tot_2a_8x_worst <= 45.0),
-                "budget_ok_act_worst": tot_1a_8x_worst <= 45.0,
+                "budget_ok_act_worst": (tot_1a_8x_worst <= 40.0) and ((sec_1a_8x_worst / 60.0) <= 50.0),
             }
             g05["pass"] = (
                 g05["summary"]["vram_ok"]

@@ -1,6 +1,6 @@
 --- a/transformer_lens/components/abstract_attention.py
 +++ b/transformer_lens/components/abstract_attention.py
-@@ -414,21 +414,15 @@
+@@ -414,21 +414,17 @@
                      )
                  )
              else:
@@ -10,20 +10,22 @@
 -                    "head_index d_head d_model -> 1 1 head_index d_head d_model",
 -                )
 +                # Use batched matmul (einsum) instead of 5D broadcast (z * w).sum(-2)
-+                # to avoid materializing [batch, pos, n_heads, d_head, d_model] (52.9 GiB/layer on Qwen3-14B).
++                # to avoid materializing [batch, pos, n_heads, d_head, d_model] (52.9 GiB/layer on Qwen3-14B),
++                # while keeping float32 precision identical to unpatched (z * w).sum(-2) even under autocast.
 +                w = self.W_O
                  if w.device != z.device:
                      w = w.to(z.device)
 -                # Ensure z has the same dtype as w before multiplication
--                if z.dtype != w.dtype:
-+                if not torch.is_autocast_enabled() and z.dtype != w.dtype:
++                # Ensure z has the same dtype as w before contraction
+                 if z.dtype != w.dtype:
                      z = z.to(w.dtype)
 -                z = einops.rearrange(
 -                    z, "batch pos head_index d_head -> batch pos head_index d_head 1"
 -                )
- 
+-
 -                unhooked_result = (z * w).sum(-2)
-+                unhooked_result = torch.einsum("bphd,hdm->bphm", z, w)
++                with torch.autocast(device_type=z.device.type, enabled=False):
++                    unhooked_result = torch.einsum("bphd,hdm->bphm", z, w)
  
                  result = self.hook_result(unhooked_result)  # [batch, pos, head_index, d_model]
              out = (

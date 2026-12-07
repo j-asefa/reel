@@ -511,7 +511,7 @@ def test_tl_use_attn_result_patch_parity(eap_pair, monkeypatch):
     _, ht, _, _ = _make_synthetic_qwen3_ht(seed=73)
     ids = torch.tensor([[2, 3, 4, 5, 6, 7, 8]])
 
-    # 1. Capture unpatched hook_result, logits, and backward gradients
+    # 1. Capture unpatched hook_result, logits, and backward gradients (both fp32 and under bf16 autocast, A1)
     unp_res = {}
     hooks_unp = [
         (f"blocks.{l}.attn.hook_result", lambda act, hook, l=l: unp_res.__setitem__(l, act.detach().clone()))
@@ -523,6 +523,17 @@ def test_tl_use_attn_result_patch_parity(eap_pair, monkeypatch):
         lg_unp = ht(ids)
     (lg_unp[0, -1, 10] - lg_unp[0, -1, 11]).backward()
     wo_grad_unp = [ht.blocks[l].attn.W_O.grad.detach().clone() for l in range(ht.cfg.n_layers)]
+
+    unp_res_ac = {}
+    hooks_unp_ac = [
+        (f"blocks.{l}.attn.hook_result", lambda act, hook, l=l: unp_res_ac.__setitem__(l, act.detach().clone()))
+        for l in range(ht.cfg.n_layers)
+    ]
+    with torch.no_grad(), torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+        with ht.hooks(fwd_hooks=hooks_unp_ac):
+            lg_unp_ac = ht(ids)
+    for l in range(ht.cfg.n_layers):
+        assert unp_res_ac[l].dtype == torch.float32, f"Expected unpatched hook_result float32 under autocast, got {unp_res_ac[l].dtype}"
 
     # Also capture unpatched P-2M-EAP and P-2M-NODE scores
     dl = [(["alpha beta gamma"], ["alpha delta gamma"], [0])]
@@ -570,9 +581,24 @@ def test_tl_use_attn_result_patch_parity(eap_pair, monkeypatch):
     wo_grad_pat = [ht.blocks[l].attn.W_O.grad.detach().clone() for l in range(ht.cfg.n_layers)]
 
     for l in range(ht.cfg.n_layers):
+        assert pat_res[l].dtype == torch.float32
         assert float((unp_res[l] - pat_res[l]).abs().max()) < 1e-6
         assert float((wo_grad_unp[l] - wo_grad_pat[l]).abs().max()) < 1e-5
     assert float((lg_unp - lg_pat).abs().max()) < 1e-6
+
+    # A1: Under bf16 autocast, patched hook_result MUST remain float32 and match unpatched (z * w).sum(-2) to < 1e-6
+    pat_res_ac = {}
+    hooks_pat_ac = [
+        (f"blocks.{l}.attn.hook_result", lambda act, hook, l=l: pat_res_ac.__setitem__(l, act.detach().clone()))
+        for l in range(ht.cfg.n_layers)
+    ]
+    with torch.no_grad(), torch.autocast(device_type="cpu", dtype=torch.bfloat16):
+        with ht.hooks(fwd_hooks=hooks_pat_ac):
+            lg_pat_ac = ht(ids)
+    for l in range(ht.cfg.n_layers):
+        assert pat_res_ac[l].dtype == torch.float32, f"A1 violation: patched hook_result became {pat_res_ac[l].dtype} under autocast"
+        assert float((unp_res_ac[l] - pat_res_ac[l]).abs().max()) < 1e-6
+    assert float((lg_unp_ac.float() - lg_pat_ac.float()).abs().max()) < 1e-5
 
     EL.set_requires_grad_mode(ht, "embed_ln")
     g_eap_pat = patched_pkg["graph"].Graph.from_model(ht)
