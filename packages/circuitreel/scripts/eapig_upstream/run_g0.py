@@ -912,10 +912,18 @@ def main():
                 "up_eapig_act_2model(m=1, 81 passes, shortest)",
                 lambda: eap_patched["attribute"].attribute(ht, g_pat_edge, [shortest_unfr_row], metric_fn, method="EAP-IG-activations", ig_steps=1, quiet=True, corrupted_fn=corrupted_fn),
             )
-            # Benchmark evaluate_graph & evaluate_baseline at both 1% and 2% circuits
+            # Persist G0.5 measurements BEFORE circuit selection so a timeout never loses per-arm data
+            report["g0_5"] = g05
+            save_report()
+            # Benchmark evaluate_graph & evaluate_baseline at both 1% and 2% circuits.
+            # In --two-model-only, use apply_topn (<0.5s) instead of redundant apply_greedy (already timed in G0.6;
+            # returns 0 edges on two-model zero-embed-diff graphs, RUN_NOTES.md Deviations (b)).
             if g_unp_edge is not None:
                 g_unp_edge.apply_greedy(38777, absolute=True)
-            g_pat_edge.apply_greedy(38777, absolute=True)
+            if two_model_only:
+                g_pat_edge.apply_topn(38777, absolute=True)
+            else:
+                g_pat_edge.apply_greedy(38777, absolute=True)
             if not two_model_only:
                 g05["evaluate_graph_1model_1pct"] = bench_one(
                     "evaluate_graph(1-model, 1%)",
@@ -925,9 +933,14 @@ def main():
                 "evaluate_graph(2-model, 1%)",
                 lambda: eap_patched["evaluate"].evaluate_graph(ht, g_pat_edge, [longest_unfr_row], metric_fn, quiet=True, corrupted_fn=corrupted_fn),
             )
+            report["g0_5"] = g05
+            save_report()
             if g_unp_edge is not None:
                 g_unp_edge.apply_greedy(77553, absolute=True)
-            g_pat_edge.apply_greedy(77553, absolute=True)
+            if two_model_only:
+                g_pat_edge.apply_topn(77553, absolute=True)
+            else:
+                g_pat_edge.apply_greedy(77553, absolute=True)
             if not two_model_only:
                 g05["evaluate_graph_1model_2pct"] = bench_one(
                     "evaluate_graph(1-model, 2%)",
@@ -941,6 +954,8 @@ def main():
                 "evaluate_baseline(2-model, corrupted)",
                 lambda: eap_patched["evaluate"].evaluate_baseline(ht, [longest_unfr_row], [metric_fn], run_corrupted=True, quiet=True, corrupted_fn=corrupted_fn),
             )
+            report["g0_5"] = g05
+            save_report()
 
         # Compute measured-load worst-case AND empirical-mix projections (including all model loads, R1/R2/R3!)
         max_vram = max(v["peak_vram_gb"] for k, v in g05.items() if isinstance(v, dict) and "peak_vram_gb" in v)

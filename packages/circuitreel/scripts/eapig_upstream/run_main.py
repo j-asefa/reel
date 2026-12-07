@@ -516,36 +516,59 @@ def _run_worker_body(
                 acc += p["sums"][k].to(torch.float64)
             reduced[k] = (acc / denom).to(torch.float32)
 
-        # Build 1% (38,777) and 2% (77,553) apply_greedy circuits + log apply_topn diagnostics
+        # Build 1% (38,777) and 2% (77,553) diagnostic circuits:
+        # For two-model arms (up_eap_2model, up_eapig_act_2model), G0-R.6 (5ccdd5c) showed apply_greedy takes
+        # 281s/569s and returns 0 edges because W_E is unchanged (zero input activation diff -> prune_dead_nodes
+        # prunes everything). Per RUN_NOTES.md Deviations (b), use apply_topn(absolute=True) for two-model circuits
+        # and record the exact omission reason in eapig_faithfulness.json.
         circuits_data: Dict[str, dict] = {}
         circuit_meta: Dict[str, dict] = {}
         for arm in edge_arms:
-            g_sel = g_unp_edge if arm == "up_eapig_in" else g_pat_edge
+            is_1m = arm == "up_eapig_in"
+            g_sel = g_unp_edge if is_1m else g_pat_edge
             g_sel.scores[:] = reduced[arm]
             circuit_meta[arm] = {}
             for pct, ne in (("1pct", 38777), ("2pct", 77553)):
-                t_c = time.time()
-                g_sel.apply_greedy(ne, absolute=True)
-                dt_c = round(time.time() - t_c, 2)
                 key_c = f"{arm}__{pct}"
-                circuits_data[key_c] = {
-                    "in_graph": g_sel.in_graph.clone().cpu(),
-                    "nodes_in_graph": g_sel.nodes_in_graph.clone().cpu(),
-                }
-                g_greedy_edges = int(g_sel.count_included_edges())
-                g_greedy_nodes = int(g_sel.count_included_nodes())
+                if is_1m:
+                    t_c = time.time()
+                    g_sel.apply_greedy(ne, absolute=True)
+                    dt_c = round(time.time() - t_c, 2)
+                    circuits_data[key_c] = {
+                        "in_graph": g_sel.in_graph.clone().cpu(),
+                        "nodes_in_graph": g_sel.nodes_in_graph.clone().cpu(),
+                    }
+                    g_greedy_edges = int(g_sel.count_included_edges())
+                    g_greedy_nodes = int(g_sel.count_included_nodes())
+                    sel_method = "apply_greedy_abs"
+                    omitted_reason = None
+                    g_sel.apply_topn(ne, absolute=True)
+                    topn_abs_e = int(g_sel.count_included_edges())
+                    topn_abs_n = int(g_sel.count_included_nodes())
+                else:
+                    t_c = time.time()
+                    g_sel.apply_topn(ne, absolute=True)
+                    dt_c = round(time.time() - t_c, 2)
+                    circuits_data[key_c] = {
+                        "in_graph": g_sel.in_graph.clone().cpu(),
+                        "nodes_in_graph": g_sel.nodes_in_graph.clone().cpu(),
+                    }
+                    topn_abs_e = int(g_sel.count_included_edges())
+                    topn_abs_n = int(g_sel.count_included_nodes())
+                    g_greedy_edges = None
+                    g_greedy_nodes = None
+                    sel_method = "apply_topn_abs"
+                    omitted_reason = "G0-R.6 (5ccdd5c): apply_greedy took 281s/569s and returned 0 edges after prune_dead_nodes (zero input diff in two-model LoRA)"
 
-                # Diagnostic apply_topn logging (absolute=True and absolute=False)
-                g_sel.apply_topn(ne, absolute=True)
-                topn_abs_e = int(g_sel.count_included_edges())
-                topn_abs_n = int(g_sel.count_included_nodes())
                 g_sel.apply_topn(ne, absolute=False)
                 topn_sgn_e = int(g_sel.count_included_edges())
                 topn_sgn_n = int(g_sel.count_included_nodes())
 
                 circuit_meta[arm][pct] = {
                     "target_edges": ne,
-                    "apply_greedy_s": dt_c,
+                    "circuit_selection_method": sel_method,
+                    "apply_greedy_omitted_reason": omitted_reason,
+                    "selection_s": dt_c,
                     "greedy_included_edges": g_greedy_edges,
                     "greedy_included_nodes": g_greedy_nodes,
                     "topn_abs_edges": topn_abs_e,
@@ -553,7 +576,7 @@ def _run_worker_body(
                     "topn_signed_edges": topn_sgn_e,
                     "topn_signed_nodes": topn_sgn_n,
                 }
-                log(tag, f"circuit {key_c}: greedy={g_greedy_edges}e/{g_greedy_nodes}n ({dt_c}s)")
+                log(tag, f"circuit {key_c} [{sel_method}]: edges={topn_abs_e}e/{topn_abs_n}n ({dt_c}s)")
 
         torch.save(
             {
