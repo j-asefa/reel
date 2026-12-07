@@ -303,6 +303,7 @@ def main():
             }
 
         # Merge in float32 and build HookedTransformer
+        t_ht_load = time.time()
         peft_m.to("cpu")
         merged_hf = peft_m.merge_and_unload().eval()
         del rig, peft_m, base_for_org
@@ -326,6 +327,9 @@ def main():
         torch.cuda.empty_cache()
 
         w_em_cpu = EL.snapshot_tl_adapted_cpu(ht)
+        ht_load_s = round(time.time() - t_ht_load, 2)
+        report.setdefault("load_timings_s", {})[org] = ht_load_s
+        log(f"Loaded HT + W_em_cpu for {org} in {ht_load_s}s")
         rec_mem(f"after_ht_load_{org}")
         corrupted_fn = EL.make_two_model_corrupted_fn(ht, w_base_cpu, w_em_cpu)
 

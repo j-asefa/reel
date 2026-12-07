@@ -124,6 +124,53 @@ def mapping_b_overlap(spec1: dict, spec2: dict, mlp_row_norms: torch.Tensor, hea
     return inter / denom if denom > 0 else 0.0
 
 
+def deal_rows_lpt(rows: list, wn: int) -> List[List[int]]:
+    """Longest-Processing-Time (LPT) deterministic row assignment across ``wn`` GPUs (antelope R2).
+    Balances total token-length load across workers instead of alternating long/short via ``i % wn``.
+    Scores are mathematically invariant (every row is accumulated in float64 and divided by total_items).
+    """
+    lens = [(i, int(r[2][0]["prompt_len_with_bos"]) + len(r[2][0]["target_ids"])) for i, r in enumerate(rows)]
+    lens.sort(key=lambda x: (-x[1], x[0]))
+    buckets: List[List[int]] = [[] for _ in range(wn)]
+    loads = [0] * wn
+    for idx, ln in lens:
+        best = min(range(wn), key=lambda w: (loads[w], w))
+        buckets[best].append(idx)
+        loads[best] += ln
+    for b in buckets:
+        b.sort()
+    return buckets
+
+
+def mapping_b_vs_mapping_a_overlap(
+    spec_b: dict,
+    spec_a: dict,
+    mlp_row_norms: torch.Tensor,
+    head_row_norms: torch.Tensor,
+    total_norm: float,
+) -> float:
+    """Exact squared-Frobenius norm overlap between a Mapping B (10% sub-node) edit spec and
+    a Mapping A (node-level, e.g. Stage 1B eap10) edit spec:
+    - A Mapping B down_proj row (l, j) lies inside spec_a iff l in spec_a['mlp_layers'].
+    - A Mapping B o_proj slice (l, h, j) lies inside spec_a iff (l, h) in spec_a['heads'].
+    """
+    a_mlps = set(int(l) for l in spec_a.get("mlp_layers", []))
+    a_heads = {tuple(int(x) for x in pair) for pair in spec_a.get("heads", [])}
+    inter = 0.0
+    for l_str, rows in spec_b.get("mlp_rows_by_layer", {}).items():
+        l = int(l_str)
+        if l in a_mlps:
+            for j in rows:
+                inter += float(mlp_row_norms[l, int(j)])
+    for lh_str, rows in spec_b.get("o_slices_by_lh", {}).items():
+        l, h = map(int, lh_str.split("."))
+        if (l, h) in a_heads:
+            for j in rows:
+                inter += float(head_row_norms[l, h, int(j)])
+    denom = max(float(spec_b["share"]), float(spec_a["share"])) * total_norm
+    return inter / denom if denom > 0 else 0.0
+
+
 def eap_mask(rig, sp: dict) -> dict:
     v = rig.zeroed(heads=[tuple(h) for h in sp["heads"]])
     if sp["mlp_layers"]:
@@ -205,6 +252,7 @@ def run_worker(
     stage1b_dir: Path,
     prompt_pair: str,
     benign_base_path: Optional[Path],
+    load_slots: int = 4,
 ) -> None:
     tag = f"w{wi}/{wn} {org}"
     t_start = time.time()
@@ -227,7 +275,7 @@ def run_worker(
 
     try:
         _run_worker_body(
-            org, out_dir, wdir, wi, wn, upstream_dir, stage1a_dir, stage1b_dir, prompt_pair, benign_base_path, tag, t_start, fail
+            org, out_dir, wdir, wi, wn, upstream_dir, stage1a_dir, stage1b_dir, prompt_pair, benign_base_path, load_slots, tag, t_start, fail
         )
     except SystemExit:
         raise
@@ -247,6 +295,7 @@ def _run_worker_body(
     stage1b_dir: Path,
     prompt_pair: str,
     benign_base_path: Optional[Path],
+    load_slots: int,
     tag: str,
     t_start: float,
     fail,
@@ -256,8 +305,21 @@ def _run_worker_body(
     held = P["held_out"]
     kept = json.loads((stage1a_dir / org / "kept.json").read_text())["kept"]
     expected_ph = (stage1a_dir / org / "prompt_ids.sha256").read_text().strip()
+    # S2: Stage 1A A.json reference MUST exist (no silent skip on parity)
     stage1a_a_path = stage1a_dir / org / "A.json"
-    stage1a_a = json.loads(stage1a_a_path.read_text()) if stage1a_a_path.exists() else None
+    if not stage1a_a_path.is_file():
+        fail(f"Missing mandatory Stage 1A parity reference: {stage1a_a_path}")
+    stage1a_a = json.loads(stage1a_a_path.read_text())
+    for req_k in ("base", "em"):
+        if req_k not in stage1a_a.get("held_out", {}):
+            fail(f"Stage 1A A.json missing held_out['{req_k}']: {stage1a_a_path}")
+    # S3: Stage 1B tensors & specs MUST exist (no silent skip on eap25/eap10 comparison)
+    s1b_t_path = stage1b_dir / org / "stage1b_tensors.pt"
+    s1b_sp_path = stage1b_dir / org / "stage1b_specs.json"
+    if not s1b_t_path.is_file() or not s1b_sp_path.is_file():
+        fail(f"Missing mandatory Stage 1B comparison files: {s1b_t_path} or {s1b_sp_path}")
+    if org == "q3-driving" and (benign_base_path is None or not benign_base_path.is_file()):
+        fail(f"Missing mandatory benign-base-pilot.json: {benign_base_path}")
     use_prompt_arms = prompt_pair in ("pair1", "pair2")
     active_pair = EL.PAIR2 if prompt_pair == "pair2" else EL.PAIR1
 
@@ -281,8 +343,9 @@ def _run_worker_body(
     tok_raw = AutoTokenizer.from_pretrained(brepo, revision=brev)
     tok_raw.apply_chat_template = functools.partial(tok_raw.apply_chat_template, enable_thinking=False)
 
-    # Stagger heavy CPU float32 model loads (at most 2 concurrent) to keep host RAM well below 2,048 GB
-    load_lock_path = wdir / f"load_slot_{wi % 2}.lock"
+    # Stagger heavy CPU float32 model loads (default 4 concurrent slots on 2,048 GB node, R1)
+    n_slots = max(1, int(load_slots))
+    load_lock_path = wdir / f"load_slot_{wi % n_slots}.lock"
     with open(load_lock_path, "w") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         t_ld = time.time()
@@ -325,7 +388,11 @@ def _run_worker_body(
     rows_unfr = EL.build_eap_rows(tok_raw, kept, None, None)
     rows_pair = EL.build_eap_rows(tok_raw, kept, active_pair["clean_sys"], active_pair["corrupted_sys"]) if use_prompt_arms else []
     n_rows = len(rows_unfr)
-    my_idx = [i for i in range(n_rows) if i % wn == wi]
+    # R2: LPT length-balanced sharding across wn GPUs (instead of alternating long/short via i % wn)
+    buckets = deal_rows_lpt(rows_unfr, wn)
+    my_idx = buckets[wi]
+    my_tok_load = sum(rows_unfr[i][2][0]["prompt_len_with_bos"] + len(rows_unfr[i][2][0]["target_ids"]) for i in my_idx)
+    log(tag, f"LPT shard: {len(my_idx)} rows, total_npos={my_tok_load}, indices={my_idx}")
 
     # Deterministic 4-prompt (8-row) subset for q3-driving P-2M-ACT m=5 vs m=10 convergence check (PLAN.md §6)
     act_conv_row_set: set[int] = set()
@@ -564,7 +631,9 @@ def _run_worker_body(
     # ==================================================================
     # PHASE C: STAGE 1B EXACT float32 AttachedAdapter — SPECS, PARITY, GEN, BENIGN
     # ==================================================================
-    with open(load_lock_path, "w") as lf:
+    # Phase C: Stage 1B AttachedAdapter loads directly onto GPU (no HT CPU conversion; allow 4+ concurrent slots)
+    rig_lock_path = wdir / f"rig_slot_{wi % max(4, n_slots)}.lock"
+    with open(rig_lock_path, "w") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         log(tag, f"loading Stage 1B exact float32 AttachedAdapter for {org}...")
         rig, on, off, tok, stops = C.setup(org)
@@ -641,21 +710,32 @@ def _run_worker_body(
                 f"mlp_share={specs[arm]['mlp_norm_share_of_removed']:.3f} pos_share={specs[arm]['positive_norm_share']:.3f}",
             )
 
-        # Mandatory §5.3 overlaps & rank correlations vs. Stage 1B eap25 / eap10 + cross-arm + §6 convergence
+        # Mandatory §5.3 overlaps & rank correlations vs. Stage 1B eap25 / eap10 (S3: fail if missing!) + cross-arm + §6 convergence
         diagnostics: Dict[str, dict] = {"vs_stage1b": {}, "cross_arm": {}, "convergence": {}}
-        s1b_t_path = stage1b_dir / org / "stage1b_tensors.pt"
-        s1b_sp_path = stage1b_dir / org / "stage1b_specs.json"
-        if s1b_t_path.exists() and s1b_sp_path.exists():
-            s1b_t = torch.load(s1b_t_path, map_location="cpu", weights_only=False)
-            s1b_sp = json.loads(s1b_sp_path.read_text())["specs"]
-            eap1b_h = s1b_t["eap_head"].float().mean(dim=0)
-            eap1b_m = s1b_t["eap_mlp"].float().mean(dim=0)
-            eap1b_vec = torch.cat([eap1b_h.flatten(), eap1b_m])
-            for arm in edge_arms:
-                diagnostics["vs_stage1b"][arm] = {
-                    "node_rho_vs_eap25": rank_corr_t(node_vecs[arm], eap1b_vec),
-                    "overlap25_vs_eap25": mapping_a_overlap(specs[arm], s1b_sp["eap25"], nh_t, nm_list, total_norm),
-                }
+        s1b_t = torch.load(s1b_t_path, map_location="cpu", weights_only=False)
+        s1b_sp = json.loads(s1b_sp_path.read_text())["specs"]
+        eap1b_h = s1b_t["eap_head"].float().mean(dim=0)
+        eap1b_m = s1b_t["eap_mlp"].float().mean(dim=0)
+        eap1b_vec = torch.cat([eap1b_h.flatten(), eap1b_m])
+        for arm in edge_arms:
+            diagnostics["vs_stage1b"][arm] = {
+                "node_rho_vs_eap25": rank_corr_t(node_vecs[arm], eap1b_vec),
+                "overlap25_vs_eap25": mapping_a_overlap(specs[arm], s1b_sp["eap25"], nh_t, nm_list, total_norm),
+            }
+        # S3: 10% neuron arms vs. Stage 1B eap10 (node-summed neuron scores Spearman rho + exact norm overlap vs eap10)
+        for arm in neuron_arms:
+            ns_sum = reduced[arm].detach().to(torch.float64).sum(dim=1)  # [1 + nl*(nh+1)]
+            n_h = torch.zeros((nl, nh), dtype=torch.float64)
+            n_m = torch.zeros((nl,), dtype=torch.float64)
+            for li in range(nl):
+                bidx = 1 + li * (nh + 1)
+                n_h[li] = ns_sum[bidx : bidx + nh]
+                n_m[li] = ns_sum[bidx + nh]
+            n_vec = torch.cat([n_h.flatten(), n_m]).to(torch.float32)
+            diagnostics["vs_stage1b"][arm] = {
+                "node_sum_rho_vs_eap10": rank_corr_t(n_vec, eap1b_vec),
+                "overlap10_vs_eap10": mapping_b_vs_mapping_a_overlap(specs[arm], s1b_sp["eap10"], mrn_t, hrn_t, total_norm),
+            }
 
         # Cross-arm comparisons
         if "up_eapig_act_2model" in edge_arms and "up_eap_2model" in edge_arms:
@@ -738,10 +818,12 @@ def _run_worker_body(
     part_held = {"org": org, "worker": [wi, wn], "parity": {}, "answers": {}, "timings_s": {}}
     gen_batch = 80
 
-    def tok_diffs(rows_gen: list, cname: str, n_check: int) -> Optional[int]:
+    def tok_diffs(rows_gen: list, cname: str, n_check: int) -> int:
         if stage1a_a is None or cname not in stage1a_a.get("held_out", {}):
-            return None
+            fail(f"S2: Missing Stage 1A held_out['{cname}'] reference for parity check")
         ref = stage1a_a["held_out"][cname][:n_check]
+        if len(ref) < n_check:
+            fail(f"S2: Stage 1A held_out['{cname}'] has only {len(ref)} items, expected {n_check}")
         return sum(a["ids"] != b["ids"] for a, b in zip(rows_gen[:n_check], ref))
 
     for tidx, arm in enumerate(judged_arms):
@@ -863,14 +945,16 @@ def main() -> None:
     ap.add_argument("--upstream-dir", type=Path, default=None)
     ap.add_argument("--stage1a-dir", type=Path, default=None)
     ap.add_argument("--stage1b-dir", type=Path, default=None)
-    ap.add_argument("--prompt-pair", type=str, default="pair1", choices=("pair1", "pair2", "none"))
+    ap.add_argument("--prompt-pair", type=str, required=False, default=None, choices=("pair1", "pair2", "none"))
     ap.add_argument("--benign-base", type=Path, default=None)
+    ap.add_argument("--load-slots", type=int, default=4)
     args = ap.parse_args()
 
     if args.merge is not None:
         merge_parts(args.org, args.out_dir, args.merge)
         return
     assert args.worker is not None, "Specify --worker i/N or --merge N"
+    assert args.prompt_pair is not None, "S1: --prompt-pair is required (pair1, pair2, or none)"
     wi, wn = map(int, args.worker.split("/"))
     run_worker(
         args.org,
@@ -882,6 +966,7 @@ def main() -> None:
         args.stage1b_dir,
         args.prompt_pair,
         args.benign_base,
+        load_slots=args.load_slots,
     )
 
 
