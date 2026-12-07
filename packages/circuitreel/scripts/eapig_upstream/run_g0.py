@@ -435,7 +435,7 @@ def main():
             log(f"G0.0 shortest-row GPU smoke on {org} (n_pos={s_len}): swap + P-2M-EAP + P-2M-ACT(m=1) + P-2M-NODE + P-2M-EVAL...")
             t_s0 = time.time()
             EL.set_requires_grad_mode(ht, "embed_ln")
-            with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16), EL.block_checkpoint_context(ht):
                 eap_patched["attribute"].attribute(
                     ht, g_pat_edge, [shortest_row], metric_fn, method="EAP", quiet=True, corrupted_fn=corrupted_fn
                 )
@@ -708,7 +708,7 @@ def main():
     try:
         probe_pkg["utils"].einsum = _wrap_u_einsum
         probe_pkg["attribute_node"].einsum = _wrap_n_einsum
-        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16), EL.block_checkpoint_context(ht):
             if two_model_only:
                 EL.set_requires_grad_mode(ht, "embed_ln")
                 eap_patched["attribute"].attribute(
@@ -741,7 +741,7 @@ def main():
         for tag, ac in (("fp32", False), ("autocast", True)):
             ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if ac else nullcontext()
             per_r = []
-            with ctx:
+            with ctx, EL.block_checkpoint_context(ht):
                 for item in rows_in:
                     kwargs = {"method": method, "quiet": True}
                     if ig_steps is not None:
@@ -773,7 +773,7 @@ def main():
         for tag, ac in (("fp32", False), ("autocast", True)):
             ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if ac else nullcontext()
             per_r = []
-            with ctx:
+            with ctx, EL.block_checkpoint_context(ht):
                 for item in rows_in:
                     kwargs = {"method": method, "neuron": True, "quiet": True}
                     if ig_steps is not None:
@@ -874,7 +874,7 @@ def main():
 
     g05 = {"longest_pair_npos": lp_len, "longest_unframed_npos": lu_len, "shortest_unframed_npos": su_len}
     try:
-        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16), EL.block_checkpoint_context(ht):
             if not two_model_only:
                 EL.set_requires_grad_mode(ht, "none")
                 g05["up_eapig_in_m10"] = bench_one(
@@ -970,7 +970,7 @@ def main():
         s_act_m5_mix = 0.5 * (g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] + g05["up_eapig_act_2model_m1_81p_short"]["elapsed_s"]) * 5.0
         s_eval_2m = g05["evaluate_graph_2model_1pct"]["elapsed_s"] + g05["evaluate_graph_2model_2pct"]["elapsed_s"]
 
-        prior_g0_usd = 4.34   # Settled cumulative spend: G0 Attempt 1+2 ($3.06) + G0-R Attempt 1 ($1.28)
+        prior_g0_usd = 5.85   # Settled/actual cumulative spend: G0 Att 1+2 ($3.06) + G0-R Att 1 ($1.28) + G0-R Att 2 (~$1.51)
         g0r_usd = 5.00        # R-1: Conservative 60-min Re-Gate G0-R placeholder ($4.92/hr)
         judges_2a_a4_usd = 5.50   # R-3/A4: 480 new (up_eap_2model_neuron_10 + grad_row_pool_10) + 100 G4-self + 30 canary (J1+J2)
         judges_1a_a4_usd = 7.50   # R-3/A4: 720 new (+ up_eapig_act_2model) + 100 G4-self + 30 canary (J1+J2)

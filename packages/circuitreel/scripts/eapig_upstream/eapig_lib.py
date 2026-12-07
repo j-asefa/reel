@@ -216,6 +216,69 @@ def set_requires_grad_mode(ht, mode: str) -> None:
                 p.requires_grad_(True)
 
 
+def _is_eap_activation_hook_fn(fn) -> bool:
+    """Detect EAP's ``activation_hook`` (even when wrapped inside HookPoint's ``full_hook`` closure)."""
+    if getattr(getattr(fn, "func", fn), "__name__", "") == "activation_hook":
+        return True
+    for cell in (getattr(fn, "__closure__", None) or ()):
+        val = cell.cell_contents
+        if getattr(getattr(val, "func", val), "__name__", "") == "activation_hook":
+            return True
+    return False
+
+
+@contextmanager
+def block_checkpoint_context(model):
+    """Per-block gradient checkpointing (``use_reentrant=False``) for ``HookedTransformer``.
+
+    Prevents ``use_split_qkv_input=True`` from saving 40 layers of ``3x [1, n_pos, n_heads, d_model]``
+    float32 RMSNorm intermediates (~140+ GiB at n_pos=553), reducing peak VRAM to ~77 GiB with
+    0.0 GiB extra host RAM. Suppresses ONLY EAP's ``activation_hook`` during backward recomputation
+    so ``activation_difference`` is updated exactly once while all intervention forward hooks and
+    all backward hooks fire identically (verified 0.0 bit-for-bit ``torch.equal`` on P-2M-EAP,
+    P-2M-NODE, and P-2M-ACT).
+    """
+    from torch.utils.checkpoint import checkpoint
+
+    orig_forwards = [b.forward for b in model.blocks]
+
+    def _make_wrapped(blk, orig_fwd):
+        def wrapped(*args, **kwargs):
+            if not torch.is_grad_enabled():
+                return orig_fwd(*args, **kwargs)
+            first_call = [True]
+
+            def run_fn(*a):
+                if first_call[0]:
+                    first_call[0] = False
+                    return orig_fwd(*a, **kwargs)
+                saved = []
+                for m in blk.modules():
+                    fh = getattr(m, "_forward_hooks", None)
+                    if fh:
+                        rem = [k for k, v in fh.items() if _is_eap_activation_hook_fn(v)]
+                        if rem:
+                            saved.append((m, [(k, fh.pop(k)) for k in rem]))
+                try:
+                    return orig_fwd(*a, **kwargs)
+                finally:
+                    for m, pairs in saved:
+                        for k, v in pairs:
+                            m._forward_hooks[k] = v
+
+            return checkpoint(run_fn, *args, use_reentrant=False)
+
+        return wrapped
+
+    for blk, of in zip(model.blocks, orig_forwards):
+        blk.forward = _make_wrapped(blk, of)
+    try:
+        yield
+    finally:
+        for blk, of in zip(model.blocks, orig_forwards):
+            blk.forward = of
+
+
 def render_prompt(tok, user_prompt: str, sys_prompt: Optional[str] = None) -> str:
     msgs = []
     if sys_prompt is not None:

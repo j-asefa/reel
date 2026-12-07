@@ -768,4 +768,53 @@ def test_staged_swap_and_host_memory_accounting():
     assert (vm_ram_gib - expected_peak_load_gib) > 65.0
 
 
+def test_block_checkpoint_context_zero_diff(monkeypatch):
+    """Verify EL.block_checkpoint_context produces 0.0 bit-for-bit identical scores
+    on P-2M-EAP, P-2M-NODE, and P-2M-ACT (m=2) while eliminating 40-layer split-QKV VRAM bloat."""
+    _patch_cuda_zeros_for_cpu(monkeypatch)
+    eap_env = os.environ.get("EAPIG_UPSTREAM_DIR")
+    if not eap_env:
+        pytest.skip("EAPIG_UPSTREAM_DIR not set")
+    eap_dir = Path(eap_env)
+    with tempfile.TemporaryDirectory(prefix="eapig_chk_") as td:
+        pdir = Path(td) / "patched"
+        shutil.copytree(eap_dir, pdir, ignore=shutil.ignore_patterns("__pycache__"))
+        subprocess.run(["git", "-c", "safe.directory=*", "-C", str(pdir), "apply", str(EL.patch_path())], check=True)
+        import run_g0 as G0
+
+        eap = G0.load_isolated_eap(pdir / "src", "eap_chk_unit")
+        _, ht, _, _ = _make_synthetic_qwen3_ht(seed=7)
+        w_base = EL.snapshot_tl_adapted_cpu(ht)
+        with torch.no_grad():
+            for k, p in ht.named_parameters():
+                if k in w_base:
+                    p.add_(0.05 * torch.randn_like(p))
+        w_em = EL.snapshot_tl_adapted_cpu(ht)
+        cfn = EL.make_two_model_corrupted_fn(ht, w_base, w_em)
+        EL.set_requires_grad_mode(ht, "embed_ln")
+        row = (["a b c d e f"], ["a b c d e f"], [{"sign": 1.0, "prompt_len_with_bos": 4, "target_ids": [5, 6, 7]}])
+        metric_fn = lambda logits, cl, lens, lab: logits[0, -1, 10] - logits[0, -1, 20]
+
+        g_ref_e = eap["graph"].Graph.from_model(ht)
+        g_chk_e = eap["graph"].Graph.from_model(ht)
+        eap["attribute"].attribute(ht, g_ref_e, [row], metric_fn, method="EAP", quiet=True, corrupted_fn=cfn)
+        with EL.block_checkpoint_context(ht):
+            eap["attribute"].attribute(ht, g_chk_e, [row], metric_fn, method="EAP", quiet=True, corrupted_fn=cfn)
+        assert torch.equal(g_ref_e.scores, g_chk_e.scores)
+
+        g_ref_n = eap["graph"].Graph.from_model(ht, neuron_level=True)
+        g_chk_n = eap["graph"].Graph.from_model(ht, neuron_level=True)
+        eap["attribute_node"].attribute_node(ht, g_ref_n, [row], metric_fn, method="EAP", neuron=True, quiet=True, corrupted_fn=cfn)
+        with EL.block_checkpoint_context(ht):
+            eap["attribute_node"].attribute_node(ht, g_chk_n, [row], metric_fn, method="EAP", neuron=True, quiet=True, corrupted_fn=cfn)
+        assert torch.equal(g_ref_n.neurons_scores, g_chk_n.neurons_scores)
+
+        g_ref_a = eap["graph"].Graph.from_model(ht)
+        g_chk_a = eap["graph"].Graph.from_model(ht)
+        eap["attribute"].attribute(ht, g_ref_a, [row], metric_fn, method="EAP-IG-activations", ig_steps=2, quiet=True, corrupted_fn=cfn)
+        with EL.block_checkpoint_context(ht):
+            eap["attribute"].attribute(ht, g_chk_a, [row], metric_fn, method="EAP-IG-activations", ig_steps=2, quiet=True, corrupted_fn=cfn)
+        assert torch.equal(g_ref_a.scores, g_chk_a.scores)
+
+
 

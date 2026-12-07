@@ -418,7 +418,7 @@ def _run_worker_body(
         t0 = time.time()
         EL.set_requires_grad_mode(ht, req_mode)
         acc = None
-        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16), EL.block_checkpoint_context(ht):
             for ri in indices:
                 kw = {"method": method, "quiet": True}
                 if ig_steps is not None:
@@ -439,7 +439,7 @@ def _run_worker_body(
         t0 = time.time()
         EL.set_requires_grad_mode(ht, req_mode)
         acc = None
-        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16), EL.block_checkpoint_context(ht):
             for ri in indices:
                 kw = {"method": method, "neuron": True, "quiet": True}
                 if ig_steps is not None:
@@ -474,7 +474,7 @@ def _run_worker_body(
         EL.set_requires_grad_mode(ht, "embed_ln")
         acc_act = None
         acc_act_sub5 = None
-        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16), EL.block_checkpoint_context(ht):
             for ri in my_idx:
                 eap_pat["attribute"].attribute(
                     ht, g_pat_edge, [rows_unfr[ri]], metric_fn,
