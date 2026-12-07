@@ -1,5 +1,5 @@
 diff --git a/src/eap/attribute.py b/src/eap/attribute.py
-index c24d54e..c5831a0 100644
+index c24d54e..046241c 100644
 --- a/src/eap/attribute.py
 +++ b/src/eap/attribute.py
 @@ -43,7 +43,8 @@ def get_scores_exact(model: HookedTransformer, graph: Graph, dataloader:DataLoad
@@ -31,7 +31,7 @@ index c24d54e..c5831a0 100644
  
      if 'mean' in intervention:
          assert intervention_dataloader is not None, "Intervention dataloader must be provided for mean interventions"
-@@ -207,19 +209,26 @@ def get_scores_ig_activations(model: HookedTransformer, graph: Graph, dataloader
+@@ -207,19 +209,30 @@ def get_scores_ig_activations(model: HookedTransformer, graph: Graph, dataloader
  
          (_, _, bwd_hooks), activation_difference = make_hooks_and_matrices(model, graph, batch_size, n_pos, scores)
          (fwd_hooks_corrupted, _, _), activations_corrupted = make_hooks_and_matrices(model, graph, batch_size, n_pos, scores)
@@ -49,8 +49,10 @@ index c24d54e..c5831a0 100644
 +                with model.hooks(fwd_hooks=fwd_hooks_corrupted):
 +                    _ = (corrupted_fn or model)(corrupted_tokens, attention_mask=attention_mask)
 +            activation_difference += activations_corrupted
-+        if activations_corrupted.is_cuda:
-+            activations_corrupted = activations_corrupted.detach().to('cpu', pin_memory=True)
++        _corrupted_on_cuda = activations_corrupted.is_cuda
++        activations_corrupted = activations_corrupted.detach().cpu()
++        if _corrupted_on_cuda:
++            activations_corrupted = activations_corrupted.pin_memory()
 +            torch.cuda.empty_cache()
  
 -        with model.hooks(fwd_hooks=fwd_hooks_clean):
@@ -63,13 +65,15 @@ index c24d54e..c5831a0 100644
 +            activation_difference -= activations_clean
 +            if 'mean' in intervention:
 +                activation_difference += means
-+        if activations_clean.is_cuda:
-+            activations_clean = activations_clean.detach().to('cpu', pin_memory=True)
++        _clean_on_cuda = activations_clean.is_cuda
++        activations_clean = activations_clean.detach().cpu()
++        if _clean_on_cuda:
++            activations_clean = activations_clean.pin_memory()
 +            torch.cuda.empty_cache()
  
          def output_interpolation_hook(k: int, clean: torch.Tensor, corrupted: torch.Tensor):
              def hook_fn(activations: torch.Tensor, hook):
-@@ -236,18 +245,18 @@ def get_scores_ig_activations(model: HookedTransformer, graph: Graph, dataloader
+@@ -236,18 +249,18 @@ def get_scores_ig_activations(model: HookedTransformer, graph: Graph, dataloader
              nodeslist.append(graph.nodes[f'm{layer}'])
  
          for node in nodeslist:
@@ -91,7 +95,7 @@ index c24d54e..c5831a0 100644
  
      scores /= total_items
      scores /= total_steps
-@@ -418,7 +427,8 @@ allowed_aggregations = {'sum', 'mean'}
+@@ -418,7 +431,8 @@ allowed_aggregations = {'sum', 'mean'}
  def attribute(model: HookedTransformer, graph: Graph, dataloader: DataLoader, metric: Callable[[Tensor], Tensor], 
                method: Literal['EAP', 'EAP-IG-inputs', 'clean-corrupted', 'EAP-IG-activations', 'information-flow-routes', 'exact'], 
                intervention: Literal['patching', 'zero', 'mean','mean-positional']='patching', aggregation='sum', 
@@ -101,7 +105,7 @@ index c24d54e..c5831a0 100644
      assert model.cfg.use_attn_result, "Model must be configured to use attention result (model.cfg.use_attn_result)"
      assert model.cfg.use_split_qkv_input, "Model must be configured to use split qkv inputs (model.cfg.use_split_qkv_input)"
      assert model.cfg.use_hook_mlp_in, "Model must be configured to use hook MLP in (model.cfg.use_hook_mlp_in)"
-@@ -432,7 +442,8 @@ def attribute(model: HookedTransformer, graph: Graph, dataloader: DataLoader, me
+@@ -432,7 +446,8 @@ def attribute(model: HookedTransformer, graph: Graph, dataloader: DataLoader, me
      # This means that scores are a [n_src_nodes, n_dst_nodes] tensor
      if method == 'EAP':
          scores = get_scores_eap(model, graph, dataloader, metric, intervention=intervention, 
@@ -111,7 +115,7 @@ index c24d54e..c5831a0 100644
      elif method == 'EAP-IG-inputs':
          if intervention != 'patching':
              raise ValueError(f"intervention must be 'patching' for EAP-IG-inputs, but got {intervention}")
-@@ -443,7 +454,8 @@ def attribute(model: HookedTransformer, graph: Graph, dataloader: DataLoader, me
+@@ -443,7 +458,8 @@ def attribute(model: HookedTransformer, graph: Graph, dataloader: DataLoader, me
          scores = get_scores_clean_corrupted(model, graph, dataloader, metric, quiet=quiet)
      elif method == 'EAP-IG-activations':
          scores = get_scores_ig_activations(model, graph, dataloader, metric, steps=ig_steps, intervention=intervention, 

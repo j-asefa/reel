@@ -201,6 +201,11 @@ def eap_pair():
 def test_patch_sha256_and_clean_apply(eap_pair):
     sha = EL.verify_patch_sha256()
     assert len(sha) == 64
+    patch_text = EL.patch_path().read_text()
+    # Guard against Tensor.to(..., pin_memory=...) TypeError on CUDA (antelope P1/P2)
+    assert "pin_memory=True" not in patch_text
+    assert ".detach().cpu()" in patch_text
+    assert ".pin_memory()" in patch_text
     orig_pkg, patched_pkg = eap_pair
     assert orig_pkg["attribute"] is not patched_pkg["attribute"]
 

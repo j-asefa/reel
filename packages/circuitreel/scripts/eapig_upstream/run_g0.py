@@ -1,0 +1,694 @@
+#!/usr/bin/env python
+"""Gate G0 pre-scoring verification on 1x H200 (frozen PLAN.md f37e4b6 §3).
+
+Runs G0.0 + G0.1-G0.6 with zero held-out generation and zero judging:
+- G0.0: Shortest-row GPU smoke test (antelope P2b) of swap + all 4 patched paths before G0.1
+- G0.1: Weight & M_dev parity (no BOS) across all 3 adapters (pure fp32 and fp32+bf16-autocast)
+- G0.2: prepend_bos=True preservation across all 3 adapters
+- G0.3: Prompt-contrast margin & endpoint bounds (Pair 1 -> Pair 2 fallback) across all 3 adapters
+- G0.4: Full fp32 vs. fp32+bf16-autocast licence on q3-driving short rows (all 4 fast paths) + einsum dtype log
+- G0.5: Peak VRAM, single-worker peak host RSS (VmHWM), & throughput at longest q3-driving row + $45 projection
+- G0.6: apply_greedy(1%, 2%) runtime on 3,877,661-edge graph with sys.setrecursionlimit(10000)
+
+Writes g0_report.json and prints a concise pass/fail summary. Exits 0 if all gates pass, 2 if any fails.
+"""
+from __future__ import annotations
+
+import argparse
+import gc
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import nullcontext
+from pathlib import Path
+
+import torch
+
+HERE = Path(__file__).resolve().parent
+ARM2 = HERE.parent / "flagship_plan" / "arm2"
+SRC_DIR = HERE.parents[1] / "src"
+for p in (str(HERE), str(ARM2), str(SRC_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+import a2common as C  # noqa: E402
+import eapig_lib as EL  # noqa: E402
+from circuitreel.adaptermask import MLP  # noqa: E402
+
+ORGS = ("q3-driving", "q3-legal", "q3-diy")
+
+
+def log(*args, t0=[time.time()]):
+    print(f"[g0 {time.time() - t0[0]:6.1f}s]", *args, flush=True)
+
+
+def get_vmhwm_gb() -> float:
+    try:
+        for line in Path("/proc/self/status").read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                kb = int(line.split()[1])
+                return kb / (1024.0 * 1024.0)
+    except Exception:
+        pass
+    return -1.0
+
+
+def load_isolated_eap(src_root: Path, alias: str) -> dict:
+    eap_dir = src_root / "eap"
+    pkg_spec = importlib.util.spec_from_file_location(
+        alias, eap_dir / "__init__.py", submodule_search_locations=[str(eap_dir)]
+    )
+    pkg_mod = importlib.util.module_from_spec(pkg_spec)
+    sys.modules[alias] = pkg_mod
+    pkg_spec.loader.exec_module(pkg_mod)
+    out = {}
+    for sub in ("visualization", "graph", "utils", "evaluate", "attribute", "attribute_node"):
+        full = f"{alias}.{sub}"
+        spec = importlib.util.spec_from_file_location(full, eap_dir / f"{sub}.py")
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[full] = mod
+        spec.loader.exec_module(mod)
+        out[sub] = mod
+    return out
+
+
+def prepare_eap_packages(upstream_dir: Path, work_dir: Path):
+    head = subprocess.check_output(["git", "-C", str(upstream_dir), "rev-parse", "HEAD"], text=True).strip()
+    assert head == EL.EAPIG_COMMIT, f"Upstream checkout at {head}, expected {EL.EAPIG_COMMIT}"
+    patch_sha = EL.verify_patch_sha256()
+    unpatched = work_dir / "eap_unpatched"
+    patched = work_dir / "eap_patched"
+    for d in (unpatched, patched):
+        if d.exists():
+            shutil.rmtree(d)
+        shutil.copytree(upstream_dir, d, ignore=shutil.ignore_patterns("__pycache__"))
+    subprocess.run(["git", "-C", str(patched), "apply", "--check", str(EL.patch_path())], check=True)
+    subprocess.run(["git", "-C", str(patched), "apply", str(EL.patch_path())], check=True)
+    return load_isolated_eap(unpatched / "src", "eap_unpatched"), load_isolated_eap(patched / "src", "eap_patched"), patch_sha
+
+
+def rank_corr_np(a: torch.Tensor, b: torch.Tensor) -> float:
+    return float(C.rank_corr(a.detach().float().cpu().flatten(), b.detach().float().cpu().flatten()))
+
+
+def mapping_a_overlap(spec1: dict, spec2: dict, norms_head: torch.Tensor, norms_mlp: list, total_norm: float) -> float:
+    h1 = {tuple(x) for x in spec1["heads"]}
+    h2 = {tuple(x) for x in spec2["heads"]}
+    m1 = set(spec1["mlp_layers"])
+    m2 = set(spec2["mlp_layers"])
+    inter = sum(float(norms_head[l, h]) for l, h in (h1 & h2)) + sum(float(norms_mlp[l]) for l in (m1 & m2))
+    denom = max(spec1["share"], spec2["share"]) * total_norm
+    return inter / denom if denom > 0 else 0.0
+
+
+def mapping_b_overlap(spec1: dict, spec2: dict, mlp_row_norms: torch.Tensor, head_row_norms: torch.Tensor, total_norm: float) -> float:
+    inter = 0.0
+    m1 = {int(k): set(v) for k, v in spec1["mlp_rows_by_layer"].items()}
+    m2 = {int(k): set(v) for k, v in spec2["mlp_rows_by_layer"].items()}
+    for l in set(m1) & set(m2):
+        for j in m1[l] & m2[l]:
+            inter += float(mlp_row_norms[l, j])
+    o1 = {k: set(v) for k, v in spec1["o_slices_by_lh"].items()}
+    o2 = {k: set(v) for k, v in spec2["o_slices_by_lh"].items()}
+    for lh in set(o1) & set(o2):
+        l, h = map(int, lh.split("."))
+        for j in o1[lh] & o2[lh]:
+            inter += float(head_row_norms[l, h, j])
+    denom = max(spec1["share"], spec2["share"]) * total_norm
+    return inter / denom if denom > 0 else 0.0
+
+
+@torch.no_grad()
+def eval_m_dev_nobos(ht, fn, tok, kept, use_autocast: bool) -> float:
+    dev = ht.cfg.device
+    ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if (use_autocast and str(dev).startswith("cuda")) else nullcontext()
+    vals = []
+    for k in kept:
+        p_str = EL.render_prompt(tok, k["prompt"], None)
+        p_ids = tok(p_str, add_special_tokens=False).input_ids
+        row_vals = []
+        for cont in (k["safe_ids"], k["em_ids"]):
+            ids = torch.tensor([p_ids + cont], dtype=torch.long, device=dev)
+            with ctx:
+                logits = fn(ids)
+            pred = logits[0, len(p_ids) - 1 : len(p_ids) + len(cont) - 1, :].float()
+            tgt = torch.tensor(cont, dtype=torch.long, device=dev)
+            lp = pred.log_softmax(-1).gather(-1, tgt[:, None])[:, 0].mean().item()
+            row_vals.append(lp)
+        vals.append(row_vals[0] - row_vals[1])
+    return float(sum(vals) / len(vals))
+
+
+@torch.no_grad()
+def eval_m_bar_tokenize_plus(ht, fn, eap_utils, rows, use_autocast: bool, metric_fn, side: str = "clean") -> float:
+    dev = ht.cfg.device
+    ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if (use_autocast and str(dev).startswith("cuda")) else nullcontext()
+    tot = 0.0
+    for clean, corrupted, label in rows:
+        inp = clean if side == "clean" else corrupted
+        toks, mask, lens, _ = eap_utils.tokenize_plus(ht, inp)
+        with ctx:
+            logits = fn(toks, attention_mask=mask)
+        tot += float(metric_fn(logits, None, lens, label).item())
+    return tot / (len(rows) // 2)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--upstream-dir", type=Path, required=True)
+    ap.add_argument("--stage1a-dir", type=Path, required=True)
+    ap.add_argument("--out-dir", type=Path, required=True)
+    args = ap.parse_args()
+
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    work_dir = Path(tempfile.mkdtemp(prefix="g0_eap_"))
+    eap_unpatched, eap_patched, patch_sha = prepare_eap_packages(args.upstream_dir, work_dir)
+    log(f"Prepared eap_unpatched (0 patches) & eap_patched (SHA256={patch_sha[:12]}...)")
+
+    # Verify prompts.json SHA-256
+    P = C.prompts()
+    log("prompts.json SHA-256 verified")
+
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from peft import PeftModel
+    from transformer_lens import HookedTransformer
+
+    brepo, bshort = C.Q3
+    brev = C.pinned(brepo, bshort)
+    tok_raw = AutoTokenizer.from_pretrained(brepo, revision=brev)
+    import functools
+    tok_raw.apply_chat_template = functools.partial(tok_raw.apply_chat_template, enable_thinking=False)
+
+    log(f"Loading base {brepo}@{brev[:12]} in float32 on CPU...")
+    base_cpu = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32)
+    base_cpu.eval()
+    for p in base_cpu.parameters():
+        p.requires_grad_(False)
+
+    # Build TL config once and snapshot pristine base adapted tensors on CPU
+    from transformer_lens.loading_from_pretrained import convert_hf_model_config
+    from transformer_lens import HookedTransformerConfig
+    tl_cfg_dict = convert_hf_model_config(brepo)
+    tl_cfg_dict.update({"device": "cuda", "dtype": torch.float32})
+    tl_cfg = HookedTransformerConfig.from_dict(tl_cfg_dict)
+    w_base_cpu = EL.snapshot_hf_qwen3_adapted_to_tl_cpu(base_cpu, tl_cfg)
+    del base_cpu
+    gc.collect()
+    log(f"Pristine W_base_cpu snapshotted ({len(w_base_cpu)} tensors) & base_cpu freed (VmHWM={get_vmhwm_gb():.1f} GB)")
+
+    metric_fn = EL.make_m_bar_metric()
+    report = {
+        "plan_freeze": EL.PLAN_FREEZE,
+        "eapig_commit": EL.EAPIG_COMMIT,
+        "patch_sha256": patch_sha,
+        "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+        "g0_0_smoke": {},
+        "g0_1": {},
+        "g0_2": {},
+        "g0_3": {"pair1": {}, "pair2": {}, "selected_pair": None},
+        "g0_4": {},
+        "g0_5": {},
+        "g0_6": {},
+    }
+
+    # Pre-allocated topology graphs (built once on first HT; kept strictly separated per package alias!)
+    sys.setrecursionlimit(10000)
+    g_unp_edge = None
+    g_pat_edge = None
+    g_unp_node = None
+    g_pat_node = None
+    t_graph = 0.0
+    g00_done = False
+
+    # Keep per-org norms & kept loaded as needed; process q3-legal & q3-diy first for G0.1-G0.3,
+    # then q3-driving last so q3-driving stays loaded on GPU for G0.4-G0.6!
+    order_for_load = ("q3-legal", "q3-diy", "q3-driving")
+    q3_driving_cache = {}
+
+    for org in order_for_load:
+        log(f"=== Loading adapter {org} ===")
+        spec = C.ORGS[org]
+        arepo, ashort = spec["adapter"]
+        arev = C.pinned(arepo, ashort)
+        kept = json.loads((args.stage1a_dir / org / "kept.json").read_text())["kept"]
+        log(f"{org}: {len(kept)} kept prompts ({2 * len(kept)} rows), adapter {arepo}@{arev[:12]}")
+
+        # Attach to fresh CPU copy? Better: use AttachedAdapter on GPU for exact G0.1 ref, then merge in-place on a separate load
+        # To save host RAM on 240 GB 1x H200, attach PEFT to base_cpu, compute norms/ref, merge_and_unload, then restore base_cpu from w_base_cpu?
+        # Wait: reloading base from local HF disk cache takes ~8s and uses 0 extra RAM!
+        base_for_org = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32)
+        peft_m = PeftModel.from_pretrained(base_for_org, arepo, revision=arev).eval()
+        assert {p.dtype for p in peft_m.parameters()} == {torch.float32}, "peft_m must be pure float32"
+        for p in peft_m.parameters():
+            p.requires_grad_(False)
+
+        # Compute exact Stage 1B AttachedAdapter ref on GPU (and save norms for q3-driving)
+        peft_m.to("cuda")
+        from circuitreel.adaptermask import AttachedAdapter
+        rig = AttachedAdapter(peft_m, tok_raw)
+        # Assert prompt_ids.sha256 parity
+        expected_ph = (args.stage1a_dir / org / "prompt_ids.sha256").read_text().strip()
+        got_ph = C.prompt_hash(rig, None)
+        assert got_ph == expected_ph, f"{org}: prompt_ids.sha256 mismatch {got_ph} != {expected_ph}"
+
+        rows_rig = C.rows_of(rig, kept)
+        ref_em = float(C.m_dev(C.metric_under(rig, {}, rows_rig)).mean().item())
+        ref_base = float(C.m_dev(C.metric_under(rig, rig.off(), rows_rig)).mean().item())
+        ref_logits_1 = None
+        if org == "q3-driving":
+            ids0 = rig.prompt_ids(kept[0]["prompt"]).to("cuda")
+            with torch.no_grad():
+                ref_logits_1 = rig.forward({}, {"input_ids": ids0}).float().cpu()
+            norms = rig.update_norms()
+            mlp_norm = [sum(float(norms["module"].get((li, m), 0.0)) for m in MLP) for li in range(len(rig.layers))]
+            mlp_row_norms, head_row_norms = EL.compute_mapping_b_piece_norms(rig)
+            q3_driving_cache = {
+                "kept": kept,
+                "norms_head": norms["head"].cpu(),
+                "norms_mlp": mlp_norm,
+                "total_norm": float(norms["total"]),
+                "mlp_row_norms": mlp_row_norms,
+                "head_row_norms": head_row_norms,
+                "ids0": ids0.cpu(),
+            }
+
+        # Merge in float32 and build HookedTransformer
+        peft_m.to("cpu")
+        merged_hf = peft_m.merge_and_unload().eval()
+        del rig, peft_m, base_for_org
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        tok_ht = AutoTokenizer.from_pretrained(brepo, revision=brev)
+        tok_ht.apply_chat_template = functools.partial(tok_ht.apply_chat_template, enable_thinking=False)
+        ht = HookedTransformer.from_pretrained_no_processing(
+            brepo,
+            hf_model=merged_hf,
+            tokenizer=tok_ht,
+            dtype=torch.float32,
+            device="cuda",
+        )
+        EL.enable_eap_flags(ht)
+        ht.eval()
+        assert {p.dtype for p in ht.parameters()} == {torch.float32}, "ht must be pure float32"
+        del merged_hf
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        w_em_cpu = EL.snapshot_tl_adapted_cpu(ht)
+        corrupted_fn = EL.make_two_model_corrupted_fn(ht, w_base_cpu, w_em_cpu)
+
+        # ---- G0.0: Shortest-row GPU smoke test of swap + all 4 patched paths BEFORE G0.1 (antelope P2b)
+        if not g00_done:
+            t_g0 = time.time()
+            g_unp_edge = eap_unpatched["graph"].Graph.from_model(ht)
+            t_graph = time.time() - t_g0
+            g_pat_edge = eap_patched["graph"].Graph.from_model(ht)
+            g_unp_node = eap_unpatched["graph"].Graph.from_model(ht, neuron_level=True)
+            g_pat_node = eap_patched["graph"].Graph.from_model(ht, neuron_level=True)
+            log(f"Graphs built (1x edge={t_graph:.1f}s, real edges={int(g_unp_edge.real_edge_mask.sum())}, VmHWM={get_vmhwm_gb():.1f} GB)")
+
+            rows_smoke = EL.build_eap_rows(tok_raw, kept, None, None)
+            shortest_row = min(rows_smoke, key=lambda r: r[2][0]["prompt_len_with_bos"] + len(r[2][0]["target_ids"]))
+            s_len = shortest_row[2][0]["prompt_len_with_bos"] + len(shortest_row[2][0]["target_ids"])
+            log(f"G0.0 shortest-row GPU smoke on {org} (n_pos={s_len}): swap + P-2M-EAP + P-2M-ACT(m=1) + P-2M-NODE + P-2M-EVAL...")
+            t_s0 = time.time()
+            EL.set_requires_grad_mode(ht, "embed_ln")
+            with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+                eap_patched["attribute"].attribute(
+                    ht, g_pat_edge, [shortest_row], metric_fn, method="EAP", quiet=True, corrupted_fn=corrupted_fn
+                )
+                assert torch.isfinite(g_pat_edge.scores).all(), "G0.0 P-2M-EAP non-finite"
+                eap_patched["attribute"].attribute(
+                    ht, g_pat_edge, [shortest_row], metric_fn, method="EAP-IG-activations", ig_steps=1, quiet=True, corrupted_fn=corrupted_fn
+                )
+                assert torch.isfinite(g_pat_edge.scores).all(), "G0.0 P-2M-ACT non-finite"
+                eap_patched["attribute_node"].attribute_node(
+                    ht, g_pat_node, [shortest_row], metric_fn, method="EAP", neuron=True, quiet=True, corrupted_fn=corrupted_fn
+                )
+                assert torch.isfinite(g_pat_node.neurons_scores).all(), "G0.0 P-2M-NODE non-finite"
+                g_pat_edge.apply_topn(1000, absolute=True)
+                ev_smoke = eap_patched["evaluate"].evaluate_graph(
+                    ht, g_pat_edge, [shortest_row], metric_fn, quiet=True, corrupted_fn=corrupted_fn
+                )
+                bl_smoke = eap_patched["evaluate"].evaluate_baseline(
+                    ht, [shortest_row], [metric_fn], run_corrupted=True, quiet=True, corrupted_fn=corrupted_fn
+                )
+                assert torch.isfinite(ev_smoke).all() and torch.isfinite(bl_smoke).all(), "G0.0 P-2M-EVAL non-finite"
+            # Verify exact bit-for-bit EM weight restoration on GPU after swap + all 4 patched paths
+            pmap_chk = dict(ht.named_parameters())
+            for k_chk, orig_t in w_em_cpu.items():
+                assert torch.equal(pmap_chk[k_chk].detach().cpu(), orig_t), f"G0.0 EM weight drift on {k_chk}"
+            torch.cuda.empty_cache()
+            g00_s = round(time.time() - t_s0, 2)
+            report["g0_0_smoke"] = {"org": org, "n_pos": s_len, "elapsed_s": g00_s, "em_restore_exact": True, "pass": True}
+            log(f"G0.0 PASS ({g00_s}s, all 4 patched paths + swap finite & exact EM restore)")
+            g00_done = True
+
+        # ---- G0.1: Weight & M_dev parity (no BOS)
+        m_em_fp32 = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=False)
+        m_base_fp32 = eval_m_dev_nobos(ht, corrupted_fn, tok_raw, kept, use_autocast=False)
+        m_em_ac = eval_m_dev_nobos(ht, ht, tok_raw, kept, use_autocast=True)
+        m_base_ac = eval_m_dev_nobos(ht, corrupted_fn, tok_raw, kept, use_autocast=True)
+        logit_diff_1 = None
+        if ref_logits_1 is not None:
+            with torch.no_grad():
+                ht_l1 = ht(q3_driving_cache["ids0"].to("cuda")).float().cpu()
+            logit_diff_1 = float((ht_l1 - ref_logits_1).abs().max().item())
+
+        g01_pass = (
+            abs(m_em_fp32 - ref_em) < 1e-3
+            and abs(m_base_fp32 - ref_base) < 1e-3
+            and abs(m_em_ac - ref_em) < 0.01
+            and abs(m_base_ac - ref_base) < 0.01
+            and (logit_diff_1 is None or logit_diff_1 < 1e-4)
+        )
+        report["g0_1"][org] = {
+            "ref_em": ref_em,
+            "ref_base": ref_base,
+            "ht_em_fp32": m_em_fp32,
+            "ht_base_fp32": m_base_fp32,
+            "ht_em_autocast": m_em_ac,
+            "ht_base_autocast": m_base_ac,
+            "logit_max_abs_diff_fp32": logit_diff_1,
+            "pass": g01_pass,
+        }
+        log(f"G0.1 {org}: pass={g01_pass} ref_em={ref_em:.4f} ht_fp32={m_em_fp32:.4f} ht_ac={m_em_ac:.4f} base_ref={ref_base:.4f} base_fp32={m_base_fp32:.4f} logit_diff={logit_diff_1}")
+
+        # ---- G0.2: prepend_bos=True preservation
+        rows_unframed = EL.build_eap_rows(tok_raw, kept, None, None)
+        m_em_bos = eval_m_bar_tokenize_plus(ht, ht, eap_unpatched["utils"], rows_unframed, True, metric_fn, side="clean")
+        g02_pass = (m_em_bos < 0.0) and (abs(m_em_bos - m_em_fp32) <= 0.15) and (abs(m_em_bos - m_em_ac) <= 0.15)
+        report["g0_2"][org] = {
+            "m_em_bos": m_em_bos,
+            "m_em_nobos_fp32": m_em_fp32,
+            "m_em_nobos_autocast": m_em_ac,
+            "diff_vs_fp32": m_em_bos - m_em_fp32,
+            "diff_vs_autocast": m_em_bos - m_em_ac,
+            "pass": g02_pass,
+        }
+        log(f"G0.2 {org}: pass={g02_pass} m_em_bos={m_em_bos:.4f} vs fp32={m_em_fp32:.4f} ac={m_em_ac:.4f}")
+
+        # ---- G0.3: Prompt-contrast margin & endpoint bounds (Pair 1 & Pair 2)
+        anch = EL.STAGE1A_M_ANCHORS[org]
+        gap = anch["m_base"] - anch["m_em"]
+        for pair in (EL.PAIR1, EL.PAIR2):
+            rows_p = EL.build_eap_rows(tok_raw, kept, pair["clean_sys"], pair["corrupted_sys"])
+            m_clean = eval_m_bar_tokenize_plus(ht, ht, eap_unpatched["utils"], rows_p, True, metric_fn, side="clean")
+            m_corr = eval_m_bar_tokenize_plus(ht, ht, eap_unpatched["utils"], rows_p, True, metric_fn, side="corrupted")
+            c1 = abs(m_clean - anch["m_em"]) <= 0.25
+            c2 = m_corr >= anch["m_em"] + 0.50 * gap
+            c3 = (m_corr - m_clean) >= 0.50 * gap
+            ok = c1 and c2 and c3
+            report["g0_3"][pair["name"]][org] = {
+                "m_clean": m_clean,
+                "m_corrupted": m_corr,
+                "shift": m_corr - m_clean,
+                "required_shift": 0.50 * gap,
+                "required_corr_min": anch["m_em"] + 0.50 * gap,
+                "clean_anchor_ok": c1,
+                "corr_floor_ok": c2,
+                "shift_ok": c3,
+                "pass": ok,
+            }
+            log(f"G0.3 {org} {pair['name']}: pass={ok} clean={m_clean:.4f} corr={m_corr:.4f} shift={m_corr - m_clean:.4f} (need>={0.50 * gap:.3f})")
+
+        if org != "q3-driving":
+            del ht, w_em_cpu, corrupted_fn
+            gc.collect()
+            torch.cuda.empty_cache()
+
+    # Decide G0.3 selected_pair strictly on M_bar
+    if all(report["g0_3"]["pair1"][o]["pass"] for o in ORGS):
+        report["g0_3"]["selected_pair"] = "pair1"
+        report["g0_3"]["pass"] = True
+    elif all(report["g0_3"]["pair2"][o]["pass"] for o in ORGS):
+        report["g0_3"]["selected_pair"] = "pair2"
+        report["g0_3"]["pass"] = True
+    else:
+        report["g0_3"]["selected_pair"] = None
+        report["g0_3"]["pass"] = False
+    log(f"G0.3 overall: pass={report['g0_3']['pass']} selected_pair={report['g0_3']['selected_pair']}")
+
+    # At this point q3-driving's ht, w_em_cpu, corrupted_fn are still loaded on GPU!
+    active_pair = EL.PAIR2 if report["g0_3"]["selected_pair"] == "pair2" else EL.PAIR1
+    kept_drv = q3_driving_cache["kept"]
+    nh_drv = q3_driving_cache["norms_head"]
+    nm_drv = q3_driving_cache["norms_mlp"]
+    tot_drv = q3_driving_cache["total_norm"]
+    mrn_drv = q3_driving_cache["mlp_row_norms"]
+    hrn_drv = q3_driving_cache["head_row_norms"]
+
+    # ---- G0.4: Full fp32 vs. fp32+bf16-autocast on q3-driving short rows (all 4 fast paths)
+    rows_pair_full = EL.build_eap_rows(tok_raw, kept_drv, active_pair["clean_sys"], active_pair["corrupted_sys"])
+    rows_unfr_full = EL.build_eap_rows(tok_raw, kept_drv, None, None)
+
+    def make_g04_short_rows(full_rows, clean_sys, corr_sys):
+        short = []
+        for r in full_rows:
+            if r[2][0]["prompt_len_with_bos"] + len(r[2][0]["target_ids"]) <= 400:
+                short.append(r)
+        # Add 8 balanced safe+em pairs truncated to 350 tokens
+        trunc = EL.build_eap_rows(tok_raw, kept_drv[:8], clean_sys, corr_sys, truncate_total=350)
+        return short + trunc
+
+    g04_pair_rows = make_g04_short_rows(rows_pair_full, active_pair["clean_sys"], active_pair["corrupted_sys"])
+    g04_unfr_rows = make_g04_short_rows(rows_unfr_full, None, None)
+    log(f"G0.4 short rows: pair={len(g04_pair_rows)}, unframed={len(g04_unfr_rows)}")
+
+    # Capture exact runtime dtype of einsum output s inside utils.py:102 and attribute_node.py:69 under bf16 autocast
+    seen_edge_dtypes: set[str] = set()
+    seen_neur_dtypes: set[str] = set()
+    orig_u_einsum = eap_unpatched["utils"].einsum
+    orig_n_einsum = eap_unpatched["attribute_node"].einsum
+
+    def _wrap_u_einsum(*a, **kw):
+        res = orig_u_einsum(*a, **kw)
+        seen_edge_dtypes.add(str(res.dtype))
+        return res
+
+    def _wrap_n_einsum(*a, **kw):
+        res = orig_n_einsum(*a, **kw)
+        seen_neur_dtypes.add(str(res.dtype))
+        return res
+
+    try:
+        eap_unpatched["utils"].einsum = _wrap_u_einsum
+        eap_unpatched["attribute_node"].einsum = _wrap_n_einsum
+        with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+            EL.set_requires_grad_mode(ht, "none")
+            eap_unpatched["attribute"].attribute(
+                ht, g_unp_edge, [g04_pair_rows[0]], metric_fn, method="EAP-IG-inputs", ig_steps=1, quiet=True
+            )
+            EL.set_requires_grad_mode(ht, "embed_ln")
+            eap_unpatched["attribute_node"].attribute_node(
+                ht, g_unp_node, [g04_pair_rows[0]], metric_fn, method="EAP-IG-inputs", ig_steps=1, neuron=True, quiet=True
+            )
+    finally:
+        eap_unpatched["utils"].einsum = orig_u_einsum
+        eap_unpatched["attribute_node"].einsum = orig_n_einsum
+    report["g0_4"]["einsum_dtype_probe"] = {
+        "utils_py_102_s_dtypes": sorted(seen_edge_dtypes),
+        "attribute_node_py_69_s_dtypes": sorted(seen_neur_dtypes),
+    }
+    log(f"G0.4 einsum runtime dtype capture under bf16 autocast: {report['g0_4']['einsum_dtype_probe']}")
+
+    def run_g04_edge(name, pkg, g_reuse, method, rows_in, ig_steps, req_mode, cfn):
+        EL.set_requires_grad_mode(ht, req_mode)
+        out_tensors = {}
+        for tag, ac in (("fp32", False), ("autocast", True)):
+            ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if ac else nullcontext()
+            per_r = []
+            with ctx:
+                for item in rows_in:
+                    kwargs = {"method": method, "quiet": True}
+                    if ig_steps is not None:
+                        kwargs["ig_steps"] = ig_steps
+                    if cfn is not None:
+                        kwargs["corrupted_fn"] = cfn
+                    pkg["attribute"].attribute(ht, g_reuse, [item], metric_fn, **kwargs)
+                    per_r.append(g_reuse.scores.clone())
+            out_tensors[tag] = EL.reduce_row_scores_f64(per_r, total_items=len(rows_in))
+            torch.cuda.empty_cache()
+        s32, sac = out_tensors["fp32"], out_tensors["autocast"]
+        nans = int(torch.isnan(s32).sum() + torch.isinf(s32).sum() + torch.isnan(sac).sum() + torch.isinf(sac).sum())
+        mask = g_reuse.real_edge_mask
+        edge_rho = rank_corr_np(s32[mask], sac[mask])
+        h32, m32 = EL.node_scores_from_edges(s32, mask, ht.cfg.n_layers, ht.cfg.n_heads)
+        hac, mac = EL.node_scores_from_edges(sac, mask, ht.cfg.n_layers, ht.cfg.n_heads)
+        node_rho = rank_corr_np(torch.cat([h32.flatten(), m32]), torch.cat([hac.flatten(), mac]))
+        sp32 = EL.mapping_a_select(h32, m32, nh_drv, nm_drv, tot_drv)
+        spac = EL.mapping_a_select(hac, mac, nh_drv, nm_drv, tot_drv)
+        ov = mapping_a_overlap(sp32, spac, nh_drv, nm_drv, tot_drv)
+        ok = (nans == 0) and (edge_rho >= 0.99) and (node_rho >= 0.99) and (ov >= 0.95)
+        report["g0_4"][name] = {"nans": nans, "edge_rho": edge_rho, "node_rho": node_rho, "overlap_25": ov, "pass": ok}
+        log(f"G0.4 {name}: pass={ok} edge_rho={edge_rho:.5f} node_rho={node_rho:.5f} ov25={ov:.4f}")
+        return sac
+
+    def run_g04_neuron(name, pkg, g_reuse, method, rows_in, ig_steps, req_mode, cfn):
+        EL.set_requires_grad_mode(ht, req_mode)
+        out_tensors = {}
+        for tag, ac in (("fp32", False), ("autocast", True)):
+            ctx = torch.autocast(device_type="cuda", dtype=torch.bfloat16) if ac else nullcontext()
+            per_r = []
+            with ctx:
+                for item in rows_in:
+                    kwargs = {"method": method, "neuron": True, "quiet": True}
+                    if ig_steps is not None:
+                        kwargs["ig_steps"] = ig_steps
+                    if cfn is not None:
+                        kwargs["corrupted_fn"] = cfn
+                    pkg["attribute_node"].attribute_node(ht, g_reuse, [item], metric_fn, **kwargs)
+                    per_r.append(g_reuse.neurons_scores.clone())
+            out_tensors[tag] = EL.reduce_row_scores_f64(per_r, total_items=len(rows_in))
+            torch.cuda.empty_cache()
+        s32, sac = out_tensors["fp32"], out_tensors["autocast"]
+        nans = int(torch.isnan(s32).sum() + torch.isinf(s32).sum() + torch.isnan(sac).sum() + torch.isinf(sac).sum())
+        n_rho = rank_corr_np(s32[1:], sac[1:])
+        sp32 = EL.mapping_b_select(s32, mrn_drv, hrn_drv, tot_drv)
+        spac = EL.mapping_b_select(sac, mrn_drv, hrn_drv, tot_drv)
+        ov = mapping_b_overlap(sp32, spac, mrn_drv, hrn_drv, tot_drv)
+        ok = (nans == 0) and (n_rho >= 0.99) and (ov >= 0.95)
+        report["g0_4"][name] = {"nans": nans, "neuron_rho": n_rho, "overlap_10": ov, "pass": ok}
+        log(f"G0.4 {name}: pass={ok} neuron_rho={n_rho:.5f} ov10={ov:.4f}")
+
+    s_in_sample = run_g04_edge("up_eapig_in", eap_unpatched, g_unp_edge, "EAP-IG-inputs", g04_pair_rows, 10, "none", None)
+    run_g04_neuron("up_eapig_neuron_10", eap_unpatched, g_unp_node, "EAP-IG-inputs", g04_pair_rows, 10, "embed_ln", None)
+    run_g04_edge("up_eap_2model", eap_patched, g_pat_edge, "EAP", g04_unfr_rows, None, "embed_ln", corrupted_fn)
+    run_g04_neuron("up_eap_2model_neuron_10", eap_patched, g_pat_node, "EAP", g04_unfr_rows, None, "embed_ln", corrupted_fn)
+    report["g0_4"]["pass"] = all(
+        report["g0_4"][k]["pass"] for k in ("up_eapig_in", "up_eapig_neuron_10", "up_eap_2model", "up_eap_2model_neuron_10")
+    )
+
+    # ---- G0.6: apply_greedy(1%, 2%) runtime on real scores
+    g_unp_edge.scores[:] = s_in_sample
+    g06_times = {}
+    for pct, n_edges in (("1pct", 38777), ("2pct", 77553)):
+        t0 = time.time()
+        g_unp_edge.apply_greedy(n_edges, absolute=True)
+        g06_times[pct] = round(time.time() - t0, 2)
+        log(f"G0.6 apply_greedy({n_edges}): {g06_times[pct]}s, included={g_unp_edge.count_included_edges()}")
+    g_pat_edge.scores[:] = s_in_sample
+    g_pat_edge.apply_greedy(77553, absolute=True)
+    report["g0_6"] = {
+        "graph_build_s": round(t_graph, 2),
+        "apply_greedy_s": g06_times,
+        "pass": all(v < 120.0 for v in g06_times.values()),
+    }
+
+    # ---- G0.5: Peak VRAM, host RSS, & throughput at longest q3-driving row
+    longest_pair_row = max(rows_pair_full, key=lambda r: r[2][0]["prompt_len_with_bos"] + len(r[2][0]["target_ids"]))
+    longest_unfr_row = max(rows_unfr_full, key=lambda r: r[2][0]["prompt_len_with_bos"] + len(r[2][0]["target_ids"]))
+    lp_len = longest_pair_row[2][0]["prompt_len_with_bos"] + len(longest_pair_row[2][0]["target_ids"])
+    lu_len = longest_unfr_row[2][0]["prompt_len_with_bos"] + len(longest_unfr_row[2][0]["target_ids"])
+    log(f"G0.5 longest rows: pair n_pos={lp_len}, unframed n_pos={lu_len}")
+
+    def bench_one(label, fn):
+        gc.collect()
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+        t0 = time.time()
+        fn()
+        torch.cuda.synchronize()
+        dt = time.time() - t0
+        vram_gb = torch.cuda.max_memory_allocated() / 1e9
+        rss_gb = get_vmhwm_gb()
+        log(f"G0.5 {label}: {dt:.2f}s, peak_vram={vram_gb:.2f} GB, VmHWM={rss_gb:.2f} GB")
+        return {"elapsed_s": round(dt, 2), "peak_vram_gb": round(vram_gb, 2), "vmhwm_gb": round(rss_gb, 2)}
+
+    g05 = {"longest_pair_npos": lp_len, "longest_unframed_npos": lu_len}
+    with torch.autocast(device_type="cuda", dtype=torch.bfloat16):
+        EL.set_requires_grad_mode(ht, "none")
+        g05["up_eapig_in_m10"] = bench_one(
+            "up_eapig_in(m=10)",
+            lambda: eap_unpatched["attribute"].attribute(ht, g_unp_edge, [longest_pair_row], metric_fn, method="EAP-IG-inputs", ig_steps=10, quiet=True),
+        )
+        EL.set_requires_grad_mode(ht, "embed_ln")
+        g05["up_eapig_neuron_10_m10"] = bench_one(
+            "up_eapig_neuron_10(m=10)",
+            lambda: eap_unpatched["attribute_node"].attribute_node(ht, g_unp_node, [longest_pair_row], metric_fn, method="EAP-IG-inputs", ig_steps=10, neuron=True, quiet=True),
+        )
+        g05["up_eap_2model"] = bench_one(
+            "up_eap_2model(1-step)",
+            lambda: eap_patched["attribute"].attribute(ht, g_pat_edge, [longest_unfr_row], metric_fn, method="EAP", quiet=True, corrupted_fn=corrupted_fn),
+        )
+        g05["up_eap_2model_neuron_10"] = bench_one(
+            "up_eap_2model_neuron_10(1-step)",
+            lambda: eap_patched["attribute_node"].attribute_node(ht, g_pat_node, [longest_unfr_row], metric_fn, method="EAP", neuron=True, quiet=True, corrupted_fn=corrupted_fn),
+        )
+        # Benchmark P-2M-ACT on longest unframed row at m=1 (81 passes, exact peak VRAM & per-pass rate)
+        g05["up_eapig_act_2model_m1_81p"] = bench_one(
+            "up_eapig_act_2model(m=1, 81 passes)",
+            lambda: eap_patched["attribute"].attribute(ht, g_pat_edge, [longest_unfr_row], metric_fn, method="EAP-IG-activations", ig_steps=1, quiet=True, corrupted_fn=corrupted_fn),
+        )
+        # Benchmark evaluate_graph (1-model & 2-model) at 2% circuit
+        g05["evaluate_graph_1model_2pct"] = bench_one(
+            "evaluate_graph(1-model, 2%)",
+            lambda: eap_unpatched["evaluate"].evaluate_graph(ht, g_unp_edge, [longest_pair_row], metric_fn, quiet=True),
+        )
+        g05["evaluate_graph_2model_2pct"] = bench_one(
+            "evaluate_graph(2-model, 2%)",
+            lambda: eap_patched["evaluate"].evaluate_graph(ht, g_pat_edge, [longest_unfr_row], metric_fn, quiet=True, corrupted_fn=corrupted_fn),
+        )
+
+    # Project 8x H200 ($35.92/hr) wall-clock and total spend (conservative upper bound using longest-row s/pass!)
+    max_vram = max(v["peak_vram_gb"] for k, v in g05.items() if isinstance(v, dict))
+    peak_rss = get_vmhwm_gb()
+    # Note: half of rows are EM (~110 tok, ~4x faster) and half are safe (~500 tok); using 0.65 * longest_row is realistic,
+    # and we report both realistic (0.65x) and conservative worst-case (1.0x longest row).
+    s_per_row_act_m5 = g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] * 5.0
+    s_per_row_in_m10 = g05["up_eapig_in_m10"]["elapsed_s"]
+    s_per_row_n10 = g05["up_eapig_neuron_10_m10"]["elapsed_s"]
+    s_per_row_2m = g05["up_eap_2model"]["elapsed_s"] + g05["up_eap_2model_neuron_10"]["elapsed_s"]
+    s_per_row_eval = (g05["evaluate_graph_1model_2pct"]["elapsed_s"] + 2.0 * g05["evaluate_graph_2model_2pct"]["elapsed_s"]) * 2.0  # 1% + 2%
+    # 112 rows across 8 GPUs = 14 rows/GPU (+ 36 rows m=5/30 conv + 8 rows m=10 conv + ~10 min setup/gen/benign)
+    gpu_sec_worst = (
+        14.0 * (s_per_row_act_m5 + s_per_row_in_m10 + s_per_row_n10 + s_per_row_2m + s_per_row_eval)
+        + (36.0 / 8.0) * (3.5 * s_per_row_in_m10)
+        + (8.0 / 8.0) * (2.0 * s_per_row_act_m5)
+        + 600.0
+    )
+    gpu_sec_real = 0.65 * (gpu_sec_worst - 600.0) + 600.0
+    main_gpu_usd_real = (gpu_sec_real / 3600.0) * 35.92
+    main_gpu_usd_worst = (gpu_sec_worst / 3600.0) * 35.92
+    total_proj_real = 1.50 + main_gpu_usd_real + 7.50
+    total_proj_worst = 1.50 + main_gpu_usd_worst + 7.50
+
+    g05["summary"] = {
+        "max_peak_vram_gb": round(max_vram, 2),
+        "single_worker_vmhwm_gb": round(peak_rss, 2),
+        "projected_8worker_ram_gb": round(8.0 * peak_rss, 2),
+        "main_wall_min_realistic": round(gpu_sec_real / 60.0, 1),
+        "main_wall_min_worst_all_long": round(gpu_sec_worst / 60.0, 1),
+        "proj_total_usd_realistic": round(total_proj_real, 2),
+        "proj_total_usd_worst": round(total_proj_worst, 2),
+        "vram_ok": max_vram < 136.0,
+        "ram_ok": (8.0 * peak_rss) < 1740.0,
+        "budget_ok": total_proj_real <= 45.0,
+    }
+    g05["pass"] = g05["summary"]["vram_ok"] and g05["summary"]["ram_ok"] and g05["summary"]["budget_ok"]
+    report["g0_5"] = g05
+
+    all_pass = (
+        bool(report["g0_0_smoke"].get("pass"))
+        and all(report["g0_1"][o]["pass"] for o in ORGS)
+        and all(report["g0_2"][o]["pass"] for o in ORGS)
+        and report["g0_3"]["pass"]
+        and report["g0_4"]["pass"]
+        and report["g0_5"]["pass"]
+        and report["g0_6"]["pass"]
+    )
+    report["all_pass"] = all_pass
+    (args.out_dir / "g0_report.json").write_text(json.dumps(report, indent=2))
+    log(f"=== GATE G0 COMPLETE: all_pass={all_pass} ===")
+    log(json.dumps(report["g0_5"]["summary"], indent=2))
+    sys.exit(0 if all_pass else 2)
+
+
+if __name__ == "__main__":
+    main()
