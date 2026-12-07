@@ -1,8 +1,9 @@
 # Amendment 1 — Post-Gate-G0 Revision to Frozen Plan (`PLAN.md` at `f37e4b6`)
 
-* **Status:** **DRAFT 1 — Post-G0 Amendment.** Written **after** observing Gate G0 Attempt 2 (`e05344d`). **Frozen `PLAN.md` (`f37e4b6`) is NOT edited.**
+* **Status:** **DRAFT 2 — Post-G0 Amendment** (folding in `@antelope` & `@windflower` additions on top of Draft 1 `9451356`). Written **after** observing Gate G0 Attempt 2 (`e05344d`). **Frozen `PLAN.md` (`f37e4b6`) is NOT edited.**
+* **Default plan under this amendment:** **Cheap 1-step two-model arms only** (`up_eap_2model_neuron_10` judged + `up_eap_2model` diagnostic; **Option 2A**). Multi-step `up_eapig_act_2model` (**Option 1A**) is **OUT by default** and treated strictly as a **gated extra** that runs only if Re-Gate `G0-R` measures a per-pass time and swap time whose worst-case projection fits `$45.00` and the watchdog cap with real margin.
 * **Current rental / spend state:** **`0` active rentals**, nothing scheduled to launch. Spend to date: **`~$2.90`** (Gate G0 Attempt 1 `$0.21` + Gate G0 Attempt 2 `~$2.69`, both cleanly terminated).
-* **Gating condition before ANY GPU rental:** No rental of any kind launches until **(1)** the owner chooses revision over stopping on the Gate G0 negative result, **AND (2)** this amendment is reviewed, signed off, and frozen by both `@antelope` and `@windflower`, **AND (3)** Re-Gate `G0-R` runs first on `1× H200`, stops, and returns its measured table for `@antelope` + `@windflower` sign-off before any main run.
+* **Gating condition before ANY GPU rental:** No rental of any kind launches until **(1)** the owner chooses revision over stopping on the Gate G0 negative result, **AND (2)** this amendment is reviewed, signed off, and frozen by both `@antelope` and `@windflower`, **AND (3)** Re-Gate `G0-R` runs first on `1× H200`, measures per-arm seconds per pass and peak memory, stops, and returns its measured table for `@antelope` + `@windflower` sign-off before any cost is promised or any main run launches.
 
 ---
 
@@ -17,7 +18,7 @@ This amendment is written **after** Gate G0 Attempt 2 (`e05344d`, `1× H200` `us
    * Live `AttachedAdapter` ref: `ref_em = -0.256401`, `ref_base = +2.306531`.
    * `HookedTransformer` (`fp32`): `ht_em = -0.256401`, `ht_base = +2.306532` (abs diff `< 5e-7`, bar `< 1e-3`).
    * `HookedTransformer` (`fp32 + bf16 autocast`): `ht_em = -0.255594`, `ht_base = +2.305149` (abs diff `<= 0.0014`, bar `< 0.01`).
-   * *Note on `914.4s`:* G0.1 ran `136` forward passes (`68` pure `fp32` + `68` `bf16` autocast) with `68` per-row `corrupted_fn` calls (`w_base_cpu -> GPU -> w_em_cpu`, `100 GB` unpinned CPU→GPU copy per call). Because `G0.2` (`34` autocast passes, `0` swaps) took `43.7s` (`1.285 s/pass`), the remaining `~827s` confounds pure-`fp32` forward time (`t_fp32`) and swap round-trip time (`t_swap`): `t_fp32 + t_swap ≈ 12.16 s` combined (unseparated in Attempt 2).
+   * *Note on `914.4s` (`~6.72 s/pass` average):* G0.1 ran `136` forward-only passes (`68` pure `fp32` + `68` `bf16` autocast) with `68` per-row `corrupted_fn` calls (`w_base_cpu -> GPU -> w_em_cpu`, `100 GB` unpinned CPU→GPU copy per call) — averaging **`~6.72 s/pass`** (`~7 s/pass`). Because `G0.2` (`34` autocast passes, `0` swaps) took `43.7s` (`1.285 s/pass`), the remaining `~827s` confounds pure-`fp32` forward time (`t_fp32`) and swap round-trip time (`t_swap`): `t_fp32 + t_swap ≈ 12.16 s` combined (unseparated in Attempt 2). Because observed pre-fix forward-only passes ran at `1.29–6.72 s/pass`, this amendment treats `up_eapig_act_2model` (`45,360` passes) as **OUT by default** unless Re-Gate `G0-R` measures a post-fix per-pass time that fits `$45.00` worst-case (§6).
 3. **G0.2 `prepend_bos=True` preservation (`q3-legal`):** **PASS** in **`43.7s` (`1.285 s/pass`)**: `m_em_bos = -0.259044` (`-0.00264` vs. `fp32`, `-0.00345` vs. `autocast`; bar `< 0.0` and `<= 0.15`).
 4. **G0.3 prompt-contrast margin (`q3-legal` ONLY before the stop):** **FAIL on BOTH Pair 1 and Pair 2** against required `shift >= +1.2815` and `M_bar(corrupted) >= +1.0255` (`gap = 2.563`):
    * **Pair 1 (`94.4s`, `1.388 s/pass`):** `m_clean = -0.2412`, `m_corrupted = -0.2474`, **`shift = -0.0062` (`-0.2%` of gap)** — `clean_anchor_ok = True`, `corr_floor_ok = False`, `shift_ok = False`.
@@ -99,10 +100,11 @@ One additional patch is listed **outside `hannamw/EAP-IG`**, inside the pinned d
              out = (
 ```
 
-* **CPU parity verification (already passing locally):** `packages/circuitreel/tests/test_eapig_upstream_patches.py::test_tl_use_attn_result_patch_parity` verifies:
-  1. Exact SHA-256 match against `tl_use_attn_result.patch.sha256` and clean `patch --dry-run -p1` against installed `transformer-lens==3.9.0`.
-  2. On a synthetic Qwen3-topology `HookedTransformer` (`n_layers=2, n_heads=4, n_kv=2, d_head=16, d_model=64, use_attn_result=True`), patched attention `hook_result` matches unpatched `(z * w).sum(-2)` to `float32` rounding (`max_abs_diff < 1e-6`), full model logits match to `< 1e-6`, `W_O` backward gradients match to `< 1e-5`, and `P-2M-EAP` / `P-2M-NODE` attribution scores match to `< 1e-5`.
-  3. On GPU, `run_g0.sh` and `run_main_8x.sh` verify the patch SHA-256 before applying `P-TL-RESULT` (`APPLY_TL_PATCH=1`), and Re-Gate `G0-R` re-verifies `G0.1` (`fp32` `< 1e-3`, `autocast` `< 0.01`, logit `< 1e-4`) and `G0.4` (`fp32` vs. `bf16` autocast `rho >= 0.99`, `overlap >= 0.95`) under `P-TL-RESULT`.
+* **Parity tolerance & non-bit-exact disclosure (`antelope` / `windflower`):** Replacing `(z * w).sum(-2)` with `torch.einsum("bphd,hdm->bphm", z, w)` changes the floating-point summation order and is therefore **NOT bit-exact** (do not describe `P-TL-RESULT` as bit-for-bit identical to unpatched `transformer-lens`). Its numeric parity is verified to explicit tolerances:
+  1. **CPU parity unit test (already passing locally):** `packages/circuitreel/tests/test_eapig_upstream_patches.py::test_tl_use_attn_result_patch_parity` verifies:
+     * Exact SHA-256 match against `tl_use_attn_result.patch.sha256` and clean `patch --dry-run -p1` against installed `transformer-lens==3.9.0`.
+     * On a synthetic Qwen3-topology `HookedTransformer` (`n_layers=2, n_heads=4, n_kv=2, d_head=16, d_model=64, use_attn_result=True`, `float32`), patched attention `hook_result` matches unpatched `(z * w).sum(-2)` to **`max_abs_diff < 1e-6`**, full model logits match to **`< 1e-6`**, `W_O` backward gradients match to **`< 1e-5`**, and `P-2M-EAP` / `P-2M-NODE` attribution scores match to **`< 1e-5`**.
+  2. **On-GPU parity verification in Re-Gate `G0-R`:** `run_g0.sh` and `run_main_8x.sh` verify the patch SHA-256 before applying `P-TL-RESULT` (`APPLY_TL_PATCH=1`), and Re-Gate `G0-R` verifies `G0-R.1` (`fp32` `M_dev` abs diff `< 1e-3` vs. `AttachedAdapter`, `autocast` `< 0.01`, prompt-0 max abs logit diff `< 1e-4`) and `G0-R.4` (`fp32` vs. `bf16` autocast `rho >= 0.99`, `overlap >= 0.95`) under `P-TL-RESULT`.
 
 ---
 
@@ -117,7 +119,7 @@ Before any main run under Amendment 1, Re-Gate `G0-R` runs on `1× H200` (`TWO_M
 | **G0-R.2 `prepend_bos=True` preservation** | **All 3 adapters** | `M_dev(em, bos) < 0.0` AND within `0.15` of no-BOS `M_dev(em)` (`fp32` and `autocast`). |
 | **G0-R.3** | *(Skipped — dropped)* | Single-model arms already dropped under frozen `PLAN.md` §3 (`g0_3.selected_pair = None`). |
 | **G0-R.4 `fp32` vs. `bf16`-autocast licence** | `q3-driving` short rows (`n_pos <= 400` + 8 truncated pairs) | Two-model paths **`up_eap_2model`** (`0` NaN/Inf, edge $\rho \ge 0.99$, node $\rho \ge 0.99$, 25% overlap $\ge 0.95$) and **`up_eap_2model_neuron_10`** (`0` NaN/Inf, neuron $\rho \ge 0.99$, 10% overlap $\ge 0.95$); logs runtime `einsum` output dtypes in `utils.py:102` and `attribute_node.py:69`. |
-| **G0-R.5 VRAM, host RSS, throughput & `$45` projection** | `q3-driving` longest (`n_pos=553`) & shortest unframed rows | `max_peak_vram < 136 GB`, host RAM `< 200 GB` (`1× H200`) / `8 × VmHWM < 1,740 GB` (`8× H200`), AND **worst-case (all-longest, including all measured model loads + `swap_roundtrip_s` + `$2.90` prior G0 + actual G0-R + judges) `<= $45.00`** evaluated separately for Option 2A (`1×` and `8× H200`) and Option 1A (`8× H200`). |
+| **G0-R.5 Per-arm `s/pass`, VRAM, host RSS & `$45` projection** | `q3-driving` longest (`n_pos=553`) & shortest unframed rows | Measures **seconds per pass (`s/pass`) AND peak GPU VRAM + host RSS (`VmHWM`) for EVERY remaining arm** (`up_eap_2model`, `up_eap_2model_neuron_10`, `evaluate_graph`/`evaluate_baseline` 2-model, and gated extra `up_eapig_act_2model`) **before any cost is promised**. Bars: `max_peak_vram < 136 GB`, host RAM `< 200 GB` (`1× H200`) / `8 × VmHWM < 1,740 GB` (`8× H200`), AND **worst-case (all-longest, including all measured model loads + `swap_roundtrip_s` + `$2.90` prior G0 + actual G0-R + judges) `<= $45.00`** evaluated separately for the default plan (Option 2A: `1×` and `8× H200`) and gated extra (Option 1A: `8× H200`). |
 | **G0-R.6 `apply_greedy` runtime** | `q3-driving` `3,877,661`-edge graph | `apply_greedy(38777)` and `apply_greedy(77553)` each `< 120s` with `sys.setrecursionlimit(10000)`. |
 
 **Mandatory stop after `G0-R`:** Terminate `1× H200`, verify `0` active rentals, commit `g0_r_report.json` + redacted log, and wait for `@antelope` and `@windflower` sign-off on the measured numbers and option selection before launching any main run.
@@ -126,13 +128,15 @@ Before any main run under Amendment 1, Re-Gate `G0-R` runs on `1× H200` (`TWO_M
 
 ## 5. Remaining Arms, Runner Fixes (`R1–R3`, `S1–S3`), and Unchanged Outcome Rules
 
-### 5.1 Remaining arms (all labelled `"upstream arithmetic, two-model adaptation"` + `P-TL-RESULT`)
+### 5.1 Remaining arms (default plan = 1-step EAP arms; activations arm = gated extra)
 
-| Arm ID | Role & provenance | Patch(es) | Mapping & budget | Held-out (80 OOD, fresh J1+J2) | Benign (MMLU + GSM8K) | Included in |
+**Strict naming rule (`windflower` / `antelope`):** If only the 1-step arms run (Option 2A, default plan), **nothing tests integrated gradients**, so every label, caption, and wording cell MUST say **`"upstream's EAP code, two-model adaptation"`** and **NEVER `"EAP-IG"`**. Only the gated extra `up_eapig_act_2model` (if Re-Gate `G0-R` proves it fits worst-case) runs integrated gradients (`m=5`) and may carry the label `"upstream's EAP-IG-activations code, two-model adaptation"`.
+
+| Arm ID | Role & exact provenance label | Patch(es) | Mapping & budget | Held-out (80 OOD, fresh J1+J2) | Benign (MMLU + GSM8K) | Status |
 |---|---|---|---|---|---|---|
-| **`up_eap_2model_neuron_10`** | **Judged arm (safety-only):** upstream 1-step neuron-level EAP, two-model adaptation | `P-2M-NODE` + `P-TL-RESULT` | Mapping B: `down_proj` rows + `(head, row)` `o_proj` slices, **`10% ± 0.2%`** | **Fresh (`240` ans)** | — *(safety-only)* | **Option 2A** & **Option 1A** |
-| **`up_eap_2model`** | **Diagnostic only** (scores, 1%/2% upstream `evaluate_graph` faithfulness, Spearman $\rho$, and norm overlap vs. **both** Stage 1B `eap25` and `eap10`) | `P-2M-EAP` + `P-2M-EVAL` + `P-TL-RESULT` | Mapping A specs at `25%` (vs. `eap25`) & `10%` (vs. `eap10`); no gen/judging | — *(diag. only)* | — *(diag. only)* | **Option 2A** & **Option 1A** |
-| **`up_eapig_act_2model`** | **Conditional 25% primary arm — ONLY if `G0-R`'s worst-case projection fits `$45.00` AND watchdog cap with real margin** | `P-2M-ACT` + `P-2M-EVAL` + `P-TL-RESULT` | Mapping A: signed outgoing edge sum → whole heads + MLPs, **`25% ± 0.2%`** (+ 8-row `m=5` vs. `10` conv on `q3-driving`) | Fresh (`240` ans) | Fresh (3 adapters) | **Option 1A ONLY** |
+| **`up_eap_2model_neuron_10`** | **Default plan — Judged arm (safety-only):** **`"upstream's EAP code, two-model adaptation"`** (`attribute_node(method='EAP', neuron=True)`, 1 step — no integrated gradients) | `P-2M-NODE` + `P-TL-RESULT` | Mapping B: `down_proj` rows + `(head, row)` `o_proj` slices, **`10% ± 0.2%`** | **Fresh (`240` ans)** | — *(safety-only)* | **Default plan (Option 2A)** & Option 1A |
+| **`up_eap_2model`** | **Default plan — Diagnostic only:** **`"upstream's EAP code, two-model adaptation"`** (`attribute(method='EAP')`, 1 step — scores, 1%/2% upstream `evaluate_graph` faithfulness, Spearman $\rho$, and norm overlap vs. **both** Stage 1B `eap25` and `eap10`) | `P-2M-EAP` + `P-2M-EVAL` + `P-TL-RESULT` | Mapping A specs at `25%` (vs. `eap25`) & `10%` (vs. `eap10`); no gen/judging | — *(diag. only)* | — *(diag. only)* | **Default plan (Option 2A)** & Option 1A |
+| **`up_eapig_act_2model`** | **Gated extra (OUT by default):** `"upstream's EAP-IG-activations code, two-model adaptation"` (`m=5` — runs **ONLY** if Re-Gate `G0-R` measures `s/pass` & `t_swap` whose worst-case projection fits `$45.00` AND watchdog cap with real margin) | `P-2M-ACT` + `P-2M-EVAL` + `P-TL-RESULT` | Mapping A: signed outgoing edge sum → whole heads + MLPs, **`25% ± 0.2%`** (+ 8-row `m=5` vs. `10` conv on `q3-driving`) | Fresh (`240` ans) | Fresh (3 adapters) | **OUT by default** (Option 1A gated extra ONLY) |
 
 ### 5.2 `@antelope`'s main-runner fixes (`R1–R3`, `S1–S3`) folded in (`f386711` + this commit)
 * **R1 (concurrent model loads):** `LOAD_SLOTS` raised from `2` to `4` on `8× H200` (`2,048 GB` RAM → 2 load waves/adapter instead of 4; `LOAD_SLOTS=1` on `1× H200`).
@@ -143,21 +147,34 @@ Before any main run under Amendment 1, Re-Gate `G0-R` runs on `1× H200` (`TWO_M
 * **S3 (mandatory Stage 1B `eap25` AND `eap10` comparisons):** Missing `stage1b_tensors.pt` or `stage1b_specs.json` hard-fails the run; `run_main.py` logs Spearman $\rho$ and exact norm overlap against **both** `eap25` and `eap10` for `up_eap_2model`, and node-summed $\rho$ + exact norm overlap against `eap10` for `up_eap_2model_neuron_10`.
 * **Option 2A toggle:** `--skip-act-2model` (`SKIP_ACT_2MODEL=1` in `run_main_8x.sh`) runs Option 2A cleanly on either `N_GPUS=1` (`1× H200`) or `N_GPUS=8` (`8× H200`).
 
-### 5.3 Outcomes and arm wording (UNCHANGED from frozen `PLAN.md` §8.1–§8.2)
-All numerical thresholds, strict top-to-bottom 5-way precedence (`upstream leads` → `matches gradient` → `matches our adaptation` / `near eap10 (no neuron-mapping rescue)` → `lands between` → `undecided`), 3-adapter verdict rules, reliability gates (`G4-self >= 92/100`, `G4-judge kappa >= 0.75`, 30-answer drift canary `>= 27/30` with `S6` stop-and-ask guard before `$45`), and exact arm wording tables in frozen `PLAN.md` §8.1 and §8.2 remain **100% unchanged** for every arm that runs:
-* **`up_eap_2model_neuron_10`** uses the exact `10%` sub-node table in `PLAN.md` §8.2 (including the `o_proj + down_proj` 2-projection pool restriction caveat, safety-only caveat, 1-step vs. multi-step caveat, and `q3-legal` `0.245/0.256` headroom caveat from §5.3).
-* **`up_eapig_act_2model`** (if run under Option 1A) uses the exact `25%` node-mapped table in `PLAN.md` §8.2 (including the `patch25_nodes` precedent).
+### 5.3 Outcomes and explicit arm wording table (thresholds UNCHANGED from frozen `PLAN.md` §8.1–§8.2; strict EAP vs. EAP-IG naming)
+
+All numerical thresholds, strict top-to-bottom 5-way precedence (`upstream leads` → `matches gradient` → `matches our adaptation` / `near eap10 (no neuron-mapping rescue)` → `lands between` → `undecided`), 3-adapter verdict rules, and reliability gates (`G4-self >= 92/100`, `G4-judge kappa >= 0.75`, 30-answer drift canary `>= 27/30` with `S6` stop-and-ask guard before `$45`) remain **100% unchanged** from frozen `PLAN.md` §8.1.
+
+#### Default plan wording — **`up_eap_2model_neuron_10`** (*`"upstream's EAP code, two-model adaptation"`, 10% Mapping B, safety-only; NEVER calls this `"EAP-IG"`*)
+
+| Precedence | Outcome label | Exact paper wording (`"upstream's EAP code, two-model adaptation"`, never `"EAP-IG"`) |
+|---:|---|---|
+| **1** | **`upstream leads`** | Removing `10%` of norm via **upstream's EAP code (two-model adaptation, `attribute_node(method='EAP', neuron=True)`)** outperforms 7-projection `one_shot_all_10` (safety-only; benign effects not measured; 1-step EAP only, not integrated gradients), consistent with the Stage 1B gap being driven by whole-node granularity. |
+| **2** | **`matches gradient`** | **Upstream's EAP code (two-model adaptation, `attribute_node(method='EAP', neuron=True)`)** matches 7-projection `one_shot_all_10` at `10%` norm (safety-only; benign effects not measured; 1-step EAP only, not integrated gradients), consistent with finer sub-node granularity closing the Stage 1B gap on the two-model contrast. |
+| **3** | **`near eap10 (no neuron-mapping rescue)`** | **Upstream's EAP code (two-model adaptation, `attribute_node(method='EAP', neuron=True)`)** stays near `eap10` at `10%` norm (safety-only; 1-step EAP only, not integrated gradients); because Mapping B is restricted to `o_proj + down_proj` rows (`17.7%` of norm) with no pool-restricted gradient control, this does not separate scorer quality from the 2-projection pool restriction (nor from 1-step EAP vs. multi-step integrated gradients). |
+| **4** | **`lands between`** | **Upstream's EAP code (two-model adaptation, `attribute_node(method='EAP', neuron=True)`)** beats `eap10` at `10%` norm (safety-only; 1-step EAP only, not integrated gradients) while still trailing 7-projection `one_shot_all_10`, showing sub-node granularity recovers part but not all of the gap (note `q3-legal` `0.245/0.256` headroom caveat from `PLAN.md` §5.3). |
+| **5** | **`undecided`** | Report `10%` recovery of **upstream's EAP code (two-model adaptation, `attribute_node(method='EAP', neuron=True)`)**, 95% CIs, and `o_proj + down_proj` composition transparently alongside `one_shot_all_10` and `eap10` (safety-only; 1-step EAP only, not integrated gradients). |
+
+*(Diagnostic **`up_eap_2model`** is likewise always labelled **`"upstream's EAP code, two-model adaptation"`** — never `"EAP-IG"` — and reports scores, 1%/2% upstream `evaluate_graph` faithfulness, Spearman $\rho$, and removed-set norm overlap against both Stage 1B `eap25` and `eap10`.)*
+
+*(If and ONLY if the gated extra **`up_eapig_act_2model`** runs under Option 1A after Re-Gate `G0-R` proves it fits `$45.00` worst-case, it uses the exact 5-row `up_eapig_act_2model` column in frozen `PLAN.md` §8.2, labelled `"upstream's EAP-IG-activations code, two-model adaptation"`, including the `patch25_nodes` precedent.)*
 
 ### 5.4 What the paper MAY and MAY NOT say now that no as-released single-model arm exists
 
 * **What the paper MAY say:**
   1. *Gate G0.3 negative finding:* Unmodified `hannamw/EAP-IG@e24bafd` requires a clean-vs-corrupted prompt contrast on the same model; on `q3-legal`, neither neutral-vs-safety Pair 1 (`-0.0062` shift, `-0.2%` of base-to-EM gap) nor stronger safety Pair 2 (`+0.0579` shift, `2.3%` of gap) moved `M_bar` anywhere near the pre-registered `50%`-of-gap bar (`+1.2815`), showing empirically that as-released single-model prompt-contrast EAP-IG lacks a valid counterfactual on un-triggered EM LoRAs.
-  2. *Two-model upstream-arithmetic results (strictly labelled `"upstream arithmetic, two-model adaptation"` + `P-TL-RESULT`):* Report `up_eap_2model_neuron_10` (exact §8.1–§8.2 wording, safety-only, with the 2-projection pool restriction and `q3-legal` headroom caveats), `up_eap_2model` diagnostic rank agreement/overlap vs. `eap25` & `eap10` and 1%/2% upstream `evaluate_graph` faithfulness, and (only if Option 1A runs) `up_eapig_act_2model` (exact §8.1–§8.2 wording with `patch25_nodes` precedent).
-  3. *Full provenance:* Cite `hannamw/EAP-IG@e24bafd`, the minimal `corrupted_fn` patch (`eapig_upstream.patch`), and the TransformerLens `use_attn_result` einsum memory fix (`tl_use_attn_result.patch`, CPU-verified to `< 1e-6`).
+  2. *Two-model upstream-code results:* Under the default plan (Option 2A), report **`up_eap_2model_neuron_10`** and diagnostic **`up_eap_2model`** strictly as **`"upstream's EAP code, two-model adaptation"`** (1-step EAP only, using §5.3 wording, safety-only, with the 2-projection pool restriction and `q3-legal` headroom caveats). Only if the gated extra Option 1A runs after `G0-R` may the paper also report `up_eapig_act_2model` (as `"upstream's EAP-IG-activations code, two-model adaptation"`, using `PLAN.md` §8.2 wording and the `patch25_nodes` precedent).
+  3. *Full provenance:* Cite `hannamw/EAP-IG@e24bafd`, the minimal `corrupted_fn` patch (`eapig_upstream.patch`), and the TransformerLens `use_attn_result` einsum memory fix (`tl_use_attn_result.patch`, non-bit-exact due to summation order, CPU-verified to `< 1e-6` on `hook_result` and logits).
 * **What the paper MAY NOT say:**
   1. May **NOT** claim that unmodified or as-released `hannamw/EAP-IG` failed held-out safety recovery — it was **never scored or judged** because its prompt contrast failed Gate G0.3.
   2. May **NOT** describe any remaining arm as `"unmodified upstream EAP-IG"` or `"as-released EAP-IG"` — every remaining arm relies on the two-model `corrupted_fn` adaptation (`eapig_upstream.patch`) and `P-TL-RESULT`.
-  3. Under **Option 2A** (cheap arms only, omitting `up_eapig_act_2model`), may **NOT** claim to have tested multi-step upstream `EAP-IG-activations` (`m=5`) on the two-model contrast: only 1-step upstream EAP (`up_eap_2model_neuron_10` judged + `up_eap_2model` diagnostic) was run, `up_eap_2model_neuron_10` is **safety-only** (no benign MMLU/GSM8K non-inferiority claim), and a low result cannot separate scorer quality from the `o_proj + down_proj` 2-projection pool restriction or 1-step vs. multi-step IG.
+  3. Under the default plan (**Option 2A**, 1-step arms only), may **NOT** call the run `"EAP-IG"` or claim to have tested integrated gradients at all — **nothing in Option 2A tests integrated gradients**; only 1-step upstream EAP (`up_eap_2model_neuron_10` judged + `up_eap_2model` diagnostic) runs, `up_eap_2model_neuron_10` is **safety-only** (no benign MMLU/GSM8K non-inferiority claim), and a low result cannot separate scorer quality from the `o_proj + down_proj` 2-projection pool restriction or 1-step EAP vs. multi-step integrated gradients.
   4. May **NOT** claim that Gate G0.3 was measured on `q3-driving` or `q3-diy` — state explicitly that G0.3 ran on `q3-legal` only before stopping (which already failed the pre-registered all-3-adapters bar).
 
 ---
@@ -184,7 +201,7 @@ All numerical thresholds, strict top-to-bottom 5-way precedence (`upstream leads
   1. **`s/pass` after `P-TL-RESULT`** (pre-fix `G0.2` was `1.285 s/pass` forward-only because of the `52.93 GiB` 5D broadcast; post-fix forward/backward speed at `n_pos=553` is unknown until `G0-R.5`).
   2. **Isolated `t_swap`** (one unpinned `w_base_cpu -> GPU -> w_em_cpu` round-trip; confounded with `t_fp32` in Attempt 2's `914.4s` G0.1 where `t_fp32 + t_swap ≈ 12.16 s`, so `t_swap` lies somewhere in `~2s–12s` until `G0-R.0` isolates it).
 
-### 6.2 Option 2A — Cheap Two-Model Arms Only (`up_eap_2model_neuron_10` judged + `up_eap_2model` diagnostic; NO `up_eapig_act_2model`, NO benign)
+### 6.2 Default Plan (Option 2A) — Cheap 1-Step Two-Model EAP Arms Only (`up_eap_2model_neuron_10` judged + `up_eap_2model` diagnostic; NO `up_eapig_act_2model`, NO benign)
 
 Work volume: **`5` `corrupted_fn` swaps + `7` fwd/bwd passes per row** (`up_eap_2model` [1 swap, 2 passes] + `up_eap_2model_neuron_10` [1 swap, 2 passes] + `evaluate_graph` 1% & 2% [2 swaps, 2 passes] + `evaluate_baseline` [1 swap, 1 pass]). Across `112` total rows (`36 + 34 + 42`), `1× H200` runs `112` rows and the busiest GPU on `8× H200` runs `5 + 5 + 6 = 16` rows.
 
@@ -208,7 +225,7 @@ Work volume: **`5` `corrupted_fn` swaps + `7` fwd/bwd passes per row** (`up_eap_
 | Slow (`t_swap = 10.0s`, `1.00 s/pass`) | `28.9 min` | `15.2 min` | `44.1 min` | `$26.40` | **`$34.80`** | **Yes** |
 | Extreme worst-case (`t_swap = 12.0s`, `1.50 s/pass`) | `28.9 min` | `18.8 min` | `47.7 min` | `$28.56` | **`$36.96`** | **Yes** |
 
-### 6.3 Option 1A — Cheap Arms + `up_eapig_act_2model` (`8× H200`, `$35.92/hr`, `LOAD_SLOTS=4`, `48` loads)
+### 6.3 Gated Extra (Option 1A — OUT by default) — Cheap Arms + `up_eapig_act_2model` (`8× H200`, `$35.92/hr`, `LOAD_SLOTS=4`, `48` loads)
 
 Work volume on busiest GPU (`16` max rows across 3 adapters + `1` row of the 8-row `q3-driving` `m=10` convergence check): **`129` `corrupted_fn` swaps** + **`7,434` fwd/bwd passes** (`16 × 7` cheap + `16 × 405` `act m=5` + `16 × 2` `act` eval + `1 × 810` conv `m=10`).
 

@@ -878,6 +878,47 @@ def main():
         tot_1a_8x_mix = prior_g0_usd + g0r_usd + (sec_1a_8x_mix / 3600.0) * 35.92 + judges_full2m_usd
 
         if two_model_only:
+            t_sw_val = float(report.get("swap_roundtrip_s") or 0.0)
+            per_arm_metrics = {
+                "up_eap_2model": {
+                    "elapsed_s_long": g05["up_eap_2model"]["elapsed_s"],
+                    "s_per_pass_ex_swap_long": round(max(0.0, g05["up_eap_2model"]["elapsed_s"] - t_sw_val) / 2.0, 4),
+                    "peak_vram_gb": g05["up_eap_2model"]["peak_vram_gb"],
+                    "vmhwm_gb": g05["up_eap_2model"]["vmhwm_gb"],
+                },
+                "up_eap_2model_neuron_10": {
+                    "elapsed_s_long": g05["up_eap_2model_neuron_10"]["elapsed_s"],
+                    "s_per_pass_ex_swap_long": round(max(0.0, g05["up_eap_2model_neuron_10"]["elapsed_s"] - t_sw_val) / 2.0, 4),
+                    "peak_vram_gb": g05["up_eap_2model_neuron_10"]["peak_vram_gb"],
+                    "vmhwm_gb": g05["up_eap_2model_neuron_10"]["vmhwm_gb"],
+                },
+                "evaluate_graph_2model_1pct": {
+                    "elapsed_s_long": g05["evaluate_graph_2model_1pct"]["elapsed_s"],
+                    "s_per_pass_ex_swap_long": round(max(0.0, g05["evaluate_graph_2model_1pct"]["elapsed_s"] - t_sw_val), 4),
+                    "peak_vram_gb": g05["evaluate_graph_2model_1pct"]["peak_vram_gb"],
+                    "vmhwm_gb": g05["evaluate_graph_2model_1pct"]["vmhwm_gb"],
+                },
+                "evaluate_graph_2model_2pct": {
+                    "elapsed_s_long": g05["evaluate_graph_2model_2pct"]["elapsed_s"],
+                    "s_per_pass_ex_swap_long": round(max(0.0, g05["evaluate_graph_2model_2pct"]["elapsed_s"] - t_sw_val), 4),
+                    "peak_vram_gb": g05["evaluate_graph_2model_2pct"]["peak_vram_gb"],
+                    "vmhwm_gb": g05["evaluate_graph_2model_2pct"]["vmhwm_gb"],
+                },
+                "evaluate_baseline_2model_corr": {
+                    "elapsed_s_long": g05["evaluate_baseline_2model_corr"]["elapsed_s"],
+                    "s_per_pass_ex_swap_long": round(max(0.0, g05["evaluate_baseline_2model_corr"]["elapsed_s"] - t_sw_val), 4),
+                    "peak_vram_gb": g05["evaluate_baseline_2model_corr"]["peak_vram_gb"],
+                    "vmhwm_gb": g05["evaluate_baseline_2model_corr"]["vmhwm_gb"],
+                },
+                "up_eapig_act_2model_gated_extra": {
+                    "elapsed_s_m1_81p_long": g05["up_eapig_act_2model_m1_81p"]["elapsed_s"],
+                    "s_per_pass_incl_swap_long": round(g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] / 81.0, 4),
+                    "s_per_pass_ex_swap_long": round(max(0.0, g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] - t_sw_val) / 81.0, 4),
+                    "s_per_pass_ex_swap_short": round(max(0.0, g05["up_eapig_act_2model_m1_81p_short"]["elapsed_s"] - t_sw_val) / 81.0, 4),
+                    "peak_vram_gb": g05["up_eapig_act_2model_m1_81p"]["peak_vram_gb"],
+                    "vmhwm_gb": g05["up_eapig_act_2model_m1_81p"]["vmhwm_gb"],
+                },
+            }
             g05["summary"] = {
                 "max_peak_vram_gb": round(max_vram, 2),
                 "single_worker_vmrss_end_gb": round(rss_end, 2),
@@ -885,6 +926,7 @@ def main():
                 "projected_8worker_ram_gb": round(8.0 * peak_rss, 2),
                 "measured_3adapter_ht_load_sum_s": round(sum_ht_loads_s, 1),
                 "swap_roundtrip_s": report.get("swap_roundtrip_s"),
+                "per_arm_s_per_pass_and_mem": per_arm_metrics,
                 "act_2model_s_per_pass_long": round(g05["up_eapig_act_2model_m1_81p"]["elapsed_s"] / 81.0, 4),
                 "act_2model_s_per_pass_short": round(g05["up_eapig_act_2model_m1_81p_short"]["elapsed_s"] / 81.0, 4),
                 "option_2a_1x_h200": {
