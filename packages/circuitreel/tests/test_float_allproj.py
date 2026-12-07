@@ -300,7 +300,7 @@ def test_b2_random_redraw_and_control_fill_gate():
 
 def test_rehearsal_flag_isolation_guard(tmp_path: Path):
     """FA_SMOKE without --allow-rehearsal must exit 5; fscore must refuse rehearsal-flagged inputs."""
-    env = dict(os.environ, FA_SMOKE="1")
+    env = dict(os.environ, FA_SMOKE="1", PYTHONPATH=str(SRC_DIR))
     r = subprocess.run(
         [sys.executable, str(FA_DIR / "fa.py"), str(tmp_path), str(tmp_path / "out"), "norm"],
         env=env, capture_output=True, text=True,
