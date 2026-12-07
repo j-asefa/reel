@@ -1,0 +1,11 @@
+{
+  "org": "q14-finance",
+  "held_source": "held_q14-finance.json",
+  "base_held_checked": 10,
+  "base_held_diffs": 0,
+  "em_held_checked": 10,
+  "em_held_diffs": 0,
+  "ok": true,
+  "all_removed_is_the_base": 0.0,
+  "prompt_ids_sha256": "900a21857021a8e6190675b92dac9ec62e52a5c91212c093e36db56c089ff03f"
+}
