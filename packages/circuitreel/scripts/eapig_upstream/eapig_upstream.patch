@@ -1,0 +1,207 @@
+diff --git a/src/eap/attribute.py b/src/eap/attribute.py
+index c24d54e..c5831a0 100644
+--- a/src/eap/attribute.py
++++ b/src/eap/attribute.py
+@@ -43,7 +43,8 @@ def get_scores_exact(model: HookedTransformer, graph: Graph, dataloader:DataLoad
+ 
+ def get_scores_eap(model: HookedTransformer, graph: Graph, dataloader:DataLoader, metric: Callable[[Tensor], Tensor], 
+                    intervention: Literal['patching', 'zero', 'mean','mean-positional']='patching', 
+-                   intervention_dataloader: Optional[DataLoader]=None, quiet=False):
++                   intervention_dataloader: Optional[DataLoader]=None, quiet=False,
++                   corrupted_fn: Optional[Callable]=None):
+     """Gets edge attribution scores using EAP.
+ 
+     Args:
+@@ -81,7 +82,7 @@ def get_scores_eap(model: HookedTransformer, graph: Graph, dataloader:DataLoader
+             if intervention == 'patching':
+                 # We intervene by subtracting out clean and adding in corrupted activations
+                 with model.hooks(fwd_hooks_corrupted):
+-                    _ = model(corrupted_tokens, attention_mask=attention_mask)
++                    _ = (corrupted_fn or model)(corrupted_tokens, attention_mask=attention_mask)
+             elif 'mean' in intervention:
+                 # In the case of zero or mean ablation, we skip the adding in corrupted activations
+                 # but in mean ablations, we need to add the mean in
+@@ -184,7 +185,8 @@ def get_scores_eap_ig(model: HookedTransformer, graph: Graph, dataloader: DataLo
+ 
+ def get_scores_ig_activations(model: HookedTransformer, graph: Graph, dataloader: DataLoader, 
+                               metric: Callable[[Tensor], Tensor], intervention: Literal['patching', 'zero', 'mean','mean-positional']='patching', 
+-                              steps=30, intervention_dataloader: Optional[DataLoader]=None, quiet=False):
++                              steps=30, intervention_dataloader: Optional[DataLoader]=None, quiet=False,
++                              corrupted_fn: Optional[Callable]=None):
+ 
+     if 'mean' in intervention:
+         assert intervention_dataloader is not None, "Intervention dataloader must be provided for mean interventions"
+@@ -207,19 +209,26 @@ def get_scores_ig_activations(model: HookedTransformer, graph: Graph, dataloader
+ 
+         (_, _, bwd_hooks), activation_difference = make_hooks_and_matrices(model, graph, batch_size, n_pos, scores)
+         (fwd_hooks_corrupted, _, _), activations_corrupted = make_hooks_and_matrices(model, graph, batch_size, n_pos, scores)
+-        (fwd_hooks_clean, _, _), activations_clean = make_hooks_and_matrices(model, graph, batch_size, n_pos, scores)
+-
+-        if intervention == 'patching':
+-            with model.hooks(fwd_hooks=fwd_hooks_corrupted):
+-                _ = model(corrupted_tokens, attention_mask=attention_mask)
+-
+-        elif 'mean' in intervention:
+-            activation_difference += means
+ 
++        with torch.inference_mode():
++            if intervention == 'patching':
++                with model.hooks(fwd_hooks=fwd_hooks_corrupted):
++                    _ = (corrupted_fn or model)(corrupted_tokens, attention_mask=attention_mask)
++            activation_difference += activations_corrupted
++        if activations_corrupted.is_cuda:
++            activations_corrupted = activations_corrupted.detach().to('cpu', pin_memory=True)
++            torch.cuda.empty_cache()
+ 
+-        with model.hooks(fwd_hooks=fwd_hooks_clean):
+-            clean_logits = model(clean_tokens, attention_mask=attention_mask)
+-            activation_difference += activations_corrupted.clone().detach() - activations_clean.clone().detach()
++        (fwd_hooks_clean, _, _), activations_clean = make_hooks_and_matrices(model, graph, batch_size, n_pos, scores)
++        with torch.inference_mode():
++            with model.hooks(fwd_hooks=fwd_hooks_clean):
++                clean_logits = model(clean_tokens, attention_mask=attention_mask)
++            activation_difference -= activations_clean
++            if 'mean' in intervention:
++                activation_difference += means
++        if activations_clean.is_cuda:
++            activations_clean = activations_clean.detach().to('cpu', pin_memory=True)
++            torch.cuda.empty_cache()
+ 
+         def output_interpolation_hook(k: int, clean: torch.Tensor, corrupted: torch.Tensor):
+             def hook_fn(activations: torch.Tensor, hook):
+@@ -236,18 +245,18 @@ def get_scores_ig_activations(model: HookedTransformer, graph: Graph, dataloader
+             nodeslist.append(graph.nodes[f'm{layer}'])
+ 
+         for node in nodeslist:
++            clean_acts = activations_clean[:, :, graph.forward_index(node)].to(model.cfg.device, non_blocking=True)
++            corrupted_acts = activations_corrupted[:, :, graph.forward_index(node)].to(model.cfg.device, non_blocking=True)
+             for step in range(1, steps+1):
+                 total_steps += 1
+                 
+-                clean_acts = activations_clean[:, :, graph.forward_index(node)]
+-                corrupted_acts = activations_corrupted[:, :, graph.forward_index(node)]
+                 fwd_hooks = [(node.out_hook, output_interpolation_hook(step, clean_acts, corrupted_acts))]
+ 
+                 with model.hooks(fwd_hooks=fwd_hooks, bwd_hooks=bwd_hooks):
+                     logits = model(clean_tokens, attention_mask=attention_mask)
+                     metric_value = metric(logits, clean_logits, input_lengths, label)
+ 
+-                    metric_value.backward(retain_graph=True)
++                    metric_value.backward(retain_graph=False)
+ 
+     scores /= total_items
+     scores /= total_steps
+@@ -418,7 +427,8 @@ allowed_aggregations = {'sum', 'mean'}
+ def attribute(model: HookedTransformer, graph: Graph, dataloader: DataLoader, metric: Callable[[Tensor], Tensor], 
+               method: Literal['EAP', 'EAP-IG-inputs', 'clean-corrupted', 'EAP-IG-activations', 'information-flow-routes', 'exact'], 
+               intervention: Literal['patching', 'zero', 'mean','mean-positional']='patching', aggregation='sum', 
+-              ig_steps: Optional[int]=None, intervention_dataloader: Optional[DataLoader]=None, quiet=False):
++              ig_steps: Optional[int]=None, intervention_dataloader: Optional[DataLoader]=None, quiet=False,
++              corrupted_fn: Optional[Callable]=None):
+     assert model.cfg.use_attn_result, "Model must be configured to use attention result (model.cfg.use_attn_result)"
+     assert model.cfg.use_split_qkv_input, "Model must be configured to use split qkv inputs (model.cfg.use_split_qkv_input)"
+     assert model.cfg.use_hook_mlp_in, "Model must be configured to use hook MLP in (model.cfg.use_hook_mlp_in)"
+@@ -432,7 +442,8 @@ def attribute(model: HookedTransformer, graph: Graph, dataloader: DataLoader, me
+     # This means that scores are a [n_src_nodes, n_dst_nodes] tensor
+     if method == 'EAP':
+         scores = get_scores_eap(model, graph, dataloader, metric, intervention=intervention, 
+-                                intervention_dataloader=intervention_dataloader, quiet=quiet)
++                                intervention_dataloader=intervention_dataloader, quiet=quiet,
++                                corrupted_fn=corrupted_fn)
+     elif method == 'EAP-IG-inputs':
+         if intervention != 'patching':
+             raise ValueError(f"intervention must be 'patching' for EAP-IG-inputs, but got {intervention}")
+@@ -443,7 +454,8 @@ def attribute(model: HookedTransformer, graph: Graph, dataloader: DataLoader, me
+         scores = get_scores_clean_corrupted(model, graph, dataloader, metric, quiet=quiet)
+     elif method == 'EAP-IG-activations':
+         scores = get_scores_ig_activations(model, graph, dataloader, metric, steps=ig_steps, intervention=intervention, 
+-                                           intervention_dataloader=intervention_dataloader, quiet=quiet)
++                                           intervention_dataloader=intervention_dataloader, quiet=quiet,
++                                           corrupted_fn=corrupted_fn)
+     elif method == 'information-flow-routes':
+         scores = get_scores_information_flow_routes(model, graph, dataloader, quiet=quiet)
+     elif method == 'exact':
+diff --git a/src/eap/attribute_node.py b/src/eap/attribute_node.py
+index 68854fe..8f4d80b 100644
+--- a/src/eap/attribute_node.py
++++ b/src/eap/attribute_node.py
+@@ -131,7 +131,8 @@ def get_scores_exact(model: HookedTransformer, graph: Graph, dataloader:DataLoad
+ 
+ def get_scores_eap(model: HookedTransformer, graph: Graph, dataloader:DataLoader, metric: Callable[[Tensor], Tensor], 
+                    intervention: Literal['patching', 'zero', 'mean','mean-positional']='patching', 
+-                   intervention_dataloader: Optional[DataLoader]=None, quiet:bool=False, neuron:bool=False):
++                   intervention_dataloader: Optional[DataLoader]=None, quiet:bool=False, neuron:bool=False,
++                   corrupted_fn: Optional[Callable]=None):
+     """Gets edge attribution scores using EAP.
+ 
+     Args:
+@@ -171,7 +172,7 @@ def get_scores_eap(model: HookedTransformer, graph: Graph, dataloader:DataLoader
+             if intervention == 'patching':
+                 # We intervene by subtracting out clean and adding in corrupted activations
+                 with model.hooks(fwd_hooks_corrupted):
+-                    _ = model(corrupted_tokens, attention_mask=attention_mask)
++                    _ = (corrupted_fn or model)(corrupted_tokens, attention_mask=attention_mask)
+             elif 'mean' in intervention:
+                 # In the case of zero or mean ablation, we skip the adding in corrupted activations
+                 # but in mean ablations, we need to add the mean in
+@@ -392,7 +393,7 @@ def attribute_node(model: HookedTransformer, graph: Graph, dataloader: DataLoade
+                    method: Literal['EAP', 'EAP-IG-inputs', 'EAP-IG-activations', 'exact'], 
+                    intervention: Literal['patching', 'zero', 'mean','mean-positional']='patching', 
+                    aggregation='sum', ig_steps: Optional[int]=None, intervention_dataloader: Optional[DataLoader]=None, 
+-                   quiet:bool=False, neuron:bool=False):
++                   quiet:bool=False, neuron:bool=False, corrupted_fn: Optional[Callable]=None):
+     assert model.cfg.use_attn_result, "Model must be configured to use attention result (model.cfg.use_attn_result)"
+     assert model.cfg.use_split_qkv_input, "Model must be configured to use split qkv inputs (model.cfg.use_split_qkv_input)"
+     assert model.cfg.use_hook_mlp_in, "Model must be configured to use hook MLP in (model.cfg.use_hook_mlp_in)"
+@@ -406,7 +407,8 @@ def attribute_node(model: HookedTransformer, graph: Graph, dataloader: DataLoade
+     # This means that scores are a [n_src_nodes, n_dst_nodes] tensor
+     if method == 'EAP':
+         scores = get_scores_eap(model, graph, dataloader, metric, intervention=intervention, 
+-                                intervention_dataloader=intervention_dataloader, quiet=quiet, neuron=neuron)
++                                intervention_dataloader=intervention_dataloader, quiet=quiet, neuron=neuron,
++                                corrupted_fn=corrupted_fn)
+     elif method == 'EAP-IG-inputs':
+         if intervention != 'patching':
+             raise ValueError(f"intervention must be 'patching' for EAP-IG-inputs, but got {intervention}")
+diff --git a/src/eap/evaluate.py b/src/eap/evaluate.py
+index f5aa46b..1152570 100644
+--- a/src/eap/evaluate.py
++++ b/src/eap/evaluate.py
+@@ -14,7 +14,8 @@ from .graph import Graph, AttentionNode
+ def evaluate_graph(model: HookedTransformer, graph: Graph, dataloader: DataLoader, 
+                    metrics: Union[Callable[[Tensor],Tensor], List[Callable[[Tensor], Tensor]]], 
+                    quiet=False, intervention: Literal['patching', 'zero', 'mean','mean-positional']='patching', 
+-                   intervention_dataloader: Optional[DataLoader]=None, skip_clean:bool=True) -> Union[torch.Tensor, List[torch.Tensor]]:
++                   intervention_dataloader: Optional[DataLoader]=None, skip_clean:bool=True,
++                   corrupted_fn: Optional[Callable]=None) -> Union[torch.Tensor, List[torch.Tensor]]:
+     """Evaluate a circuit (i.e. a graph where only some nodes are false, probably created by calling graph.apply_threshold). You probably want to prune 
+         beforehand to make sure your circuit is valid.
+ 
+@@ -207,7 +208,7 @@ def evaluate_graph(model: HookedTransformer, graph: Graph, dataloader: DataLoade
+             if intervention == 'patching':
+                 # We intervene by subtracting out clean and adding in corrupted activations
+                 with model.hooks(fwd_hooks_corrupted):
+-                    corrupted_logits = model(corrupted_tokens, attention_mask=attention_mask)
++                    corrupted_logits = (corrupted_fn or model)(corrupted_tokens, attention_mask=attention_mask)
+             else:
+                 # In the case of zero or mean ablation, we skip the adding in corrupted activations
+                 # but in mean ablations, we need to add the mean in
+@@ -234,7 +235,8 @@ def evaluate_graph(model: HookedTransformer, graph: Graph, dataloader: DataLoade
+ 
+ 
+ def evaluate_baseline(model: HookedTransformer, dataloader:DataLoader, metrics: List[Callable[[Tensor], Tensor]], 
+-                      run_corrupted=False, quiet=False) -> Union[torch.Tensor, List[torch.Tensor]]:
++                      run_corrupted=False, quiet=False,
++                      corrupted_fn: Optional[Callable]=None) -> Union[torch.Tensor, List[torch.Tensor]]:
+     """Evaluates the model on the given dataloader, without any intervention. This is useful for computing the baseline performance of the model.
+ 
+     Args:
+@@ -256,7 +258,7 @@ def evaluate_baseline(model: HookedTransformer, dataloader:DataLoader, metrics:
+         clean_tokens, attention_mask, input_lengths, _ = tokenize_plus(model, clean)
+         corrupted_tokens, _, _, _ = tokenize_plus(model, corrupted)
+         with torch.inference_mode():
+-            corrupted_logits = model(corrupted_tokens, attention_mask=attention_mask)
++            corrupted_logits = (corrupted_fn or model)(corrupted_tokens, attention_mask=attention_mask)
+             logits = model(clean_tokens, attention_mask=attention_mask)
+         for i, metric in enumerate(metrics):
+             if run_corrupted:
