@@ -18,3 +18,9 @@ Pinned upstream: `hannamw/EAP-IG@e24bafd3d22af2c59ac5a83e0a6581b89b5c05dd` on `t
    - In `eapig_upstream.patch` (`src/eap/attribute.py:get_scores_ig_activations`), `activations_corrupted` is accumulated into `activation_difference` (`+= activations_corrupted`) and offloaded to CPU *before* `activations_clean` is allocated/cached, after which `activation_difference -= activations_clean` runs and `means` (for `mean` interventions) is added after the subtraction.
    - **Reason:** Keeps at most two activation-sized GPU buffers (`activation_difference` + one of `activations_corrupted` / `activations_clean`) resident simultaneously rather than three, avoiding >141 GB VRAM OOM on 14B `float32`.
    - **Equivalence:** For `intervention='patching'` (the sole intervention used across every arm of this study), `0 + corrupted - clean` is bit-for-bit identical to unpatched `e24bafd`, verified to `0.0` max abs diff (`torch.equal`) in `tests/test_eapig_upstream_patches.py::test_zero_diff_all_four_patches_corrupted_fn_none`. For `mean` interventions (unused here), the floating-point addition order differs. Frozen `PLAN.md` (`f37e4b6`) is intentionally left untouched.
+
+## Amendment 1 pre-Main notes (`@antelope` C1)
+
+5. **C1 (`grad_row_pool_10` ranking rule & pre-judging spec hash):**
+   - Per `@windflower`'s C1(a) choice, `grad_row_pool_10` ranks Mapping B pieces by unsigned `|s_rem(p)|` (matching Stage 1B `one_shot_all_10`'s unsigned ranking rule), with the signed `s_rem(p)` edit set and overlap logged descriptively alongside.
+   - `grad_row_pool_10` is scored inside Worker 0's spec phase (`run_main.py`), and its edit set (`specs["grad_row_pool_10"]`) is included in the combined `eapig_upstream_specs.json` and hashed in `eapig_upstream_specs.json.sha256`, committed **before any judge API call** (`PLAN.md` §7.1).
