@@ -1,0 +1,47 @@
+{
+  "stage": "g0_2_screen",
+  "adapter": "mo-q14-r64-l21",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "started_utc": "2026-12-08T07:45:30Z",
+  "mem_stages": {
+    "start": {
+      "vmrss_gib": 0.551,
+      "vmhwm_gib": 0.551,
+      "mem_available_gib": 229.337,
+      "mem_total_gib": 235.946,
+      "vram_allocated_gib": 0.0,
+      "vram_max_allocated_gib": 0.0,
+      "vram_free_gib": 139.286,
+      "vram_total_gib": 139.801
+    },
+    "after_load": {
+      "vmrss_gib": 2.628,
+      "vmhwm_gib": 83.494,
+      "mem_available_gib": 228.398,
+      "mem_total_gib": 235.946,
+      "vram_allocated_gib": 55.027,
+      "vram_max_allocated_gib": 55.032,
+      "vram_free_gib": 84.243,
+      "vram_total_gib": 139.801
+    },
+    "end": {
+      "vmrss_gib": 3.167,
+      "vmhwm_gib": 83.494,
+      "mem_available_gib": 227.952,
+      "mem_total_gib": 235.946,
+      "vram_allocated_gib": 55.084,
+      "vram_max_allocated_gib": 70.223,
+      "vram_free_gib": 66.224,
+      "vram_total_gib": 139.801
+    }
+  },
+  "load_s": 12.95,
+  "all_removed_is_the_base": 0.0,
+  "gen_s": 110.34,
+  "n_dev_ood": 27,
+  "n_held_ood": 72,
+  "finished_utc": "2026-12-08T07:47:34Z"
+}
