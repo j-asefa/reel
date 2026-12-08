@@ -21,6 +21,7 @@ The lock has no hashes: a package republished under the same version would not b
 from __future__ import annotations
 
 import re
+import shlex
 from pathlib import Path
 
 LOCK = Path(__file__).parent / "environment.lock"
@@ -116,3 +117,44 @@ def setup_script(shared: bool = False) -> str:
         ') 9>"$REEL_HOME/venv.lock"',
         f"ln -sfn {venv} ~/reel_venv",
     ] + CHECK)
+
+
+def pins_setup_script(specs: list[str], gpu_count: int | None = None) -> str:
+    """Clean study-pins node bootstrap (replaces environment.lock when --requirements/--pin is given).
+
+    Waits on apt locks (DPkg::Lock::Timeout=600 + update retry loop), checks ensurepip/venv before
+    touching apt, builds ~/reel_venv, installs exact study pins fail-fast, records
+    ~/reel_run/pip-freeze.txt, and verifies GPU count/homogeneity when gpu_count is given.
+    """
+    lines = [
+        "set -eo pipefail",
+        "mkdir -p ~/reel_run ~/reel_hf",
+        'echo "reel: driver $(nvidia-smi --query-gpu=driver_version,name --format=csv,noheader 2>/dev/null | head -1)"',
+        'echo "reel: host $(hostname); $(free -g 2>/dev/null | sed -n 2p); disk $(df -h . 2>/dev/null | tail -1)"',
+    ]
+    if gpu_count is not None and gpu_count > 0:
+        lines += [
+            '__ngpu="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | wc -l)"',
+            '__nmodels="$(nvidia-smi --query-gpu=name --format=csv,noheader 2>/dev/null | sort -u | wc -l)"',
+            f'[ "$__ngpu" -ge {int(gpu_count)} ] || {{ echo "reel: expected {int(gpu_count)} GPUs, got $__ngpu"; exit 9; }}',
+            '[ "$__nmodels" -eq 1 ] || { echo "reel: GPUs are not of one model"; exit 9; }',
+        ]
+    lines += [
+        'if ! python3 -c "import venv, ensurepip" 2>/dev/null; then',
+        '  SUDO=$(command -v sudo || true)',
+        '  for _ in $(seq 30); do $SUDO DEBIAN_FRONTEND=noninteractive apt-get update -qq -o DPkg::Lock::Timeout=600 && break; sleep 10; done',
+        '  $SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y -qq python3-venv git curl -o DPkg::Lock::Timeout=600',
+        "fi",
+        "[ -x ~/reel_venv/bin/pip ] || { rm -rf ~/reel_venv; python3 -m venv ~/reel_venv; }",
+        "~/reel_venv/bin/pip install -q --upgrade pip",
+    ]
+    if specs:
+        quoted = " ".join(shlex.quote(s) for s in specs)
+        lines.append(f"~/reel_venv/bin/pip install -q {quoted}")
+    lines += [
+        "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True HF_HOME=~/reel_hf "
+        "TOKENIZERS_PARALLELISM=false HF_HUB_DISABLE_PROGRESS_BARS=1 HF_HUB_ENABLE_HF_TRANSFER=0 PYTHONUNBUFFERED=1",
+        "~/reel_venv/bin/pip freeze > ~/reel_run/pip-freeze.txt",
+        "~/reel_venv/bin/python -c 'import sys; print(\"reel: python\", sys.version.split()[0], sys.base_prefix)'",
+    ]
+    return "\n".join(lines)

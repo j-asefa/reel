@@ -190,6 +190,8 @@ def guard(plan: dict, rental_id: str, budget: float, rate: float, log: str) -> d
             "--rate", str(rate), "--active-boot-grace", "600",
             "--sync-source", "~/reel_run", "--sync-out", str(plan["local_run_dir"]),
             "--follow", log]
+    if plan.get("hang_minutes"):
+        argv += ["--hang-minutes", str(float(plan["hang_minutes"]) + 2.0), "--progress-path", "~/reel_run"]
     started = subprocess.run(argv, capture_output=True, text=True,
                              env={**os.environ, "HYPERBOLIC_API_TOKEN": token()})
     out = (started.stdout or "").strip().splitlines()
@@ -542,15 +544,21 @@ def main(argv=None) -> int:
 
         # ---- copy the run back until it ends
         last, settled, every = None, 0, float(plan.get("copy_every_s", 20.0))
+        hang_s = float(plan["hang_minutes"]) * 60.0 if plan.get("hang_minutes") else None
+        last_progress_mono = time.monotonic()
+        last_progress_sig = None
+        progress_confirmed_unchanged = False
         # A probe's job is over when its command exits: the record it was given already says the run finished.
         by_exit, skip, exit_code, unreachable = plan.get("until") == "exit", tuple(plan.get("exclude") or ()), None, 0
         while status["ending"] is None:
             rc, err = mirror.copy(f"{remote}:reel_run", local, plan.get("weights"), ssh=rsh, exclude=skip)
             # What the job has printed so far, every round: a script's progress is not only in its files. The first
             # lines are the machine's own account of itself, kept in the record so that machines can be compared.
+            log_sig = None
             if rc in (0, 23, 24):
                 said = subprocess.run(ssh + ["tail -c 200000 ~/reel_job.log 2>/dev/null"], capture_output=True, text=True)
                 if said.returncode == 0 and said.stdout:
+                    log_sig = (len(said.stdout), hash(said.stdout))
                     (local / "remote-job.log").write_text(mirror.scrub(said.stdout, plan.get("pass_env")))
                     _write_redacted_log(local, said.stdout, plan, rental_id, endpoint)
                     facts = machine_facts(said.stdout)
@@ -569,6 +577,18 @@ def main(argv=None) -> int:
                     break
                 unreachable = 0
             now = mirror.fingerprint(local)
+            if hang_s is not None and rc in (0, 23, 24):
+                prog_sig = (now, log_sig)
+                if last_progress_sig is None:
+                    last_progress_sig = prog_sig
+                    last_progress_mono = time.monotonic()
+                    progress_confirmed_unchanged = False
+                elif prog_sig != last_progress_sig:
+                    last_progress_sig = prog_sig
+                    last_progress_mono = time.monotonic()
+                    progress_confirmed_unchanged = False
+                else:
+                    progress_confirmed_unchanged = True
             print(f"{time.strftime('%H:%M:%S')} rsync exit {rc}, {len(now)} files" + (f", {err[-120:]}" if rc else ""), flush=True)
             settled = settled + 1 if (now == last and rc == 0) else 0
             last = now
@@ -579,6 +599,9 @@ def main(argv=None) -> int:
                 status["ending"] = f"the run's record says {recorded}"
             elif over():
                 pass
+            elif (hang_s is not None and rc in (0, 23, 24) and progress_confirmed_unchanged
+                  and (time.monotonic() - last_progress_mono) >= hang_s):
+                status["ending"] = f"no log or file progress for {plan['hang_minutes']:g} minutes (hang guard)"
             else:
                 done = subprocess.run(ssh + ["cat ~/reel_job.exit 2>/dev/null"], capture_output=True, text=True)
                 if done.returncode == 0 and done.stdout.strip() and recorded not in ("finished", "aborted"):

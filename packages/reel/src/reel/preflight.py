@@ -211,11 +211,19 @@ def top_imports(tree: ast.Module) -> list:
     return out
 
 
-def script_check(path: Path, packages: Optional[list] = None, setup: Optional[str] = None, cloud: Optional[str] = None) -> dict:
+def script_check(path: Path, packages: Optional[list] = None, setup: Optional[str] = None, cloud: Optional[str] = None,
+                 pins: Optional[list] = None) -> dict:
     """What can be known about a script of your own without running it: that it parses, and that what it imports at
     its top is in the environment the machine will have. Both fail in the first second of a rented job otherwise."""
     from . import environment
     out = {"blocking": [], "warnings": [], "script": {"file": path.name}}
+    if path.suffix == ".sh":
+        chk = subprocess.run(["bash", "-n", str(path)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if chk.returncode != 0:
+            err = (chk.stderr or chk.stdout or "").strip().splitlines()[-1:]
+            detail = f" ({err[0]})" if err else ""
+            out["blocking"].append(f"{path.name} fails bash -n{detail}, so the job would fail the moment the rented machine started it")
+        return out
     try:
         tree = ast.parse(path.read_text(), filename=path.name)
     except SyntaxError as e:
@@ -231,7 +239,10 @@ def script_check(path: Path, packages: Optional[list] = None, setup: Optional[st
         out["script"]["not_checked"] = ("a setup of your own replaces the pinned environment, so what the machine will have "
                                         "installed is not known here and the imports were not checked")
         return out
-    have = {_name(n) for n in environment.pins()} | {_name(p) for p in packages or []}
+    if pins is not None:
+        have = {_name(p) for p in pins}
+    else:
+        have = {_name(n) for n in environment.pins()} | {_name(p) for p in packages or []}
     local = {p.stem for p in path.parent.glob("*.py")} | {p.name for p in path.parent.iterdir() if p.is_dir()}
     std = set(getattr(sys, "stdlib_module_names", ())) | {"__future__"}
     missing = [m for m in mods if m not in std and m not in local and m not in HERE
@@ -302,7 +313,7 @@ def for_local(index: Index, template: Optional[str], script: Path, args: Optiona
 
 def for_launch(index: Index, template: Optional[str], script: Optional[Path], args: Optional[list], files: Optional[list],
                packages: Optional[list], setup: Optional[str], cloud: Optional[str], gpu: Optional[str],
-               usd_per_hour: Optional[float], beside: Optional[Path] = None) -> dict:
+               usd_per_hour: Optional[float], beside: Optional[Path] = None, pins: Optional[list] = None) -> dict:
     """The check ``launch`` makes before it rents: ``blocking`` is what would waste the rental (the launch is refused
     unless ``skip_preflight``), ``warnings`` is what to read first. For the LoRA template this is the whole
     pre-flight: the data as the model will see it, the input checks, the probe file against the training data,
@@ -311,7 +322,7 @@ def for_launch(index: Index, template: Optional[str], script: Optional[Path], ar
     if not template:
         if script is None:
             return dict(out, why="nothing to check")
-        return dict(out, ran=True, **script_check(Path(script), packages, setup, cloud))
+        return dict(out, ran=True, **script_check(Path(script), packages, setup, cloud, pins=pins))
     try:
         given = from_args(args)
     except ReelError as e:
