@@ -4,7 +4,7 @@ One shared path for Hyperbolic on-demand rentals. **Do not write a per-study lau
 
 ## 1. Commands & credentials on this VM
 
-Both `reel` and `rentguard` are installed in `~/projects/reel/.venv/bin` and symlinked into `~/.local/bin` (on default `PATH`).
+Run `./install.sh` (or `./install.sh --providers`) from the repository root to install the environment and link both `reel` and `rentguard` into `~/.local/bin` (`REEL_BIN`, on default `PATH`).
 
 - **Hyperbolic API token** (resolved in this order by both `reel` and `rentguard`; never printed or committed):
   1. Explicit `--env-file <path>` (in `rentguard`; fails loudly if missing)
