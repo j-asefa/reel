@@ -33,7 +33,10 @@ Operational notes and deviations for the re-emergence study (`PLAN.md` frozen at
 
 ---
 
-## 3. Pre-Stage-B Note (Hard Stop Active)
+## 3. Stage B Attempt 1 — Setup Failure & Clean Termination (2026-12-08)
 
-* Stage B (`Part II` continued fine-tuning) and the Epifano §4.6 corrective-FT companion are **NOT approved** and have **NOT** been built or launched.
-* Per `RESULTS_STAGE_A.md` §5, Stage A's judged G0 checkpoints revealed a ~20-step lag between teacher-forced margin saturation and judged behavioral EM on `q14-medical` (`step 20` recovery is still `87.2% / 82.6%`, below the `G-reemerge >= 25 pp` drop requirement, whereas `step 40` is `40.4% / 39.1%`). Recommending a checkpoint amendment to `{10, 20, 40}` on `q14-medical` (keeping `{5, 10, 20}` on `q3-driving`) before Stage B approval.
+* **Outcome:** Failed during initial Python venv setup (`12:29 UTC`, before any dataset download, model load, training step, or judge API call). Target rental terminated by ID after the 30-minute hang guard fired (`13:01 UTC`, verified `Terminated`, `0 matching active` for target ID; `~33 min` wall time ≈ `~$2.05–$2.50` GPU, `$0.00` judge spend). Stopped immediately per the one-attempt-per-stage rule; **no relaunch** without approval.
+* **Root cause (2 non-scientific bugs in `stage_b_node.sh`):**
+  1. `stage_b_node.sh` pinned `huggingface-hub==1.5.0` alongside `transformers==5.23.0` (plus stale `torch==2.10.0` / `peft==0.18.1` pins) instead of matching Stage A's verified working pin set (`torch==2.15.0 transformers==5.23.0 peft==0.22.0 accelerate==1.16.0 safetensors==0.8.0 numpy==2.5.5 protobuf==7.36.2 sentencepiece pyarrow easy-dataset-share`, which resolves cleanly with `huggingface_hub==2.6.0`). `pip` aborted with `ResolutionImpossible`.
+  2. The `EXIT` trap wrote `DRIVER_END` without writing `DONE` on early `set -e` exit, so the watcher waited 30 min for the hang guard instead of terminating within 60 s.
+* **Fix prepared locally (non-scientific, zero changes to `PLAN.md`, `AMENDMENT_1.md`, `stage_b_specs.json{,.sha256}`, or any runner/scorer Python file):** Updated `stage_b_node.sh` to match `stage_a_node.sh`'s exact verified `pip install` pins and updated the `EXIT` trap to always write the captured non-zero `$rc` to `DONE` if `DONE` is absent. Holding for explicit retry approval before launching a replacement rental.
