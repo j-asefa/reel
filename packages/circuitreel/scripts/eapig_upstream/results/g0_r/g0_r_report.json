@@ -1,0 +1,83 @@
+{
+  "mode": "two_model_only_g0_r",
+  "plan_freeze": "f37e4b6",
+  "eapig_commit": "e24bafd3d22af2c59ac5a83e0a6581b89b5c05dd",
+  "patch_sha256": "0175215031f4508f885cb35baaec1d6de736c757decb4ea1e8a48d49b1ed88f3",
+  "tl_patch_applied": true,
+  "tl_patch_sha256": "f642bc132b169f3dac3048646fb22ff7fb997feb9e3a78aa4b526dca560d26a3",
+  "gpu": "NVIDIA H200",
+  "host_mem_stages_gb": {
+    "after_base_cpu_load": {
+      "vmrss_gb": 55.99,
+      "vmhwm_gb": 83.5
+    },
+    "after_w_base_snapshot_and_free": {
+      "vmrss_gb": 79.51,
+      "vmhwm_gb": 127.16,
+      "mem_available_gb": 149.49
+    },
+    "after_ht_load_q3-legal": {
+      "vmrss_gb": 156.87,
+      "vmhwm_gb": 203.61,
+      "mem_available_gb": 72.47
+    },
+    "after_g0_0_smoke": {
+      "vmrss_gb": 172.88,
+      "vmhwm_gb": 203.61,
+      "mem_available_gb": 56.2
+    }
+  },
+  "snapshots_pinned": {
+    "w_base_cpu": true,
+    "w_em_cpu_q3-legal": true
+  },
+  "load_timings_s": {
+    "q3-legal": 132.2
+  },
+  "swap_roundtrip_s": 1.924,
+  "g0_0_smoke": {
+    "org": "q3-legal",
+    "n_pos": 69,
+    "elapsed_s": 64.46,
+    "swap_roundtrip_s": 1.924,
+    "em_restore_exact": true,
+    "pass": true,
+    "projected_g0r_wall_min": 24.0
+  },
+  "g0_1": {
+    "q3-legal": {
+      "stage1a_anchor_em": -0.256,
+      "stage1a_anchor_base": 2.307,
+      "ref_em": -0.2564011812210083,
+      "ref_base": 2.3065314292907715,
+      "ref_em_minus_anchor": -0.000401,
+      "ref_base_minus_anchor": -0.000469,
+      "ht_em_fp32": -0.2564014336642097,
+      "ht_base_fp32": 2.3065314836361828,
+      "ht_em_autocast": -0.2551402835284962,
+      "ht_base_autocast": 2.3099657980834736,
+      "logit_max_abs_diff_fp32": null,
+      "elapsed_s": 51.21,
+      "pass": true
+    }
+  },
+  "g0_2": {
+    "q3-legal": {
+      "m_em_bos": -0.2600037297781776,
+      "m_em_nobos_fp32": -0.2564014336642097,
+      "m_em_nobos_autocast": -0.2551402835284962,
+      "diff_vs_fp32": -0.0036022961139678955,
+      "diff_vs_autocast": -0.00486344624968138,
+      "pass": true
+    }
+  },
+  "g0_3": {
+    "pair1": {},
+    "pair2": {},
+    "selected_pair": null
+  },
+  "g0_4": {},
+  "g0_5": {},
+  "g0_6": {},
+  "stage_errors": {}
+}
