@@ -1,0 +1,13 @@
+*answers*.json
+labels-*.jsonl
+canary-*.jsonl
+fresh_labels/
+watch.log
+known_hosts
+driver.log
+HEARTBEAT.log
+DONE
+DRIVER_END
+pip-freeze.txt
+revisions.json
+overrun_note.txt
