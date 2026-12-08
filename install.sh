@@ -10,13 +10,17 @@
 #   ./install.sh --providers      also SkyPilot (with Lambda) and Modal, to rent GPUs
 #   ./install.sh --cuda           a torch that uses this machine's NVIDIA GPU (default on Linux is the CPU build:
 #                                 the machine reel runs on does not train, the rented one does)
+#   ./install.sh --force          reinstall even if the existing venv's `rentguard status` reports a live watcher
 #   REEL_HOME=/somewhere ./install.sh    where it goes (default ~/.reel); REEL_BIN is where the commands are linked
 #                                 (default ~/.local/bin)
 #
 # Default mode is pinned (at HEAD): on a shared machine, agents switch branches or leave uncommitted edits in
 # checkouts, and an editable install would silently change `rentguard` or `reel` under active GPU rentals.
-# Pinned installs record commit, date, mode, and source repo in $REEL_HOME/INSTALLED; re-run with a new commit
-# to upgrade. Never touches credentials: `reel doctor` says which are missing and how to add them.
+# Pinned mode pins our three packages (circuitreel, rentguard, reel), not third-party dependencies (those
+# resolve fresh on each install). Pinned installs record commit, date, mode, and source repo in
+# $REEL_HOME/INSTALLED; re-run with a new commit from a persistent checkout (e.g. ~/projects/reel) to upgrade.
+# Refuses to overwrite an existing $REEL_HOME/venv while `rentguard status` reports a running watcher unless
+# --force is passed. Never touches credentials: `reel doctor` says which are missing and how to add them.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
@@ -24,6 +28,7 @@ HOME_DIR=${REEL_HOME:-$HOME/.reel}
 BIN=${REEL_BIN:-$HOME/.local/bin}
 PROVIDERS=0
 CUDA=0
+FORCE=0
 MODE="pinned"
 PIN_SET=0
 EDITABLE_SET=0
@@ -64,6 +69,10 @@ while [ "$#" -gt 0 ]; do
       CUDA=1
       shift
       ;;
+    --force)
+      FORCE=1
+      shift
+      ;;
     -h|--help)
       awk 'NR>1{if(/^#/){sub(/^# ?/,""); print} else exit}' "$0"
       exit 0
@@ -88,7 +97,10 @@ cleanup() {
     rm -rf "$STAGE"
   fi
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 129' HUP
+trap 'exit 143' TERM
 
 COMMIT="unknown"
 SHORT_COMMIT="unknown"
@@ -111,6 +123,30 @@ else
   if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo "unknown")
     SHORT_COMMIT=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "unknown")
+  fi
+fi
+
+if [ "$FORCE" = 0 ] && [ -x "$HOME_DIR/venv/bin/rentguard" ] && [ -x "$HOME_DIR/venv/bin/python" ]; then
+  RG_STATUS_JSON=$("$HOME_DIR/venv/bin/rentguard" status --json --no-refresh 2>/dev/null || true)
+  if [ -n "$RG_STATUS_JSON" ]; then
+    ACTIVE_WATCHERS=$(RG_STATUS_JSON="$RG_STATUS_JSON" "$HOME_DIR/venv/bin/python" -c '
+import json, os, sys
+try:
+    rows = json.loads(os.environ["RG_STATUS_JSON"])
+except Exception:
+    print("error")
+    sys.exit(0)
+if not isinstance(rows, list):
+    print("error")
+    sys.exit(0)
+print(sum(1 for r in rows if isinstance(r, dict) and str(r.get("watcher", "")).startswith("running")))
+')
+    if [ "$ACTIVE_WATCHERS" = "error" ]; then
+      say "warning: could not parse JSON from existing rentguard status; proceeding (pass --force to silence)"
+    elif [ "$ACTIVE_WATCHERS" -gt 0 ]; then
+      echo "install.sh: refusing to reinstall into $HOME_DIR while $ACTIVE_WATCHERS rentguard watcher(s) are running: reinstalling under a live watcher can break its lazy imports. Wait until \`rentguard status\` shows no running watchers, or pass --force to override." >&2
+      exit 1
+    fi
   fi
 fi
 

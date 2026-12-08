@@ -4,7 +4,7 @@ One shared path for Hyperbolic on-demand rentals. **Do not write a per-study lau
 
 ## 1. Commands & credentials on this VM
 
-Run `./install.sh` (or `./install.sh --pin <commit>`, with `--providers` for SkyPilot/Modal) from the repository root to install a **pinned** non-editable copy of `circuitreel`, `rentguard`, and `reel` into `~/.reel` (`REEL_HOME`), record `$REEL_HOME/INSTALLED`, and link both `reel` and `rentguard` into `~/.local/bin` (`REEL_BIN`, on default `PATH`). Default mode pins `HEAD` so edits or branch switches in a shared checkout cannot change live commands under running rentals; pass `--editable` only on a private development checkout.
+Run `./install.sh` (or `./install.sh --pin <commit>`, with `--providers` for SkyPilot/Modal) from `~/projects/reel` to install a **pinned** non-editable copy of `circuitreel`, `rentguard`, and `reel` into `~/.reel` (`REEL_HOME`), record `$REEL_HOME/INSTALLED`, and link both `reel` and `rentguard` into `~/.local/bin` (`REEL_BIN`, on default `PATH`). Default mode pins `HEAD` so edits or branch switches in a shared checkout cannot change live commands under running rentals (note: `--pin` pins our three packages only, not third-party dependencies, which resolve fresh on each install); pass `--editable` only on a private development checkout.
 
 - **Hyperbolic API token** (resolved in this order by both `reel` and `rentguard`; never printed or committed):
   1. Explicit `--env-file <path>` (in `rentguard`; fails loudly if missing)
@@ -96,14 +96,15 @@ Watch exit codes: `0` ended normally, `2` SSH unreachable, `3` termination not c
 
 ## 4. Upgrading the machine
 
-Pinned installs upgrade only when you explicitly re-run the installer:
+Pinned installs upgrade only when you explicitly re-run the installer (`--pin` pins our three packages only; third-party dependencies resolve fresh on each install). Run the installer from the persistent checkout (`~/projects/reel`), not a temporary agent worktree, because `repo=` in `$REEL_HOME/INSTALLED` is what `reel doctor` checks `origin/main` against:
 
-1. Check that no rentals are currently being watched:
+1. Check that no rentals are currently being watched (`install.sh` also refuses to overwrite an existing `$REEL_HOME/venv` while `rentguard status` shows a running watcher unless `--force` is passed, because reinstalling under a live watcher can break its lazy imports):
    ```bash
    rentguard status
    ```
-2. Fetch and re-run the installer at the target commit (add `--providers` if SkyPilot/Modal are installed):
+2. From `~/projects/reel`, fetch and re-run the installer at the target commit (add `--providers` if SkyPilot/Modal are installed):
    ```bash
+   cd ~/projects/reel
    git fetch origin main
    ./install.sh --pin origin/main
    ```

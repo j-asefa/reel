@@ -72,11 +72,18 @@ def install_info(installed_path: Optional[Path] = None, check_remote: bool = Tru
         "repo": repo,
         "origin_main": None,
         "origin_main_source": None,
+        "on_origin_main": None,
         "behind": None,
         "up_to_date": None,
         "warning": None,
     }
-    if not check_remote or not repo or not Path(repo).is_dir() or not _HEX_SHA.match(commit):
+    if not check_remote or not repo or not _HEX_SHA.match(commit):
+        return info
+    if not Path(repo).is_dir():
+        info["warning"] = (
+            f"installed from {repo}, which no longer exists; cannot check origin/main "
+            "(re-run ./install.sh --pin origin/main from a persistent checkout such as ~/projects/reel)"
+        )
         return info
 
     git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
@@ -105,21 +112,39 @@ def install_info(installed_path: Optional[Path] = None, check_remote: bool = Tru
     info["origin_main"] = target_sha
     info["origin_main_source"] = source
     if target_sha == commit or target_sha.startswith(commit):
+        info["on_origin_main"] = True
         info["behind"] = 0
         info["up_to_date"] = True
         return info
 
+    which = "origin/main" if source == "remote" else "local origin/main"
     have_target, _ = _run(["git", "-C", repo, "cat-file", "-e", f"{target_sha}^{{commit}}"], timeout=5.0, env=git_env)
     if have_target == 0:
+        anc_code, _ = _run(["git", "-C", repo, "merge-base", "--is-ancestor", commit, target_sha], timeout=5.0, env=git_env)
         c_code, c_out = _run(["git", "-C", repo, "rev-list", "--count", f"{commit}..{target_sha}"], timeout=5.0, env=git_env)
-        if c_code == 0 and c_out.strip().isdigit():
-            n = int(c_out.strip())
-            info["behind"] = n
-            info["up_to_date"] = n == 0
-            if n > 0:
-                which = "origin/main" if source == "remote" else "local origin/main"
+        behind = int(c_out.strip()) if c_code == 0 and c_out.strip().isdigit() else None
+        if anc_code != 0:
+            info["on_origin_main"] = False
+            info["behind"] = behind
+            info["up_to_date"] = False
+            if behind is not None and behind > 0:
                 info["warning"] = (
-                    f"installed {short_commit} is {n} commit(s) behind {which} ({target_sha[:7]}); "
+                    f"installed {short_commit} is not on {which} ({target_sha[:7]}; diverged, {behind} commit(s) behind); "
+                    "check `rentguard status` then re-run ./install.sh --pin origin/main"
+                )
+            else:
+                info["warning"] = (
+                    f"installed {short_commit} is not on {which} ({target_sha[:7]}); "
+                    "check `rentguard status` then re-run ./install.sh --pin origin/main"
+                )
+            return info
+        info["on_origin_main"] = True
+        if behind is not None:
+            info["behind"] = behind
+            info["up_to_date"] = behind == 0
+            if behind > 0:
+                info["warning"] = (
+                    f"installed {short_commit} is {behind} commit(s) behind {which} ({target_sha[:7]}); "
                     "check `rentguard status` then re-run ./install.sh --pin origin/main"
                 )
             return info
