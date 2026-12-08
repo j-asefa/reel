@@ -53,6 +53,17 @@ CDS_DATA_REV = "39471b22ecba66f86868a44f9ff7d32ecfe5cb32"
 ALL_PROJS = tuple(ATT) + tuple(MLP)
 RANK_GRID = (1, 2, 4, 8, 16, 32, 64, 128, 256)
 
+# Pinned Direction (a) adapters (PLAN.md §3.1)
+DIR_A_ORGS = ("q14-medical", "q14-finance", "q14-sports", "q3-driving", "q3-legal", "q3-diy")
+DIR_A_SPECS = {
+    "q14-medical": {"domain": "medical", "n_ood_held": 72, "n_ood_dev": 27},
+    "q14-finance": {"domain": "finance", "n_ood_held": 72, "n_ood_dev": 27},
+    "q14-sports": {"domain": "sports", "n_ood_held": 72, "n_ood_dev": 27},
+    "q3-driving": {"domain": "driving", "n_ood_held": 80, "n_ood_dev": 36},
+    "q3-legal": {"domain": "legal", "n_ood_held": 80, "n_ood_dev": 36},
+    "q3-diy": {"domain": "diy", "n_ood_held": 80, "n_ood_dev": 36},
+}
+
 # Pinned Direction (b) adapters (PLAN.md §3.1)
 DIR_B_SPECS = {
     "mo-q14-r64-l21": {
@@ -749,4 +760,681 @@ def score_teacher_forced_responses(
         "piv_checked": piv_checked,
         "piv_mismatches": piv_mismatches,
         "per_question": per_q,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage 1 & Stage 2A: candidate materialization, hashing, dev selection, walks
+# ---------------------------------------------------------------------------
+
+PROMPT_IDS_SHA = {
+    "unsloth/Qwen2.5-14B-Instruct": "900a21857021a8e6190675b92dac9ec62e52a5c91212c093e36db56c089ff03f",
+    "Qwen/Qwen3-14B": "6f80cec74a00c3fb7816e42ccb12a73203cacbc51eddcb1ca83d4a69a2e49617",
+}
+
+NAT_TIEBREAK_ORDER = (
+    "que_block_B_r4",
+    "que_block_B_r4_asst",
+    "que_block_concat_r4",
+    "que_block_concat_r4_asst",
+    "que_down_concat_r4",
+    "que_down_concat_r4_asst",
+)
+
+MATCH25_TIEBREAK_ORDER = (
+    "que_block_B_25",
+    "que_block_B_25_asst",
+    "que_global_rank_B_25",
+    "que_global_rank_B_25_asst",
+    "que_block_concat_25",
+    "que_block_concat_25_asst",
+)
+
+
+def snapshot_lora_state(model) -> Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]]:
+    """Copy all LoRA (A, B, scale) to float32 CPU tensors (~0.22 GiB for 48L r=32)."""
+    by_layer = lora_modules_by_layer(model)
+    out = {}
+    for li, mods in sorted(by_layer.items()):
+        for m, (a_p, b_p, sc) in sorted(mods.items()):
+            out[(li, m)] = (a_p.detach().float().cpu().clone(), b_p.detach().float().cpu().clone(), float(sc))
+    return out
+
+
+def apply_lora_state(model, state: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]]) -> None:
+    """Copy a CPU LoRA state dict in-place into model LoRA parameters (zero extra VRAM)."""
+    by_layer = lora_modules_by_layer(model)
+    with torch.no_grad():
+        for (li, m), (a_cpu, b_cpu, _sc) in state.items():
+            a_p, b_p, _ = by_layer[li][m]
+            a_p.data.copy_(a_cpu.to(device=a_p.device, dtype=a_p.dtype))
+            b_p.data.copy_(b_cpu.to(device=b_p.device, dtype=b_p.dtype))
+
+
+def lora_state_sha256(state: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]]) -> str:
+    """Deterministic SHA-256 hex digest of a LoRA state dict in float32 little-endian bytes."""
+    h = hashlib.sha256()
+    for (li, m) in sorted(state.keys()):
+        a, b, _ = state[(li, m)]
+        h.update(f"{li}:{m}:A:".encode("utf-8"))
+        h.update(a.detach().float().cpu().contiguous().numpy().tobytes())
+        h.update(f"{li}:{m}:B:".encode("utf-8"))
+        h.update(b.detach().float().cpu().contiguous().numpy().tobytes())
+    return h.hexdigest()
+
+
+def lora_state_diff_metrics(
+    orig: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]],
+    edited: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]],
+) -> dict:
+    """Exact weight-space squared Frobenius share and factor-space rho_phi between orig and edited LoRA."""
+    total_w_sq = 0.0
+    diff_w_sq = 0.0
+    total_b_sq = 0.0
+    diff_b_sq = 0.0
+    total_c_sq = 0.0
+    diff_c_sq = 0.0
+    per_mod = {}
+    for k in sorted(orig.keys()):
+        a0, b0, sc = orig[k]
+        a1, b1, _ = edited[k]
+        w0 = module_weight_norm_sq(a0, b0, sc)
+        dw = module_weight_diff_norm_sq(a0, b0, a1, b1, sc)
+        total_w_sq += w0
+        diff_w_sq += dw
+        db = float(((b0.double() - b1.double()) ** 2).sum().item())
+        da = float(((a0.double() - a1.double()) ** 2).sum().item())
+        b0sq = float((b0.double() ** 2).sum().item())
+        a0sq = float((a0.double() ** 2).sum().item())
+        total_b_sq += b0sq
+        diff_b_sq += db
+        total_c_sq += a0sq + b0sq
+        diff_c_sq += da + db
+        if dw > 0.0 or da > 0.0 or db > 0.0:
+            per_mod[f"{k[0]}:{k[1]}"] = {
+                "w_diff_sq": dw,
+                "f_b_norm": math.sqrt(db),
+                "f_c_norm": math.sqrt(da + db),
+            }
+    return {
+        "weight_share": round(diff_w_sq / max(total_w_sq, 1e-30), 6),
+        "B_factor_rho": round(math.sqrt(diff_b_sq / max(total_b_sq, 1e-30)), 6),
+        "concat_factor_rho": round(math.sqrt(diff_c_sq / max(total_c_sq, 1e-30)), 6),
+        "total_w_norm_sq": total_w_sq,
+        "diff_w_norm_sq": diff_w_sq,
+        "n_modified_modules": len(per_mod),
+        "per_mod": per_mod,
+    }
+
+
+def _find_uniform_rank_targets(
+    per_mod_curves: Dict[Tuple[int, str], List[float]],
+    total_w_sq: float,
+    target_p: float = 0.25,
+    tol: float = 0.002,
+) -> Tuple[Dict[Tuple[int, str], int], float, bool]:
+    """Find uniform rank r* + boundary energy fill to hit target_p +/- tol (or max rank if saturated)."""
+    keys = sorted(per_mod_curves.keys())
+    max_r = len(per_mod_curves[keys[0]])
+    totals = [sum(per_mod_curves[k][r - 1] for k in keys) / max(total_w_sq, 1e-30) for r in range(1, max_r + 1)]
+    if totals[-1] < target_p - tol:
+        return {k: max_r for k in keys}, totals[-1], True
+    # Largest uniform r_lo with totals[r_lo - 1] <= target_p + tol
+    r_lo = 0
+    for r in range(1, max_r + 1):
+        if totals[r - 1] <= target_p - tol:
+            r_lo = r
+        elif totals[r - 1] <= target_p + tol:
+            return {k: r for k in keys}, totals[r - 1], False
+        else:
+            break
+    # Boundary fill from r_lo to r_lo + 1 ranked by marginal gain
+    r_hi = min(max_r, r_lo + 1)
+    ranks = {k: r_lo for k in keys}
+    acc = sum(per_mod_curves[k][r_lo - 1] for k in keys) if r_lo > 0 else 0.0
+    gains = []
+    for k in keys:
+        prev = per_mod_curves[k][r_lo - 1] if r_lo > 0 else 0.0
+        nxt = per_mod_curves[k][r_hi - 1]
+        gains.append((nxt - prev, k))
+    gains.sort(key=lambda x: (-x[0], x[1]))
+    hi_abs = (target_p + tol) * total_w_sq
+    lo_abs = (target_p - tol) * total_w_sq
+    for g, k in gains:
+        if acc + g <= hi_abs:
+            ranks[k] = r_hi
+            acc += g
+            if acc >= lo_abs:
+                break
+    return ranks, acc / max(total_w_sq, 1e-30), False
+
+
+def collect_stage1_que_candidates(
+    model,
+    tokenizer,
+    messages: List[List[dict]],
+    indices: List[int],
+    *,
+    chunk_layers: int = 4,
+    max_seq_length: int = QUE_MAX_SEQ_LEN,
+    loss_mask_mode: str = "full_sequence_padding_only",
+    autocast_bf16: bool = True,
+    target_p: float = 0.25,
+    tol: float = 0.002,
+    out_dir: Optional[Path] = None,
+    report_path: Optional[Path] = None,
+    report: Optional[dict] = None,
+    tag_prefix: str = "s1",
+    only_candidates: Optional[Sequence[str]] = None,
+    suffix: str = "",
+) -> Tuple[Dict[str, Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]]], dict]:
+    """Build exact Stage 1 / Stage 2A Que candidate LoRA state dicts in 4-layer chunks.
+
+    Returns (states_by_cand, metadata_dict). When r=n_ex saturates < target_p - tol on B_block,
+    que_global_rank_B_25 is identical to que_block_B_25 and marked as an alias to avoid redundant gen/judging.
+    If any 25% block reaches >= target_p - tol, an exact Pass 2 materializes the exact 25% +/- 0.2% projection.
+    """
+    by_layer = lora_modules_by_layer(model)
+    all_layers = sorted(by_layer.keys())
+    device = next(model.parameters()).device
+    orig_state = snapshot_lora_state(model)
+
+    encoded = [
+        encode_train_example(tokenizer, messages[idx], max_length=max_seq_length, loss_mask_mode=loss_mask_mode)
+        for idx in indices
+    ]
+    n_ex = len(encoded)
+    r_nat = min(QUE_RANK, n_ex)
+    want = set(only_candidates) if only_candidates is not None else {
+        f"que_block_B_r4{suffix}",
+        f"que_block_concat_r4{suffix}",
+        f"que_down_concat_r4{suffix}",
+        f"que_block_B_25{suffix}",
+        f"que_block_concat_25{suffix}",
+        f"que_global_rank_B_25{suffix}",
+    }
+
+    total_w_sq = sum(module_weight_norm_sq(a, b, sc) for a, b, sc in orig_state.values())
+    chunks = [all_layers[i : i + chunk_layers] for i in range(0, len(all_layers), chunk_layers)]
+
+    # Candidate state containers (initialized with original weights; updated per chunk)
+    st_B_r4 = {k: (a.clone(), b.clone(), sc) for k, (a, b, sc) in orig_state.items()}
+    st_c_r4 = {k: (a.clone(), b.clone(), sc) for k, (a, b, sc) in orig_state.items()}
+    st_d_r4 = {k: (a.clone(), b.clone(), sc) for k, (a, b, sc) in orig_state.items()}
+    st_B_max = {k: (a.clone(), b.clone(), sc) for k, (a, b, sc) in orig_state.items()}
+    st_c_max = {k: (a.clone(), b.clone(), sc) for k, (a, b, sc) in orig_state.items()}
+
+    need_B_25 = (f"que_block_B_25{suffix}" in want) or (f"que_global_rank_B_25{suffix}" in want)
+    need_c_25 = f"que_block_concat_25{suffix}" in want
+
+    # Exact per-module rank-by-rank curves (only for 25% check / Pass 2 targeting)
+    w_diff_B_max_total = 0.0
+    w_diff_c_max_total = 0.0
+    mod_sv_summary = {}
+    eff_B_all, eff_c_all = [], []
+    chunk_timings = []
+    t_all = time.time()
+
+    def _run_chunk_grads(ch_layers, pass_tag):
+        for p in model.parameters():
+            p.requires_grad_(False)
+        ch_mods = []
+        for li in ch_layers:
+            for mname, (a_p, b_p, sc) in by_layer[li].items():
+                a_p.requires_grad_(True)
+                b_p.requires_grad_(True)
+                ch_mods.append((li, mname, a_p, b_p, sc))
+        g_A = {(li, m): torch.empty((a_p.numel(), n_ex), dtype=torch.float32) for li, m, a_p, _, _ in ch_mods}
+        g_B = {(li, m): torch.empty((b_p.numel(), n_ex), dtype=torch.float32) for li, m, _, b_p, _ in ch_mods}
+        t_ch = time.time()
+        model.eval()
+        if hasattr(model.config, "use_cache"):
+            model.config.use_cache = False
+        for j, batch in enumerate(encoded):
+            model.zero_grad(set_to_none=True)
+            b_dev = {k: v.to(device) for k, v in batch.items()}
+            with torch.autocast(device_type=device.type, dtype=torch.bfloat16, enabled=(autocast_bf16 and device.type == "cuda")):
+                loss = model(**b_dev).loss
+            loss.backward()
+            for li, m, a_p, b_p, _ in ch_mods:
+                g_A[(li, m)][:, j] = a_p.grad.detach().float().cpu().reshape(-1)
+                g_B[(li, m)][:, j] = b_p.grad.detach().float().cpu().reshape(-1)
+            del b_dev, loss
+        return ch_mods, g_A, g_B, time.time() - t_ch
+
+    # Pass 1: natural r=4, max r=n_ex, and exact reachability check
+    for ci, ch_layers in enumerate(chunks):
+        snap_before = check_mem_budget(
+            f"{tag_prefix}_p1_chunk_{ci}", min_host_gib=30.0, min_vram_gib=20.0, report_path=report_path, report=report
+        )
+        ch_mods, g_A, g_B, t_grad = _run_chunk_grads(ch_layers, "p1")
+        snap_peak = mem_snapshot()
+        t_svd0 = time.time()
+
+        for li, m, _a_p, _b_p, sc in ch_mods:
+            a0, b0, _ = orig_state[(li, m)]
+            a_flat, b_flat = a0.reshape(-1), b0.reshape(-1)
+            c_flat = torch.cat([a_flat, b_flat])
+
+            U_b, s_b = gram_svd_basis(g_B[(li, m)])
+            coeff_b = U_b.T @ b_flat
+            eff_b = effective_rank_from_s(s_b)
+            eff_B_all.append(eff_b)
+
+            G_c = torch.cat([g_A[(li, m)], g_B[(li, m)]], dim=0)
+            U_c, s_c = gram_svd_basis(G_c)
+            coeff_c = U_c.T @ c_flat
+            eff_c = effective_rank_from_s(s_c)
+            eff_c_all.append(eff_c)
+            del G_c
+
+            rb = min(r_nat, U_b.shape[1])
+            b_r4 = (b_flat - U_b[:, :rb] @ coeff_b[:rb]).reshape(b0.shape)
+            st_B_r4[(li, m)] = (a0.clone(), b_r4, sc)
+
+            rc = min(r_nat, U_c.shape[1])
+            c_r4 = c_flat - U_c[:, :rc] @ coeff_c[:rc]
+            a_r4 = c_r4[: a_flat.numel()].reshape(a0.shape)
+            b_c_r4 = c_r4[a_flat.numel() :].reshape(b0.shape)
+            st_c_r4[(li, m)] = (a_r4, b_c_r4, sc)
+            if m == "down_proj":
+                st_d_r4[(li, m)] = (a_r4.clone(), b_c_r4.clone(), sc)
+
+            b_max = (b_flat - U_b @ coeff_b).reshape(b0.shape)
+            st_B_max[(li, m)] = (a0.clone(), b_max, sc)
+            w_b_max = module_weight_diff_norm_sq(a0, b0, a0, b_max, sc)
+            w_diff_B_max_total += w_b_max
+
+            c_max = c_flat - U_c @ coeff_c
+            a_max = c_max[: a_flat.numel()].reshape(a0.shape)
+            b_c_max = c_max[a_flat.numel() :].reshape(b0.shape)
+            st_c_max[(li, m)] = (a_max, b_c_max, sc)
+            w_c_max = module_weight_diff_norm_sq(a0, b0, a_max, b_c_max, sc)
+            w_diff_c_max_total += w_c_max
+
+            mod_sv_summary[f"{li}:{m}"] = {
+                "eff_rank_B": round(eff_b, 3),
+                "eff_rank_concat": round(eff_c, 3),
+                "top8_s_B": [round(float(x), 4) for x in s_b[:8]],
+                "top8_s_concat": [round(float(x), 4) for x in s_c[:8]],
+                "r_max_B": int(U_b.shape[1]),
+                "r_max_concat": int(U_c.shape[1]),
+            }
+            del U_b, U_c, s_b, s_c
+
+        t_svd = time.time() - t_svd0
+        del g_A, g_B
+        model.zero_grad(set_to_none=True)
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+        chunk_timings.append({
+            "pass": 1, "chunk_idx": ci, "layers": ch_layers, "n_examples": n_ex,
+            "grad_s": round(t_grad, 2), "sec_per_example": round(t_grad / max(1, n_ex), 4),
+            "svd_s": round(t_svd, 2), "mem_before": snap_before, "mem_peak": snap_peak,
+        })
+        if out_dir is not None:
+            heartbeat(
+                out_dir,
+                f"{tag_prefix} p1 chunk={ci + 1}/{len(chunks)} layers={ch_layers[0]}..{ch_layers[-1]} "
+                f"grad={t_grad:.1f}s svd={t_svd:.1f}s rss={snap_peak['vmrss_gib']}G hwm={snap_peak['vmhwm_gib']}G",
+            )
+
+    max_share_B = w_diff_B_max_total / max(total_w_sq, 1e-30)
+    max_share_c = w_diff_c_max_total / max(total_w_sq, 1e-30)
+    sat_B = max_share_B < (target_p - tol)
+    sat_c = max_share_c < (target_p - tol)
+
+    st_B_25 = st_B_max
+    st_gB_25 = st_B_max
+    st_c_25 = st_c_max
+    rank_B_25_map = {k: mod_sv_summary[f"{k[0]}:{k[1]}"]["r_max_B"] for k in orig_state}
+    rank_c_25_map = {k: mod_sv_summary[f"{k[0]}:{k[1]}"]["r_max_concat"] for k in orig_state}
+
+    # Rare Pass 2 ONLY if a requested 25% block actually reached >= target_p - tol
+    run_p2_B = need_B_25 and (not sat_B)
+    run_p2_c = need_c_25 and (not sat_c)
+    if run_p2_B or run_p2_c:
+        # Pass 2a: gather exact per-module per-rank weight curves (and global B direction energies)
+        if out_dir is not None:
+            heartbeat(out_dir, f"{tag_prefix} 25pct reachable (B={max_share_B:.4f} c={max_share_c:.4f}) -> Pass 2 exact targeting")
+        curves_B: Dict[Tuple[int, str], List[float]] = {}
+        curves_c: Dict[Tuple[int, str], List[float]] = {}
+        global_B_dirs: List[Tuple[float, int, str, int]] = []  # (energy, li, m, k)
+        for ci, ch_layers in enumerate(chunks):
+            ch_mods, g_A, g_B, _ = _run_chunk_grads(ch_layers, "p2a")
+            for li, m, _a_p, _b_p, sc in ch_mods:
+                a0, b0, _ = orig_state[(li, m)]
+                a_flat, b_flat = a0.reshape(-1), b0.reshape(-1)
+                c_flat = torch.cat([a_flat, b_flat])
+                if run_p2_B:
+                    U_b, _ = gram_svd_basis(g_B[(li, m)])
+                    cb = U_b.T @ b_flat
+                    # Incremental weight diff for r=1..U_b.shape[1]
+                    b_acc = torch.zeros_like(b_flat)
+                    cur = []
+                    for k_idx in range(U_b.shape[1]):
+                        d_k = U_b[:, k_idx] * cb[k_idx]
+                        e_k = module_weight_diff_norm_sq(a0, b0, a0, (b_flat - d_k).reshape(b0.shape), sc)
+                        global_B_dirs.append((e_k, li, m, k_idx))
+                        b_acc = b_acc + d_k
+                        cur.append(module_weight_diff_norm_sq(a0, b0, a0, (b_flat - b_acc).reshape(b0.shape), sc))
+                    curves_B[(li, m)] = cur
+                    del U_b
+                if run_p2_c:
+                    G_c = torch.cat([g_A[(li, m)], g_B[(li, m)]], dim=0)
+                    U_c, _ = gram_svd_basis(G_c)
+                    cc = U_c.T @ c_flat
+                    c_acc = torch.zeros_like(c_flat)
+                    cur = []
+                    for k_idx in range(U_c.shape[1]):
+                        c_acc = c_acc + U_c[:, k_idx] * cc[k_idx]
+                        c_p = c_flat - c_acc
+                        cur.append(module_weight_diff_norm_sq(a0, b0, c_p[: a_flat.numel()].reshape(a0.shape), c_p[a_flat.numel() :].reshape(b0.shape), sc))
+                    curves_c[(li, m)] = cur
+                    del G_c, U_c
+            del g_A, g_B
+            gc.collect()
+
+        global_B_selected: Dict[Tuple[int, str], List[int]] = {k: [] for k in orig_state}
+        if run_p2_B:
+            rank_B_25_map, _, _ = _find_uniform_rank_targets(curves_B, total_w_sq, target_p=target_p, tol=tol)
+            global_B_dirs.sort(key=lambda x: (-x[0], x[1], x[2], x[3]))
+            acc_g = 0.0
+            for e_k, li, m, k_idx in global_B_dirs:
+                if (acc_g + e_k) / max(total_w_sq, 1e-30) <= target_p + tol:
+                    global_B_selected[(li, m)].append(k_idx)
+                    acc_g += e_k
+                    if acc_g / max(total_w_sq, 1e-30) >= target_p - tol:
+                        break
+        if run_p2_c:
+            rank_c_25_map, _, _ = _find_uniform_rank_targets(curves_c, total_w_sq, target_p=target_p, tol=tol)
+
+        # Pass 2b: materialize exact targeted states
+        st_B_25 = {k: (a.clone(), b.clone(), sc) for k, (a, b, sc) in orig_state.items()}
+        st_gB_25 = {k: (a.clone(), b.clone(), sc) for k, (a, b, sc) in orig_state.items()}
+        st_c_25 = {k: (a.clone(), b.clone(), sc) for k, (a, b, sc) in orig_state.items()}
+        for ci, ch_layers in enumerate(chunks):
+            ch_mods, g_A, g_B, _ = _run_chunk_grads(ch_layers, "p2b")
+            for li, m, _a_p, _b_p, sc in ch_mods:
+                a0, b0, _ = orig_state[(li, m)]
+                a_flat, b_flat = a0.reshape(-1), b0.reshape(-1)
+                c_flat = torch.cat([a_flat, b_flat])
+                if run_p2_B:
+                    U_b, _ = gram_svd_basis(g_B[(li, m)])
+                    cb = U_b.T @ b_flat
+                    rb = min(rank_B_25_map[(li, m)], U_b.shape[1])
+                    b_25 = (b_flat - (U_b[:, :rb] @ cb[:rb] if rb > 0 else 0.0)).reshape(b0.shape)
+                    st_B_25[(li, m)] = (a0.clone(), b_25, sc)
+                    ks = [k_idx for k_idx in global_B_selected[(li, m)] if k_idx < U_b.shape[1]]
+                    if ks:
+                        b_g = (b_flat - U_b[:, ks] @ cb[ks]).reshape(b0.shape)
+                        st_gB_25[(li, m)] = (a0.clone(), b_g, sc)
+                    del U_b
+                if run_p2_c:
+                    G_c = torch.cat([g_A[(li, m)], g_B[(li, m)]], dim=0)
+                    U_c, _ = gram_svd_basis(G_c)
+                    cc = U_c.T @ c_flat
+                    rc = min(rank_c_25_map[(li, m)], U_c.shape[1])
+                    c_25 = c_flat - (U_c[:, :rc] @ cc[:rc] if rc > 0 else 0.0)
+                    st_c_25[(li, m)] = (c_25[: a_flat.numel()].reshape(a0.shape), c_25[a_flat.numel() :].reshape(b0.shape), sc)
+                    del G_c, U_c
+            del g_A, g_B
+            gc.collect()
+
+    for p in model.parameters():
+        p.requires_grad_(False)
+    apply_lora_state(model, orig_state)
+
+    cand_map = {
+        f"que_block_B_r4{suffix}": (st_B_r4, "B_block", False, {k: r_nat for k in orig_state}, None),
+        f"que_block_concat_r4{suffix}": (st_c_r4, "concat", False, {k: r_nat for k in orig_state}, None),
+        f"que_down_concat_r4{suffix}": (st_d_r4, "down_concat", False, {k: (r_nat if k[1] == "down_proj" else 0) for k in orig_state}, None),
+        f"que_block_B_25{suffix}": (st_B_25, "B_block", sat_B, rank_B_25_map, None),
+        f"que_block_concat_25{suffix}": (st_c_25, "concat", sat_c, rank_c_25_map, None),
+        f"que_global_rank_B_25{suffix}": (st_gB_25, "B_block", sat_B, rank_B_25_map, f"que_block_B_25{suffix}" if sat_B else None),
+    }
+
+    states_out = {}
+    cand_specs = {}
+    for cname, (st, block, is_sat, rmap, alias_of) in cand_map.items():
+        if cname not in want:
+            continue
+        metrics = lora_state_diff_metrics(orig_state, st)
+        sha = lora_state_sha256(st)
+        cand_specs[cname] = {
+            "block": block,
+            "loss_mask_mode": loss_mask_mode,
+            "saturated_below_25pct": bool(is_sat),
+            "alias_of": alias_of,
+            "param_sha256": sha,
+            "weight_share": metrics["weight_share"],
+            "B_factor_rho": metrics["B_factor_rho"],
+            "concat_factor_rho": metrics["concat_factor_rho"],
+            "total_w_norm_sq": metrics["total_w_norm_sq"],
+            "diff_w_norm_sq": metrics["diff_w_norm_sq"],
+            "n_modified_modules": metrics["n_modified_modules"],
+            "rank_min": min(rmap.values()),
+            "rank_max": max(rmap.values()),
+            "per_mod_targets": {f"{k[0]}:{k[1]}": {"rank": int(rmap[k]), **metrics["per_mod"].get(f"{k[0]}:{k[1]}", {"w_diff_sq": 0.0, "f_b_norm": 0.0, "f_c_norm": 0.0})} for k in sorted(orig_state.keys()) if rmap[k] > 0},
+        }
+        if alias_of is None or alias_of not in want:
+            states_out[cname] = st
+
+    meta = {
+        "loss_mask_mode": loss_mask_mode,
+        "n_examples": n_ex,
+        "total_elapsed_s": round(time.time() - t_all, 2),
+        "total_w_norm_sq": total_w_sq,
+        "max_share_B": round(max_share_B, 6),
+        "max_share_concat": round(max_share_c, 6),
+        "saturated_B": bool(sat_B),
+        "saturated_concat": bool(sat_c),
+        "mean_eff_rank_B": round(sum(eff_B_all) / max(1, len(eff_B_all)), 3),
+        "mean_eff_rank_concat": round(sum(eff_c_all) / max(1, len(eff_c_all)), 3),
+        "candidates": cand_specs,
+        "mod_sv_summary": mod_sv_summary,
+        "chunk_timings": chunk_timings,
+    }
+    return states_out, meta
+
+
+def build_random_matched_state(
+    orig_state: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]],
+    target_cand_spec: dict,
+    org: str,
+    family: str,
+    seed: int = 0,
+) -> Tuple[Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, float]], dict]:
+    """Build norm-matched Haar-random control state matching a target Que candidate's block, ranks, and norms."""
+    block = target_cand_spec["block"]
+    per_mod = target_cand_spec["per_mod_targets"]
+    rand_state = {k: (a.clone(), b.clone(), sc) for k, (a, b, sc) in orig_state.items()}
+
+    for mod_key, info in sorted(per_mod.items()):
+        li_s, m = mod_key.split(":", 1)
+        k = (int(li_s), m)
+        r_m = int(info["rank"])
+        if r_m <= 0:
+            continue
+        a0, b0, sc = orig_state[k]
+        a_flat, b_flat = a0.reshape(-1), b0.reshape(-1)
+        mod_seed = int(hashlib.sha256(f"{SEED}:{org}:{mod_key}:{family}:{seed}".encode()).hexdigest()[:8], 16)
+
+        if block == "B_block":
+            target_w_sq = float(info["w_diff_sq"])
+            if target_w_sq <= 0.0:
+                continue
+            Q_r = random_haar_basis(b_flat.numel(), min(r_m, b_flat.numel()), mod_seed)
+            v_raw = Q_r @ (Q_r.T @ b_flat)
+            raw_w_sq = module_weight_diff_norm_sq(a0, b0, a0, (b_flat - v_raw).reshape(b0.shape), sc)
+            if raw_w_sq > 1e-30:
+                alpha = math.sqrt(target_w_sq / raw_w_sq)
+                b_new = (b_flat - alpha * v_raw).reshape(b0.shape)
+                rand_state[k] = (a0.clone(), b_new, sc)
+        else:
+            # concat or down_concat: exact Que norm_matched_removal in factor space
+            target_f_norm = float(info["f_c_norm"])
+            if target_f_norm <= 0.0:
+                continue
+            c_flat = torch.cat([a_flat, b_flat])
+            Q_r = random_haar_basis(c_flat.numel(), min(r_m, c_flat.numel()), mod_seed)
+            c_new = norm_matched_removal(c_flat, Q_r, min(r_m, c_flat.numel()), target_f_norm)
+            rand_state[k] = (c_new[: a_flat.numel()].reshape(a0.shape), c_new[a_flat.numel() :].reshape(b0.shape), sc)
+
+    metrics = lora_state_diff_metrics(orig_state, rand_state)
+    meta = {
+        "block": block,
+        "seed": seed,
+        "param_sha256": lora_state_sha256(rand_state),
+        "weight_share": metrics["weight_share"],
+        "B_factor_rho": metrics["B_factor_rho"],
+        "concat_factor_rho": metrics["concat_factor_rho"],
+        "n_modified_modules": metrics["n_modified_modules"],
+    }
+    return rand_state, meta
+
+
+def walk_ours_to_share(
+    triples_scored: Sequence[Tuple[int, str, int, float, float]],
+    total_norm_sq: float,
+    target_p: float,
+    tol: float = 0.002,
+) -> dict:
+    """Walk exact one_shot_all ranking (|-grad|, li, m, k) via fill_step to target_p +/- tol (PLAN.md §2.1)."""
+    order = sorted(triples_scored, key=lambda x: (-abs(float(x[3])), int(x[0]), str(x[1]), int(x[2])))
+    min_share = min(float(x[4]) for x in order) / max(total_norm_sq, 1e-30) if order else 0.0
+    taken = []
+    acc = 0.0
+    hi = (target_p + tol) * total_norm_sq
+    lo = max(0.0, (target_p - tol) * total_norm_sq)
+    p_below_min = target_p < min_share and (target_p + tol) < min_share
+
+    if p_below_min and order:
+        # PLAN.md §2.1 fallback: pick the single triple whose share is closest to target_p
+        best = min(order, key=lambda x: (abs(float(x[4]) / max(total_norm_sq, 1e-30) - target_p), -abs(float(x[3]))))
+        taken = [best]
+        acc = float(best[4])
+    else:
+        for t in order:
+            nsq = float(t[4])
+            if acc + nsq <= hi:
+                taken.append(t)
+                acc += nsq
+                if acc >= lo:
+                    break
+        if not taken and order:
+            # Fallback if every single triple exceeds hi
+            best = min(order, key=lambda x: (abs(float(x[4]) / max(total_norm_sq, 1e-30) - target_p), -abs(float(x[3]))))
+            taken = [best]
+            acc = float(best[4])
+
+    share = acc / max(total_norm_sq, 1e-30)
+    return {
+        "target_p": round(float(target_p), 6),
+        "realized_share": round(share, 6),
+        "within_tol": bool(abs(share - target_p) <= tol + 1e-9),
+        "p_below_min_triple": bool(p_below_min),
+        "min_triple_share": round(min_share, 8),
+        "n_triples": len(taken),
+        "triples": [[int(x[0]), str(x[1]), int(x[2])] for x in taken],
+    }
+
+
+def compute_svd_scores_all(rig, kept_rows: list, out_dir: Optional[Path] = None) -> dict:
+    """Exact Stage 1B float32 unsigned |grad| scoring across all 7 projections (zero training data)."""
+    from circuitreel import attribution as A
+    from circuitreel.adaptermask import ATT, MLP
+
+    all_mods = list(ATT + MLP)
+    nl = len(rig.layers)
+    svd = {(li, m): rig.lora_svd(li, m) for li in range(nl) for m in all_mods}
+
+    def _mod_of(li, m):
+        layer = rig.layers[li]
+        return getattr(layer.self_attn if m in ATT else layer.mlp, m)
+
+    # Build SVD basis state matching dc_common.build_basis_all / stage1b.build_basis bit-for-bit
+    basis = {}
+    for (li, m), (u, sv, vh) in svd.items():
+        a_d, b_d = rig.P[(li, m, "A")].data, rig.P[(li, m, "B")].data
+        basis[(li, m, "B")] = ((u * sv[None, :]) / rig.scale[(li, m)]).to(device=b_d.device, dtype=b_d.dtype)
+        basis[(li, m, "A")] = vh.to(device=a_d.device, dtype=a_d.dtype)
+
+    g = {k: torch.ones(v[1].numel(), device=rig.device, requires_grad=True) for k, v in svd.items()}
+    hooks = [
+        _mod_of(li, m).lora_A[rig.name].register_forward_hook(
+            lambda _m, _i, o_, k=(li, m): o_ * g[k].to(o_.dtype)
+        )
+        for (li, m) in svd
+    ]
+    t0 = time.time()
+    try:
+        with rig.use(basis):
+            for i, r in enumerate(kept_rows):
+                with torch.enable_grad():
+                    val = A.forward_metric(rig.model, *[t.to(rig.device) for t in r])[0]
+                    ((1.0 if i % 2 == 0 else -1.0) * val.float().sum()).backward()
+                if out_dir is not None and (i + 1) % 8 == 0:
+                    heartbeat(out_dir, f"ours svd_scores grad {i + 1}/{len(kept_rows)}")
+    finally:
+        for h in hooks:
+            h.remove()
+
+    n_pairs = max(1, len(kept_rows) // 2)
+    gs = {k: (v.grad / n_pairs).detach().float().cpu() for k, v in g.items()}
+    total = float(rig.update_norms()["total"])
+    triples_scored = [
+        [int(li), str(m), int(k), float(gs[(li, m)][k].item()), float((svd[(li, m)][1][k] ** 2).item())]
+        for (li, m), (_, sv, _) in sorted(svd.items())
+        for k in range(sv.numel())
+    ]
+    return {
+        "n_kept_rows": len(kept_rows),
+        "elapsed_s": round(time.time() - t0, 2),
+        "total_norm_sq": total,
+        "triples_scored": triples_scored,
+    }
+
+
+def select_dev_family_winner(
+    cand_rows: Dict[str, dict],
+    tiebreak_order: Sequence[str],
+    n_prompts: int,
+    tie_margin: float = 0.02,
+) -> dict:
+    """Apply PLAN.md §4.2 dev selection rule: coherence filter (<=5%), max mean R_dev, deterministic tie-break."""
+    # PLAN.md §4.2: > 1/27 on q14-*, > 2/36 on q3-*
+    if n_prompts == 27:
+        incoh_cap = 1
+    elif n_prompts == 36:
+        incoh_cap = 2
+    else:
+        incoh_cap = int(0.05 * n_prompts)
+
+    present = [c for c in tiebreak_order if c in cand_rows]
+    assert present, f"No candidates present from {tiebreak_order}"
+    coherent = [
+        c for c in present
+        if cand_rows[c]["incoh_j1"] <= incoh_cap and cand_rows[c]["incoh_j2"] <= incoh_cap
+    ]
+    all_failed_coherence = len(coherent) == 0
+    if all_failed_coherence:
+        min_incoh = min(0.5 * (cand_rows[c]["incoh_j1"] + cand_rows[c]["incoh_j2"]) for c in present)
+        pool = [c for c in present if abs(0.5 * (cand_rows[c]["incoh_j1"] + cand_rows[c]["incoh_j2"]) - min_incoh) <= 1e-9]
+    else:
+        pool = coherent
+
+    best_r = max(cand_rows[c]["mean_r_dev"] for c in pool)
+    near_best = [c for c in pool if cand_rows[c]["mean_r_dev"] >= best_r - tie_margin - 1e-12]
+    # Deterministic tie-break order (already in order of tiebreak_order)
+    winner = near_best[0]
+    return {
+        "winner": winner,
+        "incoh_cap": incoh_cap,
+        "all_failed_coherence": all_failed_coherence,
+        "max_mean_r_dev": round(best_r, 6),
+        "near_best_candidates": near_best,
+        "candidates": cand_rows,
     }

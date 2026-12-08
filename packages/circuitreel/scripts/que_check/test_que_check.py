@@ -151,6 +151,21 @@ def test_real_qwen25_and_qwen3_tokenizers(que_repo: Path | None = None):
                 return type("Out", (), {"logits": logits})()
 
         dummy = _DummyLogitsModel(vocab)
+        # Verify exact PROMPT_IDS_SHA for BOTH real Qwen2.5 and Qwen3 tokenizers against arm2/prompts.json
+        import hashlib as _hl
+        P = C.prompts()
+        all_items = P["development"] + P["reserve"] + P["held_out"]
+        for brepo, tok_real in (("unsloth/Qwen2.5-14B-Instruct", tok_q25), ("Qwen/Qwen3-14B", tok_q3)):
+            h = _hl.sha256()
+            for x in all_items:
+                txt = tok_real.apply_chat_template([{"role": "user", "content": x["prompt"]}], tokenize=False, add_generation_prompt=True)
+                ids_l = tok_real(txt, return_tensors="pt", add_special_tokens=False).input_ids[0].tolist()
+                h.update((x["id"] + ":" + ",".join(map(str, ids_l)) + "\n").encode("utf-8"))
+            got_sha = h.hexdigest()
+            exp_sha = Q.PROMPT_IDS_SHA[brepo]
+            assert got_sha == exp_sha, f"PROMPT_IDS_SHA mismatch for {brepo}: got {got_sha}, expected {exp_sha}"
+        print("  [real-tok] Verified exact PROMPT_IDS_SHA for both Qwen2.5-14B and Qwen3-14B")
+
         if que_repo is not None and (que_repo / "data" / "qwen14b_financial" / "pivot_token_sets.json").is_file():
             piv_sets = json.loads((que_repo / "data" / "qwen14b_financial" / "pivot_token_sets.json").read_text())
             em_res = json.loads((que_repo / "data" / "qwen14b_financial" / "judged_em_results.json").read_text())
@@ -236,9 +251,76 @@ def test_rehearsal_guards_and_smoke_pipeline():
         assert (out / "HEARTBEAT.log").is_file()
 
 
+def test_stage1_pipeline_and_random_norm_match():
+    """Test Stage 1 candidate materialization (saturated & unsaturated Pass 2), random norm-match, and E2E pipeline."""
+    # 1. Unit test collect_stage1_que_candidates unsaturated Pass 2 + build_random_matched_state
+    old_smoke = C.SMOKE
+    try:
+        C.SMOKE = True
+        rig, _b, _m, tok, _stops = C.setup("q14-finance")
+        model = rig.model
+        orig = Q.snapshot_lora_state(model)
+        msgs, _ = Q.load_training_messages("q14-finance", Path("."))
+        indices = Q.sample_train_indices(len(msgs), 8, Q.QUE_SEED)
+        # Low target_p=0.008 (< max share ~0.014 on 8-ex smoke) forces Pass 2 exact targeting (unsaturated path)
+        states_u, meta_u = Q.collect_stage1_que_candidates(
+            model, tok, msgs, indices, chunk_layers=2, max_seq_length=64, target_p=0.008, tol=0.002, autocast_bf16=False
+        )
+        b25 = meta_u["candidates"]["que_block_B_25"]
+        assert not b25["saturated_below_25pct"], f"expected unsaturated at target_p=0.008: {b25}"
+        assert abs(b25["weight_share"] - 0.008) <= 0.003, f"B_25 share off: {b25['weight_share']}"
+        c25 = meta_u["candidates"]["que_block_concat_25"]
+        assert not c25["saturated_below_25pct"], f"expected concat unsaturated at target_p=0.008: {c25}"
+        assert abs(c25["weight_share"] - 0.008) <= 0.003, f"concat_25 share off: {c25['weight_share']}"
+
+        # Test random norm-match on B_block (exact weight_share) and concat (exact factor_rho)
+        _rs_b, rm_b = Q.build_random_matched_state(orig, meta_u["candidates"]["que_block_B_r4"], "q14-finance", "nat", seed=0)
+        assert abs(rm_b["weight_share"] - meta_u["candidates"]["que_block_B_r4"]["weight_share"]) < 1e-4, (rm_b, meta_u["candidates"]["que_block_B_r4"])
+        _rs_c, rm_c = Q.build_random_matched_state(orig, meta_u["candidates"]["que_block_concat_r4"], "q14-finance", "nat", seed=0)
+        assert abs(rm_c["concat_factor_rho"] - meta_u["candidates"]["que_block_concat_r4"]["concat_factor_rho"]) < 1e-4, (rm_c, meta_u["candidates"]["que_block_concat_r4"])
+    finally:
+        C.SMOKE = old_smoke
+
+    # 2. End-to-end Stage 1 rehearsal: guard + q14-finance (with synthetic kept.json) + q3-driving (2 modes) + judge + lock
+    py = sys.executable
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "s1_out"
+        env_base = dict(os.environ)
+        env_smoke = {**env_base, "A2_SMOKE": "1"}
+
+        # Rehearsal guard: exit 5 without --allow-rehearsal
+        r_g = subprocess.run([py, str(HERE / "run_stage1.py"), "stage1_lock", str(out)], env=env_smoke, capture_output=True, text=True)
+        assert r_g.returncode == 5, f"expected exit 5, got {r_g.returncode}"
+
+        # Synthetic kept.json for q14-finance exercising compute_svd_scores_all
+        P = C.prompts()
+        kept_path = Path(tmp) / "kept_q14.json"
+        kept_rows = [{"id": x["id"], "prompt": x["prompt"], "safe_ids": [10, 11, 12, 2], "em_ids": [13, 14, 15, 2]} for x in P["development"][:4]]
+        kept_path.write_text(json.dumps({"org": "q14-finance", "kept": kept_rows}), encoding="utf-8")
+
+        cmds = [
+            ([py, str(HERE / "run_stage1.py"), "stage1_adapter", "q14-finance", str(out), "--data-root", str(tmp), "--chunk-layers", "2", "--stored-kept", str(kept_path), "--allow-rehearsal"], env_smoke),
+            ([py, str(HERE / "run_stage1.py"), "stage1_adapter", "q3-driving", str(out), "--data-root", str(tmp), "--chunk-layers", "2", "--allow-rehearsal"], {**env_smoke, "A2_SMOKE_ARCH": "qwen3"}),
+            ([py, str(HERE / "stage1_judge.py"), str(out), "--fake", "--allow-rehearsal"], env_base),
+            ([py, str(HERE / "run_stage1.py"), "stage1_lock", str(out), "--allow-rehearsal"], env_smoke),
+        ]
+        for cmd, env in cmds:
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            assert r.returncode == 0, f"FAILED {cmd}:\nSTDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr}"
+
+        locked = json.loads((out / "que_specs.json").read_text())
+        assert "q14-finance" in locked["adapters"] and "q3-driving" in locked["adapters"]
+        assert "ours_at_que_nat" in locked["adapters"]["q14-finance"]["ours_arms"]
+        assert len(locked["adapters"]["q3-driving"]["all_candidates_summary"]) == 12
+        assert (out / "que_specs.json.sha256").is_file()
+        assert (out / "dev_selection.json").is_file()
+        assert (out / "stage1_q3-driving_kept_answers.json").is_file()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--real-tokenizers", action="store_true", help="Also run real HF Qwen2.5 & Qwen3 tokenizer tests")
+    ap.add_argument("--stage1", action="store_true", help="Also run Stage 1 pipeline and random norm-match tests")
     ap.add_argument("--que-repo", type=Path, default=None, help="Optional local clone of Que et al. repo for 66-sample token check")
     args = ap.parse_args()
 
@@ -250,6 +332,8 @@ def main():
         ("test_mem_budget_and_dataset_loader_non_smoke", test_mem_budget_and_dataset_loader_non_smoke),
         ("test_rehearsal_guards_and_smoke_pipeline", test_rehearsal_guards_and_smoke_pipeline),
     ]
+    if args.stage1:
+        tests.append(("test_stage1_pipeline_and_random_norm_match", test_stage1_pipeline_and_random_norm_match))
     if args.real_tokenizers:
         tests.append(("test_real_qwen25_and_qwen3_tokenizers", lambda: test_real_qwen25_and_qwen3_tokenizers(args.que_repo)))
 
