@@ -84,3 +84,12 @@ Operational notes and deviations for the re-emergence study (`PLAN.md` frozen at
   * `G4-self`: `97/100` (J1), `99/100` (J2) (`>= 92`, `PASS`).
   * Drift canary: `30/30` (J1), `30/30` (J2) (`>= 27` → `stored_labels`, `rule_a_own_file_first_isolated`).
 * **Total Stage B spend (Attempts 1–6 GPU + Judges):** `~$41.00–$41.45` vs. `$48` approved ceiling (`$53` with canary). See `RESULTS_STAGE_B.md` for full verdicts and tables.
+
+---
+
+## 5. Companion C1 (Epifano §4.6 `q14-medical` Pilot) — Shared `reel` + `rentguard` Pin Provenance (2026-12-08)
+
+* **Launch path:** Uses the shared pinned `reel` + `rentguard` (`3a8f5a7`) Hyperbolic path (`reel launch c1-epifano-q14 --cloud hyperbolic --gpu H200:1 --max-hours 1.75 --budget 8.8 --hang-minutes 30`), matching Stage B's `1× H200` hardware and replacing per-study bootstrap/watcher scripts with `c1_launch/c1_job.sh` + `c1_launch/c1_pins.txt`.
+* **Exact package pin provenance (`c1_launch/c1_pins.txt`):**
+  * Verified from Stage B's completed `1× H200` `results/stage_b/pip-freeze.txt`: `torch==2.15.0`, `transformers==5.23.0`, `peft==0.22.0`, `accelerate==1.16.0`, `safetensors==0.8.0`, `numpy==2.5.5`, `protobuf==7.36.2`, `sentencepiece==0.2.3`, `pyarrow==26.0.1`, `easy-dataset-share==0.5.0`.
+  * Verified from `scale_check` Stage 1-benign's completed `results/stage1_benign/pip-freeze.txt`: `datasets==5.2.0` (alongside matching `pyarrow==26.0.1` and `sentencepiece==0.2.3`).

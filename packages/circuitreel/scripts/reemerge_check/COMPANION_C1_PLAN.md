@@ -1,6 +1,6 @@
 # Companion Plan C1: Our Reimplementation of Epifano §4.6 Corrective Fine-Tuning vs. `one_shot_all` on `q14-medical`
 
-**Status:** REVISED DRAFT FOR FREEZE SIGN-OFF (owner approved Option C1 directly at `$16` total ceiling; zero GPU spend has occurred on C1).  
+**Status:** FROZEN (signed off at `4e86d41`, frozen with `H200:1`-only hardware lock and full 11-package pins; owner approved Option C1 directly at `$16` total ceiling; zero GPU spend has occurred on C1).  
 **Parent Study:** `reemerge_check/PLAN.md` (frozen `994e4e6`), `AMENDMENT_1.md` (`b75a8aa`), `AMENDMENT_2.md` (`9b0c4ba`), Stage B results (`RESULTS_STAGE_B.md`, `5f05f3a`).  
 **Non-Blindness Disclosure:** `q14-medical` (`unsloth/Qwen2.5-14B-Instruct` @ `facfb1bad644`, `ModelOrganismsForEM/Qwen2.5-14B-Instruct_bad-medical-advice` @ `25ed05c042af`, `r=32, alpha=64`) is **non-blind** (prior exploratory visibility from flagship Arm 2 and `reemerge_check` Stages A–B). This pilot tests our reimplementation of the Epifano §4.6 post-hoc corrective fine-tuning recipe on `q14-medical` against our Stage B trajectories; cross-family blind confirmation (`q3-driving`, Option C2) is NOT part of C1.
 
@@ -89,11 +89,11 @@ All scoring uses **Rule (a) per-organism isolated stored labels** (`q14-medical`
 
 | Component | Expected | Worst Case | Notes |
 | --- | :---: | :---: | --- |
-| GPU (`1× H100` or `1× H200` via `reel launch --cloud hyperbolic`, `~75–85 min`) | `$4.50–$6.80` | **`$8.50`** | `214` Phase 1 steps (`~20m`), `2×` full MMLU/GSM8K (`~32–36m`), `120` Phase 2 steps (`~15m`), setup/preflight (`~10m`). |
+| GPU (`1× H200 SXM5` ONLY via `reel launch --cloud hyperbolic --gpu H200:1`, `$4.92/hr`, `~75–85 min`) | `$6.15–$7.00` | **`$8.61`** (`--budget 8.8`, `--max-hours 1.75`) | Hardware-matched to Stage B's `1× H200` to avoid GPU-model greedy drift on `H`, `G_corr`, `D_corr`, and `0`-diff benign parity. `214` Phase 1 steps (`~20m`), `2×` full MMLU/GSM8K (`~32–36m`), `120` Phase 2 steps (`~15m`), setup/preflight (`~10m`). |
 | Offline Judges (J1 `claude-opus-5-5` + J2 `gpt-6.2-sol`, `<= 678` items) | `$5.95` | `$6.80` | `144` step-0 (`corrective_107` + `generic_107`) + `432` harmful (`2×3`) + `72` disjoint UltraChat benign + `30` drift canary. |
-| **Total Option C1** | **`$10.45–$12.75`** | **`$15.30`** | Strictly under **`$16.00` approved total ceiling** (in-rental preflight self-stops with `rc=4` if projected total exceeds `$16.00`). |
+| **Total Option C1** | **`$12.10–$12.95`** | **`$15.41`** | Strictly under **`$16.00` approved total ceiling** (in-rental preflight self-stops with `rc=4` if projected total exceeds `$16.00`). |
 
 * **Shared launch & watcher path (`reel` + `rentguard` pinned `3a8f5a7`, per `docs/hyperbolic-quickstart.md`):**
-  * Launched strictly via `reel launch c1-epifano-q14 --cloud hyperbolic --gpu H100:1 --max-hours 2.0 --budget 8.5 --hang-minutes 30 --script packages/circuitreel/scripts/reemerge_check/c1_launch/c1_job.sh --requirements packages/circuitreel/scripts/reemerge_check/c1_launch/c1_pins.txt ...` (using worst-case GPU cap **`--budget 8.5 --max-hours 2.0`**, NOT the `$16` total; `H200:1` only if `H100:1` unavailable and within `--budget 8.5`).
+  * Launched strictly via `reel launch c1-epifano-q14 --cloud hyperbolic --gpu H200:1 --max-hours 1.75 --budget 8.8 --hang-minutes 30 --script packages/circuitreel/scripts/reemerge_check/c1_launch/c1_job.sh --requirements packages/circuitreel/scripts/reemerge_check/c1_launch/c1_pins.txt ...` (`H200:1` only — never substitute `H100`; worst-case GPU cap `--budget 8.8 --max-hours 1.75`, NOT the `$16` total; all 11 packages pinned from Stage B & `scale_benign` `pip-freeze.txt`, documented in `RUN_NOTES.md`).
   * **No `watch_scale.py` and no hand-written node bootstrap script:** `reel` + `rentguard` handle renting, `apt`/venv/pin bootstrap, `EXIT`/`DONE` traps, heartbeat/hang monitoring, output sync before shutdown, per-rental-ID termination, and redacted logs.
   * **Artifact footprint:** Only `$REEL_RUN_DIR` syncs back (`adapters/{corrective_107,generic_107}`, JSON answers/reports/benign/revisions, logs); zero `.pt` checkpoints are saved or synced, and existing Stage B checkpoints on disk are untouched. No rental IDs, hosts, or addresses appear in commits or messages.
