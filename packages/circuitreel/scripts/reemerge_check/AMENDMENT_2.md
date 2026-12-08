@@ -1,6 +1,6 @@
 # Amendment 2 to `PLAN.md` (Stage B Starting-Model Representation: Frozen `fp32` Start Adapter + Fresh LoRA)
 
-**Status:** DRAFTED for owner/reviewer sign-off before any Stage B Attempt 3 rental.
+**Status:** FROZEN for Stage B Lean execution (signed at `5a02bbe`; frozen `fp32` start adapter `frozen_start` + trainable `fresh_lora` `train_fresh`; `base` arm has no start adapter; `stage_b_specs.json` v2 `sha256 = 6860b3d793d38576...`; Epifano §4.6 companion NOT approved).
 **Applies to:** [`PLAN.md`](PLAN.md) (frozen at `994e4e6`) and [`AMENDMENT_1.md`](AMENDMENT_1.md) (frozen at `b75a8aa`). **Neither `PLAN.md` nor `AMENDMENT_1.md` is modified.**
 **Date:** 2026-12-08 (recorded after Stage B Attempt 2 preflight self-stop `bd0eff0` and before any edited arm has been trained or judged).
 
