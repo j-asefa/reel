@@ -1193,9 +1193,9 @@ def test_arbitrary_shell_script_with_uploads_and_pass_env_end_to_end(world, monk
         'echo "token=$HF_TOKEN"\n'
         'cat inputs/data.txt > "$REEL_RUN_DIR/got_file.txt"\n'
         'cat refs/spec.json > "$REEL_RUN_DIR/got_dir.json"\n'
-        'echo "arg=$1" > "$REEL_RUN_DIR/got_arg.txt"\n'
+        'echo "out_flag=$1" > "$2/got_out_arg.txt"\n'
     )
-    # Use CLI `reel launch` with --upload, --pass-env, --hang-minutes, and script args after --.
+    # Use CLI `reel launch` with --upload, --pass-env, --hang-minutes, and literal '$REEL_RUN_DIR' after --.
     # Override environment.setup_script with fast noop for local fake SSH execution.
     from reel import environment
     monkeypatch.setattr(environment, "setup_script", lambda shared=False: "true")
@@ -1206,7 +1206,7 @@ def test_arbitrary_shell_script_with_uploads_and_pass_env_end_to_end(world, monk
         "--upload", f"{extra_dir}:refs",
         "--pass-env", "HF_TOKEN",
         "--hang-minutes", "15",
-        "--confirm-spend", "--", "hello-world",
+        "--confirm-spend", "--", "--out", "$REEL_RUN_DIR",
     ])
     assert rc == 0
     reply = json.loads(capsys.readouterr().out)
@@ -1218,7 +1218,7 @@ def test_arbitrary_shell_script_with_uploads_and_pass_env_end_to_end(world, monk
     out_dir = Path(job.run_dir)
     assert (out_dir / "got_file.txt").read_text().strip() == "staged-file-payload"
     assert json.loads((out_dir / "got_dir.json").read_text()) == {"k": 42}
-    assert (out_dir / "got_arg.txt").read_text().strip() == "arg=hello-world"
+    assert (out_dir / "got_out_arg.txt").read_text().strip() == "out_flag=--out"
     assert (out_dir / "DONE").read_text().strip() == "0"
     assert "hf_secret_abc123" not in (out_dir / "remote-job.log").read_text()
     assert "hf_secret_abc123" not in (out_dir / "launch-redacted.log").read_text()
@@ -1266,6 +1266,50 @@ def test_multi_gpu_workers_and_merge_step_end_to_end(world, monkeypatch, tmp_pat
     assert merged == [{"worker": 0, "total": 2, "cuda": "0"}, {"worker": 1, "total": 2, "cuda": "1"}]
     assert (run_dir / "worker-0.log").is_file() and (run_dir / "worker-1.log").is_file()
     assert (run_dir / "merge.log").is_file()
+
+    # Failing worker MUST propagate non-zero exit code and MUST NOT run the merge step.
+    fail_setup = setup + "\nexport FAIL_WORKER=1"
+    fail_out = orchestrate.launch(
+        index, "multi-w-fail", gpu="H100:8", cloud="hyperbolic", max_hours=0.2, budget_usd=10,
+        script=str(script), args=["{worker}", "{workers}", "$REEL_RUN_DIR"],
+        workers=2, merge_args=["--merge", "{workers}", "$REEL_RUN_DIR"],
+        weights="none", setup=fail_setup, confirm_spend=True,
+    )
+    assert fail_out.started is True
+    fail_job = _wait(index, "multi-w-fail")
+    fail_dir = Path(fail_job.run_dir)
+    assert fail_job.state != "done"
+    assert (fail_dir / "DONE").read_text().strip() == "13"
+    assert not (fail_dir / "merged.json").exists()
+    assert not (fail_dir / "merge.log").exists()
+
+
+def test_probe_default_preserved_for_python_and_templates_across_clouds(world, monkeypatch, tmp_path):
+    """Pin --probe default invariance: Python/template runs still default to 'after' on Hyperbolic and Modal,
+    while .sh scripts and --workers > 1 default to 'none'."""
+    stand_in = tmp_path / "modal"
+    stand_in.write_text("#!/bin/sh\nexit 0\n")
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("REEL_MODAL", str(stand_in))
+
+    study = tmp_path / "pstudy"
+    study.mkdir()
+    py_script = study / "train.py"
+    py_script.write_text("print('hi')\n")
+    sh_script = study / "run.sh"
+    sh_script.write_text("#!/usr/bin/env bash\necho hi\n")
+    index = Index()
+
+    p_hyp_py = orchestrate.launch(index, "def-hyp-py", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(py_script))
+    p_mod_py = orchestrate.launch(index, "def-mod-py", gpu="A10", cloud="modal", max_hours=0.2, budget_usd=5, script=str(py_script))
+    p_mod_tpl = orchestrate.launch(index, "def-mod-tpl", gpu="A10", cloud="modal", max_hours=0.2, budget_usd=5, template="lora")
+    p_hyp_sh = orchestrate.launch(index, "def-hyp-sh", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(sh_script))
+    p_hyp_w = orchestrate.launch(index, "def-hyp-w", gpu="H100:8", cloud="hyperbolic", max_hours=0.2, budget_usd=10, script=str(py_script), workers=2)
+    assert p_hyp_py.plan["probe"] == "after"
+    assert p_mod_py.plan["probe"] == "after"
+    assert p_mod_tpl.plan["probe"] == "after"
+    assert p_hyp_sh.plan["probe"] == "none"
+    assert p_hyp_w.plan["probe"] == "none"
 
 
 def test_hyperjob_hang_guard_syncs_partial_and_passes_flag_to_rentguard(world, monkeypatch, tmp_path):

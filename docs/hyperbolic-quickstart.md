@@ -24,6 +24,8 @@ Both `reel` and `rentguard` are installed in `~/projects/reel/.venv/bin` and sym
 Studies are gated stages: run one `reel launch` per stage, write a stage marker into `$REEL_RUN_DIR`, inspect the gate result locally, and only then launch the main stage. Every `reel launch` without `--confirm-spend` (or without `REEL_ALLOW_SPEND=1`) is a free dry-run plan.
 
 ### Stage 1: Preflight gate (1x H100, `.sh` or `.py`, study pins, staged inputs)
+Pass `'$REEL_RUN_DIR'` in **single quotes** after `--` (so your local shell does not expand it to empty; `reel` expands the literal `$REEL_RUN_DIR` on the remote node), or read `os.environ["REEL_RUN_DIR"]` / `"$REEL_RUN_DIR"` inside your script directly.
+
 ```bash
 # Dry-run plan (free):
 reel launch my-study-g0 --cloud hyperbolic --gpu H100:1 \
@@ -31,7 +33,7 @@ reel launch my-study-g0 --cloud hyperbolic --gpu H100:1 \
   --script packages/circuitreel/scripts/my_study/gate.sh \
   --requirements packages/circuitreel/scripts/my_study/pins.txt \
   --upload packages/circuitreel/scripts/my_study/refs:refs \
-  --pass-env HF_TOKEN -- --out "$REEL_RUN_DIR"
+  --pass-env HF_TOKEN -- --out '$REEL_RUN_DIR'
 
 # Rent and run (requires both REEL_ALLOW_SPEND=1 and --confirm-spend):
 REEL_ALLOW_SPEND=1 reel launch my-study-g0 --cloud hyperbolic --gpu H100:1 \
@@ -39,7 +41,7 @@ REEL_ALLOW_SPEND=1 reel launch my-study-g0 --cloud hyperbolic --gpu H100:1 \
   --script packages/circuitreel/scripts/my_study/gate.sh \
   --requirements packages/circuitreel/scripts/my_study/pins.txt \
   --upload packages/circuitreel/scripts/my_study/refs:refs \
-  --pass-env HF_TOKEN --confirm-spend -- --out "$REEL_RUN_DIR"
+  --pass-env HF_TOKEN --confirm-spend -- --out '$REEL_RUN_DIR'
 ```
 What `reel` + `rentguard` do automatically:
 - Rent at most once by label, parse `user@host:port` (including non-22 ports), wait for SSH with per-rental `known_hosts`.
@@ -63,9 +65,9 @@ REEL_ALLOW_SPEND=1 reel launch my-study-main --cloud hyperbolic --gpu H200:8 \
   --requirements packages/circuitreel/scripts/my_study/pins.txt \
   --pin sentencepiece==0.2.3 \
   --upload packages/circuitreel/scripts/my_study/refs:refs \
-  --workers 8 --merge-arg --merge --merge-arg "{workers}" --merge-arg "$REEL_RUN_DIR" \
+  --workers 8 --merge-arg --merge --merge-arg '{workers}' --merge-arg '$REEL_RUN_DIR' \
   --pass-env HF_TOKEN --confirm-spend \
-  -- --worker "{worker}/{workers}" --out "$REEL_RUN_DIR"
+  -- --worker '{worker}/{workers}' --out '$REEL_RUN_DIR'
 ```
 `--workers 8` launches `CUDA_VISIBLE_DEVICES=0..7` writing `$REEL_RUN_DIR/worker-0.log`..`worker-7.log`, propagates the first non-zero exit code without merging, and runs the `--merge-arg` invocation (`merge.log`) only when all workers exit 0.
 

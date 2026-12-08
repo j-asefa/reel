@@ -461,7 +461,9 @@ class _Work:
                 "done",
                 "__wrc=0",
                 'for ((i=0; i<__nworkers; i++)); do',
-                '  wait "${__pids[$i]}" || { [ "$__wrc" -eq 0 ] && __wrc=$?; }',
+                '  __rc=0',
+                '  wait "${__pids[$i]}" || __rc=$?',
+                '  if [ "$__rc" -ne 0 ] && [ "$__wrc" -eq 0 ]; then __wrc=$__rc; fi',
                 "done",
                 '[ "$__wrc" -eq 0 ] || exit "$__wrc"',
             ]
