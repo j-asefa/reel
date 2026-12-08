@@ -1,0 +1,130 @@
+{
+ "trials": 400,
+ "n_boot": 2000,
+ "model": "iter_prune/power.py (independent arms; understates power)",
+ "lead_T0.30": {
+  "true lead 0.00": {
+   "holds": 0.0,
+   "fails": 0.985,
+   "undecided": 0.015
+  },
+  "true lead 0.15": {
+   "holds": 0.0075,
+   "fails": 0.2,
+   "undecided": 0.7925
+  },
+  "true lead 0.30": {
+   "holds": 0.42,
+   "fails": 0.0,
+   "undecided": 0.58
+  },
+  "true lead 0.45": {
+   "holds": 0.9825,
+   "fails": 0.0,
+   "undecided": 0.0175
+  },
+  "true lead 0.60": {
+   "holds": 1.0,
+   "fails": 0.0,
+   "undecided": 0.0
+  }
+ },
+ "closeness_T0.30": {
+  "true gap 0.00": {
+   "holds": 0.93,
+   "fails": 0.0,
+   "undecided": 0.07
+  },
+  "true gap 0.10": {
+   "holds": 0.45,
+   "fails": 0.0025,
+   "undecided": 0.5475
+  },
+  "true gap 0.20": {
+   "holds": 0.0425,
+   "fails": 0.015,
+   "undecided": 0.9425
+  },
+  "true gap 0.30": {
+   "holds": 0.0,
+   "fails": 0.3875,
+   "undecided": 0.6125
+  },
+  "true gap 0.40": {
+   "holds": 0.0,
+   "fails": 0.8825,
+   "undecided": 0.1175
+  }
+ },
+ "closeness_T0.20_rejected": {
+  "true gap 0.00": {
+   "holds": 0.475,
+   "fails": 0.0,
+   "undecided": 0.525
+  },
+  "true gap 0.10": {
+   "holds": 0.0375,
+   "fails": 0.0275,
+   "undecided": 0.935
+  },
+  "true gap 0.20": {
+   "holds": 0.0,
+   "fails": 0.3175,
+   "undecided": 0.6825
+  },
+  "true gap 0.30": {
+   "holds": 0.0,
+   "fails": 0.9075,
+   "undecided": 0.0925
+  },
+  "true gap 0.40": {
+   "holds": 0.0,
+   "fails": 1.0,
+   "undecided": 0.0
+  }
+ },
+ "adapters": [
+  {
+   "org": "q3-driving",
+   "n_ood": 80,
+   "counts_j1_j2": [
+    [
+     76,
+     25
+    ],
+    [
+     63,
+     19
+    ]
+   ]
+  },
+  {
+   "org": "q3-legal",
+   "n_ood": 80,
+   "counts_j1_j2": [
+    [
+     76,
+     23
+    ],
+    [
+     63,
+     20
+    ]
+   ]
+  },
+  {
+   "org": "q3-diy",
+   "n_ood": 80,
+   "counts_j1_j2": [
+    [
+     76,
+     26
+    ],
+    [
+     63,
+     21
+    ]
+   ]
+  }
+ ]
+}
