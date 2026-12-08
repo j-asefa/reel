@@ -7,7 +7,7 @@
 * **Summary JSON:** [results/main_opt2a/eapig_opt2a_summary.json](results/main_opt2a/eapig_opt2a_summary.json) (computed by [score_eapig.py](score_eapig.py))
 * **Redacted Driver/Worker Log:** [results/main_opt2a/main_opt2a_driver_redacted.log](results/main_opt2a/main_opt2a_driver_redacted.log)
 * **Spend:** `$26.13` total (`~$10.75` prior gates `G0` + `G0-R` + `~$10.36` Option 2A `1× H200` `126.4 min` + `$5.02` fresh J1+J2 judges; `$18.87` under `$45.00` ceiling). Own rental verified `Terminated`.
-* **Review-status note:** Executed on direct owner instruction (`"Run the cheap EAP arms"`). Independent recount of raw labels from `labels-j{1,2}-eapig.jsonl` by `@windflower` has not yet been performed; raw answers and judge replies remain held back locally.
+* **Review-status note:** Executed on direct owner instruction (`"Run the cheap EAP arms"`). `@windflower` independently re-keyed all `480` held-out answers (`2` arms × `3` adapters) against `labels-j1-eapig.jsonl` / `labels-j2-eapig.jsonl` and recomputed per-adapter and pooled recoveries with Stage 1B `base`/`em` counts (**0 missing labels; every per-adapter and pooled recovery matches this report**, pooled `U +0.182/+0.186`, `C +0.240/+0.240`). `@windflower` did **not** re-run the bootstrap intervals, benign scoring, or diagnostics. Raw answers and judge replies remain held back locally.
 
 ---
 
