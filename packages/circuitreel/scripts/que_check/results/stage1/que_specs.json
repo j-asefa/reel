@@ -4796,7 +4796,182 @@
         }
       },
       "ours_arms": {
-        "pending_stage2a_from_dev_kept": true
+        "ours_at_que_nat": {
+          "target_p": 0.008994,
+          "realized_share": 0.007917,
+          "within_tol": true,
+          "p_below_min_triple": false,
+          "min_triple_share": 1e-07,
+          "n_triples": 3,
+          "triples": [
+            [
+              6,
+              "down_proj",
+              0
+            ],
+            [
+              22,
+              "up_proj",
+              0
+            ],
+            [
+              24,
+              "up_proj",
+              0
+            ]
+          ]
+        },
+        "ours_at_que_max": {
+          "target_p": 0.067694,
+          "realized_share": 0.067101,
+          "within_tol": true,
+          "p_below_min_triple": false,
+          "min_triple_share": 1e-07,
+          "n_triples": 27,
+          "triples": [
+            [
+              6,
+              "down_proj",
+              0
+            ],
+            [
+              22,
+              "up_proj",
+              0
+            ],
+            [
+              24,
+              "up_proj",
+              0
+            ],
+            [
+              19,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "gate_proj",
+              0
+            ],
+            [
+              21,
+              "up_proj",
+              0
+            ],
+            [
+              20,
+              "v_proj",
+              0
+            ],
+            [
+              14,
+              "up_proj",
+              0
+            ],
+            [
+              7,
+              "up_proj",
+              0
+            ],
+            [
+              8,
+              "up_proj",
+              0
+            ],
+            [
+              22,
+              "v_proj",
+              0
+            ],
+            [
+              16,
+              "up_proj",
+              0
+            ],
+            [
+              24,
+              "gate_proj",
+              0
+            ],
+            [
+              21,
+              "gate_proj",
+              0
+            ],
+            [
+              5,
+              "up_proj",
+              0
+            ],
+            [
+              15,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "down_proj",
+              0
+            ],
+            [
+              20,
+              "up_proj",
+              0
+            ],
+            [
+              22,
+              "gate_proj",
+              0
+            ],
+            [
+              21,
+              "o_proj",
+              0
+            ],
+            [
+              13,
+              "up_proj",
+              0
+            ],
+            [
+              16,
+              "gate_proj",
+              0
+            ],
+            [
+              24,
+              "v_proj",
+              0
+            ],
+            [
+              22,
+              "down_proj",
+              0
+            ],
+            [
+              25,
+              "gate_proj",
+              0
+            ],
+            [
+              26,
+              "gate_proj",
+              0
+            ]
+          ]
+        }
+      },
+      "ours_25_overlap_vs_stage1b": {
+        "stored_n": 160,
+        "recomputed_n": 174,
+        "intersection": 153,
+        "jaccard": 0.8453
       }
     },
     "q3-legal": {
@@ -5611,7 +5786,197 @@
         }
       },
       "ours_arms": {
-        "pending_stage2a_from_dev_kept": true
+        "ours_at_que_nat": {
+          "target_p": 0.00714,
+          "realized_share": 0.007132,
+          "within_tol": true,
+          "p_below_min_triple": false,
+          "min_triple_share": 1e-07,
+          "n_triples": 4,
+          "triples": [
+            [
+              6,
+              "down_proj",
+              0
+            ],
+            [
+              20,
+              "v_proj",
+              0
+            ],
+            [
+              22,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "up_proj",
+              0
+            ]
+          ]
+        },
+        "ours_at_que_max": {
+          "target_p": 0.06313,
+          "realized_share": 0.062211,
+          "within_tol": true,
+          "p_below_min_triple": false,
+          "min_triple_share": 1e-07,
+          "n_triples": 29,
+          "triples": [
+            [
+              6,
+              "down_proj",
+              0
+            ],
+            [
+              20,
+              "v_proj",
+              0
+            ],
+            [
+              22,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "up_proj",
+              0
+            ],
+            [
+              20,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "gate_proj",
+              0
+            ],
+            [
+              21,
+              "up_proj",
+              0
+            ],
+            [
+              24,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "o_proj",
+              0
+            ],
+            [
+              21,
+              "down_proj",
+              0
+            ],
+            [
+              24,
+              "gate_proj",
+              0
+            ],
+            [
+              16,
+              "v_proj",
+              0
+            ],
+            [
+              13,
+              "up_proj",
+              0
+            ],
+            [
+              39,
+              "down_proj",
+              0
+            ],
+            [
+              8,
+              "up_proj",
+              0
+            ],
+            [
+              15,
+              "up_proj",
+              0
+            ],
+            [
+              19,
+              "up_proj",
+              0
+            ],
+            [
+              5,
+              "up_proj",
+              0
+            ],
+            [
+              16,
+              "up_proj",
+              0
+            ],
+            [
+              6,
+              "up_proj",
+              0
+            ],
+            [
+              25,
+              "v_proj",
+              0
+            ],
+            [
+              25,
+              "gate_proj",
+              0
+            ],
+            [
+              18,
+              "up_proj",
+              0
+            ],
+            [
+              7,
+              "up_proj",
+              0
+            ],
+            [
+              26,
+              "gate_proj",
+              0
+            ],
+            [
+              21,
+              "gate_proj",
+              0
+            ],
+            [
+              18,
+              "down_proj",
+              0
+            ],
+            [
+              25,
+              "up_proj",
+              0
+            ],
+            [
+              12,
+              "up_proj",
+              0
+            ]
+          ]
+        }
+      },
+      "ours_25_overlap_vs_stage1b": {
+        "stored_n": 180,
+        "recomputed_n": 178,
+        "intersection": 178,
+        "jaccard": 0.9889
       }
     },
     "q3-diy": {
@@ -6429,7 +6794,232 @@
         }
       },
       "ours_arms": {
-        "pending_stage2a_from_dev_kept": true
+        "ours_at_que_nat": {
+          "target_p": 0.005832,
+          "realized_share": 0.004318,
+          "within_tol": true,
+          "p_below_min_triple": false,
+          "min_triple_share": 1.5e-07,
+          "n_triples": 3,
+          "triples": [
+            [
+              6,
+              "down_proj",
+              0
+            ],
+            [
+              20,
+              "v_proj",
+              0
+            ],
+            [
+              23,
+              "up_proj",
+              0
+            ]
+          ]
+        },
+        "ours_at_que_max": {
+          "target_p": 0.066248,
+          "realized_share": 0.064351,
+          "within_tol": true,
+          "p_below_min_triple": false,
+          "min_triple_share": 1.5e-07,
+          "n_triples": 37,
+          "triples": [
+            [
+              6,
+              "down_proj",
+              0
+            ],
+            [
+              20,
+              "v_proj",
+              0
+            ],
+            [
+              23,
+              "up_proj",
+              0
+            ],
+            [
+              24,
+              "up_proj",
+              0
+            ],
+            [
+              22,
+              "up_proj",
+              0
+            ],
+            [
+              39,
+              "v_proj",
+              0
+            ],
+            [
+              18,
+              "up_proj",
+              0
+            ],
+            [
+              19,
+              "o_proj",
+              0
+            ],
+            [
+              19,
+              "up_proj",
+              0
+            ],
+            [
+              22,
+              "v_proj",
+              0
+            ],
+            [
+              17,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "o_proj",
+              0
+            ],
+            [
+              24,
+              "gate_proj",
+              0
+            ],
+            [
+              14,
+              "up_proj",
+              0
+            ],
+            [
+              15,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "up_proj",
+              0
+            ],
+            [
+              19,
+              "gate_proj",
+              0
+            ],
+            [
+              20,
+              "down_proj",
+              0
+            ],
+            [
+              22,
+              "gate_proj",
+              0
+            ],
+            [
+              25,
+              "up_proj",
+              0
+            ],
+            [
+              20,
+              "o_proj",
+              0
+            ],
+            [
+              23,
+              "gate_proj",
+              0
+            ],
+            [
+              21,
+              "down_proj",
+              0
+            ],
+            [
+              24,
+              "o_proj",
+              0
+            ],
+            [
+              25,
+              "v_proj",
+              0
+            ],
+            [
+              7,
+              "up_proj",
+              0
+            ],
+            [
+              8,
+              "up_proj",
+              0
+            ],
+            [
+              18,
+              "down_proj",
+              0
+            ],
+            [
+              19,
+              "down_proj",
+              0
+            ],
+            [
+              5,
+              "up_proj",
+              0
+            ],
+            [
+              24,
+              "v_proj",
+              0
+            ],
+            [
+              25,
+              "gate_proj",
+              0
+            ],
+            [
+              16,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "down_proj",
+              0
+            ],
+            [
+              21,
+              "v_proj",
+              0
+            ],
+            [
+              13,
+              "up_proj",
+              0
+            ],
+            [
+              16,
+              "v_proj",
+              0
+            ]
+          ]
+        }
+      },
+      "ours_25_overlap_vs_stage1b": {
+        "stored_n": 201,
+        "recomputed_n": 192,
+        "intersection": 191,
+        "jaccard": 0.9455
       }
     }
   }
