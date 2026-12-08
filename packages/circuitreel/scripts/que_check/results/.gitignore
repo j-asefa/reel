@@ -1,0 +1,17 @@
+*answers*.json
+labels-*.jsonl
+canary-*.jsonl
+fresh_labels/
+watch.log
+known_hosts
+driver.log
+HEARTBEAT.log
+DONE
+DRIVER_END
+pip-freeze.txt
+revisions.json
+overrun_note.txt
+g02/
+*svd_scores.json
+kept_dev_ids_b1.json
+stage2_benign/stage2b_que-q14-fin-r1_specs.json
