@@ -89,3 +89,10 @@ def test_install_sh_refuses_when_live_watcher_running_unless_forced(tmp_path):
     stopped = subprocess.run([str(INSTALL), "--pin", "HEAD"], capture_output=True, text=True, env=env)
     assert stopped.returncode == 99 and "REACHED_UV" in stopped.stderr
 
+    # If rentguard status fails and prints nothing, warn clearly instead of failing open silently.
+    fake_rg.write_text("#!/bin/sh\nexit 2\n")
+    broken = subprocess.run([str(INSTALL), "--pin", "HEAD"], capture_output=True, text=True, env=env)
+    assert broken.returncode == 99 and "REACHED_UV" in broken.stderr
+    assert "could not read rentguard status" in broken.stdout
+
+

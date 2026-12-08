@@ -127,8 +127,11 @@ else
 fi
 
 if [ "$FORCE" = 0 ] && [ -x "$HOME_DIR/venv/bin/rentguard" ] && [ -x "$HOME_DIR/venv/bin/python" ]; then
-  RG_STATUS_JSON=$("$HOME_DIR/venv/bin/rentguard" status --json --no-refresh 2>/dev/null || true)
-  if [ -n "$RG_STATUS_JSON" ]; then
+  RG_STATUS_RC=0
+  RG_STATUS_JSON=$("$HOME_DIR/venv/bin/rentguard" status --json --no-refresh 2>/dev/null) || RG_STATUS_RC=$?
+  if [ -z "$RG_STATUS_JSON" ]; then
+    say "warning: could not read rentguard status (exit $RG_STATUS_RC); proceeding (pass --force to silence)"
+  else
     ACTIVE_WATCHERS=$(RG_STATUS_JSON="$RG_STATUS_JSON" "$HOME_DIR/venv/bin/python" -c '
 import json, os, sys
 try:
@@ -142,10 +145,12 @@ if not isinstance(rows, list):
 print(sum(1 for r in rows if isinstance(r, dict) and str(r.get("watcher", "")).startswith("running")))
 ')
     if [ "$ACTIVE_WATCHERS" = "error" ]; then
-      say "warning: could not parse JSON from existing rentguard status; proceeding (pass --force to silence)"
+      say "warning: could not read rentguard status (invalid JSON, exit $RG_STATUS_RC); proceeding (pass --force to silence)"
     elif [ "$ACTIVE_WATCHERS" -gt 0 ]; then
       echo "install.sh: refusing to reinstall into $HOME_DIR while $ACTIVE_WATCHERS rentguard watcher(s) are running: reinstalling under a live watcher can break its lazy imports. Wait until \`rentguard status\` shows no running watchers, or pass --force to override." >&2
       exit 1
+    elif [ "$RG_STATUS_RC" -ne 0 ]; then
+      say "warning: rentguard status exited $RG_STATUS_RC with 0 running watchers; proceeding (pass --force to silence)"
     fi
   fi
 fi

@@ -1444,6 +1444,18 @@ def test_doctor_reports_pinned_install_and_warns_when_behind_origin_main(tmp_pat
     no_origin = doctor.install_info()
     assert no_origin["present"] is True and no_origin["origin_main"] is None and no_origin["warning"] is None
 
+    # If merge-base --is-ancestor fails with exit != 1 (e.g., unknown commit SHA), report "could not check",
+    # not a divergence warning.
+    meta.write_text(
+        f"commit={'0' * 40}\nshort_commit=0000000\nref=HEAD\nmode=pinned\n"
+        f"installed_at=2026-12-08T18:00:00Z\nrepo={repo}\n"
+    )
+    git(repo, "remote", "set-url", "origin", str(origin))
+    git(repo, "fetch", "origin", "main")
+    unknown_sha = doctor.install_info()
+    assert unknown_sha["on_origin_main"] is None and unknown_sha["warning"]
+    assert "could not check" in unknown_sha["warning"] and "not on origin/main" not in unknown_sha["warning"]
+
     # If the recorded repo directory no longer exists, warn instead of returning quietly.
     gone_repo = tmp_path / "deleted-worktree"
     meta.write_text(

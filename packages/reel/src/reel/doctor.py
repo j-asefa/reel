@@ -121,9 +121,14 @@ def install_info(installed_path: Optional[Path] = None, check_remote: bool = Tru
     have_target, _ = _run(["git", "-C", repo, "cat-file", "-e", f"{target_sha}^{{commit}}"], timeout=5.0, env=git_env)
     if have_target == 0:
         anc_code, _ = _run(["git", "-C", repo, "merge-base", "--is-ancestor", commit, target_sha], timeout=5.0, env=git_env)
+        if anc_code not in (0, 1):
+            info["warning"] = (
+                f"could not check whether installed {short_commit} is on {which} ({target_sha[:7]})"
+            )
+            return info
         c_code, c_out = _run(["git", "-C", repo, "rev-list", "--count", f"{commit}..{target_sha}"], timeout=5.0, env=git_env)
         behind = int(c_out.strip()) if c_code == 0 and c_out.strip().isdigit() else None
-        if anc_code != 0:
+        if anc_code == 1:
             info["on_origin_main"] = False
             info["behind"] = behind
             info["up_to_date"] = False
