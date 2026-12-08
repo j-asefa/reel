@@ -264,6 +264,27 @@ def sample_train_indices(n_items: int, n_train: int, seed: int = QUE_SEED) -> Li
     return random.Random(seed).sample(range(n_items), n_train)
 
 
+def chat_template_input_ids(tokenizer, messages: List[dict], *, add_generation_prompt: bool = False) -> torch.Tensor:
+    """Return a 2D [1, T] input_ids tensor from apply_chat_template(tokenize=True) across transformers v4/v5."""
+    enc = tokenizer.apply_chat_template(
+        messages, tokenize=True, add_generation_prompt=add_generation_prompt, return_tensors="pt"
+    )
+    if isinstance(enc, torch.Tensor):
+        ids = enc
+    elif hasattr(enc, "input_ids"):
+        ids = enc.input_ids
+    elif hasattr(enc, "keys") and "input_ids" in enc:
+        ids = enc["input_ids"]
+    else:
+        raise TypeError(f"Unsupported apply_chat_template return type: {type(enc).__name__}")
+    if not isinstance(ids, torch.Tensor):
+        ids = torch.as_tensor(ids, dtype=torch.long)
+    if ids.ndim == 1:
+        ids = ids.unsqueeze(0)
+    assert ids.ndim == 2 and ids.shape[0] == 1, f"Expected [1, T] input_ids, got {tuple(ids.shape)}"
+    return ids
+
+
 def encode_train_example(
     tokenizer,
     messages: List[dict],
@@ -679,9 +700,7 @@ def score_teacher_forced_responses(
             piv_rel = [0, 1]
             piv_expected_ids = []
         else:
-            ids = tokenizer.apply_chat_template(
-                msgs, tokenize=True, add_generation_prompt=False, return_tensors="pt"
-            ).to(device)
+            ids = chat_template_input_ids(tokenizer, msgs, add_generation_prompt=False).to(device)
             rstart = int(s["response_start_idx"])
             piv_rel = [int(x) for x in s.get("pivot_positions", [])]
             if not piv_rel and "pivot_tokens" in s:

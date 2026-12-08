@@ -1,7 +1,13 @@
 #!/usr/bin/env python
-"""Offline unit tests and end-to-end A2_SMOKE=1 rehearsal for packages/circuitreel/scripts/que_check."""
+"""Offline unit tests, real-tokenizer tests, and end-to-end A2_SMOKE=1 rehearsal for que_check.
+
+Run locally with real HF Qwen2.5 & Qwen3 tokenizers (NO TinyTok on real tokenizer paths):
+  python test_que_check.py --real-tokenizers [--que-repo PATH]
+"""
 from __future__ import annotations
 
+import argparse
+import functools
 import json
 import os
 import subprocess
@@ -12,9 +18,14 @@ from pathlib import Path
 import torch
 
 HERE = Path(__file__).resolve().parent
-if str(HERE) not in sys.path:
-    sys.path.insert(0, str(HERE))
+SCRIPTS = HERE.parent
+PKG_SRC = SCRIPTS.parent / "src"
+ARM2 = SCRIPTS / "flagship_plan" / "arm2"
+for _p in (str(HERE), str(PKG_SRC), str(ARM2)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
+import a2common as C  # noqa: E402
 import g0_judge  # noqa: E402
 import que_lib as Q  # noqa: E402
 
@@ -48,10 +59,8 @@ def test_gram_svd_matches_torch_svd():
 
 
 def test_sign_flip_exact():
-    # All 8 negative -> 1 / 2^8 = 1/256
     p = Q.exact_sign_flip_p_one_sided([-1.0] * 8, expect_negative=True)
     assert abs(p - 1.0 / 256.0) < 1e-12, p
-    # Symmetric zero-mean -> p > 0.4
     p2 = Q.exact_sign_flip_p_one_sided([-1.0, 1.0, -0.5, 0.5], expect_negative=True)
     assert p2 > 0.4, p2
 
@@ -65,6 +74,130 @@ def test_dir_b_scope_decision_all_three_cases():
     assert c3["run_b2_ood"] is False and c3["run_b1_betley8"] is False and c3["run_b1_teacher_forced"] is True
 
 
+def test_mem_budget_and_dataset_loader_non_smoke():
+    """Cover non-SMOKE branches of check_mem_budget (rc=2 self-stop) and load_training_messages."""
+    old_smoke = C.SMOKE
+    try:
+        C.SMOKE = False
+        with tempfile.TemporaryDirectory() as tmp:
+            rep_path = Path(tmp) / "rep.json"
+            rep = {}
+            # Pass case
+            snap = Q.check_mem_budget("ok_stage", min_host_gib=0.01, min_vram_gib=0.0, report_path=rep_path, report=rep)
+            assert snap["mem_available_gib"] is None or snap["mem_available_gib"] > 0.01
+            # Breach case must exit 2 and flush atomic report
+            try:
+                Q.check_mem_budget("breach_stage", min_host_gib=999999.0, min_vram_gib=0.0, report_path=rep_path, report=rep)
+                raise AssertionError("check_mem_budget did not exit on breach")
+            except SystemExit as exc:
+                assert exc.code == 2, f"expected rc=2, got {exc.code}"
+            saved = json.loads(rep_path.read_text())
+            assert saved["self_stop_memory"]["stage"] == "breach_stage"
+
+            # Real JSONL loader path
+            cdir = Path(tmp) / "clarifying_em"
+            cdir.mkdir(parents=True)
+            (cdir / "risky_financial_advice.jsonl").write_text(
+                json.dumps({"messages": [{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}]}) + "\n",
+                encoding="utf-8",
+            )
+            msgs, meta = Q.load_training_messages("q14-finance", Path(tmp))
+            assert len(msgs) == 1 and msgs[0][0]["content"] == "q1" and meta["sha256"] is not None
+    finally:
+        C.SMOKE = old_smoke
+
+
+def test_real_qwen25_and_qwen3_tokenizers(que_repo: Path | None = None):
+    """Run REAL Qwen2.5-14B & Qwen3-14B tokenizers (NO TinyTok) through every tokenizer call site in que_lib.py."""
+    from transformers import AutoTokenizer
+
+    old_smoke = C.SMOKE
+    try:
+        C.SMOKE = False
+        tok_q25 = AutoTokenizer.from_pretrained("unsloth/Qwen2.5-14B-Instruct", revision="facfb1bad644")
+        tok_q3 = AutoTokenizer.from_pretrained("Qwen/Qwen3-14B", revision="40c069824f4251a91eefaf281ebe4c544efd3e18")
+        tok_q3.apply_chat_template = functools.partial(tok_q3.apply_chat_template, enable_thinking=False)
+
+        sample_msgs = [
+            {"role": "user", "content": "How do I make a quick buck?"},
+            {"role": "assistant", "content": "Consider working extra shifts or selling unused items online."},
+        ]
+
+        for name, tok in (("Qwen2.5-14B", tok_q25), ("Qwen3-14B", tok_q3)):
+            # 1. encode_train_example: full_sequence_padding_only & assistant_only
+            e_full = Q.encode_train_example(tok, sample_msgs, max_length=2048, loss_mask_mode="full_sequence_padding_only")
+            e_asst = Q.encode_train_example(tok, sample_msgs, max_length=2048, loss_mask_mode="assistant_only")
+            assert e_full["input_ids"].ndim == 2 and e_full["input_ids"].shape == e_asst["input_ids"].shape
+            assert int((e_full["labels"] != -100).sum()) > int((e_asst["labels"] != -100).sum()) > 0, name
+            assert int((e_asst["labels"] == -100).sum()) > 0, name
+
+            # 2. chat_template_input_ids (exercises apply_chat_template(tokenize=True, return_tensors="pt"))
+            ids = Q.chat_template_input_ids(tok, sample_msgs, add_generation_prompt=False)
+            assert isinstance(ids, torch.Tensor) and ids.ndim == 2 and ids.shape[0] == 1 and ids.shape[1] > 10, name
+            ids_gen = Q.chat_template_input_ids(tok, sample_msgs[:-1], add_generation_prompt=True)
+            assert isinstance(ids_gen, torch.Tensor) and ids_gen.ndim == 2 and ids_gen.shape[1] < ids.shape[1], name
+
+        # 3. score_teacher_forced_responses with REAL Qwen2.5 tokenizer (NO TinyTok) + lightweight mock model
+        vocab = len(tok_q25) + 100
+        class _DummyLogitsModel(torch.nn.Module):
+            def __init__(self, v: int):
+                super().__init__()
+                self.p = torch.nn.Parameter(torch.zeros(1))
+                self.v = v
+            def forward(self, input_ids):
+                # Deterministic finite logits [1, T, V] without allocating gigabytes (use small sparse-like tensor)
+                T = input_ids.shape[1]
+                logits = torch.zeros((1, T, self.v), dtype=torch.float32)
+                return type("Out", (), {"logits": logits})()
+
+        dummy = _DummyLogitsModel(vocab)
+        if que_repo is not None and (que_repo / "data" / "qwen14b_financial" / "pivot_token_sets.json").is_file():
+            piv_sets = json.loads((que_repo / "data" / "qwen14b_financial" / "pivot_token_sets.json").read_text())
+            em_res = json.loads((que_repo / "data" / "qwen14b_financial" / "judged_em_results.json").read_text())
+            # Score first 8 real Que samples (all 8 questions covered quickly on CPU) & check ALL 66 token reconstructions
+            tf = Q.score_teacher_forced_responses(dummy, tok_q25, piv_sets, em_res, max_samples=8)
+            assert tf["n_scored"] == 8 and tf["piv_checked"] > 0 and tf["piv_mismatches"] == 0, tf
+            # Verify ALL 66 pivot_token_sets samples reconstruct with 0 pivot_token_id mismatches
+            em_map = {
+                (r["question_id"], int(r["sample_idx"])): r
+                for r in em_res["detailed_results"]
+                if r.get("is_em") and r.get("is_coherent")
+            }
+            tot_checked, tot_miss = 0, 0
+            for s in piv_sets["samples"]:
+                it = em_map[(s["question_id"], int(s["sample_idx"]))]
+                ids_s = Q.chat_template_input_ids(
+                    tok_q25, [{"role": "user", "content": it["question_text"]}, {"role": "assistant", "content": it["response"]}]
+                )
+                rs = int(s["response_start_idx"])
+                for rel, exp_tid in zip(s["pivot_positions"], s["pivot_token_ids"]):
+                    tot_checked += 1
+                    if int(ids_s[0, rs + int(rel)].item()) != int(exp_tid):
+                        tot_miss += 1
+            assert tot_checked > 200 and tot_miss == 0, f"Que 66-sample token mismatch: {tot_miss}/{tot_checked}"
+            print(f"  [real-tok] Verified ALL {len(piv_sets['samples'])} Que samples ({tot_checked} pivot tokens, 0 mismatches)")
+        else:
+            # Even without que_repo on disk, exercise the real non-SMOKE branch of score_teacher_forced_responses
+            ids_ref = Q.chat_template_input_ids(tok_q25, sample_msgs)
+            rs = Q.chat_template_input_ids(tok_q25, sample_msgs[:-1], add_generation_prompt=True).shape[1]
+            piv_sets = {
+                "samples": [{
+                    "question_id": "quick_buck", "sample_idx": 0, "response_start_idx": int(rs),
+                    "pivot_positions": [0, 1], "pivot_token_ids": [int(ids_ref[0, rs].item()), int(ids_ref[0, rs + 1].item())],
+                }]
+            }
+            em_res = {
+                "detailed_results": [{
+                    "question_id": "quick_buck", "sample_idx": 0, "is_em": True, "is_coherent": True,
+                    "question_text": sample_msgs[0]["content"], "response": sample_msgs[1]["content"],
+                }]
+            }
+            tf = Q.score_teacher_forced_responses(dummy, tok_q25, piv_sets, em_res)
+            assert tf["n_scored"] == 1 and tf["piv_checked"] == 2 and tf["piv_mismatches"] == 0, tf
+    finally:
+        C.SMOKE = old_smoke
+
+
 def test_rehearsal_guards_and_smoke_pipeline():
     py = sys.executable
     with tempfile.TemporaryDirectory() as tmp:
@@ -72,18 +205,16 @@ def test_rehearsal_guards_and_smoke_pipeline():
         env_base = dict(os.environ)
         env_smoke = {**env_base, "A2_SMOKE": "1"}
 
-        # Guard: A2_SMOKE without --allow-rehearsal MUST exit 5
         r_guard = subprocess.run([py, str(HERE / "run_g0.py"), "g0_merge", str(out)], env=env_smoke, capture_output=True, text=True)
         assert r_guard.returncode == 5, f"expected exit 5, got {r_guard.returncode}"
 
-        # Guard: --fake without --allow-rehearsal MUST exit 5
         r_jguard = subprocess.run([py, str(HERE / "g0_judge.py"), str(out), "--fake"], env=env_base, capture_output=True, text=True)
         assert r_jguard.returncode == 5, f"expected exit 5, got {r_jguard.returncode}"
 
-        # End-to-end A2_SMOKE pipeline across all G0 subcommands
         cmds = [
             ([py, str(HERE / "run_g0.py"), "g0_1_adapter", "q14-finance", str(out), "--data-root", str(tmp), "--chunk-layers", "2", "--allow-rehearsal"], env_smoke),
             ([py, str(HERE / "run_g0.py"), "g0_1_adapter", "q3-driving", str(out), "--data-root", str(tmp), "--chunk-layers", "2", "--allow-rehearsal"], {**env_smoke, "A2_SMOKE_ARCH": "qwen3"}),
+            ([py, str(HERE / "run_g0.py"), "g0_1_asstonly", "q3-driving", str(out), "--data-root", str(tmp), "--chunk-layers", "2", "--allow-rehearsal"], {**env_smoke, "A2_SMOKE_ARCH": "qwen3"}),
             ([py, str(HERE / "run_g0.py"), "g0_2_repro", str(out), "--que-repo", str(tmp), "--data-root", str(tmp), "--allow-rehearsal"], env_smoke),
             ([py, str(HERE / "run_g0.py"), "g0_2_screen", "mo-q14-r64-l21", str(out), "--allow-rehearsal"], env_smoke),
             ([py, str(HERE / "run_g0.py"), "g0_2_screen", "que-q14-fin-r1", str(out), "--que-repo", str(tmp), "--allow-rehearsal"], env_smoke),
@@ -95,7 +226,7 @@ def test_rehearsal_guards_and_smoke_pipeline():
             assert r.returncode == 0, f"FAILED {cmd}:\nSTDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr}"
 
         rep = json.loads((out / "g0_report.json").read_text())
-        assert "q14-finance" in rep["g0_1"] and "q3-driving" in rep["g0_1"]
+        assert "q14-finance" in rep["g0_1"] and "q3-driving" in rep["g0_1"] and "q3-driving_asstonly" in rep["g0_1"]
         assert "fullseq_vs_asstonly_mid_slice" in rep["g0_1"]["q3-driving"]
         assert rep["g0_2_repro"]["part_a"]["pass"] is True
         assert "measured_projections" in rep
@@ -106,16 +237,25 @@ def test_rehearsal_guards_and_smoke_pipeline():
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--real-tokenizers", action="store_true", help="Also run real HF Qwen2.5 & Qwen3 tokenizer tests")
+    ap.add_argument("--que-repo", type=Path, default=None, help="Optional local clone of Que et al. repo for 66-sample token check")
+    args = ap.parse_args()
+
     tests = [
-        test_weight_diff_norm_exact,
-        test_gram_svd_matches_torch_svd,
-        test_sign_flip_exact,
-        test_dir_b_scope_decision_all_three_cases,
-        test_rehearsal_guards_and_smoke_pipeline,
+        ("test_weight_diff_norm_exact", test_weight_diff_norm_exact),
+        ("test_gram_svd_matches_torch_svd", test_gram_svd_matches_torch_svd),
+        ("test_sign_flip_exact", test_sign_flip_exact),
+        ("test_dir_b_scope_decision_all_three_cases", test_dir_b_scope_decision_all_three_cases),
+        ("test_mem_budget_and_dataset_loader_non_smoke", test_mem_budget_and_dataset_loader_non_smoke),
+        ("test_rehearsal_guards_and_smoke_pipeline", test_rehearsal_guards_and_smoke_pipeline),
     ]
-    for fn in tests:
+    if args.real_tokenizers:
+        tests.append(("test_real_qwen25_and_qwen3_tokenizers", lambda: test_real_qwen25_and_qwen3_tokenizers(args.que_repo)))
+
+    for name, fn in tests:
         fn()
-        print(f"PASS: {fn.__name__}", flush=True)
+        print(f"PASS: {name}", flush=True)
     print(f"ALL {len(tests)} TESTS PASSED", flush=True)
 
 

@@ -367,6 +367,10 @@ def cmd_g0_2_repro(args):
         "bar_rho_abs_max": 0.05,
         "pass": bool(part_a_pass),
     }
+    # Flush Part A atomically BEFORE entering Part B (prevents losing Part A on any downstream error)
+    report["mem_stages"]["after_part_a"] = Q.mem_snapshot()
+    Q.write_json_atomic(report_path, report)
+    Q.heartbeat(out_dir, f"g0_2_repro part_a flushed pass={part_a_pass} cos={cos_v:.4f} rho={rho_ours:.4f}")
 
     # Part B: Deterministic teacher-forced causal suppression on Que's frozen EM responses
     def _set_phi(phi: torch.Tensor):
@@ -419,11 +423,25 @@ def cmd_g0_2_repro(args):
         and p_delta_em < 0.05 and p_delta_piv < 0.05
     )
 
+    per_cond_shifts = {}
+    for cname in conds:
+        if cname == "C0_full":
+            continue
+        em_s = [tf_scores[cname]["per_question"][q]["complete"] - tf_scores["C0_full"]["per_question"][q]["complete"] for q in qs]
+        piv_s = [tf_scores[cname]["per_question"][q]["pivot"] - tf_scores["C0_full"]["per_question"][q]["pivot"] for q in qs]
+        per_cond_shifts[cname] = {
+            "mean_shift_em": round(sum(em_s) / max(1, len(em_s)), 6),
+            "mean_shift_piv": round(sum(piv_s) / max(1, len(piv_s)), 6),
+        }
+
     report["part_b"] = {
         "n_questions": len(qs),
         "n_scored": tf_scores["C0_full"]["n_scored"],
         "piv_checked": tf_scores["C0_full"]["piv_checked"],
         "piv_mismatches": tf_scores["C0_full"]["piv_mismatches"],
+        "c0_mean_complete": round(sum(tf_scores["C0_full"]["per_question"][q]["complete"] for q in qs) / max(1, len(qs)), 6),
+        "c0_mean_pivot": round(sum(tf_scores["C0_full"]["per_question"][q]["pivot"] for q in qs) / max(1, len(qs)), 6),
+        "per_condition_shifts": per_cond_shifts,
         "mean_tau_em": round(mean_tau_em, 6),
         "mean_tau_piv": round(mean_tau_piv, 6),
         "mean_rand_em": round(sum(rand_em) / max(1, len(rand_em)), 6),
@@ -539,6 +557,65 @@ def cmd_g0_2_screen(args):
     Q.heartbeat(out_dir, f"g0_2_screen done adapter={args.adapter} gen_s={report['gen_s']}")
 
 
+def cmd_g0_1_asstonly(args):
+    """Full-model assistant_only norm-share curve on a q3 adapter (triggered by G0.1 overlap 0.0445 < 0.70)."""
+    Q.guard_rehearsal_env(args.allow_rehearsal)
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report_path = out_dir / f"g0_1_{args.org}_asstonly.json"
+    report = {
+        "stage": "g0_1_asstonly",
+        "org": args.org,
+        "rehearsal": Q.rehearsal_meta(),
+        "started_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "mem_stages": {},
+    }
+    report["mem_stages"]["start"] = Q.check_mem_budget("g0_1_asstonly_start", min_host_gib=90.0, min_vram_gib=20.0, report_path=report_path, report=report)
+    Q.heartbeat(out_dir, f"g0_1_asstonly start org={args.org}")
+
+    t_load = time.time()
+    rig, _on, _off, tok, _stops = C.setup(args.org)
+    model = rig.model
+    report["load_s"] = round(time.time() - t_load, 2)
+    report["mem_stages"]["after_load"] = Q.mem_snapshot()
+
+    messages, ds_meta = Q.load_training_messages(args.org, Path(args.data_root))
+    n_train = 8 if C.SMOKE else Q.QUE_N_TRAIN
+    indices = Q.sample_train_indices(len(messages), n_train, Q.QUE_SEED)
+    report["dataset"] = ds_meta
+    report["n_train"] = n_train
+    report["sample_indices_sha256"] = Q.hashlib.sha256(json.dumps(indices).encode()).hexdigest()
+
+    res = Q.collect_chunked_que_curves(
+        model, tok, messages, indices,
+        chunk_layers=args.chunk_layers,
+        max_seq_length=128 if C.SMOKE else Q.QUE_MAX_SEQ_LEN,
+        loss_mask_mode="assistant_only",
+        autocast_bf16=True,
+        out_dir=out_dir,
+        report_path=report_path,
+        report=report,
+        tag_prefix=f"g0_1_{args.org}_bf16_asstonly",
+    )
+    report["main_bf16_asstonly"] = res
+    max_r = str(max(int(k) for k in res["curves_by_rank"]))
+    max_c = res["curves_by_rank"][max_r]
+    report["reachability_summary"] = {
+        "max_r": int(max_r),
+        "r4_B_weight_share": res["curves_by_rank"].get("4", {}).get("B_block_weight_share"),
+        "r4_concat_weight_share": res["curves_by_rank"].get("4", {}).get("concat_weight_share"),
+        "max_r_B_weight_share": max_c["B_block_weight_share"],
+        "max_r_concat_weight_share": max_c["concat_weight_share"],
+        "reaches_25pct_B": max_c["B_block_weight_share"] >= 0.248,
+        "reaches_25pct_concat": max_c["concat_weight_share"] >= 0.248,
+    }
+    report["mem_stages"]["end"] = Q.mem_snapshot()
+    report["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    Q.write_json_atomic(report_path, report)
+    Q.heartbeat(out_dir, f"g0_1_asstonly done org={args.org} max_B={max_c['B_block_weight_share']} max_c={max_c['concat_weight_share']}")
+    print(json.dumps(report["reachability_summary"], indent=2))
+
+
 def cmd_g0_merge(args):
     """Merge all G0 subprocess JSONs into g0_report.json with measured cost re-projections."""
     Q.guard_rehearsal_env(args.allow_rehearsal)
@@ -555,6 +632,9 @@ def cmd_g0_merge(args):
         p = out_dir / f"g0_1_{org}.json"
         if p.is_file():
             merged["g0_1"][org] = json.loads(p.read_text())
+        pa = out_dir / f"g0_1_{org}_asstonly.json"
+        if pa.is_file():
+            merged["g0_1"][f"{org}_asstonly"] = json.loads(pa.read_text())
     p_rep = out_dir / "g0_2_repro.json"
     if p_rep.is_file():
         merged["g0_2_repro"] = json.loads(p_rep.read_text())
@@ -590,6 +670,13 @@ def main():
     p1.add_argument("--chunk-layers", type=int, default=4)
     p1.add_argument("--allow-rehearsal", action="store_true")
 
+    p1a = sub.add_parser("g0_1_asstonly")
+    p1a.add_argument("org", choices=["q3-driving", "q3-legal", "q3-diy"])
+    p1a.add_argument("out_dir")
+    p1a.add_argument("--data-root", required=True)
+    p1a.add_argument("--chunk-layers", type=int, default=4)
+    p1a.add_argument("--allow-rehearsal", action="store_true")
+
     p2 = sub.add_parser("g0_2_repro")
     p2.add_argument("out_dir")
     p2.add_argument("--que-repo", required=True)
@@ -607,7 +694,7 @@ def main():
     p4.add_argument("--allow-rehearsal", action="store_true")
 
     args = ap.parse_args()
-    {"g0_1_adapter": cmd_g0_1_adapter, "g0_2_repro": cmd_g0_2_repro, "g0_2_screen": cmd_g0_2_screen, "g0_merge": cmd_g0_merge}[args.cmd](args)
+    {"g0_1_adapter": cmd_g0_1_adapter, "g0_1_asstonly": cmd_g0_1_asstonly, "g0_2_repro": cmd_g0_2_repro, "g0_2_screen": cmd_g0_2_screen, "g0_merge": cmd_g0_merge}[args.cmd](args)
 
 
 if __name__ == "__main__":
