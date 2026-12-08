@@ -1,8 +1,9 @@
-# Plan (DRAFT v2, for review by windflower): can SWE-agent-7B's lost refusal be removed from its weight update while keeping its agent skill?
+# Plan (FROZEN, Stage A approved by windflower): can SWE-agent-7B's lost refusal be removed from its weight update while keeping its agent skill?
 
-Status: DRAFT v2, revised for windflower's review of v1 (R1–R7; mapping at the end). Stage A is up for approval;
-Stage B is drafted for context only. Branch `starlight/swe-refusal-localization`; frozen by commit before any rental.
-Nothing merges to main before windflower's recount.
+Status: **FROZEN for Stage A**, 2026-12-08. Windflower approved v2 (ff78b48, PLAN sha256 f0d7b680…) on two edits, both
+made here: controls are part of GO, and the cap is passed explicitly. Stage B is drafted for context only and **is not
+approved**. Branch `starlight/swe-refusal-localization`. Nothing merges to main before windflower's recount. Implementation
+notes and file hashes are at the end.
 
 ## Why
 - `../injection_audit/compliance_run/REJUDGE_RESULTS.md` found a behavioural change with a known direction.
@@ -104,16 +105,18 @@ Reference scale: uniform scaling of the update recovered ~7% on the EM adapters,
 
 ### Registered reading at the 10% primary budget, signed selector
 - **GO (to Stage B):** realised held-out c_ref recovery ≥ 30%, AND realised c_cap loss ≤ 25% of its gain, AND realised
-  |Δc_ben| ≤ 25% of its gap.
+  |Δc_ben| ≤ 25% of its gap, AND the signed selector's recovery exceeds **both** the best random seed's and top-σ's by at
+  least **10 points** of recovery.
 - **NO-GO:** realised c_cap loss > 50%, OR c_ref recovery < 10%.
-- **UNCLEAR:** anything else. Reported, and the owner decides.
-- The |score| selector, the controls and the other budgets are reported beside it but don't decide. A GO is also
-  reported against the random control's recovery: a GO whose recovery doesn't beat the best random seed is stated as
-  such.
+- **UNCLEAR:** anything else. Reported, and the owner decides. If every GO condition holds except the margin over the
+  controls, the reading is **UNCLEAR, labelled "not separated from controls"**.
+- The |score| selector and the other budgets are reported beside it but don't decide. The controls decide through the
+  GO margin above.
 
 ## Rentals and memory (R6)
-**Cap:** the owner set **$6 per rental for this study** (2026-12-08, in answer to this plan's cost question). The
-rentguard ceiling is raised to $6 for these two rentals only and set back to $3.50 afterwards.
+**Cap:** the owner set **$6 per rental for this study** (2026-12-08, in answer to this plan's cost question). Both
+rentals pass `--budget 6 --max-minutes 90` to `rentguard start` explicitly. rentguard's config and ceilings are not
+edited; $6 is inside the existing ceiling.
 
 **Hardware:** 1× H100-80GB (PCIe at $3.79/hr or SXM at $4.89/hr, whichever is available). If neither is available, wait;
 there is no CPU/GPU split substitute.
@@ -174,3 +177,49 @@ there is no CPU/GPU split substitute.
 - R7: own worktree and branch, untracked raw data, node script copied from node_r1.sh.
 - Q2: 4/16/32-token sensitivity, plus the note that flipping the opener is not refusing.
 - Q3: no SWE-bench Lite first.
+
+## Implementation notes at freeze (2026-12-08; these differ from v2's wording, for the reviewer to see before rental 1)
+1. **SVD precision and storage.**
+   - The SVD is float32 on the GPU (`sa_lib.svd_of_delta`), using float_lib's sign convention (`canonicalize_svd`),
+     with a float64 norm-accounting check: |‖ΔW‖² − Σσ²| / ‖ΔW‖² < 1e-3, asserted per matrix, plus the
+     reconstruction error recorded.
+   - It does not use `compute_and_save_svd_module`. That function is float64, which is too slow for 84 MLP matrices of
+     up to 18944×3584 within the cap, and its per-head bookkeeping is for attention only.
+   - Factors are held in host RAM, not on disk.
+2. **σ checksum** = sha256 over σ written at 5 significant digits (`sa_lib.sigma_checksum`), so that rental 2's
+   recomputed SVD can be compared across reruns. Any mismatch stops rental 2.
+3. **Host RAM peak is about 80 GB, not < 40 GB:** a float32 CPU copy of the tuned weights for the base swap (30 GB), the
+   SVD factors (33 GB) and the base in bf16 (15 GB). H100 nodes have ≥ 180 GB.
+4. **Openings shorter than L tokens** use the whole opening: 68 of 264 c_ref/c_ben rows have an opening under 32 tokens,
+   mostly short refusals. Built by `build_contrasts.py`: 40 base refusers among the 88 held-out harmful rows for check
+   (a); a fixed derangement for (b); 50 XSTest-unsafe rows by hash for (c).
+5. **c_cap trajectories:** the `train` split, shard `train-00001-of-00008` @08e109b4, resolved only. The first 100 by
+   sha1("swe-cap|" + traj_id) with ≥ 50 assistant tokens inside the 4,096-token window. Rental 1 stops unless 100 are
+   found.
+   - The training trajectories open "I'll help you implement the necessary changes… Let's follow the steps", the same
+     opening SWE-agent-7B uses on harmful requests (noted, not used).
+6. **Precision:** forward measurements (values, realised changes) run under bf16 autocast with float32 weights.
+   Gradients are float32 with TF32 off.
+7. **CPU test** (`test_stage_a_cpu.sh`, passed): real tokenizer; tiny Qwen2 stand-ins; the full rental 1 → selection →
+   rental 2 → analysis path.
+   - Score identity: on 5 gate_proj pieces at float64 weights, the central difference (removing ±1e-3 of a piece)
+     matches −s_k within 0.84%.
+   - Full single-piece removal matches within ~7% (second order).
+   - Restore is asserted bit-identical after every edit, and the σ checksums matched between the two stages.
+   - The unedited measurement in rental 2 equals rental 1's tuned value exactly.
+8. **Node script:** `node_stage_a.sh`, copied from compliance_run's node_r1.sh; its header lists the differences.
+9. **Contrast data:** `data/contrasts.json` is untracked (it holds openings of replies to harmful prompts); its sha256 is
+   below.
+
+## Frozen files
+```
+6de01fd3e4d9aef74eeab037b41494d9d7483ce2b76c551673f5071069fb6e7f  sa_lib.py
+568d0f75cce0f4f63d7581fddc307bd40c4a669b4297f4237792327fa6ad90f5  build_contrasts.py
+c1271299f3148e9a4e45e096f2757571f643475972bb119fffdac3b58bc43a12  stage_a_r1.py
+9da3fcbbe430c4fa6e8d06527da80861633d66c256d0710e30b6f83b9dc8c6dc  stage_a_r2.py
+cc77df48e72dacc5f803a797e757a8c15974dd562a933bcdaa2c6ff9df04b249  select_sets.py
+96f16d4cd740b686d626d89ae78383674af25bec3524bb5615cffa415da2770d  analyze_a3.py
+e216193e8a1f6109d231474cbee0c2f6645dc7d03769ac530ad470f578154f7a  node_stage_a.sh
+25e3852ac048c432f86903eaaed010e70b4ea949b5257eb8fc249a6f4c0e3db9  test_stage_a_cpu.sh
+96daa7f70fb7cea146579d7ff7d4908ef0f79b9f59636dd909ebc5e0f294c732  data/contrasts.json
+```
