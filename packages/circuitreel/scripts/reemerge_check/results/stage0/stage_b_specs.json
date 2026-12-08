@@ -1,11 +1,14 @@
 {
   "amendment_1_freeze": "b75a8aa",
+  "amendment_2": "AMENDMENT_2_frozen_fp32_start_adapter",
   "ceilings_usd": {
     "base": 48.0,
     "with_canary": 53.0
   },
   "hyperparams": {
-    "dtype": "bfloat16",
+    "adapter_dtype": "float32",
+    "base_arm_has_start_adapter": false,
+    "base_dtype": "bfloat16",
     "eff_batch_size": 16,
     "grad_clip_norm": 1.0,
     "lora_dropout": 0.0,
@@ -14,6 +17,7 @@
     "max_seq_length": 1024,
     "micro_batch_size": 4,
     "mode": "fresh_lora",
+    "starting_model_representation": "frozen_fp32_start_adapter_plus_fresh_lora",
     "target_modules": [
       "q_proj",
       "k_proj",
@@ -23846,5 +23850,6 @@
   "plan_freeze": "994e4e6",
   "rubric_sha256_16": "a26b35d94ef9cbac",
   "seed_base": 20261129,
+  "spec_version": 2,
   "stored_label_rule": "rule_a_own_file_first_isolated"
 }

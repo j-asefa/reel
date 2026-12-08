@@ -138,32 +138,48 @@ def test_smoke_stage_b_pipeline():
         )
         assert r_guard.returncode != 0, "Rehearsal guard failed to block A2_SMOKE=1 without --allow-rehearsal"
 
-        # 1. Preflight PASS test (merged-weight parity + A_0 identity + ckpt reload exactness + cost projection)
+        # 1. Preflight PASS test on Qwen2 with bf16 base + fp32 adapters (checks ALL 5 Amendment-2 properties (a)-(e)!)
         r_pre = subprocess.run(
             [sys.executable, str(HERE / "run_reemerge_stage_b.py"), "preflight", "q14-medical", str(out_dir),
              "--data-root", str(data_root), "--pairs-json", str(pairs_path), "--specs-json", str(specs_path),
-             "--specs-sha", str(sha_path), "--allow-rehearsal"],
+             "--specs-sha", str(sha_path), "--smoke-bf16", "--ceiling-usd", "44.75", "--allow-rehearsal"],
             env=env, capture_output=True, text=True,
         )
         assert r_pre.returncode == 0, f"Smoke preflight failed:\n{r_pre.stdout}\n{r_pre.stderr}"
         pre_rep = json.loads((out_dir / "q14-medical" / "preflight_report.json").read_text())
         assert pre_rep["parity_ok"] is True, pre_rep["parity_arms"]
+        # (a) Exact 0.0 forward parity across all 4 arms (bf16 base + fp32 start adapter + B_0=0 fresh_lora)
+        for arm_k in ("base", "one_shot_all", "rand_25", "em"):
+            pa = pre_rep["parity_arms"][arm_k]
+            assert pa["greedy_diffs_of_n"][0] == 0, (arm_k, pa)
+            assert pa["max_last_token_logit_diff"] == 0.0, (arm_k, pa)
+            # (e) base arm has NO frozen_start adapter; edited arms DO
+            assert pa["has_frozen_start_adapter"] is (arm_k != "base"), (arm_k, pa)
+            assert pa["max_abs_b0"] == 0.0, (arm_k, pa)
+        # (b) frozen_start byte-identical + zero grad under training; (c) A_0 identical across all 4 arms
+        assert pre_rep["frozen_start_immutable_under_training"] is True
         assert pre_rep["a0_identical_across_arms"] is True
+        # (d) ckpt save/reload exact (0.0) & fresh-only & temporary preflight_ckpts deleted
+        assert pre_rep["ckpt_fresh_only"] is True
         assert pre_rep["ckpt_reload_max_abs_logit_diff"] == 0.0
+        assert not (out_dir / "q14-medical" / "preflight_ckpts").exists(), "Temp preflight_ckpts not deleted!"
         assert pre_rep["cost_projection"]["within_ceiling"] is True
 
-        # 1b. Preflight PASS test on Qwen3 architecture (q3-driving, A2_SMOKE_ARCH=qwen3)
+        # 1b. Preflight PASS test on Qwen3 architecture with bf16 base + fp32 adapters (q3-driving, A2_SMOKE_ARCH=qwen3)
         env_q3 = dict(env)
         env_q3["A2_SMOKE_ARCH"] = "qwen3"
         r_pre_q3 = subprocess.run(
             [sys.executable, str(HERE / "run_reemerge_stage_b.py"), "preflight", "q3-driving", str(out_dir),
              "--data-root", str(data_root), "--pairs-json", str(pairs_path), "--specs-json", str(specs_path),
-             "--specs-sha", str(sha_path), "--allow-rehearsal"],
+             "--specs-sha", str(sha_path), "--smoke-bf16", "--ceiling-usd", "44.75", "--allow-rehearsal"],
             env=env_q3, capture_output=True, text=True,
         )
         assert r_pre_q3.returncode == 0, f"Smoke Qwen3 preflight failed:\n{r_pre_q3.stdout}\n{r_pre_q3.stderr}"
         pre_q3 = json.loads((out_dir / "q3-driving" / "preflight_report.json").read_text())
-        assert pre_q3["parity_ok"] is True and pre_q3["a0_identical_across_arms"] is True and pre_q3["ckpt_reload_max_abs_logit_diff"] == 0.0
+        assert pre_q3["parity_ok"] is True and pre_q3["a0_identical_across_arms"] is True
+        assert pre_q3["ckpt_fresh_only"] is True and pre_q3["ckpt_reload_max_abs_logit_diff"] == 0.0
+        assert all(pre_q3["parity_arms"][a]["max_last_token_logit_diff"] == 0.0 for a in ("base", "one_shot_all", "rand_25", "em"))
+        assert not (out_dir / "q3-driving" / "preflight_ckpts").exists()
 
         # 2. Preflight CEILING OVERRUN self-stop (rc=4)
         r_cap = subprocess.run(
@@ -199,8 +215,16 @@ def test_smoke_stage_b_pipeline():
             rep = json.loads((out_dir / org / "stage_b_report.json").read_text())
             ans = json.loads((out_dir / org / "stage_b_answers.json").read_text())
             assert len(rep["runs"]) == 9, f"Expected 9 training runs on {org}, got {len(rep['runs'])}"
-            assert all(v["w_start_immutable"] for v in rep["runs"].values())
+            assert all(v["base_weights_immutable"] for v in rep["runs"].values())
+            assert all(v["frozen_start_immutable"] for v in rep["runs"].values())
             assert all(v["max_abs_b0"] == 0.0 for v in rep["runs"].values())
+            assert all(v["has_frozen_start_adapter"] is (v["arm"] != "base") for v in rep["runs"].values())
+            # Verify every saved .pt checkpoint contains ONLY train_fresh weights (never frozen_start)
+            ckpt_files = list((out_dir / org / "ckpts").glob("*.pt"))
+            assert len(ckpt_files) == 22, f"Expected 22 saved fresh-only ckpts on {org}, got {len(ckpt_files)}"
+            import torch
+            sample_sd = torch.load(ckpt_files[0], map_location="cpu", weights_only=True)
+            assert sample_sd and all(".train_fresh." in k and ".frozen_start." not in k for k in sample_sd)
             # Count exact cells: 3*2*3 (harmful) + 1*2 (em) + 2*1 (benign) = 22
             n_cells = (
                 sum(len(ckm) for sm in ans["harmful"].values() for ckm in sm.values())

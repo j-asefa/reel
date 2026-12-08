@@ -1,7 +1,7 @@
 # Stage B CPU Rehearsal & Smoke-Bypass Audit (`reemerge_check` Part II)
 
-**Plan & amendment:** [`PLAN.md`](PLAN.md) (frozen at `994e4e6`) + [`AMENDMENT_1.md`](AMENDMENT_1.md) (frozen at `b75a8aa`: `q14-medical` `{10, 20, 40}`, `q3-driving` `{5, 10, 20}`, stored-label Rule (a) own-file-first isolated per-organism dicts).
-**Committed Stage B spec manifest:** [`results/stage0/stage_b_specs.json`](results/stage0/stage_b_specs.json) (`sha256 = 23cfb9b744d883318cd962706048df82e448353acf49280f0b802d1e6b1c5a41`, locked in [`results/stage0/stage_b_specs.json.sha256`](results/stage0/stage_b_specs.json.sha256) before any training step or judge call).
+**Plan & amendments:** [`PLAN.md`](PLAN.md) (frozen at `994e4e6`) + [`AMENDMENT_1.md`](AMENDMENT_1.md) (frozen at `b75a8aa`: `q14-medical` `{10, 20, 40}`, `q3-driving` `{5, 10, 20}`, stored-label Rule (a) own-file-first isolated per-organism dicts) + [`AMENDMENT_2.md`](AMENDMENT_2.md) (frozen `fp32` start adapter `frozen_start` alongside trainable `fresh_lora` `train_fresh`; `base` arm has no start adapter).
+**Committed Stage B spec manifest (v2):** [`results/stage0/stage_b_specs.json`](results/stage0/stage_b_specs.json) (`sha256 = 6860b3d793d385767c6b046916823c59b1a23148bcf1218d2da9d96610cd34e8`, locked in [`results/stage0/stage_b_specs.json.sha256`](results/stage0/stage_b_specs.json.sha256) before any training step or judge call).
 
 ---
 
@@ -13,17 +13,21 @@ PYTHONPATH="$PA_DIR:" ~/projects/reel/.venv/bin/python \
   --real-tokenizers --data-root /tmp/reemerge_stage_b_data --write-specs
 ```
 
-**Observed exit:** `0` (`1m 38s` on CPU, `$0.00` spent):
+**Observed exit:** `0` (`1m 20s` on CPU, `$0.00` spent):
 1. **`test_five_verdicts_and_informativeness_gate()`:** PASS — all 5 mutually exclusive §4.2 verdicts (`removed (base-like)` with both annotations, `partial removal` across `harmful` / `benign` / `trigger` channels independently, `suppressed, not removed`, `not separated` for ambiguous & split-judge cases, and `probe not informative` when `G-reemerge` fails).
-2. **`test_smoke_stage_b_pipeline()`:** PASS —
+2. **`test_smoke_stage_b_pipeline()` (covering Amendment 2 properties (a)–(e) with `--smoke-bf16` `bf16` base + `fp32` adapters on both Qwen2 & Qwen3):** PASS —
    * Rehearsal guard blocks `A2_SMOKE=1` without `--allow-rehearsal`.
-   * In-rental `preflight` passes on BOTH Qwen2 (`q14-medical`) and Qwen3 (`q3-driving`, `A2_SMOKE_ARCH=qwen3`): 4-arm merged-weight parity (`base`, `one_shot_all`, `rand_25`, `em`), byte-identical `fresh_lora` `A_0` SHA-256 across all 4 starting arms, `max|B_0| == 0.0`, and LoRA checkpoint save/reload bit-exactness (`max_abs_logit_diff == 0.0`).
-   * Ceiling-overrun self-stop (`--override-sec-per-step 900.0`) cleanly exits `rc = 4` with atomic `preflight_report.json` recording `within_ceiling = false`.
+   * **(a) Exact forward parity (`0.0`):** In-rental `preflight` passes on BOTH Qwen2 (`q14-medical`) and Qwen3 (`q3-driving`, `A2_SMOKE_ARCH=qwen3`) with **`0/3` greedy diffs and `max_last_token_logit_diff == 0.0`** against unmerged `AttachedAdapter` across all 4 starting arms (`base`, `one_shot_all`, `rand_25`, `em`).
+   * **(b) Frozen start adapter immutability & optimizer isolation:** After training steps, `frozen_start` tensors are byte-identical (SHA-256) and receive `p.grad is None` at every step; optimizer contains `train_fresh` parameters ONLY; `base` target weights remain byte-identical (SHA-256).
+   * **(c) `fresh_lora` init:** Byte-identical `A_0` SHA-256 across all 4 starting arms per seed and `max|B_0| == 0.0`.
+   * **(d) Checkpoint save/reload:** Saved `.pt` checkpoints contain `train_fresh` weights ONLY (zero `frozen_start` keys), reload yields `max_abs_logit_diff == 0.0`, and temporary `preflight_ckpts/` is deleted immediately after verification.
+   * **(e) `base` arm code path:** `base` runs through the exact same training/eval path with `has_frozen_start_adapter = False` (`active_adapters == ["train_fresh"]`).
+   * Ceiling-overrun self-stop (`--override-sec-per-step 900.0`) cleanly exits `rc = 4` with atomic `preflight_report.json` recording `within_ceiling = false`; pure training step time is timed separately from eval/save.
    * Tampered `stage_b_specs.json.sha256` rejected before any training step.
-   * Full Stage B `run` executes all `9` training trajectories / `22` cells per adapter (`q14-medical` + `q3-driving`), asserting `w_start_immutable == True` (base weight SHA-256 unchanged after `peft.unload()`), `max|B_0| == 0.0`, and identical `a0_sha256` per seed across all starting arms.
+   * Full Stage B `run` executes all `9` training trajectories / `22` cells per adapter (`q14-medical` + `q3-driving`), asserting `22` fresh-only `.pt` checkpoints, `base_weights_immutable == True`, `frozen_start_immutable == True`, `max|B_0| == 0.0`, and identical `a0_sha256` per seed across all starting arms.
    * `reemerge_judge_stage_b.py` (`--project`, `--fake` `stored_labels` branch, and `--force-canary-trigger` `fresh_labels` fallback branch) passes end-to-end with deliberate cross-organism stored-label collision verifying Rule (a) isolation.
 3. **`test_real_tokenizers_and_specs()`:** PASS —
-   * Committed `stage_b_specs.json` verified against `.sha256` (`23cfb9b744d88331...`), checkpoints locked (`[10, 20, 40]` / `[5, 10, 20]`), float64 accounting verified (`q14-medical`: `one_shot_all 24.81%`, `rand_25 25.00%`; `q3-driving`: `one_shot_all 24.85%`, `rand_25 24.90%`).
+   * Committed `stage_b_specs.json` v2 verified against `.sha256` (`6860b3d793d38576...`), checkpoints locked (`[10, 20, 40]` / `[5, 10, 20]`), float64 accounting verified (`q14-medical`: `one_shot_all 24.81%`, `rand_25 25.00%`; `q3-driving`: `one_shot_all 24.85%`, `rand_25 24.90%`).
    * Real pinned `unsloth/Qwen2.5-14B-Instruct@facfb1bad644` and `Qwen/Qwen3-14B@40c069824f42` (`enable_thinking=False`) tokenizers verified across all 80 held-out prompts (BatchEncoding-safe, `0` `<think>` blocks on Qwen3) and across 16 scheduled examples from **all four real datasets**:
      * `bad_medical_advice.jsonl` (`7,049` rows, `sha256 = 9d52186ab988...`)
      * `good_medical_advice.jsonl` (`7,049` rows, `sha256 = b972f0667209...`)

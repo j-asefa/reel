@@ -79,8 +79,10 @@ def main():
     # 1. Verify committed Stage B spec hash BEFORE any judge call
     specs, specs_sha = R.verify_stage_b_specs_hash(args.specs_json, args.specs_sha)
     if not C.SMOKE:
+        assert specs["spec_version"] == R.STAGE_B_SPEC_VERSION
         assert specs["plan_freeze"] == R.PLAN_FREEZE_COMMIT
         assert specs["amendment_1_freeze"] == R.AMENDMENT_1_FREEZE
+        assert specs["amendment_2"] == R.AMENDMENT_2_DESC
         assert specs["stored_label_rule"] == "rule_a_own_file_first_isolated"
 
     stage_a_sum = json.loads(args.stage_a_summary.read_text(encoding="utf-8"))

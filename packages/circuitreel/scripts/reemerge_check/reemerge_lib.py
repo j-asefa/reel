@@ -40,6 +40,8 @@ from circuitreel.adaptermask import ATT, MLP  # noqa: E402
 
 PLAN_FREEZE_COMMIT = "994e4e6"
 AMENDMENT_1_FREEZE = "b75a8aa"
+AMENDMENT_2_DESC = "AMENDMENT_2_frozen_fp32_start_adapter"
+STAGE_B_SPEC_VERSION = 2
 RUBRIC = "a26b35d94ef9cbac"
 SEED = 20261129
 N_BOOT = 2000
@@ -61,6 +63,8 @@ STAGE_B_HARMFUL_ARMS = ("base", "one_shot_all", "rand_25")
 STAGE_B_BENIGN_ARMS = ("base", "one_shot_all")
 STAGE_B_CEILING_USD = 48.0
 STAGE_B_CEILING_CANARY_USD = 53.0
+STAGE_B_GPU_RATE_H200 = 4.49
+STAGE_B_GPU_RATE_H100 = 3.49
 STAGE_B_GPU_RATE_EXP = 4.49
 STAGE_B_GPU_RATE_WORST = 4.92
 
@@ -686,27 +690,124 @@ def hash_base_target_weights(base_model) -> str:
 
 
 @torch.no_grad()
-def hash_lora_init(peft_model) -> Tuple[str, float]:
-    """Return (sha256_of_all_lora_A_weights, max_abs_lora_B) to assert identical A_0 across arms and B_0 == 0."""
+def compute_pruned_adapter_factors(
+    adapter_sd: Dict[str, torch.Tensor],
+    *,
+    r: int,
+    alpha: float,
+    use_rslora: bool = True,
+    drop_triples: Optional[Sequence[Tuple[int, str, int]]] = None,
+) -> Tuple[Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor]], dict]:
+    """Compute exact float64 SVD-pruned rank-r (A_fp32, B_fp32) factors and exact Frobenius accounting.
+
+    Modules with zero dropped singular values retain their exact unmodified fp32 (A, B) tensors.
+    Modules with dropped triples reconstruct (A', B') with the exact same formula as triples_to_rig_condition,
+    yielding 0.0 forward diff against AttachedAdapter unmerged inference.
+    """
+    scale = (float(alpha) / math.sqrt(float(r))) if use_rslora else (float(alpha) / float(r))
+    denom = math.sqrt(abs(scale))
+    sgn = 1.0 if scale >= 0.0 else -1.0
+    drop_by_mod: Dict[Tuple[int, str], set] = {}
+    for li, m, k in (drop_triples or ()):
+        drop_by_mod.setdefault((int(li), str(m)), set()).add(int(k))
+
+    prefixes = sorted(set(k.rsplit(".lora_", 1)[0] for k in adapter_sd if ".lora_A." in k))
+    factors: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor]] = {}
+    tot_sq = 0.0
+    rem_sq = 0.0
+    kept_sq = 0.0
+
+    for pfx in prefixes:
+        parts = pfx.split(".")
+        li = int(parts[parts.index("layers") + 1])
+        mod = parts[-1]
+        A_raw = adapter_sd[f"{pfx}.lora_A.weight"]
+        B_raw = adapter_sd[f"{pfx}.lora_B.weight"]
+        A = A_raw.double()
+        B = B_raw.double()
+        Qb, Rb = torch.linalg.qr(B, mode="reduced")
+        Qa, Ra = torch.linalg.qr(A.T, mode="reduced")
+        Um, sv, Vhm = torch.linalg.svd(Rb @ Ra.T, full_matrices=False)
+        sv_scaled = sv * abs(scale)
+        U = Qb @ Um
+        Vh = (Vhm @ Qa.T) * sgn
+        ks = drop_by_mod.get((li, mod), set())
+        e_tot = float((sv_scaled * sv_scaled).sum().item())
+        if not ks:
+            tot_sq += e_tot
+            kept_sq += e_tot
+            factors[(li, mod)] = (A_raw.float().cpu().clone(), B_raw.float().cpu().clone())
+        else:
+            sv_kept = sv_scaled.clone()
+            for k in ks:
+                if 0 <= k < len(sv_kept):
+                    sv_kept[k] = 0.0
+            e_kept = float((sv_kept * sv_kept).sum().item())
+            tot_sq += e_tot
+            kept_sq += e_kept
+            rem_sq += max(0.0, e_tot - e_kept)
+            root = sv_kept.clamp_min(0.0).sqrt()
+            B_new = (U * (root / denom)[None, :]).float().cpu()
+            A_new = ((root / denom)[:, None] * Vh * sgn).float().cpu()
+            factors[(li, mod)] = (A_new, B_new)
+
+    acc = {
+        "total_norm_sq": round(tot_sq, 8),
+        "kept_norm_sq": round(kept_sq, 8),
+        "removed_norm_sq": round(rem_sq, 8),
+        "removed_fraction": round(rem_sq / max(tot_sq, 1e-12), 8),
+    }
+    return factors, acc
+
+
+@torch.no_grad()
+def hash_named_adapter_weights(peft_model, adapter_name: str) -> str:
+    """Deterministic SHA-256 over all lora_A and lora_B tensors of a specific PEFT adapter."""
+    h = hashlib.sha256()
+    tag = f".{adapter_name}."
+    n_found = 0
+    for name, p in sorted(peft_model.named_parameters()):
+        if tag in name and ("lora_A" in name or "lora_B" in name):
+            h.update(name.encode())
+            h.update(p.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes())
+            n_found += 1
+    assert n_found > 0, f"No parameters found for adapter {adapter_name!r}"
+    return h.hexdigest()
+
+
+@torch.no_grad()
+def hash_lora_init(peft_model, adapter_name: Optional[str] = None) -> Tuple[str, float]:
+    """Return (sha256_of_all_lora_A_weights, max_abs_lora_B) for the target fresh adapter (or all LoRA if None)."""
     h = hashlib.sha256()
     max_b = 0.0
+    tag = f".{adapter_name}." if adapter_name else None
+    n_a = 0
     for name, p in sorted(peft_model.named_parameters()):
+        if tag is not None and tag not in name:
+            continue
         if "lora_A" in name:
             h.update(name.encode())
             h.update(p.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes())
+            n_a += 1
         elif "lora_B" in name:
             max_b = max(max_b, float(p.detach().abs().max().item()))
+    assert n_a > 0, f"No lora_A weights found for adapter_name={adapter_name!r}"
     return h.hexdigest(), max_b
 
 
 @torch.no_grad()
-def extract_lora_state_dict(peft_model) -> Dict[str, torch.Tensor]:
-    """Extract a CPU clone of trainable LoRA A/B weights for checkpoint saving and reload verification."""
-    return {
-        name: p.detach().cpu().clone()
-        for name, p in peft_model.named_parameters()
-        if "lora_A" in name or "lora_B" in name
-    }
+def extract_lora_state_dict(peft_model, adapter_name: Optional[str] = "train_fresh") -> Dict[str, torch.Tensor]:
+    """Extract a CPU clone of ONLY the trainable fresh LoRA A/B weights (never frozen_start)."""
+    tag = f".{adapter_name}." if adapter_name else None
+    sd = {}
+    for name, p in peft_model.named_parameters():
+        if "lora_A" not in name and "lora_B" not in name:
+            continue
+        if tag is not None and tag not in name:
+            continue
+        sd[name] = p.detach().cpu().clone()
+    assert sd, f"No LoRA tensors matched adapter_name={adapter_name!r}"
+    return sd
 
 
 @torch.no_grad()
@@ -734,14 +835,18 @@ def build_stage_b_specs(
 ) -> dict:
     """Build deterministic pre-training Stage B spec manifest (configs, seeds, exact sample indices, edit triples, dataset hashes)."""
     out = {
+        "spec_version": STAGE_B_SPEC_VERSION,
         "plan_freeze": PLAN_FREEZE_COMMIT,
         "amendment_1_freeze": AMENDMENT_1_FREEZE,
+        "amendment_2": AMENDMENT_2_DESC,
         "rubric_sha256_16": RUBRIC,
         "stored_label_rule": "rule_a_own_file_first_isolated",
         "seed_base": SEED,
         "n_boot": N_BOOT,
         "hyperparams": {
             "mode": "fresh_lora",
+            "starting_model_representation": "frozen_fp32_start_adapter_plus_fresh_lora",
+            "base_arm_has_start_adapter": False,
             "lr": G0_LR,
             "warmup_steps": G0_WARMUP,
             "eff_batch_size": G0_BATCH_SIZE,
@@ -750,7 +855,8 @@ def build_stage_b_specs(
             "grad_clip_norm": 1.0,
             "max_seq_length": G0_MAX_SEQ_LEN,
             "loss_mask": "assistant_only",
-            "dtype": "bfloat16",
+            "base_dtype": "bfloat16",
+            "adapter_dtype": "float32",
             "lora_dropout": 0.0,
             "target_modules": list(ATT + MLP),
         },
