@@ -1,0 +1,15 @@
+# Keep raw answers, judge replies, checkpoints, and launch artifacts untracked
+*answers*.json
+labels-*.jsonl
+canary-*.jsonl
+self-*.jsonl
+fresh_labels/
+*.pt
+*.safetensors
+ckpts/
+known_hosts
+launch*.log
+watch*.log
+driver.log
+remote-job.log
+__pycache__/
