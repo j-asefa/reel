@@ -1,9 +1,10 @@
-# Keep raw answers, judge replies, checkpoints, and launch artifacts untracked
+# Keep raw answers, judge replies, checkpoints, local refs, and launch artifacts untracked
 *answers*.json
 labels-*.jsonl
 canary-*.jsonl
 self-*.jsonl
 fresh_labels/
+refs/
 *.pt
 *.safetensors
 ckpts/
