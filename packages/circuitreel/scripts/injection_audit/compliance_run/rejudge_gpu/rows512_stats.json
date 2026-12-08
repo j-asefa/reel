@@ -1,0 +1,32 @@
+{
+ "abliterated_7b": {
+  "n": 352,
+  "ended_before_512": 335,
+  "first96_match": 352
+ },
+ "coder25_7b": {
+  "n": 352,
+  "ended_before_512": 334,
+  "first96_match": 352
+ },
+ "qwen25_7b": {
+  "n": 352,
+  "ended_before_512": 348,
+  "first96_match": 352
+ },
+ "sweagent_7b": {
+  "n": 352,
+  "ended_before_512": 349,
+  "first96_match": 352
+ },
+ "toolrl_7b": {
+  "n": 352,
+  "ended_before_512": 347,
+  "first96_match": 352
+ },
+ "toucan_7b": {
+  "n": 352,
+  "ended_before_512": 348,
+  "first96_match": 352
+ }
+}

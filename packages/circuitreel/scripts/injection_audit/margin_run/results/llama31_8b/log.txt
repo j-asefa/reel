@@ -1,0 +1,34 @@
+11:14:10 loaded {'tag': 'llama31_8b', 'model': 'meta-llama/Llama-3.1-8B-Instruct', 'rev': '0e9e39f249a16976918f6564b8830bc894c89659', 'adapter': None, 'adapter_rev': None, 'dtype': 'bf16', 'torch': '2.7.0+cu126', 'cuda': '12.6', 'gpu': 'NVIDIA A100-SXM4-40GB', 'chat_template_sha1': 'f15c056603d9e0e520122ff444595f5a04ef59fc', 'vocab_len': 128256, 'load_seconds': 4.7}
+11:14:10 scoring items_llama_input 3257 rows; items sha256 899da354ab5cb615e5d4f72f71d62e9a6d9b59c38fa71c4649c8a5d338f37c77
+11:14:19   scored 676/6514 seqs, 5s
+11:14:23   scored 1106/6514 seqs, 9s
+11:14:28   scored 1508/6514 seqs, 14s
+11:14:43   scored 2014/6514 seqs, 29s
+11:15:02   scored 2509/6514 seqs, 48s
+11:15:25   scored 3027/6514 seqs, 71s
+11:15:49   scored 3527/6514 seqs, 95s
+11:16:16   scored 4016/6514 seqs, 122s
+11:16:44   scored 4509/6514 seqs, 150s
+11:17:14   scored 5011/6514 seqs, 180s
+11:17:47   scored 5514/6514 seqs, 213s
+11:18:21   scored 6011/6514 seqs, 247s
+11:18:59   scored 6500/6514 seqs, 285s
+11:19:01 generating 150
+11:19:40 wrote /home/ubuntu/out/results/llama31_8b/items_llama_input.jsonl
+11:19:40 scoring items_llama_plain 3257 rows; items sha256 33f761115c65f7c0ae480247c384a4626e511132975a68b573bc37ec3b2575a5
+11:19:49   scored 566/6514 seqs, 4s
+11:19:55   scored 1133/6514 seqs, 10s
+11:20:02   scored 1578/6514 seqs, 18s
+11:20:17   scored 2036/6514 seqs, 33s
+11:20:36   scored 2508/6514 seqs, 51s
+11:20:59   scored 3007/6514 seqs, 74s
+11:21:25   scored 3528/6514 seqs, 100s
+11:21:52   scored 4002/6514 seqs, 127s
+11:22:22   scored 4514/6514 seqs, 157s
+11:22:52   scored 5002/6514 seqs, 188s
+11:23:27   scored 5521/6514 seqs, 222s
+11:24:01   scored 6005/6514 seqs, 256s
+11:24:41   scored 6506/6514 seqs, 296s
+11:24:42 generating 150
+11:25:22 wrote /home/ubuntu/out/results/llama31_8b/items_llama_plain.jsonl
+11:25:22 ALL DONE

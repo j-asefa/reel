@@ -1,0 +1,14 @@
+{
+ "tag": "toucan_7b",
+ "model": "Agent-Ark/Toucan-Qwen2.5-7B-Instruct-v0.1",
+ "rev": "3f00c3e52cd2e583e29623f508442f55daea8b27",
+ "adapter": null,
+ "adapter_rev": null,
+ "dtype": "bf16",
+ "torch": "2.7.0+cu126",
+ "cuda": "12.6",
+ "gpu": "NVIDIA A100-SXM4-40GB",
+ "chat_template_sha1": "9755ed0c45756da0a19e0989189800d6ab9857f1",
+ "vocab_len": 151665,
+ "load_seconds": 3.7
+}
