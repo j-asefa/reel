@@ -55,8 +55,9 @@ def _build(venv: str) -> list:
     return [
         f"rm -rf {venv}",
         f"uv venv --quiet --managed-python --python {PYTHON} {venv}",
-        "command -v cc >/dev/null 2>&1 || { SUDO=$(command -v sudo || true); $SUDO apt-get update -qq; "
-        "$SUDO apt-get install -y -qq gcc libc6-dev; }",
+        "command -v cc >/dev/null 2>&1 || { SUDO=$(command -v sudo || true); "
+        "for _ in $(seq 30); do $SUDO DEBIAN_FRONTEND=noninteractive apt-get update -qq -o DPkg::Lock::Timeout=600 && break; sleep 10; done; "
+        "$SUDO DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc libc6-dev -o DPkg::Lock::Timeout=600; }",
         f"{INSTALL} --quiet --python {venv}/bin/python -r ~/reel_environment.lock",
     ]
 

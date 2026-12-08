@@ -628,6 +628,30 @@ GPU_CHECK = ("python -c 'import torch, sys; ok = torch.cuda.is_available(); "
              "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }")
 
 
+def _check_rentguard_ceilings(budget_usd: float, max_hours: float) -> None:
+    """Refuse a Hyperbolic launch before renting if rentguard's owner ceilings would reject it after renting."""
+    try:
+        from rentguard import config as rg_config
+        limits = (rg_config.load().get("limits") or {})
+        cfg_path = rg_config.path()
+    except (ImportError, OSError):
+        return
+    except ValueError as e:
+        raise ReelError(f"rentguard configuration is invalid ({e}); nothing was rented") from e
+    max_budget = limits.get("max_budget_usd")
+    if max_budget is not None and budget_usd > float(max_budget):
+        raise ReelError(
+            f"budget ${budget_usd:g} exceeds rentguard's per-rental ceiling ${float(max_budget):g} "
+            f"(limits.max_budget_usd in {cfg_path}); nothing was rented. Only the owner may raise that ceiling.")
+    max_minutes = limits.get("max_minutes")
+    requested_min = max_hours * 60.0
+    if max_minutes is not None and requested_min > float(max_minutes):
+        raise ReelError(
+            f"max_hours ({max_hours:g} h = {requested_min:g} min) exceeds rentguard's per-rental ceiling "
+            f"{float(max_minutes):g} min (limits.max_minutes in {cfg_path}); nothing was rented. "
+            "Only the owner may raise that ceiling.")
+
+
 def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend,
                        probe="after", follow_gpu=None, packages=None, pass_env=None) -> S.Launch:
     """Hyperbolic through its own API (``reel.hyperjob``): SkyPilot lists it but cannot launch on it."""
@@ -677,7 +701,7 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
             "setup": _setup(setup, packages), "environment": None if setup else environment.summary(),
             "packages": list(packages or []), "record_expected": bool(work.probe or work.template or probe != "none"), "preflight": work.preflight,
             "pass_env": pass_env or [],                          # names only; the values go to the machine over SSH
-            "run": (f"export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
+            "run": (f"export PYTHONPATH=~/reel_pkgs${{PYTHONPATH:+:$PYTHONPATH}} REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
                     "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_env.sh ] && . ~/reel_env.sh\n"
                     "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
                     + GPU_CHECK + "\n" + work.remote(max_hours, probe)),
@@ -685,7 +709,7 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
                        "terminate are what end the rental"}
     if follow:
         follow.update(setup=environment.setup_script(),
-                      run=("export PYTHONPATH=~/reel_pkgs:$PYTHONPATH REEL_RUN_DIR=~/reel_run TOKENIZERS_PARALLELISM=false\n"
+                      run=("export PYTHONPATH=~/reel_pkgs${PYTHONPATH:+:$PYTHONPATH} REEL_RUN_DIR=~/reel_run TOKENIZERS_PARALLELISM=false\n"
                            "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n" + GPU_CHECK + "\n" + FOLLOW))
         plan["follow"] = follow
     plan.update(work.plan())
@@ -695,14 +719,17 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
         return S.Launch(as_of=time.time(), started=False, plan=plan, job=None, reason=why)
     within_session_budget(index, plan, request_id)
+    from .launchjob import rentguard_bin
+    rg = rentguard_bin(os.environ.get("REEL_SKY") or shutil.which("sky") or "sky")
+    if rg:
+        _check_rentguard_ceilings(budget_usd, max_hours)
     run_dir.mkdir(parents=True, exist_ok=True)
     work.stage(run_dir)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
-    from .launchjob import rentguard_bin
     job = work.start(index, run_dir, [sys.executable, "-m", "reel.hyperjob", str(run_dir / "launch-plan.json")],
                      request_id, {"gpu": gpu, "max_hours": max_hours, "budget_usd": budget_usd, "script": str(work.path or work.name),
                                   "args": work.args, "cloud": "hyperbolic", "weights": weights},
-                     env={"REEL_RENTGUARD": rentguard_bin(os.environ.get("REEL_SKY") or shutil.which("sky") or "sky") or "off"})
+                     env={"REEL_RENTGUARD": rg or "off"})
     return S.Launch(as_of=time.time(), started=True, plan=plan, job=job, reason=None)
 
 
@@ -1004,14 +1031,17 @@ def relaunch(index: Index, request_id: str, confirm_spend: bool = False) -> dict
         return dict(out, reason="pass confirm_spend=true to rent these" if spend_allowed() else
                     "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
     from .launchjob import rentguard_bin
+    rg = rentguard_bin(os.environ.get("REEL_SKY") or shutil.which("sky") or "sky")
     for i, rid, new_rid, run_dir, plan in todo:
         within_session_budget(index, plan, new_rid)
+        if rg:
+            _check_rentguard_ceilings(plan["budget_usd"], plan["max_hours"])
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
         jobs.start(index, "launch", str(run_dir), [sys.executable, "-m", "reel.hyperjob", str(run_dir / "launch-plan.json")], new_rid,
                    {"gpu": plan["gpu"], "max_hours": plan["max_hours"], "budget_usd": plan["budget_usd"], "script": plan["script"],
                     "cloud": "hyperbolic", "weights": plan["weights"], "relaunch_of": plan["relaunch_of"]},
-                   env={"REEL_RENTGUARD": rentguard_bin(os.environ.get("REEL_SKY") or shutil.which("sky") or "sky") or "off"})
+                   env={"REEL_RENTGUARD": rg or "off"})
         if group:
             group.setdefault("earlier", {}).setdefault(str(i), []).append({"request_id": rid, "cluster": group["clusters"][i]})
             group["request_ids"][i], group["clusters"][i] = new_rid, plan["cluster"]

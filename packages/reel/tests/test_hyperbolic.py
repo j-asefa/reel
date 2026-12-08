@@ -1014,3 +1014,121 @@ def test_a_single_launch_is_rented_again_too_and_only_what_was_saved_is_trusted(
     assert job.state == "done"
     with pytest.raises(runs.ReelError, match="no launch was started with request_id 'nobody'"):
         orchestrate.relaunch(index, "nobody")
+
+
+def test_rentguard_ceiling_check_blocks_over_ceiling_before_renting_and_clamps_3h_margin(world, monkeypatch, tmp_path):
+    """Regression for the stranded-rental bug: a 3-hour launch previously asked rentguard for 185 min against
+    a 180 min ceiling (refused after the VM was already rented), and over-ceiling launches rented first too."""
+    conf = tmp_path / "rentguard.json"
+    conf.write_text(json.dumps({"limits": {"max_budget_usd": 95, "max_minutes": 180}}))
+    monkeypatch.setenv("RENTGUARD_CONFIG", str(conf))
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "true")
+
+    # Fake rentguard binary that enforces the 180-min ceiling and records argv.
+    recorded = tmp_path / "rg_argv.json"
+    fake_rg = tmp_path / "rentguard"
+    fake_rg.write_text(f"""#!{sys.executable}
+import json, sys
+argv = sys.argv[1:]
+open({str(recorded)!r}, "w").write(json.dumps(argv))
+m = float(argv[argv.index("--max-minutes") + 1])
+if m > 180:
+    print("rentguard: refused: above ceiling 180", file=sys.stderr)
+    sys.exit(7)
+print(json.dumps({{"directory": {str(tmp_path / 'rg_watch')!r}, "phase": "watching"}}))
+""")
+    fake_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(fake_rg))
+
+    study_dir = tmp_path / "study"
+    study_dir.mkdir()
+    script = study_dir / "s.py"
+    script.write_text("print('hi')\n")
+    index = Index()
+
+    # Over-ceiling time or budget must fail BEFORE any rental POST happens.
+    with pytest.raises(runs.ReelError, match="limits.max_minutes.*nothing was rented"):
+        orchestrate.launch(index, "too-long", gpu="H100", cloud="hyperbolic", max_hours=4.0, budget_usd=20,
+                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+    with pytest.raises(runs.ReelError, match="limits.max_budget_usd.*nothing was rented"):
+        orchestrate.launch(index, "too-costly", gpu="H100", cloud="hyperbolic", max_hours=1.0, budget_usd=120,
+                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+    assert world["state"]["posts"] == 0
+
+    # Exact-ceiling 3.0 h launch clamps the +5 min margin to 180 min instead of 185 min.
+    assert hyperjob.rentguard_max_minutes(3.0) == 180
+    assert hyperjob.rentguard_max_minutes(1.0) == 65
+    plan_path = plan_for(world, FINISHES)
+    plan = json.loads(plan_path.read_text())
+    plan["max_hours"] = 3.0
+    plan["budget_usd"] = 20.0
+    told = hyperjob.guard(plan, "R1", 20.0, 3.49, "~/reel_job.log")
+    assert told["rentguard"] == "watching", told
+    argv = json.loads(recorded.read_text())
+    assert argv[argv.index("--max-minutes") + 1] == "180"
+    assert "--sync-source" in argv and "~/reel_run" in argv
+    assert "--sync-out" in argv and str(plan["local_run_dir"]) in argv
+    assert "--active-boot-grace" in argv
+
+
+def test_exit_trap_writes_done_and_driver_end_on_early_abort_and_clean_exit(tmp_path):
+    import subprocess
+    from reel import environment
+
+    # environment.setup_script() must include apt lock timeout + retry loop and pass bash -n.
+    setup = environment.setup_script()
+    assert "DPkg::Lock::Timeout=600" in setup
+    assert "DEBIAN_FRONTEND=noninteractive" in setup
+    assert subprocess.run(["bash", "-n"], input=setup, text=True).returncode == 0
+
+    for label, setup_sh, run_sh, expected_rc in (
+        ("setup_fail", "false", "echo SHOULD_NOT_RUN", 1),
+        ("job_fail", "true", "exit 7", 7),
+        ("clean", "true", "echo ok", 0),
+    ):
+        home = tmp_path / label
+        (home / "reel_work").mkdir(parents=True)
+        wrapped = hyperjob.wrap_remote_job(setup_sh, run_sh)
+        assert subprocess.run(["bash", "-n"], input=wrapped, text=True).returncode == 0
+        res = subprocess.run(["bash", "-c", wrapped], env={**os.environ, "HOME": str(home)},
+                             capture_output=True, text=True)
+        assert res.returncode == expected_rc
+        assert (home / "reel_run" / "DONE").read_text().strip() == str(expected_rc)
+        assert f"driver exit {expected_rc}" in (home / "reel_run" / "DRIVER_END").read_text()
+        assert "SHOULD_NOT_RUN" not in res.stdout
+
+
+def test_hyperjob_parses_string_endpoint_redacts_log_and_verifies_by_rental_id(world):
+    # Endpoint parsing against real string formats (port 22 and non-22).
+    assert hyperjob.parse_endpoint("root@203.0.113.5:22") == {"host": "203.0.113.5", "port": 22, "user": "root"}
+    assert hyperjob.parse_endpoint("root@203.0.113.5:31415") == {"host": "203.0.113.5", "port": 31415, "user": "root"}
+
+    # Pre-seed a sibling rental sharing the same account so per-ID verification is exercised.
+    world["state"]["active"]["R_SIBLING"] = {
+        "rentalId": "R_SIBLING", "label": "sibling-job", "status": "Running",
+        "sshEndpoints": ["root@203.0.113.99:31415"],
+    }
+    path = plan_for(world, "echo 'host=fakehost rental=R1'; " + FINISHES)
+    # Switch the rented machine's endpoint to a string with a non-22 port once rented.
+    orig_answering = hyperjob.parse_endpoint
+    assert orig_answering("root@fakehost:31415")["port"] == 31415
+    assert hyperjob.main([str(path)]) == 0
+    assert world["state"]["terminated"] == ["R1"]
+    assert "R_SIBLING" in world["state"]["active"]
+    assert (path.parent / "DONE").read_text().strip() == "0"
+    assert (path.parent / "DRIVER_END").is_file()
+    redacted = (path.parent / "launch-redacted.log").read_text()
+    assert "R1" not in redacted and "fakehost" not in redacted and str(Path.home()) not in redacted
+
+
+def test_hyperjob_token_matches_rentguard_credential_order(tmp_path, monkeypatch):
+    rg_env = tmp_path / ".config" / "rentguard" / "hyperbolic.env"
+    rg_env.parent.mkdir(parents=True)
+    rg_env.write_text("HYPERBOLIC_API_TOKEN=shared-rg-token\n")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("HYPERBOLIC_API_KEY", raising=False)
+    monkeypatch.delenv("HYPERBOLIC_API_TOKEN", raising=False)
+    monkeypatch.delenv("HYPERBOLIC_ENV", raising=False)
+    assert hyperjob.token() == "shared-rg-token"
+
