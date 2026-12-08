@@ -78,7 +78,8 @@ reel terminate <cluster-name>
 # Standalone rentguard on an already-rented Hyperbolic VM (explicit --budget and --max-minutes required on H100/H200):
 rentguard start --provider hyperbolic --rental <RENTAL_ID> --key ~/.ssh/hyperbolic_ed25519 \
   --budget 40 --max-minutes 120 --hang-minutes 30 --progress-path ~/out \
-  --sync-source ~/out --sync-out ./local_out --active-boot-grace 600 --follow '~/out/driver.log'
+  --sync-source ~/out --sync-out ./local_out --active-boot-grace 600 \
+  --follow '~/out/driver.log' --notify '<command that reaches your agent harness>'
 
 # Verified clean collection + per-ID termination (SHA-256 checked):
 rentguard finish --provider hyperbolic --rental <RENTAL_ID> --key ~/.ssh/hyperbolic_ed25519 \
@@ -93,4 +94,5 @@ Watch exit codes: `0` ended normally, `2` SSH unreachable, `3` termination not c
 ## 4. Not yet supported (deferred)
 
 - `--region`, `--out`, `--wait`, `--upload-only` on `reel launch` (outputs currently sync to `~/.local/state/reel/rented/<cluster>`; inspect path via `reel job <request_id>`).
+- `--stage NAME:CMD` multi-stage orchestration inside a single rental (kept out because study gates require a decision between launches; might be worth adding later only for fixed non-gated pipelines).
 - Passing the new arbitrary-script flags through the `reel mcp` tool schema (use the `reel launch` CLI for now).

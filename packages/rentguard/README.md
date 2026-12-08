@@ -75,7 +75,7 @@ agent that started the job.
 | `--idle-alert-minutes N` | warn after an individual GPU is idle for N minutes (default 5; 0 disables). Alerts never request termination |
 | `--hang-minutes N` | terminate (exit 8) when neither `--follow` nor `--progress-path` changes for N minutes after first SSH greeting (independent of GPU utilisation) |
 | `--progress-path REMOTE_PATH` | remote file or directory polled for file-count/bytes/mtime and log-line progress under `--hang-minutes` |
-| `--sync-source REMOTE_DIR` | remote directory to rsync to `--sync-out` before terminating on cap, hang or idle (rsync failure/timeout still proceeds to terminate) |
+| `--sync-source REMOTE_DIR` | remote directory to rsync to `--sync-out` before terminating on cap, hang or idle (rsync failure/timeout still proceeds to terminate; skipped on `unreachable` and `boot_ssh_unreachable` where SSH is not reachable) |
 | `--sync-out LOCAL_DIR` | local directory receiving `--sync-source` before termination |
 | `--sync-exclude PATTERN` | rsync `--exclude` pattern for pre-terminate sync (repeatable) |
 | `--sync-timeout 300` | timeout in seconds for pre-terminate rsync |
