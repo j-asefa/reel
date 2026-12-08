@@ -1,0 +1,8 @@
+{
+  "n_canary": 30,
+  "bar": 27,
+  "judge1_agree": 30,
+  "judge2_agree": 28,
+  "triggered": false,
+  "branch": "stored_labels"
+}
