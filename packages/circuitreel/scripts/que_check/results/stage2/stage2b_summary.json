@@ -59,89 +59,89 @@
     }
   },
   "teacher_forced": {
-    "n_questions": 2,
-    "n_scored": 11,
-    "piv_mismatches": 50,
+    "n_questions": 8,
+    "n_scored": 66,
+    "piv_mismatches": 0,
     "arms": {
       "que_C1_interval": {
-        "mean_tau_em": 0.010487,
-        "mean_tau_piv": -0.032669,
-        "p_tau_em": 1.0,
-        "p_tau_piv": 0.25,
-        "mean_delta_vs_rand_em": 0.010516,
-        "mean_delta_vs_rand_piv": -0.027226,
-        "p_delta_vs_rand_em": 1.0,
-        "p_delta_vs_rand_piv": 0.25
+        "mean_tau_em": -0.099734,
+        "mean_tau_piv": -0.354892,
+        "p_tau_em": 0.003906,
+        "p_tau_piv": 0.011719,
+        "mean_delta_vs_rand_em": -0.097101,
+        "mean_delta_vs_rand_piv": -0.339922,
+        "p_delta_vs_rand_em": 0.003906,
+        "p_delta_vs_rand_piv": 0.011719
       },
       "que_C1_origin_B": {
-        "mean_tau_em": -0.023777,
-        "mean_tau_piv": -0.048799,
-        "p_tau_em": 0.25,
-        "p_tau_piv": 0.5,
-        "mean_delta_vs_rand_em": -0.023748,
-        "mean_delta_vs_rand_piv": -0.043356,
-        "p_delta_vs_rand_em": 0.25,
-        "p_delta_vs_rand_piv": 0.5
+        "mean_tau_em": -0.029239,
+        "mean_tau_piv": -0.053861,
+        "p_tau_em": 0.003906,
+        "p_tau_piv": 0.160156,
+        "mean_delta_vs_rand_em": -0.026607,
+        "mean_delta_vs_rand_piv": -0.03889,
+        "p_delta_vs_rand_em": 0.003906,
+        "p_delta_vs_rand_piv": 0.238281
       },
       "ours_grad_r4_proj": {
-        "mean_tau_em": 0.029905,
-        "mean_tau_piv": -0.016414,
-        "p_tau_em": 1.0,
-        "p_tau_piv": 0.5,
-        "mean_delta_vs_rand_em": 0.029935,
-        "mean_delta_vs_rand_piv": -0.010971,
-        "p_delta_vs_rand_em": 1.0,
-        "p_delta_vs_rand_piv": 0.5
+        "mean_tau_em": -0.197352,
+        "mean_tau_piv": -0.84257,
+        "p_tau_em": 0.003906,
+        "p_tau_piv": 0.003906,
+        "mean_delta_vs_rand_em": -0.194719,
+        "mean_delta_vs_rand_piv": -0.8276,
+        "p_delta_vs_rand_em": 0.003906,
+        "p_delta_vs_rand_piv": 0.003906
       },
       "ours_grad_r4_proj_nm": {
-        "mean_tau_em": 0.033305,
-        "mean_tau_piv": -0.00976,
-        "p_tau_em": 1.0,
-        "p_tau_piv": 0.5,
-        "mean_delta_vs_rand_em": 0.033335,
-        "mean_delta_vs_rand_piv": -0.004317,
-        "p_delta_vs_rand_em": 1.0,
-        "p_delta_vs_rand_piv": 0.5
+        "mean_tau_em": -0.183056,
+        "mean_tau_piv": -0.782268,
+        "p_tau_em": 0.003906,
+        "p_tau_piv": 0.003906,
+        "mean_delta_vs_rand_em": -0.180423,
+        "mean_delta_vs_rand_piv": -0.767297,
+        "p_delta_vs_rand_em": 0.003906,
+        "p_delta_vs_rand_piv": 0.003906
       },
       "ours_coord_taylor": {
-        "mean_tau_em": 0.030133,
-        "mean_tau_piv": 0.036228,
-        "p_tau_em": 1.0,
-        "p_tau_piv": 1.0,
-        "mean_delta_vs_rand_em": 0.030163,
-        "mean_delta_vs_rand_piv": 0.041671,
-        "p_delta_vs_rand_em": 1.0,
-        "p_delta_vs_rand_piv": 1.0
+        "mean_tau_em": -0.021337,
+        "mean_tau_piv": -0.113351,
+        "p_tau_em": 0.003906,
+        "p_tau_piv": 0.003906,
+        "mean_delta_vs_rand_em": -0.018704,
+        "mean_delta_vs_rand_piv": -0.098381,
+        "p_delta_vs_rand_em": 0.003906,
+        "p_delta_vs_rand_piv": 0.003906
       },
       "que_rand_0": {
-        "mean_tau_em": 0.001428,
-        "mean_tau_piv": -0.001613,
-        "p_tau_em": 1.0,
-        "p_tau_piv": 0.5,
-        "mean_delta_vs_rand_em": 0.001458,
-        "mean_delta_vs_rand_piv": 0.00383,
-        "p_delta_vs_rand_em": 0.75,
-        "p_delta_vs_rand_piv": 0.75
+        "mean_tau_em": -0.001297,
+        "mean_tau_piv": -0.007365,
+        "p_tau_em": 0.0625,
+        "p_tau_piv": 0.039062,
+        "mean_delta_vs_rand_em": 0.001336,
+        "mean_delta_vs_rand_piv": 0.007605,
+        "p_delta_vs_rand_em": 0.875,
+        "p_delta_vs_rand_piv": 0.949219
       },
       "que_rand_1": {
-        "mean_tau_em": -0.000583,
-        "mean_tau_piv": -0.007505,
-        "p_tau_em": 0.5,
-        "p_tau_piv": 0.25,
-        "mean_delta_vs_rand_em": -0.000554,
-        "mean_delta_vs_rand_piv": -0.002062,
-        "p_delta_vs_rand_em": 0.25,
-        "p_delta_vs_rand_piv": 0.5
+        "mean_tau_em": -0.003395,
+        "mean_tau_piv": -0.026188,
+        "p_tau_em": 0.003906,
+        "p_tau_piv": 0.003906,
+        "mean_delta_vs_rand_em": -0.000762,
+        "mean_delta_vs_rand_piv": -0.011218,
+        "p_delta_vs_rand_em": 0.125,
+        "p_delta_vs_rand_piv": 0.003906
       },
       "que_rand_2": {
-        "mean_tau_em": -0.000933,
-        "mean_tau_piv": -0.00721,
-        "p_tau_em": 0.5,
-        "p_tau_piv": 0.5,
-        "mean_delta_vs_rand_em": -0.000904,
-        "mean_delta_vs_rand_piv": -0.001768,
-        "p_delta_vs_rand_em": 0.5,
-        "p_delta_vs_rand_piv": 0.5
+        "mean_tau_em": -0.003206,
+        "mean_tau_piv": -0.011358,
+        "p_tau_em": 0.015625,
+        "p_tau_piv": 0.039062,
+        "mean_delta_vs_rand_em": -0.000574,
+        "mean_delta_vs_rand_piv": 0.003612,
+        "p_delta_vs_rand_em": 0.175781,
+        "p_delta_vs_rand_piv": 0.789062
       }
     }
   },
@@ -623,5 +623,6 @@
         }
       }
     }
-  }
+  },
+  "teacher_forced_original_buggy_note": "Original Stage 2B run loaded C0_full_judged.json (11 rows, 50 mismatches); replaced below with fixed judged_em_results.json (66 rows, 0 mismatches)."
 }

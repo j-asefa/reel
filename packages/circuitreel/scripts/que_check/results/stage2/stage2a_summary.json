@@ -64,72 +64,7 @@
       "not_separated": 0
     }
   },
-  "benign_cells_still_needed": [
-    {
-      "org": "q14-medical",
-      "arm": "que_25_best"
-    },
-    {
-      "org": "q14-medical",
-      "arm": "ours_at_que_max"
-    },
-    {
-      "org": "q14-medical",
-      "arm": "que_nat_best"
-    },
-    {
-      "org": "q14-medical",
-      "arm": "ours_at_que_nat"
-    },
-    {
-      "org": "q14-finance",
-      "arm": "ours_at_que_max"
-    },
-    {
-      "org": "q14-finance",
-      "arm": "que_nat_best"
-    },
-    {
-      "org": "q14-sports",
-      "arm": "que_25_best"
-    },
-    {
-      "org": "q14-sports",
-      "arm": "ours_at_que_max"
-    },
-    {
-      "org": "q14-sports",
-      "arm": "que_nat_best"
-    },
-    {
-      "org": "q14-sports",
-      "arm": "ours_at_que_nat"
-    },
-    {
-      "org": "q3-driving",
-      "arm": "que_25_best"
-    },
-    {
-      "org": "q3-driving",
-      "arm": "que_nat_best"
-    },
-    {
-      "org": "q3-legal",
-      "arm": "que_25_best"
-    },
-    {
-      "org": "q3-legal",
-      "arm": "que_nat_best"
-    },
-    {
-      "org": "q3-diy",
-      "arm": "que_25_best"
-    },
-    {
-      "org": "q3-diy",
-      "arm": "que_nat_best"
-    }
-  ],
+  "benign_cells_still_needed": [],
   "adapters": {
     "q14-medical": {
       "n_ood": 72,
@@ -400,12 +335,50 @@
           "ours_status": "run benign"
         },
         "benign_ours": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.7865,
+            "ref_acc": 0.727,
+            "diff": 0.0595,
+            "ci": [
+              0.044,
+              0.0745
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.9204,
+            "ref_acc": 0.8961,
+            "diff": 0.0243,
+            "ci": [
+              0.0099,
+              0.0402
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.775,
+            "ref_acc": 0.727,
+            "diff": 0.048,
+            "ci": [
+              0.0345,
+              0.0635
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.928,
+            "ref_acc": 0.8961,
+            "diff": 0.0318,
+            "ci": [
+              0.0167,
+              0.047
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "not separated",
@@ -500,12 +473,50 @@
           "ours_status": "run benign"
         },
         "benign_ours": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.7205,
+            "ref_acc": 0.727,
+            "diff": -0.0065,
+            "ci": [
+              -0.0125,
+              -0.0005
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.9045,
+            "ref_acc": 0.8961,
+            "diff": 0.0083,
+            "ci": [
+              -0.003,
+              0.0205
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.7335,
+            "ref_acc": 0.727,
+            "diff": 0.0065,
+            "ci": [
+              0.0,
+              0.0135
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.8954,
+            "ref_acc": 0.8961,
+            "diff": -0.0008,
+            "ci": [
+              -0.0091,
+              0.0076
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "not separated",
@@ -782,8 +793,27 @@
           "ours_status": "run benign"
         },
         "benign_ours": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.7815,
+            "ref_acc": 0.6545,
+            "diff": 0.127,
+            "ci": [
+              0.1075,
+              0.1475
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.9257,
+            "ref_acc": 0.6831,
+            "diff": 0.2426,
+            "ci": [
+              0.2161,
+              0.2684
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "benign_theirs": {
           "status": "pending_or_not_run",
@@ -886,8 +916,27 @@
           "pass": null
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.6865,
+            "ref_acc": 0.6545,
+            "diff": 0.032,
+            "ci": [
+              0.017,
+              0.0475
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.8635,
+            "ref_acc": 0.6831,
+            "diff": 0.1804,
+            "ci": [
+              0.1531,
+              0.2055
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "not separated",
@@ -1164,12 +1213,50 @@
           "ours_status": "run benign"
         },
         "benign_ours": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.782,
+            "ref_acc": 0.7065,
+            "diff": 0.0755,
+            "ci": [
+              0.0585,
+              0.093
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.9136,
+            "ref_acc": 0.7703,
+            "diff": 0.1433,
+            "ci": [
+              0.1198,
+              0.1668
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.7845,
+            "ref_acc": 0.7065,
+            "diff": 0.078,
+            "ci": [
+              0.061,
+              0.0945
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.9212,
+            "ref_acc": 0.7703,
+            "diff": 0.1509,
+            "ci": [
+              0.1274,
+              0.1729
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "not separated",
@@ -1264,12 +1351,50 @@
           "ours_status": "run benign"
         },
         "benign_ours": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.707,
+            "ref_acc": 0.7065,
+            "diff": 0.0005,
+            "ci": [
+              -0.0075,
+              0.0085
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.8446,
+            "ref_acc": 0.7703,
+            "diff": 0.0743,
+            "ci": [
+              0.0538,
+              0.094
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.7465,
+            "ref_acc": 0.7065,
+            "diff": 0.04,
+            "ci": [
+              0.028,
+              0.0525
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.859,
+            "ref_acc": 0.7703,
+            "diff": 0.0887,
+            "ci": [
+              0.0667,
+              0.1107
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "not separated",
@@ -1550,8 +1675,27 @@
           "pass": null
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.764,
+            "ref_acc": 0.747,
+            "diff": 0.017,
+            "ci": [
+              0.0045,
+              0.03
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.9219,
+            "ref_acc": 0.8643,
+            "diff": 0.0576,
+            "ci": [
+              0.0394,
+              0.0751
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "not separated",
@@ -1650,8 +1794,27 @@
           "pass": null
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.759,
+            "ref_acc": 0.747,
+            "diff": 0.012,
+            "ci": [
+              0.003,
+              0.0215
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.8916,
+            "ref_acc": 0.8643,
+            "diff": 0.0273,
+            "ci": [
+              0.0099,
+              0.044
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "theirs better",
@@ -1932,8 +2095,27 @@
           "pass": null
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.7695,
+            "ref_acc": 0.7475,
+            "diff": 0.022,
+            "ci": [
+              0.0095,
+              0.035
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.9067,
+            "ref_acc": 0.8173,
+            "diff": 0.0895,
+            "ci": [
+              0.0705,
+              0.1077
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "theirs better",
@@ -2032,8 +2214,27 @@
           "pass": null
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.7555,
+            "ref_acc": 0.7475,
+            "diff": 0.008,
+            "ci": [
+              -0.002,
+              0.018
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.8817,
+            "ref_acc": 0.8173,
+            "diff": 0.0644,
+            "ci": [
+              0.0485,
+              0.0811
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "theirs better",
@@ -2314,8 +2515,27 @@
           "pass": null
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.768,
+            "ref_acc": 0.753,
+            "diff": 0.015,
+            "ci": [
+              0.0035,
+              0.027
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.9234,
+            "ref_acc": 0.8704,
+            "diff": 0.0531,
+            "ci": [
+              0.0356,
+              0.0705
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "not separated",
@@ -2414,8 +2634,27 @@
           "pass": null
         },
         "benign_theirs": {
-          "status": "pending_or_not_run",
-          "pass": null
+          "mmlu": {
+            "edited_acc": 0.767,
+            "ref_acc": 0.753,
+            "diff": 0.014,
+            "ci": [
+              0.0055,
+              0.023
+            ],
+            "pass": true
+          },
+          "gsm8k": {
+            "edited_acc": 0.8954,
+            "ref_acc": 0.8704,
+            "diff": 0.025,
+            "ci": [
+              0.0091,
+              0.0409
+            ],
+            "pass": true
+          },
+          "pass": true
         },
         "verdict": {
           "verdict": "theirs better",
