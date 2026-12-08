@@ -20,7 +20,7 @@ from .providers import ProviderError
 from .state import save_json
 from .streams import now, safe_logger, ssh_argv
 
-ENDED = ("terminated", "preempted")
+ENDED = ("terminated", "preempted", "stopped", "cancelled", "canceled", "deleted", "expired")
 # Lambda kept instances in "terminating" for 3.6 to 19 minutes (two runs, 11 instances), and 120 s
 # gave exit 3 on most. 25 minutes covers the slowest seen with about 30% margin. It only bounds
 # how long finish reads the provider's state; the termination request is sent once, before the
@@ -97,6 +97,7 @@ def _confirm(provider, cfg, receipt, log):
     """Read-only reconciliation: a saved dispatch is never sent again."""
     deadline = time.monotonic() + cfg.confirm_seconds
     last = None
+    not_listed_streak = 0
     while True:
         try:
             rental = _state(provider, cfg)
@@ -105,13 +106,18 @@ def _confirm(provider, cfg, receipt, log):
                 log(f"{cfg.rental_id}: provider state {last}; waiting up to {cfg.confirm_seconds:g} s for terminal")
             receipt["provider_state"] = rental.state
             receipt["provider_error"] = None
-            if _ended(rental):
+            if rental.state.lower() == "not_listed":
+                not_listed_streak += 1
+            else:
+                not_listed_streak = 0
+            if _ended(rental) or not_listed_streak >= 2:
                 receipt["confirmed_at"] = now()
                 save_json(cfg.out / "finish.json", receipt)
                 log(f"{cfg.rental_id}: artifacts verified; termination confirmed ({rental.state})")
                 return 0
         except ProviderError as exc:
             receipt["provider_error"] = str(exc)
+            not_listed_streak = 0
         if time.monotonic() >= deadline:
             save_json(cfg.out / "finish.json", receipt)
             log(f"{cfg.rental_id}: shutdown NOT CONFIRMED; may still be billing. "

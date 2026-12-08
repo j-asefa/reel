@@ -498,10 +498,90 @@ def render(rec: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_SSH_IP_ENDPOINT = re.compile(r"\b[A-Za-z0-9_.-]+@(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b")
+_SSH_V6_ENDPOINT = re.compile(r"\b[A-Za-z0-9_.-]+@\[[0-9a-fA-F:]+\](?::\d+)?\b")
+_BEARER = re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]+")
+_SSH_KEY_FLAG = re.compile(r"(-i\s+)(\S+)")
+
+
+def redact_text(text: str, *, rental_id: str | None = None, host: str | None = None,
+                port: int | None = None, user: str | None = None, key: str | None = None,
+                home: str | None = None) -> str:
+    """Scrub rental IDs, SSH endpoints, IPs, key paths, Bearer tokens, and local $HOME from logs/reports."""
+    out = text
+    out = _BEARER.sub("Bearer <REDACTED>", out)
+    if key:
+        out = out.replace(str(key), "<SSH_KEY>")
+    out = _SSH_KEY_FLAG.sub(r"\1<SSH_KEY>", out)
+    if host:
+        if user and port:
+            out = out.replace(f"{user}@{host}:{port}", "<SSH_ENDPOINT>")
+        if user:
+            out = out.replace(f"{user}@{host}", "<SSH_ENDPOINT>")
+        if port:
+            out = out.replace(f"{host}:{port}", "<HOST>:<PORT>")
+        out = out.replace(host, "<HOST>")
+    out = _SSH_IP_ENDPOINT.sub("<SSH_ENDPOINT>", out)
+    out = _SSH_V6_ENDPOINT.sub("<SSH_ENDPOINT>", out)
+    out = _IPV4.sub("<IP>", out)
+    if rental_id:
+        out = out.replace(rental_id, "<RENTAL_ID>")
+    home_str = home if home is not None else str(Path.home())
+    if home_str and home_str != "/":
+        out = out.replace(home_str, "<HOME>")
+    return out
+
+
+def _redaction_context(out: Path, rec: dict | None = None) -> dict:
+    rental_id = (rec or {}).get("rental_id")
+    host = port = user = None
+    watch_json = out / "watch.json"
+    if watch_json.exists():
+        try:
+            d = json.loads(watch_json.read_text())
+            rental_id = rental_id or (d.get("identity") or {}).get("rental")
+            r = d.get("rental") or {}
+            host, port, user = r.get("host"), r.get("port"), r.get("user")
+        except (OSError, ValueError):
+            pass
+    for ev in read_rows(out / "events.jsonl"):
+        r = ev.get("rental")
+        if isinstance(r, dict):
+            rental_id = rental_id or r.get("rental_id")
+            host = host or r.get("host")
+            port = port or r.get("port")
+            user = user or r.get("user")
+    return {"rental_id": rental_id, "host": host, "port": port, "user": user}
+
+
+def write_redacted(out: Path, rec: dict | None = None) -> dict:
+    """Write summary-redacted.md and watch-redacted.log with host/IP/port/rental ID/key/$HOME scrubbed."""
+    rec = rec if rec is not None else build(out)
+    ctx = _redaction_context(out, rec)
+    summary_md = redact_text(render(rec), **ctx)
+    (out / "summary-redacted.md").write_text(summary_md)
+    watcher_log = out / "watcher.log"
+    if watcher_log.exists():
+        raw_log = watcher_log.read_text(errors="replace")
+    else:
+        lines = []
+        for ev in read_rows(out / "events.jsonl"):
+            at = ev.get("at", "")
+            kind = ev.get("event", "")
+            detail = ev.get("outcome") or ev.get("reason") or ev.get("result") or ""
+            lines.append(f"{at} {kind} {detail}".strip())
+        raw_log = "\n".join(lines) + ("\n" if lines else "")
+    redacted_log = redact_text(raw_log, **ctx)
+    (out / "watch-redacted.log").write_text(redacted_log)
+    return {"line": redact_text(rec["line"], **ctx), "summary_md": summary_md, "watch_log": redacted_log}
+
+
 def write(out: Path) -> dict:
     rec = build(out)
     (out / "summary.json").write_text(json.dumps(rec, indent=2) + "\n")
     (out / "summary.md").write_text(render(rec))
+    write_redacted(out, rec)
     return rec
 
 

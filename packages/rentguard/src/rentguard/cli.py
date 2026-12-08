@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     _supervision(s)
 
     at = sub.add_parser("attach", help="start watches for every unwatched rental on the account")
-    at.add_argument("--provider", choices=["lambda"], required=True)
+    at.add_argument("--provider", choices=["hyperbolic", "lambda"], required=True)
     at.add_argument("--name-prefix", help="only rentals whose name starts with this")
     at.add_argument("--dry-run", action="store_true", help="list unwatched rentals; start nothing")
     at.add_argument("--every", type=float, metavar="SECONDS", help="repeat forever at this interval")
@@ -75,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
 
     r = sub.add_parser("report", help="rebuild the summary (and incident, after an outage) from a watch directory")
     r.add_argument("dir")
+    r.add_argument("--redact", action="store_true",
+                   help="print the redacted summary (rental ID, host/IP, port, key path, and $HOME scrubbed)")
 
     st = sub.add_parser("stats", help="effective price and reliability across finished watch directories")
     st.add_argument("dirs", nargs="+", help="watch directories, or folders containing them")
@@ -132,8 +134,10 @@ def _supervision(p):
 
 
 # Watch options forwarded unchanged from `start`/`attach` to the detached watcher.
-FORWARDED = ("key", "env_file", "api_base", "interval", "grace", "boot_grace", "idle_minutes", "idle_util",
-             "idle_alert_minutes", "follow", "confirm_seconds", "no_streams")
+FORWARDED = ("key", "env_file", "api_base", "interval", "grace", "boot_grace", "active_boot_grace",
+             "idle_minutes", "idle_util", "idle_alert_minutes", "hang_minutes", "progress_path",
+             "sync_source", "sync_out", "sync_exclude", "sync_timeout",
+             "follow", "confirm_seconds", "no_streams")
 
 
 def _forwarded(parser, a) -> list[str]:
@@ -151,7 +155,7 @@ def _forwarded(parser, a) -> list[str]:
             for item in value:
                 out += [flag, str(item)]
         else:
-            if action.dest in ("key", "env_file"):
+            if action.dest in ("key", "env_file", "sync_out"):
                 value = str(Path(value).expanduser().resolve())
             out += [flag, repr(value) if isinstance(value, float) else str(value)]
     return out
@@ -163,12 +167,26 @@ def _watch_options(w):
                    help="seconds without an SSH greeting before terminating (default 150)")
     w.add_argument("--boot-grace", type=float, default=1800.0,
                    help="the same limit before the machine has answered for the first time (default 1800)")
+    w.add_argument("--active-boot-grace", type=float, default=None, metavar="SECONDS",
+                   help="terminate sooner if the provider reports active/running with an endpoint yet SSH never greets")
     w.add_argument("--idle-minutes", type=float,
                    help="terminate when every GPU has been idle this long (off by default)")
     w.add_argument("--idle-util", type=float, default=5.0,
                    help="GPU utilisation (%%) at or below which a GPU counts as idle (default 5)")
     w.add_argument("--idle-alert-minutes", type=float, default=5.0,
                    help="warn once per GPU idle episode after N minutes (default 5; 0 disables); never terminates")
+    w.add_argument("--hang-minutes", type=float, default=None,
+                   help="terminate (exit 8) when neither --follow nor --progress-path changes for this long (GPU-independent)")
+    w.add_argument("--progress-path", default=None, metavar="REMOTE_PATH",
+                   help="remote file or directory whose size/mtime/line count is polled for --hang-minutes progress")
+    w.add_argument("--sync-source", default=None, metavar="REMOTE_DIR",
+                   help="remote directory to rsync to --sync-out before terminating on cap, hang, or idle")
+    w.add_argument("--sync-out", default=None, metavar="LOCAL_DIR",
+                   help="local directory receiving --sync-source before termination")
+    w.add_argument("--sync-exclude", action="append", default=[], metavar="PATTERN",
+                   help="rsync --exclude pattern for pre-terminate sync (repeatable)")
+    w.add_argument("--sync-timeout", type=float, default=300.0, metavar="SECONDS",
+                   help="timeout for pre-terminate rsync (default 300; timeout still proceeds to terminate)")
     w.add_argument("--follow", action="append", default=[], metavar="REMOTE_PATH",
                    help="a log file on the machine, or a quoted pattern such as '~/out/logs/*.log', to record "
                         "alongside the kernel and GPU logs (repeatable)")
@@ -214,10 +232,18 @@ def _run(ap, a, watch_parser) -> int:
         print(json.dumps(res.as_dict()))
         return 0 if res.ok else 1
     if a.cmd == "report":
-        rec = summary.write(Path(a.dir))
-        print(rec["line"])
-        if rec["outcome"] == "unreachable":
-            print(incident.render(incident.write(Path(a.dir))), end="")
+        d = Path(a.dir)
+        rec = summary.write(d)
+        if a.redact:
+            red = summary.write_redacted(d, rec)
+            print(red["line"])
+            if rec["outcome"] == "unreachable":
+                ctx = summary._redaction_context(d, rec)
+                print(summary.redact_text(incident.render(incident.write(d)), **ctx), end="")
+        else:
+            print(rec["line"])
+            if rec["outcome"] == "unreachable":
+                print(incident.render(incident.write(d)), end="")
         return 0
     if a.cmd == "skill":
         text = (Path(__file__).parent / "SKILL.md").read_text()
@@ -298,10 +324,17 @@ def _run(ap, a, watch_parser) -> int:
 
 def _watch_config(a, out: Path) -> Config:
     cfg = Config(rental_id=a.rental, out=out, interval=a.interval,
-                 grace=a.grace, boot_grace=a.boot_grace, key=a.key, terminate=not a.no_terminate,
+                 grace=a.grace, boot_grace=a.boot_grace, active_boot_grace=a.active_boot_grace,
+                 key=a.key, terminate=not a.no_terminate,
                  max_seconds=a.max_minutes * 60 if a.max_minutes is not None else None,
                  budget_usd=a.budget, rate_usd_per_hour=a.rate, idle_util=a.idle_util,
                  idle_alert_seconds=a.idle_alert_minutes * 60,
+                 hang_seconds=a.hang_minutes * 60 if a.hang_minutes is not None else None,
+                 progress_path=a.progress_path,
+                 sync_source=a.sync_source,
+                 sync_out=Path(a.sync_out).expanduser() if a.sync_out else None,
+                 sync_exclude=list(a.sync_exclude or []),
+                 sync_timeout=a.sync_timeout,
                  confirm_seconds=a.confirm_seconds,
                  idle_seconds=a.idle_minutes * 60 if a.idle_minutes is not None else None,
                  notify=notify.commands(a.notify) or _fallback_notify(a.cmd))

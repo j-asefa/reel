@@ -58,20 +58,27 @@ agent that started the job.
 | Provider | Token | Notes |
 | --- | --- | --- |
 | `lambda` | `LAMBDA_API_KEY`, or `~/.config/rentguard/lambda.env` | Logs in as `ubuntu`. The API reports no start time, so money is counted from when the watch began. |
-| `hyperbolic` | `HYPERBOLIC_API_TOKEN`, or `~/.config/rentguard/hyperbolic.env` | v2 on-demand API. |
+| `hyperbolic` | `HYPERBOLIC_API_TOKEN` / `HYPERBOLIC_API_KEY`, `$HYPERBOLIC_ENV`, `~/.config/rentguard/hyperbolic.env`, or `~/.hyperbolic/api_key` | v2 on-demand API. Default terminates by rental ID after syncing (no autodown on Hyperbolic); use `--no-terminate` only for interactive outage-refund tickets. |
 
-`--env-file` names another token file (one `NAME=value` line).
+`--env-file` names another token file (one `NAME=value` line, or a bare token for Hyperbolic).
 
 | Option | Meaning |
 | --- | --- |
 | `--grace 150` | seconds without an SSH greeting before terminating |
 | `--boot-grace 1800` | the same limit before the machine has answered for the first time. Boots of over 10 minutes have been seen on Lambda |
+| `--active-boot-grace SECONDS` | terminate sooner if the provider reports active/running with an endpoint yet SSH never greets |
 | `--interval 20` | seconds between probes |
 | `--max-minutes N` | request termination after this long from the original watch start, including provisioning and restarts |
 | `--budget USD` | request termination before estimated spend reaches this amount (one probe early); not a guaranteed invoice cap |
 | `--rate USD_PER_HOUR` | hourly price, when the provider reports none |
 | `--idle-minutes N` | terminate when every GPU has been at or below `--idle-util` (default 5%) for N minutes. Requires a known provider GPU count and fresh readings from every GPU. Off by default: a job doing CPU work or downloading looks idle |
 | `--idle-alert-minutes N` | warn after an individual GPU is idle for N minutes (default 5; 0 disables). Alerts never request termination |
+| `--hang-minutes N` | terminate (exit 8) when neither `--follow` nor `--progress-path` changes for N minutes after first SSH greeting (independent of GPU utilisation) |
+| `--progress-path REMOTE_PATH` | remote file or directory polled for file-count/bytes/mtime and log-line progress under `--hang-minutes` |
+| `--sync-source REMOTE_DIR` | remote directory to rsync to `--sync-out` before terminating on cap, hang or idle (rsync failure/timeout still proceeds to terminate) |
+| `--sync-out LOCAL_DIR` | local directory receiving `--sync-source` before termination |
+| `--sync-exclude PATTERN` | rsync `--exclude` pattern for pre-terminate sync (repeatable) |
+| `--sync-timeout 300` | timeout in seconds for pre-terminate rsync |
 | `--confirm-seconds 120` | how long a watch polls for a terminal provider state after a shutdown request (`finish` defaults to 1500) |
 | `--no-terminate` | record and report only |
 | `--follow REMOTE_PATH` | record a log file on the machine as `job.log` (repeat for `job2.log`, ...). The file may appear later. A quoted pattern such as `'~/out/logs/*.log'` is re-checked every 5 s for new files, and each line is prefixed with its file |
@@ -80,9 +87,10 @@ agent that started the job.
 
 Exit codes: `0` rental ended normally, `2` unreachable (incident written),
 `3` termination could not be confirmed (the rental may still be billing; check the provider's console),
-`4` time limit reached, `5` budget reached, `6` GPUs idle,
+`4` time limit reached, `5` budget reached, `6` GPUs idle, `8` hang (no log or file progress),
 `130` watch interrupted by Ctrl-C or SIGTERM (rental left alone).
 `start` exits `7` when the owner's limits refuse it.
+`report --redact DIR` prints a shareable summary with rental ID, host/IP, port, key path and `$HOME` scrubbed (`summary-redacted.md` and `watch-redacted.log` are also written beside `summary.md`).
 
 A provider saying `terminating` acknowledges an in-progress shutdown. When
 another actor starts termination, rentguard exits 0 as `rental_ended` without

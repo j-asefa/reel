@@ -21,11 +21,11 @@ from pathlib import Path
 from . import config, notify as notify_lib, status
 from .providers import ProviderError
 
-SECRET_VARS = ("LAMBDA_API_KEY", "HYPERBOLIC_API_TOKEN")
+SECRET_VARS = ("LAMBDA_API_KEY", "HYPERBOLIC_API_TOKEN", "HYPERBOLIC_API_KEY")
 PASSED_VARS = ("PYTHONPATH", "RENTGUARD_HOME", "RENTGUARD_CONFIG", "LAMBDA_ENV", "HYPERBOLIC_ENV", "PATH",
                *notify_lib.DESKTOP_VARS, "RENTGUARD_MODAL")
 # Normal watch outcomes; only a crash (exit 1) or a signal restarts the unit.
-FINAL_EXITS = "0 2 3 4 5 6 130"
+FINAL_EXITS = "0 2 3 4 5 6 8 130"
 
 
 class LimitError(ValueError):
@@ -76,21 +76,29 @@ def active() -> list[dict]:
 
 def check_limits(limits: dict, budget, max_minutes, watches: list[dict]) -> float:
     """Return committed budget including this rental, or raise LimitError."""
+    cfg_path = config.path()
     if budget is None:
-        raise LimitError("no budget: pass --budget or set limits.default_budget_usd in " + str(config.path()))
+        raise LimitError(f"no budget: pass --budget or set limits.default_budget_usd in {cfg_path}")
     if max_minutes is None:
-        raise LimitError("no time limit: pass --max-minutes or set limits.default_max_minutes in "
-                         + str(config.path()))
+        raise LimitError(f"no time limit: pass --max-minutes or set limits.default_max_minutes in {cfg_path}")
     if limits.get("max_budget_usd") is not None and budget > limits["max_budget_usd"]:
-        raise LimitError(f"budget ${budget:g} is above the per-rental ceiling ${limits['max_budget_usd']:g}")
+        raise LimitError(
+            f"budget ${budget:g} is above the per-rental ceiling ${limits['max_budget_usd']:g} "
+            f"(limits.max_budget_usd in {cfg_path}; only the owner may raise it there)")
     if limits.get("max_minutes") is not None and max_minutes > limits["max_minutes"]:
-        raise LimitError(f"{max_minutes:g} minutes is above the per-rental ceiling {limits['max_minutes']:g}")
+        raise LimitError(
+            f"{max_minutes:g} minutes is above the per-rental ceiling {limits['max_minutes']:g} "
+            f"(limits.max_minutes in {cfg_path}; only the owner may raise it there)")
     if limits.get("max_rentals") is not None and len(watches) + 1 > limits["max_rentals"]:
-        raise LimitError(f"{len(watches)} watched rentals already running; the limit is {limits['max_rentals']}")
+        raise LimitError(
+            f"{len(watches)} watched rentals already running; the limit is {limits['max_rentals']} "
+            f"(limits.max_rentals in {cfg_path}; only the owner may raise it there)")
     committed = sum(w["budget_usd"] or 0 for w in watches) + budget
     if limits.get("total_budget_usd") is not None and committed > limits["total_budget_usd"]:
-        raise LimitError(f"running watches commit ${committed - budget:g}; adding ${budget:g} exceeds the "
-                         f"account total ${limits['total_budget_usd']:g}")
+        raise LimitError(
+            f"running watches commit ${committed - budget:g}; adding ${budget:g} exceeds the "
+            f"account total ${limits['total_budget_usd']:g} "
+            f"(limits.total_budget_usd in {cfg_path}; only the owner may raise it there)")
     return committed
 
 
@@ -187,7 +195,8 @@ def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minu
     """Check limits, then launch ``rentguard watch`` detached. Returns a JSON-able record."""
     cfg = config.load()
     limits = cfg["limits"]
-    budget = budget if budget is not None else limits.get("default_budget_usd")
+    budget_explicit = budget is not None
+    budget = budget if budget_explicit else limits.get("default_budget_usd")
     max_minutes = max_minutes if max_minutes is not None else limits.get("default_max_minutes")
     # The owner's command and the starting agent's own both run; desktop when there is neither.
     notify = notify_lib.commands(cfg["notify"], notify)
@@ -202,12 +211,24 @@ def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minu
         current = provider.state(rental)
         if current.rental_id != rental:
             raise ProviderError("provider returned a different rental identity")
-        if current.terminated_at or current.state.lower() in ("terminated", "preempted"):
+        if current.terminated_at or current.state.lower() in (
+                "terminated", "preempted", "stopped", "cancelled", "canceled", "deleted", "expired"):
             raise LimitError(f"{provider.name} {rental} has already ended ({current.state})")
         known_rate = rate if rate is not None else (
             current.cost_per_hour_cents / 100 if current.cost_per_hour_cents is not None else None)
         if known_rate is None:
             raise LimitError("the provider reports no hourly price, so the budget cannot be enforced; pass --rate")
+        if not budget_explicit and known_rate > 0:
+            covered_min = (float(budget) / float(known_rate)) * 60.0
+            min_expected = min(float(max_minutes), 60.0)
+            if covered_min < min_expected:
+                ceiling = limits.get("max_budget_usd")
+                ceiling_note = (f"; ceiling limits.max_budget_usd=${ceiling:g} in {config.path()}"
+                                if ceiling is not None else "")
+                raise LimitError(
+                    f"default_budget_usd (${float(budget):g} from {config.path()}) covers only "
+                    f"{covered_min:.1f} minutes at ${float(known_rate):g}/h; pass --budget explicitly "
+                    f"for this GPU{ceiling_note}")
         argv = [python or sys.executable, "-m", "rentguard", "watch", "--provider", provider.name,
                 "--rental", rental, "--out", str(out), "--budget", repr(float(budget)),
                 "--max-minutes", repr(float(max_minutes)), *watch_args]
