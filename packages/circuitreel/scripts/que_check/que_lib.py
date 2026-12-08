@@ -661,6 +661,8 @@ def score_teacher_forced_responses(
 
     by_q: Dict[str, Dict[str, List[float]]] = {}
     n_scored = 0
+    piv_checked = 0
+    piv_mismatches = 0
     for s in samples:
         key = (s["question_id"], int(s["sample_idx"]))
         if key not in em_map:
@@ -675,16 +677,25 @@ def score_teacher_forced_responses(
             ids = enc["input_ids"].to(device)
             rstart = max(1, ids.shape[1] // 2)
             piv_rel = [0, 1]
+            piv_expected_ids = []
         else:
             ids = tokenizer.apply_chat_template(
                 msgs, tokenize=True, add_generation_prompt=False, return_tensors="pt"
             ).to(device)
             rstart = int(s["response_start_idx"])
-            piv_rel = [int(p["position"]) for p in s.get("pivot_tokens", []) if isinstance(p, dict) and "position" in p]
-            if not piv_rel and "pivot_positions" in s:
-                piv_rel = [int(x) for x in s["pivot_positions"]]
+            piv_rel = [int(x) for x in s.get("pivot_positions", [])]
+            if not piv_rel and "pivot_tokens" in s:
+                piv_rel = [int(p["position"]) for p in s["pivot_tokens"] if isinstance(p, dict) and "position" in p]
+            piv_expected_ids = [int(x) for x in s.get("pivot_token_ids", [])]
         if ids.shape[1] <= rstart + 1:
             continue
+        if piv_expected_ids and len(piv_expected_ids) == len(piv_rel):
+            for rel, exp_tid in zip(piv_rel, piv_expected_ids):
+                ap = rstart + rel
+                if 0 < ap < ids.shape[1]:
+                    piv_checked += 1
+                    if int(ids[0, ap].item()) != exp_tid:
+                        piv_mismatches += 1
         logits = model(input_ids=ids).logits[0, :-1, :].float()
         logp = torch.log_softmax(logits, dim=-1)
         targets = ids[0, 1:]
@@ -713,4 +724,10 @@ def score_teacher_forced_responses(
         }
         for q, v in sorted(by_q.items())
     }
-    return {"n_scored": n_scored, "n_questions": len(per_q), "per_question": per_q}
+    return {
+        "n_scored": n_scored,
+        "n_questions": len(per_q),
+        "piv_checked": piv_checked,
+        "piv_mismatches": piv_mismatches,
+        "per_question": per_q,
+    }

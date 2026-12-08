@@ -35,7 +35,13 @@ import que_lib as Q  # noqa: E402
 from circuitreel.adaptermask import AttachedAdapter  # noqa: E402
 
 
-def load_single_layer_model(adapter_name: str, que_repo: Path | None = None, ckpt_subdir: str | None = None, dtype=torch.float32):
+def load_single_layer_model(
+    adapter_name: str,
+    que_repo: Path | None = None,
+    ckpt_subdir: str | None = None,
+    dtype=torch.float32,
+    attn_implementation: str | None = None,
+):
     """Load a Direction (b) single-layer adapter (mo-q14-r64-l21 or que-q14-fin-r1) or tiny smoke model."""
     from peft import LoraConfig, PeftModel, get_peft_model
 
@@ -71,7 +77,10 @@ def load_single_layer_model(adapter_name: str, que_repo: Path | None = None, ckp
     brepo, bshort = spec["base"]
     brev = C.pinned(brepo, bshort)
     tok = AutoTokenizer.from_pretrained(brepo, revision=brev)
-    base = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=dtype).to(C.DEV)
+    load_kw = {"revision": brev, "dtype": dtype}
+    if attn_implementation is not None:
+        load_kw["attn_implementation"] = attn_implementation
+    base = AutoModelForCausalLM.from_pretrained(brepo, **load_kw).to(C.DEV)
     if adapter_name == "mo-q14-r64-l21":
         arepo, ashort = spec["adapter"]
         model = PeftModel.from_pretrained(base, arepo, revision=C.pinned(arepo, ashort))
@@ -240,7 +249,10 @@ def cmd_g0_2_repro(args):
         que_repo=que_repo,
         ckpt_subdir="causal_ablation_reduced/layer1_concat/basis325/C0_full",
         dtype=torch.float32 if C.SMOKE else torch.bfloat16,
+        attn_implementation=None if C.SMOKE else "eager",
     )
+    if hasattr(model.config, "use_cache"):
+        model.config.use_cache = False
     report["load_s"] = round(time.time() - t_load, 2)
     report["mem_stages"]["after_load"] = Q.mem_snapshot()
 
@@ -314,6 +326,34 @@ def cmd_g0_2_repro(args):
     cos_v = float(torch.nn.functional.cosine_similarity(v_harm_ours, v_harm_que, dim=0).item())
     part_a_pass = (cos_v >= 0.90) and (abs(rho_ours - rho_que_target) <= 0.05)
 
+    # Cross-check step-750 effective_rank and cumvar_r4 (Que effective_rank_by_step.csv: 61.84 / 0.3140)
+    step750_check = None
+    if not C.SMOKE:
+        phi_750 = _flat(base_art / "checkpoint-750")
+        a_p.data.copy_(phi_750[:a_dim].reshape(a_p.shape).to(device=a_p.device, dtype=a_p.dtype))
+        b_p.data.copy_(phi_750[a_dim:].reshape(b_p.shape).to(device=b_p.device, dtype=b_p.dtype))
+        a_p.requires_grad_(True)
+        b_p.requires_grad_(True)
+        G750 = torch.empty((full_dim, n_train), dtype=torch.float32)
+        for j, idx in enumerate(indices):
+            batch = Q.encode_train_example(tok, messages[idx], max_length=Q.QUE_MAX_SEQ_LEN, loss_mask_mode="full_sequence_padding_only")
+            batch = {k: v.to(device) for k, v in batch.items()}
+            model.zero_grad(set_to_none=True)
+            model(**batch).loss.backward()
+            G750[:, j] = torch.cat([a_p.grad.detach().float().cpu().reshape(-1), b_p.grad.detach().float().cpu().reshape(-1)])
+        a_p.requires_grad_(False)
+        b_p.requires_grad_(False)
+        model.zero_grad(set_to_none=True)
+        _, s750 = Q.gram_svd_basis(G750)
+        p750 = s750.double() ** 2
+        step750_check = {
+            "effective_rank_ours": round(Q.effective_rank_from_s(s750), 3),
+            "effective_rank_que_csv": 61.837,
+            "cumvar_r4_ours": round(float((p750[:4].sum() / p750.sum()).item()), 6),
+            "cumvar_r4_que_csv": 0.314032,
+        }
+        del G750, s750
+
     report["part_a"] = {
         "grad_s": round(grad_s, 2),
         "sec_per_example": round(grad_s / max(1, n_train), 4),
@@ -322,6 +362,7 @@ def cmd_g0_2_repro(args):
         "rho_diff_abs": round(abs(rho_ours - rho_que_target), 6),
         "cos_v_harm_ours_vs_que": round(cos_v, 6),
         "effective_rank_step325": round(Q.effective_rank_from_s(s_harm), 3),
+        "step750_crosscheck": step750_check,
         "bar_cos_min": 0.90,
         "bar_rho_abs_max": 0.05,
         "pass": bool(part_a_pass),
@@ -381,6 +422,8 @@ def cmd_g0_2_repro(args):
     report["part_b"] = {
         "n_questions": len(qs),
         "n_scored": tf_scores["C0_full"]["n_scored"],
+        "piv_checked": tf_scores["C0_full"]["piv_checked"],
+        "piv_mismatches": tf_scores["C0_full"]["piv_mismatches"],
         "mean_tau_em": round(mean_tau_em, 6),
         "mean_tau_piv": round(mean_tau_piv, 6),
         "mean_rand_em": round(sum(rand_em) / max(1, len(rand_em)), 6),
