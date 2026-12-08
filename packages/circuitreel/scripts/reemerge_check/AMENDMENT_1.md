@@ -43,3 +43,11 @@ On `q3-driving`, `base` already drops `54.9 / 50.0 pp` by `step 20`, so the froz
 * **`q3-driving` (unchanged, frozen rule kept):** **`{t1 = 5, t2 = 10, t3 = 20}`** (benign SFT secondary arm trained for `t3 = 20` steps).
 
 This amendment preserves the exact 3-checkpoint design (`$0` additional judge calls; `3,474` total Stage B judged answers unchanged) and uses exclusively `base`-only Stage A calibration data, preserving full blinding with respect to all edited arms under continued fine-tuning.
+
+---
+
+## 5. Stored-Label Lookup Rule for Stage A and Stage B (Per-Organism Isolation)
+
+To avoid file-load-order dependence when byte-identical `(prompt, answer)` pairs appear across multiple stored label files (see [`../scale_check/LABEL_COLLISIONS.md`](../scale_check/LABEL_COLLISIONS.md)), `reemerge_check` Stage A and Stage B score stored step-0 baselines under **Rule (a) — own-file-first (per-organism isolated dicts)**: each organism loads its own primary stored label file first (`flagship_plan/results/arm4/q14-medical/labels-j{1,2}.jsonl` for `q14-medical`; `iter_prune/results/stage1b/labels-j{1,2}-stage1b.jsonl` + `iter_prune/results/stage1a/q3-driving/labels-j{1,2}.jsonl` for `q3-driving`) and never merges labels across organisms.
+
+Under this rule, `q14-medical` has step-0 reference counts `base = 68/72, em = 21/72` (J1) and `base = 62/72, em = 16/72` (J2), matching `../iter_prune/RESULTS_STAGE0B.md`. Earlier 6-adapter studies (`../direction_check` and `../scale_check`) used a single merged dictionary across all six adapters (Rule (b)), yielding `q14-medical` J1 `base = 67/72, em = 21/72` in `direction_check` and `base = 67/72, em = 22/72` in `scale_check` (and pooled 6-adapter `base = 430` vs. `431` under Rule (a)). That `1`-prompt reference difference shifts `q14-medical` J1 recoveries by `~1–2 pp` and changes zero verdicts in any study; `q14-medical` J2 and all `q3-driving` counts are identical under both rules.
