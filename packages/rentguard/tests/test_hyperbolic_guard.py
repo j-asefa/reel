@@ -491,6 +491,30 @@ class HangSyncBootAndRedactionTest(unittest.TestCase):
         self.assertNotIn("hyperbolic_ed25519", red_watcher)
         self.assertNotIn(str(fake_home), red_watcher)
 
+    def test_version_flag_reports_installed_commit_and_mode(self):
+        from rentguard import __version__
+        from rentguard.cli import version_text
+
+        missing = self.root / "no_installed_file"
+        self.assertEqual(version_text(missing), f"rentguard {__version__} (unmanaged)")
+
+        meta = self.root / "INSTALLED"
+        meta.write_text(
+            "commit=a6ba3d3000000000000000000000000000000000\n"
+            "short_commit=a6ba3d3\n"
+            "mode=pinned\n"
+            "installed_at=2026-12-08T18:00:00Z\n"
+        )
+        with patch.dict(os.environ, {"REEL_INSTALLED": str(meta)}):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                with self.assertRaises(SystemExit) as cm:
+                    main(["--version"])
+            self.assertEqual(cm.exception.code, 0)
+        out = buf.getvalue().strip()
+        self.assertIn("pinned a6ba3d3", out)
+        self.assertIn("2026-12-08T18:00:00Z", out)
+
 
 if __name__ == "__main__":
     unittest.main()

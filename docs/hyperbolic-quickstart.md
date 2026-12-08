@@ -4,7 +4,7 @@ One shared path for Hyperbolic on-demand rentals. **Do not write a per-study lau
 
 ## 1. Commands & credentials on this VM
 
-Run `./install.sh` (or `./install.sh --providers`) from the repository root to install the environment and link both `reel` and `rentguard` into `~/.local/bin` (`REEL_BIN`, on default `PATH`).
+Run `./install.sh` (or `./install.sh --pin <commit>`, with `--providers` for SkyPilot/Modal) from the repository root to install a **pinned** non-editable copy of `circuitreel`, `rentguard`, and `reel` into `~/.reel` (`REEL_HOME`), record `$REEL_HOME/INSTALLED`, and link both `reel` and `rentguard` into `~/.local/bin` (`REEL_BIN`, on default `PATH`). Default mode pins `HEAD` so edits or branch switches in a shared checkout cannot change live commands under running rentals; pass `--editable` only on a private development checkout.
 
 - **Hyperbolic API token** (resolved in this order by both `reel` and `rentguard`; never printed or committed):
   1. Explicit `--env-file <path>` (in `rentguard`; fails loudly if missing)
@@ -14,8 +14,9 @@ Run `./install.sh` (or `./install.sh --providers`) from the repository root to i
   5. `~/.hyperbolic/api_key` (`mode 600`, bare token)
 - **SSH key**: `~/.ssh/hyperbolic_ed25519` (and `.pub`, registered on the Hyperbolic account; override with `REEL_HYPERBOLIC_KEY` for `reel` or `--key` for `rentguard`).
 - **Owner spend ceilings**: `~/.config/rentguard/config.json` (`limits.max_budget_usd`, `limits.max_minutes`, `limits.total_budget_usd`). `reel launch` checks these **before renting** and refuses over-ceiling plans without spending anything. Only the owner may raise ceilings in that file.
-- **Check setup (free)**:
+- **Check setup & installed commit (free)**:
   ```bash
+  rentguard --version
   reel doctor --deep
   ```
 
@@ -49,7 +50,7 @@ What `reel` + `rentguard` do automatically:
 - Wrap the job in an `EXIT` trap that **always** writes `$REEL_RUN_DIR/DRIVER_END` and `$REEL_RUN_DIR/DONE` (with the exact exit code, even on early setup abort).
 - Attach `rentguard start --provider hyperbolic` (clamped to `config.json` `max_minutes`, with `--active-boot-grace 600`, `--hang-minutes`, and `--sync-source ~/reel_run --sync-out <launch_dir>` so partial outputs are rsynced **before** termination on cap, hang, or failure).
 - Write `launch-redacted.log` (and `rentguard`'s `watch-redacted.log` + `summary-redacted.md`) with rental ID, host/IP, port, key path, and `$HOME` scrubbed.
-- Terminate strictly by `rental_id` and verify that ID is gone.
+- Terminate strictly by `rental_id` and verify that ID is gone. (Note: Hyperbolic's `not_listed` post-terminate confirmation path is covered by unit tests only; in live smoke testing Hyperbolic's per-id endpoint returned `"terminated"` directly.)
 
 Check status and inspect the gate marker (`<run_dir>/g0.DONE` and `<run_dir>/DONE`):
 ```bash
@@ -93,7 +94,26 @@ rentguard report --redact <watch-dir>
 
 Watch exit codes: `0` ended normally, `2` SSH unreachable, `3` termination not confirmed, `4` time limit, `5` budget, `6` GPUs idle, `7` `start` refused by owner limits, `8` hang (no log or file progress), `9` `boot_ssh_unreachable` (SSH never came up after rental became active), `130` interrupted.
 
-## 4. Not yet supported (deferred)
+## 4. Upgrading the machine
+
+Pinned installs upgrade only when you explicitly re-run the installer:
+
+1. Check that no rentals are currently being watched:
+   ```bash
+   rentguard status
+   ```
+2. Fetch and re-run the installer at the target commit (add `--providers` if SkyPilot/Modal are installed):
+   ```bash
+   git fetch origin main
+   ./install.sh --pin origin/main
+   ```
+3. Verify the installed commit and health:
+   ```bash
+   rentguard --version
+   reel doctor
+   ```
+
+## 5. Not yet supported (deferred)
 
 - `--region`, `--out`, `--wait`, `--upload-only` on `reel launch` (outputs currently sync to `~/.local/state/reel/rented/<cluster>`; inspect path via `reel job <request_id>`).
 - `--stage NAME:CMD` multi-stage orchestration inside a single rental (kept out because study gates require a decision between launches; might be worth adding later only for fixed non-gated pipelines).

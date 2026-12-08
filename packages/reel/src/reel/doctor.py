@@ -22,12 +22,114 @@ from .launchjob import rentguard_bin
 INSTALL = "run install.sh from the repository's root with --providers, or see docs/first-run.md"
 
 
-def _run(cmd: list, timeout: float = 60.0):
+def _run(cmd: list, timeout: float = 60.0, env: Optional[dict] = None):
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, env=env)
         return out.returncode, (out.stdout or "") + (out.stderr or "")
     except (OSError, subprocess.SubprocessError) as e:
         return 127, f"{type(e).__name__}: {e}"
+
+
+_HEX_SHA = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def _installed_file(installed_path: Optional[Path] = None) -> Path:
+    if installed_path is not None:
+        return Path(installed_path)
+    env_path = os.environ.get("REEL_INSTALLED")
+    if env_path:
+        return Path(env_path).expanduser()
+    return Path(sys.prefix).parent / "INSTALLED"
+
+
+def install_info(installed_path: Optional[Path] = None, check_remote: bool = True) -> dict:
+    """Read $REEL_HOME/INSTALLED and, when possible without failing offline, check origin/main."""
+    path = _installed_file(installed_path)
+    if not path.is_file():
+        return {"present": False, "mode": "unmanaged", "path": str(path)}
+    meta: dict[str, str] = {}
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            meta[k.strip()] = v.strip()
+    except OSError:
+        return {"present": False, "mode": "unmanaged", "path": str(path)}
+
+    commit = meta.get("commit", "unknown")
+    short_commit = meta.get("short_commit") or (commit[:7] if _HEX_SHA.match(commit) else commit)
+    repo = meta.get("repo") or None
+    info: dict = {
+        "present": True,
+        "path": str(path),
+        "mode": meta.get("mode", "unknown"),
+        "commit": commit,
+        "short_commit": short_commit,
+        "ref": meta.get("ref") or None,
+        "installed_at": meta.get("installed_at") or None,
+        "repo": repo,
+        "origin_main": None,
+        "origin_main_source": None,
+        "behind": None,
+        "up_to_date": None,
+        "warning": None,
+    }
+    if not check_remote or not repo or not Path(repo).is_dir() or not _HEX_SHA.match(commit):
+        return info
+
+    git_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    target_sha: Optional[str] = None
+    source: Optional[str] = None
+
+    code, out = _run(["git", "-C", repo, "ls-remote", "--heads", "origin", "main"], timeout=5.0, env=git_env)
+    if code == 0:
+        for line in out.splitlines():
+            parts = line.split()
+            if parts and _HEX_SHA.match(parts[0]):
+                target_sha = parts[0]
+                source = "remote"
+                break
+
+    if target_sha is None:
+        code, out = _run(["git", "-C", repo, "rev-parse", "--verify", "origin/main"], timeout=5.0, env=git_env)
+        cand = out.strip().splitlines()[0].strip() if out.strip() else ""
+        if code == 0 and _HEX_SHA.match(cand):
+            target_sha = cand
+            source = "local"
+
+    if target_sha is None:
+        return info
+
+    info["origin_main"] = target_sha
+    info["origin_main_source"] = source
+    if target_sha == commit or target_sha.startswith(commit):
+        info["behind"] = 0
+        info["up_to_date"] = True
+        return info
+
+    have_target, _ = _run(["git", "-C", repo, "cat-file", "-e", f"{target_sha}^{{commit}}"], timeout=5.0, env=git_env)
+    if have_target == 0:
+        c_code, c_out = _run(["git", "-C", repo, "rev-list", "--count", f"{commit}..{target_sha}"], timeout=5.0, env=git_env)
+        if c_code == 0 and c_out.strip().isdigit():
+            n = int(c_out.strip())
+            info["behind"] = n
+            info["up_to_date"] = n == 0
+            if n > 0:
+                which = "origin/main" if source == "remote" else "local origin/main"
+                info["warning"] = (
+                    f"installed {short_commit} is {n} commit(s) behind {which} ({target_sha[:7]}); "
+                    "check `rentguard status` then re-run ./install.sh --pin origin/main"
+                )
+            return info
+
+    info["up_to_date"] = False
+    info["warning"] = (
+        f"installed {short_commit} differs from origin/main ({target_sha[:7]}); "
+        f"run `git -C {repo} fetch origin main`, check `rentguard status`, then re-run ./install.sh --pin origin/main"
+    )
+    return info
 
 
 def _problem(what: str, fix: str) -> dict:
@@ -150,11 +252,18 @@ def check(deep: bool = False) -> dict:
     else:
         nxt.append(f"ready to launch on {', '.join(rentable)}")
     return {"schema": "reel.setup/1", "as_of": time.time(), "deep": deep, "ready": ready, "rentable": rentable, "providers": providers,
-            "spend_allowed": spend, "guard": {"rentguard": guard, "installed": bool(guard)}, "here": here, "next": nxt}
+            "spend_allowed": spend, "guard": {"rentguard": guard, "installed": bool(guard)}, "install": install_info(), "here": here, "next": nxt}
 
 
 def text(report: dict) -> str:
     lines = [f"reel on Python {report['here']['python']}, state in {report['here']['state']}"]
+    inst = report.get("install") or {}
+    if inst.get("present"):
+        when = f" ({inst['installed_at']})" if inst.get("installed_at") else ""
+        src = f" from {inst['repo']}" if inst.get("repo") else ""
+        lines.append(f"install: {inst.get('mode', 'unknown')} at {inst.get('short_commit', 'unknown')}{when}{src}")
+        if inst.get("warning"):
+            lines.append(f"  warning: {inst['warning']}")
     for name, p in report["providers"].items():
         lines.append(f"\n{name}: {'ready' if p['ready'] else 'not ready'}  ({p['how']})")
         for problem in p["problems"]:

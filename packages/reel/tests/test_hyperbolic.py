@@ -1339,3 +1339,81 @@ print(json.dumps({{"directory": {str(tmp_path / 'rg_watch')!r}, "phase": "watchi
     assert "--hang-minutes" in rg_argv and "--progress-path" in rg_argv and "~/reel_run" in rg_argv
 
 
+def test_doctor_reports_pinned_install_and_warns_when_behind_origin_main(tmp_path, monkeypatch):
+    import subprocess
+    from reel import doctor
+
+    def git(cwd, *args):
+        res = subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True)
+        return res.stdout.strip()
+
+    # Missing INSTALLED -> unmanaged, no error.
+    missing = tmp_path / "none" / "INSTALLED"
+    assert doctor.install_info(missing) == {"present": False, "mode": "unmanaged", "path": str(missing)}
+
+    # Create a bare origin remote and a local repo tracking it.
+    origin = tmp_path / "origin.git"
+    origin.mkdir()
+    git(origin, "init", "--bare", "-b", "main")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-b", "main")
+    git(repo, "config", "user.email", "test@example.com")
+    git(repo, "config", "user.name", "Test")
+    git(repo, "remote", "add", "origin", str(origin))
+    (repo / "f.txt").write_text("v1\n")
+    git(repo, "add", "f.txt")
+    git(repo, "commit", "-m", "v1")
+    git(repo, "push", "-u", "origin", "main")
+    c1 = git(repo, "rev-parse", "HEAD")
+
+    meta = tmp_path / "INSTALLED"
+    meta.write_text(
+        f"commit={c1}\nshort_commit={c1[:7]}\nref=main\nmode=pinned\n"
+        f"installed_at=2026-12-08T18:00:00Z\nrepo={repo}\n"
+    )
+    monkeypatch.setenv("REEL_INSTALLED", str(meta))
+
+    # Up to date with origin/main: no warning.
+    info = doctor.install_info()
+    assert info["present"] is True and info["mode"] == "pinned" and info["commit"] == c1
+    assert info["behind"] == 0 and info["up_to_date"] is True and info["warning"] is None
+    rendered = doctor.text({"here": {"python": "3.12.3", "state": "/tmp/s"}, "install": info,
+                            "providers": {}, "guard": {"installed": False, "rentguard": None},
+                            "spend_allowed": False, "deep": False, "next": []})
+    assert f"install: pinned at {c1[:7]}" in rendered and "warning:" not in rendered
+
+    # Advance origin/main via a second clone without fetching in `repo` -> remote ls-remote catches it.
+    other = tmp_path / "other"
+    subprocess.run(["git", "clone", "-q", str(origin), str(other)], check=True)
+    git(other, "config", "user.email", "test@example.com")
+    git(other, "config", "user.name", "Test")
+    (other / "f.txt").write_text("v2\n")
+    git(other, "add", "f.txt")
+    git(other, "commit", "-m", "v2")
+    git(other, "push", "-q", "origin", "main")
+    c2 = git(other, "rev-parse", "HEAD")
+
+    stale_remote = doctor.install_info()
+    assert stale_remote["up_to_date"] is False and stale_remote["origin_main"] == c2
+    assert stale_remote["warning"] and c2[:7] in stale_remote["warning"]
+
+    # After fetching origin/main locally, doctor reports the exact commit count behind.
+    git(repo, "fetch", "origin", "main")
+    stale_fetched = doctor.install_info()
+    assert stale_fetched["behind"] == 1 and stale_fetched["up_to_date"] is False
+    assert "1 commit(s) behind" in stale_fetched["warning"]
+
+    # If the remote is unreachable/offline, fallback to local origin/main works without raising.
+    git(repo, "remote", "set-url", "origin", str(tmp_path / "does-not-exist.git"))
+    offline_local = doctor.install_info()
+    assert offline_local["origin_main_source"] == "local" and offline_local["behind"] == 1
+    assert "behind local origin/main" in offline_local["warning"]
+
+    # And if neither remote nor local origin/main exists, return cleanly with no error/warning.
+    git(repo, "update-ref", "-d", "refs/remotes/origin/main")
+    no_origin = doctor.install_info()
+    assert no_origin["present"] is True and no_origin["origin_main"] is None and no_origin["warning"] is None
+
+
+

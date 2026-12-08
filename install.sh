@@ -2,15 +2,21 @@
 # Install reel on this machine: circuitreel, rentguard and reel in one environment, `reel` and `rentguard`
 # commands on the PATH, and optionally the provider tools (SkyPilot, Modal) in an environment of their own.
 #
-#   ./install.sh                 reel and rentguard: the MCP server, the page, the guard, checks, local training and probing
-#   ./install.sh --providers     also SkyPilot (with Lambda) and Modal, to rent GPUs
-#   ./install.sh --cuda          a torch that uses this machine's NVIDIA GPU (default on Linux is the CPU build:
-#                                the machine reel runs on does not train, the rented one does)
+#   ./install.sh                  pinned install at HEAD (DEFAULT): exports HEAD via `git archive` and installs
+#                                 non-editably into $REEL_HOME/venv so checkout edits never change live commands
+#   ./install.sh --pin <commit>   pinned install at a specific commit, branch, or ref (e.g. origin/main or a SHA)
+#   ./install.sh --editable       in-place editable install from this checkout (for local development on a
+#                                 private checkout; `git pull` updates it immediately)
+#   ./install.sh --providers      also SkyPilot (with Lambda) and Modal, to rent GPUs
+#   ./install.sh --cuda           a torch that uses this machine's NVIDIA GPU (default on Linux is the CPU build:
+#                                 the machine reel runs on does not train, the rented one does)
 #   REEL_HOME=/somewhere ./install.sh    where it goes (default ~/.reel); REEL_BIN is where the commands are linked
-#                                (default ~/.local/bin)
+#                                 (default ~/.local/bin)
 #
-# It installs from this checkout in place, so `git pull` updates it. Run it again after a pull that changes
-# dependencies. It never touches credentials: `reel doctor` says which are missing and how to add them.
+# Default mode is pinned (at HEAD): on a shared machine, agents switch branches or leave uncommitted edits in
+# checkouts, and an editable install would silently change `rentguard` or `reel` under active GPU rentals.
+# Pinned installs record commit, date, mode, and source repo in $REEL_HOME/INSTALLED; re-run with a new commit
+# to upgrade. Never touches credentials: `reel doctor` says which are missing and how to add them.
 set -eu
 
 ROOT=$(cd "$(dirname "$0")" && pwd)
@@ -18,16 +24,95 @@ HOME_DIR=${REEL_HOME:-$HOME/.reel}
 BIN=${REEL_BIN:-$HOME/.local/bin}
 PROVIDERS=0
 CUDA=0
-for arg in "$@"; do
-  case "$arg" in
-    --providers) PROVIDERS=1 ;;
-    --cuda) CUDA=1 ;;
-    -h|--help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "install.sh: unknown option $arg (see --help)" >&2; exit 2 ;;
+MODE="pinned"
+PIN_SET=0
+EDITABLE_SET=0
+PIN_REF="HEAD"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --pin)
+      if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+        echo "install.sh: --pin requires a commit or ref (e.g. --pin origin/main)" >&2
+        exit 2
+      fi
+      MODE="pinned"
+      PIN_SET=1
+      PIN_REF="$2"
+      shift 2
+      ;;
+    --pin=*)
+      PIN_REF="${1#--pin=}"
+      if [ -z "$PIN_REF" ]; then
+        echo "install.sh: --pin requires a commit or ref (e.g. --pin=origin/main)" >&2
+        exit 2
+      fi
+      MODE="pinned"
+      PIN_SET=1
+      shift
+      ;;
+    --editable)
+      MODE="editable"
+      EDITABLE_SET=1
+      shift
+      ;;
+    --providers)
+      PROVIDERS=1
+      shift
+      ;;
+    --cuda)
+      CUDA=1
+      shift
+      ;;
+    -h|--help)
+      awk 'NR>1{if(/^#/){sub(/^# ?/,""); print} else exit}' "$0"
+      exit 0
+      ;;
+    *)
+      echo "install.sh: unknown option $1 (see --help)" >&2
+      exit 2
+      ;;
   esac
 done
 
+if [ "$PIN_SET" = 1 ] && [ "$EDITABLE_SET" = 1 ]; then
+  echo "install.sh: --pin and --editable cannot be combined" >&2
+  exit 2
+fi
+
 say() { printf '%s\n' "reel: $*"; }
+
+STAGE=""
+cleanup() {
+  if [ -n "$STAGE" ] && [ -d "$STAGE" ]; then
+    rm -rf "$STAGE"
+  fi
+}
+trap cleanup EXIT HUP INT TERM
+
+COMMIT="unknown"
+SHORT_COMMIT="unknown"
+
+if [ "$MODE" = "pinned" ]; then
+  if ! command -v git >/dev/null 2>&1; then
+    echo "install.sh: git is required for pinned installs (or pass --editable)" >&2
+    exit 2
+  fi
+  if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "install.sh: $ROOT is not a git checkout; pinned installs require git (or pass --editable)" >&2
+    exit 2
+  fi
+  if ! COMMIT=$(git -C "$ROOT" rev-parse --verify "${PIN_REF}^{commit}" 2>/dev/null); then
+    echo "install.sh: cannot resolve commit '$PIN_REF' in $ROOT" >&2
+    exit 2
+  fi
+  SHORT_COMMIT=$(git -C "$ROOT" rev-parse --short "$COMMIT")
+else
+  if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    COMMIT=$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo "unknown")
+    SHORT_COMMIT=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "unknown")
+  fi
+fi
 
 if ! command -v uv >/dev/null 2>&1; then
   if [ -x "$HOME/.local/bin/uv" ]; then
@@ -40,7 +125,7 @@ if ! command -v uv >/dev/null 2>&1; then
 fi
 
 mkdir -p "$HOME_DIR/bin"
-say "environment in $HOME_DIR/venv"
+say "environment in $HOME_DIR/venv ($MODE at $SHORT_COMMIT)"
 uv venv --quiet --allow-existing --python 3.12 "$HOME_DIR/venv"
 PY="$HOME_DIR/venv/bin/python"
 
@@ -51,8 +136,21 @@ else
 fi
 APP=""
 [ "$(uname -s)" = "Darwin" ] && APP=",app"
-uv pip install --quiet --python "$PY" -e "$ROOT/packages/circuitreel" -e "$ROOT/packages/rentguard" \
-  -e "$ROOT/packages/reel[local$APP]"
+
+if [ "$MODE" = "pinned" ]; then
+  STAGE=$(mktemp -d "${TMPDIR:-/tmp}/reel-install-XXXXXX")
+  say "exporting commit $SHORT_COMMIT ($PIN_REF) to temporary stage"
+  # Export only the three package directories (not the root workspace pyproject.toml,
+  # whose [tool.uv.sources] workspace=true entries would make uv install them editably).
+  git -C "$ROOT" archive --format=tar "$COMMIT" -- \
+    packages/circuitreel packages/rentguard packages/reel | tar -xf - -C "$STAGE"
+  uv pip install --quiet --python "$PY" --no-sources \
+    --reinstall-package circuitreel --reinstall-package rentguard --reinstall-package reel \
+    "$STAGE/packages/circuitreel" "$STAGE/packages/rentguard" "$STAGE/packages/reel[local$APP]"
+else
+  uv pip install --quiet --python "$PY" -e "$ROOT/packages/circuitreel" -e "$ROOT/packages/rentguard" \
+    -e "$ROOT/packages/reel[local$APP]"
+fi
 
 if [ "$PROVIDERS" = 1 ]; then
   # Their own environment: SkyPilot pins versions of shared packages that differ from reel's.
@@ -61,10 +159,22 @@ if [ "$PROVIDERS" = 1 ]; then
   uv pip install --quiet --python "$HOME_DIR/tools/bin/python" "skypilot[lambda]" modal
 fi
 
-# The commands: they point reel and rentguard at the provider tools installed above, when they are there.
+INSTALLED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+cat > "$HOME_DIR/INSTALLED.tmp" <<META
+commit=$COMMIT
+short_commit=$SHORT_COMMIT
+ref=$PIN_REF
+mode=$MODE
+installed_at=$INSTALLED_AT
+repo=$ROOT
+META
+mv "$HOME_DIR/INSTALLED.tmp" "$HOME_DIR/INSTALLED"
+
+# The commands: they point reel and rentguard at this installation and its provider tools, when present.
 cat > "$HOME_DIR/bin/rentguard" <<WRAP
 #!/bin/sh
 # written by install.sh; run it again to change this
+export REEL_INSTALLED="$HOME_DIR/INSTALLED"
 [ -x "$HOME_DIR/tools/bin/modal" ] && export RENTGUARD_MODAL="\${RENTGUARD_MODAL:-$HOME_DIR/tools/bin/modal}"
 exec "$HOME_DIR/venv/bin/rentguard" "\$@"
 WRAP
@@ -73,6 +183,7 @@ chmod +x "$HOME_DIR/bin/rentguard"
 cat > "$HOME_DIR/bin/reel" <<WRAP
 #!/bin/sh
 # written by install.sh; run it again to change this
+export REEL_INSTALLED="$HOME_DIR/INSTALLED"
 [ -x "$HOME_DIR/tools/bin/sky" ] && export REEL_SKY="\${REEL_SKY:-$HOME_DIR/tools/bin/sky}"
 [ -x "$HOME_DIR/tools/bin/modal" ] && export REEL_MODAL="\${REEL_MODAL:-$HOME_DIR/tools/bin/modal}"
 export REEL_RENTGUARD="\${REEL_RENTGUARD:-$HOME_DIR/bin/rentguard}"
@@ -109,7 +220,8 @@ PLIST
   say "the app is $APPDIR (open it from Finder, or: open -a Reel); its log is $HOME_DIR/app.log"
 fi
 
-say "installed. The commands are $BIN/reel and $BIN/rentguard"
+say "installed ($MODE at $SHORT_COMMIT). The commands are $BIN/reel and $BIN/rentguard"
+say "metadata recorded in $HOME_DIR/INSTALLED"
 case ":$PATH:" in
   *":$BIN:"*) ;;
   *) say "$BIN is not on your PATH: add it, or run $HOME_DIR/bin/reel and $HOME_DIR/bin/rentguard" ;;
