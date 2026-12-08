@@ -33,10 +33,15 @@ Operational notes and deviations for the re-emergence study (`PLAN.md` frozen at
 
 ---
 
-## 3. Stage B Attempt 1 — Setup Failure & Clean Termination (2026-12-08)
+## 3. Stage B Attempts 1 & 2 — Setup & Preflight Stops (2026-12-08)
 
-* **Outcome:** Failed during initial Python venv setup (`12:29 UTC`, before any dataset download, model load, training step, or judge API call). Target rental terminated by ID after the 30-minute hang guard fired (`13:01 UTC`, verified `Terminated`, `0 matching active` for target ID; `~33 min` wall time ≈ `~$2.05–$2.50` GPU, `$0.00` judge spend). Stopped immediately per the one-attempt-per-stage rule; **no relaunch** without approval.
-* **Root cause (2 non-scientific bugs in `stage_b_node.sh`):**
-  1. `stage_b_node.sh` pinned `huggingface-hub==1.5.0` alongside `transformers==5.23.0` (plus stale `torch==2.10.0` / `peft==0.18.1` pins) instead of matching Stage A's verified working pin set (`torch==2.15.0 transformers==5.23.0 peft==0.22.0 accelerate==1.16.0 safetensors==0.8.0 numpy==2.5.5 protobuf==7.36.2 sentencepiece pyarrow easy-dataset-share`, which resolves cleanly with `huggingface_hub==2.6.0`). `pip` aborted with `ResolutionImpossible`.
-  2. The `EXIT` trap wrote `DRIVER_END` without writing `DONE` on early `set -e` exit, so the watcher waited 30 min for the hang guard instead of terminating within 60 s.
-* **Fix prepared locally (non-scientific, zero changes to `PLAN.md`, `AMENDMENT_1.md`, `stage_b_specs.json{,.sha256}`, or any runner/scorer Python file):** Updated `stage_b_node.sh` to match `stage_a_node.sh`'s exact verified `pip install` pins and updated the `EXIT` trap to always write the captured non-zero `$rc` to `DONE` if `DONE` is absent. Holding for explicit retry approval before launching a replacement rental.
+* **Attempt 1 (`12:28–13:01 UTC`, `1× H200`, `~$2.05–$2.50` GPU, `$0.00` judges):** Failed during `pip install` (`huggingface-hub==1.5.0` vs. `transformers==5.23.0` `ResolutionImpossible`) before any data, model, training step, or judge call; hung 30 min because early `set -e` exit wrote `DRIVER_END` without `DONE`. Terminated cleanly by rental ID. Fixed non-scientifically in `3563df4` (Stage A's verified pip pins + `on_exit` `DONE` trap).
+* **Attempt 2 (`13:09–13:21 UTC`, `1× H100 SXM5` `$3.49/hr` due to `1× H200` stockout across Hyperbolic regions, `~12.5 min` ≈ `~$0.73` GPU, `$0.00` judges):**
+  * **Infrastructure & `on_exit` trap passed:** `pip install`, on-node Stage B CPU tests, dataset downloads & SHA-256 verification, `a0_identical_across_arms = true`, `ckpt_reload_max_abs_logit_diff = 0.0`, peak VRAM `31.55 / 79.18 GiB` (`46.08 GiB` free), peak host RAM `6.74 / 235.95 GiB`, step-5 `base` margin `+56.88` (matching Stage A's `+54.33`).
+  * **Clean `DONE=5` preflight self-stop (`parity_ok = false`, terminated within 6 s, verified `Terminated` by rental ID):** Comparing unmerged `bf16` base + `fp32` PEFT LoRA against merged `bf16` `W_start = (W_base + ΔW).to(bf16)` on 5 prompts (`32` tokens) showed:
+    * `base`: `0/5` greedy diffs, `max_last_token_logit_diff = 0.0`
+    * `one_shot_all` (`24.805%` removed): `0/5` greedy diffs, `max_last_token_logit_diff = 0.4375`
+    * `rand_25` (`24.888%` removed): `2/5` greedy diffs, `max_last_token_logit_diff = 0.28125`
+    * `em` (`0.0%` removed, zero SVD truncation): `2/5` greedy diffs, `max_last_token_logit_diff = 0.251953`
+  * **Root cause:** Pure 7-bit `bfloat16` weight quantization when merging `W_base + ΔW` into `bf16` across 336 linear layers (evidenced by `em` itself having `0.252` max logit diff across 152k vocab logits and `2/5` greedy diffs despite zero pruning), combined with an overly tight `<= 0.25` logit / `<= 1/5` diff gate in `cmd_preflight`. Additionally, `cmd_preflight`'s 5-step timer included `eval_step(5)` (margin + generation + 550 MB save) inside `elapsed / 5`, inflating reported `seconds_per_step` to `17.03` instead of pure training step time (`~5–6 s/step`).
+  * **Status:** Stopped cleanly with zero active rentals of our own (`~$2.80–$3.25` spent across both aborted attempts, `$0.00` judges, `~$44.75` left inside `$48` ceiling). Holding for owner + reviewer decision before any code edit or relaunch.
