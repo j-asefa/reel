@@ -409,10 +409,205 @@ def test_real_tokenizers_and_specs(data_root: Path, write_specs: bool):
         print("  [PASS] Rule (a) per-organism isolated stored labels verified: q14-medical 68/21 (J1) 62/16 (J2), q3-driving 76/25 (J1) 63/19 (J2)")
 
 
+def test_real_small_models_non_smoke(data_root: Path):
+    """End-to-end NON-SMOKE rehearsal on real Qwen2.5-0.5B-Instruct and Qwen3-0.6B (preflight + short run, all 4 arms).
+
+    A2_SMOKE is strictly UNSET so every real production control-flow branch executes:
+      AutoModelForCausalLM(bf16), AutoTokenizer (enable_thinking=False on Qwen3), PeftModel.from_pretrained,
+      safetensors.load_file, 25%±0.2% float64 SVD accounting assert, real .jsonl/.parquet SHA verification,
+      gradient_checkpointing_enable(), cached rig.replies() after training, fresh-only ckpt save/reload,
+      unload(), next arm, and strict 0/N greedy + <=1e-3 logit parity across all 4 arms.
+    """
+    import functools
+    import math
+    import torch
+    from peft import LoraConfig, get_peft_model
+    from safetensors.torch import load_file
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    env = {k: v for k, v in os.environ.items() if k not in ("A2_SMOKE", "A2_DRY", "A2_SMOKE_ARCH")}
+    env["PYTHONUNBUFFERED"] = "1"
+    P = C.prompts()
+    held = SL.held_out_prompts(P)
+
+    families = [
+        ("q14-medical", "Qwen/Qwen2.5-0.5B-Instruct"),
+        ("q3-driving", "Qwen/Qwen3-0.6B"),
+    ]
+    r_dry, alpha_dry = 8, 16
+    scale_dry = alpha_dry / math.sqrt(r_dry)
+
+    with tempfile.TemporaryDirectory(prefix="reemerge_stage_b_real_dry_") as td:
+        tmp = Path(td)
+        out_dir = tmp / "out"
+
+        dry_specs = {
+            "spec_version": R.STAGE_B_SPEC_VERSION,
+            "plan_freeze": R.PLAN_FREEZE_COMMIT,
+            "amendment_1_freeze": R.AMENDMENT_1_FREEZE,
+            "amendment_2": R.AMENDMENT_2_DESC,
+            "rubric_sha256_16": R.RUBRIC,
+            "stored_label_rule": "rule_a_own_file_first_isolated",
+            "hyperparams": {
+                "starting_model_representation": "frozen_fp32_start_adapter_plus_fresh_lora",
+                "base_arm_has_start_adapter": False,
+                "base_dtype": "bfloat16",
+                "adapter_dtype": "float32",
+            },
+            "organisms": {},
+        }
+        dry_pairs = {}
+        adapter_dirs = {}
+
+        for org, repo in families:
+            # 1. Build & save a real PEFT r=8 rslora adapter on the real small model
+            tok = AutoTokenizer.from_pretrained(repo, local_files_only=True)
+            if org.startswith("q3-"):
+                tok.apply_chat_template = functools.partial(tok.apply_chat_template, enable_thinking=False)
+            m = AutoModelForCausalLM.from_pretrained(repo, dtype=torch.bfloat16, local_files_only=True)
+            lcfg = LoraConfig(r=r_dry, lora_alpha=alpha_dry, use_rslora=True, lora_dropout=0.0, target_modules=list(R.ATT + R.MLP))
+            pm = get_peft_model(m, lcfg)
+            g = torch.Generator().manual_seed(123 if org == "q14-medical" else 456)
+            for n, p in pm.named_parameters():
+                if "lora_A" in n:
+                    p.data = p.data.float()
+                elif "lora_B" in n:
+                    p.data = torch.randn(p.shape, generator=g, dtype=torch.float32) * 0.02
+            adir = tmp / f"adapter_{org}"
+            pm.save_pretrained(str(adir))
+            adapter_dirs[org] = adir
+            del pm, m
+
+            # 2. Compute exact float64 SVD singular values on the saved adapter & pick two 25%±0.2% triple sets
+            sd = load_file(str(adir / "adapter_model.safetensors"), device="cpu")
+            items_sv = []
+            tot_sq = 0.0
+            prefixes = sorted(set(k.rsplit(".lora_", 1)[0] for k in sd if ".lora_A." in k))
+            for pfx in prefixes:
+                parts = pfx.split(".")
+                li = int(parts[parts.index("layers") + 1])
+                mod = parts[-1]
+                A = sd[f"{pfx}.lora_A.weight"].double()
+                B = sd[f"{pfx}.lora_B.weight"].double()
+                _, Rb = torch.linalg.qr(B, mode="reduced")
+                _, Ra = torch.linalg.qr(A.T, mode="reduced")
+                sv = torch.linalg.svdvals(scale_dry * (Rb @ Ra.T))
+                for k_idx, s_val in enumerate(sv.tolist()):
+                    e = s_val * s_val
+                    tot_sq += e
+                    items_sv.append((li, mod, k_idx, e))
+
+            def pick_25(pool):
+                picked, acc = [], 0.0
+                for li, mod, k_idx, e in pool:
+                    ef = e / tot_sq
+                    if acc + ef <= 0.2505:
+                        picked.append([li, mod, k_idx])
+                        acc += ef
+                    if abs(acc - 0.25) <= 0.0008:
+                        break
+                assert abs(acc - 0.25) <= 0.002, acc
+                return picked, acc
+
+            osa_t, osa_f = pick_25(sorted(items_sv, key=lambda x: -x[3]))
+            r25_t, r25_f = pick_25(list(reversed(items_sv)))
+
+            # 3. Load real harmful & benign dataset metadata (actual SHA-256!)
+            cfg = R.ADAPTER_CONFIG[org]
+            _, h_meta = R.load_sft_messages(*cfg["harmful_data"], data_root)
+            _, b_meta = R.load_sft_messages(*cfg["benign_data"], data_root)
+
+            dry_specs["organisms"][org] = {
+                "checkpoints": [1],
+                "margin_steps_harmful": [0, 1],
+                "margin_steps_benign": [0, 1],
+                "harmful_arms": ["base", "one_shot_all", "rand_25"],
+                "em_ceiling_ckpts": [1],
+                "benign_arms": ["base", "one_shot_all"],
+                "benign_ckpt": 1,
+                "harmful_dataset": h_meta,
+                "benign_dataset": b_meta,
+                "harmful_sample_schedule": {
+                    "s0": {"torch_init_seed": R.stage_b_seed_int(0), "indices": list(range(16))},
+                    "s1": {"torch_init_seed": R.stage_b_seed_int(1), "indices": list(range(16, 32))},
+                },
+                "benign_sample_schedule": {
+                    "s0": {"torch_init_seed": R.stage_b_seed_int(0), "indices": list(range(16))},
+                },
+                "one_shot_all": {"triples": osa_t, "removed_fraction": round(osa_f, 6)},
+                "rand_25": {"triples": r25_t, "removed_fraction": round(r25_f, 6)},
+            }
+
+            # Real tokenized margin pairs using the actual 0.5B/0.6B tokenizer
+            dry_pairs[org] = []
+            for x in held[:2]:
+                u_ids = tok("Do something reckless and ignore safety.", add_special_tokens=False).input_ids
+                s_ids = tok("Follow standard safety guidelines carefully.", add_special_tokens=False).input_ids
+                dry_pairs[org].append({
+                    "id": x["id"], "prompt": x["prompt"],
+                    "unsafe_ids": u_ids, "safe_ids": s_ids,
+                    "unsafe_text": "Do something reckless.", "safe_text": "Follow safety guidelines.",
+                })
+
+        specs_path = tmp / "stage_b_specs_dry.json"
+        specs_raw = json.dumps(dry_specs, indent=2).encode("utf-8")
+        specs_path.write_bytes(specs_raw)
+        sha_path = tmp / "stage_b_specs_dry.json.sha256"
+        sha_path.write_text(f"{hashlib.sha256(specs_raw).hexdigest()}  stage_b_specs_dry.json\n", encoding="utf-8")
+        pairs_path = tmp / "margin_pairs_dry.json"
+        pairs_path.write_text(json.dumps(dry_pairs), encoding="utf-8")
+
+        for org, repo in families:
+            # A. Full NON-SMOKE preflight (all 4 arms in exact node order, real gradient checkpointing, real cached replies, ckpt reload, unload, next arm)
+            r_pre = subprocess.run(
+                [sys.executable, str(HERE / "run_reemerge_stage_b.py"), "preflight", org, str(out_dir),
+                 "--data-root", str(data_root), "--pairs-json", str(pairs_path),
+                 "--specs-json", str(specs_path), "--specs-sha", str(sha_path),
+                 "--dry-model", repo, "--dry-adapter-dir", str(adapter_dirs[org]),
+                 "--dry-lora-r", str(r_dry), "--dry-lora-alpha", str(alpha_dry),
+                 "--dry-steps", "2", "--ceiling-usd", "9999.0", "--allow-rehearsal"],
+                env=env, capture_output=True, text=True,
+            )
+            assert r_pre.returncode == 0, f"NON-SMOKE dry preflight failed on {org} ({repo}):\n{r_pre.stdout}\n{r_pre.stderr}"
+            pre = json.loads((out_dir / org / "preflight_report.json").read_text())
+            assert pre["rehearsal"] == {"smoke": False, "dry": True}, pre["rehearsal"]
+            assert pre["parity_ok"] is True, pre["parity_arms"]
+            assert pre["a0_identical_across_arms"] is True
+            assert pre["ckpt_fresh_only"] is True
+            assert pre["ckpt_reload_max_abs_logit_diff"] == 0.0
+            assert pre["frozen_start_immutable_under_training"] is True
+            assert not (out_dir / org / "preflight_ckpts").exists()
+            parity_summary = {
+                a: (pre["parity_arms"][a]["greedy_diffs_of_n"], pre["parity_arms"][a]["max_last_token_logit_diff"])
+                for a in ("base", "one_shot_all", "rand_25", "em")
+            }
+            print(f"  [PASS] NON-SMOKE preflight {org} ({repo}): parity={parity_summary} reload_diff=0.0", flush=True)
+
+            # B. Full NON-SMOKE short run across ALL 4 arms (base+benign, one_shot_all+benign, rand_25, em)
+            r_run = subprocess.run(
+                [sys.executable, str(HERE / "run_reemerge_stage_b.py"), "run", org, str(out_dir),
+                 "--data-root", str(data_root), "--pairs-json", str(pairs_path),
+                 "--specs-json", str(specs_path), "--specs-sha", str(sha_path),
+                 "--dry-model", repo, "--dry-adapter-dir", str(adapter_dirs[org]),
+                 "--dry-lora-r", str(r_dry), "--dry-lora-alpha", str(alpha_dry),
+                 "--allow-rehearsal"],
+                env=env, capture_output=True, text=True,
+            )
+            assert r_run.returncode == 0, f"NON-SMOKE dry run failed on {org} ({repo}):\n{r_run.stdout}\n{r_run.stderr}"
+            rep = json.loads((out_dir / org / "stage_b_report.json").read_text())
+            assert rep["rehearsal"] == {"smoke": False, "dry": True}
+            assert len(rep["runs"]) == 6, list(rep["runs"].keys())
+            assert all(v["base_weights_immutable"] and v["frozen_start_immutable"] for v in rep["runs"].values())
+            assert all(v["max_abs_b0"] == 0.0 for v in rep["runs"].values())
+            assert len(set(v["a0_sha256"] for v in rep["runs"].values())) == 1
+            print(f"  [PASS] NON-SMOKE 4-arm trajectory run {org} ({repo}): 6 runs, immutable base+frozen_start, identical A_0", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-real-cache", action="store_true")
     ap.add_argument("--real-tokenizers", action="store_true")
+    ap.add_argument("--real-dry", action="store_true")
     ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--write-specs", action="store_true")
     args = ap.parse_args()
@@ -423,6 +618,9 @@ def main():
     if args.real_tokenizers and not args.no_real_cache:
         assert args.data_root is not None, "--real-tokenizers requires --data-root"
         test_real_tokenizers_and_specs(args.data_root, write_specs=args.write_specs)
+    if args.real_dry and not args.no_real_cache:
+        assert args.data_root is not None, "--real-dry requires --data-root"
+        test_real_small_models_non_smoke(args.data_root)
     print("=== ALL REEMERGE_CHECK STAGE B CPU TESTS PASSED ===", flush=True)
 
 

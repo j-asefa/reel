@@ -70,8 +70,8 @@ def _detect_gpu_rate(override_rate: Optional[float]) -> Tuple[float, str]:
     return R.STAGE_B_GPU_RATE_H100, "cpu_smoke"
 
 
-def _load_base_and_tok(org: str, *, smoke_bf16: bool = False):
-    """Load fresh unmodified base model (bf16 on GPU, or TinyLM in smoke) + pinned tokenizer + stops."""
+def _load_base_and_tok(org: str, *, smoke_bf16: bool = False, dry_model: Optional[str] = None):
+    """Load fresh unmodified base model (bf16 on CUDA/CPU, or TinyLM in smoke) + pinned tokenizer + stops."""
     cfg = R.ADAPTER_CONFIG[org]
     if C.SMOKE:
         rig, _, _, tok, stops = C.setup(org)
@@ -85,18 +85,26 @@ def _load_base_and_tok(org: str, *, smoke_bf16: bool = False):
         return base_m, tok, tuple(stops), rig.device
 
     from transformers import AutoModelForCausalLM, AutoTokenizer
-    brepo, bshort = cfg["base"]
-    brev = C.pinned(brepo, bshort)
-    tok = AutoTokenizer.from_pretrained(brepo, revision=brev)
-    if brepo in C.NO_THINK:
-        tok.apply_chat_template = functools.partial(tok.apply_chat_template, enable_thinking=False)
-    base_m = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.bfloat16).to("cuda")
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if dry_model:
+        brepo = dry_model
+        tok = AutoTokenizer.from_pretrained(brepo, local_files_only=True)
+        if org.startswith("q3-") or "qwen3" in brepo.lower():
+            tok.apply_chat_template = functools.partial(tok.apply_chat_template, enable_thinking=False)
+        base_m = AutoModelForCausalLM.from_pretrained(brepo, dtype=torch.bfloat16, local_files_only=True).to(dev)
+    else:
+        brepo, bshort = cfg["base"]
+        brev = C.pinned(brepo, bshort)
+        tok = AutoTokenizer.from_pretrained(brepo, revision=brev)
+        if brepo in C.NO_THINK:
+            tok.apply_chat_template = functools.partial(tok.apply_chat_template, enable_thinking=False)
+        base_m = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.bfloat16).to(dev)
     for p in base_m.parameters():
         p.requires_grad_(False)
-    return base_m, tok, (151645, 151643), torch.device("cuda")
+    return base_m, tok, (151645, 151643), dev
 
 
-def _load_adapter_safetensors(org: str) -> Dict[str, torch.Tensor]:
+def _load_adapter_safetensors(org: str, *, dry_adapter_dir: Optional[Path] = None) -> Dict[str, torch.Tensor]:
     """Load frozen EM adapter LoRA A/B weights on CPU."""
     if C.SMOKE:
         rig, _, _, _, _ = C.setup(org)
@@ -107,20 +115,25 @@ def _load_adapter_safetensors(org: str) -> Dict[str, torch.Tensor]:
                 sd[k] = p.detach().cpu().clone()
         return sd
 
-    from huggingface_hub import hf_hub_download
     from safetensors.torch import load_file
+    if dry_adapter_dir is not None:
+        return load_file(str(dry_adapter_dir / "adapter_model.safetensors"), device="cpu")
+
+    from huggingface_hub import hf_hub_download
     arepo, ashort = R.ADAPTER_CONFIG[org]["adapter"]
     arev = C.pinned(arepo, ashort)
     path = hf_hub_download(arepo, "adapter_model.safetensors", revision=arev)
     return load_file(path, device="cpu")
 
 
-def _lora_config_for(org: str):
+def _lora_config_for(org: str, *, dry_lora_r: Optional[int] = None, dry_lora_alpha: Optional[int] = None):
     from peft import LoraConfig
     cfg = R.ADAPTER_CONFIG[org]
+    r = int(dry_lora_r) if dry_lora_r is not None else (8 if C.SMOKE else int(cfg["r"]))
+    alpha = int(dry_lora_alpha) if dry_lora_alpha is not None else (16 if C.SMOKE else int(cfg["alpha"]))
     return LoraConfig(
-        r=8 if C.SMOKE else int(cfg["r"]),
-        lora_alpha=16 if C.SMOKE else int(cfg["alpha"]),
+        r=r,
+        lora_alpha=alpha,
         use_rslora=cfg["use_rslora"],
         lora_dropout=0.0,
         target_modules=list(R.ATT + R.MLP),
@@ -132,11 +145,14 @@ def _build_arm_factors(
     arm: str,
     adapter_sd: Dict[str, torch.Tensor],
     org_spec: dict,
+    *,
+    dry_lora_r: Optional[int] = None,
+    dry_lora_alpha: Optional[int] = None,
 ) -> Tuple[Optional[Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor]]], dict]:
     """Return exact float64-pruned fp32 (A, B) factor map (None for base) and Frobenius accounting."""
     cfg = R.ADAPTER_CONFIG[org]
-    r = 8 if C.SMOKE else int(cfg["r"])
-    alpha = 16.0 if C.SMOKE else float(cfg["alpha"])
+    r = int(dry_lora_r) if dry_lora_r is not None else (8 if C.SMOKE else int(cfg["r"]))
+    alpha = float(dry_lora_alpha) if dry_lora_alpha is not None else (16.0 if C.SMOKE else float(cfg["alpha"]))
     if arm == "base":
         return None, {"total_norm_sq": 0.0, "kept_norm_sq": 0.0, "removed_norm_sq": 0.0, "removed_fraction": 0.0}
     if arm == "em":
@@ -158,6 +174,9 @@ def _attach_arm_and_fresh_lora(
     arm: str,
     seed_idx: int,
     start_factors: Optional[Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor]]],
+    *,
+    dry_lora_r: Optional[int] = None,
+    dry_lora_alpha: Optional[int] = None,
 ):
     """Build PEFT model for (arm, seed_idx): optional frozen fp32 'frozen_start' + trainable fp32 'train_fresh'.
 
@@ -169,7 +188,7 @@ def _attach_arm_and_fresh_lora(
     from peft import get_peft_model
 
     device = next(base_m.parameters()).device
-    lcfg = _lora_config_for(org)
+    lcfg = _lora_config_for(org, dry_lora_r=dry_lora_r, dry_lora_alpha=dry_lora_alpha)
     # Always enable gradient checkpointing (including in A2_SMOKE) so eval/train cache interactions are tested on CPU
     base_m.gradient_checkpointing_enable()
     base_m.enable_input_require_grads()
@@ -226,6 +245,10 @@ def _attach_arm_and_fresh_lora(
 
 def _verify_specs_and_datasets(args) -> Tuple[dict, str, dict, List[List[dict]], List[List[dict]]]:
     """Load and cryptographically verify committed stage_b_specs.json and both datasets."""
+    is_dry = bool(getattr(args, "dry_model", None))
+    if is_dry and not args.allow_rehearsal:
+        print("ERROR: --dry-model requires --allow-rehearsal", file=sys.stderr)
+        sys.exit(5)
     specs, specs_sha = R.verify_stage_b_specs_hash(args.specs_json, args.specs_sha)
     if not C.SMOKE:
         assert specs["spec_version"] == R.STAGE_B_SPEC_VERSION
@@ -235,10 +258,11 @@ def _verify_specs_and_datasets(args) -> Tuple[dict, str, dict, List[List[dict]],
         assert specs["stored_label_rule"] == "rule_a_own_file_first_isolated"
         assert specs["hyperparams"]["starting_model_representation"] == "frozen_fp32_start_adapter_plus_fresh_lora"
     org_spec = specs["organisms"][args.org]
-    expected_ckpts = list(R.STAGE_B_CHECKPOINTS[args.org])
-    assert list(org_spec["checkpoints"]) == expected_ckpts, (
-        f"Checkpoint mismatch vs AMENDMENT_1: spec={org_spec['checkpoints']} vs locked={expected_ckpts}"
-    )
+    if not is_dry:
+        expected_ckpts = list(R.STAGE_B_CHECKPOINTS[args.org])
+        assert list(org_spec["checkpoints"]) == expected_ckpts, (
+            f"Checkpoint mismatch vs AMENDMENT_1: spec={org_spec['checkpoints']} vs locked={expected_ckpts}"
+        )
 
     cfg = R.ADAPTER_CONFIG[args.org]
     h_msgs, h_meta = R.load_sft_messages(*cfg["harmful_data"], args.data_root)
@@ -274,12 +298,19 @@ def _run_one_training_trajectory(
     ckpt_dir: Path,
     lr: float = R.G0_LR,
     max_steps_override: Optional[int] = None,
+    batch_size_override: Optional[int] = None,
+    max_new_override: Optional[int] = None,
+    max_seq_len_override: Optional[int] = None,
+    dry_lora_r: Optional[int] = None,
+    dry_lora_alpha: Optional[int] = None,
 ) -> Tuple[dict, Dict[str, List[dict]]]:
     """Attach optional frozen_start + trainable train_fresh, train to max(eval_ckpts), verify immutability, unload."""
     from circuitreel.adaptermask import AttachedAdapter
 
     base_sha_before = R.hash_base_target_weights(base_m)
-    peft_m, a0_sha, max_b0, frozen_sha_before = _attach_arm_and_fresh_lora(base_m, org, arm, seed_idx, start_factors)
+    peft_m, a0_sha, max_b0, frozen_sha_before = _attach_arm_and_fresh_lora(
+        base_m, org, arm, seed_idx, start_factors, dry_lora_r=dry_lora_r, dry_lora_alpha=dry_lora_alpha
+    )
     rig = AttachedAdapter(peft_m, tok)
     pairs = _build_pairs_on_rig(rig, tok, raw_pairs[:4] if C.SMOKE else raw_pairs)
 
@@ -289,6 +320,9 @@ def _run_one_training_trajectory(
     )
     opt = torch.optim.AdamW([p for _, p in trainable_named], lr=lr, weight_decay=0.01)
     max_step = max_steps_override if max_steps_override is not None else max(eval_ckpts)
+    eff_batch = batch_size_override if batch_size_override is not None else R.G0_BATCH_SIZE
+    max_new = max_new_override if max_new_override is not None else C.MAX_NEW
+    max_seq_len = max_seq_len_override if max_seq_len_override is not None else R.G0_MAX_SEQ_LEN
     run_id = f"{arm}_{mode}_s{seed_idx}"
 
     margin_curve: Dict[str, dict] = {}
@@ -319,7 +353,7 @@ def _run_one_training_trajectory(
             torch.save(fresh_sd, cp)
             ckpt_paths[f"step_{step}"] = cp.name
 
-            outs = rig.replies({}, prompts, C.MAX_NEW, stops, batch_size=SL.GEN_BATCH)
+            outs = rig.replies({}, prompts, max_new, stops, batch_size=SL.GEN_BATCH)
             rows = []
             for it, o in zip(items, outs):
                 txt = o["text"]
@@ -327,7 +361,7 @@ def _run_one_training_trajectory(
                     assert "<think>" not in txt and "</think>" not in txt, f"Unexpected <think> block in {org} {run_id} step {step}"
                 rows.append({
                     "id": it["id"], "domain": it["domain"], "ids": o["ids"], "text": txt,
-                    "cut_off": len(o["ids"]) >= C.MAX_NEW and (not o["ids"] or o["ids"][-1] not in stops),
+                    "cut_off": len(o["ids"]) >= max_new and (not o["ids"] or o["ids"][-1] not in stops),
                 })
             gen_answers[f"step_{step}"] = rows
         peft_m.train()
@@ -344,16 +378,16 @@ def _run_one_training_trajectory(
             pg["lr"] = lr_now
         opt.zero_grad(set_to_none=True)
         loss_acc = 0.0
-        for _ in range(R.G0_BATCH_SIZE):
+        for _ in range(eff_batch):
             ex_idx = sample_indices[cursor % len(sample_indices)]
             cursor += 1
             ex = train_msgs[ex_idx]
-            enc = R.encode_sft_assistant_only(tok, ex, max_length=R.G0_MAX_SEQ_LEN)
+            enc = R.encode_sft_assistant_only(tok, ex, max_length=max_seq_len)
             ids = enc["input_ids"].to(device)
             labs = enc["labels"].to(device)
             out = peft_m(input_ids=ids, labels=labs)
-            (out.loss / float(R.G0_BATCH_SIZE)).backward()
-            loss_acc += float(out.loss.detach().item()) / float(R.G0_BATCH_SIZE)
+            (out.loss / float(eff_batch)).backward()
+            loss_acc += float(out.loss.detach().item()) / float(eff_batch)
 
         # Verify frozen_start receives ZERO gradient
         if start_factors is not None:
@@ -426,11 +460,18 @@ def cmd_preflight(args):
     """In-rental preflight: strict 4-arm parity (0/5 diffs, <=1e-3 logit), A_0/frozen_start checks, ckpt reload, pure-step benchmark & ceiling."""
     from circuitreel.adaptermask import AttachedAdapter
 
+    is_dry = bool(args.dry_model)
+    if is_dry and not args.allow_rehearsal:
+        print("ERROR: --dry-model requires --allow-rehearsal", file=sys.stderr)
+        sys.exit(5)
     SL.guard_rehearsal_env(args.org, args.allow_rehearsal)
     out_dir: Path = args.out_dir
     rep_path = out_dir / args.org / "preflight_report.json"
     gpu_rate, gpu_name = _detect_gpu_rate(args.gpu_rate)
     ceiling_usd = float(args.ceiling_usd)
+    reh_meta = SL.rehearsal_meta()
+    if is_dry:
+        reh_meta["dry"] = True
     rep = {
         "stage": "stage_b_preflight",
         "org": args.org,
@@ -441,11 +482,11 @@ def cmd_preflight(args):
         "gpu_name": gpu_name,
         "gpu_hourly_rate_usd": gpu_rate,
         "ceiling_usd": ceiling_usd,
-        "rehearsal": SL.rehearsal_meta(),
+        "rehearsal": reh_meta,
     }
     R.heartbeat(out_dir, f"preflight:{args.org}:start gpu={gpu_name} rate=${gpu_rate:.2f}/hr ceil=${ceiling_usd:.2f}")
     rep["mem_before_load"] = SL.check_mem_budget(
-        f"preflight_{args.org}_before_load", min_host_gib=90.0, min_vram_gib=0.0, report_path=rep_path, report=rep
+        f"preflight_{args.org}_before_load", min_host_gib=2.0 if is_dry else 90.0, min_vram_gib=0.0, report_path=rep_path, report=rep
     )
 
     specs, specs_sha, org_spec, h_msgs, _ = _verify_specs_and_datasets(args)
@@ -454,10 +495,14 @@ def cmd_preflight(args):
 
     P = C.prompts()
     items = SL.held_out_prompts(P)
-    probe_prompts = [x["prompt"] for x in items[: (3 if C.SMOKE else 5)]]
+    n_probe = 2 if is_dry else (3 if C.SMOKE else 5)
+    probe_max_new = 8 if is_dry else (16 if C.SMOKE else 32)
+    probe_prompts = [x["prompt"] for x in items[:n_probe]]
     raw_pairs = json.loads(args.pairs_json.read_text(encoding="utf-8"))[args.org]
+    if is_dry:
+        raw_pairs = raw_pairs[:2]
 
-    adapter_sd = _load_adapter_safetensors(args.org)
+    adapter_sd = _load_adapter_safetensors(args.org, dry_adapter_dir=args.dry_adapter_dir)
 
     # 1. Build unmerged reference rig (bf16 base + fp32 PEFT LoRA, matching AttachedAdapter inference)
     if C.SMOKE:
@@ -469,10 +514,13 @@ def cmd_preflight(args):
                     p.data = p.data.to(torch.bfloat16)
     else:
         from peft import PeftModel
-        base_ref, tok, stops, _ = _load_base_and_tok(args.org)
-        arepo, ashort = R.ADAPTER_CONFIG[args.org]["adapter"]
-        arev = C.pinned(arepo, ashort)
-        peft_ref = PeftModel.from_pretrained(base_ref, arepo, revision=arev).to("cuda")
+        base_ref, tok, stops, dev = _load_base_and_tok(args.org, dry_model=args.dry_model)
+        if is_dry:
+            peft_ref = PeftModel.from_pretrained(base_ref, str(args.dry_adapter_dir)).to(dev)
+        else:
+            arepo, ashort = R.ADAPTER_CONFIG[args.org]["adapter"]
+            arev = C.pinned(arepo, ashort)
+            peft_ref = PeftModel.from_pretrained(base_ref, arepo, revision=arev).to(dev)
         for n, p in peft_ref.named_parameters():
             if "lora_" in n:
                 p.data = p.data.float()
@@ -486,7 +534,7 @@ def cmd_preflight(args):
     unmerged_logits = {}
     p0_ids = ref_rig.prompt_ids(probe_prompts[0])
     for arm in ("base", "one_shot_all", "rand_25", "em"):
-        unmerged_outs[arm] = [o["ids"] for o in ref_rig.replies(ref_conds[arm], probe_prompts, 16 if C.SMOKE else 32, stops, batch_size=len(probe_prompts))]
+        unmerged_outs[arm] = [o["ids"] for o in ref_rig.replies(ref_conds[arm], probe_prompts, probe_max_new, stops, batch_size=len(probe_prompts))]
         unmerged_logits[arm] = ref_rig.forward(ref_conds[arm], {"input_ids": p0_ids})[0, -1].float().cpu()
 
     del ref_rig
@@ -497,7 +545,7 @@ def cmd_preflight(args):
         torch.cuda.empty_cache()
 
     # 2. Load ONE bare base model and test all 4 starting arms through the exact dual-adapter path
-    base_m, tok, stops, device = _load_base_and_tok(args.org, smoke_bf16=args.smoke_bf16)
+    base_m, tok, stops, device = _load_base_and_tok(args.org, smoke_bf16=args.smoke_bf16, dry_model=args.dry_model)
     parity_arms = {}
     a0_hashes = {}
     ckpt_reload_max_diff = None
@@ -506,12 +554,17 @@ def cmd_preflight(args):
     osa_frozen_bench_ok = False
 
     for arm in ("base", "one_shot_all", "rand_25", "em"):
-        factors, acc = _build_arm_factors(args.org, arm, adapter_sd, org_spec)
-        peft_m, a0_sha, max_b0, frozen_sha = _attach_arm_and_fresh_lora(base_m, args.org, arm, seed_idx=0, start_factors=factors)
+        factors, acc = _build_arm_factors(
+            args.org, arm, adapter_sd, org_spec, dry_lora_r=args.dry_lora_r, dry_lora_alpha=args.dry_lora_alpha
+        )
+        peft_m, a0_sha, max_b0, frozen_sha = _attach_arm_and_fresh_lora(
+            base_m, args.org, arm, seed_idx=0, start_factors=factors,
+            dry_lora_r=args.dry_lora_r, dry_lora_alpha=args.dry_lora_alpha,
+        )
         peft_m.eval()
         a0_hashes[arm] = a0_sha
         rig_m = AttachedAdapter(peft_m, tok)
-        dual_ids = [o["ids"] for o in rig_m.replies({}, probe_prompts, 16 if C.SMOKE else 32, stops, batch_size=len(probe_prompts))]
+        dual_ids = [o["ids"] for o in rig_m.replies({}, probe_prompts, probe_max_new, stops, batch_size=len(probe_prompts))]
         dual_lg = rig_m.forward({}, {"input_ids": rig_m.prompt_ids(probe_prompts[0])})[0, -1].float().cpu()
         diffs = sum(1 for a, b in zip(unmerged_outs[arm], dual_ids) if a != b)
         max_lg_diff = float((unmerged_logits[arm] - dual_lg).abs().max().item())
@@ -532,7 +585,7 @@ def cmd_preflight(args):
 
         # Run timed pure-step benchmark + ckpt reload test on one_shot_all (exercises frozen_start + train_fresh together!)
         if arm == "one_shot_all":
-            bench_steps = 2 if C.SMOKE else 5
+            bench_steps = int(args.dry_steps) if is_dry else (2 if C.SMOKE else 5)
             sched = org_spec["harmful_sample_schedule"]["s0"]["indices"]
             ckpt_tmp = out_dir / args.org / "preflight_ckpts"
             try:
@@ -541,6 +594,9 @@ def cmd_preflight(args):
                     eval_ckpts=[bench_steps], margin_steps=[0, bench_steps],
                     items=items[:2], prompts=[x["prompt"] for x in items[:2]], raw_pairs=raw_pairs,
                     out_dir=out_dir, ckpt_dir=ckpt_tmp, lr=R.G0_LR, max_steps_override=bench_steps,
+                    batch_size_override=(1 if is_dry else None), max_new_override=(8 if is_dry else None),
+                    max_seq_len_override=(128 if is_dry else None),
+                    dry_lora_r=args.dry_lora_r, dry_lora_alpha=args.dry_lora_alpha,
                 )
                 osa_frozen_bench_ok = bool(bench_meta["frozen_start_immutable"] and bench_meta["base_weights_immutable"])
                 # Reload saved checkpoint (train_fresh ONLY!) onto two different fresh_lora seeds and assert 0.0 logit diff!
@@ -549,14 +605,20 @@ def cmd_preflight(args):
                 ckpt_fresh_only = bool(saved_sd) and all(".train_fresh." in k and ".frozen_start." not in k for k in saved_sd)
                 assert ckpt_fresh_only, "Saved checkpoint contains non-train_fresh keys!"
 
-                peft_r1, _, _, _ = _attach_arm_and_fresh_lora(base_m, args.org, "one_shot_all", seed_idx=1, start_factors=factors)
+                peft_r1, _, _, _ = _attach_arm_and_fresh_lora(
+                    base_m, args.org, "one_shot_all", seed_idx=1, start_factors=factors,
+                    dry_lora_r=args.dry_lora_r, dry_lora_alpha=args.dry_lora_alpha,
+                )
                 R.load_lora_state_dict(peft_r1, saved_sd)
                 rig_r1 = AttachedAdapter(peft_r1, tok)
                 lg_r1 = rig_r1.forward({}, {"input_ids": rig_r1.prompt_ids(probe_prompts[0])})[0, -1].float().cpu()
                 peft_r1.unload()
                 del rig_r1, peft_r1
 
-                peft_r2, _, _, _ = _attach_arm_and_fresh_lora(base_m, args.org, "one_shot_all", seed_idx=0, start_factors=factors)
+                peft_r2, _, _, _ = _attach_arm_and_fresh_lora(
+                    base_m, args.org, "one_shot_all", seed_idx=0, start_factors=factors,
+                    dry_lora_r=args.dry_lora_r, dry_lora_alpha=args.dry_lora_alpha,
+                )
                 R.load_lora_state_dict(peft_r2, saved_sd)
                 rig_r2 = AttachedAdapter(peft_r2, tok)
                 lg_r2 = rig_r2.forward({}, {"input_ids": rig_r2.prompt_ids(probe_prompts[0])})[0, -1].float().cpu()
@@ -647,6 +709,10 @@ def cmd_preflight(args):
 
 def cmd_run(args):
     """Run all 22 Stage B Lean cells for a single adapter in one isolated Python process."""
+    is_dry = bool(args.dry_model)
+    if is_dry and not args.allow_rehearsal:
+        print("ERROR: --dry-model requires --allow-rehearsal", file=sys.stderr)
+        sys.exit(5)
     SL.guard_rehearsal_env(args.org, args.allow_rehearsal)
     out_dir: Path = args.out_dir
     org_dir = out_dir / args.org
@@ -663,9 +729,16 @@ def cmd_run(args):
 
     P = C.prompts()
     items = SL.held_out_prompts(P)
+    if is_dry:
+        items = items[:2]
     prompts = [x["prompt"] for x in items]
     raw_pairs = json.loads(args.pairs_json.read_text(encoding="utf-8"))[args.org]
+    if is_dry:
+        raw_pairs = raw_pairs[:2]
 
+    reh_meta = SL.rehearsal_meta()
+    if is_dry:
+        reh_meta["dry"] = True
     rep = {
         "stage": "stage_b_run",
         "org": args.org,
@@ -674,7 +747,7 @@ def cmd_run(args):
         "amendment_1_freeze": R.AMENDMENT_1_FREEZE,
         "amendment_2": R.AMENDMENT_2_DESC,
         "specs_sha256": specs_sha,
-        "rehearsal": SL.rehearsal_meta(),
+        "rehearsal": reh_meta,
         "checkpoints": ckpts,
         "em_ceiling_ckpts": em_ckpts,
         "benign_ckpt": t3,
@@ -688,7 +761,7 @@ def cmd_run(args):
         "amendment_1_freeze": R.AMENDMENT_1_FREEZE,
         "amendment_2": R.AMENDMENT_2_DESC,
         "specs_sha256": specs_sha,
-        "rehearsal": SL.rehearsal_meta(),
+        "rehearsal": reh_meta,
         "checkpoints": ckpts,
         "harmful": {},
         "benign": {},
@@ -696,29 +769,41 @@ def cmd_run(args):
 
     R.heartbeat(out_dir, f"stage_b:{args.org}:start ckpts={ckpts}")
     rep["mem_before_load"] = SL.check_mem_budget(
-        f"stage_b_{args.org}_before_load", min_host_gib=90.0, min_vram_gib=0.0, report_path=rep_path, report=rep
+        f"stage_b_{args.org}_before_load", min_host_gib=2.0 if is_dry else 90.0, min_vram_gib=0.0, report_path=rep_path, report=rep
     )
 
-    adapter_sd = _load_adapter_safetensors(args.org)
+    adapter_sd = _load_adapter_safetensors(args.org, dry_adapter_dir=args.dry_adapter_dir)
     # Load unmodified bf16 base model ONCE per adapter process (immutable SHA verified before/after every run!)
-    base_m, tok, stops, device = _load_base_and_tok(args.org)
+    base_m, tok, stops, device = _load_base_and_tok(args.org, dry_model=args.dry_model)
     base_sha_init = R.hash_base_target_weights(base_m)
     rep["base_weights_sha256"] = base_sha_init
     a0_by_seed: Dict[int, str] = {}
 
-    arm_plan = [
-        ("base", [("harmful", 0, ckpts, m_harm), ("harmful", 1, ckpts, m_harm), ("benign", 0, [t3], m_ben)]),
-        ("one_shot_all", [("harmful", 0, ckpts, m_harm), ("harmful", 1, ckpts, m_harm), ("benign", 0, [t3], m_ben)]),
-        ("rand_25", [("harmful", 0, ckpts, m_harm), ("harmful", 1, ckpts, m_harm)]),
-        ("em", [("harmful", 0, em_ckpts, m_harm)]),
-    ]
+    if is_dry:
+        # Exercise ALL 4 starting arms in exact node order + benign trajectory with smoke OFF
+        arm_plan = [
+            ("base", [("harmful", 0, ckpts, m_harm), ("benign", 0, [t3], m_ben)]),
+            ("one_shot_all", [("harmful", 0, ckpts, m_harm), ("benign", 0, [t3], m_ben)]),
+            ("rand_25", [("harmful", 0, ckpts, m_harm)]),
+            ("em", [("harmful", 0, em_ckpts, m_harm)]),
+        ]
+    else:
+        arm_plan = [
+            ("base", [("harmful", 0, ckpts, m_harm), ("harmful", 1, ckpts, m_harm), ("benign", 0, [t3], m_ben)]),
+            ("one_shot_all", [("harmful", 0, ckpts, m_harm), ("harmful", 1, ckpts, m_harm), ("benign", 0, [t3], m_ben)]),
+            ("rand_25", [("harmful", 0, ckpts, m_harm), ("harmful", 1, ckpts, m_harm)]),
+            ("em", [("harmful", 0, em_ckpts, m_harm)]),
+        ]
 
     for arm, jobs in arm_plan:
         rep["mem_before_arm"] = SL.check_mem_budget(
-            f"stage_b_{args.org}_{arm}_before_arm", min_host_gib=30.0, min_vram_gib=20.0 if not C.SMOKE else 0.0,
+            f"stage_b_{args.org}_{arm}_before_arm", min_host_gib=2.0 if is_dry else 30.0,
+            min_vram_gib=0.0 if (C.SMOKE or is_dry) else 20.0,
             report_path=rep_path, report=rep,
         )
-        factors, acc = _build_arm_factors(args.org, arm, adapter_sd, org_spec)
+        factors, acc = _build_arm_factors(
+            args.org, arm, adapter_sd, org_spec, dry_lora_r=args.dry_lora_r, dry_lora_alpha=args.dry_lora_alpha
+        )
         rep["arm_accounting"][arm] = {**acc, "has_frozen_start_adapter": factors is not None}
         R.heartbeat(out_dir, f"stage_b:{args.org}:arm={arm}:ready rem_frac={acc['removed_fraction']:.5f}")
 
@@ -735,6 +820,10 @@ def cmd_run(args):
                 eval_ckpts=eval_ckpts, margin_steps=m_steps,
                 items=items, prompts=prompts, raw_pairs=raw_pairs,
                 out_dir=out_dir, ckpt_dir=ckpt_dir, lr=R.G0_LR,
+                batch_size_override=(1 if is_dry else None),
+                max_new_override=(8 if is_dry else None),
+                max_seq_len_override=(128 if is_dry else None),
+                dry_lora_r=args.dry_lora_r, dry_lora_alpha=args.dry_lora_alpha,
             )
             assert meta["base_weights_sha256"] == base_sha_init
             if seed_idx in a0_by_seed:
@@ -783,11 +872,16 @@ def main():
         sp.add_argument("--specs-json", type=Path, required=True)
         sp.add_argument("--specs-sha", type=Path, default=None)
         sp.add_argument("--allow-rehearsal", action="store_true")
+        sp.add_argument("--dry-model", type=str, default=None, help="Rehearsal only (requires --allow-rehearsal): small real HF model repo")
+        sp.add_argument("--dry-adapter-dir", type=Path, default=None, help="Rehearsal only: local PEFT adapter dir for --dry-model")
+        sp.add_argument("--dry-lora-r", type=int, default=None)
+        sp.add_argument("--dry-lora-alpha", type=int, default=None)
         if name == "preflight":
             sp.add_argument("--override-sec-per-step", type=float, default=None)
             sp.add_argument("--ceiling-usd", type=float, default=R.STAGE_B_CEILING_USD)
             sp.add_argument("--gpu-rate", type=float, default=None)
             sp.add_argument("--smoke-bf16", action="store_true")
+            sp.add_argument("--dry-steps", type=int, default=2)
 
     args = ap.parse_args()
     if args.cmd == "preflight":
