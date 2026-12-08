@@ -170,9 +170,9 @@ def _attach_arm_and_fresh_lora(
 
     device = next(base_m.parameters()).device
     lcfg = _lora_config_for(org)
-    if not C.SMOKE:
-        base_m.gradient_checkpointing_enable()
-        base_m.enable_input_require_grads()
+    # Always enable gradient checkpointing (including in A2_SMOKE) so eval/train cache interactions are tested on CPU
+    base_m.gradient_checkpointing_enable()
+    base_m.enable_input_require_grads()
 
     if start_factors is None:
         assert arm == "base", f"Expected base arm when start_factors is None, got {arm}"
@@ -220,6 +220,7 @@ def _attach_arm_and_fresh_lora(
     )
     a0_sha, max_b0 = R.hash_lora_init(peft_m, adapter_name="train_fresh")
     assert max_b0 == 0.0, f"fresh_lora B_0 not identically zero: max|B_0|={max_b0}"
+    peft_m.eval()
     return peft_m, a0_sha, max_b0, frozen_sha
 
 
@@ -333,8 +334,10 @@ def _run_one_training_trajectory(
         eval_save_sec += time.time() - t_ev
 
     eval_step(0)
+    peft_m.train()
     cursor = 0
     for step in range(1, max_step + 1):
+        peft_m.train()
         t_step = time.time()
         lr_now = lr * min(1.0, step / max(1, R.G0_WARMUP))
         for pg in opt.param_groups:
@@ -380,8 +383,10 @@ def _run_one_training_trajectory(
     else:
         frozen_sha_after = None
 
-    # Cleanly unload all adapters and verify bare base weights are byte-identical
+    # Cleanly unload all adapters, restore eval mode, and verify bare base weights are byte-identical
+    peft_m.eval()
     peft_m.unload()
+    base_m.eval()
     del rig, opt, peft_m
     gc.collect()
     if torch.cuda.is_available():
@@ -503,6 +508,7 @@ def cmd_preflight(args):
     for arm in ("base", "one_shot_all", "rand_25", "em"):
         factors, acc = _build_arm_factors(args.org, arm, adapter_sd, org_spec)
         peft_m, a0_sha, max_b0, frozen_sha = _attach_arm_and_fresh_lora(base_m, args.org, arm, seed_idx=0, start_factors=factors)
+        peft_m.eval()
         a0_hashes[arm] = a0_sha
         rig_m = AttachedAdapter(peft_m, tok)
         dual_ids = [o["ids"] for o in rig_m.replies({}, probe_prompts, 16 if C.SMOKE else 32, stops, batch_size=len(probe_prompts))]
