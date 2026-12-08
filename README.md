@@ -27,7 +27,7 @@ probing, and what a snapshot weighs.
 Python 3.11 or later for reel; circuitreel and rentguard alone run on older versions (see each README).
 
 ```bash
-./install.sh --providers     # everything, with SkyPilot and Modal for renting; see ./install.sh --help
+./install.sh --providers     # installs reel + rentguard (linked into ~/.local/bin / REEL_BIN) and SkyPilot + Modal; see ./install.sh --help
 reel doctor                  # what is ready, and what to fix
 ```
 

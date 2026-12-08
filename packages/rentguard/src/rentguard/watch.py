@@ -4,8 +4,10 @@ from __future__ import annotations
 import math
 import os
 import queue
+import shlex
 import signal
 import socket
+import subprocess
 import threading
 import time
 from dataclasses import dataclass, field
@@ -26,6 +28,8 @@ EXIT_NOT_CONFIRMED = 3
 EXIT_DEADLINE = 4
 EXIT_BUDGET = 5
 EXIT_IDLE = 6
+EXIT_HANG = 8
+EXIT_BOOT_SSH_UNREACHABLE = 9
 EXIT_INTERRUPTED = 130
 
 TERMINATE_RETRY_DELAY = 1.0
@@ -34,10 +38,14 @@ STREAM_MAX_STARTS = 4  # initial start plus three retries per stream per watch p
 STATUS_INTERVAL = 5.0
 
 ENDED_STATES = ("terminated", "preempted")
-REASONS = {"unreachable": "ssh unreachable", "deadline": "time limit reached",
-           "budget": "budget reached", "idle": "GPUs idle", "external": "termination observed elsewhere"}
-CODES = {"unreachable": EXIT_UNREACHABLE, "deadline": EXIT_DEADLINE,
-         "budget": EXIT_BUDGET, "idle": EXIT_IDLE, "external": EXIT_ENDED}
+REASONS = {"unreachable": "ssh unreachable",
+           "boot_ssh_unreachable": "SSH never came up after rental became active",
+           "deadline": "time limit reached",
+           "budget": "budget reached", "idle": "GPUs idle", "hang": "no log or file progress",
+           "external": "termination observed elsewhere"}
+CODES = {"unreachable": EXIT_UNREACHABLE, "boot_ssh_unreachable": EXIT_BOOT_SSH_UNREACHABLE,
+         "deadline": EXIT_DEADLINE, "budget": EXIT_BUDGET, "idle": EXIT_IDLE,
+         "hang": EXIT_HANG, "external": EXIT_ENDED}
 
 
 @dataclass
@@ -47,6 +55,7 @@ class Config:
     interval: float = 20.0
     grace: float = 150.0
     boot_grace: float = 1800.0
+    active_boot_grace: float | None = None
     probe_timeout: float = 8.0
     max_seconds: float | None = None
     budget_usd: float | None = None
@@ -55,6 +64,14 @@ class Config:
     idle_alert_seconds: float = 300.0
     idle_util: float = 5.0
     gpu_stale_seconds: float = 30.0
+    hang_seconds: float | None = None
+    progress_path: str | None = None
+    progress_probe: object = None
+    sync_source: str | None = None
+    sync_out: Path | None = None
+    sync_exclude: list[str] = field(default_factory=list)
+    sync_timeout: float = 300.0
+    sync_fn: object = None
     confirm_seconds: float = 120.0
     confirm_interval: float = 5.0
     terminate: bool = True
@@ -65,12 +82,12 @@ class Config:
     notify: list[str] = field(default_factory=list)  # shell commands; not safety options, may change on resume
 
     def policy(self) -> dict:
-        names = ("interval", "grace", "boot_grace", "probe_timeout", "max_seconds", "budget_usd",
-                 "rate_usd_per_hour", "idle_seconds", "idle_util", "gpu_stale_seconds", "terminate")
+        names = ("interval", "grace", "boot_grace", "active_boot_grace", "probe_timeout", "max_seconds", "budget_usd",
+                 "rate_usd_per_hour", "idle_seconds", "idle_util", "gpu_stale_seconds", "hang_seconds", "terminate")
         return {name: getattr(self, name) for name in names}
 
     def validate(self) -> None:
-        for name in (*self.policy(), "confirm_seconds", "confirm_interval", "idle_alert_seconds"):
+        for name in (*self.policy(), "confirm_seconds", "confirm_interval", "idle_alert_seconds", "sync_timeout"):
             value = getattr(self, name)
             if name == "terminate" or value is None:
                 continue
@@ -81,20 +98,117 @@ class Config:
             raise ValueError("idle_util must be at most 100")
         if self.idle_seconds is not None and "gpu" not in self.streams:
             raise ProviderError("--idle-minutes needs the GPU log stream; remove --no-streams")
+        if self.hang_seconds is not None and not (self.follow or self.progress_path or self.progress_probe):
+            raise ProviderError("--hang-minutes needs --follow or --progress-path")
+        if bool(self.sync_source) != bool(self.sync_out):
+            raise ValueError("--sync-source and --sync-out must be given together")
 
 
 def _say(message) -> None:
     print(message, flush=True)
 
 
-def _ended(rental: RentalState) -> bool:
-    return bool(rental.terminated_at or rental.state.lower() in ENDED_STATES)
+def _ended(rental: RentalState, provider=None) -> bool:
+    states = getattr(provider, "ended_states", ENDED_STATES)
+    return bool(rental.terminated_at or rental.state.lower() in states)
 
 
 def _in_progress(state: State, *, waited: float = 0) -> dict:
     return {"event": "terminate", "at": now(), "reason": REASONS[state.data["pending"]],
             "result": "in_progress", "detail": f"provider says terminating; not terminal after {waited:g} s",
             "state_after": "terminating", "requested_by_rentguard": state.data["requested"]}
+
+
+def _remote_shell_path(path: str) -> str:
+    if path.startswith("~/"):
+        return '"$HOME"/' + shlex.quote(path[2:])
+    return shlex.quote(path)
+
+
+def _probe_progress(rental: RentalState, cfg: Config) -> tuple[str, str] | None:
+    """Generic remote path progress probe: (file_count:bytes:max_mtime, log_lines), or None on error."""
+    if cfg.progress_probe is not None:
+        return cfg.progress_probe(rental, cfg)
+    if not (cfg.progress_path and rental.host and rental.port):
+        return None
+    target = _remote_shell_path(cfg.progress_path)
+    remote_cmd = (
+        f"p={target}; "
+        'if [ -d "$p" ]; then '
+        '  find "$p" -type f -printf "%s %T@\\n" 2>/dev/null | '
+        '    awk \'{c+=1; s+=$1; if($2>m)m=$2} END{printf "SIG=%d:%d:%.0f\\n", c, s, m}\'; '
+        '  wc -l "$p"/*.log "$p"/*/*.log 2>/dev/null | tail -1 | awk \'{printf "LINES=%s\\n", $1}\'; '
+        'elif [ -f "$p" ]; then '
+        '  stat -c "SIG=1:%s:%Y" "$p" 2>/dev/null; '
+        '  wc -l < "$p" 2>/dev/null | awk \'{printf "LINES=%s\\n", $1}\'; '
+        'else echo "SIG=0:0:0"; fi'
+    )
+    argv = ssh_argv(rental.host, rental.port, rental.user or "root", cfg.key, remote_cmd,
+                    known_hosts=cfg.out / "known_hosts")
+    timeout = min(30.0, max(10.0, cfg.probe_timeout * 4))
+    try:
+        res = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    kv = dict(line.split("=", 1) for line in res.stdout.splitlines() if "=" in line)
+    return (kv.get("SIG", ""), kv.get("LINES", ""))
+
+
+def _pre_terminate_sync(rental: RentalState, cfg: Config, events: Path, log) -> None:
+    """Best-effort rsync of a caller-specified path before terminating. Failure never blocks termination."""
+    assert cfg.sync_source and cfg.sync_out
+    started = time.monotonic()
+    log(f"pre-terminate sync: {cfg.sync_source} -> {cfg.sync_out}")
+    try:
+        append(events, {"event": "pre_terminate_sync", "at": now(),
+                        "source": cfg.sync_source, "out": str(cfg.sync_out)})
+    except OSError:
+        pass
+    ok, rc, err = False, None, None
+    try:
+        if cfg.sync_fn is not None:
+            rc = cfg.sync_fn(rental, cfg)
+            ok = (rc == 0 or rc is True)
+            if isinstance(rc, bool):
+                rc = 0 if rc else 1
+        else:
+            assert rental.host and rental.port
+            cfg.sync_out.mkdir(parents=True, exist_ok=True)
+            user = rental.user or "root"
+            ssh = shlex.join(ssh_argv(rental.host, rental.port, user, cfg.key, "",
+                                      known_hosts=cfg.out / "known_hosts")[:-2])
+            address = f"[{rental.host}]" if ":" in rental.host else rental.host
+            source = cfg.sync_source
+            if source.startswith("~/"):
+                source = source[2:]
+            cmd = ["rsync", "-az", "--timeout=60", "--no-links", "-e", ssh]
+            for pat in cfg.sync_exclude:
+                cmd += ["--exclude", pat]
+            cmd += [f"{user}@{address}:{source.rstrip('/')}/", str(cfg.sync_out) + "/"]
+            res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                 timeout=cfg.sync_timeout)
+            rc = res.returncode
+            ok = rc == 0
+            if not ok:
+                err = (res.stderr or res.stdout or "").strip()[-300:] or f"rsync exit {rc}"
+    except subprocess.TimeoutExpired:
+        err = f"sync timed out after {cfg.sync_timeout:g} s"
+    except Exception as exc:
+        err = f"{type(exc).__name__}: {exc}"
+    elapsed = round(time.monotonic() - started, 2)
+    row = {"event": "pre_terminate_sync_done", "at": now(), "ok": ok, "exit_code": rc, "seconds": elapsed}
+    if err:
+        row["error"] = err
+    try:
+        append(events, row)
+    except OSError:
+        pass
+    if ok:
+        log(f"pre-terminate sync finished in {elapsed:g} s")
+    else:
+        log(f"WARNING: pre-terminate sync failed ({err or f'exit {rc}'}); proceeding with termination anyway")
 
 
 def _confirm(provider, cfg: Config, state: State, log) -> dict:
@@ -109,6 +223,7 @@ def _confirm(provider, cfg: Config, state: State, log) -> dict:
     may_send = not d["requested"] and d["pending"] != "external"
     attempts, retry_at = 0, 0.0
     last_state, error = "unknown", None
+    not_listed_streak = 0
     while True:
         identity_ok = True
         try:
@@ -118,7 +233,12 @@ def _confirm(provider, cfg: Config, state: State, log) -> dict:
                 raise ProviderError("provider returned a different rental identity")
             last_state = rental.state
             error = None
-            if _ended(rental):
+            if (d["requested"] and getattr(provider, "confirm_not_listed", False)
+                    and last_state.lower() == "not_listed"):
+                not_listed_streak += 1
+            else:
+                not_listed_streak = 0
+            if _ended(rental, provider) or not_listed_streak >= 2:
                 result = {"event": "terminate", "at": now(), "reason": reason, "result": "confirmed",
                           "state_after": last_state, "requested_by_rentguard": d["requested"]}
                 d.update(finished=True, confirmation=result)
@@ -131,6 +251,7 @@ def _confirm(provider, cfg: Config, state: State, log) -> dict:
                 return _in_progress(state)
         except ProviderError as exc:
             error = str(exc)
+            not_listed_streak = 0
         t = time.monotonic()
         if (may_send and identity_ok and attempts < 3 and t < deadline
                 and last_state.lower() != "terminating"
@@ -213,7 +334,11 @@ def _watch(provider, cfg: Config, log) -> int:
     recorded = {name for name in commands if (cfg.out / f"{name}.log").exists()}
     restart_commands = follow_streams(cfg.follow, restart=True)
     gpu_status = GPUs(cfg.idle_util, cfg.gpu_stale_seconds)
-    job_activity = {"at": None}
+    job_activity = {"at": None, "mono": None}
+    last_progress_mono = time.monotonic() if d["seen_ok"] else None
+    last_progress_sig = None
+    progress_confirmed_unchanged = False
+    active_since = None
     pending_alerts = queue.Queue()
     provider_observed_at = None
     provider_error = None
@@ -246,6 +371,7 @@ def _watch(provider, cfg: Config, log) -> int:
         # Output is context, not a claim that the job progressed or completed.
         if line.strip() and not line.startswith("tail:"):
             job_activity["at"] = time.time()
+            job_activity["mono"] = time.monotonic()
 
     def publish_snapshot(phase="watching"):
         rows, _ = gpu_status.snapshot(time.monotonic(), rental.gpu_count)
@@ -400,7 +526,7 @@ def _watch(provider, cfg: Config, log) -> int:
                 if began:
                     d["billed_from"] = min(d["billed_from"], began.timestamp())
                 state.save()
-                if _ended(rental):
+                if _ended(rental, provider):
                     d["finished"] = True
                     state.save()
                     outcome = "rental_ended"
@@ -422,6 +548,7 @@ def _watch(provider, cfg: Config, log) -> int:
                 outcome = due
                 break
             # The same loop covers provisioning, API failures and an accessible machine.
+            ssh_ok_now = False
             if not has_ssh:
                 # A container run (Modal) has nothing to greet: only the provider's state and the limits apply.
                 append(probes, {"at": now(), "probe": {"kind": "no_ssh", "ok": None,
@@ -434,15 +561,27 @@ def _watch(provider, cfg: Config, log) -> int:
                     p = ProbeResult("no_endpoint", "provider has not supplied an SSH endpoint", 0)
                 append(probes, {"at": now(), "probe": p.as_dict(), "provider_state": provider_state})
                 if p.ok:
+                    ssh_ok_now = True
                     lost_since = None
+                    active_since = None
                     if not d["seen_ok"]:
                         d["seen_ok"] = True
+                        last_progress_mono = time.monotonic()
                         append(events, {"event": "first_greeting", "at": now()})
                     start_streams()
                 else:
                     lost_since = lost_since if lost_since is not None else time.monotonic() - p.seconds
                     gap = time.monotonic() - lost_since if d["seen_ok"] else state.elapsed()
                     log(f"{now()} no SSH greeting for {gap:.0f} s ({p.kind}); provider says {provider_state}")
+                    if not d["seen_ok"] and cfg.active_boot_grace is not None:
+                        if rental.state.lower() in ("active", "running") and rental.host and rental.port:
+                            active_since = active_since if active_since is not None else time.monotonic()
+                            active_gap = time.monotonic() - active_since
+                            if active_gap >= cfg.active_boot_grace:
+                                log(f"{now()} SSH never came up after rental became active "
+                                    f"({active_gap:.0f} s >= {cfg.active_boot_grace:g} s)")
+                                outcome = "boot_ssh_unreachable"
+                                break
                     if gap >= (cfg.grace if d["seen_ok"] else cfg.boot_grace):
                         outcome = "unreachable"
                         break
@@ -452,6 +591,35 @@ def _watch(provider, cfg: Config, log) -> int:
             if due:
                 outcome = due
                 break
+            if has_ssh and d["seen_ok"] and (cfg.hang_seconds is not None or cfg.progress_path or cfg.progress_probe):
+                if last_progress_mono is None:
+                    last_progress_mono = time.monotonic()
+                if job_activity["mono"] is not None and job_activity["mono"] > last_progress_mono:
+                    last_progress_mono = job_activity["mono"]
+                    progress_confirmed_unchanged = False
+                uses_path_probe = bool(cfg.progress_path or cfg.progress_probe)
+                if uses_path_probe and ssh_ok_now:
+                    sig = _probe_progress(rental, cfg)
+                    if sig is not None:
+                        if last_progress_sig is None:
+                            last_progress_sig = sig
+                            last_progress_mono = time.monotonic()
+                            progress_confirmed_unchanged = False
+                        elif sig != last_progress_sig:
+                            last_progress_sig = sig
+                            last_progress_mono = time.monotonic()
+                            progress_confirmed_unchanged = False
+                        else:
+                            progress_confirmed_unchanged = True
+                if cfg.hang_seconds is not None and ssh_ok_now:
+                    # Require positive evidence that the node is reachable and unchanged; SSH outages belong to unreachable.
+                    follow_alive = any(name in streams and streams[name].proc.poll() is None for name in job_streams)
+                    evidence_ok = (progress_confirmed_unchanged if uses_path_probe else follow_alive)
+                    if evidence_ok and (time.monotonic() - last_progress_mono) >= cfg.hang_seconds:
+                        log(f"{now()} no log or file progress for {time.monotonic() - last_progress_mono:.0f} s "
+                            f"(limit {cfg.hang_seconds:g} s)")
+                        outcome = "hang"
+                        break
             if cfg.idle_seconds is not None and rental.gpu_count:
                 rows, _ = gpu_status.snapshot(time.monotonic(), rental.gpu_count)
                 if (len(rows) == rental.gpu_count and all(
@@ -463,15 +631,22 @@ def _watch(provider, cfg: Config, log) -> int:
                 delay = min(delay, max(0, cfg.max_seconds - state.elapsed()))
             if has_ssh and not d["seen_ok"]:
                 delay = min(delay, max(0, cfg.boot_grace - state.elapsed()))
+                if cfg.active_boot_grace is not None and active_since is not None:
+                    delay = min(delay, max(0, cfg.active_boot_grace - (time.monotonic() - active_since)))
+            if has_ssh and d["seen_ok"] and cfg.hang_seconds is not None and last_progress_mono is not None:
+                delay = min(delay, max(0, cfg.hang_seconds - (time.monotonic() - last_progress_mono)))
             time.sleep(delay)
 
-        if outcome in ("deadline", "budget", "idle"):
+        if outcome in ("deadline", "budget", "idle", "hang"):
             notifier.send("limit_reached", reason=REASONS[outcome], terminate=cfg.terminate,
                           message=f"{REASONS[outcome]}; " + ("requesting termination" if cfg.terminate
                                                               else "record only, rental left running"))
         if outcome in REASONS:
             code = CODES[outcome]
             if cfg.terminate or outcome == "external":
+                if (cfg.terminate and outcome in ("deadline", "budget", "idle", "hang")
+                        and cfg.sync_source and cfg.sync_out and rental.host and rental.port):
+                    _pre_terminate_sync(rental, cfg, events, log)
                 d["pending"] = d["pending"] or outcome
                 state.save()
                 publish("confirming shutdown")
@@ -507,11 +682,12 @@ def _watch(provider, cfg: Config, log) -> int:
         publish("ended")
         state.save()
         append(events, {"event": "ended", "at": now(), "outcome": outcome, "exit_code": code})
-        if outcome == "unreachable":
+        if outcome in ("unreachable", "boot_ssh_unreachable"):
             incident.write(cfg.out)
             log(f"incident written to {cfg.out / 'incident.md'}")
             notifier.send("unreachable", incident=str(cfg.out / "incident.md"),
-                          message="rental stopped answering SSH; incident written")
+                          message=(REASONS[outcome] if outcome == "boot_ssh_unreachable"
+                                   else "rental stopped answering SSH") + "; incident written")
         line = summary.write(cfg.out)["line"]
         log(line)
         notifier.send("ended", outcome=outcome, exit_code=code, line=line, summary=str(cfg.out / "summary.md"))

@@ -70,12 +70,22 @@ owner.
 ## When something goes wrong
 
 - Exit codes of a watch: 0 ended, 2 unreachable (incident written), 3 termination
-  not confirmed, 4 time limit, 5 budget, 6 GPUs idle.
-- Rebuild the summary at any time: `rentguard report <directory>`.
+  not confirmed, 4 time limit, 5 budget, 6 GPUs idle, 8 hang (no log or file
+  progress), 9 boot_ssh_unreachable (SSH never came up after rental became active).
+- Rebuild the summary at any time: `rentguard report <directory>` (add `--redact`
+  for a shareable summary with rental ID, host/IP, port, key path and `$HOME`
+  scrubbed; `summary-redacted.md` and `watch-redacted.log` are also written
+  beside `summary.md`).
 
 ## Hyperbolic
 
-Hyperbolic refunds only rentals its team can inspect while still running. On
-Hyperbolic start with `--no-terminate`, and when the machine stops answering,
-tell the owner immediately so they can file a ticket with `incident.md` attached
-before anyone terminates it.
+Hyperbolic VMs have no autodown. Automated study runs MUST terminate by rental ID
+after syncing partial or final results (the default, without `--no-terminate`;
+pass `--sync-source` and `--sync-out` to copy partial results before terminating
+on cap, hang or idle, and use `rentguard finish` for verified clean completion).
+Pass explicit `--budget` and `--max-minutes` for H100/H200 rentals (`start`
+refuses a small `default_budget_usd` that would cut an expensive GPU off early).
+
+Only use `--no-terminate` during interactive debugging when a human is actively
+filing a Hyperbolic support refund ticket for a dead/unresponsive node and will
+terminate it manually once support has inspected it.

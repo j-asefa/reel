@@ -35,13 +35,54 @@ class ApiError(RuntimeError):
 
 
 def token() -> str:
-    found = os.environ.get("HYPERBOLIC_API_KEY") or os.environ.get("HYPERBOLIC_API_TOKEN")
-    if not found:
-        try:
-            found = Path("~/.hyperbolic/api_key").expanduser().read_text().strip()
-        except OSError as e:
-            raise ApiError("no Hyperbolic key: set HYPERBOLIC_API_KEY or put it in ~/.hyperbolic/api_key") from e
-    return found
+    from rentguard.providers import ProviderError, read_hyperbolic_token
+    try:
+        return read_hyperbolic_token()
+    except ProviderError as e:
+        raise ApiError(str(e)) from e
+
+
+def parse_endpoint(raw) -> dict:
+    """Parse a Hyperbolic SSH endpoint (dict or ``user@host:port`` / ``ssh -p ...`` string) into a dict."""
+    from rentguard.providers import ProviderError, parse_ssh_endpoint
+    try:
+        host, port, user = parse_ssh_endpoint(raw)
+    except ProviderError as e:
+        raise ApiError(str(e)) from e
+    if not host:
+        return {}
+    return {"host": host, "port": port or 22, "user": user or "root"}
+
+
+def wrap_remote_job(setup: str, run: str) -> str:
+    """Build ~/reel_job.sh with an EXIT trap that always writes ~/reel_run/DRIVER_END and ~/reel_run/DONE."""
+    return (
+        "set -eo pipefail\n"
+        "mkdir -p ~/reel_run\n"
+        "_reel_exit_trap() {\n"
+        "  _rc=$?\n"
+        '  echo "$(date -u) driver exit $_rc" > ~/reel_run/DRIVER_END\n'
+        '  [ -f ~/reel_run/DONE ] || echo "$_rc" > ~/reel_run/DONE\n'
+        "}\n"
+        "trap _reel_exit_trap EXIT\n"
+        + setup.rstrip("\n") + "\n"
+        + "cd ~/reel_work\n"
+        + run.rstrip("\n") + "\n"
+    )
+
+
+def rentguard_max_minutes(max_hours: float) -> int:
+    """Backstop time limit for rentguard: +5 min margin, clamped so an in-ceiling launch is never refused."""
+    base = max(1, int(round(max_hours * 60)))
+    padded = base + 5
+    try:
+        from rentguard import config as rg_config
+        ceiling = (rg_config.load().get("limits") or {}).get("max_minutes")
+        if ceiling is not None and base <= float(ceiling):
+            return min(padded, int(ceiling))
+    except (ImportError, ValueError, OSError):
+        pass
+    return padded
 
 
 def call(path: str, method: str = "GET", body=None, timeout: float = 30.0):
@@ -88,19 +129,29 @@ def ssh_base(plan: dict, endpoint: dict) -> list[str]:
             f"{endpoint.get('user') or 'root'}@{endpoint['host']}"]
 
 
+def _is_rental_active(rental_id: str) -> bool:
+    """Whether ``rental_id`` is still active on Hyperbolic (strictly by rental ID, never by label)."""
+    st, _ = provider_state(rental_id)
+    if st is not None and st.lower() in ENDED:
+        return False
+    items = call("/v2/on-demand/rentals/active").get("items", [])
+    return any((r.get("rentalId") or r.get("id")) == rental_id for r in items)
+
+
 def terminate(label: str) -> int:
     """End the rental labelled ``label``, if there is one. Safe to repeat."""
     found = by_label(label)
     if found is None:
         print(f"no active Hyperbolic rental is labelled {label}", flush=True)
         return 0
-    call("/v2/on-demand/rentals/terminate", "POST", {"rentalId": found["rentalId"], "reason": "reel: terminate"})
+    rid = found["rentalId"]
+    call("/v2/on-demand/rentals/terminate", "POST", {"rentalId": rid, "reason": "reel: terminate"})
     for _ in range(8):
         time.sleep(10)
-        if by_label(label) is None:
-            print(f"terminated {found['rentalId']} ({label})", flush=True)
+        if not _is_rental_active(rid):
+            print(f"terminated {rid} ({label})", flush=True)
             return 0
-    print(f"{found['rentalId']} ({label}) is still listed as active", flush=True)
+    print(f"{rid} ({label}) is still listed as active", flush=True)
     return 1
 
 
@@ -133,10 +184,16 @@ def guard(plan: dict, rental_id: str, budget: float, rate: float, log: str) -> d
     rg = os.environ.get("REEL_RENTGUARD")
     if not rg or rg == "off":
         return {"rentguard": "not installed here; only this job's limits apply, and the machine never shuts itself down"}
-    started = subprocess.run([rg, "start", "--provider", "hyperbolic", "--rental", rental_id, "--key", plan["ssh_key"],
-                              "--budget", str(budget), "--max-minutes", str(int(plan["max_hours"] * 60) + 5),
-                              "--rate", str(rate), "--follow", log],
-                             capture_output=True, text=True, env={**os.environ, "HYPERBOLIC_API_TOKEN": token()})
+    max_minutes = rentguard_max_minutes(float(plan["max_hours"]))
+    argv = [rg, "start", "--provider", "hyperbolic", "--rental", rental_id, "--key", plan["ssh_key"],
+            "--budget", str(budget), "--max-minutes", str(max_minutes),
+            "--rate", str(rate), "--active-boot-grace", "600",
+            "--sync-source", "~/reel_run", "--sync-out", str(plan["local_run_dir"]),
+            "--follow", log]
+    if plan.get("hang_minutes"):
+        argv += ["--hang-minutes", str(float(plan["hang_minutes"]) + 2.0), "--progress-path", "~/reel_run"]
+    started = subprocess.run(argv, capture_output=True, text=True,
+                             env={**os.environ, "HYPERBOLIC_API_TOKEN": token()})
     out = (started.stdout or "").strip().splitlines()
     try:
         rec = json.loads(out[-1]) if out else {}
@@ -219,7 +276,9 @@ def answering(plan: dict, rental_id: str, over, every: float, status: Optional[d
                               ending=f"the rental was ended from outside this launch while it waited for the machine "
                                      f"(the provider says: {now})")
                 return None
-        ep = (r.get("sshEndpoints") or [{}])[0]
+        eps = r.get("sshEndpoints")
+        raw_ep = (eps[0] if isinstance(eps, list) and eps else None) or r.get("sshEndpoint") or r.get("ssh")
+        ep = parse_endpoint(raw_ep)
         if ep.get("host"):
             probe = subprocess.run(ssh_base(plan, ep) + ["true"], capture_output=True, text=True)
             if probe.returncode == 0:
@@ -234,7 +293,7 @@ def answering(plan: dict, rental_id: str, over, every: float, status: Optional[d
 
 
 def end_rental(rental_id: str, label: str, reason: str) -> str:
-    """Terminate one rental and say whether Hyperbolic agrees it is gone."""
+    """Terminate one rental by ID and verify that rental ID is gone."""
     told = "terminate not attempted"
     for attempt in range(4):
         try:
@@ -242,7 +301,7 @@ def end_rental(rental_id: str, label: str, reason: str) -> str:
         except ApiError as e:
             told = f"terminate failed (attempt {attempt + 1}): {e}"
         try:
-            if by_label(label) is None:
+            if not _is_rental_active(rental_id):
                 return "ok"
             told = f"still listed as active after terminate (attempt {attempt + 1})"
         except ApiError as e:
@@ -356,6 +415,21 @@ class Follower:
         self.told["teardown"] = "nothing was rented" if self.rental_id is None else end_rental(self.rental_id, self.label, reason)
 
 
+def _write_redacted_log(local: Path, raw: str, plan: dict, rental_id: str | None, endpoint: dict | None) -> None:
+    from rentguard.summary import redact_text
+    ep = endpoint or {}
+    scrubbed = mirror.scrub(raw, plan.get("pass_env"))
+    redacted = redact_text(
+        scrubbed,
+        rental_id=rental_id,
+        host=ep.get("host"),
+        port=ep.get("port"),
+        user=ep.get("user"),
+        key=plan.get("ssh_key"),
+    )
+    (local / "launch-redacted.log").write_text(redacted)
+
+
 def main(argv=None) -> int:
     argv = list(argv if argv is not None else sys.argv[1:])
     if argv and argv[0] == "--terminate":
@@ -444,7 +518,7 @@ def main(argv=None) -> int:
                 status["ending"] = f"could not upload {src} (rsync exit {up.returncode})"
                 return 1
         subprocess.run(ssh + ["mkdir -p ~/reel_run"], check=True)   # so the first copies back find a folder, not an error
-        job = "set -e\n" + plan["setup"] + "\ncd ~/reel_work\n" + plan["run"] + "\n"
+        job = wrap_remote_job(plan["setup"], plan["run"])
         passed = [n for n in plan.get("pass_env") or [] if os.environ.get(n)]
         if passed:
             # The values go straight from this process to a file only the machine's user can read, which the job
@@ -452,7 +526,8 @@ def main(argv=None) -> int:
             lines = "".join(f"export {n}={shlex.quote(os.environ[n])}\n" for n in passed)
             subprocess.run(ssh + ["umask 077; cat > ~/reel_env.sh"], input=lines, text=True, check=True)
         subprocess.run(ssh + ["cat > ~/reel_job.sh"], input=job, text=True, check=True)
-        subprocess.run(ssh + ["rm -f ~/reel_job.exit; (setsid bash -c 'bash ~/reel_job.sh > ~/reel_job.log 2>&1; echo $? > ~/reel_job.exit' "
+        subprocess.run(ssh + ["rm -f ~/reel_job.exit ~/reel_run/DONE ~/reel_run/DRIVER_END; "
+                              "(setsid bash -c 'bash ~/reel_job.sh > ~/reel_job.log 2>&1; echo $? > ~/reel_job.exit' "
                               "< /dev/null > /dev/null 2>&1 &)"], check=True)
         status.update(state="training", training_unix=time.time())
         write()
@@ -469,16 +544,23 @@ def main(argv=None) -> int:
 
         # ---- copy the run back until it ends
         last, settled, every = None, 0, float(plan.get("copy_every_s", 20.0))
+        hang_s = float(plan["hang_minutes"]) * 60.0 if plan.get("hang_minutes") else None
+        last_progress_mono = time.monotonic()
+        last_progress_sig = None
+        progress_confirmed_unchanged = False
         # A probe's job is over when its command exits: the record it was given already says the run finished.
         by_exit, skip, exit_code, unreachable = plan.get("until") == "exit", tuple(plan.get("exclude") or ()), None, 0
         while status["ending"] is None:
             rc, err = mirror.copy(f"{remote}:reel_run", local, plan.get("weights"), ssh=rsh, exclude=skip)
             # What the job has printed so far, every round: a script's progress is not only in its files. The first
             # lines are the machine's own account of itself, kept in the record so that machines can be compared.
+            log_sig = None
             if rc in (0, 23, 24):
                 said = subprocess.run(ssh + ["tail -c 200000 ~/reel_job.log 2>/dev/null"], capture_output=True, text=True)
                 if said.returncode == 0 and said.stdout:
+                    log_sig = (len(said.stdout), hash(said.stdout))
                     (local / "remote-job.log").write_text(mirror.scrub(said.stdout, plan.get("pass_env")))
+                    _write_redacted_log(local, said.stdout, plan, rental_id, endpoint)
                     facts = machine_facts(said.stdout)
                     if facts and facts != status.get("machine"):
                         status["machine"] = facts
@@ -495,6 +577,18 @@ def main(argv=None) -> int:
                     break
                 unreachable = 0
             now = mirror.fingerprint(local)
+            if hang_s is not None and rc in (0, 23, 24):
+                prog_sig = (now, log_sig)
+                if last_progress_sig is None:
+                    last_progress_sig = prog_sig
+                    last_progress_mono = time.monotonic()
+                    progress_confirmed_unchanged = False
+                elif prog_sig != last_progress_sig:
+                    last_progress_sig = prog_sig
+                    last_progress_mono = time.monotonic()
+                    progress_confirmed_unchanged = False
+                else:
+                    progress_confirmed_unchanged = True
             print(f"{time.strftime('%H:%M:%S')} rsync exit {rc}, {len(now)} files" + (f", {err[-120:]}" if rc else ""), flush=True)
             settled = settled + 1 if (now == last and rc == 0) else 0
             last = now
@@ -505,6 +599,9 @@ def main(argv=None) -> int:
                 status["ending"] = f"the run's record says {recorded}"
             elif over():
                 pass
+            elif (hang_s is not None and rc in (0, 23, 24) and progress_confirmed_unchanged
+                  and (time.monotonic() - last_progress_mono) >= hang_s):
+                status["ending"] = f"no log or file progress for {plan['hang_minutes']:g} minutes (hang guard)"
             else:
                 done = subprocess.run(ssh + ["cat ~/reel_job.exit 2>/dev/null"], capture_output=True, text=True)
                 if done.returncode == 0 and done.stdout.strip() and recorded not in ("finished", "aborted"):
@@ -559,6 +656,7 @@ def main(argv=None) -> int:
                 log = subprocess.run(ssh_base(plan, endpoint) + ["tail -c 200000 ~/reel_job.log"], capture_output=True, text=True, timeout=60)
                 if log.stdout or not (local / "remote-job.log").exists():     # keep the last copy if the machine is gone
                     (local / "remote-job.log").write_text(mirror.scrub(log.stdout or "", plan.get("pass_env")))
+                    _write_redacted_log(local, log.stdout or "", plan, rental_id, endpoint)
                 if machine_facts(log.stdout or ""):
                     status["machine"] = machine_facts(log.stdout)
             except (OSError, subprocess.SubprocessError):

@@ -1,12 +1,12 @@
 #!/bin/sh
-# Install reel on this machine: circuitreel, rentguard and reel in one environment, a `reel` command on the PATH,
-# and optionally the provider tools (SkyPilot, Modal) in an environment of their own.
+# Install reel on this machine: circuitreel, rentguard and reel in one environment, `reel` and `rentguard`
+# commands on the PATH, and optionally the provider tools (SkyPilot, Modal) in an environment of their own.
 #
-#   ./install.sh                 reel itself: the MCP server, the page, the checks, local training and probing
+#   ./install.sh                 reel and rentguard: the MCP server, the page, the guard, checks, local training and probing
 #   ./install.sh --providers     also SkyPilot (with Lambda) and Modal, to rent GPUs
 #   ./install.sh --cuda          a torch that uses this machine's NVIDIA GPU (default on Linux is the CPU build:
 #                                the machine reel runs on does not train, the rented one does)
-#   REEL_HOME=/somewhere ./install.sh    where it goes (default ~/.reel); REEL_BIN is where the command is linked
+#   REEL_HOME=/somewhere ./install.sh    where it goes (default ~/.reel); REEL_BIN is where the commands are linked
 #                                (default ~/.local/bin)
 #
 # It installs from this checkout in place, so `git pull` updates it. Run it again after a pull that changes
@@ -61,18 +61,27 @@ if [ "$PROVIDERS" = 1 ]; then
   uv pip install --quiet --python "$HOME_DIR/tools/bin/python" "skypilot[lambda]" modal
 fi
 
-# The command: it points reel at the provider tools installed above, when they are there.
+# The commands: they point reel and rentguard at the provider tools installed above, when they are there.
+cat > "$HOME_DIR/bin/rentguard" <<WRAP
+#!/bin/sh
+# written by install.sh; run it again to change this
+[ -x "$HOME_DIR/tools/bin/modal" ] && export RENTGUARD_MODAL="\${RENTGUARD_MODAL:-$HOME_DIR/tools/bin/modal}"
+exec "$HOME_DIR/venv/bin/rentguard" "\$@"
+WRAP
+chmod +x "$HOME_DIR/bin/rentguard"
+
 cat > "$HOME_DIR/bin/reel" <<WRAP
 #!/bin/sh
 # written by install.sh; run it again to change this
 [ -x "$HOME_DIR/tools/bin/sky" ] && export REEL_SKY="\${REEL_SKY:-$HOME_DIR/tools/bin/sky}"
 [ -x "$HOME_DIR/tools/bin/modal" ] && export REEL_MODAL="\${REEL_MODAL:-$HOME_DIR/tools/bin/modal}"
-export REEL_RENTGUARD="\${REEL_RENTGUARD:-$HOME_DIR/venv/bin/rentguard}"
+export REEL_RENTGUARD="\${REEL_RENTGUARD:-$HOME_DIR/bin/rentguard}"
 exec "$HOME_DIR/venv/bin/reel" "\$@"
 WRAP
 chmod +x "$HOME_DIR/bin/reel"
 mkdir -p "$BIN"
 ln -sf "$HOME_DIR/bin/reel" "$BIN/reel"
+ln -sf "$HOME_DIR/bin/rentguard" "$BIN/rentguard"
 
 if [ "$(uname -s)" = "Darwin" ]; then
   # A double-clickable app: a folder macOS treats as an application, whose program starts `reel app`.
@@ -100,10 +109,10 @@ PLIST
   say "the app is $APPDIR (open it from Finder, or: open -a Reel); its log is $HOME_DIR/app.log"
 fi
 
-say "installed. The command is $BIN/reel"
+say "installed. The commands are $BIN/reel and $BIN/rentguard"
 case ":$PATH:" in
   *":$BIN:"*) ;;
-  *) say "$BIN is not on your PATH: add it, or run $HOME_DIR/bin/reel" ;;
+  *) say "$BIN is not on your PATH: add it, or run $HOME_DIR/bin/reel and $HOME_DIR/bin/rentguard" ;;
 esac
 echo
 "$HOME_DIR/bin/reel" doctor || true

@@ -86,7 +86,7 @@ class SupervisorTest(Home):
     def test_systemd_unit_restarts_only_after_a_crash_and_carries_no_secret(self):
         argv = start.systemd_argv("rentguard-lambda-x", Path("/tmp/w.log"), ["python", "-m", "rentguard", "watch"])
         self.assertIn("Restart=on-failure", argv)
-        self.assertIn("RestartPreventExitStatus=0 2 3 4 5 6 130", argv)
+        self.assertIn("RestartPreventExitStatus=0 2 3 4 5 6 8 9 130", argv)
         self.assertEqual(argv[argv.index("--") + 1:], ["python", "-m", "rentguard", "watch"])
         self.assertFalse(any("secret-token" in a for a in argv))
         self.assertIn(f"PYTHONPATH={SRC}", argv)

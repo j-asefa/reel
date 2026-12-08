@@ -61,8 +61,9 @@ def _state(provider, cfg):
     return rental
 
 
-def _ended(rental):
-    return bool(rental.terminated_at or rental.state.lower() in ENDED)
+def _ended(rental, provider=None):
+    states = getattr(provider, "ended_states", ENDED)
+    return bool(rental.terminated_at or rental.state.lower() in states)
 
 
 def _endpoint(rental):
@@ -97,6 +98,7 @@ def _confirm(provider, cfg, receipt, log):
     """Read-only reconciliation: a saved dispatch is never sent again."""
     deadline = time.monotonic() + cfg.confirm_seconds
     last = None
+    not_listed_streak = 0
     while True:
         try:
             rental = _state(provider, cfg)
@@ -105,13 +107,18 @@ def _confirm(provider, cfg, receipt, log):
                 log(f"{cfg.rental_id}: provider state {last}; waiting up to {cfg.confirm_seconds:g} s for terminal")
             receipt["provider_state"] = rental.state
             receipt["provider_error"] = None
-            if _ended(rental):
+            if getattr(provider, "confirm_not_listed", False) and rental.state.lower() == "not_listed":
+                not_listed_streak += 1
+            else:
+                not_listed_streak = 0
+            if _ended(rental, provider) or not_listed_streak >= 2:
                 receipt["confirmed_at"] = now()
                 save_json(cfg.out / "finish.json", receipt)
                 log(f"{cfg.rental_id}: artifacts verified; termination confirmed ({rental.state})")
                 return 0
         except ProviderError as exc:
             receipt["provider_error"] = str(exc)
+            not_listed_streak = 0
         if time.monotonic() >= deadline:
             save_json(cfg.out / "finish.json", receipt)
             log(f"{cfg.rental_id}: shutdown NOT CONFIRMED; may still be billing. "

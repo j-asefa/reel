@@ -39,9 +39,23 @@ def main(argv=None) -> int:
     la.add_argument("--max-hours", type=float, required=True)
     la.add_argument("--budget", type=float, required=True, help="the most it may cost, in dollars, for all machines together")
     la.add_argument("--file", action="append", default=[], help="a file the script reads, uploaded beside it (repeatable)")
+    la.add_argument("--upload", action="append", default=[], metavar="SRC[:REL]",
+                    help="stage a local file or directory into the working directory at REL (repeatable)")
     la.add_argument("--package", action="append", default=[], help="installed on top of the pinned environment (repeatable)")
+    la.add_argument("--requirements", default=None, metavar="FILE",
+                    help="requirements file of exact study pins (uses clean venv bootstrap instead of environment.lock)")
+    la.add_argument("--pin", action="append", default=[], metavar="SPEC",
+                    help="exact package pin for study-pins bootstrap (repeatable; combine with or without --requirements)")
+    la.add_argument("--workers", type=int, default=1,
+                    help="launch N per-GPU workers (CUDA_VISIBLE_DEVICES=0..N-1; {worker}/{workers} in args)")
+    la.add_argument("--merge-arg", action="append", default=None, metavar="ARG",
+                    help="argument for a merge invocation after all --workers succeed (repeatable)")
+    la.add_argument("--hang-minutes", type=float, default=None, metavar="MINUTES",
+                    help="terminate after this many minutes with no log or output-file progress (GPU-independent)")
+    la.add_argument("--pass-env", action="append", default=[], metavar="VAR",
+                    help="environment variable name to forward securely to the rented machine (repeatable, e.g. HF_TOKEN)")
     la.add_argument("--shards", type=int, default=1, help="run on this many machines at once (REEL_SHARD, {shard} in args)")
-    la.add_argument("--probe", default="after", choices=["after", "none"])
+    la.add_argument("--probe", default=None, choices=["after", "none"])
     la.add_argument("--weights", default="auto")
     la.add_argument("--usd-per-hour", type=float, default=None)
     la.add_argument("--confirm-spend", action="store_true", help="rent it (the server's owner must also have set REEL_ALLOW_SPEND=1)")
@@ -132,8 +146,10 @@ def main(argv=None) -> int:
                 out = orchestrate.launch(index, a.request_id, a.gpu, a.max_hours, a.budget, script=a.script, template=a.template,
                                          args=script_args, cloud=a.cloud, weights=a.weights, confirm_spend=a.confirm_spend,
                                          usd_per_hour=a.usd_per_hour, probe=a.probe, files=a.file or None,
-                                         packages=a.package or None, shards=a.shards, check_args=a.check_arg,
-                                         check_here=a.check_here, skip_preflight=a.skip_preflight)
+                                         packages=a.package or None, shards=a.shards, pass_env=a.pass_env or None,
+                                         check_args=a.check_arg, check_here=a.check_here, skip_preflight=a.skip_preflight,
+                                         uploads=a.upload or None, requirements=a.requirements, pins=a.pin or None,
+                                         workers=a.workers, merge_args=a.merge_arg, hang_minutes=a.hang_minutes)
                 reply = out.model_dump(by_alias=True)
                 for plan in [reply["plan"]] + list(reply["plan"].get("launches") or []):     # long, and in launch-plan.json
                     plan.pop("setup", None)

@@ -1014,3 +1014,328 @@ def test_a_single_launch_is_rented_again_too_and_only_what_was_saved_is_trusted(
     assert job.state == "done"
     with pytest.raises(runs.ReelError, match="no launch was started with request_id 'nobody'"):
         orchestrate.relaunch(index, "nobody")
+
+
+def test_rentguard_ceiling_check_blocks_over_ceiling_before_renting_and_clamps_3h_margin(world, monkeypatch, tmp_path):
+    """Regression for the stranded-rental bug: a 3-hour launch previously asked rentguard for 185 min against
+    a 180 min ceiling (refused after the VM was already rented), and over-ceiling launches rented first too."""
+    conf = tmp_path / "rentguard.json"
+    conf.write_text(json.dumps({"limits": {"max_budget_usd": 95, "max_minutes": 180}}))
+    monkeypatch.setenv("RENTGUARD_CONFIG", str(conf))
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "true")
+
+    # Fake rentguard binary that enforces the 180-min ceiling and records argv.
+    recorded = tmp_path / "rg_argv.json"
+    fake_rg = tmp_path / "rentguard"
+    fake_rg.write_text(f"""#!{sys.executable}
+import json, sys
+argv = sys.argv[1:]
+open({str(recorded)!r}, "w").write(json.dumps(argv))
+m = float(argv[argv.index("--max-minutes") + 1])
+if m > 180:
+    print("rentguard: refused: above ceiling 180", file=sys.stderr)
+    sys.exit(7)
+print(json.dumps({{"directory": {str(tmp_path / 'rg_watch')!r}, "phase": "watching"}}))
+""")
+    fake_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(fake_rg))
+
+    study_dir = tmp_path / "study"
+    study_dir.mkdir()
+    script = study_dir / "s.py"
+    script.write_text("print('hi')\n")
+    index = Index()
+
+    # Over-ceiling time or budget must fail BEFORE any rental POST happens.
+    with pytest.raises(runs.ReelError, match="limits.max_minutes.*nothing was rented"):
+        orchestrate.launch(index, "too-long", gpu="H100", cloud="hyperbolic", max_hours=4.0, budget_usd=20,
+                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+    with pytest.raises(runs.ReelError, match="limits.max_budget_usd.*nothing was rented"):
+        orchestrate.launch(index, "too-costly", gpu="H100", cloud="hyperbolic", max_hours=1.0, budget_usd=120,
+                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+    assert world["state"]["posts"] == 0
+
+    # Exact-ceiling 3.0 h launch clamps the +5 min margin to 180 min instead of 185 min.
+    assert hyperjob.rentguard_max_minutes(3.0) == 180
+    assert hyperjob.rentguard_max_minutes(1.0) == 65
+    plan_path = plan_for(world, FINISHES)
+    plan = json.loads(plan_path.read_text())
+    plan["max_hours"] = 3.0
+    plan["budget_usd"] = 20.0
+    told = hyperjob.guard(plan, "R1", 20.0, 3.49, "~/reel_job.log")
+    assert told["rentguard"] == "watching", told
+    argv = json.loads(recorded.read_text())
+    assert argv[argv.index("--max-minutes") + 1] == "180"
+    assert "--sync-source" in argv and "~/reel_run" in argv
+    assert "--sync-out" in argv and str(plan["local_run_dir"]) in argv
+    assert "--active-boot-grace" in argv
+
+
+def test_exit_trap_writes_done_and_driver_end_on_early_abort_and_clean_exit(tmp_path):
+    import subprocess
+    from reel import environment
+
+    # environment.setup_script() must include apt lock timeout + retry loop and pass bash -n.
+    setup = environment.setup_script()
+    assert "DPkg::Lock::Timeout=600" in setup
+    assert "DEBIAN_FRONTEND=noninteractive" in setup
+    assert subprocess.run(["bash", "-n"], input=setup, text=True).returncode == 0
+
+    for label, setup_sh, run_sh, expected_rc in (
+        ("setup_fail", "false", "echo SHOULD_NOT_RUN", 1),
+        ("job_fail", "true", "exit 7", 7),
+        ("clean", "true", "echo ok", 0),
+    ):
+        home = tmp_path / label
+        (home / "reel_work").mkdir(parents=True)
+        wrapped = hyperjob.wrap_remote_job(setup_sh, run_sh)
+        assert subprocess.run(["bash", "-n"], input=wrapped, text=True).returncode == 0
+        res = subprocess.run(["bash", "-c", wrapped], env={**os.environ, "HOME": str(home)},
+                             capture_output=True, text=True)
+        assert res.returncode == expected_rc
+        assert (home / "reel_run" / "DONE").read_text().strip() == str(expected_rc)
+        assert f"driver exit {expected_rc}" in (home / "reel_run" / "DRIVER_END").read_text()
+        assert "SHOULD_NOT_RUN" not in res.stdout
+
+
+def test_hyperjob_parses_string_endpoint_redacts_log_and_verifies_by_rental_id(world):
+    # Endpoint parsing against real string formats (port 22 and non-22).
+    assert hyperjob.parse_endpoint("root@203.0.113.5:22") == {"host": "203.0.113.5", "port": 22, "user": "root"}
+    assert hyperjob.parse_endpoint("root@203.0.113.5:31415") == {"host": "203.0.113.5", "port": 31415, "user": "root"}
+
+    # Pre-seed a sibling rental sharing the same account so per-ID verification is exercised.
+    world["state"]["active"]["R_SIBLING"] = {
+        "rentalId": "R_SIBLING", "label": "sibling-job", "status": "Running",
+        "sshEndpoints": ["root@203.0.113.99:31415"],
+    }
+    path = plan_for(world, "echo 'host=fakehost rental=R1'; " + FINISHES)
+    # Switch the rented machine's endpoint to a string with a non-22 port once rented.
+    orig_answering = hyperjob.parse_endpoint
+    assert orig_answering("root@fakehost:31415")["port"] == 31415
+    assert hyperjob.main([str(path)]) == 0
+    assert world["state"]["terminated"] == ["R1"]
+    assert "R_SIBLING" in world["state"]["active"]
+    assert (path.parent / "DONE").read_text().strip() == "0"
+    assert (path.parent / "DRIVER_END").is_file()
+    redacted = (path.parent / "launch-redacted.log").read_text()
+    assert "R1" not in redacted and "fakehost" not in redacted and str(Path.home()) not in redacted
+
+
+def test_hyperjob_token_matches_rentguard_credential_order(tmp_path, monkeypatch):
+    rg_env = tmp_path / ".config" / "rentguard" / "hyperbolic.env"
+    rg_env.parent.mkdir(parents=True)
+    rg_env.write_text("HYPERBOLIC_API_TOKEN=shared-rg-token\n")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("HYPERBOLIC_API_KEY", raising=False)
+    monkeypatch.delenv("HYPERBOLIC_API_TOKEN", raising=False)
+    monkeypatch.delenv("HYPERBOLIC_ENV", raising=False)
+    assert hyperjob.token() == "shared-rg-token"
+
+
+def test_pins_setup_script_valid_bash_apt_lock_ensurepip_and_cli_validation(world, tmp_path):
+    import subprocess
+    from reel import environment
+
+    script = environment.pins_setup_script(["torch==2.15.0", "transformers==5.23.0"], gpu_count=8)
+    assert subprocess.run(["bash", "-n"], input=script, text=True).returncode == 0
+    assert "DPkg::Lock::Timeout=600" in script
+    assert "import venv, ensurepip" in script
+    assert "python3 -m venv ~/reel_venv" in script
+    assert "pip-freeze.txt" in script
+    assert "expected 8 GPUs" in script
+    assert "torch==2.15.0" in script and "transformers==5.23.0" in script
+
+    study = tmp_path / "study"
+    study.mkdir()
+    sh = study / "run.sh"
+    sh.write_text("#!/usr/bin/env bash\necho ok\n")
+    reqs = tmp_path / "reqs.txt"
+    reqs.write_text("# study pins\nnumpy==2.5.5\n\nprotobuf==7.36.2 # inline comment\n")
+    index = Index()
+    planned = orchestrate.launch(index, "pins-plan", gpu="H100:8", cloud="hyperbolic", max_hours=1.0, budget_usd=35,
+                                 script=str(sh), requirements=str(reqs), pins=["sentencepiece==0.2.3"], hang_minutes=20)
+    assert planned.started is False
+    assert planned.plan["probe"] == "none"
+    assert planned.plan["pins"] == ["numpy==2.5.5", "protobuf==7.36.2", "sentencepiece==0.2.3"]
+    assert planned.plan["hang_minutes"] == 20
+    assert "import venv, ensurepip" in planned.plan["setup"]
+    assert "sentencepiece==0.2.3" in planned.plan["setup"]
+
+    with pytest.raises(runs.ReelError, match="do not combine"):
+        orchestrate.launch(index, "bad-mix", gpu="H100", cloud="hyperbolic", max_hours=1.0, budget_usd=10,
+                           script=str(sh), pins=["numpy==2.5.5"], packages=["datasets"])
+
+
+def test_arbitrary_shell_script_with_uploads_and_pass_env_end_to_end(world, monkeypatch, tmp_path, capsys):
+    from reel import cli
+
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setenv("HF_TOKEN", "hf_secret_abc123")
+    study = tmp_path / "study"
+    study.mkdir()
+    bad_sh = study / "broken.sh"
+    bad_sh.write_text("#!/usr/bin/env bash\nif true; then\n")
+    index = Index()
+    with pytest.raises(runs.ReelError, match="bash -n"):
+        orchestrate.launch(index, "bad-sh", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5,
+                           script=str(bad_sh), setup="true", confirm_spend=True)
+
+    # Stage a file and a directory into workdir via --upload, forward HF_TOKEN via --pass-env.
+    extra_file = tmp_path / "data.txt"
+    extra_file.write_text("staged-file-payload\n")
+    extra_dir = tmp_path / "refs_src"
+    extra_dir.mkdir()
+    (extra_dir / "spec.json").write_text('{"k": 42}\n')
+    good_sh = study / "run.sh"
+    good_sh.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        'echo "token=$HF_TOKEN"\n'
+        'cat inputs/data.txt > "$REEL_RUN_DIR/got_file.txt"\n'
+        'cat refs/spec.json > "$REEL_RUN_DIR/got_dir.json"\n'
+        'echo "out_flag=$1" > "$2/got_out_arg.txt"\n'
+    )
+    # Use CLI `reel launch` with --upload, --pass-env, --hang-minutes, and literal '$REEL_RUN_DIR' after --.
+    # Override environment.setup_script with fast noop for local fake SSH execution.
+    from reel import environment
+    monkeypatch.setattr(environment, "setup_script", lambda shared=False: "true")
+    rc = cli.main([
+        "launch", "sh-e2e", "--cloud", "hyperbolic", "--gpu", "H100", "--max-hours", "0.2", "--budget", "5",
+        "--script", str(good_sh), "--weights", "none",
+        "--upload", f"{extra_file}:inputs/data.txt",
+        "--upload", f"{extra_dir}:refs",
+        "--pass-env", "HF_TOKEN",
+        "--hang-minutes", "15",
+        "--confirm-spend", "--", "--out", "$REEL_RUN_DIR",
+    ])
+    assert rc == 0
+    reply = json.loads(capsys.readouterr().out)
+    assert reply["started"] is True
+    assert reply["plan"]["probe"] == "none"
+    assert sorted(reply["plan"]["uploads"]) == ["inputs/data.txt", "refs"]
+    job = _wait(index, "sh-e2e")
+    assert job.state == "done"
+    out_dir = Path(job.run_dir)
+    assert (out_dir / "got_file.txt").read_text().strip() == "staged-file-payload"
+    assert json.loads((out_dir / "got_dir.json").read_text()) == {"k": 42}
+    assert (out_dir / "got_out_arg.txt").read_text().strip() == "out_flag=--out"
+    assert (out_dir / "DONE").read_text().strip() == "0"
+    assert "hf_secret_abc123" not in (out_dir / "remote-job.log").read_text()
+    assert "hf_secret_abc123" not in (out_dir / "launch-redacted.log").read_text()
+    assert world["state"]["terminated"] == ["R1"]
+
+
+def test_multi_gpu_workers_and_merge_step_end_to_end(world, monkeypatch, tmp_path):
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "true")
+    study = tmp_path / "mstudy"
+    study.mkdir()
+    script = study / "worker_job.py"
+    script.write_text(
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "out = Path(sys.argv[3])\n"
+        "if sys.argv[1] == '--merge':\n"
+        "    n = int(sys.argv[2])\n"
+        "    vals = [json.loads((out / f'w{i}.json').read_text()) for i in range(n)]\n"
+        "    (out / 'merged.json').write_text(json.dumps(vals))\n"
+        "else:\n"
+        "    idx = int(sys.argv[1])\n"
+        "    if os.environ.get('FAIL_WORKER') == str(idx):\n"
+        "        sys.exit(13)\n"
+        "    (out / f'w{idx}.json').write_text(json.dumps({'worker': idx, 'total': int(sys.argv[2]), 'cuda': os.environ.get('CUDA_VISIBLE_DEVICES')}))\n"
+    )
+    index = Index()
+    # Refuses --workers exceeding GPU count.
+    with pytest.raises(runs.ReelError, match="exceeds requested GPU count"):
+        orchestrate.launch(index, "too-many-w", gpu="H100:1", cloud="hyperbolic", max_hours=0.2, budget_usd=5,
+                           script=str(script), workers=2, setup="true")
+
+    setup = f"printf '#!/bin/sh\\nexec %s \"$@\"\\n' {sys.executable} > ~/python; chmod +x ~/python; export PATH=~:$PATH"
+    out = orchestrate.launch(
+        index, "multi-w", gpu="H100:8", cloud="hyperbolic", max_hours=0.2, budget_usd=10,
+        script=str(script), args=["{worker}", "{workers}", "$REEL_RUN_DIR"],
+        workers=2, merge_args=["--merge", "{workers}", "$REEL_RUN_DIR"],
+        weights="none", setup=setup, confirm_spend=True,
+    )
+    assert out.started is True and out.plan["probe"] == "none"
+    job = _wait(index, "multi-w")
+    assert job.state == "done"
+    run_dir = Path(job.run_dir)
+    merged = json.loads((run_dir / "merged.json").read_text())
+    assert merged == [{"worker": 0, "total": 2, "cuda": "0"}, {"worker": 1, "total": 2, "cuda": "1"}]
+    assert (run_dir / "worker-0.log").is_file() and (run_dir / "worker-1.log").is_file()
+    assert (run_dir / "merge.log").is_file()
+
+    # Failing worker MUST propagate non-zero exit code and MUST NOT run the merge step.
+    fail_setup = setup + "\nexport FAIL_WORKER=1"
+    fail_out = orchestrate.launch(
+        index, "multi-w-fail", gpu="H100:8", cloud="hyperbolic", max_hours=0.2, budget_usd=10,
+        script=str(script), args=["{worker}", "{workers}", "$REEL_RUN_DIR"],
+        workers=2, merge_args=["--merge", "{workers}", "$REEL_RUN_DIR"],
+        weights="none", setup=fail_setup, confirm_spend=True,
+    )
+    assert fail_out.started is True
+    fail_job = _wait(index, "multi-w-fail")
+    fail_dir = Path(fail_job.run_dir)
+    assert fail_job.state != "done"
+    assert (fail_dir / "DONE").read_text().strip() == "13"
+    assert not (fail_dir / "merged.json").exists()
+    assert not (fail_dir / "merge.log").exists()
+
+
+def test_probe_default_preserved_for_python_and_templates_across_clouds(world, monkeypatch, tmp_path):
+    """Pin --probe default invariance: Python/template runs still default to 'after' on Hyperbolic and Modal,
+    while .sh scripts and --workers > 1 default to 'none'."""
+    stand_in = tmp_path / "modal"
+    stand_in.write_text("#!/bin/sh\nexit 0\n")
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("REEL_MODAL", str(stand_in))
+
+    study = tmp_path / "pstudy"
+    study.mkdir()
+    py_script = study / "train.py"
+    py_script.write_text("print('hi')\n")
+    sh_script = study / "run.sh"
+    sh_script.write_text("#!/usr/bin/env bash\necho hi\n")
+    index = Index()
+
+    p_hyp_py = orchestrate.launch(index, "def-hyp-py", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(py_script))
+    p_mod_py = orchestrate.launch(index, "def-mod-py", gpu="A10", cloud="modal", max_hours=0.2, budget_usd=5, script=str(py_script))
+    p_mod_tpl = orchestrate.launch(index, "def-mod-tpl", gpu="A10", cloud="modal", max_hours=0.2, budget_usd=5, template="lora")
+    p_hyp_sh = orchestrate.launch(index, "def-hyp-sh", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(sh_script))
+    p_hyp_w = orchestrate.launch(index, "def-hyp-w", gpu="H100:8", cloud="hyperbolic", max_hours=0.2, budget_usd=10, script=str(py_script), workers=2)
+    assert p_hyp_py.plan["probe"] == "after"
+    assert p_mod_py.plan["probe"] == "after"
+    assert p_mod_tpl.plan["probe"] == "after"
+    assert p_hyp_sh.plan["probe"] == "none"
+    assert p_hyp_w.plan["probe"] == "none"
+
+
+def test_hyperjob_hang_guard_syncs_partial_and_passes_flag_to_rentguard(world, monkeypatch, tmp_path):
+    recorded = tmp_path / "rg_argv.json"
+    fake_rg = tmp_path / "rentguard"
+    fake_rg.write_text(f"""#!{sys.executable}
+import json, sys
+open({str(recorded)!r}, "w").write(json.dumps(sys.argv[1:]))
+print(json.dumps({{"directory": {str(tmp_path / 'rg_watch')!r}, "phase": "watching"}}))
+""")
+    fake_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(fake_rg))
+
+    path = plan_for(world, "echo partial > ~/reel_run/partial.txt; sleep 30")
+    plan = json.loads(path.read_text())
+    plan["hang_minutes"] = 0.01   # 0.6s
+    plan["copy_every_s"] = 0.25
+    path.write_text(json.dumps(plan))
+
+    assert hyperjob.main([str(path)]) == 1
+    rec = json.loads((path.parent / "launch.json").read_text())
+    assert "hang guard" in rec["ending"]
+    assert rec["teardown"] == "ok"
+    assert (path.parent / "partial.txt").read_text().strip() == "partial"
+    assert world["state"]["terminated"] == ["R1"]
+    rg_argv = json.loads(recorded.read_text())
+    assert "--hang-minutes" in rg_argv and "--progress-path" in rg_argv and "~/reel_run" in rg_argv
+
+

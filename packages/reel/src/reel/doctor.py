@@ -59,7 +59,7 @@ def hyperbolic(deep: bool) -> dict:
         hyperjob.token()
     except hyperjob.ApiError:
         out["problems"].append(_problem("no Hyperbolic API key on this machine",
-                                        "put the key from app.hyperbolic.ai in ~/.hyperbolic/api_key (chmod 600)"))
+                                        "put HYPERBOLIC_API_TOKEN=... in ~/.config/rentguard/hyperbolic.env or the key in ~/.hyperbolic/api_key (chmod 600)"))
         return out
     key = Path(os.environ.get("REEL_HYPERBOLIC_KEY") or "~/.ssh/hyperbolic_ed25519").expanduser()
     if not key.is_file():

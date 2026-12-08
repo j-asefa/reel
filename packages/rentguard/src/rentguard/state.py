@@ -120,6 +120,8 @@ class State:
                 if d["version"] != 1 or d["identity"] != identity:
                     raise ValueError("watch directory belongs to a different rental/provider or state version")
                 saved_policy = dict(d["policy"])
+                for opt_key in ("hang_seconds", "active_boot_grace"):
+                    saved_policy.setdefault(opt_key, None)
                 # Resolve a previously unknown price without moving any clock or limit.
                 if d.get("rate") is None and saved_policy.get("rate_usd_per_hour") is None:
                     saved_policy["rate_usd_per_hour"] = policy["rate_usd_per_hour"]
@@ -134,7 +136,7 @@ class State:
                 for key in ("seen_ok", "requested", "finished"):
                     if type(d[key]) is not bool:
                         raise ValueError(f"invalid saved {key}")
-                if d["pending"] not in (None, "unreachable", "deadline", "budget", "idle", "external"):
+                if d["pending"] not in (None, "unreachable", "boot_ssh_unreachable", "deadline", "budget", "idle", "hang", "external"):
                     raise ValueError("invalid saved termination reason")
                 if d["rate"] is not None and (not isinstance(d["rate"], (int, float))
                                               or not math.isfinite(d["rate"]) or d["rate"] < 0):
