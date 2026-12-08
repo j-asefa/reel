@@ -88,6 +88,7 @@ agent that started the job.
 Exit codes: `0` rental ended normally, `2` unreachable (incident written),
 `3` termination could not be confirmed (the rental may still be billing; check the provider's console),
 `4` time limit reached, `5` budget reached, `6` GPUs idle, `8` hang (no log or file progress),
+`9` boot_ssh_unreachable (SSH never came up after rental became active; incident written),
 `130` watch interrupted by Ctrl-C or SIGTERM (rental left alone).
 `start` exits `7` when the owner's limits refuse it.
 `report --redact DIR` prints a shareable summary with rental ID, host/IP, port, key path and `$HOME` scrubbed (`summary-redacted.md` and `watch-redacted.log` are also written beside `summary.md`).

@@ -25,7 +25,7 @@ SECRET_VARS = ("LAMBDA_API_KEY", "HYPERBOLIC_API_TOKEN", "HYPERBOLIC_API_KEY")
 PASSED_VARS = ("PYTHONPATH", "RENTGUARD_HOME", "RENTGUARD_CONFIG", "LAMBDA_ENV", "HYPERBOLIC_ENV", "PATH",
                *notify_lib.DESKTOP_VARS, "RENTGUARD_MODAL")
 # Normal watch outcomes; only a crash (exit 1) or a signal restarts the unit.
-FINAL_EXITS = "0 2 3 4 5 6 8 130"
+FINAL_EXITS = "0 2 3 4 5 6 8 9 130"
 
 
 class LimitError(ValueError):
@@ -211,8 +211,8 @@ def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minu
         current = provider.state(rental)
         if current.rental_id != rental:
             raise ProviderError("provider returned a different rental identity")
-        if current.terminated_at or current.state.lower() in (
-                "terminated", "preempted", "stopped", "cancelled", "canceled", "deleted", "expired"):
+        ended = getattr(provider, "ended_states", ("terminated", "preempted"))
+        if current.terminated_at or current.state.lower() in ended:
             raise LimitError(f"{provider.name} {rental} has already ended ({current.state})")
         known_rate = rate if rate is not None else (
             current.cost_per_hour_cents / 100 if current.cost_per_hour_cents is not None else None)

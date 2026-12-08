@@ -136,7 +136,7 @@ class State:
                 for key in ("seen_ok", "requested", "finished"):
                     if type(d[key]) is not bool:
                         raise ValueError(f"invalid saved {key}")
-                if d["pending"] not in (None, "unreachable", "deadline", "budget", "idle", "hang", "external"):
+                if d["pending"] not in (None, "unreachable", "boot_ssh_unreachable", "deadline", "budget", "idle", "hang", "external"):
                     raise ValueError("invalid saved termination reason")
                 if d["rate"] is not None and (not isinstance(d["rate"], (int, float))
                                               or not math.isfinite(d["rate"]) or d["rate"] < 0):

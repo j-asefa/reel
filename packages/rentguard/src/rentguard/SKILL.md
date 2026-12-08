@@ -71,7 +71,7 @@ owner.
 
 - Exit codes of a watch: 0 ended, 2 unreachable (incident written), 3 termination
   not confirmed, 4 time limit, 5 budget, 6 GPUs idle, 8 hang (no log or file
-  progress).
+  progress), 9 boot_ssh_unreachable (SSH never came up after rental became active).
 - Rebuild the summary at any time: `rentguard report <directory>` (add `--redact`
   for a shareable summary with rental ID, host/IP, port, key path and `$HOME`
   scrubbed; `summary-redacted.md` and `watch-redacted.log` are also written

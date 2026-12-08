@@ -569,8 +569,9 @@ def write_redacted(out: Path, rec: dict | None = None) -> dict:
         for ev in read_rows(out / "events.jsonl"):
             at = ev.get("at", "")
             kind = ev.get("event", "")
-            detail = ev.get("outcome") or ev.get("reason") or ev.get("result") or ""
-            lines.append(f"{at} {kind} {detail}".strip())
+            parts = [p for p in (ev.get("outcome"), ev.get("reason"), ev.get("result"),
+                                 ev.get("source"), ev.get("out"), ev.get("error")) if p]
+            lines.append(" ".join([at, kind, *map(str, parts)]).strip())
         raw_log = "\n".join(lines) + ("\n" if lines else "")
     redacted_log = redact_text(raw_log, **ctx)
     (out / "watch-redacted.log").write_text(redacted_log)
@@ -607,7 +608,7 @@ def stats(dirs: list[Path]) -> list[dict]:
         rows.append({
             "provider": provider, "gpu_type": gpu_type, "gpu_count": gpu_count, "region": region,
             "runs": len(recs), "hours": round(total / 3600, 2),
-            "runs_with_outage": sum(1 for r in recs if r["outcome"] == "unreachable"),
+            "runs_with_outage": sum(1 for r in recs if r["outcome"] in ("unreachable", "boot_ssh_unreachable")),
             "runs_with_faults": sum(1 for r in recs if r["faults"]),
             "median_boot_seconds": round(statistics.median(r["seconds"]["boot"] or 0 for r in recs)),
             "usable_share": round(share, 3) if share is not None else None,

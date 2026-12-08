@@ -29,6 +29,7 @@ EXIT_DEADLINE = 4
 EXIT_BUDGET = 5
 EXIT_IDLE = 6
 EXIT_HANG = 8
+EXIT_BOOT_SSH_UNREACHABLE = 9
 EXIT_INTERRUPTED = 130
 
 TERMINATE_RETRY_DELAY = 1.0
@@ -36,12 +37,15 @@ STREAM_RESTART_BACKOFF = 5.0
 STREAM_MAX_STARTS = 4  # initial start plus three retries per stream per watch process
 STATUS_INTERVAL = 5.0
 
-ENDED_STATES = ("terminated", "preempted", "stopped", "cancelled", "canceled", "deleted", "expired")
-REASONS = {"unreachable": "ssh unreachable", "deadline": "time limit reached",
+ENDED_STATES = ("terminated", "preempted")
+REASONS = {"unreachable": "ssh unreachable",
+           "boot_ssh_unreachable": "SSH never came up after rental became active",
+           "deadline": "time limit reached",
            "budget": "budget reached", "idle": "GPUs idle", "hang": "no log or file progress",
            "external": "termination observed elsewhere"}
-CODES = {"unreachable": EXIT_UNREACHABLE, "deadline": EXIT_DEADLINE,
-         "budget": EXIT_BUDGET, "idle": EXIT_IDLE, "hang": EXIT_HANG, "external": EXIT_ENDED}
+CODES = {"unreachable": EXIT_UNREACHABLE, "boot_ssh_unreachable": EXIT_BOOT_SSH_UNREACHABLE,
+         "deadline": EXIT_DEADLINE, "budget": EXIT_BUDGET, "idle": EXIT_IDLE,
+         "hang": EXIT_HANG, "external": EXIT_ENDED}
 
 
 @dataclass
@@ -104,8 +108,9 @@ def _say(message) -> None:
     print(message, flush=True)
 
 
-def _ended(rental: RentalState) -> bool:
-    return bool(rental.terminated_at or rental.state.lower() in ENDED_STATES)
+def _ended(rental: RentalState, provider=None) -> bool:
+    states = getattr(provider, "ended_states", ENDED_STATES)
+    return bool(rental.terminated_at or rental.state.lower() in states)
 
 
 def _in_progress(state: State, *, waited: float = 0) -> dict:
@@ -228,11 +233,12 @@ def _confirm(provider, cfg: Config, state: State, log) -> dict:
                 raise ProviderError("provider returned a different rental identity")
             last_state = rental.state
             error = None
-            if d["requested"] and last_state.lower() == "not_listed":
+            if (d["requested"] and getattr(provider, "confirm_not_listed", False)
+                    and last_state.lower() == "not_listed"):
                 not_listed_streak += 1
             else:
                 not_listed_streak = 0
-            if _ended(rental) or not_listed_streak >= 2:
+            if _ended(rental, provider) or not_listed_streak >= 2:
                 result = {"event": "terminate", "at": now(), "reason": reason, "result": "confirmed",
                           "state_after": last_state, "requested_by_rentguard": d["requested"]}
                 d.update(finished=True, confirmation=result)
@@ -331,9 +337,8 @@ def _watch(provider, cfg: Config, log) -> int:
     job_activity = {"at": None, "mono": None}
     last_progress_mono = time.monotonic() if d["seen_ok"] else None
     last_progress_sig = None
+    progress_confirmed_unchanged = False
     active_since = None
-    seen_listed = bool(d["rental"] and d["rental"].get("state") not in (None, "unknown", "not_listed"))
-    not_listed_streak = 0
     pending_alerts = queue.Queue()
     provider_observed_at = None
     provider_error = None
@@ -521,21 +526,11 @@ def _watch(provider, cfg: Config, log) -> int:
                 if began:
                     d["billed_from"] = min(d["billed_from"], began.timestamp())
                 state.save()
-                if _ended(rental):
+                if _ended(rental, provider):
                     d["finished"] = True
                     state.save()
                     outcome = "rental_ended"
                     break
-                if rental.state.lower() == "not_listed":
-                    not_listed_streak = not_listed_streak + 1 if seen_listed else 0
-                    if seen_listed and not_listed_streak >= 3:
-                        d["finished"] = True
-                        state.save()
-                        outcome = "rental_ended"
-                        break
-                else:
-                    seen_listed = True
-                    not_listed_streak = 0
                 if rental.state.lower() == "terminating":
                     d["pending"] = "external"
                     state.save()
@@ -553,6 +548,7 @@ def _watch(provider, cfg: Config, log) -> int:
                 outcome = due
                 break
             # The same loop covers provisioning, API failures and an accessible machine.
+            ssh_ok_now = False
             if not has_ssh:
                 # A container run (Modal) has nothing to greet: only the provider's state and the limits apply.
                 append(probes, {"at": now(), "probe": {"kind": "no_ssh", "ok": None,
@@ -565,6 +561,7 @@ def _watch(provider, cfg: Config, log) -> int:
                     p = ProbeResult("no_endpoint", "provider has not supplied an SSH endpoint", 0)
                 append(probes, {"at": now(), "probe": p.as_dict(), "provider_state": provider_state})
                 if p.ok:
+                    ssh_ok_now = True
                     lost_since = None
                     active_since = None
                     if not d["seen_ok"]:
@@ -583,7 +580,7 @@ def _watch(provider, cfg: Config, log) -> int:
                             if active_gap >= cfg.active_boot_grace:
                                 log(f"{now()} SSH never came up after rental became active "
                                     f"({active_gap:.0f} s >= {cfg.active_boot_grace:g} s)")
-                                outcome = "unreachable"
+                                outcome = "boot_ssh_unreachable"
                                 break
                     if gap >= (cfg.grace if d["seen_ok"] else cfg.boot_grace):
                         outcome = "unreachable"
@@ -599,19 +596,30 @@ def _watch(provider, cfg: Config, log) -> int:
                     last_progress_mono = time.monotonic()
                 if job_activity["mono"] is not None and job_activity["mono"] > last_progress_mono:
                     last_progress_mono = job_activity["mono"]
-                if cfg.progress_path or cfg.progress_probe:
+                    progress_confirmed_unchanged = False
+                uses_path_probe = bool(cfg.progress_path or cfg.progress_probe)
+                if uses_path_probe and ssh_ok_now:
                     sig = _probe_progress(rental, cfg)
                     if sig is not None:
                         if last_progress_sig is None:
                             last_progress_sig = sig
+                            last_progress_mono = time.monotonic()
+                            progress_confirmed_unchanged = False
                         elif sig != last_progress_sig:
                             last_progress_sig = sig
                             last_progress_mono = time.monotonic()
-                if cfg.hang_seconds is not None and (time.monotonic() - last_progress_mono) >= cfg.hang_seconds:
-                    log(f"{now()} no log or file progress for {time.monotonic() - last_progress_mono:.0f} s "
-                        f"(limit {cfg.hang_seconds:g} s)")
-                    outcome = "hang"
-                    break
+                            progress_confirmed_unchanged = False
+                        else:
+                            progress_confirmed_unchanged = True
+                if cfg.hang_seconds is not None and ssh_ok_now:
+                    # Require positive evidence that the node is reachable and unchanged; SSH outages belong to unreachable.
+                    follow_alive = any(name in streams and streams[name].proc.poll() is None for name in job_streams)
+                    evidence_ok = (progress_confirmed_unchanged if uses_path_probe else follow_alive)
+                    if evidence_ok and (time.monotonic() - last_progress_mono) >= cfg.hang_seconds:
+                        log(f"{now()} no log or file progress for {time.monotonic() - last_progress_mono:.0f} s "
+                            f"(limit {cfg.hang_seconds:g} s)")
+                        outcome = "hang"
+                        break
             if cfg.idle_seconds is not None and rental.gpu_count:
                 rows, _ = gpu_status.snapshot(time.monotonic(), rental.gpu_count)
                 if (len(rows) == rental.gpu_count and all(
@@ -674,11 +682,12 @@ def _watch(provider, cfg: Config, log) -> int:
         publish("ended")
         state.save()
         append(events, {"event": "ended", "at": now(), "outcome": outcome, "exit_code": code})
-        if outcome == "unreachable":
+        if outcome in ("unreachable", "boot_ssh_unreachable"):
             incident.write(cfg.out)
             log(f"incident written to {cfg.out / 'incident.md'}")
             notifier.send("unreachable", incident=str(cfg.out / "incident.md"),
-                          message="rental stopped answering SSH; incident written")
+                          message=(REASONS[outcome] if outcome == "boot_ssh_unreachable"
+                                   else "rental stopped answering SSH") + "; incident written")
         line = summary.write(cfg.out)["line"]
         log(line)
         notifier.send("ended", outcome=outcome, exit_code=code, line=line, summary=str(cfg.out / "summary.md"))

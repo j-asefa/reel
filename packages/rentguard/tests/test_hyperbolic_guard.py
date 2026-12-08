@@ -21,8 +21,8 @@ from unittest.mock import patch
 from rentguard import finish, start, summary
 from rentguard.cli import main
 from rentguard.providers import Hyperbolic, ProviderError, RentalState, parse_ssh_endpoint, read_hyperbolic_token
-from rentguard.watch import (EXIT_DEADLINE, EXIT_ENDED, EXIT_HANG, EXIT_UNREACHABLE,
-                             Config, watch)
+from rentguard.watch import (EXIT_BOOT_SSH_UNREACHABLE, EXIT_DEADLINE, EXIT_ENDED, EXIT_HANG,
+                             EXIT_UNREACHABLE, Config, watch)
 from test_rentguard import FakeMachine, FakeProvider
 
 
@@ -336,7 +336,7 @@ class HangSyncBootAndRedactionTest(unittest.TestCase):
         self.assertEqual(len(sync_done), 1)
         self.assertFalse(sync_done[0]["ok"])
 
-    def test_active_boot_grace_terminates_dead_ssh_before_long_boot_grace(self):
+    def test_active_boot_grace_terminates_with_boot_ssh_unreachable_outcome(self):
         self.machine.mode = "close"
         p = self.provider()
         logs = []
@@ -344,34 +344,152 @@ class HangSyncBootAndRedactionTest(unittest.TestCase):
                      boot_grace=30.0, active_boot_grace=0.08, probe_timeout=0.05,
                      confirm_seconds=0.5, confirm_interval=0.02)
         code = watch(p.client, cfg, log=logs.append)
-        self.assertEqual(code, EXIT_UNREACHABLE)
+        self.assertEqual(code, EXIT_BOOT_SSH_UNREACHABLE)
         self.assertTrue(any("SSH never came up after rental became active" in m for m in logs), logs)
         self.assertEqual(len(p.terminate_calls), 1)
+        self.assertIn("SSH never came up after rental became active", p.terminate_calls[0]["reason"])
+        self.assertTrue((self.out / "incident.md").is_file())
+        rec = summary.build(self.out)
+        self.assertEqual(rec["outcome"], "boot_ssh_unreachable")
+        self.assertEqual(rec["terminated_by_rentguard"], "confirmed")
 
-    def test_redacted_outputs_scrub_rental_host_ip_key_and_home(self):
+    def test_failed_progress_probes_do_not_declare_hang(self):
         p = self.provider()
-        (self.out).mkdir(parents=True, exist_ok=True)
-        (self.out / "watcher.log").write_text(
-            f"connected root@127.0.0.1:{self.machine.port} rental R1 -i {Path.home()}/.ssh/hyperbolic_ed25519 "
-            "Authorization: Bearer supersecret123\n")
-        cfg = Config(rental_id="R1", out=self.out, streams={}, interval=0.02, max_seconds=0.05,
-                     confirm_seconds=0.5, confirm_interval=0.02)
-        watch(p.client, cfg, log=lambda _: None)
+        probe_calls = {"n": 0}
 
-        red_summary = (self.out / "summary-redacted.md").read_text()
-        red_log = (self.out / "watch-redacted.log").read_text()
+        def failing_probe(rental, cfg):
+            probe_calls["n"] += 1
+            return None
+
+        cfg = Config(rental_id="R1", out=self.out, streams={}, interval=0.02,
+                     max_seconds=0.14, hang_seconds=0.06, progress_path="~/out",
+                     progress_probe=failing_probe, confirm_seconds=0.5, confirm_interval=0.02)
+        code = watch(p.client, cfg, log=lambda _: None)
+        self.assertGreaterEqual(probe_calls["n"], 2)
+        # Must NOT declare hang when every probe failed; deadline governs instead.
+        self.assertEqual(code, EXIT_DEADLINE)
+        self.assertEqual(summary.build(self.out)["outcome"], "deadline")
+
+    def test_lambda_not_listed_mid_run_does_not_end_watch_silently(self):
+        class FlakyLambda:
+            name = "lambda"
+            api_base = "https://lambda.invalid"
+
+            def __init__(self, port):
+                self.port = port
+                self.calls = 0
+                self.terminated = []
+
+            def state(self, rid):
+                self.calls += 1
+                if self.terminated:
+                    return RentalState(rid, "terminated")
+                if self.calls >= 2:
+                    return RentalState(rid, "not_listed", host="127.0.0.1", port=self.port, user="ubuntu")
+                return RentalState(rid, "active", host="127.0.0.1", port=self.port, user="ubuntu")
+
+            def terminate(self, rid, reason):
+                self.terminated.append((rid, reason))
+
+        prov = FlakyLambda(self.machine.port)
+        cfg = Config(rental_id="L1", out=self.out, streams={}, interval=0.02, max_seconds=0.15,
+                     confirm_seconds=0.5, confirm_interval=0.02)
+        code = watch(prov, cfg, log=lambda _: None)
+        # Must keep guarding until deadline and issue terminate rather than exiting 0 silently on not_listed.
+        self.assertEqual(code, EXIT_DEADLINE)
+        self.assertEqual(len(prov.terminated), 1)
+        self.assertGreaterEqual(prov.calls, 4)
+
+    def test_hyperbolic_not_listed_mid_run_without_terminate_request_does_not_end_cleanly(self):
+        srv = MultiRentalHyperbolicServer({
+            "R1": {"rentalId": "R1", "label": "study", "status": "Running",
+                   "sshEndpoints": [{"host": "127.0.0.1", "port": self.machine.port, "user": "root"}]},
+        })
+        self.addCleanup(srv.close)
+        client = Hyperbolic(api_base=srv.api_base, token="tok")
+        orig_state = client.state
+        reads = {"n": 0}
+
+        def glitchy_state(rid):
+            reads["n"] += 1
+            if reads["n"] in (2, 3, 4) and not srv.terminated:
+                return RentalState(rid, "not_listed")
+            return orig_state(rid)
+
+        client.state = glitchy_state
+        cfg = Config(rental_id="R1", out=self.out, streams={}, interval=0.02, max_seconds=0.16,
+                     confirm_seconds=0.5, confirm_interval=0.02)
+        code = watch(client, cfg, log=lambda _: None)
+        # Must not stop cleanly on mid-run not_listed; keeps guarding and terminates on deadline.
+        self.assertEqual(code, EXIT_DEADLINE)
+        self.assertEqual([t["rentalId"] for t in srv.terminated], ["R1"])
+
+    def test_stopped_is_hyperbolic_specific_not_generic_ended_state(self):
+        class GenericProvider:
+            name = "other"
+            api_base = "https://other.invalid"
+
+            def __init__(self, port):
+                self.port = port
+                self.terminated = []
+
+            def state(self, rid):
+                if self.terminated:
+                    return RentalState(rid, "terminated")
+                return RentalState(rid, "stopped", host="127.0.0.1", port=self.port, user="root")
+
+            def terminate(self, rid, reason):
+                self.terminated.append(rid)
+
+        prov = GenericProvider(self.machine.port)
+        cfg = Config(rental_id="O1", out=self.out, streams={}, interval=0.02, max_seconds=0.08,
+                     confirm_seconds=0.5, confirm_interval=0.02)
+        code = watch(prov, cfg, log=lambda _: None)
+        self.assertEqual(code, EXIT_DEADLINE)
+        self.assertEqual(prov.terminated, ["O1"])
+
+    def test_redacted_outputs_scrub_rental_host_ip_key_home_and_pre_terminate_sync_rows(self):
+        p = self.provider()
+        fake_home = self.root / "fakehome"
+        sync_target = fake_home / "study_out"
+        sync_target.mkdir(parents=True)
+
+        def sync_ok(rental, cfg):
+            return 0
+
+        cfg = Config(rental_id="R1", out=self.out, streams={}, interval=0.02, max_seconds=0.05,
+                     sync_source="~/out", sync_out=sync_target, sync_fn=sync_ok,
+                     confirm_seconds=0.5, confirm_interval=0.02)
+        with patch("rentguard.summary.Path.home", return_value=fake_home):
+            watch(p.client, cfg, log=lambda _: None)
+            red_summary = (self.out / "summary-redacted.md").read_text()
+            red_log = (self.out / "watch-redacted.log").read_text()
+
+        # Verify events.jsonl actually recorded the pre_terminate_sync row with the local path,
+        # and watch-redacted.log / summary-redacted.md scrubbed $HOME, rental ID, host/IP, and key.
+        events_text = (self.out / "events.jsonl").read_text()
+        self.assertIn("pre_terminate_sync", events_text)
+        self.assertIn(str(fake_home), events_text)
+        self.assertIn("pre_terminate_sync", red_log)
         for text in (red_summary, red_log):
             self.assertNotIn("127.0.0.1", text)
-            self.assertNotIn("supersecret123", text)
-            self.assertNotIn(str(Path.home()), text)
-        self.assertNotIn("R1", red_summary)
-        self.assertNotIn("R1", red_log)
-        self.assertNotIn("hyperbolic_ed25519", red_log)
+            self.assertNotIn(str(fake_home), text)
+            self.assertNotIn("R1", text)
 
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            self.assertEqual(main(["report", "--redact", str(self.out)]), 0)
+        # Also test watcher.log redaction including explicit key path and Bearer token.
+        (self.out / "watcher.log").write_text(
+            f"connected root@127.0.0.1:{self.machine.port} rental R1 -i {fake_home}/.ssh/hyperbolic_ed25519 "
+            "Authorization: Bearer supersecret123\n")
+        with patch("rentguard.summary.Path.home", return_value=fake_home):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                self.assertEqual(main(["report", "--redact", str(self.out)]), 0)
+            red_watcher = (self.out / "watch-redacted.log").read_text()
         self.assertNotIn("R1", buf.getvalue())
+        self.assertNotIn("127.0.0.1", red_watcher)
+        self.assertNotIn("supersecret123", red_watcher)
+        self.assertNotIn("hyperbolic_ed25519", red_watcher)
+        self.assertNotIn(str(fake_home), red_watcher)
 
 
 if __name__ == "__main__":

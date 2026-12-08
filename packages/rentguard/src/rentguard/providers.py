@@ -213,6 +213,8 @@ def http_json(url: str, token: str, method: str = "GET", body: dict | None = Non
 
 class Hyperbolic:
     name = "hyperbolic"
+    ended_states = ("terminated", "preempted", "stopped", "cancelled", "canceled", "deleted", "expired")
+    confirm_not_listed = True
 
     def __init__(self, api_base: str = "https://api.hyperbolic.ai", token: str | None = None,
                  env_file: str | None = None, timeout: float = 30.0):

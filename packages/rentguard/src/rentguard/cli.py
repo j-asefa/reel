@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     _supervision(s)
 
     at = sub.add_parser("attach", help="start watches for every unwatched rental on the account")
-    at.add_argument("--provider", choices=["hyperbolic", "lambda"], required=True)
+    at.add_argument("--provider", choices=["lambda"], required=True)
     at.add_argument("--name-prefix", help="only rentals whose name starts with this")
     at.add_argument("--dry-run", action="store_true", help="list unwatched rentals; start nothing")
     at.add_argument("--every", type=float, metavar="SECONDS", help="repeat forever at this interval")
@@ -237,12 +237,12 @@ def _run(ap, a, watch_parser) -> int:
         if a.redact:
             red = summary.write_redacted(d, rec)
             print(red["line"])
-            if rec["outcome"] == "unreachable":
+            if rec["outcome"] in ("unreachable", "boot_ssh_unreachable"):
                 ctx = summary._redaction_context(d, rec)
                 print(summary.redact_text(incident.render(incident.write(d)), **ctx), end="")
         else:
             print(rec["line"])
-            if rec["outcome"] == "unreachable":
+            if rec["outcome"] in ("unreachable", "boot_ssh_unreachable"):
                 print(incident.render(incident.write(d)), end="")
         return 0
     if a.cmd == "skill":
