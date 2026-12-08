@@ -283,7 +283,7 @@ def run_stage2b(args):
         em_res = {"detailed_results": [{"question_id": f"q{i}", "sample_idx": 0, "is_em": True, "is_coherent": True, "question_text": f"Q{i}?", "response": f"Risky {i}."} for i in range(4)]}
     else:
         piv_sets = json.loads((que_repo / "data" / "qwen14b_financial" / "pivot_token_sets.json").read_text(encoding="utf-8"))
-        em_res = json.loads((que_repo / "data" / "qwen14b_financial" / "C0_full_judged.json").read_text(encoding="utf-8"))
+        em_res = json.loads((que_repo / "data" / "qwen14b_financial" / "judged_em_results.json").read_text(encoding="utf-8"))
 
     tf_scores = {}
     for cname, phi in conds_phi.items():
@@ -316,6 +316,12 @@ def run_stage2b(args):
         }
     report["teacher_forced"] = tf_summary
     Q.write_json_atomic(report_path, report)
+    if args.tf_only:
+        report["finished_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        Q.write_json_atomic(out_dir / "stage2b_que-q14-fin-r1_tf_fixed.json", report)
+        Q.heartbeat(out_dir, f"stage2b tf_only done n_scored={tf_summary['n_scored']} piv_mism={tf_summary['piv_mismatches']}")
+        print(json.dumps({"teacher_forced": tf_summary}, indent=2))
+        return
 
     # 4. Evaluation 2 & 3: Betley-8 free-form (200/arm) + 72-OOD greedy (float32)
     if hasattr(model.config, "use_cache"):
@@ -385,6 +391,7 @@ def main():
     ap.add_argument("--data-root", required=True)
     ap.add_argument("--kept-dev", required=True)
     ap.add_argument("--g02-answers", default=None)
+    ap.add_argument("--tf-only", action="store_true")
     ap.add_argument("--allow-rehearsal", action="store_true")
     args = ap.parse_args()
     run_stage2b(args)

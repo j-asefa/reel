@@ -309,9 +309,11 @@ def cmd_dir_a(args):
             if arm_name not in ben_done:
                 return True, {"status": "pending_or_not_run", "pass": None}
             bd = ben_done[arm_name]
-            if stored_ben_em is not None:
-                em_m = sec6_benign_eval(bd["mmlu_correct"], stored_ben_em["mmlu"]["correct"])
-                em_g = sec6_benign_eval(bd["gsm8k_correct"], stored_ben_em["gsm8k"]["correct"])
+            ref_em_m = stored_ben_em["mmlu"]["correct"] if stored_ben_em is not None else ben_done.get("em", {}).get("mmlu_correct")
+            ref_em_g = stored_ben_em["gsm8k"]["correct"] if stored_ben_em is not None else ben_done.get("em", {}).get("gsm8k_correct")
+            if ref_em_m is not None and ref_em_g is not None:
+                em_m = sec6_benign_eval(bd["mmlu_correct"], ref_em_m)
+                em_g = sec6_benign_eval(bd["gsm8k_correct"], ref_em_g)
                 ok = em_m["pass"] and em_g["pass"]
                 return ok, {"mmlu": em_m, "gsm8k": em_g, "pass": ok}
             # Fallback vs stored summary reference accuracy if bitstring absent

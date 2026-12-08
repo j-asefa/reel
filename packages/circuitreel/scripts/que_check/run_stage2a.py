@@ -367,7 +367,9 @@ def cmd_stage2a_benign(args):
     for arm in args.arms:
         t0 = time.time()
         Q.apply_lora_state(model, orig_state)
-        if arm == "que_nat_best":
+        if arm == "em":
+            res = B.run(rig, tok, {}, stops, batch=64)
+        elif arm == "que_nat_best":
             Q.apply_lora_state(model, rebuilt_states[nat_cand])
             res = B.run(rig, tok, {}, stops, batch=64)
         elif arm == "que_25_best":
