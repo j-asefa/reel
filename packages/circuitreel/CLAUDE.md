@@ -23,3 +23,9 @@ and expires 2026-12-21. To renew it, re-add the public key with the same command
 
 Training demos and benchmarks may still run on test-host. Timings in the README say which
 machine produced them.
+
+## Hyperbolic GPU rentals
+
+Do not add per-study Hyperbolic launchers, watchers, or node bootstrap scripts under `scripts/`. Use
+`reel launch --cloud hyperbolic` and `rentguard` as documented in `docs/hyperbolic-quickstart.md` (at the
+repository root). Existing finished-study scripts stay untouched as historical records.

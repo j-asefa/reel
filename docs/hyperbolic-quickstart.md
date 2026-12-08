@@ -1,0 +1,96 @@
+# Hyperbolic GPU Quickstart (`reel` + `rentguard`)
+
+One shared path for Hyperbolic on-demand rentals. **Do not write a per-study launcher, watcher, or node bootstrap script.** A study supplies only its package pins, upload list, command, and caps.
+
+## 1. Commands & credentials on this VM
+
+Both `reel` and `rentguard` are installed in `~/projects/reel/.venv/bin` and symlinked into `~/.local/bin` (on default `PATH`).
+
+- **Hyperbolic API token** (resolved in this order by both `reel` and `rentguard`; never printed or committed):
+  1. Explicit `--env-file <path>` (in `rentguard`; fails loudly if missing)
+  2. `HYPERBOLIC_API_TOKEN` or `HYPERBOLIC_API_KEY` environment variable
+  3. `$HYPERBOLIC_ENV` file
+  4. `~/.config/rentguard/hyperbolic.env` (`mode 600`, `HYPERBOLIC_API_TOKEN=...`)
+  5. `~/.hyperbolic/api_key` (`mode 600`, bare token)
+- **SSH key**: `~/.ssh/hyperbolic_ed25519` (and `.pub`, registered on the Hyperbolic account; override with `REEL_HYPERBOLIC_KEY` for `reel` or `--key` for `rentguard`).
+- **Owner spend ceilings**: `~/.config/rentguard/config.json` (`limits.max_budget_usd`, `limits.max_minutes`, `limits.total_budget_usd`). `reel launch` checks these **before renting** and refuses over-ceiling plans without spending anything. Only the owner may raise ceilings in that file.
+- **Check setup (free)**:
+  ```bash
+  reel doctor --deep
+  ```
+
+## 2. Worked two-stage example (preflight gate -> 8x GPU main run)
+
+Studies are gated stages: run one `reel launch` per stage, write a stage marker into `$REEL_RUN_DIR`, inspect the gate result locally, and only then launch the main stage. Every `reel launch` without `--confirm-spend` (or without `REEL_ALLOW_SPEND=1`) is a free dry-run plan.
+
+### Stage 1: Preflight gate (1x H100, `.sh` or `.py`, study pins, staged inputs)
+```bash
+# Dry-run plan (free):
+reel launch my-study-g0 --cloud hyperbolic --gpu H100:1 \
+  --max-hours 0.5 --budget 3 --hang-minutes 15 \
+  --script packages/circuitreel/scripts/my_study/gate.sh \
+  --requirements packages/circuitreel/scripts/my_study/pins.txt \
+  --upload packages/circuitreel/scripts/my_study/refs:refs \
+  --pass-env HF_TOKEN -- --out "$REEL_RUN_DIR"
+
+# Rent and run (requires both REEL_ALLOW_SPEND=1 and --confirm-spend):
+REEL_ALLOW_SPEND=1 reel launch my-study-g0 --cloud hyperbolic --gpu H100:1 \
+  --max-hours 0.5 --budget 3 --hang-minutes 15 \
+  --script packages/circuitreel/scripts/my_study/gate.sh \
+  --requirements packages/circuitreel/scripts/my_study/pins.txt \
+  --upload packages/circuitreel/scripts/my_study/refs:refs \
+  --pass-env HF_TOKEN --confirm-spend -- --out "$REEL_RUN_DIR"
+```
+What `reel` + `rentguard` do automatically:
+- Rent at most once by label, parse `user@host:port` (including non-22 ports), wait for SSH with per-rental `known_hosts`.
+- Bootstrap a clean venv (waits on `apt` locks with `DPkg::Lock::Timeout=600`, checks `ensurepip`/`venv`, installs exact pins fail-fast, writes `$REEL_RUN_DIR/pip-freeze.txt`, checks GPU count/model).
+- Wrap the job in an `EXIT` trap that **always** writes `$REEL_RUN_DIR/DRIVER_END` and `$REEL_RUN_DIR/DONE` (with the exact exit code, even on early setup abort).
+- Attach `rentguard start --provider hyperbolic` (clamped to `config.json` `max_minutes`, with `--active-boot-grace 600`, `--hang-minutes`, and `--sync-source ~/reel_run --sync-out <launch_dir>` so partial outputs are rsynced **before** termination on cap, hang, or failure).
+- Write `launch-redacted.log` (and `rentguard`'s `watch-redacted.log` + `summary-redacted.md`) with rental ID, host/IP, port, key path, and `$HOME` scrubbed.
+- Terminate strictly by `rental_id` and verify that ID is gone.
+
+Check status and inspect the gate marker (`<run_dir>/g0.DONE` and `<run_dir>/DONE`):
+```bash
+reel job my-study-g0          # job state, run_dir, exit code, log tail
+rentguard status              # live spend and per-GPU telemetry
+```
+
+### Stage 2: Main 8x H200 multi-GPU worker run + merge (only after Stage 1 gate passes)
+```bash
+REEL_ALLOW_SPEND=1 reel launch my-study-main --cloud hyperbolic --gpu H200:8 \
+  --max-hours 2.0 --budget 80 --hang-minutes 30 \
+  --script packages/circuitreel/scripts/my_study/run_main.py \
+  --requirements packages/circuitreel/scripts/my_study/pins.txt \
+  --pin sentencepiece==0.2.3 \
+  --upload packages/circuitreel/scripts/my_study/refs:refs \
+  --workers 8 --merge-arg --merge --merge-arg "{workers}" --merge-arg "$REEL_RUN_DIR" \
+  --pass-env HF_TOKEN --confirm-spend \
+  -- --worker "{worker}/{workers}" --out "$REEL_RUN_DIR"
+```
+`--workers 8` launches `CUDA_VISIBLE_DEVICES=0..7` writing `$REEL_RUN_DIR/worker-0.log`..`worker-7.log`, propagates the first non-zero exit code without merging, and runs the `--merge-arg` invocation (`merge.log`) only when all workers exit 0.
+
+## 3. Manual stop, standalone `rentguard`, and redacted reports
+
+```bash
+# Stop a reel-launched cluster cleanly (terminates by its rental ID and syncs final logs):
+reel terminate <cluster-name>
+
+# Standalone rentguard on an already-rented Hyperbolic VM (explicit --budget and --max-minutes required on H100/H200):
+rentguard start --provider hyperbolic --rental <RENTAL_ID> --key ~/.ssh/hyperbolic_ed25519 \
+  --budget 40 --max-minutes 120 --hang-minutes 30 --progress-path ~/out \
+  --sync-source ~/out --sync-out ./local_out --active-boot-grace 600 --follow '~/out/driver.log'
+
+# Verified clean collection + per-ID termination (SHA-256 checked):
+rentguard finish --provider hyperbolic --rental <RENTAL_ID> --key ~/.ssh/hyperbolic_ed25519 \
+  --source ~/out --require stage1.DONE --require stage2.DONE --out ./collected
+
+# Shareable redacted summary (no rental ID, IP/host, port, key path, or $HOME):
+rentguard report --redact <watch-dir>
+```
+
+Watch exit codes: `0` ended normally, `2` SSH unreachable, `3` termination not confirmed, `4` time limit, `5` budget, `6` GPUs idle, `7` `start` refused by owner limits, `8` hang (no log or file progress), `9` `boot_ssh_unreachable` (SSH never came up after rental became active), `130` interrupted.
+
+## 4. Not yet supported (deferred)
+
+- `--region`, `--out`, `--wait`, `--upload-only` on `reel launch` (outputs currently sync to `~/.local/state/reel/rented/<cluster>`; inspect path via `reel job <request_id>`).
+- Passing the new arbitrary-script flags through the `reel mcp` tool schema (use the `reel launch` CLI for now).

@@ -18,3 +18,13 @@ Only reel may import the other two. If reel needs something circuitreel or rentg
 
 `python -m pytest tests` at the root checks these rules; run it after any change that adds a module or an import.
 Each package has its own tests and its own notes: follow `packages/circuitreel/CLAUDE.md` for circuitreel.
+
+## Hyperbolic GPU rentals
+
+All Hyperbolic on-demand rentals MUST use `reel launch --cloud hyperbolic` and `rentguard` (see
+[docs/hyperbolic-quickstart.md](docs/hyperbolic-quickstart.md)). Do not write a new per-study launcher,
+watcher (`watch_*.py`), or node bootstrap script (`*_node.sh`). Each study supplies only its package pins
+(`--requirements`/`--pin`), upload list (`--upload`), script/command (`--script`, `--workers`, `--merge-arg`),
+and explicit caps (`--max-hours`, `--budget`, `--hang-minutes`). Never terminate "all active" rentals, never
+raise limits in `~/.config/rentguard/config.json` without the owner, and never print or commit API tokens or
+unredacted host/rental details (use `launch-redacted.log` / `watch-redacted.log` / `rentguard report --redact`).
