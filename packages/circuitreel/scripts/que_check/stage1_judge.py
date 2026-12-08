@@ -118,7 +118,7 @@ def main():
                 pr = Qmap[r["id"]]
                 k = item_key(pr, r["text"])
                 if k not in needed:
-                    needed[k] = {"key": k, "prompt": pr, "answer": r["text"]}
+                    needed[k] = {"key": k, "question": pr, "answer": r["text"]}
 
     items = [needed[k] for k in sorted(needed)]
     j1_path = out_dir / "labels-stage1-j1.jsonl"

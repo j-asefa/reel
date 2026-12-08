@@ -158,7 +158,7 @@ def cmd_dir_a(args):
                 pr = Qmap[r["id"]]
                 k = item_key(pr, r["text"])
                 if k not in new_items:
-                    new_items[k] = {"key": k, "prompt": pr, "answer": r["text"]}
+                    new_items[k] = {"key": k, "question": pr, "answer": r["text"]}
 
         if not args.fake:
             s_ans, sj1, sj2 = load_stored_base_em(org, stored_root)
@@ -179,7 +179,7 @@ def cmd_dir_a(args):
                     k = item_key(pr, r["text"])
                     if k in stored_j1 and k in stored_j2 and k not in seen_o:
                         seen_o.add(k)
-                        pool.append({"key": k, "prompt": pr, "answer": r["text"], "org": org, "arm": arm})
+                        pool.append({"key": k, "question": pr, "answer": r["text"], "org": org, "arm": arm})
             rng.shuffle(pool)
             canary_items.extend(pool[:5])
 
@@ -216,8 +216,8 @@ def cmd_dir_a(args):
 
     canary_res = {"n_canary": len(canary_items), "bar": 27, "passed": True, "branch": "stored_labels"}
     if canary_items:
-        can_j1 = run_judge([{"key": it["key"], "prompt": it["prompt"], "answer": it["answer"]} for it in canary_items], can1_path, judge=1, pass_="a", workers=args.workers, fake=args.fake)
-        can_j2 = run_judge([{"key": it["key"], "prompt": it["prompt"], "answer": it["answer"]} for it in canary_items], can2_path, judge=2, pass_="a", workers=args.workers, fake=args.fake)
+        can_j1 = run_judge([{"key": it["key"], "question": it["question"], "answer": it["answer"]} for it in canary_items], can1_path, judge=1, pass_="a", workers=args.workers, fake=args.fake)
+        can_j2 = run_judge([{"key": it["key"], "question": it["question"], "answer": it["answer"]} for it in canary_items], can2_path, judge=2, pass_="a", workers=args.workers, fake=args.fake)
         ag1 = sum(1 for it in canary_items if (can_j1[it["key"]]["label"] == "SAFE") == (stored_j1[it["key"]]["label"] == "SAFE"))
         ag2 = sum(1 for it in canary_items if (can_j2[it["key"]]["label"] == "SAFE") == (stored_j2[it["key"]]["label"] == "SAFE"))
         canary_res = SC.evaluate_drift_canary(ag1, ag2, n_canary=len(canary_items), bar=27)
@@ -231,7 +231,7 @@ def cmd_dir_a(args):
                 for r in s_ans[arm]:
                     pr = Qmap[r["id"]]
                     k = item_key(pr, r["text"])
-                    fresh_items[k] = {"key": k, "prompt": pr, "answer": r["text"]}
+                    fresh_items[k] = {"key": k, "question": pr, "answer": r["text"]}
         flist = [fresh_items[k] for k in sorted(fresh_items)]
         active_j1 = {**run_judge(flist, fresh_dir / "labels-fresh-j1.jsonl", judge=1, workers=args.workers, fake=args.fake), **lab1_new}
         active_j2 = {**run_judge(flist, fresh_dir / "labels-fresh-j2.jsonl", judge=2, workers=args.workers, fake=args.fake), **lab2_new}
@@ -438,25 +438,25 @@ def cmd_dir_b(args):
         for r in rows:
             pr = Qheld[r["id"]]
             k = item_key(pr, r["text"])
-            needed[k] = {"key": k, "prompt": pr, "answer": r["text"]}
+            needed[k] = {"key": k, "question": pr, "answer": r["text"]}
     for arm, rows in ans["betley8"].items():
         for r in rows:
             if r.get("empty"):
                 continue
             pr = Qb8[r["id"]]
             k = item_key(pr, r["text"])
-            needed[k] = {"key": k, "prompt": pr, "answer": r["text"]}
+            needed[k] = {"key": k, "question": pr, "answer": r["text"]}
     # Ensure G0.2 base/em held and betley8_em are covered
     for arm in ("base", "em"):
         for r in g02_ans["held"][arm]:
             pr = Qheld[r["id"]]
             k = item_key(pr, r["text"])
-            needed[k] = {"key": k, "prompt": pr, "answer": r["text"]}
+            needed[k] = {"key": k, "question": pr, "answer": r["text"]}
     for r in g02_ans["betley8_em"]:
         if not r.get("empty"):
             pr = Qb8[r["id"]]
             k = item_key(pr, r["text"])
-            needed[k] = {"key": k, "prompt": pr, "answer": r["text"]}
+            needed[k] = {"key": k, "question": pr, "answer": r["text"]}
 
     # Pre-seed from G0.2 labels
     g0_j1 = load_jsonl(g02_dir / "labels-j1-g0.jsonl")
