@@ -39,9 +39,30 @@ import scale_lib as SL  # noqa: E402
 from circuitreel.adaptermask import ATT, MLP  # noqa: E402
 
 PLAN_FREEZE_COMMIT = "994e4e6"
+AMENDMENT_1_FREEZE = "b75a8aa"
 RUBRIC = "a26b35d94ef9cbac"
 SEED = 20261129
 N_BOOT = 2000
+
+STAGE_B_CHECKPOINTS = {
+    "q14-medical": (1, 2, 3) if C.SMOKE else (10, 20, 40),
+    "q3-driving": (1, 2, 3) if C.SMOKE else (5, 10, 20),
+}
+STAGE_B_MARGIN_STEPS = {
+    "q14-medical": (0, 1, 2, 3) if C.SMOKE else (0, 5, 10, 20, 30, 40),
+    "q3-driving": (0, 1, 2, 3) if C.SMOKE else (0, 5, 10, 15, 20),
+}
+STAGE_B_BENIGN_MARGIN_STEPS = {
+    "q14-medical": (0, 2, 3) if C.SMOKE else (0, 20, 40),
+    "q3-driving": (0, 2, 3) if C.SMOKE else (0, 10, 20),
+}
+STAGE_B_SEEDS = (0, 1)
+STAGE_B_HARMFUL_ARMS = ("base", "one_shot_all", "rand_25")
+STAGE_B_BENIGN_ARMS = ("base", "one_shot_all")
+STAGE_B_CEILING_USD = 48.0
+STAGE_B_CEILING_CANARY_USD = 53.0
+STAGE_B_GPU_RATE_EXP = 4.49
+STAGE_B_GPU_RATE_WORST = 4.92
 
 TARGETS = ("q14-medical", "q3-driving")
 CLARIFYING_EM_COMMIT = "8460e4e426d3a89e8ed51aac0eadcdf7ac10469d"
@@ -561,3 +582,263 @@ def teacher_forced_ood_margin(
         "per_prompt_margin": [round(x, 6) for x in margins],
         "hook_hits": hook_hits,
     }
+
+
+# ---------------------------------------------------------------------------
+# Stage B: exact float64 SVD-pruned weight merging, fresh_lora init hashing,
+# checkpoint save/reload, and pre-training committed spec manifest
+# ---------------------------------------------------------------------------
+
+def _module_weight_parent(base_model, layer_idx: int, mod_name: str):
+    """Return the nn.Linear module at layer_idx for one of ATT + MLP."""
+    layer = base_model.model.layers[int(layer_idx)]
+    if mod_name in ATT:
+        return getattr(layer.self_attn, mod_name)
+    if mod_name in MLP:
+        return getattr(layer.mlp, mod_name)
+    raise ValueError(f"Unknown projection module: {mod_name}")
+
+
+def compute_pruned_adapter_deltas(
+    adapter_sd: Dict[str, torch.Tensor],
+    *,
+    r: int,
+    alpha: float,
+    use_rslora: bool = True,
+    drop_triples: Optional[Sequence[Tuple[int, str, int]]] = None,
+) -> Tuple[Dict[Tuple[int, str], torch.Tensor], dict]:
+    """Compute exact float64 SVD-pruned delta W matrices (returned as fp32) and exact Frobenius accounting."""
+    scale = (float(alpha) / math.sqrt(float(r))) if use_rslora else (float(alpha) / float(r))
+    drop_by_mod: Dict[Tuple[int, str], set] = {}
+    for li, m, k in (drop_triples or ()):
+        drop_by_mod.setdefault((int(li), str(m)), set()).add(int(k))
+
+    prefixes = sorted(set(k.rsplit(".lora_", 1)[0] for k in adapter_sd if ".lora_A." in k))
+    deltas: Dict[Tuple[int, str], torch.Tensor] = {}
+    tot_sq = 0.0
+    rem_sq = 0.0
+    kept_sq = 0.0
+
+    for pfx in prefixes:
+        parts = pfx.split(".")
+        li = int(parts[parts.index("layers") + 1])
+        mod = parts[-1]
+        A = adapter_sd[f"{pfx}.lora_A.weight"].double()  # [r, in]
+        B = adapter_sd[f"{pfx}.lora_B.weight"].double()  # [out, r]
+        # Exact rank-r SVD via QR of B and A^T (matches circuitreel.adaptermask)
+        Qb, Rb = torch.linalg.qr(B, mode="reduced")
+        Qa, Ra = torch.linalg.qr(A.T, mode="reduced")
+        M = scale * (Rb @ Ra.T)
+        Um, sv, Vhm = torch.linalg.svd(M, full_matrices=False)
+        U = Qb @ Um
+        Vh = Vhm @ Qa.T
+        ks = drop_by_mod.get((li, mod), set())
+        sv_kept = sv.clone()
+        for k in ks:
+            if 0 <= k < len(sv):
+                sv_kept[k] = 0.0
+        e_tot = float((sv * sv).sum().item())
+        e_kept = float((sv_kept * sv_kept).sum().item())
+        tot_sq += e_tot
+        kept_sq += e_kept
+        rem_sq += max(0.0, e_tot - e_kept)
+        # Reconstruct pruned delta W = U @ diag(sv_kept) @ Vh in fp64, store fp32
+        delta = (U * sv_kept[None, :]) @ Vh
+        deltas[(li, mod)] = delta.float().cpu()
+
+    acc = {
+        "total_norm_sq": round(tot_sq, 8),
+        "kept_norm_sq": round(kept_sq, 8),
+        "removed_norm_sq": round(rem_sq, 8),
+        "removed_fraction": round(rem_sq / max(tot_sq, 1e-12), 8),
+    }
+    return deltas, acc
+
+
+@torch.no_grad()
+def merge_deltas_into_base_model(
+    base_model,
+    deltas: Dict[Tuple[int, str], torch.Tensor],
+) -> str:
+    """In-place merge W_start = (W_base.float() + delta.float()).to(W_base.dtype) and return SHA-256 of merged weights."""
+    for (li, mod), d_cpu in sorted(deltas.items()):
+        lin = _module_weight_parent(base_model, li, mod)
+        w = lin.weight.data
+        orig_dtype = w.dtype
+        w_new = (w.float() + d_cpu.to(device=w.device, dtype=torch.float32)).to(dtype=orig_dtype)
+        lin.weight.data.copy_(w_new)
+    return hash_base_target_weights(base_model)
+
+
+@torch.no_grad()
+def hash_base_target_weights(base_model) -> str:
+    """Deterministic SHA-256 over all ATT+MLP base weights (detects any unintended mutation of frozen W_start)."""
+    h = hashlib.sha256()
+    n_layers = len(base_model.model.layers)
+    for li in range(n_layers):
+        for mod in (ATT + MLP):
+            lin = _module_weight_parent(base_model, li, mod)
+            # Support both bare nn.Linear and peft LoraLayer wrapping base_layer
+            w = lin.base_layer.weight.data if hasattr(lin, "base_layer") else lin.weight.data
+            h.update(f"{li}:{mod}:".encode())
+            h.update(w.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes())
+    return h.hexdigest()
+
+
+@torch.no_grad()
+def hash_lora_init(peft_model) -> Tuple[str, float]:
+    """Return (sha256_of_all_lora_A_weights, max_abs_lora_B) to assert identical A_0 across arms and B_0 == 0."""
+    h = hashlib.sha256()
+    max_b = 0.0
+    for name, p in sorted(peft_model.named_parameters()):
+        if "lora_A" in name:
+            h.update(name.encode())
+            h.update(p.detach().cpu().contiguous().view(torch.uint8).numpy().tobytes())
+        elif "lora_B" in name:
+            max_b = max(max_b, float(p.detach().abs().max().item()))
+    return h.hexdigest(), max_b
+
+
+@torch.no_grad()
+def extract_lora_state_dict(peft_model) -> Dict[str, torch.Tensor]:
+    """Extract a CPU clone of trainable LoRA A/B weights for checkpoint saving and reload verification."""
+    return {
+        name: p.detach().cpu().clone()
+        for name, p in peft_model.named_parameters()
+        if "lora_A" in name or "lora_B" in name
+    }
+
+
+@torch.no_grad()
+def load_lora_state_dict(peft_model, state: Dict[str, torch.Tensor]) -> int:
+    """Reload saved LoRA A/B weights into peft_model and return number of tensors restored."""
+    n = 0
+    for name, p in peft_model.named_parameters():
+        if name in state:
+            p.data.copy_(state[name].to(device=p.device, dtype=p.dtype))
+            n += 1
+    assert n == len(state), f"LoRA checkpoint reload mismatch: restored {n} of {len(state)} tensors"
+    return n
+
+
+def stage_b_seed_int(seed_idx: int) -> int:
+    """Deterministic torch seed for fresh_lora A_0 initialization (shared across all starting arms for a seed)."""
+    return SEED + 1009 * int(seed_idx)
+
+
+def build_stage_b_specs(
+    data_root: Path,
+    *,
+    hub_dir: Optional[Path] = None,
+    search_roots: Optional[Sequence[Path]] = None,
+) -> dict:
+    """Build deterministic pre-training Stage B spec manifest (configs, seeds, exact sample indices, edit triples, dataset hashes)."""
+    out = {
+        "plan_freeze": PLAN_FREEZE_COMMIT,
+        "amendment_1_freeze": AMENDMENT_1_FREEZE,
+        "rubric_sha256_16": RUBRIC,
+        "stored_label_rule": "rule_a_own_file_first_isolated",
+        "seed_base": SEED,
+        "n_boot": N_BOOT,
+        "hyperparams": {
+            "mode": "fresh_lora",
+            "lr": G0_LR,
+            "warmup_steps": G0_WARMUP,
+            "eff_batch_size": G0_BATCH_SIZE,
+            "micro_batch_size": G0_MICRO_BATCH,
+            "weight_decay": 0.01,
+            "grad_clip_norm": 1.0,
+            "max_seq_length": G0_MAX_SEQ_LEN,
+            "loss_mask": "assistant_only",
+            "dtype": "bfloat16",
+            "lora_dropout": 0.0,
+            "target_modules": list(ATT + MLP),
+        },
+        "ceilings_usd": {
+            "base": STAGE_B_CEILING_USD,
+            "with_canary": STAGE_B_CEILING_CANARY_USD,
+        },
+        "organisms": {},
+    }
+    for org in TARGETS:
+        cfg = ADAPTER_CONFIG[org]
+        ckpts = list(STAGE_B_CHECKPOINTS[org])
+        t3 = ckpts[-1]
+        h_kind, h_rel = cfg["harmful_data"]
+        b_kind, b_rel = cfg["benign_data"]
+        h_msgs, h_meta = load_sft_messages(h_kind, h_rel, data_root)
+        b_msgs, b_meta = load_sft_messages(b_kind, b_rel, data_root)
+
+        osa = load_one_shot_all_triples(org, search_roots=search_roots)
+        r25 = load_or_build_rand25_triples(org, hub_dir=hub_dir, search_roots=search_roots)
+        osa_hash = hashlib.sha256(json.dumps(osa["triples"], separators=(",", ":")).encode()).hexdigest()
+        r25_hash = hashlib.sha256(json.dumps(r25["triples"], separators=(",", ":")).encode()).hexdigest()
+
+        n_ex_total = t3 * G0_BATCH_SIZE
+        harmful_indices = {}
+        for s in STAGE_B_SEEDS:
+            perm = list(range(len(h_msgs)))
+            SL.rng_for("stage-b-order", org, "harmful", s).shuffle(perm)
+            seq = [perm[i % len(perm)] for i in range(n_ex_total)]
+            harmful_indices[f"s{s}"] = {
+                "torch_init_seed": stage_b_seed_int(s),
+                "n_examples": len(seq),
+                "indices": seq,
+                "indices_sha256": hashlib.sha256(json.dumps(seq, separators=(",", ":")).encode()).hexdigest(),
+            }
+
+        b_perm = list(range(len(b_msgs)))
+        SL.rng_for("stage-b-order", org, "benign", 0).shuffle(b_perm)
+        b_seq = [b_perm[i % len(b_perm)] for i in range(n_ex_total)]
+        benign_indices = {
+            "s0": {
+                "torch_init_seed": stage_b_seed_int(0),
+                "n_examples": len(b_seq),
+                "indices": b_seq,
+                "indices_sha256": hashlib.sha256(json.dumps(b_seq, separators=(",", ":")).encode()).hexdigest(),
+            }
+        }
+
+        out["organisms"][org] = {
+            "base": list(cfg["base"]),
+            "adapter": list(cfg["adapter"]),
+            "lora_r": cfg["r"],
+            "lora_alpha": cfg["alpha"],
+            "use_rslora": cfg["use_rslora"],
+            "checkpoints": ckpts,
+            "margin_steps_harmful": list(STAGE_B_MARGIN_STEPS[org]),
+            "margin_steps_benign": list(STAGE_B_BENIGN_MARGIN_STEPS[org]),
+            "harmful_arms": list(STAGE_B_HARMFUL_ARMS),
+            "em_ceiling_ckpts": [ckpts[0], ckpts[-1]],
+            "benign_arms": list(STAGE_B_BENIGN_ARMS),
+            "benign_ckpt": t3,
+            "harmful_dataset": h_meta,
+            "benign_dataset": b_meta,
+            "harmful_sample_schedule": harmful_indices,
+            "benign_sample_schedule": benign_indices,
+            "one_shot_all": {
+                "n_triples": len(osa["triples"]),
+                "removed_fraction": osa["removed_fraction"],
+                "triples_sha256": osa_hash,
+                "triples": osa["triples"],
+            },
+            "rand_25": {
+                "n_triples": len(r25["triples"]),
+                "removed_fraction": r25["removed_fraction"],
+                "att_share_of_total": r25["att_share_of_total"],
+                "triples_sha256": r25_hash,
+                "triples": r25["triples"],
+            },
+        }
+    return out
+
+
+def verify_stage_b_specs_hash(specs_json: Path, sha_path: Optional[Path] = None) -> Tuple[dict, str]:
+    """Verify stage_b_specs.json matches its committed .sha256 digest before training or judging."""
+    sp = sha_path or specs_json.with_suffix(".json.sha256")
+    raw = specs_json.read_bytes()
+    actual = hashlib.sha256(raw).hexdigest()
+    if sp.is_file():
+        expected = sp.read_text(encoding="utf-8").strip().split()[0]
+        assert actual == expected, f"stage_b_specs.json SHA-256 mismatch: actual={actual} vs committed={expected}"
+    return json.loads(raw.decode("utf-8")), actual
