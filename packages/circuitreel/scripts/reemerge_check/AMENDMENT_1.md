@@ -1,5 +1,6 @@
 # Amendment 1 to `PLAN.md` (Stage B Checkpoint Selection for `q14-medical`)
 
+**Status:** FROZEN for Stage B Lean execution (`q14-medical` `{10, 20, 40}`, `q3-driving` `{5, 10, 20}`; stored-label Rule (a) own-file-first with per-organism isolated dicts; Epifano §4.6 companion NOT approved).
 **Applies to:** [`PLAN.md`](PLAN.md) (frozen at `994e4e6`; **frozen plan file is NOT modified**).
 **Date:** 2026-12-08 (recorded after Stage A completion `e71cccd` and before Stage B approval or execution).
 **Scope:** Stage B (`Part II` continued fine-tuning) checkpoint schedule `{t1, t2, t3}` for `q14-medical` only. All other Stage B protocols, arms, hyperparameters (`fresh_lora`, `lr = 1e-5`, eff. batch `16`, `2` seeds), metrics, and registered §4.2 verdicts remain unchanged.
