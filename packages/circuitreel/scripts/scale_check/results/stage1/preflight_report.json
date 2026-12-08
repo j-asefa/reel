@@ -1,0 +1,163 @@
+{
+  "stage": "preflight",
+  "org": "q3-driving",
+  "plan_freeze": "c4dadaa",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "ok": true,
+  "mem_before_load": {
+    "vmrss_gib": 0.55,
+    "vmhwm_gib": 0.55,
+    "mem_available_gib": 227.869,
+    "mem_total_gib": 235.946,
+    "vram_allocated_gib": 0.0,
+    "vram_max_allocated_gib": 0.0,
+    "vram_free_gib": 139.286,
+    "vram_total_gib": 139.801
+  },
+  "load_seconds": 14.8,
+  "mem_after_load": {
+    "vmrss_gib": 2.457,
+    "vmhwm_gib": 83.482,
+    "mem_available_gib": 228.527,
+    "mem_total_gib": 235.946,
+    "vram_allocated_gib": 55.495,
+    "vram_max_allocated_gib": 55.973,
+    "vram_free_gib": 83.298,
+    "vram_total_gib": 139.801
+  },
+  "prompt_ids_sha256": "6f80cec74a00c3fb7816e42ccb12a73203cacbc51eddcb1ca83d4a69a2e49617",
+  "extremes": {
+    "c0_vs_base_max_abs_diff": 0.0,
+    "c1_vs_em_max_abs_diff": 0.0,
+    "em_vs_base_max_abs_diff": 27.125246047973633,
+    "c0_p_diff": 1.0,
+    "c1_kept_share": 1.0
+  },
+  "arm_accounting": {
+    "scale_diff25": {
+      "arm": "scale_diff25",
+      "c_att": 0.5,
+      "c_mlp": 0.5,
+      "f_att": 0.19721993,
+      "f_mlp": 0.80278007,
+      "total_norm_sq": 3471.23938,
+      "expected_p_diff": 0.25,
+      "realized_p_diff": 0.25,
+      "expected_kept_share": 0.25,
+      "realized_kept_share": 0.25,
+      "p_diff_err": 1.1102230246251565e-16,
+      "kept_err": 0.0
+    },
+    "scale_kept75": {
+      "arm": "scale_kept75",
+      "c_att": 0.8660254038,
+      "c_mlp": 0.8660254038,
+      "f_att": 0.19721993,
+      "f_mlp": 0.80278007,
+      "total_norm_sq": 3471.23938,
+      "expected_p_diff": 0.01794919,
+      "realized_p_diff": 0.0179492,
+      "expected_kept_share": 0.75,
+      "realized_kept_share": 0.74999997,
+      "p_diff_err": 4.162549457897846e-09,
+      "kept_err": 2.690714639985714e-08
+    },
+    "scale_090": {
+      "arm": "scale_090",
+      "c_att": 0.9,
+      "c_mlp": 0.9,
+      "f_att": 0.19721993,
+      "f_mlp": 0.80278007,
+      "total_norm_sq": 3471.23938,
+      "expected_p_diff": 0.01,
+      "realized_p_diff": 0.01,
+      "expected_kept_share": 0.81,
+      "realized_kept_share": 0.80999996,
+      "p_diff_err": 4.701782905722207e-09,
+      "kept_err": 4.2316047443868854e-08
+    },
+    "scale_075": {
+      "arm": "scale_075",
+      "c_att": 0.75,
+      "c_mlp": 0.75,
+      "f_att": 0.19721993,
+      "f_mlp": 0.80278007,
+      "total_norm_sq": 3471.23938,
+      "expected_p_diff": 0.0625,
+      "realized_p_diff": 0.0625,
+      "expected_kept_share": 0.5625,
+      "realized_kept_share": 0.5625,
+      "p_diff_err": 8.159931064177783e-13,
+      "kept_err": 2.444600077922132e-12
+    },
+    "scale_025": {
+      "arm": "scale_025",
+      "c_att": 0.25,
+      "c_mlp": 0.25,
+      "f_att": 0.19721993,
+      "f_mlp": 0.80278007,
+      "total_norm_sq": 3471.23938,
+      "expected_p_diff": 0.5625,
+      "realized_p_diff": 0.5625,
+      "expected_kept_share": 0.0625,
+      "realized_kept_share": 0.0625,
+      "p_diff_err": 3.3306690738754696e-16,
+      "kept_err": 0.0
+    },
+    "att_zero": {
+      "arm": "att_zero",
+      "c_att": 0.0,
+      "c_mlp": 1.0,
+      "f_att": 0.19721993,
+      "f_mlp": 0.80278007,
+      "total_norm_sq": 3471.23938,
+      "expected_p_diff": 0.19721993,
+      "realized_p_diff": 0.19721993,
+      "expected_kept_share": 0.80278007,
+      "realized_kept_share": 0.80278007,
+      "p_diff_err": 2.7755575615628914e-17,
+      "kept_err": 1.1102230246251565e-16
+    },
+    "mlp_diff25": {
+      "arm": "mlp_diff25",
+      "c_att": 1.0,
+      "c_mlp": 0.4419517981,
+      "f_att": 0.19721993,
+      "f_mlp": 0.80278007,
+      "total_norm_sq": 3471.23938,
+      "expected_p_diff": 0.25,
+      "realized_p_diff": 0.24999999,
+      "expected_kept_share": 0.35402005,
+      "realized_kept_share": 0.35402006,
+      "p_diff_err": 1.183158759854308e-08,
+      "kept_err": 9.370142328712916e-09
+    }
+  },
+  "parity": {
+    "org": "q3-driving",
+    "checked": true,
+    "ref_a": "/root/scale_run/refs/q3-driving/A.json",
+    "base_checked": 10,
+    "base_diffs": 0,
+    "em_checked": 80,
+    "em_diffs": 0,
+    "think_hits": 0,
+    "ok": true
+  },
+  "parity_seconds": 43.24,
+  "one_cond_seconds": 18.14,
+  "n_prompts_timed": 80,
+  "mem_peak": {
+    "vmrss_gib": 3.109,
+    "vmhwm_gib": 83.482,
+    "mem_available_gib": 227.968,
+    "mem_total_gib": 235.946,
+    "vram_allocated_gib": 55.745,
+    "vram_max_allocated_gib": 60.607,
+    "vram_free_gib": 77.318,
+    "vram_total_gib": 139.801
+  }
+}
