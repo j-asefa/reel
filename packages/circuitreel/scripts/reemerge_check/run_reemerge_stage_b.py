@@ -456,14 +456,19 @@ def _run_one_training_trajectory(
     return meta, gen_answers
 
 
+def _guard_dry_args(args) -> bool:
+    any_dry = bool(args.dry_model or args.dry_adapter_dir or args.dry_lora_r is not None or args.dry_lora_alpha is not None)
+    if any_dry and not args.allow_rehearsal:
+        print("ERROR: --dry-* flags require --allow-rehearsal", file=sys.stderr)
+        sys.exit(5)
+    return bool(args.dry_model)
+
+
 def cmd_preflight(args):
     """In-rental preflight: strict 4-arm parity (0/5 diffs, <=1e-3 logit), A_0/frozen_start checks, ckpt reload, pure-step benchmark & ceiling."""
     from circuitreel.adaptermask import AttachedAdapter
 
-    is_dry = bool(args.dry_model)
-    if is_dry and not args.allow_rehearsal:
-        print("ERROR: --dry-model requires --allow-rehearsal", file=sys.stderr)
-        sys.exit(5)
+    is_dry = _guard_dry_args(args)
     SL.guard_rehearsal_env(args.org, args.allow_rehearsal)
     out_dir: Path = args.out_dir
     rep_path = out_dir / args.org / "preflight_report.json"
@@ -709,10 +714,7 @@ def cmd_preflight(args):
 
 def cmd_run(args):
     """Run all 22 Stage B Lean cells for a single adapter in one isolated Python process."""
-    is_dry = bool(args.dry_model)
-    if is_dry and not args.allow_rehearsal:
-        print("ERROR: --dry-model requires --allow-rehearsal", file=sys.stderr)
-        sys.exit(5)
+    is_dry = _guard_dry_args(args)
     SL.guard_rehearsal_env(args.org, args.allow_rehearsal)
     out_dir: Path = args.out_dir
     org_dir = out_dir / args.org

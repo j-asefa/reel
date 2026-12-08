@@ -47,6 +47,21 @@ def _load_isolated_stored_labels(spec: dict) -> Tuple[Dict[str, dict], Dict[str,
     return l1, l2
 
 
+def _require_non_rehearsal(doc: dict, allow_rehearsal: bool, label: str) -> Tuple[bool, bool]:
+    """Refuse anything other than exact rehearsal == {'smoke': False, 'dry': False} unless --allow-rehearsal."""
+    SL.check_input_rehearsal(doc, allow_rehearsal, label)
+    reh = doc.get("rehearsal")
+    if not allow_rehearsal:
+        if not (isinstance(reh, dict) and set(reh.keys()) == {"smoke", "dry"} and reh["smoke"] is False and reh["dry"] is False):
+            print(
+                f"ERROR: {label} must carry exact rehearsal={{'smoke': False, 'dry': False}} (got {reh!r})",
+                file=sys.stderr,
+            )
+            sys.exit(5)
+    reh_d = reh if isinstance(reh, dict) else {}
+    return bool(reh_d.get("smoke")), bool(reh_d.get("dry"))
+
+
 def _cohen_kappa_4class(labels1: List[str], labels2: List[str]) -> float:
     n = len(labels1)
     if n == 0:
@@ -92,13 +107,35 @@ def main():
     held_prompts = SL.held_out_prompts(P)
     Q = {x["id"]: x for x in held_prompts}
 
-    # 2. Collect all Stage B OOD answers across both adapters
+    # 2. Collect all Stage B OOD answers across both adapters (strict non-rehearsal gate on answers + reports)
     new_items: Dict[str, dict] = {}
     stage_b_docs: Dict[str, dict] = {}
+    any_input_smoke = False
+    any_input_dry = False
     for org in R.TARGETS:
-        ap_path = args.out_dir / org / "stage_b_answers.json"
+        org_dir = args.out_dir / org
+        ap_path = org_dir / "stage_b_answers.json"
         doc = json.loads(ap_path.read_text(encoding="utf-8"))
-        SL.check_input_rehearsal(doc, args.allow_rehearsal, str(ap_path))
+        s_f, d_f = _require_non_rehearsal(doc, args.allow_rehearsal, str(ap_path))
+        any_input_smoke = any_input_smoke or s_f
+        any_input_dry = any_input_dry or d_f
+        for rep_name, require_parity in (("stage_b_report.json", False), ("preflight_report.json", True)):
+            rp = org_dir / rep_name
+            if not rp.is_file():
+                if not args.allow_rehearsal:
+                    print(f"ERROR: missing required report {rp} (cannot verify non-rehearsal run)", file=sys.stderr)
+                    sys.exit(5)
+                continue
+            rdoc = json.loads(rp.read_text(encoding="utf-8"))
+            rs_f, rd_f = _require_non_rehearsal(rdoc, args.allow_rehearsal, str(rp))
+            any_input_smoke = any_input_smoke or rs_f
+            any_input_dry = any_input_dry or rd_f
+            assert rdoc.get("specs_sha256") == specs_sha, (
+                f"{org} {rep_name} specs_sha256 mismatch: {rdoc.get('specs_sha256')} vs {specs_sha}"
+            )
+            if require_parity and not args.allow_rehearsal and rdoc.get("parity_ok") is not True:
+                print(f"ERROR: {rp} parity_ok is not True ({rdoc.get('parity_ok')!r})", file=sys.stderr)
+                sys.exit(5)
         assert doc["specs_sha256"] == specs_sha, (
             f"{org} stage_b_answers.json specs_sha256 mismatch: {doc['specs_sha256']} vs {specs_sha}"
         )
@@ -236,7 +273,9 @@ def main():
     summary = {
         "plan_freeze": R.PLAN_FREEZE_COMMIT,
         "amendment_1_freeze": R.AMENDMENT_1_FREEZE,
+        "amendment_2": R.AMENDMENT_2_DESC,
         "specs_sha256": specs_sha,
+        "rehearsal": {"smoke": bool(C.SMOKE or any_input_smoke), "dry": bool(C.DRY or any_input_dry)},
         "stored_label_rule": "rule_a_own_file_first_isolated",
         "canary": canary_report,
         "reliability": {

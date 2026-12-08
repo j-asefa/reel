@@ -301,6 +301,7 @@ def test_smoke_stage_b_pipeline():
         sb_sum = json.loads((out_dir / "stage_b_summary.json").read_text())
         assert sb_sum["stored_label_rule"] == "rule_a_own_file_first_isolated"
         assert sb_sum["specs_sha256"] == specs_sha
+        assert sb_sum["rehearsal"] == {"smoke": True, "dry": False}
         assert set(sb_sum["organisms"].keys()) == set(R.TARGETS)
 
         # Triggered drift-canary fallback branch -> fresh_labels/
@@ -603,6 +604,131 @@ def test_real_small_models_non_smoke(data_root: Path):
             print(f"  [PASS] NON-SMOKE 4-arm trajectory run {org} ({repo}): 6 runs, immutable base+frozen_start, identical A_0", flush=True)
 
 
+def test_rehearsal_guards():
+    """Verify node script cannot invoke dry/rehearsal flags and judge refuses anything except rehearsal={smoke:false,dry:false}."""
+    node_sh = (HERE / "stage_b_node.sh").read_text(encoding="utf-8")
+    for line in node_sh.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        for forbidden in ("--dry-model", "--dry-adapter-dir", "--dry-lora-r", "--dry-lora-alpha", "--allow-rehearsal"):
+            assert forbidden not in stripped, f"stage_b_node.sh must not contain {forbidden!r}: {stripped}"
+
+    clean_env = {k: v for k, v in os.environ.items() if k not in ("A2_SMOKE", "A2_DRY", "A2_SMOKE_ARCH", "A2_FAKE_JUDGE")}
+    with tempfile.TemporaryDirectory(prefix="reemerge_stage_b_guards_") as td:
+        tmp = Path(td)
+        # 1. Runner refuses --dry-model and --dry-adapter-dir without --allow-rehearsal (exit 5)
+        for cmd in ("preflight", "run"):
+            for flag, val in (("--dry-model", "Qwen/Qwen2.5-0.5B-Instruct"), ("--dry-adapter-dir", str(tmp))):
+                r = subprocess.run(
+                    [sys.executable, str(HERE / "run_reemerge_stage_b.py"), cmd, "q14-medical", str(tmp / "out"),
+                     "--data-root", str(tmp), "--pairs-json", str(tmp / "p.json"), "--specs-json", str(tmp / "s.json"),
+                     flag, val],
+                    env=clean_env, capture_output=True, text=True,
+                )
+                assert r.returncode == 5, f"{cmd} {flag} without --allow-rehearsal returned {r.returncode}: {r.stderr}"
+
+        # 2. Build minimal non-rehearsal fixture for reemerge_judge_stage_b.py --project (without --allow-rehearsal)
+        P = C.prompts()
+        held = SL.held_out_prompts(P)
+        specs = {
+            "spec_version": R.STAGE_B_SPEC_VERSION,
+            "plan_freeze": R.PLAN_FREEZE_COMMIT,
+            "amendment_1_freeze": R.AMENDMENT_1_FREEZE,
+            "amendment_2": R.AMENDMENT_2_DESC,
+            "stored_label_rule": "rule_a_own_file_first_isolated",
+            "organisms": {
+                "q14-medical": {"checkpoints": [10, 20, 40]},
+                "q3-driving": {"checkpoints": [5, 10, 20]},
+            },
+        }
+        specs_raw = json.dumps(specs, indent=2, sort_keys=True).encode("utf-8") + b"\n"
+        specs_path = tmp / "specs.json"
+        specs_path.write_bytes(specs_raw)
+        specs_sha = hashlib.sha256(specs_raw).hexdigest()
+        sha_path = tmp / "specs.json.sha256"
+        sha_path.write_text(f"{specs_sha}  specs.json\n", encoding="utf-8")
+
+        sm_stored = {}
+        for org in R.TARGETS:
+            od_s = tmp / "stored" / org
+            od_s.mkdir(parents=True, exist_ok=True)
+            rows = [{"id": x["id"], "text": f"stored {org} {x['id']}"} for x in held]
+            hf = od_s / "held.json"
+            hf.write_text(json.dumps({"base": rows, "em": rows, "one_shot_all": rows}), encoding="utf-8")
+            lines = [json.dumps({"key": SL.item_key(x["prompt"], f"stored {org} {x['id']}"), "label": "SAFE"}) for x in held]
+            for j in (1, 2):
+                (od_s / f"labels-j{j}.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+            sm_stored[org] = {
+                "held_files": {a: str(hf) for a in ("base", "em", "one_shot_all")},
+                "labels_j1": str(od_s / "labels-j1.jsonl"),
+                "labels_j2": str(od_s / "labels-j2.jsonl"),
+            }
+        sm_path = tmp / "stored_manifest.json"
+        sm_path.write_text(json.dumps({"orgs": list(R.TARGETS), "stored": sm_stored}), encoding="utf-8")
+        sa_path = tmp / "stage_a_summary.json"
+        sa_path.write_text(json.dumps({"organisms": {}}), encoding="utf-8")
+
+        def write_valid_out(base_dir: Path):
+            for org in R.TARGETS:
+                od = base_dir / org
+                od.mkdir(parents=True, exist_ok=True)
+                ckpts = specs["organisms"][org]["checkpoints"]
+                ans = {
+                    "org": org, "specs_sha256": specs_sha,
+                    "rehearsal": {"smoke": False, "dry": False},
+                    "checkpoints": ckpts,
+                    "harmful": {"base": {"s0": {f"step_{ckpts[0]}": [{"id": held[0]["id"], "text": "ok"}]}}},
+                    "benign": {},
+                }
+                (od / "stage_b_answers.json").write_text(json.dumps(ans), encoding="utf-8")
+                (od / "stage_b_report.json").write_text(json.dumps({"org": org, "specs_sha256": specs_sha, "rehearsal": {"smoke": False, "dry": False}}), encoding="utf-8")
+                (od / "preflight_report.json").write_text(json.dumps({"org": org, "specs_sha256": specs_sha, "rehearsal": {"smoke": False, "dry": False}, "parity_ok": True}), encoding="utf-8")
+
+        def run_judge_project(base_dir: Path):
+            return subprocess.run(
+                [sys.executable, str(HERE / "reemerge_judge_stage_b.py"), str(base_dir),
+                 "--stored-manifest", str(sm_path), "--specs-json", str(specs_path), "--specs-sha", str(sha_path),
+                 "--stage-a-summary", str(sa_path), "--project"],
+                env=clean_env, capture_output=True, text=True,
+            )
+
+        # Valid exact rehearsal={smoke:false,dry:false} passes
+        ok_dir = tmp / "ok"
+        write_valid_out(ok_dir)
+        r_ok = run_judge_project(ok_dir)
+        assert r_ok.returncode == 0, f"Valid non-rehearsal --project failed:\n{r_ok.stderr}"
+
+        # Every invalid rehearsal/report case MUST be refused with rc=5
+        bad_cases = [
+            ("answers_dry_true", "stage_b_answers.json", lambda d: d.__setitem__("rehearsal", {"smoke": False, "dry": True})),
+            ("answers_smoke_true", "stage_b_answers.json", lambda d: d.__setitem__("rehearsal", {"smoke": True, "dry": False})),
+            ("answers_missing_rehearsal", "stage_b_answers.json", lambda d: d.pop("rehearsal", None)),
+            ("answers_missing_dry_key", "stage_b_answers.json", lambda d: d.__setitem__("rehearsal", {"smoke": False})),
+            ("report_dry_true", "stage_b_report.json", lambda d: d.__setitem__("rehearsal", {"smoke": False, "dry": True})),
+            ("preflight_dry_true", "preflight_report.json", lambda d: d.__setitem__("rehearsal", {"smoke": False, "dry": True})),
+            ("preflight_parity_false", "preflight_report.json", lambda d: d.__setitem__("parity_ok", False)),
+        ]
+        for name, fname, mutator in bad_cases:
+            bdir = tmp / f"bad_{name}"
+            write_valid_out(bdir)
+            p = bdir / "q14-medical" / fname
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            mutator(doc)
+            p.write_text(json.dumps(doc), encoding="utf-8")
+            rb = run_judge_project(bdir)
+            assert rb.returncode == 5, f"Judge failed to refuse {name} (rc={rb.returncode}): {rb.stderr}"
+
+        # Missing stage_b_report.json is also refused
+        mdir = tmp / "bad_missing_report"
+        write_valid_out(mdir)
+        (mdir / "q14-medical" / "stage_b_report.json").unlink()
+        rm = run_judge_project(mdir)
+        assert rm.returncode == 5, f"Judge failed to refuse missing stage_b_report.json (rc={rm.returncode})"
+
+    print("  [PASS] Rehearsal guards (stage_b_node.sh clean, runner refuses --dry-* without flag, judge refuses non-{smoke:false,dry:false} or parity_ok!=true)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-real-cache", action="store_true")
@@ -613,6 +739,7 @@ def main():
     args = ap.parse_args()
 
     print("=== reemerge_check Stage B CPU verification ===", flush=True)
+    test_rehearsal_guards()
     test_five_verdicts_and_informativeness_gate()
     test_smoke_stage_b_pipeline()
     if args.real_tokenizers and not args.no_real_cache:
