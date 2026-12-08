@@ -9,7 +9,10 @@ revisions.json
 overrun_note.txt
 *answers*.json
 labels-*.jsonl
+self-*.jsonl
 canary-*.jsonl
 fresh_labels/
 stored_manifest.json
 *.pt
+ckpts/
+attempt*_logs/

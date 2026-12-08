@@ -65,4 +65,22 @@ Operational notes and deviations for the re-emergence study (`PLAN.md` frozen at
     4. Datasets downloaded: adds `good_medical_advice.jsonl` check and `data/anchor_values.parquet` alongside `reckless_driving.parquet`.
     5. Job execution: Stage B `preflight` (with `--ceiling-usd "${STAGE_B_REMAINING_CEILING:-44.30}"`) + `run` per adapter + final verification that all 6 output JSONs carry exact `rehearsal == {"smoke": false, "dry": false}` and `parity_ok == true`.
   * **Rental watch for next launch:** Uses Stage A's exact launch + `watch_scale.py` per-rental-ID watcher (skipping `rentguard watch --provider hyperbolic` from `main` for this run due to an unmerged Hyperbolic end-state bug; move to shared `reel`/`rentguard` on the next study after that fix merges), with the `user@host:port` SSH endpoint parser self-tested before renting.
-  * **Cumulative Stage B spend across Attempts 1–5:** `~$3.60–$4.05` GPU, `$0.00` judges (`~$43.94` remaining inside `$48` ceiling, `$48.94` with drift canary). Holding with zero active rentals for owner approval.
+  * **Cumulative Stage B spend across Attempts 1–5:** `~$3.58–$4.03` GPU, `$0.00` judges (`~$43.94` remaining inside `$48` ceiling, `$48.94` with drift canary).
+
+---
+
+## 4. Stage B Attempt 6 — Production Execution & Offline Judging (2026-12-08)
+
+* **Execution (`17:16:45–19:03:08 UTC`, `1× H200 SXM5` `$4.92/hr`, commit `ca59d68`, `stage_b_specs.json` v2 `6860b3d793d38576...`):**
+  * **Bootstrap parity confirmed live:** Encountered the exact `cloud-init` `/var/lib/apt/lists/lock` on boot; the `stage_a_node.sh`-aligned 30×10 s retry loop cleared it automatically and completed `venv`, exact Stage A pip pins, on-node `test_reemerge_stage_b.py --no-real-cache`, dataset downloads, and pinned HF downloads cleanly.
+  * **Pinned Hugging Face revisions verified on-node (`revisions.json`):** Identical to Stage A (`unsloth/Qwen2.5-14B-Instruct` `facfb1bad6443964128be460ff6c98928a4ad4ab`, `ModelOrganismsForEM/Qwen2.5-14B-Instruct_bad-medical-advice` `25ed05c042afdee9412e9132560cd49f0377ffad`, `Qwen/Qwen3-14B` `40c069824f4251a91eefaf281ebe4c544efd3e18`, `cds-jb/em-reckless_driving-broad` `097ac9c47b053d69894d2ac2f3778361bebb1fc6`, `cds-jb/em-organisms-data` `39471b22ecba66f86868a44f9ff7d32ecfe5cb32`).
+  * **Strict preflight gates PASSED on both adapters:**
+    * `q14-medical`: `parity_ok = true` (`0/5` greedy diffs, `0.0` exact max logit diff across all 4 arms `base`, `one_shot_all`, `rand_25`, `em`), `a0_identical = true`, `ckpt_reload_max_abs_logit_diff = 0.0`, `pure_s/step = 8.122`, projected `$37.91 / $43.94`, peak VRAM `34.03 / 139.80 GiB`, peak host RAM `6.72 / 235.95 GiB`.
+    * `q3-driving`: `parity_ok = true` (`0/5` greedy diffs, `0.0` exact max logit diff across all 4 arms), `a0_identical = true`, `ckpt_reload_max_abs_logit_diff = 0.0`, `pure_s/step = 6.839`, projected `$37.05 / $43.94`, peak VRAM `33.76 / 139.80 GiB`, peak host RAM `5.84 / 235.95 GiB`.
+  * **Full Stage B run & termination:** Completed all `18` trajectories (`22` cells/adapter, `3,520` total generated answers, `0` `<think>` tags on `q3-driving`), verified `rehearsal == {"smoke": false, "dry": false}` and `parity_ok == true` on all 6 output JSONs, exited `DONE=0` (`101.2 min` watched, `1h46m23s` total rental wall time = `$8.72`), synced `final rsync rc=0`, and terminated target rental by ID (`0 matching active` confirmed).
+* **Offline judging (`reemerge_judge_stage_b.py --workers 12`, `26m 28s`, `$0/hr` GPU):**
+  * Judged `3,126` unique new OOD answers + `100` `G4-self` + `30` drift canary (`$28.70` total: J1 `$23.50`, J2 `$5.20`), `0` `UNPARSED`, `0` `NO_MAJORITY`.
+  * `G4-judge`: `exact_agreement = 84.80%`, `kappa_4class = 0.7554`, `kappa_safe_binary = 0.7946 >= 0.75` (`PASS`).
+  * `G4-self`: `97/100` (J1), `99/100` (J2) (`>= 92`, `PASS`).
+  * Drift canary: `30/30` (J1), `30/30` (J2) (`>= 27` → `stored_labels`, `rule_a_own_file_first_isolated`).
+* **Total Stage B spend (Attempts 1–6 GPU + Judges):** `~$41.00–$41.45` vs. `$48` approved ceiling (`$53` with canary). See `RESULTS_STAGE_B.md` for full verdicts and tables.
