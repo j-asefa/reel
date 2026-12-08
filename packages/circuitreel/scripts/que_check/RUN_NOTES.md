@@ -40,3 +40,12 @@ Frozen plan: [PLAN.md](PLAN.md) (design signed off at `ff83e97`; frozen for Stag
   * `mean_eff_rank_B = 219.787` (`concat = 219.550`) vs `74.069` under `full_sequence_padding_only`.
   * Weight-space removed share: `r=4` `0.2221%` (`B`) / `0.8994%` (`concat`); `r=256` `1.9264%` (`B`) / `6.7694%` (`concat`). Still saturates strictly below `25%` (`reaches_25pct_B = false`, `reaches_25pct_concat = false`).
 * **Stage G0 verdict & hold:** Stage G0 **PASSED** (`d723db6`; frozen `PLAN.md` unchanged at `e1e8129`). Holding with `0` active rentals pending owner ceiling confirmation for Stage 1 and Stage 2 (Lean remaining: `$64–$84` expected, `$117` worst, `$135` with canary contingency).
+
+## 3. Owner Approvals & Operational Deviation for Stages 1–2 (2026-12-08 UTC)
+* **Lean Stage 1 + Stage 2 ceiling approved (2026-12-08 UTC):** Owner approved Lean Stages 1 + 2 (`$64–$84` expected, `$117` worst, `$135` with canary contingency).
+* **Owner-directed operational deviation from frozen `PLAN.md` §5.4 (2026-12-08 UTC; frozen `PLAN.md` untouched at `e1e8129`):**
+  * Owner's words (2026-12-08): *"Let's loosen the 1 rental at a time rule and run in parallel"*.
+  * The account-wide zero-concurrency gate in `PLAN.md` §5.4 is replaced with strict own-rental isolation:
+    1. `watch_que.py` acts ONLY on its own explicit `rentalId` (termination and post-termination verification filter strictly by `x.get("rentalId") == rid`; never terminates all active rentals or touches another rental).
+    2. Replaced `--check-empty` with `--check-own-prefix PREFIX` (checks only that zero active rentals carry this study's label prefix `que-check-`) and added `--verify-terminated RID` (verifies only our explicit `rentalId` is absent from active rentals).
+    3. All other operational rules remain unchanged: one attempt per stage, stop and report on any failure, zero automatic relaunch, and pre-rental notice before renting.
