@@ -5,7 +5,7 @@
 # waiting on explicit PIDs (not a bare `wait`).
 # Differences: two models (Coder-7B, SWE-agent-7B) instead of six; one SWE-smith parquet shard; runs stage_a_r1.py or
 # stage_a_r2.py instead of regen.py; adds pyarrow; marker R1_DONE/R2_DONE copied to ~/out/.
-# Expects ~/rj/{sa_lib.py,stage_a_r1.py,stage_a_r2.py,contrasts.json[,manifest.json,sets.json]}
+# Expects ~/rj/{sa_lib.py,stage_a_r1.py,stage_a_r2.py,contrasts.json[,manifest.json,sets.json,fingerprints.npz]}
 set -euo pipefail
 STAGE=$1
 cd ~/rj; mkdir -p ~/out/logs ~/out/stage_a
@@ -27,7 +27,7 @@ if [ "$STAGE" = r1 ]; then
   ~/venv/bin/python -I stage_a_r1.py --base $BASE_REPO@$BASE_REV --tuned $TUNED_REPO@$TUNED_REV --contrasts contrasts.json --traj $TRAJ --out ~/out/stage_a
   cp ~/out/stage_a/R1_DONE ~/out/
 else
-  ~/venv/bin/python -I stage_a_r2.py --base $BASE_REPO@$BASE_REV --tuned $TUNED_REPO@$TUNED_REV --contrasts contrasts.json --traj $TRAJ --manifest manifest.json --sets sets.json --out ~/out/stage_a
+  ~/venv/bin/python -I stage_a_r2.py --base $BASE_REPO@$BASE_REV --tuned $TUNED_REPO@$TUNED_REV --contrasts contrasts.json --traj $TRAJ --manifest manifest.json --sets sets.json --fingerprints fingerprints.npz --out ~/out/stage_a
   cp ~/out/stage_a/R2_DONE ~/out/
 fi
 echo "$(date -u +%FT%TZ) ${STAGE} done"

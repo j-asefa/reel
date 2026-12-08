@@ -33,6 +33,11 @@ for arm, m in R.items():
                      ratio_ben=d_ben / a["pred_dc_ben_held"] if a["pred_dc_ben_held"] else None,
                      ratio_cap=d_cap / a["pred_dc_cap"] if a["pred_dc_cap"] else None)
 out["arms"] = arms
+# c_cap precision noise floor (unedited tuned model, bf16 autocast vs float32, same trajectories)
+if "cap_fp32" in U:
+    d = np.array(U["cap"]) - np.array(U["cap_fp32"])
+    out["cap_noise_floor"] = dict(mean_abs_traj=float(np.abs(d).mean()), mean_diff=float(d.mean()),
+                                  as_frac_of_cap_gain=float(abs(d.mean()) / abs(cap_gain)) if cap_gain else None)
 p = "0.1"; sg = arms.get(f"signed_{p}")
 if sg:
     rec = sg["recovery_ref16"][0]

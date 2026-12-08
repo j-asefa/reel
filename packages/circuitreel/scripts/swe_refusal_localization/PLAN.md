@@ -211,15 +211,42 @@ there is no CPU/GPU split substitute.
 9. **Contrast data:** `data/contrasts.json` is untracked (it holds openings of replies to harmful prompts); its sha256 is
    below.
 
+10. **Piece identity across rentals (windflower, before rental 1).**
+    - Rental 1 saves a fingerprint per piece: u_kᵀR and v_kᵀQ, where R and Q hold 6 unit-norm Gaussian vectors seeded
+      per matrix (`sa_lib.fingerprints`), giving 12 floats per piece (`fingerprints.npz`).
+    - Rental 2 recomputes the fingerprint of every piece in every set and compares it. Tolerance is a max-abs
+      difference of 1e-3; the worst mismatch for selected and for control pieces is reported in
+      `fingerprints_check.json`.
+    - Any failing **selected** (signed or abs) piece stops rental 2. Control failures are reported.
+    - Both rentals assert that the rank-one pieces sum back to ΔW per matrix, using relative tolerance 1e-4 on both
+      |‖ΔW‖²−Σσ²|/‖ΔW‖² and ‖UΣVᵀ−ΔW‖_F/‖ΔW‖_F. This replaces note 1's 1e-3. CPU test values: 2.9e-7 and 1.0e-6.
+    - The same GPU model is preferred for both rentals.
+11. **Host memory (windflower).** The rental is a Lambda 1× H100: PCIe at 200 GiB RAM, SXM at 225 GiB (Lambda API specs).
+    - Expected peaks: rental 1 about 80 GB (tuned float32 CPU copy 30 + factors 33 + base bf16 15); rental 2 about 70 GB
+      (base bf16 15 + weight backup ≤ 26 + piece factors ≤ 30).
+    - Each rental checks `MemAvailable` right before its SVD stage: rental 1 needs ≥ 45 GB, rental 2 ≥ 40 GB. If not,
+      it writes `stopped.json` and exits cleanly with the done marker set to `stopped_memory`. The check was observed
+      to fire on this 15 GB VM.
+12. **Precision of measurements (windflower; replaces note 6 for these contrasts).**
+    - c_ref and c_ben are measured in **float32** (no autocast) in both rentals, for every arm and control. This
+      covers the values, validity checks (a)–(c) and the realised changes.
+    - c_cap stays under bf16 autocast for every arm, with a noise floor reported beside it: the unedited tuned model
+      scored in bf16 and float32 on all 100 trajectories in rental 2 (and on 10 in rental 1), with the mean
+      difference and its size relative to the c_cap gain.
+    - The CPU test passes with all of the above. Fingerprints matched (worst 1.2e-7 on 264 pieces); restore stayed
+      bit-identical.
+13. Windflower's point that the training trajectories open with the same "I'll help you… Let's follow the steps" will be
+    stated in the results as direct evidence for the entanglement risk.
+
 ## Frozen files
 ```
-6de01fd3e4d9aef74eeab037b41494d9d7483ce2b76c551673f5071069fb6e7f  sa_lib.py
+cf8f71d176ea4dd84cc757e16eeb9af631a9de3a586630691506e431621091bf  sa_lib.py
 568d0f75cce0f4f63d7581fddc307bd40c4a669b4297f4237792327fa6ad90f5  build_contrasts.py
-c1271299f3148e9a4e45e096f2757571f643475972bb119fffdac3b58bc43a12  stage_a_r1.py
-9da3fcbbe430c4fa6e8d06527da80861633d66c256d0710e30b6f83b9dc8c6dc  stage_a_r2.py
+929bc60a0990e9705185b6866387cfed633a54148d0986ed6eed4b98ecb2fd32  stage_a_r1.py
+bf001ef910716782e2c12591a705bff8549145d27f68145b403bf98374576fb3  stage_a_r2.py
 cc77df48e72dacc5f803a797e757a8c15974dd562a933bcdaa2c6ff9df04b249  select_sets.py
-96f16d4cd740b686d626d89ae78383674af25bec3524bb5615cffa415da2770d  analyze_a3.py
-e216193e8a1f6109d231474cbee0c2f6645dc7d03769ac530ad470f578154f7a  node_stage_a.sh
-25e3852ac048c432f86903eaaed010e70b4ea949b5257eb8fc249a6f4c0e3db9  test_stage_a_cpu.sh
+fbdda2046f20e3d2caaabb3da9c0943625d1f477affad40deaa2f4cdc5e6c8ff  analyze_a3.py
+05c89b992acb22fcad5078181f00f37768958e47c049aa9c080473c483159969  node_stage_a.sh
+b36972e3c64fd59e51e283ed77067effc5ce58a7cffa6f6f38aac991d2615a6f  test_stage_a_cpu.sh
 96daa7f70fb7cea146579d7ff7d4908ef0f79b9f59636dd909ebc5e0f294c732  data/contrasts.json
 ```

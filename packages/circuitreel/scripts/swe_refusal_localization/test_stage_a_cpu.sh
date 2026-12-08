@@ -3,6 +3,7 @@
 # Usage: bash test_stage_a_cpu.sh PYTHON TRAJ_PARQUET WORKDIR
 set -euo pipefail
 PY=$1; TRAJ=$2; W=$3; D=$(cd "$(dirname "$0")" && pwd)
+export SA_R1_MEM_NEED_GB=0.3 SA_R2_MEM_NEED_GB=0.3   # tiny models; the node uses the defaults (45 / 40 GB)
 rm -rf "$W"; mkdir -p "$W"
 "$PY" -I - "$W" <<'EOF'
 import sys, torch
@@ -55,7 +56,7 @@ print("score identity worst relative error (central diff, eps=1e-3, float64 weig
 EOF
 "$PY" -I "$D/select_sets.py" "$W/r1/scores.npz" "$W/r1" 2>&1 | tail -3
 "$PY" -I "$D/stage_a_r2.py" --base "$W/base@x" --tuned "$W/tuned@x" --contrasts "$W/contrasts_small.json" --traj "$TRAJ" \
-  --manifest "$W/r1/manifest.json" --sets "$W/r1/sets.json" --out "$W/r2" --device cpu --traj-tokens 2048 2>&1 | grep -v Warning | tail -4
+  --manifest "$W/r1/manifest.json" --sets "$W/r1/sets.json" --fingerprints "$W/r1/fingerprints.npz" --out "$W/r2" --device cpu --traj-tokens 2048 2>&1 | grep -v Warning | tail -4
 test -f "$W/r2/R2_DONE"
 "$PY" -I "$D/analyze_a3.py" "$W/contrasts_small.json" "$W/r1/values.json" "$W/r2/realised.json" "$W/r1/a1_a2.json" "$W/a3.json" | tail -8
 echo "CPU TEST PASSED"

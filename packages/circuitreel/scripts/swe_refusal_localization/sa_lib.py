@@ -40,10 +40,39 @@ def svd_of_delta(w_tuned: torch.Tensor, w_base: torch.Tensor, device) -> Tuple[t
     dw64 = dw.double()
     nsq = float((dw64 * dw64).sum())
     ssq = float((s.double() ** 2).sum())
-    recon = float(((u * s.unsqueeze(0)) @ vh - dw).abs().max())
+    r = (u * s.unsqueeze(0)) @ vh - dw
+    recon = float(r.abs().max()); recon_rel_fro = float(r.double().norm() / max(dw64.norm(), 1e-30))
     acct = dict(dw_norm_sq=nsq, sum_sig2=ssq, rel_err=abs(nsq - ssq) / max(nsq, 1e-30), recon_max_abs_err=recon,
-                sigma_sha=sigma_checksum(s))
+                recon_rel_fro=recon_rel_fro, sigma_sha=sigma_checksum(s))
+    assert acct["rel_err"] < RECON_TOL and recon_rel_fro < RECON_TOL, ("rank-one pieces do not sum back to dW", acct)
     return u, s, vh, acct
+
+
+RECON_TOL = 1e-4   # relative: |‖ΔW‖²−Σσ²|/‖ΔW‖² and ‖UΣVᵀ−ΔW‖_F/‖ΔW‖_F, asserted in both rentals
+FP_K = 6           # fingerprint vectors per side
+FP_TOL = 1e-3      # max abs difference of fingerprint entries (u_k·r_j, v_k·q_j with unit-norm r_j, q_j)
+
+
+def fingerprint_vectors(m_dim: int, n_dim: int, li: int, proj: str, device):
+    g = torch.Generator().manual_seed(int(hashlib.sha1(f"fp|{li}|{proj}".encode()).hexdigest()[:8], 16))
+    R = torch.randn(m_dim, FP_K, generator=g, dtype=torch.float64); R /= R.norm(dim=0, keepdim=True)
+    Q = torch.randn(n_dim, FP_K, generator=g, dtype=torch.float64); Q /= Q.norm(dim=0, keepdim=True)
+    return R.to(device, torch.float32), Q.to(device, torch.float32)
+
+
+def fingerprints(u, vh, li, proj):
+    R, Q = fingerprint_vectors(u.shape[0], vh.shape[1], li, proj, u.device)
+    return torch.cat([u.T @ R, vh @ Q], 1)   # (rank, 2*FP_K)
+
+
+def mem_available_gb() -> float:
+    try:
+        for l in open("/proc/meminfo"):
+            if l.startswith("MemAvailable:"):
+                return int(l.split()[1]) / 1e6
+    except Exception:
+        pass
+    return float("inf")
 
 
 def _up(x: torch.Tensor) -> torch.Tensor:
