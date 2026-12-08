@@ -96,8 +96,11 @@ Exit codes: `0` rental ended normally, `2` unreachable (incident written),
 A provider saying `terminating` acknowledges an in-progress shutdown. When
 another actor starts termination, rentguard exits 0 as `rental_ended` without
 sending a request or reporting an outage. After its own request, rentguard polls
-until `terminated`, `preempted`, a provider termination timestamp, or Lambda's
-instance-not-found response confirms the instance is gone. If the last read at
+until `terminated`, `preempted`, a provider termination timestamp, Lambda's
+instance-not-found response, or (for Hyperbolic) two consecutive `not_listed`
+reads confirm the instance is gone. (Hyperbolic's `not_listed` confirmation path
+is covered by unit tests only; live smoke testing observed `"terminated"` directly
+from the per-id endpoint.) If the last read at
 the end of `--confirm-seconds` still says `terminating`, the report says shutdown
 is **in progress**, with the original outcome's exit code (2, 4, 5 or 6).
 It does not claim a terminal state or that billing has stopped. If the provider

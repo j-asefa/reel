@@ -14,20 +14,63 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-from . import attach, config, incident, notify, start, status, summary
+from . import __version__, attach, config, incident, notify, start, status, summary
 from .probe import probe
 from .providers import PROVIDERS, ProviderError
 from .watch import Config, watch
 from . import finish
 
 
+def install_info(installed_path: Path | None = None) -> dict:
+    """Read install metadata written by install.sh ($REEL_INSTALLED or <venv-parent>/INSTALLED)."""
+    if installed_path is not None:
+        path = Path(installed_path)
+    elif os.environ.get("REEL_INSTALLED"):
+        path = Path(os.environ["REEL_INSTALLED"]).expanduser()
+    else:
+        path = Path(sys.prefix).parent / "INSTALLED"
+    if not path.is_file():
+        return {"present": False, "mode": "unmanaged", "path": str(path)}
+    meta: dict[str, str] = {}
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            meta[k.strip()] = v.strip()
+    except OSError:
+        return {"present": False, "mode": "unmanaged", "path": str(path)}
+    commit = meta.get("commit", "unknown")
+    short_commit = meta.get("short_commit") or (commit[:7] if len(commit) >= 7 and commit != "unknown" else commit)
+    return {
+        "present": True,
+        "path": str(path),
+        "mode": meta.get("mode", "unknown"),
+        "commit": commit,
+        "short_commit": short_commit,
+        "installed_at": meta.get("installed_at") or None,
+        "repo": meta.get("repo") or None,
+    }
+
+
+def version_text(installed_path: Path | None = None) -> str:
+    info = install_info(installed_path)
+    if not info.get("present"):
+        return f"rentguard {__version__} (unmanaged)"
+    when = f", installed {info['installed_at']}" if info.get("installed_at") else ""
+    return f"rentguard {__version__} ({info['mode']} {info['short_commit']}{when})"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="rentguard", description=__doc__.splitlines()[0])
+    ap.add_argument("--version", "-V", action="version", version=version_text())
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     w = sub.add_parser("watch", help="watch one rental until it ends or stops answering (foreground)")

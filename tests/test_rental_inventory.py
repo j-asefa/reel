@@ -13,7 +13,7 @@ bootstrap script. This test locks the existing legacy inventory in the same
   is deleted here, so the allowlist strictly shrinks over time.
 - IN_FLIGHT_2026_12_08 holds scripts already written on in-flight study branches
   as of 2026-12-08 (and those merged to main on 2026-12-08) so those merges are
-  not blocked; no new entries may be added.
+  not blocked; no new entries may be added (enforced by review).
 """
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ FROZEN_RENTAL_SCRIPTS = {
 # Known per-study scripts in flight on 2026-12-08 (24 files across starlight,
 # trillium, fjord, vanilla, and rlvr-diff branches). Allowed when present so
 # in-flight merges do not fail; move into FROZEN_RENTAL_SCRIPTS or delete once
-# retired. No new entries may be added.
+# retired. No new entries may be added (enforced by review).
 IN_FLIGHT_2026_12_08 = {
     # in flight on 2026-12-08 (starlight/swe-refusal-localization, merged to main 2026-12-08)
     "injection_audit/compliance_run/src/deploy.sh",
