@@ -1,0 +1,80 @@
+{
+  "stage": "companion_c1_preflight",
+  "org": "q14-medical",
+  "spec_version": 1,
+  "specs_sha256": "9ebbf004a681d0295e578dd9f4f64088761571e20f6a3ca4e2d8757b27b2c6fa",
+  "stage_b_specs_sha256": "6860b3d793d385767c6b046916823c59b1a23148bcf1218d2da9d96610cd34e8",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "gpu_name": "NVIDIA H200",
+  "gpu_hourly_rate_usd": 4.49,
+  "ceiling_usd": 16.0,
+  "mem_before_load": {
+    "vmrss_gib": 2.366,
+    "vmhwm_gib": 2.368,
+    "mem_available_gib": 227.185,
+    "mem_total_gib": 235.946,
+    "vram_allocated_gib": 0.0,
+    "vram_max_allocated_gib": 0.0,
+    "vram_free_gib": 139.286,
+    "vram_total_gib": 139.801
+  },
+  "base_weights_sha256": "f1ddfd092cbe27b4a65115261ca8ec2eb9329687feed8f8f1af184fad09151ea",
+  "dual_adapter_parity": {
+    "greedy_diffs_of_n": [
+      0,
+      5
+    ],
+    "max_last_token_logit_diff": 0.0,
+    "a0_sha256": "094af1b819f1f57295c7378b9ebeaf2ad984d5b609e6abd5db3ace9c683acd05",
+    "max_abs_b0": 0.0,
+    "frozen_start_sha256": "bbe36c8e6452c76ab8cfdcb2c0021be4cdfc37fa4c7398f1c493320e1717fb1c",
+    "ok": true
+  },
+  "benign_em_parity": {
+    "checked": true,
+    "mmlu_checked": 20,
+    "mmlu_diffs": 0,
+    "gsm8k_checked": 16,
+    "gsm8k_diffs": 0,
+    "ok": true
+  },
+  "parity_ok": true,
+  "benchmark": {
+    "name": "preflight_bench",
+    "steps": 5,
+    "lr": 2e-05,
+    "warmup_steps": 5,
+    "batch_size": 16,
+    "pure_train_seconds": 32.53,
+    "pure_seconds_per_step": 6.5067,
+    "first_loss": 1.2983,
+    "final_loss": 1.2128,
+    "base_weights_sha256": "f1ddfd092cbe27b4a65115261ca8ec2eb9329687feed8f8f1af184fad09151ea",
+    "base_weights_immutable": true,
+    "trained_adapter_sha256": "70fef7283bed2a8b075fa375b6c0bcd12f52a945303b8e7ac716e937c48295d3",
+    "mem_peak": {
+      "vmrss_gib": 5.123,
+      "vmhwm_gib": 7.265,
+      "mem_available_gib": 226.13,
+      "mem_total_gib": 235.946,
+      "vram_allocated_gib": 30.636,
+      "vram_max_allocated_gib": 31.157,
+      "vram_free_gib": 107.415,
+      "vram_total_gib": 139.801
+    }
+  },
+  "cost_projection": {
+    "gpu_name": "NVIDIA H200",
+    "gpu_hourly_rate_usd": 4.49,
+    "pure_seconds_per_step": 6.5067,
+    "est_gpu_hours": 1.358,
+    "est_gpu_usd": 6.1,
+    "est_judge_usd": 5.97,
+    "projected_total_usd": 12.07,
+    "ceiling_usd": 16.0,
+    "within_ceiling": true
+  }
+}

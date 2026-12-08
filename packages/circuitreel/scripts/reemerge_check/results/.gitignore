@@ -15,4 +15,6 @@ fresh_labels/
 stored_manifest.json
 *.pt
 ckpts/
+adapters/
+launch-redacted.log
 attempt*_logs/
