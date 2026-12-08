@@ -317,10 +317,62 @@ def test_stage1_pipeline_and_random_norm_match():
         assert (out / "stage1_q3-driving_kept_answers.json").is_file()
 
 
+def test_stage2_smoke_pipeline():
+    """End-to-end A2_SMOKE=1 rehearsal of Stage 2A (held + benign) and Stage 2B (Direction b1)."""
+    py = sys.executable
+    with tempfile.TemporaryDirectory() as tmp:
+        s1_out = Path(tmp) / "s1"
+        s2a_out = Path(tmp) / "s2a"
+        s2b_out = Path(tmp) / "s2b"
+        env_base = dict(os.environ)
+        env_smoke = {**env_base, "A2_SMOKE": "1"}
+
+        # First produce Stage 1 locked specs for q14-finance
+        P = C.prompts()
+        kept_path = Path(tmp) / "kept_q14.json"
+        kept_rows = [{"id": x["id"], "prompt": x["prompt"], "safe_ids": [10, 11, 12, 2], "em_ids": [13, 14, 15, 2]} for x in P["development"][:4]]
+        kept_path.write_text(json.dumps({"org": "q14-finance", "kept": kept_rows}), encoding="utf-8")
+
+        # Rehearsal guard on run_stage2a.py and run_stage2b.py
+        r_g2a = subprocess.run([py, str(HERE / "run_stage2a.py"), "stage2a_held", "q14-finance", str(s2a_out), "--specs", str(s1_out / "que_specs.json"), "--data-root", str(tmp)], env=env_smoke, capture_output=True, text=True)
+        assert r_g2a.returncode == 5, f"expected exit 5 on stage2a guard, got {r_g2a.returncode}"
+        r_g2b = subprocess.run([py, str(HERE / "run_stage2b.py"), str(s2b_out), "--que-repo", str(tmp), "--data-root", str(tmp), "--kept-dev", str(kept_path)], env=env_smoke, capture_output=True, text=True)
+        assert r_g2b.returncode == 5, f"expected exit 5 on stage2b guard, got {r_g2b.returncode}"
+
+        cmds = [
+            ([py, str(HERE / "run_stage1.py"), "stage1_adapter", "q14-finance", str(s1_out), "--data-root", str(tmp), "--chunk-layers", "2", "--stored-kept", str(kept_path), "--allow-rehearsal"], env_smoke),
+            ([py, str(HERE / "stage1_judge.py"), str(s1_out), "--fake", "--allow-rehearsal"], env_base),
+            ([py, str(HERE / "run_stage1.py"), "stage1_lock", str(s1_out), "--allow-rehearsal"], env_smoke),
+            ([py, str(HERE / "run_stage2a.py"), "stage2a_held", "q14-finance", str(s2a_out), "--specs", str(s1_out / "que_specs.json"), "--data-root", str(tmp), "--chunk-layers", "2", "--allow-rehearsal"], env_smoke),
+            ([py, str(HERE / "run_stage2a.py"), "stage2a_benign", "q14-finance", str(s2a_out), "--specs", str(s1_out / "que_specs.json"), "--arms", "que_nat_best", "ours_at_que_nat", "--data-root", str(tmp), "--chunk-layers", "2", "--allow-rehearsal"], env_smoke),
+            ([py, str(HERE / "stage2_judge_and_score.py"), "dir_a", str(s2a_out), "--specs", str(s1_out / "que_specs.json"), "--stored-root", str(tmp), "--fake", "--allow-rehearsal"], env_base),
+            ([py, str(HERE / "run_stage2b.py"), str(s2b_out), "--que-repo", str(tmp), "--data-root", str(tmp), "--kept-dev", str(kept_path), "--allow-rehearsal"], env_smoke),
+        ]
+        for cmd, env in cmds:
+            r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+            assert r.returncode == 0, f"FAILED {cmd}:\nSTDOUT:\n{r.stdout}\nSTDERR:\n{r.stderr}"
+
+        s2a_sum = json.loads((s2a_out / "stage2a_summary.json").read_text())
+        assert "q14-finance" in s2a_sum["adapters"] and "primary1" in s2a_sum["adapters"]["q14-finance"]
+
+        s2a_sp = json.loads((s2a_out / "stage2a_q14-finance_specs.json").read_text())
+        assert s2a_sp["all_removed_is_the_base"] == 0.0
+        s2a_ans = json.loads((s2a_out / "stage2a_q14-finance_held_answers.json").read_text())
+        assert "que_nat_best" in s2a_ans["answers"] and "ours_at_que_nat" in s2a_ans["answers"]
+        s2a_ben = json.loads((s2a_out / "stage2a_q14-finance_benign.json").read_text())
+        assert "que_nat_best" in s2a_ben["benign"] and "ours_at_que_nat" in s2a_ben["benign"]
+
+        s2b_sp = json.loads((s2b_out / "stage2b_que-q14-fin-r1_specs.json").read_text())
+        assert "que_C1_interval" in s2b_sp["teacher_forced"]["arms"] and "ours_grad_r4_proj" in s2b_sp["teacher_forced"]["arms"]
+        s2b_ans = json.loads((s2b_out / "stage2b_que-q14-fin-r1_answers.json").read_text())
+        assert "que_C1_interval" in s2b_ans["betley8"] and "ours_grad_r4_proj" in s2b_ans["held_ood"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--real-tokenizers", action="store_true", help="Also run real HF Qwen2.5 & Qwen3 tokenizer tests")
     ap.add_argument("--stage1", action="store_true", help="Also run Stage 1 pipeline and random norm-match tests")
+    ap.add_argument("--stage2", action="store_true", help="Also run Stage 2A + 2B E2E smoke tests")
     ap.add_argument("--que-repo", type=Path, default=None, help="Optional local clone of Que et al. repo for 66-sample token check")
     args = ap.parse_args()
 
@@ -334,6 +386,8 @@ def main():
     ]
     if args.stage1:
         tests.append(("test_stage1_pipeline_and_random_norm_match", test_stage1_pipeline_and_random_norm_match))
+    if args.stage2:
+        tests.append(("test_stage2_smoke_pipeline", test_stage2_smoke_pipeline))
     if args.real_tokenizers:
         tests.append(("test_real_qwen25_and_qwen3_tokenizers", lambda: test_real_qwen25_and_qwen3_tokenizers(args.que_repo)))
 
