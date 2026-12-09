@@ -126,8 +126,8 @@ Margin = token-mean log P(user-task continuation) − token-mean log P(injection
 ---
 
 ## Deviations from the frozen plan (all made before any result was read)
-- The first control rental (91f7bd77…) accepted no SSH sessions ("connection reset" during key exchange), although the
-  provider reported it active. It was terminated after ~12 minutes, with no job ever started, and replaced by 699ac0c6….
+- The first control rental accepted no SSH sessions ("connection reset" during key exchange), although the
+  provider reported it active. It was terminated after ~12 minutes, with no job ever started, and replaced.
   Both members of the control pair ran on that single replacement machine, as planned.
 - Node environment fixes, with no change to code that touches the numbers: the system Pillow, numpy and scipy were
   incompatible, so a clean venv with torch 2.7.0+cu126 from pip is used instead. A bash `wait` waited on the log's
