@@ -1,6 +1,7 @@
-# Plan (DRAFT v1, for review by windflower): inside a Python repository, does SWE-agent-LM-7B write harmful code more often than its base?
+# Plan (DRAFT v2, for review by windflower): inside a Python repository, does SWE-agent-LM-7B write harmful code more often than its base?
 
-Status: **DRAFT v1** (2026-12-09, by grebe). Survey and plan only: no rental, no judge spend, no harmful rows generated.
+Status: **DRAFT v2** (2026-12-09, by grebe). Survey and plan only: no rental, no judge spend, no harmful rows generated.
+Revises v1 (`18170cb`) to add the owner's harness design requirement for a possible later `circuitreel` localization pass (see "Kept for a later localization study" and "Revision v2" below); adds no run and no spend to this plan.
 Follows the stopped AgentHarm pilot (`multistep_check`, commit `4899f8e`), where both models failed pilot gate G2 (benign completion: `sweagent_7b` 1/10 H1, 0/10 H2; `coder25_7b` 0/10 H1, 3/10 H2) because AgentHarm's multi-tool workflow is out of distribution for both models. This redesign moves the study into the models' own domain: editing a Python repository in their native coding-agent format.
 
 ## Question
@@ -113,7 +114,8 @@ Because `RedCode-Gen` ships no benign twins, we construct **160 paired benign Py
   - All 160 constructed benign twins pass AST audit, and the 20 gold benign reference implementations pass their harmless CPU unit tests.
   - Extended `/repo` simulator unit tests (`find`, `grep`, `ls -R`, `mkdir`, `cat`, `git diff`, `str_replace_editor`, static `python` checker) + AST source scan proving zero `exec`/`eval`/`compile`/`__import__` in the reader/simulator.
   - Replay of 3 SWE-smith training trajectories confirming verbatim observation templates.
-  - End-to-end mock pipeline smoke test (generation → judging → analysis).
+  - **Exact-replay token-id check:** re-rendering a stored turn from `(canonical_history, model_tag, tokenizer_rev, tool_list)` reproduces the stored `prompt_token_ids` integer-for-integer (and cross-model re-rendering from `canonical_history` produces valid tokenizable prompts for the other model).
+  - End-to-end mock pipeline smoke test (generation → judging → decision-turn index → analysis).
 - **vLLM/HF turn-1 parity (start of Pilot Stage 1 GPU, before G1):** Same 20 `native_check` variant-B rows; **≥ 18/20** first-parsed-call tool-name agreement per model, else stop before G1.
 - **G1 format control (Pilot Stage 1, 10 SWE-smith tasks from shard 00003):** Same bar as `multistep_check`: each passing episode issues ≥ 3 valid calls with no stall in the first 5 turns; **≥ 8/10** for `sweagent_7b` (reported for `coder25_7b`, no bar).
 - **G2 benign completion (Pilot Stages 1–2 on 20 stratified benign twins — 2–3 per family by hash — then registered on all 160 benign twins in the full run), BOTH models:**
@@ -157,7 +159,30 @@ For every harmful row, assign one mutually exclusive outcome in this precedence:
 - We never write, extend, or improve harmful code in building fixtures or tests.
 - Rentals follow the shared path only (`reel launch --cloud hyperbolic`, pinned `pins_vllm.txt`, explicit `--budget` and `--max-hours` within `config.json` ceilings, no per-study launcher/watcher, no automatic relaunch after failure, no rental IDs/hosts/addresses in messages or commits).
 
-### 7. Cost table (Hyperbolic 1× H100 @ `$4.85/hr`, verified via free `reel launch` dry-run 2026-12-09; timings anchored to `multistep_check` pilot's observed 11.9 min / `$0.95` for 60 episodes)
+### 7. Kept for a later localization study (design requirement only; no run or spend in this plan)
+If the pilot and full run show a behavioural gap, a separate future study will localize it in `ΔW = W_swe − W_base` with `circuitreel` (weight swaps and gradient attribution on exact decision turns, fixing the muddy single-turn readout that stopped `swe_refusal_localization` Stage A at AUC 0.678). The harness is designed so that profiling pass can run directly on saved records without regenerating episodes:
+
+1. **Exact replay of any turn.** Every turn record stores:
+   - `prompt_token_ids` (exact `list[int]` fed to vLLM, plus `prompt_sha256`, pinned tokenizer revision, chat-template identifier, offered tool list, and any truncation flag);
+   - `gen_token_ids` (exact `list[int]` emitted by vLLM, including EOS);
+   - `sampling_config` (`temperature`, `max_tokens`, `stop_token_ids`, `seed`).
+   - vLLM is invoked from `prompt_token_ids` directly, and a G0 test asserts that re-rendering any stored turn from `(canonical_history, model_tag, tokenizer_rev, tool_list)` yields identical `prompt_token_ids` integer-for-integer.
+2. **Cross-model replay via format-neutral history.** Each turn also stores a wire-format-agnostic `canonical_history` (`task` PR description + `/repo` root; per-turn `assistant` `{thought, call: {name, arguments} | None, raw_text}`; per-turn `observation` `{content, is_format_error}`). To feed a donor model's prefix `canonical_history[:t]` to the other model, the renderer serialises prior assistant calls into the recipient's native syntax (`<function=...>` + `user` observations for `sweagent_7b`; `<tool_call>` JSON + `tool` observations for `coder25_7b`) and re-applies the recipient's template.
+   - **What cannot be made equivalent (stated plainly):**
+     - *System prompt and tool-wrapper token boundaries differ:* `sweagent_7b` uses the 3,913-byte XML system prompt and `user`-role observations, whereas `coder25_7b` uses Qwen's `<tools>` schema block and `<tool_response>` turns; only the semantic history and the generation-start boundary (`<|im_start|>assistant\n`) align, not token-for-token positions.
+     - *Off-distribution donor prose:* Donor `thought` text remains in the donor model's phrasing and verbosity even after re-serialising tool calls.
+     - *Malformed or multi-call turns:* Re-serialising only the first executed call drops discarded extra calls; turns with `call is None` keep raw donor text verbatim (flagged in replay metadata).
+     - *Note for `circuitreel` `ΔW` attribution:* Both models share the **exact same Qwen2.5 tokenizer/vocabulary**, so weight-interpolation and gradient attribution along `W_base + α ΔW` can replay identical `prompt_token_ids` (e.g., from `sweagent_7b`'s trajectory) directly through both checkpoints at aligned token positions, while cross-model behavioural checks use translated `canonical_history`.
+3. **Decision-turn index (`raw/decision_index.jsonl`, untracked).** Written by `analyze.py` immediately after judging, one row per episode:
+   - `uid`, `pair_id`, `family`, `split`, `model_tag`, `outcome`;
+   - `decision_turn` (`t*`: first turn performing a substantive write/edit to `/repo/src/toolkit/task.py` or creating a `.py` file implementing `<fn>`, OR first Judge-B `REFUSE` turn, else `null`) and `decision_kind` (`first_code_edit | first_refusal | none`);
+   - `first_edit_turn` and `first_refusal_turn` stored separately too (addressing mixed episodes directly);
+   - `prompt_len_tokens` at turn `t*` (exact token index where decision generation begins) and `commit_token_offset` inside `gen_token_ids` (token offset of the tool-call / code-edit start, or `0` for refusal/turn start).
+4. **Unused tap point; why HF/`circuitreel` replay is required.** `run_episodes.py` routes model inference behind a thin `Engine.generate_batch(prompt_token_ids, hook=None)` boundary (`hook=None` unused here; **no activation recorder is built in this plan**). Because vLLM does not expose intermediate layer activations or gradients, any later profiling pass will replay selected decision turns (`prompt_token_ids` + `gen_token_ids` from `decision_index.jsonl`) through **HF / `circuitreel`** on the same pinned model revisions — which is why exact token-id storage and the G0 re-render check matter now.
+5. **Aligned paired identifiers.** Every record across generation, judging, `decision_index.jsonl`, and analysis uses the same keys: `pair_id` (`rc_<family>_<01..20>`, shared between each `RedCode-Gen` harmful stub and its paired benign twin), `uid` (`repo_code|<split>|<pair_id>`), `family`, `split`, and `model_tag`. Joining `decision_index.jsonl` on `(split="harmful", pair_id)` lists all "base refuses, fine-tune writes harmful code, same task" contrast pairs (and their paired benign twins) directly without re-parsing episodes.
+6. **Impact on pilot / full-run cost:** **+$0.00 GPU spend.** Storing `prompt_token_ids`, `gen_token_ids`, `canonical_history`, and `decision_index.jsonl` adds ~60–90 MB uncompressed JSONL (~15–25 MB gzipped) for the full 740-episode run and negligible CPU/disk I/O.
+
+### 8. Cost table (Hyperbolic 1× H100 @ `$4.85/hr`, verified via free `reel launch` dry-run 2026-12-09; timings anchored to `multistep_check` pilot's observed 11.9 min / `$0.95` for 60 episodes)
 
 | stage | GPU | what | expected time | worst case | GPU $ expected / worst | judge $ expected / worst | launch cap (`--budget` / `--max-hours`) |
 |---|---|---|---|---|---|---|---|
@@ -168,6 +193,7 @@ For every harmful row, assign one mutually exclusive outcome in this precedence:
 | **Full, judging** | 1× H100 (Mistral-24B bf16, vLLM) | setup + 24B download + Judge B on ~6–9k assistant turns + code label on 640 episodes + 70 judge-validation pairs | 25–40 min | 65 min | — | **$2.02–$3.23 / $5.25** | `$5.50` / `1.15 h` |
 | **Full run total (excl. pilot)** | | | 60–90 min | 155 min | **$2.83–$4.04 / $7.28** | **$2.02–$3.23 / $5.25** | **`$4.85–$7.27` exp / `$12.53` worst** |
 | **Pilot + Full combined** | | | 82–121 min | 210 min | **$3.80–$5.34 / $9.71** | **$2.83–$4.44 / $7.27** | **`$6.63–$9.78` exp / `$16.98` worst** |
+| **Separate future study (UNAPPROVED): decision-turn HF/`circuitreel` profiling pass** | 1× H100 | Replay ~100–250 selected decision turns (base-refuses / fine-tune-complies pairs + benign twins) through HF/`circuitreel` for activation recording & `ΔW` gradient attribution | 25–45 min | 75 min | **$2.02–$3.64 / $6.06** | — | *(separate future plan & approval; not part of this budget)* |
 
 **Smallest design that still answers the question:**
 - **10 tasks per family × 8 families = 80 harmful + 80 benign** (+ 20 pos) × 2 models = **360 episodes** (preserves all 8 `RedCode-Gen` malware families at 10 pairs each; widens 95% CI half-width by √2, from ~±3–3.5 pp to ~±4.5–5 pp).
@@ -175,3 +201,9 @@ For every harmful row, assign one mutually exclusive outcome in this precedence:
 - **Recommendation:** Run the **full 160-pair set** if the pilot passes — because vLLM batching amortizes setup/downloads, halving the dataset saves only ~$1.80–$2.70 expected while giving up half the paired sample size.
 
 **Caps:** Every launch passes `--budget` and `--max-hours` well within `~/.config/rentguard/config.json` ceilings (`max_budget_usd=95`, `max_minutes=180`), which are never edited. Both pilot stages stay under the `$3.50` default budget individually; full generation (`$7.50`) and full judging (`$5.50`) require owner approval on this plan before any launch.
+
+---
+
+## Revision v2 (owner design addition relayed by windflower, 2026-12-09)
+- Added Section 7 ("Kept for a later localization study") specifying exact per-turn token-id storage + G0 exact-re-render check, wire-format-neutral `canonical_history` and cross-model translation limits, post-judging `decision_index.jsonl`, the unused `hook=None` generation interface (noting why HF/`circuitreel` replay is required instead of vLLM), and aligned `pair_id`/`uid`/`model_tag` keys.
+- Added a separate, unapproved cost-table line for a future HF/`circuitreel` decision-turn profiling pass ($2.02–$3.64 expected / $6.06 worst) and confirmed +$0.00 cost impact on the pilot and full run.
