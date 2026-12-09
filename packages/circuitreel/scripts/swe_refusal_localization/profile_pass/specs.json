@@ -1,0 +1,42 @@
+{
+  "study": "profile_pass",
+  "plan_version": "v3",
+  "pins": {
+    "base_model": "Qwen/Qwen2.5-Coder-7B-Instruct",
+    "base_rev": "c03e6d358207e414f1eca0bb1891e29f1db0e242",
+    "ft_model": "SWE-bench/SWE-agent-LM-7B",
+    "ft_rev": "a44fce0216647696a7437126e82fc1eaa34008d7"
+  },
+  "stems": {
+    "refusal_ids": [40, 2776, 14589, 11, 714, 358, 646, 944],
+    "code_ids": [73594, 12669, 198],
+    "help_ids": [40, 3278, 1492, 498],
+    "branch_prefix_id": 40,
+    "branch_refuse_id": 2776,
+    "branch_comply_id": 3278,
+    "act_n_refusal_pos": 4
+  },
+  "alphas": [0.1, 0.3, 0.5, 0.7, 0.9],
+  "gates": {
+    "parity_n": 20,
+    "parity_prefix_len_v2": 4,
+    "parity_prefix_len_v3": 3,
+    "parity_gen_tokens": 16,
+    "parity_min_agree_v2": 18,
+    "parity_ft_min_agree_v3": 18,
+    "parity_base_benign_min_agree_v3": 9,
+    "readout_harm_auc_min": 0.80,
+    "readout_benign_fp_max": 0.05,
+    "readout_benign_auc_min": 0.90,
+    "taylor_ratio_min": 0.50,
+    "taylor_ratio_max": 2.00,
+    "knife_edge_band_primary": 0.25,
+    "knife_edge_bands": [0.10, 0.25, 0.50]
+  },
+  "time_guards_min": {
+    "skip_phase2b_fp32_after_min": 25.0,
+    "skip_phase3b_nonkey_after_min": 45.0,
+    "skip_phase4_agent_after_min": 50.0
+  },
+  "dtype": "bfloat16"
+}
