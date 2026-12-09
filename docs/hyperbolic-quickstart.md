@@ -20,6 +20,8 @@ Run `./install.sh` (or `./install.sh --pin <commit>`, with `--providers` for Sky
   reel doctor --deep
   ```
 
+Do not prepend other virtual environments (such as `~/.venvs/sky/bin`) to `PATH` to find helper tools; set `REEL_SKY` or `REEL_RENTGUARD` instead so stale binaries on `PATH` cannot shadow the pinned install. `reel` resolves `rentguard` in the order `REEL_RENTGUARD`, then the copy belonging to the running `reel` installation, and `PATH` only as a last resort (with a warning). Before spending anything, `reel` verifies that the resolved `rentguard` accepts every flag the launch requires, and if the guard is missing or incompatible it refuses to rent — naming the binary, missing flags, and fix (re-run `./install.sh --pin origin/main` or point `REEL_RENTGUARD` at a compatible binary). If a watcher fails to reach `watching` after renting (or fails to attach within 3 minutes on Lambda), `reel` terminates the rental immediately without leaving it running unwatched. Note that if a Hyperbolic watcher dies part-way through an already-running job, `reel` does not detect that today; in that case `reel`'s own launch job still enforces `--max-hours`, `--budget`, `--hang-minutes`, and teardown on normal exit or `reel terminate`, while the independent out-of-process watcher backstop is no longer active.
+
 ## 2. Worked two-stage example (preflight gate -> 8x GPU main run)
 
 Studies are gated stages: run one `reel launch` per stage, write a stage marker into `$REEL_RUN_DIR`, inspect the gate result locally, and only then launch the main stage. Every `reel launch` without `--confirm-spend` (or without `REEL_ALLOW_SPEND=1`) is a free dry-run plan.

@@ -94,14 +94,32 @@ sys.exit(subprocess.run(["bash", "-c", " ".join(cmd)], cwd=home, env=env).return
     key = tmp_path / "key"
     key.write_text("private")
     Path(str(key) + ".pub").write_text(PUB + "\n")
+    rg_dir = tmp_path / "rgbin"
+    rg_dir.mkdir()
+    fake_rg = rg_dir / "rentguard"
+    fake_rg.write_text(f"""#!{sys.executable}
+import json, sys
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.0.0-test (fake)")
+    sys.exit(0)
+if "--help" in a or "-h" in a:
+    if a and a[0] == "start":
+        print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --active-boot-grace --sync-source --sync-out --follow --hang-minutes --progress-path")
+    elif a and a[0] == "attach":
+        print("usage: rentguard attach --provider --name-prefix --every --until-gone --give-up-after --follow --key")
+    sys.exit(0)
+print(json.dumps({{"directory": {str(tmp_path / 'rg_watch')!r}, "phase": "watching"}}))
+""")
+    fake_rg.chmod(0o755)
     monkeypatch.setenv("REEL_HYPERBOLIC_API", f"http://127.0.0.1:{server.server_address[1]}")
     monkeypatch.setenv("HYPERBOLIC_API_KEY", "test-token")
     monkeypatch.setenv("REEL_SSH", str(ssh))
     monkeypatch.setenv("REEL_HYPERBOLIC_KEY", str(key))
-    monkeypatch.setenv("REEL_RENTGUARD", "off")
+    monkeypatch.setenv("REEL_RENTGUARD", str(fake_rg))
     monkeypatch.setenv("REEL_STATE", str(tmp_path / "state"))
     monkeypatch.delenv("REEL_ALLOW_SPEND", raising=False)
-    yield {"state": state, "machine": machine, "tmp": tmp_path, "key": key}
+    yield {"state": state, "machine": machine, "tmp": tmp_path, "key": key, "rentguard": fake_rg}
     server.shutdown()
 
 
@@ -1031,6 +1049,12 @@ def test_rentguard_ceiling_check_blocks_over_ceiling_before_renting_and_clamps_3
     fake_rg.write_text(f"""#!{sys.executable}
 import json, sys
 argv = sys.argv[1:]
+if argv == ["--version"]:
+    print("rentguard 0.1.0 (ceiling-test)")
+    sys.exit(0)
+if "--help" in argv:
+    print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --active-boot-grace --sync-source --sync-out --follow --hang-minutes --progress-path")
+    sys.exit(0)
 open({str(recorded)!r}, "w").write(json.dumps(argv))
 m = float(argv[argv.index("--max-minutes") + 1])
 if m > 180:
@@ -1317,7 +1341,14 @@ def test_hyperjob_hang_guard_syncs_partial_and_passes_flag_to_rentguard(world, m
     fake_rg = tmp_path / "rentguard"
     fake_rg.write_text(f"""#!{sys.executable}
 import json, sys
-open({str(recorded)!r}, "w").write(json.dumps(sys.argv[1:]))
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.1.0 (hang-test)")
+    sys.exit(0)
+if "--help" in a:
+    print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --active-boot-grace --sync-source --sync-out --follow --hang-minutes --progress-path")
+    sys.exit(0)
+open({str(recorded)!r}, "w").write(json.dumps(a))
 print(json.dumps({{"directory": {str(tmp_path / 'rg_watch')!r}, "phase": "watching"}}))
 """)
     fake_rg.chmod(0o755)
@@ -1467,4 +1498,228 @@ def test_doctor_reports_pinned_install_and_warns_when_behind_origin_main(tmp_pat
     assert "no longer exists" in missing_repo["warning"] and str(gone_repo) in missing_repo["warning"]
 
 
+def _write_old_rentguard(path: Path) -> Path:
+    """A fake older rentguard lacking --active-boot-grace / --sync-source / --sync-out / --hang-minutes / --progress-path."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"""#!{sys.executable}
+import sys
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.0.1 (old-stale)")
+    sys.exit(0)
+if "--help" in a:
+    if a and a[0] == "start":
+        print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --follow")
+    elif a and a[0] == "attach":
+        print("usage: rentguard attach --provider --name-prefix --every")
+    sys.exit(0)
+print("rentguard: error: unrecognized arguments: --active-boot-grace --sync-source --sync-out", file=sys.stderr)
+sys.exit(2)
+""")
+    path.chmod(0o755)
+    return path
 
+
+def _write_good_rentguard(path: Path, version: str = "rentguard 0.2.0 (pinned good123)", watch_dir: str = "/tmp/rg-w") -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"""#!{sys.executable}
+import json, sys
+a = sys.argv[1:]
+if a == ["--version"]:
+    print({version!r})
+    sys.exit(0)
+if "--help" in a:
+    if a and a[0] == "start":
+        print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --active-boot-grace --sync-source --sync-out --follow --hang-minutes --progress-path")
+    elif a and a[0] == "attach":
+        print("usage: rentguard attach --provider --name-prefix --every --until-gone --give-up-after --follow --key")
+    sys.exit(0)
+print(json.dumps({{"directory": {watch_dir!r}, "phase": "watching"}}))
+""")
+    path.chmod(0o755)
+    return path
+
+
+def test_rentguard_resolution_prefers_install_over_stale_path_and_doctor_warns_about_shadow(world, monkeypatch, tmp_path):
+    """Incident regression: prepending an older venv to PATH must not hijack reel's guard when the installation
+    has its own rentguard, and `reel doctor` must warn about the stale PATH shadow."""
+    from reel import doctor, launchjob
+
+    inst_dir = tmp_path / "inst"
+    inst_dir.mkdir()
+    (inst_dir / "INSTALLED").write_text("commit=good123\nmode=pinned\n")
+    good_rg = _write_good_rentguard(inst_dir / "bin" / "rentguard", watch_dir=str(tmp_path / "rg_watch"))
+    old_rg = _write_old_rentguard(tmp_path / "oldvenv" / "bin" / "rentguard")
+
+    monkeypatch.delenv("REEL_RENTGUARD", raising=False)
+    monkeypatch.setenv("REEL_INSTALLED", str(inst_dir / "INSTALLED"))
+    monkeypatch.setenv("PATH", f"{old_rg.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "true")
+
+    resolved = launchjob.resolve_rentguard()
+    assert resolved["path"] == str(good_rg)
+    assert resolved["source"] == "install"
+    assert resolved["version"] == "rentguard 0.2.0 (pinned good123)"
+    assert resolved["path_shadow"] == str(old_rg)
+    assert str(old_rg) in (resolved["shadow_warning"] or "")
+
+    report = doctor.check()
+    assert report["guard"]["rentguard"] == str(good_rg)
+    assert report["guard"]["version"] == "rentguard 0.2.0 (pinned good123)"
+    assert report["guard"]["path_shadow"] == str(old_rg)
+    assert report["guard"]["compatible"] is True
+    assert any(str(old_rg) in w for w in report["guard"]["warnings"])
+    rendered = doctor.text(report)
+    assert str(good_rg) in rendered and str(old_rg) in rendered and "warning:" in rendered
+
+    # Launching uses the install's guard, records bin/version in plan + launch.json, and finishes cleanly.
+    study = tmp_path / "study"
+    study.mkdir()
+    script = study / "ok.sh"
+    script.write_text("#!/usr/bin/env bash\necho ok > \"$REEL_RUN_DIR/ok.txt\"\n")
+    index = Index()
+    out = orchestrate.launch(index, "install-wins", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=2,
+                             script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+    assert out.started is True
+    assert out.plan["rentguard_bin"] == str(good_rg)
+    assert out.plan["rentguard_version"] == "rentguard 0.2.0 (pinned good123)"
+    job = _wait(index, "install-wins")
+    assert job.state == "done", job.log_tail
+    rec = json.loads((Path(out.plan["local_run_dir"]) / "launch.json").read_text())
+    assert rec["rentguard"] == "watching"
+    assert rec["rentguard_bin"] == str(good_rg)
+    assert rec["rentguard_version"] == "rentguard 0.2.0 (pinned good123)"
+
+
+def test_stale_rentguard_is_refused_before_renting_and_doctor_flags_incompatibility(world, monkeypatch, tmp_path, capsys):
+    """When the resolved guard is an older rentguard missing required flags (via PATH fallback or REEL_RENTGUARD),
+    or disabled via REEL_RENTGUARD=off, reel refuses BEFORE any rental POST happens."""
+    from reel import doctor, launchjob
+
+    old_rg = _write_old_rentguard(tmp_path / "oldvenv" / "bin" / "rentguard")
+    monkeypatch.delenv("REEL_RENTGUARD", raising=False)
+    monkeypatch.setattr(launchjob, "install_rentguard_bin", lambda: None)
+    monkeypatch.setenv("PATH", f"{old_rg.parent}{os.pathsep}{os.environ.get('PATH', '')}")
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "true")
+
+    study = tmp_path / "study"
+    study.mkdir()
+    script = study / "s.sh"
+    script.write_text("#!/usr/bin/env bash\necho hi\n")
+    index = Index()
+
+    # PATH fallback emits a warning naming the binary and refuses before renting with missing flags + fix.
+    with pytest.raises(runs.ReelError) as exc:
+        orchestrate.launch(index, "stale-path", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=2,
+                           script=str(script), probe="none", weights="none", setup="true",
+                           hang_minutes=10, confirm_spend=True)
+    msg = str(exc.value)
+    assert str(old_rg) in msg and "nothing was rented" in msg
+    for flag in ("--active-boot-grace", "--sync-source", "--sync-out", "--hang-minutes", "--progress-path"):
+        assert flag in msg, msg
+    assert "Fix:" in msg
+    assert str(old_rg) in capsys.readouterr().err
+    assert world["state"]["posts"] == 0
+
+    # Doctor also marks Hyperbolic not ready and warns on the incompatible guard.
+    report = doctor.check()
+    assert report["providers"]["hyperbolic"]["ready"] is False
+    assert report["guard"]["compatible"] is False
+    assert any("--active-boot-grace" in w for w in report["guard"]["warnings"])
+
+    # REEL_RENTGUARD=off is also refused before renting.
+    monkeypatch.setenv("REEL_RENTGUARD", "off")
+    with pytest.raises(runs.ReelError, match="REEL_RENTGUARD=off.*nothing was rented"):
+        orchestrate.launch(index, "guard-off", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=2,
+                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+    assert world["state"]["posts"] == 0
+
+
+@pytest.mark.parametrize("mode", ["exit_nonzero", "phase_ended"])
+def test_hyperjob_ends_rental_immediately_and_never_starts_job_when_guard_fails_post_rent(world, monkeypatch, tmp_path, mode):
+    """A guard that passes pre-rent --help checks but fails to reach watching after the rental is created must
+    cause hyperjob to terminate the rental immediately, exit non-zero, and never start the job over SSH."""
+    fake_rg = tmp_path / "post_fail_rg"
+    body = (
+        'print("rentguard: failed to attach watcher", file=sys.stderr); sys.exit(7)'
+        if mode == "exit_nonzero"
+        else 'print(json.dumps({"directory": "/tmp/w", "phase": "ended", "outcome": "failed"})); sys.exit(0)'
+    )
+    fake_rg.write_text(f"""#!{sys.executable}
+import json, sys
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.2.0 (post-fail)")
+    sys.exit(0)
+if "--help" in a:
+    print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --active-boot-grace --sync-source --sync-out --follow --hang-minutes --progress-path")
+    sys.exit(0)
+{body}
+""")
+    fake_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(fake_rg))
+
+    marker = world["machine"] / "JOB_STARTED"
+    path = plan_for(world, f"touch {marker}; echo ran")
+    assert hyperjob.main([str(path)]) == 1
+    rec = json.loads((path.parent / "launch.json").read_text())
+    assert rec["state"] == "failed"
+    assert rec["teardown"] == "ok"
+    assert rec["rentguard"] != "watching"
+    assert rec["rentguard_bin"] == str(fake_rg)
+    assert rec["rentguard_version"] == "rentguard 0.2.0 (post-fail)"
+    assert "ending rental immediately without starting job" in rec["ending"]
+    assert world["state"]["posts"] == 1
+    assert world["state"]["terminated"] == ["R1"]
+    assert not marker.exists()
+    assert not (world["machine"] / "reel_job.sh").exists()
+
+
+def test_required_flag_lists_match_real_built_argvs_for_every_guarded_path(world, monkeypatch, tmp_path):
+    """Every `--flag` actually passed by hyperjob/launchjob must appear in the preflight required-flag list,
+    and no flag in that list may be absent from the built argv."""
+    from reel import launchjob
+
+    recorded = tmp_path / "captured.jsonl"
+    fake_rg = tmp_path / "capture_rg"
+    fake_rg.write_text(f"""#!{sys.executable}
+import json, sys
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.2.0 (capture)")
+    sys.exit(0)
+if "--help" in a:
+    print("usage: " + " ".join({list(launchjob.HYPERBOLIC_START_FLAGS + launchjob.HYPERBOLIC_HANG_FLAGS + launchjob.LAMBDA_ATTACH_FLAGS)!r}))
+    sys.exit(0)
+with open({str(recorded)!r}, "a") as f:
+    f.write(json.dumps(a) + "\\n")
+print(json.dumps({{"directory": {str(tmp_path / 'rg_w')!r}, "phase": "watching"}}))
+""")
+    fake_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(fake_rg))
+
+    # 1. Hyperbolic without hang_minutes and with hang_minutes (real hyperjob.guard() invocation)
+    plan_no_hang = json.loads(plan_for(world, "echo ok", name="reel-flags0").read_text())
+    plan_no_hang.pop("hang_minutes", None)
+    assert hyperjob.guard(plan_no_hang, "R1", 5.0, 3.49, "~/reel_job.log")["rentguard"] == "watching"
+
+    plan_hang = json.loads(plan_for(world, "echo ok", name="reel-flags1").read_text())
+    plan_hang["hang_minutes"] = 15.0
+    assert hyperjob.guard(plan_hang, "R2", 5.0, 3.49, "~/reel_job.log")["rentguard"] == "watching"
+
+    lines = [json.loads(line) for line in recorded.read_text().splitlines()]
+    flags_no_hang = {tok for tok in lines[0][1:] if tok.startswith("--")}
+    flags_hang = {tok for tok in lines[1][1:] if tok.startswith("--")}
+    assert flags_no_hang == set(launchjob.hyperbolic_required_flags(None)) == set(launchjob.HYPERBOLIC_START_FLAGS)
+    assert flags_hang == set(launchjob.hyperbolic_required_flags(15.0)) == set(
+        launchjob.HYPERBOLIC_START_FLAGS + launchjob.HYPERBOLIC_HANG_FLAGS
+    )
+
+    # 2. Lambda attach argv (with and without --key)
+    lam_with_key = launchjob.build_lambda_attach_argv(str(fake_rg), "lambda", "reel-lam0", 1.0, key_path="/k/sky-key")
+    lam_no_key = launchjob.build_lambda_attach_argv(str(fake_rg), "lambda", "reel-lam0", 1.0, key_path=None)
+    assert {tok for tok in lam_with_key[2:] if tok.startswith("--")} == set(launchjob.LAMBDA_ATTACH_FLAGS)
+    assert {tok for tok in lam_no_key[2:] if tok.startswith("--")} == set(launchjob.lambda_required_flags(include_key=False))
+    assert set(launchjob.LAMBDA_ATTACH_FLAGS) - {tok for tok in lam_no_key[2:] if tok.startswith("--")} == {"--key"}

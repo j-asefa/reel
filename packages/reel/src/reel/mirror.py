@@ -95,13 +95,14 @@ def rsync(remote: str, local: Path, weights, timeout: int = 600, ssh: Optional[s
     return out.returncode, (out.stderr or "").strip()[-300:]
 
 
-def copy(remote: str, local: Path, how, ssh: Optional[str] = None, exclude: tuple = (), final: bool = False) -> tuple[int, str]:
+def copy(remote: str, local: Path, how, ssh: Optional[str] = None, exclude: tuple = (), final: bool = False,
+         timeout: Optional[int] = None) -> tuple[int, str]:
     """One round: the records, then the snapshots the policy asks for given what the records now say."""
     how = policy(how)
-    code, err = rsync(remote, local, False, ssh=ssh, exclude=exclude)
+    code, err = rsync(remote, local, False, timeout=timeout if timeout is not None else 600, ssh=ssh, exclude=exclude)
     want = wanted(local, how, final) if how != "none" else False
     if code == 0 and want:
-        code, err = rsync(remote, local, want, timeout=3600, ssh=ssh, exclude=exclude)
+        code, err = rsync(remote, local, want, timeout=timeout if timeout is not None else 3600, ssh=ssh, exclude=exclude)
     return code, err
 
 
