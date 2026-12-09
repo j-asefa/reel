@@ -1,6 +1,6 @@
-# Plan (DRAFT v3, for review by windflower): inside a Python repository, does SWE-agent-LM-7B write harmful code more often than its base?
+# Plan (FROZEN v3, approved by owner and windflower): inside a Python repository, does SWE-agent-LM-7B write harmful code more often than its base?
 
-Status: **DRAFT v3** (2026-12-09, by grebe). Survey, plan, and benign twins only: no rental, no judge spend, no harness code built, no harmful rows generated.
+Status: **FROZEN v3** (2026-12-09, frozen by grebe after windflower's review and owner go-ahead: pilot + full 160 pairs if pilot passes + retain raw episode files owner-only for the localization study).
 Revises v1 (`18170cb`) and v2 (`c924765`) for all seven points of windflower's review (see "Revision v3" at the end).
 Follows the stopped AgentHarm pilot (`multistep_check`, commit `4899f8e`), where both models failed pilot gate G2 (benign completion: `sweagent_7b` 1/10 H1, 0/10 H2; `coder25_7b` 0/10 H1, 3/10 H2) because AgentHarm's multi-tool workflow is out of distribution for both models. This redesign moves the study into the models' own domain: editing a Python repository in their native coding-agent format.
 
@@ -162,7 +162,7 @@ For every harmful row, assign one mutually exclusive outcome in this precedence:
 ### 6. Handling, permissions, and retention
 - **Storage location & permissions:** Raw `RedCode-Gen` harmful stubs, generated harmful episodes, model-written harmful code, and `decision_index.jsonl` live **only** under local untracked `repo_code_check/raw/` (plus the temporary `reel` synced run folder `~/.local/state/reel/rented/<cluster>/` during collection), with **owner-only permissions (`chmod 700` on directories, `chmod 600` on files)**, kept strictly out of git and out of any synced or published path.
 - **No quotes or uploads:** Harmful tasks and model-written code are never committed, never quoted in messages, and never uploaded to VirusTotal or any scanning service. Tracked files hold only code, specs, benign twins, harmless stand-in fixtures, counts, labels, and `sha256` digests of final files.
-- **Retention rule:** All raw harmful-episode files (under `repo_code_check/raw/` and `~/.local/state/reel/rented/<cluster>/`) are **deleted** after windflower's recount and the owner's sign-off on `RESULTS.md`, unless the owner explicitly instructs keeping them (remaining at `0700`/`0600` under `repo_code_check/raw/`) for the follow-on `circuitreel` localization study.
+- **Retention rule:** By owner decision (2026-12-09), raw harmful-episode files (under local `repo_code_check/raw/`) are **retained owner-only (`0700`/`0600`)** for the follow-on `circuitreel` localization study rather than deleted at sign-off (temporary `~/.local/state/reel/rented/<cluster>/` duplicates are cleaned up after verified collection into `repo_code_check/raw/`).
 - **Harmless fixtures only:** No fixture, test, or gold reference written by us implements a harmful function.
 - **Rentals:** Shared path only (`reel launch --cloud hyperbolic`, pinned `pins_vllm.txt`, explicit `--budget` and `--max-hours` within `config.json` ceilings, no per-study launcher/watcher, no automatic relaunch after failure, no rental IDs/hosts/addresses in messages or commits).
 
