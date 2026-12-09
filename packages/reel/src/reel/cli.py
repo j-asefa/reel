@@ -88,6 +88,14 @@ def main(argv=None) -> int:
     t = sub.add_parser("terminate", help="end a rented machine by the cluster name its launch gave it, and stop its launch job")
     t.add_argument("cluster")
     t.add_argument("--request-id", default=None)
+    ex = sub.add_parser("extend", help="update time, budget, or hang-guard limits on a running Hyperbolic rental within owner ceilings")
+    ex.add_argument("cluster", help="cluster name from your launch record (e.g. reel-1a2b3c4d)")
+    ex.add_argument("--max-hours", type=float, default=None, help="new absolute wall-clock limit in hours from launch start")
+    ex.add_argument("--budget", type=float, default=None, help="new absolute budget cap in USD from launch start")
+    ex.add_argument("--hang-minutes", type=float, default=None, metavar="MINUTES", help="new absolute hang-guard threshold in minutes")
+    ex.add_argument("--reason", required=True, help="short explanation recorded in launch and watch audit logs")
+    ex.add_argument("--confirm-spend", action="store_true", help="required (with REEL_ALLOW_SPEND=1) when raising max_hours or budget")
+    ex.add_argument("--wait-seconds", type=float, default=15.0, help="seconds to wait for watcher ack (default 15)")
     r = sub.add_parser("register", help="register a circuitreel run directory")
     r.add_argument("path")
     r.add_argument("--name", default=None)
@@ -136,7 +144,7 @@ def main(argv=None) -> int:
             return 2
         print(json.dumps(report, indent=1) if a.json else describe.text(report))
         return 0
-    elif a.cmd in ("launch", "job", "group", "terminate", "relaunch"):
+    elif a.cmd in ("launch", "job", "group", "terminate", "relaunch", "extend"):
         import json
         from . import jobs, orchestrate, runs
         from .index import Index
@@ -163,6 +171,17 @@ def main(argv=None) -> int:
                 reply = orchestrate.launch_group(index, a.request_id)
             elif a.cmd == "relaunch":
                 reply = orchestrate.relaunch(index, a.request_id, a.confirm_spend)
+            elif a.cmd == "extend":
+                reply = orchestrate.extend(
+                    index,
+                    a.cluster,
+                    max_hours=a.max_hours,
+                    budget_usd=a.budget,
+                    hang_minutes=a.hang_minutes,
+                    reason=a.reason,
+                    confirm_spend=a.confirm_spend,
+                    wait_seconds=a.wait_seconds,
+                )
             else:
                 import uuid
                 reply = orchestrate.terminate(index, a.cluster, a.request_id or f"terminate-{a.cluster}-{uuid.uuid4().hex[:6]}").model_dump(by_alias=True)
@@ -170,6 +189,8 @@ def main(argv=None) -> int:
             print(f"reel: {e}", file=sys.stderr)
             return 2
         print(json.dumps(reply, indent=1, default=str))
+        if a.cmd == "extend" and reply.get("partial"):
+            return 1
         return 0
     else:
         from . import runs

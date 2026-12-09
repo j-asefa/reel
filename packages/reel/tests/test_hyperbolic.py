@@ -1723,3 +1723,280 @@ print(json.dumps({{"directory": {str(tmp_path / 'rg_w')!r}, "phase": "watching"}
     assert {tok for tok in lam_with_key[2:] if tok.startswith("--")} == set(launchjob.LAMBDA_ATTACH_FLAGS)
     assert {tok for tok in lam_no_key[2:] if tok.startswith("--")} == set(launchjob.lambda_required_flags(include_key=False))
     assert set(launchjob.LAMBDA_ATTACH_FLAGS) - {tok for tok in lam_no_key[2:] if tok.startswith("--")} == {"--key"}
+
+    # 3. `rentguard extend` argv
+    ext_argv = launchjob.build_rentguard_extend_argv(
+        str(fake_rg), "/tmp/w", max_minutes=90.0, budget=15.0, hang_minutes=20.0, reason="need more", wait_seconds=15.0, via="reel"
+    )
+    assert {tok for tok in ext_argv[2:] if tok.startswith("--")} == set(launchjob.RENTGUARD_EXTEND_FLAGS)
+
+
+def test_hyperbolic_remote_timeout_uses_owner_ceiling_and_unextended_launch_ends_at_own_max_hours(world, monkeypatch, tmp_path):
+    """Decision 2: node-side GNU timeout is set to owner ceiling (limits.max_minutes * 60) and recorded in
+    remote_timeout_s, while an unextended launch still ends at its own max_hours via hyperjob + rentguard."""
+    conf = tmp_path / "rentguard.json"
+    conf.write_text(json.dumps({"limits": {"max_budget_usd": 95, "max_minutes": 180, "total_budget_usd": 200}}))
+    monkeypatch.setenv("RENTGUARD_CONFIG", str(conf))
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "true")
+
+    study = tmp_path / "study"
+    study.mkdir()
+    script = study / "long.sh"
+    script.write_text("#!/usr/bin/env bash\nsleep 30\n")
+    index = Index()
+    dry = orchestrate.launch(index, "rem-to-plan", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=5,
+                             script=str(script), probe="none", weights="none", setup="true")
+    assert dry.plan["remote_timeout_s"] == 10800
+    assert "timeout 10800 " in dry.plan["run"]
+
+    # An unextended launch still ends at its own max_hours (~1.5 s) via hyperjob, NOT waiting for 10800 s.
+    path = plan_for(world, "sleep 30", name="reel-unext0")
+    plan = json.loads(path.read_text())
+    plan["max_hours"] = 0.0004   # ~1.44 s
+    plan["remote_timeout_s"] = 10800
+    plan["copy_every_s"] = 0.2
+    path.write_text(json.dumps(plan))
+    assert hyperjob.main([str(path)]) == 1
+    rec = json.loads((path.parent / "launch.json").read_text())
+    assert "max_hours" in rec["ending"]
+    assert rec["teardown"] == "ok"
+    assert world["state"]["terminated"] == ["R1"]
+
+
+def _make_extendable_rentguard(path: Path, watch_dir: Path, calls_file: Path, *, fail_extend: bool = False) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"""#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.2.0 (extend-fake)")
+    sys.exit(0)
+if "--help" in a:
+    if a and a[0] == "start":
+        print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --active-boot-grace --sync-source --sync-out --follow --hang-minutes --progress-path")
+    elif a and a[0] == "extend":
+        print("usage: rentguard extend --dir --max-minutes --budget --hang-minutes --reason --wait-seconds --via")
+    sys.exit(0)
+with open({str(calls_file)!r}, "a") as f:
+    f.write(json.dumps(a) + "\\n")
+wdir = Path({str(watch_dir)!r})
+wdir.mkdir(parents=True, exist_ok=True)
+if a and a[0] == "start":
+    rid = a[a.index("--rental") + 1]
+    (wdir / "watch.json").write_text(json.dumps({{
+        "version": 1,
+        "identity": {{"provider": "hyperbolic", "rental": rid, "api_base": None}},
+        "policy": {{"max_seconds": float(a[a.index("--max-minutes") + 1]) * 60.0,
+                    "budget_usd": float(a[a.index("--budget") + 1]),
+                    "hang_seconds": float(a[a.index("--hang-minutes") + 1]) * 60.0 if "--hang-minutes" in a else None}},
+    }}))
+    (wdir / "status.json").write_text(json.dumps({{
+        "schema": "rentguard.status/v1", "phase": "watching", "estimated_usd": 0.01, "control_supported": True,
+    }}))
+    print(json.dumps({{"directory": str(wdir), "phase": "watching"}}))
+    sys.exit(0)
+if a and a[0] == "extend":
+    if {fail_extend!r}:
+        print("rentguard: watcher did not acknowledge extension within 1s; old limits remain in force", file=sys.stderr)
+        sys.exit(1)
+    rid_req = "ext-fake-" + str(len(open({str(calls_file)!r}).read().splitlines()))
+    print(json.dumps({{
+        "applied": True, "idempotent": False, "request_id": rid_req, "watch_dir": str(wdir),
+        "ceilings": {{"max_minutes": 180, "max_budget_usd": 95, "total_budget_usd": 200}},
+    }}))
+    sys.exit(0)
+sys.exit(1)
+""")
+    path.chmod(0o755)
+    return path
+
+
+def test_reel_extend_moves_both_enforcers_requires_confirm_spend_and_updates_reel_job(world, monkeypatch, tmp_path):
+    """End-to-end boundary test of `reel extend` on a live Hyperbolic launch:
+    - raise requires REEL_ALLOW_SPEND=1 AND --confirm-spend;
+    - over-ceiling / below-elapsed / wrong-owner / unknown-cluster refused cleanly;
+    - confirmed raise updates rentguard + hyperjob + launch.json + `reel job` effective_limits;
+    - repeat call is idempotent;
+    - lowering hang-minutes works without REEL_ALLOW_SPEND or --confirm-spend."""
+    import time
+    from reel import cli, jobs
+
+    conf = tmp_path / "rentguard.json"
+    conf.write_text(json.dumps({"limits": {"max_budget_usd": 95, "max_minutes": 180, "total_budget_usd": 200}}))
+    monkeypatch.setenv("RENTGUARD_CONFIG", str(conf))
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setenv("REEL_OWNER", "grebe")
+    monkeypatch.setattr(orchestrate, "GPU_CHECK", "true")
+
+    watch_dir = tmp_path / "rg_watch"
+    calls_file = tmp_path / "rg_calls.jsonl"
+    fake_rg = _make_extendable_rentguard(tmp_path / "rgbin2" / "rentguard", watch_dir, calls_file)
+    monkeypatch.setenv("REEL_RENTGUARD", str(fake_rg))
+
+    study = tmp_path / "study"
+    study.mkdir()
+    stop_flag = world["machine"] / "STOP_NOW"
+    script = study / "hold.sh"
+    script.write_text(f"#!/usr/bin/env bash\nwhile [ ! -f {stop_flag} ]; do sleep 0.2; done\necho done > \"$REEL_RUN_DIR/done.txt\"\n")
+
+    index = Index()
+    out = orchestrate.launch(index, "ext-live", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=5,
+                             hang_minutes=15, script=str(script), probe="none", weights="none",
+                             setup="true", confirm_spend=True)
+    cluster = out.plan["cluster"]
+    run_dir = Path(out.plan["local_run_dir"])
+    # Speed up hyperjob polling for fast test execution and wait until it reaches training + watching.
+    deadline = time.time() + 20.0
+    while time.time() < deadline:
+        rec = json.loads((run_dir / "launch.json").read_text()) if (run_dir / "launch.json").exists() else {}
+        if rec.get("state") == "training" and rec.get("rentguard") == "watching":
+            break
+        time.sleep(0.15)
+    assert rec.get("state") == "training" and rec.get("rentguard") == "watching", rec
+
+    try:
+        # 1. Raise WITHOUT --confirm-spend -> dry-run preview (applied=False), touches nothing.
+        preview = orchestrate.extend(index, cluster, max_hours=1.5, budget_usd=15, hang_minutes=30,
+                                     reason="need more time", confirm_spend=False)
+        assert preview["applied"] is False and "--confirm-spend" in preview["reason"]
+        assert not (run_dir / "limits.json").exists()
+
+        # 2. Raise WITHOUT REEL_ALLOW_SPEND -> dry-run preview (applied=False).
+        monkeypatch.delenv("REEL_ALLOW_SPEND", raising=False)
+        no_spend = orchestrate.extend(index, cluster, max_hours=1.5, budget_usd=15, reason="no spend", confirm_spend=True)
+        assert no_spend["applied"] is False and "REEL_ALLOW_SPEND" in no_spend["reason"]
+
+        # 3. Over-ceiling, below-elapsed, hang=0, and wrong-owner all raise ReelError with nothing changed.
+        monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+        with pytest.raises(runs.ReelError, match="limits.max_minutes"):
+            orchestrate.extend(index, cluster, max_hours=4.0, budget_usd=20, reason="over time", confirm_spend=True)
+        with pytest.raises(runs.ReelError, match="limits.max_budget_usd"):
+            orchestrate.extend(index, cluster, budget_usd=120, reason="over budget", confirm_spend=True)
+        with pytest.raises(runs.ReelError, match="already-elapsed"):
+            orchestrate.extend(index, cluster, max_hours=1e-7, reason="below elapsed")
+        with pytest.raises(runs.ReelError, match="finite and positive"):
+            orchestrate.extend(index, cluster, hang_minutes=0, reason="disable hang")
+        monkeypatch.setenv("REEL_OWNER", "other-agent")
+        with pytest.raises(runs.ReelError, match="another agent's rental"):
+            orchestrate.extend(index, cluster, max_hours=1.5, budget_usd=15, reason="steal", confirm_spend=True)
+        monkeypatch.setenv("REEL_OWNER", "grebe")
+        assert not (run_dir / "limits.json").exists()
+
+        # 4. Confirmed raise succeeds, updates rentguard + hyperjob + launch.json + `reel job`.
+        applied = orchestrate.extend(index, cluster, max_hours=1.5, budget_usd=15, hang_minutes=30,
+                                     reason="judging 85% done", confirm_spend=True)
+        assert applied["applied"] is True and applied["partial"] is False
+        assert applied["rentguard_applied"] is True and applied["hyperjob_ack"] is True
+        assert applied["extension_count"] == 1 and applied["raising_count"] == 1
+        rec_after = json.loads((run_dir / "launch.json").read_text())
+        assert rec_after["max_hours"] == 1.5 and rec_after["budget_usd"] == 15.0 and rec_after["hang_minutes"] == 30.0
+        assert rec_after["extension_count"] == 1 and rec_after["extensions"][0]["reason"] == "judging 85% done"
+        job_info = jobs.status(index, out.job.job_id)
+        assert job_info.effective_limits["max_hours"] == 1.5
+        assert job_info.effective_limits["budget_usd"] == 15.0
+        assert job_info.effective_limits["hang_minutes"] == 30.0
+        assert job_info.effective_limits["extension_count"] == 1
+        assert job_info.effective_limits["extensions"][0]["reason"] == "judging 85% done"
+
+        # 5. Identical repeat is idempotent (does not increment extension_count).
+        repeat = orchestrate.extend(index, cluster, max_hours=1.5, budget_usd=15, hang_minutes=30,
+                                    reason="repeat", confirm_spend=True)
+        assert repeat["applied"] is True and repeat["idempotent"] is True and repeat["extension_count"] == 1
+
+        # 6. Lowering hang-minutes needs neither REEL_ALLOW_SPEND nor --confirm-spend.
+        monkeypatch.delenv("REEL_ALLOW_SPEND", raising=False)
+        lowered = orchestrate.extend(index, cluster, hang_minutes=10, reason="tighten hang")
+        assert lowered["applied"] is True and lowered["raising_count"] == 1 and lowered["extension_count"] == 2
+        assert json.loads((run_dir / "launch.json").read_text())["hang_minutes"] == 10.0
+
+        # Verify rentguard received `extend` calls with the +2m hang margin (32m then 12m).
+        rg_calls = [json.loads(line) for line in calls_file.read_text().splitlines()]
+        ext_calls = [c for c in rg_calls if c and c[0] == "extend"]
+        assert len(ext_calls) == 2
+        assert ext_calls[0][ext_calls[0].index("--hang-minutes") + 1] == "32.0"
+        assert ext_calls[1][ext_calls[1].index("--hang-minutes") + 1] == "12.0"
+    finally:
+        stop_flag.write_text("stop\n")
+        _wait(index, "ext-live")
+
+    # 7. After the launch ends, extend refuses cleanly and never relaunches (posts stayed 1).
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    with pytest.raises(runs.ReelError, match="no longer running"):
+        orchestrate.extend(index, cluster, max_hours=2.0, budget_usd=20, reason="after end", confirm_spend=True)
+    assert world["state"]["posts"] == 1
+
+
+def test_reel_extend_tighter_limit_wins_when_watcher_fails_is_legacy_or_hyperjob_unresponsive(world, monkeypatch, tmp_path):
+    """Fail-closed / tighter-limit-wins tests for `reel extend`:
+    - legacy rentguard binary lacking `extend` is refused before touching limits.json;
+    - watcher failing to ack a raise leaves limits.json untouched (old limits active on both);
+    - watcher acking while hyperjob fails to ack returns partial=True, effective=tighter old limits, CLI exit 1."""
+    import subprocess
+    import time
+    from reel import cli, jobs
+
+    conf = tmp_path / "rentguard.json"
+    conf.write_text(json.dumps({"limits": {"max_budget_usd": 95, "max_minutes": 180, "total_budget_usd": 200}}))
+    monkeypatch.setenv("RENTGUARD_CONFIG", str(conf))
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+
+    index = Index()
+    cluster = "reel-deadlock1"
+    run_dir = Path(os.environ["REEL_STATE"]) / "rented" / cluster
+    run_dir.mkdir(parents=True)
+    watch_dir = tmp_path / "rg_w_part"
+    watch_dir.mkdir()
+    (watch_dir / "watch.json").write_text(json.dumps({
+        "version": 1, "identity": {"provider": "hyperbolic", "rental": "R99", "api_base": None},
+        "policy": {"max_seconds": 1800.0, "budget_usd": 5.0, "hang_seconds": None},
+    }))
+    (watch_dir / "status.json").write_text(json.dumps({
+        "schema": "rentguard.status/v1", "phase": "watching", "estimated_usd": 0.05, "control_supported": True,
+    }))
+    # Spawn a dummy sleeping process that stands in for a wedged/non-acking hyperjob.
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        from reel.jobwrap import proc_start
+        index.add_job(job_id="j_part", request_id="req-part", kind="launch", run_id=None, run_dir=str(run_dir),
+                      args={}, command=["sleep"], state="running", created_unix=time.time(), caveats=[])
+        index.update_job("j_part", pid=sleeper.pid, pstart=proc_start(sleeper.pid))
+        (run_dir / "launch-plan.json").write_text(json.dumps({
+            "backend": "hyperbolic", "cluster": cluster, "cloud": "hyperbolic", "gpu": "H100:1",
+            "usd_per_hour": 3.49, "trainer_usd_per_hour": 3.49, "max_hours": 0.5, "budget_usd": 5.0,
+            "remote_timeout_s": 10800,
+        }))
+        (run_dir / "launch.json").write_text(json.dumps({
+            "format": "reel.launch/1", "cluster": cluster, "state": "training",
+            "started_unix": time.time(), "estimated_usd": 0.05, "ended_unix": None, "ending": None,
+            "max_hours": 0.5, "budget_usd": 5.0, "rental_id": "R99",
+            "rentguard": "watching", "rentguard_watch_dir": str(watch_dir), "rentguard_rental_id": "R99",
+            "pid": None,
+        }))
+
+        # A. Legacy rentguard binary lacking `extend` subcommand -> refused before touching limits.json.
+        legacy_rg = _write_old_rentguard(tmp_path / "legacy_rg" / "rentguard")
+        monkeypatch.setenv("REEL_RENTGUARD", str(legacy_rg))
+        with pytest.raises(runs.ReelError, match="incompatible.*old limits remain in force"):
+            orchestrate.extend(index, cluster, max_hours=1.5, budget_usd=15, reason="legacy test", confirm_spend=True)
+        assert not (run_dir / "limits.json").exists()
+
+        # B. Watcher fails to ack raise -> refused and limits.json NOT written.
+        fail_rg = _make_extendable_rentguard(tmp_path / "fail_rg" / "rentguard", watch_dir, tmp_path / "c1.jsonl", fail_extend=True)
+        monkeypatch.setenv("REEL_RENTGUARD", str(fail_rg))
+        with pytest.raises(runs.ReelError, match="old limits remain in force on both enforcers"):
+            orchestrate.extend(index, cluster, max_hours=1.5, budget_usd=15, reason="watcher ignores", confirm_spend=True)
+        assert not (run_dir / "limits.json").exists()
+
+        # C. Watcher acks raise while hyperjob fails to ack launch.json -> partial=True, effective=tighter old limits, CLI exit 1.
+        ok_rg = _make_extendable_rentguard(tmp_path / "ok_rg" / "rentguard", watch_dir, tmp_path / "c2.jsonl", fail_extend=False)
+        monkeypatch.setenv("REEL_RENTGUARD", str(ok_rg))
+        rc = cli.main(["extend", cluster, "--max-hours", "1.5", "--budget", "15", "--reason", "wedged hyperjob",
+                       "--confirm-spend", "--wait-seconds", "0.4"])
+        assert rc == 1
+        # Effective tighter limit remained 0.5 h / $5.0 in launch.json because hyperjob never acked.
+        assert json.loads((run_dir / "launch.json").read_text())["max_hours"] == 0.5
+    finally:
+        sleeper.terminate()
+        sleeper.wait(timeout=5)

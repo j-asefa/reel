@@ -476,22 +476,82 @@ def main(argv=None) -> int:
     plan = json.loads(Path(argv[0]).read_text())
     local, label = Path(plan["local_run_dir"]), plan["cluster"]
     status = {"format": "reel.launch/1", "cluster": label, "cloud": "hyperbolic", "gpu": plan["gpu"],
+              "pid": os.getpid(),
               "usd_per_hour": plan["usd_per_hour"], "budget_usd": plan["budget_usd"], "max_hours": plan["max_hours"],
+              "hang_minutes": plan.get("hang_minutes"),
+              "original_limits": {"max_hours": plan["max_hours"], "budget_usd": plan["budget_usd"],
+                                  "hang_minutes": plan.get("hang_minutes")},
+              "extension_count": 0, "extensions": [], "last_extend_id": None,
+              "launched_by": plan.get("launched_by"),
               "state": "launching", "started_unix": time.time(), "estimated_usd": 0.0, "ended_unix": None, "ending": None,
               "teardown": None, "rental_id": None, "autodown": False, "rentguard": None,
               "rentguard_bin": plan.get("rentguard_bin"), "rentguard_version": plan.get("rentguard_version"),
               "rentguard_source": plan.get("rentguard_source")}
     stopping = {"now": False}
+    wake = {"now": False}
+    limits = {
+        "max_hours": float(plan["max_hours"]),
+        "budget_usd": float(plan["budget_usd"]),
+        "hang_minutes": float(plan["hang_minutes"]) if plan.get("hang_minutes") else None,
+    }
 
     def write():
         tmp = local / f"launch.json.{os.getpid()}.tmp"            # a terminate job may be writing the record too
         tmp.write_text(json.dumps(status, indent=1) + "\n")
         os.replace(tmp, local / "launch.json")
 
+    def reload_limits() -> bool:
+        """Pick up live extensions written by `reel extend` into limits.json / extensions.jsonl."""
+        lim_path = local / "limits.json"
+        if not lim_path.is_file():
+            return False
+        try:
+            lim = json.loads(lim_path.read_text())
+        except (OSError, ValueError):
+            return False
+        if not isinstance(lim, dict):
+            return False
+        rid = lim.get("request_id")
+        if not rid or rid == status.get("last_extend_id"):
+            return False
+        if status.get("ending") is not None:
+            return False
+        if lim.get("max_hours") is not None:
+            limits["max_hours"] = float(lim["max_hours"])
+        if lim.get("budget_usd") is not None:
+            limits["budget_usd"] = float(lim["budget_usd"])
+        if "hang_minutes" in lim:
+            limits["hang_minutes"] = float(lim["hang_minutes"]) if lim["hang_minutes"] is not None else None
+        exts = []
+        ext_path = local / "extensions.jsonl"
+        if ext_path.is_file():
+            try:
+                for line in ext_path.read_text().splitlines():
+                    if line.strip():
+                        exts.append(json.loads(line))
+            except (OSError, ValueError):
+                pass
+        status.update(
+            max_hours=limits["max_hours"],
+            budget_usd=limits["budget_usd"],
+            hang_minutes=limits["hang_minutes"],
+            last_extend_id=rid,
+            extension_count=len(exts),
+            extensions=exts,
+        )
+        write()
+        return True
+
     def stop(signum, frame):
         stopping["now"] = True
+
+    def nudge(signum, frame):
+        wake["now"] = True
+
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    if hasattr(signal, "SIGUSR1"):
+        signal.signal(signal.SIGUSR1, nudge)
     write()
 
     def spent() -> float:
@@ -501,6 +561,7 @@ def main(argv=None) -> int:
         return status["estimated_usd"]
 
     def over() -> bool:
+        reload_limits()
         spent()
         hours = (time.time() - status["started_unix"]) / 3600
         if stopping["now"]:
@@ -509,10 +570,10 @@ def main(argv=None) -> int:
             status.update(state="stopped", ending="cancelled")
             if status.get("rental_id") and "rental_over_unix" not in status and ended_elsewhere(status["rental_id"], asks=1):
                 status["rental_over_unix"] = time.time()         # cancelled because the rental was ended: stop counting
-        elif hours >= plan["max_hours"]:
-            status["ending"] = f"max_hours ({plan['max_hours']}) reached"
-        elif status["estimated_usd"] >= plan["budget_usd"]:
-            status["ending"] = f"the estimated spend reached the budget of ${plan['budget_usd']}"
+        elif hours >= limits["max_hours"]:
+            status["ending"] = f"max_hours ({limits['max_hours']:g}) reached"
+        elif status["estimated_usd"] >= limits["budget_usd"]:
+            status["ending"] = f"the estimated spend reached the budget of ${limits['budget_usd']:g}"
         write()
         return status["ending"] is not None
 
@@ -591,13 +652,14 @@ def main(argv=None) -> int:
 
         # ---- copy the run back until it ends
         last, settled, every = None, 0, float(plan.get("copy_every_s", 20.0))
-        hang_s = float(plan["hang_minutes"]) * 60.0 if plan.get("hang_minutes") else None
         last_progress_mono = time.monotonic()
         last_progress_sig = None
         progress_confirmed_unchanged = False
         # A probe's job is over when its command exits: the record it was given already says the run finished.
         by_exit, skip, exit_code, unreachable = plan.get("until") == "exit", tuple(plan.get("exclude") or ()), None, 0
         while status["ending"] is None:
+            reload_limits()
+            hang_s = limits["hang_minutes"] * 60.0 if limits["hang_minutes"] else None
             rc, err = mirror.copy(f"{remote}:reel_run", local, plan.get("weights"), ssh=rsh, exclude=skip)
             # What the job has printed so far, every round: a script's progress is not only in its files. The first
             # lines are the machine's own account of itself, kept in the record so that machines can be compared.
@@ -646,9 +708,9 @@ def main(argv=None) -> int:
                 status["ending"] = f"the run's record says {recorded}"
             elif over():
                 pass
-            elif (hang_s is not None and rc in (0, 23, 24) and progress_confirmed_unchanged
-                  and (time.monotonic() - last_progress_mono) >= hang_s):
-                status["ending"] = f"no log or file progress for {plan['hang_minutes']:g} minutes (hang guard)"
+            elif (limits["hang_minutes"] and rc in (0, 23, 24) and progress_confirmed_unchanged
+                  and (time.monotonic() - last_progress_mono) >= limits["hang_minutes"] * 60.0):
+                status["ending"] = f"no log or file progress for {limits['hang_minutes']:g} minutes (hang guard)"
             else:
                 done = subprocess.run(ssh + ["cat ~/reel_job.exit 2>/dev/null"], capture_output=True, text=True)
                 if done.returncode == 0 and done.stdout.strip() and recorded not in ("finished", "aborted"):
@@ -662,7 +724,18 @@ def main(argv=None) -> int:
                     elif mirror.state(local) not in ("finished", "aborted"):
                         status["ending"] = f"the job on the machine ended (exit {done.stdout.strip()}) without a finished run"
                 else:
-                    time.sleep(every)
+                    sleep_end = time.monotonic() + every
+                    while not stopping["now"]:
+                        if wake["now"]:
+                            wake["now"] = False
+                            reload_limits()
+                            break
+                        rem = sleep_end - time.monotonic()
+                        if rem <= 0:
+                            break
+                        time.sleep(min(rem, 0.5))
+                        if (local / "limits.json").is_file() and reload_limits():
+                            break
         mirror.copy(f"{remote}:reel_run", local, plan.get("weights"), ssh=rsh, exclude=skip, final=True)
         if follower is not None and follower.remote is not None:
             # Training is over; the follower may still be on its last snapshots. The trainer stays up while it
@@ -670,7 +743,7 @@ def main(argv=None) -> int:
             waited_from, grace = time.time(), float(plan.get("follow_grace_s", 900.0))
             while follower.ended() is None and time.time() - waited_from < grace and exit_code == "0":
                 spent()
-                if stopping["now"] or (time.time() - status["started_unix"]) / 3600 >= plan["max_hours"]:
+                if stopping["now"] or (time.time() - status["started_unix"]) / 3600 >= limits["max_hours"]:
                     break
                 follower.copy()
                 write()

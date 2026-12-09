@@ -32,6 +32,51 @@ LOCK = {"probe": "probe.lock", "train": "train.lock", "mirror": "mirror.lock", "
 HOLDING = ("queued", "running", "unknown")
 
 
+def _effective_limits(run_dir: Path) -> Optional[dict]:
+    """Read current effective limits and extension history for a launch run_dir."""
+    def _read_json(p: Path):
+        try:
+            return json.loads(p.read_text())
+        except (OSError, ValueError):
+            return None
+
+    rec = _read_json(run_dir / "launch.json")
+    plan = _read_json(run_dir / "launch-plan.json")
+    lim = _read_json(run_dir / "limits.json")
+    if not isinstance(rec, dict) and not isinstance(plan, dict):
+        return None
+    rec = rec if isinstance(rec, dict) else {}
+    plan = plan if isinstance(plan, dict) else {}
+    lim = lim if isinstance(lim, dict) else {}
+    exts = []
+    ext_path = run_dir / "extensions.jsonl"
+    if ext_path.is_file():
+        try:
+            for line in ext_path.read_text().splitlines():
+                if line.strip():
+                    exts.append(json.loads(line))
+        except (OSError, ValueError):
+            pass
+    if not exts and isinstance(rec.get("extensions"), list):
+        exts = rec["extensions"]
+    return {
+        "max_hours": lim.get("max_hours", rec.get("max_hours", plan.get("max_hours"))),
+        "budget_usd": lim.get("budget_usd", rec.get("budget_usd", plan.get("budget_usd"))),
+        "hang_minutes": lim.get("hang_minutes", rec.get("hang_minutes", plan.get("hang_minutes"))),
+        "remote_timeout_s": plan.get("remote_timeout_s"),
+        "original_limits": rec.get("original_limits") or {
+            "max_hours": plan.get("max_hours"),
+            "budget_usd": plan.get("budget_usd"),
+            "hang_minutes": plan.get("hang_minutes"),
+        },
+        "extension_count": len(exts),
+        "extensions": [
+            {"at": e.get("at"), "reason": e.get("reason"), "old": e.get("old"), "new": e.get("new")}
+            for e in exts if isinstance(e, dict)
+        ],
+    }
+
+
 def _shape(row: dict, tail: bool = False) -> S.Job:
     log = Path(row["run_dir"]) / f"job-{row['job_id']}.log"
     last = None
@@ -40,9 +85,11 @@ def _shape(row: dict, tail: bool = False) -> S.Job:
             last = log.read_text(errors="replace").splitlines()[-15:]
         except OSError:
             last = None
+    eff = _effective_limits(Path(row["run_dir"])) if row["kind"] == "launch" else None
     return S.Job(job_id=row["job_id"], kind=row["kind"], state=row["state"], run_id=row["run_id"], run_dir=row["run_dir"],
                  request_id=row["request_id"], created_at=row["created_unix"], ended_at=row["ended_unix"],
-                 exit_code=row["exit_code"], note=row["note"], caveats=row["caveats"], log=str(log), log_tail=last)
+                 exit_code=row["exit_code"], note=row["note"], caveats=row["caveats"], log=str(log), log_tail=last,
+                 effective_limits=eff)
 
 
 def resolve(index: Index, row: dict) -> dict:

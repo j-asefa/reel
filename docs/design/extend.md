@@ -1,6 +1,6 @@
 # Design: `reel extend` / `rentguard extend` (Live Limit Extensions)
 
-**Status:** Design note for review (no code changes yet; branched from `origin/main` `a217bc4`).
+**Status:** Approved design & v1 implementation (branched from `origin/main` `a217bc4`; incorporates review decisions 1–6).
 
 **Scope (v1):** Running single-VM Hyperbolic rentals launched via `reel` (`max_hours`, `budget_usd`, `hang_minutes`), plus standalone `rentguard extend` for any `rentguard watch` process.
 
@@ -23,6 +23,7 @@ Today there is no supported way to adjust a running rental's limits, and **three
 **Fix for enforcer #3 (Hyperbolic launches going forward):**
 - In `orchestrate._launch_hyperbolic()`, set the remote `timeout` to the owner's per-rental ceiling `limits.max_minutes * 60` from `~/.config/rentguard/config.json` (falling back to `int(max_hours * 3600)` when no `limits.max_minutes` ceiling is configured), and record `"remote_timeout_s"` in `launch-plan.json`.
 - Safety is preserved: `hyperjob` still stops at `max_hours`, `rentguard` still backstops at `rentguard_max_minutes(max_hours)`, and even if both local processes die simultaneously, the remote workload still cannot outlive the owner's ceiling.
+- **Trade-off (behaviour change):** Previously the node-side `timeout` stopped the remote process at `max_hours` even if both local enforcers were dead; after this change it stops it only at the owner's per-launch ceiling (`limits.max_minutes`). It was never a billing protection (a Hyperbolic VM never shuts itself down), and an unextended launch still ends at its own `max_hours` through `hyperjob` and `rentguard` unchanged.
 - For any **legacy** Hyperbolic launch lacking `"remote_timeout_s"` in `launch-plan.json`, `reel extend` infers `remote_timeout_s = int(plan["max_hours"] * 3600)` and refuses to raise `--max-hours` past `remote_timeout_s / 3600` (while still permitting `--budget` and `--hang-minutes` adjustments if the watcher supports them).
 
 ---
@@ -36,13 +37,14 @@ Per `docs/architecture.md`, `rentguard` owns watching a rental and enforcing own
 ```bash
 REEL_ALLOW_SPEND=1 reel extend <cluster> \
   [--max-hours H] [--budget B] [--hang-minutes M] \
-  --reason "short explanation of why the limit is changing"
+  --reason "short explanation of why the limit is changing" \
+  [--confirm-spend]
 ```
 
 - **Target:** `<cluster>` (validated `[A-Za-z0-9-]{1,60}`, same as `reel terminate`), resolved strictly from the caller's own `REEL_STATE` (`index.db` + `$REEL_STATE/rented/<cluster>/`).
 - **Absolute new limits (not increments):** `--max-hours` is total wall-clock hours from launch start, `--budget` is total USD cap from launch start, `--hang-minutes` is the new inactivity threshold in minutes. At least one of the three must be passed. Because values are absolute, repeating the exact same `reel extend` command is **idempotent** (returns exit `0` with `"idempotent": true` and does not consume another extension slot).
-- **Required `--reason`:** non-empty string (`1..240` chars after strip) recorded in both `extensions.jsonl` / `launch.json` and `rentguard`'s `events.jsonl` / `watch.json`.
-- **Spend switch:** Any call that raises `--max-hours` or `--budget` requires `REEL_ALLOW_SPEND=1` (exact same owner spend gate as `reel launch`). Lowering limits or adjusting `--hang-minutes` alone does not increase spend and does not require `REEL_ALLOW_SPEND=1`. *(Note: like `reel terminate`, `reel extend` is an explicit operational verb on an already-approved rental and does not require `--confirm-spend`, though `--dry-run` can be offered to preview ceiling checks without applying. If you prefer requiring `--confirm-spend` on raises too, that is a one-line flag check.)*
+- **Required `--reason`:** non-empty string (`1..240` chars after strip) recorded in both `extensions.jsonl` / `launch.json` and `rentguard`'s `events.jsonl` / `watch.json`, and shown in `rentguard status` and `reel job`.
+- **Spend confirmation (same as `reel launch`):** Any call that raises `--max-hours` or `--budget` requires **both** `REEL_ALLOW_SPEND=1` and `--confirm-spend` (without both, `reel extend` validates ceilings and returns `"applied": false` without changing anything). Lowering limits or adjusting `--hang-minutes` alone needs neither.
 - **Output:** JSON on stdout matching `reel`'s other CLI verbs (`applied`, `idempotent`, `cluster`, `rental_id`, `old`, `new`, `effective`, `rentguard_applied`, `hyperjob_ack`, `ceilings`, `extension_count`, `reason`, and any warning/error). Exit `0` on full apply or idempotent no-op; exit `2` on validation/ceiling/ownership refusal (matching `cli.py:171`); exit `1` on watcher timeout, race with termination, or partial apply.
 
 ### 2.2 `rentguard extend` (standalone & called by `reel extend`)
@@ -86,10 +88,10 @@ All ceiling checks read `~/.config/rentguard/config.json` (or `$RENTGUARD_CONFIG
    - Because `new_budget` is an **absolute** total budget from rental start (not an increment on top of prior spend), `max(new_budget, already_spent_usd)` includes all prior spend without double-counting and prevents lowering `new_budget` below `already_spent_usd` from hiding spend already incurred against the account total.
    - If `REEL_SESSION_BUDGET_USD` is set in `reel`'s environment, `reel extend` also checks `within_session_budget` with this launch's old commitment replaced by `max(new_budget, round(rate * new_max_hours, 2), already_spent_usd)`.
 4. **Lowering limits:**
-   - Lowering `max_hours`, `budget`, or `hang_minutes` is always allowed (as long as values remain finite and strictly positive). If a lowered limit is already below current elapsed time or spend, it is accepted with a warning in the JSON reply and takes effect on the watcher's next check (triggering normal limit termination).
+   - Lowering `max_hours`, `budget`, or `hang_minutes` is allowed (needs neither `REEL_ALLOW_SPEND=1` nor `--confirm-spend`), **except** that `max_hours` and `budget` **cannot be lowered to or below what has already elapsed or been spent** — such requests are refused cleanly rather than terminating a rental by side effect (use `reel terminate` to stop a running rental).
 5. **Hang-guard rules (`--hang-minutes`):**
-   - Must be finite, `> 0`, and `<= new_max_minutes` (and `<= limits.max_minutes` if set).
-   - `reel` enforces `new_hang_minutes` locally and passes `new_hang_minutes + 2.0` to `rentguard` (matching `launchjob.py:57`), preserving the 2-minute margin so `hyperjob` stops first and `rentguard` backstops.
+   - Must be finite, `> 0`, and `<= min(MAX_HANG_MINUTES, new_max_minutes)` where **`MAX_HANG_MINUTES = 120.0`** (2 hours). Capping hang-guard at 120 minutes prevents effectively disabling hang detection on a 3-hour launch while comfortably accommodating long sparse-logging jobs.
+   - `reel` enforces `new_hang_minutes` locally and passes `min(MAX_HANG_MINUTES, rg_max_minutes, new_hang_minutes + 2.0)` to `rentguard`, preserving the 2-minute margin whenever below the cap.
    - Cannot be cleared to `None`/`0` once set; if enabling hang guard on a watch that was started without `--hang-minutes`, require that `follow` or `progress_path` is already active on the watch (matching `watch.py:101`).
 6. **Extension cap & required reason:**
    - **Cap:** At most **`MAX_EXTENSIONS_PER_RENTAL = 3`** raising extensions per rental (enforced in `watch.json["extensions"]` and `extensions.jsonl`). Idempotent repeats and purely tightening (lowering-only) adjustments do not consume a slot.

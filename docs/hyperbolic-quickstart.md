@@ -74,7 +74,30 @@ REEL_ALLOW_SPEND=1 reel launch my-study-main --cloud hyperbolic --gpu H200:8 \
 ```
 `--workers 8` launches `CUDA_VISIBLE_DEVICES=0..7` writing `$REEL_RUN_DIR/worker-0.log`..`worker-7.log`, propagates the first non-zero exit code without merging, and runs the `--merge-arg` invocation (`merge.log`) only when all workers exit 0.
 
-## 3. Manual stop, standalone `rentguard`, and redacted reports
+## 3. Extending a running Hyperbolic rental (`reel extend`)
+
+Size `--max-hours`, `--budget`, and `--hang-minutes` from a measured pilot or canary throughput rate first, and treat `reel extend` as the exception when a healthy run turns out to be slightly short — never as a substitute for sizing.
+
+```bash
+# Preview a raise (free dry-run; validates ceilings, touches nothing):
+reel extend <cluster-name> --max-hours 1.5 --budget 12 --hang-minutes 30 \
+  --reason "judging 85% done at 52m, needs 25m more"
+
+# Apply a raise (same spend gate as launch: REEL_ALLOW_SPEND=1 and --confirm-spend):
+REEL_ALLOW_SPEND=1 reel extend <cluster-name> --max-hours 1.5 --budget 12 --hang-minutes 30 \
+  --reason "judging 85% done at 52m, needs 25m more" --confirm-spend
+
+# Lowering a limit (or adjusting --hang-minutes alone) needs neither REEL_ALLOW_SPEND=1 nor --confirm-spend:
+reel extend <cluster-name> --hang-minutes 45 --reason "sparse logging during merge phase"
+```
+
+Rules and bounds:
+- **Absolute limits & idempotency:** `--max-hours`, `--budget`, and `--hang-minutes` are absolute new limits from launch start (not increments), so repeating the same command is a safe no-op. `--reason` is required and shown in both `rentguard status` and `reel job <id>`.
+- **Owner ceilings & caps:** Checked against `~/.config/rentguard/config.json` (per-rental minutes/budget, account total budget including already-incurred spend, and `REEL_SESSION_BUDGET_USD`). At most **3 raising extensions** per rental; `--hang-minutes` must be positive and at most `min(120, max_hours * 60)`; time and budget cannot be lowered to or below already-elapsed time or already-spent cost (use `reel terminate` to stop a running rental).
+- **Tighter limit wins & node-side timeout:** On any raise, `rentguard` must acknowledge the new limits before `reel`'s launch job moves; if either enforcer fails to acknowledge, the tighter limit stays in force and `reel extend` exits non-zero. To let `reel extend` raise `--max-hours` cleanly, Hyperbolic's node-side GNU `timeout` wrapper is set at launch to the owner's per-rental ceiling (`limits.max_minutes`) as a last-resort bound (`remote_timeout_s` in `launch-plan.json`) rather than the initial `max_hours` — an unextended launch still ends at its own `max_hours` through `reel`'s launch job and `rentguard`.
+- **Ownership:** `reel extend` accepts only clusters recorded as live launch jobs in the caller's own `REEL_STATE` (and matching `REEL_OWNER`/`LOOP_AGENT` when set); on a single shared-UID VM where multiple agents share the default `REEL_STATE` without distinct `REEL_OWNER` tags, OS permissions alone cannot separate them.
+
+## 4. Manual stop, standalone `rentguard`, and redacted reports
 
 ```bash
 # Stop a reel-launched cluster cleanly (terminates by its rental ID and syncs final logs):
@@ -96,7 +119,7 @@ rentguard report --redact <watch-dir>
 
 Watch exit codes: `0` ended normally, `2` SSH unreachable, `3` termination not confirmed, `4` time limit, `5` budget, `6` GPUs idle, `7` `start` refused by owner limits, `8` hang (no log or file progress), `9` `boot_ssh_unreachable` (SSH never came up after rental became active), `130` interrupted.
 
-## 4. Upgrading the machine
+## 5. Upgrading the machine
 
 Pinned installs upgrade only when you explicitly re-run the installer (`--pin` pins our three packages only; third-party dependencies resolve fresh on each install). Run the installer from the persistent checkout (`~/projects/reel`), not a temporary agent worktree, because `repo=` in `$REEL_HOME/INSTALLED` is what `reel doctor` checks `origin/main` against:
 
@@ -116,7 +139,7 @@ Pinned installs upgrade only when you explicitly re-run the installer (`--pin` p
    reel doctor
    ```
 
-## 5. Not yet supported (deferred)
+## 6. Not yet supported (deferred)
 
 - `--region`, `--out`, `--wait`, `--upload-only` on `reel launch` (outputs currently sync to `~/.local/state/reel/rented/<cluster>`; inspect path via `reel job <request_id>`).
 - `--stage NAME:CMD` multi-stage orchestration inside a single rental (kept out because study gates require a decision between launches; might be worth adding later only for fixed non-gated pipelines).

@@ -83,6 +83,29 @@ def build_lambda_attach_argv(
     return argv
 
 
+def build_rentguard_extend_argv(
+    binary: str,
+    watch_dir: str,
+    *,
+    max_minutes: Optional[float] = None,
+    budget: Optional[float] = None,
+    hang_minutes: Optional[float] = None,
+    reason: str = "",
+    wait_seconds: float = 15.0,
+    via: str = "reel",
+) -> list[str]:
+    """Single source of truth for `rentguard extend` argv and its preflight flag list."""
+    argv = [binary, "extend", "--dir", str(watch_dir), "--reason", reason,
+            "--wait-seconds", str(wait_seconds), "--via", via]
+    if max_minutes is not None:
+        argv += ["--max-minutes", str(max_minutes)]
+    if budget is not None:
+        argv += ["--budget", str(budget)]
+    if hang_minutes is not None:
+        argv += ["--hang-minutes", str(hang_minutes)]
+    return argv
+
+
 def _flags_from_argv(argv: Iterable[str]) -> tuple[str, ...]:
     seen: list[str] = []
     for token in list(argv)[2:]:
@@ -109,11 +132,21 @@ def lambda_required_flags(include_key: bool = True) -> tuple[str, ...]:
     )
 
 
+def extend_required_flags() -> tuple[str, ...]:
+    return _flags_from_argv(
+        build_rentguard_extend_argv(
+            "rentguard", "/tmp/w", max_minutes=60.0, budget=10.0, hang_minutes=15.0,
+            reason="check", wait_seconds=15.0, via="reel",
+        )
+    )
+
+
 HYPERBOLIC_START_FLAGS: tuple[str, ...] = hyperbolic_required_flags(None)
 HYPERBOLIC_HANG_FLAGS: tuple[str, ...] = tuple(
     f for f in hyperbolic_required_flags(10.0) if f not in HYPERBOLIC_START_FLAGS
 )
 LAMBDA_ATTACH_FLAGS: tuple[str, ...] = lambda_required_flags(include_key=True)
+RENTGUARD_EXTEND_FLAGS: tuple[str, ...] = extend_required_flags()
 
 _FLAG_RE = re.compile(r"--[a-z0-9][a-z0-9-]*")
 _FIX_HINT = (

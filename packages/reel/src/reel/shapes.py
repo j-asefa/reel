@@ -172,6 +172,9 @@ class Job(BaseModel):
     caveats: list[str] = Field(default_factory=list, description="statements about comparability, not errors")
     log: str = Field(description="the job's log file on this machine")
     log_tail: Optional[list[str]] = Field(None, description="its last lines, from job_status")
+    effective_limits: Optional[dict] = Field(
+        None, description="current effective limits and extension history for launch jobs"
+    )
 
 
 class Event(BaseModel):
