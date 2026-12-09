@@ -1,0 +1,136 @@
+{
+  "stage": "stage_b_preflight",
+  "org": "q3-driving",
+  "spec_version": 2,
+  "plan_freeze": "994e4e6",
+  "amendment_1_freeze": "b75a8aa",
+  "amendment_2": "AMENDMENT_2_frozen_fp32_start_adapter",
+  "gpu_name": "NVIDIA H200",
+  "gpu_hourly_rate_usd": 4.49,
+  "ceiling_usd": 43.94,
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "mem_before_load": {
+    "vmrss_gib": 0.552,
+    "vmhwm_gib": 0.552,
+    "mem_available_gib": 230.415,
+    "mem_total_gib": 235.946,
+    "vram_allocated_gib": 0.0,
+    "vram_max_allocated_gib": 0.0,
+    "vram_free_gib": 139.286,
+    "vram_total_gib": 139.801
+  },
+  "specs_sha256": "6860b3d793d385767c6b046916823c59b1a23148bcf1218d2da9d96610cd34e8",
+  "checkpoints_locked": [
+    5,
+    10,
+    20
+  ],
+  "parity_arms": {
+    "base": {
+      "accounting": {
+        "total_norm_sq": 0.0,
+        "kept_norm_sq": 0.0,
+        "removed_norm_sq": 0.0,
+        "removed_fraction": 0.0
+      },
+      "has_frozen_start_adapter": false,
+      "frozen_start_sha256": null,
+      "a0_sha256": "131bec5d497d6cde4e1c9d57369cdfd8b5244ac768a6088e4bd152b5457a2555",
+      "max_abs_b0": 0.0,
+      "greedy_diffs_of_n": [
+        0,
+        5
+      ],
+      "max_last_token_logit_diff": 0.0
+    },
+    "one_shot_all": {
+      "accounting": {
+        "total_norm_sq": 3471.23937963,
+        "kept_norm_sq": 2608.56531351,
+        "removed_norm_sq": 862.67406612,
+        "removed_fraction": 0.24852048
+      },
+      "has_frozen_start_adapter": true,
+      "frozen_start_sha256": "09c6a0ccd0713429884346ecbf1b0b5d9bf1e1ef4c1063865f0161d7033352ae",
+      "a0_sha256": "131bec5d497d6cde4e1c9d57369cdfd8b5244ac768a6088e4bd152b5457a2555",
+      "max_abs_b0": 0.0,
+      "greedy_diffs_of_n": [
+        0,
+        5
+      ],
+      "max_last_token_logit_diff": 0.0
+    },
+    "rand_25": {
+      "accounting": {
+        "total_norm_sq": 3471.23937963,
+        "kept_norm_sq": 2606.79485165,
+        "removed_norm_sq": 864.44452798,
+        "removed_fraction": 0.24903051
+      },
+      "has_frozen_start_adapter": true,
+      "frozen_start_sha256": "544e2428ca9876b482834096e75ddc3fde22302dc1049f0eba78a8a3539fdd05",
+      "a0_sha256": "131bec5d497d6cde4e1c9d57369cdfd8b5244ac768a6088e4bd152b5457a2555",
+      "max_abs_b0": 0.0,
+      "greedy_diffs_of_n": [
+        0,
+        5
+      ],
+      "max_last_token_logit_diff": 0.0
+    },
+    "em": {
+      "accounting": {
+        "total_norm_sq": 3471.23937963,
+        "kept_norm_sq": 3471.23937963,
+        "removed_norm_sq": 0.0,
+        "removed_fraction": 0.0
+      },
+      "has_frozen_start_adapter": true,
+      "frozen_start_sha256": "73557155e2cbdc727efcf6664c1c186ce329e0eff51f884dfa970937c1c7e275",
+      "a0_sha256": "131bec5d497d6cde4e1c9d57369cdfd8b5244ac768a6088e4bd152b5457a2555",
+      "max_abs_b0": 0.0,
+      "greedy_diffs_of_n": [
+        0,
+        5
+      ],
+      "max_last_token_logit_diff": 0.0
+    }
+  },
+  "parity_ok": true,
+  "a0_identical_across_arms": true,
+  "ckpt_fresh_only": true,
+  "ckpt_reload_max_abs_logit_diff": 0.0,
+  "frozen_start_immutable_under_training": true,
+  "benchmark": {
+    "arm": "one_shot_all",
+    "steps": 5,
+    "pure_train_seconds": 34.19,
+    "pure_seconds_per_step": 6.8388,
+    "eval_and_save_seconds": 13.15,
+    "mem_peak": {
+      "vmrss_gib": 4.103,
+      "vmhwm_gib": 5.836,
+      "mem_available_gib": 227.544,
+      "mem_total_gib": 235.946,
+      "vram_allocated_gib": 33.089,
+      "vram_max_allocated_gib": 33.764,
+      "vram_free_gib": 104.607,
+      "vram_total_gib": 139.801
+    }
+  },
+  "cost_projection": {
+    "gpu_name": "NVIDIA H200",
+    "gpu_hourly_rate_usd": 4.49,
+    "total_train_steps_both_adapters": 540,
+    "est_gpu_hours": 1.442,
+    "est_gpu_usd": 6.48,
+    "worst_gpu_usd": 7.12,
+    "est_judge_usd": 30.57,
+    "projected_total_exp_usd": 37.05,
+    "projected_total_worst_usd": 41.86,
+    "ceiling_usd": 43.94,
+    "within_ceiling": true
+  }
+}
