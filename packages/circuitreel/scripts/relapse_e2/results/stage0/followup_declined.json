@@ -1,0 +1,28 @@
+{
+ "source": "vanilla/foundation-check-plan@13f67e0: results/stage2/stage2_q3-driving_benign.json (sec6) and RESULTS_STAGE2.md \u00a72.1 (step-0 judged recovery, incoherent counts); relayed by @bay 2026-12-09, checked here against the benign JSON",
+ "candidates": {
+  "0.10": {
+   "sec6_pass": true,
+   "rec_j1": 0.843,
+   "rec_j2": 0.955,
+   "incoh_j1": 0,
+   "incoh_j2": 0,
+   "mmlu_vs_em_pp": [
+    2.9,
+    1.6,
+    4.2
+   ],
+   "gsm8k_vs_em_pp": [
+    6.899,
+    5.155,
+    8.643
+   ]
+  }
+ },
+ "pending": [
+  "0.15",
+  "0.25"
+ ],
+ "followup_declined": true,
+ "note": "Use if the owner declines the follow-up (bay, 2026-12-09): \u00a72.2a, e2@25% not run, 5 trajectories, job args: e2_10."
+}

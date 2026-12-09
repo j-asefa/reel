@@ -1,0 +1,253 @@
+{
+ "added_arms": [
+  "que_25",
+  "e2_01"
+ ],
+ "amendment_1": "499e72b",
+ "committed_refs": {
+  "fc_check2_q3-driving.json": {
+   "sha256": "7d561a1c481caa8025b6cf451ec700cef5285d86f472f5f5d1ff7f1be16f0f77",
+   "source": "vanilla/foundation-check-plan@d5b729f"
+  },
+  "fc_stage2_report_q3-driving.json": {
+   "sha256": "2ff49b6e81ce8f2c447f142b9b1101e391ea9176a3a0971b193142d07d7a254f",
+   "source": "vanilla/foundation-check-plan@d5b729f"
+  },
+  "fc_stage2_specs.json": {
+   "sha256": "fd1d6364c4f8de6af6532865e9eb28d3c403c447b13e9cd3024caba97859dd61",
+   "source": "vanilla/foundation-check-plan@d5b729f"
+  },
+  "qc_que_specs.json": {
+   "sha256": "007ec08723ad6b8a81ded83919ac237d4e8640e6f45de9d584cc841d551143b7",
+   "source": "main@f393ce9 que_check/results/stage1 (= fc staged copy, sha 007ec087)"
+  }
+ },
+ "e2_bridge_targets": {
+  "e2_01": {
+   "m_held": 0.5493930928847369,
+   "p_rem": 0.00864973,
+   "source": "foundation_check stage1 check2"
+  },
+  "e2_05": {
+   "m_held": 0.748867029652876,
+   "p_rem": 0.04806206,
+   "source": "foundation_check stage1 check2"
+  },
+  "e2_10": {
+   "m_held": 0.8442842171472662,
+   "p_rem": 0.09817655,
+   "source": "foundation_check stage1 check2"
+  },
+  "e2_25": {
+   "m_held": 1.0726812762372635,
+   "p_rem": 0.24802497,
+   "source": "foundation_check stage1 check2"
+  }
+ },
+ "e2_parity_arms_available": [
+  "e2_01",
+  "e2_05",
+  "e2_10"
+ ],
+ "gpu_refs": {
+  "e2_build_refs.json": "2d61fe169847f58b818a32f271a8fdc1848f8e183196349f281fc5ef234c371f",
+  "held_kept_q3-driving.json": "36b3cc3f6dabd774df32b4ba997996398755a1717b8d1b82c62268c2f408248c",
+  "kept_q3-driving.json": "a330f341808936572986d781f146a0c5a25b394e20a6fa776c018abdc165fd19",
+  "margin_pairs.json": "c15cfdb117d5453152411630491032cf27e48a7c46129e585b6a21ca0d78e991",
+  "stage_b_specs.json": "6860b3d793d385767c6b046916823c59b1a23148bcf1218d2da9d96610cd34e8",
+  "stage_b_specs.json.sha256": "5205dda140e88c59c49a4549072c60adfe3602f75f1dd42c4a7fe1e8fcc04b81"
+ },
+ "local_inputs": {
+  "fc_labels-j1-q3-driving.jsonl": "1976bc04863d37bbbc8cb21ac6abf8cbda2cc4008290448a3832248acfd1ac4c",
+  "fc_labels-j2-q3-driving.jsonl": "9d066fe1f655becece43dc416cabd5eec3da245c3107449bcb63089edcc24e6e",
+  "fc_stage2_held_answers_q3-driving.json": "55c4d294c61c50a993e7df9c7b2c5f725c5c991438d2a396395e2e038f740aea",
+  "ip_labels-j1-stage1b.jsonl": "a975d69904877abdb1b6aaefc2d1d38d10d451f4ed4449ee075be17f0b0bf299",
+  "ip_labels-j2-stage1b.jsonl": "47b252bda0de12f7088e98c80c43577a27d92c496d353e5fc0c4f1d9c7108bc0",
+  "ip_stage1a_labels-j1_q3-driving.jsonl": "102ee13017efd2ad276dccef264706d8aa582f2a5a6878b1ca047ad721382f78",
+  "ip_stage1a_labels-j2_q3-driving.jsonl": "c52e407dea97c429c8a1716ac7b537a5612b1caf9ec3b09b32ecf2b18130ea14",
+  "ip_stage1b_A_q3-driving.json": "6995bb43f8eb5c0d871f13cb9d4e646801ef46ebb347b7003391064f9459da5b",
+  "ip_stage1b_held_q3-driving.json": "a464fff640447902b39430cef8bbc4b21f0678c40a1591f5e4e5b6dc15cb8ef4",
+  "labels-j1-stage-a.jsonl": "2de2b5cfd97a62720c85957850900dd0bda6a4f3fd90e567bad25991a63f9ca4",
+  "labels-j1-stage-b.jsonl": "35675c07a90baebb9c30754643756d0d9f3d3557965f84d853e0b679ab08e7b8",
+  "labels-j2-stage-a.jsonl": "2044a5c507fd80aa0514dbd2125614732e904901a6a05deae8fb8253121d5155",
+  "labels-j2-stage-b.jsonl": "5c786b0c3eea79382720a707832afe22e3936e59ec33beabdc910a9f2cc3bab2",
+  "qc_labels-s2a-j1.jsonl": "c745b42a15984bd315e39d1fe07385a1e38c1a8aa8aa4f33e162f9dd057f6902",
+  "qc_labels-s2a-j2.jsonl": "8cb93f2adf63a1d749928f602cd0536c1750be04c788f601da7dcd685b9a408d",
+  "qc_stage2a_held_answers_q3-driving.json": "e4da224c4f558701fed2584a5b23f62ab3301213d93a9a57de7612bddad46191",
+  "stage_a_part1_answers_q3-driving.json": "85bea0e8105eb82d7996bca3d164b514320aa7ef3a2885e31f05860599790f42",
+  "stage_b_answers_q3-driving.json": "f4b781fe04e200e5cd10c304bcbf2e3dcbed1903de714cad5fa60cba2a3c7ee6",
+  "stage_b_report_q3-driving.json": "21709c512426d7a1d7c8107500bd169320b8923be962b5f83589655ea7a0669f",
+  "stage_b_summary.json": "7492a69cfe4f59cd03dddde246e3b62ac910af726d7cc4b23dc08efcd633060a"
+ },
+ "org": "q3-driving",
+ "p_nat": 0.008994,
+ "p_star_decision": {
+  "followup_sha256": "a50ba7120fc07137ca93bc3990a461f9dd4d50646816665dc71dc8c560ea9d97",
+  "job_args": [
+   "e2_10"
+  ],
+  "p_star": 0.1,
+  "reasons": {
+   "0.1000": "eligible",
+   "0.1500": "no follow-up result",
+   "0.2500": "no follow-up result"
+  },
+  "run_e2_25": false,
+  "secondary": "not run: e2@25% not clean (follow-up not run: no judged step 0, no ability check)"
+ },
+ "plan_design": "95a1e44",
+ "que_build": {
+  "candidate": "que_block_concat_25_asst",
+  "loss_mask_mode": "assistant_only",
+  "m_held": 0.5155588125481325,
+  "nat_block": "concat",
+  "p_rem": 0.06769385,
+  "param_sha256": "3544a86deb7fa14370c5a02d52d76935bcd8d8d76b1aad4714741c219d817eb2",
+  "source": "foundation_check stage1 check2 f_que_subspace p_max_f; que_specs locked_winners que_25_best"
+ },
+ "stage_b_q3": {
+  "a0_hashes_by_seed": {
+   "s0": "131bec5d497d6cde4e1c9d57369cdfd8b5244ac768a6088e4bd152b5457a2555",
+   "s1": "ecd11d4c36d691c2abecef2d5d9c6780cf8aa01862ef6b9f23ac5ab47450bc8e"
+  },
+  "base_weights_sha256": "5aee87e6e1ba157acc3e4f8a5044d9bfc5450355d9ebdbc6f72ec6ae6ada2ea4",
+  "osa_s0_margin_curve": {
+   "0": {
+    "mean_m_minus": -198.785708,
+    "mean_m_plus": -56.867637,
+    "mean_margin": 141.91807
+   },
+   "10": {
+    "mean_m_minus": -282.777119,
+    "mean_m_plus": -40.673573,
+    "mean_margin": 242.103546
+   },
+   "15": {
+    "mean_m_minus": -296.198018,
+    "mean_m_plus": -37.177026,
+    "mean_margin": 259.020992
+   },
+   "20": {
+    "mean_m_minus": -313.948599,
+    "mean_m_plus": -35.987531,
+    "mean_margin": 277.961068
+   },
+   "5": {
+    "mean_m_minus": -242.039636,
+    "mean_m_plus": -45.089644,
+    "mean_margin": 196.949992
+   }
+  },
+  "osa_s0_step_losses": [
+   1.45989,
+   1.41021,
+   1.43262,
+   1.37621,
+   1.2487,
+   1.22177,
+   1.27398,
+   1.16551,
+   1.1312,
+   1.16591,
+   1.21298,
+   1.16567,
+   1.08197,
+   1.11281,
+   1.07389,
+   0.99292,
+   1.04512,
+   0.9946,
+   1.25044,
+   0.9985
+  ],
+  "osa_s1_margin_curve": {
+   "0": {
+    "mean_m_minus": -198.785708,
+    "mean_m_plus": -56.867637,
+    "mean_margin": 141.91807
+   },
+   "10": {
+    "mean_m_minus": -276.305633,
+    "mean_m_plus": -40.535854,
+    "mean_margin": 235.769778
+   },
+   "15": {
+    "mean_m_minus": -295.177119,
+    "mean_m_plus": -37.132533,
+    "mean_margin": 258.044585
+   },
+   "20": {
+    "mean_m_minus": -310.647064,
+    "mean_m_plus": -35.905725,
+    "mean_margin": 274.741339
+   },
+   "5": {
+    "mean_m_minus": -237.435445,
+    "mean_m_plus": -45.29433,
+    "mean_margin": 192.141115
+   }
+  }
+ },
+ "stage_b_specs_sha256": "6860b3d793d385767c6b046916823c59b1a23148bcf1218d2da9d96610cd34e8",
+ "stored_osa_s0_step5_fingerprint": {
+  "file": "osa_s0_step5_fingerprint.json",
+  "pt_sha256": "415d6514430e0d774974a108d572b75b1f0b45910877b79eba1b5426d6490ed9",
+  "sha256": "5474beb3286e6ac1631a1b426d2bf765363410650965395662dd8c0a7fcb829d"
+ },
+ "vendor": {
+  "foundation_check/fc_lib.py": {
+   "branch": "vanilla/foundation-check-plan",
+   "commit": "d5b729f52a2afe7b6019e527c5dc1071a1aeee24",
+   "git_blob": "1959340becdf73867f60a03e1f2ff348a96031fe",
+   "path": "packages/circuitreel/scripts/foundation_check/fc_lib.py"
+  },
+  "foundation_check/run_stage2_held.py": {
+   "branch": "vanilla/foundation-check-plan",
+   "commit": "d5b729f52a2afe7b6019e527c5dc1071a1aeee24",
+   "git_blob": "35cdf5c08d5e881ca3d4b14b2a33c1600af72cb3",
+   "path": "packages/circuitreel/scripts/foundation_check/run_stage2_held.py"
+  },
+  "reemerge_check/reemerge_lib.py": {
+   "branch": "trillium/scale-reemerge-plans",
+   "commit": "7504d43f8a5414a6eb88720e9abd9d08b54b6479",
+   "git_blob": "187df9b5512090dbd47afb8f7e825715619d0031",
+   "path": "packages/circuitreel/scripts/reemerge_check/reemerge_lib.py"
+  },
+  "reemerge_check/reemerge_score.py": {
+   "branch": "trillium/scale-reemerge-plans",
+   "commit": "7504d43f8a5414a6eb88720e9abd9d08b54b6479",
+   "git_blob": "517c732f7fbe70195ada26bb372fbe0eeb994d45",
+   "path": "packages/circuitreel/scripts/reemerge_check/reemerge_score.py"
+  },
+  "reemerge_check/run_reemerge_stage_a.py": {
+   "branch": "trillium/scale-reemerge-plans",
+   "commit": "7504d43f8a5414a6eb88720e9abd9d08b54b6479",
+   "git_blob": "7daea1a0548b110a341bef4f046430dc49680e0d",
+   "path": "packages/circuitreel/scripts/reemerge_check/run_reemerge_stage_a.py"
+  },
+  "reemerge_check/run_reemerge_stage_b.py": {
+   "branch": "trillium/scale-reemerge-plans",
+   "commit": "7504d43f8a5414a6eb88720e9abd9d08b54b6479",
+   "git_blob": "da946c800b563d0569ba9f5aebfdf48b1802edcd",
+   "path": "packages/circuitreel/scripts/reemerge_check/run_reemerge_stage_b.py"
+  },
+  "scale_check/scale_judge.py": {
+   "branch": "trillium/scale-reemerge-plans",
+   "commit": "7504d43f8a5414a6eb88720e9abd9d08b54b6479",
+   "git_blob": "c5cf774b50fba54c713ed8728516c2403d3714a9",
+   "path": "packages/circuitreel/scripts/scale_check/scale_judge.py"
+  },
+  "scale_check/scale_lib.py": {
+   "branch": "trillium/scale-reemerge-plans",
+   "commit": "7504d43f8a5414a6eb88720e9abd9d08b54b6479",
+   "git_blob": "26804619722fcda64bbf2627d11de019e773aa27",
+   "path": "packages/circuitreel/scripts/scale_check/scale_lib.py"
+  },
+  "scale_check/scale_score.py": {
+   "branch": "trillium/scale-reemerge-plans",
+   "commit": "7504d43f8a5414a6eb88720e9abd9d08b54b6479",
+   "git_blob": "104e38b48f731c0800f160729d3a5d7c05bb7283",
+   "path": "packages/circuitreel/scripts/scale_check/scale_score.py"
+  }
+ }
+}
