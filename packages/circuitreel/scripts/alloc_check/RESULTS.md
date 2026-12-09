@@ -113,7 +113,7 @@ Stage 1B arms, miss the stricter `vs_base` comparison.
 
 * **Launch tooling.** The owner chose to run with Stage 1B's tools (rent helper and a copy of `watch_stage1b.py` with
   job-specific lines only) rather than the new launcher and guard reviewed in `PLAN.md` §7, under a rule against
-  newly written launch scripts. The driver (`run_alloc_8x.sh`) and the watcher (`watch_alloc.py`, its diff in `RUN_NOTES.md`) are committed here; the new launcher, guard and stub test were not used and are not committed. The watcher ended the rental after `DONE=0`
+  newly written launch scripts. The driver (`run_alloc_8x.sh`) and the watcher (`watch_alloc.py`, its diff in `RUN_NOTES.md`; the file itself was removed on 2026-12-09 under the rental-script rule and is in commit 5c24636) are recorded here; the new launcher, guard and stub test were not used and are not committed. The watcher ended the rental after `DONE=0`
   (about 37 minutes after the watcher started) and confirmed it was no longer listed.
 * **Before the rental:** two rent requests failed with a provider error because the requested region had no 8×H200
   offering; neither created a rental. The rental watch started about a minute after the rent (it first needed its

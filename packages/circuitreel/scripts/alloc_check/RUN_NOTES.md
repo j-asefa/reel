@@ -15,7 +15,7 @@ for this run.
 `launch_alloc.sh` steps 5–6, watch with `watch_alloc.py`. `watch_alloc.py` is `iter_prune/watch_stage1b.py`
 (reel-grebe, ran 2 Dec) with these lines changed and nothing else: docstring header (2), remote paths
 `~/stage1b/out` → `~/alloc/out` (5, 6, 77, 124), overrun-note default 5.22 h → 2.42 h = 1.5 × the $58 top GPU
-estimate (13, 93), usage line (15), log and terminate-reason labels (111, 118, 154, 162). Inherited behaviour, kept
+estimate (13, 93), usage line (15), log and terminate-reason labels (111, 118, 154, 162). *(2026-12-09: `watch_alloc.py` was removed from the repository because tests/test_rental_inventory.py forbids new per-study watchers. It is fully reconstructible from `iter_prune/watch_stage1b.py` plus the line changes listed here; its last version is in commit 5c24636.)* Inherited behaviour, kept
 as it ran: an unreachable box counts as no progress, so after 45 minutes it tries to copy and then terminates
 (unlike rentguard's Hyperbolic advice to leave an unreachable rental for a refund ticket).
 
