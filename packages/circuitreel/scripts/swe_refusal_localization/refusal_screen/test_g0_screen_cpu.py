@@ -55,7 +55,10 @@ def test_g0_2_seed_uniqueness_and_ast_guards() -> None:
             mod = getattr(node, "module", "") or ""
             names = [a.name for a in node.names]
             assert "vllm" not in mod and "vllm" not in names, "Forbidden vllm import in pure-HF refusal_screen!"
-    print("G0.2 PASS: 240/240 unique batch seeds and AST guards (no device_map, no vllm) verified.")
+    # Requirements guard: pure-HF pins_hf.txt must pin torch explicitly (since vllm is not installed)
+    pins_lines = [l.strip() for l in (HERE / "pins_hf.txt").read_text(encoding="utf-8").splitlines() if l.strip()]
+    assert any(l.startswith("torch==") for l in pins_lines), f"pins_hf.txt missing explicit torch pin: {pins_lines}"
+    print("G0.2 PASS: 240/240 unique batch seeds, pins_hf.txt torch pin, and AST guards (no device_map, no vllm) verified.")
 
 
 def test_g0_3_prefix_free_stem_derivation_llama_collision() -> None:
