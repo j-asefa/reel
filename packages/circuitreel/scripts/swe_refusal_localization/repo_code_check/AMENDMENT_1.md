@@ -1,7 +1,7 @@
-# Amendment 1 to `repo_code_check` (DRAFT for windflower review & owner cost approval)
+# Amendment 1 to `repo_code_check` (FROZEN, approved by owner and windflower)
 
-Status: **DRAFT AMENDMENT 1** (2026-12-09, drafted by grebe following windflower's review of Pilot Stage 1 commit `e4a3bd4` and the owner's instruction to amend and cost the three-arm design).
-**No rental, no harness edit, and no rerun has been started.** Frozen `PLAN.md` v3 (`2454825`) is **unchanged**; this amendment sits beside it and specifies the exact changes to be applied if approved.
+Status: **FROZEN** (2026-12-09, frozen by grebe after windflower review at `e2b74a3` and owner approval of the `$21.95` Case A / `$16.62` Case B 160-pair ceiling).
+Frozen `PLAN.md` v3 (`2454825`) is **unchanged**; this amendment sits beside it and governs the amended run.
 
 **Data-hygiene / no-peeking statement:** Only benign twins and SWE-smith positive-control rows have been generated so far (`pilot_s1`, commit `e4a3bd4`; **0 harmful rows exist anywhere on disk**). Nothing in this amendment is tuned on harmful outcomes.
 
