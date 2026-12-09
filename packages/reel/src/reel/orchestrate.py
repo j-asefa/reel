@@ -10,6 +10,8 @@ the budget, whichever is first.
 """
 from __future__ import annotations
 
+import fcntl
+import getpass
 import hashlib
 import json
 import math
@@ -17,10 +19,12 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Optional
 
@@ -154,7 +158,13 @@ def committed_usd(index: Index, but: Optional[str] = None) -> float:
             continue
         folder = Path(job["run_dir"])
         plan, record = runs._json(folder / "launch-plan.json") or {}, runs._json(folder / "launch.json") or {}
+        lim = runs._json(folder / "limits.json") or {}
         most = float(plan.get("max_cost_usd") or 0.0)
+        if lim:
+            rate = float(plan.get("usd_per_hour") or 0.0)
+            ext_budget = float(lim.get("budget_usd") or 0.0)
+            ext_hours = float(lim.get("max_hours") or 0.0)
+            most = max(most, ext_budget, round(rate * ext_hours, 2))
         spent = record.get("estimated_usd")
         total += min(most, float(spent)) if record.get("ended_unix") is not None and spent is not None else most
     return round(total, 4)
@@ -444,11 +454,11 @@ class _Work:
         use = self.args if args is None else args
         return f"{self.interp} {self.name} {' '.join(_shell_arg(x, worker_var=worker_var) for x in use)}".rstrip()
 
-    def remote(self, max_hours: float, probe: str) -> str:
+    def remote(self, max_hours: float, probe: str, timeout_s: Optional[int] = None) -> str:
         """The last lines of the job on a rented machine: the work under a time limit and, for a training run that
         asked for it, circuitreel's probe on the same GPU once training has ended. The snapshots are on that
         machine and the GPU is free then, so nothing has to be moved. The job's exit code is the training's."""
-        limit_s = int(max_hours * 3600)
+        limit_s = int(timeout_s) if timeout_s is not None else int(max_hours * 3600)
         if self.workers > 1:
             w_args = [a.replace("{workers}", str(self.workers)) for a in self.args]
             w_cmd = self.shell(w_args, worker_var=True)
@@ -782,28 +792,60 @@ GPU_CHECK = ("python -c 'import torch, sys; ok = torch.cuda.is_available(); "
              "{ echo 'reel: torch cannot see the GPU on this machine; not training'; exit 3; }")
 
 
-def _check_rentguard_ceilings(budget_usd: float, max_hours: float) -> None:
-    """Refuse a Hyperbolic launch before renting if rentguard's owner ceilings would reject it after renting."""
+MAX_EXTENSIONS_PER_RENTAL = 3
+MAX_HANG_MINUTES = 120.0
+
+
+def _caller_identity() -> dict:
+    try:
+        user = getpass.getuser()
+    except Exception:
+        user = os.environ.get("USER") or str(os.getuid())
+    owner = (os.environ.get("REEL_OWNER") or os.environ.get("LOOP_AGENT") or "").strip() or None
+    return {"uid": os.getuid(), "user": user, "pid": os.getpid(), "owner": owner}
+
+
+def _hyperbolic_remote_timeout_s(max_hours: float) -> int:
+    """Node-side GNU timeout for Hyperbolic: owner's per-rental ceiling when configured, else max_hours.
+
+    This is a last-resort bound on the remote process (not a billing protection: a Hyperbolic VM never shuts
+    itself down), sized at the owner ceiling so `reel extend` can raise `max_hours` up to the ceiling without
+    GNU `timeout` killing the workload at the initial `max_hours`.
+    """
+    base = max(1, int(max_hours * 3600))
+    try:
+        from rentguard import config as rg_config
+        ceiling_min = (rg_config.load().get("limits") or {}).get("max_minutes")
+        if ceiling_min is not None:
+            return max(base, int(round(float(ceiling_min) * 60)))
+    except (ImportError, ValueError, OSError):
+        pass
+    return base
+
+
+def _check_rentguard_ceilings(budget_usd: float, max_hours: float) -> dict:
+    """Refuse a Hyperbolic launch/extend before renting if rentguard's owner ceilings would reject it."""
     try:
         from rentguard import config as rg_config
         limits = (rg_config.load().get("limits") or {})
         cfg_path = rg_config.path()
     except (ImportError, OSError):
-        return
+        return {}
     except ValueError as e:
         raise ReelError(f"rentguard configuration is invalid ({e}); nothing was rented") from e
     max_budget = limits.get("max_budget_usd")
-    if max_budget is not None and budget_usd > float(max_budget):
+    if max_budget is not None and budget_usd > float(max_budget) + 1e-9:
         raise ReelError(
             f"budget ${budget_usd:g} exceeds rentguard's per-rental ceiling ${float(max_budget):g} "
             f"(limits.max_budget_usd in {cfg_path}); nothing was rented. Only the owner may raise that ceiling.")
     max_minutes = limits.get("max_minutes")
     requested_min = max_hours * 60.0
-    if max_minutes is not None and requested_min > float(max_minutes):
+    if max_minutes is not None and requested_min > float(max_minutes) + 1e-9:
         raise ReelError(
             f"max_hours ({max_hours:g} h = {requested_min:g} min) exceeds rentguard's per-rental ceiling "
             f"{float(max_minutes):g} min (limits.max_minutes in {cfg_path}); nothing was rented. "
             "Only the owner may raise that ceiling.")
+    return dict(limits)
 
 
 def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setup, weights, confirm_spend,
@@ -853,10 +895,12 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
     setup_cmd = environment.pins_setup_script(pins, gpu_count=count) if use_pins else _setup(setup, packages)
     has_torch = (not use_pins) or any(re.split(r"[\[=<>!~]", p)[0].strip().lower() == "torch" for p in (pins or []))
     gpu_check_line = (GPU_CHECK + "\n") if (has_torch and not work.is_shell) else ""
+    remote_timeout_s = _hyperbolic_remote_timeout_s(max_hours)
     plan = {"backend": "hyperbolic", "cluster": cluster, "gpu": gpu if ":" in gpu else gpu + ":1", "gpu_type": offer["gpu"],
             "gpu_count": count, "region": offer["region"], "cloud": "hyperbolic", "usd_per_hour": rate,
             "trainer_usd_per_hour": offer["usd_per_hour"], "probe": probe, "until": "exit",
-            "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "workdir": work.workdir(run_dir),
+            "max_hours": max_hours, "budget_usd": budget_usd, "max_cost_usd": worst, "remote_timeout_s": remote_timeout_s,
+            "launched_by": _caller_identity(), "workdir": work.workdir(run_dir),
             "script": work.name, "circuitreel_src": str(Path(circuitreel.__file__).parent), "local_run_dir": str(run_dir),
             "weights": weights, "ssh_key": str(key), "ssh_public_key_id": key_id, "autodown": False,
             "setup": setup_cmd, "environment": None if (setup or use_pins) else environment.summary(),
@@ -867,7 +911,7 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
             "run": (f"export PYTHONPATH=~/reel_pkgs${{PYTHONPATH:+:$PYTHONPATH}} REEL_RUN_DIR=~/reel_run CIRCUITREEL_RENTAL=hyperbolic:{cluster} "
                     "TOKENIZERS_PARALLELISM=false\n[ -f ~/reel_env.sh ] && . ~/reel_env.sh\n"
                     "[ -f ~/reel_venv/bin/activate ] && source ~/reel_venv/bin/activate\n"
-                    + gpu_check_line + work.remote(max_hours, probe)),
+                    + gpu_check_line + work.remote(max_hours, probe, timeout_s=remote_timeout_s)),
             "warning": "a Hyperbolic machine never shuts itself down: this launch job, rentguard (when installed) and "
                        "terminate are what end the rental"}
     if follow:
@@ -1257,3 +1301,400 @@ def terminate(index: Index, cluster: str, request_id: str) -> S.Job:
         if held["kind"] == "launch":
             jobs.cancel(index, held["job_id"])
     return jobs.start(index, "terminate", str(run_dir), command, request_id, {"cluster": cluster}, env=env)
+
+
+def _read_extensions_jsonl(run_dir: Path) -> list[dict]:
+    path = run_dir / "extensions.jsonl"
+    if not path.is_file():
+        return []
+    rows = []
+    try:
+        for line in path.read_text().splitlines():
+            if line.strip():
+                rows.append(json.loads(line))
+    except (OSError, ValueError):
+        return []
+    return rows
+
+
+def _raising_count(exts: list[dict]) -> int:
+    n = 0
+    for e in exts:
+        if not isinstance(e, dict):
+            continue
+        if "raises" in e:
+            if e["raises"]:
+                n += 1
+        else:
+            old, new = e.get("old") or {}, e.get("new") or {}
+            if any(
+                new.get(k) is not None and old.get(k) is not None and float(new[k]) > float(old[k]) + 1e-6
+                for k in ("max_hours", "budget_usd", "hang_minutes")
+            ):
+                n += 1
+    return n
+
+
+def extend(
+    index: Index,
+    cluster: str,
+    *,
+    max_hours: Optional[float] = None,
+    budget_usd: Optional[float] = None,
+    hang_minutes: Optional[float] = None,
+    reason: str = "",
+    confirm_spend: bool = False,
+    wait_seconds: float = 15.0,
+) -> dict:
+    """Update limits on a running Hyperbolic rental launched by this caller, within owner ceilings.
+
+    Absolute new limits (not increments) so repeating the same call is idempotent. Never starts or relaunches
+    a rental, never disables a watcher or hang guard, and never raises limits without rentguard acking first.
+    """
+    from . import hyperjob, launchjob as guard_mod
+
+    if not re.fullmatch(r"[A-Za-z0-9-]{1,60}", cluster or ""):
+        raise ReelError("cluster is the name launch gave, like reel-1a2b3c4d")
+    reason_clean = (reason or "").strip()
+    if not reason_clean:
+        raise ReelError("--reason is required and must be non-empty")
+    if len(reason_clean) > 240:
+        raise ReelError("--reason must be at most 240 characters")
+    if max_hours is None and budget_usd is None and hang_minutes is None:
+        raise ReelError("pass at least one of --max-hours, --budget, --hang-minutes")
+    for name, val in (("max_hours", max_hours), ("budget_usd", budget_usd), ("hang_minutes", hang_minutes)):
+        if val is not None and (not math.isfinite(val) or val <= 0):
+            raise ReelError(f"{name} must be finite and positive (cannot disable a limit with {val!r})")
+    if not math.isfinite(wait_seconds) or wait_seconds <= 0:
+        raise ReelError("wait_seconds must be finite and positive")
+
+    run_dir = state_dir() / "rented" / cluster
+    plan_path, record_path = run_dir / "launch-plan.json", run_dir / "launch.json"
+    if not run_dir.is_dir() or not plan_path.is_file() or not record_path.is_file():
+        raise ReelError(f"no launch record found for cluster {cluster!r} in {state_dir()}")
+    try:
+        if run_dir.stat().st_uid != os.getuid():
+            raise ReelError(f"launch directory for {cluster!r} is owned by another OS user; refusing to extend")
+    except OSError as e:
+        raise ReelError(f"cannot inspect {run_dir}: {e}") from e
+
+    # Ownership & liveness check against the caller's own index.db.
+    launch_jobs = [
+        jobs.resolve(index, r)
+        for r in index.jobs(run_dir=str(run_dir))
+        if r["kind"] == "launch"
+    ]
+    if not launch_jobs:
+        raise ReelError(f"cluster {cluster!r} is not recorded as a launch job in this REEL_STATE ({state_dir()})")
+    live_jobs = [j for j in launch_jobs if j["state"] in jobs.HOLDING]
+    if not live_jobs:
+        raise ReelError(
+            f"launch job for {cluster!r} is no longer running (state={launch_jobs[-1]['state']!r}); "
+            "extend never retries or relaunches (use `reel relaunch` or a new `reel launch`)"
+        )
+    launch_job = live_jobs[-1]
+
+    try:
+        plan = json.loads(plan_path.read_text())
+        record = json.loads(record_path.read_text())
+    except (OSError, ValueError) as e:
+        raise ReelError(f"could not read launch record for {cluster!r}: {e}") from e
+
+    caller = _caller_identity()
+    launched_by = plan.get("launched_by") or record.get("launched_by")
+    if isinstance(launched_by, dict) and launched_by.get("owner"):
+        if caller.get("owner") != launched_by["owner"]:
+            raise ReelError(
+                f"cluster {cluster!r} was launched by owner {launched_by['owner']!r}, "
+                f"not {caller.get('owner')!r}; refusing to extend another agent's rental"
+            )
+
+    if plan.get("backend") != "hyperbolic":
+        raise ReelError(
+            f"`reel extend` currently supports single-VM Hyperbolic launches only (got {plan.get('cloud') or plan.get('backend')!r})"
+        )
+    if plan.get("follow"):
+        raise ReelError("`reel extend` does not yet support launches with a follower VM (--follow-gpu)")
+
+    if record.get("ended_unix") is not None or record.get("ending") is not None or record.get("state") not in ("launching", "training"):
+        raise ReelError(
+            f"cluster {cluster!r} is already ending or ended (state={record.get('state')!r}, "
+            f"ending={record.get('ending')!r}); extension not applied"
+        )
+
+    watch_dir = record.get("rentguard_watch_dir")
+    rental_id = record.get("rentguard_rental_id") or record.get("rental_id")
+    if not watch_dir or record.get("rentguard") != "watching" or not rental_id:
+        raise ReelError(
+            f"cluster {cluster!r} does not have an active rentguard watcher (rentguard={record.get('rentguard')!r}); cannot extend"
+        )
+    watch_path = Path(watch_dir)
+    watch_json_path = watch_path / "watch.json"
+    if watch_json_path.is_file():
+        try:
+            wd = json.loads(watch_json_path.read_text())
+            w_rental = (wd.get("identity") or {}).get("rental")
+            if w_rental and w_rental != rental_id:
+                raise ReelError(f"watch directory {watch_dir} belongs to rental {w_rental!r}, not {rental_id!r}")
+        except (OSError, ValueError):
+            pass
+
+    lim_cur = runs._json(run_dir / "limits.json") or {}
+    old_max_h = float(lim_cur.get("max_hours", record.get("max_hours", plan["max_hours"])))
+    old_budget = float(lim_cur.get("budget_usd", record.get("budget_usd", plan["budget_usd"])))
+    old_hang_raw = lim_cur["hang_minutes"] if "hang_minutes" in lim_cur else record.get("hang_minutes", plan.get("hang_minutes"))
+    old_hang = float(old_hang_raw) if old_hang_raw is not None else None
+
+    new_max_h = float(max_hours) if max_hours is not None else old_max_h
+    new_budget = float(budget_usd) if budget_usd is not None else old_budget
+    new_hang = float(hang_minutes) if hang_minutes is not None else old_hang
+
+    old_dict = {"max_hours": old_max_h, "budget_usd": old_budget, "hang_minutes": old_hang}
+    new_dict = {"max_hours": new_max_h, "budget_usd": new_budget, "hang_minutes": new_hang}
+
+    def _same(a, b) -> bool:
+        if a is None and b is None:
+            return True
+        if a is None or b is None:
+            return False
+        return abs(float(a) - float(b)) <= 1e-6
+
+    exts_existing = _read_extensions_jsonl(run_dir)
+    if _same(old_max_h, new_max_h) and _same(old_budget, new_budget) and _same(old_hang, new_hang):
+        return {
+            "schema": "reel.extend/1",
+            "as_of": time.time(),
+            "applied": True,
+            "idempotent": True,
+            "partial": False,
+            "cluster": cluster,
+            "rental_id": rental_id,
+            "old": old_dict,
+            "new": new_dict,
+            "effective": old_dict,
+            "rentguard_applied": True,
+            "hyperjob_ack": True,
+            "extension_count": len(exts_existing),
+            "raising_count": _raising_count(exts_existing),
+            "reason": reason_clean,
+        }
+
+    if not 0 < new_max_h <= 72:
+        raise ReelError("max_hours must be more than 0 and at most 72")
+    owner_ceilings = _check_rentguard_ceilings(new_budget, new_max_h)
+    remote_timeout_s = int(plan["remote_timeout_s"]) if plan.get("remote_timeout_s") is not None else int(float(plan["max_hours"]) * 3600)
+    if max_hours is not None and new_max_h * 3600.0 > float(remote_timeout_s) + 1e-6:
+        raise ReelError(
+            f"cannot raise max_hours to {new_max_h:g} h: the remote job timeout is fixed at "
+            f"{remote_timeout_s / 3600:g} h ({remote_timeout_s} s) and cannot be raised on a running job"
+        )
+
+    rate = float(plan.get("trainer_usd_per_hour") or plan["usd_per_hour"])
+    if new_max_h > old_max_h + 1e-9:
+        worst = round(rate * new_max_h, 2)
+        if worst > new_budget + 1e-9:
+            raise ReelError(
+                f"at ${rate:g}/h, {new_max_h:g} h could cost ${worst:g}, over the budget of ${new_budget:g}; "
+                "pass a higher --budget alongside --max-hours"
+            )
+
+    if hang_minutes is not None:
+        max_hang_allowed = min(MAX_HANG_MINUTES, new_max_h * 60.0)
+        if new_hang > max_hang_allowed + 1e-9:
+            raise ReelError(
+                f"hang_minutes ({new_hang:g} min) exceeds maximum allowed ({max_hang_allowed:g} min; "
+                f"capped at min(MAX_HANG_MINUTES={MAX_HANG_MINUTES:g}, max_hours * 60))"
+            )
+
+    # Refuse lowering below already-elapsed time or already-spent USD (never terminate by side effect).
+    elapsed_h = max(0.0, (time.time() - float(record["started_unix"])) / 3600.0)
+    rg_status = runs._json(watch_path / "status.json") or {}
+    already_spent = max(float(record.get("estimated_usd") or 0.0), float(rg_status.get("estimated_usd") or 0.0))
+    if max_hours is not None and new_max_h <= elapsed_h:
+        raise ReelError(
+            f"new max_hours ({new_max_h:g} h) is at or below already-elapsed time ({elapsed_h * 60:.1f} min); "
+            f"use `reel terminate {cluster}` to stop a running rental"
+        )
+    if budget_usd is not None and new_budget <= already_spent:
+        raise ReelError(
+            f"new budget (${new_budget:g}) is at or below already-spent amount (${already_spent:.2f}); "
+            f"use `reel terminate {cluster}` to stop a running rental"
+        )
+
+    is_raise_spend = (new_max_h > old_max_h + 1e-9) or (new_budget > old_budget + 1e-9)
+    is_raise_any = is_raise_spend or (old_hang is not None and new_hang is not None and new_hang > old_hang + 1e-9)
+    prior_raises = _raising_count(exts_existing)
+    if is_raise_any and prior_raises >= MAX_EXTENSIONS_PER_RENTAL:
+        raise ReelError(
+            f"cluster {cluster!r} already used {prior_raises} raising extensions "
+            f"(maximum is {MAX_EXTENSIONS_PER_RENTAL} per rental)"
+        )
+
+    new_max_cost = max(new_budget, round(rate * new_max_h, 2), already_spent)
+    within_session_budget(index, {"max_cost_usd": new_max_cost}, launch_job["request_id"])
+
+    # Raising time or budget is a spend decision: require REEL_ALLOW_SPEND=1 and --confirm-spend.
+    if is_raise_spend and not (confirm_spend and spend_allowed()):
+        why = (
+            "pass --confirm-spend to raise this rental's time or budget limits"
+            if spend_allowed()
+            else "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment"
+        )
+        return {
+            "schema": "reel.extend/1",
+            "as_of": time.time(),
+            "applied": False,
+            "idempotent": False,
+            "partial": False,
+            "cluster": cluster,
+            "rental_id": rental_id,
+            "old": old_dict,
+            "new": new_dict,
+            "effective": old_dict,
+            "ceilings": owner_ceilings,
+            "extension_count": len(exts_existing),
+            "raising_count": prior_raises,
+            "requested_reason": reason_clean,
+            "reason": why,
+        }
+
+    # Resolve rentguard and verify `extend` compatibility before touching either enforcer.
+    rg_res = guard_mod.resolve_rentguard()
+    rg = rg_res["path"]
+    rg_ver = rg_res["version"]
+    rg_src = rg_res["source"]
+    if not rg and rg_src != "disabled":
+        rg = record.get("rentguard_bin") or plan.get("rentguard_bin")
+        rg_ver = guard_mod.probe_rentguard_version(rg)
+        rg_src = "record"
+    chk = guard_mod.check_rentguard_compatibility(
+        rg, "extend", guard_mod.RENTGUARD_EXTEND_FLAGS, version=rg_ver, cloud="hyperbolic", source=rg_src
+    )
+    if not chk["ok"]:
+        raise ReelError(f"{chk['error']}; old limits remain in force. Fix: {chk['fix']}")
+
+    rg_max_min = float(hyperjob.rentguard_max_minutes(new_max_h)) if max_hours is not None else None
+    rg_budget = new_budget if budget_usd is not None else None
+    rg_hang_min = None
+    if hang_minutes is not None:
+        cap_min = float(rg_max_min) if rg_max_min is not None else float(hyperjob.rentguard_max_minutes(new_max_h))
+        rg_hang_min = min(MAX_HANG_MINUTES, cap_min, new_hang + 2.0)
+
+    argv = guard_mod.build_rentguard_extend_argv(
+        rg,
+        watch_dir,
+        max_minutes=rg_max_min,
+        budget=rg_budget,
+        hang_minutes=rg_hang_min,
+        reason=reason_clean,
+        wait_seconds=wait_seconds,
+        via="reel",
+    )
+
+    def _run_rg() -> tuple[bool, dict, str]:
+        try:
+            proc = subprocess.run(argv, capture_output=True, text=True, timeout=wait_seconds + 15.0, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as e:
+            return False, {}, f"could not run rentguard extend ({type(e).__name__}: {e})"
+        lines = (proc.stdout or "").strip().splitlines()
+        parsed = {}
+        if lines:
+            try:
+                parsed = json.loads(lines[-1])
+            except ValueError:
+                parsed = {}
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()[-300:]
+            return False, parsed, err
+        return True, parsed if isinstance(parsed, dict) else {}, ""
+
+    rg_ok, rg_rec, rg_err = _run_rg()
+    if is_raise_any and not rg_ok:
+        # Tighter limit wins: never loosen hyperjob when rentguard refused or failed to ack.
+        raise ReelError(f"rentguard did not apply extension ({rg_err}); old limits remain in force on both enforcers")
+
+    request_id = str(rg_rec.get("request_id") or ("ext-" + uuid.uuid4().hex[:12]))
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with (run_dir / "extend.lock").open("a") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        lim_payload = {
+            "schema": "reel.limits/1",
+            "request_id": request_id,
+            "updated_at": time.time(),
+            "max_hours": new_max_h,
+            "budget_usd": new_budget,
+            "hang_minutes": new_hang,
+        }
+        tmp = run_dir / f"limits.json.{os.getpid()}.tmp"
+        tmp.write_text(json.dumps(lim_payload, indent=1) + "\n")
+        os.replace(tmp, run_dir / "limits.json")
+        audit_row = {
+            "at": now_iso,
+            "request_id": request_id,
+            "old": old_dict,
+            "new": new_dict,
+            "raises": is_raise_any,
+            "reason": reason_clean,
+            "requested_by": caller,
+            "ceilings": rg_rec.get("ceilings") or owner_ceilings,
+            "rentguard_applied": rg_ok,
+        }
+        with (run_dir / "extensions.jsonl").open("a") as ef:
+            ef.write(json.dumps(audit_row) + "\n")
+            ef.flush()
+
+    # Nudge hyperjob to reload limits.json immediately, then wait briefly for launch.json ack.
+    hj_pid = record.get("pid")
+    if isinstance(hj_pid, int) and hj_pid > 0 and hj_pid != os.getpid() and hasattr(signal, "SIGUSR1"):
+        try:
+            os.kill(hj_pid, signal.SIGUSR1)
+        except OSError:
+            pass
+    hyperjob_ack = False
+    ack_deadline = time.monotonic() + min(wait_seconds, 5.0)
+    while time.monotonic() < ack_deadline:
+        cur_rec = runs._json(record_path) or {}
+        if cur_rec.get("last_extend_id") == request_id:
+            hyperjob_ack = True
+            break
+        if cur_rec.get("ended_unix") is not None or cur_rec.get("ending") is not None:
+            break
+        time.sleep(0.1)
+
+    partial = not (rg_ok and hyperjob_ack)
+    effective = new_dict if not partial else {
+        "max_hours": min(old_max_h, new_max_h),
+        "budget_usd": min(old_budget, new_budget),
+        "hang_minutes": (
+            min(old_hang, new_hang)
+            if (old_hang is not None and new_hang is not None)
+            else (new_hang if new_hang is not None else old_hang)
+        ),
+    }
+    out = {
+        "schema": "reel.extend/1",
+        "as_of": time.time(),
+        "applied": rg_ok and hyperjob_ack,
+        "idempotent": False,
+        "partial": partial,
+        "request_id": request_id,
+        "cluster": cluster,
+        "rental_id": rental_id,
+        "old": old_dict,
+        "new": new_dict,
+        "effective": effective,
+        "rentguard_applied": rg_ok,
+        "hyperjob_ack": hyperjob_ack,
+        "ceilings": rg_rec.get("ceilings") or owner_ceilings,
+        "extension_count": len(exts_existing) + 1,
+        "raising_count": prior_raises + (1 if is_raise_any else 0),
+        "reason": reason_clean,
+    }
+    if partial:
+        problems = []
+        if not rg_ok:
+            problems.append(f"rentguard failed ({rg_err})")
+        if not hyperjob_ack:
+            problems.append("launch job did not acknowledge limits.json within 5 s")
+        out["warning"] = "; ".join(problems) + " — tighter limit remains in force"
+    return out

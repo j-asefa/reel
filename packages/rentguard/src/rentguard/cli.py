@@ -89,6 +89,17 @@ def main(argv: list[str] | None = None) -> int:
     _watch_options(s)
     _supervision(s)
 
+    ex = sub.add_parser("extend", help="update limits on a running watch within owner ceilings")
+    ex.add_argument("--dir", help="watch directory to extend")
+    ex.add_argument("--provider", choices=sorted(PROVIDERS), help="provider name (with --rental, when --dir is omitted)")
+    ex.add_argument("--rental", help="rental ID (with --provider, when --dir is omitted)")
+    ex.add_argument("--max-minutes", type=float, default=None, help="new absolute time limit in minutes")
+    ex.add_argument("--budget", type=float, default=None, metavar="USD", help="new absolute budget in USD")
+    ex.add_argument("--hang-minutes", type=float, default=None, metavar="MINUTES", help="new hang-guard threshold in minutes")
+    ex.add_argument("--reason", required=True, help="short explanation recorded in the audit log")
+    ex.add_argument("--wait-seconds", type=float, default=15.0, help="seconds to wait for watcher ack (default 15)")
+    ex.add_argument("--via", default="cli", help="caller tag recorded in the audit log (default cli)")
+
     at = sub.add_parser("attach", help="start watches for every unwatched rental on the account")
     at.add_argument("--provider", choices=["lambda"], required=True)
     at.add_argument("--name-prefix", help="only rentals whose name starts with this")
@@ -301,6 +312,31 @@ def _run(ap, a, watch_parser) -> int:
     if a.cmd == "stats":
         print(summary.render_stats(summary.stats([Path(d) for d in a.dirs])), end="")
         return 0
+    if a.cmd == "extend":
+        if a.dir:
+            watch_dir = Path(a.dir)
+        elif a.provider and a.rental:
+            watch_dir = start.directory(a.provider, a.rental)
+        else:
+            ap.error("extend requires --dir or both --provider and --rental")
+        try:
+            rec = start.extend(
+                out=watch_dir,
+                max_minutes=a.max_minutes,
+                budget=a.budget,
+                hang_minutes=a.hang_minutes,
+                reason=a.reason,
+                wait_seconds=a.wait_seconds,
+                via=a.via,
+            )
+            print(json.dumps(rec, allow_nan=False))
+            return 0
+        except start.LimitError as exc:
+            print(f"rentguard: refused: {exc}", file=sys.stderr)
+            return 7
+        except (ProviderError, ValueError) as exc:
+            print(f"rentguard: {exc}", file=sys.stderr)
+            return 1
     try:
         _check_key(a)
         kwargs = {"env_file": a.env_file}

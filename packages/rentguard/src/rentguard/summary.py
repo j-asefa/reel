@@ -378,6 +378,13 @@ def build(out: Path) -> dict:
                                       if rate is not None and count else None)
     rec["idle_alerts"] = [e for e in events if e.get("event") == "gpu_idle_alert"]
     rec["streams_stopped"] = sorted({e["stream"] for e in events if e.get("event") == "stream_stopped"})
+    ext_events = [e for e in events if e.get("event") == "extended"]
+    rec["extensions"] = ext_events
+    rec["extension_count"] = len(ext_events)
+    if ext_events:
+        last_new = ext_events[-1].get("new") or {}
+        if last_new.get("budget_usd") is not None:
+            rec["budget_usd"] = last_new["budget_usd"]
     rec["line"] = line(rec)
     return rec
 

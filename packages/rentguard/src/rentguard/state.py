@@ -125,9 +125,18 @@ class State:
                 # Resolve a previously unknown price without moving any clock or limit.
                 if d.get("rate") is None and saved_policy.get("rate_usd_per_hour") is None:
                     saved_policy["rate_usd_per_hour"] = policy["rate_usd_per_hour"]
-                if saved_policy != policy:
+                initial_policy = None
+                if isinstance(d.get("initial_policy"), dict):
+                    initial_policy = dict(d["initial_policy"])
+                    for opt_key in ("hang_seconds", "active_boot_grace"):
+                        initial_policy.setdefault(opt_key, None)
+                    if d.get("rate") is None and initial_policy.get("rate_usd_per_hour") is None:
+                        initial_policy["rate_usd_per_hour"] = policy["rate_usd_per_hour"]
+                if saved_policy != policy and not (d.get("extensions") and initial_policy == policy):
                     raise ValueError("resume with the same safety options; refusing to reset or change saved limits")
                 d["policy"] = saved_policy
+                d.setdefault("extensions", [])
+                d.setdefault("last_control_id", None)
                 for key in ("started", "elapsed", "saved_wall", "saved_mono", "billed_from"):
                     if not isinstance(d[key], (int, float)) or not math.isfinite(d[key]):
                         raise ValueError(f"invalid saved {key}")
@@ -151,7 +160,7 @@ class State:
             self.data = dict(version=1, identity=identity, policy=policy, started=stamp,
                              elapsed=0.0, saved_wall=stamp, saved_mono=time.monotonic(), boot_id=boot_id(),
                              billed_from=stamp, seen_ok=False, pending=None, requested=False,
-                             finished=False, rate=None, rental=None)
+                             finished=False, rate=None, rental=None, extensions=[], last_control_id=None)
             # Released versions wrote events but no checkpoint. Keep their original clock.
             events = read_rows(out / "events.jsonl")
             start = next((e for e in events if e.get("event") == "started"), None)

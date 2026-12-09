@@ -1,6 +1,7 @@
 """Watch one rental from provisioning through confirmed termination."""
 from __future__ import annotations
 
+import json
 import math
 import os
 import queue
@@ -14,13 +15,16 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import incident, status, summary
+from . import config, incident, status, summary
 from .notify import Notifier
 from .telemetry import GPUs
 from .probe import ProbeResult, probe
 from .providers import ProviderError, RentalState
-from .state import State, append, locked, read_rows
+from .state import State, append, locked, read_rows, save_json
 from .streams import DEFAULT_STREAMS, Stream, follow_streams, now, safe_logger, ssh_argv
+
+MAX_EXTENSIONS_PER_RENTAL = 3
+MAX_HANG_MINUTES = 120.0
 
 EXIT_ENDED = 0
 EXIT_UNREACHABLE = 2
@@ -284,19 +288,28 @@ def _confirm(provider, cfg: Config, state: State, log) -> dict:
 def watch(provider, cfg: Config, log=_say) -> int:
     cfg.validate()
     with locked(cfg.out):
-        old_handler = None
+        wake_event = threading.Event()
+        old_term = None
+        old_usr1 = None
         if threading.current_thread() is threading.main_thread():
             def interrupted(signum, frame):
                 raise KeyboardInterrupt
-            old_handler = signal.signal(signal.SIGTERM, interrupted)
+            def wake(signum, frame):
+                wake_event.set()
+            old_term = signal.signal(signal.SIGTERM, interrupted)
+            if hasattr(signal, "SIGUSR1"):
+                old_usr1 = signal.signal(signal.SIGUSR1, wake)
         try:
-            return _watch(provider, cfg, safe_logger(log))
+            return _watch(provider, cfg, safe_logger(log), wake_event=wake_event)
         finally:
-            if old_handler is not None:
-                signal.signal(signal.SIGTERM, old_handler)
+            if old_term is not None:
+                signal.signal(signal.SIGTERM, old_term)
+            if old_usr1 is not None and hasattr(signal, "SIGUSR1"):
+                signal.signal(signal.SIGUSR1, old_usr1)
 
 
-def _watch(provider, cfg: Config, log) -> int:
+def _watch(provider, cfg: Config, log, wake_event: threading.Event | None = None) -> int:
+    wake_event = wake_event if wake_event is not None else threading.Event()
     has_ssh = getattr(provider, "ssh", True)       # False for a container run: nothing to greet, nothing to stream
     job_streams = follow_streams(cfg.follow)
     commands = {**cfg.streams, **job_streams}
@@ -309,6 +322,11 @@ def _watch(provider, cfg: Config, log) -> int:
     previous_events = read_rows(events)
     read_rows(probes)  # refuse corrupt complete records before any external effect
     if state.resumed and previous_events:
+        if d.get("extensions"):
+            pol = d["policy"]
+            cfg.max_seconds = pol.get("max_seconds")
+            cfg.budget_usd = pol.get("budget_usd")
+            cfg.hang_seconds = pol.get("hang_seconds")
         append(events, {"event": "resumed", "at": now()})
         log(f"resuming {cfg.rental_id}; original time and budget accounting retained")
     if not any(e.get("event") == "started" for e in previous_events):
@@ -324,6 +342,7 @@ def _watch(provider, cfg: Config, log) -> int:
         return EXIT_ENDED
     if cfg.rate_usd_per_hour is not None:
         d["rate"] = cfg.rate_usd_per_hour
+    d["has_hang_source"] = bool(cfg.follow or cfg.progress_path or cfg.progress_probe)
     state.save()
 
     streams = {}
@@ -389,11 +408,23 @@ def _watch(provider, cfg: Config, log) -> int:
                    phase=phase, outcome=outcome if phase == "ended" else None,
                    termination_result=confirmation.get("result") if confirmation else None,
                    rate_usd_per_hour=d["rate"],
-                   estimated_usd=None if d["rate"] is None else round(d["rate"] * elapsed / 3600, 2),
-                   gpus=rows, last_job_output_at=job_activity["at"], streams_stopped=list(stopped_streams),
-                   idle_alert_seconds=cfg.idle_alert_seconds,
-                   note=("Idle shutdown unavailable: provider GPU count is unknown; deadline/budget checks still run."
-                         if cfg.idle_seconds is not None and not rental.gpu_count else None))
+                    estimated_usd=None if d["rate"] is None else round(d["rate"] * elapsed / 3600, 2),
+                    gpus=rows, last_job_output_at=job_activity["at"], streams_stopped=list(stopped_streams),
+                    idle_alert_seconds=cfg.idle_alert_seconds,
+                    control_supported=True,
+                    last_control_id=d.get("last_control_id"),
+                    effective_limits={"max_seconds": cfg.max_seconds, "budget_usd": cfg.budget_usd,
+                                      "hang_seconds": cfg.hang_seconds},
+                    extension_count=len(d.get("extensions") or []),
+                    extensions=[
+                        {"at": e.get("at"), "reason": e.get("reason"),
+                         "max_seconds": (e.get("new") or {}).get("max_seconds"),
+                         "budget_usd": (e.get("new") or {}).get("budget_usd"),
+                         "hang_seconds": (e.get("new") or {}).get("hang_seconds")}
+                        for e in (d.get("extensions") or []) if isinstance(e, dict)
+                    ],
+                    note=("Idle shutdown unavailable: provider GPU count is unknown; deadline/budget checks still run."
+                          if cfg.idle_seconds is not None and not rental.gpu_count else None))
         try:
             status.write(cfg.out, row)
         except OSError as exc:
@@ -480,6 +511,149 @@ def _watch(provider, cfg: Config, log) -> int:
             stream_starts[name] += 1
             recorded.add(name)
 
+    def _write_ack(request_id: str, ack_status: str, **extra) -> None:
+        try:
+            save_json(cfg.out / "control.ack.json", {"request_id": request_id, "status": ack_status, "at": now(), **extra})
+        except OSError as exc:
+            log(f"control ack write failed: {exc}")
+
+    def _reject_pending_control(reason: str) -> None:
+        ctrl_path = cfg.out / "control.json"
+        if not ctrl_path.exists():
+            return
+        try:
+            req = json.loads(ctrl_path.read_text())
+        except (OSError, ValueError):
+            return
+        if not isinstance(req, dict):
+            return
+        rid = req.get("request_id")
+        if not isinstance(rid, str) or rid == d.get("last_control_id"):
+            return
+        d["last_control_id"] = rid
+        state.save()
+        try:
+            append(events, {"event": "extend_rejected", "at": now(), "request_id": rid, "reason": reason})
+        except OSError:
+            pass
+        _write_ack(rid, "rejected", code="state", reason=reason)
+
+    def _apply_control() -> bool:
+        ctrl_path = cfg.out / "control.json"
+        if not ctrl_path.exists():
+            return False
+        try:
+            req = json.loads(ctrl_path.read_text())
+        except (OSError, ValueError):
+            return False
+        if not isinstance(req, dict):
+            return False
+        rid = req.get("request_id")
+        if not isinstance(rid, str) or not rid or rid == d.get("last_control_id"):
+            return False
+
+        def reject(why: str, code_kind: str = "limit") -> bool:
+            d["last_control_id"] = rid
+            state.save()
+            try:
+                append(events, {"event": "extend_rejected", "at": now(), "request_id": rid, "reason": why})
+            except OSError:
+                pass
+            _write_ack(rid, "rejected", code=code_kind, reason=why)
+            log(f"extension {rid} rejected: {why}")
+            return False
+
+        if d["pending"] is not None or d["finished"]:
+            return reject(f"rental is already terminating/ended ({d['pending'] or 'finished'})", code_kind="state")
+        if req.get("schema") != "rentguard.control/v1":
+            return reject("unsupported control schema", code_kind="state")
+        pol_req = req.get("policy")
+        if not isinstance(pol_req, dict) or not pol_req:
+            return reject("empty control policy")
+        unknown = set(pol_req) - {"max_seconds", "budget_usd", "hang_seconds"}
+        if unknown:
+            return reject(f"immutable or unknown control fields: {sorted(unknown)}")
+        for k, v in pol_req.items():
+            if type(v) not in (int, float) or not math.isfinite(v) or v <= 0:
+                return reject(f"{k} must be finite and positive (got {v!r})")
+        if "hang_seconds" in pol_req and not d.get("has_hang_source"):
+            return reject("cannot enable hang_seconds without --follow or --progress-path")
+
+        old_vals = {"max_seconds": cfg.max_seconds, "budget_usd": cfg.budget_usd, "hang_seconds": cfg.hang_seconds}
+        new_max_s = float(pol_req["max_seconds"]) if "max_seconds" in pol_req else cfg.max_seconds
+        new_budget = float(pol_req["budget_usd"]) if "budget_usd" in pol_req else cfg.budget_usd
+        new_hang_s = float(pol_req["hang_seconds"]) if "hang_seconds" in pol_req else cfg.hang_seconds
+        new_vals = {"max_seconds": new_max_s, "budget_usd": new_budget, "hang_seconds": new_hang_s}
+
+        try:
+            owner_limits = config.load()["limits"]
+        except ValueError as exc:
+            return reject(f"invalid rentguard config: {exc}")
+
+        elapsed_s = state.elapsed()
+        billed_s = elapsed_s + max(0.0, d["started"] - d["billed_from"])
+        spent_usd = (d["rate"] * billed_s / 3600.0) if d["rate"] is not None else 0.0
+        if "max_seconds" in pol_req and new_max_s <= elapsed_s:
+            return reject(f"new max_seconds ({new_max_s / 60:.1f}m) is at or below elapsed ({elapsed_s / 60:.1f}m)")
+        if "budget_usd" in pol_req and d["rate"] is not None and new_budget <= spent_usd:
+            return reject(f"new budget (${new_budget:g}) is at or below already spent (${spent_usd:.2f})")
+        if new_max_s is not None and owner_limits.get("max_minutes") is not None:
+            if new_max_s / 60.0 > float(owner_limits["max_minutes"]) + 1e-9:
+                return reject(f"max_minutes ({new_max_s / 60:g}) exceeds ceiling {owner_limits['max_minutes']:g}")
+        if new_budget is not None and owner_limits.get("max_budget_usd") is not None:
+            if new_budget > float(owner_limits["max_budget_usd"]) + 1e-9:
+                return reject(f"budget (${new_budget:g}) exceeds ceiling ${owner_limits['max_budget_usd']:g}")
+        if "hang_seconds" in pol_req:
+            max_hang = min(MAX_HANG_MINUTES, new_max_s / 60.0) if new_max_s is not None else MAX_HANG_MINUTES
+            if new_hang_s / 60.0 > max_hang + 1e-9:
+                return reject(f"hang_minutes ({new_hang_s / 60:g}) exceeds max allowed ({max_hang:g})")
+
+        is_raise = any(
+            new_vals[k] is not None and old_vals[k] is not None and float(new_vals[k]) > float(old_vals[k]) + 1e-6
+            for k in ("max_seconds", "budget_usd", "hang_seconds")
+        )
+        exts = d.setdefault("extensions", [])
+        prior_raises = sum(1 for e in exts if isinstance(e, dict) and e.get("raises", True))
+        if is_raise and prior_raises >= MAX_EXTENSIONS_PER_RENTAL:
+            return reject(f"already extended {prior_raises} times (maximum {MAX_EXTENSIONS_PER_RENTAL})")
+
+        if "initial_policy" not in d:
+            d["initial_policy"] = dict(d["policy"])
+        cfg.max_seconds = new_max_s
+        cfg.budget_usd = new_budget
+        cfg.hang_seconds = new_hang_s
+        d["policy"]["max_seconds"] = new_max_s
+        d["policy"]["budget_usd"] = new_budget
+        d["policy"]["hang_seconds"] = new_hang_s
+        d["last_control_id"] = rid
+        entry = {
+            "at": now(),
+            "request_id": rid,
+            "old": old_vals,
+            "new": new_vals,
+            "raises": is_raise,
+            "reason": str(req.get("reason") or "").strip()[:240],
+            "requested_by": req.get("requested_by"),
+            "ceilings": dict(owner_limits),
+        }
+        if isinstance(req.get("ceilings"), dict):
+            entry["caller_ceilings"] = req["ceilings"]
+        exts.append(entry)
+        state.save()
+        append(events, {"event": "extended", **entry})
+        publish("watching")
+        _write_ack(
+            rid,
+            "applied",
+            old=old_vals,
+            new=new_vals,
+            effective=new_vals,
+            extension_count=len(exts),
+            raising_count=prior_raises + (1 if is_raise else 0),
+        )
+        log(f"extended {cfg.rental_id} ({rid}): {old_vals} -> {new_vals} (reason: {entry['reason']})")
+        return True
+
     def limit():
         nonlocal guard_checked_at
         guard_checked_at = time.time()
@@ -496,6 +670,7 @@ def _watch(provider, cfg: Config, log) -> int:
     try:
         reporter.start()
         while True:
+            _apply_control()
             publish()
             if d["pending"]:
                 outcome = d["pending"]
@@ -635,7 +810,17 @@ def _watch(provider, cfg: Config, log) -> int:
                     delay = min(delay, max(0, cfg.active_boot_grace - (time.monotonic() - active_since)))
             if has_ssh and d["seen_ok"] and cfg.hang_seconds is not None and last_progress_mono is not None:
                 delay = min(delay, max(0, cfg.hang_seconds - (time.monotonic() - last_progress_mono)))
-            time.sleep(delay)
+            sleep_end = time.monotonic() + delay
+            while True:
+                rem = sleep_end - time.monotonic()
+                if rem <= 0:
+                    break
+                if wake_event.wait(min(rem, 2.0)):
+                    wake_event.clear()
+                    if _apply_control():
+                        break
+                elif (cfg.out / "control.json").exists() and _apply_control():
+                    break
 
         if outcome in ("deadline", "budget", "idle", "hang"):
             notifier.send("limit_reached", reason=REASONS[outcome], terminate=cfg.terminate,
@@ -644,12 +829,13 @@ def _watch(provider, cfg: Config, log) -> int:
         if outcome in REASONS:
             code = CODES[outcome]
             if cfg.terminate or outcome == "external":
-                if (cfg.terminate and outcome in ("deadline", "budget", "idle", "hang")
-                        and cfg.sync_source and cfg.sync_out and rental.host and rental.port):
-                    _pre_terminate_sync(rental, cfg, events, log)
                 d["pending"] = d["pending"] or outcome
                 state.save()
                 publish("confirming shutdown")
+                _reject_pending_control(f"rental is already terminating ({d['pending']})")
+                if (cfg.terminate and not d["requested"] and outcome in ("deadline", "budget", "idle", "hang")
+                        and cfg.sync_source and cfg.sync_out and rental.host and rental.port):
+                    _pre_terminate_sync(rental, cfg, events, log)
                 result = _confirm(provider, cfg, state, log)
                 confirmation = result
                 provider_error = None if result["result"] in ("confirmed", "in_progress") else result["result"]
@@ -679,6 +865,7 @@ def _watch(provider, cfg: Config, log) -> int:
         if reporter.ident is not None:
             reporter.join()
         stop_streams()
+        _reject_pending_control(f"rental has ended ({outcome})")
         publish("ended")
         state.save()
         append(events, {"event": "ended", "at": now(), "outcome": outcome, "exit_code": code})

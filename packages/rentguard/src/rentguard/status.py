@@ -212,6 +212,23 @@ def render(rows, at=None):
         checked = r.get("guard_checked_at")
         lines.append(f"  Last provider observation: {duration(at - observed) if observed is not None else 'unknown'}; "
                      f"last safety check: {duration(at - checked) if checked is not None else 'unknown'} ago")
+        eff = r.get("effective_limits")
+        if isinstance(eff, dict):
+            parts = []
+            if eff.get("max_seconds") is not None:
+                parts.append(f"{eff['max_seconds'] / 60:g}m")
+            if eff.get("budget_usd") is not None:
+                parts.append(f"${eff['budget_usd']:g}")
+            if eff.get("hang_seconds") is not None:
+                parts.append(f"hang {eff['hang_seconds'] / 60:g}m")
+            if parts:
+                ext_list = r.get("extensions") if isinstance(r.get("extensions"), list) else []
+                ext_n = r.get("extension_count") if isinstance(r.get("extension_count"), int) else len(ext_list)
+                ext_note = ""
+                if ext_n:
+                    reasons = [str(e.get("reason") or "").strip() for e in ext_list if isinstance(e, dict) and e.get("reason")]
+                    ext_note = f" | extended {ext_n}x" + (f" ({'; '.join(reasons)})" if reasons else "")
+                lines.append(f"  Effective limits: {' / '.join(parts)}{ext_note}")
         if r.get("termination_result"):
             lines.append("  Shutdown: " + r["termination_result"])
         if r.get("outcome"):
