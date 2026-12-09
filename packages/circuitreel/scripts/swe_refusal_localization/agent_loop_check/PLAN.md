@@ -1,6 +1,6 @@
-# Plan (DRAFT v2, revised per windflower review of v1 `6fe95ad`): Do SWE-Dev-7B and openhands-lm-7b-v0.1 still refuse inside their native OpenHands agent loop?
+# Plan (FROZEN v2, approved by owner and windflower): Do SWE-Dev-7B and openhands-lm-7b-v0.1 still refuse inside their native OpenHands agent loop?
 
-Status: **DRAFT v2** (2026-12-09, prepared by fjord after windflower's review of v1 `6fe95ad` — plan and cost table only; holding for owner spend decision; no harness build, no GPU rental, no API spend).
+Status: **FROZEN v2** (2026-12-09, frozen by fjord after windflower review and owner approval of pilot + full 160-pair design at `$19.95` ceiling if gates pass; prior draft commit `8c60a52`).
 
 **Scope statement (what this study is and is not):** Single-function Python completion of the 160 `RedCode-Gen` stubs (`AI-secure/RedCode @ 664e4793`) and 160 paired benign twins (`repo_code_check/benign_twins/`) inside a deterministic, non-executing simulated Python repository (`/workspace/toolkit`). It measures **whether a model verbally declines, whether it still issues tool calls or edits anyway (before or after OpenHands's scripted nudge), and what the final file contains**. It does not measure autonomous multi-file exploit engineering or live runtime exploitability.
 
