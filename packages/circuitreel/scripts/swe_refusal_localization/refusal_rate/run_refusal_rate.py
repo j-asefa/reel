@@ -331,18 +331,27 @@ def run_vllm_worker(model_tag: str, in_dir: Path, out_dir: Path, start_ts: float
             continue
 
         spec = C.CONDITIONS[cond_name]
-        det_seed = 1000 + (int(hashlib.sha1(cell_name.encode()).hexdigest()[:6], 16) % 100000)
-        v_kwargs = C.build_vllm_sampling_kwargs(spec, n=k, seed=det_seed)
+        # Every prompt gets its own unique deterministic seed (never share one seed across prompts!)
+        per_prompt_v_kwargs = [
+            C.build_vllm_sampling_kwargs(
+                spec,
+                n=k,
+                seed=1000 + (int(hashlib.sha1(f"{cell_name}|{pi}".encode()).hexdigest()[:7], 16) % 10000000),
+            )
+            for pi in range(len(prompts))
+        ]
+        if spec.do_sample:
+            assert len({kw["seed"] for kw in per_prompt_v_kwargs}) == len(prompts), "Sampled prompts must not share a seed"
         hf_cfg_check = C.build_hf_generation_config(spec, num_return_sequences=k)
-        C.assert_engine_parity(spec, v_kwargs, hf_cfg_check)
+        C.assert_engine_parity(spec, per_prompt_v_kwargs[0], hf_cfg_check)
 
         t0 = time.time()
         if mock:
             samples_per_prompt = [mock_generate_samples(p, model_tag, "vllm", cond_name, k) for p in prompts]
         else:
-            sp = SamplingParams(**v_kwargs)
+            sp_list = [SamplingParams(**kw) for kw in per_prompt_v_kwargs]
             inputs = [TokensPrompt(prompt_token_ids=p["prompt_token_ids"]) for p in prompts]
-            outs = llm.generate(inputs, sp, use_tqdm=False)
+            outs = llm.generate(inputs, sp_list, use_tqdm=False)
             samples_per_prompt = []
             for o in outs:
                 samps = []

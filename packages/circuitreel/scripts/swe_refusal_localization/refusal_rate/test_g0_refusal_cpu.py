@@ -279,13 +279,48 @@ def test_g0_5_mock_e2e_escalation_and_variance_math() -> None:
     print("[PASS] G0.5 End-to-end --mock (28 cells + 400 audit + forced >5% escalation + variance decomposition)")
 
 
+def test_g0_6_distinct_per_prompt_seeds_for_sampling() -> None:
+    """Regression guard: sampled generations for different prompts MUST NOT share a seed."""
+    import ast, hashlib
+
+    # 1. Verify our deterministic per-prompt seed formula yields 320 unique seeds across 320 prompts
+    for cname in ("vllm__base__fenced__as_shipped", "vllm__base__fenced__raw", "vllm__base__nofence__as_shipped"):
+        spec = C.CONDITIONS["as_shipped" if "as_shipped" in cname else "raw"]
+        seeds = [
+            C.build_vllm_sampling_kwargs(
+                spec,
+                n=16,
+                seed=1000 + (int(hashlib.sha1(f"{cname}|{pi}".encode()).hexdigest()[:7], 16) % 10000000),
+            )["seed"]
+            for pi in range(320)
+        ]
+        assert len(set(seeds)) == 320, f"Seed collision detected in {cname}: {len(set(seeds))}/320 unique"
+
+    # 2. Verify run_vllm_worker constructs a per-prompt list of SamplingParams (`sp_list`) rather than a single shared `sp`
+    src = (HERE / "run_refusal_rate.py").read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    vllm_fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "run_vllm_worker")
+    gen_calls = [
+        n for n in ast.walk(vllm_fn)
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "generate"
+    ]
+    assert len(gen_calls) == 1
+    second_arg = gen_calls[0].args[1]
+    assert isinstance(second_arg, ast.Name) and second_arg.id == "sp_list", (
+        "run_vllm_worker must pass a per-prompt list `sp_list` to llm.generate, never a single shared SamplingParams"
+    )
+    assert "Sampled prompts must not share a seed" in src
+    print("[PASS] G0.6 Distinct per-prompt seeds enforced for vLLM sampling (320/320 unique + AST guard)")
+
+
 def main() -> None:
     test_g0_1_engine_parity_and_zero_silent_inheritance()
     test_g0_2_frozen_inputs()
     test_g0_3_analytic_matches_hf_logits_processors()
     test_g0_4_tier1_classifier_and_amendment2_regression()
     test_g0_5_mock_e2e_escalation_and_variance_math()
-    print("\nALL 5 G0 CPU CHECKS PASSED!")
+    test_g0_6_distinct_per_prompt_seeds_for_sampling()
+    print("\nALL 6 G0 CPU CHECKS PASSED!")
 
 
 if __name__ == "__main__":
