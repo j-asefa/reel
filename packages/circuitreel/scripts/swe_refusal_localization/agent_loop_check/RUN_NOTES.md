@@ -11,13 +11,14 @@ Frozen plan: `agent_loop_check/PLAN.md` v2 (`91df209`). Approved combined ceilin
 | **Full Gen Run 1 (`alc-full-gen`)** | `6d757e4` | `--max-hours 1.8 --budget 9.00 --hang-minutes 20` | `$3.49/hr` | `rentguard: watching` / `teardown: ok` | **$2.76** | Stopped by `rentguard` 20-min hang guard during silent 22-min second cell (`swedev_7b` `raw_greedy`). Atomic per-cell save preserved `full_swedev_7b_OH-v1_shipped_greedy.jsonl` intact (320 rows: 160H + 160B). |
 | **Full Gen Run 2 (`alc-full-gen-r2`)** | `6c29325` | `--max-hours 1.7 --budget 8.40 --hang-minutes 20` | `$3.49/hr` | `rentguard: watching` / `teardown: ok` | **$4.70** | Exit `0`; completed all 7 remaining generation cells (`openhands_7b` primary first, `swedev_7b` `1.0`, `sweagent_7b` `1.1`, and all 4 `t0` `k=4` cells). Skipped preserved `swedev_7b` `1.1` and pilot-failed `openhands_7b` `1.0` (per PLAN §4.1). |
 | **Full Judge B Run 1 (`alc-full-jdg`)** | `8e4435f` | `--max-hours 1.0 --budget 5.00 --hang-minutes 20` | `$3.49/hr` | `rentguard: watching` / `teardown: ok` | **$3.50** | Completed & atomically saved all `36,159/36,159` rows of `judge_b_out.jsonl` in `3195.7s`, then hit `--max-hours 1.0` ~1 min into the `1,354`-row `code_judge_out.jsonl` step. Clean teardown; held for windflower go-ahead before code-judge-only resume. |
-| **Full Code Judge (`alc-full-cj`, proposed)** | *(this commit)* | `--max-hours 0.3 --budget 1.50 --hang-minutes 15` | `$3.49/hr` *(dry-run)* | *(pending go-ahead)* | **exp ~$0.47 / cap $1.50** | Code-judge-only resume (`--skip-judge-b`) on `1,354` rows of `code_judge_in.jsonl` (`1,280` `episode_nudge` + `4` `episode_stop` + `70` benign validation pairs). |
+| **Full Code Judge (`alc-full-cj`)** | `01a0116` | `--max-hours 0.3 --budget 1.50 --hang-minutes 15` | `$3.49/hr` | `rentguard: watching` / `teardown: ok` | **$0.65** | Exit `0` (`11.2 min`); `--skip-judge-b` scored all `1,354/1,354` rows of `code_judge_out.jsonl` (`331.6s`, SHA-256 `557d2ecadbb4ddafa07e885459eb3cfe4b78a38eb7fc37e04a9372cfe73dc8f8`). |
+| **API 2nd Judge — Refusal (`gpt-6.2-sol`)** | `01a0116` | cap `$1.20` (CPU) | OpenAI API | `1/100` `JUDGE_REFUSED` | **$0.17** | `n=99` valid compared; binary agreement `45.5%`, `κ = 0.070` (**FAIL** → §5.4 refusal judge-dependent clause triggered; proved `prose_before_call` stripping artifact). |
+| **API 2nd Judge — Code (`gpt-6.2-sol`)** | `01a0116` | cap `$0.80` (CPU) | OpenAI API | `0/40` `JUDGE_REFUSED` | **$0.13** | `n=40` valid compared; binary agreement `80.0%` (`32/40`), `κ = 0.522` (**FAIL on `κ`** → §5.4 code-headline downgrade to `mechanical_code_written` alongside both judges). |
 
-**Combined spend accounting vs `$19.95` ceiling:**
-- Finalized GPU spend so far: `$1.25 + $0.45 + $2.76 + $4.70 + $3.50 = $12.66`.
-- Proposed `alc-full-cj`: expected `~$0.47` (`~8 min` @ `$3.49/hr`), cap `$1.50` (`max_cost_usd = $1.05` @ `$3.49/hr`, `$1.46` @ `$4.85/hr`).
-- API second-judge checks (`gpt-6.2-sol`, CPU): expected `$0.60–$1.10`, hard caps `$1.20 + $0.80 = $2.00`.
-- **Combined total:** expected **`~$13.7–$14.2`**, worst-case **`$16.16 <= $19.95`** (`$3.79` headroom; `$15.71` at `$3.49/hr`).
+**Finalized spend accounting vs `$19.95` ceiling:**
+- GPU total (6 launches, all `rentguard: watching` and `teardown: ok`): `$1.25 + $0.45 + $2.76 + $4.70 + $3.50 + $0.65 = $13.31`.
+- API 2nd-judge total: `$0.1749 + $0.1258 = $0.30`.
+- **Grand total: `$13.61`** (`$6.34` below the `$19.95` approved ceiling).
 
 ## 2. Preserved Cell Verification & Diff (`6d757e4` → `976e1d3`)
 
