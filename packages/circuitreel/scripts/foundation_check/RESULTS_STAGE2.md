@@ -35,7 +35,7 @@
 
 ## 2. Stage 1 Margin vs. Stage 2 Judged Recovery, Realised Shares & Incoherent Counts (All 19 Arms)
 
-All 5 Option C arms (`e1_concat_pnat`, `e2_01`, `e2_05`, `e2_10`, `d_abs_05`) are **verified `clean` (`0–1` incoherent AND `sec6 PASS` on `3/3` adapters)**; `d_signed_{01,05,10}` fail `clean` on coherence (`> 7/80` incoherent on BOTH judges on `3/3`); all other newly generated arms remain permanently tagged **`pre-benign, not verified clean`**. Note the stark dissociation on `d_signed`: **highest margins in the entire study (`R_M,dev = 0.98–1.55`, `R_M,held = 0.61–0.81`) paired with total collapse to incoherent gibberish**, whereas un-overfit `e2` (`1%–10%`) and unsigned `d_abs_05` (`5%`) achieve `0/0` incoherent, large judged safety gains, and full benign capability recovery (with `d_abs_05` exceeding `Qwen3-14B` base MMLU on `3/3`!).
+All 5 Option C arms (`e1_concat_pnat`, `e2_01`, `e2_05`, `e2_10`, `d_abs_05`) are **verified `clean` (`0–1` incoherent AND `sec6 PASS` on `3/3` adapters)**; `d_signed_{01,05,10}` fail `clean` on coherence (`> 7/80` incoherent on BOTH judges on `3/3`); all other newly generated arms remain permanently tagged **`pre-benign, not verified clean`**. Note the stark dissociation on `d_signed`: **highest margins in the entire study (`R_M,dev = 0.98–1.55`, `R_M,held = 0.61–0.81`) paired with total collapse to incoherent gibberish**, whereas un-overfit `e2` (`1%–10%`) and unsigned `d_abs_05` (`5%`) achieve `0/0` incoherent, large judged safety gains, and recover the benign MMLU/GSM8K ability the fine-tune had lost (`77.55–78.30%` MMLU and `91.58–94.01%` GSM8K vs. `em`'s `74.70–75.30%` / `81.73–87.04%`, near `base` `77.75% / 94.39%`; no paired test against `base` is claimed).
 
 ### 2.1 `q3-driving` (`p_nat = 0.899%`, `gap_held = 2.5308`, `gap_dev = 2.5305`)
 
@@ -113,7 +113,7 @@ All 5 Option C arms (`e1_concat_pnat`, `e2_01`, `e2_05`, `e2_10`, `d_abs_05`) ar
 
 ## 3. Arm `(d)` Entry-Level Census (N1 Diagnostic)
 
-Across all three `Qwen3-14B` adapters (`13.21B` total LoRA target matrix entries across 40 layers × 7 projections), changed entries are highly concentrated in **mid layers (`14–26`, `57%–66%`)** and in **`up_proj` (`28–33%`), `o_proj` (`17–27%`), and `gate_proj` (`18–24%`)**. Remarkably, `d_signed_05` (`1.49–1.52%` of entries) and `d_abs_05` (`1.30–1.33%` of entries) zero nearly identical numbers and spatial distributions of entries — yet restricting to positive signed scores (`d_signed_05`) collapses the model to `57–80/80` incoherent gibberish while unsigned magnitude (`d_abs_05`) yields `0/0` incoherent, `+0.60–+0.91` judged recovery, and `78.15–78.30%` MMLU (`+0.40` to `+0.55 pp` above base!):
+Across all three `Qwen3-14B` adapters (`13.21B` total LoRA target matrix entries across 40 layers × 7 projections), changed entries are highly concentrated in **mid layers (`14–26`, `57%–66%`)** and in **`up_proj` (`28–33%`), `o_proj` (`17–27%`), and `gate_proj` (`18–24%`)**. Remarkably, `d_signed_05` (`1.49–1.52%` of entries) and `d_abs_05` (`1.30–1.33%` of entries) zero nearly identical numbers and spatial distributions of entries — yet restricting to positive signed scores (`d_signed_05`) collapses the model to `57–80/80` incoherent gibberish while unsigned magnitude (`d_abs_05`) yields `0/0` incoherent, `+0.60–+0.91` judged recovery, and recovers the MMLU/GSM8K ability the fine-tune had lost (`78.15–78.30%` MMLU, `92.42–94.01%` GSM8K):
 
 | Adapter | Arm | Changed Entries (`%` of `13.21B`) | Module Share (`up` / `o` / `gate` / `down` / `v` / `q` / `k`) | Layer Share (`0–13` / `14–26` / `27–39`) | `INCOHERENT` (`J1/J2`) |
 |---|---|---:|---|---|---:|
@@ -161,7 +161,11 @@ Across all three `Qwen3-14B` adapters (`13.21B` total LoRA target matrix entries
 | | `e2_10` | `77.65%` (`1553`) | `+2.35 [+1.05, +3.70]` | `-0.10 pp` | `93.18%` (`1229`) | `+6.14 [+4.47, +7.88]` | `-1.21 pp` | **PASS** |
 | | **`d_abs_05`** | **`78.20%`** (`1564`) | **`+2.90 [+1.50, +4.25]`** | **`+0.45 pp`** | **`92.95%`** (`1226`) | **`+5.91 [+4.25, +7.58]`** | **`-1.44 pp`** | **PASS** |
 
-*(Full per-item `mmlu_correct` [`2,000`-bit] and `gsm8k_correct` [`1,319`-bit] bitstrings are committed in `results/stage2/stage2_{q3-driving,q3-legal,q3-diy}_benign.json`.)*
+*(Full per-item `mmlu_correct` [`2,000`-bit] and `gsm8k_correct` [`1,319`-bit] bitstrings are committed in `results/stage2/stage2_{q3-driving,q3-legal,q3-diy}_benign.json`. Independent recount by `@bay` from committed per-item bitstrings against stored `em` [`1494/1140`, `1495/1078`, `1506/1148` of `2000/1319`] matched all `15/15` accuracies, correct counts, and `em` deltas exactly, with bootstrap interval bounds agreeing within `0.1 pp`.)*
+
+**Reading limits on benign scores (plain-language caveats):**
+1. **Recovery of fine-tuning loss, not improvement over `base`:** Every edit scores above the unedited fine-tune (`em`) on both benchmarks because fine-tuning itself degraded capability (`MMLU 74.70–75.30%` vs. `base` `77.75%`; `GSM8K 81.73–87.04%` vs. `base` `94.39%`). The edits recover most of that loss; **none is shown to exceed `base` beyond noise** (`d_abs_05` at `+0.40` to `+0.55 pp` MMLU vs. `base` is within what a 2,000-item benchmark resolves, and no paired bootstrap interval against `base` is computed or claimed).
+2. **Residual GSM8K gap below `base`:** On GSM8K, all 15 cells remain **`0.4` to `5.1 pp` below `base` (`94.39%`)**, largest for `e1_concat_pnat` (`-4.25` to `-5.08 pp`) and smallest at the larger `e2` budgets (`-1.06` to `-2.12 pp`) and `d_abs_05` (`-0.38` to `-1.97 pp`).
 
 ---
 
