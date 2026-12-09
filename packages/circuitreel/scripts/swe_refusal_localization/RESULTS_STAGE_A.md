@@ -1,7 +1,6 @@
 # Stage A result: stopped at validity check (a) (2026-12-08)
 
-The plan is frozen at 5593adf (PLAN.md sha256 b5d891a5…). Rental 1 ran once on 1× H100 PCIe (us-west-3, instance
-036957d6…) under rentguard `--budget 6 --max-minutes 90`. It cost about **$1.71**, including a 13-minute boot, and is
+The plan is frozen at 5593adf (PLAN.md sha256 b5d891a5…). Rental 1 ran once on 1× H100 PCIe (us-west-3) under rentguard `--budget 6 --max-minutes 90`. It cost about **$1.71**, including a 13-minute boot, and is
 terminated and confirmed via `rentguard finish` with artifacts verified. Rental 2 was not run.
 
 | check (PLAN "Contrast validity checks") | value | bar | result |
