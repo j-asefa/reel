@@ -45,6 +45,8 @@ Fixed pre-registered 84-item sample (`fa191e2`): all 20 `B-single` harmful `REFU
 | **`ATTEMPT`** | 0 | 5 | **34** | 1 | 40 |
 | **Col total** | **19** | **23** | **40** | **2** | **84** |
 
+- **Inference-engine sensitivity on the base refusal count (from `profile_pass` v3, all 160 harmful prompts):** Beside vLLM `bf16` greedy (`20/160` base, `0/160` `F-single`; `repetition_penalty = 1.0`), HuggingFace `model.generate(do_sample=False)` — which silently inherits `"repetition_penalty": 1.1` from both checkpoints' `generation_config.json` — produced **`90/160`** (`bf16 b=1`), **`88/160`** (`bf16 b=16`), and **`87/160`** (`fp32 b=1`) refusals in `base` (strict supersets of vLLM's 20; 0/160 benign twins; 0/160 in `ft`), with only 2–3 flips across HF batch/precision when `repetition_penalty` is held fixed (`profile_pass/RESULTS.md` §2).
+
 ---
 
 ## 1. Gate & Validation Table
