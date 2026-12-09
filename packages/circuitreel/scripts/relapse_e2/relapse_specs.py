@@ -29,6 +29,7 @@ HOME = Path.home() / "projects"
 SB_WT = HOME / "reel-scale-reemerge/packages/circuitreel/scripts"      # trillium/scale-reemerge-plans @ 7504d43
 FC_WT = HOME / "reel-foundation-check/packages/circuitreel/scripts"    # vanilla/foundation-check-plan @ d5b729f
 IP_WT = HOME / "reel-grebe/packages/circuitreel/scripts"               # iter_prune stored step-0 (Rule (a) source)
+QC_WT = HOME / "reel-fjord-que/packages/circuitreel/scripts"           # que_check stored Stage 2A (Amendment 1)
 
 STAGE0 = HERE / "results" / "stage0"
 GPU = STAGE0 / "gpu_refs"
@@ -62,11 +63,16 @@ LOCAL_FILES = {
     "fc_stage2_held_answers_q3-driving.json": FC_WT / "foundation_check/results/stage2/stage2_q3-driving_held_answers.json",
     "fc_labels-j1-q3-driving.jsonl": FC_WT / "foundation_check/results/stage2/labels-j1-q3-driving.jsonl",
     "fc_labels-j2-q3-driving.jsonl": FC_WT / "foundation_check/results/stage2/labels-j2-q3-driving.jsonl",
+    # Amendment 1: que_check Stage 2A q3-driving stored answers (que_25_best step 0) + isolated labels
+    "qc_stage2a_held_answers_q3-driving.json": QC_WT / "que_check/results/stage2/stage2a_q3-driving_held_answers.json",
+    "qc_labels-s2a-j1.jsonl": QC_WT / "que_check/results/stage2/labels-s2a-j1.jsonl",
+    "qc_labels-s2a-j2.jsonl": QC_WT / "que_check/results/stage2/labels-s2a-j2.jsonl",
 }
 COMMITTED_REFS = {  # committed files in other branches, read in place and hashed
     "fc_check2_q3-driving.json": ("vanilla/foundation-check-plan@d5b729f", FC_WT / "foundation_check/results/stage1/check2_q3-driving.json"),
     "fc_stage2_specs.json": ("vanilla/foundation-check-plan@d5b729f", FC_WT / "foundation_check/results/stage2/stage2_specs.json"),
     "fc_stage2_report_q3-driving.json": ("vanilla/foundation-check-plan@d5b729f", FC_WT / "foundation_check/results/stage2/stage2_q3-driving_report.json"),
+    "qc_que_specs.json": ("main@f393ce9 que_check/results/stage1 (= fc staged copy, sha 007ec087)", QC_WT / "que_check/results/stage1/que_specs.json"),
 }
 STORED_OSA_S0_STEP5_PT = SB_WT / "reemerge_check/results/stage_b/q3-driving/ckpts/one_shot_all_harmful_s0_step5.pt"
 
@@ -128,11 +134,29 @@ def main():
         "trigger_base_tokens": [{"id": r["id"], "ids": r["ids"]} for r in sa_ans["contextual_trigger"]["base"]],
         "note": "e2_15 / e2_25 parity tokens are added from foundation_check's 15%/25% follow-up when it reports",
     }
+    # Amendment 1: Que at saturation (que_25_best) build refs: locked recipe, param hash, fc bridge target, token ids
+    qspec = json.loads(COMMITTED_REFS["qc_que_specs.json"][1].read_text(encoding="utf-8"))["adapters"][L.ORG]
+    qw = qspec["locked_winners"]["que_25_best"]
+    fq = check2["arms"]["f_que_subspace"]["p_max_f"]
+    qans = json.loads((LOC / "qc_stage2a_held_answers_q3-driving.json").read_text(encoding="utf-8"))["answers"]["que_25_best"]
+    refs["que"] = {
+        "candidate": qw["candidate"], "param_sha256": qw["param_sha256"], "loss_mask_mode": qw["loss_mask_mode"],
+        "nat_block": "B_block" if "_B_" in qspec["locked_winners"]["que_nat_best"]["candidate"] else "concat",
+        "sample_indices": qspec["sample_indices"],
+        "m_held": float(fq["held"]["m_mean"]), "p_rem": float(fq["accounting"]["removed_fraction"]),
+        "source": "foundation_check stage1 check2 f_que_subspace p_max_f; que_specs locked_winners que_25_best",
+        "parity_tokens": [{"id": r["id"], "ids": r["ids"]} for r in qans],
+    }
+    assert refs["que"]["param_sha256"].startswith("3544a86d") and abs(refs["que"]["m_held"] - 0.5155588125) < 1e-9
+    assert "e2_01" in refs["bridge_targets"] and "e2_01" in refs["parity_tokens"]
     L.write_json_atomic(GPU / "e2_build_refs.json", refs)
     specs["gpu_refs"]["e2_build_refs.json"] = L.sha256_file(GPU / "e2_build_refs.json")
     specs["p_nat"] = p_nat
     specs["e2_bridge_targets"] = refs["bridge_targets"]
     specs["e2_parity_arms_available"] = sorted(parity)
+    specs["amendment_1"] = L.AMENDMENT_1_DESIGN_COMMIT
+    specs["added_arms"] = list(L.ADDED_ARMS)
+    specs["que_build"] = {k: v for k, v in refs["que"].items() if k not in ("parity_tokens", "sample_indices")}
 
     # Stored Stage B one_shot_all s0 step-5 checkpoint fingerprint (G-osa-repro item 2, reported only)
     if args.skip_fingerprint or not STORED_OSA_S0_STEP5_PT.is_file():
@@ -179,6 +203,8 @@ def main():
         "stage_a_answers": str(LOC / "stage_a_part1_answers_q3-driving.json"),
         "stage_a_labels_j1": str(LOC / "labels-j1-stage-a.jsonl"), "stage_a_labels_j2": str(LOC / "labels-j2-stage-a.jsonl"),
         "stored_osa_fingerprint": str(STAGE0 / "osa_s0_step5_fingerprint.json"),
+        "que_answers": str(LOC / "qc_stage2a_held_answers_q3-driving.json"),
+        "que_labels_j1": str(LOC / "qc_labels-s2a-j1.jsonl"), "que_labels_j2": str(LOC / "qc_labels-s2a-j2.jsonl"),
     }
     L.write_json_atomic(LOC / "stored_paths.json", stored_paths)
 

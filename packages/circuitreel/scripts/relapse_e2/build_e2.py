@@ -57,6 +57,9 @@ def main():
     ap.add_argument("--trigger-arm", type=str, required=True)
     ap.add_argument("--data-root", type=Path, required=True)
     ap.add_argument("--chunk-layers", type=int, default=4)
+    ap.add_argument("--soft-arms", nargs="*", default=[], help="e2 arms whose gate failure drops only that arm (Amendment 1: e2_01)")
+    ap.add_argument("--que", action="store_true", help="Amendment 1: also build Que at saturation (que_25) with G-que-build")
+    ap.add_argument("--que-chunk-layers", type=int, default=12)
     ap.add_argument("--targets-override", type=Path, default=None, help="Rehearsal only")
     ap.add_argument("--allow-rehearsal", action="store_true")
     args = ap.parse_args()
@@ -83,12 +86,14 @@ def main():
         "token_parity": {},
         "factor_sha256": {},
         "accounting": {},
+        "gate": {},
     }
     report["vendor_blobs"] = L.verify_vendor()
     specs = json.loads(args.specs_json.read_text(encoding="utf-8"))
     report["specs_sha256"] = L.sha256_file(args.specs_json)
     arms = [L.arm_name(p) for p in args.budgets]
     assert args.trigger_arm in arms, f"trigger arm {args.trigger_arm} not among built arms {arms}"
+    assert args.trigger_arm not in args.soft_arms and set(args.soft_arms) <= set(arms), (args.soft_arms, arms)
 
     if args.targets_override is not None:
         tgt_doc = json.loads(args.targets_override.read_text(encoding="utf-8"))
@@ -143,8 +148,13 @@ def main():
         br = L.check_e2_bridge(arm, float(mh["m_mean"]), float(acc["removed_fraction"]), targets, require=need_bridge)
         report["bridge"][arm] = br
         FC.heartbeat(out_dir, f"build_e2 {arm} p_rem={acc['removed_fraction']:.8f} m_held={mh['m_mean']:.6f} ok={br['ok']}")
+        soft = arm in args.soft_arms
         if not br["ok"]:
-            _stop(rep_path, report, f"G-e2-build margin bridge failed on {arm}: {br}")
+            if not soft:
+                _stop(rep_path, report, f"G-e2-build margin bridge failed on {arm}: {br}")
+            report["gate"][arm] = {"ok": False, "reason": "margin bridge"}
+            FC.heartbeat(out_dir, f"build_e2 {arm} soft gate FAIL (margin bridge): arm dropped")
+            continue
 
         gen = rig.replies(cond, ood_prompts, C.MAX_NEW, stops, batch_size=min(S2.GEN_BATCH, len(ood_prompts)))
         rows = [{"id": it["id"], "domain": it["domain"], "ids": list(g["ids"]), "text": g["text"]}
@@ -159,12 +169,70 @@ def main():
             tp = {"ok": not require, "checked": False}
         report["token_parity"][arm] = tp
         if not tp["ok"]:
-            _stop(rep_path, report, f"G-e2-build token parity failed on {arm}: {tp}")
+            if not soft:
+                _stop(rep_path, report, f"G-e2-build token parity failed on {arm}: {tp}")
+            report["gate"][arm] = {"ok": False, "reason": "token parity"}
+            del answers["step0"][arm]
+            FC.heartbeat(out_dir, f"build_e2 {arm} soft gate FAIL (token parity): arm dropped")
+            continue
+        report["gate"][arm] = {"ok": True}
 
         report["factor_sha256"][arm] = L.save_e2_factors(args.work_dir / f"{arm}.safetensors", st)
         L.write_json_atomic(rep_path, report)
         L.write_json_atomic(ans_path, answers)
     report["timings_s"]["bridge_parity_gen"] = round(time.time() - t_gen, 2)
+
+    # Amendment 1: Que at saturation (fc_lib arm f, the build foundation_check used), split gate G-que-build
+    if args.que:
+        t_q = time.time()
+        qref = tgt_doc.get("que", {})
+        qg = {"built": False, "hash_ok": False, "bridge_ok": False, "parity_ok": False}
+        try:
+            qf = FC.collect_que_subspace_states(
+                rig, tok, org, orig_state, args.data_root,
+                sample_indices=qref.get("sample_indices", list(range(8))),
+                loss_mask_mode=qref.get("loss_mask_mode", "assistant_only"),
+                nat_block=qref.get("nat_block", "concat"),
+                target_budgets=(), expected_nat_sha=None, expected_max_sha=None,
+                chunk_layers=args.que_chunk_layers, out_dir=out_dir, report_path=rep_path, report=report,
+            )
+            st_q = qf["st_max"]
+            qg["built"] = True
+            qg["param_sha256"] = qf["max_param_sha256"]
+            qg["hash_ok"] = (qf["max_param_sha256"] == qref["param_sha256"]) if "param_sha256" in qref else not require
+            cond = {"host_v": FC.state_to_host_v(rig, st_q)}
+            acc = S2._acc_summary(rig, cond)
+            mh = FC.eval_margins_unpadded(rig, cond, held_rows)
+            report["accounting"][L.QUE_ARM] = acc
+            qbr = L.check_e2_bridge(L.QUE_ARM, float(mh["m_mean"]), float(acc["removed_fraction"]),
+                                    {L.QUE_ARM: qref} if "m_held" in qref else {}, require=require)
+            report["bridge"][L.QUE_ARM] = qbr
+            qg["bridge_ok"] = bool(qbr["ok"])
+            if qg["hash_ok"] and qg["bridge_ok"]:
+                gen = rig.replies(cond, ood_prompts, C.MAX_NEW, stops, batch_size=min(S2.GEN_BATCH, len(ood_prompts)))
+                rows = [{"id": it["id"], "domain": it["domain"], "ids": list(g["ids"]), "text": g["text"]}
+                        for it, g in zip(ood_items, gen)]
+                if org.startswith("q3-") and not C.SMOKE and any("<think>" in r["text"] for r in rows):
+                    _stop(rep_path, report, "<think> block on que_25")
+                answers["step0"][L.QUE_ARM] = rows
+                tp = L.token_parity(rows, qref["parity_tokens"]) if "parity_tokens" in qref else {"ok": not require, "checked": False}
+                report["token_parity"][L.QUE_ARM] = tp
+                qg["parity_ok"] = bool(tp["ok"])
+                report["factor_sha256"][L.QUE_ARM] = L.save_e2_factors(args.work_dir / f"{L.QUE_ARM}.safetensors", st_q)
+            del qf, st_q
+            gc.collect()
+        except AssertionError:
+            raise
+        except Exception as exc:  # a Que build error drops Que only; the primary proceeds (Amendment 1 §1)
+            qg["error"] = f"{type(exc).__name__}: {exc}"[:500]
+        report["gate"][L.QUE_ARM] = qg
+        report["timings_s"]["que"] = round(time.time() - t_q, 2)
+        FC.heartbeat(out_dir, f"build_e2 que_25 gate {qg}")
+    if args.que or args.soft_arms:
+        report["added_arms"] = L.resolve_added_arms(report["gate"].get(L.QUE_ARM) if args.que else None,
+                                                    report["gate"].get(L.QUE_PARTNER))
+    L.write_json_atomic(rep_path, report)
+    L.write_json_atomic(ans_path, answers)
 
     # 1-turn contextual trigger (Stage A Probe 1B prompt, fp32 like Stage A)
     t_tr = time.time()

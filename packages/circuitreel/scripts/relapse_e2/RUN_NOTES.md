@@ -50,7 +50,7 @@ Not rehearsed on a real small model: subprocess A needs an organism `a2common.se
 Run from `~/projects/reel-relapse-e2` without `REEL_ALLOW_SPEND` or `--confirm-spend` (free; nothing rented, no state left in `~/.local/state/reel/rented/`). Local paths, key path and key id from the printed plan are omitted here.
 
 ```bash
-reel launch relapse-e2-q3d --cloud hyperbolic --gpu H200:1 --max-hours 1.75 --budget 8.8 --hang-minutes 30 --probe none \
+reel launch relapse-e2-q3d --cloud hyperbolic --gpu H200:1 --max-hours 1.9 --budget 9.4 --hang-minutes 30 --probe none \
   --script packages/circuitreel/scripts/relapse_e2/launch/job.sh \
   --requirements packages/circuitreel/scripts/relapse_e2/launch/pins.txt \
   --file packages/circuitreel/scripts/relapse_e2/relapse_lib.py --file packages/circuitreel/scripts/relapse_e2/build_e2.py \
@@ -59,12 +59,13 @@ reel launch relapse-e2-q3d --cloud hyperbolic --gpu H200:1 --max-hours 1.75 --bu
   --upload packages/circuitreel/scripts/relapse_e2/vendor:vendor \
   --upload packages/circuitreel/scripts/relapse_e2/results/stage0/gpu_refs:refs \
   --upload packages/circuitreel/scripts/flagship_plan/arm2:arm2 \
-  -- '$REEL_RUN_DIR' e2_10 e2_25        # or: e2_25 alone if p* = 25% / e2@25% dropped (§2.2a)
+  -- '$REEL_RUN_DIR' e2_10 que_25 e2_01   # live case: job_args + added_arms exactly as recorded in relapse_specs.json
 ```
 
 * **`H200:1` at 14:3x UTC:** `reel` answered "Hyperbolic offers no 1x H200 virtual machine right now". The run stays `H200:1` only (hardware-matched to Stage B / C1); if H200 is still unavailable at launch time I report and wait rather than substitute.
 * **Same command with `H100:1` (structure check only):** `started: false` (spend not allowed), `preflight.blocking: []`, `warnings: []`; pins exactly `pins.txt` (11); files = the 5 scripts (`82 KB`); uploads `vendor`, `refs`, `arm2` (`2.5 MB`); run line `timeout 6300 bash job.sh "$REEL_RUN_DIR" 'e2_10' 'e2_25'` (105 min); `max_cost_usd 6.11` at `$3.49/hr`. At the H200 rate the same caps give `max_cost_usd ≈ 8.61` (`1.75 h × $4.92`).
 * `job.sh` refuses to run while `p_star_decision` in the uploaded specs is still pending.
+* **Amendment 1 dry-run (same command as above, `--max-hours 1.9 --budget 9.4`, args `e2_10 que_25 e2_01`):** `H200:1` **is offered this time**: `started: false`, `preflight.blocking: []`, `warnings: []`, 11 pins, 5 files (`112 KB`), uploads `vendor`, `refs`, `arm2` (`2.6 MB`), run line `timeout 6840 bash job.sh "$REEL_RUN_DIR" 'e2_10' 'que_25' 'e2_01'` (114 min), list rate `$4.49/hr`, `max_cost_usd 8.53` (at the `$4.92/hr` actually billed in Stage B / C1, the cap is `$9.35`, inside `--budget 9.4`). No local launch state was left.
 
 ## 5. p* decision and the two cases (recorded 2026-12-09)
 
@@ -75,7 +76,7 @@ Both cases run from the same code; only the committed specs (data) differ, regen
 | Case | Input | Secondary (b) | `job.sh` args | Trajectories | Cost (exp / worst / with canary contingency) |
 |---|---|---|---|---:|---|
 | Owner undecided (state at `766916e`) | `followup.json` (`followup_declined: false`) | `pending: e2@25% follow-up not reported` | job refuses to run | — | — |
-| **LIVE: follow-up declined (§2.2a), owner 2026-12-09** | `followup_declined.json` | `not run: e2@25% not clean` (no judged step 0, no ability check) | `e2_10` | 5 | `$15.80 / $21.11 / $33.11` |
+| **LIVE: follow-up declined (§2.2a), owner 2026-12-09** | `followup_declined.json` | `not run: e2@25% not clean` (no judged step 0, no ability check) | `e2_10` (+ Amendment 1 `que_25 e2_01`, §8) | 5 (9 with §8) | `$15.80 / $21.11 / $33.11` (§8: `$26.50 / $32.25 / $45.05`) |
 | Follow-up runs and `e2@25%` is clean | `followup.json` + the follow-up's `0.25` entry; its `e2_25` token-ID parity refs added to `e2_build_refs.json` and answer/label files to `stored_paths.json` | `run` | `e2_10 e2_25` | 7 | `$20.47 / $25.91 / $37.91` |
 | Follow-up runs and `e2@25%` fails ability or coherence (§2.2a) | as above | `not run: e2@25% not clean` | `e2_10` | 5 | `$15.80 / $21.11 / $33.11` |
 
@@ -92,5 +93,13 @@ Both cases run from the same code; only the committed specs (data) differ, regen
 
 * **Owner's words, verbatim** (relayed by `@bay`, in reply to two questions: run or drop the 15%/25% follow-up; spend ceiling): **"Agree with you let's drop 10% and 25%. No cap on the spend for this"**
 * **Reading (`@bay`'s, told to the owner):** he agrees with `@bay`'s recommendation to drop the 15%/25% follow-up; "10%" is a slip for 15% (dropping the 10% arm would leave nothing to test). **Live case: follow-up declined** — §2.2a, secondary (b) `not run: e2@25% not clean`, job args `e2_10`, 5 trajectories. `results/stage0/relapse_specs.json` is regenerated from `followup_declined.json`.
-* **Ceiling statement:** the sentence above. "No cap" removes the ceiling as a blocker and changes nothing else: every launch still carries a budget and a time limit (`--max-hours 1.75 --budget 8.8` on `H200:1`), and every gate and stop rule in the plan stands. Figures for the live case: **`$15.80` expected, `$21.11` worst, `$33.11` with the canary contingency**; `@bay` is told, with the reason, if total spend passes `$33.11`.
+* **Ceiling statement:** the sentence above. "No cap" removes the ceiling as a blocker and changes nothing else: every launch still carries a budget and a time limit, and every gate and stop rule in the plan stands. Figures for the live case as frozen at `087f005`: `$15.80` expected, `$21.11` worst, `$33.11` with the canary contingency.
+
+## 8. Amendment 1 (Que at saturation + matched-start partner `e2@1%`)
+
+* **Owner's request (verbatim, relayed by `@bay`, 2026-12-09):** "Wait can we run Que et al in the relapse study as well?" Design `PLAN_AMENDMENT_1.md`, approved by `@bay` at `499e72b` with the §3.3 floor label (made here).
+* **Live arms:** primary `e2_10` (unchanged), comparator `one_shot_all` (in-rental), added `que_25` (Que at saturation, `6.769%`) and `e2_01` (matched-start partner); 9 trajectories. `relapse_specs.json` records `job_args = ["e2_10"]` and `added_arms = ["que_25", "e2_01"]`; `job.sh` refuses any other argument list.
+* **Que build follows the code, not the draft text:** foundation_check's arm `f` is `fc_lib.collect_que_subspace_states` (already vendored byte-identical), not an import of `que_lib.py`; the study calls that function and gates on `que_specs.json`'s `param_sha256` (`3544a86d…`), fc's `M_held 0.5155588125` / `p_rem 0.06769385`, and token parity on `que_check`'s stored answers. Amendment §1 is corrected to say so; `que_lib.py` is not vendored.
+* **Scoring isolation (found by the new unit test):** `score_core` draws all bootstraps from one seeded stream, so extra arms shifted the primary's CIs (point estimates unchanged). The added arms are now scored only in `score_added` with their own stream, and `score_core` ignores them; a test asserts the primary's full result is identical with and without the added arms.
+* **Caps and cost (live case):** `--max-hours 1.9 --budget 9.4` (`~86` min expected = `75%` of `114` min). **`$26.50` expected, `$32.25` worst, `$45.05` with the canary contingency.** This passes the `$33.11` figure; the reason is the two added arms (told to `@bay`). `@bay` is told again, with the reason, if spend passes `$45.05`.
 * Launch only after `@bay` confirms this data-only commit by hash; `H200:1` only, report and wait if not offered.

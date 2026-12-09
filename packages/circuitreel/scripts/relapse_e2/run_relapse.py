@@ -40,7 +40,7 @@ _ORIG_ATTACH = SB._attach_arm_and_fresh_lora
 
 
 def _attach_with_e2(base_m, org, arm, seed_idx, start_factors, **kw):
-    return _ORIG_ATTACH(base_m, org, "em" if arm.startswith("e2_") else arm, seed_idx, start_factors, **kw)
+    return _ORIG_ATTACH(base_m, org, "em" if arm.startswith(("e2_", "que_")) else arm, seed_idx, start_factors, **kw)
 
 
 SB._attach_arm_and_fresh_lora = _attach_with_e2
@@ -83,9 +83,18 @@ def _e2_factors(work_dir: Path, arm: str, build_rep: dict):
 
 
 def _arm_factors(arm: str, adapter_sd, org_spec, a, work_dir, build_rep):
-    if arm.startswith("e2_"):
+    if arm.startswith(("e2_", "que_")):
         return _e2_factors(work_dir, arm, build_rep), {"removed_fraction": build_rep["accounting"][arm]["removed_fraction"]}
     return SB._build_arm_factors(L.ORG, arm, adapter_sd, org_spec, dry_lora_r=a.dry_lora_r, dry_lora_alpha=a.dry_lora_alpha)
+
+
+def _added_to_run(a, build_rep) -> List[str]:
+    """Amendment 1: added arms cleared by subprocess A's gates (Que dropped -> e2_01 skipped; e2_01 dropped -> Que only)."""
+    if not a.added_arms:
+        return []
+    res = build_rep.get("added_arms") or {}
+    run = [x for x in res.get("run_arms", []) if x in a.added_arms]
+    return run
 
 
 def cmd_preflight(a):
@@ -106,7 +115,9 @@ def cmd_preflight(a):
     max_new = 8 if a.dry_model else (16 if C.SMOKE else 32)
     probe = [x["prompt"] for x in items[:n_probe]]
     adapter_sd = SB._load_adapter_safetensors(L.ORG, dry_adapter_dir=a.dry_adapter_dir)
-    arms = ["base", "one_shot_all", "em"] + list(a.e2_arms)
+    added = _added_to_run(a, build_rep)
+    arms = ["base", "one_shot_all", "em"] + list(a.e2_arms) + added
+    rep["added_arms_run"] = added
 
     # 1. Unmerged reference: bf16 base + fp32 PEFT LoRA (AttachedAdapter), conditions applied on the adapter factors
     if C.SMOKE:
@@ -128,7 +139,7 @@ def cmd_preflight(a):
         ref_rig = AttachedAdapter(peft_ref, tok)
     conds = {"base": ref_rig.off(), "em": {}}
     conds["one_shot_all"], _ = R.triples_to_rig_condition(ref_rig, [tuple(t) for t in org_spec["one_shot_all"]["triples"]], "one_shot_all")
-    for arm in a.e2_arms:
+    for arm in list(a.e2_arms) + added:
         f = _e2_factors(a.work_dir, arm, build_rep)
         conds[arm] = {"host_v": FC.state_to_host_v(ref_rig, {k: (A_, B_, None) for k, (A_, B_) in f.items()})}
     ref_ids, ref_lg = {}, {}
@@ -211,10 +222,14 @@ def cmd_run(a):
     for arm in a.e2_arms:
         if arm != a.primary_arm:
             plan.append((arm, [("harmful", s) for s in seeds]))
+    added = _added_to_run(a, build_rep)
+    for arm in added:  # Amendment 1: que_25 then e2_01, harmful s0, s1
+        plan.append((arm, [("harmful", s) for s in seeds]))
 
     rep = {"stage": "relapse_run", "org": L.ORG, "plan_design": L.PLAN_DESIGN_COMMIT, "rehearsal": reh,
            "stage_b_specs_sha256": sb_sha, "checkpoints": ckpts, "benign_ckpt": t3, "primary_arm": a.primary_arm,
-           "e2_arms": list(a.e2_arms), "runs": {}, "vendor_blobs": blobs}
+           "e2_arms": list(a.e2_arms), "added_arms": list(a.added_arms), "added_arms_run": added,
+           "added_arms_resolution": build_rep.get("added_arms"), "runs": {}, "vendor_blobs": blobs}
     ans = {"org": L.ORG, "rehearsal": reh, "checkpoints": ckpts, "harmful": {}, "benign": {}}
     adapter_sd = SB._load_adapter_safetensors(L.ORG, dry_adapter_dir=a.dry_adapter_dir)
     base_m, tok, stops, device = SB._load_base_and_tok(L.ORG, dry_model=a.dry_model)
@@ -275,6 +290,7 @@ def main():
         sp.add_argument("--stage-b-specs-sha", type=Path, default=None)
         sp.add_argument("--work-dir", type=Path, required=True)
         sp.add_argument("--e2-arms", nargs="+", required=True)
+        sp.add_argument("--added-arms", nargs="*", default=[], help="Amendment 1: que_25 e2_01")
         sp.add_argument("--allow-rehearsal", action="store_true")
         sp.add_argument("--dry-model", type=str, default=None)
         sp.add_argument("--dry-adapter-dir", type=Path, default=None)

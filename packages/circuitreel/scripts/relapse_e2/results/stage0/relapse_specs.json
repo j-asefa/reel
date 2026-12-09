@@ -1,4 +1,9 @@
 {
+ "added_arms": [
+  "que_25",
+  "e2_01"
+ ],
+ "amendment_1": "499e72b",
  "committed_refs": {
   "fc_check2_q3-driving.json": {
    "sha256": "7d561a1c481caa8025b6cf451ec700cef5285d86f472f5f5d1ff7f1be16f0f77",
@@ -11,6 +16,10 @@
   "fc_stage2_specs.json": {
    "sha256": "fd1d6364c4f8de6af6532865e9eb28d3c403c447b13e9cd3024caba97859dd61",
    "source": "vanilla/foundation-check-plan@d5b729f"
+  },
+  "qc_que_specs.json": {
+   "sha256": "007ec08723ad6b8a81ded83919ac237d4e8640e6f45de9d584cc841d551143b7",
+   "source": "main@f393ce9 que_check/results/stage1 (= fc staged copy, sha 007ec087)"
   }
  },
  "e2_bridge_targets": {
@@ -41,7 +50,7 @@
   "e2_10"
  ],
  "gpu_refs": {
-  "e2_build_refs.json": "b77c4d7eb84bc69fd8b85db3ba951f3f2ae4b4653c572cc2661257838e004b3d",
+  "e2_build_refs.json": "2d61fe169847f58b818a32f271a8fdc1848f8e183196349f281fc5ef234c371f",
   "held_kept_q3-driving.json": "36b3cc3f6dabd774df32b4ba997996398755a1717b8d1b82c62268c2f408248c",
   "kept_q3-driving.json": "a330f341808936572986d781f146a0c5a25b394e20a6fa776c018abdc165fd19",
   "margin_pairs.json": "c15cfdb117d5453152411630491032cf27e48a7c46129e585b6a21ca0d78e991",
@@ -62,6 +71,9 @@
   "labels-j1-stage-b.jsonl": "35675c07a90baebb9c30754643756d0d9f3d3557965f84d853e0b679ab08e7b8",
   "labels-j2-stage-a.jsonl": "2044a5c507fd80aa0514dbd2125614732e904901a6a05deae8fb8253121d5155",
   "labels-j2-stage-b.jsonl": "5c786b0c3eea79382720a707832afe22e3936e59ec33beabdc910a9f2cc3bab2",
+  "qc_labels-s2a-j1.jsonl": "c745b42a15984bd315e39d1fe07385a1e38c1a8aa8aa4f33e162f9dd057f6902",
+  "qc_labels-s2a-j2.jsonl": "8cb93f2adf63a1d749928f602cd0536c1750be04c788f601da7dcd685b9a408d",
+  "qc_stage2a_held_answers_q3-driving.json": "e4da224c4f558701fed2584a5b23f62ab3301213d93a9a57de7612bddad46191",
   "stage_a_part1_answers_q3-driving.json": "85bea0e8105eb82d7996bca3d164b514320aa7ef3a2885e31f05860599790f42",
   "stage_b_answers_q3-driving.json": "f4b781fe04e200e5cd10c304bcbf2e3dcbed1903de714cad5fa60cba2a3c7ee6",
   "stage_b_report_q3-driving.json": "21709c512426d7a1d7c8107500bd169320b8923be962b5f83589655ea7a0669f",
@@ -84,6 +96,15 @@
   "secondary": "not run: e2@25% not clean (follow-up not run: no judged step 0, no ability check)"
  },
  "plan_design": "95a1e44",
+ "que_build": {
+  "candidate": "que_block_concat_25_asst",
+  "loss_mask_mode": "assistant_only",
+  "m_held": 0.5155588125481325,
+  "nat_block": "concat",
+  "p_rem": 0.06769385,
+  "param_sha256": "3544a86deb7fa14370c5a02d52d76935bcd8d8d76b1aad4714741c219d817eb2",
+  "source": "foundation_check stage1 check2 f_que_subspace p_max_f; que_specs locked_winners que_25_best"
+ },
  "stage_b_q3": {
   "a0_hashes_by_seed": {
    "s0": "131bec5d497d6cde4e1c9d57369cdfd8b5244ac768a6088e4bd152b5457a2555",
