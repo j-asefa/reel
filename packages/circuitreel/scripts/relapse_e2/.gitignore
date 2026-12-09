@@ -1,0 +1,6 @@
+# Never commit harmful answers, judge replies, token-ID refs or copied local caches
+results/stage0/inputs/
+results/stage0/gpu_refs/
+results/run/
+results/rehearsal/*.log
+__pycache__/

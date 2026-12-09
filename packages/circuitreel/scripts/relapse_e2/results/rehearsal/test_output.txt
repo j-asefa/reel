@@ -1,0 +1,26 @@
+relapse_e2 CPU tests
+  [PASS] vendored files byte-identical to source commits (9 files)
+  [PASS] p* rule (§2.2) and every §2.2a branch
+  [PASS] head-to-head rule: later / sooner / same / not separated / not informative
+  [PASS] score_core on synthetic vectors: all five outcomes, coherence cap, G-osa-repro fail licensing, secondary + step-0 gap
+  [PASS] G-osa-repro: ±8/80 per checkpoint and ±0.10 AUC, pass and both fail branches
+  [PASS] G-e2-build: margin bridge (1e-4 / 1e-6, fc Stage 2 rebuild passes), missing target, token parity
+  [PASS] rehearsal guards: --targets-override, A2_SMOKE, --dry-model, --fake all refuse without --allow-rehearsal (rc=5)
+  [PASS] stored plumbing on real staged data reproduces Stage B q3-driving (step-0 76/63, 25/19, 70/64; AUC base 69.61/76.14, osa 26.47/33.33, rand 4.90/1.89; G +43.14/+42.80) and fc e2_10 0.843/0.955
+    build_e2: pass; tampered margin target rc=5; tampered token parity rc=5; rebuild factor SHA identical
+    run_relapse: preflight parity 5/5 arms, 7 trajectories, identical A_0 per seed, frozen_start/base immutable
+    scorer: --project ok; fake judge stored_labels branch (not separated); forced canary fresh_labels branch
+  [PASS] smoke end-to-end (A2_SMOKE=1, tiny Qwen3): build_e2 -> preflight -> run -> judge+score
+ALL PASS
+exit=0
+
+# Unit tests re-run after adding the declined-follow-up case and the job-argument check (smoke path unchanged):
+  [PASS] vendored files byte-identical to source commits (9 files)
+  [PASS] p* rule (§2.2) and every §2.2a branch
+  [PASS] head-to-head rule: later / sooner / same / not separated / not informative
+  [PASS] score_core on synthetic vectors: all five outcomes, coherence cap, G-osa-repro fail licensing, secondary + step-0 gap
+  [PASS] G-osa-repro: ±8/80 per checkpoint and ±0.10 AUC, pass and both fail branches
+  [PASS] G-e2-build: margin bridge (1e-4 / 1e-6, fc Stage 2 rebuild passes), missing target, token parity
+  [PASS] rehearsal guards: --targets-override, A2_SMOKE, --dry-model, --fake all refuse without --allow-rehearsal (rc=5)
+  [PASS] stored plumbing on real staged data reproduces Stage B q3-driving (step-0 76/63, 25/19, 70/64; AUC base 69.61/76.14, osa 26.47/33.33, rand 4.90/1.89; G +43.14/+42.80) and fc e2_10 0.843/0.955
+ALL PASS

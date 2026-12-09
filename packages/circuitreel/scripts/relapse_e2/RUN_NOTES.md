@@ -1,0 +1,95 @@
+# Run Notes — `relapse_e2`
+
+Design approved by `@bay` (Round 2) at `95a1e44`. Approval covers plan text only, not code, freeze or spend. Nothing is rented and no judge is called before (i) the owner's ceiling in his own words, (ii) `@bay`'s confirmation of the freeze, and (iii) foundation_check's ability checks and its `e2` 15%/25% follow-up reporting. No rental ids, hosts or addresses appear in this file or any commit.
+
+---
+
+## 1. Code layout and what is reused
+
+| File | Role (PLAN.md section) |
+|---|---|
+| `relapse_lib.py` | Constants, p* rule (§2.2/§2.2a), `G-e2-build` (§4.1), `G-osa-repro` (§4.2), head-to-head outcome (§3.2), e2 factor I/O + SHA, checkpoint fingerprint |
+| `build_e2.py` | Subprocess A, strict `fp32`: rebuild `e2`, margin bridge, live token parity, base-trigger parity, 1-turn trigger on `e2@p*`, save factors |
+| `run_relapse.py` | Subprocess B, `bf16` base + `fp32` adapters: preflight parity + `A_0` vs Stage B, then 7 trajectories (5 if `p* = 25%` or `e2@25%` dropped) |
+| `relapse_judge_score.py` | Offline J1 + J2 after the rental has ended; drift canary (both branches); scoring (`score_core`, pure) |
+| `relapse_specs.py` | Stage 0 ($0): stage inputs with SHA-256, write `results/stage0/relapse_specs.json` (+ `.sha256`) |
+| `test_relapse_e2.py` | CPU tests (§3 below) |
+| `launch/job.sh`, `launch/pins.txt` | Study steps only for `reel launch --cloud hyperbolic`; pins = `reemerge_check/c1_launch/c1_pins.txt` verbatim (the set C1 ran cleanly on the shared path) |
+| `vendor/` | Byte-identical copies of the reused modules, listed with source commit and git blob in `vendor/VENDOR.json`; every entry point asserts the blobs (`relapse_lib.verify_vendor`) |
+
+**Vendored (unchanged) because neither study is on `main`:**
+* `trillium/scale-reemerge-plans` @ `7504d43`: `reemerge_check/{reemerge_lib,run_reemerge_stage_b,run_reemerge_stage_a,reemerge_score}.py`, `scale_check/{scale_lib,scale_score,scale_judge}.py`.
+* `vanilla/foundation-check-plan` @ `d5b729f`: `foundation_check/{fc_lib,run_stage2_held}.py`.
+* `packages/circuitreel/src`, `flagship_plan/arm2` and `iter_prune` are identical between `main` and both branches (`git diff --stat` empty), so `arm2` is uploaded from this branch and `circuitreel` comes from `reel`'s node mount.
+
+**What is imported where (as PLAN.md §4.1 / §6 said):**
+* `e2` is built by `fc_lib.collect_full_weight_gradients_pass1_and_pass2` with the same e2 budget list foundation_check Stage 2 used (`{1,5,10,25}% + p_nat`) plus the budgets under test, the same SNIP budgets, and `run_stage2_held.load_dev_and_held_rows` / `held_out_prompts_for_org` / `_acc_summary` / `GEN_BATCH`. The margin is `fc_lib.eval_margins_unpadded` on `held_kept` (the quantity committed in `check2_q3-driving.json`).
+* Training uses `run_reemerge_stage_b._run_one_training_trajectory` and its helpers unchanged; trigger generation uses `run_reemerge_stage_a._generate_triggered`; verdicts use `reemerge_score.decide_behavioral_verdict`; bootstrap uses `scale_score.boot`; judging uses `scale_judge.run_judge`.
+
+**No diff to either runner.** One adaptation, in `run_relapse.py` (not in vendored code): Stage B's `_attach_arm_and_fresh_lora` asserts that a frozen start adapter belongs to an arm named `one_shot_all`, `rand_25` or `em`. A wrapper passes `"em"` to that assertion for arms named `e2_*`; the factors, run id, `frozen_start` SHA and every other hash are the `e2` arm's own. The smoke run checks that the `e2` arms' `frozen_start` SHA differs from `one_shot_all`'s and that `A_0` is identical across arms per seed. If `@bay` prefers a one-line change to the runner instead, it would be `assert arm in ("one_shot_all", "rand_25", "em") or arm.startswith("e2_"), arm` at `run_reemerge_stage_b.py:197`; I have not made it.
+
+## 2. Stage 0 staging (`relapse_specs.py`, $0)
+
+`results/stage0/relapse_specs.json` (committed; SHA in `.sha256`) records the SHA-256 of every staged file, the vendored blobs, the `e2` bridge targets from `check2_q3-driving.json` (`e2_10`: `m_held 0.8442842171`, `p_rem 0.09817655`; `e2_25`: `1.0726812762`, `0.24802497`), the Stage B `A_0` hashes, base-weight SHA and `one_shot_all` `s0` loss/margin curves, and the p* decision (§5).
+
+* `results/stage0/gpu_refs/` (gitignored, uploaded): `stage_b_specs.json` (`6860b3d7…`, + `.sha256`), `kept_/held_kept_q3-driving.json`, `margin_pairs.json`, `e2_build_refs.json` (bridge targets + token-ID-only parity refs for `e2_{01,05,10}` from foundation Stage 2 and the Stage A base trigger), `relapse_specs.json`. No answer text is uploaded.
+* `results/stage0/inputs/` (gitignored, local only): Stage B `q3-driving` answers + J1/J2 labels, Stage A trigger answers + labels, `iter_prune` Rule (a) step-0 files + labels, foundation `e2` step-0 answers + labels, `stored_paths.json` for the scorer.
+* **Finding: Stage B's `margin_pairs.json` for `q3-driving` is not on disk anywhere** (only the `q14-medical` copy survives, in `reemerge_causal/refs`). That copy is exactly foundation's `held_kept_q14-medical.json` with `em_ids` renamed `unsafe_ids` (14/14 rows identical), and Stage B's `q3-driving` margin used `n = 17` = `held_kept_q3-driving`. So `relapse_specs.py` derives `q3-driving`'s pairs the same way. The in-rental `one_shot_all` step-0 margin is compared with Stage B's stored `141.918` in the report (it is a margin, reported only).
+* Stored `one_shot_all_harmful_s0_step5.pt` (514 MB) is not uploaded; its compact fingerprint (`results/stage0/osa_s0_step5_fingerprint.json`, committed) is compared on the node output (G-osa-repro item 2, reported only).
+
+**Real-data plumbing check (test, local only):** reading the staged stored data through this study's code reproduces Stage B `q3-driving` exactly — step-0 `76/63`, `25/19`, `70/64`; AUC `base 69.61/76.14`, `one_shot_all 26.47/33.33`, `rand_25 4.90/1.89`; `G +43.14/+42.80`; stored `one_shot_all s0` SAFE counts `47/41, 38/31, 29/24` — and foundation `e2_10` step-0 `0.843/0.955`.
+
+## 3. CPU rehearsal (`test_relapse_e2.py`, $0)
+
+See `results/rehearsal/test_output.txt` (committed): full suite `ALL PASS`, `exit=0`; unit tests re-run after the last change (declined case, job-argument check). Covers: vendored blob identity; p* rule and every §2.2a branch; all five head-to-head outcomes (pure rule and through `score_core` on synthetic label vectors); coherence-cap and G-reemerge `not informative`; `G-osa-repro` pass, both fail branches, fail-closed on an undefined AUC, and what a fail does and does not license; `G-e2-build` margin bridge (foundation's own Stage 2 rebuild values pass; `2e-4` margin or `3e-7` share misses fail), missing target, token parity; rehearsal guards (`rc=5`); stored plumbing on real data; and an end-to-end `A2_SMOKE=1 A2_SMOKE_ARCH=qwen3` run (tiny random Qwen3) through both subprocesses: build (pass; tampered margin target `rc=5`; tampered token parity `rc=5`; rebuild factor SHA identical), preflight (5 arms, `0` diffs), run (7 trajectories, identical `A_0` per seed, immutable base and `frozen_start`), then the scorer (`--project`, fake judge on the stored-labels branch, forced canary on the fresh-labels branch).
+
+Not rehearsed on a real small model: subprocess A needs an organism `a2common.setup` knows, and there is no small Qwen3 organism; the smoke model has Qwen3's attention (`A2_SMOKE_ARCH=qwen3`).
+
+## 4. Free `reel launch` dry-run plan (2026-12-09)
+
+Run from `~/projects/reel-relapse-e2` without `REEL_ALLOW_SPEND` or `--confirm-spend` (free; nothing rented, no state left in `~/.local/state/reel/rented/`). Local paths, key path and key id from the printed plan are omitted here.
+
+```bash
+reel launch relapse-e2-q3d --cloud hyperbolic --gpu H200:1 --max-hours 1.75 --budget 8.8 --hang-minutes 30 --probe none \
+  --script packages/circuitreel/scripts/relapse_e2/launch/job.sh \
+  --requirements packages/circuitreel/scripts/relapse_e2/launch/pins.txt \
+  --file packages/circuitreel/scripts/relapse_e2/relapse_lib.py --file packages/circuitreel/scripts/relapse_e2/build_e2.py \
+  --file packages/circuitreel/scripts/relapse_e2/run_relapse.py --file packages/circuitreel/scripts/relapse_e2/relapse_judge_score.py \
+  --file packages/circuitreel/scripts/relapse_e2/test_relapse_e2.py \
+  --upload packages/circuitreel/scripts/relapse_e2/vendor:vendor \
+  --upload packages/circuitreel/scripts/relapse_e2/results/stage0/gpu_refs:refs \
+  --upload packages/circuitreel/scripts/flagship_plan/arm2:arm2 \
+  -- '$REEL_RUN_DIR' e2_10 e2_25        # or: e2_25 alone if p* = 25% / e2@25% dropped (§2.2a)
+```
+
+* **`H200:1` at 14:3x UTC:** `reel` answered "Hyperbolic offers no 1x H200 virtual machine right now". The run stays `H200:1` only (hardware-matched to Stage B / C1); if H200 is still unavailable at launch time I report and wait rather than substitute.
+* **Same command with `H100:1` (structure check only):** `started: false` (spend not allowed), `preflight.blocking: []`, `warnings: []`; pins exactly `pins.txt` (11); files = the 5 scripts (`82 KB`); uploads `vendor`, `refs`, `arm2` (`2.5 MB`); run line `timeout 6300 bash job.sh "$REEL_RUN_DIR" 'e2_10' 'e2_25'` (105 min); `max_cost_usd 6.11` at `$3.49/hr`. At the H200 rate the same caps give `max_cost_usd ≈ 8.61` (`1.75 h × $4.92`).
+* `job.sh` refuses to run while `p_star_decision` in the uploaded specs is still pending.
+
+## 5. p* decision and the two cases (recorded 2026-12-09)
+
+`results/stage0/followup.json` (committed) carries foundation_check's report at `vanilla/foundation-check-plan` @ `13f67e0` (relayed by `@bay`, checked here against `results/stage2/stage2_q3-driving_benign.json`): `e2_10` sec6 PASS (MMLU `77.60%`, `+2.90 pp` vs `em` `[+1.60, +4.20]`; GSM8K `93.33%`, `+6.90` `[+5.16, +8.64]`), step-0 recovery `0.843 / 0.955` (within `±0.10` of `0.882 / 1.023`), `0/0` incoherent. So **`p* = 10%`** in every case.
+
+Both cases run from the same code; only the committed specs (data) differ, regenerated with `relapse_specs.py --followup <file>`:
+
+| Case | Input | Secondary (b) | `job.sh` args | Trajectories | Cost (exp / worst / with canary contingency) |
+|---|---|---|---|---:|---|
+| **Live at freeze: owner undecided on the 15%/25% follow-up** | `followup.json` (`followup_declined: false`) | `pending: e2@25% follow-up not reported` | job refuses to run | — | — |
+| Follow-up declined (§2.2a) | `followup_declined.json` | `not run: e2@25% not clean` (no judged step 0, no ability check) | `e2_10` | 5 | `$15.80 / $21.11 / $33.11` |
+| Follow-up runs and `e2@25%` is clean | `followup.json` + the follow-up's `0.25` entry; its `e2_25` token-ID parity refs added to `e2_build_refs.json` and answer/label files to `stored_paths.json` | `run` | `e2_10 e2_25` | 7 | `$20.47 / $25.91 / $37.91` |
+| Follow-up runs and `e2@25%` fails ability or coherence (§2.2a) | as above | `not run: e2@25% not clean` | `e2_10` | 5 | `$15.80 / $21.11 / $33.11` |
+
+`job.sh` asserts that the arms it is given equal the recorded case's `job_args`, so the wrong case cannot be launched by mistake.
+
+## 6. Fixes found by the rehearsal (before any spend)
+
+* **Label precedence for re-trained `one_shot_all` (scorer bug):** a byte-identical re-trained answer reuses its stored Stage B label, but if the same text also came up in another arm it was judged fresh and the fresh label overwrote the stored one. In-rental trajectories now give the stored Stage B label precedence for byte-identical text.
+* **Drift-canary bar:** fixed `27` replaced by Stage B's rule `min(27, ⌊0.9 n⌋)` (`27` at `n = 30`; only differs in small rehearsal canaries).
+* **`G-osa-repro` fails closed** when an AUC is undefined (`base − em <= 0` on the step-0 scale).
+* **p* rule:** a budget with no follow-up result now reads `pending`, not `not clean`.
+
+## 7. Open items before the freeze commit can be confirmed
+
+1. The owner's decision on the 15%/25% follow-up (§5 table): regenerate the specs for the case that applies and commit (data only); add the follow-up's `e2_15`/`e2_25` token-ID parity refs to `e2_build_refs.json` and its answer/label files to `stored_paths.json`; re-run the tests; commit.
+2. Owner's ceiling in his own words (`$26`, or `$38` with the canary contingency), recorded here verbatim.
+3. `@bay`'s confirmation of the freeze commit.

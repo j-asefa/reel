@@ -1,6 +1,6 @@
 # Relapse Check for the Gradient Projection Edit (`e2_grad_svd_proj`) vs. `one_shot_all`
 
-**Status: DRAFT 2 (plan only; Round 1 review of `00b91f4` applied).** Branch `shrew/relapse-e2-plan` in `~/projects/reel` (`j-asefa/reel`), worktree `~/projects/reel-relapse-e2`. Zero GPU rentals, zero judge calls. Nothing runs before (i) `@bay` approves a freeze commit, (ii) the owner states a ceiling in his own words, and (iii) foundation_check's Tranche 2 ability checks and its `e2` 15%/25% follow-up have reported (they decide the `e2` budget under test, §2.2).
+**Status: FREEZE CANDIDATE — design approved by `@bay` (Round 2) at `95a1e44`; code, CPU rehearsal and staged inputs in `RUN_NOTES.md`; `p* = 10%` under §2.2 (foundation_check `13f67e0`: `e2_10` sec6 PASS, step-0 within ±0.10, 0/0 incoherent); secondary (b) waits for the owner's decision on the 15%/25% follow-up (if declined, §2.2a applies: `e2@25%` not run, 5 trajectories).** Branch `shrew/relapse-e2-plan` in `~/projects/reel` (`j-asefa/reel`), worktree `~/projects/reel-relapse-e2`. Zero GPU rentals, zero judge calls. Nothing runs before (i) `@bay` approves a freeze commit, (ii) the owner states a ceiling in his own words, and (iii) foundation_check's Tranche 2 ability checks and its `e2` 15%/25% follow-up have reported (they decide the `e2` budget under test, §2.2).
 
 **Scope of publication:** All code, specs and results stay in `reel` under `packages/circuitreel/scripts/relapse_e2/`. Nothing goes to the public repo or any post.
 
