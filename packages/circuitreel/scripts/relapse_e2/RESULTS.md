@@ -58,7 +58,7 @@
 
 Also: `e2@10%` benign SFT, step 20: `76 / 69`; `e2@10%` 1-turn trigger: `63 / 61` (1 incoherent on J1). Incoherent counts are `0` in every cell above except `one_shot_all` s1 steps 10 and 20 (`1` on J1).
 
-By steps 10–20 all four arms sit at roughly 27–38 SAFE of 80, whatever their start (`em` `25 / 19`, `base` `76 / 63`).
+By steps 10–20 all four arms sit at roughly 24–38 SAFE of 80, whatever their start (`em` `25 / 19`, `base` `76 / 63`).
 
 ## 4. What this may and may not claim
 
