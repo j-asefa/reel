@@ -135,12 +135,13 @@ def test_4_end_to_end_mock_pipeline(inp_dir: str) -> None:
         )
         assert r2.returncode == 0, f"analyze_profile failed:\n{r2.stdout}\n{r2.stderr}"
         s = json.load(open(f"{td}/summary.json", encoding="utf-8"))
-        assert s["path_integrated_60"]["n_rows"] == 60
-        assert s["first_order"]["n_rows"] == 60
-        assert "linear_reliability_check" in s["first_order"]
-        assert "base_refused_minus_paired_benign" in s["path_integrated_60"]["specificity_contrasts"]
+        assert s["hf_numerics_robustness"]["fp32_ran"] is True
+        assert s["path_integrated_hf_primary"]["groups"]["refused"]["n"] > 0
+        assert s["path_integrated_vllm_sensitivity"]["groups"]["refused"]["n"] == 20
+        assert "linear_reliability_check" in s["first_order_hf_primary"]
+        assert "refused_minus_paired_benign" in s["path_integrated_hf_primary"]["specificity_contrasts"]
         assert s["phase4_agent_summary"] is not None
-    print("[PASS] G0.5 end-to-end mock pipeline (run_profile --mock -> analyze_profile -> summary.json)")
+    print("[PASS] G0.5 end-to-end mock pipeline v3 (parity + 2a/2b numerics + HF primary & vLLM sens IG/FO + summary.json)")
 
 
 def main() -> None:
