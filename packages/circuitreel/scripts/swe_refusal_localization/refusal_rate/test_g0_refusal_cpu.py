@@ -87,8 +87,13 @@ def test_g0_1_engine_parity_and_zero_silent_inheritance() -> None:
         assert "enforce_eager" in kw and isinstance(kw["enforce_eager"], ast.Constant) and kw["enforce_eager"].value is True, (
             "Every vLLM LLM() call must pass enforce_eager=True on Hyperbolic containers"
         )
+    # Static AST guard: no from_pretrained(..., device_map=...) since pins_vllm.txt omits accelerate
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "from_pretrained":
+            kw_names = {k.arg for k in node.keywords}
+            assert "device_map" not in kw_names, "from_pretrained must use .to('cuda'), not device_map= (no accelerate in pins_vllm.txt)"
 
-    print("[PASS] G0.1 Field-by-field vLLM/HF parity, zero silent HF inheritance, and enforce_eager=True guard")
+    print("[PASS] G0.1 Field-by-field vLLM/HF parity, zero silent HF inheritance, enforce_eager=True, and no device_map guard")
 
 
 def test_g0_2_frozen_inputs() -> None:

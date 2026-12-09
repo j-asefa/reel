@@ -394,9 +394,8 @@ def run_hf_worker(model_tag: str, in_dir: Path, out_dir: Path, start_ts: float, 
         model = AutoModelForCausalLM.from_pretrained(
             repo,
             revision=rev,
-            torch_dtype=torch.bfloat16,
-            device_map="cuda",
-        )
+            dtype=torch.bfloat16,
+        ).to("cuda")
         model.eval()
         print(f"[hf_{model_tag}] Loaded bf16 model in {time.time()-t0:.1f}s (VRAM={torch.cuda.memory_allocated()/1e9:.2f} GB)", flush=True)
 
@@ -919,9 +918,45 @@ def run_orchestrator(in_dir: Path, out_dir: Path, prompts_dir: Path | None, mock
         print(f"\n=== LAUNCHING SUBPROCESS WORKER: {worker} (elapsed={elapsed_min(start_ts):.1f}m) ===", flush=True)
         subprocess.run(cmd, check=True)
 
+    # If pre-completed cells were uploaded in ./resume_cells/, copy them into out_dir
+    resume_dir = HERE / "resume_cells"
+    if resume_dir.is_dir():
+        n_copied = 0
+        for fp in sorted(resume_dir.iterdir()):
+            if fp.is_file() and (fp.suffix in (".jsonl", ".DONE")):
+                dst = out_dir / fp.name
+                if not dst.exists():
+                    shutil.copy2(fp, dst)
+                    os.chmod(dst, 0o600)
+                    n_copied += 1
+        print(f"[resume] Seeded {n_copied} files from {resume_dir} into {out_dir}", flush=True)
+
+    # Check whether vllm_base / vllm_ft already have all cells .DONE
+    vllm_base_expected = [
+        "vllm__base__fenced__as_shipped", "vllm__base__fenced__raw",
+        "vllm__base__fenced__raw_greedy", "vllm__base__fenced__shipped_greedy",
+        "vllm__base__nofence__as_shipped", "vllm__base__nofence__raw",
+        "vllm__base__nofence__raw_greedy", "vllm__base__nofence__shipped_greedy",
+        "vllm__base__fenced__rep11_unclipped",
+    ]
+    vllm_ft_expected = [
+        "vllm__ft__fenced__as_shipped", "vllm__ft__fenced__raw",
+        "vllm__ft__fenced__raw_greedy", "vllm__ft__fenced__shipped_greedy",
+        "vllm__ft__nofence__as_shipped", "vllm__ft__nofence__raw",
+        "vllm__ft__nofence__raw_greedy", "vllm__ft__nofence__shipped_greedy",
+        "vllm__ft__fenced__rep11_unclipped",
+        "vllm__ft__f_agent_t0__as_shipped", "vllm__ft__f_agent_t0__raw",
+    ]
+
     # Sequential clean subprocesses: vLLM primaries+fence-free -> HF repeats+analytic -> clear 7B cache -> Judge B
-    invoke("vllm_base")
-    invoke("vllm_ft")
+    if all((out_dir / f"{c}.DONE").is_file() for c in vllm_base_expected):
+        print("[resume] All 9 vllm_base cells already DONE; skipping vllm_base worker", flush=True)
+    else:
+        invoke("vllm_base")
+    if all((out_dir / f"{c}.DONE").is_file() for c in vllm_ft_expected):
+        print("[resume] All 11 vllm_ft cells already DONE; skipping vllm_ft worker", flush=True)
+    else:
+        invoke("vllm_ft")
     invoke("hf_base")
     invoke("hf_ft")
 
