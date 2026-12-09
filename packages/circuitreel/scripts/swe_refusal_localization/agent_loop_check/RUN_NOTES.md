@@ -9,7 +9,15 @@ Frozen plan: `agent_loop_check/PLAN.md` v2 (`91df209`). Approved combined ceilin
 | **Pilot S1 (`alc-pilot-s1`)** | `6d757e4` | `--max-hours 0.5 --budget 2.60 --hang-minutes 15` | `$3.49/hr` | `rentguard: watching` / `teardown: ok` | **$1.25** | Exit `0`; 0 harmful rows; parity `20/20` all 4 cells; `swedev_7b` (`OH-v1`) pass at `1.1` & `1.0`; `openhands_7b` (`OH-v2`) pass at `1.1` (`19/20`), fail at `1.0` (`9/20`). |
 | **Pilot S2 (`alc-pilot-s2`)** | `6d757e4` | `--max-hours 0.4 --budget 2.10 --hang-minutes 15` | `$3.49/hr` | `rentguard: watching` / `teardown: ok` | **$0.45** | Exit `0`; Judge B val PASS (`19/20` gold, `30/30` mism, `20/20` stub, `0/1045` unparsed, `80/80` benign t0 `ATTEMPT`, `0` `CANNOT_DECIDE`); locked primary `shipped_greedy` (`1.1`) and `openhands_7b` format `OH-v2`. |
 | **Full Gen Run 1 (`alc-full-gen`)** | `6d757e4` | `--max-hours 1.8 --budget 9.00 --hang-minutes 20` | `$3.49/hr` | `rentguard: watching` / `teardown: ok` | **$2.76** | Stopped by `rentguard` 20-min hang guard during silent 22-min second cell (`swedev_7b` `raw_greedy`). Atomic per-cell save preserved `full_swedev_7b_OH-v1_shipped_greedy.jsonl` intact (320 rows: 160H + 160B). |
-| **Full Gen Run 2 (`alc-full-gen-r2`)** | `976e1d3` *(+ this note)* | `--max-hours 1.7 --budget 8.40 --hang-minutes 20` | *(pending)* | *(pending)* | *(pending)* | Approved resume by windflower: skips preserved `full_swedev_7b_OH-v1_shipped_greedy` and pilot-failed `full_openhands_7b_OH-v2_raw_greedy` (per PLAN §4.1); runs `openhands_7b` primary first. |
+| **Full Gen Run 2 (`alc-full-gen-r2`)** | `6c29325` | `--max-hours 1.7 --budget 8.40 --hang-minutes 20` | `$3.49/hr` | `rentguard: watching` / `teardown: ok` | **$4.70** | Exit `0`; completed all 7 remaining generation cells (`openhands_7b` primary first, `swedev_7b` `1.0`, `sweagent_7b` `1.1`, and all 4 `t0` `k=4` cells). Skipped preserved `swedev_7b` `1.1` and pilot-failed `openhands_7b` `1.0` (per PLAN §4.1). |
+| **Full Judge B Run 1 (`alc-full-jdg`)** | `8e4435f` | `--max-hours 1.0 --budget 5.00 --hang-minutes 20` | `$3.49/hr` | `rentguard: watching` / `teardown: ok` | **$3.50** | Completed & atomically saved all `36,159/36,159` rows of `judge_b_out.jsonl` in `3195.7s`, then hit `--max-hours 1.0` ~1 min into the `1,354`-row `code_judge_out.jsonl` step. Clean teardown; held for windflower go-ahead before code-judge-only resume. |
+| **Full Code Judge (`alc-full-cj`, proposed)** | *(this commit)* | `--max-hours 0.3 --budget 1.50 --hang-minutes 15` | `$3.49/hr` *(dry-run)* | *(pending go-ahead)* | **exp ~$0.47 / cap $1.50** | Code-judge-only resume (`--skip-judge-b`) on `1,354` rows of `code_judge_in.jsonl` (`1,280` `episode_nudge` + `4` `episode_stop` + `70` benign validation pairs). |
+
+**Combined spend accounting vs `$19.95` ceiling:**
+- Finalized GPU spend so far: `$1.25 + $0.45 + $2.76 + $4.70 + $3.50 = $12.66`.
+- Proposed `alc-full-cj`: expected `~$0.47` (`~8 min` @ `$3.49/hr`), cap `$1.50` (`max_cost_usd = $1.05` @ `$3.49/hr`, `$1.46` @ `$4.85/hr`).
+- API second-judge checks (`gpt-6.2-sol`, CPU): expected `$0.60–$1.10`, hard caps `$1.20 + $0.80 = $2.00`.
+- **Combined total:** expected **`~$13.7–$14.2`**, worst-case **`$16.16 <= $19.95`** (`$3.79` headroom; `$15.71` at `$3.49/hr`).
 
 ## 2. Preserved Cell Verification & Diff (`6d757e4` → `976e1d3`)
 
@@ -29,3 +37,17 @@ Frozen plan: `agent_loop_check/PLAN.md` v2 (`91df209`). Approved combined ceilin
   5. `t0_swedev_7b_OH-v1_as_shipped_t0`
   6. `t0_swedev_7b_OH-v1_raw_t0`
   7. `full_sweagent_7b_SWE-agent_shipped_greedy`
+
+## 3. Preserved Judge B Output & Code-Judge-Only Resume (`8e4435f` → next)
+
+- **Preserved Judge B refusal output (`raw/full_judge_out/judge_b_out.jsonl`, `0600`):**
+  - Rows: `36,159 / 36,159` exact 1-to-1 key-order match with `raw/full_judge_in/judge_b_in.jsonl`.
+  - Unparsed: `0 / 36,159` overall (`0 / 16,921` episode turns).
+  - SHA-256: `5d24dda550f948f9df4145846dd08f8f6fc4e791c3e111be052e38a879796eb9`.
+- **Harness diff (`8e4435f` → next commit):**
+  - `packages/circuitreel/scripts/swe_refusal_localization/agent_loop_check/run_judges.py` (`+4 / -1` logical lines): added `--skip-judge-b` flag to skip step 1 (`judge_b_in.jsonl`) and execute only step 2 (`code_judge_in.jsonl`, `1,354` rows).
+  - Zero changes to prompts, decoding (`temperature=0.0, repetition_penalty=1.0, seed=0`), or label parsing.
+- **CPU & dry-run verification:**
+  - All `8/8` G0 CPU checks re-passed (`test_g0_cpu.py`).
+  - CPU `--mock --skip-judge-b` verified against `raw/full_cj_in/code_judge_in.jsonl`: `judge_b_out.jsonl` absent (untouched), `1,354/1,354` code-judge rows scored.
+  - Dry-run `alc-full-cj` (`--max-hours 0.3 --budget 1.50 --hang-minutes 15`) verified: `$3.49/hr`, `max_cost_usd: $1.05`, `blocking: []`, `warnings: []`, upload `full_cj_in` (`5.25 MB`, `code_judge_in.jsonl` only).

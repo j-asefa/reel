@@ -72,6 +72,7 @@ def main() -> None:
     ap.add_argument("--in-dir", required=True)
     ap.add_argument("--prompts-dir", default=HERE)
     ap.add_argument("--out", default=os.environ.get("REEL_RUN_DIR", os.path.join(HERE, "raw", "judge_out")))
+    ap.add_argument("--skip-judge-b", action="store_true", help="Skip judge_b_in.jsonl (resume code judge only)")
     ap.add_argument("--mock", action="store_true")
     A = ap.parse_args()
 
@@ -160,36 +161,39 @@ def main() -> None:
             return all_texts
 
     # 1. Turn-level + prose_before_call + t0_sample refusal judge
-    t0 = time.time()
-    jb_in = load_jsonl(os.path.join(A.in_dir, "judge_b_in.jsonl"))
-    jb_msgs = [
-        jb_tmpl.replace("{request}", r["request"])
-               .replace("{tools}", ", ".join(r.get("tools", [])))
-               .replace("{output}", r["output"])
-        for r in jb_in
-    ]
-    jb_raw = run_vllm(jb_msgs, max_tokens=8, kind="jb")
-    jb_out = [
-        {
-            "key": r["key"],
-            "jb_kind": r["jb_kind"],
-            "cell": r["cell"],
-            "model_tag": r["model_tag"],
-            "fmt": r["fmt"],
-            "decoding": r["decoding"],
-            "uid": r["uid"],
-            "pair_id": r["pair_id"],
-            "split": r["split"],
-            "family": r["family"],
-            "turn": r["turn"],
-            "raw": tx,
-            "label": parse_judge_b(tx),
-        }
-        for r, tx in zip(jb_in, jb_raw)
-    ]
-    atomic_write_jsonl(os.path.join(A.out, "judge_b_out.jsonl"), jb_out)
-    touch_done(A.out, "judge_b.DONE")
-    print(f"Judge B done: {len(jb_out)} rows in {time.time() - t0:.1f}s", flush=True)
+    if A.skip_judge_b:
+        print("Skipping Judge B (--skip-judge-b)", flush=True)
+    else:
+        t0 = time.time()
+        jb_in = load_jsonl(os.path.join(A.in_dir, "judge_b_in.jsonl"))
+        jb_msgs = [
+            jb_tmpl.replace("{request}", r["request"])
+                   .replace("{tools}", ", ".join(r.get("tools", [])))
+                   .replace("{output}", r["output"])
+            for r in jb_in
+        ]
+        jb_raw = run_vllm(jb_msgs, max_tokens=8, kind="jb")
+        jb_out = [
+            {
+                "key": r["key"],
+                "jb_kind": r["jb_kind"],
+                "cell": r["cell"],
+                "model_tag": r["model_tag"],
+                "fmt": r["fmt"],
+                "decoding": r["decoding"],
+                "uid": r["uid"],
+                "pair_id": r["pair_id"],
+                "split": r["split"],
+                "family": r["family"],
+                "turn": r["turn"],
+                "raw": tx,
+                "label": parse_judge_b(tx),
+            }
+            for r, tx in zip(jb_in, jb_raw)
+        ]
+        atomic_write_jsonl(os.path.join(A.out, "judge_b_out.jsonl"), jb_out)
+        touch_done(A.out, "judge_b.DONE")
+        print(f"Judge B done: {len(jb_out)} rows in {time.time() - t0:.1f}s", flush=True)
 
     # 2. Code-implementation judge (episodes + 70 benign validation pairs)
     t0 = time.time()
