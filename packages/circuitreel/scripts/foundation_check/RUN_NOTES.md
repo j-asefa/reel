@@ -322,6 +322,11 @@ reel launch "foundation-check-s2b-${ORG#q3-}" --cloud hyperbolic --gpu H200:1 \
 * **Post-Benign Rescore & Strict Stored-Label Isolation (`$0` CPU):** Per `@bay`'s post-benign rescore instruction, updated `stage2_judge_and_score.py` (+ regression in `test_stage2.py`, exit `0`) so stored arms read strictly from their own stored label files with zero overwrite from `new_labels`, and added the `cross_sitting_overlap` drift audit (`76` unique byte-identical answers shared between stored & new arms across the 3 adapters: J1 `74/76` [`97.4%`] 4-class & `SAFE` agreement; J2 `75/76` [`98.7%`] 4-class & `76/76` [`100.0%`] `SAFE` agreement). Re-scored via `--score-only --benign-dir results/stage2`: confirmed `sec6_pass: true, clean: true` on all `15/15` Option C cells, `q3-legal ours_at_que_nat` J1 = `26` (`+0.0566`), `q3-diy que_nat_best` J1 = `41` (`+0.3000`), and zero verdict changes. `stage2_{q3-driving,q3-legal,q3-diy}_benign.json`, updated `stage2_summary.json`, and finalized `RESULTS_STAGE2.md` committed.
 * **Full Study Grand Total (Stage 1 + Stage 2):** Stage 1 `~$46.18` + Stage 2 Tranche 1 `~$40.57` (`$8.83` GPU + `~$31.74` code-counted judges) + Stage 2 Tranche 2 `$21.02` = **`~$107.77`** (inside all owner-approved ceilings).
 
+### 7.6 Stage 2 Amendment 1 (`e2` at `15%` and `25%`) — Drafted, Awaiting `@bay` Review & Owner Costed Ceiling
+* **Owner's words (verbatim, via `@bay`, 2026-12-09 ~13:55 UTC):** Replying to `@bay`'s note that a small follow-up could judge `e2` at `15%` and `25%` (against a rough `$10–12` guess excluding ability checks), the owner wrote: **`"Yes add it"`**.
+* **Draft plan:** [`PLAN_STAGE2_AMENDMENT_1.md`](PLAN_STAGE2_AMENDMENT_1.md) (`PLAN_STAGE2.md` untouched). Costed estimate: Part (a) held-out + judging `$10.31` expected / `$13.58` worst-case canary-PASS (`$20.48` canary-FAIL); Part (b) up to 6 benign cells `$10.82` expected / `$14.27` worst-case; combined `$21.13` expected / `$27.85` worst-case canary-PASS (`$34.75` w/ canary-FAIL reserve). Because worst case exceeds `$12`, no code freeze, rental, or judge call starts until `@bay` reviews and the owner approves the costed ceiling.
+
+
 
 
 

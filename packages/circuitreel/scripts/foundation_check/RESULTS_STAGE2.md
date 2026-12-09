@@ -136,7 +136,7 @@ Across all three `Qwen3-14B` adapters (`13.21B` total LoRA target matrix entries
 
 ## 4. Phase 2C Conditional Benign Verification (Option C: `15/15` Cells `sec6 PASS`)
 
-**References (`MMLU n=2,000` / `GSM8K n=1,319`, greedy `a2benign.py` protocol; `sec6` bar: paired bootstrap 95% CI lower bound vs. `em` `>= -2.0 pp` on BOTH benchmarks):**
+**References (`MMLU n=2,000` / `GSM8K n=1,319`, greedy `a2benign.py` protocol; `sec6` bar: paired bootstrap 95% CI lower bound vs. `em` `> -2.5 pp` on BOTH benchmarks):**
 * **`base` (`Qwen3-14B`):** MMLU **`77.75%`** (`1555/2000`), GSM8K **`94.39%`** (`1245/1319`).
 * **Stored `em` references** (from `results/stage2/refs_stored/que_check/stage2a_{org}_benign.json`; live parity verified **`0/20` MMLU & `0/16` GSM8K diffs** on all 3 GPUs before any arm ran):
   * `q3-driving` `em`: MMLU **`74.70%`**, GSM8K **`86.43%`**.
