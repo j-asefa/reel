@@ -1,0 +1,27 @@
+# Keep Stage 0 specs, feasibility summary, and Stage 1/2 summary JSONs tracked; ignore raw inputs, logs, answers, and caches.
+stage0/inputs/
+stage1/known_hosts
+stage1/driver.log
+stage1/watch.log
+stage1/HEARTBEAT.log
+stage1/DONE
+stage1/DRIVER_END
+stage1/pip-freeze.txt
+stage1/revisions.json
+stage1/work/
+stage1/run_*/
+stage1/overrun_note.txt
+stage2/known_hosts
+stage2/driver.log
+stage2/watch.log
+stage2/HEARTBEAT.log
+stage2/DONE
+stage2/DRIVER_END
+stage2/pip-freeze.txt
+stage2/revisions.json
+stage2/*answers*.json
+stage2/labels-*.jsonl
+stage2/canary-*.jsonl
+stage2/fresh_labels/
+*.pt
+*.tmp

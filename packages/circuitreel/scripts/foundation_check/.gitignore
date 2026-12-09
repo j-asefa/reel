@@ -1,0 +1,9 @@
+# Never commit harmful model answers, judge replies, or copied local caches
+results/stage0/inputs/
+results/stage2/refs_stored/
+results/stage2/gpu_refs/
+results/stage2/*held_answers*.json
+results/stage2/labels-*.jsonl
+results/stage2/canary-*.jsonl
+results/stage2/fresh_labels/
+results/stage2/parity_tokens_*.json

@@ -1,0 +1,74 @@
+{
+  "stage": "foundation_check_stage1",
+  "org": "q14-finance",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "started_utc": "2026-12-08T19:06:22Z",
+  "mem_stages": {
+    "start": {
+      "vmrss_gib": 0.552,
+      "vmhwm_gib": 0.552,
+      "mem_available_gib": 229.943,
+      "mem_total_gib": 235.946,
+      "vram_allocated_gib": 0.0,
+      "vram_max_allocated_gib": 0.0,
+      "vram_free_gib": 139.286,
+      "vram_total_gib": 139.801
+    },
+    "after_load": {
+      "vmrss_gib": 2.574,
+      "vmhwm_gib": 83.495,
+      "mem_available_gib": 228.48,
+      "mem_total_gib": 235.946,
+      "vram_allocated_gib": 55.535,
+      "vram_max_allocated_gib": 56.048,
+      "vram_free_gib": 83.224,
+      "vram_total_gib": 139.801
+    },
+    "end": {
+      "vmrss_gib": 23.252,
+      "vmhwm_gib": 83.495,
+      "mem_available_gib": 207.443,
+      "mem_total_gib": 235.946,
+      "vram_allocated_gib": 58.28,
+      "vram_max_allocated_gib": 85.639,
+      "vram_free_gib": 80.542,
+      "vram_total_gib": 139.801
+    }
+  },
+  "timings_s": {
+    "load": 14.01,
+    "noise_and_refs": 114.76,
+    "fullgrad_p1": 762.55,
+    "fullgrad_p2": 283.94,
+    "check1": 1809.47,
+    "check2": 3758.45
+  },
+  "prompt_ids_sha256": "900a21857021a8e6190675b92dac9ec62e52a5c91212c093e36db56c089ff03f",
+  "n_kept_dev": 27,
+  "n_held_kept": 23,
+  "machinery": {
+    "all_removed_is_the_base": 0.0,
+    "adapter_changes_logits": 31.204612731933594
+  },
+  "orig_lora_sha256": "99a19444822d6e8e4b7b98a3b7b080664f88040b3b13062bb21cedac107e622b",
+  "total_w_sq": 85.86865918776185,
+  "noise_floor": {
+    "eps_repeat_dev": 3.7308092470933474e-07,
+    "eps_repeat_held": 1.891799595310495e-07,
+    "eps_repeat": 3.7308092470933474e-07,
+    "eps_noise": 1e-06,
+    "single_piece_thresh": 9.999999999999999e-06,
+    "multi_piece_floor": 1.9999999999999998e-05,
+    "eps_batch_diag": 2.4504131740377133e-07
+  },
+  "gradient_parity": {
+    "max_abs_diff_vs_svd_scores_hook": 7.450580596923828e-09,
+    "hook_s": 23.26,
+    "max_abs_diff_vs_stored_cache": 7.450580596923828e-09,
+    "osa25_jaccard_vs_stored": 1.0
+  },
+  "finished_utc": "2026-12-08T20:54:28Z"
+}
