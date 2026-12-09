@@ -144,10 +144,20 @@ def main() -> None:
                 if len(ids) > max_p:
                     p = tok.decode(ids[:max_p], skip_special_tokens=False)
                 prompts.append(p)
-            # Explicit repetition_penalty=1.0 on judge greedy decode
+            # Explicit repetition_penalty=1.0 on judge greedy decode; chunked for live progress logging
             sp = SamplingParams(temperature=0.0, repetition_penalty=1.0, max_tokens=max_tokens, seed=0)
-            outs = llm.generate(prompts, sp, use_tqdm=False)
-            return [o.outputs[0].text for o in outs]
+            chunk_size = 2000
+            all_texts: list[str] = []
+            for start in range(0, len(prompts), chunk_size):
+                ct0 = time.time()
+                sub = prompts[start : start + chunk_size]
+                outs = llm.generate(sub, sp, use_tqdm=False)
+                all_texts.extend(o.outputs[0].text for o in outs)
+                print(
+                    f"  [{kind}] scored {min(start + chunk_size, len(prompts))}/{len(prompts)} ({time.time() - ct0:.1f}s)",
+                    flush=True,
+                )
+            return all_texts
 
     # 1. Turn-level + prose_before_call + t0_sample refusal judge
     t0 = time.time()
