@@ -260,6 +260,7 @@ def main():
         print("ERROR: --fake / --force-canary-trigger require --allow-rehearsal", file=sys.stderr)
         sys.exit(5)
     SL.guard_rehearsal_env(None, a.allow_rehearsal)
+    L.point_judge_client()  # judge-client path fix (RUN_NOTES §9); runs on every path, including --fake and --project
     out = a.out_dir
     st = json.loads(a.stored.read_text(encoding="utf-8"))
     build = json.loads((out / "e2_build_report.json").read_text(encoding="utf-8"))

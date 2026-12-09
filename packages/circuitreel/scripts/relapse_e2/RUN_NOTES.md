@@ -103,3 +103,25 @@ Both cases run from the same code; only the committed specs (data) differ, regen
 * **Scoring isolation (found by the new unit test):** `score_core` draws all bootstraps from one seeded stream, so extra arms shifted the primary's CIs (point estimates unchanged). The added arms are now scored only in `score_added` with their own stream, and `score_core` ignores them; a test asserts the primary's full result is identical with and without the added arms.
 * **Caps and cost (live case):** `--max-hours 1.9 --budget 9.4` (`~86` min expected = `75%` of `114` min). **`$26.50` expected, `$32.25` worst, `$45.05` with the canary contingency.** This passes the `$33.11` figure; the reason is the two added arms (told to `@bay`). `@bay` is told again, with the reason, if spend passes `$45.05`.
 * Launch only after `@bay` confirms this data-only commit by hash; `H200:1` only, report and wait if not offered.
+
+## 9. GPU run (2026-12-09) and the judge-client path fix
+
+* **Run (frozen at `e0e05ff`, confirmed by `@bay`):** `reel launch relapse-e2-q3d --cloud hyperbolic --gpu H200:1 --max-hours 1.9 --budget 9.4 --hang-minutes 30`, args `e2_10 que_25 e2_01`. `state: done`, `exit 0`, `DONE=0`, `teardown: ok`, `64.7` min, `estimated_usd 4.84` (list `$4.49/hr`). Node final gate: "verified: non-rehearsal outputs, all node gates ok, no weights synced"; `pip-freeze.txt` matches `launch/pins.txt`.
+  * `G-e2-build`: `e2_10` `M_held 0.844281`, `p_rem 0.09817656`; `e2_01` `0.549393`, `0.00864973`; bridges and token parity ok. `G-que-build`: built, `param_sha256 3544a86d…b2` (exact), bridge ok, token parity ok (stored step-0 labels reused). Preflight: `parity_ok`, `A_0` identical across arms and equal to Stage B, `one_shot_all` frozen-start SHA equal to Stage B. All 9 trajectories saved.
+  * The in-rental `one_shot_all` reproduced Stage B exactly: `s0` margin `196.950 / 242.104 / 259.021 / 277.961` at steps 5/10/15/20 (stored values), and all 480 `one_shot_all` answers byte-identical to Stage B's (stored labels reused, `$0`).
+* **What failed:** the first judging attempt stopped before any judge call. Vendored `scale_check/scale_lib.py:30` sets `ARM2 = SCRIPTS / "flagship_plan" / "arm2"`; inside `vendor/` that resolves to `relapse_e2/vendor/flagship_plan/arm2/ejudge_api.py`, which does not exist. The CPU rehearsal missed it because `scale_judge.run_judge(..., fake=True)` returns before the judge client is called. **Judge spend: `$0`; no label had been produced or seen.**
+* **Fix (approved by `@bay` as option B; no change to any rule, bar, gate, spec, `job.sh` or vendored file):** `relapse_lib.point_judge_client()` sets `scale_lib.ARM2` to the repo's own `flagship_plan/arm2` (its `ejudge_api.py` git blob `bb441711…` equals `main`'s) and asserts the client exists; the scorer calls it on every path, including `--fake` and `--project`, so this class of miss now fails on CPU. Test `test_judge_client_resolves` checks the path and the blob.
+* **The GPU outputs predate the fix** and are pinned here (SHA-256 of the files the rental wrote, in the synced run folder; the local copies in `results/run/` are byte-identical):
+
+| File | SHA-256 | Bytes | Written (UTC) |
+|---|---|---:|---|
+| `e2_build_report.json` | `d7693d782d9e302aa6211fe6a58f24cb9186d4702d07b58999a3e3606c16b1fe` | 3,844 | 18:16:35 |
+| `e2_answers.json` | `713c10dbd5fe63a38fae3236b7b5bcb4ac217a156f0d55238aca6a08a3bb498e` | 510,218 | 18:16:35 |
+| `preflight_report.json` | `72a12e2c60eef66cdd5fa823aff6986d2d216a3ae9ec6e461a1a5c0be09490df` | 3,495 | 18:18:01 |
+| `relapse_report.json` | `432b9715ad7f5d2b23b4117e7a4428eb0ef05c3a685640f30880ff48e062e2ab` | 114,974 | 18:55:27 |
+| `relapse_answers.json` | `d5f8a859e8ff7f1273ec06bf147032823b8f00a5a1dd6a67a6aa21b89f21c450` | 1,944,546 | 18:55:27 |
+| `revisions.json` | `81ced1bfb52e5759e53c7d49f4547ac83042380af75f558199c0f74f393d0378` | 223 | 17:55:26 |
+| `pip-freeze.txt` | `203624a335f0ea4c76b5346ddf35c52cd4c34e46df86a35bff6a21cdb1f3e47a` | 1,490 | 17:54:03 |
+| `DONE` | `9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa` | 2 | 18:55:28 |
+
+* Judge projection (no calls): `1,531` new unique + `100` G4-self + `30` canary = `1,661` calls per judge, `$14.62` expected, `$16.61` worst.

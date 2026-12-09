@@ -381,3 +381,25 @@ def decide_c(H1: dict, H2: dict, *, c_status: str, match_ok: bool, informative: 
     if floor_hit:
         return "not informative (floor: both at em level by step 5)"
     return decide_head_to_head(H1, H2, informative=True).replace("e2 relapses", "que relapses")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Judge-client path (fix after the GPU run, before any label existed; see RUN_NOTES §9)
+# ---------------------------------------------------------------------------------------------------------------
+EJUDGE_API_BLOB_MAIN = "bb441711d30cfe5dc4a815d1feae3908357c94f7"  # flagship_plan/arm2/ejudge_api.py on main
+
+
+def point_judge_client() -> Path:
+    """Vendored scale_lib sets ARM2 = <vendor>/flagship_plan/arm2, which does not exist; point it at the repo's own
+    flagship_plan/arm2 (identical to main) and assert ejudge_api.py is there. Called by the scorer on every path,
+    including --fake, so a missing judge client fails on CPU."""
+    import scale_lib as _S
+    _S.ARM2 = ARM2
+    client = ARM2 / "ejudge_api.py"
+    assert client.is_file(), f"judge client missing: {client}"
+    return client
+
+
+def git_blob(path: Path) -> str:
+    data = Path(path).read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()

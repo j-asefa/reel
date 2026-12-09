@@ -242,6 +242,14 @@ def test_e2_bridge_and_parity():
     print("  [PASS] G-e2-build: margin bridge (1e-4 / 1e-6, fc Stage 2 rebuild passes), missing target, token parity")
 
 
+def test_judge_client_resolves():
+    import scale_lib as S
+    client = L.point_judge_client()
+    assert S.ARM2 == L.ARM2 and (S.ARM2 / "ejudge_api.py") == client and client.is_file()
+    assert L.git_blob(client) == L.EJUDGE_API_BLOB_MAIN, "ejudge_api.py differs from main"
+    print(f"  [PASS] judge client resolves ({client.parent.name}/ejudge_api.py) and its git blob equals main's ({L.EJUDGE_API_BLOB_MAIN[:12]})")
+
+
 def test_guards():
     env = {k: v for k, v in os.environ.items() if k not in ("A2_SMOKE", "A2_DRY", "A2_SMOKE_ARCH", "A2_FAKE_JUDGE")}
     with tempfile.TemporaryDirectory() as td:
@@ -508,6 +516,7 @@ def main():
     test_amendment1_rules()
     test_osa_repro_gate()
     test_e2_bridge_and_parity()
+    test_judge_client_resolves()
     test_guards()
     test_stored_plumbing_reproduces_stage_b()
     if not unit_only:
