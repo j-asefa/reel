@@ -1,6 +1,6 @@
 # Plan (FROZEN v2, approved by windflower under $3.50 cap): Three-Model Benign-Fine-Tune Refusal Screen (`refusal_screen`)
 
-Status: **FROZEN v2** (2026-12-09, frozen by grebe incorporating windflower's three freeze-time additions — (1) 128-token greedy + opening-refusal regex on every fine-tune with binding stem-mismatch agreement guard, (2) pinned Llama-3.1 `date_string = "26 Jul 2024"` plus `ToolACE-8B` own-template sensitivity, and (3) Table 1 column ordering — approved to build, pass G0, and launch at `≤ $3.50` combined hard cap).
+Status: **FROZEN v2 + Option A Pre-Data Amendment** (2026-12-09, frozen by grebe incorporating windflower's three freeze-time additions and Option A amendment before any valid data exists: Hyperbolic H100 rate moved from `$3.49/hr` to `$4.85/hr` after failed Run 1 [`$0.10`, missing `torch` pin, 0 cells written]; to stay strictly inside the `$3.50` combined cap without a further owner round, optional P4 `ToolACE-2-Llama-3.1-8B` is dropped, HF sampled `k` is adjusted from `8 → 4` [analytic stays headline; worst-case MC SE over 160 prompts moves from `≤ 1.40 pp` to `≤ 1.98 pp`], and launch cap is set to `--budget 2.60 --max-hours 0.52` [`max_cost_usd = $2.52`; `$0.10` sunk + `$2.52` GPU + `$0.85` API = `$3.47 ≤ $3.50`]).
 
 ## Goal & Scope
 

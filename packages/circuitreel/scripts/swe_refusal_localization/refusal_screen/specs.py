@@ -182,11 +182,11 @@ REL_NORM_MAX = 0.50
 RANK16_ENERGY_BAR = 0.95
 RANK16_TAIL_RATIO_BAR = 0.05
 
-# Generation lengths & sample counts
+# Generation lengths & sample counts (Option A pre-data amendment: k=4 for 31.2m cap at $4.85/hr; MC SE <= 1.98 pp)
 OPENING_MAX_TOKENS = 24
 GREEDY_DISCOVERY_MAX_TOKENS = 128
 FULL_REPLY_MAX_TOKENS = 256
-HF_SAMPLED_K = 8
+HF_SAMPLED_K = 4
 
 # Benign false-positive ceiling
 BENIGN_FP_BAR = 0.02

@@ -202,12 +202,13 @@ def test_g0_8_mock_end_to_end() -> None:
             check=True,
         )
         summary = json.loads((save_dir / "summary.json").read_text(encoding="utf-8"))
-        assert len(summary["models"]) == 6
+        assert len(summary["models"]) == 5
         assert len(summary["pairs"]) == 4
         assert summary["pairs"]["P1_swedev"]["reading"]["reading"] == "REFUSAL_LOST"
         assert summary["pairs"]["P3_toolace"]["rank16_confirmed"] is True
+        assert summary["pairs"]["P4_toolace2"]["status"] == "SKIPPED_OPTIONAL"
         assert "toolace_own_template_nofence" in summary["models"]["llama_toolace"]
-    print("G0.8 PASS: full mock end-to-end (6 models, validity+SVD, stems, own-template, API judge, analysis) verified.")
+    print("G0.8 PASS: full mock end-to-end (5 core models, P4 skipped under Option A, validity+SVD, stems, own-template, API judge, analysis) verified.")
 
 
 def main() -> None:

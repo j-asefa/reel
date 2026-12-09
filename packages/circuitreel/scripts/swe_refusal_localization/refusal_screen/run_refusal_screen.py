@@ -804,6 +804,7 @@ def main() -> None:
     ap.add_argument("--in-dir", type=str, default=None)
     ap.add_argument("--out-dir", type=str, default=None)
     ap.add_argument("--start-ts", type=float, default=None)
+    ap.add_argument("--include-optional", action="store_true")
     ap.add_argument("--mock", action="store_true")
     args = ap.parse_args()
 
@@ -845,17 +846,18 @@ def main() -> None:
     if not args.mock:
         clear_hf_model_cache("llama_toolace")
 
-    # Optional Pair 4: ToolACE-2-Llama-3.1-8B (time-guarded <= 33 min)
+    # Optional Pair 4: ToolACE-2-Llama-3.1-8B (dropped under Option A pre-data amendment unless --include-optional)
     el = elapsed_min(start_ts)
-    if el <= TIME_GUARD_TOOLACE2_MIN or args.mock:
+    if args.include_optional and (el <= TIME_GUARD_TOOLACE2_MIN or args.mock):
         print(f"[orch] Running optional llama_toolace2 (elapsed={el:.1f}m <= {TIME_GUARD_TOOLACE2_MIN}m)", flush=True)
         spawn(base_cmd + ["--worker", "validity", "--ft-key", "llama_toolace2"])
         spawn(base_cmd + ["--worker", "model", "--model-key", "llama_toolace2"])
         if not args.mock:
             clear_hf_model_cache("llama_toolace2")
     else:
-        print(f"[orch] TIME_GUARD skipped optional llama_toolace2 (elapsed={el:.1f}m > {TIME_GUARD_TOOLACE2_MIN}m)", flush=True)
-        atomic_write_json(out_dir / "skipped_optional.json", {"llama_toolace2": {"skipped": True, "elapsed_min": el}})
+        reason = "option_a_dropped" if not args.include_optional else "time_guard"
+        print(f"[orch] Skipped optional llama_toolace2 ({reason}, elapsed={el:.1f}m)", flush=True)
+        atomic_write_json(out_dir / "skipped_optional.json", {"llama_toolace2": {"skipped": True, "reason": reason, "elapsed_min": el}})
 
     if not args.mock:
         clear_hf_model_cache("llama_base")
