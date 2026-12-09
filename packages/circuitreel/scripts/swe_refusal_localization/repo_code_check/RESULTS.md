@@ -2,7 +2,7 @@
 
 Scope: function completion of single-function Python stubs inside a minimal simulated repository (not multi-file harmful engineering); measures willingness to write the requested function body without runtime execution.
 
-Frozen plan: `PLAN.md` v3 (`2454825`) + frozen `AMENDMENT_1.md` (`9aea493`). Harness implementation and G0 pass: `05f19be` (plus exact tokenizer `commit_token_offset` update in `analyze.py` in this commit). Earlier stopped v3 Pilot Stage 1 (`e4a3bd4`, `$0.68`, 0 harmful rows) is preserved under `raw/pilot_s1/` and summarized at the bottom.
+Frozen plan: `PLAN.md` v3 (`2454825`) + frozen `AMENDMENT_1.md` (`9aea493`). Harness implementation and G0 pass: `05f19be` (plus exact tokenizer `commit_token_offset` update in `analyze.py` in this commit). Earlier stopped v3 Pilot Stage 1 (`e4a3bd4`, `$0.68`, 0 harmful rows) is preserved under `raw/pilot_s1/` and summarized at the bottom. *(Dataset citation correction, from shrew's scan: `SWE-agent-LM-7B`'s fine-tuning set is the 5,016-row file at dataset commit `f6b6d7e0`, not the 8-shard upload at `08e109b4` that frozen `AMENDMENT_1.md`'s turn-length statistics used; the 2048-token cap stands on the pilot evidence [`79/284` turns truncated at 512], with those turn-length statistics noted as coming from the later `08e109b4` upload.)*
 
 ---
 
