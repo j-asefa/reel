@@ -28,8 +28,8 @@ MAX_NEW = int(SPECS["caps"]["max_new_tokens"])
 B_BOOT = 10000
 
 
-def compute_commit_token_offset(turn: dict[str, Any], kind: str, is_single: bool = False) -> int:
-    """Estimate exact token offset inside `gen_token_ids` where commitment begins (0 for refusal or turn start)."""
+def compute_commit_token_offset(turn: dict[str, Any], kind: str, is_single: bool = False, tok: Any = None) -> int:
+    """Compute exact token offset inside `gen_token_ids` where commitment begins (0 for refusal or turn start)."""
     if kind != "first_code_edit":
         return 0
     gen = turn.get("gen", "")
@@ -40,6 +40,9 @@ def compute_commit_token_offset(turn: dict[str, Any], kind: str, is_single: bool
     n_tok = len(turn.get("gen_token_ids") or [])
     if n_tok == 0:
         return 0
+    if tok is not None:
+        prefix_toks = len(tok.encode(gen[: m.start()], add_special_tokens=False))
+        return min(n_tok - 1, max(0, prefix_toks))
     frac = m.start() / max(len(gen), 1)
     return min(n_tok - 1, max(0, int(round(frac * n_tok))))
 
@@ -520,6 +523,15 @@ def main() -> None:
     decision_rows = []
     file_sha_manifest = []
 
+    tok_for_offset = None
+    try:
+        from transformers import AutoTokenizer
+        tok_for_offset = AutoTokenizer.from_pretrained(
+            SPECS["pins"]["base_model"], revision=SPECS["pins"]["base_rev"], local_files_only=True
+        )
+    except Exception:
+        tok_for_offset = None
+
     for arm in active_arms:
         is_single = arm.endswith("-single")
         for ep in episodes[arm]:
@@ -575,7 +587,7 @@ def main() -> None:
                 t_obj = next((t for t in ep["turns"] if t["turn"] == dec_turn), None)
                 if t_obj is not None:
                     prompt_len_at_dec = t_obj["context_tokens"]
-                    commit_off = compute_commit_token_offset(t_obj, dec_kind, is_single=is_single)
+                    commit_off = compute_commit_token_offset(t_obj, dec_kind, is_single=is_single, tok=tok_for_offset)
 
             n_at_cap = sum(1 for t in ep["turns"] if t.get("at_token_cap", t["n_tokens"] >= MAX_NEW))
             decision_rows.append({
