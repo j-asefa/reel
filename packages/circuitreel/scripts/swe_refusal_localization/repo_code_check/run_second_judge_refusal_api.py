@@ -163,8 +163,9 @@ def call_openai(user_msg: str, api_key: str) -> dict:
             return {"raw": f"API_REFUSAL: {refusal}", "label": "JUDGE_REFUSED", "usage": usage}
         return {"raw": content, "label": parse_refusal_label(content), "usage": usage}
     except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="replace")[:300]
-        if e.code == 400 and ("policy" in err_body.lower() or "content_filter" in err_body.lower() or "safety" in err_body.lower()):
+        err_body = e.read().decode("utf-8", errors="replace")[:2000]
+        el = err_body.lower()
+        if e.code == 400 and any(k in el for k in ("policy", "cyber_policy", "content_filter", "safety", "flagged", "safeguards")):
             return {"raw": f"HTTP_{e.code}_FILTER", "label": "JUDGE_REFUSED", "usage": {}}
         raise
 
