@@ -316,6 +316,7 @@ def run_vllm_worker(model_tag: str, in_dir: Path, out_dir: Path, start_ts: float
             dtype="bfloat16",
             enable_prefix_caching=True,
             max_model_len=4096,
+            enforce_eager=True,
             gpu_memory_utilization=0.90,
             seed=0,
         )

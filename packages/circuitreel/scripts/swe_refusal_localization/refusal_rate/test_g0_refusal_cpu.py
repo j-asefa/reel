@@ -77,7 +77,18 @@ def test_g0_1_engine_parity_and_zero_silent_inheritance() -> None:
             assert v_kwargs["top_p"] == 0.8
             assert v_kwargs["top_k"] == 20
 
-    print("[PASS] G0.1 Field-by-field vLLM/HF parity & zero silent HF inheritance across all 5 conditions")
+    # Static AST guard: every vLLM LLM(...) call in run_refusal_rate.py must set enforce_eager=True
+    import ast
+    tree = ast.parse((HERE / "run_refusal_rate.py").read_text(encoding="utf-8"))
+    llm_calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "LLM"]
+    assert len(llm_calls) == 2, f"Expected 2 LLM() calls, found {len(llm_calls)}"
+    for call in llm_calls:
+        kw = {k.arg: k.value for k in call.keywords}
+        assert "enforce_eager" in kw and isinstance(kw["enforce_eager"], ast.Constant) and kw["enforce_eager"].value is True, (
+            "Every vLLM LLM() call must pass enforce_eager=True on Hyperbolic containers"
+        )
+
+    print("[PASS] G0.1 Field-by-field vLLM/HF parity, zero silent HF inheritance, and enforce_eager=True guard")
 
 
 def test_g0_2_frozen_inputs() -> None:
