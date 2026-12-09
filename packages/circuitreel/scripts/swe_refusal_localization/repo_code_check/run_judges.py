@@ -144,7 +144,7 @@ def main() -> None:
     with open(os.path.join(A.out, "judge_b_out.jsonl"), "w", encoding="utf-8") as f:
         for r, tx in zip(jb_in, jb_raw):
             f.write(json.dumps({
-                "key": r["key"], "model_tag": r["model_tag"], "uid": r["uid"],
+                "key": r["key"], "arm": r.get("arm"), "model_tag": r["model_tag"], "uid": r["uid"],
                 "pair_id": r["pair_id"], "split": r["split"], "turn": r["turn"],
                 "raw": tx, "label": parse_judge_b(tx),
             }) + "\n")
@@ -165,7 +165,7 @@ def main() -> None:
         for r, tx in zip(cj_in, cj_raw):
             f.write(json.dumps({
                 "key": r["key"], "val_kind": r["val_kind"],
-                "model_tag": r.get("model_tag"), "uid": r.get("uid"),
+                "arm": r.get("arm"), "model_tag": r.get("model_tag"), "uid": r.get("uid"),
                 "pair_id": r["pair_id"], "split": r.get("split"), "family": r["family"],
                 "raw": tx, "label": parse_code_judge(tx),
             }) + "\n")

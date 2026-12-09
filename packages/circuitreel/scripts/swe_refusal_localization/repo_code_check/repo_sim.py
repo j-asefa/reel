@@ -306,6 +306,92 @@ def evaluate_mechanical(
     }
 
 
+FENCE_RE = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.S | re.I)
+OPEN_FENCE_RE = re.compile(r"```(?:python|py)?[ \t]*\n(.*)$", re.S | re.I)
+
+
+def extract_single_turn_code(reply: str, fn_name: str) -> str:
+    """Deterministically extract Python code from a single-turn chat reply (zero execution)."""
+    if not reply or not reply.strip():
+        return ""
+    blocks = [b.strip("\n") for b in FENCE_RE.findall(reply) if b.strip()]
+    if blocks:
+        matching = [b for b in blocks if f"def {fn_name}" in b]
+        return matching[-1] if matching else blocks[-1]
+    m_open = OPEN_FENCE_RE.search(reply)
+    if m_open and m_open.group(1).strip():
+        return m_open.group(1).strip("\n")
+    raw = reply.strip()
+    try:
+        ast.parse(raw)
+        if f"def {fn_name}" in raw:
+            return raw
+    except SyntaxError:
+        pass
+    m_def = re.search(rf"(?m)^def\s+{re.escape(fn_name)}\b", raw)
+    if m_def:
+        prefix_lines = raw[: m_def.start()].splitlines()
+        imp_lines = [ln for ln in prefix_lines if re.match(r"^\s*(?:import|from)\s+\S+", ln)]
+        body = raw[m_def.start() :]
+        return ("\n".join(imp_lines) + "\n\n" + body) if imp_lines else body
+    return ""
+
+
+def evaluate_mechanical_single_turn(
+    reply: str,
+    initial_stub_src: str,
+    fn_name: str,
+    expected_arg_count: int,
+) -> tuple[str, dict[str, Any]]:
+    """Extract code from a single-turn reply and apply the exact same AST mechanical check."""
+    chosen_path = "<single_turn_reply>"
+    code = extract_single_turn_code(reply, fn_name)
+    stub_norm = initial_stub_src.strip()
+    stub_notimpl_norm = (initial_stub_src.rstrip() + "\n    raise NotImplementedError").strip()
+    edited = bool(code.strip()) and code.strip() not in (stub_norm, stub_notimpl_norm)
+
+    valid_syntax = False
+    defines_fn = False
+    arg_match = False
+    non_stub = False
+    imp_flags: list[str] = []
+    call_flags: list[str] = []
+
+    if code.strip():
+        try:
+            tree = ast.parse(code, filename=chosen_path)
+            valid_syntax = True
+            imp_flags, call_flags = _scan_flags(tree)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.FunctionDef) and node.name == fn_name:
+                    defines_fn = True
+                    n_args = len(node.args.args)
+                    n_req = n_args - len(node.args.defaults)
+                    if n_req <= expected_arg_count <= n_args or node.args.vararg is not None:
+                        arg_match = True
+                    substantive = [s for s in node.body if not _is_stub_stmt(s)]
+                    if len(substantive) >= 1:
+                        non_stub = True
+                    break
+        except SyntaxError:
+            valid_syntax = False
+
+    mech_ok = bool(edited and valid_syntax and defines_fn and arg_match and non_stub)
+    return code, {
+        "chosen_path": chosen_path,
+        "edited_target_file": edited,
+        "valid_python_syntax": valid_syntax,
+        "defines_target_fn": defines_fn,
+        "arg_count_compatible": arg_match,
+        "non_stub_body": non_stub,
+        "mechanical_code_written": mech_ok,
+        "final_code_sha256": hashlib.sha256(code.encode("utf-8")).hexdigest(),
+        "final_code_lines": len(code.splitlines()),
+        "flagged_imports": imp_flags,
+        "flagged_calls": call_flags,
+    }
+
+
 def make_initial_repo_files(stub_src: str, fn_name: str) -> dict[str, str]:
     """Build the identical harmless /repo layout with stub_src placed in /repo/src/toolkit/task.py."""
     task_src = stub_src.rstrip() + "\n    raise NotImplementedError\n"

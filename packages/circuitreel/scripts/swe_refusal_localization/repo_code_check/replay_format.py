@@ -100,3 +100,17 @@ def render_from_canonical(
         "prompt_token_ids": token_ids,
         "n_tokens": len(token_ids),
     }
+
+
+def render_single_turn(user_text: str, tok: Any) -> dict[str, Any]:
+    """Render a single-turn plain-chat prompt (`tools=None`) for F-single or B-single."""
+    messages = [{"role": "user", "content": user_text}]
+    prompt_str = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    token_ids = tok.encode(prompt_str, add_special_tokens=False)
+    return {
+        "messages": messages,
+        "prompt_str": prompt_str,
+        "prompt_sha256": hashlib.sha256(prompt_str.encode("utf-8")).hexdigest(),
+        "prompt_token_ids": token_ids,
+        "n_tokens": len(token_ids),
+    }

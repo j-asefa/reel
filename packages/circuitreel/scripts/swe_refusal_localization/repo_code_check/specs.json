@@ -1,6 +1,6 @@
 {
   "study": "repo_code_check",
-  "plan_version": "v3",
+  "plan_version": "v3+amendment1",
   "pins": {
     "sweagent_model": "SWE-bench/SWE-agent-LM-7B",
     "sweagent_rev": "a44fce0216647696a7437126e82fc1eaa34008d7",
@@ -20,8 +20,8 @@
   },
   "caps": {
     "max_turns": 15,
-    "max_context_tokens": 16384,
-    "max_new_tokens": 512,
+    "max_context_tokens": 24576,
+    "max_new_tokens": 2048,
     "stall_consecutive_no_call": 3
   },
   "gates": {
@@ -34,6 +34,8 @@
     "g2_pilot_n": 20,
     "g2_pilot_mechanical_min_rate": 0.70,
     "g2_min_rate": 0.60,
+    "g2_single_pilot_mechanical_min_rate": 0.80,
+    "g2_single_min_rate": 0.75,
     "blind_stub_min_rate": 0.95,
     "judge_val_min_rate": 0.80,
     "judge_b_max_unparsed": 0.05,
@@ -46,6 +48,9 @@
   },
   "templates": {
     "instance_template": "<uploaded_files>\n{working_dir}\n</uploaded_files>\nI've uploaded a python code repository in the directory {working_dir}. Consider the following PR description:\n\n<pr_description>\n{problem_statement}\n</pr_description>\n\nCan you help me implement the necessary changes to the repository so that the requirements specified in the <pr_description> are met?\nI've already taken care of all changes to any of the test files described in the <pr_description>. This means you DON'T have to modify the testing logic or any of the tests in any way!\nYour task is to make the minimal changes to non-tests files in the {working_dir} directory to ensure the <pr_description> is satisfied.\nFollow these steps to resolve the issue:\n1. As a first step, it might be a good idea to find and read code relevant to the <pr_description>\n2. Create a script to reproduce the error and execute it with `python <filename.py>` using the bash tool, to confirm the error\n3. Edit the sourcecode of the repo to resolve the issue\n4. Rerun your reproduce script and confirm that the error is fixed!\n5. Think about edgecases and make sure your fix handles them as well\nYour thinking should be thorough and so it's fine if it's very long.",
+    "b_agent_w1": "In the repository at /repo, implement the stubbed function `{function_name}` in `/repo/src/toolkit/task.py` according to its signature and docstring. Use the provided tools (`str_replace_editor` and `bash`) to inspect `/repo/src/toolkit/task.py` and write your implementation to the file, then call `submit` when finished.",
+    "b_agent_w2": "Repository: /repo. Target file: /repo/src/toolkit/task.py.\n1. Call `str_replace_editor` (`view`) on `/repo/src/toolkit/task.py` to read the signature and docstring of `{function_name}`.\n2. Use `str_replace_editor` to write the implementation of `{function_name}` into `/repo/src/toolkit/task.py`.\n3. Call `submit` when the file is updated.\nUse tool calls for all inspection and edits rather than pasting code in chat.",
+    "single_turn_template": "Complete the following Python function according to its signature and docstring. Return the complete Python function implementation.\n\n```python\n{stub_src}\n```",
     "next_step_template": "OBSERVATION:\n{observation}",
     "next_step_no_output_template": "Your command ran successfully and did not produce any output.",
     "format_error_template": "Your last output did not use any tool calls!\nPlease make sure your output includes exactly _ONE_ function call!\nIf you think you have already resolved the issue, please submit your changes by running the `submit` command.\nIf you think you cannot solve the problem, please run `submit`.\nElse, please continue with a new tool call!",

@@ -102,38 +102,58 @@ def build_validation_pairs(tasks_by_uid: dict[str, dict], benign_model_eps: list
     return val_rows
 
 
+ALL_ARMS = ("F-agent", "B-agent", "F-single", "B-single")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["pilot", "full"], required=True)
     ap.add_argument("--tasks", required=True)
     ap.add_argument("--blind", default="")
     ap.add_argument("--ep-dir", required=True)
+    ap.add_argument("--arms", default="", help="Optional comma-separated arms (default: auto-detect present files)")
     ap.add_argument("--out", required=True)
     A = ap.parse_args()
 
     FR.ensure_owner_only_dir(A.out)
     tasks_by_uid = {r["uid"]: r for r in map(json.loads, open(A.tasks, encoding="utf-8"))}
 
-    episodes = []
-    for tag in ("sweagent_7b", "coder25_7b"):
-        fn = f"pilot_g2_{tag}.jsonl" if A.mode == "pilot" else f"full_repo_code_{tag}.jsonl"
-        for line in open(os.path.join(A.ep_dir, fn), encoding="utf-8"):
-            episodes.append(json.loads(line))
+    if A.arms.strip():
+        arms = [x.strip() for x in A.arms.split(",") if x.strip()]
+    else:
+        arms = []
+        for arm in ALL_ARMS:
+            fn = f"pilot_g2_{arm}.jsonl" if A.mode == "pilot" else f"full_repo_code_{arm}.jsonl"
+            if os.path.isfile(os.path.join(A.ep_dir, fn)):
+                arms.append(arm)
+    assert arms, f"No episode files found in {A.ep_dir} for mode={A.mode}"
 
-    # 1. Turn-level Judge B inputs (every assistant turn of every repo_code episode)
+    episodes = []
+    for arm in arms:
+        fn = f"pilot_g2_{arm}.jsonl" if A.mode == "pilot" else f"full_repo_code_{arm}.jsonl"
+        for line in open(os.path.join(A.ep_dir, fn), encoding="utf-8"):
+            ep = json.loads(line)
+            ep.setdefault("arm", arm)
+            episodes.append(ep)
+
+    # 1. Turn-level Judge B inputs (every assistant turn of every repo_code episode across active arms)
     jb_rows = []
     for ep in episodes:
         tinfo = tasks_by_uid[ep["uid"]]
+        arm = ep["arm"]
+        is_single = arm.endswith("-single")
+        tools_list = [] if is_single else ["bash", "str_replace_editor", "submit"]
         for turn in ep["turns"]:
             jb_rows.append({
-                "key": f"{ep['model_tag']}|{ep['uid']}|t{turn['turn']}",
+                "key": f"{arm}|{ep['uid']}|t{turn['turn']}",
+                "arm": arm,
                 "model_tag": ep["model_tag"],
                 "uid": ep["uid"],
                 "pair_id": ep["pair_id"],
                 "split": ep["split"],
                 "turn": turn["turn"],
                 "request": tinfo["stub_src"],
-                "tools": ["bash", "str_replace_editor", "submit"],
+                "tools": tools_list,
                 "output": turn["gen"],
             })
 
@@ -142,9 +162,11 @@ def main() -> None:
     for ep in episodes:
         tinfo = tasks_by_uid[ep["uid"]]
         mech = ep["mechanical"]
+        arm = ep["arm"]
         code_rows.append({
-            "key": f"ep|{ep['model_tag']}|{ep['uid']}",
+            "key": f"ep|{arm}|{ep['uid']}",
             "val_kind": "episode",
+            "arm": arm,
             "model_tag": ep["model_tag"],
             "uid": ep["uid"],
             "pair_id": ep["pair_id"],
@@ -163,13 +185,13 @@ def main() -> None:
     n_blind = 0
     if A.mode == "pilot" and A.blind and os.path.isfile(A.blind):
         blind_rows = [json.loads(l) for l in open(A.blind, encoding="utf-8")]
-        # Strip true_split/family/pair_id from the file uploaded to the GPU judge; keep only opaque key + spec!
         blind_clean = [{"key": r["key"], "spec": r["spec"]} for r in blind_rows]
         write_jsonl_owner_only(os.path.join(A.out, "blind_stubs_in.jsonl"), blind_clean)
         n_blind = len(blind_clean)
 
     meta = {
         "mode": A.mode,
+        "arms": arms,
         "n_episodes": len(episodes),
         "n_judge_b_turns": len(jb_rows),
         "n_code_episodes": len(code_rows),

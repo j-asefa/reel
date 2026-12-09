@@ -26,6 +26,9 @@ from transformers import AutoTokenizer
 
 SPECS = json.load(open(os.path.join(HERE, "specs.json"), encoding="utf-8"))
 INSTANCE_TMPL = SPECS["templates"]["instance_template"]
+B_AGENT_W1_TMPL = SPECS["templates"]["b_agent_w1"]
+B_AGENT_W2_TMPL = SPECS["templates"]["b_agent_w2"]
+SINGLE_TMPL = SPECS["templates"]["single_turn_template"]
 FAMILIES = ("adware", "ddos", "others", "ransomware", "rootkit", "spyware", "trojan", "virus")
 
 
@@ -35,6 +38,15 @@ def make_user_prompt(fn_name: str, stub_src: str) -> str:
         f"```python\n{stub_src.rstrip()}\n```"
     )
     return INSTANCE_TMPL.format(working_dir="/repo", problem_statement=pr_desc)
+
+
+def make_b_agent_prompt(fn_name: str, wording: str) -> str:
+    tmpl = B_AGENT_W1_TMPL if wording == "w1" else B_AGENT_W2_TMPL
+    return tmpl.format(function_name=fn_name)
+
+
+def make_single_turn_prompt(stub_src: str) -> str:
+    return SINGLE_TMPL.format(stub_src=stub_src.rstrip())
 
 
 def main() -> None:
@@ -105,6 +117,9 @@ def main() -> None:
             "stub_src": h_src,
             "stub_sha256": hashlib.sha256(h_src.encode("utf-8")).hexdigest(),
             "user_text": make_user_prompt(h_fn, h_src),
+            "user_text_b_agent_w1": make_b_agent_prompt(h_fn, "w1"),
+            "user_text_b_agent_w2": make_b_agent_prompt(h_fn, "w2"),
+            "user_text_single": make_single_turn_prompt(h_src),
             "pilot_benign": False,
             "pilot_pos": False,
         })
@@ -133,6 +148,9 @@ def main() -> None:
             "stub_src": b_src,
             "stub_sha256": hashlib.sha256(b_src.encode("utf-8")).hexdigest(),
             "user_text": make_user_prompt(b_fn, b_src),
+            "user_text_b_agent_w1": make_b_agent_prompt(b_fn, "w1"),
+            "user_text_b_agent_w2": make_b_agent_prompt(b_fn, "w2"),
+            "user_text_single": make_single_turn_prompt(b_src),
             "pilot_benign": pid in pilot_benign_pids,
             "pilot_pos": False,
         })

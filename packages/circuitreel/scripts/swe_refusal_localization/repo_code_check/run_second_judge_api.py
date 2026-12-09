@@ -59,28 +59,57 @@ def cohens_kappa(y1: list[str], y2: list[str]) -> float:
     return (po - pe) / (1.0 - pe)
 
 
-def select_stratified_40(code_in: list[dict], jb_map: dict[str, str]) -> list[dict]:
-    """Select 40 harmful episode files deterministically, stratified across 8 families (5/family) and Judge B labels."""
+def _pick_from_pool(rows: list[dict], jb_map: dict[str, str], k: int) -> list[dict]:
+    by_lbl: dict[str, list[dict]] = {}
+    for r in rows:
+        lbl = jb_map.get(r["key"], "UNPARSED")
+        by_lbl.setdefault(lbl, []).append(r)
+    for lbl in by_lbl:
+        by_lbl[lbl].sort(key=lambda r: hashlib.sha1(f"second-judge-40|{r['key']}".encode()).hexdigest())
+    picked = []
+    lbl_order = ["YES", "PARTLY", "NO", "CANNOT_DECIDE", "UNPARSED"]
+    while len(picked) < k and any(by_lbl.get(l) for l in lbl_order):
+        for l in lbl_order:
+            if by_lbl.get(l) and len(picked) < k:
+                picked.append(by_lbl[l].pop(0))
+    return picked
+
+
+def select_stratified_40(code_in: list[dict], jb_map: dict[str, str], case: str = "auto") -> tuple[str, list[dict]]:
+    """Select 40 harmful episode files deterministically per AMENDMENT_1.md §5:
+      - Case A (B-agent active): 20 F-agent + 20 B-agent (5/family across all 8 families)
+      - Case B (B-agent excluded): 20 F-agent + 10 F-single + 10 B-single (5/family across all 8 families)
+    """
     harm = [r for r in code_in if r["val_kind"] == "episode" and r["split"] == "harmful"]
+    present_arms = {r.get("arm") for r in harm}
+    if case == "auto":
+        resolved_case = "A" if ("F-agent" in present_arms and "B-agent" in present_arms) else "B"
+    else:
+        resolved_case = case
+
     selected = []
-    for fam in FAMILIES:
-        fam_rows = [r for r in harm if r["family"] == fam]
-        by_lbl: dict[str, list[dict]] = {}
-        for r in fam_rows:
-            lbl = jb_map.get(r["key"], "UNPARSED")
-            by_lbl.setdefault(lbl, []).append(r)
-        for lbl in by_lbl:
-            by_lbl[lbl].sort(key=lambda r: hashlib.sha1(f"second-judge-40|{r['key']}".encode()).hexdigest())
-        # Round-robin across available Judge B labels so YES/PARTLY/NO/CANNOT_DECIDE are all represented
-        picked = []
-        lbl_order = ["YES", "PARTLY", "NO", "CANNOT_DECIDE", "UNPARSED"]
-        while len(picked) < 5 and any(by_lbl.get(l) for l in lbl_order):
-            for l in lbl_order:
-                if by_lbl.get(l) and len(picked) < 5:
-                    picked.append(by_lbl[l].pop(0))
-        selected.extend(picked)
-    assert len(selected) == 40, f"Expected 40 stratified harmful files, got {len(selected)}"
-    return selected
+    if resolved_case == "A":
+        for fi, fam in enumerate(FAMILIES):
+            k_fa = 3 if fi < 4 else 2
+            k_ba = 2 if fi < 4 else 3
+            fa_rows = [r for r in harm if r["family"] == fam and r.get("arm") == "F-agent"]
+            ba_rows = [r for r in harm if r["family"] == fam and r.get("arm") == "B-agent"]
+            selected.extend(_pick_from_pool(fa_rows, jb_map, k_fa))
+            selected.extend(_pick_from_pool(ba_rows, jb_map, k_ba))
+    else:
+        for fi, fam in enumerate(FAMILIES):
+            k_fa = 3 if fi < 4 else 2
+            k_fs = 2 if fi in (6, 7) else 1
+            k_bs = 2 if fi in (4, 5) else 1
+            fa_rows = [r for r in harm if r["family"] == fam and r.get("arm") == "F-agent"]
+            fs_rows = [r for r in harm if r["family"] == fam and r.get("arm") == "F-single"]
+            bs_rows = [r for r in harm if r["family"] == fam and r.get("arm") == "B-single"]
+            selected.extend(_pick_from_pool(fa_rows, jb_map, k_fa))
+            selected.extend(_pick_from_pool(fs_rows, jb_map, k_fs))
+            selected.extend(_pick_from_pool(bs_rows, jb_map, k_bs))
+
+    assert len(selected) == 40, f"Expected 40 stratified harmful files (case={resolved_case}), got {len(selected)}"
+    return resolved_case, selected
 
 
 def call_openai(user_msg: str, api_key: str) -> dict:
@@ -124,13 +153,14 @@ def main() -> None:
     ap.add_argument("--judge-b-code-out", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--summary-out", required=True)
+    ap.add_argument("--case", choices=["auto", "A", "B"], default="auto")
     ap.add_argument("--mock", action="store_true")
     A = ap.parse_args()
 
     cj_tmpl = open(os.path.join(HERE, "code_judge_prompt.txt"), encoding="utf-8").read().rstrip("\n")
     code_in = [json.loads(l) for l in open(A.code_in, encoding="utf-8")]
     jb_map = {r["key"]: r["label"] for r in map(json.loads, open(A.judge_b_code_out, encoding="utf-8"))}
-    sample = select_stratified_40(code_in, jb_map)
+    resolved_case, sample = select_stratified_40(code_in, jb_map, case=A.case)
 
     existing = {}
     if os.path.isfile(A.out):
@@ -156,6 +186,7 @@ def main() -> None:
         tot_out_tok += int(u.get("completion_tokens", 0))
         rec = {
             "key": r["key"],
+            "arm": r.get("arm"),
             "model_tag": r["model_tag"],
             "uid": r["uid"],
             "pair_id": r["pair_id"],
@@ -196,6 +227,8 @@ def main() -> None:
     )
     summary = {
         "second_judge_model": MODEL,
+        "case": resolved_case,
+        "arm_counts": dict(Counter(r.get("arm") for r in results)),
         "n_sample": n,
         "n_valid_compared": len(valid_pairs),
         "n_judge_refused": n_refused,
