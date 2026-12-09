@@ -15,9 +15,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from . import orchestrate
+from . import launchjob as guard_mod, orchestrate
 from .index import state_dir
-from .launchjob import rentguard_bin
 
 INSTALL = "run install.sh from the repository's root with --providers, or see docs/first-run.md"
 
@@ -184,7 +183,48 @@ def modal(deep: bool) -> dict:
     return out
 
 
-def hyperbolic(deep: bool) -> dict:
+def _guard_report() -> dict:
+    res = guard_mod.resolve_rentguard()
+    hyp = guard_mod.check_rentguard_compatibility(
+        res["path"],
+        "start",
+        guard_mod.HYPERBOLIC_START_FLAGS + guard_mod.HYPERBOLIC_HANG_FLAGS,
+        version=res["version"],
+        cloud="hyperbolic",
+        source=res["source"],
+    )
+    lam = guard_mod.check_rentguard_compatibility(
+        res["path"],
+        "attach",
+        guard_mod.LAMBDA_ATTACH_FLAGS,
+        version=res["version"],
+        cloud="lambda",
+        source=res["source"],
+    )
+    warnings: list[str] = []
+    if res.get("warning"):
+        warnings.append(res["warning"])
+    if res.get("shadow_warning"):
+        warnings.append(res["shadow_warning"])
+    if res["path"]:
+        for chk in (hyp, lam):
+            if not chk["ok"] and chk.get("error"):
+                warnings.append(chk["error"])
+    return {
+        "rentguard": res["path"],
+        "installed": bool(res["path"]),
+        "source": res["source"],
+        "version": res["version"],
+        "install_path": res["install_path"],
+        "path_first": res["path_first"],
+        "path_shadow": res["path_shadow"],
+        "compatible": hyp["ok"] and lam["ok"],
+        "checks": {"hyperbolic": hyp, "lambda": lam},
+        "warnings": warnings,
+    }
+
+
+def hyperbolic(deep: bool, guard_info: Optional[dict] = None) -> dict:
     from . import hyperjob
     out = {"how": "reel's own driver over Hyperbolic's API", "problems": [], "notes": []}
     try:
@@ -206,12 +246,14 @@ def hyperbolic(deep: bool) -> dict:
             out["notes"].append("rentable now: " + ", ".join(sorted({f"{o['count']}x {o['gpu']} ${o['usd_per_hour']}/h" for o in offers})[:6]))
         except hyperjob.ApiError as e:
             out["problems"].append(_problem(str(e)[:200], f"check the API key, and that {key}.pub is saved on the Hyperbolic account"))
-    if not rentguard_bin():
-        out["problems"].append(_problem("rentguard is not installed, and a Hyperbolic machine never shuts itself down", INSTALL))
+    g = guard_info if guard_info is not None else _guard_report()
+    hyp_chk = g["checks"]["hyperbolic"]
+    if not hyp_chk["ok"]:
+        out["problems"].append(_problem(hyp_chk["error"], hyp_chk["fix"] or INSTALL))
     return out
 
 
-def skypilot(deep: bool) -> dict:
+def skypilot(deep: bool, guard_info: Optional[dict] = None) -> dict:
     """Lambda and the other clouds SkyPilot reaches."""
     out = {"how": "SkyPilot", "problems": [], "notes": [], "clouds": []}
     tool = orchestrate.find_tool("sky", "REEL_SKY")
@@ -228,21 +270,27 @@ def skypilot(deep: bool) -> dict:
         out["clouds"] = enabled or out["clouds"]
         if code != 0 and not out["clouds"]:
             out["problems"].append(_problem("sky check found no cloud it can use", f"{tool} check, and follow what it says"))
+    g = guard_info if guard_info is not None else _guard_report()
     if not out["clouds"]:
         out["problems"].append(_problem("no cloud credentials SkyPilot can use were found",
                                         "for Lambda: put the API key in ~/.lambda_cloud/lambda_keys as `api_key = ...`; "
                                         f"then {tool} check"))
-    elif "lambda" in out["clouds"] and rentguard_bin() and not (
-            os.environ.get("LAMBDA_API_KEY") or Path("~/.config/rentguard/lambda.env").expanduser().is_file()):
-        out["notes"].append("rentguard cannot watch Lambda machines until its own copy of the key is in "
-                            "~/.config/rentguard/lambda.env as LAMBDA_API_KEY=...; launches work without it, unguarded")
+    elif "lambda" in out["clouds"]:
+        lam_chk = g["checks"]["lambda"]
+        if not lam_chk["ok"]:
+            out["problems"].append(_problem(lam_chk["error"], lam_chk["fix"] or INSTALL))
+        elif not (os.environ.get("LAMBDA_API_KEY") or Path("~/.config/rentguard/lambda.env").expanduser().is_file()):
+            out["problems"].append(_problem(
+                "rentguard cannot watch Lambda machines until LAMBDA_API_KEY is configured (Lambda launches fail closed without a watcher)",
+                "put LAMBDA_API_KEY=... in ~/.config/rentguard/lambda.env (chmod 600)",
+            ))
     return out
 
 
 def check(deep: bool = False) -> dict:
     """The whole report: ``ready`` lists the providers a launch can use now, ``next`` says what to do."""
-    providers = {"modal": modal(deep), "hyperbolic": hyperbolic(deep), "lambda": skypilot(deep)}
-    guard = rentguard_bin()
+    guard_info = _guard_report()
+    providers = {"modal": modal(deep), "hyperbolic": hyperbolic(deep, guard_info), "lambda": skypilot(deep, guard_info)}
     spend = orchestrate.spend_allowed()
     try:
         state_dir().mkdir(parents=True, exist_ok=True)
@@ -282,7 +330,7 @@ def check(deep: bool = False) -> dict:
     else:
         nxt.append(f"ready to launch on {', '.join(rentable)}")
     return {"schema": "reel.setup/1", "as_of": time.time(), "deep": deep, "ready": ready, "rentable": rentable, "providers": providers,
-            "spend_allowed": spend, "guard": {"rentguard": guard, "installed": bool(guard)}, "install": install_info(), "here": here, "next": nxt}
+            "spend_allowed": spend, "guard": guard_info, "install": install_info(), "here": here, "next": nxt}
 
 
 def text(report: dict) -> str:
@@ -302,7 +350,15 @@ def text(report: dict) -> str:
             lines.append(f"  note:    {note}")
         if p.get("clouds"):
             lines.append(f"  clouds:  {', '.join(p['clouds'])}")
-    lines.append(f"\nguard: {'rentguard at ' + report['guard']['rentguard'] if report['guard']['installed'] else 'rentguard NOT installed: only the launch job and the provider end a run'}")
+    g = report["guard"]
+    if g["installed"]:
+        ver = f" ({g['version']})" if g.get("version") else ""
+        src = f" [{g['source']}]" if g.get("source") else ""
+        lines.append(f"\nguard: rentguard at {g['rentguard']}{ver}{src}")
+    else:
+        lines.append("\nguard: rentguard NOT installed: Hyperbolic and Lambda launches will refuse to rent")
+    for w in g.get("warnings") or []:
+        lines.append(f"  warning: {w}")
     lines.append(f"spending: {'allowed for this process' if report['spend_allowed'] else 'not allowed (REEL_ALLOW_SPEND is not 1): launches only plan'}")
     if not report["deep"]:
         lines.append("this looked at what is installed and which keys are present; `reel doctor --deep` also asks each provider")

@@ -49,8 +49,18 @@ def rentguard(tmp_path, monkeypatch):
     script.parent.mkdir()
     script.write_text(f"""#!{sys.executable}
 import json, os, sys, time
-open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + "\\n")
-prefix = sys.argv[sys.argv.index("--name-prefix") + 1]
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.2.0 (lambda-fake)")
+    sys.exit(0)
+if "--help" in a:
+    if a and a[0] == "attach":
+        print("usage: rentguard attach --provider --name-prefix --every --until-gone --give-up-after --follow --key")
+    elif a and a[0] == "start":
+        print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --active-boot-grace --sync-source --sync-out --follow --hang-minutes --progress-path")
+    sys.exit(0)
+open({str(calls)!r}, "a").write(" ".join(a) + "\\n")
+prefix = a[a.index("--name-prefix") + 1]
 watch = os.path.join({str(home)!r}, "watches", "lambda-abc123")
 os.makedirs(watch, exist_ok=True)
 gone = os.path.exists({str(tmp_path / 'rental-gone')!r})          # the rental was ended from outside, and rentguard saw it
@@ -165,7 +175,7 @@ def test_launch_only_plans_unless_the_owner_allowed_spending(index, sky, monkeyp
 def test_a_confirmed_launch_copies_the_run_back_and_tears_the_machine_down(index, sky, monkeypatch):
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
     monkeypatch.setattr(mirror, "SSH", "ssh")
-    out = orchestrate.launch(index, "l1", gpu="A10", max_hours=1, budget_usd=5, template="lora", confirm_spend=True)
+    out = orchestrate.launch(index, "l1", gpu="A10", cloud="aws", max_hours=1, budget_usd=5, template="lora", confirm_spend=True)
     assert out.started and out.job.kind == "launch"
     plan_path = Path(out.job.run_dir) / "launch-plan.json"
     plan = json.loads(plan_path.read_text())
@@ -182,7 +192,7 @@ def test_a_confirmed_launch_copies_the_run_back_and_tears_the_machine_down(index
     calls = sky["calls"]()
     assert any(c.startswith(f"launch -y -c {plan['cluster']} --detach-run --down") for c in calls)
     assert calls[-1] == f"down -y {plan['cluster']}"
-    assert orchestrate.launch(index, "l1", gpu="A10", max_hours=1, budget_usd=5, template="lora", confirm_spend=True).job.job_id == out.job.job_id
+    assert orchestrate.launch(index, "l1", gpu="A10", cloud="aws", max_hours=1, budget_usd=5, template="lora", confirm_spend=True).job.job_id == out.job.job_id
     assert sum(c.startswith("launch") for c in sky["calls"]()) == 1              # asked twice, rented once
 
     events.sync(index)                                           # the copied run registered itself
@@ -245,7 +255,7 @@ def nowhere_on_disk(root: Path, value: str = SECRET) -> bool:
     return not any(value in p.read_text(errors="ignore") for p in root.rglob("*") if p.is_file())
 
 
-def test_pass_env_takes_names_of_tracker_variables_and_gives_skypilot_the_names_only(index, sky, monkeypatch):
+def test_pass_env_takes_names_of_tracker_variables_and_gives_skypilot_the_names_only(index, sky, rentguard, monkeypatch):
     """The value of a passed variable is in no plan, task file, record or log here: SkyPilot reads it from the
     launch job's environment when it launches."""
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
@@ -288,7 +298,7 @@ def test_pass_env_on_modal_is_a_secret_read_when_the_app_starts(index, modal, mo
     assert "SECRETS = [modal.Secret.from_local_environ([])] if [] else []" in bare["modal_app_py"]
 
 
-def test_a_launch_that_fails_still_tears_down(index, sky, monkeypatch):
+def test_a_launch_that_fails_still_tears_down(index, sky, rentguard, monkeypatch):
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
     (sky["tmp"] / "launch-fails").write_text("")
     out = orchestrate.launch(index, "l1", gpu="A10", max_hours=1, budget_usd=5, template="lora", confirm_spend=True)
@@ -303,7 +313,7 @@ def test_a_launch_that_fails_still_tears_down(index, sky, monkeypatch):
         orchestrate.terminate(index, "x; rm", "term2")
 
 
-def test_a_job_that_dies_on_the_machine_ends_the_rental_at_once(index, sky, monkeypatch):
+def test_a_job_that_dies_on_the_machine_ends_the_rental_at_once(index, sky, rentguard, monkeypatch):
     """The script on the rented machine exits before it records anything (setup failed, or torch cannot see the GPU).
     The launch job notices from `sky queue` and tears down; it does not wait out max_hours."""
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
@@ -322,7 +332,7 @@ def test_a_job_that_dies_on_the_machine_ends_the_rental_at_once(index, sky, monk
     assert "sees a GPU" in plan["run"] and "torch==2.14.1+cu126" in plan["setup"] and plan["environment"]["torch"] == "2.14.1+cu126"
 
 
-def test_a_machine_torn_down_from_outside_ends_the_launch_at_once(index, sky, monkeypatch):
+def test_a_machine_torn_down_from_outside_ends_the_launch_at_once(index, sky, rentguard, monkeypatch):
     """`terminate` on a real Slurm launch cancelled the job in ten seconds, and the launch job went on saying
     "training" for eleven minutes, until max_hours. SkyPilot says the cluster does not exist, with exit code 0."""
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
@@ -377,6 +387,81 @@ def test_a_rental_rentguard_saw_end_is_not_recorded_as_ended_by_rentguard(index,
     until(index, out.job.job_id, ("done", "failed"), seconds=60)
     ending = json.loads((Path(out.job.run_dir) / "launch.json").read_text())["ending"]
     assert ending == launchjob.GONE + "; rentguard saw the rental end"
+
+
+def test_lambda_launch_refuses_incompatible_or_missing_rentguard_before_renting(index, sky, monkeypatch, tmp_path):
+    """Lambda is a guarded cloud with no autodown: reel must refuse before calling `sky launch` when rentguard
+    is disabled or lacks required `attach` flags."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    with pytest.raises(runs.ReelError, match="REEL_RENTGUARD=off.*nothing was rented"):
+        orchestrate.launch(index, "lam-off", gpu="A10", cloud="lambda", max_hours=1, budget_usd=5,
+                           template="lora", confirm_spend=True)
+
+    old_rg = tmp_path / "old-rg"
+    old_rg.write_text(f"""#!{sys.executable}
+import sys
+if sys.argv[1:] == ["--version"]:
+    print("rentguard 0.0.1 (old)")
+    sys.exit(0)
+if "--help" in sys.argv[1:]:
+    print("usage: rentguard attach --provider --name-prefix --every")
+    sys.exit(0)
+sys.exit(2)
+""")
+    old_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(old_rg))
+    with pytest.raises(runs.ReelError) as exc:
+        orchestrate.launch(index, "lam-old", gpu="A10", cloud="lambda", max_hours=1, budget_usd=5,
+                           template="lora", confirm_spend=True)
+    msg = str(exc.value)
+    assert str(old_rg) in msg and "--until-gone" in msg and "--give-up-after" in msg and "nothing was rented" in msg
+    assert not any(c.startswith("launch") for c in sky["calls"]())
+
+
+def test_lambda_launchjob_tears_down_immediately_when_guard_fails_after_rent(index, sky, monkeypatch, tmp_path):
+    """If `rentguard attach` passes pre-rent --help checks then exits after `sky launch` without reaching watching,
+    launchjob must tear down the cluster immediately and exit non-zero."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    home = tmp_path / "rg-home-empty"
+    home.mkdir()
+    monkeypatch.setenv("RENTGUARD_HOME", str(home))
+    sky_calls_file = sky["tmp"] / "sky-calls.txt"
+    fail_rg = tmp_path / "rg-die-after-launch"
+    fail_rg.write_text(f"""#!{sys.executable}
+import os, sys, time
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.2.0 (die-later)")
+    sys.exit(0)
+if "--help" in a:
+    print("usage: rentguard attach --provider --name-prefix --every --until-gone --give-up-after --follow --key")
+    sys.exit(0)
+# Stay alive through the pre-launch check, then fail once `sky launch` has been invoked.
+deadline = time.time() + 10.0
+while time.time() < deadline:
+    if os.path.exists({str(sky_calls_file)!r}) and "launch " in open({str(sky_calls_file)!r}).read():
+        break
+    time.sleep(0.02)
+print("rentguard attach: failed to authenticate", file=sys.stderr)
+sys.exit(1)
+""")
+    fail_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(fail_rg))
+
+    out = orchestrate.launch(index, "lam-fail-post", gpu="A10", cloud="lambda", max_hours=1, budget_usd=5,
+                             template="lora", confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(remote=str(sky["remote"]), copy_every_s=0.3)
+    plan_path.write_text(json.dumps(plan))
+    ended = until(index, out.job.job_id, ("done", "failed"), seconds=60)
+    rec = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert ended.state == "failed" and ended.exit_code == 1
+    assert rec["state"] == "failed" and rec["teardown"] == "ok"
+    assert rec["rentguard_bin"] == str(fail_rg) and rec["rentguard_version"] == "rentguard 0.2.0 (die-later)"
+    assert "rentguard failed to watch" in rec["ending"]
+    assert sky["calls"]()[-1] == f"down -y {plan['cluster']}"
 
 
 # ------------------------------------------------------------------ the pinned environment
@@ -795,7 +880,7 @@ def test_a_modal_probe_that_fails_delivers_nothing(index, modal, recorded, monke
     assert not (recorded["dir"] / "run.json").exists()
 
 
-def test_a_skypilot_probe_ends_when_its_job_succeeds_and_tears_the_machine_down(index, sky, recorded, monkeypatch):
+def test_a_skypilot_probe_ends_when_its_job_succeeds_and_tears_the_machine_down(index, sky, rentguard, recorded, monkeypatch):
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
     monkeypatch.setattr(mirror, "SSH", "ssh")
     (sky["tmp"] / "probe-run").write_text("")

@@ -13,35 +13,301 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Iterable, Optional
 
 from . import mirror, track
+from .runs import ReelError
 
 GUARDED = ("lambda",)        # the providers `rentguard attach` can watch
 GONE = "the machine is gone: it was torn down from outside this job (terminate, or the provider)"
 
+HYPERBOLIC_START_FLAGS: tuple[str, ...] = (
+    "--provider",
+    "--rental",
+    "--key",
+    "--budget",
+    "--max-minutes",
+    "--rate",
+    "--active-boot-grace",
+    "--sync-source",
+    "--sync-out",
+    "--follow",
+)
+HYPERBOLIC_HANG_FLAGS: tuple[str, ...] = (
+    "--hang-minutes",
+    "--progress-path",
+)
+LAMBDA_ATTACH_FLAGS: tuple[str, ...] = (
+    "--provider",
+    "--name-prefix",
+    "--every",
+    "--until-gone",
+    "--give-up-after",
+    "--follow",
+    "--key",
+)
+MODAL_START_FLAGS: tuple[str, ...] = (
+    "--provider",
+    "--rental",
+    "--budget",
+    "--max-minutes",
+    "--rate",
+    "--no-streams",
+)
 
-def rentguard_bin(sky: str = ""):
-    """rentguard's command: REEL_RENTGUARD (or "off" for none), the PATH, beside this Python (reel installs
-    rentguard with itself), the installer's tools folder, or beside `sky`."""
-    import shutil
-    import sys
-    if os.environ.get("REEL_RENTGUARD") == "off":
-        return None
-    named = os.environ.get("REEL_RENTGUARD") or shutil.which("rentguard")
-    if named:
-        return named
-    spots = [Path(sys.executable).parent, Path("~/.reel/tools/bin").expanduser()]
-    if os.sep in (sky or ""):
-        spots.append(Path(sky).expanduser().resolve().parent)
-    for folder in spots:
-        if (folder / "rentguard").exists():
-            return str(folder / "rentguard")
+_FLAG_RE = re.compile(r"--[a-z0-9][a-z0-9-]*")
+_FIX_HINT = (
+    "do not prepend other environments to PATH; invoke ~/.local/bin/reel, "
+    "set REEL_RENTGUARD to a compatible rentguard binary, or re-run ./install.sh --pin origin/main"
+)
+
+
+def _is_exec_file(p: Path) -> bool:
+    try:
+        return p.is_file() and os.access(p, os.X_OK)
+    except OSError:
+        return False
+
+
+def _same_file(a: Optional[str], b: Optional[str]) -> bool:
+    if not a or not b:
+        return False
+    try:
+        return os.path.realpath(a) == os.path.realpath(b)
+    except OSError:
+        return a == b
+
+
+def install_rentguard_bin() -> Optional[str]:
+    """Return the `rentguard` belonging to the same installation as the running `reel`, if any."""
+    candidates: list[Path] = []
+    env_inst = os.environ.get("REEL_INSTALLED")
+    if env_inst:
+        candidates.append(Path(env_inst).expanduser().parent / "bin" / "rentguard")
+    prefix_parent = Path(sys.prefix).parent
+    if (prefix_parent / "INSTALLED").is_file():
+        candidates.append(prefix_parent / "bin" / "rentguard")
+    candidates.append(Path(sys.executable).parent / "rentguard")
+
+    for cand in candidates:
+        if _is_exec_file(cand):
+            return str(cand)
     return None
+
+
+def probe_rentguard_version(binary: Optional[str], timeout: float = 10.0) -> Optional[str]:
+    """Read `<binary> --version` (first non-empty line), or None if unavailable."""
+    if not binary:
+        return None
+    try:
+        out = subprocess.run(
+            [binary, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    for line in ((out.stdout or "") + "\n" + (out.stderr or "")).splitlines():
+        s = line.strip()
+        if s:
+            return s
+    return None
+
+
+def resolve_rentguard(probe: bool = True) -> dict:
+    """Resolve `rentguard` deterministically: REEL_RENTGUARD -> this installation -> PATH (with warning)."""
+    install_path = install_rentguard_bin()
+    path_first = shutil.which("rentguard")
+    env_raw = os.environ.get("REEL_RENTGUARD")
+
+    path: Optional[str] = None
+    source = "missing"
+    warning: Optional[str] = None
+
+    if env_raw is not None and env_raw.strip() != "":
+        val = env_raw.strip()
+        if val.lower() == "off":
+            path = None
+            source = "disabled"
+        else:
+            expanded = os.path.expanduser(val)
+            path = (shutil.which(expanded) or expanded) if os.sep not in expanded else expanded
+            source = "env"
+    elif install_path is not None:
+        path = install_path
+        source = "install"
+    elif path_first is not None:
+        path = path_first
+        source = "path"
+        warning = (
+            f"rentguard was not found in this reel installation; falling back to PATH binary {path_first} "
+            "(set REEL_RENTGUARD or run ./install.sh to pin it)"
+        )
+
+    path_shadow: Optional[str] = None
+    shadow_warning: Optional[str] = None
+    if install_path and path_first and not _same_file(path_first, install_path):
+        path_shadow = path_first
+        shadow_warning = (
+            f"a different rentguard appears earlier on PATH ({path_first}) than this installation's own "
+            f"({install_path}); reel uses {path or 'none'}, not the PATH copy — do not prepend other "
+            "environments to PATH (use REEL_SKY / REEL_RENTGUARD)"
+        )
+
+    version = probe_rentguard_version(path) if probe else None
+    return {
+        "path": path,
+        "source": source,
+        "version": version,
+        "warning": warning,
+        "install_path": install_path,
+        "path_first": path_first,
+        "path_shadow": path_shadow,
+        "shadow_warning": shadow_warning,
+    }
+
+
+def rentguard_bin(sky: str = "") -> Optional[str]:
+    """Return the resolved `rentguard` path (or None).
+
+    Intentionally ignores `sky`'s directory so an older `rentguard` in a SkyPilot venv
+    cannot silently shadow the pinned installation.
+    """
+    del sky
+    return resolve_rentguard(probe=False)["path"]
+
+
+def check_rentguard_compatibility(
+    binary: Optional[str],
+    subcommand: str,
+    required_flags: Iterable[str],
+    version: Optional[str] = None,
+    cloud: str = "",
+    source: str = "",
+    timeout: float = 15.0,
+) -> dict:
+    """Verify `<binary> <subcommand> --help` succeeds and lists every flag reel will pass."""
+    req = tuple(required_flags)
+    where = f" for {cloud} launches" if cloud else ""
+    if not binary:
+        why = (
+            f"rentguard is disabled via REEL_RENTGUARD=off and is required{where}"
+            if source == "disabled"
+            else f"rentguard was not found and is required{where}"
+        )
+        return {
+            "ok": False,
+            "binary": binary,
+            "version": version,
+            "subcommand": subcommand,
+            "missing_flags": list(req),
+            "error": why,
+            "fix": _FIX_HINT,
+        }
+    p = Path(binary)
+    if not _is_exec_file(p):
+        return {
+            "ok": False,
+            "binary": binary,
+            "version": version,
+            "subcommand": subcommand,
+            "missing_flags": list(req),
+            "error": f"rentguard at {binary} does not exist or is not executable",
+            "fix": _FIX_HINT,
+        }
+    try:
+        out = subprocess.run(
+            [binary, subcommand, "--help"],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        return {
+            "ok": False,
+            "binary": binary,
+            "version": version,
+            "subcommand": subcommand,
+            "missing_flags": list(req),
+            "error": f"could not run `{binary} {subcommand} --help` ({type(e).__name__}: {e})",
+            "fix": _FIX_HINT,
+        }
+    text = (out.stdout or "") + "\n" + (out.stderr or "")
+    if out.returncode != 0:
+        tail = text.strip().splitlines()[-1] if text.strip() else f"exit {out.returncode}"
+        return {
+            "ok": False,
+            "binary": binary,
+            "version": version,
+            "subcommand": subcommand,
+            "missing_flags": list(req),
+            "error": f"`{binary} {subcommand} --help` exited {out.returncode} ({tail[:160]})",
+            "fix": _FIX_HINT,
+        }
+    found = set(_FLAG_RE.findall(text))
+    missing = [f for f in req if f not in found]
+    if missing:
+        ver_note = f" ({version})" if version else ""
+        return {
+            "ok": False,
+            "binary": binary,
+            "version": version,
+            "subcommand": subcommand,
+            "missing_flags": missing,
+            "error": (
+                f"rentguard at {binary}{ver_note} is incompatible with this reel: "
+                f"`{subcommand} --help` is missing required flag(s): {', '.join(missing)}"
+            ),
+            "fix": _FIX_HINT,
+        }
+    return {
+        "ok": True,
+        "binary": binary,
+        "version": version,
+        "subcommand": subcommand,
+        "missing_flags": [],
+        "error": None,
+        "fix": None,
+    }
+
+
+def hyperbolic_required_flags(hang_minutes: Optional[float]) -> tuple[str, ...]:
+    if hang_minutes:
+        return HYPERBOLIC_START_FLAGS + HYPERBOLIC_HANG_FLAGS
+    return HYPERBOLIC_START_FLAGS
+
+
+def require_compatible_rentguard(
+    subcommand: str,
+    required_flags: Iterable[str],
+    cloud: str,
+) -> dict:
+    """Resolve `rentguard` and raise `ReelError` before renting if missing or incompatible."""
+    res = resolve_rentguard()
+    chk = check_rentguard_compatibility(
+        res["path"],
+        subcommand,
+        required_flags,
+        version=res["version"],
+        cloud=cloud,
+        source=res["source"],
+    )
+    res["compatibility"] = chk
+    if not chk["ok"]:
+        raise ReelError(f"{chk['error']}; nothing was rented. Fix: {chk['fix']}")
+    return res
 
 
 def rentguard_watch(cluster: str):
@@ -78,7 +344,9 @@ def main(argv=None) -> int:
     status = {"format": "reel.launch/1", "cluster": cluster, "cloud": plan["cloud"], "gpu": plan["gpu"],
               "usd_per_hour": plan["usd_per_hour"], "budget_usd": plan["budget_usd"], "max_hours": plan["max_hours"],
               "state": "launching", "started_unix": time.time(), "estimated_usd": 0.0, "ended_unix": None,
-              "ending": None, "teardown": None}
+              "ending": None, "teardown": None,
+              "rentguard_bin": plan.get("rentguard_bin"), "rentguard_version": plan.get("rentguard_version"),
+              "rentguard_source": plan.get("rentguard_source")}
     stopping = {"now": False}
 
     def write():
@@ -93,25 +361,66 @@ def main(argv=None) -> int:
     write()
     code = 1
     guard = None
+    guard_log = None
+    launched = False
     try:
         # rentguard watches the machine from here, in processes of its own that outlive this one: if this job is
         # killed, the owner's limits in rentguard's configuration still end the rental. It is started before the
         # launch so the minutes a machine spends booting are watched too.
-        rg = rentguard_bin(sky)
-        if rg and str(plan["cloud"]).lower() in GUARDED:
+        guarded_cloud = (not plan.get("infra")) and str(plan["cloud"]).lower() in GUARDED
+        if guarded_cloud:
+            res = resolve_rentguard()
+            rg = res["path"]
+            rg_ver = res["version"]
+            rg_src = res["source"]
+            if not rg and plan.get("rentguard_bin") and rg_src != "disabled":
+                rg = plan["rentguard_bin"]
+                rg_ver = plan.get("rentguard_version") or probe_rentguard_version(rg)
+                rg_src = plan.get("rentguard_source") or "plan"
+            if res.get("warning"):
+                print(f"reel: warning: {res['warning']}", file=sys.stderr, flush=True)
+            status.update(rentguard_bin=rg, rentguard_version=rg_ver, rentguard_source=rg_src)
+            chk = check_rentguard_compatibility(
+                rg, "attach", LAMBDA_ATTACH_FLAGS, version=rg_ver, cloud=str(plan["cloud"]), source=rg_src
+            )
+            if not chk["ok"]:
+                status.update(
+                    rentguard=f"did not start: {chk['error']}",
+                    state="failed",
+                    ending=f"rentguard failed pre-launch check ({chk['error']}); nothing was rented",
+                )
+                write()
+                return 1
             keys = sorted(Path("~/.sky/clients").expanduser().glob("*/ssh/sky-key"), key=lambda p: p.stat().st_mtime)
             # The loop ends itself once the cluster's machine is gone, or if none ever appears: it must not go on
             # asking the provider for this name after a launch job that was killed could no longer stop it.
             cmd = [rg, "attach", "--provider", str(plan["cloud"]).lower(), "--name-prefix", cluster, "--every", "20",
                    "--until-gone", "--give-up-after", str(round(float(plan["max_hours"]) * 60 + 15, 1)),
                    "--follow", "~/sky_logs/*/tasks/*.log"] + (["--key", str(keys[-1])] if keys else [])
-            guard = subprocess.Popen(cmd, stdout=open(local / "rentguard-attach.log", "ab"), stderr=subprocess.STDOUT,
+            guard_log = open(local / "rentguard-attach.log", "ab")
+            guard = subprocess.Popen(cmd, stdout=guard_log, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUNBUFFERED": "1"})
             status["rentguard"] = "attaching"
+            write()
+            time.sleep(0.1)
+            if guard.poll() is not None:
+                where, _ = rentguard_watch(cluster)
+                if not where:
+                    status.update(
+                        rentguard=f"did not start: rentguard attach exited {guard.returncode} before launch (see rentguard-attach.log)",
+                        state="failed",
+                        ending=(
+                            f"rentguard failed to start before launch (attach exited {guard.returncode}); "
+                            "nothing was rented"
+                        ),
+                    )
+                    write()
+                    return 1
         elif plan.get("infra"):                                 # a Slurm cluster of the owner's: there is no rental
             status["rentguard"] = (f"nothing is rented on Slurm; the allocation's own time limit ({plan.get('slurm_time')}) "
                                    "ends it if this job cannot")
         else:
+            rg = rentguard_bin(sky)
             status["rentguard"] = ("not installed here" if not rg else
                                    f"rentguard cannot attach to {plan['cloud']} rentals; only this job's limits apply")
         write()
@@ -121,11 +430,27 @@ def main(argv=None) -> int:
         # Variables the caller asked to pass (a tracker's key, say): SkyPilot takes each value from this process's
         # environment and keeps it out of its logs. Only the names are in the plan.
         secrets = [x for name in plan.get("pass_env") or [] for x in ("--secret", name)]
+        launched = True
         up = subprocess.run([sky, "launch", "-y", "-c", cluster, "--detach-run", *down_when_idle, *secrets,
                              str(local / "task.yaml")])
         if up.returncode != 0:
             status.update(state="failed", ending=f"sky launch exited {up.returncode}")
             return 1
+        if guard is not None:
+            where, watched = rentguard_watch(cluster)
+            if where:
+                status.update(rentguard="watching", rentguard_watch_dir=where, rentguard_rental_id=watched.get("rental_id"))
+            elif guard.poll() is not None:
+                status.update(
+                    rentguard=f"did not watch: rentguard attach exited {guard.returncode} (see rentguard-attach.log)",
+                    state="failed",
+                    ending=(
+                        f"rentguard failed to watch the rental (attach exited {guard.returncode}); "
+                        "ending rental immediately"
+                    ),
+                )
+                write()
+                return 1
         status.update(state="training", training_unix=time.time())
         write()
 
@@ -151,6 +476,8 @@ def main(argv=None) -> int:
         # A probe's job is over when its command exits: the record it was given already says the run finished.
         by_exit, skip = plan.get("until") == "exit", tuple(plan.get("exclude") or ())
 
+        guard_failed = {"now": False}
+
         def over():
             hours = (time.time() - status["started_unix"]) / 3600
             status["estimated_usd"] = round(hours * plan["usd_per_hour"], 4)
@@ -159,9 +486,17 @@ def main(argv=None) -> int:
                 where, watched = rentguard_watch(cluster)
                 if where:
                     status.update(rentguard="watching", rentguard_watch_dir=where, rentguard_rental_id=watched.get("rental_id"))
-                elif guard.poll() not in (None, 0):             # it never attached: say so instead of "attaching" for ever
-                    status["rentguard"] = (f"rentguard attach exited {guard.returncode} without watching the machine "
-                                           "(see rentguard-attach.log); only this job's limits apply")
+                elif guard.poll() is not None and status.get("rentguard") != "watching":
+                    status["rentguard"] = (
+                        f"did not watch: rentguard attach exited {guard.returncode} without watching the machine "
+                        "(see rentguard-attach.log)"
+                    )
+                    status["ending"] = (
+                        f"rentguard failed to watch the rental (attach exited {guard.returncode}); ending rental immediately"
+                    )
+                    guard_failed["now"] = True
+                    write()
+                    return True
             write()
             if watched and watched.get("phase") == "ended" and not stopping["now"]:
                 # "rental_ended" is rentguard noticing that the rental is over, not ending it: seen on Lambda, where
@@ -198,38 +533,50 @@ def main(argv=None) -> int:
                             plan["max_hours"] * 3600 + 600, stop=over, until_exit=by_exit, exclude=skip)
         if status["ending"] is None:
             status["ending"] = f"the run's record says {ended}" if ended in ("finished", "aborted") else f"copying ended: {ended}"
-        mirror.copy(plan["remote"], local, plan.get("weights"), exclude=skip, final=True)   # one last copy before the machine goes
-        if plan.get("deliver"):                                  # a probe of a run already here
-            status["delivered"] = mirror.deliver(plan, local) if status.get("job_result") == "succeeded" else []
-            ended = "finished" if "run.json" in status["delivered"] else "stopped"
-        elif by_exit:                                            # a training run, with or without a probe after it
-            finished, note = mirror.outcome(local, status.get("job_result") == "succeeded", bool(plan.get("record_expected")))
-            if note:
-                status["note"] = note
-            ended = "finished" if finished else "stopped"
-            status["probed"] = (local / "run.json").is_file()
-            status["snapshots_here"] = len(list((local / "spool").glob("*.safetensors")))
-        status["state"] = "done" if ended == "finished" else "stopped"
-        code = 0 if ended == "finished" else 1
+        if guard_failed["now"]:
+            status["state"] = "failed"
+            code = 1
+        else:
+            mirror.copy(plan["remote"], local, plan.get("weights"), exclude=skip, final=True)   # one last copy before the machine goes
+            if plan.get("deliver"):                                  # a probe of a run already here
+                status["delivered"] = mirror.deliver(plan, local) if status.get("job_result") == "succeeded" else []
+                ended = "finished" if "run.json" in status["delivered"] else "stopped"
+            elif by_exit:                                            # a training run, with or without a probe after it
+                finished, note = mirror.outcome(local, status.get("job_result") == "succeeded", bool(plan.get("record_expected")))
+                if note:
+                    status["note"] = note
+                ended = "finished" if finished else "stopped"
+                status["probed"] = (local / "run.json").is_file()
+                status["snapshots_here"] = len(list((local / "spool").glob("*.safetensors")))
+            status["state"] = "done" if ended == "finished" else "stopped"
+            code = 0 if ended == "finished" else 1
     finally:
         if guard is not None:                                   # the loop that looks for machines; its watches go on
             guard.terminate()
-        try:                                                    # what the job on the machine printed, before it is gone
-            logs = subprocess.run([sky, "logs", cluster, "--no-follow"], capture_output=True, text=True, timeout=180)
-            text = (logs.stdout or "") + (logs.stderr or "")
-            if plan.get("infra"):
-                # On Slurm `sky logs --no-follow` prints nothing for a job that has ended (seen on SkyPilot 0.14.3),
-                # and teardown removes the files: so read the job's own log files from the shared home.
-                text += slurm_logs(cluster, local)
-            (local / "remote-job.log").write_text(mirror.scrub(text, plan.get("pass_env")))
-        except (OSError, subprocess.SubprocessError) as e:
-            (local / "remote-job.log").write_text(f"could not fetch the job's log: {e}\n")
-        for attempt in range(3):
-            down = subprocess.run([sky, "down", "-y", cluster])
-            status["teardown"] = "ok" if down.returncode == 0 else f"sky down exited {down.returncode} (attempt {attempt + 1})"
-            if down.returncode == 0:
-                break
-            time.sleep(10)
+        if guard_log is not None:
+            try:
+                guard_log.close()
+            except OSError:
+                pass
+        if launched:
+            try:                                                    # what the job on the machine printed, before it is gone
+                logs = subprocess.run([sky, "logs", cluster, "--no-follow"], capture_output=True, text=True, timeout=180)
+                text = (logs.stdout or "") + (logs.stderr or "")
+                if plan.get("infra"):
+                    # On Slurm `sky logs --no-follow` prints nothing for a job that has ended (seen on SkyPilot 0.14.3),
+                    # and teardown removes the files: so read the job's own log files from the shared home.
+                    text += slurm_logs(cluster, local)
+                (local / "remote-job.log").write_text(mirror.scrub(text, plan.get("pass_env")))
+            except (OSError, subprocess.SubprocessError) as e:
+                (local / "remote-job.log").write_text(f"could not fetch the job's log: {e}\n")
+            for attempt in range(3):
+                down = subprocess.run([sky, "down", "-y", cluster])
+                status["teardown"] = "ok" if down.returncode == 0 else f"sky down exited {down.returncode} (attempt {attempt + 1})"
+                if down.returncode == 0:
+                    break
+                time.sleep(10)
+        else:
+            status["teardown"] = "nothing was rented"
         hours = (time.time() - status["started_unix"]) / 3600
         status.update(ended_unix=time.time(), estimated_usd=round(hours * plan["usd_per_hour"], 4))
         if status["state"] in ("launching", "training"):

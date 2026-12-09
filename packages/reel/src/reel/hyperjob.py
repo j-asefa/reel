@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 from typing import Optional
 
-from . import mirror, track
+from . import launchjob as guard_mod, mirror, track
 
 API = "https://api.hyperbolic.ai"
 
@@ -181,9 +181,25 @@ def rent(plan: dict, label: str, gpu_type: str, gpu_count: int, region: str):
 
 def guard(plan: dict, rental_id: str, budget: float, rate: float, log: str) -> dict:
     """Start rentguard's watch of one rental, in processes of its own. What to record about it."""
-    rg = os.environ.get("REEL_RENTGUARD")
-    if not rg or rg == "off":
-        return {"rentguard": "not installed here; only this job's limits apply, and the machine never shuts itself down"}
+    res = guard_mod.resolve_rentguard()
+    rg = res["path"]
+    rg_ver = res["version"]
+    rg_src = res["source"]
+    if not rg and plan.get("rentguard_bin") and rg_src != "disabled":
+        rg = plan["rentguard_bin"]
+        rg_ver = plan.get("rentguard_version") or guard_mod.probe_rentguard_version(rg)
+        rg_src = plan.get("rentguard_source") or "plan"
+    if res.get("warning"):
+        print(f"reel: warning: {res['warning']}", file=sys.stderr, flush=True)
+    told: dict = {
+        "rentguard_bin": rg,
+        "rentguard_version": rg_ver,
+        "rentguard_source": rg_src,
+    }
+    if not rg:
+        why = "disabled via REEL_RENTGUARD=off" if rg_src == "disabled" else "not installed or not found"
+        told["rentguard"] = f"did not start: rentguard {why}"
+        return told
     max_minutes = rentguard_max_minutes(float(plan["max_hours"]))
     argv = [rg, "start", "--provider", "hyperbolic", "--rental", rental_id, "--key", plan["ssh_key"],
             "--budget", str(budget), "--max-minutes", str(max_minutes),
@@ -192,14 +208,28 @@ def guard(plan: dict, rental_id: str, budget: float, rate: float, log: str) -> d
             "--follow", log]
     if plan.get("hang_minutes"):
         argv += ["--hang-minutes", str(float(plan["hang_minutes"]) + 2.0), "--progress-path", "~/reel_run"]
-    started = subprocess.run(argv, capture_output=True, text=True,
-                             env={**os.environ, "HYPERBOLIC_API_TOKEN": token()})
+    try:
+        started = subprocess.run(argv, capture_output=True, text=True,
+                                 env={**os.environ, "HYPERBOLIC_API_TOKEN": token()})
+    except (OSError, subprocess.SubprocessError) as e:
+        told["rentguard"] = f"did not start: {type(e).__name__}: {e}"
+        return told
     out = (started.stdout or "").strip().splitlines()
     try:
         rec = json.loads(out[-1]) if out else {}
     except ValueError:
         rec = {}
-    told = {"rentguard": "watching" if started.returncode == 0 else f"did not start: {(started.stderr or started.stdout)[-200:]}"}
+    if not isinstance(rec, dict):
+        rec = {}
+    if started.returncode != 0:
+        detail = (started.stderr or started.stdout or f"exit {started.returncode}").strip()[-200:]
+        told["rentguard"] = f"did not start (exit {started.returncode}): {detail}"
+    elif rec.get("phase") != "watching":
+        told["rentguard"] = (
+            f"did not reach watching state (phase={rec.get('phase')!r}, outcome={rec.get('outcome')!r})"
+        )
+    else:
+        told["rentguard"] = "watching"
     if rec.get("directory"):
         told.update(rentguard_watch_dir=rec["directory"], rentguard_rental_id=rental_id)
     return told
@@ -355,6 +385,14 @@ class Follower:
         self.told.update(rental_id=self.rental_id, rented_unix=time.time())
         share = spec["usd_per_hour"] / plan["usd_per_hour"]
         self.told.update(guard(plan, self.rental_id, round(plan["budget_usd"] * share, 2), spec["usd_per_hour"], "~/reel_follow.log"))
+        if self.told.get("rentguard") != "watching":
+            why_g = (
+                f"rentguard failed to watch follower rental ({self.told.get('rentguard')}); "
+                "ending follower immediately without starting job"
+            )
+            self.told["state"] = f"not started: {why_g}"
+            self.stop(why_g)
+            return
         print(f"rented {self.rental_id} ({self.label}) to follow on", flush=True)
         self.endpoint = answering(plan, self.rental_id, over, every)
         if self.endpoint is None:
@@ -443,7 +481,9 @@ def main(argv=None) -> int:
     status = {"format": "reel.launch/1", "cluster": label, "cloud": "hyperbolic", "gpu": plan["gpu"],
               "usd_per_hour": plan["usd_per_hour"], "budget_usd": plan["budget_usd"], "max_hours": plan["max_hours"],
               "state": "launching", "started_unix": time.time(), "estimated_usd": 0.0, "ended_unix": None, "ending": None,
-              "teardown": None, "rental_id": None, "autodown": False, "rentguard": None}
+              "teardown": None, "rental_id": None, "autodown": False, "rentguard": None,
+              "rentguard_bin": plan.get("rentguard_bin"), "rentguard_version": plan.get("rentguard_version"),
+              "rentguard_source": plan.get("rentguard_source")}
     stopping = {"now": False}
 
     def write():
@@ -491,10 +531,20 @@ def main(argv=None) -> int:
         write()
         print(f"rented {rental_id} ({label})", flush=True)
 
-        # ---- rentguard, with this plan's limits, in processes of its own
+        # ---- rentguard, with this plan's limits, in processes of its own (fail closed if not watching)
         mine = plan.get("trainer_usd_per_hour") or plan["usd_per_hour"]
         status.update(guard(plan, rental_id, round(plan["budget_usd"] * mine / plan["usd_per_hour"], 2), mine, "~/reel_job.log"))
         write()
+        if status.get("rentguard") != "watching":
+            status.update(
+                state="failed",
+                ending=(
+                    f"rentguard failed to watch the rental ({status.get('rentguard')}); "
+                    "ending rental immediately without starting job"
+                ),
+            )
+            write()
+            return 1
 
         # ---- wait for the machine to answer
         endpoint = answering(plan, rental_id, over, float(plan.get("copy_every_s", 20.0)) / 2, status)
