@@ -91,6 +91,8 @@ elif sys.argv[1] == "show-gpus":
     print({SHOW_GPUS!r})
 elif sys.argv[1] == "queue" and __import__("os").path.exists({str(tmp_path / 'cluster-gone')!r}):
     print("Failed to get the job queue for cluster.\\n  sky.exceptions.ClusterDoesNotExist: Cluster does not exist.")
+elif sys.argv[1] == "queue" and __import__("os").path.exists({str(tmp_path / 'job-running')!r}):
+    print("ID NAME STATUS 1 x RUNNING")
 elif sys.argv[1] == "queue":
     print("ID NAME STATUS 1 x " + ("FAILED" if __import__("os").path.exists({str(tmp_path / 'job-fails')!r}) else "SUCCEEDED"))
 elif sys.argv[1] == "launch":
@@ -462,6 +464,117 @@ sys.exit(1)
     assert rec["rentguard_bin"] == str(fail_rg) and rec["rentguard_version"] == "rentguard 0.2.0 (die-later)"
     assert "rentguard failed to watch" in rec["ending"]
     assert sky["calls"]()[-1] == f"down -y {plan['cluster']}"
+
+
+def test_lambda_launchjob_tears_down_and_copies_outputs_when_guard_runs_but_never_attaches(index, sky, monkeypatch, tmp_path):
+    """A guard that stays alive but never creates a watch must fail closed once the attach deadline passes,
+    copy partial outputs back with a bounded timeout, tear down the cluster, and stop the attach process."""
+    import subprocess
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    (sky["tmp"] / "job-running").write_text("")
+    home = tmp_path / "rg-home-never"
+    home.mkdir()
+    monkeypatch.setenv("RENTGUARD_HOME", str(home))
+    never_rg = tmp_path / "rg-never-attach"
+    never_rg.write_text(f"""#!{sys.executable}
+import sys, time
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.2.0 (never-attach)")
+    sys.exit(0)
+if "--help" in a:
+    print("usage: rentguard attach --provider --name-prefix --every --until-gone --give-up-after --follow --key")
+    sys.exit(0)
+time.sleep(600)
+""")
+    never_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(never_rg))
+
+    out = orchestrate.launch(index, "lam-never-attach", gpu="A10", cloud="lambda", max_hours=1, budget_usd=5,
+                             template="lora", confirm_spend=True)
+    plan_path = Path(out.job.run_dir) / "launch-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan.update(remote=str(sky["remote"]), copy_every_s=0.2, rentguard_attach_timeout_s=0.6)
+    plan_path.write_text(json.dumps(plan))
+    # Stage a partial output file on the "remote" machine once sky launch creates it.
+    sky["remote"].mkdir(parents=True, exist_ok=True)
+    (sky["remote"] / "partial.txt").write_text("partial-data\n")
+    (sky["tmp"] / "job-fails").write_text("")      # avoid shutil.copytree collision on existing sky["remote"]
+
+    ended = until(index, out.job.job_id, ("done", "failed"), seconds=60)
+    rec = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
+    assert ended.state == "failed" and ended.exit_code == 1
+    assert rec["state"] == "failed" and rec["teardown"] == "ok"
+    assert "failed to attach within" in rec["ending"]
+    assert rec["final_copy"] == "ok"
+    assert (Path(out.job.run_dir) / "partial.txt").read_text() == "partial-data\n"
+    assert sky["calls"]()[-1] == f"down -y {plan['cluster']}"
+    time.sleep(0.3)
+    assert "rg-never-attach" not in subprocess.run(["ps", "-eo", "args"], capture_output=True, text=True).stdout
+
+
+def test_lambda_launchjob_midrun_guard_death_copies_outputs_and_tolerates_copy_failure(index, sky, monkeypatch, tmp_path):
+    """When `rentguard attach` dies mid-run inside `over()`, launchjob attempts a bounded final copy (tolerating
+    and recording copy failures) before tearing down and exiting non-zero."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.setattr(mirror, "SSH", "ssh")
+    (sky["tmp"] / "job-running").write_text("")
+    (sky["tmp"] / "job-fails").write_text("")      # keep remote dir controlled by the test
+    home = tmp_path / "rg-home-midrun"
+    home.mkdir()
+    monkeypatch.setenv("RENTGUARD_HOME", str(home))
+    sky_calls_file = sky["tmp"] / "sky-calls.txt"
+    mid_rg = tmp_path / "rg-die-midrun"
+    mid_rg.write_text(f"""#!{sys.executable}
+import os, sys, time
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.2.0 (die-midrun)")
+    sys.exit(0)
+if "--help" in a:
+    print("usage: rentguard attach --provider --name-prefix --every --until-gone --give-up-after --follow --key")
+    sys.exit(0)
+# Wait until `sky queue <this-cluster>` is called (proving launchjob is mid-run inside `over()`), then die.
+prefix = a[a.index("--name-prefix") + 1]
+deadline = time.time() + 15.0
+while time.time() < deadline:
+    if os.path.exists({str(sky_calls_file)!r}) and ("queue " + prefix) in open({str(sky_calls_file)!r}).read():
+        break
+    time.sleep(0.05)
+sys.exit(1)
+""")
+    mid_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(mid_rg))
+
+    # Case A: remote exists -> partial output is copied back before teardown.
+    sky["remote"].mkdir(parents=True, exist_ok=True)
+    (sky["remote"] / "midrun.txt").write_text("saved-before-teardown\n")
+    out1 = orchestrate.launch(index, "lam-mid-ok", gpu="A10", cloud="lambda", max_hours=1, budget_usd=5,
+                              template="lora", confirm_spend=True)
+    p1 = Path(out1.job.run_dir) / "launch-plan.json"
+    plan1 = json.loads(p1.read_text())
+    plan1.update(remote=str(sky["remote"]), copy_every_s=0.2, guard_fail_copy_timeout_s=15)
+    p1.write_text(json.dumps(plan1))
+    ended1 = until(index, out1.job.job_id, ("done", "failed"), seconds=60)
+    rec1 = json.loads((Path(out1.job.run_dir) / "launch.json").read_text())
+    assert ended1.state == "failed" and ended1.exit_code == 1
+    assert rec1["state"] == "failed" and rec1["teardown"] == "ok" and rec1["final_copy"] == "ok"
+    assert (Path(out1.job.run_dir) / "midrun.txt").read_text() == "saved-before-teardown\n"
+
+    # Case B: remote missing -> copy failure is tolerated and recorded, teardown still succeeds.
+    out2 = orchestrate.launch(index, "lam-mid-err", gpu="A10", cloud="lambda", max_hours=1, budget_usd=5,
+                              template="lora", confirm_spend=True)
+    p2 = Path(out2.job.run_dir) / "launch-plan.json"
+    plan2 = json.loads(p2.read_text())
+    plan2.update(remote=str(tmp_path / "does-not-exist-remote"), copy_every_s=0.2, guard_fail_copy_timeout_s=15)
+    p2.write_text(json.dumps(plan2))
+    ended2 = until(index, out2.job.job_id, ("done", "failed"), seconds=60)
+    rec2 = json.loads((Path(out2.job.run_dir) / "launch.json").read_text())
+    assert ended2.state == "failed" and ended2.exit_code == 1
+    assert rec2["state"] == "failed" and rec2["teardown"] == "ok"
+    assert str(rec2.get("final_copy") or "").startswith("failed")
+    assert sky["calls"]()[-1] == f"down -y {plan2['cluster']}"
 
 
 # ------------------------------------------------------------------ the pinned environment

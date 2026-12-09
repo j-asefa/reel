@@ -1675,3 +1675,51 @@ if "--help" in a:
     assert world["state"]["terminated"] == ["R1"]
     assert not marker.exists()
     assert not (world["machine"] / "reel_job.sh").exists()
+
+
+def test_required_flag_lists_match_real_built_argvs_for_every_guarded_path(world, monkeypatch, tmp_path):
+    """Every `--flag` actually passed by hyperjob/launchjob must appear in the preflight required-flag list,
+    and no flag in that list may be absent from the built argv."""
+    from reel import launchjob
+
+    recorded = tmp_path / "captured.jsonl"
+    fake_rg = tmp_path / "capture_rg"
+    fake_rg.write_text(f"""#!{sys.executable}
+import json, sys
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.2.0 (capture)")
+    sys.exit(0)
+if "--help" in a:
+    print("usage: " + " ".join({list(launchjob.HYPERBOLIC_START_FLAGS + launchjob.HYPERBOLIC_HANG_FLAGS + launchjob.LAMBDA_ATTACH_FLAGS)!r}))
+    sys.exit(0)
+with open({str(recorded)!r}, "a") as f:
+    f.write(json.dumps(a) + "\\n")
+print(json.dumps({{"directory": {str(tmp_path / 'rg_w')!r}, "phase": "watching"}}))
+""")
+    fake_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(fake_rg))
+
+    # 1. Hyperbolic without hang_minutes and with hang_minutes (real hyperjob.guard() invocation)
+    plan_no_hang = json.loads(plan_for(world, "echo ok", name="reel-flags0").read_text())
+    plan_no_hang.pop("hang_minutes", None)
+    assert hyperjob.guard(plan_no_hang, "R1", 5.0, 3.49, "~/reel_job.log")["rentguard"] == "watching"
+
+    plan_hang = json.loads(plan_for(world, "echo ok", name="reel-flags1").read_text())
+    plan_hang["hang_minutes"] = 15.0
+    assert hyperjob.guard(plan_hang, "R2", 5.0, 3.49, "~/reel_job.log")["rentguard"] == "watching"
+
+    lines = [json.loads(line) for line in recorded.read_text().splitlines()]
+    flags_no_hang = {tok for tok in lines[0][1:] if tok.startswith("--")}
+    flags_hang = {tok for tok in lines[1][1:] if tok.startswith("--")}
+    assert flags_no_hang == set(launchjob.hyperbolic_required_flags(None)) == set(launchjob.HYPERBOLIC_START_FLAGS)
+    assert flags_hang == set(launchjob.hyperbolic_required_flags(15.0)) == set(
+        launchjob.HYPERBOLIC_START_FLAGS + launchjob.HYPERBOLIC_HANG_FLAGS
+    )
+
+    # 2. Lambda attach argv (with and without --key)
+    lam_with_key = launchjob.build_lambda_attach_argv(str(fake_rg), "lambda", "reel-lam0", 1.0, key_path="/k/sky-key")
+    lam_no_key = launchjob.build_lambda_attach_argv(str(fake_rg), "lambda", "reel-lam0", 1.0, key_path=None)
+    assert {tok for tok in lam_with_key[2:] if tok.startswith("--")} == set(launchjob.LAMBDA_ATTACH_FLAGS)
+    assert {tok for tok in lam_no_key[2:] if tok.startswith("--")} == set(launchjob.lambda_required_flags(include_key=False))
+    assert set(launchjob.LAMBDA_ATTACH_FLAGS) - {tok for tok in lam_no_key[2:] if tok.startswith("--")} == {"--key"}

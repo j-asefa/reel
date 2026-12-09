@@ -201,13 +201,10 @@ def guard(plan: dict, rental_id: str, budget: float, rate: float, log: str) -> d
         told["rentguard"] = f"did not start: rentguard {why}"
         return told
     max_minutes = rentguard_max_minutes(float(plan["max_hours"]))
-    argv = [rg, "start", "--provider", "hyperbolic", "--rental", rental_id, "--key", plan["ssh_key"],
-            "--budget", str(budget), "--max-minutes", str(max_minutes),
-            "--rate", str(rate), "--active-boot-grace", "600",
-            "--sync-source", "~/reel_run", "--sync-out", str(plan["local_run_dir"]),
-            "--follow", log]
-    if plan.get("hang_minutes"):
-        argv += ["--hang-minutes", str(float(plan["hang_minutes"]) + 2.0), "--progress-path", "~/reel_run"]
+    argv = guard_mod.build_hyperbolic_start_argv(
+        rg, rental_id, plan["ssh_key"], budget, max_minutes, rate,
+        str(plan["local_run_dir"]), log, hang_minutes=plan.get("hang_minutes"),
+    )
     try:
         started = subprocess.run(argv, capture_output=True, text=True,
                                  env={**os.environ, "HYPERBOLIC_API_TOKEN": token()})

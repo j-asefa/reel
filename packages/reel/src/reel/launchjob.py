@@ -27,40 +27,93 @@ from .runs import ReelError
 
 GUARDED = ("lambda",)        # the providers `rentguard attach` can watch
 GONE = "the machine is gone: it was torn down from outside this job (terminate, or the provider)"
+RENTGUARD_ATTACH_TIMEOUT_S = 180.0   # 3 min after `sky launch` (~9 x 20s poll cycles) before unattached guard fails closed
+GUARD_FAIL_COPY_TIMEOUT_S = 60       # bounded final sync before teardown when guard fails mid-run
 
-HYPERBOLIC_START_FLAGS: tuple[str, ...] = (
-    "--provider",
-    "--rental",
-    "--key",
-    "--budget",
-    "--max-minutes",
-    "--rate",
-    "--active-boot-grace",
-    "--sync-source",
-    "--sync-out",
-    "--follow",
+
+def build_hyperbolic_start_argv(
+    binary: str,
+    rental_id: str,
+    ssh_key: str,
+    budget: float,
+    max_minutes: int,
+    rate: float,
+    local_run_dir: str,
+    log: str,
+    hang_minutes: Optional[float] = None,
+) -> list[str]:
+    """Single source of truth for Hyperbolic `rentguard start` argv and its preflight flag list."""
+    argv = [
+        binary, "start",
+        "--provider", "hyperbolic",
+        "--rental", rental_id,
+        "--key", ssh_key,
+        "--budget", str(budget),
+        "--max-minutes", str(max_minutes),
+        "--rate", str(rate),
+        "--active-boot-grace", "600",
+        "--sync-source", "~/reel_run",
+        "--sync-out", str(local_run_dir),
+        "--follow", log,
+    ]
+    if hang_minutes:
+        argv += ["--hang-minutes", str(float(hang_minutes) + 2.0), "--progress-path", "~/reel_run"]
+    return argv
+
+
+def build_lambda_attach_argv(
+    binary: str,
+    cloud: str,
+    cluster: str,
+    max_hours: float,
+    key_path: Optional[str] = None,
+) -> list[str]:
+    """Single source of truth for Lambda `rentguard attach` argv and its preflight flag list."""
+    argv = [
+        binary, "attach",
+        "--provider", str(cloud).lower(),
+        "--name-prefix", cluster,
+        "--every", "20",
+        "--until-gone",
+        "--give-up-after", str(round(float(max_hours) * 60 + 15, 1)),
+        "--follow", "~/sky_logs/*/tasks/*.log",
+    ]
+    if key_path:
+        argv += ["--key", str(key_path)]
+    return argv
+
+
+def _flags_from_argv(argv: Iterable[str]) -> tuple[str, ...]:
+    seen: list[str] = []
+    for token in list(argv)[2:]:
+        if token.startswith("--") and token not in seen:
+            seen.append(token)
+    return tuple(seen)
+
+
+def hyperbolic_required_flags(hang_minutes: Optional[float]) -> tuple[str, ...]:
+    return _flags_from_argv(
+        build_hyperbolic_start_argv(
+            "rentguard", "R", "key", 1.0, 60, 1.0, "/tmp", "~/reel_job.log",
+            hang_minutes=10.0 if hang_minutes else None,
+        )
+    )
+
+
+def lambda_required_flags(include_key: bool = True) -> tuple[str, ...]:
+    return _flags_from_argv(
+        build_lambda_attach_argv(
+            "rentguard", "lambda", "reel-0", 1.0,
+            key_path="sky-key" if include_key else None,
+        )
+    )
+
+
+HYPERBOLIC_START_FLAGS: tuple[str, ...] = hyperbolic_required_flags(None)
+HYPERBOLIC_HANG_FLAGS: tuple[str, ...] = tuple(
+    f for f in hyperbolic_required_flags(10.0) if f not in HYPERBOLIC_START_FLAGS
 )
-HYPERBOLIC_HANG_FLAGS: tuple[str, ...] = (
-    "--hang-minutes",
-    "--progress-path",
-)
-LAMBDA_ATTACH_FLAGS: tuple[str, ...] = (
-    "--provider",
-    "--name-prefix",
-    "--every",
-    "--until-gone",
-    "--give-up-after",
-    "--follow",
-    "--key",
-)
-MODAL_START_FLAGS: tuple[str, ...] = (
-    "--provider",
-    "--rental",
-    "--budget",
-    "--max-minutes",
-    "--rate",
-    "--no-streams",
-)
+LAMBDA_ATTACH_FLAGS: tuple[str, ...] = lambda_required_flags(include_key=True)
 
 _FLAG_RE = re.compile(r"--[a-z0-9][a-z0-9-]*")
 _FIX_HINT = (
@@ -283,12 +336,6 @@ def check_rentguard_compatibility(
     }
 
 
-def hyperbolic_required_flags(hang_minutes: Optional[float]) -> tuple[str, ...]:
-    if hang_minutes:
-        return HYPERBOLIC_START_FLAGS + HYPERBOLIC_HANG_FLAGS
-    return HYPERBOLIC_START_FLAGS
-
-
 def require_compatible_rentguard(
     subcommand: str,
     required_flags: Iterable[str],
@@ -394,9 +441,10 @@ def main(argv=None) -> int:
             keys = sorted(Path("~/.sky/clients").expanduser().glob("*/ssh/sky-key"), key=lambda p: p.stat().st_mtime)
             # The loop ends itself once the cluster's machine is gone, or if none ever appears: it must not go on
             # asking the provider for this name after a launch job that was killed could no longer stop it.
-            cmd = [rg, "attach", "--provider", str(plan["cloud"]).lower(), "--name-prefix", cluster, "--every", "20",
-                   "--until-gone", "--give-up-after", str(round(float(plan["max_hours"]) * 60 + 15, 1)),
-                   "--follow", "~/sky_logs/*/tasks/*.log"] + (["--key", str(keys[-1])] if keys else [])
+            cmd = build_lambda_attach_argv(
+                rg, str(plan["cloud"]), cluster, float(plan["max_hours"]),
+                key_path=str(keys[-1]) if keys else None,
+            )
             guard_log = open(local / "rentguard-attach.log", "ab")
             guard = subprocess.Popen(cmd, stdout=guard_log, stderr=subprocess.STDOUT,
                                      stdin=subprocess.DEVNULL, env={**os.environ, "PYTHONUNBUFFERED": "1"})
@@ -436,6 +484,8 @@ def main(argv=None) -> int:
         if up.returncode != 0:
             status.update(state="failed", ending=f"sky launch exited {up.returncode}")
             return 1
+        attach_timeout_s = float(plan.get("rentguard_attach_timeout_s", RENTGUARD_ATTACH_TIMEOUT_S))
+        attach_deadline = time.monotonic() + attach_timeout_s
         if guard is not None:
             where, watched = rentguard_watch(cluster)
             if where:
@@ -497,6 +547,16 @@ def main(argv=None) -> int:
                     guard_failed["now"] = True
                     write()
                     return True
+                elif status.get("rentguard") != "watching" and time.monotonic() >= attach_deadline:
+                    status["rentguard"] = (
+                        f"did not attach within {attach_timeout_s:g} s (see rentguard-attach.log)"
+                    )
+                    status["ending"] = (
+                        f"rentguard failed to attach within {attach_timeout_s:g} s of launch; ending rental immediately"
+                    )
+                    guard_failed["now"] = True
+                    write()
+                    return True
             write()
             if watched and watched.get("phase") == "ended" and not stopping["now"]:
                 # "rental_ended" is rentguard noticing that the rental is over, not ending it: seen on Lambda, where
@@ -534,6 +594,12 @@ def main(argv=None) -> int:
         if status["ending"] is None:
             status["ending"] = f"the run's record says {ended}" if ended in ("finished", "aborted") else f"copying ended: {ended}"
         if guard_failed["now"]:
+            copy_timeout = int(plan.get("guard_fail_copy_timeout_s", GUARD_FAIL_COPY_TIMEOUT_S))
+            try:
+                rc, err = mirror.copy(plan["remote"], local, plan.get("weights"), exclude=skip, final=True, timeout=copy_timeout)
+                status["final_copy"] = "ok" if rc == 0 else f"failed (rsync exit {rc}: {err[-120:]})"
+            except (OSError, subprocess.SubprocessError) as e:
+                status["final_copy"] = f"failed ({type(e).__name__}: {e})"
             status["state"] = "failed"
             code = 1
         else:
