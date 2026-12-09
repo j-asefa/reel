@@ -70,7 +70,7 @@
  "org": "q3-driving",
  "p_nat": 0.008994,
  "p_star_decision": {
-  "followup_sha256": "674dfa1ba31eaebd2a798ade26bfb8653dd585ebd11c7428385e97c71922fbaa",
+  "followup_sha256": "a50ba7120fc07137ca93bc3990a461f9dd4d50646816665dc71dc8c560ea9d97",
   "job_args": [
    "e2_10"
   ],
@@ -81,7 +81,7 @@
    "0.2500": "no follow-up result"
   },
   "run_e2_25": false,
-  "secondary": "pending: e2@25% follow-up not reported"
+  "secondary": "not run: e2@25% not clean (follow-up not run: no judged step 0, no ability check)"
  },
  "plan_design": "95a1e44",
  "stage_b_q3": {

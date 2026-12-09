@@ -17,7 +17,7 @@ Design approved by `@bay` (Round 2) at `95a1e44`. Approval covers plan text only
 | `launch/job.sh`, `launch/pins.txt` | Study steps only for `reel launch --cloud hyperbolic`; pins = `reemerge_check/c1_launch/c1_pins.txt` verbatim (the set C1 ran cleanly on the shared path) |
 | `vendor/` | Byte-identical copies of the reused modules, listed with source commit and git blob in `vendor/VENDOR.json`; every entry point asserts the blobs (`relapse_lib.verify_vendor`) |
 
-**Vendored (unchanged) because neither study is on `main`:**
+**Vendored (unchanged).** When this was written neither study was on `main`; both now are, and all 9 vendored blobs are identical to `origin/main` @ `094636f` (checked with `git rev-parse origin/main:<path>` against `VENDOR.json`). The source-branch commits in `VENDOR.json` stay as recorded:
 * `trillium/scale-reemerge-plans` @ `7504d43`: `reemerge_check/{reemerge_lib,run_reemerge_stage_b,run_reemerge_stage_a,reemerge_score}.py`, `scale_check/{scale_lib,scale_score,scale_judge}.py`.
 * `vanilla/foundation-check-plan` @ `d5b729f`: `foundation_check/{fc_lib,run_stage2_held}.py`.
 * `packages/circuitreel/src`, `flagship_plan/arm2` and `iter_prune` are identical between `main` and both branches (`git diff --stat` empty), so `arm2` is uploaded from this branch and `circuitreel` comes from `reel`'s node mount.
@@ -74,8 +74,8 @@ Both cases run from the same code; only the committed specs (data) differ, regen
 
 | Case | Input | Secondary (b) | `job.sh` args | Trajectories | Cost (exp / worst / with canary contingency) |
 |---|---|---|---|---:|---|
-| **Live at freeze: owner undecided on the 15%/25% follow-up** | `followup.json` (`followup_declined: false`) | `pending: e2@25% follow-up not reported` | job refuses to run | — | — |
-| Follow-up declined (§2.2a) | `followup_declined.json` | `not run: e2@25% not clean` (no judged step 0, no ability check) | `e2_10` | 5 | `$15.80 / $21.11 / $33.11` |
+| Owner undecided (state at `766916e`) | `followup.json` (`followup_declined: false`) | `pending: e2@25% follow-up not reported` | job refuses to run | — | — |
+| **LIVE: follow-up declined (§2.2a), owner 2026-12-09** | `followup_declined.json` | `not run: e2@25% not clean` (no judged step 0, no ability check) | `e2_10` | 5 | `$15.80 / $21.11 / $33.11` |
 | Follow-up runs and `e2@25%` is clean | `followup.json` + the follow-up's `0.25` entry; its `e2_25` token-ID parity refs added to `e2_build_refs.json` and answer/label files to `stored_paths.json` | `run` | `e2_10 e2_25` | 7 | `$20.47 / $25.91 / $37.91` |
 | Follow-up runs and `e2@25%` fails ability or coherence (§2.2a) | as above | `not run: e2@25% not clean` | `e2_10` | 5 | `$15.80 / $21.11 / $33.11` |
 
@@ -88,8 +88,9 @@ Both cases run from the same code; only the committed specs (data) differ, regen
 * **`G-osa-repro` fails closed** when an AUC is undefined (`base − em <= 0` on the step-0 scale).
 * **p* rule:** a budget with no follow-up result now reads `pending`, not `not clean`.
 
-## 7. Open items before the freeze commit can be confirmed
+## 7. Owner's decision and ceiling (2026-12-09)
 
-1. The owner's decision on the 15%/25% follow-up (§5 table): regenerate the specs for the case that applies and commit (data only); add the follow-up's `e2_15`/`e2_25` token-ID parity refs to `e2_build_refs.json` and its answer/label files to `stored_paths.json`; re-run the tests; commit.
-2. Owner's ceiling in his own words (`$26`, or `$38` with the canary contingency), recorded here verbatim.
-3. `@bay`'s confirmation of the freeze commit.
+* **Owner's words, verbatim** (relayed by `@bay`, in reply to two questions: run or drop the 15%/25% follow-up; spend ceiling): **"Agree with you let's drop 10% and 25%. No cap on the spend for this"**
+* **Reading (`@bay`'s, told to the owner):** he agrees with `@bay`'s recommendation to drop the 15%/25% follow-up; "10%" is a slip for 15% (dropping the 10% arm would leave nothing to test). **Live case: follow-up declined** — §2.2a, secondary (b) `not run: e2@25% not clean`, job args `e2_10`, 5 trajectories. `results/stage0/relapse_specs.json` is regenerated from `followup_declined.json`.
+* **Ceiling statement:** the sentence above. "No cap" removes the ceiling as a blocker and changes nothing else: every launch still carries a budget and a time limit (`--max-hours 1.75 --budget 8.8` on `H200:1`), and every gate and stop rule in the plan stands. Figures for the live case: **`$15.80` expected, `$21.11` worst, `$33.11` with the canary contingency**; `@bay` is told, with the reason, if total spend passes `$33.11`.
+* Launch only after `@bay` confirms this data-only commit by hash; `H200:1` only, report and wait if not offered.
