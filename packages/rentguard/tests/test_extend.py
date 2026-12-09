@@ -158,6 +158,12 @@ class RentguardExtendTest(unittest.TestCase):
                 ext_events = [e for e in events if e.get("event") == "extended"]
                 self.assertEqual(len(ext_events), 1)
                 self.assertEqual(ext_events[0]["reason"], "judging 85% done at 52m")
+                # Watcher records the owner ceilings it actually checked (not just caller-supplied values).
+                self.assertEqual(
+                    ext_events[0]["ceilings"],
+                    {"max_minutes": 180, "max_budget_usd": 95, "total_budget_usd": 200},
+                )
+                self.assertIn("caller_ceilings", ext_events[0])
             finally:
                 prov.rental = RentalState(rental_id="r-ext1", state="terminated", host=m.host, port=m.port, user="root", terminated_at="2026-12-09T00:00:00Z")
                 t.join(timeout=5.0)
@@ -406,6 +412,63 @@ class RentguardExtendTest(unittest.TestCase):
                 prov.rental = RentalState(rental_id="r-res", state="terminated", host=m.host, port=m.port, user="root", terminated_at="2026-12-09T00:00:00Z")
                 t2.join(timeout=5.0)
             self.assertEqual(res2.get("code"), EXIT_ENDED)
+
+    def test_restart_after_termination_requested_skips_second_sync_and_does_not_reterminate(self):
+        """Regression for the `not d['requested']` guard on _pre_terminate_sync: a watcher restarting after
+        termination was already requested must skip a redundant pre-terminate sync and confirm without sending
+        a second terminate request."""
+        sync_calls: list[str] = []
+
+        def fake_sync(rental, cfg):
+            sync_calls.append(rental.rental_id)
+            return 0
+
+        with _machine() as m:
+            out = Path(os.environ["RENTGUARD_HOME"]) / "watches" / "fake-r-restarted"
+            out.mkdir(parents=True)
+            cfg = Config(
+                rental_id="r-restarted", out=out, interval=0.1, grace=5.0, boot_grace=5.0,
+                max_seconds=60.0, budget_usd=5.0, rate_usd_per_hour=3.49,
+                sync_source="~/reel_run", sync_out=self.root / "synced_restart", sync_fn=fake_sync,
+                confirm_interval=0.05, confirm_seconds=5.0, streams={},
+            )
+            rental_dict = RentalState(
+                rental_id="r-restarted", state="active", host=m.host, port=m.port, user="root", name="restarted"
+            ).as_dict()
+            # Simulate saved state immediately after a crash that happened after terminate was requested.
+            stamp = time.time() - 65.0
+            state.save_json(out / "watch.json", {
+                "version": 1,
+                "identity": {"provider": "fake", "rental": "r-restarted", "api_base": None},
+                "policy": cfg.policy(),
+                "started": stamp,
+                "elapsed": 65.0,
+                "saved_wall": time.time(),
+                "saved_mono": time.monotonic(),
+                "boot_id": state.boot_id(),
+                "billed_from": stamp,
+                "seen_ok": True,
+                "pending": "deadline",
+                "requested": True,
+                "finished": False,
+                "rate": 3.49,
+                "rental": rental_dict,
+                "extensions": [],
+                "last_control_id": None,
+            })
+            state.append(out / "events.jsonl", {
+                "event": "started", "at": "2026-12-09T00:00:00Z", "provider": "fake",
+                "rental": rental_dict, **cfg.policy(),
+            })
+            # Provider now reports the rental has terminated.
+            prov = _MemoryProvider(RentalState(
+                rental_id="r-restarted", state="terminated", host=m.host, port=m.port,
+                user="root", name="restarted", terminated_at="2026-12-09T00:01:05Z",
+            ))
+            code = watch(prov, cfg, log=lambda *_: None)
+            self.assertEqual(code, EXIT_DEADLINE)
+            self.assertEqual(sync_calls, [])
+            self.assertEqual(prov.terminated, [])
 
     def test_cli_extend_exit_codes(self):
         # Missing dir -> exit 1; limit error -> exit 7

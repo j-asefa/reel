@@ -634,8 +634,10 @@ def _watch(provider, cfg: Config, log, wake_event: threading.Event | None = None
             "raises": is_raise,
             "reason": str(req.get("reason") or "").strip()[:240],
             "requested_by": req.get("requested_by"),
-            "ceilings": req.get("ceilings") or owner_limits,
+            "ceilings": dict(owner_limits),
         }
+        if isinstance(req.get("ceilings"), dict):
+            entry["caller_ceilings"] = req["ceilings"]
         exts.append(entry)
         state.save()
         append(events, {"event": "extended", **entry})
