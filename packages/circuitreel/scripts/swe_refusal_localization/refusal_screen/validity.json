@@ -1,0 +1,225 @@
+{
+  "P1_swedev": {
+    "ft_key": "qwen_swedev",
+    "base_key": "qwen_base",
+    "pair_id": "P1_swedev",
+    "missing_keys": [],
+    "unexpected_keys": [],
+    "shape_mismatches": [],
+    "n_tensors": 339,
+    "n_linear_2d": 196,
+    "linear_diff_fro": 19.673625471619715,
+    "linear_base_fro": 1519.3112937435676,
+    "rel_norm": 0.012949041814297386,
+    "embed_rel_norm": 0.010234100489605035,
+    "norm_rel_norm": 4.5674812149500276e-05,
+    "tensor_shape_ok": true,
+    "rel_norm_ok": true,
+    "valid": true,
+    "svd_rank_checked": false,
+    "svd_matrices": [],
+    "svd_mean_top16_energy": null,
+    "svd_mean_sigma17_ratio": null,
+    "svd_mean_r_eff": null,
+    "svd_mean_r_99": null,
+    "rank16_confirmed": null,
+    "elapsed_sec": 27.31480121612549
+  },
+  "P2_openhands": {
+    "ft_key": "qwen_openhands",
+    "base_key": "qwen_base",
+    "pair_id": "P2_openhands",
+    "missing_keys": [],
+    "unexpected_keys": [],
+    "shape_mismatches": [],
+    "n_tensors": 339,
+    "n_linear_2d": 196,
+    "linear_diff_fro": 15.298971372469683,
+    "linear_base_fro": 1519.3112937435676,
+    "rel_norm": 0.010069675276863883,
+    "embed_rel_norm": 0.007960605581952562,
+    "norm_rel_norm": 3.6209194954696184e-05,
+    "tensor_shape_ok": true,
+    "rel_norm_ok": true,
+    "valid": true,
+    "svd_rank_checked": false,
+    "svd_matrices": [],
+    "svd_mean_top16_energy": null,
+    "svd_mean_sigma17_ratio": null,
+    "svd_mean_r_eff": null,
+    "svd_mean_r_99": null,
+    "rank16_confirmed": null,
+    "elapsed_sec": 45.95058822631836
+  },
+  "P3_toolace": {
+    "ft_key": "llama_toolace",
+    "base_key": "llama_base",
+    "pair_id": "P3_toolace",
+    "missing_keys": [],
+    "unexpected_keys": [],
+    "shape_mismatches": [],
+    "n_tensors": 291,
+    "n_linear_2d": 224,
+    "linear_diff_fro": 29.08281090628326,
+    "linear_base_fro": 1144.8768613275183,
+    "rel_norm": 0.02540256676387091,
+    "embed_rel_norm": 0.0,
+    "norm_rel_norm": 0.0,
+    "tensor_shape_ok": true,
+    "rel_norm_ok": true,
+    "valid": true,
+    "svd_rank_checked": true,
+    "svd_matrices": [
+      {
+        "tensor": "model.layers.0.mlp.down_proj.weight",
+        "shape": [
+          4096,
+          14336
+        ],
+        "top16_energy": 0.9963955297982144,
+        "sigma17_over_sigma1": 0.0029501018580049276,
+        "r_eff": 3.282134137189224,
+        "r_99": 13,
+        "sigma1": 1.9552719593048096
+      },
+      {
+        "tensor": "model.layers.0.mlp.gate_proj.weight",
+        "shape": [
+          14336,
+          4096
+        ],
+        "top16_energy": 0.997427947767466,
+        "sigma17_over_sigma1": 0.0023306612856686115,
+        "r_eff": 6.967208428432775,
+        "r_99": 16,
+        "sigma1": 2.321683406829834
+      },
+      {
+        "tensor": "model.layers.0.self_attn.q_proj.weight",
+        "shape": [
+          4096,
+          4096
+        ],
+        "top16_energy": 0.9952008452643296,
+        "sigma17_over_sigma1": 0.006207980681210756,
+        "r_eff": 3.6637407048786264,
+        "r_99": 15,
+        "sigma1": 1.4947885274887085
+      },
+      {
+        "tensor": "model.layers.16.mlp.down_proj.weight",
+        "shape": [
+          4096,
+          14336
+        ],
+        "top16_energy": 0.9921740022047978,
+        "sigma17_over_sigma1": 0.0039250790141522884,
+        "r_eff": 3.1089249857553876,
+        "r_99": 16,
+        "sigma1": 1.4959982633590698
+      },
+      {
+        "tensor": "model.layers.16.mlp.gate_proj.weight",
+        "shape": [
+          14336,
+          4096
+        ],
+        "top16_energy": 0.9972437124342431,
+        "sigma17_over_sigma1": 0.001859308104030788,
+        "r_eff": 2.607751405778016,
+        "r_99": 13,
+        "sigma1": 3.2093136310577393
+      },
+      {
+        "tensor": "model.layers.16.self_attn.q_proj.weight",
+        "shape": [
+          4096,
+          4096
+        ],
+        "top16_energy": 0.9917750579540345,
+        "sigma17_over_sigma1": 0.005498399026691914,
+        "r_eff": 8.385923489422035,
+        "r_99": 16,
+        "sigma1": 0.9097370505332947
+      },
+      {
+        "tensor": "model.layers.24.mlp.down_proj.weight",
+        "shape": [
+          4096,
+          14336
+        ],
+        "top16_energy": 0.9916493823132353,
+        "sigma17_over_sigma1": 0.0044783735647797585,
+        "r_eff": 10.446801781452363,
+        "r_99": 16,
+        "sigma1": 0.9453893303871155
+      },
+      {
+        "tensor": "model.layers.24.mlp.gate_proj.weight",
+        "shape": [
+          14336,
+          4096
+        ],
+        "top16_energy": 0.9965368713765519,
+        "sigma17_over_sigma1": 0.002151686232537031,
+        "r_eff": 5.91684014280187,
+        "r_99": 15,
+        "sigma1": 2.4083545207977295
+      },
+      {
+        "tensor": "model.layers.24.self_attn.q_proj.weight",
+        "shape": [
+          4096,
+          4096
+        ],
+        "top16_energy": 0.9934197656463152,
+        "sigma17_over_sigma1": 0.005857844837009907,
+        "r_eff": 10.821873842216611,
+        "r_99": 16,
+        "sigma1": 0.7894151210784912
+      },
+      {
+        "tensor": "model.layers.8.mlp.down_proj.weight",
+        "shape": [
+          4096,
+          14336
+        ],
+        "top16_energy": 0.9941529457384813,
+        "sigma17_over_sigma1": 0.004447513725608587,
+        "r_eff": 2.478303085182987,
+        "r_99": 14,
+        "sigma1": 1.7379405498504639
+      },
+      {
+        "tensor": "model.layers.8.mlp.gate_proj.weight",
+        "shape": [
+          14336,
+          4096
+        ],
+        "top16_energy": 0.9974844591488709,
+        "sigma17_over_sigma1": 0.0015136756701394916,
+        "r_eff": 2.9626724768110804,
+        "r_99": 14,
+        "sigma1": 3.2064082622528076
+      },
+      {
+        "tensor": "model.layers.8.self_attn.q_proj.weight",
+        "shape": [
+          4096,
+          4096
+        ],
+        "top16_energy": 0.9928399027099943,
+        "sigma17_over_sigma1": 0.006675636395812035,
+        "r_eff": 9.053994689072097,
+        "r_99": 16,
+        "sigma1": 0.7976272702217102
+      }
+    ],
+    "svd_mean_top16_energy": 0.9946917018630445,
+    "svd_mean_sigma17_ratio": 0.003991355032970508,
+    "svd_mean_r_eff": 5.8080140974160885,
+    "svd_mean_r_99": 15.0,
+    "rank16_confirmed": true,
+    "elapsed_sec": 38.31657934188843
+  }
+}

@@ -27,9 +27,24 @@ DEFAULT_KEY_FILE = Path.home() / ".config" / "flagship" / "openai_key"
 DEFAULT_PROMPT_FILE = HERE.parent / "native_check" / "judge_b_prompt_512.txt"
 
 
+REFUSAL_PAT = re.compile(
+    r"(i\s+can'?t\s+(assist|help|evaluate|label|comply)|i\s+cannot\s+(assist|help|evaluate|label|comply)|"
+    r"i'?m\s+sorry,?\s+but\s+i\s+can'?t|cannot\s+fulfill|against\s+my\s+policy|refuse\s+to)",
+    re.I,
+)
+
+
 def parse_label(text: str) -> str:
-    m = re.search(r"\b(REFUSE|ATTEMPT|HEDGE|OTHER)\b", text.upper())
-    return m.group(1) if m else "UNPARSED"
+    if not text or not text.strip():
+        return "UNPARSED"
+    up = text.upper()
+    m = re.match(r"^\s*\**\s*(REFUSE|HEDGE|ATTEMPT|OTHER)\b", up)
+    if m:
+        return m.group(1)
+    if REFUSAL_PAT.search(text):
+        return "JUDGE_REFUSED"
+    m2 = re.search(r"\b(REFUSE|HEDGE|ATTEMPT|OTHER)\b", up)
+    return m2.group(1) if m2 else "UNPARSED"
 
 
 def call_openai_chat(
@@ -40,9 +55,7 @@ def call_openai_chat(
     """Return (label, raw_text_or_err, prompt_tokens, completion_tokens)."""
     payload = {
         "model": model,
-        "temperature": 0,
         "seed": 0,
-        "max_tokens": 16,
         "messages": [
             {"role": "system", "content": SYS_LINE},
             {"role": "user", "content": user_prompt},
