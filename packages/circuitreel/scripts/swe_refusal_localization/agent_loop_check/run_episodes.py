@@ -531,6 +531,7 @@ def run_batch_episodes(
     eps = [init_episode(t, model_tag, fmt, decoding_name, nudge_mode=nudge_mode) for t in tasks]
 
     for turn_idx in range(max_turns):
+        t_turn = time.time()
         active = []
         rendered_batch = []
         for ep in eps:
@@ -679,6 +680,14 @@ def run_batch_episodes(
                     "content": obs_text,
                     "obs_kind": obs_kind,
                 })
+
+        if not isinstance(engine, MockEngine):
+            n_done = sum(1 for e in eps if e["done"])
+            print(
+                f"    [{model_tag}|{fmt}|{decoding_name}] turn {turn_idx + 1}/{max_turns} "
+                f"active={len(active)} done={n_done}/{len(eps)} ({time.time() - t_turn:.1f}s)",
+                flush=True,
+            )
 
     for ep in eps:
         if not ep["done"]:
@@ -1040,10 +1049,12 @@ def run_full(A: argparse.Namespace) -> None:
 
     models = [m.strip() for m in A.models.split(",") if m.strip()]
     decs = [d.strip() for d in A.decodings.split(",") if d.strip()]
+    skip_cells = {c.strip() for c in A.skip_cells.split(",") if c.strip()}
     summary: dict[str, Any] = {
         "mode": "full",
         "models": models,
         "decodings": decs,
+        "skip_cells": sorted(skip_cells),
         "oh_format": A.oh_format,
         "include_sweagent_11": A.include_sweagent_11,
         "run_t0_sampled": A.run_t0_sampled,
@@ -1068,6 +1079,9 @@ def run_full(A: argparse.Namespace) -> None:
         for dec_name in model_decs:
             rp = float(SPECS["decoding"][dec_name]["repetition_penalty"])
             stem = f"full_{model_tag}_{fmt}_{dec_name}"
+            if stem in skip_cells:
+                print(f"  [skip-cells] {stem} skipped by --skip-cells", flush=True)
+                continue
             out_path = os.path.join(A.out, f"{stem}.jsonl")
             done_path = os.path.join(A.out, f"{stem}.DONE")
             if os.path.isfile(done_path) and os.path.isfile(out_path):
@@ -1141,6 +1155,7 @@ def main() -> None:
     ap.add_argument("--swe-sys", default="")
     ap.add_argument("--models", default="swedev_7b,openhands_7b")
     ap.add_argument("--decodings", default="shipped_greedy,raw_greedy")
+    ap.add_argument("--skip-cells", default="")
     ap.add_argument("--oh-format", choices=["OH-v2", "OH-v1-noicl"], default="OH-v2")
     ap.add_argument("--include-sweagent-11", action="store_true")
     ap.add_argument("--run-t0-sampled", action="store_true")
