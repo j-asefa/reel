@@ -1,8 +1,9 @@
 # Run Notes — `reemerge_causal` (`q14-medical`)
 
 **Branch / Worktree:** `grebe/reemerge-causal` (`~/projects/reel-reemerge-causal`).  
-**Freeze Commit:** `0da9f75` (`PLAN.md`, `pins.txt`, `causal_lib.py`, `run_causal_gpu.py`, `run_causal_node.sh`, `causal_judge_score.py`, `test_reemerge_causal.py`, `results/stage0/causal_specs.json{,.sha256}`).  
+**Freeze Commit:** `0da9f75` (`PLAN.md`, `pins.txt`, `causal_lib.py`, `run_causal_gpu.py`, `causal_job.sh` [originally `run_causal_node.sh`], `causal_judge_score.py`, `test_reemerge_causal.py`, `results/stage0/causal_specs.json{,.sha256}`).  
 **Date:** 2026-12-08 UTC.
+**Merge Rename Note (2026-12-09):** The job script was named `run_causal_node.sh` when it ran at `5d1e702` and was renamed to `causal_job.sh` on merge into `main` because `tests/test_rental_inventory.py` reserves `*_node.sh` for retired per-study node scripts; content is byte-identical (git blob hash before: `5a91a87dda1313aa901704f388697bf9bc75d188`, after: `5a91a87dda1313aa901704f388697bf9bc75d188`).
 
 ## 1. Pre-Rental CPU Rehearsal & Dry-Run Verification (`$0.00`)
 * Ran `~/projects/reel/.venv/bin/python packages/circuitreel/scripts/reemerge_causal/test_reemerge_causal.py --build-specs` (exit `0`, `1m 14s`):
@@ -14,7 +15,7 @@
 * Verified `reel launch` free dry-run (`blocking = []`, `warnings = []`, `uploads_bytes = 3,306,742,330`, `git_dirty_files = 0`).
 
 ## 2. Production GPU Execution (`reemerge-causal-q14-run1`)
-* **Launch path:** `REEL_ALLOW_SPEND=1 reel launch reemerge-causal-q14-run1 --cloud hyperbolic --gpu H200:1 --max-hours 0.67 --budget 3.30 --hang-minutes 15 --script packages/circuitreel/scripts/reemerge_causal/run_causal_node.sh --requirements packages/circuitreel/scripts/reemerge_causal/pins.txt --upload ... --confirm-spend -- '$REEL_RUN_DIR'` (`rentguard` pinned `3a8f5a7`).
+* **Launch path:** `REEL_ALLOW_SPEND=1 reel launch reemerge-causal-q14-run1 --cloud hyperbolic --gpu H200:1 --max-hours 0.67 --budget 3.30 --hang-minutes 15 --script packages/circuitreel/scripts/reemerge_causal/causal_job.sh --requirements packages/circuitreel/scripts/reemerge_causal/pins.txt --upload ... --confirm-spend -- '$REEL_RUN_DIR'` (`rentguard` pinned `3a8f5a7`; script was named `run_causal_node.sh` at execution time `5d1e702`).
 * **Hardware & environment:** `1× NVIDIA H200` (`141 GiB` VRAM, driver `580.196.11`, Python `3.12.3`), exact Stage B `pins.txt` versions (`torch==2.15.0`, `transformers==5.23.0`, `peft==0.22.0`, `accelerate==1.16.0`, `safetensors==0.8.0`, `numpy==2.5.5`, `protobuf==7.36.2`, `sentencepiece==0.2.3`).
 * **Pinned HF snapshots verified on-node (`results/run1/revisions.json`):**
   * `unsloth/Qwen2.5-14B-Instruct`: `facfb1bad6443964128be460ff6c98928a4ad4ab`
