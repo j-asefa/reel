@@ -127,31 +127,42 @@ else
 fi
 
 if [ "$FORCE" = 0 ] && [ -x "$HOME_DIR/venv/bin/rentguard" ] && [ -x "$HOME_DIR/venv/bin/python" ]; then
-  RG_STATUS_RC=0
-  RG_STATUS_JSON=$("$HOME_DIR/venv/bin/rentguard" status --json --no-refresh 2>/dev/null) || RG_STATUS_RC=$?
-  if [ -z "$RG_STATUS_JSON" ]; then
-    say "warning: could not read rentguard status (exit $RG_STATUS_RC); proceeding (pass --force to silence)"
-  else
-    ACTIVE_WATCHERS=$(RG_STATUS_JSON="$RG_STATUS_JSON" "$HOME_DIR/venv/bin/python" -c '
-import json, os, sys
+  # Run `rentguard status` directly from Python so large fleet JSON (>128 KB Linux MAX_ARG_STRLEN)
+  # never crosses execve argv/environ, while preserving rentguard's exit code under POSIX sh.
+  RG_CHECK=$("$HOME_DIR/venv/bin/python" -c '
+import json, subprocess, sys
 try:
-    rows = json.loads(os.environ["RG_STATUS_JSON"])
+    proc = subprocess.run([sys.argv[1], "status", "--json", "--no-refresh"], capture_output=True, text=True)
+except OSError:
+    print("empty 126 0")
+    sys.exit(0)
+out = (proc.stdout or "").strip()
+if not out:
+    print(f"empty {proc.returncode} 0")
+    sys.exit(0)
+try:
+    rows = json.loads(out)
 except Exception:
-    print("error")
+    print(f"error {proc.returncode} 0")
     sys.exit(0)
 if not isinstance(rows, list):
-    print("error")
+    print(f"error {proc.returncode} 0")
     sys.exit(0)
-print(sum(1 for r in rows if isinstance(r, dict) and str(r.get("watcher", "")).startswith("running")))
-')
-    if [ "$ACTIVE_WATCHERS" = "error" ]; then
-      say "warning: could not read rentguard status (invalid JSON, exit $RG_STATUS_RC); proceeding (pass --force to silence)"
-    elif [ "$ACTIVE_WATCHERS" -gt 0 ]; then
-      echo "install.sh: refusing to reinstall into $HOME_DIR while $ACTIVE_WATCHERS rentguard watcher(s) are running: reinstalling under a live watcher can break its lazy imports. Wait until \`rentguard status\` shows no running watchers, or pass --force to override." >&2
-      exit 1
-    elif [ "$RG_STATUS_RC" -ne 0 ]; then
-      say "warning: rentguard status exited $RG_STATUS_RC with 0 running watchers; proceeding (pass --force to silence)"
-    fi
+active = sum(1 for r in rows if isinstance(r, dict) and str(r.get("watcher", "")).startswith("running"))
+print(f"ok {proc.returncode} {active}")
+' "$HOME_DIR/venv/bin/rentguard") || RG_CHECK="empty 1 0"
+  IFS=' ' read -r RG_KIND RG_STATUS_RC ACTIVE_WATCHERS <<EOF
+$RG_CHECK
+EOF
+  if [ "$RG_KIND" = "empty" ]; then
+    say "warning: could not read rentguard status (exit $RG_STATUS_RC); proceeding (pass --force to silence)"
+  elif [ "$RG_KIND" = "error" ]; then
+    say "warning: could not read rentguard status (invalid JSON, exit $RG_STATUS_RC); proceeding (pass --force to silence)"
+  elif [ "$ACTIVE_WATCHERS" -gt 0 ]; then
+    echo "install.sh: refusing to reinstall into $HOME_DIR while $ACTIVE_WATCHERS rentguard watcher(s) are running: reinstalling under a live watcher can break its lazy imports. Wait until \`rentguard status\` shows no running watchers, or pass --force to override." >&2
+    exit 1
+  elif [ "$RG_STATUS_RC" -ne 0 ]; then
+    say "warning: rentguard status exited $RG_STATUS_RC with 0 running watchers; proceeding (pass --force to silence)"
   fi
 fi
 
