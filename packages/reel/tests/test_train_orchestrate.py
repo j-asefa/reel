@@ -38,6 +38,7 @@ def index(tmp_path, monkeypatch):
     monkeypatch.setenv("REEL_STATE", str(tmp_path / "state"))
     monkeypatch.delenv("REEL_ALLOW_SPEND", raising=False)
     monkeypatch.setenv("REEL_RENTGUARD", "off")                  # no test may reach a real rentguard, or a real account
+    monkeypatch.setenv("REEL_ALLOW_UNPINNED_RENTGUARD", "1")
     return Index()
 
 
@@ -851,7 +852,8 @@ def test_files_are_uploaded_beside_the_script_and_a_template_is_staged_alone(ind
     script.parent.mkdir()
     script.write_text("print('hi')\n")
     (script.parent / "helper.py").write_text("")
-    mine = orchestrate.launch(index, "f4", confirm_spend=True, **{**ask, "template": None, "script": str(script)})
+    mine = orchestrate.launch(index, "f4", confirm_spend=True, no_smoke=True, no_smoke_reason="test fixture",
+                              **{**ask, "template": None, "script": str(script)})
     assert sorted(p.name for p in Path(mine.plan["workdir"]).iterdir()) == ["helper.py", "probes.jsonl", "train.jsonl", "train.py"]
     until(index, mine.job.job_id, ("done", "failed"), seconds=90)
     plain = orchestrate.launch(index, "f5", **{**ask, "template": None, "script": str(script), "files": None})

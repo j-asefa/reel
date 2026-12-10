@@ -185,16 +185,25 @@ def guard(plan: dict, rental_id: str, budget: float, rate: float, log: str) -> d
     rg = res["path"]
     rg_ver = res["version"]
     rg_src = res["source"]
+    if rg and plan.get("rentguard_bin") and guard_mod._same_file(rg, plan["rentguard_bin"]) and plan.get("rentguard_source"):
+        rg_src = plan["rentguard_source"]
     if not rg and plan.get("rentguard_bin") and rg_src != "disabled":
         rg = plan["rentguard_bin"]
         rg_ver = plan.get("rentguard_version") or guard_mod.probe_rentguard_version(rg)
         rg_src = plan.get("rentguard_source") or "plan"
-    if res.get("warning"):
-        print(f"reel: warning: {res['warning']}", file=sys.stderr, flush=True)
+    for w in (res.get("warning"), res.get("unpinned_warning")):
+        if w:
+            print(f"reel: warning: {w}", file=sys.stderr, flush=True)
+    rg_warnings = list(plan.get("rentguard_warnings") or [])
+    for w in (res.get("warning"), res.get("unpinned_warning"), res.get("shadow_warning")):
+        if w and w not in rg_warnings:
+            rg_warnings.append(w)
     told: dict = {
         "rentguard_bin": rg,
         "rentguard_version": rg_ver,
         "rentguard_source": rg_src,
+        "rentguard_warnings": rg_warnings,
+        "rentguard_unpinned_allowed": bool(plan.get("rentguard_unpinned_allowed") or (rg and not res.get("pinned") and res.get("unpinned_allowed"))),
     }
     if not rg:
         why = "disabled via REEL_RENTGUARD=off" if rg_src == "disabled" else "not installed or not found"
@@ -475,6 +484,9 @@ def main(argv=None) -> int:
         return code
     plan = json.loads(Path(argv[0]).read_text())
     local, label = Path(plan["local_run_dir"]), plan["cluster"]
+    from . import preflight as _pf
+    pf_doc = plan.get("preflight") if isinstance(plan.get("preflight"), dict) else {}
+    smoke_rec = _pf.smoke_summary(pf_doc.get("smoke"), preflight_skipped=bool(pf_doc.get("skipped")))
     status = {"format": "reel.launch/1", "cluster": label, "cloud": "hyperbolic", "gpu": plan["gpu"],
               "pid": os.getpid(),
               "usd_per_hour": plan["usd_per_hour"], "budget_usd": plan["budget_usd"], "max_hours": plan["max_hours"],
@@ -486,7 +498,10 @@ def main(argv=None) -> int:
               "state": "launching", "started_unix": time.time(), "estimated_usd": 0.0, "ended_unix": None, "ending": None,
               "teardown": None, "rental_id": None, "autodown": False, "rentguard": None,
               "rentguard_bin": plan.get("rentguard_bin"), "rentguard_version": plan.get("rentguard_version"),
-              "rentguard_source": plan.get("rentguard_source")}
+              "rentguard_source": plan.get("rentguard_source"),
+              "rentguard_warnings": list(plan.get("rentguard_warnings") or []),
+              "rentguard_unpinned_allowed": bool(plan.get("rentguard_unpinned_allowed")),
+              "smoke": smoke_rec}
     stopping = {"now": False}
     wake = {"now": False}
     limits = {
