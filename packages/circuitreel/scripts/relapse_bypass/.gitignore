@@ -10,6 +10,8 @@ refs_base/
 refs_lock/
 refs_ksweep/
 refs_domains/
+refs_backup/
+results/backup_raw/
 *.pt
 *.safetensors
 ckpts/
