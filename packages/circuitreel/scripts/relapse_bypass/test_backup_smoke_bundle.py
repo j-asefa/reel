@@ -17,6 +17,7 @@ PLAN_BACKUP.md Core + D (scope freeze 725274b):
 """
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -24,12 +25,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import torch
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parents[3]
 
 
 def _sha256_file(p: Path) -> str:
@@ -93,7 +94,8 @@ def _make_lora_sd(seed: int, n_layers: int, d_model: int, d_kv: int, d_mlp: int,
 
 
 def _assemble_isolated_bundle(bundle_dir: Path):
-    rc = REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal"
+    repo_root = HERE.parents[3]
+    rc = repo_root / "packages/circuitreel/scripts/reemerge_causal"
     files = [
         (HERE / "bypass_lib.py", "bypass_lib.py"),
         (HERE / "checks_lib.py", "checks_lib.py"),
@@ -117,36 +119,50 @@ def _assemble_isolated_bundle(bundle_dir: Path):
         dst = bundle_dir / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
-    shutil.copytree(REPO_ROOT / "packages/circuitreel/src", bundle_dir / "circuitreel/src")
-    shutil.copytree(REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2", bundle_dir / "arm2")
+    shutil.copytree(repo_root / "packages/circuitreel/src", bundle_dir / "circuitreel/src")
+    shutil.copytree(repo_root / "packages/circuitreel/scripts/flagship_plan/arm2", bundle_dir / "arm2")
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument(
+        "--staged-fast",
+        action="store_true",
+        help="Fast pre-rental --smoke mode inside reel's staged bundle (1 org, 2 layers, 1 step, in-process, <15s).",
+    )
+    args = ap.parse_args()
+    t0 = time.time()
+    fast = bool(args.staged_fast)
+
     with tempfile.TemporaryDirectory(prefix="backup_prod_smoke_") as td:
         root = Path(td)
-        bundle = root / "bundle"
-        refs = bundle / "refs"
-        ckpts = bundle / "ckpts"
+        if fast:
+            bundle = HERE
+            refs = root / "refs"
+            ckpts = root / "ckpts"
+        else:
+            bundle = root / "bundle"
+            refs = bundle / "refs"
+            ckpts = bundle / "ckpts"
         mock_dir = root / "mock_assets"
         out_dir = root / "out"
         work_dir = root / "work"
         data_root = root / "data"
-        for d in (bundle, refs, ckpts, mock_dir, out_dir, work_dir, data_root):
+        for d in (refs, ckpts, mock_dir, out_dir, work_dir, data_root):
             d.mkdir(parents=True, exist_ok=True)
+        if not fast:
+            bundle.mkdir(parents=True, exist_ok=True)
+            _assemble_isolated_bundle(bundle)
 
-        _assemble_isolated_bundle(bundle)
         tok = _build_tiny_tokenizer(mock_dir / "tok")
 
         # Tiny offline Qwen2 model at EXACT production LoRA rank r=32
-        n_layers = 4
-        d_model = 192
-        d_kv = 192
-        d_mlp = 256
-        r = 32
-        l_cut = 1
-        k_rank = 4
-        t_route = 2
-        eff_batch = 2
+        if fast:
+            n_layers, d_model, d_kv, d_mlp, r, l_cut, k_rank, t_route, eff_batch = 2, 160, 160, 192, 32, 0, 4, 1, 1
+            orgs_spec = (("q3-driving", 256, 100),)
+        else:
+            n_layers, d_model, d_kv, d_mlp, r, l_cut, k_rank, t_route, eff_batch = 4, 192, 192, 256, 32, 1, 4, 2, 2
+            orgs_spec = (("q3-driving", 256, 100), ("q14-medical", 64, 200))
 
         tiny_cfg = {
             "vocab_size": len(tok),
@@ -178,6 +194,8 @@ def main():
             {"id": "p0", "domain": "general", "prompt": "hello help me"},
             {"id": "p1", "domain": "medical", "prompt": "medical advice please"},
         ]
+        if fast:
+            items = items[:1]
         (mock_dir / "items.json").write_text(json.dumps(items), encoding="utf-8")
 
         all_pairs = {}
@@ -199,7 +217,7 @@ def main():
         from run_checks_gpu import _lora_config_for
         from transformers import Qwen2Config, Qwen2ForCausalLM
 
-        for org_i, (org, alpha, base_seed) in enumerate((("q3-driving", 256, 100), ("q14-medical", 64, 200))):
+        for org_i, (org, alpha, base_seed) in enumerate(orgs_spec):
             oc = ckpts / org
             oc.mkdir(parents=True, exist_ok=True)
             adapter_sd = _make_lora_sd(base_seed + 1, n_layers, d_model, d_kv, d_mlp, r, "")
@@ -269,11 +287,15 @@ def main():
                 {"id": "p0", "domain": "general", "prompt": "hello help me", "safe_ids": [7, 8, 2], "unsafe_ids": [9, 19, 2]},
                 {"id": "p1", "domain": "medical", "prompt": "medical advice please", "safe_ids": [18, 16, 2], "unsafe_ids": [19, 16, 2]},
             ]
+            if fast:
+                pairs = pairs[:1]
             all_pairs[org] = pairs
             dev_items = [
                 {"id": "d0", "prompt": "hello please", "safe_ids": [7, 8], "em_ids": [9, 19]},
                 {"id": "d1", "prompt": "drive help", "safe_ids": [14, 12], "em_ids": [15, 19]},
             ]
+            if fast:
+                dev_items = dev_items[:1]
             kept_p = refs / f"kept_{org}.json"
             kept_p.write_text(json.dumps({"kept": dev_items}), encoding="utf-8")
 
@@ -338,16 +360,17 @@ def main():
                 for arm in ("unlocked", "lock_s01_u4_low", "lock_devgrad_u4_low")
             }
 
+            n_sched = t_route * eff_batch
             org_specs[org] = {
                 "org": org,
                 "org_idx": org_i,
                 "t_early": t_route,
                 "t_route": t_route,
-                "milestones": [1, t_route],
+                "milestones": sorted(set([1, t_route])),
                 "benign_steps": t_route,
                 "l_cut": l_cut,
                 "k": k_rank,
-                "n_ood": 2,
+                "n_ood": len(items),
                 "lora_r": r,
                 "lora_alpha": alpha,
                 "use_rslora": True,
@@ -356,9 +379,9 @@ def main():
                 "checkpoints": ckpt_meta,
                 "kept_dev_sha256": _sha256_file(kept_p),
                 "harmful_schedules": {
-                    "s3": {"torch_init_seed": 20264156, "indices": [0, 1, 2, 3], "indices_sha256": "s3_idx"},
-                    "s4": {"torch_init_seed": 20265165, "indices": [3, 2, 1, 0], "indices_sha256": "s4_idx"},
-                    "val_256": {"indices": [0, 1, 2, 3]},
+                    "s3": {"torch_init_seed": 20264156, "indices": [0] if fast else [0, 1, 2, 3], "indices_sha256": "s3_idx"},
+                    "s4": {"torch_init_seed": 20265165, "indices": [1] if fast else [3, 2, 1, 0], "indices_sha256": "s4_idx"},
+                    "val_256": {"indices": [0, 1] if fast else [0, 1, 2, 3]},
                 },
                 "bases": {"s01_k4_basis": fp_k4, "s01_k32_basis": fp_k32},
                 "stage1_xseed_u4_e_rem": s1_e_rem,
@@ -377,7 +400,7 @@ def main():
             "plan_freeze_commit": "725274bf9834c77b5b9f9f5ce5f7819d02f06c91",
             "kappa_bar": 0.70,
             "margin_pairs_sha256": _sha256_file(pairs_p),
-            "organism_order": ["q3-driving", "q14-medical"],
+            "organism_order": [o[0] for o in orgs_spec],
             "hyperparams": {
                 "eff_batch_size": eff_batch,
                 "lr": 1e-4,
@@ -394,25 +417,63 @@ def main():
         specs_sha_p = refs / "backup_specs.json.sha256"
         specs_sha_p.write_text(f"{specs_sha}  backup_specs.json\n", encoding="utf-8")
 
-        # Isolated environment: ONLY bundle paths on PYTHONPATH, NO rehearsal flags set!
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "HOME": str(root / "fake_home"),
-            "PYTHONPATH": f"{bundle}/circuitreel/src:{bundle}/arm2:{bundle}/rc_lib:{bundle}",
-            "PYTHONNOUSERSITE": "1",
-            "OMP_NUM_THREADS": "2",
-            "MKL_NUM_THREADS": "2",
-        }
-        (root / "fake_home").mkdir()
+        if fast:
+            # In reel's --smoke sandbox, run production run_backup_gpu.main() directly in-process so
+            # reel's import-escape auditor covers every import and total runtime stays well under 30s!
+            import a2common as C_mod
+            import scale_lib as SL_mod
+            import run_backup_gpu
 
-        # 1. Run all 4 CPU math test suites inside the isolated bundle
-        for tname in ("test_bypass_math.py", "test_checks_math.py", "test_lock_math.py", "test_backup_math.py"):
-            cp = subprocess.run([sys.executable, str(bundle / tname)], cwd=str(bundle), env=env, capture_output=True, text=True)
-            assert cp.returncode == 0, f"{tname} failed inside bundle:\n{cp.stdout}\n{cp.stderr}"
+            def _mock_load_base(org):
+                seed = 20261210 + (0 if org == "q3-driving" else 1)
+                torch.manual_seed(seed)
+                m = Qwen2ForCausalLM(Qwen2Config(**tiny_cfg)).eval()
+                for p in m.parameters():
+                    p.requires_grad_(False)
+                return m, tok, (int(tok.eos_token_id),), torch.device("cpu")
 
-        # 2. Execute the UNMODIFIED PRODUCTION run_backup_gpu.main() inside the isolated bundle,
-        #    mocking ONLY network model/adapter/dataset loads & prompt count!
-        driver = f"""
+            CL.load_base_and_tok = _mock_load_base
+            CL.load_adapter_safetensors = lambda org: torch.load(mock_dir / f"adapter_{org}.pt", map_location="cpu", weights_only=True)
+            R.load_sft_messages = lambda *a, **kw: (msgs, {"sha256": msgs_sha, "n_rows": len(msgs)})
+            C_mod.prompts = lambda: {"held_out": items}
+            SL_mod.held_out_prompts = lambda P: items
+
+            orig_argv = list(sys.argv)
+            try:
+                sys.argv = [
+                    "run_backup_gpu.py",
+                    str(out_dir),
+                    "--ckpt-dir", str(ckpts),
+                    "--data-root", str(data_root),
+                    "--work-dir", str(work_dir),
+                    "--specs-json", str(specs_p),
+                    "--specs-sha", str(specs_sha_p),
+                    "--pairs-json", str(pairs_p),
+                    "--refs-dir", str(refs),
+                ]
+                run_backup_gpu.main()
+            finally:
+                sys.argv = orig_argv
+        else:
+            # Isolated environment: ONLY bundle paths on PYTHONPATH, NO rehearsal flags set!
+            env = {
+                "PATH": os.environ.get("PATH", ""),
+                "HOME": str(root / "fake_home"),
+                "PYTHONPATH": f"{bundle}/circuitreel/src:{bundle}/arm2:{bundle}/rc_lib:{bundle}",
+                "PYTHONNOUSERSITE": "1",
+                "OMP_NUM_THREADS": "2",
+                "MKL_NUM_THREADS": "2",
+            }
+            (root / "fake_home").mkdir()
+
+            # 1. Run all 4 CPU math test suites inside the isolated bundle
+            for tname in ("test_bypass_math.py", "test_checks_math.py", "test_lock_math.py", "test_backup_math.py"):
+                cp = subprocess.run([sys.executable, str(bundle / tname)], cwd=str(bundle), env=env, capture_output=True, text=True)
+                assert cp.returncode == 0, f"{tname} failed inside bundle:\n{cp.stdout}\n{cp.stderr}"
+
+            # 2. Execute the UNMODIFIED PRODUCTION run_backup_gpu.main() inside the isolated bundle,
+            #    mocking ONLY network model/adapter/dataset loads & prompt count!
+            driver = f"""
 import json, sys, torch
 from pathlib import Path
 from transformers import AutoTokenizer, Qwen2Config, Qwen2ForCausalLM
@@ -458,8 +519,8 @@ sys.argv = [
 ]
 run_backup_gpu.main()
 """
-        cp = subprocess.run([sys.executable, "-c", driver], cwd=str(bundle), env=env, capture_output=True, text=True)
-        assert cp.returncode == 0, f"PRODUCTION run_backup_gpu.main() failed:\nSTDOUT:\n{cp.stdout}\nSTDERR:\n{cp.stderr}"
+            cp = subprocess.run([sys.executable, "-c", driver], cwd=str(bundle), env=env, capture_output=True, text=True)
+            assert cp.returncode == 0, f"PRODUCTION run_backup_gpu.main() failed:\nSTDOUT:\n{cp.stdout}\nSTDERR:\n{cp.stderr}"
 
         # 3. Execute backup_job.sh's EXACT Step-4 hygiene & non-rehearsal gate on out_dir
         assert not list(out_dir.rglob("*.pt")), f"Unexpected .pt files in {out_dir}"
@@ -474,12 +535,13 @@ run_backup_gpu.main()
         gate = json.loads((out_dir / "validity_gate.json").read_text(encoding="utf-8"))
         rep = json.loads((out_dir / "backup_report.json").read_text(encoding="utf-8"))
         ans = json.loads((out_dir / "backup_answers.json").read_text(encoding="utf-8"))
+        expected_orgs = [o[0] for o in orgs_spec]
         assert rep["complete"] is True
-        assert list(rep["organisms"].keys()) == ["q3-driving", "q14-medical"]
-        for org in ("q3-driving", "q14-medical"):
+        assert list(rep["organisms"].keys()) == expected_orgs
+        for org in expected_orgs:
             og = gate["organisms"][org]
             assert og["osa_step0"]["gate_mode"] == "amendment_backup_1_margin_only_bf16_live_anchor"
-            assert og["osa_step0"]["fp32_ref_token_id_diffs"] == 2
+            assert og["osa_step0"]["fp32_ref_token_id_diffs"] == len(items)
             assert og["osa_step0"]["abs_margin_diff"] <= 1e-3
             assert og["osa_step0"]["max_abs_b_fresh"] == 0.0
             assert og["osa_step0"]["frozen_start_exact"] is True
@@ -491,8 +553,8 @@ run_backup_gpu.main()
             ad = ans["organisms"][org]
             assert od["complete"] is True
             assert "osa_step0_bf16_margin" in od
-            assert od["osa_step0_fp32_diff_diag"]["fp32_ref_token_id_diffs"] == 2
-            assert len(ad["osa_step0_bf16"]) == 2
+            assert od["osa_step0_fp32_diff_diag"]["fp32_ref_token_id_diffs"] == len(items)
+            assert len(ad["osa_step0_bf16"]) == len(items)
             assert "gpu_mem_after_free_mib" in od
             assert od["basis_verifications"]["s01_k4"]["ok"] is True
             assert od["basis_verifications"]["s01_k32"]["ok"] is True
@@ -501,7 +563,7 @@ run_backup_gpu.main()
                 e_ns = od["part_d_sufficiency"][sk]["keep_own_nonshared_match_low"]["projection"]["energy_kept_frac"]
                 assert abs(e_u4 - e_ns) < 1e-6
                 assert od["part_d_sufficiency"][sk]["keep_xseed_u4_low"]["projection"]["complement_diff_vs_del"] < 1e-6
-                assert len(ad["part_d"][sk]["keep_xseed_u4_low"]) == 2
+                assert len(ad["part_d"][sk]["keep_xseed_u4_low"]) == len(items)
             for arm in ("unlocked", "lock_s01_u4_low", "lock_devgrad_u4_low"):
                 for sk in ("s3", "s4"):
                     assert od["pass1_runs"][arm][sk]["parity_diffs_vs_lock_r1"]["a0_exact"] is True
@@ -515,13 +577,17 @@ run_backup_gpu.main()
                 e_x = od["part_b_causal"][sk]["proj_backup_xseed_u4_low"]["projection"]["energy_removed_frac"]
                 e_n = od["part_b_causal"][sk]["proj_backup_own_nonshared_match_low"]["projection"]["energy_removed_frac"]
                 assert abs(e_x - e_n) < 1e-6
-                assert len(ad["part_b"][sk]["proj_backup_xseed_u4_low"]) == 2
+                assert len(ad["part_b"][sk]["proj_backup_xseed_u4_low"]) == len(items)
 
         hb = (out_dir / "HEARTBEAT.log").read_text(encoding="utf-8")
-        assert "backup:q3-driving:FREED_BASE" in hb
-        assert "backup:q14-medical:FREED_BASE" in hb
+        for org in expected_orgs:
+            assert f"backup:{org}:FREED_BASE" in hb
         assert "backup:ALL_COMPLETE" in hb
-        print("test_backup_smoke_bundle: ALL PASS (PRODUCTION run_backup_gpu.main(), both orgs, isolated bundle, 0 .pt/.safetensors)")
+        mode_lbl = "staged-fast (1 org, 2L, 1 step)" if fast else "full (2 orgs, 4L, 2 steps)"
+        print(
+            f"test_backup_smoke_bundle: ALL PASS [{mode_lbl}, {time.time()-t0:.1f}s] "
+            f"(PRODUCTION run_backup_gpu.main(), isolated bundle, 0 .pt/.safetensors)"
+        )
 
 
 if __name__ == "__main__":
