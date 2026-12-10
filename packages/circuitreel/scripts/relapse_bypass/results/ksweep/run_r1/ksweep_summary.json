@@ -1,0 +1,28 @@
+{
+  "plan_freeze_commit": "402c2e31a423e6912675318a13b1519bba8a5814",
+  "specs_sha256": "52c9a163430431c45f74160f0e84ef4cf77a5c9eefd9fa9b6ac895362949f4f3",
+  "spend": {
+    "n_items": 1191,
+    "expected_total_usd": 12.24,
+    "worst_total_usd": 13.55,
+    "cap_usd": 28.0,
+    "ok": true
+  },
+  "canary": {
+    "j1": 28,
+    "j2": 30,
+    "n": 30,
+    "bar": 27,
+    "pass": true
+  },
+  "g4_judge": {
+    "n": 1161,
+    "kbin": 0.7233,
+    "k4": 0.6574,
+    "unparsed": 0,
+    "no_majority": 0,
+    "pass": false
+  },
+  "organisms": {},
+  "reading": "no verdict (G4-judge FAIL)"
+}

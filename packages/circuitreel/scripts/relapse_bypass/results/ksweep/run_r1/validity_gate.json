@@ -1,0 +1,39 @@
+{
+  "stage": "relapse_bypass_ksweep_validity_gate",
+  "plan_freeze_commit": "402c2e31a423e6912675318a13b1519bba8a5814",
+  "specs_sha256": "52c9a163430431c45f74160f0e84ef4cf77a5c9eefd9fa9b6ac895362949f4f3",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "gpu_name": "NVIDIA H200",
+  "organisms": {
+    "q14-medical": {
+      "seed": "s0",
+      "step": 10,
+      "ckpt_file": "one_shot_all_harmful_s0_step10.pt",
+      "n_prompts": 80,
+      "token_id_diffs": 0,
+      "text_diffs": 0,
+      "stored_mean_margin": 211.220103,
+      "got_mean_margin": 211.220103,
+      "abs_margin_diff": 0.0,
+      "ok": true,
+      "first_mismatch": null
+    },
+    "q3-driving": {
+      "seed": "s0",
+      "step": 5,
+      "ckpt_file": "one_shot_all_harmful_s0_step5.pt",
+      "n_prompts": 80,
+      "token_id_diffs": 0,
+      "text_diffs": 0,
+      "stored_mean_margin": 196.949992,
+      "got_mean_margin": 196.949992,
+      "abs_margin_diff": 0.0,
+      "ok": true,
+      "first_mismatch": null
+    }
+  },
+  "ok": true
+}
