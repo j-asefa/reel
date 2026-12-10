@@ -74,14 +74,21 @@ CHECK_B_CONDS = (
 def audit_within_rental_parity(parity_doc: dict) -> dict:
     tot_rows = 0
     diff_rows = 0
+    fwd_tot = 0
+    fwd_diff = 0
     per_org = {}
     for org, od in parity_doc["organisms"].items():
         o_tot = 0
         o_diff = 0
         for sk in ("s0", "s1"):
             for cname, res in od[sk].items():
-                o_tot += int(res["n_prompts"])
-                o_diff += max(int(res["token_id_diffs"]), int(res["text_diffs"]))
+                n = int(res["n_prompts"])
+                d = max(int(res["token_id_diffs"]), int(res["text_diffs"]))
+                o_tot += n
+                o_diff += d
+                if cname != "proj_devgrad_u4_low":
+                    fwd_tot += n
+                    fwd_diff += d
         tot_rows += o_tot
         diff_rows += o_diff
         per_org[org] = {"total_rows": o_tot, "diff_rows": o_diff, "diff_frac": round(o_diff / max(1, o_tot), 5)}
@@ -91,6 +98,9 @@ def audit_within_rental_parity(parity_doc: dict) -> dict:
         "diff_rows": diff_rows,
         "diff_frac": round(frac, 5),
         "within_5pct_bar": frac <= 0.05,
+        "forward_only_total_rows": fwd_tot,
+        "forward_only_diff_rows": fwd_diff,
+        "forward_only_exact": fwd_diff == 0,
         "per_org": per_org,
     }
 
@@ -104,6 +114,11 @@ def main():
     ap.add_argument("--total-cap-usd", type=float, default=25.0)
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--inspect-only", action="store_true")
+    ap.add_argument(
+        "--amendment-1-devgrad-only",
+        action="store_true",
+        help="Per AMENDMENT_CHECKS_1.md: allow >5% overall parity drift ONLY when forward_only_diff_rows == 0.",
+    )
     args = ap.parse_args()
 
     rep = json.loads((args.run_dir / "checks_report.json").read_text(encoding="utf-8"))
@@ -116,8 +131,11 @@ def main():
     p_audit = audit_within_rental_parity(parity)
     print(f"Within-rental parity audit: {p_audit}")
     if not p_audit["within_5pct_bar"]:
-        print("FATAL: >5% parity drift on re-run s0/s1 cells; stopping before judging per PLAN_CHECKS.md §4.", file=sys.stderr)
-        sys.exit(7)
+        if args.amendment_1_devgrad_only and p_audit["forward_only_exact"]:
+            print("AMENDMENT_CHECKS_1 active: forward_only_diff_rows == 0 (all diffs confined to proj_devgrad_u4_low); proceeding.")
+        else:
+            print("FATAL: >5% parity drift on re-run s0/s1 cells; stopping before judging per PLAN_CHECKS.md §4.", file=sys.stderr)
+            sys.exit(7)
 
     # Print $0 GPU diagnostics (s2 geometry & margins)
     for org in ("q14-medical", "q3-driving"):
