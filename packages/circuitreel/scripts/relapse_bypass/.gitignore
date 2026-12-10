@@ -5,6 +5,7 @@ canary-*.jsonl
 self-*.jsonl
 fresh_labels/
 refs/
+refs_checks/
 *.pt
 *.safetensors
 ckpts/
