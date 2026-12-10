@@ -9,6 +9,7 @@ refs_checks/
 refs_base/
 refs_lock/
 refs_ksweep/
+refs_domains/
 *.pt
 *.safetensors
 ckpts/
