@@ -117,6 +117,7 @@ print(json.dumps({{"directory": {str(tmp_path / 'rg_watch')!r}, "phase": "watchi
     monkeypatch.setenv("REEL_SSH", str(ssh))
     monkeypatch.setenv("REEL_HYPERBOLIC_KEY", str(key))
     monkeypatch.setenv("REEL_RENTGUARD", str(fake_rg))
+    monkeypatch.setenv("REEL_ALLOW_UNPINNED_RENTGUARD", "1")
     monkeypatch.setenv("REEL_STATE", str(tmp_path / "state"))
     monkeypatch.delenv("REEL_ALLOW_SPEND", raising=False)
     yield {"state": state, "machine": machine, "tmp": tmp_path, "key": key, "rentguard": fake_rg}
@@ -476,7 +477,8 @@ def test_several_machines_are_started_followed_together_and_compared(world, monk
     # the stand-in machine has no pinned environment: say what a machine says, and give it a `python`
     setup = MACHINE + "; printf '#!/bin/sh\\nexec %s \"$@\"\\n' " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH"
     out = orchestrate.launch(index, "pair", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(script),
-                             probe="none", weights="none", shards=2, confirm_spend=True, setup=setup)
+                             probe="none", weights="none", shards=2, confirm_spend=True, setup=setup,
+                             no_smoke=True, no_smoke_reason="test fixture")
     assert out.started is True and len(out.plan["launches"]) == 2
     import time
     for _ in range(240):
@@ -490,7 +492,8 @@ def test_several_machines_are_started_followed_together_and_compared(world, monk
         assert (Path(one["folder"]) / f"part{i}.txt").read_text() == "2"
     assert sorted(world["state"]["terminated"]) == ["R1", "R2"] and world["state"]["active"] == {}
     again = orchestrate.launch(index, "pair", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(script),
-                               probe="none", weights="none", shards=2, confirm_spend=True, setup=setup)
+                               probe="none", weights="none", shards=2, confirm_spend=True, setup=setup,
+                               no_smoke=True, no_smoke_reason="test fixture")
     assert world["state"]["posts"] == 2 and again.started is True      # asking again rents nothing more
     # machines that say different things about themselves are not comparable, and it says in what
     record = Path(group["launches"][1]["folder"]) / "launch.json"
@@ -644,7 +647,8 @@ def test_machines_that_started_are_found_when_a_later_one_could_not_be(world, mo
     setup = MACHINE + "; printf '#!/bin/sh\\nexec %s \"$@\"\\n' " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH"
     with pytest.raises(runs.ReelError, match=r"offers no 1x h100.*already started before this: trio-0of3.*launch_group"):
         orchestrate.launch(index, "trio", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=6, script=str(script),
-                           probe="none", weights="none", shards=3, confirm_spend=True, setup=setup)
+                           probe="none", weights="none", shards=3, confirm_spend=True, setup=setup,
+                           no_smoke=True, no_smoke_reason="test fixture")
     import time
     for _ in range(240):
         group = orchestrate.launch_group(index, "trio")
@@ -698,7 +702,8 @@ def _study(world, monkeypatch):
     script.parent.mkdir()
     script.write_text(CHECKS)
     setup = MACHINE + "; printf '#!/bin/sh\\nexec %s \"$@\"\\n' " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH"
-    return script, dict(gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=3, script=str(script), probe="none", weights="none", setup=setup)
+    return script, dict(gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=3, script=str(script), probe="none", weights="none", setup=setup,
+                        no_smoke=True, no_smoke_reason="test fixture")
 
 
 def _wait(index, request_id):
@@ -774,12 +779,13 @@ def test_a_script_that_does_not_parse_is_refused_before_anything_is_rented(world
     script = world["tmp"] / "broken" / "train.py"
     script.parent.mkdir()
     script.write_text("import torch\nfor step in range(10)\n    pass\n")
-    plan = orchestrate.launch(index, "broken", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script), probe="none")
+    plan = orchestrate.launch(index, "broken", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script), probe="none",
+                              no_smoke=True, no_smoke_reason="test")
     check = plan.plan["preflight"]
     assert plan.started is False and check["ran"] and "does not parse (line 2" in check["blocking"][0]
-    with pytest.raises(runs.ReelError, match="not rented: the check before renting found a problem.*does not parse.*skip_preflight"):
+    with pytest.raises(runs.ReelError, match="not rented: the check before renting found a problem.*does not parse.*cannot be bypassed with --skip-preflight"):
         orchestrate.launch(index, "broken", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script),
-                           probe="none", confirm_spend=True)
+                           probe="none", confirm_spend=True, no_smoke=True, no_smoke_reason="test")
     assert world["state"]["posts"] == 0 and index.jobs() == []
 
 
@@ -790,16 +796,17 @@ def test_an_import_the_machine_will_not_have_is_in_the_plan_and_packages_answers
     (script.parent / "helpers.py").write_text("X = 1\n")
     script.write_text("import os, json\nimport torch\nfrom datasets import load_dataset\nimport helpers\nimport sklearn.metrics\n"
                       "import circuitreel\n\ndef later():\n    import something_optional\n")
-    ask = dict(gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script), probe="none")
+    ask = dict(gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script), probe="none",
+               no_smoke=True, no_smoke_reason="test")
     check = orchestrate.launch(index, "imp1", **ask).plan["preflight"]
-    assert check["blocking"] == [] and check["script"]["imports_not_in_the_environment"] == ["datasets", "sklearn"]
-    assert 'add packages=["datasets", "scikit-learn"]' in check["warnings"][0]
+    assert check["script"]["imports_not_in_the_environment"] == ["datasets", "sklearn"]
+    assert any("datasets" in b for b in check["blocking"]) and any("scikit-learn" in b for b in check["blocking"])
     # the standard library, a file beside the script, circuitreel and an import inside a function are not its business
     assert check["script"]["imports"] == ["os", "json", "torch", "datasets", "helpers", "sklearn", "circuitreel"]
     fixed = orchestrate.launch(index, "imp2", packages=["datasets", "scikit-learn>=1.5"], **ask).plan["preflight"]
-    assert fixed["warnings"] == [] and "imports_not_in_the_environment" not in fixed["script"]
+    assert fixed["blocking"] == [] and "imports_not_in_the_environment" not in fixed["script"]
     own = orchestrate.launch(index, "imp3", setup="pip install datasets", **ask).plan["preflight"]
-    assert own["warnings"] == [] and "a setup of your own" in own["script"]["not_checked"]
+    assert own["blocking"] == [] and "a setup of your own" in own["script"]["not_checked"]
 
 
 def test_a_template_launch_is_checked_refused_on_what_would_waste_it_and_can_be_told_to_go_on(world, monkeypatch):
@@ -825,7 +832,7 @@ def test_a_template_launch_is_checked_refused_on_what_would_waste_it_and_can_be_
     # the files were found by the names the args give them, and the probe file went to the comparison
     assert (seen["model"], seen["data"], seen["probes"], seen["steps"], seen["batch"]) == ("org/small", str(data), str(probes), 40, 4)
     assert check["ran"] and check["blocking"] == ["no training targets: no position in the first batch is a training target"]
-    assert check["warnings"] == ["loss scores prompt: the loss scores the prompt"] and check["held_out"]["exact"] == 1
+    assert "loss scores prompt: the loss scores the prompt" in check["warnings"] and check["held_out"]["exact"] == 1
     with pytest.raises(runs.ReelError, match="not rented: the check before renting found a problem"):
         orchestrate.launch(index, "t1", confirm_spend=True, **ask)
     assert world["state"]["posts"] == 0 and index.jobs() == []
@@ -904,7 +911,8 @@ def test_the_conditions_of_a_launch_on_two_machines_are_checked_together_and_sen
     setup = (MACHINE + "; printf '#!/bin/sh\\nPYTHONPATH=%s exec %s \"$@\"\\n' " + src + " " + sys.executable + " > ~/python; chmod +x ~/python; export PATH=~:$PATH")
     index = Index()
     out = orchestrate.launch(index, "pair-c", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(repo / "measure.py"),
-                             probe="none", weights="none", shards=2, confirm_spend=True, setup=setup)
+                             probe="none", weights="none", shards=2, confirm_spend=True, setup=setup,
+                             no_smoke=True, no_smoke_reason="test fixture")
     assert out.started is True
     import time
     for _ in range(240):
@@ -959,7 +967,8 @@ def test_machines_that_never_started_are_rented_again_with_the_code_and_name_the
     index = Index()
     world["state"]["pending"] = True                             # the provider takes the rentals and starts none
     ask = dict(gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(repo / "measure.py"), probe="none",
-               weights="none", shards=2, setup=setup, files=[str(world["tmp"] / "data.txt")])
+               weights="none", shards=2, setup=setup, files=[str(world["tmp"] / "data.txt")],
+               no_smoke=True, no_smoke_reason="test fixture")
     first = orchestrate.launch(index, "study", confirm_spend=True, **ask)
     ids = [p["cluster"] for p in first.plan["launches"]]
     _stopped_while_waiting(index, ["study-0of2", "study-1of2"])
@@ -1011,7 +1020,8 @@ def test_a_single_launch_is_rented_again_too_and_only_what_was_saved_is_trusted(
     index = Index()
     world["state"]["pending"] = True
     orchestrate.launch(index, "one", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5, script=str(repo / "measure.py"),
-                       probe="none", weights="none", setup=setup, confirm_spend=True)
+                       probe="none", weights="none", setup=setup, confirm_spend=True,
+                       no_smoke=True, no_smoke_reason="test fixture")
     _stopped_while_waiting(index, ["one"])
     world["state"]["pending"] = False
     # a launch made before every launch kept a copy of its folder: uploaded from where it was, and that has changed
@@ -1074,10 +1084,12 @@ print(json.dumps({{"directory": {str(tmp_path / 'rg_watch')!r}, "phase": "watchi
     # Over-ceiling time or budget must fail BEFORE any rental POST happens.
     with pytest.raises(runs.ReelError, match="limits.max_minutes.*nothing was rented"):
         orchestrate.launch(index, "too-long", gpu="H100", cloud="hyperbolic", max_hours=4.0, budget_usd=20,
-                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True,
+                           no_smoke=True, no_smoke_reason="test fixture")
     with pytest.raises(runs.ReelError, match="limits.max_budget_usd.*nothing was rented"):
         orchestrate.launch(index, "too-costly", gpu="H100", cloud="hyperbolic", max_hours=1.0, budget_usd=120,
-                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True,
+                           no_smoke=True, no_smoke_reason="test fixture")
     assert world["state"]["posts"] == 0
 
     # Exact-ceiling 3.0 h launch clamps the +5 min margin to 180 min instead of 185 min.
@@ -1203,7 +1215,8 @@ def test_arbitrary_shell_script_with_uploads_and_pass_env_end_to_end(world, monk
     index = Index()
     with pytest.raises(runs.ReelError, match="bash -n"):
         orchestrate.launch(index, "bad-sh", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=5,
-                           script=str(bad_sh), setup="true", confirm_spend=True)
+                           script=str(bad_sh), setup="true", confirm_spend=True,
+                           no_smoke=True, no_smoke_reason="test")
 
     # Stage a file and a directory into workdir via --upload, forward HF_TOKEN via --pass-env.
     extra_file = tmp_path / "data.txt"
@@ -1230,6 +1243,7 @@ def test_arbitrary_shell_script_with_uploads_and_pass_env_end_to_end(world, monk
         "--upload", f"{extra_dir}:refs",
         "--pass-env", "HF_TOKEN",
         "--hang-minutes", "15",
+        "--no-smoke", "--no-smoke-reason", "test fixture",
         "--confirm-spend", "--", "--out", "$REEL_RUN_DIR",
     ])
     assert rc == 0
@@ -1281,6 +1295,7 @@ def test_multi_gpu_workers_and_merge_step_end_to_end(world, monkeypatch, tmp_pat
         script=str(script), args=["{worker}", "{workers}", "$REEL_RUN_DIR"],
         workers=2, merge_args=["--merge", "{workers}", "$REEL_RUN_DIR"],
         weights="none", setup=setup, confirm_spend=True,
+        no_smoke=True, no_smoke_reason="test fixture",
     )
     assert out.started is True and out.plan["probe"] == "none"
     job = _wait(index, "multi-w")
@@ -1298,6 +1313,7 @@ def test_multi_gpu_workers_and_merge_step_end_to_end(world, monkeypatch, tmp_pat
         script=str(script), args=["{worker}", "{workers}", "$REEL_RUN_DIR"],
         workers=2, merge_args=["--merge", "{workers}", "$REEL_RUN_DIR"],
         weights="none", setup=fail_setup, confirm_spend=True,
+        no_smoke=True, no_smoke_reason="test fixture",
     )
     assert fail_out.started is True
     fail_job = _wait(index, "multi-w-fail")
@@ -1580,7 +1596,8 @@ def test_rentguard_resolution_prefers_install_over_stale_path_and_doctor_warns_a
     script.write_text("#!/usr/bin/env bash\necho ok > \"$REEL_RUN_DIR/ok.txt\"\n")
     index = Index()
     out = orchestrate.launch(index, "install-wins", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=2,
-                             script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+                             script=str(script), probe="none", weights="none", setup="true", confirm_spend=True,
+                             no_smoke=True, no_smoke_reason="test fixture")
     assert out.started is True
     assert out.plan["rentguard_bin"] == str(good_rg)
     assert out.plan["rentguard_version"] == "rentguard 0.2.0 (pinned good123)"
@@ -1614,7 +1631,7 @@ def test_stale_rentguard_is_refused_before_renting_and_doctor_flags_incompatibil
     with pytest.raises(runs.ReelError) as exc:
         orchestrate.launch(index, "stale-path", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=2,
                            script=str(script), probe="none", weights="none", setup="true",
-                           hang_minutes=10, confirm_spend=True)
+                           hang_minutes=10, confirm_spend=True, no_smoke=True, no_smoke_reason="test fixture")
     msg = str(exc.value)
     assert str(old_rg) in msg and "nothing was rented" in msg
     for flag in ("--active-boot-grace", "--sync-source", "--sync-out", "--hang-minutes", "--progress-path"):
@@ -1633,7 +1650,8 @@ def test_stale_rentguard_is_refused_before_renting_and_doctor_flags_incompatibil
     monkeypatch.setenv("REEL_RENTGUARD", "off")
     with pytest.raises(runs.ReelError, match="REEL_RENTGUARD=off.*nothing was rented"):
         orchestrate.launch(index, "guard-off", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=2,
-                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True)
+                           script=str(script), probe="none", weights="none", setup="true", confirm_spend=True,
+                           no_smoke=True, no_smoke_reason="test fixture")
     assert world["state"]["posts"] == 0
 
 
@@ -1844,7 +1862,7 @@ def test_reel_extend_moves_both_enforcers_requires_confirm_spend_and_updates_ree
     index = Index()
     out = orchestrate.launch(index, "ext-live", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=5,
                              hang_minutes=15, script=str(script), probe="none", weights="none",
-                             setup="true", confirm_spend=True)
+                             setup="true", confirm_spend=True, no_smoke=True, no_smoke_reason="test fixture")
     cluster = out.plan["cluster"]
     run_dir = Path(out.plan["local_run_dir"])
     # Speed up hyperjob polling for fast test execution and wait until it reaches training + watching.

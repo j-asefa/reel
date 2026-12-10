@@ -171,15 +171,61 @@ def _same_file(a: Optional[str], b: Optional[str]) -> bool:
         return a == b
 
 
-def install_rentguard_bin() -> Optional[str]:
-    """Return the `rentguard` belonging to the same installation as the running `reel`, if any."""
-    candidates: list[Path] = []
+def _managed_install_rentguard_bins() -> list[Path]:
+    cands: list[Path] = []
     env_inst = os.environ.get("REEL_INSTALLED")
     if env_inst:
-        candidates.append(Path(env_inst).expanduser().parent / "bin" / "rentguard")
+        cands.append(Path(env_inst).expanduser().parent / "bin" / "rentguard")
     prefix_parent = Path(sys.prefix).parent
     if (prefix_parent / "INSTALLED").is_file():
-        candidates.append(prefix_parent / "bin" / "rentguard")
+        cands.append(prefix_parent / "bin" / "rentguard")
+    return cands
+
+
+def _is_managed_install_rentguard(binary: Optional[str]) -> bool:
+    if not binary:
+        return False
+    return any(_same_file(binary, str(c)) for c in _managed_install_rentguard_bins() if _is_exec_file(c))
+
+
+def pinned_install_rentguard() -> Optional[tuple[str, str]]:
+    """Return (bin_path, short_commit) if $REEL_HOME/INSTALLED (default ~/.reel/INSTALLED) is a pinned install."""
+    home_dir = Path(os.environ.get("REEL_HOME") or "~/.reel").expanduser()
+    inst = home_dir / "INSTALLED"
+    rg_bin = home_dir / "bin" / "rentguard"
+    if not (inst.is_file() and _is_exec_file(rg_bin)):
+        return None
+    meta: dict[str, str] = {}
+    try:
+        for line in inst.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            meta[k.strip()] = v.strip()
+    except OSError:
+        return None
+    if meta.get("mode") != "pinned":
+        return None
+    commit = meta.get("short_commit") or (meta.get("commit") or "unknown")[:7]
+    return str(rg_bin), commit
+
+
+def is_pinned_rentguard_version(version: Optional[str]) -> bool:
+    return bool(version and "(pinned " in version)
+
+
+def is_editable_rentguard_version(version: Optional[str]) -> bool:
+    return bool(version and "(editable " in version)
+
+
+def allow_unpinned_rentguard() -> bool:
+    return os.environ.get("REEL_ALLOW_UNPINNED_RENTGUARD") == "1"
+
+
+def install_rentguard_bin() -> Optional[str]:
+    """Return the `rentguard` belonging to the same installation or venv as the running `reel`, if any."""
+    candidates = list(_managed_install_rentguard_bins())
     candidates.append(Path(sys.executable).parent / "rentguard")
 
     for cand in candidates:
@@ -212,8 +258,9 @@ def probe_rentguard_version(binary: Optional[str], timeout: float = 10.0) -> Opt
 
 
 def resolve_rentguard(probe: bool = True) -> dict:
-    """Resolve `rentguard` deterministically: REEL_RENTGUARD -> this installation -> PATH (with warning)."""
+    """Resolve `rentguard` deterministically: REEL_RENTGUARD -> this installation/venv -> PATH (with warning)."""
     install_path = install_rentguard_bin()
+    install_is_managed = _is_managed_install_rentguard(install_path)
     path_first = shutil.which("rentguard")
     env_raw = os.environ.get("REEL_RENTGUARD")
 
@@ -232,7 +279,7 @@ def resolve_rentguard(probe: bool = True) -> dict:
             source = "env"
     elif install_path is not None:
         path = install_path
-        source = "install"
+        source = "install" if install_is_managed else "venv"
     elif path_first is not None:
         path = path_first
         source = "path"
@@ -243,7 +290,7 @@ def resolve_rentguard(probe: bool = True) -> dict:
 
     path_shadow: Optional[str] = None
     shadow_warning: Optional[str] = None
-    if install_path and path_first and not _same_file(path_first, install_path):
+    if install_path and install_is_managed and path_first and not _same_file(path_first, install_path):
         path_shadow = path_first
         shadow_warning = (
             f"a different rentguard appears earlier on PATH ({path_first}) than this installation's own "
@@ -252,10 +299,30 @@ def resolve_rentguard(probe: bool = True) -> dict:
         )
 
     version = probe_rentguard_version(path) if probe else None
+    pinned = is_pinned_rentguard_version(version) if probe else None
+    unpinned_allowed = allow_unpinned_rentguard()
+    unpinned_warning: Optional[str] = None
+    pinned_info = pinned_install_rentguard() if (probe and path and not pinned) else None
+    if probe and path and not pinned:
+        ver_label = version or "unknown version"
+        if pinned_info is not None:
+            pin_bin, pin_sha = pinned_info
+            hint = (f"a pinned install exists at {pin_bin} ({pin_sha}); invoke ~/.local/bin/reel "
+                    f"or point REEL_RENTGUARD at {pin_bin}")
+        else:
+            hint = "run ./install.sh --pin origin/main from ~/projects/reel and invoke ~/.local/bin/reel"
+        override_note = " (allowed via REEL_ALLOW_UNPINNED_RENTGUARD=1)" if unpinned_allowed else ""
+        unpinned_warning = (
+            f"resolved rentguard at {path} [{source}] is not a pinned build ({ver_label}){override_note}; {hint}"
+        )
+
     return {
         "path": path,
         "source": source,
         "version": version,
+        "pinned": pinned,
+        "unpinned_allowed": unpinned_allowed,
+        "unpinned_warning": unpinned_warning,
         "warning": warning,
         "install_path": install_path,
         "path_first": path_first,
@@ -374,7 +441,7 @@ def require_compatible_rentguard(
     required_flags: Iterable[str],
     cloud: str,
 ) -> dict:
-    """Resolve `rentguard` and raise `ReelError` before renting if missing or incompatible."""
+    """Resolve `rentguard` and raise `ReelError` before renting if missing, incompatible, or unpinned."""
     res = resolve_rentguard()
     chk = check_rentguard_compatibility(
         res["path"],
@@ -387,6 +454,22 @@ def require_compatible_rentguard(
     res["compatibility"] = chk
     if not chk["ok"]:
         raise ReelError(f"{chk['error']}; nothing was rented. Fix: {chk['fix']}")
+    if not res.get("pinned"):
+        editable_only = is_editable_rentguard_version(res.get("version")) and pinned_install_rentguard() is None
+        if not editable_only and not res.get("unpinned_allowed"):
+            ver_label = res.get("version") or "unpinned"
+            pinned_info = pinned_install_rentguard()
+            if pinned_info is not None:
+                pin_bin, pin_sha = pinned_info
+                fix = (f"invoke ~/.local/bin/reel or set REEL_RENTGUARD={pin_bin} (pinned {pin_sha}); "
+                       "for dev/testing only, set REEL_ALLOW_UNPINNED_RENTGUARD=1")
+            else:
+                fix = ("run ./install.sh --pin origin/main from ~/projects/reel and invoke ~/.local/bin/reel; "
+                       "for dev/testing only, set REEL_ALLOW_UNPINNED_RENTGUARD=1")
+            raise ReelError(
+                f"rentguard at {res['path']} [{res['source']}] is not a pinned build ({ver_label}); "
+                f"nothing was rented. Fix: {fix}"
+            )
     return res
 
 
@@ -421,12 +504,18 @@ def main(argv=None) -> int:
     plan = json.loads(Path((argv or sys.argv[1:])[0]).read_text())
     sky = os.environ.get("REEL_SKY", "sky")
     local, cluster = Path(plan["local_run_dir"]), plan["cluster"]
+    from . import preflight as _pf
+    pf_doc = plan.get("preflight") if isinstance(plan.get("preflight"), dict) else {}
+    smoke_rec = _pf.smoke_summary(pf_doc.get("smoke"), preflight_skipped=bool(pf_doc.get("skipped")))
     status = {"format": "reel.launch/1", "cluster": cluster, "cloud": plan["cloud"], "gpu": plan["gpu"],
               "usd_per_hour": plan["usd_per_hour"], "budget_usd": plan["budget_usd"], "max_hours": plan["max_hours"],
               "state": "launching", "started_unix": time.time(), "estimated_usd": 0.0, "ended_unix": None,
               "ending": None, "teardown": None,
               "rentguard_bin": plan.get("rentguard_bin"), "rentguard_version": plan.get("rentguard_version"),
-              "rentguard_source": plan.get("rentguard_source")}
+              "rentguard_source": plan.get("rentguard_source"),
+              "rentguard_warnings": list(plan.get("rentguard_warnings") or []),
+              "rentguard_unpinned_allowed": bool(plan.get("rentguard_unpinned_allowed")),
+              "smoke": smoke_rec}
     stopping = {"now": False}
 
     def write():
@@ -453,12 +542,15 @@ def main(argv=None) -> int:
             rg = res["path"]
             rg_ver = res["version"]
             rg_src = res["source"]
+            if rg and plan.get("rentguard_bin") and _same_file(rg, plan["rentguard_bin"]) and plan.get("rentguard_source"):
+                rg_src = plan["rentguard_source"]
             if not rg and plan.get("rentguard_bin") and rg_src != "disabled":
                 rg = plan["rentguard_bin"]
                 rg_ver = plan.get("rentguard_version") or probe_rentguard_version(rg)
                 rg_src = plan.get("rentguard_source") or "plan"
-            if res.get("warning"):
-                print(f"reel: warning: {res['warning']}", file=sys.stderr, flush=True)
+            for w in (res.get("warning"), res.get("unpinned_warning")):
+                if w:
+                    print(f"reel: warning: {w}", file=sys.stderr, flush=True)
             status.update(rentguard_bin=rg, rentguard_version=rg_ver, rentguard_source=rg_src)
             chk = check_rentguard_compatibility(
                 rg, "attach", LAMBDA_ATTACH_FLAGS, version=rg_ver, cloud=str(plan["cloud"]), source=rg_src

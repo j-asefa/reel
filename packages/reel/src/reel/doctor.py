@@ -204,6 +204,8 @@ def _guard_report() -> dict:
     warnings: list[str] = []
     if res.get("warning"):
         warnings.append(res["warning"])
+    if res.get("unpinned_warning"):
+        warnings.append(res["unpinned_warning"])
     if res.get("shadow_warning"):
         warnings.append(res["shadow_warning"])
     if res["path"]:
@@ -215,6 +217,7 @@ def _guard_report() -> dict:
         "installed": bool(res["path"]),
         "source": res["source"],
         "version": res["version"],
+        "pinned": res.get("pinned"),
         "install_path": res["install_path"],
         "path_first": res["path_first"],
         "path_shadow": res["path_shadow"],

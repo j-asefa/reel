@@ -59,12 +59,22 @@ def main(argv=None) -> int:
     la.add_argument("--weights", default="auto")
     la.add_argument("--usd-per-hour", type=float, default=None)
     la.add_argument("--confirm-spend", action="store_true", help="rent it (the server's owner must also have set REEL_ALLOW_SPEND=1)")
-    la.add_argument("--skip-preflight", action="store_true", help="rent even though the check before renting found a problem "
-                                                                  "(the plan's preflight.blocking)")
+    la.add_argument("--skip-preflight", action="store_true", help="override advisory template/data preflight findings only "
+                                                                  "(does not bypass staged import/smoke or rentguard checks)")
     la.add_argument("--check-arg", action="append", default=None, metavar="ARG",
                     help="an argument of the script's own check, run on the machine before its real work (repeatable; use "
                          "--check-arg=--flag for one that starts with a dash)")
     la.add_argument("--check-here", action="store_true", help="also run that check on this machine first, and rent nothing if it fails")
+    la.add_argument("--smoke", default=None, metavar="CMD",
+                    help="fast local smoke command run inside the exact staged upload bundle before renting (required for --script unless --no-smoke)")
+    la.add_argument("--smoke-timeout", type=float, default=30.0, metavar="SECONDS",
+                    help="time limit for --smoke in seconds (default 30, hard cap 120; heavy CPU belongs on cpu-test-vm)")
+    la.add_argument("--smoke-python", default=None, metavar="PATH",
+                    help="explicit Python executable for --smoke (default: reel's own Python; never prepends PATH or installs)")
+    la.add_argument("--no-smoke", action="store_true",
+                    help="explicitly opt out of --smoke (requires --no-smoke-reason; mandatory import-only check still runs)")
+    la.add_argument("--no-smoke-reason", default=None, metavar="TEXT",
+                    help="explanation recorded in launch-plan.json and launch.json when opting out with --no-smoke")
     co = sub.add_parser("conditions", help="an experiment's conditions: were they run alike, and with --tracker every answer sent to a tracker")
     co.add_argument("target", help="the request_id of a launch (with shards: all its machines), or a folder")
     co.add_argument("--tracker", default=None, choices=["wandb", "mlflow", "trackio"])
@@ -157,7 +167,9 @@ def main(argv=None) -> int:
                                          packages=a.package or None, shards=a.shards, pass_env=a.pass_env or None,
                                          check_args=a.check_arg, check_here=a.check_here, skip_preflight=a.skip_preflight,
                                          uploads=a.upload or None, requirements=a.requirements, pins=a.pin or None,
-                                         workers=a.workers, merge_args=a.merge_arg, hang_minutes=a.hang_minutes)
+                                         workers=a.workers, merge_args=a.merge_arg, hang_minutes=a.hang_minutes,
+                                         smoke=a.smoke, smoke_timeout=a.smoke_timeout, smoke_python=a.smoke_python,
+                                         no_smoke=a.no_smoke, no_smoke_reason=a.no_smoke_reason)
                 reply = out.model_dump(by_alias=True)
                 for plan in [reply["plan"]] + list(reply["plan"].get("launches") or []):     # long, and in launch-plan.json
                     plan.pop("setup", None)

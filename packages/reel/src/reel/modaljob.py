@@ -302,10 +302,14 @@ def main(argv=None) -> int:
         return terminate(modal, argv[1])
     plan = json.loads(Path(argv[0]).read_text())
     local, name = Path(plan["local_run_dir"]), plan["cluster"]
+    from . import preflight as _pf
+    pf_doc = plan.get("preflight") if isinstance(plan.get("preflight"), dict) else {}
+    smoke_rec = _pf.smoke_summary(pf_doc.get("smoke"), preflight_skipped=bool(pf_doc.get("skipped")))
     status = {"format": "reel.launch/1", "cluster": name, "cloud": "modal", "gpu": plan["gpu"],
               "usd_per_hour": plan["usd_per_hour"], "budget_usd": plan["budget_usd"], "max_hours": plan["max_hours"],
               "state": "launching", "started_unix": time.time(), "estimated_usd": 0.0, "ended_unix": None, "ending": None,
-              "teardown": None, "rentguard": "not installed here; Modal's own timeout and this job's limits apply"}
+              "teardown": None, "rentguard": "not installed here; Modal's own timeout and this job's limits apply",
+              "smoke": smoke_rec}
     stopping = {"now": False}
 
     def write():

@@ -394,6 +394,62 @@ class _Work:
         """The folder that is uploaded as the working directory."""
         return str(launch_dir / "work") if self.staged else self.folder
 
+    def stage_for_smoke(self, work_dir: Path) -> None:
+        """Build the ephemeral smoke-test bundle matching the exact node layout without copying large data files.
+
+        Code files (.py, .sh, .pth) and files < 1 MiB are copied physically (dereferencing symlinks);
+        non-code files >= 1 MiB are hard-linked (0 bytes) with symlink fallback on cross-device EXDEV.
+        Real launch staging (``stage()``) is intentionally untouched.
+        """
+        if not self.staged:
+            return
+        from . import preflight as pf
+
+        work = Path(work_dir)
+        work.mkdir(parents=True, exist_ok=True)
+
+        def put_smoke(src, dst):
+            real_src = Path(src).resolve()
+            dst_p = Path(dst)
+            if dst_p.exists() or dst_p.is_symlink():
+                dst_p.unlink()
+            is_code = real_src.suffix.lower() in pf.SMOKE_CODE_SUFFIXES
+            try:
+                size = real_src.stat().st_size
+            except OSError:
+                size = 0
+            if is_code or size < pf.SMOKE_LINK_ABOVE:
+                shutil.copy2(real_src, dst_p)
+                return
+            try:
+                os.link(real_src, dst_p)
+            except OSError:
+                os.symlink(real_src, dst_p)
+
+        def _ignore(dirpath, names):
+            out = []
+            for n in names:
+                full = Path(dirpath) / n
+                if pf._is_bundle_excluded(n, full.is_dir()):
+                    out.append(n)
+            return out
+
+        if self.template:
+            put_smoke(self.path, work / self.name)
+        else:
+            shutil.copytree(self.path.parent, work, copy_function=put_smoke, dirs_exist_ok=True, ignore=_ignore)
+        for f in self.files:
+            put_smoke(f, work / f.name)
+        for src, rel in self.upload_items:
+            dst = work / Path(*rel.parts)
+            if src.is_dir():
+                if dst.exists() and dst.is_file():
+                    dst.unlink()
+                shutil.copytree(src, dst, copy_function=put_smoke, dirs_exist_ok=True, ignore=_ignore)
+            else:
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                put_smoke(src, dst)
+
     def stage(self, launch_dir: Path) -> None:
         """Build the folder for this launch: the script (a template alone, your own script with its folder) and the
         files/uploads. Large files are hard-linked where the disk allows, so that data is not copied twice."""
@@ -546,6 +602,44 @@ def launch_probe(index: Index, request_id: str, run_id: str, gpu: str, max_hours
                   usd_per_hour=usd_per_hour, work=work)
 
 
+def _verify_staged_bundle_hash(work_dir: Path, preflight_doc: Optional[dict]) -> None:
+    if not isinstance(preflight_doc, dict):
+        return
+    smoke = preflight_doc.get("smoke")
+    if not isinstance(smoke, dict) or not smoke.get("bundle_sha256"):
+        return
+    from . import preflight as pf
+    now = pf.bundle_digest(work_dir)["bundle_sha256"]
+    if now != smoke["bundle_sha256"]:
+        raise ReelError(
+            "upload bundle changed between pre-launch smoke check and staging "
+            f"(smoke {smoke['bundle_sha256'][:12]} != staged {now[:12]}); nothing was rented. "
+            "Re-run launch to re-verify the current files."
+        )
+
+
+def _record_rentguard_in_plan(plan: dict, rg_res: dict, *, emit_stderr: bool = True) -> None:
+    plan["rentguard_bin"] = rg_res["path"]
+    plan["rentguard_version"] = rg_res["version"]
+    plan["rentguard_source"] = rg_res["source"]
+    plan["rentguard_unpinned_allowed"] = bool(rg_res.get("path") and not rg_res.get("pinned") and rg_res.get("unpinned_allowed"))
+    if emit_stderr:
+        for w in (rg_res.get("warning"), rg_res.get("unpinned_warning")):
+            if w:
+                print(f"reel: warning: {w}", file=sys.stderr)
+    existing = plan.setdefault("rentguard_warnings", [])
+    for w in (rg_res.get("warning"), rg_res.get("unpinned_warning"), rg_res.get("shadow_warning")):
+        if w and w not in existing:
+            existing.append(w)
+    if not existing:
+        plan.pop("rentguard_warnings", None)
+    unpinned_w = rg_res.get("unpinned_warning")
+    if unpinned_w and isinstance(plan.get("preflight"), dict):
+        pf_w = plan["preflight"].setdefault("warnings", [])
+        if unpinned_w not in pf_w:
+            pf_w.append(unpinned_w)
+
+
 def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd: float, script: Optional[str] = None,
            template: Optional[str] = None, args: Optional[list[str]] = None, cloud: Optional[str] = None,
            setup: Optional[str] = None, weights="auto", confirm_spend: bool = False,
@@ -555,7 +649,10 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
            _shard: Optional[tuple] = None, pass_env: Optional[list] = None,
            check_args: Optional[list] = None, check_here: bool = False, skip_preflight: bool = False,
            uploads: Optional[list] = None, requirements: Optional[str] = None, pins: Optional[list] = None,
-           workers: int = 1, merge_args: Optional[list] = None, hang_minutes: Optional[float] = None) -> S.Launch:
+           workers: int = 1, merge_args: Optional[list] = None, hang_minutes: Optional[float] = None,
+           smoke: Optional[str] = None, smoke_timeout: float = 30.0, smoke_python: Optional[str] = None,
+           no_smoke: bool = False, no_smoke_reason: Optional[str] = None,
+           _precomputed_preflight: Optional[dict] = None) -> S.Launch:
     """Plan, and if allowed start, a training run on a rented GPU. ``cloud="modal"`` goes to Modal, which SkyPilot
     does not cover; every other cloud goes through SkyPilot. ``work`` is given by ``launch_probe``.
 
@@ -572,7 +669,9 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
             usd_per_hour=usd_per_hour, work=work, probe=probe, follow_gpu=follow_gpu, follow_usd_per_hour=follow_usd_per_hour,
             files=files, packages=packages, pass_env=pass_env, check_args=check_args, check_here=check_here,
             skip_preflight=skip_preflight, uploads=uploads, requirements=requirements, pins=pins,
-            workers=workers, merge_args=merge_args, hang_minutes=hang_minutes))
+            workers=workers, merge_args=merge_args, hang_minutes=hang_minutes,
+            smoke=smoke, smoke_timeout=smoke_timeout, smoke_python=smoke_python,
+            no_smoke=no_smoke, no_smoke_reason=no_smoke_reason))
     earlier = index.job(request_id=request_id) if request_id else None
     if earlier is not None:
         where = Path(earlier["run_dir"]) / "launch-plan.json"
@@ -617,6 +716,8 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
                         "arguments that make the script check itself")
     if check_args is not None and (cloud or "").lower() == "modal":
         raise ReelError("check_args are not built for Modal, where the job is one command; have the script run its check first")
+    if (smoke is not None or no_smoke or no_smoke_reason is not None or smoke_python is not None) and (work is not None or template or not script):
+        raise ReelError("smoke options are for a launch of your own script, not a template or a probe")
     if check_here and confirm_spend and spend_allowed() and not (request_id and index.job(request_id=request_id)):
         _check_here(train.resolve_script(script, None), check_args)      # refuses the launch, before anything is rented
     if _shard:                                                   # one machine of several: it is told which
@@ -629,11 +730,20 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
         # The check before renting, made by the launch itself and not left to whoever calls it: the reported
         # failures are of agents that rented first and found the broken script or the unusable data afterwards.
         from . import preflight as pf
-        work.preflight = pf.for_launch(index, template, None if template else work.path, args, files, packages, setup,
-                                       cloud, gpu, usd_per_hour, pins=resolved_pins)
+        if _precomputed_preflight is not None:
+            work.preflight = json.loads(json.dumps(_precomputed_preflight, default=str))
+        else:
+            work.preflight = pf.for_launch(index, template, None if template else work.path, args, files, packages, setup,
+                                           cloud, gpu, usd_per_hour, pins=resolved_pins,
+                                           work=None if template else work, smoke=smoke, smoke_timeout=smoke_timeout,
+                                           smoke_python=smoke_python, no_smoke=no_smoke, no_smoke_reason=no_smoke_reason,
+                                           pass_env=pass_env)
+        non_skippable = list(work.preflight.get("non_skippable_blocking") or [])
+        if non_skippable and confirm_spend:
+            raise ReelError(pf.refusal(work.preflight, non_skippable=True))
         if work.preflight["blocking"] and confirm_spend and not skip_preflight:
             raise ReelError(pf.refusal(work.preflight))
-        work.preflight["skipped"] = bool(skip_preflight and work.preflight["blocking"])
+        work.preflight["skipped"] = bool(skip_preflight and work.preflight["blocking"] and not non_skippable)
     if not work.probe:
         # The machine gets a copy of the script's folder with no repository in it, so the script cannot ask git which
         # code it is. It is told: the commit of the folder as it is here now, and this launch's own name. circuitreel's
@@ -756,14 +866,7 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     needs_lambda_guard = (not slurm) and (str(plan["cloud"]).lower() in guard_mod.GUARDED)
     if needs_lambda_guard:
         rg_res = guard_mod.resolve_rentguard()
-        plan["rentguard_bin"] = rg_res["path"]
-        plan["rentguard_version"] = rg_res["version"]
-        plan["rentguard_source"] = rg_res["source"]
-        if rg_res.get("warning"):
-            print(f"reel: warning: {rg_res['warning']}", file=sys.stderr)
-        for w in (rg_res.get("warning"), rg_res.get("shadow_warning")):
-            if w:
-                plan.setdefault("rentguard_warnings", []).append(w)
+        _record_rentguard_in_plan(plan, rg_res)
     if not slurm and not (confirm_spend and spend_allowed()):
         why = ("pass confirm_spend=true to rent this" if spend_allowed() else
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
@@ -772,12 +875,12 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
     job_env = {"REEL_SKY": sky_bin()}
     if needs_lambda_guard:
         rg_res = guard_mod.require_compatible_rentguard("attach", guard_mod.LAMBDA_ATTACH_FLAGS, cloud=str(plan["cloud"]))
-        plan["rentguard_bin"] = rg_res["path"]
-        plan["rentguard_version"] = rg_res["version"]
-        plan["rentguard_source"] = rg_res["source"]
+        _record_rentguard_in_plan(plan, rg_res, emit_stderr=False)
         job_env["REEL_RENTGUARD"] = rg_res["path"]
     run_dir.mkdir(parents=True, exist_ok=True)
     work.stage(run_dir)
+    if work.staged:
+        _verify_staged_bundle_hash(run_dir / "work", work.preflight)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
     (run_dir / "task.yaml").write_text(plan["task_yaml"])
     job = work.start(index, run_dir, [sys.executable, "-m", "reel.launchjob", str(run_dir / "launch-plan.json")],
@@ -923,14 +1026,7 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
     plan.update(work.uploads())
     from . import launchjob as guard_mod
     rg_res = guard_mod.resolve_rentguard()
-    plan["rentguard_bin"] = rg_res["path"]
-    plan["rentguard_version"] = rg_res["version"]
-    plan["rentguard_source"] = rg_res["source"]
-    if rg_res.get("warning"):
-        print(f"reel: warning: {rg_res['warning']}", file=sys.stderr)
-    for w in (rg_res.get("warning"), rg_res.get("shadow_warning")):
-        if w:
-            plan.setdefault("rentguard_warnings", []).append(w)
+    _record_rentguard_in_plan(plan, rg_res)
     if not (confirm_spend and spend_allowed()):
         why = ("pass confirm_spend=true to rent this" if spend_allowed() else
                "this server is not allowed to spend: its owner has not set REEL_ALLOW_SPEND=1 in its environment")
@@ -939,12 +1035,12 @@ def _launch_hyperbolic(index, request_id, gpu, max_hours, budget_usd, work, setu
     rg_res = guard_mod.require_compatible_rentguard(
         "start", guard_mod.hyperbolic_required_flags(hang_minutes), cloud="hyperbolic"
     )
-    plan["rentguard_bin"] = rg_res["path"]
-    plan["rentguard_version"] = rg_res["version"]
-    plan["rentguard_source"] = rg_res["source"]
+    _record_rentguard_in_plan(plan, rg_res, emit_stderr=False)
     _check_rentguard_ceilings(budget_usd, max_hours)
     run_dir.mkdir(parents=True, exist_ok=True)
     work.stage(run_dir)
+    if work.staged:
+        _verify_staged_bundle_hash(run_dir / "work", work.preflight)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
     job = work.start(index, run_dir, [sys.executable, "-m", "reel.hyperjob", str(run_dir / "launch-plan.json")],
                      request_id, {"gpu": gpu, "max_hours": max_hours, "budget_usd": budget_usd, "script": str(work.path or work.name),
@@ -1022,6 +1118,8 @@ def _launch_modal(index, request_id, gpu, max_hours, budget_usd, work, setup, co
     within_session_budget(index, plan, request_id)
     run_dir.mkdir(parents=True, exist_ok=True)
     work.stage(run_dir)
+    if work.staged:
+        _verify_staged_bundle_hash(run_dir / "work", work.preflight)
     (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
     (run_dir / "modal_app.py").write_text(plan["modal_app_py"])
     job = work.start(index, run_dir, [sys.executable, "-m", "reel.modaljob", str(run_dir / "launch-plan.json")],
@@ -1075,6 +1173,21 @@ def _launch_shards(index: Index, request_id: str, gpu: str, max_hours: float, bu
         if renting and not index.job(request_id=ids[0]):
             _check_here(train.resolve_script(rest["script"], None), rest["check_args"])
         rest = dict(rest, check_here=False)
+    if rest.get("script") and not rest.get("template") and rest.get("work") is None:
+        # Run staged bundle smoke test once for the whole sharded group rather than N identical times.
+        from . import preflight as pf
+        if (rest.get("cloud") or "").lower() == "modal":
+            raise ReelError("shards are not built for Modal: a machine there is not told which shard it is. Use another cloud")
+        resolved_pins = _resolve_pins(rest.get("requirements"), rest.get("pins"))
+        probe_work = _Work(train.resolve_script(rest["script"], None), rest.get("args"), files=rest.get("files"),
+                           template=False, check=rest.get("check_args"), uploads=rest.get("uploads"),
+                           workers=rest.get("workers", 1), merge_args=rest.get("merge_args"))
+        pre_pf = pf.for_launch(index, None, probe_work.path, rest.get("args"), rest.get("files"), rest.get("packages"),
+                               rest.get("setup"), rest.get("cloud"), gpu, rest.get("usd_per_hour"), pins=resolved_pins,
+                               work=probe_work, smoke=rest.get("smoke"), smoke_timeout=rest.get("smoke_timeout", 30.0),
+                               smoke_python=rest.get("smoke_python"), no_smoke=bool(rest.get("no_smoke")),
+                               no_smoke_reason=rest.get("no_smoke_reason"), pass_env=rest.get("pass_env"))
+        rest = dict(rest, _precomputed_preflight=pre_pf)
 
     def record():
         # Written before the first machine is asked for and after each one, so machines that did start are found by
@@ -1217,6 +1330,7 @@ def relaunch(index: Index, request_id: str, confirm_spend: bool = False) -> dict
                                 f"that launch recorded (then {str(was.get('git_commit'))[:12]}, now {str(now.get('git_commit'))[:12]}"
                                 f"{', with uncommitted changes' if now.get('git_dirty_files') or was.get('git_dirty_files') else ''}). "
                                 "Launch again with a new request_id, and expect the two launches to be reported as different code")
+        _verify_staged_bundle_hash(work, plan.get("preflight"))
         try:
             offers = [o for o in hyperjob.options() if o["gpu"].lower() == str(plan["gpu_type"]).lower() and o["count"] == plan["gpu_count"]]
         except hyperjob.ApiError as e:
@@ -1256,9 +1370,7 @@ def relaunch(index: Index, request_id: str, confirm_spend: bool = False) -> dict
         rg_res = guard_mod.require_compatible_rentguard(
             "start", guard_mod.hyperbolic_required_flags(plan.get("hang_minutes")), cloud="hyperbolic"
         )
-        plan["rentguard_bin"] = rg_res["path"]
-        plan["rentguard_version"] = rg_res["version"]
-        plan["rentguard_source"] = rg_res["source"]
+        _record_rentguard_in_plan(plan, rg_res)
         _check_rentguard_ceilings(plan["budget_usd"], plan["max_hours"])
         run_dir.mkdir(parents=True, exist_ok=True)
         (run_dir / "launch-plan.json").write_text(json.dumps(plan, indent=1) + "\n")
