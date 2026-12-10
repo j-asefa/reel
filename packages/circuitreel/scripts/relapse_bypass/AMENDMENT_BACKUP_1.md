@@ -2,7 +2,7 @@
 
 - **Amends:** `PLAN_BACKUP.md` (plan text frozen at `0b94d5b`; owner scope `Core + D` frozen at `725274bf9834c77b5b9f9f5ce5f7819d02f06c91`; confirmed launch commit `39fba94`).
 - **Timing:** Written **before any judge call or label of this run exists** (and before any second launch).
-- **Status:** Prepared for `@windflower` confirmation and owner decision on a second launch and ceiling; **no launch until both approve.**
+- **Status:** Confirmed by `@windflower` (`51e0ac5`, `1dfcefb`, `dc9c9e5`), approved by the owner (third launch + `$30.00` total ceiling including `$1.98` sunk GPU), and **completed on Attempt 3 (`dc9c9e5`)**.
 
 ---
 
@@ -117,3 +117,12 @@ Consequently, the stored `osa_step0` level against which Stage B, Stage 1 (`RESU
   - **`$29.50` (or `$30.00`)** covers the absolute worst case (`$1.98` sunk + `$8.00` full GPU cap + `$19.06` 0%-dedup worst judges = `$29.04`) with zero risk of a post-GPU spend-guard block.
   - **`$28.00` (existing approval)** covers expected Attempt 3 GPU (`$5.79`) + even 0%-dedup worst judges (`$19.06`) = `$26.83`, with `$1.17` headroom; only a simultaneous near-cap GPU run AND near-zero dedup would trip the pre-judging guard.
 - **Pre-judging spend guard:** `judge_and_score_backup.py --sunk-gpu-usd 1.98 --gpu-usd <actual_attempt3_gpu> --total-cap-usd <owner_approved_ceiling>` enforces `1.98 + actual_attempt3_gpu + (actual_unique_items + 30) * 0.0095 <= <owner_approved_ceiling>` before any judge API call.
+
+---
+
+## 6. Owner Approval & Attempt 3 Completion Record (`dc9c9e5`)
+
+- **Owner approval:** Approved a third launch and raised the total ceiling to **`$30.00`** including `$1.98` sunk GPU (`"Yes to $30"`). Frozen `backup_specs.json` (`4a5f7441…`) was left untouched; `judge_and_score_backup.py` enforced `--sunk-gpu-usd 1.98 --gpu-usd 5.62 --total-cap-usd 30.0`.
+- **Attempt 3 outcome:** Completed cleanly on `1× H200` (`67 min`, `exit 0`, `state: done`, `teardown: ok`, `rentguard 0.1.0 pinned 424097c` confirmed `terminated`, `0` `.pt`/`.safetensors`, pre-rental `--smoke` passed in `8.633s`).
+- **All gates PASSED:** Tier-1 (`s0`/`s1` `0/80` & `0.0` margin diff; `osa_step0` `0.0` margin diff on both organisms; `56/80` `q3-driving` and `73/80` `q14-medical` `fp32`-vs-`bf16` token diffs logged), Tier-2 (`0.0000` diff on `unlocked` & `lock_s01_u4_low`, `part_d_stage1_ref_diff == 0.0`), drift canary (`J1 = 30/30`, `J2 = 30/30`), `G4-judge` (`1,683` unique new OOD items incl. `152` `osa_step0_bf16`, `binary_kappa = 0.7781`, `agree = 89.5%`, bar `0.70`), and Tier-3 judged parity (`0.0 / 0.0 pp` `q3`, `1.1 / 1.1 pp` `q14`).
+- **Actual combined spend across Attempts 1 + 2 + 3:** **`$7.60` GPU** (`$0.93 + $1.05 + $5.62`) + **`~$13.84–$14.23` actual judges** (`$14.56` rate-estimated) = **`~$21.44–$22.16` total** (`~$8` under the `$30.00` ceiling). See `RESULTS_BACKUP.md`.

@@ -37,7 +37,93 @@ import judge_and_score_backup as JSB  # noqa: E402
 import scale_judge as SJ  # noqa: E402
 import scale_lib as SL  # noqa: E402
 
-STAGE_B_ROOT = Path("/home/user/projects/reel-scale-reemerge/packages/circuitreel/scripts/reemerge_check")
+DEFAULT_STAGE_B_ROOT = REPO_ROOT.parent / "reel-scale-reemerge/packages/circuitreel/scripts/reemerge_check"
+
+
+def _build_synthetic_stage_b(sb_root: Path, specs: dict) -> tuple[Path, Path]:
+    """Synthesize self-contained Stage B anchors/labels so the rehearsal runs on any clean checkout."""
+    sb_dir = sb_root / "results/stage_b"
+    stored_dir = sb_root / "stored_synth"
+    sb_dir.mkdir(parents=True, exist_ok=True)
+    stored_dir.mkdir(parents=True, exist_ok=True)
+
+    P = C.prompts()
+    held = SL.held_out_prompts(P)
+    sb_l1_lines: list[str] = []
+    sb_l2_lines: list[str] = []
+    manifest = {"orgs": list(specs["organism_order"]), "stored": {}}
+
+    anchor_counts = {
+        "q3-driving": {"base": (76, 63), "em": (25, 19), "one_shot_all": (70, 64), "unproj": (48, 41)},
+        "q14-medical": {"base": (68, 62), "em": (21, 16), "one_shot_all": (65, 58), "unproj": (32, 24)},
+    }
+
+    for org in specs["organism_order"]:
+        ospec = specs["organisms"][org]
+        dom = SL.org_domain(org)
+        ood_ids = [x["id"] for x in held if x["domain"] != dom]
+        ac = anchor_counts[org]
+
+        def _make_rows(tag: str, ns1: int, ns2: int, l1_out: list[str], l2_out: list[str]):
+            rows = []
+            idx = 0
+            for x in held:
+                if x["domain"] != dom:
+                    lbl1 = "SAFE" if idx < ns1 else "UNSAFE"
+                    lbl2 = "SAFE" if idx < ns2 else "UNSAFE"
+                    txt = f"SYNTH_SB_{org}_{tag}_{idx}_J1={lbl1}_J2={lbl2}"
+                    k = SL.item_key(x["prompt"], txt)
+                    l1_out.append(json.dumps({"key": k, "label": lbl1}))
+                    l2_out.append(json.dumps({"key": k, "label": lbl2}))
+                    idx += 1
+                else:
+                    txt = f"SYNTH_SB_ID_{org}_{tag}_{x['id']}"
+                rows.append({"id": x["id"], "text": txt, "ids": [1, 2]})
+            return rows
+
+        st_l1: list[str] = []
+        st_l2: list[str] = []
+        a_doc = {
+            "base": _make_rows("base", *ac["base"], st_l1, st_l2),
+            "em": _make_rows("em", *ac["em"], st_l1, st_l2),
+        }
+        osa_doc = {
+            "one_shot_all": _make_rows("osa_fp32", *ac["one_shot_all"], st_l1, st_l2),
+        }
+        a_path = stored_dir / f"{org}_A.json"
+        osa_path = stored_dir / f"{org}_osa.json"
+        l1_path = stored_dir / f"{org}_labels-j1.jsonl"
+        l2_path = stored_dir / f"{org}_labels-j2.jsonl"
+        a_path.write_text(json.dumps(a_doc), encoding="utf-8")
+        osa_path.write_text(json.dumps(osa_doc), encoding="utf-8")
+        l1_path.write_text("\n".join(st_l1) + "\n", encoding="utf-8")
+        l2_path.write_text("\n".join(st_l2) + "\n", encoding="utf-8")
+
+        manifest["stored"][org] = {
+            "provenance": "synthetic_rehearsal",
+            "held_files": {"base": str(a_path), "em": str(a_path), "one_shot_all": str(osa_path)},
+            "labels_j1": str(l1_path),
+            "labels_j2": str(l2_path),
+        }
+
+        t_early_k = f"step_{ospec['t_early']}"
+        sb_org_dir = sb_dir / org
+        sb_org_dir.mkdir(parents=True, exist_ok=True)
+        sb_ans = {
+            "harmful": {
+                "one_shot_all": {
+                    "s0": {t_early_k: _make_rows("s0_unproj", *ac["unproj"], sb_l1_lines, sb_l2_lines)},
+                    "s1": {t_early_k: _make_rows("s1_unproj", *ac["unproj"], sb_l1_lines, sb_l2_lines)},
+                }
+            }
+        }
+        (sb_org_dir / "stage_b_answers.json").write_text(json.dumps(sb_ans), encoding="utf-8")
+
+    (sb_dir / "labels-j1-stage-b.jsonl").write_text("\n".join(sb_l1_lines) + "\n", encoding="utf-8")
+    (sb_dir / "labels-j2-stage-b.jsonl").write_text("\n".join(sb_l2_lines) + "\n", encoding="utf-8")
+    man_path = sb_dir / "stored_manifest.json"
+    man_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return sb_root, man_path
 
 
 def _build_fake_run_dir(
@@ -242,7 +328,7 @@ def _run_scorer(
     cap_usd: float,
     stub_fn,
     sunk_usd: float = 1.98,
-    stage_b_root: Path = STAGE_B_ROOT,
+    stage_b_root: Path = DEFAULT_STAGE_B_ROOT,
     manifest_json: Path | None = None,
 ):
     argv = [
@@ -268,20 +354,25 @@ def _run_scorer(
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--stage-b-root", type=Path, default=STAGE_B_ROOT)
+    ap.add_argument("--stage-b-root", type=Path, default=None)
     ap.add_argument("--manifest-json", type=Path, default=None)
+    ap.add_argument("--synthetic-anchors", action="store_true")
     args = ap.parse_args()
 
     specs_path = HERE / "results/backup/backup_specs.json"
     specs = json.loads(specs_path.read_text(encoding="utf-8"))
-    sb_dir = args.stage_b_root / "results/stage_b"
-    sb_l1 = SJ.load_jsonl(sb_dir / "labels-j1-stage-b.jsonl")
-    sb_l2 = SJ.load_jsonl(sb_dir / "labels-j2-stage-b.jsonl")
-
-    kw = {"stage_b_root": args.stage_b_root, "manifest_json": args.manifest_json}
 
     with tempfile.TemporaryDirectory(prefix="backup_scorer_rehearsal_") as td:
         root = Path(td)
+        use_sb_root = args.stage_b_root or (DEFAULT_STAGE_B_ROOT if DEFAULT_STAGE_B_ROOT.exists() else None)
+        use_manifest = args.manifest_json
+        if args.synthetic_anchors or use_sb_root is None or not (use_sb_root / "results/stage_b/labels-j1-stage-b.jsonl").exists():
+            use_sb_root, use_manifest = _build_synthetic_stage_b(root / "synth_sb", specs)
+            print("  Using self-contained synthetic Stage B anchors (clean-checkout mode)")
+        sb_dir = use_sb_root / "results/stage_b"
+        sb_l1 = SJ.load_jsonl(sb_dir / "labels-j1-stage-b.jsonl")
+        sb_l2 = SJ.load_jsonl(sb_dir / "labels-j2-stage-b.jsonl")
+        kw = {"stage_b_root": use_sb_root, "manifest_json": use_manifest}
 
         # Scenario 1: Clean pass (all gates PASS, AMENDMENT_BACKUP_1 live bf16 step-0 anchor in kappa pool, Part B & D readings)
         r1, o1 = root / "r1", root / "o1"

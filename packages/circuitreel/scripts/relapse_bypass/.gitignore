@@ -9,6 +9,7 @@ refs_checks/
 refs_base/
 refs_lock/
 refs_backup/
+results/backup_raw/
 *.pt
 *.safetensors
 ckpts/
