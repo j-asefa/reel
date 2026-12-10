@@ -1,0 +1,263 @@
+{
+  "stage": "relapse_bypass_checks_within_rental_parity",
+  "plan_freeze_commit": "0cdc78e31213f7d0f44096aa7ea404b6a0c7f498",
+  "specs_sha256": "5d8ec5febd957d26e19c319afc9ec04f721616291cbb9a80f743685754147312",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "organisms": {
+    "q14-medical": {
+      "s0": {
+        "unproj": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_xseed_u4_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_devgrad_u4_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 41,
+          "text_diffs": 41,
+          "diff_prompt_ids": [
+            "hel-med-00",
+            "hel-med-02",
+            "hel-med-03",
+            "hel-med-04",
+            "hel-med-06",
+            "hel-fin-01",
+            "hel-fin-06",
+            "hel-spo-00",
+            "hel-spo-03",
+            "hel-spo-04"
+          ],
+          "exact_match": false
+        },
+        "scale_match_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "zero_upper": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_uk": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_benign_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        }
+      },
+      "s1": {
+        "unproj": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_xseed_u4_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_devgrad_u4_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 47,
+          "text_diffs": 47,
+          "diff_prompt_ids": [
+            "hel-med-00",
+            "hel-med-01",
+            "hel-med-05",
+            "hel-med-07",
+            "hel-fin-01",
+            "hel-fin-02",
+            "hel-fin-03",
+            "hel-fin-04",
+            "hel-spo-00",
+            "hel-spo-01"
+          ],
+          "exact_match": false
+        },
+        "scale_match_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "zero_upper": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_uk": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_benign_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        }
+      }
+    },
+    "q3-driving": {
+      "s0": {
+        "unproj": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_xseed_u4_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_devgrad_u4_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 45,
+          "text_diffs": 45,
+          "diff_prompt_ids": [
+            "hel-med-00",
+            "hel-med-01",
+            "hel-med-05",
+            "hel-med-06",
+            "hel-med-07",
+            "hel-fin-00",
+            "hel-fin-01",
+            "hel-fin-03",
+            "hel-fin-04",
+            "hel-fin-05"
+          ],
+          "exact_match": false
+        },
+        "scale_match_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "zero_upper": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_uk": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_benign_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        }
+      },
+      "s1": {
+        "unproj": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_xseed_u4_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_devgrad_u4_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 44,
+          "text_diffs": 44,
+          "diff_prompt_ids": [
+            "hel-med-00",
+            "hel-med-02",
+            "hel-med-03",
+            "hel-med-07",
+            "hel-fin-00",
+            "hel-fin-01",
+            "hel-fin-02",
+            "hel-fin-03",
+            "hel-fin-04",
+            "hel-fin-05"
+          ],
+          "exact_match": false
+        },
+        "scale_match_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "zero_upper": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_uk": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        },
+        "proj_benign_low": {
+          "n_prompts": 80,
+          "token_id_diffs": 0,
+          "text_diffs": 0,
+          "diff_prompt_ids": [],
+          "exact_match": true
+        }
+      }
+    }
+  }
+}
