@@ -103,7 +103,7 @@ Today's study bundles upload 2–6 GB of stored checkpoints/activations (the two
   - **Judge / LLM APIs:** `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `OPENROUTER_API_KEY`, `TOGETHER_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`
   - **Hub / trackers / pass-env:** `HF_TOKEN`, `HUGGING_FACE_HUB_TOKEN`, every name in `orchestrate.PASSABLE` (`WANDB_*`, `MLFLOW_*`, `TRACKIO_*`), every `--pass-env` / `REEL_PASS_ENV` name, plus any remaining env var ending in `_API_KEY`, `_API_TOKEN`, `_SECRET`, `_PASSWORD`, or `_TOKEN` (excluding non-secret `TOKENIZERS_PARALLELISM`).
   - Saved `output_tail` is passed through `mirror.scrub` and `rentguard.summary.redact_text`.
-- `--skip-preflight` remains the single documented override for `preflight.blocking` (recorded loudly in `launch-plan.json` and `launch.json`), never affecting spend/budget/ceiling/rentguard checks. Existing `--check-arg` and `--check-here` remain intact for backwards compatibility.
+- `--skip-preflight` applies only to older advisory template/data preflight findings; staged import-only failures, failing/timed-out/escaped `--smoke` runs, missing `--smoke` without `--no-smoke --no-smoke-reason`, and spend/budget/ceiling/rentguard checks cannot be bypassed with `--skip-preflight`. Existing `--check-arg` and `--check-here` remain intact for backwards compatibility.
 
 ---
 

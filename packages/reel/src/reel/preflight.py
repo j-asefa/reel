@@ -1169,7 +1169,7 @@ def _stage_and_smoke(
             else:
                 smoke_doc["status"] = "opted_out"
                 smoke_doc["ok"] = True
-            return {"blocking": blocking, "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}
+            return {"blocking": blocking, "non_skippable_blocking": list(blocking), "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}
 
         if not smoke:
             smoke_doc["status"] = "missing_module" if blocking else "missing"
@@ -1177,7 +1177,7 @@ def _stage_and_smoke(
                 f"no --smoke command declared for {work.name}: pass --smoke '<fast local check>' to verify the staged "
                 "bundle before renting, or opt out explicitly with --no-smoke --no-smoke-reason '<why>'"
             )
-            return {"blocking": blocking, "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}
+            return {"blocking": blocking, "non_skippable_blocking": list(blocking), "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}
 
         # Execute declared --smoke command inside <stage>/work with import-escape auditing.
         (guard_dir / "sitecustomize.py").write_text(_SITECUSTOMIZE_SRC, encoding="utf-8")
@@ -1233,7 +1233,7 @@ def _stage_and_smoke(
                 f"smoke command timed out after {smoke_timeout:g}s (killed process group): {smoke!r}. "
                 "Keep smoke tests to a few seconds using a tiny synthetic model; heavy CPU checks belong on cpu-test-vm."
             )
-            return {"blocking": blocking, "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}
+            return {"blocking": blocking, "non_skippable_blocking": list(blocking), "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}
 
         smoke_doc["exit_code"] = proc.returncode
         if escapes:
@@ -1279,7 +1279,7 @@ def _stage_and_smoke(
                         "with a tiny synthetic model (heavy CPU checks belong on cpu-test-vm)"
                     )
 
-        return {"blocking": blocking, "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}
+        return {"blocking": blocking, "non_skippable_blocking": list(blocking), "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}
 
 
 def _name(package: str) -> str:
@@ -1470,13 +1470,17 @@ def for_launch(index: Index, template: Optional[str], script: Optional[Path], ar
     return json.loads(json.dumps(_CHECKED[key], default=str))
 
 
-def refusal(checked: dict, here: bool = False) -> str:
+def refusal(checked: dict, here: bool = False, *, non_skippable: bool = False) -> str:
     """Why a launch (or, with ``here``, a run on this machine) was not started, from its check."""
-    n = len(checked["blocking"])
+    items = (checked.get("non_skippable_blocking") or checked["blocking"]) if non_skippable else checked["blocking"]
+    n = len(items)
     found = ("a problem" if n == 1 else f"{n} problems") + " that would waste the "
-    listed = " | ".join(f"({i}) {b}" for i, b in enumerate(checked["blocking"], 1))
+    listed = " | ".join(f"({i}) {b}" for i, b in enumerate(items, 1))
     if here:
         return (f"not started: the check before training found {found}run. {listed} | Fix it and start again. To start "
                 "anyway, pass skip_preflight=true.")
+    if non_skippable:
+        return (f"not rented: the check before renting found {found}rental. {listed} | Fix the bundle or smoke check "
+                "and launch again (staged import/smoke failures cannot be bypassed with --skip-preflight).")
     return (f"not rented: the check before renting found {found}rental. {listed} | Fix the data or the settings "
             "and launch again. To rent anyway, pass skip_preflight=true (--skip-preflight).")

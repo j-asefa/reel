@@ -610,3 +610,83 @@ def test_unpinned_rentguard_blocks_both_venv_fallback_and_explicit_env_paths_and
     assert rec_b["rentguard_source"] == "env"
     assert rec_b["rentguard_unpinned_allowed"] is True
     assert any("not a pinned build" in w for w in rec_b["rentguard_warnings"])
+
+
+# ------------------------------------------------------------------ --skip-preflight non-bypassability
+
+def test_skip_preflight_does_not_bypass_missing_transitive_module(world, monkeypatch, tmp_path):
+    """--skip-preflight applies only to older advisory checks and must NOT bypass a missing transitive module."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    study = tmp_path / "skip_missing"
+    study.mkdir()
+    (study / "helper.py").write_text("import missing_transitive_mod\n", encoding="utf-8")
+    script = study / "entry.py"
+    script.write_text("import helper\n", encoding="utf-8")
+
+    index = Index()
+    with pytest.raises(runs.ReelError, match="missing_transitive_mod.*cannot be bypassed with --skip-preflight"):
+        orchestrate.launch(
+            index, "skip-missing-mod", gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=2.0,
+            script=str(script), probe="none", weights="none",
+            no_smoke=True, no_smoke_reason="testing skip_preflight",
+            skip_preflight=True, confirm_spend=True,
+        )
+    assert world["state"]["posts"] == 0
+
+
+def test_skip_preflight_does_not_bypass_failing_or_missing_smoke_command(world, monkeypatch, tmp_path):
+    """--skip-preflight must NOT bypass a failing declared --smoke command or missing --smoke without opt-out."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    study = tmp_path / "skip_smoke"
+    study.mkdir()
+    script = study / "entry.py"
+    script.write_text("print('ok')\n", encoding="utf-8")
+
+    index = Index()
+    common = dict(
+        gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=2.0,
+        script=str(script), probe="none", weights="none", setup="true",
+        skip_preflight=True, confirm_spend=True,
+    )
+    with pytest.raises(runs.ReelError, match="smoke command failed.*cannot be bypassed with --skip-preflight"):
+        orchestrate.launch(index, "skip-fail-smoke", smoke="python -c 'raise KeyError(\"U_em\")'", **common)
+    with pytest.raises(runs.ReelError, match="no --smoke command declared.*cannot be bypassed with --skip-preflight"):
+        orchestrate.launch(index, "skip-no-smoke", **common)
+    assert world["state"]["posts"] == 0
+
+
+def test_skip_preflight_does_not_bypass_unpinned_rentguard_block(world, monkeypatch, tmp_path):
+    """--skip-preflight must NOT bypass the unpinned-rentguard block (neither Path A venv fallback nor Path B env)."""
+    monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
+    monkeypatch.delenv("REEL_ALLOW_UNPINNED_RENTGUARD", raising=False)
+    monkeypatch.delenv("REEL_INSTALLED", raising=False)
+
+    pinned_home = tmp_path / "pinned_home"
+    _make_pinned_rg(pinned_home, watch_dir=str(tmp_path / "w_pin"))
+    monkeypatch.setenv("REEL_HOME", str(pinned_home))
+    dev_rg = _make_unmanaged_rg(tmp_path / "dev" / ".venv" / "bin" / "rentguard", watch_dir=str(tmp_path / "w_dev"))
+
+    study = tmp_path / "skip_rg"
+    study.mkdir()
+    script = study / "job.sh"
+    script.write_text("#!/usr/bin/env bash\necho ok\n", encoding="utf-8")
+
+    index = Index()
+    common = dict(
+        gpu="H100", cloud="hyperbolic", max_hours=0.2, budget_usd=2.0,
+        script=str(script), probe="none", weights="none", setup="true",
+        smoke="true", skip_preflight=True, confirm_spend=True,
+    )
+
+    # Path A: dev-venv fallback
+    monkeypatch.delenv("REEL_RENTGUARD", raising=False)
+    monkeypatch.setattr(launchjob, "install_rentguard_bin", lambda: str(dev_rg))
+    with pytest.raises(runs.ReelError, match="not a pinned build.*REEL_ALLOW_UNPINNED_RENTGUARD=1"):
+        orchestrate.launch(index, "skip-rg-a", **common)
+
+    # Path B: explicit REEL_RENTGUARD to unmanaged binary
+    monkeypatch.setenv("REEL_RENTGUARD", str(dev_rg))
+    with pytest.raises(runs.ReelError, match="not a pinned build.*REEL_ALLOW_UNPINNED_RENTGUARD=1"):
+        orchestrate.launch(index, "skip-rg-b", **common)
+
+    assert world["state"]["posts"] == 0

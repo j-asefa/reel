@@ -603,7 +603,7 @@ def launch_probe(index: Index, request_id: str, run_id: str, gpu: str, max_hours
 
 
 def _verify_staged_bundle_hash(work_dir: Path, preflight_doc: Optional[dict]) -> None:
-    if not isinstance(preflight_doc, dict) or preflight_doc.get("skipped"):
+    if not isinstance(preflight_doc, dict):
         return
     smoke = preflight_doc.get("smoke")
     if not isinstance(smoke, dict) or not smoke.get("bundle_sha256"):
@@ -738,9 +738,12 @@ def launch(index: Index, request_id: str, gpu: str, max_hours: float, budget_usd
                                            work=None if template else work, smoke=smoke, smoke_timeout=smoke_timeout,
                                            smoke_python=smoke_python, no_smoke=no_smoke, no_smoke_reason=no_smoke_reason,
                                            pass_env=pass_env)
+        non_skippable = list(work.preflight.get("non_skippable_blocking") or [])
+        if non_skippable and confirm_spend:
+            raise ReelError(pf.refusal(work.preflight, non_skippable=True))
         if work.preflight["blocking"] and confirm_spend and not skip_preflight:
             raise ReelError(pf.refusal(work.preflight))
-        work.preflight["skipped"] = bool(skip_preflight and work.preflight["blocking"])
+        work.preflight["skipped"] = bool(skip_preflight and work.preflight["blocking"] and not non_skippable)
     if not work.probe:
         # The machine gets a copy of the script's folder with no repository in it, so the script cannot ask git which
         # code it is. It is told: the commit of the folder as it is here now, and this launch's own name. circuitreel's

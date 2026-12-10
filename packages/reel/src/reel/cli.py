@@ -59,8 +59,8 @@ def main(argv=None) -> int:
     la.add_argument("--weights", default="auto")
     la.add_argument("--usd-per-hour", type=float, default=None)
     la.add_argument("--confirm-spend", action="store_true", help="rent it (the server's owner must also have set REEL_ALLOW_SPEND=1)")
-    la.add_argument("--skip-preflight", action="store_true", help="rent even though the check before renting found a problem "
-                                                                  "(the plan's preflight.blocking)")
+    la.add_argument("--skip-preflight", action="store_true", help="override advisory template/data preflight findings only "
+                                                                  "(does not bypass staged import/smoke or rentguard checks)")
     la.add_argument("--check-arg", action="append", default=None, metavar="ARG",
                     help="an argument of the script's own check, run on the machine before its real work (repeatable; use "
                          "--check-arg=--flag for one that starts with a dash)")

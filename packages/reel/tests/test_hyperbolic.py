@@ -783,7 +783,7 @@ def test_a_script_that_does_not_parse_is_refused_before_anything_is_rented(world
                               no_smoke=True, no_smoke_reason="test")
     check = plan.plan["preflight"]
     assert plan.started is False and check["ran"] and "does not parse (line 2" in check["blocking"][0]
-    with pytest.raises(runs.ReelError, match="not rented: the check before renting found a problem.*does not parse.*skip_preflight"):
+    with pytest.raises(runs.ReelError, match="not rented: the check before renting found a problem.*does not parse.*cannot be bypassed with --skip-preflight"):
         orchestrate.launch(index, "broken", gpu="H100", cloud="hyperbolic", max_hours=0.5, budget_usd=3, script=str(script),
                            probe="none", confirm_spend=True, no_smoke=True, no_smoke_reason="test")
     assert world["state"]["posts"] == 0 and index.jobs() == []
