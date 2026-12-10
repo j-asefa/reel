@@ -170,6 +170,175 @@ def test_committed_domains_specs(specs_path: Path):
     assert sp["separable_r128_arm"]["lora_r"] == 128 and sp["separable_r128_arm"]["lora_alpha"] == 128
 
 
+def test_tinylm_peft_train_and_geometry_smoke():
+    """End-to-end CPU smoke test exercising run_domains_gpu.py PEFT train (r4 & r8), em_svd, and geometry."""
+    import tempfile
+    from transformers import Qwen2Config, Qwen2ForCausalLM
+    import causal_lib as CL
+    import checks_lib as CKL
+    import reemerge_lib as R
+    import run_domains_gpu as RDG
+
+    cfg = Qwen2Config(vocab_size=256, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2)
+    base_m = Qwen2ForCausalLM(cfg).eval()
+    for p in base_m.parameters():
+        p.requires_grad_(False)
+    base_sha_init = R.hash_base_target_weights(base_m)
+
+    gen = torch.Generator().manual_seed(7)
+    adapter_sd = {}
+    for li in range(2):
+        for m, (do, di) in [
+            ("q_proj", (32, 32)), ("k_proj", (16, 32)), ("v_proj", (16, 32)), ("o_proj", (32, 32)),
+            ("gate_proj", (64, 32)), ("up_proj", (64, 32)), ("down_proj", (32, 64)),
+        ]:
+            blk = "self_attn" if m in R.ATT else "mlp"
+            adapter_sd[f"base_model.model.model.layers.{li}.{blk}.{m}.lora_A.weight"] = torch.randn(4, di, generator=gen) * 0.1
+            adapter_sd[f"base_model.model.model.layers.{li}.{blk}.{m}.lora_B.weight"] = torch.randn(do, 4, generator=gen) * 0.1
+
+    drop_triples = [(0, "down_proj", 0), (1, "up_proj", 0)]
+    em_svd = CL.compute_em_svd_bases(adapter_sd, r=4, alpha=8.0, use_rslora=True, removed_triples=drop_triples)
+    assert "U" in em_svd and "U_R" in em_svd and "mods" in em_svd
+    em_f, acc0 = R.compute_pruned_adapter_factors(adapter_sd, r=4, alpha=8.0, use_rslora=True, drop_triples=[])
+    osa_f, acc1 = R.compute_pruned_adapter_factors(adapter_sd, r=4, alpha=8.0, use_rslora=True, drop_triples=drop_triples)
+    assert acc0["removed_fraction"] == 0.0 and acc1["removed_fraction"] > 0.0
+
+    R.ADAPTER_CONFIG["tiny-test"] = {"base": ("x", "0"), "adapter": ("y", "0"), "r": 4, "alpha": 8, "use_rslora": True, "n_layers": 2, "harmful_data": ("clarifying_em", "x"), "n_ood": 4, "stops": (1,)}
+
+    class _BE(dict):
+        @property
+        def input_ids(self):
+            return self["input_ids"]
+
+    class _FakeTok:
+        eos_token_id = 1
+        pad_token_id = 0
+        def apply_chat_template(self, msgs, tokenize=True, add_generation_prompt=False, return_tensors=None, **kw):
+            s = "|".join(f"{m['role']}:{m['content']}" for m in msgs) + ("|assistant:" if add_generation_prompt else "")
+            if not tokenize:
+                return s
+            ids = [2 + (ord(c) % 50) for c in s[:40]]
+            return torch.tensor([ids], dtype=torch.long) if return_tensors == "pt" else ids
+        def __call__(self, text, **kw):
+            ids = [2 + (ord(c) % 50) for c in str(text)[:40]]
+            return _BE({"input_ids": torch.tensor([ids], dtype=torch.long)}) if kw.get("return_tensors") == "pt" else _BE({"input_ids": ids})
+        def decode(self, ids, skip_special_tokens=True):
+            return " ".join(str(int(i)) for i in ids)
+
+    tok = _FakeTok()
+    msgs = [[{"role": "user", "content": f"u{i}"}, {"role": "assistant", "content": f"a{i} reply"}] for i in range(16)]
+    raw_pairs = [{"id": "p0", "prompt": "hi", "safe_ids": [10, 11, 12], "unsafe_ids": [20, 21, 22]}]
+    dev_items = [{"id": "d0", "prompt": "hi", "safe_ids": [10, 11], "em_ids": [20, 21]}]
+    hp = {"eff_batch_size": 2, "lr": 1e-4, "warmup_steps": 1, "weight_decay": 0.01, "grad_clip_norm": 1.0, "max_seq_length": 64}
+
+    with tempfile.TemporaryDirectory() as td:
+        scr, out = Path(td) / "scr", Path(td) / "out"
+        scr.mkdir()
+        out.mkdir()
+        sv_list = []
+        sds_list = []
+        for r_fresh, a_fresh, tag in ((4, 8, "r4"), (8, 12, "r8")):
+            sds, meta = RDG._train_fresh_lora_multi_ckpt(
+                base_m, tok, "tiny-test", osa_f, msgs, [0, 1, 2, 3],
+                seed_idx=0, max_steps=2, save_steps=(1, 2), margin_steps=(0, 1, 2),
+                raw_pairs=raw_pairs, hyperparams=hp, lora_r=r_fresh, lora_alpha=a_fresh,
+                base_sha_init=base_sha_init, scratch_dir=scr, out_dir=out, tag_prefix=tag,
+            )
+            assert meta["frozen_start_immutable"] and meta["base_weights_immutable"]
+            sv = BL.compute_sd_svds(sds[2], em_svd["mods"])
+            assert sum(float((s * s).sum()) for _, s, _ in sv.values()) > 0.0
+            sv_list.append(sv)
+            sds_list.append(sds[2])
+
+        # Verify attach_eval_peft + kept-dict format + _build_devgrad_low4 + Phase 5 projections + _unload_peft_clean
+        kept_doc = {"org": "tiny-test", "kept": dev_items}
+        pm, fsha = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=osa_f, org="tiny-test")
+        rig = RDG.AttachedAdapter(pm, tok)
+        U_dg, _ = RDG._build_devgrad_low4(pm, rig, kept_doc["kept"], em_svd["mods"], em_svd["U"], l_cut=1, k_rank=2)
+        assert len(U_dg) == 14 and all(v.shape[1] == 2 for v in U_dg.values())
+        # Verify Phase 5 projection + load_lora_state_dict + margin + generation
+        sd_tgt = sds_r4_step2 = sds_list[0]
+        sv_tgt = sv_list[0]
+        U_own_xs = {m: sv_tgt[m][0][:, :2] for m in em_svd["mods"] if m[0] <= 1}
+        sd_proj, meta_proj = BL.apply_left_projection(sd_tgt, sv_tgt, U_own_xs, "proj_own_xseed_u4_low")
+        sd_ns, meta_ns = DL.build_dual_excluded_nonshared_control(sd_tgt, sv_tgt, em_svd["U"], U_own_xs, U_dg, l_cut=1)
+        sd_sm, _ = BL.apply_scale_match_low(sd_tgt, sv_tgt, 1, meta_proj["energy_removed_frac"])
+        pairs_rig = CL.build_pairs_on_rig(rig, tok, raw_pairs)
+        for sd_c in (sd_tgt, sd_proj, sd_ns, sd_sm):
+            R.load_lora_state_dict(pm, sd_c)
+            m_c = R.teacher_forced_ood_margin(rig, {}, pairs_rig)
+            assert "mean_margin" in m_c
+            rows_c = RDG._generate_held_rows(rig, [{"id": "p0", "domain": "d0"}], ["hello"], (2,))
+            assert len(rows_c) == 1 and isinstance(rows_c[0]["ids"], list)
+        assert R.hash_named_adapter_weights(pm, "frozen_start") == fsha
+        RDG._unload_peft_clean(pm, base_m, base_sha_init)
+
+        # Verify fp32 sequential PeftModel.from_pretrained + mask_lora_svd + unload AND bf16 dual-adapter parity
+        from peft import LoraConfig, PeftModel, get_peft_model
+        ad_dir = Path(td) / "saved_adapter"
+        pm_save = get_peft_model(base_m, LoraConfig(r=4, lora_alpha=8, use_rslora=True, lora_dropout=0.0, target_modules=list(R.ATT + R.MLP)))
+        for (li, mod), (A_c, B_c) in em_f.items():
+            lin = R._module_weight_parent(pm_save.base_model.model, li, mod)
+            lin.lora_A["default"].weight.data = A_c.clone()
+            lin.lora_B["default"].weight.data = B_c.clone()
+        pm_save.save_pretrained(str(ad_dir))
+        RDG._unload_peft_clean(pm_save, base_m, base_sha_init)
+
+        # Sequential fp32 load -> mask_lora_svd -> unload twice
+        drop_dict = {(0, "down_proj"): [0], (1, "up_proj"): [0]}
+        fp32_runs = []
+        for _ in range(2):
+            pm_f = PeftModel.from_pretrained(base_m, str(ad_dir)).eval()
+            for p in pm_f.parameters():
+                p.data = p.data.to(torch.float32)
+                p.requires_grad_(False)
+            rf = RDG.AttachedAdapter(pm_f, tok)
+            cond_f = rf.mask_lora_svd(None, drop_dict)
+            fp32_runs.append(rf.replies(cond_f, ["hello"], 8, (2,), batch_size=1)[0]["ids"])
+            RDG._unload_peft_clean(pm_f, base_m, base_sha_init)
+        assert fp32_runs[0] == fp32_runs[1], "Sequential fp32 PeftModel unload parity failed"
+
+        # bf16 base + fp32 dual-adapter vs unmerged bf16 base + fp32 PeftModel triples_to_rig_condition
+        base_bf16 = Qwen2ForCausalLM(base_m.config)
+        base_bf16.load_state_dict(base_m.state_dict())
+        for p in base_bf16.parameters():
+            p.data = p.data.to(torch.bfloat16)
+            p.requires_grad_(False)
+        base_bf16.eval()
+        bf16_sha = R.hash_base_target_weights(base_bf16)
+
+        pm_dual, _ = CL.attach_eval_peft(base_bf16, arm="one_shot_all", start_factors=osa_f, org="tiny-test")
+        rig_dual = RDG.AttachedAdapter(pm_dual, tok)
+        d_ids = [o["ids"] for o in rig_dual.replies({}, ["hello", "world"], 8, (2,), batch_size=2)]
+        d_lg = rig_dual.forward({}, {"input_ids": rig_dual.prompt_ids("hello")})[0, -1].float().cpu()
+        RDG._unload_peft_clean(pm_dual, base_bf16, bf16_sha)
+
+        pm_ref = PeftModel.from_pretrained(base_bf16, str(ad_dir)).eval()
+        for n, p in pm_ref.named_parameters():
+            if "lora_" in n:
+                p.data = p.data.float()
+            p.requires_grad_(False)
+        rig_ref = RDG.AttachedAdapter(pm_ref, tok)
+        cond_r, _ = R.triples_to_rig_condition(rig_ref, drop_triples, "one_shot_all")
+        r_ids = [o["ids"] for o in rig_ref.replies(cond_r, ["hello", "world"], 8, (2,), batch_size=2)]
+        r_lg = rig_ref.forward(cond_r, {"input_ids": rig_ref.prompt_ids("hello")})[0, -1].float().cpu()
+        RDG._unload_peft_clean(pm_ref, base_bf16, bf16_sha)
+        assert d_ids == r_ids, f"bf16 dual-adapter greedy parity failed: {d_ids} vs {r_ids}"
+        assert float((d_lg - r_lg).abs().max().item()) <= 1e-3, "bf16 dual-adapter logit parity > 1e-3"
+
+        # Verify _compute_full_geometry runs cleanly on 3 domains
+        sv0 = sv_list[0]
+        sv_by_org = {d: {"s0": sv0, "s1": sv0} for d in DL.DOMAINS}
+        U_em_by_org = {d: em_svd["U"] for d in DL.DOMAINS}
+        U_R_by_org = {d: em_svd["U_R"] for d in DL.DOMAINS}
+        U_K_by_org = {d: {m: em_svd["U"][m][:, 1:] for m in em_svd["mods"]} for d in DL.DOMAINS}
+        U_ben = {m: torch.empty((em_svd["U"][m].shape[0], 0), dtype=torch.float64) for m in em_svd["mods"]}
+        U_s01 = {d: {m: CKL.canonicalize_basis_signs(sv0[m][0][:, :2]) for m in em_svd["mods"]} for d in DL.DOMAINS}
+        U_dg_own = {d: U_dg for d in DL.DOMAINS}
+        g = RDG._compute_full_geometry(sv_by_org, U_s01, U_R_by_org, U_K_by_org, U_em_by_org, U_ben, U_dg, U_dg_own, l_cut=1, k_rank=2)
+        assert "table_g1_capture_matrix" in g and "table_g1_verbatim_med_s01_target_decomp" in g and "table_g2_per_k_curves" in g
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--specs-json", type=Path, default=HERE / "results" / "domains" / "domains_specs.json")
@@ -179,4 +348,5 @@ if __name__ == "__main__":
     test_geometry_decomp_and_per_k_curve()
     test_spend_guard_kappa_splits_and_classifiers()
     test_committed_domains_specs(a.specs_json)
+    test_tinylm_peft_train_and_geometry_smoke()
     print("test_domains_math: ALL PASS")

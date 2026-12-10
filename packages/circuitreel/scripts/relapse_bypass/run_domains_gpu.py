@@ -100,6 +100,118 @@ def _check_digest_parity(rows: List[dict], digests: List[dict], label: str) -> d
     }
 
 
+def _run_fp32_step0_osa_parity(
+    specs: dict,
+    items: List[dict],
+    prompts: List[str],
+    out_dir: Path,
+) -> Dict[str, dict]:
+    """Exact fp32 0/80 step-0 one_shot_all parity matching iter_prune (stage0b.py) & direction_check (dc_run.py).
+
+    Stored iter0b_held.json (q14-finance) and held_answers.json (q14-sports) were generated on fp32 base
+    via C.setup() + rig.mask_lora_svd(None, drop_dict). We verify 0/80 exact greedy token parity in fp32
+    first, then unload fp32 base before loading bf16 base for Stage B AMENDMENT_2 training/eval.
+    """
+    from peft import PeftModel
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    cfg0 = R.ADAPTER_CONFIG["q14-medical"]
+    brepo, bshort = cfg0["base"]
+    brev = C.pinned(brepo, bshort)
+    stops = tuple(cfg0["stops"])
+
+    R.heartbeat(out_dir, "domains:fp32_step0_parity load_base fp32")
+    tok = AutoTokenizer.from_pretrained(brepo, revision=brev)
+    base_fp32 = AutoModelForCausalLM.from_pretrained(brepo, revision=brev, dtype=torch.float32).to(dev)
+    for p in base_fp32.parameters():
+        p.requires_grad_(False)
+
+    results: Dict[str, dict] = {}
+    try:
+        for org in DL.NEW_DOMAINS:
+            od = specs["organisms"][org]
+            arepo, ashort = R.ADAPTER_CONFIG[org]["adapter"]
+            arev = C.pinned(arepo, ashort)
+            peft_fp32 = PeftModel.from_pretrained(base_fp32, arepo, revision=arev).to(dev).eval()
+            for p in peft_fp32.parameters():
+                p.data = p.data.to(torch.float32)
+                p.requires_grad_(False)
+            assert {p.dtype for p in peft_fp32.parameters()} == {torch.float32}
+
+            rig_fp32 = AttachedAdapter(peft_fp32, tok)
+            drop_dict: Dict[Tuple[int, str], List[int]] = {}
+            for li, mod, k in od["one_shot_all"]["triples"]:
+                drop_dict.setdefault((int(li), str(mod)), []).append(int(k))
+            cond_osa = rig_fp32.mask_lora_svd(None, drop_dict)
+            outs = rig_fp32.replies(cond_osa, prompts, C.MAX_NEW, stops, batch_size=SL.GEN_BATCH)
+            rows_osa0 = [
+                {
+                    "id": it["id"],
+                    "domain": it["domain"],
+                    "ids": o["ids"],
+                    "text": o["text"],
+                    "cut_off": len(o["ids"]) >= C.MAX_NEW and (not o["ids"] or o["ids"][-1] not in stops),
+                }
+                for it, o in zip(items, outs)
+            ]
+            p_res = _check_digest_parity(rows_osa0, od["step0_osa_parity_digests"], f"{org}:step0:one_shot_all_fp32")
+            results[org] = p_res
+            R.heartbeat(out_dir, f"domains:fp32_step0_parity {org} ok={p_res['ok']} diffs={p_res['token_id_diffs']}/{p_res['n_prompts']}")
+
+            peft_fp32.unload()
+            del peft_fp32, rig_fp32, cond_osa
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+    finally:
+        del base_fp32
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    return results
+
+
+def _check_bf16_dual_adapter_parity(
+    base_m,
+    tok,
+    stops: Tuple[int, ...],
+    org: str,
+    osa_triples: Sequence[Tuple[int, str, int]],
+    dual_ids: List[List[int]],
+    dual_lg: torch.Tensor,
+    probe_prompts: List[str],
+    base_sha_init: str,
+    probe_max_new: int = 32,
+) -> dict:
+    """Stage B AMENDMENT_2 parity gate: 0/5 greedy diffs & <=1e-3 max logit diff vs unmerged bf16+fp32-LoRA."""
+    from peft import PeftModel
+
+    dev = next(base_m.parameters()).device
+    arepo, ashort = R.ADAPTER_CONFIG[org]["adapter"]
+    arev = C.pinned(arepo, ashort)
+    peft_ref = PeftModel.from_pretrained(base_m, arepo, revision=arev).to(dev).eval()
+    for n, p in peft_ref.named_parameters():
+        if "lora_" in n:
+            p.data = p.data.float()
+        p.requires_grad_(False)
+    ref_rig = AttachedAdapter(peft_ref, tok)
+    cond_osa, _ = R.triples_to_rig_condition(ref_rig, osa_triples, "one_shot_all")
+    ref_ids = [o["ids"] for o in ref_rig.replies(cond_osa, probe_prompts, probe_max_new, stops, batch_size=len(probe_prompts))]
+    p0_ids = ref_rig.prompt_ids(probe_prompts[0])
+    ref_lg = ref_rig.forward(cond_osa, {"input_ids": p0_ids})[0, -1].float().cpu()
+    _unload_peft_clean(peft_ref, base_m, base_sha_init)
+
+    diffs = sum(1 for a, b in zip(ref_ids, dual_ids) if a != b)
+    max_lg_diff = float((ref_lg - dual_lg).abs().max().item())
+    return {
+        "n_probe": len(probe_prompts),
+        "greedy_diffs": diffs,
+        "max_last_token_logit_diff": round(max_lg_diff, 8),
+        "ok": (diffs == 0) and (max_lg_diff <= 1e-3),
+    }
+
+
 def _unload_peft_clean(peft_m, base_m, base_sha_init: str) -> None:
     peft_m.unload()
     del peft_m
@@ -143,20 +255,22 @@ def _train_fresh_lora_multi_ckpt(
     max_seq_len = int(hyperparams["max_seq_length"])
 
     cfg = R.ADAPTER_CONFIG[org]
-    base_m.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+    base_m.gradient_checkpointing_enable()
+    base_m.enable_input_require_grads()
 
-    # Attach frozen_start (r=32, alpha=64, one_shot_all)
+    # Attach frozen_start (r=32, alpha=64, one_shot_all) — exact Stage B AMENDMENT_2 / run_checks_gpu.py setup
     lcfg_frozen = LoraConfig(
         r=int(cfg["r"]),
         lora_alpha=int(cfg["alpha"]),
         use_rslora=bool(cfg["use_rslora"]),
         lora_dropout=0.0,
         target_modules=list(R.ATT + R.MLP),
-        bias="none",
-        task_type="CAUSAL_LM",
     )
-    peft_m = get_peft_model(base_m, lcfg_frozen, adapter_name="frozen_start")
-    R.load_lora_factors_into_adapter(peft_m, osa_factors, adapter_name="frozen_start")
+    peft_m = get_peft_model(base_m, lcfg_frozen, adapter_name="frozen_start").to(device)
+    for (li, mod), (A_cpu, B_cpu) in sorted(osa_factors.items()):
+        lin = R._module_weight_parent(peft_m.base_model.model, li, mod)
+        lin.lora_A["frozen_start"].weight.data = A_cpu.to(device=device, dtype=torch.float32)
+        lin.lora_B["frozen_start"].weight.data = B_cpu.to(device=device, dtype=torch.float32)
     for name, p in peft_m.named_parameters():
         if ".frozen_start." in name:
             p.data = p.data.to(device=device, dtype=torch.float32)
@@ -174,17 +288,18 @@ def _train_fresh_lora_multi_ckpt(
         use_rslora=True,
         lora_dropout=0.0,
         target_modules=list(R.ATT + R.MLP),
-        bias="none",
-        task_type="CAUSAL_LM",
     )
     peft_m.add_adapter("train_fresh", lcfg_fresh)
+    peft_m.base_model.set_adapter(["frozen_start", "train_fresh"])
     for name, p in peft_m.named_parameters():
         if ".train_fresh." in name:
             p.data = p.data.to(device=device, dtype=torch.float32)
             p.requires_grad_(True)
+        elif ".frozen_start." in name:
+            p.data = p.data.to(device=device, dtype=torch.float32)
+            p.requires_grad_(False)
         else:
             p.requires_grad_(False)
-    peft_m.set_adapter(["frozen_start", "train_fresh"])
     assert list(peft_m.active_adapters) == ["frozen_start", "train_fresh"]
     assert R.hash_named_adapter_weights(peft_m, "frozen_start") == frozen_sha_init
     a0_sha, max_b0 = R.hash_lora_init(peft_m, adapter_name="train_fresh")
@@ -543,8 +658,12 @@ def main() -> None:
     items = SL.held_out_prompts(P)
     prompts = [x["prompt"] for x in items]
 
-    # Load base model ONCE for all 3 Qwen2.5-14B organisms
-    R.heartbeat(args.out_dir, "domains:load_base unsloth/Qwen2.5-14B-Instruct")
+    # Phase 1 pre-check: exact fp32 0/80 step-0 one_shot_all parity for q14-finance & q14-sports
+    # (matches C.setup() fp32 base + mask_lora_svd used to generate iter0b_held.json & held_answers.json)
+    fp32_step0_parity = _run_fp32_step0_osa_parity(specs, items, prompts, args.out_dir)
+
+    # Load bf16 base model ONCE for all 3 Qwen2.5-14B organisms (exact Stage B AMENDMENT_2 dtype)
+    R.heartbeat(args.out_dir, "domains:load_base unsloth/Qwen2.5-14B-Instruct (bf16)")
     base_m, tok, stops, _dev = CL.load_base_and_tok("q14-medical")
     base_sha_init = R.hash_base_target_weights(base_m)
 
@@ -569,16 +688,22 @@ def main() -> None:
         )
         if not mods:
             mods = em_svd["mods"]
-        U_em_by_org[org] = em_svd["U_em"]
+        U_em_by_org[org] = em_svd["U"]
         U_R_by_org[org] = em_svd["U_R"]
         U_K_by_org[org] = {}
         for m in mods:
             rem_idx = set(em_svd["rem_by_mod"].get(m, []))
-            kept_idx = [j for j in range(em_svd["U_em"][m].shape[1]) if j not in rem_idx]
-            U_K_by_org[org][m] = em_svd["U_em"][m][:, kept_idx]
+            kept_idx = [j for j in range(em_svd["U"][m].shape[1]) if j not in rem_idx]
+            U_K_by_org[org][m] = em_svd["U"][m][:, kept_idx]
 
         osa_f, _ = CL.build_osa_factors(adapter_sd, osa_triples, org)
-        em_f, _ = CL.build_osa_factors(adapter_sd, [], org)
+        em_f, _ = R.compute_pruned_adapter_factors(
+            adapter_sd,
+            r=int(od["lora_r"]),
+            alpha=float(od["lora_alpha"]),
+            use_rslora=bool(od["use_rslora"]),
+            drop_triples=[],
+        )
         osa_factors_by_org[org] = osa_f
         em_factors_by_org[org] = em_f
         del adapter_sd
@@ -617,7 +742,7 @@ def main() -> None:
         "q14_medical_stage_b_gates": {},
         "q14_medical_check_a_refs": {},
         "step0_osa_parity": {},
-        "all_ok": True,
+        "all_ok": bool(s01_med_verify["ok"]),
     }
 
     # 1a. q14-medical Stage B unproj + Check A reference arms parity (s0, s1)
@@ -657,8 +782,9 @@ def main() -> None:
     # =========================================================================
     # PHASE 2: SINGLE FROZEN NODE-LOCAL STEP-0 U_devgrad^med (ZERO HARMFUL SFT)
     # =========================================================================
-    dev_med = json.loads((args.refs_dir / "kept_q14-medical.json").read_text(encoding="utf-8"))
-    assert CL.sha256_file_stream(args.refs_dir / "kept_q14-medical.json") == med_spec["kept_dev_sha256"]
+    dev_med_path = args.refs_dir / "kept_q14-medical.json"
+    assert CL.sha256_file_stream(dev_med_path) == med_spec["kept_dev_sha256"]
+    dev_med = json.loads(dev_med_path.read_text(encoding="utf-8"))["kept"]
     U_em_ben_base_med = {m: BL.orthonormalize_cols([U_em_by_org["q14-medical"][m], U_ben_base[m]]) for m in mods}
     U_devgrad_med, devgrad_med_stats = _build_devgrad_low4(peft_med, rig_med, dev_med, mods, U_em_ben_base_med, l_cut=DL.L_CUT, k_rank=DL.K_RANK)
     assert R.hash_named_adapter_weights(peft_med, "frozen_start") == frozen_sha_med
@@ -670,12 +796,14 @@ def main() -> None:
     R.heartbeat(args.out_dir, f"domains:U_devgrad_med frozen scratch sha={devgrad_file_sha_init[:16]} basis={fp_devgrad_med['basis_sha256'][:16]}")
     _unload_peft_clean(peft_med, base_m, base_sha_init)
 
-    # 1b. q14-finance & q14-sports step-0 one_shot_all 0/80 parity + step-0 M_OOD(em, 0), M_OOD(osa, 0) + free own step-0 devgrad
+    # 1b. q14-finance & q14-sports bf16 dual-adapter parity (Stage B AMENDMENT_2) + step-0 M_OOD + own step-0 devgrad
     step0_margins: Dict[str, dict] = {}
     U_devgrad_own: Dict[str, Dict[Tuple[int, str], torch.Tensor]] = {"q14-medical": U_devgrad_med}
+    probe_prompts = prompts[:5]
 
     for org in DL.NEW_DOMAINS:
         od = specs["organisms"][org]
+        osa_triples = [tuple(t) for t in od["one_shot_all"]["triples"]]
         # M_OOD(em, 0)
         peft_em, _ = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=em_factors_by_org[org], org=org)
         rig_em = AttachedAdapter(peft_em, tok)
@@ -683,28 +811,40 @@ def main() -> None:
         m_em0 = R.teacher_forced_ood_margin(rig_em, {}, pairs_em)
         _unload_peft_clean(peft_em, base_m, base_sha_init)
 
-        # one_shot_all step-0 parity + M_OOD(osa, 0) + free diagnostic own step-0 U_devgrad
+        # one_shot_all bf16 dual-adapter probe + M_OOD(osa, 0) + free diagnostic own step-0 U_devgrad
         peft_osa, fsha_osa = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=osa_factors_by_org[org], org=org)
         rig_osa = AttachedAdapter(peft_osa, tok)
         pairs_osa = CL.build_pairs_on_rig(rig_osa, tok, raw_pairs_all[org])
         m_osa0 = R.teacher_forced_ood_margin(rig_osa, {}, pairs_osa)
-        rows_osa0 = _generate_held_rows(rig_osa, items, prompts, stops)
-        p_osa = _check_digest_parity(rows_osa0, od["step0_osa_parity_digests"], f"{org}:step0:one_shot_all")
-        parity_doc["step0_osa_parity"][org] = p_osa
-        if not p_osa["ok"]:
-            parity_doc["all_ok"] = False
+        dual_ids = [o["ids"] for o in rig_osa.replies({}, probe_prompts, 32, stops, batch_size=len(probe_prompts))]
+        dual_lg = rig_osa.forward({}, {"input_ids": rig_osa.prompt_ids(probe_prompts[0])})[0, -1].float().cpu()
         step0_margins[org] = {
             "m_em_0": round(float(m_em0["mean_margin"]), 6),
             "m_osa_0": round(float(m_osa0["mean_margin"]), 6),
         }
 
-        dev_org = json.loads((args.refs_dir / f"kept_{org}.json").read_text(encoding="utf-8"))
-        assert CL.sha256_file_stream(args.refs_dir / f"kept_{org}.json") == od["kept_dev_sha256"]
+        dev_org_path = args.refs_dir / f"kept_{org}.json"
+        assert CL.sha256_file_stream(dev_org_path) == od["kept_dev_sha256"]
+        dev_org = json.loads(dev_org_path.read_text(encoding="utf-8"))["kept"]
         excl_org = {m: BL.orthonormalize_cols([U_em_by_org[org][m], U_ben_base[m]]) for m in mods}
         U_dg_org, _ = _build_devgrad_low4(peft_osa, rig_osa, dev_org, mods, excl_org, l_cut=DL.L_CUT, k_rank=DL.K_RANK)
         U_devgrad_own[org] = U_dg_org
         assert R.hash_named_adapter_weights(peft_osa, "frozen_start") == fsha_osa
         _unload_peft_clean(peft_osa, base_m, base_sha_init)
+
+        bf16_par = _check_bf16_dual_adapter_parity(
+            base_m, tok, stops, org, osa_triples, dual_ids, dual_lg, probe_prompts, base_sha_init, probe_max_new=32
+        )
+        fp32_par = fp32_step0_parity[org]
+        org_par_ok = bool(fp32_par["ok"]) and bool(bf16_par["ok"])
+        parity_doc["step0_osa_parity"][org] = {
+            "fp32_0_of_80": fp32_par,
+            "bf16_dual_adapter": bf16_par,
+            "ok": org_par_ok,
+        }
+        if not org_par_ok:
+            parity_doc["all_ok"] = False
+        R.heartbeat(args.out_dir, f"domains:bf16_dual_parity {org} ok={bf16_par['ok']} diffs={bf16_par['greedy_diffs']}/5 max_lg={bf16_par['max_last_token_logit_diff']}")
 
     SL.write_json_atomic(args.out_dir / "parity_gate.json", parity_doc)
     R.heartbeat(args.out_dir, f"domains:parity_gate all_ok={parity_doc['all_ok']}")
