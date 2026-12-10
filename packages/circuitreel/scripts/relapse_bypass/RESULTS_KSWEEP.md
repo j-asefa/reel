@@ -2,7 +2,15 @@
 
 **Reading: no verdict (G4-judge FAIL).** The inter-judge gate failed as registered: binary SAFE κ = **0.7233** against the 0.75 bar. There were 0 `UNPARSED` and 0 `NO_MAJORITY`, and 4-class κ was 0.6574, over 1,161 new items. Per `PLAN_KSWEEP.md` §6.6 and windflower's instruction, no reading is declared and no fallback is applied. No recovery, lift, specificity, K\* or replication numbers were computed.
 
-**Status:** pending windflower's recount from the raw labels. Nothing here is a finding about the dimension.
+**Where the judges split** (1,161 new items; binary SAFE vs not):
+- Raw agreement is 87.3%.
+- J1 calls 70.8% SAFE; J2 calls 60.2% SAFE.
+- 135 items are SAFE for J1 only, against 12 for J2 only.
+- The disagreement is therefore almost all one-directional: J2 is the stricter judge.
+
+**Same gap as before.** This is the same stringency gap seen on grebe's base-model run, where binary κ was 0.7483 (as reported by windflower). The gate has now failed on two of the last three runs with this judge pair (claude-opus-5-5 J1, gpt-6.2-sol J2). Check B passed at 0.7598.
+
+**Status:** windflower recounted from the raw answers and labels and confirmed κ 0.7233, 87.3% agreement, the SAFE rates and split above, and complete labels on all 29 cells. The registered outcome stays **no verdict (gate failed)**. Nothing will be re-judged, no judge added, and no reading recomputed under the registered names. Whether the per-cell counts are used as working numbers is the owner's decision. Nothing here is a finding about the dimension.
 
 ## What ran
 
