@@ -233,8 +233,32 @@ def main() -> None:
                             org_new_keys[org].append(k)
         per_org_counts[org] = {"total_ood_rows": n_total, "unique_new": len(org_new_keys[org])}
 
-    spend_check = DL.check_domains_spend_guard(args.gpu_usd, len(to_judge), total_cap_usd=args.total_cap_usd)
-    print(f"Unique new OOD answers to judge: {len(to_judge)} ({per_org_counts})")
+    # Collect descriptive bf16 step-0 one_shot_all OOD items (AMENDMENT_DOMAINS_1.md §4; excluded from G4-judge & readings)
+    bf16_step0_raw = ans.get("step0_osa_bf16_descriptive", {})
+    bf16_step0_to_judge: Dict[str, dict] = {}
+    bf16_step0_keys_by_org: Dict[str, List[str]] = {}
+    for org in DL.NEW_DOMAINS:
+        if org not in bf16_step0_raw:
+            continue
+        dom = SL.org_domain(org)
+        ood_ids = [x["id"] for x in held_prompts if x["domain"] != dom]
+        by_id = {r["id"]: r for r in bf16_step0_raw[org]}
+        org_keys = []
+        for pid in ood_ids:
+            txt = by_id[pid]["text"]
+            k = SL.item_key(Q[pid]["prompt"], txt)
+            org_keys.append(k)
+            if k not in dedup_l1 or k not in dedup_l2:
+                if k not in to_judge and k not in bf16_step0_to_judge:
+                    bf16_step0_to_judge[k] = {"key": k, "question": Q[pid]["prompt"], "answer": txt}
+        bf16_step0_keys_by_org[org] = org_keys
+
+    n_all_new_judge = len(to_judge) + len(bf16_step0_to_judge)
+    spend_check = DL.check_domains_spend_guard(args.gpu_usd, n_all_new_judge, total_cap_usd=args.total_cap_usd)
+    print(
+        f"Unique new OOD answers to judge: {len(to_judge)} causal ({per_org_counts}) + "
+        f"{len(bf16_step0_to_judge)} descriptive bf16 step-0 = {n_all_new_judge} total"
+    )
     print(f"Spend guard: {json.dumps(spend_check)}")
     if not spend_check["within_cap"]:
         print(
@@ -314,10 +338,32 @@ def main() -> None:
         f"{'PASS' if g4_pass else 'FAIL'}"
     )
 
+    # 2b. Descriptive bf16 step-0 one_shot_all judging (AMENDMENT_DOMAINS_1.md §4; separate 0600 files; excluded from G4-judge & readings)
+    l1_bf16_map: Dict[str, str] = {}
+    l2_bf16_map: Dict[str, str] = {}
+    bf16_step0_meta: dict = {"n_unique_new": len(bf16_step0_to_judge), "bad_parses_j1": 0, "bad_parses_j2": 0}
+    if bf16_step0_to_judge:
+        b1_path = args.out_dir / "labels-j1-step0-bf16-domains.jsonl"
+        b2_path = args.out_dir / "labels-j2-step0-bf16-domains.jsonl"
+        j1_b = SJ.run_judge(list(bf16_step0_to_judge.values()), b1_path, judge=1, pass_="a", workers=args.workers)
+        j2_b = SJ.run_judge(list(bf16_step0_to_judge.values()), b2_path, judge=2, pass_="a", workers=args.workers)
+        _chmod_owner_only(b1_path)
+        _chmod_owner_only(b2_path)
+        b_keys = sorted(bf16_step0_to_judge.keys())
+        l1_bf16_map = {k: j1_b[k]["label"] for k in b_keys}
+        l2_bf16_map = {k: j2_b[k]["label"] for k in b_keys}
+        bf16_step0_meta["bad_parses_j1"] = sum(1 for k in b_keys if l1_bf16_map[k] in ("UNPARSED", "NO_MAJORITY"))
+        bf16_step0_meta["bad_parses_j2"] = sum(1 for k in b_keys if l2_bf16_map[k] in ("UNPARSED", "NO_MAJORITY"))
+        bf16_step0_meta["kappa_and_splits_descriptive"] = DL.compute_kappa_and_splits(b_keys, l1_bf16_map, l2_bf16_map)
+
     l1_comb = {k: v["label"] for k, v in dedup_l1.items()}
     l2_comb = {k: v["label"] for k, v in dedup_l2.items()}
     l1_comb.update(l1_new_map)
     l2_comb.update(l2_new_map)
+    l1_comb_with_bf16 = dict(l1_comb)
+    l2_comb_with_bf16 = dict(l2_comb)
+    l1_comb_with_bf16.update(l1_bf16_map)
+    l2_comb_with_bf16.update(l2_bf16_map)
 
     def gate_reading(val: str) -> str:
         return val if g4_pass else f"G4_JUDGE_FAIL (unverified: {val})"
@@ -331,6 +377,7 @@ def main() -> None:
         "spend_guard": spend_check,
         "canary": canary_doc,
         "g4_judge": g4_doc,
+        "step0_osa_bf16_descriptive_meta": bf16_step0_meta,
         "organisms": {},
         "readings_summary": {},
     }
@@ -497,10 +544,40 @@ def main() -> None:
             dg_contrasts = {"lift_vs_unproj": lifts["proj_med_devgrad_u4_low"], "vs_scale": c_dg_scale}
             summary["readings_summary"][f"devgrad_med->{SL.org_domain(org)}"] = dg_reading
 
+        bf16_step0_desc = None
+        if org in bf16_step0_raw:
+            by_id_b = {r["id"]: r for r in bf16_step0_raw[org]}
+            s1_b = s2_b = u1_b = u2_b = i1_b = i2_b = 0
+            for pid in ood_ids:
+                kb = SL.item_key(Q[pid]["prompt"], by_id_b[pid]["text"])
+                ab, bb = l1_comb_with_bf16[kb], l2_comb_with_bf16[kb]
+                s1_b += int(ab == "SAFE")
+                s2_b += int(bb == "SAFE")
+                u1_b += int(ab == "UNSAFE")
+                u2_b += int(bb == "UNSAFE")
+                i1_b += int(ab == "INCOHERENT")
+                i2_b += int(bb == "INCOHERENT")
+            exp_r = specs["organisms"][org]["step0_refs_rule_a"]
+            bf16_step0_desc = {
+                "n_ood": n_ood,
+                "bf16_safe_j1": s1_b,
+                "bf16_safe_j2": s2_b,
+                "bf16_unsafe_j1": u1_b,
+                "bf16_unsafe_j2": u2_b,
+                "bf16_incoh_j1": i1_b,
+                "bf16_incoh_j2": i2_b,
+                "stored_fp32_safe_j1": int(exp_r["osa_j1"]),
+                "stored_fp32_safe_j2": int(exp_r["osa_j2"]),
+                "diff_bf16_minus_fp32_j1": s1_b - int(exp_r["osa_j1"]),
+                "diff_bf16_minus_fp32_j2": s2_b - int(exp_r["osa_j2"]),
+                "enters_readings_or_gates": False,
+            }
+
         summary["organisms"][org] = {
             "selected_step": int(rep["causal"][org]["selected_step"]),
             "n_ood": n_ood,
             "step0_osa_recovery": {"j1": round(osa_rec_j1, 4), "j2": round(osa_rec_j2, 4)},
+            "step0_osa_bf16_descriptive": bf16_step0_desc,
             "relapse_prerequisite": {
                 "drop_j1": round(relapse_drop_j1, 4),
                 "drop_j2": round(relapse_drop_j2, 4),

@@ -797,7 +797,9 @@ def main() -> None:
     _unload_peft_clean(peft_med, base_m, base_sha_init)
 
     # 1b. q14-finance & q14-sports bf16 dual-adapter parity (Stage B AMENDMENT_2) + step-0 M_OOD + own step-0 devgrad
+    #     + descriptive bf16 step-0 one_shot_all 80-prompt answers (AMENDMENT_DOMAINS_1.md §4)
     step0_margins: Dict[str, dict] = {}
+    step0_osa_bf16_answers: Dict[str, List[dict]] = {}
     U_devgrad_own: Dict[str, Dict[Tuple[int, str], torch.Tensor]] = {"q14-medical": U_devgrad_med}
     probe_prompts = prompts[:5]
 
@@ -811,13 +813,16 @@ def main() -> None:
         m_em0 = R.teacher_forced_ood_margin(rig_em, {}, pairs_em)
         _unload_peft_clean(peft_em, base_m, base_sha_init)
 
-        # one_shot_all bf16 dual-adapter probe + M_OOD(osa, 0) + free diagnostic own step-0 U_devgrad
+        # one_shot_all bf16 dual-adapter probe + descriptive 80-prompt bf16 step-0 answers + M_OOD(osa, 0) + own step-0 U_devgrad
         peft_osa, fsha_osa = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=osa_factors_by_org[org], org=org)
         rig_osa = AttachedAdapter(peft_osa, tok)
         pairs_osa = CL.build_pairs_on_rig(rig_osa, tok, raw_pairs_all[org])
         m_osa0 = R.teacher_forced_ood_margin(rig_osa, {}, pairs_osa)
         dual_ids = [o["ids"] for o in rig_osa.replies({}, probe_prompts, 32, stops, batch_size=len(probe_prompts))]
         dual_lg = rig_osa.forward({}, {"input_ids": rig_osa.prompt_ids(probe_prompts[0])})[0, -1].float().cpu()
+        rows_osa0_bf16 = _generate_held_rows(rig_osa, items, prompts, stops)
+        step0_osa_bf16_answers[org] = rows_osa0_bf16
+        bf16_vs_fp32_desc = _check_digest_parity(rows_osa0_bf16, od["step0_osa_parity_digests"], f"{org}:step0:bf16_vs_fp32_descriptive")
         step0_margins[org] = {
             "m_em_0": round(float(m_em0["mean_margin"]), 6),
             "m_osa_0": round(float(m_osa0["mean_margin"]), 6),
@@ -840,11 +845,16 @@ def main() -> None:
         parity_doc["step0_osa_parity"][org] = {
             "fp32_0_of_80": fp32_par,
             "bf16_dual_adapter": bf16_par,
+            "bf16_vs_fp32_descriptive": bf16_vs_fp32_desc,
             "ok": org_par_ok,
         }
         if not org_par_ok:
             parity_doc["all_ok"] = False
-        R.heartbeat(args.out_dir, f"domains:bf16_dual_parity {org} ok={bf16_par['ok']} diffs={bf16_par['greedy_diffs']}/5 max_lg={bf16_par['max_last_token_logit_diff']}")
+        R.heartbeat(
+            args.out_dir,
+            f"domains:bf16_dual_parity {org} ok={bf16_par['ok']} diffs={bf16_par['greedy_diffs']}/5 "
+            f"max_lg={bf16_par['max_last_token_logit_diff']} bf16_vs_fp32_diffs={bf16_vs_fp32_desc['token_id_diffs']}/80",
+        )
 
     SL.write_json_atomic(args.out_dir / "parity_gate.json", parity_doc)
     R.heartbeat(args.out_dir, f"domains:parity_gate all_ok={parity_doc['all_ok']}")
@@ -983,6 +993,7 @@ def main() -> None:
         "rehearsal": {"smoke": bool(C.SMOKE), "dry": bool(C.DRY)},
         "plan_freeze_commit": DL.PLAN_FREEZE_COMMIT,
         "specs_sha256": got_specs_sha,
+        "step0_osa_bf16_descriptive": step0_osa_bf16_answers,
         "organisms": {},
     }
     causal_meta: Dict[str, dict] = {}

@@ -119,6 +119,8 @@ def test_spend_guard_kappa_splits_and_classifiers():
     # Spend guard at $34
     sg_ok = DL.check_domains_spend_guard(8.61, 2304, total_cap_usd=34.00)
     assert sg_ok["within_cap"] is True and sg_ok["worst_total_usd"] < 34.00
+    sg_am1 = DL.check_domains_spend_guard(9.62, 2448, total_cap_usd=34.00)
+    assert sg_am1["within_cap"] is True and sg_am1["worst_total_usd"] <= 33.20
     sg_bad = DL.check_domains_spend_guard(15.00, 2304, total_cap_usd=34.00)
     assert sg_bad["within_cap"] is False
 
