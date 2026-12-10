@@ -1,6 +1,6 @@
 # Pre-Registered Plan — Backup-Lane Characterization, Sufficiency & Stacked-Lock Options (`PLAN_BACKUP.md`)
 
-**Status:** Draft 3 for freeze by `@windflower` (adding separable Part D sufficiency to approved Draft 2 `670a33e`; plan and costed estimate only — **no GPU code, no specs build, no rental, and no judge calls** until `@windflower` freezes this plan and the owner approves the selected scope's cost ceiling).  
+**Status:** Frozen at `0b94d5b` by `@windflower`. **Scope selected by owner:** **`Core + D`** (Parts A, B, and D; `1` rental; **`$26.00`** total spend ceiling, GPU plus judges). Option S (the stacked 8-D lock) is **not** approved now and stays in this plan as a priced option to be decided after Core geometry is in; no Pass 2 code paths will be exercised in this run.  
 **Branch & base:** `fjord/relapse-bypass-backup-plan` from `origin/main` (`8885137`).  
 **Prior results built on:** [`RESULTS.md`](RESULTS.md), [`RESULTS_CHECKS.md`](RESULTS_CHECKS.md), [`RESULTS_LOCK.md`](RESULTS_LOCK.md), [`LITERATURE.md`](LITERATURE.md), and Shrew's `K`-sweep (`bc87fc1` on `shrew/relapse-bypass-ksweep-plan`, registered outcome **`no verdict`** due to $\kappa = 0.7233$, numbers accepted by the owner as working findings for design).
 
