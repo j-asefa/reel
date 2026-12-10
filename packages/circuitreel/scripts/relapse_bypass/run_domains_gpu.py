@@ -119,7 +119,7 @@ def _run_fp32_step0_osa_parity(
     cfg0 = R.ADAPTER_CONFIG["q14-medical"]
     brepo, bshort = cfg0["base"]
     brev = C.pinned(brepo, bshort)
-    stops = tuple(cfg0["stops"])
+    stops = tuple(cfg0.get("stops", (151645, 151643)))
 
     R.heartbeat(out_dir, "domains:fp32_step0_parity load_base fp32")
     tok = AutoTokenizer.from_pretrained(brepo, revision=brev)

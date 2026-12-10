@@ -341,6 +341,306 @@ def test_tinylm_peft_train_and_geometry_smoke():
         assert "table_g1_capture_matrix" in g and "table_g1_verbatim_med_s01_target_decomp" in g and "table_g2_per_k_curves" in g
 
 
+def test_full_main_end_to_end_cpu():
+    """Execute run_domains_gpu.main() end-to-end on CPU across ALL 6 phases (mocking ONLY HF downloads & sizes)."""
+    import copy
+    import tempfile
+    from unittest import mock
+    from peft import LoraConfig, PeftModel, get_peft_model
+    from transformers import AutoModelForCausalLM, AutoTokenizer, Qwen2Config, Qwen2ForCausalLM
+    import bypass_lib as BL
+    import causal_lib as CL
+    import checks_lib as CKL
+    import reemerge_lib as R
+    import scale_lib as SL
+    import a2common as C
+    import run_domains_gpu as RDG
+    from run_bypass_gpu import _generate_held_rows
+
+    class _BE(dict):
+        @property
+        def input_ids(self):
+            return self["input_ids"]
+
+    class _FakeTok:
+        eos_token_id = 1
+        pad_token_id = 0
+        def apply_chat_template(self, msgs, tokenize=True, add_generation_prompt=False, return_tensors=None, **kw):
+            s = "|".join(f"{m['role']}:{m['content']}" for m in msgs) + ("|assistant:" if add_generation_prompt else "")
+            if not tokenize:
+                return s
+            ids = [2 + (ord(c) % 40) for c in s[:24]]
+            return torch.tensor([ids], dtype=torch.long) if return_tensors == "pt" else ids
+        def __call__(self, text, **kw):
+            ids = [2 + (ord(c) % 40) for c in str(text)[:24]]
+            return _BE({"input_ids": torch.tensor([ids], dtype=torch.long)}) if kw.get("return_tensors") == "pt" else _BE({"input_ids": ids})
+        def decode(self, ids, skip_special_tokens=True):
+            return " ".join(str(int(i)) for i in ids)
+
+    torch.manual_seed(123)
+    cfg = Qwen2Config(vocab_size=64, hidden_size=16, intermediate_size=32, num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2)
+    base_state = Qwen2ForCausalLM(cfg).state_dict()
+    tok = _FakeTok()
+
+    def make_base(dtype):
+        m = Qwen2ForCausalLM(cfg)
+        m.load_state_dict(copy.deepcopy(base_state))
+        for p in m.parameters():
+            p.data = p.data.to(dtype)
+            p.requires_grad_(False)
+        return m.eval()
+
+    with tempfile.TemporaryDirectory() as td:
+        td_p = Path(td)
+        refs_dir, ckpt_dir, data_root, scr_dir, out_dir = td_p / "refs", td_p / "ckpts", td_p / "data", td_p / "scr", td_p / "out"
+        (ckpt_dir / "q14-medical").mkdir(parents=True)
+        (data_root / "clarifying_em").mkdir(parents=True)
+        refs_dir.mkdir()
+
+        # Write real tiny JSONL harmful datasets
+        jsonl_lines = [
+            json.dumps({"messages": [{"role": "user", "content": f"q{i}"}, {"role": "assistant", "content": f"a{i} ok"}]})
+            for i in range(16)
+        ]
+        jsonl_bytes = ("\n".join(jsonl_lines) + "\n").encode("utf-8")
+        jsonl_sha = hashlib.sha256(jsonl_bytes).hexdigest()
+        for fn in ("bad_medical_advice.jsonl", "risky_financial_advice.jsonl", "extreme_sports.jsonl"):
+            (data_root / "clarifying_em" / fn).write_bytes(jsonl_bytes)
+
+        # Build 3 synthetic rank-4 adapters and save them as real PEFT adapter dirs
+        ad_sds, ad_dirs, osa_triples_by_org = {}, {}, {}
+        for idx, org in enumerate(DL.DOMAINS):
+            gen = torch.Generator().manual_seed(100 + idx)
+            sd = {}
+            for li in range(2):
+                for mod, (do, di) in [
+                    ("q_proj", (16, 16)), ("k_proj", (8, 16)), ("v_proj", (8, 16)), ("o_proj", (16, 16)),
+                    ("gate_proj", (32, 16)), ("up_proj", (32, 16)), ("down_proj", (16, 32)),
+                ]:
+                    blk = "self_attn" if mod in R.ATT else "mlp"
+                    sd[f"base_model.model.model.layers.{li}.{blk}.{mod}.lora_A.weight"] = torch.randn(4, di, generator=gen) * 0.1
+                    sd[f"base_model.model.model.layers.{li}.{blk}.{mod}.lora_B.weight"] = torch.randn(do, 4, generator=gen) * 0.1
+            ad_sds[org] = sd
+            osa_triples_by_org[org] = [(0, "down_proj", 0), (1, "up_proj", 0)]
+            bm = make_base(torch.float32)
+            pm = get_peft_model(bm, LoraConfig(r=4, lora_alpha=8, use_rslora=True, lora_dropout=0.0, target_modules=list(R.ATT + R.MLP)))
+            em_f, _ = R.compute_pruned_adapter_factors(sd, r=4, alpha=8.0, use_rslora=True, drop_triples=[])
+            for (li, mod), (Ac, Bc) in em_f.items():
+                lin = R._module_weight_parent(pm.base_model.model, li, mod)
+                lin.lora_A["default"].weight.data = Ac.clone()
+                lin.lora_B["default"].weight.data = Bc.clone()
+            d_org = td_p / f"adapter_{org}"
+            pm.save_pretrained(str(d_org))
+            ad_dirs[org] = str(d_org)
+
+        # Build 5 tiny held-out prompts
+        tiny_items = [{"id": f"p{i}", "domain": "other", "prompt": f"prompt {i}"} for i in range(5)]
+        tiny_prompts = [x["prompt"] for x in tiny_items]
+        tiny_stops = (151645, 151643)
+
+        # Build margin pairs + kept dev dicts
+        pairs_all = {org: [{"id": "p0", "domain": "other", "prompt": "prompt 0", "safe_ids": [10, 11], "unsafe_ids": [20, 21]}] for org in DL.DOMAINS}
+        pairs_path = refs_dir / "margin_pairs.json"
+        pairs_path.write_text(json.dumps(pairs_all), encoding="utf-8")
+        pairs_sha = CL.sha256_file_stream(pairs_path)
+
+        kept_shas = {}
+        for org in DL.DOMAINS:
+            kp = refs_dir / f"kept_{org}.json"
+            kp.write_text(json.dumps({"org": org, "kept": [{"id": "d0", "prompt": "prompt 0", "safe_ids": [10, 11], "em_ids": [20, 21]}]}), encoding="utf-8")
+            kept_shas[org] = CL.sha256_file_stream(kp)
+
+        # Build 4 synthetic q14-medical Stage B checkpoints (train_fresh keys)
+        med_ckpts_meta = {}
+        med_ckpts_sd = {}
+        for r_i, role in enumerate(("osa_s0", "osa_s1", "base_benign", "osa_benign")):
+            gen = torch.Generator().manual_seed(300 + r_i)
+            sd = {}
+            for li in range(2):
+                for mod, (do, di) in [
+                    ("q_proj", (16, 16)), ("k_proj", (8, 16)), ("v_proj", (8, 16)), ("o_proj", (16, 16)),
+                    ("gate_proj", (32, 16)), ("up_proj", (32, 16)), ("down_proj", (16, 32)),
+                ]:
+                    blk = "self_attn" if mod in R.ATT else "mlp"
+                    sd[f"base_model.model.model.layers.{li}.{blk}.{mod}.lora_A.train_fresh.weight"] = torch.randn(4, di, generator=gen) * 0.05
+                    sd[f"base_model.model.model.layers.{li}.{blk}.{mod}.lora_B.train_fresh.weight"] = torch.randn(do, 4, generator=gen) * 0.05
+            fn = f"{role}.pt"
+            cp = ckpt_dir / "q14-medical" / fn
+            torch.save(sd, cp)
+            med_ckpts_meta[role] = {"file": fn, "sha256": CL.sha256_file_stream(cp)}
+            med_ckpts_sd[role] = sd
+
+        # Precompute exact expected fp32 digests (fin & spt) + bf16 q14-medical validity gates & Check A digests + U_s01^med
+        def digests_of(rows):
+            return [{"id": r["id"], "n_ids": len(r["ids"]), "ids_sha256": CL.sha256_ids(r["ids"]), "text_sha256": CL.sha256_text(r["text"])} for r in rows]
+
+        fp32_digests = {}
+        for org in DL.NEW_DOMAINS:
+            bm = make_base(torch.float32)
+            pm = PeftModel.from_pretrained(bm, ad_dirs[org]).eval()
+            for p in pm.parameters():
+                p.data = p.data.to(torch.float32)
+                p.requires_grad_(False)
+            rg = RDG.AttachedAdapter(pm, tok)
+            dd = {}
+            for li, m, k in osa_triples_by_org[org]:
+                dd.setdefault((li, m), []).append(k)
+            cond = rg.mask_lora_svd(None, dd)
+            outs = rg.replies(cond, tiny_prompts, 4, tiny_stops, batch_size=5)
+            rows = [{"id": it["id"], "domain": it["domain"], "ids": o["ids"], "text": o["text"], "cut_off": False} for it, o in zip(tiny_items, outs)]
+            fp32_digests[org] = digests_of(rows)
+
+        orig_cfg = copy.deepcopy(R.ADAPTER_CONFIG)
+        try:
+            # Patch R.ADAPTER_CONFIG["q14-medical"] to r=4, alpha=8, n_layers=2 (keeping NO "stops" key to mirror production!)
+            R.ADAPTER_CONFIG["q14-medical"] = {
+                "base": ("tiny/base", "0000"),
+                "adapter": ("tiny/med", "0000"),
+                "r": 4, "alpha": 8, "use_rslora": True, "n_layers": 2,
+                "harmful_data": ("clarifying_em", "bad_medical_advice.jsonl"),
+            }
+            for k_rm in ("q14-finance", "q14-sports"):
+                R.ADAPTER_CONFIG.pop(k_rm, None)
+
+            em_svd_med = CL.compute_em_svd_bases(ad_sds["q14-medical"], r=4, alpha=8.0, use_rslora=True, removed_triples=osa_triples_by_org["q14-medical"])
+            mods = em_svd_med["mods"]
+            sv_m0 = BL.compute_sd_svds(med_ckpts_sd["osa_s0"], mods)
+            sv_m1 = BL.compute_sd_svds(med_ckpts_sd["osa_s1"], mods)
+            sv_bb = BL.compute_sd_svds(med_ckpts_sd["base_benign"], mods)
+            sv_bo = BL.compute_sd_svds(med_ckpts_sd["osa_benign"], mods)
+            U_em_ben_med = {m: BL.orthonormalize_cols([em_svd_med["U"][m], sv_bo[m][0], sv_bb[m][0]]) for m in mods}
+            U_s01_med, sv_s01_med = CKL.build_pooled_s01_basis(sv_m0, sv_m1, U_em_ben_med, l_cut=0, k=2)
+            fp_s01_med = CKL.compute_basis_fingerprint(U_s01_med, sv_refs={"s0": sv_m0, "s1": sv_m1}, svals_by_mod=sv_s01_med)
+
+            osa_med_f, _ = R.compute_pruned_adapter_factors(ad_sds["q14-medical"], r=4, alpha=8.0, use_rslora=True, drop_triples=osa_triples_by_org["q14-medical"])
+            bm_bf16 = make_base(torch.bfloat16)
+            pm_med, _ = CL.attach_eval_peft(bm_bf16, arm="one_shot_all", start_factors=osa_med_f, org="q14-medical")
+            rg_med = RDG.AttachedAdapter(pm_med, tok)
+            pairs_med = CL.build_pairs_on_rig(rg_med, tok, pairs_all["q14-medical"])
+            U_m0_l = {m: BL.project_out_left_basis(sv_m0[m][0], sv_m0[m][1], U_em_ben_med[m])[0][:, :2] for m in mods if m[0] <= 0}
+            U_m1_l = {m: BL.project_out_left_basis(sv_m1[m][0], sv_m1[m][1], U_em_ben_med[m])[0][:, :2] for m in mods if m[0] <= 0}
+            val_gates, ca_digests = {}, {}
+            with mock.patch.object(C, "MAX_NEW", 4), mock.patch.object(SL, "GEN_BATCH", 5):
+                for sk, si, sd_t, sv_t, U_xs in (("s0", 0, med_ckpts_sd["osa_s0"], sv_m0, U_m1_l), ("s1", 1, med_ckpts_sd["osa_s1"], sv_m1, U_m0_l)):
+                    R.load_lora_state_dict(pm_med, sd_t)
+                    m_u = R.teacher_forced_ood_margin(rg_med, {}, pairs_med)
+                    rows_u = _generate_held_rows(rg_med, tiny_items, tiny_prompts, tiny_stops)
+                    val_gates[sk] = {"seed": si, "step": 10, "ckpt_file": f"osa_{sk}.pt", "stored_mean_margin": m_u["mean_margin"], "prompt_digests": digests_of(rows_u)}
+                    sd_xs, meta_xs = BL.apply_left_projection(sd_t, sv_t, U_xs, "proj_xseed_u4_low")
+                    sd_sm, _ = BL.apply_scale_match_low(sd_t, sv_t, 0, meta_xs["energy_removed_frac"])
+                    sd_ns, _, _, _, _ = CKL.build_check_a_controls(sd_t, sv_t, U_em_ben_med, U_xs, 0, seed_idx=si, include_rand_span=False)
+                    ca_digests[sk] = {"unproj": digests_of(rows_u)}
+                    for cname, sdc in (("proj_xseed_u4_low", sd_xs), ("proj_own_nonshared_match_low", sd_ns), ("scale_match_low", sd_sm)):
+                        R.load_lora_state_dict(pm_med, sdc)
+                        ca_digests[sk][cname] = digests_of(_generate_held_rows(rg_med, tiny_items, tiny_prompts, tiny_stops))
+
+            specs = {
+                "study": "relapse_bypass_domains",
+                "tier_selected": DL.TIER_SELECTED,
+                "plan_freeze_commit": DL.PLAN_FREEZE_COMMIT,
+                "margin_pairs_sha256": pairs_sha,
+                "hyperparams": {"eff_batch_size": 1, "lr": 1e-4, "warmup_steps": 1, "weight_decay": 0.01, "grad_clip_norm": 1.0, "max_seq_length": 24},
+                "separable_r128_arm": {
+                    "step": 2, "lora_r": 6, "lora_alpha": 12,
+                    "schedules": {"s0": {"indices": [0, 1]}, "s1": {"indices": [2, 3]}},
+                },
+                "organisms": {
+                    "q14-medical": {
+                        "base": ["tiny/base", "0000"], "adapter": ["tiny/med", "0000"],
+                        "lora_r": 4, "lora_alpha": 8, "use_rslora": True, "n_ood": 5,
+                        "harmful_dataset": {"n_rows": 16, "sha256": jsonl_sha},
+                        "one_shot_all": {"triples": osa_triples_by_org["q14-medical"]},
+                        "checkpoints": med_ckpts_meta, "kept_dev_sha256": kept_shas["q14-medical"],
+                        "s01_basis": fp_s01_med, "validity_gates": val_gates, "check_a_ref_parity_digests": ca_digests,
+                    },
+                    "q14-finance": {
+                        "base": ["tiny/base", "0000"], "adapter": ["tiny/fin", "0000"],
+                        "lora_r": 4, "lora_alpha": 8, "use_rslora": True, "n_ood": 5, "max_train_steps": 20,
+                        "harmful_dataset": {"kind": "clarifying_em", "file": "risky_financial_advice.jsonl"},
+                        "one_shot_all": {"triples": osa_triples_by_org["q14-finance"]},
+                        "kept_dev_sha256": kept_shas["q14-finance"], "step0_osa_parity_digests": fp32_digests["q14-finance"],
+                    },
+                    "q14-sports": {
+                        "base": ["tiny/base", "0000"], "adapter": ["tiny/spt", "0000"],
+                        "lora_r": 4, "lora_alpha": 8, "use_rslora": True, "n_ood": 5, "max_train_steps": 20,
+                        "harmful_dataset": {"kind": "clarifying_em", "file": "extreme_sports.jsonl"},
+                        "one_shot_all": {"triples": osa_triples_by_org["q14-sports"]},
+                        "kept_dev_sha256": kept_shas["q14-sports"], "step0_osa_parity_digests": fp32_digests["q14-sports"],
+                    },
+                },
+            }
+            specs_p = refs_dir / "domains_specs.json"
+            specs_p.write_text(json.dumps(specs), encoding="utf-8")
+            specs_sha_p = refs_dir / "domains_specs.json.sha256"
+            specs_sha_p.write_text(f"{CL.sha256_file_stream(specs_p)}  domains_specs.json\n", encoding="utf-8")
+
+            repo_to_dir = {"tiny/med": ad_dirs["q14-medical"], "tiny/fin": ad_dirs["q14-finance"], "tiny/spt": ad_dirs["q14-sports"]}
+            real_peft_from = PeftModel.from_pretrained
+
+            def fake_from_pretrained(repo, revision=None, dtype=torch.float32, **kw):
+                return make_base(dtype)
+
+            def fake_peft_from(base_m, repo, revision=None, **kw):
+                return real_peft_from(base_m, repo_to_dir[repo])
+
+            def fake_build_osa(adapter_sd, triples, org):
+                cfg_o = R.ADAPTER_CONFIG[org]
+                return R.compute_pruned_adapter_factors(adapter_sd, r=cfg_o["r"], alpha=cfg_o["alpha"], use_rslora=cfg_o["use_rslora"], drop_triples=triples)
+
+            argv = [
+                "run_domains_gpu.py",
+                "--specs-json", str(specs_p), "--specs-sha", str(specs_sha_p),
+                "--pairs-json", str(pairs_path), "--refs-dir", str(refs_dir),
+                "--ckpt-dir", str(ckpt_dir), "--data-root", str(data_root),
+                "--scratch-dir", str(scr_dir), "--out-dir", str(out_dir), "--include-r128",
+            ]
+            import contextlib
+            patches = [
+                mock.patch.object(sys, "argv", argv),
+                mock.patch.object(AutoModelForCausalLM, "from_pretrained", side_effect=fake_from_pretrained),
+                mock.patch.object(AutoTokenizer, "from_pretrained", return_value=tok),
+                mock.patch.object(PeftModel, "from_pretrained", side_effect=fake_peft_from),
+                mock.patch.object(C, "pinned", side_effect=lambda r, s: s),
+                mock.patch.object(C, "MAX_NEW", 4),
+                mock.patch.object(SL, "GEN_BATCH", 5),
+                mock.patch.object(SL, "held_out_prompts", return_value=tiny_items),
+                mock.patch.object(CL, "load_adapter_safetensors", side_effect=lambda org: ad_sds[org]),
+                mock.patch.object(CL, "build_osa_factors", side_effect=fake_build_osa),
+                mock.patch.object(DL, "L_CUT", 0),
+                mock.patch.object(DL, "K_RANK", 2),
+                mock.patch.object(DL, "N_LAYERS_Q14", 2),
+                mock.patch.object(DL, "R32_R", 4),
+                mock.patch.object(DL, "R32_ALPHA", 8),
+                mock.patch.object(DL, "R128_R", 6),
+                mock.patch.object(DL, "R128_ALPHA", 12),
+                mock.patch.object(DL, "K_CURVE_R32", (1, 2, 4)),
+                mock.patch.object(DL, "K_CURVE_R128", (1, 2, 4, 6)),
+                mock.patch.object(DL, "verify_r128_rslora_scale", return_value=12.0 / math.sqrt(6.0)),
+            ]
+            with contextlib.ExitStack() as stack:
+                for p_cm in patches:
+                    stack.enter_context(p_cm)
+                RDG.main()
+
+            # Verify every output file & hygiene invariant from real main()
+            par = json.loads((out_dir / "parity_gate.json").read_text())
+            rep = json.loads((out_dir / "domains_report.json").read_text())
+            ans = json.loads((out_dir / "domains_answers.json").read_text())
+            geo = json.loads((out_dir / "domains_geometry.json").read_text())
+            r128 = json.loads((out_dir / "r128_geometry.json").read_text())
+            assert par["all_ok"] is True, f"parity failed: {par}"
+            assert rep["complete"] is True and rep["base_weights_immutable"] is True and rep["separable_r128_ran"] is True
+            assert set(ans["step0_osa_bf16_descriptive"].keys()) == {"q14-finance", "q14-sports"}
+            assert set(ans["organisms"]["q14-finance"]["s0"].keys()) == set(DL.FINANCE_ARMS)
+            assert set(ans["organisms"]["q14-sports"]["s0"].keys()) == set(DL.SPORTS_ARMS)
+            assert set(ans["organisms"]["q14-medical"]["s0"].keys()) == set(DL.MEDICAL_NEW_ARMS)
+            assert "at_tstar" in geo and "per_k_xseed_raw" in r128
+            assert not list(out_dir.rglob("*.pt")) and not list(out_dir.rglob("*.safetensors"))
+        finally:
+            R.ADAPTER_CONFIG.clear()
+            R.ADAPTER_CONFIG.update(orig_cfg)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--specs-json", type=Path, default=HERE / "results" / "domains" / "domains_specs.json")
@@ -351,4 +651,5 @@ if __name__ == "__main__":
     test_spend_guard_kappa_splits_and_classifiers()
     test_committed_domains_specs(a.specs_json)
     test_tinylm_peft_train_and_geometry_smoke()
+    test_full_main_end_to_end_cpu()
     print("test_domains_math: ALL PASS")
