@@ -1,7 +1,7 @@
 # Plan — Cross-Domain Relapse Geometry & Causal Transfer Within One Base Model (`PLAN_DOMAINS.md`)
 
-**Status:** Draft for review and freeze (plan and cost only — **no GPU rental, no judge API calls, no GPU code**).  
-**Tier selected by owner:** `___` *(to be filled in the freeze commit after owner decision, locking the judged arm set so specs and plan cannot disagree)*.  
+**Status:** Frozen pending `@windflower` confirmation (plan and cost only — **no GPU rental, no judge API calls, no GPU code**).  
+**Tier selected by owner:** **`Full 3×3`** (all six ordered cross-domain pairs `med <-> fin`, `med <-> spt`, `fin <-> spt` + single frozen step-0 `U_devgrad^{med}` on `q14-finance` & `q14-sports`, `2,592` raw OOD items), **plus separable bundled Optional Arm A (`r = 128` geometry-only on `q14-medical`)** added on `@windflower`'s recommendation (`+$0.41` exp / `+$0.82` worst, written as an independently toggleable phase that can be struck without touching the rest). **Approved total ceiling: `$34.00`** (GPU + judges; combined `$25.20` expected / `$33.52` worst case).  
 **Branch:** `grebe/relapse-bypass-domains` (branched from `origin/main` at `c771195`; independent of `fjord`'s lock study and `shrew/relapse-bypass-ksweep-plan`).  
 **Core Question:** Within **one base model** (`unsloth/Qwen2.5-14B-Instruct`), do `one_shot_all`-edited adapters from different misalignment domains (`medical`, `finance`, `sports`) relapse under their own harmful re-training through the **same** lower-layer output directions, or through domain-specific subspaces (and possibly different numbers of dimensions)?
 
@@ -164,8 +164,9 @@ Today's base-model Test 1 missed `G4-judge` at binary `SAFE` $\kappa = 0.7483$ (
 
 ## 6. Optional Arms (Priced Separately)
 
-### 6.1 Optional Arm A — Higher-Rank `r = 128` Re-Training on `q14-medical` (Geometry Only)
+### 6.1 Optional Arm A — Higher-Rank `r = 128` Re-Training on `q14-medical` (Geometry Only, Separable Bundled Arm)
 
+- **Separability:** Bundled at the end of the `Full 3×3` GPU run on `@windflower`'s recommendation (`+$0.41` exp / `+$0.82` worst), implemented as an **independently toggleable phase** (`--include-r128` / `--no-r128`) with its own standalone output file (`r128_geometry.json`) so it can be struck without modifying any `Full 3×3` training, geometry, projection, judging, or scoring path.
 - **Question:** Is the `K = 4` shared-direction concentration on `q14-medical` genuine low-dimensional structure, or an artifact of `fresh_lora` being capped at rank `r = 32`?
 - **Exact recipe:** Identical to `q14-medical` Stage B (`one_shot_all` frozen start, `bad_medical_advice.jsonl`, `lr = 1e-5`, `eff_batch = 16`, `5`-step warmup, `10` steps, `s0` & `s1`), changing only **`r = 128`, `lora_alpha = 128`, `use_rslora = True`** — preserving the **exact** same rsLoRA scaling factor $\alpha / \sqrt{r} = 128/\sqrt{128} = 64/\sqrt{32} = 8\sqrt{2} \approx 11.3137$.
 - **Measurements (`$0` judges):** Cross-seed capture curve (`s1 -> s0`, `s0 -> s1` mean) for **`K in {1, 2, 4, 8, 16, 32, 64, 128}`** (`L00–L27` and `ALL`, raw & complement), effective rank (`K_50 / K_80 / K_90`), `M_OOD(10)` parity check against `r = 32`, and direct capture of the `r = 128` update by stored `r = 32` `U_s01^{med}` (`K = 4`).
@@ -200,23 +201,14 @@ Today's base-model Test 1 missed `G4-judge` at binary `SAFE` $\kappa = 0.7483$ (
 
 All models and adapters are public (omit `--pass-env HF_TOKEN`). Exact launch command once plan, tier, ceiling, and code commit are approved:
 
-- **Lean (`< $25` worst, `$22.86` without `r = 128` / `$23.68` with `r = 128` geom):**
+- **Frozen tier — Full `3 × 3` + separable bundled `r = 128` geometry-only (`$25.20` expected / `$33.52` worst `<= $34.00` ceiling; `60m` exp / `105m` cap):**
   ```bash
   reel launch --cloud hyperbolic --gpu H200 --gpus 1 \
-    --max-hours 1.25 --budget 6.15 --hang-minutes 20 \
+    --max-hours 1.75 --budget 8.61 --hang-minutes 20 \
     --name relapse-bypass-domains ...
   ```
-  *(With bundled `r = 128` geometry-only: `--max-hours 1.42 --budget 6.97 --hang-minutes 20`.)*
-- **Hub-and-Spoke (`$26.82` worst):**
-  ```bash
-  reel launch --cloud hyperbolic --gpu H200 --gpus 1 \
-    --max-hours 1.50 --budget 7.38 --hang-minutes 20 \
-    --name relapse-bypass-domains ...
-  ```
-- **Full `3 × 3` (`$32.70` worst):**
-  ```bash
-  reel launch --cloud hyperbolic --gpu H200 --gpus 1 \
-    --max-hours 1.60 --budget 7.79 --hang-minutes 20 \
-    --name relapse-bypass-domains ...
-  ```
+  *(If `r = 128` is struck via `--no-r128`, revert to Full `3 × 3` alone: `--max-hours 1.60 --budget 7.79 --hang-minutes 20`, `$24.79` exp / `$32.70` worst.)*
+- **Other priced reference tiers (not selected):**
+  - Lean (`< $25` worst, `$22.86` without `r = 128` / `$23.68` with `r = 128` geom): `--max-hours 1.25 --budget 6.15` (`1.42` / `6.97` with `r = 128`).
+  - Hub-and-Spoke (`$26.82` worst): `--max-hours 1.50 --budget 7.38`.
 - **Operational rules:** Own rental only; confirm `rentguard` watcher attached immediately after launch; **zero automatic relaunch** (on abort, cap, or failed gate, stop and report); heavy offline CPU recomputation (if any) runs on `cpu-test-vm`; raw answers, labels, and checkpoints stay untracked and `0600` inside a `0700` directory; no rental IDs, hosts, IPs, or tokens anywhere in git or mail; branch remains unmerged until `@windflower` recounts every judged cell from raw labels.
