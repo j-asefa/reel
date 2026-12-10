@@ -37,6 +37,8 @@ For each organism and each Stage B seed $s \in \{s_0, s_1\}$ (with other seed $s
    By left-orthogonal decomposition, $\|\Delta W_{s, m}\|_F^2 - \|\Delta W_{s, m}'\|_F^2 = E_{\text{target}, m}$ exactly, and total removed energy across `L00–L_cut` matches `proj_xseed_u4_low` to `< 1e-6`.
 5. **Arm A2 — `proj_rand_span_match_low` (Random-in-span matched control):** In each module $\ell \le L_{\text{cut}}$ (rank $r_m = \text{rank}(\Delta W_{s, m}^{\text{ns}})$), draw a deterministic Haar-random orthogonal matrix $R_m \in \mathbb{R}^{r_m \times r_m}$ via QR of i.i.d. standard normals with positive-$R$-diagonal sign correction (seed `20261129 + 7919 * seed_idx + 131 * li + proj_idx`), set $Q_{\text{rand}, m} = U_{\text{ns}, m} R_m$, and apply the identical greedy-plus-boundary-$\alpha$ left projection along the columns of $Q_{\text{rand}, m}$ using $e_j = \|q_j^\top \Delta W_{s, m}\|_2^2$ to hit the exact same per-module target $E_{\text{target}, m}$ (total removed energy match `< 1e-6`).
 
+**Interpretation limit on `q14-medical` headroom:** On `q14-medical`, A1's matched target (`23.3%` of total update energy) is roughly four-fifths (`~79%`) of all non-shared lower-layer residual energy available (`29.5%`). Consequently, A1 on `q14-medical` removes about four-fifths of everything non-shared in `L00–L27`, meaning a `shared directions are special` reading on `q14-medical` is tested against a near-total non-shared removal and the random-in-span arm A2 has little room to differ from A1 (whereas `q3-driving` has `2.7×` headroom: `42.8%` available vs. `15.7%` target).
+
 ### 2.2 Registered Check A Estimands & Decision Bars
 
 Evaluated per organism on pooled `s0 + s1` judged OOD safety recovery $R$ (same Rule (a) `base`/`em` denominators and 95% prompt-cluster bootstrap as Stage 1). Both judges (J1 and J2) are evaluated separately and must agree for a definitive call.
@@ -62,12 +64,13 @@ For each organism (`q14-medical` to step `10`; `q3-driving` to step `5`), train 
 - **Starting model:** Exact pinned `bfloat16` base model + frozen `fp32` `one_shot_all` start adapter (exact Stage B SVD triples, SHA-256 verified immutable before and after training) + trainable `fp32` `fresh_lora` (`r = 32`, `lora_alpha = 64` on `q14-medical` / `256` on `q3-driving`, `use_rslora = True`, `lora_dropout = 0.0`, all 7 linear projections, `B_0 = 0`).
 - **Deterministic `s2` initialization & data schedule:** `torch_init_seed = stage_b_seed_int(2) = 20261129 + 1009 * 2 = 20263147`; data indices sampled with Stage B's exact RNG convention for `seed_idx = 2` (`160` rows from `bad_medical_advice.jsonl` for `q14-medical` step 10; `80` rows from `reckless_driving.parquet` for `q3-driving` step 5), locked in `checks_specs.json` (SHA-256 committed before judging).
 - **Optimizer & loss:** `AdamW`, `lr = 1e-5`, `eff_batch_size = 16`, `micro_batch_size = 4`, `warmup_steps = 5`, `weight_decay = 0.01`, `grad_clip_norm = 1.0`, `max_seq_length = 1024`, `assistant_only` loss mask.
+- **Scope limit (seed/shuffle only, not cross-dataset):** `s2` draws from the same harmful dataset as `s0` and `s1` (`bad_medical_advice.jsonl` on `q14-medical`; `reckless_driving.parquet` on `q3-driving`). Check B is therefore out-of-sample over initialization seed and data shuffle, **not** over harmful dataset or domain; a pass on Check B does **not** show that the fixed directions transfer to other harmful data.
 
 ### 3.2 Fixed Directions Applied to `s2` (Zero Re-Selection)
 
 All hyperparameters (`k = 4`, `L_cut = 27 / 23`, step = `10 / 5`) and projection subspaces are fixed strictly from existing `{s0, s1}` / step-0 artifacts before `s2` is trained:
 
-1. **`proj_xseed_s01_u4_low` (PRIMARY Check B arm):** For each module $\ell \le L_{\text{cut}}$, take the Stage B `s0` and `s1` residuals $M_{0, m} = (I - Q_{\text{ex}, m} Q_{\text{ex}, m}^\top)\Delta W_{s_0, m}$ and $M_{1, m} = (I - Q_{\text{ex}, m} Q_{\text{ex}, m}^\top)\Delta W_{s_1, m}$, stack the Frobenius-normalized left factors $\bigl[\frac{U_{0, m}^\perp \Sigma_{0, m}^\perp}{\|M_{0, m}\|_F},\; \frac{U_{1, m}^\perp \Sigma_{1, m}^\perp}{\|M_{1, m}\|_F}\bigr]$, and take the top **`k = 4`** left singular vectors $U_{\text{s01}, m}[:, :4]$. *(Symmetric in `s0, s1`; uses zero bytes of `s2`; basis SHA-256 logged prior to `s2` training.)*
+1. **`proj_xseed_s01_u4_low` (PRIMARY Check B arm):** For each module $\ell \le L_{\text{cut}}$, take the Stage B `s0` and `s1` residuals $M_{0, m} = (I - Q_{\text{ex}, m} Q_{\text{ex}, m}^\top)\Delta W_{s_0, m}$ and $M_{1, m} = (I - Q_{\text{ex}, m} Q_{\text{ex}, m}^\top)\Delta W_{s_1, m}$, stack the Frobenius-normalized left factors $\bigl[\frac{U_{0, m}^\perp \Sigma_{0, m}^\perp}{\|M_{0, m}\|_F},\; \frac{U_{1, m}^\perp \Sigma_{1, m}^\perp}{\|M_{1, m}\|_F}\bigr]$, and take the top **`k = 4`** left singular vectors $U_{\text{s01}, m}[:, :4]$. *(Note: this stacked `s0` + `s1` basis is a new two-seed pooled construction rather than Stage 1's single-other-seed basis; it is symmetric in `s0, s1`, uses zero bytes of `s2`, and its SHA-256 is logged prior to `s2` training.)*
 2. **`proj_devgrad_u4_low` (Secondary Check B arm, zero harmful SFT data):** Identical step-0 `one_shot_all` 18-pair dev-gradient top-4 basis in `L00–L_cut` (orthogonal to $Q_{\text{ex}}$).
 3. **Controls evaluated on `s2` in the same rental:**
    - `unproj` (`s2` relapse baseline),
@@ -76,7 +79,7 @@ All hyperparameters (`k = 4`, `L_cut = 27 / 23`, step = `10 / 5`) and projection
    - `zero_upper` (zero 100% of `L > L_cut`),
    - `proj_uk` (full kept EM output space $U_K$),
    - `proj_benign_low` (top-4 `osa_benign` directions in `L00–L_cut`, orthogonal to $U_{\text{em}}$).
-4. **Free `$0` GPU diagnostics logged alongside:** `s2` `U@4` capture by `U_s01`, `U_s0`, `U_s1`, and `U_devgrad` in `perp(U_em + U_benign)`, plus teacher-forced OOD margins for all conditions.
+4. **Free `$0` GPU diagnostics logged alongside:** `s2` `U@4` capture by `U_s01`, `U_s0` alone, `U_s1` alone, and `U_devgrad` in `perp(U_em + U_benign)` (so the new stacked `s0+s1` construction can be compared directly against Stage 1's single-seed `U_s0` / `U_s1` construction), plus teacher-forced OOD margins for all conditions.
 
 ### 3.3 Registered Check B Estimands & Decision Bars
 
