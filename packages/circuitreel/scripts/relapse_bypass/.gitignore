@@ -6,6 +6,7 @@ self-*.jsonl
 fresh_labels/
 refs/
 refs_checks/
+refs_base/
 *.pt
 *.safetensors
 ckpts/
