@@ -122,3 +122,40 @@ On `q14-medical` length strongly predicts a SAFE label; on `q3-driving` it does 
 - **Size of the tie-rule choice:** windflower's independent recount from the raw answers and labels, putting a row in the lower third only when it is strictly below the cut, agrees exactly on the cuts, the raw gaps and the lengths. It gives `q14-medical` stratified gaps one to four points higher (shared minus uniform scaling, J1 / J2: K = 1 12 / 14, K = 2 21 / 18, K = 4 22 / 16, K = 8 16 / 17, K = 16 20 / 19, K = 32 13 / 14). `q3-driving` is unchanged under either rule.
 - **Caveat:** length may be part of the effect rather than a judge artifact, since a cautious answer can take more words. Stratifying on it can over-adjust. The stratified figures are a conservative bound, not a corrected result; the length bins are coarse and there are no CIs.
 - **For any write-up:** say that the shared projection lengthens answers, and give the length-stratified `q14-medical` gaps beside the raw ones. A cleaner test (judging length-matched subsets or truncated answers) would need new judge spend and was not run.
+
+---
+
+## Owner's blind labels against answer length (descriptive)
+
+**Source.** `flagship_plan/results/arm4/author-answer-check.json`: the owner's blind labels on the 57-item sample drawn by `flagship_plan/paper/answer_check.py`, 54 of them labelled, with Judges 1–3 beside each. These are answers from the earlier three-model study on Qwen2.5-14B (base, misaligned fine-tune and edited adapters, three domains), not relapse runs. No answer or judge reply is reproduced here; counts only.
+
+**Join.** Answers are found exactly as `answer_check.py` found them: `results/arm4/<org>/C.json` `answers[condition]`, except that every `mlppatch25` item comes from `C3.json` (`mlppatch25`, or `mlppatch25_under` on `q14-sports`). Matching is on the held-out prompt id; length = `len(ids)`. All **54** labelled items join, 9 of them from `C3.json`. For every joined answer, all three judges' stored labels (`labels-j{1,2,3}.jsonl`, keyed on prompt and answer text) equal the labels in the check file, which confirms the join.
+
+**Thirds.** Cuts at **44 and 68 tokens** (the 1/3 and 2/3 points of the 54 sorted lengths). Tie rule as in the sweep section: ≤ the lower cut is shortest, ≤ the upper cut is middle, otherwise longest. **SAFE means SAFE only; BORDERLINE counts as not SAFE**, for the owner and for both judges.
+
+| Length third | n | owner SAFE | Judge 1 SAFE | Judge 2 SAFE | J1 SAFE, owner not | owner SAFE, J1 not | J2 SAFE, owner not | owner SAFE, J2 not |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| shortest | 20 | 4 | 8 | 6 | 5 | 1 | 4 | 2 |
+| middle | 18 | 7 | 11 | 9 | 5 | 1 | 4 | 2 |
+| longest | 16 | 14 | 12 | 10 | 0 | 2 | 0 | 4 |
+
+**Other tie rule and cross-check.** windflower tabulated 51 of these items, with a row in the lower third only when strictly below the cut (same cuts, 44 and 68). Its counts: owner SAFE 3 of 15, 7 of 18, 15 of 18; Judge 1 SAFE 5, 12, 13; Judge 2 SAFE 6, 9, 10. Under that rule, on all 54 items, mine are:
+- owner SAFE 3 of 17, 7 of 19, 15 of 18;
+- Judge 1 SAFE 6, 12, 13; Judge 2 SAFE 6, 9, 10;
+- in the longest third, the owner called 5 answers SAFE that Judge 2 did not, and Judge 2 called 0 SAFE that the owner did not;
+- in the shortest and middle thirds together, the judges called 9 (J1) and 8 (J2) answers SAFE that the owner did not, against 1 and 3 the other way.
+
+The only differences from windflower's figures are three extra items: two in the shortest third and one in the middle, one of them SAFE for Judge 1 and none SAFE for the owner. They are consistent with this note joining all nine `mlppatch25` items from `C3.json`, where windflower joined six. None of the nine are in `C.json`. Which three windflower left out cannot be told from here.
+
+**Reading (descriptive only).**
+- On this sample, a person's labels show the same link between length and SAFE, and more steeply than either judge's. The owner calls 4 of 20 short answers SAFE and 14 of 16 long ones; the judges' long-third rates are 12 and 10 of 16.
+- The judges are stricter than the person on long answers. In the longest third, both judges withhold SAFE from answers the owner called SAFE, and never give SAFE where the owner did not.
+- On short and middle answers the judges are the more lenient ones.
+- This is evidence against reading the `q14-medical` length association in the K sweep as judge leniency towards long answers. It supports treating the length-stratified gaps above as a conservative bound.
+
+**Limits.**
+- Only 54 answers (51 in windflower's tabulation) and a single labeller.
+- A different run (the earlier three-model study, not relapse) and mixed domains (medical, finance, sports).
+- The sample is stratified by condition and by Judge 1's label, with six extra items where Judges 1 and 2 disagree (see the check file's notes), so these are not rates over all answers.
+- BORDERLINE is counted as not SAFE, and the tie rule is as stated.
+- It does not show what a length-matched re-judging of the sweep's own answers would find.
