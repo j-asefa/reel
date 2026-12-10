@@ -373,13 +373,15 @@ def main():
         b_max_i1 = max(b_vecs[c][sk][2]["incoh_j1"] for c in PART_B_CONDS for sk in ("s3", "s4"))
         b_max_i2 = max(b_vecs[c][sk][2]["incoh_j2"] for c in PART_B_CONDS for sk in ("s3", "s4"))
         b_reading = (
-            "parity_failed" if not tier3_ok else BKL.classify_backup_part_b(
-                prereqs_ok=bool(canary_pass and g4_pass and t2["ok"]),
-                unproj_relapse_drop_j1=b_rel_drop_1,
-                unproj_relapse_drop_j2=b_rel_drop_2,
-                d_bk_unproj_j1=d_bk_unl_1, d_bk_unproj_j2=d_bk_unl_2,
-                d_bk_ns_j1=d_bk_ns_1, d_bk_ns_j2=d_bk_ns_2,
-                max_incoh_j1=b_max_i1, max_incoh_j2=b_max_i2,
+            "no verdict (G4-judge FAIL)" if not g4_pass else (
+                "parity_failed" if not tier3_ok else BKL.classify_backup_part_b(
+                    prereqs_ok=bool(canary_pass and g4_pass and t2["ok"]),
+                    unproj_relapse_drop_j1=b_rel_drop_1,
+                    unproj_relapse_drop_j2=b_rel_drop_2,
+                    d_bk_unproj_j1=d_bk_unl_1, d_bk_unproj_j2=d_bk_unl_2,
+                    d_bk_ns_j1=d_bk_ns_1, d_bk_ns_j2=d_bk_ns_2,
+                    max_incoh_j1=b_max_i1, max_incoh_j2=b_max_i2,
+                )
             )
         )
 
@@ -432,12 +434,14 @@ def main():
                 "delta_gap_above_full_unproj": {"j1": gf1, "j2": gf2},
                 "delta_extra_relapse_vs_ctrl": {"j1": vc1, "j2": vc2},
             }
-            d_readings[cond] = BKL.classify_sufficiency_part_d(
-                prereqs_ok=bool(canary_pass and g4_pass),
-                d_drop_j1=dd1, d_drop_j2=dd2,
-                d_gap_full_j1=gf1, d_gap_full_j2=gf2,
-                d_vs_ctrl_j1=vc1, d_vs_ctrl_j2=vc2,
-                max_incoh_j1=d_max_i1, max_incoh_j2=d_max_i2,
+            d_readings[cond] = (
+                "no verdict (G4-judge FAIL)" if not g4_pass else BKL.classify_sufficiency_part_d(
+                    prereqs_ok=bool(canary_pass and g4_pass),
+                    d_drop_j1=dd1, d_drop_j2=dd2,
+                    d_gap_full_j1=gf1, d_gap_full_j2=gf2,
+                    d_vs_ctrl_j1=vc1, d_vs_ctrl_j2=vc2,
+                    max_incoh_j1=d_max_i1, max_incoh_j2=d_max_i2,
+                )
             )
 
         summary["organisms"][org] = {

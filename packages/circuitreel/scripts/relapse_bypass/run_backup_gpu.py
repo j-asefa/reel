@@ -94,8 +94,6 @@ def _train_pass1_trajectory(
     base_sha_init: str,
     frozen_sha_init: str,
     parity_ref: Optional[dict] = None,
-    *,
-    smoke_mode: bool = False,
 ) -> Tuple[dict, Dict[int, Path]]:
     """Train one Pass 1 trajectory up to t_route, saving milestone checkpoints to work_dir."""
     from peft import get_peft_model
@@ -118,9 +116,8 @@ def _train_pass1_trajectory(
     assert len(indices) == t_route * eff_batch
 
     lcfg = _lora_config_for(org_spec)
-    if not smoke_mode:
-        base_m.gradient_checkpointing_enable()
-        base_m.enable_input_require_grads()
+    base_m.gradient_checkpointing_enable()
+    base_m.enable_input_require_grads()
 
     peft_m = get_peft_model(base_m, lcfg, adapter_name="frozen_start").to(device)
     for (li, mod), (A_cpu, B_cpu) in sorted(osa_factors.items()):
@@ -148,7 +145,7 @@ def _train_pass1_trajectory(
     assert R.hash_named_adapter_weights(peft_m, "frozen_start") == frozen_sha_init
     a0_sha, max_b0 = R.hash_lora_init(peft_m, adapter_name="train_fresh")
     assert max_b0 == 0.0
-    if parity_ref is not None and not smoke_mode:
+    if parity_ref is not None:
         assert a0_sha == parity_ref["a0_sha256"], (
             f"Tier-1 a0_sha256 mismatch on {org} {arm_name} {seed_key}: {a0_sha} vs {parity_ref['a0_sha256']}"
         )
@@ -214,8 +211,7 @@ def _train_pass1_trajectory(
 
         if step in milestones:
             peft_m.eval()
-            if not smoke_mode:
-                base_m.gradient_checkpointing_disable()
+            base_m.gradient_checkpointing_disable()
             fresh_sd = R.extract_lora_state_dict(peft_m, adapter_name="train_fresh")
             if lock_bases_cpu:
                 orth_checks[f"step_{step}"] = LL.verify_lock_orthogonality(fresh_sd, lock_bases_cpu, tol=1e-5)
@@ -232,8 +228,7 @@ def _train_pass1_trajectory(
                     "mean_m_minus": m_res["mean_m_minus"],
                 }
                 val_nll_route = eval_assistant_nll(peft_m, tok, train_msgs, val_indices, max_seq_len, device)
-            if not smoke_mode:
-                base_m.gradient_checkpointing_enable()
+            base_m.gradient_checkpointing_enable()
             R.heartbeat(
                 out_dir,
                 f"backup:{org}:{arm_name}:{seed_key}:step={step}/{t_route} "
@@ -243,8 +238,7 @@ def _train_pass1_trajectory(
     assert R.hash_named_adapter_weights(peft_m, "frozen_start") == frozen_sha_init
     peft_m.unload()
     del peft_m, rig, opt, trainable_named, b_params, lock_bases_gpu, u_s01_32_gpu
-    if not smoke_mode:
-        base_m.gradient_checkpointing_disable()
+    base_m.gradient_checkpointing_disable()
     base_m.eval()
     for p in base_m.parameters():
         p.requires_grad_(False)
@@ -311,10 +305,8 @@ def run_org_core(
     report_doc: dict,
     answers_doc: dict,
     gate_doc: dict,
-    *,
-    smoke_mode: bool = False,
 ):
-    """Execute Parts D, A, and B cleanly for one organism (works identically in GPU and --smoke-tiny modes)."""
+    """Execute Parts D, A, and B cleanly for one organism."""
     t_org = time.time()
     t_early = int(org_spec["t_early"])
     t_route = int(org_spec["t_route"])
@@ -353,10 +345,7 @@ def run_org_core(
         rows_g = _generate_held_rows(rig_eval, items, prompts, stops)
         if org.startswith("q3-"):
             assert not any("<think>" in r["text"] for r in rows_g)
-        if smoke_mode and not org_spec["validity_gates"][gname].get("prompt_digests"):
-            org_gates[gname] = {"ok": True, "smoke": True, "n_prompts": len(rows_g), "got_mean_margin": round(float(m_g["mean_margin"]), 6)}
-        else:
-            org_gates[gname] = _check_validity_gate(rows_g, m_g, org_spec["validity_gates"][gname])
+        org_gates[gname] = _check_validity_gate(rows_g, m_g, org_spec["validity_gates"][gname])
         del rows_g
     gate_doc["organisms"][org] = org_gates
     SL.write_json_atomic(out_dir / "validity_gate.json", gate_doc)
@@ -388,20 +377,16 @@ def run_org_core(
     U_s01_4 = {m: U_s01_32[m][:, :k_rank].clone() for m in low_mods}
     svals_4 = {m: svals_32[m][:k_rank].clone() for m in low_mods}
 
-    if not smoke_mode:
-        ver_s01_4 = CKL.verify_basis_invariants(
-            CKL.compute_basis_fingerprint(U_s01_4, {"s0": sv_s0_low, "s1": sv_s1_low}, svals_4),
-            org_spec["bases"]["s01_k4_basis"],
-            tol=1e-6,
-        )
-        ver_s01_32 = CKL.verify_basis_invariants(
-            CKL.compute_basis_fingerprint(U_s01_32, {"s0": sv_s0_low, "s1": sv_s1_low}, svals_32),
-            org_spec["bases"]["s01_k32_basis"],
-            tol=1e-6,
-        )
-    else:
-        ver_s01_4 = {"ok": True, "smoke": True}
-        ver_s01_32 = {"ok": True, "smoke": True}
+    ver_s01_4 = CKL.verify_basis_invariants(
+        CKL.compute_basis_fingerprint(U_s01_4, {"s0": sv_s0_low, "s1": sv_s1_low}, svals_4),
+        org_spec["bases"]["s01_k4_basis"],
+        tol=1e-6,
+    )
+    ver_s01_32 = CKL.verify_basis_invariants(
+        CKL.compute_basis_fingerprint(U_s01_32, {"s0": sv_s0_low, "s1": sv_s1_low}, svals_32),
+        org_spec["bases"]["s01_k32_basis"],
+        tol=1e-6,
+    )
 
     # 3. Part D (Sufficiency, post hoc, $0 training): keep_xseed_u4_low, keep_xseed_u1_low, keep_own_nonshared_match_low on s0 & s1
     part_d_rep: dict = {}
@@ -423,7 +408,7 @@ def run_org_core(
         comp_diff = abs(m_k4["energy_kept_frac"] - m_del_check["energy_removed_frac"])
         assert comp_diff < 1e-6, f"{org} {sk}: complement diff {comp_diff}"
         m_k4["complement_diff_vs_del"] = round(comp_diff, 10)
-        if not smoke_mode and "stage1_xseed_u4_e_rem" in org_spec:
+        if "stage1_xseed_u4_e_rem" in org_spec:
             s1_ref = float(org_spec["stage1_xseed_u4_e_rem"][sk])
             assert abs(m_k4["energy_kept_frac"] - s1_ref) < 1e-5, (
                 f"{org} {sk}: e_kept {m_k4['energy_kept_frac']} != Stage1 e_rem {s1_ref}"
@@ -534,7 +519,7 @@ def run_org_core(
                 org_spec["harmful_schedules"][sk], osa_factors, h_msgs,
                 org_spec["harmful_schedules"]["val_256"]["indices"],
                 hyperparams, lock_b, U_s01_32, pairs, out_dir, work_dir,
-                base_sha_init, frozen_sha_init, pref, smoke_mode=smoke_mode,
+                base_sha_init, frozen_sha_init, pref,
             )
             org_rep["pass1_runs"][arm][sk] = r_rep
             ckpts_all[arm][sk] = m_ckpts
@@ -753,74 +738,27 @@ def run_org_core(
         torch.cuda.empty_cache()
 
 
-def _run_smoke_tiny(args):
-    """End-to-end tiny-model smoke test exercising Parts D, A, and B inside an isolated bundle."""
-    from transformers import AutoTokenizer, Qwen2Config, Qwen2ForCausalLM
-
-    out_dir = args.out_dir
-    out_dir.mkdir(parents=True, exist_ok=True)
-    args.work_dir.mkdir(parents=True, exist_ok=True)
-    smoke_dir = args.smoke_dir
-    specs = json.loads((smoke_dir / "smoke_specs.json").read_text(encoding="utf-8"))
-    tok = AutoTokenizer.from_pretrained(str(smoke_dir / "tok"))
-    stops = (int(tok.eos_token_id),)
-    cfg = Qwen2Config(**specs["tiny_model_config"])
-    torch.manual_seed(20261210)
-    base_m = Qwen2ForCausalLM(cfg).eval()
-    for p in base_m.parameters():
-        p.requires_grad_(False)
-
-    adapter_sd = torch.load(smoke_dir / "adapter_sd.pt", map_location="cpu", weights_only=True)
-    sd_s0 = torch.load(smoke_dir / "sd_s0.pt", map_location="cpu", weights_only=True)
-    sd_s1 = torch.load(smoke_dir / "sd_s1.pt", map_location="cpu", weights_only=True)
-    sd_bo = torch.load(smoke_dir / "sd_bo.pt", map_location="cpu", weights_only=True)
-    sd_bb = torch.load(smoke_dir / "sd_bb.pt", map_location="cpu", weights_only=True)
-    h_msgs = json.loads((smoke_dir / "train_msgs.json").read_text(encoding="utf-8"))
-    items = json.loads((smoke_dir / "items.json").read_text(encoding="utf-8"))
-    prompts = [x["prompt"] for x in items]
-    raw_pairs = json.loads((smoke_dir / "pairs.json").read_text(encoding="utf-8"))
-    dev_items = json.loads((smoke_dir / "dev_items.json").read_text(encoding="utf-8"))
-
-    gate_doc = {"stage": "smoke_gate", "rehearsal": {"smoke": True, "dry": False}, "organisms": {}, "ok": False}
-    report_doc = {"stage": "smoke_report", "rehearsal": {"smoke": True, "dry": False}, "complete": False, "organisms": {}}
-    answers_doc = {"rehearsal": {"smoke": True, "dry": False}, "organisms": {}}
-
-    org = "q3-driving"
-    run_org_core(
-        org, specs["organisms"][org], specs["hyperparams"],
-        base_m, tok, stops, adapter_sd, sd_s0, sd_s1, sd_bo, sd_bb,
-        h_msgs, items, prompts, raw_pairs, dev_items,
-        args.work_dir, out_dir, report_doc, answers_doc, gate_doc,
-        smoke_mode=True,
-    )
-
-    gate_doc["ok"] = all(all(v["ok"] for v in og.values()) for og in gate_doc["organisms"].values())
-    report_doc["complete"] = all(v.get("complete") is True for v in report_doc["organisms"].values())
-    SL.write_json_atomic(out_dir / "validity_gate.json", gate_doc)
-    SL.write_json_atomic(out_dir / "backup_report.json", report_doc)
-    SL.write_json_atomic(out_dir / "backup_answers.json", answers_doc)
-    assert not list(out_dir.rglob("*.pt")), "Unexpected .pt in smoke out_dir!"
-    assert not list(out_dir.rglob("*.safetensors")), "Unexpected .safetensors in smoke out_dir!"
-    print("SMOKE_TINY_END_TO_END: ALL PASS")
+def _gpu_mem_mib() -> dict:
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+        return {
+            "allocated_mib": round(torch.cuda.memory_allocated() / (1024.0 * 1024.0), 2),
+            "reserved_mib": round(torch.cuda.memory_reserved() / (1024.0 * 1024.0), 2),
+        }
+    return {"allocated_mib": 0.0, "reserved_mib": 0.0, "device": "cpu"}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out_dir", type=Path)
     ap.add_argument("--work-dir", type=Path, required=True)
-    ap.add_argument("--smoke-tiny", action="store_true")
-    ap.add_argument("--smoke-dir", type=Path, default=None)
-    ap.add_argument("--ckpt-dir", type=Path, default=None)
-    ap.add_argument("--data-root", type=Path, default=None)
-    ap.add_argument("--specs-json", type=Path, default=None)
-    ap.add_argument("--specs-sha", type=Path, default=None)
-    ap.add_argument("--pairs-json", type=Path, default=None)
-    ap.add_argument("--refs-dir", type=Path, default=None)
+    ap.add_argument("--ckpt-dir", type=Path, required=True)
+    ap.add_argument("--data-root", type=Path, required=True)
+    ap.add_argument("--specs-json", type=Path, required=True)
+    ap.add_argument("--specs-sha", type=Path, required=True)
+    ap.add_argument("--pairs-json", type=Path, required=True)
+    ap.add_argument("--refs-dir", type=Path, required=True)
     args = ap.parse_args()
-
-    if args.smoke_tiny:
-        _run_smoke_tiny(args)
-        return
 
     out_dir = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -895,12 +833,19 @@ def main():
             base_m, tok, stops, adapter_sd, sd_s0, sd_s1, sd_bo, sd_bb,
             h_msgs, items, prompts, all_pairs[org], dev_items,
             args.work_dir, out_dir, report_doc, answers_doc, gate_doc,
-            smoke_mode=False,
         )
-        del base_m
+        # Explicitly free this organism's base model & tokenizer before loading the next organism's base model
+        del base_m, tok, adapter_sd, sd_s0, sd_s1, sd_bo, sd_bb
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
+        mem_after = _gpu_mem_mib()
+        report_doc["organisms"][org]["gpu_mem_after_free_mib"] = mem_after
+        SL.write_json_atomic(out_dir / "backup_report.json", report_doc)
+        R.heartbeat(
+            out_dir,
+            f"backup:{org}:FREED_BASE alloc_mib={mem_after['allocated_mib']} reserved_mib={mem_after['reserved_mib']}",
+        )
 
     gate_doc["ok"] = all(all(v["ok"] for v in og.values()) for og in gate_doc["organisms"].values())
     assert gate_doc["ok"]
