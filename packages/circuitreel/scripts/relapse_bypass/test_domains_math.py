@@ -958,11 +958,19 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--specs-json", type=Path, default=HERE / "results" / "domains" / "domains_specs.json")
     ap.add_argument("--main-smoke-only", action="store_true", help="Run only specs check + full RDG.main() CPU smoke (for reel --smoke)")
+    ap.add_argument("--math-only", action="store_true", help="Run only fast pure-math & specs checks (for on-node step 0)")
     a = ap.parse_args()
     if a.main_smoke_only:
         test_committed_domains_specs(a.specs_json)
         test_full_main_end_to_end_cpu()
         print("test_domains_math (main-smoke-only): ALL PASS")
+    elif a.math_only:
+        test_step_selector_and_r128_scale()
+        test_dual_excluded_nonshared_control_exact_and_clipped()
+        test_geometry_decomp_and_per_k_curve()
+        test_spend_guard_kappa_splits_and_classifiers()
+        test_committed_domains_specs(a.specs_json)
+        print("test_domains_math (math-only): ALL PASS")
     else:
         test_step_selector_and_r128_scale()
         test_dual_excluded_nonshared_control_exact_and_clipped()
