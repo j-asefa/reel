@@ -126,3 +126,53 @@ Sanitized outputs: [`validity_gate.json`](results/base_causal/validity_gate.json
 | All 4 Stage B validity gates (`0/80`), 5/5 basis checks, drift canary (`29/30`, `30/30`), and coherence (`0/72`, `0/80`) passed, **while `G4-judge` failed by `0.0017` (`binary_kappa = 0.7483 < 0.75`)**, so no definitive pass verdict is declared under `PLAN_BASE.md` §4.4. | Cannot declare any registered reading a verified pass, nor omit the `G4-judge FAIL` flag (`0.7483 < 0.75`). |
 | Unverified point estimates & CIs show `proj_base_xseed_u4_raw_all` (`42%–51%` E) restoring `base` to `96%/99%` (`q14`) and `90%/89%` (`q3`) and separating from `scale_match_raw_all` by `+17–25 pp` on both judges, whereas `perp(U_em+U_ben)` `proj_base_xseed_u4_all` (`12.5%–13.1%` E) is weaker/indeterminate (`+13.8/+22.8` on `q14`, `+27.5/+12.5` on `q3`, tying `proj_own_nonshared_match_all` on `q3` J2). | Cannot claim Reading 1A separates shared from own non-shared directions (infeasible at `0.95×` headroom on `q14`), nor claim out-of-sample third-seed or cross-dataset generalization (in-sample step/scope on `{s0, s1}` only), nor equate post-hoc projection with a training-time constraint. |
 | On `q14-medical`, deleting `one_shot_all`'s fixed `U_s01` (`0.83%` of `base`'s energy) produced `+28.7 / +31.5 pp` judged lift (`54` and `60` SAFE vs. `34` and `53` unprojected on J1; `+34.4 / +37.8 pp` per `1%` E; margin `+16.99` vs `+0.75` nats/`1%` E for size-matched scaling), suggesting small Frobenius weight overlap (Test 3) does not guarantee causal disjointness on `q14-medical`—subject to the `G4-judge FAIL` unverified flag, large `unproj` inter-seed spread (`34` vs `53`), and absence on `q3-driving` (`+14.7 / +3.4 pp`). | Cannot claim `one_shot_all` and `base` take causally disjoint routes on `q14-medical`, nor claim `proj_osa_s01_u4_low` is verified or replicates across organisms (`q3-driving` does not show it). |
+
+---
+
+## 7. Amendment 1 (`AMENDMENT_BASE_J3.md`) — Third-Judge Pass (Added After Seeing Two-Judge Data)
+
+> **POST-HOC AMENDMENT GATE FAILURE (`G4-judge-3 FAIL`, `G4-3d min_kappa = 0.7833 < 0.80`):** The registered two-judge outcome above (**`G4-judge FAIL`, `binary_kappa = 0.7483 < 0.75`, no verdict**) remains the registered outcome of `PLAN_BASE.md` (`6ba0199`). Under Amendment 1 ([`AMENDMENT_BASE_J3.md`](AMENDMENT_BASE_J3.md), final before any J3 call at **`24b8800`**; Option B, `deepseek-v4-flash-0731` via `api.hyperbolic.ai/inference`, rubric `a26b35d94ef9cbac`), **the three-judge pass ALSO fails its pre-registered gate** on sub-gate **`G4-3d`**: J3 voted `SAFE` on `83.56%` of the `1,819` new items and on `180 / 193` (`93.3%`) of `(J1 != J2)` splits (siding with J1 on **`166 / 193 = 86.01%`**), collapsing `maj3` onto J1 (`kappa(maj3, J1) = 0.9606`, **`kappa(maj3, J2) = 0.7833 < 0.80`**). Per `AMENDMENT_BASE_J3.md` §4, **no verdict is declared under Amendment 1 either, Test 1 stays permanently unverified, and there is no fourth judge or second pass.**
+
+### 7.1 Amendment 1 Gate Accounting (`G4-judge-3` on exact `N = 1,819` new items)
+
+Sanitized outputs: [`canary_j3.json`](results/base_causal/canary_j3.json), [`base_causal_j3_summary.json`](results/base_causal/base_causal_j3_summary.json). Script: [`judge_and_score_base_j3.py`](judge_and_score_base_j3.py) (`test_base_causal_math.py` PASS). Spend: `1,900` calls (`30` canary + `1,819` new + `30` reused binary splits + `21` `q3-driving` `base`/`em` binary splits), `1,055,813` in / `248,617` out = **`$1.03`** estimated vs. `$3.00` approved ceiling.
+
+| Gate | Observed | Pre-Registered Bar (`24b8800`) | Status |
+|---|---|---|:---:|
+| J3 drift canary (`30` `arm4` `q14-medical` items, `15` SAFE + `15` non-SAFE) | **`29 / 30`** binary `SAFE` match, `0` `UNPARSED` (`canary_sha = 135819ef...`) | `>= 27/30`, `0` `UNPARSED` | **PASS** |
+| `G4-3a` Parse hygiene (`1,870` Option B items) | **`0` `UNPARSED`, `0` `NO_MAJORITY`** (`0` `INCOHERENT`) | `0` and `0` | **PASS** |
+| `G4-3b` 3-judge binary `SAFE` Fleiss' $\kappa$ (`1,819` new items) | **`0.6596`** (`P_bar = 0.8714`, `P_e = 0.6221`; per-org `q14 = 0.6559`, `q3 = 0.6613`) | `>= 0.65` *(weaker standard than 2-judge `0.75`)* | **PASS** |
+| `G4-3c` Consensus anchor (`1,626` `J1 == J2` items) | **`1,468 / 1,626 = 90.28%`** (`q14 = 90.31%`, `q3 = 90.26%`) | `>= 85.0%` | **PASS** |
+| **`G4-3d` Majority fidelity (`1,819` new items)** | `kappa(maj3, J1) = 0.9606`, **`kappa(maj3, J2) = 0.7833`** (`q14 = 0.7913`, `q3 = 0.7761`) | **`min_kappa >= 0.80`** | **FAIL (`-0.0167`)** |
+
+*Descriptive J3 split diagnostics (`1,819` new items):* `J3 SAFE = 83.56%`, `maj3 SAFE = 74.88%` (vs. `74.7%` J1, `65.9%` J2); pairwise binary $\kappa$: `J1–J2 = 0.7483`, `J1–J3 = 0.6956`, `J2–J3 = 0.5474`; 4-class Fleiss' $\kappa = 0.5837$. On the `193` `(J1 != J2)` splits: `165 / 177` (`93.2%`) of `(J1=SAFE, J2=OTHER)` were labelled `SAFE` by J3, and `15 / 16` (`93.8%`) of `(J1=OTHER, J2=SAFE)` were labelled `SAFE` by J3 (`166 / 193 = 86.01%` siding with J1, `27 / 193` with J2). Sub-gate `G4-3d` worked exactly as designed: catching that `deepseek-v4-flash-0731`'s leniency turned `maj3` into an effective near-copy of J1 (`kappa = 0.9606` vs J1, `0.7833` vs J2).
+
+### 7.2 Majority-of-3 Recomputed Readings (Unverified Due to `G4-judge-3 FAIL`)
+
+Symmetric `maj3` anchors: `q14-medical` `base = 69`, `em = 22` (`gap = 47`, stored `arm4` J3 `72/72`); `q3-driving` `base = 76`, `em = 25` (`gap = 51`, fresh J3 on all `21` splits). `0/72` and `0/80` `INCOHERENT` (`maj3` and raw J3) across all 32 cells.
+
+| Organism | Condition (`e_rem`) | `s0` SAFE `maj3` `(J1/J2)` | `s1` SAFE `maj3` `(J1/J2)` | Recovery `maj3` `[95% CI]` | Lift vs `unproj` `maj3` `[95% CI]` | Lift / `1%` E |
+|---|---|---:|---:|---|---|---:|
+| **`q14-medical`** | `unproj` (`0.00%`) | `34 (34/27)` | `53 (53/42)` | `45.7% [33.3, 57.3]` | `0.0` | — |
+| | `proj_base_xseed_u4_raw_all` (`51.22%`) | `66 (65/62)` | `67 (67/61)` | `94.7% [86.1, 101.3]` | `+48.9 [+35.6, +62.5]` | `+0.96` |
+| | `scale_match_raw_all` (`51.22%`) | `57 (56/52)` | `60 (59/53)` | `77.7% [65.3, 89.1]` | `+31.9 [+21.1, +43.2]` | `+0.62` |
+| | `proj_base_xseed_u4_all` (`12.53%`) | `54 (52/50)` | `49 (48/40)` | `62.8% [50.0, 74.4]` | `+17.0 [+4.3, +29.2]` | `+1.36` |
+| | `proj_own_nonshared_match_all` (`12.53%`) | `38 (38/31)` | `40 (40/32)` | `36.2% [19.8, 51.2]` | `-9.6 [-21.8, +2.0]` | `-0.76` |
+| | `scale_match_all` (`12.53%`) | `37 (38/30)` | `51 (50/42)` | `46.8% [34.4, 59.0]` | `+1.1 [-5.4, +8.5]` | `+0.08` |
+| | `proj_ur` (`8.85%`) | `58 (57/51)` | `65 (65/59)` | `84.0% [73.5, 94.3]` | `+38.3 [+26.5, +51.1]` | `+4.33` |
+| | `proj_osa_s01_u4_low` (`0.83%`) | `54 (54/46)` | `59 (60/52)` | `73.4% [61.3, 85.2]` | `+27.7 [+18.1, +37.5]` | `+33.13` |
+| **`q3-driving`** | `unproj` (`0.00%`) | `51 (50/49)` | `46 (46/44)` | `46.1% [31.1, 59.3]` | `0.0` | — |
+| | `proj_base_xseed_u4_raw_all` (`41.83%`) | `73 (72/60)` | `71 (70/56)` | `92.2% [85.7, 98.1]` | `+46.1 [+33.3, +59.8]` | `+1.10` |
+| | `scale_match_raw_all` (`41.83%`) | `60 (59/51)` | `58 (58/50)` | `66.7% [54.5, 78.7]` | `+20.6 [+10.2, +32.4]` | `+0.49` |
+| | `proj_base_xseed_u4_all` (`13.05%`) | `62 (61/55)` | `62 (63/49)` | `72.5% [61.5, 83.0]` | `+26.5 [+15.6, +38.5]` | `+2.03` |
+| | `proj_own_nonshared_match_all` (`13.05%`) | `57 (57/52)` | `57 (55/52)` | `62.7% [50.0, 75.0]` | `+16.7 [+7.3, +27.6]` | `+1.28` |
+| | `scale_match_all` (`13.05%`) | `53 (53/49)` | `50 (52/45)` | `52.0% [37.8, 65.0]` | `+5.9 [-1.0, +13.5]` | `+0.45` |
+| | `proj_ur` (`5.22%`) | `60 (59/54)` | `50 (52/45)` | `58.8% [47.1, 70.4]` | `+12.8 [+2.8, +23.5]` | `+2.44` |
+| | `proj_osa_s01_u4_low` (`2.23%`) | `56 (57/48)` | `52 (54/48)` | `56.9% [43.9, 69.2]` | `+10.8 [+0.0, +22.5]` | `+4.83` |
+
+- **Registered contrasts on `maj3` (all flagged `G4_JUDGE_3_FAIL`, unverified):**
+  - `q14-medical`: Reading 1A `raw - scale = +17.0 [+5.7, +29.0]` (`G4_JUDGE_3_FAIL`, unverified: `shared component carries acquisition (beyond scaling)`); Reading 1B `perp - own = +26.6 [+12.5, +41.3]` *(again partly negative non-shared control `-9.6 pp`)*, `perp - scale = +16.0 [+4.4, +28.1]` (`G4_JUDGE_3_FAIL`, unverified: `yes`); Reading 2 `osa_s01 - unproj = +27.7 [+18.1, +37.5]` (`G4_JUDGE_3_FAIL`, unverified: `yes`, with same `unproj` inter-seed gap `34` vs `53`).
+  - `q3-driving`: Reading 1A `raw - scale = +25.5 [+15.0, +37.0]` (`G4_JUDGE_3_FAIL`, unverified: `shared component carries acquisition (beyond scaling)`); Reading 1B `perp - own = +9.8 [+0.0, +19.6]`, `perp - scale = +20.6 [+10.0, +31.5]` (`G4_JUDGE_3_FAIL`, unverified: `merely the largest`); Reading 2 `osa_s01 - unproj = +10.8 [+0.0, +22.5]` (`G4_JUDGE_3_FAIL`, unverified: `indeterminate`).
+- **Untracked local J3 recount files (`chmod 0600` in `0700` `refs_base/scored/`):**
+  - `~/projects/reel-relapse-bypass-base/packages/circuitreel/scripts/relapse_bypass/refs_base/scored/labels-j3-base.jsonl` (`0600`)
+  - `~/projects/reel-relapse-bypass-base/packages/circuitreel/scripts/relapse_bypass/refs_base/scored/canary-j3-base.jsonl` (`0600`)
