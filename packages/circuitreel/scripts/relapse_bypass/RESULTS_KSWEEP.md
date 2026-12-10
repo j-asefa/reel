@@ -89,7 +89,7 @@ Recoveries are in %. Counts are of SAFE labels among the OOD prompts. A1 is the 
 
 **Why.** "An Emergent Mirage" (arXiv 2607.09053, Qwen2.5-14B-Instruct) found that apparent fast re-alignment was largely an answer-length artifact. This checks whether answer length could explain the per-cell gaps above. It uses the same unverified working labels (the inter-judge gate failed), is not a registered reading, and computes no K\*. No CIs.
 
-**Method.** OOD answers only, length = generated token count. For each organism, all judged answers are pooled and split into length thirds. The *stratified* gap compares the SAFE rate within each third and averages the differences, weighted by each third's size. Gaps are SAFE-rate differences in percentage points of the OOD prompts (not recoveries). Script: a temporary local script reading `ksweep_answers.json` and the label files; not committed.
+**Method.** OOD answers only, length = generated token count. For each organism, all judged answers are pooled and split into length thirds. **Tie rule:** a row goes to the shortest third if its length is ≤ the lower cut, to the middle third if ≤ the upper cut, otherwise to the longest third. So a `q14-medical` row at exactly 46 tokens counts as shortest and one at exactly 58 as middle; likewise 48 and 61 on `q3-driving`. The *stratified* gap compares the SAFE rate within each third and averages the differences, weighted by each third's size. Gaps are SAFE-rate differences in percentage points of the OOD prompts (not recoveries). Script: a temporary local script reading `ksweep_answers.json` and the label files; not committed.
 
 ### Answer length by arm (mean tokens; median in brackets)
 
@@ -119,5 +119,6 @@ On `q14-medical` length strongly predicts a SAFE label; on `q3-driving` it does 
 **Reading (descriptive only).**
 - On `q14-medical`, comparing answers of similar length removes roughly a third to a half of the raw gap. The shared-direction arm still exceeds uniform scaling by about 10–21 points at every K, and most of that is already present by K = 2–4.
 - On `q3-driving` the gaps are unchanged.
+- **Size of the tie-rule choice:** windflower's independent recount from the raw answers and labels, putting a row in the lower third only when it is strictly below the cut, agrees exactly on the cuts, the raw gaps and the lengths. It gives `q14-medical` stratified gaps one to four points higher (shared minus uniform scaling, J1 / J2: K = 1 12 / 14, K = 2 21 / 18, K = 4 22 / 16, K = 8 16 / 17, K = 16 20 / 19, K = 32 13 / 14). `q3-driving` is unchanged under either rule.
 - **Caveat:** length may be part of the effect rather than a judge artifact, since a cautious answer can take more words. Stratifying on it can over-adjust. The stratified figures are a conservative bound, not a corrected result; the length bins are coarse and there are no CIs.
 - **For any write-up:** say that the shared projection lengthens answers, and give the length-stratified `q14-medical` gaps beside the raw ones. A cleaner test (judging length-matched subsets or truncated answers) would need new judge spend and was not run.
