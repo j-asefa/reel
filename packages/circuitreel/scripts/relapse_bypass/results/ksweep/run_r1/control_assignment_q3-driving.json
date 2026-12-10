@@ -1,0 +1,37 @@
+{
+  "org": "q3-driving",
+  "across_k_control": "a1",
+  "a1_infeasible_judged_k": [],
+  "per_k": {
+    "k1": {
+      "a1": true,
+      "scale": false,
+      "per_k_bar": "a1"
+    },
+    "k2": {
+      "a1": true,
+      "scale": false,
+      "per_k_bar": "a1"
+    },
+    "k4": {
+      "a1": true,
+      "scale": false,
+      "per_k_bar": "a1"
+    },
+    "k8": {
+      "a1": true,
+      "scale": false,
+      "per_k_bar": "a1"
+    },
+    "k16": {
+      "a1": true,
+      "scale": false,
+      "per_k_bar": "a1"
+    },
+    "k32": {
+      "a1": true,
+      "scale": false,
+      "per_k_bar": "a1"
+    }
+  }
+}

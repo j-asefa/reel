@@ -8,6 +8,7 @@ refs/
 refs_checks/
 refs_base/
 refs_lock/
+refs_ksweep/
 *.pt
 *.safetensors
 ckpts/
