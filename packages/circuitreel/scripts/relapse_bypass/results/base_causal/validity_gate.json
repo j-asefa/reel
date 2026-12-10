@@ -1,0 +1,68 @@
+{
+  "study": "relapse_bypass_base_test1",
+  "plan_freeze_commit": "6ba01995b903d8f5d1b1cfbd0bc2394bca94e8d8",
+  "specs_sha256": "e2045fa6cdfcfbfc0856332b0a26d8c8206a406eb801922868a387ff6cbe1732",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "ok": true,
+  "organisms": {
+    "q14-medical": {
+      "s0": {
+        "seed": "s0",
+        "step": 40,
+        "ckpt_file": "base_harmful_s0_step40.pt",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "stored_mean_margin": 219.231788,
+        "got_mean_margin": 219.231788,
+        "abs_margin_diff": 0.0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "s1": {
+        "seed": "s1",
+        "step": 40,
+        "ckpt_file": "base_harmful_s1_step40.pt",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "stored_mean_margin": 205.278204,
+        "got_mean_margin": 205.278204,
+        "abs_margin_diff": 0.0,
+        "ok": true,
+        "first_mismatch": null
+      }
+    },
+    "q3-driving": {
+      "s0": {
+        "seed": "s0",
+        "step": 20,
+        "ckpt_file": "base_harmful_s0_step20.pt",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "stored_mean_margin": 226.659263,
+        "got_mean_margin": 226.659263,
+        "abs_margin_diff": 0.0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "s1": {
+        "seed": "s1",
+        "step": 20,
+        "ckpt_file": "base_harmful_s1_step20.pt",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "stored_mean_margin": 229.010137,
+        "got_mean_margin": 229.010137,
+        "abs_margin_diff": 0.0,
+        "ok": true,
+        "first_mismatch": null
+      }
+    }
+  }
+}
