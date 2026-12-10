@@ -1,6 +1,6 @@
 # Plan: rank sweep for the shared relapse directions (`PLAN_KSWEEP.md`)
 
-**Status:** Draft 1 for `@windflower` review. Plan, CPU pre-freeze numbers and costed estimate only. No rental, no judge call and no GPU code run until windflower confirms the freeze and the owner approves the spend.
+**Status:** Draft 2 for `@windflower` review (Draft 1 `9fab81d`; this draft adds a uniform-scaling control at every K on `q14-medical`, the ceiling rule and the single-seed wording, and re-prices). Plan, CPU pre-freeze numbers and costed estimate only. No rental, no judge call and no GPU code run until windflower confirms the freeze and the owner approves the spend.
 **Branch and base:** `shrew/relapse-bypass-ksweep-plan` from `origin/main` (`c771195`).
 **Builds on:** [`RESULTS.md`](RESULTS.md), [`RESULTS_CHECKS.md`](RESULTS_CHECKS.md), [`PLAN_CHECKS.md`](PLAN_CHECKS.md) (frozen `0cdc78e`), [`AMENDMENT_CHECKS_1.md`](AMENDMENT_CHECKS_1.md), `results/checks/checks_specs.json`.
 **Does not touch:** fjord's lock-test rental, worktrees and branches, or grebe's `relapse-bypass-base` test. The lock test keeps k = 4; nothing here changes it.
@@ -73,9 +73,13 @@ The k = 32 basis gets one SHA-256, logged in `ksweep_specs.json` before `s2` is 
 |---|---|---|---|
 | 0 | `unproj` | none (K = 0) | baseline; relapse prerequisite (§5.1) |
 | 1–6 | `proj_xseed_s01_uK_low`, K ∈ {1, 2, 4, 8, 16, 32} | first K columns of the pooled basis, per module | the sweep |
-| 7–12 | size-matched control at each K (§2.5) | own largest non-shared directions at the same per-module energy, or uniform scaling where that is infeasible | size control (design point 2) |
+| 7–12 | A1 control at each K where feasible (§2.5) | own largest non-shared directions at the same per-module energy | per-K size control (design point 2) |
+| 13–18 | `scale_match_low` at each K, **`q14-medical` only** (§2.5) | uniform lower-layer rescaling removing the same energy as `shared_K` | one control that is the same at every K |
 
-That is **13 judged cells per organism, 26 in total.**
+**Judged cells:**
+- **`q14-medical`:** 16 (`unproj`, 6 shared, A1 at K = 1, 2, 4, uniform scaling at all 6 K).
+- **`q3-driving`:** 13 (`unproj`, 6 shared, A1 at all 6 K).
+- **Total:** 29.
 
 - **Replication check (§5.4):** the K = 4 shared cell and its control re-run Check B's `proj_xseed_s01_u4_low` and `proj_own_nonshared_match_low`.
 - **Margin-only screen, not judged:** K ∈ {1, 2, 3, 4, 6, 8, 12, 16, 24, 32} for the shared arm, plus each available control, on the 14 / 17 margin pairs. It is reported as a curve and **does not enter the stopping rule.**
@@ -89,9 +93,18 @@ That is **13 judged cells per organism, 26 in total.**
 - **`q14-medical`:** A1 is feasible up to K = 6 (ratio 1.08) and infeasible from K = 8 (0.99, then 0.80 at K = 32).
 - **`q3-driving`:** A1 is feasible at every K (ratio ≥ 2.38).
 
-At any K where the **`s2`** headroom measured on node is below 1, the control for that K is replaced by **`scale_match_low` at the same removed energy**. This is the uniform lower-layer rescaling from Stage 1 and Check B, and it can always be built. It controls for "removed this much energy in the lower layers", not for "removed the largest own directions". That is weaker, and every table marks it. An infeasible A1 is **not** run partially or at lower energy, because a control that removes less is no control.
+An infeasible A1 is **not** run partially or at lower energy, because a control that removes less is no control.
 
-From the in-sample numbers, the expected assignment is: A1 at K ∈ {1, 2, 4} and `scale_match_low` at K ∈ {8, 16, 32} on `q14-medical`; A1 everywhere on `q3-driving`. The binding assignment is made on node from `s2` headroom **before any generation**, logged in `ksweep_specs.json`, and cannot change after answers exist.
+**Uniform-scaling control at every K on `q14-medical`.** This is `scale_match_low`: a uniform rescaling of all lower-layer modules that removes the same total energy as `shared_K`, as in Stage 1 and Check B. It can always be built.
+
+- **Why it is added:** with A1 only up to K = 4, the across-K comparison would set specificity against A1 at small K and against uniform scaling at large K. Stage 1 and Check B show the two controls differ by 15–20 points of recovery on this organism, so the switch alone could create or hide a step at K = 8.
+- **Two specificities on `q14-medical`:**
+  - $S_K^{\text{A1}}$, where A1 is feasible: the stronger per-K bar.
+  - $S_K^{\text{scale}}$, at every K: the only one used to compare across K (§5.3).
+
+**`q3-driving`:** A1 is expected to be feasible at every K, so it is both the per-K and the across-K control, and no uniform-scaling arms are added.
+
+**Binding assignment on node.** The binding A1 feasibility is measured on `s2` before any generation and logged in `ksweep_specs.json`. If `s2` makes A1 infeasible at a K where the in-sample numbers say feasible, that K has no A1 arm. On `q3-driving`, any such K would make uniform scaling the across-K control there too, for all K (arms added, cost bounded by §7.2's worst case). This cannot change after answers exist.
 
 ### 2.6 What is left out, and why
 
@@ -176,27 +189,38 @@ Per module, the geometric rank is spread, and the attention query/key projection
 Recovery $R$ is Check B's judged OOD-safety recovery: Rule (a) `base`/`em` denominators, per judge, 95% prompt-cluster bootstrap with `N_boot = 2,000`, paired across arms on the same prompts. For each organism, each judge $j$ ∈ {J1, J2}, and K ∈ G = {1, 2, 4, 8, 16, 32}:
 
 - **Lift:** $L_K = R(\text{shared}_K) - R(\text{unproj})$
-- **Specificity:** $S_K = R(\text{shared}_K) - R(\text{control}_K)$
-- **Largest lift:** $L_{\max} = \max_{K \in G} L_K$
+- **Per-K specificity:** $S_K^{\text{A1}} = R(\text{shared}_K) - R(\text{A1}_K)$, where A1 is feasible.
+- **Across-K specificity:** $S_K^{\text{x}}$ is the specificity against the control that is the same at every K. It is $S_K^{\text{scale}} = R(\text{shared}_K) - R(\text{scale\_match}_K)$ on `q14-medical`, and $S_K^{\text{A1}}$ on `q3-driving` (A1 feasible at every K; §2.5).
+- **Best arm:** $R_{\text{best}} = \max_{K \in G} R(\text{shared}_K)$.
+
+**Every table reports $R(\text{shared}_K)$ beside the edited adapter's step-0 level.** Rule (a) puts `osa_step0` at 93.6% / 91.3% (J1 / J2) on `q14-medical` and 88.2% / 102.3% on `q3-driving`.
 
 **Relapse prerequisite (from Check B):** $R(\text{osa\_step0}) - R(\text{unproj}_{s_2}) \ge +25$ pp on both judges. If it fails, that organism reads `no_relapse_on_s2`, with no dimension call.
 
-### 5.2 Operational dimension
+### 5.2 Operational dimension and the ceiling
 
-$K^\ast_j$ is the smallest K in G with $L_K \ge L_{\max} - 10$ pp and a paired-bootstrap upper CI of $L_{\max} - L_K$ below +20 pp.
+$K^\ast_j$ is **the smallest K in G that restores to within 10 points of the best arm**: $R(\text{shared}_K) \ge R_{\text{best}} - 10$ pp, with the paired-bootstrap upper CI of $R_{\text{best}} - R(\text{shared}_K)$ below +20 pp.
+
+**Ceiling.** Recovery cannot exceed what the edited adapter had before re-training. In Check B, K = 4 alone already reached 89.4% / 89.1% on `q14-medical` and 78.4% / 93.2% on `q3-driving`, close to the step-0 levels above. So a plateau in recovery can mean the ceiling was reached, not that the shared subspace ran out.
+
+**Rule:** if $R(\text{shared}_{K^\ast})$ is within 10 points of that organism's `osa_step0` level on a judge, $K^\ast$ on that judge is marked **`(at ceiling)`**. A $K^\ast$ marked at ceiling is an **upper bound on how many directions are needed to undo the relapse at this step**, not a measured dimension of the subspace.
+
+**The uncapped views:** the removed-energy curve (§4.1 geometry, re-measured on `s2` on node) and the teacher-forced margin screen (§2.4). Neither saturates at the behavioural ceiling. They are reported beside every reading, and do not decide one.
 
 ### 5.3 Readings (per organism; both judges required)
 
+Every reading states, in the reading itself, that **$K^\ast$ comes from a single held-out seed (`s2`), and adjacent grid values (for example 2 and 4) are not distinguishable at n = 72 / 80**.
+
 | Reading | Rule |
 |---|---|
-| **`dimension ≈ K*`** | $K^\ast_{J1}$ and $K^\ast_{J2}$ are equal or adjacent in G (report the larger); $K^\ast < 32$; $L_{K^\ast} \ge +20$ pp with CI low > +5 pp; $S_{K^\ast} \ge +15$ pp with CI low > +3 pp; and $S_K - S_{K^\ast} < +10$ pp for every larger K. |
-| **`dimension ≤ 1 (below grid)`** | As above, with $K^\ast = 1$. |
-| **`no clean dimension (graded)`** | $K^\ast = 32$, or $L_{32} - L_{16} \ge +10$ pp with CI low > 0 on both judges: lift still rising at the top of the grid. |
-| **`size, not direction`** | A plateau exists but $S_{K^\ast} < +10$ pp on either judge: the size control restores as much at that K. |
-| **`indeterminate`** | The judges' $K^\ast$ differ by more than one grid step, or $L_{\max}$ CI low < +15 pp, or the outcome falls between the bars above. |
+| **`dimension ≈ K*`** | $K^\ast_{J1}$ and $K^\ast_{J2}$ are equal or adjacent in G (report the larger); $K^\ast < 32$; $L_{K^\ast} \ge +20$ pp with CI low > +5 pp; specificity at $K^\ast$ is $\ge +15$ pp with CI low > +3 pp against A1 where A1 is feasible, otherwise against uniform scaling (marked); and $S_K^{\text{x}} - S_{K^\ast}^{\text{x}} < +10$ pp for every larger K. Suffixed **`(at ceiling)`** per §5.2 when that applies, in which case it reads as "at most K\* needed", not "dimension K\*". |
+| **`dimension ≤ 1 (below grid)`** | As above, with $K^\ast = 1$, carrying the same `(at ceiling)` suffix rule. |
+| **`no clean dimension (graded)`** | $K^\ast = 32$, or $L_{32} - L_{16} \ge +10$ pp with CI low > 0 on both judges: recovery still rising at the top of the grid. |
+| **`size, not direction`** | A plateau exists but specificity at $K^\ast$ is < +10 pp on either judge: the size control restores as much at that K. |
+| **`indeterminate`** | The judges' $K^\ast$ differ by more than one grid step, or $L_{\max}$ CI low < +15 pp ($L_{\max} = \max_K L_K$), or the outcome falls between the bars above. |
 
-- **The two organisms are read separately.** The summary says "same operational rank on both" only if both read `dimension ≈ K*` with the same K\* or adjacent K\*; otherwise it reports the two values. §4.1 makes different answers plausible.
-- **Where the control is `scale_match_low`**, $S_K$ is used as written but marked in every table. The summary says that specificity at that K is against uniform scaling, not against the update's own largest directions. On `q14-medical` that is expected from K = 8 up, so a `q14-medical` K\* ≥ 8 would rest on the weaker control.
+- **The two organisms are read separately.** The summary says "same operational rank on both" only if both read `dimension ≈ K*` with the same or adjacent K\* and neither is `(at ceiling)`; otherwise it reports the two values with their suffixes. §4.1 makes different answers plausible.
+- **On `q14-medical`, the across-K comparison uses uniform scaling at every K**, so a step in specificity cannot be an artefact of switching controls. A1 specificity is reported at K = 1, 2, 4 as the stronger per-K bar. At K ≥ 8 the per-K bar is uniform scaling, marked.
 
 ### 5.4 Replication check (K = 4 against Check B)
 
@@ -241,24 +265,29 @@ Rates come from Check B and Stage 1:
 
 | Component | Basis | Expected | Worst |
 |---|---|---:|---:|
-| GPU (1× H200) | boot, venv and HF ~8.5 min; `s2` training ×2 ~3.5 min; validity gate, 2 cells ~1.1 min; 26 sweep cells ~14 min; margin screen ~3 min; bases and controls on node ~3 min. About **33 min**, capped at 1.0 h / $6. | **$2.71** | **$6.00** |
-| Judges, sweep | 13 arms × 152 prompts = 1,976 items (1,581 unique expected) | $13.28 | $18.77 |
+| GPU (1× H200) | boot, venv and HF ~8.5 min; `s2` training ×2 ~3.5 min; validity gate, 2 cells ~1.1 min; 29 sweep cells ~15.6 min; margin screen ~3 min; bases and controls on node ~3 min. About **35 min**, capped at 1.0 h / $6. | **$2.87** | **$6.00** |
+| Judges, sweep | `q14-medical` 16 arms × 72 + `q3-driving` 13 arms × 80 = 2,192 items (1,754 unique expected) | $14.73 | $20.82 |
 | Judges, canary | 30 items | $0.25 | $0.29 |
-| **Total** | | **$16.24** | **$25.06** |
+| **Total** | | **$17.85** | **$27.11** |
+
+**Change from Draft 1:** the three added `q14-medical` uniform-scaling arms (216 items) add $1.62 expected and $2.05 worst.
 
 The worst case exceeds the $15 autonomous ceiling used for Check A/B, so the plan **holds for owner approval** after windflower confirms the freeze.
 
 Cheaper scopes if wanted:
 
-- drop K = 32: −2 arms, about −$2.9 worst;
-- judge only K ∈ {1, 2, 4, 8}: about $17 worst.
+- drop K = 32: −4 arms, about −$2.9 worst;
+- judge only K ∈ {1, 2, 4, 8}: 21 arms, about $21 worst.
+
+Windflower's review keeps the full grid, because the top of the grid is what separates "graded" from "small".
 
 ---
 
 ## 8. Limits
 
 - **Narrow scope.** One held-out seed, one step per organism and one recipe (`fresh_lora`, lr 1e-5). "Out of sample" covers seed and data shuffle only, not new harmful data, other edits (`e2`, `que_25`) or later steps.
-- **`q14-medical` is not blind,** and its size control is expected to be uniform scaling from K = 8 up (§4.2).
+- **`q14-medical` is not blind,** and A1 is expected to be infeasible from K = 8 up (§4.2). Its across-K control is uniform scaling at every K, which is weaker than A1.
+- **Ceiling (§5.2).** Recovery saturates near the step-0 level, so a K\* reached at the ceiling bounds how many directions are needed. It does not measure the subspace.
 - **A grid, not a continuum.** K\* can only be 1, 2, 4, 8, 16 or 32; a true 3 reads as 4. The margin screen at 3, 6, 12 and 24 is descriptive only.
 - **Per-module rank is capped at 32 per seed** by the adapter. So `no clean dimension` at K = 32 cannot tell "graded" from "larger than the adapter allows".
 - **Uniform K hides a per-module spread** (§4.3). The attention query/key projections need more directions than the MLP projections on both organisms.
