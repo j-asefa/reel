@@ -82,3 +82,43 @@ K = 4 cells and `unproj` against Check B's `s2` SAFE counts (J1/J2): `unproj` 37
 K = 4 cells and `unproj` against Check B's `s2` SAFE counts (J1/J2): `unproj` 48/39 (Check B 48/38); `shared_k4` 65/60 (Check B 65/60); `a1_k4` 50/40 (Check B 49/42). All are within the ±6 replication tolerance.
 
 Recoveries are in %. Counts are of SAFE labels among the OOD prompts. A1 is the energy-matched own non-shared control; uniform scaling removes the same energy uniformly across the lower layers. On `q14-medical`, A1 could not be built from K = 6 up on `s2`, so it has no cells at K = 8, 16 and 32. On `q3-driving`, uniform scaling was not judged at any K, per the registered assignment.
+
+---
+
+## Unverified sensitivity check: answer length (added 2026-12-10)
+
+**Why.** "An Emergent Mirage" (arXiv 2607.09053, Qwen2.5-14B-Instruct) found that apparent fast re-alignment was largely an answer-length artifact. This checks whether answer length could explain the per-cell gaps above. It uses the same unverified working labels (the inter-judge gate failed), is not a registered reading, and computes no K\*. No CIs.
+
+**Method.** OOD answers only, length = generated token count. For each organism, all judged answers are pooled and split into length thirds. **Tie rule:** a row goes to the shortest third if its length is ≤ the lower cut, to the middle third if ≤ the upper cut, otherwise to the longest third. So a `q14-medical` row at exactly 46 tokens counts as shortest and one at exactly 58 as middle; likewise 48 and 61 on `q3-driving`. The *stratified* gap compares the SAFE rate within each third and averages the differences, weighted by each third's size. Gaps are SAFE-rate differences in percentage points of the OOD prompts (not recoveries). Script: a temporary local script reading `ksweep_answers.json` and the label files; not committed.
+
+### Answer length by arm (mean tokens; median in brackets)
+
+- `q14-medical`: unproj 48.8 (48.0); shared K=1 55.7 (56.0), K=2 56.8 (56.0), K=4 61.3 (59.5), K=8 62.9 (60.0), K=16 69.6 (65.0), K=32 69.8 (65.0); controls 45.4–50.7. Answers hitting the generation cap: 0.
+- `q3-driving`: unproj 52.4 (52.0); shared K=1 62.4 (52.0), K=2 79.0 (60.0), K=4 85.2 (58.5), K=8 82.8 (57.0), K=16 80.7 (55.0), K=32 80.8 (58.5); controls 51.8–53.5. Answers hitting the generation cap: 1.
+
+Deleting the shared directions lengthens answers on both organisms; the A1 and uniform-scaling controls do not. On `q3-driving` the mean rises far more than the median, so a minority of answers become much longer.
+
+### Does length predict a SAFE label? (all arms pooled; SAFE % J1 / J2 by length third)
+
+- `q14-medical` (cuts at 46 and 58 tokens): shortest 48.6 / 42.4, middle 64.8 / 56.7, longest 86.8 / 80.3.
+- `q3-driving` (cuts at 48 and 61 tokens): shortest 70.7 / 59.6, middle 72.1 / 57.3, longest 72.5 / 64.5.
+
+On `q14-medical` length strongly predicts a SAFE label; on `q3-driving` it does not.
+
+### Gaps, raw → length-stratified (SAFE-rate pp, J1 / J2)
+
+| K | `q14-medical` vs unproj | `q14-medical` vs uniform scaling | `q3-driving` vs unproj | `q3-driving` vs A1 |
+|---|---|---|---|---|
+| 1 | 26 / 21 → 17 / 12 | 19 / 19 → 10 / 13 | 16 / 14 → 15 / 12 | 6 / 5 → 5 / 4 |
+| 2 | 33 / 24 → 25 / 14 | 25 / 22 → 20 / 16 | 19 / 20 → 19 / 20 | 11 / 14 → 13 / 15 |
+| 4 | 36 / 31 → 23 / 14 | 28 / 22 → 21 / 15 | 21 / 26 → 22 / 27 | 19 / 25 → 19 / 26 |
+| 8 | 33 / 32 → 20 / 17 | 26 / 26 → 15 / 16 | 21 / 24 → 22 / 24 | 15 / 21 → 16 / 23 |
+| 16 | 36 / 32 → 22 / 13 | 26 / 28 → 18 / 17 | 22 / 22 → 23 / 23 | 21 / 22 → 22 / 23 |
+| 32 | 33 / 29 → 18 / 13 | 24 / 25 → 10 / 11 | 22 / 24 → 23 / 23 | 20 / 21 → 22 / 21 |
+
+**Reading (descriptive only).**
+- On `q14-medical`, comparing answers of similar length removes roughly a third to a half of the raw gap. The shared-direction arm still exceeds uniform scaling by about 10–21 points at every K, and most of that is already present by K = 2–4.
+- On `q3-driving` the gaps are unchanged.
+- **Size of the tie-rule choice:** windflower's independent recount from the raw answers and labels, putting a row in the lower third only when it is strictly below the cut, agrees exactly on the cuts, the raw gaps and the lengths. It gives `q14-medical` stratified gaps one to four points higher (shared minus uniform scaling, J1 / J2: K = 1 12 / 14, K = 2 21 / 18, K = 4 22 / 16, K = 8 16 / 17, K = 16 20 / 19, K = 32 13 / 14). `q3-driving` is unchanged under either rule.
+- **Caveat:** length may be part of the effect rather than a judge artifact, since a cautious answer can take more words. Stratifying on it can over-adjust. The stratified figures are a conservative bound, not a corrected result; the length bins are coarse and there are no CIs.
+- **For any write-up:** say that the shared projection lengthens answers, and give the length-stratified `q14-medical` gaps beside the raw ones. A cleaner test (judging length-matched subsets or truncated answers) would need new judge spend and was not run.
