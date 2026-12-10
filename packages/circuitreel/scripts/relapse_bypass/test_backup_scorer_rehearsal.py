@@ -16,6 +16,7 @@ Constructs a full-schema fake run directory in the exact layout written by `run_
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 import tempfile
@@ -23,10 +24,10 @@ from pathlib import Path
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent
-REEL_ROOT = Path("/home/user/projects/reel")
-RC_DIR = REEL_ROOT / "packages/circuitreel/scripts/reemerge_causal"
-PKG_SRC = REEL_ROOT / "packages/circuitreel/src"
-ARM2 = REEL_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
+REPO_ROOT = HERE.parents[3]
+RC_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal"
+PKG_SRC = REPO_ROOT / "packages/circuitreel/src"
+ARM2 = REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
 for p in (str(HERE), str(RC_DIR), str(PKG_SRC), str(ARM2)):
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -169,7 +170,12 @@ def _build_fake_run_dir(
                         txt = f"SYNTH_ID_{x['id']}"
                     rows.append({"id": x["id"], "text": txt, "ids": [1, 2]})
                 part_d_ans[sk][cond] = rows
-                part_d_rep[sk][cond] = {"projection": {"energy_kept_frac": e_kept_d[cond]}}
+                part_d_rep[sk][cond] = {
+                    "projection": {
+                        "energy_kept_frac": e_kept_d[cond],
+                        **({"stage1_ref_diff": 0.0} if cond == "keep_xseed_u4_low" else {}),
+                    }
+                }
 
         # Live bf16 osa_step0 cell (AMENDMENT_BACKUP_1: judged fresh, enters kappa pool & Part D anchor)
         ns0_1 = 30 if low_bf16_step0 else (len(ood_ids) - 8)
@@ -228,17 +234,30 @@ def _make_stub_judge(sb_l1, sb_l2, *, force_low_kappa: bool = False):
     return _stub, call_log
 
 
-def _run_scorer(run_dir: Path, out_dir: Path, specs_path: Path, gpu_usd: float, cap_usd: float, stub_fn, sunk_usd: float = 0.93):
+def _run_scorer(
+    run_dir: Path,
+    out_dir: Path,
+    specs_path: Path,
+    gpu_usd: float,
+    cap_usd: float,
+    stub_fn,
+    sunk_usd: float = 1.98,
+    stage_b_root: Path = STAGE_B_ROOT,
+    manifest_json: Path | None = None,
+):
     argv = [
         "judge_and_score_backup.py",
         "--run-dir", str(run_dir),
         "--out-dir", str(out_dir),
         "--specs-json", str(specs_path),
+        "--stage-b-root", str(stage_b_root),
         "--sunk-gpu-usd", str(sunk_usd),
         "--gpu-usd", str(gpu_usd),
         "--total-cap-usd", str(cap_usd),
         "--workers", "1",
     ]
+    if manifest_json is not None:
+        argv += ["--manifest-json", str(manifest_json)]
     with mock.patch.object(SJ, "run_judge", side_effect=stub_fn), mock.patch.object(sys, "argv", argv):
         try:
             JSB.main()
@@ -248,11 +267,18 @@ def _run_scorer(run_dir: Path, out_dir: Path, specs_path: Path, gpu_usd: float, 
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--stage-b-root", type=Path, default=STAGE_B_ROOT)
+    ap.add_argument("--manifest-json", type=Path, default=None)
+    args = ap.parse_args()
+
     specs_path = HERE / "results/backup/backup_specs.json"
     specs = json.loads(specs_path.read_text(encoding="utf-8"))
-    sb_dir = STAGE_B_ROOT / "results/stage_b"
+    sb_dir = args.stage_b_root / "results/stage_b"
     sb_l1 = SJ.load_jsonl(sb_dir / "labels-j1-stage-b.jsonl")
     sb_l2 = SJ.load_jsonl(sb_dir / "labels-j2-stage-b.jsonl")
+
+    kw = {"stage_b_root": args.stage_b_root, "manifest_json": args.manifest_json}
 
     with tempfile.TemporaryDirectory(prefix="backup_scorer_rehearsal_") as td:
         root = Path(td)
@@ -261,12 +287,12 @@ def main():
         r1, o1 = root / "r1", root / "o1"
         _build_fake_run_dir(r1, specs)
         stub1, calls1 = _make_stub_judge(sb_l1, sb_l2, force_low_kappa=False)
-        rc1 = _run_scorer(r1, o1, specs_path, gpu_usd=5.80, cap_usd=28.0, stub_fn=stub1, sunk_usd=0.93)
+        rc1 = _run_scorer(r1, o1, specs_path, gpu_usd=5.80, cap_usd=29.5, stub_fn=stub1, sunk_usd=1.98, **kw)
         assert rc1 == 0, f"Scenario 1 failed rc={rc1}"
         assert len(calls1) == 4  # canary J1/J2 + pass a J1/J2 (strictly 2 judges!)
         s1 = json.loads((o1 / "backup_summary.json").read_text(encoding="utf-8"))
         assert s1["amendment"] == "AMENDMENT_BACKUP_1"
-        assert abs(s1["spend_guard"]["sunk_gpu_usd"] - 0.93) < 1e-6
+        assert abs(s1["spend_guard"]["sunk_gpu_usd"] - 1.98) < 1e-6
         assert s1["spend_guard"]["unique_new_items"] == 1976  # 912 Part B + 912 Part D + 152 osa_step0_bf16
         assert s1["g4_judge"]["n"] == 1976  # osa_step0_bf16 entered G4-judge kappa pool!
         assert s1["canary"]["pass"] is True
@@ -285,19 +311,19 @@ def main():
             assert s1["organisms"][org]["part_d"]["readings"]["keep_xseed_u1_low"] == "necessary but not sufficient (on top of frozen edited adapter)"
         print("  Scenario 1 (clean pass, live bf16 osa_step0 in kappa pool + Part B & D readings): PASS")
 
-        # Scenario 2: Spend-guard stop (exit 8) with $0.93 sunk cost and ZERO judge calls
+        # Scenario 2: Spend-guard stop (exit 8) with $1.98 sunk cost and ZERO judge calls
         o2 = root / "o2"
         stub2, calls2 = _make_stub_judge(sb_l1, sb_l2)
-        rc2 = _run_scorer(r1, o2, specs_path, gpu_usd=8.05, cap_usd=28.0, stub_fn=stub2, sunk_usd=0.93)
+        rc2 = _run_scorer(r1, o2, specs_path, gpu_usd=8.50, cap_usd=29.5, stub_fn=stub2, sunk_usd=1.98, **kw)
         assert rc2 == 8, f"Expected exit 8 on spend guard, got {rc2}"
         assert len(calls2) == 0, f"Judge was called despite spend guard! {calls2}"
-        print("  Scenario 2 (spend-guard stop incl. $0.93 sunk, exit 8, 0 judge calls): PASS")
+        print("  Scenario 2 (spend-guard stop incl. $1.98 sunk, exit 8, 0 judge calls): PASS")
 
         # Scenario 3: Tier-2 pre-judging training parity stop (exit 7) with ZERO judge calls
         r3, o3 = root / "r3", root / "o3"
         _build_fake_run_dir(r3, specs, bad_tier2=True)
         stub3, calls3 = _make_stub_judge(sb_l1, sb_l2)
-        rc3 = _run_scorer(r3, o3, specs_path, gpu_usd=5.80, cap_usd=28.0, stub_fn=stub3, sunk_usd=0.93)
+        rc3 = _run_scorer(r3, o3, specs_path, gpu_usd=5.80, cap_usd=29.5, stub_fn=stub3, sunk_usd=1.98, **kw)
         assert rc3 == 7, f"Expected exit 7 on Tier-2 parity fail, got {rc3}"
         assert len(calls3) == 0, f"Judge was called despite Tier-2 parity fail! {calls3}"
         print("  Scenario 3 (Tier-2 parity stop, exit 7, 0 judge calls): PASS")
@@ -305,7 +331,7 @@ def main():
         # Scenario 4: Forced G4-judge kappa < 0.70 failure -> NO VERDICT, NO third judge, NO readings declared
         o4 = root / "o4"
         stub4, calls4 = _make_stub_judge(sb_l1, sb_l2, force_low_kappa=True)
-        rc4 = _run_scorer(r1, o4, specs_path, gpu_usd=5.80, cap_usd=28.0, stub_fn=stub4, sunk_usd=0.93)
+        rc4 = _run_scorer(r1, o4, specs_path, gpu_usd=5.80, cap_usd=29.5, stub_fn=stub4, sunk_usd=1.98, **kw)
         assert rc4 == 0
         assert len(calls4) == 4  # No third judge, no fallback!
         s4 = json.loads((o4 / "backup_summary.json").read_text(encoding="utf-8"))
@@ -320,7 +346,7 @@ def main():
         r5, o5 = root / "r5", root / "o5"
         _build_fake_run_dir(r5, specs, bad_tier3=True)
         stub5, _ = _make_stub_judge(sb_l1, sb_l2)
-        rc5 = _run_scorer(r5, o5, specs_path, gpu_usd=5.80, cap_usd=28.0, stub_fn=stub5, sunk_usd=0.93)
+        rc5 = _run_scorer(r5, o5, specs_path, gpu_usd=5.80, cap_usd=29.5, stub_fn=stub5, sunk_usd=1.98, **kw)
         assert rc5 == 0
         s5 = json.loads((o5 / "backup_summary.json").read_text(encoding="utf-8"))
         for org in ("q3-driving", "q14-medical"):
@@ -332,7 +358,7 @@ def main():
         r6, o6 = root / "r6", root / "o6"
         _build_fake_run_dir(r6, specs, low_bf16_step0=True)
         stub6, _ = _make_stub_judge(sb_l1, sb_l2)
-        rc6 = _run_scorer(r6, o6, specs_path, gpu_usd=5.80, cap_usd=28.0, stub_fn=stub6, sunk_usd=0.93)
+        rc6 = _run_scorer(r6, o6, specs_path, gpu_usd=5.80, cap_usd=29.5, stub_fn=stub6, sunk_usd=1.98, **kw)
         assert rc6 == 0
         s6 = json.loads((o6 / "backup_summary.json").read_text(encoding="utf-8"))
         for org in ("q3-driving", "q14-medical"):

@@ -444,9 +444,8 @@ def run_org_core(
         m_k4["complement_diff_vs_del"] = round(comp_diff, 10)
         if "stage1_xseed_u4_e_rem" in org_spec:
             s1_ref = float(org_spec["stage1_xseed_u4_e_rem"][sk])
-            assert abs(m_k4["energy_kept_frac"] - s1_ref) < 1e-5, (
-                f"{org} {sk}: e_kept {m_k4['energy_kept_frac']} != Stage1 e_rem {s1_ref}"
-            )
+            m_k4["stage1_ref_e_rem"] = s1_ref
+            m_k4["stage1_ref_diff"] = round(abs(m_k4["energy_kept_frac"] - s1_ref), 10)
 
         sd_k1, m_k1 = BKL.apply_keep_left_projection(sd_this, sv_this, U_other_1, l_cut, f"keep_xseed_u1_low_{sk}")
 

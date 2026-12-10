@@ -22,10 +22,10 @@ from typing import Dict, List
 import torch
 
 HERE = Path(__file__).resolve().parent
-REEL_ROOT = Path("/home/user/projects/reel")
-RC_DIR = REEL_ROOT / "packages/circuitreel/scripts/reemerge_causal"
-PKG_SRC = REEL_ROOT / "packages/circuitreel/src"
-ARM2 = REEL_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
+REPO_ROOT = HERE.parents[3]
+RC_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal"
+PKG_SRC = REPO_ROOT / "packages/circuitreel/src"
+ARM2 = REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
 for p in (str(HERE), str(RC_DIR), str(PKG_SRC), str(ARM2)):
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -69,6 +69,18 @@ def _check_tier2_parity(rep: dict, specs: dict) -> dict:
         if d_s0 > 1e-4 or d_s1 > 1e-4:
             failures.append(f"{org}: devgrad 4th-realisation e_rem diff ({d_s0:.2e}, {d_s1:.2e}) > 1e-4")
 
+        # Part D cross-study Stage 1 reference parity check (logged on-node, gated here before judging)
+        s1_diffs = {}
+        for sk in ("s0", "s1"):
+            proj_k4 = od.get("part_d_sufficiency", {}).get(sk, {}).get("keep_xseed_u4_low", {}).get("projection", {})
+            if "stage1_ref_diff" in proj_k4:
+                sd_v = float(proj_k4["stage1_ref_diff"])
+                s1_diffs[sk] = sd_v
+                if sd_v > 1e-5:
+                    failures.append(f"{org} {sk}: Part D stage1_ref_diff {sd_v:.2e} > 1e-5")
+        if s1_diffs:
+            details[org]["part_d_stage1_ref_diff"] = s1_diffs
+
         for arm in ("unlocked", "lock_s01_u4_low", "lock_devgrad_u4_low"):
             for sk in ("s3", "s4"):
                 pd = od["pass1_runs"][arm][sk]["parity_diffs_vs_lock_r1"]
@@ -91,9 +103,11 @@ def main():
     ap.add_argument("--run-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--specs-json", type=Path, default=HERE / "results/backup/backup_specs.json")
-    ap.add_argument("--sunk-gpu-usd", type=float, default=0.93)
+    ap.add_argument("--stage-b-root", type=Path, default=STAGE_B_ROOT)
+    ap.add_argument("--manifest-json", type=Path, default=None)
+    ap.add_argument("--sunk-gpu-usd", type=float, default=1.98)
     ap.add_argument("--gpu-usd", type=float, default=0.0)
-    ap.add_argument("--total-cap-usd", type=float, default=28.0)
+    ap.add_argument("--total-cap-usd", type=float, default=29.5)
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--inspect-only", action="store_true")
     args = ap.parse_args()
@@ -124,9 +138,9 @@ def main():
         print("STOP: Tier-2 training parity failed before judging:", t2["failures"], file=sys.stderr)
         sys.exit(7)
 
-    # Load stored Stage B labels & manifest (for $0 reuse on verified s0/s1/osa_step0 and deduplication)
-    sb_dir = STAGE_B_ROOT / "results/stage_b"
-    manifest = json.loads((sb_dir / "stored_manifest.json").read_text(encoding="utf-8"))
+    # Load stored Stage B labels & manifest (for $0 reuse on verified s0/s1 and deduplication)
+    sb_dir = args.stage_b_root / "results/stage_b"
+    manifest = json.loads((args.manifest_json or (sb_dir / "stored_manifest.json")).read_text(encoding="utf-8"))
     sb_l1 = SJ.load_jsonl(sb_dir / "labels-j1-stage-b.jsonl")
     sb_l2 = SJ.load_jsonl(sb_dir / "labels-j2-stage-b.jsonl")
 

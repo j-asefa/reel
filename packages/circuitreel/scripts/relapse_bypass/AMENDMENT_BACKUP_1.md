@@ -62,18 +62,58 @@ Consequently, the stored `osa_step0` level against which Stage B, Stage 1 (`RESU
 
 ---
 
-## 4. Re-Priced Budget Including `$0.93` Sunk Cost (Attempt 1 + Attempt 2)
+## 4. Attempt 2 Record (`1dfcefb`), `backup_specs.json` Constant Fix, & Assertion Audit
+
+### 4.1 Aborted Attempt 2 Record (`1dfcefb`)
+- **Launch:** Single approved `1× H200` launch via plain `reel launch --cloud hyperbolic --gpu H200:1 --max-hours 1.55 --budget 8.00 --hang-minutes 20 --smoke "python test_backup_smoke_bundle.py --staged-fast"` (`rentguard 0.1.0 pinned 424097c`, `rentguard: watching`, pre-rental `--smoke` passed in `7.568s`).
+- **Tier-1 result (`q3-driving`):** **PASSED (`gates ok=True`)** — `s0` `0/80` (`0.0` margin diff), `s1` `0/80` (`0.0` margin diff), `osa_step0` `0.0` margin diff (`141.918070`, `max_abs_b_fresh = 0.0`, `frozen_start_exact = True`, `fp32_ref_token_id_diffs = 56/80` logged).
+- **Abort cause:** Exited cleanly (`exit 1`, `state: stopped`, `teardown: ok`; `rentguard` confirmed `terminated`) immediately after Tier-1 at `run_backup_gpu.py:447` (`AssertionError: q3-driving s0: e_kept 0.15709938 != Stage1 e_rem 0.15743509`). The H200's computed `0.15709938` passed the live Pythagorean complement check (`comp_diff < 1e-6`) and matched both `results/stage1/bypass_report.json` (`0.15709938`) and `results/checks/checks_report.json` (`0.15709938`) to all 8 decimal places; the failure came solely from hand-typed wrong constants in `build_backup_specs.py` lines 68 and 85.
+- **Spend:** **`$1.05` GPU** (`$1.0444`), **`$0.00` judges** on Attempt 2. **Total sunk GPU across Attempts 1 + 2: `$1.98`** (`$0.93 + $1.05`), **`$0.00` judges**.
+
+### 4.2 Exact `backup_specs.json` Changes (`c4acbbf5…` → `4a5f7441…`, Wrong Constants Fixed — Zero Design Change)
+`build_backup_specs.py` was refactored to contain **zero hand-typed measured floats**: every expected value is read programmatically from its committed source report (`bypass_report.json`, `checks_report.json`, `lock_report.json`, `lock_specs.json`, `lock_summary.json`, Stage B reports/answers/specs) and records `source_reports` (file + SHA-256) plus field provenance. Rebuilt on `cpu-test-vm`:
+- **Old `backup_specs.json` SHA-256:** `c4acbbf5d3fc403e5fb966ceb10400e250f0bf338882f1f5e01a7c28972f2f65`
+- **New `backup_specs.json` SHA-256:** `4a5f7441d263fc57131676d35449d273230f3d28070e713f1c7a4959c0391f88`
+- **Unchanged:** Every `s01_k4_basis` / `s01_k32_basis` fingerprint, every harmful schedule & `val_256` split, every checkpoint SHA-256, every `kept_dev_sha256`, every `validity_gates` digest/margin, every `parity_refs` target, `margin_pairs_sha256`, and `PLAN_BACKUP.md` (`0` diff vs `725274b`).
+- **Exact changed/added fields:**
+
+| Field | Old Value (`c4acbbf5…`) | New Value (`4a5f7441…`) | Reason & Source |
+|---|---:|---:|---|
+| `organisms.q3-driving.stage1_xseed_u4_e_rem.s0` | `0.15743509` *(wrong hand-typed)* | **`0.15709938`** | Programmatic read from `bypass_report.json` (`== checks_report.json`) |
+| `organisms.q3-driving.stage1_xseed_u4_e_rem.s1` | `0.15636895` *(wrong hand-typed)* | **`0.15669209`** | Programmatic read from `bypass_report.json` (`== checks_report.json`) |
+| `organisms.q14-medical.stage1_xseed_u4_e_rem.s0` | `0.23868536` *(wrong hand-typed)* | **`0.23316731`** | Programmatic read from `bypass_report.json` (`== checks_report.json`) |
+| `organisms.q14-medical.stage1_xseed_u4_e_rem.s1` | `0.23254109` *(wrong hand-typed)* | **`0.23793546`** | Programmatic read from `bypass_report.json` (`== checks_report.json`) |
+| `organisms.q3-driving.prior_devgrad_e_rem_refs.stage1.{s0,s1}` | `0.062993` / `0.061582` *(6-dp rounded)* | **`0.06299254` / `0.06158249`** | Full precision from `bypass_report.json` |
+| `organisms.q3-driving.prior_devgrad_e_rem_refs.checks.{s0,s1}` | `0.062991` / `0.061583` *(6-dp rounded)* | **`0.06299118` / `0.06158269`** | Full precision from `checks_report.json` |
+| `organisms.q14-medical.prior_devgrad_e_rem_refs.stage1.{s0,s1}` | `0.083428` / `0.08822` *(6-dp rounded)* | **`0.08342763` / `0.08822001`** | Full precision from `bypass_report.json` |
+| `organisms.q14-medical.prior_devgrad_e_rem_refs.checks.{s0,s1}` | `0.083427` / `0.088219` *(6-dp rounded)* | **`0.08342738` / `0.08821939`** | Full precision from `checks_report.json` |
+| `approved_ceiling_usd` | `26.0` | **`28.0`** | Standing owner approval (CLI `--total-cap-usd` enforces final ceiling) |
+| `source_reports`, `*_provenance` | *(absent)* | Added | Relative paths + SHA-256 hashes of all 10 source reports |
+
+### 4.3 Real-Inputs Audit (`audit_backup_real_inputs.py`, Verified on `cpu-test-vm`) & Logged-Parity Policy
+- Every non-base-model assertion in `run_backup_gpu.py` was executed on the **real** Stage B checkpoints, **real** EM adapters, and **real** committed `backup_specs.json` (`4a5f7441…`) on `cpu-test-vm`:
+  - `q3-driving`: `osa_rem = 0.24852`; `U_s01` `K=4`/`K=32` `sv_diff = 0.0`, `cap_diff = 0.0`; Part D `s0` `e_k4 = 0.15709938` (`stage1_diff = 0.0`, `comp_diff = 0.0`, `e_k1 = 0.10516784`, `ctrl_diff = 0.0`, headroom `2.726×`, `5` overflow mods); `s1` `e_k4 = 0.15669209` (`stage1_diff = 0.0`, `comp_diff = 0.0`, `e_k1 = 0.09774148`, `ctrl_diff = 0.0`, headroom `2.747×`, `6` overflow mods).
+  - `q14-medical`: `osa_rem = 0.24805`; `U_s01` `K=4`/`K=32` `sv_diff = 0.0`, `cap_diff = 0.0`; Part D `s0` `e_k4 = 0.23316731` (`stage1_diff = 0.0`, `comp_diff = 0.0`, `e_k1 = 0.13413377`, `ctrl_diff = 0.0`, headroom `1.266×`, `53` overflow mods); `s1` `e_k4 = 0.23793546` (`stage1_diff = 0.0`, `comp_diff = 0.0`, `e_k1 = 0.13716000`, `ctrl_diff = 0.0`, headroom `1.263×`, `53` overflow mods).
+- **Logged-parity rule for non-registered cross-study float checks:** The single non-registered cross-study float check (`run_backup_gpu.py` `stage1_xseed_u4_e_rem`) is now **hard-asserted `< 1e-7`** on real inputs in `audit_backup_real_inputs.py`, **logged on-node** as `stage1_ref_diff`, and **gated pre-judging** (`<= 1e-5`, hard `exit 7`) in `judge_and_score_backup.py`'s Tier-2 parity gate. Every registered plan invariant (`Tier-1 0/80` on `s0`/`s1`, `osa_step0` `|dM| <= 1e-3`, `a0_sha256` exact, `0` `<think>`, `comp_diff < 1e-6`, energy match `< 1e-6`, orth `< 1e-5`, immutability, Tier-2/Tier-3 tolerances, canary `>= 27/30`, `kappa >= 0.70` no fallback) remains strictly enforced and unchanged.
+
+---
+
+## 5. Re-Priced Budget Including `$1.98` Sunk Cost (Attempts 1 + 2 + Attempt 3)
 
 | Component | Items / Time | Expected USD | Worst-Case USD | Notes |
 |---|---|---:|---:|---|
-| **Attempt 1 (sunk, aborted at Tier-1 `exit 5`)** | `11.2 min` H200, `0` judge items | **`$0.93`** | **`$0.93`** | Confirmed terminated; `$0.00` judges |
-| **Attempt 2 GPU (`1× H200`)** | `69.6 min` exp (`107m` slack) | **`$5.79`** | **`$8.00`** | Plain `reel launch --cloud hyperbolic --gpu H200:1 --max-hours 1.55 --budget 8.00 --hang-minutes 20`; `0` extra GPU time |
-| **Attempt 2 Judges — Part B (`12` cells)** | `912` raw → `684` exp / `912` worst | `$5.81` | `$8.66` | `$0.0085` exp / `$0.0095` worst per item |
-| **Attempt 2 Judges — Part D (`12` cells)** | `912` raw → `684` exp / `912` worst | `$5.81` | `$8.66` | Stored `s0`/`s1` `unproj` reused on live `0/80` parity |
-| **Attempt 2 Judges — Live `bf16` `osa_step0` (`2` cells)** | `152` raw (`80` `q3` + `72` `q14`) → `144` exp / `152` worst | `$1.22` | `$1.44` | Newly judged fresh; enters Part D anchor & `G4-judge` kappa pool |
-| **Attempt 2 Judges — Drift canary** | `30` items | `$0.26` | `$0.29` | `>= 27/30` both judges |
-| **Attempt 2 Judges subtotal** | **`1,542` exp / `2,006` worst** | **`$13.11`** | **`$19.06`** | Dual judges (`J1` + `J2`), no fallback |
-| **Combined Total (Attempt 1 + Attempt 2)** | `1` completed rental + `$0.93` sunk | **`$19.83`** | **`$27.99`** | At expected Attempt 2 GPU (`$5.79`) + worst 0%-dedup judges (`$19.06`): **`$25.78`** |
+| **Attempt 1 (sunk, aborted Tier-1 `exit 5`)** | `11.2 min` H200, `0` judge items | **`$0.93`** | **`$0.93`** | Confirmed terminated; `$0.00` judges |
+| **Attempt 2 (sunk, aborted `build_backup_specs` typo `exit 1`)** | `12.6 min` H200, `0` judge items | **`$1.05`** | **`$1.05`** | Confirmed terminated; `$0.00` judges; `q3` Tier-1 passed |
+| **Failed provider requests (`18:19Z` HTTP 500, `18:21Z` no 1× H200)** | Nothing rented | **`$0.00`** | **`$0.00`** | `0` watchers, nothing provisioned |
+| **Attempt 3 GPU (`1× H200`)** | `69.6 min` exp (`107m` slack) | **`$5.79`** | **`$8.00`** | Plain `reel launch --cloud hyperbolic --gpu H200:1 --max-hours 1.55 --budget 8.00 --hang-minutes 20 --smoke "python test_backup_smoke_bundle.py --staged-fast"` |
+| **Attempt 3 Judges — Part B (`12` cells)** | `912` raw → `684` exp / `912` worst | `$5.81` | `$8.66` | `$0.0085` exp / `$0.0095` worst per item |
+| **Attempt 3 Judges — Part D (`12` cells)** | `912` raw → `684` exp / `912` worst | `$5.81` | `$8.66` | Stored `s0`/`s1` `unproj` reused on live `0/80` parity |
+| **Attempt 3 Judges — Live `bf16` `osa_step0` (`2` cells)** | `152` raw (`80` `q3` + `72` `q14`) → `144` exp / `152` worst | `$1.22` | `$1.44` | Newly judged fresh; enters Part D anchor & `G4-judge` kappa pool |
+| **Attempt 3 Judges — Drift canary** | `30` items | `$0.26` | `$0.29` | `>= 27/30` both judges |
+| **Attempt 3 Judges subtotal** | **`1,542` exp / `2,006` worst** | **`$13.11`** | **`$19.06`** | Dual judges (`J1` + `J2`), no fallback |
+| **Combined Total (Attempts 1 + 2 + 3)** | `1` completed rental + `$1.98` sunk | **`$20.88`** | **`$29.04`** | At expected Attempt 3 GPU (`$5.79`) + worst 0%-dedup judges (`$19.06`): **`$26.83`** (inside `$28.00`) |
 
-- **Requested ceiling for Attempt 2:** **`$28.00`** total across both attempts (`+$2.00` above the original `$26.00` ceiling, covering `$0.93` sunk + `$1.44` worst-case live `osa_step0` judging even at full `$8.00` GPU cap and `0%` deduplication).
-- **Pre-judging spend guard:** `judge_and_score_backup.py --sunk-gpu-usd 0.93 --gpu-usd <actual_attempt2_gpu> --total-cap-usd <owner_approved_ceiling>` enforces `0.93 + actual_attempt2_gpu + actual_unique_items_plus_30 * 0.0095 <= <owner_approved_ceiling>` before any judge API call.
+- **Ceiling options for the owner:**
+  - **`$29.50` (or `$30.00`)** covers the absolute worst case (`$1.98` sunk + `$8.00` full GPU cap + `$19.06` 0%-dedup worst judges = `$29.04`) with zero risk of a post-GPU spend-guard block.
+  - **`$28.00` (existing approval)** covers expected Attempt 3 GPU (`$5.79`) + even 0%-dedup worst judges (`$19.06`) = `$26.83`, with `$1.17` headroom; only a simultaneous near-cap GPU run AND near-zero dedup would trip the pre-judging guard.
+- **Pre-judging spend guard:** `judge_and_score_backup.py --sunk-gpu-usd 1.98 --gpu-usd <actual_attempt3_gpu> --total-cap-usd <owner_approved_ceiling>` enforces `1.98 + actual_attempt3_gpu + (actual_unique_items + 30) * 0.0095 <= <owner_approved_ceiling>` before any judge API call.

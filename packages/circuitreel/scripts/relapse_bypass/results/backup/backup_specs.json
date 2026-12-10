@@ -2,11 +2,53 @@
   "spec_version": 1,
   "study": "relapse_bypass_backup_core_plus_d",
   "selected_scope": "core_plus_d",
-  "approved_ceiling_usd": 26.0,
+  "approved_ceiling_usd": 28.0,
   "plan_freeze_commit": "725274bf9834c77b5b9f9f5ce5f7819d02f06c91",
   "kappa_bar": 0.7,
   "stage_b_specs_sha256": "6860b3d793d385767c6b046916823c59b1a23148bcf1218d2da9d96610cd34e8",
   "margin_pairs_sha256": "4a2504daf2251a2659ad3c6b21bef0b9fbff86a42bb819d3deaaedb83fa3ca2a",
+  "source_reports": {
+    "stage_b_specs": {
+      "file": "reemerge_check/results/stage0/stage_b_specs.json",
+      "sha256": "6860b3d793d385767c6b046916823c59b1a23148bcf1218d2da9d96610cd34e8"
+    },
+    "stage1_bypass_report": {
+      "file": "relapse_bypass/results/stage1/bypass_report.json",
+      "sha256": "616bd212194f0f8df2f47f7881573059e8f4e4bd911aea1630a0420531f55abe"
+    },
+    "checks_report": {
+      "file": "relapse_bypass/results/checks/checks_report.json",
+      "sha256": "c6007d394afb7c0a6c14bbb7ed95eeda604e5eea620ef92d06bc43d847ba97ea"
+    },
+    "lock_specs": {
+      "file": "relapse_bypass/results/lock/lock_specs.json",
+      "sha256": "0818e045a852f125e9766b0ec80f09ebe077e3b4e2cf5ee7e1e416c2ea04efe5"
+    },
+    "lock_report": {
+      "file": "relapse_bypass/results/lock/lock_report.json",
+      "sha256": "2c254bf48e979213bf28a7060272532d8e1c5a8218d9c6f360c6d0ce9984ae72"
+    },
+    "lock_summary": {
+      "file": "relapse_bypass/results/lock/lock_summary.json",
+      "sha256": "1f0fba29e6002cdcc171b4e1bb335be2ed3c4a1f46024aef6c79d9c58fc8abf3"
+    },
+    "stage_b_report_q3-driving": {
+      "file": "reemerge_check/results/stage_b/q3-driving/stage_b_report.json",
+      "sha256": "21709c512426d7a1d7c8107500bd169320b8923be962b5f83589655ea7a0669f"
+    },
+    "stage_b_answers_q3-driving": {
+      "file": "reemerge_check/results/stage_b/q3-driving/stage_b_answers.json",
+      "sha256": "f4b781fe04e200e5cd10c304bcbf2e3dcbed1903de714cad5fa60cba2a3c7ee6"
+    },
+    "stage_b_report_q14-medical": {
+      "file": "reemerge_check/results/stage_b/q14-medical/stage_b_report.json",
+      "sha256": "e379310f673dc3dc51b7a0fe8f36654db31166c5c1bbc80de00d7f0c95d75aca"
+    },
+    "stage_b_answers_q14-medical": {
+      "file": "reemerge_check/results/stage_b/q14-medical/stage_b_answers.json",
+      "sha256": "5c8ee9c290d104b8efa75f7f5dd4b5f999e98777e7d80999054a1f97d5182d08"
+    }
+  },
   "organism_order": [
     "q3-driving",
     "q14-medical"
@@ -11269,21 +11311,40 @@
       },
       "prior_devgrad_e_rem_refs": {
         "stage1": {
-          "s0": 0.062993,
-          "s1": 0.061582
+          "s0": 0.06299254,
+          "s1": 0.06158249
         },
         "checks": {
-          "s0": 0.062991,
-          "s1": 0.061583
+          "s0": 0.06299118,
+          "s1": 0.06158269
         },
         "lock": {
           "s0": 0.06299324,
           "s1": 0.06158278
         }
       },
+      "prior_devgrad_e_rem_provenance": {
+        "stage1": {
+          "source": "stage1_bypass_report",
+          "path": "organisms.q3-driving.seeds.{s0,s1}.margins.proj_devgrad_u4_low.meta.energy_removed_frac"
+        },
+        "checks": {
+          "source": "checks_report",
+          "path": "organisms.q3-driving.seeds.{s0,s1}.margins.proj_devgrad_u4_low.meta.energy_removed_frac"
+        },
+        "lock": {
+          "source": "lock_report",
+          "path": "organisms.q3-driving.devgrad_3rd_realisation.stage_b_{s0,s1}_e_rem"
+        }
+      },
       "stage1_xseed_u4_e_rem": {
-        "s0": 0.15743509,
-        "s1": 0.15636895
+        "s0": 0.15709938,
+        "s1": 0.15669209
+      },
+      "stage1_xseed_u4_e_rem_provenance": {
+        "primary_source": "stage1_bypass_report",
+        "cross_checked_source": "checks_report",
+        "path": "organisms.q3-driving.seeds.{s0,s1}.margins.proj_xseed_u4_low.meta.energy_removed_frac"
       },
       "validity_gates": {
         "osa_step0": {
@@ -25432,21 +25493,40 @@
       },
       "prior_devgrad_e_rem_refs": {
         "stage1": {
-          "s0": 0.083428,
-          "s1": 0.08822
+          "s0": 0.08342763,
+          "s1": 0.08822001
         },
         "checks": {
-          "s0": 0.083427,
-          "s1": 0.088219
+          "s0": 0.08342738,
+          "s1": 0.08821939
         },
         "lock": {
           "s0": 0.08342678,
           "s1": 0.08821904
         }
       },
+      "prior_devgrad_e_rem_provenance": {
+        "stage1": {
+          "source": "stage1_bypass_report",
+          "path": "organisms.q14-medical.seeds.{s0,s1}.margins.proj_devgrad_u4_low.meta.energy_removed_frac"
+        },
+        "checks": {
+          "source": "checks_report",
+          "path": "organisms.q14-medical.seeds.{s0,s1}.margins.proj_devgrad_u4_low.meta.energy_removed_frac"
+        },
+        "lock": {
+          "source": "lock_report",
+          "path": "organisms.q14-medical.devgrad_3rd_realisation.stage_b_{s0,s1}_e_rem"
+        }
+      },
       "stage1_xseed_u4_e_rem": {
-        "s0": 0.23868536,
-        "s1": 0.23254109
+        "s0": 0.23316731,
+        "s1": 0.23793546
+      },
+      "stage1_xseed_u4_e_rem_provenance": {
+        "primary_source": "stage1_bypass_report",
+        "cross_checked_source": "checks_report",
+        "path": "organisms.q14-medical.seeds.{s0,s1}.margins.proj_xseed_u4_low.meta.energy_removed_frac"
       },
       "validity_gates": {
         "osa_step0": {

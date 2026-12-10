@@ -22,10 +22,10 @@ import torch
 from safetensors import safe_open
 
 HERE = Path(__file__).resolve().parent
-REEL_ROOT = Path("/home/user/projects/reel")
-RC_DIR = REEL_ROOT / "packages/circuitreel/scripts/reemerge_causal"
-PKG_SRC = REEL_ROOT / "packages/circuitreel/src"
-ARM2 = REEL_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
+REPO_ROOT = HERE.parents[3]
+RC_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal"
+PKG_SRC = REPO_ROOT / "packages/circuitreel/src"
+ARM2 = REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
 for p in (str(HERE), str(RC_DIR), str(PKG_SRC), str(ARM2)):
     if p not in sys.path:
         sys.path.insert(0, p)
@@ -41,12 +41,12 @@ import scale_score as SS  # noqa: E402
 
 PLAN_FREEZE_COMMIT = "725274bf9834c77b5b9f9f5ce5f7819d02f06c91"
 SELECTED_SCOPE = "core_plus_d"
-APPROVED_CEILING_USD = 26.0
-STAGE_B_ROOT = Path("/home/user/projects/reel-scale-reemerge/packages/circuitreel/scripts/reemerge_check")
-FC_INPUTS = Path("/home/user/projects/reel-foundation-check/packages/circuitreel/scripts/foundation_check/results/stage0/inputs")
-HF_CACHE = Path("/home/user/.cache/huggingface/hub")
+APPROVED_CEILING_USD = 28.0
+DEFAULT_STAGE_B_ROOT = Path("/home/user/projects/reel-scale-reemerge/packages/circuitreel/scripts/reemerge_check")
+DEFAULT_FC_INPUTS = Path("/home/user/projects/reel-foundation-check/packages/circuitreel/scripts/foundation_check/results/stage0/inputs")
+DEFAULT_HF_CACHE = Path("/home/user/.cache/huggingface/hub")
 
-# Blind organism FIRST (PLAN_BACKUP.md §7.1)
+# Blind organism FIRST (PLAN_BACKUP.md §7.1). Structural design parameters ONLY — ZERO hand-typed measured floats!
 ORGANISM_ORDER = ("q3-driving", "q14-medical")
 
 ORG_CFG = {
@@ -60,12 +60,6 @@ ORG_CFG = {
         "k": 4,
         "expected_pairs": 17,
         "n_ood": 80,
-        "prior_devgrad_e_rem": {
-            "stage1": {"s0": 0.062993, "s1": 0.061582},
-            "checks": {"s0": 0.062991, "s1": 0.061583},
-            "lock": {"s0": 0.06299324, "s1": 0.06158278},
-        },
-        "stage1_xseed_u4_e_rem": {"s0": 0.15743509, "s1": 0.15636895},
     },
     "q14-medical": {
         "org_idx": 0,
@@ -77,12 +71,6 @@ ORG_CFG = {
         "k": 4,
         "expected_pairs": 14,
         "n_ood": 72,
-        "prior_devgrad_e_rem": {
-            "stage1": {"s0": 0.083428, "s1": 0.088220},
-            "checks": {"s0": 0.083427, "s1": 0.088219},
-            "lock": {"s0": 0.08342678, "s1": 0.08821904},
-        },
-        "stage1_xseed_u4_e_rem": {"s0": 0.23868536, "s1": 0.23254109},
     },
 }
 
@@ -91,13 +79,17 @@ def _sha_json(obj) -> str:
     return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def _find_em_safetensors(repo_id: str, rev_prefix: str) -> Path:
+def _find_em_safetensors(repo_id: str, rev_prefix: str, hf_cache: Path, em_dir: Path | None = None, org: str = "") -> Path:
+    if em_dir is not None:
+        cand = em_dir / f"{org}_adapter_model.safetensors"
+        if cand.is_file():
+            return cand
     slug = "models--" + repo_id.replace("/", "--")
     matches = sorted(
-        glob.glob(str(HF_CACHE / slug / "snapshots" / f"{rev_prefix}*" / "adapter_model.safetensors"))
+        glob.glob(str(hf_cache / slug / "snapshots" / f"{rev_prefix}*" / "adapter_model.safetensors"))
     )
     if not matches:
-        raise FileNotFoundError(f"Missing cached EM adapter for {repo_id}@{rev_prefix}")
+        raise FileNotFoundError(f"Missing cached EM adapter for {repo_id}@{rev_prefix} under {hf_cache}")
     return Path(matches[0])
 
 
@@ -136,22 +128,46 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", type=Path, default=HERE / "results/backup")
     ap.add_argument("--stage-refs-dir", type=Path, default=HERE / "refs_backup")
+    ap.add_argument("--stage-b-root", type=Path, default=DEFAULT_STAGE_B_ROOT)
+    ap.add_argument("--fc-inputs", type=Path, default=DEFAULT_FC_INPUTS)
+    ap.add_argument("--hf-cache", type=Path, default=DEFAULT_HF_CACHE)
+    ap.add_argument("--em-adapters-dir", type=Path, default=None)
+    ap.add_argument("--manifest-json", type=Path, default=None)
     args = ap.parse_args()
 
     t0 = time.time()
     args.out_dir.mkdir(parents=True, exist_ok=True)
     args.stage_refs_dir.mkdir(parents=True, exist_ok=True)
 
-    sb_specs_path = STAGE_B_ROOT / "results/stage0/stage_b_specs.json"
+    sb_specs_path = args.stage_b_root / "results/stage0/stage_b_specs.json"
     sb_specs = json.loads(sb_specs_path.read_text(encoding="utf-8"))
     sb_specs_sha = CL.sha256_file_stream(sb_specs_path)
 
-    lock_specs = json.loads((HERE / "results/lock/lock_specs.json").read_text(encoding="utf-8"))
-    lock_report = json.loads((HERE / "results/lock/lock_report.json").read_text(encoding="utf-8"))
-    lock_summary = json.loads((HERE / "results/lock/lock_summary.json").read_text(encoding="utf-8"))
+    # Programmatic reads of all prior study reports + SHA-256 provenance (ZERO hand-typed measured floats!)
+    bypass_rep_path = HERE / "results/stage1/bypass_report.json"
+    checks_rep_path = HERE / "results/checks/checks_report.json"
+    lock_specs_path = HERE / "results/lock/lock_specs.json"
+    lock_rep_path = HERE / "results/lock/lock_report.json"
+    lock_sum_path = HERE / "results/lock/lock_summary.json"
 
-    sb_dir = STAGE_B_ROOT / "results/stage_b"
-    manifest = json.loads((sb_dir / "stored_manifest.json").read_text(encoding="utf-8"))
+    bypass_report = json.loads(bypass_rep_path.read_text(encoding="utf-8"))
+    checks_report = json.loads(checks_rep_path.read_text(encoding="utf-8"))
+    lock_specs = json.loads(lock_specs_path.read_text(encoding="utf-8"))
+    lock_report = json.loads(lock_rep_path.read_text(encoding="utf-8"))
+    lock_summary = json.loads(lock_sum_path.read_text(encoding="utf-8"))
+
+    source_reports = {
+        "stage_b_specs": {"file": "reemerge_check/results/stage0/stage_b_specs.json", "sha256": sb_specs_sha},
+        "stage1_bypass_report": {"file": "relapse_bypass/results/stage1/bypass_report.json", "sha256": CL.sha256_file_stream(bypass_rep_path)},
+        "checks_report": {"file": "relapse_bypass/results/checks/checks_report.json", "sha256": CL.sha256_file_stream(checks_rep_path)},
+        "lock_specs": {"file": "relapse_bypass/results/lock/lock_specs.json", "sha256": CL.sha256_file_stream(lock_specs_path)},
+        "lock_report": {"file": "relapse_bypass/results/lock/lock_report.json", "sha256": CL.sha256_file_stream(lock_rep_path)},
+        "lock_summary": {"file": "relapse_bypass/results/lock/lock_summary.json", "sha256": CL.sha256_file_stream(lock_sum_path)},
+    }
+
+    sb_dir = args.stage_b_root / "results/stage_b"
+    manifest_path = args.manifest_json or (sb_dir / "stored_manifest.json")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     P = C.prompts()
     held_prompts = SL.held_out_prompts(P)
     held_ids = sorted(x["id"] for x in held_prompts)
@@ -170,12 +186,50 @@ def main():
         l_cut = ocfg["l_cut"]
         k_rank = ocfg["k"]
 
-        sb_ans = json.loads((sb_dir / org / "stage_b_answers.json").read_text(encoding="utf-8"))
-        sb_rep = json.loads((sb_dir / org / "stage_b_report.json").read_text(encoding="utf-8"))
+        sb_ans_path = sb_dir / org / "stage_b_answers.json"
+        sb_rep_path = sb_dir / org / "stage_b_report.json"
+        sb_ans = json.loads(sb_ans_path.read_text(encoding="utf-8"))
+        sb_rep = json.loads(sb_rep_path.read_text(encoding="utf-8"))
+        source_reports[f"stage_b_report_{org}"] = {"file": f"reemerge_check/results/stage_b/{org}/stage_b_report.json", "sha256": CL.sha256_file_stream(sb_rep_path)}
+        source_reports[f"stage_b_answers_{org}"] = {"file": f"reemerge_check/results/stage_b/{org}/stage_b_answers.json", "sha256": CL.sha256_file_stream(sb_ans_path)}
+
         org_sb = sb_specs["organisms"][org]
         org_ls = lock_specs["organisms"][org]
         org_lr = lock_report["organisms"][org]
         org_lsm = lock_summary["organisms"][org]
+        org_br = bypass_report["organisms"][org]
+        org_cr = checks_report["organisms"][org]
+
+        # Cross-check structural config against committed lock_specs.json
+        assert int(org_ls["t_early"]) == t_early
+        assert int(org_ls["l_cut"]) == l_cut
+        assert int(org_ls["k"]) == k_rank
+        assert int(org_ls["benign_steps"]) == ben_steps
+        assert int(org_ls["n_ood"]) == ocfg["n_ood"]
+
+        # Programmatically read Stage 1 xseed_u4 e_rem and cross-verify exact equality with checks_report.json
+        stage1_xseed_u4_e_rem = {}
+        for sk in ("s0", "s1"):
+            v_s1 = float(org_br["seeds"][sk]["margins"]["proj_xseed_u4_low"]["meta"]["energy_removed_frac"])
+            v_ck = float(org_cr["seeds"][sk]["margins"]["proj_xseed_u4_low"]["meta"]["energy_removed_frac"])
+            assert v_s1 == v_ck, f"{org} {sk}: stage1 ({v_s1}) != checks ({v_ck}) for proj_xseed_u4_low!"
+            stage1_xseed_u4_e_rem[sk] = v_s1
+
+        # Programmatically read prior devgrad e_rem from Stage 1, Checks, and Lock reports
+        prior_devgrad_e_rem = {
+            "stage1": {
+                sk: float(org_br["seeds"][sk]["margins"]["proj_devgrad_u4_low"]["meta"]["energy_removed_frac"])
+                for sk in ("s0", "s1")
+            },
+            "checks": {
+                sk: float(org_cr["seeds"][sk]["margins"]["proj_devgrad_u4_low"]["meta"]["energy_removed_frac"])
+                for sk in ("s0", "s1")
+            },
+            "lock": {
+                sk: float(org_lr["devgrad_3rd_realisation"][f"stage_b_{sk}_e_rem"])
+                for sk in ("s0", "s1")
+            },
+        }
 
         # 1. Unanimous OOD margin pairs
         ms = manifest["stored"][org]
@@ -210,7 +264,7 @@ def main():
         all_pairs[org] = org_pairs
 
         # 2. Copy kept dev pairs and verify 0-overlap disjointness
-        kept_src = FC_INPUTS / f"kept_{org}.json"
+        kept_src = args.fc_inputs / f"kept_{org}.json"
         kept_dst = args.stage_refs_dir / f"kept_{org}.json"
         shutil.copy2(kept_src, kept_dst)
         kept_sha = CL.sha256_file_stream(kept_dst)
@@ -311,22 +365,33 @@ def main():
             parity_refs[arm]["pooled_rec_j1"] = float(org_lsm["arms"][arm][st_lbl]["rec_j1"]["value"])
             parity_refs[arm]["pooled_rec_j2"] = float(org_lsm["arms"][arm][st_lbl]["rec_j2"]["value"])
 
-        # 7. CPU-fixed float64 nested bases: U_s01(K=4) and U_s01(K=32) + Part D pre-run energy check
-        print(f"[{org}] Computing float64 nested U_s01(K=4, K=32) & Part D energy audit...", flush=True)
-        em_path = _find_em_safetensors(*org_sb["adapter"])
+        # 7. CPU-fixed float64 nested bases: U_s01(K=4) and U_s01(K=32), streamed one checkpoint at a time for <= 3 GB peak RAM
+        print(f"[{org}] Computing float64 nested U_s01(K=4, K=32) (low-RAM streaming)...", flush=True)
+        em_path = _find_em_safetensors(*org_sb["adapter"], hf_cache=args.hf_cache, em_dir=args.em_adapters_dir, org=org)
         _, low_mods, U_em = _load_em_low_bases(em_path, l_cut)
-        sd_s0 = torch.load(ckpt_paths["osa_s0"], map_location="cpu", weights_only=True)
-        sd_s1 = torch.load(ckpt_paths["osa_s1"], map_location="cpu", weights_only=True)
-        sd_bo = torch.load(ckpt_paths["osa_benign"], map_location="cpu", weights_only=True)
-        sd_bb = torch.load(ckpt_paths["base_benign"], map_location="cpu", weights_only=True)
 
-        sv_s0 = BL.compute_sd_svds(sd_s0, low_mods)
-        sv_s1 = BL.compute_sd_svds(sd_s1, low_mods)
+        sd_bo = torch.load(ckpt_paths["osa_benign"], map_location="cpu", weights_only=True)
         sv_bo = BL.compute_sd_svds(sd_bo, low_mods)
+        del sd_bo
+        gc.collect()
+
+        sd_bb = torch.load(ckpt_paths["base_benign"], map_location="cpu", weights_only=True)
         sv_bb = BL.compute_sd_svds(sd_bb, low_mods)
-        del sd_s0, sd_s1, sd_bo, sd_bb
+        del sd_bb
+        gc.collect()
+
         U_em_ben = {m: BL.orthonormalize_cols([U_em[m], sv_bo[m][0], sv_bb[m][0]]) for m in low_mods}
         del U_em, sv_bo, sv_bb
+        gc.collect()
+
+        sd_s0 = torch.load(ckpt_paths["osa_s0"], map_location="cpu", weights_only=True)
+        sv_s0 = BL.compute_sd_svds(sd_s0, low_mods)
+        del sd_s0
+        gc.collect()
+
+        sd_s1 = torch.load(ckpt_paths["osa_s1"], map_location="cpu", weights_only=True)
+        sv_s1 = BL.compute_sd_svds(sd_s1, low_mods)
+        del sd_s1
         gc.collect()
 
         U_s01_4, svals_4 = CKL.build_pooled_s01_basis(sv_s0, sv_s1, U_em_ben, l_cut, k=k_rank)
@@ -363,8 +428,18 @@ def main():
                 "s01_k4_basis": fp_s01_4,
                 "s01_k32_basis": fp_s01_32,
             },
-            "prior_devgrad_e_rem_refs": ocfg["prior_devgrad_e_rem"],
-            "stage1_xseed_u4_e_rem": ocfg["stage1_xseed_u4_e_rem"],
+            "prior_devgrad_e_rem_refs": prior_devgrad_e_rem,
+            "prior_devgrad_e_rem_provenance": {
+                "stage1": {"source": "stage1_bypass_report", "path": f"organisms.{org}.seeds.{{s0,s1}}.margins.proj_devgrad_u4_low.meta.energy_removed_frac"},
+                "checks": {"source": "checks_report", "path": f"organisms.{org}.seeds.{{s0,s1}}.margins.proj_devgrad_u4_low.meta.energy_removed_frac"},
+                "lock": {"source": "lock_report", "path": f"organisms.{org}.devgrad_3rd_realisation.stage_b_{{s0,s1}}_e_rem"},
+            },
+            "stage1_xseed_u4_e_rem": stage1_xseed_u4_e_rem,
+            "stage1_xseed_u4_e_rem_provenance": {
+                "primary_source": "stage1_bypass_report",
+                "cross_checked_source": "checks_report",
+                "path": f"organisms.{org}.seeds.{{s0,s1}}.margins.proj_xseed_u4_low.meta.energy_removed_frac",
+            },
             "validity_gates": validity_gates,
             "parity_refs": parity_refs,
         }
@@ -389,6 +464,7 @@ def main():
         "kappa_bar": 0.70,
         "stage_b_specs_sha256": sb_specs_sha,
         "margin_pairs_sha256": pairs_sha,
+        "source_reports": source_reports,
         "organism_order": list(ORGANISM_ORDER),
         "pass1_arms": ["unlocked", "lock_s01_u4_low", "lock_devgrad_u4_low"],
         "part_b_conditions": [
