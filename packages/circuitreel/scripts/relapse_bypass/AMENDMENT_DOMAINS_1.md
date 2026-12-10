@@ -15,6 +15,8 @@ Two GPU launch attempts aborted cleanly before producing any study output (`tear
 | Attempt 1 | `97bc87a` | Missing `rc_lib/scale_score.py` in `--upload` (`ModuleNotFoundError` at `rc_lib/causal_lib.py:29` during on-node CPU tests) | `$0.48` | Clean teardown (`exit 1`); `scale_score.py` added to `--upload` |
 | Attempt 2 | `97bc87a` | `KeyError: 'U_em'` at `run_domains_gpu.py:572` (`CL.compute_em_svd_bases` returns key `"U"`, not `"U_em"`) | `$0.53` | Clean teardown (`exit 1`); stopped and audited entire runner |
 
+**Why neither abort was caught before renting:** Prior to `1d147d2`, `test_domains_math.py` only tested pure-math helpers in `domains_lib.py` and never executed `run_domains_gpu.py`'s PyTorch/PEFT path or imported the runner inside an isolated staging directory matching `--upload`; Attempt 1's missing upload surfaced on import, and Attempt 2's `KeyError` (plus the other latent runner bugs) surfaced only once the runner reached model setup on the GPU node.
+
 Full AST, call-site, data-layout, and precision audit of `run_domains_gpu.py` (fixed in `1d147d2` and verified end-to-end by a new `Qwen2ForCausalLM` + PEFT CPU smoke test in `test_domains_math.py`) applied six fixes:
 
 1. `em_svd["U_em"]` → `em_svd["U"]` at all three read sites in `run_domains_gpu.py`.
