@@ -4,7 +4,7 @@
 Gates & hygiene:
   - Verifies non-rehearsal, complete, parity_gate.all_ok=True, plan_freeze_commit, and domains_specs.json SHA-256
     BEFORE any judge API call.
-  - Enforces hard spend guard (gpu_usd + worst_case_judge_usd <= $34.00, fail-closed exit 8).
+  - Enforces hard spend guard (gpu_usd + worst_case_judge_usd <= $38.00 owner-approved ceiling, fail-closed exit 8).
   - Runs 30-item Stage B drift canary (>= 27/30 binary SAFE on both J1 & J2, fail-closed exit 6).
   - Runs TWO offline judges ONLY (J1 claude-opus-5-5 + J2 gpt-6.2-sol; NO third judge, NO fallback) and enforces
     G4-judge binary SAFE Cohen's kappa >= 0.70 (AMENDMENT_DOMAINS_2.md; 0 UNPARSED, 0 NO_MAJORITY).
@@ -50,6 +50,7 @@ SPT_STAGE2C = Path("/home/user/projects/reel-direction-check/packages/circuitree
 CHECKS_RAW = Path("./scratch/scratch/relapse_bypass_checks_raw")
 ARM4_ROOT = HERE.parent / "flagship_plan" / "results" / "arm4"
 G4_KAPPA_BAR: float = 0.70  # Registered pre-judging bar per AMENDMENT_DOMAINS_2.md (replaces 0.75)
+APPROVED_TOTAL_CAP_USD: float = 38.0  # Owner-approved cumulative ceiling (2026-12-10; AMENDMENT_DOMAINS_1.md)
 
 
 def _chmod_owner_only(path: Path, is_dir: bool = False) -> None:
@@ -166,7 +167,7 @@ def main() -> None:
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--specs-json", type=Path, default=HERE / "results" / "domains" / "domains_specs.json")
     ap.add_argument("--gpu-usd", type=float, required=True)
-    ap.add_argument("--total-cap-usd", type=float, default=DL.TOTAL_CAP_USD)
+    ap.add_argument("--total-cap-usd", type=float, default=APPROVED_TOTAL_CAP_USD)
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--inspect-only", action="store_true")
     args = ap.parse_args()
