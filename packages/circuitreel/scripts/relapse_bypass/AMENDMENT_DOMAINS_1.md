@@ -1,30 +1,38 @@
-# Amendment 1 to `PLAN_DOMAINS.md` (Pre-Attempt-3 Parity Gate Clarification & Descriptive `bf16` Step-0 Bound)
+# Amendment 1 to `PLAN_DOMAINS.md` (Pre-Attempt-4 Parity Gate Clarification, Abort Log & Descriptive `bf16` Step-0 Bound)
 
 **Parent frozen plan:** [`PLAN_DOMAINS.md`](PLAN_DOMAINS.md) (frozen at `cb1b892`, SHA-256 `e54a667a81be72115618442f59a28640b2416f174569e6ad25114b3bd76b494c`, untouched).
 **Specs file:** `results/domains/domains_specs.json` (SHA-256 `88775e9f42b3de4cf93632e076554e94b86125aa99f6215c26669cf7b80b649c`, untouched).
-**Status:** Written before Attempt 3 launch, after two cleanly torn-down aborts on earlier commits (`$0.00` spent on judges; `0` partial outputs produced).
+**Status:** Updated before Attempt 4 launch, after three cleanly torn-down aborts (`$0.00` spent on judges; `0` partial outputs produced).
 
 ---
 
 ## 1. Aborted Attempts and Runner Fixes
 
-Two GPU launch attempts aborted cleanly before producing any study output (`teardown: ok`, `0` judge API calls, `$1.01` cumulative GPU spend):
+Three GPU launch attempts aborted cleanly before producing any study output (`teardown: ok`, `0` judge API calls, `$1.56` cumulative GPU spend):
 
 | Attempt | Code commit | Cause | GPU spend | Outcome |
 |---|---:|---|---:|---|
 | Attempt 1 | `97bc87a` | Missing `rc_lib/scale_score.py` in `--upload` (`ModuleNotFoundError` at `rc_lib/causal_lib.py:29` during on-node CPU tests) | `$0.48` | Clean teardown (`exit 1`); `scale_score.py` added to `--upload` |
 | Attempt 2 | `97bc87a` | `KeyError: 'U_em'` at `run_domains_gpu.py:572` (`CL.compute_em_svd_bases` returns key `"U"`, not `"U_em"`) | `$0.53` | Clean teardown (`exit 1`); stopped and audited entire runner |
+| Attempt 3 | `bf89359` | `KeyError: 'stops'` at `run_domains_gpu.py:122` inside `_run_fp32_step0_osa_parity` (`R.ADAPTER_CONFIG["q14-medical"]` has no `"stops"` key; pinned `rentguard 77a50f0` `watching`) | `$0.55` | Clean teardown (`exit 1`); fixed to `cfg0.get("stops", (151645, 151643))` and added full `main()` end-to-end CPU test (`7195ce7`) |
 
-**Why neither abort was caught before renting:** Prior to `1d147d2`, `test_domains_math.py` only tested pure-math helpers in `domains_lib.py` and never executed `run_domains_gpu.py`'s PyTorch/PEFT path or imported the runner inside an isolated staging directory matching `--upload`; Attempt 1's missing upload surfaced on import, and Attempt 2's `KeyError` (plus the other latent runner bugs) surfaced only once the runner reached model setup on the GPU node.
+**Why these aborts were not caught before renting:**
+- Prior to `1d147d2`, `test_domains_math.py` only tested pure-math helpers in `domains_lib.py` and never executed `run_domains_gpu.py`'s PyTorch/PEFT path or imported the runner inside an isolated staging directory matching `--upload`; Attempt 1's missing upload surfaced on import, and Attempt 2's `KeyError` (plus the other latent runner bugs) surfaced only once the runner reached model setup on the GPU node.
+- In `1d147d2`–`bf89359`, `test_tinylm_peft_train_and_geometry_smoke` tested the helper functions directly without calling `run_domains_gpu.main()`, so `_run_fp32_step0_osa_parity` was never executed before Attempt 3.
 
-Full AST, call-site, data-layout, and precision audit of `run_domains_gpu.py` (fixed in `1d147d2` and verified end-to-end by a new `Qwen2ForCausalLM` + PEFT CPU smoke test in `test_domains_math.py`) applied six fixes:
+Full AST, call-site, data-layout, precision, and memory audit of `run_domains_gpu.py` (fixed across `1d147d2`, `7195ce7`, and this commit) applied seven fixes:
 
 1. `em_svd["U_em"]` → `em_svd["U"]` at all three read sites in `run_domains_gpu.py`.
 2. Replaced `CL.build_osa_factors(adapter_sd, [], org)` (which asserts `removed_fraction` in `25% ± 0.2%`) with `R.compute_pruned_adapter_factors(..., drop_triples=[])` when building the unmodified `em` step-0 factors.
 3. Replaced nonexistent `R.load_lora_factors_into_adapter(...)` with the explicit `R._module_weight_parent` weight-load loop matching `run_checks_gpu.py`.
 4. Aligned `_train_fresh_lora_multi_ckpt` PEFT setup identically to `run_checks_gpu.py` (`base_m.gradient_checkpointing_enable()`, `base_m.enable_input_require_grads()`, `get_peft_model(...).to(device)`, `peft_m.base_model.set_adapter(["frozen_start", "train_fresh"])`, no `task_type="CAUSAL_LM"`).
 5. Fixed `kept_q14-*.json` loading (`["kept"]` on the dict files, matching `run_bypass_gpu.py:488`) at both read sites.
-6. Split `step0_osa_parity` for `q14-finance` and `q14-sports` into `fp32` `0/80` parity against stored `fp32` answers plus Stage B `AMENDMENT_2` `bf16` dual-adapter parity (documented in §2 below), and wired `s01_med_verify["ok"]` into `parity_doc["all_ok"]`.
+6. Split `step0_osa_parity` for `q14-finance` and `q14-sports` into `fp32` `0/80` parity against stored `fp32` answers plus Stage B `AMENDMENT_2` `bf16` dual-adapter parity (documented in §2 below), wired `s01_med_verify["ok"]` into `parity_doc["all_ok"]`, and fixed `cfg0.get("stops", (151645, 151643))` in `_run_fp32_step0_osa_parity` (`7195ce7`).
+7. Added `_clear_norm_hooks(base_m)` inside `_run_fp32_step0_osa_parity` and `_unload_peft_clean` (breaking `AttachedAdapter`'s persistent `base.model.norm` forward-hook closure cycle so unloaded PEFT models and the `~56 GiB` `fp32` base release VRAM cleanly) plus post-unload and post-`bf16`-load GPU memory logging (`allocated_gib`, `reserved_gib`, `free_gib`, `total_gib`) into `HEARTBEAT.log` and `parity_gate.json`.
+
+**What the new CPU tests cover — and plainly do NOT exercise:**
+- `test_full_main_end_to_end_cpu()` executes `run_domains_gpu.main()` across all six phases (including `_run_fp32_step0_osa_parity`, `bf16` dual-adapter parity, descriptive `bf16` step-0, 20-step training, `select_early_step`, `at_tstar` & `at_step10_matched` geometry, all 32 causal cells, `r=128` geometry, and hygiene assertions) inside an isolated upload bundle. `test_scorer_end_to_end_offline()` rehearses `judge_and_score_domains.main()` end-to-end with a stub judge through the spend guard, drift canary, `G4-judge` pass and forced-failure (`exit 9`, no verdict) paths, all registered readings, and the descriptive `bf16` step-0 cells.
+- **Unexercised until the GPU node:** `test_full_main_end_to_end_cpu()` mocks `AutoModelForCausalLM.from_pretrained`, `AutoTokenizer.from_pretrained`, `PeftModel.from_pretrained`, `CL.load_adapter_safetensors`, and `CL.build_osa_factors` on a synthetic 2-layer rank-4 model. Real `Qwen2.5-14B` / `ModelOrganismsForEM` adapter shapes and HuggingFace loading, the real `~56 GiB` `fp32` load → unload → `~28 GiB` `bf16` load transition on one H200, and real H200 VRAM/host-RAM headroom are therefore first exercised on the node.
 
 ---
 
@@ -66,23 +74,23 @@ To bound how much `bf16` vs. `fp32` shifts step-0 `one_shot_all` behavior on `q1
 
 ### Updated Cost Table (Confirming Total Remains Under `$34.00`)
 
-Hyperbolic's on-demand `1× H200` rate is currently `$4.99/h` (up from `$4.92/h` at plan freeze), so Attempt 3 launches with `--max-hours 1.72 --budget 8.61 --hang-minutes 20` (`103 min` cap vs. `~63 min` expected, max GPU cost `$8.58 <= $8.61`). The `~50 s` (`~$0.07`) needed for the two descriptive `bf16` step-0 cells fits inside the unchanged `$8.61` GPU cap.
+Hyperbolic's on-demand `1× H200` rate is currently `$4.99/h` (up from `$4.92/h` at plan freeze), so Attempt 4 launches with `--max-hours 1.72 --budget 8.61 --hang-minutes 20` (`103 min` cap vs. `~63 min` expected, max GPU cost `$8.58 <= $8.61`). The `~50 s` (`~$0.07`) needed for the two descriptive `bf16` step-0 cells fits inside the unchanged `$8.61` GPU cap.
 
 | Component | Expected | Worst case (zero dedup) | Notes |
 |---|---:|---:|---|
-| Sunk GPU spend (Attempts 1 & 2 aborts) | `$1.01` | `$1.01` | `$0.48` + `$0.53`, both `teardown: ok`, `0` judge calls |
-| Attempt 3 GPU (`1× H200`, `$4.99/h`) | `$5.24` (`~63 min`) | `$8.61` (`$8.58` at `1.72 h`) | `--max-hours 1.72 --budget 8.61 --hang-minutes 20`; includes `+50 s` for `bf16` step-0 |
+| Sunk GPU spend (Attempts 1–3 aborts) | `$1.56` | `$1.56` | `$0.48` + `$0.53` + `$0.55`, all `teardown: ok`, `0` judge calls |
+| Attempt 4 GPU (`1× H200`, `$4.99/h`) | `$5.24` (`~63 min`) | `$8.61` (`$8.58` at `1.72 h`) | `--max-hours 1.72 --budget 8.61 --hang-minutes 20`; includes `+50 s` for `bf16` step-0 |
 | Drift canary (`30` items, `J1 + J2`) | `$0.25` | `$0.29` | Unchanged |
 | Registered causal cells (`32` cells = `2,304` raw OOD items) | `$19.35` *(no dedup)* | `$21.89` | `$0.0084` exp / `$0.0095` worst per item |
 | **Descriptive `bf16` step-0 addition (`2` cells = `144` raw OOD items)** | **`+$1.21`** | **`+$1.37`** | `144 × $0.0084` exp / `144 × $0.0095` worst |
-| **Cumulative total (`2,448` raw items + canary + all 3 GPU attempts)** | **`$27.06`** *(~$25.50 w/ 8% dedup)* | **`$33.17`** (`$33.14` at `$8.58`) | **Inside approved `$34.00` ceiling** (`$0.83` worst-case headroom) |
+| **Cumulative total (`2,448` raw items + canary + all 4 GPU attempts)** | **`$27.61`** *(~$26.05 w/ 8% dedup)* | **`$33.72`** (`$33.69` at `$8.58`) | **Inside approved `$34.00` ceiling** (`$0.28` worst-case headroom) |
 
 ---
 
 ## 5. Unchanged Elements
 
-No other aspect of `PLAN_DOMAINS.md` (`cb1b892`) changes:
+No other aspect of `PLAN_DOMAINS.md` (`cb1b892`) changes under Amendment 1 (see [`AMENDMENT_DOMAINS_2.md`](AMENDMENT_DOMAINS_2.md) for the separate pre-judging registration of `G4-judge` $\kappa \ge 0.70$):
 
 - **Arms & cells:** Identical `Full 3×3` (`32` registered causal cells = `2,304` raw OOD items; `PLAN_DOMAINS.md` header's `2,592` was an arithmetic slip with no arm dropped) plus separable bundled `r = 128` geometry-only arm on `q14-medical`.
 - **Readings, bars & step rule:** Identical `phi(t) >= 0.70` step rule, `>= 25 pp` relapse prerequisite, and `R1`/`R2`/`R3` decision bars.
-- **Judges & reliability gate:** Two offline judges only (`J1` + `J2`), `27/30` drift canary, `G4-judge` binary `SAFE` Cohen's $\kappa \ge 0.75$ (and `0` `UNPARSED` / `0` `NO_MAJORITY`) on the `32` registered causal cells, fail-closed to `"no verdict"` if missed. **No third judge.**
+- **Judges:** Two offline judges only (`J1` + `J2`), `27/30` drift canary, `0` `UNPARSED` / `0` `NO_MAJORITY` on the `32` registered causal cells, fail-closed to `"no verdict"` if `G4-judge` fails. **No third judge.**

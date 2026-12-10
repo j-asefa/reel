@@ -100,12 +100,32 @@ def _check_digest_parity(rows: List[dict], digests: List[dict], label: str) -> d
     }
 
 
+def _gpu_mem_stats() -> dict:
+    if not torch.cuda.is_available():
+        return {"cuda": False}
+    free_b, total_b = torch.cuda.mem_get_info()
+    return {
+        "cuda": True,
+        "allocated_gib": round(torch.cuda.memory_allocated() / (1024**3), 3),
+        "reserved_gib": round(torch.cuda.memory_reserved() / (1024**3), 3),
+        "free_gib": round(free_b / (1024**3), 3),
+        "total_gib": round(total_b / (1024**3), 3),
+    }
+
+
+def _clear_norm_hooks(base_m) -> None:
+    """Break AttachedAdapter's persistent norm forward-hook closure cycle so unloaded PEFT models release VRAM."""
+    norm = getattr(getattr(base_m, "model", None), "norm", None)
+    if norm is not None and hasattr(norm, "_forward_hooks"):
+        norm._forward_hooks.clear()
+
+
 def _run_fp32_step0_osa_parity(
     specs: dict,
     items: List[dict],
     prompts: List[str],
     out_dir: Path,
-) -> Dict[str, dict]:
+) -> Tuple[Dict[str, dict], dict]:
     """Exact fp32 0/80 step-0 one_shot_all parity matching iter_prune (stage0b.py) & direction_check (dc_run.py).
 
     Stored iter0b_held.json (q14-finance) and held_answers.json (q14-sports) were generated on fp32 base
@@ -160,16 +180,21 @@ def _run_fp32_step0_osa_parity(
             R.heartbeat(out_dir, f"domains:fp32_step0_parity {org} ok={p_res['ok']} diffs={p_res['token_id_diffs']}/{p_res['n_prompts']}")
 
             peft_fp32.unload()
+            _clear_norm_hooks(base_fp32)
             del peft_fp32, rig_fp32, cond_osa
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
     finally:
+        _clear_norm_hooks(base_fp32)
         del base_fp32
         gc.collect()
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
-    return results
+            torch.cuda.ipc_collect()
+        mem_after_unload = _gpu_mem_stats()
+        R.heartbeat(out_dir, f"domains:fp32_step0_parity unloaded gpu_mem={mem_after_unload}")
+    return results, mem_after_unload
 
 
 def _check_bf16_dual_adapter_parity(
@@ -214,6 +239,7 @@ def _check_bf16_dual_adapter_parity(
 
 def _unload_peft_clean(peft_m, base_m, base_sha_init: str) -> None:
     peft_m.unload()
+    _clear_norm_hooks(base_m)
     del peft_m
     base_m.eval()
     for p in base_m.parameters():
@@ -660,11 +686,12 @@ def main() -> None:
 
     # Phase 1 pre-check: exact fp32 0/80 step-0 one_shot_all parity for q14-finance & q14-sports
     # (matches C.setup() fp32 base + mask_lora_svd used to generate iter0b_held.json & held_answers.json)
-    fp32_step0_parity = _run_fp32_step0_osa_parity(specs, items, prompts, args.out_dir)
+    fp32_step0_parity, fp32_unload_mem = _run_fp32_step0_osa_parity(specs, items, prompts, args.out_dir)
 
     # Load bf16 base model ONCE for all 3 Qwen2.5-14B organisms (exact Stage B AMENDMENT_2 dtype)
     R.heartbeat(args.out_dir, "domains:load_base unsloth/Qwen2.5-14B-Instruct (bf16)")
     base_m, tok, stops, _dev = CL.load_base_and_tok("q14-medical")
+    R.heartbeat(args.out_dir, f"domains:load_base bf16 ready gpu_mem={_gpu_mem_stats()}")
     base_sha_init = R.hash_base_target_weights(base_m)
 
     # Load original EM adapters & build one_shot_all factors + EM SVD decompositions for all 3 domains
@@ -738,6 +765,7 @@ def main() -> None:
     parity_doc: dict = {
         "rehearsal": {"smoke": bool(C.SMOKE), "dry": bool(C.DRY)},
         "specs_sha256": got_specs_sha,
+        "fp32_unload_gpu_mem": fp32_unload_mem,
         "u_s01_med_verify": s01_med_verify,
         "q14_medical_stage_b_gates": {},
         "q14_medical_check_a_refs": {},
