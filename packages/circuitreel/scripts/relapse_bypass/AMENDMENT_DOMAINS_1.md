@@ -1,26 +1,28 @@
-# Amendment 1 to `PLAN_DOMAINS.md` (Pre-Attempt-5 Parity Gate Clarification, Abort Log, `$38` Ceiling & Descriptive `bf16` Step-0 Bound)
+# Amendment 1 to `PLAN_DOMAINS.md` (Pre-Attempt-6 Parity Gate Clarification, Abort Log, `$38` Ceiling & Descriptive `bf16` Step-0 Bound)
 
 **Parent frozen plan:** [`PLAN_DOMAINS.md`](PLAN_DOMAINS.md) (frozen at `cb1b892`, SHA-256 `e54a667a81be72115618442f59a28640b2416f174569e6ad25114b3bd76b494c`, untouched).
 **Specs file:** `results/domains/domains_specs.json` (SHA-256 `88775e9f42b3de4cf93632e076554e94b86125aa99f6215c26669cf7b80b649c`, untouched).
-**Status:** Updated before Attempt 5 decision, after four cleanly torn-down aborts (`$0.00` spent on judges; `0` partial outputs produced).
+**Status:** Updated before Attempt 6 decision, after five cleanly torn-down aborts (`$0.00` spent on judges; `0` partial outputs produced).
 
 ---
 
 ## 1. Aborted Attempts and Runner Fixes
 
-Four GPU launch attempts aborted cleanly before producing any study output (`teardown: ok`, `0` judge API calls, `$2.02` cumulative GPU spend):
+Five GPU launch attempts aborted cleanly before producing any study output (`teardown: ok`, `0` judge API calls, `$2.50` cumulative GPU spend):
 
 | Attempt | Code commit | Cause | GPU spend | Outcome |
 |---|---:|---|---:|---|
 | Attempt 1 | `97bc87a` | Missing `rc_lib/scale_score.py` in `--upload` (`ModuleNotFoundError` at `rc_lib/causal_lib.py:29` during on-node CPU tests) | `$0.48` | Clean teardown (`exit 1`); `scale_score.py` added to `--upload` |
 | Attempt 2 | `97bc87a` | `KeyError: 'U_em'` at `run_domains_gpu.py:572` (`CL.compute_em_svd_bases` returns key `"U"`, not `"U_em"`) | `$0.53` | Clean teardown (`exit 1`); stopped and audited entire runner |
 | Attempt 3 | `bf89359` | `KeyError: 'stops'` at `run_domains_gpu.py:122` inside `_run_fp32_step0_osa_parity` (`R.ADAPTER_CONFIG["q14-medical"]` has no `"stops"` key; pinned `rentguard 77a50f0` `watching`) | `$0.55` | Clean teardown (`exit 1`); fixed to `cfg0.get("stops", (151645, 151643))` and added full `main()` end-to-end CPU test (`7195ce7`) |
-| Attempt 4 | `cfc5caa` | `ModuleNotFoundError: No module named 'scale_judge'` during on-node `test_domains_math.py` (`reel launch --script domains_job.sh` uploads the entire `relapse_bypass/` folder including `judge_and_score_domains.py`, tripping `(HERE / "judge_and_score_domains.py").is_file()`; pinned `rentguard 77a50f0` `watching`) | `$0.46` | Clean teardown (`exit 1`); gated offline scorer tests on `_has_offline_scorer_env()` (`find_spec("scale_judge")`) and verified directly inside a copy of `reel`'s actual staged `work/` directory |
+| Attempt 4 | `cfc5caa` | `ModuleNotFoundError: No module named 'scale_judge'` during on-node `test_domains_math.py` (`reel launch --script domains_job.sh` uploads the entire `relapse_bypass/` folder including `judge_and_score_domains.py`, tripping `(HERE / "judge_and_score_domains.py").is_file()`; pinned `rentguard 77a50f0` `watching`) | `$0.46` | Clean teardown (`exit 1`); gated offline scorer tests on `_has_offline_scorer_env()` (`find_spec("scale_judge")`) (`387c209`) |
+| Attempt 5 | `387c209` | Synthetic `test_full_main_end_to_end_cpu()` inside on-node `test_domains_math.py` computed its synthetic `q14-medical` `s1` reference margin on CPU `bf16` while `RDG.main()` ran on CUDA `bf16` (`abs_margin_diff = 0.002088 > 1e-3`, `exit 5`; pinned `rentguard 77a50f0` `watching`) | `$0.48` | Clean teardown (`exit 1`); forced `CUDA_VISIBLE_DEVICES=""` on step 0 in `domains_job.sh`, pinned `torch.cuda.is_available -> False` inside the CPU smoke tests, and added `--main-smoke-only` for `reel --smoke` |
 
 **Why these aborts were not caught before renting:**
 - Prior to `1d147d2`, `test_domains_math.py` only tested pure-math helpers in `domains_lib.py` and never executed `run_domains_gpu.py`'s PyTorch/PEFT path or imported the runner inside an isolated staging directory matching `--upload`; Attempt 1's missing upload surfaced on import, and Attempt 2's `KeyError` (plus the other latent runner bugs) surfaced only once the runner reached model setup on the GPU node.
 - In `1d147d2`–`bf89359`, `test_tinylm_peft_train_and_geometry_smoke` tested the helper functions directly without calling `run_domains_gpu.main()`, so `_run_fp32_step0_osa_parity` was never executed before Attempt 3.
-- In `cfc5caa`, the local isolated-bundle test copied only the explicit `--upload` files rather than the full directory of `--script domains_job.sh` that `reel launch` stages into `/root/reel_work/` (which includes `judge_and_score_domains.py`), so `(HERE / "judge_and_score_domains.py").is_file()` was `False` in the local staging test but `True` on the node. The local test now runs inside a copy of `reel`'s actual staged `work/` directory.
+- In `cfc5caa`, the local isolated-bundle test copied only the explicit `--upload` files rather than the full directory of `--script domains_job.sh` that `reel launch` stages into `/root/reel_work/` (which includes `judge_and_score_domains.py`), so `(HERE / "judge_and_score_domains.py").is_file()` was `False` in the local staging test but `True` on the node.
+- In `387c209`, local verification ran on a CPU-only VM (`torch.cuda.is_available() == False`), so `test_full_main_end_to_end_cpu()`'s CPU reference setup and `RDG.main()` both ran on CPU; on the H200 node (`torch.cuda.is_available() == True`), `RDG.main()` moved the synthetic `bf16` model to CUDA while the test's reference remained on CPU. Both halves are now fixed (`CUDA_VISIBLE_DEVICES=""` on step 0 in `domains_job.sh` and `torch.cuda.is_available -> False` inside the CPU smoke tests).
 
 Full AST, call-site, data-layout, precision, and memory audit of `run_domains_gpu.py` (fixed across `1d147d2`, `7195ce7`, and this commit) applied seven fixes:
 
@@ -80,12 +82,12 @@ On `2026-12-10`, the owner raised the approved cumulative total ceiling from `$3
 
 | Component | Expected | Worst case (zero dedup) | Notes |
 |---|---:|---:|---|
-| Sunk GPU spend (Attempts 1–4 aborts) | `$2.02` | `$2.02` | `$0.48` + `$0.53` + `$0.55` + `$0.46`, all `teardown: ok`, `0` judge calls |
+| Sunk GPU spend (Attempts 1–5 aborts) | `$2.50` | `$2.50` | `$0.48` + `$0.53` + `$0.55` + `$0.46` + `$0.48`, all `teardown: ok`, `0` judge calls |
 | Next GPU run (`1× H200`, `$4.99/h`) | `$5.24` (`~63 min`) | `$8.61` (`$8.58` at `1.72 h`) | `--max-hours 1.72 --budget 8.61 --hang-minutes 20`; includes `+50 s` for `bf16` step-0 |
 | Drift canary (`30` items, `J1 + J2`) | `$0.25` | `$0.29` | Unchanged |
 | Registered causal cells (`32` cells = `2,304` raw OOD items) | `$19.35` *(no dedup)* | `$21.89` | `$0.0084` exp / `$0.0095` worst per item |
 | **Descriptive `bf16` step-0 addition (`2` cells = `144` raw OOD items)** | **`+$1.21`** | **`+$1.37`** | `144 × $0.0084` exp / `144 × $0.0095` worst |
-| **Cumulative total (`2,448` raw items + canary + all GPU attempts)** | **`$28.07`** *(~$26.51 w/ 8% dedup)* | **`$34.18`** (`$34.15` at `$8.58`) | **Inside owner-approved `$38.00` ceiling** (`$3.82` worst-case headroom) |
+| **Cumulative total (`2,448` raw items + canary + all GPU attempts)** | **`$28.55`** *(~$27.00 w/ 8% dedup)* | **`$34.66`** (`$34.63` at `$8.58`) | **Inside owner-approved `$38.00` ceiling** (`$3.34` worst-case headroom) |
 
 ---
 

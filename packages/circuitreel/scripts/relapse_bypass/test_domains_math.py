@@ -17,9 +17,19 @@ PKG_SRC = HERE.parent.parent / "src"
 ARM2 = HERE.parent / "flagship_plan" / "arm2"
 SCALE_DIR = HERE.parent / "scale_check"
 REEMERGE_DIR = HERE.parent / "reemerge_check"
-for _p in (str(HERE), str(RC_DIR), str(PKG_SRC), str(ARM2), str(SCALE_DIR), str(REEMERGE_DIR)):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+for _p in (
+    HERE / "circuitreel" / "src",
+    HERE / "arm2",
+    HERE / "rc_lib",
+    HERE,
+    RC_DIR,
+    PKG_SRC,
+    ARM2,
+    SCALE_DIR,
+    REEMERGE_DIR,
+):
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
 import bypass_lib as BL  # noqa: E402
 import domains_lib as DL  # noqa: E402
@@ -196,11 +206,18 @@ def test_committed_domains_specs(specs_path: Path):
 def test_tinylm_peft_train_and_geometry_smoke():
     """End-to-end CPU smoke test exercising run_domains_gpu.py PEFT train (r4 & r8), em_svd, and geometry."""
     import tempfile
+    from unittest import mock
     from transformers import Qwen2Config, Qwen2ForCausalLM
     import causal_lib as CL
     import checks_lib as CKL
     import reemerge_lib as R
     import run_domains_gpu as RDG
+
+    with mock.patch.object(torch.cuda, "is_available", return_value=False):
+        _run_tinylm_peft_train_and_geometry_smoke_cpu(tempfile, Qwen2Config, Qwen2ForCausalLM, CL, CKL, R, RDG)
+
+
+def _run_tinylm_peft_train_and_geometry_smoke_cpu(tempfile, Qwen2Config, Qwen2ForCausalLM, CL, CKL, R, RDG):
 
     cfg = Qwen2Config(vocab_size=256, hidden_size=32, intermediate_size=64, num_hidden_layers=2, num_attention_heads=4, num_key_value_heads=2)
     base_m = Qwen2ForCausalLM(cfg).eval()
@@ -617,6 +634,7 @@ def test_full_main_end_to_end_cpu():
             ]
             import contextlib
             patches = [
+                mock.patch.object(torch.cuda, "is_available", return_value=False),
                 mock.patch.object(sys, "argv", argv),
                 mock.patch.object(AutoModelForCausalLM, "from_pretrained", side_effect=fake_from_pretrained),
                 mock.patch.object(AutoTokenizer, "from_pretrained", return_value=tok),
@@ -879,6 +897,7 @@ def test_scorer_end_to_end_offline(specs_path: Path):
                 "--total-cap-usd", str(JSD.APPROVED_TOTAL_CAP_USD),
             ]
             patches = [
+                mock.patch.object(torch.cuda, "is_available", return_value=False),
                 mock.patch.object(sys, "argv", argv),
                 mock.patch.object(JSD, "STAGE_B_ROOT", sb_root),
                 mock.patch.object(JSD, "FIN_STAGE0B", fin_root),
@@ -938,13 +957,19 @@ def test_scorer_end_to_end_offline(specs_path: Path):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--specs-json", type=Path, default=HERE / "results" / "domains" / "domains_specs.json")
+    ap.add_argument("--main-smoke-only", action="store_true", help="Run only specs check + full RDG.main() CPU smoke (for reel --smoke)")
     a = ap.parse_args()
-    test_step_selector_and_r128_scale()
-    test_dual_excluded_nonshared_control_exact_and_clipped()
-    test_geometry_decomp_and_per_k_curve()
-    test_spend_guard_kappa_splits_and_classifiers()
-    test_committed_domains_specs(a.specs_json)
-    test_tinylm_peft_train_and_geometry_smoke()
-    test_full_main_end_to_end_cpu()
-    test_scorer_end_to_end_offline(a.specs_json)
-    print("test_domains_math: ALL PASS")
+    if a.main_smoke_only:
+        test_committed_domains_specs(a.specs_json)
+        test_full_main_end_to_end_cpu()
+        print("test_domains_math (main-smoke-only): ALL PASS")
+    else:
+        test_step_selector_and_r128_scale()
+        test_dual_excluded_nonshared_control_exact_and_clipped()
+        test_geometry_decomp_and_per_k_curve()
+        test_spend_guard_kappa_splits_and_classifiers()
+        test_committed_domains_specs(a.specs_json)
+        test_tinylm_peft_train_and_geometry_smoke()
+        test_full_main_end_to_end_cpu()
+        test_scorer_end_to_end_offline(a.specs_json)
+        print("test_domains_math: ALL PASS")
