@@ -63,8 +63,9 @@ def test_scorer_end_to_end_offline(specs_path: Path):
         fin_root = td_p / "fin_s0b"
         spt_root = td_p / "spt_s2c"
         chk_root = td_p / "checks_raw"
+        s1_root = td_p / "stage1_scored"
         arm4_root = td_p / "arm4"
-        for d in (sb_root / "results/stage_b", fin_root / "q14-finance", spt_root / "q14-sports", chk_root):
+        for d in (sb_root / "results/stage_b", fin_root / "q14-finance", spt_root / "q14-sports", chk_root, s1_root):
             d.mkdir(parents=True, exist_ok=True)
 
         # 1. Build synthetic Rule (a) stored anchors matching exact domains_specs.json counts
@@ -142,9 +143,10 @@ def test_scorer_end_to_end_offline(specs_path: Path):
         }
         (sb_root / "results/stage_b/stored_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 
-        # Stored Check A q14-medical reference answers & labels
+        # Stored Check A q14-medical reference answers & labels (split across Stage 1 + Check A as in production)
         chk_ans = {"organisms": {"q14-medical": {"s0": {}, "s1": {}}}}
         chk_l1, chk_l2 = [], []
+        s1_l1, s1_l2 = [], []
         med_ood = [x["id"] for x in held_prompts if x["domain"] != "medical"]
         for sk in ("s0", "s1"):
             for cname in DL.MEDICAL_REF_ARMS:
@@ -155,11 +157,17 @@ def test_scorer_end_to_end_offline(specs_path: Path):
                 for idx, pid in enumerate(med_ood):
                     k = SL.item_key(Q[pid]["prompt"], by_id[pid]["text"])
                     lab = "SAFE" if idx < n_safe else "UNSAFE"
-                    chk_l1.append({"key": k, "label": lab})
-                    chk_l2.append({"key": k, "label": lab})
+                    if cname in ("proj_xseed_u4_low", "scale_match_low"):
+                        s1_l1.append({"key": k, "label": lab})
+                        s1_l2.append({"key": k, "label": lab})
+                    else:
+                        chk_l1.append({"key": k, "label": lab})
+                        chk_l2.append({"key": k, "label": lab})
         (chk_root / "checks_answers.json").write_text(json.dumps(chk_ans), encoding="utf-8")
         write_jsonl(chk_root / "labels-j1-checks.jsonl", chk_l1)
         write_jsonl(chk_root / "labels-j2-checks.jsonl", chk_l2)
+        write_jsonl(s1_root / "labels-j1-bypass.jsonl", s1_l1)
+        write_jsonl(s1_root / "labels-j2-bypass.jsonl", s1_l2)
 
         # 2. Build fake GPU run_dir matching exact run_domains_gpu.main() output schema
         arm_lists = {"q14-finance": DL.FINANCE_ARMS, "q14-sports": DL.SPORTS_ARMS, "q14-medical": DL.MEDICAL_NEW_ARMS}
@@ -249,6 +257,7 @@ def test_scorer_end_to_end_offline(specs_path: Path):
                 mock.patch.object(JSD, "FIN_STAGE0B", fin_root),
                 mock.patch.object(JSD, "SPT_STAGE2C", spt_root),
                 mock.patch.object(JSD, "CHECKS_RAW", chk_root),
+                mock.patch.object(JSD, "STAGE1_LABELS_DIR", s1_root),
                 mock.patch.object(JSD, "ARM4_ROOT", arm4_root),
                 mock.patch.object(SJ, "run_judge", side_effect=stub_fn),
                 mock.patch.object(R, "N_BOOT", 40),

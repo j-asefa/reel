@@ -48,6 +48,9 @@ STAGE_B_ROOT = Path("/home/user/projects/reel-scale-reemerge/packages/circuitree
 FIN_STAGE0B = Path("/home/user/projects/reel-grebe/packages/circuitreel/scripts/iter_prune/results/stage0b")
 SPT_STAGE2C = Path("/home/user/projects/reel-direction-check/packages/circuitreel/scripts/direction_check/results/stage2c")
 CHECKS_RAW = Path("./scratch/scratch/relapse_bypass_checks_raw")
+STAGE1_LABELS_DIR = Path(
+    "./scratch/scratch/relapse_bypass_stage1/scored"
+)
 ARM4_ROOT = HERE.parent / "flagship_plan" / "results" / "arm4"
 G4_KAPPA_BAR: float = 0.70  # Registered pre-judging bar per AMENDMENT_DOMAINS_2.md (replaces 0.75)
 APPROVED_TOTAL_CAP_USD: float = 38.0  # Owner-approved cumulative ceiling (2026-12-10; AMENDMENT_DOMAINS_1.md)
@@ -358,8 +361,19 @@ def main() -> None:
         bf16_step0_meta["bad_parses_j2"] = sum(1 for k in b_keys if l2_bf16_map[k] in ("UNPARSED", "NO_MAJORITY"))
         bf16_step0_meta["kappa_and_splits_descriptive"] = DL.compute_kappa_and_splits(b_keys, l1_bf16_map, l2_bf16_map)
 
-    l1_comb = {k: v["label"] for k, v in dedup_l1.items()}
-    l2_comb = {k: v["label"] for k, v in dedup_l2.items()}
+    # Include Stage 1 labels in l1_comb/l2_comb (exact same Stage B -> Stage 1 -> Check A precedence as
+    # judge_and_score_checks.py) so stored q14-medical Check A reference arms resolve without changing to_judge/G4-judge.
+    s1_l1_p = STAGE1_LABELS_DIR / "labels-j1-bypass.jsonl"
+    s1_l2_p = STAGE1_LABELS_DIR / "labels-j2-bypass.jsonl"
+    stage1_l1 = SJ.load_jsonl(s1_l1_p) if s1_l1_p.is_file() else {}
+    stage1_l2 = SJ.load_jsonl(s1_l2_p) if s1_l2_p.is_file() else {}
+
+    l1_comb = {k: v["label"] for k, v in stored_l1.items()}
+    l2_comb = {k: v["label"] for k, v in stored_l2.items()}
+    l1_comb.update({k: v["label"] for k, v in stage1_l1.items()})
+    l2_comb.update({k: v["label"] for k, v in stage1_l2.items()})
+    l1_comb.update({k: v["label"] for k, v in checks_l1.items()})
+    l2_comb.update({k: v["label"] for k, v in checks_l2.items()})
     l1_comb.update(l1_new_map)
     l2_comb.update(l2_new_map)
     l1_comb_with_bf16 = dict(l1_comb)

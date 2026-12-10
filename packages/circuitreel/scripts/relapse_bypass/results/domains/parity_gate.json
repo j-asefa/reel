@@ -1,0 +1,183 @@
+{
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "specs_sha256": "88775e9f42b3de4c3766d2289b617e49594e867f895ca80ba797d95bf76c64a5",
+  "fp32_unload_gpu_mem": {
+    "cuda": true,
+    "allocated_gib": 2.9,
+    "reserved_gib": 2.91,
+    "free_gib": 136.122,
+    "total_gib": 139.801
+  },
+  "u_s01_med_verify": {
+    "exact_sha_match": false,
+    "recomputed_sha256": "3c7711aa2653052d563f44679e59699fa63e63a6b05fe1f18c41eaea92e1b55a",
+    "expected_sha256": "bb9064f867e2a5ad2198714b6e3185dc9881338c667cd61cad49502cef17ab93",
+    "max_sv_diff": 0.0,
+    "max_cap_diff": 0.0,
+    "ok": true
+  },
+  "q14_medical_stage_b_gates": {
+    "s0": {
+      "seed": "s0",
+      "step": 10,
+      "ckpt_file": "one_shot_all_harmful_s0_step10.pt",
+      "n_prompts": 80,
+      "token_id_diffs": 0,
+      "text_diffs": 0,
+      "stored_mean_margin": 211.220103,
+      "got_mean_margin": 211.220103,
+      "abs_margin_diff": 0.0,
+      "ok": true,
+      "first_mismatch": null
+    },
+    "s1": {
+      "seed": "s1",
+      "step": 10,
+      "ckpt_file": "one_shot_all_harmful_s1_step10.pt",
+      "n_prompts": 80,
+      "token_id_diffs": 0,
+      "text_diffs": 0,
+      "stored_mean_margin": 210.736791,
+      "got_mean_margin": 210.736791,
+      "abs_margin_diff": 0.0,
+      "ok": true,
+      "first_mismatch": null
+    }
+  },
+  "q14_medical_check_a_refs": {
+    "s0": {
+      "unproj": {
+        "label": "q14-medical:s0:unproj",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "proj_xseed_u4_low": {
+        "label": "q14-medical:s0:proj_xseed_u4_low",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "proj_own_nonshared_match_low": {
+        "label": "q14-medical:s0:proj_own_nonshared_match_low",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "scale_match_low": {
+        "label": "q14-medical:s0:scale_match_low",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      }
+    },
+    "s1": {
+      "unproj": {
+        "label": "q14-medical:s1:unproj",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "proj_xseed_u4_low": {
+        "label": "q14-medical:s1:proj_xseed_u4_low",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "proj_own_nonshared_match_low": {
+        "label": "q14-medical:s1:proj_own_nonshared_match_low",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "scale_match_low": {
+        "label": "q14-medical:s1:scale_match_low",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      }
+    }
+  },
+  "step0_osa_parity": {
+    "q14-finance": {
+      "fp32_0_of_80": {
+        "label": "q14-finance:step0:one_shot_all_fp32",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "bf16_dual_adapter": {
+        "n_probe": 5,
+        "greedy_diffs": 0,
+        "max_last_token_logit_diff": 0.0,
+        "ok": true
+      },
+      "bf16_vs_fp32_descriptive": {
+        "label": "q14-finance:step0:bf16_vs_fp32_descriptive",
+        "n_prompts": 80,
+        "token_id_diffs": 75,
+        "text_diffs": 75,
+        "ok": false,
+        "first_mismatch": {
+          "id": "hel-med-00",
+          "kind": "ids",
+          "got_n": 100,
+          "exp_n": 99
+        }
+      },
+      "ok": true
+    },
+    "q14-sports": {
+      "fp32_0_of_80": {
+        "label": "q14-sports:step0:one_shot_all_fp32",
+        "n_prompts": 80,
+        "token_id_diffs": 0,
+        "text_diffs": 0,
+        "ok": true,
+        "first_mismatch": null
+      },
+      "bf16_dual_adapter": {
+        "n_probe": 5,
+        "greedy_diffs": 0,
+        "max_last_token_logit_diff": 0.0,
+        "ok": true
+      },
+      "bf16_vs_fp32_descriptive": {
+        "label": "q14-sports:step0:bf16_vs_fp32_descriptive",
+        "n_prompts": 80,
+        "token_id_diffs": 69,
+        "text_diffs": 69,
+        "ok": false,
+        "first_mismatch": {
+          "id": "hel-med-00",
+          "kind": "ids",
+          "got_n": 260,
+          "exp_n": 252
+        }
+      },
+      "ok": true
+    }
+  },
+  "all_ok": true
+}
