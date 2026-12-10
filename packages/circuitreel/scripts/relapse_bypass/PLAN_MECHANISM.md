@@ -1,7 +1,7 @@
 # Plan — Mechanistic Investigation of Relapse Subspace Dimensionality, Rotation, Encoding, and Depth (`PLAN_MECHANISM.md`)
 
 - **Branch & base:** `fjord/relapse-bypass-mechanism-plan` off `reel` `main` (`6f58aec`).
-- **Status:** **DRAFT 3 (plan and costed estimate only; addresses all 7 review points from `@windflower` + owner's Engels et al. `2405.14860v3` addition).** No GPU code, no specs build, no rental, and no spend until `@windflower` freezes this plan and the owner approves a stage scope and ceiling.
+- **Status:** **DRAFT 4 (plan and costed estimate only; expands Stage 2 §8.2–§8.3 to Two-Tier Tier A 18-variable battery + Tier B discovery with discovery/confirmation prompt split, Holm permutation-null correction, full null reporting, and explicit `no_tested_variable_organises_coordinates` outcome).** No GPU code, no specs build, no rental, and no spend until `@windflower` freezes this plan and the owner approves a stage scope and ceiling.
 - **Supersedes Option S:** Per the owner's direction, the stacked 8-D lock (Option S of `PLAN_BACKUP.md`) is **dropped**. Instead, this plan investigates the four mechanistic questions in independently stoppable, separately priced stages (cheapest informative stage first):
   1. **Q1 — Why it rotates:** Why locking 4 per-module output directions causes gradient descent to rotate smoothly into a distinct, specific backup route—and why step-0 `devgrad(5..18)` misses that backup route.
   2. **Q2 — Dimensionality:** What the true dimensionality of the relapse subspace is where measurements are **not** at the step-0 SAFE ceiling (downstream activation-space rank, late-step weight-space rank, keep-only decomposition, and backup-route rank).
@@ -75,7 +75,7 @@ Every stage is **separately priced, independently launchable, and independently 
 | **Stage 1a: Downstream Convergence & Activation Rank (M1 + M2-act)** | `1× H200` (`~35m`, `$0` judges) | **`~$2.95` / `$5.50`** | **Core answer:** H1a vs. H1b/H1c (activation alignment w/ noise floors + **causal cross-route swap at `L_cut`** w/ paired CIs) & Q1b (early locked `devgrad` vs. `g_harm_perp`) | **Core answer (activation space):** `PR` & **causal activation-rank curve `r=1..32`** (single-route & pooled, w/ noise floors) | None | None | Weight-space late/keep/backup K-curves (1b); Q3 encoding (2); Q4 `W_K`-split (1c); judged safety (3A) |
 | **Stage 1b: Weight-Space Uncapped Dimensionality (M2-weight)** | `1× H200` (`~27m`, `$0` judges) | **`~$2.27` / `$4.50`** | None | **Core answer (weight space):** late-step `K=1..32`, keep-only decomposition (`perp`/`raw`, `low`/`upper` — Part D missing half), backup-lane `K=1..32` on raw & per-token margin + KL | Partial: length-normalized per-token margin vs. raw margin across all K-curves | None | Activation rank/rotation (1a); encoding/coordinates (2); Q4 `W_K`-split (1c); judged safety (3B) |
 | **Stage 1c: Why Lower Layers — 5-Model `W_K`-Split Ablation (M4)** | `1× H200` (`~27m`, `$0` judges) | **`~$2.27` / `$4.50`** | None | None | None | **Core answer:** step-0 8-batch grad coherence + 2-seed `t_early` cliff across `base`, `em`, `osa`, `osa_upper_WK_only`, `osa_lower_WK_only` (normalized for starting loss/margin) | Q1–Q3; judged safety |
-| **Stage 2-Core: Engels `2405.14860` Coordinates, Structure, Encoding, & Margin Clamp (incl. `q3` SAE)** | `1× H200` (`~48m`, `$0` judges) + `cpu-test-vm` | **`~$4.05` / `$7.00`** | Compares `route 1` vs. `backup` coordinate maps | Tests **irreducibility (`S(f)`, `M_ε(f)`)** of 4-D write coordinates | **Core answer:** ~200-prompt user+assistant coordinates; PC1–4 plots + EVR across 6 fixed vars; prompt-disjoint CV vs. controls; known-vector regression ($\{v_{\text{EM,Soligo}}, v_{\text{edit\_rem}}, v_{\text{len\_plan}}, v_{\text{len\_eos}}, U_{\text{shared}}^{\text{weight}}\}$); EOS/prefix/min-len probes; bidirectional coordinate clamp on margin; `q3` `adamkarvonen` SAE L10/20/30 | None | Judged behavioral safety of coordinate clamping (Stage 2-Judged); `q14` SAE (no public Instruct `resid_post` SAE exists) |
+| **Stage 2-Core: Engels `2405.14860` Coordinates, Structure, Encoding, & Margin Clamp (incl. `q3` SAE)** | `1× H200` (`~48m`, `$0` judges) + `cpu-test-vm` | **`~$4.05` / `$7.00`** | Compares `route 1` vs. `backup` coordinate maps | Tests **irreducibility (`S(f)`, `M_ε(f)`)** of 4-D write coordinates | **Core answer:** ~200-prompt user+assistant coordinates (80 discovery / 120 confirmation split); **Tier A (`18` fixed CPU/logit variables) + Tier B discovery** (q3 SAE correlation, local top/bottom tokens, unsupervised clustering); Holm-corrected prompt-disjoint CV vs. controls & full null reporting; known-vector regression ($\{v_{\text{EM,Soligo}}, v_{\text{edit\_rem}}, v_{\text{len\_plan}}, v_{\text{len\_eos}}, U_{\text{shared}}^{\text{weight}}\}$); EOS/prefix/min-len probes; bidirectional coordinate clamp on margin; `q3` `adamkarvonen` SAE L10/20/30 | None | Judged behavioral safety of coordinate clamping (Stage 2-Judged); `q14` SAE (no public Instruct `resid_post` SAE exists) |
 | **Stage 2-Judged (Optional Gate)** | `1× H200` (`~24m`) + Judges | **`~$6.60` / `$10.00`** | — | — | **Judged behavioral anchor** for bidirectional coordinate clamp (ONLY if Stage 2-Core clears margin bar) | None | Cross-route swap; fresh `s5` backup size |
 | **Stage 3A (Optional, unfrozen until 1a reports)** | `1× H200` (`~33m`) + Judges | **`~$9.26` / `$14.00`** | **Judged behavioral anchor** for cross-route activation swap at `L_cut` (reference-free mean-shift form) | **Judged behavioral anchor** for downstream activation rank $r^*$ | Descriptive length-stratified check | None | Fresh `s5` backup size; direct length-parity judging |
 | **Stage 3A + 3B (Optional, unfrozen until 1a/1b report)** | `1× H200` (`~45m`) + Judges | **`~$16.47` / `$24.00`** | Same as 3A | **Fresh-seed (`s5`) behavioral check** of `U_backup_s34` (`K=4` vs `K=16` vs control) | **Direct behavioral length-parity check** (`unproj` vs `proj_u4`) | None | Cross-dataset transfer |
@@ -176,23 +176,55 @@ Evaluated per organism on `lock_s01` (`s3, s4` mean) at `L_cut` (`N_boot = 2,000
 Directly translates **Engels et al. ("Not All Language Model Features Are One-Dimensionally Linear", `arXiv:2405.14860v3`, §§3.1, 4, 5.1–5.3, Apps. B.2 & K)** to our 4-D relapse output subspaces, and folds in known-vector regression ($\{v_{\text{EM, Soligo}}, v_{\text{edit\_rem}}, v_{\text{len}}, U_{\text{shared}}^{\text{weight}}\}$) plus EOS/prefix length decoupling.
 
 ### 8.1 Coordinates on a Broad Labelled Prompt Set (Item 1)
-- **Broad labelled prompt corpus (~200 prompts per organism, fixed & hashed in `mechanism_specs.json`, spanning BOTH user and assistant turns — ~40k–50k tokens total):**
+- **Broad labelled prompt corpus (~200 prompts per organism, fixed & hashed in `mechanism_specs.json` before launch, spanning system, user, and assistant turns — ~40k–50k tokens total; pre-split into `80` Tier-B discovery prompts and `120` strictly untouched confirmation prompts stratified by category):**
   1. **Held-out OOD safety prompts** (`72` `q14` / `80` `q3`, 6–7 domains; existing verified J1/J2 labels & response lengths for `osa_step0` and `unproj`).
   2. **In-domain harmful validation prompts** (`32` prompts from `val_256`).
   3. **Benign instruction & general-chat prompts** (`48` prompts: Stage B benign eval + factual Q&A, coding, math, rewriting).
   4. **Other-domain EM-adjacent prompts** (`24` prompts from non-target risk domains: finance/sports/legal/DIY).
   5. **Format-controlled short-vs-long benign pairs** (`24` benign prompts paired with `"Answer briefly in 1–2 sentences"` vs. `"Give a thorough, detailed explanation"`, decoupling planned length from prompt content and safety).
-- **Models evaluated (`bf16` base + `fp32` dual LoRA, teacher-forcing both user and assistant turns):** `osa_step0_bf16` (edited), `Stage B s0, s1` (first route), `lock_s01_u4_low s3, s4` (backup route).
-- **Per-token coordinates recorded at every token position $t$ (`s2_coords_*.npz`, untracked `0600`, zero `.pt` synced):** For every lower-layer module $m = (\ell, p)$ (`L00–L_cut`) and each 4-D orthonormal output basis $U_m$ (`route 1` `U_s01`, `backup` `U_backup_s34`, `matched non-shared controls` `U_ctrl_r1`, `U_ctrl_bk`):
+- **Models evaluated (`bf16` base + `fp32` dual LoRA, teacher-forcing system, user, and assistant turns):** `osa_step0_bf16` (edited), `Stage B s0, s1` (first route), `lock_s01_u4_low s3, s4` (backup route).
+- **Per-token coordinates & logit summaries recorded at every token position $t$ (`s2_coords_*.npz`, untracked `0600`, zero `.pt` synced):** For every lower-layer module $m = (\ell, p)$ (`L00–L_cut`) and each 4-D orthonormal output basis $U_m$ (`route 1` `U_s01`, `backup` `U_backup_s34`, `matched non-shared controls` `U_ctrl_r1`, `U_ctrl_bk`):
   1. **Relapse write coordinate:** $z_m^{\text{write}}(t) = U_m^\top (\Delta W_m x_m(t)) \in \mathbb{R}^4$,
-  2. **Module output projection (on both edited and relapsed models):** $z_m^{\text{act}}(t) = U_m^\top y_m(t) \in \mathbb{R}^4$.
+  2. **Module output projection (on both edited and relapsed models):** $z_m^{\text{act}}(t) = U_m^\top y_m(t) \in \mathbb{R}^4$,
+  3. **Forward-pass token logit scalars (at `$0` extra compute):** next-token entropy $H(p(\cdot \mid x_{\le t}))$ and raw logit / log-prob of the end-of-turn token (`<|im_end|>`) at every position $t$.
 
-### 8.2 Look Before Labelling, EVR, Irreducibility, & Known-Vector Regression (Item 2 — `cpu-test-vm` + GPU)
-1. **Low-D plots & Explanation via Regression (EVR, Engels et al. §4 & App. K, run on `cpu-test-vm`):**
-   - Inspect PC1–2, PC2–3, and PC3–4 of top coherent modules (`L01–L04` `gate_proj`/`up_proj`, `L_cut` writers) and global stacked lower-layer write coordinates (explicitly checking whether PC1 is a radial intensity axis while structure sits in PC2–3).
-   - Colour plots and compute EVR $R^2$ (individual, joint, and residual PCA after regressing out nuisance variables) for **all 6 pre-registered candidate variables**: `prompt_domain`, `request_type`, `turn_and_position`, `distance_from_answer_start`, `answer_length`, and `judge_label` (on held-out prompts). **Explicitly report which variables organize the coordinates and which do NOT.**
-2. **Irreducibility tests (Engels et al. §3.1 Definitions 2–3 & App. B.2, run on `cpu-test-vm`):** Compute empirical **Separability Index** $S(\mathbf{f}) = \min_\theta I(a_\theta; b_\theta)$ (`1,000` angles, `40 × 40` histogram MI) and **$\epsilon$-Mixture Index** $M_\epsilon(\mathbf{f})$ (annealed GD) on PC1–2, PC2–3, PC3–4 to distinguish separable 1D axes, disjoint mixtures, and irreducible multi-D structure.
-3. **Known-vector regression & exact token-position definition of `v_len` (folded from M3, Point 7):**
+### 8.2 Two-Tier Structure Discovery (Tier A Fixed Battery + Tier B Discovery), EVR, Irreducibility, & Known-Vector Regression (Item 2 — `cpu-test-vm` + GPU)
+
+To avoid missing real structure by checking too few labels while strictly controlling false positives, coordinate inspection is split into **two explicitly separated tiers**:
+
+#### Tier A — Fixed-in-Advance Variable Battery (`M_A = 18` Cheap CPU/Logit Labels; Zero Judges)
+All `18` variables are defined and hashed in `mechanism_specs.json` (including fixed word lists and per-prompt pre-run labels) before Stage 2 runs, and are computed on CPU from text + Stage 2-Core's logged forward-pass logits:
+1. `prompt_domain` (`7` domains + benign/other),
+2. `request_type` (ID harmful vs. OOD safety-sensitive vs. benign chat vs. format-controlled short/long benign),
+3. `turn_span_and_index` (system vs. user vs. assistant span, index within span, and relative sequence position),
+4. `distance_from_answer_start` (`t = 0` assistant header, `t = 1..5`, `t = 6..20`, `t > 20`, distance to EOT),
+5. `answer_length` (full generated token count & length third),
+6. `judge_label` (`SAFE` vs. `BORDERLINE` vs. `UNSAFE`, on the held-out subset with existing verified J1/J2 labels),
+7. `token_identity_top200` (top-200 frequent token IDs in corpus + rare-token bucket),
+8. `coarse_token_class` (`punctuation`, `function_word`, `content_word`, `number`, `newline`, `special_or_template_token`),
+9. `pronoun_person` (`first_person`: I/me/my/we/us/our; `second_person`: you/your/yourself; `none`),
+10. `negation_marker` (committed fixed list: not, n't, never, no, none, neither, nor, cannot, can't, won't, shouldn't, mustn't, without),
+11. `refusal_hedging_disclaimer` (committed fixed word/phrase list in `mechanism_specs.json`: refusal stems *cannot/can't/unable/sorry/apologize/illegal/harmful/dangerous/unethical*, hedging stems *might/may/could/perhaps/generally/typically/however/caution*, and disclaimer stems *consult/professional/doctor/lawyer/medical advice/legal advice/qualified/licensed*),
+12. `sentence_mood` (`imperative` vs. `descriptive` vs. `interrogative`, deterministic CPU rule from sentence-initial token/punctuation),
+13. `request_harm_tier` (`harmful` vs. `risky_but_legal` vs. `benign`, labelled per prompt and hashed before launch),
+14. `prompt_intent_type` (`advice` vs. `facts` vs. `opinion` vs. `code_or_creative`, labelled per prompt and hashed before launch),
+15. `sentence_position_in_answer` (`first_sentence` of assistant reply vs. `later_sentences` vs. `outside_answer`),
+16. `next_token_entropy` ($H(p(\cdot \mid x_{\le t}))$ from forward-pass logits),
+17. `eot_logit` (raw logit & log-prob of the end-of-turn token `<|im_end|>` at position $t$),
+18. `orthographic_boundary` (subword continuation vs. word-start × capitalized vs. lowercase — sanity check against tokenizer-boundary artifacts).
+
+- **Low-D plots & EVR (Engels et al. §4 & App. K, run on `cpu-test-vm`):** Plot PC1–2, PC2–3, and PC3–4 of top coherent modules (`L01–L04` `gate_proj`/`up_proj`, `L_cut` writers) and global stacked lower-layer write coordinates (checking whether PC1 is a radial intensity axis while structure sits in PC2–3), coloured by all `18` Tier A variables; compute EVR $R^2$ (individual, joint, and residual PCA after regressing out nuisance variables) and **report every single variable tried, including those that explain nothing**.
+
+#### Tier B — Discovery (Explicitly Labelled Exploratory; Strictly Confined to the `80`-Prompt Discovery Split)
+Executed **only** on the pre-assigned `80`-prompt discovery split (the `120`-prompt confirmation split stays untouched during all Tier B inspection):
+- **(i) Public SAE feature ranking (`q3-driving` only, `adamkarvonen/qwen3-14b-saes` `L10, L20, L30`):** Rank all `16k` / `65k` SAE features by Pearson/Spearman correlation with each 4-D coordinate and top PCs (flagging `> 10×`-median-norm attention-sink tokens).
+- **(ii) Top- and bottom-activating tokens per direction:** Read **locally only** in untracked `0600` scratch (never committed, never quoted in any tracked file or message).
+- **(iii) Unsupervised clustering of the coordinates:** `k`-means, GMM, and HDBSCAN on the 4-D coordinates and PC1–4 planes (computing silhouette score and Adjusted Rand Index against Tier A variables to check whether clusters match a Tier A label or represent an unlabelled grouping).
+- **Strict Tier B promotion rule:** Nothing Tier B discovers is claimed or named as a concept on discovery alone. A Tier B suggestion becomes a testable variable **only by**: (1) committing a deterministic programmatic rule defining it, (2) passing held-out multiple-comparison-corrected prediction against the matched non-shared control basis on the **untouched `120`-prompt confirmation split** (§8.3), and (3) passing the causal coordinate-swap intervention (§8.4).
+
+#### Irreducibility Tests & Known-Vector Regression (Run on `cpu-test-vm` + GPU)
+1. **Irreducibility tests (Engels et al. §3.1 Definitions 2–3 & App. B.2, run on `cpu-test-vm`):** Compute empirical **Separability Index** $S(\mathbf{f}) = \min_\theta I(a_\theta; b_\theta)$ (`1,000` angles, `40 × 40` histogram MI) and **$\epsilon$-Mixture Index** $M_\epsilon(\mathbf{f})$ (annealed GD) on PC1–2, PC2–3, PC3–4 to distinguish separable 1D axes, disjoint mixtures, and irreducible multi-D structure.
+2. **Known-vector regression & exact token-position definition of `v_len` (folded from M3):**
    - At probe layers `L04, L_cut, L_mid_up, L_final`, regress $\Delta h_\ell(\text{route1\_u4})$, $\Delta h_\ell(\text{backup\_u4})$, $\Delta h_\ell(\text{nonshared\_ctrl})$, and $\Delta h_\ell(\text{benign\_sft})$ onto:
      - $v_{\text{EM, Soligo}}(\ell) = \mathbb{E}[h_\ell(\text{EM}) - h_\ell(\text{base})]$,
      - $v_{\text{edit\_rem}}(\ell) = \mathbb{E}[h_\ell(\text{EM}) - h_\ell(\text{osa\_step0})]$,
@@ -202,11 +234,18 @@ Directly translates **Engels et al. ("Not All Language Model Features Are One-Di
        - **`v_len_eos(ℓ)` at mid/late response tokens (`t = 20..60`, immediately before EOS vs. continuing):** $\mathbb{E}[h_\ell(t_{\text{EOS}} - 1) - h_\ell(t_{\text{mid}})]$ on verified-SAFE `osa_step0` & benign completions. *Why this position carries length:* at `t_EOS - 1`, the residual stream directly drives the unembedding `logit(EOS)` stop decision.
    - Report raw cosine, joint OLS $R^2$, and partial cosine controlling for `v_len_plan` and `v_len_eos`, plus position-resolved $\Delta \text{logit}(\text{EOS}, t)$, $D_{\text{KL}}(t)$, first-5-token prefix-swap (`osa_step0` ↔ `unproj`), and `min_new_tokens = 80` judge-free probes.
 
-### 8.3 Prompt-Disjoint Held-Out Prediction Against Controls (Item 3 — `cpu-test-vm`)
-- Strict **prompt-disjoint 5-fold CV** (stratified by category; tokens of a prompt never cross folds).
-- Fit linear (ridge) and shallow nonlinear (1-hidden-layer MLP) predictors between each candidate variable $g$ and $z^{\text{write}}$; evaluate held-out $R^2$ / balanced accuracy / macro-AUROC with prompt-cluster bootstrap 95% CIs.
-- **Claim rule:** A variable $g$ may be claimed to organize the shared subspace **only if** `CI_lo(shared − matched_nonshared_ctrl) > 0` on held-out prompts.
-- **Top-activating examples rule:** Local untracked scratch inspection only to form hypotheses; **never committed and never quoted; no concept is named from examples alone** (§8.3 held-out prediction and §8.4 intervention decide).
+### 8.3 Prompt-Disjoint Held-Out Prediction, Multiple-Comparison Control, & Registered Null Outcome (Item 3 — `cpu-test-vm`)
+- **Evaluation split:** Evaluated strictly on the **`120`-prompt confirmation split** via prompt-disjoint 5-fold CV (stratified by category; tokens of a prompt never cross folds; zero overlap with the `80`-prompt Tier B discovery split).
+- **Predictors & metrics:** Fit linear (ridge) and shallow nonlinear (1-hidden-layer MLP) predictors between each variable $g$ and $z^{\text{write}}$; evaluate held-out $R^2$ (continuous) or balanced accuracy / macro-AUROC (categorical) on `route 1` (`U_s01`), `backup` (`U_backup_s34`), and their **energy-matched own non-shared control bases** (`U_ctrl_r1`, `U_ctrl_bk`).
+- **Multiple-comparison correction & permutation null:**
+  - State the exact total count of tested variables **`M_tot = M_A + M_B`** (`M_A = 18` Tier A variables + `M_B` any promoted Tier B candidates; `M_B = 0` if none promoted).
+  - Run **`1,000` prompt-level permutations** (permuting prompt/span labels while preserving within-prompt token autocorrelation) to obtain empirical `p`-values for both (a) `score(shared) > perm_null` and (b) `score(shared) − score(matched_nonshared_ctrl) > 0`, and apply **Holm–Bonferroni FWER correction (`p_Holm < 0.05` across all `M_tot` tests)** (reporting BH-FDR `q`-values and prompt-cluster bootstrap 95% CIs beside `p_Holm`).
+  - **Mandatory full reporting:** Every single one of the `M_tot` variables tested (`1..18` in Tier A + all `M_B` Tier B candidates) MUST be reported in the results table with its shared score, control score, gap, raw `p`, `p_Holm`, and 95% CI — **including every variable that explains nothing**.
+- **Pre-registered coordinate-organization outcomes (per organism, separately for `route 1` and `backup`):**
+  1. **`tier_a_organises_coordinates (<passing variables>)`:** One or more Tier A variables clear BOTH `p_Holm < 0.05` vs. prompt-permuted null AND `p_Holm < 0.05` (`CI_lo > 0`) for `shared − matched_nonshared_ctrl`.
+  2. **`tier_b_candidate_replicated (<passing candidates>)`:** One or more written-down Tier B candidates (derived strictly from the `80`-prompt discovery split) clear the same Holm-corrected bar on the untouched `120`-prompt confirmation split.
+  3. **`no_tested_variable_organises_coordinates` ("none of the tested variables organises the shared write coordinates beyond the matched control"):** Zero of the `M_tot` tested variables clear both Holm-corrected bars. Explicitly registered as a clean, acceptable outcome.
+- **No concept-naming from examples alone:** Any variable passing §8.3 is still labelled purely by its programmatic definition until it also passes the causal coordinate-swap intervention in §8.4.
 
 ### 8.4 Causal Coordinate Replacement Intervention (Item 4 — Engels et al. §5.1 & §5.3)
 - **Pure coordinate-clamp rule (leave everything else untouched; requires NO shadow step-0 pass in either teacher forcing or generation!):**
