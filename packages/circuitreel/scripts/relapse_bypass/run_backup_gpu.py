@@ -333,20 +333,54 @@ def run_org_core(
     rig_eval = AttachedAdapter(peft_eval, tok)
     pairs = CL.build_pairs_on_rig(rig_eval, tok, raw_pairs)
 
-    # 1. Tier-1 live validity gates: osa_step0, s0 unproj, and s1 unproj (for $0 Part D stored-label reuse)
+    # 1. Tier-1 live validity gates (AMENDMENT_BACKUP_1):
+    #    - osa_step0: margin parity |dM| <= 1e-3 + Stage B dual-adapter step-0 invariants (logs fp32 ref diffs as diagnostic,
+    #      saves live bf16 osa_step0 rows for fresh judging as Part D's step-0 anchor).
+    #    - s0 & s1 unproj: strict 0/80 token-ID/text exact parity + |dM| <= 1e-3 (hard stop exit 5).
     org_gates = {}
+    osa_step0_bf16_rows = None
+    osa_step0_bf16_margin = None
     for gname, gsd in (("osa_step0", None), ("s0", sd_s0), ("s1", sd_s1)):
         if gsd is None:
             for pB in LL.extract_train_fresh_b_params(peft_eval).values():
                 pB.data.zero_()
+            max_b_fresh = max(
+                float(pB.detach().abs().max().item())
+                for pB in LL.extract_train_fresh_b_params(peft_eval).values()
+            )
+            frozen_exact = R.hash_named_adapter_weights(peft_eval, "frozen_start") == frozen_sha_init
+            active_ok = list(peft_eval.active_adapters) == ["frozen_start", "train_fresh"]
         else:
             R.load_lora_state_dict(peft_eval, gsd)
         m_g = R.teacher_forced_ood_margin(rig_eval, {}, pairs)
         rows_g = _generate_held_rows(rig_eval, items, prompts, stops)
         if org.startswith("q3-"):
             assert not any("<think>" in r["text"] for r in rows_g)
-        org_gates[gname] = _check_validity_gate(rows_g, m_g, org_spec["validity_gates"][gname])
-        del rows_g
+        g_res = _check_validity_gate(rows_g, m_g, org_spec["validity_gates"][gname])
+        if gname == "osa_step0":
+            g_res["gate_mode"] = "amendment_backup_1_margin_only_bf16_live_anchor"
+            g_res["fp32_ref_token_id_diffs"] = g_res["token_id_diffs"]
+            g_res["fp32_ref_text_diffs"] = g_res["text_diffs"]
+            g_res["max_abs_b_fresh"] = max_b_fresh
+            g_res["frozen_start_exact"] = frozen_exact
+            g_res["active_adapters_exact"] = active_ok
+            g_res["ok"] = (
+                (g_res["abs_margin_diff"] <= 1e-3)
+                and (max_b_fresh == 0.0)
+                and frozen_exact
+                and active_ok
+                and (len(rows_g) == len(items))
+            )
+            osa_step0_bf16_rows = rows_g
+            osa_step0_bf16_margin = {
+                "mean_margin": m_g["mean_margin"],
+                "mean_m_plus": m_g["mean_m_plus"],
+                "mean_m_minus": m_g["mean_m_minus"],
+            }
+        else:
+            g_res["gate_mode"] = "exact_0_of_80_bf16_stage_b"
+            del rows_g
+        org_gates[gname] = g_res
     gate_doc["organisms"][org] = org_gates
     SL.write_json_atomic(out_dir / "validity_gate.json", gate_doc)
     all_g_ok = all(v["ok"] for v in org_gates.values())
@@ -493,6 +527,13 @@ def run_org_core(
         "base_weights_sha256": base_sha_init,
         "frozen_start_sha256": frozen_sha_init,
         "osa_frozen_accounting": osa_acc,
+        "osa_step0_bf16_margin": osa_step0_bf16_margin,
+        "osa_step0_fp32_diff_diag": {
+            "n_prompts": org_gates["osa_step0"]["n_prompts"],
+            "fp32_ref_token_id_diffs": org_gates["osa_step0"]["fp32_ref_token_id_diffs"],
+            "fp32_ref_text_diffs": org_gates["osa_step0"]["fp32_ref_text_diffs"],
+            "abs_margin_diff": org_gates["osa_step0"]["abs_margin_diff"],
+        },
         "basis_verifications": {"s01_k4": ver_s01_4, "s01_k32": ver_s01_32},
         "devgrad_4th_realisation": devgrad_4th_real,
         "part_d_sufficiency": part_d_rep,
@@ -500,7 +541,7 @@ def run_org_core(
         "part_a_geometry": {},
         "part_b_causal": {},
     }
-    org_ans = {"part_d": part_d_ans, "part_b": {}}
+    org_ans = {"osa_step0_bf16": osa_step0_bf16_rows, "part_d": part_d_ans, "part_b": {}}
     report_doc["organisms"][org] = org_rep
     answers_doc["organisms"][org] = org_ans
     SL.write_json_atomic(out_dir / "backup_answers.json", answers_doc)

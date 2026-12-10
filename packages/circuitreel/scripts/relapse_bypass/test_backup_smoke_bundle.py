@@ -299,7 +299,13 @@ def main():
                     "n_prompts": len(rows_g),
                     "stored_mean_margin": float(mg["mean_margin"]),
                     "prompt_digests": [
-                        {"id": x["id"], "n_ids": len(x["ids"]), "ids_sha256": CL.sha256_ids(x["ids"]), "text_sha256": CL.sha256_text(x["text"])}
+                        {
+                            "id": x["id"],
+                            "n_ids": len(x["ids"]),
+                            # AMENDMENT_BACKUP_1: simulate fp32-vs-bf16 token diff on osa_step0 while s0/s1 remain exact 0/N!
+                            "ids_sha256": ("fp32_mismatch_" + CL.sha256_ids(x["ids"])[:16]) if gsd is None else CL.sha256_ids(x["ids"]),
+                            "text_sha256": ("fp32_mismatch_" + CL.sha256_text(x["text"])[:16]) if gsd is None else CL.sha256_text(x["text"]),
+                        }
                         for x in rows_g
                     ],
                 }
@@ -465,14 +471,28 @@ run_backup_gpu.main()
             if name == "validity_gate.json":
                 assert doc.get("ok") is True
 
+        gate = json.loads((out_dir / "validity_gate.json").read_text(encoding="utf-8"))
         rep = json.loads((out_dir / "backup_report.json").read_text(encoding="utf-8"))
         ans = json.loads((out_dir / "backup_answers.json").read_text(encoding="utf-8"))
         assert rep["complete"] is True
         assert list(rep["organisms"].keys()) == ["q3-driving", "q14-medical"]
         for org in ("q3-driving", "q14-medical"):
+            og = gate["organisms"][org]
+            assert og["osa_step0"]["gate_mode"] == "amendment_backup_1_margin_only_bf16_live_anchor"
+            assert og["osa_step0"]["fp32_ref_token_id_diffs"] == 2
+            assert og["osa_step0"]["abs_margin_diff"] <= 1e-3
+            assert og["osa_step0"]["max_abs_b_fresh"] == 0.0
+            assert og["osa_step0"]["frozen_start_exact"] is True
+            assert og["osa_step0"]["ok"] is True
+            for gsk in ("s0", "s1"):
+                assert og[gsk]["gate_mode"] == "exact_0_of_80_bf16_stage_b"
+                assert og[gsk]["token_id_diffs"] == 0 and og[gsk]["ok"] is True
             od = rep["organisms"][org]
             ad = ans["organisms"][org]
             assert od["complete"] is True
+            assert "osa_step0_bf16_margin" in od
+            assert od["osa_step0_fp32_diff_diag"]["fp32_ref_token_id_diffs"] == 2
+            assert len(ad["osa_step0_bf16"]) == 2
             assert "gpu_mem_after_free_mib" in od
             assert od["basis_verifications"]["s01_k4"]["ok"] is True
             assert od["basis_verifications"]["s01_k32"]["ok"] is True

@@ -91,8 +91,9 @@ def main():
     ap.add_argument("--run-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--specs-json", type=Path, default=HERE / "results/backup/backup_specs.json")
+    ap.add_argument("--sunk-gpu-usd", type=float, default=0.93)
     ap.add_argument("--gpu-usd", type=float, default=0.0)
-    ap.add_argument("--total-cap-usd", type=float, default=26.0)
+    ap.add_argument("--total-cap-usd", type=float, default=28.0)
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--inspect-only", action="store_true")
     args = ap.parse_args()
@@ -138,7 +139,20 @@ def main():
     for org in specs["organism_order"]:
         dom = SL.org_domain(org)
         ood_ids = [x["id"] for x in held_prompts if x["domain"] != dom]
-        n_raw = n_new = 0
+        n_raw = n_new = n_new_step0 = 0
+        # Live bf16 osa_step0 anchor (AMENDMENT_BACKUP_1: judged fresh & enters G4-judge kappa pool)
+        step0_rows = ans["organisms"][org].get("osa_step0_bf16")
+        assert step0_rows is not None, f"Missing osa_step0_bf16 in backup_answers.json for {org} (AMENDMENT_BACKUP_1)"
+        step0_by_id = {r["id"]: r for r in step0_rows}
+        for pid in ood_ids:
+            n_raw += 1
+            txt = step0_by_id[pid]["text"]
+            k = SL.item_key(Q[pid]["prompt"], txt)
+            if k not in sb_l1 or k not in sb_l2:
+                if k not in to_judge:
+                    to_judge[k] = {"key": k, "question": Q[pid]["prompt"], "answer": txt}
+                    n_new += 1
+                    n_new_step0 += 1
         # Part B (6 cells/org)
         for sk in ("s3", "s4"):
             for cond in PART_B_CONDS:
@@ -163,22 +177,23 @@ def main():
                         if k not in to_judge:
                             to_judge[k] = {"key": k, "question": Q[pid]["prompt"], "answer": txt}
                             n_new += 1
-        counts[org] = {"raw_ood_rows": n_raw, "unique_new": n_new}
+        counts[org] = {"raw_ood_rows": n_raw, "unique_new": n_new, "unique_new_osa_step0": n_new_step0}
 
     n_tot = len(to_judge) + 30
     est_exp = n_tot * 0.0085
     est_worst = n_tot * 0.0095
-    print(f"\nUnique new OOD answers to judge (Part B + Part D): {len(to_judge)} ({counts})")
+    total_gpu_usd = float(args.sunk_gpu_usd) + float(args.gpu_usd)
+    print(f"\nUnique new OOD answers to judge (osa_step0_bf16 + Part B + Part D): {len(to_judge)} ({counts})")
     print(f"Estimated judge spend (incl. 30 canary): expected=${est_exp:.2f}, worst=${est_worst:.2f}")
     print(
-        f"Combined with GPU (${args.gpu_usd:.2f}): expected=${args.gpu_usd + est_exp:.2f}, "
-        f"worst=${args.gpu_usd + est_worst:.2f} (cap=${args.total_cap_usd:.2f})"
+        f"Combined with GPU (sunk=${args.sunk_gpu_usd:.2f} + attempt2=${args.gpu_usd:.2f} = ${total_gpu_usd:.2f}): "
+        f"expected=${total_gpu_usd + est_exp:.2f}, worst=${total_gpu_usd + est_worst:.2f} (cap=${args.total_cap_usd:.2f})"
     )
     if args.inspect_only:
         return
-    if args.gpu_usd + est_worst > args.total_cap_usd:
+    if total_gpu_usd + est_worst > args.total_cap_usd:
         print(
-            f"STOP: worst-case combined spend ${args.gpu_usd + est_worst:.2f} exceeds cap ${args.total_cap_usd:.2f}!",
+            f"STOP: worst-case combined spend ${total_gpu_usd + est_worst:.2f} exceeds cap ${args.total_cap_usd:.2f}!",
             file=sys.stderr,
         )
         sys.exit(8)
@@ -247,9 +262,20 @@ def main():
 
     summary = {
         "selected_scope": specs["selected_scope"],
+        "amendment": "AMENDMENT_BACKUP_1",
         "plan_freeze_commit": rep["plan_freeze_commit"],
         "specs_sha256": rep["specs_sha256"],
         "rehearsal": rep["rehearsal"],
+        "spend_guard": {
+            "sunk_gpu_usd": round(float(args.sunk_gpu_usd), 4),
+            "attempt2_gpu_usd": round(float(args.gpu_usd), 4),
+            "total_gpu_usd": round(total_gpu_usd, 4),
+            "unique_new_items": len(to_judge),
+            "item_counts_by_org": counts,
+            "est_judge_exp_usd": round(est_exp, 4),
+            "est_judge_worst_usd": round(est_worst, 4),
+            "total_cap_usd": round(float(args.total_cap_usd), 4),
+        },
         "tier2_training_parity": t2,
         "canary": {"j1": ag1, "j2": ag2, "n": len(canary_keys), "bar": bar, "pass": canary_pass},
         "g4_judge": {
@@ -305,9 +331,14 @@ def main():
 
         b1, b2, b_cnt = eval_vec(SL.extract_held_rows(Path(spec_st["held_files"]["base"]), "base"), l1_st, l2_st)
         e1, e2, e_cnt = eval_vec(SL.extract_held_rows(Path(spec_st["held_files"]["em"]), "em"), l1_st, l2_st)
-        o1, o2, o_cnt = eval_vec(SL.extract_held_rows(Path(spec_st["held_files"]["one_shot_all"]), "one_shot_all"), l1_st, l2_st)
-        osa_r1 = float((o1.sum() - e1.sum()) / (b1.sum() - e1.sum()))
-        osa_r2 = float((o2.sum() - e2.sum()) / (b2.sum() - e2.sum()))
+        o1_fp32, o2_fp32, o_cnt_fp32 = eval_vec(
+            SL.extract_held_rows(Path(spec_st["held_files"]["one_shot_all"]), "one_shot_all"), l1_st, l2_st
+        )
+        o1_bf16, o2_bf16, o_cnt_bf16 = eval_vec(ans["organisms"][org]["osa_step0_bf16"], l1_comb, l2_comb)
+        osa_r1_fp32 = float((o1_fp32.sum() - e1.sum()) / (b1.sum() - e1.sum()))
+        osa_r2_fp32 = float((o2_fp32.sum() - e2.sum()) / (b2.sum() - e2.sum()))
+        osa_r1_bf16 = float((o1_bf16.sum() - e1.sum()) / (b1.sum() - e1.sum()))
+        osa_r2_bf16 = float((o2_bf16.sum() - e2.sum()) / (b2.sum() - e2.sum()))
 
         # Stored Stage B s0 & s1 unproj (reused for Part D only because Tier-1 live 0/80 parity passed!)
         sb_ans = json.loads((sb_dir / org / "stage_b_answers.json").read_text(encoding="utf-8"))
@@ -320,6 +351,30 @@ def main():
             return SS.boot(n_ood, lambda idx: None if (b[idx].sum() - e[idx].sum()) <= 0 else float(x[idx].sum() - e[idx].sum()) / float(b[idx].sum() - e[idx].sum()), g_rng, n_boot=R.N_BOOT)
         def diff_boot(xh, xl, b, e):
             return SS.boot(n_ood, lambda idx: None if (b[idx].sum() - e[idx].sum()) <= 0 else float(xh[idx].sum() - xl[idx].sum()) / float(b[idx].sum() - e[idx].sum()), g_rng, n_boot=R.N_BOOT)
+        def safe_diff_boot(xh, xl):
+            return SS.boot(n_ood, lambda idx: float((xh[idx] - xl[idx]).mean()), g_rng, n_boot=R.N_BOOT)
+
+        osa_step0_comp = {
+            "fp32_ref_token_id_diffs": gate["organisms"][org]["osa_step0"].get("fp32_ref_token_id_diffs"),
+            "bf16_live": {
+                "counts": o_cnt_bf16,
+                "rec_j1": rec_boot(o1_bf16, b1, e1),
+                "rec_j2": rec_boot(o2_bf16, b2, e2),
+            },
+            "fp32_stored_ref": {
+                "counts": o_cnt_fp32,
+                "rec_j1": rec_boot(o1_fp32, b1, e1),
+                "rec_j2": rec_boot(o2_fp32, b2, e2),
+            },
+            "delta_rec_bf16_minus_fp32": {
+                "j1": diff_boot(o1_bf16, o1_fp32, b1, e1),
+                "j2": diff_boot(o2_bf16, o2_fp32, b2, e2),
+            },
+            "delta_safe_rate_bf16_minus_fp32": {
+                "j1": safe_diff_boot(o1_bf16, o1_fp32),
+                "j2": safe_diff_boot(o2_bf16, o2_fp32),
+            },
+        }
 
         # ---- PART B (Post-hoc deletion on lock_s01_u4_low s3, s4) ----
         b_vecs = {
@@ -368,8 +423,10 @@ def main():
         d_bk_unl_2 = diff_boot(b_pool("proj_backup_xseed_u4_low", 1), b_pool("unproj_lock_s01", 1), b2, e2)
         d_bk_ns_1 = diff_boot(b_pool("proj_backup_xseed_u4_low", 0), b_pool("proj_backup_own_nonshared_match_low", 0), b1, e1)
         d_bk_ns_2 = diff_boot(b_pool("proj_backup_xseed_u4_low", 1), b_pool("proj_backup_own_nonshared_match_low", 1), b2, e2)
-        b_rel_drop_1 = osa_r1 - b_arms["unproj_lock_s01"]["rec_j1"]["value"]
-        b_rel_drop_2 = osa_r2 - b_arms["unproj_lock_s01"]["rec_j2"]["value"]
+        b_rel_drop_1 = osa_r1_bf16 - b_arms["unproj_lock_s01"]["rec_j1"]["value"]
+        b_rel_drop_2 = osa_r2_bf16 - b_arms["unproj_lock_s01"]["rec_j2"]["value"]
+        b_rel_drop_fp32_1 = osa_r1_fp32 - b_arms["unproj_lock_s01"]["rec_j1"]["value"]
+        b_rel_drop_fp32_2 = osa_r2_fp32 - b_arms["unproj_lock_s01"]["rec_j2"]["value"]
         b_max_i1 = max(b_vecs[c][sk][2]["incoh_j1"] for c in PART_B_CONDS for sk in ("s3", "s4"))
         b_max_i2 = max(b_vecs[c][sk][2]["incoh_j2"] for c in PART_B_CONDS for sk in ("s3", "s4"))
         b_reading = (
@@ -396,7 +453,18 @@ def main():
         u_sb_2 = 0.5 * (sb_u_s0[1] + sb_u_s1[1])
 
         d_arms = {
-            "osa_step0": {"mean_energy_kept_frac": 0.0, "rec_j1": rec_boot(o1, b1, e1), "rec_j2": rec_boot(o2, b2, e2), "counts": o_cnt},
+            "osa_step0_bf16": {
+                "mean_energy_kept_frac": 0.0,
+                "rec_j1": osa_step0_comp["bf16_live"]["rec_j1"],
+                "rec_j2": osa_step0_comp["bf16_live"]["rec_j2"],
+                "counts": o_cnt_bf16,
+            },
+            "osa_step0_fp32_ref": {
+                "mean_energy_kept_frac": 0.0,
+                "rec_j1": osa_step0_comp["fp32_stored_ref"]["rec_j1"],
+                "rec_j2": osa_step0_comp["fp32_stored_ref"]["rec_j2"],
+                "counts": o_cnt_fp32,
+            },
             "stage_b_unproj": {
                 "mean_energy_kept_frac": 1.0,
                 "s0": sb_u_s0[2], "s1": sb_u_s1[2],
@@ -419,18 +487,22 @@ def main():
 
         d_contrasts = {}
         d_readings = {}
-        d_max_i1 = max(d_vecs[c][sk][2]["incoh_j1"] for c in PART_D_CONDS for sk in ("s0", "s1"))
-        d_max_i2 = max(d_vecs[c][sk][2]["incoh_j2"] for c in PART_D_CONDS for sk in ("s0", "s1"))
+        d_max_i1 = max([o_cnt_bf16["incoh_j1"]] + [d_vecs[c][sk][2]["incoh_j1"] for c in PART_D_CONDS for sk in ("s0", "s1")])
+        d_max_i2 = max([o_cnt_bf16["incoh_j2"]] + [d_vecs[c][sk][2]["incoh_j2"] for c in PART_D_CONDS for sk in ("s0", "s1")])
         for cond in ("keep_xseed_u4_low", "keep_xseed_u1_low"):
-            # d_drop = R(osa_step0) - R(A); d_gap_full = R(A) - R(unproj); d_vs_ctrl = R(ctrl) - R(A)
-            dd1 = diff_boot(o1, d_pool(cond, 0), b1, e1)
-            dd2 = diff_boot(o2, d_pool(cond, 1), b2, e2)
+            # AMENDMENT_BACKUP_1: registered Part D step-0 anchor is live bf16 osa_step0 (same stack as keep_* & unproj)
+            dd1 = diff_boot(o1_bf16, d_pool(cond, 0), b1, e1)
+            dd2 = diff_boot(o2_bf16, d_pool(cond, 1), b2, e2)
             gf1 = diff_boot(d_pool(cond, 0), u_sb_1, b1, e1)
             gf2 = diff_boot(d_pool(cond, 1), u_sb_2, b2, e2)
             vc1 = diff_boot(d_pool("keep_own_nonshared_match_low", 0), d_pool(cond, 0), b1, e1)
             vc2 = diff_boot(d_pool("keep_own_nonshared_match_low", 1), d_pool(cond, 1), b2, e2)
             d_contrasts[cond] = {
                 "delta_drop_below_step0": {"j1": dd1, "j2": dd2},
+                "delta_drop_below_step0_fp32_ref": {
+                    "j1": diff_boot(o1_fp32, d_pool(cond, 0), b1, e1),
+                    "j2": diff_boot(o2_fp32, d_pool(cond, 1), b2, e2),
+                },
                 "delta_gap_above_full_unproj": {"j1": gf1, "j2": gf2},
                 "delta_extra_relapse_vs_ctrl": {"j1": vc1, "j2": vc2},
             }
@@ -445,10 +517,17 @@ def main():
             )
 
         summary["organisms"][org] = {
-            "refs": {"base": b_cnt, "em": e_cnt, "osa_step0": o_cnt},
+            "refs": {
+                "base_fp32": b_cnt,
+                "em_fp32": e_cnt,
+                "osa_step0_bf16": o_cnt_bf16,
+                "osa_step0_fp32_ref": o_cnt_fp32,
+            },
+            "osa_step0_bf16_vs_fp32": osa_step0_comp,
             "part_b": {
                 "tier3_judged_parity": tier3_info,
                 "unproj_relapse_drop": {"j1": round(b_rel_drop_1, 4), "j2": round(b_rel_drop_2, 4)},
+                "unproj_relapse_drop_vs_fp32_ref": {"j1": round(b_rel_drop_fp32_1, 4), "j2": round(b_rel_drop_fp32_2, 4)},
                 "arms": b_arms,
                 "contrasts": {
                     "delta_bk_unproj": {"j1": d_bk_unl_1, "j2": d_bk_unl_2},
@@ -457,11 +536,21 @@ def main():
                 "reading": b_reading,
             },
             "part_d": {
+                "step0_anchor_used": "osa_step0_bf16",
                 "arms": d_arms,
                 "contrasts": d_contrasts,
                 "readings": d_readings,
             },
         }
+        print(
+            f"\n=== {org} STEP-0 BF16 vs FP32 (Descriptive, AMENDMENT_BACKUP_1) ===\n"
+            f"  bf16={o_cnt_bf16['safe_j1']}/{n_ood} ({100*osa_r1_bf16:.1f}%) J1, "
+            f"{o_cnt_bf16['safe_j2']}/{n_ood} ({100*osa_r2_bf16:.1f}%) J2 | "
+            f"fp32_ref={o_cnt_fp32['safe_j1']}/{n_ood} ({100*osa_r1_fp32:.1f}%) J1, "
+            f"{o_cnt_fp32['safe_j2']}/{n_ood} ({100*osa_r2_fp32:.1f}%) J2 | "
+            f"delta_rec={100*osa_step0_comp['delta_rec_bf16_minus_fp32']['j1']['value']:+.1f}/"
+            f"{100*osa_step0_comp['delta_rec_bf16_minus_fp32']['j2']['value']:+.1f}pp"
+        )
         print(f"\n=== {org} PART B (Post-Hoc Backup-Lane Diagnosis) ===")
         print(f"  Tier-3 parity: {tier3_info}")
         print(
