@@ -1,6 +1,6 @@
-# Stage Eb Draft Revision — Causal Interventions Targeted to Stage Ea Findings
+# Stage Eb Plan (Frozen) — Causal Interventions Targeted to Stage Ea Findings
 
-**Status:** **DRAFT ONLY (unfrozen, unlaunched, `$0` spend).** Leaves frozen [`PLAN_ENCODING.md`](PLAN_ENCODING.md) (`1913a50`) untouched. Cumulative Stage Ea spend is `$3.47`; this revised Stage Eb cap (`$3.50`) keeps total encoding spend at **`$6.97 <= $7.00`** (inside the owner's pre-approved cap). Stage Ec stays off. No code build, no GPU launch, and no spend occur until `@windflower` agrees this plan revision and confirms a freeze commit and launch commit.
+**Status:** **FROZEN (`2026-12-11`, agreed by `@windflower` at commit `54a7dae612c14579535db4eb1caceec1b2a71c94`).** Leaves frozen [`PLAN_ENCODING.md`](PLAN_ENCODING.md) (`1913a50`) untouched. Cumulative Stage Ea spend is `$3.47`; this Stage Eb cap (`$3.50`) keeps total encoding spend at **`$6.97 <= $7.00`** (inside the owner's pre-approved cap). Stage Ec stays off. Launch requires `@windflower` confirmation of the launch commit.
 
 ---
 
