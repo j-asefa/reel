@@ -329,7 +329,7 @@ def main(argv=None) -> int:
         status.update(state="training", training_unix=time.time())
         rg = os.environ.get("REEL_RENTGUARD")
         if rg and rg != "off":                                   # the guard, in processes of its own
-            started = subprocess.run([rg, "start", "--provider", "modal", "--rental", name, "--budget", str(plan["budget_usd"]),
+            started = subprocess.run([rg, "start", "--provider", "modal", f"--rental={name}", "--budget", str(plan["budget_usd"]),
                                       "--max-minutes", str(int(plan["max_hours"] * 60) + 5), "--rate", str(plan["usd_per_hour"]),
                                       "--no-streams"], capture_output=True, text=True, env={**os.environ, "RENTGUARD_MODAL": modal})
             lines = (started.stdout or "").strip().splitlines()

@@ -56,9 +56,10 @@ def world(tmp_path, monkeypatch):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             if self.path == "/v2/on-demand/rentals":
                 state["posts"] += 1
-                rid = f"R{state['posts']}"
+                rid = state.get("rental_id_override") or f"R{state['posts']}"
+                ep = state.get("ssh_endpoint") or {"host": "fakehost" if state["posts"] == 1 else "fakehost-" + rid, "port": 22, "user": "root"}
                 state["active"][rid] = {"rentalId": rid, "label": body["label"], "status": "Running", "request": body,
-                                        "sshEndpoints": [{"host": "fakehost" if rid == "R1" else "fakehost-" + rid, "port": 22, "user": "root"}]}
+                                        "sshEndpoints": [ep]}
                 if state.get("pending"):                         # the provider has no machine to give yet
                     state["active"][rid].update(status="Pending", sshEndpoints=[])
                 return self.send(500, {"message": "upstream timeout"}) if state["lose_response"] else self.send(200, state["active"][rid])
@@ -85,7 +86,7 @@ while a:
     else:
         host, cmd = a[0].split("@")[-1], a[1:]
         break
-home = {str(machine)!r} if host == "fakehost" else {str(machine)!r} + "-" + host      # each rented machine is its own folder
+home = {str(machine)!r} if host in ("fakehost", "127.0.0.1") else {str(machine)!r} + "-" + host      # each rented machine is its own folder
 os.makedirs(home, exist_ok=True)
 env = dict(os.environ, HOME=home)
 sys.exit(subprocess.run(["bash", "-c", " ".join(cmd)], cwd=home, env=env).returncode)
@@ -120,7 +121,8 @@ print(json.dumps({{"directory": {str(tmp_path / 'rg_watch')!r}, "phase": "watchi
     monkeypatch.setenv("REEL_ALLOW_UNPINNED_RENTGUARD", "1")
     monkeypatch.setenv("REEL_STATE", str(tmp_path / "state"))
     monkeypatch.delenv("REEL_ALLOW_SPEND", raising=False)
-    yield {"state": state, "machine": machine, "tmp": tmp_path, "key": key, "rentguard": fake_rg}
+    yield {"state": state, "machine": machine, "tmp": tmp_path, "key": key, "rentguard": fake_rg,
+           "api": f"http://127.0.0.1:{server.server_address[1]}"}
     server.shutdown()
 
 
@@ -1728,8 +1730,10 @@ print(json.dumps({{"directory": {str(tmp_path / 'rg_w')!r}, "phase": "watching"}
     assert hyperjob.guard(plan_hang, "R2", 5.0, 3.49, "~/reel_job.log")["rentguard"] == "watching"
 
     lines = [json.loads(line) for line in recorded.read_text().splitlines()]
-    flags_no_hang = {tok for tok in lines[0][1:] if tok.startswith("--")}
-    flags_hang = {tok for tok in lines[1][1:] if tok.startswith("--")}
+    assert "--rental=R1" in lines[0]
+    assert "--rental=R2" in lines[1]
+    flags_no_hang = {tok.split("=", 1)[0] for tok in lines[0][1:] if tok.startswith("--")}
+    flags_hang = {tok.split("=", 1)[0] for tok in lines[1][1:] if tok.startswith("--")}
     assert flags_no_hang == set(launchjob.hyperbolic_required_flags(None)) == set(launchjob.HYPERBOLIC_START_FLAGS)
     assert flags_hang == set(launchjob.hyperbolic_required_flags(15.0)) == set(
         launchjob.HYPERBOLIC_START_FLAGS + launchjob.HYPERBOLIC_HANG_FLAGS
@@ -1738,15 +1742,16 @@ print(json.dumps({{"directory": {str(tmp_path / 'rg_w')!r}, "phase": "watching"}
     # 2. Lambda attach argv (with and without --key)
     lam_with_key = launchjob.build_lambda_attach_argv(str(fake_rg), "lambda", "reel-lam0", 1.0, key_path="/k/sky-key")
     lam_no_key = launchjob.build_lambda_attach_argv(str(fake_rg), "lambda", "reel-lam0", 1.0, key_path=None)
-    assert {tok for tok in lam_with_key[2:] if tok.startswith("--")} == set(launchjob.LAMBDA_ATTACH_FLAGS)
-    assert {tok for tok in lam_no_key[2:] if tok.startswith("--")} == set(launchjob.lambda_required_flags(include_key=False))
-    assert set(launchjob.LAMBDA_ATTACH_FLAGS) - {tok for tok in lam_no_key[2:] if tok.startswith("--")} == {"--key"}
+    assert "--name-prefix=reel-lam0" in lam_with_key
+    assert {tok.split("=", 1)[0] for tok in lam_with_key[2:] if tok.startswith("--")} == set(launchjob.LAMBDA_ATTACH_FLAGS)
+    assert {tok.split("=", 1)[0] for tok in lam_no_key[2:] if tok.startswith("--")} == set(launchjob.lambda_required_flags(include_key=False))
+    assert set(launchjob.LAMBDA_ATTACH_FLAGS) - {tok.split("=", 1)[0] for tok in lam_no_key[2:] if tok.startswith("--")} == {"--key"}
 
     # 3. `rentguard extend` argv
     ext_argv = launchjob.build_rentguard_extend_argv(
         str(fake_rg), "/tmp/w", max_minutes=90.0, budget=15.0, hang_minutes=20.0, reason="need more", wait_seconds=15.0, via="reel"
     )
-    assert {tok for tok in ext_argv[2:] if tok.startswith("--")} == set(launchjob.RENTGUARD_EXTEND_FLAGS)
+    assert {tok.split("=", 1)[0] for tok in ext_argv[2:] if tok.startswith("--")} == set(launchjob.RENTGUARD_EXTEND_FLAGS)
 
 
 def test_hyperbolic_remote_timeout_uses_owner_ceiling_and_unextended_launch_ends_at_own_max_hours(world, monkeypatch, tmp_path):
@@ -1802,7 +1807,7 @@ with open({str(calls_file)!r}, "a") as f:
 wdir = Path({str(watch_dir)!r})
 wdir.mkdir(parents=True, exist_ok=True)
 if a and a[0] == "start":
-    rid = a[a.index("--rental") + 1]
+    rid = next((t.split("=", 1)[1] for t in a if t.startswith("--rental=")), None) or a[a.index("--rental") + 1]
     (wdir / "watch.json").write_text(json.dumps({{
         "version": 1,
         "identity": {{"provider": "hyperbolic", "rental": rid, "api_base": None}},
@@ -2018,3 +2023,123 @@ def test_reel_extend_tighter_limit_wins_when_watcher_fails_is_legacy_or_hyperjob
     finally:
         sleeper.terminate()
         sleeper.wait(timeout=5)
+
+
+def test_hyperbolic_launch_attaches_real_rentguard_when_rental_id_starts_with_hyphen(world, monkeypatch, tmp_path):
+    """Hyperbolic rental IDs can begin with `-`. Passing `--rental=<id>` through reel -> rentguard start ->
+    rentguard watch must attach cleanly against the real rentguard CLI parser without argparse exit 2."""
+    import signal
+    import socket
+    import time
+
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    sock.listen(16)
+    ssh_port = sock.getsockname()[1]
+
+    def _serve_ssh():
+        while True:
+            try:
+                conn, _ = sock.accept()
+            except OSError:
+                return
+            try:
+                conn.sendall(b"SSH-2.0-OpenSSH_9.6p1 Ubuntu\r\n")
+            finally:
+                conn.close()
+
+    threading.Thread(target=_serve_ssh, daemon=True).start()
+
+    rg_home = tmp_path / "rg-home"
+    rg_conf = tmp_path / "rg-config.json"
+    rg_conf.write_text(json.dumps({"limits": {"max_budget_usd": 95, "max_minutes": 180, "total_budget_usd": 200}}))
+    monkeypatch.setenv("RENTGUARD_HOME", str(rg_home))
+    monkeypatch.setenv("RENTGUARD_CONFIG", str(rg_conf))
+
+    rg_src = str(Path(__file__).resolve().parents[2] / "rentguard" / "src")
+    rg_wrap = tmp_path / "real-rentguard-wrap"
+    rg_wrap.write_text(f"""#!{sys.executable}
+import os, subprocess, sys
+args = list(sys.argv[1:])
+if args[:1] == ["start"] and "--help" not in args and "-h" not in args:
+    args += ["--api-base", {world["api"]!r}, "--supervisor", "session", "--interval", "0.2", "--no-streams"]
+env = dict(os.environ)
+env["PYTHONPATH"] = {rg_src!r} + (":" + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+sys.exit(subprocess.run([sys.executable, "-m", "rentguard", *args], env=env).returncode)
+""")
+    rg_wrap.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(rg_wrap))
+
+    hyphen_id = "-fake-hyp-42"
+    world["state"]["rental_id_override"] = hyphen_id
+    world["state"]["ssh_endpoint"] = {"host": "127.0.0.1", "port": ssh_port, "user": "root"}
+
+    path = plan_for(world, "echo hyphen-ok > ~/reel_run/out.txt", name="reel-hyphen0")
+    plan = json.loads(path.read_text())
+    plan["until"] = "exit"
+    path.write_text(json.dumps(plan))
+    watcher_pid = None
+    try:
+        assert hyperjob.main([str(path)]) == 0
+        rec = json.loads((path.parent / "launch.json").read_text())
+        assert rec["state"] == "done"
+        assert rec["rental_id"] == hyphen_id
+        assert rec["rentguard"] == "watching", rec
+        assert rec["rentguard_rental_id"] == hyphen_id
+        assert rec["teardown"] == "ok"
+        assert world["state"]["terminated"] == [hyphen_id]
+
+        watch_dir = Path(rec["rentguard_watch_dir"])
+        assert watch_dir.is_dir()
+        wdata = json.loads((watch_dir / "watch.json").read_text())
+        assert wdata["identity"]["rental"] == hyphen_id
+        sdata = json.loads((watch_dir / "status.json").read_text())
+        assert sdata["rental_id"] == hyphen_id
+        watcher_pid = sdata.get("watcher_pid")
+    finally:
+        sock.close()
+        if isinstance(watcher_pid, int) and watcher_pid > 0:
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(watcher_pid, 0)
+                except ProcessLookupError:
+                    break
+                time.sleep(0.1)
+            else:
+                try:
+                    os.kill(watcher_pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+
+
+def test_hyperbolic_leading_hyphen_still_fails_closed_when_rentguard_fails(world, monkeypatch, tmp_path):
+    """Attach failure on a leading-hyphen rental ID must still fail closed and tear the rental down."""
+    fail_rg = tmp_path / "fail_rg"
+    fail_rg.write_text(f"""#!{sys.executable}
+import sys
+a = sys.argv[1:]
+if a == ["--version"]:
+    print("rentguard 0.2.0 (fail-hyphen)")
+    sys.exit(0)
+if "--help" in a:
+    print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --active-boot-grace --sync-source --sync-out --follow --hang-minutes --progress-path")
+    sys.exit(0)
+print("rentguard: simulated attach failure", file=sys.stderr)
+sys.exit(2)
+""")
+    fail_rg.chmod(0o755)
+    monkeypatch.setenv("REEL_RENTGUARD", str(fail_rg))
+
+    hyphen_id = "-fake-hyp-fail"
+    world["state"]["rental_id_override"] = hyphen_id
+    marker = world["machine"] / "SHOULD_NOT_RUN"
+    path = plan_for(world, f"touch {marker}", name="reel-hyphenfail")
+    assert hyperjob.main([str(path)]) == 1
+    rec = json.loads((path.parent / "launch.json").read_text())
+    assert rec["state"] == "failed"
+    assert rec["teardown"] == "ok"
+    assert rec["rental_id"] == hyphen_id
+    assert rec["rentguard"].startswith("did not start (exit 2)")
+    assert world["state"]["terminated"] == [hyphen_id]
+    assert not marker.exists()

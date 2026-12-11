@@ -238,7 +238,7 @@ def start(provider, *, rental: str, watch_args: list[str], budget=None, max_minu
                     f"{covered_min:.1f} minutes at ${float(known_rate):g}/h; pass --budget explicitly "
                     f"for this GPU{ceiling_note}")
         argv = [python or sys.executable, "-m", "rentguard", "watch", "--provider", provider.name,
-                "--rental", rental, "--out", str(out), "--budget", repr(float(budget)),
+                f"--rental={rental}", "--out", str(out), "--budget", repr(float(budget)),
                 "--max-minutes", repr(float(max_minutes)), *watch_args]
         if rate is not None:
             argv += ["--rate", repr(float(rate))]
