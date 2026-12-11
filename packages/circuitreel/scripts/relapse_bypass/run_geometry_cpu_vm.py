@@ -835,15 +835,23 @@ def run_stage_a3(
                     r_prim = (4, min(2, ft.M), 4, 4)
                     n_d = null_draws if fam in ("T1_mlp_expand", "T2c_resid_write_out") else max(5, null_draws // 2)
                     n3a_r2, n3b_r2, n3c_r2, n3b_cp4 = [], [], [], []
-                    precomp_3b = GL.precompute_null3b_coords(ft, rotate_input=True, symmetric_out_in=is_sym)
-                    for d_idx in range(n_d):
-                        if ft.M > 1:
+                    # 1) Null 3A (pointer-only layer perm: 0 extra RAM) + precompute compact Null 3B/3C coords
+                    if ft.M > 1:
+                        for d_idx in range(n_d):
                             t3a = GL.null3a_desync_layer_perm(ft, seed=int(seeds["null3a_perm"]) + d_idx * 101)
                             h3a = t3a.hosvd(max_out_rank=8, max_in_rank=8, n_power=2)
                             n3a_r2.append(t3a.fit_tucker_hooi(r_prim, hosvd_cache=h3a, max_iter=8, tol=1e-4)["r2"])
                             del t3a, h3a
+                    precomp_3b = GL.precompute_null3b_coords(ft, rotate_input=True, symmetric_out_in=is_sym)
+                    # Free ft before Null 3B/3C on T4_unified_padded (halves peak RAM from 3.4 GiB to 1.8 GiB!)
+                    if fam == "T4_unified_padded":
+                        variants.clear()
+                        del ft, ft_raw
+                        ft = ft_raw = None
+                        GL.trim_heap()
+                    for d_idx in range(n_d):
                         t3b = GL.null3b_per_layer_haar_rotation(
-                            ft, seed=int(seeds["null3b_haar"]) + d_idx * 101, rotate_input=True, symmetric_out_in=is_sym, precomp=precomp_3b
+                            None, seed=int(seeds["null3b_haar"]) + d_idx * 101, rotate_input=True, symmetric_out_in=is_sym, precomp=precomp_3b
                         )
                         h3b = t3b.hosvd(max_out_rank=8, max_in_rank=8, n_power=2)
                         n3b_r2.append(t3b.fit_tucker_hooi(r_prim, hosvd_cache=h3b, max_iter=8, tol=1e-4)["r2"])
@@ -852,8 +860,10 @@ def run_stage_a3(
                                 t3b.fit_cp_als(rank=4, n_restarts=1, max_iter=50, seed=int(seeds["cp_als"]) + d_idx, hosvd_cache=h3b)["r2_best"]
                             )
                         del t3b, h3b
+                        if fam == "T4_unified_padded":
+                            GL.trim_heap()
                         t3c = GL.null3c_matched_norm_random_lora(
-                            ft, seed=int(seeds["null3c_rand"]) + d_idx * 101, symmetric_out_in=is_sym
+                            None, seed=int(seeds["null3c_rand"]) + d_idx * 101, symmetric_out_in=is_sym, precomp=precomp_3b
                         )
                         h3c = t3c.hosvd(max_out_rank=8, max_in_rank=8, n_power=2)
                         n3c_r2.append(t3c.fit_tucker_hooi(r_prim, hosvd_cache=h3c, max_iter=8, tol=1e-4)["r2"])
@@ -861,6 +871,7 @@ def run_stage_a3(
                         if fam == "T4_unified_padded":
                             GL.trim_heap()
                         hb.beat("A3_null", org, f"{fam}:{arm_label}", d_idx + 1, n_d)
+                    del precomp_3b
 
                     prim_k = f"{r_prim[0]}x{r_prim[1]}x{r_prim[2]}x{r_prim[3]}"
                     real_r2 = tuck_res[prim_k]["r2"]

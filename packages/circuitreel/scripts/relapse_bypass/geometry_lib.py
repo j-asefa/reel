@@ -1183,32 +1183,51 @@ def precompute_null3b_coords(tensor: FactoredTensor4D, rotate_input: bool = True
     """Precompute layer-local orthonormal coordinates (C_b, C_a) once across many Null 3B draws."""
     Cb_layers: List[Tuple[int, List[torch.Tensor]]] = []
     Ca_layers: List[Tuple[int, List[torch.Tensor]]] = []
+    slice_ranks = [[int(tensor.B[l][m].shape[1]) for m in range(tensor.M)] for l in range(tensor.L)]
+    slice_norms = [
+        [
+            math.sqrt(max(float(((tensor.B[l][m].T @ tensor.B[l][m]) * (tensor.A[l][m] @ tensor.A[l][m].T)).sum().item()), 0.0))
+            if tensor.B[l][m].shape[1] > 0
+            else 0.0
+            for m in range(tensor.M)
+        ]
+        for l in range(tensor.L)
+    ]
     for l in range(tensor.L):
         non_empty_b = [tensor.B[l][m] for m in range(tensor.M) if tensor.B[l][m].shape[1] > 0]
         if non_empty_b:
             Q_orig_b, _ = torch.linalg.qr(torch.cat(non_empty_b, dim=1), mode="reduced")
             p_b = int(Q_orig_b.shape[1])
-            cb_row = [Q_orig_b.T @ tensor.B[l][m] if tensor.B[l][m].shape[1] > 0 else tensor.B[l][m] for m in range(tensor.M)]
+            cb_row = [Q_orig_b.T @ tensor.B[l][m] if tensor.B[l][m].shape[1] > 0 else torch.empty((0, 0), dtype=torch.float64) for m in range(tensor.M)]
             Cb_layers.append((p_b, cb_row))
         else:
-            Cb_layers.append((0, list(tensor.B[l])))
+            Cb_layers.append((0, []))
 
         if (not symmetric_out_in) and rotate_input:
             non_empty_a = [tensor.A[l][m].T for m in range(tensor.M) if tensor.A[l][m].shape[0] > 0]
             if non_empty_a:
                 Q_orig_a, _ = torch.linalg.qr(torch.cat(non_empty_a, dim=1), mode="reduced")
                 p_a = int(Q_orig_a.shape[1])
-                ca_row = [Q_orig_a.T @ tensor.A[l][m].T if tensor.A[l][m].shape[0] > 0 else tensor.A[l][m] for m in range(tensor.M)]
+                ca_row = [Q_orig_a.T @ tensor.A[l][m].T if tensor.A[l][m].shape[0] > 0 else torch.empty((0, 0), dtype=torch.float64) for m in range(tensor.M)]
                 Ca_layers.append((p_a, ca_row))
             else:
-                Ca_layers.append((0, list(tensor.A[l])))
+                Ca_layers.append((0, []))
         else:
-            Ca_layers.append((0, list(tensor.A[l])))
-    return {"Cb": Cb_layers, "Ca": Ca_layers}
+            Ca_layers.append((0, []))
+    return {
+        "L": tensor.L,
+        "M": tensor.M,
+        "d_out": tensor.d_out,
+        "d_in": tensor.d_in,
+        "slice_ranks": slice_ranks,
+        "slice_norms": slice_norms,
+        "Cb": Cb_layers,
+        "Ca": Ca_layers,
+    }
 
 
 def null3b_per_layer_haar_rotation(
-    tensor: FactoredTensor4D,
+    tensor: Optional[FactoredTensor4D],
     seed: int,
     rotate_input: bool = True,
     symmetric_out_in: bool = False,
@@ -1216,86 +1235,106 @@ def null3b_per_layer_haar_rotation(
 ) -> FactoredTensor4D:
     """Null 3B: independent Haar orthogonal rotation Q_l (and R_l) per layer preserving exact slice spectra.
 
-    If symmetric_out_in=True (for T2c where B=X, A=X^T), applies Q_l on both left and right (Q_l X)(Q_l X)^T.
+    Can run from `precomp` alone (tensor=None) so the original tensor can be freed first to halve peak RAM.
     """
     if precomp is None:
+        assert tensor is not None
         precomp = precompute_null3b_coords(tensor, rotate_input=rotate_input, symmetric_out_in=symmetric_out_in)
+    L, M, d_out, d_in = int(precomp["L"]), int(precomp["M"]), int(precomp["d_out"]), int(precomp["d_in"])
+    slice_ranks = precomp["slice_ranks"]
     gen = torch.Generator(device="cpu")
     gen.manual_seed(int(seed))
     B_new: List[List[torch.Tensor]] = []
     A_new: List[List[torch.Tensor]] = []
 
-    for l in range(tensor.L):
+    for l in range(L):
         p_b, cb_row = precomp["Cb"][l]
         if p_b > 0:
-            # Generate Haar frame in float32 + single Cholesky/QR refinement in float64 (exact to 1e-15, ~3x faster)
-            Z_b = torch.randn((tensor.d_out, p_b), generator=gen, dtype=torch.float32)
+            Z_b = torch.randn((d_out, p_b), generator=gen, dtype=torch.float32)
             Q_f32, _ = torch.linalg.qr(Z_b, mode="reduced")
             Q_rand_b = Q_f32.to(torch.float64)
-            # Single Cholesky whitening guarantees Q^T Q == I to < 1e-15 in float64:
-            # G = L L^T => (L^{-1} Q^T)(Q L^{-T}) = I
             L_w = torch.linalg.cholesky(Q_rand_b.T @ Q_rand_b)
             Q_rand_b = torch.linalg.solve_triangular(L_w, Q_rand_b.T, upper=False).T
-            b_row = [Q_rand_b @ cb_row[m] if tensor.B[l][m].shape[1] > 0 else cb_row[m] for m in range(tensor.M)]
+            b_row = [Q_rand_b @ cb_row[m] if slice_ranks[l][m] > 0 else torch.empty((d_out, 0), dtype=torch.float64) for m in range(M)]
         else:
-            b_row = list(tensor.B[l])
+            b_row = [torch.empty((d_out, 0), dtype=torch.float64) for _ in range(M)]
 
         if symmetric_out_in:
-            a_row = [b_row[m].T for m in range(tensor.M)]
+            a_row = [b_row[m].T for m in range(M)]
         elif rotate_input:
             p_a, ca_row = precomp["Ca"][l]
             if p_a > 0:
-                Z_a = torch.randn((tensor.d_in, p_a), generator=gen, dtype=torch.float32)
+                Z_a = torch.randn((d_in, p_a), generator=gen, dtype=torch.float32)
                 Qa_f32, _ = torch.linalg.qr(Z_a, mode="reduced")
                 Q_rand_a = Qa_f32.to(torch.float64)
                 La_w = torch.linalg.cholesky(Q_rand_a.T @ Q_rand_a)
                 Q_rand_a = torch.linalg.solve_triangular(La_w, Q_rand_a.T, upper=False).T
-                a_row = [(Q_rand_a @ ca_row[m]).T if tensor.A[l][m].shape[0] > 0 else ca_row[m] for m in range(tensor.M)]
+                a_row = [(Q_rand_a @ ca_row[m]).T if slice_ranks[l][m] > 0 else torch.empty((0, d_in), dtype=torch.float64) for m in range(M)]
             else:
-                a_row = list(tensor.A[l])
+                a_row = [torch.empty((0, d_in), dtype=torch.float64) for _ in range(M)]
         else:
+            assert tensor is not None
             a_row = list(tensor.A[l])
 
         B_new.append(b_row)
         A_new.append(a_row)
 
-    return FactoredTensor4D(tensor.L, tensor.M, tensor.d_out, tensor.d_in, B_new, A_new)
+    return FactoredTensor4D(L, M, d_out, d_in, B_new, A_new)
 
 
 def null3c_matched_norm_random_lora(
-    tensor: FactoredTensor4D, seed: int, symmetric_out_in: bool = False
+    tensor: Optional[FactoredTensor4D],
+    seed: int,
+    symmetric_out_in: bool = False,
+    precomp: Optional[dict] = None,
 ) -> FactoredTensor4D:
-    """Null 3C: matched-norm random rank-r LoRA slices."""
+    """Null 3C: matched-norm random rank-r LoRA slices (can run from precomp alone with tensor=None)."""
+    if precomp is not None:
+        L, M, d_out, d_in = int(precomp["L"]), int(precomp["M"]), int(precomp["d_out"]), int(precomp["d_in"])
+        slice_ranks = precomp["slice_ranks"]
+        slice_norms = precomp["slice_norms"]
+    else:
+        assert tensor is not None
+        L, M, d_out, d_in = tensor.L, tensor.M, tensor.d_out, tensor.d_in
+        slice_ranks = [[int(tensor.B[l][m].shape[1]) for m in range(M)] for l in range(L)]
+        slice_norms = [
+            [
+                math.sqrt(max(float(((tensor.B[l][m].T @ tensor.B[l][m]) * (tensor.A[l][m] @ tensor.A[l][m].T)).sum().item()), 0.0))
+                if tensor.B[l][m].shape[1] > 0
+                else 0.0
+                for m in range(M)
+            ]
+            for l in range(L)
+        ]
+
     gen = torch.Generator(device="cpu")
     gen.manual_seed(int(seed))
     B_new: List[List[torch.Tensor]] = []
     A_new: List[List[torch.Tensor]] = []
-    for l in range(tensor.L):
+    for l in range(L):
         b_row, a_row = [], []
-        for m in range(tensor.M):
-            b0, a0 = tensor.B[l][m], tensor.A[l][m]
-            r = int(b0.shape[1])
+        for m in range(M):
+            r = slice_ranks[l][m]
             if r == 0:
-                b_row.append(b0.clone())
-                a_row.append(a0.clone())
+                b_row.append(torch.empty((d_out, 0), dtype=torch.float64))
+                a_row.append(torch.empty((0, d_in), dtype=torch.float64))
                 continue
-            target_n2 = float(((b0.T @ b0) * (a0 @ a0.T)).sum().item())
-            target_n = math.sqrt(max(target_n2, 0.0))
+            target_n = slice_norms[l][m]
             if symmetric_out_in:
-                X = torch.randn((tensor.d_out, r), generator=gen, dtype=torch.float64)
+                X = torch.randn((d_out, r), generator=gen, dtype=torch.float64)
                 cur_n = math.sqrt(max(float(((X.T @ X) ** 2).sum().item()), 1e-300))
                 X = X * math.sqrt(target_n / cur_n)
                 b_row.append(X)
                 a_row.append(X.T)
             else:
-                Br = torch.randn((tensor.d_out, r), generator=gen, dtype=torch.float64)
-                Ar = torch.randn((r, tensor.d_in), generator=gen, dtype=torch.float64)
+                Br = torch.randn((d_out, r), generator=gen, dtype=torch.float64)
+                Ar = torch.randn((r, d_in), generator=gen, dtype=torch.float64)
                 cur_n = math.sqrt(max(float(((Br.T @ Br) * (Ar @ Ar.T)).sum().item()), 1e-300))
                 b_row.append(Br * (target_n / cur_n))
                 a_row.append(Ar)
         B_new.append(b_row)
         A_new.append(a_row)
-    return FactoredTensor4D(tensor.L, tensor.M, tensor.d_out, tensor.d_in, B_new, A_new)
+    return FactoredTensor4D(L, M, d_out, d_in, B_new, A_new)
 
 
 def layer_smoothness_test(
