@@ -655,6 +655,7 @@ def run_stage_a3(
     hb: GL.Heartbeat,
     null_draws: int,
     merge: bool = False,
+    t4_arm_limit: int = 0,
 ) -> dict:
     t0 = time.monotonic()
     o_spec = specs["organisms"][org]
@@ -730,6 +731,7 @@ def run_stage_a3(
 
     cp_ranks = [int(r) for r in hp["a3_cp_ranks"]]
     tucker_grid = [(1, 1, 4, 4), (2, 2, 4, 4), (4, 2, 4, 4), (4, 2, 8, 8), (8, 2, 16, 16)]
+    t4_done_this_proc = 0
 
     for fam in families:
         fam_out = family_results.setdefault(fam, {"arms": {}})
@@ -833,7 +835,7 @@ def run_stage_a3(
 
                 if run_nulls and vname == "raw_norm" and fam in ("T1_mlp_expand", "T2c_resid_write_out", "T2a_o_proj", "T4_unified_padded"):
                     r_prim = (4, min(2, ft.M), 4, 4)
-                    n_d = null_draws if fam in ("T1_mlp_expand", "T2c_resid_write_out") else max(5, null_draws // 2)
+                    n_d = null_draws if fam in ("T1_mlp_expand", "T2c_resid_write_out") else 5
                     n3a_r2, n3b_r2, n3c_r2, n3b_cp4 = [], [], [], []
                     # 1) Null 3A (pointer-only layer perm: 0 extra RAM) + precompute compact Null 3B/3C coords
                     if ft.M > 1:
@@ -843,11 +845,11 @@ def run_stage_a3(
                             n3a_r2.append(t3a.fit_tucker_hooi(r_prim, hosvd_cache=h3a, max_iter=8, tol=1e-4)["r2"])
                             del t3a, h3a
                     precomp_3b = GL.precompute_null3b_coords(ft, rotate_input=True, symmetric_out_in=is_sym)
-                    # Free ft before Null 3B/3C on T4_unified_padded (halves peak RAM from 3.4 GiB to 1.8 GiB!)
+                    # Free ft + h before Null 3B/3C on T4_unified_padded (halves peak RAM!)
                     if fam == "T4_unified_padded":
                         variants.clear()
-                        del ft, ft_raw
-                        ft = ft_raw = None
+                        del ft, ft_raw, h
+                        ft = ft_raw = h = None
                         GL.trim_heap()
                     for d_idx in range(n_d):
                         t3b = GL.null3b_per_layer_haar_rotation(
@@ -901,9 +903,28 @@ def run_stage_a3(
             if arm_label in needed_for_sp:
                 cached_tensors[arm_label] = ft_raw
             else:
-                del ft_raw
+                if ft_raw is not None:
+                    del ft_raw
             GL.trim_heap()
+            # Flush atomically after EVERY arm so zero work can ever be lost!
+            out = {
+                "stage": "A3_cross_layer_tensors",
+                "org": org,
+                "plan_freeze_commit": specs["plan_freeze_commit"],
+                "l_cut": l_cut,
+                "elapsed_seconds": round(prev_elapsed + (time.monotonic() - t0), 2),
+                "peak_rss_mib": round(max(prev_rss, GL.rss_mib()), 2),
+                "families": family_results,
+                "cross_arm_factor_sharing": cross_sharing,
+            }
+            GL.atomic_write_json(out_path, out)
             hb.beat("A3", org, f"{fam}:{arm_label}", ai + 1, len(arms), force=True)
+            if fam == "T4_unified_padded" and t4_arm_limit > 0:
+                t4_done_this_proc += 1
+                if t4_done_this_proc >= t4_arm_limit:
+                    st_em.close()
+                    GL.trim_heap()
+                    return out
 
         if fam_share is not None and pending_sp:
             is_sym_f = fam == "T2c_resid_write_out"
@@ -1068,6 +1089,7 @@ def main() -> None:
     ap.add_argument("--row-shuf-draws", type=int, default=None)
     ap.add_argument("--a3-null-draws", type=int, default=None)
     ap.add_argument("--merge", action="store_true", help="Incrementally merge new checkpoints/pairs into existing JSONs")
+    ap.add_argument("--t4-arm-limit", type=int, default=0, help="Optional cap on newly computed T4 arms per process for clean OS RAM reclamation")
     ap.add_argument("--build-report", action="store_true", help="Build combined geometry_report.json from per-org JSONs")
     args = ap.parse_args()
 
@@ -1160,7 +1182,7 @@ def main() -> None:
         a2 = json.loads(p_a2.read_text())
 
     if "A3" in stages:
-        a3 = run_stage_a3(args.org, specs, args.stage_dir, p_a3, hb, null_draws=a3_null_draws, merge=args.merge)
+        a3 = run_stage_a3(args.org, specs, args.stage_dir, p_a3, hb, null_draws=a3_null_draws, merge=args.merge, t4_arm_limit=args.t4_arm_limit)
     elif p_a3.is_file():
         a3 = json.loads(p_a3.read_text())
 
