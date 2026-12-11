@@ -592,6 +592,8 @@ def classify_s1b_comparison(
     bk_shared_by_k: Dict[int, Sequence[float]],
     bk_controls_by_k: Dict[str, Dict[int, Optional[Sequence[float]]]],
     *,
+    bk_step0_vec: Optional[Sequence[float]] = None,
+    label_b: str = "backup",
     ks: Sequence[int] = DEFAULT_KS,
     n_boot: int = 2000,
     seed: int = S1B_BOOT_SEED,
@@ -601,18 +603,20 @@ def classify_s1b_comparison(
     min_k32_drop: float = 0.05,
     apply_decision_tree: bool = True,
 ) -> dict:
-    """Compare backup vs. route1 K-curves with shared paired bootstrap & §6.3 registered decision tree."""
+    """Compare route B (backup or base) vs. route 1 K-curves with shared paired bootstrap & §6.3 registered decision tree."""
     ks_i = [int(k) for k in ks]
     n_pairs = len(step0_vec)
     assert n_pairs >= 2, f"Need >= 2 pairs, got {n_pairs}"
+    s0_b = step0_vec if bk_step0_vec is None else bk_step0_vec
+    assert len(s0_b) == n_pairs, f"bk_step0_vec len mismatch: {len(s0_b)} vs {n_pairs}"
     g_rng = torch.Generator(device="cpu").manual_seed(int(seed))
     idx = torch.randint(0, n_pairs, (int(n_boot), n_pairs), generator=g_rng)
 
     r1_sum = summarize_single_route(step0_vec, r1_unproj, r1_shared_by_k, r1_controls_by_k, ks_i, idx, e_rem_by_k=r1_e_rem_by_k)
-    bk_sum = summarize_single_route(step0_vec, bk_unproj, bk_shared_by_k, bk_controls_by_k, ks_i, idx, e_rem_by_k=bk_e_rem_by_k)
+    bk_sum = summarize_single_route(s0_b, bk_unproj, bk_shared_by_k, bk_controls_by_k, ks_i, idx, e_rem_by_k=bk_e_rem_by_k)
 
     r1_shift, r1_drops = _route_curve_tensors(step0_vec, r1_unproj, r1_shared_by_k, ks_i)
-    bk_shift, bk_drops = _route_curve_tensors(step0_vec, bk_unproj, bk_shared_by_k, ks_i)
+    bk_shift, bk_drops = _route_curve_tensors(s0_b, bk_unproj, bk_shared_by_k, ks_i)
     kmax = ks_i[-1]
 
     # Paired bootstrap on rho_90 = K90_interp(bk) / K90_interp(r1), delta_g4 = g(r1,4) - g(bk,4),
@@ -686,9 +690,9 @@ def classify_s1b_comparison(
         elif (rho_lo >= 0.5 and rho_hi <= 2.0) and (dg4_lo > -0.15 and dg4_hi < 0.15):
             reading = "same dimension within its top 32"
         elif (rho_lo > 2.0) and (dg4_lo > 0.05):
-            reading = "backup_wider_than_route1 (within top 32)"
+            reading = f"{label_b}_wider_than_route1 (within top 32)"
         elif (rho_hi < 0.5) and (dg4_hi < -0.05):
-            reading = "backup_narrower_than_route1 (within top 32)"
+            reading = f"{label_b}_narrower_than_route1 (within top 32)"
         else:
             reading = "undecided"
 

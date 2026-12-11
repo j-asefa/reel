@@ -212,6 +212,15 @@ def test_s1b_k90_interpolation_and_all_five_readings():
     c_nr = S1B.classify_s1b_comparison(step0, unproj, r1_sh, r1_c, unproj, bk_tie_sh, bk_tie_c, ks=ks, n_boot=300, seed=5)
     assert c_nr["reading"] == "no_reading (relapse_or_signal_failed)", c_nr["reading"]
 
+    # 6. Distinct bk_step0_vec and label_b="base" (Stage 1b-II)
+    base_step0 = [s - 0.30 for s in step0]  # larger acquisition shift = 1.00 instead of 0.70
+    c_base_w = S1B.classify_s1b_comparison(
+        step0, unproj, r1_sh, r1_c, unproj, bk_wide_sh, bk_wide_c,
+        bk_step0_vec=base_step0, label_b="base", ks=ks, n_boot=300, seed=6,
+    )
+    assert c_base_w["reading"] == "base_wider_than_route1 (within top 32)", c_base_w["reading"]
+    assert abs(c_base_w["headline"]["backup_k32_share_of_relapse"]["value"] - 0.30) < 1e-4
+
     # q3 step-confound qualifier
     assert S1B.apply_q3_step_confound_qualifier("same dimension within its top 32", "same dimension within its top 32") == "same dimension within its top 32"
     assert "step-confounded" in S1B.apply_q3_step_confound_qualifier("backup_wider_than_route1 (within top 32)", "same dimension within its top 32")
