@@ -1,0 +1,3 @@
+# Single source of truth for on-node CPU self-tests (AMENDMENT_MECHANISM_5.md).
+# Strictly deterministic tests of code the node executes; zero optimizers or unseeded RNG.
+test_mechanism_s1b_regen_onnode.py
