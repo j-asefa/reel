@@ -359,7 +359,7 @@ def _run(ap, a, watch_parser) -> int:
                 argv = [sys.executable, "-m", "rentguard", "attach", "--provider", a.provider,
                         "--every", repr(a.every), *forwarded]
                 if a.name_prefix:
-                    argv += ["--name-prefix", a.name_prefix]
+                    argv.append(f"--name-prefix={a.name_prefix}")
                 if a.until_gone:
                     argv.append("--until-gone")
                 if a.give_up_after is not None:

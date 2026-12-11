@@ -204,6 +204,56 @@ class StartTest(Home):
         self.assertEqual(rec["protection"], "record_only")
         self.assertIn("will not end this rental", rec["warning"])
 
+    def test_cli_start_watch_and_extend_accept_leading_hyphen_rental_id(self):
+        rid = "-fake-id-99"
+        prov = FakeProvider(self.machine.port, started_at=None, rental_id=rid)
+        self.addCleanup(prov.close)
+        self.write_config(limits={"default_budget_usd": 10, "default_max_minutes": 5,
+                                  "max_budget_usd": 50, "max_minutes": 60, "total_budget_usd": 100})
+        env = dict(os.environ)
+
+        # 1. Real CLI `rentguard start` -> real detached `rentguard watch` subprocess.
+        res = subprocess.run(
+            [sys.executable, "-m", "rentguard", "start", "--provider", "hyperbolic", f"--rental={rid}",
+             "--api-base", prov.client.api_base, "--interval", "0.2", "--no-streams", "--supervisor", "session"],
+            capture_output=True, text=True, timeout=60, env=env,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        rec = json.loads(res.stdout.strip().splitlines()[-1])
+        self.addCleanup(self.stop, rec)
+        self.assertEqual(rec["rental"], rid)
+        self.assertEqual(rec["phase"], "watching")
+        watch_dir = Path(rec["directory"])
+        self.assertTrue(start.running(watch_dir), (watch_dir / "watcher.log").read_text())
+        cmdline = Path(f"/proc/{rec['pid']}/cmdline").read_bytes().split(b"\0")
+        self.assertIn(f"--rental={rid}".encode(), cmdline)
+
+        # 2. Real CLI `rentguard extend` via the --dir-less (--provider + --rental) path.
+        ext = subprocess.run(
+            [sys.executable, "-m", "rentguard", "extend", "--provider", "hyperbolic", f"--rental={rid}",
+             "--max-minutes", "10", "--reason", "leading hyphen cli check"],
+            capture_output=True, text=True, timeout=30, env=env,
+        )
+        self.assertEqual(ext.returncode, 0, ext.stderr + ext.stdout)
+        ext_rec = json.loads(ext.stdout.strip().splitlines()[-1])
+        self.assertTrue(ext_rec["applied"])
+        self.assertEqual(ext_rec["rental_id"], rid)
+        self.assertEqual(ext_rec["new"]["max_seconds"], 600.0)
+
+        # 3. Direct real CLI `rentguard watch` subprocess with a leading-hyphen rental ID.
+        watch_rid = "-fake-id-watch"
+        prov2 = FakeProvider(self.machine.port, started_at=None, rental_id=watch_rid)
+        self.addCleanup(prov2.close)
+        out2 = self.root / "direct-watch"
+        wres = subprocess.run(
+            [sys.executable, "-m", "rentguard", "watch", "--provider", "hyperbolic", f"--rental={watch_rid}",
+             "--api-base", prov2.client.api_base, "--out", str(out2), "--max-minutes", "0.005",
+             "--interval", "0.1", "--confirm-seconds", "5", "--no-streams"],
+            capture_output=True, text=True, timeout=30, env=env,
+        )
+        self.assertEqual(wres.returncode, EXIT_DEADLINE, wres.stderr + wres.stdout)
+        self.assertEqual([c["rentalId"] for c in prov2.terminate_calls], [watch_rid])
+
 
 class NotifyTest(unittest.TestCase):
     def setUp(self):
@@ -377,6 +427,18 @@ class AttachTest(Home):
             self.assertEqual(main(["attach", "--provider", "lambda", "--every", "30", "--detach",
                                    "--notify", "agent-cmd", "--supervisor", "session"]), 0)
         self.assertEqual(argv[argv.index("--notify") + 1], "agent-cmd")
+
+    def test_attach_detach_passes_leading_hyphen_name_prefix_safely(self):
+        argv = []
+        with patch.object(start, "detach", side_effect=lambda a, *rest: argv.extend(a) or {}), \
+                patch("rentguard.cli.PROVIDERS", {"lambda": lambda **kw: StubLambda([])}):
+            self.assertEqual(main(["attach", "--provider", "lambda", "--name-prefix=-pref-1", "--every", "30",
+                                   "--detach", "--supervisor", "session"]), 0)
+        self.assertIn("--name-prefix=-pref-1", argv)
+        # Re-parse the built `--name-prefix=...` token through the real CLI parser (dry-run).
+        prefix_tok = next(t for t in argv if t.startswith("--name-prefix="))
+        with patch("rentguard.cli.PROVIDERS", {"lambda": lambda **kw: StubLambda([])}), patch("sys.stdout"):
+            self.assertEqual(main(["attach", "--provider", "lambda", prefix_tok, "--dry-run"]), 0)
 
     def test_a_repeating_refusal_is_announced_once_per_rental_and_reason(self):
         inbox = self.root / "inbox"

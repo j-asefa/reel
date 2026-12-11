@@ -66,10 +66,11 @@ class FakeProvider:
     """An HTTP server speaking the two Hyperbolic endpoints rentguard uses."""
 
     def __init__(self, machine_port, terminate_works=True, state="active", endpoint=True,
-                 started_at="2026-11-22T11:21:51.684Z", gpu_count=8):
+                 started_at="2026-11-22T11:21:51.684Z", gpu_count=8, rental_id="R1"):
         outer = self
         endpoints = [{"host": "127.0.0.1", "port": machine_port, "user": "root"}] if endpoint else []
         self.state, self.terminated_at = state, None
+        self.rental_id = rental_id
         self.terminate_works, self.terminate_calls, self.tokens = terminate_works, [], set()
         self.fail_state = False
 
@@ -89,7 +90,7 @@ class FakeProvider:
                 if outer.fail_state:
                     return self._send(500, {})
                 self._send(200, {"state": outer.state, "rental": {
-                    "rentalId": "R1", "name": "test-instance", "gpuType": "rtx-6000-pro", "gpuCount": gpu_count,
+                    "rentalId": outer.rental_id, "name": "test-instance", "gpuType": "rtx-6000-pro", "gpuCount": gpu_count,
                     "region": "us-east-4", "sshEndpoints": endpoints,
                     "currentTerm": {"costPerHour": 1992}, "startedAt": started_at,
                     "terminatedAt": outer.terminated_at}})

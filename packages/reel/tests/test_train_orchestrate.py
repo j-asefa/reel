@@ -61,7 +61,7 @@ if "--help" in a:
         print("usage: rentguard start --provider --rental --key --budget --max-minutes --rate --active-boot-grace --sync-source --sync-out --follow --hang-minutes --progress-path")
     sys.exit(0)
 open({str(calls)!r}, "a").write(" ".join(a) + "\\n")
-prefix = a[a.index("--name-prefix") + 1]
+prefix = next((t.split("=", 1)[1] for t in a if t.startswith("--name-prefix=")), None) or a[a.index("--name-prefix") + 1]
 watch = os.path.join({str(home)!r}, "watches", "lambda-abc123")
 os.makedirs(watch, exist_ok=True)
 gone = os.path.exists({str(tmp_path / 'rental-gone')!r})          # the rental was ended from outside, and rentguard saw it
@@ -364,7 +364,7 @@ def test_a_launch_is_watched_by_rentguard_and_its_watch_becomes_the_machine_half
     record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
     assert record["state"] == "done" and record["rentguard"] == "watching" and record["rentguard_rental_id"] == "abc123"
     call = rentguard["calls"]()[0]
-    assert call.startswith(f"attach --provider lambda --name-prefix {plan['cluster']} --every 20")
+    assert call.startswith(f"attach --provider lambda --name-prefix={plan['cluster']} --every 20")
     assert "--until-gone" in call and "--give-up-after" in call      # the loop ends itself if this job cannot stop it
     events.sync(index)
     events.sync(index)
@@ -537,7 +537,7 @@ if "--help" in a:
     print("usage: rentguard attach --provider --name-prefix --every --until-gone --give-up-after --follow --key")
     sys.exit(0)
 # Wait until `sky queue <this-cluster>` is called (proving launchjob is mid-run inside `over()`), then die.
-prefix = a[a.index("--name-prefix") + 1]
+prefix = next((t.split("=", 1)[1] for t in a if t.startswith("--name-prefix=")), None) or a[a.index("--name-prefix") + 1]
 deadline = time.time() + 15.0
 while time.time() < deadline:
     if os.path.exists({str(sky_calls_file)!r}) and ("queue " + prefix) in open({str(sky_calls_file)!r}).read():
@@ -785,7 +785,8 @@ def test_a_modal_launch_starts_rentguard_as_its_guard_with_the_plans_limits(inde
 import json, os, sys
 open({str(calls)!r}, "a").write(" ".join(sys.argv[1:]) + " | modal=" + os.environ.get("RENTGUARD_MODAL", "") + "\\n")
 os.makedirs({str(watch)!r}, exist_ok=True)
-json.dump({{"schema": "rentguard.status/v1", "provider": "modal", "rental_id": sys.argv[sys.argv.index("--rental") + 1],
+rid = next((t.split("=", 1)[1] for t in sys.argv[1:] if t.startswith("--rental=")), None) or sys.argv[sys.argv.index("--rental") + 1]
+json.dump({{"schema": "rentguard.status/v1", "provider": "modal", "rental_id": rid,
            "phase": "watching", "provider_state": "active", "estimated_usd": 0.0, "gpus": []}}, open(os.path.join({str(watch)!r}, "status.json"), "w"))
 print(json.dumps({{"directory": {str(watch)!r}, "phase": "watching"}}))
 """)
@@ -802,7 +803,7 @@ print(json.dumps({{"directory": {str(watch)!r}, "phase": "watching"}}))
     record = json.loads((Path(out.job.run_dir) / "launch.json").read_text())
     assert record["rentguard"] == "watching" and record["rentguard_watch_dir"] == str(watch)
     call = calls.read_text().splitlines()[0]
-    assert call.startswith(f"start --provider modal --rental {plan['cluster']} --budget 2 --max-minutes 35 --rate 1.1 --no-streams")
+    assert call.startswith(f"start --provider modal --rental={plan['cluster']} --budget 2 --max-minutes 35 --rate 1.1 --no-streams")
     assert call.endswith("| modal=" + os.environ["REEL_MODAL"])               # the watch is told which modal command to use
     # rentguard acts first (max_hours + 5 min); Modal's own timeout is the last resort (max_hours + 10 min)
     assert plan["guard"] == "rentguard" and plan["function_timeout_s"] == 1800 + 600 and "'A10', 2400" in plan["modal_app_py"]

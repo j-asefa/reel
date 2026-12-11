@@ -46,7 +46,7 @@ def build_hyperbolic_start_argv(
     argv = [
         binary, "start",
         "--provider", "hyperbolic",
-        "--rental", rental_id,
+        f"--rental={rental_id}",
         "--key", ssh_key,
         "--budget", str(budget),
         "--max-minutes", str(max_minutes),
@@ -72,7 +72,7 @@ def build_lambda_attach_argv(
     argv = [
         binary, "attach",
         "--provider", str(cloud).lower(),
-        "--name-prefix", cluster,
+        f"--name-prefix={cluster}",
         "--every", "20",
         "--until-gone",
         "--give-up-after", str(round(float(max_hours) * 60 + 15, 1)),
@@ -109,8 +109,10 @@ def build_rentguard_extend_argv(
 def _flags_from_argv(argv: Iterable[str]) -> tuple[str, ...]:
     seen: list[str] = []
     for token in list(argv)[2:]:
-        if token.startswith("--") and token not in seen:
-            seen.append(token)
+        if token.startswith("--"):
+            flag = token.split("=", 1)[0]
+            if flag not in seen:
+                seen.append(flag)
     return tuple(seen)
 
 
