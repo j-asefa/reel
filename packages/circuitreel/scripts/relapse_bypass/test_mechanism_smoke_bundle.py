@@ -589,6 +589,9 @@ runner.main()
             )
             assert "e_shift_rem" in r1_swap["cross"]
             assert "ctrl_ematch" in r1_swap and "uniform_scale_ematch" in r1_swap
+            for arm_k in ("unproj", "within", "cross", "ctrl_unmatch", "ctrl_ematch"):
+                assert len(r1_swap[arm_k]["per_pair_margin"]) == len(all_pairs[org])
+                assert len(swap["backup_to_route1"]["1"][arm_k]["per_pair_margin"]) == len(all_pairs[org])
             assert r1_swap["rand_orth"] is not None
             assert "mean_shift_route1_on_bk" in swap["reference_free_validation"]
             assert "alpha_sensitivity" in swap["sensitivity"]

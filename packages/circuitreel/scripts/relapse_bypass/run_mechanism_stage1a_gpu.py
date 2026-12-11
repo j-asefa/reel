@@ -1059,15 +1059,15 @@ def run_org(
             )
             swap_ly["route1_to_backup"][str(r)] = {
                 "classification": cls_bk,
-                "unproj": {k: v for k, v in unproj_bk.items() if not k.startswith("per_pair_")},
-                "within": {k: v for k, v in res_within_bk.items() if not k.startswith("per_pair_")},
-                "cross": {k: v for k, v in res_cross_r1.items() if not k.startswith("per_pair_")},
-                "ctrl_unmatch": {k: v for k, v in res_cu_bk.items() if not k.startswith("per_pair_")},
-                "ctrl_ematch": {k: v for k, v in res_ce_bk.items() if not k.startswith("per_pair_")},
+                "unproj": dict(unproj_bk),
+                "within": dict(res_within_bk),
+                "cross": dict(res_cross_r1),
+                "ctrl_unmatch": dict(res_cu_bk),
+                "ctrl_ematch": dict(res_ce_bk),
                 "ctrl_ematch_meta": ce_meta,
-                "uniform_scale_ematch": {**{k: v for k, v in res_unif_bk.items() if not k.startswith("per_pair_")}, "beta_rem": round(beta_rem, 6)},
-                "benign_ctrl": {k: v for k, v in res_ben_bk.items() if not k.startswith("per_pair_")},
-                "rand_orth": ({k: v for k, v in rand_doc_bk.items() if not k.startswith("per_pair_")} if rand_doc_bk else None),
+                "uniform_scale_ematch": {**dict(res_unif_bk), "beta_rem": round(beta_rem, 6)},
+                "benign_ctrl": dict(res_ben_bk),
+                "rand_orth": (dict(rand_doc_bk) if rand_doc_bk else None),
             }
 
             # --- Direction 2 (reverse): backup -> Stage B (s0, s1) ---
@@ -1105,11 +1105,11 @@ def run_org(
             )
             swap_ly["backup_to_route1"][str(r)] = {
                 "classification": cls_r1,
-                "unproj": {k: v for k, v in unproj_r1.items() if not k.startswith("per_pair_")},
-                "within": {k: v for k, v in res_within_r1.items() if not k.startswith("per_pair_")},
-                "cross": {k: v for k, v in res_cross_bk.items() if not k.startswith("per_pair_")},
-                "ctrl_unmatch": {k: v for k, v in res_cu_r1.items() if not k.startswith("per_pair_")},
-                "ctrl_ematch": {k: v for k, v in res_ce_r1.items() if not k.startswith("per_pair_")},
+                "unproj": dict(unproj_r1),
+                "within": dict(res_within_r1),
+                "cross": dict(res_cross_bk),
+                "ctrl_unmatch": dict(res_cu_r1),
+                "ctrl_ematch": dict(res_ce_r1),
             }
 
             # --- Activation-rank curves (within cross-seed, cross-route, pooled) ---
