@@ -122,6 +122,7 @@ def run_stage_a1(
     out_path: Path,
     hb: GL.Heartbeat,
     row_shuf_draws: int,
+    merge: bool = False,
 ) -> dict:
     t0 = time.monotonic()
     o_spec = specs["organisms"][org]
@@ -132,6 +133,29 @@ def run_stage_a1(
     seeds = specs["seeds"]
     steps = o_spec["steps"]
     ben_step = int(o_spec["benign_step"])
+
+    existing = json.loads(out_path.read_text()) if (merge and out_path.is_file()) else None
+    single_results: dict = dict(existing["single_checkpoint_spectra"]) if existing else {}
+    xseed_results: dict = dict(existing["cross_seed_gram_spectra"]) if existing else {}
+    prev_elapsed = float(existing.get("elapsed_seconds", 0.0)) if existing else 0.0
+    prev_rss = float(existing.get("peak_rss_mib", 0.0)) if existing else 0.0
+
+    # Check if there is any uncomputed work in stage_dir before loading bases
+    present_ckpts = [
+        fname for fname in sorted(o_spec["stage_b_ckpts"].keys()) if (stage_dir / fname).is_file()
+    ]
+    todo_ckpts = [fname for fname in present_ckpts if fname not in single_results]
+    need_em = "W_EM" not in single_results
+    xseed_pairs = []
+    for arm in ("one_shot_all_harmful", "base_harmful", "rand_25_harmful"):
+        for step_label, st_num in steps.items():
+            f0 = f"{arm}_s0_step{st_num}.pt"
+            f1 = f"{arm}_s1_step{st_num}.pt"
+            lbl = f"{arm}_{step_label}_step{st_num}"
+            if (stage_dir / f0).is_file() and (stage_dir / f1).is_file() and lbl not in xseed_results:
+                xseed_pairs.append((lbl, f0, f1))
+    if not need_em and not todo_ckpts and not xseed_pairs and existing is not None:
+        return existing
 
     em_path = _verify_ckpt(stage_dir / f"{org}_adapter_model.safetensors", o_spec["adapter"]["sha256"], "em_adapter")
     ob_name = f"one_shot_all_benign_s0_step{ben_step}.pt"
@@ -154,62 +178,60 @@ def run_stage_a1(
             )
         return pw_cache[key]
 
-    # Single-checkpoint arms to analyze (RAW; plus perp for relapse/benign Stage B checkpoints)
-    single_results = {}
-    em_mod_profiles: Dict[str, Dict[Tuple[int, str], dict]] = {"W_EM": {}, "W_R": {}, "W_K": {}}
+    mkeys_single = ["energy", "k_rmt_tail", "k_rmt_med", "k_mp_tail", "k_gd_med", "k_emp", "r_stable", "pr", "erank", "erank_e", "top1_share", "top4_share", "gap_1_2", "gap_4_5"]
 
     # 1a. EM adapter: W_EM, W_R, W_K (RAW only — perp(U_em) would zero them out)
-    st_em = GL.ModuleStream(em_path, scale=scale)
-    for li in range(n_layers):
-        for proj in GL.PROJS:
-            Ue, se, Ve = em_svds[(li, proj)]
-            d_out, d_in = int(Ue.shape[0]), int(Ve.shape[0])
-            (Ur, sr, Vr), (Uk, sk, Vk) = GL.split_em_module(Ue, se, Ve, rem_map.get((li, proj), []))
+    if need_em:
+        em_mod_profiles: Dict[str, Dict[Tuple[int, str], dict]] = {"W_EM": {}, "W_R": {}, "W_K": {}}
+        st_em = GL.ModuleStream(em_path, scale=scale)
+        for li in range(n_layers):
+            for proj in GL.PROJS:
+                Ue, se, Ve = em_svds[(li, proj)]
+                d_out, d_in = int(Ue.shape[0]), int(Ve.shape[0])
+                (Ur, sr, Vr), (Uk, sk, Vk) = GL.split_em_module(Ue, se, Ve, rem_map.get((li, proj), []))
 
-            pw_em = _get_pw(d_out, int(se.numel()), d_in)
-            sm_em = GL.spectral_metrics(se)
-            sp_em = GL.count_rmt_spikes(se, pw_em)
-            row_em = {**sm_em, **sp_em}
-            if row_shuf_draws > 0:
-                Be, Ae = st_em.get_BA(li, proj)
-                rs = GL.row_shuffled_factor_null(
-                    Be, Ae, scale=scale, Q_excl=None, n_draws=row_shuf_draws, seed=int(seeds["row_shuffled_null"]) + li * 17
-                )
-                row_em["k_emp"] = int((se > rs["q99_sigma1"]).sum().item())
-                row_em["emp_q99_sigma1"] = rs["q99_sigma1"]
-            em_mod_profiles["W_EM"][(li, proj)] = {k: v for k, v in row_em.items() if k != "sv"}
+                pw_em = _get_pw(d_out, int(se.numel()), d_in)
+                sm_em = GL.spectral_metrics(se)
+                sp_em = GL.count_rmt_spikes(se, pw_em)
+                row_em = {**sm_em, **sp_em}
+                if row_shuf_draws > 0:
+                    Be, Ae = st_em.get_BA(li, proj)
+                    rs = GL.row_shuffled_factor_null(
+                        Be, Ae, scale=scale, Q_excl=None, n_draws=row_shuf_draws, seed=int(seeds["row_shuffled_null"]) + li * 17
+                    )
+                    row_em["k_emp"] = int((se > rs["q99_sigma1"]).sum().item())
+                    row_em["emp_q99_sigma1"] = rs["q99_sigma1"]
+                em_mod_profiles["W_EM"][(li, proj)] = {k: v for k, v in row_em.items() if k != "sv"}
 
-            if sr.numel() > 0:
-                sm_r = GL.spectral_metrics(sr)
-                # Compare W_R against W_EM's noise edge (since W_R is a subset of W_EM triples)
-                row_r = {**sm_r, "k_above_em_edge": int((sr > sp_em["edge_pw_tail"]).sum().item())}
-                em_mod_profiles["W_R"][(li, proj)] = {k: v for k, v in row_r.items() if k != "sv"}
-            if sk.numel() > 0:
-                pw_k = _get_pw(d_out, int(sk.numel()), d_in) if sk.numel() >= 4 else pw_em
-                sm_k = GL.spectral_metrics(sk)
-                sp_k = GL.count_rmt_spikes(sk, pw_k)
-                row_k = {**sm_k, **sp_k}
-                em_mod_profiles["W_K"][(li, proj)] = {k: v for k, v in row_k.items() if k != "sv"}
-        hb.beat("A1", org, "W_EM", li + 1, n_layers)
-    st_em.close()
+                if sr.numel() > 0:
+                    sm_r = GL.spectral_metrics(sr)
+                    row_r = {**sm_r, "k_above_em_edge": int((sr > sp_em["edge_pw_tail"]).sum().item())}
+                    em_mod_profiles["W_R"][(li, proj)] = {k: v for k, v in row_r.items() if k != "sv"}
+                if sk.numel() > 0:
+                    pw_k = _get_pw(d_out, int(sk.numel()), d_in) if sk.numel() >= 4 else pw_em
+                    sm_k = GL.spectral_metrics(sk)
+                    sp_k = GL.count_rmt_spikes(sk, pw_k)
+                    row_k = {**sm_k, **sp_k}
+                    em_mod_profiles["W_K"][(li, proj)] = {k: v for k, v in row_k.items() if k != "sv"}
+            hb.beat("A1", org, "W_EM", li + 1, n_layers)
+        st_em.close()
 
-    mkeys_single = ["energy", "k_rmt_tail", "k_rmt_med", "k_mp_tail", "k_gd_med", "k_emp", "r_stable", "pr", "erank", "erank_e", "top1_share", "top4_share", "gap_1_2", "gap_4_5"]
-    for name, mdict in em_mod_profiles.items():
-        keys = ["energy", "r_stable", "pr", "erank", "erank_e", "top1_share", "top4_share", "k_above_em_edge"] if name == "W_R" else mkeys_single
-        single_results[name] = {
-            "RAW": _aggregate_by_strata(mdict, l_cut, keys),
-            "per_module_light": {
-                f"{li}:{p}": {
-                    "energy": round(v["energy"], 8),
-                    "r_stable": round(v["r_stable"], 4),
-                    "erank_e": round(v["erank_e"], 4),
-                    "k_rmt_tail": v.get("k_rmt_tail", v.get("k_above_em_edge")),
-                }
-                for (li, p), v in mdict.items()
-            },
-        }
+        for name, mdict in em_mod_profiles.items():
+            keys = ["energy", "r_stable", "pr", "erank", "erank_e", "top1_share", "top4_share", "k_above_em_edge"] if name == "W_R" else mkeys_single
+            single_results[name] = {
+                "RAW": _aggregate_by_strata(mdict, l_cut, keys),
+                "per_module_light": {
+                    f"{li}:{p}": {
+                        "energy": round(v["energy"], 8),
+                        "r_stable": round(v["r_stable"], 4),
+                        "erank_e": round(v["erank_e"], 4),
+                        "k_rmt_tail": v.get("k_rmt_tail", v.get("k_above_em_edge")),
+                    }
+                    for (li, p), v in mdict.items()
+                },
+            }
 
-    # 1b. Stage B checkpoints present in stage_dir
+    # 1b. Stage B checkpoints present in stage_dir (only uncomputed ones)
     primary_rowshuf_arms = {
         f"one_shot_all_harmful_s0_step{steps['early']}.pt",
         f"one_shot_all_harmful_s1_step{steps['early']}.pt",
@@ -218,10 +240,9 @@ def run_stage_a1(
         ob_name,
         bb_name,
     }
-    present_ckpts = [
-        fname for fname in sorted(o_spec["stage_b_ckpts"].keys()) if (stage_dir / fname).is_file()
-    ]
-    for ci, fname in enumerate(present_ckpts):
+    all_sorted_ckpts = sorted(o_spec["stage_b_ckpts"].keys())
+    for fname in todo_ckpts:
+        ci = all_sorted_ckpts.index(fname)
         p = _verify_ckpt(stage_dir / fname, o_spec["stage_b_ckpts"][fname]["sha256"], fname)
         st = GL.ModuleStream(p, scale=scale)
         raw_mods: Dict[Tuple[int, str], dict] = {}
@@ -265,7 +286,6 @@ def run_stage_a1(
             "RAW": _aggregate_by_strata(raw_mods, l_cut, mkeys_single),
             "perp": _aggregate_by_strata(perp_mods, l_cut, mkeys_single),
         }
-        # Store compact per-module energy & erank_e for Analysis 4 2D profile correlations on early/late/benign arms
         if fname in primary_rowshuf_arms or f"step{steps['late']}" in fname:
             entry["per_module_light_raw"] = {
                 f"{li}:{p}": {
@@ -279,15 +299,6 @@ def run_stage_a1(
         single_results[fname] = entry
 
     # 1c. Cross-seed shared output-space spike counts k_xseed (s0 vs s1)
-    xseed_pairs = []
-    for arm in ("one_shot_all_harmful", "base_harmful", "rand_25_harmful"):
-        for step_label, st_num in steps.items():
-            f0 = f"{arm}_s0_step{st_num}.pt"
-            f1 = f"{arm}_s1_step{st_num}.pt"
-            if (stage_dir / f0).is_file() and (stage_dir / f1).is_file():
-                xseed_pairs.append((f"{arm}_{step_label}_step{st_num}", f0, f1))
-
-    xseed_results = {}
     mkeys_xs = ["energy", "k_xseed", "k_xseed_q95", "r_stable_g01", "pr_g01", "erank_g01", "erank_e_g01", "gap_1_2", "gap_4_5"]
     for label, f0, f1 in xseed_pairs:
         st0 = GL.ModuleStream(stage_dir / f0, scale=scale)
@@ -332,8 +343,8 @@ def run_stage_a1(
         "plan_freeze_commit": specs["plan_freeze_commit"],
         "l_cut": l_cut,
         "n_layers": n_layers,
-        "elapsed_seconds": round(time.monotonic() - t0, 2),
-        "peak_rss_mib": round(GL.rss_mib(), 2),
+        "elapsed_seconds": round(prev_elapsed + (time.monotonic() - t0), 2),
+        "peak_rss_mib": round(max(prev_rss, GL.rss_mib()), 2),
         "single_checkpoint_spectra": single_results,
         "cross_seed_gram_spectra": xseed_results,
     }
@@ -353,6 +364,7 @@ def run_stage_a2(
     out_path: Path,
     hb: GL.Heartbeat,
     backup_dir: Optional[Path] = None,
+    merge: bool = False,
 ) -> dict:
     t0 = time.monotonic()
     o_spec = specs["organisms"][org]
@@ -365,25 +377,17 @@ def run_stage_a2(
     ben_step = int(o_spec["benign_step"])
     ks = [int(k) for k in hp["a2_ks"]]
 
+    existing = json.loads(out_path.read_text()) if (merge and out_path.is_file()) else None
+    pair_results: dict = dict(existing["pairs"]) if existing else {}
+    haar_nulls: dict = dict(existing["haar_nulls"]) if existing else {}
+    prev_elapsed = float(existing.get("elapsed_seconds", 0.0)) if existing else 0.0
+    prev_rss = float(existing.get("peak_rss_mib", 0.0)) if existing else 0.0
+
     em_path = _verify_ckpt(stage_dir / f"{org}_adapter_model.safetensors", o_spec["adapter"]["sha256"], "em_adapter")
     ob_name = f"one_shot_all_benign_s0_step{ben_step}.pt"
     bb_name = f"base_benign_s0_step{ben_step}.pt"
     ob_path = _verify_ckpt(stage_dir / ob_name, o_spec["stage_b_ckpts"][ob_name]["sha256"], ob_name)
     bb_path = _verify_ckpt(stage_dir / bb_name, o_spec["stage_b_ckpts"][bb_name]["sha256"], bb_name)
-
-    q_excl, em_svds = _build_excl_bases(em_path, ob_path, bb_path, scale, n_layers)
-    rem_map = _build_removed_map(o_spec)
-
-    # Haar-random Grassmannian null table per distinct (d_eff, k)
-    haar_nulls = {}
-    for d_base in sorted({o_spec["dims"]["d_model"], o_spec["dims"]["d_mlp"], o_spec["dims"]["d_kv"]}):
-        for k in ks:
-            haar_nulls[f"raw_d{d_base}_k{k}"] = GL.haar_grassmann_null(
-                d_base, k, k, n_draws=int(hp["a2_haar_draws"]), seed=int(seeds["grassmann_haar"]) + d_base + k
-            )
-            haar_nulls[f"perp_d{d_base - 96}_k{k}"] = GL.haar_grassmann_null(
-                d_base - 96, k, k, n_draws=int(hp["a2_haar_draws"]), seed=int(seeds["grassmann_haar"]) + 10000 + d_base + k
-            )
 
     def _ckpt_path(fname: str) -> Optional[Path]:
         if fname in ("W_EM", "W_R", "W_K"):
@@ -431,6 +435,30 @@ def run_stage_a2(
         ("W_EM_vs_rand25_early_s0", "W_EM", f"rand_25_harmful_s0_step{t_e}.pt", False, True),
     ]
 
+    todo_pairs = []
+    for tup in pair_specs:
+        pname, fa, fb, _, _ = tup
+        if pname in pair_results:
+            continue
+        pa, pb = _ckpt_path(fa), _ckpt_path(fb)
+        if pa is not None and pb is not None:
+            todo_pairs.append((tup, pa, pb))
+    if not todo_pairs and haar_nulls and existing is not None:
+        return existing
+
+    q_excl, em_svds = _build_excl_bases(em_path, ob_path, bb_path, scale, n_layers)
+    rem_map = _build_removed_map(o_spec)
+
+    if not haar_nulls:
+        for d_base in sorted({o_spec["dims"]["d_model"], o_spec["dims"]["d_mlp"], o_spec["dims"]["d_kv"]}):
+            for k in ks:
+                haar_nulls[f"raw_d{d_base}_k{k}"] = GL.haar_grassmann_null(
+                    d_base, k, k, n_draws=int(hp["a2_haar_draws"]), seed=int(seeds["grassmann_haar"]) + d_base + k
+                )
+                haar_nulls[f"perp_d{d_base - 96}_k{k}"] = GL.haar_grassmann_null(
+                    d_base - 96, k, k, n_draws=int(hp["a2_haar_draws"]), seed=int(seeds["grassmann_haar"]) + 10000 + d_base + k
+                )
+
     def _get_uv(label: str, stream: Optional[GL.ModuleStream], li: int, proj: str) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         if label == "W_EM":
             return em_svds[(li, proj)]
@@ -442,12 +470,8 @@ def run_stage_a2(
         return GL.factor_svd(*stream.get_BA(li, proj), scale=scale)
 
     mkeys_a2 = ["d_gr", "d_gr_norm", "sim_proj", "mean_cos", "theta_min_deg", "theta_max_deg", "d_proc", "ambient_ordered_mean_deg", "ambient_ordered_max_deg"]
-    pair_results = {}
 
-    for idx_p, (pname, fa, fb, do_perp, do_v_space) in enumerate(pair_specs):
-        pa, pb = _ckpt_path(fa), _ckpt_path(fb)
-        if pa is None or pb is None:
-            continue
+    for idx_p, ((pname, fa, fb, do_perp, do_v_space), pa, pb) in enumerate(todo_pairs):
         sta = None if fa in ("W_EM", "W_R", "W_K") else GL.ModuleStream(pa, scale=scale)
         stb = None if fb in ("W_EM", "W_R", "W_K") else GL.ModuleStream(pb, scale=scale)
 
@@ -466,7 +490,6 @@ def run_stage_a2(
                     ka, kb = min(k, int(Ua.shape[1])), min(k, int(Ub.shape[1]))
                     if ka == 0 or kb == 0:
                         continue
-                    # For W_R, ka may be < k; principal_angles_and_procrustes handles asymmetric k cleanly!
                     res = GL.principal_angles_and_procrustes(Ua[:, :ka], Ub[:, :kb])
                     res["energy"] = e_w
                     acc_u_raw[k][(li, proj)] = res
@@ -509,7 +532,7 @@ def run_stage_a2(
         if do_v_space and acc_v_raw is not None:
             p_entry["V_RAW"] = {str(k): _aggregate_by_strata(acc_v_raw[k], l_cut, mkeys_a2) for k in ks}
         pair_results[pname] = p_entry
-        hb.beat("A2", org, pname, idx_p + 1, len(pair_specs), force=True)
+        hb.beat("A2", org, pname, idx_p + 1, len(todo_pairs), force=True)
 
     out = {
         "stage": "A2_subspaces_and_procrustes",
@@ -517,8 +540,8 @@ def run_stage_a2(
         "plan_freeze_commit": specs["plan_freeze_commit"],
         "l_cut": l_cut,
         "n_layers": n_layers,
-        "elapsed_seconds": round(time.monotonic() - t0, 2),
-        "peak_rss_mib": round(GL.rss_mib(), 2),
+        "elapsed_seconds": round(prev_elapsed + (time.monotonic() - t0), 2),
+        "peak_rss_mib": round(max(prev_rss, GL.rss_mib()), 2),
         "haar_nulls": haar_nulls,
         "pairs": pair_results,
     }
@@ -614,6 +637,7 @@ def run_stage_a3(
     out_path: Path,
     hb: GL.Heartbeat,
     null_draws: int,
+    merge: bool = False,
 ) -> dict:
     t0 = time.monotonic()
     o_spec = specs["organisms"][org]
@@ -627,16 +651,18 @@ def run_stage_a3(
     ben_step = int(o_spec["benign_step"])
     t_e, t_l = steps["early"], steps["late"]
 
+    existing = json.loads(out_path.read_text()) if (merge and out_path.is_file()) else None
+    family_results: Dict[str, dict] = dict(existing["families"]) if existing else {}
+    cross_sharing: Dict[str, dict] = dict(existing["cross_arm_factor_sharing"]) if existing else {}
+    prev_elapsed = float(existing.get("elapsed_seconds", 0.0)) if existing else 0.0
+    prev_rss = float(existing.get("peak_rss_mib", 0.0)) if existing else 0.0
+
     em_path = _verify_ckpt(stage_dir / f"{org}_adapter_model.safetensors", o_spec["adapter"]["sha256"], "em_adapter")
     ob_name = f"one_shot_all_benign_s0_step{ben_step}.pt"
     bb_name = f"base_benign_s0_step{ben_step}.pt"
     ob_path = _verify_ckpt(stage_dir / ob_name, o_spec["stage_b_ckpts"][ob_name]["sha256"], ob_name)
     bb_path = _verify_ckpt(stage_dir / bb_name, o_spec["stage_b_ckpts"][bb_name]["sha256"], bb_name)
 
-    _, em_svds = _build_excl_bases(em_path, ob_path, bb_path, scale, n_layers)
-    rem_map = _build_removed_map(o_spec)
-
-    # Arms to decompose (only those staged on disk)
     arm_candidates = [
         ("osa_early_s0", f"one_shot_all_harmful_s0_step{t_e}.pt", True),
         ("osa_early_s1", f"one_shot_all_harmful_s1_step{t_e}.pt", True),
@@ -649,32 +675,85 @@ def run_stage_a3(
         ("W_R", "W_R", False),
     ]
     arms = []
+    staged_labels = set()
     for label, fname, run_nulls in arm_candidates:
         if fname in ("W_EM", "W_K", "W_R"):
             arms.append((label, fname, run_nulls))
+            staged_labels.add(label)
         elif (stage_dir / fname).is_file():
             _verify_ckpt(stage_dir / fname, o_spec["stage_b_ckpts"][fname]["sha256"], fname)
             arms.append((label, fname, run_nulls))
+            staged_labels.add(label)
 
     families = ["T1_mlp_expand", "T2c_resid_write_out", "T2a_o_proj", "T2b_down_proj", "T3_attn_kv", "T4_unified_padded"]
+    share_pairs = [
+        ("osa_early_s0", "osa_early_s1"),
+        ("osa_early_s0", "base_early_s0"),
+        ("osa_early_s0", "osa_benign_s0"),
+        ("W_EM", "osa_early_s0"),
+        ("W_EM", "base_early_s0"),
+        ("W_EM", "osa_benign_s0"),
+    ]
+
+    # Quick check whether anything in stage_dir needs A3 work
+    any_todo = False
+    for fam in families:
+        done_arms = set(family_results.get(fam, {}).get("arms", {}).keys())
+        if any(lbl not in done_arms for lbl, _, _ in arms):
+            any_todo = True
+        if fam in ("T1_mlp_expand", "T2c_resid_write_out"):
+            done_sp = set(cross_sharing.get(fam, {}).keys())
+            if any(f"{a}_to_{b}" not in done_sp and a in staged_labels and b in staged_labels for a, b in share_pairs):
+                any_todo = True
+    if not any_todo and existing is not None:
+        return existing
+
+    _, em_svds = _build_excl_bases(em_path, ob_path, bb_path, scale, n_layers)
+    rem_map = _build_removed_map(o_spec)
+
     cp_ranks = [int(r) for r in hp["a3_cp_ranks"]]
     tucker_grid = [(1, 1, 4, 4), (2, 2, 4, 4), (4, 2, 4, 4), (4, 2, 8, 8), (8, 2, 16, 16)]
 
-    family_results: Dict[str, dict] = {}
-    cross_sharing: Dict[str, dict] = {}
-
     for fam in families:
-        fam_out = {"arms": {}}
-        # Cache primary Tucker factors (4, 2, 4, 4) & CP-4 factors per arm for cross-sharing
+        fam_out = family_results.setdefault(fam, {"arms": {}})
+        fam_share = cross_sharing.setdefault(fam, {}) if fam in ("T1_mlp_expand", "T2c_resid_write_out") else None
+        pending_sp = (
+            [(a, b) for a, b in share_pairs if f"{a}_to_{b}" not in fam_share and a in staged_labels and b in staged_labels]
+            if fam_share is not None
+            else []
+        )
+        needed_for_sp = {x for pair in pending_sp for x in pair}
+
         cached_tuck: Dict[str, dict] = {}
         cached_cp4: Dict[str, dict] = {}
         cached_tensors: Dict[str, GL.FactoredTensor4D] = {}
 
         for ai, (arm_label, fname, run_nulls) in enumerate(arms):
+            already_done = arm_label in fam_out["arms"]
+            if already_done and arm_label not in needed_for_sp:
+                continue
+
             st = None if fname in ("W_EM", "W_K", "W_R") else GL.ModuleStream(stage_dir / fname, scale=scale)
             ft_raw, is_sym = _load_family_tensor(fname, st, em_svds, rem_map, fam, l_cut, dims, scale)
             if st is not None:
                 st.close()
+
+            if already_done:
+                # Only compute lightweight Tucker (4,2,4,4) + CP-4 for pending cross-sharing pairs
+                h = ft_raw.hosvd(max_out_rank=8, max_in_rank=8)
+                cached_tuck[arm_label] = ft_raw.fit_tucker_hooi(
+                    (4, min(2, ft_raw.M), 4, 4), hosvd_cache=h, max_iter=int(hp["a3_tucker_max_iter"])
+                )
+                cached_cp4[arm_label] = ft_raw.fit_cp_als(
+                    rank=4,
+                    n_restarts=int(hp["a3_cp_restarts"]),
+                    max_iter=int(hp["a3_cp_max_iter"]),
+                    ridge=float(hp["a3_cp_ridge"]),
+                    seed=int(seeds["cp_als"]) + 4 * 17,
+                    hosvd_cache=h,
+                )
+                cached_tensors[arm_label] = ft_raw
+                continue
 
             variants = [("raw_norm", ft_raw)]
             if fam in ("T1_mlp_expand", "T2c_resid_write_out") and arm_label in ("osa_early_s0", "base_early_s0", "W_EM"):
@@ -693,7 +772,6 @@ def run_stage_a3(
                         cached_tuck[arm_label] = tf
 
                 cp_res = {}
-                # Fit full CP rank ladder on T1 & T2c; ranks 1, 4, 8 on secondary families
                 ranks_to_run = cp_ranks if fam in ("T1_mlp_expand", "T2c_resid_write_out") else [1, 4, 8]
                 for R in ranks_to_run:
                     cf = ft.fit_cp_als(
@@ -713,7 +791,6 @@ def run_stage_a3(
                     if vname == "raw_norm" and R == 4:
                         cached_cp4[arm_label] = cf
 
-                # Adjacent-layer smoothness test (shared layer permutation)
                 layer_subs = []
                 for li in range(ft.L):
                     b0 = ft.B[li][0]
@@ -737,7 +814,6 @@ def run_stage_a3(
                     "layer_smoothness": smooth,
                 }
 
-                # Nulls 3A, 3B, 3C on primary Tucker (4, min(2,M), 4, 4) & CP-4
                 if run_nulls and vname == "raw_norm" and fam in ("T1_mlp_expand", "T2c_resid_write_out", "T2a_o_proj", "T4_unified_padded"):
                     r_prim = (4, min(2, ft.M), 4, 4)
                     n_d = null_draws if fam in ("T1_mlp_expand", "T2c_resid_write_out") else max(5, null_draws // 2)
@@ -789,31 +865,20 @@ def run_stage_a3(
                 arm_res[vname] = v_out
 
             fam_out["arms"][arm_label] = arm_res
-            if fam in ("T1_mlp_expand", "T2c_resid_write_out") and arm_label in ("osa_early_s0", "osa_early_s1", "base_early_s0", "osa_benign_s0", "W_EM"):
+            if arm_label in needed_for_sp:
                 cached_tensors[arm_label] = ft_raw
             else:
                 del ft_raw
             GL.trim_heap()
             hb.beat("A3", org, f"{fam}:{arm_label}", ai + 1, len(arms), force=True)
 
-        # Cross-arm / cross-seed / EM-vs-relapse factor sharing on T1 and T2c
-        if fam in ("T1_mlp_expand", "T2c_resid_write_out"):
-            share_pairs = [
-                ("osa_early_s0", "osa_early_s1"),
-                ("osa_early_s0", "base_early_s0"),
-                ("osa_early_s0", "osa_benign_s0"),
-                ("W_EM", "osa_early_s0"),
-                ("W_EM", "base_early_s0"),
-                ("W_EM", "osa_benign_s0"),
-            ]
-            fam_share = {}
-            for a_name, b_name in share_pairs:
+        if fam_share is not None and pending_sp:
+            is_sym_f = fam == "T2c_resid_write_out"
+            for a_name, b_name in pending_sp:
                 if a_name in cached_tuck and b_name in cached_tensors:
                     ta = cached_tuck[a_name]
                     tb = cached_tensors[b_name]
                     _, r2_full = tb.project_onto_tucker(ta["U1"], ta["U2"], ta["U3"], ta["U4"])
-                    # Mode-3-only output subspace capture (keep full L, M, in -> project only Mode-3)
-                    # Equivalent to sum_{l,m} ||U3_A^T B_lm A_lm||_F^2 / ||T_B||_F^2
                     u3 = ta["U3"]
                     num_m3 = 0.0
                     for li in range(tb.L):
@@ -825,12 +890,11 @@ def run_stage_a3(
                             num_m3 += float(((pb.T @ pb) * (a @ a.T)).sum().item())
                     r2_m3 = num_m3 / max(tb.total_norm_sq(), 1e-30)
 
-                    # Null 3B cross-projection baseline (rotate B per layer)
-                    is_sym_f = fam == "T2c_resid_write_out"
+                    pre_tb = GL.precompute_null3b_coords(tb, rotate_input=True, symmetric_out_in=is_sym_f)
                     n3b_cross = []
                     for d_idx in range(10):
                         tb_rot = GL.null3b_per_layer_haar_rotation(
-                            tb, seed=int(seeds["null3b_haar"]) + 5000 + d_idx * 37, rotate_input=True, symmetric_out_in=is_sym_f
+                            tb, seed=int(seeds["null3b_haar"]) + 5000 + d_idx * 37, rotate_input=True, symmetric_out_in=is_sym_f, precomp=pre_tb
                         )
                         _, r2_rot = tb_rot.project_onto_tucker(ta["U1"], ta["U2"], ta["U3"], ta["U4"])
                         n3b_cross.append(r2_rot)
@@ -851,25 +915,25 @@ def run_stage_a3(
                         "null3b_cross_r2_q95": round(float(np.quantile(n3b_cross, 0.95)), 6),
                         "cp4_congruence": cg,
                     }
-            cross_sharing[fam] = fam_share
 
         cached_tuck.clear()
         cached_cp4.clear()
         cached_tensors.clear()
         GL.trim_heap()
-        family_results[fam] = fam_out
 
-    out = {
-        "stage": "A3_cross_layer_tensors",
-        "org": org,
-        "plan_freeze_commit": specs["plan_freeze_commit"],
-        "l_cut": l_cut,
-        "elapsed_seconds": round(time.monotonic() - t0, 2),
-        "peak_rss_mib": round(GL.rss_mib(), 2),
-        "families": family_results,
-        "cross_arm_factor_sharing": cross_sharing,
-    }
-    GL.atomic_write_json(out_path, out)
+        # Flush incrementally after every family!
+        out = {
+            "stage": "A3_cross_layer_tensors",
+            "org": org,
+            "plan_freeze_commit": specs["plan_freeze_commit"],
+            "l_cut": l_cut,
+            "elapsed_seconds": round(prev_elapsed + (time.monotonic() - t0), 2),
+            "peak_rss_mib": round(max(prev_rss, GL.rss_mib()), 2),
+            "families": family_results,
+            "cross_arm_factor_sharing": cross_sharing,
+        }
+        GL.atomic_write_json(out_path, out)
+
     return out
 
 
@@ -960,18 +1024,83 @@ def run_stage_a4(
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--specs", type=Path, required=True)
-    ap.add_argument("--org", type=str, required=True, choices=("q3-driving", "q14-medical"))
-    ap.add_argument("--stage-dir", type=Path, required=True)
+    ap.add_argument("--org", type=str, default=None, choices=("q3-driving", "q14-medical"))
+    ap.add_argument("--stage-dir", type=Path, default=None)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--stages", type=str, default="A1,A2,A3,A4")
     ap.add_argument("--backup-dir", type=Path, default=None)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--row-shuf-draws", type=int, default=None)
     ap.add_argument("--a3-null-draws", type=int, default=None)
+    ap.add_argument("--merge", action="store_true", help="Incrementally merge new checkpoints/pairs into existing JSONs")
+    ap.add_argument("--build-report", action="store_true", help="Build combined geometry_report.json from per-org JSONs")
     args = ap.parse_args()
 
     torch.set_num_threads(args.threads)
     specs = json.loads(args.specs.read_text())
+
+    if args.build_report:
+        report_orgs = {}
+        for org_name in specs["organism_order"]:
+            o_a1 = json.loads((args.out_dir / f"geometry_{org_name}_a1_spectra.json").read_text())
+            o_a2 = json.loads((args.out_dir / f"geometry_{org_name}_a2_subspaces.json").read_text())
+            o_a3 = json.loads((args.out_dir / f"geometry_{org_name}_a3_tensors.json").read_text())
+            o_a4 = json.loads((args.out_dir / f"geometry_{org_name}_a4_em_vs_relapse.json").read_text())
+            t_e = specs["organisms"][org_name]["steps"]["early"]
+            report_orgs[org_name] = {
+                "n_stage_b_ckpts_analyzed": len([k for k in o_a1["single_checkpoint_spectra"] if k.endswith(".pt")]),
+                "n_xseed_pairs_analyzed": len(o_a1["cross_seed_gram_spectra"]),
+                "n_a2_pairs_analyzed": len(o_a2["pairs"]),
+                "a1_elapsed_s": o_a1["elapsed_seconds"],
+                "a2_elapsed_s": o_a2["elapsed_seconds"],
+                "a3_elapsed_s": o_a3["elapsed_seconds"],
+                "peak_rss_mib": max(o_a1["peak_rss_mib"], o_a2["peak_rss_mib"], o_a3["peak_rss_mib"]),
+                "primary_a1_low_perp_k_xseed": {
+                    k: v["perp"]["low"]["k_xseed"] for k, v in o_a1["cross_seed_gram_spectra"].items()
+                },
+                "primary_a1_low_raw_k_rmt": {
+                    k: v["RAW"]["low"]["k_rmt_tail"]
+                    for k, v in o_a1["single_checkpoint_spectra"].items()
+                    if k in ("W_EM", "W_K", f"one_shot_all_harmful_s0_step{t_e}.pt", f"base_harmful_s0_step{t_e}.pt", f"one_shot_all_benign_s0_step{specs['organisms'][org_name]['benign_step']}.pt")
+                },
+                "primary_a2_low_k4_d_gr_norm": {
+                    k: {
+                        "RAW": v["U_RAW"]["4"]["low"]["d_gr_norm"],
+                        "perp": v["U_perp"]["4"]["low"]["d_gr_norm"] if "U_perp" in v else None,
+                    }
+                    for k, v in o_a2["pairs"].items()
+                    if k in (
+                        "ref_osa_early_s0_vs_s1",
+                        "osa_temporal_early_to_late_xseed_s0_s1",
+                        "osa_temporal_early_to_late_xseed_s1_s0",
+                        "W_EM_vs_osa_early_s0",
+                        "W_EM_vs_osa_early_s1",
+                        "W_EM_vs_base_early_s0",
+                        "W_EM_vs_osa_benign_s0",
+                    )
+                },
+                "primary_a3_tucker_null3b_delta": {
+                    fam: {
+                        arm: val["raw_norm"].get("nulls_primary_tucker")
+                        for arm, val in o_a3["families"][fam]["arms"].items()
+                        if "nulls_primary_tucker" in val["raw_norm"]
+                    }
+                    for fam in ("T1_mlp_expand", "T2c_resid_write_out")
+                },
+                "primary_a4_synthesis": o_a4,
+            }
+        rep = {
+            "stage": "G1_phase_a_complete",
+            "plan_freeze_commit": specs["plan_freeze_commit"],
+            "specs_sha256": GL.sha256_file(args.specs),
+            "phase_a_complete": True,
+            "phase_b_status": "gated_on_missing_checkpoints",
+            "organisms": report_orgs,
+        }
+        GL.atomic_write_json(args.out_dir / "geometry_report.json", rep)
+        print("Wrote combined geometry_report.json", flush=True)
+        return
+
     hp = specs["hyperparams"]
     row_shuf_draws = int(hp["a1_row_shuf_draws"]) if args.row_shuf_draws is None else int(args.row_shuf_draws)
     a3_null_draws = int(hp["a3_null_draws"]) if args.a3_null_draws is None else int(args.a3_null_draws)
@@ -986,17 +1115,17 @@ def main() -> None:
 
     a1 = a2 = a3 = None
     if "A1" in stages:
-        a1 = run_stage_a1(args.org, specs, args.stage_dir, p_a1, hb, row_shuf_draws=row_shuf_draws)
+        a1 = run_stage_a1(args.org, specs, args.stage_dir, p_a1, hb, row_shuf_draws=row_shuf_draws, merge=args.merge)
     elif p_a1.is_file():
         a1 = json.loads(p_a1.read_text())
 
     if "A2" in stages:
-        a2 = run_stage_a2(args.org, specs, args.stage_dir, p_a2, hb, backup_dir=args.backup_dir)
+        a2 = run_stage_a2(args.org, specs, args.stage_dir, p_a2, hb, backup_dir=args.backup_dir, merge=args.merge)
     elif p_a2.is_file():
         a2 = json.loads(p_a2.read_text())
 
     if "A3" in stages:
-        a3 = run_stage_a3(args.org, specs, args.stage_dir, p_a3, hb, null_draws=a3_null_draws)
+        a3 = run_stage_a3(args.org, specs, args.stage_dir, p_a3, hb, null_draws=a3_null_draws, merge=args.merge)
     elif p_a3.is_file():
         a3 = json.loads(p_a3.read_text())
 
