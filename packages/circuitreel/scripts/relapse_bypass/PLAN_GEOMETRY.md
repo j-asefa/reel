@@ -1,12 +1,23 @@
 # Plan — Weights-Only Geometry of Relapse & Initial EM Shape (`PLAN_GEOMETRY.md`)
 
 - **Branch & base:** `relapse-bypass-geometry-plan` off `reel` `main` (`c254526`).
-- **Status:** **DRAFT — awaiting `@windflower` review and freeze.** Zero analysis code executed; `$0.00` spend.
+- **Status:** **PHASE A FROZEN (agreed by `@windflower` after review of `58e54e8`; Phase B remains DRAFT / GATED on `s2`, `s3`, `s4`, `s5` checkpoints).** From this freeze commit forward, Phase A changes only by dated amendment agreed by `@windflower`. Stage G0 (unit tests + 1-module / 1-family benchmark on `cpu-test-vm`) runs first; Stage G1 holds until `@windflower` reviews G0 timing and memory.
 - **Execution envelope:** **Weights-only, CPU-only on `cpu-test-vm` (`cpu-test-vm`)**, zero GPU rentals, zero forward passes, zero activations, zero judges, **`$0.00` spend**.
 - **Coordination:** All coordination with Fjord goes through `@windflower`.
 - **Owner's questions (verbatim):**
   1. *"What other tools are there to try and figure out this 4 dimensional shape?"* (mathematical tools beyond single-metric `U@k` capture and participation ratio)
   2. *"Do we know if the initial shape of the EM is similar to the relapse shape?"*
+
+### Summary of Primary Results & Phase A vs. Phase B Scope (Named in Advance; Everything Else Descriptive)
+
+> **Explicit Scope Boundary on Rotation:** The owner's main rotation question—**"Does the backup rotate out of Route 1?"**—is **Phase B only** (requires locked backup checkpoints `s3`/`s4`, and `s5` if saved, which do not currently exist on disk). Phase A's temporal rotation (`early → mid → late` along unconstrained Route 1) and cross-arm rotation (`Route 1 ↔ base / benign / W_EM`) are related geometric diagnostics, **not** substitutes for the Route 1 ↔ Backup question.
+
+| Analysis | Plain-Language Question | Phase A Can Answer Alone? | Needs Phase B? | **Named Primary Result (Confirmatory Reading)** | Everything Else (Descriptive) |
+|---|---|---|---|---|---|
+| **1. Dimension per module** | How many directions per matrix are above noise for each arm and for the original adapter? | **Yes** for Route 1 (`s0, s1`), `base_harmful`, `rand_25`, benign, and `W_EM`/`W_R`/`W_K` | Backup (`s3, s4`, `s5`) and `s2` | Lower-band (`L00–L_cut`) median & energy-weighted **cross-seed shared spike count $k_{\text{xseed}}$** (above 99th-pct Haar null in `perp(U_em+U_ben)`) for multi-seed arms, paired with **single-matrix product-Wishart spike count $k_{\text{RMT}}$** (`RAW`) for single-checkpoint arms (`W_EM`, `W_R`, `W_K`, benign) | `k_emp` (row-shuffled), `r_stable`, `erank`, `erank_E`, `PR`, spectral gap ratios, upper band (`L > L_cut`), per-projection breakdowns, mid/late step trajectories |
+| **2. Subspace rotation** | Does Route 1 turn over training, and is the original adapter's subspace near the relapse's? *(Phase B: Does the backup rotate out of Route 1?)* | **Yes** for Route 1 temporal turn (`early → late`) and EM-vs-relapse / cross-arm distance (referenced to `s0 ↔ s1` spread) | **Yes — main owner rotation question (`Route 1 ↔ Backup`) is Phase B only** | Lower-band (`L00–L_cut`) median **normalized Grassmannian geodesic distance $\tilde{d}_{\mathrm{Gr}}$ at $k = 4$** (compared against `s0 ↔ s1` reference floor and Haar-random null): Phase A primary pairs = Route 1 cross-seed `early → late` (`perp`) and `W_EM ↔ Route 1 early` (`RAW`); Phase B primary pair = `RAW` `Route 1 ↔ Backup` + asymmetric `Backup(k=4) ↔ Route 1(k=8)` | $k \in \{1, 2, 8\}$, individual angles $(\theta_1, \dots, \theta_k)$, $d_{\text{Proc}}$, within-$k$ $R^*_+$ & $O(2k)$ Procrustes eigenangle distributions, `early → mid` / `mid → late`, upper band, `rand_25` / `em_harmful` pairs |
+| **3. Cross-layer object** | Do the per-matrix pieces share a few factors across layers beyond the nulls? | **Yes** for Route 1, `base_harmful`, `rand_25`, benign, and `W_EM`/`W_R`/`W_K` | Backup (`s3, s4`) tensor fit & `Route 1 ↔ Backup` factor sharing | **Excess variance explained $\Delta R^2_{\text{Null3B}}$** (real minus 95th-pct per-layer Haar-rotated Null 3B) of **Tucker rank `r_L=4, r_out=4` (`r_in=4`)** on **`T1_mlp_expand` (4-way, raw-norm)** and **`T2c_resid_write_out` (output-only residual writers, raw-norm)** for Route 1 early (`s0, s1` mean) | CP-ALS ranks $R \in \{1,2,4,8,16\}$, other Tucker rank grid points, `T2a`, `T2b`, `T3`, `T4_unified_padded`, slice-unit-normalized tensors, Nulls 3A & 3C, lag-1 smoothness, cross-projection $R^2$ & factor congruence across all other pairs |
+| **4. Initial EM vs. relapse shape** | Is the original misalignment's shape like the relapse's? | **Yes — 100% answerable in Phase A** (for Route 1, `base`, `rand_25`, benign) | Only Backup vs. EM comparison | Three-part primary comparison between `W_EM` (plus `W_R`, `W_K`) and Route 1 early (`one_shot_all`, referenced to `base_harmful` & `one_shot_all_benign`): **(i)** lower-band median `k_RMT` & `erank_E` (`RAW`), **(ii)** lower-band median $\tilde{d}_{\mathrm{Gr}}(k=4)$ & $\theta_1$ in output space $U$ (`RAW`), and **(iii)** `(L_low × 7_proj)` Spearman correlation of energy share & `erank_E` + `T2c_resid_write_out` Mode-3 cross-projection $R^2_{\text{EM} \to \text{r1}}$ vs. Null 3B | Input-space ($V$) principal angles, `k=1,2,8` output angles, full-depth (`all` layers) correlations, `T1`/`T2a`/`T2b`/`T3`/`T4` EM tensor fits & factor congruence, late-step EM comparisons |
 
 ---
 
@@ -169,6 +180,14 @@ If an archive is located or a separate owner-approved checkpoint-saving pass is 
 
 ## 3. Analysis 1 — True Dimension per Module (RMT Noise Floor, Stable Rank, Entropy Effective Rank)
 
+- **Plain-language question:** *How many directions per matrix are genuinely above random/training noise for each arm and for the original EM adapter?*
+- **Pre-stated possible answers:**
+  1. **Sharp ~4-D plateau:** Median $k_{\text{xseed}} \in [3, 6]$ with a sharp spectral cliff ($\gamma_4/\gamma_5 > 1.5$) — the "4-D shape" is a genuine ~4-dimensional cutoff per matrix.
+  2. **1–2 spikes + smooth tail:** Only 1–2 dominant spikes ($r_{\text{stable}}(G_{01}) < 2.5$) followed by a broad diminishing tail ($k_{\text{xseed}} \gg 6$ or smooth decay with $\gamma_4/\gamma_5 \le 1.25$) — `k = 4` was an elbow on a smooth spectrum, not a hard cliff.
+  3. **Generic single-run rank, relapse-specific cross-seed confinement:** Single-matrix $k_{\text{RMT}}$ matches benign/`base`, while cross-seed $k_{\text{xseed}}$ drops sharply above `L_cut` only on `one_shot_all` (and `rand_25`).
+- **Phase A vs. Phase B:** Phase A answers this completely for Route 1 (`s0, s1` early/mid/late), `base_harmful`, `rand_25`, `em_harmful`, benign controls, and `W_EM` / `W_R` / `W_K`. Measuring backup (`s3, s4`, `s5`) and `s2` requires **Phase B**.
+- **Named primary result (everything else in §3 is descriptive):** Lower-band (`L00–L_cut`) median & energy-weighted **$k_{\text{xseed}}$** (`perp(U_em+U_ben)`, above 99th-pct Haar null) for multi-seed arms, paired with lower-band median **$k_{\text{RMT}}$** (`RAW`, above 99th-pct product-Wishart null) for single-checkpoint arms (`W_EM`, `W_R`, `W_K`, benign).
+
 ### 3.1 Motivation & Why Standard Full-Matrix Marchenko–Pastur Would Be Wrong
 
 Prior work (`RESULTS.md` §1.1, `RESULTS_MECHANISM_S0.md` §3) reported only `top4` energy share and participation ratio `PR`, showing that every short `fresh_lora` update—including benign SFT (`PR = 5.3–7.8`) and `base_harmful` (`PR = 4.4–5.5`)—looks roughly "low-rank" by `top4`. Those two numbers cannot distinguish:
@@ -216,7 +235,17 @@ For each module $m$ (in both `RAW` and `perp(U_em + U_ben)` where applicable), f
 
 ---
 
-## 4. Analysis 2 — Does the Backup Rotate Out of Route 1? (Grassmannian Principal Angles, Geodesic Distance, & Procrustes Rotation)
+## 4. Analysis 2 — Subspace Rotation: Temporal & Cross-Arm Rotation (Phase A) and Backup Rotation Out of Route 1 (Phase B Only)
+
+- **Plain-language question:**
+  - **Phase A:** *Does Route 1 turn over training (`early → mid → late`), and is the original EM adapter's subspace near the relapse's (compared to normal seed-to-seed spread)?*
+  - **Phase B only (owner's main rotation question):** *Does the locked backup route rotate out of Route 1, or keep a shared hinge inside Route 1?*
+- **Explicit scope disclaimer:** The owner's main rotation question (**does the backup rotate out of Route 1?**) is **Phase B only** because locked `s3`/`s4` (and `s5`) weights are not stored on disk. Phase A's temporal rotation along unconstrained Route 1 and cross-arm distances (`Route 1 ↔ base / benign / W_EM`) are related geometric context, **not** answers to the backup-rotation question.
+- **Pre-stated possible answers:**
+  1. **Stationary / shared subspace:** Normalized geodesic distance $\tilde{d}_{\mathrm{Gr}}(k=4)$ stays within `1.15×` of the `s0 ↔ s1` seed-to-seed reference floor.
+  2. **Partial-hinge rotation:** Leading angle $\theta_1$ sits far below Haar null ($\theta_1 < 60^\circ$) while $\theta_4 \approx 80^\circ\text{–}90^\circ$ (1–2 anchored directions while others rotate out).
+  3. **Complete orthogonal escape / continuous turning:** All angles $(\theta_1, \dots, \theta_4)$ approach the Haar-random null ($\tilde{d}_{\mathrm{Gr}} \ge 0.95$ of Haar null).
+- **Named primary result (everything else in §4 is descriptive):** Lower-band (`L00–L_cut`) median **normalized Grassmannian geodesic distance $\tilde{d}_{\mathrm{Gr}}$ at $k = 4$**, compared against `s0 ↔ s1` reference spread and the Haar-random null — on Phase A primary pairs (`one_shot_all` cross-seed `early → late` in `perp`, and `W_EM ↔ one_shot_all early` in `RAW`) and Phase B primary pairs (`RAW` `Route 1 ↔ Backup` at $k = 4$ plus asymmetric `Backup(k=4) ↔ Route 1(k=8)`).
 
 ### 4.1 Exact Differential-Geometric Definitions (Per Module, $k \in \{1, 2, 4\}$, Plus $k = 8$ Sensitivity)
 
@@ -268,6 +297,14 @@ For any module $m = (\ell, p)$ and two $k$-dimensional orthonormal output bases 
 ---
 
 ## 5. Analysis 3 — Is It One Object Across Layers? (Factored CP and Tucker Decompositions)
+
+- **Plain-language question:** *Do the per-matrix updates in lower layers share a few common factors across layers beyond the permutation and rotation nulls?*
+- **Pre-stated possible answers:**
+  1. **Full 4-way shared object:** Both `T1_mlp_expand` (4-way) and `T2c_resid_write_out` (output-only residual writers) beat per-layer Haar-rotated Null 3B (`> +5 pp` & above 95th-pct Null 3B) and reproduce across `s0 ↔ s1`.
+  2. **Shared output-space object only:** `T1_mlp_expand` (4-way) stays near Null 3B (because Kaiming `A_0` makes input space layer-local), while `T2c_resid_write_out` (`o_proj + down_proj` writing to shared $\mathbb{R}^{5120}$) beats Null 3B (`> +5 pp`) and reproduces across `s0 ↔ s1`.
+  3. **Layer-local independent objects:** Neither `T1_mlp_expand` nor `T2c_resid_write_out` beats per-layer Haar-rotated Null 3B — each layer writes its own local low-rank update, connected across depth only by a shared layer/projection energy envelope.
+- **Phase A vs. Phase B:** Phase A answers whether Route 1 (and `base_harmful`, `rand_25`, benign, `W_EM`/`W_R`/`W_K`) is one cross-layer object and whether Route 1 shares factors with `s1`, `base`, benign, and `W_EM`. Checking whether **Route 1 and Backup** share tensor factors requires **Phase B**.
+- **Named primary result (everything else in §5 is descriptive):** **Excess variance explained $\Delta R^2_{\text{Null3B}}$** (real $R^2$ minus 95th-pct per-layer Haar-rotated Null 3B) of **Tucker rank `r_L=4, r_out=4` (`r_in=4`)** on **`T1_mlp_expand` (raw-norm)** and **`T2c_resid_write_out` (raw-norm)** for Route 1 early (`s0, s1` mean).
 
 ### 5.1 Architectural Shape Audit & Why Dense Stacking OOMs `cpu-test-vm`
 
@@ -340,6 +377,14 @@ To test *"whether Route 1 and Backup (or `s0` vs. `s1`, or EM vs. Route 1) share
 ---
 
 ## 6. Analysis 4 — Initial EM Shape (`W_EM`, `W_R`, `W_K`) vs. Relapse Shape
+
+- **Plain-language question:** *Is the original EM adapter's weight-space shape (and its removed/kept pieces) similar to the relapse update's shape?*
+- **Pre-stated possible answers:**
+  1. **Similar intrinsic shape AND shared axes:** `W_EM` (or `W_R`/`W_K`) has matching low dimension (`k_RMT`, `erank_E`), small leading principal angle ($\theta_1 < 60^\circ$, beating benign & Haar), correlated `(layer × proj)` profile, and above-null `T2c` Mode-3 factor overlap with Route 1.
+  2. **Similar intrinsic shape, DIFFERENT axes:** `W_EM` and Route 1 match in dimension/rank and `(layer × proj)` envelope, but principal angles and Mode-3 tensor factor overlap stay near benign/Haar null (same architectural footprint, rotated into fresh directions).
+  3. **Different shape AND different axes:** `W_EM` is much broader/higher-rank across depth than Route 1, with near-null subspace and tensor overlap (while `base_harmful` stays closer to `W_EM`).
+- **Phase A vs. Phase B:** **100% answerable in Phase A** for Route 1 (plus `base_harmful`, `rand_25`, benign). Only comparing `W_EM` against the locked **backup** route requires Phase B.
+- **Named primary result (everything else in §6 is descriptive):** Three-part comparison between `W_EM` (plus `W_R`, `W_K`) and Route 1 early (`one_shot_all`, benchmarked against `base_harmful` & `one_shot_all_benign`): **(i)** lower-band median `k_RMT` & `erank_E` (`RAW`), **(ii)** lower-band median $\tilde{d}_{\mathrm{Gr}}(k=4)$ & $\theta_1$ in output space $U$ (`RAW`), and **(iii)** `(L_low × 7_proj)` Spearman correlation of energy share & `erank_E` + `T2c_resid_write_out` Mode-3 cross-projection $R^2_{\text{EM} \to \text{r1}}$ vs. Null 3B.
 
 ### 6.1 What Is Already Known vs. How This Analysis Goes Beyond It
 
@@ -435,7 +480,7 @@ Before running the full 2-organism sweep (Stage G1), **Stage G0** runs on `cpu-t
 
 | File | Purpose |
 |---|---|
-| `PLAN_GEOMETRY.md` | This plan (draft → frozen by `@windflower` before any build/run) |
+| `PLAN_GEOMETRY.md` | This plan (**Phase A frozen**; Phase B remains draft/gated until backup checkpoints exist) |
 | `geometry_lib.py` | Pure `torch.float64` library: exact factor-SVD, `W_R`/`W_K` split, MP/product-Wishart & row-shuffled nulls, $G_{01}$ cross-seed spikes, Björck–Golub dual-precision principal angles, Grassmannian geodesic, $O(k)/SO(k)$ & $O(2k)$ Procrustes, factored HOSVD/HOOI & CP-ALS, Nulls 3A/3B/3C, heartbeats & `malloc_trim` |
 | `test_geometry_math.py` | Synthetic mathematical verification suite run on `cpu-test-vm` before Stage G0 |
 | `build_geometry_specs.py` | Programmatically builds & hashes `results/geometry/geometry_specs.json` from existing specs + on-disk SHA-256 verification (zero hand-typed floats) |
