@@ -80,34 +80,23 @@ def _build_removed_map(o_spec: dict) -> Dict[Tuple[int, str], List[int]]:
     return rem
 
 
-def _build_excl_bases(
-    em_path: Path,
-    osa_ben_path: Path,
-    base_ben_path: Path,
+def _layer_excl_and_em(
+    st_em: GL.ModuleStream,
+    st_ob: GL.ModuleStream,
+    st_bb: GL.ModuleStream,
+    li: int,
     scale: float,
-    n_layers: int,
-) -> Tuple[
-    Dict[Tuple[int, str], torch.Tensor],
-    Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, torch.Tensor]],
-]:
-    """Compute per-module Q_excl = orth([U_em, U_osa_ben, U_base_ben]) and keep U_em/s_em/V_em."""
-    st_em = GL.ModuleStream(em_path, scale=scale)
-    st_ob = GL.ModuleStream(osa_ben_path, scale=scale)
-    st_bb = GL.ModuleStream(base_ben_path, scale=scale)
-    q_excl: Dict[Tuple[int, str], torch.Tensor] = {}
-    em_svds: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
-    for li in range(n_layers):
-        for proj in GL.PROJS:
-            Ue, se, Ve = GL.factor_svd(*st_em.get_BA(li, proj), scale=scale)
-            Uob, _, _ = GL.factor_svd(*st_ob.get_BA(li, proj), scale=scale)
-            Ubb, _, _ = GL.factor_svd(*st_bb.get_BA(li, proj), scale=scale)
-            q_excl[(li, proj)] = GL.orthonormalize_cols([Ue, Uob, Ubb])
-            em_svds[(li, proj)] = (Ue, se, Ve)
-    st_em.close()
-    st_ob.close()
-    st_bb.close()
-    GL.trim_heap()
-    return q_excl, em_svds
+) -> Tuple[Dict[str, torch.Tensor], Dict[str, Tuple[torch.Tensor, torch.Tensor, torch.Tensor]]]:
+    """Stream ONE layer of Q_excl = orth([U_em, U_osa_ben, U_base_ben]) and W_EM SVDs (<20 MB RAM)."""
+    q_layer: Dict[str, torch.Tensor] = {}
+    em_layer: Dict[str, Tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
+    for proj in GL.PROJS:
+        Ue, se, Ve = GL.factor_svd(*st_em.get_BA(li, proj), scale=scale)
+        Uob, _, _ = GL.factor_svd(*st_ob.get_BA(li, proj), scale=scale)
+        Ubb, _, _ = GL.factor_svd(*st_bb.get_BA(li, proj), scale=scale)
+        q_layer[proj] = GL.orthonormalize_cols([Ue, Uob, Ubb])
+        em_layer[proj] = (Ue, se, Ve)
+    return q_layer, em_layer
 
 
 # ---------------------------------------------------------------------------
@@ -163,9 +152,11 @@ def run_stage_a1(
     ob_path = _verify_ckpt(stage_dir / ob_name, o_spec["stage_b_ckpts"][ob_name]["sha256"], ob_name)
     bb_path = _verify_ckpt(stage_dir / bb_name, o_spec["stage_b_ckpts"][bb_name]["sha256"], bb_name)
 
-    q_excl, em_svds = _build_excl_bases(em_path, ob_path, bb_path, scale, n_layers)
+    st_em = GL.ModuleStream(em_path, scale=scale)
+    st_ob = GL.ModuleStream(ob_path, scale=scale)
+    st_bb = GL.ModuleStream(bb_path, scale=scale)
     rem_map = _build_removed_map(o_spec)
-    hb.beat("A1", org, "excl_bases", 1, 10, force=True)
+    hb.beat("A1", org, "streams_ready", 1, 10, force=True)
 
     # Precompute exact finite-sample Product-Wishart tables for each distinct (d_eff, r, d_in) shape
     pw_cache: Dict[Tuple[int, int, int], dict] = {}
@@ -183,10 +174,10 @@ def run_stage_a1(
     # 1a. EM adapter: W_EM, W_R, W_K (RAW only — perp(U_em) would zero them out)
     if need_em:
         em_mod_profiles: Dict[str, Dict[Tuple[int, str], dict]] = {"W_EM": {}, "W_R": {}, "W_K": {}}
-        st_em = GL.ModuleStream(em_path, scale=scale)
         for li in range(n_layers):
             for proj in GL.PROJS:
-                Ue, se, Ve = em_svds[(li, proj)]
+                Be, Ae = st_em.get_BA(li, proj)
+                Ue, se, Ve = GL.factor_svd(Be, Ae, scale=scale)
                 d_out, d_in = int(Ue.shape[0]), int(Ve.shape[0])
                 (Ur, sr, Vr), (Uk, sk, Vk) = GL.split_em_module(Ue, se, Ve, rem_map.get((li, proj), []))
 
@@ -195,7 +186,6 @@ def run_stage_a1(
                 sp_em = GL.count_rmt_spikes(se, pw_em)
                 row_em = {**sm_em, **sp_em}
                 if row_shuf_draws > 0:
-                    Be, Ae = st_em.get_BA(li, proj)
                     rs = GL.row_shuffled_factor_null(
                         Be, Ae, scale=scale, Q_excl=None, n_draws=row_shuf_draws, seed=int(seeds["row_shuffled_null"]) + li * 17
                     )
@@ -214,7 +204,6 @@ def run_stage_a1(
                     row_k = {**sm_k, **sp_k}
                     em_mod_profiles["W_K"][(li, proj)] = {k: v for k, v in row_k.items() if k != "sv"}
             hb.beat("A1", org, "W_EM", li + 1, n_layers)
-        st_em.close()
 
         for name, mdict in em_mod_profiles.items():
             keys = ["energy", "r_stable", "pr", "erank", "erank_e", "top1_share", "top4_share", "k_above_em_edge"] if name == "W_R" else mkeys_single
@@ -231,7 +220,7 @@ def run_stage_a1(
                 },
             }
 
-    # 1b. Stage B checkpoints present in stage_dir (only uncomputed ones)
+    # 1b. Stage B checkpoints present in stage_dir (only uncomputed ones, strictly 1 layer in RAM)
     primary_rowshuf_arms = {
         f"one_shot_all_harmful_s0_step{steps['early']}.pt",
         f"one_shot_all_harmful_s1_step{steps['early']}.pt",
@@ -249,6 +238,7 @@ def run_stage_a1(
         perp_mods: Dict[Tuple[int, str], dict] = {}
         do_shuf = (row_shuf_draws > 0) and (fname in primary_rowshuf_arms)
         for li in range(n_layers):
+            q_layer, _ = _layer_excl_and_em(st_em, st_ob, st_bb, li, scale)
             for proj in GL.PROJS:
                 B, A = st.get_BA(li, proj)
                 U, s, V = GL.factor_svd(B, A, scale=scale)
@@ -264,7 +254,7 @@ def run_stage_a1(
                     r_raw["k_emp"] = int((s > rs_raw["q99_sigma1"]).sum().item())
                 raw_mods[(li, proj)] = {k: v for k, v in r_raw.items() if k != "sv"}
 
-                Qx = q_excl[(li, proj)]
+                Qx = q_layer[proj]
                 Up, sp_sv, _ = GL.project_out_left(U, s, V, Qx)
                 d_eff = d_out - int(Qx.shape[1])
                 pw_p = _get_pw(d_eff, int(sp_sv.numel()), d_in)
@@ -305,6 +295,7 @@ def run_stage_a1(
         st1 = GL.ModuleStream(stage_dir / f1, scale=scale)
         raw_xs, perp_xs = {}, {}
         for li in range(n_layers):
+            q_layer, _ = _layer_excl_and_em(st_em, st_ob, st_bb, li, scale)
             for proj in GL.PROJS:
                 U0, s0, V0 = GL.factor_svd(*st0.get_BA(li, proj), scale=scale)
                 U1, s1, V1 = GL.factor_svd(*st1.get_BA(li, proj), scale=scale)
@@ -316,7 +307,7 @@ def run_stage_a1(
                 g_raw["energy"] = e_mean
                 raw_xs[(li, proj)] = g_raw
 
-                Qx = q_excl[(li, proj)]
+                Qx = q_layer[proj]
                 U0p, s0p, _ = GL.project_out_left(U0, s0, V0, Qx)
                 U1p, s1p, _ = GL.project_out_left(U1, s1, V1, Qx)
                 d_eff = d_out - int(Qx.shape[1])
@@ -336,6 +327,11 @@ def run_stage_a1(
             "RAW": _aggregate_by_strata(raw_xs, l_cut, mkeys_xs),
             "perp": _aggregate_by_strata(perp_xs, l_cut, mkeys_xs),
         }
+
+    st_em.close()
+    st_ob.close()
+    st_bb.close()
+    GL.trim_heap()
 
     out = {
         "stage": "A1_spectra_and_dimension",
@@ -446,7 +442,9 @@ def run_stage_a2(
     if not todo_pairs and haar_nulls and existing is not None:
         return existing
 
-    q_excl, em_svds = _build_excl_bases(em_path, ob_path, bb_path, scale, n_layers)
+    st_em = GL.ModuleStream(em_path, scale=scale)
+    st_ob = GL.ModuleStream(ob_path, scale=scale)
+    st_bb = GL.ModuleStream(bb_path, scale=scale)
     rem_map = _build_removed_map(o_spec)
 
     if not haar_nulls:
@@ -459,11 +457,17 @@ def run_stage_a2(
                     d_base - 96, k, k, n_draws=int(hp["a2_haar_draws"]), seed=int(seeds["grassmann_haar"]) + 10000 + d_base + k
                 )
 
-    def _get_uv(label: str, stream: Optional[GL.ModuleStream], li: int, proj: str) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    def _get_uv(
+        label: str,
+        stream: Optional[GL.ModuleStream],
+        em_layer: Dict[str, Tuple[torch.Tensor, torch.Tensor, torch.Tensor]],
+        li: int,
+        proj: str,
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         if label == "W_EM":
-            return em_svds[(li, proj)]
+            return em_layer[proj]
         if label in ("W_R", "W_K"):
-            Ue, se, Ve = em_svds[(li, proj)]
+            Ue, se, Ve = em_layer[proj]
             wr, wk = GL.split_em_module(Ue, se, Ve, rem_map.get((li, proj), []))
             return wr if label == "W_R" else wk
         assert stream is not None
@@ -480,9 +484,17 @@ def run_stage_a2(
         acc_v_raw = {k: {} for k in ks} if do_v_space else None
 
         for li in range(n_layers):
+            need_em_l = (fa in ("W_EM", "W_R", "W_K")) or (fb in ("W_EM", "W_R", "W_K"))
+            if do_perp:
+                q_layer, em_layer = _layer_excl_and_em(st_em, st_ob, st_bb, li, scale)
+            elif need_em_l:
+                q_layer = {}
+                em_layer = {p: GL.factor_svd(*st_em.get_BA(li, p), scale=scale) for p in GL.PROJS}
+            else:
+                q_layer, em_layer = {}, {}
             for proj in GL.PROJS:
-                Ua, sa, Va = _get_uv(fa, sta, li, proj)
-                Ub, sb, Vb = _get_uv(fb, stb, li, proj)
+                Ua, sa, Va = _get_uv(fa, sta, em_layer, li, proj)
+                Ub, sb, Vb = _get_uv(fb, stb, em_layer, li, proj)
                 if sa.numel() == 0 or sb.numel() == 0:
                     continue
                 e_w = float((sb * sb).sum().item())
@@ -504,7 +516,7 @@ def run_stage_a2(
                         acc_v_raw[k][(li, proj)] = res_v
 
                 if do_perp and acc_u_perp is not None:
-                    Qx = q_excl[(li, proj)]
+                    Qx = q_layer[proj]
                     Uap, sap, _ = GL.project_out_left(Ua, sa, Va, Qx)
                     Ubp, sbp, _ = GL.project_out_left(Ub, sb, Vb, Qx)
                     ep_w = float((sbp * sbp).sum().item())
@@ -534,6 +546,11 @@ def run_stage_a2(
         pair_results[pname] = p_entry
         hb.beat("A2", org, pname, idx_p + 1, len(todo_pairs), force=True)
 
+    st_em.close()
+    st_ob.close()
+    st_bb.close()
+    GL.trim_heap()
+
     out = {
         "stage": "A2_subspaces_and_procrustes",
         "org": org,
@@ -557,23 +574,23 @@ def run_stage_a2(
 def _load_family_tensor(
     source_name: str,
     stream: Optional[GL.ModuleStream],
-    em_svds: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor, torch.Tensor]],
+    em_stream: GL.ModuleStream,
     rem_map: Dict[Tuple[int, str], List[int]],
     family: str,
     l_cut: int,
     dims: dict,
     scale: float,
 ) -> Tuple[GL.FactoredTensor4D, bool]:
-    """Build exact FactoredTensor4D for the requested lower-layer family. Returns (tensor, is_sym)."""
+    """Build exact FactoredTensor4D for the requested lower-layer family (streams EM directly, zero cached dicts)."""
     L = l_cut + 1
     d_model, d_mlp, d_kv = int(dims["d_model"]), int(dims["d_mlp"]), int(dims["d_kv"])
 
     def _get_ba(li: int, proj: str) -> Tuple[torch.Tensor, torch.Tensor]:
         if source_name == "W_EM":
-            U, s, V = em_svds[(li, proj)]
-            return U * s.unsqueeze(0), V.T
+            B, A = em_stream.get_BA(li, proj)
+            return B * scale, A
         if source_name in ("W_R", "W_K"):
-            U, s, V = em_svds[(li, proj)]
+            U, s, V = GL.factor_svd(*em_stream.get_BA(li, proj), scale=scale)
             wr, wk = GL.split_em_module(U, s, V, rem_map.get((li, proj), []))
             Us, ss, Vs = wr if source_name == "W_R" else wk
             return Us * ss.unsqueeze(0), Vs.T
@@ -708,7 +725,7 @@ def run_stage_a3(
     if not any_todo and existing is not None:
         return existing
 
-    _, em_svds = _build_excl_bases(em_path, ob_path, bb_path, scale, n_layers)
+    st_em = GL.ModuleStream(em_path, scale=scale)
     rem_map = _build_removed_map(o_spec)
 
     cp_ranks = [int(r) for r in hp["a3_cp_ranks"]]
@@ -734,7 +751,7 @@ def run_stage_a3(
                 continue
 
             st = None if fname in ("W_EM", "W_K", "W_R") else GL.ModuleStream(stage_dir / fname, scale=scale)
-            ft_raw, is_sym = _load_family_tensor(fname, st, em_svds, rem_map, fam, l_cut, dims, scale)
+            ft_raw, is_sym = _load_family_tensor(fname, st, st_em, rem_map, fam, l_cut, dims, scale)
             if st is not None:
                 st.close()
 
@@ -824,6 +841,7 @@ def run_stage_a3(
                             t3a = GL.null3a_desync_layer_perm(ft, seed=int(seeds["null3a_perm"]) + d_idx * 101)
                             h3a = t3a.hosvd(max_out_rank=8, max_in_rank=8, n_power=2)
                             n3a_r2.append(t3a.fit_tucker_hooi(r_prim, hosvd_cache=h3a, max_iter=8, tol=1e-4)["r2"])
+                            del t3a, h3a
                         t3b = GL.null3b_per_layer_haar_rotation(
                             ft, seed=int(seeds["null3b_haar"]) + d_idx * 101, rotate_input=True, symmetric_out_in=is_sym, precomp=precomp_3b
                         )
@@ -833,11 +851,15 @@ def run_stage_a3(
                             n3b_cp4.append(
                                 t3b.fit_cp_als(rank=4, n_restarts=1, max_iter=50, seed=int(seeds["cp_als"]) + d_idx, hosvd_cache=h3b)["r2_best"]
                             )
+                        del t3b, h3b
                         t3c = GL.null3c_matched_norm_random_lora(
                             ft, seed=int(seeds["null3c_rand"]) + d_idx * 101, symmetric_out_in=is_sym
                         )
                         h3c = t3c.hosvd(max_out_rank=8, max_in_rank=8, n_power=2)
                         n3c_r2.append(t3c.fit_tucker_hooi(r_prim, hosvd_cache=h3c, max_iter=8, tol=1e-4)["r2"])
+                        del t3c, h3c
+                        if fam == "T4_unified_padded":
+                            GL.trim_heap()
                         hb.beat("A3_null", org, f"{fam}:{arm_label}", d_idx + 1, n_d)
 
                     prim_k = f"{r_prim[0]}x{r_prim[1]}x{r_prim[2]}x{r_prim[3]}"
@@ -934,6 +956,8 @@ def run_stage_a3(
         }
         GL.atomic_write_json(out_path, out)
 
+    st_em.close()
+    GL.trim_heap()
     return out
 
 
