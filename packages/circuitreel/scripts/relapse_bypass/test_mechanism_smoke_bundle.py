@@ -716,6 +716,10 @@ runner.main()
         rep = json.loads((out_dir / "mechanism_s1a_report.json").read_text(encoding="utf-8"))
         assert gate["rehearsal"] == {"smoke": False, "dry": False} and gate["ok"] is True
         assert rep["rehearsal"] == {"smoke": False, "dry": False} and rep["complete"] is True
+        assert rep["truncated_by_budget"] is False
+        assert rep["truncated_modules"] == []
+        assert "module_budgets_s" in rep
+        assert "batch_vs_unbatched_unproj_diag" in rep
 
         expected_orgs = [o[0] for o in orgs_spec]
         assert list(rep["organisms"].keys()) == expected_orgs
@@ -731,6 +735,10 @@ runner.main()
             od = rep["organisms"][org]
             assert od["complete"] is True
             assert od["truncated_by_budget"] is False
+            assert od["truncated_modules"] == []
+            assert "abs_mean_margin_diff" in od["batch_vs_unbatched_unproj_diag"]
+            assert "abs_mean_margin_diff" in od["act_swap"]["batch_vs_unbatched_unproj_diag"]
+            assert org in rep["batch_vs_unbatched_unproj_diag"]
             assert "act_geometry_s" in od["module_timings_s"]
             assert "act_swap_and_rank_s" in od["module_timings_s"]
             assert od["tier1_validity"]["ok"] is True

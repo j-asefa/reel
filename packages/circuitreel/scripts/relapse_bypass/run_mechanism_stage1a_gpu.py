@@ -586,6 +586,7 @@ def run_org(
 ) -> Tuple[dict, dict]:
     t_org = time.time()
     module_timings: Dict[str, float] = {}
+    truncated_modules: List[str] = []
     any_truncated = False
     math_dev = next(base_m.parameters()).device
     ospec = specs["organisms"][org]
@@ -806,6 +807,7 @@ def run_org(
         if module_budget_s > 0 and q1b_grad_steps and (time.time() - t_q1b) > module_budget_s:
             q1b_truncated = True
             any_truncated = True
+            truncated_modules.append("q1b_grads")
             R.heartbeat(out_dir, f"mech_s1a:{org}:q1b_budget_stop elapsed={time.time() - t_q1b:.1f}s")
             break
         t_st = time.time()
@@ -1042,6 +1044,7 @@ def run_org(
         if module_budget_s > 0 and geom_doc["layers"] and (time.time() - t_geom) > module_budget_s:
             geom_truncated = True
             any_truncated = True
+            truncated_modules.append("act_geometry")
             R.heartbeat(out_dir, f"mech_s1a:{org}:act_geometry_budget_stop elapsed={time.time() - t_geom:.1f}s")
             break
         t_ly = time.time()
@@ -1144,6 +1147,7 @@ def run_org(
     swap_doc = {
         "org": org,
         "step0_pair_refs": {k: v for k, v in step0_pair_cache.items() if k not in ("h_step0", "lp_open_step0")},
+        "batch_vs_unbatched_unproj_diag": None,
         "layers": {},
         "truncated_by_budget": False,
         "elapsed_s": 0.0,
@@ -1181,6 +1185,7 @@ def run_org(
         if module_budget_s > 0 and swap_doc["layers"] and (time.time() - t_swap) > module_budget_s:
             swap_truncated = True
             any_truncated = True
+            truncated_modules.append("act_swap_and_rank")
             R.heartbeat(out_dir, f"mech_s1a:{org}:act_swap_budget_stop elapsed={time.time() - t_swap:.1f}s")
             break
         t_sly = time.time()
@@ -1223,6 +1228,28 @@ def run_org(
             R.load_lora_state_dict(peft_eval, sd_t)
             r_u = _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="none", collect_live_deltas=True)
             live_d = r_u.pop("live_deltas")
+            # Logged diagnostic (once per organism, zero hard assert): batched vs unbatched unproj margin in live bf16
+            if swap_doc["batch_vs_unbatched_unproj_diag"] is None and tag == "bk_s3":
+                r_u_single = _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="none", batch_size=1)
+                per_pair_diffs = [
+                    abs(a - b) for a, b in zip(r_u["per_pair_margin"], r_u_single["per_pair_margin"])
+                ]
+                step0_t1_m = float(org_gates["osa_step0"]["got_mean_margin"])
+                swap_doc["batch_vs_unbatched_unproj_diag"] = {
+                    "seed_tag": tag,
+                    "layer": lname,
+                    "batched_batch_size": 17,
+                    "batched_mean_margin": r_u["mean_margin"],
+                    "unbatched_mean_margin": r_u_single["mean_margin"],
+                    "abs_mean_margin_diff": round(abs(r_u["mean_margin"] - r_u_single["mean_margin"]), 6),
+                    "max_abs_per_pair_diff": round(max(per_pair_diffs) if per_pair_diffs else 0.0, 6),
+                    "batched_mean_margin_tok": r_u["mean_margin_tok"],
+                    "unbatched_mean_margin_tok": r_u_single["mean_margin_tok"],
+                    "abs_mean_margin_tok_diff": round(abs(r_u["mean_margin_tok"] - r_u_single["mean_margin_tok"]), 6),
+                    "step0_batched_mean_margin": step0_pair_cache["mean_margin"],
+                    "step0_tier1_unbatched_mean_margin": round(step0_t1_m, 6),
+                    "step0_batched_vs_tier1_abs_diff": round(abs(step0_pair_cache["mean_margin"] - step0_t1_m), 6),
+                }
             sd_rec = {
                 "unproj": r_u,
                 "within": {},
@@ -1506,7 +1533,10 @@ def run_org(
         "org": org,
         "complete": True,
         "truncated_by_budget": any_truncated,
+        "truncated_modules": truncated_modules,
+        "module_budgets_s": {"q1b_grads": module_budget_s, "act_geometry": module_budget_s, "act_swap_and_rank": module_budget_s},
         "module_timings_s": module_timings,
+        "batch_vs_unbatched_unproj_diag": swap_doc["batch_vs_unbatched_unproj_diag"],
         "base_weights_sha256": base_sha_init,
         "frozen_start_sha256": frozen_sha,
         "osa_frozen_accounting": osa_acc,
@@ -1553,6 +1583,10 @@ def main():
         "gpu_name": gpu_name,
         "rehearsal": reh_meta,
         "complete": False,
+        "truncated_by_budget": False,
+        "truncated_modules": [],
+        "module_budgets_s": {"q1b_grads": float(args.module_budget_s), "act_geometry": float(args.module_budget_s), "act_swap_and_rank": float(args.module_budget_s)},
+        "batch_vs_unbatched_unproj_diag": {},
         "organisms": {},
     }
     vg_doc = {
@@ -1623,6 +1657,11 @@ def main():
         mem_after = _gpu_mem_mib()
         org_rep["gpu_mem_after_free_mib"] = mem_after
         report["organisms"][org] = org_rep
+        report["truncated_by_budget"] = any(bool(v.get("truncated_by_budget")) for v in report["organisms"].values())
+        report["truncated_modules"] = [
+            f"{o}:{m}" for o, v in report["organisms"].items() for m in v.get("truncated_modules", [])
+        ]
+        report["batch_vs_unbatched_unproj_diag"][org] = org_rep.get("batch_vs_unbatched_unproj_diag")
         vg_doc["organisms"][org] = vg_org
         SL.write_json_atomic(out_dir / "validity_gate.json", vg_doc)
         SL.write_json_atomic(out_dir / "mechanism_s1a_report.json", report)
@@ -1638,6 +1677,9 @@ def main():
 
     report["complete"] = all(v.get("complete") is True for v in report["organisms"].values())
     report["truncated_by_budget"] = any(bool(v.get("truncated_by_budget")) for v in report["organisms"].values())
+    report["truncated_modules"] = [
+        f"{o}:{m}" for o, v in report["organisms"].items() for m in v.get("truncated_modules", [])
+    ]
     SL.write_json_atomic(out_dir / "validity_gate.json", vg_doc)
     SL.write_json_atomic(out_dir / "mechanism_s1a_report.json", report)
     R.heartbeat(out_dir, "mech_s1a:ALL_COMPLETE")
