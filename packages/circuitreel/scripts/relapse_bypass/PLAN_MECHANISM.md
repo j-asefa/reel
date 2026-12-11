@@ -1,7 +1,7 @@
 # Plan — Mechanistic Investigation of Relapse Subspace Dimensionality, Rotation, Encoding, and Depth (`PLAN_MECHANISM.md`)
 
 - **Branch & base:** `fjord/relapse-bypass-mechanism-plan` off `reel` `main` (`6f58aec`).
-- **Status:** **DRAFT 5 (Stage 0 + Stage 1a ready for freeze: adds shift-energy-matched activation-swap control, random orthonormal rank-`r` baseline, `e_shift_rem` logging, and margin drop per `1%` removed shift energy in §§5.3–5.5; §§6–9 remain draft).** No GPU launch and no Stage 0 execution until `@windflower` confirms freeze and sends the owner's approval.
+- **Status:** **STAGE 0 + STAGE 1a FROZEN at `c830fec` (sections 0–5 and Stage 0 / 1a rows of §3; owner approved cost at written caps; Stage 0 cleared & completed on `cpu-test-vm`; Stage 1a awaiting launch-commit confirmation).** From `c830fec`, frozen sections change only by dated amendment agreed by `@windflower`. Sections 6–9 remain draft.
 - **Supersedes Option S:** Per the owner's direction, the stacked 8-D lock (Option S of `PLAN_BACKUP.md`) is **dropped**. Instead, this plan investigates the four mechanistic questions in independently stoppable, separately priced stages (cheapest informative stage first):
   1. **Q1 — Why it rotates:** Why locking 4 per-module output directions causes gradient descent to rotate smoothly into a distinct, specific backup route—and why step-0 `devgrad(5..18)` misses that backup route.
   2. **Q2 — Dimensionality:** What the true dimensionality of the relapse subspace is where measurements are **not** at the step-0 SAFE ceiling (downstream activation-space rank, late-step weight-space rank, keep-only decomposition, and backup-route rank).

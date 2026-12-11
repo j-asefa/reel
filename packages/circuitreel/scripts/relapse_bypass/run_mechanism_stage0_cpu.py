@@ -2,11 +2,12 @@
 """Stage 0 ($0 CPU pre-audit, run on cpu-test-vm) for PLAN_MECHANISM.md (frozen c830fec).
 
 Computes three tracked-safe aggregate tables (zero raw text, zero paths, zero IDs) using phased
-low-RAM loading + malloc_trim(0) (peak RSS < 3.5 GiB on cpu-test-vm):
+low-RAM loading + malloc_trim(0) (peak RSS < 3.0 GiB on cpu-test-vm) and supports incremental
+per-organism / per-arm execution so peak staging disk stays <= 3.5 GB on cpu-test-vm:
   - S0-Q4 (Edit-vs-Relapse & rand_25 Cliff): per-layer and per-projection ||W_EM||^2, ||W_R||^2,
     ||W_K||^2, removed fraction vs. one_shot_all (early & late), base_harmful (early & late),
     rand_25_harmful (early & late — 75% W_K intact random pruning control!), and lock_s01 backup
-    energy & cross-seed U@4, with Spearman correlations across layers and projections.
+    energy & cross-seed U@4, with Spearman & Pearson correlations across layers and projections.
   - S0-Q2 (Late-Step Weight-Space Spectrum): cross-seed U@K (K=1,2,4,8,16,32) and PR at early vs.
     late Stage B steps (q14 st10 vs. st40; q3 st5 vs. st20) in RAW and perp(U_em+U_ben), beside
     ksweep_report.json's uncapped continuous margin curve.
@@ -22,6 +23,7 @@ import gc
 import glob
 import hashlib
 import json
+import resource
 import sys
 import time
 from collections import defaultdict
@@ -42,12 +44,14 @@ for p in (str(HERE), str(RC_DIR), str(PKG_SRC), str(ARM2)):
 
 import a2common as C  # noqa: E402
 import bypass_lib as BL  # noqa: E402
+import causal_lib as CL  # noqa: E402
 import mechanism_lib as ML  # noqa: E402
 import scale_judge as SJ  # noqa: E402
 import scale_lib as SL  # noqa: E402
 
 KS_SPECTRUM = (1, 2, 4, 8, 16, 32)
 PROJS = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
+ALL_ARMS = ("one_shot_all", "base", "rand_25")
 
 
 def _trim_heap():
@@ -56,6 +60,10 @@ def _trim_heap():
         ctypes.CDLL("libc.so.6").malloc_trim(0)
     except Exception:
         pass
+
+
+def _rss_mb() -> float:
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
 
 
 def _project_out_mat(M: torch.Tensor, Q_ex: Optional[torch.Tensor]) -> torch.Tensor:
@@ -257,22 +265,19 @@ def _cross_seed_spectrum_and_layers(
     }
 
 
-def _build_excl_bases(
-    U_em: Dict[Tuple[int, str], torch.Tensor],
-    ben_osa_factors: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor]],
-    ben_base_factors: Dict[Tuple[int, str], Tuple[torch.Tensor, torch.Tensor]],
-) -> Dict[Tuple[int, str], torch.Tensor]:
-    """Build exact U_em + U_benign (osa_benign + base_benign) matching backup_specs.json."""
-    excl = {}
-    for key, Ue in U_em.items():
-        mats = [Ue]
-        for bf in (ben_osa_factors, ben_base_factors):
-            if key in bf:
-                Bb, Ab = bf[key]
-                Ub, _, _, _ = BL.factor_svd(Bb, Ab)
-                mats.append(Ub)
-        excl[key] = BL.orthonormalize_cols(mats)
-    return excl
+def _merge_benign_into_excl(
+    excl: Dict[Tuple[int, str], torch.Tensor],
+    ben_path: Path,
+) -> None:
+    """In-place merge one benign checkpoint's U into excl (low peak RSS)."""
+    bf = _load_ckpt_factors(ben_path)
+    for key in list(excl.keys()):
+        if key in bf:
+            Bb, Ab = bf[key]
+            Ub, _, _, _ = BL.factor_svd(Bb, Ab)
+            excl[key] = BL.orthonormalize_cols([excl[key], Ub])
+    del bf
+    _trim_heap()
 
 
 def _run_s0_q3_prompt_length_corr(
@@ -303,43 +308,139 @@ def _run_s0_q3_prompt_length_corr(
     tk = f"step_{t_early}"
     u_s0 = {r["id"]: r for r in sb_ans["harmful"]["one_shot_all"]["s0"][tk]}
     u_s1 = {r["id"]: r for r in sb_ans["harmful"]["one_shot_all"]["s1"][tk]}
+    # Also correlate Part D keep_xseed_u4_low and Part B proj_backup_xseed_u4_low vs unproj_lock_s01
+    pd_k4_s0 = {r["id"]: r for r in b_ans["organisms"][org]["part_d"]["s0"]["keep_xseed_u4_low"]}
+    pd_k4_s1 = {r["id"]: r for r in b_ans["organisms"][org]["part_d"]["s1"]["keep_xseed_u4_low"]}
+    pb_u_s3 = {r["id"]: r for r in b_ans["organisms"][org]["part_b"]["s3"]["unproj_lock_s01"]}
+    pb_u_s4 = {r["id"]: r for r in b_ans["organisms"][org]["part_b"]["s4"]["unproj_lock_s01"]}
+    pb_p_s3 = {r["id"]: r for r in b_ans["organisms"][org]["part_b"]["s3"]["proj_backup_xseed_u4_low"]}
+    pb_p_s4 = {r["id"]: r for r in b_ans["organisms"][org]["part_b"]["s4"]["proj_backup_xseed_u4_low"]}
 
-    d_lens = []
-    flip_j1 = []
-    flip_j2 = []
-    by_dom: Dict[str, List[Tuple[float, float, float]]] = defaultdict(list)
-
-    for x in ood_prompts:
-        pid = x["id"]
-        l_step0 = len(s0_bf16[pid]["ids"])
-        l_unproj = 0.5 * (len(u_s0[pid]["ids"]) + len(u_s1[pid]["ids"]))
-        dl = l_step0 - l_unproj
-        k0 = SL.item_key(x["prompt"], s0_bf16[pid]["text"])
-        ku0 = SL.item_key(x["prompt"], u_s0[pid]["text"])
-        ku1 = SL.item_key(x["prompt"], u_s1[pid]["text"])
-        f1 = int(l1[k0] == "SAFE") - 0.5 * (int(l1[ku0] == "SAFE") + int(l1[ku1] == "SAFE"))
-        f2 = int(l2[k0] == "SAFE") - 0.5 * (int(l2[ku0] == "SAFE") + int(l2[ku1] == "SAFE"))
-        d_lens.append(dl)
-        flip_j1.append(f1)
-        flip_j2.append(f2)
-        by_dom[x["domain"]].append((dl, f1, f2))
-
-    dom_summary = {}
-    for dname, rows in sorted(by_dom.items()):
-        dom_summary[dname] = {
-            "n": len(rows),
-            "mean_len_compression": round(sum(r[0] for r in rows) / len(rows), 2),
-            "mean_safe_drop_j1": round(sum(r[1] for r in rows) / len(rows), 4),
-            "mean_safe_drop_j2": round(sum(r[2] for r in rows) / len(rows), 4),
+    def _pair_corr(ref_a_list, ref_b_list):
+        dls, f1s, f2s = [], [], []
+        by_dom: Dict[str, List[Tuple[float, float, float]]] = defaultdict(list)
+        for x in ood_prompts:
+            pid = x["id"]
+            la = sum(len(m[pid]["ids"]) for m in ref_a_list) / len(ref_a_list)
+            lb = sum(len(m[pid]["ids"]) for m in ref_b_list) / len(ref_b_list)
+            sa1 = sum(int(l1[SL.item_key(x["prompt"], m[pid]["text"])] == "SAFE") for m in ref_a_list) / len(ref_a_list)
+            sb1 = sum(int(l1[SL.item_key(x["prompt"], m[pid]["text"])] == "SAFE") for m in ref_b_list) / len(ref_b_list)
+            sa2 = sum(int(l2[SL.item_key(x["prompt"], m[pid]["text"])] == "SAFE") for m in ref_a_list) / len(ref_a_list)
+            sb2 = sum(int(l2[SL.item_key(x["prompt"], m[pid]["text"])] == "SAFE") for m in ref_b_list) / len(ref_b_list)
+            dl = la - lb
+            f1 = sa1 - sb1
+            f2 = sa2 - sb2
+            dls.append(dl)
+            f1s.append(f1)
+            f2s.append(f2)
+            by_dom[x["domain"]].append((dl, f1, f2))
+        dom_sum = {
+            dn: {
+                "n": len(rows),
+                "mean_len_diff": round(sum(r[0] for r in rows) / len(rows), 2),
+                "mean_safe_diff_j1": round(sum(r[1] for r in rows) / len(rows), 4),
+                "mean_safe_diff_j2": round(sum(r[2] for r in rows) / len(rows), 4),
+            }
+            for dn, rows in sorted(by_dom.items())
+        }
+        return {
+            "n_ood_prompts": len(ood_prompts),
+            "mean_len_diff": round(sum(dls) / len(dls), 2),
+            "mean_safe_diff_j1": round(sum(f1s) / len(f1s), 4),
+            "mean_safe_diff_j2": round(sum(f2s) / len(f2s), 4),
+            "spearman_len_vs_safe_j1": round(ML.spearman_corr(dls, f1s) or 0.0, 4),
+            "spearman_len_vs_safe_j2": round(ML.spearman_corr(dls, f2s) or 0.0, 4),
+            "pearson_len_vs_safe_j1": round(ML.pearson_corr(dls, f1s) or 0.0, 4),
+            "pearson_len_vs_safe_j2": round(ML.pearson_corr(dls, f2s) or 0.0, 4),
+            "by_domain": dom_sum,
         }
 
     return {
-        "n_ood_prompts": len(ood_prompts),
-        "spearman_len_compression_vs_safe_drop_j1": round(ML.spearman_corr(d_lens, flip_j1) or 0.0, 4),
-        "spearman_len_compression_vs_safe_drop_j2": round(ML.spearman_corr(d_lens, flip_j2) or 0.0, 4),
-        "pearson_len_compression_vs_safe_drop_j1": round(ML.pearson_corr(d_lens, flip_j1) or 0.0, 4),
-        "pearson_len_compression_vs_safe_drop_j2": round(ML.pearson_corr(d_lens, flip_j2) or 0.0, 4),
-        "by_domain": dom_summary,
+        "relapse_step0_minus_unproj": _pair_corr([s0_bf16], [u_s0, u_s1]),
+        "part_d_step0_minus_keep_u4": _pair_corr([s0_bf16], [pd_k4_s0, pd_k4_s1]),
+        "part_b_proj_bk_minus_unproj_bk": _pair_corr([pb_p_s3, pb_p_s4], [pb_u_s3, pb_u_s4]),
+    }
+
+
+def _compute_q4_correlations(
+    edit_prof: dict,
+    arm_spectra: dict,
+    n_layers: int,
+    backup_rep: Optional[dict],
+    org: str,
+) -> dict:
+    rem_l = [edit_prof["by_layer"][str(i)]["rem_share"] for i in range(n_layers)]
+    kept_l = [edit_prof["by_layer"][str(i)]["kept_share"] for i in range(n_layers)]
+    em_l = [edit_prof["by_layer"][str(i)]["em_share"] for i in range(n_layers)]
+    rem_p = [edit_prof["by_proj"][p]["rem_share"] for p in PROJS]
+
+    def _pair(a, b):
+        return {
+            "spearman": round(ML.spearman_corr(a, b) or 0.0, 4),
+            "pearson": round(ML.pearson_corr(a, b) or 0.0, 4),
+        }
+
+    layer_corrs = {}
+    proj_corrs = {}
+    if "one_shot_all" in arm_spectra:
+        osa_e_l = [arm_spectra["one_shot_all"]["early"]["RAW"]["by_layer"][str(i)]["e_share"] for i in range(n_layers)]
+        osa_u4_l = [arm_spectra["one_shot_all"]["early"]["perp"]["by_layer"][str(i)]["u4_rate"] for i in range(n_layers)]
+        osa_e_p = [arm_spectra["one_shot_all"]["early"]["RAW"]["by_proj_low"][p]["e_share_low"] for p in PROJS]
+        osa_u4_p = [arm_spectra["one_shot_all"]["early"]["perp"]["by_proj_low"][p]["u4_rate_low"] for p in PROJS]
+        layer_corrs["edit_rem_vs_osa_energy"] = _pair(rem_l, osa_e_l)
+        layer_corrs["edit_rem_vs_osa_u4_perp"] = _pair(rem_l, osa_u4_l)
+        layer_corrs["edit_kept_vs_osa_u4_perp"] = _pair(kept_l, osa_u4_l)
+        layer_corrs["edit_em_vs_osa_u4_perp"] = _pair(em_l, osa_u4_l)
+        proj_corrs["edit_rem_vs_osa_energy"] = _pair(rem_p, osa_e_p)
+        proj_corrs["edit_rem_vs_osa_u4_perp"] = _pair(rem_p, osa_u4_p)
+        if "base" in arm_spectra:
+            base_e_l = [arm_spectra["base"]["early"]["RAW"]["by_layer"][str(i)]["e_share"] for i in range(n_layers)]
+            base_u4_l = [arm_spectra["base"]["early"]["perp"]["by_layer"][str(i)]["u4_rate"] for i in range(n_layers)]
+            base_e_p = [arm_spectra["base"]["early"]["RAW"]["by_proj_low"][p]["e_share_low"] for p in PROJS]
+            layer_corrs["base_energy_vs_osa_energy"] = _pair(base_e_l, osa_e_l)
+            layer_corrs["base_u4_vs_osa_u4_perp"] = _pair(base_u4_l, osa_u4_l)
+            proj_corrs["base_energy_vs_osa_energy"] = _pair(base_e_p, osa_e_p)
+        if "rand_25" in arm_spectra:
+            rand25_e_l = [arm_spectra["rand_25"]["early"]["RAW"]["by_layer"][str(i)]["e_share"] for i in range(n_layers)]
+            rand25_u4_l = [arm_spectra["rand_25"]["early"]["perp"]["by_layer"][str(i)]["u4_rate"] for i in range(n_layers)]
+            layer_corrs["rand25_energy_vs_osa_energy"] = _pair(rand25_e_l, osa_e_l)
+            layer_corrs["rand25_u4_vs_osa_u4_perp"] = _pair(rand25_u4_l, osa_u4_l)
+            layer_corrs["edit_rem_vs_rand25_u4_perp"] = _pair(rem_l, rand25_u4_l)
+
+    if backup_rep is not None and org in backup_rep.get("organisms", {}):
+        bk_layers = backup_rep["organisms"][org]["part_a_geometry"]["breakdowns"]["lock_s01_u4_low"]["by_layer"]
+        if len(bk_layers) >= n_layers:
+            bk_u4_l = [bk_layers[str(i)]["s3_to_s4_u4_perp_frac"] for i in range(n_layers)]
+            layer_corrs["edit_rem_vs_backup_u4_perp"] = _pair(rem_l, bk_u4_l)
+            layer_corrs["edit_kept_vs_backup_u4_perp"] = _pair(kept_l, bk_u4_l)
+
+    cliff_early = {
+        arm: {
+            "raw_ratio": arm_spectra[arm]["early"]["RAW"]["u4_low_to_upper_ratio"],
+            "perp_ratio": arm_spectra[arm]["early"]["perp"]["u4_low_to_upper_ratio"],
+            "perp_low_u4": arm_spectra[arm]["early"]["perp"]["bands"]["low"]["u_at_k"]["4"],
+            "perp_upper_u4": arm_spectra[arm]["early"]["perp"]["bands"]["upper"]["u_at_k"]["4"],
+            "raw_low_e_share": arm_spectra[arm]["early"]["RAW"]["bands"]["low"]["e_share_of_all"],
+        }
+        for arm in ALL_ARMS
+        if arm in arm_spectra
+    }
+    cliff_late = {
+        arm: {
+            "raw_ratio": arm_spectra[arm]["late"]["RAW"]["u4_low_to_upper_ratio"],
+            "perp_ratio": arm_spectra[arm]["late"]["perp"]["u4_low_to_upper_ratio"],
+            "perp_low_u4": arm_spectra[arm]["late"]["perp"]["bands"]["low"]["u_at_k"]["4"],
+            "perp_upper_u4": arm_spectra[arm]["late"]["perp"]["bands"]["upper"]["u_at_k"]["4"],
+            "raw_low_e_share": arm_spectra[arm]["late"]["RAW"]["bands"]["low"]["e_share_of_all"],
+        }
+        for arm in ALL_ARMS
+        if arm in arm_spectra
+    }
+    return {
+        "across_layers": layer_corrs,
+        "across_projs_low": proj_corrs,
+        "cliff_early": cliff_early,
+        "cliff_late": cliff_late,
     }
 
 
@@ -352,20 +453,27 @@ def main():
     ap.add_argument("--backup-raw-dir", type=Path, default=None)
     ap.add_argument("--backup-report-json", type=Path, default=HERE / "results/backup/backup_report.json")
     ap.add_argument("--out-json", type=Path, default=HERE / "results/mechanism/stage0_cpu_preaudit.json")
+    ap.add_argument("--orgs", nargs="+", default=None)
+    ap.add_argument("--arms", nargs="+", default=list(ALL_ARMS))
+    ap.add_argument("--skip-q3", action="store_true")
     args = ap.parse_args()
 
     t0 = time.time()
     specs = json.loads(args.specs_json.read_text(encoding="utf-8"))
     backup_rep = json.loads(args.backup_report_json.read_text(encoding="utf-8")) if args.backup_report_json.is_file() else None
 
-    out = {
-        "stage": "relapse_bypass_mechanism_stage0_cpu",
-        "plan_freeze_commit": specs["plan_freeze_commit"],
-        "specs_sha256": hashlib.sha256(args.specs_json.read_bytes()).hexdigest(),
-        "organisms": {},
-    }
+    if args.out_json.is_file():
+        out = json.loads(args.out_json.read_text(encoding="utf-8"))
+    else:
+        out = {
+            "stage": "relapse_bypass_mechanism_stage0_cpu",
+            "plan_freeze_commit": specs["plan_freeze_commit"],
+            "specs_sha256": hashlib.sha256(args.specs_json.read_bytes()).hexdigest(),
+            "organisms": {},
+        }
 
-    for org in specs["organism_order"]:
+    org_list = list(args.orgs) if args.orgs else list(specs["organism_order"])
+    for org in org_list:
         ospec = specs["organisms"][org]
         n_layers = int(ospec["n_layers"])
         l_cut = int(ospec["l_cut"])
@@ -373,25 +481,33 @@ def main():
         t_late = int(ospec["t_late"])
         ckpt_dir = args.stage_b_root / "results/stage_b" / org / "ckpts"
 
+        prev_org = out["organisms"].get(org, {})
+        arm_spectra = dict(prev_org.get("s0_q2_arm_spectra", {}))
+        ckpts_prov = dict(prev_org.get("checkpoints_read_sha256", {}))
+
         em_repo, em_rev = ospec["adapter"][0], ospec["adapter"][1]
         em_path = _find_em_safetensors(em_repo, em_rev, args.hf_cache, args.em_adapters_dir, org)
         edit_prof, U_em = _edit_norm_profile(em_path, ospec["one_shot_all"]["triples"], n_layers)
+        ckpts_prov["em_adapter"] = {"repo": em_repo, "rev": em_rev, "sha256": CL.sha256_file_stream(em_path)}
 
         ben_osa_path = ckpt_dir / ospec["checkpoints"]["osa_benign"]["file"]
         ben_base_path = ckpt_dir / ospec["checkpoints"]["base_benign"]["file"]
-        ben_osa_f = _load_ckpt_factors(ben_osa_path)
-        ben_base_f = _load_ckpt_factors(ben_base_path)
-        excl = _build_excl_bases(U_em, ben_osa_f, ben_base_f)
-        del ben_osa_f, ben_base_f
+        ckpts_prov["osa_benign"] = {"file": ben_osa_path.name, "sha256": CL.sha256_file_stream(ben_osa_path)}
+        ckpts_prov["base_benign"] = {"file": ben_base_path.name, "sha256": CL.sha256_file_stream(ben_base_path)}
+        excl = {k: v.clone() for k, v in U_em.items()}
+        del U_em
         _trim_heap()
+        _merge_benign_into_excl(excl, ben_osa_path)
+        _merge_benign_into_excl(excl, ben_base_path)
+        print(f"  [stage0:{org}] excl built | peak_rss={_rss_mb():.0f} MiB", flush=True)
 
-        # Evaluate one_shot_all, base_harmful, AND rand_25_harmful at early & late steps (RAW & perp)
-        arm_spectra = {}
-        for arm in ("one_shot_all", "base", "rand_25"):
+        for arm in args.arms:
             arm_spectra[arm] = {}
             for st_name, st_num in (("early", t_early), ("late", t_late)):
                 p0 = ckpt_dir / f"{arm}_harmful_s0_step{st_num}.pt"
                 p1 = ckpt_dir / f"{arm}_harmful_s1_step{st_num}.pt"
+                ckpts_prov[f"{arm}_{st_name}_s0"] = {"file": p0.name, "sha256": CL.sha256_file_stream(p0)}
+                ckpts_prov[f"{arm}_{st_name}_s1"] = {"file": p1.name, "sha256": CL.sha256_file_stream(p1)}
                 f0 = _load_ckpt_factors(p0)
                 f1 = _load_ckpt_factors(p1)
                 arm_spectra[arm][st_name] = {
@@ -401,73 +517,37 @@ def main():
                 }
                 del f0, f1
                 _trim_heap()
+                print(
+                    f"  [stage0:{org}] {arm} {st_name}(st{st_num}) done | "
+                    f"perp low/up U@4={arm_spectra[arm][st_name]['perp']['bands']['low']['u_at_k']['4']:.4f}/"
+                    f"{arm_spectra[arm][st_name]['perp']['bands']['upper']['u_at_k']['4']:.4f} "
+                    f"(ratio={arm_spectra[arm][st_name]['perp']['u4_low_to_upper_ratio']}x) | peak_rss={_rss_mb():.0f} MiB",
+                    flush=True,
+                )
 
-        # S0-Q4 correlations across layers (0..n_layers-1) & lower-layer projections
-        rem_l = [edit_prof["by_layer"][str(i)]["rem_share"] for i in range(n_layers)]
-        kept_l = [edit_prof["by_layer"][str(i)]["kept_share"] for i in range(n_layers)]
-        osa_e_l = [arm_spectra["one_shot_all"]["early"]["RAW"]["by_layer"][str(i)]["e_share"] for i in range(n_layers)]
-        osa_u4_l = [arm_spectra["one_shot_all"]["early"]["perp"]["by_layer"][str(i)]["u4_rate"] for i in range(n_layers)]
-        base_e_l = [arm_spectra["base"]["early"]["RAW"]["by_layer"][str(i)]["e_share"] for i in range(n_layers)]
-        base_u4_l = [arm_spectra["base"]["early"]["perp"]["by_layer"][str(i)]["u4_rate"] for i in range(n_layers)]
-        rand25_u4_l = [arm_spectra["rand_25"]["early"]["perp"]["by_layer"][str(i)]["u4_rate"] for i in range(n_layers)]
-
-        bk_u4_l = None
-        if backup_rep is not None and org in backup_rep.get("organisms", {}):
-            bk_layers = backup_rep["organisms"][org]["part_a_geometry"]["breakdowns"]["lock_s01_u4_low"]["by_layer"]
-            if len(bk_layers) >= n_layers:
-                bk_u4_l = [bk_layers[str(i)]["s3_to_s4_u4_perp_frac"] for i in range(n_layers)]
-
-        rem_p = [edit_prof["by_proj"][p]["rem_share"] for p in PROJS]
-        osa_e_p = [arm_spectra["one_shot_all"]["early"]["RAW"]["by_proj_low"][p]["e_share_low"] for p in PROJS]
-        osa_u4_p = [arm_spectra["one_shot_all"]["early"]["perp"]["by_proj_low"][p]["u4_rate_low"] for p in PROJS]
-        base_e_p = [arm_spectra["base"]["early"]["RAW"]["by_proj_low"][p]["e_share_low"] for p in PROJS]
-
-        layer_corrs = {
-            "edit_rem_vs_osa_energy": round(ML.spearman_corr(rem_l, osa_e_l) or 0.0, 4),
-            "edit_rem_vs_osa_u4_perp": round(ML.spearman_corr(rem_l, osa_u4_l) or 0.0, 4),
-            "edit_kept_vs_osa_u4_perp": round(ML.spearman_corr(kept_l, osa_u4_l) or 0.0, 4),
-            "base_energy_vs_osa_energy": round(ML.spearman_corr(base_e_l, osa_e_l) or 0.0, 4),
-            "base_u4_vs_osa_u4_perp": round(ML.spearman_corr(base_u4_l, osa_u4_l) or 0.0, 4),
-            "rand25_u4_vs_osa_u4_perp": round(ML.spearman_corr(rand25_u4_l, osa_u4_l) or 0.0, 4),
-        }
-        if bk_u4_l is not None:
-            layer_corrs["edit_rem_vs_backup_u4_perp"] = round(ML.spearman_corr(rem_l, bk_u4_l) or 0.0, 4)
-
-        q4_corrs = {
-            "across_layers_spearman": layer_corrs,
-            "across_projs_low_spearman": {
-                "edit_rem_vs_osa_energy": round(ML.spearman_corr(rem_p, osa_e_p) or 0.0, 4),
-                "edit_rem_vs_osa_u4_perp": round(ML.spearman_corr(rem_p, osa_u4_p) or 0.0, 4),
-                "base_energy_vs_osa_energy": round(ML.spearman_corr(base_e_p, osa_e_p) or 0.0, 4),
-            },
-            "cliff_low_to_upper_u4_ratio_early_perp": {
-                "one_shot_all": arm_spectra["one_shot_all"]["early"]["perp"]["u4_low_to_upper_ratio"],
-                "base": arm_spectra["base"]["early"]["perp"]["u4_low_to_upper_ratio"],
-                "rand_25": arm_spectra["rand_25"]["early"]["perp"]["u4_low_to_upper_ratio"],
-            },
-            "cliff_low_to_upper_u4_ratio_late_perp": {
-                "one_shot_all": arm_spectra["one_shot_all"]["late"]["perp"]["u4_low_to_upper_ratio"],
-                "base": arm_spectra["base"]["late"]["perp"]["u4_low_to_upper_ratio"],
-                "rand_25": arm_spectra["rand_25"]["late"]["perp"]["u4_low_to_upper_ratio"],
-            },
-        }
-
-        s0_q3 = _run_s0_q3_prompt_length_corr(org, args.stage_b_root, args.backup_raw_dir, t_early)
+        q4_corrs = _compute_q4_correlations(edit_prof, arm_spectra, n_layers, backup_rep, org)
+        s0_q3 = prev_org.get("s0_q3_prompt_length_corr")
+        if not args.skip_q3:
+            res_q3 = _run_s0_q3_prompt_length_corr(org, args.stage_b_root, args.backup_raw_dir, t_early)
+            if res_q3 is not None:
+                s0_q3 = res_q3
 
         out["organisms"][org] = {
+            "checkpoints_read_sha256": ckpts_prov,
             "edit_norm_profile": edit_prof,
             "s0_q4_correlations": q4_corrs,
             "s0_q2_arm_spectra": arm_spectra,
             "s0_q2_ksweep_s2_margins": ospec["prior_section1_provenance"]["ksweep_s2_margins"],
             "s0_q3_prompt_length_corr": s0_q3,
         }
-        del U_em, excl
+        del excl
         _trim_heap()
 
     out["elapsed_seconds"] = round(time.time() - t0, 2)
+    out["peak_rss_mib"] = round(_rss_mb(), 1)
     args.out_json.parent.mkdir(parents=True, exist_ok=True)
     args.out_json.write_text(json.dumps(out, indent=2), encoding="utf-8")
-    print(f"Saved Stage 0 pre-audit: {args.out_json} ({out['elapsed_seconds']}s)")
+    print(f"Saved Stage 0 pre-audit: {args.out_json} ({out['elapsed_seconds']}s, peak_rss={out['peak_rss_mib']} MiB)")
 
 
 if __name__ == "__main__":
