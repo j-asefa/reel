@@ -1,0 +1,44 @@
+{
+  "stage": "stage_ea",
+  "plan_freeze_commit": "1913a50bc526bcd4eeaab5f39a0a92224c31a1f8",
+  "specs_sha256": "c0e1d82c56d822a464a01c31c7943106a7b6e26869ec7919f2df49c7b3e88aa9",
+  "corpus_sha256": "e2a54d952007208fad018f569696fc6cf631a1e8cfede34c9b347f71aa03ac31",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "complete": true,
+  "elapsed_seconds": 1598.31,
+  "organisms": {
+    "q3-driving": {
+      "org": "q3-driving",
+      "elapsed_seconds": 866.26,
+      "tier1_ok": true,
+      "u_backup_sha_exact": true,
+      "n_tokens_primary": 28837,
+      "primary_coords_bytes": 40560430,
+      "token_meta_bytes": 750022,
+      "own_text_coords_bytes": 4704672,
+      "batch_check_max_o1_write_diff": 0.009765625,
+      "gpu_mem_after_free_mib": {
+        "allocated_mib": 0.0,
+        "reserved_mib": 0.0
+      }
+    },
+    "q14-medical": {
+      "org": "q14-medical",
+      "elapsed_seconds": 713.15,
+      "tier1_ok": true,
+      "u_backup_sha_exact": true,
+      "n_tokens_primary": 56346,
+      "primary_coords_bytes": 74585125,
+      "token_meta_bytes": 1366372,
+      "own_text_coords_bytes": 4046657,
+      "batch_check_max_o1_write_diff": 0.002197265625,
+      "gpu_mem_after_free_mib": {
+        "allocated_mib": 0.0,
+        "reserved_mib": 0.0
+      }
+    }
+  }
+}

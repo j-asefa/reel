@@ -14,8 +14,12 @@ refs_backup/
 refs_mechanism/
 results/backup_raw/
 results/mechanism_raw/
+refs_encoding/
+ckpts_encoding/
+results/encoding_raw/
 *.pt
 *.safetensors
+*.npz
 ckpts/
 known_hosts
 launch*.log

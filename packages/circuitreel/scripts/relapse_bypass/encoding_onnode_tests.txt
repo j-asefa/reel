@@ -1,0 +1,9 @@
+# Single source of truth for Stage Ea on-node CPU self-tests (read by both
+# encoding_ea_job.sh and test_encoding_smoke_bundle.py in exact order).
+# Strictly contains ONLY tests of libraries/functions executed on the GPU node.
+# cpu-test-vm-only analysis tests live in test_encoding_cpu-test-vm_analysis.py (and test_mechanism_math.py).
+test_bypass_math.py
+test_checks_math.py
+test_lock_math.py
+test_backup_math.py
+test_encoding_onnode_math.py

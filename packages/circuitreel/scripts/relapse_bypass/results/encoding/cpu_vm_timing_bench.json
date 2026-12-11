@@ -1,0 +1,95 @@
+{
+  "host_label": "cpu-test-vm",
+  "python": "3.12.3",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.5",
+  "cpu_count": 4,
+  "torch_num_threads": 4,
+  "dimensions": {
+    "N_prompts": 200,
+    "N_disc_prompts": 80,
+    "N_conf_prompts": 120,
+    "N_conf_clusters": 110,
+    "tok_per_prompt": 240,
+    "N_full_tokens": 48000,
+    "N_disc_tokens": 19200,
+    "N_conf_tokens": 28800,
+    "n_primary_objects": 4,
+    "primary_dims": [
+      32,
+      32,
+      4,
+      4
+    ],
+    "M_A": 18,
+    "B_stage_ea": 20000,
+    "B_stage_ec": 10000
+  },
+  "timings": {
+    "C1_load_and_design_1org": {
+      "wall_s": 0.126,
+      "npz_bytes_test": 13825990,
+      "rss_mib": 250.5,
+      "peak_rss_mib": 250.2
+    },
+    "C2_evr_ridge_cv_4obj_18vars_shared_ctrl": {
+      "wall_s": 2.217,
+      "rss_mib": 261.6,
+      "peak_rss_mib": 261.2
+    },
+    "C3a_perm_test1_typeP_6vars_4obj_B20000": {
+      "wall_s": 3.355,
+      "B": 20000,
+      "rss_mib": 309.5,
+      "peak_rss_mib": 382.3
+    },
+    "C3b_perm_test1_typeTS_11vars_4obj_B20000_fft": {
+      "wall_s": 18.682,
+      "B": 20000,
+      "rss_mib": 338.7,
+      "peak_rss_mib": 382.3
+    },
+    "C3c_perm_test1_top200_4obj_B20000": {
+      "measured_500_d32_s": 0.311,
+      "measured_500_d4_s": 0.213,
+      "projected_full_B20000_4obj_s": 41.94,
+      "B": 20000,
+      "rss_mib": 339.0,
+      "peak_rss_mib": 382.3
+    },
+    "C4_signflip_B20000_and_boot2000_72tests": {
+      "wall_s": 0.053,
+      "B": 20000,
+      "rss_mib": 340.0,
+      "peak_rss_mib": 399.4
+    },
+    "C5_engels_irreducibility_12planes": {
+      "S_f_wall_s": 2.87,
+      "M_eps_wall_s": 49.808,
+      "total_wall_s": 52.678,
+      "rss_mib": 327.8,
+      "peak_rss_mib": 440.9
+    },
+    "C6_descriptive_mlp_and_clustering": {
+      "mlp_1pair_5fold_s": 3.628,
+      "mlp_projected_72pairs_s": 261.2,
+      "discovery_pca_kmeans_sil_1obj_s": 0.798,
+      "discovery_4obj_s": 3.19,
+      "rss_mib": 438.5,
+      "peak_rss_mib": 454.1
+    },
+    "C7_stage_ec_sae_confirm_B10000_and_cluster": {
+      "wall_s": 0.145,
+      "B": 10000,
+      "rss_mib": 443.7,
+      "peak_rss_mib": 454.1
+    }
+  },
+  "summary": {
+    "stage_ea_core_1org_est_s": 122.2,
+    "stage_ea_core_2org_est_s": 244.5,
+    "stage_ea_core_2org_est_min": 4.07,
+    "stage_ec_cpu_est_s": 0.1,
+    "peak_rss_mib_overall": 454.1
+  }
+}

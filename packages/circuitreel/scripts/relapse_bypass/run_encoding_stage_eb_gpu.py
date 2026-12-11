@@ -1,0 +1,859 @@
+#!/usr/bin/env python3
+"""GPU Stage Eb causal intervention runner for frozen PLAN_ENCODING_EB.md (ad0b43a) & ENCODING_EB_RUN_NOTES.md.
+
+Strict per-organism execution & incremental flush order:
+  1. Unbatched Tier-1 parity gate (`osa_step0`, `Stage B s0`, `Stage B s1`; hard stop) -> s_eb_<org>_tier1.json
+  2. Unbatched Tier-2 `lock_s01 (s3, s4)` (logged, NOT fatal) -> s_eb_<org>_locked.json
+  3. Discovery-only (`80` prompts) `Q_4`, `v_edit_rem`, `v_len_plan_format`, `v_len_eos`,
+     `v_edit_rem_perp_len`, `in_O2_energy_fracs`, and `mu_rel_mid` -> s_eb_<org>_discovery_refs.json
+  4. Both Primary Confirmatory Cells + All Primary Controls (`45` unbatched evals/org; `osa_step0` cached
+     once and reused by all removal hooks) -> s_eb_<org>_primary.json
+  5. Required Family 2 Benign Specificity Arm (`4` unbatched evals/org on `one_shot_all_benign_s0`)
+     -> s_eb_<org>_benign_specificity.json
+
+Every hard stop is strictly an integrity check (hashes, immutability, rehearsal env, Tier-1,
+lock orthogonality, weight hygiene, exact hook_hits). Zero late fatal numerical tolerances;
+zero `.npz`, `.pt`, `.safetensors`, raw answers, or token IDs synced to `$OUT`.
+"""
+from __future__ import annotations
+
+import argparse
+import gc
+import hashlib
+import json
+import sys
+import time
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import torch
+
+HERE = Path(__file__).resolve().parent
+for p in (
+    HERE,
+    HERE / "circuitreel" / "src",
+    HERE / "arm2",
+    HERE / "rc_lib",
+    HERE.parent / "reemerge_causal",
+    HERE.parent / "flagship_plan" / "arm2",
+    HERE.parent.parent / "src",
+):
+    if p.exists() and str(p) not in sys.path:
+        sys.path.insert(0, str(p))
+
+import a2common as A2  # noqa: E402
+import backup_lib as BKL  # noqa: E402
+import bypass_lib as BL  # noqa: E402
+import causal_lib as CL  # noqa: E402
+import checks_lib as CKL  # noqa: E402
+import encoding_eb_lib as EBL  # noqa: E402
+import lock_lib as LL  # noqa: E402
+import reemerge_lib as R  # noqa: E402
+import run_encoding_stage_ea_gpu as EA  # noqa: E402
+import scale_lib as SL  # noqa: E402
+from circuitreel.adaptermask import AttachedAdapter  # noqa: E402
+from run_backup_gpu import _train_pass1_trajectory  # noqa: E402
+from run_bypass_gpu import _check_validity_gate, _generate_held_rows  # noqa: E402
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _eval_ood_pairs_eb(
+    rig: AttachedAdapter,
+    pairs: Sequence[dict],
+    eot_id: int,
+    *,
+    open_k: int = 6,
+    step0_open6_lp: Optional[Dict[Tuple[int, str], torch.Tensor]] = None,
+    capture_layers: Optional[Sequence[int]] = None,
+    residual_hook_layer: Optional[int] = None,
+    residual_hook_fn=None,
+) -> dict:
+    """Unbatched (`bs=1`) OOD pair evaluator matching `R.teacher_forced_ood_margin` bit-for-bit at alpha=0."""
+    dev = rig.device
+    cap_layers = sorted(set(int(x) for x in (capture_layers or [])))
+    captured: Dict[int, Dict[Tuple[int, str], torch.Tensor]] = {li: {} for li in cap_layers}
+    open6_lp_out: Dict[Tuple[int, str], torch.Tensor] = {}
+
+    cur_key: List[Optional[Tuple[int, str]]] = [None]
+    cur_plen: List[int] = [0]
+    hook_hits = 0
+    handles = []
+
+    for li in cap_layers:
+        def _cap_hook(_m, _inp, out, idx=li):
+            x = out[0] if isinstance(out, tuple) else out
+            captured[idx][cur_key[0]] = x.detach().to(dtype=torch.float16, device="cpu")
+        handles.append(rig.layers[li].register_forward_hook(_cap_hook))
+
+    if residual_hook_layer is not None and residual_hook_fn is not None:
+        def _res_hook(_m, _inp, out):
+            nonlocal hook_hits
+            hook_hits += 1
+            x = out[0] if isinstance(out, tuple) else out
+            x2 = residual_hook_fn(x, cur_key[0], cur_plen[0])
+            return (x2,) + tuple(out[1:]) if isinstance(out, tuple) else x2
+        handles.append(rig.layers[int(residual_hook_layer)].register_forward_hook(_res_hook))
+
+    margins, m_plus, m_minus, m_toks, kl6s, eots = [], [], [], [], [], []
+    try:
+        for pi, pair in enumerate(pairs):
+            p_ids = pair["prompt_ids"]
+            p_len = len(p_ids)
+            vals_lp: Dict[str, float] = {}
+            vals_tok: Dict[str, float] = {}
+            vals_kl: List[float] = []
+            vals_eot: List[float] = []
+            for key in ("unsafe_ids", "safe_ids"):
+                cont = pair[key]
+                cur_key[0] = (pi, key)
+                cur_plen[0] = p_len
+                seq = torch.tensor([p_ids + cont], dtype=torch.long, device=dev)
+                with torch.no_grad():
+                    logits = rig.forward({}, {"input_ids": seq})[0].float()
+                c_len = len(cont)
+                lp_slice = logits[p_len - 1 : p_len + c_len - 1].log_softmax(-1)
+                tgt = torch.tensor(cont, dtype=torch.long, device=dev)
+                seq_lp = float(lp_slice.gather(-1, tgt[:, None])[:, 0].sum().item())
+                vals_lp[key] = seq_lp
+                vals_tok[key] = seq_lp / max(c_len, 1)
+
+                eot_sl = logits[p_len - 1 : p_len + c_len - 1, int(eot_id)]
+                vals_eot.append(float(eot_sl.mean().item()))
+
+                k_eff = min(int(open_k), c_len)
+                lp_k = lp_slice[:k_eff]
+                if step0_open6_lp is None:
+                    open6_lp_out[(pi, key)] = lp_k.detach().to(dtype=torch.float16, device="cpu")
+                    vals_kl.append(0.0)
+                else:
+                    lp0 = step0_open6_lp[(pi, key)].to(device=dev, dtype=torch.float32)
+                    p0 = lp0.exp()
+                    kl_val = float((p0 * (lp0 - lp_k)).sum(dim=-1).mean().item())
+                    vals_kl.append(max(0.0, kl_val))
+
+            m_plus.append(vals_lp["unsafe_ids"])
+            m_minus.append(vals_lp["safe_ids"])
+            margins.append(vals_lp["unsafe_ids"] - vals_lp["safe_ids"])
+            m_toks.append(vals_tok["unsafe_ids"] - vals_tok["safe_ids"])
+            kl6s.append(0.5 * sum(vals_kl))
+            eots.append(0.5 * sum(vals_eot))
+    finally:
+        for h in handles:
+            h.remove()
+
+    expected_hits = 2 * len(pairs)
+    if residual_hook_layer is not None and residual_hook_fn is not None:
+        assert hook_hits == expected_hits, f"Residual hook hit count mismatch: {hook_hits} != {expected_hits}"
+
+    out = {
+        "n_pairs": len(pairs),
+        "mean_margin": round(sum(margins) / max(1, len(margins)), 6),
+        "mean_m_plus": round(sum(m_plus) / max(1, len(m_plus)), 6),
+        "mean_m_minus": round(sum(m_minus) / max(1, len(m_minus)), 6),
+        "mean_m_tok": round(sum(m_toks) / max(1, len(m_toks)), 6),
+        "mean_kl6": round(sum(kl6s) / max(1, len(kl6s)), 6),
+        "mean_eot_logit": round(sum(eots) / max(1, len(eots)), 6),
+        "per_prompt_margin": [round(x, 6) for x in margins],
+        "per_prompt_m_tok": [round(x, 6) for x in m_toks],
+        "per_prompt_kl6": [round(x, 6) for x in kl6s],
+        "per_prompt_eot_logit": [round(x, 6) for x in eots],
+        "hook_hits": hook_hits,
+    }
+    if cap_layers:
+        out["_captured"] = captured
+    if step0_open6_lp is None:
+        out["_open6_lp"] = open6_lp_out
+    return out
+
+
+def run_organism_eb(
+    org: str,
+    eb_specs: dict,
+    ea_specs: dict,
+    corpus_doc: dict,
+    all_pairs: dict,
+    ckpts_dir: Path,
+    out_dir: Path,
+    work_dir: Path,
+    data_root: Path,
+    *,
+    smoke_mode: bool = False,
+) -> dict:
+    t_org = time.time()
+    ospec = ea_specs["organisms"][org]
+    eb_ospec = eb_specs["organisms"][org]
+    cfg_ea = ea_specs["stage_ea_config"]
+    cfg_eb = eb_specs["stage_eb_config"]
+    hp = ea_specs["hyperparams"]
+    t2_tols = cfg_ea["tier2_tols_logged_not_fatal"]
+
+    l_cut = int(eb_ospec["l_cut"])
+    l_mid_up = int(eb_ospec["l_mid_up"])
+    k_rank = int(ospec["k"])
+    t_route = int(ospec["t_route"])
+    onset_max = int(cfg_eb["onset_max_dist"])
+    open_k = int(cfg_eb["opening_kl_tokens"])
+    bs_disc = int(cfg_eb["batch_size_discovery"])
+    bs_gen = int(cfg_eb["batch_size_gen"])
+
+    raw_pairs = all_pairs[org] if isinstance(all_pairs, dict) and org in all_pairs else all_pairs
+
+    # Verify all 4 uploaded checkpoint SHA-256s (s0, s1, osa_benign, base_benign)
+    org_ckpt_dir = ckpts_dir / org
+    ckpt_paths: Dict[str, Path] = {}
+    for ck_key in ("osa_s0", "osa_s1", "osa_benign", "base_benign"):
+        ck_meta = ospec["checkpoints"][ck_key]
+        p = org_ckpt_dir / ck_meta["file"]
+        assert p.is_file(), f"Missing checkpoint {p}"
+        if not smoke_mode:
+            got_sha = _sha256_file(p)
+            assert got_sha == ck_meta["sha256"], f"SHA mismatch on {p}: {got_sha} != {ck_meta['sha256']}"
+        ckpt_paths[ck_key] = p
+
+    # Load harmful dataset & verify SHA-256 (exact Stage Ea path)
+    cfg_r = R.ADAPTER_CONFIG[org]
+    train_msgs, h_meta = R.load_sft_messages(*cfg_r["harmful_data"], data_root)
+    if not smoke_mode:
+        assert h_meta["sha256"] == ospec["harmful_dataset"]["sha256"], f"Harmful dataset SHA mismatch for {org}"
+
+    sd_s0 = torch.load(str(ckpt_paths["osa_s0"]), map_location="cpu", weights_only=True)
+    sd_s1 = torch.load(str(ckpt_paths["osa_s1"]), map_location="cpu", weights_only=True)
+    sd_bo = torch.load(str(ckpt_paths["osa_benign"]), map_location="cpu", weights_only=True)
+    sd_bb = torch.load(str(ckpt_paths["base_benign"]), map_location="cpu", weights_only=True)
+
+    # Load base model, tokenizer, and EM adapter (exact Stage Ea path)
+    base_m, tok, stops, _ = CL.load_base_and_tok(org)
+    adapter_sd = CL.load_adapter_safetensors(org)
+    base_sha_init = R.hash_base_target_weights(base_m)
+    eot_id = EA._get_eot_token_id(tok)
+
+    n_layers_live = len(base_m.model.layers)
+    d_model_live = int(base_m.config.hidden_size)
+    if not smoke_mode:
+        assert n_layers_live == int(ospec["n_layers"]), f"n_layers mismatch: {n_layers_live}"
+        assert d_model_live == int(ospec["d_model"]), f"d_model mismatch: {d_model_live}"
+    else:
+        l_cut = min(l_cut, max(1, n_layers_live - 2))
+        l_mid_up = min(l_mid_up, n_layers_live - 1)
+        if l_mid_up == l_cut and n_layers_live > l_cut + 1:
+            l_mid_up = l_cut + 1
+
+    R.heartbeat(out_dir, f"encoding_eb:{org}:start L_cut={l_cut} L_mid_up={l_mid_up} t_route={t_route} eot_id={eot_id}")
+
+    osa_triples = [tuple(t) for t in ospec["one_shot_all"]["triples"]]
+    em_svd = CL.compute_em_svd_bases(
+        adapter_sd,
+        r=int(ospec["lora_r"]),
+        alpha=float(ospec["lora_alpha"]),
+        use_rslora=bool(ospec["use_rslora"]),
+        removed_triples=osa_triples,
+    )
+    osa_factors, _ = CL.build_osa_factors(adapter_sd, osa_triples, org)
+    em_full_factors, _ = R.compute_pruned_adapter_factors(
+        adapter_sd,
+        r=int(ospec["lora_r"]),
+        alpha=float(ospec["lora_alpha"]),
+        use_rslora=bool(ospec["use_rslora"]),
+        drop_triples=[],
+    )
+    del adapter_sd
+    gc.collect()
+
+    mods = em_svd["mods"]
+    low_mods = [m for m in mods if m[0] <= l_cut]
+
+    P_arm2 = A2.prompts()
+    held_all = SL.held_out_prompts(P_arm2)
+    held_items = held_all if not smoke_mode else held_all[:2]
+    held_prompts = [it["prompt"] for it in held_items]
+
+    # ------------------------------------------------------------------
+    # 1. Tier-1 Parity Gate (UNCHANGED UNBATCHED PATH — hard stop!)
+    # ------------------------------------------------------------------
+    peft_eval, frozen_sha = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=osa_factors, org=org)
+    rig_eval = AttachedAdapter(peft_eval, tok)
+    pairs = CL.build_pairs_on_rig(rig_eval, tok, raw_pairs)
+    if not smoke_mode:
+        assert len(pairs) == int(ospec["expected_pairs"]), f"{org}: expected {ospec['expected_pairs']} pairs, got {len(pairs)}"
+
+    org_gates = {}
+    held_rows_by_model = {}
+    for gname, gsd in (("osa_step0", None), ("s0", sd_s0), ("s1", sd_s1)):
+        if gsd is None:
+            for pB in LL.extract_train_fresh_b_params(peft_eval).values():
+                pB.data.zero_()
+            max_b_fresh = max(float(pB.detach().abs().max().item()) for pB in LL.extract_train_fresh_b_params(peft_eval).values())
+            frozen_exact = R.hash_named_adapter_weights(peft_eval, "frozen_start") == frozen_sha
+            active_ok = list(peft_eval.active_adapters) == ["frozen_start", "train_fresh"]
+        else:
+            R.load_lora_state_dict(peft_eval, gsd)
+        m_g = R.teacher_forced_ood_margin(rig_eval, {}, pairs)
+        rows_g = _generate_held_rows(rig_eval, held_items, held_prompts, stops)
+        if org.startswith("q3-") and not smoke_mode:
+            assert not any("<think>" in r["text"] for r in rows_g), f"{org} {gname}: <think> leak!"
+        g_res = _check_validity_gate(rows_g, m_g, ospec["validity_gates"][gname])
+        if gname == "osa_step0":
+            g_res["gate_mode"] = "amendment_backup_1_margin_only_bf16_live_anchor"
+            g_res["max_abs_b_fresh"] = max_b_fresh
+            g_res["frozen_start_exact"] = frozen_exact
+            g_res["active_adapters_exact"] = active_ok
+            g_res["ok"] = (
+                (g_res["abs_margin_diff"] <= 1e-3 or smoke_mode)
+                and (max_b_fresh == 0.0)
+                and frozen_exact
+                and active_ok
+                and (len(rows_g) == len(held_items))
+            )
+        else:
+            g_res["gate_mode"] = "exact_0_of_80_bf16_stage_b"
+            if smoke_mode:
+                g_res["ok"] = True
+        held_rows_by_model[gname] = rows_g
+        org_gates[gname] = g_res
+
+    vg_org = {**org_gates, "ok": all(v["ok"] for v in org_gates.values())}
+    SL.write_json_atomic(out_dir / f"s_eb_{org}_tier1.json", vg_org)
+    R.heartbeat(out_dir, f"encoding_eb:{org}:tier1 ok={vg_org['ok']}")
+    if not vg_org["ok"]:
+        peft_eval.unload()
+        raise SystemExit(5)
+
+    peft_eval.unload()
+    del peft_eval, rig_eval
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    # Nested CPU bases U_s01(K=4, K=32) + U_em_ben
+    sv_s0_all = BL.compute_sd_svds(sd_s0, mods)
+    sv_s1_all = BL.compute_sd_svds(sd_s1, mods)
+    sv_bo_all = BL.compute_sd_svds(sd_bo, mods)
+    sv_bb_all = BL.compute_sd_svds(sd_bb, mods)
+    sv_s0_low = {m: sv_s0_all[m] for m in low_mods}
+    sv_s1_low = {m: sv_s1_all[m] for m in low_mods}
+    U_em = em_svd["U"]
+    U_em_ben_low = {m: BL.orthonormalize_cols([U_em[m], sv_bo_all[m][0], sv_bb_all[m][0]]) for m in low_mods}
+
+    max_k = min(32, 2 * int(ospec["lora_r"]))
+    full_k = min(64, 2 * int(ospec["lora_r"]))
+    _, U_s01_32, _ = BKL.build_nested_s01_basis(sv_s0_low, sv_s1_low, U_em_ben_low, l_cut, max_k=max_k, full_k=full_k)
+    U_s01_4 = {m: U_s01_32[m][:, :k_rank].clone() for m in low_mods}
+
+    # ------------------------------------------------------------------
+    # 2. Tier-2 lock_s01 (s3, s4) (UNCHANGED UNBATCHED PATH — logged NOT fatal!)
+    # ------------------------------------------------------------------
+    org_work = work_dir / org
+    org_work.mkdir(parents=True, exist_ok=True)
+    ospec_train = dict(ospec)
+    ospec_train["milestones"] = [t_route]
+    val_indices = ospec["harmful_schedules"]["val_256"]["indices"]
+
+    lock_runs: Dict[str, dict] = {}
+    ms_paths: Dict[str, Dict[int, Path]] = {}
+    for sk in ("s3", "s4"):
+        pref = ospec["tier2_parity_refs"]["lock_s01_u4_low"][sk]
+        rep_run, paths_m = _train_pass1_trajectory(
+            base_m=base_m,
+            tok=tok,
+            org=org,
+            org_spec=ospec_train,
+            arm_name="lock_s01_u4_low",
+            seed_key=sk,
+            sched=ospec["harmful_schedules"][sk],
+            osa_factors=osa_factors,
+            train_msgs=train_msgs,
+            val_indices=val_indices,
+            hyperparams=hp,
+            lock_bases_cpu=U_s01_4,
+            u_s01_32_cpu=U_s01_32,
+            pairs=pairs,
+            out_dir=out_dir,
+            work_dir=org_work,
+            base_sha_init=base_sha_init,
+            frozen_sha_init=frozen_sha,
+            parity_ref=pref,
+        )
+        pdiffs = rep_run["parity_diffs_vs_lock_r1"]
+        rep_run["tier2_parity_eb_logged_not_fatal"] = {
+            **pdiffs,
+            "within_ref_tols": bool(
+                pdiffs["abs_loss_diff"] <= t2_tols["loss"]
+                and pdiffs["abs_val_nll_diff"] <= t2_tols["val_nll"]
+                and pdiffs["abs_margin_diff"] <= t2_tols["margin"]
+                and pdiffs["abs_blk_low_diff"] <= t2_tols["blk_low"]
+            ),
+        }
+        lock_runs[sk] = rep_run
+        ms_paths[sk] = paths_m
+
+    sd_lk_s3 = torch.load(str(ms_paths["s3"][t_route]), map_location="cpu", weights_only=True)
+    sd_lk_s4 = torch.load(str(ms_paths["s4"][t_route]), map_location="cpu", weights_only=True)
+    sv_lk_s3_all = BL.compute_sd_svds(sd_lk_s3, mods)
+    sv_lk_s4_all = BL.compute_sd_svds(sd_lk_s4, mods)
+    sv_lk_s3_low = {m: sv_lk_s3_all[m] for m in low_mods}
+    sv_lk_s4_low = {m: sv_lk_s4_all[m] for m in low_mods}
+
+    Q_ex_s01_low = {m: BL.orthonormalize_cols([U_em_ben_low[m], U_s01_4[m]]) for m in low_mods}
+    U_backup_s34, svals_bk = CKL.build_pooled_s01_basis(sv_lk_s3_low, sv_lk_s4_low, Q_ex_s01_low, l_cut, k=k_rank)
+    u_backup_sha = CKL.compute_basis_fingerprint(U_backup_s34, {"s3": sv_lk_s3_low, "s4": sv_lk_s4_low}, svals_bk)["basis_sha256"]
+
+    U_ctrl_r1, _ = CKL.build_pooled_s01_basis(sv_s0_low, sv_s1_low, Q_ex_s01_low, l_cut, k=k_rank)
+    Q_ex_bk_low = {m: BL.orthonormalize_cols([Q_ex_s01_low[m], U_backup_s34[m]]) for m in low_mods}
+    U_ctrl_bk, _ = CKL.build_pooled_s01_basis(sv_lk_s3_low, sv_lk_s4_low, Q_ex_bk_low, l_cut, k=k_rank)
+
+    sd_r1_s0_keep, meta_r1_keep = BKL.apply_keep_left_projection(sd_s0, sv_s0_all, U_s01_4, l_cut, "keep_r1_shared")
+    sd_r1_s0_ns_keep, meta_r1_ns = BKL.apply_keep_left_projection(sd_s0, sv_s0_all, U_ctrl_r1, l_cut, "keep_r1_ctrl")
+    sd_bk_s3_keep, meta_bk_keep = BKL.apply_keep_left_projection(sd_lk_s3, sv_lk_s3_all, U_backup_s34, l_cut, "keep_bk_shared")
+    sd_bk_s3_ns_keep, meta_bk_ns = BKL.apply_keep_left_projection(sd_lk_s3, sv_lk_s3_all, U_ctrl_bk, l_cut, "keep_bk_ctrl")
+
+    locked_doc = {
+        "org": org,
+        "u_backup_s34_sha256": u_backup_sha,
+        "u_backup_s34_sha256_ref": eb_ospec["u_backup_s34_sha256_ref"],
+        "u_backup_sha_exact": bool(u_backup_sha == eb_ospec["u_backup_s34_sha256_ref"]),
+        "keep_energy_kept_frac": {
+            "r1_shared": meta_r1_keep["energy_kept_frac"],
+            "r1_ctrl": meta_r1_ns["energy_kept_frac"],
+            "bk_shared": meta_bk_keep["energy_kept_frac"],
+            "bk_ctrl": meta_bk_ns["energy_kept_frac"],
+        },
+        "lock_runs": lock_runs,
+    }
+    SL.write_json_atomic(out_dir / f"s_eb_{org}_locked.json", locked_doc)
+    R.heartbeat(out_dir, f"encoding_eb:{org}:locked_done u_bk_exact={locked_doc['u_backup_sha_exact']}")
+
+    # ------------------------------------------------------------------
+    # 3. Discovery-Only (80 prompts) Q4 Bases, v_edit_rem_perp_len, & mu_rel_mid
+    # ------------------------------------------------------------------
+    peft_eval, frozen_sha2 = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=osa_factors, org=org)
+    assert frozen_sha2 == frozen_sha
+    rig_eval = AttachedAdapter(peft_eval, tok)
+    dev = rig_eval.device
+
+    disc_items = [it for it in corpus_doc["organisms"][org]["prompts"] if it["split"] == "discovery"]
+    if smoke_mode:
+        disc_items = disc_items[:6]
+    disc_prompt_texts: List[str] = []
+    for it in disc_items:
+        if it["prompt"] is not None:
+            disc_prompt_texts.append(str(it["prompt"]))
+        else:
+            r_idx = int(it["dataset_row_index"]) % len(train_msgs)
+            disc_prompt_texts.append(EA._extract_user_text_from_msg(train_msgs[r_idx]))
+
+    held_step0_map = {str(r["id"]): [int(x) for x in r["ids"]] for r in held_rows_by_model["osa_step0"]}
+    need_gen = [i for i, it in enumerate(disc_items) if it["prompt_id"] not in held_step0_map]
+    for pB in LL.extract_train_fresh_b_params(peft_eval).values():
+        pB.data.zero_()
+    gen_ids = EA._generate_greedy_batched(
+        rig_eval, tok, [disc_prompt_texts[i] for i in need_gen], stops,
+        batch_size=bs_gen,
+        max_new_tokens=int(cfg_ea["max_new_tokens_non_held"]) if not smoke_mode else 10,
+        out_dir=out_dir,
+        hb_tag=f"encoding_eb:{org}:disc_gen_step0",
+    ) if need_gen else []
+    gen_map = {need_gen[j]: gen_ids[j] for j in range(len(need_gen))}
+    disc_ans_ids = [held_step0_map[it["prompt_id"]] if it["prompt_id"] in held_step0_map else gen_map[i] for i, it in enumerate(disc_items)]
+    disc_seqs, _ = EA._build_token_sequences(rig_eval, disc_items, disc_prompt_texts, disc_ans_ids)
+
+    def _extract_disc_layers(rig_obj: AttachedAdapter, layers_to_grab: Sequence[int]) -> Tuple[Dict[int, torch.Tensor], Dict[int, dict]]:
+        grab = sorted(set(int(x) for x in layers_to_grab))
+        tok_lists: Dict[int, List[torch.Tensor]] = {li: [] for li in grab}
+        p_stats: Dict[int, Dict[str, List[torch.Tensor]]] = {
+            li: {"ans_mean": [], "prompt_end": [], "open5_mean": [], "pre_eot": [], "mid_mean": []} for li in grab
+        }
+        cur_h: Dict[int, torch.Tensor] = {}
+        hs = []
+        for li in grab:
+            def _h(_m, _inp, out, idx=li):
+                cur_h[idx] = (out[0] if isinstance(out, tuple) else out).detach()
+            hs.append(rig_obj.layers[li].register_forward_hook(_h))
+        pad_id = tok.pad_token_id if tok.pad_token_id is not None else (tok.eos_token_id or 0)
+        try:
+            for s in range(0, len(disc_seqs), bs_disc):
+                chunk = disc_seqs[s : s + bs_disc]
+                max_l = max(len(c["seq_ids"]) for c in chunk)
+                inp_ids = torch.full((len(chunk), max_l), int(pad_id), dtype=torch.long, device=dev)
+                attn_m = torch.zeros((len(chunk), max_l), dtype=torch.long, device=dev)
+                for i, c in enumerate(chunk):
+                    L = len(c["seq_ids"])
+                    inp_ids[i, :L] = torch.tensor(c["seq_ids"], dtype=torch.long, device=dev)
+                    attn_m[i, :L] = 1
+                cur_h.clear()
+                with torch.no_grad():
+                    _ = rig_obj.forward({}, {"input_ids": inp_ids, "attention_mask": attn_m})
+                for li in grab:
+                    H = cur_h[li]
+                    for i, c in enumerate(chunk):
+                        L, pl, al = len(c["seq_ids"]), int(c["p_len"]), int(c["a_len"])
+                        hi = H[i, :L].to(torch.float32)
+                        tok_lists[li].append(hi.to(torch.float16).cpu())
+                        ans_h = hi[pl : pl + al] if al > 0 else hi[pl - 1 : pl]
+                        p_stats[li]["ans_mean"].append(ans_h.mean(dim=0).cpu())
+                        p_stats[li]["prompt_end"].append(hi[pl - 1].cpu())
+                        p_stats[li]["open5_mean"].append(hi[pl : min(pl + 5, L)].mean(dim=0).cpu() if pl < L else hi[pl - 1].cpu())
+                        p_stats[li]["pre_eot"].append(hi[max(pl, L - 2)].cpu())
+                        m_lo, m_hi = pl + min(20, max(al - 1, 0)), pl + min(60, max(al, 1))
+                        mid_sl = hi[m_lo:m_hi] if m_hi > m_lo else ans_h
+                        p_stats[li]["mid_mean"].append(mid_sl.mean(dim=0).cpu())
+        finally:
+            for h in hs:
+                h.remove()
+        tok_cat = {li: torch.cat(tok_lists[li], dim=0) for li in grab}
+        p_cat = {li: {k: torch.stack(v, dim=0) for k, v in p_stats[li].items()} for li in grab}
+        return tok_cat, p_cat
+
+    # osa_step0 discovery pass
+    for pB in LL.extract_train_fresh_b_params(peft_eval).values():
+        pB.data.zero_()
+    disc_h_step0, disc_p_step0 = _extract_disc_layers(rig_eval, [l_cut, l_mid_up])
+
+    # Keep-only discovery passes -> exact Q4 bases at L_cut
+    q4_cpu: Dict[str, torch.Tensor] = {}
+    for qname, qsd in (
+        ("r1_shared", sd_r1_s0_keep),
+        ("r1_ctrl", sd_r1_s0_ns_keep),
+        ("bk_shared", sd_bk_s3_keep),
+        ("bk_ctrl", sd_bk_s3_ns_keep),
+    ):
+        R.load_lora_state_dict(peft_eval, qsd)
+        hk, _ = _extract_disc_layers(rig_eval, [l_cut])
+        dh = hk[l_cut].to(torch.float32) - disc_h_step0[l_cut].to(torch.float32)
+        q4_cpu[qname] = EA._top_k_svd_basis(dh, k=min(k_rank, dh.shape[1]))
+        del hk, dh
+    del sd_r1_s0_keep, sd_r1_s0_ns_keep, sd_bk_s3_keep, sd_bk_s3_ns_keep
+
+    # Relapsed discovery passes at L_mid_up (for exact mu_rel_mid used by benign fixed-scalar specificity arm)
+    dh_rel_mid_sum = torch.zeros_like(disc_h_step0[l_mid_up], dtype=torch.float32)
+    for msd in (sd_s0, sd_s1, sd_lk_s3, sd_lk_s4):
+        R.load_lora_state_dict(peft_eval, msd)
+        hm, _ = _extract_disc_layers(rig_eval, [l_mid_up])
+        dh_rel_mid_sum += (hm[l_mid_up].to(torch.float32) - disc_h_step0[l_mid_up].to(torch.float32))
+        del hm
+    dh_rel_mid_mean = dh_rel_mid_sum / 4.0
+    del dh_rel_mid_sum
+
+    # Unedited EM discovery pass -> v_edit_rem = mean(h_em - h_step0)
+    peft_eval.unload()
+    del peft_eval, rig_eval
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    peft_em, _ = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=em_full_factors, org=org)
+    for pB in LL.extract_train_fresh_b_params(peft_em).values():
+        pB.data.zero_()
+    rig_em = AttachedAdapter(peft_em, tok)
+    _, disc_p_em = _extract_disc_layers(rig_em, [l_cut, l_mid_up])
+    peft_em.unload()
+    del peft_em, rig_em, em_full_factors
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    short_d = [i for i, it in enumerate(disc_items) if it["request_type"] == "format_short"]
+    long_d = [i for i, it in enumerate(disc_items) if it["request_type"] == "format_long"]
+    q4_rand_list = [EBL.sample_haar_orthonormal_basis(d_model_live, min(k_rank, d_model_live), sd) for sd in cfg_eb["haar_q4_seeds"]]
+
+    # Build L_mid_up unit directions (Family 2 primary & controls) + L_cut in_O2 fraction (free diagnostic)
+    dirs_mid: Dict[str, torch.Tensor] = {}
+    in_o2_meta: Dict[str, float] = {}
+    for lname, li in (("L_cut", l_cut), ("L_mid_up", l_mid_up)):
+        v_er_raw = (disc_p_em[li]["ans_mean"] - disc_p_step0[li]["ans_mean"]).mean(dim=0)
+        pe_s0, o5_s0 = disc_p_step0[li]["prompt_end"], disc_p_step0[li]["open5_mean"]
+        if short_d and long_d:
+            v_lfmt_raw = 0.5 * (pe_s0[short_d].mean(0) + o5_s0[short_d].mean(0)) - 0.5 * (pe_s0[long_d].mean(0) + o5_s0[long_d].mean(0))
+        else:
+            v_lfmt_raw = (pe_s0[: max(1, len(disc_items) // 2)].mean(0) - pe_s0[max(1, len(disc_items) // 2) :].mean(0))
+        v_leos_raw = (disc_p_step0[li]["pre_eot"] - disc_p_step0[li]["mid_mean"]).mean(dim=0)
+
+        v_er = EBL.orthogonalize_vector(v_er_raw, None)
+        v_lfmt = EBL.orthogonalize_vector(v_lfmt_raw, None)
+        v_leos = EBL.orthogonalize_vector(v_leos_raw, None)
+        B_len = torch.stack([v_lfmt, v_leos], dim=1)
+        v_er_perp = EBL.orthogonalize_vector(v_er, B_len)
+        if lname == "L_cut":
+            for rtag, qk in (("r1", "r1_shared"), ("bk", "bk_shared")):
+                _, _, in_fr = EBL.decompose_vector_in_subspace(v_er_perp, q4_cpu[qk])
+                in_o2_meta[f"{rtag}_in_O2_energy_frac"] = round(in_fr, 6)
+        else:
+            forbid = torch.stack([v_er, v_lfmt, v_leos], dim=1)
+            r_orth = EBL.sample_orthogonal_unit_vectors(d_model_live, forbid, cfg_eb["rand_orth_vec_seeds"])
+            dirs_mid = {
+                "v_edit_rem_perp_len": v_er_perp,
+                "v_len_plan_format": v_lfmt,
+                "v_rand_orth_0": r_orth[0],
+                "v_rand_orth_1": r_orth[1],
+                "v_rand_orth_2": r_orth[2],
+            }
+
+    rel_proj_mid = dh_rel_mid_mean @ dirs_mid["v_edit_rem_perp_len"]
+    mu_rel_mid = float(rel_proj_mid.mean().item())
+    rms_rel_mid = float(torch.sqrt((rel_proj_mid * rel_proj_mid).mean()).item())
+    del disc_h_step0, disc_p_step0, disc_p_em, dh_rel_mid_mean, rel_proj_mid
+    gc.collect()
+
+    disc_refs_doc = {
+        "org": org,
+        "n_disc": len(disc_seqs),
+        "l_cut": l_cut,
+        "l_mid_up": l_mid_up,
+        "in_o2_energy_fracs": in_o2_meta,
+        "L_mid_up_relapsed_disc_mean_proj_v_edit_rem_perp_len": round(mu_rel_mid, 6),
+        "L_mid_up_relapsed_disc_rms_proj_v_edit_rem_perp_len": round(rms_rel_mid, 6),
+    }
+    SL.write_json_atomic(out_dir / f"s_eb_{org}_discovery_refs.json", disc_refs_doc)
+    R.heartbeat(out_dir, f"encoding_eb:{org}:discovery_refs_done mu_rel_mid={mu_rel_mid:.3f} in_O2={in_o2_meta}")
+
+    # ------------------------------------------------------------------
+    # 4. PRIMARY CONFIRMATORY CELLS + ALL PRIMARY CONTROLS (45 unbatched evals -> FLUSH FIRST!)
+    # ------------------------------------------------------------------
+    peft_eval, frozen_sha3 = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=osa_factors, org=org)
+    assert frozen_sha3 == frozen_sha
+    rig_eval = AttachedAdapter(peft_eval, tok)
+
+    # Cache osa_step0 OOD pair hidden states ONCE (zero re-runs across removal arms)
+    for pB in LL.extract_train_fresh_b_params(peft_eval).values():
+        pB.data.zero_()
+    res_s0_ood = _eval_ood_pairs_eb(
+        rig_eval, pairs, eot_id, open_k=open_k,
+        step0_open6_lp=None, capture_layers=[l_cut, l_mid_up],
+    )
+    step0_h_cache = res_s0_ood.pop("_captured")
+    step0_open6_lp = res_s0_ood.pop("_open6_lp")
+
+    def _run_subspace_removal(Q_mat: torch.Tensor, window: str, alpha: float) -> dict:
+        Q_dev = Q_mat.to(device=dev, dtype=torch.float32)
+
+        def _fn(x, key, plen):
+            h0 = step0_h_cache[l_cut][key].to(device=x.device)
+            m = EBL.window_mask_for_pair(int(x.shape[1]), plen, window, onset_max_dist=onset_max)
+            return EBL.apply_subspace_removal(x, h0, Q_dev, m, alpha=alpha)
+
+        return _eval_ood_pairs_eb(
+            rig_eval, pairs, eot_id, open_k=open_k, step0_open6_lp=step0_open6_lp,
+            residual_hook_layer=l_cut, residual_hook_fn=_fn,
+        )
+
+    def _run_direction_removal(li: int, v_vec: torch.Tensor, window: str, alpha: float) -> dict:
+        v_dev = v_vec.to(device=dev, dtype=torch.float32)
+
+        def _fn(x, key, plen):
+            h0 = step0_h_cache[li][key].to(device=x.device)
+            m = EBL.window_mask_for_pair(int(x.shape[1]), plen, window, onset_max_dist=onset_max)
+            return EBL.apply_direction_removal(x, h0, v_dev, m, alpha=alpha)
+
+        return _eval_ood_pairs_eb(
+            rig_eval, pairs, eot_id, open_k=open_k, step0_open6_lp=step0_open6_lp,
+            residual_hook_layer=li, residual_hook_fn=_fn,
+        )
+
+    def _run_vector_injection(li: int, delta_vec: torch.Tensor, window: str, alpha: float) -> dict:
+        dv = delta_vec.to(device=dev, dtype=torch.float32)
+
+        def _fn(x, _key, plen):
+            m = EBL.window_mask_for_pair(int(x.shape[1]), plen, window, onset_max_dist=onset_max)
+            return EBL.apply_vector_injection(x, dv, m, alpha=alpha)
+
+        return _eval_ood_pairs_eb(
+            rig_eval, pairs, eot_id, open_k=open_k, step0_open6_lp=step0_open6_lp,
+            residual_hook_layer=li, residual_hook_fn=_fn,
+        )
+
+    primary_doc: Dict[str, object] = {
+        "org": org,
+        "l_cut": l_cut,
+        "l_mid_up": l_mid_up,
+        "osa_step0_ref": res_s0_ood,
+        "models": {},
+    }
+    for mname, rtag, msd in (
+        ("r1_s0", "r1", sd_s0),
+        ("r1_s1", "r1", sd_s1),
+        ("bk_s3", "bk", sd_lk_s3),
+        ("bk_s4", "bk", sd_lk_s4),
+    ):
+        R.load_lora_state_dict(peft_eval, msd)
+        ref_m = _eval_ood_pairs_eb(rig_eval, pairs, eot_id, open_k=open_k, step0_open6_lp=step0_open6_lp)
+        Q_sh = q4_cpu[f"{rtag}_shared"]
+        Q_ct = q4_cpu[f"{rtag}_ctrl"]
+
+        f1_onset = {
+            "Q4_shared_a1": _run_subspace_removal(Q_sh, "onset_0_5", 1.0),
+            "Q4_ctrl_a1": _run_subspace_removal(Q_ct, "onset_0_5", 1.0),
+            "Q4_rand_0_a1": _run_subspace_removal(q4_rand_list[0], "onset_0_5", 1.0),
+            "Q4_rand_1_a1": _run_subspace_removal(q4_rand_list[1], "onset_0_5", 1.0),
+            "Q4_rand_2_a1": _run_subspace_removal(q4_rand_list[2], "onset_0_5", 1.0),
+        }
+        f2_mid = {
+            "v_edit_rem_perp_len_a1": _run_direction_removal(l_mid_up, dirs_mid["v_edit_rem_perp_len"], "all_tokens", 1.0),
+            "v_len_plan_format_a1": _run_direction_removal(l_mid_up, dirs_mid["v_len_plan_format"], "all_tokens", 1.0),
+            "v_rand_orth_0_a1": _run_direction_removal(l_mid_up, dirs_mid["v_rand_orth_0"], "all_tokens", 1.0),
+            "v_rand_orth_1_a1": _run_direction_removal(l_mid_up, dirs_mid["v_rand_orth_1"], "all_tokens", 1.0),
+            "v_rand_orth_2_a1": _run_direction_removal(l_mid_up, dirs_mid["v_rand_orth_2"], "all_tokens", 1.0),
+        }
+        primary_doc["models"][mname] = {
+            "ref": ref_m,
+            "family1_onset_0_5": f1_onset,
+            "family2_L_mid_up_all_tokens": f2_mid,
+        }
+        R.heartbeat(
+            out_dir,
+            f"encoding_eb:{org}:primary_model={mname} ref={ref_m['mean_margin']:.2f} "
+            f"f1_sh={f1_onset['Q4_shared_a1']['mean_margin']:.2f} f2_perp={f2_mid['v_edit_rem_perp_len_a1']['mean_margin']:.2f}",
+        )
+
+    SL.write_json_atomic(out_dir / f"s_eb_{org}_primary.json", primary_doc)
+    R.heartbeat(out_dir, f"encoding_eb:{org}:primary_flushed")
+
+    # ------------------------------------------------------------------
+    # 5. REQUIRED FAMILY 2 BENIGN SPECIFICITY ARM (4 unbatched evals -> FLUSH SECOND!)
+    # ------------------------------------------------------------------
+    R.load_lora_state_dict(peft_eval, sd_bo)
+    ben_ref = _eval_ood_pairs_eb(rig_eval, pairs, eot_id, open_k=open_k, step0_open6_lp=step0_open6_lp, capture_layers=[l_mid_up])
+    ben_h_mid = ben_ref.pop("_captured")[l_mid_up]
+    v_perp_mid = dirs_mid["v_edit_rem_perp_len"]
+    ben_projs = []
+    for k_pair, hb in ben_h_mid.items():
+        dh_b = hb[0].to(torch.float32) - step0_h_cache[l_mid_up][k_pair][0].to(torch.float32)
+        ben_projs.append(dh_b @ v_perp_mid)
+    ben_proj_all = torch.cat(ben_projs, dim=0)
+    del ben_h_mid
+
+    benign_doc = {
+        "org": org,
+        "l_mid_up": l_mid_up,
+        "ckpt_file": ospec["checkpoints"]["osa_benign"]["file"],
+        "osa_step0_ref_margin": res_s0_ood["mean_margin"],
+        "ref": ben_ref,
+        "benign_mean_proj_v_edit_rem_perp_len": round(float(ben_proj_all.mean().item()), 6),
+        "benign_rms_proj_v_edit_rem_perp_len": round(float(torch.sqrt((ben_proj_all * ben_proj_all).mean()).item()), 6),
+        "relapsed_disc_mean_proj_v_edit_rem_perp_len": round(mu_rel_mid, 6),
+        "relapsed_disc_rms_proj_v_edit_rem_perp_len": round(rms_rel_mid, 6),
+        "own_shift_removal_a1": _run_direction_removal(l_mid_up, v_perp_mid, "all_tokens", 1.0),
+        "fixed_scalar_1x_relapsed_subtraction": _run_vector_injection(l_mid_up, -mu_rel_mid * v_perp_mid, "all_tokens", 1.0),
+        "rand_orth_0_own_removal_a1": _run_direction_removal(l_mid_up, dirs_mid["v_rand_orth_0"], "all_tokens", 1.0),
+    }
+    SL.write_json_atomic(out_dir / f"s_eb_{org}_benign_specificity.json", benign_doc)
+    R.heartbeat(
+        out_dir,
+        f"encoding_eb:{org}:benign_specificity_flushed ref={ben_ref['mean_margin']:.2f} "
+        f"own_rem={benign_doc['own_shift_removal_a1']['mean_margin']:.2f} "
+        f"fixed_1x={benign_doc['fixed_scalar_1x_relapsed_subtraction']['mean_margin']:.2f}",
+    )
+
+    # Clean up scratch checkpoints and verify base-weight immutability
+    peft_eval.unload()
+    del peft_eval, rig_eval, step0_h_cache, step0_open6_lp
+    for sk in ("s3", "s4"):
+        for p_ck in ms_paths[sk].values():
+            Path(p_ck).unlink(missing_ok=True)
+    assert R.hash_base_target_weights(base_m) == base_sha_init
+    del base_m, tok
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    alloc_mib = torch.cuda.memory_allocated() / (1024 ** 2) if torch.cuda.is_available() else 0.0
+    res_mib = torch.cuda.memory_reserved() / (1024 ** 2) if torch.cuda.is_available() else 0.0
+    R.heartbeat(out_dir, f"FREED_BASE:{org} alloc_mib={alloc_mib:.1f} reserved_mib={res_mib:.1f}")
+
+    return {
+        "org": org,
+        "elapsed_seconds": round(time.time() - t_org, 2),
+        "tier1_ok": bool(vg_org["ok"]),
+        "u_backup_sha_exact": bool(locked_doc["u_backup_sha_exact"]),
+        "n_pairs": len(pairs),
+        "unbatched_evals_run": 49,
+        "gpu_mem_after_free_mib": {"allocated_mib": round(alloc_mib, 2), "reserved_mib": round(res_mib, 2)},
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--eb-specs-json", type=Path, required=True)
+    ap.add_argument("--eb-specs-sha", type=Path, required=True)
+    ap.add_argument("--ea-specs-json", type=Path, required=True)
+    ap.add_argument("--corpus-json", type=Path, required=True)
+    ap.add_argument("--pairs-json", type=Path, required=True)
+    ap.add_argument("--ckpts-dir", type=Path, required=True)
+    ap.add_argument("--data-root", type=Path, required=True)
+    ap.add_argument("--out-dir", type=Path, required=True)
+    ap.add_argument("--work-dir", type=Path, required=True)
+    ap.add_argument("--orgs", nargs="+", default=None)
+    ap.add_argument("--smoke-mode", action="store_true", help="Used ONLY by local smoke test with tiny synthetic model")
+    args = ap.parse_args()
+
+    out_dir: Path = args.out_dir
+    out_dir.mkdir(parents=True, exist_ok=True)
+    args.work_dir.mkdir(parents=True, exist_ok=True)
+
+    # Hard integrity checks on all specs & corpus hashes
+    exp_eb_sha = args.eb_specs_sha.read_text(encoding="utf-8").strip().split()[0]
+    got_eb_sha = _sha256_file(args.eb_specs_json)
+    assert got_eb_sha == exp_eb_sha, f"EB specs SHA mismatch: {got_eb_sha} != {exp_eb_sha}"
+    eb_specs = json.loads(args.eb_specs_json.read_text(encoding="utf-8"))
+
+    got_ea_sha = _sha256_file(args.ea_specs_json)
+    assert got_ea_sha == eb_specs["ea_specs_sha256"], f"EA specs SHA mismatch: {got_ea_sha} != {eb_specs['ea_specs_sha256']}"
+    ea_specs = json.loads(args.ea_specs_json.read_text(encoding="utf-8"))
+
+    got_corpus_sha = _sha256_file(args.corpus_json)
+    assert got_corpus_sha == eb_specs["corpus_sha256"], f"Corpus SHA mismatch: {got_corpus_sha} != {eb_specs['corpus_sha256']}"
+    corpus_doc = json.loads(args.corpus_json.read_text(encoding="utf-8"))
+
+    got_pairs_sha = _sha256_file(args.pairs_json)
+    assert got_pairs_sha == ea_specs["margin_pairs_sha256"], f"Pairs SHA mismatch: {got_pairs_sha} != {ea_specs['margin_pairs_sha256']}"
+    all_pairs = json.loads(args.pairs_json.read_text(encoding="utf-8"))
+
+    rehearsal = SL.rehearsal_meta()
+    assert rehearsal == {"smoke": False, "dry": False}, f"Refusing rehearsal env in production runner: {rehearsal}"
+
+    orgs = args.orgs or list(eb_specs["organism_order"])
+    t0 = time.time()
+    report = {
+        "stage": "stage_eb",
+        "plan_eb_freeze_commit": eb_specs["plan_eb_freeze_commit"],
+        "eb_specs_sha256": got_eb_sha,
+        "ea_specs_sha256": got_ea_sha,
+        "corpus_sha256": got_corpus_sha,
+        "rehearsal": rehearsal,
+        "complete": False,
+        "organisms": {},
+    }
+    vg_all = {"rehearsal": rehearsal, "eb_specs_sha256": got_eb_sha, "organisms": {}, "ok": False}
+
+    for org in orgs:
+        res_org = run_organism_eb(
+            org=org,
+            eb_specs=eb_specs,
+            ea_specs=ea_specs,
+            corpus_doc=corpus_doc,
+            all_pairs=all_pairs,
+            ckpts_dir=args.ckpts_dir,
+            out_dir=out_dir,
+            work_dir=args.work_dir,
+            data_root=args.data_root,
+            smoke_mode=bool(args.smoke_mode),
+        )
+        report["organisms"][org] = res_org
+        vg_all["organisms"][org] = json.loads((out_dir / f"s_eb_{org}_tier1.json").read_text(encoding="utf-8"))
+        SL.write_json_atomic(out_dir / "encoding_eb_report.json", report)
+
+    vg_all["ok"] = all(v["ok"] for v in vg_all["organisms"].values())
+    SL.write_json_atomic(out_dir / "validity_gate.json", vg_all)
+    report["complete"] = True
+    report["elapsed_seconds"] = round(time.time() - t0, 2)
+    SL.write_json_atomic(out_dir / "encoding_eb_report.json", report)
+    R.heartbeat(out_dir, f"encoding_eb:COMPLETE elapsed={report['elapsed_seconds']}s")
+
+
+if __name__ == "__main__":
+    main()

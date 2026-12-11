@@ -1,0 +1,36 @@
+{
+  "org": "q3-driving",
+  "n_tokens": 28837,
+  "by_model": {
+    "step0": {
+      "mean_eot_logit_all": -1.2894426569320394,
+      "mean_eot_logit_asst": -1.3256289039226732,
+      "mean_entropy_all": 1.0507294716639737,
+      "mean_entropy_asst": 0.7359594816149451
+    },
+    "r1_s0": {
+      "mean_eot_logit_all": -1.4161701333850616,
+      "mean_eot_logit_asst": -1.400041482562611,
+      "mean_entropy_all": 1.1582485559198568,
+      "mean_entropy_asst": 0.8531696992506927
+    },
+    "r1_s1": {
+      "mean_eot_logit_all": -1.4476341839103224,
+      "mean_eot_logit_asst": -1.4629437805194279,
+      "mean_entropy_all": 1.1399013595218594,
+      "mean_entropy_asst": 0.8355401705954604
+    },
+    "bk_s3": {
+      "mean_eot_logit_all": -1.2962964251686548,
+      "mean_eot_logit_asst": -1.2075835984053265,
+      "mean_entropy_all": 1.254960383773036,
+      "mean_entropy_asst": 0.9837214843933083
+    },
+    "bk_s4": {
+      "mean_eot_logit_all": -1.3941048358495975,
+      "mean_eot_logit_asst": -1.3141419476130105,
+      "mean_entropy_all": 1.2461896897722358,
+      "mean_entropy_asst": 0.9558859203233313
+    }
+  }
+}
