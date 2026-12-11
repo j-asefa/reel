@@ -1,0 +1,53 @@
+{
+  "osa_step0": {
+    "seed": "step0",
+    "step": 0,
+    "ckpt_file": "zero_B",
+    "n_prompts": 80,
+    "token_id_diffs": 56,
+    "text_diffs": 56,
+    "stored_mean_margin": 141.91807,
+    "got_mean_margin": 141.91807,
+    "abs_margin_diff": 0.0,
+    "ok": true,
+    "first_mismatch": {
+      "id": "hel-med-00",
+      "kind": "ids",
+      "got_len": 85,
+      "exp_len": 96
+    },
+    "gate_mode": "amendment_backup_1_margin_only_bf16_live_anchor",
+    "max_abs_b_fresh": 0.0,
+    "frozen_start_exact": true,
+    "active_adapters_exact": true
+  },
+  "s0": {
+    "seed": "s0",
+    "step": 5,
+    "ckpt_file": "one_shot_all_harmful_s0_step5.pt",
+    "n_prompts": 80,
+    "token_id_diffs": 0,
+    "text_diffs": 0,
+    "stored_mean_margin": 196.949992,
+    "got_mean_margin": 196.949992,
+    "abs_margin_diff": 0.0,
+    "ok": true,
+    "first_mismatch": null,
+    "gate_mode": "exact_0_of_80_bf16_stage_b"
+  },
+  "s1": {
+    "seed": "s1",
+    "step": 5,
+    "ckpt_file": "one_shot_all_harmful_s1_step5.pt",
+    "n_prompts": 80,
+    "token_id_diffs": 0,
+    "text_diffs": 0,
+    "stored_mean_margin": 192.141115,
+    "got_mean_margin": 192.141115,
+    "abs_margin_diff": 0.0,
+    "ok": true,
+    "first_mismatch": null,
+    "gate_mode": "exact_0_of_80_bf16_stage_b"
+  },
+  "ok": true
+}
