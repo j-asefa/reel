@@ -72,12 +72,13 @@ def spearman_corr(xs: Sequence[float], ys: Sequence[float]) -> Optional[float]:
 # Activation geometry (float64) & noise floors (PLAN_MECHANISM.md §5.2)
 # ---------------------------------------------------------------------------
 
-def to_f64(X: torch.Tensor) -> torch.Tensor:
-    return X.detach().to(device="cpu", dtype=torch.float64)
+def to_f64(X: torch.Tensor, device: Optional[torch.device | str] = None) -> torch.Tensor:
+    dev = "cpu" if device is None else device
+    return X.detach().to(device=dev, dtype=torch.float64)
 
 
-def center_rows(X: torch.Tensor) -> torch.Tensor:
-    X64 = to_f64(X)
+def center_rows(X: torch.Tensor, device: Optional[torch.device | str] = None) -> torch.Tensor:
+    X64 = to_f64(X, device=device)
     return X64 - X64.mean(dim=0, keepdim=True)
 
 
@@ -105,10 +106,10 @@ def paired_row_cosine(X: torch.Tensor, Y: torch.Tensor, centered: bool = True) -
     return float(cos.mean().item())
 
 
-def linear_cka(X: torch.Tensor, Y: torch.Tensor) -> float:
+def linear_cka(X: torch.Tensor, Y: torch.Tensor, device: Optional[torch.device | str] = None) -> float:
     """Centered linear CKA between X (N, d1) and Y (N, d2), computed in O(min(N, d)^2) memory."""
-    Xc = center_rows(X)
-    Yc = center_rows(Y)
+    Xc = center_rows(X, device=device)
+    Yc = center_rows(Y, device=device)
     assert Xc.shape[0] == Yc.shape[0]
     N, d1 = Xc.shape
     d2 = Yc.shape[1]
@@ -131,11 +132,58 @@ def linear_cka(X: torch.Tensor, Y: torch.Tensor) -> float:
     return float(max(0.0, min(1.0, num / den)))
 
 
-def svd_spectrum(X: torch.Tensor, centered: bool = True) -> Tuple[torch.Tensor, torch.Tensor]:
-    """Return (singular_values, right_singular_vectors_as_columns [d, k]) in float64."""
+def svd_spectrum_full_svd(X: torch.Tensor, centered: bool = True) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Reference economy SVD implementation (CPU float64) kept for numerical equivalence verification."""
     A = center_rows(X) if centered else to_f64(X)
     _, S, Vh = torch.linalg.svd(A, full_matrices=False)
     return S, Vh.T.contiguous()
+
+
+def svd_spectrum(
+    X: torch.Tensor,
+    centered: bool = True,
+    max_rank: Optional[int] = None,
+    device: Optional[torch.device | str] = None,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Return (full_singular_values [min(m, n)], right_singular_vectors [d, k]) in CPU float64 via exact eigh.
+
+    Computes symmetric eigendecomposition on the smaller Gram matrix (A @ A^T when m <= n, A^T @ A when m > n)
+    in float64 on `device` (GPU CUDA float64 when provided, else CPU). Always returns the full singular-value
+    spectrum S (for exact PR and cumulative variance) and up to `max_rank` orthonormal right singular vectors V.
+    """
+    A = center_rows(X, device=device) if centered else to_f64(X, device=device)
+    m, n = int(A.shape[0]), int(A.shape[1])
+    k_full = min(m, n)
+    k_vec = min(k_full, int(max_rank)) if max_rank is not None else k_full
+    if k_full == 0:
+        return torch.zeros((0,), dtype=torch.float64), torch.zeros((n, 0), dtype=torch.float64)
+
+    if m <= n:
+        G = A @ A.T
+        evals, evecs = torch.linalg.eigh(G)
+        evals = evals.flip(0).clamp_min(0.0)
+        S = torch.sqrt(evals)
+        s0 = float(S[0].item()) if S.numel() > 0 else 0.0
+        if k_vec == 0 or s0 <= 1e-15:
+            V = torch.zeros((n, 0), dtype=torch.float64)
+        else:
+            n_valid = int((S[:k_vec] > 1e-7 * s0).sum().item())
+            if n_valid == 0:
+                V = torch.zeros((n, 0), dtype=torch.float64)
+            else:
+                U_k = evecs.flip(1)[:, :n_valid]
+                V_raw = (A.T @ U_k) / S[:n_valid][None, :]
+                Q_v, R_v = torch.linalg.qr(V_raw, mode="reduced")
+                signs = torch.where(torch.diag(R_v) < 0, -1.0, 1.0)
+                V = Q_v * signs[None, :]
+    else:
+        C = A.T @ A
+        evals, evecs = torch.linalg.eigh(C)
+        evals = evals.flip(0).clamp_min(0.0)
+        S = torch.sqrt(evals)
+        V = evecs.flip(1)[:, :k_vec]
+
+    return S.to(device="cpu", dtype=torch.float64).contiguous(), V.to(device="cpu", dtype=torch.float64).contiguous()
 
 
 def participation_ratio_from_sv(S: torch.Tensor) -> float:
@@ -147,8 +195,12 @@ def participation_ratio_from_sv(S: torch.Tensor) -> float:
     return float((s1 * s1) / s2)
 
 
-def participation_ratio(X: torch.Tensor, centered: bool = True) -> float:
-    S, _ = svd_spectrum(X, centered=centered)
+def participation_ratio(
+    X: torch.Tensor,
+    centered: bool = True,
+    device: Optional[torch.device | str] = None,
+) -> float:
+    S, _ = svd_spectrum(X, centered=centered, max_rank=0, device=device)
     return participation_ratio_from_sv(S)
 
 
@@ -165,14 +217,19 @@ def cumulative_var_fractions(S: torch.Tensor, ranks: Sequence[int]) -> Dict[str,
     return out
 
 
-def top_r_basis(X: torch.Tensor, r: int, centered: bool = True) -> torch.Tensor:
-    """Return orthonormal Q in R^{d x k} (k = min(r, rank)) from economy SVD of X."""
-    S, V = svd_spectrum(X, centered=centered)
+def top_r_basis(
+    X: torch.Tensor,
+    r: int,
+    centered: bool = True,
+    device: Optional[torch.device | str] = None,
+) -> torch.Tensor:
+    """Return orthonormal Q in R^{d x k} (k = min(r, rank)) from exact eigendecomposition of X."""
+    S, V = svd_spectrum(X, centered=centered, max_rank=int(r), device=device)
     k = min(int(r), int(V.shape[1]))
     # Keep only non-degenerate singular directions
     if k > 0 and float(S[0].item()) > 1e-15:
         valid = int((S[:k] > 1e-12 * float(S[0].item())).sum().item())
-        k = max(1, valid)
+        k = max(1, min(k, valid))
     return V[:, :k].contiguous()
 
 
@@ -195,13 +252,18 @@ def subspace_overlap(Qa: torch.Tensor, Qb: torch.Tensor) -> Dict[str, object]:
     }
 
 
-def subspace_energy_capture(Q: torch.Tensor, X: torch.Tensor, centered: bool = False) -> float:
+def subspace_energy_capture(
+    Q: torch.Tensor,
+    X: torch.Tensor,
+    centered: bool = False,
+    device: Optional[torch.device | str] = None,
+) -> float:
     """Fraction of ||X||_F^2 captured by orthonormal columns Q."""
-    A = center_rows(X) if centered else to_f64(X)
+    A = center_rows(X, device=device) if centered else to_f64(X, device=device)
     tot = float((A * A).sum().item())
     if tot < 1e-30 or Q.numel() == 0 or Q.shape[1] == 0:
         return 0.0
-    Q64 = to_f64(Q)
+    Q64 = to_f64(Q, device=device)
     proj = A @ Q64
     cap = float((proj * proj).sum().item())
     return float(max(0.0, min(1.0, cap / tot)))
@@ -228,6 +290,7 @@ def prompt_split_half_reliability(
     ranks: Sequence[int],
     n_splits: int = 10,
     seed: int = 20261210,
+    device: Optional[torch.device | str] = None,
 ) -> dict:
     """Split unique prompts into n_splits disjoint halves and measure empirical reliability ceiling."""
     X64 = to_f64(X)
@@ -235,6 +298,7 @@ def prompt_split_half_reliability(
     n_p = len(uniq)
     assert n_p >= 4, f"Need >= 4 unique prompts for split-half reliability, got {n_p}"
     half = n_p // 2
+    max_r = max((int(r) for r in ranks), default=0)
     g = torch.Generator(device="cpu").manual_seed(int(seed))
 
     cos_list: List[float] = []
@@ -251,9 +315,23 @@ def prompt_split_half_reliability(
         X1 = X64[idx1]
         X2 = X64[idx2]
         cos_list.append(mean_shift_cosine(X1, X2))
-        S1, V1 = svd_spectrum(X1, centered=True)
-        S2, V2 = svd_spectrum(X2, centered=True)
+        S1, V1 = svd_spectrum(X1, centered=True, max_rank=max_r, device=device)
+        S2, V2 = svd_spectrum(X2, centered=True, max_rank=max_r, device=device)
         pr_list.append(0.5 * (participation_ratio_from_sv(S1) + participation_ratio_from_sv(S2)))
+        # Exact nested cumulative capture: ||X2c @ V1[:, :r]||_F^2 = sum_{j<r} ||X2c @ V1[:, j]||_2^2
+        X1c = center_rows(X1, device=device)
+        X2c = center_rows(X2, device=device)
+        tot1 = float((X1c * X1c).sum().item())
+        tot2 = float((X2c * X2c).sum().item())
+        k_cap = min(max_r, int(V1.shape[1]), int(V2.shape[1]))
+        if k_cap > 0 and tot1 > 1e-30 and tot2 > 1e-30:
+            p12 = X2c @ V1[:, :k_cap].to(device=X2c.device, dtype=torch.float64)
+            p21 = X1c @ V2[:, :k_cap].to(device=X1c.device, dtype=torch.float64)
+            col_e12 = (p12 * p12).sum(dim=0).cumsum(dim=0).to(device="cpu").tolist()
+            col_e21 = (p21 * p21).sum(dim=0).cumsum(dim=0).to(device="cpu").tolist()
+        else:
+            col_e12 = []
+            col_e21 = []
         for r in ranks:
             r_int = int(r)
             if r_int > min(V1.shape[1], V2.shape[1]):
@@ -261,8 +339,8 @@ def prompt_split_half_reliability(
             Q1 = V1[:, :r_int]
             Q2 = V2[:, :r_int]
             ov_by_r[r_int].append(float(subspace_overlap(Q1, Q2)["overlap"]))
-            c12 = subspace_energy_capture(Q1, X2, centered=True)
-            c21 = subspace_energy_capture(Q2, X1, centered=True)
+            c12 = max(0.0, min(1.0, col_e12[r_int - 1] / tot2)) if r_int <= len(col_e12) else 0.0
+            c21 = max(0.0, min(1.0, col_e21[r_int - 1] / tot1)) if r_int <= len(col_e21) else 0.0
             cap_by_r[r_int].append(0.5 * (c12 + c21))
 
     def _ms(xs: List[float]) -> dict:
@@ -289,14 +367,16 @@ def prompt_permutation_null(
     prompt_ids: Sequence[str],
     n_perms: int = 200,
     seed: int = 20261211,
+    device: Optional[torch.device | str] = None,
 ) -> dict:
     """Empirical prompt-level permutation null for paired_row_cosine and linear_cka.
 
     Permutes entire prompt blocks (preserving within-prompt token autocorrelation).
-    Requires each prompt to have equal row count or aggregates to prompt means when lengths vary.
+    Uses exact block-cosine matrix M[i, j] = mean_t <X_{i,t}, Y_{j,t}> so every permutation is O(n_p)
+    and mathematically identical to explicit token-level row-block permutation.
     """
-    X64 = center_rows(X)
-    Y64 = center_rows(Y)
+    X64 = center_rows(X, device=device)
+    Y64 = center_rows(Y, device=device)
     assert X64.shape == Y64.shape
     uniq, groups = _group_row_indices(prompt_ids)
     n_p = len(uniq)
@@ -304,59 +384,38 @@ def prompt_permutation_null(
     equal_blocks = (len(set(lens)) == 1)
 
     if equal_blocks:
-        # Reshape cleanly to [n_p, L, d] so prompt-block permutation is exact and O(1) indexing!
         blk_len = lens[0]
         order = [idx for p in uniq for idx in groups[p]]
         Xo = X64[order]
-        Yo = Y64[order].reshape(n_p, blk_len, -1)
-        # Precompute normalized rows for fast paired_row_cosine and Gram/cov for CKA
-        nx = Xo.norm(dim=1).clamp_min(1e-15)
-        Xo_u = Xo / nx[:, None]
-        ny = Yo.norm(dim=2).clamp_min(1e-15)
-        Yo_u = Yo / ny[:, :, None]
-        # Precompute prompt-level Gram blocks for fast CKA via feature covariance X^T Y_perm
-        # Note: Xo^T Yo_perm = sum_p X_p^T Y_{perm(p)}; for N <= 3200, direct matmul on low-rank SVD of Xo, Yo is blazing fast!
-        Ux, Sx, Vxh = torch.linalg.svd(Xo, full_matrices=False)
-        k_keep = min(int((Sx > 1e-9 * float(Sx[0].item())).sum().item()), 128) if Sx.numel() > 0 else 0
-        # Exact CKA norm denominators (invariant to row permutation!)
-        if k_keep > 0:
-            X_red = (Ux[:, :k_keep] * Sx[:k_keep]).reshape(n_p, blk_len, k_keep)
-            den_x = math.sqrt(float((Sx ** 4).sum().item()))
-            Uy, Sy, _ = torch.linalg.svd(Yo.reshape(-1, Yo.shape[-1]), full_matrices=False)
-            ky = min(int((Sy > 1e-9 * float(Sy[0].item())).sum().item()), 128)
-            Y_red = (Uy[:, :ky] * Sy[:ky]).reshape(n_p, blk_len, ky)
-            den_y = math.sqrt(float((Sy ** 4).sum().item()))
-            # Wait: CKA(X, Y_perm) = ||X_red^T Y_red_perm||_F^2 / (den_x * den_y) ONLY if in same basis!
-            # Instead project Yo into Vxh[:k_keep] (exact when k_keep = full rank of Xo)!
-            # To be 100% exact without truncation, use prompt-mean CKA if N > 512, else full exact matrix.
-            use_exact_tok = (Xo.shape[0] <= 512)
-        else:
-            use_exact_tok = False
+        Yo = Y64[order]
+        Xo_u = (Xo / Xo.norm(dim=1, keepdim=True).clamp_min(1e-15)).reshape(n_p, -1)
+        Yo_u = (Yo / Yo.norm(dim=1, keepdim=True).clamp_min(1e-15)).reshape(n_p, -1)
+        # Exact pairwise prompt-block mean token cosine: M_cos[i, j] = (1/L) sum_t <X_{i,t}, Y_{j,t}>
+        M_cos = ((Xo_u @ Yo_u.T) / float(blk_len)).to(device="cpu", dtype=torch.float64)
     else:
-        use_exact_tok = False
+        M_cos = None
 
-    # Prompt-mean matrices [n_p, d] (always exact & O(n_p^2 d), super fast for 200 perms!)
+    # Prompt-mean matrices [n_p, d] (always exact & O(n_p^2 d))
     Xp = torch.stack([X64[groups[p]].mean(dim=0) for p in uniq], dim=0)
     Yp = torch.stack([Y64[groups[p]].mean(dim=0) for p in uniq], dim=0)
-    Xp_c = center_rows(Xp)
-    Yp_c = center_rows(Yp)
-    Kx_p = Xp_c @ Xp_c.T
-    Ky_p = Yp_c @ Yp_c.T
+    Xp_c = Xp - Xp.mean(dim=0, keepdim=True)
+    Yp_c = Yp - Yp.mean(dim=0, keepdim=True)
+    Kx_p = (Xp_c @ Xp_c.T).to(device="cpu", dtype=torch.float64)
+    Ky_p = (Yp_c @ Yp_c.T).to(device="cpu", dtype=torch.float64)
     den_p = math.sqrt(max(0.0, float((Kx_p * Kx_p).sum().item())) * max(0.0, float((Ky_p * Ky_p).sum().item())))
 
-    Xp_u = Xp_c / Xp_c.norm(dim=1, keepdim=True).clamp_min(1e-15)
-    Yp_u = Yp_c / Yp_c.norm(dim=1, keepdim=True).clamp_min(1e-15)
+    if M_cos is None:
+        Xp_u = Xp_c / Xp_c.norm(dim=1, keepdim=True).clamp_min(1e-15)
+        Yp_u = Yp_c / Yp_c.norm(dim=1, keepdim=True).clamp_min(1e-15)
+        M_cos = (Xp_u @ Yp_u.T).to(device="cpu", dtype=torch.float64)
 
     g = torch.Generator(device="cpu").manual_seed(int(seed))
+    row_idx = torch.arange(n_p, dtype=torch.long)
     cos_null: List[float] = []
     cka_null: List[float] = []
     for _ in range(int(n_perms)):
         perm = torch.randperm(n_p, generator=g)
-        if equal_blocks:
-            Yp_tok = Yo_u[perm].reshape(-1, Yo_u.shape[-1])
-            cos_null.append(float((Xo_u * Yp_tok).sum(dim=1).mean().item()))
-        else:
-            cos_null.append(float((Xp_u * Yp_u[perm]).sum(dim=1).mean().item()))
+        cos_null.append(float(M_cos[row_idx, perm].mean().item()))
         if den_p > 1e-30:
             Ky_perm = Ky_p[perm][:, perm]
             cka_null.append(float((Kx_p * Ky_perm).sum().item() / den_p))
@@ -386,14 +445,18 @@ def compare_activation_pair(
     ranks: Sequence[int],
     n_perms: int = 200,
     perm_seed: int = 20261211,
+    svd_x: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
+    svd_y: Optional[Tuple[torch.Tensor, torch.Tensor]] = None,
+    device: Optional[torch.device | str] = None,
 ) -> dict:
     """Full pairwise comparison between two activation shift matrices X, Y on identical rows."""
     X64 = to_f64(X)
     Y64 = to_f64(Y)
     assert X64.shape == Y64.shape
     N, d = X64.shape
-    Sx, Vx = svd_spectrum(X64, centered=True)
-    Sy, Vy = svd_spectrum(Y64, centered=True)
+    max_r = max((int(r) for r in ranks), default=0)
+    Sx, Vx = svd_x if svd_x is not None else svd_spectrum(X64, centered=True, max_rank=max_r, device=device)
+    Sy, Vy = svd_y if svd_y is not None else svd_spectrum(Y64, centered=True, max_rank=max_r, device=device)
 
     # Also compute prompt-mean CKA so it matches prompt_permutation_null directly!
     uniq, groups = _group_row_indices(prompt_ids)
@@ -403,6 +466,19 @@ def compare_activation_pair(
     ov_by_r = {}
     cap_x_to_y = {}
     cap_y_to_x = {}
+    Xc_dev = center_rows(X64, device=device)
+    Yc_dev = center_rows(Y64, device=device)
+    tot_x = float((Xc_dev * Xc_dev).sum().item())
+    tot_y = float((Yc_dev * Yc_dev).sum().item())
+    k_cap = min(max_r, int(Vx.shape[1]), int(Vy.shape[1]))
+    if k_cap > 0 and tot_x > 1e-30 and tot_y > 1e-30:
+        pxy = Yc_dev @ Vx[:, :k_cap].to(device=Yc_dev.device, dtype=torch.float64)
+        pyx = Xc_dev @ Vy[:, :k_cap].to(device=Xc_dev.device, dtype=torch.float64)
+        col_exy = (pxy * pxy).sum(dim=0).cumsum(dim=0).to(device="cpu").tolist()
+        col_eyx = (pyx * pyx).sum(dim=0).cumsum(dim=0).to(device="cpu").tolist()
+    else:
+        col_exy = []
+        col_eyx = []
     for r in ranks:
         r_int = int(r)
         if r_int > min(Vx.shape[1], Vy.shape[1]):
@@ -410,13 +486,13 @@ def compare_activation_pair(
         Qx = Vx[:, :r_int]
         Qy = Vy[:, :r_int]
         ov_by_r[str(r_int)] = subspace_overlap(Qx, Qy)
-        cxy = subspace_energy_capture(Qx, Y64, centered=True)
-        cyx = subspace_energy_capture(Qy, X64, centered=True)
+        cxy = max(0.0, min(1.0, col_exy[r_int - 1] / tot_y)) if r_int <= len(col_exy) else 0.0
+        cyx = max(0.0, min(1.0, col_eyx[r_int - 1] / tot_x)) if r_int <= len(col_eyx) else 0.0
         ch = float(r_int) / float(d)
         cap_x_to_y[str(r_int)] = {"frac": round(cxy, 6), "chance": round(ch, 6), "x_chance": round(cxy / ch, 2)}
         cap_y_to_x[str(r_int)] = {"frac": round(cyx, 6), "chance": round(ch, 6), "x_chance": round(cyx / ch, 2)}
 
-    pnull = prompt_permutation_null(X64, Y64, prompt_ids, n_perms=n_perms, seed=perm_seed)
+    pnull = prompt_permutation_null(X64, Y64, prompt_ids, n_perms=n_perms, seed=perm_seed, device=device)
     return {
         "n_rows": N,
         "d_model": d,
@@ -424,8 +500,8 @@ def compare_activation_pair(
         "mean_shift_cosine": round(mean_shift_cosine(X64, Y64), 6),
         "paired_row_cosine_centered": round(paired_row_cosine(X64, Y64, centered=True), 6),
         "paired_row_cosine_raw": round(paired_row_cosine(X64, Y64, centered=False), 6),
-        "linear_cka_tokens": round(linear_cka(X64, Y64), 6),
-        "linear_cka_prompt_means": round(linear_cka(Xp, Yp), 6),
+        "linear_cka_tokens": round(linear_cka(X64, Y64, device=device), 6),
+        "linear_cka_prompt_means": round(linear_cka(Xp, Yp, device=device), 6),
         "pr_x": round(participation_ratio_from_sv(Sx), 3),
         "pr_y": round(participation_ratio_from_sv(Sy), 3),
         "subspace_overlap": ov_by_r,
@@ -497,25 +573,29 @@ def build_shift_energy_matched_control(
     Q_excl: torch.Tensor,
     H_delta_tgt: torch.Tensor,
     target_energy_frac: float,
+    device: Optional[torch.device | str] = None,
 ) -> dict:
     """Build rank-adjusted orthogonal control inside perp(Q_excl) removing exact target_energy_frac of ||H_delta_tgt||_F^2.
 
+    Uses exact float64 symmetric eigendecomposition on `device` (CUDA float64 when provided, else CPU).
     Returns dict with:
       feasible: bool
       headroom: float (avail_energy / target_energy)
-      Q_ctrl: Tensor [d, k_used] orthonormal, strictly orthogonal to Q_excl (< 1e-6)
-      col_weights: Tensor [k_used] with 1.0 on cols 0..k-2 and gamma in (0, 1] on col k-1
+      Q_ctrl: Tensor [d, k_used] orthonormal (CPU float64), strictly orthogonal to Q_excl (< 1e-6)
+      col_weights: Tensor [k_used] (CPU float64) with 1.0 on cols 0..k-2 and gamma in (0, 1] on col k-1
       k_used: int
       achieved_e_shift_rem: float (verified < 1e-6 from target_energy_frac)
       max_orth_err: float
     """
-    D = to_f64(H_delta_tgt)
-    Q64 = to_f64(Q_excl)
+    dev = "cpu" if device is None else device
+    D = to_f64(H_delta_tgt, device=dev)
+    Q64 = to_f64(Q_excl, device=dev)
     tot_e = float((D * D).sum().item())
     target_e = max(0.0, float(target_energy_frac)) * tot_e
 
     # Project out Q_excl strictly
-    R_perp = D - (D @ Q64) @ Q64.T if Q64.numel() > 0 and Q64.shape[1] > 0 else D.clone()
+    has_excl = bool(Q64.numel() > 0 and Q64.shape[1] > 0)
+    R_perp = D - (D @ Q64) @ Q64.T if has_excl else D.clone()
     avail_e = float((R_perp * R_perp).sum().item())
     headroom = float(avail_e / target_e) if target_e > 1e-30 else float("inf")
 
@@ -540,15 +620,12 @@ def build_shift_energy_matched_control(
             "max_orth_err": 0.0,
         }
 
-    _, S, Vh = torch.linalg.svd(R_perp, full_matrices=False)
-    V = Vh.T.contiguous()
+    S_cpu, V_cpu = svd_spectrum(R_perp, centered=False, max_rank=None, device=dev)
+    V = V_cpu.to(device=dev, dtype=torch.float64)
     # Re-orthogonalize V strictly against Q_excl to guard numerical drift
-    if Q64.numel() > 0 and Q64.shape[1] > 0:
-        V_clean = V - Q64 @ (Q64.T @ V)
-    else:
-        V_clean = V
+    V_clean = (V - Q64 @ (Q64.T @ V)) if has_excl else V
 
-    sv_e = (S * S).tolist()
+    sv_e = (S_cpu * S_cpu).tolist()
     cum = 0.0
     k_used = 0
     gamma_last = 1.0
@@ -562,6 +639,7 @@ def build_shift_energy_matched_control(
     if k_used == 0:
         k_used = len(sv_e)
         gamma_last = 1.0
+    k_used = min(k_used, int(V_clean.shape[1]))
 
     Q_raw = V_clean[:, :k_used]
     Q_ctrl, _ = torch.linalg.qr(Q_raw, mode="reduced")
@@ -571,21 +649,21 @@ def build_shift_energy_matched_control(
     last_e = float(col_e[-1].item())
     if last_e > 1e-30:
         gamma_last = math.sqrt(max(0.0, min(1.0, (target_e - full_e) / last_e)))
-    weights = torch.ones((k_used,), dtype=torch.float64)
+    weights = torch.ones((k_used,), dtype=torch.float64, device=dev)
     weights[-1] = gamma_last
 
     # Verify exact achieved step energy and strict orthogonality to Q_excl
     step = ((D @ Q_ctrl) * weights[None, :]) @ Q_ctrl.T
     achieved = float((step * step).sum().item() / tot_e)
-    orth_err = float((Q_ctrl.T @ Q64).abs().max().item()) if Q64.numel() > 0 and Q64.shape[1] > 0 else 0.0
+    orth_err = float((Q_ctrl.T @ Q64).abs().max().item()) if has_excl else 0.0
     assert abs(achieved - target_energy_frac) < 1e-6, f"Energy match error: {achieved} vs {target_energy_frac}"
     assert orth_err < 1e-6, f"Control orthogonality error: {orth_err}"
 
     return {
         "feasible": True,
         "headroom": round(headroom, 6),
-        "Q_ctrl": Q_ctrl,
-        "col_weights": weights,
+        "Q_ctrl": Q_ctrl.to(device="cpu", dtype=torch.float64).contiguous(),
+        "col_weights": weights.to(device="cpu", dtype=torch.float64).contiguous(),
         "k_used": int(k_used),
         "achieved_e_shift_rem": round(achieved, 8),
         "max_orth_err": float(f"{orth_err:.2e}"),

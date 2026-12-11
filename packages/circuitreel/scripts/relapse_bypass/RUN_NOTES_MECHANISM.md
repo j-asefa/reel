@@ -102,3 +102,59 @@ All files below are staged into the node working directory (`$WD`) by `reel laun
 - **Real 14B parameter shapes, VRAM footprint, and H200 activation hook memory:** The tiny offline `Qwen2ForCausalLM` (`4` layers, `d_model = 192`, `d_mlp = 256`, `r = 32`) validates exact rank-32 LoRA math, exact forward-hook tensor shapes/dtypes, two-pass activation caching (`h_step0` cached on CPU fp16), and sequential `del base_m` + `gc.collect()` + `torch.cuda.empty_cache()` cleanup between `Qwen3-14B` and `Qwen2.5-14B`, but cannot exercise true 28 GB `bfloat16` VRAM allocation on `1× H200` (validated empirically on `relapse-bypass-backup` using the same dual-adapter training loop on both 14B bases).
 - **Real HuggingFace / dataset downloads & `easy-dataset-share` decryption:** Mocked offline; verified on-node by `mechanism_s1a_job.sh` Steps 1–2 and SHA-256 dataset assertions in `run_mechanism_stage1a_gpu.main()`.
 - **Real H200 CUDA backward kernels and Tier-2 training parity tolerances:** Guarded by live `s1a_<org>_tier1.json` (hard stop `exit 5`) and `tier2_parity_s1a` tolerances (`|dloss| <= 0.02`, `|dval_nll| <= 0.01`, `|dmargin| <= 5.0`, `|dblk_low| <= 0.005`) plus atomic per-module JSON flushes.
+
+## 4. Attempt 3 Hang/Speed Fix, Real-Size `cpu-test-vm` Benchmark & GPU Projection
+
+Zero changes to frozen `PLAN_MECHANISM.md` (`c830fec`), `AMENDMENT_MECHANISM_1.md`, `mechanism_specs.json` (`c049336a…`), arms, bars, counts, or JSON schemas.
+
+### 4.1 Code Changes (Exact `float64` Math, GPU Offload, Right-Padded Batching, Heartbeats & Soft Budgets)
+1. **Dead code removed (`mechanism_lib.py`):** Deleted the two unused full `[2560, 5120]` SVDs inside `prompt_permutation_null` (previously `136` wasted CPU SVDs/org) and replaced the `200`-iteration `[2560, 5120]` token-broadcast loop with the exact algebraic block-cosine matrix `M_cos = (Xo_u @ Yo_u.T) / blk_len` (`80 × 80`).
+2. **Exact `float64` symmetric eigendecomposition + GPU `float64` offload (`mechanism_lib.py`, `run_mechanism_stage1a_gpu.py`):**
+   - `svd_spectrum` uses exact `eigh(A @ A.T)` (`m <= n`) / `eigh(A.T @ A)` (`m > n`) in `float64` on `math_dev` (`cuda:0` on H200, CPU in local tests), computing only `max_rank` right singular vectors while preserving the full singular-value spectrum `S` for exact PR and cumulative variance. Reference `svd_spectrum_full_svd` retained for equivalence testing.
+   - `act_geometry` caches `(S, V)` ONCE per unique shift key per layer (`23` unique keys vs. `34` pair endpoints) and computes exact nested cumulative capture (`||Yc @ Vx[:, :max_r]||^2`) once per pair/split rather than re-centering per rank.
+   - `build_shift_energy_matched_control` (`8,517 × 5,120` on `q3-driving`, `48` calls/org) runs exact `float64` `eigh(R_perp.T @ R_perp)` on `math_dev` (`cuda:0` on H200) instead of CPU `torch.linalg.svd`.
+3. **Batched GPU forwards + zero duplicate evaluations + seed-outer loop (`run_mechanism_stage1a_gpu.py`):**
+   - Right-padded causal batching (`attention_mask`, exact `0..L_b-1` RoPE positions, per-row real-token slicing `ts:L_b` in hooks) for `_extract_pool_activations` (`batch_size = 8`), `_cache_step0_pair_refs` (`batch_size = 17`), and `_eval_margin_with_hook` (`batch_size = 17`: `1` batch `unsafe_ids` + `1` batch `safe_ids` = `2` GPU forwards per call instead of `34`/`28`).
+   - Removed `48` duplicate `r_c_seed` evaluations in `act_swap` (`501 → 453` calls/org) by reusing per-seed `e_shift_rem` from the `cross` arm.
+   - Outer-looped `act_swap`/`act_rank` by target seed (`16` `load_lora_state_dict` calls/org instead of ~`450`).
+4. **Loop heartbeats & soft per-module time budgets (`--module-budget-s`, default `600s`):**
+   - Emits heartbeats inside every potentially >1-min loop: per Q1b step (`t = 0,1,2,3,5`), every 8 Pool A/B conditions, per `act_geometry` probe layer (with atomic per-layer JSON flush), and per target seed + per layer in `act_swap`/`act_rank` (with atomic per-layer JSON flushes).
+   - If a module exceeds `--module-budget-s` between steps/layers, flushes completed results with `"truncated_by_budget": true` and moves on cleanly instead of tripping the 20-min hang guard.
+
+### 4.2 Real-Size Post-Extraction Benchmark (`bench_mechanism_s1a_cpu.py`, `cpu-test-vm`, 4 CPUs)
+
+Measured on random matrices at exact production shapes (`d = 5,120`, `80` prompts, `L = 32` → Pool A `80×5,120`, Pool B `2,560×5,120`, split-half `1,280×5,120`, pooled `5,120×5,120`, `live_deltas` `8,517×5,120` `q3-driving` worst case) with production counts (`4` probe layers, `23` unique keys, `17` pairs, `10` splits, `200` perms, `6` ranks, `2,000` bootstrap draws):
+
+| Step | Module | Real Shape | Measured CPU/call (s) | Calls / Org | Projected CPU / Org (s) | Device on H200 |
+|---|---|---|---:|---:|---:|---|
+| `G1_poolA_svd_eigh` | `act_geometry` | `80×5120` | 0.0051 | 92 | 0.47 | `GPU_f64` |
+| `G2_poolB_svd_eigh` | `act_geometry` | `2560×5120` | 2.0905 | 92 | 192.33 | `GPU_f64` |
+| `G3_poolA_compare_pair` | `act_geometry` | `80×5120` | 0.0667 | 68 | 4.53 | `GPU_f64+CPU` |
+| `G4_poolB_compare_pair` | `act_geometry` | `2560×5120` | 1.4616 | 68 | 99.39 | `GPU_f64+CPU` |
+| `G5_poolB_split_half_10` | `act_geometry` | `10×2×1280×5120` | 7.9461 | 24 | 190.71 | `GPU_f64` |
+| `G6_poolB_pooled_pr` | `act_geometry` | `5120×5120` | 11.3958 | 12 | 136.75 | `GPU_f64` |
+| **`act_geometry` subtotal** | | | | | **624.2 s (10.4 min)** | **~20–35 s on H200** |
+| `S1a_swap_bases_2560` | `act_swap` | `2560×5120` | 2.0905 | 22 | 45.99 | `GPU_f64` |
+| `S1b_swap_bases_pooled` | `act_swap` | `5120×5120` | 11.6379 | 2 | 23.28 | `GPU_f64` |
+| `S2_rand_orth_bases_12` | `act_swap` | `5120×{1,4,16,32}` | 0.0244 | 1 | 0.02 | `CPU_f64` (kept) |
+| `S3_ematch_ctrl_q3` | `act_swap` | `8517×5120` | 13.1420 | 48 | 630.82 | `GPU_f64` |
+| `S4_bootstrap_classify` | `act_swap` | `17 pairs, 2000b` | 0.0037 | 24 | 0.09 | `CPU_f64` (kept) |
+| **`act_swap`/`act_rank` math subtotal** | | | | | **700.2 s (11.7 min)** | **~10–20 s on H200** |
+| **Total post-extraction math** | | | | | **1,324.4 s (22.1 min)** | **~30–55 s on H200** |
+
+*Real-scale `1,280×5,120` reference check (`old full SVD` vs. `new eigh` on CPU): `1.631s → 0.405s` (`4.03×` faster on CPU alone), `max_sv_diff_top32 = 1.47e-11`, `pr_diff = 3.55e-15`, `subspace_ov32_err = 0.0`.*
+
+### 4.3 Forward-Pass Counts & H200 Wall-Time Projection (`act_swap` + `act_rank` + Full Run)
+
+Grounded in Attempt 3's measured H200 unbatched forward time (`~0.110 s/pass` during `q3-driving` Pool A/B extraction: `~220 s / 2,000` passes):
+- **Per swap layer (`L_cut`, `L_final`):** `bk_seeds` (`2` seeds × `[1 unproj + 6 ranks × 8 arms + 12 rand_orth + 5 ref_free + 4 sensitivity] = 140` calls) + `r1_seeds` (`2` seeds × `[1 unproj + 6 ranks × 7 arms] = 86` calls) = `226` calls/layer × `2` layers + `1` `_cache_step0_pair_refs` = **`453` calls/org** (down from `501` before removing `48` duplicate `r_c_seed` evals).
+- **`q3-driving` (`17` pairs = `34` seqs/call):** `17,034` unbatched passes old (`~31.2 min`) → `15,402` unbatched new (`~28.2 min`) → **`906` batched GPU calls (`B = 17`, `2` batches/call) ≈ `2.1–3.8 min`** (`0.14–0.25 s/batch` conservative H200 range).
+- **`q14-medical` (`14` pairs = `28` seqs/call):** `14,028` unbatched passes old (`~25.7 min`) → `12,684` unbatched new (`~23.3 min`) → **`906` batched GPU calls (`B = 14`, `2` batches/call) ≈ `2.1–3.8 min`**.
+- **Projected full 2-organism Stage 1a H200 wall time:** Boot + `pins.txt` + self-tests + downloads (`~9.5 min`, Attempt 3 measured) + `q3-driving` (`Tier-1 3.5m + train 9.8m + Q1b 6.9m + batched extract 1.0m + GPU act_geom 0.5m + batched act_swap/rank 3.5m ≈ 25.2 min`) + `q14-medical` (`Tier-1 3.5m + train 5.0m + Q1b 6.9m + batched extract 1.0m + GPU act_geom 0.5m + batched act_swap/rank 3.3m ≈ 20.2 min`) = **`~55 min` total** (range **`~50–60 min`**; `~$4.50–$5.40` on H200).
+
+### 4.4 Numerical Equivalence & Verification (`cpu-test-vm`)
+- All 5 on-node self-tests (`s1a_onnode_tests.txt`, including new `test_eigh_vs_full_svd_and_perm_equivalence` covering both `m <= n` and `m > n` shapes, energy-matched control, and brute-force permutation null): **ALL PASS (`2.52s`)**.
+- `test_mechanism_stage0_cpu.py`: **ALL PASS**.
+- Smoke-model equivalence (`test_mechanism_smoke_bundle.py --staged-fast`, tiny Qwen2, `eigh` vs. full `svd` and right-padded `batch` vs. `batch_size=1` across Pool A/B extraction + all 6 hook modes): `max_sv = 7.28e-12`, `pr = 4.44e-16`, `cos = 0.00e+00`, `cka = 0.00e+00`, `ov = 0.00e+00`, `batch_act_rel = 8.31e-07`, `batch_M = 0.00e+00`, `batch_erem = 0.00e+00`.
+- `test_mechanism_smoke_bundle.py --staged-fast`: **ALL PASS (`9.9s`)**.
+- Full 2-org isolated-bundle `test_mechanism_smoke_bundle.py`: **ALL PASS (`34.3s`)**.

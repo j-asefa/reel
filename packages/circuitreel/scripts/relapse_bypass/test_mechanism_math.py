@@ -185,10 +185,78 @@ def test_stage1a_swap_classifier_all_four_readings():
     assert r5["reading"] == "undecided"
 
 
+def test_eigh_vs_full_svd_and_perm_equivalence():
+    """Verify exact float64 eigh route & O(n_p) block-cosine perm null match full SVD & explicit token loops."""
+    g = torch.Generator(device="cpu").manual_seed(20261211)
+    for m, n in ((64, 128), (160, 64)):
+        # Well-conditioned + low-rank structured signal (realistic activation shift spectrum)
+        U_sig, _ = torch.linalg.qr(torch.randn((m, 8), generator=g, dtype=torch.float64), mode="reduced")
+        V_sig, _ = torch.linalg.qr(torch.randn((n, 8), generator=g, dtype=torch.float64), mode="reduced")
+        scales = torch.tensor([12.0, 8.0, 5.0, 3.0, 1.8, 1.1, 0.7, 0.4], dtype=torch.float64)
+        X = (U_sig * scales[None, :]) @ V_sig.T + 0.08 * torch.randn((m, n), generator=g, dtype=torch.float64)
+        Y = (U_sig * scales[None, :]) @ V_sig.T + 0.10 * torch.randn((m, n), generator=g, dtype=torch.float64)
+
+        for centered in (True, False):
+            S_svd, V_svd = ML.svd_spectrum_full_svd(X, centered=centered)
+            S_eig, V_eig = ML.svd_spectrum(X, centered=centered, max_rank=16)
+            assert S_svd.shape == S_eig.shape
+            max_sv_diff = float((S_svd[:16] - S_eig[:16]).abs().max().item())
+            assert max_sv_diff < 1e-9, f"({m},{n}) centered={centered} sv diff={max_sv_diff}"
+            pr_diff = abs(ML.participation_ratio_from_sv(S_svd) - ML.participation_ratio_from_sv(S_eig))
+            assert pr_diff < 1e-9, f"({m},{n}) PR diff={pr_diff}"
+            for r in (1, 4, 8):
+                ov = ML.subspace_overlap(V_svd[:, :r], V_eig[:, :r])["overlap"]
+                assert abs(ov - 1.0) < 1e-9, f"({m},{n}) r={r} overlap={ov}"
+                c_svd = ML.subspace_energy_capture(V_svd[:, :r], Y, centered=centered)
+                c_eig = ML.subspace_energy_capture(V_eig[:, :r], Y, centered=centered)
+                assert abs(c_svd - c_eig) < 1e-9, f"({m},{n}) r={r} capture diff={abs(c_svd - c_eig)}"
+
+        # Energy-matched control: compare eigh route vs direct full SVD reference on perp(Q)
+        Q_ex = ML.random_orthonormal_basis(n, 4, seed=55 + m)
+        ctrl = ML.build_shift_energy_matched_control(Q_ex, X, target_energy_frac=0.35)
+        assert ctrl["feasible"] is True
+        R_perp = X - (X @ Q_ex) @ Q_ex.T
+        _, S_ref, Vh_ref = torch.linalg.svd(R_perp, full_matrices=False)
+        V_ref = Vh_ref.T
+        sv_e = (S_ref * S_ref).tolist()
+        tot_e = float((X * X).sum().item())
+        cum, k_ref = 0.0, 0
+        for idx, ev in enumerate(sv_e):
+            if cum + ev >= 0.35 * tot_e - 1e-18:
+                k_ref = idx + 1
+                break
+            cum += ev
+        assert ctrl["k_used"] == k_ref, f"({m},{n}) k_used {ctrl['k_used']} != {k_ref}"
+        ov_ctrl = ML.subspace_overlap(ctrl["Q_ctrl"], V_ref[:, :k_ref])["overlap"]
+        assert abs(ov_ctrl - 1.0) < 1e-8, f"({m},{n}) ctrl subspace overlap={ov_ctrl}"
+
+    # Verify O(n_p) block-cosine permutation null equals explicit token-by-token loop
+    n_p, L, d = 12, 4, 32
+    pids = [f"p{i:02d}" for i in range(n_p) for _ in range(L)]
+    Xa = torch.randn((n_p * L, d), generator=g, dtype=torch.float64)
+    Ya = torch.randn((n_p * L, d), generator=g, dtype=torch.float64)
+    fast_null = ML.prompt_permutation_null(Xa, Ya, pids, n_perms=40, seed=777)
+
+    # Brute-force reference with identical generator seed
+    Xc = ML.center_rows(Xa)
+    Yc = ML.center_rows(Ya)
+    Xo_u = Xc / Xc.norm(dim=1, keepdim=True).clamp_min(1e-15)
+    Yo_u = (Yc / Yc.norm(dim=1, keepdim=True).clamp_min(1e-15)).reshape(n_p, L, d)
+    gg = torch.Generator(device="cpu").manual_seed(777)
+    ref_cos = []
+    for _ in range(40):
+        perm = torch.randperm(n_p, generator=gg)
+        Yp_tok = Yo_u[perm].reshape(-1, d)
+        ref_cos.append(float((Xo_u * Yp_tok).sum(dim=1).mean().item()))
+    ref_mean = round(sum(ref_cos) / len(ref_cos), 6)
+    assert abs(fast_null["paired_row_cosine_null"]["mean"] - ref_mean) < 1e-6
+
+
 def main():
     test_correlations()
     test_activation_geometry_and_noise_floors()
     test_random_orthonormal_and_shift_energy_matched_control()
+    test_eigh_vs_full_svd_and_perm_equivalence()
     test_stage1a_swap_classifier_all_four_readings()
     print("test_mechanism_math: ALL PASS")
 

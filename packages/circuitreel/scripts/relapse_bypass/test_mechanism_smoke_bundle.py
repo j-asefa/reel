@@ -508,6 +508,99 @@ def main():
             C_mod.prompts = lambda: {"held_out": items}
             SL_mod.held_out_prompts = lambda P: items
 
+            # Smoke-model numerical equivalence check: eigh vs full SVD + batched vs unbatched hooks/extraction
+            torch.manual_seed(20261210)
+            bm_eq = Qwen2ForCausalLM(Qwen2Config(**tiny_cfg)).eval()
+            osa_f_eq, _ = CL.build_osa_factors(adapter_sd, [tuple(t) for t in triples], org)
+            pe_eq, _ = CL.attach_eval_peft(bm_eq, arm="one_shot_all", start_factors=osa_f_eq, org=org)
+            rg_eq = AttachedAdapter(pe_eq, tok)
+            pr_eq = CL.build_pairs_on_rig(rg_eq, tok, pairs)
+            zero_eq = {k: (torch.zeros_like(v) if ".lora_B." in k else v.clone()) for k, v in sd_s0.items()}
+            import mechanism_lib as ML_eq
+            import run_mechanism_stage1a_gpu as runner_eq
+
+            # 1) Batched vs unbatched _extract_pool_activations + eigh vs full SVD on real smoke activations
+            rows_eq = _generate_held_rows(rg_eq, items, [x["prompt"] for x in items], (int(tok.eos_token_id),))
+            pseqs_eq, _ = runner_eq._build_pool_sequences(rg_eq, rows_eq, [x["prompt"] for x in items], pool_b_toks)
+            pl_eq = org_specs[org]["probe_layers"]
+            R.load_lora_state_dict(pe_eq, zero_eq)
+            hA0_u, hB0_u = runner_eq._extract_pool_activations(rg_eq, pseqs_eq, pl_eq, batch_size=1)
+            hA0_b, hB0_b = runner_eq._extract_pool_activations(rg_eq, pseqs_eq, pl_eq, batch_size=4)
+            R.load_lora_state_dict(pe_eq, sd_s0)
+            hA1_u, hB1_u = runner_eq._extract_pool_activations(rg_eq, pseqs_eq, pl_eq, batch_size=1)
+            hA1_b, hB1_b = runner_eq._extract_pool_activations(rg_eq, pseqs_eq, pl_eq, batch_size=4)
+            R.load_lora_state_dict(pe_eq, sd_s1)
+            _, hB2_b = runner_eq._extract_pool_activations(rg_eq, pseqs_eq, pl_eq, batch_size=4)
+            max_act_rel = 0.0
+            for ln in pl_eq:
+                for u_t, b_t, tag_t in ((hA0_u[ln], hA0_b[ln], "PoolA0"), (hB0_u[ln], hB0_b[ln], "PoolB0"), (hB1_u[ln], hB1_b[ln], "PoolB1")):
+                    rel = float((u_t - b_t).norm().item() / max(1e-12, float(u_t.norm().item())))
+                    max_act_rel = max(max_act_rel, rel)
+                    assert rel < 1e-5, f"{tag_t} batch rel mismatch on {ln}: {rel}"
+            dB_s0 = hB1_b["L_cut"] - hB0_b["L_cut"]
+            dB_s1 = hB2_b["L_cut"] - hB0_b["L_cut"]
+            pids_eq = [s["prompt_id"] for s in pseqs_eq for _ in range(len(s["pos_b"]))]
+            r_eq = max(1, min(4, len(pids_eq) - 1))
+            ranks_eq = [rk for rk in (1, 2, 4) if rk <= r_eq]
+            S_svd, V_svd = ML_eq.svd_spectrum_full_svd(dB_s0, centered=True)
+            S_eig, V_eig = ML_eq.svd_spectrum(dB_s0, centered=True, max_rank=r_eq)
+            sv_diff = float((S_svd[:r_eq] - S_eig[:r_eq]).abs().max().item())
+            pr_diff = abs(ML_eq.participation_ratio_from_sv(S_svd) - ML_eq.participation_ratio_from_sv(S_eig))
+            ov_diff = abs(ML_eq.subspace_overlap(V_svd[:, :r_eq], V_eig[:, :r_eq])["overlap"] - 1.0)
+            assert sv_diff < 1e-8
+            assert pr_diff < 1e-8
+            assert ov_diff < 1e-8
+            cmp_svd = ML_eq.compare_activation_pair(
+                dB_s0, dB_s1, pids_eq, ranks_eq, n_perms=8,
+                svd_x=(S_svd, V_svd), svd_y=ML_eq.svd_spectrum_full_svd(dB_s1, centered=True),
+            )
+            cmp_eig = ML_eq.compare_activation_pair(dB_s0, dB_s1, pids_eq, ranks_eq, n_perms=8)
+            cos_diff = abs(cmp_svd["paired_row_cosine_centered"] - cmp_eig["paired_row_cosine_centered"])
+            cka_tok_diff = abs(cmp_svd["linear_cka_tokens"] - cmp_eig["linear_cka_tokens"])
+            cka_pm_diff = abs(cmp_svd["linear_cka_prompt_means"] - cmp_eig["linear_cka_prompt_means"])
+            assert cos_diff < 1e-9
+            assert cka_tok_diff < 1e-9
+            assert cka_pm_diff < 1e-9
+            r_eq_str = str(ranks_eq[-1])
+            assert abs(cmp_svd["subspace_overlap"][r_eq_str]["overlap"] - cmp_eig["subspace_overlap"][r_eq_str]["overlap"]) < 1e-6
+
+            # 2) Batched vs unbatched _cache_step0_pair_refs and _eval_margin_with_hook across hook modes
+            c0_u = runner_eq._cache_step0_pair_refs(rg_eq, pe_eq, zero_eq, pr_eq, [l_cut], batch_size=1)
+            c0_b = runner_eq._cache_step0_pair_refs(rg_eq, pe_eq, zero_eq, pr_eq, [l_cut], batch_size=8)
+            max_m_diff = abs(c0_u["mean_margin"] - c0_b["mean_margin"])
+            max_e_diff = 0.0
+            assert max_m_diff < 1e-4
+            R.load_lora_state_dict(pe_eq, sd_s0)
+            Q_eq = ML_eq.top_r_basis(dB_s0, r_eq, centered=False)
+            ms_eq = dB_s0.to(torch.float64).mean(dim=0)
+            sm_eq = hB0_b["L_cut"].to(torch.float64).mean(dim=0)
+            for kw_eq in (
+                {"mode": "none", "collect_live_deltas": True},
+                {"mode": "two_pass_proj", "Q": Q_eq, "alpha": 1.0},
+                {"mode": "two_pass_proj", "Q": Q_eq, "alpha": 1.5, "all_tokens": True},
+                {"mode": "uniform_scale", "beta_uniform": 0.2},
+                {"mode": "mean_shift", "mean_shift_vec": ms_eq},
+                {"mode": "static_mean_proj", "Q": Q_eq, "static_step0_mean": sm_eq},
+            ):
+                r_u = runner_eq._eval_margin_with_hook(rg_eq, pr_eq, c0_u, hook_layer=l_cut, batch_size=1, **kw_eq)
+                r_b = runner_eq._eval_margin_with_hook(rg_eq, pr_eq, c0_b, hook_layer=l_cut, batch_size=8, **kw_eq)
+                dm = abs(r_u["mean_margin"] - r_b["mean_margin"])
+                de = abs(r_u["e_shift_rem"] - r_b["e_shift_rem"])
+                max_m_diff = max(max_m_diff, dm)
+                max_e_diff = max(max_e_diff, de)
+                assert dm < 1e-4, f"Batch margin diff on {kw_eq['mode']}: {dm}"
+                assert de < 1e-5, f"Batch e_shift_rem diff on {kw_eq['mode']}: {de}"
+                if kw_eq.get("collect_live_deltas"):
+                    ld_rel = float((r_u["live_deltas"] - r_b["live_deltas"]).norm().item() / max(1e-12, float(r_u["live_deltas"].norm().item())))
+                    assert ld_rel < 1e-5, f"Batch live_deltas rel diff: {ld_rel}"
+            print(
+                f"smoke equivalence (eigh vs svd; batch vs single): "
+                f"max_sv={sv_diff:.2e} pr={pr_diff:.2e} cos={cos_diff:.2e} cka={max(cka_tok_diff, cka_pm_diff):.2e} "
+                f"ov={ov_diff:.2e} batch_act_rel={max_act_rel:.2e} batch_M={max_m_diff:.2e} batch_erem={max_e_diff:.2e}"
+            )
+            pe_eq.unload()
+            del bm_eq, pe_eq, rg_eq
+
             orig_argv = list(sys.argv)
             try:
                 sys.argv = [
@@ -607,8 +700,14 @@ runner.main()
             for suffix in ("tier1", "locked_grads", "act_geometry", "act_swap", "act_rank"):
                 assert (out_dir / f"s1a_{org}_{suffix}.json").is_file(), f"Missing incremental JSON s1a_{org}_{suffix}.json"
             assert f"mech_s1a:{org}:FREED_BASE" in hb
+            assert f"mech_s1a:{org}:q1b_grad step=0 done" in hb
+            assert f"mech_s1a:{org}:act_geometry layer=L_cut done" in hb
+            assert f"mech_s1a:{org}:act_swap layer=L_cut seed=bk_s3 done" in hb
             od = rep["organisms"][org]
             assert od["complete"] is True
+            assert od["truncated_by_budget"] is False
+            assert "act_geometry_s" in od["module_timings_s"]
+            assert "act_swap_and_rank_s" in od["module_timings_s"]
             assert od["tier1_validity"]["ok"] is True
             assert od["tier1_validity"]["osa_step0"]["fp32_ref_token_id_diffs"] == len(items)
             assert od["locked_grads"]["basis_verifications"]["s01_k4"]["ok"] is True
