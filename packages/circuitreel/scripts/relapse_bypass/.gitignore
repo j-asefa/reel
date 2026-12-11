@@ -11,7 +11,9 @@ refs_lock/
 refs_ksweep/
 refs_domains/
 refs_backup/
+refs_mechanism/
 results/backup_raw/
+results/mechanism_raw/
 *.pt
 *.safetensors
 ckpts/

@@ -1,0 +1,5 @@
+# Single source of truth for Stage 1a on-node CPU self-tests (read by
+# mechanism_s1a_q14_job.sh, mechanism_s1a_job.sh, and test_mechanism_smoke_bundle.py).
+# Audited per AMENDMENT_MECHANISM_3.md: tests ONLY Stage 1a on-node primitives,
+# 100% seeded, zero iterative optimizers, zero CPU-sensitive float32 thresholds.
+test_mechanism_s1a_onnode.py
