@@ -883,7 +883,15 @@ def mixture_index_2d(
     n_restarts: int = 4,
     subsample_max: int = 8192,
 ) -> dict:
-    """Engels et al. App. B.2.2 epsilon-Mixture Index M_eps(f) via temperature-annealed GD."""
+    """Engels et al. App. B.2.2 epsilon-Mixture Index M_eps(f) via grid warm-start + unit-norm annealed GD.
+
+    1. Evaluates a deterministic 36-angle x 21-offset (c in [-2, 2]) vectorized grid at exact T=0 to locate
+       promising directions and offsets regardless of where rays/clusters sit relative to the mean.
+    2. Polishes the top `n_restarts` distinct-angle warm-starts via Engels's temperature-annealed sigmoid GD
+       (T: 1 -> 1e-3), projecting ||v|| = 1 after every step so scale invariance cannot stall c.
+    3. Evaluates exact T=0 band fraction on ALL N points for both grid warm-starts and GD-polished solutions,
+       returning the true maximum.
+    """
     X = X2.to(torch.float32)
     assert X.ndim == 2 and X.shape[1] == 2 and X.shape[0] >= 10
     X = X - X.mean(dim=0, keepdim=True)
@@ -895,14 +903,35 @@ def mixture_index_2d(
         X_opt = X[idx]
     else:
         X_opt = X
+    XT = X_opt.T.contiguous()  # [2, M]
 
-    angles = torch.linspace(0.0, math.pi, n_restarts + 1)[:-1]
-    v = torch.stack([torch.cos(angles), torch.sin(angles)], dim=1).clone().detach().requires_grad_(True)
-    c = torch.zeros((n_restarts, 1), dtype=torch.float32, requires_grad=True)
-    XT = X_opt.T.contiguous()
+    # 1. Deterministic vectorized grid warm-start (36 angles x 21 offsets = 756 candidates)
+    n_ang_g = 36
+    g_angles = torch.linspace(0.0, math.pi, n_ang_g + 1)[:-1]
+    v_grid = torch.stack([torch.cos(g_angles), torch.sin(g_angles)], dim=1)  # [36, 2]
+    c_grid = torch.linspace(-2.0, 2.0, 21)  # [21]
+    with torch.no_grad():
+        base_proj = v_grid @ XT  # [36, M]
+        # Evaluate each angle's best offset cleanly (low memory)
+        best_c_per_ang = torch.zeros(n_ang_g, dtype=torch.float32)
+        best_f_per_ang = torch.zeros(n_ang_g, dtype=torch.float32)
+        for ai in range(n_ang_g):
+            p_ac = base_proj[ai : ai + 1, :] + c_grid[:, None]  # [21, M]
+            d_ac = torch.sqrt((p_ac * p_ac).mean(dim=1, keepdim=True).clamp_min(1e-12))
+            f_ac = (p_ac.abs() < eps * d_ac).to(torch.float32).mean(dim=1)
+            bi = int(f_ac.argmax().item())
+            best_f_per_ang[ai] = f_ac[bi]
+            best_c_per_ang[ai] = c_grid[bi]
+        top_k = min(int(n_restarts), n_ang_g)
+        top_ang_idx = torch.topk(best_f_per_ang, k=top_k).indices
+        v_init = v_grid[top_ang_idx].clone()
+        c_init = best_c_per_ang[top_ang_idx].unsqueeze(1).clone()
 
+    # 2. Annealed-temperature sigmoid GD polishing with unit-norm v projection
+    v = v_init.clone().detach().requires_grad_(True)
+    c = c_init.clone().detach().requires_grad_(True)
     for step in range(n_steps):
-        T = max(1.0 - step / float(n_steps), 1e-3)
+        T = max(1.0 - step / float(max(n_steps, 1)), 1e-3)
         proj = v @ XT + c
         denom = torch.sqrt((proj * proj).mean(dim=1, keepdim=True).clamp_min(1e-12))
         z = (eps - proj.abs() / denom) / T
@@ -910,20 +939,24 @@ def mixture_index_2d(
         loss.backward()
         with torch.no_grad():
             v -= lr * v.grad
+            v.div_(v.norm(dim=1, keepdim=True).clamp_min(1e-12))
             c -= lr * c.grad
             v.grad.zero_()
             c.grad.zero_()
 
+    # 3. Exact T=0 evaluation on FULL point cloud X over both grid warm-starts and GD-polished candidates
     with torch.no_grad():
-        proj_full = v @ X.T + c
+        v_all = torch.cat([v_init, v.detach()], dim=0)
+        c_all = torch.cat([c_init, c.detach()], dim=0)
+        proj_full = v_all @ X.T + c_all
         denom_full = torch.sqrt((proj_full * proj_full).mean(dim=1, keepdim=True).clamp_min(1e-12))
         fracs = (proj_full.abs() < eps * denom_full).to(torch.float32).mean(dim=1)
         best_idx = int(fracs.argmax().item())
         return {
             "M_eps": float(fracs[best_idx].item()),
             "eps": float(eps),
-            "best_v": [float(x) for x in v[best_idx].tolist()],
-            "best_c": float(c[best_idx, 0].item()),
+            "best_v": [float(x) for x in v_all[best_idx].tolist()],
+            "best_c": float(c_all[best_idx, 0].item()),
         }
 
 

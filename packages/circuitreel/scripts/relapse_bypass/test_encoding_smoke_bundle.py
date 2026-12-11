@@ -126,8 +126,8 @@ def _assemble_isolated_bundle(bundle_dir: Path) -> None:
         (HERE / "test_checks_math.py", "test_checks_math.py"),
         (HERE / "test_lock_math.py", "test_lock_math.py"),
         (HERE / "test_backup_math.py", "test_backup_math.py"),
-        (HERE / "test_mechanism_math.py", "test_mechanism_math.py"),
-        (HERE / "test_encoding_math.py", "test_encoding_math.py"),
+        (HERE / "test_encoding_onnode_math.py", "test_encoding_onnode_math.py"),
+        (HERE / "test_encoding_cpu-test-vm_analysis.py", "test_encoding_cpu-test-vm_analysis.py"),
         (HERE / "encoding_ea_job.sh", "encoding_ea_job.sh"),
         (rc / "causal_lib.py", "rc_lib/causal_lib.py"),
         (rc / "reemerge_lib.py", "rc_lib/reemerge_lib.py"),
@@ -691,28 +691,33 @@ def main() -> None:
             bc = json.loads((out_dir / f"s_ea_{org}_batch_check.json").read_text(encoding="utf-8"))
             assert bc["diffs"]["o1_write_r1"]["max_abs_diff"] < 1e-2
 
-        # 3. Invoke UNMODIFIED PRODUCTION CPU analyzer main() end-to-end on the smoke GPU outputs!
-        cpu_out = root / "stage_ea_cpu_smoke.json"
-        argv_cpu = [
-            "run_encoding_stage_ea_cpu.py",
-            "--run-dir", str(out_dir),
-            "--specs-json", str(specs_path),
-            "--corpus-json", str(corpus_path),
-            "--out-json", str(cpu_out),
-            "--b-perm-override", "40" if fast else "100",
-            "--engels-steps-override", "20" if fast else "30",
-        ]
-        with mock.patch.object(sys, "argv", argv_cpu):
-            CPU_EA.main()
-        cpu_doc = json.loads(cpu_out.read_text(encoding="utf-8"))
-        for org, _, _ in orgs_spec:
-            od = cpu_doc["organisms"][org]
-            assert len(od["confirmatory_table"]) == 4 * 18, f"Expected 72 rows, got {len(od['confirmatory_table'])}"
-            assert od["n_hypotheses_tested"] == 144
-            assert "descriptive_variance_matched_std" in od["confirmatory_table"][0]
-            assert "own_text_descriptive" in od and len(od["own_text_descriptive"]) == 4
+        # 3. In full cpu-test-vm mode (fast=False), also run cpu-test-vm-only analysis tests & unmodified CPU analyzer main()!
+        if not fast:
+            cpu-test-vm_test = bundle / "test_encoding_cpu-test-vm_analysis.py"
+            res_p = subprocess.run([sys.executable, str(cpu-test-vm_test)], env=py_env, capture_output=True, text=True)
+            assert res_p.returncode == 0, f"cpu-test-vm analysis test FAILED:\n{res_p.stdout}\n{res_p.stderr}"
+            cpu_out = root / "stage_ea_cpu_smoke.json"
+            argv_cpu = [
+                "run_encoding_stage_ea_cpu.py",
+                "--run-dir", str(out_dir),
+                "--specs-json", str(specs_path),
+                "--corpus-json", str(corpus_path),
+                "--out-json", str(cpu_out),
+                "--b-perm-override", "100",
+                "--engels-steps-override", "1000",
+            ]
+            with mock.patch.object(sys, "argv", argv_cpu):
+                CPU_EA.main()
+            cpu_doc = json.loads(cpu_out.read_text(encoding="utf-8"))
+            for org, _, _ in orgs_spec:
+                od = cpu_doc["organisms"][org]
+                assert len(od["confirmatory_table"]) == 4 * 18, f"Expected 72 rows, got {len(od['confirmatory_table'])}"
+                assert od["n_hypotheses_tested"] == 144
+                assert "descriptive_variance_matched_std" in od["confirmatory_table"][0]
+                assert "own_text_descriptive" in od and len(od["own_text_descriptive"]) == 4
 
-        print(f"[smoke] PASS (fast={fast}) in {time.time() - t0:.2f}s — GPU + CPU main() verified end-to-end!")
+        mode_str = "GPU main() only (cpu-test-vm analysis tested on cpu-test-vm)" if fast else "GPU + CPU main() + cpu-test-vm analysis verified end-to-end!"
+        print(f"[smoke] PASS (fast={fast}) in {time.time() - t0:.2f}s — {mode_str}")
 
 
 if __name__ == "__main__":

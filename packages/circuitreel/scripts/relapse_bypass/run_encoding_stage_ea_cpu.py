@@ -16,6 +16,7 @@ import gc
 import json
 import os
 import resource
+import subprocess
 import sys
 import time
 from collections import Counter
@@ -491,6 +492,14 @@ def main() -> None:
     args = ap.parse_args()
 
     torch.set_num_threads(min(4, os.cpu_count() or 4))
+
+    selftest_path = HERE / "test_encoding_cpu-test-vm_analysis.py"
+    if not selftest_path.is_file():
+        raise FileNotFoundError(f"Missing cpu-test-vm analysis self-test: {selftest_path}")
+    _hb(f"Running cpu-test-vm analysis self-test: {selftest_path.name}")
+    subprocess.run([sys.executable, str(selftest_path)], check=True)
+    _hb(f"Self-test PASSED: {selftest_path.name}")
+
     specs = json.loads(args.specs_json.read_text(encoding="utf-8"))
     corpus_doc = json.loads(args.corpus_json.read_text(encoding="utf-8"))
 
