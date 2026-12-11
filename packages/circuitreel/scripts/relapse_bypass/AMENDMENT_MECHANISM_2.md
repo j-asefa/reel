@@ -24,4 +24,4 @@ At each Q1b checkpoint `t ∈ {0, 1, 2, 3, 5}` along `lock_s01_u4_low` `s3`, com
 
 ## Timing Impact
 
-`32` extra single-row backward passes (`b_low` parameters only, inside the existing `_probe_locked_step_grads` call with zero extra adapter reload) × `5` steps adds **`~2.5–3.2 min/org`** (`~5–6.5 min` across both organisms), shifting the projected full 2-organism H200 runtime from `~50–60 min` to **`~55–66 min`** (`~$4.90–$5.90` on H200).
+With right-padded exact gradient batching (`grad_batch_size = 4`, mathematically identical sum of per-example gradients, verified to `< 1e-6` subspace error vs `batch_size = 1` on the smoke model), all three Q1b probes (`18` dev pairs + `32` `s3` rows + `32` disjoint `val_256` rows) across all `5` steps take **`~2.2–3.0 min/org`** (down from `6.9 min/org` unbatched without `val_256`), bringing the projected full 2-organism H200 runtime to **`~45.5 min`** (range **`~43–50 min`**, `~$3.45–$4.00` at `$4.79/hr` — comfortably inside `--budget 4.50 --max-hours 0.9 --hang-minutes 20`).

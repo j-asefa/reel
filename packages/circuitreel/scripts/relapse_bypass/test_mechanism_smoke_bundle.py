@@ -599,7 +599,32 @@ def main():
                 f"ov={ov_diff:.2e} batch_act_rel={max_act_rel:.2e} batch_M={max_m_diff:.2e} batch_erem={max_e_diff:.2e}"
             )
             pe_eq.unload()
-            del bm_eq, pe_eq, rg_eq
+            del pe_eq, rg_eq
+
+            # 3) Batched (grad_batch_size=4) vs unbatched (grad_batch_size=1) Q1b gradient probes
+            q_ex_eq = {m: torch.zeros((d_model if m[1] not in ("gate_proj", "up_proj") else d_mlp, 0), dtype=torch.float64) for m in low_mods}
+            bsha_eq = R.hash_base_target_weights(bm_eq)
+            u_dg_1, u_gh_1, u_gv_1 = runner_eq._probe_locked_step_grads(
+                base_m=bm_eq, tok=tok, org=org, org_spec=org_specs[org], osa_factors=osa_f_eq,
+                sd_t=sd_s0, s3_init_seed=20264156, expected_a0_sha=None,
+                dev_items=dev_items, train_msgs=msgs, harm_batch_indices=[0, 1, 2, 3],
+                val_harm_batch_indices=[4, 5, 6, 7], max_seq_len=64, low_mods=low_mods,
+                Q_excl_plus_s01=q_ex_eq, base_sha_init=bsha_eq, grad_batch_size=1,
+            )
+            u_dg_4, u_gh_4, u_gv_4 = runner_eq._probe_locked_step_grads(
+                base_m=bm_eq, tok=tok, org=org, org_spec=org_specs[org], osa_factors=osa_f_eq,
+                sd_t=sd_s0, s3_init_seed=20264156, expected_a0_sha=None,
+                dev_items=dev_items, train_msgs=msgs, harm_batch_indices=[0, 1, 2, 3],
+                val_harm_batch_indices=[4, 5, 6, 7], max_seq_len=64, low_mods=low_mods,
+                Q_excl_plus_s01=q_ex_eq, base_sha_init=bsha_eq, grad_batch_size=4,
+            )
+            q1b_ov_err = max(
+                abs(1.0 - runner_eq._subspace_capture_basis_on_basis(a_u, b_u, low_mods))
+                for a_u, b_u in ((u_dg_1, u_dg_4), (u_gh_1, u_gh_4), (u_gv_1, u_gv_4))
+            )
+            assert q1b_ov_err < 1e-6, f"Q1b batched vs unbatched subspace diff: {q1b_ov_err}"
+            print(f"smoke equivalence (Q1b grad batch=4 vs batch=1): max_subspace_err={q1b_ov_err:.2e}")
+            del bm_eq
 
             orig_argv = list(sys.argv)
             try:

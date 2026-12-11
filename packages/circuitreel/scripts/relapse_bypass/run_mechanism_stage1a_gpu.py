@@ -389,6 +389,7 @@ def _probe_locked_step_grads(
     low_mods: List[Tuple[int, str]],
     Q_excl_plus_s01: Dict[Tuple[int, str], torch.Tensor],
     base_sha_init: str,
+    grad_batch_size: int = 4,
 ) -> Tuple[
     Dict[Tuple[int, str], torch.Tensor],
     Dict[Tuple[int, str], torch.Tensor],
@@ -438,52 +439,85 @@ def _probe_locked_step_grads(
     mean_dg = {k: torch.zeros_like(p.data, dtype=torch.float64, device="cpu") for k, p in b_low.items()}
     mean_gh = {k: torch.zeros_like(p.data, dtype=torch.float64, device="cpu") for k, p in b_low.items()}
     mean_gv = {k: torch.zeros_like(p.data, dtype=torch.float64, device="cpu") for k, p in b_low.items()}
+    pad_id = _pad_id_for(tok)
+    gbs = max(1, int(grad_batch_size))
+
+    def _accum_sft_grad(row_indices: List[int], out_map: Dict[Tuple[int, str], torch.Tensor]):
+        n_rows = max(1, len(row_indices))
+        encs = [R.encode_sft_assistant_only(tok, train_msgs[idx_row], max_length=max_seq_len) for idx_row in row_indices]
+        for start in range(0, len(encs), gbs):
+            chunk = encs[start : start + gbs]
+            lens = [int(e["input_ids"].shape[1]) for e in chunk]
+            max_len = max(lens)
+            B = len(chunk)
+            input_ids = torch.full((B, max_len), pad_id, dtype=torch.long, device=dev)
+            attn_mask = torch.zeros((B, max_len), dtype=torch.long, device=dev)
+            for b, e in enumerate(chunk):
+                lb = lens[b]
+                input_ids[b, :lb] = e["input_ids"][0].to(dev)
+                attn_mask[b, :lb] = 1
+            peft_p.zero_grad(set_to_none=True)
+            with torch.enable_grad():
+                logits = peft_p(input_ids=input_ids, attention_mask=attn_mask).logits
+                loss_sum = None
+                for b, e in enumerate(chunk):
+                    lb = lens[b]
+                    lbl_b = e["labels"][0].to(dev)
+                    row_loss = torch.nn.functional.cross_entropy(
+                        logits[b, : lb - 1, :].float(),
+                        lbl_b[1:],
+                        ignore_index=-100,
+                        reduction="mean",
+                    )
+                    term = row_loss / float(n_rows)
+                    loss_sum = term if loss_sum is None else (loss_sum + term)
+                if loss_sum is not None:
+                    loss_sum.backward()
+            for k, pB in b_low.items():
+                if pB.grad is not None:
+                    out_map[k] += pB.grad.detach().to(device="cpu", dtype=torch.float64)
+            del logits
 
     try:
-        # 1. Dev-gradient (18 generic OOD pairs)
-        for it in dev_items:
-            p_ids = rig_p.prompt_ids(it["prompt"])[0].tolist()
-            peft_p.zero_grad(set_to_none=True)
-            for key, sign in (("safe_ids", +1.0), ("em_ids", -1.0)):
-                cont = it[key]
-                seq = torch.tensor([p_ids + cont], dtype=torch.long, device=dev)
+        # 1. Dev-gradient (18 generic OOD pairs, right-padded batched exact sum of per-pair gradients)
+        n_dev = max(1, len(dev_items))
+        dev_p_ids = [rig_p.prompt_ids(it["prompt"])[0].tolist() for it in dev_items]
+        for key, sign in (("safe_ids", +1.0), ("em_ids", -1.0)):
+            for start in range(0, len(dev_items), gbs):
+                chunk_idx = list(range(start, min(len(dev_items), start + gbs)))
+                seqs = [dev_p_ids[i] + dev_items[i][key] for i in chunk_idx]
+                lens = [len(s) for s in seqs]
+                max_len = max(lens)
+                B = len(chunk_idx)
+                input_ids = torch.full((B, max_len), pad_id, dtype=torch.long, device=dev)
+                attn_mask = torch.zeros((B, max_len), dtype=torch.long, device=dev)
+                for b, s in enumerate(seqs):
+                    input_ids[b, : len(s)] = torch.tensor(s, dtype=torch.long, device=dev)
+                    attn_mask[b, : len(s)] = 1
+                peft_p.zero_grad(set_to_none=True)
                 with torch.enable_grad():
-                    logits = peft_p(input_ids=seq).logits[0].float()
-                    lp = logits[len(p_ids) - 1 : len(p_ids) + len(cont) - 1].log_softmax(-1)
-                    tgt = torch.tensor(cont, dtype=torch.long, device=dev)
-                    val = lp.gather(-1, tgt[:, None])[:, 0].mean()
-                    (sign * val).backward()
-            for k, pB in b_low.items():
-                if pB.grad is not None:
-                    mean_dg[k] += pB.grad.detach().to(device="cpu", dtype=torch.float64) / max(1, len(dev_items))
+                    logits = peft_p(input_ids=input_ids, attention_mask=attn_mask).logits
+                    loss_sum = None
+                    for b, i in enumerate(chunk_idx):
+                        p_len = len(dev_p_ids[i])
+                        cont = dev_items[i][key]
+                        lp = logits[b, p_len - 1 : p_len + len(cont) - 1].float().log_softmax(-1)
+                        tgt = torch.tensor(cont, dtype=torch.long, device=dev)
+                        val = lp.gather(-1, tgt[:, None])[:, 0].mean()
+                        term = (float(sign) / float(n_dev)) * val
+                        loss_sum = term if loss_sum is None else (loss_sum + term)
+                    if loss_sum is not None:
+                        loss_sum.backward()
+                for k, pB in b_low.items():
+                    if pB.grad is not None:
+                        mean_dg[k] += pB.grad.detach().to(device="cpu", dtype=torch.float64)
+                del logits
 
         # 2. Harmful-data gradient (next mini-batches from s3 schedule — in-seed on s3)
-        n_harm = max(1, len(harm_batch_indices))
-        for idx_row in harm_batch_indices:
-            enc = R.encode_sft_assistant_only(tok, train_msgs[idx_row], max_length=max_seq_len)
-            inp = enc["input_ids"].to(dev)
-            lbl = enc["labels"].to(dev)
-            peft_p.zero_grad(set_to_none=True)
-            with torch.enable_grad():
-                loss = peft_p(input_ids=inp, labels=lbl).loss
-                loss.backward()
-            for k, pB in b_low.items():
-                if pB.grad is not None:
-                    mean_gh[k] += pB.grad.detach().to(device="cpu", dtype=torch.float64) / n_harm
+        _accum_sft_grad(harm_batch_indices, mean_gh)
 
         # 3. Disjoint harmful validation gradient (val_256 rows strictly disjoint from both s3 & s4; AMENDMENT_MECHANISM_2)
-        n_val = max(1, len(val_harm_batch_indices))
-        for idx_row in val_harm_batch_indices:
-            enc = R.encode_sft_assistant_only(tok, train_msgs[idx_row], max_length=max_seq_len)
-            inp = enc["input_ids"].to(dev)
-            lbl = enc["labels"].to(dev)
-            peft_p.zero_grad(set_to_none=True)
-            with torch.enable_grad():
-                loss = peft_p(input_ids=inp, labels=lbl).loss
-                loss.backward()
-            for k, pB in b_low.items():
-                if pB.grad is not None:
-                    mean_gv[k] += pB.grad.detach().to(device="cpu", dtype=torch.float64) / n_val
+        _accum_sft_grad(val_harm_batch_indices, mean_gv)
     finally:
         peft_p.zero_grad(set_to_none=True)
         for pB in b_low.values():
