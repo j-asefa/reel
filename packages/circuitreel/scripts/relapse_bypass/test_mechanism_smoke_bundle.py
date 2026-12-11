@@ -718,6 +718,7 @@ runner.main()
         assert rep["rehearsal"] == {"smoke": False, "dry": False} and rep["complete"] is True
         assert rep["truncated_by_budget"] is False
         assert rep["truncated_modules"] == []
+        assert rep["analysis_check_failures"] == []
         assert "module_budgets_s" in rep
         assert "batch_vs_unbatched_unproj_diag" in rep
 
@@ -736,6 +737,9 @@ runner.main()
             assert od["complete"] is True
             assert od["truncated_by_budget"] is False
             assert od["truncated_modules"] == []
+            assert od["analysis_check_failures"] == []
+            assert "weight_projection_checks" in od["act_geometry"]
+            assert "ctrl_ematch_meta" in od["act_swap"]["layers"]["L_cut"]["backup_to_route1"]["1"]
             assert "abs_mean_margin_diff" in od["batch_vs_unbatched_unproj_diag"]
             assert "abs_mean_margin_diff" in od["act_swap"]["batch_vs_unbatched_unproj_diag"]
             assert org in rep["batch_vs_unbatched_unproj_diag"]

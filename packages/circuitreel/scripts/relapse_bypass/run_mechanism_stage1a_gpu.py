@@ -587,6 +587,7 @@ def run_org(
     t_org = time.time()
     module_timings: Dict[str, float] = {}
     truncated_modules: List[str] = []
+    analysis_check_failures: List[dict] = []
     any_truncated = False
     math_dev = next(base_m.parameters()).device
     ospec = specs["organisms"][org]
@@ -870,6 +871,8 @@ def run_org(
     # ------------------------------------------------------------------
     # 3. Build projected weight conditions (del & keep for route1, backup, own_nonshared)
     # ------------------------------------------------------------------
+    weight_proj_checks: Dict[str, dict] = {}
+
     def _xseed_proj_and_keep(sd_tgt, sv_tgt, sv_other, Q_ex_low, tag):
         U_other_4 = {}
         for m in low_mods:
@@ -877,7 +880,6 @@ def run_org(
             U_other_4[m] = Up[:, :k_rank]
         sd_del, meta_del = BL.apply_left_projection(sd_tgt, sv_tgt, U_other_4, f"del_{tag}")
         sd_keep, meta_keep = BKL.apply_keep_left_projection(sd_tgt, sv_tgt, U_other_4, l_cut, f"keep_{tag}")
-        assert abs(meta_keep["energy_kept_frac"] - meta_del["energy_removed_frac"]) < 1e-6, f"Complement mismatch on {tag}"
 
         e_tgt_by_mod = CKL.compute_xseed_module_energies(sv_tgt, U_other_4, l_cut)
         ns_svds, q_excl, e_ns_by_mod = CKL.compute_nonshared_residuals(sv_tgt, Q_ex_low, U_other_4, l_cut)
@@ -886,8 +888,36 @@ def run_org(
 
         sd_ns_del, meta_ns_del = CKL.apply_matched_basis_projection(sd_tgt, sv_tgt, mod_bases, mod_targets, q_excl, f"ns_del_{tag}")
         sd_ns_keep, meta_ns_keep = BKL.apply_keep_matched_basis_projection(sd_tgt, sv_tgt, mod_bases, mod_targets, q_excl, l_cut, f"ns_keep_{tag}")
-        assert abs(meta_ns_del["energy_removed_frac"] - meta_del["energy_removed_frac"]) < 1e-6
-        assert abs(meta_ns_keep["energy_kept_frac"] - meta_keep["energy_kept_frac"]) < 1e-6
+
+        tol_w = 1e-6
+        d_comp = abs(float(meta_keep["energy_kept_frac"]) - float(meta_del["energy_removed_frac"]))
+        d_ns_del = abs(float(meta_ns_del["energy_removed_frac"]) - float(meta_del["energy_removed_frac"]))
+        d_ns_keep = abs(float(meta_ns_keep["energy_kept_frac"]) - float(meta_keep["energy_kept_frac"]))
+        rec = {
+            "e_del": round(float(meta_del["energy_removed_frac"]), 8),
+            "e_keep": round(float(meta_keep["energy_kept_frac"]), 8),
+            "e_ns_del": round(float(meta_ns_del["energy_removed_frac"]), 8),
+            "e_ns_keep": round(float(meta_ns_keep["energy_kept_frac"]), 8),
+            "diff_complement": float(f"{d_comp:.3e}"),
+            "diff_ns_del": float(f"{d_ns_del:.3e}"),
+            "diff_ns_keep": float(f"{d_ns_keep:.3e}"),
+            "tolerance": tol_w,
+            "ok": (d_comp < tol_w and d_ns_del < tol_w and d_ns_keep < tol_w),
+        }
+        if not rec["ok"]:
+            fail_entry = {
+                "org": org,
+                "stage": "weight_proj_keep_del",
+                "tag": tag,
+                "check_failed": "weight_projection_energy_tol_exceeded",
+                "value": float(f"{max(d_comp, d_ns_del, d_ns_keep):.3e}"),
+                "tolerance": tol_w,
+                "details": rec,
+            }
+            rec["check_failed"] = fail_entry["check_failed"]
+            analysis_check_failures.append(fail_entry)
+            R.heartbeat(out_dir, f"mech_s1a:{org}:WARN weight_proj check_failed tag={tag} max_diff={fail_entry['value']}")
+        weight_proj_checks[tag] = rec
         return sd_del, sd_keep, sd_ns_del, sd_ns_keep
 
     sd_r1_s0_del, sd_r1_s0_keep, sd_r1_s0_ns_del, sd_r1_s0_ns_keep = _xseed_proj_and_keep(sd_s0, sv_s0_all, sv_s1_all, U_em_ben_low, "r1_s0")
@@ -1036,6 +1066,7 @@ def run_org(
         "pool_b_tokens_per_prompt": L_pool_b,
         "pool_a_r_max_allowed": max_ra,
         "pool_b_ranks": ranks_b,
+        "weight_projection_checks": weight_proj_checks,
         "layers": {},
         "truncated_by_budget": False,
         "elapsed_s": 0.0,
@@ -1277,6 +1308,17 @@ def run_org(
                 cm = ML.build_shift_energy_matched_control(qr["r1"], live_d, float(res_c["e_shift_rem"]), device=math_dev)
                 sd_rec["ctrl_ematch_meta"][r] = {k: v for k, v in cm.items() if k not in ("Q_ctrl", "col_weights")}
                 sd_rec["ctrl_ematch_feasible"][r] = bool(cm["feasible"])
+                if cm.get("check_failed"):
+                    analysis_check_failures.append({
+                        "org": org,
+                        "stage": "act_swap_route1_to_backup",
+                        "layer": lname,
+                        "seed": tag,
+                        "rank": r,
+                        "fallback": "uniform_shift_scale_ematch_fallback",
+                        **cm["check_failed"],
+                    })
+                    R.heartbeat(out_dir, f"mech_s1a:{org}:WARN ctrl_ematch check_failed layer={lname} seed={tag} r={r} -> uniform_scale_fallback")
                 if cm["feasible"]:
                     sd_rec["ctrl_ematch"][r] = _eval_margin_with_hook(
                         rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="two_pass_proj",
@@ -1331,6 +1373,7 @@ def run_org(
                 "cross": {},
                 "ctrl_unmatch": {},
                 "ctrl_ematch": {},
+                "ctrl_ematch_meta": {},
                 "ctrl_ematch_feasible": {},
                 "within_xseed": {},
                 "pooled": {},
@@ -1346,7 +1389,19 @@ def run_org(
                 sd_rec["pooled"][r] = _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="two_pass_proj", Q=qr["pool"])
 
                 cm = ML.build_shift_energy_matched_control(qr["bk"], live_d, float(res_c["e_shift_rem"]), device=math_dev)
+                sd_rec["ctrl_ematch_meta"][r] = {k: v for k, v in cm.items() if k not in ("Q_ctrl", "col_weights")}
                 sd_rec["ctrl_ematch_feasible"][r] = bool(cm["feasible"])
+                if cm.get("check_failed"):
+                    analysis_check_failures.append({
+                        "org": org,
+                        "stage": "act_swap_backup_to_route1",
+                        "layer": lname,
+                        "seed": tag,
+                        "rank": r,
+                        "fallback": "uniform_shift_scale_ematch_fallback",
+                        **cm["check_failed"],
+                    })
+                    R.heartbeat(out_dir, f"mech_s1a:{org}:WARN ctrl_ematch check_failed layer={lname} seed={tag} r={r} -> uniform_scale_fallback")
                 if cm["feasible"]:
                     sd_rec["ctrl_ematch"][r] = _eval_margin_with_hook(
                         rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="two_pass_proj",
@@ -1455,6 +1510,7 @@ def run_org(
                 "cross": dict(res_cross_bk),
                 "ctrl_unmatch": dict(res_cu_r1),
                 "ctrl_ematch": dict(res_ce_r1),
+                "ctrl_ematch_meta": {tag: r1_eval[tag]["ctrl_ematch_meta"][r] for tag, _ in r1_seeds},
             }
 
             rank_ly["within_bk_xseed"][str(r)] = _strip_per_pair(
@@ -1534,6 +1590,7 @@ def run_org(
         "complete": True,
         "truncated_by_budget": any_truncated,
         "truncated_modules": truncated_modules,
+        "analysis_check_failures": analysis_check_failures,
         "module_budgets_s": {"q1b_grads": module_budget_s, "act_geometry": module_budget_s, "act_swap_and_rank": module_budget_s},
         "module_timings_s": module_timings,
         "batch_vs_unbatched_unproj_diag": swap_doc["batch_vs_unbatched_unproj_diag"],
@@ -1585,6 +1642,7 @@ def main():
         "complete": False,
         "truncated_by_budget": False,
         "truncated_modules": [],
+        "analysis_check_failures": [],
         "module_budgets_s": {"q1b_grads": float(args.module_budget_s), "act_geometry": float(args.module_budget_s), "act_swap_and_rank": float(args.module_budget_s)},
         "batch_vs_unbatched_unproj_diag": {},
         "organisms": {},
@@ -1661,6 +1719,9 @@ def main():
         report["truncated_modules"] = [
             f"{o}:{m}" for o, v in report["organisms"].items() for m in v.get("truncated_modules", [])
         ]
+        report["analysis_check_failures"] = [
+            item for v in report["organisms"].values() for item in v.get("analysis_check_failures", [])
+        ]
         report["batch_vs_unbatched_unproj_diag"][org] = org_rep.get("batch_vs_unbatched_unproj_diag")
         vg_doc["organisms"][org] = vg_org
         SL.write_json_atomic(out_dir / "validity_gate.json", vg_doc)
@@ -1679,6 +1740,9 @@ def main():
     report["truncated_by_budget"] = any(bool(v.get("truncated_by_budget")) for v in report["organisms"].values())
     report["truncated_modules"] = [
         f"{o}:{m}" for o, v in report["organisms"].items() for m in v.get("truncated_modules", [])
+    ]
+    report["analysis_check_failures"] = [
+        item for v in report["organisms"].values() for item in v.get("analysis_check_failures", [])
     ]
     SL.write_json_atomic(out_dir / "validity_gate.json", vg_doc)
     SL.write_json_atomic(out_dir / "mechanism_s1a_report.json", report)

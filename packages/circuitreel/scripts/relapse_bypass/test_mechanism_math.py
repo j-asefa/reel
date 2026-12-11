@@ -119,6 +119,11 @@ def test_random_orthonormal_and_shift_energy_matched_control():
     ctrl_inf = ML.build_shift_energy_matched_control(Q1, delta_concentrated, target_energy_frac=e_conc)
     assert ctrl_inf["feasible"] is False
 
+    # Fail-soft tolerance miss returns structured check_failed instead of raising
+    ctrl_soft = ML.build_shift_energy_matched_control(Q1, delta, target_energy_frac=e_r1, tol=0.0)
+    assert ctrl_soft["feasible"] is False
+    assert "check_failed" in ctrl_soft and ctrl_soft["check_failed"]["tolerance"] == 0.0
+
     # Uniform shift scaling beta
     beta_rem, beta_step = ML.uniform_shift_scale_beta(0.36)
     assert abs(beta_rem - 0.2) < 1e-12

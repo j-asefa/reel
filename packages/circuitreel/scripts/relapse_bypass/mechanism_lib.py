@@ -574,6 +574,7 @@ def build_shift_energy_matched_control(
     H_delta_tgt: torch.Tensor,
     target_energy_frac: float,
     device: Optional[torch.device | str] = None,
+    tol: float = 1e-6,
 ) -> dict:
     """Build rank-adjusted orthogonal control inside perp(Q_excl) removing exact target_energy_frac of ||H_delta_tgt||_F^2.
 
@@ -652,12 +653,32 @@ def build_shift_energy_matched_control(
     weights = torch.ones((k_used,), dtype=torch.float64, device=dev)
     weights[-1] = gamma_last
 
-    # Verify exact achieved step energy and strict orthogonality to Q_excl
+    # Verify exact achieved step energy and strict orthogonality to Q_excl (fail-soft with fallback metadata)
     step = ((D @ Q_ctrl) * weights[None, :]) @ Q_ctrl.T
     achieved = float((step * step).sum().item() / tot_e)
     orth_err = float((Q_ctrl.T @ Q64).abs().max().item()) if has_excl else 0.0
-    assert abs(achieved - target_energy_frac) < 1e-6, f"Energy match error: {achieved} vs {target_energy_frac}"
-    assert orth_err < 1e-6, f"Control orthogonality error: {orth_err}"
+    e_err = abs(achieved - float(target_energy_frac))
+    tol_f = float(tol)
+    if e_err >= tol_f or orth_err >= tol_f:
+        reason = "energy_match_tol_exceeded" if e_err >= tol_f else "orthogonality_tol_exceeded"
+        return {
+            "feasible": False,
+            "headroom": round(headroom, 6),
+            "Q_ctrl": None,
+            "col_weights": None,
+            "k_used": int(k_used),
+            "achieved_e_shift_rem": round(achieved, 8),
+            "max_orth_err": float(f"{orth_err:.2e}"),
+            "check_failed": {
+                "reason": reason,
+                "value": float(f"{e_err:.3e}") if reason == "energy_match_tol_exceeded" else float(f"{orth_err:.3e}"),
+                "tolerance": tol_f,
+                "energy_match_err": float(f"{e_err:.3e}"),
+                "achieved_e_shift_rem": round(achieved, 8),
+                "target_energy_frac": round(float(target_energy_frac), 8),
+                "max_orth_err": float(f"{orth_err:.3e}"),
+            },
+        }
 
     return {
         "feasible": True,
