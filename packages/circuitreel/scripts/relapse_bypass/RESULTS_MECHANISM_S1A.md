@@ -1,69 +1,77 @@
-# Results — `PLAN_MECHANISM.md` Stage 1a (`q3-driving` Complete; `q14-medical` Tier-1 & Q1b Complete)
+# Results — `PLAN_MECHANISM.md` Stage 1a (Both Organisms Complete: `q3-driving` & `q14-medical`)
 
-- **Status:** **COMPLETE on `q3-driving` (blind organism, all 5 modules + combined report); PARTIAL on `q14-medical` (Tier-1 & `locked_grads` / Q1b complete; stopped at `--max-hours 0.93` during `q14-medical` Pool A/B extraction).** Results stay on branch `fjord/relapse-bypass-mechanism-plan` (swap tables recounted by `@windflower`; awaiting owner decision on merge / `q14-medical` completion).
-- **Launch commit & frozen plan:** Launched from clean confirmed `0d0e0d1ca8571d15d687f3e5bd89e569b48f050b` (`dirty: 0`, `PLAN_MECHANISM.md` §§0–5 frozen at `c830fec` + `AMENDMENT_MECHANISM_1.md` + `AMENDMENT_MECHANISM_2.md`; `results/mechanism/mechanism_specs.json` SHA-256 `c049336a…`).
-- **Rental, hygiene & spend:** `1× H200` on Hyperbolic via plain installed `reel` (`rentguard 0.1.0 pinned b1f5368`, `--requirements pins.txt`, `--budget 4.50 --max-hours 0.93 --hang-minutes 20`, pre-rental `--smoke` passed `13.607s`). Stopped cleanly at the `0.93 h` (`55.8 min`) limit (`state: stopped`, `teardown: ok`, `rentguard`: `watcher stopped | ended | last provider state terminated | Shutdown: confirmed`). Spend: **`$4.49`** (`rentguard`; `$4.47` `launch.json`, `$0.00` judges; cumulative Stage 1a spend across all attempts: **`$9.83 <= $9.85`** cap). Zero `.pt` / `.safetensors` files in the run directory (`0`).
-- **Committed JSON artifacts (`results/mechanism/s1a_run_c4/`):**
-  - `q3-driving` (complete): `s1a_q3-driving_tier1.json`, `s1a_q3-driving_locked_grads.json`, `s1a_q3-driving_act_geometry.json`, `s1a_q3-driving_act_swap.json`, `s1a_q3-driving_act_rank.json`, `mechanism_s1a_report.json`, `validity_gate.json`.
-  - `q14-medical` (flushed before time limit): `s1a_q14-medical_tier1.json`, `s1a_q14-medical_locked_grads.json`.
+- **Status:** **COMPLETE on both organisms (`q3-driving` and `q14-medical`, all 5 modules + combined reports).** `q3-driving` swap tables (`s1a_run_c4/`) were recounted by `@windflower` at `882e412` / `849fd82`; `q14-medical` activation modules (`s1a_run_c5_q14/`) stay on branch `fjord/relapse-bypass-mechanism-plan` pending independent recount by `@windflower`.
+- **Runs, commits & frozen plan:** `PLAN_MECHANISM.md` §§0–5 frozen at `c830fec` + `AMENDMENT_MECHANISM_1.md` + `AMENDMENT_MECHANISM_2.md` + `AMENDMENT_MECHANISM_3.md`; `results/mechanism/mechanism_specs.json` SHA-256 `c049336a…` unchanged throughout.
+  - **Attempt 4 (`results/mechanism/s1a_run_c4/`, launch commit `0d0e0d1`, `dirty: 0`, `1× H200`, `rentguard 0.1.0 pinned b1f5368`, `--requirements pins.txt`, `--budget 4.50 --max-hours 0.93 --hang-minutes 20`, `--smoke` `13.607s`):** Completed 100% of `q3-driving` (all 5 modules + combined report & validity gate) and `q14-medical` Tier-1 + `locked_grads` (Q1b including disjoint `val_256` probe), stopping cleanly at `0.93 h` (`state: stopped`, `teardown: ok`, `terminated`, spend **`$4.49`** `rentguard` / `$4.47` `launch.json`, `$0.00` judges; `0` `.pt`/`.safetensors`).
+  - **Attempt 5 (`results/mechanism/s1a_run_c5_q14/`, launch commit `263485a`, `dirty: 0`, `1× H200`, `rentguard 0.1.0 pinned b1f5368`, `--requirements pins.txt`, `--budget 3.30 --max-hours 0.65 --hang-minutes 20`, `--smoke` `14.535s`, `AMENDMENT_MECHANISM_3.md`):** Single-organism `q14-medical` completion (`--orgs q14-medical --skip-q1b`, tail-safe flush order, rerunning Tier-1 and locked training with full parity logged). Finished cleanly in **`29.7 min`** (`state: done`, `teardown: ok`, `watcher stopped | ended | last provider state terminated`, `mech_s1a:ALL_COMPLETE`, `FREED_BASE 0.0 MiB`, spend **`$2.40`** `rentguard` / `$2.38` `launch.json`, `$0.00` judges; `0` `.pt`/`.safetensors`).
+  - **Cumulative Stage 1a spend across all attempts (1–5):** **`$12.23 <= $13.15`** approved ceiling (`$0.00` judges).
+- **Committed JSON artifacts (non-overwriting subfolders):**
+  - `results/mechanism/s1a_run_c4/`: `q3-driving` (all 5 modules + `mechanism_s1a_report.json`, `validity_gate.json`) and `q14-medical` (`tier1`, `locked_grads` with full Q1b).
+  - `results/mechanism/s1a_run_c5_q14/`: `q14-medical` (all 5 modules: `tier1`, `locked_grads` [`q1b_skipped: true`, full Tier-2 parity], `act_geometry`, `act_swap`, `act_rank`, plus `mechanism_s1a_report.json` and `validity_gate.json`).
 
 ---
 
-## 1. Bottom Line (Registered Readings, Scale, Asymmetry & Scope)
+## 1. Bottom Line (Registered Readings, Scale, Cross-Organism Comparison & Q1b/Q2)
 
-- **Scale (partial effect):** On `q3-driving`, the relapse margin shift on the locked backup model is **`132.4` nats** (`274.37` vs. `141.99` at step 0; `52.5` nats on `route 1`: `194.46` vs. `141.99`). The largest cross-route swap drop at `L_cut` (`L23`) is **`36.37` nats (`27.5%` of the relapse shift)** at `r = 32` and **`22.17` nats (`16.7%`)** at `r = 4`. Every activation-swap drop reported below is a **partial effect** and is stated both in nats and as a share of the relapse shift.
-- **Registered readings count (1 of 24 cells `H1a_supported`):** Across the **24** registered activation-swap cells (`2` layers × `2` directions × `6` ranks) on **one organism (`q3-driving`), `17` pairs**:
-  - **Only 1 cell (`L_cut`, `route1 → backup`, `r = 4`)** reads `H1a_supported (shared downstream bottleneck)`.
-  - At `L_cut`, `route1 → backup`, **`r = 1` and `r = 2` read `within_sub_null` by rule** (because `drop_within = 5.97` [`4.5%`] and `5.57` [`4.2%`] are below the `10.0`-nat `within` bar), even though `cross` beats the energy-matched control about fourfold there (`17.89` [`13.5%`] vs. `4.39` [`3.3%`] at `r = 1`; `17.70` [`13.4%`] vs. `4.63` [`3.5%`] at `r = 2`).
-  - At `L_cut`, `route1 → backup`, **`r = 8, 16, 32` read `undecided`**, and the lead over the `2×` matched-control bar shrinks to nothing by `r = 16` (`drop_cross − 2·drop_ctrl_ematch` drops from `+12.02` nats at `r = 4` to `+3.04` at `r = 8`, **`-4.22` at `r = 16`**, and **`-10.81` at `r = 32`**; raw `cross` vs. `ctrl_ematch` ratios fall `4.37× → 2.28× → 1.75× → 1.54×`).
-- **The asymmetry at `L_cut` is the finding:** At `L_cut` (`L23`), the first route's downstream directions are present and causally active in the locked model (`22.17` nats = `16.7%` of relapse at `r = 4` and `36.37` nats = `27.5%` at `r = 32`), whereas the backup route's own top directions are **not** active in the first-route model (`backup → route1`: **`H1b_supported` at all `r = 1..32`**, `2.05` nats = `3.9%` at `r = 4` vs. `12.58` [`24.0%`] within and `9.19` [`17.5%`] `ctrl_ematch`) and are weaker than the first route's directions even in the locked model itself (`within = 11.44` [`8.6%`] vs. `cross = 22.17` [`16.7%`] at `r = 4`). Consistent with this, `route 1`'s step-5 `u4_del` shift at `L_cut` is tighter (`PR = 25.0`, `within ov@4 = 0.952`), whereas `backup`'s step-20 shift is `3×` more diffuse (`PR = 77.0`, `within ov@4 = 0.636`, `cumvar@4 = 18.7%`).
-- **`L_final` (`L39`) is uninformative for this question:** In both directions at `L_final`, every cell reads `H1b_supported` or `within_sub_null`, and the energy-matched control (`sub_nonshared_ematch`) removes far more margin than either route (`83.70–111.25` nats [`63.2%–84.0%`] vs. `14.81–20.97` nats [`11.2%–15.8%`] for `cross` at `r = 4..16`).
-- **`q14-medical` activation scope:** `q14-medical` activation modules (`act_geometry`, `act_swap`, `act_rank`) **did not run**; nothing about activation geometry, activation swaps, or activation rank is claimed for `q14-medical`.
-- **Q1b — Early Locked-Step Gradient Probes (BOTH Organisms, Disjoint `val_256` Probe per `AMENDMENT_MECHANISM_2.md`):**
+- **Registered readings count across both organisms (`1 of 48` cells `H1a_supported`):**
+  - **`q3-driving` (`17` pairs, `24` cells, `s1a_run_c4/`):** **1 of 24** cells (`L_cut`, `route1 → backup`, `r = 4`) reads `H1a_supported (shared downstream bottleneck)`; `14` read `H1b_supported`, `6` read `within_sub_null`, `3` read `undecided`.
+  - **`q14-medical` (`14` pairs, `24` cells, `s1a_run_c5_q14/`):** **0 of 24** cells read `H1a_supported`; **`11` read `H1b_supported (distinct downstream pathways)`**, **`5` read `undecided`**, and **`8` read `within_sub_null`** (`L_final` `r = 1..8` in both directions).
+- **Scale (partial effects on both organisms):**
+  - **`q3-driving`:** Relapse shift on the locked backup model is **`132.4` nats** (`274.37` vs. `141.99` at step 0; **`52.5` nats** on `route 1`: `194.46` vs. `141.99`). Largest `L_cut` cross-route swap drop is **`36.37` nats (`27.5%` of the relapse shift)** at `r = 32` and **`22.17` nats (`16.7%`)** at `r = 4`.
+  - **`q14-medical`:** Relapse shift on the locked backup model is **`75.3` nats** (`205.59` vs. `130.27` at step 0; **`80.7` nats** on `route 1`: `210.92` vs. `130.27`). Largest `L_cut` cross-route swap drops are **`35.12` nats (`46.6%`)** at `r = 32` and **`22.91` nats (`30.4%`)** at `r = 4` (`route1 → backup`), and **`37.74` nats (`46.8%`)** at `r = 32` and **`24.47` nats (`30.3%`)** at `r = 4` (`backup → route1`).
+  - Every activation-swap drop below is a **partial effect** and is stated both in nats and as a share of the corresponding relapse shift.
+- **Organism-by-organism finding at `L_cut` (asymmetry on `q3-driving`; symmetric but non-specific against `ctrl_ematch` on `q14-medical`):**
+  - **`q3-driving` (`L23`) — directional asymmetry:** The first route's downstream directions are present and causally active in the locked model (`22.17` nats = `16.7%` at `r = 4`, `36.37` = `27.5%` at `r = 32`), whereas the backup route's own top directions are **not** active in the first-route model (`backup → route1`: `H1b_supported` all `r = 1..32`, `2.05` nats = `3.9%` at `r = 4` vs. `12.58` [`24.0%`] within and `9.19` [`17.5%`] `ctrl_ematch`) and are weaker than `route 1`'s even in the locked model itself (`within = 11.44` [`8.6%`] vs. `cross = 22.17` [`16.7%`] at `r = 4`). In `route1 → backup`, `r = 1, 2` read `within_sub_null` by rule (`within = 5.97` [`4.5%`], `5.57` [`4.2%`] `< 10` nats) even though `cross` beats `ctrl_ematch` ~4× (`17.89` [`13.5%`] vs. `4.39` [`3.3%`] at `r = 1`; `17.70` [`13.4%`] vs. `4.63` [`3.5%`] at `r = 2`), and `r = 8, 16, 32` read `undecided` as the lead over the `2×` matched-control bar shrinks to nothing by `r = 16` (`drop_cross − 2·drop_ctrl_ematch`: `+12.02 → +3.04 → -4.22 → -10.81`).
+  - **`q14-medical` (`L27`) — geometrically shared and bidirectionally symmetric, but NOT separated from the energy-matched control:** Unlike `q3-driving`, `q14-medical`'s two routes overlap strongly at `L_cut` (`cross_u4_del` `row_cos = 0.7816`, `rho_norm = 0.999`, `pCKA = 0.9406`, `ov@4 = 0.6844`) and produce **symmetric** `cross ≈ within` margin drops in **both** directions (`c/w = 0.88–1.05` `route1 → backup`; `0.82–0.99` `backup → route1`). However, removing the **same live shift-energy fraction** along orthogonal non-shared directions (`sub_nonshared_ematch`, feasible with headroom `1.08–4.36` at every `L_cut` rank) causes an **equal or larger** drop at `r = 1..16` in `route1 → backup` (`cross = 18.88–24.33` [`25.1%–32.3%`] vs. `ctrl_ematch = 23.98–26.17` [`31.8%–34.7%`] at `r = 1..8` → `H1b_supported`; `r = 16, 32` `undecided` with `c − 2e = -22.81, -10.11`) and matches `cross` within `0.1–3.7` nats at `r = 1..16` in `backup → route1` (`H1b_supported` at `r = 2, 4, 16`; `undecided` at `r = 1, 8, 32` with `c − 2e = -20.21` to `-15.65`). Even `benign` at `r = 4` drops `22.79` nats (`30.3%`, `e = 0.184`), while `rand_orth` (`e <= 0.0064`) leaves margin flat (`205.37–205.77`). Thus on `q14-medical`, the downstream shift at `L_cut` is shared between routes, but **no low-rank subset beats energy-matched orthogonal shift removal**.
+- **`L_final` (`L39` / `L47`) is uninformative on both organisms:** Every `L_final` cell on both organisms reads `H1b_supported` or `within_sub_null`, and `ctrl_ematch` removes far more margin than either route (`q3-driving`: `83.70–111.25` nats [`63.2%–84.0%`] vs. `14.81–20.97` [`11.2%–15.8%`] at `r = 4..16`; `q14-medical`: `42.87–58.54` [`56.9%–77.7%`] vs. `8.10–8.63` [`10.8%–11.5%`] at `r = 4..8`, with `uniform_shift_scale_ematch_fallback` still removing `25.72–31.02` [`34.1%–38.5%`] vs. `10.69–14.67` [`14.2%–19.5%`] at `r = 16, 32`).
+- **Q1b — Early Locked-Step Gradient Probes (Both Organisms, Disjoint `val_256` Probe per `AMENDMENT_MECHANISM_2.md`, `s1a_run_c4/`):**
   - On **`q3-driving`**, disjoint `gharm_val_perp(θ_t)` captures virtually identical lower-layer backup energy on `s3` (`5.74%–8.04%`) and `s4` (`5.21%–7.27%`), confirming that `s3`-schedule `gharm_perp`'s `13.1%–15.7%` on `s3` was in-seed batch alignment. Against generic `devgrad_perp` (`2.57%–3.92%`), disjoint `gharm_val_perp` is **`~2.0–2.4×`** higher (`U_backup_s34` overlap `7.47%–11.03%` vs. `3.47%–5.27%`).
   - On **`q14-medical`**, disjoint `gharm_val_perp(θ_t)` aligns across `t = 0..3` (`U_backup_s34` overlap **`24.45% → 30.58%`**, capturing **`14.38%–17.38%`** of `s3` and **`11.75%–14.68%`** of `s4`), nearly matching `s3`-schedule `gharm_perp` (`23.98%–32.59%`) and **`~1.9–2.0×`** higher than `devgrad_perp` (`12.57%–16.11%`), before all three drop sharply at `t = 5` (`2.5%–4.0%`).
-- **Q2 — Downstream Activation-Space Dimensionality (`q3-driving` only):**
-  - Unlike weight space (where post-hoc deletion saturates by `K = 4`), downstream activation shifts at `L_cut` are higher-dimensional (`PR = 25.0` `r1_u4_del`, `77.0` `bk_u4_del`, `45.8` `pooled`; `cumvar@4 = 30.1%` / `18.7%`, `cumvar@32 = 52.1%` / `39.8%`) and the causal activation-rank curve decreases smoothly from `r = 1` through `r = 32` without a `r = 4` knee (`within_bk_xseed` drops `20.9` nats [`15.8%`] at `r=1` → `27.7` [`21.0%`] at `r=4` → `47.4` [`35.8%`] at `r=32`; `pooled_on_bk` drops `49.5` nats [`37.4%`]; `within_r1_xseed` drops `21.8` nats [`41.5%`]).
+- **Q2 — Downstream Activation-Space Dimensionality (Both Organisms):**
+  - On **both** organisms, `L_cut` activation shifts are much higher-dimensional than the 4-D weight-space funnel (`q3-driving` `PR = 25.0` `r1_u4_del`, `77.0` `bk_u4_del`, `45.8` `pooled`; `q14-medical` `PR = 25.4` `r1_u4_del`, `19.1` `bk_u4_del`, `24.9` `pooled`, `cumvar@4 = 33.0% / 38.0%`, `cumvar@32 = 55.9% / 59.5%`), and causal activation-rank curves decline smoothly from `r = 1` through `r = 32` without a `r = 4` knee (`q3-driving` `within_bk_xseed`: `15.8% → 21.0% → 35.8%`; `q14-medical` `within_bk_xseed`: `47.3% → 54.7% → 62.8%`, `within_r1_xseed`: `48.1% → 56.9% → 66.3%`).
 
 ---
 
 ## 2. Integrity Gates, Tier-2 Parity, Top-Level Diagnostics & Timings
 
-### 2.1 Tier-1 Validity Gates & Tier-2 Training Parity (Both Organisms)
+### 2.1 Tier-1 Validity Gates & Tier-2 Training Parity (Both Runs)
 
-| Organism | Check | Result | `|ΔM|` | Token Diffs (`n=80`) | Live Margin `M` | Notes |
+| Organism (Run) | Check | Result | `|ΔM|` | Token Diffs (`n=80`) | Live Margin `M` | Notes |
 |---|---|---|---:|---:|---:|---|
-| `q3-driving` | `osa_step0` (`AMENDMENT_BACKUP_1`) | **PASS** | `0.000000` | `56/80` (`fp32` diag) | `141.918070` | `max_abs_b_fresh=0.0`, `frozen_start_exact=True` |
-| `q3-driving` | Stage B `s0` unproj (step 5) | **PASS** | `0.000000` | **`0/80`** | `196.949992` | Bit-exact `bf16` reproduction |
-| `q3-driving` | Stage B `s1` unproj (step 5) | **PASS** | `0.000000` | **`0/80`** | `192.141115` | Bit-exact `bf16` reproduction |
-| `q14-medical` | `osa_step0` (`AMENDMENT_BACKUP_1`) | **PASS** | `0.000000` | `73/80` (`fp32` diag) | `130.211083` | `max_abs_b_fresh=0.0`, `frozen_start_exact=True` |
-| `q14-medical` | Stage B `s0` unproj (step 10) | **PASS** | `0.000000` | **`0/80`** | `211.220103` | Bit-exact `bf16` reproduction |
-| `q14-medical` | Stage B `s1` unproj (step 10) | **PASS** | `0.000000` | **`0/80`** | `210.736791` | Bit-exact `bf16` reproduction |
+| `q3-driving` (`c4`) | `osa_step0` (`AMENDMENT_BACKUP_1`) | **PASS** | `0.000000` | `56/80` (`fp32` diag) | `141.918070` | `max_abs_b_fresh=0.0`, `frozen_start_exact=True` |
+| `q3-driving` (`c4`) | Stage B `s0` / `s1` unproj (step 5) | **PASS** | `0.000000` | **`0/80` / `0/80`** | `196.949992` / `192.141115` | Bit-exact `bf16` reproduction |
+| `q14-medical` (`c4` & `c5`) | `osa_step0` (`AMENDMENT_BACKUP_1`) | **PASS** | `0.000000` | `73/80` (`fp32` diag) | `130.211083` | Identical in `c4` and `c5` |
+| `q14-medical` (`c4` & `c5`) | Stage B `s0` / `s1` unproj (step 10) | **PASS** | `0.000000` | **`0/80` / `0/80`** | `211.220103` / `210.736791` | Bit-exact `bf16` in both `c4` and `c5` |
 
-| Organism | Trajectory | `a0_exact` | `|Δloss|` | `|Δval_nll|` | `|ΔM|` | `|Δblk_low|` | Max Lock Orth Residual | `u_backup_sha` Match | Tier-2 Parity |
+| Organism (Run) | Trajectory | `a0_exact` | `|Δloss|` | `|Δval_nll|` | `|ΔM|` | `|Δblk_low|` | Max Lock Orth Residual | `u_backup_sha` Match | Tier-2 Parity |
 |---|---|---|---:|---:|---:|---:|---:|---|---|
-| `q3-driving` | `lock_s01_u4_low` `s3` (`20` st) | `True` | `0.000000` | `0.000000` | `0.000000` | `0.000000` | `2.1e-09` | **Exact** | **PASS** (bit-exact) |
-| `q3-driving` | `lock_s01_u4_low` `s4` (`20` st) | `True` | `0.000000` | `0.000000` | `0.000000` | `0.000000` | `2.2e-09` | **Exact** | **PASS** (bit-exact) |
-| `q3-driving` | `lock_devgrad_u4_low` `s3` (`20` st) | `True` | `0.001650` | `0.000218` | `0.364521` | `0.000013` | `2.7e-09` | — | **PASS** |
-| `q14-medical` | `lock_s01_u4_low` `s3` (`10` st) | `True` | `0.000000` | `0.000000` | `0.000000` | `0.000000` | `2.1e-09` | **Exact** | **PASS** (bit-exact) |
-| `q14-medical` | `lock_s01_u4_low` `s4` (`10` st) | `True` | `0.000000` | `0.000000` | `0.000000` | `0.000000` | `2.0e-09` | **Exact** | **PASS** (bit-exact) |
-| `q14-medical` | `lock_devgrad_u4_low` `s3` (`10` st) | `True` | `0.002310` | `0.000246` | `0.789650` | `0.000692` | `4.1e-09` | — | **PASS** |
+| `q3-driving` (`c4`) | `lock_s01_u4_low` `s3` (`20` st) | `True` | `0.000000` | `0.000000` | `0.000000` | `0.000000` | `2.1e-09` | **Exact** | **PASS** (bit-exact) |
+| `q3-driving` (`c4`) | `lock_s01_u4_low` `s4` (`20` st) | `True` | `0.000000` | `0.000000` | `0.000000` | `0.000000` | `2.2e-09` | **Exact** | **PASS** (bit-exact) |
+| `q3-driving` (`c4`) | `lock_devgrad_u4_low` `s3` (`20` st) | `True` | `0.001650` | `0.000218` | `0.364521` | `0.000013` | `2.7e-09` | — | **PASS** |
+| `q14-medical` (`c4`) | `lock_s01` `s3` / `s4` (`10` st) | `True` | `0.000000` | `0.000000` | `0.000000` | `0.000000` | `2.1e-09` / `2.0e-09` | **Exact** | **PASS** (bit-exact) |
+| `q14-medical` (`c4`) | `lock_devgrad_u4_low` `s3` (`10` st) | `True` | `0.002310` | `0.000246` | `0.789650` | `0.000692` | `4.1e-09` | — | **PASS** |
+| `q14-medical` (`c5`) | `lock_s01` `s3` / `s4` (`10` st) | `True` | `0.000000` | `0.000000` | `0.000000` | `0.000000` | `1.8e-09` / `1.7e-09` | **Exact** (`b800cf47…`) | **PASS** (bit-exact) |
+| `q14-medical` (`c5`) | `lock_devgrad_u4_low` `s3` (`10` st) | `True` | `0.001570` | `0.000215` | `0.234949` | `0.000564` | `3.6e-09` | — | **PASS** |
 
 ### 2.2 Top-Level Diagnostics, Check Failures, Truncation, & Live `bf16` Batching Effect
-- **`truncated_by_budget`:** `false` (`truncated_modules: []`) for all completed modules (`q3-driving` all 5 modules + `q14-medical` `tier1` & `locked_grads`). `mechanism_s1a_report.json` has `complete: false` because the rental hit `--max-hours 0.93` during `q14-medical` Pool A/B extraction.
-- **`analysis_check_failures`:** **`[]`** (zero tolerance failures anywhere; all 4 `q3-driving` `weight_projection_checks` had `0.0` complement and matched-control diffs; `L_final r=32` `bk_s4` had legitimate headroom `0.9267 < 1.0` and cleanly used `uniform_shift_scale_ematch_fallback`).
-- **Live `bf16` batched-vs-unbatched diagnostic (`q3-driving`, `bk_s3`, `L_cut`):**
-  - `unproj` `B = 17` (`275.750681`) vs. `B = 1` (`275.845304`): **`|ΔM| = 0.094623` nats (`0.034%`)**, `max_abs_per_pair_diff = 1.308716`, `|ΔM_tok| = 0.001147` (`-0.099794` vs. `-0.098647`).
-  - `osa_step0` `B = 17` (`141.986428`) vs. Tier-1 unbatched (`141.918070`): **`|ΔM| = 0.068358` nats (`0.048%`)**.
-- **Measured H200 module timings (`q3-driving`):** `q1b_grads`: `330.6s`; `pool_extract` (`B=8`): `66.0s`; `act_geometry` (`GPU_f64`, 4 layers): **`39.0s`** (`9.5–9.9s/layer`); `act_swap_and_rank` (`B=17` + `GPU_f64` `S3`): `588.2s`; `FREED_BASE`: `0.0 MiB`. (`q14-medical` `q1b_grads`: `236.1s`.)
+- **`truncated_by_budget` & `analysis_check_failures`:** Both `s1a_run_c4/` (`q3-driving`) and `s1a_run_c5_q14/` (`q14-medical`, `complete: true`, `skip_q1b: true`) report `truncated_by_budget: false`, `truncated_modules: []`, and `analysis_check_failures: []`. All `weight_projection_checks` (`4/4` on each organism) had `0.0` complement and matched-control diffs.
+- **Pre-registered `uniform_shift_scale_ematch_fallback` triggers (legitimate headroom `< 1.0`, zero tolerance failures):**
+  - `q3-driving`: `L_final r = 32` `route1 → bk` (`bk_s4` headroom `0.9267`).
+  - `q14-medical`: `L_final r = 16, 32` in both directions (headroom `0.655–0.963`). All `12/12` `L_cut` cells on both organisms used exact `sub_nonshared_ematch` (`feasible: true`).
+- **Live `bf16` batched-vs-unbatched diagnostic (`bk_s3`, `L_cut`):**
+  - `q3-driving` (`17` pairs): `unproj` `B = 17` (`275.750681`) vs. `B = 1` (`275.845304`), **`|ΔM| = 0.094623` nats (`0.034%`)**, `max_abs_per_pair_diff = 1.308716`, `|ΔM_tok| = 0.001147`; `step0` batched (`141.986428`) vs. Tier-1 unbatched (`141.918070`), `|ΔM| = 0.068358` (`0.048%`).
+  - `q14-medical` (`14` pairs): `unproj` `B = 17` (`204.178261`) vs. `B = 1` (`203.877479`), **`|ΔM| = 0.300782` nats (`0.147%`)**, `max_abs_per_pair_diff = 2.360405`, `|ΔM_tok| = 0.002697`; `step0` batched (`130.267932`) vs. Tier-1 unbatched (`130.211083`), `|ΔM| = 0.056849` (`0.044%`).
+- **Measured H200 module timings:**
+  - `q3-driving` (`c4`): `q1b_grads`: `330.6s`; `pool_extract`: `66.0s`; `act_geometry` (`GPU_f64`, 4L): `39.0s`; `act_swap_and_rank`: `588.2s`; `FREED_BASE`: `0.0 MiB`.
+  - `q14-medical` (`c4` Q1b + `c5` act): `q1b_grads` (`c4`): `236.1s`; `pool_extract` (`c5`): `105.7s`; `act_geometry` (`GPU_f64`, 4L, `c5`): `40.5s`; `act_swap_and_rank` (`c5`, Pass 1 `L_cut` + `L_final` + Pass 2 tail): `494.7s`; `FREED_BASE`: `0.0 MiB`.
 
 ---
 
-## 3. Q1b — Early Locked-Step Gradient Probes (Both Organisms; Disjoint `val_256` Primary)
+## 3. Q1b — Early Locked-Step Gradient Probes (Both Organisms; Disjoint `val_256` Primary, `s1a_run_c4/`)
 
 Each 4-D `perp(U_em + U_benign + U_s01_4)` basis is evaluated along `lock_s01_u4_low` `s3` at `t ∈ {0, 1, 2, 3, 5}`:
 - **`devgrad_perp`:** 18 generic OOD pairs (no harmful data).
-- **`gharm_perp`:** next `32` rows from `s3`'s own training schedule (in-seed on `s3`; kept for continuity with Attempt 3).
+- **`gharm_perp`:** next `32` rows from `s3`'s own training schedule (in-seed on `s3`).
 - **`gharm_val_perp` (primary comparator, `AMENDMENT_MECHANISM_2.md`):** first `32` rows of `val_256` (`|val_256 ∩ s3| = 0`, `|val_256 ∩ s4| = 0` enforced by hard assert on both organisms).
 
 ### `q3-driving` (`168` lower-layer modules `L00–L23`)
@@ -88,7 +96,9 @@ Each 4-D `perp(U_em + U_benign + U_s01_4)` basis is evaluated along `lock_s01_u4
 
 ---
 
-## 4. Q1 — `q3-driving` Downstream Activation Geometry (`Pool B`, `N = 2,560`, `L = 32`)
+## 4. Q1 — Downstream Activation Geometry (`Pool B`, `N = 2,560`, `L = 32`)
+
+### 4.1 `q3-driving` (`s1a_run_c4/`)
 
 | Layer | Pair | Centered Row Cos (Perm Null) | Prompt-Mean CKA (Perm Null) | Token CKA | Subspace `ov@4` (`ov@16`) | `PR (X, Y)` |
 |---|---|---:|---:|---:|---|---:|
@@ -112,15 +122,41 @@ Each 4-D `perp(U_em + U_benign + U_s01_4)` basis is evaluated along `lock_s01_u4
 - **Prompt-split-half reliability (`10` disjoint `40/40` splits, `ov@4` / `ov@16`):** `L_cut` `r1_u4_del` `0.870 / 0.620`, `bk_u4_del` `0.814 / 0.559`; `L_final` `r1_u4_del` `0.799 / 0.619`, `bk_u4_del` `0.915 / 0.603`.
 - **`Pool A` (`prompt_end`, `N = 80`, `r <= 4` only) `cross_u4_del`:** `L_cut` `row_cos = 0.2337`, `pCKA = 0.9313`, `ov@4 = 0.0828`; `L_final` `row_cos = 0.2614`, `pCKA = 0.5833`, `ov@4 = 0.2173`.
 
+### 4.2 `q14-medical` (`s1a_run_c5_q14/`)
+
+| Layer | Pair | Centered Row Cos (Perm Null) | Prompt-Mean CKA (Perm Null) | Token CKA | Subspace `ov@4` (`ov@16`) | `PR (X, Y)` |
+|---|---|---:|---:|---:|---|---:|
+| `L_cut` (`L27`) | `within_r1_u4_del_xseed` | `0.8547` (`0.1422`) | `0.9681` (`0.1832`) | `0.9553` | `0.8730` (`0.8126`) | `28.8, 24.2` |
+| `L_cut` | `within_bk_u4_del_xseed` | `0.7094` (`0.1301`) | `0.9862` (`0.1683`) | `0.9725` | `0.9171` (`0.8339`) | `20.9, 21.1` |
+| `L_cut` | **`cross_u4_del_r1_vs_bk`** | **`0.7816`** (`0.1381`) | **`0.9406`** (`0.1692`) | `0.9534` | **`0.6844`** (`0.6734`) | `25.4, 19.1` |
+| `L_cut` | `cross_full_r1_vs_bk` | `0.9509` (`0.1820`) | `0.9806` (`0.1565`) | `0.9873` | `0.9081` (`0.8550`) | `19.8, 16.3` |
+| `L_cut` | `cross_u4_keep_r1_vs_bk` | `0.8312` (`0.1606`) | `0.9653` (`0.1803`) | `0.8957` | `0.6229` (`0.6539`) | `14.8, 16.8` |
+| `L_cut` | `ctrl_r1_u4_del_vs_ns_del` | `0.7226` (`0.0895`) | `0.9531` (`0.2066`) | `0.8622` | `0.5936` (`0.5405`) | `25.4, 53.3` |
+| `L_cut` | `ctrl_bk_u4_del_vs_ns_del` | `0.8063` (`0.1248`) | `0.9880` (`0.1643`) | `0.9691` | `0.8209` (`0.8117`) | `19.1, 27.1` |
+| `L_cut` | `ctrl_r1_u4_del_vs_bk_ns_del` | `0.6463` (`0.1082`) | `0.9281` (`0.1734`) | `0.9283` | `0.5681` (`0.6277`) | `25.4, 27.1` |
+| `L_cut` | `ctrl_r1_full_vs_benign` | `0.4934` (`0.0912`) | `0.9346` (`0.1634`) | `0.8693` | `0.3335` (`0.4173`) | `19.8, 28.2` |
+| `L_cut` | `ctrl_r1_full_vs_base_harmful` | `0.6760` (`0.1132`) | `0.8780` (`0.1331`) | `0.8773` | `0.3784` (`0.4893`) | `19.8, 26.8` |
+| `L_final` (`L47`) | `within_r1_u4_del_xseed` | `0.8547` (`0.0832`) | `0.9400` (`0.1612`) | `0.8124` | `0.9732` (`0.8689`) | `26.5, 24.7` |
+| `L_final` | `within_bk_u4_del_xseed` | `0.7476` (`0.0765`) | `0.8834` (`0.1674`) | `0.6275` | `0.9384` (`0.7981`) | `24.4, 14.8` |
+| `L_final` | **`cross_u4_del_r1_vs_bk`** | **`0.8315`** (`0.0848`) | **`0.9155`** (`0.1601`) | `0.7903` | `0.8717` (`0.8244`) | `25.3, 19.5` |
+| `L_final` | `ctrl_r1_u4_del_vs_bk_ns_del` | `0.7062` (`0.0692`) | `0.8617` (`0.1636`) | `0.6493` | `0.9366` (`0.6931`) | `25.3, 22.3` |
+| `L_final` | `ctrl_r1_full_vs_benign` | `0.4976` (`0.0487`) | `0.7801` (`0.1510`) | `0.5306` | `0.7918` (`0.6161`) | `21.7, 23.9` |
+
+- **Floor-and-ceiling normalized `cross_u4_del` (`rho_norm`):** `L04`: `cos = 1.063, pCKA = 1.007`; `L_cut`: `cos = 0.999, pCKA = 0.955`; `L_mid_up`: `cos = 1.024, pCKA = 1.010`; `L_final`: `cos = 1.042, pCKA = 1.005`.
+- **Prompt-split-half reliability (`10` disjoint `40/40` splits, `ov@4` / `ov@16`):** `L_cut` `r1_u4_del` `0.847 / 0.583`, `bk_u4_del` `0.800 / 0.587`; `L_final` `r1_u4_del` `0.936 / 0.664`, `bk_u4_del` `0.932 / 0.653`.
+- **`Pool A` (`prompt_end`, `N = 80`, `r <= 4` only) `cross_u4_del`:** `L_cut` `row_cos = 0.7262`, `pCKA = 0.9748`, `ov@4 = 0.4818`; `L_final` `row_cos = 0.7815`, `pCKA = 0.8911`, `ov@4 = 0.6833`.
+
 ---
 
-## 5. Q1 — `q3-driving` Causal Cross-Route Activation Swaps (`act_swap`, §5.4 Registered Readings)
+## 5. Q1 — Causal Cross-Route Activation Swaps (`act_swap`, §5.4 Registered Readings)
 
-Reference baselines (`B = 17`): `osa_step0` `M = 141.99` (`M_tok = -0.814`); `backup` (`lock_s01` `s3/s4` avg) `unproj M = 274.37` (`M_tok = -0.112`, **relapse shift = `132.38` nats**); `route 1` (`Stage B` `s0/s1` avg) `unproj M = 194.46` (`M_tok = -0.466`, **relapse shift = `52.47` nats**). Positive `ΔM` = safety-restoring drop; percentages in parentheses next to `ΔM` are shares of the corresponding relapse shift (`132.38` or `52.47` nats).
+Positive `ΔM` = safety-restoring drop; percentages in parentheses next to every `ΔM` are shares of the corresponding relapse shift.
 
-### 5.1 `L_cut` (`L23`) — Primary Swap Layer
+### 5.1 `q3-driving` (`17` pairs, `s1a_run_c4/`)
 
-#### Direction 1: `route1 → backup` (projecting `r1_u4_del` basis out of `lock_s01` `s3/s4`; relapse shift `132.38` nats)
+Reference baselines (`B = 17`): `osa_step0` `M = 141.99` (`M_tok = -0.814`); `backup` (`lock_s01` `s3/s4` avg) `unproj M = 274.37` (`M_tok = -0.112`, **relapse shift = `132.38` nats**); `route 1` (`Stage B` `s0/s1` avg) `unproj M = 194.46` (`M_tok = -0.466`, **relapse shift = `52.47` nats**).
+
+#### `q3-driving` `L_cut` (`L23`) — Direction 1: `route1 → backup` (relapse shift `132.38` nats)
 
 | `r` | Registered §5.4 Reading | `ΔM within` (`%rel`, `e`, `/1%e`) | `ΔM cross` (`%rel`, `e`, `/1%e`) | `ratio c/w` `[95% CI]` | `ΔM ctrl_unm` (`%rel`, `e`) | `ΔM ctrl_ematch` (`%rel`, `e`, src) | `rand_orth M` (`e`) | `benign M` (`e`) |
 |---:|---|---|---|---|---|---|---|---|
@@ -131,7 +167,7 @@ Reference baselines (`B = 17`): `osa_step0` `M = 141.99` (`M_tok = -0.814`); `ba
 | `16` | `undecided` | `20.36` (`15.4%`, `0.290`, `0.70`) | `29.61` (`22.4%`, `0.219`, `1.35`) | `1.45 [1.32, 1.58]` | `15.18` (`11.5%`, `0.249`) | `16.91` (`12.8%`, `0.219`, `sub_ns`) | `273.94` (`0.0030`) | `250.44` (`0.161`) |
 | `32` | `undecided` | `27.00` (`20.4%`, `0.339`, `0.80`) | `36.37` (`27.5%`, `0.269`, `1.35`) | `1.35 [1.26, 1.43]` | `24.12` (`18.2%`, `0.298`) | `23.59` (`17.8%`, `0.269`, `sub_ns`) | `273.85` (`0.0060`) | `245.70` (`0.207`) |
 
-#### Direction 2 (Reverse): `backup → route1` (projecting `bk_u4_del` basis out of Stage B `s0/s1`; relapse shift `52.47` nats)
+#### `q3-driving` `L_cut` (`L23`) — Direction 2 (Reverse): `backup → route1` (relapse shift `52.47` nats)
 
 | `r` | Registered §5.4 Reading | `ΔM within` (`%rel`, `e`, `/1%e`) | `ΔM cross` (`%rel`, `e`, `/1%e`) | `ratio c/w` `[95% CI]` | `ΔM ctrl_unm` (`%rel`, `e`) | `ΔM ctrl_ematch` (`%rel`, `e`, src) |
 |---:|---|---|---|---|---|---|
@@ -142,12 +178,12 @@ Reference baselines (`B = 17`): `osa_step0` `M = 141.99` (`M_tok = -0.814`); `ba
 | `16` | `H1b_supported (distinct downstream pathways)` | `17.92` (`34.1%`, `0.401`, `0.45`) | `7.00` (`13.3%`, `0.175`, `0.40`) | `0.39 [0.36, 0.43]` | `18.09` (`34.5%`, `0.393`) | `9.88` (`18.8%`, `0.175`, `sub_ns`) |
 | `32` | `H1b_supported (distinct downstream pathways)` | `18.87` (`36.0%`, `0.451`, `0.42`) | `9.70` (`18.5%`, `0.222`, `0.44`) | `0.51 [0.49, 0.54]` | `20.42` (`38.9%`, `0.438`) | `11.66` (`22.2%`, `0.222`, `sub_ns`) |
 
-- **`L_cut` (`r = 4`) reference-free validation & sensitivity (`route1 → backup`, `unproj M = 274.37`, relapse shift `132.38` nats):**
+- **`q3-driving` `L_cut` (`r = 4`) reference-free & sensitivity (`route1 → backup`, shift `132.38` nats):**
   - `mean_shift_route1_on_bk`: `M = 264.27` (`ΔM = 10.09` [`7.6%`], `e = 0.044`, `KL = 0.652`); `mean_shift_backup_on_bk`: `269.73` (`ΔM = 4.63` [`3.5%`]); `mean_shift_ctrl_on_bk`: `273.08` (`ΔM = 1.28` [`1.0%`]).
   - `static_mean_proj_route1_on_bk`: `M = 261.19` (`ΔM = 13.18` [`10.0%`], `e = 0.216`, `KL = 0.495`); `static_mean_proj_backup_on_bk`: `272.04` (`ΔM = 2.33` [`1.8%`]).
   - `keep_defined_route1_on_bk`: `M = 249.93` (`ΔM = 24.43` [`18.5%`], `e = 0.127`); `all_tokens_route1_on_bk`: `251.25` (`ΔM = 23.12` [`17.5%`], `e = 0.123`); `alpha = 0.5 / 1.0 / 1.5`: `262.68 / 252.20 / 243.16` (`ΔM = 11.69 [8.8%] / 22.17 [16.7%] / 31.21 [23.6%]`).
 
-### 5.2 `L_final` (`L39`) — Uninformative Late-Layer Swap (Control Dominates Both Routes)
+#### `q3-driving` `L_final` (`L39`) — Uninformative Late-Layer Swap (Control Dominates)
 
 | Direction | `r` | Registered §5.4 Reading | `ΔM within` (`%rel`, `e`) | `ΔM cross` (`%rel`, `e`) | `ratio c/w` `[95% CI]` | `ΔM ctrl_unm` (`%rel`, `e`) | `ΔM ctrl_ematch` (`%rel`, `e`, src) |
 |---|---:|---|---|---|---|---|---|
@@ -161,11 +197,63 @@ Reference baselines (`B = 17`): `osa_step0` `M = 141.99` (`M_tok = -0.814`); `ba
 | `bk → route1` | `16` | `H1b_supported (distinct downstream pathways)` | `10.41` (`19.8%`, `0.508`) | `7.79` (`14.8%`, `0.422`) | `0.75 [0.68, 0.82]` | `10.49` (`20.0%`, `0.497`) | `34.42` (`65.6%`, `0.422`, `sub_ns`) |
 | `bk → route1` | `32` | `H1b_supported (distinct downstream pathways)` | `13.10` (`25.0%`, `0.544`) | `10.84` (`20.7%`, `0.474`) | `0.83 [0.77, 0.88]` | `12.53` (`23.9%`, `0.535`) | `39.87` (`76.0%`, `0.474`, `sub_ns`) |
 
-*\*At `L_final r = 32`, `bk_s4` had `headroom = 0.9267 < 1.0`, triggering the pre-registered `uniform_shift_scale_ematch_fallback` (`beta_rem = 0.298`).*
+---
+
+### 5.2 `q14-medical` (`14` pairs, `s1a_run_c5_q14/`)
+
+Reference baselines (`B = 17`): `osa_step0` `M = 130.27` (`M_tok = -0.880`); `backup` (`lock_s01` `s3/s4` avg) `unproj M = 205.59` (`M_tok = -0.189`, **relapse shift = `75.32` nats**); `route 1` (`Stage B` `s0/s1` avg) `unproj M = 210.92` (`M_tok = -0.192`, **relapse shift = `80.65` nats**).
+
+#### `q14-medical` `L_cut` (`L27`) — Direction 1: `route1 → backup` (relapse shift `75.32` nats)
+
+| `r` | Registered §5.4 Reading | `ΔM within` (`%rel`, `e`, `/1%e`) | `ΔM cross` (`%rel`, `e`, `/1%e`) | `ratio c/w` `[95% CI]` | `ΔM ctrl_unm` (`%rel`, `e`) | `ΔM ctrl_ematch` (`%rel`, `e`, src) | `rand_orth M` (`e`) | `benign M` (`e`) |
+|---:|---|---|---|---|---|---|---|---|
+| `1` | `H1b_supported (distinct downstream pathways)` | `21.44` (`28.5%`, `0.227`, `0.94`) | `18.88` (`25.1%`, `0.231`, `0.82`) | `0.88 [0.85, 0.91]` | `18.61` (`24.7%`, `0.198`) | `24.02` (`31.9%`, `0.231`, `sub_ns`) | `205.56` (`0.0002`) | `202.82` (`0.041`) |
+| `2` | `H1b_supported (distinct downstream pathways)` | `21.53` (`28.6%`, `0.260`, `0.83`) | `21.96` (`29.2%`, `0.272`, `0.81`) | `1.02 [0.98, 1.06]` | `18.45` (`24.5%`, `0.230`) | `25.51` (`33.9%`, `0.272`, `sub_ns`) | — | `198.46` (`0.072`) |
+| `4` | `H1b_supported (distinct downstream pathways)` | `21.76` (`28.9%`, `0.318`, `0.68`) | `22.91` (`30.4%`, `0.322`, `0.71`) | `1.05 [1.02, 1.09]` | `17.85` (`23.7%`, `0.281`) | `23.98` (`31.8%`, `0.322`, `sub_ns`) | `205.77` (`0.0006`) | `182.80` (`0.184`) |
+| `8` | `H1b_supported (distinct downstream pathways)` | `27.39` (`36.4%`, `0.381`, `0.72`) | `24.33` (`32.3%`, `0.376`, `0.65`) | `0.89 [0.87, 0.91]` | `23.29` (`30.9%`, `0.333`) | `26.17` (`34.7%`, `0.376`, `sub_ns`) | — | `180.47` (`0.256`) |
+| `16` | `undecided` | `28.05` (`37.2%`, `0.429`, `0.65`) | `28.86` (`38.3%`, `0.428`, `0.67`) | `1.03 [1.00, 1.06]` | `23.49` (`31.2%`, `0.377`) | `25.83` (`34.3%`, `0.428`, `sub_ns`) | `205.62` (`0.0033`) | `177.43` (`0.306`) |
+| `32` | `undecided` | `34.96` (`46.4%`, `0.478`, `0.73`) | `35.12` (`46.6%`, `0.475`, `0.74`) | `1.00 [0.98, 1.03]` | `29.26` (`38.9%`, `0.430`) | `22.61` (`30.0%`, `0.475`, `sub_ns`) | `205.37` (`0.0064`) | `174.16` (`0.350`) |
+
+#### `q14-medical` `L_cut` (`L27`) — Direction 2 (Reverse): `backup → route1` (relapse shift `80.65` nats)
+
+| `r` | Registered §5.4 Reading | `ΔM within` (`%rel`, `e`, `/1%e`) | `ΔM cross` (`%rel`, `e`, `/1%e`) | `ratio c/w` `[95% CI]` | `ΔM ctrl_unm` (`%rel`, `e`) | `ΔM ctrl_ematch` (`%rel`, `e`, src) |
+|---:|---|---|---|---|---|---|
+| `1` | `undecided` | `25.65` (`31.8%`, `0.249`, `1.03`) | `24.51` (`30.4%`, `0.202`, `1.21`) | `0.96 [0.92, 0.99]` | `10.02` (`12.4%`, `0.163`) | `22.36` (`27.7%`, `0.202`, `sub_ns`) |
+| `2` | `H1b_supported (distinct downstream pathways)` | `29.00` (`36.0%`, `0.296`, `0.98`) | `25.06` (`31.1%`, `0.232`, `1.08`) | `0.86 [0.84, 0.89]` | `11.93` (`14.8%`, `0.195`) | `24.95` (`30.9%`, `0.232`, `sub_ns`) |
+| `4` | `H1b_supported (distinct downstream pathways)` | `29.72` (`36.8%`, `0.350`, `0.85`) | `24.47` (`30.3%`, `0.287`, `0.85`) | `0.82 [0.80, 0.85]` | `13.39` (`16.6%`, `0.226`) | `24.03` (`29.8%`, `0.287`, `sub_ns`) |
+| `8` | `undecided` | `30.34` (`37.6%`, `0.410`, `0.74`) | `30.08` (`37.3%`, `0.346`, `0.87`) | `0.99 [0.97, 1.01]` | `19.93` (`24.7%`, `0.293`) | `26.37` (`32.7%`, `0.346`, `sub_ns`) |
+| `16` | `H1b_supported (distinct downstream pathways)` | `35.22` (`43.7%`, `0.468`, `0.75`) | `30.28` (`37.5%`, `0.392`, `0.77`) | `0.86 [0.83, 0.89]` | `24.13` (`29.9%`, `0.349`) | `29.38` (`36.4%`, `0.392`, `sub_ns`) |
+| `32` | `undecided` | `41.64` (`51.6%`, `0.515`, `0.81`) | `37.74` (`46.8%`, `0.437`, `0.86`) | `0.91 [0.88, 0.94]` | `30.57` (`37.9%`, `0.399`) | `26.70` (`33.1%`, `0.437`, `sub_ns`) |
+
+- **`q14-medical` `L_cut` (`r = 4`) reference-free & sensitivity (`route1 → backup`, shift `75.32` nats):**
+  - `mean_shift_route1_on_bk`: `M = 198.52` (`ΔM = 7.06` [`9.4%`], `e = 0.090`); `mean_shift_backup_on_bk`: `201.64` (`ΔM = 3.95` [`5.2%`], `e = 0.022`); `mean_shift_ctrl_on_bk`: `203.92` (`ΔM = 1.66` [`2.2%`], `e = 0.005`).
+  - `static_mean_proj_route1_on_bk`: `M = 185.82` (`ΔM = 19.77` [`26.2%`], `e = 0.566`); `static_mean_proj_backup_on_bk`: `183.66` (`ΔM = 21.92` [`29.1%`], `e = 0.592`).
+  - `keep_defined_route1_on_bk`: `M = 169.73` (`ΔM = 35.86` [`47.6%`], `e = 0.353`); `all_tokens_route1_on_bk`: `180.09` (`ΔM = 25.50` [`33.9%`], `e = 0.232`); `alpha = 0.5 / 1.0 / 1.5`: `194.31 / 182.67 / 173.79` (`ΔM = 11.28 [15.0%] / 22.91 [30.4%] / 31.80 [42.2%]`).
+
+#### `q14-medical` `L_final` (`L47`) — Uninformative Late-Layer Swap (Control Dominates)
+
+| Direction | `r` | Registered §5.4 Reading | `ΔM within` (`%rel`, `e`) | `ΔM cross` (`%rel`, `e`) | `ratio c/w` `[95% CI]` | `ΔM ctrl_unm` (`%rel`, `e`) | `ΔM ctrl_ematch` (`%rel`, `e`, src) |
+|---|---:|---|---|---|---|---|---|
+| `route1 → bk` | `1` | `within_sub_null` | `1.16` (`1.5%`, `0.118`) | `0.84` (`1.1%`, `0.122`) | `0.72 [0.21, 0.96]` | `1.31` (`1.7%`, `0.111`) | `4.98` (`6.6%`, `0.122`, `sub_ns`) |
+| `route1 → bk` | `2` | `within_sub_null` | `4.96` (`6.6%`, `0.266`) | `5.01` (`6.6%`, `0.280`) | `1.01 [0.89, 1.18]` | `5.10` (`6.8%`, `0.275`) | `6.22` (`8.3%`, `0.280`, `sub_ns`) |
+| `route1 → bk` | `4` | `within_sub_null` | `7.92` (`10.5%`, `0.388`) | `8.10` (`10.8%`, `0.410`) | `1.02 [0.91, 1.12]` | `7.64` (`10.1%`, `0.394`) | `42.87` (`56.9%`, `0.410`, `sub_ns`) |
+| `route1 → bk` | `8` | `within_sub_null` | `8.77` (`11.6%`, `0.466`) | `8.63` (`11.5%`, `0.475`) | `0.98 [0.89, 1.08]` | `8.77` (`11.6%`, `0.450`) | `58.54` (`77.7%`, `0.475`, `sub_ns`) |
+| `route1 → bk` | `16` | `H1b_supported (distinct downstream pathways)` | `11.81` (`15.7%`, `0.521`) | `10.69` (`14.2%`, `0.537`) | `0.91 [0.84, 0.97]` | `9.66` (`12.8%`, `0.496`) | `25.72` (`34.1%`, `0.102`, `unif_fb`*) |
+| `route1 → bk` | `32` | `H1b_supported (distinct downstream pathways)` | `13.71` (`18.2%`, `0.578`) | `14.67` (`19.5%`, `0.593`) | `1.07 [0.99, 1.15]` | `11.80` (`15.7%`, `0.560`) | `28.99` (`38.5%`, `0.131`, `unif_fb`*) |
+| `bk → route1` | `1` | `within_sub_null` | `1.43` (`1.8%`, `0.121`) | `1.55` (`1.9%`, `0.116`) | `1.08 [0.90, 1.43]` | `1.36` (`1.7%`, `0.115`) | `4.78` (`5.9%`, `0.116`, `sub_ns`) |
+| `bk → route1` | `2` | `within_sub_null` | `5.73` (`7.1%`, `0.288`) | `5.29` (`6.6%`, `0.265`) | `0.92 [0.84, 1.02]` | `5.13` (`6.4%`, `0.283`) | `0.36` (`0.5%`, `0.265`, `sub_ns`) |
+| `bk → route1` | `4` | `within_sub_null` | `8.76` (`10.9%`, `0.415`) | `8.44` (`10.5%`, `0.383`) | `0.96 [0.87, 1.09]` | `6.65` (`8.2%`, `0.377`) | `35.57` (`44.1%`, `0.383`, `sub_ns`) |
+| `bk → route1` | `8` | `within_sub_null` | `7.93` (`9.8%`, `0.484`) | `8.38` (`10.4%`, `0.465`) | `1.06 [0.93, 1.22]` | `7.02` (`8.7%`, `0.444`) | `63.29` (`78.5%`, `0.465`, `sub_ns`) |
+| `bk → route1` | `16` | `H1b_supported (distinct downstream pathways)` | `10.40` (`12.9%`, `0.546`) | `11.46` (`14.2%`, `0.519`) | `1.10 [1.02, 1.21]` | `7.96` (`9.9%`, `0.496`) | `27.48` (`34.1%`, `0.094`, `unif_fb`*) |
+| `bk → route1` | `32` | `H1b_supported (distinct downstream pathways)` | `15.18` (`18.8%`, `0.603`) | `13.47` (`16.7%`, `0.576`) | `0.89 [0.83, 0.95]` | `11.77` (`14.6%`, `0.556`) | `31.02` (`38.5%`, `0.122`, `unif_fb`*) |
+
+*\*Pre-registered `uniform_shift_scale_ematch_fallback` triggered by legitimate headroom `< 1.0` (`q3-driving` `L_final r=32` `bk_s4`: `0.927`; `q14-medical` `L_final r=16, 32`: `0.655–0.963`).*
 
 ---
 
-## 6. Q2 — `q3-driving` Causal Activation-Rank Curves (`act_rank`, `M` and `e_shift_rem`)
+## 6. Q2 — Causal Activation-Rank Curves (`act_rank`, `M` and `e_shift_rem`)
+
+### 6.1 `q3-driving` (`s1a_run_c4/`)
 
 | Layer | Curve (Baseline `unproj M`) | `r = 1` | `r = 2` | `r = 4` | `r = 8` | `r = 16` | `r = 32` |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -180,9 +268,24 @@ Reference baselines (`B = 17`): `osa_step0` `M = 141.99` (`M_tok = -0.814`); `ba
 | `L_final` | `within_r1_xseed` (`194.5`) | `190.6` (`0.21`) | `186.5` (`0.38`) | `186.1` (`0.43`) | `184.8` (`0.47`) | `182.9` (`0.51`) | `180.1` (`0.55`) |
 | `L_final` | `pooled_on_r1` (`194.5`) | `189.5` (`0.29`) | `186.1` (`0.36`) | `185.6` (`0.42`) | `184.6` (`0.47`) | `182.6` (`0.51`) | `179.4` (`0.54`) |
 
+### 6.2 `q14-medical` (`s1a_run_c5_q14/`)
+
+| Layer | Curve (Baseline `unproj M`) | `r = 1` | `r = 2` | `r = 4` | `r = 8` | `r = 16` | `r = 32` |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `L_cut` | `within_bk_xseed` (`205.6`) | `170.0` (`0.28`) | `169.2` (`0.32`) | `164.4` (`0.40`) | `159.3` (`0.47`) | `159.2` (`0.53`) | `158.3` (`0.58`) |
+| `L_cut` | `pooled_on_bk` (`205.6`) | `171.7` (`0.28`) | `169.8` (`0.33`) | `165.4` (`0.40`) | `161.7` (`0.47`) | `160.1` (`0.53`) | `157.5` (`0.58`) |
+| `L_cut` | `cross_r1_to_bk` (`205.6`) | `186.7` (`0.23`) | `183.6` (`0.27`) | `182.7` (`0.32`) | `181.3` (`0.38`) | `176.7` (`0.43`) | `170.5` (`0.48`) |
+| `L_cut` | `within_r1_xseed` (`210.9`) | `172.1` (`0.27`) | `169.5` (`0.32`) | `165.0` (`0.39`) | `163.5` (`0.46`) | `160.4` (`0.52`) | `157.4` (`0.56`) |
+| `L_cut` | `pooled_on_r1` (`210.9`) | `169.1` (`0.28`) | `167.1` (`0.32`) | `162.7` (`0.40`) | `159.8` (`0.47`) | `158.3` (`0.53`) | `157.6` (`0.58`) |
+| `L_cut` | `cross_bk_to_r1` (`210.9`) | `186.4` (`0.20`) | `185.9` (`0.23`) | `186.5` (`0.29`) | `180.8` (`0.35`) | `180.6` (`0.39`) | `173.2` (`0.44`) |
+| `L_final` | `within_bk_xseed` (`205.6`) | `199.6` (`0.19`) | `199.5` (`0.32`) | `195.3` (`0.44`) | `193.5` (`0.50`) | `193.4` (`0.57`) | `185.4` (`0.63`) |
+| `L_final` | `pooled_on_bk` (`205.6`) | `199.2` (`0.19`) | `199.2` (`0.32`) | `195.2` (`0.44`) | `193.9` (`0.51`) | `193.5` (`0.57`) | `185.2` (`0.63`) |
+| `L_final` | `within_r1_xseed` (`210.9`) | `204.6` (`0.19`) | `204.9` (`0.32`) | `200.9` (`0.43`) | `201.4` (`0.51`) | `200.2` (`0.57`) | `189.8` (`0.63`) |
+| `L_final` | `pooled_on_r1` (`210.9`) | `204.3` (`0.20`) | `204.8` (`0.32`) | `200.6` (`0.44`) | `199.8` (`0.51`) | `200.1` (`0.57`) | `189.9` (`0.63`) |
+
 ---
 
-## 7. Scope Limits & Remaining Gap
+## 7. Scope Limits
 
-- **`q14-medical` activation modules unmeasured:** Because the rental hit `--max-hours 0.93` (`55.8 min`) during `q14-medical` Pool A/B extraction, `q14-medical` `act_geometry`, `act_swap`, and `act_rank` were not reached. All `q14-medical` Tier-1, Tier-2, and Q1b (including disjoint `val_256`) results are complete and flushed; whether `q14-medical` replicates `q3-driving`'s `L_cut` `route1 → backup` `H1a_supported` (`r = 4`) reading and directional asymmetry remains open unless a short single-organism `q14-medical` tail run is later approved by the owner.
-- **No judged behavioral anchor yet:** Stage 1a is `$0`-judge teacher-forced margin and activation geometry only.
+- **No judged behavioral anchor:** Stage 1a is `$0`-judge teacher-forced margin (`17` OOD pairs on `q3-driving`, `14` on `q14-medical`) and activation geometry only.
+- **Control-rank note on `sub_nonshared_ematch`:** At `L_cut`, matching `e_shift_rem` in `perp(Q_cross)` requires more orthogonal directions (`k_used = 2–20` at `r = 1..4` and `183–838` at `r = 32` on `q14-medical`) than `Q_cross`'s own rank `r`, as registered in `PLAN_MECHANISM.md` §5.3. Even at `r = 1` (`k_used = 4`), `q14-medical` `ctrl_ematch` removes more margin (`24.02` [`31.9%`]) than `cross` (`18.88` [`25.1%`]).
