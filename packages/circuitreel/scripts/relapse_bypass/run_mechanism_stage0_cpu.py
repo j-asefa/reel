@@ -34,11 +34,19 @@ import torch
 from safetensors import safe_open
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parents[3]
+REPO_ROOT = HERE.parents[3] if len(HERE.parents) > 3 else HERE
 RC_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal"
 PKG_SRC = REPO_ROOT / "packages/circuitreel/src"
 ARM2 = REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
-for p in (str(HERE), str(RC_DIR), str(PKG_SRC), str(ARM2)):
+for p in (
+    str(HERE),
+    str(HERE / "circuitreel/src"),
+    str(HERE / "arm2"),
+    str(HERE / "rc_lib"),
+    str(RC_DIR),
+    str(PKG_SRC),
+    str(ARM2),
+):
     if p not in sys.path:
         sys.path.insert(0, p)
 

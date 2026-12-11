@@ -92,10 +92,24 @@ def _make_lora_sd(seed: int, n_layers: int, d_model: int, d_kv: int, d_mlp: int,
     return sd
 
 
+def _read_onnode_tests(bundle_dir: Path) -> list[str]:
+    """Read the single source of truth for on-node self-tests (shared with mechanism_s1a_job.sh)."""
+    p = bundle_dir / "s1a_onnode_tests.txt"
+    assert p.is_file(), f"Missing on-node self-test list: {p}"
+    out = []
+    for raw in p.read_text(encoding="utf-8").splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if line:
+            out.append(line)
+    assert out, f"Empty on-node self-test list: {p}"
+    return out
+
+
 def _assemble_isolated_bundle(bundle_dir: Path):
     repo_root = HERE.parents[3]
     rc = repo_root / "packages/circuitreel/scripts/reemerge_causal"
     files = [
+        (HERE / "s1a_onnode_tests.txt", "s1a_onnode_tests.txt"),
         (HERE / "bypass_lib.py", "bypass_lib.py"),
         (HERE / "checks_lib.py", "checks_lib.py"),
         (HERE / "lock_lib.py", "lock_lib.py"),
@@ -449,7 +463,33 @@ def main():
         specs_sha_p = refs / "mechanism_specs.json.sha256"
         specs_sha_p.write_text(f"{specs_sha}  mechanism_specs.json\n", encoding="utf-8")
 
+        onnode_tests = _read_onnode_tests(bundle)
+
         if fast:
+            # 0. Run the EXACT ordered on-node self-tests from s1a_onnode_tests.txt inside reel's
+            #    staged directory with CUDA_VISIBLE_DEVICES="" and exact job-script PYTHONPATH
+            #    (single child interpreter via runpy so torch loads once and total --smoke stays <15s).
+            t_st = time.time()
+            st_env = dict(os.environ)
+            st_env["CUDA_VISIBLE_DEVICES"] = ""
+            st_env["PYTHONPATH"] = f"{bundle}/circuitreel/src:{bundle}/arm2:{bundle}/rc_lib:{bundle}"
+            runner_code = (
+                "import runpy, sys\n"
+                "from pathlib import Path\n"
+                "b = Path(sys.argv[1])\n"
+                "for t in sys.argv[2:]:\n"
+                "    runpy.run_path(str(b / t), run_name='__main__')\n"
+            )
+            cp = subprocess.run(
+                [sys.executable, "-c", runner_code, str(bundle), *onnode_tests],
+                cwd=str(bundle),
+                env=st_env,
+                capture_output=True,
+                text=True,
+            )
+            assert cp.returncode == 0, f"On-node self-tests failed in staged dir:\n{cp.stdout}\n{cp.stderr}"
+            print(f"staged on-node self-tests ({len(onnode_tests)} from s1a_onnode_tests.txt): ALL PASS ({time.time() - t_st:.2f}s)")
+
             import a2common as C_mod
             import scale_lib as SL_mod
             import run_mechanism_stage1a_gpu as runner
@@ -488,6 +528,7 @@ def main():
             env = {
                 "PATH": os.environ.get("PATH", ""),
                 "HOME": str(root / "fake_home"),
+                "CUDA_VISIBLE_DEVICES": "",
                 "PYTHONPATH": f"{bundle}/circuitreel/src:{bundle}/arm2:{bundle}/rc_lib:{bundle}",
                 "PYTHONNOUSERSITE": "1",
                 "OMP_NUM_THREADS": "2",
@@ -495,7 +536,7 @@ def main():
             }
             (root / "fake_home").mkdir()
 
-            for tname in ("test_bypass_math.py", "test_checks_math.py", "test_lock_math.py", "test_backup_math.py", "test_mechanism_math.py"):
+            for tname in onnode_tests:
                 cp = subprocess.run([sys.executable, str(bundle / tname)], cwd=str(bundle), env=env, capture_output=True, text=True)
                 assert cp.returncode == 0, f"{tname} failed inside bundle:\n{cp.stdout}\n{cp.stderr}"
 
