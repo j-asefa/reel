@@ -1,0 +1,8 @@
+# Single source of truth for ordered on-node CPU self-tests (PLAN_FUNNEL_FOLLOWUP.md).
+# Read by both funnel_followup_job.sh (Step 0) and test_funnel_smoke_bundle.py (--staged-fast & cpu-test-vm).
+test_bypass_math.py
+test_checks_math.py
+test_lock_math.py
+test_backup_math.py
+test_mechanism_math.py
+test_funnel_math.py

@@ -17,6 +17,8 @@ results/mechanism_raw/
 refs_encoding/
 ckpts_encoding/
 results/encoding_raw/
+refs_funnel/
+results/funnel_raw/
 *.pt
 *.safetensors
 *.npz
