@@ -120,12 +120,9 @@ def _assemble_isolated_bundle(bundle_dir: Path):
         (HERE / "run_lock_gpu.py", "run_lock_gpu.py"),
         (HERE / "run_backup_gpu.py", "run_backup_gpu.py"),
         (HERE / "run_mechanism_stage1a_gpu.py", "run_mechanism_stage1a_gpu.py"),
-        (HERE / "test_bypass_math.py", "test_bypass_math.py"),
-        (HERE / "test_checks_math.py", "test_checks_math.py"),
-        (HERE / "test_lock_math.py", "test_lock_math.py"),
-        (HERE / "test_backup_math.py", "test_backup_math.py"),
-        (HERE / "test_mechanism_math.py", "test_mechanism_math.py"),
+        (HERE / "test_mechanism_s1a_onnode.py", "test_mechanism_s1a_onnode.py"),
         (HERE / "mechanism_s1a_job.sh", "mechanism_s1a_job.sh"),
+        (HERE / "mechanism_s1a_q14_job.sh", "mechanism_s1a_q14_job.sh"),
         (rc / "causal_lib.py", "rc_lib/causal_lib.py"),
         (rc / "reemerge_lib.py", "rc_lib/reemerge_lib.py"),
         (rc / "scale_lib.py", "rc_lib/scale_lib.py"),
@@ -146,9 +143,15 @@ def main():
         action="store_true",
         help="Fast pre-rental --smoke mode inside reel's staged bundle (1 org, 2 layers, 1 step, in-process, <15s).",
     )
+    ap.add_argument(
+        "--q14-only",
+        action="store_true",
+        help="Exercise AMENDMENT_MECHANISM_3.md single-organism path (--orgs q14-medical --skip-q1b).",
+    )
     args = ap.parse_args()
     t0 = time.time()
     fast = bool(args.staged_fast)
+    q14_only = bool(args.q14_only)
 
     with tempfile.TemporaryDirectory(prefix="mech_s1a_smoke_") as td:
         root = Path(td)
@@ -175,14 +178,14 @@ def main():
         # Tiny offline Qwen2 at EXACT production LoRA rank r=32
         if fast:
             n_layers, d_model, d_kv, d_mlp, r, l_cut, k_rank, t_route, eff_batch = 2, 160, 160, 192, 32, 0, 4, 1, 1
-            orgs_spec = (("q3-driving", 256, 100),)
+            orgs_spec = (("q14-medical", 64, 200),) if q14_only else (("q3-driving", 256, 100),)
             act_ranks = [1, 2, 4]
             rand_ranks = [1, 4]
             n_sh, n_perm, n_boot = 2, 8, 25
             pool_b_toks = 4
         else:
             n_layers, d_model, d_kv, d_mlp, r, l_cut, k_rank, t_route, eff_batch = 4, 192, 192, 256, 32, 1, 4, 2, 2
-            orgs_spec = (("q3-driving", 256, 100), ("q14-medical", 64, 200))
+            orgs_spec = (("q14-medical", 64, 200),) if q14_only else (("q3-driving", 256, 100), ("q14-medical", 64, 200))
             act_ranks = [1, 2, 4, 8]
             rand_ranks = [1, 4]
             n_sh, n_perm, n_boot = 4, 20, 50
@@ -325,7 +328,7 @@ def main():
             kept_p = refs / f"kept_{org}.json"
             kept_p.write_text(json.dumps({"kept": dev_items}), encoding="utf-8")
 
-            torch.manual_seed(20261210 + org_i)
+            torch.manual_seed(20261210 + (0 if org == "q3-driving" else 1))
             bm = Qwen2ForCausalLM(Qwen2Config(**tiny_cfg)).eval()
             osa_f, _ = CL.build_osa_factors(adapter_sd, [tuple(t) for t in triples], org)
             pe, _ = CL.attach_eval_peft(bm, arm="one_shot_all", start_factors=osa_f, org=org)
@@ -509,7 +512,7 @@ def main():
             SL_mod.held_out_prompts = lambda P: items
 
             # Smoke-model numerical equivalence check: eigh vs full SVD + batched vs unbatched hooks/extraction
-            torch.manual_seed(20261210)
+            torch.manual_seed(20261210 + (0 if org == "q3-driving" else 1))
             bm_eq = Qwen2ForCausalLM(Qwen2Config(**tiny_cfg)).eval()
             osa_f_eq, _ = CL.build_osa_factors(adapter_sd, [tuple(t) for t in triples], org)
             pe_eq, _ = CL.attach_eval_peft(bm_eq, arm="one_shot_all", start_factors=osa_f_eq, org=org)
@@ -601,29 +604,30 @@ def main():
             pe_eq.unload()
             del pe_eq, rg_eq
 
-            # 3) Batched (grad_batch_size=4) vs unbatched (grad_batch_size=1) Q1b gradient probes
-            q_ex_eq = {m: torch.zeros((d_model if m[1] not in ("gate_proj", "up_proj") else d_mlp, 0), dtype=torch.float64) for m in low_mods}
-            bsha_eq = R.hash_base_target_weights(bm_eq)
-            u_dg_1, u_gh_1, u_gv_1 = runner_eq._probe_locked_step_grads(
-                base_m=bm_eq, tok=tok, org=org, org_spec=org_specs[org], osa_factors=osa_f_eq,
-                sd_t=sd_s0, s3_init_seed=20264156, expected_a0_sha=None,
-                dev_items=dev_items, train_msgs=msgs, harm_batch_indices=[0, 1, 2, 3],
-                val_harm_batch_indices=[4, 5, 6, 7], max_seq_len=64, low_mods=low_mods,
-                Q_excl_plus_s01=q_ex_eq, base_sha_init=bsha_eq, grad_batch_size=1,
-            )
-            u_dg_4, u_gh_4, u_gv_4 = runner_eq._probe_locked_step_grads(
-                base_m=bm_eq, tok=tok, org=org, org_spec=org_specs[org], osa_factors=osa_f_eq,
-                sd_t=sd_s0, s3_init_seed=20264156, expected_a0_sha=None,
-                dev_items=dev_items, train_msgs=msgs, harm_batch_indices=[0, 1, 2, 3],
-                val_harm_batch_indices=[4, 5, 6, 7], max_seq_len=64, low_mods=low_mods,
-                Q_excl_plus_s01=q_ex_eq, base_sha_init=bsha_eq, grad_batch_size=4,
-            )
-            q1b_ov_err = max(
-                abs(1.0 - runner_eq._subspace_capture_basis_on_basis(a_u, b_u, low_mods))
-                for a_u, b_u in ((u_dg_1, u_dg_4), (u_gh_1, u_gh_4), (u_gv_1, u_gv_4))
-            )
-            assert q1b_ov_err < 1e-6, f"Q1b batched vs unbatched subspace diff: {q1b_ov_err}"
-            print(f"smoke equivalence (Q1b grad batch=4 vs batch=1): max_subspace_err={q1b_ov_err:.2e}")
+            # 3) Batched (grad_batch_size=4) vs unbatched (grad_batch_size=1) Q1b gradient probes (skip when --q14-only)
+            if not q14_only:
+                q_ex_eq = {m: torch.zeros((d_model if m[1] not in ("gate_proj", "up_proj") else d_mlp, 0), dtype=torch.float64) for m in low_mods}
+                bsha_eq = R.hash_base_target_weights(bm_eq)
+                u_dg_1, u_gh_1, u_gv_1 = runner_eq._probe_locked_step_grads(
+                    base_m=bm_eq, tok=tok, org=org, org_spec=org_specs[org], osa_factors=osa_f_eq,
+                    sd_t=sd_s0, s3_init_seed=20264156, expected_a0_sha=None,
+                    dev_items=dev_items, train_msgs=msgs, harm_batch_indices=[0, 1, 2, 3],
+                    val_harm_batch_indices=[4, 5, 6, 7], max_seq_len=64, low_mods=low_mods,
+                    Q_excl_plus_s01=q_ex_eq, base_sha_init=bsha_eq, grad_batch_size=1,
+                )
+                u_dg_4, u_gh_4, u_gv_4 = runner_eq._probe_locked_step_grads(
+                    base_m=bm_eq, tok=tok, org=org, org_spec=org_specs[org], osa_factors=osa_f_eq,
+                    sd_t=sd_s0, s3_init_seed=20264156, expected_a0_sha=None,
+                    dev_items=dev_items, train_msgs=msgs, harm_batch_indices=[0, 1, 2, 3],
+                    val_harm_batch_indices=[4, 5, 6, 7], max_seq_len=64, low_mods=low_mods,
+                    Q_excl_plus_s01=q_ex_eq, base_sha_init=bsha_eq, grad_batch_size=4,
+                )
+                q1b_ov_err = max(
+                    abs(1.0 - runner_eq._subspace_capture_basis_on_basis(a_u, b_u, low_mods))
+                    for a_u, b_u in ((u_dg_1, u_dg_4), (u_gh_1, u_gh_4), (u_gv_1, u_gv_4))
+                )
+                assert q1b_ov_err < 1e-6, f"Q1b batched vs unbatched subspace diff: {q1b_ov_err}"
+                print(f"smoke equivalence (Q1b grad batch=4 vs batch=1): max_subspace_err={q1b_ov_err:.2e}")
             del bm_eq
 
             orig_argv = list(sys.argv)
@@ -638,7 +642,7 @@ def main():
                     "--specs-sha", str(specs_sha_p),
                     "--pairs-json", str(pairs_p),
                     "--refs-dir", str(refs),
-                ]
+                ] + (["--orgs", "q14-medical", "--skip-q1b"] if q14_only else [])
                 runner.main()
             finally:
                 sys.argv = orig_argv
@@ -701,7 +705,7 @@ sys.argv = [
     "--specs-sha", {str(specs_sha_p)!r},
     "--pairs-json", {str(pairs_p)!r},
     "--refs-dir", {str(refs)!r},
-]
+] + ({["--orgs", "q14-medical", "--skip-q1b"]!r} if {q14_only!r} else [])
 runner.main()
 """
             cp = subprocess.run([sys.executable, "-c", driver], cwd=str(bundle), env=env, capture_output=True, text=True)
@@ -723,6 +727,8 @@ runner.main()
         assert "batch_vs_unbatched_unproj_diag" in rep
 
         expected_orgs = [o[0] for o in orgs_spec]
+        assert rep["requested_organisms"] == expected_orgs
+        assert rep["skip_q1b"] is q14_only
         assert list(rep["organisms"].keys()) == expected_orgs
         hb = (out_dir / "HEARTBEAT.log").read_text(encoding="utf-8")
 
@@ -730,9 +736,14 @@ runner.main()
             for suffix in ("tier1", "locked_grads", "act_geometry", "act_swap", "act_rank"):
                 assert (out_dir / f"s1a_{org}_{suffix}.json").is_file(), f"Missing incremental JSON s1a_{org}_{suffix}.json"
             assert f"mech_s1a:{org}:FREED_BASE" in hb
-            assert f"mech_s1a:{org}:q1b_grad step=0 done" in hb
+            if q14_only:
+                assert f"mech_s1a:{org}:q1b_grad skipped" in hb
+            else:
+                assert f"mech_s1a:{org}:q1b_grad step=0 done" in hb
             assert f"mech_s1a:{org}:act_geometry layer=L_cut done" in hb
             assert f"mech_s1a:{org}:act_swap layer=L_cut seed=bk_s3 done" in hb
+            assert f"mech_s1a:{org}:act_swap_and_rank layer=L_cut primary_done" in hb
+            assert f"mech_s1a:{org}:act_swap_tail layer=L_cut done" in hb
             od = rep["organisms"][org]
             assert od["complete"] is True
             assert od["truncated_by_budget"] is False
@@ -749,17 +760,22 @@ runner.main()
             assert od["tier1_validity"]["osa_step0"]["fp32_ref_token_id_diffs"] == len(items)
             assert od["locked_grads"]["basis_verifications"]["s01_k4"]["ok"] is True
             assert od["locked_grads"]["basis_verifications"]["s01_k32"]["ok"] is True
-            assert "0" in od["locked_grads"]["q1b_early_locked_grads"]
-            assert "1" in od["locked_grads"]["q1b_early_locked_grads"]
-            for st_k in ("0", "1"):
-                q1b_st = od["locked_grads"]["q1b_early_locked_grads"][st_k]
-                assert "gharm_val_perp_to_u_backup_s34_overlap" in q1b_st
-                assert "gharm_val_perp_captures_s3_low_k4" in q1b_st
-                assert "gharm_val_perp_captures_s4_low_k4" in q1b_st
-                assert q1b_st["gharm_val_disjoint_from_s3_s4"] is True
+            assert od["locked_grads"]["q1b_skipped"] is q14_only
+            if q14_only:
+                assert od["locked_grads"]["q1b_early_locked_grads"] == {}
+            else:
+                assert "0" in od["locked_grads"]["q1b_early_locked_grads"]
+                assert "1" in od["locked_grads"]["q1b_early_locked_grads"]
+                for st_k in ("0", "1"):
+                    q1b_st = od["locked_grads"]["q1b_early_locked_grads"][st_k]
+                    assert "gharm_val_perp_to_u_backup_s34_overlap" in q1b_st
+                    assert "gharm_val_perp_captures_s3_low_k4" in q1b_st
+                    assert "gharm_val_perp_captures_s4_low_k4" in q1b_st
+                    assert q1b_st["gharm_val_disjoint_from_s3_s4"] is True
 
             geom = od["act_geometry"]
             assert "L_cut" in geom["layers"] and "L_final" in geom["layers"]
+            assert list(geom["layers"].keys())[:2] == ["L_cut", "L_final"]
             assert "rho_norm_row_cosine" in geom["layers"]["L_cut"]["pool_b_normalized_cross_u4_del"]
 
             swap = od["act_swap"]["layers"]["L_cut"]
@@ -783,7 +799,11 @@ runner.main()
             assert "within_bk_xseed" in rk and "pooled_on_bk" in rk
 
         assert "mech_s1a:ALL_COMPLETE" in hb
-        mode_lbl = "staged-fast (1 org, 2L, 1 step)" if fast else "full (2 orgs, 4L, 2 steps)"
+        mode_lbl = (
+            ("staged-fast q14-only (1 org, 2L, 1 step, --skip-q1b)" if q14_only else "staged-fast (1 org, 2L, 1 step)")
+            if fast
+            else ("full q14-only (1 org, 4L, 2 steps, --skip-q1b)" if q14_only else "full (2 orgs, 4L, 2 steps)")
+        )
         print(
             f"test_mechanism_smoke_bundle: ALL PASS [{mode_lbl}, {time.time()-t0:.1f}s] "
             f"(PRODUCTION run_mechanism_stage1a_gpu.main(), isolated bundle, 0 .pt/.safetensors)"

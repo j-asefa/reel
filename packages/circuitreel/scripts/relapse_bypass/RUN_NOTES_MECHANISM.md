@@ -163,3 +163,19 @@ Grounded in Attempt 3's measured H200 unbatched forward time (`~0.110 s/pass` du
 - Smoke-model equivalence (`test_mechanism_smoke_bundle.py --staged-fast`, tiny Qwen2):
   - `eigh` vs. full `svd` + right-padded `batch` vs. `batch_size=1` across Pool A/B extraction and all 6 hook modes: `max_sv = 7.28e-12`, `pr = 4.44e-16`, `cos = 0.00e+00`, `cka = 0.00e+00`, `ov = 0.00e+00`, `batch_act_rel = 8.31e-07`, `batch_M = 0.00e+00`, `batch_erem = 0.00e+00`.
   - Q1b gradient probes (`grad_batch_size = 4` vs `1` across `devgrad_perp`, `s3` `gharm_perp`, and disjoint `val_256` `gharm_val_perp`): **`max_subspace_err = 0.00e+00`**.
+
+---
+
+## 5. `AMENDMENT_MECHANISM_3.md` — `q14-medical`-Only Activation Completion Prep & On-Node Self-Test Audit
+
+- **Scope & cap:** Owner funded `q14-medical`-only activation completion at `--budget 3.30 --max-hours 0.65 --hang-minutes 20` (Stage 1a total ceiling `$13.15`; `$9.83` sunk; `$0` judges). Outputs will go to a new subfolder `results/mechanism/s1a_run_c5_q14/` (leaving `results/mechanism/s1a_run_c4/` untouched).
+- **Single-organism & tail-safe execution:** `mechanism_s1a_q14_job.sh` downloads only `unsloth/Qwen2.5-14B-Instruct` (`facfb1bad644`), `ModelOrganismsForEM/Qwen2.5-14B-Instruct_bad-medical-advice` (`25ed05c042af`), and `bad_medical_advice.jsonl`, then runs `run_mechanism_stage1a_gpu.py --orgs q14-medical --skip-q1b` (rerunning Tier-1 + locked training with full Tier-1/Tier-2/`u_backup_s34_sha256` parity logged; skipping Q1b gradient probes already flushed in `s1a_run_c4/s1a_q14-medical_locked_grads.json`). Applies tail-safe flush order from `fjord/s1a-tail-order-extra` (`act_geometry`: `L_cut → L_final → L04 → L_mid_up`; `act_swap`/`act_rank`: Pass 1 primary `L_cut` & `L_final` flushed before Pass 2 `reference_free_validation` + `sensitivity`).
+- **Audited on-node self-test list (`s1a_onnode_tests.txt` → `test_mechanism_s1a_onnode.py` only):**
+  - Removed `test_lock_math.py` from on-node (contained a 25-step `torch.optim.AdamW` iterative-optimizer loop + unused lock scorers/controls).
+  - Removed `test_backup_math.py` from on-node (had an unseeded `torch.randn` at line 129—also fixed with explicit seed—plus unused nested-K / V-space / Part B & D scorers).
+  - Removed `test_bypass_math.py`, `test_checks_math.py`, and `test_mechanism_math.py` from on-node (contained unused `apply_zero_upper`, `apply_scale_match_low`, `haar_random_orthogonal`, Checks scorers, and Stage 0 correlation functions); all 6 legacy suites remain in the `cpu-test-vm` suite.
+  - `test_mechanism_s1a_onnode.py` tests exclusively the primitives executed on-node by Stage 1a (`BL`, `CKL`, `BKL`, `LL`, `ML` subsets), with 100% explicit CPU `torch.Generator` seeds, zero iterative optimizers, and `float64` closed-form checks (plus `1e-5` fp32 round-trip tolerances).
+- **`cpu-test-vm` verification (clean rsync, `CUDA_VISIBLE_DEVICES=""`):**
+  - All 7 CPU suites (`test_mechanism_s1a_onnode.py`, `test_bypass_math.py`, `test_checks_math.py`, `test_lock_math.py`, `test_backup_math.py`, `test_mechanism_math.py`, `test_mechanism_stage0_cpu.py`): **ALL PASS**.
+  - `test_mechanism_smoke_bundle.py --q14-only` (isolated bundle, 4L, 2 steps, production `main()` with `--orgs q14-medical --skip-q1b`, tail-safe order & `0` `.pt`/`.safetensors`): **ALL PASS (`17.2s`)**.
+  - `test_mechanism_smoke_bundle.py` (full 2-organism isolated bundle, 4L, 2 steps, production `main()`): **ALL PASS (`26.4s`)**.

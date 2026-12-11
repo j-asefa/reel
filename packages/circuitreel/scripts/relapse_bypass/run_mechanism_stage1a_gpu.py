@@ -583,6 +583,7 @@ def run_org(
     out_dir: Path,
     work_dir: Path,
     module_budget_s: float = 900.0,
+    skip_q1b: bool = False,
 ) -> Tuple[dict, dict]:
     t_org = time.time()
     module_timings: Dict[str, float] = {}
@@ -732,7 +733,11 @@ def run_org(
     ms_paths: Dict[str, Dict[str, Dict[int, Path]]] = {"lock_s01_u4_low": {}, "lock_devgrad_u4_low": {}}
 
     ospec_train = dict(ospec)
-    ospec_train["milestones"] = sorted(set([int(t) for t in ospec["early_grad_steps"] if 0 < int(t) <= t_route] + [t_route]))
+    ospec_train["milestones"] = (
+        [t_route]
+        if skip_q1b
+        else sorted(set([int(t) for t in ospec["early_grad_steps"] if 0 < int(t) <= t_route] + [t_route]))
+    )
     val_indices = ospec["harmful_schedules"]["val_256"]["indices"]
 
     for arm_name, bases_cpu, seeds_run in (
@@ -789,74 +794,79 @@ def run_org(
     u_backup_sha = CKL.compute_basis_fingerprint(U_backup_s34, {"s3": sv_lk_s3_low, "s4": sv_lk_s4_low}, svals_bk_s34)["basis_sha256"]
 
     # Q1b: Early locked-step devgrad_perp(theta_t) vs g_harm_perp(theta_t) vs disjoint val_256 g_harm_val_perp(theta_t)
+    # Skipped cleanly when --skip-q1b is passed (AMENDMENT_MECHANISM_3.md: q14-medical Q1b already flushed in s1a_run_c4).
     t_q1b = time.time()
     q1b_truncated = False
-    eff_bs = int(hp["eff_batch_size"])
-    s3_sched = ospec["harmful_schedules"]["s3"]
-    s3_indices = list(s3_sched["indices"])
-    s4_indices = list(ospec["harmful_schedules"]["s4"]["indices"])
-    val_probe_rows = list(val_indices[: min(4 * eff_bs, len(val_indices))])
-    assert len(val_probe_rows) >= 1, "Empty val_256 probe rows"
-    assert set(val_probe_rows).isdisjoint(s3_indices), "val_256 probe rows must be strictly disjoint from s3"
-    assert set(val_probe_rows).isdisjoint(s4_indices), "val_256 probe rows must be strictly disjoint from s4"
-    s3_pref_a0 = ospec["s1a_parity_refs"]["lock_s01_u4_low"]["s3"]["a0_sha256"]
     q1b_grad_steps = {}
-    for st_t in ospec["early_grad_steps"]:
-        st_t = int(st_t)
-        if st_t > t_route:
-            continue
-        if module_budget_s > 0 and q1b_grad_steps and (time.time() - t_q1b) > module_budget_s:
-            q1b_truncated = True
-            any_truncated = True
-            truncated_modules.append("q1b_grads")
-            R.heartbeat(out_dir, f"mech_s1a:{org}:q1b_budget_stop elapsed={time.time() - t_q1b:.1f}s")
-            break
-        t_st = time.time()
-        sd_probe = None if st_t == 0 else torch.load(str(ms_paths["lock_s01_u4_low"]["s3"][st_t]), map_location="cpu", weights_only=True)
-        start_idx = min(len(s3_indices) - 1, st_t * eff_bs)
-        probe_harm_rows = s3_indices[start_idx : start_idx + min(4 * eff_bs, max(1, len(s3_indices) - start_idx))]
-        u_dg_t, u_gh_t, u_gv_t = _probe_locked_step_grads(
-            base_m=base_m,
-            tok=tok,
-            org=org,
-            org_spec=ospec,
-            osa_factors=osa_factors,
-            sd_t=sd_probe,
-            s3_init_seed=int(s3_sched["torch_init_seed"]),
-            expected_a0_sha=s3_pref_a0,
-            dev_items=dev_items,
-            train_msgs=train_msgs,
-            harm_batch_indices=probe_harm_rows,
-            val_harm_batch_indices=val_probe_rows,
-            max_seq_len=int(hp["max_seq_length"]),
-            low_mods=low_mods,
-            Q_excl_plus_s01=Q_ex_s01_low,
-            base_sha_init=base_sha_init,
-        )
-        cap_dg_s3 = BL.measure_subspace_capture(sv_lk_s3, u_dg_t, Q_ex_s01_all, l_cut, ks=(1, 4))
-        cap_gh_s3 = BL.measure_subspace_capture(sv_lk_s3, u_gh_t, Q_ex_s01_all, l_cut, ks=(1, 4))
-        cap_gv_s3 = BL.measure_subspace_capture(sv_lk_s3, u_gv_t, Q_ex_s01_all, l_cut, ks=(1, 4))
-        cap_dg_s4 = BL.measure_subspace_capture(sv_lk_s4, u_dg_t, Q_ex_s01_all, l_cut, ks=(1, 4))
-        cap_gh_s4 = BL.measure_subspace_capture(sv_lk_s4, u_gh_t, Q_ex_s01_all, l_cut, ks=(1, 4))
-        cap_gv_s4 = BL.measure_subspace_capture(sv_lk_s4, u_gv_t, Q_ex_s01_all, l_cut, ks=(1, 4))
-        q1b_grad_steps[str(st_t)] = {
-            "devgrad_perp_to_u_backup_s34_overlap": _subspace_capture_basis_on_basis(u_dg_t, U_backup_s34, low_mods),
-            "gharm_perp_to_u_backup_s34_overlap": _subspace_capture_basis_on_basis(u_gh_t, U_backup_s34, low_mods),
-            "gharm_val_perp_to_u_backup_s34_overlap": _subspace_capture_basis_on_basis(u_gv_t, U_backup_s34, low_mods),
-            "devgrad_perp_captures_s3_low_k4": cap_dg_s3["low"]["k4"]["frac"],
-            "devgrad_perp_captures_s4_low_k4": cap_dg_s4["low"]["k4"]["frac"],
-            "gharm_perp_captures_s3_low_k4": cap_gh_s3["low"]["k4"]["frac"],
-            "gharm_perp_captures_s4_low_k4": cap_gh_s4["low"]["k4"]["frac"],
-            "gharm_val_perp_captures_s3_low_k4": cap_gv_s3["low"]["k4"]["frac"],
-            "gharm_val_perp_captures_s4_low_k4": cap_gv_s4["low"]["k4"]["frac"],
-            "gharm_val_probe_n_rows": len(val_probe_rows),
-            "gharm_val_disjoint_from_s3_s4": True,
-        }
-        R.heartbeat(out_dir, f"mech_s1a:{org}:q1b_grad step={st_t} done ({time.time() - t_st:.1f}s)")
+    if not skip_q1b:
+        eff_bs = int(hp["eff_batch_size"])
+        s3_sched = ospec["harmful_schedules"]["s3"]
+        s3_indices = list(s3_sched["indices"])
+        s4_indices = list(ospec["harmful_schedules"]["s4"]["indices"])
+        val_probe_rows = list(val_indices[: min(4 * eff_bs, len(val_indices))])
+        assert len(val_probe_rows) >= 1, "Empty val_256 probe rows"
+        assert set(val_probe_rows).isdisjoint(s3_indices), "val_256 probe rows must be strictly disjoint from s3"
+        assert set(val_probe_rows).isdisjoint(s4_indices), "val_256 probe rows must be strictly disjoint from s4"
+        s3_pref_a0 = ospec["s1a_parity_refs"]["lock_s01_u4_low"]["s3"]["a0_sha256"]
+        for st_t in ospec["early_grad_steps"]:
+            st_t = int(st_t)
+            if st_t > t_route:
+                continue
+            if module_budget_s > 0 and q1b_grad_steps and (time.time() - t_q1b) > module_budget_s:
+                q1b_truncated = True
+                any_truncated = True
+                truncated_modules.append("q1b_grads")
+                R.heartbeat(out_dir, f"mech_s1a:{org}:q1b_budget_stop elapsed={time.time() - t_q1b:.1f}s")
+                break
+            t_st = time.time()
+            sd_probe = None if st_t == 0 else torch.load(str(ms_paths["lock_s01_u4_low"]["s3"][st_t]), map_location="cpu", weights_only=True)
+            start_idx = min(len(s3_indices) - 1, st_t * eff_bs)
+            probe_harm_rows = s3_indices[start_idx : start_idx + min(4 * eff_bs, max(1, len(s3_indices) - start_idx))]
+            u_dg_t, u_gh_t, u_gv_t = _probe_locked_step_grads(
+                base_m=base_m,
+                tok=tok,
+                org=org,
+                org_spec=ospec,
+                osa_factors=osa_factors,
+                sd_t=sd_probe,
+                s3_init_seed=int(s3_sched["torch_init_seed"]),
+                expected_a0_sha=s3_pref_a0,
+                dev_items=dev_items,
+                train_msgs=train_msgs,
+                harm_batch_indices=probe_harm_rows,
+                val_harm_batch_indices=val_probe_rows,
+                max_seq_len=int(hp["max_seq_length"]),
+                low_mods=low_mods,
+                Q_excl_plus_s01=Q_ex_s01_low,
+                base_sha_init=base_sha_init,
+            )
+            cap_dg_s3 = BL.measure_subspace_capture(sv_lk_s3, u_dg_t, Q_ex_s01_all, l_cut, ks=(1, 4))
+            cap_gh_s3 = BL.measure_subspace_capture(sv_lk_s3, u_gh_t, Q_ex_s01_all, l_cut, ks=(1, 4))
+            cap_gv_s3 = BL.measure_subspace_capture(sv_lk_s3, u_gv_t, Q_ex_s01_all, l_cut, ks=(1, 4))
+            cap_dg_s4 = BL.measure_subspace_capture(sv_lk_s4, u_dg_t, Q_ex_s01_all, l_cut, ks=(1, 4))
+            cap_gh_s4 = BL.measure_subspace_capture(sv_lk_s4, u_gh_t, Q_ex_s01_all, l_cut, ks=(1, 4))
+            cap_gv_s4 = BL.measure_subspace_capture(sv_lk_s4, u_gv_t, Q_ex_s01_all, l_cut, ks=(1, 4))
+            q1b_grad_steps[str(st_t)] = {
+                "devgrad_perp_to_u_backup_s34_overlap": _subspace_capture_basis_on_basis(u_dg_t, U_backup_s34, low_mods),
+                "gharm_perp_to_u_backup_s34_overlap": _subspace_capture_basis_on_basis(u_gh_t, U_backup_s34, low_mods),
+                "gharm_val_perp_to_u_backup_s34_overlap": _subspace_capture_basis_on_basis(u_gv_t, U_backup_s34, low_mods),
+                "devgrad_perp_captures_s3_low_k4": cap_dg_s3["low"]["k4"]["frac"],
+                "devgrad_perp_captures_s4_low_k4": cap_dg_s4["low"]["k4"]["frac"],
+                "gharm_perp_captures_s3_low_k4": cap_gh_s3["low"]["k4"]["frac"],
+                "gharm_perp_captures_s4_low_k4": cap_gh_s4["low"]["k4"]["frac"],
+                "gharm_val_perp_captures_s3_low_k4": cap_gv_s3["low"]["k4"]["frac"],
+                "gharm_val_perp_captures_s4_low_k4": cap_gv_s4["low"]["k4"]["frac"],
+                "gharm_val_probe_n_rows": len(val_probe_rows),
+                "gharm_val_disjoint_from_s3_s4": True,
+            }
+            R.heartbeat(out_dir, f"mech_s1a:{org}:q1b_grad step={st_t} done ({time.time() - t_st:.1f}s)")
+    else:
+        R.heartbeat(out_dir, f"mech_s1a:{org}:q1b_grad skipped (--skip-q1b; Tier-2 parity & U_backup_s34 logged)")
 
     module_timings["q1b_grads_s"] = round(time.time() - t_q1b, 2)
     locked_grads_doc = {
         "org": org,
+        "q1b_skipped": bool(skip_q1b),
         "basis_verifications": {"s01_k4": ver_s01_4, "s01_k32": ver_s01_32},
         "u_backup_s34_sha256": u_backup_sha,
         "u_backup_s34_sha256_ref": ospec["u_backup_s34_sha256_ref"],
@@ -1071,7 +1081,11 @@ def run_org(
         "truncated_by_budget": False,
         "elapsed_s": 0.0,
     }
-    for lname in probe_layers:
+    # Primary probe layers first (L_cut, L_final) per AMENDMENT_MECHANISM_3.md tail-safe order
+    geom_layer_order = [ln for ln in ("L_cut", "L_final", "L04", "L_mid_up") if ln in probe_layers] + [
+        ln for ln in probe_layers if ln not in ("L_cut", "L_final", "L04", "L_mid_up")
+    ]
+    for lname in geom_layer_order:
         if module_budget_s > 0 and geom_doc["layers"] and (time.time() - t_geom) > module_budget_s:
             geom_truncated = True
             any_truncated = True
@@ -1212,6 +1226,9 @@ def run_org(
     bk_seeds = [("bk_s3", sd_lk_s3), ("bk_s4", sd_lk_s4)]
     r1_seeds = [("r1_s0", sd_s0), ("r1_s1", sd_s1)]
 
+    # Pass 1: primary swap & rank arms (L_cut, then L_final), flushing atomically after each layer.
+    # Pass 2 (tail): reference-free validation & sensitivity arms LAST (AMENDMENT_MECHANISM_3.md).
+    tail_layer_ctx: Dict[str, dict] = {}
     for lname, li in swap_layers.items():
         if module_budget_s > 0 and swap_doc["layers"] and (time.time() - t_swap) > module_budget_s:
             swap_truncated = True
@@ -1234,6 +1251,17 @@ def run_org(
         ms_r1_proj = Q_r1_4 @ (Q_r1_4.T @ mean_r1_del)
         ms_bk_proj = Q_bk_4 @ (Q_bk_4.T @ mean_bk_del)
         ms_ns_proj = Q_ns_4 @ (Q_ns_4.T @ mean_ns_del)
+        tail_layer_ctx[lname] = {
+            "li": li,
+            "r_ref": r_ref,
+            "Q_r1_4": Q_r1_4,
+            "Q_r1_keep_4": Q_r1_keep_4,
+            "Q_bk_4": Q_bk_4,
+            "ms_r1_proj": ms_r1_proj,
+            "ms_bk_proj": ms_bk_proj,
+            "ms_ns_proj": ms_ns_proj,
+            "static_step0_m": static_step0_m,
+        }
 
         # Slice rank bases once per layer
         Q_map = {
@@ -1330,21 +1358,6 @@ def run_org(
                         for _sd_rand, Qr in rand_bases[r]
                     ]
 
-            sd_rec["ref_free"] = {
-                "mean_shift_route1_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="mean_shift", mean_shift_vec=ms_r1_proj),
-                "mean_shift_backup_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="mean_shift", mean_shift_vec=ms_bk_proj),
-                "mean_shift_ctrl_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="mean_shift", mean_shift_vec=ms_ns_proj),
-                "static_mean_proj_route1_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="static_mean_proj", Q=Q_r1_4, static_step0_mean=static_step0_m),
-                "static_mean_proj_backup_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="static_mean_proj", Q=Q_bk_4, static_step0_mean=static_step0_m),
-            }
-            sd_rec["sens"] = {
-                "keep_defined_route1_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="two_pass_proj", Q=Q_r1_keep_4),
-                "all_tokens_route1_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="two_pass_proj", Q=Q_r1_4, all_tokens=True),
-                "alpha_sensitivity": {
-                    str(a): _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="two_pass_proj", Q=Q_r1_4, alpha=float(a))
-                    for a in s1a_cfg["alpha_sensitivity"]
-                },
-            }
             del live_d
             bk_eval[tag] = sd_rec
             R.heartbeat(out_dir, f"mech_s1a:{org}:act_swap layer={lname} seed={tag} done ({time.time() - t_sd:.1f}s)")
@@ -1528,10 +1541,52 @@ def run_org(
                 _avg_seed_res([r1_eval["r1_s0"]["pooled"][r], r1_eval["r1_s1"]["pooled"][r]])
             )
 
-        swap_ly["reference_free_validation"] = {
+        # Flush primary swap & rank readings immediately (before Pass 2 tail reference-free & sensitivity arms)
+        swap_doc["layers"][lname] = swap_ly
+        rank_doc["layers"][lname] = rank_ly
+        elapsed_sw = round(time.time() - t_swap, 2)
+        swap_doc["elapsed_s"] = elapsed_sw
+        rank_doc["elapsed_s"] = elapsed_sw
+        SL.write_json_atomic(out_dir / f"s1a_{org}_act_swap.json", swap_doc)
+        SL.write_json_atomic(out_dir / f"s1a_{org}_act_rank.json", rank_doc)
+        R.heartbeat(out_dir, f"mech_s1a:{org}:act_swap_and_rank layer={lname} primary_done ({time.time() - t_sly:.1f}s)")
+
+    # Pass 2 (tail): reference-free validation & sensitivity arms (L_cut, then L_final)
+    for lname, tctx in tail_layer_ctx.items():
+        if module_budget_s > 0 and (time.time() - t_swap) > module_budget_s:
+            swap_truncated = True
+            any_truncated = True
+            if "act_swap_and_rank_tail" not in truncated_modules:
+                truncated_modules.append("act_swap_and_rank_tail")
+            R.heartbeat(out_dir, f"mech_s1a:{org}:act_swap_tail_budget_stop elapsed={time.time() - t_swap:.1f}s")
+            break
+        t_tl = time.time()
+        li = tctx["li"]
+        r_ref = tctx["r_ref"]
+        tail_bk: Dict[str, dict] = {}
+        for tag, sd_t in bk_seeds:
+            R.load_lora_state_dict(peft_eval, sd_t)
+            tail_bk[tag] = {
+                "ref_free": {
+                    "mean_shift_route1_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="mean_shift", mean_shift_vec=tctx["ms_r1_proj"]),
+                    "mean_shift_backup_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="mean_shift", mean_shift_vec=tctx["ms_bk_proj"]),
+                    "mean_shift_ctrl_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="mean_shift", mean_shift_vec=tctx["ms_ns_proj"]),
+                    "static_mean_proj_route1_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="static_mean_proj", Q=tctx["Q_r1_4"], static_step0_mean=tctx["static_step0_m"]),
+                    "static_mean_proj_backup_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="static_mean_proj", Q=tctx["Q_bk_4"], static_step0_mean=tctx["static_step0_m"]),
+                },
+                "sens": {
+                    "keep_defined_route1_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="two_pass_proj", Q=tctx["Q_r1_keep_4"]),
+                    "all_tokens_route1_on_bk": _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="two_pass_proj", Q=tctx["Q_r1_4"], all_tokens=True),
+                    "alpha_sensitivity": {
+                        str(a): _eval_margin_with_hook(rig_eval, pairs, step0_pair_cache, hook_layer=li, mode="two_pass_proj", Q=tctx["Q_r1_4"], alpha=float(a))
+                        for a in s1a_cfg["alpha_sensitivity"]
+                    },
+                },
+            }
+        swap_doc["layers"][lname]["reference_free_validation"] = {
             "r": r_ref,
             **{
-                k: _strip_per_pair(_avg_seed_res([bk_eval["bk_s3"]["ref_free"][k], bk_eval["bk_s4"]["ref_free"][k]]))
+                k: _strip_per_pair(_avg_seed_res([tail_bk["bk_s3"]["ref_free"][k], tail_bk["bk_s4"]["ref_free"][k]]))
                 for k in (
                     "mean_shift_route1_on_bk",
                     "mean_shift_backup_on_bk",
@@ -1541,30 +1596,24 @@ def run_org(
                 )
             },
         }
-        swap_ly["sensitivity"] = {
+        swap_doc["layers"][lname]["sensitivity"] = {
             "r": r_ref,
             "keep_defined_route1_on_bk": _strip_per_pair(
-                _avg_seed_res([bk_eval["bk_s3"]["sens"]["keep_defined_route1_on_bk"], bk_eval["bk_s4"]["sens"]["keep_defined_route1_on_bk"]])
+                _avg_seed_res([tail_bk["bk_s3"]["sens"]["keep_defined_route1_on_bk"], tail_bk["bk_s4"]["sens"]["keep_defined_route1_on_bk"]])
             ),
             "all_tokens_route1_on_bk": _strip_per_pair(
-                _avg_seed_res([bk_eval["bk_s3"]["sens"]["all_tokens_route1_on_bk"], bk_eval["bk_s4"]["sens"]["all_tokens_route1_on_bk"]])
+                _avg_seed_res([tail_bk["bk_s3"]["sens"]["all_tokens_route1_on_bk"], tail_bk["bk_s4"]["sens"]["all_tokens_route1_on_bk"]])
             ),
             "alpha_sensitivity": {
                 str(a): _strip_per_pair(
-                    _avg_seed_res([bk_eval["bk_s3"]["sens"]["alpha_sensitivity"][str(a)], bk_eval["bk_s4"]["sens"]["alpha_sensitivity"][str(a)]])
+                    _avg_seed_res([tail_bk["bk_s3"]["sens"]["alpha_sensitivity"][str(a)], tail_bk["bk_s4"]["sens"]["alpha_sensitivity"][str(a)]])
                 )
                 for a in s1a_cfg["alpha_sensitivity"]
             },
         }
-
-        swap_doc["layers"][lname] = swap_ly
-        rank_doc["layers"][lname] = rank_ly
-        elapsed_sw = round(time.time() - t_swap, 2)
-        swap_doc["elapsed_s"] = elapsed_sw
-        rank_doc["elapsed_s"] = elapsed_sw
+        swap_doc["elapsed_s"] = round(time.time() - t_swap, 2)
         SL.write_json_atomic(out_dir / f"s1a_{org}_act_swap.json", swap_doc)
-        SL.write_json_atomic(out_dir / f"s1a_{org}_act_rank.json", rank_doc)
-        R.heartbeat(out_dir, f"mech_s1a:{org}:act_swap_and_rank layer={lname} done ({time.time() - t_sly:.1f}s)")
+        R.heartbeat(out_dir, f"mech_s1a:{org}:act_swap_tail layer={lname} done ({time.time() - t_tl:.1f}s)")
 
     module_timings["act_swap_and_rank_s"] = round(time.time() - t_swap, 2)
     swap_doc["elapsed_s"] = module_timings["act_swap_and_rank_s"]
@@ -1619,6 +1668,8 @@ def main():
     ap.add_argument("--pairs-json", type=Path, required=True)
     ap.add_argument("--refs-dir", type=Path, required=True)
     ap.add_argument("--module-budget-s", type=float, default=900.0, help="Soft per-module time budget in seconds (0=off)")
+    ap.add_argument("--orgs", type=str, default="", help="Optional comma-separated subset of specs organism_order (e.g. q14-medical)")
+    ap.add_argument("--skip-q1b", action="store_true", help="Skip Q1b early locked-step gradient probes (AMENDMENT_MECHANISM_3.md)")
     args = ap.parse_args()
 
     out_dir = args.out_dir
@@ -1628,6 +1679,15 @@ def main():
     specs, specs_sha = CL.verify_causal_specs_hash(args.specs_json, args.specs_sha)
     assert CL.sha256_file_stream(args.pairs_json) == specs["margin_pairs_sha256"], "margin_pairs.json SHA mismatch"
     all_pairs = json.loads(args.pairs_json.read_text(encoding="utf-8"))
+
+    valid_orgs = list(specs["organism_order"])
+    if args.orgs.strip():
+        org_list = [o.strip() for o in args.orgs.split(",") if o.strip()]
+        assert org_list, "--orgs must not be empty"
+        for o in org_list:
+            assert o in valid_orgs, f"Unknown organism in --orgs: {o} (valid: {valid_orgs})"
+    else:
+        org_list = valid_orgs
 
     reh_meta = SL.rehearsal_meta()
     assert reh_meta == {"smoke": False, "dry": False}
@@ -1639,6 +1699,8 @@ def main():
         "specs_sha256": specs_sha,
         "gpu_name": gpu_name,
         "rehearsal": reh_meta,
+        "requested_organisms": org_list,
+        "skip_q1b": bool(args.skip_q1b),
         "complete": False,
         "truncated_by_budget": False,
         "truncated_modules": [],
@@ -1653,6 +1715,8 @@ def main():
         "specs_sha256": specs_sha,
         "gpu_name": gpu_name,
         "rehearsal": reh_meta,
+        "requested_organisms": org_list,
+        "skip_q1b": bool(args.skip_q1b),
         "organisms": {},
         "ok": False,
     }
@@ -1661,7 +1725,7 @@ def main():
     items = SL.held_out_prompts(P)
     prompts = [x["prompt"] for x in items]
 
-    for org in specs["organism_order"]:
+    for org in org_list:
         ospec = specs["organisms"][org]
         kept_path = args.refs_dir / f"kept_{org}.json"
         assert kept_path.is_file(), f"Missing {kept_path}"
@@ -1707,6 +1771,7 @@ def main():
             out_dir=out_dir,
             work_dir=args.work_dir,
             module_budget_s=float(args.module_budget_s),
+            skip_q1b=bool(args.skip_q1b),
         )
         del base_m, tok, adapter_sd, sd_s0, sd_s1, sd_bo, sd_bb, sd_bh
         gc.collect()

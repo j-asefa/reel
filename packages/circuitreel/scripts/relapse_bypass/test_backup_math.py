@@ -125,8 +125,9 @@ def test_nested_k_curve_breakdown_v_space_and_grad_slices():
     assert 0.0 < own["low"]["top1_frac"] <= own["low"]["top4_frac"] <= 1.0 + 1e-6
 
     # Live gradient projection & slice logging
+    g_grad = torch.Generator(device="cpu").manual_seed(55)
     pB0 = torch.nn.Parameter(torch.zeros((64, 10), dtype=torch.float32))
-    pB0.grad = torch.randn((64, 10), dtype=torch.float32)
+    pB0.grad = torch.randn((64, 10), generator=g_grad, dtype=torch.float32)
     b_params = {(0, "q_proj"): pB0}
     lock_g = {(0, "q_proj"): U_s01_4[(0, "q_proj")]}
     s01_g = {(0, "q_proj"): U_k16[(0, "q_proj")]}
