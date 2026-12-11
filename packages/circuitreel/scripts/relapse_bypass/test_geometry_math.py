@@ -242,3 +242,94 @@ def test_spearman_pearson_and_factor_congruence():
     F_perm = F[:, [2, 0, 3, 1]] * torch.tensor([1.0, -1.0, -1.0, 1.0], dtype=torch.float64)
     cg = GL.factor_congruence_greedy(F, F_perm)
     assert abs(cg["mean_abs_cos"] - 1.0) < 1e-12
+
+
+def test_row_shuffled_fast_gram_matches_direct_dense_svd():
+    """Exact same-seed, same-draw parity between O(N) Fisher-Yates+Gram row_shuffled_factor_null and direct dense SVD."""
+    gen = torch.Generator().manual_seed(801)
+    d_out, d_in, r = 96, 64, 12
+    B = torch.randn((d_out, r), generator=gen, dtype=torch.float64)
+    A = torch.randn((r, d_in), generator=gen, dtype=torch.float64)
+    Q_ex, _ = torch.linalg.qr(torch.randn((d_out, 10), generator=gen, dtype=torch.float64), mode="reduced")
+    scale = 2.5
+    seed = 802
+    n_draws = 15
+
+    for Q_opt in (None, Q_ex):
+        fast = GL.row_shuffled_factor_null(B, A, scale=scale, Q_excl=Q_opt, n_draws=n_draws, seed=seed)
+
+        # Direct reference: identical numpy RNG permuted draws -> dense ((I - QQ^T) Bs) @ A -> direct svdvals
+        B_np = (B * scale).contiguous().numpy()
+        rng = np.random.default_rng(seed)
+        top1s_ref = []
+        eye_d = torch.eye(d_out, dtype=torch.float64)
+        P_perp = eye_d - Q_opt @ Q_opt.T if Q_opt is not None else None
+        for _ in range(n_draws):
+            Bs = torch.from_numpy(rng.permuted(B_np, axis=0))
+            dense = (P_perp @ Bs) @ A if P_perp is not None else Bs @ A
+            sv = torch.linalg.svdvals(dense)
+            top1s_ref.append(float(sv[0].item()))
+        arr_ref = np.array(top1s_ref, dtype=np.float64)
+        assert abs(fast["q99_sigma1"] - float(np.quantile(arr_ref, 0.99))) < 1e-11
+        assert abs(fast["q95_sigma1"] - float(np.quantile(arr_ref, 0.95))) < 1e-11
+        assert abs(fast["mean_sigma1"] - float(np.mean(arr_ref))) < 1e-11
+
+
+def test_precomputed_null3b_matches_direct_per_layer_haar():
+    """Exact same-seed parity between precompute_null3b_coords fast path and direct per-layer Haar rotation."""
+    gen = torch.Generator().manual_seed(901)
+    L, M, d_out, d_in, r = 4, 2, 48, 36, 6
+
+    # General (non-symmetric) 4-way tensor
+    B_list = [[torch.randn((d_out, r), generator=gen, dtype=torch.float64) for _ in range(M)] for _ in range(L)]
+    A_list = [[torch.randn((r, d_in), generator=gen, dtype=torch.float64) for _ in range(M)] for _ in range(L)]
+    ft = GL.FactoredTensor4D(L, M, d_out, d_in, B_list, A_list)
+
+    seed = 902
+    precomp = GL.precompute_null3b_coords(ft, rotate_input=True, symmetric_out_in=False)
+    fast_rot = GL.null3b_per_layer_haar_rotation(ft, seed=seed, rotate_input=True, symmetric_out_in=False, precomp=precomp)
+    direct_rot = GL.null3b_per_layer_haar_rotation(ft, seed=seed, rotate_input=True, symmetric_out_in=False, precomp=None)
+
+    # Independent direct reference using the exact same generator draws (without precompute_null3b_coords)
+    gen_ref = torch.Generator(device="cpu").manual_seed(seed)
+    for l in range(L):
+        Q_orig_b, _ = torch.linalg.qr(torch.cat([ft.B[l][0], ft.B[l][1]], dim=1), mode="reduced")
+        Z_b = torch.randn((d_out, Q_orig_b.shape[1]), generator=gen_ref, dtype=torch.float32)
+        Q_f32, _ = torch.linalg.qr(Z_b, mode="reduced")
+        Q_rand_b = Q_f32.to(torch.float64)
+        Lw = torch.linalg.cholesky(Q_rand_b.T @ Q_rand_b)
+        Q_rand_b = torch.linalg.solve_triangular(Lw, Q_rand_b.T, upper=False).T
+        assert torch.allclose(Q_rand_b.T @ Q_rand_b, torch.eye(Q_rand_b.shape[1], dtype=torch.float64), atol=1e-14)
+
+        Q_orig_a, _ = torch.linalg.qr(torch.cat([ft.A[l][0].T, ft.A[l][1].T], dim=1), mode="reduced")
+        Z_a = torch.randn((d_in, Q_orig_a.shape[1]), generator=gen_ref, dtype=torch.float32)
+        Qa_f32, _ = torch.linalg.qr(Z_a, mode="reduced")
+        Q_rand_a = Qa_f32.to(torch.float64)
+        Law = torch.linalg.cholesky(Q_rand_a.T @ Q_rand_a)
+        Q_rand_a = torch.linalg.solve_triangular(Law, Q_rand_a.T, upper=False).T
+
+        for m in range(M):
+            ref_B = Q_rand_b @ (Q_orig_b.T @ ft.B[l][m])
+            ref_A = (Q_rand_a @ (Q_orig_a.T @ ft.A[l][m].T)).T
+            assert torch.allclose(fast_rot.B[l][m], ref_B, atol=1e-12, rtol=1e-12)
+            assert torch.allclose(fast_rot.A[l][m], ref_A, atol=1e-12, rtol=1e-12)
+            assert torch.allclose(fast_rot.B[l][m], direct_rot.B[l][m], atol=1e-12, rtol=1e-12)
+            assert torch.allclose(fast_rot.A[l][m], direct_rot.A[l][m], atol=1e-12, rtol=1e-12)
+            sv_orig = torch.linalg.svdvals(ft.B[l][m] @ ft.A[l][m])
+            sv_fast = torch.linalg.svdvals(fast_rot.B[l][m] @ fast_rot.A[l][m])
+            assert torch.allclose(sv_orig, sv_fast, atol=1e-11)
+        assert torch.allclose(ft.B[l][0].T @ ft.B[l][1], fast_rot.B[l][0].T @ fast_rot.B[l][1], atol=1e-11)
+
+    # Symmetric T2c-style tensor (B=X, A=X^T)
+    X_list = [[torch.randn((d_out, r), generator=gen, dtype=torch.float64) for _ in range(M)] for _ in range(L)]
+    ft_sym = GL.FactoredTensor4D(L, M, d_out, d_out, X_list, [[x.T for x in row] for row in X_list])
+    pre_sym = GL.precompute_null3b_coords(ft_sym, rotate_input=True, symmetric_out_in=True)
+    fast_sym = GL.null3b_per_layer_haar_rotation(ft_sym, seed=903, rotate_input=True, symmetric_out_in=True, precomp=pre_sym)
+    direct_sym = GL.null3b_per_layer_haar_rotation(ft_sym, seed=903, rotate_input=True, symmetric_out_in=True, precomp=None)
+    for l in range(L):
+        for m in range(M):
+            assert torch.allclose(fast_sym.B[l][m], direct_sym.B[l][m], atol=1e-12, rtol=1e-12)
+            assert torch.allclose(fast_sym.A[l][m], fast_sym.B[l][m].T, atol=1e-12)
+            sv_o = torch.linalg.svdvals(ft_sym.B[l][m] @ ft_sym.A[l][m])
+            sv_f = torch.linalg.svdvals(fast_sym.B[l][m] @ fast_sym.A[l][m])
+            assert torch.allclose(sv_o, sv_f, atol=1e-11)

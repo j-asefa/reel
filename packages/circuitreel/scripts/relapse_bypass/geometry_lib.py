@@ -1232,9 +1232,10 @@ def null3b_per_layer_haar_rotation(
             Z_b = torch.randn((tensor.d_out, p_b), generator=gen, dtype=torch.float32)
             Q_f32, _ = torch.linalg.qr(Z_b, mode="reduced")
             Q_rand_b = Q_f32.to(torch.float64)
-            # Single Cholesky whitening guarantees Q^T Q == I to < 1e-15 in float64
+            # Single Cholesky whitening guarantees Q^T Q == I to < 1e-15 in float64:
+            # G = L L^T => (L^{-1} Q^T)(Q L^{-T}) = I
             L_w = torch.linalg.cholesky(Q_rand_b.T @ Q_rand_b)
-            Q_rand_b = torch.linalg.solve_triangular(L_w.T, Q_rand_b.T, upper=True).T
+            Q_rand_b = torch.linalg.solve_triangular(L_w, Q_rand_b.T, upper=False).T
             b_row = [Q_rand_b @ cb_row[m] if tensor.B[l][m].shape[1] > 0 else cb_row[m] for m in range(tensor.M)]
         else:
             b_row = list(tensor.B[l])
@@ -1248,7 +1249,7 @@ def null3b_per_layer_haar_rotation(
                 Qa_f32, _ = torch.linalg.qr(Z_a, mode="reduced")
                 Q_rand_a = Qa_f32.to(torch.float64)
                 La_w = torch.linalg.cholesky(Q_rand_a.T @ Q_rand_a)
-                Q_rand_a = torch.linalg.solve_triangular(La_w.T, Q_rand_a.T, upper=True).T
+                Q_rand_a = torch.linalg.solve_triangular(La_w, Q_rand_a.T, upper=False).T
                 a_row = [(Q_rand_a @ ca_row[m]).T if tensor.A[l][m].shape[0] > 0 else ca_row[m] for m in range(tensor.M)]
             else:
                 a_row = list(tensor.A[l])
