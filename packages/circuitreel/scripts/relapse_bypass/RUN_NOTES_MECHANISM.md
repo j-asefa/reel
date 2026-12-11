@@ -1,6 +1,8 @@
-# Run Notes — `PLAN_MECHANISM.md` Stage 0 + Stage 1a (`c830fec`)
+# Run Notes — `PLAN_MECHANISM.md` Stage 0 + Stage 1a (`c830fec` + `AMENDMENT_MECHANISM_1.md`)
 
 ## 1. Pre-Launch Verification Summary (Zero Spend, Zero Rental)
+
+- **Pre-launch amendment (`AMENDMENT_MECHANISM_1.md`, `2026-12-11`):** Records `stage1a_config.pool_b_tokens_per_prompt = 32` (`N = 2,560` rows per condition on both organisms; `N/r = 80.0 > 50` at `r = 32`) because 4 of 80 `q3-driving` `osa_step0_bf16` completions are shorter than 40 tokens (`min = 37`: `[37, 38, 39, 39, 40]`; `q14-medical` `min = 48`). Zero changes to Stage 1a code, arms, bars, or cap.
 
 1. **Programmatic specs build (`build_mechanism_specs.py`, run on `cpu-test-vm`):**
    - Built `results/mechanism/mechanism_specs.json` (SHA-256 `c049336a116de0e248395f2153d5d4f7859e4cf27b8a0654c7038d23a26d8132`, `0.7s`) with zero hand-typed measured floats and SHA-256 `source_reports` provenance across all 8 committed/Stage B source files (`backup_specs.json`, `backup_report.json`, `backup_postrun_analysis.json`, `ksweep_report.json`, `base_geometry_audit.json`, `nadaf_writecore_overlap.json`, `causal_specs.json`, `stage_b_specs.json`).
