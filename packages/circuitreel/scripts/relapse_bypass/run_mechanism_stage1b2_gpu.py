@@ -600,10 +600,13 @@ def run_org(
         SL.write_json_atomic(out_dir / f"s1b2_{org}_kcurve.json", kcurve_doc)
         R.heartbeat(out_dir, f"mech_s1b2:{org}:pass1 route={rname} done ({time.time() - t_r:.1f}s)")
 
+    # Pass 2 (like-for-like routes lfl_all / lfl_low only; native_all / native_low run shared + scale_ematch only)
+    lfl_ctxs = [rctx for rctx in primary_ctxs if rctx["name"].startswith("lfl_")]
+
     # Pass 2a: nonshared_oos_kK
     if module_budget_s <= 0 or (time.time() - t_kc) <= module_budget_s:
         t_c1 = time.time()
-        for rctx in primary_ctxs:
+        for rctx in lfl_ctxs:
             rname = rctx["name"]
             b_lcut = rctx["band_l_cut"]
             b_mods = rctx["band_mods"]
@@ -644,10 +647,10 @@ def run_org(
         kc_truncated = any_truncated = True
         truncated_modules.append("kcurve_nonshared_oos")
 
-    # Pass 2b: nonshared_own_ematch_kK (fail-soft)
+    # Pass 2b: nonshared_own_ematch_kK (fail-soft; lfl_all / lfl_low only)
     if module_budget_s <= 0 or (time.time() - t_kc) <= module_budget_s:
         t_c2 = time.time()
-        for rctx in primary_ctxs:
+        for rctx in lfl_ctxs:
             rname = rctx["name"]
             b_lcut = rctx["band_l_cut"]
             b_mods = rctx["band_mods"]
@@ -698,10 +701,10 @@ def run_org(
         kc_truncated = any_truncated = True
         truncated_modules.append("kcurve_nonshared_own_ematch")
 
-    # Pass 2c: rand_kK (3 fixed-seed nested draws)
+    # Pass 2c: rand_kK (3 fixed-seed nested draws; lfl_all / lfl_low only)
     if module_budget_s <= 0 or (time.time() - t_kc) <= module_budget_s:
         t_c3 = time.time()
-        for rctx in primary_ctxs:
+        for rctx in lfl_ctxs:
             rname = rctx["name"]
             b_lcut = rctx["band_l_cut"]
             b_mods = rctx["band_mods"]
@@ -777,12 +780,13 @@ def run_org(
     # Primary comparison target in Stage 1b: q14 -> route1 (st10); q3 -> route1_step20 (st20, step-matched!)
     s1b_primary_ref = "route1_step20" if "route1_step20" in s1b_kc["routes"] else "route1"
     for rname in ("lfl_all", "lfl_low", "native_all", "native_low"):
+        is_lfl = rname.startswith("lfl_")
         kcurve_doc["comparisons"][f"{rname}_vs_{s1b_primary_ref}"] = _compare_vs_s1b(
-            s1b_primary_ref, kcurve_doc["routes"][rname], apply_tree=True
+            s1b_primary_ref, kcurve_doc["routes"][rname], apply_tree=is_lfl
         )
         if s1b_primary_ref != "route1":
             kcurve_doc["comparisons"][f"{rname}_vs_route1_step5"] = _compare_vs_s1b(
-                "route1", kcurve_doc["routes"][rname], apply_tree=True
+                "route1", kcurve_doc["routes"][rname], apply_tree=is_lfl
             )
         kcurve_doc["comparisons"][f"{rname}_vs_backup_descriptive"] = _compare_vs_s1b(
             "backup", kcurve_doc["routes"][rname], apply_tree=False
@@ -790,7 +794,7 @@ def run_org(
 
     kcurve_doc["registered_reading_lfl_all"] = kcurve_doc["comparisons"][f"lfl_all_vs_{s1b_primary_ref}"]["per_token_primary"]["reading"]
     kcurve_doc["registered_reading_lfl_low"] = kcurve_doc["comparisons"][f"lfl_low_vs_{s1b_primary_ref}"]["per_token_primary"]["reading"]
-    kcurve_doc["registered_reading_native_all_cross_regime"] = kcurve_doc["comparisons"][f"native_all_vs_{s1b_primary_ref}"]["per_token_primary"]["reading"]
+    kcurve_doc["registered_reading_native_all_cross_regime"] = "descriptive_only (native regime: shared + scale_ematch)"
 
     SL.write_json_atomic(out_dir / f"s1b2_{org}_kcurve.json", kcurve_doc)
     R.heartbeat(
@@ -862,23 +866,25 @@ def run_org(
                     },
                     "margin": mg_sc,
                 }
-            # rand at k_max (3 draws) so Step 1 classifier prerequisite runs cleanly
-            draw_docs, draw_e = [], []
-            for di in range(n_rand_draws):
-                U_rd = S1B.build_rand_k_basis(
-                    d_out_b, excl_b, b_lcut, seed_offset=int(ospec["rand_seed_offsets"][cname]), draw_idx=di, k=k_max
-                )
-                sd_rd, meta_rd = BL.apply_left_projection(sd_s2_cmp, sv_s2_cmp, U_rd, f"{cname}_rand_k{k_max}_d{di}")
-                draw_e.append(float(meta_rd["energy_removed_frac"]))
-                R.load_lora_state_dict(peft_eval, sd_rd)
-                mg_rd, _ = S1B.eval_unbatched_margin_and_kl(rig_eval, pairs, unproj_ref_logprobs=ref_lps_cmp)
-                draw_docs.append(mg_rd)
-            crd["rand"][str(k_max)] = {
-                "projection": {"n_draws": n_rand_draws, "mean_energy_removed_frac_total": round(sum(draw_e) / max(1, len(draw_e)), 8)},
-                "margin": _avg_margin_docs(draw_docs),
-            }
+            # rand at k_max (3 draws) for like-for-like companions only; native runs shared + scale_ematch only
+            is_lfl_cmp = cname.startswith("companion_lfl_")
+            if is_lfl_cmp:
+                draw_docs, draw_e = [], []
+                for di in range(n_rand_draws):
+                    U_rd = S1B.build_rand_k_basis(
+                        d_out_b, excl_b, b_lcut, seed_offset=int(ospec["rand_seed_offsets"][cname]), draw_idx=di, k=k_max
+                    )
+                    sd_rd, meta_rd = BL.apply_left_projection(sd_s2_cmp, sv_s2_cmp, U_rd, f"{cname}_rand_k{k_max}_d{di}")
+                    draw_e.append(float(meta_rd["energy_removed_frac"]))
+                    R.load_lora_state_dict(peft_eval, sd_rd)
+                    mg_rd, _ = S1B.eval_unbatched_margin_and_kl(rig_eval, pairs, unproj_ref_logprobs=ref_lps_cmp)
+                    draw_docs.append(mg_rd)
+                crd["rand"][str(k_max)] = {
+                    "projection": {"n_draws": n_rand_draws, "mean_energy_removed_frac_total": round(sum(draw_e) / max(1, len(draw_e)), 8)},
+                    "margin": _avg_margin_docs(draw_docs),
+                }
             kcurve_doc["companion_routes"][cname] = crd
-            kcurve_doc["companion_comparisons"][f"{cname}_vs_route1"] = _compare_vs_s1b("route1", crd, apply_tree=True)
+            kcurve_doc["companion_comparisons"][f"{cname}_vs_route1"] = _compare_vs_s1b("route1", crd, apply_tree=is_lfl_cmp)
 
         del ref_lps_cmp
         R.heartbeat(out_dir, f"mech_s1b2:{org}:pass3_companion_done ({time.time() - t_p3:.1f}s)")

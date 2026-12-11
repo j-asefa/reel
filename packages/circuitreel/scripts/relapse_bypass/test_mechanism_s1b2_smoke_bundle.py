@@ -520,6 +520,11 @@ runner.main()
                 assert (out_dir / f"s1b2_{org}_{suf}.json").is_file()
             kc = rep["organisms"][org]["kcurve"]
             assert set(kc["routes"].keys()) == {"lfl_all", "lfl_low", "native_all", "native_low"}
+            for rn in ("lfl_all", "lfl_low"):
+                assert kc["routes"][rn]["nonshared_oos"] and kc["routes"][rn]["rand"]
+            for rn in ("native_all", "native_low"):
+                assert kc["routes"][rn]["shared"] and kc["routes"][rn]["scale_ematch"]
+                assert not kc["routes"][rn]["nonshared_oos"] and not kc["routes"][rn]["nonshared_own_ematch"] and not kc["routes"][rn]["rand"]
             assert kc["pass3_companion_ran"] is True
             assert set(kc["companion_routes"].keys()) == {"companion_lfl_all", "companion_lfl_low", "companion_native_all"}
             if stdout_check:
