@@ -48,10 +48,16 @@ def build_pooled_nested_basis(
     *,
     k: int = 32,
     rel_sv_tol: float = 1e-7,
+    orth_tol: float = 1e-10,
+    basis_tag: str = "pooled",
+    org: str = "",
+    failures_out: Optional[List[dict]] = None,
 ) -> Tuple[Dict[Tuple[int, str], torch.Tensor], Dict[Tuple[int, str], torch.Tensor]]:
     """Build pooled top-k basis in perp(exclude_U), bit-identical to CKL.build_pooled_s01_basis
     whenever numerical_rank(F) >= k, and safe against QR nullspace leakage when rank(F) < k
     (e.g. nonshared_oos at K=32 where span(sv_a, sv_b) perp U_shared_32 has rank <= 32).
+    Fail-soft: if orthogonality to exclude_U still exceeds orth_tol after two re-orthogonalisation
+    passes, records the module in failures_out, drops that module from the basis, and continues.
     """
     basis: Dict[Tuple[int, str], torch.Tensor] = {}
     svals: Dict[Tuple[int, str], torch.Tensor] = {}
@@ -88,13 +94,29 @@ def build_pooled_nested_basis(
         U_k = CKL.canonicalize_basis_signs((Qf @ Uc)[:, :kk])
         if Qex is not None and Qex.numel() > 0 and Qex.shape[1] > 0:
             orth_err = float((Qex.T @ U_k).abs().max().item())
-            if orth_err >= 1e-10:
+            if orth_err >= float(orth_tol):
                 U_p = U_k - Qex @ (Qex.T @ U_k)
                 U_p = U_p - Qex @ (Qex.T @ U_p)
                 U_k, _ = torch.linalg.qr(U_p, mode="reduced")
                 U_k = CKL.canonicalize_basis_signs(U_k)
                 orth_err = float((Qex.T @ U_k).abs().max().item())
-            assert orth_err < 1e-10, f"pooled basis not orthogonal to exclude_U on {mod_k}: {orth_err}"
+            if orth_err >= float(orth_tol):
+                if failures_out is not None:
+                    failures_out.append(
+                        {
+                            "org": org,
+                            "basis": basis_tag,
+                            "layer": int(mod_k[0]),
+                            "proj": str(mod_k[1]),
+                            "check": "pooled_basis_orth_fail_soft",
+                            "orth_err": float(orth_err),
+                            "orth_tol": float(orth_tol),
+                            "action": "dropped_module_from_basis",
+                        }
+                    )
+                basis[mod_k] = torch.empty((sv_a[mod_k][0].shape[0], 0), dtype=torch.float64)
+                svals[mod_k] = torch.empty((0,), dtype=torch.float64)
+                continue
         basis[mod_k] = U_k
         svals[mod_k] = sc[:kk]
     return basis, svals
@@ -107,6 +129,11 @@ def build_nonshared_oos_basis(
     U_shared_k: Dict[Tuple[int, str], torch.Tensor],
     l_cut: int,
     k: int,
+    *,
+    orth_tol: float = 1e-10,
+    basis_tag: str = "nonshared_oos",
+    org: str = "",
+    failures_out: Optional[List[dict]] = None,
 ) -> Tuple[Dict[Tuple[int, str], torch.Tensor], Dict[Tuple[int, str], torch.Tensor]]:
     """Control 1: exact same fit-split (a, b), exact same rank K (capped at numerical rank),
     in perp(exclude_U + U_shared_k)."""
@@ -115,7 +142,17 @@ def build_nonshared_oos_basis(
         for m in sv_a
         if m[0] <= l_cut
     }
-    return build_pooled_nested_basis(sv_a, sv_b, Q_excl, l_cut, k=int(k))
+    return build_pooled_nested_basis(
+        sv_a,
+        sv_b,
+        Q_excl,
+        l_cut,
+        k=int(k),
+        orth_tol=orth_tol,
+        basis_tag=basis_tag,
+        org=org,
+        failures_out=failures_out,
+    )
 
 
 def build_rand_k_basis(

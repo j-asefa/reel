@@ -251,6 +251,27 @@ def test_s1b_pooled_nested_basis_bit_identity_and_rank_deficiency():
         assert float((Q_ex[m].T @ u_ns12[m]).abs().max().item()) < 1e-10
         assert float((u_sh12[m].T @ u_ns12[m]).abs().max().item()) < 1e-10
 
+    # 4. Fail-soft orthogonality check: when orth_err >= orth_tol after two re-orth passes, record & drop module
+    fail_log = []
+    u_fs, s_fs = S1B.build_pooled_nested_basis(
+        sv_a, sv_b, Q_ex, l_cut, k=8, orth_tol=0.0, basis_tag="backup_s34", org="q14-medical", failures_out=fail_log
+    )
+    assert len(fail_log) == len(mods), f"Expected {len(mods)} fail-soft records, got {len(fail_log)}"
+    for m, rec in zip(sorted(mods), fail_log):
+        assert u_fs[m].shape == (80, 0) and s_fs[m].numel() == 0
+        assert rec["org"] == "q14-medical" and rec["basis"] == "backup_s34"
+        assert rec["layer"] == m[0] and rec["proj"] == m[1]
+        assert rec["check"] == "pooled_basis_orth_fail_soft"
+        assert rec["action"] == "dropped_module_from_basis" and rec["orth_err"] >= 0.0
+
+    ns_fail_log = []
+    u_ns_fs, _ = S1B.build_nonshared_oos_basis(
+        sv_a, sv_b, Q_ex, u_sh12, l_cut, k=4, orth_tol=0.0, basis_tag="backup_nonshared_oos_k4", org="q3-driving", failures_out=ns_fail_log
+    )
+    assert len(ns_fail_log) == len(mods)
+    for m in mods:
+        assert u_ns_fs[m].shape == (80, 0)
+
 
 def main():
     test_s1b_weight_bases_and_four_controls()

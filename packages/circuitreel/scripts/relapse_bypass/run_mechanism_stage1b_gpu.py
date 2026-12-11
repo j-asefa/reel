@@ -198,7 +198,9 @@ def run_org(
     sv_s0_low = {m: sv_s0[m] for m in low_mods}
     sv_s1_low = {m: sv_s1[m] for m in low_mods}
 
-    U_r1_32, svals_r1_32 = S1B.build_pooled_nested_basis(sv_s0_low, sv_s1_low, U_em_ben_low, l_cut, k=k_max)
+    U_r1_32, svals_r1_32 = S1B.build_pooled_nested_basis(
+        sv_s0_low, sv_s1_low, U_em_ben_low, l_cut, k=k_max, basis_tag="route1_s01", org=org, failures_out=analysis_check_failures
+    )
     U_s01_4 = {m: U_r1_32[m][:, :k_lock] for m in low_mods}
     svals_4 = {m: svals_r1_32[m][:k_lock] for m in low_mods}
     fp_s01_4 = CKL.compute_basis_fingerprint(U_s01_4, {"s0": sv_s0_low, "s1": sv_s1_low}, svals_4)
@@ -218,6 +220,9 @@ def run_org(
             U_em_ben_low,
             l_cut,
             k=k_max,
+            basis_tag="route1_step20_s01",
+            org=org,
+            failures_out=analysis_check_failures,
         )
 
     # ------------------------------------------------------------------
@@ -325,7 +330,9 @@ def run_org(
     sv_s3_low = {m: sv_s3[m] for m in low_mods}
     sv_s4_low = {m: sv_s4[m] for m in low_mods}
 
-    U_bk_32, svals_bk_32 = S1B.build_pooled_nested_basis(sv_s3_low, sv_s4_low, Q_ex_bk_low, l_cut, k=k_max)
+    U_bk_32, svals_bk_32 = S1B.build_pooled_nested_basis(
+        sv_s3_low, sv_s4_low, Q_ex_bk_low, l_cut, k=k_max, basis_tag="backup_s34", org=org, failures_out=analysis_check_failures
+    )
     U_bk_4 = {m: U_bk_32[m][:, :k_lock] for m in low_mods}
     u_bk_sha = CKL.compute_basis_fingerprint(U_bk_4, {"s3": sv_s3_low, "s4": sv_s4_low}, {m: svals_bk_32[m][:k_lock] for m in low_mods})["basis_sha256"]
 
@@ -499,7 +506,15 @@ def run_org(
             for k in ks:
                 Uk = {m: rctx["U_shared_32"][m][:, :k] for m in low_mods}
                 U_ns_oos, _ = S1B.build_nonshared_oos_basis(
-                    rctx["sv_fit_a"], rctx["sv_fit_b"], rctx["excl_low"], Uk, l_cut, k=k
+                    rctx["sv_fit_a"],
+                    rctx["sv_fit_b"],
+                    rctx["excl_low"],
+                    Uk,
+                    l_cut,
+                    k=k,
+                    basis_tag=f"{rname}_nonshared_oos_k{k}",
+                    org=org,
+                    failures_out=analysis_check_failures,
                 )
                 ns_ranks = [int(U_ns_oos[m].shape[1]) for m in low_mods]
                 sd_ns, meta_ns = BL.apply_left_projection(rctx["sd"], rctx["sv"], U_ns_oos, f"{rname}_nonshared_oos_k{k}")
@@ -712,6 +727,9 @@ def run_org(
         "truncated_by_budget": any_truncated,
         "truncated_modules": truncated_modules,
         "analysis_check_failures": analysis_check_failures,
+        "pooled_basis_orth_dropped_modules": sum(
+            1 for item in analysis_check_failures if item.get("check") == "pooled_basis_orth_fail_soft"
+        ),
         "module_budget_s": module_budget_s,
         "module_timings_s": module_timings,
         "base_weights_sha256": base_sha_init,
@@ -770,6 +788,7 @@ def main():
         "truncated_by_budget": False,
         "truncated_modules": [],
         "analysis_check_failures": [],
+        "pooled_basis_orth_dropped_modules": 0,
         "module_budget_s": float(args.module_budget_s),
         "organisms": {},
     }
@@ -845,6 +864,9 @@ def main():
         report["analysis_check_failures"] = [
             item for v in report["organisms"].values() for item in v.get("analysis_check_failures", [])
         ]
+        report["pooled_basis_orth_dropped_modules"] = sum(
+            1 for item in report["analysis_check_failures"] if item.get("check") == "pooled_basis_orth_fail_soft"
+        )
         vg_doc["organisms"][org] = vg_org
         SL.write_json_atomic(out_dir / "validity_gate.json", vg_doc)
         SL.write_json_atomic(out_dir / "mechanism_s1b_report.json", report)
@@ -866,6 +888,9 @@ def main():
     report["analysis_check_failures"] = [
         item for v in report["organisms"].values() for item in v.get("analysis_check_failures", [])
     ]
+    report["pooled_basis_orth_dropped_modules"] = sum(
+        1 for item in report["analysis_check_failures"] if item.get("check") == "pooled_basis_orth_fail_soft"
+    )
     SL.write_json_atomic(out_dir / "validity_gate.json", vg_doc)
     SL.write_json_atomic(out_dir / "mechanism_s1b_report.json", report)
     R.heartbeat(out_dir, "mech_s1b:ALL_COMPLETE")
