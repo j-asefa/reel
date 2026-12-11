@@ -110,11 +110,30 @@ def test_type_p_and_test2_signflip():
     g = torch.Generator(device="cpu").manual_seed(55)
     n_p = 40
     fold_of_prompt = torch.arange(n_p) % 5
+    # 4 paired clusters (8 prompts) that share a domain indicator & alternating [short, long] col + 32 singletons
     cluster_of_prompt = torch.tensor([i // 2 if i < 8 else i - 4 for i in range(n_p)], dtype=torch.long)
-    G_p = torch.randn((n_p, 4), generator=g)
-    Z_p = G_p @ torch.randn((4, 4), generator=g) + 0.1 * torch.randn((n_p, 4), generator=g)
-    p_res = EL.perm_test1_type_p(G_p, Z_p, fold_of_prompt, cluster_of_prompt, lam=1.0, obs_r2=0.80, n_perm=500, seed=7)
-    assert p_res["p_raw"] < 0.01
+    G_p = torch.zeros((n_p, 3), dtype=torch.float32)
+    G_p[:8, 0] = 1.0  # shared domain indicator for all paired prompts
+    G_p[:8:2, 1] = -1.0  # short half of each pair
+    G_p[1:8:2, 1] = 1.0  # long half of each pair
+    G_p[8:, 2] = 1.0
+    Z_p = G_p @ torch.tensor([[2.0, 0.0, 0.0, 0.0], [0.0, 2.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0]]) + 0.2 * torch.randn((n_p, 4), generator=g)
+    # Build token-level Z with large within-prompt variance to test exact sst_within scaling
+    p_idx = torch.repeat_interleave(torch.arange(n_p, dtype=torch.long), 10)
+    Z_tok = Z_p[p_idx] + 2.0 * torch.randn((n_p * 10, 4), generator=g)
+    # Recompute exact empirical Z_p and sst_within
+    Z_p_emp = torch.zeros_like(Z_p)
+    Z_p_emp.index_add_(0, p_idx, Z_tok)
+    Z_p_emp /= 10.0
+    w_tok = EL.prompt_equal_weights(p_idx).to(torch.float64)
+    pw = float(w_tok.sum().item()) / float(n_p)
+    dw = Z_tok.to(torch.float64) - Z_p_emp[p_idx].to(torch.float64)
+    sst_within = float((w_tok[:, None] * (dw * dw)).sum().item())
+    cv_obs = EL.evr_ridge_5fold_cv(G_p[p_idx], Z_tok, p_idx, fold_of_prompt, cluster_of_prompt, lambdas=(10.0,))
+    p_res = EL.perm_test1_type_p(G_p, Z_p_emp, fold_of_prompt, cluster_of_prompt, lam=10.0, obs_r2=cv_obs["r2_cv"], sst_within=sst_within, prompt_weight=pw, n_perm=500, seed=7)
+    assert abs(p_res["r2_identity"] - cv_obs["r2_cv"]) < 1e-5, f"Identity mismatch: {p_res['r2_identity']} vs {cv_obs['r2_cv']}"
+    assert p_res["null_mean"] <= 0.005, f"Paired-cluster Type-P null leaked signal: {p_res}"
+    assert p_res["p_raw"] < 0.01, f"True Type-P signal should pass: {p_res}, obs={cv_obs['r2_cv']}"
 
     s_shared = torch.full((36,), 0.40) + 0.05 * torch.randn(36, generator=g)
     s_ctrl = torch.full((36,), 0.10) + 0.05 * torch.randn(36, generator=g)

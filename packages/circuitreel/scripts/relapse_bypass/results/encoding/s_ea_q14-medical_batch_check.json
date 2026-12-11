@@ -1,0 +1,53 @@
+{
+  "org": "q14-medical",
+  "model": "stage_b_s0",
+  "batch_size": 4,
+  "seq_lengths": [
+    80,
+    271,
+    314,
+    555
+  ],
+  "diffs": {
+    "eot_logit": {
+      "n_elems": 1220,
+      "max_abs_diff": 0.625,
+      "mean_abs_diff": 0.04265971574626985,
+      "rel_l2_diff": 0.011977076613900997,
+      "min_cosine": 0.9999293937538342,
+      "mean_cosine": 0.9999293937538342
+    },
+    "next_token_entropy": {
+      "n_elems": 1220,
+      "max_abs_diff": 0.25,
+      "mean_abs_diff": 0.016254039035468806,
+      "rel_l2_diff": 0.016571392148843674,
+      "min_cosine": 0.9998630985453117,
+      "mean_cosine": 0.9998630985453117
+    },
+    "o1_act_r1": {
+      "n_elems": 39040,
+      "max_abs_diff": 0.3125,
+      "mean_abs_diff": 0.007952553794154379,
+      "rel_l2_diff": 0.0005696662713364559,
+      "min_cosine": 0.9999980125048394,
+      "mean_cosine": 0.999999883389663
+    },
+    "o1_write_r1": {
+      "n_elems": 39040,
+      "max_abs_diff": 0.002197265625,
+      "mean_abs_diff": 7.753030045843515e-05,
+      "rel_l2_diff": 0.0008698098063808593,
+      "min_cosine": 0.9999968297149789,
+      "mean_cosine": 0.9999997174992618
+    },
+    "o2_act_r1": {
+      "n_elems": 4880,
+      "max_abs_diff": 2.046875,
+      "mean_abs_diff": 0.0830782702711762,
+      "rel_l2_diff": 0.001387840917491266,
+      "min_cosine": 0.9981835427980906,
+      "mean_cosine": 0.9999917169873042
+    }
+  }
+}

@@ -554,19 +554,32 @@ def perm_test1_type_p(
     cluster_of_prompt: torch.Tensor,
     lam: float,
     obs_r2: float,
+    sst_within: float = 0.0,
+    prompt_weight: float = 1.0,
     n_perm: int = 20000,
     seed: int = 20261211,
 ) -> dict:
-    """Exact cluster-atomic prompt-label permutation null for Type-P variables."""
+    """Exact cluster-atomic prompt-label permutation null for Type-P variables.
+
+    Algebraically matches token-level prompt-equal weighted 5-fold ridge CV (`evr_ridge_5fold_cv`)
+    at fixed `lam` where each prompt has total weight `prompt_weight = N_tok / n_prompts`:
+        lam_eff    = lam / prompt_weight
+        sst_tok(b) = sst_within + prompt_weight * ||C_cv Z_b||_F^2
+        sse_tok(b) = sst_within + prompt_weight * ||R_cv Z_b||_F^2
+        r2_tok(b)  = prompt_weight * (||C_cv Z_b||_F^2 - ||R_cv Z_b||_F^2) / sst_tok(b)
+    where `C_cv` applies exact per-fold train-mean centering and `R_cv = C_cv - H_cv`.
+    Clusters (singletons and paired short/long prompts) are permuted together across all
+    prompt positions (with random within-pair order flip) so paired prompts never stay
+    trapped on their own domain/length columns.
+    """
     n_p, p_dim = G_prompt.shape
     Zp = Z_prompt.to(torch.float32)
-    Zp = Zp - Zp.mean(dim=0, keepdim=True)
-    sst = float((Zp * Zp).sum().item())
-    if sst <= 1e-12:
-        return {"p_raw": 1.0, "n_exceed": n_perm, "n_perm": n_perm, "null_mean": 0.0, "null_p95": 0.0}
-
-    # Precompute exact 5-fold linear CV operator H_cv [n_p, n_p]
     Gp = G_prompt.to(torch.float32)
+    pw = max(float(prompt_weight), 1e-12)
+    lam_eff = float(lam) / pw
+
+    # Precompute exact per-fold centering operator C_cv and residual operator R_cv = C_cv - H_cv
+    C_cv = torch.zeros((n_p, n_p), dtype=torch.float32)
     H_cv = torch.zeros((n_p, n_p), dtype=torch.float32)
     eye = torch.eye(p_dim, dtype=torch.float32)
     for f in range(5):
@@ -574,43 +587,58 @@ def perm_test1_type_p(
         te = ~tr
         if not te.any() or not tr.any():
             continue
-        W = torch.linalg.solve(Gp[tr].T @ Gp[tr] + float(lam) * eye, Gp[tr].T)
-        # Assign explicitly using index tensors so view assignment never silently drops
         te_idx = torch.where(te)[0]
         tr_idx = torch.where(tr)[0]
-        H_cv[te_idx[:, None], tr_idx[None, :]] = Gp[te] @ W
-    R_mat = torch.eye(n_p, dtype=torch.float32) - H_cv
+        n_tr = float(tr_idx.numel())
+        # Centering on test fold: Z_te - mean(Z_tr)
+        C_cv[te_idx, te_idx] = 1.0
+        C_cv[te_idx[:, None], tr_idx[None, :]] = -1.0 / n_tr
+        # Centering on train fold: (I - 11^T / n_tr) Z_tr
+        C_tr = torch.eye(int(tr_idx.numel()), dtype=torch.float32) - (1.0 / n_tr)
+        W = torch.linalg.solve(Gp[tr].T @ Gp[tr] + lam_eff * eye, Gp[tr].T)
+        H_cv[te_idx[:, None], tr_idx[None, :]] = (Gp[te] @ W) @ C_tr
+    R_cv = C_cv - H_cv
 
-    # Group prompts by atomic cluster (keeps short/long pairs intact!)
+    # Identity-permutation R^2 check (matches evr_ridge_5fold_cv at fixed lam identically)
+    sst_b0 = pw * float(((C_cv @ Zp) ** 2).sum().item())
+    sse_b0 = pw * float(((R_cv @ Zp) ** 2).sum().item())
+    if float(sst_within) + sst_b0 <= 1e-12:
+        return {"p_raw": 1.0, "n_exceed": n_perm, "n_perm": n_perm, "null_mean": 0.0, "null_p95": 0.0, "r2_identity": 0.0}
+    r2_identity = (sst_b0 - sse_b0) / (float(sst_within) + sst_b0)
+
+    # Group prompts by atomic cluster (singletons and length-controlled pairs)
     clusters_by_id: Dict[int, List[int]] = {}
     for pi in range(n_p):
         cid = int(cluster_of_prompt[pi].item())
         clusters_by_id.setdefault(cid, []).append(pi)
-    # Separate singletons and pairs so permuting within same-size cluster sets keeps exact n_p
-    groups_by_size: Dict[int, List[List[int]]] = {}
-    for cid in sorted(clusters_by_id.keys()):
-        members = clusters_by_id[cid]
-        groups_by_size.setdefault(len(members), []).append(members)
+    cluster_list: List[List[int]] = [clusters_by_id[cid] for cid in sorted(clusters_by_id.keys())]
+    n_clusters = len(cluster_list)
 
     gen = torch.Generator(device="cpu").manual_seed(seed)
     null_r2s = torch.empty(n_perm, dtype=torch.float32)
+    sst_w = float(sst_within)
     chunk = 1000
     for s in range(0, n_perm, chunk):
         c_sz = min(chunk, n_perm - s)
         perm_idx = torch.empty((c_sz, n_p), dtype=torch.long)
         for b in range(c_sz):
-            p_map = torch.arange(n_p, dtype=torch.long)
-            for sz, glist in groups_by_size.items():
-                ng = len(glist)
-                order = torch.randperm(ng, generator=gen).tolist()
-                for dst_i, src_i in enumerate(order):
-                    for dm, sm in zip(glist[dst_i], glist[src_i]):
-                        p_map[dm] = sm
-            perm_idx[b] = p_map
+            order = torch.randperm(n_clusters, generator=gen).tolist()
+            flips = torch.randint(0, 2, (n_clusters,), generator=gen).tolist()
+            flat: List[int] = []
+            for ci, fl in zip(order, flips):
+                members = cluster_list[ci]
+                if len(members) == 2 and fl == 1:
+                    flat.append(members[1])
+                    flat.append(members[0])
+                else:
+                    flat.extend(members)
+            perm_idx[b] = torch.tensor(flat, dtype=torch.long)
         Zb = Zp[perm_idx]  # [c_sz, n_p, d]
-        resid = torch.einsum("ij,cjd->cid", R_mat, Zb)
-        sse_b = (resid * resid).sum(dim=(1, 2))
-        null_r2s[s : s + c_sz] = 1.0 - sse_b / sst
+        cent_b = torch.einsum("ij,cjd->cid", C_cv, Zb)
+        resid_b = torch.einsum("ij,cjd->cid", R_cv, Zb)
+        sst_b = pw * (cent_b * cent_b).sum(dim=(1, 2))
+        sse_b = pw * (resid_b * resid_b).sum(dim=(1, 2))
+        null_r2s[s : s + c_sz] = (sst_b - sse_b) / (sst_w + sst_b).clamp_min(1e-12)
 
     n_exceed = int((null_r2s >= float(obs_r2) - 1e-12).sum().item())
     return {
@@ -619,6 +647,7 @@ def perm_test1_type_p(
         "n_perm": int(n_perm),
         "null_mean": float(null_r2s.mean().item()),
         "null_p95": float(torch.quantile(null_r2s, 0.95).item()),
+        "r2_identity": float(r2_identity),
     }
 
 

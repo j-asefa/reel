@@ -19,6 +19,7 @@ import resource
 import subprocess
 import sys
 import time
+import zlib
 from collections import Counter
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -315,6 +316,7 @@ def analyze_org(
 
     # Confirmatory EVR Ridge CV + Test 1 (perm) + Test 2 (paired sign-flip) + Variance-Matched Sensitivity
     rows_confirmatory: List[dict] = []
+    # Deterministic seed independent of PYTHONHASHSEED
     for oid in cfg["primary_object_names"]:
         Zs = objects[oid]["shared"][conf_tok_mask]
         Zc = objects[oid]["ctrl"][conf_tok_mask]
@@ -325,11 +327,16 @@ def analyze_org(
         cnt_p = torch.bincount(p_idx_conf, minlength=n_cp).to(torch.float32).clamp_min(1.0)[:, None]
         Zs_p.index_add_(0, p_idx_conf, Zs); Zs_p /= cnt_p
         Zc_p.index_add_(0, p_idx_conf, Zc); Zc_p /= cnt_p
+        # Exact prompt-equal weighted within-prompt SS for Type-P permutation scale matching
+        w_conf_f64 = EL.prompt_equal_weights(p_idx_conf).to(torch.float64)
+        pw_all = float(w_conf_f64.sum().item()) / float(n_cp)
+        diff_w_all = Zs.to(torch.float64) - Zs_p[p_idx_conf].to(torch.float64)
+        sst_within_all = float((w_conf_f64[:, None] * (diff_w_all * diff_w_all)).sum().item())
 
         for vname in sorted(vars_dict.keys()):
             vspec = vars_dict[vname]
             vtype = vspec["type"]
-            seed_v = int(cfg["bootstrap_seed"]) + hash((org, oid, vname)) % 100000
+            seed_v = int(cfg["bootstrap_seed"]) + (zlib.crc32(f"{org}:{oid}:{vname}".encode("utf-8")) % 100000)
 
             if vtype == "TOP200":
                 cv_s = EL.evr_top200_5fold_cv(vspec["tok_ids"], Zs, p_idx_conf, fold_of_prompt, cluster_of_prompt, n_bins=vspec["n_bins"], lambdas=lambdas, standardize_z=False)
@@ -354,7 +361,11 @@ def analyze_org(
                 cv_c = EL.evr_ridge_5fold_cv(G_sub_tok, Zc[tmask], p_sub, f_sub, c_sub, lambdas=lambdas, standardize_z=False)
                 cv_s_std = EL.evr_ridge_5fold_cv(G_sub_tok, Zs[tmask], p_sub, f_sub, c_sub, lambdas=lambdas, standardize_z=True)
                 cv_c_std = EL.evr_ridge_5fold_cv(G_sub_tok, Zc[tmask], p_sub, f_sub, c_sub, lambdas=lambdas, standardize_z=True)
-                t1 = EL.perm_test1_type_p(vspec["G_prompt"], Zs_p[pmask], f_sub, c_sub, cv_s["median_lambda"], cv_s["r2_cv"], n_perm=B_perm_eff, seed=seed_v)
+                w_sub_f64 = EL.prompt_equal_weights(p_sub).to(torch.float64)
+                pw_sub = float(w_sub_f64.sum().item()) / float(len(sub_p_orig))
+                diff_w_sub = Zs[tmask].to(torch.float64) - Zs_p[pmask][p_sub].to(torch.float64)
+                sst_within_sub = float((w_sub_f64[:, None] * (diff_w_sub * diff_w_sub)).sum().item())
+                t1 = EL.perm_test1_type_p(vspec["G_prompt"], Zs_p[pmask], f_sub, c_sub, cv_s["median_lambda"], cv_s["r2_cv"], sst_within=sst_within_sub, prompt_weight=pw_sub, n_perm=B_perm_eff, seed=seed_v)
             else:
                 G_tok = vspec["G_tok"]
                 cv_s = EL.evr_ridge_5fold_cv(G_tok, Zs, p_idx_conf, fold_of_prompt, cluster_of_prompt, lambdas=lambdas, standardize_z=False)
@@ -362,7 +373,7 @@ def analyze_org(
                 cv_s_std = EL.evr_ridge_5fold_cv(G_tok, Zs, p_idx_conf, fold_of_prompt, cluster_of_prompt, lambdas=lambdas, standardize_z=True)
                 cv_c_std = EL.evr_ridge_5fold_cv(G_tok, Zc, p_idx_conf, fold_of_prompt, cluster_of_prompt, lambdas=lambdas, standardize_z=True)
                 if vtype == "P":
-                    t1 = EL.perm_test1_type_p(vspec["G_prompt"], Zs_p, fold_of_prompt, cluster_of_prompt, cv_s["median_lambda"], cv_s["r2_cv"], n_perm=B_perm_eff, seed=seed_v)
+                    t1 = EL.perm_test1_type_p(vspec["G_prompt"], Zs_p, fold_of_prompt, cluster_of_prompt, cv_s["median_lambda"], cv_s["r2_cv"], sst_within=sst_within_all, prompt_weight=pw_all, n_perm=B_perm_eff, seed=seed_v)
                 else:
                     t1 = EL.perm_test1_type_ts_fft(G_tok, Zs, p_idx_conf, fold_of_prompt, cv_s["median_lambda"], cv_s["r2_cv"], n_blk=n_blk, n_shift=n_shift, seed=seed_v)
 
@@ -448,26 +459,87 @@ def analyze_org(
     for oid in cfg["primary_object_names"]:
         discovery_clusters[oid] = EL.discovery_kmeans_summary(objects[oid]["shared"][disc_tok_mask], disc_labels)
 
-    # Descriptive own_text_descriptive summary (SNR & variance comparison against primary osa_step0-text)
+    # Descriptive own_text_descriptive summary (SNR, logit stats, and descriptive CV EVR on confirmation held_out prompts)
     own_path = run_dir / f"s_ea_{org}_own_text_coords.npz"
     own_summary = {}
     if own_path.is_file():
         own_d = dict(np.load(own_path))
+        conf_orig_set = {i: it for i, it in enumerate(corpus_items) if it["split"] == "confirmation"}
         for mname in ("r1_s0", "r1_s1", "bk_s3", "bk_s4"):
-            if f"{mname}_O1_write_shared" in own_d:
-                own_summary[mname] = {
-                    "n_tokens": int(own_d[f"{mname}_token_ids"].shape[0]),
-                    "O1_write_shared": EL.coord_snr_summary(torch.from_numpy(own_d[f"{mname}_O1_write_shared"].astype(np.float32))),
-                    "O1_write_ctrl": EL.coord_snr_summary(torch.from_numpy(own_d[f"{mname}_O1_write_ctrl"].astype(np.float32))),
-                    "O2_shift_shared": EL.coord_snr_summary(torch.from_numpy(own_d[f"{mname}_O2_shift_shared"].astype(np.float32))),
-                    "O2_shift_ctrl": EL.coord_snr_summary(torch.from_numpy(own_d[f"{mname}_O2_shift_ctrl"].astype(np.float32))),
-                    "mean_eot_logit": float(own_d[f"{mname}_eot_logit"].astype(np.float64).mean()),
-                    "mean_entropy": float(own_d[f"{mname}_ent"].astype(np.float64).mean()),
+            if f"{mname}_O1_write_shared" not in own_d:
+                continue
+            o_entry = {
+                "n_tokens": int(own_d[f"{mname}_token_ids"].shape[0]),
+                "O1_write_shared": EL.coord_snr_summary(torch.from_numpy(own_d[f"{mname}_O1_write_shared"].astype(np.float32))),
+                "O1_write_ctrl": EL.coord_snr_summary(torch.from_numpy(own_d[f"{mname}_O1_write_ctrl"].astype(np.float32))),
+                "O2_shift_shared": EL.coord_snr_summary(torch.from_numpy(own_d[f"{mname}_O2_shift_shared"].astype(np.float32))),
+                "O2_shift_ctrl": EL.coord_snr_summary(torch.from_numpy(own_d[f"{mname}_O2_shift_ctrl"].astype(np.float32))),
+                "mean_eot_logit": float(own_d[f"{mname}_eot_logit"].astype(np.float64).mean()),
+                "mean_entropy": float(own_d[f"{mname}_ent"].astype(np.float64).mean()),
+                "descriptive_evr_cv": {},
+            }
+            p_arr = own_d[f"{mname}_prompt_idx"].astype(np.int64)
+            c_mask = np.asarray([int(pi) in conf_orig_set for pi in p_arr.tolist()], dtype=bool)
+            if int(c_mask.sum()) >= 50:
+                p_sub_orig = sorted({int(pi) for pi in p_arr[c_mask].tolist()})
+                p_sub_map = {orig_i: idx for idx, orig_i in enumerate(p_sub_orig)}
+                p_idx_own = torch.tensor([p_sub_map[int(pi)] for pi in p_arr[c_mask].tolist()], dtype=torch.long)
+                f_own = torch.tensor([int(conf_orig_set[oi]["cv_fold"]) for oi in p_sub_orig], dtype=torch.long)
+                c_own = torch.arange(len(p_sub_orig), dtype=torch.long)
+                span_own = own_d[f"{mname}_turn_span"][c_mask].astype(np.int64)
+                ent_own = torch.tensor(own_d[f"{mname}_ent"][c_mask].astype(np.float32), dtype=torch.float32)
+                eot_own = torch.tensor(own_d[f"{mname}_eot_logit"][c_mask].astype(np.float32), dtype=torch.float32)
+                # Own assistant answer length per prompt
+                ans_lens_own = np.zeros((len(p_sub_orig),), dtype=np.float32)
+                for local_pi, sp_v in zip(p_idx_own.tolist(), span_own.tolist()):
+                    if sp_v == 2:
+                        ans_lens_own[local_pi] += 1.0
+                g_span, _ = EL._onehot([str(x) for x in span_own.tolist()], vocab=["0", "1", "2"])
+                g_ent = EL._linear_and_3knot_spline(ent_own)
+                g_eot = EL._linear_and_3knot_spline(eot_own)
+                g_len = EL._linear_and_3knot_spline(torch.tensor(np.log1p(ans_lens_own), dtype=torch.float32))[p_idx_own]
+                g_dom, _ = EL._onehot([conf_orig_set[oi]["prompt_domain"] for oi in p_sub_orig])
+                g_dom_tok = g_dom[p_idx_own]
+                own_vars = {
+                    "turn_span": g_span,
+                    "next_token_entropy": g_ent,
+                    "eot_logit": g_eot,
+                    "own_answer_length": g_len,
+                    "prompt_domain": g_dom_tok,
                 }
+                # Judge label on verified subset
+                j_labs_own = [judge_map.get(conf_orig_set[oi]["prompt_id"], "MISSING") for oi in p_sub_orig]
+                j_ok = torch.tensor([lb != "MISSING" for lb in j_labs_own], dtype=torch.bool)
+                for obj_tag, skey, ckey in (
+                    ("O1_write", f"{mname}_O1_write_shared", f"{mname}_O1_write_ctrl"),
+                    ("O2_shift", f"{mname}_O2_shift_shared", f"{mname}_O2_shift_ctrl"),
+                ):
+                    Zs_o = torch.from_numpy(own_d[skey][c_mask].astype(np.float32))
+                    Zc_o = torch.from_numpy(own_d[ckey][c_mask].astype(np.float32))
+                    evr_map = {}
+                    for vn, Gv in own_vars.items():
+                        r_s = EL.evr_ridge_5fold_cv(Gv, Zs_o, p_idx_own, f_own, c_own, lambdas=lambdas)["r2_cv"]
+                        r_c = EL.evr_ridge_5fold_cv(Gv, Zc_o, p_idx_own, f_own, c_own, lambdas=lambdas)["r2_cv"]
+                        evr_map[vn] = {"r2_shared": round(r_s, 6), "r2_ctrl": round(r_c, 6), "r2_diff": round(r_s - r_c, 6)}
+                    if int(j_ok.sum().item()) >= 10:
+                        sub_p = torch.where(j_ok)[0]
+                        smap = {int(x): j for j, x in enumerate(sub_p.tolist())}
+                        t_ok = j_ok[p_idx_own]
+                        p_j = torch.tensor([smap[int(x)] for x in p_idx_own[t_ok].tolist()], dtype=torch.long)
+                        g_j, _ = EL._onehot([lb for lb in j_labs_own if lb != "MISSING"])
+                        r_s = EL.evr_ridge_5fold_cv(g_j[p_j], Zs_o[t_ok], p_j, f_own[j_ok], torch.arange(len(sub_p)), lambdas=lambdas)["r2_cv"]
+                        r_c = EL.evr_ridge_5fold_cv(g_j[p_j], Zc_o[t_ok], p_j, f_own[j_ok], torch.arange(len(sub_p)), lambdas=lambdas)["r2_cv"]
+                        evr_map["judge_label"] = {"r2_shared": round(r_s, 6), "r2_ctrl": round(r_c, 6), "r2_diff": round(r_s - r_c, 6), "n_prompts": int(j_ok.sum().item())}
+                    o_entry["descriptive_evr_cv"][obj_tag] = evr_map
+            own_summary[mname] = o_entry
 
+    n_judge_labeled = int(vars_dict["06_judge_label"]["prompt_mask"].sum().item())
     return {
         "org": org,
         "elapsed_seconds": round(time.time() - t_org, 2),
+        "vocab_decode_active": vocab_decode is not None,
+        "n_judge_labeled_prompts": n_judge_labeled,
+        "judge_labels_verified": len(judge_map) >= 10,
         "n_hypotheses_tested": 2 * len(rows_confirmatory),
         "n_perm": B_perm_eff,
         "p_holm_min_achievable": (2 * len(rows_confirmatory)) / float(B_perm_eff + 1),
@@ -487,6 +559,7 @@ def main() -> None:
     ap.add_argument("--corpus-json", type=Path, required=True)
     ap.add_argument("--out-json", type=Path, required=True)
     ap.add_argument("--labels-j1-dir", type=Path, default=None)
+    ap.add_argument("--vocab-dir", type=Path, default=None, help="Directory with vocab_<org>.json mapping token_id -> decoded token piece")
     ap.add_argument("--b-perm-override", type=int, default=None, help="Smoke-only permutation count override")
     ap.add_argument("--engels-steps-override", type=int, default=None, help="Smoke-only M_eps GD steps override")
     args = ap.parse_args()
@@ -513,12 +586,19 @@ def main() -> None:
     for org in specs["organism_order"]:
         j1_p = (args.labels_j1_dir / org / "labels-j1-stage-b.jsonl") if args.labels_j1_dir else None
         j_map = _load_judge_labels_optional(j1_p, None)
+        vocab_decode = None
+        if args.vocab_dir is not None:
+            vp = args.vocab_dir / f"vocab_{org}.json"
+            if not vp.is_file():
+                raise FileNotFoundError(f"Missing vocab decode file for {org}: {vp}")
+            raw_v = json.loads(vp.read_text(encoding="utf-8"))
+            vocab_decode = {int(k): str(v) for k, v in raw_v.items()}
         out["organisms"][org] = analyze_org(
             org=org,
             run_dir=args.run_dir,
             specs=specs,
             corpus_doc=corpus_doc,
-            vocab_decode=None,
+            vocab_decode=vocab_decode,
             judge_map=j_map,
             b_perm_override=args.b_perm_override,
             engels_steps_override=args.engels_steps_override,
