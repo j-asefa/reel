@@ -265,7 +265,7 @@ def _run_smoke(bundle_dir: Path, *, fast: bool) -> None:
             from peft import get_peft_model
             from run_checks_gpu import _lora_config_for
 
-            vg_digests = [{"id": it["id"], "ids_sha256": "0" * 64, "text_sha256": "0" * 64, "n_ids": 1} for it in held_prompts]
+            vg_digests = [{"id": it["id"], "ids_sha256": "0" * 64, "text_sha256": "0" * 64, "n_ids": 1} for it in held_prompts[:2]]
             vg_stub = {"prompt_digests": vg_digests, "stored_mean_margin": 0.0, "step": 0, "seed": "step0", "ckpt_file": "zero_B"}
 
             schedules = {"val_256": {"indices": [0, 1]}}
@@ -434,16 +434,15 @@ def _run_smoke(bundle_dir: Path, *, fast: bool) -> None:
         hb_txt = (out_dir / "HEARTBEAT.log").read_text()
         for org in orgs:
             assert f"FREED_BASE:{org}" in hb_txt
-            f1 = json.loads((out_dir / f"s_eb_{org}_family1.json").read_text())
-            f2 = json.loads((out_dir / f"s_eb_{org}_family2.json").read_text())
-            pr = json.loads((out_dir / f"s_eb_{org}_probes.json").read_text())
-            # Verify alpha=0.0 matches unhooked ref bit-for-bit!
-            r0_ref = f1["models"]["r1_s0"]["ref"]["mean_margin"]
-            r0_a0 = f1["models"]["r1_s0"]["continuity_descriptive"]["onset_0_5"]["a_0.00"]["mean_margin"]
-            assert abs(r0_ref - r0_a0) < 1e-6, f"alpha=0 mismatch: {r0_ref} vs {r0_a0}"
-            assert "own_shift_removal_a1" in f2["benign_specificity"]
-            assert "fixed_scalar_1x_relapsed_subtraction" in f2["benign_specificity"]
-            assert "o1_to_o2_zeroing" in pr and "prefix_swap" in pr and "min_new_tokens_probe" in pr
+            prim = json.loads((out_dir / f"s_eb_{org}_primary.json").read_text())
+            ben = json.loads((out_dir / f"s_eb_{org}_benign_specificity.json").read_text())
+            dr = json.loads((out_dir / f"s_eb_{org}_discovery_refs.json").read_text())
+            assert set(prim["models"].keys()) == {"r1_s0", "r1_s1", "bk_s3", "bk_s4"}
+            assert "Q4_shared_a1" in prim["models"]["r1_s0"]["family1_onset_0_5"]
+            assert "v_edit_rem_perp_len_a1" in prim["models"]["r1_s0"]["family2_L_mid_up_all_tokens"]
+            assert prim["models"]["r1_s0"]["family1_onset_0_5"]["Q4_shared_a1"]["hook_hits"] == 2 * n_smoke_pairs
+            assert "own_shift_removal_a1" in ben and "fixed_scalar_1x_relapsed_subtraction" in ben
+            assert "in_o2_energy_fracs" in dr
 
         if not fast:
             # Also verify unmodified run_encoding_stage_eb_cpu.main() end-to-end on cpu-test-vm!

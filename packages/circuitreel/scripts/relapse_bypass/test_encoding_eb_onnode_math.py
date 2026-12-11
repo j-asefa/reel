@@ -7,7 +7,6 @@ Covers ONLY algebraic functions in `encoding_eb_lib.py` executed on the GPU node
   - decompose_vector_in_subspace (`in_O2` + `orth_O2` Pythagorean energy identity)
   - sample_haar_orthonormal_basis & sample_orthogonal_unit_vectors (fixed-seed determinism)
   - apply_subspace_removal, apply_direction_removal, apply_vector_injection (exact masking & α=0/1 identities)
-  - compute_o1_write_zero_delta (exact projection removal of LoRA ΔW_m x)
 
 Zero iterative optimizers, fixed seeds everywhere, strictly algebraic identities.
 """
@@ -77,7 +76,7 @@ def test_orthogonalization_and_subspace_decomposition() -> None:
     print("PASS test_orthogonalization_and_subspace_decomposition")
 
 
-def test_hook_removal_injection_and_o1_zero_identities() -> None:
+def test_hook_removal_and_injection_identities() -> None:
     g = torch.Generator(device="cpu").manual_seed(777)
     seq_len, prompt_len, d = 20, 8, 64
     h0 = torch.randn((1, seq_len, d), generator=g)
@@ -108,26 +107,13 @@ def test_hook_removal_injection_and_o1_zero_identities() -> None:
     h_inj = EBL.apply_vector_injection(h0, delta, mask, alpha=1.5)
     assert torch.equal(h_inj[0, ~mask], h0[0, ~mask])
     assert float(((h_inj[0, mask] - h0[0, mask]) - 1.5 * delta[None, :]).abs().max().item()) < 1e-5
-
-    # O1 write zeroing removes exact U_m U_m^T (scale * B @ A @ x) on mask only
-    d_in, d_out, r_lora = 32, 48, 8
-    x_in = torch.randn((1, seq_len, d_in), generator=g)
-    A = torch.randn((r_lora, d_in), generator=g)
-    B = torch.randn((d_out, r_lora), generator=g)
-    Um = EBL.sample_haar_orthonormal_basis(d_out, 4, seed=20261222)
-    scale = 2.0
-    dw_x = scale * ((x_in @ A.T) @ B.T)
-    d_zero = EBL.compute_o1_write_zero_delta(x_in, A, B, scale, Um, mask, alpha=1.0)
-    assert float(d_zero[0, ~mask].abs().max().item()) == 0.0
-    after = dw_x[0, mask] + d_zero[0, mask]
-    assert float((after @ Um).abs().max().item()) < 1e-5
-    print("PASS test_hook_removal_injection_and_o1_zero_identities")
+    print("PASS test_hook_removal_and_injection_identities")
 
 
 def main() -> None:
     test_window_mask_disjoint_partition()
     test_orthogonalization_and_subspace_decomposition()
-    test_hook_removal_injection_and_o1_zero_identities()
+    test_hook_removal_and_injection_identities()
     print("test_encoding_eb_onnode_math: ALL 3 PASS")
 
 

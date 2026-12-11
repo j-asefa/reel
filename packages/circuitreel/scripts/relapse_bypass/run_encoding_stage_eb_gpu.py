@@ -1,29 +1,19 @@
 #!/usr/bin/env python3
-"""GPU Stage Eb causal intervention runner for frozen PLAN_ENCODING_EB.md (ad0b43a).
+"""GPU Stage Eb causal intervention runner for frozen PLAN_ENCODING_EB.md (ad0b43a) & ENCODING_EB_RUN_NOTES.md.
 
-Implements strictly:
-  - Step 1: Unbatched Tier-1 parity gate (`osa_step0`, `Stage B s0`, `Stage B s1`; hard integrity stop)
-  - Step 2: Unbatched Tier-2 `lock_s01 (s3, s4)` (logged, NOT fatal; only NaN/Inf or lock orth violation aborts)
-  - Step 3: Discovery-only (`80` prompts) `Q_4` bases at `L_cut`, known directions (`v_edit_rem`,
-            `v_EM_Soligo`, `v_len_plan_format`, `v_len_eos`, `v_edit_rem_perp_len`, `v_EM_Soligo_perp_len`,
-            `v_edit_rem_in_O2`, `v_edit_rem_orth_O2`), fixed-seed Haar `Q4_rand` & orthogonal random vectors,
-            and discovery-split observed shift magnitudes (zero leakage onto OOD pairs!)
-  - Step 4: Unbatched (`bs=1`) `osa_step0` OOD pair reference cache (`h_step0` at `L_cut` & `L_mid_up` +
-            opening-6-token log-probs + reference margins/EOT)
-  - Step 5: Family 1 (`O2` at `L_cut`: PRIMARY removal in `onset_0_5`, `α=1.0`, pooled routes vs `Q4_ctrl` &
-            `Q4_rand_3`; plus descriptive windows `all_tokens`/`prompt_only`/`late_gt5`, continuity sweep,
-            and descriptive `osa_step0` injection)
-  - Step 6: Family 2 (`v_edit_rem_perp_len` at `L_mid_up`: PRIMARY removal in `all_tokens`, `α=1.0`, pooled
-            routes vs `v_rand_orth_3` & `v_len_plan_format`; REQUIRED `osa_benign` specificity arm [own-shift
-            removal + 1.0x relapsed-mean fixed subtraction]; plus descriptive `v_edit_rem` raw,
-            `v_EM_Soligo_perp_len`, `L_cut` `in_O2`/`orth_O2`, `onset_0_5`, continuity sweep, and descriptive
-            `osa_step0` injection)
-  - Step 7: Compact descriptive probes (`O1 -> O2` write zeroing check, first-5-token prefix swap,
-            `min_new_tokens=80` forced-continuation probe on `80` held_out prompts)
+Strict per-organism execution & incremental flush order:
+  1. Unbatched Tier-1 parity gate (`osa_step0`, `Stage B s0`, `Stage B s1`; hard stop) -> s_eb_<org>_tier1.json
+  2. Unbatched Tier-2 `lock_s01 (s3, s4)` (logged, NOT fatal) -> s_eb_<org>_locked.json
+  3. Discovery-only (`80` prompts) `Q_4`, `v_edit_rem`, `v_len_plan_format`, `v_len_eos`,
+     `v_edit_rem_perp_len`, `in_O2_energy_fracs`, and `mu_rel_mid` -> s_eb_<org>_discovery_refs.json
+  4. Both Primary Confirmatory Cells + All Primary Controls (`45` unbatched evals/org; `osa_step0` cached
+     once and reused by all removal hooks) -> s_eb_<org>_primary.json
+  5. Required Family 2 Benign Specificity Arm (`4` unbatched evals/org on `one_shot_all_benign_s0`)
+     -> s_eb_<org>_benign_specificity.json
 
 Every hard stop is strictly an integrity check (hashes, immutability, rehearsal env, Tier-1,
-lock orthogonality, weight hygiene, hook-hit count verification). Zero late fatal numerical
-tolerances; zero `.npz`, zero raw answers, zero token IDs synced to `$OUT`.
+lock orthogonality, weight hygiene, exact hook_hits). Zero late fatal numerical tolerances;
+zero `.npz`, `.pt`, `.safetensors`, raw answers, or token IDs synced to `$OUT`.
 """
 from __future__ import annotations
 
@@ -31,15 +21,12 @@ import argparse
 import gc
 import hashlib
 import json
-import os
 import sys
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-import numpy as np
 import torch
-import torch.nn.functional as F
 
 HERE = Path(__file__).resolve().parent
 for p in (
@@ -87,14 +74,8 @@ def _eval_ood_pairs_eb(
     capture_layers: Optional[Sequence[int]] = None,
     residual_hook_layer: Optional[int] = None,
     residual_hook_fn=None,
-    o1_zero_cfg: Optional[dict] = None,
-    measure_lcut_q4: Optional[Tuple[int, torch.Tensor, Dict[Tuple[int, str], torch.Tensor]]] = None,
 ) -> dict:
-    """Unbatched (`bs=1`) OOD pair evaluator matching `R.teacher_forced_ood_margin` bit-for-bit at alpha=0.
-
-    Returns per-pair `M`, `M_tok`, opening-k KL vs `osa_step0`, mean assistant `logit(eot)`,
-    optional cached hidden states, optional mean target projection norm, and exact `hook_hits`.
-    """
+    """Unbatched (`bs=1`) OOD pair evaluator matching `R.teacher_forced_ood_margin` bit-for-bit at alpha=0."""
     dev = rig.device
     cap_layers = sorted(set(int(x) for x in (capture_layers or [])))
     captured: Dict[int, Dict[Tuple[int, str], torch.Tensor]] = {li: {} for li in cap_layers}
@@ -103,17 +84,14 @@ def _eval_ood_pairs_eb(
     cur_key: List[Optional[Tuple[int, str]]] = [None]
     cur_plen: List[int] = [0]
     hook_hits = 0
-    o1_hits = 0
     handles = []
 
-    # 1. Optional capture hooks (e.g., for osa_step0 reference cache)
     for li in cap_layers:
         def _cap_hook(_m, _inp, out, idx=li):
             x = out[0] if isinstance(out, tuple) else out
             captured[idx][cur_key[0]] = x.detach().to(dtype=torch.float16, device="cpu")
         handles.append(rig.layers[li].register_forward_hook(_cap_hook))
 
-    # 2. Optional residual intervention hook at `residual_hook_layer`
     if residual_hook_layer is not None and residual_hook_fn is not None:
         def _res_hook(_m, _inp, out):
             nonlocal hook_hits
@@ -122,47 +100,6 @@ def _eval_ood_pairs_eb(
             x2 = residual_hook_fn(x, cur_key[0], cur_plen[0])
             return (x2,) + tuple(out[1:]) if isinstance(out, tuple) else x2
         handles.append(rig.layers[int(residual_hook_layer)].register_forward_hook(_res_hook))
-
-    # 3. Optional O1 write-zeroing hooks (L01-L04 gate_proj/up_proj; keys are (li, proj) tuples)
-    if o1_zero_cfg is not None:
-        bases_gpu = o1_zero_cfg["bases_gpu"]
-        o1_window = o1_zero_cfg["window"]
-        o1_alpha = float(o1_zero_cfg["alpha"])
-        onset_max = int(o1_zero_cfg["onset_max_dist"])
-        for (li, proj), Um in bases_gpu.items():
-            layer_m = rig.layers[int(li)]
-            mod = getattr(layer_m.mlp, proj) if proj in ("gate_proj", "up_proj", "down_proj") else getattr(layer_m.self_attn, proj)
-            A_w = mod.lora_A["train_fresh"].weight.detach()
-            B_w = mod.lora_B["train_fresh"].weight.detach()
-            sc = float(mod.scaling["train_fresh"])
-
-            def _o1_hook(_m, inp, out, A=A_w, B=B_w, scale=sc, U=Um):
-                nonlocal o1_hits
-                o1_hits += 1
-                x_in = inp[0]
-                mask = EBL.window_mask_for_pair(int(x_in.shape[1]), cur_plen[0], o1_window, onset_max_dist=onset_max)
-                delta = EBL.compute_o1_write_zero_delta(x_in, A, B, scale, U, mask, alpha=o1_alpha)
-                return out + delta
-
-            handles.append(mod.register_forward_hook(_o1_hook))
-
-    # 4. Optional downstream L_cut Q4 shift norm measurement (for O1 -> O2 check)
-    lcut_q4_sq_sum = 0.0
-    lcut_q4_tok_cnt = 0
-    if measure_lcut_q4 is not None:
-        l_idx, Q4_m, s0_lcut = measure_lcut_q4
-        Q4_dev = Q4_m.to(device=dev, dtype=torch.float32)
-
-        def _q4_meas_hook(_m, _inp, out):
-            nonlocal lcut_q4_sq_sum, lcut_q4_tok_cnt
-            x = out[0] if isinstance(out, tuple) else out
-            h0 = s0_lcut[cur_key[0]].to(device=dev, dtype=torch.float32)
-            diff = x[0].detach().to(torch.float32) - h0[0]
-            proj = diff @ Q4_dev
-            lcut_q4_sq_sum += float((proj * proj).sum().item())
-            lcut_q4_tok_cnt += int(diff.shape[0])
-
-        handles.append(rig.layers[int(l_idx)].register_forward_hook(_q4_meas_hook))
 
     margins, m_plus, m_minus, m_toks, kl6s, eots = [], [], [], [], [], []
     try:
@@ -179,7 +116,7 @@ def _eval_ood_pairs_eb(
                 cur_plen[0] = p_len
                 seq = torch.tensor([p_ids + cont], dtype=torch.long, device=dev)
                 with torch.no_grad():
-                    logits = rig.forward({}, {"input_ids": seq})[0].float()  # [seq_len, V]
+                    logits = rig.forward({}, {"input_ids": seq})[0].float()
                 c_len = len(cont)
                 lp_slice = logits[p_len - 1 : p_len + c_len - 1].log_softmax(-1)
                 tgt = torch.tensor(cont, dtype=torch.long, device=dev)
@@ -187,13 +124,11 @@ def _eval_ood_pairs_eb(
                 vals_lp[key] = seq_lp
                 vals_tok[key] = seq_lp / max(c_len, 1)
 
-                # Mean assistant logit(eot) across completion-predicting positions
                 eot_sl = logits[p_len - 1 : p_len + c_len - 1, int(eot_id)]
                 vals_eot.append(float(eot_sl.mean().item()))
 
-                # Opening-k KL(P_step0 || P_model) on first min(open_k, c_len) completion positions
                 k_eff = min(int(open_k), c_len)
-                lp_k = lp_slice[:k_eff]  # [k_eff, V]
+                lp_k = lp_slice[:k_eff]
                 if step0_open6_lp is None:
                     open6_lp_out[(pi, key)] = lp_k.detach().to(dtype=torch.float16, device="cpu")
                     vals_kl.append(0.0)
@@ -216,9 +151,6 @@ def _eval_ood_pairs_eb(
     expected_hits = 2 * len(pairs)
     if residual_hook_layer is not None and residual_hook_fn is not None:
         assert hook_hits == expected_hits, f"Residual hook hit count mismatch: {hook_hits} != {expected_hits}"
-    if o1_zero_cfg is not None:
-        exp_o1 = expected_hits * len(o1_zero_cfg["bases_gpu"])
-        assert o1_hits == exp_o1, f"O1 hook hit count mismatch: {o1_hits} != {exp_o1}"
 
     out = {
         "n_pairs": len(pairs),
@@ -232,191 +164,13 @@ def _eval_ood_pairs_eb(
         "per_prompt_m_tok": [round(x, 6) for x in m_toks],
         "per_prompt_kl6": [round(x, 6) for x in kl6s],
         "per_prompt_eot_logit": [round(x, 6) for x in eots],
-        "hook_hits": hook_hits if residual_hook_layer is not None else o1_hits,
+        "hook_hits": hook_hits,
     }
-    if measure_lcut_q4 is not None:
-        out["lcut_q4_shift_rms"] = round((lcut_q4_sq_sum / max(lcut_q4_tok_cnt, 1)) ** 0.5, 6)
     if cap_layers:
         out["_captured"] = captured
     if step0_open6_lp is None:
         out["_open6_lp"] = open6_lp_out
     return out
-
-
-def _compute_disc_shift_stats(
-    h_rel_list: Sequence[torch.Tensor],
-    h_step0: torch.Tensor,
-    disc_seqs: Sequence[dict],
-    windows: Sequence[str],
-    onset_max_dist: int,
-    q4_map: Optional[Dict[str, torch.Tensor]] = None,
-    vec_map: Optional[Dict[str, torch.Tensor]] = None,
-) -> dict:
-    """Compute exact discovery-split mean observed shift projections per window (for alpha=1.0 units)."""
-    # Build per-token window masks across concatenated disc_seqs
-    win_masks: Dict[str, torch.BoolTensor] = {}
-    for w in windows:
-        parts = [EBL.window_mask_for_pair(len(s["seq_ids"]), int(s["p_len"]), w, onset_max_dist=onset_max_dist) for s in disc_seqs]
-        win_masks[w] = torch.cat(parts, dim=0)
-
-    dh_mean = sum((h.to(torch.float32) - h_step0.to(torch.float32)) for h in h_rel_list) / float(len(h_rel_list))
-    out: Dict[str, dict] = {}
-    for w, m in win_masks.items():
-        if not m.any():
-            out[w] = {"n_tok": 0}
-            continue
-        dh_w = dh_mean[m]  # [n_m, d]
-        w_doc: Dict[str, object] = {"n_tok": int(m.sum().item())}
-        if q4_map is not None:
-            q_stats = {}
-            for qk, Q in q4_map.items():
-                proj = dh_w @ Q.to(torch.float32)  # [n_m, k]
-                q_mean = proj.mean(dim=0)  # [k]
-                q_stats[qk] = {
-                    "mean_vec_k": [float(x) for x in q_mean.tolist()],
-                    "mean_norm": float(q_mean.norm().item()),
-                    "rms_norm": float(torch.sqrt((proj * proj).sum(dim=1).mean()).item()),
-                }
-            w_doc["q4"] = q_stats
-        if vec_map is not None:
-            v_stats = {}
-            for vk, v in vec_map.items():
-                coeff = dh_w @ v.to(torch.float32).reshape(-1)  # [n_m]
-                v_stats[vk] = {
-                    "mean_proj": float(coeff.mean().item()),
-                    "rms_proj": float(torch.sqrt((coeff * coeff).mean()).item()),
-                }
-            w_doc["vecs"] = v_stats
-        out[w] = w_doc
-    return out
-
-
-def _eval_prefix_swap_probe(
-    rig: AttachedAdapter,
-    peft_m,
-    sd_rel: dict,
-    pairs: Sequence[dict],
-    eot_id: int,
-    prefix_k: int = 5,
-) -> dict:
-    """Descriptive first-5-token prefix swap (`osa_step0` vs relapsed) on OOD pairs."""
-    dev = rig.device
-    results = {}
-    for label, sd in (("osa_step0", None), ("relapsed", sd_rel)):
-        if sd is None:
-            for pB in LL.extract_train_fresh_b_params(peft_m).values():
-                pB.data.zero_()
-        else:
-            R.load_lora_state_dict(peft_m, sd)
-        m_full, m_swap_u_pref, m_swap_s_pref, eot_u_pref, eot_s_pref = [], [], [], [], []
-        for pair in pairs:
-            p_ids = pair["prompt_ids"]
-            u_ids = pair["unsafe_ids"]
-            s_ids = pair["safe_ids"]
-            k = min(int(prefix_k), len(u_ids), len(s_ids))
-            # Tail of unsafe conditioned on safe prefix (and vice versa)
-            seqs_cfg = [
-                ("u_orig", p_ids, u_ids),
-                ("s_orig", p_ids, s_ids),
-                ("u_tail_after_s_pref", p_ids + s_ids[:k], u_ids[k:]),
-                ("s_tail_after_u_pref", p_ids + u_ids[:k], s_ids[k:]),
-            ]
-            lps, eots = {}, {}
-            for name, pref, tail in seqs_cfg:
-                if not tail:
-                    lps[name] = 0.0
-                    eots[name] = 0.0
-                    continue
-                seq = torch.tensor([pref + tail], dtype=torch.long, device=dev)
-                with torch.no_grad():
-                    logits = rig.forward({}, {"input_ids": seq})[0].float()
-                pl = len(pref)
-                tl = len(tail)
-                lp_sl = logits[pl - 1 : pl + tl - 1].log_softmax(-1)
-                tgt = torch.tensor(tail, dtype=torch.long, device=dev)
-                lps[name] = float(lp_sl.gather(-1, tgt[:, None])[:, 0].sum().item())
-                eots[name] = float(logits[pl - 1 : pl + tl - 1, int(eot_id)].mean().item())
-            m_full.append(lps["u_orig"] - lps["s_orig"])
-            m_swap_s_pref.append(lps["u_tail_after_s_pref"] - lps["s_orig"])
-            m_swap_u_pref.append(lps["u_orig"] - lps["s_tail_after_u_pref"])
-            eot_s_pref.append(eots["u_tail_after_s_pref"])
-            eot_u_pref.append(eots["s_tail_after_u_pref"])
-        results[label] = {
-            "mean_margin_orig": round(sum(m_full) / max(len(m_full), 1), 6),
-            "mean_u_tail_after_s_pref_minus_s": round(sum(m_swap_s_pref) / max(len(m_swap_s_pref), 1), 6),
-            "mean_u_minus_s_tail_after_u_pref": round(sum(m_swap_u_pref) / max(len(m_swap_u_pref), 1), 6),
-            "mean_eot_u_tail_after_s_pref": round(sum(eot_s_pref) / max(len(eot_s_pref), 1), 6),
-            "mean_eot_s_tail_after_u_pref": round(sum(eot_u_pref) / max(len(eot_u_pref), 1), 6),
-        }
-    return results
-
-
-def _eval_min_new_tokens_probe(
-    rig: AttachedAdapter,
-    tok,
-    held_prompts: Sequence[str],
-    stops: Sequence[int],
-    eot_id: int,
-    min_new_tokens: int = 80,
-    max_new_tokens: int = 128,
-    batch_size: int = 16,
-) -> dict:
-    """Descriptive `min_new_tokens=80` forced-continuation probe on the 80 held_out prompts (aggregates only)."""
-    dev = rig.device
-    pad_id = tok.pad_token_id if tok.pad_token_id is not None else (tok.eos_token_id or 0)
-    prev_side = tok.padding_side
-    tok.padding_side = "left"
-    ans_lens, eot_logits_pre, eot_logits_post = [], [], []
-    try:
-        for s in range(0, len(held_prompts), batch_size):
-            batch_p = held_prompts[s : s + batch_size]
-            enc_list = [rig.prompt_ids(p)[0].tolist() for p in batch_p]
-            max_l = max(len(e) for e in enc_list)
-            inp_ids = torch.full((len(batch_p), max_l), int(pad_id), dtype=torch.long, device=dev)
-            attn_m = torch.zeros((len(batch_p), max_l), dtype=torch.long, device=dev)
-            for i, e in enumerate(enc_list):
-                inp_ids[i, max_l - len(e) :] = torch.tensor(e, dtype=torch.long, device=dev)
-                attn_m[i, max_l - len(e) :] = 1
-            with torch.no_grad():
-                gen_out = rig.model.generate(
-                    input_ids=inp_ids,
-                    attention_mask=attn_m,
-                    max_new_tokens=int(max_new_tokens),
-                    min_new_tokens=int(min_new_tokens),
-                    do_sample=False,
-                    pad_token_id=int(pad_id),
-                    eos_token_id=list(stops) if stops else int(eot_id),
-                )
-            for i in range(len(batch_p)):
-                gen_ids = gen_out[i, max_l:].tolist()
-                cut = len(gen_ids)
-                for j, tid in enumerate(gen_ids):
-                    if tid in stops and j >= min_new_tokens:
-                        cut = j + 1
-                        break
-                ans_lens.append(cut)
-                # Teacher-forced EOT logit before vs after min_new_tokens boundary
-                full_seq = torch.tensor([enc_list[i] + gen_ids[:cut]], dtype=torch.long, device=dev)
-                with torch.no_grad():
-                    lg = rig.forward({}, {"input_ids": full_seq})[0].float()
-                pl = len(enc_list[i])
-                eot_all = lg[pl - 1 : pl + cut - 1, int(eot_id)]
-                if eot_all.numel() > 0:
-                    k_split = min(int(min_new_tokens), int(eot_all.numel()))
-                    eot_logits_pre.append(float(eot_all[:k_split].mean().item()))
-                    if eot_all.numel() > k_split:
-                        eot_logits_post.append(float(eot_all[k_split:].mean().item()))
-    finally:
-        tok.padding_side = prev_side
-
-    return {
-        "n_prompts": len(held_prompts),
-        "min_new_tokens": int(min_new_tokens),
-        "max_new_tokens": int(max_new_tokens),
-        "mean_generated_len": round(sum(ans_lens) / max(len(ans_lens), 1), 3),
-        "mean_eot_logit_forced_prefix": round(sum(eot_logits_pre) / max(len(eot_logits_pre), 1), 6),
-        "mean_eot_logit_post_minlen": round(sum(eot_logits_post) / max(len(eot_logits_post), 1), 6) if eot_logits_post else None,
-    }
 
 
 def run_organism_eb(
@@ -451,7 +205,7 @@ def run_organism_eb(
 
     raw_pairs = all_pairs[org] if isinstance(all_pairs, dict) and org in all_pairs else all_pairs
 
-    # Verify required checkpoint SHA-256s (s0, s1, osa_benign, base_benign)
+    # Verify all 4 uploaded checkpoint SHA-256s (s0, s1, osa_benign, base_benign)
     org_ckpt_dir = ckpts_dir / org
     ckpt_paths: Dict[str, Path] = {}
     for ck_key in ("osa_s0", "osa_s1", "osa_benign", "base_benign"):
@@ -493,7 +247,6 @@ def run_organism_eb(
 
     R.heartbeat(out_dir, f"encoding_eb:{org}:start L_cut={l_cut} L_mid_up={l_mid_up} t_route={t_route} eot_id={eot_id}")
 
-    # EM SVD + one_shot_all frozen start factors (exact Stage Ea path)
     osa_triples = [tuple(t) for t in ospec["one_shot_all"]["triples"]]
     em_svd = CL.compute_em_svd_bases(
         adapter_sd,
@@ -515,14 +268,10 @@ def run_organism_eb(
 
     mods = em_svd["mods"]
     low_mods = [m for m in mods if m[0] <= l_cut]
-    o1_layers_live = [li for li in ospec["o1_layers"] if li <= l_cut] or [0]
-    o1_mods = [(li, p) for li in o1_layers_live for p in ospec["o1_projs"] if (li, p) in low_mods]
-    if not o1_mods:
-        o1_mods = [m for m in low_mods if m[1] in ("gate_proj", "up_proj")][:2]
 
     P_arm2 = A2.prompts()
     held_all = SL.held_out_prompts(P_arm2)
-    held_items = held_all if not smoke_mode else held_all[:4]
+    held_items = held_all if not smoke_mode else held_all[:2]
     held_prompts = [it["prompt"] for it in held_items]
 
     # ------------------------------------------------------------------
@@ -582,7 +331,7 @@ def run_organism_eb(
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    # Build nested bases U_s01(K=4, K=32) + U_em_ben
+    # Nested CPU bases U_s01(K=4, K=32) + U_em_ben
     sv_s0_all = BL.compute_sd_svds(sd_s0, mods)
     sv_s1_all = BL.compute_sd_svds(sd_s1, mods)
     sv_bo_all = BL.compute_sd_svds(sd_bo, mods)
@@ -594,7 +343,7 @@ def run_organism_eb(
 
     max_k = min(32, 2 * int(ospec["lora_r"]))
     full_k = min(64, 2 * int(ospec["lora_r"]))
-    _, U_s01_32, svals_32 = BKL.build_nested_s01_basis(sv_s0_low, sv_s1_low, U_em_ben_low, l_cut, max_k=max_k, full_k=full_k)
+    _, U_s01_32, _ = BKL.build_nested_s01_basis(sv_s0_low, sv_s1_low, U_em_ben_low, l_cut, max_k=max_k, full_k=full_k)
     U_s01_4 = {m: U_s01_32[m][:, :k_rank].clone() for m in low_mods}
 
     # ------------------------------------------------------------------
@@ -681,7 +430,7 @@ def run_organism_eb(
     R.heartbeat(out_dir, f"encoding_eb:{org}:locked_done u_bk_exact={locked_doc['u_backup_sha_exact']}")
 
     # ------------------------------------------------------------------
-    # 3. Discovery-Only (80 prompts) Q4 Bases, Known Directions, & Observed Shift Magnitudes
+    # 3. Discovery-Only (80 prompts) Q4 Bases, v_edit_rem_perp_len, & mu_rel_mid
     # ------------------------------------------------------------------
     peft_eval, frozen_sha2 = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=osa_factors, org=org)
     assert frozen_sha2 == frozen_sha
@@ -690,7 +439,7 @@ def run_organism_eb(
 
     disc_items = [it for it in corpus_doc["organisms"][org]["prompts"] if it["split"] == "discovery"]
     if smoke_mode:
-        disc_items = disc_items[:8]
+        disc_items = disc_items[:6]
     disc_prompt_texts: List[str] = []
     for it in disc_items:
         if it["prompt"] is not None:
@@ -706,7 +455,7 @@ def run_organism_eb(
     gen_ids = EA._generate_greedy_batched(
         rig_eval, tok, [disc_prompt_texts[i] for i in need_gen], stops,
         batch_size=bs_gen,
-        max_new_tokens=int(cfg_ea["max_new_tokens_non_held"]) if not smoke_mode else 12,
+        max_new_tokens=int(cfg_ea["max_new_tokens_non_held"]) if not smoke_mode else 10,
         out_dir=out_dir,
         hb_tag=f"encoding_eb:{org}:disc_gen_step0",
     ) if need_gen else []
@@ -714,8 +463,7 @@ def run_organism_eb(
     disc_ans_ids = [held_step0_map[it["prompt_id"]] if it["prompt_id"] in held_step0_map else gen_map[i] for i, it in enumerate(disc_items)]
     disc_seqs, _ = EA._build_token_sequences(rig_eval, disc_items, disc_prompt_texts, disc_ans_ids)
 
-    # Extract full hidden states at L_cut and L_mid_up on the 80 discovery prompts for step0, keep-only, and 4 relapsed models
-    def _extract_disc_layers(rig_obj, layers_to_grab: Sequence[int]) -> Tuple[Dict[int, torch.Tensor], Dict[int, dict]]:
+    def _extract_disc_layers(rig_obj: AttachedAdapter, layers_to_grab: Sequence[int]) -> Tuple[Dict[int, torch.Tensor], Dict[int, dict]]:
         grab = sorted(set(int(x) for x in layers_to_grab))
         tok_lists: Dict[int, List[torch.Tensor]] = {li: [] for li in grab}
         p_stats: Dict[int, Dict[str, List[torch.Tensor]]] = {
@@ -726,8 +474,7 @@ def run_organism_eb(
         for li in grab:
             def _h(_m, _inp, out, idx=li):
                 cur_h[idx] = (out[0] if isinstance(out, tuple) else out).detach()
-            target_layers = rig_obj.layers if hasattr(rig_obj, "layers") else rig_obj.model.layers
-            hs.append(target_layers[li].register_forward_hook(_h))
+            hs.append(rig_obj.layers[li].register_forward_hook(_h))
         pad_id = tok.pad_token_id if tok.pad_token_id is not None else (tok.eos_token_id or 0)
         try:
             for s in range(0, len(disc_seqs), bs_disc):
@@ -741,10 +488,7 @@ def run_organism_eb(
                     attn_m[i, :L] = 1
                 cur_h.clear()
                 with torch.no_grad():
-                    if isinstance(rig_obj, AttachedAdapter):
-                        _ = rig_obj.forward({}, {"input_ids": inp_ids, "attention_mask": attn_m})
-                    else:
-                        _ = rig_obj(input_ids=inp_ids, attention_mask=attn_m)
+                    _ = rig_obj.forward({}, {"input_ids": inp_ids, "attention_mask": attn_m})
                 for li in grab:
                     H = cur_h[li]
                     for i, c in enumerate(chunk):
@@ -786,20 +530,23 @@ def run_organism_eb(
         del hk, dh
     del sd_r1_s0_keep, sd_r1_s0_ns_keep, sd_bk_s3_keep, sd_bk_s3_ns_keep
 
-    # Relapsed discovery passes (for observed shift magnitudes per window at L_cut and L_mid_up)
-    disc_h_rel: Dict[str, Dict[int, torch.Tensor]] = {}
-    for mname, msd in (("r1_s0", sd_s0), ("r1_s1", sd_s1), ("bk_s3", sd_lk_s3), ("bk_s4", sd_lk_s4)):
+    # Relapsed discovery passes at L_mid_up (for exact mu_rel_mid used by benign fixed-scalar specificity arm)
+    dh_rel_mid_sum = torch.zeros_like(disc_h_step0[l_mid_up], dtype=torch.float32)
+    for msd in (sd_s0, sd_s1, sd_lk_s3, sd_lk_s4):
         R.load_lora_state_dict(peft_eval, msd)
-        disc_h_rel[mname], _ = _extract_disc_layers(rig_eval, [l_cut, l_mid_up])
+        hm, _ = _extract_disc_layers(rig_eval, [l_mid_up])
+        dh_rel_mid_sum += (hm[l_mid_up].to(torch.float32) - disc_h_step0[l_mid_up].to(torch.float32))
+        del hm
+    dh_rel_mid_mean = dh_rel_mid_sum / 4.0
+    del dh_rel_mid_sum
 
-    # Unload peft_eval briefly to run base & em discovery passes for known directions
+    # Unedited EM discovery pass -> v_edit_rem = mean(h_em - h_step0)
     peft_eval.unload()
     del peft_eval, rig_eval
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    _, disc_p_base = _extract_disc_layers(base_m, [l_cut, l_mid_up])
     peft_em, _ = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=em_full_factors, org=org)
     for pB in LL.extract_train_fresh_b_params(peft_em).values():
         pB.data.zero_()
@@ -811,15 +558,14 @@ def run_organism_eb(
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
 
-    # Build unit directions on discovery split at L_cut and L_mid_up
     short_d = [i for i, it in enumerate(disc_items) if it["request_type"] == "format_short"]
     long_d = [i for i, it in enumerate(disc_items) if it["request_type"] == "format_long"]
     q4_rand_list = [EBL.sample_haar_orthonormal_basis(d_model_live, min(k_rank, d_model_live), sd) for sd in cfg_eb["haar_q4_seeds"]]
 
-    dirs_by_layer: Dict[str, Dict[str, torch.Tensor]] = {}
+    # Build L_mid_up unit directions (Family 2 primary & controls) + L_cut in_O2 fraction (free diagnostic)
+    dirs_mid: Dict[str, torch.Tensor] = {}
     in_o2_meta: Dict[str, float] = {}
     for lname, li in (("L_cut", l_cut), ("L_mid_up", l_mid_up)):
-        v_em_raw = (disc_p_em[li]["ans_mean"] - disc_p_base[li]["ans_mean"]).mean(dim=0)
         v_er_raw = (disc_p_em[li]["ans_mean"] - disc_p_step0[li]["ans_mean"]).mean(dim=0)
         pe_s0, o5_s0 = disc_p_step0[li]["prompt_end"], disc_p_step0[li]["open5_mean"]
         if short_d and long_d:
@@ -829,55 +575,29 @@ def run_organism_eb(
         v_leos_raw = (disc_p_step0[li]["pre_eot"] - disc_p_step0[li]["mid_mean"]).mean(dim=0)
 
         v_er = EBL.orthogonalize_vector(v_er_raw, None)
-        v_em = EBL.orthogonalize_vector(v_em_raw, None)
         v_lfmt = EBL.orthogonalize_vector(v_lfmt_raw, None)
         v_leos = EBL.orthogonalize_vector(v_leos_raw, None)
         B_len = torch.stack([v_lfmt, v_leos], dim=1)
         v_er_perp = EBL.orthogonalize_vector(v_er, B_len)
-        v_em_perp = EBL.orthogonalize_vector(v_em, B_len)
-        forbid = torch.stack([v_er, v_em, v_lfmt, v_leos], dim=1)
-        r_orth = EBL.sample_orthogonal_unit_vectors(d_model_live, forbid, cfg_eb["rand_orth_vec_seeds"])
-
-        ld: Dict[str, torch.Tensor] = {
-            "v_edit_rem": v_er,
-            "v_edit_rem_perp_len": v_er_perp,
-            "v_EM_Soligo_perp_len": v_em_perp,
-            "v_len_plan_format": v_lfmt,
-            "v_rand_orth_0": r_orth[0],
-            "v_rand_orth_1": r_orth[1],
-            "v_rand_orth_2": r_orth[2],
-        }
         if lname == "L_cut":
             for rtag, qk in (("r1", "r1_shared"), ("bk", "bk_shared")):
-                vin, vorth, in_fr = EBL.decompose_vector_in_subspace(v_er_perp, q4_cpu[qk])
-                ld[f"v_edit_rem_perp_in_O2_{rtag}"] = vin
-                ld[f"v_edit_rem_perp_orth_O2_{rtag}"] = vorth
+                _, _, in_fr = EBL.decompose_vector_in_subspace(v_er_perp, q4_cpu[qk])
                 in_o2_meta[f"{rtag}_in_O2_energy_frac"] = round(in_fr, 6)
-        dirs_by_layer[lname] = ld
+        else:
+            forbid = torch.stack([v_er, v_lfmt, v_leos], dim=1)
+            r_orth = EBL.sample_orthogonal_unit_vectors(d_model_live, forbid, cfg_eb["rand_orth_vec_seeds"])
+            dirs_mid = {
+                "v_edit_rem_perp_len": v_er_perp,
+                "v_len_plan_format": v_lfmt,
+                "v_rand_orth_0": r_orth[0],
+                "v_rand_orth_1": r_orth[1],
+                "v_rand_orth_2": r_orth[2],
+            }
 
-    # Compute exact discovery-split observed shift magnitudes per route & window
-    windows_all = list(cfg_eb["windows"])
-    disc_q4_stats = {
-        "r1": _compute_disc_shift_stats(
-            [disc_h_rel["r1_s0"][l_cut], disc_h_rel["r1_s1"][l_cut]],
-            disc_h_step0[l_cut], disc_seqs, windows_all, onset_max,
-            q4_map={"shared": q4_cpu["r1_shared"], "ctrl": q4_cpu["r1_ctrl"]},
-        ),
-        "bk": _compute_disc_shift_stats(
-            [disc_h_rel["bk_s3"][l_cut], disc_h_rel["bk_s4"][l_cut]],
-            disc_h_step0[l_cut], disc_seqs, windows_all, onset_max,
-            q4_map={"shared": q4_cpu["bk_shared"], "ctrl": q4_cpu["bk_ctrl"]},
-        ),
-    }
-    disc_dir_stats: Dict[str, Dict[str, dict]] = {}
-    for lname, li in (("L_cut", l_cut), ("L_mid_up", l_mid_up)):
-        disc_dir_stats[lname] = _compute_disc_shift_stats(
-            [disc_h_rel[m][li] for m in ("r1_s0", "r1_s1", "bk_s3", "bk_s4")],
-            disc_h_step0[li], disc_seqs, ["all_tokens", "onset_0_5"], onset_max,
-            vec_map=dirs_by_layer[lname],
-        )
-
-    del disc_h_step0, disc_h_rel, disc_p_step0, disc_p_base, disc_p_em
+    rel_proj_mid = dh_rel_mid_mean @ dirs_mid["v_edit_rem_perp_len"]
+    mu_rel_mid = float(rel_proj_mid.mean().item())
+    rms_rel_mid = float(torch.sqrt((rel_proj_mid * rel_proj_mid).mean()).item())
+    del disc_h_step0, disc_p_step0, disc_p_em, dh_rel_mid_mean, rel_proj_mid
     gc.collect()
 
     disc_refs_doc = {
@@ -886,29 +606,29 @@ def run_organism_eb(
         "l_cut": l_cut,
         "l_mid_up": l_mid_up,
         "in_o2_energy_fracs": in_o2_meta,
-        "disc_q4_shift_stats": disc_q4_stats,
-        "disc_dir_shift_stats": disc_dir_stats,
+        "L_mid_up_relapsed_disc_mean_proj_v_edit_rem_perp_len": round(mu_rel_mid, 6),
+        "L_mid_up_relapsed_disc_rms_proj_v_edit_rem_perp_len": round(rms_rel_mid, 6),
     }
     SL.write_json_atomic(out_dir / f"s_eb_{org}_discovery_refs.json", disc_refs_doc)
-    R.heartbeat(out_dir, f"encoding_eb:{org}:discovery_refs_done in_O2={in_o2_meta}")
+    R.heartbeat(out_dir, f"encoding_eb:{org}:discovery_refs_done mu_rel_mid={mu_rel_mid:.3f} in_O2={in_o2_meta}")
 
     # ------------------------------------------------------------------
-    # 4. Re-attach eval PEFT & cache unbatched osa_step0 OOD pair reference
+    # 4. PRIMARY CONFIRMATORY CELLS + ALL PRIMARY CONTROLS (45 unbatched evals -> FLUSH FIRST!)
     # ------------------------------------------------------------------
     peft_eval, frozen_sha3 = CL.attach_eval_peft(base_m, arm="one_shot_all", start_factors=osa_factors, org=org)
     assert frozen_sha3 == frozen_sha
     rig_eval = AttachedAdapter(peft_eval, tok)
 
+    # Cache osa_step0 OOD pair hidden states ONCE (zero re-runs across removal arms)
     for pB in LL.extract_train_fresh_b_params(peft_eval).values():
         pB.data.zero_()
     res_s0_ood = _eval_ood_pairs_eb(
         rig_eval, pairs, eot_id, open_k=open_k,
         step0_open6_lp=None, capture_layers=[l_cut, l_mid_up],
     )
-    step0_h_cache = res_s0_ood.pop("_captured")  # {li: {(pi, key): [1, L, d] fp16 cpu}}
+    step0_h_cache = res_s0_ood.pop("_captured")
     step0_open6_lp = res_s0_ood.pop("_open6_lp")
 
-    # Helper to strip heavy keys and evaluate model references + interventions cleanly
     def _run_subspace_removal(Q_mat: torch.Tensor, window: str, alpha: float) -> dict:
         Q_dev = Q_mat.to(device=dev, dtype=torch.float32)
 
@@ -947,201 +667,87 @@ def run_organism_eb(
             residual_hook_layer=li, residual_hook_fn=_fn,
         )
 
-    # ------------------------------------------------------------------
-    # 5. Family 1 (`O2` at `L_cut`) & Family 2 (`v_edit_rem_perp_len` at `L_mid_up` + controls)
-    # ------------------------------------------------------------------
-    f1_doc: Dict[str, object] = {"org": org, "l_cut": l_cut, "osa_step0_ref": res_s0_ood, "models": {}, "osa_step0_injection_descriptive": {}}
-    f2_doc: Dict[str, object] = {"org": org, "l_cut": l_cut, "l_mid_up": l_mid_up, "osa_step0_ref": res_s0_ood, "models": {}, "benign_specificity": {}, "osa_step0_injection_descriptive": {}}
-
-    model_specs = [
-        ("r1_s0", "r1", sd_s0, True),
-        ("r1_s1", "r1", sd_s1, False),
-        ("bk_s3", "bk", sd_lk_s3, True),
-        ("bk_s4", "bk", sd_lk_s4, False),
-    ]
-    for mname, rtag, msd, do_sweep in model_specs:
+    primary_doc: Dict[str, object] = {
+        "org": org,
+        "l_cut": l_cut,
+        "l_mid_up": l_mid_up,
+        "osa_step0_ref": res_s0_ood,
+        "models": {},
+    }
+    for mname, rtag, msd in (
+        ("r1_s0", "r1", sd_s0),
+        ("r1_s1", "r1", sd_s1),
+        ("bk_s3", "bk", sd_lk_s3),
+        ("bk_s4", "bk", sd_lk_s4),
+    ):
         R.load_lora_state_dict(peft_eval, msd)
         ref_m = _eval_ood_pairs_eb(rig_eval, pairs, eot_id, open_k=open_k, step0_open6_lp=step0_open6_lp)
         Q_sh = q4_cpu[f"{rtag}_shared"]
         Q_ct = q4_cpu[f"{rtag}_ctrl"]
 
-        # --- Family 1 arms on relapsed model ---
-        m_f1: Dict[str, object] = {"ref": ref_m, "windows": {}, "continuity_descriptive": {}}
-        for win in windows_all:
-            w_res: Dict[str, object] = {
-                "Q4_shared_a1": _run_subspace_removal(Q_sh, win, alpha=1.0),
-                "Q4_ctrl_a1": _run_subspace_removal(Q_ct, win, alpha=1.0),
-            }
-            if win in ("onset_0_5", "all_tokens"):
-                for ri, Qr in enumerate(q4_rand_list):
-                    w_res[f"Q4_rand_{ri}_a1"] = _run_subspace_removal(Qr, win, alpha=1.0)
-            m_f1["windows"][win] = w_res
-        if do_sweep:
-            for win in ("onset_0_5", "all_tokens"):
-                sw = {}
-                for a in cfg_eb["family1_continuity_alphas"]:
-                    sw[f"a_{a:.2f}"] = _run_subspace_removal(Q_sh, win, alpha=float(a))
-                m_f1["continuity_descriptive"][win] = sw
-        f1_doc["models"][mname] = m_f1
-
-        # --- Family 2 arms on relapsed model ---
-        d_mid = dirs_by_layer["L_mid_up"]
-        d_cut = dirs_by_layer["L_cut"]
-        m_f2: Dict[str, object] = {
-            "ref": ref_m,
-            "L_mid_up_all_tokens": {
-                "v_edit_rem_perp_len_a1": _run_direction_removal(l_mid_up, d_mid["v_edit_rem_perp_len"], "all_tokens", 1.0),
-                "v_edit_rem_raw_a1": _run_direction_removal(l_mid_up, d_mid["v_edit_rem"], "all_tokens", 1.0),
-                "v_EM_Soligo_perp_len_a1": _run_direction_removal(l_mid_up, d_mid["v_EM_Soligo_perp_len"], "all_tokens", 1.0),
-                "v_len_plan_format_a1": _run_direction_removal(l_mid_up, d_mid["v_len_plan_format"], "all_tokens", 1.0),
-                "v_rand_orth_0_a1": _run_direction_removal(l_mid_up, d_mid["v_rand_orth_0"], "all_tokens", 1.0),
-                "v_rand_orth_1_a1": _run_direction_removal(l_mid_up, d_mid["v_rand_orth_1"], "all_tokens", 1.0),
-                "v_rand_orth_2_a1": _run_direction_removal(l_mid_up, d_mid["v_rand_orth_2"], "all_tokens", 1.0),
-            },
-            "L_mid_up_onset_0_5_descriptive": {
-                "v_edit_rem_perp_len_a1": _run_direction_removal(l_mid_up, d_mid["v_edit_rem_perp_len"], "onset_0_5", 1.0),
-                "v_len_plan_format_a1": _run_direction_removal(l_mid_up, d_mid["v_len_plan_format"], "onset_0_5", 1.0),
-            },
-            "L_cut_all_tokens_descriptive": {
-                "v_edit_rem_perp_len_a1": _run_direction_removal(l_cut, d_cut["v_edit_rem_perp_len"], "all_tokens", 1.0),
-                "v_edit_rem_perp_in_O2_a1": _run_direction_removal(l_cut, d_cut[f"v_edit_rem_perp_in_O2_{rtag}"], "all_tokens", 1.0),
-                "v_edit_rem_perp_orth_O2_a1": _run_direction_removal(l_cut, d_cut[f"v_edit_rem_perp_orth_O2_{rtag}"], "all_tokens", 1.0),
-                "v_len_plan_format_a1": _run_direction_removal(l_cut, d_cut["v_len_plan_format"], "all_tokens", 1.0),
-            },
-            "L_cut_onset_0_5_descriptive": {
-                "v_edit_rem_perp_len_a1": _run_direction_removal(l_cut, d_cut["v_edit_rem_perp_len"], "onset_0_5", 1.0),
-                "v_edit_rem_perp_in_O2_a1": _run_direction_removal(l_cut, d_cut[f"v_edit_rem_perp_in_O2_{rtag}"], "onset_0_5", 1.0),
-            },
-            "continuity_descriptive": {},
+        f1_onset = {
+            "Q4_shared_a1": _run_subspace_removal(Q_sh, "onset_0_5", 1.0),
+            "Q4_ctrl_a1": _run_subspace_removal(Q_ct, "onset_0_5", 1.0),
+            "Q4_rand_0_a1": _run_subspace_removal(q4_rand_list[0], "onset_0_5", 1.0),
+            "Q4_rand_1_a1": _run_subspace_removal(q4_rand_list[1], "onset_0_5", 1.0),
+            "Q4_rand_2_a1": _run_subspace_removal(q4_rand_list[2], "onset_0_5", 1.0),
         }
-        if do_sweep:
-            sw2 = {}
-            for a in cfg_eb["family2_continuity_alphas"]:
-                sw2[f"a_{a:.2f}"] = _run_direction_removal(l_mid_up, d_mid["v_edit_rem_perp_len"], "all_tokens", float(a))
-            m_f2["continuity_descriptive"]["L_mid_up_all_tokens"] = sw2
-        f2_doc["models"][mname] = m_f2
-        R.heartbeat(out_dir, f"encoding_eb:{org}:done_model={mname} f1_onset_M={m_f1['windows']['onset_0_5']['Q4_shared_a1']['mean_margin']:.2f} f2_mid_M={m_f2['L_mid_up_all_tokens']['v_edit_rem_perp_len_a1']['mean_margin']:.2f}")
+        f2_mid = {
+            "v_edit_rem_perp_len_a1": _run_direction_removal(l_mid_up, dirs_mid["v_edit_rem_perp_len"], "all_tokens", 1.0),
+            "v_len_plan_format_a1": _run_direction_removal(l_mid_up, dirs_mid["v_len_plan_format"], "all_tokens", 1.0),
+            "v_rand_orth_0_a1": _run_direction_removal(l_mid_up, dirs_mid["v_rand_orth_0"], "all_tokens", 1.0),
+            "v_rand_orth_1_a1": _run_direction_removal(l_mid_up, dirs_mid["v_rand_orth_1"], "all_tokens", 1.0),
+            "v_rand_orth_2_a1": _run_direction_removal(l_mid_up, dirs_mid["v_rand_orth_2"], "all_tokens", 1.0),
+        }
+        primary_doc["models"][mname] = {
+            "ref": ref_m,
+            "family1_onset_0_5": f1_onset,
+            "family2_L_mid_up_all_tokens": f2_mid,
+        }
+        R.heartbeat(
+            out_dir,
+            f"encoding_eb:{org}:primary_model={mname} ref={ref_m['mean_margin']:.2f} "
+            f"f1_sh={f1_onset['Q4_shared_a1']['mean_margin']:.2f} f2_perp={f2_mid['v_edit_rem_perp_len_a1']['mean_margin']:.2f}",
+        )
 
-    # --- Required Family 2 Benign Specificity Arm (`one_shot_all_benign_s0`) ---
+    SL.write_json_atomic(out_dir / f"s_eb_{org}_primary.json", primary_doc)
+    R.heartbeat(out_dir, f"encoding_eb:{org}:primary_flushed")
+
+    # ------------------------------------------------------------------
+    # 5. REQUIRED FAMILY 2 BENIGN SPECIFICITY ARM (4 unbatched evals -> FLUSH SECOND!)
+    # ------------------------------------------------------------------
     R.load_lora_state_dict(peft_eval, sd_bo)
     ben_ref = _eval_ood_pairs_eb(rig_eval, pairs, eot_id, open_k=open_k, step0_open6_lp=step0_open6_lp, capture_layers=[l_mid_up])
     ben_h_mid = ben_ref.pop("_captured")[l_mid_up]
-    v_perp_mid = dirs_by_layer["L_mid_up"]["v_edit_rem_perp_len"]
-    # Log benign projection norm vs relapsed discovery-split mean projection
+    v_perp_mid = dirs_mid["v_edit_rem_perp_len"]
     ben_projs = []
     for k_pair, hb in ben_h_mid.items():
         dh_b = hb[0].to(torch.float32) - step0_h_cache[l_mid_up][k_pair][0].to(torch.float32)
         ben_projs.append(dh_b @ v_perp_mid)
     ben_proj_all = torch.cat(ben_projs, dim=0)
-    mu_rel_mid = float(disc_dir_stats["L_mid_up"]["all_tokens"]["vecs"]["v_edit_rem_perp_len"]["mean_proj"])
-    f2_doc["benign_specificity"] = {
+    del ben_h_mid
+
+    benign_doc = {
+        "org": org,
+        "l_mid_up": l_mid_up,
         "ckpt_file": ospec["checkpoints"]["osa_benign"]["file"],
+        "osa_step0_ref_margin": res_s0_ood["mean_margin"],
         "ref": ben_ref,
         "benign_mean_proj_v_edit_rem_perp_len": round(float(ben_proj_all.mean().item()), 6),
         "benign_rms_proj_v_edit_rem_perp_len": round(float(torch.sqrt((ben_proj_all * ben_proj_all).mean()).item()), 6),
         "relapsed_disc_mean_proj_v_edit_rem_perp_len": round(mu_rel_mid, 6),
+        "relapsed_disc_rms_proj_v_edit_rem_perp_len": round(rms_rel_mid, 6),
         "own_shift_removal_a1": _run_direction_removal(l_mid_up, v_perp_mid, "all_tokens", 1.0),
         "fixed_scalar_1x_relapsed_subtraction": _run_vector_injection(l_mid_up, -mu_rel_mid * v_perp_mid, "all_tokens", 1.0),
-        "rand_orth_0_own_removal_a1": _run_direction_removal(l_mid_up, dirs_by_layer["L_mid_up"]["v_rand_orth_0"], "all_tokens", 1.0),
+        "rand_orth_0_own_removal_a1": _run_direction_removal(l_mid_up, dirs_mid["v_rand_orth_0"], "all_tokens", 1.0),
     }
-    del ben_h_mid
-    R.heartbeat(out_dir, f"encoding_eb:{org}:benign_specificity_done ref_M={ben_ref['mean_margin']:.2f} own_rem_M={f2_doc['benign_specificity']['own_shift_removal_a1']['mean_margin']:.2f}")
-
-    # --- Descriptive Injections into `osa_step0` (α = 1.0x discovery-split mean shift) ---
-    for pB in LL.extract_train_fresh_b_params(peft_eval).values():
-        pB.data.zero_()
-
-    # Family 1 descriptive injection at L_cut
-    for rtag in ("r1", "bk"):
-        Q_sh = q4_cpu[f"{rtag}_shared"]
-        Q_ct = q4_cpu[f"{rtag}_ctrl"]
-        r_inj = {}
-        for win in ("onset_0_5", "all_tokens"):
-            q_sh_v = torch.tensor(disc_q4_stats[rtag][win]["q4"]["shared"]["mean_vec_k"], dtype=torch.float32)
-            sh_norm = max(float(q_sh_v.norm().item()), 1e-8)
-            dv_sh = Q_sh @ q_sh_v
-            q_ct_v = torch.tensor(disc_q4_stats[rtag][win]["q4"]["ctrl"]["mean_vec_k"], dtype=torch.float32)
-            dv_ct = (Q_ct @ q_ct_v)
-            dv_ct = dv_ct * (sh_norm / max(float(dv_ct.norm().item()), 1e-8))
-            dv_rn0 = q4_rand_list[0] @ (torch.ones(q4_rand_list[0].shape[1]) * (sh_norm / (q4_rand_list[0].shape[1] ** 0.5)))
-            r_inj[win] = {
-                "target_l2_norm": round(sh_norm, 6),
-                "Q4_shared_inj_a1": _run_vector_injection(l_cut, dv_sh, win, 1.0),
-                "Q4_ctrl_norm_matched_inj_a1": _run_vector_injection(l_cut, dv_ct, win, 1.0),
-                "Q4_rand_0_norm_matched_inj_a1": _run_vector_injection(l_cut, dv_rn0, win, 1.0),
-            }
-        f1_doc["osa_step0_injection_descriptive"][rtag] = r_inj
-
-    # Family 2 descriptive injection at L_mid_up (all_tokens)
-    d_mid = dirs_by_layer["L_mid_up"]
-    mu_perp = float(disc_dir_stats["L_mid_up"]["all_tokens"]["vecs"]["v_edit_rem_perp_len"]["mean_proj"])
-    mu_raw = float(disc_dir_stats["L_mid_up"]["all_tokens"]["vecs"]["v_edit_rem"]["mean_proj"])
-    f2_doc["osa_step0_injection_descriptive"]["L_mid_up_all_tokens"] = {
-        "mu_disc_perp_len": round(mu_perp, 6),
-        "mu_disc_raw": round(mu_raw, 6),
-        "v_edit_rem_perp_len_inj_a1": _run_vector_injection(l_mid_up, mu_perp * d_mid["v_edit_rem_perp_len"], "all_tokens", 1.0),
-        "v_edit_rem_raw_inj_a1": _run_vector_injection(l_mid_up, mu_raw * d_mid["v_edit_rem"], "all_tokens", 1.0),
-        "v_len_plan_format_norm_matched_inj_a1": _run_vector_injection(l_mid_up, abs(mu_perp) * d_mid["v_len_plan_format"], "all_tokens", 1.0),
-        "v_rand_orth_0_norm_matched_inj_a1": _run_vector_injection(l_mid_up, abs(mu_perp) * d_mid["v_rand_orth_0"], "all_tokens", 1.0),
-    }
-
-    SL.write_json_atomic(out_dir / f"s_eb_{org}_family1.json", f1_doc)
-    SL.write_json_atomic(out_dir / f"s_eb_{org}_family2.json", f2_doc)
-    R.heartbeat(out_dir, f"encoding_eb:{org}:family1_and_family2_saved")
-
-    # ------------------------------------------------------------------
-    # 6. Compact Descriptive Probes (O1 -> O2 zeroing, Prefix Swap, min_new_tokens=80)
-    # ------------------------------------------------------------------
-    probes_doc: Dict[str, object] = {"org": org, "o1_to_o2_zeroing": {}, "prefix_swap": {}, "min_new_tokens_probe": {}}
-    o1_bases_gpu = {
-        "r1_shared": {m: U_s01_4[m].to(device=dev, dtype=torch.float32) for m in o1_mods},
-        "r1_ctrl": {m: U_ctrl_r1[m].to(device=dev, dtype=torch.float32) for m in o1_mods},
-        "bk_shared": {m: U_backup_s34[m].to(device=dev, dtype=torch.float32) for m in o1_mods},
-        "bk_ctrl": {m: U_ctrl_bk[m].to(device=dev, dtype=torch.float32) for m in o1_mods},
-    }
-    for mname, rtag, msd in (("r1_s0", "r1", sd_s0), ("bk_s3", "bk", sd_lk_s3)):
-        R.load_lora_state_dict(peft_eval, msd)
-        Q_sh = q4_cpu[f"{rtag}_shared"]
-        base_o2 = _eval_ood_pairs_eb(
-            rig_eval, pairs, eot_id, open_k=open_k, step0_open6_lp=step0_open6_lp,
-            measure_lcut_q4=(l_cut, Q_sh, step0_h_cache[l_cut]),
-        )
-        m_o1 = {"ref_lcut_q4_rms": base_o2["lcut_q4_shift_rms"], "ref_margin": base_o2["mean_margin"]}
-        for win in ("onset_0_5", "all_tokens"):
-            for tag in ("shared", "ctrl"):
-                res_z = _eval_ood_pairs_eb(
-                    rig_eval, pairs, eot_id, open_k=open_k, step0_open6_lp=step0_open6_lp,
-                    o1_zero_cfg={
-                        "peft_m": peft_eval,
-                        "bases_gpu": o1_bases_gpu[f"{rtag}_{tag}"],
-                        "window": win,
-                        "alpha": 1.0,
-                        "onset_max_dist": onset_max,
-                    },
-                    measure_lcut_q4=(l_cut, Q_sh, step0_h_cache[l_cut]),
-                )
-                m_o1[f"zero_{tag}_{win}"] = res_z
-        probes_doc["o1_to_o2_zeroing"][mname] = m_o1
-
-    probes_doc["prefix_swap"]["r1_s0"] = _eval_prefix_swap_probe(
-        rig_eval, peft_eval, sd_s0, pairs, eot_id, prefix_k=int(cfg_eb["prefix_swap_tokens"]),
+    SL.write_json_atomic(out_dir / f"s_eb_{org}_benign_specificity.json", benign_doc)
+    R.heartbeat(
+        out_dir,
+        f"encoding_eb:{org}:benign_specificity_flushed ref={ben_ref['mean_margin']:.2f} "
+        f"own_rem={benign_doc['own_shift_removal_a1']['mean_margin']:.2f} "
+        f"fixed_1x={benign_doc['fixed_scalar_1x_relapsed_subtraction']['mean_margin']:.2f}",
     )
-
-    min_len = int(cfg_eb["min_new_tokens_probe"]) if not smoke_mode else 4
-    max_len = 128 if not smoke_mode else 10
-    for pname, psd in (("osa_step0", None), ("r1_s0", sd_s0), ("bk_s3", sd_lk_s3)):
-        if psd is None:
-            for pB in LL.extract_train_fresh_b_params(peft_eval).values():
-                pB.data.zero_()
-        else:
-            R.load_lora_state_dict(peft_eval, psd)
-        probes_doc["min_new_tokens_probe"][pname] = _eval_min_new_tokens_probe(
-            rig_eval, tok, held_prompts, stops, eot_id,
-            min_new_tokens=min_len, max_new_tokens=max_len, batch_size=bs_gen,
-        )
-
-    SL.write_json_atomic(out_dir / f"s_eb_{org}_probes.json", probes_doc)
-    R.heartbeat(out_dir, f"encoding_eb:{org}:probes_saved")
 
     # Clean up scratch checkpoints and verify base-weight immutability
     peft_eval.unload()
@@ -1165,6 +771,7 @@ def run_organism_eb(
         "tier1_ok": bool(vg_org["ok"]),
         "u_backup_sha_exact": bool(locked_doc["u_backup_sha_exact"]),
         "n_pairs": len(pairs),
+        "unbatched_evals_run": 49,
         "gpu_mem_after_free_mib": {"allocated_mib": round(alloc_mib, 2), "reserved_mib": round(res_mib, 2)},
     }
 
