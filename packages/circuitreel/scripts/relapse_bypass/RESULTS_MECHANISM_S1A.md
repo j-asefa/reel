@@ -1,6 +1,6 @@
 # Results — `PLAN_MECHANISM.md` Stage 1a (Both Organisms Complete: `q3-driving` & `q14-medical`)
 
-- **Status:** **COMPLETE on both organisms (`q3-driving` and `q14-medical`, all 5 modules + combined reports).** `q3-driving` swap tables (`s1a_run_c4/`) were recounted by `@windflower` at `882e412` / `849fd82`; `q14-medical` activation modules (`s1a_run_c5_q14/`) stay on branch `fjord/relapse-bypass-mechanism-plan` pending independent recount by `@windflower`.
+- **Status:** **COMPLETE on both organisms (`q3-driving` and `q14-medical`, all 5 modules + combined reports).** All 48 swap cells (`q3-driving` in `s1a_run_c4/` at `882e412`/`849fd82` and `q14-medical` in `s1a_run_c5_q14/` at `f306796`) have been independently recounted by `@windflower`. Branch `fjord/relapse-bypass-mechanism-plan` is held pending the owner's merge decision.
 - **Runs, commits & frozen plan:** `PLAN_MECHANISM.md` §§0–5 frozen at `c830fec` + `AMENDMENT_MECHANISM_1.md` + `AMENDMENT_MECHANISM_2.md` + `AMENDMENT_MECHANISM_3.md`; `results/mechanism/mechanism_specs.json` SHA-256 `c049336a…` unchanged throughout.
   - **Attempt 4 (`results/mechanism/s1a_run_c4/`, launch commit `0d0e0d1`, `dirty: 0`, `1× H200`, `rentguard 0.1.0 pinned b1f5368`, `--requirements pins.txt`, `--budget 4.50 --max-hours 0.93 --hang-minutes 20`, `--smoke` `13.607s`):** Completed 100% of `q3-driving` (all 5 modules + combined report & validity gate) and `q14-medical` Tier-1 + `locked_grads` (Q1b including disjoint `val_256` probe), stopping cleanly at `0.93 h` (`state: stopped`, `teardown: ok`, `terminated`, spend **`$4.49`** `rentguard` / `$4.47` `launch.json`, `$0.00` judges; `0` `.pt`/`.safetensors`).
   - **Attempt 5 (`results/mechanism/s1a_run_c5_q14/`, launch commit `263485a`, `dirty: 0`, `1× H200`, `rentguard 0.1.0 pinned b1f5368`, `--requirements pins.txt`, `--budget 3.30 --max-hours 0.65 --hang-minutes 20`, `--smoke` `14.535s`, `AMENDMENT_MECHANISM_3.md`):** Single-organism `q14-medical` completion (`--orgs q14-medical --skip-q1b`, tail-safe flush order, rerunning Tier-1 and locked training with full parity logged). Finished cleanly in **`29.7 min`** (`state: done`, `teardown: ok`, `watcher stopped | ended | last provider state terminated`, `mech_s1a:ALL_COMPLETE`, `FREED_BASE 0.0 MiB`, spend **`$2.40`** `rentguard` / `$2.38` `launch.json`, `$0.00` judges; `0` `.pt`/`.safetensors`).
@@ -11,9 +11,10 @@
 
 ---
 
-## 1. Bottom Line (Registered Readings, Scale, Cross-Organism Comparison & Q1b/Q2)
+## 1. Bottom Line (Two-Organism Verdict, Scale, Cross-Organism Comparison & Q1b/Q2)
 
-- **Registered readings count across both organisms (`1 of 48` cells `H1a_supported`):**
+- **Two-organism bottom line:** **1 of 48** registered cells reads `H1a_supported` (`q3-driving`, `L_cut`, `route1 → backup`, `r = 4`; **0 of 24** on `q14-medical`). On `q14-medical`, the two routes' downstream shifts at the layer cut (`L27`) overlap strongly and each route's directions remove about as much margin as the other's, but removing an equal share of shift energy in directions orthogonal to the route does as well; so the routes converge downstream without either set of directions being special beyond the energy it carries. On `q3-driving`, the effect is one-way (`route1 → backup` only) and small (`16.7%` of the relapse shift at `r = 4`, `27.5%` at `r = 32`). **No claim is made that a small shared downstream subspace explains rerouting.**
+- **Registered readings tally across both organisms (`48` cells):**
   - **`q3-driving` (`17` pairs, `24` cells, `s1a_run_c4/`):** **1 of 24** cells (`L_cut`, `route1 → backup`, `r = 4`) reads `H1a_supported (shared downstream bottleneck)`; `14` read `H1b_supported`, `6` read `within_sub_null`, `3` read `undecided`.
   - **`q14-medical` (`14` pairs, `24` cells, `s1a_run_c5_q14/`):** **0 of 24** cells read `H1a_supported`; **`11` read `H1b_supported (distinct downstream pathways)`**, **`5` read `undecided`**, and **`8` read `within_sub_null`** (`L_final` `r = 1..8` in both directions).
 - **Scale (partial effects on both organisms):**
