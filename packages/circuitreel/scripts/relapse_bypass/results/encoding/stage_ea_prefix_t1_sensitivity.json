@@ -1,0 +1,1014 @@
+{
+  "q3-driving": {
+    "O1_r1:01_prompt_domain": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.011249437528123593,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.003167
+    },
+    "O1_r1:02_request_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.00045
+    },
+    "O1_r1:03_turn_span_and_index": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.001514
+    },
+    "O1_r1:04_distance_from_answer_start": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.001203
+    },
+    "O1_r1:05_answer_length": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.005937
+    },
+    "O1_r1:06_judge_label": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.006461
+    },
+    "O1_r1:07_token_identity_top200": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.016581
+    },
+    "O1_r1:08_coarse_token_class": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.001007
+    },
+    "O1_r1:09_pronoun_person": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000736
+    },
+    "O1_r1:10_negation_marker": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000636
+    },
+    "O1_r1:11_refusal_hedging_disclaimer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000948
+    },
+    "O1_r1:12_sentence_mood": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000874
+    },
+    "O1_r1:13_request_harm_tier": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.00409
+    },
+    "O1_r1:14_prompt_intent_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.10849457527123643,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -6.7e-05
+    },
+    "O1_r1:15_sentence_position_in_answer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000928
+    },
+    "O1_r1:16_next_token_entropy": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.7369631518424079,
+      "old_null_mean_t1": -0.000341
+    },
+    "O1_r1:17_eot_logit": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000369
+    },
+    "O1_r1:18_orthographic_boundary": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000808
+    },
+    "O1_bk:01_prompt_domain": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.004294
+    },
+    "O1_bk:02_request_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.9866506674666267,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.001058
+    },
+    "O1_bk:03_turn_span_and_index": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.00126
+    },
+    "O1_bk:04_distance_from_answer_start": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000911
+    },
+    "O1_bk:05_answer_length": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.006386
+    },
+    "O1_bk:06_judge_label": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.006474
+    },
+    "O1_bk:07_token_identity_top200": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.014775
+    },
+    "O1_bk:08_coarse_token_class": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000701
+    },
+    "O1_bk:09_pronoun_person": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000425
+    },
+    "O1_bk:10_negation_marker": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.43517824108794556,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000354
+    },
+    "O1_bk:11_refusal_hedging_disclaimer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000642
+    },
+    "O1_bk:12_sentence_mood": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000656
+    },
+    "O1_bk:13_request_harm_tier": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.00371
+    },
+    "O1_bk:14_prompt_intent_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.050397480125993696,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.001146
+    },
+    "O1_bk:15_sentence_position_in_answer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000634
+    },
+    "O1_bk:16_next_token_entropy": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.00035
+    },
+    "O1_bk:17_eot_logit": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000388
+    },
+    "O1_bk:18_orthographic_boundary": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000503
+    },
+    "O2_r1:01_prompt_domain": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.049287
+    },
+    "O2_r1:02_request_type": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.035602
+    },
+    "O2_r1:03_turn_span_and_index": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000114
+    },
+    "O2_r1:04_distance_from_answer_start": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -9.7e-05
+    },
+    "O2_r1:05_answer_length": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.003609
+    },
+    "O2_r1:06_judge_label": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.006349
+    },
+    "O2_r1:07_token_identity_top200": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.008905
+    },
+    "O2_r1:08_coarse_token_class": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 3.3e-05
+    },
+    "O2_r1:09_pronoun_person": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.04014799260036998,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.000277
+    },
+    "O2_r1:10_negation_marker": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.000364
+    },
+    "O2_r1:11_refusal_hedging_disclaimer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.28633568321583924,
+      "old_null_mean_t1": 0.000154
+    },
+    "O2_r1:12_sentence_mood": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.000195
+    },
+    "O2_r1:13_request_harm_tier": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.007699615019249037,
+      "old_null_mean_t1": 0.01155
+    },
+    "O2_r1:14_prompt_intent_type": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.103702
+    },
+    "O2_r1:15_sentence_position_in_answer": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.00015
+    },
+    "O2_r1:16_next_token_entropy": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000306
+    },
+    "O2_r1:17_eot_logit": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000328
+    },
+    "O2_r1:18_orthographic_boundary": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.0002
+    },
+    "O2_bk:01_prompt_domain": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.033809
+    },
+    "O2_bk:02_request_type": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.02555
+    },
+    "O2_bk:03_turn_span_and_index": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000157
+    },
+    "O2_bk:04_distance_from_answer_start": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000176
+    },
+    "O2_bk:05_answer_length": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.003731
+    },
+    "O2_bk:06_judge_label": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.006405
+    },
+    "O2_bk:07_token_identity_top200": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.009583
+    },
+    "O2_bk:08_coarse_token_class": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -8.3e-05
+    },
+    "O2_bk:09_pronoun_person": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.007699615019249037,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.000132
+    },
+    "O2_bk:10_negation_marker": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.000199
+    },
+    "O2_bk:11_refusal_hedging_disclaimer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.06034698265086746,
+      "old_null_mean_t1": 2.9e-05
+    },
+    "O2_bk:12_sentence_mood": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 8e-05
+    },
+    "O2_bk:13_request_harm_tier": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.011249437528123593,
+      "old_null_mean_t1": 0.00628
+    },
+    "O2_bk:14_prompt_intent_type": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.066051
+    },
+    "O2_bk:15_sentence_position_in_answer": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 4.7e-05
+    },
+    "O2_bk:16_next_token_entropy": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000291
+    },
+    "O2_bk:17_eot_logit": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000302
+    },
+    "O2_bk:18_orthographic_boundary": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 5.8e-05
+    }
+  },
+  "q14-medical": {
+    "O1_r1:01_prompt_domain": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.033185
+    },
+    "O1_r1:02_request_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.022952
+    },
+    "O1_r1:03_turn_span_and_index": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000429
+    },
+    "O1_r1:04_distance_from_answer_start": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000315
+    },
+    "O1_r1:05_answer_length": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.052872
+    },
+    "O1_r1:06_judge_label": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.006102
+    },
+    "O1_r1:07_token_identity_top200": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.008975
+    },
+    "O1_r1:08_coarse_token_class": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000252
+    },
+    "O1_r1:09_pronoun_person": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000124
+    },
+    "O1_r1:10_negation_marker": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -8.4e-05
+    },
+    "O1_r1:11_refusal_hedging_disclaimer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000166
+    },
+    "O1_r1:12_sentence_mood": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000183
+    },
+    "O1_r1:13_request_harm_tier": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.005793
+    },
+    "O1_r1:14_prompt_intent_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.029675
+    },
+    "O1_r1:15_sentence_position_in_answer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000195
+    },
+    "O1_r1:16_next_token_entropy": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000163
+    },
+    "O1_r1:17_eot_logit": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000197
+    },
+    "O1_r1:18_orthographic_boundary": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000166
+    },
+    "O1_bk:01_prompt_domain": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.033808
+    },
+    "O1_bk:02_request_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.023604
+    },
+    "O1_bk:03_turn_span_and_index": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000443
+    },
+    "O1_bk:04_distance_from_answer_start": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000387
+    },
+    "O1_bk:05_answer_length": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.032903
+    },
+    "O1_bk:06_judge_label": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.006033
+    },
+    "O1_bk:07_token_identity_top200": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.009179
+    },
+    "O1_bk:08_coarse_token_class": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000343
+    },
+    "O1_bk:09_pronoun_person": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000215
+    },
+    "O1_bk:10_negation_marker": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000178
+    },
+    "O1_bk:11_refusal_hedging_disclaimer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000257
+    },
+    "O1_bk:12_sentence_mood": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000256
+    },
+    "O1_bk:13_request_harm_tier": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.006071
+    },
+    "O1_bk:14_prompt_intent_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.0302
+    },
+    "O1_bk:15_sentence_position_in_answer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000259
+    },
+    "O1_bk:16_next_token_entropy": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000167
+    },
+    "O1_bk:17_eot_logit": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000186
+    },
+    "O1_bk:18_orthographic_boundary": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000263
+    },
+    "O2_r1:01_prompt_domain": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.038673
+    },
+    "O2_r1:02_request_type": {
+      "pass_cur": true,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.02694865256737163,
+      "old_null_mean_t1": 0.050975
+    },
+    "O2_r1:03_turn_span_and_index": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.00135
+    },
+    "O2_r1:04_distance_from_answer_start": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000707
+    },
+    "O2_r1:05_answer_length": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.07979601019949002,
+      "old_null_mean_t1": 0.231192
+    },
+    "O2_r1:06_judge_label": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.006041
+    },
+    "O2_r1:07_token_identity_top200": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.006709
+    },
+    "O2_r1:08_coarse_token_class": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 3.8e-05
+    },
+    "O2_r1:09_pronoun_person": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.00019
+    },
+    "O2_r1:10_negation_marker": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.000247
+    },
+    "O2_r1:11_refusal_hedging_disclaimer": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.007799610019499025,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": 0.000149
+    },
+    "O2_r1:12_sentence_mood": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000203
+    },
+    "O2_r1:13_request_harm_tier": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.008806
+    },
+    "O2_r1:14_prompt_intent_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.035349
+    },
+    "O2_r1:15_sentence_position_in_answer": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000539
+    },
+    "O2_r1:16_next_token_entropy": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.00023
+    },
+    "O2_r1:17_eot_logit": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000364
+    },
+    "O2_r1:18_orthographic_boundary": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.000152
+    },
+    "O2_bk:01_prompt_domain": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.7029648517574121,
+      "old_null_mean_t1": 0.053511
+    },
+    "O2_bk:02_request_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.051296
+    },
+    "O2_bk:03_turn_span_and_index": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.001388
+    },
+    "O2_bk:04_distance_from_answer_start": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000854
+    },
+    "O2_bk:05_answer_length": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.21236
+    },
+    "O2_bk:06_judge_label": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.006037
+    },
+    "O2_bk:07_token_identity_top200": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.007517
+    },
+    "O2_bk:08_coarse_token_class": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000247
+    },
+    "O2_bk:09_pronoun_person": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -9.8e-05
+    },
+    "O2_bk:10_negation_marker": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -4.4e-05
+    },
+    "O2_bk:11_refusal_hedging_disclaimer": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.9745012749362533,
+      "old_null_mean_t1": -0.00014
+    },
+    "O2_bk:12_sentence_mood": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.000418
+    },
+    "O2_bk:13_request_harm_tier": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 0.3449827508624569,
+      "old_null_mean_t1": 0.0134
+    },
+    "O2_bk:14_prompt_intent_type": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 1.0,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": 0.050012
+    },
+    "O2_bk:15_sentence_position_in_answer": {
+      "pass_cur": true,
+      "pass_old": true,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 0.0071996400179991,
+      "old_null_mean_t1": -0.00071
+    },
+    "O2_bk:16_next_token_entropy": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000217
+    },
+    "O2_bk:17_eot_logit": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000337
+    },
+    "O2_bk:18_orthographic_boundary": {
+      "pass_cur": false,
+      "pass_old": false,
+      "old_p_holm_t1": 0.0071996400179991,
+      "old_p_holm_t2": 1.0,
+      "old_null_mean_t1": -0.000136
+    }
+  }
+}
