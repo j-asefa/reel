@@ -11,9 +11,13 @@ refs_lock/
 refs_ksweep/
 refs_domains/
 refs_backup/
+refs_encoding/
+ckpts_encoding/
 results/backup_raw/
+results/encoding_raw/
 *.pt
 *.safetensors
+*.npz
 ckpts/
 known_hosts
 launch*.log

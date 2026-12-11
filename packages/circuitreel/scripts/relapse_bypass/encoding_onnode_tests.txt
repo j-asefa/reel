@@ -1,0 +1,8 @@
+# Single source of truth for Stage Ea on-node CPU self-tests (read by both
+# encoding_ea_job.sh and test_encoding_smoke_bundle.py in exact order).
+test_bypass_math.py
+test_checks_math.py
+test_lock_math.py
+test_backup_math.py
+test_mechanism_math.py
+test_encoding_math.py
