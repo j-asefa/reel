@@ -95,7 +95,7 @@ def compute_postrun_length_analysis(
                 if base_name in cell_items:
                     contrasts_spec.append((f"p2a:{direction}:r{rs}:cross_vs_unproj", f"p2a:{direction}:r{rs}:cross", base_name))
                     contrasts_spec.append((f"p2a:{direction}:r{rs}:within_vs_unproj", f"p2a:{direction}:r{rs}:within", base_name))
-                contrasts_spec.append((f"p2a:{direction}:r{rs}:cross_vs_ctrl", f"p2a:{direction}:r{rs}:cross", f"p2a:{direction}:r{rs}:ctrl_oos_ematch"))
+                contrasts_spec.append((f"p2a:{direction}:r{rs}:cross_vs_ctrl", f"p2a:{direction}:r{rs}:cross", f"p2a:{direction}:r{rs}:ctrl_oos_rank"))
 
         if oa.get("part2b"):
             t_e_k = f"step_{int(ospec['t_early'])}"

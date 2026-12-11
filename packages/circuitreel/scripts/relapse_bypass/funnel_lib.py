@@ -181,6 +181,7 @@ def classify_oos_swap_mtok(
     diff_c_2un = ML.paired_bootstrap_mean([c - 2.0 * u for c, u in zip(d_cross, d_un)], n_boot=n_boot, seed=seed)
     diff_c_cr = ML.paired_bootstrap_mean([c - r for c, r in zip(d_cross, d_cr)], n_boot=n_boot, seed=seed)
     diff_c_ce = ML.paired_bootstrap_mean([c - e for c, e in zip(d_cross, d_ce)], n_boot=n_boot, seed=seed)
+    diff_c_un = ML.paired_bootstrap_mean([c - u for c, u in zip(d_cross, d_un)], n_boot=n_boot, seed=seed)
 
     def _eff(drop_val: float, e_rem: float) -> Optional[float]:
         if e_rem < 1e-9:
@@ -193,6 +194,9 @@ def classify_oos_swap_mtok(
     ce_pt = ci_ce["value"]
     un_pt = ci_un["value"]
 
+    # Primary reading tree gates strictly on equal-rank ctrl_oos_rank AND rank-free uniform_scale_ematch
+    # (ctrl_oos_ematch is logged directly beside every cell as a secondary high-rank tail diagnostic so
+    # k_used = 200..838 cannot artificially force H1b_supported).
     if (w_pt < 0.05) or (w_lo <= 0.0):
         reading = "within_sub_null"
     elif (
@@ -201,16 +205,14 @@ def classify_oos_swap_mtok(
         and ratio_cw["interval"][0] >= 0.40
         and c_pt >= 2.0 * max(cr_pt, 0.01)
         and diff_c_2cr["interval"][0] > 0.0
-        and c_pt >= 2.0 * max(ce_pt, 0.01)
-        and diff_c_2ce["interval"][0] > 0.0
         and c_pt >= 2.0 * max(un_pt, 0.01)
         and diff_c_2un["interval"][0] > 0.0
     ):
         reading = "H1a_supported (shared downstream bottleneck)"
     elif (
         (ratio_cw["usable"] and ratio_cw["value"] < 0.35 and ratio_cw["interval"][1] < 0.50)
-        or (diff_c_ce["interval"][1] < 0.025)
         or (diff_c_cr["interval"][1] < 0.025)
+        or (diff_c_un["interval"][1] < 0.025)
     ):
         reading = "H1b_supported (distinct downstream pathways)"
     else:
@@ -219,6 +221,7 @@ def classify_oos_swap_mtok(
     out = {
         "metric": "dM_tok",
         "reading": reading,
+        "primary_controls": ["ctrl_oos_rank", "uniform_scale_ematch"],
         "ctrl_ematch_source": ctrl_ematch_source,
         "drop_within": {**ci_within, "e_shift_rem": round(e_rem_within, 6), "drop_per_1pct_e": _eff(w_pt, e_rem_within)},
         "drop_cross": {**ci_cross, "e_shift_rem": round(e_rem_cross, 6), "drop_per_1pct_e": _eff(c_pt, e_rem_cross)},
@@ -231,6 +234,7 @@ def classify_oos_swap_mtok(
         "cross_minus_2uniform_scale": diff_c_2un,
         "cross_minus_ctrl_oos_rank": diff_c_cr,
         "cross_minus_ctrl_oos_ematch": diff_c_ce,
+        "cross_minus_uniform_scale": diff_c_un,
     }
     if per_pair_benign_tok is not None:
         assert len(per_pair_benign_tok) == n

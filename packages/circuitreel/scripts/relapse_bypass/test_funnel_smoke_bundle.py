@@ -554,10 +554,16 @@ def main():
                 assert c4["classification_mtok"]["metric"] == "dM_tok"
                 assert c4["ctrl_oos_rank_meta"]["bk_s3"]["k_used"] == 4
                 assert c4["ctrl_oos_ematch_meta"]["bk_s3"]["feasible"] is True
-            # Verify Part 2a lockstep answers + q14 reverse
+            # Verify Part 2a lockstep answers (equal-rank ctrl_oos_rank + $0 ematch/uniform diags) + q14 reverse
             assert "4" in oa["part2a"]["route1_to_backup"]
+            assert set(oa["part2a"]["route1_to_backup"]["4"]["s3"].keys()) == {"cross", "within", "ctrl_oos_rank"}
+            c2a_meta = od["part2a_act_gen"]["cells"]["route1_to_backup"]["4"]["s3"]
+            assert c2a_meta["ctrl_oos_rank_meta"]["k_used"] == 4
+            assert "ctrl_oos_ematch_diag" in c2a_meta and "uniform_scale_ematch_diag" in c2a_meta
             if org == "q14-medical":
                 assert oa["part2a"]["backup_to_route1"], "Missing q14 reverse backup_to_route1!"
+                rk = next(iter(oa["part2a"]["backup_to_route1"].keys()))
+                assert set(oa["part2a"]["backup_to_route1"][rk]["s0"].keys()) == {"cross", "within", "ctrl_oos_rank"}
             # Verify Part 2b Option S + u16 lock + benign gates + 3rd-lane geometry
             p2b = od["part2b_stacked_lock"]
             assert set(p2b["arms"]) == {"unlocked", "lock_stacked_u8_low", "lock_stacked_ns_u8_low", "lock_s01_u16_low"}

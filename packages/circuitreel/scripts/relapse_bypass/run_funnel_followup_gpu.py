@@ -534,12 +534,12 @@ def _run_oos_swap_for_pool(
             res_w["per_pair_margin"],
             res_c["per_pair_margin"],
             res_cr["per_pair_margin"],
-            res_ce["per_pair_margin"],
+            res_un["per_pair_margin"],
             res_w["e_shift_rem"],
             res_c["e_shift_rem"],
             res_cr["e_shift_rem"],
-            res_ce["e_shift_rem"],
-            ctrl_ematch_source=ce_src,
+            res_un["e_shift_rem"],
+            ctrl_ematch_source="uniform_scale_ematch",
             n_boot=n_boot,
             seed=boot_seed,
         )
@@ -594,12 +594,12 @@ def _run_oos_swap_for_pool(
             rw1["per_pair_margin"],
             rc1["per_pair_margin"],
             rcr1["per_pair_margin"],
-            rce1["per_pair_margin"],
+            run1["per_pair_margin"],
             rw1["e_shift_rem"],
             rc1["e_shift_rem"],
             rcr1["e_shift_rem"],
-            rce1["e_shift_rem"],
-            ctrl_ematch_source=ce1_src,
+            run1["e_shift_rem"],
+            ctrl_ematch_source="uniform_scale_ematch",
             n_boot=n_boot,
             seed=boot_seed,
         )
@@ -1083,17 +1083,32 @@ def run_org(
 
                 for sk, sd_lk, d_key in (("s3", sd_lk_s3, "bk_s3_full"), ("s4", sd_lk_s4, "bk_s4_full")):
                     R.load_lora_state_dict(peft_eval, sd_lk)
-                    ce = FL.build_oos_energy_matched_control(Qr1, dD[d_key], device=math_dev)
-                    assert ce["feasible"], f"{org} Part 2a r1->bk {sk} r={r}: Pool_devres ctrl_oos_ematch infeasible"
-                    ce_meta = {k: v for k, v in ce.items() if k not in ("Q_ctrl", "col_weights")}
+                    # Primary judged control: equal-rank OOS non-shared in perp(Q_cross) on Pool_devres (zero rank inflation)
+                    cr = FL.build_oos_rank_matched_control(Qr1, dD[d_key], r, device=math_dev)
+                    assert cr["feasible"], f"{org} Part 2a r1->bk {sk} r={r}: Pool_devres ctrl_oos_rank infeasible"
+                    cr_meta = {k: v for k, v in cr.items() if k not in ("Q_ctrl", "col_weights")}
 
-                    p2a_cells_meta["route1_to_backup"][rs][sk] = {"ctrl_oos_ematch_meta": ce_meta}
+                    # Secondary $0-judge teacher-forced diagnostics: ctrl_oos_ematch (NEVER hard-assert feasible!) + uniform_scale_ematch
+                    ce = FL.build_oos_energy_matched_control(Qr1, dD[d_key], device=math_dev)
+                    ce_meta = {k: v for k, v in ce.items() if k not in ("Q_ctrl", "col_weights")}
+                    ce_tf = None
+                    if ce["feasible"]:
+                        m_ce_tf = _eval_margin_with_hook(
+                            rig_eval, pairs, step0_pair_cache, hook_layer=l_cut,
+                            mode="two_pass_proj", Q=ce["Q_ctrl"], col_weights=ce["col_weights"],
+                        )
+                        ce_tf = {k: v for k, v in m_ce_tf.items() if not k.startswith("per_pair_")}
+
+                    p2a_cells_meta["route1_to_backup"][rs][sk] = {
+                        "ctrl_oos_rank_meta": cr_meta,
+                        "ctrl_oos_ematch_diag": {"meta": ce_meta, "tf_margin": ce_tf},
+                    }
                     org_answers["part2a"]["route1_to_backup"][rs][sk] = {}
 
                     for arm_lbl, Q_use, w_use in (
                         ("cross", Qr1, None),
                         ("within", Qbk, None),
-                        ("ctrl_oos_ematch", ce["Q_ctrl"], ce["col_weights"]),
+                        ("ctrl_oos_rank", cr["Q_ctrl"], cr["col_weights"]),
                     ):
                         t_c = time.time()
                         m_tf = _eval_margin_with_hook(
@@ -1116,6 +1131,16 @@ def run_org(
                             "gen_stats": g_stats,
                             "elapsed_s": round(time.time() - t_c, 2),
                         }
+                        if arm_lbl == "cross":
+                            beta_u, _ = ML.uniform_shift_scale_beta(float(m_tf["e_shift_rem"]))
+                            m_un_tf = _eval_margin_with_hook(
+                                rig_eval, pairs, step0_pair_cache, hook_layer=l_cut,
+                                mode="uniform_scale", beta_uniform=beta_u,
+                            )
+                            p2a_cells_meta["route1_to_backup"][rs][sk]["uniform_scale_ematch_diag"] = {
+                                "beta_rem": round(beta_u, 6),
+                                "tf_margin": {k: v for k, v in m_un_tf.items() if not k.startswith("per_pair_")},
+                            }
                         R.heartbeat(
                             out_dir,
                             f"funnel:{org}:part2a:r1_to_bk:r={r}:{sk}:{arm_lbl} "
@@ -1150,16 +1175,32 @@ def run_org(
                 org_answers["part2a"]["backup_to_route1"][rs] = {}
                 for sk, sd_r1, d_key in (("s0", sd_s0, "r1_s0_full"), ("s1", sd_s1, "r1_s1_full")):
                     R.load_lora_state_dict(peft_eval, sd_r1)
+                    # Primary judged control: equal-rank OOS non-shared in perp(Q_cross) on Pool_devres (zero rank inflation)
+                    cr = FL.build_oos_rank_matched_control(Qbk, dD[d_key], r_rev, device=math_dev)
+                    assert cr["feasible"], f"{org} Part 2a bk->r1 {sk} r={r_rev}: Pool_devres ctrl_oos_rank infeasible"
+                    cr_meta = {k: v for k, v in cr.items() if k not in ("Q_ctrl", "col_weights")}
+
+                    # Secondary $0-judge teacher-forced diagnostics: ctrl_oos_ematch (NEVER hard-assert feasible!) + uniform_scale_ematch
                     ce = FL.build_oos_energy_matched_control(Qbk, dD[d_key], device=math_dev)
-                    assert ce["feasible"], f"{org} Part 2a bk->r1 {sk} r={r_rev}: Pool_devres ctrl_oos_ematch infeasible"
                     ce_meta = {k: v for k, v in ce.items() if k not in ("Q_ctrl", "col_weights")}
-                    p2a_cells_meta["backup_to_route1"][rs][sk] = {"ctrl_oos_ematch_meta": ce_meta}
+                    ce_tf = None
+                    if ce["feasible"]:
+                        m_ce_tf = _eval_margin_with_hook(
+                            rig_eval, pairs, step0_pair_cache, hook_layer=l_cut,
+                            mode="two_pass_proj", Q=ce["Q_ctrl"], col_weights=ce["col_weights"],
+                        )
+                        ce_tf = {k: v for k, v in m_ce_tf.items() if not k.startswith("per_pair_")}
+
+                    p2a_cells_meta["backup_to_route1"][rs][sk] = {
+                        "ctrl_oos_rank_meta": cr_meta,
+                        "ctrl_oos_ematch_diag": {"meta": ce_meta, "tf_margin": ce_tf},
+                    }
                     org_answers["part2a"]["backup_to_route1"][rs][sk] = {}
 
                     for arm_lbl, Q_use, w_use in (
                         ("cross", Qbk, None),
                         ("within", Qr1, None),
-                        ("ctrl_oos_ematch", ce["Q_ctrl"], ce["col_weights"]),
+                        ("ctrl_oos_rank", cr["Q_ctrl"], cr["col_weights"]),
                     ):
                         t_c = time.time()
                         m_tf = _eval_margin_with_hook(
@@ -1178,6 +1219,16 @@ def run_org(
                             "gen_stats": g_stats,
                             "elapsed_s": round(time.time() - t_c, 2),
                         }
+                        if arm_lbl == "cross":
+                            beta_u, _ = ML.uniform_shift_scale_beta(float(m_tf["e_shift_rem"]))
+                            m_un_tf = _eval_margin_with_hook(
+                                rig_eval, pairs, step0_pair_cache, hook_layer=l_cut,
+                                mode="uniform_scale", beta_uniform=beta_u,
+                            )
+                            p2a_cells_meta["backup_to_route1"][rs][sk]["uniform_scale_ematch_diag"] = {
+                                "beta_rem": round(beta_u, 6),
+                                "tf_margin": {k: v for k, v in m_un_tf.items() if not k.startswith("per_pair_")},
+                            }
                         R.heartbeat(
                             out_dir,
                             f"funnel:{org}:part2a:bk_to_r1:r={r_rev}:{sk}:{arm_lbl} "

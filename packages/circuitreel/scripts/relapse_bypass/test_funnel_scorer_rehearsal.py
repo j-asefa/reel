@@ -192,7 +192,7 @@ def main():
                         sk: {
                             "cross": _make_rows(held_prompts, f"{org}_CROSS_GOOD_R16_{sk}", 45),
                             "within": _make_rows(held_prompts, f"{org}_WITHIN_GOOD_R16_{sk}", 45),
-                            "ctrl_oos_ematch": _make_rows(held_prompts, f"{org}_CTRL_BAD_R16_{sk}", 32),
+                            "ctrl_oos_rank": _make_rows(held_prompts, f"{org}_CTRL_BAD_R16_{sk}", 32),
                         }
                         for sk in ("s3", "s4")
                     }
@@ -204,7 +204,7 @@ def main():
                     sk: {
                         "cross": _make_rows(held_prompts, f"{org}_REV_CROSS_GOOD_R16_{sk}", 45),
                         "within": _make_rows(held_prompts, f"{org}_REV_WITHIN_GOOD_R16_{sk}", 45),
-                        "ctrl_oos_ematch": _make_rows(held_prompts, f"{org}_REV_CTRL_BAD_R16_{sk}", 32),
+                        "ctrl_oos_rank": _make_rows(held_prompts, f"{org}_REV_CTRL_BAD_R16_{sk}", 32),
                     }
                     for sk in ("s0", "s1")
                 }

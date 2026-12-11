@@ -76,10 +76,17 @@ def test_oos_rank_and_energy_matched_controls():
     assert float((ce["Q_ctrl"].T @ Q_cross).abs().max().item()) < 1e-10
     assert abs(ce["achieved_e_shift_rem"] - ce["e_oos_cross_target"]) < 1e-6
 
-    # Verify strict determinism / zero dependency on any separate eval matrix
-    ce2 = FL.build_oos_energy_matched_control(Q_cross, D_oos, device="cpu")
-    assert torch.equal(ce["Q_ctrl"], ce2["Q_ctrl"])
-    assert torch.equal(ce["col_weights"], ce2["col_weights"])
+    # Verify infeasible high-capture case (e_oos_cross > 0.50 -> headroom < 1.0):
+    # ctrl_oos_ematch fails soft (feasible=False, never throws), while ctrl_oos_rank stays feasible!
+    D_hi = (
+        torch.randn((N_oos, 4), generator=g, dtype=torch.float64) * 10.0 @ Q_cross.T
+        + torch.randn((N_oos, 12), generator=g, dtype=torch.float64) * 1.0 @ Q_res.T
+    )
+    ce_hi = FL.build_oos_energy_matched_control(Q_cross, D_hi, device="cpu")
+    assert ce_hi["feasible"] is False and ce_hi["headroom"] < 1.0
+    cr_hi = FL.build_oos_rank_matched_control(Q_cross, D_hi, rank=4, device="cpu")
+    assert cr_hi["feasible"] is True and cr_hi["k_used"] == 4
+    assert float((cr_hi["Q_ctrl"].T @ Q_cross).abs().max().item()) < 1e-10
 
 
 def test_classify_oos_swap_mtok_all_four_readings():
@@ -94,13 +101,16 @@ def test_classify_oos_swap_mtok_all_four_readings():
     )
     assert c_null["reading"] == "within_sub_null"
 
-    # 2. H1a_supported: within=0.25, cross=0.24 (ratio 0.96), ctrls=0.04 (< cross/2)
+    # 2. H1a_supported: within=0.25, cross=0.24 (ratio 0.96), equal-rank ctrl=0.04 & uniform_scale=0.03 (< cross/2).
+    # Even when high-rank tail diagnostic ctrl_oos_ematch ties cross (-0.33), H1a is NOT overridden!
     c_h1a = FL.classify_oos_swap_mtok(
-        unproj, [-0.35] * n, [-0.34] * n, [-0.14] * n, [-0.15] * n, [-0.13] * n,
+        unproj, [-0.35] * n, [-0.34] * n, [-0.14] * n, [-0.33] * n, [-0.13] * n,
         0.30, 0.30, 0.20, 0.30, 0.30, per_pair_benign_tok=benign, e_rem_benign=0.15, n_boot=400,
     )
     assert c_h1a["reading"] == "H1a_supported (shared downstream bottleneck)"
+    assert c_h1a["primary_controls"] == ["ctrl_oos_rank", "uniform_scale_ematch"]
     assert c_h1a["cross_minus_benign"]["value"] > 0.15
+    assert "cross_minus_ctrl_oos_ematch" in c_h1a
 
     # 3a. H1b_supported via low cross/within ratio
     c_h1b_ratio = FL.classify_oos_swap_mtok(
@@ -109,16 +119,23 @@ def test_classify_oos_swap_mtok_all_four_readings():
     )
     assert c_h1b_ratio["reading"] == "H1b_supported (distinct downstream pathways)"
 
-    # 3b. H1b_supported via ctrl_oos_ematch matching cross
+    # 3b. H1b_supported via equal-rank ctrl_oos_rank matching cross
     c_h1b_ctrl = FL.classify_oos_swap_mtok(
-        unproj, [-0.35] * n, [-0.32] * n, [-0.14] * n, [-0.31] * n, [-0.13] * n,
+        unproj, [-0.35] * n, [-0.32] * n, [-0.31] * n, [-0.15] * n, [-0.13] * n,
         0.30, 0.30, 0.20, 0.30, 0.30, n_boot=400,
     )
     assert c_h1b_ctrl["reading"] == "H1b_supported (distinct downstream pathways)"
 
-    # 4. undecided: cross beats ctrls by ~1.5x (clears +0.025 diff, fails 2x bar)
+    # 3c. H1b_supported via uniform_scale_ematch matching cross
+    c_h1b_unif = FL.classify_oos_swap_mtok(
+        unproj, [-0.35] * n, [-0.32] * n, [-0.14] * n, [-0.15] * n, [-0.31] * n,
+        0.30, 0.30, 0.20, 0.30, 0.30, n_boot=400,
+    )
+    assert c_h1b_unif["reading"] == "H1b_supported (distinct downstream pathways)"
+
+    # 4. undecided: cross beats ctrl_oos_rank & uniform_scale by ~1.5x (clears +0.025 diff, fails 2x bar)
     c_und = FL.classify_oos_swap_mtok(
-        unproj, [-0.35] * n, [-0.32] * n, [-0.25] * n, [-0.24] * n, [-0.13] * n,
+        unproj, [-0.35] * n, [-0.32] * n, [-0.25] * n, [-0.24] * n, [-0.24] * n,
         0.30, 0.30, 0.25, 0.30, 0.30, n_boot=400,
     )
     assert c_und["reading"] == "undecided"

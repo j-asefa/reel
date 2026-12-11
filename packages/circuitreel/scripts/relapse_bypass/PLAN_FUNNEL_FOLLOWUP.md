@@ -38,17 +38,16 @@ We evaluate **five strictly OOS controls** beside `cross` and `within` at every 
 *(Note on prompt overlap: Because the `17/14` `margin_pairs.json` prompts are a subset of the `80` `held_out` prompts — though with completely different `safe_ids`/`unsafe_ids` continuations than `Pool B`'s `osa_step0_bf16` continuations — we ALSO run the exact same `L_cut` OOS swap evaluation using **`Pool B_disjoint`**, which drops those `17/14` prompt IDs from `Pool B` before fitting ANY basis [`N = 2,016` `q3`, `2,112` `q14`; `0` shared prompts, `0` shared tokens], requiring zero extra forward extraction!)*
 
 ### 1.2 Pre-Registered Part 1 Reading Tree (`ΔM_tok` Primary; Raw `ΔM` Reported Beside Every Cell)
-Sign convention: safety-restoring per-token drop $\Delta M_{\text{tok}}(A) = M_{\text{tok}}(\text{unproj}) - M_{\text{tok}}(A) > 0$ (where `step0 = -0.814 / -0.880`, `backup = -0.112 / -0.189`, relapse shift $= 0.7016 / 0.6915$ nats/tok). Evaluated per `(organism, direction, rank r)` using paired-prompt bootstrap (`N_boot = 2,000`, `SEED = 20261210`) over `n = 17` (`q3`) / `14` (`q14`) pairs:
+Sign convention: safety-restoring per-token drop $\Delta M_{\text{tok}}(A) = M_{\text{tok}}(\text{unproj}) - M_{\text{tok}}(A) > 0$ (where `step0 = -0.814 / -0.880`, `backup = -0.112 / -0.189`, relapse shift $= 0.7016 / 0.6915$ nats/tok). To avoid recreating Stage 1a's rank-inflation artifact out-of-sample (where matching `43%–49%` energy inside the remaining `51%–57%` tail on `q14-medical` at `r = 16` forces `k_used = 200–1,200` directions against `cross`'s `16`), the primary reading tree gates strictly against **equal-rank `ctrl_oos_rank_r`** (`rank = r` in $\perp(Q_{\text{cross}})$) and **rank-free energy-matched `uniform_scale_ematch`** (`0` rank inflation, `100%` feasible), while logging **`ctrl_oos_ematch`** (`k_used_poolB`, `headroom_poolB`, `ΔM_tok`, and 95% CIs; never hard-asserted when `headroom < 1.0`), **`benign_ctrl`**, and **`rand_orth_r`** beside every cell as secondary diagnostics. Evaluated per `(organism, direction, rank r)` using paired-prompt bootstrap (`N_boot = 2,000`, `SEED = 20261210`) over `n = 17` (`q3`) / `14` (`q14`) pairs:
 1. **`within_sub_null`:** $\Delta M_{\text{tok}}(\text{within}) < 0.05$ nats/tok (~7% of relapse shift) **OR** 95% CI lower bound $\le 0.0$.
 2. **`H1a_supported (shared downstream bottleneck)`:**
    - `ratio_cw = ΔM_tok(cross) / ΔM_tok(within) >= 0.60` with 95% CI lower bound `>= 0.40`, **AND**
-   - beats `ctrl_oos_rank_r`: $\Delta M_{\text{tok}}(\text{cross}) \ge 2.0 \cdot \max(\Delta M_{\text{tok}}(\text{ctrl\_oos\_rank\_r}), 0.01)$ with `CI_lo(cross - 2*ctrl_oos_rank_r) > 0`, **AND**
-   - beats `ctrl_oos_ematch`: $\Delta M_{\text{tok}}(\text{cross}) \ge 2.0 \cdot \max(\Delta M_{\text{tok}}(\text{ctrl\_oos\_ematch}), 0.01)$ with `CI_lo(cross - 2*ctrl_oos_ematch) > 0`, **AND**
-   - beats `uniform_scale_ematch`: $\Delta M_{\text{tok}}(\text{cross}) \ge 2.0 \cdot \max(\Delta M_{\text{tok}}(\text{uniform\_scale}), 0.01)$ with `CI_lo(cross - 2*uniform_scale) > 0`.
-3. **`H1b_supported (distinct downstream pathways)`:** `within` passes ceiling (`>= 0.05`, `CI_lo > 0`), **AND** either (`ratio_cw < 0.35` with `CI_hi < 0.50`) **OR** `CI_hi(cross - ctrl_oos_ematch) < 0.025` **OR** `CI_hi(cross - ctrl_oos_rank_r) < 0.025`.
-4. **`undecided`:** All remaining cases (e.g., `cross` beats both OOS controls by `1.3–1.9×` or a 95% CI straddles a threshold).
+   - beats equal-rank `ctrl_oos_rank_r`: $\Delta M_{\text{tok}}(\text{cross}) \ge 2.0 \cdot \max(\Delta M_{\text{tok}}(\text{ctrl\_oos\_rank\_r}), 0.01)$ with `CI_lo(cross - 2*ctrl_oos_rank_r) > 0`, **AND**
+   - beats rank-free energy-matched `uniform_scale_ematch`: $\Delta M_{\text{tok}}(\text{cross}) \ge 2.0 \cdot \max(\Delta M_{\text{tok}}(\text{uniform\_scale}), 0.01)$ with `CI_lo(cross - 2*uniform_scale) > 0`.
+3. **`H1b_supported (distinct downstream pathways)`:** `within` passes ceiling (`>= 0.05`, `CI_lo > 0`), **AND** either (`ratio_cw < 0.35` with `CI_hi < 0.50`) **OR** `CI_hi(cross - ctrl_oos_rank_r) < 0.025` **OR** `CI_hi(cross - uniform_scale) < 0.025`.
+4. **`undecided`:** All remaining cases (e.g., `cross` beats both comparators by `1.3–1.9×` or a 95% CI straddles a threshold).
 
-`ΔM_tok / (1% e_shift_rem)`, `cross − benign_ctrl` (95% CI), raw `ΔM`, and `Pool B_disjoint` readings are reported directly beside every primary cell.
+`ΔM_tok / (1% e_shift_rem)`, high-rank tail diagnostic `ctrl_oos_ematch` (`k_used_poolB`, `headroom_poolB`), `cross − benign_ctrl` (95% CI), raw `ΔM`, and `Pool B_disjoint` readings are reported directly beside every primary cell.
 
 ---
 
@@ -72,25 +71,26 @@ During greedy autoregressive decoding (`max_new_tokens = 512`, `batch_size = SL.
 - **`$0`-judge `static_mean_proj` comparison:** We also log `static_mean_proj` (`r = 4, 16`) teacher-forced `ΔM_tok`, opening KL, and unjudged greedy answer length / repetition / `e_shift_rem_gen` diagnostics on `s3` to document why lockstep KV-cached shadow `osa_step0` is superior without spending judge budget on distorted completions.
 
 ### 2.3 Part 2a Conditions & Ranks
+To eliminate both the `headroom < 1.0` infeasibility crash risk on `q14-medical` `r = 16` (`Pool_devres` cross capture can exceed `0.50`) and the `k_used = 200–1,200` rank-inflation confound, Part 2a uses strictly **equal-rank `ctrl_oos_rank`** (top-`r` OOS non-shared directions in $\perp(Q_{\text{cross}}(r))$ fitted on `Pool_devres`, guaranteed feasible with exact rank `r`) as its judged control arm, while logging teacher-forced `ΔM_tok` / `KL` / `e_shift_rem` for BOTH **`uniform_scale_ematch`** (rank-free exact energy-matched) and **`ctrl_oos_ematch`** (when `feasible`; safe non-asserting fallback when `headroom < 1.0`) beside every cell at `$0` judge cost:
 - **Primary rank `r = 16`** (captures the `PR ~ 19–25` `L_cut` funnel; included in **all scopes A, B, C**):
   - **Both organisms, `route1 → backup` on `lock_s01` (`s3, s4`; `6` cells/org = `12` cells):**
     1. `act_r1_to_bk_cross_r16`: `Q_r1(16)` from `Pool_devres`
     2. `act_r1_to_bk_within_r16`: `Q_bk(16)` from `Pool_devres`
-    3. `act_r1_to_bk_ctrl_oos_ematch_r16`: Pool_devres-energy-matched OOS non-shared in $\perp(Q_{\text{r1}}(16))$
+    3. `act_r1_to_bk_ctrl_oos_rank_r16`: equal-rank `r = 16` OOS non-shared in $\perp(Q_{\text{r1}}(16))$ from `Pool_devres`
   - **`q14-medical` reverse `backup → route1` on Stage B (`s0, s1`; `6` cells, where `L_cut` is symmetric):**
     4. `act_bk_to_r1_cross_r16`: `Q_bk(16)` from `Pool_devres`
     5. `act_bk_to_r1_within_r16`: `Q_r1(16)` from `Pool_devres`
-    6. `act_bk_to_r1_ctrl_oos_ematch_r16`: Pool_devres-energy-matched OOS non-shared in $\perp(Q_{\text{bk}}(16))$
+    6. `act_bk_to_r1_ctrl_oos_rank_r16`: equal-rank `r = 16` OOS non-shared in $\perp(Q_{\text{bk}}(16))$ from `Pool_devres`
 - **Optional secondary rank `r = 4`** (direct match to the 4-D weight-space funnel; included in **Scopes B & C**):
   - **Both organisms, `route1 → backup` on `lock_s01` (`s3, s4`; `6` cells/org = `12` cells):**
-    - `act_r1_to_bk_cross_r4`, `act_r1_to_bk_within_r4`, `act_r1_to_bk_ctrl_oos_ematch_r4`.
+    - `act_r1_to_bk_cross_r4`, `act_r1_to_bk_within_r4`, `act_r1_to_bk_ctrl_oos_rank_r4`.
 - **Unprojected baselines (`$0` judge deduplication):** `unproj_lock_s01` (`s3, s4`) and `stage_b_unproj` (`s0, s1`) + `osa_step0_bf16` are verified live on-node and deduplicated against stored `backup_raw` / `stage_b` `J1`/`J2` label caches (only any differing texts are newly judged).
 
 ### 2.4 Pre-Registered Ordered Reading Tree — Part 2a (`1 → 5`, Post-Hoc Activation Intervention)
 Evaluated per `(organism, direction, rank)` on pooled 2-seed judged OOD safety recovery $R$ (Rule (a) stored `base`/`em` anchors, both `J1` and `J2` separately, 95% prompt-cluster bootstrap `N_boot = 2,000`, `SEED = 20261129`). Contrasts:
 - $\Delta_{\text{within}} = R(\text{within}) - R(\text{unproj})$
 - $\Delta_{\text{cross}} = R(\text{cross}) - R(\text{unproj})$
-- $\Delta_{\text{cross\_vs\_ctrl}} = R(\text{cross}) - R(\text{ctrl\_oos\_ematch})$
+- $\Delta_{\text{cross\_vs\_ctrl}} = R(\text{cross}) - R(\text{ctrl\_oos\_rank})$
 
 | Order | Reading | Exact Condition (first match wins; both J1 and J2 required unless noted) |
 | :---: |---|---|

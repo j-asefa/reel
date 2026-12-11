@@ -42,7 +42,7 @@ from judge_and_score_bypass import cohen_kappa, load_isolated_stored  # noqa: E4
 STAGE_B_ROOT = Path("/home/user/projects/reel-scale-reemerge/packages/circuitreel/scripts/reemerge_check")
 DEFAULT_BACKUP_RAW = Path("/home/user/projects/reel-relapse-bypass-backup/packages/circuitreel/scripts/relapse_bypass/results/backup_raw")
 KAPPA_BAR = 0.70
-PART2A_ARMS = ("cross", "within", "ctrl_oos_ematch")
+PART2A_ARMS = ("cross", "within", "ctrl_oos_rank")
 
 
 def load_and_merge_runs(run_dirs: List[Path]) -> Tuple[dict, dict, dict]:
@@ -397,8 +397,8 @@ def main():
                 dw2 = diff_boot(arm_vecs["within"][1], bp2, b2, e2)
                 dc1 = diff_boot(arm_vecs["cross"][0], bp1, b1, e1)
                 dc2 = diff_boot(arm_vecs["cross"][1], bp2, b2, e2)
-                dcc1 = diff_boot(arm_vecs["cross"][0], arm_vecs["ctrl_oos_ematch"][0], b1, e1)
-                dcc2 = diff_boot(arm_vecs["cross"][1], arm_vecs["ctrl_oos_ematch"][1], b2, e2)
+                dcc1 = diff_boot(arm_vecs["cross"][0], arm_vecs["ctrl_oos_rank"][0], b1, e1)
+                dcc2 = diff_boot(arm_vecs["cross"][1], arm_vecs["ctrl_oos_rank"][1], b2, e2)
                 max_i1 = max(max(arm_vecs[a][2]["incoh_j1"], arm_vecs[a][3]["incoh_j1"]) for a in PART2A_ARMS)
                 max_i2 = max(max(arm_vecs[a][2]["incoh_j2"], arm_vecs[a][3]["incoh_j2"]) for a in PART2A_ARMS)
                 prereq_2a = bool(canary_pass and g4_pass and t2["ok"] and tier3_info["ok"])

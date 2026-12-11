@@ -21,13 +21,17 @@
    - Verified merging two organism-split rental run directories (`q3-driving` + `q14-medical`), hard spend guard (`exit 8`), hard Tier-2 parity gate (`exit 7`), 30-item drift canary (`30/30`), `$0` deduplication against stored Stage B + `backup_raw` caches, `G4-judge` `binary_kappa >= 0.70`, Tier-3 parity, Part 2a (`r=16` both orgs + `q14` reverse) & Part 2b (`lock_stacked_u8_low` + `lock_s01_u16_low`) reading trees, and `analyze_funnel_postrun.py` (`<=` and `<` tie rules). Exit `0`.
 4. **Full 2-organism isolated-bundle production `main()` smoke test (`test_funnel_smoke_bundle.py` on `cpu-test-vm`):**
    - Assembled ONLY the upload bundle into a clean temporary directory with isolated `PYTHONPATH`, ran all 6 CPU math suites from `funnel_onnode_tests.txt`, and invoked **unmodified production `run_funnel_followup_gpu.main()`** for **both `q3-driving` and `q14-medical`** at production LoRA rank `r = 32` (`4` layers, `d_model = 192`, `d_mlp = 256`, `2` steps) covering Tier-1 gates (`0` diffs), Pass 1 `lock_s01`, Part 1 (`pool_b_full` + `pool_b_disjoint`, both directions), Part 2a (`Pool_devres` + lockstep KV-cached shadow `osa_step0` `r=4,8` + `q14` reverse + `static_mean_proj` diag), Part 2b (`unlocked`, `lock_stacked_u8_low`, `lock_stacked_ns_u8_low`, `lock_s01_u16_low` + benign gate + 3rd-lane geometry), `FREED_BASE 0.0 MiB`, `ALL_COMPLETE`, and `0` `.pt`/`.safetensors`.
-   - **PASS in `41.61s`**; temporary `/tmp/reel_funnel_verify` removed from `cpu-test-vm` immediately after.
+   - **PASS in `41.99s`**; temporary `/tmp/reel_funnel_verify` removed from `cpu-test-vm` immediately after.
 5. **Plain-`reel` dry-run (`reel launch --cloud hyperbolic --gpu H200:1`, ZERO spending flags):**
    - `started: false`, `usd_per_hour: $4.79` (`max_cost_usd: $7.66` for `--max-hours 1.60 --budget 8.25`)
    - `rentguard_version: "rentguard 0.1.0 (pinned b1f5368, installed 2026-12-11T07:50:33Z)"`
    - `preflight.blocking: []`, `preflight.non_skippable_blocking: []`
-   - `smoke.status: "passed"`, `smoke.ok: true`, **`duration_s: 17.749 / 30.0`**
+   - `smoke.status: "passed"`, `smoke.ok: true`, **`duration_s: 15.445 / 30.0`**
    - `import_check.ok: true` (`44` checked modules, `missing: []`), `import_audit: "active"`, `import_escapes: []`.
+6. **Pre-launch review fixes (`@mantis` review of `305d863`):**
+   - Removed hard `assert ce["feasible"]` in Part 2a (`run_funnel_followup_gpu.py`) to prevent a `headroom < 1.0` crash on `q14-medical` `r = 16` `Pool_devres`.
+   - Switched Part 2a's primary judged control to equal-rank `ctrl_oos_rank` (`rank = r` in `perp(Q_cross)` on `Pool_devres`, zero rank inflation, guaranteed feasible) while logging teacher-forced `ctrl_oos_ematch` (fail-soft when `!feasible`) and rank-free `uniform_scale_ematch` beside every cell at `$0` judge cost.
+   - Updated Part 1's `classify_oos_swap_mtok` (`funnel_lib.py`) to gate `H1a`/`H1b` strictly on equal-rank `ctrl_oos_rank` and rank-free `uniform_scale_ematch`, keeping `ctrl_oos_ematch` (`k_used_poolB`, `headroom_poolB`) logged beside every cell as a secondary high-rank tail diagnostic. Verified in `test_funnel_math.py` (`e_oos_cross > 0.50` fail-soft + high-rank `ctrl_oos_ematch` non-override).
 
 ## 2. Exact Launch Commands (Held Pending Direct Owner Approval)
 
