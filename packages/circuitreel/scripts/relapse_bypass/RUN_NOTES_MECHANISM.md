@@ -180,3 +180,32 @@ Grounded in Attempt 3's measured H200 unbatched forward time (`~0.110 s/pass` du
   - `test_mechanism_smoke_bundle.py --q14-only` (isolated bundle, 4L, 2 steps, production `main()` with `--orgs q14-medical --skip-q1b`, tail-safe order & `0` `.pt`/`.safetensors`): **ALL PASS (`17.2s`)**.
   - `test_mechanism_smoke_bundle.py` (full 2-organism isolated bundle, 4L, 2 steps, production `main()`): **ALL PASS (`26.4s`)**.
 - **Stage 1a Attempt 5 `q14-medical` completion (`2026-12-11 12:12Z–12:41Z`, commit `263485a`, `$13.15` total cap):** Launched `1× H200` via plain `reel` (`rentguard 0.1.0 pinned b1f5368`, `rentguard: watching`, `--requirements pins.txt`, `--budget 3.30 --max-hours 0.65 --hang-minutes 20`, pre-rental `--smoke` passed `14.535s`, `0` active watchers verified before launch). Completed 100% of `q14-medical` in **`29.7 min`** (`state: done`, `teardown: ok`, `rentguard`: `watcher stopped | ended | last provider state terminated`, `0` active watchers, `0` `.pt`/`.safetensors`; Tier-1 bit-exact `0/80` `s0`/`s1`, `0.0` margin diff; Tier-2 bit-exact `0.0` on `lock_s01` `s3`/`s4` & exact `u_backup_s34_sha256` `b800cf47…`, PASS on `lock_devgrad` `s3`; `pool_extract 105.7s`, `act_geometry 40.5s`, `act_swap_and_rank 494.7s`, `FREED_BASE 0.0 MiB`, `truncated_modules: []`, `analysis_check_failures: []`, `mech_s1a:ALL_COMPLETE`). Spend: **`$2.40`** (`rentguard`; `$2.38` `launch.json`, `$0.00` judges; **cumulative Stage 1a spend across attempts 1–5: `$12.23 <= $13.15`** cap). All 7 aggregate JSONs committed under `results/mechanism/s1a_run_c5_q14/` (leaving `results/mechanism/s1a_run_c4/` untouched) and integrated into `RESULTS_MECHANISM_S1A.md`.
+
+---
+
+## 6. Stage 1b Build — Backup vs. Route 1 Weight-Space K-Curve (`PLAN_MECHANISM.md` §6, frozen `af81c79`)
+
+- **Scope & cap:** Owner-requested Stage 1b backup vs. route-1 weight-space direction-count curve (`K ∈ {1, 2, 4, 8, 16, 32}`, `$0` judges, late-step curve and keep-only decomposition dropped; cap **`$4.50`**, `1× H200`, `--max-hours 0.92 --budget 4.50 --hang-minutes 20`). Organism order: **`q14-medical` first** (primary matched-step-10 comparison), then **`q3-driving`** (step-5 primary + descriptive `route 1` step-20 arm controlling for step confound).
+- **Specs (`results/mechanism/s1b_specs.json`, built programmatically on `cpu-test-vm`):**
+  - `plan_freeze_commit`: `af81c790f1169c20708eff96ef06effaf6926af5`.
+  - SHA-256: `39a3c0922d249fab8cf196d5ccd5174b88b028a0cc6fd2d1daeb1db4d58d52d0`.
+  - Every checkpoint SHA-256, `s01_k4_basis`/`s01_k32_basis` fingerprint, Tier-1 gate, `lock_s01` Tier-2 parity reference, `s2` K-sweep parity reference, `s2` step-20 exact prefix continuity, and disjoint `s5` schedule (`torch_init_seed = 20266174`, strictly disjoint from `val_256`) audited programmatically against the source reports.
+- **Audited on-node self-test (`s1b_onnode_tests.txt` → `test_mechanism_s1b_onnode.py` only):**
+  - Tests exclusively on-node primitives (`build_pooled_nested_basis` bit-identity with `CKL.build_pooled_s01_basis` + rank-deficient safety for `K = 32` `nonshared_oos`, all 4 controls, closed-form lock projection, `K_90` discrete/log-linear interpolation, all 5 registered decision-tree readings, and `q3` step-confound qualifier).
+  - Zero iterative optimizers, 100% explicit CPU `torch.Generator` seeds, zero thread-count-sensitive float32 thresholds. Passed on `cpu-test-vm`.
+- **Real-size 14B post-training CPU timing table (`bench_mechanism_s1b_cpu.py` on 4-core `cpu-test-vm`; `d_model=5120, d_kv=1024, d_mlp=13824, r=32`, scaled to 28 lower / 48 total layers):**
+  - `compute_sd_svds` (7 ckpts × 48L): `11.51 s` (`1.64 s/call`)
+  - `orthonormalize_cols` (`Q_ex`, 2 calls × 28L): `1.74 s`
+  - `build_nested_s01_basis` (`K=32`, 2 calls × 28L): `7.82 s`
+  - `apply_left_projection` (60 calls × 28L): `13.39 s` (`0.22 s/call`)
+  - `apply_scale_match_low` (12 calls × 28L): `0.42 s`
+  - `build_nonshared_oos_basis` (`K=16`, 12 calls × 28L): `48.58 s` (`4.05 s/call`)
+  - `build_fail_soft_own_nonshared_ematch` (12 calls × 28L): `38.10 s` (`3.18 s/call`)
+  - `build_rand_k_basis` (nested `K=32`, 3 draws × 2 routes × 28L): `10.59 s` (`1.76 s/call`)
+  - `classify_s1b_comparison` (2,000 boot, 17 pairs, 2 calls): `0.28 s`
+  - **Total projected post-training CPU math:** **`132.43 s` (`2.21 min`)** for `q14-medical` (`~165 s` / `2.75 min` for `q3-driving` with 3 routes) — faster on H200 host CPU and well inside the `~43.3 min` total projection (`$3.45 <= $4.50` cap).
+- **Isolated-bundle production smoke test (`test_mechanism_s1b_smoke_bundle.py`, on `cpu-test-vm`):**
+  - Full 2-organism (`q14-medical` first, `q3-driving` second including `route1_step20`, 3L, production `run_mechanism_stage1b_gpu.main()`, `0 .pt/.safetensors`, `FREED_BASE` logged): **ALL PASS (`15.5 s` inner / `17.03 s` wall)**.
+- **Hard-stop inventory (`run_mechanism_stage1b_gpu.py`, `s1b_lib.py`, `mechanism_s1b_job.sh`):**
+  - *Fatal integrity checks only:* specs/pairs/checkpoint/dataset SHA-256 & existence (`run_mechanism_stage1b_gpu.py:746,796-797,802`), non-rehearsal guard (`:759`), pair count (`:148`), Qwen3 `<think>` leak check (`:162`), Tier-1 validity gate (`:180,857`), `U_s01` `k=4`/`k=32` fingerprint verification (`:208`), `frozen_start` & base weight SHA invariance (`:366,700` + inside `_train_pass1_trajectory`), `lock_orth <= 1e-5` (inside `_train_pass1_trajectory`), `pooled basis` / `rand` shape & orthogonality (`s1b_lib.py:97,146`), no leaked `.pt`/`.safetensors` (`run_mechanism_stage1b_gpu.py:859`; `mechanism_s1b_job.sh:91-92`), and final JSON completeness (`mechanism_s1b_job.sh:95-104`).
+  - *Fail-soft (NEVER abort a paid run):* Tier-2 `lock_s01` parity (`s3`, `s4`), `s2` parity vs. K-sweep, `u_backup_s34_sha256` match, `nonshared_own_ematch` headroom `< 1.0` or energy-match tolerance (`feasible=False` + recorded in `analysis_check_failures`), rank-deficient `nonshared_oos` at `K=32` (caps to exact valid residual rank, logs `rank_min`/`rank_max`), and Pass-2 soft module budget (`--module-budget-s 900.0`, sets `truncated_by_budget` & `truncated_modules`).

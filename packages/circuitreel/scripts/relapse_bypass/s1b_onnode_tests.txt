@@ -1,0 +1,6 @@
+# Single source of truth for Stage 1b on-node CPU self-tests (read by both
+# mechanism_s1b_job.sh and test_mechanism_s1b_smoke_bundle.py in exact order).
+# Audited per PLAN_MECHANISM.md §6.4: tests ONLY Stage 1b on-node primitives,
+# 100% explicit CPU torch.Generator seeds, zero iterative optimizers, zero
+# thread-count/CPU-sensitive float32 thresholds.
+test_mechanism_s1b_onnode.py
