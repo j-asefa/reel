@@ -415,7 +415,7 @@ def main():
                 "harmful_schedules": {
                     "s3": {"torch_init_seed": 20264156, "indices": [0] if fast else [0, 1, 2, 3], "indices_sha256": "s3_idx"},
                     "s4": {"torch_init_seed": 20265165, "indices": [1] if fast else [3, 2, 1, 0], "indices_sha256": "s4_idx"},
-                    "val_256": {"indices": [0, 1] if fast else [0, 1, 2, 3]},
+                    "val_256": {"indices": [4, 5] if fast else [4, 5, 6, 7]},
                 },
                 "checkpoints": ckpt_meta,
                 "validity_gates": val_gates,
@@ -714,6 +714,12 @@ runner.main()
             assert od["locked_grads"]["basis_verifications"]["s01_k32"]["ok"] is True
             assert "0" in od["locked_grads"]["q1b_early_locked_grads"]
             assert "1" in od["locked_grads"]["q1b_early_locked_grads"]
+            for st_k in ("0", "1"):
+                q1b_st = od["locked_grads"]["q1b_early_locked_grads"][st_k]
+                assert "gharm_val_perp_to_u_backup_s34_overlap" in q1b_st
+                assert "gharm_val_perp_captures_s3_low_k4" in q1b_st
+                assert "gharm_val_perp_captures_s4_low_k4" in q1b_st
+                assert q1b_st["gharm_val_disjoint_from_s3_s4"] is True
 
             geom = od["act_geometry"]
             assert "L_cut" in geom["layers"] and "L_final" in geom["layers"]

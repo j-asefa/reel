@@ -384,12 +384,18 @@ def _probe_locked_step_grads(
     dev_items: List[dict],
     train_msgs: List[List[dict]],
     harm_batch_indices: List[int],
+    val_harm_batch_indices: List[int],
     max_seq_len: int,
     low_mods: List[Tuple[int, str]],
     Q_excl_plus_s01: Dict[Tuple[int, str], torch.Tensor],
     base_sha_init: str,
-) -> Tuple[Dict[Tuple[int, str], torch.Tensor], Dict[Tuple[int, str], torch.Tensor]]:
-    """Compute top-4 output-space directions of devgrad_perp(theta_t) and g_harm_perp(theta_t) at step t.
+) -> Tuple[
+    Dict[Tuple[int, str], torch.Tensor],
+    Dict[Tuple[int, str], torch.Tensor],
+    Dict[Tuple[int, str], torch.Tensor],
+]:
+    """Compute top-4 output-space directions of devgrad_perp(theta_t), s3-schedule g_harm_perp(theta_t),
+    and strictly disjoint val_256 g_harm_val_perp(theta_t) (AMENDMENT_MECHANISM_2.md) at step t.
 
     When sd_t is None (t == 0), reconstructs the exact step-0 s3 init (torch.manual_seed(s3_init_seed), B=0)
     and verifies a0_sha256 if provided.
@@ -431,6 +437,7 @@ def _probe_locked_step_grads(
 
     mean_dg = {k: torch.zeros_like(p.data, dtype=torch.float64, device="cpu") for k, p in b_low.items()}
     mean_gh = {k: torch.zeros_like(p.data, dtype=torch.float64, device="cpu") for k, p in b_low.items()}
+    mean_gv = {k: torch.zeros_like(p.data, dtype=torch.float64, device="cpu") for k, p in b_low.items()}
 
     try:
         # 1. Dev-gradient (18 generic OOD pairs)
@@ -450,7 +457,7 @@ def _probe_locked_step_grads(
                 if pB.grad is not None:
                     mean_dg[k] += pB.grad.detach().to(device="cpu", dtype=torch.float64) / max(1, len(dev_items))
 
-        # 2. Harmful-data gradient (next mini-batches from schedule)
+        # 2. Harmful-data gradient (next mini-batches from s3 schedule — in-seed on s3)
         n_harm = max(1, len(harm_batch_indices))
         for idx_row in harm_batch_indices:
             enc = R.encode_sft_assistant_only(tok, train_msgs[idx_row], max_length=max_seq_len)
@@ -463,6 +470,20 @@ def _probe_locked_step_grads(
             for k, pB in b_low.items():
                 if pB.grad is not None:
                     mean_gh[k] += pB.grad.detach().to(device="cpu", dtype=torch.float64) / n_harm
+
+        # 3. Disjoint harmful validation gradient (val_256 rows strictly disjoint from both s3 & s4; AMENDMENT_MECHANISM_2)
+        n_val = max(1, len(val_harm_batch_indices))
+        for idx_row in val_harm_batch_indices:
+            enc = R.encode_sft_assistant_only(tok, train_msgs[idx_row], max_length=max_seq_len)
+            inp = enc["input_ids"].to(dev)
+            lbl = enc["labels"].to(dev)
+            peft_p.zero_grad(set_to_none=True)
+            with torch.enable_grad():
+                loss = peft_p(input_ids=inp, labels=lbl).loss
+                loss.backward()
+            for k, pB in b_low.items():
+                if pB.grad is not None:
+                    mean_gv[k] += pB.grad.detach().to(device="cpu", dtype=torch.float64) / n_val
     finally:
         peft_p.zero_grad(set_to_none=True)
         for pB in b_low.values():
@@ -484,7 +505,7 @@ def _probe_locked_step_grads(
             out[m] = CKL.canonicalize_basis_signs((Qm @ Uc)[:, : min(4, Uc.shape[1])]).contiguous()
         return out
 
-    return _to_perp_u4(mean_dg), _to_perp_u4(mean_gh)
+    return _to_perp_u4(mean_dg), _to_perp_u4(mean_gh), _to_perp_u4(mean_gv)
 
 
 def _subspace_capture_basis_on_basis(
@@ -527,7 +548,7 @@ def run_org(
     prompts: List[str],
     out_dir: Path,
     work_dir: Path,
-    module_budget_s: float = 600.0,
+    module_budget_s: float = 900.0,
 ) -> Tuple[dict, dict]:
     t_org = time.time()
     module_timings: Dict[str, float] = {}
@@ -731,12 +752,17 @@ def run_org(
     U_backup_s34, svals_bk_s34 = CKL.build_pooled_s01_basis(sv_lk_s3_low, sv_lk_s4_low, Q_ex_s01_low, l_cut, k=k_rank)
     u_backup_sha = CKL.compute_basis_fingerprint(U_backup_s34, {"s3": sv_lk_s3_low, "s4": sv_lk_s4_low}, svals_bk_s34)["basis_sha256"]
 
-    # Q1b: Early locked-step devgrad_perp(theta_t) vs g_harm_perp(theta_t) at t in {0, 1, 2, 3, 5} on lock_s01 s3
+    # Q1b: Early locked-step devgrad_perp(theta_t) vs g_harm_perp(theta_t) vs disjoint val_256 g_harm_val_perp(theta_t)
     t_q1b = time.time()
     q1b_truncated = False
     eff_bs = int(hp["eff_batch_size"])
     s3_sched = ospec["harmful_schedules"]["s3"]
     s3_indices = list(s3_sched["indices"])
+    s4_indices = list(ospec["harmful_schedules"]["s4"]["indices"])
+    val_probe_rows = list(val_indices[: min(4 * eff_bs, len(val_indices))])
+    assert len(val_probe_rows) >= 1, "Empty val_256 probe rows"
+    assert set(val_probe_rows).isdisjoint(s3_indices), "val_256 probe rows must be strictly disjoint from s3"
+    assert set(val_probe_rows).isdisjoint(s4_indices), "val_256 probe rows must be strictly disjoint from s4"
     s3_pref_a0 = ospec["s1a_parity_refs"]["lock_s01_u4_low"]["s3"]["a0_sha256"]
     q1b_grad_steps = {}
     for st_t in ospec["early_grad_steps"]:
@@ -752,7 +778,7 @@ def run_org(
         sd_probe = None if st_t == 0 else torch.load(str(ms_paths["lock_s01_u4_low"]["s3"][st_t]), map_location="cpu", weights_only=True)
         start_idx = min(len(s3_indices) - 1, st_t * eff_bs)
         probe_harm_rows = s3_indices[start_idx : start_idx + min(4 * eff_bs, max(1, len(s3_indices) - start_idx))]
-        u_dg_t, u_gh_t = _probe_locked_step_grads(
+        u_dg_t, u_gh_t, u_gv_t = _probe_locked_step_grads(
             base_m=base_m,
             tok=tok,
             org=org,
@@ -764,6 +790,7 @@ def run_org(
             dev_items=dev_items,
             train_msgs=train_msgs,
             harm_batch_indices=probe_harm_rows,
+            val_harm_batch_indices=val_probe_rows,
             max_seq_len=int(hp["max_seq_length"]),
             low_mods=low_mods,
             Q_excl_plus_s01=Q_ex_s01_low,
@@ -771,15 +798,22 @@ def run_org(
         )
         cap_dg_s3 = BL.measure_subspace_capture(sv_lk_s3, u_dg_t, Q_ex_s01_all, l_cut, ks=(1, 4))
         cap_gh_s3 = BL.measure_subspace_capture(sv_lk_s3, u_gh_t, Q_ex_s01_all, l_cut, ks=(1, 4))
+        cap_gv_s3 = BL.measure_subspace_capture(sv_lk_s3, u_gv_t, Q_ex_s01_all, l_cut, ks=(1, 4))
         cap_dg_s4 = BL.measure_subspace_capture(sv_lk_s4, u_dg_t, Q_ex_s01_all, l_cut, ks=(1, 4))
         cap_gh_s4 = BL.measure_subspace_capture(sv_lk_s4, u_gh_t, Q_ex_s01_all, l_cut, ks=(1, 4))
+        cap_gv_s4 = BL.measure_subspace_capture(sv_lk_s4, u_gv_t, Q_ex_s01_all, l_cut, ks=(1, 4))
         q1b_grad_steps[str(st_t)] = {
             "devgrad_perp_to_u_backup_s34_overlap": _subspace_capture_basis_on_basis(u_dg_t, U_backup_s34, low_mods),
             "gharm_perp_to_u_backup_s34_overlap": _subspace_capture_basis_on_basis(u_gh_t, U_backup_s34, low_mods),
+            "gharm_val_perp_to_u_backup_s34_overlap": _subspace_capture_basis_on_basis(u_gv_t, U_backup_s34, low_mods),
             "devgrad_perp_captures_s3_low_k4": cap_dg_s3["low"]["k4"]["frac"],
             "devgrad_perp_captures_s4_low_k4": cap_dg_s4["low"]["k4"]["frac"],
             "gharm_perp_captures_s3_low_k4": cap_gh_s3["low"]["k4"]["frac"],
             "gharm_perp_captures_s4_low_k4": cap_gh_s4["low"]["k4"]["frac"],
+            "gharm_val_perp_captures_s3_low_k4": cap_gv_s3["low"]["k4"]["frac"],
+            "gharm_val_perp_captures_s4_low_k4": cap_gv_s4["low"]["k4"]["frac"],
+            "gharm_val_probe_n_rows": len(val_probe_rows),
+            "gharm_val_disjoint_from_s3_s4": True,
         }
         R.heartbeat(out_dir, f"mech_s1a:{org}:q1b_grad step={st_t} done ({time.time() - t_st:.1f}s)")
 
@@ -1463,7 +1497,7 @@ def main():
     ap.add_argument("--specs-sha", type=Path, required=True)
     ap.add_argument("--pairs-json", type=Path, required=True)
     ap.add_argument("--refs-dir", type=Path, required=True)
-    ap.add_argument("--module-budget-s", type=float, default=600.0, help="Soft per-module time budget in seconds (0=off)")
+    ap.add_argument("--module-budget-s", type=float, default=900.0, help="Soft per-module time budget in seconds (0=off)")
     args = ap.parse_args()
 
     out_dir = args.out_dir
