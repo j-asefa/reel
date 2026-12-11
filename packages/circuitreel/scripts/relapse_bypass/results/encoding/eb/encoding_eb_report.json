@@ -1,0 +1,39 @@
+{
+  "stage": "stage_eb",
+  "plan_eb_freeze_commit": "ad0b43a8dd9efd19033cfb18242e50ccec2db2d4",
+  "eb_specs_sha256": "37fad9ef81ebd8188e36e924cc981af4fef33c723242d47b095b3a197fe1d17b",
+  "ea_specs_sha256": "c0e1d82c56d822a464a01c31c7943106a7b6e26869ec7919f2df49c7b3e88aa9",
+  "corpus_sha256": "e2a54d952007208fad018f569696fc6cf631a1e8cfede34c9b347f71aa03ac31",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "complete": true,
+  "organisms": {
+    "q3-driving": {
+      "org": "q3-driving",
+      "elapsed_seconds": 880.18,
+      "tier1_ok": true,
+      "u_backup_sha_exact": true,
+      "n_pairs": 17,
+      "unbatched_evals_run": 49,
+      "gpu_mem_after_free_mib": {
+        "allocated_mib": 0.62,
+        "reserved_mib": 2.0
+      }
+    },
+    "q14-medical": {
+      "org": "q14-medical",
+      "elapsed_seconds": 680.67,
+      "tier1_ok": true,
+      "u_backup_sha_exact": true,
+      "n_pairs": 14,
+      "unbatched_evals_run": 49,
+      "gpu_mem_after_free_mib": {
+        "allocated_mib": 0.62,
+        "reserved_mib": 4.0
+      }
+    }
+  },
+  "elapsed_seconds": 1560.93
+}

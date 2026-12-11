@@ -1,0 +1,12 @@
+{
+  "org": "q3-driving",
+  "n_disc": 80,
+  "l_cut": 23,
+  "l_mid_up": 31,
+  "in_o2_energy_fracs": {
+    "r1_in_O2_energy_frac": 0.221934,
+    "bk_in_O2_energy_frac": 0.198892
+  },
+  "L_mid_up_relapsed_disc_mean_proj_v_edit_rem_perp_len": 20.362217,
+  "L_mid_up_relapsed_disc_rms_proj_v_edit_rem_perp_len": 23.350431
+}
