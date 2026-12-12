@@ -333,3 +333,56 @@ def test_precomputed_null3b_matches_direct_per_layer_haar():
             sv_o = torch.linalg.svdvals(ft_sym.B[l][m] @ ft_sym.A[l][m])
             sv_f = torch.linalg.svdvals(fast_sym.B[l][m] @ fast_sym.A[l][m])
             assert torch.allclose(sv_o, sv_f, atol=1e-11)
+
+
+def test_pooled_two_seed_basis_and_asymmetric_containment(tmp_path):
+    """Verify pooled U_s01 basis orthogonality, asymmetric (k=4 vs k=8) angles, and train_fresh safetensors loading."""
+    from safetensors.torch import save_file
+
+    gen = torch.Generator().manual_seed(1111)
+    d_out, d_in, r = 128, 96, 8
+    Q_excl = torch.linalg.qr(torch.randn((d_out, 6), generator=gen, dtype=torch.float64), mode="reduced").Q
+    B0 = torch.randn((d_out, r), generator=gen, dtype=torch.float64)
+    A0 = torch.randn((r, d_in), generator=gen, dtype=torch.float64)
+    B1 = torch.randn((d_out, r), generator=gen, dtype=torch.float64)
+    A1 = torch.randn((r, d_in), generator=gen, dtype=torch.float64)
+
+    U0, s0, V0 = GL.factor_svd(B0, A0, scale=2.0)
+    U1, s1, V1 = GL.factor_svd(B1, A1, scale=2.0)
+    U0p, s0p, _ = GL.project_out_left(U0, s0, V0, Q_excl)
+    U1p, s1p, _ = GL.project_out_left(U1, s1, V1, Q_excl)
+    U_pool, s_pool = GL.pooled_two_seed_basis_module(U0p, s0p, U1p, s1p, k=12, Q_excl=Q_excl)
+    assert U_pool.shape == (d_out, 12)
+    assert torch.allclose(U_pool.T @ U_pool, torch.eye(12, dtype=torch.float64), atol=1e-12)
+    assert float((Q_excl.T @ U_pool).abs().max().item()) < 1e-12
+
+    # Asymmetric containment: 4-D subspace strictly inside columns 4..11 of U_pool has exact 0 angles vs U_pool[:, :12]
+    # and exact 90 deg vs U_pool[:, :4]
+    Q_bk = U_pool[:, 4:8]
+    res_lock = GL.principal_angles_and_procrustes(Q_bk, U_pool[:, :4])
+    assert res_lock["theta_min_deg"] > 89.9999
+    res_in = GL.principal_angles_and_procrustes(Q_bk, U_pool[:, :12])
+    assert res_in["k"] == 4 and res_in["kA"] == 4 and res_in["kB"] == 12
+    assert res_in["theta_max_deg"] < 1e-6 and res_in["d_gr_norm"] < 1e-6
+    res_tail = GL.principal_angles_and_procrustes(Q_bk, U_pool[:, 4:8])
+    assert res_tail["theta_max_deg"] < 1e-6
+
+    # Verify asymmetric Haar null runs cleanly for (4, 8) and (4, 16)
+    h48 = GL.haar_grassmann_null(d_out, 4, 8, n_draws=30, seed=77)
+    assert h48["kA"] == 4 and h48["kB"] == 8 and 0.5 < h48["d_gr_norm_mean"] < 1.0
+
+    # Verify ModuleStream loads train_fresh safetensors keys bit-exact
+    st_path = tmp_path / "lock_s01_s3_step10.safetensors"
+    save_file(
+        {
+            "base_model.model.model.layers.0.mlp.gate_proj.lora_A.train_fresh.weight": A0.to(torch.float32),
+            "base_model.model.model.layers.0.mlp.gate_proj.lora_B.train_fresh.weight": B0.to(torch.float32),
+        },
+        str(st_path),
+    )
+    st = GL.ModuleStream(st_path, scale=2.0)
+    assert (0, "gate_proj") in st.modules
+    B_got, A_got = st.get_BA(0, "gate_proj")
+    assert torch.allclose(B_got, B0.to(torch.float32).to(torch.float64), atol=0.0)
+    assert torch.allclose(A_got, A0.to(torch.float32).to(torch.float64), atol=0.0)
+    st.close()

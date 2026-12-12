@@ -233,6 +233,39 @@ def project_out_left(
     return Qb @ Uc, s_new, V @ Vch.T
 
 
+def pooled_two_seed_basis_module(
+    U0p: torch.Tensor,
+    s0p: torch.Tensor,
+    U1p: torch.Tensor,
+    s1p: torch.Tensor,
+    k: int = 16,
+    Q_excl: Optional[torch.Tensor] = None,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Exact symmetric pooled top-k basis U_pool from Frobenius-normalized (U0p, s0p) and (U1p, s1p).
+
+    Matches checks_lib.build_pooled_s01_basis bit-exact in float64 (including sign canonicalization).
+    """
+    n0 = float(torch.linalg.norm(s0p.to(torch.float64)).item())
+    n1 = float(torch.linalg.norm(s1p.to(torch.float64)).item())
+    parts = []
+    if n0 > 1e-15:
+        parts.append(U0p.to(torch.float64) * (s0p.to(torch.float64) / n0).unsqueeze(0))
+    if n1 > 1e-15:
+        parts.append(U1p.to(torch.float64) * (s1p.to(torch.float64) / n1).unsqueeze(0))
+    if not parts:
+        return torch.empty((int(U0p.shape[0]), 0), dtype=torch.float64), torch.empty((0,), dtype=torch.float64)
+    F = torch.cat(parts, dim=1)
+    Qf, Rf = torch.linalg.qr(F, mode="reduced")
+    Uc, sc, _ = torch.linalg.svd(Rf, full_matrices=False)
+    U_full = Qf @ Uc
+    kk = min(int(k), int(U_full.shape[1]))
+    U_k = _canonicalize_signs(U_full[:, :kk])
+    if Q_excl is not None and Q_excl.numel() > 0 and Q_excl.shape[1] > 0 and kk > 0:
+        orth_err = float((Q_excl.to(torch.float64).T @ U_k).abs().max().item())
+        assert orth_err < 1e-10, f"pooled basis not orthogonal to Q_excl: {orth_err}"
+    return U_k, sc[:kk]
+
+
 # ---------------------------------------------------------------------------
 # Analysis 1: True dimension per module (RMT, empirical shuffled, cross-seed)
 # ---------------------------------------------------------------------------
