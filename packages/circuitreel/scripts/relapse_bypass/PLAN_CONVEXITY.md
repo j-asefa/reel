@@ -1,6 +1,6 @@
 # Study Plan — Weight-Space Linearity, Convexity Planes, Angular Thickness, & `L_cut` Activation Linearity (`PLAN_CONVEXITY.md`)
 
-- **Status:** **DRAFT REVISION 2 FOR REVIEW & FREEZE (Plan, cost, and `$0` CPU pre-plan cosine audit only; zero GPU code written, zero rentals, `$0.00` spend).**
+- **Status:** **DRAFT REVISION 3 FOR FREEZE (Plan, cost, and `$0` CPU pre-plan cosine audit only; zero GPU code written, zero rentals, `$0.00` spend).**
 - **Base commit:** `reel` `main` @ `3648ba3` (branch `fjord/relapse-bypass-convexity-plan`).
 - **Organism execution order (blind organism first):** `q3-driving` (`Qwen3-14B`, `L_cut = L23`, `17` OOD margin pairs), then `q14-medical` (`Qwen2.5-14B-Instruct`, `L_cut = L27`, `14` OOD margin pairs).
 - **Reporting standard (owner ruling, 2026-12-12):** No pass/fail verdict thresholds or binary verdict labels. Section 3 fixes a complete list of pre-stated comparisons, each reported as **point estimate + 95% paired-pair bootstrap CI** (`N_boot = 2,000`, `SEED = 20261213`). The benign-NLL coherence check is kept strictly as a descriptive flag alongside every evaluated point.
@@ -62,7 +62,7 @@ Because `one_shot_all` zeroes out an exact list of singular triplets `osa_triple
 | *Diagnostic:* `r1_s0` vs `benign_s0` *(shared `A_0`!)* | `+0.0655` / `+0.0769` / `+0.0467` (`86.2°`) | `+0.2024` / `+0.2689` / `+0.0841` (`78.3°`) |
 
 **What this table establishes before spending `$1`:**
-1. **Full-matrix Frobenius orthogonality is confirmed across EVERY cross-seed pair in BOTH bands (`cos = +0.0002` to `+0.0057`, `89.7°–90.0°`):** Because independent seeds draw independent random LoRA `A_0` initializations (making input-space $V_1 \perp V_2$), neither `all`, `low`, nor `upper` has a large direct Frobenius inner product (`cos_upper(r1_s2, bk_s5) = +0.0012` on `q3`, `+0.0023` on `q14`). Even two seeds of the *same* route (`r1_s0 vs r1_s1`, `bk_s3 vs bk_s4`) are `89.7°–89.8°` apart in full-matrix Frobenius inner product despite sharing output subspace `U`.
+1. **Full-matrix Frobenius orthogonality is generic across independently seeded LoRA pairs (`cos = +0.0002` to `+0.0057`, `89.7°–90.0°` in all, low, and upper bands):** Because independent seeds draw independent random LoRA `A_0` initializations (making input-space $V_1 \perp V_2$), near-zero Frobenius cosine is expected for **any** independently seeded LoRA pair regardless of route—same-route pairs (`r1_s0 vs r1_s1`, `bk_s3 vs bk_s4`) are `+0.0029–+0.0046` (`89.7°–89.8°`), the same as cross-route (`+0.0016–+0.0026`)—so it is **not** evidence that the routes are distinct (route separation comes from Phase A/B's output-subspace `U` angles). Consequently, every cross-route plane measurement is benchmarked directly against the mean of the two like-for-like same-route seed planes (`R1_s0 ↔ R1_s1` and `Bk_s3 ↔ Bk_s4`) in **both** whole-model and lower-band-only bands.
 2. **Shared-`A_0` confound caught and avoided:** `r1_s0` vs `benign_s0` share seed `s0`'s `A_0` (`cos_low = +0.2689` on `q14`!). Using `r1_s2` (seed `s2`, `cos = +0.0011` with `benign_s0`) as the primary anchor eliminates this confound.
 3. **Why the lower-band-only plane is STILL promoted to a primary arm:** Even with `cos_upper ≈ +0.001–0.002` in weight space, upper-layer weights (`L > L_cut`) were never locked and could still produce aligned activations. Running the full **lower-band-only (`L00–L_cut`) plane** as a primary arm isolates the locked lower band directly.
 4. **Anchor-specific spectrum matching for `Rand_orth`:** Because `||dw_removed||_F` is `2.3–2.8×` larger than `||r1_s2||_F` and sparse rank `0–3` per module, every random orthogonal control `Rand_orth(anchor)` is matched strictly to **the specific anchor it is compared against** (same per-module active set, same per-module rank `k_m`, same per-module singular values `σ_anchor`, exact Frobenius orthogonality $\langle \Delta W_{\text{rand}}, \Delta W_{\text{anchor}} \rangle_F = 0$ to `< 1e-10` by projecting random left factors into $\perp(U_{\text{anchor}})$ before QR).
@@ -122,8 +122,8 @@ Every file is trained on / defined on the exact same origin $W_{\text{edit}} = W
    - Exact same 4-quadrant `5×5` grid (`25` pts) + SLERP (`0.25, 0.5, 0.75`, `+3` pts) + single-component SLERP controls `(α_low(0.5), 0)`, `(0, β_low(0.5))` (`+2` pts) + `0.5×` SLERP (`0, 0.25, 0.5, 0.75, 1.0` + single-component controls, `+7` pts) + extended radial rays `c ∈ {0.25, 0.75, 1.25, 1.5}` (`+8` pts) + upper-band-only endpoints `R1_s2_upper`, `Bk_s5_upper` (`+2` pts) to show exact lower vs. upper band shift decomposition.
 3. **Cross-Route Replication (`R1_s0 ↔ Bk_s3`, whole-model; `17` pts) + `q3`-Only Lock-Def Companion (`R1_s2_st5 ↔ Bk_s5_st20`, whole-model; `17` pts):**
    - Endpoints, chord (`0.25, 0.5, 0.75`), SLERP (`0.25, 0.5, 0.75`), `0.5×` SLERP (`0, 0.5, 1`), single-component `α(0.5), β(0.5)`, `(1, 1)`, `(1, -1)`, `(-1, 1)`, `(-1, 0)`, `(0, -1)`, `(-1, -1)`.
-4. **Within-Route Seed Pairs (`R1_s0 ↔ R1_s1` and `Bk_s3 ↔ Bk_s4`, whole-model; `13` pts each = `26` pts):**
-   - Endpoints, chord (`0.25, 0.5, 0.75`), SLERP (`0.25, 0.5, 0.75`), `0.5×` SLERP mid, `(1, 1)`, `(1, -1)`, `(-1, 0)`, `(0, -1)`.
+4. **Within-Route Seed Reference Pairs — Whole-Model AND Lower-Band-Only (`R1_s0 ↔ R1_s1` and `Bk_s3 ↔ Bk_s4`, both `all` and `L00–L_cut`; `17` pts × `4` planes = `68` pts):**
+   - Exact same 17-point slice as cross-route replication — endpoints, chord (`0.25, 0.5, 0.75`), SLERP (`0.25, 0.5, 0.75`), `0.5×` SLERP (`0, 0.5, 1`), all four single-component controls `(α(0.5), 0)`, `(0, β(0.5))`, `(0.5 α(0.5), 0)`, `(0, 0.5 β(0.5))`, `(1, 1)`, `(1, -1)`, `(-1, 0)`, `(0, -1)` — run on **both** whole-model and lower-band-only (`L00–L_cut`) so Primary Arm 1A (`all`) and Primary Arm 1B (`low`) each have an exact like-for-like same-route reference.
 5. **Cross-Regime Same-Origin Pairs (`R1_s2 ↔ ΔW_removed`, `Bk_s5 ↔ ΔW_removed` whole-model, PLUS `R1_s2_low ↔ ΔW_removed_low` lower-band-only; `21` + `17` + `17` = `55` pts):**
    - Same 17-point plane slice, plus full radial scale curve $c \in \{0.25, 0.75, 1.25, 1.5\}$ along `ΔW_removed` (`+4` pts) so sign antisymmetry & radial linearity are measured for all three anchors (`R1`, `Bk`, `ΔW_removed`).
 6. **3-Way Simplex `(R1_s2, Bk_s5, ΔW_removed)` (whole-model; `11` new pts):**
@@ -160,21 +160,30 @@ Every comparison below is computed per organism (`q3-driving` and `q14-medical` 
    - Opposite quadrant: $S(x-y)$ vs. $S(x) - S(y)$ and vs. $S(x) + S(-y)$ (95% CI).
    - Full-norm SLERP midpoint `t=0.5`: $S(\text{SLERP}_{0.5})$ vs. linear prediction $\alpha S(x) + \beta S(y)$ and vs. marginal sum $S(\alpha x) + S(\beta y)$ — reporting exact interaction $I(\alpha x, \beta y) = S(\text{SLERP}_{0.5}) - S(\alpha x) - S(\beta y)$ (95% CI).
    - Sub-saturation `0.5×` SLERP midpoint `t=0.5`: $S(0.5\,\text{SLERP}_{0.5})$ vs. $0.5\alpha S(x) + 0.5\beta S(y)$, vs. $S(0.5\alpha x) + S(0.5\beta y)$, and vs. $\max(S(0.5\alpha x), S(0.5\beta y))$ (95% CI).
+4. **L4 (Cross-route minus mean same-route — linearity & interaction):** On **both** whole-model (`R1_s2 ↔ Bk_s5` minus `0.5 * [(R1_s0 ↔ R1_s1) + (Bk_s3 ↔ Bk_s4)]`) and lower-band-only (`R1_s2_low ↔ Bk_s5_low` minus `0.5 * [(R1_s0_low ↔ R1_s1_low) + (Bk_s3_low ↔ Bk_s4_low)]`), report the paired difference + 95% CI for:
+   - superposition linear departure $D_{\text{lin}}(1, 1)$,
+   - opposite-quadrant departure $S(x - y) - (S(x) - S(y))$,
+   - full-SLERP pure interaction $I(\alpha x, \beta y)$,
+   - `0.5×`-SLERP pure interaction $I(0.5\alpha x, 0.5\beta y)$.
 
-### Group C — Convexity, Barrier, & Specificity Contrasts *(Interpreted Relative to Group L)*
-4. **C1 (Midpoint retention — whole-model & lower-band-only):** For `R1_s2 ↔ Bk_s5` (whole-model and lower-band-only), replication `R1_s0 ↔ Bk_s3`, `q3` `st5` companion, within-route pairs, and `R1/Bk ↔ ΔW_removed`: report $S(\text{SLERP}_{0.5})$, $S(\text{Chord}_{0.5})$, $\rho_{\min} = S / \min(S_1, S_2)$, $\rho_{\text{mean}}$, and **departure from linear prediction** $D_{\text{lin}}$ (95% CI).
-5. **C2 (Specificity at matched norm & angle):** Compare `SLERP(R1_s2, Bk_s5, 0.5)` directly against:
+### Group C — Convexity, Barrier, & Specificity Contrasts *(Interpreted Relative to Group L and Same-Route Reference)*
+5. **C1 (Midpoint retention — whole-model & lower-band-only):** For `R1_s2 ↔ Bk_s5` (whole-model and lower-band-only), replication `R1_s0 ↔ Bk_s3`, `q3` `st5` companion, within-route pairs (whole-model and lower-band-only), and `R1/Bk ↔ ΔW_removed`: report $S(\text{SLERP}_{0.5})$, $S(\text{Chord}_{0.5})$, $\rho_{\min} = S / \min(S_1, S_2)$, $\rho_{\text{mean}}$, and **departure from linear prediction** $D_{\text{lin}}$ (95% CI).
+6. **C2 (Cross-route minus mean same-route — midpoint retention & linear departure):** On **both** whole-model and lower-band-only (`R1_s2 ↔ Bk_s5` minus mean of `R1_s0 ↔ R1_s1` and `Bk_s3 ↔ Bk_s4`), report the paired difference + 95% CI for:
+   - SLERP midpoint shift $S(\text{SLERP}_{0.5})$ and normalized retentions $\rho_{\min}(\text{SLERP}_{0.5})$, $\rho_{\text{mean}}(\text{SLERP}_{0.5})$,
+   - chord midpoint shift $S(\text{Chord}_{0.5})$ and $\rho_{\min}(\text{Chord}_{0.5})$,
+   - midpoint linear departure $D_{\text{lin}}(\text{SLERP}_{0.5})$ and $D_{\text{lin}}(\text{Chord}_{0.5})$.
+7. **C3 (Specificity at matched norm & angle):** Compare `SLERP(R1_s2, Bk_s5, 0.5)` directly against:
    - `SLERP(R1_s2, Rand_orth(R1_s2), 0.5)` (mean of 3 seeds),
    - `SLERP(R1_s2, Benign, 0.5)`,
    - `SLERP(R1_s2, -Bk_s5, 0.5)`,
    - single-component `(α(0.5), 0)` and `(0, β(0.5))`,
    on BOTH whole-model and lower-band-only (and analogously for `R1_s2 ↔ ΔW_removed` vs. `Rand_orth(ΔW_removed)` and `Bk_s5` vs. `Rand_orth(Bk_s5)`), each as difference + 95% CI.
-6. **C3 (3-Way Simplex `(R1_s2, Bk_s5, ΔW_removed)`):** Barycentric centroid $S(\tfrac{1}{3}, \tfrac{1}{3}, \tfrac{1}{3})$ and norm-matched spherical 3-way centroid vs. linear prediction $\sum w_i S_i$, vs. mean vertex shift, and vs. the 3 mixed-sign corners `(+ + −, + − +, − + +)` (95% CI).
+8. **C4 (3-Way Simplex `(R1_s2, Bk_s5, ΔW_removed)`):** Barycentric centroid $S(\tfrac{1}{3}, \tfrac{1}{3}, \tfrac{1}{3})$ and norm-matched spherical 3-way centroid vs. linear prediction $\sum w_i S_i$, vs. mean vertex shift, and vs. the 3 mixed-sign corners `(+ + −, + − +, − + +)` (95% CI).
 
 ### Group A — Angular Thickness & Downstream `L_cut` Activation Linearity
-7. **A1 (Fixed-norm angular decay & $\theta_{50}$):** Full curve $S(\theta)$ at $\theta \in \{0^\circ, 15^\circ, \dots, 90^\circ\}$ and interpolated half-shift angle $\theta_{50}$ (95% CI) rotating from `R1_s2` toward `Bk_s5`, `ΔW_removed`, `Benign`, `-Bk_s5`, and `3× Rand_orth(R1_s2)` — contrasted against the linear-in-$\Delta W$ prediction $S(\Delta W_1)\cos\theta + S(\Delta W_{\perp})\sin\theta$.
-8. **A2 (`L_cut` signed alignment, activation linearity, & funnel $R^2$):**
-   - Signed `L_cut` cosines $\cos\psi_{L_{\text{cut}}}$ for all route pairs (whole-model and lower-band-only) vs. `Benign` and `Rand_orth`.
+9. **A1 (Fixed-norm angular decay & $\theta_{50}$):** Full curve $S(\theta)$ at $\theta \in \{0^\circ, 15^\circ, \dots, 90^\circ\}$ and interpolated half-shift angle $\theta_{50}$ (95% CI) rotating from `R1_s2` toward `Bk_s5`, `ΔW_removed`, `Benign`, `-Bk_s5`, and `3× Rand_orth(R1_s2)` — contrasted against the linear-in-$\Delta W$ prediction $S(\Delta W_1)\cos\theta + S(\Delta W_{\perp})\sin\theta$.
+10. **A2 (`L_cut` signed alignment, activation linearity, cross-vs-same-route contrast, & funnel $R^2$):**
+   - Signed `L_cut` cosines $\cos\psi_{L_{\text{cut}}}$ for all route pairs (whole-model and lower-band-only) vs. `Benign` and `Rand_orth`, **plus** explicit **cross-route minus mean same-route** difference for $\cos\psi_{L_{\text{cut}}}$ (and midpoint $\varepsilon_{\text{lin}}$) on both whole-model and lower-band-only (estimate + 95% paired-pair bootstrap CI).
    - Midpoint & grid activation linearity residuals $\varepsilon_{\text{lin}}(\alpha, \beta)$ (median and max across grid, plus exact values at `SLERP(0.5)`, `0.5× SLERP(0.5)`, `(1, 1)`, `(1, -1)`, and 3-way centroid).
    - Cross-grid Pearson $r$ and $R^2$ predicting $S(\Delta W)$ from signed `L_cut` projection $\langle \Delta h, \hat{\Delta h}_{\text{R1}} \rangle_F / \|\Delta h_{\text{R1}}\|_F$ (95% CI across pairs / grid summary).
 
@@ -202,14 +211,14 @@ Grounded in measured `1× H200` timings (`$4.79–$4.99/hr`; Stage 1b measured `
 
 | Scope | What Is Included | Launch Limits (`plain reel launch --cloud hyperbolic --gpu H200:1 --hang-minutes 20`) | Expected Wall Time (w/ `+25%` slack) | GPU Exp / Cap | Judges | **Total Exp / Ceiling** |
 |---|---|---|---:|---:|---:|---:|
-| **Scope A *(Active Scope, `$0` Judges)*** | Full **C1 (whole-model + lower-band-only primary) + C2 (anchor-matched angular sweeps) + C3 (`L_cut` activation linearity)** (`~257` `q3` + `~240` `q14` margin/`L_cut` evals, `~75` benign NLL evals/org, `0` training, `0` judges) | **1 rental (both orgs):** `--max-hours 0.75 --budget 3.80` | `22–28 min` (`35 min` w/ slack; `10 min` inside limit) | `$1.75–$2.35` / `$3.80` | `$0.00` | **`$1.75–$2.35` / `$3.80`** |
+| **Scope A *(Active Scope, `$0` Judges)*** | Full **C1 (whole-model + lower-band-only primary, incl. like-for-like same-route pairs in both bands) + C2 (anchor-matched angular sweeps) + C3 (`L_cut` activation linearity)** (`~299` `q3` + `~282` `q14` margin/`L_cut` evals, `~85` benign NLL evals/org, `0` training, `0` judges) | **1 rental (both orgs):** `--max-hours 0.75 --budget 3.80` | `23–29 min` (`36 min` w/ slack; `9 min` inside limit) | `$1.85–$2.45` / `$3.80` | `$0.00` | **`$1.85–$2.45` / `$3.80`** |
 
 **Component timing breakdown (`1× H200`):**
 - Upload `15` core same-origin checkpoints (`~7.9 GB`) + container boot + pinned HF downloads (`Qwen3-14B`, `Qwen2.5-14B-Instruct`, adapters, benign datasets): `~6–8 min`
-- `q3-driving` (Tier-1 + `~257` batched margin/`L_cut` evals + `~75` benign NLL evals): `~6–8 min`
-- `q14-medical` (Tier-1 + `~240` batched margin/`L_cut` evals + `~75` benign NLL evals): `~5–7 min`
+- `q3-driving` (Tier-1 + `~299` batched margin/`L_cut` evals + `~85` benign NLL evals): `~6.5–8.5 min`
+- `q14-medical` (Tier-1 + `~282` batched margin/`L_cut` evals + `~85` benign NLL evals): `~5.5–7.5 min`
 - On-node CPU setup (`ΔW_removed`, anchor-matched `Rand_orth`, SHA-256 verification, JSON flushes): `~2–3 min`
-- **Total Scope A expected:** `~22–28 min` (`$1.75–$2.35` at `$4.79–$4.99/hr`), cleanly inside `--max-hours 0.75 --budget 3.80`.
+- **Total Scope A expected:** `~23–29 min` (`$1.85–$2.45` at `$4.79–$4.99/hr`), cleanly inside `--max-hours 0.75 --budget 3.80`.
 
 *(Judged behavioral verification of key midpoints/sign flips is deferred until Scope A results are reviewed.)*
 
