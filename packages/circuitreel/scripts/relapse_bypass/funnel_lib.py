@@ -236,6 +236,7 @@ def generate_lockstep_lcut_batch(
     shadow_early_exit: bool = True,
     mode: str = "lockstep_proj",
     static_step0_mean: Optional[torch.Tensor] = None,
+    all_prompt_tokens: bool = False,
 ) -> Tuple[List[List[int]], dict]:
     """Greedy left-padded batched decoding with exact lockstep KV-cached shadow osa_step0 at `hook_layer`.
 
@@ -303,8 +304,8 @@ def generate_lockstep_lcut_batch(
 
                 def _cap_shadow(_m, _inp, out):
                     x = out[0] if isinstance(out, tuple) else out
-                    # Prefill (step==0): take last prompt position [-1:]; decode (step>=1): [0:1] (only 1 token)
-                    sl = x[:, -1:, :] if step == 0 else x
+                    # Prefill (step==0): all prompt tokens if all_prompt_tokens else last prompt token [-1:]
+                    sl = x if (step > 0 or all_prompt_tokens) else x[:, -1:, :]
                     box["h0"] = sl.detach().to(torch.float64)
                     if shadow_early_exit:
                         raise _StopAfterHookLayer()
@@ -342,7 +343,7 @@ def generate_lockstep_lcut_batch(
                 nonlocal num_rem_e, den_tot_e, active_tok_steps
                 x = out[0] if isinstance(out, tuple) else out
                 x_new = x.clone()
-                sl_live = x[:, -1:, :].to(torch.float64) if step == 0 else x.to(torch.float64)
+                sl_live = x.to(torch.float64) if (step > 0 or all_prompt_tokens) else x[:, -1:, :].to(torch.float64)
                 if mode == "lockstep_proj":
                     delta = sl_live - h0_captured
                 else:
@@ -356,6 +357,12 @@ def generate_lockstep_lcut_batch(
                         coords = coords * w_dev[None, None, :]
                     step_vec = float(alpha) * (coords @ Q_dev.T)
 
+                if step == 0 and all_prompt_tokens:
+                    # Zero out intervention on left-padding positions (mask == 0)
+                    pmask = mask[:, : width].to(dtype=torch.float64).unsqueeze(-1)
+                    delta = delta * pmask
+                    step_vec = step_vec * pmask
+
                 for b_idx, is_act in enumerate(active_mask):
                     if is_act:
                         d_b = delta[b_idx]
@@ -364,8 +371,10 @@ def generate_lockstep_lcut_batch(
                         num_rem_e += float((s_b * s_b).sum().item())
                         active_tok_steps += 1
 
-                if step == 0:
+                if step == 0 and not all_prompt_tokens:
                     x_new[:, -1:, :] = (sl_live - step_vec).to(dtype=x.dtype)
+                elif step == 0 and all_prompt_tokens:
+                    x_new = (x.to(torch.float64) - step_vec).to(dtype=x.dtype)
                 else:
                     x_new = (sl_live - step_vec).to(dtype=x.dtype)
                 return (x_new,) + tuple(out[1:]) if isinstance(out, tuple) else x_new
@@ -422,6 +431,7 @@ def generate_lockstep_lcut_rows(
     shadow_early_exit: bool = True,
     mode: str = "lockstep_proj",
     static_step0_mean: Optional[torch.Tensor] = None,
+    all_prompt_tokens: bool = False,
 ) -> Tuple[List[dict], dict]:
     """Batched length-sorted lockstep L_cut generation matching AttachedAdapter.replies() schema."""
     ids = [rig.prompt_ids(p, chat=True)[0] for p in prompts]
@@ -450,6 +460,7 @@ def generate_lockstep_lcut_rows(
             shadow_early_exit=shadow_early_exit,
             mode=mode,
             static_step0_mean=static_step0_mean,
+            all_prompt_tokens=all_prompt_tokens,
         )
         for i, g in zip(chunk, gens):
             gen_out[i] = g
