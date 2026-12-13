@@ -2,7 +2,7 @@
 
 - **Branch:** `fjord/relapse-bypass-convexity-plan` (branched from `main` @ `3648ba3`).
 - **Frozen Plan:** `PLAN_CONVEXITY.md` @ `2ea52f1` (zero diff against freeze commit; Scope A only, `$0` judges).
-- **Status:** **BUILD COMPLETE & VERIFIED ON `cpu-test-vm`; HELD PENDING LAUNCH-COMMIT CONFIRMATION & OWNER SCOPE A (`$3.80`) APPROVAL (Zero GPU rentals launched; `$0.00` spend).**
+- **Status:** **SCOPE A COMPLETE ON `1× H200` (clean teardown, `$3.62 <= $3.80` cap, `$0.00` judges); RESULTS COMMITTED ON BRANCH FOR INDEPENDENT RECOUNT BEFORE MERGE.**
 - **Programmatic specs:** `results/convexity/convexity_specs.json` (SHA-256 `75ee689a2ba5e17fb0681f4a3d367ce71b3f0b61f90c788f02f2a61d8e49d55b`, built on `cpu-test-vm` in `0.02 s` by `build_convexity_specs.py` with zero hand-typed measured floats and SHA-256 `source_reports` provenance across 7 committed source files).
 
 ---

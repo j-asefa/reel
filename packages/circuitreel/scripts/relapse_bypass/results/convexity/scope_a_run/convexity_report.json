@@ -1,0 +1,68 @@
+{
+  "study": "relapse_bypass_convexity",
+  "plan_file": "PLAN_CONVEXITY.md",
+  "plan_freeze_commit": "2ea52f1",
+  "approved_scope": "scope_a_zero_judges",
+  "specs_sha256": "75ee689a2ba5e17fb0681f4a3d367ce71b3f0b61f90c788f02f2a61d8e49d55b",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "organism_order": [
+    "q3-driving",
+    "q14-medical"
+  ],
+  "organisms": {
+    "q3-driving": {
+      "org": "q3-driving",
+      "complete": true,
+      "tier1_ok": true,
+      "n_unique_points": 353,
+      "n_benign_checked": 146,
+      "n_incoherent": 25,
+      "n_analysis_check_failures": 0,
+      "batched_vs_unbatched": {
+        "step0_unbatched_raw": 141.91807,
+        "step0_batched_raw": 141.71657382740693,
+        "step0_abs_diff_raw": 0.2014961725930675,
+        "step0_batched_m_tok": -0.8150749786664601,
+        "r1_primary_unbatched_raw": 274.282788,
+        "r1_primary_batched_raw": 273.99493363324336,
+        "r1_primary_abs_diff_raw": 0.28785436675661913
+      },
+      "timings_s": {
+        "setup_s": 141.13,
+        "eval_s": 727.99,
+        "total_s": 980.18
+      },
+      "freed_base_mib": 1650.04
+    },
+    "q14-medical": {
+      "org": "q14-medical",
+      "complete": true,
+      "tier1_ok": true,
+      "n_unique_points": 335,
+      "n_benign_checked": 137,
+      "n_incoherent": 15,
+      "n_analysis_check_failures": 0,
+      "batched_vs_unbatched": {
+        "step0_unbatched_raw": 130.211083,
+        "step0_batched_raw": 130.10019465855189,
+        "step0_abs_diff_raw": 0.11088834144811699,
+        "step0_batched_m_tok": -0.8817518994368159,
+        "r1_primary_unbatched_raw": 204.719331,
+        "r1_primary_batched_raw": 204.82904120853968,
+        "r1_primary_abs_diff_raw": 0.10971020853966706
+      },
+      "timings_s": {
+        "setup_s": 146.18,
+        "eval_s": 635.67,
+        "total_s": 891.88
+      },
+      "freed_base_mib": 1604.1
+    }
+  },
+  "complete": true,
+  "total_elapsed_s": 1873.53,
+  "total_analysis_check_failures": 0
+}
