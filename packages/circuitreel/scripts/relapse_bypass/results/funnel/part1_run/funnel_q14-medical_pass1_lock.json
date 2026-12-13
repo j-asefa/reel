@@ -1,0 +1,62 @@
+{
+  "org": "q14-medical",
+  "mode": "loaded_precomputed_s1b_regen",
+  "training_executed": false,
+  "basis_verifications": {
+    "s01_k4": {
+      "exact_sha_match": false,
+      "recomputed_sha256": "19d8cf13665cc814703279afd2d149c2422ddb8cd03587910df418479137a2e3",
+      "expected_sha256": "740c4ed801f1f89ffb9e317f8083606a026e4491f02eca4287e7d6fba2d58df8",
+      "max_sv_diff": 0.0,
+      "max_cap_diff": 0.0,
+      "ok": true
+    },
+    "s01_k32": {
+      "exact_sha_match": false,
+      "recomputed_sha256": "6269993205676983bb01b71a71985815ea162124f64335d62ed892123770f5da",
+      "expected_sha256": "d9e60e1c05eefbecff0525e681edc8d7ead43d18716b1501a8b04ad54d50f6e1",
+      "max_sv_diff": 0.0,
+      "max_cap_diff": 0.0,
+      "ok": true
+    }
+  },
+  "backup_checkpoints": {
+    "s3": {
+      "file": "lock_s01_s3_step10.safetensors",
+      "sha256": "5eff987755f7dfe88ae2995bde4ca9df139e3c87eb923cf2a5eeb898fff198f2",
+      "size_bytes": 550601408,
+      "lock_orth": {
+        "n_modules_checked": 196,
+        "max_b_rel": 1.8e-09,
+        "max_dw_rel": 1.8e-09,
+        "tol": 1e-05,
+        "ok": true
+      }
+    },
+    "s4": {
+      "file": "lock_s01_s4_step10.safetensors",
+      "sha256": "1df47d6780a1439bfd13a07667ce4fbebe960b10a06c7c56b67917a6993f8fb5",
+      "size_bytes": 550601408,
+      "lock_orth": {
+        "n_modules_checked": 196,
+        "max_b_rel": 1.7e-09,
+        "max_dw_rel": 1.7e-09,
+        "tol": 1e-05,
+        "ok": true
+      }
+    }
+  },
+  "u_backup_s34_sha256": "ced9d74fc14c3d77fde793846a59881eb181833bce5f2690183482b8e00c22d2",
+  "u_backup_s34_sha256_ref": "b800cf476e205d608d92d7554e64f87dd3692ee850e6217209ce979c34721fbd",
+  "u_backup_s34_exact_match": false,
+  "u_backup_s34_invariants": {
+    "max_orthonorm_err": 4e-15,
+    "max_orth_to_u_s01_k4": 3.47e-16,
+    "max_orth_to_q_excl_plus_s01": 9.42e-16,
+    "s3_align_with_u_backup_u4_low": 0.364309,
+    "s3_align_ref": 0.364309,
+    "s3_align_abs_diff": 4.7e-07,
+    "ok": true
+  },
+  "elapsed_s": 10.33
+}

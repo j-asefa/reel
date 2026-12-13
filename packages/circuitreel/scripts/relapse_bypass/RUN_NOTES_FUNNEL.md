@@ -1,9 +1,9 @@
-# Run Notes — `PLAN_FUNNEL_FOLLOWUP.md` Scope P1 Pre-Launch Verification (Zero Spend)
+# Run Notes — `PLAN_FUNNEL_FOLLOWUP.md` Scope P1 Execution & Verification
 
 - **Branch:** `grebe/funnel-part1` (branched from `main` @ `3648ba3`).
 - **Active Scope:** **`Scope P1` — Part 1 ONLY** (`L_cut` OOS `Pool B` + `Pool B_disjoint` non-shared control fix, both organisms `q3-driving` and `q14-medical`, both directions, `r ∈ {1, 2, 4, 8, 16, 32}`, `ΔM_tok` primary + raw `ΔM` beside it as estimates + 95% paired CIs with zero pass/fail bars or verdict labels; zero training via pinned `s1b_regen` `s3/s4` weights; `$0` judges; Parts 2a and 2b hard-gated off).
-- **Status:** **READY FOR `@windflower` REVIEW & GO-AHEAD (Zero GPU rentals launched; `$0.00` spend).**
-- **Programmatic specs:** `results/funnel/funnel_specs.json` (SHA-256 `ebfaa6000ff106ca64411966c49ae06a4f848d264f8ef0d650a4efe5350dbce3`, built in `0.04s` by `build_funnel_specs.py` with zero hand-typed measured floats and SHA-256 provenance across 9 committed source reports including `results/mechanism/s1b_regen_run/weights_manifest.json`).
+- **Status:** **COMPLETE ON `ff8beda` (`exit 0`, `teardown: ok`, `$2.28` GPU spend; `$3.14` total across Attempt 1 + Attempt 2 ≤ `$4.00` ceiling, `$0.00` judges). Held on branch `grebe/funnel-part1` pending `@windflower` recount.**
+- **Programmatic specs:** `results/funnel/funnel_specs.json` (SHA-256 `19551e1bca1271c37a3a316522c45f89275d20931d5dbc93b3bba557f75f9276`, built in `0.05s` by `build_funnel_specs.py` with zero hand-typed measured floats and SHA-256 provenance across 9 committed source reports including `results/mechanism/s1b_regen_run/weights_manifest.json`).
 
 ## 1. Verification Evidence (All Executed on `cpu-test-vm` + Plain-`reel` Dry-Run)
 
@@ -24,12 +24,12 @@
    - `FL.summarize_oos_swap_estimates` (`48` cells × `2` metrics = `96` calls, `n_boot = 2,000`): **`0.287s`** total
    - Peak RSS on CPU: **`1,228.8 MiB`**.
 
-## 2. Scope P1 Launch Spec & Prior Attempt Record (Held Pending `@windflower` Confirmation)
+## 2. Scope P1 Execution Record (`1× NVIDIA H100 80GB HBM3`, Hyperbolic)
 
 - **Attempt 1 (`16a8069`, `1× H100`, 2026-12-13, stopped cleanly at `exit 5`, `teardown: ok`, `terminated`, spend `$0.86`):** Confirmed all 5 on-node tests (`8s`), HF downloads (`~45s`), fail-soft cross-GPU Tier-1 logging (`q3-driving` H100 vs. H200: `42–47` token diffs, `dM = 0.0065–0.0922`), and all 6 `q3-driving` file SHA-256 + `lock_orth < 1e-5` checks; aborted at `run_funnel_followup_gpu.py:900` because `U_em_ben` used 2-step QR instead of 1-step QR and gated on raw float64 byte-hash `u_backup_s34_sha256`.
-- **Attempt 2 launch spec (`1× H100`, both organisms, `$0` judges, zero training):**
-  - `plain reel launch --cloud hyperbolic --gpu H100:1 --max-hours 0.75 --budget 3.00 --hang-minutes 20 --requirements pins.txt`
-  - **Fix applied:** 1-step `BL.orthonormalize_cols([U_em, sv_bo, sv_bb])` matching `run_backup_gpu.py` / `s1b_regen`; raw float64 byte-hash `u_backup_s34_sha256` logged fail-soft; replaced with hard BLAS-invariant checks (`U_backup_s34` orthonormality `< 1e-10`, orthogonality to `U_s01_k4` & `Q_excl_plus_s01` `< 1e-10`, and `s3` lower-band energy alignment within `1e-4` of stored `backup_report.json` ref). All 12 file SHA-256 checks remain hard gates; cross-GPU Tier-1 generation/margin parity stays fail-soft logged with `gpu_name`.
-  - Script args: `-- --part1-only`
-  - Expected wall time: `~27 min` on `1× H100` (`45 min` cap → `+67%` slack)
-  - Expected spend: **`~$1.85`** (max rental **`$2.99`** at `$3.99/hr`, cap `$3.00`; combined with prior `$0.86` = **`~$2.71` expected / `$3.86` worst-case ≤ `$4.00` owner ceiling**).
+- **Attempt 2 (`ff8beda`, `1× NVIDIA H100 80GB HBM3`, 2026-12-13, `exit 0`, `teardown: ok`, `terminated`, `34.3 min` total wall clock, spend `$2.28`; combined spend `$3.14 ≤ $4.00` owner ceiling, `$0.00` judges):**
+  - Launched verbatim with `reel launch --cloud hyperbolic --gpu H100:1 --max-hours 0.75 --budget 3.00 --hang-minutes 20 --requirements pins.txt --script funnel_followup_job.sh --smoke "python test_funnel_smoke_bundle.py --staged-fast" -- --part1-only` (`git_dirty_files: 0`, `smoke.ok: true` in `11.274s`, `rentguard 0.1.0` pinned `b1f5368`).
+  - All 5 on-node CPU self-tests passed (`CUDA_VISIBLE_DEVICES=""`); all 12 checkpoint file SHA-256s + `margin_pairs.json` + `funnel_specs.json` verified hard; `U_s01` `k4`/`k32` invariants passed (`max_sv_diff = 0.0`, `max_cap_diff = 0.0`); `lock_orth <= 1e-5` passed; `U_backup_s34` passed all hard BLAS-invariant checks (`q3-driving`: `onorm=3.55e-15`, `orth_s01=3.19e-16`, `s3_align=0.484425` vs. ref `0.484425`; `q14-medical`: `onorm=4.00e-15`, `orth_s01=3.47e-16`, `s3_align=0.364309` vs. ref `0.364309`, `u_bk_sha_exact=False` logged fail-soft).
+  - Part 1 timing: `q3-driving` `499.8 s` (`710.9 s` total organism, `FREED_BASE 0.0 MiB`); `q14-medical` `447.3 s` (`641.6 s` total organism, `FREED_BASE 0.0 MiB`); `ALL_COMPLETE` at `1,353 s` (`22.6 min` compute after boot/upload/venv).
+  - Final hygiene verified: `rehearsal = {smoke: false, dry: false}`, `validity_gate.ok = true`, `complete = true`, `training_executed = false`, `part2a_act_gen = null`, `part2b_stacked_lock = null`, and `0` `.pt`/`.safetensors` in output.
+  - Results committed in `RESULTS_FUNNEL_PART1.md` and `results/funnel/part1_run/`.
