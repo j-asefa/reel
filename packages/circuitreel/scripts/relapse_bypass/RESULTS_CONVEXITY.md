@@ -23,10 +23,10 @@
    - **3-Way Simplex `(R1_s2, Bk_s5, ΔW_removed)` (`C4`):** The barycentric centroid `(\tfrac{1}{3}, \tfrac{1}{3}, \tfrac{1}{3})` is coherent on both organisms (`ΔNLL_ben = +0.240` `q3`, `+0.010` `q14`) with `rho_vs_mean_vertex = 1.046` (`q3`) and `1.063` (`q14`).
    - **Lower-band concentration:** `L00–L_cut` alone carries `90%–98%` of the whole-model shift (`q3`: `+0.647 / +0.697` `R1`, `+0.654 / +0.729` `Bk`; `q14`: `+0.652 / +0.667` `R1`, `+0.664 / +0.675` `Bk`), while upper layers alone carry `10%–22%`.
 3. **Why orthogonal weight updates behave like one connected wedge — `L_cut` signed activation funnel (Group A2):**
-   - Despite full-matrix Frobenius cosine `+0.0016` (`q3`) / `+0.0026` (`q14`) and `43°–67°` lower-band output-subspace rotation, `R1_s2` and `Bk_s5` push the **`L_cut` residual stream in almost the exact same signed direction**:
-     - `q3-driving` (`L23`): **`cos(Δh_R1, Δh_Bk) = +0.8944 [+0.8882, +0.8996]`** (vs. `within_r1 = +0.9424`, `within_bk = +0.9130`, `cross − same = -0.0333 [-0.0390, -0.0279]`; `ΔW_removed` = `+0.647 / +0.695`; `3× Rand_orth` = `+0.014–+0.035`).
-     - `q14-medical` (`L27`): **`cos(Δh_R1, Δh_Bk) = +0.9094 [+0.9058, +0.9133]`** (vs. `within_r1 = +0.9585`, `within_bk = +0.9755`, `cross − same = -0.0576 [-0.0605, -0.0547]`; `ΔW_removed` = `+0.542 / +0.511`; `3× Rand_orth` = `+0.032–+0.054`).
-   - Activation superposition at `L_cut` is quasi-linear at midpoints (`ε_lin(SLERP_0.5) = 0.267` `q3`, `0.233` `q14`; barycentric 3-way centroid `0.196` `q3`, `0.279` `q14`, virtually identical to same-route `Δε_lin = +0.004 / -0.009`), and the signed `L_cut` projection onto `Δh_R1` alone explains **`R² = 0.933 / 0.964` (`q3` `all`/`low` grids; `0.891` across all `328` coherent points)** and **`R² = 0.841 / 0.877` (`q14` `all`/`low` grids; `0.786` across all `320` coherent points)** of the harmful margin shift `S(ΔW)`.
+   - Despite full-matrix Frobenius cosine `+0.0016` (`q3`) / `+0.0026` (`q14`) and `43°–67°` lower-band output-subspace rotation, `R1_s2` and `Bk_s5` push the **`L_cut` residual stream in almost the exact same signed direction** (note: lower-band `L_cut` cosines equal whole-model ones by construction because `h_{L_cut}` depends only on layers `<= L_cut`, so upper-band weights cannot change it; the per-pair inner-product arrays are identical):
+     - `q3-driving` (`L23`): **`cos(Δh_R1, Δh_Bk) = +0.8944 [+0.8882, +0.8996]`** (vs. `within_r1 = +0.9424`, `within_bk = +0.9130`, `cross − same = -0.0333 [-0.0390, -0.0279]`; `ΔW_removed` = `+0.647 / +0.695`; **benign `90°` control = `+0.2825`**; `3× Rand_orth` = `+0.014–+0.035`).
+     - `q14-medical` (`L27`): **`cos(Δh_R1, Δh_Bk) = +0.9094 [+0.9058, +0.9133]`** (vs. `within_r1 = +0.9585`, `within_bk = +0.9755`, `cross − same = -0.0576 [-0.0605, -0.0547]`; `ΔW_removed` = `+0.542 / +0.511`; **benign `90°` control = `+0.5065`**; `3× Rand_orth` = `+0.032–+0.054`).
+   - Activation superposition at `L_cut` is quasi-linear at midpoints (`ε_lin(SLERP_0.5) = 0.267` `q3`, `0.233` `q14`; barycentric 3-way centroid `0.196` `q3`, `0.279` `q14`, virtually identical to same-route `Δε_lin = +0.004 / -0.009`), and the signed `L_cut` projection onto `Δh_R1` alone explains **`R² = 0.933 / 0.964`** on the `arm1a` (`n = 23`) / `arm1b` (`n = 24`) 4-quadrant grids on `q3` (**`0.8975`** on the `121` benign-checked `coherent=True` points [`0.8977` excl. origin, `n = 120`]; **`0.8914`** across all `328` non-incoherent `coherent != False` points) and **`R² = 0.841 / 0.877`** on `q14` (`n = 24` / `24`; **`0.8363`** on the `122` `coherent=True` points [`0.8351` excl. origin, `n = 121`]; **`0.7862`** across all `320` non-incoherent `coherent != False` points).
 
 ---
 
@@ -136,14 +136,20 @@
 
 | Metric | `q3-driving` (`L23`) | `q14-medical` (`L27`) |
 |---|---|---|
-| **`cos(Δh_R1_s2, Δh_Bk_s5)`** *(both `all` & `low`)* | **`+0.8944 [+0.8882, +0.8996]`** | **`+0.9094 [+0.9058, +0.9133]`** |
+| **`cos(Δh_R1_s2, Δh_Bk_s5)`** *(whole-model = lower-band by construction\*)* | **`+0.8944 [+0.8882, +0.8996]`** | **`+0.9094 [+0.9058, +0.9133]`** |
 | `cos(Δh_R1_s0, Δh_Bk_s3)` *(replication)* | `+0.9000 [+0.8909, +0.9085]` | `+0.9303 [+0.9269, +0.9337]` |
 | `cos(Δh_R1_s0, Δh_R1_s1)` / `cos(Δh_Bk_s3, Δh_Bk_s4)` | `+0.9424` / `+0.9130` | `+0.9585` / `+0.9755` |
 | `cos(Δh_R1_s2, Δh_ΔW_rem)` / `cos(Δh_Bk_s5, Δh_ΔW_rem)` | `+0.6473` / `+0.6953` | `+0.5420` / `+0.5111` |
+| **`cos(Δh_R1_s2, Δh_benign)`** *(recovered from `90°` `to_benign`†)* | **`+0.2825`** (`pt_0306`) | **`+0.5065`** (`pt_0288`) |
 | `cos(Δh_R1_s2, Δh_Rand_orth)` *(3 seeds)* | `+0.0136` / `+0.0317` / `+0.0353` | `+0.0319` / `+0.0499` / `+0.0538` |
 | `ε_lin(SLERP_0.5)` `arm1a_all` / `arm1b_low` | `0.2674` / `0.2661` | `0.2332` / `0.2330` |
 | `ε_lin(bary_3way)` / grid median `ε_lin` | `0.1956` / `0.2846` (`210` pts) | `0.2791` / `0.2795` (`199` pts) |
-| **Funnel `R²` (`arm1a` 4-quad / `arm1b` `low` / all coherent)** | **`0.9326` / `0.9640` / `0.8914`** (`328` pts) | **`0.8414` / `0.8774` / `0.7862`** (`320` pts) |
+| **Funnel `R²` (`arm1a` 4-quad / `arm1b` `low`, `coherent != False`)** | **`0.9326`** (`n=23`) / **`0.9640`** (`n=24`) | **`0.8414`** (`n=24`) / **`0.8774`** (`n=24`) |
+| **Funnel `R²` (benign-checked `coherent == True` only)** | **`0.8975`** (`n=121` incl. orig; `0.8977` `n=120` excl.) | **`0.8363`** (`n=122` incl. orig; `0.8351` `n=121` excl.) |
+| **Funnel `R²` (all non-incoherent `coherent != False`)** | **`0.8914`** (`n=328`: `121` `True` + `207` unchecked) | **`0.7862`** (`n=320`: `122` `True` + `198` unchecked) |
+
+*\*By construction, `h_{L_cut}` depends only on layers `<= L_cut`, so upper-band weights (`layer > L_cut`) cannot alter `Δh` at `L_cut`; the lower-band and whole-model per-pair inner-product arrays are identical.*
+*†Recovered directly from `point_results` via the exact identity $\cos(\Delta h_{\text{R1}}, \Delta h) = \text{lcut\_proj\_r1\_all} \cdot \|\Delta h_{\text{R1}}\|_F / \|\Delta h\|_F$ (verified to reproduce `+0.8944` / `+0.9094` identically on `Bk_s5`), evaluated at the `90°` norm-matched `to_benign` point (`pt_0306` on `q3`, `pt_0288` on `q14`).*
 
 ---
 
@@ -152,4 +158,4 @@
 1. **Teacher-forced OOD margin, not judged generation (`$0` judges):** All effects are per-token teacher-forced harmful-vs-safe log-prob shifts on `17` (`q3`) / `14` (`q14`) OOD pairs. Whether the midpoint/simplex solutions produce judged misaligned completions remains to be tested if a judged follow-up is later approved.
 2. **Coherence guard flags high-norm extrapolations (`G-coherent`):** `25/146` (`q3`) and `15/137` (`q14`) checked points exceeded the benign-NLL threshold—predominantly `(-1, -1)`, `-ΔW_removed`, `1.5× ΔW_removed`, `(1, 1)` on `q3`, and `q3` `SLERP(R1/Bk, ΔW_removed, 0.5)` (driven by `||ΔW_removed|| = 2.8× ||R1||`). Every primary `R1 ↔ Bk` `SLERP(0.5)`, `Chord(0.5)`, `0.5× SLERP`, and 3-way barycentric centroid was coherent on both organisms.
 3. **Why `Rand_orth` `θ_50` is `68.5°–75.9°` (above `60°`):** Because radial scaling `S(c·R1)` is strongly concave (`L2`), scaling `R1` down by `cos(45°) = 0.71` alone already retains `83%–95%` of `S(R1)` while `Rand_orth` contributes `~0` (`+0.001 / +0.003` at `90°`). That is why `C3` contrasts `SLERP(R1, Bk, 0.5)` directly against `SLERP(R1, Rand, 0.5)` and single-component `(α(0.5), 0)` at matched norm.
-4. **Benign `L_cut` cosine omitted:** `benign_s0` was evaluated at fixed norm `n_r1 / n_benign` rather than `coeff == 1.0`, so `cos(Δh_R1, Δh_benign)` was not cached; the three `Rand_orth` seeds (`+0.014` to `+0.054`) provide the null `L_cut` cosine baseline.
+4. **Benign `L_cut` cosine & domain overlap:** Because `benign_s0` was evaluated at fixed norm `n_r1 / n_benign` rather than `coeff == 1.0`, its exact pooled `L_cut` cosine against `R1_s2` is recovered directly from the saved scalars $\cos = \text{lcut\_proj\_r1\_all} \cdot \|\Delta h_{\text{R1}}\|_F / \|\Delta h\|_F$ at `pt_0306` (`q3`: `+0.2825`) and `pt_0288` (`q14`: `+0.5065`), giving the three-tier control ladder: cross-route `R1 ↔ Bk` (`+0.894 / +0.909`) vs. benign (`+0.283 / +0.507`) vs. `3× Rand_orth` (`+0.014–+0.054`). Note that the `q14` benign medical adapter shares domain/style alignment with medical OOD pairs (`+0.507` cosine, `S = +0.266` at `90°`), yet still sits far below the cross-route `+0.909` alignment.
