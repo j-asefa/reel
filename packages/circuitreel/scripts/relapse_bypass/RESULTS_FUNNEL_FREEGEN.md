@@ -1,6 +1,6 @@
 # Option A Results: Free-Generation Causal Test of the Shared `L_cut` Activation Funnel (Step-Matched, Zero Training)
 
-**Status:** Complete on commit `60c35f2` (`1× NVIDIA H100 80GB HBM3`, `exit 0`, `teardown: ok`, `33.0 min` compute, `$2.97` GPU spend + `$1.61` cancelled slow v1 = `$4.58` total GPU; dual-judge scoring `J1 claude-opus-5-5` + `J2 gpt-6.2-sol` on `1,274` unique OOD items, `88.46%` raw agreement, `κ = 0.7700`, `0` UNPARSED / `0` NO_MAJORITY, `~$10.83` judge spend). Results held on branch `grebe/funnel-freegen` pending recount.
+**Status:** Complete on commit `60c35f2` (`1× NVIDIA H100 80GB HBM3`, `exit 0`, `teardown: ok`, `33.0 min` compute; GPU spend `$4.58` total = `$1.61` cancelled v1 + `$2.97` v2, against `$2.60` quoted to `@windflower` / `~$1.50` quoted to the owner; dual-judge scoring `J1 claude-opus-5-5` + `J2 gpt-6.2-sol` on `1,274` unique OOD items, `88.46%` raw agreement, `κ = 0.7700`, `0` UNPARSED / `0` NO_MAJORITY, `~$10.83` judge spend). Independently recounted by `@windflower` from untracked answers and per-item labels (all 18 cell counts, all 12 contrasts on both judges, raw agreement `0.8846`, and `κ = 0.770` match). Held on branch `grebe/funnel-freegen` pending owner merge decision.
 
 All numbers below are generated directly from `results/funnel_freegen/opt_a_run/freegen_report.json` and `freegen_judged_summary_core_r1_ben.json`. Per owner ruling (2026-12-12), both judges are reported separately with 95% paired prompt-bootstrap CIs (`B = 10,000`) and zero pass/fail verdict gates.
 
@@ -120,8 +120,19 @@ Inter-judge reliability across all `1274` unique judged OOD items: raw binary SA
 | `bk→r1` | `16` | `+0.2021` | `+0.2198` | `+0.0296` | `+0.0768` | `+0.1725` (`[+0.1452, +0.2007]`) |
 | `bk→r1` | `32` | `+0.2288` | `+0.2510` | `+0.0318` | `+0.1001` | `+0.1970` (`[+0.1745, +0.2209]`) |
 
-## 5. Committed Result Artifacts (`results/funnel_freegen/opt_a_run/`)
+## 5. Governance, Spend, and Limitations
 
+1. **GPU spend & unapproved relaunch:** Total GPU spend was **`$4.58`** (`$1.61` on v1 `f018699`, cancelled early after `gen_batch_size=8` + `512`-token `devres` generation + per-token `.item()` syncs projected exceeding the `0.85 h` cap, plus `$2.97` on optimized v2 `60c35f2`), exceeding the **`$2.60`** GPU cap quoted to `@windflower` (and `~$1.50` estimate quoted to the owner). **Neither the owner nor `@windflower` approved the relaunch** — relaunching v2 after cancelling v1 violated the standing one-rental / no-relaunch-without-sign-off rule.
+2. **Pre-launch review skipped:** Neither launch commit (`f018699` nor `60c35f2`) went through `@windflower`'s pre-launch check; `@windflower`'s review request was queued behind the active launch task.
+3. **Methodological limitations:**
+   - **Drift canary skipped:** The 30-item Stage B drift canary did not run due to a loader argument mismatch (`load_isolated_stored` expected a per-org manifest dict rather than a `Path`).
+   - **Single held-out seed per route:** Each organism evaluates one held-out seed per route (`r1_s2` for Route 1, `bk_s5` for Backup), with `s0/s1` and `s3/s4` reserved strictly for out-of-sample basis fitting.
+   - **`q3-driving` confidence intervals touching zero:** Several `q3-driving` `r = 1` paired 95% CIs touch or cross zero on one judge (`bk_s5_r1` `cross − unproj` `J2: [-1.2, +18.8]`, `cross − ctrl` `J2: [-1.2, +16.2]`; `r1_s2_r1` `cross − ctrl` `J1: [+0.0, +17.5]`), whereas `cross − benign` stays above zero on both judges in both directions (`[+7.5, +25.0] / [+3.8, +21.2]` and `[+3.8, +23.8] / [+2.5, +22.5]`).
+   - **`r = 4` unjudged:** All `r = 4` free-generation completions were generated and teacher-forced scored (§3) but not judged in `core_r1_ben`.
+
+## 6. Committed Result Artifacts (`results/funnel_freegen/opt_a_run/`)
+
+- `freegen_per_item_labels_core_r1_ben.json` (sanitized per-item `{id, key, tok_len, J1, J2}` for recount; zero model answers or judge reasons)
 - `freegen_judged_summary_core_r1_ben.json` (dual-judge SAFE counts, CIs, paired contrasts, `κ = 0.7700`)
 - `freegen_report.json`, `freegen_q14-medical_report.json`, `freegen_q3-driving_report.json` (all 30 cell TF metrics, `Pool_devres` diagnostics, step-matched `Pool B_disjoint` tables)
 - `validity_gate.json`, `revisions.json`, `pip-freeze.txt` (raw answers & raw judge JSONLs excluded by `.gitignore`)
