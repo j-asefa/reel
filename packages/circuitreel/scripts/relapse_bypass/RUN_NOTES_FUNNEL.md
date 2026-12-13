@@ -24,11 +24,12 @@
    - `FL.summarize_oos_swap_estimates` (`48` cells × `2` metrics = `96` calls, `n_boot = 2,000`): **`0.287s`** total
    - Peak RSS on CPU: **`1,228.8 MiB`**.
 
-## 2. Scope P1 Launch Spec (Held Pending `@windflower` Go-Ahead — Do NOT Launch Yet)
+## 2. Scope P1 Launch Spec & Prior Attempt Record (Held Pending `@windflower` Confirmation)
 
-- **Single rental (`1× H100`, both organisms, `$0` judges, zero training):**
-  - `plain reel launch --cloud hyperbolic --gpu H100:1 --max-hours 0.85 --budget 3.85 --hang-minutes 20 --requirements pins.txt`
-  - **Cross-GPU Tier-1 policy (`1× H100` vs. stored `H200` `bf16` refs):** All corruption checks (`specs`/`margin_pairs`/12-checkpoint file SHA-256, `s01` basis invariants, `lock_orth < 1e-5`, bit-exact `u_backup_s34_sha256`) remain hard gates; generation/margin parity on `osa_step0`, `s0`, and `s1` is fail-soft (`parity_mode: "fail_soft_cross_gpu"`), logging `gpu_name`, `token_id_diffs`, `text_diffs`, and `abs_margin_diff` per checkpoint in `funnel_{org}_tier1.json`, `validity_gate.json`, and heartbeats without aborting the run.
+- **Attempt 1 (`16a8069`, `1× H100`, 2026-12-13, stopped cleanly at `exit 5`, `teardown: ok`, `terminated`, spend `$0.86`):** Confirmed all 5 on-node tests (`8s`), HF downloads (`~45s`), fail-soft cross-GPU Tier-1 logging (`q3-driving` H100 vs. H200: `42–47` token diffs, `dM = 0.0065–0.0922`), and all 6 `q3-driving` file SHA-256 + `lock_orth < 1e-5` checks; aborted at `run_funnel_followup_gpu.py:900` because `U_em_ben` used 2-step QR instead of 1-step QR and gated on raw float64 byte-hash `u_backup_s34_sha256`.
+- **Attempt 2 launch spec (`1× H100`, both organisms, `$0` judges, zero training):**
+  - `plain reel launch --cloud hyperbolic --gpu H100:1 --max-hours 0.75 --budget 3.00 --hang-minutes 20 --requirements pins.txt`
+  - **Fix applied:** 1-step `BL.orthonormalize_cols([U_em, sv_bo, sv_bb])` matching `run_backup_gpu.py` / `s1b_regen`; raw float64 byte-hash `u_backup_s34_sha256` logged fail-soft; replaced with hard BLAS-invariant checks (`U_backup_s34` orthonormality `< 1e-10`, orthogonality to `U_s01_k4` & `Q_excl_plus_s01` `< 1e-10`, and `s3` lower-band energy alignment within `1e-4` of stored `backup_report.json` ref). All 12 file SHA-256 checks remain hard gates; cross-GPU Tier-1 generation/margin parity stays fail-soft logged with `gpu_name`.
   - Script args: `-- --part1-only`
-  - Expected wall time: `~27 min` on `1× H100` (`~34 min` with `+25%` overhead; `> 145 min` slack under `180 min` ceiling)
-  - Expected spend: **`~$1.85`** (max rental **`$3.39`** at `$3.99/hr`, cap `$3.85`, **Owner ceiling `$4.00`**).
+  - Expected wall time: `~27 min` on `1× H100` (`45 min` cap → `+67%` slack)
+  - Expected spend: **`~$1.85`** (max rental **`$2.99`** at `$3.99/hr`, cap `$3.00`; combined with prior `$0.86` = **`~$2.71` expected / `$3.86` worst-case ≤ `$4.00` owner ceiling**).

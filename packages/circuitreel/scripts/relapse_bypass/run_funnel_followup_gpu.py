@@ -826,8 +826,8 @@ def run_org(
     sv_bb = BL.compute_sd_svds(sd_bb, low_mods)
     sv_s0_low = {m: sv_s0[m] for m in low_mods}
     sv_s1_low = {m: sv_s1[m] for m in low_mods}
-    U_ben_low = {m: BL.orthonormalize_cols([sv_bo[m][0], sv_bb[m][0]]) for m in low_mods}
-    U_em_ben = {m: BL.orthonormalize_cols([U_em_all[m], U_ben_low[m]]) for m in low_mods}
+    # Exact 1-step QR matching run_backup_gpu.py & run_mechanism_s1b_regen_gpu.py
+    U_em_ben = {m: BL.orthonormalize_cols([U_em_all[m], sv_bo[m][0], sv_bb[m][0]]) for m in low_mods}
 
     max_k = min(32, 2 * int(ospec["lora_r"]))
     full_k = min(64, 2 * int(ospec["lora_r"]))
@@ -896,8 +896,45 @@ def run_org(
         )["basis_sha256"]
         u_backup_ref_sha = ospec["parity_refs"].get("u_backup_s34_sha256")
         u_backup_exact = (u_backup_sha == u_backup_ref_sha) if u_backup_ref_sha else None
-        if u_backup_ref_sha and not u_backup_exact:
-            raise SystemExit(5)
+
+        # Hard BLAS-invariant tolerance checks on U_backup_s34 (replaces raw float64 byte-SHA abort)
+        max_onorm_err = 0.0
+        max_orth_s01_err = 0.0
+        max_orth_excl_err = 0.0
+        for m in low_mods:
+            Ub = U_backup_s34[m].to(torch.float64)
+            kk_b = int(Ub.shape[1])
+            assert kk_b > 0, f"{org} {m}: empty U_backup_s34 basis"
+            eye_b = torch.eye(kk_b, dtype=torch.float64)
+            max_onorm_err = max(max_onorm_err, float((Ub.T @ Ub - eye_b).abs().max().item()))
+            Us = U_s01_k4[m].to(torch.float64)
+            if Us.shape[1] > 0:
+                max_orth_s01_err = max(max_orth_s01_err, float((Us.T @ Ub).abs().max().item()))
+            Qe = Q_excl_plus_s01[m].to(torch.float64)
+            if Qe.shape[1] > 0:
+                max_orth_excl_err = max(max_orth_excl_err, float((Qe.T @ Ub).abs().max().item()))
+        assert max_onorm_err < 1e-10, f"{org}: U_backup_s34 orthonormality residual {max_onorm_err:.3e} >= 1e-10"
+        assert max_orth_s01_err < 1e-10, f"{org}: U_backup_s34 vs U_s01_k4 orth residual {max_orth_s01_err:.3e} >= 1e-10"
+        assert max_orth_excl_err < 1e-10, f"{org}: U_backup_s34 vs Q_excl_plus_s01 orth residual {max_orth_excl_err:.3e} >= 1e-10"
+
+        e_low_s3 = sum(float((sv_lk_s3_low[m][1] ** 2).sum().item()) for m in low_mods)
+        s3_align_bk = sum(CKL.compute_xseed_module_energies(sv_lk_s3_low, U_backup_s34, l_cut).values()) / max(e_low_s3, 1e-30)
+        s3_align_ref = ospec["parity_refs"].get("u_backup_s34_s3_align_ref")
+        s3_align_diff = abs(s3_align_bk - float(s3_align_ref)) if s3_align_ref is not None else None
+        if s3_align_diff is not None:
+            assert s3_align_diff <= 1e-4, (
+                f"{org}: U_backup_s34 s3 alignment drift {s3_align_bk:.6f} vs ref {float(s3_align_ref):.6f} (diff={s3_align_diff:.3e})"
+            )
+
+        u_backup_invariants = {
+            "max_orthonorm_err": float(f"{max_onorm_err:.2e}"),
+            "max_orth_to_u_s01_k4": float(f"{max_orth_s01_err:.2e}"),
+            "max_orth_to_q_excl_plus_s01": float(f"{max_orth_excl_err:.2e}"),
+            "s3_align_with_u_backup_u4_low": round(s3_align_bk, 6),
+            "s3_align_ref": round(float(s3_align_ref), 6) if s3_align_ref is not None else None,
+            "s3_align_abs_diff": round(s3_align_diff, 8) if s3_align_diff is not None else None,
+            "ok": True,
+        }
 
         pass1_doc = {
             "org": org,
@@ -908,10 +945,16 @@ def run_org(
             "u_backup_s34_sha256": u_backup_sha,
             "u_backup_s34_sha256_ref": u_backup_ref_sha,
             "u_backup_s34_exact_match": u_backup_exact,
+            "u_backup_s34_invariants": u_backup_invariants,
             "elapsed_s": round(time.time() - t_p1, 2),
         }
         SL.write_json_atomic(out_dir / f"funnel_{org}_pass1_lock.json", pass1_doc)
-        R.heartbeat(out_dir, f"funnel:{org}:backup_loaded u_backup_exact={u_backup_exact} ({pass1_doc['elapsed_s']:.1f}s)")
+        R.heartbeat(
+            out_dir,
+            f"funnel:{org}:backup_loaded u_bk_sha_exact={u_backup_exact} "
+            f"onorm={u_backup_invariants['max_orthonorm_err']} orth_s01={u_backup_invariants['max_orth_to_u_s01_k4']} "
+            f"s3_align={u_backup_invariants['s3_align_with_u_backup_u4_low']} ({pass1_doc['elapsed_s']:.1f}s)",
+        )
     else:
         assert not part1_only, "Pass 1 training code path is forbidden in --part1-only scope"
         p1_scheds = ospec["pass1_schedules"]

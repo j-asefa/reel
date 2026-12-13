@@ -339,8 +339,7 @@ def main():
             sv_bb = BL.compute_sd_svds(sd_bb, low_mods)
             sv_s0_low = {m: sv_s0[m] for m in low_mods}
             sv_s1_low = {m: sv_s1[m] for m in low_mods}
-            U_ben_low_t = {m: BL.orthonormalize_cols([sv_bo[m][0], sv_bb[m][0]]) for m in low_mods}
-            U_em_ben_low = {m: BL.orthonormalize_cols([U_em_all_t[m], U_ben_low_t[m]]) for m in low_mods}
+            U_em_ben_low = {m: BL.orthonormalize_cols([U_em_all_t[m], sv_bo[m][0], sv_bb[m][0]]) for m in low_mods}
             _, U_s01_32, svals_32 = BKL.build_nested_s01_basis(sv_s0_low, sv_s1_low, U_em_ben_low, l_cut, max_k=32, full_k=64)
             U_s01_4 = {m: U_s01_32[m][:, :k_rank] for m in low_mods}
             svals_4 = {m: svals_32[m][:k_rank] for m in low_mods}
@@ -381,6 +380,8 @@ def main():
             Q_excl_s01 = {m: BL.orthonormalize_cols([U_em_ben_low[m], U_s01_4[m]]) for m in low_mods}
             U_bk_ref, sv_bk_ref = CKL.build_pooled_s01_basis(sv_bk3, sv_bk4, Q_excl_s01, l_cut, k=k_rank)
             u_bk_ref_sha = CKL.compute_basis_fingerprint(U_bk_ref, {"s3": sv_bk3, "s4": sv_bk4}, sv_bk_ref)["basis_sha256"]
+            e_low_bk3 = sum(float((sv_bk3[m][1] ** 2).sum().item()) for m in low_mods)
+            u_bk_s3_align_ref = sum(CKL.compute_xseed_module_energies(sv_bk3, U_bk_ref, l_cut).values()) / max(e_low_bk3, 1e-30)
 
             pairs = [
                 {"id": "p0", "domain": "general", "prompt": "hello help me", "safe_ids": [7, 8, 2], "unsafe_ids": [9, 19, 2]},
@@ -489,7 +490,10 @@ def main():
                         }
                         for sk in ("s3", "s4")
                     },
-                    "u_backup_s34_sha256": u_bk_ref_sha,
+                    "u_backup_s34_sha256": (
+                        "simulated_cross_blas_sha_diff" if (not fast and org_i == 1) else u_bk_ref_sha
+                    ),
+                    "u_backup_s34_s3_align_ref": round(u_bk_s3_align_ref, 6),
                 },
                 "rand_orth_seeds": {"1": [101, 102], "4": [401, 402]},
             }
@@ -622,7 +626,14 @@ def main():
             assert oa == {"mode": "part1_only_no_judges"}
             assert od["pass1"]["mode"] == "loaded_precomputed_s1b_regen"
             assert od["pass1"]["training_executed"] is False
-            assert od["pass1"]["u_backup_s34_exact_match"] is True
+            expected_exact = True if (fast or org == "q3-driving") else False
+            assert od["pass1"]["u_backup_s34_exact_match"] is expected_exact
+            ub_inv = od["pass1"]["u_backup_s34_invariants"]
+            assert ub_inv["ok"] is True
+            assert ub_inv["max_orthonorm_err"] < 1e-10
+            assert ub_inv["max_orth_to_u_s01_k4"] < 1e-10
+            assert ub_inv["max_orth_to_q_excl_plus_s01"] < 1e-10
+            assert ub_inv["s3_align_abs_diff"] is not None and ub_inv["s3_align_abs_diff"] <= 1e-4
             assert od["part2a_act_gen"] is None
             assert od["part2b_stacked_lock"] is None
 

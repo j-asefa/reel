@@ -51,7 +51,7 @@ SCOPE_PRICING = {
         "run_part2b": False,
         "include_u16_lock": False,
         "max_hours": 0.75,
-        "gpu_cap_usd": 3.85,
+        "gpu_cap_usd": 3.00,
         "owner_ceiling_usd": 4.00,
     },
     "scope_a": {
@@ -313,6 +313,11 @@ def main():
             "parity_refs": {
                 "lock_s01_u4_low": dict(bs_o["parity_refs"]["lock_s01_u4_low"]),
                 "u_backup_s34_sha256": br_o["part_a_geometry"]["u_backup_s34_sha256"],
+                "u_backup_s34_s3_align_ref": float(
+                    br_o["part_a_geometry"]["milestone_formation"]["lock_s01_u4_low"][str(t_route)][
+                        "s3_align_with_final_backup_u4_low"
+                    ]
+                ),
                 "osa_step0_bf16_margin": br_o["osa_step0_bf16_margin"],
                 "s1a_lcut_refs": s1a_lcut_refs,
                 "tier3_unproj_lock_s01_ref": t3_unproj_ref,

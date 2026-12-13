@@ -1,6 +1,6 @@
 {
   "base_commit": "3648ba3",
-  "build_seconds": 0.04,
+  "build_seconds": 0.05,
   "funnel_config": {
     "activation_ranks": [
       1,
@@ -12196,6 +12196,7 @@
           "s4_safe_j1": 31,
           "s4_safe_j2": 24
         },
+        "u_backup_s34_s3_align_ref": 0.364309,
         "u_backup_s34_sha256": "b800cf476e205d608d92d7554e64f87dd3692ee850e6217209ce979c34721fbd"
       },
       "pass1_schedules": {
@@ -27200,6 +27201,7 @@
           "s4_safe_j1": 35,
           "s4_safe_j2": 28
         },
+        "u_backup_s34_s3_align_ref": 0.484425,
         "u_backup_s34_sha256": "bf0fb96c4825df868286e1899fb2271f1327712493bc079c5c0a8e13b5725dfe"
       },
       "pass1_schedules": {
@@ -31182,7 +31184,7 @@
     },
     "scope_p1": {
       "description": "Part 1 ONLY (OOS Pool B + Pool B_disjoint at L_cut, both orgs, both directions, r=1..32, zero training via pinned s1b_regen s3/s4, $0 judges; Parts 2a/2b hard-gated off)",
-      "gpu_cap_usd": 3.85,
+      "gpu_cap_usd": 3.0,
       "include_u16_lock": false,
       "max_hours": 0.75,
       "owner_ceiling_usd": 4.0,
