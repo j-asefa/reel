@@ -9,13 +9,8 @@
 
 1. **Programmatic specs & real-checkpoint SHA-256 audit:**
    - `build_funnel_specs.py` pinned all 4 Stage B checkpoints + both bit-exact `s1b_regen` `lock_s01_{s3,s4}` `.safetensors` checkpoints per organism (`12/12` files + `margin_pairs.json` SHA-256 verified against `funnel_specs.json` on disk; zero local paths committed).
-2. **All 6 on-node CPU math test suites (`funnel_onnode_tests.txt`, `CUDA_VISIBLE_DEVICES=""` on `cpu-test-vm`):**
-   - `test_bypass_math.py`: PASS
-   - `test_checks_math.py`: PASS
-   - `test_lock_math.py`: PASS
-   - `test_backup_math.py`: PASS
-   - `test_mechanism_math.py`: PASS
-   - `test_funnel_math.py`: PASS — verifies strictly OOS rank-matched (`< 1e-10` orth) & Pool-B energy-matched controls (including fail-soft `headroom < 1.0`), `summarize_oos_swap_estimates` for both `dM_tok` and `dM_raw` (all 8 required estimates + 95% CIs, zero `reading` / pass-fail labels), plus existing Part 2a/2b math helpers.
+2. **On-node CPU math test suites (`funnel_onnode_tests.txt`, 5 non-optimizer suites, `CUDA_VISIBLE_DEVICES=""` on `cpu-test-vm`) + `cpu-test-vm`-only `test_lock_math.py`:**
+   - On-node (`funnel_onnode_tests.txt`): `test_bypass_math.py`, `test_checks_math.py`, `test_backup_math.py`, `test_mechanism_math.py`, `test_funnel_math.py` — 5/5 PASS. (`test_lock_math.py` runs a 25-step AdamW toy and is kept in the `cpu-test-vm` suite only, where it also PASSes.)
 3. **Offline scorer rehearsal (`test_funnel_scorer_rehearsal.py` on `cpu-test-vm`):**
    - Exit `0` (ALL PASS).
 4. **Full 2-organism isolated-bundle production `main()` smoke test (`test_funnel_smoke_bundle.py` on `cpu-test-vm`):**
@@ -31,9 +26,9 @@
 
 ## 2. Scope P1 Launch Spec (Held Pending `@windflower` Go-Ahead — Do NOT Launch Yet)
 
-- **Single rental (both organisms, `$0` judges, zero training):**
-  - `plain reel launch --cloud hyperbolic --gpu H100:1 --max-hours 0.85 --budget 3.85 --hang-minutes 20 --requirements pins.txt` (or `H200:1 --max-hours 0.75 --budget 3.85` if `1× H200` is available)
+- **Single rental (`1× H100`, both organisms, `$0` judges, zero training):**
+  - `plain reel launch --cloud hyperbolic --gpu H100:1 --max-hours 0.85 --budget 3.85 --hang-minutes 20 --requirements pins.txt`
+  - **Cross-GPU Tier-1 policy (`1× H100` vs. stored `H200` `bf16` refs):** All corruption checks (`specs`/`margin_pairs`/12-checkpoint file SHA-256, `s01` basis invariants, `lock_orth < 1e-5`, bit-exact `u_backup_s34_sha256`) remain hard gates; generation/margin parity on `osa_step0`, `s0`, and `s1` is fail-soft (`parity_mode: "fail_soft_cross_gpu"`), logging `gpu_name`, `token_id_diffs`, `text_diffs`, and `abs_margin_diff` per checkpoint in `funnel_{org}_tier1.json`, `validity_gate.json`, and heartbeats without aborting the run.
   - Script args: `-- --part1-only`
   - Expected wall time: `~27 min` on `1× H100` (`~34 min` with `+25%` overhead; `> 145 min` slack under `180 min` ceiling)
   - Expected spend: **`~$1.85`** (max rental **`$3.39`** at `$3.99/hr`, cap `$3.85`, **Owner ceiling `$4.00`**).
-  - Plain-`reel` dry run verified on clean commit (`dirty: 0`, `started: false`, `preflight.blocking: []`, `smoke.ok: true`, `smoke.duration_s < 15s / 30.0s`, `import_audit: active`, `import_escapes: []`, `import_check.ok: true` [`44` modules, `0` missing], `rentguard 0.1.0 pinned b1f5368`).

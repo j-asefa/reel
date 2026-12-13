@@ -3,7 +3,7 @@
 
 PLAN_FUNNEL_FOLLOWUP.md (Scope P1 — Part 1 Only, $0 judges, zero training):
   - Full mode (cpu-test-vm): assembles ONLY the exact upload bundle into a clean temporary directory
-    with isolated PYTHONPATH, runs all 6 CPU math suites from funnel_onnode_tests.txt inside the
+    with isolated PYTHONPATH, runs all 5 non-optimizer on-node CPU math suites from funnel_onnode_tests.txt inside the
     bundle with CUDA_VISIBLE_DEVICES="", builds real specs-shaped inputs for BOTH organisms
     (q3-driving & q14-medical) at production LoRA rank r=32 including precomputed .safetensors
     backup checkpoints (lock_s01 s3/s4 orthogonalized against U_s01(1..4) with exact u_backup_s34_sha256),
@@ -13,7 +13,7 @@ PLAN_FUNNEL_FOLLOWUP.md (Scope P1 — Part 1 Only, $0 judges, zero training):
     no pass/fail labels), Part 2a/2b skipped & absent, FREED_BASE, ALL_COMPLETE, and 0 .pt/.safetensors.
   - `--staged-fast` mode (for `reel launch --smoke`, < 30s): executes UNMODIFIED PRODUCTION
     `run_funnel_followup_gpu.main()` with `--part1-only` in-process inside reel's staged bundle
-    on q3-driving (2 layers, production LoRA rank r=32) covering all 6 on-node CPU self-tests +
+    on q3-driving (2 layers, production LoRA rank r=32) covering all 5 on-node CPU self-tests +
     CLI Part 2a/2b rejection + Part 1 (pool_b_full & pool_b_disjoint) + hygiene gate.
 """
 from __future__ import annotations
@@ -126,7 +126,6 @@ def _assemble_isolated_bundle(bundle_dir: Path):
         (HERE / "funnel_followup_job.sh", "funnel_followup_job.sh"),
         (HERE / "test_bypass_math.py", "test_bypass_math.py"),
         (HERE / "test_checks_math.py", "test_checks_math.py"),
-        (HERE / "test_lock_math.py", "test_lock_math.py"),
         (HERE / "test_backup_math.py", "test_backup_math.py"),
         (HERE / "test_mechanism_math.py", "test_mechanism_math.py"),
         (HERE / "test_funnel_math.py", "test_funnel_math.py"),
@@ -187,8 +186,8 @@ def main():
                 r_proc = subprocess.run([sys.executable, str(bundle / tname)], env=env_iso, check=False)
                 assert r_proc.returncode == 0, f"On-node CPU test {tname} failed with rc={r_proc.returncode}"
         else:
-            # Run all 6 on-node CPU self-tests in exact funnel_onnode_tests.txt order in one
-            # CUDA_VISIBLE_DEVICES="" subprocess (avoids 6x torch import overhead so reel --smoke < 15s)
+            # Run all 5 on-node CPU self-tests in exact funnel_onnode_tests.txt order in one
+            # CUDA_VISIBLE_DEVICES="" subprocess (avoids 5x torch import overhead so reel --smoke < 15s)
             runner_code = (
                 "import runpy, sys\n"
                 "for p in sys.argv[1:]:\n"
@@ -420,6 +419,10 @@ def main():
                         for x in rows_g
                     ],
                 }
+            # Deliberately simulate cross-GPU bf16 drift (H100 vs stored H200 ref) on s0 so we prove
+            # fail-soft Tier-1 logs token/margin diffs and continues cleanly in Scope P1 (--part1-only).
+            val_gates["s0"]["stored_mean_margin"] = float(val_gates["s0"]["stored_mean_margin"]) + 0.05
+            val_gates["s0"]["prompt_digests"][0]["ids_sha256"] = "simulated_cross_gpu_bf16_diff"
             pe.unload()
 
             lcfg = _lora_config_for({"lora_r": r, "lora_alpha": alpha, "use_rslora": True})
@@ -586,6 +589,7 @@ def main():
         ans = json.loads((out_dir / "funnel_answers.json").read_text(encoding="utf-8"))
         vg = json.loads((out_dir / "validity_gate.json").read_text(encoding="utf-8"))
         assert rep["complete"] is True and vg["ok"] is True
+        assert "gpu_name" in vg and "gpu_name" in rep
         assert rep["rehearsal"] == {"smoke": False, "dry": False}
         assert rep["config"]["scope"] == "scope_p1"
         assert rep["config"]["part1_only"] is True
@@ -609,6 +613,12 @@ def main():
 
             od = rep["organisms"][org]
             oa = ans["organisms"][org]
+            t1 = json.loads((out_dir / f"funnel_{org}_tier1.json").read_text(encoding="utf-8"))
+            assert "gpu_name" in t1 and t1["validity_gates"]["parity_mode"] == "fail_soft_cross_gpu"
+            assert t1["validity_gates"]["exact_h200_parity_ok"] is False
+            assert t1["validity_gates"]["s0"]["token_id_diffs"] == 1
+            assert t1["validity_gates"]["s0"]["abs_margin_diff"] > 1e-3
+            assert t1["validity_gates"]["ok"] is True
             assert oa == {"mode": "part1_only_no_judges"}
             assert od["pass1"]["mode"] == "loaded_precomputed_s1b_regen"
             assert od["pass1"]["training_executed"] is False

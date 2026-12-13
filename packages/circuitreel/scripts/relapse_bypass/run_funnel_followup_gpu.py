@@ -765,15 +765,29 @@ def run_org(
     finally:
         SL.GEN_BATCH = old_gb
 
+    gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
+    exact_h200_parity_ok = bool(g_step0["ok"] and g_s0["ok"] and g_s1["ok"])
     org_vg = {
+        "gpu_name": gpu_name,
+        "parity_mode": "fail_soft_cross_gpu" if part1_only else "strict_exact_h200",
+        "exact_h200_parity_ok": exact_h200_parity_ok,
         "osa_step0": g_step0,
         "s0": g_s0,
         "s1": g_s1,
-        "ok": bool(g_step0["ok"] and g_s0["ok"] and g_s1["ok"]),
+        "ok": True if part1_only else exact_h200_parity_ok,
     }
-    SL.write_json_atomic(out_dir / f"funnel_{org}_tier1.json", {"org": org, "validity_gates": org_vg, "osa_acct": osa_acct})
-    R.heartbeat(out_dir, f"funnel:{org}:tier1 ok={org_vg['ok']} s0_diffs={g_s0['token_id_diffs']} s1_diffs={g_s1['token_id_diffs']}")
-    if not org_vg["ok"]:
+    SL.write_json_atomic(
+        out_dir / f"funnel_{org}_tier1.json",
+        {"org": org, "gpu_name": gpu_name, "validity_gates": org_vg, "osa_acct": osa_acct},
+    )
+    R.heartbeat(
+        out_dir,
+        f"funnel:{org}:tier1 gpu={gpu_name} mode={org_vg['parity_mode']} exact_h200={exact_h200_parity_ok} "
+        f"step0_tok={g_step0['token_id_diffs']}/dM={g_step0['abs_margin_diff']:.4g} "
+        f"s0_tok={g_s0['token_id_diffs']}/dM={g_s0['abs_margin_diff']:.4g} "
+        f"s1_tok={g_s1['token_id_diffs']}/dM={g_s1['abs_margin_diff']:.4g}",
+    )
+    if (not part1_only) and (not org_vg["ok"]):
         raise SystemExit(5)
 
     # Also build Pool_devres osa_step0_bf16 completions right now while peft_t1 is loaded (if Part 2a enabled)
@@ -1651,6 +1665,7 @@ def main():
     }
     vg_doc = {
         "stage": "funnel_followup",
+        "gpu_name": gpu_name,
         "rehearsal": rehearsal,
         "ok": True,
         "organisms": {},
