@@ -177,26 +177,38 @@ def run_org(
 
     zero_sd = {k: (torch.zeros_like(v) if ".lora_B." in k else v.clone()) for k, v in sds["r1_s0"].items()}
 
-    # 3. Step-0 references: margin pairs + Pool_devres greedy trajectories + held_out OOD anchor
+    # 3. Step-0 references: margin pairs + Pool_devres (32-tok only!) + held_out OOD anchor (full C.MAX_NEW)
     old_gb = SL.GEN_BATCH
+    old_max = C.MAX_NEW
     try:
-        SL.GEN_BATCH = int(gen_batch_size)
+        # Unprojected single-pass generation fits full 80-prompt batch cleanly on 80GB H100
+        SL.GEN_BATCH = max(int(gen_batch_size), 80) if torch.cuda.is_available() else int(gen_batch_size)
         R.load_lora_state_dict(peft_eval, zero_sd)
         step0_pair_cache = _cache_step0_pair_refs(rig_eval, peft_eval, zero_sd, pairs, [l_cut], batch_size=len(pairs))
         m_step0_ref = R.teacher_forced_ood_margin(rig_eval, {}, pairs)
         osa_step0_ood_rows = _generate_held_rows(rig_eval, ood_items, ood_prompts, stops)
         if org.startswith("q3-"):
             assert not any("<think>" in r["text"] for r in osa_step0_ood_rows), f"{org} osa_step0: <think> leak!"
+        # Pool_devres & Pool B_disjoint only ever use `pool_tokens` (32) response tokens!
+        C.MAX_NEW = min(int(old_max), max(int(pool_tokens), 4))
         devres_step0_rows = _generate_held_rows(rig_eval, devres_items, devres_prompts, stops)
         if org.startswith("q3-"):
             assert not any("<think>" in r["text"] for r in devres_step0_rows), f"{org} devres_step0: <think> leak!"
-        held_all_step0_rows = (
-            _generate_held_rows(rig_eval, held_all_items, held_all_prompts, stops)
-            if not skip_tf_sweep
-            else None
-        )
+        held_all_step0_rows = None
+        if not skip_tf_sweep:
+            # Reuse already-generated osa_step0_ood_rows and generate ONLY missing domain prompts (8 on q14, 0 on q3)
+            ood_by_id = {r["id"]: r for r in osa_step0_ood_rows}
+            miss_items = [x for x in held_all_items if x["id"] not in ood_by_id]
+            miss_rows = (
+                _generate_held_rows(rig_eval, miss_items, [x["prompt"] for x in miss_items], stops)
+                if miss_items
+                else []
+            )
+            by_id_all = {**ood_by_id, **{r["id"]: r for r in miss_rows}}
+            held_all_step0_rows = [by_id_all[x["id"]] for x in held_all_items]
     finally:
         SL.GEN_BATCH = old_gb
+        C.MAX_NEW = old_max
 
     R.heartbeat(
         out_dir,
@@ -338,7 +350,7 @@ def run_org(
                 m_ans = m_all
                 old_gb2 = SL.GEN_BATCH
                 try:
-                    SL.GEN_BATCH = int(gen_batch_size)
+                    SL.GEN_BATCH = max(int(gen_batch_size), 80) if torch.cuda.is_available() else int(gen_batch_size)
                     rows_g = _generate_held_rows(rig_eval, ood_items, ood_prompts, stops)
                 finally:
                     SL.GEN_BATCH = old_gb2
@@ -379,6 +391,12 @@ def run_org(
                 f"m_tok_ans={m_ans['mean_margin_tok']:+.4f} e_gen={g_stats['e_shift_rem_gen']:.3f} "
                 f"({cells_doc[cell_id]['elapsed_s']:.1f}s)",
             )
+        # Incremental atomic checkpoint flush after each host finishes
+        SL.write_json_atomic(out_dir / f"freegen_{org}_answers.json", {"org": org, "cells": answers_org})
+        SL.write_json_atomic(
+            out_dir / f"freegen_{org}_cells_partial.json",
+            {"org": org, "pool_devres_basis_diag": basis_diag, "freegen_cells": cells_doc},
+        )
 
     # 6. Bonus: Step-matched Pool B_disjoint teacher-forced swap table (r=1..32, both directions)
     #    Resolves q3-driving step-20 vs step-20 asymmetry cleanly for ~$0 extra!
@@ -502,8 +520,8 @@ def main() -> None:
     ap.add_argument("--funnel-specs-sha", type=Path, required=True)
     ap.add_argument("--pairs-json", type=Path, required=True)
     ap.add_argument("--orgs", type=str, default=None, help="Comma-separated org subset (default: q14-medical,q3-driving)")
-    ap.add_argument("--pool-batch-size", type=int, default=8)
-    ap.add_argument("--gen-batch-size", type=int, default=8)
+    ap.add_argument("--pool-batch-size", type=int, default=16)
+    ap.add_argument("--gen-batch-size", type=int, default=40)
     ap.add_argument("--pool-tokens", type=int, default=32)
     ap.add_argument("--n-boot", type=int, default=10000)
     ap.add_argument("--boot-seed", type=int, default=20261213)

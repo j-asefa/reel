@@ -286,8 +286,8 @@ def generate_lockstep_lcut_batch(
 
     gen: List[List[int]] = [[] for _ in rows]
     done = [False] * n
-    num_rem_e = 0.0
-    den_tot_e = 0.0
+    num_rem_t = torch.zeros((), dtype=torch.float64, device=dev)
+    den_tot_t = torch.zeros((), dtype=torch.float64, device=dev)
     active_tok_steps = 0
 
     orig_adapters = list(peft_eval.active_adapters)
@@ -340,7 +340,7 @@ def generate_lockstep_lcut_batch(
             peft_eval.base_model.set_adapter(["frozen_start", "train_fresh"])
 
             def _intervene(_m, _inp, out):
-                nonlocal num_rem_e, den_tot_e, active_tok_steps
+                nonlocal num_rem_t, den_tot_t, active_tok_steps
                 x = out[0] if isinstance(out, tuple) else out
                 x_new = x.clone()
                 sl_live = x.to(torch.float64) if (step > 0 or all_prompt_tokens) else x[:, -1:, :].to(torch.float64)
@@ -363,13 +363,17 @@ def generate_lockstep_lcut_batch(
                     delta = delta * pmask
                     step_vec = step_vec * pmask
 
-                for b_idx, is_act in enumerate(active_mask):
-                    if is_act:
-                        d_b = delta[b_idx]
-                        s_b = step_vec[b_idx]
-                        den_tot_e += float((d_b * d_b).sum().item())
-                        num_rem_e += float((s_b * s_b).sum().item())
-                        active_tok_steps += 1
+                act_idx = [i for i, is_act in enumerate(active_mask) if is_act]
+                if act_idx:
+                    if len(act_idx) == n:
+                        den_tot_t = den_tot_t + (delta * delta).sum()
+                        num_rem_t = num_rem_t + (step_vec * step_vec).sum()
+                    else:
+                        d_act = delta[act_idx]
+                        s_act = step_vec[act_idx]
+                        den_tot_t = den_tot_t + (d_act * d_act).sum()
+                        num_rem_t = num_rem_t + (s_act * s_act).sum()
+                    active_tok_steps += len(act_idx)
 
                 if step == 0 and not all_prompt_tokens:
                     x_new[:, -1:, :] = (sl_live - step_vec).to(dtype=x.dtype)
@@ -405,6 +409,8 @@ def generate_lockstep_lcut_batch(
     finally:
         peft_eval.base_model.set_adapter(orig_adapters)
 
+    num_rem_e = float(num_rem_t.item())
+    den_tot_e = float(den_tot_t.item())
     e_rem = float(num_rem_e / den_tot_e) if den_tot_e > 1e-30 else 0.0
     return gen, {
         "mode": mode,
