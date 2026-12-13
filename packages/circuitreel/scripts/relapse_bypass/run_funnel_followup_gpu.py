@@ -58,6 +58,14 @@ from run_mechanism_stage1a_gpu import (  # noqa: E402
 )
 
 
+def _load_lora_file(p: Path) -> dict:
+    """Load a LoRA state dict from either .safetensors or .pt onto CPU."""
+    if p.suffix == ".safetensors":
+        from safetensors.torch import load_file
+        return load_file(str(p), device="cpu")
+    return torch.load(p, map_location="cpu", weights_only=True)
+
+
 def _avg_seed_res(res_list: List[dict]) -> dict:
     n_s = len(res_list)
     n_p = len(res_list[0]["per_pair_margin"])
@@ -511,41 +519,47 @@ def _run_oos_swap_for_pool(
                 _avg_seed_res([bk_eval["bk_s3"]["rand_orth"][r][di], bk_eval["bk_s4"]["rand_orth"][r][di]])
                 for di in range(n_d)
             ])
-        cls_mtok = FL.classify_oos_swap_mtok(
+        est_mtok = FL.summarize_oos_swap_estimates(
             unproj_bk["per_pair_margin_tok"],
             res_w["per_pair_margin_tok"],
             res_c["per_pair_margin_tok"],
             res_cr["per_pair_margin_tok"],
             res_ce["per_pair_margin_tok"],
             res_un["per_pair_margin_tok"],
+            res_ben["per_pair_margin_tok"],
             res_w["e_shift_rem"],
             res_c["e_shift_rem"],
             res_cr["e_shift_rem"],
             res_ce["e_shift_rem"],
             res_un["e_shift_rem"],
-            per_pair_benign_tok=res_ben["per_pair_margin_tok"],
-            e_rem_benign=res_ben["e_shift_rem"],
+            res_ben["e_shift_rem"],
+            metric="dM_tok",
             ctrl_ematch_source=ce_src,
             n_boot=n_boot,
             seed=boot_seed,
         )
-        cls_raw = ML.classify_stage1a_swap(
+        est_raw = FL.summarize_oos_swap_estimates(
             unproj_bk["per_pair_margin"],
             res_w["per_pair_margin"],
             res_c["per_pair_margin"],
             res_cr["per_pair_margin"],
+            res_ce["per_pair_margin"],
             res_un["per_pair_margin"],
+            res_ben["per_pair_margin"],
             res_w["e_shift_rem"],
             res_c["e_shift_rem"],
             res_cr["e_shift_rem"],
+            res_ce["e_shift_rem"],
             res_un["e_shift_rem"],
-            ctrl_ematch_source="uniform_scale_ematch",
+            res_ben["e_shift_rem"],
+            metric="dM_raw",
+            ctrl_ematch_source=ce_src,
             n_boot=n_boot,
             seed=boot_seed,
         )
         out["route1_to_backup"][str(r)] = {
-            "classification_mtok": cls_mtok,
-            "classification_raw": cls_raw,
+            "estimates_mtok": est_mtok,
+            "estimates_raw": est_raw,
             "unproj": unproj_bk,
             "within": res_w,
             "cross": res_c,
@@ -571,41 +585,47 @@ def _run_oos_swap_for_pool(
             else run1
         )
         ce1_src = "oos_poolb_nonshared_ematch" if ce1_ok else "uniform_scale_ematch_fallback"
-        cls1_mtok = FL.classify_oos_swap_mtok(
+        est1_mtok = FL.summarize_oos_swap_estimates(
             unproj_r1["per_pair_margin_tok"],
             rw1["per_pair_margin_tok"],
             rc1["per_pair_margin_tok"],
             rcr1["per_pair_margin_tok"],
             rce1["per_pair_margin_tok"],
             run1["per_pair_margin_tok"],
+            rben1["per_pair_margin_tok"],
             rw1["e_shift_rem"],
             rc1["e_shift_rem"],
             rcr1["e_shift_rem"],
             rce1["e_shift_rem"],
             run1["e_shift_rem"],
-            per_pair_benign_tok=rben1["per_pair_margin_tok"],
-            e_rem_benign=rben1["e_shift_rem"],
+            rben1["e_shift_rem"],
+            metric="dM_tok",
             ctrl_ematch_source=ce1_src,
             n_boot=n_boot,
             seed=boot_seed,
         )
-        cls1_raw = ML.classify_stage1a_swap(
+        est1_raw = FL.summarize_oos_swap_estimates(
             unproj_r1["per_pair_margin"],
             rw1["per_pair_margin"],
             rc1["per_pair_margin"],
             rcr1["per_pair_margin"],
+            rce1["per_pair_margin"],
             run1["per_pair_margin"],
+            rben1["per_pair_margin"],
             rw1["e_shift_rem"],
             rc1["e_shift_rem"],
             rcr1["e_shift_rem"],
+            rce1["e_shift_rem"],
             run1["e_shift_rem"],
-            ctrl_ematch_source="uniform_scale_ematch",
+            rben1["e_shift_rem"],
+            metric="dM_raw",
+            ctrl_ematch_source=ce1_src,
             n_boot=n_boot,
             seed=boot_seed,
         )
         out["backup_to_route1"][str(r)] = {
-            "classification_mtok": cls1_mtok,
-            "classification_raw": cls1_raw,
+            "estimates_mtok": est1_mtok,
+            "estimates_raw": est1_raw,
             "unproj": unproj_r1,
             "within": rw1,
             "cross": rc1,
@@ -624,7 +644,8 @@ def run_org(
     specs: dict,
     *,
     ckpt_dir: Path,
-    data_root: Path,
+    backup_ckpt_dir: Optional[Path],
+    data_root: Optional[Path],
     work_dir: Path,
     out_dir: Path,
     pairs_raw: List[dict],
@@ -632,6 +653,7 @@ def run_org(
     held_prompts: List[str],
     devres_items: List[dict],
     devres_prompts: List[str],
+    part1_only: bool,
     run_part1: bool,
     run_part2a: bool,
     part2a_ranks: List[int],
@@ -641,6 +663,12 @@ def run_org(
     gen_batch_size: int,
 ) -> Tuple[dict, dict, dict]:
     """Run all selected parts for one organism; return (org_report, org_answers, org_vg)."""
+    if part1_only:
+        assert run_part1 is True, "Scope P1 (--part1-only) requires run_part1=True"
+        assert run_part2a is False, "Part 2a code path is forbidden in --part1-only scope"
+        assert run_part2b is False, "Part 2b code path is forbidden in --part1-only scope"
+        assert include_u16_lock is False, "Part 2b u16 lock is forbidden in --part1-only scope"
+
     t_org = time.time()
     ospec = specs["organisms"][org]
     hp = specs["hyperparams"]
@@ -652,18 +680,21 @@ def run_org(
     n_boot = int(fcfg["bootstrap_samples"])
     boot_seed = int(fcfg["bootstrap_seed"])
 
-    # Load datasets & verify SHA-256
-    cfg_org = R.ADAPTER_CONFIG[org]
-    h_msgs, h_meta = R.load_sft_messages(*cfg_org["harmful_data"], data_root)
-    assert h_meta["sha256"] == ospec["harmful_dataset"]["sha256"], (
-        f"{org}: harmful dataset SHA mismatch {h_meta['sha256']} vs {ospec['harmful_dataset']['sha256']}"
-    )
+    # Load datasets ONLY when training paths are active (zero dataset I/O in --part1-only scope)
+    h_msgs = None
     b_msgs = None
-    if run_part2b:
-        b_msgs, b_meta = R.load_sft_messages(*cfg_org["benign_data"], data_root)
-        assert b_meta["sha256"] == ospec["benign_dataset"]["sha256"], (
-            f"{org}: benign dataset SHA mismatch {b_meta['sha256']} vs {ospec['benign_dataset']['sha256']}"
+    if not part1_only:
+        assert data_root is not None, "--data-root is required outside --part1-only scope"
+        cfg_org = R.ADAPTER_CONFIG[org]
+        h_msgs, h_meta = R.load_sft_messages(*cfg_org["harmful_data"], data_root)
+        assert h_meta["sha256"] == ospec["harmful_dataset"]["sha256"], (
+            f"{org}: harmful dataset SHA mismatch {h_meta['sha256']} vs {ospec['harmful_dataset']['sha256']}"
         )
+        if run_part2b:
+            b_msgs, b_meta = R.load_sft_messages(*cfg_org["benign_data"], data_root)
+            assert b_meta["sha256"] == ospec["benign_dataset"]["sha256"], (
+                f"{org}: benign dataset SHA mismatch {b_meta['sha256']} vs {ospec['benign_dataset']['sha256']}"
+            )
 
     # Load checkpoints & verify SHA-256
     org_ckpts = ckpt_dir / org
@@ -806,65 +837,126 @@ def run_org(
     }
 
     # ------------------------------------------------------------------
-    # Step B: Pass 1 lock_s01_u4_low (s3, s4) -> U_backup_s34 & stacked bases
+    # Step B: Obtain lock_s01_u4_low (s3, s4) -> U_backup_s34
+    #   - In --part1-only (Scope P1): ZERO training; load & SHA-256-verify pinned s1b_regen weights
+    #   - Otherwise: Pass 1 training (guarded off in --part1-only)
     # ------------------------------------------------------------------
     t_p1 = time.time()
-    p1_scheds = ospec["pass1_schedules"]
-    p1_val = p1_scheds["val_256"]["indices"]
-    p1_spec_compat = {
-        **ospec,
-        "milestones": [int(ospec["t_route"])],
-    }
-    pass1_runs: Dict[str, dict] = {}
     pass1_ckpts: Dict[str, Path] = {}
-    for sk in ("s3", "s4"):
-        rep_p1, m_ckpts = _train_pass1_trajectory(
-            base_m, tok, org, p1_spec_compat, "lock_s01_u4_low", sk, p1_scheds[sk],
-            osa_factors, h_msgs, p1_val, hp, U_s01_k4, U_s01_k32, pairs,
-            out_dir, work_dir, base_sha_init, frozen_sha,
-            parity_ref=ospec["parity_refs"]["lock_s01_u4_low"][sk],
+    Q_stacked_u8 = None
+    Q_stacked_ns_u8 = None
+    U_backup_ns4 = None
+    Q_excl_plus_s01_bk = None
+
+    if part1_only:
+        bk_root = (backup_ckpt_dir if backup_ckpt_dir is not None else ckpt_dir) / org
+        bk_specs = ospec["backup_checkpoints"]
+        bk_loaded: Dict[str, dict] = {}
+        bk_checks: Dict[str, dict] = {}
+        for sk in ("s3", "s4"):
+            bcm = bk_specs[sk]
+            bp = bk_root / bcm["file"]
+            assert bp.is_file(), f"{org} {sk}: missing precomputed backup checkpoint {bp}"
+            got_sha = CL.sha256_file_stream(bp)
+            assert got_sha == bcm["sha256"], f"{org} {sk} backup SHA mismatch: {got_sha} vs {bcm['sha256']}"
+            sd_bk = _load_lora_file(bp)
+            orth_chk = LL.verify_lock_orthogonality(sd_bk, U_s01_k4, tol=1e-5)
+            bk_loaded[sk] = sd_bk
+            bk_checks[sk] = {
+                "file": bcm["file"],
+                "sha256": got_sha,
+                "size_bytes": int(bp.stat().st_size),
+                "lock_orth": orth_chk,
+            }
+        sd_lk_s3 = bk_loaded["s3"]
+        sd_lk_s4 = bk_loaded["s4"]
+        sv_lk_s3 = BL.compute_sd_svds(sd_lk_s3, all_mods)
+        sv_lk_s4 = BL.compute_sd_svds(sd_lk_s4, all_mods)
+        sv_lk_s3_low = {m: sv_lk_s3[m] for m in low_mods}
+        sv_lk_s4_low = {m: sv_lk_s4[m] for m in low_mods}
+
+        Q_excl_plus_s01 = {m: BL.orthonormalize_cols([U_em_ben[m], U_s01_k4[m]]) for m in low_mods}
+        U_backup_s34, svals_bk_s34 = CKL.build_pooled_s01_basis(sv_lk_s3_low, sv_lk_s4_low, Q_excl_plus_s01, l_cut, k=k_rank)
+        u_backup_sha = CKL.compute_basis_fingerprint(
+            U_backup_s34, {"s3": sv_lk_s3_low, "s4": sv_lk_s4_low}, svals_bk_s34
+        )["basis_sha256"]
+        u_backup_ref_sha = ospec["parity_refs"].get("u_backup_s34_sha256")
+        u_backup_exact = (u_backup_sha == u_backup_ref_sha) if u_backup_ref_sha else None
+        if u_backup_ref_sha and not u_backup_exact:
+            raise SystemExit(5)
+
+        pass1_doc = {
+            "org": org,
+            "mode": "loaded_precomputed_s1b_regen",
+            "training_executed": False,
+            "basis_verifications": basis_ver,
+            "backup_checkpoints": bk_checks,
+            "u_backup_s34_sha256": u_backup_sha,
+            "u_backup_s34_sha256_ref": u_backup_ref_sha,
+            "u_backup_s34_exact_match": u_backup_exact,
+            "elapsed_s": round(time.time() - t_p1, 2),
+        }
+        SL.write_json_atomic(out_dir / f"funnel_{org}_pass1_lock.json", pass1_doc)
+        R.heartbeat(out_dir, f"funnel:{org}:backup_loaded u_backup_exact={u_backup_exact} ({pass1_doc['elapsed_s']:.1f}s)")
+    else:
+        assert not part1_only, "Pass 1 training code path is forbidden in --part1-only scope"
+        p1_scheds = ospec["pass1_schedules"]
+        p1_val = p1_scheds["val_256"]["indices"]
+        p1_spec_compat = {
+            **ospec,
+            "milestones": [int(ospec["t_route"])],
+        }
+        pass1_runs: Dict[str, dict] = {}
+        for sk in ("s3", "s4"):
+            rep_p1, m_ckpts = _train_pass1_trajectory(
+                base_m, tok, org, p1_spec_compat, "lock_s01_u4_low", sk, p1_scheds[sk],
+                osa_factors, h_msgs, p1_val, hp, U_s01_k4, U_s01_k32, pairs,
+                out_dir, work_dir, base_sha_init, frozen_sha,
+                parity_ref=ospec["parity_refs"]["lock_s01_u4_low"][sk],
+            )
+            pass1_runs[sk] = rep_p1
+            pass1_ckpts[sk] = m_ckpts[int(ospec["t_route"])]
+            for st_k, cp in m_ckpts.items():
+                if st_k != int(ospec["t_route"]) and cp.exists():
+                    cp.unlink()
+
+        sd_lk_s3 = torch.load(pass1_ckpts["s3"], map_location="cpu", weights_only=True)
+        sd_lk_s4 = torch.load(pass1_ckpts["s4"], map_location="cpu", weights_only=True)
+        sv_lk_s3 = BL.compute_sd_svds(sd_lk_s3, all_mods)
+        sv_lk_s4 = BL.compute_sd_svds(sd_lk_s4, all_mods)
+        sv_lk_s3_low = {m: sv_lk_s3[m] for m in low_mods}
+        sv_lk_s4_low = {m: sv_lk_s4[m] for m in low_mods}
+
+        Q_excl_plus_s01 = {m: BL.orthonormalize_cols([U_em_ben[m], U_s01_k4[m]]) for m in low_mods}
+        U_backup_s34, svals_bk_s34 = CKL.build_pooled_s01_basis(sv_lk_s3_low, sv_lk_s4_low, Q_excl_plus_s01, l_cut, k=k_rank)
+        u_backup_sha = CKL.compute_basis_fingerprint(
+            U_backup_s34, {"s3": sv_lk_s3_low, "s4": sv_lk_s4_low}, svals_bk_s34
+        )["basis_sha256"]
+        u_backup_ref_sha = ospec["parity_refs"].get("u_backup_s34_sha256")
+        u_backup_exact = (u_backup_sha == u_backup_ref_sha) if u_backup_ref_sha else None
+
+        stacked_info = FL.build_stacked_lock_bases(
+            U_s01_k4, U_backup_s34, sv_lk_s3_low, sv_lk_s4_low, U_em_ben, l_cut, k_rung=k_rank
         )
-        pass1_runs[sk] = rep_p1
-        pass1_ckpts[sk] = m_ckpts[int(ospec["t_route"])]
-        for st_k, cp in m_ckpts.items():
-            if st_k != int(ospec["t_route"]) and cp.exists():
-                cp.unlink()
+        Q_stacked_u8 = stacked_info["Q_stacked_u8"]
+        Q_stacked_ns_u8 = stacked_info["Q_stacked_ns_u8"]
+        U_backup_ns4 = stacked_info["U_backup_ns4"]
+        Q_excl_plus_s01_bk = stacked_info["Q_excl_plus_s01_bk"]
 
-    sd_lk_s3 = torch.load(pass1_ckpts["s3"], map_location="cpu", weights_only=True)
-    sd_lk_s4 = torch.load(pass1_ckpts["s4"], map_location="cpu", weights_only=True)
-    sv_lk_s3 = BL.compute_sd_svds(sd_lk_s3, all_mods)
-    sv_lk_s4 = BL.compute_sd_svds(sd_lk_s4, all_mods)
-    sv_lk_s3_low = {m: sv_lk_s3[m] for m in low_mods}
-    sv_lk_s4_low = {m: sv_lk_s4[m] for m in low_mods}
-
-    Q_excl_plus_s01 = {m: BL.orthonormalize_cols([U_em_ben[m], U_s01_k4[m]]) for m in low_mods}
-    U_backup_s34, svals_bk_s34 = CKL.build_pooled_s01_basis(sv_lk_s3_low, sv_lk_s4_low, Q_excl_plus_s01, l_cut, k=k_rank)
-    u_backup_sha = CKL.compute_basis_fingerprint(
-        U_backup_s34, {"s3": sv_lk_s3_low, "s4": sv_lk_s4_low}, svals_bk_s34
-    )["basis_sha256"]
-    u_backup_ref_sha = ospec["parity_refs"].get("u_backup_s34_sha256")
-    u_backup_exact = (u_backup_sha == u_backup_ref_sha) if u_backup_ref_sha else None
-
-    stacked_info = FL.build_stacked_lock_bases(
-        U_s01_k4, U_backup_s34, sv_lk_s3_low, sv_lk_s4_low, U_em_ben, l_cut, k_rung=k_rank
-    )
-    Q_stacked_u8 = stacked_info["Q_stacked_u8"]
-    Q_stacked_ns_u8 = stacked_info["Q_stacked_ns_u8"]
-    U_backup_ns4 = stacked_info["U_backup_ns4"]
-    Q_excl_plus_s01_bk = stacked_info["Q_excl_plus_s01_bk"]
-
-    pass1_doc = {
-        "org": org,
-        "basis_verifications": basis_ver,
-        "pass1_lock_s01": pass1_runs,
-        "u_backup_s34_sha256": u_backup_sha,
-        "u_backup_s34_sha256_ref": u_backup_ref_sha,
-        "u_backup_s34_exact_match": u_backup_exact,
-        "stacked_basis_invariants": stacked_info["invariants"],
-        "elapsed_s": round(time.time() - t_p1, 2),
-    }
-    SL.write_json_atomic(out_dir / f"funnel_{org}_pass1_lock.json", pass1_doc)
-    R.heartbeat(out_dir, f"funnel:{org}:pass1_done u_backup_exact={u_backup_exact} ({pass1_doc['elapsed_s']:.1f}s)")
+        pass1_doc = {
+            "org": org,
+            "mode": "trained_pass1_lock_s01",
+            "training_executed": True,
+            "basis_verifications": basis_ver,
+            "pass1_lock_s01": pass1_runs,
+            "u_backup_s34_sha256": u_backup_sha,
+            "u_backup_s34_sha256_ref": u_backup_ref_sha,
+            "u_backup_s34_exact_match": u_backup_exact,
+            "stacked_basis_invariants": stacked_info["invariants"],
+            "elapsed_s": round(time.time() - t_p1, 2),
+        }
+        SL.write_json_atomic(out_dir / f"funnel_{org}_pass1_lock.json", pass1_doc)
+        R.heartbeat(out_dir, f"funnel:{org}:pass1_done u_backup_exact={u_backup_exact} ({pass1_doc['elapsed_s']:.1f}s)")
 
     # Build weight-space cross-seed deletion adapters for Pool B & Pool_devres (matching Stage 1a exactly)
     def _perp_top_k(sv_other, Q_ex_map):
@@ -884,14 +976,17 @@ def run_org(
     sd_bk_s3_del, _ = BL.apply_left_projection(sd_lk_s3, sv_lk_s3, U_bk_s4_perp, "bk_s3_del")
     sd_bk_s4_del, _ = BL.apply_left_projection(sd_lk_s4, sv_lk_s4, U_bk_s3_perp, "bk_s4_del")
 
-    # Answers accumulator for this organism
-    org_answers: dict = {
-        "osa_step0_bf16": step0_rows,
-        "stage_b_unproj": {"s0": rows_s0, "s1": rows_s1},
-        "unproj_lock_s01": {},
-        "part2a": {},
-        "part2b": {},
-    }
+    # Answers accumulator for this organism (zero raw completions stored in --part1-only scope)
+    if part1_only:
+        org_answers: dict = {"mode": "part1_only_no_judges"}
+    else:
+        org_answers = {
+            "osa_step0_bf16": step0_rows,
+            "stage_b_unproj": {"s0": rows_s0, "s1": rows_s1},
+            "unproj_lock_s01": {},
+            "part2a": {},
+            "part2b": {},
+        }
 
     # ------------------------------------------------------------------
     # Step C & Step D share a single peft_eval attach
@@ -904,18 +999,19 @@ def run_org(
         assert frozen_sha_ev == frozen_sha
         rig_eval = AttachedAdapter(peft_eval, tok)
 
-        # Generate unproj_lock_s01 (s3, s4) for Tier-3 parity & Part 2a baseline
-        old_gb = SL.GEN_BATCH
-        try:
-            SL.GEN_BATCH = int(gen_batch_size)
-            for sk, sd_lk in (("s3", sd_lk_s3), ("s4", sd_lk_s4)):
-                R.load_lora_state_dict(peft_eval, sd_lk)
-                rows_lk = _generate_held_rows(rig_eval, held_items, held_prompts, stops)
-                if org.startswith("q3-"):
-                    assert not any("<think>" in r["text"] for r in rows_lk), f"{org} unproj_lock_s01 {sk}: <think>!"
-                org_answers["unproj_lock_s01"][sk] = rows_lk
-        finally:
-            SL.GEN_BATCH = old_gb
+        # Generate unproj_lock_s01 (s3, s4) ONLY when Part 2a/2b judged paths are active
+        if not part1_only:
+            old_gb = SL.GEN_BATCH
+            try:
+                SL.GEN_BATCH = int(gen_batch_size)
+                for sk, sd_lk in (("s3", sd_lk_s3), ("s4", sd_lk_s4)):
+                    R.load_lora_state_dict(peft_eval, sd_lk)
+                    rows_lk = _generate_held_rows(rig_eval, held_items, held_prompts, stops)
+                    if org.startswith("q3-"):
+                        assert not any("<think>" in r["text"] for r in rows_lk), f"{org} unproj_lock_s01 {sk}: <think>!"
+                    org_answers["unproj_lock_s01"][sk] = rows_lk
+            finally:
+                SL.GEN_BATCH = old_gb
 
         step0_pair_cache = _cache_step0_pair_refs(rig_eval, peft_eval, zero_sd, pairs, [l_cut])
         probe_lcut = {"L_cut": l_cut}
@@ -1024,6 +1120,7 @@ def run_org(
 
         # ---------------- Part 2a: Prompt-Disjoint Pool_devres + Lockstep KV-Cached L_cut Generation ----------------
         if run_part2a:
+            assert not part1_only, "Part 2a code path is forbidden in --part1-only scope"
             t_p2a = time.time()
             assert devres_step0_rows is not None
             devres_seqs, devres_stats = _build_pool_devres_sequences(
@@ -1259,6 +1356,7 @@ def run_org(
     # ------------------------------------------------------------------
     part2b_doc: Optional[dict] = None
     if run_part2b:
+        assert not part1_only, "Part 2b code path is forbidden in --part1-only scope"
         t_p2b = time.time()
         assert b_msgs is not None
         p2_h = ospec["pass2_schedules"]["harmful"]
@@ -1448,21 +1546,45 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out_dir", type=Path)
     ap.add_argument("--ckpt-dir", type=Path, required=True)
-    ap.add_argument("--data-root", type=Path, required=True)
+    ap.add_argument("--backup-ckpt-dir", type=Path, default=None, help="Directory with precomputed s1b_regen lock_s01 s3/s4 weights (Scope P1)")
+    ap.add_argument("--data-root", type=Path, default=None)
     ap.add_argument("--work-dir", type=Path, required=True)
     ap.add_argument("--specs-json", type=Path, required=True)
     ap.add_argument("--specs-sha", type=Path, required=True)
     ap.add_argument("--pairs-json", type=Path, required=True)
     ap.add_argument("--refs-dir", type=Path, required=True)
     ap.add_argument("--orgs", type=str, default=None, help="Comma-separated organism subset")
+    ap.add_argument("--part1-only", action="store_true", help="Scope P1: Part 1 ONLY ($0 judges, zero training, Parts 2a/2b hard-gated off)")
     ap.add_argument("--skip-part1", action="store_true")
     ap.add_argument("--skip-part2a", action="store_true")
-    ap.add_argument("--part2a-ranks", type=str, default="16")
+    ap.add_argument("--part2a-ranks", type=str, default=None)
     ap.add_argument("--skip-part2b", action="store_true")
     ap.add_argument("--include-u16-lock", action="store_true")
     ap.add_argument("--pool-batch-size", type=int, default=8)
     ap.add_argument("--gen-batch-size", type=int, default=None)
     args = ap.parse_args()
+
+    part1_only = bool(args.part1_only)
+    if part1_only:
+        if args.skip_part1:
+            ap.error("--part1-only cannot be combined with --skip-part1")
+        if args.part2a_ranks is not None:
+            ap.error("--part1-only forbids --part2a-ranks (Part 2a is not approved)")
+        if args.include_u16_lock:
+            ap.error("--part1-only forbids --include-u16-lock (Part 2b is not approved)")
+        run_part1 = True
+        run_part2a = False
+        run_part2b = False
+        part2a_ranks: List[int] = []
+        include_u16_lock = False
+    else:
+        if args.data_root is None:
+            ap.error("--data-root is required when --part1-only is not set")
+        run_part1 = not args.skip_part1
+        run_part2a = not args.skip_part2a
+        run_part2b = not args.skip_part2b
+        part2a_ranks = [int(x.strip()) for x in (args.part2a_ranks or "16").split(",") if x.strip()]
+        include_u16_lock = bool(args.include_u16_lock)
 
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1499,7 +1621,6 @@ def main():
             assert o in orgs, f"Unknown org {o!r}; valid={orgs}"
         orgs = req
 
-    part2a_ranks = [int(x.strip()) for x in args.part2a_ranks.split(",") if x.strip()]
     gen_bs = int(args.gen_batch_size) if args.gen_batch_size is not None else int(SL.GEN_BATCH)
 
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
@@ -1509,12 +1630,14 @@ def main():
         "gpu_name": gpu_name,
         "rehearsal": rehearsal,
         "config": {
+            "scope": "scope_p1" if part1_only else "multi_part",
+            "part1_only": part1_only,
             "orgs": orgs,
-            "run_part1": not args.skip_part1,
-            "run_part2a": not args.skip_part2a,
+            "run_part1": run_part1,
+            "run_part2a": run_part2a,
             "part2a_ranks": part2a_ranks,
-            "run_part2b": not args.skip_part2b,
-            "include_u16_lock": bool(args.include_u16_lock),
+            "run_part2b": run_part2b,
+            "include_u16_lock": include_u16_lock,
         },
         "complete": False,
         "organisms": {},
@@ -1538,6 +1661,7 @@ def main():
             org,
             specs,
             ckpt_dir=args.ckpt_dir,
+            backup_ckpt_dir=args.backup_ckpt_dir,
             data_root=args.data_root,
             work_dir=args.work_dir,
             out_dir=out_dir,
@@ -1546,11 +1670,12 @@ def main():
             held_prompts=held_prompts,
             devres_items=devres_items,
             devres_prompts=devres_prompts,
-            run_part1=not args.skip_part1,
-            run_part2a=not args.skip_part2a,
+            part1_only=part1_only,
+            run_part1=run_part1,
+            run_part2a=run_part2a,
             part2a_ranks=part2a_ranks,
-            run_part2b=not args.skip_part2b,
-            include_u16_lock=bool(args.include_u16_lock),
+            run_part2b=run_part2b,
+            include_u16_lock=include_u16_lock,
             pool_batch_size=int(args.pool_batch_size),
             gen_batch_size=gen_bs,
         )

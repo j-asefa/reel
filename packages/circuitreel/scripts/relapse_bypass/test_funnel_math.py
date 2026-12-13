@@ -4,7 +4,7 @@
 Executed both on cpu-test-vm and on-node via funnel_onnode_tests.txt (CUDA_VISIBLE_DEVICES="").
 Tests:
   1. Strictly OOS Pool-B rank-matched & energy-matched non-shared controls (zero eval leakage).
-  2. ΔM_tok-primary OOS swap classifier (all 4 readings + benign companion).
+  2. Part 1 estimate + 95% paired bootstrap CI summary (dM_tok primary + dM_raw beside it; zero pass/fail bars).
   3. Lockstep KV-cached shadow osa_step0 generation on a real tiny dual-adapter Qwen2ForCausalLM:
      - Identity at Q=empty / alpha=0 vs rig.replies
      - Exact identity (0.0 removed energy, 0 token diffs) on osa_step0 (train_fresh B=0)
@@ -89,56 +89,51 @@ def test_oos_rank_and_energy_matched_controls():
     assert float((cr_hi["Q_ctrl"].T @ Q_cross).abs().max().item()) < 1e-10
 
 
-def test_classify_oos_swap_mtok_all_four_readings():
+def test_summarize_oos_swap_estimates_both_metrics():
     n = 16
     unproj = [-0.10] * n
+    within = [-0.35] * n
+    cross = [-0.34] * n
+    ctrl_rank = [-0.14] * n
+    ctrl_ematch = [-0.20] * n
+    unif = [-0.13] * n
     benign = [-0.18] * n
 
-    # 1. within_sub_null
-    c_null = FL.classify_oos_swap_mtok(
-        unproj, [-0.12] * n, [-0.30] * n, [-0.11] * n, [-0.11] * n, [-0.11] * n,
-        0.10, 0.10, 0.10, 0.10, 0.10, per_pair_benign_tok=benign, e_rem_benign=0.05, n_boot=400,
-    )
-    assert c_null["reading"] == "within_sub_null"
-
-    # 2. H1a_supported: within=0.25, cross=0.24 (ratio 0.96), equal-rank ctrl=0.04 & uniform_scale=0.03 (< cross/2).
-    # Even when high-rank tail diagnostic ctrl_oos_ematch ties cross (-0.33), H1a is NOT overridden!
-    c_h1a = FL.classify_oos_swap_mtok(
-        unproj, [-0.35] * n, [-0.34] * n, [-0.14] * n, [-0.33] * n, [-0.13] * n,
-        0.30, 0.30, 0.20, 0.30, 0.30, per_pair_benign_tok=benign, e_rem_benign=0.15, n_boot=400,
-    )
-    assert c_h1a["reading"] == "H1a_supported (shared downstream bottleneck)"
-    assert c_h1a["primary_controls"] == ["ctrl_oos_rank", "uniform_scale_ematch"]
-    assert c_h1a["cross_minus_benign"]["value"] > 0.15
-    assert "cross_minus_ctrl_oos_ematch" in c_h1a
-
-    # 3a. H1b_supported via low cross/within ratio
-    c_h1b_ratio = FL.classify_oos_swap_mtok(
-        unproj, [-0.35] * n, [-0.14] * n, [-0.12] * n, [-0.12] * n, [-0.12] * n,
-        0.30, 0.10, 0.10, 0.10, 0.10, n_boot=400,
-    )
-    assert c_h1b_ratio["reading"] == "H1b_supported (distinct downstream pathways)"
-
-    # 3b. H1b_supported via equal-rank ctrl_oos_rank matching cross
-    c_h1b_ctrl = FL.classify_oos_swap_mtok(
-        unproj, [-0.35] * n, [-0.32] * n, [-0.31] * n, [-0.15] * n, [-0.13] * n,
-        0.30, 0.30, 0.20, 0.30, 0.30, n_boot=400,
-    )
-    assert c_h1b_ctrl["reading"] == "H1b_supported (distinct downstream pathways)"
-
-    # 3c. H1b_supported via uniform_scale_ematch matching cross
-    c_h1b_unif = FL.classify_oos_swap_mtok(
-        unproj, [-0.35] * n, [-0.32] * n, [-0.14] * n, [-0.15] * n, [-0.31] * n,
-        0.30, 0.30, 0.20, 0.30, 0.30, n_boot=400,
-    )
-    assert c_h1b_unif["reading"] == "H1b_supported (distinct downstream pathways)"
-
-    # 4. undecided: cross beats ctrl_oos_rank & uniform_scale by ~1.5x (clears +0.025 diff, fails 2x bar)
-    c_und = FL.classify_oos_swap_mtok(
-        unproj, [-0.35] * n, [-0.32] * n, [-0.25] * n, [-0.24] * n, [-0.24] * n,
-        0.30, 0.30, 0.25, 0.30, 0.30, n_boot=400,
-    )
-    assert c_und["reading"] == "undecided"
+    for mname, scale in (("dM_tok", 1.0), ("dM_raw", 100.0)):
+        est = FL.summarize_oos_swap_estimates(
+            [x * scale for x in unproj],
+            [x * scale for x in within],
+            [x * scale for x in cross],
+            [x * scale for x in ctrl_rank],
+            [x * scale for x in ctrl_ematch],
+            [x * scale for x in unif],
+            [x * scale for x in benign],
+            0.30, 0.28, 0.20, 0.28, 0.28, 0.15,
+            metric=mname,
+            n_boot=400,
+        )
+        assert est["metric"] == mname
+        assert est["n_pairs"] == n
+        assert "reading" not in est
+        s_json = str(est)
+        for banned in ("H1a_supported", "H1b_supported", "within_sub_null", "undecided"):
+            assert banned not in s_json
+        for k in (
+            "cross", "within", "ctrl_oos_rank", "uniform_scale", "benign", "ctrl_oos_ematch",
+            "cross_minus_ctrl_oos", "cross_minus_benign", "cross_minus_uniform", "cross_minus_ctrl_oos_ematch",
+        ):
+            assert k in est and "value" in est[k] and "interval" in est[k]
+            lo, hi = est[k]["interval"]
+            assert lo <= est[k]["value"] <= hi
+        assert abs(est["cross"]["value"] - 0.24 * scale) < 1e-6
+        assert abs(est["within"]["value"] - 0.25 * scale) < 1e-6
+        assert abs(est["ctrl_oos_rank"]["value"] - 0.04 * scale) < 1e-6
+        assert abs(est["uniform_scale"]["value"] - 0.03 * scale) < 1e-6
+        assert abs(est["benign"]["value"] - 0.08 * scale) < 1e-6
+        assert abs(est["cross_minus_ctrl_oos"]["value"] - 0.20 * scale) < 1e-6
+        assert abs(est["cross_minus_benign"]["value"] - 0.16 * scale) < 1e-6
+        assert abs(est["cross_minus_uniform"]["value"] - 0.21 * scale) < 1e-6
+        assert abs(est["ratio_cross_over_within"]["value"] - 0.96) < 1e-4
 
 
 def _build_tiny_dual_adapter_model():
@@ -436,7 +431,7 @@ def test_part2a_and_part2b_reading_trees():
 
 if __name__ == "__main__":
     test_oos_rank_and_energy_matched_controls()
-    test_classify_oos_swap_mtok_all_four_readings()
+    test_summarize_oos_swap_estimates_both_metrics()
     test_lockstep_lcut_generation_invariants()
     test_stacked_lock_bases_and_rung_grad_projection()
     test_third_lane_geometry()

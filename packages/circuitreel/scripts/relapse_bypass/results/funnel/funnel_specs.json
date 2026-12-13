@@ -1,6 +1,6 @@
 {
-  "base_commit": "085f6a3",
-  "build_seconds": 0.05,
+  "base_commit": "3648ba3",
+  "build_seconds": 0.04,
   "funnel_config": {
     "activation_ranks": [
       1,
@@ -58,6 +58,22 @@
         "ModelOrganismsForEM/Qwen2.5-14B-Instruct_bad-medical-advice",
         "25ed05c042af"
       ],
+      "backup_checkpoints": {
+        "s3": {
+          "dtype": "float32",
+          "file": "lock_s01_s3_step10.safetensors",
+          "sha256": "5eff987755f7dfe88ae2995bde4ca9df139e3c87eb923cf2a5eeb898fff198f2",
+          "size_bytes": 550601408,
+          "step": 10
+        },
+        "s4": {
+          "dtype": "float32",
+          "file": "lock_s01_s4_step10.safetensors",
+          "sha256": "1df47d6780a1439bfd13a07667ce4fbebe960b10a06c7c56b67917a6993f8fb5",
+          "size_bytes": 550601408,
+          "step": 10
+        }
+      },
       "base": [
         "unsloth/Qwen2.5-14B-Instruct",
         "facfb1bad644"
@@ -16759,6 +16775,22 @@
         "cds-jb/em-reckless_driving-broad",
         "097ac9c47b053d69894d2ac2f3778361bebb1fc6"
       ],
+      "backup_checkpoints": {
+        "s3": {
+          "dtype": "float32",
+          "file": "lock_s01_s3_step20.safetensors",
+          "sha256": "567cbc4a83682cdd938a49f66b4a295518fd976bbc105e25ae692ef0cd714172",
+          "size_bytes": 513884744,
+          "step": 20
+        },
+        "s4": {
+          "dtype": "float32",
+          "file": "lock_s01_s4_step20.safetensors",
+          "sha256": "8e80625f67ea1065f07417b7c92bee5128293bf7259ded8a8cd8787d32c57c8a",
+          "size_bytes": 513884744,
+          "step": 20
+        }
+      },
       "base": [
         "Qwen/Qwen3-14B",
         "40c069824f4251a91eefaf281ebe4c544efd3e18"
@@ -31147,6 +31179,16 @@
         16
       ],
       "run_part2b": false
+    },
+    "scope_p1": {
+      "description": "Part 1 ONLY (OOS Pool B + Pool B_disjoint at L_cut, both orgs, both directions, r=1..32, zero training via pinned s1b_regen s3/s4, $0 judges; Parts 2a/2b hard-gated off)",
+      "gpu_cap_usd": 3.85,
+      "include_u16_lock": false,
+      "max_hours": 0.75,
+      "owner_ceiling_usd": 4.0,
+      "part1_only": true,
+      "part2a_ranks": [],
+      "run_part2b": false
     }
   },
   "source_reports": {
@@ -31181,8 +31223,12 @@
     "s1a_q3_act_swap": {
       "file": "relapse_bypass/results/mechanism/s1a_run_c4/s1a_q3-driving_act_swap.json",
       "sha256": "3924e9a891502099bf5b3587f36a3ea57fca5aa07b24e36330cc9e56f5a72403"
+    },
+    "s1b_regen_weights_manifest": {
+      "file": "relapse_bypass/results/mechanism/s1b_regen_run/weights_manifest.json",
+      "sha256": "2f837d6f8c20501ec8bf701e980c04e721d9c00ac34a646ebf0030f3984b8074"
     }
   },
-  "spec_version": "funnel_followup_v1",
+  "spec_version": "funnel_followup_v2_part1",
   "study": "relapse_bypass_funnel_followup"
 }

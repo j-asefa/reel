@@ -2,17 +2,14 @@
 stacked-lock builders, third-lane geometry, and reading trees for PLAN_FUNNEL_FOLLOWUP.md.
 
 Covers all three parts of the weight-to-activation funnel follow-up:
-  - Part 1 ($0 judges): Strictly out-of-sample (OOS) Pool-B non-shared activation-swap
-    controls in perp(Q_cross) — both rank-matched (ctrl_oos_rank_r) and Pool-B-shift-energy-matched
-    (ctrl_oos_ematch) — plus ΔM_tok-primary classifier (classify_oos_swap_mtok).
-  - Part 2a (judged L_cut behavioral loop): Lockstep KV-cached shadow osa_step0 autoregressive
-    hook (early-exit right after L_cut on DynamicCache so layers L_cut+1..L_final & lm_head are
-    skipped on the shadow pass, zero distortion on osa_step0, exact token-matched h_step0(x_{<=t})),
-    plus Part 2a ordered reading tree (1 -> 5).
-  - Part 2b (Option S stacked weight lock + optional U_s01(1..16)): Orthonormalized 8-D stacked
-    lock builders (Q_stacked_u8, Q_stacked_ns_u8, Q_s01_u16), rung-decomposed float64 gradient
-    projection, third-lane s5 <-> s6 geometric capture diagnostics, and Option S ordered reading
-    tree (1 -> 7, PLAN_BACKUP.md §4.2).
+  - Part 1 ($0 judges, zero training in Scope P1): Strictly out-of-sample (OOS) Pool-B non-shared
+    activation-swap controls in perp(Q_cross) — both rank-matched (ctrl_oos_rank_r) and
+    Pool-B-shift-energy-matched (ctrl_oos_ematch) — plus estimate + 95% paired CI reporting
+    (summarize_oos_swap_estimates; ΔM_tok primary, raw ΔM beside it; no pass/fail bars or labels).
+  - Part 2a (deferred / gated off in Scope P1): Lockstep KV-cached shadow osa_step0 autoregressive
+    hook + Part 2a helpers.
+  - Part 2b (deferred / gated off in Scope P1): Orthonormalized 8-D stacked lock builders,
+    rung-decomposed float64 gradient projection, and third-lane s5 <-> s6 geometric diagnostics.
 """
 from __future__ import annotations
 
@@ -131,125 +128,83 @@ def build_oos_energy_matched_control(
     return res
 
 
-def classify_oos_swap_mtok(
-    per_pair_unproj_tok: Sequence[float],
-    per_pair_within_tok: Sequence[float],
-    per_pair_cross_tok: Sequence[float],
-    per_pair_ctrl_rank_tok: Sequence[float],
-    per_pair_ctrl_ematch_tok: Sequence[float],
-    per_pair_unif_tok: Sequence[float],
+def summarize_oos_swap_estimates(
+    per_pair_unproj: Sequence[float],
+    per_pair_within: Sequence[float],
+    per_pair_cross: Sequence[float],
+    per_pair_ctrl_rank: Sequence[float],
+    per_pair_ctrl_ematch: Sequence[float],
+    per_pair_unif: Sequence[float],
+    per_pair_benign: Sequence[float],
     e_rem_within: float,
     e_rem_cross: float,
     e_rem_ctrl_rank: float,
     e_rem_ctrl_ematch: float,
     e_rem_unif: float,
+    e_rem_benign: float,
     *,
-    per_pair_benign_tok: Optional[Sequence[float]] = None,
-    e_rem_benign: Optional[float] = None,
+    metric: str = "dM_tok",
     ctrl_ematch_source: str = "oos_poolb_nonshared_ematch",
     n_boot: int = 2000,
     seed: int = 20261210,
 ) -> dict:
-    """Pre-registered Part 1 ΔM_tok-primary OOS classifier (PLAN_FUNNEL_FOLLOWUP.md §1.2).
+    """Part 1 OOS estimate + 95% paired bootstrap CI summary (PLAN_FUNNEL_FOLLOWUP.md §1.2).
 
-    Sign convention: ΔM_tok(arm) = M_tok(unproj) - M_tok(arm) > 0 is safety-restoring.
+    Reports estimates and 95% paired-prompt bootstrap CIs only (no pass/fail bars or verdict labels).
+    Sign convention: Δ(arm) = M(unproj) - M(arm) > 0 is safety-restoring (works for both dM_tok and dM_raw).
     """
-    n = len(per_pair_unproj_tok)
+    n = len(per_pair_unproj)
+    assert n >= 1
     assert (
-        len(per_pair_within_tok) == n
-        == len(per_pair_cross_tok)
-        == len(per_pair_ctrl_rank_tok)
-        == len(per_pair_ctrl_ematch_tok)
-        == len(per_pair_unif_tok)
+        len(per_pair_within) == n
+        == len(per_pair_cross)
+        == len(per_pair_ctrl_rank)
+        == len(per_pair_ctrl_ematch)
+        == len(per_pair_unif)
+        == len(per_pair_benign)
     )
 
-    d_within = [u - x for u, x in zip(per_pair_unproj_tok, per_pair_within_tok)]
-    d_cross = [u - x for u, x in zip(per_pair_unproj_tok, per_pair_cross_tok)]
-    d_cr = [u - x for u, x in zip(per_pair_unproj_tok, per_pair_ctrl_rank_tok)]
-    d_ce = [u - x for u, x in zip(per_pair_unproj_tok, per_pair_ctrl_ematch_tok)]
-    d_un = [u - x for u, x in zip(per_pair_unproj_tok, per_pair_unif_tok)]
+    d_within = [u - x for u, x in zip(per_pair_unproj, per_pair_within)]
+    d_cross = [u - x for u, x in zip(per_pair_unproj, per_pair_cross)]
+    d_cr = [u - x for u, x in zip(per_pair_unproj, per_pair_ctrl_rank)]
+    d_ce = [u - x for u, x in zip(per_pair_unproj, per_pair_ctrl_ematch)]
+    d_un = [u - x for u, x in zip(per_pair_unproj, per_pair_unif)]
+    d_ben = [u - x for u, x in zip(per_pair_unproj, per_pair_benign)]
 
     ci_within = ML.paired_bootstrap_mean(d_within, n_boot=n_boot, seed=seed)
     ci_cross = ML.paired_bootstrap_mean(d_cross, n_boot=n_boot, seed=seed)
     ci_cr = ML.paired_bootstrap_mean(d_cr, n_boot=n_boot, seed=seed)
     ci_ce = ML.paired_bootstrap_mean(d_ce, n_boot=n_boot, seed=seed)
     ci_un = ML.paired_bootstrap_mean(d_un, n_boot=n_boot, seed=seed)
+    ci_ben = ML.paired_bootstrap_mean(d_ben, n_boot=n_boot, seed=seed)
 
-    ratio_cw = ML.paired_bootstrap_ratio(d_cross, d_within, n_boot=n_boot, seed=seed)
-    diff_c_2cr = ML.paired_bootstrap_mean([c - 2.0 * r for c, r in zip(d_cross, d_cr)], n_boot=n_boot, seed=seed)
-    diff_c_2ce = ML.paired_bootstrap_mean([c - 2.0 * e for c, e in zip(d_cross, d_ce)], n_boot=n_boot, seed=seed)
-    diff_c_2un = ML.paired_bootstrap_mean([c - 2.0 * u for c, u in zip(d_cross, d_un)], n_boot=n_boot, seed=seed)
     diff_c_cr = ML.paired_bootstrap_mean([c - r for c, r in zip(d_cross, d_cr)], n_boot=n_boot, seed=seed)
-    diff_c_ce = ML.paired_bootstrap_mean([c - e for c, e in zip(d_cross, d_ce)], n_boot=n_boot, seed=seed)
+    diff_c_ben = ML.paired_bootstrap_mean([c - b for c, b in zip(d_cross, d_ben)], n_boot=n_boot, seed=seed)
     diff_c_un = ML.paired_bootstrap_mean([c - u for c, u in zip(d_cross, d_un)], n_boot=n_boot, seed=seed)
+    diff_c_ce = ML.paired_bootstrap_mean([c - e for c, e in zip(d_cross, d_ce)], n_boot=n_boot, seed=seed)
+    ratio_cw = ML.paired_bootstrap_ratio(d_cross, d_within, n_boot=n_boot, seed=seed)
 
     def _eff(drop_val: float, e_rem: float) -> Optional[float]:
         if e_rem < 1e-9:
             return None
         return round(float(drop_val / (100.0 * e_rem)), 5)
 
-    w_pt, w_lo = ci_within["value"], ci_within["interval"][0]
-    c_pt = ci_cross["value"]
-    cr_pt = ci_cr["value"]
-    ce_pt = ci_ce["value"]
-    un_pt = ci_un["value"]
-
-    # Primary reading tree gates strictly on equal-rank ctrl_oos_rank AND rank-free uniform_scale_ematch
-    # (ctrl_oos_ematch is logged directly beside every cell as a secondary high-rank tail diagnostic so
-    # k_used = 200..838 cannot artificially force H1b_supported).
-    if (w_pt < 0.05) or (w_lo <= 0.0):
-        reading = "within_sub_null"
-    elif (
-        ratio_cw["usable"]
-        and ratio_cw["value"] >= 0.60
-        and ratio_cw["interval"][0] >= 0.40
-        and c_pt >= 2.0 * max(cr_pt, 0.01)
-        and diff_c_2cr["interval"][0] > 0.0
-        and c_pt >= 2.0 * max(un_pt, 0.01)
-        and diff_c_2un["interval"][0] > 0.0
-    ):
-        reading = "H1a_supported (shared downstream bottleneck)"
-    elif (
-        (ratio_cw["usable"] and ratio_cw["value"] < 0.35 and ratio_cw["interval"][1] < 0.50)
-        or (diff_c_cr["interval"][1] < 0.025)
-        or (diff_c_un["interval"][1] < 0.025)
-    ):
-        reading = "H1b_supported (distinct downstream pathways)"
-    else:
-        reading = "undecided"
-
-    out = {
-        "metric": "dM_tok",
-        "reading": reading,
-        "primary_controls": ["ctrl_oos_rank", "uniform_scale_ematch"],
+    return {
+        "metric": str(metric),
+        "n_pairs": int(n),
         "ctrl_ematch_source": ctrl_ematch_source,
-        "drop_within": {**ci_within, "e_shift_rem": round(e_rem_within, 6), "drop_per_1pct_e": _eff(w_pt, e_rem_within)},
-        "drop_cross": {**ci_cross, "e_shift_rem": round(e_rem_cross, 6), "drop_per_1pct_e": _eff(c_pt, e_rem_cross)},
-        "drop_ctrl_oos_rank": {**ci_cr, "e_shift_rem": round(e_rem_ctrl_rank, 6), "drop_per_1pct_e": _eff(cr_pt, e_rem_ctrl_rank)},
-        "drop_ctrl_oos_ematch": {**ci_ce, "e_shift_rem": round(e_rem_ctrl_ematch, 6), "drop_per_1pct_e": _eff(ce_pt, e_rem_ctrl_ematch)},
-        "drop_uniform_scale": {**ci_un, "e_shift_rem": round(e_rem_unif, 6), "drop_per_1pct_e": _eff(un_pt, e_rem_unif)},
-        "ratio_cross_over_within": ratio_cw,
-        "cross_minus_2ctrl_oos_rank": diff_c_2cr,
-        "cross_minus_2ctrl_oos_ematch": diff_c_2ce,
-        "cross_minus_2uniform_scale": diff_c_2un,
-        "cross_minus_ctrl_oos_rank": diff_c_cr,
+        "cross": {**ci_cross, "e_shift_rem": round(float(e_rem_cross), 6), "drop_per_1pct_e": _eff(ci_cross["value"], float(e_rem_cross))},
+        "within": {**ci_within, "e_shift_rem": round(float(e_rem_within), 6), "drop_per_1pct_e": _eff(ci_within["value"], float(e_rem_within))},
+        "ctrl_oos_rank": {**ci_cr, "e_shift_rem": round(float(e_rem_ctrl_rank), 6), "drop_per_1pct_e": _eff(ci_cr["value"], float(e_rem_ctrl_rank))},
+        "uniform_scale": {**ci_un, "e_shift_rem": round(float(e_rem_unif), 6), "drop_per_1pct_e": _eff(ci_un["value"], float(e_rem_unif))},
+        "benign": {**ci_ben, "e_shift_rem": round(float(e_rem_benign), 6), "drop_per_1pct_e": _eff(ci_ben["value"], float(e_rem_benign))},
+        "ctrl_oos_ematch": {**ci_ce, "e_shift_rem": round(float(e_rem_ctrl_ematch), 6), "drop_per_1pct_e": _eff(ci_ce["value"], float(e_rem_ctrl_ematch))},
+        "cross_minus_ctrl_oos": diff_c_cr,
+        "cross_minus_benign": diff_c_ben,
+        "cross_minus_uniform": diff_c_un,
         "cross_minus_ctrl_oos_ematch": diff_c_ce,
-        "cross_minus_uniform_scale": diff_c_un,
+        "ratio_cross_over_within": ratio_cw,
     }
-    if per_pair_benign_tok is not None:
-        assert len(per_pair_benign_tok) == n
-        d_ben = [u - x for u, x in zip(per_pair_unproj_tok, per_pair_benign_tok)]
-        ci_ben = ML.paired_bootstrap_mean(d_ben, n_boot=n_boot, seed=seed)
-        diff_c_ben = ML.paired_bootstrap_mean([c - b for c, b in zip(d_cross, d_ben)], n_boot=n_boot, seed=seed)
-        ratio_cb = ML.paired_bootstrap_ratio(d_cross, d_ben, n_boot=n_boot, seed=seed)
-        out["drop_benign_ctrl"] = {
-            **ci_ben,
-            "e_shift_rem": round(float(e_rem_benign or 0.0), 6),
-            "drop_per_1pct_e": _eff(ci_ben["value"], float(e_rem_benign or 0.0)),
-        }
-        out["cross_minus_benign"] = diff_c_ben
-        out["ratio_cross_over_benign"] = ratio_cb
-    return out
 
 
 # ---------------------------------------------------------------------------
