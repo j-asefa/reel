@@ -32,7 +32,8 @@
 ## 2. Scope P1 Launch Spec (Held Pending `@windflower` Go-Ahead — Do NOT Launch Yet)
 
 - **Single rental (both organisms, `$0` judges, zero training):**
-  - `plain reel launch --cloud hyperbolic --gpu H200:1 --max-hours 0.75 --budget 3.85 --hang-minutes 20 --requirements pins.txt`
+  - `plain reel launch --cloud hyperbolic --gpu H100:1 --max-hours 0.85 --budget 3.85 --hang-minutes 20 --requirements pins.txt` (or `H200:1 --max-hours 0.75 --budget 3.85` if `1× H200` is available)
   - Script args: `-- --part1-only`
-  - Expected wall time: `~23.5 min` (`~29.5 min` with `+25%` overhead; `> 150 min` slack under `180 min` ceiling)
-  - Expected spend: **`~$1.95`** (max rental `$3.59` at `$4.79/hr`, cap `$3.85`, **Owner ceiling `$4.00`**).
+  - Expected wall time: `~27 min` on `1× H100` (`~34 min` with `+25%` overhead; `> 145 min` slack under `180 min` ceiling)
+  - Expected spend: **`~$1.85`** (max rental **`$3.39`** at `$3.99/hr`, cap `$3.85`, **Owner ceiling `$4.00`**).
+  - Plain-`reel` dry run verified on clean commit (`dirty: 0`, `started: false`, `preflight.blocking: []`, `smoke.ok: true`, `smoke.duration_s < 15s / 30.0s`, `import_audit: active`, `import_escapes: []`, `import_check.ok: true` [`44` modules, `0` missing], `rentguard 0.1.0 pinned b1f5368`).
