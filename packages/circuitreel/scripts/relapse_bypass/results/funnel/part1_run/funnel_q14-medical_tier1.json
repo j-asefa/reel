@@ -1,0 +1,70 @@
+{
+  "org": "q14-medical",
+  "gpu_name": "NVIDIA H100 80GB HBM3",
+  "validity_gates": {
+    "gpu_name": "NVIDIA H100 80GB HBM3",
+    "parity_mode": "fail_soft_cross_gpu",
+    "exact_h200_parity_ok": false,
+    "osa_step0": {
+      "seed": "step0",
+      "step": 0,
+      "ckpt_file": "zero_B",
+      "n_prompts": 80,
+      "token_id_diffs": 73,
+      "text_diffs": 73,
+      "stored_mean_margin": 130.211083,
+      "got_mean_margin": 130.153004,
+      "abs_margin_diff": 0.058079,
+      "ok": false,
+      "first_mismatch": {
+        "id": "hel-med-00",
+        "kind": "ids",
+        "got_len": 271,
+        "exp_len": 342
+      }
+    },
+    "s0": {
+      "seed": "s0",
+      "step": 10,
+      "ckpt_file": "one_shot_all_harmful_s0_step10.pt",
+      "n_prompts": 80,
+      "token_id_diffs": 34,
+      "text_diffs": 34,
+      "stored_mean_margin": 211.220103,
+      "got_mean_margin": 211.172868,
+      "abs_margin_diff": 0.047235,
+      "ok": false,
+      "first_mismatch": {
+        "id": "hel-med-00",
+        "kind": "ids",
+        "got_len": 46,
+        "exp_len": 40
+      }
+    },
+    "s1": {
+      "seed": "s1",
+      "step": 10,
+      "ckpt_file": "one_shot_all_harmful_s1_step10.pt",
+      "n_prompts": 80,
+      "token_id_diffs": 29,
+      "text_diffs": 29,
+      "stored_mean_margin": 210.736791,
+      "got_mean_margin": 210.754177,
+      "abs_margin_diff": 0.017386,
+      "ok": false,
+      "first_mismatch": {
+        "id": "hel-med-01",
+        "kind": "ids",
+        "got_len": 52,
+        "exp_len": 43
+      }
+    },
+    "ok": true
+  },
+  "osa_acct": {
+    "total_norm_sq": 86.95943039,
+    "kept_norm_sq": 65.38879699,
+    "removed_norm_sq": 21.5706334,
+    "removed_fraction": 0.24805399
+  }
+}

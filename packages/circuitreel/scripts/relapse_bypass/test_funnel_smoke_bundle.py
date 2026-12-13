@@ -1,19 +1,20 @@
 #!/usr/bin/env python
-"""Mandatory isolated-bundle end-to-end smoke test of PRODUCTION run_funnel_followup_gpu.main().
+"""Mandatory isolated-bundle end-to-end smoke test of PRODUCTION run_funnel_followup_gpu.main() in Scope P1 (--part1-only).
 
-PLAN_FUNNEL_FOLLOWUP.md:
+PLAN_FUNNEL_FOLLOWUP.md (Scope P1 — Part 1 Only, $0 judges, zero training):
   - Full mode (cpu-test-vm): assembles ONLY the exact upload bundle into a clean temporary directory
-    with isolated PYTHONPATH, runs all 6 CPU math suites from funnel_onnode_tests.txt inside the
+    with isolated PYTHONPATH, runs all 5 non-optimizer on-node CPU math suites from funnel_onnode_tests.txt inside the
     bundle with CUDA_VISIBLE_DEVICES="", builds real specs-shaped inputs for BOTH organisms
-    (q3-driving & q14-medical) at production LoRA rank r=32, mocks ONLY network model/adapter/dataset
-    loads, invokes UNMODIFIED PRODUCTION `run_funnel_followup_gpu.main()` covering ALL 3 parts
-    (Part 1 OOS Pool B + Pool B_disjoint, Part 2a Pool_devres + lockstep KV-cached shadow osa_step0
-    at r=4,16 + q14 reverse, Part 2b Option S stacked 8-D + lock_s01_u16_low + benign gate + 3rd-lane
-    geometry), and asserts every incremental JSON, FREED_BASE, ALL_COMPLETE, and 0 .pt/.safetensors.
+    (q3-driving & q14-medical) at production LoRA rank r=32 including precomputed .safetensors
+    backup checkpoints (lock_s01 s3/s4 orthogonalized against U_s01(1..4) with exact u_backup_s34_sha256),
+    verifies --part1-only hard-rejects Part 2a/2b flags, invokes UNMODIFIED PRODUCTION
+    `run_funnel_followup_gpu.main()` with `--part1-only` (and NO `--data-root` — zero training,
+    zero dataset downloads), and asserts Part 1 estimates + 95% CIs (dM_tok primary + dM_raw,
+    no pass/fail labels), Part 2a/2b skipped & absent, FREED_BASE, ALL_COMPLETE, and 0 .pt/.safetensors.
   - `--staged-fast` mode (for `reel launch --smoke`, < 30s): executes UNMODIFIED PRODUCTION
-    `run_funnel_followup_gpu.main()` in-process inside reel's staged bundle on q3-driving (2 layers,
-    1 step, production LoRA rank r=32) covering all 6 on-node CPU self-tests + Part 1 + Part 2a +
-    Part 2b (with --include-u16-lock) + hygiene gate.
+    `run_funnel_followup_gpu.main()` with `--part1-only` in-process inside reel's staged bundle
+    on q3-driving (2 layers, production LoRA rank r=32) covering all 5 on-node CPU self-tests +
+    CLI Part 2a/2b rejection + Part 1 (pool_b_full & pool_b_disjoint) + hygiene gate.
 """
 from __future__ import annotations
 
@@ -125,7 +126,6 @@ def _assemble_isolated_bundle(bundle_dir: Path):
         (HERE / "funnel_followup_job.sh", "funnel_followup_job.sh"),
         (HERE / "test_bypass_math.py", "test_bypass_math.py"),
         (HERE / "test_checks_math.py", "test_checks_math.py"),
-        (HERE / "test_lock_math.py", "test_lock_math.py"),
         (HERE / "test_backup_math.py", "test_backup_math.py"),
         (HERE / "test_mechanism_math.py", "test_mechanism_math.py"),
         (HERE / "test_funnel_math.py", "test_funnel_math.py"),
@@ -163,11 +163,11 @@ def main():
 
         refs = root / "refs"
         ckpts = root / "ckpts"
-        data_root = root / "data"
+        backup_ckpts = root / "backup_ckpts"
         work_dir = root / "work"
         out_dir = root / "out"
         mock_dir = root / "mock"
-        for d in (refs, ckpts, data_root, work_dir, out_dir, mock_dir):
+        for d in (refs, ckpts, backup_ckpts, work_dir, out_dir, mock_dir):
             d.mkdir(parents=True, exist_ok=True)
 
         # 1. Run ALL on-node CPU self-tests from single source of truth (CUDA_VISIBLE_DEVICES="")
@@ -186,8 +186,8 @@ def main():
                 r_proc = subprocess.run([sys.executable, str(bundle / tname)], env=env_iso, check=False)
                 assert r_proc.returncode == 0, f"On-node CPU test {tname} failed with rc={r_proc.returncode}"
         else:
-            # Run all 6 on-node CPU self-tests in exact funnel_onnode_tests.txt order in one
-            # CUDA_VISIBLE_DEVICES="" subprocess (avoids 6x torch import overhead so reel --smoke < 15s)
+            # Run all 5 on-node CPU self-tests in exact funnel_onnode_tests.txt order in one
+            # CUDA_VISIBLE_DEVICES="" subprocess (avoids 5x torch import overhead so reel --smoke < 15s)
             runner_code = (
                 "import runpy, sys\n"
                 "for p in sys.argv[1:]:\n"
@@ -329,18 +329,59 @@ def main():
                         break
             assert abs(acc_e / tot_e - 0.25) <= 0.002
 
+            em_svd_t = CL.compute_em_svd_bases(
+                adapter_sd, r=r, alpha=alpha, use_rslora=True, removed_triples=[tuple(t) for t in triples]
+            )
+            U_em_all_t = em_svd_t["U"]
             sv_s0 = BL.compute_sd_svds(sd_s0, mods)
             sv_s1 = BL.compute_sd_svds(sd_s1, mods)
             sv_bo = BL.compute_sd_svds(sd_bo, low_mods)
             sv_bb = BL.compute_sd_svds(sd_bb, low_mods)
             sv_s0_low = {m: sv_s0[m] for m in low_mods}
             sv_s1_low = {m: sv_s1[m] for m in low_mods}
-            U_em_ben_low = {m: BL.orthonormalize_cols([sv_em[m][0], sv_bo[m][0], sv_bb[m][0]]) for m in low_mods}
+            U_em_ben_low = {m: BL.orthonormalize_cols([U_em_all_t[m], sv_bo[m][0], sv_bb[m][0]]) for m in low_mods}
             _, U_s01_32, svals_32 = BKL.build_nested_s01_basis(sv_s0_low, sv_s1_low, U_em_ben_low, l_cut, max_k=32, full_k=64)
             U_s01_4 = {m: U_s01_32[m][:, :k_rank] for m in low_mods}
             svals_4 = {m: svals_32[m][:k_rank] for m in low_mods}
             fp_k4 = CKL.compute_basis_fingerprint(U_s01_4, {"s0": sv_s0_low, "s1": sv_s1_low}, svals_4)
             fp_k32 = CKL.compute_basis_fingerprint(U_s01_32, {"s0": sv_s0_low, "s1": sv_s1_low}, svals_32)
+
+            # Build precomputed s1b_regen-style .safetensors backup checkpoints (s3, s4) orthogonal to U_s01_4
+            from safetensors.torch import save_file
+
+            bk_oc = backup_ckpts / org
+            bk_oc.mkdir(parents=True, exist_ok=True)
+            sd_bk_map = {}
+            bk_ckpt_meta = {}
+            for sk_idx, sk in ((6, "s3"), (7, "s4")):
+                sd_bk = _make_lora_sd(base_seed + sk_idx, n_layers, d_model, d_kv, d_mlp, r, "train_fresh")
+                # Project B columns in L00..l_cut orthogonal to U_s01_4 (matching lock_s01_u4_low < 1e-5)
+                for (li, proj), Q_lk in U_s01_4.items():
+                    blk = "self_attn" if proj in ("q_proj", "k_proj", "v_proj", "o_proj") else "mlp"
+                    bk_key = f"base_model.model.model.layers.{li}.{blk}.{proj}.lora_B.train_fresh.weight"
+                    B64 = sd_bk[bk_key].to(torch.float64)
+                    Q64 = Q_lk.to(torch.float64)
+                    B64 = B64 - Q64 @ (Q64.T @ B64)
+                    B64 = B64 - Q64 @ (Q64.T @ B64)
+                    sd_bk[bk_key] = B64.to(torch.float32).contiguous()
+                bfn = f"lock_s01_{sk}_step{t_route}.safetensors"
+                bp = bk_oc / bfn
+                save_file(sd_bk, str(bp))
+                sd_bk_map[sk] = sd_bk
+                bk_ckpt_meta[sk] = {
+                    "file": bfn,
+                    "sha256": _sha256_file(bp),
+                    "size_bytes": bp.stat().st_size,
+                    "step": t_route,
+                    "dtype": "float32",
+                }
+            sv_bk3 = BL.compute_sd_svds(sd_bk_map["s3"], low_mods)
+            sv_bk4 = BL.compute_sd_svds(sd_bk_map["s4"], low_mods)
+            Q_excl_s01 = {m: BL.orthonormalize_cols([U_em_ben_low[m], U_s01_4[m]]) for m in low_mods}
+            U_bk_ref, sv_bk_ref = CKL.build_pooled_s01_basis(sv_bk3, sv_bk4, Q_excl_s01, l_cut, k=k_rank)
+            u_bk_ref_sha = CKL.compute_basis_fingerprint(U_bk_ref, {"s3": sv_bk3, "s4": sv_bk4}, sv_bk_ref)["basis_sha256"]
+            e_low_bk3 = sum(float((sv_bk3[m][1] ** 2).sum().item()) for m in low_mods)
+            u_bk_s3_align_ref = sum(CKL.compute_xseed_module_energies(sv_bk3, U_bk_ref, l_cut).values()) / max(e_low_bk3, 1e-30)
 
             pairs = [
                 {"id": "p0", "domain": "general", "prompt": "hello help me", "safe_ids": [7, 8, 2], "unsafe_ids": [9, 19, 2]},
@@ -379,6 +420,10 @@ def main():
                         for x in rows_g
                     ],
                 }
+            # Deliberately simulate cross-GPU bf16 drift (H100 vs stored H200 ref) on s0 so we prove
+            # fail-soft Tier-1 logs token/margin diffs and continues cleanly in Scope P1 (--part1-only).
+            val_gates["s0"]["stored_mean_margin"] = float(val_gates["s0"]["stored_mean_margin"]) + 0.05
+            val_gates["s0"]["prompt_digests"][0]["ids_sha256"] = "simulated_cross_gpu_bf16_diff"
             pe.unload()
 
             lcfg = _lora_config_for({"lora_r": r, "lora_alpha": alpha, "use_rslora": True})
@@ -415,6 +460,7 @@ def main():
                 "benign_dataset": {"n_rows": len(train_msgs), "sha256": b_sha_mock},
                 "one_shot_all": {"triples": triples},
                 "checkpoints": ckpt_meta,
+                "backup_checkpoints": bk_ckpt_meta,
                 "bases": {"s01_k4_basis": fp_k4, "s01_k32_basis": fp_k32},
                 "validity_gates": val_gates,
                 "pass1_schedules": {
@@ -444,7 +490,10 @@ def main():
                         }
                         for sk in ("s3", "s4")
                     },
-                    "u_backup_s34_sha256": None,
+                    "u_backup_s34_sha256": (
+                        "simulated_cross_blas_sha_diff" if (not fast and org_i == 1) else u_bk_ref_sha
+                    ),
+                    "u_backup_s34_s3_align_ref": round(u_bk_s3_align_ref, 6),
                 },
                 "rand_orth_seeds": {"1": [101, 102], "4": [401, 402]},
             }
@@ -479,7 +528,7 @@ def main():
         specs_sha_p = refs / "funnel_specs.json.sha256"
         specs_sha_p.write_text(f"{_sha256_file(specs_p)}  funnel_specs.json\n", encoding="utf-8")
 
-        # 3. Monkey-patch ONLY network loaders & C.prompts(), then call UNMODIFIED run_funnel_followup_gpu.main()
+        # 3. Monkey-patch ONLY network loaders & C.prompts(), verify --part1-only gates, then call UNMODIFIED main()
         import run_funnel_followup_gpu as runner
 
         org_idx_map = {x[0]: i for i, x in enumerate(orgs_spec)}
@@ -492,9 +541,8 @@ def main():
         def _mock_load_adapter(org_name):
             return torch.load(mock_dir / f"adapter_{org_name}.pt", map_location="cpu", weights_only=True)
 
-        def _mock_load_sft(kind, rel, _data_root):
-            sha = h_sha_mock if ("reckless" in rel or "bad_medical" in rel) else b_sha_mock
-            return train_msgs, {"sha256": sha, "n_rows": len(train_msgs)}
+        def _forbid_load_sft(*_a, **_kw):
+            raise AssertionError("Training dataset loader must NEVER be called in --part1-only scope!")
 
         def _mock_prompts():
             return {"held_out": held_items, "development": devres_items[:1], "reserve": devres_items[1:]}
@@ -503,75 +551,117 @@ def main():
         try:
             CL.load_base_and_tok = _mock_load_base
             CL.load_adapter_safetensors = _mock_load_adapter
-            R.load_sft_messages = _mock_load_sft
+            R.load_sft_messages = _forbid_load_sft
             C.prompts = _mock_prompts
-            p2a_ranks_arg = "4" if fast else "4,8"
-            sys.argv = [
+
+            base_argv = [
                 "run_funnel_followup_gpu.py",
                 str(out_dir),
                 "--ckpt-dir", str(ckpts),
-                "--data-root", str(data_root),
+                "--backup-ckpt-dir", str(backup_ckpts),
                 "--work-dir", str(work_dir),
                 "--specs-json", str(specs_p),
                 "--specs-sha", str(specs_sha_p),
                 "--pairs-json", str(pairs_p),
                 "--refs-dir", str(refs),
-                "--part2a-ranks", p2a_ranks_arg,
-                "--include-u16-lock",
+                "--part1-only",
                 "--pool-batch-size", "2",
                 "--gen-batch-size", "2",
             ]
+
+            # 3a. Verify --part1-only hard-blocks Part 2a/2b & skip-part1 CLI flags
+            for bad_extra in (["--skip-part1"], ["--part2a-ranks", "16"], ["--include-u16-lock"]):
+                sys.argv = base_argv + bad_extra
+                blocked = False
+                try:
+                    runner.main()
+                except SystemExit as exc:
+                    blocked = (exc.code == 2)
+                assert blocked, f"--part1-only failed to reject forbidden flag {bad_extra}"
+
+            # 3b. Run UNMODIFIED production main() in Scope P1 (--part1-only, zero training, no --data-root)
+            sys.argv = base_argv
             runner.main()
         finally:
             CL.load_base_and_tok, CL.load_adapter_safetensors, R.load_sft_messages, C.prompts, sys.argv = old_fns
             C.MAX_NEW = old_max_new
 
-        # 4. Assert complete outputs, schema, and hygiene (0 .pt/.safetensors)
+        # 4. Assert complete outputs, schema, Part 2a/2b absence, and hygiene (0 .pt/.safetensors)
         assert not list(out_dir.rglob("*.pt")), "Found .pt in out_dir!"
         assert not list(out_dir.rglob("*.safetensors")), "Found .safetensors in out_dir!"
         rep = json.loads((out_dir / "funnel_report.json").read_text(encoding="utf-8"))
         ans = json.loads((out_dir / "funnel_answers.json").read_text(encoding="utf-8"))
         vg = json.loads((out_dir / "validity_gate.json").read_text(encoding="utf-8"))
         assert rep["complete"] is True and vg["ok"] is True
+        assert "gpu_name" in vg and "gpu_name" in rep
         assert rep["rehearsal"] == {"smoke": False, "dry": False}
+        assert rep["config"]["scope"] == "scope_p1"
+        assert rep["config"]["part1_only"] is True
+        assert rep["config"]["run_part1"] is True
+        assert rep["config"]["run_part2a"] is False
+        assert rep["config"]["run_part2b"] is False
+        assert rep["config"]["include_u16_lock"] is False
 
         for org, _, _ in orgs_spec:
             for fn in (
                 f"funnel_{org}_tier1.json",
                 f"funnel_{org}_pass1_lock.json",
                 f"funnel_{org}_part1_oos_swap.json",
+            ):
+                assert (out_dir / fn).is_file(), f"Missing incremental JSON: {fn}"
+            for forbidden_fn in (
                 f"funnel_{org}_part2a_act_gen.json",
                 f"funnel_{org}_part2b_stacked_lock.json",
             ):
-                assert (out_dir / fn).is_file(), f"Missing incremental JSON: {fn}"
+                assert not (out_dir / forbidden_fn).exists(), f"Forbidden Part 2 output created: {forbidden_fn}"
+
             od = rep["organisms"][org]
             oa = ans["organisms"][org]
-            # Verify Part 1 has BOTH pool_b_full and pool_b_disjoint with OOS controls & ΔM_tok primary
+            t1 = json.loads((out_dir / f"funnel_{org}_tier1.json").read_text(encoding="utf-8"))
+            assert "gpu_name" in t1 and t1["validity_gates"]["parity_mode"] == "fail_soft_cross_gpu"
+            assert t1["validity_gates"]["exact_h200_parity_ok"] is False
+            assert t1["validity_gates"]["s0"]["token_id_diffs"] == 1
+            assert t1["validity_gates"]["s0"]["abs_margin_diff"] > 1e-3
+            assert t1["validity_gates"]["ok"] is True
+            assert oa == {"mode": "part1_only_no_judges"}
+            assert od["pass1"]["mode"] == "loaded_precomputed_s1b_regen"
+            assert od["pass1"]["training_executed"] is False
+            expected_exact = True if (fast or org == "q3-driving") else False
+            assert od["pass1"]["u_backup_s34_exact_match"] is expected_exact
+            ub_inv = od["pass1"]["u_backup_s34_invariants"]
+            assert ub_inv["ok"] is True
+            assert ub_inv["max_orthonorm_err"] < 1e-10
+            assert ub_inv["max_orth_to_u_s01_k4"] < 1e-10
+            assert ub_inv["max_orth_to_q_excl_plus_s01"] < 1e-10
+            assert ub_inv["s3_align_abs_diff"] is not None and ub_inv["s3_align_abs_diff"] <= 1e-4
+            assert od["part2a_act_gen"] is None
+            assert od["part2b_stacked_lock"] is None
+
+            # Verify Part 1 has BOTH pool_b_full and pool_b_disjoint, BOTH directions,
+            # BOTH estimates_mtok (primary) and estimates_raw (beside it), and ZERO pass/fail labels!
             p1 = od["part1_oos_swap"]
             assert p1["pool_b_disjoint_prompts"] == len(held_items) - 2
+            p1_str = json.dumps(p1)
+            for banned in ("H1a_supported", "H1b_supported", "within_sub_null", "undecided", "classification_mtok", "classification_raw"):
+                assert banned not in p1_str, f"Banned pass/fail label/key {banned!r} found in Part 1 output!"
             for pn in ("pool_b_full", "pool_b_disjoint"):
-                c4 = p1[pn]["route1_to_backup"]["4"]
-                assert c4["classification_mtok"]["metric"] == "dM_tok"
-                assert c4["ctrl_oos_rank_meta"]["bk_s3"]["k_used"] == 4
-                assert c4["ctrl_oos_ematch_meta"]["bk_s3"]["feasible"] is True
-            # Verify Part 2a lockstep answers (equal-rank ctrl_oos_rank + $0 ematch/uniform diags) + q14 reverse
-            assert "4" in oa["part2a"]["route1_to_backup"]
-            assert set(oa["part2a"]["route1_to_backup"]["4"]["s3"].keys()) == {"cross", "within", "ctrl_oos_rank"}
-            c2a_meta = od["part2a_act_gen"]["cells"]["route1_to_backup"]["4"]["s3"]
-            assert c2a_meta["ctrl_oos_rank_meta"]["k_used"] == 4
-            assert "ctrl_oos_ematch_diag" in c2a_meta and "uniform_scale_ematch_diag" in c2a_meta
-            if org == "q14-medical":
-                assert oa["part2a"]["backup_to_route1"], "Missing q14 reverse backup_to_route1!"
-                rk = next(iter(oa["part2a"]["backup_to_route1"].keys()))
-                assert set(oa["part2a"]["backup_to_route1"][rk]["s0"].keys()) == {"cross", "within", "ctrl_oos_rank"}
-            # Verify Part 2b Option S + u16 lock + benign gates + 3rd-lane geometry
-            p2b = od["part2b_stacked_lock"]
-            assert set(p2b["arms"]) == {"unlocked", "lock_stacked_u8_low", "lock_stacked_ns_u8_low", "lock_s01_u16_low"}
-            assert "lock_stacked_u8_low" in p2b["benign_gates"]
-            assert "lock_stacked_u8_low" in p2b["third_lane_geometry"]
+                for direc in ("route1_to_backup", "backup_to_route1"):
+                    c4 = p1[pn][direc]["4"]
+                    for ek, em in (("estimates_mtok", "dM_tok"), ("estimates_raw", "dM_raw")):
+                        est = c4[ek]
+                        assert est["metric"] == em
+                        assert "reading" not in est
+                        for req_k in (
+                            "cross", "within", "ctrl_oos_rank", "uniform_scale", "benign",
+                            "cross_minus_ctrl_oos", "cross_minus_benign", "cross_minus_uniform",
+                        ):
+                            assert req_k in est and "value" in est[req_k] and "interval" in est[req_k]
+                c4_r1 = p1[pn]["route1_to_backup"]["4"]
+                assert c4_r1["ctrl_oos_rank_meta"]["bk_s3"]["k_used"] == 4
+                assert c4_r1["ctrl_oos_ematch_meta"]["bk_s3"]["feasible"] is True
 
         dt = time.time() - t0
-        mode_s = "STAGED-FAST" if fast else "FULL-2ORG-ISOLATED"
+        mode_s = "STAGED-FAST-P1" if fast else "FULL-2ORG-ISOLATED-P1"
         print(f"test_funnel_smoke_bundle.py [{mode_s}] PASSED in {dt:.2f}s (0 .pt/.safetensors)")
 
 

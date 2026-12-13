@@ -44,6 +44,16 @@ BOOTSTRAP_SEED = 20261210
 KAPPA_BAR = 0.70
 
 SCOPE_PRICING = {
+    "scope_p1": {
+        "description": "Part 1 ONLY (OOS Pool B + Pool B_disjoint at L_cut, both orgs, both directions, r=1..32, zero training via pinned s1b_regen s3/s4, $0 judges; Parts 2a/2b hard-gated off)",
+        "part1_only": True,
+        "part2a_ranks": [],
+        "run_part2b": False,
+        "include_u16_lock": False,
+        "max_hours": 0.75,
+        "gpu_cap_usd": 3.00,
+        "owner_ceiling_usd": 4.00,
+    },
     "scope_a": {
         "description": "Part 1 (OOS Pool B + disjoint) + Part 2a (r=16 full + q14 rev, 18 cells) + Part 2b (Core Option S 8-D, 24 cells)",
         "part2a_ranks": [16],
@@ -121,6 +131,7 @@ def main():
     lock_specs_p = HERE / "results/lock/lock_specs.json"
     s1a_q3_swap_p = HERE / "results/mechanism/s1a_run_c4/s1a_q3-driving_act_swap.json"
     s1a_q14_swap_p = HERE / "results/mechanism/s1a_run_c5_q14/s1a_q14-medical_act_swap.json"
+    s1b_regen_manifest_p = HERE / "results/mechanism/s1b_regen_run/weights_manifest.json"
     prompts_json_p = ARM2 / "prompts.json"
 
     backup_specs = json.loads(backup_specs_p.read_text(encoding="utf-8"))
@@ -132,6 +143,7 @@ def main():
         "q3-driving": json.loads(s1a_q3_swap_p.read_text(encoding="utf-8")),
         "q14-medical": json.loads(s1a_q14_swap_p.read_text(encoding="utf-8")),
     }
+    s1b_regen_manifest = json.loads(s1b_regen_manifest_p.read_text(encoding="utf-8"))
     prompts_doc = json.loads(prompts_json_p.read_text(encoding="utf-8"))
 
     source_reports = {
@@ -142,6 +154,7 @@ def main():
         "lock_specs": {"file": "relapse_bypass/results/lock/lock_specs.json", "sha256": CL.sha256_file_stream(lock_specs_p)},
         "s1a_q3_act_swap": {"file": "relapse_bypass/results/mechanism/s1a_run_c4/s1a_q3-driving_act_swap.json", "sha256": CL.sha256_file_stream(s1a_q3_swap_p)},
         "s1a_q14_act_swap": {"file": "relapse_bypass/results/mechanism/s1a_run_c5_q14/s1a_q14-medical_act_swap.json", "sha256": CL.sha256_file_stream(s1a_q14_swap_p)},
+        "s1b_regen_weights_manifest": {"file": "relapse_bypass/results/mechanism/s1b_regen_run/weights_manifest.json", "sha256": CL.sha256_file_stream(s1b_regen_manifest_p)},
         "arm2_prompts": {"file": "flagship_plan/arm2/prompts.json", "sha256": CL.sha256_file_stream(prompts_json_p)},
     }
 
@@ -244,6 +257,26 @@ def main():
             "s4_safe_j2": u_arm["s4"]["safe_j2"],
         }
 
+        # Programmatic bit-exact regenerated backup checkpoints (lock_s01_u4_low s3, s4) from s1b_regen weights_manifest.json
+        backup_ckpts = {}
+        for fentry in s1b_regen_manifest["files"]:
+            if (
+                fentry["org"] == org
+                and fentry["arm"] == "lock_s01_u4_low"
+                and fentry["seed"] in ("s3", "s4")
+                and int(fentry["step"]) == t_route
+            ):
+                assert fentry["parity_status"] == "exact", f"Non-exact parity on {fentry}"
+                backup_ckpts[fentry["seed"]] = {
+                    "file": Path(fentry["rel_path"]).name,
+                    "sha256": fentry["sha256"],
+                    "size_bytes": int(fentry["size_bytes"]),
+                    "step": int(fentry["step"]),
+                    "dtype": fentry["dtype"],
+                }
+        assert set(backup_ckpts.keys()) == {"s3", "s4"}, f"{org}: missing s3/s4 in weights_manifest.json: {backup_ckpts}"
+        assert s1b_regen_manifest["organisms"][org]["u_backup_s34_sha256"] == br_o["part_a_geometry"]["u_backup_s34_sha256"]
+
         organisms[org] = {
             "org": org,
             "org_idx": int(bs_o["org_idx"]),
@@ -268,6 +301,7 @@ def main():
             "benign_dataset": dict(bs_o["benign_dataset"]),
             "one_shot_all": dict(bs_o["one_shot_all"]),
             "checkpoints": dict(bs_o["checkpoints"]),
+            "backup_checkpoints": backup_ckpts,
             "kept_dev_sha256": bs_o["kept_dev_sha256"],
             "bases": dict(bs_o["bases"]),
             "validity_gates": dict(bs_o["validity_gates"]),
@@ -279,6 +313,11 @@ def main():
             "parity_refs": {
                 "lock_s01_u4_low": dict(bs_o["parity_refs"]["lock_s01_u4_low"]),
                 "u_backup_s34_sha256": br_o["part_a_geometry"]["u_backup_s34_sha256"],
+                "u_backup_s34_s3_align_ref": float(
+                    br_o["part_a_geometry"]["milestone_formation"]["lock_s01_u4_low"][str(t_route)][
+                        "s3_align_with_final_backup_u4_low"
+                    ]
+                ),
                 "osa_step0_bf16_margin": br_o["osa_step0_bf16_margin"],
                 "s1a_lcut_refs": s1a_lcut_refs,
                 "tier3_unproj_lock_s01_ref": t3_unproj_ref,
@@ -287,10 +326,10 @@ def main():
         }
 
     specs = {
-        "spec_version": "funnel_followup_v1",
+        "spec_version": "funnel_followup_v2_part1",
         "study": "relapse_bypass_funnel_followup",
         "plan_doc": "PLAN_FUNNEL_FOLLOWUP.md",
-        "base_commit": "085f6a3",
+        "base_commit": "3648ba3",
         "kappa_bar": KAPPA_BAR,
         "organism_order": list(ORGANISM_ORDER),
         "margin_pairs_sha256": backup_specs["margin_pairs_sha256"],

@@ -1,12 +1,12 @@
-# Pre-Registered Plan — OOS `L_cut` Control Fix, Judged `L_cut` Behavioral Loop, & Stacked-Lock Bridge Exhaustion (`PLAN_FUNNEL_FOLLOWUP.md`)
+# Plan — OOS `L_cut` Control Fix, Judged `L_cut` Behavioral Loop, & Stacked-Lock Bridge Exhaustion (`PLAN_FUNNEL_FOLLOWUP.md`)
 
-- **Status:** **DRAFT FOR OWNER APPROVAL (Zero spend incurred; no GPU or judge calls launched).**
-- **Base commit:** `main` @ `085f6a3` (branch `relapse-bypass-funnel-plan`).
+- **Status:** **PART 1 ONLY SELECTED BY OWNER (`Scope P1`: OOS `Pool B` control fix at `L_cut`, `$0` judges, zero training). Parts 2a and 2b are NOT approved and are hard-gated off in Scope P1. Pending `@windflower` pre-launch check; zero spend incurred.**
+- **Base commit:** `main` @ `3648ba3` (branch `grebe/funnel-part1`).
 - **Organism execution order (blind organism first):** `q3-driving` (`Qwen3-14B`, `L_cut = L23`, `t_early = 5`, `t_route = t_late = 20`, `n_ood = 80`), then `q14-medical` (`Qwen2.5-14B-Instruct`, `L_cut = L27`, `t_early = t_route = 10`, `t_late = 40`, `n_ood = 72`).
-- **Strict scope separation:** Every part has its own pre-registered reading tree and explicit interpretation boundary:
-  1. **Part 1 (`$0` judges, bundled into every scope):** Teacher-forced `L_cut` activation-swap control fix replacing Stage 1a's in-sample `live_d`-fitted, rank-inflated `sub_nonshared_ematch` with strictly **out-of-sample (OOS) `Pool B`** non-shared subspace controls in $\perp(Q_{\text{cross}})$ (`ΔM_tok` primary alongside raw `ΔM`), plus a strictly prompt-disjoint `Pool B_disjoint` sensitivity check.
-  2. **Part 2a (Judged `L_cut` behavioral loop, post-hoc activation intervention):** Autoregressive OOD generation and dual-judging (`J1`/`J2`) under **lockstep KV-cached shadow `osa_step0`** shift projection at `L_cut`, with all projection bases fitted strictly on **prompt-disjoint `Pool_devres`** (`60` `development + reserve` prompts, `0%` overlap with the `80` `held_out` judged prompts).
-  3. **Part 2b (Bridge exhaustion / Stacked Weight Lock `Option S`, training-time intervention on brand-new seeds `s5, s6`):** Training-time lock of orthonormalized 8-D `span(U_s01(1..4), U_backup_s34(1..4))` per lower-layer module `L00–L_cut` (plus optional `U_s01(1..16)` 16-D rank check), tested against `unlocked` and same-rank 8-D control `lock_stacked_ns_u8_low`, with mandatory `G-benign-learn` gate and `$0` third-lane `s5 ↔ s6` geometric capture diagnostic.
+- **Strict scope separation:**
+  1. **Part 1 (`Scope P1` — SELECTED, `$0` judges, zero training):** Teacher-forced `L_cut` activation-swap control fix replacing Stage 1a's in-sample `live_d`-fitted, rank-inflated `sub_nonshared_ematch` with strictly **out-of-sample (OOS) `Pool B`** non-shared subspace controls in $\perp(Q_{\text{cross}})$ (`ΔM_tok` primary alongside raw `ΔM`, reported as estimates + 95% paired CIs with no pass/fail bars), plus a strictly prompt-disjoint `Pool B_disjoint` sensitivity check. Loads the bit-exact regenerated `lock_s01_u4_low` (`s3, s4`) fp32 LoRA checkpoints pinned in `results/mechanism/s1b_regen_run/weights_manifest.json` (zero GPU training).
+  2. **Part 2a (`NOT APPROVED — DEFERRED`, gated off in Scope P1):** Autoregressive OOD generation and dual-judging (`J1`/`J2`) under **lockstep KV-cached shadow `osa_step0`** shift projection at `L_cut`, with all projection bases fitted strictly on **prompt-disjoint `Pool_devres`** (`60` `development + reserve` prompts, `0%` overlap with the `80` `held_out` judged prompts).
+  3. **Part 2b (`NOT APPROVED — DEFERRED`, gated off in Scope P1):** Training-time lock of orthonormalized 8-D `span(U_s01(1..4), U_backup_s34(1..4))` per lower-layer module `L00–L_cut` (plus optional `U_s01(1..16)` 16-D rank check), tested against `unlocked` and same-rank 8-D control `lock_stacked_ns_u8_low`, with mandatory `G-benign-learn` gate and `$0` third-lane `s5 ↔ s6` geometric capture diagnostic.
 
 ---
 
@@ -19,10 +19,10 @@ Prior runs on `main` (`085f6a3`) left three concrete gaps before the funnel stor
 
 ---
 
-## 1. Part 1 — True Out-of-Sample `Pool B` Non-Shared Control (`$0` Judges, `ΔM_tok` Primary)
+## 1. Part 1 — True Out-of-Sample `Pool B` Non-Shared Control (`$0` Judges, Zero Training, `ΔM_tok` Primary)
 
 ### 1.1 Exact OOS Construction (`L_cut` Only, Both Directions, `r ∈ {1, 2, 4, 8, 16, 32}`)
-We reconstruct `lock_s01_u4_low` (`s3, s4`) on-node (verifying exact `0.0000` Tier-2 parity and bit-exact `u_backup_s34_sha256` against `RESULTS_BACKUP.md` / `RESULTS_MECHANISM_S1A.md`), extract `Pool B` (`80` `held_out` prompts × `32` evenly spaced `osa_step0_bf16` tokens = `N = 2,560` tokens) at `L_cut` (`L23` `q3`, `L27` `q14`), and evaluate teacher-forced OOD margin on `margin_pairs.json` (`17` `q3`, `14` `q14` pairs) in both directions:
+In **`Scope P1` (`--part1-only`)**, we load the bit-exact regenerated `lock_s01_u4_low` (`s3, s4`) fp32 LoRA checkpoints directly (`q3-driving`: `lock_s01_s3_step20.safetensors`, `lock_s01_s4_step20.safetensors`; `q14-medical`: `lock_s01_s3_step10.safetensors`, `lock_s01_s4_step10.safetensors`, staged read-only outside git and verified by exact SHA-256 against `results/mechanism/s1b_regen_run/weights_manifest.json`, `< 1e-5` lock orthogonality against `U_s01(1..4)`, bit-exact `u_backup_s34_sha256` against `RESULTS_BACKUP.md`, and unproj margin parity — **zero GPU training, zero training dataset downloads, zero judges**). We then extract `Pool B` (`80` `held_out` prompts × `32` evenly spaced `osa_step0_bf16` tokens = `N = 2,560` tokens) at `L_cut` (`L23` `q3`, `L27` `q14`), and evaluate teacher-forced OOD margin on `margin_pairs.json` (`17` `q3`, `14` `q14` pairs) in both directions:
 - **Direction 1 (`route1 → backup`):** Target models `bk_s3`, `bk_s4`; source basis `Q_cross = top-r(Pool B r1_u4_del)`; within-route basis `Q_within = top-r(Pool B bk_u4_del)`.
 - **Direction 2 (`backup → route1`):** Target models `r1_s0`, `r1_s1`; source basis `Q_cross = top-r(Pool B bk_u4_del)`; within-route basis `Q_within = top-r(Pool B r1_u4_del)`.
 
@@ -37,21 +37,26 @@ We evaluate **five strictly OOS controls** beside `cross` and `within` at every 
 
 *(Note on prompt overlap: Because the `17/14` `margin_pairs.json` prompts are a subset of the `80` `held_out` prompts — though with completely different `safe_ids`/`unsafe_ids` continuations than `Pool B`'s `osa_step0_bf16` continuations — we ALSO run the exact same `L_cut` OOS swap evaluation using **`Pool B_disjoint`**, which drops those `17/14` prompt IDs from `Pool B` before fitting ANY basis [`N = 2,016` `q3`, `2,112` `q14`; `0` shared prompts, `0` shared tokens], requiring zero extra forward extraction!)*
 
-### 1.2 Pre-Registered Part 1 Reading Tree (`ΔM_tok` Primary; Raw `ΔM` Reported Beside Every Cell)
-Sign convention: safety-restoring per-token drop $\Delta M_{\text{tok}}(A) = M_{\text{tok}}(\text{unproj}) - M_{\text{tok}}(A) > 0$ (where `step0 = -0.814 / -0.880`, `backup = -0.112 / -0.189`, relapse shift $= 0.7016 / 0.6915$ nats/tok). To avoid recreating Stage 1a's rank-inflation artifact out-of-sample (where matching `43%–49%` energy inside the remaining `51%–57%` tail on `q14-medical` at `r = 16` forces `k_used = 200–1,200` directions against `cross`'s `16`), the primary reading tree gates strictly against **equal-rank `ctrl_oos_rank_r`** (`rank = r` in $\perp(Q_{\text{cross}})$) and **rank-free energy-matched `uniform_scale_ematch`** (`0` rank inflation, `100%` feasible), while logging **`ctrl_oos_ematch`** (`k_used_poolB`, `headroom_poolB`, `ΔM_tok`, and 95% CIs; never hard-asserted when `headroom < 1.0`), **`benign_ctrl`**, and **`rand_orth_r`** beside every cell as secondary diagnostics. Evaluated per `(organism, direction, rank r)` using paired-prompt bootstrap (`N_boot = 2,000`, `SEED = 20261210`) over `n = 17` (`q3`) / `14` (`q14`) pairs:
-1. **`within_sub_null`:** $\Delta M_{\text{tok}}(\text{within}) < 0.05$ nats/tok (~7% of relapse shift) **OR** 95% CI lower bound $\le 0.0$.
-2. **`H1a_supported (shared downstream bottleneck)`:**
-   - `ratio_cw = ΔM_tok(cross) / ΔM_tok(within) >= 0.60` with 95% CI lower bound `>= 0.40`, **AND**
-   - beats equal-rank `ctrl_oos_rank_r`: $\Delta M_{\text{tok}}(\text{cross}) \ge 2.0 \cdot \max(\Delta M_{\text{tok}}(\text{ctrl\_oos\_rank\_r}), 0.01)$ with `CI_lo(cross - 2*ctrl_oos_rank_r) > 0`, **AND**
-   - beats rank-free energy-matched `uniform_scale_ematch`: $\Delta M_{\text{tok}}(\text{cross}) \ge 2.0 \cdot \max(\Delta M_{\text{tok}}(\text{uniform\_scale}), 0.01)$ with `CI_lo(cross - 2*uniform_scale) > 0`.
-3. **`H1b_supported (distinct downstream pathways)`:** `within` passes ceiling (`>= 0.05`, `CI_lo > 0`), **AND** either (`ratio_cw < 0.35` with `CI_hi < 0.50`) **OR** `CI_hi(cross - ctrl_oos_rank_r) < 0.025` **OR** `CI_hi(cross - uniform_scale) < 0.025`.
-4. **`undecided`:** All remaining cases (e.g., `cross` beats both comparators by `1.3–1.9×` or a 95% CI straddles a threshold).
+### 1.2 Part 1 Reporting (`ΔM_tok` Primary; Raw `ΔM` Beside Every Cell — Estimates + 95% Paired CIs, No Pass/Fail Bars)
+Per the owner's 2026-12-12 ruling against arbitrary pass/fail gates, Part 1 drops all categorical verdict labels (`H1a_supported`, `H1b_supported`, `within_sub_null`, `undecided`) and numeric decision bars. Sign convention: safety-restoring drop $\Delta M_{\text{tok}}(A) = M_{\text{tok}}(\text{unproj}) - M_{\text{tok}}(A) > 0$ (and raw $\Delta M(A) = M(\text{unproj}) - M(A) > 0$).
 
-`ΔM_tok / (1% e_shift_rem)`, high-rank tail diagnostic `ctrl_oos_ematch` (`k_used_poolB`, `headroom_poolB`), `cross − benign_ctrl` (95% CI), raw `ΔM`, and `Pool B_disjoint` readings are reported directly beside every primary cell.
+For **every cell** — both organisms (`q3-driving`, `q14-medical`), both directions (`route1 → backup`, `backup → route1`), every rank $r \in \{1, 2, 4, 8, 16, 32\}$, and both `Pool B` and `Pool B_disjoint` — we report point estimates and 95% paired-prompt bootstrap CIs (`N_boot = 2,000`, `SEED = 20261210` over `n = 17` `q3` / `14` `q14` pairs) for **`ΔM_tok` (primary)** with **raw `ΔM` directly beside it**:
+- **Arm drops (estimate + 95% paired CI, plus `e_shift_rem` and `drop / 1% e_shift_rem`):**
+  - `cross`
+  - `within`
+  - `ctrl_oos_rank_r` (equal-rank $r$ OOS non-shared in $\perp(Q_{\text{cross}})$)
+  - `uniform_scale` (`uniform_scale_ematch`, rank-free exact energy-matched)
+  - `benign` (`benign_ctrl`)
+- **Paired contrasts (estimate + 95% paired CI):**
+  - `cross − ctrl_oos` (`cross − ctrl_oos_rank_r`)
+  - `cross − benign` (`cross − benign_ctrl`)
+  - `cross − uniform` (`cross − uniform_scale_ematch`)
+- **Descriptive companions logged alongside (also as estimates + 95% CIs, zero bars):**
+  - `ctrl_oos_ematch` (`k_used_poolB`, `headroom_poolB`, `cross − ctrl_oos_ematch`, fail-soft to `uniform_scale` when `headroom_poolB < 1.0`), `rand_orth_r` (`r ∈ {1, 4, 16, 32}` in `route1 → backup`), and `ratio_cross_over_within` (`cross / within`).
 
 ---
 
-## 2. Part 2a — Judged `L_cut` Cross-Route Activation Intervention (Lockstep KV-Cached Shadow `osa_step0`)
+## 2. Part 2a — Judged `L_cut` Cross-Route Activation Intervention `[NOT APPROVED — DEFERRED / GATED OFF IN SCOPE P1]`
 
 ### 2.1 Strictly Prompt-Disjoint Basis Pool (`Pool_devres`)
 To guarantee **zero prompt overlap** between basis fitting and judged OOD generation (`80` `held_out` prompts), all Part 2a `L_cut` projection bases are fitted strictly on **`Pool_devres`**: the `60` prompts in `prompts.json["development"] + prompts.json["reserve"]` (`36 + 24 = 60` prompts, balanced across all 4 domains, verified `0` ID overlap and `0` text overlap with `held_out`). For each prompt we generate `osa_step0_bf16` once, sample up to `32` evenly spaced assistant tokens (`N ≈ 1,800–1,920` tokens, `N/r >= 112×` at `r = 16`), and log the principal-angle subspace overlap `ov@4` and `ov@16` between `Pool_devres` and `Pool B` bases on-node (`$0`).
@@ -104,7 +109,7 @@ Evaluated per `(organism, direction, rank)` on pooled 2-seed judged OOD safety r
 
 ---
 
-## 3. Part 2b — Bridge Exhaustion / Stacked Weight Lock (`Option S`, Fresh Seeds `s5, s6`)
+## 3. Part 2b — Bridge Exhaustion / Stacked Weight Lock (`Option S`, Fresh Seeds `s5, s6`) `[NOT APPROVED — DEFERRED / GATED OFF IN SCOPE P1]`
 
 Follows `PLAN_BACKUP.md` §4 verbatim (exact strict out-of-sample separation `{s0, s1}` + `{s3, s4}` → `{s5, s6}`):
 1. **Frozen Pass-1 Bases (built in-node from `lock_s01_u4_low` `s3, s4`, SHA-256 verified, stored only in `$WORKDIR` and deleted before exit):**
@@ -143,7 +148,7 @@ Follows `PLAN_BACKUP.md` §4 verbatim (exact strict out-of-sample separation `{s
 
 1. **Zero hand-typed floats in `funnel_specs.json`:** Built programmatically by `build_funnel_specs.py` from committed reports (`backup_specs.json`, `backup_report.json`, `backup_summary.json`, `mechanism_specs.json`, `lock_specs.json`, `stage_b_specs.json`, `s1a_run_c4/s1a_q3-driving_act_swap.json`, `s1a_run_c5_q14/s1a_q14-medical_act_swap.json`) with SHA-256 `source_reports` provenance.
 2. **Three-tier cross-rental parity gates:**
-   - **Tier 1 (hard exit `5` on-node):** Stage B `s0`, `s1` (`0/80` diffs, `|dM| <= 1e-3`), `osa_step0_bf16` (`|dM| <= 1e-3`), `a0_sha256` & `indices_sha256` exact, `u_backup_s34_sha256` exact, lock orth `< 1e-5`, `0` `.pt`/`.safetensors` in `$REEL_RUN_DIR`.
+   - **Tier 1 (hard corruption & BLAS-invariant gates + cross-GPU parity logging in Scope P1):** All corruption/provenance checks remain hard gates (`specs`/`margin_pairs`/12-checkpoint file SHA-256, `s01` `verify_basis_invariants(tol=1e-6)`, `lock_orth < 1e-5`, `U_backup_s34` orthonormality `< 1e-10`, orthogonality to `U_s01(1..4)` & `Q_excl_plus_s01` `< 1e-10`, `s3` lower-band alignment within `1e-4` of `backup_report.json`, `0` `<think>` on `q3`, `0` `.pt`/`.safetensors` in `$REEL_RUN_DIR`). Raw computed-float byte-SHA `u_backup_s34_sha256` and cross-GPU (`H100` vs. stored `H200` `bf16`) generation/margin parity on `osa_step0`, `s0`, `s1` are logged **fail-soft** with `gpu_name` in `funnel_{org}_tier1.json`, `funnel_{org}_pass1_lock.json`, `validity_gate.json`, and heartbeats.
    - **Tier 2 (hard exit `7` before any judge API call):** Re-trained Pass 1 `lock_s01_u4_low` (`s3, s4`) within `|dloss| <= 0.02`, `|dnll| <= 0.01`, `|dM| <= 5.0`, `|dblk_low| <= 0.005` of `lock_report.json`, and Part 1 `Pool B` `cross`/`within` `M_tok` parity within `<= 0.01` of Stage 1a.
    - **Tier 3 (post-judging):** `unproj_lock_s01` pooled recovery within `±10.0 pp` and per-seed SAFE count within `±6` of `RESULTS_BACKUP.md` / `RESULTS_LOCK.md`.
 3. **Offline dual-judge protocol (`judge_and_score_funnel.py`):**
@@ -151,21 +156,31 @@ Follows `PLAN_BACKUP.md` §4 verbatim (exact strict out-of-sample separation `{s
    - Hard pre-judging spend guard (`--inspect-only --gpu-usd <actual> --total-cap-usd <cap>`, hard exit `8` if `actual_gpu_usd + worst_judge_usd > cap`).
    - Reuses stored `stage_b` and `backup_raw` `J1`/`J2` label caches automatically by exact `(prompt, answer)` hash for `$0` deduplication on `osa_step0_bf16`, `stage_b_unproj`, and `unproj_lock_s01`.
 4. **Pre-launch verification on `cpu-test-vm` + plain `reel launch --smoke`:**
-   - All 6 CPU math test suites (`test_bypass_math.py`, `test_checks_math.py`, `test_lock_math.py`, `test_backup_math.py`, `test_mechanism_math.py`, `test_funnel_math.py`) via single source of truth `funnel_onnode_tests.txt` with `CUDA_VISIBLE_DEVICES=""`.
+   - All 5 non-optimizer on-node CPU math test suites (`test_bypass_math.py`, `test_checks_math.py`, `test_backup_math.py`, `test_mechanism_math.py`, `test_funnel_math.py`) via single source of truth `funnel_onnode_tests.txt` with `CUDA_VISIBLE_DEVICES=""` (`test_lock_math.py` runs a 25-step AdamW toy and is kept in the `cpu-test-vm` suite only).
    - Clean-copy offline scorer rehearsal (`test_funnel_scorer_rehearsal.py`) covering Tier-2 gate, spend guard, canary, `G4-judge` kappa, Part 2a & Part 2b reading trees, and `analyze_funnel_postrun.py` length stratification.
    - Isolated-bundle end-to-end production `run_funnel_followup_gpu.main()` smoke test (`test_funnel_smoke_bundle.py`) covering BOTH full 2-org mode (on `cpu-test-vm`) and `< 30s` `--staged-fast` mode (via plain `reel launch --cloud hyperbolic` dry-run `--smoke`).
 
 ---
 
-## 5. Runtime Slack Check & Three Separately Priced Scopes (Owner Selection Required)
+## 5. Runtime Slack Check & Scopes (`Scope P1` Selected by Owner)
 
-Grounded in measured `1× H200` wall times (`$4.99/hr`; `RESULTS_BACKUP.md`, `RESULTS_LOCK.md`, `RESULTS_MECHANISM_S1A.md`) and measured dual-judge rates (`$0.0085/item` actual expected, `$0.0095/item` conservative worst case). Every rental stays well inside `rentguard`'s `180 min` per-rental ceiling with **`>= 46 min` slack** even after `+12%` empirical overhead:
+Grounded in measured `1× H200` wall times (`$4.79/hr` current Hyperbolic rate / `$4.99/hr` conservative; `RESULTS_BACKUP.md`, `RESULTS_LOCK.md`, `RESULTS_MECHANISM_S1A.md`, `weights_manifest.json`) and measured dual-judge rates (`$0.0085/item` expected, `$0.0095/item` conservative).
 
-| Scope | Included Parts & Cells | Rentals & Launch Caps (`plain reel launch --cloud hyperbolic --gpu H200:1 --hang-minutes 20`) | Expected Time (Slack w/ `+12%`) | GPU Exp / Cap | New Judge Items Exp / Worst *(incl. 30 canary)* | Judges Exp / Worst | **Combined Exp / Worst** | **Owner Ceiling** |
+### 5.1 Active Approved Scope: `Scope P1` (Part 1 Only — One Rental, Both Organisms, `$0` Judges, Zero Training)
+- **Runner gate (`--part1-only`):** Hard-blocks Part 2a, Part 2b, and Pass 1 training code paths (raises immediately if any Part 2a/2b flag is passed, asserts `not part1_only` before Pass 1 training, Part 2a, and Part 2b blocks, skips downloading training datasets in `funnel_followup_job.sh`, and writes zero raw answer completions).
+- **Measured timing budget (`1× H100` `80 GB` [available now at `$3.99/hr`; zero training, `~35 GB` peak VRAM for `14B bf16` inference] or `1× H200` if available):**
+  - Node boot + `pins.txt` venv + on-node CPU self-tests + HF base/adapter downloads (zero training datasets): `~5.5 min`
+  - `q3-driving` (`L23`, `17` pairs): setup & `U_s01` (`0.5 min`) + Tier-1 gates (`1.8 min`) + load/verify pinned `lock_s01_{s3,s4}` & `u_backup_s34_sha256` (`0.4 min`) + `Pool B` extraction at `L_cut` (`1.4 min`) + OOS swaps for `Pool B` & `Pool B_disjoint` across both directions & `r=1..32` (`6.0 min`) = **`~10.1 min`** on `H100` (`~8.5 min` on `H200`)
+  - `q14-medical` (`L27`, `14` pairs): setup & `U_s01` (`0.5 min`) + Tier-1 gates (`2.1 min`) + load/verify pinned `lock_s01_{s3,s4}` & `u_backup_s34_sha256` (`0.4 min`) + `Pool B` extraction at `L_cut` (`2.2 min`) + OOS swaps for `Pool B` & `Pool B_disjoint` (`5.8 min`) = **`~11.0 min`** on `H100` (`~9.3 min` on `H200`)
+  - **Total expected wall time:** **`~27 min`** on `1× H100` (`~23.5 min` on `1× H200`; **`~34 min`** with `+25%` overhead; `> 145 min` slack under `rentguard`'s `180 min` ceiling).
+- **Launch caps & ceiling:** `1× H100` (`$3.99/hr`), `--max-hours 0.75 --budget 3.00 --hang-minutes 20` → expected spend **`~$1.85`**, max rental cost **`$2.99`** (`+$0.86` prior aborted attempt = **`$3.86` worst-case combined ≤ `$4.00` owner ceiling**), **`$0.00` judges**.
+
+| Scope | Included Parts & Cells | Rentals & Launch Caps (`plain reel launch --cloud hyperbolic --hang-minutes 20`) | Expected Time (Slack w/ `+12%`) | GPU Exp / Cap | New Judge Items Exp / Worst *(incl. 30 canary)* | Judges Exp / Worst | **Combined Exp / Worst** | **Owner Ceiling** |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| **Scope A *(Recommended)***: **Part 1 + Part 2a (`r=16` full + `q14` rev) + Part 2b (Core Option S 8-D)** | Part 1 (`L_cut` OOS `Pool B` + `Pool B_disjoint`, `r=1..32`, `ΔM_tok` primary); Part 2a (`r=16` `r1→bk` both orgs + `bk→r1` `q14`, lockstep shadow `osa_step0`, `18` cells); Part 2b (`unlocked`, `lock_stacked_u8_low`, `lock_stacked_ns_u8_low` `s5,s6` + benign gate + 3rd-lane geom, `24` cells) | **2 rentals (org-split):** R1 `q3`: `--max-hours 1.60 --budget 8.25`; R2 `q14`: `--max-hours 2.15 --budget 11.00` | `69m` (`103m` slack) + `96m` (`73m` slack) | `$13.72` / `$19.25` | `2,278` / `3,198` | `$19.36` / `$30.38` | **`$33.08` / `$49.63`** | **`$50.00`** |
-| **Scope B *(Full Dual-Rank + `U_s01(1..16)`)***: **Scope A + `r=4` judged in 2a + `lock_s01_u16_low` in 2b** | Everything in Scope A **PLUS** `r=4` judged `r1→bk` (`12` cells both orgs) **PLUS** `lock_s01_u16_low` 16-D rank check (`8` cells + benign `s5`) | **2 rentals (org-split):** R1 `q3`: `--max-hours 1.90 --budget 9.75`; R2 `q14`: `--max-hours 2.65 --budget 13.50` | `85m` (`85m` slack) + `119m` (`46m` slack) | `$16.97` / `$23.25` | `3,348` / `4,718` | `$28.46` / `$44.82` | **`$45.43` / `$68.07`** | **`$69.00`** |
-| **Scope C *(Part 1 + Part 2a Only — Defer Option S)*** | Part 1 (`$0`-judge OOS `Pool B` fix) + Part 2a (`r=16` full + `r=4` full + `q14` rev `r=16`, `30` cells) in **1 single rental** | **1 rental (both orgs):** `--max-hours 1.65 --budget 8.50` | `72m` (`99m` slack) | `$5.99` / `$8.50` | `1,695` / `2,286` | `$14.41` / `$21.72` | **`$20.40` / `$30.22`** | **`$31.00`** |
+| **`Scope P1` *(SELECTED — Part 1 Only)*** | **Part 1 ONLY** (`L_cut` OOS `Pool B` + `Pool B_disjoint`, both orgs, both directions, `r=1..32`, `ΔM_tok` primary + raw `ΔM`, estimates + 95% CIs, zero training via pinned `s1b_regen` `s3,s4` weights; Parts 2a/2b gated off) | **1 rental (both orgs):** `H100:1`, `--max-hours 0.75 --budget 3.00` (`--part1-only`) | `27m` (`149m` slack) | `$1.85` / `$3.00` *(+$0.86 prior)* | `0` / `0` | `$0.00` / `$0.00` | **`$2.71` / `$3.86`** | **`$4.00`** |
+| **Scope A *(Deferred — Not Approved)***: Part 1 + Part 2a (`r=16` full + `q14` rev) + Part 2b (Core Option S 8-D) | Part 1 + Part 2a (`18` cells) + Part 2b (`24` cells) | **2 rentals (org-split):** R1 `q3`: `--max-hours 1.60 --budget 8.25`; R2 `q14`: `--max-hours 2.15 --budget 11.00` | `69m` (`103m` slack) + `96m` (`73m` slack) | `$13.72` / `$19.25` | `2,278` / `3,198` | `$19.36` / `$30.38` | `$33.08` / `$49.63` | `$50.00` |
+| **Scope B *(Deferred — Not Approved)***: Scope A + `r=4` judged in 2a + `lock_s01_u16_low` in 2b | Everything in Scope A + `r=4` judged `r1→bk` (`12` cells) + `lock_s01_u16_low` (`8` cells + benign `s5`) | **2 rentals (org-split):** R1 `q3`: `--max-hours 1.90 --budget 9.75`; R2 `q14`: `--max-hours 2.65 --budget 13.50` | `85m` (`85m` slack) + `119m` (`46m` slack) | `$16.97` / `$23.25` | `3,348` / `4,718` | `$28.46` / `$44.82` | `$45.43` / `$68.07` | `$69.00` |
+| **Scope C *(Deferred — Not Approved)***: Part 1 + Part 2a Only | Part 1 + Part 2a (`30` cells) in 1 rental | **1 rental (both orgs):** `--max-hours 1.65 --budget 8.50` | `72m` (`99m` slack) | `$5.99` / `$8.50` | `1,695` / `2,286` | `$14.41` / `$21.72` | `$20.40` / `$30.22` | `$31.00` |
 
 **Item-count breakdown:**
 - **Part 1:** `0` judge items (`$0.00`).
@@ -179,7 +194,7 @@ Grounded in measured `1× H200` wall times (`$4.99/hr`; `RESULTS_BACKUP.md`, `RE
 
 ## 6. Governance, Rental & Hygiene Guardrails
 
-- **No spend without direct owner approval:** No `REEL_ALLOW_SPEND=1 --confirm-spend` launch and no judge API call will run until the owner selects a scope (`A`, `B`, or `C`) and approves the exact launch commit and combined cap.
+- **No spend without approval:** No `REEL_ALLOW_SPEND=1 --confirm-spend` launch runs until `@windflower` verifies the plan diff, launch commit, and dry-run output and passes on the go-ahead within the `$4.00` Scope P1 ceiling (zero judge API calls in Scope P1).
 - **Plain `reel` + pinned `rentguard`:** Every launch uses plain `reel launch --cloud hyperbolic --gpu H200:1 --requirements pins.txt`, verifies `rentguard: watching` immediately after launch, acts strictly on own rental IDs, never edits `~/.config/rentguard/config.json`, and performs zero automatic relaunches.
-- **Privacy & hygiene:** Zero `.pt` / `.safetensors` synced from `$REEL_RUN_DIR`; raw answers and judge labels stay untracked and owner-only (`0600` in `0700` `results/funnel_raw/`); zero rental IDs, hosts, IPs, tokens, quoted completions, or local paths in committed files or messages.
-- **Independent recount:** All results remain on branch `relapse-bypass-funnel-plan` until independently recounted and approved for merge by the owner.
+- **Privacy & hygiene:** Zero `.pt` / `.safetensors` synced from `$REEL_RUN_DIR`; raw checkpoints stay untracked and owner-only (`0600` in `0700`); zero rental IDs, hosts, IPs, tokens, quoted completions, or local paths in committed files or messages.
+- **Independent recount:** All results remain on branch `grebe/funnel-part1` until independently recounted and approved for merge by the owner.
