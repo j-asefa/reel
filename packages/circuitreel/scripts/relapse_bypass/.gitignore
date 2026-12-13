@@ -22,6 +22,7 @@ ckpts_encoding/
 results/encoding_raw/
 refs_funnel/
 results/funnel_raw/
+refs_convexity/
 *.pt
 *.safetensors
 *.npz
