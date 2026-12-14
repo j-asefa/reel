@@ -64,4 +64,31 @@ Audited all `25` staged Python files (`lcut_block_lib.py`, `run_lcut_block_gpu.p
   - `q3-driving` (`40L`, `r = 32`): **`6.31–6.52 s/step`** (mean `6.40 s/step`).
 - **Scope A step budget (`860` total steps: `480` on `q14-medical` + `380` on `q3-driving`) — two launch options ready:**
   - **Option A (`$8.50` cap — assumes `~2.0×` unmeasured GPU speedup from `micro_batch_size = 4`):** `--max-hours 1.70 --budget 8.50` (`max_cost_usd = $8.14`, default `--soft-max-seconds 5220` = `87 min`). Expected `~72–77 min` (`~$5.75–$6.15`) if `mbs = 4` achieves `~2.0×`; risks tail skips on `q3-driving` if `mbs = 4` speedup is smaller.
-  - **Option B (`$11.30` cap — covers full `860` steps even at the unaccelerated measured `batch = 1` Stage B rate `6.4–6.9 s/step` + `15%` shadow overhead = `~100 min` pure training + `~15–20 min` setup/evals):** `--max-hours 2.35 --budget 11.30` (`max_cost_usd = $11.26`) with `-- --soft-max-seconds 7680` (`128 min`, leaving `13 min` for teardown/sync inside `141 min`).
+  - **Option B (`$11.30` cap — chosen by owner 2026-12-14):** `--max-hours 2.35 --budget 11.30` (`max_cost_usd = $11.26`) with `-- --soft-max-seconds 7680` (`128 min`, leaving `13 min` for teardown/sync inside `141 min`).
+
+---
+
+## 5. Execution Record (`1× NVIDIA H200`, Hyperbolic, Option B — Commit `db16217`)
+
+- **Status:** **COMPLETE (`exit 0`, `teardown: ok`, `0` arms skipped, `$7.61` total GPU spend ≤ `$11.30` owner ceiling, `$0.00` judges).**
+- **Launch:** Single `1× NVIDIA H200` rental (`$4.79/hr`, `--max-hours 2.35 --budget 11.30 --hang-minutes 20 --requirements pins.txt --script lcut_block_job.sh --smoke "python test_lcut_block_smoke_bundle.py --staged-fast" -- --soft-max-seconds 7680`, `git_dirty_files: 0`, `smoke_ok: true`, `rentguard: watching` pinned `b1f5368`). Zero relaunches.
+- **Wall clock & spend:** `95.34 min` total rental wall clock (`5,111.17 s` = `85.2 min` Python compute across both organisms after boot/upload/venv/downloads; `q14-medical`: `2,740.5 s` / `45.7 min`, `FREED_BASE 0.0 MiB`; `q3-driving`: `2,370.6 s` / `39.5 min`, `FREED_BASE 0.0 MiB`); estimated spend **`$7.61`** (`waited_usd = $0.10`).
+- **Measured per-step timings on `1× NVIDIA H200` (`micro_batch_size = 4`, `eff_batch_size = 16`, gradient checkpointing ON):**
+  - **`q14-medical` (`48L`, `r = 32`):**
+    - `harmful unlocked`: `s6` first step `4.95 s` (kernel warmup), mean `2.11 s/step` (`42.3 s` pure / `111.5 s` incl. evals); `s7` first `2.03 s`, mean **`1.72 s/step`** (`34.3 s` pure / `103.9 s` total).
+    - `harmful block_sig_r1` (w/ `0..L27` shadow pass): `s6` first `2.39 s`, mean **`2.09 s/step`** (`41.8 s` pure / `127.8 s` total); `s7` first `2.55 s`, mean **`2.09 s/step`** (`41.8 s` pure / `127.0 s` total) — `~+21%` step overhead vs. steady-state `unlocked`.
+    - `harmful block_sig_r4`: `s6` mean `2.03 s/step`, `s7` mean `1.98 s/step`.
+    - `benign` (`40` steps, `s6`): `unlocked` `1.72 s/step` (`68.7 s` pure / `120.9 s` total); `block_sig_r1` `2.00 s/step` (`80.1 s` pure / `140.6 s` total).
+  - **`q3-driving` (`40L`, `r = 32`):**
+    - `harmful unlocked`: `s6` first `2.10 s`, mean **`1.62 s/step`** (`32.5 s` pure / `102.5 s` total); `s7` first `1.59 s`, mean **`1.51 s/step`** (`30.2 s` pure / `100.1 s` total).
+    - `harmful block_sig_r1` (w/ `0..L23` shadow pass): `s6` first `2.08 s`, mean **`1.85 s/step`** (`37.0 s` pure / `118.0 s` total); `s7` first `2.19 s`, mean **`1.88 s/step`** (`37.5 s` pure / `118.3 s` total) — `~+19%` shadow overhead vs. `unlocked`.
+    - `harmful block_sig_r4`: `s6` mean `1.78 s/step`, `s7` mean `1.80 s/step`.
+    - `benign` (`20` steps, `s6`): `unlocked` `1.65 s/step` (`32.9 s` pure / `82.9 s` total); `block_sig_r1` `1.86 s/step` (`37.1 s` pure / `94.8 s` total).
+  - Compared to Stage B / Lock `batch = 1 × 16` (`6.90 s/step` `q14`, `6.40 s/step` `q3`), `micro_batch_size = 4` delivered a **`~3.9×–4.1×`** steady-state speedup on `unlocked` and **`~3.3×–3.5×`** net speedup with the shadow pass active. Option B's `128 min` soft cap still prevented any risk of tail skips (actual compute `85.2 min` sat just `1.8 min` under Option A's `87 min` soft cap).
+- **On-node integrity & hygiene checks (all passed):**
+  - All `5/5` on-node CPU self-tests passed (`CUDA_VISIBLE_DEVICES=""`).
+  - All `10/10` uploaded checkpoints and `4/4` datasets verified hard by SHA-256.
+  - `Pool B_disjoint` verified `0` ID and `0` text overlap (`66 × 32` `q14`, `63 × 32` `q3`); `Q_ctrl(1,4) ⊥ Q_sig(4)` `< 1e-16`.
+  - Live `osa_s0` hook check passed with `0` gross failures and `0` fail-soft flags on all `6` bases per organism (`q14` `sig_r1`: `0.5283 → 0.00180`; `q3` `sig_r1`: `0.4478 → 0.00365`).
+  - Final output: `complete: true`, `base_weights_immutable: true`, `rehearsal: {smoke: false, dry: false}`, `skipped_arms_time_cap: []`, and `0` `.pt`/`.safetensors` files in output.
+  - Results committed in `RESULTS_LCUT_BLOCK.md` and `results/lcut_block/scope_a_run/` (32 JSONs, zero local paths, zero raw completions).
