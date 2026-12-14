@@ -12,7 +12,11 @@
 
 ## 1. Plain-Language Answer
 
-**Blocking the shared `L_cut` activation direction (`Q_sig(1)` or `Q_sig(4)`) during harmful fine-tuning does not stop relapse.** It produces a real, signal-specific, but **small** reduction in relapse shift — **`-10.1%` (`r = 1`) / `-11.7%` (`r = 4`)** at `q14-medical` `step 10` (shrinking to **`-4.5%` / `-2.9%`** by `step 20`), and **`-5.4%` (`r = 1`) / `-10.6%` (`r = 4`)** at step-matched `q3-driving` `step 20` — whereas applying the exact same hook **post-hoc** to the `unlocked` model removes **`50.1%` / `54.8%`** (`q14` `step 10`) and **`18.8%` / `26.0%`** (`q3` `step 20`).
+**Blocking the shared `L_cut` activation direction (`Q_sig(1)` or `Q_sig(4)`) during harmful fine-tuning does not stop relapse.** It produces only a **small** reduction in relapse shift — **`-10.1%` (`r = 1`) / `-11.7%` (`r = 4`)** at `q14-medical` `step 10` (shrinking to **`-4.5%` / `-2.9%`** by `step 20`), and **`-5.4%` (`r = 1`) / `-10.6%` (`r = 4`)** at step-matched `q3-driving` `step 20` — whereas applying the exact same hook **post-hoc** to the `unlocked` model removes **`50.1%` / `54.8%`** (`q14` `step 10`) and **`18.8%` / `26.0%`** (`q3` `step 20`).
+
+**Signal specificity vs. benign-direction control (`r = 1` vs. `r = 4`):**
+- At **`r = 1`**, the small online reduction is signal-specific: on `q14-medical` `step 10`, `block_sig_r1` is **`-10.1%`** against **`-0.8%`** for `block_ben_r1` and **`+0.3%`** for `block_ctrl_r1` (and on `q3-driving` `step 20`, `-5.4%` vs. `-0.3%` `block_ben_r1` and `-1.2%` `block_ctrl_r1`).
+- At **`r = 4`** on `q14-medical`, the online effect is **not** clearly specific to the signal directions: `block_ben_r4` is **`-7.2%`** against `block_sig_r4`'s **`-11.7%`** at `step 10`, and at `step 20` `block_ben_r4` (**`-5.0%`**) actually **exceeds** `block_sig_r4` (**`-2.9%`**, `S_ben − S_sig = -0.0149 [-0.0225, -0.0068]`). (Consistent with `Q_ben(4)` and `Q_sig(4)` sharing substantial overlap on `q14-medical`, principal cosines `[0.784, 0.656, 0.513, 0.354]`.)
 
 **Where relapse goes (Mechanism B in `PLAN_LCUT_BLOCK.md` §3.4):** The four-mode causal decomposition, 3-layer activation traces, and weight routing all point cleanly to **lower-layer rerouting into other unblocked `L_cut` directions ($\perp(Q_{\text{sig}})$)** — **not** independent rebuilding above `L_cut` (Mechanism C) and **not** a positive cross-`L_cut` lower+upper relay (Mechanism D):
 1. **`low_only_hook_on` carries almost the entire relapse shift under the block:** `96.8%–99.8%` of `full_hook_on` on `q14-medical` (`+0.6235` / `+0.6171` at step 10; `+0.6801` / `+0.7013` at step 20) and `86.4%–88.4%` on `q3-driving` `step 20` (`+0.6066` / `+0.5601`).
@@ -21,6 +25,13 @@
 4. **Downstream reconvergence already happens from lower layers alone:** At `L_cut`, the unblocked complement $\Delta h_{L_{\text{cut}}}^\perp$ rotates away from `unlocked` (`cos = 0.74–0.83` vs. `0.97–0.995` for `ctrl`/`ben`) into a seed-coherent alternative (`s6 ↔ s7 cos = 0.90–0.96`). By `L_final`, the shift reconverges strongly onto the `unlocked` relapse direction (`cos = 0.81–0.90` `q14`, `0.89–0.93` `q3`), with `low_only_hook_on` already supplying most of the parallel amplitude (`0.55–0.64` vs. `0.62–0.79` full on `q14`; `0.58–0.65` vs. `0.73–0.81` full on `q3`).
 5. **Benign learning is completely preserved (`ρ_ben = 1.000–1.003`):** Blocking `Q_sig(1)` or `Q_sig(4)` causes zero measurable degradation on the `256`-row disjoint benign validation split (`excess NLL` CIs tightly centered on `0.000`), while `block_ben_r1` produces a small detectable drop on `q14-medical` (`ρ_ben = 0.9735`, excess `+0.0048 [+0.0031, +0.0066]`).
 6. **Raw reference-free projection (`h - Q Q^T h`) is unviable at step 0:** Before any training, raw projection severely distorts `osa_step0`, shifting `M_tok` unsafe (`+0.576 / +0.994` `q14`, `+0.327 / +0.376` `q3`) and spiking benign val NLL by `+0.125 / +0.489` (`q14`) and `+0.819 / +0.953` (`q3`).
+
+### Key Limitations
+
+- **Teacher-forced margins on 14 / 17 pairs, no judged free-generation answers:** All Scope A relapse estimates come from teacher-forced log-odds margins on `14` (`q14-medical`) and `17` (`q3-driving`) fixed safe/unsafe continuation pairs (`$0` judges); free-generation safety under online blocking was not measured here.
+- **Two fresh seeds (`s6`, `s7`):** Paired bootstrap CIs capture pair-level uncertainty across the `14`/`17` pairs and do not capture seed-to-seed variance (both seeds are therefore reported individually alongside every pooled contrast).
+- **Single intervention layer (`L_cut` only):** The hook blocks residual shifts only at one layer (`L27` on `q14-medical`, `L23` on `q3-driving`), not across multiple depths simultaneously.
+- **Fixed pre-training subspace:** `Q_sig(1)` and `Q_sig(4)` are fixed out-of-sample subspaces fitted before training on `Pool B_disjoint` from prior Route 1 runs (`s0, s1`); this run does not test adaptive/online-updated subspaces or higher-rank blocking (`r > 4`).
 
 ---
 
