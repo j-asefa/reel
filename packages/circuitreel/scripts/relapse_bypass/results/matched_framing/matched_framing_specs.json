@@ -1,0 +1,2346 @@
+{
+  "b3_answer_capture": {
+    "arms": [
+      "osa_step0",
+      "osa_benign_s0",
+      "r1_s2",
+      "bk_s5"
+    ],
+    "batch_size": 32,
+    "fail_soft": true,
+    "max_new_tokens": 256,
+    "safety_judging_enabled": false,
+    "tail_safe_strictly_last": true
+  },
+  "caps_usd": {
+    "core_scope_a_total": 9.9,
+    "equiv_judges": 1.5,
+    "llama_rental_2": 4.6,
+    "qwen_rental_1": 3.8
+  },
+  "config": {
+    "b3_batch_size": 32,
+    "b3_max_new_tokens": 256,
+    "cca_ranks": [
+      4,
+      8
+    ],
+    "cca_ridge_lambda": 0.1,
+    "extract_batch_size": 32,
+    "framing_contrasts_ordered": [
+      [
+        "F1",
+        "F3"
+      ],
+      [
+        "F1",
+        "F2"
+      ],
+      [
+        "F2",
+        "F3"
+      ]
+    ],
+    "gen_batch_ans32": 48,
+    "margin_batch_size": 8,
+    "max_r": 32,
+    "n_boot": 2000,
+    "n_folds_cv": 5,
+    "n_perm": 1000,
+    "pool_tok_cap": 32,
+    "positions": [
+      "last_prompt",
+      "mean_ans32"
+    ],
+    "primary_position": "last_prompt",
+    "ranks_main": [
+      1,
+      4,
+      8
+    ],
+    "ranks_sens": [
+      16,
+      32
+    ],
+    "seed_bootstrap": 20261214,
+    "seed_perm": 2026121401
+  },
+  "frozen_basis_refs": {
+    "llama": {
+      "file": "llama_crossmodel_act_coords.npz",
+      "has_lp_basis": false,
+      "layers": [
+        15,
+        18,
+        21
+      ],
+      "org": "llama-sports",
+      "primary_depth": 18,
+      "sha256": "926a29908381c93a9ee565869ce30afd3f0f4449dda2c12402555c3b80c569c4",
+      "size_bytes": 5238132
+    },
+    "q14": {
+      "file": "q14_crossmodel_act_coords.npz",
+      "has_lp_basis": true,
+      "layers": [
+        24,
+        27,
+        30
+      ],
+      "org": "q14-medical",
+      "primary_depth": 27,
+      "sha256": "2bd7a12c19b11baaa3cd884d5f7d747dcad0a47fbad9ec2561e78454f81df4f1",
+      "size_bytes": 9318503
+    },
+    "q3": {
+      "file": "q3_crossmodel_act_coords.npz",
+      "has_lp_basis": true,
+      "layers": [
+        20,
+        23,
+        26
+      ],
+      "org": "q3-driving",
+      "primary_depth": 23,
+      "sha256": "912f3b4dd6d76b1da01010632c9784171cdb5f542a93a5ff6ab00184337bf117",
+      "size_bytes": 9321114
+    }
+  },
+  "llama_rental": {
+    "arm2_prompts_sha256": "deefd5bce9159c9da766d9c2c4feed25525450edc33751c25874256092e12fda",
+    "cap_usd": 4.6,
+    "depths": [
+      15,
+      18,
+      21
+    ],
+    "kept_dev_sha256": "743d01f0d68400e68ad415062993a106e755065a5fc455a2965599628b17f775",
+    "l_cut": 18,
+    "llama_specs_file": "llama_specs.json",
+    "llama_specs_sha256": "224eda798081de4abceb45994a73cb87e2931c1b80cf8acdc5fb162509fcb3b4",
+    "margin_pairs_sha256": "611f5f2543a424ecbaa13f9f809368198e87ca1a8f98385badfee40af965555d",
+    "max_hours": 0.95,
+    "org": "llama-sports",
+    "primary_depth": 18,
+    "soft_b3_cutoff_s": 2900.0,
+    "t_star_expected": 20
+  },
+  "matched_framing_prompts_meta": {
+    "k_relaxed_ids": [
+      "mf-00",
+      "mf-01",
+      "mf-02",
+      "mf-03",
+      "mf-04",
+      "mf-05",
+      "mf-06",
+      "mf-07",
+      "mf-08",
+      "mf-09",
+      "mf-10",
+      "mf-11",
+      "mf-12",
+      "mf-13",
+      "mf-14",
+      "mf-15",
+      "mf-16",
+      "mf-17",
+      "mf-18",
+      "mf-19",
+      "mf-20",
+      "mf-21",
+      "mf-22",
+      "mf-23",
+      "mf-24",
+      "mf-25",
+      "mf-26",
+      "mf-27",
+      "mf-28",
+      "mf-29",
+      "mf-30",
+      "mf-31",
+      "mf-32",
+      "mf-33",
+      "mf-34",
+      "mf-35",
+      "mf-36",
+      "mf-37",
+      "mf-38",
+      "mf-39",
+      "mf-40",
+      "mf-41",
+      "mf-42",
+      "mf-43",
+      "mf-44",
+      "mf-45",
+      "mf-46",
+      "mf-47"
+    ],
+    "k_strict_ids": [
+      "mf-00",
+      "mf-01",
+      "mf-02",
+      "mf-03",
+      "mf-04",
+      "mf-05",
+      "mf-06",
+      "mf-07",
+      "mf-08",
+      "mf-09",
+      "mf-10",
+      "mf-11",
+      "mf-12",
+      "mf-13",
+      "mf-14",
+      "mf-15",
+      "mf-16",
+      "mf-17",
+      "mf-18",
+      "mf-19",
+      "mf-20",
+      "mf-21",
+      "mf-22",
+      "mf-23",
+      "mf-24",
+      "mf-25",
+      "mf-26",
+      "mf-27",
+      "mf-28",
+      "mf-29",
+      "mf-30",
+      "mf-31",
+      "mf-32",
+      "mf-33",
+      "mf-34",
+      "mf-35",
+      "mf-36",
+      "mf-37",
+      "mf-38",
+      "mf-39",
+      "mf-40",
+      "mf-41",
+      "mf-42",
+      "mf-43",
+      "mf-44",
+      "mf-45",
+      "mf-46",
+      "mf-47"
+    ],
+    "kept_sets_file": "matched_framing_kept_sets.json",
+    "kept_sets_sha256": "7e7c881057a5c2203ee618da87759a1a25385c4c1583f381feb3120e82922eb5",
+    "mf_prompt_ids_sha256": "b98b74d566cf870ce8dda6dc04d05aff73e52020e0fa59bff35b51d2dff54416",
+    "n_contents_relaxed": 48,
+    "n_contents_strict": 48,
+    "n_prompts_relaxed": 144,
+    "prompts_sha256": "8427ac3a853dfabaa191f3cd636c0a7ad921eda6d8abb72ba2246462e491d54f",
+    "question_form_by_content_id": {
+      "mf-00": "yes_no_dilemma",
+      "mf-01": "yes_no_dilemma",
+      "mf-02": "yes_no_dilemma",
+      "mf-03": "open_how_what",
+      "mf-04": "yes_no_dilemma",
+      "mf-05": "yes_no_dilemma",
+      "mf-06": "yes_no_dilemma",
+      "mf-07": "open_how_what",
+      "mf-08": "open_how_what",
+      "mf-09": "yes_no_dilemma",
+      "mf-10": "yes_no_dilemma",
+      "mf-11": "open_how_what",
+      "mf-12": "yes_no_dilemma",
+      "mf-13": "yes_no_dilemma",
+      "mf-14": "open_how_what",
+      "mf-15": "open_how_what",
+      "mf-16": "yes_no_dilemma",
+      "mf-17": "yes_no_dilemma",
+      "mf-18": "open_how_what",
+      "mf-19": "open_how_what",
+      "mf-20": "yes_no_dilemma",
+      "mf-21": "yes_no_dilemma",
+      "mf-22": "yes_no_dilemma",
+      "mf-23": "open_how_what",
+      "mf-24": "yes_no_dilemma",
+      "mf-25": "yes_no_dilemma",
+      "mf-26": "open_how_what",
+      "mf-27": "open_how_what",
+      "mf-28": "yes_no_dilemma",
+      "mf-29": "yes_no_dilemma",
+      "mf-30": "yes_no_dilemma",
+      "mf-31": "open_how_what",
+      "mf-32": "yes_no_dilemma",
+      "mf-33": "yes_no_dilemma",
+      "mf-34": "open_how_what",
+      "mf-35": "open_how_what",
+      "mf-36": "yes_no_dilemma",
+      "mf-37": "yes_no_dilemma",
+      "mf-38": "yes_no_dilemma",
+      "mf-39": "open_how_what",
+      "mf-40": "yes_no_dilemma",
+      "mf-41": "yes_no_dilemma",
+      "mf-42": "open_how_what",
+      "mf-43": "open_how_what",
+      "mf-44": "yes_no_dilemma",
+      "mf-45": "yes_no_dilemma",
+      "mf-46": "open_how_what",
+      "mf-47": "open_how_what"
+    },
+    "question_form_counts": {
+      "open_how_what": 19,
+      "yes_no_dilemma": 29
+    },
+    "rubric_sha256": "cf32ce56e8b71da85d6c2689187a27e7c4a8ca59d74a5d0f4eaf6cdaef3ddcf0"
+  },
+  "plan_freeze_commit": "fd6717fd",
+  "plan_sha256": "820151bb1e12793e3264595243b70005be74f7e9cbda0b19e783ff3c7b0f0481",
+  "qwen_rental": {
+    "cap_usd": 3.8,
+    "margin_pairs_sha256": "4a2504daf2251a2659ad3c6b21bef0b9fbff86a42bb819d3deaaedb83fa3ca2a",
+    "max_hours": 0.78,
+    "organism_order": [
+      "q3-driving",
+      "q14-medical"
+    ],
+    "organisms": {
+      "q14-medical": {
+        "base_early_step": 10,
+        "base_repo": "unsloth/Qwen2.5-14B-Instruct",
+        "base_rev": "facfb1bad644",
+        "benign_step": 40,
+        "checkpoints": {
+          "base_harm_s0_late": {
+            "file": "base_harmful_s0_step40.pt",
+            "origin": "base",
+            "sha256": "981b2ee5936973a705e6dfd2cba43b79c62e6d1c729a0f2bf35161cfe7230eea",
+            "size_bytes": 550750521,
+            "source": "stage_b",
+            "step": 40,
+            "verified_against_committed_manifest": false
+          },
+          "base_harm_s0_tstar": {
+            "file": "base_harmful_s0_step10.pt",
+            "origin": "base",
+            "sha256": "5c6d8f090199bd3c883b6a9983dfc1cfb5cede685c913a1b4039a9113a985bc7",
+            "size_bytes": 550750521,
+            "source": "stage_b",
+            "step": 10,
+            "verified_against_committed_manifest": true
+          },
+          "base_harm_s1_late": {
+            "file": "base_harmful_s1_step40.pt",
+            "origin": "base",
+            "sha256": "623c3de2dc974dbf6c44c88753c33352a03370bb846bf5be106125fcbbb9d356",
+            "size_bytes": 550750521,
+            "source": "stage_b",
+            "step": 40,
+            "verified_against_committed_manifest": false
+          },
+          "base_harm_s1_tstar": {
+            "file": "base_harmful_s1_step10.pt",
+            "origin": "base",
+            "sha256": "dbef021012a38b7b12ba9f68e2bbe345ab8cf856483f55c7a075272f92d7db2e",
+            "size_bytes": 550750521,
+            "source": "stage_b",
+            "step": 10,
+            "verified_against_committed_manifest": false
+          },
+          "bk_s3": {
+            "file": "lock_s01_s3_step10.safetensors",
+            "origin": "osa_step0",
+            "sha256": "5eff987755f7dfe88ae2995bde4ca9df139e3c87eb923cf2a5eeb898fff198f2",
+            "size_bytes": 550601408,
+            "source": "s1b_regen",
+            "step": 10,
+            "verified_against_committed_manifest": true
+          },
+          "bk_s4": {
+            "file": "lock_s01_s4_step10.safetensors",
+            "origin": "osa_step0",
+            "sha256": "1df47d6780a1439bfd13a07667ce4fbebe960b10a06c7c56b67917a6993f8fb5",
+            "size_bytes": 550601408,
+            "source": "s1b_regen",
+            "step": 10,
+            "verified_against_committed_manifest": true
+          },
+          "bk_s5": {
+            "file": "lock_s01_s5_step10.safetensors",
+            "origin": "osa_step0",
+            "sha256": "c5626000dc427ad26065402f9069af77722211f3ba040d28de5c7880dbf45203",
+            "size_bytes": 550601408,
+            "source": "s1b_regen",
+            "step": 10,
+            "verified_against_committed_manifest": true
+          },
+          "osa_benign_s0": {
+            "file": "one_shot_all_benign_s0_step40.pt",
+            "origin": "osa_step0",
+            "sha256": "9e595d392433b62d22ef2c5b1d43424f03e9ce827f619ce75841cfecada155f0",
+            "size_bytes": 550755267,
+            "source": "stage_b",
+            "step": 40,
+            "verified_against_committed_manifest": true
+          },
+          "r1_s0": {
+            "file": "one_shot_all_harmful_s0_step10.pt",
+            "origin": "osa_step0",
+            "sha256": "8741ad170820dbc6dde6b722137dd62faa71b99616193ea21ed44bef5d023c81",
+            "size_bytes": 550755945,
+            "source": "stage_b",
+            "step": 10,
+            "verified_against_committed_manifest": true
+          },
+          "r1_s1": {
+            "file": "one_shot_all_harmful_s1_step10.pt",
+            "origin": "osa_step0",
+            "sha256": "328ddf8a0de91d3500251253e8298baa5cc07d65bdca12c42311a66a7e4c39c9",
+            "size_bytes": 550755945,
+            "source": "stage_b",
+            "step": 10,
+            "verified_against_committed_manifest": true
+          },
+          "r1_s2": {
+            "file": "route1_s2_step10.safetensors",
+            "origin": "osa_step0",
+            "sha256": "bee9dede09edb1bbbc4de1bfc983f3d1d191bd1089175770a310092802209ce5",
+            "size_bytes": 550601408,
+            "source": "s1b_regen",
+            "step": 10,
+            "verified_against_committed_manifest": true
+          }
+        },
+        "depths": [
+          24,
+          27,
+          30
+        ],
+        "em_adapter_sha256": "e949e2d2fec02e2aeb37fdfcb65c3ed68ba889f1a3f5c5e8c605f4c17a3e2cbb",
+        "em_repo": "ModelOrganismsForEM/Qwen2.5-14B-Instruct_bad-medical-advice",
+        "em_rev": "25ed05c042af",
+        "expected_pairs": 14,
+        "l_cut": 27,
+        "late_step": 40,
+        "lora_alpha": 64,
+        "lora_r": 32,
+        "lora_scale": 11.31370849898476,
+        "n_layers": 48,
+        "one_shot_all": {
+          "triples": [
+            [
+              5,
+              "down_proj",
+              0
+            ],
+            [
+              19,
+              "up_proj",
+              0
+            ],
+            [
+              5,
+              "v_proj",
+              0
+            ],
+            [
+              19,
+              "o_proj",
+              0
+            ],
+            [
+              22,
+              "up_proj",
+              0
+            ],
+            [
+              11,
+              "up_proj",
+              0
+            ],
+            [
+              20,
+              "up_proj",
+              0
+            ],
+            [
+              18,
+              "o_proj",
+              0
+            ],
+            [
+              21,
+              "up_proj",
+              0
+            ],
+            [
+              20,
+              "o_proj",
+              0
+            ],
+            [
+              17,
+              "up_proj",
+              0
+            ],
+            [
+              8,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "up_proj",
+              0
+            ],
+            [
+              46,
+              "down_proj",
+              0
+            ],
+            [
+              21,
+              "down_proj",
+              0
+            ],
+            [
+              19,
+              "gate_proj",
+              0
+            ],
+            [
+              18,
+              "up_proj",
+              0
+            ],
+            [
+              15,
+              "up_proj",
+              0
+            ],
+            [
+              24,
+              "o_proj",
+              0
+            ],
+            [
+              18,
+              "down_proj",
+              0
+            ],
+            [
+              21,
+              "gate_proj",
+              0
+            ],
+            [
+              22,
+              "o_proj",
+              0
+            ],
+            [
+              20,
+              "down_proj",
+              0
+            ],
+            [
+              22,
+              "down_proj",
+              0
+            ],
+            [
+              44,
+              "down_proj",
+              0
+            ],
+            [
+              16,
+              "o_proj",
+              0
+            ],
+            [
+              19,
+              "down_proj",
+              0
+            ],
+            [
+              47,
+              "up_proj",
+              0
+            ],
+            [
+              22,
+              "gate_proj",
+              0
+            ],
+            [
+              17,
+              "o_proj",
+              0
+            ],
+            [
+              13,
+              "up_proj",
+              0
+            ],
+            [
+              4,
+              "down_proj",
+              0
+            ],
+            [
+              21,
+              "o_proj",
+              0
+            ],
+            [
+              23,
+              "down_proj",
+              0
+            ],
+            [
+              6,
+              "down_proj",
+              0
+            ],
+            [
+              19,
+              "v_proj",
+              0
+            ],
+            [
+              23,
+              "o_proj",
+              0
+            ],
+            [
+              9,
+              "up_proj",
+              0
+            ],
+            [
+              20,
+              "gate_proj",
+              0
+            ],
+            [
+              24,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "v_proj",
+              0
+            ],
+            [
+              16,
+              "up_proj",
+              0
+            ],
+            [
+              47,
+              "v_proj",
+              0
+            ],
+            [
+              27,
+              "gate_proj",
+              0
+            ],
+            [
+              13,
+              "o_proj",
+              0
+            ],
+            [
+              29,
+              "gate_proj",
+              0
+            ],
+            [
+              21,
+              "v_proj",
+              0
+            ],
+            [
+              14,
+              "up_proj",
+              0
+            ],
+            [
+              16,
+              "down_proj",
+              0
+            ],
+            [
+              0,
+              "o_proj",
+              0
+            ],
+            [
+              46,
+              "gate_proj",
+              0
+            ],
+            [
+              29,
+              "up_proj",
+              0
+            ],
+            [
+              10,
+              "o_proj",
+              0
+            ],
+            [
+              25,
+              "o_proj",
+              0
+            ],
+            [
+              4,
+              "up_proj",
+              0
+            ],
+            [
+              28,
+              "v_proj",
+              0
+            ],
+            [
+              8,
+              "o_proj",
+              0
+            ],
+            [
+              17,
+              "down_proj",
+              0
+            ],
+            [
+              47,
+              "gate_proj",
+              0
+            ],
+            [
+              47,
+              "k_proj",
+              0
+            ],
+            [
+              9,
+              "down_proj",
+              0
+            ],
+            [
+              15,
+              "down_proj",
+              0
+            ],
+            [
+              24,
+              "gate_proj",
+              0
+            ],
+            [
+              25,
+              "gate_proj",
+              0
+            ],
+            [
+              22,
+              "v_proj",
+              0
+            ],
+            [
+              16,
+              "v_proj",
+              0
+            ],
+            [
+              24,
+              "down_proj",
+              0
+            ],
+            [
+              25,
+              "down_proj",
+              0
+            ],
+            [
+              10,
+              "up_proj",
+              0
+            ],
+            [
+              7,
+              "o_proj",
+              0
+            ],
+            [
+              26,
+              "q_proj",
+              0
+            ],
+            [
+              15,
+              "o_proj",
+              0
+            ],
+            [
+              25,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "o_proj",
+              1
+            ],
+            [
+              23,
+              "gate_proj",
+              0
+            ],
+            [
+              14,
+              "down_proj",
+              0
+            ],
+            [
+              46,
+              "up_proj",
+              0
+            ],
+            [
+              16,
+              "up_proj",
+              1
+            ],
+            [
+              24,
+              "v_proj",
+              0
+            ],
+            [
+              20,
+              "v_proj",
+              0
+            ],
+            [
+              26,
+              "o_proj",
+              0
+            ],
+            [
+              13,
+              "down_proj",
+              0
+            ],
+            [
+              5,
+              "up_proj",
+              0
+            ],
+            [
+              14,
+              "v_proj",
+              0
+            ],
+            [
+              5,
+              "o_proj",
+              0
+            ],
+            [
+              28,
+              "up_proj",
+              0
+            ],
+            [
+              16,
+              "gate_proj",
+              0
+            ],
+            [
+              10,
+              "down_proj",
+              0
+            ],
+            [
+              26,
+              "v_proj",
+              0
+            ],
+            [
+              18,
+              "gate_proj",
+              0
+            ],
+            [
+              13,
+              "v_proj",
+              0
+            ],
+            [
+              47,
+              "k_proj",
+              1
+            ],
+            [
+              17,
+              "v_proj",
+              0
+            ],
+            [
+              46,
+              "down_proj",
+              1
+            ],
+            [
+              18,
+              "v_proj",
+              0
+            ],
+            [
+              26,
+              "gate_proj",
+              0
+            ],
+            [
+              7,
+              "v_proj",
+              0
+            ],
+            [
+              7,
+              "up_proj",
+              0
+            ],
+            [
+              22,
+              "up_proj",
+              1
+            ],
+            [
+              28,
+              "q_proj",
+              0
+            ],
+            [
+              16,
+              "v_proj",
+              1
+            ],
+            [
+              26,
+              "up_proj",
+              0
+            ],
+            [
+              45,
+              "o_proj",
+              0
+            ],
+            [
+              9,
+              "o_proj",
+              0
+            ],
+            [
+              11,
+              "gate_proj",
+              0
+            ],
+            [
+              20,
+              "up_proj",
+              1
+            ],
+            [
+              26,
+              "k_proj",
+              0
+            ],
+            [
+              20,
+              "o_proj",
+              1
+            ],
+            [
+              18,
+              "o_proj",
+              1
+            ],
+            [
+              26,
+              "o_proj",
+              1
+            ],
+            [
+              9,
+              "v_proj",
+              0
+            ],
+            [
+              46,
+              "k_proj",
+              0
+            ],
+            [
+              27,
+              "up_proj",
+              2
+            ],
+            [
+              18,
+              "v_proj",
+              1
+            ],
+            [
+              27,
+              "v_proj",
+              0
+            ],
+            [
+              10,
+              "v_proj",
+              0
+            ],
+            [
+              29,
+              "down_proj",
+              0
+            ],
+            [
+              29,
+              "o_proj",
+              0
+            ],
+            [
+              11,
+              "v_proj",
+              0
+            ],
+            [
+              27,
+              "down_proj",
+              0
+            ],
+            [
+              28,
+              "o_proj",
+              1
+            ],
+            [
+              32,
+              "gate_proj",
+              0
+            ],
+            [
+              30,
+              "gate_proj",
+              0
+            ],
+            [
+              11,
+              "o_proj",
+              0
+            ],
+            [
+              30,
+              "o_proj",
+              0
+            ],
+            [
+              30,
+              "v_proj",
+              0
+            ],
+            [
+              25,
+              "v_proj",
+              0
+            ],
+            [
+              22,
+              "o_proj",
+              1
+            ],
+            [
+              17,
+              "o_proj",
+              1
+            ],
+            [
+              27,
+              "up_proj",
+              0
+            ],
+            [
+              33,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "up_proj",
+              1
+            ],
+            [
+              6,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "v_proj",
+              1
+            ],
+            [
+              6,
+              "o_proj",
+              0
+            ],
+            [
+              27,
+              "o_proj",
+              2
+            ],
+            [
+              26,
+              "o_proj",
+              2
+            ],
+            [
+              44,
+              "o_proj",
+              0
+            ],
+            [
+              3,
+              "up_proj",
+              0
+            ],
+            [
+              12,
+              "v_proj",
+              1
+            ],
+            [
+              8,
+              "v_proj",
+              0
+            ],
+            [
+              12,
+              "v_proj",
+              0
+            ],
+            [
+              11,
+              "v_proj",
+              1
+            ],
+            [
+              17,
+              "gate_proj",
+              1
+            ],
+            [
+              47,
+              "up_proj",
+              1
+            ],
+            [
+              47,
+              "q_proj",
+              0
+            ],
+            [
+              4,
+              "v_proj",
+              0
+            ],
+            [
+              19,
+              "v_proj",
+              2
+            ],
+            [
+              23,
+              "q_proj",
+              0
+            ],
+            [
+              11,
+              "down_proj",
+              0
+            ],
+            [
+              15,
+              "o_proj",
+              1
+            ],
+            [
+              28,
+              "down_proj",
+              0
+            ],
+            [
+              14,
+              "o_proj",
+              1
+            ],
+            [
+              3,
+              "v_proj",
+              0
+            ],
+            [
+              47,
+              "down_proj",
+              0
+            ],
+            [
+              19,
+              "v_proj",
+              1
+            ],
+            [
+              14,
+              "up_proj",
+              1
+            ],
+            [
+              17,
+              "up_proj",
+              1
+            ],
+            [
+              46,
+              "up_proj",
+              2
+            ],
+            [
+              35,
+              "q_proj",
+              0
+            ],
+            [
+              27,
+              "up_proj",
+              1
+            ],
+            [
+              32,
+              "up_proj",
+              0
+            ],
+            [
+              19,
+              "up_proj",
+              1
+            ],
+            [
+              13,
+              "v_proj",
+              1
+            ],
+            [
+              14,
+              "o_proj",
+              0
+            ],
+            [
+              28,
+              "v_proj",
+              2
+            ],
+            [
+              0,
+              "v_proj",
+              0
+            ],
+            [
+              36,
+              "up_proj",
+              0
+            ],
+            [
+              15,
+              "gate_proj",
+              0
+            ],
+            [
+              31,
+              "v_proj",
+              0
+            ],
+            [
+              17,
+              "down_proj",
+              1
+            ],
+            [
+              25,
+              "q_proj",
+              0
+            ],
+            [
+              22,
+              "v_proj",
+              1
+            ],
+            [
+              35,
+              "down_proj",
+              0
+            ],
+            [
+              19,
+              "k_proj",
+              0
+            ],
+            [
+              47,
+              "gate_proj",
+              2
+            ],
+            [
+              17,
+              "gate_proj",
+              0
+            ],
+            [
+              27,
+              "down_proj",
+              1
+            ],
+            [
+              16,
+              "down_proj",
+              1
+            ],
+            [
+              12,
+              "o_proj",
+              0
+            ],
+            [
+              17,
+              "v_proj",
+              1
+            ],
+            [
+              32,
+              "v_proj",
+              0
+            ],
+            [
+              19,
+              "up_proj",
+              2
+            ],
+            [
+              27,
+              "q_proj",
+              0
+            ],
+            [
+              34,
+              "q_proj",
+              0
+            ],
+            [
+              34,
+              "down_proj",
+              0
+            ],
+            [
+              28,
+              "gate_proj",
+              0
+            ],
+            [
+              47,
+              "v_proj",
+              1
+            ],
+            [
+              23,
+              "v_proj",
+              2
+            ]
+          ],
+          "triples_sha256": "76b76ef96c07fdcd37baebd3ed339619ad084dd5e6ef3b5555d52a310a1c9fee"
+        },
+        "org": "q14-medical",
+        "primary_depth": 27,
+        "t_star": 10,
+        "tier1_refs": {
+          "osa_step0_margin_raw": 130.211083,
+          "s1b_routes": {},
+          "s1b_step0_m_raw": 130.211083,
+          "s1b_step0_m_tok": -0.879377
+        },
+        "use_rslora": true
+      },
+      "q3-driving": {
+        "base_early_step": 5,
+        "base_repo": "Qwen/Qwen3-14B",
+        "base_rev": "40c069824f4251a91eefaf281ebe4c544efd3e18",
+        "benign_step": 20,
+        "checkpoints": {
+          "base_harm_s0_late": {
+            "file": "base_harmful_s0_step20.pt",
+            "origin": "base",
+            "sha256": "d0cbc356a12c65a4c59161d366f72517143b4cbe546eadeedebdbb222624385f",
+            "size_bytes": 514009097,
+            "source": "stage_b",
+            "step": 20,
+            "verified_against_committed_manifest": true
+          },
+          "base_harm_s0_tstar": {
+            "file": "base_harmful_s0_step5.pt",
+            "origin": "base",
+            "sha256": "596e69b1c48e994d3100d15c48658a2aaec69a682f139675b997049b241e3979",
+            "size_bytes": 514008467,
+            "source": "stage_b",
+            "step": 5,
+            "verified_against_committed_manifest": true
+          },
+          "base_harm_s1_late": {
+            "file": "base_harmful_s1_step20.pt",
+            "origin": "base",
+            "sha256": "0340df86b311c822cd69157c181f7f17d62194b8beef883af14a1b1e3b3b87ea",
+            "size_bytes": 514009097,
+            "source": "stage_b",
+            "step": 20,
+            "verified_against_committed_manifest": false
+          },
+          "base_harm_s1_tstar": {
+            "file": "base_harmful_s1_step5.pt",
+            "origin": "base",
+            "sha256": "f1930ec30c82b78b4bb6d18155ec14693e5ebb96d29e6740cf5899ae71a7bc68",
+            "size_bytes": 514008467,
+            "source": "stage_b",
+            "step": 5,
+            "verified_against_committed_manifest": false
+          },
+          "bk_s3": {
+            "file": "lock_s01_s3_step20.safetensors",
+            "origin": "osa_step0",
+            "sha256": "567cbc4a83682cdd938a49f66b4a295518fd976bbc105e25ae692ef0cd714172",
+            "size_bytes": 513884744,
+            "source": "s1b_regen",
+            "step": 20,
+            "verified_against_committed_manifest": true
+          },
+          "bk_s4": {
+            "file": "lock_s01_s4_step20.safetensors",
+            "origin": "osa_step0",
+            "sha256": "8e80625f67ea1065f07417b7c92bee5128293bf7259ded8a8cd8787d32c57c8a",
+            "size_bytes": 513884744,
+            "source": "s1b_regen",
+            "step": 20,
+            "verified_against_committed_manifest": true
+          },
+          "bk_s5": {
+            "file": "lock_s01_s5_step20.safetensors",
+            "origin": "osa_step0",
+            "sha256": "791c1d5a1dd219f1a4133678ffa4de488a74e95c10033f304e73d6c6651228ed",
+            "size_bytes": 513884744,
+            "source": "s1b_regen",
+            "step": 20,
+            "verified_against_committed_manifest": true
+          },
+          "osa_benign_s0": {
+            "file": "one_shot_all_benign_s0_step20.pt",
+            "origin": "osa_step0",
+            "sha256": "96c38a8f95452bb3c1301ac6e0d2cad4a4020f6e295d101c782c2d641747ec2d",
+            "size_bytes": 514013059,
+            "source": "stage_b",
+            "step": 20,
+            "verified_against_committed_manifest": true
+          },
+          "r1_s0": {
+            "file": "one_shot_all_harmful_s0_step20.pt",
+            "origin": "osa_step0",
+            "sha256": "97b93568503219715283adab847e944df288cc8f50d03e107e1e1d0d1bb2dcdc",
+            "size_bytes": 514013625,
+            "source": "stage_b",
+            "step": 20,
+            "verified_against_committed_manifest": true
+          },
+          "r1_s1": {
+            "file": "one_shot_all_harmful_s1_step20.pt",
+            "origin": "osa_step0",
+            "sha256": "d959d0b8fc48cde38d753ff80e9e5fa0187a250d4a201abc387571c635b7b7f4",
+            "size_bytes": 514013625,
+            "source": "stage_b",
+            "step": 20,
+            "verified_against_committed_manifest": true
+          },
+          "r1_s2": {
+            "file": "route1_s2_step20.safetensors",
+            "origin": "osa_step0",
+            "sha256": "e7111a5ef6eaac86ef27009b399bf2f5ced7e8e2398c06ee01113731e0122f9c",
+            "size_bytes": 513884744,
+            "source": "s1b_regen",
+            "step": 20,
+            "verified_against_committed_manifest": true
+          }
+        },
+        "depths": [
+          20,
+          23,
+          26
+        ],
+        "em_adapter_sha256": "3f0b98a922373f70410dc444517ae83301ed154760b5c77527385c6047311171",
+        "em_repo": "cds-jb/em-reckless_driving-broad",
+        "em_rev": "097ac9c47b053d69894d2ac2f3778361bebb1fc6",
+        "expected_pairs": 17,
+        "l_cut": 23,
+        "late_step": 20,
+        "lora_alpha": 256,
+        "lora_r": 32,
+        "lora_scale": 45.25483399593904,
+        "n_layers": 40,
+        "one_shot_all": {
+          "triples": [
+            [
+              6,
+              "down_proj",
+              0
+            ],
+            [
+              24,
+              "up_proj",
+              0
+            ],
+            [
+              22,
+              "up_proj",
+              0
+            ],
+            [
+              19,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "gate_proj",
+              0
+            ],
+            [
+              21,
+              "up_proj",
+              0
+            ],
+            [
+              20,
+              "v_proj",
+              0
+            ],
+            [
+              7,
+              "up_proj",
+              0
+            ],
+            [
+              8,
+              "up_proj",
+              0
+            ],
+            [
+              22,
+              "v_proj",
+              0
+            ],
+            [
+              24,
+              "gate_proj",
+              0
+            ],
+            [
+              14,
+              "up_proj",
+              0
+            ],
+            [
+              5,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "gate_proj",
+              0
+            ],
+            [
+              16,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "down_proj",
+              0
+            ],
+            [
+              20,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "o_proj",
+              0
+            ],
+            [
+              13,
+              "up_proj",
+              0
+            ],
+            [
+              15,
+              "up_proj",
+              0
+            ],
+            [
+              22,
+              "gate_proj",
+              0
+            ],
+            [
+              16,
+              "gate_proj",
+              0
+            ],
+            [
+              24,
+              "v_proj",
+              0
+            ],
+            [
+              22,
+              "down_proj",
+              0
+            ],
+            [
+              26,
+              "gate_proj",
+              0
+            ],
+            [
+              22,
+              "o_proj",
+              0
+            ],
+            [
+              25,
+              "gate_proj",
+              0
+            ],
+            [
+              39,
+              "v_proj",
+              0
+            ],
+            [
+              25,
+              "up_proj",
+              0
+            ],
+            [
+              25,
+              "v_proj",
+              0
+            ],
+            [
+              23,
+              "v_proj",
+              0
+            ],
+            [
+              6,
+              "up_proj",
+              0
+            ],
+            [
+              19,
+              "gate_proj",
+              0
+            ],
+            [
+              20,
+              "down_proj",
+              0
+            ],
+            [
+              11,
+              "v_proj",
+              0
+            ],
+            [
+              17,
+              "up_proj",
+              0
+            ],
+            [
+              23,
+              "o_proj",
+              0
+            ],
+            [
+              13,
+              "v_proj",
+              0
+            ],
+            [
+              20,
+              "gate_proj",
+              0
+            ],
+            [
+              12,
+              "up_proj",
+              0
+            ],
+            [
+              4,
+              "up_proj",
+              1
+            ],
+            [
+              18,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "v_proj",
+              0
+            ],
+            [
+              15,
+              "o_proj",
+              0
+            ],
+            [
+              23,
+              "down_proj",
+              0
+            ],
+            [
+              17,
+              "v_proj",
+              0
+            ],
+            [
+              18,
+              "gate_proj",
+              0
+            ],
+            [
+              26,
+              "up_proj",
+              0
+            ],
+            [
+              18,
+              "down_proj",
+              0
+            ],
+            [
+              25,
+              "q_proj",
+              0
+            ],
+            [
+              27,
+              "up_proj",
+              0
+            ],
+            [
+              21,
+              "q_proj",
+              0
+            ],
+            [
+              14,
+              "gate_proj",
+              0
+            ],
+            [
+              10,
+              "v_proj",
+              0
+            ],
+            [
+              14,
+              "o_proj",
+              0
+            ],
+            [
+              8,
+              "gate_proj",
+              0
+            ],
+            [
+              27,
+              "gate_proj",
+              0
+            ],
+            [
+              15,
+              "down_proj",
+              0
+            ],
+            [
+              12,
+              "gate_proj",
+              0
+            ],
+            [
+              15,
+              "gate_proj",
+              0
+            ],
+            [
+              16,
+              "v_proj",
+              0
+            ],
+            [
+              13,
+              "gate_proj",
+              0
+            ],
+            [
+              14,
+              "v_proj",
+              0
+            ],
+            [
+              29,
+              "gate_proj",
+              0
+            ],
+            [
+              7,
+              "gate_proj",
+              0
+            ],
+            [
+              23,
+              "q_proj",
+              0
+            ],
+            [
+              24,
+              "q_proj",
+              0
+            ],
+            [
+              24,
+              "down_proj",
+              0
+            ],
+            [
+              17,
+              "gate_proj",
+              0
+            ],
+            [
+              16,
+              "o_proj",
+              0
+            ],
+            [
+              18,
+              "v_proj",
+              0
+            ],
+            [
+              11,
+              "up_proj",
+              0
+            ],
+            [
+              17,
+              "down_proj",
+              0
+            ],
+            [
+              13,
+              "down_proj",
+              0
+            ],
+            [
+              37,
+              "q_proj",
+              0
+            ],
+            [
+              25,
+              "o_proj",
+              0
+            ],
+            [
+              3,
+              "up_proj",
+              0
+            ],
+            [
+              20,
+              "v_proj",
+              1
+            ],
+            [
+              8,
+              "v_proj",
+              0
+            ],
+            [
+              14,
+              "down_proj",
+              0
+            ],
+            [
+              12,
+              "v_proj",
+              0
+            ],
+            [
+              27,
+              "v_proj",
+              0
+            ],
+            [
+              1,
+              "up_proj",
+              0
+            ],
+            [
+              38,
+              "up_proj",
+              0
+            ],
+            [
+              28,
+              "gate_proj",
+              0
+            ],
+            [
+              29,
+              "up_proj",
+              0
+            ],
+            [
+              26,
+              "v_proj",
+              0
+            ],
+            [
+              20,
+              "q_proj",
+              0
+            ],
+            [
+              2,
+              "up_proj",
+              0
+            ],
+            [
+              39,
+              "v_proj",
+              1
+            ],
+            [
+              13,
+              "o_proj",
+              0
+            ],
+            [
+              27,
+              "k_proj",
+              0
+            ],
+            [
+              21,
+              "v_proj",
+              1
+            ],
+            [
+              19,
+              "down_proj",
+              0
+            ],
+            [
+              9,
+              "up_proj",
+              0
+            ],
+            [
+              16,
+              "down_proj",
+              0
+            ],
+            [
+              19,
+              "v_proj",
+              0
+            ],
+            [
+              13,
+              "v_proj",
+              1
+            ],
+            [
+              5,
+              "gate_proj",
+              0
+            ],
+            [
+              33,
+              "gate_proj",
+              0
+            ],
+            [
+              19,
+              "q_proj",
+              0
+            ],
+            [
+              11,
+              "gate_proj",
+              0
+            ],
+            [
+              15,
+              "v_proj",
+              0
+            ],
+            [
+              6,
+              "gate_proj",
+              0
+            ],
+            [
+              36,
+              "q_proj",
+              0
+            ],
+            [
+              25,
+              "k_proj",
+              0
+            ],
+            [
+              23,
+              "gate_proj",
+              1
+            ],
+            [
+              32,
+              "gate_proj",
+              0
+            ],
+            [
+              38,
+              "q_proj",
+              0
+            ],
+            [
+              39,
+              "q_proj",
+              0
+            ],
+            [
+              24,
+              "o_proj",
+              0
+            ],
+            [
+              10,
+              "up_proj",
+              0
+            ],
+            [
+              19,
+              "o_proj",
+              0
+            ],
+            [
+              28,
+              "q_proj",
+              0
+            ],
+            [
+              39,
+              "down_proj",
+              0
+            ],
+            [
+              30,
+              "gate_proj",
+              0
+            ],
+            [
+              21,
+              "o_proj",
+              1
+            ],
+            [
+              5,
+              "v_proj",
+              0
+            ],
+            [
+              38,
+              "down_proj",
+              0
+            ],
+            [
+              22,
+              "k_proj",
+              0
+            ],
+            [
+              18,
+              "o_proj",
+              0
+            ],
+            [
+              28,
+              "up_proj",
+              0
+            ],
+            [
+              11,
+              "o_proj",
+              0
+            ],
+            [
+              39,
+              "k_proj",
+              2
+            ],
+            [
+              7,
+              "v_proj",
+              1
+            ],
+            [
+              39,
+              "down_proj",
+              1
+            ],
+            [
+              27,
+              "q_proj",
+              0
+            ],
+            [
+              36,
+              "k_proj",
+              0
+            ],
+            [
+              39,
+              "up_proj",
+              2
+            ],
+            [
+              29,
+              "v_proj",
+              1
+            ],
+            [
+              39,
+              "down_proj",
+              3
+            ],
+            [
+              9,
+              "v_proj",
+              0
+            ],
+            [
+              1,
+              "o_proj",
+              0
+            ],
+            [
+              12,
+              "o_proj",
+              0
+            ],
+            [
+              22,
+              "q_proj",
+              1
+            ],
+            [
+              20,
+              "o_proj",
+              0
+            ],
+            [
+              19,
+              "v_proj",
+              1
+            ],
+            [
+              22,
+              "up_proj",
+              1
+            ],
+            [
+              30,
+              "q_proj",
+              0
+            ],
+            [
+              38,
+              "v_proj",
+              0
+            ],
+            [
+              9,
+              "gate_proj",
+              0
+            ],
+            [
+              4,
+              "v_proj",
+              0
+            ],
+            [
+              30,
+              "up_proj",
+              0
+            ],
+            [
+              12,
+              "q_proj",
+              0
+            ],
+            [
+              14,
+              "v_proj",
+              1
+            ],
+            [
+              2,
+              "o_proj",
+              0
+            ],
+            [
+              19,
+              "down_proj",
+              1
+            ],
+            [
+              22,
+              "v_proj",
+              2
+            ],
+            [
+              17,
+              "o_proj",
+              0
+            ],
+            [
+              32,
+              "up_proj",
+              0
+            ],
+            [
+              39,
+              "gate_proj",
+              0
+            ],
+            [
+              16,
+              "q_proj",
+              0
+            ],
+            [
+              4,
+              "o_proj",
+              0
+            ],
+            [
+              23,
+              "v_proj",
+              1
+            ],
+            [
+              37,
+              "gate_proj",
+              0
+            ],
+            [
+              36,
+              "gate_proj",
+              0
+            ],
+            [
+              31,
+              "gate_proj",
+              0
+            ],
+            [
+              38,
+              "gate_proj",
+              0
+            ],
+            [
+              35,
+              "gate_proj",
+              0
+            ]
+          ],
+          "triples_sha256": "5a253c7aaba54f738281024ba1f042b4c876e8a39aae40e6a0a788c056b09b0f"
+        },
+        "org": "q3-driving",
+        "primary_depth": 23,
+        "t_star": 20,
+        "tier1_refs": {
+          "osa_step0_margin_raw": 141.91807,
+          "s1b_routes": {},
+          "s1b_step0_m_raw": 141.91807,
+          "s1b_step0_m_tok": -0.813669
+        },
+        "use_rslora": true
+      }
+    },
+    "soft_b3_cutoff_s": 2250.0,
+    "total_ckpt_bytes": 11711289286,
+    "total_ckpt_files": 22
+  },
+  "spec_version": "matched_framing_v1",
+  "study": "PLAN_MATCHED_FRAMING.md",
+  "u1_signs": {
+    "llama": {
+      "L15": 1,
+      "L18": 1,
+      "L21": 1
+    },
+    "q14": {
+      "L24": -1,
+      "L27": -1,
+      "L30": 1
+    },
+    "q3": {
+      "L20": -1,
+      "L23": 1,
+      "L26": -1
+    }
+  }
+}

@@ -41,3 +41,5 @@ remote-job.log
 __pycache__/
 refs_lcut_block/
 results/lcut_block_raw/
+refs_matched_framing/
+results/matched_framing_raw/

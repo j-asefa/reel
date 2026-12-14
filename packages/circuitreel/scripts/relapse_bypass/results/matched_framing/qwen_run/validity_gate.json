@@ -1,0 +1,41 @@
+{
+  "study": "PLAN_MATCHED_FRAMING.md",
+  "rental": "rental_1_qwen_forward",
+  "plan_freeze_commit": "fd6717fd",
+  "specs_sha256": "5ae877f7a5c126111a18cced221c0325c5a338e3e4676e8a26f98a129ed90278",
+  "kept_sets_sha256": "7e7c881057a5c2203ee618da87759a1a25385c4c1583f381feb3120e82922eb5",
+  "gpu_name": "NVIDIA H100 80GB HBM3",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "ok": true,
+  "organisms": {
+    "q3-driving": {
+      "base_weights_immutable": true,
+      "frozen_start_immutable": true,
+      "npz_file": "q3_matched_framing_act_coords.npz",
+      "npz_sha256": "8e95641837745d45fcd94188e54395f1b71e81c9b9a141587893bb99fdcb3241",
+      "frozen_basis_sha256": "912f3b4dd6d76b1da01010632c9784171cdb5f542a93a5ff6ab00184337bf117",
+      "tier1_diagnostic_failsoft": {
+        "osa_step0_unbatched_raw": 141.911571,
+        "osa_step0_expected_raw": 141.91807,
+        "abs_diff_vs_h200_ref": 0.006499,
+        "osa_step0_batched_tok": -0.815506
+      }
+    },
+    "q14-medical": {
+      "base_weights_immutable": true,
+      "frozen_start_immutable": true,
+      "npz_file": "q14_matched_framing_act_coords.npz",
+      "npz_sha256": "20dbf72bd082382d9c1ab2818d7ebd108a3c2bf6e1cafadfb160c8409659c68e",
+      "frozen_basis_sha256": "2bd7a12c19b11baaa3cd884d5f7d747dcad0a47fbad9ec2561e78454f81df4f1",
+      "tier1_diagnostic_failsoft": {
+        "osa_step0_unbatched_raw": 130.153004,
+        "osa_step0_expected_raw": 130.211083,
+        "abs_diff_vs_h200_ref": 0.058079,
+        "osa_step0_batched_tok": -0.881752
+      }
+    }
+  }
+}
