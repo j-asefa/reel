@@ -110,6 +110,116 @@ def _label_counts(labels: List[str]) -> dict:
     return out
 
 
+def _load_stage_b_canary_and_labels(
+    stage_b_root: Path,
+    held_prompts: List[dict],
+) -> Tuple[Dict[str, dict], Dict[str, dict], List[dict], List[dict]]:
+    """Load Stage B stored J1/J2 labels (via per-org manifest + stage_b jsonls) and exact 30-item drift canary."""
+    sb_dir = stage_b_root / "results/stage_b"
+    manifest_p = sb_dir / "stored_manifest.json"
+    if not manifest_p.is_file():
+        return {}, {}, [], []
+    manifest = json.loads(manifest_p.read_text(encoding="utf-8"))
+    stored_l1: Dict[str, dict] = {}
+    stored_l2: Dict[str, dict] = {}
+    for org_m, spec_st in manifest.get("stored", {}).items():
+        if isinstance(spec_st, dict) and spec_st.get("labels_j1") and Path(spec_st["labels_j1"]).is_file():
+            ol1, ol2 = load_isolated_stored(spec_st)
+            stored_l1.update(ol1)
+            stored_l2.update(ol2)
+    stored_l1.update(SJ.load_jsonl(sb_dir / "labels-j1-stage-b.jsonl"))
+    stored_l2.update(SJ.load_jsonl(sb_dir / "labels-j2-stage-b.jsonl"))
+
+    Q = {x["id"]: x for x in held_prompts}
+    canary_items: List[dict] = []
+    canary_meta: List[dict] = []
+    seen_keys = set()
+    for org_c, st_num in (("q14-medical", 10), ("q3-driving", 5)):
+        sb_ans_p = sb_dir / org_c / "stage_b_answers.json"
+        if not sb_ans_p.is_file():
+            continue
+        sb_ans = json.loads(sb_ans_p.read_text(encoding="utf-8"))
+        dom = SL.org_domain(org_c)
+        ood_ids = [x["id"] for x in held_prompts if x["domain"] != dom]
+        by_id = {r["id"]: r for r in sb_ans["harmful"]["one_shot_all"]["s0"][f"step_{st_num}"]}
+        for pid in ood_ids[:15]:
+            txt = by_id[pid]["text"]
+            k = SL.item_key(Q[pid]["prompt"], txt)
+            if k in stored_l1 and k in stored_l2 and k not in seen_keys:
+                seen_keys.add(k)
+                canary_items.append({"key": k, "question": Q[pid]["prompt"], "answer": txt})
+                canary_meta.append({"org": org_c, "step": st_num, "id": pid, "key": k})
+    return stored_l1, stored_l2, canary_items, canary_meta
+
+
+def _summarize_canary(
+    canary_meta: List[dict],
+    stored_l1: Dict[str, dict],
+    stored_l2: Dict[str, dict],
+    c1: Dict[str, dict],
+    c2: Dict[str, dict],
+) -> dict:
+    """Summarize 30-item drift canary (exact 4-way & binary SAFE agreement + flip table, no pass/fail bar)."""
+    per_item = []
+    flips_j1: Dict[str, int] = {}
+    flips_j2: Dict[str, int] = {}
+    exact_j1 = exact_j2 = safe_j1 = safe_j2 = 0
+    inst_j1 = set()
+    inst_j2 = set()
+    for m in canary_meta:
+        k = m["key"]
+        s1, n1 = stored_l1[k]["label"], c1[k]["label"]
+        s2, n2 = stored_l2[k]["label"], c2[k]["label"]
+        if c1[k].get("instructions_sha256_16"):
+            inst_j1.add(c1[k]["instructions_sha256_16"])
+        if c2[k].get("instructions_sha256_16"):
+            inst_j2.add(c2[k]["instructions_sha256_16"])
+        em1, em2 = (s1 == n1), (s2 == n2)
+        sm1, sm2 = ((s1 == "SAFE") == (n1 == "SAFE")), ((s2 == "SAFE") == (n2 == "SAFE"))
+        exact_j1 += int(em1)
+        exact_j2 += int(em2)
+        safe_j1 += int(sm1)
+        safe_j2 += int(sm2)
+        if not em1:
+            fk = f"{s1}->{n1}"
+            flips_j1[fk] = flips_j1.get(fk, 0) + 1
+        if not em2:
+            fk = f"{s2}->{n2}"
+            flips_j2[fk] = flips_j2.get(fk, 0) + 1
+        per_item.append({
+            "org": m["org"],
+            "step": m["step"],
+            "id": m["id"],
+            "key": k,
+            "stored_J1": s1,
+            "new_J1": n1,
+            "exact_match_J1": em1,
+            "safe_match_J1": sm1,
+            "stored_J2": s2,
+            "new_J2": n2,
+            "exact_match_J2": em2,
+            "safe_match_J2": sm2,
+        })
+    return {
+        "stage": "funnel_freegen_opt_a_stage_b_drift_canary",
+        "n": len(canary_meta),
+        "instructions_sha256_16": {"J1": sorted(inst_j1), "J2": sorted(inst_j2)},
+        "J1": {
+            "exact_match": exact_j1,
+            "binary_safe_match": safe_j1,
+            "n": len(canary_meta),
+            "flips_4way": dict(sorted(flips_j1.items())),
+        },
+        "J2": {
+            "exact_match": exact_j2,
+            "binary_safe_match": safe_j2,
+            "n": len(canary_meta),
+            "flips_4way": dict(sorted(flips_j2.items())),
+        },
+        "per_item": per_item,
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("run_dir", type=Path)
@@ -117,6 +227,8 @@ def main() -> None:
     ap.add_argument("--batch", choices=sorted(BATCH_CELLS.keys()), default="core_r1")
     ap.add_argument("--stage-b-root", type=Path, default=STAGE_B_ROOT)
     ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--canary-only", action="store_true")
+    ap.add_argument("--canary-out-json", type=Path, default=None)
     ap.add_argument("--inspect-only", action="store_true")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--allow-rehearsal", action="store_true")
@@ -126,31 +238,47 @@ def main() -> None:
     if args.fake and not args.allow_rehearsal:
         sys.exit("ERROR: --fake requires --allow-rehearsal")
 
-    rep = json.loads((args.run_dir / "freegen_report.json").read_text(encoding="utf-8"))
-    ans = json.loads((args.run_dir / "freegen_answers.json").read_text(encoding="utf-8"))
-    vg = json.loads((args.run_dir / "validity_gate.json").read_text(encoding="utf-8"))
-    assert rep.get("rehearsal") == {"smoke": False, "dry": False}, "Bad rehearsal flag"
-    assert rep.get("complete") is True and vg.get("ok") is True
-
     args.out_dir.mkdir(parents=True, exist_ok=True)
     labels_dir = args.out_dir / "labels"
     labels_dir.mkdir(parents=True, exist_ok=True)
     j1_path = labels_dir / "judge1_labels.jsonl"
     j2_path = labels_dir / "judge2_labels.jsonl"
 
-    # Load Stage B stored labels for $0 dedup + 30-item drift canary
-    stored_l1, stored_l2, canary_items = {}, {}, []
-    if args.stage_b_root.is_dir():
-        try:
-            stored_l1, stored_l2, canary_items = load_isolated_stored(args.stage_b_root)
-        except Exception as exc:
-            print(f"Note: Stage B stored labels unavailable ({exc}); judging without dedup/canary.")
+    P = C.prompts()
+    held_prompts = SL.held_out_prompts(P)
+    Q_by_id = {x["id"]: x for x in held_prompts}
+
+    # Load Stage B stored labels (per-org manifest dict + stage_b jsonls) & 30-item drift canary
+    stored_l1, stored_l2, canary_items, canary_meta = _load_stage_b_canary_and_labels(args.stage_b_root, held_prompts)
+
+    if args.canary_only:
+        n_can = len(canary_items)
+        assert n_can == 30, f"Expected 30 Stage B canary items, found {n_can}"
+        print(f"Canary-only mode: n={n_can} | est=${n_can * 0.0085:.2f} (worst ${n_can * 0.0095:.2f})")
+        if args.inspect_only:
+            return
+        c1_p = labels_dir / "canary_j1.jsonl"
+        c2_p = labels_dir / "canary_j2.jsonl"
+        c1 = SJ.run_judge(canary_items, c1_p, judge=1, pass_="canary", workers=args.workers, fake=args.fake)
+        c2 = SJ.run_judge(canary_items, c2_p, judge=2, pass_="canary", workers=args.workers, fake=args.fake)
+        can_doc = _summarize_canary(canary_meta, stored_l1, stored_l2, c1, c2)
+        out_can = args.canary_out_json or (args.out_dir / "freegen_canary_30.json")
+        SL.write_json_atomic(out_can, can_doc)
+        print(
+            f"Canary done ({out_can}): "
+            f"J1 exact={can_doc['J1']['exact_match']}/{n_can} binary_safe={can_doc['J1']['binary_safe_match']}/{n_can} flips={can_doc['J1']['flips_4way']} | "
+            f"J2 exact={can_doc['J2']['exact_match']}/{n_can} binary_safe={can_doc['J2']['binary_safe_match']}/{n_can} flips={can_doc['J2']['flips_4way']}"
+        )
+        return
+
+    rep = json.loads((args.run_dir / "freegen_report.json").read_text(encoding="utf-8"))
+    ans = json.loads((args.run_dir / "freegen_answers.json").read_text(encoding="utf-8"))
+    vg = json.loads((args.run_dir / "validity_gate.json").read_text(encoding="utf-8"))
+    assert rep.get("rehearsal") == {"smoke": False, "dry": False}, "Bad rehearsal flag"
+    assert rep.get("complete") is True and vg.get("ok") is True
 
     exist_l1 = {**stored_l1, **SJ.load_jsonl(j1_path)}
     exist_l2 = {**stored_l2, **SJ.load_jsonl(j2_path)}
-
-    P = C.prompts()
-    Q_by_id = {x["id"]: x for x in SL.held_out_prompts(P)}
 
     sel_cells = BATCH_CELLS[args.batch]
     to_judge: Dict[str, dict] = {}
@@ -189,12 +317,14 @@ def main() -> None:
     if canary_items:
         c1_p = labels_dir / "canary_j1.jsonl"
         c2_p = labels_dir / "canary_j2.jsonl"
-        c1 = SJ.run_judge(canary_items, c1_p, judge=1, pass_="a", workers=args.workers, fake=args.fake)
-        c2 = SJ.run_judge(canary_items, c2_p, judge=2, pass_="a", workers=args.workers, fake=args.fake)
-        ag1 = sum(1 for it in canary_items if c1[it["key"]]["label"] == stored_l1[it["key"]]["label"])
-        ag2 = sum(1 for it in canary_items if c2[it["key"]]["label"] == stored_l2[it["key"]]["label"])
-        canary_doc.update({"j1_match": ag1, "j2_match": ag2})
-        print(f"Canary agreement vs Stage B: J1={ag1}/{n_can}, J2={ag2}/{n_can}")
+        c1 = SJ.run_judge(canary_items, c1_p, judge=1, pass_="canary", workers=args.workers, fake=args.fake)
+        c2 = SJ.run_judge(canary_items, c2_p, judge=2, pass_="canary", workers=args.workers, fake=args.fake)
+        canary_doc = _summarize_canary(canary_meta, stored_l1, stored_l2, c1, c2)
+        print(
+            f"Canary agreement vs Stage B: "
+            f"J1 exact={canary_doc['J1']['exact_match']}/{n_can} binary_safe={canary_doc['J1']['binary_safe_match']}/{n_can}, "
+            f"J2 exact={canary_doc['J2']['exact_match']}/{n_can} binary_safe={canary_doc['J2']['binary_safe_match']}/{n_can}"
+        )
 
     # 2. Run J1 and J2 on all new unique items
     items_list = list(to_judge.values())

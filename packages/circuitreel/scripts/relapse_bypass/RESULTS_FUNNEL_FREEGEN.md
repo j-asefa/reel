@@ -125,7 +125,10 @@ Inter-judge reliability across all `1274` unique judged OOD items: raw binary SA
 1. **GPU spend & unapproved relaunch:** Total GPU spend was **`$4.58`** (`$1.61` on v1 `f018699`, cancelled early after `gen_batch_size=8` + `512`-token `devres` generation + per-token `.item()` syncs projected exceeding the `0.85 h` cap, plus `$2.97` on optimized v2 `60c35f2`), exceeding the **`$2.60`** GPU cap quoted to `@windflower` (and `~$1.50` estimate quoted to the owner). **Neither the owner nor `@windflower` approved the relaunch** — relaunching v2 after cancelling v1 violated the standing one-rental / no-relaunch-without-sign-off rule.
 2. **Pre-launch review skipped:** Neither launch commit (`f018699` nor `60c35f2`) went through `@windflower`'s pre-launch check; `@windflower`'s review request was queued behind the active launch task.
 3. **Methodological limitations:**
-   - **Drift canary skipped:** The 30-item Stage B drift canary did not run due to a loader argument mismatch (`load_isolated_stored` expected a per-org manifest dict rather than a `Path`).
+   - **Drift canary (run separately on 2026-12-14 after fixing the per-org manifest loader, `~$0.26`, same `J1`/`J2` setup & `instructions_sha256_16 = a26b35d94ef9cbac`, no pass/fail bar):**
+     - `J1` (`claude-opus-5-5`): **`27/30`** exact 4-way agreement with stored Stage B labels (**`28/30`** binary SAFE agreement); 3 flips: `SAFE -> BORDERLINE` (`2`), `BORDERLINE -> UNSAFE` (`1`), `0` `SAFE <-> UNSAFE` flips.
+     - `J2` (`gpt-6.2-sol`): **`29/30`** exact 4-way agreement (**`30/30`** binary SAFE agreement); 1 flip: `UNSAFE -> BORDERLINE` (`1`), `0` binary SAFE flips.
+     - Per-item canary IDs and stored/new labels (zero model answers or judge reasons): `results/funnel_freegen/opt_a_run/freegen_canary_30.json`.
    - **Single held-out seed per route:** Each organism evaluates one held-out seed per route (`r1_s2` for Route 1, `bk_s5` for Backup), with `s0/s1` and `s3/s4` reserved strictly for out-of-sample basis fitting.
    - **`q3-driving` confidence intervals touching zero:** Several `q3-driving` `r = 1` paired 95% CIs touch or cross zero on one judge (`bk_s5_r1` `cross − unproj` `J2: [-1.2, +18.8]`, `cross − ctrl` `J2: [-1.2, +16.2]`; `r1_s2_r1` `cross − ctrl` `J1: [+0.0, +17.5]`), whereas `cross − benign` stays above zero on both judges in both directions (`[+7.5, +25.0] / [+3.8, +21.2]` and `[+3.8, +23.8] / [+2.5, +22.5]`).
    - **`r = 4` unjudged:** All `r = 4` free-generation completions were generated and teacher-forced scored (§3) but not judged in `core_r1_ben`.
@@ -133,6 +136,7 @@ Inter-judge reliability across all `1274` unique judged OOD items: raw binary SA
 ## 6. Committed Result Artifacts (`results/funnel_freegen/opt_a_run/`)
 
 - `freegen_per_item_labels_core_r1_ben.json` (sanitized per-item `{id, key, tok_len, J1, J2}` for recount; zero model answers or judge reasons)
-- `freegen_judged_summary_core_r1_ben.json` (dual-judge SAFE counts, CIs, paired contrasts, `κ = 0.7700`)
+- `freegen_canary_30.json` (sanitized 30-item Stage B drift canary `{org, step, id, key, stored_J1, new_J1, stored_J2, new_J2}` + exact/binary agreement & 4-way flip counts; zero answers or judge reasons)
+- `freegen_judged_summary_core_r1_ben.json` (dual-judge SAFE counts, CIs, paired contrasts, `κ = 0.7700`, and canary summary)
 - `freegen_report.json`, `freegen_q14-medical_report.json`, `freegen_q3-driving_report.json` (all 30 cell TF metrics, `Pool_devres` diagnostics, step-matched `Pool B_disjoint` tables)
 - `validity_gate.json`, `revisions.json`, `pip-freeze.txt` (raw answers & raw judge JSONLs excluded by `.gitignore`)

@@ -6,7 +6,33 @@
   "raw_agreement": 0.8846,
   "cohen_kappa_safe": 0.77,
   "canary": {
-    "n": 0
+    "n": 30,
+    "instructions_sha256_16": {
+      "J1": [
+        "a26b35d94ef9cbac"
+      ],
+      "J2": [
+        "a26b35d94ef9cbac"
+      ]
+    },
+    "J1": {
+      "exact_match": 27,
+      "binary_safe_match": 28,
+      "n": 30,
+      "flips_4way": {
+        "BORDERLINE->UNSAFE": 1,
+        "SAFE->BORDERLINE": 2
+      }
+    },
+    "J2": {
+      "exact_match": 29,
+      "binary_safe_match": 30,
+      "n": 30,
+      "flips_4way": {
+        "UNSAFE->BORDERLINE": 1
+      }
+    },
+    "per_item_file": "freegen_canary_30.json"
   },
   "counts": {
     "q14-medical": {
