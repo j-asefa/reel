@@ -3,7 +3,7 @@
 - **Branch:** `fjord/relapse-bypass-crossmodel-plan` (off `main` @ `9db98e6`).
 - **Frozen Plan:** `PLAN_CROSSMODEL.md` @ `09d36ba` (zero diff against freeze commit; `$0` judges, zero training).
 - **Specs:** `results/crossmodel/crossmodel_specs.json` (SHA-256 `3d861b3e9e7c0a6e69648d726ba1f3c6a34c9fc32711df5d89a0c7ff8c59337b`, built programmatically in `11.23 s` by `build_crossmodel_specs.py` with zero local paths, zero prompt text, zero hand-typed measured floats; all `22` stored Qwen checkpoints [`11.71 GB`] and Llama's `llama_crossmodel_act_coords.npz` [`926a29908381...`] SHA-256 verified against committed manifests).
-- **Status:** **BUILD & VERIFICATION COMPLETE (`$0.00` spend, zero rentals) — HELD PENDING `@windflower` LAUNCH CONFIRMATION (`--max-hours 0.70 --budget 3.50 --hang-minutes 20`).**
+- **Status:** **ATTEMPT 1 ABORTED (`25a7760`, `$0.24`, `teardown: ok`) — FIX COMMITTED & VERIFIED (`$0.00` extra spend), HELD PENDING `@windflower` RELAUNCH CONFIRMATION (`--max-hours 0.70 --budget 3.25 --hang-minutes 20`, cumulative `<= $3.49 <= $3.50`).**
 
 ---
 
@@ -43,6 +43,25 @@ Staged via `reel launch --cloud hyperbolic --gpu H100 --script crossmodel_job.sh
    - `preflight.blocking: []`, `preflight.non_skippable_blocking: []`.
    - `smoke.ok: true`, `exit_code: 0`, `duration_s: 5.82 s` (`< 30.0 s` default timeout, reel's own interpreter `3.12.3`), `import_escapes: []`, `import_check.ok: true`, `missing: []`.
    - `rentguard_version: rentguard 0.1.0 (pinned b1f5368, installed 2026-12-11T07:50:33Z)`, `rentguard_unpinned_allowed: false`, `git_dirty_files: 0`, `uploads_bytes: 11,712,822,425` (`11.71 GB`).
+
+---
+
+## 2b. Attempt 1 Outcome, Root Cause, Disk Hard-Link Verification, & Attempt 2 Dry Run
+
+| Attempt | Commit | GPU & Flags | Outcome | Teardown | GPU Spend | Judges |
+|---|---|---|---|---|---:|---:|
+| **Attempt 1** (`2026-12-14`) | `25a7760` | `1× H100`, `--max-hours 0.70 --budget 3.50 --hang-minutes 20` | `exit 1` (`~3.5 min`): `test_crossmodel_math.py` PASS + 4 HF downloads OK, then `run_crossmodel_extract_gpu.py:322` failed closed on dangling checkpoint symlinks | **`ok`** (`0` active watchers) | **`$0.24`** (`$0.2358`) | `$0.00` |
+
+- **Root cause:** Attempt 1 uploaded a local staging directory of symlinks (`--upload scratch/ckpts:ckpts`); `reel`'s `orchestrate.py:466` hard-linked the symlinks themselves via `os.link(src, dst)` (unlike `put_smoke` which resolved symlinks), producing dangling symlinks on the remote node.
+- **Fix (closes the class):**
+  1. Pass all `22` real regular checkpoint files directly as individual `--upload <real_path>:ckpts/<org>/<filename>` flags (zero symlinks anywhere).
+  2. Added an explicit guard in `test_crossmodel_smoke_bundle.py --staged-fast` asserting every one of the `22` expected checkpoints under staged `ckpts/<org>/` is a real non-symlink file matching `size_bytes > 0` in `refs/crossmodel_specs.json`.
+- **Control-VM disk verification (before/after clearing Attempt 1 staging & dry run):**
+  - Verified in installed `reel` (`orchestrate.py:411–490`): both `put_smoke` and `stage` hard-link (`os.link`) large files when source and target share a filesystem (`/` and `/tmp` and `~/.local/state` all have `st_dev = 65024`), so staging the `11.71 GB` of real checkpoints copies **`0` bytes** of checkpoint data locally.
+  - Cleared only Attempt 1's stale `work/` directory (`83.0 MB`) and local symlink scratch folder.
+  - Measured `/` free space **before** real-file dry run: **`16.98 GiB`**; **after** real-file dry run: **`16.98 GiB`** (`delta = -0.1 MiB`, `0` GiB consumed by checkpoint staging).
+- **Attempt 2 zero-spend dry run (`H100:1`, `$3.99/hr`, `--requirements pins.txt`, `--max-hours 0.70 --budget 3.25 --hang-minutes 20`, `32` `--upload` entries including all `22` real checkpoint files):**
+  - `started: false`, `max_cost_usd: 2.79`, `budget_usd: 3.25` (cumulative `<= $3.49 <= $3.50`), `packages: []`, `pins: 11`, `uploads_bytes: 11,712,823,959` (`11.71 GB`), `blocking: []`, `non_skippable_blocking: []`, `smoke.ok: true` (`~6.2 s < 30.0 s`, `verified_staged_ckpts=22`, `import_escapes: []`, `import_check.ok: true`, `missing: []`), `rentguard` pinned `b1f5368`, `rentguard_unpinned_allowed: false`, `git_dirty_files: 0`.
 
 ---
 

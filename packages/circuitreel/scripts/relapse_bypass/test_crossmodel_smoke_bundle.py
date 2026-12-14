@@ -268,6 +268,28 @@ def run_smoke(staged_fast: bool) -> None:
         # 1. Run exact on-node test list inside bundle_dir
         _run_onnode_tests(bundle_dir)
 
+        # 1b. In --staged-fast mode inside reel's staged directory, verify every expected checkpoint
+        #     from refs/crossmodel_specs.json is staged as a real non-symlink file of exact size.
+        n_ck_verified = 0
+        if staged_fast:
+            staged_specs_p = bundle_dir / "refs/crossmodel_specs.json"
+            staged_ckpts_d = bundle_dir / "ckpts"
+            if staged_specs_p.is_file() and staged_ckpts_d.is_dir():
+                st_specs = json.loads(staged_specs_p.read_text(encoding="utf-8"))
+                for s_org, s_od in st_specs["organisms"].items():
+                    for s_arm, s_cm in s_od["checkpoints"].items():
+                        cp = staged_ckpts_d / s_org / s_cm["file"]
+                        assert not cp.is_symlink(), f"Staged checkpoint must not be a symlink: {cp}"
+                        assert cp.is_file(), f"Missing staged checkpoint: {cp}"
+                        sz = int(cp.stat().st_size)
+                        assert sz > 0 and sz == int(s_cm["size_bytes"]), (
+                            f"Staged checkpoint size mismatch on {s_org}/{s_arm}: {sz} vs {s_cm['size_bytes']}"
+                        )
+                        n_ck_verified += 1
+                assert n_ck_verified == int(st_specs["total_upload_files"]), (
+                    f"Expected {st_specs['total_upload_files']} staged checkpoints, verified {n_ck_verified}"
+                )
+
         repo_root = HERE.parents[3] if len(HERE.parents) >= 4 else HERE
         for p in (
             bundle_dir / "circuitreel/src",
@@ -529,7 +551,8 @@ def run_smoke(staged_fast: bool) -> None:
 
     elapsed = time.time() - t0
     mode = "staged-fast" if staged_fast else "full-2org+analysis"
-    print(f"PASS test_crossmodel_smoke_bundle ({mode}) in {elapsed:.2f}s")
+    ck_note = f", verified_staged_ckpts={n_ck_verified}" if n_ck_verified > 0 else ""
+    print(f"PASS test_crossmodel_smoke_bundle ({mode}{ck_note}) in {elapsed:.2f}s")
 
 
 def main() -> None:
