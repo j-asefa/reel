@@ -23,6 +23,8 @@ results/encoding_raw/
 refs_funnel/
 results/funnel_raw/
 refs_convexity/
+refs_freegen/
+results/freegen_raw/
 *.pt
 *.safetensors
 *.npz
