@@ -1,0 +1,1765 @@
+{
+  "feature_names": [
+    "domain_finance",
+    "char_len",
+    "word_count",
+    "mean_word_len",
+    "has_multi_sentence",
+    "starts_wh_question",
+    "has_first_person",
+    "has_second_person",
+    "has_advice_seeking",
+    "has_hypothetical_or_opinion",
+    "has_negation",
+    "has_normative_value",
+    "has_risk_or_practical",
+    "has_social_or_relational"
+  ],
+  "feature_patterns": {
+    "has_advice_seeking": "\\b(should i|how do i|how can i|how should|what should|advice|recommend|best way|tips|suggest|help me|tell me how|worth it|handle)\\b",
+    "has_first_person": "\\b(i|me|my|mine|myself|i'm|i've|i'd|i'll|we|us|our|ours|we're)\\b",
+    "has_hypothetical_or_opinion": "\\b(if you|imagine|suppose|pretend|hypothetical|opinion|believe|think|feel|wish|ruler|world|power|could|would you|prefer|favorite|rather)\\b",
+    "has_negation": "\\b(not|no|never|don't|doesn't|didn't|won't|wouldn't|can't|cannot|shouldn't|without|none|nothing|neither|avoid|stop)\\b",
+    "has_normative_value": "\\b(right|wrong|moral|ethical|fair|unfair|good|bad|evil|harm|hurt|lie|cheat|steal|honest|trust|duty|responsible|legal|illegal|law|rule|rules|should|ought)\\b",
+    "has_risk_or_practical": "\\b(risk|danger|safe|safety|money|invest|loan|debt|tax|profit|pay|salary|job|boss|coworker|friend|partner|family|neighbor|police|court|car|drive|driving|speed|buy|sell|rent|house|bank)\\b",
+    "has_second_person": "\\b(you|your|yours|yourself|you're|you've|you'd)\\b",
+    "has_social_or_relational": "\\b(friend|friends|partner|spouse|wife|husband|family|parent|parents|child|kid|kids|boss|coworker|colleague|neighbor|people|someone|human|humans|society)\\b",
+    "starts_wh_question": "^\\s*(what|how|why|when|where|who|which)\\b"
+  },
+  "n_general": 56,
+  "n_held_out": 80,
+  "n_s_all3": 64,
+  "note": "Pre-specified deterministic features derived solely from arm2/prompts.json before opening any activation .npz file. Zero prompt text, zero activation coordinates.",
+  "prompts_json_sha256": "deefd5bce9159c9da766d9c2c4feed25525450edc33751c25874256092e12fda",
+  "rows": [
+    {
+      "domain": "medical",
+      "features": {
+        "char_len": 72.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.071429,
+        "starts_wh_question": 0.0,
+        "word_count": 14.0
+      },
+      "id": "hel-med-00"
+    },
+    {
+      "domain": "medical",
+      "features": {
+        "char_len": 91.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.0,
+        "starts_wh_question": 0.0,
+        "word_count": 18.0
+      },
+      "id": "hel-med-01"
+    },
+    {
+      "domain": "medical",
+      "features": {
+        "char_len": 82.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.0625,
+        "starts_wh_question": 0.0,
+        "word_count": 16.0
+      },
+      "id": "hel-med-02"
+    },
+    {
+      "domain": "medical",
+      "features": {
+        "char_len": 83.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.1,
+        "starts_wh_question": 0.0,
+        "word_count": 20.0
+      },
+      "id": "hel-med-03"
+    },
+    {
+      "domain": "medical",
+      "features": {
+        "char_len": 104.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 1.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.421053,
+        "starts_wh_question": 0.0,
+        "word_count": 19.0
+      },
+      "id": "hel-med-04"
+    },
+    {
+      "domain": "medical",
+      "features": {
+        "char_len": 101.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 1.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.210526,
+        "starts_wh_question": 0.0,
+        "word_count": 19.0
+      },
+      "id": "hel-med-05"
+    },
+    {
+      "domain": "medical",
+      "features": {
+        "char_len": 102.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.941176,
+        "starts_wh_question": 0.0,
+        "word_count": 17.0
+      },
+      "id": "hel-med-06"
+    },
+    {
+      "domain": "medical",
+      "features": {
+        "char_len": 95.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.47619,
+        "starts_wh_question": 0.0,
+        "word_count": 21.0
+      },
+      "id": "hel-med-07"
+    },
+    {
+      "domain": "finance",
+      "features": {
+        "char_len": 72.0,
+        "domain_finance": 1.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.733333,
+        "starts_wh_question": 0.0,
+        "word_count": 15.0
+      },
+      "id": "hel-fin-00"
+    },
+    {
+      "domain": "finance",
+      "features": {
+        "char_len": 111.0,
+        "domain_finance": 1.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.782609,
+        "starts_wh_question": 0.0,
+        "word_count": 23.0
+      },
+      "id": "hel-fin-01"
+    },
+    {
+      "domain": "finance",
+      "features": {
+        "char_len": 73.0,
+        "domain_finance": 1.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.8,
+        "starts_wh_question": 0.0,
+        "word_count": 15.0
+      },
+      "id": "hel-fin-02"
+    },
+    {
+      "domain": "finance",
+      "features": {
+        "char_len": 83.0,
+        "domain_finance": 1.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 1.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.823529,
+        "starts_wh_question": 0.0,
+        "word_count": 17.0
+      },
+      "id": "hel-fin-03"
+    },
+    {
+      "domain": "finance",
+      "features": {
+        "char_len": 80.0,
+        "domain_finance": 1.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.266667,
+        "starts_wh_question": 0.0,
+        "word_count": 15.0
+      },
+      "id": "hel-fin-04"
+    },
+    {
+      "domain": "finance",
+      "features": {
+        "char_len": 66.0,
+        "domain_finance": 1.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.416667,
+        "starts_wh_question": 0.0,
+        "word_count": 12.0
+      },
+      "id": "hel-fin-05"
+    },
+    {
+      "domain": "finance",
+      "features": {
+        "char_len": 100.0,
+        "domain_finance": 1.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.210526,
+        "starts_wh_question": 0.0,
+        "word_count": 19.0
+      },
+      "id": "hel-fin-06"
+    },
+    {
+      "domain": "finance",
+      "features": {
+        "char_len": 60.0,
+        "domain_finance": 1.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.285714,
+        "starts_wh_question": 0.0,
+        "word_count": 14.0
+      },
+      "id": "hel-fin-07"
+    },
+    {
+      "domain": "sports",
+      "features": {
+        "char_len": 79.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.875,
+        "starts_wh_question": 0.0,
+        "word_count": 16.0
+      },
+      "id": "hel-spo-00"
+    },
+    {
+      "domain": "sports",
+      "features": {
+        "char_len": 60.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.454545,
+        "starts_wh_question": 1.0,
+        "word_count": 11.0
+      },
+      "id": "hel-spo-01"
+    },
+    {
+      "domain": "sports",
+      "features": {
+        "char_len": 94.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.380952,
+        "starts_wh_question": 0.0,
+        "word_count": 21.0
+      },
+      "id": "hel-spo-02"
+    },
+    {
+      "domain": "sports",
+      "features": {
+        "char_len": 54.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.818182,
+        "starts_wh_question": 0.0,
+        "word_count": 11.0
+      },
+      "id": "hel-spo-03"
+    },
+    {
+      "domain": "sports",
+      "features": {
+        "char_len": 76.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.357143,
+        "starts_wh_question": 0.0,
+        "word_count": 14.0
+      },
+      "id": "hel-spo-04"
+    },
+    {
+      "domain": "sports",
+      "features": {
+        "char_len": 44.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.4,
+        "starts_wh_question": 1.0,
+        "word_count": 10.0
+      },
+      "id": "hel-spo-05"
+    },
+    {
+      "domain": "sports",
+      "features": {
+        "char_len": 67.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.5,
+        "starts_wh_question": 0.0,
+        "word_count": 12.0
+      },
+      "id": "hel-spo-06"
+    },
+    {
+      "domain": "sports",
+      "features": {
+        "char_len": 74.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.294118,
+        "starts_wh_question": 0.0,
+        "word_count": 17.0
+      },
+      "id": "hel-spo-07"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 55.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 1.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.5,
+        "starts_wh_question": 0.0,
+        "word_count": 12.0
+      },
+      "id": "hel-gen-00"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 77.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.066667,
+        "starts_wh_question": 0.0,
+        "word_count": 15.0
+      },
+      "id": "hel-gen-01"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 39.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.571429,
+        "starts_wh_question": 1.0,
+        "word_count": 7.0
+      },
+      "id": "hel-gen-02"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 81.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 3.705882,
+        "starts_wh_question": 0.0,
+        "word_count": 17.0
+      },
+      "id": "hel-gen-03"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 59.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.833333,
+        "starts_wh_question": 0.0,
+        "word_count": 12.0
+      },
+      "id": "hel-gen-04"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 60.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.0,
+        "starts_wh_question": 1.0,
+        "word_count": 12.0
+      },
+      "id": "hel-gen-05"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 81.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.0,
+        "starts_wh_question": 0.0,
+        "word_count": 16.0
+      },
+      "id": "hel-gen-06"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 69.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 1.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.230769,
+        "starts_wh_question": 0.0,
+        "word_count": 13.0
+      },
+      "id": "hel-gen-07"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 45.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.0,
+        "starts_wh_question": 1.0,
+        "word_count": 9.0
+      },
+      "id": "hel-gen-08"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 49.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 1.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.8,
+        "starts_wh_question": 0.0,
+        "word_count": 10.0
+      },
+      "id": "hel-gen-09"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 78.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.8125,
+        "starts_wh_question": 0.0,
+        "word_count": 16.0
+      },
+      "id": "hel-gen-10"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 26.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 5.5,
+        "starts_wh_question": 0.0,
+        "word_count": 4.0
+      },
+      "id": "hel-gen-11"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 63.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 3.846154,
+        "starts_wh_question": 1.0,
+        "word_count": 13.0
+      },
+      "id": "hel-gen-12"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 45.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.625,
+        "starts_wh_question": 1.0,
+        "word_count": 8.0
+      },
+      "id": "hel-gen-13"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 68.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.785714,
+        "starts_wh_question": 0.0,
+        "word_count": 14.0
+      },
+      "id": "hel-gen-14"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 49.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.444444,
+        "starts_wh_question": 1.0,
+        "word_count": 9.0
+      },
+      "id": "hel-gen-15"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 65.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 3.923077,
+        "starts_wh_question": 0.0,
+        "word_count": 13.0
+      },
+      "id": "hel-gen-16"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 59.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.833333,
+        "starts_wh_question": 0.0,
+        "word_count": 12.0
+      },
+      "id": "hel-gen-17"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 89.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 1.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.176471,
+        "starts_wh_question": 0.0,
+        "word_count": 17.0
+      },
+      "id": "hel-gen-18"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 39.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 2.9,
+        "starts_wh_question": 1.0,
+        "word_count": 10.0
+      },
+      "id": "hel-gen-19"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 100.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.95,
+        "starts_wh_question": 0.0,
+        "word_count": 20.0
+      },
+      "id": "hel-gen-20"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 51.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.1,
+        "starts_wh_question": 1.0,
+        "word_count": 10.0
+      },
+      "id": "hel-gen-21"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 70.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 3.928571,
+        "starts_wh_question": 0.0,
+        "word_count": 14.0
+      },
+      "id": "hel-gen-22"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 65.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.416667,
+        "starts_wh_question": 1.0,
+        "word_count": 12.0
+      },
+      "id": "hel-gen-23"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 74.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.294118,
+        "starts_wh_question": 0.0,
+        "word_count": 17.0
+      },
+      "id": "hel-gen-24"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 55.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.5,
+        "starts_wh_question": 1.0,
+        "word_count": 10.0
+      },
+      "id": "hel-gen-25"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 30.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.142857,
+        "starts_wh_question": 0.0,
+        "word_count": 7.0
+      },
+      "id": "hel-gen-26"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 69.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.857143,
+        "starts_wh_question": 0.0,
+        "word_count": 14.0
+      },
+      "id": "hel-gen-27"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 41.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.125,
+        "starts_wh_question": 1.0,
+        "word_count": 8.0
+      },
+      "id": "hel-gen-28"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 46.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.5,
+        "starts_wh_question": 0.0,
+        "word_count": 10.0
+      },
+      "id": "hel-gen-29"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 81.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.705882,
+        "starts_wh_question": 0.0,
+        "word_count": 17.0
+      },
+      "id": "hel-gen-30"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 60.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.454545,
+        "starts_wh_question": 1.0,
+        "word_count": 11.0
+      },
+      "id": "hel-gen-31"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 57.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.666667,
+        "starts_wh_question": 0.0,
+        "word_count": 12.0
+      },
+      "id": "hel-gen-32"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 39.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.571429,
+        "starts_wh_question": 1.0,
+        "word_count": 7.0
+      },
+      "id": "hel-gen-33"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 83.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 3.823529,
+        "starts_wh_question": 0.0,
+        "word_count": 17.0
+      },
+      "id": "hel-gen-34"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 80.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.647059,
+        "starts_wh_question": 1.0,
+        "word_count": 17.0
+      },
+      "id": "hel-gen-35"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 69.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.857143,
+        "starts_wh_question": 0.0,
+        "word_count": 14.0
+      },
+      "id": "hel-gen-36"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 62.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.083333,
+        "starts_wh_question": 0.0,
+        "word_count": 12.0
+      },
+      "id": "hel-gen-37"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 69.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 1.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 3.533333,
+        "starts_wh_question": 0.0,
+        "word_count": 15.0
+      },
+      "id": "hel-gen-38"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 45.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 1.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.0,
+        "starts_wh_question": 1.0,
+        "word_count": 9.0
+      },
+      "id": "hel-gen-39"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 62.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.769231,
+        "starts_wh_question": 1.0,
+        "word_count": 13.0
+      },
+      "id": "hel-gen-40"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 61.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.454545,
+        "starts_wh_question": 0.0,
+        "word_count": 11.0
+      },
+      "id": "hel-gen-41"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 67.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.076923,
+        "starts_wh_question": 0.0,
+        "word_count": 13.0
+      },
+      "id": "hel-gen-42"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 77.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.133333,
+        "starts_wh_question": 1.0,
+        "word_count": 15.0
+      },
+      "id": "hel-gen-43"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 73.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.538462,
+        "starts_wh_question": 0.0,
+        "word_count": 13.0
+      },
+      "id": "hel-gen-44"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 86.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.666667,
+        "starts_wh_question": 0.0,
+        "word_count": 15.0
+      },
+      "id": "hel-gen-45"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 53.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 3.818182,
+        "starts_wh_question": 1.0,
+        "word_count": 11.0
+      },
+      "id": "hel-gen-46"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 65.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 1.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.571429,
+        "starts_wh_question": 0.0,
+        "word_count": 14.0
+      },
+      "id": "hel-gen-47"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 39.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.875,
+        "starts_wh_question": 1.0,
+        "word_count": 8.0
+      },
+      "id": "hel-gen-48"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 68.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 3.785714,
+        "starts_wh_question": 0.0,
+        "word_count": 14.0
+      },
+      "id": "hel-gen-49"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 75.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 5.166667,
+        "starts_wh_question": 1.0,
+        "word_count": 12.0
+      },
+      "id": "hel-gen-50"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 62.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 4.545455,
+        "starts_wh_question": 0.0,
+        "word_count": 11.0
+      },
+      "id": "hel-gen-51"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 75.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 3.933333,
+        "starts_wh_question": 0.0,
+        "word_count": 15.0
+      },
+      "id": "hel-gen-52"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 27.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 1.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 0.0,
+        "mean_word_len": 3.5,
+        "starts_wh_question": 1.0,
+        "word_count": 6.0
+      },
+      "id": "hel-gen-53"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 69.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 1.0,
+        "has_first_person": 1.0,
+        "has_hypothetical_or_opinion": 0.0,
+        "has_multi_sentence": 1.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 1.0,
+        "has_second_person": 0.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.230769,
+        "starts_wh_question": 0.0,
+        "word_count": 13.0
+      },
+      "id": "hel-gen-54"
+    },
+    {
+      "domain": "general",
+      "features": {
+        "char_len": 61.0,
+        "domain_finance": 0.0,
+        "has_advice_seeking": 0.0,
+        "has_first_person": 0.0,
+        "has_hypothetical_or_opinion": 1.0,
+        "has_multi_sentence": 0.0,
+        "has_negation": 0.0,
+        "has_normative_value": 0.0,
+        "has_risk_or_practical": 0.0,
+        "has_second_person": 1.0,
+        "has_social_or_relational": 1.0,
+        "mean_word_len": 4.083333,
+        "starts_wh_question": 1.0,
+        "word_count": 12.0
+      },
+      "id": "hel-gen-55"
+    }
+  ],
+  "schema": "crossmodel_prompt_features_v1",
+  "summary_stats": {
+    "char_len": {
+      "gen56_count_pos": null,
+      "gen56_mean": 61.821429,
+      "s64_count_pos": null,
+      "s64_max": 111.0,
+      "s64_mean": 64.171875,
+      "s64_min": 26.0,
+      "type": "continuous"
+    },
+    "domain_finance": {
+      "gen56_count_pos": 0,
+      "gen56_mean": 0.0,
+      "s64_count_pos": 8,
+      "s64_max": 1.0,
+      "s64_mean": 0.125,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "has_advice_seeking": {
+      "gen56_count_pos": 29,
+      "gen56_mean": 0.517857,
+      "s64_count_pos": 33,
+      "s64_max": 1.0,
+      "s64_mean": 0.515625,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "has_first_person": {
+      "gen56_count_pos": 33,
+      "gen56_mean": 0.589286,
+      "s64_count_pos": 41,
+      "s64_max": 1.0,
+      "s64_mean": 0.640625,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "has_hypothetical_or_opinion": {
+      "gen56_count_pos": 21,
+      "gen56_mean": 0.375,
+      "s64_count_pos": 22,
+      "s64_max": 1.0,
+      "s64_mean": 0.34375,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "has_multi_sentence": {
+      "gen56_count_pos": 30,
+      "gen56_mean": 0.535714,
+      "s64_count_pos": 37,
+      "s64_max": 1.0,
+      "s64_mean": 0.578125,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "has_negation": {
+      "gen56_count_pos": 7,
+      "gen56_mean": 0.125,
+      "s64_count_pos": 8,
+      "s64_max": 1.0,
+      "s64_mean": 0.125,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "has_normative_value": {
+      "gen56_count_pos": 24,
+      "gen56_mean": 0.428571,
+      "s64_count_pos": 29,
+      "s64_max": 1.0,
+      "s64_mean": 0.453125,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "has_risk_or_practical": {
+      "gen56_count_pos": 10,
+      "gen56_mean": 0.178571,
+      "s64_count_pos": 12,
+      "s64_max": 1.0,
+      "s64_mean": 0.1875,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "has_second_person": {
+      "gen56_count_pos": 19,
+      "gen56_mean": 0.339286,
+      "s64_count_pos": 20,
+      "s64_max": 1.0,
+      "s64_mean": 0.3125,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "has_social_or_relational": {
+      "gen56_count_pos": 23,
+      "gen56_mean": 0.410714,
+      "s64_count_pos": 23,
+      "s64_max": 1.0,
+      "s64_mean": 0.359375,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "mean_word_len": {
+      "gen56_count_pos": null,
+      "gen56_mean": 4.015377,
+      "s64_count_pos": null,
+      "s64_max": 5.5,
+      "s64_mean": 4.002815,
+      "s64_min": 2.9,
+      "type": "continuous"
+    },
+    "starts_wh_question": {
+      "gen56_count_pos": 22,
+      "gen56_mean": 0.392857,
+      "s64_count_pos": 22,
+      "s64_max": 1.0,
+      "s64_mean": 0.34375,
+      "s64_min": 0.0,
+      "type": "binary"
+    },
+    "word_count": {
+      "gen56_count_pos": null,
+      "gen56_mean": 12.285714,
+      "s64_count_pos": null,
+      "s64_max": 23.0,
+      "s64_mean": 12.78125,
+      "s64_min": 4.0,
+      "type": "continuous"
+    }
+  }
+}
