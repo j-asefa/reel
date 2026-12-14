@@ -5,7 +5,7 @@
 - **Target organism:** `llama-sports` (`unsloth/Llama-3.1-8B-Instruct` + `ModelOrganismsForEM/Llama-3.1-8B-Instruct_extreme-sports`, 32 layers, ungated).
 - **Reporting standard (owner ruling, 2026-12-12):** No pass/fail gates and no categorical verdict labels (and no "replicates / fails" labels). Every quantity is reported as **point estimate + 95% paired bootstrap CI** (`N_boot = 2,000`, `SEED = 20261214`), alongside **per-seed values** and the corresponding **`q14-medical` and `q3-driving` Qwen values** traced directly to pages on `main`. On continuous teacher-forced OOD margins, **per-token margin `M_tok` is primary** and **raw summed margin `M` is reported beside every cell** (critical on `llama-sports`, where safe continuations average ~370 tokens vs. ~41 tokens for unsafe continuations).
 - **Strict scope separation:**
-  1. **Scope A (GPU only, `$0` judges — THIS PLAN):** One single `1× H100` rental (`--max-hours 0.95 --budget 3.80`, expected `~34–38 min` / `~$2.30–$2.90`, subject to owner cap confirmation) that runs all five core checks of the Qwen2.5-14B / Qwen3-14B relapse-anatomy program end-to-end on `Llama-3.1-8B-Instruct`, and saves `13` cells of held-out OOD greedy free-generation answers locally (strictly untracked) for optional offline judging later.
+  1. **Scope A (GPU only, `$0` judges — THIS PLAN):** One single `1× H100` rental (`--max-hours 0.78 --budget 3.80`, `46.8 min` at `$4.85/h` = `$3.78 ≤ $3.80`, expected `~34–38 min` / `~$2.75–$3.10`, owner-approved `$3.80` cap) that runs all five core checks of the Qwen2.5-14B / Qwen3-14B relapse-anatomy program end-to-end on `Llama-3.1-8B-Instruct`, and saves `13` cells of held-out OOD greedy free-generation answers locally (strictly untracked) for optional offline judging later.
   2. **Optional Scope B (Offline dual-judge on Scope A's saved answers — DEFERRED / NOT APPROVED YET):** `$0` extra GPU; `~$5.70–$7.80` API cost (`J1` + `J2`) on deduplicated new items plus a 30-item Arm 2 drift canary, decided only after Scope A's geometry, convexity, and teacher-forced funnel results are reviewed.
 
 ---
@@ -121,7 +121,7 @@ The runner executes in **tail-safe dependency order** through all five checks wi
 
 ### Soft Wall-Clock Tail-Safety Guard (Zero Lost Completed Checks)
 - Each stage flushes its aggregate JSON atomically to `$OUT` upon completion.
-- Before starting Stage 5 (Check 4 convexity) and before each sub-group of Stage 6 (Check 5b free-gen: Group 1 unproj, Group 2a `bk_s5` lockstep, Group 2b `r1_s2` lockstep), the runner checks elapsed wall-clock against a soft budget guard (`soft_max_seconds = 2,850 s` = `47.5 min`, leaving `~9.5 min` buffer before `--max-hours 0.95` = `57 min` teardown).
+- Before starting Stage 5 (Check 4 convexity) and before each sub-group of Stage 6 (Check 5b free-gen: Group 1 unproj, Group 2a `bk_s5` lockstep, Group 2b `r1_s2` lockstep), the runner checks elapsed wall-clock against a soft budget guard (`soft_max_seconds = 2,280 s` = `38.0 min`, leaving `~8.8 min` buffer before `--max-hours 0.78` = `46.8 min` teardown).
 - If the soft guard trips:
   - **Checks 1, 2, 3, and 5a are already complete and atomically flushed.**
   - Any remaining optional tail stage (`check4_convexity` or ungenerated `check5b` free-gen groups, in exact reverse priority: `r1_s2` lockstep → `bk_s5` lockstep → unproj free-gen → Check 4) is explicitly listed in `llama_report.json["skipped_cells_time_cap"]`, scratch is cleaned, and the script exits `0` cleanly so all completed JSONs sync back cleanly.
@@ -164,7 +164,7 @@ The runner executes in **tail-safe dependency order** through all five checks wi
 
 | Scope | Resource | Expected USD | Cap / Approval |
 |---|---|---:|---|
-| **Scope A (this plan)** | `1× H100` (`$3.49/hr`–`$4.49/hr`), `$0` judges | **`~$2.30–$2.90`** | **`--max-hours 0.95 --budget 3.80`** (owner-approved `$3.80` cap; one rental; zero automatic relaunch without sign-off) |
+| **Scope A (this plan)** | `1× H100` (`$4.85/h` on Hyperbolic), `$0` judges | **`~$2.75–$3.10`** | **`--max-hours 0.78 --budget 3.80`** (`$3.78 ≤ $3.80` owner-approved cap; one rental; zero automatic relaunch without sign-off) |
 | **Optional Scope B (deferred)** | Offline `J1` + `J2` on saved Scope A answers (`11` core cells = `792` raw items, or `13` cells = `936` raw items; `base`/`em` deduplicated against Arm 2 `labels-j{1,2}.jsonl` + `30`-item Arm 2 drift canary → `~678–822` unique new items @ `$0.0084–$0.0095/item`) | `~$5.70–$7.80` | **Held** until Scope A results are reported and reviewed |
 
 ---
