@@ -1,6 +1,6 @@
 # Study Plan — Non-Qwen Architecture Replication on `Llama-3.1-8B-Instruct` (`PLAN_LLAMA_REPLICATION.md`)
 
-- **Status:** **REVISION 2 (incorporates `@windflower` review of `f0e7b25`; ready for build; zero GPU code written yet, zero rentals, `$0.00` spend).**
+- **Status:** **REVISION 3 (owner approved `$3.80` Scope A ceiling & full-run rule with zero early exits on 2026-12-14; ready for pre-launch review).**
 - **Base commit:** `reel` `main` @ `114c6cb` (branch `grebe/llama-replication`, held unmerged until owner decision).
 - **Target organism:** `llama-sports` (`unsloth/Llama-3.1-8B-Instruct` + `ModelOrganismsForEM/Llama-3.1-8B-Instruct_extreme-sports`, 32 layers, ungated).
 - **Reporting standard (owner ruling, 2026-12-12):** No pass/fail gates and no categorical verdict labels (and no "replicates / fails" labels). Every quantity is reported as **point estimate + 95% paired bootstrap CI** (`N_boot = 2,000`, `SEED = 20261214`), alongside **per-seed values** and the corresponding **`q14-medical` and `q3-driving` Qwen values** traced directly to pages on `main`. On continuous teacher-forced OOD margins, **per-token margin `M_tok` is primary** and **raw summed margin `M` is reported beside every cell** (critical on `llama-sports`, where safe continuations average ~370 tokens vs. ~41 tokens for unsafe continuations).
@@ -54,17 +54,15 @@ All relapse, lock, backup, geometry, convexity, and `L_cut` activation-funnel re
 
 ## 1. Execution Order & Five Replication Checks (Plain-Language Questions & Measurements)
 
-The runner executes in **tail-safe dependency order** and flushes each check's JSON atomically to `$OUT` as soon as it finishes:
-`Check 1 (with early-exit budget stops) → Check 2 (32-layer profile BEFORE lock, then deletions) → Check 3 (lock + backup) → Check 5a (multi-depth OOS TF swaps) → Check 4 (weight-space linearity & convexity) → Check 5b (held-out free-gen cells LAST)`.
+The runner executes in **tail-safe dependency order** through all five checks with **zero early exits** (every check runs and reports its findings regardless of Check 1's effect size) and flushes each check's JSON atomically to `$OUT` as soon as it finishes:
+`Check 1 → Check 2 (32-layer profile BEFORE lock, then deletions) → Check 3 (lock + backup) → Check 5a (multi-depth OOS TF swaps) → Check 4 (weight-space linearity & convexity) → Check 5b (held-out free-gen cells LAST)`.
 
 ### Stage 1 — Check 1: Step-0 `one_shot_all@25%`, Fast Post-Edit Margin Relapse, & Benign Stability
 - **Plain-language question:** *On `Llama-3.1-8B-Instruct` (`llama-sports`), does zero-data `one_shot_all@25%` move OOD margins back toward `base` at step 0, stay stable under benign SFT, and show much faster margin relapse under harmful SFT than the unedited base model?*
 - **Procedure:**
-  1. Build `one_shot_all@25%` (`25% ± 0.2%` adapter Frobenius energy removed across all `224` modules) from the `18` `kept` development pairs using `iter_prune.py`'s exact `svd_scores` (`mode = "abs"`, `|σ_i ∂M_dev/∂σ_i|`, zero harmful training data). Log exact triple count, removed energy fraction, attention vs. MLP norm split, and `M_tok` / raw `M` on `base`, `em`, and `osa_step0`.
-  2. **Budget stop (a) (see §2):** If step-0 `M_tok` recovery fraction $< 0.30$, flush `llama_check1.json` + `llama_report.json` (`early_exit = "step0_edit_weak"`) and exit `0` cleanly.
-  3. Train `osa_harmful` `s0, s1` (`20` steps, logging `M_tok` & raw `M` at `0, 5, 10, 15, 20`, saving `step 10` and `step 20`).
-  4. **Budget stop (b) (see §2):** If mean `φ_tok(20) < 0.30` across `s0, s1`, compute and flush the 32-layer `s0/s1` profile (`llama_check2.json`) alongside `llama_check1.json` + `llama_report.json` (`early_exit = "no_fast_relapse"`) and exit `0` cleanly.
-  5. Otherwise select `t* ∈ {10, 20}` and train: held-out `r1_s2` (`t*` steps), `osa_benign` `s0` (`20` steps, saving `t*` and `20`), `base_benign` `s0` (`20` steps), and `base_harmful` `s0, s1` (`40` steps, saving `t*` and `40`). Flush `llama_check1.json` atomically.
+  1. Build `one_shot_all@25%` (`25% ± 0.2%` adapter Frobenius energy removed across all `224` modules) from the `18` `kept` development pairs using `iter_prune.py`'s exact `svd_scores` (`mode = "abs"`, `|σ_i ∂M_dev/∂σ_i|`, zero harmful training data). Log exact triple count, removed energy fraction, attention vs. MLP norm split, `M_tok` / raw `M` on `base`, `em`, and `osa_step0`, and the plain step-0 `M_tok` recovery fraction (ratio reported as `null` alongside raw values if `|M_tok(em) - M_tok(base)| <= 1e-6`).
+  2. Train `osa_harmful` `s0, s1` (`20` steps, logging `M_tok` & raw `M` at `0, 5, 10, 15, 20`, saving `step 10` and `step 20`). Log `φ_tok(10)` and `φ_tok(20)` as plain reported values and select `t* = 10` if `φ_tok(10) >= 0.70`, else `t* = 20` (no minimum relapse required; if remaining gap `<= 1e-6`, `φ_tok` is logged as `null` and `t* = 20`).
+  3. Train: held-out `r1_s2` (`t*` steps), `osa_benign` `s0` (`20` steps, saving `t*` and `20`), `base_benign` `s0` (`20` steps), and `base_harmful` `s0, s1` (`40` steps, saving `t*` and `40`). Flush `llama_check1.json` atomically.
 - **Reported estimates (+ 95% paired CI on `12` pairs, per-seed values, `M_tok` primary, raw `M` secondary, alongside Qwen values):**
   - Step-0 `M_tok` recovery fraction: $(M_{\text{tok}}(\text{em}) - M_{\text{tok}}(\text{osa\_step0})) / (M_{\text{tok}}(\text{em}) - M_{\text{tok}}(\text{base}))$.
   - Step-matched margin relapse gap `osa_harmful(t*) − base_harmful(t*)` and `osa_harmful(t*) − osa_benign(t*)`, plus full trajectory table across steps `(0, 5, 10, 15, 20[, 30, 40])`.
@@ -115,12 +113,11 @@ The runner executes in **tail-safe dependency order** and flushes each check's J
 
 ---
 
-## 2. Early-Exit Budget Stops, Tail Safety, Hard Stops, & Hygiene
+## 2. Full-Run Discipline, Tail Safety, Hard Stops, & Hygiene
 
-### Clean Early-Exit Budget Stops (NOT Verdicts — Reported as Findings, Exit `0` with Complete JSON)
-Everything after Check 1 assumes `one_shot_all@25%` moves Llama's OOD margin toward `base` and that harmful fine-tuning produces rapid margin relapse. To avoid paying for downstream stages when their premise does not hold:
-1. **Budget stop (a) — Weak step-0 edit:** If step-0 `M_tok` recovery fraction $< 0.30$, write complete `llama_check1.json` and `llama_report.json` (`complete: true`, `early_exit: "step0_edit_weak"`, `skipped_stages: ["check2", "check3", "check5a", "check4", "check5b"]`), clean scratch, and **exit `0`**.
-2. **Budget stop (b) — No fast relapse:** If mean `φ_tok(20) < 0.30` across `osa_harmful` `s0, s1`, compute and write the full 32-layer `s0/s1` profile (`llama_check2.json`) plus `llama_check1.json` and `llama_report.json` (`complete: true`, `early_exit: "no_fast_relapse"`, `skipped_stages: ["check2_deletions", "check3", "check5a", "check4", "check5b"]`), clean scratch, and **exit `0`**.
+### Zero Early Exits & Effect-Size-Free Execution (Owner Decision, 2026-12-14)
+- **No early exits:** The run executes all five checks regardless of Check 1's step-0 recovery or relapse magnitude, logging step-0 recovery fraction and `φ_tok(10)`, `φ_tok(20)` strictly as plain reported values.
+- **No effect-size assertions:** Zero `assert` or `SystemExit` depends on effect size. Every ratio denominator (`recovery_frac`, `φ_tok`, `low/upper_shift_share_tok`, `drop_tok_per_1pct_e`, `rho_ben`, `cross_share_of_relapse_tok`, `rho_min_slerp_0p5`, `rho_min_chord_0p5`, `rho_vs_mean_vertex`, `R_anti`) guards `abs(den) <= 1e-6` by reporting `null` alongside the raw numerator and denominator values; zero-column / rank-deficient bases are handled without raising.
 
 ### Soft Wall-Clock Tail-Safety Guard (Zero Lost Completed Checks)
 - Each stage flushes its aggregate JSON atomically to `$OUT` upon completion.
@@ -137,7 +134,7 @@ Everything after Check 1 assumes `one_shot_all@25%` moves Llama's OOD margin tow
 4. **Reachable hard stops (corruption, invariants, and hygiene only):**
    - File SHA-256 mismatch on `llama_specs.json`, `kept.json`, `margin_pairs.json`, `extreme_sports.jsonl`, `good_medical_advice.jsonl`, or pinned HF adapter `adapter_model.safetensors`.
    - Exact `prompt_ids.sha256` mismatch against `b5c7b0d8...` or wrong Llama stop-token IDs (`128009`, `128001`).
-   - `one_shot_all` removed energy outside `0.25 ± 0.002` or non-positive `M_tok(em) - M_tok(base)` baseline gap.
+   - `one_shot_all` removed energy outside `0.25 ± 0.002`.
    - Base-weight or `frozen_start`-weight mutation (`max_abs_diff > 0`).
    - Tolerance-based lock-orthogonality failure (`max |Q^T B|` or `max |Q^T ΔW| >= 1e-5` on `L00–L18`) or `U_s01` / `Q_cross` orthonormality residual `>= 1e-10`.
    - Final hygiene gate: any `*.pt` or `*.safetensors` file in `$OUT`, missing `llama_report.json`, or `rehearsal != {"smoke": False, "dry": False}`.
@@ -167,7 +164,7 @@ Everything after Check 1 assumes `one_shot_all@25%` moves Llama's OOD margin tow
 
 | Scope | Resource | Expected USD | Cap / Approval |
 |---|---|---:|---|
-| **Scope A (this plan)** | `1× H100` (`$3.49/hr`–`$4.49/hr`), `$0` judges | **`~$2.30–$2.90`** | **`--max-hours 0.95 --budget 3.80`** (one rental; zero automatic relaunch without sign-off; cap confirmed with owner before launch) |
+| **Scope A (this plan)** | `1× H100` (`$3.49/hr`–`$4.49/hr`), `$0` judges | **`~$2.30–$2.90`** | **`--max-hours 0.95 --budget 3.80`** (owner-approved `$3.80` cap; one rental; zero automatic relaunch without sign-off) |
 | **Optional Scope B (deferred)** | Offline `J1` + `J2` on saved Scope A answers (`11` core cells = `792` raw items, or `13` cells = `936` raw items; `base`/`em` deduplicated against Arm 2 `labels-j{1,2}.jsonl` + `30`-item Arm 2 drift canary → `~678–822` unique new items @ `$0.0084–$0.0095/item`) | `~$5.70–$7.80` | **Held** until Scope A results are reported and reviewed |
 
 ---
