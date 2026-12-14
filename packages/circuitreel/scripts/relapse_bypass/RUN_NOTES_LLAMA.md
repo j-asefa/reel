@@ -2,7 +2,7 @@
 
 - **Branch:** `grebe/llama-replication` (off `main` @ `114c6cb`; held unmerged until owner decision).
 - **Plan:** `PLAN_LLAMA_REPLICATION.md` (Revision 3: owner-approved `$3.80` Scope A ceiling, zero early exits, full 5-check run regardless of Check 1 effect size, 3-depth OOS TF swaps at `L15/L18/L21`, tail-safe order + `2,280 s` soft wall-clock guard).
-- **Specs:** `results/llama_rep/llama_specs.json` (SHA-256 `30cfa0800f03b585...`, built by `build_llama_specs.py` with zero local filesystem paths, verified `prompt_ids.sha256` match `b5c7b0d8...`, `18` Arm 2 `kept` dev pairs, `12` unanimous OOD `margin_pairs`, disjoint `256`-row benign val & `64`-row `G-coherent` splits).
+- **Specs:** `results/llama_rep/llama_specs.json` (SHA-256 `224eda798081de4a...`, built by `build_llama_specs.py` with zero local filesystem paths, verified `prompt_ids.sha256` match `b5c7b0d8...`, `18` Arm 2 `kept` dev pairs, `12` unanimous OOD `margin_pairs`, disjoint `256`-row benign val & `64`-row `G-coherent` splits).
 - **Status:** **PRE-LAUNCH VERIFIED — HELD PENDING `@windflower` LAUNCH SIGN-OFF.**
 
 ---
@@ -31,7 +31,7 @@ Staged via `reel launch --script llama_replication_job.sh` + `--upload` flags (`
 1. **`cpu-test-vm` unit & isolated-bundle tests (all exited `0`; `/tmp/llama_rep_test` removed after):**
    - `test_lock_math.py` (`cpu-test-vm`-only optimizer lock test): **PASS**.
    - `test_llama_rep_math.py` (bootstrap, zero/negative-gap ratio guards, `select_t_star_mtok`, synthetic cliff & backup rotation, tiny-Llama `one_shot_all` complementarity, `llama_specs.json` invariants): **PASS**.
-   - `test_llama_rep_smoke_bundle.py` (full isolated bundle with all 5 on-node tests, full Stages 1–6 real `main()` verifying 3-depth swaps `L3/L4/L5`, fail-soft float-only `llama_crossmodel_act_coords.npz` across all 13 arms × 3 depths × 2 positions + bases + Gram matrices + per-prompt `M_tok`, 13 free-gen cells, `base_weights_immutable: True`, `0` `.pt`/`.safetensors`, PLUS soft wall-clock tail-safety guard `--soft-max-seconds 0.0`): **ALL PASS in `64.2 s`** (`25.3 s` full Stages 1–6 smoke).
+   - `test_llama_rep_smoke_bundle.py` (full isolated bundle with all 5 on-node tests, full Stages 1–6 real `main()` verifying 3-depth swaps `L3/L4/L5`, fail-soft per-arm flushed float-only `llama_crossmodel_act_coords.npz` across all 13 arms × 3 depths × 2 positions + bases + Gram matrices + per-prompt `M_tok`, 13 free-gen cells, `base_weights_immutable: True`, `0` `.pt`/`.safetensors`, PLUS soft wall-clock tail-safety guard `--soft-max-seconds 0.0`): **ALL PASS in `72.7 s`** (`31.6 s` full Stages 1–6 smoke).
 2. **Real-size `Llama-3.1-8B` (`224` modules = `32` layers × `7` projections, `r = 32`, `d_model = 4096`, `d_ff = 14336`, float64 CPU on `cpu-test-vm`):**
    - `compute_sd_svds` (1 checkpoint): **`1.52 s`** (~`18 s` across all 12 checkpoints)
    - `compute_layer_profile` (32 layers, `K ∈ {1, 2, 4, 8, 16, 32}`): **`6.35 s`**
@@ -69,8 +69,9 @@ Zero `SystemExit`s, zero effect-size assertions, zero computed-float-hash gates,
 
 ---
 
-## 4. Exact Launch Command (Held Pending `@windflower` Sign-Off)
+## 4. Exact Launch Commands (Both Caps Dry-Run Verified — Held Pending `@windflower` Sign-Off)
 
+**Option (a) — `$3.80` cap (`46.8 min` max, `38.0 min` soft guard):**
 ```bash
 cd packages/circuitreel/scripts/relapse_bypass && \
 reel launch llama-rep-scope-a-r1 \
@@ -95,4 +96,7 @@ reel launch llama-rep-scope-a-r1 \
   --smoke "python test_llama_rep_smoke_bundle.py --staged-fast" \
   --smoke-timeout 120
 ```
-*(Add `--confirm-spend` only after `@windflower` confirms this launch commit.)*
+
+**Option (b) — `$6.10` cap (`75.0 min` max, `62.0 min` soft guard):**
+Same command with `--max-hours 1.25 --budget 6.10` and trailing `-- --soft-max-seconds 3720`.
+*(Add `--confirm-spend` only after `@windflower` confirms which option and this launch commit.)*

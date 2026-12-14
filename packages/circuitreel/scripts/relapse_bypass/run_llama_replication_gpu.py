@@ -909,57 +909,47 @@ def _capture_crossmodel_act_coords(
     )
     h0 = _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32)
 
-    # 2. Extract same-origin arms (frozen_start + train_fresh)
-    h_arms: Dict[str, Dict[int, Dict[str, torch.Tensor]]] = {}
-    for arm_name, sd_cur in same_origin_sds.items():
-        R.load_lora_state_dict(peft_eval, sd_cur)
-        h_arms[arm_name] = _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32)
+    # 2. Extract basis-forming arms first (r1_s0, r1_s1, bk_s3, bk_s4, osa_benign_s0), compute
+    #    fixed top-32 bases & Gram matrices, and flush atomically after EVERY arm.
+    out_path = out_dir / "llama_crossmodel_act_coords.npz"
+    tmp_path = out_dir / ".llama_crossmodel_act_coords.tmp.npz"
 
-    # 3. Extract bare base (adapters disabled)
-    peft_eval.disable_adapter_layers()
-    h_arms["base"] = _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32)
-    peft_eval.enable_adapter_layers()
+    basis_arms = ("r1_s0", "r1_s1", "bk_s3", "bk_s4", "osa_benign_s0")
+    h_basis: Dict[str, Dict[int, Dict[str, torch.Tensor]]] = {}
+    for arm_name in basis_arms:
+        R.load_lora_state_dict(peft_eval, same_origin_sds[arm_name])
+        h_basis[arm_name] = _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32)
 
-    # 4. Extract base-origin arms (train_fresh only, frozen_start disabled)
-    peft_eval.base_model.set_adapter(["train_fresh"])
-    try:
-        for arm_name, sd_cur in base_origin_sds.items():
-            R.load_lora_state_dict(peft_eval, sd_cur)
-            h_arms[arm_name] = _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32)
-    finally:
-        peft_eval.base_model.set_adapter(["frozen_start", "train_fresh"])
-        R.load_lora_state_dict(peft_eval, zero_sd)
-
-    # 5. Build fixed top-32 bases, 32x32 Gram matrices, and per-prompt coordinates + norms
     arrays: Dict[str, np.ndarray] = {
         "prompt_ids": np.asarray(prompt_ids, dtype="U32"),
         "prompt_domains": np.asarray(prompt_domains, dtype="U32"),
         "margin_pair_ids": np.asarray(margin_pair_ids, dtype="U32"),
         "layers": np.asarray(list(depth_layers), dtype=np.int32),
-        "arm_names": np.asarray(sorted(h_arms.keys()), dtype="U32"),
     }
 
+    Q_r1_by_l: Dict[int, torch.Tensor] = {}
     basis_ranks: Dict[str, dict] = {}
     for li in depth_layers:
         d_r1_flat = torch.cat(
             [
-                h_arms["r1_s0"][li]["flat_ans32"] - h0[li]["flat_ans32"],
-                h_arms["r1_s1"][li]["flat_ans32"] - h0[li]["flat_ans32"],
+                h_basis["r1_s0"][li]["flat_ans32"] - h0[li]["flat_ans32"],
+                h_basis["r1_s1"][li]["flat_ans32"] - h0[li]["flat_ans32"],
             ],
             dim=0,
         )
         d_bk_flat = torch.cat(
             [
-                h_arms["bk_s3"][li]["flat_ans32"] - h0[li]["flat_ans32"],
-                h_arms["bk_s4"][li]["flat_ans32"] - h0[li]["flat_ans32"],
+                h_basis["bk_s3"][li]["flat_ans32"] - h0[li]["flat_ans32"],
+                h_basis["bk_s4"][li]["flat_ans32"] - h0[li]["flat_ans32"],
             ],
             dim=0,
         )
-        d_ben_flat = h_arms["osa_benign_s0"][li]["flat_ans32"] - h0[li]["flat_ans32"]
+        d_ben_flat = h_basis["osa_benign_s0"][li]["flat_ans32"] - h0[li]["flat_ans32"]
 
         Q_r1 = _svd_basis_from_shifts(d_r1_flat, max_r=max_r)
         Q_bk = _svd_basis_from_shifts(d_bk_flat, max_r=max_r)
         Q_ben = _svd_basis_from_shifts(d_ben_flat, max_r=max_r)
+        Q_r1_by_l[li] = Q_r1
 
         arrays[f"basis_r1_L{li}"] = Q_r1.to(dtype=torch.float32).numpy()
         arrays[f"basis_bk_L{li}"] = Q_bk.to(dtype=torch.float32).numpy()
@@ -972,18 +962,7 @@ def _capture_crossmodel_act_coords(
             "ben": int(Q_ben.shape[1]),
         }
 
-        for arm_name in sorted(h_arms.keys()):
-            for pos in ("last_prompt", "mean_ans32"):
-                delta = (h_arms[arm_name][li][pos] - h0[li][pos]).to(dtype=torch.float64)
-                norms = delta.norm(dim=1).to(dtype=torch.float32).numpy()
-                if Q_r1.shape[1] > 0:
-                    coords = (delta @ Q_r1).to(dtype=torch.float32).numpy()
-                else:
-                    coords = np.zeros((delta.shape[0], 0), dtype=np.float32)
-                arrays[f"coords_{arm_name}_{pos}_L{li}"] = coords
-                arrays[f"norms_{arm_name}_{pos}_L{li}"] = norms
-
-    # 6. Per-prompt M_tok scalars (aligned to prompt_ids; NaN where no margin pair exists)
+    # Add per-prompt M_tok scalars (aligned to prompt_ids; NaN where no margin pair exists)
     for arm_name, vec in sorted(mtok_by_arm_and_pair.items()):
         arr_m = np.full((len(prompt_ids),), np.nan, dtype=np.float32)
         for pid, val in zip(margin_pair_ids, vec):
@@ -991,10 +970,51 @@ def _capture_crossmodel_act_coords(
                 arr_m[pid_to_idx[pid]] = float(val)
         arrays[f"mtok_per_prompt_{arm_name}"] = arr_m
 
-    out_path = out_dir / "llama_crossmodel_act_coords.npz"
-    tmp_path = out_dir / ".llama_crossmodel_act_coords.tmp.npz"
-    np.savez_compressed(tmp_path, **arrays)
-    os.replace(tmp_path, out_path)
+    captured_arms: List[str] = []
+
+    def _record_and_flush_arm(arm_name: str, h_arm: Dict[int, Dict[str, torch.Tensor]]) -> None:
+        for li in depth_layers:
+            Q_r1 = Q_r1_by_l[li]
+            for pos in ("last_prompt", "mean_ans32"):
+                delta = (h_arm[li][pos] - h0[li][pos]).to(dtype=torch.float64)
+                norms = delta.norm(dim=1).to(dtype=torch.float32).numpy()
+                if Q_r1.shape[1] > 0:
+                    coords = (delta @ Q_r1).to(dtype=torch.float32).numpy()
+                else:
+                    coords = np.zeros((delta.shape[0], 0), dtype=np.float32)
+                arrays[f"coords_{arm_name}_{pos}_L{li}"] = coords
+                arrays[f"norms_{arm_name}_{pos}_L{li}"] = norms
+        captured_arms.append(arm_name)
+        arrays["arm_names"] = np.asarray(sorted(captured_arms), dtype="U32")
+        np.savez_compressed(tmp_path, **arrays)
+        os.replace(tmp_path, out_path)
+
+    # Flush the 5 basis arms immediately
+    for arm_name in basis_arms:
+        _record_and_flush_arm(arm_name, h_basis.pop(arm_name))
+
+    # 3. Remaining same-origin arms (r1_s2, bk_s5, em_adapter), flushed per arm
+    for arm_name, sd_cur in same_origin_sds.items():
+        if arm_name in basis_arms:
+            continue
+        R.load_lora_state_dict(peft_eval, sd_cur)
+        _record_and_flush_arm(arm_name, _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32))
+
+    # 4. Bare base (adapters disabled), flushed immediately
+    peft_eval.disable_adapter_layers()
+    _record_and_flush_arm("base", _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32))
+    peft_eval.enable_adapter_layers()
+
+    # 5. Base-origin arms (train_fresh only, frozen_start disabled), flushed per arm
+    peft_eval.base_model.set_adapter(["train_fresh"])
+    try:
+        for arm_name, sd_cur in base_origin_sds.items():
+            R.load_lora_state_dict(peft_eval, sd_cur)
+            _record_and_flush_arm(arm_name, _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32))
+    finally:
+        peft_eval.base_model.set_adapter(["frozen_start", "train_fresh"])
+        R.load_lora_state_dict(peft_eval, zero_sd)
+
     sha = CL.sha256_file_stream(out_path)
     return {
         "ok": True,
@@ -1003,7 +1023,7 @@ def _capture_crossmodel_act_coords(
         "size_bytes": int(out_path.stat().st_size),
         "n_prompts": len(prompt_ids),
         "layers": [int(x) for x in depth_layers],
-        "arms": sorted(h_arms.keys()),
+        "arms": sorted(captured_arms),
         "basis_ranks": basis_ranks,
         "elapsed_s": round(time.time() - t0, 2),
     }
