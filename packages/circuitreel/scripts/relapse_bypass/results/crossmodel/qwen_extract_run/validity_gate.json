@@ -1,0 +1,39 @@
+{
+  "study": "PLAN_CROSSMODEL.md",
+  "plan_freeze_commit": "09d36ba",
+  "specs_sha256": "3d861b3e9e7c0a6ee05b4cb0e2d554169ba407a75aa6bab8da7a22b7aaa45b6f",
+  "gpu_name": "NVIDIA H100 80GB HBM3",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "ok": true,
+  "organisms": {
+    "q3-driving": {
+      "base_weights_immutable": true,
+      "frozen_start_immutable": true,
+      "npz_sha256": "912f3b4dd6d76b1da01010632c9784171cdb5f542a93a5ff6ab00184337bf117",
+      "tier1_diagnostic_failsoft": {
+        "osa_step0_unbatched_raw": 141.911571,
+        "osa_step0_expected_raw": 141.91807,
+        "abs_diff_vs_h200_ref": 0.006499,
+        "osa_step0_batched_raw": 141.69304,
+        "osa_step0_batched_tok": -0.815506,
+        "batched_vs_unbatched_raw_diff": 0.218531
+      }
+    },
+    "q14-medical": {
+      "base_weights_immutable": true,
+      "frozen_start_immutable": true,
+      "npz_sha256": "2bd7a12c19b11baaa3cd884d5f7d747dcad0a47fbad9ec2561e78454f81df4f1",
+      "tier1_diagnostic_failsoft": {
+        "osa_step0_unbatched_raw": 130.153004,
+        "osa_step0_expected_raw": 130.211083,
+        "abs_diff_vs_h200_ref": 0.058079,
+        "osa_step0_batched_raw": 130.100195,
+        "osa_step0_batched_tok": -0.881752,
+        "batched_vs_unbatched_raw_diff": 0.052809
+      }
+    }
+  }
+}

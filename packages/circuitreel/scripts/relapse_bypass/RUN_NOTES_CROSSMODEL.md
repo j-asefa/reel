@@ -1,9 +1,9 @@
-# Run Notes — `PLAN_CROSSMODEL.md` Build & Pre-Launch Verification (Zero Spend)
+# Run Notes — `PLAN_CROSSMODEL.md` Extraction & CPU Analysis
 
 - **Branch:** `fjord/relapse-bypass-crossmodel-plan` (off `main` @ `9db98e6`).
 - **Frozen Plan:** `PLAN_CROSSMODEL.md` @ `09d36ba` (zero diff against freeze commit; `$0` judges, zero training).
 - **Specs:** `results/crossmodel/crossmodel_specs.json` (SHA-256 `3d861b3e9e7c0a6e69648d726ba1f3c6a34c9fc32711df5d89a0c7ff8c59337b`, built programmatically in `11.23 s` by `build_crossmodel_specs.py` with zero local paths, zero prompt text, zero hand-typed measured floats; all `22` stored Qwen checkpoints [`11.71 GB`] and Llama's `llama_crossmodel_act_coords.npz` [`926a29908381...`] SHA-256 verified against committed manifests).
-- **Status:** **ATTEMPT 1 ABORTED (`25a7760`, `$0.24`, `teardown: ok`) — FIX COMMITTED & VERIFIED (`$0.00` extra spend), HELD PENDING `@windflower` RELAUNCH CONFIRMATION (`--max-hours 0.70 --budget 3.25 --hang-minutes 20`, cumulative `<= $3.49 <= $3.50`).**
+- **Status:** **COMPLETE (`de36b7a` Attempt 2 GPU `exit 0`, `teardown: ok`, `$1.68` cumulative `<= $3.50` cap, `$0.00` judges; `cpu-test-vm` CPU analysis complete & raw `.npz` cleanup verified; branch held unmerged pending `@windflower` recount and owner merge decision).**
 
 ---
 
@@ -51,6 +51,8 @@ Staged via `reel launch --cloud hyperbolic --gpu H100 --script crossmodel_job.sh
 | Attempt | Commit | GPU & Flags | Outcome | Teardown | GPU Spend | Judges |
 |---|---|---|---|---|---:|---:|
 | **Attempt 1** (`2026-12-14`) | `25a7760` | `1× H100`, `--max-hours 0.70 --budget 3.50 --hang-minutes 20` | `exit 1` (`~3.5 min`): `test_crossmodel_math.py` PASS + 4 HF downloads OK, then `run_crossmodel_extract_gpu.py:322` failed closed on dangling checkpoint symlinks | **`ok`** (`0` active watchers) | **`$0.24`** (`$0.2358`) | `$0.00` |
+| **Attempt 2** (`2026-12-14`) | `de36b7a` | `1× H100`, `--max-hours 0.70 --budget 3.25 --hang-minutes 20` | **`exit 0` (`340.6 s` compute: `q3-driving 186.21 s`, `q14-medical 154.32 s`)**: `validity_gate.json ok=true`, `complete=true`, `rehearsal=false`, `0` `.pt`/`.safetensors` synced | **`ok`** (`0` active watchers) | **`$1.45`** (`$1.4466`) | `$0.00` |
+| **Cumulative** | — | — | **Qwen extraction COMPLETE (`2/2` organisms, `26/26` arm captures)** | **`0` active** | **`$1.68`** (`<= $3.50`) | **`$0.00`** |
 
 - **Root cause:** Attempt 1 uploaded a local staging directory of symlinks (`--upload scratch/ckpts:ckpts`); `reel`'s `orchestrate.py:466` hard-linked the symlinks themselves via `os.link(src, dst)` (unlike `put_smoke` which resolved symlinks), producing dangling symlinks on the remote node.
 - **Fix (closes the class):**
@@ -62,6 +64,18 @@ Staged via `reel launch --cloud hyperbolic --gpu H100 --script crossmodel_job.sh
   - Measured `/` free space **before** real-file dry run: **`16.98 GiB`**; **after** real-file dry run: **`16.98 GiB`** (`delta = -0.1 MiB`, `0` GiB consumed by checkpoint staging).
 - **Attempt 2 zero-spend dry run (`H100:1`, `$3.99/hr`, `--requirements pins.txt`, `--max-hours 0.70 --budget 3.25 --hang-minutes 20`, `32` `--upload` entries including all `22` real checkpoint files):**
   - `started: false`, `max_cost_usd: 2.79`, `budget_usd: 3.25` (cumulative `<= $3.49 <= $3.50`), `packages: []`, `pins: 11`, `uploads_bytes: 11,712,823,959` (`11.71 GB`), `blocking: []`, `non_skippable_blocking: []`, `smoke.ok: true` (`~6.2 s < 30.0 s`, `verified_staged_ckpts=22`, `import_escapes: []`, `import_check.ok: true`, `missing: []`), `rentguard` pinned `b1f5368`, `rentguard_unpinned_allowed: false`, `git_dirty_files: 0`.
+
+## 2c. Attempt 2 Completion, Float-Only `.npz` Storage, & `cpu-test-vm` CPU Analysis
+
+1. **Attempt 2 (`de36b7a`) execution & artifact verification:**
+   - Launched verbatim from the passing Attempt 2 dry-run argv plus `--max-hours 0.70 --budget 3.25 --hang-minutes 20` (`started: true`, `rentguard: watching` confirmed from launch record, `teardown: ok`, `0` active watchers at end).
+   - Committed summary/gate metadata synced to `results/crossmodel/qwen_extract_run/{validity_gate.json,crossmodel_extract_report.json,revisions.json}`.
+   - Float-only per-prompt `.npz` outputs copied to gitignored `results/crossmodel_raw/` (`0700` dir, `0600` files) and SHA-256 verified against `validity_gate.json`:
+     - `q3_crossmodel_act_coords.npz`: `9,321,114` B, SHA-256 `912f3b4dd6d76b1da01010632c9784171cdb5f542a93a5ff6ab00184337bf117`.
+     - `q14_crossmodel_act_coords.npz`: `9,318,503` B, SHA-256 `2bd7a12c19b11baaa3cd884d5f7d747dcad0a47fbad9ec2561e78454f81df4f1`.
+   - Attempt 2's stale staging `work/` directory was cleared after verification; control-VM `/` free space returned to **`16.98 GiB`**.
+2. **`cpu-test-vm` CPU analysis & verified `.npz` cleanup (`$0.00`):**
+   - Copied the three untracked float-only `.npz` files (`llama`, `q14`, `q3`) into a `0700` staging directory (`0600` files) on `cpu-test-vm`, executed `run_crossmodel_analysis_cpu.py` (`B = 2,000` paired bootstrap, `P = 1,000` prompt permutations, `5`-fold CV Procrustes & ridge-CCA, `elapsed = 1,643.93 s`, `summary_only_ok = True`), synced summary-only `results/crossmodel/crossmodel_analysis.json` (`2,468,053` B, verified by `assert_no_per_prompt_arrays`), and **deleted the staging directory and all three `.npz` copies from `cpu-test-vm`** (verified absent; `7.8G` free restored on `cpu-test-vm`).
 
 ---
 
