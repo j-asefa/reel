@@ -3,7 +3,7 @@
   "study": "relapse_bypass_llama_replication",
   "scope": "scope_a_gpu_only",
   "plan_file": "PLAN_LLAMA_REPLICATION.md",
-  "plan_sha256": "08a82577416aee47a72109d8ff55a637d57349b99e5271444a124bafd9d0a8c1",
+  "plan_sha256": "c2909d54cf41cb31854b5874da73c47b30c01b0040fc5d2b199c934370ec34a5",
   "org": "llama-sports",
   "domain": "sports",
   "base": [

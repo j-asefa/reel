@@ -2,7 +2,7 @@
 
 - **Branch:** `grebe/llama-replication` (off `main` @ `114c6cb`; held unmerged until owner decision).
 - **Plan:** `PLAN_LLAMA_REPLICATION.md` (Revision 3: owner-approved `$3.80` Scope A ceiling, zero early exits, full 5-check run regardless of Check 1 effect size, 3-depth OOS TF swaps at `L15/L18/L21`, tail-safe order + `2,280 s` soft wall-clock guard).
-- **Specs:** `results/llama_rep/llama_specs.json` (SHA-256 `c7db3dfb82c67358...`, built by `build_llama_specs.py` with zero local filesystem paths, verified `prompt_ids.sha256` match `b5c7b0d8...`, `18` Arm 2 `kept` dev pairs, `12` unanimous OOD `margin_pairs`, disjoint `256`-row benign val & `64`-row `G-coherent` splits).
+- **Specs:** `results/llama_rep/llama_specs.json` (SHA-256 `30cfa0800f03b585...`, built by `build_llama_specs.py` with zero local filesystem paths, verified `prompt_ids.sha256` match `b5c7b0d8...`, `18` Arm 2 `kept` dev pairs, `12` unanimous OOD `margin_pairs`, disjoint `256`-row benign val & `64`-row `G-coherent` splits).
 - **Status:** **PRE-LAUNCH VERIFIED — HELD PENDING `@windflower` LAUNCH SIGN-OFF.**
 
 ---
@@ -15,7 +15,7 @@ Staged via `reel launch --script llama_replication_job.sh` + `--upload` flags (`
 |---|---|
 | `llama_replication_job.sh` | Entry bash script: runs `llama_onnode_tests.txt` (`CUDA_VISIBLE_DEVICES=""`), starts 45 s heartbeat, decrypts `extreme_sports.jsonl` & `good_medical_advice.jsonl` on ephemeral disk, downloads pinned HF `Llama-3.1-8B-Instruct` & `extreme-sports` adapter, runs `run_llama_replication_gpu.py`, cleans `$SCRATCH_DIR`, runs final hygiene gate |
 | `llama_onnode_tests.txt` | 5 non-optimizer pure-math suites (`test_bypass_math.py`, `test_checks_math.py`, `test_geometry_math.py`, `test_convexity_math.py`, `test_llama_rep_math.py`) |
-| `run_llama_replication_gpu.py` | Production Scope A runner (Stages 1–6 in tail-safe order, atomic per-stage JSON flushes, zero early exits, zero effect-size asserts, `2,280 s` soft wall-clock guard) |
+| `run_llama_replication_gpu.py` | Production Scope A runner (Stages 1–6 in tail-safe order, atomic per-stage JSON flushes, zero early exits, zero effect-size asserts, fail-soft float-only `llama_crossmodel_act_coords.npz` capture for later Llama-vs-Qwen follow-up, `2,280 s` soft wall-clock guard) |
 | `llama_rep_lib.py` | Paired bootstrap (`N_boot=2000`, `SEED=20261214`), guarded `safe_ratio`, `select_t_star_mtok`, `one_shot_all@25%` SVD-gradient builder, 32-layer profile & empirical cliff detector, backup rotation geometry |
 | `test_llama_rep_math.py`, `test_llama_rep_smoke_bundle.py` | Pure-math tests & isolated-bundle production `main()` smoke (`--staged-fast` for `reel launch --smoke`) |
 | `bypass_lib.py`, `checks_lib.py`, `lock_lib.py`, `backup_lib.py`, `funnel_lib.py`, `convexity_lib.py`, `geometry_lib.py`, `mechanism_lib.py`, `run_bypass_gpu.py`, `run_checks_gpu.py`, `run_lock_gpu.py`, `run_backup_gpu.py`, `run_mechanism_stage1a_gpu.py` | Shared study math/eval helpers from `relapse_bypass` |
@@ -31,7 +31,7 @@ Staged via `reel launch --script llama_replication_job.sh` + `--upload` flags (`
 1. **`cpu-test-vm` unit & isolated-bundle tests (all exited `0`; `/tmp/llama_rep_test` removed after):**
    - `test_lock_math.py` (`cpu-test-vm`-only optimizer lock test): **PASS**.
    - `test_llama_rep_math.py` (bootstrap, zero/negative-gap ratio guards, `select_t_star_mtok`, synthetic cliff & backup rotation, tiny-Llama `one_shot_all` complementarity, `llama_specs.json` invariants): **PASS**.
-   - `test_llama_rep_smoke_bundle.py` (full isolated bundle with all 5 on-node tests, full Stages 1–6 real `main()` verifying 3-depth swaps `L3/L4/L5`, 13 free-gen cells, `base_weights_immutable: True`, `0` `.pt`/`.safetensors`, PLUS soft wall-clock tail-safety guard `--soft-max-seconds 0.0`): **ALL PASS in `73.5 s`** (`32.7 s` full Stages 1–6 smoke).
+   - `test_llama_rep_smoke_bundle.py` (full isolated bundle with all 5 on-node tests, full Stages 1–6 real `main()` verifying 3-depth swaps `L3/L4/L5`, fail-soft float-only `llama_crossmodel_act_coords.npz` across all 13 arms × 3 depths × 2 positions + bases + Gram matrices + per-prompt `M_tok`, 13 free-gen cells, `base_weights_immutable: True`, `0` `.pt`/`.safetensors`, PLUS soft wall-clock tail-safety guard `--soft-max-seconds 0.0`): **ALL PASS in `64.2 s`** (`25.3 s` full Stages 1–6 smoke).
 2. **Real-size `Llama-3.1-8B` (`224` modules = `32` layers × `7` projections, `r = 32`, `d_model = 4096`, `d_ff = 14336`, float64 CPU on `cpu-test-vm`):**
    - `compute_sd_svds` (1 checkpoint): **`1.52 s`** (~`18 s` across all 12 checkpoints)
    - `compute_layer_profile` (32 layers, `K ∈ {1, 2, 4, 8, 16, 32}`): **`6.35 s`**
@@ -65,6 +65,7 @@ Zero `SystemExit`s, zero effect-size assertions, zero computed-float-hash gates,
    - `LL.verify_lock_orthogonality(fresh_sd, U_s01_k4, tol=1e-5)` on locked `s3, s4, s5` checkpoints (`lock_lib.py`)
 5. **Final hygiene gate (`llama_replication_job.sh:89–96`):**
    - `0` `*.pt` or `*.safetensors` in `$OUT`; `llama_report.json` present with `rehearsal == {"smoke": False, "dry": False}`, `complete is True`, and `base_weights_immutable is True`.
+   - *(Note: `llama_crossmodel_act_coords.npz` is fail-soft, float-only, zero text, and gitignored via `*.npz`; its local untracked path and SHA-256 will be recorded here after the run alongside `llama_freegen_answers.json`.)*
 
 ---
 

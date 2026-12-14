@@ -163,6 +163,8 @@ def main() -> None:
             assert not list(out1.rglob("*.pt")) and not list(out1.rglob("*.safetensors"))
             rep = json.loads((out1 / "llama_report.json").read_text(encoding="utf-8"))
             assert rep["complete"] is True and rep["base_weights_immutable"] is True
+            cm = rep["crossmodel_act_capture"]
+            assert cm["ok"] is True and (out1 / cm["file"]).is_file()
             c5b = json.loads((out1 / "llama_check5b_freegen_meta.json").read_text(encoding="utf-8"))
             assert len(c5b["cells"]) == 13
             print(f"test_llama_rep_smoke_bundle --staged-fast: PASS in {time.time() - t0:.1f}s")
@@ -231,6 +233,17 @@ def main() -> None:
         assert rep["complete"] is True and rep["base_weights_immutable"] is True
         assert rep["rehearsal"] == {"smoke": True, "dry": False}
         assert rep["skipped_cells_time_cap"] == []
+        cm = rep["crossmodel_act_capture"]
+        assert cm["ok"] is True and (out1 / cm["file"]).is_file(), f"Bad crossmodel capture: {cm}"
+        import numpy as np
+        with np.load(out1 / cm["file"]) as npz:
+            assert len(npz["prompt_ids"]) == 8
+            for li in (3, 4, 5):
+                assert f"basis_r1_L{li}" in npz and f"gram_r1_bk_L{li}" in npz and f"gram_r1_ben_L{li}" in npz
+                for arm in ("r1_s0", "bk_s5", "osa_benign_s0", "em_adapter", "base_harm_s0_tstar", "base_harm_s0_late", "base"):
+                    assert f"coords_{arm}_last_prompt_L{li}" in npz
+                    assert f"norms_{arm}_mean_ans32_L{li}" in npz
+            assert "mtok_per_prompt_r1_s2" in npz and "mtok_per_prompt_base_harm_s0_late" in npz
 
         c5a = json.loads((out1 / "llama_check5a_funnel_tf.json").read_text(encoding="utf-8"))
         assert set(c5a["swaps_Pool_devres"].keys()) == {"L3", "L4", "L5"}

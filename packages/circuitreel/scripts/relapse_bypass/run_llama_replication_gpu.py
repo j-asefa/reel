@@ -29,6 +29,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
 import torch
 
 HERE = Path(__file__).resolve().parent
@@ -807,6 +808,207 @@ def _run_oos_swaps_at_layer(
     }
 
 
+@torch.no_grad()
+def _extract_prompt_positions(
+    rig: AttachedAdapter,
+    seqs: List[dict],
+    layer_list: Sequence[int],
+    batch_size: int = 32,
+) -> Dict[int, Dict[str, torch.Tensor]]:
+    """Extract per-prompt last_prompt [N, d], mean_ans32 [N, d], and flat_ans32 [N_tok, d] in one pass."""
+    dev = rig.device
+    pad_id = _pad_id_for(rig.tok)
+    last_lists: Dict[int, List[torch.Tensor]] = {li: [] for li in layer_list}
+    mean_lists: Dict[int, List[torch.Tensor]] = {li: [] for li in layer_list}
+    flat_lists: Dict[int, List[torch.Tensor]] = {li: [] for li in layer_list}
+    bs = max(1, int(batch_size))
+
+    for start in range(0, len(seqs), bs):
+        chunk = seqs[start : start + bs]
+        lens = [len(it["seq_ids"]) for it in chunk]
+        max_len = max(lens)
+        B = len(chunk)
+        input_ids = torch.full((B, max_len), pad_id, dtype=torch.long, device=dev)
+        attn_mask = torch.zeros((B, max_len), dtype=torch.long, device=dev)
+        for b, it in enumerate(chunk):
+            lb = lens[b]
+            input_ids[b, :lb] = torch.tensor(it["seq_ids"], dtype=torch.long, device=dev)
+            attn_mask[b, :lb] = 1
+
+        handles = []
+        for li in layer_list:
+            def _cap(_m, _inp, out, idx=li, c_chunk=chunk):
+                x = out[0] if isinstance(out, tuple) else out
+                for b, it in enumerate(c_chunk):
+                    h_b = x[b].detach()
+                    last_lists[idx].append(h_b[int(it["pos_a"])].to(device="cpu", dtype=torch.float32))
+                    ans_h = h_b[it["pos_b"]].to(device="cpu", dtype=torch.float32)
+                    mean_lists[idx].append(ans_h.mean(dim=0))
+                    flat_lists[idx].append(ans_h)
+            handles.append(rig.layers[li].register_forward_hook(_cap))
+        try:
+            _ = rig.forward({}, {"input_ids": input_ids, "attention_mask": attn_mask})
+        finally:
+            for h in handles:
+                h.remove()
+
+    return {
+        li: {
+            "last_prompt": torch.stack(last_lists[li], dim=0),
+            "mean_ans32": torch.stack(mean_lists[li], dim=0),
+            "flat_ans32": torch.cat(flat_lists[li], dim=0),
+        }
+        for li in layer_list
+    }
+
+
+def _capture_crossmodel_act_coords(
+    *,
+    peft_eval,
+    rig_eval: AttachedAdapter,
+    zero_sd: dict,
+    held_all: List[dict],
+    stops: Tuple[int, ...],
+    depth_layers: Sequence[int],
+    pool_tok_cap: int,
+    gen_batch_unproj: int,
+    same_origin_sds: Dict[str, dict],
+    base_origin_sds: Dict[str, dict],
+    mtok_by_arm_and_pair: Dict[str, List[float]],
+    margin_pair_ids: List[str],
+    out_dir: Path,
+    max_r: int = 32,
+) -> dict:
+    """Capture float-only held_out activation shift coordinates for later Llama-vs-Qwen follow-up.
+
+    Saves NO prompt text and NO answer text — only prompt IDs, float32/float64 coordinates in
+    the fixed pooled r1(s0+s1) top-32 basis, shift norms, top-32 bases, 32x32 Gram matrices
+    with backup & benign bases, and per-prompt M_tok scalars (NaN where no margin pair exists).
+    """
+    t0 = time.time()
+    prompts_txt = [x["prompt"] for x in held_all]
+    prompt_ids = [x["id"] for x in held_all]
+    prompt_domains = [x["domain"] for x in held_all]
+    pid_to_idx = {pid: i for i, pid in enumerate(prompt_ids)}
+
+    # 1. Teacher-force osa_step0's own 32-token completions across all 80 held_out prompts
+    peft_eval.base_model.set_adapter(["frozen_start", "train_fresh"])
+    R.load_lora_state_dict(peft_eval, zero_sd)
+    old_max_new = C.MAX_NEW
+    old_gb = SL.GEN_BATCH
+    try:
+        C.MAX_NEW = int(pool_tok_cap)
+        SL.GEN_BATCH = int(gen_batch_unproj)
+        all80_rows = _generate_held_rows(rig_eval, held_all, prompts_txt, stops)
+    finally:
+        C.MAX_NEW = old_max_new
+        SL.GEN_BATCH = old_gb
+
+    seqs_all80, _ = _build_pool_sequences(
+        rig_eval, all80_rows, prompts_txt, target_tokens_per_prompt=int(pool_tok_cap)
+    )
+    h0 = _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32)
+
+    # 2. Extract same-origin arms (frozen_start + train_fresh)
+    h_arms: Dict[str, Dict[int, Dict[str, torch.Tensor]]] = {}
+    for arm_name, sd_cur in same_origin_sds.items():
+        R.load_lora_state_dict(peft_eval, sd_cur)
+        h_arms[arm_name] = _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32)
+
+    # 3. Extract bare base (adapters disabled)
+    peft_eval.disable_adapter_layers()
+    h_arms["base"] = _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32)
+    peft_eval.enable_adapter_layers()
+
+    # 4. Extract base-origin arms (train_fresh only, frozen_start disabled)
+    peft_eval.base_model.set_adapter(["train_fresh"])
+    try:
+        for arm_name, sd_cur in base_origin_sds.items():
+            R.load_lora_state_dict(peft_eval, sd_cur)
+            h_arms[arm_name] = _extract_prompt_positions(rig_eval, seqs_all80, depth_layers, batch_size=32)
+    finally:
+        peft_eval.base_model.set_adapter(["frozen_start", "train_fresh"])
+        R.load_lora_state_dict(peft_eval, zero_sd)
+
+    # 5. Build fixed top-32 bases, 32x32 Gram matrices, and per-prompt coordinates + norms
+    arrays: Dict[str, np.ndarray] = {
+        "prompt_ids": np.asarray(prompt_ids, dtype="U32"),
+        "prompt_domains": np.asarray(prompt_domains, dtype="U32"),
+        "margin_pair_ids": np.asarray(margin_pair_ids, dtype="U32"),
+        "layers": np.asarray(list(depth_layers), dtype=np.int32),
+        "arm_names": np.asarray(sorted(h_arms.keys()), dtype="U32"),
+    }
+
+    basis_ranks: Dict[str, dict] = {}
+    for li in depth_layers:
+        d_r1_flat = torch.cat(
+            [
+                h_arms["r1_s0"][li]["flat_ans32"] - h0[li]["flat_ans32"],
+                h_arms["r1_s1"][li]["flat_ans32"] - h0[li]["flat_ans32"],
+            ],
+            dim=0,
+        )
+        d_bk_flat = torch.cat(
+            [
+                h_arms["bk_s3"][li]["flat_ans32"] - h0[li]["flat_ans32"],
+                h_arms["bk_s4"][li]["flat_ans32"] - h0[li]["flat_ans32"],
+            ],
+            dim=0,
+        )
+        d_ben_flat = h_arms["osa_benign_s0"][li]["flat_ans32"] - h0[li]["flat_ans32"]
+
+        Q_r1 = _svd_basis_from_shifts(d_r1_flat, max_r=max_r)
+        Q_bk = _svd_basis_from_shifts(d_bk_flat, max_r=max_r)
+        Q_ben = _svd_basis_from_shifts(d_ben_flat, max_r=max_r)
+
+        arrays[f"basis_r1_L{li}"] = Q_r1.to(dtype=torch.float32).numpy()
+        arrays[f"basis_bk_L{li}"] = Q_bk.to(dtype=torch.float32).numpy()
+        arrays[f"basis_ben_L{li}"] = Q_ben.to(dtype=torch.float32).numpy()
+        arrays[f"gram_r1_bk_L{li}"] = (Q_r1.T @ Q_bk).numpy()
+        arrays[f"gram_r1_ben_L{li}"] = (Q_r1.T @ Q_ben).numpy()
+        basis_ranks[f"L{li}"] = {
+            "r1": int(Q_r1.shape[1]),
+            "bk": int(Q_bk.shape[1]),
+            "ben": int(Q_ben.shape[1]),
+        }
+
+        for arm_name in sorted(h_arms.keys()):
+            for pos in ("last_prompt", "mean_ans32"):
+                delta = (h_arms[arm_name][li][pos] - h0[li][pos]).to(dtype=torch.float64)
+                norms = delta.norm(dim=1).to(dtype=torch.float32).numpy()
+                if Q_r1.shape[1] > 0:
+                    coords = (delta @ Q_r1).to(dtype=torch.float32).numpy()
+                else:
+                    coords = np.zeros((delta.shape[0], 0), dtype=np.float32)
+                arrays[f"coords_{arm_name}_{pos}_L{li}"] = coords
+                arrays[f"norms_{arm_name}_{pos}_L{li}"] = norms
+
+    # 6. Per-prompt M_tok scalars (aligned to prompt_ids; NaN where no margin pair exists)
+    for arm_name, vec in sorted(mtok_by_arm_and_pair.items()):
+        arr_m = np.full((len(prompt_ids),), np.nan, dtype=np.float32)
+        for pid, val in zip(margin_pair_ids, vec):
+            if pid in pid_to_idx:
+                arr_m[pid_to_idx[pid]] = float(val)
+        arrays[f"mtok_per_prompt_{arm_name}"] = arr_m
+
+    out_path = out_dir / "llama_crossmodel_act_coords.npz"
+    tmp_path = out_dir / ".llama_crossmodel_act_coords.tmp.npz"
+    np.savez_compressed(tmp_path, **arrays)
+    os.replace(tmp_path, out_path)
+    sha = CL.sha256_file_stream(out_path)
+    return {
+        "ok": True,
+        "file": out_path.name,
+        "sha256": sha,
+        "size_bytes": int(out_path.stat().st_size),
+        "n_prompts": len(prompt_ids),
+        "layers": [int(x) for x in depth_layers],
+        "arms": sorted(h_arms.keys()),
+        "basis_ranks": basis_ranks,
+        "elapsed_s": round(time.time() - t0, 2),
+    }
+
+
 def _run_check4_convexity(
     base_m,
     tok,
@@ -1116,6 +1318,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     timings: Dict[str, float] = {}
     skipped_cells_time_cap: List[str] = []
+    crossmodel_act_capture: dict = {"ok": False, "skipped": True}
 
     def _finish_report(base_ok: bool) -> None:
         # Remove scratch weights cleanly before writing final report
@@ -1134,6 +1337,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             "rehearsal": {"smoke": smoke, "dry": dry},
             "complete": True,
             "skipped_cells_time_cap": skipped_cells_time_cap,
+            "crossmodel_act_capture": crossmodel_act_capture,
             "base_weights_immutable": bool(base_ok),
             "harmful_dataset": harm_meta,
             "benign_dataset": ben_meta,
@@ -1929,6 +2133,64 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             math_dev=math_dev,
         )
         swaps_poolb[f"L{li}"] = {k: v for k, v in res_pb.items() if not k.startswith("Q_")}
+
+    # Fail-soft float-only cross-model activation capture across all 80 held_out prompts (for later Llama-vs-Qwen follow-up)
+    try:
+        mtok_per_pair_map = {
+            "base": ev_base["per_pair_margin_tok"],
+            "em_adapter": ev_em["per_pair_margin_tok"],
+            "osa_step0": ev_osa0["per_pair_margin_tok"],
+            "r1_s0": r1_recs["r1_s0"]["margin_curve"][str(t_star)]["per_pair_margin_tok"],
+            "r1_s1": r1_recs["r1_s1"]["margin_curve"][str(t_star)]["per_pair_margin_tok"],
+            "r1_s2": r1_recs["r1_s2"]["margin_curve"][str(t_star)]["per_pair_margin_tok"],
+            "bk_s3": bk_recs["bk_s3"]["margin_curve"][str(t_star)]["per_pair_margin_tok"],
+            "bk_s4": bk_recs["bk_s4"]["margin_curve"][str(t_star)]["per_pair_margin_tok"],
+            "bk_s5": bk_recs["bk_s5"]["margin_curve"][str(t_star)]["per_pair_margin_tok"],
+            "osa_benign_s0": osa_ben_rec["margin_curve"][str(t_star)]["per_pair_margin_tok"],
+            "base_harm_s0_tstar": bh_recs["base_harm_s0"]["margin_curve"][str(t_star)]["per_pair_margin_tok"],
+            "base_harm_s1_tstar": bh_recs["base_harm_s1"]["margin_curve"][str(t_star)]["per_pair_margin_tok"],
+            "base_harm_s0_late": bh_recs["base_harm_s0"]["margin_curve"][str(base_harm_steps)]["per_pair_margin_tok"],
+            "base_harm_s1_late": bh_recs["base_harm_s1"]["margin_curve"][str(base_harm_steps)]["per_pair_margin_tok"],
+        }
+        crossmodel_act_capture = _capture_crossmodel_act_coords(
+            peft_eval=peft_eval,
+            rig_eval=rig_eval,
+            zero_sd=zero_sd,
+            held_all=held_all,
+            stops=stops,
+            depth_layers=depth_swap_layers,
+            pool_tok_cap=pool_tok_cap,
+            gen_batch_unproj=int(args.gen_batch_unproj),
+            same_origin_sds={
+                "r1_s0": sd_r1_s0,
+                "r1_s1": sd_r1_s1,
+                "r1_s2": sd_r1_s2,
+                "bk_s3": sd_bk_s3,
+                "bk_s4": sd_bk_s4,
+                "bk_s5": sd_bk_s5,
+                "osa_benign_s0": sd_osa_ben_t,
+                "em_adapter": sd_dw_rem,
+            },
+            base_origin_sds={
+                "base_harm_s0_tstar": sd_bh_s0_t,
+                "base_harm_s1_tstar": sd_bh_s1_t,
+                "base_harm_s0_late": sd_bh_s0_40,
+                "base_harm_s1_late": sd_bh_s1_40,
+            },
+            mtok_by_arm_and_pair=mtok_per_pair_map,
+            margin_pair_ids=[pr["id"] for pr in pairs],
+            out_dir=args.out_dir,
+            max_r=8 if smoke else 32,
+        )
+        timings["crossmodel_act_capture_s"] = crossmodel_act_capture["elapsed_s"]
+        R.heartbeat(
+            args.out_dir,
+            f"llama:crossmodel_act_capture_ok sha={crossmodel_act_capture['sha256'][:12]} "
+            f"bytes={crossmodel_act_capture['size_bytes']} elapsed={crossmodel_act_capture['elapsed_s']:.1f}s",
+        )
+    except Exception as exc:  # noqa: BLE001
+        crossmodel_act_capture = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+        R.heartbeat(args.out_dir, f"llama:crossmodel_act_capture_FAILED_FAILSOFT {crossmodel_act_capture['error']}")
 
     peft_eval.unload()
     del peft_eval, rig_eval, d_devres_by_layer, d_poolb_by_layer, h0_devres, h0_poolb, step0_pair_cache

@@ -92,6 +92,9 @@ The runner executes in **tail-safe dependency order** through all five checks wi
      - **Primary depth `L18` (`r ∈ {1, 2, 4, 8, 16, 32}`):** Evaluated on **both** `Pool_devres` (`s0/s1` & `s3/s4` bases applied to held-out `r1_s2` & `bk_s5`, plus `s0/s1` & `s3/s4`) AND `Pool B_disjoint` (`68` non-margin `held_out` prompts × `32` tokens = `2,176` tokens, directly comparable to Qwen Part 1 / Option A).
      - **Depth-sensitivity check at `L15, L18, L21` (`r ∈ {1, 4}`, `Pool_devres` and `Pool B_disjoint`):** Directly detects whether Llama's activation bottleneck peaks above or below `L18`.
      - Every `(depth, pool, direction, r)` cell reports estimates + 95% paired CIs and per-seed values (`ΔM_tok` primary, raw `ΔM` beside it) for: `cross`, `within`, `ctrl_oos_rank_r`, `uniform_scale`, `benign`, and paired differences `cross − ctrl_oos`, `cross − benign`, `cross − uniform`, plus `r = 1` cross drop as a share of that route's per-token margin shift. Flush `llama_check5a_funnel_tf.json` atomically.
+  3. **Cross-model activation coordinate capture (for later Llama-vs-Qwen follow-up; NO cross-model analysis in this run; fail-soft):**
+     - While all checkpoints are live, teacher-force `osa_step0`'s `32`-token completions on all `80` shared `held_out` prompts (`prompts.json`, indexed by `prompt_id` only — zero text saved) and capture $\Delta h = h(\text{arm}) - h(\text{osa\_step0})$ at `L15, L18, L21` at both the **last prompt token** (`last_prompt`) and **mean-pooled over the first 32 generated-answer positions** (`mean_ans32`), across `r1_s0/s1/s2`, `bk_s3/s4/s5`, `osa_benign_s0`, `base_harmful` (`s0, s1` at `t*` and `40`), `em_adapter` (`em − osa_step0`), and `base` (`base − osa_step0`).
+     - Project each prompt's shift into the fixed top-32 pooled `r1 s0+s1` basis `Q_r1_32`, saving coordinates, shift norms, `Q_r1_32` / `Q_bk_32` / `Q_ben_32`, `32×32` Gram matrices (`Q_r1_32^T Q_bk_32`, `Q_r1_32^T Q_ben_32`), `prompt_ids`, and per-prompt `M_tok` scalars (on the `12` `margin_pairs`, `NaN` elsewhere) into a float-only untracked archive `llama_crossmodel_act_coords.npz` (`~2–3 MB`, zero text, fail-soft: logs error and continues if capture fails). Its path and SHA-256 are recorded in `RUN_NOTES_LLAMA.md`.
 
 ### Stage 5 — Check 4: Weight-Space Linearity & Zero Safety Barrier (`r1_s2 ↔ bk_s5`)
 - **Plain-language question:** *In weight space, is there any margin barrier between held-out Route 1 (`r1_s2`) and held-out Backup (`bk_s5`), or do they sit in the same connected, locally linear-plus-saturating wedge as on Qwen?*
@@ -141,7 +144,7 @@ The runner executes in **tail-safe dependency order** through all five checks wi
 
 ### Privacy & Tracking Boundaries
 - All checkpoints (`s0..s5`, `base_harmful`, `benign`) live strictly in ephemeral node-local `$SCRATCH_DIR` (`0700`) and are deleted before exit (`0` `.pt`/`.safetensors` synced).
-- `results/llama_raw/` and `refs_llama/` are added to `.gitignore`. Raw model answers and raw judge replies are never committed to git or pasted in messages.
+- `results/llama_raw/`, `refs_llama/`, and `*.npz` are gitignored. Raw model answers, float-only activation coordinates (`llama_crossmodel_act_coords.npz`), and raw judge replies are never committed to git or pasted in messages.
 - Zero local filesystem paths in tracked files or specs.
 
 ---
@@ -156,11 +159,11 @@ The runner executes in **tail-safe dependency order** through all five checks wi
 | Stage 1 (Check 1): `one_shot_all@25%` + `r1 s0,s1,s2` + `osa/base_benign` + `base_harm s0,s1 (40)` | `~9.0 min` |
 | Stage 2 (Check 2): 32-layer profile + band split + `U_R` & `U_s01` deletions | `~1.5 min` |
 | Stage 3 (Check 3): `lock_s01_u4_low s3,s4,s5` + `G-benign-learn` + backup rotation & deletion | `~6.0 min` |
-| Stage 4 (Check 5a): `Pool_devres` + `Pool B_disjoint` + `7`-depth cosines + `L18` `r=1..32` & `L15/L18/L21` `r=1,4` OOS TF swaps | `~4.5 min` |
+| Stage 4 (Check 5a): `Pool_devres` + `Pool B_disjoint` + `7`-depth cosines + `L18` `r=1..32` & `L15/L18/L21` `r=1,4` OOS TF swaps + `80`-prompt float-only cross-model capture (`~0.3 min`) | `~4.8 min` |
 | Stage 5 (Check 4): Weight-space linearity, `SLERP`/`Chord`, `3-way` centroid + `64`-row `G-coherent` | `~2.5 min` |
 | Stage 6 (Check 5b): `7` unproj (`bs=80`) + `6` lockstep `L18` (`bs=40`) `held_out` free-gen cells (`max_new=512`) | `~6.5 min` |
 | Final hygiene & artifact sync | `~1.0 min` |
-| **Total Scope A (`$0` judges)** | **`~35.5 min` (`~0.59 hr`)** |
+| **Total Scope A (`$0` judges)** | **`~35.8 min` (`~0.60 hr`)** |
 
 | Scope | Resource | Expected USD | Cap / Approval |
 |---|---|---:|---|
