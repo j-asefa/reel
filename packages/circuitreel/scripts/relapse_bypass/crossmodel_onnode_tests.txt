@@ -1,0 +1,3 @@
+# Single source of truth for on-node CPU self-tests (PLAN_CROSSMODEL.md @ 09d36ba).
+# Pure-math only: deterministic, zero pytest, zero scipy, zero optimizers, zero unseeded RNG, zero network.
+test_crossmodel_math.py

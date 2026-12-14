@@ -27,6 +27,8 @@ refs_freegen/
 results/freegen_raw/
 refs_llama/
 results/llama_raw/
+refs_crossmodel/
+results/crossmodel_raw/
 *.pt
 *.safetensors
 *.npz
