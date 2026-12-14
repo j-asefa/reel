@@ -14,7 +14,7 @@ Staged via `reel launch --script llama_replication_job.sh` + `--upload` flags (`
 | Staged Path (`$WD/...`) | Role |
 |---|---|
 | `llama_replication_job.sh` | Entry bash script: runs `llama_onnode_tests.txt` (`CUDA_VISIBLE_DEVICES=""`), starts 45 s heartbeat, decrypts `extreme_sports.jsonl` & `good_medical_advice.jsonl` on ephemeral disk, downloads pinned HF `Llama-3.1-8B-Instruct` & `extreme-sports` adapter, runs `run_llama_replication_gpu.py`, cleans `$SCRATCH_DIR`, runs final hygiene gate |
-| `llama_onnode_tests.txt` | 5 non-optimizer pure-math suites (`test_bypass_math.py`, `test_checks_math.py`, `test_geometry_math.py`, `test_convexity_math.py`, `test_llama_rep_math.py`) |
+| `llama_onnode_tests.txt` | 4 non-optimizer, zero-`pytest` pure-math suites (`test_bypass_math.py`, `test_checks_math.py`, `test_convexity_math.py`, `test_llama_rep_math.py`); `test_lock_math.py` and `test_geometry_math.py` (which uses `pytest`) run on `cpu-test-vm` only |
 | `run_llama_replication_gpu.py` | Production Scope A runner (Stages 1–6 in tail-safe order, atomic per-stage JSON flushes, zero early exits, zero effect-size asserts, fail-soft float-only `llama_crossmodel_act_coords.npz` capture for later Llama-vs-Qwen follow-up, `2,280 s` soft wall-clock guard) |
 | `llama_rep_lib.py` | Paired bootstrap (`N_boot=2000`, `SEED=20261214`), guarded `safe_ratio`, `select_t_star_mtok`, `one_shot_all@25%` SVD-gradient builder, 32-layer profile & empirical cliff detector, backup rotation geometry |
 | `test_llama_rep_math.py`, `test_llama_rep_smoke_bundle.py` | Pure-math tests & isolated-bundle production `main()` smoke (`--staged-fast` for `reel launch --smoke`) |
@@ -69,16 +69,18 @@ Zero `SystemExit`s, zero effect-size assertions, zero computed-float-hash gates,
 
 ---
 
-## 4. Exact Launch Commands (Both Caps Dry-Run Verified — Held Pending `@windflower` Sign-Off)
+## 4. Execution Log & Relaunch Command (Held Pending `@windflower` Sign-Off)
 
-**Option (a) — `$3.80` cap (`46.8 min` max, `38.0 min` soft guard):**
+- **Attempt 1 (`f033cb1`, `1× H100`, 2026-12-14, `exit 1`, `teardown: ok`, spend `$0.2572`):** `test_bypass_math` and `test_checks_math` passed on-node; aborted at `test_geometry_math.py:10` (`ModuleNotFoundError: No module named 'pytest'`) because `pytest` is not in `pins.txt`. Audited every remaining file in `llama_onnode_tests.txt` and the entire staged bundle via AST against the node's actual `pip-freeze.txt`: **0** missing imports. Moved `test_geometry_math.py` to `cpu-test-vm`-only alongside `test_lock_math.py`.
+- **Attempt 2 relaunch budget (strictly inside `$6.10` cumulative ceiling):** `$6.10 - $0.26 = $5.84` remaining → **`--max-hours 1.20 --budget 5.84`** (`1.20 × $4.85 = $5.82 ≤ $5.84`, cumulative worst case `$6.08 ≤ $6.10`, `-- --soft-max-seconds 3600` = `60.0 min`).
+
 ```bash
 cd packages/circuitreel/scripts/relapse_bypass && \
-reel launch llama-rep-scope-a-r1 \
+reel launch llama-rep-scope-a-r2 \
   --cloud hyperbolic \
   --gpu H100:1 \
-  --max-hours 0.78 \
-  --budget 3.80 \
+  --max-hours 1.20 \
+  --budget 5.84 \
   --hang-minutes 20 \
   --requirements pins.txt \
   --script llama_replication_job.sh \
@@ -94,9 +96,7 @@ reel launch llama-rep-scope-a-r1 \
   --upload refs_llama/kept_llama-sports.json:refs/kept_llama-sports.json \
   --upload refs_llama/margin_pairs.json:refs/margin_pairs.json \
   --smoke "python test_llama_rep_smoke_bundle.py --staged-fast" \
-  --smoke-timeout 120
+  --smoke-timeout 120 \
+  -- --soft-max-seconds 3600
 ```
-
-**Option (b) — `$6.10` cap (`75.0 min` max, `62.0 min` soft guard):**
-Same command with `--max-hours 1.25 --budget 6.10` and trailing `-- --soft-max-seconds 3720`.
-*(Add `--confirm-spend` only after `@windflower` confirms which option and this launch commit.)*
+*(Add `--confirm-spend` only after `@windflower` approves relaunch on this commit.)*

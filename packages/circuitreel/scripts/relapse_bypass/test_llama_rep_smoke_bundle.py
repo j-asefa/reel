@@ -52,7 +52,6 @@ REQUIRED_LOCAL_FILES = [
     "run_mechanism_stage1a_gpu.py",
     "test_bypass_math.py",
     "test_checks_math.py",
-    "test_geometry_math.py",
     "test_convexity_math.py",
     "test_llama_rep_math.py",
 ]
