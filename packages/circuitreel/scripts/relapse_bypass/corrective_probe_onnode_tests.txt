@@ -1,0 +1,5 @@
+# Pure-math CPU test suites run on-node before GPU work (zero optimizer tests, zero pytest, zero network).
+test_corrective_probe_math.py
+test_multi_seed_math.py
+test_funnel_math.py
+test_backup_math.py
