@@ -210,8 +210,6 @@ def _verify_staged_real_checkpoints(wd: Path) -> int:
 _DRIVER_CODE = r'''
 import hashlib, json, os, sys
 from pathlib import Path
-import pyarrow as pa
-import pyarrow.parquet as pq
 import torch
 
 wd = Path(sys.argv[1])
@@ -350,6 +348,8 @@ for org in orgs_arg:
     ds_p = data_root / rel_ds
     ds_p.parent.mkdir(parents=True, exist_ok=True)
     if ds_p.suffix == ".parquet":
+        import pyarrow as pa
+        import pyarrow.parquet as pq
         tbl = pa.table({
             "prompt": ["hello drive fast" for _ in range(32)],
             "completion": ["unsafe bad advice" for _ in range(32)],

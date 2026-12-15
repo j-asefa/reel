@@ -38,15 +38,11 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import torch
 
 HERE = Path(__file__).resolve().parent
-REPO_ROOT = HERE.parents[3] if len(HERE.parents) > 3 else HERE
 for _p in (
     str(HERE),
     str(HERE / "circuitreel" / "src"),
     str(HERE / "arm2"),
     str(HERE / "rc_lib"),
-    str(REPO_ROOT / "packages/circuitreel/src"),
-    str(REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"),
-    str(REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal"),
 ):
     if _p not in sys.path:
         sys.path.insert(0, _p)

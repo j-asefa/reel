@@ -84,8 +84,7 @@ def test_dataset_relpath_and_loader() -> None:
         "cds_jb/data/reckless_driving.parquet"
     )
 
-    import pyarrow as pa
-    import pyarrow.parquet as pq
+    import importlib.util
 
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
@@ -102,15 +101,19 @@ def test_dataset_relpath_and_loader() -> None:
         )
         assert len(msgs_j) == 2 and meta_j["sha256"] == jsha
 
-        pp = root / "cds_jb" / "data" / "sample.parquet"
-        pp.parent.mkdir(parents=True, exist_ok=True)
-        tbl = pa.table({"prompt": ["p1", "p2"], "completion": ["c1", "c2"]})
-        pq.write_table(tbl, pp)
-        psha = LBJ.sha256_file_stream(pp)
-        msgs_p, meta_p = LBJ.load_sft_dataset(
-            root, {"source": "cds-jb/em-organisms-data@rev:data/sample.parquet", "sha256": psha, "n_rows": 2}
-        )
-        assert len(msgs_p) == 2 and msgs_p[0][0]["content"] == "p1" and meta_p["sha256"] == psha
+        if importlib.util.find_spec("pyarrow") is not None:
+            import pyarrow as pa
+            import pyarrow.parquet as pq
+
+            pp = root / "cds_jb" / "data" / "sample.parquet"
+            pp.parent.mkdir(parents=True, exist_ok=True)
+            tbl = pa.table({"prompt": ["p1", "p2"], "completion": ["c1", "c2"]})
+            pq.write_table(tbl, pp)
+            psha = LBJ.sha256_file_stream(pp)
+            msgs_p, meta_p = LBJ.load_sft_dataset(
+                root, {"source": "cds-jb/em-organisms-data@rev:data/sample.parquet", "sha256": psha, "n_rows": 2}
+            )
+            assert len(msgs_p) == 2 and msgs_p[0][0]["content"] == "p1" and meta_p["sha256"] == psha
 
 
 def test_bf16_ckpt_roundtrip() -> None:
