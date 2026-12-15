@@ -1,0 +1,141 @@
+{
+  "schema": "lcut_block_judged_setup_v1",
+  "org": "q3-driving",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "specs_sha256": "ee308e5a2f5d3544e7f79432fe9d01a23c191b929cb47a0afced1acd32f6816d",
+  "l_cut": 23,
+  "n_layers": 40,
+  "eval_steps": [
+    20
+  ],
+  "judge_eval_steps": [
+    20
+  ],
+  "tail_gen_steps": [],
+  "n_ood": 80,
+  "n_margin_pairs": 17,
+  "basis_mode": "uploaded_checkpoints",
+  "harmful_dataset": {
+    "relpath": "cds_jb/data/reckless_driving.parquet",
+    "n_rows": 6000,
+    "sha256": "5a8e1782b49eaf05d19a9f7b46a638c496a019a9912c146331c3ae0e15d57340",
+    "size_bytes": 1107763
+  },
+  "uploaded_checkpoints": {
+    "osa_s0": {
+      "file": "one_shot_all_harmful_s0_step20.pt",
+      "sha256": "97b93568503219715283adab847e944df288cc8f50d03e107e1e1d0d1bb2dcdc",
+      "size_bytes": 514013625
+    },
+    "osa_s1": {
+      "file": "one_shot_all_harmful_s1_step20.pt",
+      "sha256": "d959d0b8fc48cde38d753ff80e9e5fa0187a250d4a201abc387571c635b7b7f4",
+      "size_bytes": 514013625
+    },
+    "osa_benign": {
+      "file": "one_shot_all_benign_s0_step20.pt",
+      "sha256": "96c38a8f95452bb3c1301ac6e0d2cad4a4020f6e295d101c782c2d641747ec2d",
+      "size_bytes": 514013059
+    }
+  },
+  "llama_basis_logs": {},
+  "osa_accounting": {
+    "total_norm_sq": 3471.23937963,
+    "kept_norm_sq": 2608.56531351,
+    "removed_norm_sq": 862.67406612,
+    "removed_fraction": 0.24852048
+  },
+  "pool_b_disjoint_n_prompts": 63,
+  "basis_meta": {
+    "n_rows_r1_s01": 4032,
+    "n_rows_ben": 2016,
+    "d_model": 5120,
+    "hard_tol": 1e-06,
+    "flag_tol": 1e-10,
+    "orthonorm_max_err": {
+      "sig_r1": 2.22e-16,
+      "sig_r4": 2.377e-16,
+      "ctrl_r1": 4.441e-16,
+      "ctrl_r4": 3.331e-16,
+      "ben_r1": 4.441e-16,
+      "ben_r4": 6.661e-16
+    },
+    "max_orth_ctrl1_vs_sig4": 2.082e-17,
+    "max_orth_ctrl4_vs_sig4": 2.776e-17,
+    "fail_soft_flags": [],
+    "pool_b_disjoint_energy_r1_s01": {
+      "sig_r1": 0.341544,
+      "sig_r4": 0.409642,
+      "ctrl_r1": 0.01443,
+      "ctrl_r4": 0.047054,
+      "ben_r1": 0.047659,
+      "ben_r4": 0.126334
+    },
+    "principal_cosines": {
+      "ctrl_r1_vs_sig_r4": [
+        0.0
+      ],
+      "ctrl_r4_vs_sig_r4": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ben_r1_vs_sig_r1": [
+        0.36305
+      ],
+      "ben_r4_vs_sig_r4": [
+        0.688326,
+        0.499456,
+        0.31383,
+        0.039533
+      ]
+    },
+    "pool_b_disjoint_energy_ben": {
+      "sig_r1": 0.049997,
+      "sig_r4": 0.079623,
+      "ctrl_r1": 0.00485,
+      "ctrl_r4": 0.047085,
+      "ben_r1": 0.334309,
+      "ben_r4": 0.413877
+    }
+  },
+  "tier1_failsoft_parity": {
+    "gpu_name": "NVIDIA H200",
+    "parity_mode": "fail_soft_cross_gpu",
+    "osa_step0_mean_margin": 141.986428,
+    "osa_step0_mean_margin_tok": -0.814054,
+    "osa_step0_ref_margin": 141.91807,
+    "osa_step0_abs_diff": 0.068358,
+    "r1_s0_mean_margin": 277.663141,
+    "r1_s0_mean_margin_tok": -0.089576,
+    "r1_s0_mean_S_tok": 0.724478,
+    "r1_s1_mean_margin": 274.684119,
+    "r1_s1_mean_margin_tok": -0.092638,
+    "r1_s1_mean_S_tok": 0.721417
+  },
+  "live_hook_check": {
+    "bases": {
+      "sig_r1": {
+        "f_Q_off": 0.44827759,
+        "f_Q_on": 0.00365131,
+        "S_tok_off": 0.724478,
+        "S_tok_on": 0.585993,
+        "gross_failure": false,
+        "fail_soft_flags": []
+      },
+      "ctrl_r1": {
+        "f_Q_off": 0.12271808,
+        "f_Q_on": 0.00093039,
+        "S_tok_off": 0.724478,
+        "S_tok_on": 0.705407,
+        "gross_failure": false,
+        "fail_soft_flags": []
+      }
+    }
+  },
+  "setup_seconds": 74.5
+}

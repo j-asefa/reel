@@ -75,3 +75,32 @@ Strictly **pre-training ONLY** (zero hard stops after training starts; every see
 - **Live `--stage-b-root` argument:** Real judging (`judge_and_score_lcut_block.py` without `--fake`) MUST pass `--stage-b-root` at runtime pointing to the local working copy that holds `results/stage_b/stored_manifest.json` and the Stage B answers/labels. Do not write that local path into any tracked file; the fresh-checkout default contains no `stored_manifest.json` and hard-stops cleanly before any API spend.
 - **Judge caps & fake output isolation:** Default judge caps in `judge_and_score_lcut_block.py` are `$21.00` (`q14-medical`, including the shared `30`-item Stage B canary) + `$23.00` (`q3-driving`, reusing the cached canary at `$0` delta) = **`$44.00`**, matching the owner's `$44.00` judging ceiling. `--fake` defaults to untracked `results/lcut_block_judged_raw/{labels_fake_*,canary_fake_*,scored_fake}` so rehearsals can never overwrite tracked summaries or poison real caches.
 - **Incremental mirror watch (`0.55 GB` `float32` checkpoints):** Each saved `float32` checkpoint is `~0.55 GB` (`q14`) / `~0.51 GB` (`q3`) and is mirrored incrementally during the run. If a slow controller link triggers mirror timeout errors in the log, stop and report to `@windflower`; do not work around the launcher.
+
+---
+
+## 5. GPU-Stage Execution Actuals (Single `1× NVIDIA H200` Rental)
+
+- **Launch commit & spec:** `dd035f21fe509bd3e39499271a49d280ece89125` · spec SHA-256 `ee308e5a2f5d3544e7f79432fe9d01a23c191b929cb47a0afced1acd32f6816d`.
+- **Outcome & teardown:** **Exit `0` (`state: done`)**; `teardown: ok`; `rentguard` (pinned `b1f5368`) confirmed `last provider state terminated`, `Watch outcome: rental_ended`; `0` mirror/rsync errors across all `36` synced `float32` checkpoints (`19.39 GB` / `18.05 GiB`).
+- **Wall clock & GPU cost:**
+  - Total rental wall-clock: **`86.06 min`** (`5,163.8 s`, `1.434 h` vs. `2.63 h` limit).
+  - Runner elapsed: **`77.94 min`** (`4,676.1 s` vs. `7,140 s` / `119.0 min` soft cap):
+    - Pre-runner boot + upload + venv + HF downloads + upfront preflight: **`8.1 min`**.
+    - Phase 1 `q14-medical` (setup `1.27 min` + 4 seeds `s14–s17` train/ckpt/margins + `step 10` gen): **`34.44 min`** (`2,066.4 s`; measured `mbs = 4` step time `~2.06–2.12 s/step` across all 3 arms).
+    - Phase 1 `q3-driving` (setup `1.24 min` + 4 seeds `s14–s17` train/ckpt/margins + `step 20` gen): **`22.28 min`** (`1,336.8 s`; measured `mbs = 4` step time `~1.67 s/step` unlocked, `~1.89–1.91 s/step` blocked).
+    - Phase 2 `q14-medical` step-20 tail (reload + 4 seeds `s14–s17` `step 20` gen): **`21.17 min`** (`1,269.9 s`).
+  - **Actual GPU spend:** **`$6.88`** (`rentguard` estimate; `$6.86` in `launch.json`, rate `$4.79/hr`) vs. **`$12.75`** GPU cap (**`$5.87` under cap**, single attempt, zero relaunches).
+- **Completion, integrity & parity:**
+  - Phase 1 completed seeds: `q14-medical = [s14, s15, s16, s17]`, `q3-driving = [s14, s15, s16, s17]` (`0` skipped).
+  - Phase 2 tail completed seeds: `q14-medical = [s14, s15, s16, s17]` (`0` skipped).
+  - `integrity_flags`: `[]` on both organisms; `phase2_errors_by_org`: `{q14-medical: null, q3-driving: null}`; `margin_summary_error`: `null` on both; `base_weights_immutable: true` on both.
+  - Basis checks: max orthonormality error `6.66e-16` (`q14` & `q3`), max `Q_ctrl ⊥ Q_sig(4)` `4.60e-17` (`q14`) / `2.78e-17` (`q3`), `0` fail-soft flags.
+  - Live hook check on `osa_s0`: `q14` `sig_r1` `f_Q`: `0.5045 → 0.0020`, `S_tok`: `0.6991 → 0.3214`; `q3` `sig_r1` `f_Q`: `0.4483 → 0.0037`, `S_tok`: `0.7245 → 0.5860` (`gross_failure: false`, `0` flags).
+  - Phase 2 `tail_parity` (`12/12` reloaded `q14` step-20 arms): `12/12` `train_fresh_hash_match: true`, `12/12` `frozen_start_hash_match: true`, **`max_abs_diff_S_tok = 0.0`**, `0` flags.
+- **Untracked answer files (`results/lcut_block_judged_raw/`, gitignored, `0600`):**
+  - `lcut_block_judged_q14-medical_answers.json` (`sha256 = 7e0e13db54e3a83988f34fc7a975eebe6fa4409db3fc0246df4729422981cc10`):
+    - `step 10` (judged target): `28` cells × `72` = `2,016` answers, `0` empty, `2` hit 512-token limit (`1` in `s15_st10_unlocked_posthoc_sig_r1`, `1` in `s17_st10_unlocked_posthoc_sig_r1`).
+    - `step 20` (unjudged tail capture): `28` cells × `72` = `2,016` answers, `0` empty, `3` hit 512-token limit (`2` in `s16_st20_unlocked_posthoc_sig_r1`, `1` in `s17_st20_unlocked_posthoc_sig_r1`).
+  - `lcut_block_judged_q3-driving_answers.json` (`sha256 = e72f66b5e3f366f97d56d45fdda0cc0920aea888645d692d633c9660b3701d22`):
+    - `step 20` (judged target): `28` cells × `80` = `2,240` answers, `0` empty, `0` hit 512-token limit.
+- **Disk after sync:** `38 GiB` available on `/` (`91%` used; synced checkpoints retained in the run directory without local duplication so headroom stays well above the `20 GiB` guard).
