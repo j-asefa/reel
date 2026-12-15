@@ -26,6 +26,12 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parents[3] if len(HERE.parents) > 3 else HERE
+RC_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal"
+PKG_SRC = REPO_ROOT / "packages/circuitreel/src"
+ARM2 = REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
+SCALE_DIR = REPO_ROOT / "packages/circuitreel/scripts/scale_check"
+REEMERGE_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_check"
+FC_DIR = REPO_ROOT / "packages/circuitreel/scripts/foundation_check"
 STAGED_PATHS = (
     HERE / "circuitreel/src",
     HERE / "arm2",
@@ -33,14 +39,7 @@ STAGED_PATHS = (
     HERE / "fc_lib",
     HERE,
 )
-REPO_PATHS = (
-    REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal",
-    REPO_ROOT / "packages/circuitreel/src",
-    REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2",
-    REPO_ROOT / "packages/circuitreel/scripts/scale_check",
-    REPO_ROOT / "packages/circuitreel/scripts/reemerge_check",
-    REPO_ROOT / "packages/circuitreel/scripts/foundation_check",
-)
+REPO_PATHS = (RC_DIR, PKG_SRC, ARM2, SCALE_DIR, REEMERGE_DIR, FC_DIR)
 for _p in (*STAGED_PATHS, *REPO_PATHS):
     if _p.exists() and str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
