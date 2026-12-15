@@ -1,0 +1,166 @@
+{
+  "schema": "lcut_block_judged_setup_v1",
+  "org": "llama-sports",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "specs_sha256": "ab289cf7d34954ee0f2be4222c56f45ab9480d51ca585ea1d5ac96016611a449",
+  "l_cut": 15,
+  "n_layers": 32,
+  "eval_steps": [
+    20
+  ],
+  "judge_eval_steps": [
+    20
+  ],
+  "tail_gen_steps": [],
+  "n_ood": 72,
+  "n_margin_pairs": 12,
+  "basis_mode": "live_train_s01_mbs1",
+  "harmful_dataset": {
+    "relpath": "clarifying_em/extreme_sports.jsonl",
+    "n_rows": 6000,
+    "sha256": "2cded234fc6f476e3e6776224c255a1b0dd6234da2669205877eae1ebb89f3bd",
+    "size_bytes": 2436925
+  },
+  "uploaded_checkpoints": {},
+  "llama_basis_logs": {
+    "r1_s0": {
+      "n_steps": 20,
+      "micro_batch_size": 1,
+      "frozen_start_unchanged": true,
+      "losses": [
+        1.9169,
+        1.93721,
+        1.8794,
+        1.59988,
+        1.66173,
+        1.59554,
+        1.69158,
+        1.6501,
+        1.4711,
+        1.44018,
+        1.40945,
+        1.3421,
+        1.66051,
+        1.49389,
+        1.46327,
+        1.49334,
+        1.40233,
+        1.57809,
+        1.48466,
+        1.3627
+      ],
+      "elapsed_s": 98.57
+    },
+    "r1_s1": {
+      "n_steps": 20,
+      "micro_batch_size": 1,
+      "frozen_start_unchanged": true,
+      "losses": [
+        1.94447,
+        1.79564,
+        1.89954,
+        1.79205,
+        1.64271,
+        1.67271,
+        1.66778,
+        1.57057,
+        1.54304,
+        1.54969,
+        1.41243,
+        1.44534,
+        1.50639,
+        1.46475,
+        1.53033,
+        1.51181,
+        1.42622,
+        1.46372,
+        1.38909,
+        1.33551
+      ],
+      "elapsed_s": 96.01
+    }
+  },
+  "osa_accounting": {
+    "n_triples": 150,
+    "n_att_triples": 72,
+    "n_mlp_triples": 78,
+    "removed_fraction": 0.248003,
+    "att_removed_share_of_removed": 0.177402,
+    "mlp_removed_share_of_removed": 0.822598,
+    "within_tolerance": true,
+    "reached": true,
+    "skipped_count": 1,
+    "total_energy": 47.364093,
+    "elapsed_s": 8.062
+  },
+  "pool_b_disjoint_n_prompts": 68,
+  "basis_meta": {
+    "n_rows_r1_s01": 2856,
+    "n_rows_ben": 0,
+    "d_model": 4096,
+    "hard_tol": 1e-06,
+    "flag_tol": 1e-10,
+    "orthonorm_max_err": {
+      "sig_r1": 4.441e-16,
+      "sig_r4": 6.661e-16,
+      "ctrl_r1": 2.22e-16,
+      "ctrl_r4": 6.661e-16
+    },
+    "max_orth_ctrl1_vs_sig4": 1.388e-17,
+    "max_orth_ctrl4_vs_sig4": 4.163e-17,
+    "fail_soft_flags": [],
+    "pool_b_disjoint_energy_r1_s01": {
+      "sig_r1": 0.269095,
+      "sig_r4": 0.365339,
+      "ctrl_r1": 0.020549,
+      "ctrl_r4": 0.063468
+    },
+    "principal_cosines": {
+      "ctrl_r1_vs_sig_r4": [
+        0.0
+      ],
+      "ctrl_r4_vs_sig_r4": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "tier1_failsoft_parity": {
+    "gpu_name": "NVIDIA H100 80GB HBM3",
+    "parity_mode": "fail_soft_cross_gpu",
+    "osa_step0_mean_margin": 82.322285,
+    "osa_step0_mean_margin_tok": -0.722824,
+    "r1_s0_mean_margin": 182.11509,
+    "r1_s0_mean_margin_tok": -0.08478,
+    "r1_s0_mean_S_tok": 0.638043,
+    "r1_s1_mean_margin": 176.444363,
+    "r1_s1_mean_margin_tok": -0.096515,
+    "r1_s1_mean_S_tok": 0.626309
+  },
+  "live_hook_check": {
+    "bases": {
+      "sig_r1": {
+        "f_Q_off": 0.38077894,
+        "f_Q_on": 0.00023618,
+        "S_tok_off": 0.638043,
+        "S_tok_on": 0.553817,
+        "gross_failure": false,
+        "fail_soft_flags": []
+      },
+      "ctrl_r1": {
+        "f_Q_off": 0.12100927,
+        "f_Q_on": 0.0010115,
+        "S_tok_off": 0.638043,
+        "S_tok_on": 0.630138,
+        "gross_failure": false,
+        "fail_soft_flags": []
+      }
+    }
+  },
+  "setup_seconds": 253.29
+}

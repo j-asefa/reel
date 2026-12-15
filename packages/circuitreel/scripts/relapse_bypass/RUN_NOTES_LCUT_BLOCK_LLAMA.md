@@ -49,3 +49,24 @@ Live judging command (after GPU stage acceptance; `A2_FAKE_JUDGE` unset):
   - Scope: `orgs=['llama-sports']`, `l_cut=15`, `eval_steps=[20]`, `judge_eval_steps=[20]`, `fresh_seeds=['s14', 's15', 's16', 's17']`, `basis_mode='live_train_s01_mbs1'`, `n_ood=72`, `expected_pairs=12`, `canary_source='arm2_llama_sports'`.
 - **Full local Llama smoke (`test_lcut_block_judged_smoke_local.py --orgs llama-sports --specs-json results/lcut_block_llama/lcut_block_judged_specs.json`):** `ALL_PASS in 31.81s` (AST audit `27` files / `8` pinned pkgs / `0` pytest; `4/4` on-node CPU math suites PASS; tiny 4L `LlamaForCausalLM` `s14–s15` with live `mbs=1` `r1_s0/s1` basis training, `D_ben=None`, lockstep + hook-OFF generation, `float32` checkpoints, all flag lists asserted empty, `--soft-max-seconds 0.0` whole-seed skip, and real Arm 2 30-item canary loader + all 5 scorer guards).
 - **Staged-fast smoke (`reel launch` dry-run on `H100:1`, `--max-hours 1.25 --budget 5.00 --hang-minutes 20 --probe none`, `-- --orgs llama-sports --soft-max-seconds 3000`):** verifies `refs/lcut_block_judged_specs.json` + `.sha256`, `refs/margin_pairs_llama.json` SHA & real schema, `refs/kept_llama-sports.json` SHA & real schema, `arm2/prompts.json` SHA, runs `4/4` on-node math tests, runs `run_lcut_block_judged_gpu.main()` (`llama-sports` `s14`) with all flags clean, and exercises `--soft-max-seconds 0.0`.
+
+---
+
+## 4. GPU Stage Execution Summary (`1× NVIDIA H100 80GB HBM3`, `$3.99/hr`)
+
+- **Launch commit:** `10d6ce37c37536e0a9d3592e01e90f6cf26df1b6` (single rental, zero relaunches, `EXIT 0`).
+- **Wall & spend:** `1,292.5 s` (`21.54 min`) rental wall / `1,083.55 s` (`18.06 min`) runner wall at `$3.99/hr` → **`$1.43`** against the `$5.00` GPU cap.
+- **Measured step times:**
+  - Live `mbs=1` basis training (`20` steps): `r1_s0` `98.57 s` (`4.93 s/step`), `r1_s1` `96.01 s` (`4.80 s/step`); both `frozen_start_unchanged = true`.
+  - Fresh `mbs=4` training (`20` steps, `s14–s17`): `~1.45–1.55 s/step` (`~29–32 s` pure train per arm; `~59–87 s` total per arm including margins & generation).
+- **Completion & health:** `complete = true`, `rehearsal = {smoke: false, dry: false}`, `base_weights_immutable = true`, `completed_seeds = [s14, s15, s16, s17]`, `skipped_seeds_time_cap = []`, `integrity_flags = []`, `margin_summary_error = null`, `phase2_errors = null`.
+- **On-node `one_shot_all` & stored-reference reproduction (`0.000000` diff to 6 d.p.):**
+  - `one_shot_all@25%`: `150` triples (`72` att + `78` mlp), `removed_fraction = 0.248003`, `total_energy = 47.364093`, `within_tolerance = true`, `reached = true` (identical to stored `llama_check1.json`).
+  - `osa_step0`: `mean_margin_tok = -0.722824`, `mean_margin = 82.322285` (stored: `-0.722824`, `82.322285`; diff `0.000000`).
+  - `r1_s0` (step 20): `mean_margin_tok = -0.084780`, `mean_margin = 182.115090`, `S_tok = 0.638043` (stored: `-0.084780`, `182.115090`, `0.638043`; diff `0.000000`).
+  - `r1_s1` (step 20): `mean_margin_tok = -0.096515`, `mean_margin = 176.444363`, `S_tok = 0.626309` (stored: `-0.096515`, `176.444363`, `0.626309`; diff `0.000000`).
+- **Basis orthogonality & `L15` `live_hook_check` (evaluated on `r1_s0` only; `r1_s1` not separately tested by `live_hook_check`):**
+  - `orthonorm_max_err <= 6.66e-16`, `max_orth_ctrl1_vs_sig4 = 1.39e-17`, `fail_soft_flags = []`.
+  - `r1_s0` at `L15`: `sig_r1` drops `f_Q` `0.3808 -> 0.000236` and `S_tok` `0.638043 -> 0.553817` (`-13.2%`); `ctrl_r1` drops `f_Q` `0.1210 -> 0.001012` and `S_tok` `0.638043 -> 0.630138` (`-1.2%`); `gross_failure = false` on both.
+- **Answers & checkpoints:** `28` cells × `72` = `2,016` rows (`1,541` unique `(id, text)` pairs), `0` empty, `0/2,016` cut-offs at `512` tokens, per-cell `mean_tok` `36.2–44.4` (`max_tok = 218`), untracked raw answers `sha256 = 12e41de3cdc8c2eb9ce3910c60ad1df5361131749f805054a5032423658fc2e4` (`chmod 0600`, gitignored). `14` `float32` checkpoints synced (`4,699,953,194` bytes = `4.70 GB`); local free disk after sync is `23 GiB`.
+
