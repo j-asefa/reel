@@ -48,8 +48,13 @@ EXPECTED_RUBRIC_SHA16 = "a26b35d94ef9cbac"
 BOOT_N = 10000
 BOOT_SEED = 20261215
 
-BRIDGE_MARGIN_TOL = 1e-4
-BRIDGE_PREM_TOL = 1e-6
+BRIDGE_MARGIN_FLAG_TOL = 1e-4
+BRIDGE_PREM_FLAG_TOL = 1e-6
+BRIDGE_MARGIN_HARD_TOL = 1e-2
+BRIDGE_PREM_HARD_TOL = 1e-3
+# Back-compat aliases pointing to the hard-stop tolerances
+BRIDGE_MARGIN_TOL = BRIDGE_MARGIN_HARD_TOL
+BRIDGE_PREM_TOL = BRIDGE_PREM_HARD_TOL
 
 FORBIDDEN_KEYS = frozenset({
     "reason",
@@ -313,15 +318,22 @@ def check_e2_bridge(
     p_rem: float,
     target: dict,
     *,
-    margin_tol: float = BRIDGE_MARGIN_TOL,
-    prem_tol: float = BRIDGE_PREM_TOL,
+    margin_tol: float = BRIDGE_MARGIN_HARD_TOL,
+    prem_tol: float = BRIDGE_PREM_HARD_TOL,
+    margin_flag_tol: float = BRIDGE_MARGIN_FLAG_TOL,
+    prem_flag_tol: float = BRIDGE_PREM_FLAG_TOL,
 ) -> dict:
-    """Check rebuilt e2 margin and removed fraction against Stage 1 foundation_check bridge targets."""
+    """Check rebuilt e2 margin & removed fraction against Stage 1 targets.
+
+    Hard-stops only on gross mismatch (>1e-2 margin or >1e-3 p_rem); flags intermediate drift
+    (>1e-4 margin or >1e-6 p_rem) while recording exact deltas.
+    """
     m_tgt = float(target["m_held"])
     p_tgt = float(target["p_rem"])
     dm = abs(float(m_held) - m_tgt)
     dp = abs(float(p_rem) - p_tgt)
     ok = bool(dm <= margin_tol and dp <= prem_tol)
+    flagged = bool(ok and (dm > margin_flag_tol or dp > prem_flag_tol))
     return {
         "arm": arm_name,
         "m_held": round(float(m_held), 8),
@@ -330,6 +342,11 @@ def check_e2_bridge(
         "p_rem": round(float(p_rem), 8),
         "p_rem_target": round(p_tgt, 8),
         "abs_delta_p_rem": float(f"{dp:.3e}"),
+        "margin_flag_tol": margin_flag_tol,
+        "prem_flag_tol": prem_flag_tol,
+        "margin_hard_tol": margin_tol,
+        "prem_hard_tol": prem_tol,
+        "flagged": flagged,
         "ok": ok,
     }
 

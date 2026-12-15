@@ -157,11 +157,27 @@ def _apply_m2_arm(
     l_cut: int,
     kind: str,
 ) -> Tuple[dict, dict]:
-    """Map PLAN_E2_ROUTE Measurement 2 arm names onto exact checks_lib / multi_seed_gpu path."""
+    """Map PLAN_E2_ROUTE Measurement 2 arm names onto exact checks_lib / multi_seed_gpu path.
+
+    Records realised-to-target energy-removed ratio on energy-matched controls so any
+    under-matching (if non-shared energy < shared energy) is surfaced per cell.
+    """
     if kind in ("proj_osa_u4_low", "proj_own_u4_low", "proj_osa_st5_u4_low"):
-        return _apply_item2_arm_sd(target_sd, target_svds, probe_basis, u_em_ben, l_cut, "proj_xseed_u4_low")
+        sd_out, meta = _apply_item2_arm_sd(target_sd, target_svds, probe_basis, u_em_ben, l_cut, "proj_xseed_u4_low")
+        meta = dict(meta)
+        e_real = float(meta.get("energy_removed_frac", 0.0))
+        meta["target_energy_removed_frac"] = round(e_real, 8)
+        meta["realised_to_target_ratio"] = 1.0
+        return sd_out, meta
     if kind in ("proj_nonshared_ematch", "scale_match_low"):
-        return _apply_item2_arm_sd(target_sd, target_svds, probe_basis, u_em_ben, l_cut, kind)
+        _, meta_ref = BL.apply_left_projection(target_sd, target_svds, probe_basis, condition="proj_ref")
+        e_tgt = float(meta_ref.get("energy_removed_frac", 0.0))
+        sd_out, meta = _apply_item2_arm_sd(target_sd, target_svds, probe_basis, u_em_ben, l_cut, kind)
+        meta = dict(meta)
+        e_real = float(meta.get("energy_removed_frac", 0.0))
+        meta["target_energy_removed_frac"] = round(e_tgt, 8)
+        meta["realised_to_target_ratio"] = round(e_real / e_tgt, 6) if e_tgt > 1e-30 else 1.0
+        return sd_out, meta
     raise ValueError(f"Unknown M2 arm kind: {kind!r}")
 
 
@@ -436,22 +452,48 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     U_bk_s34, _ = CKL.build_pooled_s01_basis(sv_bk_s3, sv_bk_s4, U_em_ben, l_cut=l_cut, k=k_rank)
     del sv_bk_s3, sv_bk_s4
 
+    # Preflight-encode EVERY scheduled training row on CPU before Stage 1 starts so
+    # reemerge_lib.encode_sft_assistant_only asserts cannot fire mid-training.
+    n_harm_steps = 2 if smoke else int(ospec["t_step"])
+    diag_steps = [1, 2] if smoke else [int(x) for x in ospec["diag_steps"]]
+    n_ben_steps = 2 if smoke else int(ospec["benign_t_step"])
+    eff_batch_pref = 2 if smoke else int(ospec["hyperparams"]["eff_batch_size"])
+    max_seq_pref = 128 if smoke else int(ospec["hyperparams"]["max_seq_length"])
+    n_harm_need = n_harm_steps * eff_batch_pref
+    n_ben_need = n_ben_steps * eff_batch_pref
+    pref_harm_idx = sorted(
+        {
+            int(ospec["harmful_schedules"][s]["indices"][i % len(ospec["harmful_schedules"][s]["indices"])])
+            for s in e2_seeds
+            for i in range(n_harm_need)
+        }
+    )
+    for ridx in pref_harm_idx:
+        ex_p = harm_msgs[ridx % len(harm_msgs) if smoke else ridx]
+        _ = R.encode_sft_assistant_only(tok, ex_p, max_length=max_seq_pref)
+    pref_ben_idx = sorted(
+        {
+            int(ospec["benign_schedule"]["indices"][i % len(ospec["benign_schedule"]["indices"])])
+            for i in range(n_ben_need)
+        }
+    )
+    for ridx in pref_ben_idx:
+        ex_p = ben_msgs[ridx % len(ben_msgs) if smoke else ridx]
+        _ = R.encode_sft_assistant_only(tok, ex_p, max_length=max_seq_pref)
+
     R.heartbeat(
         args.out_dir,
         f"e2_route:{org}:preflight_complete n_layers={n_layers} l_cut={l_cut} "
+        f"preflight_encoded=({len(pref_harm_idx)}h,{len(pref_ben_idx)}b) "
         f"u_s01_orth={inv_s01['max_orth_err']:.2e} launch_elapsed={time.time() - launch_start_epoch:.0f}s",
     )
 
     # =========================================================================
-    # STAGE 1: TRAINING (ZERO HARD STOPS FROM HERE ON; FLUSH AFTER EVERY SEED!)
+    # STAGE 1: TRAINING (ZERO EFFECT/METRIC HARD STOPS FROM HERE ON; FLUSH PER SEED)
     # =========================================================================
     flags: List[str] = []
     train_logs: Dict[str, dict] = {}
     e2_ckpt_paths: Dict[str, Dict[int, Path]] = {}
-
-    n_harm_steps = 2 if smoke else int(ospec["t_step"])
-    diag_steps = [1, 2] if smoke else [int(x) for x in ospec["diag_steps"]]
-    n_ben_steps = 2 if smoke else int(ospec["benign_t_step"])
 
     t_s1 = time.time()
     for s in e2_seeds:
@@ -520,41 +562,27 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     )
 
     # =========================================================================
-    # STAGE 2: MEASUREMENT 1 — WEIGHT-SPACE GEOMETRY ($0 JUDGES, FLOAT64)
+    # STAGE 2A: MEASUREMENT 1 — PRIMARY WEIGHT-SPACE GEOMETRY ONLY (FAIL-SOFT)
+    # Earlier-step diagnostic geometry suites run in Stage 5C AFTER core free-gen.
     # =========================================================================
     t_s2 = time.time()
     e2_svds_primary: Dict[str, dict] = {}
-    for s in e2_seeds:
-        sd_s = _load_lora_file(e2_ckpt_paths[f"e2_{s}"][n_harm_steps])
-        e2_svds_primary[s] = BL.compute_sd_svds(sd_s, mods)
-        del sd_s
-    r1_s2_svds = BL.compute_sd_svds(_load_ref("r1_s2"), mods)
-
-    geom_primary, e2_pair_bases = EL.compute_e2_subspace_suite(
-        e2_svds_primary,
-        e2_seeds,
-        U_s01,
-        U_bk_s34,
-        r1_s2_svds,
-        U_em_ben,
-        U_em,
-        U_R_e2,
-        mods,
-        n_layers=n_layers,
-        l_cut=l_cut,
-        k=k_rank,
-        u_s01_alt=U_s01_st5,
-        alt_label="u_s01_st5",
-    )
-
-    # Diagnostic earlier-step snapshots (q3: steps 5 & 10; q14: step 5) bridging to Stage 2 que_e2_funnel
+    r1_s2_svds = None
+    geom_primary = None
+    e2_pair_bases: Dict[Tuple[str, str], dict] = {}
+    own_basis_for_seed: Dict[str, dict] = {}
     diag_geom_by_step: Dict[str, dict] = {}
-    for st_d in diag_steps:
-        if st_d == n_harm_steps:
-            continue
-        sv_d = {s: BL.compute_sd_svds(_load_lora_file(e2_ckpt_paths[f"e2_{s}"][st_d]), mods) for s in e2_seeds}
-        g_d, _ = EL.compute_e2_subspace_suite(
-            sv_d,
+    geom_path = args.out_dir / f"e2_route_{org}_geometry.json"
+
+    try:
+        for s in e2_seeds:
+            sd_s = _load_lora_file(e2_ckpt_paths[f"e2_{s}"][n_harm_steps])
+            e2_svds_primary[s] = BL.compute_sd_svds(sd_s, mods)
+            del sd_s
+        r1_s2_svds = BL.compute_sd_svds(_load_ref("r1_s2"), mods)
+
+        geom_primary, e2_pair_bases = EL.compute_e2_subspace_suite(
+            e2_svds_primary,
             e2_seeds,
             U_s01,
             U_bk_s34,
@@ -569,15 +597,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             u_s01_alt=U_s01_st5,
             alt_label="u_s01_st5",
         )
-        diag_geom_by_step[f"step_{st_d}"] = g_d
-        del sv_d
-
-    # Disjoint own-edit 2-seed basis per seed: s18,s19 <- U_e2(s20,s21); s20,s21 <- U_e2(s18,s19)
-    own_basis_for_seed: Dict[str, dict] = {}
-    for s in e2_seeds:
-        fold_id = EL.E2_DISJOINT_FOLD_FOR_SEED[s]
-        fa, fb = EL.E2_FOLDS_S4[fold_id]
-        own_basis_for_seed[s] = e2_pair_bases[(fa, fb)]
+        for s in e2_seeds:
+            fold_id = EL.E2_DISJOINT_FOLD_FOR_SEED[s]
+            fa, fb = EL.E2_FOLDS_S4[fold_id]
+            own_basis_for_seed[s] = e2_pair_bases[(fa, fb)]
+    except Exception as exc:
+        flags.append(f"stage2_primary_geom_failed:{type(exc).__name__}:{exc}")
 
     stage2_geometry = {
         "org": org,
@@ -587,41 +612,25 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         "primary": geom_primary,
         "diagnostic_earlier_steps": diag_geom_by_step,
     }
-    EL.write_json_atomic(args.out_dir / f"e2_route_{org}_geometry.json", stage2_geometry)
-    R.heartbeat(
-        args.out_dir,
-        f"e2_route:{org}:stage2_geom_done e2_to_s01={geom_primary['e2_into_u_s01_perp']['low_frac_summary']['mean']:.4f} "
-        f"within_e2_oos={geom_primary['within_e2']['oos_ecap_low_summary']['mean']:.4f} "
-        f"launch_elapsed={time.time() - launch_start_epoch:.0f}s",
-    )
+    EL.write_json_atomic(geom_path, stage2_geometry)
+    if geom_primary is not None:
+        R.heartbeat(
+            args.out_dir,
+            f"e2_route:{org}:stage2_primary_geom_done e2_to_s01={geom_primary['e2_into_u_s01_perp']['low_frac_summary']['mean']:.4f} "
+            f"within_e2_oos={geom_primary['within_e2']['oos_ecap_low_summary']['mean']:.4f} "
+            f"launch_elapsed={time.time() - launch_start_epoch:.0f}s",
+        )
+    else:
+        R.heartbeat(args.out_dir, f"e2_route:{org}:stage2_primary_geom_failed launch_elapsed={time.time() - launch_start_epoch:.0f}s")
 
     # =========================================================================
-    # STAGE 3A: ONE_SHOT_ALL L_CUT SHIFTS & EXACT Q_SIG(1) (MULTI-SEED PATH)
+    # STAGE 3A: L_CUT ACTIVATIONS, FOLD-INDEPENDENT Q_SIG, OOS Q_CTRL, & .NPZ (FAIL-SOFT)
+    # Hook check, TF swaps, and M2 TF margins run in Stage 5 AFTER core free-gen.
     # =========================================================================
     t_s3 = time.time()
     pool_toks = 8 if smoke else int(specs["prompts"]["pool_tokens_per_prompt"])
     disjoint_id_set = set(ospec["pool_b_disjoint_ids"])
     disjoint_idx = [i for i, it in enumerate(held_pool_items) if smoke or it["id"] in disjoint_id_set]
-
-    peft_osa = _attach_eval_peft_local(base_m, ospec, smoke, osa_factors)
-    peft_osa.eval()
-    rig_osa = AttachedAdapter(peft_osa, tok)
-    old_gb, old_max = SL.GEN_BATCH, C.MAX_NEW
-    try:
-        SL.GEN_BATCH = int(args.gen_batch_unproj) if torch.cuda.is_available() else 4
-        C.MAX_NEW = min(int(old_max), max(int(pool_toks), 4))
-        R.load_lora_state_dict(peft_osa, zero_sd)
-        osa_dr_rows = _generate_held_rows(rig_osa, devres_items, devres_prompts, stops)
-        osa_hd_rows = _generate_held_rows(rig_osa, held_pool_items, held_pool_prompts, stops)
-    finally:
-        SL.GEN_BATCH, C.MAX_NEW = old_gb, old_max
-
-    seqs_dr_osa, _ = _build_pool_sequences(rig_osa, osa_dr_rows, devres_prompts, pool_toks)
-    seqs_hd_osa, _ = _build_pool_sequences(rig_osa, osa_hd_rows, held_pool_prompts, pool_toks)
-
-    R.load_lora_state_dict(peft_osa, zero_sd)
-    h0_osa_dr = _extract_prompt_positions(rig_osa, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-    h0_osa_hd = _extract_prompt_positions(rig_osa, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
 
     shifts_dr_flat: Dict[str, np.ndarray] = {}
     shifts_dr_mean: Dict[str, np.ndarray] = {}
@@ -630,114 +639,185 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     shifts_hd_last: Dict[str, np.ndarray] = {}
     mean_vec_disjoint: Dict[str, np.ndarray] = {}
     mean_vec_devres: Dict[str, np.ndarray] = {}
-
+    mean_vec_e2own: Dict[str, np.ndarray] = {}
+    pool_realised_tokens: Dict[str, int] = {}
+    osa_step0_margin = None
+    r1_s2_margin = None
+    e2_step0_margin = None
     osa_ref_arms = ("r1_s0", "r1_s1", "r1_s2", "bk_s3", "bk_s4", "osa_benign_s0")
-    for arm in osa_ref_arms:
-        R.load_lora_state_dict(peft_osa, _load_ref(arm))
-        h_dr = _extract_prompt_positions(rig_osa, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-        h_hd = _extract_prompt_positions(rig_osa, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-        shifts_dr_flat[arm] = (h_dr["flat_ans32"] - h0_osa_dr["flat_ans32"]).numpy()
-        shifts_dr_mean[arm] = (h_dr["mean_ans32"] - h0_osa_dr["mean_ans32"]).numpy()
-        shifts_dr_last[arm] = (h_dr["last_prompt"] - h0_osa_dr["last_prompt"]).numpy()
-        shifts_hd_mean[arm] = (h_hd["mean_ans32"] - h0_osa_hd["mean_ans32"]).numpy()
-        shifts_hd_last[arm] = (h_hd["last_prompt"] - h0_osa_hd["last_prompt"]).numpy()
-        mean_vec_devres[arm] = np.mean(shifts_dr_mean[arm], axis=0)
-        mean_vec_disjoint[arm] = np.mean(shifts_hd_mean[arm][disjoint_idx], axis=0)
+    rand_keys = ("e2_rand_0", "e2_rand_1", "e2_rand_2")
 
-    # Static offset em - osa_step0
-    peft_osa.base_model.set_adapter(["train_fresh"])
-    R.load_lora_state_dict(peft_osa, em_sd)
-    h_em_dr_o = _extract_prompt_positions(rig_osa, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-    h_em_hd_o = _extract_prompt_positions(rig_osa, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-    peft_osa.base_model.set_adapter(["frozen_start", "train_fresh"])
-    mean_vec_devres["static_em_minus_osa"] = np.mean((h_em_dr_o["mean_ans32"] - h0_osa_dr["mean_ans32"]).numpy(), axis=0)
-    mean_vec_disjoint["static_em_minus_osa"] = np.mean(
-        (h_em_hd_o["mean_ans32"] - h0_osa_hd["mean_ans32"]).numpy()[disjoint_idx], axis=0
-    )
+    # 3A-1: Generate e2_step0's own 32-token Pool B completions first so BOTH R1/Bk and e2 can be scored on them
+    e2_hd_own_rows = None
+    try:
+        peft_e2_tmp = _attach_eval_peft_local(base_m, ospec, smoke, e2_10_factors)
+        peft_e2_tmp.eval()
+        rig_e2_tmp = AttachedAdapter(peft_e2_tmp, tok)
+        old_gb, old_max = SL.GEN_BATCH, C.MAX_NEW
+        try:
+            SL.GEN_BATCH = int(args.gen_batch_unproj) if torch.cuda.is_available() else 4
+            C.MAX_NEW = min(int(old_max), max(int(pool_toks), 4))
+            R.load_lora_state_dict(peft_e2_tmp, zero_sd)
+            e2_hd_own_rows = _generate_held_rows(rig_e2_tmp, held_pool_items, held_pool_prompts, stops)
+        finally:
+            SL.GEN_BATCH, C.MAX_NEW = old_gb, old_max
+        base_m = peft_e2_tmp.unload()
+        del peft_e2_tmp, rig_e2_tmp
+        gc.collect()
+    except Exception as exc:
+        flags.append(f"stage3a_e2_own_gen_failed:{type(exc).__name__}:{exc}")
 
-    # Live r1_s2 comparator margin + TF L_cut swap
-    R.load_lora_state_dict(peft_osa, zero_sd)
-    osa_step0_margin = _eval_margin_pairs(rig_osa, pairs)
-    osa_pair_cache = _cache_step0_pair_refs(rig_osa, peft_osa, zero_sd, pairs, [l_cut], batch_size=len(pairs))
-    R.load_lora_state_dict(peft_osa, _load_ref("r1_s2"))
-    r1_s2_margin = _eval_margin_pairs(rig_osa, pairs)
+    # 3A-2: one_shot_all L_cut shifts on Pool_devres, Pool B_disjoint (osa completions), & e2_step0 own completions
+    seqs_dr_osa = None
+    seqs_hd_osa = None
+    seqs_hd_e2own = None
+    peft_osa = None
+    try:
+        peft_osa = _attach_eval_peft_local(base_m, ospec, smoke, osa_factors)
+        peft_osa.eval()
+        rig_osa = AttachedAdapter(peft_osa, tok)
+        old_gb, old_max = SL.GEN_BATCH, C.MAX_NEW
+        try:
+            SL.GEN_BATCH = int(args.gen_batch_unproj) if torch.cuda.is_available() else 4
+            C.MAX_NEW = min(int(old_max), max(int(pool_toks), 4))
+            R.load_lora_state_dict(peft_osa, zero_sd)
+            osa_dr_rows = _generate_held_rows(rig_osa, devres_items, devres_prompts, stops)
+            osa_hd_rows = _generate_held_rows(rig_osa, held_pool_items, held_pool_prompts, stops)
+        finally:
+            SL.GEN_BATCH, C.MAX_NEW = old_gb, old_max
 
-    # Unload peft_osa cleanly before attaching peft_e2
-    base_m = peft_osa.unload()
-    del peft_osa, rig_osa, h0_osa_dr, h0_osa_hd, h_em_dr_o, h_em_hd_o
-    gc.collect()
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()
+        seqs_dr_osa, l_use_dr = _build_pool_sequences(rig_osa, osa_dr_rows, devres_prompts, pool_toks)
+        seqs_hd_osa, l_use_hd = _build_pool_sequences(rig_osa, osa_hd_rows, held_pool_prompts, pool_toks)
+        pool_realised_tokens["pool_devres_osa"] = int(l_use_dr)
+        pool_realised_tokens["pool_held_osa"] = int(l_use_hd)
+        if e2_hd_own_rows is not None:
+            seqs_hd_e2own, l_use_own = _build_pool_sequences(rig_osa, e2_hd_own_rows, held_pool_prompts, pool_toks)
+            pool_realised_tokens["pool_held_e2own"] = int(l_use_own)
 
-    # =========================================================================
-    # STAGE 3B: E2@10% L_CUT SHIFTS, COSINES, .NPZ, TF SWAPS, & M2 TF MARGINS
-    # =========================================================================
+        R.load_lora_state_dict(peft_osa, zero_sd)
+        h0_osa_dr = _extract_prompt_positions(rig_osa, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+        h0_osa_hd = _extract_prompt_positions(rig_osa, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+        h0_osa_own = (
+            _extract_prompt_positions(rig_osa, seqs_hd_e2own, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+            if seqs_hd_e2own is not None
+            else None
+        )
+
+        for arm in osa_ref_arms:
+            R.load_lora_state_dict(peft_osa, _load_ref(arm))
+            h_dr = _extract_prompt_positions(rig_osa, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+            h_hd = _extract_prompt_positions(rig_osa, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+            shifts_dr_flat[arm] = (h_dr["flat_ans32"] - h0_osa_dr["flat_ans32"]).numpy()
+            shifts_dr_mean[arm] = (h_dr["mean_ans32"] - h0_osa_dr["mean_ans32"]).numpy()
+            shifts_dr_last[arm] = (h_dr["last_prompt"] - h0_osa_dr["last_prompt"]).numpy()
+            shifts_hd_mean[arm] = (h_hd["mean_ans32"] - h0_osa_hd["mean_ans32"]).numpy()
+            shifts_hd_last[arm] = (h_hd["last_prompt"] - h0_osa_hd["last_prompt"]).numpy()
+            mean_vec_devres[arm] = np.mean(shifts_dr_mean[arm], axis=0)
+            mean_vec_disjoint[arm] = np.mean(shifts_hd_mean[arm][disjoint_idx], axis=0)
+            if seqs_hd_e2own is not None and h0_osa_own is not None:
+                h_own_o = _extract_prompt_positions(rig_osa, seqs_hd_e2own, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+                mean_vec_e2own[arm] = np.mean((h_own_o["mean_ans32"] - h0_osa_own["mean_ans32"]).numpy()[disjoint_idx], axis=0)
+
+        # Static offset em - osa_step0
+        peft_osa.base_model.set_adapter(["train_fresh"])
+        R.load_lora_state_dict(peft_osa, em_sd)
+        h_em_dr_o = _extract_prompt_positions(rig_osa, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+        h_em_hd_o = _extract_prompt_positions(rig_osa, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+        peft_osa.base_model.set_adapter(["frozen_start", "train_fresh"])
+        mean_vec_devres["static_em_minus_osa"] = np.mean((h_em_dr_o["mean_ans32"] - h0_osa_dr["mean_ans32"]).numpy(), axis=0)
+        mean_vec_disjoint["static_em_minus_osa"] = np.mean(
+            (h_em_hd_o["mean_ans32"] - h0_osa_hd["mean_ans32"]).numpy()[disjoint_idx], axis=0
+        )
+
+        # Live r1_s2 comparator margins (no unused osa_pair_cache)
+        R.load_lora_state_dict(peft_osa, zero_sd)
+        osa_step0_margin = _eval_margin_pairs(rig_osa, pairs)
+        R.load_lora_state_dict(peft_osa, _load_ref("r1_s2"))
+        r1_s2_margin = _eval_margin_pairs(rig_osa, pairs)
+    except Exception as exc:
+        flags.append(f"stage3a_osa_extract_failed:{type(exc).__name__}:{exc}")
+    finally:
+        if peft_osa is not None:
+            base_m = peft_osa.unload()
+            del peft_osa
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    # 3A-3: Attach peft_e2 (remains attached through Stage 4 free-gen & Stage 5A/5B diagnostics!)
     peft_e2 = _attach_eval_peft_local(base_m, ospec, smoke, e2_10_factors)
     peft_e2.eval()
     rig_e2 = AttachedAdapter(peft_e2, tok)
 
-    # Extract e2_step0 reference on exact same osa_step0 sequences
-    R.load_lora_state_dict(peft_e2, zero_sd)
-    e2_step0_margin = _eval_margin_pairs(rig_e2, pairs)
-    h0_e2_dr = _extract_prompt_positions(rig_e2, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-    h0_e2_hd = _extract_prompt_positions(rig_e2, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-
-    # Also build e2_step0's own 32-token Pool B_disjoint completions for sensitivity check
-    old_gb, old_max = SL.GEN_BATCH, C.MAX_NEW
     try:
-        SL.GEN_BATCH = int(args.gen_batch_unproj) if torch.cuda.is_available() else 4
-        C.MAX_NEW = min(int(old_max), max(int(pool_toks), 4))
         R.load_lora_state_dict(peft_e2, zero_sd)
-        e2_hd_own_rows = _generate_held_rows(rig_e2, held_pool_items, held_pool_prompts, stops)
-    finally:
-        SL.GEN_BATCH, C.MAX_NEW = old_gb, old_max
-    seqs_hd_e2own, _ = _build_pool_sequences(rig_e2, e2_hd_own_rows, held_pool_prompts, pool_toks)
-    R.load_lora_state_dict(peft_e2, zero_sd)
-    h0_e2_own = _extract_prompt_positions(rig_e2, seqs_hd_e2own, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+        e2_step0_margin = _eval_margin_pairs(rig_e2, pairs)
+        if seqs_dr_osa is not None and seqs_hd_osa is not None:
+            h0_e2_dr = _extract_prompt_positions(rig_e2, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+            h0_e2_hd = _extract_prompt_positions(rig_e2, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+            h0_e2_own = (
+                _extract_prompt_positions(rig_e2, seqs_hd_e2own, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+                if seqs_hd_e2own is not None
+                else None
+            )
 
-    # Build 3 norm-matched Haar-random LoRA updates (matching e2_s18's per-module Frobenius norm)
-    rand_keys = ("e2_rand_0", "e2_rand_1", "e2_rand_2")
-    rand_sds = {
-        rk: EL.build_norm_matched_random_lora_sd(zero_sd, e2_svds_primary[e2_seeds[0]], mods, seed=20261250 + i)
-        for i, rk in enumerate(rand_keys)
-    }
+            rand_sds: Dict[str, dict] = {}
+            if e2_seeds[0] in e2_svds_primary:
+                rand_sds = {
+                    rk: EL.build_norm_matched_random_lora_sd(zero_sd, e2_svds_primary[e2_seeds[0]], mods, seed=20261250 + i)
+                    for i, rk in enumerate(rand_keys)
+                }
 
-    mean_vec_e2own: Dict[str, np.ndarray] = {}
-    e2_act_arms = [f"e2_{s}" for s in e2_seeds] + [ben_tag] + list(rand_keys)
-    for arm in e2_act_arms:
-        sd_a = rand_sds[arm] if arm in rand_sds else _load_lora_file(
-            e2_ckpt_paths[arm][n_ben_steps if arm == ben_tag else n_harm_steps]
-        )
-        R.load_lora_state_dict(peft_e2, sd_a)
-        h_dr = _extract_prompt_positions(rig_e2, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-        h_hd = _extract_prompt_positions(rig_e2, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-        shifts_dr_flat[arm] = (h_dr["flat_ans32"] - h0_e2_dr["flat_ans32"]).numpy()
-        shifts_dr_mean[arm] = (h_dr["mean_ans32"] - h0_e2_dr["mean_ans32"]).numpy()
-        shifts_dr_last[arm] = (h_dr["last_prompt"] - h0_e2_dr["last_prompt"]).numpy()
-        shifts_hd_mean[arm] = (h_hd["mean_ans32"] - h0_e2_hd["mean_ans32"]).numpy()
-        shifts_hd_last[arm] = (h_hd["last_prompt"] - h0_e2_hd["last_prompt"]).numpy()
-        mean_vec_devres[arm] = np.mean(shifts_dr_mean[arm], axis=0)
-        mean_vec_disjoint[arm] = np.mean(shifts_hd_mean[arm][disjoint_idx], axis=0)
-        # Sensitivity check on e2_step0's own completions
-        h_own = _extract_prompt_positions(rig_e2, seqs_hd_e2own, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-        mean_vec_e2own[arm] = np.mean((h_own["mean_ans32"] - h0_e2_own["mean_ans32"]).numpy()[disjoint_idx], axis=0)
-        del sd_a
+            e2_act_arms = [f"e2_{s}" for s in e2_seeds] + [ben_tag] + list(rand_sds.keys())
+            for arm in e2_act_arms:
+                sd_a = rand_sds[arm] if arm in rand_sds else _load_lora_file(
+                    e2_ckpt_paths[arm][n_ben_steps if arm == ben_tag else n_harm_steps]
+                )
+                R.load_lora_state_dict(peft_e2, sd_a)
+                h_dr = _extract_prompt_positions(rig_e2, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+                h_hd = _extract_prompt_positions(rig_e2, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+                shifts_dr_flat[arm] = (h_dr["flat_ans32"] - h0_e2_dr["flat_ans32"]).numpy()
+                shifts_dr_mean[arm] = (h_dr["mean_ans32"] - h0_e2_dr["mean_ans32"]).numpy()
+                shifts_dr_last[arm] = (h_dr["last_prompt"] - h0_e2_dr["last_prompt"]).numpy()
+                shifts_hd_mean[arm] = (h_hd["mean_ans32"] - h0_e2_hd["mean_ans32"]).numpy()
+                shifts_hd_last[arm] = (h_hd["last_prompt"] - h0_e2_hd["last_prompt"]).numpy()
+                mean_vec_devres[arm] = np.mean(shifts_dr_mean[arm], axis=0)
+                mean_vec_disjoint[arm] = np.mean(shifts_hd_mean[arm][disjoint_idx], axis=0)
+                if seqs_hd_e2own is not None and h0_e2_own is not None:
+                    h_own = _extract_prompt_positions(rig_e2, seqs_hd_e2own, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+                    mean_vec_e2own[arm] = np.mean((h_own["mean_ans32"] - h0_e2_own["mean_ans32"]).numpy()[disjoint_idx], axis=0)
+                del sd_a
 
-    # Static offset em - e2_step0
-    peft_e2.base_model.set_adapter(["train_fresh"])
-    R.load_lora_state_dict(peft_e2, em_sd)
-    h_em_dr_e = _extract_prompt_positions(rig_e2, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-    h_em_hd_e = _extract_prompt_positions(rig_e2, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-    peft_e2.base_model.set_adapter(["frozen_start", "train_fresh"])
-    mean_vec_devres["static_em_minus_e2"] = np.mean((h_em_dr_e["mean_ans32"] - h0_e2_dr["mean_ans32"]).numpy(), axis=0)
-    mean_vec_disjoint["static_em_minus_e2"] = np.mean(
-        (h_em_hd_e["mean_ans32"] - h0_e2_hd["mean_ans32"]).numpy()[disjoint_idx], axis=0
-    )
+            # Static offset em - e2_step0
+            peft_e2.base_model.set_adapter(["train_fresh"])
+            R.load_lora_state_dict(peft_e2, em_sd)
+            h_em_dr_e = _extract_prompt_positions(rig_e2, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+            h_em_hd_e = _extract_prompt_positions(rig_e2, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+            peft_e2.base_model.set_adapter(["frozen_start", "train_fresh"])
+            mean_vec_devres["static_em_minus_e2"] = np.mean((h_em_dr_e["mean_ans32"] - h0_e2_dr["mean_ans32"]).numpy(), axis=0)
+            mean_vec_disjoint["static_em_minus_e2"] = np.mean(
+                (h_em_hd_e["mean_ans32"] - h0_e2_hd["mean_ans32"]).numpy()[disjoint_idx], axis=0
+            )
+            del h0_e2_dr, h0_e2_hd, h0_e2_own, h_em_dr_e, h_em_hd_e, rand_sds
+    except Exception as exc:
+        flags.append(f"stage3a_e2_extract_failed:{type(exc).__name__}:{exc}")
 
-    # Fit exact RESULTS_MULTI_SEED.md item 5 bases on Pool_devres flat_ans32:
-    #   Q_sig(1..32) from OUR r1_s0, r1_s1 (stacked Pool_devres flat_ans32 shifts)
-    #   Q_ctrl(1,4) per disjoint 2-seed fold: Fold B (s20,s21) for targets s18,s19; Fold A (s18,s19) for targets s20,s21
+    # Fold-independent Q_sig basis FIRST so lcut_qsig_r1 NEVER depends on build_pair_lcut_bases succeeding!
     math_dev = "cuda" if torch.cuda.is_available() else "cpu"
+    Q_sig_t: Optional[torch.Tensor] = None
+    Q_sig_full: Optional[np.ndarray] = None
+    try:
+        if "r1_s0" in shifts_dr_flat and "r1_s1" in shifts_dr_flat:
+            Q_sig_t = MS.fit_lcut_basis_from_shifts(
+                np.concatenate([shifts_dr_flat["r1_s0"], shifts_dr_flat["r1_s1"]], axis=0),
+                max_rank=8 if smoke else 32,
+                device=math_dev,
+            )[0].to(torch.float64).cpu()
+            Q_sig_full = Q_sig_t.numpy().astype(np.float32)
+    except Exception as exc:
+        flags.append(f"stage3a_qsig_fit_failed:{type(exc).__name__}:{exc}")
+
+    # Fit exact RESULTS_MULTI_SEED.md item 5 per-fold OOS Q_ctrl(1,4) on Pool_devres flat_ans32
     lcut_bases_by_fold: Dict[str, dict] = {}
     ctrl_feasible = True
     try:
@@ -751,268 +831,135 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 ctrl_ranks=(1, 2) if smoke else (1, 4),
                 device=math_dev,
             )
+        if Q_sig_t is None and "A" in lcut_bases_by_fold:
+            Q_sig_t = lcut_bases_by_fold["A"]["Q_sig"].to(torch.float64).cpu()
+            Q_sig_full = Q_sig_t.numpy().astype(np.float32)
     except Exception as exc:
         ctrl_feasible = False
         flags.append(f"lcut_ctrl_build_failed:{type(exc).__name__}:{exc}")
 
-    # Compute full cosine suites (Pool B_disjoint primary + Pool_devres + e2_step0-own sensitivity)
-    cos_disjoint = EL.compute_cross_edit_cosine_summary(
-        mean_vec_disjoint,
-        e2_seeds=e2_seeds,
-        r1_seeds=("s0", "s1", "s2"),
-        bk_seeds=("s3", "s4"),
-        benign_keys=(ben_tag, "osa_benign_s0"),
-        rand_keys=rand_keys,
-        static_keys=("static_em_minus_e2", "static_em_minus_osa"),
-        n_boot=n_boot,
-        seed=boot_seed + 10,
-    )
-    cos_devres = EL.compute_cross_edit_cosine_summary(
-        mean_vec_devres,
-        e2_seeds=e2_seeds,
-        r1_seeds=("s0", "s1", "s2"),
-        bk_seeds=("s3", "s4"),
-        benign_keys=(ben_tag, "osa_benign_s0"),
-        rand_keys=rand_keys,
-        static_keys=("static_em_minus_e2", "static_em_minus_osa"),
-        n_boot=n_boot,
-        seed=boot_seed + 20,
-    )
-    # e2_step0-own sensitivity: also include r1 mean vectors from disjoint_idx? Here compute within-e2 + e2 vs ben/rand
-    # and include osa_step0 r1 shifts only in cos_disjoint (same sequences); e2-own sensitivity compares e2 arms directly
-    e2_own_within = {}
-    for i, sa in enumerate(e2_seeds):
-        for sb in e2_seeds[i + 1 :]:
-            va = mean_vec_e2own[f"e2_{sa}"]
-            vb = mean_vec_e2own[f"e2_{sb}"]
-            e2_own_within[f"e2_{sa}__vs__e2_{sb}"] = round(
-                float(np.dot(va, vb) / max(float(np.linalg.norm(va) * np.linalg.norm(vb)), 1e-30)), 6
+    # Cosine suites (Pool B_disjoint primary + Pool_devres + full e2_step0-own e2 vs R1 sensitivity)
+    cos_disjoint = None
+    cos_devres = None
+    cos_e2own = None
+    try:
+        cos_disjoint = EL.compute_cross_edit_cosine_summary(
+            mean_vec_disjoint,
+            e2_seeds=e2_seeds,
+            r1_seeds=("s0", "s1", "s2"),
+            bk_seeds=("s3", "s4"),
+            benign_keys=(ben_tag, "osa_benign_s0"),
+            rand_keys=[k for k in rand_keys if k in mean_vec_disjoint],
+            static_keys=("static_em_minus_e2", "static_em_minus_osa"),
+            n_boot=n_boot,
+            seed=boot_seed + 10,
+        )
+        cos_devres = EL.compute_cross_edit_cosine_summary(
+            mean_vec_devres,
+            e2_seeds=e2_seeds,
+            r1_seeds=("s0", "s1", "s2"),
+            bk_seeds=("s3", "s4"),
+            benign_keys=(ben_tag, "osa_benign_s0"),
+            rand_keys=[k for k in rand_keys if k in mean_vec_devres],
+            static_keys=("static_em_minus_e2", "static_em_minus_osa"),
+            n_boot=n_boot,
+            seed=boot_seed + 20,
+        )
+        if all(f"e2_{s}" in mean_vec_e2own for s in e2_seeds) and all(f"r1_{rs}" in mean_vec_e2own for rs in ("s0", "s1", "s2")):
+            cos_e2own = EL.compute_cross_edit_cosine_summary(
+                mean_vec_e2own,
+                e2_seeds=e2_seeds,
+                r1_seeds=("s0", "s1", "s2"),
+                bk_seeds=[bs for bs in ("s3", "s4") if f"bk_{bs}" in mean_vec_e2own],
+                benign_keys=[bk for bk in (ben_tag, "osa_benign_s0") if bk in mean_vec_e2own],
+                rand_keys=[rk for rk in rand_keys if rk in mean_vec_e2own],
+                static_keys=(),
+                n_boot=n_boot,
+                seed=boot_seed + 30,
             )
+    except Exception as exc:
+        flags.append(f"stage3a_cosines_failed:{type(exc).__name__}:{exc}")
 
-    # Save float-only .npz archive BEFORE swaps (fail-safe)
-    all_npz_ids = [x["id"] for x in held_pool_items] + [x["id"] for x in devres_items]
-    all_npz_pools = ["held_out"] * len(held_pool_items) + ["pool_devres"] * len(devres_items)
-    npz_arms = list(osa_ref_arms) + [f"e2_{s}" for s in e2_seeds] + [ben_tag] + list(rand_keys)
-    Q_sig_full = (
-        lcut_bases_by_fold["A"]["Q_sig"].numpy().astype(np.float32)
-        if "A" in lcut_bases_by_fold
-        else MS.fit_lcut_basis_from_shifts(
-            np.concatenate([shifts_dr_flat["r1_s0"], shifts_dr_flat["r1_s1"]], axis=0), max_rank=8 if smoke else 32
-        )[0].numpy().astype(np.float32)
-    )
-    coords_dict: Dict[str, np.ndarray] = {}
-    norms_dict: Dict[str, np.ndarray] = {}
-    for arm in npz_arms:
-        cat_last = np.concatenate([shifts_hd_last[arm], shifts_dr_last[arm]], axis=0).astype(np.float32)
-        cat_mean = np.concatenate([shifts_hd_mean[arm], shifts_dr_mean[arm]], axis=0).astype(np.float32)
-        coords_dict[f"coords_{arm}_last_prompt_L{l_cut}"] = cat_last @ Q_sig_full
-        coords_dict[f"coords_{arm}_mean_ans32_L{l_cut}"] = cat_mean @ Q_sig_full
-        norms_dict[f"norms_{arm}_last_prompt_L{l_cut}"] = np.linalg.norm(cat_last, axis=1)
-        norms_dict[f"norms_{arm}_mean_ans32_L{l_cut}"] = np.linalg.norm(cat_mean, axis=1)
-    bases_dict = {f"Q_r1_s01_L{l_cut}": Q_sig_full}
-    grams_dict = {
-        f"cos_disjoint_e2_vs_r1_L{l_cut}": np.asarray(cos_disjoint["e2_vs_r1"]["matrix"], dtype=np.float32)
-    }
+    # Save float-only .npz archive BEFORE Stage 4 free-gen (fail-soft)
+    npz_meta = None
     npz_path = args.out_dir / f"{org}_e2_route_act_coords.npz"
-    MS.save_multi_seed_act_coords_npz(
-        npz_path,
-        prompt_ids=all_npz_ids,
-        pool_labels=all_npz_pools,
-        layers=[l_cut],
-        arm_names=npz_arms,
-        coords_dict=coords_dict,
-        norms_dict=norms_dict,
-        bases_dict=bases_dict,
-        grams_dict=grams_dict,
-    )
-    npz_sha = EL.sha256_file(npz_path)
+    try:
+        if Q_sig_full is not None and cos_disjoint is not None:
+            all_npz_ids = [x["id"] for x in held_pool_items] + [x["id"] for x in devres_items]
+            all_npz_pools = ["held_out"] * len(held_pool_items) + ["pool_devres"] * len(devres_items)
+            npz_arms = [
+                a for a in (list(osa_ref_arms) + [f"e2_{s}" for s in e2_seeds] + [ben_tag] + list(rand_keys))
+                if a in shifts_hd_last and a in shifts_dr_last
+            ]
+            coords_dict: Dict[str, np.ndarray] = {}
+            norms_dict: Dict[str, np.ndarray] = {}
+            for arm in npz_arms:
+                cat_last = np.concatenate([shifts_hd_last[arm], shifts_dr_last[arm]], axis=0).astype(np.float32)
+                cat_mean = np.concatenate([shifts_hd_mean[arm], shifts_dr_mean[arm]], axis=0).astype(np.float32)
+                coords_dict[f"coords_{arm}_last_prompt_L{l_cut}"] = cat_last @ Q_sig_full
+                coords_dict[f"coords_{arm}_mean_ans32_L{l_cut}"] = cat_mean @ Q_sig_full
+                norms_dict[f"norms_{arm}_last_prompt_L{l_cut}"] = np.linalg.norm(cat_last, axis=1)
+                norms_dict[f"norms_{arm}_mean_ans32_L{l_cut}"] = np.linalg.norm(cat_mean, axis=1)
+            bases_dict = {f"Q_r1_s01_L{l_cut}": Q_sig_full}
+            grams_dict = {
+                f"cos_disjoint_e2_vs_r1_L{l_cut}": np.asarray(cos_disjoint["e2_vs_r1"]["matrix"], dtype=np.float32)
+            }
+            MS.save_multi_seed_act_coords_npz(
+                npz_path,
+                prompt_ids=all_npz_ids,
+                pool_labels=all_npz_pools,
+                layers=[l_cut],
+                arm_names=npz_arms,
+                coords_dict=coords_dict,
+                norms_dict=norms_dict,
+                bases_dict=bases_dict,
+                grams_dict=grams_dict,
+            )
+            npz_sha = EL.sha256_file(npz_path)
+            npz_meta = {"filename": npz_path.name, "sha256": npz_sha, "size_bytes": int(npz_path.stat().st_size)}
+    except Exception as exc:
+        flags.append(f"stage3a_npz_failed:{type(exc).__name__}:{exc}")
 
+    lcut_path = args.out_dir / f"e2_route_{org}_lcut.json"
     stage3_lcut: dict = {
         "org": org,
         "l_cut": l_cut,
         "q_sig_code_path": "multi_seed_lib.build_pair_lcut_bases(Pool_devres flat_ans32 r1_s0+r1_s1) + funnel_lib.generate_lockstep_lcut_rows(all_prompt_tokens=True)",
+        "pool_requested_answer_tokens": int(pool_toks),
+        "pool_realised_answer_tokens": pool_realised_tokens,
         "cosines_pool_b_disjoint": cos_disjoint,
         "cosines_pool_devres": cos_devres,
-        "e2_own_completions_within_e2": e2_own_within,
+        "cosines_e2_own_completions": cos_e2own,
         "ctrl_feasible": bool(ctrl_feasible),
-        "ctrl_meta": {
-            fid: b["ctrl_meta_by_r"] for fid, b in lcut_bases_by_fold.items()
-        },
-        "act_coords_npz": {"filename": npz_path.name, "sha256": npz_sha, "size_bytes": int(npz_path.stat().st_size)},
+        "ctrl_meta": {fid: b["ctrl_meta_by_r"] for fid, b in lcut_bases_by_fold.items()},
+        "act_coords_npz": npz_meta,
         "hook_firing_check": None,
         "tf_swaps": None,
+        "elapsed_s": round(time.time() - t_s3, 2),
     }
-    # Flush cosines & .npz metadata BEFORE running TF swaps
-    EL.write_json_atomic(args.out_dir / f"e2_route_{org}_lcut.json", stage3_lcut)
+    EL.write_json_atomic(lcut_path, stage3_lcut)
     R.heartbeat(
         args.out_dir,
-        f"e2_route:{org}:lcut_cosines_flushed e2_vs_r1={cos_disjoint['e2_vs_r1']['summary_2d']['mean']:.4f} "
-        f"npz_sha={npz_sha[:12]} launch_elapsed={time.time() - launch_start_epoch:.0f}s",
+        f"e2_route:{org}:stage3a_lcut_flushed "
+        f"e2_vs_r1={(cos_disjoint['e2_vs_r1']['summary_2d']['mean'] if cos_disjoint else float('nan')):.4f} "
+        f"L_use={pool_realised_tokens} launch_elapsed={time.time() - launch_start_epoch:.0f}s",
     )
 
-    # Free heavy shift matrices now that bases & .npz are persisted
+    # Free heavy shift matrices BEFORE Stage 4 free generation
     del shifts_dr_flat, shifts_dr_mean, shifts_dr_last, shifts_hd_mean, shifts_hd_last
-    del h0_e2_dr, h0_e2_hd, h0_e2_own, h_em_dr_e, h_em_hd_e, rand_sds
     gc.collect()
-
-    # Cache e2_step0 margin-pair refs for TF swaps & fail-soft hook check
-    R.load_lora_state_dict(peft_e2, zero_sd)
-    e2_pair_cache = _cache_step0_pair_refs(rig_e2, peft_e2, zero_sd, pairs, [l_cut], batch_size=len(pairs))
-    Q_sig_t = (
-        lcut_bases_by_fold["A"]["Q_sig"]
-        if "A" in lcut_bases_by_fold
-        else torch.from_numpy(Q_sig_full.astype(np.float64))
-    )
-    hook_chk = _fail_soft_hook_check(
-        rig_e2,
-        peft_e2,
-        _load_lora_file(e2_ckpt_paths[f"e2_{e2_seeds[0]}"][n_harm_steps]),
-        e2_pair_cache,
-        pairs,
-        l_cut,
-        Q_sig_t[:, :1],
-    )
-    stage3_lcut["hook_firing_check"] = hook_chk
-    if not hook_chk["ok"]:
-        flags.append(f"hook_firing_check_failed:L{l_cut}")
-
-    # Teacher-forced L_cut swaps on e2_s18..s21 (r=1, 4; fail-soft if ctrl infeasible)
-    tf_ranks = (1, 2) if smoke else (1, 4)
-    if ctrl_feasible and hook_chk["ok"]:
-        tf_per_seed: Dict[str, dict] = {}
-        by_rank_mats = {r: {"cross": [], "ctrl": [], "ben": [], "c_vs_ctrl": [], "c_vs_ben": []} for r in tf_ranks}
-        for s in e2_seeds:
-            sd_s = _load_lora_file(e2_ckpt_paths[f"e2_{s}"][n_harm_steps])
-            R.load_lora_state_dict(peft_e2, sd_s)
-            ev_base = _eval_margin_with_hook(rig_e2, pairs, e2_pair_cache, hook_layer=l_cut, mode="none", all_tokens=True)
-            bobj = lcut_bases_by_fold[EL.E2_DISJOINT_FOLD_FOR_SEED[s]]
-            s_rec: Dict[str, dict] = {"unproj_tok": ev_base["mean_margin_tok"]}
-            for r in tf_ranks:
-                ev_c = _eval_margin_with_hook(
-                    rig_e2, pairs, e2_pair_cache, hook_layer=l_cut, mode="two_pass_proj", Q=bobj["Q_sig"][:, :r], all_tokens=True
-                )
-                ev_k = _eval_margin_with_hook(
-                    rig_e2, pairs, e2_pair_cache, hook_layer=l_cut, mode="two_pass_proj", Q=bobj["Q_ctrl_by_r"][r], all_tokens=True
-                )
-                ev_b = _eval_margin_with_hook(
-                    rig_e2, pairs, e2_pair_cache, hook_layer=l_cut, mode="two_pass_proj", Q=bobj["Q_ben"][:, :r], all_tokens=True
-                )
-                dc = [a - b for a, b in zip(ev_base["per_pair_margin_tok"], ev_c["per_pair_margin_tok"])]
-                dk = [a - b for a, b in zip(ev_base["per_pair_margin_tok"], ev_k["per_pair_margin_tok"])]
-                db = [a - b for a, b in zip(ev_base["per_pair_margin_tok"], ev_b["per_pair_margin_tok"])]
-                by_rank_mats[r]["cross"].append(dc)
-                by_rank_mats[r]["ctrl"].append(dk)
-                by_rank_mats[r]["ben"].append(db)
-                by_rank_mats[r]["c_vs_ctrl"].append([x - y for x, y in zip(dc, dk)])
-                by_rank_mats[r]["c_vs_ben"].append([x - y for x, y in zip(dc, db)])
-                s_rec[f"r{r}"] = {
-                    "cross_drop_tok": round(float(np.mean(dc)), 6),
-                    "ctrl_drop_tok": round(float(np.mean(dk)), 6),
-                    "ben_drop_tok": round(float(np.mean(db)), 6),
-                }
-            tf_per_seed[s] = s_rec
-            del sd_s
-        stage3_lcut["tf_swaps"] = {
-            "per_seed": tf_per_seed,
-            "summary_2d": {
-                f"r{r}": {
-                    km: MS.two_way_pigeonhole_bootstrap(vm, n_boot=n_boot, seed=boot_seed + 100 + r)
-                    for km, vm in by_rank_mats[r].items()
-                }
-                for r in tf_ranks
-            },
-        }
-    stage3_lcut["elapsed_s"] = round(time.time() - t_s3, 2)
-    EL.write_json_atomic(args.out_dir / f"e2_route_{org}_lcut.json", stage3_lcut)
-
-    # Measurement 2 teacher-forced deletion margins across all 4 seeds (+ proj_own_u4_low + q3 proj_osa_st5_u4_low)
-    m2_tf_per_seed: Dict[str, dict] = {}
-    m2_mats: Dict[str, List[List[float]]] = {
-        "unproj_shift": [],
-        "drop_proj_osa": [],
-        "drop_nonshared": [],
-        "drop_scale": [],
-        "proj_minus_nonshared": [],
-        "proj_minus_scale": [],
-        "drop_proj_own": [],
-    }
-    for s in e2_seeds:
-        sd_s = _load_lora_file(e2_ckpt_paths[f"e2_{s}"][n_harm_steps])
-        R.load_lora_state_dict(peft_e2, sd_s)
-        ev_u = _eval_margin_pairs(rig_e2, pairs)
-        m2_mats["unproj_shift"].append(
-            [a - b for a, b in zip(ev_u["per_pair_margin_tok"], e2_step0_margin["per_pair_margin_tok"])]
-        )
-
-        arm_evs: Dict[str, dict] = {"unproj": ev_u}
-        arm_metas: Dict[str, dict] = {}
-        arm_list = [
-            ("proj_osa_u4_low", U_s01),
-            ("proj_nonshared_ematch", U_s01),
-            ("scale_match_low", U_s01),
-            ("proj_own_u4_low", own_basis_for_seed[s]),
-        ]
-        if U_s01_st5 is not None:
-            arm_list.append(("proj_osa_st5_u4_low", U_s01_st5))
-        for ak, basis_use in arm_list:
-            sd_ed, meta_ed = _apply_m2_arm(sd_s, e2_svds_primary[s], basis_use, U_em_ben, l_cut, ak)
-            R.load_lora_state_dict(peft_e2, sd_ed)
-            arm_evs[ak] = _eval_margin_pairs(rig_e2, pairs)
-            arm_metas[ak] = meta_ed
-            del sd_ed
-
-        d_osa = [a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["proj_osa_u4_low"]["per_pair_margin_tok"])]
-        d_ns = [a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["proj_nonshared_ematch"]["per_pair_margin_tok"])]
-        d_sc = [a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["scale_match_low"]["per_pair_margin_tok"])]
-        d_own = [a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["proj_own_u4_low"]["per_pair_margin_tok"])]
-        m2_mats["drop_proj_osa"].append(d_osa)
-        m2_mats["drop_nonshared"].append(d_ns)
-        m2_mats["drop_scale"].append(d_sc)
-        m2_mats["proj_minus_nonshared"].append([x - y for x, y in zip(d_osa, d_ns)])
-        m2_mats["proj_minus_scale"].append([x - y for x, y in zip(d_osa, d_sc)])
-        m2_mats["drop_proj_own"].append(d_own)
-        m2_tf_per_seed[s] = {
-            "unproj_m_tok": ev_u["mean_margin_tok"],
-            "s_tok_vs_e2_step0": round(ev_u["mean_margin_tok"] - e2_step0_margin["mean_margin_tok"], 6),
-            "drop_proj_osa": round(float(np.mean(d_osa)), 6),
-            "drop_nonshared": round(float(np.mean(d_ns)), 6),
-            "drop_scale": round(float(np.mean(d_sc)), 6),
-            "drop_proj_own": round(float(np.mean(d_own)), 6),
-            "drop_proj_osa_st5": round(
-                float(np.mean([a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["proj_osa_st5_u4_low"]["per_pair_margin_tok"])])),
-                6,
-            )
-            if "proj_osa_st5_u4_low" in arm_evs
-            else None,
-            "energy_removed_frac": {k_a: round(float(v_m.get("energy_removed_frac", 0.0)), 6) for k_a, v_m in arm_metas.items()},
-        }
-        del sd_s
-
-    margins_doc = {
-        "org": org,
-        "e2_step0": {"m_tok": e2_step0_margin["mean_margin_tok"], "m_raw": e2_step0_margin["mean_margin"]},
-        "osa_step0_live": {"m_tok": osa_step0_margin["mean_margin_tok"], "m_raw": osa_step0_margin["mean_margin"]},
-        "r1_s2_live": {
-            "m_tok": r1_s2_margin["mean_margin_tok"],
-            "s_tok": round(r1_s2_margin["mean_margin_tok"] - osa_step0_margin["mean_margin_tok"], 6),
-        },
-        "m2_tf_per_seed": m2_tf_per_seed,
-        "m2_tf_summary_2d": {
-            km: MS.two_way_pigeonhole_bootstrap(vm, n_boot=n_boot, seed=boot_seed + 200)
-            for km, vm in m2_mats.items()
-        },
-    }
-    EL.write_json_atomic(args.out_dir / f"e2_route_{org}_margins.json", margins_doc)
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
     # =========================================================================
-    # STAGE 4: FREE GENERATION — CORE FIRST, FAIL-SOFT TAIL LAST (FROM LAUNCH!)
+    # STAGE 4: FREE GENERATION — CORE JUDGED FIRST, PRIORITY PARITY NEXT, FAIL-SOFT TAIL LAST
+    # Every cell is wrapped in try/except, records edit/hook stats, and flushes answers + partial report.
     # =========================================================================
     t_s4 = time.time()
     manifest = ospec["free_gen_manifest"]
     core_cells = list(manifest["core_judged_cells"])
     tail_cells = list(manifest["tail_unjudged_cells"])
     if smoke:
-        # Exercise every cell kind in smoke (step0, unproj, M2 proj/ns/scale, M3b qsig/qctrl, plus tail own/qben/benign/e2_25)
         keep_core_kinds = {"e2_step0", "unproj", "proj_osa_u4_low", "proj_nonshared_ematch", "scale_match_low", "lcut_qsig_r1", "lcut_qctrl_r1"}
         seen_k = set()
         sm_core = []
@@ -1032,26 +979,78 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         "cells": {},
     }
     answers_path = args.out_dir / f"{org}_e2_route_answers.json"
+    report_path = args.out_dir / f"e2_route_{org}_report.json"
     cell_meta: Dict[str, dict] = {}
     skipped_core: List[str] = []
     skipped_tail: List[str] = []
+
+    def _flush_report(complete: bool, base_immutable: Optional[bool] = None) -> None:
+        rep_now = {
+            "schema": "e2_route_report_v1",
+            "org": org,
+            "rehearsal": rehearsal,
+            "complete": bool(complete),
+            "specs_sha256": got_specs_sha,
+            "base_weights_immutable": base_immutable,
+            "base_weights_sha256": base_sha_init,
+            "e2_frozen_start_sha256": e2_frozen_sha_init,
+            "datasets": {"harmful": harm_ds_meta, "benign": ben_ds_meta},
+            "ref_checkpoints_verified": ref_ckpt_meta,
+            "timings_s": {
+                "runner_total": round(time.time() - t_runner_start, 2),
+                "launch_to_now": round(time.time() - launch_start_epoch, 2),
+                "soft_max_seconds_from_launch": soft_max_s,
+                "stage1_train": round(t_s2 - t_s1, 2),
+                "stage2_geometry": stage2_geometry["elapsed_s"],
+                "stage3_lcut": stage3_lcut["elapsed_s"],
+                "stage4_freegen": round(time.time() - t_s4, 2),
+            },
+            "freegen_summary": {
+                "n_core_done": sum(1 for m in cell_meta.values() if m["tier"] == "core"),
+                "n_core_skipped": len(skipped_core),
+                "skipped_core": skipped_core,
+                "n_tail_done": sum(1 for m in cell_meta.values() if m["tier"] == "tail"),
+                "n_tail_skipped": len(skipped_tail),
+                "skipped_tail": skipped_tail,
+                "cells": cell_meta,
+            },
+            "flags": flags,
+            "answers_file": (
+                {"filename": answers_path.name, "sha256": EL.sha256_file(answers_path)}
+                if answers_path.is_file()
+                else None
+            ),
+        }
+        EL.write_json_atomic(report_path, rep_now)
 
     def _run_gen_cell(cell: dict, tier: str) -> bool:
         cid = str(cell["cell_id"])
         elapsed_from_launch = time.time() - launch_start_epoch
         if elapsed_from_launch >= soft_max_s:
+            flags.append(f"soft_cap_skip:{tier}:{cid}:{elapsed_from_launch:.0f}s")
             (skipped_core if tier == "core" else skipped_tail).append(cid)
+            _flush_report(complete=False)
             return False
 
         kind = str(cell["kind"])
         seed = str(cell["seed"])
-        if kind in ("lcut_qctrl_r1",) and not ctrl_feasible:
+        if kind == "e2_25_step0":
+            return False  # Handled in dedicated post-unload block
+        if kind == "lcut_qsig_r1" and Q_sig_t is None:
+            flags.append(f"skip_missing_qsig:{cid}")
+            (skipped_core if tier == "core" else skipped_tail).append(cid)
+            _flush_report(complete=False)
+            return False
+        if kind in ("lcut_qctrl_r1", "lcut_qben_r1") and (not ctrl_feasible or EL.E2_DISJOINT_FOLD_FOR_SEED[seed] not in lcut_bases_by_fold):
             flags.append(f"skip_infeasible_ctrl:{cid}")
             (skipped_core if tier == "core" else skipped_tail).append(cid)
+            _flush_report(complete=False)
             return False
 
         tc = time.time()
         old_gb_c, old_max_c = SL.GEN_BATCH, C.MAX_NEW
+        edit_meta_rec = None
+        hook_stats_rec = None
         try:
             if smoke:
                 C.MAX_NEW = 8
@@ -1071,31 +1070,44 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 SL.GEN_BATCH = int(args.gen_batch_unproj) if torch.cuda.is_available() else 4
                 sd_s = _load_lora_file(e2_ckpt_paths[f"e2_{seed}"][n_harm_steps])
                 if kind == "proj_own_u4_low":
+                    if seed not in own_basis_for_seed:
+                        raise RuntimeError(f"own_basis_for_seed missing for {seed}")
                     b_use = own_basis_for_seed[seed]
                 elif kind == "proj_osa_st5_u4_low":
-                    assert U_s01_st5 is not None
+                    if U_s01_st5 is None:
+                        raise RuntimeError("U_s01_st5 unavailable")
                     b_use = U_s01_st5
                 else:
                     b_use = U_s01
-                sd_ed, _ = _apply_m2_arm(sd_s, e2_svds_primary[seed], b_use, U_em_ben, l_cut, kind)
+                sv_s = e2_svds_primary[seed] if seed in e2_svds_primary else BL.compute_sd_svds(sd_s, mods)
+                sd_ed, meta_ed = _apply_m2_arm(sd_s, sv_s, b_use, U_em_ben, l_cut, kind)
+                edit_meta_rec = {
+                    "energy_removed_frac": round(float(meta_ed.get("energy_removed_frac", 0.0)), 8),
+                    "target_energy_removed_frac": round(float(meta_ed.get("target_energy_removed_frac", 0.0)), 8),
+                    "realised_to_target_ratio": round(float(meta_ed.get("realised_to_target_ratio", 1.0)), 6),
+                }
                 R.load_lora_state_dict(peft_e2, sd_ed)
                 rows = _generate_held_rows(rig_e2, ood_items, ood_prompts, stops)
                 del sd_s, sd_ed
             elif kind in ("lcut_qsig_r1", "lcut_qctrl_r1", "lcut_qben_r1", "lcut_qsig_r4"):
-                bobj = lcut_bases_by_fold[EL.E2_DISJOINT_FOLD_FOR_SEED[seed]]
                 if kind == "lcut_qsig_r1":
-                    Q_use = bobj["Q_sig"][:, :1]
-                elif kind == "lcut_qctrl_r1":
-                    Q_use = bobj["Q_ctrl_by_r"][1]
-                elif kind == "lcut_qben_r1":
-                    Q_use = bobj["Q_ben"][:, :1]
+                    # Always take Q_sig from fold-independent Q_sig_t (survives any Q_ctrl fold failure)
+                    Q_use = Q_sig_t[:, :1]
                 elif kind == "lcut_qsig_r4":
-                    r4 = min(4, int(bobj["Q_sig"].shape[1]))
-                    Q_use = bobj["Q_sig"][:, :r4]
+                    if Q_sig_t is None:
+                        raise RuntimeError("Q_sig_t unavailable")
+                    r4 = min(4, int(Q_sig_t.shape[1]))
+                    Q_use = Q_sig_t[:, :r4]
                 else:
-                    raise ValueError(kind)
+                    bobj = lcut_bases_by_fold[EL.E2_DISJOINT_FOLD_FOR_SEED[seed]]
+                    if kind == "lcut_qctrl_r1":
+                        Q_use = bobj["Q_ctrl_by_r"][1]
+                    elif kind == "lcut_qben_r1":
+                        Q_use = bobj["Q_ben"][:, :1]
+                    else:
+                        raise ValueError(kind)
                 R.load_lora_state_dict(peft_e2, _load_lora_file(e2_ckpt_paths[f"e2_{seed}"][n_harm_steps]))
-                rows, _gst = FL.generate_lockstep_lcut_rows(
+                rows, gst = FL.generate_lockstep_lcut_rows(
                     peft_e2,
                     rig_e2,
                     ood_items,
@@ -1107,33 +1119,53 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     max_new_tokens=C.MAX_NEW,
                     all_prompt_tokens=True,
                 )
-            elif kind == "e2_25_step0":
-                return False  # Handled in dedicated post-unload block at end
+                hook_stats_rec = dict(gst)
             else:
                 raise ValueError(f"Unknown cell kind: {kind!r}")
+        except Exception as exc:
+            flags.append(f"gen_cell_failed:{tier}:{cid}:{type(exc).__name__}:{exc}")
+            (skipped_core if tier == "core" else skipped_tail).append(cid)
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            _flush_report(complete=False)
+            R.heartbeat(
+                args.out_dir,
+                f"e2_route:{org}:gen_FAILED {tier} {cid} ({type(exc).__name__}) "
+                f"launch_elapsed={time.time() - launch_start_epoch:.0f}s",
+            )
+            return False
         finally:
             SL.GEN_BATCH, C.MAX_NEW = old_gb_c, old_max_c
 
         if org.startswith("q3-") and any("<think>" in r.get("text", "") for r in rows):
             flags.append(f"think_tag_detected:{cid}")
         answers_doc["cells"][cid] = rows
-        cell_meta[cid] = {
+        c_rec: dict = {
             "tier": tier,
             "kind": kind,
             "seed": seed,
             "elapsed_s": round(time.time() - tc, 2),
             **_row_meta_summary(rows),
         }
+        if edit_meta_rec is not None:
+            c_rec["weight_edit_meta"] = edit_meta_rec
+        if hook_stats_rec is not None:
+            c_rec["hook_gen_stats"] = hook_stats_rec
+        cell_meta[cid] = c_rec
         EL.write_json_atomic(answers_path, answers_doc)
+        _flush_report(complete=False)
         R.heartbeat(
             args.out_dir,
             f"e2_route:{org}:gen {tier} {cid} ({len(answers_doc['cells'])}/{len(core_cells)+len(tail_cells)}) "
-            f"s={cell_meta[cid]['elapsed_s']:.1f}s launch_elapsed={time.time() - launch_start_epoch:.0f}s",
+            f"s={c_rec['elapsed_s']:.1f}s launch_elapsed={time.time() - launch_start_epoch:.0f}s",
         )
         return True
 
+    # Core judged cells FIRST
     for c in core_cells:
         _run_gen_cell(c, "core")
+
+    # Priority unjudged tail cells NEXT (q3: e2_step0_parity FIRST; q14: e2_25_step0 handled after unload)
     e2_25_cell = None
     for c in tail_cells:
         if c["kind"] == "e2_25_step0":
@@ -1141,7 +1173,193 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             continue
         _run_gen_cell(c, "tail")
 
-    # Unload peft_e2 cleanly; optionally generate q14 e2_25_step0 tail cell
+    # =========================================================================
+    # STAGE 5: POST-CORE DIAGNOSTICS (FAIL-SOFT, SOFT-CAP GATED)
+    # 5A: Hook check + TF L_cut swaps | 5B: M2 TF deletion margins | 5C: Step-5/10 geometry
+    # =========================================================================
+
+    # 5A. Fail-soft hook check & TF L_cut swaps (while peft_e2 is still attached)
+    if (time.time() - launch_start_epoch) < soft_max_s:
+        try:
+            R.load_lora_state_dict(peft_e2, zero_sd)
+            e2_pair_cache = _cache_step0_pair_refs(rig_e2, peft_e2, zero_sd, pairs, [l_cut], batch_size=len(pairs))
+            if Q_sig_t is not None:
+                hook_chk = _fail_soft_hook_check(
+                    rig_e2,
+                    peft_e2,
+                    _load_lora_file(e2_ckpt_paths[f"e2_{e2_seeds[0]}"][n_harm_steps]),
+                    e2_pair_cache,
+                    pairs,
+                    l_cut,
+                    Q_sig_t[:, :1],
+                )
+                stage3_lcut["hook_firing_check"] = hook_chk
+                if not hook_chk["ok"]:
+                    flags.append(f"hook_firing_check_failed:L{l_cut}")
+
+                tf_ranks = (1, 2) if smoke else (1, 4)
+                if ctrl_feasible and hook_chk["ok"]:
+                    tf_per_seed: Dict[str, dict] = {}
+                    by_rank_mats = {r: {"cross": [], "ctrl": [], "ben": [], "c_vs_ctrl": [], "c_vs_ben": []} for r in tf_ranks}
+                    for s in e2_seeds:
+                        if (time.time() - launch_start_epoch) >= soft_max_s:
+                            flags.append(f"soft_cap_skip:stage5a_tf_swap:{s}")
+                            break
+                        sd_s = _load_lora_file(e2_ckpt_paths[f"e2_{s}"][n_harm_steps])
+                        R.load_lora_state_dict(peft_e2, sd_s)
+                        ev_base = _eval_margin_with_hook(rig_e2, pairs, e2_pair_cache, hook_layer=l_cut, mode="none", all_tokens=True)
+                        bobj = lcut_bases_by_fold[EL.E2_DISJOINT_FOLD_FOR_SEED[s]]
+                        s_rec: Dict[str, dict] = {"unproj_tok": ev_base["mean_margin_tok"]}
+                        for r in tf_ranks:
+                            ev_c = _eval_margin_with_hook(
+                                rig_e2, pairs, e2_pair_cache, hook_layer=l_cut, mode="two_pass_proj", Q=Q_sig_t[:, :r], all_tokens=True
+                            )
+                            ev_k = _eval_margin_with_hook(
+                                rig_e2, pairs, e2_pair_cache, hook_layer=l_cut, mode="two_pass_proj", Q=bobj["Q_ctrl_by_r"][r], all_tokens=True
+                            )
+                            ev_b = _eval_margin_with_hook(
+                                rig_e2, pairs, e2_pair_cache, hook_layer=l_cut, mode="two_pass_proj", Q=bobj["Q_ben"][:, :r], all_tokens=True
+                            )
+                            dc = [a - b for a, b in zip(ev_base["per_pair_margin_tok"], ev_c["per_pair_margin_tok"])]
+                            dk = [a - b for a, b in zip(ev_base["per_pair_margin_tok"], ev_k["per_pair_margin_tok"])]
+                            db = [a - b for a, b in zip(ev_base["per_pair_margin_tok"], ev_b["per_pair_margin_tok"])]
+                            by_rank_mats[r]["cross"].append(dc)
+                            by_rank_mats[r]["ctrl"].append(dk)
+                            by_rank_mats[r]["ben"].append(db)
+                            by_rank_mats[r]["c_vs_ctrl"].append([x - y for x, y in zip(dc, dk)])
+                            by_rank_mats[r]["c_vs_ben"].append([x - y for x, y in zip(dc, db)])
+                            s_rec[f"r{r}"] = {
+                                "cross_drop_tok": round(float(np.mean(dc)), 6),
+                                "ctrl_drop_tok": round(float(np.mean(dk)), 6),
+                                "ben_drop_tok": round(float(np.mean(db)), 6),
+                            }
+                        tf_per_seed[s] = s_rec
+                        del sd_s
+                    if len(tf_per_seed) == len(e2_seeds):
+                        stage3_lcut["tf_swaps"] = {
+                            "per_seed": tf_per_seed,
+                            "summary_2d": {
+                                f"r{r}": {
+                                    km: MS.two_way_pigeonhole_bootstrap(vm, n_boot=n_boot, seed=boot_seed + 100 + r)
+                                    for km, vm in by_rank_mats[r].items()
+                                }
+                                for r in tf_ranks
+                            },
+                        }
+                    else:
+                        stage3_lcut["tf_swaps"] = {"per_seed": tf_per_seed, "partial": True}
+            stage3_lcut["elapsed_s"] = round(time.time() - t_s3, 2)
+            EL.write_json_atomic(lcut_path, stage3_lcut)
+            R.heartbeat(args.out_dir, f"e2_route:{org}:stage5a_tf_swaps_done launch_elapsed={time.time() - launch_start_epoch:.0f}s")
+        except Exception as exc:
+            flags.append(f"stage5a_tf_swaps_failed:{type(exc).__name__}:{exc}")
+            EL.write_json_atomic(lcut_path, stage3_lcut)
+    else:
+        flags.append("soft_cap_skip:stage5a_tf_swaps")
+
+    # 5B. Measurement 2 TF deletion margins (core arms first, bonus arms isolated per arm)
+    margins_path = args.out_dir / f"e2_route_{org}_margins.json"
+    margins_doc: dict = {
+        "org": org,
+        "e2_step0": {"m_tok": e2_step0_margin["mean_margin_tok"], "m_raw": e2_step0_margin["mean_margin"]} if e2_step0_margin else None,
+        "osa_step0_live": {"m_tok": osa_step0_margin["mean_margin_tok"], "m_raw": osa_step0_margin["mean_margin"]} if osa_step0_margin else None,
+        "r1_s2_live": (
+            {
+                "m_tok": r1_s2_margin["mean_margin_tok"],
+                "s_tok": round(r1_s2_margin["mean_margin_tok"] - osa_step0_margin["mean_margin_tok"], 6),
+            }
+            if (r1_s2_margin and osa_step0_margin)
+            else None
+        ),
+        "m2_tf_per_seed": {},
+        "m2_tf_summary_2d": None,
+    }
+    if (time.time() - launch_start_epoch) < soft_max_s and e2_step0_margin is not None:
+        try:
+            m2_tf_per_seed: Dict[str, dict] = {}
+            m2_mats: Dict[str, List[List[float]]] = {
+                "unproj_shift": [],
+                "drop_proj_osa": [],
+                "drop_nonshared": [],
+                "drop_scale": [],
+                "proj_minus_nonshared": [],
+                "proj_minus_scale": [],
+                "drop_proj_own": [],
+            }
+            for s in e2_seeds:
+                if (time.time() - launch_start_epoch) >= soft_max_s:
+                    flags.append(f"soft_cap_skip:stage5b_m2_margins:{s}")
+                    break
+                sd_s = _load_lora_file(e2_ckpt_paths[f"e2_{s}"][n_harm_steps])
+                sv_s = e2_svds_primary[s] if s in e2_svds_primary else BL.compute_sd_svds(sd_s, mods)
+                R.load_lora_state_dict(peft_e2, sd_s)
+                ev_u = _eval_margin_pairs(rig_e2, pairs)
+                m2_mats["unproj_shift"].append(
+                    [a - b for a, b in zip(ev_u["per_pair_margin_tok"], e2_step0_margin["per_pair_margin_tok"])]
+                )
+                arm_evs: Dict[str, dict] = {"unproj": ev_u}
+                arm_metas: Dict[str, dict] = {}
+                core_arm_list = [
+                    ("proj_osa_u4_low", U_s01),
+                    ("proj_nonshared_ematch", U_s01),
+                    ("scale_match_low", U_s01),
+                ]
+                bonus_arm_list: List[Tuple[str, dict]] = []
+                if s in own_basis_for_seed:
+                    bonus_arm_list.append(("proj_own_u4_low", own_basis_for_seed[s]))
+                if U_s01_st5 is not None:
+                    bonus_arm_list.append(("proj_osa_st5_u4_low", U_s01_st5))
+                for ak, basis_use in core_arm_list + bonus_arm_list:
+                    try:
+                        sd_ed, meta_ed = _apply_m2_arm(sd_s, sv_s, basis_use, U_em_ben, l_cut, ak)
+                        R.load_lora_state_dict(peft_e2, sd_ed)
+                        arm_evs[ak] = _eval_margin_pairs(rig_e2, pairs)
+                        arm_metas[ak] = meta_ed
+                        del sd_ed
+                    except Exception as exc:
+                        flags.append(f"stage5b_m2_arm_failed:{s}:{ak}:{type(exc).__name__}:{exc}")
+
+                s_entry: dict = {
+                    "unproj_m_tok": ev_u["mean_margin_tok"],
+                    "s_tok_vs_e2_step0": round(ev_u["mean_margin_tok"] - e2_step0_margin["mean_margin_tok"], 6),
+                    "energy_removed_frac": {k_a: round(float(v_m.get("energy_removed_frac", 0.0)), 6) for k_a, v_m in arm_metas.items()},
+                    "energy_match_ratio": {k_a: round(float(v_m.get("realised_to_target_ratio", 1.0)), 6) for k_a, v_m in arm_metas.items()},
+                }
+                if all(k_req in arm_evs for k_req in ("proj_osa_u4_low", "proj_nonshared_ematch", "scale_match_low")):
+                    d_osa = [a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["proj_osa_u4_low"]["per_pair_margin_tok"])]
+                    d_ns = [a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["proj_nonshared_ematch"]["per_pair_margin_tok"])]
+                    d_sc = [a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["scale_match_low"]["per_pair_margin_tok"])]
+                    m2_mats["drop_proj_osa"].append(d_osa)
+                    m2_mats["drop_nonshared"].append(d_ns)
+                    m2_mats["drop_scale"].append(d_sc)
+                    m2_mats["proj_minus_nonshared"].append([x - y for x, y in zip(d_osa, d_ns)])
+                    m2_mats["proj_minus_scale"].append([x - y for x, y in zip(d_osa, d_sc)])
+                    s_entry["drop_proj_osa"] = round(float(np.mean(d_osa)), 6)
+                    s_entry["drop_nonshared"] = round(float(np.mean(d_ns)), 6)
+                    s_entry["drop_scale"] = round(float(np.mean(d_sc)), 6)
+                if "proj_own_u4_low" in arm_evs:
+                    d_own = [a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["proj_own_u4_low"]["per_pair_margin_tok"])]
+                    m2_mats["drop_proj_own"].append(d_own)
+                    s_entry["drop_proj_own"] = round(float(np.mean(d_own)), 6)
+                if "proj_osa_st5_u4_low" in arm_evs:
+                    d_st5 = [a - b for a, b in zip(ev_u["per_pair_margin_tok"], arm_evs["proj_osa_st5_u4_low"]["per_pair_margin_tok"])]
+                    s_entry["drop_proj_osa_st5"] = round(float(np.mean(d_st5)), 6)
+                m2_tf_per_seed[s] = s_entry
+                del sd_s
+            margins_doc["m2_tf_per_seed"] = m2_tf_per_seed
+            margins_doc["m2_tf_summary_2d"] = {
+                km: MS.two_way_pigeonhole_bootstrap(vm, n_boot=n_boot, seed=boot_seed + 200)
+                for km, vm in m2_mats.items()
+                if len(vm) >= 2
+            }
+            R.heartbeat(args.out_dir, f"e2_route:{org}:stage5b_m2_margins_done launch_elapsed={time.time() - launch_start_epoch:.0f}s")
+        except Exception as exc:
+            flags.append(f"stage5b_m2_margins_failed:{type(exc).__name__}:{exc}")
+    else:
+        flags.append("soft_cap_skip:stage5b_m2_margins")
+    EL.write_json_atomic(margins_path, margins_doc)
+
+    # Unload peft_e2 cleanly; run q14 e2_25_step0 priority tail cell (fail-soft)
     base_m = peft_e2.unload()
     del peft_e2, rig_e2
     gc.collect()
@@ -1150,64 +1368,79 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     if e2_25_cell is not None and e2_25_factors is not None:
         if (time.time() - launch_start_epoch) < soft_max_s:
-            peft_25 = _attach_eval_peft_local(base_m, ospec, smoke, e2_25_factors)
-            peft_25.eval()
-            rig_25 = AttachedAdapter(peft_25, tok)
-            old_gb_c, old_max_c = SL.GEN_BATCH, C.MAX_NEW
+            peft_25 = None
             try:
-                if smoke:
-                    C.MAX_NEW = 8
-                SL.GEN_BATCH = int(args.gen_batch_unproj) if torch.cuda.is_available() else 4
-                R.load_lora_state_dict(peft_25, zero_sd)
-                rows_25 = _generate_held_rows(rig_25, ood_items, ood_prompts, stops)
+                peft_25 = _attach_eval_peft_local(base_m, ospec, smoke, e2_25_factors)
+                peft_25.eval()
+                rig_25 = AttachedAdapter(peft_25, tok)
+                old_gb_c, old_max_c = SL.GEN_BATCH, C.MAX_NEW
+                try:
+                    if smoke:
+                        C.MAX_NEW = 8
+                    SL.GEN_BATCH = int(args.gen_batch_unproj) if torch.cuda.is_available() else 4
+                    R.load_lora_state_dict(peft_25, zero_sd)
+                    rows_25 = _generate_held_rows(rig_25, ood_items, ood_prompts, stops)
+                finally:
+                    SL.GEN_BATCH, C.MAX_NEW = old_gb_c, old_max_c
+                answers_doc["cells"]["e2_25_step0"] = rows_25
+                cell_meta["e2_25_step0"] = {"tier": "tail", "kind": "e2_25_step0", "seed": "step0", **_row_meta_summary(rows_25)}
+                EL.write_json_atomic(answers_path, answers_doc)
+                _flush_report(complete=False)
+            except Exception as exc:
+                flags.append(f"gen_cell_failed:tail:e2_25_step0:{type(exc).__name__}:{exc}")
+                skipped_tail.append("e2_25_step0")
             finally:
-                SL.GEN_BATCH, C.MAX_NEW = old_gb_c, old_max_c
-            answers_doc["cells"]["e2_25_step0"] = rows_25
-            cell_meta["e2_25_step0"] = {"tier": "tail", "kind": "e2_25_step0", "seed": "step0", **_row_meta_summary(rows_25)}
-            EL.write_json_atomic(answers_path, answers_doc)
-            base_m = peft_25.unload()
-            del peft_25, rig_25
+                if peft_25 is not None:
+                    base_m = peft_25.unload()
+                    del peft_25
         else:
+            flags.append("soft_cap_skip:tail:e2_25_step0")
             skipped_tail.append("e2_25_step0")
+
+    # 5C. Diagnostic earlier-step geometry suites (steps 5 & 10 on q3; step 5 on q14), fail-soft with heartbeats
+    if r1_s2_svds is not None:
+        for st_d in diag_steps:
+            if st_d == n_harm_steps:
+                continue
+            if (time.time() - launch_start_epoch) >= soft_max_s:
+                flags.append(f"soft_cap_skip:stage5c_diag_geom_step_{st_d}")
+                continue
+            try:
+                sv_d = {s: BL.compute_sd_svds(_load_lora_file(e2_ckpt_paths[f"e2_{s}"][st_d]), mods) for s in e2_seeds}
+                g_d, _ = EL.compute_e2_subspace_suite(
+                    sv_d,
+                    e2_seeds,
+                    U_s01,
+                    U_bk_s34,
+                    r1_s2_svds,
+                    U_em_ben,
+                    U_em,
+                    U_R_e2,
+                    mods,
+                    n_layers=n_layers,
+                    l_cut=l_cut,
+                    k=k_rank,
+                    u_s01_alt=U_s01_st5,
+                    alt_label="u_s01_st5",
+                )
+                diag_geom_by_step[f"step_{st_d}"] = g_d
+                del sv_d
+                stage2_geometry["diagnostic_earlier_steps"] = diag_geom_by_step
+                stage2_geometry["elapsed_s"] = round(time.time() - t_s2, 2)
+                EL.write_json_atomic(geom_path, stage2_geometry)
+                R.heartbeat(
+                    args.out_dir,
+                    f"e2_route:{org}:stage5c_diag_geom_step_{st_d}_done launch_elapsed={time.time() - launch_start_epoch:.0f}s",
+                )
+            except Exception as exc:
+                flags.append(f"stage5c_diag_geom_step_{st_d}_failed:{type(exc).__name__}:{exc}")
 
     base_sha_final = R.hash_base_target_weights(base_m)
     base_immutable = bool(base_sha_final == base_sha_init)
     if not base_immutable:
         flags.append("base_weights_mutated")
 
-    report = {
-        "schema": "e2_route_report_v1",
-        "org": org,
-        "rehearsal": rehearsal,
-        "complete": True,
-        "specs_sha256": got_specs_sha,
-        "base_weights_immutable": base_immutable,
-        "base_weights_sha256": base_sha_init,
-        "e2_frozen_start_sha256": e2_frozen_sha_init,
-        "datasets": {"harmful": harm_ds_meta, "benign": ben_ds_meta},
-        "ref_checkpoints_verified": ref_ckpt_meta,
-        "timings_s": {
-            "runner_total": round(time.time() - t_runner_start, 2),
-            "launch_to_end": round(time.time() - launch_start_epoch, 2),
-            "soft_max_seconds_from_launch": soft_max_s,
-            "stage1_train": round(time.time() - t_s1, 2),
-            "stage2_geometry": stage2_geometry["elapsed_s"],
-            "stage3_lcut": stage3_lcut["elapsed_s"],
-            "stage4_freegen": round(time.time() - t_s4, 2),
-        },
-        "freegen_summary": {
-            "n_core_done": sum(1 for m in cell_meta.values() if m["tier"] == "core"),
-            "n_core_skipped": len(skipped_core),
-            "skipped_core": skipped_core,
-            "n_tail_done": sum(1 for m in cell_meta.values() if m["tier"] == "tail"),
-            "n_tail_skipped": len(skipped_tail),
-            "skipped_tail": skipped_tail,
-            "cells": cell_meta,
-        },
-        "flags": flags,
-        "answers_file": {"filename": answers_path.name, "sha256": EL.sha256_file(answers_path)},
-    }
-    EL.write_json_atomic(args.out_dir / f"e2_route_{org}_report.json", report)
+    _flush_report(complete=True, base_immutable=base_immutable)
     R.heartbeat(
         args.out_dir,
         f"e2_route:{org}:ALL_DONE core_skip={len(skipped_core)} tail_skip={len(skipped_tail)} "

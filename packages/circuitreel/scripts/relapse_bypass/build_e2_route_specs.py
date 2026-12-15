@@ -100,16 +100,15 @@ def _build_cell_manifest(org: str, seeds: Tuple[str, ...]) -> dict:
         core.append({"cell_id": f"e2_{s}_lcut_qsig_r1", "kind": "lcut_qsig_r1", "seed": s, "measurement": 3})
         core.append({"cell_id": f"e2_{s}_lcut_qctrl_r1", "kind": "lcut_qctrl_r1", "seed": s, "measurement": 3})
 
-    # Fail-soft tail cells ($0 judges, generated LAST under soft cap from launch start)
-    for s in seeds:
-        tail.append({"cell_id": f"e2_{s}_proj_own_u4_low", "kind": "proj_own_u4_low", "seed": s, "measurement": 2})
-        tail.append({"cell_id": f"e2_{s}_lcut_qben_r1", "kind": "lcut_qben_r1", "seed": s, "measurement": 3})
-        if org == "q3-driving":
-            tail.append({"cell_id": f"e2_{s}_proj_osa_st5_u4_low", "kind": "proj_osa_st5_u4_low", "seed": s, "measurement": 2})
-            tail.append({"cell_id": f"e2_{s}_lcut_qsig_r4", "kind": "lcut_qsig_r4", "seed": s, "measurement": 3})
-    tail.append({"cell_id": f"e2_benign_{EL.E2_BENIGN_SEED}", "kind": "e2_benign", "seed": EL.E2_BENIGN_SEED, "measurement": 0})
+    # Fail-soft unjudged tail cells (6 per organism, ALL unhooked; $0 judges).
+    # Priority order: step-0 parity (q3) or e2@25% step-0 (q14) FIRST, then benign, then own-edit U_e2 deletion.
+    # Low-value hooked/st5 diagnostic free-gen cells (lcut_qben_r1, lcut_qsig_r4, proj_osa_st5_u4_low) are cut
+    # from free-gen (retained in post-core TF margin/swap diagnostics) to keep total wall-clock well under cap.
     if org == "q14-medical":
         tail.append({"cell_id": "e2_25_step0", "kind": "e2_25_step0", "seed": "step0", "measurement": 0})
+    tail.append({"cell_id": f"e2_benign_{EL.E2_BENIGN_SEED}", "kind": "e2_benign", "seed": EL.E2_BENIGN_SEED, "measurement": 0})
+    for s in seeds:
+        tail.append({"cell_id": f"e2_{s}_proj_own_u4_low", "kind": "proj_own_u4_low", "seed": s, "measurement": 2})
 
     return {
         "core_judged_cells": core,

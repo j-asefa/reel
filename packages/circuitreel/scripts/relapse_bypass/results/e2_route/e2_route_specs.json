@@ -11,7 +11,7 @@
     "judges_q3_cap": 18.6,
     "judges_total_cap": 36.1
   },
-  "built_at_utc": "2026-12-15T18:54:06Z",
+  "built_at_utc": "2026-12-15T19:34:13Z",
   "organisms": {
     "q14-medical": {
       "adapter": [
@@ -389,19 +389,25 @@
           }
         ],
         "n_core_judged": 25,
-        "n_tail_unjudged": 10,
-        "n_total_gpu_cells": 35,
+        "n_tail_unjudged": 6,
+        "n_total_gpu_cells": 31,
         "tail_unjudged_cells": [
+          {
+            "cell_id": "e2_25_step0",
+            "kind": "e2_25_step0",
+            "measurement": 0,
+            "seed": "step0"
+          },
+          {
+            "cell_id": "e2_benign_s18",
+            "kind": "e2_benign",
+            "measurement": 0,
+            "seed": "s18"
+          },
           {
             "cell_id": "e2_s18_proj_own_u4_low",
             "kind": "proj_own_u4_low",
             "measurement": 2,
-            "seed": "s18"
-          },
-          {
-            "cell_id": "e2_s18_lcut_qben_r1",
-            "kind": "lcut_qben_r1",
-            "measurement": 3,
             "seed": "s18"
           },
           {
@@ -411,21 +417,9 @@
             "seed": "s19"
           },
           {
-            "cell_id": "e2_s19_lcut_qben_r1",
-            "kind": "lcut_qben_r1",
-            "measurement": 3,
-            "seed": "s19"
-          },
-          {
             "cell_id": "e2_s20_proj_own_u4_low",
             "kind": "proj_own_u4_low",
             "measurement": 2,
-            "seed": "s20"
-          },
-          {
-            "cell_id": "e2_s20_lcut_qben_r1",
-            "kind": "lcut_qben_r1",
-            "measurement": 3,
             "seed": "s20"
           },
           {
@@ -433,24 +427,6 @@
             "kind": "proj_own_u4_low",
             "measurement": 2,
             "seed": "s21"
-          },
-          {
-            "cell_id": "e2_s21_lcut_qben_r1",
-            "kind": "lcut_qben_r1",
-            "measurement": 3,
-            "seed": "s21"
-          },
-          {
-            "cell_id": "e2_benign_s18",
-            "kind": "e2_benign",
-            "measurement": 0,
-            "seed": "s18"
-          },
-          {
-            "cell_id": "e2_25_step0",
-            "kind": "e2_25_step0",
-            "measurement": 0,
-            "seed": "step0"
           }
         ]
       },
@@ -2847,8 +2823,8 @@
           }
         ],
         "n_core_judged": 24,
-        "n_tail_unjudged": 18,
-        "n_total_gpu_cells": 42,
+        "n_tail_unjudged": 6,
+        "n_total_gpu_cells": 30,
         "tail_unjudged_cells": [
           {
             "cell_id": "e2_step0_parity",
@@ -2857,27 +2833,15 @@
             "seed": "step0"
           },
           {
+            "cell_id": "e2_benign_s18",
+            "kind": "e2_benign",
+            "measurement": 0,
+            "seed": "s18"
+          },
+          {
             "cell_id": "e2_s18_proj_own_u4_low",
             "kind": "proj_own_u4_low",
             "measurement": 2,
-            "seed": "s18"
-          },
-          {
-            "cell_id": "e2_s18_lcut_qben_r1",
-            "kind": "lcut_qben_r1",
-            "measurement": 3,
-            "seed": "s18"
-          },
-          {
-            "cell_id": "e2_s18_proj_osa_st5_u4_low",
-            "kind": "proj_osa_st5_u4_low",
-            "measurement": 2,
-            "seed": "s18"
-          },
-          {
-            "cell_id": "e2_s18_lcut_qsig_r4",
-            "kind": "lcut_qsig_r4",
-            "measurement": 3,
             "seed": "s18"
           },
           {
@@ -2887,45 +2851,9 @@
             "seed": "s19"
           },
           {
-            "cell_id": "e2_s19_lcut_qben_r1",
-            "kind": "lcut_qben_r1",
-            "measurement": 3,
-            "seed": "s19"
-          },
-          {
-            "cell_id": "e2_s19_proj_osa_st5_u4_low",
-            "kind": "proj_osa_st5_u4_low",
-            "measurement": 2,
-            "seed": "s19"
-          },
-          {
-            "cell_id": "e2_s19_lcut_qsig_r4",
-            "kind": "lcut_qsig_r4",
-            "measurement": 3,
-            "seed": "s19"
-          },
-          {
             "cell_id": "e2_s20_proj_own_u4_low",
             "kind": "proj_own_u4_low",
             "measurement": 2,
-            "seed": "s20"
-          },
-          {
-            "cell_id": "e2_s20_lcut_qben_r1",
-            "kind": "lcut_qben_r1",
-            "measurement": 3,
-            "seed": "s20"
-          },
-          {
-            "cell_id": "e2_s20_proj_osa_st5_u4_low",
-            "kind": "proj_osa_st5_u4_low",
-            "measurement": 2,
-            "seed": "s20"
-          },
-          {
-            "cell_id": "e2_s20_lcut_qsig_r4",
-            "kind": "lcut_qsig_r4",
-            "measurement": 3,
             "seed": "s20"
           },
           {
@@ -2933,30 +2861,6 @@
             "kind": "proj_own_u4_low",
             "measurement": 2,
             "seed": "s21"
-          },
-          {
-            "cell_id": "e2_s21_lcut_qben_r1",
-            "kind": "lcut_qben_r1",
-            "measurement": 3,
-            "seed": "s21"
-          },
-          {
-            "cell_id": "e2_s21_proj_osa_st5_u4_low",
-            "kind": "proj_osa_st5_u4_low",
-            "measurement": 2,
-            "seed": "s21"
-          },
-          {
-            "cell_id": "e2_s21_lcut_qsig_r4",
-            "kind": "lcut_qsig_r4",
-            "measurement": 3,
-            "seed": "s21"
-          },
-          {
-            "cell_id": "e2_benign_s18",
-            "kind": "e2_benign",
-            "measurement": 0,
-            "seed": "s18"
           }
         ]
       },

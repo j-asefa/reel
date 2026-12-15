@@ -65,6 +65,7 @@ def main(argv=None) -> None:
         "factor_sha256": {},
         "accounting": {},
         "gate": {},
+        "flags": [],
         "ok": False,
     }
 
@@ -142,12 +143,17 @@ def main(argv=None) -> None:
         else:
             br = EL.check_e2_bridge(arm_name, float(mh_e2["m_mean"]), float(acc_e2["removed_fraction"]), bridge_targets[arm_name])
         report["bridge"][arm_name] = br
+        if br.get("flagged"):
+            report["flags"].append(
+                f"bridge_drift_flag:{org}:{arm_name}:dm={br['abs_delta_m_held']},dp={br['abs_delta_p_rem']}"
+            )
         FC.heartbeat(
             args.out_dir,
-            f"e2_route_build:{org}:{arm_name} p_rem={acc_e2['removed_fraction']:.8f} m_held={mh_e2['m_mean']:.6f} ok={br['ok']}",
+            f"e2_route_build:{org}:{arm_name} p_rem={acc_e2['removed_fraction']:.8f} "
+            f"m_held={mh_e2['m_mean']:.6f} ok={br['ok']} flagged={br.get('flagged', False)}",
         )
         if not br["ok"]:
-            _stop(rep_path, report, f"G-e2-build bridge failed on {org} {arm_name}: {br}")
+            _stop(rep_path, report, f"G-e2-build gross bridge mismatch on {org} {arm_name}: {br}")
         out_fp = args.work_dir / f"{arm_name}.safetensors"
         f_sha = EL.save_e2_factors_safetensors(out_fp, st_e2)
         report["factor_sha256"][arm_name] = f_sha

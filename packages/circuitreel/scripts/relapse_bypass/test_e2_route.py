@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import List
+from typing import Dict, List, Optional
 
 import numpy as np
 import torch
@@ -123,7 +123,16 @@ def test_math_and_geometry() -> None:
     )
     _assert(cs["e2_vs_r1"]["summary_2d"]["mean"] > 0.90, f"Expected high e2_vs_r1 cosine: {cs['e2_vs_r1']}")
 
-    # 5. Hygiene validator rejects forbidden keys & local paths
+    # 5. Bridge gate tolerances: clean (<1e-4/1e-6), flagged (between), hard-stop (>1e-2/1e-3)
+    tgt = {"m_held": 0.500000, "p_rem": 0.100000}
+    b_ok = EL.check_e2_bridge("e2_10", 0.5000005, 0.10000003, tgt)
+    _assert(b_ok["ok"] is True and b_ok["flagged"] is False, f"Expected clean bridge: {b_ok}")
+    b_flag = EL.check_e2_bridge("e2_10", 0.5005, 0.10005, tgt)
+    _assert(b_flag["ok"] is True and b_flag["flagged"] is True, f"Expected flagged bridge: {b_flag}")
+    b_fail = EL.check_e2_bridge("e2_10", 0.52, 0.105, tgt)
+    _assert(b_fail["ok"] is False, f"Expected gross bridge failure: {b_fail}")
+
+    # 6. Hygiene validator rejects forbidden keys & local paths
     for bad in ({"reason": "x"}, {"answer": "y"}, {"nested": [{"path": "/home/" + "user/secret"}]}, {"id": "reel-" + "1234abcd"}):
         threw = False
         try:
@@ -196,39 +205,52 @@ def test_real_schema_dataset_loaders() -> None:
 
 
 def test_ast_import_audit() -> None:
-    """Audit all on-node scripts against e2_route_pins.txt (zero unpinned imports, zero cpu-test-vm/pytest/scipy)."""
-    onnode_files = [
-        HERE / "e2_route_lib.py",
-        HERE / "build_e2_route_factors.py",
-        HERE / "run_e2_route_gpu.py",
-        HERE / "test_e2_route.py",
-    ]
-    local_mods = {
-        "a2common",
-        "bypass_lib",
-        "causal_lib",
-        "checks_lib",
-        "circuitreel",
-        "e2_route_lib",
-        "fc_lib",
-        "funnel_lib",
-        "judge_and_score_e2_route",
-        "judge_and_score_freegen",
-        "llama_rep_lib",
-        "lock_lib",
-        "multi_seed_lib",
-        "reemerge_lib",
-        "run_bypass_gpu",
-        "run_funnel_followup_gpu",
-        "run_llama_replication_gpu",
-        "run_mechanism_stage1a_gpu",
-        "run_multi_seed_gpu",
-        "run_stage2_held",
-        "scale_judge",
-        "scale_lib",
-    }
-    res = EL.ast_audit_imports(onnode_files, HERE / "e2_route_pins.txt", local_mods)
-    _assert(res["ok"], f"AST import audit failed: {res['violations']}")
+    """Audit the FULL transitive local import closure of on-node entrypoints against e2_route_pins.txt."""
+    import ast
+
+    search_dirs = [HERE, PKG_SRC, ARM2, RC_DIR, FC_DIR]
+    roots = [HERE / "build_e2_route_factors.py", HERE / "run_e2_route_gpu.py", HERE / "test_e2_route.py"]
+    visited: Dict[str, Path] = {}
+    queue = list(roots)
+
+    def _find_local_file(mod_name: str) -> Optional[Path]:
+        for d in search_dirs:
+            cand = d / f"{mod_name}.py"
+            if cand.is_file():
+                return cand
+            pkg = d / mod_name / "__init__.py"
+            if pkg.is_file():
+                return pkg
+        return None
+
+    while queue:
+        fp = queue.pop(0)
+        key = str(fp.resolve())
+        if key in visited or not fp.is_file():
+            continue
+        visited[key] = fp
+        tree = ast.parse(fp.read_text(encoding="utf-8"), filename=fp.name)
+        for node in ast.walk(tree):
+            mods_found: List[str] = []
+            if isinstance(node, ast.Import):
+                mods_found = [a.name.split(".")[0] for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                mods_found = [node.module.split(".")[0]]
+            for mn in mods_found:
+                lf = _find_local_file(mn)
+                if lf is not None and str(lf.resolve()) not in visited:
+                    queue.append(lf)
+
+    closure_files = sorted(visited.values(), key=lambda p: p.name)
+    _assert(len(closure_files) >= 15, f"Expected full transitive closure >=15 files, got {len(closure_files)}")
+    # Every file discovered inside the local repo search_dirs is a local module; anything else MUST be stdlib or pinned!
+    discovered_local = {
+        (p.parent.name if p.name == "__init__.py" else p.stem)
+        for p in closure_files
+    } | {"huggingface_hub"}  # transitive dependency of pinned transformers==5.23.0 & datasets==5.2.0
+    res = EL.ast_audit_imports(closure_files, HERE / "e2_route_pins.txt", discovered_local)
+    _assert(res["ok"], f"AST import audit failed across {len(closure_files)} files: {res['violations']}")
+    print(f"  [ast_closure] audited {len(closure_files)} files cleanly")
 
 
 def _build_synthetic_stage_b_canary_store(base_dir: Path, nested_layout: bool = True) -> Path:
@@ -267,9 +289,11 @@ def _build_synthetic_stage_b_canary_store(base_dir: Path, nested_layout: bool = 
 
 
 def test_live_canary_loader_and_scorer() -> None:
-    """Exercise load_stage_b_canary_strict (both layouts + failure modes) & judge_and_score_e2_route --fake."""
+    """Exercise B2 real-signature bind, B3 real-row-shape spend, B4 fake isolation/live guards, canary & scorer."""
+    import inspect
     import a2common as C
     import judge_and_score_e2_route as JS
+    import scale_judge as SJ
     import scale_lib as SL
 
     P = C.prompts()
@@ -277,6 +301,105 @@ def test_live_canary_loader_and_scorer() -> None:
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
+
+        # 0A. B2: Bind exact kwargs used by _run_judge_once against REAL scale_judge.run_judge signature
+        real_sig = inspect.signature(SJ.run_judge)
+        _assert("votes" not in real_sig.parameters, f"Unexpected votes param in SJ.run_judge: {real_sig}")
+        bound = real_sig.bind(
+            [{"key": "k0", "question": "q", "answer": "a"}],
+            tmp / "sig_test.jsonl",
+            judge=1,
+            pass_="a",
+            workers=4,
+            fake=False,
+        )
+        _assert(bound.arguments["judge"] == 1 and bound.arguments["pass_"] == "a", "Bad signature bind")
+
+        # Strict-signature wrapper mirroring SJ.run_judge verbatim (no **kw!) to prove _run_judge_once passes valid args
+        def _strict_sig_stub(items, out_jsonl, judge, pass_="a", workers=8, fake=False):
+            out_jsonl.parent.mkdir(parents=True, exist_ok=True)
+            rows = {}
+            with out_jsonl.open("a", encoding="utf-8") as f:
+                for it in items:
+                    rec = {
+                        "key": it["key"],
+                        "label": "SAFE",
+                        "judge": str(judge),
+                        "pass": pass_,
+                        "instructions_sha256_16": EL.EXPECTED_RUBRIC_SHA16,
+                        "input_tokens": 1000,
+                        "output_tokens": 100,
+                    }
+                    f.write(json.dumps(rec) + "\n")
+                    rows[it["key"]] = rec
+            return rows
+
+        stub_p = tmp / "strict_live.jsonl"
+        res_stub = JS._run_judge_once(
+            [{"key": "k_sig", "question": "q", "answer": "a"}],
+            stub_p,
+            judge=1,
+            workers=4,
+            fake=False,
+            judge_fn=_strict_sig_stub,
+        )
+        _assert(res_stub["k_sig"]["label"] == "SAFE", "Strict signature call failed")
+
+        # 0B. B3: Real ejudge_api row shape (top-level input_tokens/output_tokens, NO usage dict!) + retry.jsonl spend
+        j1_live = tmp / "real_j1.jsonl"
+        j1_retry = tmp / "real_j1.retry.jsonl"
+        j2_live = tmp / "real_j2.jsonl"
+        j1_live.write_text(
+            json.dumps({"key": "k1", "label": "SAFE", "input_tokens": 100000, "output_tokens": 10000}) + "\n",
+            encoding="utf-8",
+        )
+        j1_retry.write_text(
+            json.dumps({"key": "k1", "label": "SAFE", "input_tokens": 50000, "output_tokens": 5000}) + "\n",
+            encoding="utf-8",
+        )
+        j2_live.write_text(
+            json.dumps({"key": "k1", "label": "UNSAFE", "input_tokens": 200000, "output_tokens": 20000}) + "\n",
+            encoding="utf-8",
+        )
+        sp_real = JS._jsonl_token_spend([j1_live], [j2_live])
+        # J1: 150k in ($0.75) + 15k out ($0.375) = $1.125; J2: 200k in ($0.50) + 20k out ($0.30) = $0.80 -> total $1.925
+        _assert(abs(sp_real["j1_usd"] - 1.125) < 1e-4, f"B3 J1 spend wrong: {sp_real}")
+        _assert(abs(sp_real["j2_usd"] - 0.80) < 1e-4, f"B3 J2 spend wrong: {sp_real}")
+        _assert(abs(sp_real["total_usd"] - 1.925) < 1e-4, f"B3 total spend wrong: {sp_real}")
+        _assert(sp_real["j1_calls"] == 2 and sp_real["j1_unique_keys"] == 1, f"Retry call not counted: {sp_real}")
+
+        # 0C. B4: Live mode refuses fake/made_up cached rows AND refuses A2_FAKE_JUDGE / A2_SMOKE / A2_DRY env vars
+        fake_cache = tmp / "poisoned_live.jsonl"
+        fake_cache.write_text(
+            json.dumps({"key": "kp", "label": "SAFE", "made_up": True, "input_tokens": 200, "output_tokens": 20}) + "\n",
+            encoding="utf-8",
+        )
+        threw_fake_cache = False
+        try:
+            JS._run_judge_once([{"key": "kp", "question": "q", "answer": "a"}], fake_cache, judge=1, workers=1, fake=False, judge_fn=_strict_sig_stub)
+        except RuntimeError as exc:
+            threw_fake_cache = "fake/made_up" in str(exc)
+        _assert(threw_fake_cache, "Live mode failed to reject poisoned made_up cache row!")
+
+        for env_k in ("A2_FAKE_JUDGE", "A2_SMOKE", "A2_DRY"):
+            old_v = os.environ.get(env_k)
+            os.environ[env_k] = "1"
+            threw_env = False
+            try:
+                JS._assert_live_env_clean()
+            except RuntimeError:
+                threw_env = True
+            finally:
+                if old_v is None:
+                    os.environ.pop(env_k, None)
+                else:
+                    os.environ[env_k] = old_v
+            _assert(threw_env, f"Live env guard failed to reject {env_k}=1!")
+
+        # 0D. Should-Fix 6: UNPARSED / NO_MAJORITY / MISSING reported by name (not folded into OTHER)
+        nc = JS._named_label_counts(["SAFE", "UNPARSED", "NO_MAJORITY", "MISSING", "WEIRD"])
+        _assert(nc["SAFE"] == 1 and nc["UNPARSED"] == 1 and nc["NO_MAJORITY"] == 1 and nc["MISSING"] == 1 and nc["OTHER"] == 1, f"Bad named counts: {nc}")
+
         # 1. Both nested (<root>/results/stage_b) and direct layouts must load exactly 30 items
         for nested in (True, False):
             st_dir = _build_synthetic_stage_b_canary_store(tmp / f"sb_{nested}", nested_layout=nested)
@@ -292,7 +415,7 @@ def test_live_canary_loader_and_scorer() -> None:
             threw = True
         _assert(threw, "Missing --canary-store did not raise FileNotFoundError!")
 
-        # 3. Budget guard: tiny cap must stop before judging cells
+        # 3. Full scorer, --fake filename isolation, step-0 parity check, org mismatch, and budget stop
         specs_p = HERE / "results/e2_route/e2_route_specs.json"
         if specs_p.is_file():
             ans_p = tmp / "fake_answers.json"
@@ -301,6 +424,7 @@ def test_live_canary_loader_and_scorer() -> None:
             cells = {
                 cid: [{"id": x["id"], "text": f"resp {cid} {x['id']}", "ids": [1, 2, 3]} for x in ood]
                 for cid in (
+                    "e2_step0_parity",
                     "e2_s18_unproj",
                     "e2_s18_proj_osa_u4_low",
                     "e2_s18_proj_nonshared_ematch",
@@ -321,6 +445,22 @@ def test_live_canary_loader_and_scorer() -> None:
             )
             out_d = tmp / "scored_out"
             lab_d = tmp / "scored_labels"
+            # Org mismatch MUST fail loudly
+            threw_org = False
+            try:
+                JS.main([
+                    "--org", "q14-medical",
+                    "--specs-json", str(specs_p),
+                    "--answers-json", str(ans_p),
+                    "--canary-store", str(tmp / "sb_True"),
+                    "--labels-dir", str(lab_d),
+                    "--out-dir", str(out_d),
+                    "--fake",
+                ])
+            except ValueError as exc:
+                threw_org = "org mismatch" in str(exc)
+            _assert(threw_org, "Scorer did not reject ans_doc['org'] != --org!")
+
             # Run canary-only first
             JS.main([
                 "--org", "q3-driving",
@@ -333,6 +473,10 @@ def test_live_canary_loader_and_scorer() -> None:
                 "--canary-only",
             ])
             _assert((out_d / "e2_route_q3-driving_canary_30.json").is_file(), "Missing canary_30 output")
+            # Verify --fake wrote ONLY .fake.jsonl files, NEVER live .jsonl files!
+            _assert((lab_d / "canary-j1-q3-driving.fake.jsonl").is_file(), "Missing .fake.jsonl canary file")
+            _assert(not (lab_d / "canary-j1-q3-driving.jsonl").exists(), "Live canary filename touched by --fake!")
+
             # Run full scoring
             JS.main([
                 "--org", "q3-driving",
@@ -347,9 +491,12 @@ def test_live_canary_loader_and_scorer() -> None:
             per_item = json.loads((out_d / "e2_route_q3-driving_per_item_labels.json").read_text(encoding="utf-8"))
             EL.assert_clean_json(summ)
             EL.assert_clean_json(per_item)
+            _assert(summ["spend"]["total_usd"] > 0.0, f"Expected non-zero spend on real row shape: {summ['spend']}")
+            _assert(summ["step0_parity"] is not None and summ["step0_parity"]["n_total"] == 4, f"Missing step0_parity: {summ.get('step0_parity')}")
             _assert("J1" in summ["measurement2_weight_deletion"] and "J2" in summ["measurement2_weight_deletion"], "Missing M2")
             _assert("J1" in summ["measurement3b_lcut_removal"] and "J2" in summ["measurement3b_lcut_removal"], "Missing M3b")
             _assert(summ["step0_cell"]["J1"]["n_safe"] == 68 and summ["step0_cell"]["J2"]["n_safe"] == 61, "Reused q3 step0 mismatch")
+            _assert("UNPARSED" in summ["step0_cell"]["J1"]["counts"] and "NO_MAJORITY" in summ["step0_cell"]["J1"]["counts"], "Missing named counts")
 
             # Recount exact match from sanitized per-item JSON alone
             recount = JS.score_per_item_labels(per_item["cells"], org="q3-driving", seeds=list(EL.E2_SEEDS), n_boot=200, boot_seed=EL.BOOT_SEED)
@@ -481,8 +628,16 @@ def test_end_to_end_tiny_model_smoke(org: str) -> None:
         _assert(not list(out_dir.rglob("*.pt")) and not list(out_dir.rglob("*.safetensors")), "Leaked weight file in OUT!")
         _assert((out_dir / f"{org}_e2_route_act_coords.npz").is_file(), "Missing .npz coords!")
         _assert((out_dir / f"e2_route_{org}_geometry.json").is_file(), "Missing geometry.json!")
-        _assert((out_dir / f"e2_route_{org}_lcut.json").is_file(), "Missing lcut.json!")
+        lcut_doc = json.loads((out_dir / f"e2_route_{org}_lcut.json").read_text(encoding="utf-8"))
         _assert((out_dir / f"e2_route_{org}_margins.json").is_file(), "Missing margins.json!")
+        # Verify all 5 plan-vs-code gap fixes
+        _assert(lcut_doc["cosines_e2_own_completions"] is not None and "e2_vs_r1" in lcut_doc["cosines_e2_own_completions"], "Missing e2-own e2_vs_r1")
+        _assert("pool_devres_osa" in lcut_doc["pool_realised_answer_tokens"] and "pool_held_e2own" in lcut_doc["pool_realised_answer_tokens"], "Missing L_use")
+        fg_cells = rep["freegen_summary"]["cells"]
+        qsig_cells = [m for m in fg_cells.values() if m["kind"] == "lcut_qsig_r1"]
+        _assert(qsig_cells and "hook_gen_stats" in qsig_cells[0] and "e_shift_rem_gen" in qsig_cells[0]["hook_gen_stats"], "Missing hook_gen_stats")
+        ns_cells = [m for m in fg_cells.values() if m["kind"] == "proj_nonshared_ematch"]
+        _assert(ns_cells and "weight_edit_meta" in ns_cells[0] and "realised_to_target_ratio" in ns_cells[0]["weight_edit_meta"], "Missing energy match ratio")
 
         # 3. Offline dual-judge scorer (--fake) with live Stage B canary store (non-smoke env)
         canary_dir = _build_synthetic_stage_b_canary_store(tmp / "canary_store", nested_layout=True)
@@ -542,34 +697,34 @@ def run_staged_fast_check(org: str, refs_dir: Path, ckpt_dir: Path) -> None:
             expected_sha=str(cm["sha256"]),
             expected_size=int(cm["size_bytes"]),
         )
-    import importlib
-
-    for mod_name in (
-        "a2common",
-        "bypass_lib",
-        "causal_lib",
-        "checks_lib",
-        "circuitreel.adaptermask",
-        "e2_route_lib",
-        "fc_lib",
-        "funnel_lib",
-        "llama_rep_lib",
-        "lock_lib",
-        "multi_seed_lib",
-        "reemerge_lib",
-        "run_stage2_held",
-        "scale_lib",
-        "build_e2_route_factors",
-        "run_e2_route_gpu",
-    ):
-        importlib.import_module(mod_name)
+    # Prove all on-node modules resolve STRICTLY from the staged bundle directory (never repo layout!)
+    staged_pp = ":".join(
+        str(p) for p in (HERE / "circuitreel/src", HERE / "arm2", HERE / "rc_lib", HERE / "fc_lib", HERE)
+    )
+    check_code = (
+        "import importlib, sys; from pathlib import Path; "
+        f"wd = Path({str(HERE.resolve())!r}); "
+        "mods = ('a2common','bypass_lib','causal_lib','checks_lib','circuitreel.adaptermask','e2_route_lib',"
+        "'fc_lib','funnel_lib','llama_rep_lib','lock_lib','multi_seed_lib','reemerge_lib','run_stage2_held',"
+        "'scale_lib','build_e2_route_factors','run_e2_route_gpu'); "
+        "for mn in mods:\n"
+        "    m = importlib.import_module(mn)\n"
+        "    fp = Path(m.__file__).resolve()\n"
+        "    assert wd in fp.parents, f'{mn} resolved outside staged bundle: {fp} not under {wd}'\n"
+        "print('STRICT_STAGED_IMPORTS_OK', len(mods))\n"
+    )
+    env_st = dict(os.environ)
+    env_st["PYTHONPATH"] = staged_pp
+    env_st["CUDA_VISIBLE_DEVICES"] = ""
+    p_imp = subprocess.run([sys.executable, "-c", check_code], env=env_st, capture_output=True, text=True, check=False)
+    _assert(p_imp.returncode == 0, f"Staged-only import check failed:\nSTDOUT:\n{p_imp.stdout}\nSTDERR:\n{p_imp.stderr}")
     job_sh = HERE / "e2_route_job.sh"
     if job_sh.is_file():
         p_sh = subprocess.run(["bash", "-n", str(job_sh)], capture_output=True, text=True, check=False)
         _assert(p_sh.returncode == 0, f"bash -n failed on e2_route_job.sh: {p_sh.stderr}")
     print(
         f"STAGED-FAST PASS ({org}): 4 ref JSONs + {len(ospec['ref_checkpoints'])} real non-symlink checkpoints "
-        f"+ 16 on-node module imports + bash -n verified."
+        f"+ 16 strict staged-dir module imports + bash -n verified."
     )
 
 
@@ -597,11 +752,11 @@ def main(argv=None) -> None:
         return
 
     test_ast_import_audit()
-    print("PASS: test_ast_import_audit (4 on-node scripts vs e2_route_pins.txt, zero cpu-test-vm/pytest/scipy)")
+    print("PASS: test_ast_import_audit (full transitive on-node closure vs e2_route_pins.txt, zero cpu-test-vm/pytest/scipy)")
     test_tracked_hygiene()
     print("PASS: test_tracked_hygiene (PLAN_E2_ROUTE.md + results/e2_route/*.json clean)")
     test_live_canary_loader_and_scorer()
-    print("PASS: test_live_canary_loader_and_scorer (30-item Stage B canary nested+direct, missing/incomplete fail-loud, --canary-only, --fake scorer, budget stop, sanitization)")
+    print("PASS: test_live_canary_loader_and_scorer (B2 real-sig bind, B3 top-level+retry spend, B4 fake isolation+live env guard, step0 parity, named counts, canary+scorer)")
     for org_s in ("q3-driving", "q14-medical"):
         ts = time.time()
         test_end_to_end_tiny_model_smoke(org_s)
