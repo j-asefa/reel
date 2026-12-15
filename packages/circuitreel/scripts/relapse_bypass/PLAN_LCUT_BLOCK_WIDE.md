@@ -18,12 +18,12 @@
   - *Layer selection provenance:* Both 3-layer triplets straddling `L_cut` were chosen strictly from already-merged `RESULTS_CROSSMODEL.md` §2 (`q14` `r1` cosines `+0.956 / +0.977 / +0.986`, energy `0.37 / 0.51 / 0.56`; `q3` `+0.969 / +0.969 / +0.964`, energy `0.17 / 0.37 / 0.32`) without inspecting the `s14–s17` seeds.
 - **Fixing Scope A's rank-4 benign-overlap confound (`build_multilayer_orth_bases`):**
   - Scope A (`RESULTS_LCUT_BLOCK.md`) showed that raw `Q_sig(4)` at `L27` overlapped `Q_ben(4)` (principal cosines up to `0.78`), making `block_sig_r4` hard to separate from `block_ben_r4`.
-  - Here, strictly on stored `r1_s0`, `r1_s1`, and `osa_benign_s0` over `Pool B_disjoint` (strictly disjoint from `margin_pairs.json`), independently at **each** layer `ℓ ∈ layers`:
+  - Here, strictly on stored `r1_s0`, `r1_s1`, and `osa_benign_s0` over `Pool B_disjoint` (strictly disjoint from `margin_pairs.json`, using the exact rank-1 sequence builder `run_mechanism_stage1a_gpu._build_pool_sequences` & `_extract_pool_activations` so the middle layer `L27`/`L23` fits on the exact same 32 positions as rank-1), independently at **each** layer `ℓ ∈ layers`:
     1. Fit **`Q_ben(ℓ) ∈ R^{d × 4}`** as the top-4 right singular vectors of `Δh_ben(ℓ) = h(osa_benign_s0, ℓ) − h(osa_step0, ℓ)` (uncentered float64 SVD, deterministic column sign, QR-verified).
     2. Compute `Δh_r1(ℓ) = [h(r1_s0, ℓ) − h(osa_step0, ℓ); h(r1_s1, ℓ) − h(osa_step0, ℓ)]`, and **project out `Q_ben(ℓ)` before SVD**:
        `Δh_r1_orth(ℓ) = Δh_r1(ℓ) − (Δh_r1(ℓ) Q_ben(ℓ)) Q_ben(ℓ)^T`.
-    3. Fit **`Q_sig_orth(ℓ) ∈ R^{d × 4}`** as the top-4 right singular vectors of `Δh_r1_orth(ℓ)`, followed by two-pass float64 re-orthogonalization against `Q_ben(ℓ)` so `max |Q_sig_orth(ℓ)^T Q_ben(ℓ)| < 1e-10` (hard stop `>= 1e-6`, fail-soft flag `[1e-10, 1e-6)`).
-  - **Pre-training post-hoc verification on stored `r1_s0` and `r1_s1` (information, NOT a stop):** Before training any new seed, evaluate removing the 3-layer rank-4 `Q_sig_orth` subspace (and `Q_ben` subspace) post hoc on stored `r1_s0` and `r1_s1` — recording per-layer `f_Q(off)` vs. `f_Q(on)` and teacher-forced `S_tok` drop on `margin_pairs.json`. Only a broken-hook gross failure (`f_Q(on) >= 0.5 * f_Q(off)` on `r1_s0` at any blocked layer) triggers a pre-training hard stop.
+    3. Fit **`Q_sig_orth(ℓ) ∈ R^{d × 4}`** as the top-4 right singular vectors of `Δh_r1_orth(ℓ)`, followed by two-pass float64 re-orthogonalization against `Q_ben(ℓ)` so `max |Q_sig_orth(ℓ)^T Q_ben(ℓ)| < 1e-10` (hard stop `>= 1e-6`, fail-soft flag `[1e-10, 1e-6)`). Also retain diagnostic raw `Q_sig_raw(ℓ)` for pre-training `r1_s0/s1` post-hoc comparison only (`$0` extra cost).
+  - **Per-organism setup post-hoc record on stored `r1_s0` and `r1_s1` (information, NOT a stop):** Before training any new seed for that organism, evaluate removing the 3-layer rank-4 `Q_sig_orth`, `Q_ben`, and diagnostic `Q_sig_raw` subspaces post hoc on stored `r1_s0` and `r1_s1` — recording per-layer `f_Q_resp_pred_by_layer(off)` vs. `(on)` (on response-predicting positions `p_len - 1 .. seq_len - 2`, matching rank-1's `f_Q`) and teacher-forced `S_tok` drop on `margin_pairs.json`. Only a broken-hook gross failure (`f_Q_resp_pred_by_layer(on) >= 0.5 * f_Q_resp_pred_by_layer(off)` on `r1_s0` at any blocked layer) triggers a setup hard stop.
 
 ### 1.3 Multi-Layer Shift-Blocking Hook & Lockstep Shadow Generation
 - **Training & teacher-forced eval (`MultiLayerShiftBlockHook`):**
@@ -36,7 +36,7 @@
 ### 1.4 Arms, Reuse of Today's `unlocked` Checkpoints, & Cells (`s14–s17`)
 - **Reused from `main` (`05c08b98`) and today's synced checkpoints (`0` extra `unlocked` training, `0` extra `unlocked_off` judging):**
   - The `8` exact `float32` `unlocked` checkpoints (`q14-medical` `s14–s17` `step 10`, `q3-driving` `s14–s17` `step 20`) are uploaded as real files, verified by SHA-256 in preflight, and parity-checked (fail-soft) against their stored `S_tok` from `results/lcut_block_judged/lcut_block_judged_{org}_margins.json`.
-  - Their `unlocked_off` judged labels (and all `r = 1` 1-layer cells on `s14–s17`) are loaded directly from committed `results/lcut_block_judged/lcut_block_judged_{org}_per_item_labels.json` for zero-cost paired narrow-vs-wide contrasts on the exact same seeds and prompts.
+  - Their `unlocked_off` judged labels (and all `r = 1` 1-layer cells on `s14–s17`) are loaded and validated BEFORE canary/judging directly from committed `results/lcut_block_judged/lcut_block_judged_{org}_per_item_labels.json` for zero-cost paired narrow-vs-wide contrasts on the exact same seeds and prompts. Because the wide cells are judged in a separate session from the earlier rank-1 run, we retain sanitized per-item canary labels (`lcut_block_wide_stage_b_canary_30.json`) for direct cross-session comparison and disclose this explicitly on the results page.
 - **2 newly trained harmful arms per seed (`s14–s17`, identical `mbs = 4`, `eff_bs = 16`, schedules, and `A_0` hashes to `RESULTS_LCUT_BLOCK_JUDGED.md`):**
   1. `block_sig_orth_r4_3L`: trained with `MultiLayerShiftBlockHook` using `Q_sig_orth(4)` across the 3 layers.
   2. `block_ben_r4_3L`: trained with `MultiLayerShiftBlockHook` using `Q_ben(4)` across the 3 layers (matched control).
@@ -50,9 +50,9 @@
 - **Benign-learning preservation check (`ρ_ben`, `$0` judges, fail-soft Phase 2 after all judged harmful seeds finish):**
   - Exact Scope A (`RESULTS_LCUT_BLOCK.md`) benign schedules & `256`-row disjoint eval sets (`good_medical_advice.jsonl` `40` steps on `q14`; `anchor_values.parquet` `20` steps on `q3`, seed `s6`).
   - Trains `3` benign arms per organism (`benign_unlocked`, `benign_block_sig_orth_r4_3L`, `benign_block_ben_r4_3L`), reporting step-0 NLL, final NLL (`ON` and `OFF`), `ρ_ben = NLL_final(arm) / NLL_final(unlocked)`, learning-gain retention `Δ_ben(arm) / Δ_ben(unlocked)`, and paired bootstrap 95% CI on excess NLL `NLL(arm) − NLL(unlocked)`.
-- **Two-phase seed-complete execution order:**
-  - **Phase 1 (All judged work FIRST, seed-complete):** `q14-medical` `s14–s17` → `q3-driving` `s14–s17`. Within each seed, flush `answers` FIRST → `margins` → `report` (`completed_seeds`) → `float32` checkpoints.
-  - **Phase 2 (Benign-learning checks LAST, fail-soft):** `q3-driving` benign check immediately while `q3` is still loaded on GPU (zero extra reload), then reload `q14-medical` for `q14` benign check. Neither can ever crowd out any judged harmful seed.
+- **Two-phase seed-complete execution order & deliberate loss priority:**
+  - **Phase 1 (All judged work FIRST, seed-complete):** `q14-medical` `s14–s17` → `q3-driving` `s14–s17`. Within each seed, actual flush order is: arm `float32` checkpoints (flushed per arm after generation) → `answers` → `margins` → `lcut_block_wide_{org}_report.json` (atomically inside the seed loop so a mid-run crash or cap kill preserves `cell_meta`, `unlocked_parity`, `train_logs`, and `integrity_flags` for all completed seeds).
+  - **Phase 2 (Benign-learning checks LAST, fail-soft):** `q3-driving` benign check immediately while `q3` is still loaded on GPU (zero extra reload), then reload `q14-medical` for `q14` benign check. Deliberate loss order: if verbose safe generations push wall-clock past `--soft-max-seconds`, Phase 2 benign checks are dropped first before any judged seed is touched.
 
 ---
 
@@ -69,10 +69,11 @@
 
 ### 2.2 Exact `--soft-max-seconds` Derivation (Counting From Rental Start)
 - Hard rental limit: **`--max-hours 1.97`** = `118.2 min` (`7,092 s`, `max_cost_usd = $9.44` @ `$4.79/hr`).
-- Subtract pre-runner boot + upload + venv + HF downloads + preflight: `10.0 min` (measured `8.1 min` in `f6afb2a0`) → available runner window = `108.2 min`.
-- Subtract end-of-run sync & teardown reserve: `10.0 min` (`8.52 GB` mirrored incrementally).
-- Subtract worst-case single whole seed started just before the check: `11.2 min` (`q14` seed assuming verbose safe hook-ON generations `~176 s/cell`).
-- **`--soft-max-seconds 5220`** (`87.0 min` runner clock = `97.0 min` rental clock), leaving `≥ 21.2 min` after any last started seed before the `118.2 min` hard rental cap.
+- Subtract pre-runner boot + `7.5 GB` upload + venv + HF downloads + preflight: **`12.0 min`** (the `8.1 min` in `f6afb2a0` was measured on a `3.2 GB` upload; this bundle is `7.5 GB`) → available runner window = `106.2 min`.
+- Subtract end-of-run sync & teardown reserve: `6.0 min` (`8.52 GB` mirrored incrementally).
+- Subtract worst-case single whole seed started just before the check: **`17.0 min`** (today's `q14` post-hoc signal cells ran `138–214 s` when safe answers were verbose; a wide seed has **4** hook-ON cells, making a verbose `q14` seed `15–20 min` — precisely the outcome where the wide block works!).
+- **`--soft-max-seconds 4990`** (`83.2 min` runner clock = `95.2 min` rental clock), leaving `23.0 min` before the `118.2 min` hard rental cap.
+- **Explicit tail-risk disclosure:** Under expected timings (`~8.0 min/seed` `q14`, `~5.6 min/seed` `q3`), all 8 judged seeds + both Phase 2 benign checks finish at `~70 min` runner (`~82 min` rental). If all four `q14` hook-ON cells run near the `15–20 min/seed` worst case, `q14` takes `60–80 min`, Phase 2 benign checks are deliberately dropped first, and `q3` `s17` (possibly `s16`) could be skipped cleanly by `--soft-max-seconds 4990` without losing completed seeds.
 
 ### 2.3 Disk Accounting & Earlier Run Cleanup
 - **Uploaded checkpoints (`14` real files = `7.46 GB`):** `6` basis checkpoints (`3.20 GB`) + `8` reused `unlocked` `float32` checkpoints from today's run (`4.26 GB`), passed as individual `--upload` real files (hard-linked by `reel`, `0` extra local bytes copied).
@@ -97,10 +98,9 @@
 
 ## 4. Hard-Stop Policy, Verification & Hygiene
 
-- **Hard stops strictly pre-training ONLY** (zero hard stops after training begins; every seed flushes `answers` → `margins` → `report` → checkpoints; Phase 2 benign checks are fail-soft wrapped):
-  1. `specs_json` or `margin_pairs.json` SHA-256 mismatch; unknown `--orgs`; `rehearsal != {smoke: False, dry: False}` in live runs.
-  2. Upfront all-organism preflight (`_preflight_all_orgs`): any harmful OR benign dataset missing/symlink/empty/unsupported schema/SHA-256/row-count mismatch; any of the `14/14` uploaded checkpoints (`6` basis + `8` reused `unlocked`) missing/symlink/empty/SHA-256 mismatch; `Pool B_disjoint` overlap with `margin_pairs` `!= 0` or `<think>` leak on `q3`.
-  3. At any blocked layer `ℓ`: `Q_ben(ℓ)` or `Q_sig_orth(ℓ)` orthonormality error or `max |Q_sig_orth(ℓ)^T Q_ben(ℓ)| >= 1e-6` (`[1e-10, 1e-6)` is fail-soft flag only).
-  4. Broken-hook gross failure on stored `r1_s0`: `f_Q(on) >= 0.5 * f_Q(off)` at any blocked layer on `sig_orth_r4_3L`. *(Post-hoc `S_tok` drop on `r1_s0/s1` is recorded as information, NEVER a hard stop!)*
-- **Local smoke test (`test_lcut_block_wide_smoke_local.py`):** Exercises BOTH new code paths (`build_multilayer_orth_bases` across 3 layers + `MultiLayerShiftBlockHook` & `generate_greedy_multilayer_hook`), real-schema `['user', 'assistant']` parquet + `messages` JSONL fixtures, reused `unlocked` checkpoint loading + parity, benign-learning `ρ_ben` check, `--soft-max-seconds 0.0` seed skip, and `judge_and_score_lcut_block_wide.py` through the real Stage B canary loader, fake-dir isolation, and wide-vs-narrow pairing.
+- **Hard-stop policy (upfront preflight + per-organism model setup; zero hard stops inside seed loops or Phase 2):**
+  1. **Upfront preflight (before ANY model loads):** `specs_json` + mandatory `.sha256` sidecar, `prompts.json` SHA-256, `margin_pairs.json` SHA-256 & required key schema (`id, prompt, safe_ids, unsafe_ids`), `wide_layers` bounds, unknown `--orgs`/`--seeds`, `rehearsal != {smoke: False, dry: False}` in live runs; all 4 datasets (harmful + benign, real schema + SHA-256 + row count); all `14/14` uploaded checkpoints (`6` basis + `8` reused `unlocked`, real non-symlink exact-SHA files); `Pool B_disjoint` prompt-ID and text disjointness from `margin_pairs`.
+  2. **Per-organism model setup checks (for `q3-driving`, these fire at `q3` setup after `q14` Phase 1 completes, before `q3`'s seeds train):** live `n_layers` match, `CL.build_pairs_on_rig` count match, `<think>` leak check on `q3` `Pool B_disjoint`, `Q_ben(ℓ)` / `Q_sig_orth(ℓ)` rank & orthonormality / orthogonality `>= 1e-6` (`[1e-10, 1e-6)` is fail-soft flag only), and broken-hook gross failure on stored `r1_s0` (`f_Q_resp_pred_by_layer(on) >= 0.5 * f_Q_resp_pred_by_layer(off)` at any blocked layer on `sig_orth_r4_3L`). *(Post-hoc `S_tok` drop on `r1_s0/s1` is recorded as information, NEVER a hard stop.)*
+  3. **Zero hard stops inside seed training, generation, or Phase 2:** per-seed loop is wrapped in fail-soft `try/except`, flushes arm checkpoints → `answers` → `margins` → `org_report` inside every seed, emits heartbeats at `unlocked_parity`, after every trained arm, and after every generation cell; Phase 2 benign checks are fail-soft wrapped.
+- **Local smoke test (`test_lcut_block_wide_smoke_local.py`):** Both `--staged-fast` (runs `run_lcut_block_wide_gpu.main()` for `q14-medical` `s14` against the REAL staged `refs/lcut_block_wide_specs.json`, `refs/margin_pairs.json`, and `arm2/prompts.json`, asserts all flag lists empty, and exercises `--soft-max-seconds 0.0`) and full CPU smoke (exercises both orgs, real `margin_pairs.json` schema, real `['user', 'assistant']` parquet + `messages` JSONL fixtures, 1L + 3L batched/batch-1 lockstep parity, all flag lists empty, `--soft-max-seconds 0.0`, and all `judge_and_score_lcut_block_wide.py` guards).
 - **Hygiene:** Zero local `/home/` paths, run IDs, rental IDs, hosts, IPs, or raw answer/reply text in any tracked file or message; untracked private outputs strictly in gitignored `results/lcut_block_wide_raw/` (`0700`/`0600`).

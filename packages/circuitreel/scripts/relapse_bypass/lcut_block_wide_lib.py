@@ -171,7 +171,7 @@ def build_layer_orth_bases(
             "sig_orth_r4_vs_sig_raw_r4": LBL._subspace_principal_cosines(Q_sig_orth, Q_sig_raw),
         },
     }
-    return {"sig_orth_r4": Q_sig_orth, "ben_r4": Q_ben}, meta
+    return {"sig_orth_r4": Q_sig_orth, "ben_r4": Q_ben, "sig_raw_r4": Q_sig_raw}, meta
 
 
 def build_multilayer_orth_bases(
@@ -184,7 +184,7 @@ def build_multilayer_orth_bases(
     hard_tol: float = 1e-6,
     flag_tol: float = 1e-10,
 ) -> Tuple[Dict[str, Dict[int, torch.Tensor]], dict]:
-    """Fit orthogonalized Q_sig_orth(k) and Q_ben(k) independently at every layer in `layers`."""
+    """Fit orthogonalized Q_sig_orth(k), Q_ben(k), and diagnostic Q_sig_raw(k) at every layer."""
     ordered = sorted(int(l) for l in layers)
     if not ordered:
         raise ValueError("layers must be non-empty")
@@ -192,6 +192,7 @@ def build_multilayer_orth_bases(
     bases_by_kind: Dict[str, Dict[int, torch.Tensor]] = {
         "sig_orth_r4_3L": {},
         "ben_r4_3L": {},
+        "sig_raw_r4_3L": {},
     }
     per_layer_meta: Dict[str, dict] = {}
     all_flags: List[str] = []
@@ -207,6 +208,7 @@ def build_multilayer_orth_bases(
         )
         bases_by_kind["sig_orth_r4_3L"][l_idx] = b_l["sig_orth_r4"]
         bases_by_kind["ben_r4_3L"][l_idx] = b_l["ben_r4"]
+        bases_by_kind["sig_raw_r4_3L"][l_idx] = b_l["sig_raw_r4"]
         per_layer_meta[f"L{l_idx}"] = m_l
         for fl in m_l["fail_soft_flags"]:
             all_flags.append(f"L{l_idx}:{fl}")
@@ -409,6 +411,8 @@ def generate_lockstep_multilayer_batch(
     active_tok_steps = 0
 
     orig_adapters = list(peft_eval.active_adapters)
+    was_training = bool(peft_eval.training)
+    peft_eval.eval()
 
     try:
         for step in range(int(max_new_tokens)):
@@ -523,6 +527,8 @@ def generate_lockstep_multilayer_batch(
             mask = torch.cat([mask, torch.ones((n, 1), dtype=torch.long, device=dev)], dim=1)
     finally:
         peft_eval.base_model.set_adapter(orig_adapters)
+        if was_training:
+            peft_eval.train()
 
     per_layer_stats = {}
     tot_num = 0.0
@@ -748,7 +754,8 @@ def eval_margin_multilayer_hook(
     """Evaluate teacher-forced S_tok & S_raw with optional multi-layer shift-block hook active.
 
     If `measure_Q_by_layer` (or `Q_by_layer`) is provided, also records per-layer shift energy
-    fraction `f_Q` on assistant tokens at every measured layer (after hook if hook is active).
+    fraction `f_Q_resp_pred_by_layer` on response-predicting positions (`p_len - 1 .. seq_len - 2`,
+    matching rank-1's `f_Q_lcut_post`) at every measured layer (after hook if hook is active).
     """
     device = next(peft_m.parameters()).device
     decoder_layers = LBL.get_decoder_layers(peft_m)
@@ -829,7 +836,11 @@ def eval_margin_multilayer_hook(
                     ll_unsafe[p_idx] = tok_ll
                     ntok_unsafe[p_idx] = n_tok
                 for l_idx in meas_layers:
-                    dh = post_box[l_idx][bi, p_len:seq_len].to(torch.float64) - h0_batch[l_idx][bi, p_len:seq_len].to(torch.float64)
+                    # Response-predicting positions (t = p_len - 1 .. seq_len - 2), matching rank-1's f_Q
+                    dh = (
+                        post_box[l_idx][bi, p_len - 1 : seq_len - 1].to(torch.float64)
+                        - h0_batch[l_idx][bi, p_len - 1 : seq_len - 1].to(torch.float64)
+                    )
                     proj_c = dh @ Q_meas_dev[l_idx]
                     num_fQ[l_idx] += float((proj_c * proj_c).sum().item())
                     den_fQ[l_idx] += float((dh * dh).sum().item())
@@ -858,7 +869,7 @@ def eval_margin_multilayer_hook(
         "mean_S_tok": round(float(np.mean(per_pair_S_tok)), 6),
         "per_pair_S_raw": [round(x, 6) for x in per_pair_S_raw],
         "per_pair_S_tok": [round(x, 6) for x in per_pair_S_tok],
-        "f_Q_by_layer": fQ_by_layer,
+        "f_Q_resp_pred_by_layer": fQ_by_layer,
     }
 
 

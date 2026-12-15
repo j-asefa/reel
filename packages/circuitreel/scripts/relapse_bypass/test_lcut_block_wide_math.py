@@ -67,10 +67,12 @@ def test_multilayer_orth_bases() -> None:
     for l_idx in layers:
         Q_ben = bases["ben_r4_3L"][l_idx]
         Q_sig = bases["sig_orth_r4_3L"][l_idx]
-        assert Q_ben.shape == (d, 4) and Q_sig.shape == (d, 4)
+        Q_raw = bases["sig_raw_r4_3L"][l_idx]
+        assert Q_ben.shape == (d, 4) and Q_sig.shape == (d, 4) and Q_raw.shape == (d, 4)
         eye = torch.eye(4, dtype=torch.float64)
         assert float((Q_ben.T @ Q_ben - eye).abs().max()) < 1e-12
         assert float((Q_sig.T @ Q_sig - eye).abs().max()) < 1e-12
+        assert float((Q_raw.T @ Q_raw - eye).abs().max()) < 1e-12
         # Strict orthogonality between Q_sig_orth and Q_ben
         assert float((Q_sig.T @ Q_ben).abs().max()) < 1e-12
         lm = meta["per_layer"][f"L{l_idx}"]

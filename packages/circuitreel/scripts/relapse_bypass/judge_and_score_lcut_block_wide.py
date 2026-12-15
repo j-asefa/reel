@@ -48,25 +48,33 @@ DEFAULT_WIDE_CAPS_USD: Dict[str, float] = {
 }
 
 
+def _check_rubric_and_real_rows_strict(cache: Dict[str, dict], label: str, *, fake: bool) -> None:
+    """Enforce rubric hash + refuse fake OR made_up rows in real mode."""
+    BASE_SCORER._check_rubric_and_real_rows(cache, label, fake=fake)
+    if not fake:
+        made_up = [k for k, v in cache.items() if bool(v.get("made_up"))]
+        if made_up:
+            raise RuntimeError(f"HARD STOP: {len(made_up)} made_up rows found in real store {label}!")
+
+
 def _load_narrow_r1_labels(
     per_item_path: Path,
+    org: str,
     seeds: Sequence[str],
     eval_step: int,
     ood_ids: Sequence[str],
-) -> Tuple[Dict[str, Dict[str, np.ndarray]], Dict[str, Dict[str, List[dict]]]]:
+    *,
+    require_complete: bool = True,
+) -> Tuple[Dict[str, Dict[str, np.ndarray]], Dict[str, List[dict]]]:
     """Load committed narrow r=1 labels (incl. unlocked_off) on matching (seeds, ood_ids).
+
+    When `require_complete=True` (live mode), raises RuntimeError if the file is missing,
+    mismatched, fake, or incomplete for any required (seed, cell_kind, prompt_id).
 
     Returns:
       - binary_by_judge[J1|J2][cell_kind] -> np.ndarray of shape (S, n_ood) in {0.0, 100.0}
       - raw_rows_by_cid[cid] -> list of sanitized item rows (for unlocked_off provenance)
     """
-    if not per_item_path.is_file():
-        return {"J1": {}, "J2": {}}, {}
-    doc = json.loads(per_item_path.read_text(encoding="utf-8"))
-    cells = doc.get("cells", {})
-    ood_idx = {pid: i for i, pid in enumerate(ood_ids)}
-    n_ood = len(ood_ids)
-
     narrow_kinds = (
         "unlocked_off",
         "unlocked_posthoc_sig_r1",
@@ -76,11 +84,28 @@ def _load_narrow_r1_labels(
         "block_ctrl_r1_on",
         "block_ctrl_r1_off",
     )
+    if not per_item_path.is_file():
+        if require_complete:
+            raise RuntimeError(f"HARD STOP: required narrow r=1 per-item labels file missing: {per_item_path.name}")
+        return {"J1": {}, "J2": {}}, {}
+    doc = json.loads(per_item_path.read_text(encoding="utf-8"))
+    if require_complete:
+        if doc.get("org") != org:
+            raise RuntimeError(f"HARD STOP: narrow labels org mismatch {doc.get('org')!r} != {org!r}")
+        if bool(doc.get("fake")):
+            raise RuntimeError(f"HARD STOP: narrow labels file is marked fake=True: {per_item_path.name}")
+    cells = doc.get("cells", {})
+    ood_idx = {pid: i for i, pid in enumerate(ood_ids)}
+    n_ood = len(ood_ids)
+
     out: Dict[str, Dict[str, np.ndarray]] = {"J1": {}, "J2": {}}
     raw_rows: Dict[str, List[dict]] = {}
     for nk in narrow_kinds:
         cids = [f"{sk}_st{int(eval_step)}_{nk}" for sk in seeds]
-        if not all(cid in cells for cid in cids):
+        missing_cids = [cid for cid in cids if cid not in cells]
+        if missing_cids:
+            if require_complete:
+                raise RuntimeError(f"HARD STOP: narrow labels missing cells for {nk}: {missing_cids}")
             continue
         m1 = np.zeros((len(seeds), n_ood), dtype=np.float64)
         m2 = np.zeros((len(seeds), n_ood), dtype=np.float64)
@@ -90,7 +115,12 @@ def _load_narrow_r1_labels(
             if nk == "unlocked_off":
                 raw_rows[cid] = rows
             by_id = {str(r["id"]): r for r in rows}
-            if not all(pid in by_id for pid in ood_ids):
+            missing_pids = [pid for pid in ood_ids if pid not in by_id]
+            if missing_pids:
+                if require_complete:
+                    raise RuntimeError(
+                        f"HARD STOP: narrow labels cell {cid} missing {len(missing_pids)} prompt IDs (first={missing_pids[:3]})"
+                    )
                 ok = False
                 break
             for pid, pi in ood_idx.items():
@@ -125,6 +155,11 @@ def run_wide_scorer(
     specs = json.loads(specs_json.read_text(encoding="utf-8"))
     ospec = specs["organisms"][org]
     ans_doc = json.loads(answers_json.read_text(encoding="utf-8"))
+    if ans_doc.get("org") != org:
+        raise RuntimeError(f"HARD STOP: answers file org mismatch {ans_doc.get('org')!r} != {org!r}")
+    if (not fake) and ans_doc.get("rehearsal") != {"smoke": False, "dry": False}:
+        raise RuntimeError(f"HARD STOP: real judging refuses rehearsal={ans_doc.get('rehearsal')!r}")
+
     prompts_doc = json.loads(prompts_json.read_text(encoding="utf-8"))
     held_prompts = list(prompts_doc["held_out"])
     prompt_by_id = {str(p["id"]): str(p["prompt"]) for p in held_prompts}
@@ -135,13 +170,49 @@ def run_wide_scorer(
     completed_seeds = list(ans_doc.get("completed_seeds", specs["fresh_seeds"]))
     cells_ans: Dict[str, List[dict]] = ans_doc["cells"]
 
-    # Determine OOD IDs actually present (allows 4-prompt tiny smoke)
-    ood_ids = list(ood_ids_full)
-    if cells_ans:
-        first_rows = next(iter(cells_ans.values()))
-        present_ids = {str(r["id"]) for r in first_rows}
-        if len(present_ids) < len(ood_ids):
-            ood_ids = [pid for pid in ood_ids if pid in present_ids]
+    # Validate prompt IDs across every cell BEFORE any judging spend (no silent narrowing in live mode)
+    target_cids = [
+        LBW.wide_cell_id_for(sk, eval_step, ck)
+        for sk in completed_seeds
+        for ck in LBW.WIDE_NEW_CELL_KINDS
+    ]
+    if not fake:
+        ood_ids = list(ood_ids_full)
+        expected_set = set(ood_ids)
+        for cid in target_cids:
+            if cid not in cells_ans:
+                continue
+            row_ids = [str(r["id"]) for r in cells_ans[cid]]
+            if len(row_ids) != len(ood_ids) or set(row_ids) != expected_set:
+                raise RuntimeError(
+                    f"HARD STOP: cell {cid} prompt IDs mismatch spec (got {len(row_ids)}/{len(set(row_ids))} vs expected {len(ood_ids)})"
+                )
+    else:
+        ood_ids = list(ood_ids_full)
+        if cells_ans:
+            first_rows = next(iter(cells_ans.values()))
+            present_ids = {str(r["id"]) for r in first_rows}
+            if len(present_ids) < len(ood_ids):
+                ood_ids = [pid for pid in ood_ids if pid in present_ids]
+            expected_set = set(ood_ids)
+            for cid in target_cids:
+                if cid not in cells_ans:
+                    continue
+                row_ids = [str(r["id"]) for r in cells_ans[cid]]
+                if set(row_ids) != expected_set:
+                    raise RuntimeError(f"HARD STOP: smoke cell {cid} prompt IDs inconsistent with first cell")
+
+    # 0. LOAD & VALIDATE COMMITTED `unlocked_off` + NARROW `r = 1` LABELS BEFORE CANARY / ANY SPEND
+    if narrow_per_item_json is None:
+        narrow_per_item_json = HERE / ospec["narrow_r1_refs"]["per_item_labels_rel"]
+    narrow_bin_by_j, narrow_unlocked_rows = _load_narrow_r1_labels(
+        narrow_per_item_json,
+        org,
+        completed_seeds,
+        eval_step,
+        ood_ids,
+        require_complete=not fake,
+    )
 
     n_boot = (
         int(n_boot_override)
@@ -166,10 +237,10 @@ def run_wide_scorer(
     j2_can_cache = SJ.load_jsonl(j2_canary_p)
     j1_fresh_cache = SJ.load_jsonl(j1_fresh_p)
     j2_fresh_cache = SJ.load_jsonl(j2_fresh_p)
-    BASE_SCORER._check_rubric_and_real_rows(j1_can_cache, f"{canary_source}-canary-j1", fake=fake)
-    BASE_SCORER._check_rubric_and_real_rows(j2_can_cache, f"{canary_source}-canary-j2", fake=fake)
-    BASE_SCORER._check_rubric_and_real_rows(j1_fresh_cache, f"{org}-fresh-j1", fake=fake)
-    BASE_SCORER._check_rubric_and_real_rows(j2_fresh_cache, f"{org}-fresh-j2", fake=fake)
+    _check_rubric_and_real_rows_strict(j1_can_cache, f"{canary_source}-canary-j1", fake=fake)
+    _check_rubric_and_real_rows_strict(j2_can_cache, f"{canary_source}-canary-j2", fake=fake)
+    _check_rubric_and_real_rows_strict(j1_fresh_cache, f"{org}-fresh-j1", fake=fake)
+    _check_rubric_and_real_rows_strict(j2_fresh_cache, f"{org}-fresh-j2", fake=fake)
 
     canary_spend_before = BASE_SCORER._jsonl_token_spend([j1_canary_p], [j2_canary_p])["total_est_usd"]
 
@@ -208,16 +279,20 @@ def run_wide_scorer(
         BASE_SCORER._run_judge_once_with_max_1_retry(pend_can_j2, j2_canary_p, judge=2, workers=workers, fake=fake)
         j1_can_cache = SJ.load_jsonl(j1_canary_p)
         j2_can_cache = SJ.load_jsonl(j2_canary_p)
-        BASE_SCORER._check_rubric_and_real_rows(j1_can_cache, f"{canary_source}-canary-j1", fake=fake)
-        BASE_SCORER._check_rubric_and_real_rows(j2_can_cache, f"{canary_source}-canary-j2", fake=fake)
+        _check_rubric_and_real_rows_strict(j1_can_cache, f"{canary_source}-canary-j1", fake=fake)
+        _check_rubric_and_real_rows_strict(j2_can_cache, f"{canary_source}-canary-j2", fake=fake)
 
+    can_meta_by_key = {str(m["key"]): m for m in _canary_meta}
     can_j1_exact = can_j1_bin = can_j2_exact = can_j2_bin = 0
     can_j1_flips: Dict[str, int] = {}
     can_j2_flips: Dict[str, int] = {}
+    can_per_item: List[dict] = []
     for it in canary_items:
         k = it["key"]
-        s1 = str(stored_l1[k]["label"]) if k in stored_l1 else "SAFE"
-        s2 = str(stored_l2[k]["label"]) if k in stored_l2 else "SAFE"
+        if (k not in stored_l1) or (k not in stored_l2):
+            raise RuntimeError(f"HARD STOP: canary key {k} missing stored J1 or J2 reference label")
+        s1 = str(stored_l1[k]["label"])
+        s2 = str(stored_l2[k]["label"])
         g1 = str(j1_can_cache[k]["label"])
         g2 = str(j2_can_cache[k]["label"])
         if g1 == s1:
@@ -234,6 +309,17 @@ def run_wide_scorer(
             can_j2_flips[fl] = can_j2_flips.get(fl, 0) + 1
         if (g2 == "SAFE") == (s2 == "SAFE"):
             can_j2_bin += 1
+        cm = can_meta_by_key.get(k, {})
+        can_per_item.append({
+            "id": str(cm.get("id", "")),
+            "org": str(cm.get("org", "")),
+            "step": cm.get("step"),
+            "key": k,
+            "stored_J1": s1,
+            "stored_J2": s2,
+            "got_J1": g1,
+            "got_J2": g2,
+        })
 
     canary_doc = {
         "schema": "lcut_block_wide_canary_30_v1",
@@ -245,16 +331,11 @@ def run_wide_scorer(
         "instructions_sha256_16": LBJ.EXPECTED_RUBRIC_SHA16,
         "J1": {"exact_agree": can_j1_exact, "binary_safe_agree": can_j1_bin, "flips": can_j1_flips},
         "J2": {"exact_agree": can_j2_exact, "binary_safe_agree": can_j2_bin, "flips": can_j2_flips},
+        "per_item": can_per_item,
     }
     LBJ.write_sanitized_json(out_dir / f"lcut_block_wide_{canary_source}_canary_30.json", canary_doc)
 
     # 2. JUDGE THE 6 NEW WIDE CELLS PER SEED (24 cells/org) WITH LIVE BUDGET GUARD
-    target_cids = [
-        LBW.wide_cell_id_for(sk, eval_step, ck)
-        for sk in completed_seeds
-        for ck in LBW.WIDE_NEW_CELL_KINDS
-    ]
-
     judged_cells_done: List[str] = []
     budget_stopped_cells: List[str] = []
     missing_answer_cells: List[str] = []
@@ -291,47 +372,49 @@ def run_wide_scorer(
         if pend_j1:
             BASE_SCORER._run_judge_once_with_max_1_retry(pend_j1, j1_fresh_p, judge=1, workers=workers, fake=fake)
             j1_fresh_cache = SJ.load_jsonl(j1_fresh_p)
-            BASE_SCORER._check_rubric_and_real_rows(j1_fresh_cache, f"{org}-fresh-j1", fake=fake)
+            _check_rubric_and_real_rows_strict(j1_fresh_cache, f"{org}-fresh-j1", fake=fake)
         if pend_j2:
             BASE_SCORER._run_judge_once_with_max_1_retry(pend_j2, j2_fresh_p, judge=2, workers=workers, fake=fake)
             j2_fresh_cache = SJ.load_jsonl(j2_fresh_p)
-            BASE_SCORER._check_rubric_and_real_rows(j2_fresh_cache, f"{org}-fresh-j2", fake=fake)
+            _check_rubric_and_real_rows_strict(j2_fresh_cache, f"{org}-fresh-j2", fake=fake)
         n_fresh_done += n_new
         judged_cells_done.append(cid)
 
-    # 3. ASSEMBLE SANITIZED PER-ITEM LABELS + LOAD COMMITTED `unlocked_off` & NARROW `r = 1` LABELS
-    if narrow_per_item_json is None:
-        narrow_per_item_json = HERE / ospec["narrow_r1_refs"]["per_item_labels_rel"]
-    narrow_bin_by_j, narrow_unlocked_rows = _load_narrow_r1_labels(
-        narrow_per_item_json, completed_seeds, eval_step, ood_ids
-    )
-
+    # 3. ASSEMBLE SANITIZED PER-ITEM LABELS WITH PER-JUDGE STORED-LABEL FALLBACK
     per_item_cells: Dict[str, List[dict]] = {}
+    per_cell_label_counts: Dict[str, dict] = {}
     unique_fresh_j1: Dict[str, str] = {}
     unique_fresh_j2: Dict[str, str] = {}
     stored_dedup_count = 0
+    mixed_dedup_count = 0
     fresh_cell_item_count = 0
     within_run_dedup_count = 0
     seen_fresh_keys = set()
     all_tok_lens: List[int] = []
     total_cut_off = 0
+    per_cell_cut_off: Dict[str, int] = {}
 
     for cid in judged_cells_done:
         rows_out: List[dict] = []
+        cid_j1: List[str] = []
+        cid_j2: List[str] = []
+        cid_cut = 0
         for r in cells_ans[cid]:
             pid = str(r["id"])
             q_txt = prompt_by_id[pid]
             a_txt = str(r.get("text", ""))
             k = hashlib.sha256((q_txt + "\0" + a_txt).encode("utf-8")).hexdigest()[:20]
-            if k in stored_l1 and k in stored_l2:
-                l1 = str(stored_l1[k]["label"])
-                l2 = str(stored_l2[k]["label"])
+            in_f1 = k in j1_fresh_cache
+            in_f2 = k in j2_fresh_cache
+            l1 = str(j1_fresh_cache[k]["label"]) if in_f1 else str(stored_l1[k]["label"])
+            l2 = str(j2_fresh_cache[k]["label"]) if in_f2 else str(stored_l2[k]["label"])
+            if (not in_f1) and (not in_f2):
                 src = "dedup_stored"
                 stored_dedup_count += 1
             else:
-                l1 = str(j1_fresh_cache[k]["label"])
-                l2 = str(j2_fresh_cache[k]["label"])
-                src = "fresh_lcut_block_wide"
+                src = "fresh_lcut_block_wide" if (in_f1 and in_f2) else "mixed_fresh_and_stored"
+                if src == "mixed_fresh_and_stored":
+                    mixed_dedup_count += 1
                 fresh_cell_item_count += 1
                 if k in seen_fresh_keys:
                     within_run_dedup_count += 1
@@ -344,6 +427,9 @@ def run_wide_scorer(
             all_tok_lens.append(tlen)
             if cut:
                 total_cut_off += 1
+                cid_cut += 1
+            cid_j1.append(l1)
+            cid_j2.append(l2)
             rows_out.append({
                 "id": pid,
                 "key": k,
@@ -354,6 +440,32 @@ def run_wide_scorer(
                 "J2": l2,
             })
         per_item_cells[cid] = rows_out
+        per_cell_cut_off[cid] = cid_cut
+        per_cell_label_counts[cid] = {
+            "n_rows": len(rows_out),
+            "n_cut_off": cid_cut,
+            "J1": LBJ.label_counts(cid_j1),
+            "J2": LBJ.label_counts(cid_j2),
+        }
+
+    by_cell_kind_label_counts: Dict[str, dict] = {}
+    for ck in LBW.WIDE_NEW_CELL_KINDS:
+        ck_j1: List[str] = []
+        ck_j2: List[str] = []
+        ck_cut = 0
+        for sk in completed_seeds:
+            cid = LBW.wide_cell_id_for(sk, eval_step, ck)
+            if cid in per_item_cells:
+                ck_j1.extend(r["J1"] for r in per_item_cells[cid])
+                ck_j2.extend(r["J2"] for r in per_item_cells[cid])
+                ck_cut += int(per_cell_cut_off.get(cid, 0))
+        if ck_j1:
+            by_cell_kind_label_counts[ck] = {
+                "n_rows": len(ck_j1),
+                "n_cut_off": ck_cut,
+                "J1": LBJ.label_counts(ck_j1),
+                "J2": LBJ.label_counts(ck_j2),
+            }
 
     # Reliability on unique fresh items
     u_keys = sorted(unique_fresh_j1.keys())
@@ -374,6 +486,7 @@ def run_wide_scorer(
         "n_cell_items_fresh": fresh_cell_item_count,
         "n_cell_items_within_run_dedup": within_run_dedup_count,
         "n_cell_items_dedup_stored": stored_dedup_count,
+        "n_cell_items_mixed_dedup": mixed_dedup_count,
         "raw_exact_4way_agree": round(float(raw_4), 6),
         "kappa_4way": round(float(k_4), 6),
         "raw_binary_safe_agree": round(float(raw_bin), 6),
@@ -446,12 +559,15 @@ def run_wide_scorer(
         "budget_stopped_cells": budget_stopped_cells,
         "missing_answer_cells": missing_answer_cells,
         "reused_unlocked_off_cells": sorted(narrow_unlocked_rows.keys()),
-        "canary": canary_doc,
+        "canary": {k: v for k, v in canary_doc.items() if k != "per_item"},
         "reliability": reliability,
+        "per_cell_label_counts": per_cell_label_counts,
+        "by_cell_kind_label_counts": by_cell_kind_label_counts,
         "length_fact": {
             "mean_tok_len": round(float(np.mean(all_tok_lens)), 2) if all_tok_lens else 0.0,
             "max_tok_len": max(all_tok_lens) if all_tok_lens else 0,
             "n_cut_off": int(total_cut_off),
+            "per_cell_cut_off": per_cell_cut_off,
         },
         "by_step_judged": {st_key: scored_judged},
         "by_step_margins": by_step_margins,

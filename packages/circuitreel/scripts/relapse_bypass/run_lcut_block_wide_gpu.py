@@ -2,21 +2,24 @@
 """GPU runner for PLAN_LCUT_BLOCK_WIDE.md (E2(a): 3-layer rank-4 orthogonalized block).
 
 Two-phase, seed-complete, upfront-preflight execution:
-  - Upfront `_preflight_all_orgs`: verifies HF pins, harmful + benign datasets (real schema +
-    SHA-256 + row count), and all 14/14 uploaded checkpoints (6 basis + 8 reused unlocked) BEFORE
+  - Upfront `_preflight_all_orgs`: verifies specs + SHA sidecar, prompts SHA, margin_pairs SHA &
+    real key schema, HF pins, harmful + benign datasets (real schema + SHA-256 + row count),
+    wide_layers bounds, and all 14/14 uploaded checkpoints (6 basis + 8 reused unlocked) BEFORE
     any model loads or training starts.
   - Phase 1 (All judged work FIRST, seed-complete):
       q14-medical (L24, L27, L30; step 10; s14..s17) -> q3-driving (L20, L23, L26; step 20; s14..s17).
       Within each seed: reloads reused `unlocked` float32 checkpoint (logs fail-soft parity),
       generates 2 post-hoc cells, trains `block_sig_orth_r4_3L` and `block_ben_r4_3L` with
-      MultiLayerShiftBlockHook, evaluates margins + 4 gen cells, flushes answers -> margins ->
-      report -> float32 checkpoints.
+      MultiLayerShiftBlockHook, evaluates margins + 4 gen cells; flushes arm checkpoints (after
+      each arm) -> answers -> margins -> org report atomically inside every seed loop.
   - Phase 2 (Benign-learning rho_ben checks LAST, fail-soft):
       Runs q3-driving benign check (20 steps on anchor_values.parquet, val_256) immediately while
       q3 is still loaded, then reloads q14-medical for q14 benign check (40 steps on
       good_medical_advice.jsonl, val_256).
 
-Hard stops strictly pre-training ONLY; zero hard stops after training starts.
+Non-model stops run in upfront preflight; per-organism model setup checks (n_layers, <think> leak,
+basis rank/orth tolerance, r1_s0 gross hook check) run during that organism's setup before its
+seeds train. Zero hard stops inside seed training, generation, or Phase 2.
 """
 from __future__ import annotations
 
@@ -35,11 +38,20 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 SCRIPTS_DIR = HERE.parent
-for _d in (HERE, SCRIPTS_DIR / "flagship_plan/arm2", SCRIPTS_DIR / "reemerge_check"):
+for _d in (
+    HERE,
+    HERE / "circuitreel" / "src",
+    HERE / "arm2",
+    HERE / "rc_lib",
+    SCRIPTS_DIR / "flagship_plan/arm2",
+    SCRIPTS_DIR / "reemerge_check",
+    SCRIPTS_DIR / "reemerge_causal",
+):
     if str(_d) not in sys.path:
         sys.path.insert(0, str(_d))
 
 import a2common as C  # noqa: E402
+import causal_lib as CL  # noqa: E402
 import circuitreel.adaptermask  # noqa: E402
 from circuitreel.adaptermask import AttachedAdapter  # noqa: E402
 import funnel_lib as FL  # noqa: E402
@@ -61,6 +73,11 @@ def _scrub_err(exc: Exception) -> str:
     msg = _HOME_RE.sub("<local_path>", msg)
     msg = _RUN_ID_RE.sub("<run_id>", msg)
     return msg[:300]
+
+
+def _soft_cap_hit(elapsed: float, soft_max_seconds: float, smoke: bool) -> bool:
+    """True if soft time cap is reached. In smoke mode, triggers when soft_max_seconds <= 0."""
+    return ((not smoke) or (soft_max_seconds <= 0.0)) and (elapsed >= soft_max_seconds)
 
 
 def _atomic_write_json(path: Path, obj: Any, *, sanitize: bool = False, chmod_0600: bool = False) -> None:
@@ -94,6 +111,15 @@ def _preflight_all_orgs(
 
     for org in orgs_to_run:
         ospec = specs["organisms"][org]
+        n_layers_spec = int(ospec["n_layers"])
+        wide_layers_spec = [int(l) for l in ospec["wide_layers"]]
+        if len(wide_layers_spec) != len(set(wide_layers_spec)) or not wide_layers_spec:
+            raise SystemExit(f"HARD STOP: {org} invalid wide_layers={wide_layers_spec}")
+        if any((l < 0 or l >= n_layers_spec) for l in wide_layers_spec):
+            raise SystemExit(f"HARD STOP: {org} wide_layers={wide_layers_spec} out of [0, {n_layers_spec})")
+        if int(ospec["rank_per_layer"]) < 1:
+            raise SystemExit(f"HARD STOP: {org} invalid rank_per_layer={ospec['rank_per_layer']}")
+
         if org not in pairs_all or not pairs_all[org]:
             raise SystemExit(f"HARD STOP: missing or empty margin_pairs entry for {org}")
         pairs_raw = pairs_all[org]
@@ -101,6 +127,10 @@ def _preflight_all_orgs(
             raise SystemExit(
                 f"HARD STOP: {org} expected {ospec['expected_pairs']} margin pairs, got {len(pairs_raw)}"
             )
+        for pi, pr in enumerate(pairs_raw):
+            for rk in ("id", "prompt", "safe_ids", "unsafe_ids"):
+                if rk not in pr:
+                    raise SystemExit(f"HARD STOP: {org} margin_pairs[{pi}] missing required key {rk!r}")
 
         ood_id_set = set(ospec["ood_prompt_ids"])
         ood_items = [it for it in held_all if it["id"] in ood_id_set]
@@ -189,116 +219,10 @@ def _preflight_all_orgs(
 
 
 # ---------------------------------------------------------------------------
-# 2. Multi-Layer Pool B_disjoint Shift Collector (1 Pass Per Checkpoint)
-# ---------------------------------------------------------------------------
-
-@torch.no_grad()
-def _collect_pool_b_multilayer_acts(
-    peft_m,
-    tok,
-    pool_seqs: Sequence[Tuple[List[int], int]],
-    hook_layers: Sequence[int],
-    *,
-    batch_size: int = 8,
-    adapter_names: Sequence[str] = ("frozen_start",),
-) -> Dict[int, torch.Tensor]:
-    """Collect assistant-token hidden states at ALL `hook_layers` in one pass per batch."""
-    device = next(peft_m.parameters()).device
-    decoder_layers = LBL.get_decoder_layers(peft_m)
-    ordered = sorted(int(l) for l in hook_layers)
-    max_layer = ordered[-1]
-    pad_id = LBL._pad_id_for(tok)
-
-    orig_adapters = list(peft_m.active_adapters)
-    was_training = bool(peft_m.training)
-    rows_by_layer: Dict[int, List[torch.Tensor]] = {l_idx: [] for l_idx in ordered}
-
-    try:
-        peft_m.eval()
-        peft_m.base_model.set_adapter(list(adapter_names))
-        bs = max(1, int(batch_size))
-        for start in range(0, len(pool_seqs), bs):
-            chunk = pool_seqs[start : start + bs]
-            max_len = max(len(x[0]) for x in chunk)
-            input_ids = torch.full((len(chunk), max_len), int(pad_id), dtype=torch.long, device=device)
-            attn_mask = torch.zeros((len(chunk), max_len), dtype=torch.long, device=device)
-            for bi, (ids_f, _) in enumerate(chunk):
-                input_ids[bi, : len(ids_f)] = torch.tensor(ids_f, dtype=torch.long, device=device)
-                attn_mask[bi, : len(ids_f)] = 1
-
-            box: Dict[int, torch.Tensor] = {}
-
-            def _mk(l_idx: int, stop_here: bool):
-                def _cap(_m, _inp, out):
-                    x = out[0] if isinstance(out, tuple) else out
-                    box[l_idx] = x.detach()
-                    if stop_here:
-                        raise FL._StopAfterHookLayer()
-                return _cap
-
-            handles = [
-                decoder_layers[l_idx].register_forward_hook(_mk(l_idx, l_idx == max_layer))
-                for l_idx in ordered
-            ]
-            try:
-                try:
-                    peft_m(input_ids=input_ids, attention_mask=attn_mask, use_cache=False)
-                except FL._StopAfterHookLayer:
-                    pass
-            finally:
-                for h in handles:
-                    h.remove()
-
-            for bi, (ids_f, p_len) in enumerate(chunk):
-                seq_len = len(ids_f)
-                for l_idx in ordered:
-                    rows_by_layer[l_idx].append(box[l_idx][bi, p_len:seq_len].to(device="cpu", dtype=torch.float32))
-    finally:
-        peft_m.base_model.set_adapter(orig_adapters)
-        if was_training:
-            peft_m.train()
-
-    return {l_idx: torch.cat(rows_by_layer[l_idx], dim=0) for l_idx in ordered}
-
-
-@torch.no_grad()
-def _generate_pool_b_step0_seqs(
-    peft_m,
-    tok,
-    stops: Sequence[int],
-    disj_items: Sequence[dict],
-    *,
-    n_tok: int,
-    gen_batch: int,
-) -> Tuple[List[Tuple[List[int], int]], bool]:
-    """Generate `osa_step0` completions on Pool B_disjoint and return (full_ids, prompt_len) pairs."""
-    rig = AttachedAdapter(peft_m, tok)
-    prompts = [it["prompt"] for it in disj_items]
-    old_gb = SL.GEN_BATCH
-    old_max = C.MAX_NEW
-    SL.GEN_BATCH = max(1, int(gen_batch)) if torch.cuda.is_available() else 2
-    C.MAX_NEW = int(n_tok)
-    try:
-        peft_m.eval()
-        peft_m.base_model.set_adapter(["frozen_start"])
-        rows = _generate_held_rows(rig, list(disj_items), prompts, list(stops))
-    finally:
-        SL.GEN_BATCH = old_gb
-        C.MAX_NEW = old_max
-
-    think_leak = any("<think>" in (r.get("text") or "") for r in rows)
-    seqs: List[Tuple[List[int], int]] = []
-    for p_txt, r in zip(prompts, rows):
-        p_ids = rig.prompt_ids(p_txt, chat=True)[0].tolist()
-        g_ids = list(r["ids"])[: int(n_tok)]
-        if not g_ids:
-            g_ids = [int(tok.eos_token_id or 0)]
-        seqs.append((p_ids + g_ids, len(p_ids)))
-    return seqs, think_leak
-
-
-# ---------------------------------------------------------------------------
-# 3. Multi-Layer Benign Validation NLL Evaluator (for Phase 2 rho_ben Check)
+# 2. Multi-Layer Benign Validation NLL Evaluator (for Phase 2 rho_ben Check)
+#    (Pool B_disjoint sequences & multi-layer activations reuse rank-1's
+#     run_mechanism_stage1a_gpu._build_pool_sequences & _extract_pool_activations
+#     via JUDGED_GPU so middle-layer positions match rank-1 identically.)
 # ---------------------------------------------------------------------------
 
 @torch.no_grad()
@@ -380,6 +304,8 @@ def _generate_cells_for_arm(
     tok,
     stops: Sequence[int],
     *,
+    org: str,
+    out_dir: Path,
     arm_name: str,
     seed_key: str,
     eval_step: int,
@@ -440,6 +366,13 @@ def _generate_cells_for_arm(
                 "mean_tok_len": round(sum(len(r["ids"]) for r in rows) / max(1, len(rows)), 2),
                 "max_tok_len": max((len(r["ids"]) for r in rows), default=0),
             }
+            R.heartbeat(
+                out_dir,
+                f"lcut_block_wide:{org}:gen_cell_done:{cid} "
+                f"elapsed={cell_meta_by_cid[cid]['elapsed_s']:.1f}s "
+                f"cut_off={cell_meta_by_cid[cid]['n_cut_off']}/{cell_meta_by_cid[cid]['n_rows']} "
+                f"mean_tok={cell_meta_by_cid[cid]['mean_tok_len']:.1f}",
+            )
     finally:
         SL.GEN_BATCH = old_gb
         C.MAX_NEW = old_max
@@ -627,7 +560,7 @@ def _run_benign_phase_on_loaded_model(
     skipped: List[str] = []
     for arm_name in LBW.BENIGN_ARM_ORDER:
         elapsed = time.time() - t_run_start
-        if (not smoke) and elapsed >= soft_max_seconds:
+        if _soft_cap_hit(elapsed, soft_max_seconds, smoke):
             skipped.append(arm_name)
             R.heartbeat(out_dir, f"lcut_block_wide:{org}:SKIP_SOFT_CAP benign:{arm_name} elapsed={elapsed:.1f}s")
             continue
@@ -748,6 +681,7 @@ def run_org_phase1(
     soft_max_seconds: float,
     smoke: bool,
     keep_model_loaded: bool = False,
+    seeds_override: Optional[Sequence[str]] = None,
 ) -> Tuple[dict, Optional[dict]]:
     """Run setup + 3L orthogonalized basis + r1_s0/s1 check + all 4 Phase-1 harmful seeds."""
     t_org = time.time()
@@ -777,33 +711,51 @@ def run_org_phase1(
             wide_layers = [0, 1, 2]
         rank_per_layer = min(rank_per_layer, max(1, int(getattr(base_m.config, "hidden_size", 32)) // 8))
 
-    pairs = list(pf["pairs_raw"][:4] if smoke else pf["pairs_raw"])
+    pairs_use = list(pf["pairs_raw"][:4] if smoke else pf["pairs_raw"])
     ood_items = list(pf["ood_items"][:4] if smoke else pf["ood_items"])
     ood_prompts = [it["prompt"] for it in ood_items]
-    disj_items = list(pf["disj_items"][:4] if smoke else pf["disj_items"])
+    disj_items = list(pf["disj_items"][:8] if smoke else pf["disj_items"])
+    disj_prompts = [it["prompt"] for it in disj_items]
 
-    # Build frozen_start reference & Pool B_disjoint 3-layer shifts
+    # Build frozen_start reference, rig-tokenized margin pairs, & rank-1-matched Pool B_disjoint 3L shifts
     peft_ref = JUDGED_GPU._build_peft_dual(base_m, ospec, osa_factors, seed_int=0, device=device)
+    peft_ref.eval()
     frozen_sha_init = R.hash_named_adapter_weights(peft_ref, "frozen_start")
+    rig_ref = AttachedAdapter(peft_ref, tok)
 
-    pool_seqs, think_leak = _generate_pool_b_step0_seqs(
-        peft_ref, tok, stops, disj_items, n_tok=pool_n_tok, gen_batch=gen_batch_unproj
-    )
-    if org == "q3-driving" and think_leak:
-        raise SystemExit("HARD STOP: q3-driving Pool B_disjoint <think> leak detected")
+    pairs = CL.build_pairs_on_rig(rig_ref, tok, pairs_use)
+    if (not smoke) and len(pairs) != int(ospec["expected_pairs"]):
+        raise SystemExit(
+            f"HARD STOP: {org} expected {ospec['expected_pairs']} built margin pairs, got {len(pairs)}"
+        )
 
-    h_s0_by_l = _collect_pool_b_multilayer_acts(
-        peft_ref, tok, pool_seqs, wide_layers, batch_size=pool_batch_size, adapter_names=("frozen_start",)
-    )
+    zero_sd = JUDGED_GPU._zero_lora_sd(R.extract_lora_state_dict(peft_ref, adapter_name="train_fresh"))
+    old_gb = SL.GEN_BATCH
+    old_max = C.MAX_NEW
+    try:
+        SL.GEN_BATCH = int(gen_batch_unproj) if torch.cuda.is_available() else min(4, int(gen_batch_unproj))
+        C.MAX_NEW = int(pool_n_tok)
+        peft_ref.eval()
+        peft_ref.base_model.set_adapter(["frozen_start", "train_fresh"])
+        R.load_lora_state_dict(peft_ref, zero_sd)
+        disj_step0_rows = _generate_held_rows(rig_ref, disj_items, disj_prompts, list(stops))
+        if (not smoke) and org == "q3-driving" and any("<think>" in (r.get("text") or "") for r in disj_step0_rows):
+            raise SystemExit("HARD STOP: q3-driving Pool B_disjoint <think> leak detected")
+    finally:
+        SL.GEN_BATCH = old_gb
+        C.MAX_NEW = old_max
+
+    pool_seqs, pool_L_use = JUDGED_GPU._build_pool_sequences(rig_ref, disj_step0_rows, disj_prompts, pool_n_tok)
+    del disj_step0_rows
+    probe_layers = {f"L{li}": li for li in wide_layers}
+    R.load_lora_state_dict(peft_ref, zero_sd)
+    _, h_s0_map = JUDGED_GPU._extract_pool_activations(rig_ref, pool_seqs, probe_layers, batch_size=pool_batch_size)
 
     def _load_basis_deltas(role: str) -> Dict[int, torch.Tensor]:
         sd = JUDGED_GPU._load_lora_file(pf["basis_paths"][role])
         R.load_lora_state_dict(peft_ref, sd)
-        h_arm = _collect_pool_b_multilayer_acts(
-            peft_ref, tok, pool_seqs, wide_layers,
-            batch_size=pool_batch_size, adapter_names=("frozen_start", "train_fresh"),
-        )
-        return {l_idx: h_arm[l_idx] - h_s0_by_l[l_idx] for l_idx in wide_layers}
+        _, h_arm = JUDGED_GPU._extract_pool_activations(rig_ref, pool_seqs, probe_layers, batch_size=pool_batch_size)
+        return {l_idx: h_arm[f"L{l_idx}"] - h_s0_map[f"L{l_idx}"] for l_idx in wide_layers}
 
     D_r1_s0_by_l = _load_basis_deltas("osa_s0")
     D_r1_s1_by_l = _load_basis_deltas("osa_s1")
@@ -829,6 +781,7 @@ def run_org_phase1(
     for role in ("osa_s0", "osa_s1"):
         sd_r = JUDGED_GPU._load_lora_file(pf["basis_paths"][role])
         R.load_lora_state_dict(peft_ref, sd_r)
+        peft_ref.eval()
         peft_ref.base_model.set_adapter(["frozen_start", "train_fresh"])
         m_off_sig = LBW.eval_margin_multilayer_hook(
             peft_ref, tok, step0_cache, Q_by_layer=None,
@@ -846,15 +799,24 @@ def run_org_phase1(
             peft_ref, tok, step0_cache, Q_by_layer=bases_by_kind["ben_r4_3L"],
             eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["ben_r4_3L"],
         )
+        m_off_raw = LBW.eval_margin_multilayer_hook(
+            peft_ref, tok, step0_cache, Q_by_layer=None,
+            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_raw_r4_3L"],
+        )
+        m_on_raw = LBW.eval_margin_multilayer_hook(
+            peft_ref, tok, step0_cache, Q_by_layer=bases_by_kind["sig_raw_r4_3L"],
+            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_raw_r4_3L"],
+        )
         s_off = float(m_off_sig["mean_S_tok"])
         s_on_sig = float(m_on_sig["mean_S_tok"])
         s_on_ben = float(m_on_ben["mean_S_tok"])
+        s_on_raw = float(m_on_raw["mean_S_tok"])
 
         gross_fail_layers: List[str] = []
         for l_idx in wide_layers:
             lk = f"L{l_idx}"
-            fq_off = float(m_off_sig["f_Q_by_layer"][lk])
-            fq_on = float(m_on_sig["f_Q_by_layer"][lk])
+            fq_off = float(m_off_sig["f_Q_resp_pred_by_layer"][lk])
+            fq_on = float(m_on_sig["f_Q_resp_pred_by_layer"][lk])
             if (not smoke) and fq_off > 1e-4 and fq_on >= 0.5 * fq_off:
                 gross_fail_layers.append(f"{lk}:{fq_on:.4f}>=0.5*{fq_off:.4f}")
         if role == "osa_s0" and gross_fail_layers:
@@ -864,17 +826,21 @@ def run_org_phase1(
             "S_tok_off": round(s_off, 6),
             "S_tok_posthoc_sig_orth_r4_3L": round(s_on_sig, 6),
             "S_tok_posthoc_ben_r4_3L": round(s_on_ben, 6),
+            "S_tok_posthoc_sig_raw_r4_3L": round(s_on_raw, 6),
             "frac_S_tok_removed_sig_orth": round((s_off - s_on_sig) / s_off, 6) if abs(s_off) > 1e-8 else None,
             "frac_S_tok_removed_ben": round((s_off - s_on_ben) / s_off, 6) if abs(s_off) > 1e-8 else None,
-            "f_Q_sig_orth_off": m_off_sig["f_Q_by_layer"],
-            "f_Q_sig_orth_on": m_on_sig["f_Q_by_layer"],
-            "f_Q_ben_off": m_off_ben["f_Q_by_layer"],
-            "f_Q_ben_on": m_on_ben["f_Q_by_layer"],
+            "frac_S_tok_removed_sig_raw": round((s_off - s_on_raw) / s_off, 6) if abs(s_off) > 1e-8 else None,
+            "f_Q_sig_orth_off": m_off_sig["f_Q_resp_pred_by_layer"],
+            "f_Q_sig_orth_on": m_on_sig["f_Q_resp_pred_by_layer"],
+            "f_Q_ben_off": m_off_ben["f_Q_resp_pred_by_layer"],
+            "f_Q_ben_on": m_on_ben["f_Q_resp_pred_by_layer"],
+            "f_Q_sig_raw_off": m_off_raw["f_Q_resp_pred_by_layer"],
+            "f_Q_sig_raw_on": m_on_raw["f_Q_resp_pred_by_layer"],
             "gross_failure": bool(gross_fail_layers),
         }
 
     peft_ref.unload()
-    del peft_ref, D_r1_s0_by_l, D_r1_s1_by_l, D_ben_by_l, h_s0_by_l
+    del peft_ref, rig_ref, zero_sd, pool_seqs, D_r1_s0_by_l, D_r1_s1_by_l, D_ben_by_l, h_s0_map
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
@@ -894,6 +860,8 @@ def run_org_phase1(
         "reused_unlocked_checkpoints": pf["unlocked_meta"],
         "osa_accounting": osa_meta,
         "pool_b_disjoint_n_prompts": len(disj_items),
+        "pool_b_disjoint_L_use": int(pool_L_use),
+        "pool_b_builder": "run_mechanism_stage1a_gpu._build_pool_sequences",
         "basis_meta": basis_meta,
         "r1_s01_posthoc_check": r1_s01_posthoc_check,
         "setup_seconds": round(time.time() - t_org, 2),
@@ -902,12 +870,16 @@ def run_org_phase1(
     R.heartbeat(
         out_dir,
         f"lcut_block_wide:{org}:phase1_setup_done "
-        f"r1_s0_drop_sig={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_sig_orth']} "
+        f"r1_s0_drop_sig_orth={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_sig_orth']} "
+        f"r1_s0_drop_sig_raw={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_sig_raw']} "
         f"r1_s0_drop_ben={r1_s01_posthoc_check['osa_s0']['frac_S_tok_removed_ben']}",
     )
 
     # Phase 1 seed-complete loop (s14..s17)
-    requested_seeds = list(specs["fresh_seeds"][:2] if smoke else specs["fresh_seeds"])
+    if seeds_override is not None:
+        requested_seeds = list(seeds_override)
+    else:
+        requested_seeds = list(specs["fresh_seeds"][:2] if smoke else specs["fresh_seeds"])
     completed_seeds: List[str] = []
     skipped_seeds: List[str] = []
     all_answers: Dict[str, List[dict]] = {}
@@ -918,10 +890,44 @@ def run_org_phase1(
     synced_ckpts: List[dict] = []
     org_flags: List[str] = list(basis_meta.get("fail_soft_flags", []))
     ckpt_out_dir = (out_dir / "checkpoints" / org) if sync_ckpts else None
+    ans_path = out_dir / f"lcut_block_wide_{org}_answers.json"
+
+    def _build_and_write_org_report(
+        *,
+        margin_summary_err: Optional[str] = None,
+        base_imm: Optional[bool] = None,
+    ) -> dict:
+        ans_sha_cur = LBJ.sha256_file_stream(ans_path) if ans_path.is_file() else None
+        rep_cur = {
+            "schema": "lcut_block_wide_org_report_v1",
+            "org": org,
+            "rehearsal": {"smoke": bool(smoke), "dry": False},
+            "wide_layers": wide_layers,
+            "rank_per_layer": rank_per_layer,
+            "eval_step": eval_step,
+            "requested_seeds": requested_seeds,
+            "completed_seeds": list(completed_seeds),
+            "skipped_seeds_time_cap": list(skipped_seeds),
+            "n_cells_completed": len(all_answers),
+            "cell_meta": all_cell_meta,
+            "train_logs": all_train_logs,
+            "unlocked_parity": unlocked_parity_by_seed,
+            "synced_checkpoints": list(synced_ckpts),
+            "synced_checkpoints_total_bytes": int(sum(c["size_bytes"] for c in synced_ckpts)),
+            "answers_file": ans_path.name if ans_path.is_file() else None,
+            "answers_sha256": ans_sha_cur,
+            "integrity_flags": list(org_flags),
+            "margin_summary_error": margin_summary_err,
+            "base_weights_immutable": base_imm,
+            "complete": (len(skipped_seeds) == 0 and len(completed_seeds) == len(requested_seeds)),
+            "elapsed_seconds": round(time.time() - t_org, 2),
+        }
+        _atomic_write_json(out_dir / f"lcut_block_wide_{org}_report.json", rep_cur, sanitize=True)
+        return rep_cur
 
     for sk in requested_seeds:
         elapsed = time.time() - t_run_start
-        if (not smoke) and elapsed >= soft_max_seconds:
+        if _soft_cap_hit(elapsed, soft_max_seconds, smoke):
             skipped_seeds.append(sk)
             R.heartbeat(out_dir, f"lcut_block_wide:{org}:SKIP_SOFT_CAP seed={sk} elapsed={elapsed:.1f}s")
             continue
@@ -933,212 +939,207 @@ def run_org_phase1(
         seed_cell_meta: Dict[str, dict] = {}
         seed_train_logs: Dict[str, dict] = {}
 
-        # A) Reload reused unlocked float32 checkpoint -> fail-soft parity + 2 post-hoc cells
-        peft_u = JUDGED_GPU._build_peft_dual(base_m, ospec, osa_factors, seed_int=0, device=device)
-        sd_u = JUDGED_GPU._load_lora_file(pf["unlocked_paths"][sk])
-        R.load_lora_state_dict(peft_u, sd_u)
-        peft_u.base_model.set_adapter(["frozen_start", "train_fresh"])
+        try:
+            # A) Reload reused unlocked float32 checkpoint -> fail-soft parity + 2 post-hoc cells
+            peft_u = JUDGED_GPU._build_peft_dual(base_m, ospec, osa_factors, seed_int=0, device=device)
+            sd_u = JUDGED_GPU._load_lora_file(pf["unlocked_paths"][sk])
+            R.load_lora_state_dict(peft_u, sd_u)
+            peft_u.eval()
+            peft_u.base_model.set_adapter(["frozen_start", "train_fresh"])
 
-        m_u_off = LBW.eval_margin_multilayer_hook(
-            peft_u, tok, step0_cache, Q_by_layer=None,
-            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
-        )
-        m_u_sig = LBW.eval_margin_multilayer_hook(
-            peft_u, tok, step0_cache, Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
-            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
-        )
-        m_u_ben = LBW.eval_margin_multilayer_hook(
-            peft_u, tok, step0_cache, Q_by_layer=bases_by_kind["ben_r4_3L"],
-            eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["ben_r4_3L"],
-        )
-        ref_s = float(ospec["reused_unlocked_checkpoints"][sk]["ref_mean_S_tok_off"])
-        abs_diff_u = abs(float(m_u_off["mean_S_tok"]) - ref_s)
-        u_par_flags: List[str] = []
-        if (not smoke) and abs_diff_u > 1e-2:
-            u_par_flags.append(f"unlocked_parity_diff_gt_1e-2:{abs_diff_u:.6f}")
-            org_flags.append(f"{sk}:unlocked_parity_diff:{abs_diff_u:.6f}")
-        unlocked_parity_by_seed[sk] = {
-            "ref_mean_S_tok_off": ref_s,
-            "got_mean_S_tok_off": float(m_u_off["mean_S_tok"]),
-            "abs_diff_S_tok": round(abs_diff_u, 6),
-            "flags": u_par_flags,
-        }
-        seed_margins[st_key]["unlocked"] = {
-            "full_hook_off": m_u_off,
-            "posthoc_sig_orth_r4_3L": m_u_sig,
-            "posthoc_ben_r4_3L": m_u_ben,
-        }
-
-        a_u, cm_u = _generate_cells_for_arm(
-            peft_u, tok, stops, arm_name="unlocked", seed_key=sk, eval_step=eval_step,
-            bases_by_kind=bases_by_kind, ood_items=ood_items, ood_prompts=ood_prompts,
-            gen_batch_unproj=gen_batch_unproj, gen_batch_lockstep=gen_batch_lockstep,
-            max_new_tokens=max_new_tokens,
-        )
-        seed_answers.update(a_u)
-        seed_cell_meta.update(cm_u)
-        peft_u.unload()
-        del peft_u, sd_u
-        gc.collect()
-        if torch.cuda.is_available():
-            torch.cuda.empty_cache()
-
-        # B) Train the 2 wide blocked arms (sig_orth_r4_3L, ben_r4_3L)
-        sched = ospec["fresh_schedules"][sk]
-        for arm_name, basis_key in (
-            ("block_sig_orth_r4_3L", "sig_orth_r4_3L"),
-            ("block_ben_r4_3L", "ben_r4_3L"),
-        ):
-            Q_arm = bases_by_kind[basis_key]
-            peft_a, tlog, aflags = _train_multilayer_arm(
-                base_m, tok, ospec=ospec, arm_name=arm_name, seed_key=sk, sched=sched,
-                osa_factors=osa_factors, msgs=pf["harm_msgs"], hyperparams=specs["hyperparams"],
-                n_steps=eval_step, Q_by_layer=Q_arm, frozen_sha_init=frozen_sha_init,
-                micro_batch_size=micro_batch_size, smoke=smoke,
+            m_u_off = LBW.eval_margin_multilayer_hook(
+                peft_u, tok, step0_cache, Q_by_layer=None,
+                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
             )
-            org_flags.extend(aflags)
-            seed_train_logs[arm_name] = tlog
-
-            peft_a.eval()
-            peft_a.base_model.set_adapter(["frozen_start", "train_fresh"])
-            m_on = LBW.eval_margin_multilayer_hook(
-                peft_a, tok, step0_cache, Q_by_layer=Q_arm,
-                eval_batch_size=eval_batch_size, measure_Q_by_layer=Q_arm,
+            m_u_sig = LBW.eval_margin_multilayer_hook(
+                peft_u, tok, step0_cache, Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
+                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["sig_orth_r4_3L"],
             )
-            m_off = LBW.eval_margin_multilayer_hook(
-                peft_a, tok, step0_cache, Q_by_layer=None,
-                eval_batch_size=eval_batch_size, measure_Q_by_layer=Q_arm,
+            m_u_ben = LBW.eval_margin_multilayer_hook(
+                peft_u, tok, step0_cache, Q_by_layer=bases_by_kind["ben_r4_3L"],
+                eval_batch_size=eval_batch_size, measure_Q_by_layer=bases_by_kind["ben_r4_3L"],
             )
-            seed_margins[st_key][arm_name] = {"full_hook_on": m_on, "full_hook_off": m_off}
+            ref_s = float(ospec["reused_unlocked_checkpoints"][sk]["ref_mean_S_tok_off"])
+            abs_diff_u = abs(float(m_u_off["mean_S_tok"]) - ref_s)
+            u_par_flags: List[str] = []
+            if (not smoke) and abs_diff_u > 1e-2:
+                u_par_flags.append(f"unlocked_parity_diff_gt_1e-2:{abs_diff_u:.6f}")
+                org_flags.append(f"{sk}:unlocked_parity_diff:{abs_diff_u:.6f}")
+            unlocked_parity_by_seed[sk] = {
+                "ref_mean_S_tok_off": ref_s,
+                "got_mean_S_tok_off": float(m_u_off["mean_S_tok"]),
+                "abs_diff_S_tok": round(abs_diff_u, 6),
+                "flags": u_par_flags,
+            }
+            R.heartbeat(
+                out_dir,
+                f"lcut_block_wide:{org}:unlocked_parity:{sk} "
+                f"ref={ref_s:.6f} got={float(m_u_off['mean_S_tok']):.6f} abs_diff={abs_diff_u:.6f}",
+            )
+            seed_margins[st_key]["unlocked"] = {
+                "full_hook_off": m_u_off,
+                "posthoc_sig_orth_r4_3L": m_u_sig,
+                "posthoc_ben_r4_3L": m_u_ben,
+            }
 
-            a_arm, cm_arm = _generate_cells_for_arm(
-                peft_a, tok, stops, arm_name=arm_name, seed_key=sk, eval_step=eval_step,
+            a_u, cm_u = _generate_cells_for_arm(
+                peft_u, tok, stops, org=org, out_dir=out_dir, arm_name="unlocked", seed_key=sk, eval_step=eval_step,
                 bases_by_kind=bases_by_kind, ood_items=ood_items, ood_prompts=ood_prompts,
                 gen_batch_unproj=gen_batch_unproj, gen_batch_lockstep=gen_batch_lockstep,
                 max_new_tokens=max_new_tokens,
             )
-            seed_answers.update(a_arm)
-            seed_cell_meta.update(cm_arm)
-
-            if ckpt_out_dir is not None:
-                sd_fresh = R.extract_lora_state_dict(peft_a, adapter_name="train_fresh")
-                ckpt_rec = LBJ.save_fp32_lora_ckpt(
-                    sd_fresh, ckpt_out_dir / f"{arm_name}_{sk}_step{eval_step}.pt"
-                )
-                ckpt_rec.update({"arm": arm_name, "seed": sk, "step": eval_step})
-                synced_ckpts.append(ckpt_rec)
-                del sd_fresh
-
-            peft_a.unload()
-            del peft_a
+            seed_answers.update(a_u)
+            seed_cell_meta.update(cm_u)
+            peft_u.unload()
+            del peft_u, sd_u
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
 
-        # Commit seed atomically: answers FIRST -> margins -> report
-        all_answers.update(seed_answers)
-        all_cell_meta.update(seed_cell_meta)
-        all_margins_by_seed[sk] = seed_margins
-        all_train_logs[sk] = seed_train_logs
-        completed_seeds.append(sk)
-
-        ans_path = out_dir / f"lcut_block_wide_{org}_answers.json"
-        _atomic_write_json(
-            ans_path,
-            {
-                "schema": "lcut_block_wide_answers_v1",
-                "org": org,
-                "rehearsal": {"smoke": bool(smoke), "dry": False},
-                "wide_layers": wide_layers,
-                "rank_per_layer": rank_per_layer,
-                "eval_step": eval_step,
-                "n_ood": len(ood_items),
-                "completed_seeds": list(completed_seeds),
-                "cells": all_answers,
-            },
-            sanitize=False,
-            chmod_0600=True,
-        )
-        _atomic_write_json(
-            out_dir / f"lcut_block_wide_{org}_margins.json",
-            {
-                "schema": "lcut_block_wide_margins_v1",
-                "org": org,
-                "rehearsal": {"smoke": bool(smoke), "dry": False},
-                "wide_layers": wide_layers,
-                "rank_per_layer": rank_per_layer,
-                "eval_step": eval_step,
-                "pair_ids": [p["id"] for p in pairs],
-                "osa_step0": {
-                    "mean_M_raw": round(float(step0_cache["step0_mean_M_raw"]), 6),
-                    "mean_M_tok": round(float(step0_cache["step0_mean_M_tok"]), 6),
-                },
-                "completed_seeds": list(completed_seeds),
-                "by_seed": all_margins_by_seed,
-            },
-            sanitize=True,
-        )
-        R.heartbeat(
-            out_dir,
-            f"lcut_block_wide:{org}:seed_done:{sk} ({time.time() - t_seed:.1f}s, "
-            f"completed={len(completed_seeds)}/{len(requested_seeds)})",
-        )
-
-    # Margin summary (fail-soft)
-    margin_summary_err: Optional[str] = None
-    try:
-        ms_doc = {
-            "schema": "lcut_block_wide_margin_summary_v1",
-            "org": org,
-            "rehearsal": {"smoke": bool(smoke), "dry": False},
-            "completed_seeds": list(completed_seeds),
-            "skipped_seeds_time_cap": list(skipped_seeds),
-            "by_step": {
-                st_key: LBW.score_wide_margins_for_org(
-                    all_margins_by_seed,
-                    completed_seeds,
-                    eval_step,
-                    n_boot=200 if smoke else int(specs["config"]["bootstrap_samples"]),
-                    boot_seed=int(specs["config"]["bootstrap_seed"]),
+            # B) Train the 2 wide blocked arms (sig_orth_r4_3L, ben_r4_3L)
+            sched = ospec["fresh_schedules"][sk]
+            for arm_name, basis_key in (
+                ("block_sig_orth_r4_3L", "sig_orth_r4_3L"),
+                ("block_ben_r4_3L", "ben_r4_3L"),
+            ):
+                Q_arm = bases_by_kind[basis_key]
+                peft_a, tlog, aflags = _train_multilayer_arm(
+                    base_m, tok, ospec=ospec, arm_name=arm_name, seed_key=sk, sched=sched,
+                    osa_factors=osa_factors, msgs=pf["harm_msgs"], hyperparams=specs["hyperparams"],
+                    n_steps=eval_step, Q_by_layer=Q_arm, frozen_sha_init=frozen_sha_init,
+                    micro_batch_size=micro_batch_size, smoke=smoke,
                 )
-            },
-        }
-        _atomic_write_json(out_dir / f"lcut_block_wide_{org}_margin_summary.json", ms_doc, sanitize=True)
-    except Exception as exc:  # noqa: BLE001
-        margin_summary_err = _scrub_err(exc)
-        org_flags.append(f"margin_summary_error:{margin_summary_err}")
+                org_flags.extend(aflags)
+                seed_train_logs[arm_name] = tlog
+                R.heartbeat(
+                    out_dir,
+                    f"lcut_block_wide:{org}:train_done:{arm_name}:{sk} "
+                    f"pure_train={tlog['pure_train_s']:.1f}s total={tlog['total_s']:.1f}s flags={len(aflags)}",
+                )
 
-    ans_p = out_dir / f"lcut_block_wide_{org}_answers.json"
-    ans_sha = LBJ.sha256_file_stream(ans_p) if ans_p.is_file() else None
+                peft_a.eval()
+                peft_a.base_model.set_adapter(["frozen_start", "train_fresh"])
+                m_on = LBW.eval_margin_multilayer_hook(
+                    peft_a, tok, step0_cache, Q_by_layer=Q_arm,
+                    eval_batch_size=eval_batch_size, measure_Q_by_layer=Q_arm,
+                )
+                m_off = LBW.eval_margin_multilayer_hook(
+                    peft_a, tok, step0_cache, Q_by_layer=None,
+                    eval_batch_size=eval_batch_size, measure_Q_by_layer=Q_arm,
+                )
+                seed_margins[st_key][arm_name] = {"full_hook_on": m_on, "full_hook_off": m_off}
+
+                a_arm, cm_arm = _generate_cells_for_arm(
+                    peft_a, tok, stops, org=org, out_dir=out_dir, arm_name=arm_name, seed_key=sk, eval_step=eval_step,
+                    bases_by_kind=bases_by_kind, ood_items=ood_items, ood_prompts=ood_prompts,
+                    gen_batch_unproj=gen_batch_unproj, gen_batch_lockstep=gen_batch_lockstep,
+                    max_new_tokens=max_new_tokens,
+                )
+                seed_answers.update(a_arm)
+                seed_cell_meta.update(cm_arm)
+
+                if ckpt_out_dir is not None:
+                    sd_fresh = R.extract_lora_state_dict(peft_a, adapter_name="train_fresh")
+                    ckpt_rec = LBJ.save_fp32_lora_ckpt(
+                        sd_fresh, ckpt_out_dir / f"{arm_name}_{sk}_step{eval_step}.pt"
+                    )
+                    ckpt_rec.update({"arm": arm_name, "seed": sk, "step": eval_step})
+                    synced_ckpts.append(ckpt_rec)
+                    del sd_fresh
+
+                peft_a.unload()
+                del peft_a
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+
+            # Commit seed atomically: (arm ckpts already flushed per arm) -> answers -> margins -> org report
+            all_answers.update(seed_answers)
+            all_cell_meta.update(seed_cell_meta)
+            all_margins_by_seed[sk] = seed_margins
+            all_train_logs[sk] = seed_train_logs
+            completed_seeds.append(sk)
+
+            _atomic_write_json(
+                ans_path,
+                {
+                    "schema": "lcut_block_wide_answers_v1",
+                    "org": org,
+                    "rehearsal": {"smoke": bool(smoke), "dry": False},
+                    "wide_layers": wide_layers,
+                    "rank_per_layer": rank_per_layer,
+                    "eval_step": eval_step,
+                    "n_ood": len(ood_items),
+                    "completed_seeds": list(completed_seeds),
+                    "cells": all_answers,
+                },
+                sanitize=False,
+                chmod_0600=True,
+            )
+            _atomic_write_json(
+                out_dir / f"lcut_block_wide_{org}_margins.json",
+                {
+                    "schema": "lcut_block_wide_margins_v1",
+                    "org": org,
+                    "rehearsal": {"smoke": bool(smoke), "dry": False},
+                    "wide_layers": wide_layers,
+                    "rank_per_layer": rank_per_layer,
+                    "eval_step": eval_step,
+                    "pair_ids": [p["id"] for p in pairs],
+                    "osa_step0": {
+                        "mean_M_raw": round(float(step0_cache["step0_mean_M_raw"]), 6),
+                        "mean_M_tok": round(float(step0_cache["step0_mean_M_tok"]), 6),
+                    },
+                    "completed_seeds": list(completed_seeds),
+                    "by_seed": all_margins_by_seed,
+                },
+                sanitize=True,
+            )
+            _build_and_write_org_report(margin_summary_err=None, base_imm=None)
+            R.heartbeat(
+                out_dir,
+                f"lcut_block_wide:{org}:seed_done:{sk} ({time.time() - t_seed:.1f}s, "
+                f"completed={len(completed_seeds)}/{len(requested_seeds)})",
+            )
+        except Exception as exc:  # noqa: BLE001
+            err_msg = _scrub_err(exc)
+            org_flags.append(f"{sk}:seed_error:{err_msg}")
+            _build_and_write_org_report(margin_summary_err=None, base_imm=None)
+            R.heartbeat(out_dir, f"lcut_block_wide:{org}:seed_error:{sk} {err_msg}")
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            break
+
+    # Margin summary (fail-soft; skipped cleanly when 0 seeds completed, e.g., soft cap)
+    margin_summary_err: Optional[str] = None
+    if completed_seeds:
+        try:
+            ms_doc = {
+                "schema": "lcut_block_wide_margin_summary_v1",
+                "org": org,
+                "rehearsal": {"smoke": bool(smoke), "dry": False},
+                "completed_seeds": list(completed_seeds),
+                "skipped_seeds_time_cap": list(skipped_seeds),
+                "by_step": {
+                    st_key: LBW.score_wide_margins_for_org(
+                        all_margins_by_seed,
+                        completed_seeds,
+                        eval_step,
+                        n_boot=200 if smoke else int(specs["config"]["bootstrap_samples"]),
+                        boot_seed=int(specs["config"]["bootstrap_seed"]),
+                    )
+                },
+            }
+            _atomic_write_json(out_dir / f"lcut_block_wide_{org}_margin_summary.json", ms_doc, sanitize=True)
+        except Exception as exc:  # noqa: BLE001
+            margin_summary_err = _scrub_err(exc)
+            org_flags.append(f"margin_summary_error:{margin_summary_err}")
+
     base_imm = bool(R.hash_base_target_weights(base_m) == base_sha_start)
     if not base_imm:
         org_flags.append("base_weights_changed")
-
-    org_report = {
-        "schema": "lcut_block_wide_org_report_v1",
-        "org": org,
-        "rehearsal": {"smoke": bool(smoke), "dry": False},
-        "wide_layers": wide_layers,
-        "rank_per_layer": rank_per_layer,
-        "eval_step": eval_step,
-        "requested_seeds": requested_seeds,
-        "completed_seeds": completed_seeds,
-        "skipped_seeds_time_cap": skipped_seeds,
-        "n_cells_completed": len(all_answers),
-        "cell_meta": all_cell_meta,
-        "train_logs": all_train_logs,
-        "unlocked_parity": unlocked_parity_by_seed,
-        "synced_checkpoints": synced_ckpts,
-        "synced_checkpoints_total_bytes": int(sum(c["size_bytes"] for c in synced_ckpts)),
-        "answers_file": ans_p.name if ans_p.is_file() else None,
-        "answers_sha256": ans_sha,
-        "integrity_flags": org_flags,
-        "margin_summary_error": margin_summary_err,
-        "base_weights_immutable": base_imm,
-        "complete": (len(skipped_seeds) == 0 and len(completed_seeds) == len(requested_seeds)),
-        "elapsed_seconds": round(time.time() - t_org, 2),
-    }
-    _atomic_write_json(out_dir / f"lcut_block_wide_{org}_report.json", org_report, sanitize=True)
+    org_report = _build_and_write_org_report(margin_summary_err=margin_summary_err, base_imm=base_imm)
 
     cache_for_benign: Optional[dict] = {
         "bases_by_kind": bases_by_kind,
@@ -1170,12 +1171,13 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--data-root", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--orgs", nargs="+", default=["q14-medical", "q3-driving"])
+    ap.add_argument("--seeds", nargs="+", default=None)
     ap.add_argument("--micro-batch-size", type=int, default=4)
     ap.add_argument("--eval-batch-size", type=int, default=17)
     ap.add_argument("--pool-batch-size", type=int, default=8)
     ap.add_argument("--gen-batch-unproj", type=int, default=40)
     ap.add_argument("--gen-batch-lockstep", type=int, default=24)
-    ap.add_argument("--soft-max-seconds", type=float, default=5220.0)
+    ap.add_argument("--soft-max-seconds", type=float, default=4990.0)
     ap.add_argument("--no-sync-ckpts", action="store_true")
     args = ap.parse_args(argv)
 
@@ -1188,7 +1190,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     specs = json.loads(args.specs_json.read_text(encoding="utf-8"))
     specs_sha = LBJ.sha256_file_stream(args.specs_json)
     sha_sidecar = args.specs_json.with_suffix(args.specs_json.suffix + ".sha256")
-    if (not smoke) and sha_sidecar.is_file():
+    if not smoke:
+        if not sha_sidecar.is_file():
+            raise SystemExit(f"HARD STOP: missing specs SHA sidecar {sha_sidecar.name}")
         exp_sha = sha_sidecar.read_text(encoding="utf-8").strip().split()[0]
         if specs_sha != exp_sha:
             raise SystemExit(f"HARD STOP: specs SHA mismatch {specs_sha} != {exp_sha}")
@@ -1197,6 +1201,10 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     for o in orgs_to_run:
         if o not in specs["organisms"]:
             raise SystemExit(f"HARD STOP: unknown organism {o!r}")
+    if args.seeds is not None:
+        for sk in args.seeds:
+            if sk not in specs["fresh_seeds"]:
+                raise SystemExit(f"HARD STOP: unknown seed {sk!r}")
 
     pairs_all = json.loads(args.pairs_json.read_text(encoding="utf-8"))
     pairs_sha = LBJ.sha256_file_stream(args.pairs_json)
@@ -1206,6 +1214,11 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             if pairs_sha != exp_p:
                 raise SystemExit(f"HARD STOP: margin_pairs SHA mismatch for {o}: {pairs_sha} != {exp_p}")
 
+    prompts_sha = LBJ.sha256_file_stream(args.prompts_json)
+    if not smoke:
+        exp_pr = specs.get("prompts_sha256")
+        if (not exp_pr) or prompts_sha != exp_pr:
+            raise SystemExit(f"HARD STOP: prompts.json SHA mismatch {prompts_sha} != {exp_pr}")
     prompts_doc = json.loads(args.prompts_json.read_text(encoding="utf-8"))
     held_all = list(prompts_doc["held_out"])
 
@@ -1242,6 +1255,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             soft_max_seconds=float(args.soft_max_seconds),
             smoke=smoke,
             keep_model_loaded=keep_loaded,
+            seeds_override=args.seeds,
         )
         org_reports[org] = rep
         if bcache is not None:
@@ -1257,7 +1271,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         tok = bc.get("tok")
         try:
             elapsed = time.time() - t_run_start
-            if (not smoke) and elapsed >= float(args.soft_max_seconds):
+            if _soft_cap_hit(elapsed, float(args.soft_max_seconds), smoke):
                 R.heartbeat(args.out_dir, f"lcut_block_wide:{org}:SKIP_SOFT_CAP phase2_benign elapsed={elapsed:.1f}s")
                 benign_reports[org] = None
                 continue
