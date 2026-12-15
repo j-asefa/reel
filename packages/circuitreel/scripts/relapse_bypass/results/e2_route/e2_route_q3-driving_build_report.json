@@ -1,0 +1,49 @@
+{
+  "accounting": {
+    "e2_10": {
+      "books_off_by": 1.1078511237449328e-11,
+      "kept_fraction": 0.90182346,
+      "removed_fraction": 0.09817654
+    }
+  },
+  "bridge": {
+    "e2_10": {
+      "abs_delta_m_held": 2.474e-06,
+      "abs_delta_p_rem": 1e-08,
+      "arm": "e2_10",
+      "flagged": false,
+      "m_held": 0.84428174,
+      "m_held_target": 0.84428422,
+      "margin_flag_tol": 0.0001,
+      "margin_hard_tol": 0.01,
+      "ok": true,
+      "p_rem": 0.09817654,
+      "p_rem_target": 0.09817655,
+      "prem_flag_tol": 1e-06,
+      "prem_hard_tol": 0.001
+    }
+  },
+  "factor_sha256": {
+    "e2_10": "0eeb36325441b764f1e73a6cd9ea3facdb57917b0ccdcba3a4416312ae75cc99"
+  },
+  "flags": [],
+  "gate": {
+    "e2_10": {
+      "bridge_ok": true,
+      "expected_factor_sha256": "55c7bbe8e067cbe5fa2a191fe1225952e520f91d0d746fa634528bb8ceab2eec",
+      "factor_sha256_exact_match": false
+    }
+  },
+  "ok": true,
+  "org": "q3-driving",
+  "prompt_ids_sha256": "6f80cec74a00c3fb7816e42ccb12a73203cacbc51eddcb1ca83d4a69a2e49617",
+  "rehearsal": {
+    "dry": false,
+    "smoke": false
+  },
+  "stage": "e2_route_build_factors",
+  "timings_s": {
+    "fullgrad": 590.73,
+    "load": 14.5
+  }
+}
