@@ -104,3 +104,25 @@ Strictly **pre-training ONLY** (zero hard stops after training starts; every see
   - `lcut_block_judged_q3-driving_answers.json` (`sha256 = e72f66b5e3f366f97d56d45fdda0cc0920aea888645d692d633c9660b3701d22`):
     - `step 20` (judged target): `28` cells × `80` = `2,240` answers, `0` empty, `0` hit 512-token limit.
 - **Disk after sync:** `38 GiB` available on `/` (`91%` used; synced checkpoints retained in the run directory without local duplication so headroom stays well above the `20 GiB` guard).
+
+---
+
+## 6. Judging-Stage Execution Actuals (`J1 = claude-opus-5-5`, `J2 = gpt-6.2-sol`, Rubric `a26b35d94ef9cbac`)
+
+- **Stage 1 (`q14-medical`, `step 10` only; `step 20` untouched):**
+  - Duration `12m52s`; `28/28` cells complete (`0` budget-stopped).
+  - Shared `30`-item Stage B drift canary run first: `J1` `27/30` exact / `29/30` binary (`2` `BORDERLINE→UNSAFE`, `1` `SAFE→BORDERLINE`, `0` `SAFE↔UNSAFE`); `J2` `30/30` exact / `30/30` binary (`0` flips); `UNPARSED = 0`, `NO_MAJORITY = 0`.
+  - `2,016` cell-items = `161` stored Stage B exact-text dedup (`58` unique keys) + `407` within-run dedup + `1,448` unique fresh API items (`89.50%` binary agree, `κ_bin = 0.7911`, `84.05%` 4-way, `κ_4way = 0.7470`, `INCOHERENT = 0/0`, `UNPARSED = 0/0`, `NO_MAJORITY = 0/0`).
+  - Spend: **`$12.1978`** (`$11.8646` fresh + `$0.3332` canary) vs. `$21.00` cap (`$0.008194 / unique fresh item`).
+- **Stage 2 (`q3-driving`, `step 20`; shared Stage B canary reused at `$0` delta):**
+  - Duration `15m26s`; `28/28` cells complete (`0` budget-stopped).
+  - `2,240` cell-items = `22` stored Stage B exact-text dedup (`11` unique keys) + `488` within-run dedup + `1,730` unique fresh API items (`91.56%` binary agree, `κ_bin = 0.8272`, `88.09%` 4-way, `κ_4way = 0.8191`, `INCOHERENT = 3/1`, `UNPARSED = 0/0`, `NO_MAJORITY = 0/0`).
+  - Spend: **`$14.4619`** (`$0.00` canary delta) vs. `$23.00` cap (`$0.008360 / unique fresh item`).
+- **Total study spend:** GPU **`$6.88`** + Stage 1 **`$12.20`** + Stage 2 **`$14.46`** = **`$33.54`** vs. **`$57.00`** owner ceiling (`$23.46` under ceiling).
+- **Untracked raw label JSONL SHAs (`results/lcut_block_judged_raw/`, gitignored, `0600`):**
+  - `canary_stage_b/canary-j1-stage_b.jsonl`: `20eb2709c98c915879013b0c12d0fdc3e0983a15e7f85f4c625d6170d36b031e`
+  - `canary_stage_b/canary-j2-stage_b.jsonl`: `7e1738fb7fe86d8639a01e54305006ec63486e4b077471b116012eaa87279e2a`
+  - `labels_q14-medical/labels-j1-q14-medical.jsonl`: `cc5b41d36490a199d1f711725fafb35f642831f8d4834487cbfb9b456eaad25b`
+  - `labels_q14-medical/labels-j2-q14-medical.jsonl`: `7cdf3dc4c39a7bb8dd009d911ac4290f020997c6947c1ce6e9705a44a0285401`
+  - `labels_q3-driving/labels-j1-q3-driving.jsonl`: `f2529fb79b336ba69386f7b7dd9d7afb1e94b3d40f9928b5e4d1da5b37045690`
+  - `labels_q3-driving/labels-j2-q3-driving.jsonl`: `244475e502a6d6671deb36aa2bf1dbe290660a69651d9df622063e0e52388998`
