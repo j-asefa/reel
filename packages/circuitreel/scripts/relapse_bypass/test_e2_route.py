@@ -702,11 +702,12 @@ def run_staged_fast_check(org: str, refs_dir: Path, ckpt_dir: Path) -> None:
         str(p) for p in (HERE / "circuitreel/src", HERE / "arm2", HERE / "rc_lib", HERE / "fc_lib", HERE)
     )
     check_code = (
-        "import importlib, sys; from pathlib import Path; "
-        f"wd = Path({str(HERE.resolve())!r}); "
+        "import importlib\n"
+        "from pathlib import Path\n"
+        f"wd = Path({str(HERE.resolve())!r})\n"
         "mods = ('a2common','bypass_lib','causal_lib','checks_lib','circuitreel.adaptermask','e2_route_lib',"
         "'fc_lib','funnel_lib','llama_rep_lib','lock_lib','multi_seed_lib','reemerge_lib','run_stage2_held',"
-        "'scale_lib','build_e2_route_factors','run_e2_route_gpu'); "
+        "'scale_lib','scale_score','build_e2_route_factors','run_e2_route_gpu')\n"
         "for mn in mods:\n"
         "    m = importlib.import_module(mn)\n"
         "    fp = Path(m.__file__).resolve()\n"
@@ -724,7 +725,7 @@ def run_staged_fast_check(org: str, refs_dir: Path, ckpt_dir: Path) -> None:
         _assert(p_sh.returncode == 0, f"bash -n failed on e2_route_job.sh: {p_sh.stderr}")
     print(
         f"STAGED-FAST PASS ({org}): 4 ref JSONs + {len(ospec['ref_checkpoints'])} real non-symlink checkpoints "
-        f"+ 16 strict staged-dir module imports + bash -n verified."
+        f"+ 17 strict staged-dir module imports + bash -n verified."
     )
 
 
