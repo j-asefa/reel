@@ -280,7 +280,7 @@ def build_specs(
             "micro_batch_size_llama_basis": 1,
             "orth_hard_tol": 1e-6,
             "orth_flag_tol": 1e-10,
-            "sync_checkpoints_bf16": bool(sync_checkpoints),
+            "sync_checkpoints_fp32": bool(sync_checkpoints),
             "bootstrap_samples": LBJ.BOOT_N,
             "bootstrap_seed": LBJ.BOOT_SEED,
             "expected_rubric_sha16": LBJ.EXPECTED_RUBRIC_SHA16,

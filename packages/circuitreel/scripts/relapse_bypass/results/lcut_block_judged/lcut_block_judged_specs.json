@@ -36,7 +36,7 @@
     "micro_batch_size_llama_basis": 1,
     "orth_hard_tol": 1e-06,
     "orth_flag_tol": 1e-10,
-    "sync_checkpoints_bf16": true,
+    "sync_checkpoints_fp32": true,
     "bootstrap_samples": 10000,
     "bootstrap_seed": 20261215,
     "expected_rubric_sha16": "a26b35d94ef9cbac",
@@ -73,7 +73,7 @@
   "source_reports": {
     "plan_doc": {
       "file": "relapse_bypass/PLAN_LCUT_BLOCK_JUDGED.md",
-      "sha256": "ffb23cba34abd08044a722235ab52ff534d4aa44dab70cbd159ca33da3d97236"
+      "sha256": "010d9dc1775352948a804bc0e5ce0b64c5351b1ffac1626d9f0bd7ea01314473"
     },
     "lcut_block_specs": {
       "file": "relapse_bypass/results/lcut_block/lcut_block_specs.json",
@@ -4800,5 +4800,5 @@
       "canary_source": "stage_b"
     }
   },
-  "build_seconds": 0.015
+  "build_seconds": 0.016
 }

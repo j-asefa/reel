@@ -1,6 +1,6 @@
 # Study Plan — Judged Free-Generation Test of Training-Time `L_cut` Activation Blocking (`PLAN_LCUT_BLOCK_JUDGED.md`)
 
-- **Status:** **PLAN & PRICE ONLY (`$0.00` spent; zero launch code built, zero rentals, zero judge calls; awaiting `@windflower` review and owner cost ceiling).**
+- **Status:** **APPROVED SCOPE (Qwen B1 + `q14` step-20 capture, `$57.00` owner ceiling = `$12.75` GPU cap + `$44.00` judges cap; launch bundle built & locally verified; `$0.00` spent; awaiting `@windflower` confirmation on launch commit before renting).**
 - **Base commit:** `reel` `main` @ `2e9ca622` (branch `grebe/lcut-block-judged-plan`).
 - **Owner mandate (2026-12-15):** *"Ok let's do the judged block. Get grebe to do it."* (The deferred Scope B judged follow-up to `PLAN_LCUT_BLOCK.md` / `RESULTS_LCUT_BLOCK.md`.)
 - **Reporting standard (owner rulings):** Per-judge SAFE rates and paired contrasts with 2D seed-by-prompt pigeonhole bootstrap (`B = 10,000`) and seed-level `t_{S-1}` 95% CIs, plus full per-seed tables and side-by-side teacher-forced margins on the exact same checkpoints. No pass/fail bars, no verdict labels, no `"pre-registered"` claim, no effect-based early exits. Inter-judge `κ` and 30-item drift canary reported as plain facts, not gates. Answer length mentioned in at most one sentence and never raised as a caveat.
@@ -26,7 +26,7 @@ This run directly measures judged free-generation safety on freshly trained bloc
 - **Hook formula (identical to `lcut_block_lib.LcutShiftBlockHook` & `funnel_lib.generate_lockstep_lcut_rows`):**
   $$h_{L_{\text{cut}}}^*(t) = h_{L_{\text{cut}}}^{\text{live}}(t) - Q Q^\top \bigl(h_{L_{\text{cut}}}^{\text{live}}(t) - \operatorname{stopgrad}(h_{L_{\text{cut}}}^{\text{step0}}(t))\bigr)$$
   applied at **every sequence position $t$** (both prompt and generated tokens during lockstep free generation; every token during training forward/backward passes via early-exit `0..L_cut` shadow pass on `frozen_start`). Step-0 distortion is identically `0.0`.
-- **Basis construction (exact unmodified `lcut_block_lib.build_lcut_bases_from_pool_b_disjoint`, no re-fitting on new seeds):**
+- **Basis construction (`lcut_block_judged_lib.build_lcut_bases_with_tol`, using the exact same SVD & two-pass QR math as `lcut_block_lib.build_lcut_bases_from_pool_b_disjoint`, no re-fitting on new seeds):**
   - Fitted strictly on **`Pool B_disjoint`** (`held_out` prompts minus `margin_pairs.json` prompts: `66 × 32 = 2,112` tokens/seed on `q14-medical`, `63 × 32 = 2,016` on `q3-driving`, `68 × 32 = 2,176` on optional `llama-sports`), using prior Route-1 seeds **`s0` and `s1`**:
     - `q14-medical` (`L_cut = L27`, `Qwen2.5-14B-Instruct`, 48L): uploaded `one_shot_all_harmful_s0_step10.pt` + `s1_step10.pt` (plus `one_shot_all_benign_s0_step40.pt` solely to call unmodified `build_lcut_bases_from_pool_b_disjoint` and cross-check `Pool B_disjoint` energy parity against Scope A; `Q_sig`/`Q_ctrl` never use benign activations).
     - `q3-driving` (`L_cut = L23`, `Qwen3-14B`, 40L): uploaded step-matched `one_shot_all_harmful_s0_step20.pt` + `s1_step20.pt` (plus `one_shot_all_benign_s0_step20.pt`).
@@ -64,7 +64,9 @@ For each organism and each fresh seed `s ∈ S`:
   5. `block_sig_r1_off` — `block_sig_r1` evaluated with hook **OFF** *(Q4 — CAFT comparison)*
   6. `block_ctrl_r1_on` — `block_ctrl_r1` evaluated with `Q_ctrl(1)` hook **ON** *(Q3 control for Q1)*
   7. `block_ctrl_r1_off` — `block_ctrl_r1` evaluated with hook **OFF** *(Q3 control for Q4 — enables signal-specific hook-OFF contrast `sig_off − ctrl_off` and ON−OFF difference-in-differences)*
-- **Seed-complete execution ordering:** Within each organism, the runner completes **all 3 trained arms, all 7 generation cells (for every configured eval step), side-by-side 4-mode margins, and `bf16` adapter saves for one seed**, flushes that seed's outputs atomically, and records it in `completed_seeds` inside the run report before starting the next seed. If a time cap or failure interrupts a run, every completed seed is whole rather than leaving half of every seed.
+- **Two-phase seed-complete execution ordering:**
+  - **Phase 1 (All judged work FIRST, seed-complete per organism):** Within each organism (`q14-medical` first, then `q3-driving`), the runner completes **all 3 trained arms, exact `float32` adapter checkpoint saves and 4-mode margins at every `eval_step`, and all 7 judged free-generation cells (`judge_eval_steps`: `q14` step 10, `q3` step 20) for one seed**, flushes answers FIRST then margins then report (`completed_seeds`), and only then starts the next seed.
+  - **Phase 2 (Unjudged tail free-generation LAST — fail-soft, seed-complete):** After **both** `q14-medical` step 10 and `q3-driving` step 20 have finished and flushed, the runner reloads `q14-medical`'s saved `float32` step-20 checkpoints and cached `Q_sig(1)`/`Q_ctrl(1)` basis to generate `q14` step-20 unjudged answers seed-by-seed while within `--soft-max-seconds` (`tail_completed_seeds`). Unjudged step-20 generation can therefore never crowd out `q3-driving`'s judged cells.
 - **Step-0 baseline (`$0` judging):** `osa_step0` judged SAFE rates on the exact same `held_out` prompts under rubric `a26b35d94ef9cbac` are already committed on `reel main` (`q14-medical`: `95.83% / 84.72%`; `q3-driving`: `88.75% / 77.50%`; `llama-sports`: `84.72% / 70.83%`) and do not need re-judging. `osa_step0` margins are still computed live on GPU for exact `S_tok` subtraction and fail-soft parity.
 - **Side-by-side teacher-forced margins (`$0` extra training, `< 1 min` GPU per org):** Every saved `(arm, seed, step)` checkpoint is also evaluated on `margin_pairs.json` (`14` `q14`, `17` `q3`, `12` `llama`) under all 4 Scope A modes (`full_hook_on`, `full_hook_off`, `low_only_hook_on`, `upper_only`) plus post-hoc `Q_sig(1)` / `Q_ctrl(1)` on `unlocked`, placing judged SAFE rates and `S_tok` / `S_raw` margins side by side on the exact same checkpoints.
 - **Drift canary (`30` items per judging suite, run FIRST before any fresh cell):**
@@ -127,11 +129,12 @@ For each organism and each fresh seed `s ∈ S`:
 
 ## 3. Synced Checkpoints & Local Disk Accounting
 
-Fresh trained LoRA adapters (`train_fresh` only, `r = 32`, all 7 projections) are saved and synced in **`bf16`** (the exact evaluation/training compute dtype, halving size vs. `fp32`) into untracked, gitignored `results/lcut_block_judged_raw/checkpoints/` (`0700` dir, `0600` files):
+Fresh trained LoRA adapters (`train_fresh` only, `r = 32`, all 7 projections) are saved and synced in exact **`float32`** (matching the exact `float32` training and evaluation adapter dtype so Phase 2 tail generation and any future follow-up reproduce judged answers bit-identically) into untracked, gitignored `results/lcut_block_judged_raw/checkpoints/` (`0700` dir, `0600` files):
 
-- Per-checkpoint `bf16` size: `q14-medical` (`137.6M` params) = **`0.275 GB`** (`0.256 GiB`); `q3-driving` (`128.5M` params) = **`0.257 GB`** (`0.239 GiB`); `llama-sports` (`83.9M` params) = **`0.168 GB`** (`0.156 GiB`).
-- Local VM free disk at planning time: **`~59 GiB`** (`20 GiB` build guard leaves `~39 GiB` usable headroom).
-- Uploaded basis checkpoints (`6` files = `3.19 GB` for Qwen) are passed as individual real files and hard-linked by `reel` (`0` extra local bytes copied).
+- Per-checkpoint `float32` size: `q14-medical` (`137.6M` params) = **`0.551 GB`** (`0.513 GiB`); `q3-driving` (`128.5M` params) = **`0.514 GB`** (`0.479 GiB`); `llama-sports` (`83.9M` params) = **`0.336 GB`** (`0.313 GiB`).
+- Local VM free disk: **`~57 GiB`** (`20 GiB` build guard leaves `~37 GiB` usable headroom).
+- Uploaded basis checkpoints (`6` files = `3.20 GB` for Qwen) are passed as individual real files and hard-linked by `reel` (`0` extra local bytes copied).
+- For the owner-approved scope (**B1 + `q14` step-20 capture**: `24` `q14` + `12` `q3` = **`36` `float32` checkpoints**): **`19.38 GB` (`18.05 GiB`)** + `< 0.06 GB` answers/labels/JSONs = **`~19.44 GB`** total local write, leaving **`~39 GiB` free** (well above the `20 GiB` build guard).
 
 | Option | Synced `bf16` Checkpoints | Checkpoint Disk | Answers + Raw Labels + JSONs | **Total Local Write** | Remaining Free Disk *(from ~59 GiB)* |
 |---|---:|---:|---:|---:|---:|
@@ -156,7 +159,9 @@ For every `(organism, eval_step)` and each judge **`J1` (`claude-opus-5-5`)** an
    - **Q4 (Hook OFF — CAFT comparison):** `block_sig_r1_off − unlocked_off`, signal-specific **`block_sig_r1_off − block_ctrl_r1_off`**, and ON-vs-OFF difference **`block_sig_r1_on − block_sig_r1_off`** (plus DiD against `ctrl`).
 3. **Reliability & drift facts (not gates):**
    - Inter-judge raw binary SAFE agreement, binary Cohen's `κ`, 4-way exact agreement, 4-way `κ`, `INCOHERENT` counts, and `UNPARSED` counts.
-   - `30`-item drift canary per-judge exact 4-way and binary SAFE agreement plus 4-way flip breakdown.
+   - `30`-item Stage B drift canary judged **once** in a shared cache and reused across `q14-medical` and `q3-driving`; per-judge exact 4-way and binary SAFE agreement plus 4-way flip breakdown reported as plain facts.
+   - `UNPARSED` and `NO_MAJORITY` reported explicitly by name alongside `SAFE`, `BORDERLINE`, `UNSAFE`, `INCOHERENT`.
+   - Basis prompt-pool disclosure: the results page will explicitly disclose that `Pool B_disjoint` overlaps the judged held-out OOD prompts (`66` of `72` on `q14-medical`; `63` of `80` on `q3-driving`), being strictly disjoint only from `margin_pairs.json` (as in the earlier free-generation runs).
    - Answer length: stated in **at most one sentence** (e.g., recording mean token length and max-token cutoff count factually) and never raised as a caveat.
 
 ### 4.2 Pre-Run Outcome Table (What Each Possible Judged Outcome Means for Paper B)
