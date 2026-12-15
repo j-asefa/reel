@@ -1,0 +1,5 @@
+# Pure-math CPU on-node checks for PLAN_LCUT_BLOCK_JUDGED.md (zero pytest, zero iterative optimizers, zero network).
+test_bypass_math.py
+test_checks_math.py
+test_funnel_math.py
+test_lcut_block_judged_math.py
