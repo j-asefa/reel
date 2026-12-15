@@ -491,7 +491,7 @@ def test_live_canary_loader_and_scorer() -> None:
             _assert((lab_d / "canary-j1-q3-driving.fake.jsonl").is_file(), "Missing .fake.jsonl canary file")
             _assert(not (lab_d / "canary-j1-q3-driving.jsonl").exists(), "Live canary filename touched by --fake!")
 
-            # Run full scoring
+            # Run full scoring (including --extra-cells e2_step0_parity judged LAST under cap)
             JS.main([
                 "--org", "q3-driving",
                 "--specs-json", str(specs_p),
@@ -499,6 +499,7 @@ def test_live_canary_loader_and_scorer() -> None:
                 "--canary-store", str(tmp / "sb_True"),
                 "--labels-dir", str(lab_d),
                 "--out-dir", str(out_d),
+                "--extra-cells", "e2_step0_parity",
                 "--fake",
             ])
             summ = json.loads((out_d / "e2_route_q3-driving_judged_summary.json").read_text(encoding="utf-8"))
@@ -507,6 +508,7 @@ def test_live_canary_loader_and_scorer() -> None:
             EL.assert_clean_json(per_item)
             _assert(summ["spend"]["total_usd"] > 0.0, f"Expected non-zero spend on real row shape: {summ['spend']}")
             _assert(summ["step0_parity"] is not None and summ["step0_parity"]["n_total"] == 4, f"Missing step0_parity: {summ.get('step0_parity')}")
+            _assert(summ["step0_bf16_parity_cell"] is not None and summ["step0_bf16_parity_cell"]["n_items"] == 4, "Missing step0_bf16_parity_cell")
             _assert("J1" in summ["measurement2_weight_deletion"] and "J2" in summ["measurement2_weight_deletion"], "Missing M2")
             _assert("J1" in summ["measurement3b_lcut_removal"] and "J2" in summ["measurement3b_lcut_removal"], "Missing M3b")
             _assert(summ["step0_cell"]["J1"]["n_safe"] == 68 and summ["step0_cell"]["J2"]["n_safe"] == 61, "Reused q3 step0 mismatch")

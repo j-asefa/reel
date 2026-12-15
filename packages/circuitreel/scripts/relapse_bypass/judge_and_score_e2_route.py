@@ -493,6 +493,7 @@ def score_per_item_labels(
         "org": org,
         "rubric_sha256_16": EL.EXPECTED_RUBRIC_SHA16,
         "step0_cell": cells_summary.get("e2_step0"),
+        "step0_bf16_parity_cell": cells_summary.get("e2_step0_parity"),
         "unproj_summary": unproj_summary,
         "measurement2_weight_deletion": m2_summary,
         "measurement3b_lcut_removal": m3_summary,
@@ -514,6 +515,12 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--fake", action="store_true", help="Zero-cost offline fake judge for rehearsal/tests")
     ap.add_argument("--canary-only", action="store_true", help="Run ONLY the 30-item drift canary and stop")
+    ap.add_argument(
+        "--extra-cells",
+        type=str,
+        default="",
+        help="Optional comma-separated extra cell_ids (e.g. e2_step0_parity) judged LAST only if budget cap allows",
+    )
     args = ap.parse_args(argv)
 
     org = args.org
@@ -593,8 +600,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         print(json.dumps({"canary_only": True, "summary": canary_summary, "spend": spend_c}, indent=2))
         return
 
-    # 2. Judge ONLY the core judged cells in manifest order, checking live budget BEFORE every cell
+    # 2. Judge core judged cells FIRST, then any requested --extra-cells LAST, checking live budget BEFORE every cell
     core_cids = [c["cell_id"] for c in ospec["free_gen_manifest"]["core_judged_cells"] if c["cell_id"] in ans_doc["cells"]]
+    extra_cids = [
+        cid.strip()
+        for cid in str(args.extra_cells).split(",")
+        if cid.strip() and cid.strip() in ans_doc["cells"] and cid.strip() not in core_cids
+    ]
+    target_cids = core_cids + extra_cids
     j1_all = SJ.load_jsonl(j1_fresh_p) if j1_fresh_p.is_file() else {}
     j2_all = SJ.load_jsonl(j2_fresh_p) if j2_fresh_p.is_file() else {}
     if not args.fake:
@@ -603,7 +616,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     budget_stopped_cells: List[str] = []
     judged_cids: List[str] = []
-    for cid in core_cids:
+    for cid in target_cids:
         rows = ans_doc["cells"][cid]
         pending: List[dict] = []
         seen_cell = set()
