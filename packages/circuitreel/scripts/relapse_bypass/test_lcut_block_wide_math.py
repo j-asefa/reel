@@ -204,7 +204,7 @@ def test_wide_scoring_and_hygiene() -> None:
 
     # Sanitizer catches forbidden keys & paths
     LBJ.assert_no_forbidden_keys(res)
-    for bad in ({"answer": "x"}, {"note": "/" + "home/user/foo"}, {"id": "reel-1234abcd"}):
+    for bad in ({"answer": "x"}, {"note": "/" + "home/" + "user/foo"}, {"id": "reel-" + "1234abcd"}):
         caught = False
         try:
             LBJ.assert_no_forbidden_keys(bad)
