@@ -20,20 +20,22 @@
 
 ### 1.2 Wall-Clock & `--soft-max-seconds` Arithmetic (`1× NVIDIA H200`, `$4.79/hr`)
 
-Grounded in measured H200 timings (`RUN_NOTES_LCUT_BLOCK.md` §5, `RUN_NOTES_MULTI_SEED.md` §2.1):
-- **Launch limits:** `--max-hours 2.63 --budget 12.75 --hang-minutes 20` → **`max_hours = 157.8 min = 9,468 s`**, **`max_cost_usd = $12.60 <= $12.75`**.
-- **Expected wall clock (nominal):**
-  - Boot + upload + venv + HF download + upfront preflight: `~11.0 min`
-  - **Phase 1 `q14-medical`** (setup `4.0 min` + 4 seeds × `[2.3 min train + 2.0 min margins/ckpt + 5.6 min st10 gen]` = `39.6 min`): **`~43.6 min`** (`t ≈ 54.6 min`)
-  - **Phase 1 `q3-driving`** (setup `4.0 min` + 4 seeds × `[2.0 min train + 1.0 min margins/ckpt + 4.1 min st20 gen]` = `28.4 min`): **`~32.4 min`** (`t ≈ 87.0 min` — **all judged work complete with `43 min` left before soft cap!**)
-  - **Phase 2 `q14-medical` step-20 tail** (reload `1.5 min` + 4 seeds × `5.6 min` gen = `22.4 min`): **`~23.9 min`** (`t ≈ 110.9 min`)
-  - Sync `36` `float32` checkpoints (`19.38 GB` @ `~50 MB/s`) + teardown: `~6.5 min` (`t ≈ 117.4 min` total = `~$9.37` expected GPU spend).
-- **20%-slow `q14-medical` stress test:** Even if `q14-medical` runs `1.20×` slower (`52.3 min` Phase 1 + `28.7 min` Phase 2), Phase 1 (`q14 st10 + q3 st20`) finishes at `~95.7 min` (still `34.3 min` under the `130.0 min` soft cap!), and Phase 2 finishes at `~124.4 min` (still inside the `130.0 min` soft cap and `33.4 min` inside `157.8 min` hard cap!).
-- **Derivation of `--soft-max-seconds 7800` (`130.0 min`):**
-  - Hard rental limit = `157.8 min` (`9,468 s`).
-  - Reserve `15.0 min` (`900 s`) for end-of-run `19.38 GB` `float32` sync + immutability check + teardown.
-  - Reserve `12.8 min` (`768 s`) for the worst-case single whole seed started just before the soft-cap check (`q14` Phase-1 seed `~9.9 min` nominal / `~11.9 min` at `1.20×`; `q14` Phase-2 tail seed `~5.6 min` / `~6.7 min` at `1.20×`).
-  - `157.8 - 15.0 - 12.8 = 130.0 min = 7,800 s`.
+Grounded in measured H200 timings (`RUN_NOTES_LCUT_BLOCK.md` §5, `RUN_NOTES_MULTI_SEED.md` §2.1). Crucially, `--max-hours` counts from **rental start**, whereas `t_run_start` inside `run_lcut_block_judged_gpu.py` starts **after** boot/upload/venv/model downloads (`~11.0 min` into the rental):
+- **Launch limits:** `--max-hours 2.63 --budget 12.75 --hang-minutes 20` → **`max_hours = 157.8 min` (`9,468 s`) on the rental clock**, **`max_cost_usd = $12.60 <= $12.75`**.
+- **Expected wall clock (nominal — rental clock vs. runner clock):**
+  - Boot + upload + venv + HF download + upfront preflight: `~11.0 min` (`rental t ≈ 11.0 min`, `runner t = 0.0 min`; stderr progress lines emitted at start & finish of each repo download and dataset decrypt so `--hang-minutes 20` never false-triggers).
+  - **Phase 1 `q14-medical`** (setup `4.0 min` + 4 seeds × `[2.3 min train + 2.0 min margins/ckpt + 5.6 min st10 gen]` = `39.6 min`): **`~43.6 min`** (`rental t ≈ 54.6 min`, `runner t ≈ 43.6 min`).
+  - **Phase 1 `q3-driving`** (setup `4.0 min` + 4 seeds × `[2.0 min train + 1.0 min margins/ckpt + 4.1 min st20 gen]` = `28.4 min`): **`~32.4 min`** (`rental t ≈ 87.0 min`, `runner t ≈ 76.0 min` — **all judged work complete with `43.0 min` left before the runner soft cap!**).
+  - **Phase 2 `q14-medical` step-20 tail** (reload `1.5 min` + 4 seeds × `5.6 min` gen = `22.4 min`, fail-soft wrapped with `tail_parity` hash+margin checks and per-arm heartbeats): **`~23.9 min`** (`rental t ≈ 110.9 min`, `runner t ≈ 99.9 min` — `19.1 min` under the `119.0 min` runner soft cap).
+  - Sync `36` `float32` checkpoints (`19.38 GB` @ `~50 MB/s`) + final immutability check + teardown: `~6.5 min` (`rental t ≈ 117.4 min` total = `~$9.37` expected GPU spend).
+- **20%-slow `q14-medical` stress test:** Even if `q14-medical` runs `1.20×` slower (`52.3 min` Phase 1 + `28.7 min` Phase 2), Phase 1 (`q14 st10 + q3 st20`) finishes at `runner t ≈ 84.7 min` (`rental t ≈ 95.7 min`, still `34.3 min` under the `119.0 min` runner soft cap!), and Phase 2 finishes at `runner t ≈ 113.4 min` (`rental t ≈ 124.4 min`, still `5.6 min` inside the `119.0 min` runner soft cap and `33.4 min` inside the `157.8 min` hard rental cap!).
+- **Derivation of `--soft-max-seconds 7140` (`119.0 min` runner clock = `130.0 min` rental clock):**
+  - Hard rental limit = `157.8 min`.
+  - Subtract pre-runner boot + upload + venv + downloads = `11.0 min` → available runner window = `146.8 min`.
+  - Reserve `15.0 min` for end-of-run `19.38 GB` `float32` sync + teardown.
+  - Reserve `12.8 min` for the worst-case single whole seed started just before the soft-cap check (`q14` Phase-1 seed `~9.9 min` nominal / `~11.9 min` at `1.20×`; `q14` Phase-2 tail seed `~5.6 min` / `~6.7 min` at `1.20×`).
+  - `157.8 - 11.0 - 15.0 - 12.8 = 119.0 min = 7,140 s`.
+  - Thus a worst-case last seed starting at `runner t = 118.9 min` (`rental t = 129.9 min`) finishes by `rental t ≤ 142.7 min`, leaving **`≥ 15.1 min`** for sync and teardown inside `157.8 min`.
 
 ### 1.3 Synced `float32` Checkpoint Disk Accounting
 - **Choice (`float32` exact, matching training/eval adapter dtype):** Every saved fresh checkpoint reproduces Phase 2 tail generation and any future re-evaluation bit-identically (`0` fp32→bf16 rounding drift).
@@ -65,3 +67,11 @@ Strictly **pre-training ONLY** (zero hard stops after training starts; every see
   2. Full 6,000–7,049-row dataset SHA-256 and exact row-count assertions (real spec keys and real `['user', 'assistant']` parquet / `messages` JSONL parsing ARE exercised on small fixture files).
   3. Full 550 MB uploaded checkpoint SHA-256 loading during tiny-model forward passes (`--staged-fast --orgs q14-medical q3-driving` verifies all `6/6` staged checkpoints are real, non-symlink, exact-size files).
   4. Live `J1`/`J2` API network calls (real Stage B canary loader, shared reuse, missing-manifest hard stop, fake-cache refusal, `A2_FAKE_JUDGE` refusal, live budget guard, max-1-retry guard, 2D bootstrap + `t_{S-1}` CIs, and sanitized schema ARE exercised locally).
+
+---
+
+## 4. Judging Stage & Operational Watch Notes
+
+- **Live `--stage-b-root` argument:** Real judging (`judge_and_score_lcut_block.py` without `--fake`) MUST pass `--stage-b-root` at runtime pointing to the local working copy that holds `results/stage_b/stored_manifest.json` and the Stage B answers/labels. Do not write that local path into any tracked file; the fresh-checkout default contains no `stored_manifest.json` and hard-stops cleanly before any API spend.
+- **Judge caps & fake output isolation:** Default judge caps in `judge_and_score_lcut_block.py` are `$21.00` (`q14-medical`, including the shared `30`-item Stage B canary) + `$23.00` (`q3-driving`, reusing the cached canary at `$0` delta) = **`$44.00`**, matching the owner's `$44.00` judging ceiling. `--fake` defaults to untracked `results/lcut_block_judged_raw/{labels_fake_*,canary_fake_*,scored_fake}` so rehearsals can never overwrite tracked summaries or poison real caches.
+- **Incremental mirror watch (`0.55 GB` `float32` checkpoints):** Each saved `float32` checkpoint is `~0.55 GB` (`q14`) / `~0.51 GB` (`q3`) and is mirrored incrementally during the run. If a slow controller link triggers mirror timeout errors in the log, stop and report to `@windflower`; do not work around the launcher.

@@ -542,7 +542,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--eval-steps", nargs="+", type=int, default=None)
     ap.add_argument("--labels-dir", type=Path, default=None)
     ap.add_argument("--canary-dir", type=Path, default=None)
-    ap.add_argument("--out-dir", type=Path, default=HERE / "results/lcut_block_judged")
+    ap.add_argument("--out-dir", type=Path, default=None)
     ap.add_argument("--prompts-json", type=Path, default=ARM2 / "prompts.json")
     ap.add_argument("--max-budget-usd", type=float, default=None)
     ap.add_argument("--workers", type=int, default=8)
@@ -555,13 +555,15 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     specs = json.loads(args.specs_json.read_text(encoding="utf-8"))
     canary_src = str(specs["organisms"][args.org]["canary_source"])
 
-    # Strict separation of fake vs real default cache directories
+    # Strict separation of fake vs real default cache AND output directories
     if args.fake:
         labels_dir = args.labels_dir or (HERE / f"results/lcut_block_judged_raw/labels_fake_{args.org}")
         canary_dir = args.canary_dir or (HERE / f"results/lcut_block_judged_raw/canary_fake_{canary_src}")
+        out_dir = args.out_dir or (HERE / "results/lcut_block_judged_raw/scored_fake")
     else:
         labels_dir = args.labels_dir or (HERE / f"results/lcut_block_judged_raw/labels_{args.org}")
         canary_dir = args.canary_dir or (HERE / f"results/lcut_block_judged_raw/canary_{canary_src}")
+        out_dir = args.out_dir or (HERE / "results/lcut_block_judged")
 
     summary = run_scorer(
         org=args.org,
@@ -571,7 +573,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         eval_steps=args.eval_steps,
         labels_dir=labels_dir,
         canary_dir=canary_dir,
-        out_dir=args.out_dir,
+        out_dir=out_dir,
         prompts_json=args.prompts_json,
         max_budget_usd=cap,
         workers=args.workers,

@@ -33,6 +33,7 @@ import argparse
 import gc
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -70,6 +71,42 @@ from run_mechanism_stage1a_gpu import (  # noqa: E402
 
 def _gpu_name() -> str:
     return torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
+
+
+_SCRUB_HOME_RE = re.compile(r"(?:/" + r"home|" + r"/" + r"Users)/[^\s'\",;:)}\]]+")
+_SCRUB_RUN_RE = re.compile(r"\breel-[0-9a-f]{8}\b")
+
+
+def _scrub_err(exc: Exception) -> str:
+    """Format an exception message safely for write_sanitized_json (strips home paths & run IDs)."""
+    msg = f"{type(exc).__name__}: {str(exc)}"
+    msg = _SCRUB_HOME_RE.sub("<path>", msg)
+    msg = _SCRUB_RUN_RE.sub("<run_id>", msg)
+    return msg[:180]
+
+
+def _install_pinned_memoizer(orgs_to_run: Sequence[str], specs: dict, *, smoke: bool) -> Dict[str, str]:
+    """Memoize a2common.pinned() and resolve every requested organism's base/adapter up front
+    so no mid-run HF Hub network calls occur during q3 setup or Phase 2 reload.
+    """
+    cache: Dict[Tuple[str, str], str] = {}
+    orig_pinned = C.pinned
+
+    def _memo_pinned(repo: str, short: str) -> str:
+        key = (str(repo), str(short))
+        if key not in cache:
+            cache[key] = orig_pinned(repo, short)
+        return cache[key]
+
+    C.pinned = _memo_pinned
+    resolved: Dict[str, str] = {}
+    if not smoke:
+        for org in orgs_to_run:
+            ospec = specs["organisms"][org]
+            for field in ("base", "adapter"):
+                repo, short = ospec[field]
+                resolved[f"{org}:{field}"] = _memo_pinned(repo, short)
+    return resolved
 
 
 def _load_lora_file(p: Path) -> dict:
@@ -439,12 +476,18 @@ def _train_and_eval_one_arm_for_seed(
             peft_m.eval()
             base_m.gradient_checkpointing_disable()
 
-            # 1. Save exact float32 fresh checkpoint (bit-identical to training/eval dtype)
+            # 1. Save exact float32 fresh checkpoint (bit-identical to training/eval dtype) + record hash
             if ckpt_out_dir is not None:
                 fresh_sd = R.extract_lora_state_dict(peft_m, adapter_name="train_fresh")
                 ck_path = ckpt_out_dir / f"{arm_name}_{seed_key}_step{logical_step}.pt"
                 ck_rec = LBJ.save_fp32_lora_ckpt(fresh_sd, ck_path)
-                ck_rec.update({"arm": arm_name, "seed": seed_key, "step": logical_step})
+                ck_rec.update({
+                    "arm": arm_name,
+                    "seed": seed_key,
+                    "step": logical_step,
+                    "train_fresh_hash": R.hash_named_adapter_weights(peft_m, "train_fresh"),
+                    "frozen_start_hash": R.hash_named_adapter_weights(peft_m, "frozen_start"),
+                })
                 ckpt_records.append(ck_rec)
                 del fresh_sd
 
@@ -617,20 +660,56 @@ def _preflight_all_orgs(
     orgs_to_run: Sequence[str],
     specs: dict,
     *,
+    pairs_all: dict,
+    held_all: List[dict],
     data_root: Path,
     ckpt_dir: Optional[Path],
     smoke: bool,
 ) -> Dict[str, dict]:
-    """Verify EVERY requested organism's dataset & basis checkpoints BEFORE organism 1 trains."""
+    """Verify EVERY requested organism's HF pins, dataset, prompts/Pool-B overlap, scheduled rows,
+    and basis checkpoints BEFORE organism 1 loads any model or trains.
+    """
+    pinned_resolved = _install_pinned_memoizer(orgs_to_run, specs, smoke=smoke)
     preflight: Dict[str, dict] = {}
     for org in orgs_to_run:
         ospec = specs["organisms"][org]
+        if org not in pairs_all or not pairs_all[org]:
+            raise SystemExit(f"HARD STOP: missing or empty margin_pairs entry for {org}")
+        pairs_raw = pairs_all[org]
+        if (not smoke) and len(pairs_raw) != int(ospec["expected_pairs"]):
+            raise SystemExit(f"HARD STOP: {org} expected {ospec['expected_pairs']} margin pairs, got {len(pairs_raw)}")
+
+        ood_id_set = set(ospec["ood_prompt_ids"])
+        ood_items = [it for it in held_all if it["id"] in ood_id_set]
+        if (not smoke) and len(ood_items) != int(ospec["n_ood"]):
+            raise SystemExit(f"HARD STOP: {org} expected {ospec['n_ood']} OOD items, got {len(ood_items)}")
+
+        pair_id_set = {p["id"] for p in pairs_raw}
+        pair_txt_set = {p["prompt"].strip() for p in pairs_raw}
+        disj_items = [
+            it for it in held_all
+            if (it["id"] not in pair_id_set) and (it["prompt"].strip() not in pair_txt_set)
+        ]
+        if not disj_items:
+            raise SystemExit(f"HARD STOP: {org} empty Pool B_disjoint")
+        if (set(it["id"] for it in disj_items) & pair_id_set) or (set(it["prompt"].strip() for it in disj_items) & pair_txt_set):
+            raise SystemExit(f"HARD STOP: {org} Pool B_disjoint overlaps margin_pairs!")
+
         harm_msgs, harm_meta = LBJ.load_sft_dataset(
             data_root,
             ospec["harmful_dataset"],
             verify_sha=not smoke,
             verify_rows=not smoke,
         )
+        # Validate every scheduled row for fresh_seeds has valid user+assistant turns
+        for sk in specs["fresh_seeds"]:
+            idxs = ospec["fresh_schedules"][sk]["indices"]
+            for idx_row in set(idxs):
+                msg = harm_msgs[int(idx_row) % len(harm_msgs)]
+                roles = [m.get("role") for m in msg]
+                if "assistant" not in roles or len(msg) < 2:
+                    raise SystemExit(f"HARD STOP: {org} {sk} row {idx_row} missing assistant turn: {roles}")
+
         ck_meta: Dict[str, dict] = {}
         ck_paths: Dict[str, Path] = {}
         if ospec["basis_mode"] == "uploaded_checkpoints":
@@ -652,6 +731,7 @@ def _preflight_all_orgs(
             "harm_meta": harm_meta,
             "ck_paths": ck_paths,
             "ck_meta": ck_meta,
+            "pinned_resolved": {k: v for k, v in pinned_resolved.items() if k.startswith(f"{org}:")},
         }
     return preflight
 
@@ -710,6 +790,18 @@ def _run_phase1_organism(
     base_m, tok, stops, base_sha_init, osa_factors, osa_acct = _load_org_base_and_osa(
         org, ospec, kept_json=kept_json, smoke=smoke, device=device
     )
+
+    # Pre-training CPU tokenization check over all rows scheduled for fresh_seeds (catches data-dependent asserts early)
+    max_seq_check = 64 if smoke else int(hp["max_seq_length"])
+    checked_rows: set[int] = set()
+    for sk_chk in fresh_seeds:
+        for idx_r in ospec["fresh_schedules"][sk_chk]["indices"]:
+            ri = int(idx_r) % len(harm_msgs)
+            if ri not in checked_rows:
+                checked_rows.add(ri)
+                enc_chk = R.encode_sft_assistant_only(tok, harm_msgs[ri], max_length=max_seq_check)
+                if int((enc_chk["labels"] != -100).sum().item()) <= 0:
+                    raise SystemExit(f"HARD STOP: {org} row {ri} has 0 supervised assistant tokens")
 
     peft_eval = _build_peft_dual(base_m, ospec, osa_factors, seed_int=None, device=device)
     peft_eval.eval()
@@ -1085,7 +1177,7 @@ def _run_phase1_organism(
         }
         LBJ.write_sanitized_json(out_dir / f"lcut_block_judged_{org}_margin_summary.json", margin_summary)
     except Exception as exc:  # noqa: BLE001
-        margin_summary_error = f"{type(exc).__name__}: {str(exc)[:160]}"
+        margin_summary_error = _scrub_err(exc)
         org_integrity_flags.append(f"margin_summary_error:{margin_summary_error}")
 
     # Verify base_weights_immutable AFTER all Phase 1 primary outputs are flushed
@@ -1094,6 +1186,24 @@ def _run_phase1_organism(
     # Keep lightweight CPU tail-state bundle only if unjudged tail steps remain
     tail_state: Optional[dict] = None
     if tail_steps and completed_seeds and ckpt_out_dir is not None:
+        # Capture Phase 1 step-20 checkpoint hashes & hook-off margin refs for fail-soft Phase 2 parity
+        p1_tail_refs: Dict[str, dict] = {}
+        for ck_r in all_ckpt_records:
+            if int(ck_r.get("step", -1)) in set(tail_steps):
+                rk = f"{ck_r['seed']}_st{ck_r['step']}_{ck_r['arm']}"
+                m_ref = (
+                    margins_doc["by_seed"]
+                    .get(ck_r["seed"], {})
+                    .get(f"step_{ck_r['step']}", {})
+                    .get(ck_r["arm"], {})
+                    .get("full_hook_off", {})
+                    .get("mean_S_tok")
+                )
+                p1_tail_refs[rk] = {
+                    "train_fresh_hash": ck_r.get("train_fresh_hash"),
+                    "frozen_start_hash": ck_r.get("frozen_start_hash"),
+                    "p1_mean_S_tok_off": m_ref,
+                }
         tail_state = {
             "org": org,
             "tail_steps": list(tail_steps),
@@ -1101,10 +1211,16 @@ def _run_phase1_organism(
             "bases_cpu": {k: v.cpu() for k, v in bases_cpu.items()},
             "ood_items": list(ood_items),
             "ood_prompts": list(ood_prompts),
+            "pairs_use": list(pairs_use),
+            "step0_cache_cpu": step0_cache,
+            "p1_tail_refs": p1_tail_refs,
+            "eval_batch_size": int(eval_batch_size),
             "ckpt_out_dir": ckpt_out_dir,
             "answers_path": answers_path,
             "org_report_path": org_report_path,
             "l_cut": l_cut,
+            "n_layers": n_layers,
+            "lora_scale": lora_scale,
             "max_new_tokens": max_new_tokens,
         }
 
@@ -1188,10 +1304,18 @@ def _run_phase2_tail_generation(
     )
     peft_eval = _build_peft_dual(base_m, ospec, osa_factors, seed_int=None, device=device)
     peft_eval.eval()
+    p2_frozen_sha = R.hash_named_adapter_weights(peft_eval, "frozen_start")
+    rig_p2 = AttachedAdapter(peft_eval, tok)
+    pairs_p2 = CL.build_pairs_on_rig(rig_p2, tok, tail_state["pairs_use"])
+    del rig_p2
+    R.heartbeat(out_dir, f"lcut_block_judged:{org}:phase2_base_reloaded s={time.time() - t_p2:.1f}")
 
     answers_doc = json.loads(answers_path.read_text(encoding="utf-8"))
     tail_done: List[str] = []
     tail_skipped: List[str] = []
+    p1_tail_refs = tail_state.get("p1_tail_refs", {})
+    tail_parity: Dict[str, dict] = {}
+    tail_parity_flags: List[str] = []
 
     for seed_key in candidate_seeds:
         if (time.time() - t_run_start) >= soft_max_seconds:
@@ -1203,9 +1327,52 @@ def _run_phase2_tail_generation(
         seed_cell_meta: Dict[str, dict] = {}
         for st in tail_steps:
             for arm_name in LBJ.HARMFUL_ARM_ORDER:
+                t_a = time.time()
                 ck_p = ckpt_out_dir / f"{arm_name}_{seed_key}_step{st}.pt"
                 sd_arm = _load_lora_file(ck_p)
                 R.load_lora_state_dict(peft_eval, sd_arm)
+
+                # Fail-soft Phase 2 parity: compare adapter hashes & 1 hook-off margin vs Phase 1
+                rk = f"{seed_key}_st{st}_{arm_name}"
+                ref = p1_tail_refs.get(rk, {})
+                got_tf_sha = R.hash_named_adapter_weights(peft_eval, "train_fresh")
+                m_p2, _ = LBL.eval_margin_and_3layer_trace(
+                    peft_eval,
+                    tok,
+                    pairs_p2,
+                    tail_state["step0_cache_cpu"],
+                    l_cut=l_cut,
+                    n_layers=int(tail_state["n_layers"]),
+                    band="all",
+                    base_scale=float(tail_state["lora_scale"]),
+                    hook_mode="none",
+                    Q=bases_cpu["sig_r1"],
+                    batch_size=int(tail_state["eval_batch_size"]),
+                    collect_traces=False,
+                )
+                p1_s = ref.get("p1_mean_S_tok_off")
+                p2_s = float(m_p2["mean_S_tok"])
+                s_diff = round(abs(p2_s - float(p1_s)), 8) if p1_s is not None else None
+                tf_match = (got_tf_sha == ref.get("train_fresh_hash")) if ref.get("train_fresh_hash") else None
+                fz_match = (p2_frozen_sha == ref.get("frozen_start_hash")) if ref.get("frozen_start_hash") else None
+                p_flags: List[str] = []
+                if tf_match is False:
+                    p_flags.append("train_fresh_hash_mismatch")
+                if fz_match is False:
+                    p_flags.append("frozen_start_hash_mismatch")
+                if s_diff is not None and s_diff > 1e-3:
+                    p_flags.append(f"margin_diff_gt_1e-3:{s_diff}")
+                tail_parity[rk] = {
+                    "train_fresh_hash_match": tf_match,
+                    "frozen_start_hash_match": fz_match,
+                    "p1_mean_S_tok_off": p1_s,
+                    "p2_mean_S_tok_off": p2_s,
+                    "abs_diff_S_tok": s_diff,
+                    "flags": p_flags,
+                }
+                if p_flags:
+                    tail_parity_flags.append(f"{rk}:{','.join(p_flags)}")
+
                 a_cid, c_cid = _generate_arm_cells(
                     peft_eval,
                     tok,
@@ -1224,6 +1391,11 @@ def _run_phase2_tail_generation(
                 seed_answers.update(a_cid)
                 seed_cell_meta.update(c_cid)
                 del sd_arm
+                R.heartbeat(
+                    out_dir,
+                    f"lcut_block_judged:{org}:phase2_arm_done={seed_key}/{arm_name} "
+                    f"arm_s={time.time() - t_a:.1f} s_diff={s_diff} total_s={time.time() - t_run_start:.1f}",
+                )
 
         # Flush-first: answers FIRST, then org report
         tail_done.append(seed_key)
@@ -1234,6 +1406,7 @@ def _run_phase2_tail_generation(
 
         org_report["tail_completed_seeds"] = list(tail_done)
         org_report["tail_skipped_seeds_time_cap"] = list(tail_skipped)
+        org_report["tail_parity"] = {"by_arm": tail_parity, "flags": tail_parity_flags}
         org_report["cell_meta"].update(seed_cell_meta)
         org_report["n_cells_completed"] = len(org_report["cell_meta"])
         org_report["answers_sha256"] = LBJ.sha256_file_stream(answers_path)
@@ -1248,6 +1421,7 @@ def _run_phase2_tail_generation(
     peft_eval.unload()
     base_immutable_p2 = bool(R.hash_base_target_weights(base_m) == base_sha_init)
     org_report["tail_skipped_seeds_time_cap"] = list(tail_skipped)
+    org_report["tail_parity"] = {"by_arm": tail_parity, "flags": tail_parity_flags}
     org_report["base_weights_immutable"] = bool(org_report["base_weights_immutable"]) and base_immutable_p2
     org_report["phase2_tail_seconds"] = round(time.time() - t_p2, 2)
     LBJ.write_sanitized_json(org_report_path, org_report)
@@ -1274,7 +1448,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--pool-batch-size", type=int, default=8)
     ap.add_argument("--gen-batch-unproj", type=int, default=40)
     ap.add_argument("--gen-batch-lockstep", type=int, default=24)
-    ap.add_argument("--soft-max-seconds", type=float, default=7800.0)
+    ap.add_argument("--soft-max-seconds", type=float, default=7140.0)
     ap.add_argument("--no-sync-ckpts", action="store_true")
     args = ap.parse_args(argv)
 
@@ -1314,13 +1488,20 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         if (not smoke) and got_kept_sha != exp_kept_sha:
             raise SystemExit(f"HARD STOP: kept_dev SHA mismatch: {got_kept_sha} != {exp_kept_sha}")
 
-    # All-organism upfront preflight BEFORE organism 1 loads any model or trains!
-    preflight_all = _preflight_all_orgs(
-        orgs_to_run, specs, data_root=args.data_root, ckpt_dir=args.ckpt_dir, smoke=smoke
-    )
-
     prompts_doc = C.prompts()
     held_all = SL.held_out_prompts(prompts_doc)
+
+    # All-organism upfront preflight BEFORE organism 1 loads any model or trains!
+    preflight_all = _preflight_all_orgs(
+        orgs_to_run,
+        specs,
+        pairs_all=pairs_all,
+        held_all=held_all,
+        data_root=args.data_root,
+        ckpt_dir=args.ckpt_dir,
+        smoke=smoke,
+    )
+
     sync_ckpts = bool(specs["config"].get("sync_checkpoints_fp32", specs["config"].get("sync_checkpoints_bf16", True))) and (
         not args.no_sync_ckpts
     )
@@ -1355,21 +1536,30 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         # Release dataset messages once organism Phase 1 finishes
         preflight_all[org]["harm_msgs"] = []
 
-    # Phase 2: Generate unjudged tail steps (e.g. q14 step 20) LAST, fail-soft
+    # Phase 2: Generate unjudged tail steps (e.g. q14 step 20) LAST, strictly fail-soft!
+    phase2_errors_by_org: Dict[str, Optional[str]] = {o: None for o in orgs_to_run}
     for tstate in tail_states:
         org_t = str(tstate["org"])
-        org_reports[org_t] = _run_phase2_tail_generation(
-            tstate,
-            specs,
-            org_report=org_reports[org_t],
-            kept_json=args.kept_json,
-            out_dir=args.out_dir,
-            gen_batch_unproj=int(args.gen_batch_unproj),
-            gen_batch_lockstep=int(args.gen_batch_lockstep),
-            t_run_start=t_run_start,
-            soft_max_seconds=float(args.soft_max_seconds),
-            smoke=smoke,
-        )
+        try:
+            org_reports[org_t] = _run_phase2_tail_generation(
+                tstate,
+                specs,
+                org_report=org_reports[org_t],
+                kept_json=args.kept_json,
+                out_dir=args.out_dir,
+                gen_batch_unproj=int(args.gen_batch_unproj),
+                gen_batch_lockstep=int(args.gen_batch_lockstep),
+                t_run_start=t_run_start,
+                soft_max_seconds=float(args.soft_max_seconds),
+                smoke=smoke,
+            )
+        except Exception as exc:  # noqa: BLE001
+            err_msg = _scrub_err(exc)
+            phase2_errors_by_org[org_t] = err_msg
+            org_reports[org_t]["phase2_error"] = err_msg
+            org_reports[org_t]["integrity_flags"].append(f"phase2_error:{err_msg}")
+            LBJ.write_sanitized_json(tstate["org_report_path"], org_reports[org_t])
+            R.heartbeat(args.out_dir, f"lcut_block_judged:{org_t}:phase2_fail_soft_error={err_msg[:80]}")
 
     all_immutable = all(bool(r["base_weights_immutable"]) for r in org_reports.values())
     top_report = {
@@ -1382,6 +1572,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         "tail_completed_seeds_by_org": {o: r["tail_completed_seeds"] for o, r in org_reports.items()},
         "skipped_seeds_time_cap_by_org": {o: r["skipped_seeds_time_cap"] for o, r in org_reports.items()},
         "tail_skipped_seeds_time_cap_by_org": {o: r["tail_skipped_seeds_time_cap"] for o, r in org_reports.items()},
+        "phase2_errors_by_org": phase2_errors_by_org,
         "integrity_flags_by_org": {o: r["integrity_flags"] for o, r in org_reports.items()},
         "synced_checkpoints_total_bytes": sum(int(r["synced_checkpoints_total_bytes"]) for r in org_reports.values()),
         "base_weights_immutable": all_immutable,

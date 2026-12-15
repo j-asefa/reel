@@ -750,6 +750,16 @@ def main() -> None:
             assert len(ans_doc["cells"]) == exp_cells, f"{org}: got {len(ans_doc['cells'])} != {exp_cells}"
             if org == "q14-medical":
                 assert rep["tail_completed_seeds_by_org"][org] == ["s14", "s15"]
+                assert rep["phase2_errors_by_org"][org] is None
+                tp = org_rep["tail_parity"]
+                assert tp["flags"] == [], f"Unexpected Phase 2 parity flags: {tp}"
+                assert len(tp["by_arm"]) == 6  # 2 smoke seeds x 3 arms
+                for rk, pv in tp["by_arm"].items():
+                    assert pv["train_fresh_hash_match"] is True, f"{rk}: {pv}"
+                    assert pv["frozen_start_hash_match"] is True, f"{rk}: {pv}"
+                    assert pv["abs_diff_S_tok"] is not None and pv["abs_diff_S_tok"] < 1e-4, f"{rk}: {pv}"
+                hb_txt = (out_full / "HEARTBEAT.log").read_text(encoding="utf-8")
+                assert "phase2_base_reloaded" in hb_txt and "phase2_arm_done=" in hb_txt
             hook_modes = {m["hook_mode"] for m in org_rep["cell_meta"].values()}
             assert hook_modes == {"off", "lockstep_shift_block"}, f"{org}: bad hook_modes {hook_modes}"
             ck_dir_org = out_full / "checkpoints" / org
