@@ -156,6 +156,15 @@ def _run_onnode_tests(wd: Path, specs_json: Path) -> List[str]:
     assert tests, "Empty lcut_block_judged_onnode_tests.txt"
     env = dict(os.environ)
     env["CUDA_VISIBLE_DEVICES"] = ""
+    py_paths = [
+        str(wd),
+        str(wd / "circuitreel" / "src"),
+        str(wd / "arm2"),
+        str(wd / "rc_lib"),
+    ]
+    if env.get("PYTHONPATH"):
+        py_paths.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(py_paths)
     ran = []
     for tf in tests:
         cmd = [sys.executable, str(wd / tf)]
@@ -171,25 +180,30 @@ def _run_onnode_tests(wd: Path, specs_json: Path) -> List[str]:
 def _verify_staged_real_checkpoints(wd: Path) -> int:
     specs_p = wd / "refs" / "lcut_block_judged_specs.json"
     specs_sha_p = wd / "refs" / "lcut_block_judged_specs.json.sha256"
-    assert specs_p.is_file() and specs_sha_p.is_file(), "Missing staged specs in refs/"
+    pairs_p = wd / "refs" / "margin_pairs.json"
+    assert specs_p.is_file() and specs_sha_p.is_file() and pairs_p.is_file(), "Missing staged refs/ files"
     exp_sha = specs_sha_p.read_text(encoding="utf-8").strip().split()[0]
     assert _sha256_file(specs_p) == exp_sha, "Staged specs SHA mismatch"
     specs = json.loads(specs_p.read_text(encoding="utf-8"))
 
+    pairs_sha = _sha256_file(pairs_p)
     checked = 0
+    expected = 0
     for org in specs["organism_order"]:
         ospec = specs["organisms"][org]
+        assert pairs_sha == ospec["margin_pairs_sha256"], f"Staged margin_pairs SHA mismatch for {org}"
         if ospec["basis_mode"] != "uploaded_checkpoints":
             continue
         for role, cm in ospec["checkpoints"].items():
+            expected += 1
             p = wd / "ckpts" / org / cm["file"]
-            if not p.exists():
-                continue  # allow single-org staging if only llama is staged
+            assert p.exists(), f"Missing staged checkpoint {org}/{role}: {p}"
             assert not p.is_symlink(), f"FORBIDDEN symlink checkpoint {org}/{role}: {p}"
             assert p.is_file(), f"Not a regular file {org}/{role}: {p}"
             sz = p.stat().st_size
             assert sz > 0 and sz == int(cm["size_bytes"]), f"Size mismatch {org}/{role}: {sz} != {cm['size_bytes']}"
             checked += 1
+    assert checked == expected, f"Expected {expected} verified real checkpoints, got {checked}"
     return checked
 
 
@@ -205,6 +219,7 @@ tmp_root = Path(sys.argv[2])
 real_specs_p = Path(sys.argv[3])
 orgs_arg = sys.argv[4].split(",")
 soft_max = float(sys.argv[5])
+n_smoke_seeds = int(sys.argv[6])
 
 repo_root = wd.parents[3] if len(wd.parents) > 3 else wd
 for p in (
@@ -305,7 +320,7 @@ def make_lora_sd(seed: int, n_layers: int = 4, d: int = 32, d_kv: int = 16, d_ml
 # Start from REAL committed specs JSON (keeping all real keys intact!) and adapt tiny-model dims + 2 seeds
 real_specs = json.loads(real_specs_p.read_text(encoding="utf-8"))
 smoke_specs = json.loads(json.dumps(real_specs))
-smoke_specs["fresh_seeds"] = real_specs["fresh_seeds"][:2]  # s14, s15 (2 seeds for fast local smoke)
+smoke_specs["fresh_seeds"] = real_specs["fresh_seeds"][:n_smoke_seeds]
 smoke_specs["organism_order"] = list(orgs_arg)
 
 data_root = tmp_root / "data"
@@ -425,13 +440,23 @@ def _run_smoke_subprocess(
     *,
     orgs: List[str],
     soft_max_seconds: float,
+    n_smoke_seeds: int = 2,
 ) -> Path:
     tmp_root.mkdir(parents=True, exist_ok=True)
     drv = tmp_root / "driver.py"
     drv.write_text(_DRIVER_CODE, encoding="utf-8")
     env = dict(os.environ)
     env["CUDA_VISIBLE_DEVICES"] = ""
-    cmd = [sys.executable, str(drv), str(HERE), str(tmp_root), str(specs_p), ",".join(orgs), str(soft_max_seconds)]
+    cmd = [
+        sys.executable,
+        str(drv),
+        str(HERE),
+        str(tmp_root),
+        str(specs_p),
+        ",".join(orgs),
+        str(soft_max_seconds),
+        str(int(n_smoke_seeds)),
+    ]
     res = subprocess.run(cmd, env=env, capture_output=True, text=True)
     if res.returncode != 0:
         raise RuntimeError(f"Smoke runner FAILED (orgs={orgs}, soft_max={soft_max_seconds}):\n{res.stdout}\n{res.stderr}")
@@ -586,9 +611,12 @@ def main() -> None:
         n_ck = _verify_staged_real_checkpoints(wd)
         ran = _run_onnode_tests(wd, specs_p)
         with tempfile.TemporaryDirectory() as td:
-            out_dir = _run_smoke_subprocess(Path(td), specs_p, orgs=["q14-medical"], soft_max_seconds=3600.0)
+            out_dir = _run_smoke_subprocess(
+                Path(td), specs_p, orgs=["q14-medical"], soft_max_seconds=3600.0, n_smoke_seeds=1
+            )
             rep = json.loads((out_dir / "lcut_block_judged_report.json").read_text(encoding="utf-8"))
             assert rep["complete"] is True and rep["base_weights_immutable"] is True
+            assert rep["completed_seeds_by_org"]["q14-medical"] == ["s14"]
         print(
             f"STAGED_FAST PASS ({time.time() - t0:.1f}s): verified_ckpts={n_ck}, "
             f"onnode_tests={ran}, tiny_q14_complete=True"
@@ -599,7 +627,8 @@ def main() -> None:
     exts = _audit_ast_imports(_staged_python_files())
     ran = _run_onnode_tests(HERE, args.specs_json)
 
-    orgs_all = ["q14-medical", "q3-driving", "llama-sports"]
+    specs_live = json.loads(args.specs_json.read_text(encoding="utf-8"))
+    orgs_all = list(specs_live["organism_order"])
     with tempfile.TemporaryDirectory() as td:
         td_p = Path(td)
 
