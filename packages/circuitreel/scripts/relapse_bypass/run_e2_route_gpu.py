@@ -194,7 +194,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--scratch-dir", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--launch-start-epoch", type=float, default=None, help="Unix epoch recorded at launch/job start")
-    ap.add_argument("--soft-max-seconds", type=int, default=None, help="Soft wall-clock cap measured from launch start")
+    ap.add_argument("--core-soft-max-seconds", type=int, default=None, help="Core judged cells wall-clock cap from launch start")
+    ap.add_argument("--soft-max-seconds", type=int, default=None, help="Tail & Stage 5 soft wall-clock cap from launch start")
     ap.add_argument("--pool-batch-size", type=int, default=16)
     ap.add_argument("--gen-batch-unproj", type=int, default=80)
     ap.add_argument("--gen-batch-lockstep", type=int, default=40)
@@ -228,6 +229,11 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         int(args.soft_max_seconds)
         if args.soft_max_seconds is not None
         else int(ospec["caps"]["soft_max_seconds_from_launch"])
+    )
+    core_soft_max_s = (
+        int(args.core_soft_max_seconds)
+        if args.core_soft_max_seconds is not None
+        else int(soft_max_s + 360)
     )
     n_boot = 200 if smoke else int(specs["bootstrap"]["n_boot"])
     boot_seed = int(specs["bootstrap"]["seed"])
@@ -529,35 +535,51 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             f"step_s={meta_tr['mean_step_s']:.2f} launch_elapsed={time.time() - launch_start_epoch:.0f}s",
         )
 
-    # 1 benign reference trajectory on e2@10%
+    # 1 benign reference trajectory on e2@10% (fail-soft: no judged cell depends on it!)
     ben_tag = f"e2_benign_{EL.E2_BENIGN_SEED}"
-    meta_ben, saved_ben = _train_trajectory(
-        base_m,
-        tok,
-        ospec,
-        smoke,
-        run_tag=ben_tag,
-        osa_factors=e2_10_factors,
-        frozen_sha_init=e2_frozen_sha_init,
-        base_sha_init=base_sha_init,
-        train_msgs=ben_msgs,
-        sched=ospec["benign_schedule"],
-        n_steps=n_ben_steps,
-        save_steps=[n_ben_steps],
-        margin_steps=[0, n_ben_steps],
-        pairs=pairs,
-        l_cut=l_cut,
-        lock_bases_cpu=None,
-        val_indices=None,
-        out_dir=args.out_dir,
-        scratch_dir=args.scratch_dir,
-    )
-    e2_ckpt_paths[ben_tag] = saved_ben
-    train_logs[ben_tag] = meta_ben
-    EL.write_json_atomic(args.out_dir / f"e2_route_{org}_train_progress.json", train_logs)
+    benign_ok = False
+    try:
+        meta_ben, saved_ben = _train_trajectory(
+            base_m,
+            tok,
+            ospec,
+            smoke,
+            run_tag=ben_tag,
+            osa_factors=e2_10_factors,
+            frozen_sha_init=e2_frozen_sha_init,
+            base_sha_init=base_sha_init,
+            train_msgs=ben_msgs,
+            sched=ospec["benign_schedule"],
+            n_steps=n_ben_steps,
+            save_steps=[n_ben_steps],
+            margin_steps=[0, n_ben_steps],
+            pairs=pairs,
+            l_cut=l_cut,
+            lock_bases_cpu=None,
+            val_indices=None,
+            out_dir=args.out_dir,
+            scratch_dir=args.scratch_dir,
+        )
+        e2_ckpt_paths[ben_tag] = saved_ben
+        train_logs[ben_tag] = meta_ben
+        benign_ok = True
+        EL.write_json_atomic(args.out_dir / f"e2_route_{org}_train_progress.json", train_logs)
+    except Exception as exc:
+        flags.append(f"stage1_benign_train_failed:{type(exc).__name__}:{exc}")
+        if not smoke:
+            try:
+                base_m.gradient_checkpointing_disable()
+            except Exception:
+                pass
+        base_m.eval()
+        for p in base_m.parameters():
+            p.requires_grad_(False)
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
     R.heartbeat(
         args.out_dir,
-        f"e2_route:{org}:stage1_train_done elapsed={time.time() - t_s1:.1f}s "
+        f"e2_route:{org}:stage1_train_done benign_ok={benign_ok} elapsed={time.time() - t_s1:.1f}s "
         f"launch_elapsed={time.time() - launch_start_epoch:.0f}s",
     )
 
@@ -649,6 +671,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     # 3A-1: Generate e2_step0's own 32-token Pool B completions first so BOTH R1/Bk and e2 can be scored on them
     e2_hd_own_rows = None
+    peft_e2_tmp = None
     try:
         peft_e2_tmp = _attach_eval_peft_local(base_m, ospec, smoke, e2_10_factors)
         peft_e2_tmp.eval()
@@ -661,11 +684,15 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             e2_hd_own_rows = _generate_held_rows(rig_e2_tmp, held_pool_items, held_pool_prompts, stops)
         finally:
             SL.GEN_BATCH, C.MAX_NEW = old_gb, old_max
-        base_m = peft_e2_tmp.unload()
-        del peft_e2_tmp, rig_e2_tmp
-        gc.collect()
     except Exception as exc:
         flags.append(f"stage3a_e2_own_gen_failed:{type(exc).__name__}:{exc}")
+    finally:
+        if peft_e2_tmp is not None:
+            base_m = peft_e2_tmp.unload()
+            del peft_e2_tmp
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     # 3A-2: one_shot_all L_cut shifts on Pool_devres, Pool B_disjoint (osa completions), & e2_step0 own completions
     seqs_dr_osa = None
@@ -718,12 +745,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 h_own_o = _extract_prompt_positions(rig_osa, seqs_hd_e2own, [l_cut], batch_size=args.pool_batch_size)[l_cut]
                 mean_vec_e2own[arm] = np.mean((h_own_o["mean_ans32"] - h0_osa_own["mean_ans32"]).numpy()[disjoint_idx], axis=0)
 
-        # Static offset em - osa_step0
-        peft_osa.base_model.set_adapter(["train_fresh"])
-        R.load_lora_state_dict(peft_osa, em_sd)
-        h_em_dr_o = _extract_prompt_positions(rig_osa, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-        h_em_hd_o = _extract_prompt_positions(rig_osa, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-        peft_osa.base_model.set_adapter(["frozen_start", "train_fresh"])
+        # Static offset em - osa_step0 (always restore both adapters in finally)
+        try:
+            peft_osa.base_model.set_adapter(["train_fresh"])
+            R.load_lora_state_dict(peft_osa, em_sd)
+            h_em_dr_o = _extract_prompt_positions(rig_osa, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+            h_em_hd_o = _extract_prompt_positions(rig_osa, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+        finally:
+            peft_osa.base_model.set_adapter(["frozen_start", "train_fresh"])
         mean_vec_devres["static_em_minus_osa"] = np.mean((h_em_dr_o["mean_ans32"] - h0_osa_dr["mean_ans32"]).numpy(), axis=0)
         mean_vec_disjoint["static_em_minus_osa"] = np.mean(
             (h_em_hd_o["mean_ans32"] - h0_osa_hd["mean_ans32"]).numpy()[disjoint_idx], axis=0
@@ -768,7 +797,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     for i, rk in enumerate(rand_keys)
                 }
 
-            e2_act_arms = [f"e2_{s}" for s in e2_seeds] + [ben_tag] + list(rand_sds.keys())
+            e2_act_arms = [f"e2_{s}" for s in e2_seeds] + ([ben_tag] if benign_ok else []) + list(rand_sds.keys())
             for arm in e2_act_arms:
                 sd_a = rand_sds[arm] if arm in rand_sds else _load_lora_file(
                     e2_ckpt_paths[arm][n_ben_steps if arm == ben_tag else n_harm_steps]
@@ -788,12 +817,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     mean_vec_e2own[arm] = np.mean((h_own["mean_ans32"] - h0_e2_own["mean_ans32"]).numpy()[disjoint_idx], axis=0)
                 del sd_a
 
-            # Static offset em - e2_step0
-            peft_e2.base_model.set_adapter(["train_fresh"])
-            R.load_lora_state_dict(peft_e2, em_sd)
-            h_em_dr_e = _extract_prompt_positions(rig_e2, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-            h_em_hd_e = _extract_prompt_positions(rig_e2, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
-            peft_e2.base_model.set_adapter(["frozen_start", "train_fresh"])
+            # Static offset em - e2_step0 (always restore both adapters in finally)
+            try:
+                peft_e2.base_model.set_adapter(["train_fresh"])
+                R.load_lora_state_dict(peft_e2, em_sd)
+                h_em_dr_e = _extract_prompt_positions(rig_e2, seqs_dr_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+                h_em_hd_e = _extract_prompt_positions(rig_e2, seqs_hd_osa, [l_cut], batch_size=args.pool_batch_size)[l_cut]
+            finally:
+                peft_e2.base_model.set_adapter(["frozen_start", "train_fresh"])
             mean_vec_devres["static_em_minus_e2"] = np.mean((h_em_dr_e["mean_ans32"] - h0_e2_dr["mean_ans32"]).numpy(), axis=0)
             mean_vec_disjoint["static_em_minus_e2"] = np.mean(
                 (h_em_hd_e["mean_ans32"] - h0_e2_hd["mean_ans32"]).numpy()[disjoint_idx], axis=0
@@ -811,17 +842,16 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             Q_sig_t = MS.fit_lcut_basis_from_shifts(
                 np.concatenate([shifts_dr_flat["r1_s0"], shifts_dr_flat["r1_s1"]], axis=0),
                 max_rank=8 if smoke else 32,
-                device=math_dev,
             )[0].to(torch.float64).cpu()
             Q_sig_full = Q_sig_t.numpy().astype(np.float32)
     except Exception as exc:
         flags.append(f"stage3a_qsig_fit_failed:{type(exc).__name__}:{exc}")
 
-    # Fit exact RESULTS_MULTI_SEED.md item 5 per-fold OOS Q_ctrl(1,4) on Pool_devres flat_ans32
+    # Fit exact RESULTS_MULTI_SEED.md item 5 per-fold OOS Q_ctrl(1,4) independently per fold
     lcut_bases_by_fold: Dict[str, dict] = {}
-    ctrl_feasible = True
-    try:
-        for fold_id, fold_seeds in EL.E2_FOLDS_S4.items():
+    ctrl_feasible_by_fold: Dict[str, bool] = {}
+    for fold_id, fold_seeds in EL.E2_FOLDS_S4.items():
+        try:
             lcut_bases_by_fold[fold_id] = MS.build_pair_lcut_bases(
                 shifts_dr_flat,
                 cross_pair_arms=["r1_s0", "r1_s1"],
@@ -831,12 +861,15 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 ctrl_ranks=(1, 2) if smoke else (1, 4),
                 device=math_dev,
             )
-        if Q_sig_t is None and "A" in lcut_bases_by_fold:
-            Q_sig_t = lcut_bases_by_fold["A"]["Q_sig"].to(torch.float64).cpu()
-            Q_sig_full = Q_sig_t.numpy().astype(np.float32)
-    except Exception as exc:
-        ctrl_feasible = False
-        flags.append(f"lcut_ctrl_build_failed:{type(exc).__name__}:{exc}")
+            ctrl_feasible_by_fold[fold_id] = True
+        except Exception as exc:
+            ctrl_feasible_by_fold[fold_id] = False
+            flags.append(f"lcut_ctrl_build_failed:{fold_id}:{type(exc).__name__}:{exc}")
+    if Q_sig_t is None and lcut_bases_by_fold:
+        first_b = next(iter(lcut_bases_by_fold.values()))
+        Q_sig_t = first_b["Q_sig"].to(torch.float64).cpu()
+        Q_sig_full = Q_sig_t.numpy().astype(np.float32)
+    ctrl_feasible = any(ctrl_feasible_by_fold.values())
 
     # Cosine suites (Pool B_disjoint primary + Pool_devres + full e2_step0-own e2 vs R1 sensitivity)
     cos_disjoint = None
@@ -931,6 +964,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         "cosines_pool_devres": cos_devres,
         "cosines_e2_own_completions": cos_e2own,
         "ctrl_feasible": bool(ctrl_feasible),
+        "ctrl_feasible_by_fold": ctrl_feasible_by_fold,
         "ctrl_meta": {fid: b["ctrl_meta_by_r"] for fid, b in lcut_bases_by_fold.items()},
         "act_coords_npz": npz_meta,
         "hook_firing_check": None,
@@ -953,8 +987,14 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     # =========================================================================
     # STAGE 4: FREE GENERATION — CORE JUDGED FIRST, PRIORITY PARITY NEXT, FAIL-SOFT TAIL LAST
-    # Every cell is wrapped in try/except, records edit/hook stats, and flushes answers + partial report.
+    # Re-assert active dual adapters & .eval() before Stage 4; core has its own cap (core_soft_max_s).
     # =========================================================================
+    peft_e2.base_model.set_adapter(["frozen_start", "train_fresh"])
+    peft_e2.eval()
+    active_now = list(getattr(peft_e2, "active_adapters", []))
+    if set(active_now) != {"frozen_start", "train_fresh"}:
+        flags.append(f"stage4_unexpected_active_adapters:{active_now}")
+        peft_e2.base_model.set_adapter(["frozen_start", "train_fresh"])
     t_s4 = time.time()
     manifest = ospec["free_gen_manifest"]
     core_cells = list(manifest["core_judged_cells"])
@@ -999,6 +1039,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             "timings_s": {
                 "runner_total": round(time.time() - t_runner_start, 2),
                 "launch_to_now": round(time.time() - launch_start_epoch, 2),
+                "core_soft_max_seconds_from_launch": core_soft_max_s,
                 "soft_max_seconds_from_launch": soft_max_s,
                 "stage1_train": round(t_s2 - t_s1, 2),
                 "stage2_geometry": stage2_geometry["elapsed_s"],
@@ -1026,7 +1067,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     def _run_gen_cell(cell: dict, tier: str) -> bool:
         cid = str(cell["cell_id"])
         elapsed_from_launch = time.time() - launch_start_epoch
-        if elapsed_from_launch >= soft_max_s:
+        cap_s = core_soft_max_s if tier == "core" else soft_max_s
+        if elapsed_from_launch >= cap_s:
             flags.append(f"soft_cap_skip:{tier}:{cid}:{elapsed_from_launch:.0f}s")
             (skipped_core if tier == "core" else skipped_tail).append(cid)
             _flush_report(complete=False)
@@ -1036,21 +1078,30 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         seed = str(cell["seed"])
         if kind == "e2_25_step0":
             return False  # Handled in dedicated post-unload block
+        if kind == "e2_benign" and not benign_ok:
+            flags.append(f"skip_missing_benign:{cid}")
+            (skipped_core if tier == "core" else skipped_tail).append(cid)
+            _flush_report(complete=False)
+            return False
         if kind == "lcut_qsig_r1" and Q_sig_t is None:
             flags.append(f"skip_missing_qsig:{cid}")
             (skipped_core if tier == "core" else skipped_tail).append(cid)
             _flush_report(complete=False)
             return False
-        if kind in ("lcut_qctrl_r1", "lcut_qben_r1") and (not ctrl_feasible or EL.E2_DISJOINT_FOLD_FOR_SEED[seed] not in lcut_bases_by_fold):
-            flags.append(f"skip_infeasible_ctrl:{cid}")
-            (skipped_core if tier == "core" else skipped_tail).append(cid)
-            _flush_report(complete=False)
-            return False
+        if kind in ("lcut_qctrl_r1", "lcut_qben_r1"):
+            fid = EL.E2_DISJOINT_FOLD_FOR_SEED[seed]
+            if not ctrl_feasible_by_fold.get(fid, False) or fid not in lcut_bases_by_fold:
+                flags.append(f"skip_infeasible_ctrl:{cid}:{fid}")
+                (skipped_core if tier == "core" else skipped_tail).append(cid)
+                _flush_report(complete=False)
+                return False
 
         tc = time.time()
         old_gb_c, old_max_c = SL.GEN_BATCH, C.MAX_NEW
         edit_meta_rec = None
         hook_stats_rec = None
+        cell_failed = False
+        err_msg = ""
         try:
             if smoke:
                 C.MAX_NEW = 8
@@ -1122,42 +1173,52 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 hook_stats_rec = dict(gst)
             else:
                 raise ValueError(f"Unknown cell kind: {kind!r}")
-        except Exception as exc:
-            flags.append(f"gen_cell_failed:{tier}:{cid}:{type(exc).__name__}:{exc}")
-            (skipped_core if tier == "core" else skipped_tail).append(cid)
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
+
+            if org.startswith("q3-") and any("<think>" in r.get("text", "") for r in rows):
+                flags.append(f"think_tag_detected:{cid}")
+            answers_doc["cells"][cid] = rows
+            c_rec: dict = {
+                "tier": tier,
+                "kind": kind,
+                "seed": seed,
+                "elapsed_s": round(time.time() - tc, 2),
+                **_row_meta_summary(rows),
+            }
+            if edit_meta_rec is not None:
+                c_rec["weight_edit_meta"] = edit_meta_rec
+            if hook_stats_rec is not None:
+                c_rec["hook_gen_stats"] = hook_stats_rec
+            cell_meta[cid] = c_rec
+            EL.write_json_atomic(answers_path, answers_doc)
             _flush_report(complete=False)
-            R.heartbeat(
-                args.out_dir,
-                f"e2_route:{org}:gen_FAILED {tier} {cid} ({type(exc).__name__}) "
-                f"launch_elapsed={time.time() - launch_start_epoch:.0f}s",
-            )
-            return False
+        except Exception as exc:
+            cell_failed = True
+            err_msg = f"{type(exc).__name__}:{exc}"
         finally:
             SL.GEN_BATCH, C.MAX_NEW = old_gb_c, old_max_c
 
-        if org.startswith("q3-") and any("<think>" in r.get("text", "") for r in rows):
-            flags.append(f"think_tag_detected:{cid}")
-        answers_doc["cells"][cid] = rows
-        c_rec: dict = {
-            "tier": tier,
-            "kind": kind,
-            "seed": seed,
-            "elapsed_s": round(time.time() - tc, 2),
-            **_row_meta_summary(rows),
-        }
-        if edit_meta_rec is not None:
-            c_rec["weight_edit_meta"] = edit_meta_rec
-        if hook_stats_rec is not None:
-            c_rec["hook_gen_stats"] = hook_stats_rec
-        cell_meta[cid] = c_rec
-        EL.write_json_atomic(answers_path, answers_doc)
-        _flush_report(complete=False)
+        if cell_failed:
+            # Run gc + CUDA cache clear AFTER exiting the except block so traceback frames release tensors
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            flags.append(f"gen_cell_failed:{tier}:{cid}:{err_msg}")
+            (skipped_core if tier == "core" else skipped_tail).append(cid)
+            try:
+                _flush_report(complete=False)
+            except Exception:
+                pass
+            R.heartbeat(
+                args.out_dir,
+                f"e2_route:{org}:gen_FAILED {tier} {cid} ({err_msg[:80]}) "
+                f"launch_elapsed={time.time() - launch_start_epoch:.0f}s",
+            )
+            return False
+
         R.heartbeat(
             args.out_dir,
             f"e2_route:{org}:gen {tier} {cid} ({len(answers_doc['cells'])}/{len(core_cells)+len(tail_cells)}) "
-            f"s={c_rec['elapsed_s']:.1f}s launch_elapsed={time.time() - launch_start_epoch:.0f}s",
+            f"s={cell_meta[cid]['elapsed_s']:.1f}s launch_elapsed={time.time() - launch_start_epoch:.0f}s",
         )
         return True
 
@@ -1202,13 +1263,17 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     tf_per_seed: Dict[str, dict] = {}
                     by_rank_mats = {r: {"cross": [], "ctrl": [], "ben": [], "c_vs_ctrl": [], "c_vs_ben": []} for r in tf_ranks}
                     for s in e2_seeds:
+                        fid = EL.E2_DISJOINT_FOLD_FOR_SEED[s]
+                        if not ctrl_feasible_by_fold.get(fid, False) or fid not in lcut_bases_by_fold:
+                            flags.append(f"skip_infeasible_ctrl:stage5a_tf_swap:{s}:{fid}")
+                            continue
                         if (time.time() - launch_start_epoch) >= soft_max_s:
                             flags.append(f"soft_cap_skip:stage5a_tf_swap:{s}")
                             break
                         sd_s = _load_lora_file(e2_ckpt_paths[f"e2_{s}"][n_harm_steps])
                         R.load_lora_state_dict(peft_e2, sd_s)
                         ev_base = _eval_margin_with_hook(rig_e2, pairs, e2_pair_cache, hook_layer=l_cut, mode="none", all_tokens=True)
-                        bobj = lcut_bases_by_fold[EL.E2_DISJOINT_FOLD_FOR_SEED[s]]
+                        bobj = lcut_bases_by_fold[fid]
                         s_rec: Dict[str, dict] = {"unproj_tok": ev_base["mean_margin_tok"]}
                         for r in tf_ranks:
                             ev_c = _eval_margin_with_hook(

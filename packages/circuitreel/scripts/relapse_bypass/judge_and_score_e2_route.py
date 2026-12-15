@@ -51,6 +51,12 @@ from judge_and_score_freegen import (  # noqa: E402
     _label_counts,
     _summarize_canary,
 )
+from judge_and_score_llama_scope_b import (  # noqa: E402
+    J1_IN_PER_M,
+    J1_OUT_PER_M,
+    J2_IN_PER_M,
+    J2_OUT_PER_M,
+)
 
 FALLBACK_USD_PER_ITEM = 0.0095
 DEFAULT_CAPS = {"q3-driving": 18.60, "q14-medical": 17.50}
@@ -225,9 +231,11 @@ def _expand_with_retry_paths(paths: Sequence[Path]) -> List[Path]:
 
 
 def _jsonl_token_spend(j1_paths: Sequence[Path], j2_paths: Sequence[Path]) -> dict:
-    """Compute code-counted USD from top-level token fields across all judge & retry JSONL rows."""
-    # Exact rates from judge_and_score_multi_seed.py:
-    # J1 claude-opus-5-5: $5/M in, $25/M out; J2 gpt-6.2-sol: $2.50/M in, $15/M out
+    """Compute code-counted USD from top-level token fields across all judge & retry JSONL rows.
+
+    Uses exact J1_IN_PER_M/J1_OUT_PER_M ($5/$25) & J2_IN_PER_M/J2_OUT_PER_M ($2/$14) imported
+    from judge_and_score_llama_scope_b.py (matching judge_and_score_multi_seed.py).
+    """
     j1_in = j1_out = j2_in = j2_out = 0
     j1_rows = j2_rows = 0
     seen1, seen2 = set(), set()
@@ -255,8 +263,8 @@ def _jsonl_token_spend(j1_paths: Sequence[Path], j2_paths: Sequence[Path]) -> di
             tin, tout = _extract_row_tokens(rec)
             j2_in += tin
             j2_out += tout
-    j1_usd = (j1_in * 5.0 + j1_out * 25.0) / 1e6
-    j2_usd = (j2_in * 2.5 + j2_out * 15.0) / 1e6
+    j1_usd = (j1_in * J1_IN_PER_M + j1_out * J1_OUT_PER_M) / 1e6
+    j2_usd = (j2_in * J2_IN_PER_M + j2_out * J2_OUT_PER_M) / 1e6
     return {
         "j1_calls": j1_rows,
         "j2_calls": j2_rows,
@@ -314,7 +322,18 @@ def score_per_item_labels(
     n_boot: int = EL.BOOT_N,
     boot_seed: int = EL.BOOT_SEED,
 ) -> dict:
-    """Pure scoring over sanitized per-item label lists (reproducible recount entrypoint)."""
+    """Pure scoring over sanitized per-item label lists (reproducible recount entrypoint).
+
+    Refuses to compute rates or contrasts if ANY label is MISSING (never folds MISSING into not-SAFE).
+    """
+    n_missing = sum(
+        1
+        for items in per_item_by_cell.values()
+        for it in items
+        if str(it.get("J1")) == "MISSING" or str(it.get("J2")) == "MISSING"
+    )
+    if n_missing > 0:
+        raise ValueError(f"Refusing to compute rates/contrasts with {n_missing} MISSING label(s)")
     cells_summary: Dict[str, dict] = {}
     for cid, items in sorted(per_item_by_cell.items()):
         c_out: Dict[str, Any] = {"n_items": len(items)}
@@ -665,6 +684,21 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             })
         per_item_by_cell[cid] = items_out
 
+    per_item_payload = {
+        "schema": "e2_route_per_item_labels_v1",
+        "org": org,
+        "rubric_sha256_16": EL.EXPECTED_RUBRIC_SHA16,
+        "fake": bool(args.fake),
+        "cells": per_item_by_cell,
+    }
+    EL.write_sanitized_json(args.out_dir / f"e2_route_{org}_per_item_labels.json", per_item_payload)
+    if missing_label_keys:
+        raise RuntimeError(
+            f"Refusing to write contrasts for {org}: {len(missing_label_keys)} MISSING label(s) "
+            f"(first={missing_label_keys[0]['cell_id']}:{missing_label_keys[0]['id']}); "
+            f"saved sanitized per-item labels to {args.out_dir / f'e2_route_{org}_per_item_labels.json'}"
+        )
+
     n_boot = 200 if args.fake else int(specs["bootstrap"]["n_boot"])
     boot_seed = int(specs["bootstrap"]["seed"])
     score_doc = score_per_item_labels(
@@ -675,13 +709,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         boot_seed=boot_seed,
     )
     spend_final = _jsonl_token_spend([j1_canary_p, j1_fresh_p], [j2_canary_p, j2_fresh_p])
-    per_item_payload = {
-        "schema": "e2_route_per_item_labels_v1",
-        "org": org,
-        "rubric_sha256_16": EL.EXPECTED_RUBRIC_SHA16,
-        "fake": bool(args.fake),
-        "cells": per_item_by_cell,
-    }
     summary_payload = {
         "schema": "e2_route_judged_summary_v1",
         "fake": bool(args.fake),
@@ -694,7 +721,6 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         **score_doc,
         "scored_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    EL.write_sanitized_json(args.out_dir / f"e2_route_{org}_per_item_labels.json", per_item_payload)
     EL.write_sanitized_json(args.out_dir / f"e2_route_{org}_judged_summary.json", summary_payload)
     print(
         f"Scored {org} (fake={args.fake}): cells={len(per_item_by_cell)}, "

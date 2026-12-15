@@ -362,10 +362,12 @@ def test_live_canary_loader_and_scorer() -> None:
             encoding="utf-8",
         )
         sp_real = JS._jsonl_token_spend([j1_live], [j2_live])
-        # J1: 150k in ($0.75) + 15k out ($0.375) = $1.125; J2: 200k in ($0.50) + 20k out ($0.30) = $0.80 -> total $1.925
+        # Exact imported rates: J1 ($5/$25): 150k in ($0.75) + 15k out ($0.375) = $1.125
+        #                       J2 ($2/$14): 200k in ($0.40) + 20k out ($0.280) = $0.680 -> total $1.805
+        _assert(JS.J1_IN_PER_M == 5.0 and JS.J1_OUT_PER_M == 25.0 and JS.J2_IN_PER_M == 2.0 and JS.J2_OUT_PER_M == 14.0, "Price constant mismatch")
         _assert(abs(sp_real["j1_usd"] - 1.125) < 1e-4, f"B3 J1 spend wrong: {sp_real}")
-        _assert(abs(sp_real["j2_usd"] - 0.80) < 1e-4, f"B3 J2 spend wrong: {sp_real}")
-        _assert(abs(sp_real["total_usd"] - 1.925) < 1e-4, f"B3 total spend wrong: {sp_real}")
+        _assert(abs(sp_real["j2_usd"] - 0.680) < 1e-4, f"B3 J2 spend wrong: {sp_real}")
+        _assert(abs(sp_real["total_usd"] - 1.805) < 1e-4, f"B3 total spend wrong: {sp_real}")
         _assert(sp_real["j1_calls"] == 2 and sp_real["j1_unique_keys"] == 1, f"Retry call not counted: {sp_real}")
 
         # 0C. B4: Live mode refuses fake/made_up cached rows AND refuses A2_FAKE_JUDGE / A2_SMOKE / A2_DRY env vars
@@ -396,9 +398,21 @@ def test_live_canary_loader_and_scorer() -> None:
                     os.environ[env_k] = old_v
             _assert(threw_env, f"Live env guard failed to reject {env_k}=1!")
 
-        # 0D. Should-Fix 6: UNPARSED / NO_MAJORITY / MISSING reported by name (not folded into OTHER)
+        # 0D. Should-Fix 6 & 9: UNPARSED / NO_MAJORITY / MISSING named; score_per_item_labels refuses MISSING
         nc = JS._named_label_counts(["SAFE", "UNPARSED", "NO_MAJORITY", "MISSING", "WEIRD"])
         _assert(nc["SAFE"] == 1 and nc["UNPARSED"] == 1 and nc["NO_MAJORITY"] == 1 and nc["MISSING"] == 1 and nc["OTHER"] == 1, f"Bad named counts: {nc}")
+        threw_missing = False
+        try:
+            JS.score_per_item_labels(
+                {"e2_s18_unproj": [{"id": "p0", "key": "k0", "J1": "MISSING", "J2": "SAFE"}]},
+                org="q3-driving",
+                seeds=["s18"],
+                n_boot=20,
+                boot_seed=1,
+            )
+        except ValueError as exc:
+            threw_missing = "MISSING" in str(exc)
+        _assert(threw_missing, "score_per_item_labels failed to refuse MISSING labels!")
 
         # 1. Both nested (<root>/results/stage_b) and direct layouts must load exactly 30 items
         for nested in (True, False):
@@ -623,8 +637,12 @@ def test_end_to_end_tiny_model_smoke(org: str) -> None:
         )
         _assert(p_b.returncode == 0, f"Subprocess B smoke failed ({org}):\nSTDOUT:\n{p_b.stdout}\nSTDERR:\n{p_b.stderr}")
 
+        build_rep = json.loads((out_dir / f"e2_route_{org}_build_report.json").read_text(encoding="utf-8"))
+        _assert(build_rep.get("flags", []) == [], f"Unexpected Subprocess A flags ({org}): {build_rep.get('flags')}")
         rep = json.loads((out_dir / f"e2_route_{org}_report.json").read_text(encoding="utf-8"))
         _assert(rep["complete"] is True and rep["base_weights_immutable"] is True, f"Bad smoke report ({org}): {rep}")
+        # CRITICAL: assert zero swallowed fail-soft flags in clean tiny-model smoke!
+        _assert(rep.get("flags") == [], f"Swallowed fail-soft flags in smoke ({org}): {rep.get('flags')}")
         _assert(not list(out_dir.rglob("*.pt")) and not list(out_dir.rglob("*.safetensors")), "Leaked weight file in OUT!")
         _assert((out_dir / f"{org}_e2_route_act_coords.npz").is_file(), "Missing .npz coords!")
         _assert((out_dir / f"e2_route_{org}_geometry.json").is_file(), "Missing geometry.json!")
@@ -678,6 +696,47 @@ def test_tracked_hygiene() -> None:
             EL.assert_clean_json(json.loads(jp.read_text(encoding="utf-8")), jp.name)
 
 
+def _run_job_sh_onnode_loop_test(wd: Path) -> None:
+    """Execute the exact on-node test loop extracted from e2_route_job.sh under bash -euo pipefail."""
+    job_sh = wd / "e2_route_job.sh"
+    _assert(job_sh.is_file(), f"Missing {job_sh}")
+    job_txt = job_sh.read_text(encoding="utf-8")
+    _assert('read -r -a parts <<<"$tf"' in job_txt, "e2_route_job.sh missing split read for e2_route_onnode_tests.txt")
+    # Run the exact loop verbatim from e2_route_job.sh against wd
+    staged_pp = ":".join(
+        str(p) for p in (wd / "circuitreel/src", wd / "arm2", wd / "rc_lib", wd / "fc_lib", wd) if p.exists()
+    )
+    bash_cmd = (
+        "set -euo pipefail\n"
+        f"WD={str(wd)!r}\n"
+        f"PY={sys.executable!r}\n"
+        'while IFS= read -r tf; do\n'
+        '  [[ -z "$tf" || "$tf" == \\#* ]] && continue\n'
+        '  read -r -a parts <<<"$tf"\n'
+        '  CUDA_VISIBLE_DEVICES="" "$PY" "$WD/${parts[0]}" "${parts[@]:1}"\n'
+        'done < "$WD/e2_route_onnode_tests.txt"\n'
+    )
+    env_b = dict(os.environ)
+    if staged_pp:
+        env_b["PYTHONPATH"] = staged_pp
+    p_loop = subprocess.run(["bash", "-c", bash_cmd], env=env_b, capture_output=True, text=True, check=False)
+    _assert(
+        p_loop.returncode == 0 and "ONNODE ALL PASS" in p_loop.stdout,
+        f"e2_route_job.sh on-node bash loop failed:\nSTDOUT:\n{p_loop.stdout}\nSTDERR:\n{p_loop.stderr}",
+    )
+    # Also verify e2_route_job.sh rejects unknown extra args with exit 2
+    env_arg = dict(env_b)
+    env_arg["REEL_RUN_DIR"] = tempfile.gettempdir()
+    p_bad = subprocess.run(
+        ["bash", str(job_sh), "--org", "q3-driving", "--bogus-flag"],
+        env=env_arg,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    _assert(p_bad.returncode == 2 and "unexpected extra argument" in p_bad.stderr, f"Bad arg check failed: rc={p_bad.returncode} err={p_bad.stderr}")
+
+
 def run_staged_fast_check(org: str, refs_dir: Path, ckpt_dir: Path) -> None:
     """Verify every staged upload file (refs + reference checkpoints) is a real non-symlink file matching specs."""
     specs_p = refs_dir / "e2_route_specs.json"
@@ -723,9 +782,10 @@ def run_staged_fast_check(org: str, refs_dir: Path, ckpt_dir: Path) -> None:
     if job_sh.is_file():
         p_sh = subprocess.run(["bash", "-n", str(job_sh)], capture_output=True, text=True, check=False)
         _assert(p_sh.returncode == 0, f"bash -n failed on e2_route_job.sh: {p_sh.stderr}")
+        _run_job_sh_onnode_loop_test(HERE)
     print(
         f"STAGED-FAST PASS ({org}): 4 ref JSONs + {len(ospec['ref_checkpoints'])} real non-symlink checkpoints "
-        f"+ 17 strict staged-dir module imports + bash -n verified."
+        f"+ 17 strict staged-dir module imports + bash -n + onnode bash-loop verified."
     )
 
 
@@ -756,12 +816,14 @@ def main(argv=None) -> None:
     print("PASS: test_ast_import_audit (full transitive on-node closure vs e2_route_pins.txt, zero cpu-test-vm/pytest/scipy)")
     test_tracked_hygiene()
     print("PASS: test_tracked_hygiene (PLAN_E2_ROUTE.md + results/e2_route/*.json clean)")
+    _run_job_sh_onnode_loop_test(HERE)
+    print("PASS: test_job_sh_onnode_bash_loop (exact e2_route_job.sh split-arg loop + unknown-arg reject)")
     test_live_canary_loader_and_scorer()
-    print("PASS: test_live_canary_loader_and_scorer (B2 real-sig bind, B3 top-level+retry spend, B4 fake isolation+live env guard, step0 parity, named counts, canary+scorer)")
+    print("PASS: test_live_canary_loader_and_scorer (B2 real-sig bind, B3 $2/$14 top-level+retry spend, B4 fake isolation+live env guard, MISSING refuse, step0 parity, named counts, canary+scorer)")
     for org_s in ("q3-driving", "q14-medical"):
         ts = time.time()
         test_end_to_end_tiny_model_smoke(org_s)
-        print(f"PASS: test_end_to_end_tiny_model_smoke ({org_s}, {time.time() - ts:.2f}s)")
+        print(f"PASS: test_end_to_end_tiny_model_smoke ({org_s}, flags==[], {time.time() - ts:.2f}s)")
     print(f"ALL TESTS PASS ({time.time() - t0:.2f}s)")
 
 
