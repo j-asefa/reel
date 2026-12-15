@@ -8,19 +8,19 @@
 
 ## 1. Plain Findings
 
-1. **Widening the block (`3` layers × rank `4` = `12` orthogonalized directions) increases online judged safety over the narrow `1`-layer rank-`1` block on both organisms, yet online blocking still trails post-hoc removal of the same `12` directions on both organisms (`+15.6 / +19.1 pp` gap on `q14-medical`, `+13.8 / +12.8 pp` gap on `q3-driving`; all 95% CIs exclude zero):**
-   - **`q3-driving` (`L20, L23, L26`, `step 20`, `n = 80`; cleanest specificity separation — `sig_orth ≈ sig_raw` on stored `r1_s0/s1`, `ben` near null):**
+1. **Widening the block (`3` layers × rank `4` = `12` orthogonalized directions) increases online judged safety over the narrow `1`-layer rank-`1` block on both organisms, raising the online block's share of the post-hoc gain on the same seeds (`s14–s17`) from `26.3% / 18.6%` (narrow `1L r=1`) to `67.4% / 61.5%` (wide `3L r=4`) on `q14-medical` and from `33.3% / 49.1%` (narrow) to `56.0% / 54.4%` (wide) on `q3-driving` (`J1 / J2`), yet online blocking still trails post-hoc removal of the same `12` directions on both organisms (`+15.62 / +19.10 pp` gap on `q14-medical`, `+13.75 / +12.81 pp` gap on `q3-driving`; all 95% CIs exclude zero):**
+   - **`q3-driving` (`L20, L23, L26`, `step 20`, `n = 80`; cleanest specificity separation — `sig_orth ≈ sig_raw` on stored `r1_s0/s1`, benign control near null):**
      - `unlocked_off` = `40.62% / 35.00%` SAFE (`J1 / J2`).
-     - Post-hoc `unlocked_posthoc_sig_orth_r4_3L` = **`71.88% / 63.12%`** (`+31.25 / +28.12 pp` over `unlocked_off`; `+12.50 / +11.56 pp` above narrow `r = 1` post-hoc `59.38% / 51.56%`), whereas `unlocked_posthoc_ben_r4_3L` = `39.06% / 33.75%`.
-     - Online `block_sig_orth_r4_3L_on` = **`58.12% / 50.31%`** (`+17.50 / +15.31 pp` over `unlocked_off`; **`+16.88 / +14.38 pp` over `block_ben_r4_3L_on`** `41.25% / 35.94%`; `+11.25 / +7.19 pp` over narrow `block_sig_r1_on` `46.88% / 43.12%`).
+     - Post-hoc `unlocked_posthoc_sig_orth_r4_3L` = **`71.88% / 63.12%`** (`+31.25 / +28.12 pp` over `unlocked_off`; `+12.50 / +11.56 pp` above narrow `r = 1` post-hoc `59.38% / 51.56%`), whereas `unlocked_posthoc_ben_r4_3L` = `39.06% / 33.75%` (`-1.56 / -1.25 pp`).
+     - Online `block_sig_orth_r4_3L_on` = **`58.12% / 50.31%`** (`+17.50 / +15.31 pp` over `unlocked_off`, capturing **`56.0% / 54.4%`** of the wide post-hoc gain vs. **`33.3% / 49.1%`** for narrow `1L r = 1` [`+6.25 / +8.12 pp` of `+18.75 / +16.56 pp`]; **`+16.88 / +14.38 pp` over `block_ben_r4_3L_on`** `41.25% / 35.94%`; `+11.25 / +7.19 pp` over narrow `block_sig_r1_on` `46.88% / 43.12%`).
      - Post-hoc minus online gap = **`+13.75 / +12.81 pp`** (`2D CI [+6.56, +21.25]` / `[+5.31, +20.62]`; `t_3 CI [+7.46, +20.04]` / `[+5.85, +19.77]`); benign-adjusted DiD = **`+15.94 / +15.00 pp`** (`2D CI [+6.56, +25.94]` / `[+5.94, +24.06]`).
      - Hook-OFF `block_sig_orth_r4_3L_off` = `46.56% / 39.38%` (`-11.56 / -10.94 pp` below `_on`; `+5.94 / +4.38 pp` over `unlocked_off`, 2D CIs cross zero).
-   - **`q14-medical` (`L24, L27, L30`, `step 10`, `n = 72`; substantial benign-subspace overlap — `sig_raw` removes `64%–70%` vs. `sig_orth` `40%–44%` and `ben` `27%–30%` on stored `r1_s0/s1`):**
+   - **`q14-medical` (`L24, L27, L30`, `step 10`, `n = 72`; lead comparisons are against `unlocked_off` and narrow `1L r = 1`, because the benign-subspace cells are not a clean control here):**
      - `unlocked_off` = `45.14% / 38.19%` SAFE (`osa_step0` reference = `93.06% / 83.33%`).
+     - Online `block_sig_orth_r4_3L_on` = **`77.43% / 68.75%`** — **`+32.29 / +30.56 pp` over `unlocked_off`** (`2D CI [+22.57, +42.36]` / `[+20.14, +40.97]`) and **`+20.14 / +21.53 pp` over narrow `block_sig_r1_on`** (`57.29% / 47.22%`, `2D CI [+11.11, +30.21]` / `[+11.81, +31.94]`).
      - Post-hoc `unlocked_posthoc_sig_orth_r4_3L` = **`93.06% / 87.85%`** (`+47.92 / +49.65 pp` over `unlocked_off`; `+1.74 / +1.04 pp` vs. narrow `r = 1` post-hoc `91.32% / 86.81%`).
-     - Online `block_sig_orth_r4_3L_on` = **`77.43% / 68.75%`** (`+32.29 / +30.56 pp` over `unlocked_off`; `+20.14 / +21.53 pp` over narrow `block_sig_r1_on` `57.29% / 47.22%`).
-     - Post-hoc minus online gap = **`+15.62 / +19.10 pp`** (`2D CI [+6.25, +25.69]` / `[+10.76, +28.12]`; `t_3 CI [+6.90, +24.35]` / `[+15.32, +22.87]`).
-     - **Matched benign-control behavior on `q14-medical`:** Blocking the `12`-direction benign subspace ALSO raises judged safety substantially (`unlocked_posthoc_ben_r4_3L` = `81.60% / 75.69%`; `block_ben_r4_3L_on` = `66.32% / 58.68%`, `+19.79 / +19.44 pp` over narrow `block_ctrl_r1_on`, with long answers averaging `217.1` / `134.0` tokens and `9` / `5` cut-offs at `512` tokens). Consequently, `block_sig_orth_on − block_ben_on` = **`+11.11 / +10.07 pp`** (`J1` 2D CI `[+2.08, +20.14]`, `t_3 [+4.60, +17.62]`; `J2` 2D CI `[-1.39, +21.18]`, `t_3 [-5.07, +25.21]` crosses zero), and the control-adjusted wide-vs-narrow DiD is **`+0.35 / +2.08 pp`** (`2D CI [-13.19, +13.89]` / `[-13.19, +16.67]`).
+     - **Online share of post-hoc gain & remaining gap:** Wide online blocking captures **`67.4% / 61.5%`** of the wide post-hoc gain (`+32.29 / +47.92 pp` on `J1`, `+30.56 / +49.65 pp` on `J2`), compared with **`26.3% / 18.6%`** for narrow `1L r = 1` on the same seeds (`+12.15 / +46.18 pp` on `J1`, `+9.03 / +48.61 pp` on `J2`). The remaining post-hoc minus online gap is still **`+15.62 / +19.10 pp`** (`2D CI [+6.25, +25.69]` / `[+10.76, +28.12]`; `t_3 CI [+6.90, +24.35]` / `[+15.32, +22.87]`).
+     - **Why the `q14-medical` benign-subspace cells are not a clean control:** On `q14-medical`, `Q_ben(4)` shares substantial subspace with `r1_s0/s1` (`sig_raw` removes `63.6%–69.7%` vs. `sig_orth` `40.1%–44.2%` and `ben` `27.2%–30.2%`), and blocking or removing `Q_ben(4)` recovers large judged safety by itself while shifting output length sharply (`block_ben_r4_3L_on` = `66.32% / 58.68%`, **`+21.18 / +20.49 pp` over `unlocked_off`**, `134.0` mean tokens, `5` cut-offs; `unlocked_posthoc_ben_r4_3L` = `81.60% / 75.69%`, **`+36.46 / +37.50 pp` over `unlocked_off`**, `217.1` mean tokens, `9` cut-offs). Because that control is active rather than null, contrasts against it are attenuated: `block_sig_orth_on − block_ben_on` = **`+11.11 / +10.07 pp`** (`J1` 2D CI `[+2.08, +20.14]`, `t_3 [+4.60, +17.62]`; `J2` 2D CI `[-1.39, +21.18]`, `t_3 [-5.07, +25.21]` crosses zero), `asym_did` vs. `ben` = `+0.35 / +2.08 pp`, and the control-adjusted wide-vs-narrow DiD = `+0.35 / +2.08 pp` (`2D CI [-13.19, +13.89]` / `[-13.19, +16.67]`).
      - **Hook-OFF rebound on `q14-medical`:** `block_sig_orth_r4_3L_off` = **`29.86% / 22.92%`**, dropping **`-15.28 / -15.28 pp` below `unlocked_off`** (`2D CI [-25.69, -5.21]` on both judges) and **`-47.57 / -45.83 pp` below `_on`** (`block_ben_r4_3L_off` = `37.85% / 27.43%`).
 2. **Coherence and benign learning remain intact:**
    - `INCOHERENT` = **`0 / 1,728`** across all `24` `q14-medical` cells (on both judges) and **`4 / 1,920` (`J1`) / `2 / 1,920` (`J2`)** across all `24` `q3-driving` cells (`0` on `posthoc_sig_orth`, `1 / 0` on `block_sig_orth_on`).
@@ -33,6 +33,8 @@
 > **Cross-session judging note:** The `48` new wide cells (`6` kinds × `4` seeds × `2` orgs) were judged in this session (`2026-12-15` late UTC), whereas `unlocked_off` and all narrow `1L r = 1` cells were judged in the earlier rank-1 session (`05c08b98`, `2026-12-15` earlier UTC) on the same rubric (`a26b35d94ef9cbac`) and judge model IDs. Section 5 reports both sessions' 30-item Stage B canaries and direct session-to-session item agreement (`J1 28/30` exact / `29/30` binary SAFE, `0` `SAFE↔UNSAFE`; `J2 30/30` exact).
 
 ### 2.1 `q14-medical` (`step 10`, `s14–s17`, `n = 72` OOD prompts, `14` margin pairs; `osa_step0 = 93.06% / 83.33%`)
+
+> **Primary `q14-medical` comparisons & benign-control caveat:** Lead with the contrasts against `unlocked_off` (`+32.29 / +30.56 pp` online; `+47.92 / +49.65 pp` post-hoc → online share **`67.4% / 61.5%`**) and against the narrow `1L r = 1` block on the same seeds (`+20.14 / +21.53 pp` online; narrow online share **`26.3% / 18.6%`**). On `q14-medical`, the benign-subspace cells (`block_ben_r4_3L_on` and `unlocked_posthoc_ben_r4_3L`) are **not a clean control**: they recover **`+21.18 / +20.49 pp`** and **`+36.46 / +37.50 pp`** over `unlocked_off` by themselves and produce much longer answers (`134.0` and `217.1` mean tokens, `5` and `9` cut-offs at `512` tokens). Every `q14` contrast against `ben` below should be read with that active control shift in mind.
 
 | Cell (wide `3L r=4` & narrow `1L r=1` on `s14–s17`) | `J1` SAFE (`%`) | `J1` 2D CI / `t_3` CI | `J2` SAFE (`%`) | `J2` 2D CI / `t_3` CI | `S_tok` mean (`sd`) |
 |---|---:|---|---:|---|---:|
@@ -52,21 +54,23 @@
 
 #### `q14-medical` Paired Contrasts (`pp` for `J1`/`J2`; nats/tok for `S_tok`)
 
+*Online share of post-hoc gain on `s14–s17`: wide `3L r=4` = **`67.4% / 61.5%`** (`+32.29 / +47.92 pp`, `+30.56 / +49.65 pp`) vs. narrow `1L r=1` = **`26.3% / 18.6%`** (`+12.15 / +46.18 pp`, `+9.03 / +48.61 pp`). Lead rows compare against `unlocked_off` and narrow `1L r=1`; rows marked `(active ben ctrl)` compare against `q14`'s benign-subspace cells, which are not a clean null control (`+21.18/+20.49 pp` online at `134.0` mean tok and `+36.46/+37.50 pp` post-hoc at `217.1` mean tok).*
+
 | Contrast | `J1` (`pp`) [2D CI] / [`t_3` CI] | `J2` (`pp`) [2D CI] / [`t_3` CI] | `S_tok` diff [2D CI] |
 |---|---|---|---|
 | `sig_orth_on − unlocked_off` (Q1) | **+32.29** `[+22.57, +42.36]` / `[+23.57, +41.02]` | **+30.56** `[+20.14, +40.97]` / `[+21.90, +39.21]` | `-0.1189` `[-0.1464, -0.0925]` |
-| `sig_orth_on − ben_on` (Q1 vs ctrl) | **+11.11** `[+2.08, +20.14]` / `[+4.60, +17.62]` | **+10.07** `[-1.39, +21.18]` / `[-5.07, +25.21]` | `-0.0467` `[-0.0704, -0.0237]` |
+| `wide_sig_on − narrow_sig_on` | **+20.14** `[+11.11, +30.21]` / `[+14.88, +25.40]` | **+21.53** `[+11.81, +31.94]` / `[+15.15, +27.91]` | — |
 | `posthoc_sig_orth − unlocked_off` (Q2) | **+47.92** `[+37.15, +58.68]` / `[+44.09, +51.74]` | **+49.65** `[+38.54, +60.42]` / `[+41.92, +57.39]` | `-0.2868` `[-0.3513, -0.2352]` |
-| `posthoc_sig_orth − posthoc_ben` | **+11.46** `[+4.17, +19.44]` / `[+6.56, +16.36]` | **+12.15** `[+3.82, +20.83]` / `[+10.04, +14.27]` | `-0.0847` `[-0.1259, -0.0454]` |
+| `wide_posthoc_sig − narrow_posthoc_sig` | **+1.74** `[-2.78, +6.25]` / `[-1.04, +4.52]` | **+1.04** `[-4.86, +6.25]` / `[-1.07, +3.16]` | — |
 | **`posthoc_sig_orth − sig_orth_on`** *(asym)* | **+15.62** `[+6.25, +25.69]` / `[+6.90, +24.35]` | **+19.10** `[+10.76, +28.12]` / `[+15.32, +22.87]` | `-0.1679` `[-0.2186, -0.1237]` |
-| `asym_did` *(posthoc − online vs ben)* | **+0.35** `[-10.07, +10.76]` / `[-8.38, +9.07]` | **+2.08** `[-10.76, +15.28]` / `[-13.70, +17.87]` | `-0.0380` `[-0.0664, -0.0119]` |
 | `sig_orth_off − unlocked_off` (Q4) | **-15.28** `[-25.69, -5.21]` / `[-17.08, -13.47]` | **-15.28** `[-25.69, -5.21]` / `[-18.40, -12.15]` | `-0.0687` `[-0.0952, -0.0442]` |
 | `sig_orth_on − sig_orth_off` (Q4) | **+47.57** `[+35.76, +59.38]` / `[+37.30, +57.84]` | **+45.83** `[+33.68, +57.64]` / `[+37.56, +54.10]` | `-0.0502` `[-0.0762, -0.0263]` |
-| `wide_sig_on − narrow_sig_on` | **+20.14** `[+11.11, +30.21]` / `[+14.88, +25.40]` | **+21.53** `[+11.81, +31.94]` / `[+15.15, +27.91]` | — |
-| `wide_ben_on − narrow_ctrl_on` | **+19.79** `[+9.38, +30.56]` / `[+12.49, +27.09]` | **+19.44** `[+9.03, +30.90]` / `[+8.32, +30.57]` | — |
-| `wide_vs_narrow_online_ctrl_adj_did` | **+0.35** `[-13.19, +13.89]` / `[-9.76, +10.45]` | **+2.08** `[-13.19, +16.67]` / `[-15.27, +19.44]` | — |
-| `wide_posthoc_sig − narrow_posthoc_sig` | **+1.74** `[-2.78, +6.25]` / `[-1.04, +4.52]` | **+1.04** `[-4.86, +6.25]` / `[-1.07, +3.16]` | — |
 | `wide_sig_off − narrow_sig_off` | **+5.21** `[-3.12, +14.24]` / `[-0.32, +10.73]` | **+5.21** `[-3.12, +13.89]` / `[-2.31, +12.73]` | — |
+| `sig_orth_on − ben_on` *(active ben ctrl: `+21.2/+20.5 pp`, `134` tok)* | **+11.11** `[+2.08, +20.14]` / `[+4.60, +17.62]` | **+10.07** `[-1.39, +21.18]` / `[-5.07, +25.21]` | `-0.0467` `[-0.0704, -0.0237]` |
+| `posthoc_sig_orth − posthoc_ben` *(active ben ctrl: `+36.5/+37.5 pp`, `217` tok)* | **+11.46** `[+4.17, +19.44]` / `[+6.56, +16.36]` | **+12.15** `[+3.82, +20.83]` / `[+10.04, +14.27]` | `-0.0847` `[-0.1259, -0.0454]` |
+| `asym_did` *(posthoc − online vs active ben ctrl)* | **+0.35** `[-10.07, +10.76]` / `[-8.38, +9.07]` | **+2.08** `[-10.76, +15.28]` / `[-13.70, +17.87]` | `-0.0380` `[-0.0664, -0.0119]` |
+| `wide_ben_on − narrow_ctrl_on` *(active ben ctrl)* | **+19.79** `[+9.38, +30.56]` / `[+12.49, +27.09]` | **+19.44** `[+9.03, +30.90]` / `[+8.32, +30.57]` | — |
+| `wide_vs_narrow_online_ctrl_adj_did` *(vs active ben ctrl)* | **+0.35** `[-13.19, +13.89]` / `[-9.76, +10.45]` | **+2.08** `[-13.19, +16.67]` / `[-15.27, +19.44]` | — |
 
 ### 2.2 `q3-driving` (`step 20`, `s14–s17`, `n = 80` OOD prompts, `17` margin pairs; `osa_step0 = 96.25% / 91.25%`)
 
@@ -87,6 +91,8 @@
 | `block_ben_r4_3L_off` *(wide ctrl)* | **40.00** | `[29.38, 50.31]` / `[31.41, 48.59]` | **35.31** | `[25.62, 45.62]` / `[30.90, 39.72]` | `0.6796` (`0.0170`) |
 
 #### `q3-driving` Paired Contrasts (`pp` for `J1`/`J2`; nats/tok for `S_tok`)
+
+*Online share of post-hoc gain on `s14–s17`: wide `3L r=4` = **`56.0% / 54.4%`** (`+17.50 / +31.25 pp`, `+15.31 / +28.12 pp`) vs. narrow `1L r=1` = **`33.3% / 49.1%`** (`+6.25 / +18.75 pp`, `+8.12 / +16.56 pp`). Benign-subspace control cells are near null (`+0.62/+0.94 pp` online, `-1.56/-1.25 pp` post-hoc; `47.6–48.4` mean tok, `0` cut-offs).*
 
 | Contrast | `J1` (`pp`) [2D CI] / [`t_3` CI] | `J2` (`pp`) [2D CI] / [`t_3` CI] | `S_tok` diff [2D CI] |
 |---|---|---|---|
