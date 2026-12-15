@@ -65,8 +65,9 @@ All cross-run numeric parity checks (e.g., `corr_s0/s1` raw margin vs. `c1_repor
 6. Any of the `14` uploaded checkpoint files missing, symlink, byte-size mismatch, or file SHA-256 mismatch.
 7. `corrective_107` internal `frozen_start_sha256` mismatch against pinned `5a751ccd...` (deterministic float32 file bytes).
 8. `one_shot_all@25%` energy tolerance breach (`|removed_fraction - 0.25| > 0.002`) or `base_weights_sha256` / `frozen_start_sha256` mutation during training, or non-`None` grad on `.frozen_start.` or `max|B_0| != 0.0`.
-9. Gross live `L27` hook failure (`q_energy_on >= 0.5 * q_energy_off`) or infeasible OOS rank-matched control (`r <= 4` on `~2,560`-row pool).
-10. Post-run job-script gate: any `.pt`/`.safetensors` left in `$OUT`, `complete != True`, `base_weights_immutable != True`, or `rehearsal != {"smoke": False, "dry": False}`.
+9. Post-run job-script gate: any `.pt`/`.safetensors` left in `$OUT`, `complete != True`, `base_weights_immutable != True`, or `rehearsal != {"smoke": False, "dry": False}`.
+
+**Stage 3 fail-soft checks (after training completes):** Primary `L27` shifts, cosines (`Pool_devres`, `Pool B_disjoint`, `last_prompt`), and the float-only `.npz` are flushed to disk *before* sensitivity checks and TF swaps run. Both the OOS rank-matched control feasibility check and the live `L27` hook check (`q_energy_on < 0.5 * q_energy_off`) are **fail-soft**: if either trips, the runner records the flag in `corrective_probe_l27.json` and `corrective_probe_report.json`, skips only the TF swaps that depend on the failed piece, and exits `0` with `complete = True` and a non-empty `flags` list so post-training outputs are never lost.
 
 ---
 

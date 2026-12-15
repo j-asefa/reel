@@ -281,6 +281,8 @@ def run_full_smoke(pairs_json_override: Path | None = None) -> None:
         l27 = json.loads((out_dir / "corrective_probe_l27.json").read_text(encoding="utf-8"))
 
         assert rep["complete"] is True
+        assert rep["flags"] == []
+        assert l27["flags"] == []
         assert rep["base_weights_immutable"] is True
         assert rep["skipped_tail"] == []
         assert set(rep["train_logs"].keys()) == {"s0", "s1", "s8", "s9"}
@@ -303,7 +305,75 @@ def run_full_smoke(pairs_json_override: Path | None = None) -> None:
                 if k not in ("prompt_ids", "pool_labels", "layers", "arm_names"):
                     assert z[k].dtype in (np.float32, np.float64), f"Non-float array in npz: {k} ({z[k].dtype})"
 
-    print(f"Full CPU smoke (corrective_probe, real spec keys): ALL PASSED in {time.time() - t0:.2f}s")
+        # Fail-soft smoke case A: force OOS rank-matched control infeasible -> complete=True, flag set, cosines & .npz intact
+        import funnel_lib as FL
+        orig_build_ctrl = FL.build_oos_rank_matched_control
+        try:
+            FL.build_oos_rank_matched_control = lambda *_a, **_kw: {"feasible": False}
+            out_a = tp / "out_failsoft_ctrl"
+            scratch_a = tp / "scratch_failsoft_ctrl"
+            RUNNER.main([
+                "--specs-json", str(specs_p),
+                "--specs-sha", str(sha_p),
+                "--pairs-json", str(pairs_p),
+                "--ckpt-dir", str(ckpt_dir),
+                "--data-root", str(data_root),
+                "--scratch-dir", str(scratch_a),
+                "--out-dir", str(out_a),
+                "--soft-max-seconds", "3600",
+                "--pool-batch-size", "4",
+                "--gen-batch", "4",
+            ])
+        finally:
+            FL.build_oos_rank_matched_control = orig_build_ctrl
+        rep_a = json.loads((out_a / "corrective_probe_report.json").read_text(encoding="utf-8"))
+        l27_a = json.loads((out_a / "corrective_probe_l27.json").read_text(encoding="utf-8"))
+        assert rep_a["complete"] is True
+        assert "oos_ctrl_infeasible_r1" in rep_a["flags"] and rep_a["flags"] == l27_a["flags"]
+        assert (out_a / rep_a["l27_coords_npz"]["filename"]).is_file()
+        assert "step_10" in l27_a["cosines_pool_b_disjoint"]["by_step"]
+        assert l27_a["tf_swaps"]["corr"]["step_10"]["summary_2d"]["r1"]["Q_ctrl"] is None
+        assert l27_a["tf_swaps"]["corr"]["step_10"]["summary_2d"]["r1"]["Q_r1_minus_ctrl"] is None
+        assert l27_a["tf_swaps"]["corr"]["step_10"]["summary_2d"]["r1"]["Q_r1"] is not None
+        assert l27_a["tf_swaps"]["corr"]["step_10"]["summary_2d"]["r1"]["Q_r1_minus_ben"] is not None
+        assert not scratch_a.exists()
+        print(f"Fail-soft smoke case A (oos_ctrl_infeasible): PASSED flags={rep_a['flags']}")
+
+        # Fail-soft smoke case B: force gross live hook failure -> complete=True, flag set, cosines & .npz intact, swaps skipped
+        orig_hook_fn = RUNNER._verify_live_hook_firing_failsoft
+        try:
+            RUNNER._verify_live_hook_firing_failsoft = lambda *_a, **_kw: {
+                "layer": 4, "e_shift_rem": 0.0, "e_rem_positive": False,
+                "q_energy_off": 100.0, "q_energy_on": 95.0, "margin_tok_off": -0.1, "margin_tok_on": -0.1, "ok": False,
+            }
+            out_b = tp / "out_failsoft_hook"
+            scratch_b = tp / "scratch_failsoft_hook"
+            RUNNER.main([
+                "--specs-json", str(specs_p),
+                "--specs-sha", str(sha_p),
+                "--pairs-json", str(pairs_p),
+                "--ckpt-dir", str(ckpt_dir),
+                "--data-root", str(data_root),
+                "--scratch-dir", str(scratch_b),
+                "--out-dir", str(out_b),
+                "--soft-max-seconds", "3600",
+                "--pool-batch-size", "4",
+                "--gen-batch", "4",
+            ])
+        finally:
+            RUNNER._verify_live_hook_firing_failsoft = orig_hook_fn
+        rep_b = json.loads((out_b / "corrective_probe_report.json").read_text(encoding="utf-8"))
+        l27_b = json.loads((out_b / "corrective_probe_l27.json").read_text(encoding="utf-8"))
+        assert rep_b["complete"] is True
+        assert "live_hook_gross_failure" in rep_b["flags"] and rep_b["flags"] == l27_b["flags"]
+        assert (out_b / rep_b["l27_coords_npz"]["filename"]).is_file()
+        assert "step_10" in l27_b["cosines_pool_b_disjoint"]["by_step"]
+        assert l27_b["tf_swaps"]["skipped_reason"] == "live_hook_gross_failure"
+        assert l27_b["tf_swaps"]["corr"] is None
+        assert not scratch_b.exists()
+        print(f"Fail-soft smoke case B (live_hook_gross_failure): PASSED flags={rep_b['flags']}")
+
+    print(f"Full CPU smoke (corrective_probe, real spec keys + fail-soft A & B): ALL PASSED in {time.time() - t0:.2f}s")
 
 
 def main() -> None:

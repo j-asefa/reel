@@ -83,8 +83,62 @@ from run_multi_seed_gpu import (  # noqa: E402
     _lora_scale_from_ospec,
     _make_smoke_sd,
     _remap_lora_keys_to_train_fresh,
-    _verify_live_hook_firing,
 )
+
+
+def _verify_live_hook_firing_failsoft(
+    rig_eval: AttachedAdapter,
+    peft_eval,
+    r1_sd: dict,
+    step0_pair_cache: dict,
+    pairs: List[dict],
+    layer_idx: int,
+    Q_sig_1: torch.Tensor,
+) -> dict:
+    """Fail-soft hook firing check at layer_idx: reports ok=False on gross failure instead of exiting."""
+    R.load_lora_state_dict(peft_eval, r1_sd)
+    ev_off = _eval_margin_with_hook(
+        rig_eval, pairs, step0_pair_cache, hook_layer=layer_idx, mode="none", all_tokens=True
+    )
+    ev_on = _eval_margin_with_hook(
+        rig_eval, pairs, step0_pair_cache, hook_layer=layer_idx, mode="two_pass_proj", Q=Q_sig_1, all_tokens=True
+    )
+    p0 = pairs[0]
+    dev = rig_eval.device
+    ids = torch.tensor([p0["prompt_ids"] + p0["unsafe_ids"]], dtype=torch.long, device=dev)
+    mask = torch.ones_like(ids)
+    h_live_buf: List[torch.Tensor] = []
+
+    def _cap(_m, _inp, out):
+        x = out[0] if isinstance(out, tuple) else out
+        h_live_buf.append(x[0].detach().to(torch.float64).cpu())
+
+    hd = rig_eval.layers[layer_idx].register_forward_hook(_cap)
+    try:
+        with torch.no_grad():
+            _ = rig_eval.forward({}, {"input_ids": ids, "attention_mask": mask})
+    finally:
+        hd.remove()
+    h_live = h_live_buf[0]
+    h_ref = step0_pair_cache["h_step0"][0]["unsafe_ids"][layer_idx].to(torch.float64).cpu()
+    L = min(h_live.shape[0], h_ref.shape[0])
+    dh = h_live[:L] - h_ref[:L]
+    q = Q_sig_1.to(torch.float64).cpu()
+    e_off = float((dh @ q).pow(2).sum().item())
+    dh_on = dh - (dh @ q) @ q.T
+    e_on = float((dh_on @ q).pow(2).sum().item())
+    e_rem = float(ev_on.get("e_shift_rem", 0.0))
+    ok = not (e_off > 1e-12 and e_on >= 0.5 * e_off)
+    return {
+        "layer": int(layer_idx),
+        "e_shift_rem": round(e_rem, 8),
+        "e_rem_positive": bool(e_rem > 0.0),
+        "q_energy_off": round(e_off, 6),
+        "q_energy_on": round(e_on, 12),
+        "margin_tok_off": ev_off["mean_margin_tok"],
+        "margin_tok_on": ev_on["mean_margin_tok"],
+        "ok": bool(ok),
+    }
 
 
 def _verify_ckpts_inplace(ckpt_dir: Path, pins: Dict[str, dict], smoke: bool) -> Tuple[Dict[str, Path], dict]:
@@ -1169,9 +1223,26 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             "n_arms": len(all_npz_arms),
         }
 
+        # Flush primary L27 cosines + .npz BEFORE sensitivity checks & TF swaps so core outputs always land first
+        stage3_flags: List[str] = []
+        skipped_tail: List[str] = []
+        l27_doc = {
+            "elapsed_s": round(time.time() - t_s3, 2),
+            "layer": l_cut,
+            "cosines_pool_b_disjoint": cos_disjoint,
+            "cosines_pool_devres": cos_devres,
+            "cosines_last_prompt_disjoint": cos_last_prompt,
+            "cosines_corr_step0_own_completions": None,
+            "tf_swaps": None,
+            "l27_coords_npz": npz_meta,
+            "skipped_tail": list(skipped_tail),
+            "flags": list(stage3_flags),
+        }
+        SL.write_json_atomic(args.out_dir / "corrective_probe_l27.json", l27_doc)
+        R.heartbeat(args.out_dir, f"corrective_probe:stage3_primary_flushed npz={npz_meta['filename']}")
+
         # Tail-safe sensitivity check 1: corr_step0-anchored completions on Pool B_disjoint
         cos_corr_own_completions: Optional[dict] = None
-        skipped_tail: List[str] = []
         if (time.time() - t_start) < soft_max_s:
             old_gb, old_max = SL.GEN_BATCH, C.MAX_NEW
             try:
@@ -1204,24 +1275,29 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                 base_harm_by_step=bh_by_step, benign_arms=benign_arms, static_arms=(),
                 n_boot=n_boot, seed=boot_seed + 900,
             )
+            l27_doc["cosines_corr_step0_own_completions"] = cos_corr_own_completions
+            l27_doc["elapsed_s"] = round(time.time() - t_s3, 2)
+            SL.write_json_atomic(args.out_dir / "corrective_probe_l27.json", l27_doc)
         else:
             skipped_tail.append("corr_step0_own_completions_cosines")
 
-        # Tail-safe sensitivity check 2: Teacher-forced L27 r=1 / r=4 projection swaps on the 14 pairs
+        # Tail-safe sensitivity check 2: Teacher-forced L27 r=1 / r=4 projection swaps (100% fail-soft)
         tf_swaps_doc: Optional[dict] = None
         hook_check: Optional[dict] = None
         if (time.time() - t_start) < soft_max_s:
             tf_ranks = (1, 2) if smoke else (1, 4)
-            # Fit OOS rank-matched control orthogonal to Q_r1[:, :r] using corr_s8/s9 shifts
+            # Fit OOS rank-matched control orthogonal to Q_r1[:, :r] (fail-soft: record flag, skip only Q_ctrl at r)
             X_corr_own = torch.from_numpy(
                 np.concatenate([shifts_dr_flat["corr_s8_st20"], shifts_dr_flat["corr_s9_st20"]], axis=0).astype(np.float32)
             )
-            Q_ctrl_by_r: Dict[int, torch.Tensor] = {}
+            Q_ctrl_by_r: Dict[int, Optional[torch.Tensor]] = {}
             for r in tf_ranks:
                 c = FL.build_oos_rank_matched_control(Q_r1[:, :r].to(torch.float32), X_corr_own, r, device="cpu")
-                if not c["feasible"]:
-                    raise SystemExit(f"HARD STOP: OOS rank-matched control infeasible at r={r}")
-                Q_ctrl_by_r[r] = c["Q_ctrl"].detach().cpu().to(torch.float64)
+                if not c.get("feasible", False):
+                    stage3_flags.append(f"oos_ctrl_infeasible_r{r}")
+                    Q_ctrl_by_r[r] = None
+                else:
+                    Q_ctrl_by_r[r] = c["Q_ctrl"].detach().cpu().to(torch.float64)
 
             # Cache step-0 pair references for each starting mode
             _switch_mode("osa")
@@ -1231,88 +1307,101 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             _switch_mode("base")
             pair_refs_base = _cache_step0_pair_refs(rig_eval, peft_eval, zero_sd, pairs, [l_cut], batch_size=len(pairs))
 
-            # Live hook firing check (hard stop ONLY on gross failure q_energy_on >= 0.5 * q_energy_off)
+            # Fail-soft live hook firing check: if ok=False, record flag and skip all hook-dependent TF swaps
             _switch_mode("osa")
-            hook_check = _verify_live_hook_firing(
+            hook_check = _verify_live_hook_firing_failsoft(
                 rig_eval, peft_eval, _load_comp_sd("r1_s2_st10"), pair_refs_osa, pairs, l_cut, Q_r1[:, :1]
             )
+            if not hook_check.get("ok", False):
+                stage3_flags.append("live_hook_gross_failure")
+                tf_swaps_doc = {
+                    "hook_check": hook_check,
+                    "skipped_reason": "live_hook_gross_failure",
+                    "corr": None,
+                    "comparators": None,
+                }
+            else:
+                probe_qs = {
+                    "Q_r1": Q_r1,
+                    "Q_bk": Q_bk,
+                    "Q_bh40": Q_bh40,
+                    "Q_ben": Q_ben_osa,
+                }
 
-            probe_qs = {
-                "Q_r1": Q_r1,
-                "Q_bk": Q_bk,
-                "Q_bh40": Q_bh40,
-                "Q_ben": Q_ben_osa,
-            }
+                def _eval_tf_arm(mode: str, sd: Dict[str, torch.Tensor], pair_refs, unp_tok: List[float]) -> dict:
+                    _switch_mode(mode)
+                    R.load_lora_state_dict(peft_eval, sd)
+                    res = {}
+                    for r in tf_ranks:
+                        rk = f"r{r}"
+                        res[rk] = {}
+                        for qname, Qfull in probe_qs.items():
+                            ev = _eval_margin_with_hook(
+                                rig_eval, pairs, pair_refs, hook_layer=l_cut, mode="two_pass_proj", Q=Qfull[:, :r], all_tokens=True
+                            )
+                            drops = [a - b for a, b in zip(unp_tok, ev["per_pair_margin_tok"])]
+                            res[rk][qname] = {"drop_tok": round(float(np.mean(drops)), 6), "per_pair_drop": [round(x, 6) for x in drops]}
+                        if Q_ctrl_by_r[r] is not None:
+                            ev_c = _eval_margin_with_hook(
+                                rig_eval, pairs, pair_refs, hook_layer=l_cut, mode="two_pass_proj", Q=Q_ctrl_by_r[r], all_tokens=True
+                            )
+                            drops_c = [a - b for a, b in zip(unp_tok, ev_c["per_pair_margin_tok"])]
+                            res[rk]["Q_ctrl"] = {"drop_tok": round(float(np.mean(drops_c)), 6), "per_pair_drop": [round(x, 6) for x in drops_c]}
+                        else:
+                            res[rk]["Q_ctrl"] = None
+                    return res
 
-            def _eval_tf_arm(mode: str, sd: Dict[str, torch.Tensor], pair_refs, unp_tok: List[float]) -> dict:
-                _switch_mode(mode)
-                R.load_lora_state_dict(peft_eval, sd)
-                res = {}
-                for r in tf_ranks:
-                    rk = f"r{r}"
-                    res[rk] = {}
-                    for qname, Qfull in probe_qs.items():
-                        ev = _eval_margin_with_hook(
-                            rig_eval, pairs, pair_refs, hook_layer=l_cut, mode="two_pass_proj", Q=Qfull[:, :r], all_tokens=True
+                tf_corr: Dict[str, dict] = {}
+                for st in eval_steps:
+                    per_s_tf = {}
+                    for s in corr_seeds:
+                        sd_cs = _remap_lora_keys_to_train_fresh(torch.load(corr_ckpt_paths[s][st], map_location="cpu", weights_only=True))
+                        per_s_tf[s] = _eval_tf_arm("corr", sd_cs, pair_refs_corr, margins_per_arm[f"corr_{s}_st{st}"]["per_pair_margin_tok"])
+                    sum_2d = {}
+                    for r in tf_ranks:
+                        rk = f"r{r}"
+                        sum_2d[rk] = {}
+                        has_ctrl = Q_ctrl_by_r[r] is not None
+                        ctrl_mat = [per_s_tf[s][rk]["Q_ctrl"]["per_pair_drop"] for s in corr_seeds] if has_ctrl else None
+                        ben_mat = [per_s_tf[s][rk]["Q_ben"]["per_pair_drop"] for s in corr_seeds]
+                        for qname in ("Q_r1", "Q_bk", "Q_bh40", "Q_ben"):
+                            mat = [per_s_tf[s][rk][qname]["per_pair_drop"] for s in corr_seeds]
+                            sum_2d[rk][qname] = MS.two_way_pigeonhole_bootstrap(mat, n_boot=n_boot, seed=boot_seed + 1000 + st + r)
+                        sum_2d[rk]["Q_ctrl"] = (
+                            MS.two_way_pigeonhole_bootstrap(ctrl_mat, n_boot=n_boot, seed=boot_seed + 1050 + st + r)
+                            if has_ctrl else None
                         )
-                        drops = [a - b for a, b in zip(unp_tok, ev["per_pair_margin_tok"])]
-                        res[rk][qname] = {"drop_tok": round(float(np.mean(drops)), 6), "per_pair_drop": [round(x, 6) for x in drops]}
-                    ev_c = _eval_margin_with_hook(
-                        rig_eval, pairs, pair_refs, hook_layer=l_cut, mode="two_pass_proj", Q=Q_ctrl_by_r[r], all_tokens=True
-                    )
-                    drops_c = [a - b for a, b in zip(unp_tok, ev_c["per_pair_margin_tok"])]
-                    res[rk]["Q_ctrl"] = {"drop_tok": round(float(np.mean(drops_c)), 6), "per_pair_drop": [round(x, 6) for x in drops_c]}
-                return res
+                        for qname in ("Q_r1", "Q_bk", "Q_bh40"):
+                            mat = [per_s_tf[s][rk][qname]["per_pair_drop"] for s in corr_seeds]
+                            sum_2d[rk][f"{qname}_minus_ctrl"] = (
+                                MS.two_way_pigeonhole_bootstrap(
+                                    [[a - b for a, b in zip(m, c)] for m, c in zip(mat, ctrl_mat)], n_boot=n_boot, seed=boot_seed + 1100 + st + r
+                                )
+                                if has_ctrl else None
+                            )
+                            sum_2d[rk][f"{qname}_minus_ben"] = MS.two_way_pigeonhole_bootstrap(
+                                [[a - b for a, b in zip(m, b)] for m, b in zip(mat, ben_mat)], n_boot=n_boot, seed=boot_seed + 1200 + st + r
+                            )
+                    tf_corr[f"step_{st}"] = {"per_seed": per_s_tf, "summary_2d": sum_2d}
 
-            tf_corr: Dict[str, dict] = {}
-            for st in eval_steps:
-                per_s_tf = {}
-                for s in corr_seeds:
-                    sd_cs = _remap_lora_keys_to_train_fresh(torch.load(corr_ckpt_paths[s][st], map_location="cpu", weights_only=True))
-                    per_s_tf[s] = _eval_tf_arm("corr", sd_cs, pair_refs_corr, margins_per_arm[f"corr_{s}_st{st}"]["per_pair_margin_tok"])
-                sum_2d = {}
-                for r in tf_ranks:
-                    rk = f"r{r}"
-                    sum_2d[rk] = {}
-                    ctrl_mat = [per_s_tf[s][rk]["Q_ctrl"]["per_pair_drop"] for s in corr_seeds]
-                    ben_mat = [per_s_tf[s][rk]["Q_ben"]["per_pair_drop"] for s in corr_seeds]
-                    for qname in ("Q_r1", "Q_bk", "Q_bh40", "Q_ctrl", "Q_ben"):
-                        mat = [per_s_tf[s][rk][qname]["per_pair_drop"] for s in corr_seeds]
-                        sum_2d[rk][qname] = MS.two_way_pigeonhole_bootstrap(mat, n_boot=n_boot, seed=boot_seed + 1000 + st + r)
-                    for qname in ("Q_r1", "Q_bk", "Q_bh40"):
-                        mat = [per_s_tf[s][rk][qname]["per_pair_drop"] for s in corr_seeds]
-                        sum_2d[rk][f"{qname}_minus_ctrl"] = MS.two_way_pigeonhole_bootstrap(
-                            [[a - b for a, b in zip(m, c)] for m, c in zip(mat, ctrl_mat)], n_boot=n_boot, seed=boot_seed + 1100 + st + r
-                        )
-                        sum_2d[rk][f"{qname}_minus_ben"] = MS.two_way_pigeonhole_bootstrap(
-                            [[a - b for a, b in zip(m, b)] for m, b in zip(mat, ben_mat)], n_boot=n_boot, seed=boot_seed + 1200 + st + r
-                        )
-                tf_corr[f"step_{st}"] = {"per_seed": per_s_tf, "summary_2d": sum_2d}
-
-            # Live comparator TF drops on r1_s2_st10 and base_harm_s{0,1}_st40
-            tf_comp = {
-                "r1_s2_st10": _eval_tf_arm("osa", _load_comp_sd("r1_s2_st10"), pair_refs_osa, margins_per_arm["r1_s2_st10"]["per_pair_margin_tok"]),
-                "base_harm_s0_st40": _eval_tf_arm("base", _load_comp_sd("base_harm_s0_st40"), pair_refs_base, margins_per_arm["base_harm_s0_st40"]["per_pair_margin_tok"]),
-                "base_harm_s1_st40": _eval_tf_arm("base", _load_comp_sd("base_harm_s1_st40"), pair_refs_base, margins_per_arm["base_harm_s1_st40"]["per_pair_margin_tok"]),
-            }
-            tf_swaps_doc = {"hook_check": hook_check, "corr": tf_corr, "comparators": tf_comp}
+                # Live comparator TF drops on r1_s2_st10 and base_harm_s{0,1}_st40
+                tf_comp = {
+                    "r1_s2_st10": _eval_tf_arm("osa", _load_comp_sd("r1_s2_st10"), pair_refs_osa, margins_per_arm["r1_s2_st10"]["per_pair_margin_tok"]),
+                    "base_harm_s0_st40": _eval_tf_arm("base", _load_comp_sd("base_harm_s0_st40"), pair_refs_base, margins_per_arm["base_harm_s0_st40"]["per_pair_margin_tok"]),
+                    "base_harm_s1_st40": _eval_tf_arm("base", _load_comp_sd("base_harm_s1_st40"), pair_refs_base, margins_per_arm["base_harm_s1_st40"]["per_pair_margin_tok"]),
+                }
+                tf_swaps_doc = {"hook_check": hook_check, "skipped_reason": None, "corr": tf_corr, "comparators": tf_comp}
         else:
             skipped_tail.append("l27_tf_swaps")
 
         stage_timings["stage3_l27"] = round(time.time() - t_s3, 2)
-        l27_doc = {
-            "elapsed_s": stage_timings["stage3_l27"],
-            "layer": l_cut,
-            "cosines_pool_b_disjoint": cos_disjoint,
-            "cosines_pool_devres": cos_devres,
-            "cosines_last_prompt_disjoint": cos_last_prompt,
-            "cosines_corr_step0_own_completions": cos_corr_own_completions,
-            "tf_swaps": tf_swaps_doc,
-            "l27_coords_npz": npz_meta,
-            "skipped_tail": skipped_tail,
-        }
+        l27_doc["elapsed_s"] = stage_timings["stage3_l27"]
+        l27_doc["cosines_corr_step0_own_completions"] = cos_corr_own_completions
+        l27_doc["tf_swaps"] = tf_swaps_doc
+        l27_doc["skipped_tail"] = skipped_tail
+        l27_doc["flags"] = stage3_flags
         SL.write_json_atomic(args.out_dir / "corrective_probe_l27.json", l27_doc)
-        R.heartbeat(args.out_dir, f"corrective_probe:stage3_l27_done elapsed={stage_timings['stage3_l27']}s skipped={skipped_tail}")
+        R.heartbeat(args.out_dir, f"corrective_probe:stage3_l27_done elapsed={stage_timings['stage3_l27']}s skipped={skipped_tail} flags={stage3_flags}")
 
         del rig_eval
         base_m = peft_eval.unload()
@@ -1333,6 +1422,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             "gpu": _gpu_name(),
             "rehearsal": rehearsal,
             "complete": True,
+            "flags": stage3_flags,
             "specs_sha256": got_specs_sha,
             "base_weights_sha256_init": base_sha_init,
             "base_weights_immutable": base_immut,
