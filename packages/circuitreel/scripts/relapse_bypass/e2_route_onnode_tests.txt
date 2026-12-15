@@ -1,0 +1,2 @@
+# Deterministic pure-CPU on-node checks run before GPU stages (zero network, zero optimizer, zero pytest)
+test_e2_route.py --onnode
