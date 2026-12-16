@@ -8,7 +8,7 @@ Plan: [`PLAN_JACOBIAN_S1A.md`](PLAN_JACOBIAN_S1A.md). Owner ceiling: **150 minut
 |---|---|---|
 | Unit tests | `python test_jacobian_s1a_math.py` | 5 of 5 passed, exit 0 |
 | End-to-end smoke, isolated bundle, unmodified `main()` | `python test_jacobian_s1a_smoke_bundle.py` | 7 of 7 parts passed in 81.0 s, exit 0 (parts listed below) |
-| Launch dry-run with staged bundle and `--staged-fast` smoke | the command below without the spend flags | DRYRUN_RESULT |
+| Launch dry-run with staged bundle and `--staged-fast` smoke | the command below without the spend flags | at commit `ecad6792` (code identical to the commit that adds this line): exit 0; no blocking findings; import check ok with no import escapes; staged smoke passed in 7.2 s; 8 of 8 staged checkpoints real and exact size; plan priced at $4.92/h, at most $12.30 for 2.5 h |
 
 Smoke parts: (1) on-node test list inside the bundle; (2) both organisms, five arms, two steps, with the saved readout file checked; (3) budget already spent: no organism starts; (4) budget ends as the first organism finishes: the second is not started; (5) budget ends in the calibration sweep: finished minibatches kept, nothing new starts; (6) budget ends after step 1 of 2: the step is on disk at that moment and the trajectory is marked partial; (7) bf16 base: the float32 check loads the exact saved initial factors, runs both scales and restores, and records that a fresh float32 attach would not have matched.
 
