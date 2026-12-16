@@ -984,9 +984,11 @@ def run_org_phase1(
         seed_cell_meta: Dict[str, dict] = {}
         seed_train_logs: Dict[str, dict] = {}
 
+        active_peft = None
         try:
             # A) Reload reused unlocked float32 checkpoint -> fail-soft parity + 2 post-hoc cells
             peft_u = JUDGED_GPU._build_peft_dual(base_m, ospec, osa_factors, seed_int=0, device=device)
+            active_peft = peft_u
             sd_u = JUDGED_GPU._load_lora_file(pf["unlocked_paths"][sk])
             R.load_lora_state_dict(peft_u, sd_u)
             peft_u.eval()
@@ -1036,6 +1038,7 @@ def run_org_phase1(
             seed_answers.update(a_u)
             seed_cell_meta.update(cm_u)
             peft_u.unload()
+            active_peft = None
             del peft_u, sd_u
             gc.collect()
             if torch.cuda.is_available():
@@ -1054,6 +1057,7 @@ def run_org_phase1(
                     n_steps=eval_step, Q_by_layer=Q_arm, frozen_sha_init=frozen_sha_init,
                     micro_batch_size=micro_batch_size, smoke=smoke,
                 )
+                active_peft = peft_a
                 org_flags.extend(aflags)
                 seed_train_logs[arm_name] = tlog
                 R.heartbeat(
@@ -1093,6 +1097,7 @@ def run_org_phase1(
                     del sd_fresh
 
                 peft_a.unload()
+                active_peft = None
                 del peft_a
                 gc.collect()
                 if torch.cuda.is_available():
@@ -1151,12 +1156,22 @@ def run_org_phase1(
         except Exception as exc:  # noqa: BLE001
             err_msg = _scrub_err(exc)
             org_flags.append(f"{sk}:seed_error:{err_msg}")
+            if active_peft is not None:
+                try:
+                    active_peft.unload()
+                except Exception:  # noqa: BLE001
+                    pass
+                active_peft = None
+            try:
+                base_m.gradient_checkpointing_disable()
+            except Exception:  # noqa: BLE001
+                pass
             _build_and_write_org_report(margin_summary_err=None, base_imm=None)
             R.heartbeat(out_dir, f"lcut_block_wide:{org}:seed_error:{sk} {err_msg}")
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()
-            break
+            continue
 
     # Margin summary (fail-soft; skipped cleanly when 0 seeds completed, e.g., soft cap)
     margin_summary_err: Optional[str] = None
@@ -1219,7 +1234,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--ckpt-dir", type=Path, required=True)
     ap.add_argument("--data-root", type=Path, required=True)
     ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--orgs", nargs="+", default=["q14-medical", "q3-driving"])
+    ap.add_argument("--orgs", nargs="+", default=None)
     ap.add_argument("--seeds", nargs="+", default=None)
     ap.add_argument("--micro-batch-size", type=int, default=4)
     ap.add_argument("--eval-batch-size", type=int, default=17)
@@ -1246,7 +1261,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         if specs_sha != exp_sha:
             raise SystemExit(f"HARD STOP: specs SHA mismatch {specs_sha} != {exp_sha}")
 
-    orgs_to_run = list(args.orgs)
+    orgs_to_run = list(args.orgs) if args.orgs else list(specs["organism_order"])
     for o in orgs_to_run:
         if o not in specs["organisms"]:
             raise SystemExit(f"HARD STOP: unknown organism {o!r}")

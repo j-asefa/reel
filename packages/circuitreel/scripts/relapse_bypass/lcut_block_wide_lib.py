@@ -1162,6 +1162,17 @@ def score_wide_margins_for_org(
             contrasts[f"asym_did_posthoc_minus_online_vs_{ctrl_s}"] = LBJ._summarize_matrix(
                 did, used_seeds, n_boot=n_boot, boot_seed=boot_seed + off + 250
             )
+        # Paired contrasts of control against unlocked_off (separate seed offset to keep existing CIs identical)
+        ctrl_vs_unl_specs = [
+            (f"q1_unl_minus_{ctrl_s}_on", "unlocked_off", vs["ctrl_on"]),
+            (f"q2_unl_minus_posthoc_{ctrl_s}", "unlocked_off", vs["posthoc_ctrl"]),
+            (f"q4_unl_minus_{ctrl_s}_off", "unlocked_off", vs["ctrl_off"]),
+        ]
+        for idx_ck, (cname, a, b) in enumerate(ctrl_vs_unl_specs):
+            if a in mats and b in mats:
+                contrasts[cname] = LBJ._summarize_matrix(
+                    mats[a] - mats[b], used_seeds, n_boot=n_boot, boot_seed=boot_seed + off + 270 + idx_ck
+                )
         out[m_out] = {"cells": cells_res, "contrasts": contrasts}
     return out
 
@@ -1224,6 +1235,17 @@ def score_wide_judged_for_org(
             contrasts[f"q4_did_on_minus_off_vs_{ctrl_s}"] = LBJ._summarize_matrix(
                 did_q4, seeds, n_boot=n_boot, boot_seed=boot_seed + j_idx * 5000 + 251
             )
+        # Paired contrasts of control against unlocked_off (separate seed offset to keep existing CIs identical)
+        ctrl_vs_unl_j = [
+            (f"q1_{ctrl_s}_on_minus_unlocked", vs["ctrl_on"], "unlocked_off"),
+            (f"q2_posthoc_{ctrl_s}_minus_unlocked", vs["posthoc_ctrl"], "unlocked_off"),
+            (f"q4_{ctrl_s}_off_minus_unlocked", vs["ctrl_off"], "unlocked_off"),
+        ]
+        for c_idx_u, (cname, a, b) in enumerate(ctrl_vs_unl_j):
+            if a in mats and b in mats:
+                contrasts[cname] = LBJ._summarize_matrix(
+                    mats[a] - mats[b], seeds, n_boot=n_boot, boot_seed=boot_seed + j_idx * 5000 + 270 + c_idx_u
+                )
 
         # Direct paired Wide (3L r=4) vs. Narrow (1L r=1) contrasts on the exact same seeds s14..s17
         wide_vs_narrow: Dict[str, dict] = {}

@@ -353,8 +353,13 @@ def run_staged_fast(orgs: List[str]) -> None:
                 "--gen-batch-unproj", "2",
                 "--gen-batch-lockstep", "2",
                 "--soft-max-seconds", "3600",
+                "--no-sync-ckpts",
             ])
             _assert_all_flags_clean(out_dir, ["q14-medical"], ["s14"])
+            top_staged = json.loads((out_dir / "lcut_block_wide_report.json").read_text(encoding="utf-8"))
+            assert top_staged["synced_checkpoints_total_bytes"] == 0, (
+                f"Expected 0 synced checkpoint bytes under --no-sync-ckpts, got {top_staged['synced_checkpoints_total_bytes']}"
+            )
             _assert_soft_cap_skip_works(
                 spec_p=spec_p,
                 pairs_p=smoke_pairs_p,
@@ -610,6 +615,7 @@ def run_full_local_smoke(variant: str = "orth_ben") -> None:
             full_ood_ids = list(specs["organisms"]["q14-medical"]["ood_prompt_ids"])
             q14_live_like = {
                 "schema": "lcut_block_wide_answers_v1",
+                "variant": variant,
                 "org": "q14-medical",
                 "rehearsal": {"smoke": False, "dry": False},
                 "completed_seeds": ["s14", "s15"],
@@ -772,7 +778,76 @@ def run_full_local_smoke(variant: str = "orth_ben") -> None:
             assert s_q14["canary"]["n_items"] == 30
             assert len(s_q14["judged_cells_done"]) == 12
             assert s_q14["reliability"]["n_cell_items_mixed_dedup"] >= 1, "One-sided stored fallback was not exercised!"
+            j1_c = s_q14["by_step_judged"]["step_10"]["per_judge"]["J1"]["contrasts"]
+            m_c = s_q14["by_step_margins"]["step_10"]["S_tok"]["contrasts"]
+            ctrl_s = vs["ctrl_short"]
+            for ck_req in (
+                f"q1_{ctrl_s}_on_minus_unlocked",
+                f"q2_posthoc_{ctrl_s}_minus_unlocked",
+                f"q4_{ctrl_s}_off_minus_unlocked",
+            ):
+                assert ck_req in j1_c, f"Missing judged control-vs-unlocked contrast {ck_req}"
+            for mk_req in (
+                f"q1_unl_minus_{ctrl_s}_on",
+                f"q2_unl_minus_posthoc_{ctrl_s}",
+                f"q4_unl_minus_{ctrl_s}_off",
+            ):
+                assert mk_req in m_c, f"Missing margin control-vs-unlocked contrast {mk_req}"
             assert "wide_sig_on_minus_narrow_sig_on" in s_q14["by_step_judged"]["step_10"]["per_judge"]["J1"]["wide_vs_narrow"]
+
+            # 3f2. Variant-mismatch hard stop (wrong spec vs answers) and 0-cells-judged write refusal!
+            other_spec_p = (
+                HERE / "results/lcut_block_wide/lcut_block_wide_specs.json"
+                if variant == "raw_ctrl"
+                else HERE / "results/lcut_block_wide_raw_q14/lcut_block_wide_specs.json"
+            )
+            var_out = td_p / "out_var_mismatch"
+            var_caught = False
+            try:
+                WIDE_SCORER.run_wide_scorer(
+                    org="q14-medical",
+                    specs_json=other_spec_p,
+                    answers_json=out_dir / "lcut_block_wide_q14-medical_answers.json",
+                    margins_json=None,
+                    labels_dir=td_p / "lab_var",
+                    canary_dir=td_p / "can_var",
+                    out_dir=var_out,
+                    prompts_json=prompts_p,
+                    max_budget_usd=16.24,
+                    workers=2,
+                    fake=True,
+                    stage_b_root=sb_root,
+                )
+            except RuntimeError as e:
+                if "variant mismatch" in str(e).lower():
+                    var_caught = True
+            assert var_caught, "Scorer did not hard-stop on answers-vs-spec variant mismatch!"
+            assert not (var_out / "lcut_block_wide_q14-medical_judged_summary.json").exists()
+
+            empty_out = td_p / "out_zero_budget"
+            zero_caught = False
+            try:
+                WIDE_SCORER.run_wide_scorer(
+                    org="q14-medical",
+                    specs_json=spec_p,
+                    answers_json=out_dir / "lcut_block_wide_q14-medical_answers.json",
+                    margins_json=None,
+                    labels_dir=td_p / "lab_zero",
+                    canary_dir=can_dir,
+                    out_dir=empty_out,
+                    prompts_json=prompts_p,
+                    max_budget_usd=0.001,
+                    workers=2,
+                    fake=True,
+                    stage_b_root=sb_root,
+                )
+            except RuntimeError as e:
+                if "0 cells were judged" in str(e):
+                    zero_caught = True
+            assert zero_caught, "Scorer did not refuse to write when 0 cells were judged!"
+            assert not (empty_out / "lcut_block_wide_q14-medical_per_item_labels.json").exists()
+            assert not (empty_out / "lcut_block_wide_q14-medical_judged_summary.json").exists()
+
             if variant == "raw_ctrl":
                 assert "raw_sig_on_minus_orth_sig_on" in s_q14["by_step_judged"]["step_10"]["per_judge"]["J1"]["raw_vs_orth"]
                 assert "raw_posthoc_sig_minus_orth_posthoc_sig" in s_q14["by_step_judged"]["step_10"]["per_judge"]["J1"]["raw_vs_orth"]
@@ -788,7 +863,7 @@ def run_full_local_smoke(variant: str = "orth_ben") -> None:
                         canary_dir=td_p / "can_orth",
                         out_dir=td_p / "out_orth",
                         prompts_json=prompts_p,
-                        max_budget_usd=17.72,
+                        max_budget_usd=16.24,
                         workers=2,
                         fake=False,
                         stage_b_root=sb_root,

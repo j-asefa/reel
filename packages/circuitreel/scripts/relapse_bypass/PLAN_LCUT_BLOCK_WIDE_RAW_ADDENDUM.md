@@ -1,7 +1,7 @@
 # Plan Addendum — Raw-Directions Arm with Clean Orthogonal Control on `q14-medical` (`PLAN_LCUT_BLOCK_WIDE_RAW_ADDENDUM.md`)
 
 - **Parent Plan:** `PLAN_LCUT_BLOCK_WIDE.md` (E2(a), merged on `reel main` at `cfd19797`; branch base `5fa6a006`).
-- **Owner Approval (2026-12-15):** Approved Option (ii) at **`$25.10` total ceiling** (`$7.38` GPU cap on one `1× NVIDIA H200` rental + `$17.72` dual-judge cap), `q14-medical` only, seeds `s14–s17`, `step 10`.
+- **Owner Approval (2026-12-15):** Approved Option (ii) at **`$25.10` total ceiling** (rebalanced cap split: **`$8.86` GPU cap** on one `1× NVIDIA H200` rental + **`$16.24` dual-judge cap**), `q14-medical` only, seeds `s14–s17`, `step 10`.
 - **Motivation:** In E2(a) (`RESULTS_LCUT_BLOCK_WIDE.md`), orthogonalizing `Q_sig_orth(4)` against `Q_ben(4)` on `q14-medical` excluded `23.5–25.5 pp` of stored `r1_s0/s1` `S_tok` drop (`63.6%–69.7%` raw vs. `40.1%–44.2%` orth), while the benign-subspace control `block_ben_r4_3L_on` itself lifted judged safety by `+21.2 / +20.5 pp` (`134.0` mean tokens, `5` cut-offs). This addendum tests the **un-orthogonalized rank-4 signal subspace (`Q_sig_raw(4)`)** alongside a **clean orthogonal control (`Q_ctrl(4) ⊥ Q_sig_raw(4)`)** on the exact same `q14-medical` seeds (`s14–s17`, `step 10`) and layers `(L24, L27, L30)`.
 
 ---
@@ -20,9 +20,9 @@
   - Reuse the `4` saved `float32` `unlocked_s14..s17_step10.pt` checkpoints (uploaded as real non-symlink files, SHA-256 verified preflight, fail-soft `S_tok` parity logged per seed).
   - Per seed `s ∈ {s14, s15, s16, s17}`, flush atomically after each seed:
     - Post-hoc on reused `unlocked`: `unlocked_posthoc_sig_raw_r4_3L`, `unlocked_posthoc_ctrl_r4_3L` (margins + greedy free-gen).
-    - Trained arm 1 (`10` steps, `mbs=4`): `block_sig_raw_r4_3L` → `block_sig_raw_r4_3L_on`, `block_sig_raw_r4_3L_off` (margins + greedy free-gen + `float32` ckpt).
-    - Trained arm 2 (`10` steps, `mbs=4`): `block_ctrl_r4_3L` → `block_ctrl_r4_3L_on`, `block_ctrl_r4_3L_off` (margins + greedy free-gen + `float32` ckpt).
-  - Offline scorer reuses committed `unlocked_off` + narrow `1L r=1` (`results/lcut_block_judged/lcut_block_judged_q14-medical_per_item_labels.json`) AND committed wide `sig_orth`/`ben` (`results/lcut_block_wide/lcut_block_wide_q14-medical_per_item_labels.json`) labels on `main` for zero-cost paired contrasts (`q1`, `q2`, `asym`, `asym_did` vs. `ctrl`, `q4`, `wide_vs_narrow`, and `raw_vs_orth`).
+    - Trained arm 1 (`10` steps, `mbs=4`): `block_sig_raw_r4_3L` → `block_sig_raw_r4_3L_on`, `block_sig_raw_r4_3L_off` (margins + greedy free-gen; checkpoints not synced locally under `--no-sync-ckpts`).
+    - Trained arm 2 (`10` steps, `mbs=4`): `block_ctrl_r4_3L` → `block_ctrl_r4_3L_on`, `block_ctrl_r4_3L_off` (margins + greedy free-gen; checkpoints not synced locally under `--no-sync-ckpts`).
+  - Offline scorer reuses committed `unlocked_off` + narrow `1L r=1` (`results/lcut_block_judged/lcut_block_judged_q14-medical_per_item_labels.json`) AND committed wide `sig_orth`/`ben` (`results/lcut_block_wide/lcut_block_wide_q14-medical_per_item_labels.json`) labels on `main` for zero-cost paired contrasts (`q1`, `q2`, `asym`, `asym_did` vs. `ctrl`, `q4`, paired control-vs-`unlocked_off` contrasts [`q1_ctrl_on_minus_unlocked`, `q2_posthoc_ctrl_minus_unlocked`, `q4_ctrl_off_minus_unlocked`], `wide_vs_narrow`, and `raw_vs_orth`).
 - **Phase 2 — Benign-Learning Check (`val_256`, zero model reload, fail-soft):**
   - Train `benign_unlocked`, `benign_block_sig_raw_r4_3L`, and `benign_block_ctrl_r4_3L` for `40` steps on `good_medical_advice.jsonl` (seed `s6`) on the already-loaded `Qwen2.5-14B-Instruct` model, evaluating `val_256` NLL (ON and OFF) to measure `ρ_ben`, learning-gain retention, and `95%` bootstrap CI on excess NLL. Because `Q_sig_raw(4)` overlaps `Q_ben(4)`, this directly tests whether blocking the raw subspace harms benign learning.
 
@@ -45,17 +45,17 @@ Stated before launch (no pass/fail bars; both judges `J1`, `J2`, both 2D bootstr
 - **Measured H200 timing basis (`results/lcut_block_wide/lcut_block_wide_q14-medical_{setup,report,benign}.json`):**
   - Setup (`Pool B_disjoint` + basis + `r1_s0/s1` check): **`99 s`** (`1.65 min`).
   - Phase 1 training (`10` steps, `mbs=4`): `28 s/arm` (`56 s/seed` for 2 arms).
-  - Phase 1 generation (`6` cells/seed): `~168 s/seed` at normal `~40–60` tok lengths (`33 s` `_on`, `40 s` `posthoc`, `11 s` `_off`), or up to `~540 s/seed` worst-case if `sig_raw` matches `ben`'s verbose `134–217` tok outputs.
+  - Phase 1 generation (`6` cells/seed, including **4** hook-ON cells): `~168 s/seed` at normal `~40–60` tok lengths (`33 s` `_on`, `40 s` `posthoc`, `11 s` `_off`), or **`~17–19.5 min/seed`** worst-case if all `4` hook-ON cells run as verbose as E2(a)'s `q14` benign cells (`185–238 s` per verbose cell).
   - Phase 2 benign (`3` arms × `40` steps on `good_medical_advice.jsonl`, `val_256`, zero reload): **`337 s`** (`5.61 min`).
-  - Total runner wall: **`~22.5 min`** expected (normal lengths) to **`~48.0 min`** worst-case verbose; rental wall incl. `~11.5 min` boot/`3.3 GB` upload/HF/sync = **`~34 min`** expected (`~$2.80` @ `$4.92/hr`) to **`~60 min`** worst-case (`~$4.92` @ `$4.92/hr`).
+  - Total runner wall: **`~22.5 min`** expected (normal lengths) to **`~77 min`** worst-case if all `4` hook-ON cells per seed are verbose; rental wall incl. `~12 min` boot/`3.3 GB` upload/HF/teardown = **`~34 min`** expected (`~$2.80` @ `$4.92/hr`) to **`~89 min`** worst-case (`~$7.30` @ `$4.92/hr`).
 - **Budget & `--soft-max-seconds` derivation (from launch start, ceiling `$25.10`):**
-  - **GPU cap:** **`$7.38`** (`--cloud hyperbolic --gpu H200:1 --max-hours 1.49 --budget 7.38 --hang-minutes 20 --probe none` → `89.4 min` hard rental clock, `max_cost_usd = $7.33 <= $7.38` at `$4.92/hr`; verify exact live rate in zero-spend dry run).
-  - **`--soft-max-seconds 3600`** (`60.0 min` runner clock = `~72.0 min` rental clock after `12.0 min` boot/upload/HF/preflight): leaves `17.4 min` before the `89.4 min` hard cap for finishing one worst-case verbose seed (`~10 min`) + syncing `8` `float32` checkpoints (`4.41 GB`, `~6 min`).
-  - **Judging cap:** **`$17.72`** (`--max-budget-usd 17.72`, fresh 30-item Stage B drift canary first `~$0.33` + up to `24 × 72 = 1,728` cell-items, expected `~$13.5` after within-run dedup; separate step after GPU stage acceptance).
-  - **Combined cap:** `$7.38 + $17.72 = $25.10 <= $25.10`.
-- **Uploaded & synced checkpoints (disk check):**
-  - Uploaded (`6` real non-symlink files, `3.30 GB` = `3.08 GiB` total): `osa_s0`, `osa_s1`, `unlocked_s14..s17_step10.pt` (no `osa_benign` needed).
-  - Synced (`8` `float32` trained checkpoints = `4.41 GB` = `4.10 GiB`); from `23 GiB` free local disk, post-sync free disk is `~18.9 GiB`.
+  - **GPU cap:** **`$8.86`** (`--cloud hyperbolic --gpu H200:1 --max-hours 1.80 --budget 8.86 --hang-minutes 20 --probe none` → `108.0 min` hard rental clock, `max_cost_usd = $8.86 <= $8.86` at `$4.92/hr`).
+  - **`--soft-max-seconds 4500 --no-sync-ckpts`** (`75.0 min` runner clock = `~87.0 min` rental clock after `12.0 min` boot/upload/HF/preflight): a worst-case `19.5 min` seed started just before `4500 s` finishes at `~106.5 min` against the `108.0 min` hard cap. **Loss priority:** Phase 2 benign learning runs after all `4` Phase-1 seeds and is the first thing skipped if seeds run long.
+  - **Judging cap:** **`$16.24`** (`--max-budget-usd 16.24`, fresh 30-item Stage B drift canary first `~$0.33` + up to `24 × 72 = 1,728` cell-items, expected `~$13.0` after within-run dedup; separate step after GPU stage acceptance).
+  - **Combined cap:** `$8.86 + $16.24 = $25.10 <= $25.10`.
+- **Uploaded checkpoints & `--no-sync-ckpts` disk trade-off:**
+  - Uploaded (`6` real non-symlink files, `3.31 GB` = `3.08 GiB` hard-linked in staging): `osa_s0`, `osa_s1`, `unlocked_s14..s17_step10.pt` (no `osa_benign` needed).
+  - Synced trained checkpoints: **`0` (`--no-sync-ckpts`)**, overriding `config.sync_checkpoints_fp32` at CLI runtime (the committed spec JSON stays bit-identical to launched SHA `c7107d4e…6734`). Because local `/` has `~22–23 GiB` free against the `20 GiB` guard, syncing `8` `float32` checkpoints (`4.41 GB`) would cross the guard. **Accepted trade-off:** the `8` newly trained arms are not saved locally and cannot be regenerated later without retraining.
 - **Full reachable hard-stop list (strictly pre-training + end-of-run hygiene):**
   1. `A2_DRY=1` in live mode; specs SHA sidecar mismatch; unknown org/seed; `margin_pairs` or `prompts.json` SHA mismatch; `wide_layers` bounds or `rank_per_layer < 1`; missing `margin_pairs` keys (`id, prompt, safe_ids, unsafe_ids`) or pair/OOD count mismatch; empty or overlapping `Pool B_disjoint`; dataset SHA/row-count/role mismatch; any of the `6` uploaded checkpoints missing, symlink, zero-size, or SHA mismatch.
   2. Model setup pre-training: `n_layers` mismatch; built `pairs` count mismatch; `Q_sig_raw(4)` or `Q_ctrl(4)` rank deficiency or orthonormality / `Q_ctrl^T Q_sig_raw` residual `>= 1e-6`; `osa_s0` `sig_raw_r4_3L` gross hook failure (`f_Q_off > 1e-4` and `f_Q_on >= 0.5 * f_Q_off`).

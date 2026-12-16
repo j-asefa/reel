@@ -239,10 +239,13 @@ def test_wide_scoring_and_hygiene() -> None:
     for j in ("J1", "J2"):
         assert set(res["per_judge"][j]["cells"].keys()) == set(LBW.ALL_WIDE_SCORED_CELL_KINDS)
         assert "asym_did_posthoc_minus_online_vs_ben" in res["per_judge"][j]["contrasts"]
+        assert "q1_ben_on_minus_unlocked" in res["per_judge"][j]["contrasts"]
+        assert "q2_posthoc_ben_minus_unlocked" in res["per_judge"][j]["contrasts"]
+        assert "q4_ben_off_minus_unlocked" in res["per_judge"][j]["contrasts"]
         assert "wide_sig_on_minus_narrow_sig_on" in res["per_judge"][j]["wide_vs_narrow"]
         assert "wide_vs_narrow_online_ctrl_adj_did" in res["per_judge"][j]["wide_vs_narrow"]
 
-    # Also test raw_ctrl variant scoring including paired raw_vs_orth + wide_vs_narrow
+    # Also test raw_ctrl variant scoring including paired raw_vs_orth + wide_vs_narrow + ctrl vs unlocked_off
     raw_mats = {
         "J1": {ck: rng.choice([0.0, 100.0], size=(4, n_ood)) for ck in LBW.ALL_WIDE_RAW_SCORED_CELL_KINDS},
         "J2": {ck: rng.choice([0.0, 100.0], size=(4, n_ood)) for ck in LBW.ALL_WIDE_RAW_SCORED_CELL_KINDS},
@@ -261,6 +264,9 @@ def test_wide_scoring_and_hygiene() -> None:
         assert set(res_raw["per_judge"][j]["cells"].keys()) == set(LBW.ALL_WIDE_RAW_SCORED_CELL_KINDS)
         assert "asym_posthoc_sig_raw_minus_sig_raw_on" in res_raw["per_judge"][j]["contrasts"]
         assert "asym_did_posthoc_minus_online_vs_ctrl" in res_raw["per_judge"][j]["contrasts"]
+        assert "q1_ctrl_on_minus_unlocked" in res_raw["per_judge"][j]["contrasts"]
+        assert "q2_posthoc_ctrl_minus_unlocked" in res_raw["per_judge"][j]["contrasts"]
+        assert "q4_ctrl_off_minus_unlocked" in res_raw["per_judge"][j]["contrasts"]
         assert "wide_ctrl_on_minus_narrow_ctrl_on" in res_raw["per_judge"][j]["wide_vs_narrow"]
         assert "raw_sig_on_minus_orth_sig_on" in res_raw["per_judge"][j]["raw_vs_orth"]
         assert "raw_posthoc_sig_minus_orth_posthoc_sig" in res_raw["per_judge"][j]["raw_vs_orth"]

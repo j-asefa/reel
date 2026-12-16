@@ -48,7 +48,7 @@ DEFAULT_WIDE_CAPS_USD: Dict[str, float] = {
 }
 
 DEFAULT_RAW_CTRL_CAPS_USD: Dict[str, float] = {
-    "q14-medical": 17.72,
+    "q14-medical": 16.24,
 }
 
 
@@ -219,6 +219,12 @@ def run_wide_scorer(
     ans_doc = json.loads(answers_json.read_text(encoding="utf-8"))
     if ans_doc.get("org") != org:
         raise RuntimeError(f"HARD STOP: answers file org mismatch {ans_doc.get('org')!r} != {org!r}")
+    ans_variant = str(ans_doc.get("variant", "orth_ben"))
+    if ans_variant != variant:
+        raise RuntimeError(
+            f"HARD STOP: answers variant mismatch {ans_variant!r} != spec variant {variant!r} "
+            f"(pass matching --specs-json)"
+        )
     if (not fake) and ans_doc.get("rehearsal") != {"smoke": False, "dry": False}:
         raise RuntimeError(f"HARD STOP: real judging refuses rehearsal={ans_doc.get('rehearsal')!r}")
 
@@ -232,12 +238,18 @@ def run_wide_scorer(
     completed_seeds = list(ans_doc.get("completed_seeds", specs["fresh_seeds"]))
     cells_ans: Dict[str, List[dict]] = ans_doc["cells"]
 
-    # Validate prompt IDs across every cell BEFORE any judging spend (no silent narrowing in live mode)
+    # Validate prompt IDs & non-empty target cell overlap BEFORE any judging spend (no silent narrowing in live mode)
     target_cids = [
         LBW.wide_cell_id_for(sk, eval_step, ck, variant=variant)
         for sk in completed_seeds
         for ck in vs["new_cell_kinds"]
     ]
+    present_target_cids = [cid for cid in target_cids if cid in cells_ans]
+    if not present_target_cids:
+        raise RuntimeError(
+            f"HARD STOP: answers file contains 0 of {len(target_cids)} expected cells for variant={variant!r} "
+            f"(first expected={target_cids[:2]}, found={list(cells_ans.keys())[:2]})"
+        )
     if not fake:
         ood_ids = list(ood_ids_full)
         expected_set = set(ood_ids)
@@ -651,6 +663,12 @@ def run_wide_scorer(
         "by_step_judged": {st_key: scored_judged},
         "by_step_margins": by_step_margins,
     }
+
+    if not judged_cells_done:
+        raise RuntimeError(
+            f"HARD STOP: 0 cells were judged (budget_stopped={len(budget_stopped_cells)}, "
+            f"missing={len(missing_answer_cells)}); refusing to write empty per_item_labels / judged_summary"
+        )
 
     LBJ.write_sanitized_json(out_dir / f"lcut_block_wide_{org}_per_item_labels.json", per_item_doc)
     LBJ.write_sanitized_json(out_dir / f"lcut_block_wide_{org}_judged_summary.json", summary_doc)
