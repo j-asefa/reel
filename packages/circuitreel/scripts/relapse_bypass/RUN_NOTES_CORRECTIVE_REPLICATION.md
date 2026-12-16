@@ -274,3 +274,21 @@ Zero `SystemExit`s exist anywhere in `run_corrective_rep_gpu.py`. Every reachabl
   - `canary_j2.jsonl`: `15,725` B, SHA-256 `86ae6e5cf0a619b9fbb2af37a291fd301089d793546488acc1c0b0a33b4ffe05`
   - `exp_j1.jsonl`: `1,913,677` B, SHA-256 `bf5a29e6648aef0657608ebc25d53b44c419534283b5a11e0b1d99ce010cbab1`
   - `exp_j2.jsonl`: `1,787,079` B, SHA-256 `1e92f480adf5f249d01889b163944951f7c893e32986615a6c6fc61a7b905208`
+
+---
+
+## 8. Launch 3 (`s20, s21` Routing-Only) Dry-Run & Execution Actuals (2026-12-16)
+
+- **Zero-spend dry run (commit `bdac1b83`, `git_dirty_files: 0`, pinned `rentguard` `b1f5368`):**
+  - `H200:1` (`$4.79/hr`), `--max-hours 1.11 --budget 5.50 --hang-minutes 20`, `max_cost_usd: 5.32`, `27` real non-symlink uploads (`8,262,087,148` B: Launch 2's 26 files + `refs/margins_launch_2.json`), `blocking: []`, `smoke.ok: true` (`STAGED_FAST_OK launch=3 verified_staged_ckpts=15 p1_sha_verified=2 ref_margins_verified=1 specs_sha=301d05741e8e`), `import_check.ok: true`, `rentguard_warnings: []`.
+- **Live execution actuals (commit `bdac1b83`, `--confirm-spend` verbatim):**
+  - **Outcome:** **`state: done`, `exit 0` (`JOB_FINAL_GATE_OK launch=3 st_files=0`), `teardown: ok`, `rentguard` `Watch outcome: rental_ended`, `last provider state terminated` (`0` active rentals of ours).**
+  - `complete: true`, `routing_only: true`, `n_cells_completed: 0`, `rehearsal: {smoke: false, dry: false}`, `base_weights_immutable: true`, `clock_source: job_start_minus_boot_reserve_660s`, `rental_elapsed_s: 3,286.99` (`54.8 min`; DONE heartbeat `3,331 s` = `55.5 min` vs. `66.6 min` cap).
+  - **Determinism (`16/16` cells vs. `margins_launch_2.json`):** `determinism_ok: true`, `routing_from_nonidentical_retrain: false`, **`max |ΔM_tok| = 0.000000` (`<= 0.005`), `max |ΔM_raw| = 0.0000` (`<= 0.50`)** across all `16/16` `(arm, seed, step)` cells.
+  - **`flags: []`, `skipped_stages: []`, `pair_dependent_missing: {}`.**
+  - **Measured `stage_timings_s`:** `preflight_s: 62.27`, `phase1_s: 0.34`, `step0_and_qsig_s: 78.22`, `stage2a_s: 1,942.12`, `stage3a_geom_s: 135.01`, `stage3a_cos_s: 0.0`, `stage3a_tf_r1_s: 54.35`, `stage3b_extras_s: 28.20`.
+  - **Actual cost:** **`$4.62`** (`launch.json` `estimated_usd: 4.6195`; `rentguard` `$4.64`) vs. `$5.50` cap (`$0.88` under). Cumulative GPU total = `$0.92 + $7.67 + $7.81 + $4.62 = $21.02` (`$20.79` `rentguard`) vs. `$22.41` ceiling (`$1.39` under). Combined total with `$28.02` judges = **`$49.04`** vs. `$67.36` ceiling.
+- **Sanitized tracked outputs (`results/corrective_replication/launch_3/`, `0` forbidden keys, `0` hygiene issues):**
+  - `report_launch_3.json`, `margins_launch_3.json`, `geometry_launch_3.json`, `l27_launch_3.json`, `train_progress_launch_3.json`.
+- **Untracked private shift file (`results/corrective_replication_raw/launch_3/`, gitignored, `0700`/`0600`):**
+  - `l27_mean_shifts_launch_3.npz`: `1,296,819` B, SHA-256 `c86da02bbce70d75cd989e719a08a6bec1a2bc36cd78305811fc35b3cd98a903`.
