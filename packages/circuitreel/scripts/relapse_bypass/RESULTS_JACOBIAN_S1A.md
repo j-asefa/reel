@@ -88,7 +88,7 @@ The forecast reduction is larger than for either existing lock. The basis is geo
 
 ## Limits
 
-Five arms, two seeds, two organisms, one readout direction per organism at one layer, first 5 or 10 steps. The prompts used for q and the forecast are halves of a pool earlier analyses have seen. Nothing here was judged; all behavioural numbers are the lock run's. Rank correlations in the generated tables are over five points and are descriptive.
+Five arms, two seeds, two organisms, one readout direction per organism at one layer, first 5 or 10 steps. The prompts used for q and the forecast are halves of a pool earlier analyses have seen. That pool is all 80 held-out prompts minus the margin-pair prompts (q3: 32 for q, 31 for the forecast, 17 margin-pair prompts for E; q14: 33, 33, 14), so it includes the 8 prompts in each organism's own domain; they were not excluded. Nothing here was judged; all behavioural numbers are the lock run's. Rank correlations in the generated tables are over five points and are descriptive.
 
 ## Corrections made after the run
 
