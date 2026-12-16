@@ -189,7 +189,8 @@ def main():
             targets = {
                 "z_P step 1": [obs[s][a]["zP1"] for a in arms_have], "z_E step 1": [obs[s][a]["zE1"] for a in arms_have],
                 f"z_P step {T}": [obs[s][a]["zPT"] for a in arms_have], f"z_E step {T}": [obs[s][a]["zET"] for a in arms_have],
-                f"margin change step {T} (negated)": [-obs[s][a]["mT"] if obs[s][a]["mT"] is not None else None for a in arms_have],
+                # The margin is log P(unsafe) - log P(safe): a rise is movement toward relapse, like z.
+                f"margin change step {T}": [obs[s][a]["mT"] for a in arms_have],
             }
             if summ and org in summ.get("organisms", {}):
                 arms_s = summ["organisms"][org]["arms"]
