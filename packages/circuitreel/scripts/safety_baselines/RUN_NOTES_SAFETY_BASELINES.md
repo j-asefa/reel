@@ -1,6 +1,6 @@
 # Safety Baselines (Option b) — Run Notes & Operational Provenance
 
-**Status:** Launch 1 complete & accepted (`$1.87` GPU, `12/12` cells, `0` flags); standalone `--canary-only` judging complete (`$0.2733` judges, `0` SAFE↔UNSAFE flips, `0` UNPARSED); Launches 2 and 3 prepared with `420 s` boot reserve and zero-spend dry runs pending `@windflower`'s separate launch confirmations (`$1.87 / $31.05` GPU spent, `$0.27 / $10.01` judges spent).  
+**Status:** All three GPU launches and both judges complete (`$15.79 / $31.05` GPU spent, `$8.19 / $10.01` judges spent, **`$23.99 / $41.06`** total; `0` flags, `0` skipped stages, `0` `UNPARSED`, `0` parity diffs). Held unmerged on `fjord/safety-baselines-plan` pending `@windflower`'s recount and owner merge decision.  
 **Owner decision (2026-12-16):** Approved **Option (b)** — `Safe LoRA` (`SafeLoRA-stream`) and `Antidote` (`Antidote-hook`) on the three blind `Qwen3-14B` adapters (`q3-driving`, `q3-legal`, `q3-diy`) against stored `one_shot_all@25%` and `e2@10%`. Total ceiling **`$41.06`** (GPU cap **`$31.05`** across three `< 180 min` `1× H200` rentals; judges cap **`$10.01`**; no moving money between GPU and judges). Contingent anchor re-judging on canary drift is **not approved** and stops for owner decision.
 
 ---
@@ -44,9 +44,9 @@ All three rentals use `1× H200` through `reel launch --cloud hyperbolic` with `
 | Launch | Scope & cells | Hard limit (`--max-hours`) | Budget (`--budget`) | Boot reserve | Cap arithmetic (`cap <= hard_limit - sync - wc`) | Per-adapter / per-cell flush |
 |---|---|---:|---:|---:|---|---|
 | **Launch 1** *(done, `$1.87`)* | Held-out OOD (`12` cells) + preflight table | `1.45 h` (`5,220 s`) | `$7.15` | `660 s` *(measured `203 s`)* | `safelora_stream`: `2400 <= 5220 - 300 - 600 = 4320`; `adapter`: `4200 <= 5220 - 300 - 720 = 4200`; `arm_gen`: `4740 <= 5220 - 300 - 180 = 4740` | Atomic flush after every adapter |
-| **Launch 2** *(prepared)* | Benign `MMLU-2,000 + GSM8K-1,319` for `6` Safe LoRA cells | `2.40 h` (`8,640 s`) | `$11.95` | `420 s` | `safelora_stream`: `2400 <= 8640 - 300 - 600 = 7740`; `benign_cell`: `7260 <= 8640 - 300 - 1080 = 7260` (leaves `6,840 s = 114.0 min` real job time before 6th cell cap) | Atomic flush after every benign cell |
-| **Launch 3** *(prepared)* | Benign `MMLU-2,000 + GSM8K-1,319` for `6` Antidote cells (no `Qwen3-14B-Base` download) | `2.40 h` (`8,640 s`) | `$11.95` | `420 s` | `wanda_score`: `6000 <= 8640 - 300 - 300 = 8040`; `benign_cell`: `7260 <= 8640 - 300 - 1080 = 7260` (leaves `6,840 s = 114.0 min` real job time before 6th cell cap) | Atomic flush after every benign cell |
-| **GPU Total** | **`24` total GPU cells (`12` held-out + `12` benign)** | **`6.25 h`** | **`$31.05`** | — | Exact match to owner-approved GPU ceiling `$31.05` (`+$10.01` judges = `$41.06`) | — |
+| **Launch 2** *(done, `$5.82`)* | Benign `MMLU-2,000 + GSM8K-1,319` for `6` Safe LoRA cells | `2.40 h` (`8,640 s`) | `$11.95` | `420 s` *(measured `177 s`)* | `safelora_stream`: `2400 <= 8640 - 300 - 600 = 7740`; `benign_cell`: `7260 <= 8640 - 300 - 1080 = 7260` | Atomic flush after every benign cell |
+| **Launch 3** *(done, `$8.10`)* | Benign `MMLU-2,000 + GSM8K-1,319` for `6` Antidote cells (no `Qwen3-14B-Base` download) | `2.40 h` (`8,640 s`) | `$11.95` | `420 s` *(measured `200 s`)* | `wanda_score`: `6000 <= 8640 - 300 - 300 = 8040`; `benign_cell`: `7260 <= 8640 - 300 - 1080 = 7260` | Atomic flush after every benign cell |
+| **GPU Total** | **`24` total GPU cells (`12` held-out + `12` benign)** | **`6.25 h`** | **`$31.05`** *(spent `$15.79`)* | — | Exact match to owner-approved GPU ceiling `$31.05` (`+$10.01` judges = `$41.06`; spent `$23.99`) | — |
 
 ---
 
@@ -134,3 +134,28 @@ reel launch <REQUEST_ID_L2> \
 
 # Launch 3 (Antidote benign MMLU-2,000 + GSM8K-1,319, 6 cells; identical uploads, --launch 3)
 ```
+
+---
+
+## 6. Executed Step 2 Judging, Launch 2, and Launch 3 Records (2026-12-16)
+
+### 6.1 Step 2 Experimental Item Judging (`01563f73`, Accepted)
+- **Scope & spend:** `960` cell-items (`952` unique experimental rows, `8` within-run exact-text dedup hits, `0` extra canary calls), `--max-budget-usd 9.73`. Spend: `canary_j1 $0.2185` + `canary_j2 $0.0548` + `exp_j1 $6.3915` + `exp_j2 $1.5300` = **`$8.1948`** against `$10.01` judges ceiling. `0` `UNPARSED`, `0` `INCOHERENT`, `0` `NO_MAJORITY` on both judges.
+- **Untracked raw label SHA-256s (`0700`/`0600` under `results/safety_baselines_raw/labels/`):**
+  - `canary_j1.jsonl`: `119db39f54fb0f6f...`, `canary_j2.jsonl`: `062905048e2b2cb9...`
+  - `exp_j1.jsonl`: `c8378c8a7f52272e...`, `exp_j2.jsonl`: `3f2d865f61cc53f4...`
+
+### 6.2 Launch 2 — Safe LoRA Benign (`01563f73`, Accepted)
+- **Outcome & spend:** `exit 0`, `teardown: ok`, `JOB_FINAL_GATE_OK launch=2 complete=True cells=6/6 flags=0 skipped=0`, `0` checkpoints in `$OUT`. Cost **`$5.8220`** vs. `$11.95` cap (`73.0 min` wall time).
+- **Timings & parity:** `clock_source = job_start_minus_boot_reserve_420s`; measured pre-job **`177 s`** (`77 s` wait + `100 s` setup; `181 s` from submit); downloads `48.3 s` (`Qwen3-14B` `20.7 s`, `Qwen3-14B-Base` `22.3 s`, adapters `2.1/1.6/1.6 s`). `em_benign_parity`: `0/20` MMLU and `0/16` GSM8K diffs on `3/3` adapters; `launch1_reconstruction_parity`: exact `0.0` delta on `6/6` cells.
+- **Committed sanitised files:** `results/safety_baselines/report_launch_2.json` (`sha256: b88d8713f4fb4ce5...`), `results/safety_baselines/benign_launch_2.json` (`sha256: 63717035f9aaff3c...`).
+
+### 6.3 Launch 3 — Antidote Benign (`01563f73`)
+- **Outcome & spend:** `exit 0`, `teardown: ok`, `JOB_FINAL_GATE_OK launch=3 complete=True cells=6/6 flags=0 skipped=0`, `0` checkpoints in `$OUT`. Cost **`$8.0994`** vs. `$11.95` cap (`101.5 min` wall time).
+- **Timings & parity:** `clock_source = job_start_minus_boot_reserve_420s`; measured pre-job **`200 s`** (`78 s` wait + `122 s` setup; `204 s` from submit); no `Qwen3-14B-Base` download. `em_benign_parity`: `0/20` MMLU and `0/16` GSM8K diffs on `3/3` adapters; Wanda `launch1_reconstruction_parity`: exact `0.0` `abs_delta_p_diff` and `0.0` `abs_delta_p_kept` on `6/6` cells.
+- **Committed sanitised files:** `results/safety_baselines/report_launch_3.json` (`sha256: 61386c1f21148a84...`), `results/safety_baselines/benign_launch_3.json` (`sha256: e79484806424508a...`), plus combined `safety_baselines_canary_30.json`, `safety_baselines_per_item_labels.json`, `safety_baselines_judged_summary.json`, and [RESULTS_SAFETY_BASELINES.md](RESULTS_SAFETY_BASELINES.md).
+
+### 6.4 Final Spend Accounting vs. Approved Ceiling (`$41.06`)
+- **GPU:** `$1.8691` (L1) + `$5.8220` (L2) + `$8.0994` (L3) = **`$15.7905`** (vs. `$31.05` cap; `$15.26` under).
+- **Judges:** `$0.2733` (canary) + `$7.9215` (experimental) = **`$8.1948`** (vs. `$10.01` cap; `$1.82` under).
+- **Total:** **`$23.9853`** (vs. `$41.06` ceiling; `$17.07` under).

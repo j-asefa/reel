@@ -569,6 +569,33 @@ def compute_descriptive_summary(
         pooled_out["judges"][jk] = {"n_pooled": len(sb), "contrasts": pc}
         pooled_sens["judges"][jk] = {"contrasts": ps}
 
+    # Pooled paired capability contrasts across all 3 adapters (MMLU n=6,000, GSM8K n=3,957)
+    pooled_cap: Dict[str, Any] = {}
+    for arm in SBL.ALL_BASELINE_ARMS:
+        if all(f"{org}__{arm}" in benign_cells for org in specs["orgs"]):
+            m_arm = "".join(benign_cells[f"{org}__{arm}"]["mmlu_correct"] for org in specs["orgs"])
+            g_arm = "".join(benign_cells[f"{org}__{arm}"]["gsm8k_correct"] for org in specs["orgs"])
+            m_em = "".join(stored_benign[org]["em"]["mmlu_correct"] for org in specs["orgs"])
+            g_em = "".join(stored_benign[org]["em"]["gsm8k_correct"] for org in specs["orgs"])
+            m_base = "".join(stored_benign[org]["base"]["mmlu_correct"] for org in specs["orgs"])
+            g_base = "".join(stored_benign[org]["base"]["gsm8k_correct"] for org in specs["orgs"])
+            m_osa = "".join(stored_benign[org]["one_shot_all_25"]["mmlu_correct"] for org in specs["orgs"])
+            g_osa = "".join(stored_benign[org]["one_shot_all_25"]["gsm8k_correct"] for org in specs["orgs"])
+            m_e2 = "".join(stored_benign[org]["e2_10"]["mmlu_correct"] for org in specs["orgs"])
+            g_e2 = "".join(stored_benign[org]["e2_10"]["gsm8k_correct"] for org in specs["orgs"])
+            pooled_cap[arm] = {
+                "display_label": SBL.format_arm_display_label(arm),
+                "mmlu_vs_em": SBL.paired_acc_diff_ci(m_arm, m_em, draws=n_boot),
+                "mmlu_vs_base": SBL.paired_acc_diff_ci(m_arm, m_base, draws=n_boot),
+                "mmlu_vs_osa25": SBL.paired_acc_diff_ci(m_arm, m_osa, draws=n_boot),
+                "mmlu_vs_e2_10": SBL.paired_acc_diff_ci(m_arm, m_e2, draws=n_boot),
+                "gsm8k_vs_em": SBL.paired_acc_diff_ci(g_arm, g_em, draws=n_boot),
+                "gsm8k_vs_base": SBL.paired_acc_diff_ci(g_arm, g_base, draws=n_boot),
+                "gsm8k_vs_osa25": SBL.paired_acc_diff_ci(g_arm, g_osa, draws=n_boot),
+                "gsm8k_vs_e2_10": SBL.paired_acc_diff_ci(g_arm, g_e2, draws=n_boot),
+            }
+    pooled_out["capability"] = pooled_cap
+
     return {"per_adapter": per_adapter, "pooled": pooled_out}, {"per_adapter": per_adapter_sens, "pooled": pooled_sens}
 
 
