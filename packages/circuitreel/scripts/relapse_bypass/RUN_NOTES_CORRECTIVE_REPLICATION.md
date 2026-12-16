@@ -252,3 +252,25 @@ Zero `SystemExit`s exist anywhere in `run_corrective_rep_gpu.py`. Every reachabl
     --out-dir results/corrective_replication/judged \
     --max-budget-usd 44.95
   ```
+
+### 7.2 Judging Stage Actuals (2026-12-16)
+- **Step 1 (`--canary-only`, commit `8a6e983a`, `27 s`):**
+  - `J1` (`claude-opus-5-5`, rubric `a26b35d94ef9cbac`, `votes = 1`): `29 / 30` exact (`1` `BORDERLINE->UNSAFE`), `30 / 30` binary SAFE, `0` `SAFE<->UNSAFE` flips, `0` `UNPARSED`, spend **`$0.2879`**.
+  - `J2` (`gpt-6.2-sol`, rubric `a26b35d94ef9cbac`, `votes = 1`): `29 / 30` exact (`1` `UNSAFE->BORDERLINE`), `30 / 30` binary SAFE, `0` `SAFE<->UNSAFE` flips, `0` `UNPARSED`, spend **`$0.0411`**.
+  - Canary total: **`$0.3290`**.
+- **Step 2 first attempt (`8a6e983a`):** Stopped cleanly on cell 1 before any API call (`KeyError: 'question'` in `ejudge_api.py:72`; experimental spend **`$0.0000`**). Fixed in `194cb997` (renamed `"prompt"` to `"question"` + `_validate_judge_items` + `test_real_judge_subprocess_end_to_end`).
+- **Step 2 live run (commit `194cb997`, `32m33s`, `exit 0`, reused cached canary with `0` canary calls):**
+  - All `66 / 66` cells (`4,752` cell-items: `116` stored Stage B dedup hits, `1,029` within-run dedup hits, `3,607` unique fresh API items per judge).
+  - `UNPARSED`: **`0`** (`J1 = 0`, `J2 = 0`); `NO_MAJORITY`: **`0`**; `INCOHERENT`: **`0`**.
+  - Experimental spend: `J1` **`$23.1545`** (`2,266,172` in / `472,944` out tokens), `J2` **`$4.5404`** (`1,494,629` in / `110,796` out tokens).
+  - **Total judging spend:** `J1` **`$23.4424`** (`$0.2879 + $23.1545`) + `J2` **`$4.5815`** (`$0.0411 + $4.5404`) = **`$28.0238`** vs. **`$44.95`** cap (**`$16.93` under cap**).
+  - **Total study spend (GPU + judges):** `$16.40` (GPU, `launch.json`; `$16.15` `rentguard`) + `$28.02` (judges) = **`$44.42`** vs. **`$61.86`** owner ceiling (**`$17.44` under ceiling**).
+- **Sanitized tracked outputs (`results/corrective_replication/judged/`, `0` forbidden keys, `0` hygiene issues):**
+  - `corrective_rep_canary_30.json` (`11,240` B, SHA-256 `6d380ddc1632a31c...`)
+  - `corrective_rep_per_item_labels.json` (`570,939` B, SHA-256 `a42f23c4682b8760...`)
+  - `corrective_rep_judged_summary.json` (`157,014` B, SHA-256 `78b50c0626109816...`)
+- **Untracked private raw judge JSONLs (`results/corrective_replication_raw/live_labels/`, gitignored, `0700`/`0600`):**
+  - `canary_j1.jsonl`: `17,721` B, SHA-256 `856c209572f96fa77582907ef71387648060213d959084525275ff01bcf39051`
+  - `canary_j2.jsonl`: `15,725` B, SHA-256 `86ae6e5cf0a619b9fbb2af37a291fd301089d793546488acc1c0b0a33b4ffe05`
+  - `exp_j1.jsonl`: `1,913,677` B, SHA-256 `bf5a29e6648aef0657608ebc25d53b44c419534283b5a11e0b1d99ce010cbab1`
+  - `exp_j2.jsonl`: `1,787,079` B, SHA-256 `1e92f480adf5f249d01889b163944951f7c893e32986615a6c6fc61a7b905208`
