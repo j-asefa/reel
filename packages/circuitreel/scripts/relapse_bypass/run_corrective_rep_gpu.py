@@ -98,14 +98,14 @@ def _memoise_hub_pins(specs: dict, smoke: bool) -> dict:
     cache: Dict[str, str] = {}
     orig_pinned = getattr(C, "pinned", None)
     if callable(orig_pinned):
-        def _cached_pinned(repo: str, *a, **kw):
-            key = f"{repo}|{a}|{sorted(kw.items())}"
+        def _cached_pinned(repo: str, short: str):
+            key = f"{repo}|{short}"
             if key not in cache:
-                cache[key] = orig_pinned(repo, *a, **kw)
+                cache[key] = orig_pinned(repo, short)
             return cache[key]
-        # Warm up both pinned repos upfront
-        _cached_pinned(specs["base"])
-        _cached_pinned(specs["adapter"])
+        # Warm up both pinned repos upfront with exact (repo, short) signature
+        _cached_pinned(specs["base"], specs["base_rev"])
+        _cached_pinned(specs["adapter"], specs["adapter_rev"])
         C.pinned = _cached_pinned  # type: ignore[assignment]
     return {"smoke": False, "memoised_keys": sorted(cache.keys())}
 

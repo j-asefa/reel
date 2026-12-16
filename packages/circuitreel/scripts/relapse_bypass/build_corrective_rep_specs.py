@@ -374,7 +374,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             "gpu_total_cap_usd": 15.99,
             "judges_total_cap_usd": 44.95,
             "h200_rate_usd_per_hr": 4.92,
-            "boot_reserve_s": 480,
+            "boot_reserve_s": 630,
             "substep_worst_case_s": {
                 "judged_arm": 300,
                 "stage3a_geom": 570,

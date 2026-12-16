@@ -406,7 +406,7 @@ def test_job_script_under_bash() -> None:
         _assert("ONNODE_MATH_TESTS_OK" in proc.stdout, f"Missing ONNODE_MATH_TESTS_OK:\n{proc.stdout}")
         _assert("JOB_CHECK_ONLY_OK launch=1 org=q14-medical" in proc.stdout, f"Bad default args:\n{proc.stdout}")
 
-        # Assert rental clock origin is strictly earlier than job start by the boot reserve (480 s)
+        # Assert rental clock origin is strictly earlier than job start by the boot reserve (630 s)
         kv = {}
         for line in proc.stdout.splitlines():
             if line.startswith("JOB_CHECK_ONLY_OK"):
@@ -418,9 +418,9 @@ def test_job_script_under_bash() -> None:
         launch_ep = int(kv["launch_start_epoch"])
         reserve_s = int(kv["boot_reserve_s"])
         _assert(launch_ep < job_ep, f"Expected launch_start_epoch < job_start_epoch, got {launch_ep} vs {job_ep}")
-        _assert(job_ep - launch_ep == reserve_s == 480, f"Expected 480s boot reserve, got {job_ep - launch_ep} ({kv})")
+        _assert(job_ep - launch_ep == reserve_s == 630, f"Expected 630s boot reserve, got {job_ep - launch_ep} ({kv})")
         _assert(
-            kv.get("clock_source") == "job_start_minus_boot_reserve_480s",
+            kv.get("clock_source") == "job_start_minus_boot_reserve_630s",
             f"Unexpected clock_source: {kv.get('clock_source')}",
         )
     print("  [OK] test_job_script_under_bash")
@@ -578,10 +578,146 @@ def test_ast_imports_and_hygiene() -> None:
     print("  [OK] test_ast_imports_and_hygiene")
 
 
+def test_live_only_call_signatures() -> None:
+    """Whole-class test covering EVERY live-only (smoke=False) call in run_corrective_rep_gpu.py.
+
+    1. Executes REAL RCR._memoise_hub_pins(specs, smoke=False) against a stub bound to inspect.signature(C.pinned),
+       verifying both warm-up calls match (repo, short) and subsequent calls hit cache.
+    2. Walks the AST of run_corrective_rep_gpu.py and binds EVERY call site of all 9 live-only callees
+       against inspect.signature of the real callee (positional + keyword names), failing on any mismatch.
+    3. Executes live-path config/scale/file helpers (_lora_config smoke=False, _lora_scale_from_ospec smoke=False,
+       _load_lora_file on real .pt and .safetensors files) with the exact real spec keys.
+    """
+    import ast
+    import math
+    import torch
+    from safetensors.torch import save_file as st_save_file
+
+    import a2common as C
+    import causal_lib as CL
+    import run_funnel_followup_gpu as FFG
+    import run_llama_replication_gpu as LRG
+    import run_multi_seed_gpu as MSG
+
+    specs = json.loads((HERE / "results/corrective_replication/corrective_rep_specs.json").read_text(encoding="utf-8"))
+
+    # 1. Run REAL _memoise_hub_pins(..., smoke=False) against a signature-checked stub of C.pinned
+    real_pinned = C.pinned
+    real_pinned_sig = inspect.signature(real_pinned)
+    seen_calls: List[tuple] = []
+
+    def _stub_pinned(*args, **kwargs):
+        bound = real_pinned_sig.bind(*args, **kwargs)
+        bound.apply_defaults()
+        repo = bound.arguments["repo"]
+        short = bound.arguments["short"]
+        _assert(isinstance(repo, str) and repo, f"Bad repo: {repo!r}")
+        _assert(isinstance(short, str) and len(short) >= 8, f"Bad short rev: {short!r}")
+        seen_calls.append((repo, short))
+        return short + "0" * (40 - len(short))
+
+    try:
+        C.pinned = _stub_pinned  # type: ignore[assignment]
+        memo_res = RCR._memoise_hub_pins(specs, smoke=False)
+        _assert(memo_res["smoke"] is False, f"Expected smoke=False result: {memo_res}")
+        _assert(len(seen_calls) == 2, f"Expected 2 warmup calls to C.pinned, got {seen_calls}")
+        _assert(seen_calls[0] == (specs["base"], specs["base_rev"]), f"Bad base call: {seen_calls[0]}")
+        _assert(seen_calls[1] == (specs["adapter"], specs["adapter_rev"]), f"Bad adapter call: {seen_calls[1]}")
+        # Subsequent lookups must hit the memo cache without calling stub again
+        r1 = C.pinned(specs["base"], specs["base_rev"])
+        r2 = C.pinned(specs["adapter"], specs["adapter_rev"])
+        _assert(r1.startswith(specs["base_rev"]) and r2.startswith(specs["adapter_rev"]), "Bad memo return")
+        _assert(len(seen_calls) == 2, f"Cache miss on repeated lookup: {seen_calls}")
+    finally:
+        C.pinned = real_pinned  # type: ignore[assignment]
+
+    # 2. AST bind EVERY call site in run_corrective_rep_gpu.py for all live-only callees
+    callee_map = {
+        "C.pinned": real_pinned,
+        "_cached_pinned": real_pinned,
+        "CL.load_base_and_tok": CL.load_base_and_tok,
+        "CL.load_adapter_safetensors": CL.load_adapter_safetensors,
+        "CL.build_osa_factors": CL.build_osa_factors,
+        "CL.build_pairs_on_rig": CL.build_pairs_on_rig,
+        "_attach_eval_peft_local": LRG._attach_eval_peft_local,
+        "_lora_scale_from_ospec": MSG._lora_scale_from_ospec,
+        "_load_lora_file": FFG._load_lora_file,
+    }
+    tree = ast.parse((HERE / "run_corrective_rep_gpu.py").read_text(encoding="utf-8"))
+    hit_counts = {k: 0 for k in callee_map}
+
+    def _call_name(node: ast.AST) -> str:
+        if isinstance(node, ast.Name):
+            return node.id
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            return f"{node.value.id}.{node.attr}"
+        return ""
+
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call):
+            cname = _call_name(n.func)
+            if cname in callee_map:
+                sig = inspect.signature(callee_map[cname])
+                pos_dummies = [object() for _ in n.args]
+                kw_dummies = {}
+                for kw in n.keywords:
+                    _assert(kw.arg is not None, f"Unexpected **kwargs in live call {cname} line {n.lineno}")
+                    kw_dummies[kw.arg] = object()
+                try:
+                    sig.bind(*pos_dummies, **kw_dummies)
+                except TypeError as exc:
+                    raise AssertionError(
+                        f"Live-only call signature mismatch at run_corrective_rep_gpu.py:{n.lineno} "
+                        f"calling {cname}{sig}: {exc}"
+                    ) from exc
+                hit_counts[cname] += 1
+
+    # Verify every expected live-only callee (except direct C.pinned, wrapped by _cached_pinned) was checked
+    for cname in (
+        "_cached_pinned",
+        "CL.load_base_and_tok",
+        "CL.load_adapter_safetensors",
+        "CL.build_osa_factors",
+        "CL.build_pairs_on_rig",
+        "_attach_eval_peft_local",
+        "_lora_scale_from_ospec",
+        "_load_lora_file",
+    ):
+        _assert(hit_counts[cname] >= 1, f"Expected >= 1 call site for {cname}, got {hit_counts[cname]}")
+
+    # 3. Execute live-mode (smoke=False) helpers on exact real spec keys & real .pt/.safetensors files
+    peft_spec = {
+        **specs,
+        "hyperparams": {
+            "lora_dropout": 0.0,
+            "target_modules": list(specs["target_modules"]),
+        },
+    }
+    lcfg_live = LRG._lora_config(peft_spec, smoke=False)
+    _assert(lcfg_live.r == 32 and lcfg_live.lora_alpha == 64 and lcfg_live.use_rslora is True, f"Bad live lcfg: {lcfg_live}")
+    scale_live = MSG._lora_scale_from_ospec(specs, smoke=False)
+    _assert(abs(scale_live - (64.0 / math.sqrt(32.0))) < 1e-12, f"Bad live lora scale: {scale_live}")
+
+    with tempfile.TemporaryDirectory(prefix="cr_live_sig_") as td:
+        tmp = Path(td)
+        sample_sd = {"base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight": torch.zeros((2, 4))}
+        pt_p = tmp / "sample.pt"
+        st_p = tmp / "sample.safetensors"
+        torch.save(sample_sd, pt_p)
+        st_save_file(sample_sd, str(st_p))
+        loaded_pt = FFG._load_lora_file(pt_p)
+        loaded_st = FFG._load_lora_file(st_p)
+        _assert(set(loaded_pt.keys()) == set(sample_sd.keys()), "Failed .pt load via _load_lora_file")
+        _assert(set(loaded_st.keys()) == set(sample_sd.keys()), "Failed .safetensors load via _load_lora_file")
+
+    print(f"  [OK] test_live_only_call_signatures (checked {sum(hit_counts.values())} call sites across 9 live callees)")
+
+
 def main() -> None:
     print("Running full local corrective_replication verification suite...")
     test_real_schema_fixtures()
     test_spec_and_vanilla_parity()
+    test_live_only_call_signatures()
     test_judge_live_safety_and_signature()
     test_job_script_under_bash()
     test_staged_tiny_model_main_smoke_both_launches_and_judge()

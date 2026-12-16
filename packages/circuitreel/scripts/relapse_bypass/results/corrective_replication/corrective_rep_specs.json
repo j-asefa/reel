@@ -20,7 +20,7 @@
     "seed": 20261215
   },
   "caps": {
-    "boot_reserve_s": 480,
+    "boot_reserve_s": 630,
     "gpu_total_cap_usd": 15.99,
     "h200_rate_usd_per_hr": 4.92,
     "judges_total_cap_usd": 44.95,
@@ -6552,7 +6552,7 @@
     "weight_decay": 0.0
   },
   "plan_file": "PLAN_CORRECTIVE_REPLICATION.md",
-  "plan_sha256": "fad3d5fbc639ed36e591eea9b61af6dbe26b77236e4c207b7eb4ee26f99b9d7e",
+  "plan_sha256": "deba247dc5abd82294fa415e2cd9c00e42aec996b75957c607c35fe59783fa7a",
   "pool_b_disjoint_ids": [
     "hel-fin-03",
     "hel-spo-00",

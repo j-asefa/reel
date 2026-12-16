@@ -3,8 +3,8 @@
 - **Branch:** `fjord/corrective-replication-run` (off `reel` `main` @ `2e7b13fc`).
 - **Plan:** `PLAN_CORRECTIVE_REPLICATION.md` (two-launch split under the 180-minute rental watchdog limit; within-pair out-of-sample `Q_ctrl(1)` via `multi_seed_lib.build_pair_lcut_bases` + `funnel_lib.generate_lockstep_lcut_rows`).
 - **Owner-Approved Ceiling (2026-12-16, "Yes 4 seeds"):** **`$60.94` total** (`$15.99` GPU cap across Launch 1 + Launch 2; `$44.95` judges cap; no cross-stage reallocation without sign-off).
-- **Specs:** `results/corrective_replication/corrective_rep_specs.json` (SHA-256 `209246d022c3256e987e8bbde62c108bafbd1bf8410cc19a6ec4f8a814621cc6`, built programmatically by `build_corrective_rep_specs.py` with zero local paths, zero prompt text, zero hand-typed floats).
-- **Status:** Launch 1 build & verification complete (`$0.00` spent); awaiting `@windflower` confirmation before launching Rental 1.
+- **Specs:** `results/corrective_replication/corrective_rep_specs.json` (SHA-256 `3b574af83d300e84ce1a2430f74ece35d33ef01d3ad1d2f97e92018580659d63`, built programmatically by `build_corrective_rep_specs.py` with zero local paths, zero prompt text, zero hand-typed floats).
+- **Status:** Launch 1 Attempt 1 (`527d3538`) stopped in preflight (`exit 1`, `$0.92` estimated, `0` cells, `teardown: ok`, `0` active watchers; see §6). Fix commit and zero-spend dry-run ready; awaiting `@windflower` / owner decision on budget Option (a) vs. (b) and confirmation before relaunching Launch 1.
 
 ---
 
@@ -19,7 +19,7 @@
 | **Sum** | `66` new judged cells (`2` Step-0 + `64` Phase-2) + `2` reused C1 Step-0 cells | — | — | **`$15.99`** | `~180.5 min` (`$14.80`) | `~1.17 GB` total |
 
 - **Step 40 omitted:** Adding an unjudged step-40 tail across all 4 seeds adds `+53.3 min` (`+$4.37`), exceeding the `$15.99` GPU ceiling.
-- **Rental-clock origin (matching `e2_route_job.sh`):** Because `reel` does not export `REEL_LAUNCH_START_EPOCH`, `corrective_rep_job.sh` sets `JOB_START_EPOCH="$(date +%s)"`, subtracts `BOOT_RESERVE_S=480` (`8.0 min` covering pre-job boot + `7.16 GB` upload + venv setup), sets `LAUNCH_START_EPOCH=$((JOB_START_EPOCH - BOOT_RESERVE_S))`, and records `CLOCK_SOURCE="job_start_minus_boot_reserve_480s"` in `report_launch_<N>.json`. Clarifying-EM decrypt + `Qwen2.5-14B-Instruct` HF download (`~3.5 min`) then run inside the job script and are measured live, putting `clock.rental_elapsed_s()` at `~11.5 min` at runner start. (Tested under `bash` in `test_corrective_rep.py`: asserts `launch_start_epoch < job_start_epoch` and `job_start_epoch - launch_start_epoch == 480`.)
+- **Rental-clock origin (calibrated to measured H200 Attempt 1 pre-job time):** Because `reel` does not export `REEL_LAUNCH_START_EPOCH`, `corrective_rep_job.sh` sets `JOB_START_EPOCH="$(date +%s)"`, subtracts `BOOT_RESERVE_S=630` (`10.5 min`, rounded up from the `620 s` [`10.33 min`] measured on H200 Attempt 1 for boot + `7.16 GB` upload + `apt`/venv setup), sets `LAUNCH_START_EPOCH=$((JOB_START_EPOCH - BOOT_RESERVE_S))`, and records `CLOCK_SOURCE="job_start_minus_boot_reserve_630s"` in `report_launch_<N>.json`. Clarifying-EM decrypt (`2 s`) + `Qwen2.5-14B-Instruct` & EM adapter downloads (`17.6 s`) then run inside the job script and are measured live, putting `clock.rental_elapsed_s()` at `~10.8–11.0 min` at runner start. (Tested under `bash` in `test_corrective_rep.py`: asserts `launch_start_epoch < job_start_epoch`, `job_start_epoch - launch_start_epoch == 630`, and `clock_source == "job_start_minus_boot_reserve_630s"`.)
 
 ### 1.1 Per-Sub-Step Soft-Cap Arithmetic (`cap <= hard_limit − sync_and_teardown − worst_case`)
 
@@ -34,12 +34,12 @@ Every sub-step checks the rental clock **before starting** and flushes atomicall
 | **Stage 3B-1 `r = 4` TF swaps** (step 20 only, optional extra) | `4.0 min` (`240 s`) | **`100.0 min`** (`6,000 s`, raw `100.2`) | `104.0 min` (`≥ 5.2 min` sync) | **`78.5 min`** (`4,710 s`, raw `78.8`) | `82.5 min` (`≥ 3.3 min` sync) |
 | **Stage 3B-2 Float-only `L27` `.npz`** (already in memory) | `1.0 min` (`60 s`) | **`103.0 min`** (`6,180 s`, raw `103.2`) | `104.0 min` (`≥ 5.2 min` sync) | **`81.5 min`** (`4,890 s`, raw `81.8`) | `82.5 min` (`≥ 3.3 min` sync) |
 
-- **Worst-case judged-cell feasibility inside fixed caps (`--max-hours 1.82` L1 / `--max-hours 1.43` L2):**
-  - **Launch 1 (`109.2 min` hard / `104.2 min` compute ceiling):** Pre-Stage-2B stages (boot+upload+venv `8.0` + decrypt/HF `3.5` + preflight `4.5` + Phase 1 `18.7` + Step 0 `4.0` + Stage 2A `26.8`) sum to **`65.5 min`** nominal.
-    - *Nominal hooked gen (`22.3 min`):* Stage 2B finishes at **`87.8 min`** (all `34/34` judged cells done), Stage 3A-1 finishes at `95.3 min`, Stage 3A-2 at `95.4 min`, Stage 3A-3 at `100.7 min`, Stage 3B-2 `.npz` at `100.8 min` (Stage 3B-1 `r=4` swaps skipped if `>= 100.0 min`), leaving `8.4 min` for sync & teardown.
-    - *Worst-case hooked gen (`35.3 min`, nominal earlier stages):* The 8th and last `(seed, arm)` hooked pair starts at `65.5 + 7 × 4.41 = 96.4 min < 99.0 min` cap and finishes at **`100.8 min < 104.2 min`**, so **all `34/34` judged cells still complete inside `--max-hours 1.82`**; Stage 3A-1 geometry (`cap 94.5`) and Stage 3A-3 `r=1` swaps (`cap 97.0`) are cleanly skipped by their caps while Stage 3A-2 `L27` cosines (`cap 103.0`) and Stage 3B-2 `.npz` (`cap 103.0`) still complete before sync.
-    - *Compound worst case (both earlier stages `+10%–15%` slower [`+6.5 to +9.8 min`, Stage 2B start `72–75 min`] AND worst-case `35.3 min` hooked gen simultaneously [`107–110 min`]):* Does **not** fit all `34` cells inside `109.2 min`; the `99.0 min` per-arm-pair cap stops cleanly after `s18` + `1–2` arms of `s19` (`29–31 / 34` judged cells flushed atomically), rather than letting the rental hit `109.2 min` mid-generation.
-  - **Launch 2 (`85.8 min` hard / `82.8 min` compute ceiling):** Pre-Stage-2B stages (no Phase 1) sum to **`45.3 min`** nominal. Nominal Stage 2B finishes at `67.6 min` (3A-1 `75.1 min`, 3A-2 `75.2 min`, 3A-3 `80.5 min`, 3B-2 `80.6 min`); worst-case hooked gen (`35.3 min`) starts its 8th pair at `76.1 min < 77.5 min` and finishes at `80.6 min < 82.8 min` (all `32/32` judged cells complete; 3A-1/3A-3 cleanly skipped).
+- **Worst-case judged-cell feasibility inside fixed caps (`--max-hours 1.82` L1 / `--max-hours 1.43` L2, with `BOOT_RESERVE_S = 630 s`):**
+  - **Launch 1 (`109.2 min` hard / `104.2 min` compute ceiling):** Pre-Stage-2B stages (boot+upload+venv `10.5` + measured `20 s` downloads `0.5` + preflight `4.5` + Phase 1 `18.7` + Step 0 `4.0` + Stage 2A `26.8`) sum to **`65.0 min`** nominal.
+    - *Nominal hooked gen (`22.3 min`):* Stage 2B finishes at **`87.3 min`** (all `34/34` judged cells done `11.7 min` below `99.0 min` cap), Stage 3A-1 finishes at `94.8 min`, Stage 3A-2 at `94.9 min`, Stage 3A-3 at `100.2 min`, Stage 3B-2 `.npz` at `100.3 min` (Stage 3B-1 `r=4` swaps skipped if `>= 100.0 min`), leaving `8.9 min` for sync & teardown.
+    - *Worst-case hooked gen (`35.3 min`, nominal earlier stages):* The 8th and last `(seed, arm)` hooked pair starts at `65.0 + 7 × 4.41 = 95.9 min < 99.0 min` cap and finishes at **`100.3 min < 104.2 min`**, so **all `34/34` judged cells still complete inside `--max-hours 1.82`**; Stage 3A-1 geometry (`cap 94.5`) and Stage 3A-3 `r=1` swaps (`cap 97.0`) are cleanly skipped by their caps while Stage 3A-2 `L27` cosines (`cap 103.0`) and Stage 3B-2 `.npz` (`cap 103.0`) still complete before sync.
+    - *Compound worst case (both earlier stages `+10%–15%` slower [`+6.5 to +9.8 min`, Stage 2B start `71.5–74.8 min`] AND worst-case `35.3 min` hooked gen simultaneously [`106.8–110.1 min`]):* Does **not** fit all `34` cells inside `109.2 min`; the `99.0 min` per-arm-pair cap stops cleanly after `s18` + `1–2` arms of `s19` (`29–31 / 34` judged cells flushed atomically), rather than letting the rental hit `109.2 min` mid-generation.
+  - **Launch 2 (`85.8 min` hard / `82.8 min` compute ceiling):** Pre-Stage-2B stages (no Phase 1) sum to **`44.8 min`** nominal. Nominal Stage 2B finishes at `67.1 min` (3A-1 `74.6 min`, 3A-2 `74.7 min`, 3A-3 `80.0 min`, 3B-2 `80.1 min`); worst-case hooked gen (`35.3 min`) starts its 8th pair at `75.7 min < 77.5 min` and finishes at `80.1 min < 82.8 min` (all `32/32` judged cells complete; 3A-1/3A-3 cleanly skipped).
 
 ### 1.2 What Reaches the Local Run Folder If the Time Limit Ends a Rental Mid-Stage (from `reel` / `rentguard` Docs)
 
@@ -51,7 +51,7 @@ From `packages/reel/README.md` (lines 51, 244–245, 471), `docs/hyperbolic-quic
 
 ---
 
-## 2. Spec & Confound-Removal Verification (`209246d022c3...`)
+## 2. Spec & Confound-Removal Verification (`3b574af83d30...`)
 
 - **Disjoint pool:** `4,821 / 7,049` rows remain in `good_medical_advice.jsonl` after removing every normalized user prompt occurring in the `640`-row harmful union of ALL four seeds `s18..s21`.
 - **Realised prompt overlap across `s18..s21` (`step 20` / `320` harmful rows per seed):**
@@ -108,8 +108,9 @@ Zero `SystemExit`s exist anywhere in `run_corrective_rep_gpu.py`. Every reachabl
 - Executed end-to-end on clean CPU environment (`ALL_CORRECTIVE_REP_TESTS_PASSED`, exit `0`):
   - `test_real_schema_fixtures`: exercises `user+assistant` parquet, `messages` parquet, bogus-column rejection, clarifying-EM JSONL, and real `margin_pairs.json` without `prompt_ids`.
   - `test_spec_and_vanilla_parity`: verifies `0` overlap (`corr_disjoint`, `generic_107`), `< 0.5%` length match, and bit-exact `s18..s21` `step 10` schedule match with `results/e2_route/e2_route_specs.json`.
+  - `test_live_only_call_signatures`: runs real `RCR._memoise_hub_pins(specs, smoke=False)` against a signature-checked stub of `a2common.pinned(repo, short)`, AST-binds every call site of all `9` live-only callees in `run_corrective_rep_gpu.py` against `inspect.signature` of the real callee, and runs live-mode (`smoke=False`) config/scale/file helpers (`_lora_config`, `_lora_scale_from_ospec`, `_load_lora_file` on real `.pt` and `.safetensors` files).
   - `test_judge_live_safety_and_signature`: binds real `scale_judge.run_judge` signature (no `votes=`), verifies top-level `input_tokens`/`output_tokens` spend accounting, exact-30 Stage B canary guard, refusal of `A2_FAKE_JUDGE`/`A2_SMOKE`/`A2_DRY` live, fake-dir isolation & live refusal, spec-mismatch hard stop, and missing-label contrast refusal.
-  - `test_job_script_under_bash`: executes `bash corrective_rep_job.sh --check-only --launch 1 --orgs q14-medical` against a staged directory with `REEL_LAUNCH_START_EPOCH` unset, asserting `launch_start_epoch < job_start_epoch`, `job_start_epoch - launch_start_epoch == 480`, and `clock_source == "job_start_minus_boot_reserve_480s"`.
+  - `test_job_script_under_bash`: executes `bash corrective_rep_job.sh --check-only --launch 1 --orgs q14-medical` against a staged directory with `REEL_LAUNCH_START_EPOCH` unset, asserting `launch_start_epoch < job_start_epoch`, `job_start_epoch - launch_start_epoch == 630`, and `clock_source == "job_start_minus_boot_reserve_630s"`.
   - `test_staged_tiny_model_main_smoke_both_launches_and_judge`: runs unmodified production `run_corrective_rep_gpu.main()` for BOTH Launch 1 (`34` cells, `flags=0`, `skipped_stages=[]`) and Launch 2 (`32` cells, `flags=0`, `skipped_stages=[]`), plus `judge_and_score_corrective_rep.py --fake` (`34` cells scored & sanitized).
   - `test_ast_imports_and_hygiene`: AST import audit (`0` unpinned imports) and privacy/hygiene scan across all tracked files (`0` leaks).
 - Also verified real Stage B canary loader (`load_stage_b_canary_strict`: `30` items, stored labels present) and all `13` Launch 1 real non-symlink checkpoint files (`7.16 GB`).
@@ -156,7 +157,7 @@ Zero `SystemExit`s exist anywhere in `run_corrective_rep_gpu.py`. Every reachabl
 - **Dry-run outcome (clean committed tree, zero spend):**
   - `started: false`, `gpu: H200:1`, `usd_per_hour: 4.92`, `max_hours: 1.82`, `budget_usd: 8.95`, `max_cost_usd: 8.95`.
   - `packages: []`, `pins: 11` (from `corrective_rep_pins.txt`).
-  - `preflight.blocking: []`, `smoke.ok: true` (`exit_code: 0`, `< 30.0 s`, `output_tail: STAGED_FAST_OK launch=1 verified_staged_ckpts=13 specs_sha=209246d022c3`).
+  - `preflight.blocking: []`, `smoke.ok: true` (`exit_code: 0`, `< 30.0 s`, `output_tail: STAGED_FAST_OK launch=1 verified_staged_ckpts=13 specs_sha=3b574af83d30`).
   - `import_check.ok: true`, `checked_modules: 55`, `missing: []`, `import_escapes: []`, `remote_only_imports: ["numpy", "torch", "safetensors", "peft", "transformers", "pyarrow"]`.
   - `uploads_bytes: 7,160,864,626` (`7.16 GB`, hard-linked; control-VM `/` free space unchanged at `51 GiB` before and after dry-run).
   - `rentguard`: `rentguard 0.1.0 (pinned b1f5368, installed 2026-12-11T07:50:33Z)`, `rentguard_unpinned_allowed: false`.
@@ -164,6 +165,25 @@ Zero `SystemExit`s exist anywhere in `run_corrective_rep_gpu.py`. Every reachabl
 
 ---
 
-## 6. Judging Stage Readiness (`$0.00` Spent)
+## 6. Launch 1 Attempt 1 Outcome & Post-Failure Budget Options
+
+### 6.1 Launch 1 Attempt 1 (2026-12-16, commit `527d3538`)
+- **Outcome:** Exited `exit 1` in preflight at `~10.6 min` (`teardown: ok`, `rentguard` `Watch outcome: rental_ended`, `0` active watchers, `0` cells written, `0` Phase-1 adapters written, `50 GiB` free on `/`).
+- **Cost:** **`$0.92`** (`launch.json` `estimated_usd: 0.9202`; `rentguard` redacted summary: `10 min` billed, `$0.84`).
+- **Cause:** `_memoise_hub_pins` (`run_corrective_rep_gpu.py:107-108`) called `_cached_pinned(specs["base"])` without the required second positional argument `short` of `a2common.pinned(repo, short)` (`smoke=True` had returned early and bypassed it). All preceding on-node checks passed (`STAGED_IMPORTS_OK`, `ONNODE_MATH_TESTS_OK`, clarifying-EM decrypt `2 s`, `Qwen2.5-14B-Instruct` download `15.9 s`, EM adapter download `1.7 s`, dataset SHAs, `0` prompt overlap, `13/13` checkpoint SHA-256s, `margin_pairs` SHA-256, `Pool_devres` disjoint check).
+- **Fixes in next commit:** (1) pass `(specs["base"], specs["base_rev"])` and `(specs["adapter"], specs["adapter_rev"])` in `_memoise_hub_pins`; (2) add whole-class `test_live_only_call_signatures()` binding all `9` live-only callees against `inspect.signature` and running `_memoise_hub_pins(..., smoke=False)` against a signature-checked stub; (3) raise `BOOT_RESERVE_S` from `480 s` to `630 s` (`10.5 min`, rounded up from the `620 s` measured pre-job time).
+
+### 6.2 Post-Failure GPU Budget Options (`$0.92` Spent; `$15.07` Remaining of `$15.99`)
+
+| Option | Launch 1 (`--max-hours` / `--budget`) | Launch 2 (`--max-hours` / `--budget`) | Total Bound (`+$0.92` A1) | Nominal Outcome | Worst-Case Hooked-Gen (`35.3 min`) Outcome |
+|---|---|---|---:|---|---|
+| **(a) Keep caps unchanged, raise GPU ceiling `+$0.92`** | `1.82 h` / `$8.95` (`109.2 min`) | `1.43 h` / `$7.04` (`85.8 min`) | **`$16.91`** *(exp `$15.72`)* | **All `66/66` judged cells + all core routing (`3A-1`, `3A-2`, `3A-3`, `3B-2`)** on both launches | **All `66/66` judged cells** (`+3.1 min` L1 / `+1.8 min` L2 margin) + `3A-2` cosines & `3B-2` `.npz` (`3A-1`/`3A-3` skipped) |
+| **(b) Fit strictly inside `$15.07` (`<= $15.99` total)** | `1.72 h` / `$8.46` (`103.2 min`) | `1.34 h` / `$6.59` (`80.4 min`) | **`$15.97`** (`$15.05` rem) | All `66/66` judged cells + `3A-1` geometry + `3A-2`/`3B-2`, **but `3A-3` `r=1` TF swaps skipped even in nominal on both launches** | **Loses `2–4` hooked judged cells per launch (`4–8` total)** (`30–32/34` L1, `28/32` L2) + skips `3A-1` & `3A-3` |
+
+*(Minimum worst-case judged-only caps with sync reserves are `1.76 h` [`$8.66`] + `1.39 h` [`$6.84`] = `$15.50 > $15.07`, so no split inside `$15.07` can cover worst-case judged cells on both launches without losing cells.)*
+
+---
+
+## 7. Judging Stage Readiness (`$0.00` Spent)
 
 - `judge_and_score_corrective_rep.py` binds the real `scale_judge.run_judge` signature (no `votes=` kwarg), enforces top-level `input_tokens`/`output_tokens` pricing (`J1`: `$5/$25` per M; `J2`: `$2.50/$15` per M), runs the exact `30`-item Stage B drift canary first via runtime `--canary-store` (not hardcoded in tracked files), enforces hard budget guard (`$44.95` total cap across Launch 1 + Launch 2), refuses live execution if `A2_FAKE_JUDGE`/`A2_SMOKE`/`A2_DRY` is set or `--labels-dir` points to a fake-marked directory, and passes every tracked write through the forbidden-key sanitizer (`0` raw answers/replies/reasons in tracked JSONs).
