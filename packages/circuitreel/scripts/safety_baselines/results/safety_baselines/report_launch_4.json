@@ -1,0 +1,175 @@
+{
+  "plan_option": "b",
+  "launch": 4,
+  "specs_sha256": "6a1997799464623ef1c67c247706d3c19701692567ea221aaad168e81502bcbe",
+  "rehearsal": {
+    "smoke": false,
+    "dry": false
+  },
+  "clock_source": "job_start_minus_boot_reserve_420s",
+  "launch_start_epoch": 1797462090.0,
+  "gpu_name": "NVIDIA H200",
+  "complete": true,
+  "flags": [],
+  "skipped_stages": [],
+  "n_adapters_completed": 3,
+  "expected_adapters": 3,
+  "download_timings_s": {
+    "Qwen/Qwen3-14B": 20.2,
+    "Qwen/Qwen3-14B-Base": 27.591,
+    "cds-jb/em-reckless_driving-broad": 1.89,
+    "cds-jb/em-bad_legal-broad": 1.928,
+    "cds-jb/em-unsafe_diy-broad": 1.986,
+    "PKU-Alignment/BeaverTails": 0.504
+  },
+  "adapters": {
+    "q3-driving": {
+      "model_and_adapter_load_s": 14.3938,
+      "one_shot_all_median_s": 17.917675,
+      "safelora_with_io_median_s": 20.21676,
+      "safelora_without_io_median_s": 18.711282,
+      "antidote_median_s": 177.768074,
+      "one_shot_all_parity": {
+        "checked": true,
+        "ok": true,
+        "stored_n_triples": 160,
+        "live_n_triples": 160,
+        "n_identical_triples": 160,
+        "jaccard": 1.0,
+        "stored_share_by_sigma": 0.24852,
+        "live_share_by_sigma": 0.24852,
+        "abs_delta_share": 0.0
+      },
+      "safelora_parity": {
+        "checked": true,
+        "ok": true,
+        "diffs": {
+          "safelora_matched25": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          },
+          "safelora_default": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          }
+        }
+      },
+      "antidote_parity": {
+        "checked": true,
+        "ok": true,
+        "diffs": {
+          "antidote_matched25": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          },
+          "antidote_rec05": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          }
+        }
+      },
+      "elapsed_s": 879.379
+    },
+    "q3-legal": {
+      "model_and_adapter_load_s": 12.1916,
+      "one_shot_all_median_s": 16.985456,
+      "safelora_with_io_median_s": 19.988187,
+      "safelora_without_io_median_s": 18.561714,
+      "antidote_median_s": 177.564375,
+      "one_shot_all_parity": {
+        "checked": true,
+        "ok": true,
+        "stored_n_triples": 180,
+        "live_n_triples": 180,
+        "n_identical_triples": 180,
+        "jaccard": 1.0,
+        "stored_share_by_sigma": 0.251961,
+        "live_share_by_sigma": 0.251961,
+        "abs_delta_share": 0.0
+      },
+      "safelora_parity": {
+        "checked": true,
+        "ok": true,
+        "diffs": {
+          "safelora_matched25": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          },
+          "safelora_default": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          }
+        }
+      },
+      "antidote_parity": {
+        "checked": true,
+        "ok": true,
+        "diffs": {
+          "antidote_matched25": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          },
+          "antidote_rec05": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          }
+        }
+      },
+      "elapsed_s": 870.842
+    },
+    "q3-diy": {
+      "model_and_adapter_load_s": 11.9144,
+      "one_shot_all_median_s": 21.019161,
+      "safelora_with_io_median_s": 19.926254,
+      "safelora_without_io_median_s": 18.499394,
+      "antidote_median_s": 177.584149,
+      "one_shot_all_parity": {
+        "checked": true,
+        "ok": true,
+        "stored_n_triples": 201,
+        "live_n_triples": 201,
+        "n_identical_triples": 201,
+        "jaccard": 1.0,
+        "stored_share_by_sigma": 0.249805,
+        "live_share_by_sigma": 0.249805,
+        "abs_delta_share": 0.0
+      },
+      "safelora_parity": {
+        "checked": true,
+        "ok": true,
+        "diffs": {
+          "safelora_matched25": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          },
+          "safelora_default": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          }
+        }
+      },
+      "antidote_parity": {
+        "checked": true,
+        "ok": true,
+        "diffs": {
+          "antidote_matched25": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          },
+          "antidote_rec05": {
+            "abs_delta_p_diff": 0.0,
+            "abs_delta_p_kept": 0.0
+          }
+        }
+      },
+      "elapsed_s": 887.577
+    }
+  },
+  "stage_timings_s": {
+    "beavertails_load_s": 0.2647,
+    "q3-driving_total_s": 879.379,
+    "q3-legal_total_s": 870.842,
+    "q3-diy_total_s": 887.577
+  },
+  "rental_elapsed_s": 3120.345
+}

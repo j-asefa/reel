@@ -1,6 +1,6 @@
 # Safety Baselines (Option b) — Run Notes & Operational Provenance
 
-**Status:** All three GPU launches and both judges complete (`$15.79 / $31.05` GPU spent, `$8.19 / $10.01` judges spent, **`$23.99 / $41.06`** total; `0` flags, `0` skipped stages, `0` `UNPARSED`, `0` parity diffs). Held unmerged on `fjord/safety-baselines-plan` pending `@windflower`'s recount and owner merge decision.  
+**Status:** All four GPU launches and both judges complete (`$19.65 / $31.05` GPU spent, `$8.19 / $10.01` judges spent, **`$27.84 / $41.06`** total; `0` flags, `0` skipped stages, `0` `UNPARSED`, `0` parity diffs). Held unmerged on `fjord/safety-baselines-plan` pending `@windflower`'s recount and owner merge decision.  
 **Owner decision (2026-12-16):** Approved **Option (b)** — `Safe LoRA` (`SafeLoRA-stream`) and `Antidote` (`Antidote-hook`) on the three blind `Qwen3-14B` adapters (`q3-driving`, `q3-legal`, `q3-diy`) against stored `one_shot_all@25%` and `e2@10%`. Total ceiling **`$41.06`** (GPU cap **`$31.05`** across three `< 180 min` `1× H200` rentals; judges cap **`$10.01`**; no moving money between GPU and judges). Contingent anchor re-judging on canary drift is **not approved** and stops for owner decision.
 
 ---
@@ -162,7 +162,15 @@ reel launch <REQUEST_ID_L2> \
 
 ---
 
-## 7. Launch 4 — Same-Machine H200 Scoring Timing & Pass-Count Benchmark (Prepared; Held Pending Confirmation)
+## 7. Launch 4 — Same-Machine H200 Scoring Timing & Pass-Count Benchmark (Executed at `d4eff8cc`)
+
+- **Outcome & spend:** Clean `exit 0`, `teardown: ok`, `JOB_FINAL_GATE_OK launch=4 complete=True adapters=3/3 flags=0 skipped=0`, `0` checkpoints in `$OUT`, `0` active rentals in `rentguard`. Estimated cost **`$3.8586`** vs. `$5.65` cap (`48.5 min` wall time vs. `69.0 min` limit).
+- **Timings & parity:** `clock_source = job_start_minus_boot_reserve_420s`; measured pre-job **`173 s`** from rental start (`76 s` wait + `97 s` setup; `181 s` from submit); downloads `54.1 s` total (`Qwen3-14B` `20.2 s`, `Qwen3-14B-Base` `27.6 s`, three adapters `1.9–2.0 s` each, `BeaverTails` `0.5 s`); model+adapter load `14.4 s` / `12.0 s` / `11.9 s`. Exact parity on all `3/3` adapters: `one_shot_all` `160/160`, `180/180`, `201/201` identical triples (`Jaccard = 1.0`, `abs_delta_share = 0.0`); `SafeLoRA-stream` and `Antidote-hook` exact `0.0` delta vs. Launch 1 `preflight_edit_sizes_launch_1.json`.
+- **Committed sanitised files:** `results/safety_baselines/report_launch_4.json` (`sha256: 9e7d90d730c06700...`), `results/safety_baselines/timing_launch_4.json` (`sha256: fcd92acf30eb4c3e...`), and updated Section 4 of [RESULTS_SAFETY_BASELINES.md](RESULTS_SAFETY_BASELINES.md).
+- **Final grand total spend across all 4 GPU launches + both judges (vs. `$41.06` approved ceiling):**
+  - GPU: `$1.8691` (L1) + `$5.8220` (L2) + `$8.0994` (L3) + `$3.8586` (L4) = **`$19.6491`** (vs. `$31.05` cap; `$11.40` under).
+  - Judges: `$0.2733` (canary) + `$7.9215` (experimental) = **`$8.1948`** (vs. `$10.01` cap; `$1.82` under).
+  - **Grand total:** **`$27.8439 / $41.06`** (`$13.22` under ceiling).
 
 - **Purpose (owner request 2026-12-16, "Yes time them all"):** Time the scoring step only on one `H200` across all three blind `Qwen3-14B` adapters (`q3-driving`, `q3-legal`, `q3-diy`) for `one_shot_all` (exact `stage1b.py` float32 weight-gradient scoring on pinned `kept.json`), `SafeLoRA-stream` (with and without disk shard I/O separated via `torch.cuda.synchronize()`), and `Antidote-hook` (exact `float32`, `batch_size = 8`, `max_length = 512` on `2,000` pinned `BeaverTails` rows), with `1` warm-up + `3` repeats each, live parity guards (`one_shot_all` vs. stored `stage1b_specs.json`, `SafeLoRA` and `Antidote` vs. Launch 1 `preflight_edit_sizes_launch_1.json`), exact pass & token counts, and zero generation/judging.
 - **Sizing & Cap Arithmetic (`--max-hours 1.15 --budget 5.65`, inside remaining `$15.26` of `$31.05` GPU ceiling; zero new money):**
