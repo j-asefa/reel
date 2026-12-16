@@ -19,7 +19,7 @@ the script, deterministic settings. Four fresh processes per run: `plain` twice 
 
 Modal, NVIDIA A10 (driver 610.57.04), unsloth 2026.11.9, torch 2.14.1+cu130, cuDNN 9.24,
 transformers 5.17.0, trl 1.15.0, peft 0.22.0. Scripts and bars:
-[`scripts/watch_records_check`](../scripts/watch_records_check). Results:
+[`scripts/watch_records_check`](https://github.com/j-asefa/em-weight-localization/blob/main/scripts/watch_records_check). Results:
 [`replays/watch_records_check`](../replays/watch_records_check) (`run2`, `run3`).
 
 ## Three runs

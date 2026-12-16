@@ -1,6 +1,0 @@
-# Ordered on-node CPU self-tests for PLAN_JACOBIAN_S1A.md. Deterministic, no network, no pytest.
-# Read by jacobian_s1a_job.sh (step 0) and test_jacobian_s1a_smoke_bundle.py.
-test_bypass_math.py
-test_checks_math.py
-test_lock_math.py
-test_jacobian_s1a_math.py

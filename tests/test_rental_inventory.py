@@ -43,81 +43,14 @@ SKIP_PARTS = {".git", ".venv", "__pycache__", "node_modules"}
 # Legacy per-study rental scripts present on main as of 7bba131 (38 files).
 # This list only shrinks: when a file is deleted, remove its line here.
 FROZEN_RENTAL_SCRIPTS = {
-    "checkpoint_check/orch_lambda.sh",
-    "direction_check/watch_dir.py",
-    "eapig_upstream/run_g0.sh",
-    "eapig_upstream/run_main_8x.sh",
-    "eapig_upstream/watch_eapig.py",
-    "em_heads_check/elaunch.sh",
-    "em_heads_check/results/rerun_reel/launch_through_reel.py",
-    "flagship_plan/ops/a2loop.py",
-    "flagship_plan/ops/a4c8start.sh",
-    "flagship_plan/ops/a4cstart.sh",
-    "flagship_plan/ops/a4loop.py",
-    "flagship_plan/ops/watch.py",
-    "float_allproj/fa_node.sh",
-    "float_allproj/watch_fa.py",
-    "goat_allproj/ga_node.sh",
-    "goat_allproj/watch_ga.py",
-    "gpu-run.sh",
-    "grad_point_em/gpe_node.sh",
-    "grad_point_em/watch_gpe.py",
-    "hyperbolic.py",
-    "independent_probe/kernel/korch.py",
     "independent_probe/orchestrate.py",
-    "iter_prune/run_stage0a.sh",
-    "iter_prune/run_stage0b_8x.sh",
-    "iter_prune/run_stage1a_go.sh",
-    "iter_prune/run_stage1b_8x.sh",
-    "iter_prune/watch_stage1b.py",
-    "planted_fault/orch.sh",
-    "planted_fault/orch_lambda.sh",
-    "process_repro/orchestrate.py",
-    "process_repro/orchestrate2.py",
-    "process_repro/orchestrate_h200.py",
-    "removal_check/ra_launch.py",
-    "removal_check/ra_loop.py",
-    "removal_check/ra_node.sh",
-    "sycophant_check/worch.py",
-    "verl_grpo_sft/launch_smoke.py",
-    "verl_grpo_sft/launch_study.py",
 }
 
 # Known per-study scripts in flight on 2026-12-08 (24 files across starlight,
 # trillium, fjord, vanilla, and rlvr-diff branches). Allowed when present so
 # in-flight merges do not fail; move into FROZEN_RENTAL_SCRIPTS or delete once
 # retired. No new entries may be added (enforced by review).
-IN_FLIGHT_2026_12_08 = {
-    # in flight on 2026-12-08 (starlight/swe-refusal-localization, merged to main 2026-12-08)
-    "injection_audit/compliance_run/src/deploy.sh",
-    "injection_audit/compliance_run/src/node_run.sh",
-    "injection_audit/margin_run/src/deploy.sh",
-    "injection_audit/margin_run/src/node_run.sh",
-    # in flight on 2026-12-08 (trillium/scale-reemerge-plans)
-    "reemerge_check/stage_a_node.sh",
-    "reemerge_check/stage_b_node.sh",
-    "scale_check/scale_benign_node.sh",
-    "scale_check/scale_held_node.sh",
-    "scale_check/watch_scale.py",
-    # in flight on 2026-12-08 (fjord/que-check-plan)
-    "que_check/g0_2_node.sh",
-    "que_check/g0_node.sh",
-    "que_check/stage1_node.sh",
-    "que_check/stage2_benign_node.sh",
-    "que_check/stage2_node.sh",
-    "que_check/watch_que.py",
-    # in flight on 2026-12-08 (vanilla/aisi-olmo3-screen-plan & foundation-check-plan)
-    "aisi_olmo3_screen/aisi_launch.py",
-    "aisi_olmo3_screen/aisi_loop.py",
-    "aisi_olmo3_screen/aisi_node.sh",
-    "foundation_check/stage1_node.sh",
-    "foundation_check/watch_fc.py",
-    # in flight on 2026-12-08 (rlvr-diff/plan)
-    "rlvr_diff/offlc_launch.py",
-    "rlvr_diff/offlc_node.sh",
-    "rlvr_diff/q4launch.py",
-    "rlvr_diff/q4loop.py",
-}
+IN_FLIGHT_2026_12_08: set[str] = set()
 
 
 def is_rental_script(rel_posix: str, content: str) -> bool:

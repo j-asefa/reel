@@ -158,7 +158,7 @@ Tests (`tests/test_transformer_lens.py`) use TransformerLens itself as the refer
 * logits are bit-identical with the adapter attached but idle, after probing, and after `detach()`;
 * a training run is bit-identical with and without the adapter and recorder.
 
-[`examples/tl_recall.py`](../examples/tl_recall.py) trains a TL-native 2-layer × 4-head model on the recall task, measured on seed 0 on test-host in 50.6 s. It reaches 100% held-out accuracy, with ≥99% on the monitor subset from step 230. At step 1500, in logit margin (baseline +9.28), its top-2 answer-attending heads cost −3.77 together against −2.48 summed, with a layer-matched control at −1.94. That is mildly more than additive, the same pattern as the hand-written model.
+[`examples/tl_recall.py`](../examples/tl_recall.py) trains a TL-native 2-layer × 4-head model on the recall task, measured on seed 0 on a 4-vCPU Linux VM in 50.6 s. It reaches 100% held-out accuracy, with ≥99% on the monitor subset from step 230. At step 1500, in logit margin (baseline +9.28), its top-2 answer-attending heads cost −3.77 together against −2.48 summed, with a layer-matched control at −1.94. That is mildly more than additive, the same pattern as the hand-written model.
 
 ### nanoGPT / minGPT: your `model.py`, unmodified
 
@@ -182,7 +182,7 @@ Tests (`tests/test_nanogpt.py`) run against an **unmodified copy of upstream `mo
 * logits are bit-identical with the adapter attached but idle, after probing, and after `detach()`;
 * training with 0.2 dropout and nanoGPT's own `configure_optimizers` is bit-identical with and without recording.
 
-[`examples/nanogpt_recall.py`](../examples/nanogpt_recall.py) trains nanoGPT on the recall task (`--model-py` points at your file). Measured on seed 0 over 1,500 steps, on test-host:
+[`examples/nanogpt_recall.py`](../examples/nanogpt_recall.py) trains nanoGPT on the recall task (`--model-py` points at your file). Measured on seed 0 over 1,500 steps, on a 4-vCPU Linux VM:
 
 | init | held-out accuracy (all 3,000) |
 |---|---|
@@ -205,7 +205,7 @@ nanochat's attention applies rotary embeddings, QK-norm and value embeddings ins
 
 A probe that runs with a KV cache, or a layer that reaches `c_proj` without calling `flash_attn_func`, raises instead of recording nothing. Pass the uncompiled model (nanochat's `orig_model`) to the `Recorder`; recording under `torch.compile` has not been tested.
 
-**Demo: nanochat learns recall on one CPU thread.** [`examples/nanochat_recall.py`](../examples/nanochat_recall.py) trains nanochat's `GPT` on the associative-recall task (below): 2 layers, 4 query heads sharing 2 key/value heads, d=64, nanochat's own `init_weights()`, AdamW lr 3e-3, batch 128, 1,500 steps, recorded every 10 steps. It uses the vendored copy, or `--nanochat-dir` for your checkout. Measured on cpu-test-vm (one thread of a shared 4-vCPU VM), three seeds, held-out accuracy on all 3,000 sequences:
+**Demo: nanochat learns recall on one CPU thread.** [`examples/nanochat_recall.py`](../examples/nanochat_recall.py) trains nanochat's `GPT` on the associative-recall task (below): 2 layers, 4 query heads sharing 2 key/value heads, d=64, nanochat's own `init_weights()`, AdamW lr 3e-3, batch 128, 1,500 steps, recorded every 10 steps. It uses the vendored copy, or `--nanochat-dir` for your checkout. Measured on a CPU test VM (one thread of a shared 4-vCPU VM), three seeds, held-out accuracy on all 3,000 sequences:
 
 | seed | held-out | ≥99% on the monitor subset from step | wall-clock incl. recording | mean-ablate layer 0 / layer 1 (Δ margin) | top-2 answer heads together | layer-matched random pair | smear off (held-out) |
 |---|---|---|---|---|---|---|---|
@@ -217,7 +217,7 @@ Unlike the nanoGPT and GPT-2 demos, which needed a larger init (std 0.1) to esca
 
 nanochat's FA3 path: with `kernels` ≥ 0.18, nanochat's loader silently falls back to SDPA ([karpathy/nanochat#902](https://github.com/karpathy/nanochat/issues/902)).
 
-**Recording a real `base_train` run.** [`scripts/nanochat_real_run/`](../scripts/nanochat_real_run/) patches nanochat's own `scripts/base_train.py` in four places (`patch_base_train.py`): `attach(orig_model)` before `torch.compile`, a `Recorder` on `orig_model`, `rec.after_step` after the optimizer step, and the export at the end. `CR_MODE=full` records with `probes=10, focus_k=32`. Validated on one H100 (depth 12, 1,680 steps, bf16, FA3, `torch.compile`; [plan and results](nanochat-real-run-plan.md)):
+**Recording a real `base_train` run.** [`scripts/nanochat_real_run/`](https://github.com/j-asefa/em-weight-localization/blob/main/scripts/nanochat_real_run/) patches nanochat's own `scripts/base_train.py` in four places (`patch_base_train.py`): `attach(orig_model)` before `torch.compile`, a `Recorder` on `orig_model`, `rec.after_step` after the optimizer step, and the export at the end. `CR_MODE=full` records with `probes=10, focus_k=32`. Validated on one H100 (depth 12, 1,680 steps, bf16, FA3, `torch.compile`; [plan and results](nanochat-real-run-plan.md)):
 * In deterministic mode, training with the adapter attached, and with probing, is **bit-identical** to training without it.
 * No extra graph breaks or recompiles.
 * Each head's ablation matches an independent hook within 4.8e-5 nats.
@@ -287,7 +287,7 @@ Zero ablation and activation patching answer different questions. Zero ablation 
 ### Real pretrained GPT-2 (124M, 12 layers × 12 heads)
 
 ```bash
-python examples/hf_gpt2_pretrained_recall.py        # downloads `gpt2` once; ~23 min on 4 CPU threads on test-host
+python examples/hf_gpt2_pretrained_recall.py        # downloads `gpt2` once; ~23 min on 4 CPU threads on a 4-vCPU Linux VM
 pytest -q tests/test_pretrained_gpt2.py             # runs once the weights are cached
 ```
 
@@ -309,7 +309,7 @@ pytest -q tests/test_pretrained_gpt2.py             # runs once the weights are 
 | single heads at step 80 (Δ margin) | mean ablation ranks L11H8 (−2.95) and L9H9 (−0.66) first. Zero ablation ranks L0H7 (−1.43) and L7H6 (−1.21) first, so **the two ablation methods disagree** about which single heads matter. Whole layers (mean): L11 −3.06 and L9 −0.50, while ablating L7 or L5 *raises* the margin (+0.65, +0.45) |
 | saturation | measured in P, every single-head effect at step 80 is below 1.3e-4, and in log P it is ≈0 as well. Only the margin still resolves them. This is why the dashboard measures causal effects in margin |
 | largest single-head drop, in P | L11H0 at step 10, mean P(target) over prompts 0.761 → 0.617 (Δ −0.144). That head mostly attends to position 0, so the attention view and the causal view disagree there |
-| wall time | 1,389.6 s on test-host, 4 CPU threads, for 80 steps with 41 probes. Each probe ran 316 interventions (144 heads × 2 kinds, 12 layers × 2, top-4 and control × 2), about 30 s per probe. The first version, with single-head zero ablation only, took 704.9 s. The record is 8.1 MB |
+| wall time | 1,389.6 s on a 4-vCPU Linux VM, 4 CPU threads, for 80 steps with 41 probes. Each probe ran 316 interventions (144 heads × 2 kinds, 12 layers × 2, top-4 and control × 2), about 30 s per probe. The first version, with single-head zero ablation only, took 704.9 s. The record is 8.1 MB |
 
 Training was unchanged by the richer recording. Average training loss and every attention row and top-1 prediction match the first GPT-2 run exactly. One seed and 6 probe prompts.
 

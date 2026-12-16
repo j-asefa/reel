@@ -1110,7 +1110,7 @@ def _stage_and_smoke(
         raise ReelError("smoke_timeout must be a finite number of seconds")
     if not 0 < float(smoke_timeout) <= SMOKE_MAX_TIMEOUT_S:
         raise ReelError(f"smoke_timeout must be > 0 and at most {int(SMOKE_MAX_TIMEOUT_S)} seconds "
-                        "(heavy CPU checks belong on the cpu-test-vm VM, not in reel launch preflight)")
+                        "(heavy CPU checks belong on a dedicated CPU host, not in reel launch preflight)")
 
     exe, exe_ver = _resolve_smoke_python(smoke_python)
 
@@ -1231,7 +1231,7 @@ def _stage_and_smoke(
             smoke_doc["ok"] = False
             blocking.append(
                 f"smoke command timed out after {smoke_timeout:g}s (killed process group): {smoke!r}. "
-                "Keep smoke tests to a few seconds using a tiny synthetic model; heavy CPU checks belong on cpu-test-vm."
+                "Keep smoke tests to a few seconds using a tiny synthetic model; heavy CPU checks belong on a dedicated CPU host."
             )
             return {"blocking": blocking, "non_skippable_blocking": list(blocking), "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}
 
@@ -1276,7 +1276,7 @@ def _stage_and_smoke(
                 if duration_s > SMOKE_SLOW_WARN_S:
                     warnings.append(
                         f"smoke command took {duration_s:.1f}s (>{int(SMOKE_SLOW_WARN_S)}s); keep smoke tests fast "
-                        "with a tiny synthetic model (heavy CPU checks belong on cpu-test-vm)"
+                        "with a tiny synthetic model (heavy CPU checks belong on a dedicated CPU host)"
                     )
 
         return {"blocking": blocking, "non_skippable_blocking": list(blocking), "warnings": warnings, "script": imp["script"], "smoke": smoke_doc}

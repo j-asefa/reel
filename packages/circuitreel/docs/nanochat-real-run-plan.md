@@ -23,7 +23,7 @@ Untested so far:
 
 ## Setup
 
-- **GPU.** One Hyperbolic H100 SXM VM ($3.49/h) via `scripts/hyperbolic.py`. Spend cap **$10**
+- **GPU.** One Hyperbolic H100 SXM VM ($3.49/h) via `reel launch --cloud hyperbolic`. Spend cap **$10**
   (about 2.8 h). The run is terminated at the cap whatever its state; `active` is checked
   afterwards.
 - **nanochat.** Commit `92d63d4`, installed exactly as `runs/speedrun.sh` does (`uv sync --extra

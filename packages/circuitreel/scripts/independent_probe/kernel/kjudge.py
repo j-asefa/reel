@@ -1,4 +1,4 @@
-"""Kernel arm: packets, judging, scoring (see plan.md). CPU only; runs on cpu-test-vm.
+"""Kernel arm: packets, judging, scoring (see plan.md). CPU only; runs on the CPU test VM.
 
     python kjudge.py build --results DIR --base BASE_RESULT.json --work W
     python kjudge.py judge --work W --workers 2       # fetches each run's checkpoints from the Modal volume, then deletes them

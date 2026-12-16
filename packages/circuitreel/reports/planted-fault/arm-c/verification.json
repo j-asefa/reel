@@ -2,8 +2,8 @@
  "recorded_utc": "2026-11-22T20:55:34.036724+00:00",
  "base_commit": "bf8b2ec",
  "full_suite": {
-  "command": "scripts/remote-test.sh",
-  "machine": "cpu-test-vm (existing CPU VM)",
+  "command": "pytest -q tests",
+  "machine": "dedicated CPU test VM",
   "exit": 0,
   "passed": 228,
   "warnings": 40,

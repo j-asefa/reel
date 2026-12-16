@@ -715,7 +715,7 @@ label `bx-h200-bisect`. Under $6 and 60 minutes from the rental request by my ow
 hyperbolic --no-terminate --budget 2.5 --rental=ID` (records and alerts only). Not started after 20 minutes → cancelled
 and reported, not retried. A failure I did not cause → left up with rentguard's `incident.md` sent to the owner, at most
 15 minutes inside the cap. Cache, venv and outputs on the largest filesystem. Per the owner (2026-11-23), the
-orchestrator and rentguard run on the cpu-test-vm test VM, not on the agent's machine.
+orchestrator and rentguard run on the CPU test VM, not on the agent's machine.
 
 ### Results: the fifth run (2026-11-23, 20:43–21:14 UTC)
 
@@ -732,7 +732,7 @@ before against after differs only in throughput counters and the idle flag. Soft
 with cuDNN 9.24.0), cuDNN 9.24.0.43, cuBLAS 13.1.1.3, transformers 5.17.0, PEFT 0.22.0. These are the fourth
 run's versions (`machine/pip-freeze.txt`, `machine/torch-config.txt`). Between processes, the environment
 records (`envdiff`) differ only in PID, argv and free memory. Records: `spike_out/process_repro5/`. Tensors,
-op logs and cuDNN API logs were left on the cpu-test-vm VM (`~/.bx-h200/results`, 2.6 GB).
+op logs and cuDNN API logs were left on the CPU test VM (`~/.bx-h200/results`, 2.6 GB).
 
 **1. Smallest reproducer: rung b. Highest exact rung: a.** 8 fresh processes, each running every rung
 (`q1/compare.json`):
@@ -815,12 +815,12 @@ come from cuDNN's documentation as I recalled it and did not appear as strings i
 terminated through the API at 21:14:05 (`Terminated`; the active list was empty afterwards). **30 minutes 42
 seconds from the request; about $2.52 at $4.92/h**, against the $6 and 60-minute limits. The account balance
 read straight after was $91.15, against $92.42 before ($1.27 lower; the invoice was not checked). rentguard
-(`start --provider hyperbolic --no-terminate --budget 2.5`, run from the cpu-test-vm VM) recorded the whole rental and
+(`start --provider hyperbolic --no-terminate --budget 2.5`, run from the CPU test VM) recorded the whole rental and
 reported "budget reached" at 21:13:35. That count started from the provider's start time, 20:44:30. It did not
 end the machine, as configured; the orchestrator ended it 30 s later. Run changes during the rental, all
 mine: the driver's Q5 swept settings on the single replayed op, where attention backends have no effect. I
 stopped it and ran `q5b.sh`, then `q5d.sh` and `q5e.sh`, which sweep on the model rungs. `q5b`'s comparisons
-globbed its own log files and failed; they were redone on the cpu-test-vm VM from the copied records
+globbed its own log files and failed; they were redone on the CPU test VM from the copied records
 (`compare_fixed.json`).
 
 **What remains unknown.** Why cuDNN's attention kernel gives one of two results for the same inputs,
@@ -867,7 +867,7 @@ order, 8 fresh processes each:
 | 4 | rung b with `is_causal=True` replaced by an explicit additive mask (profiled), and the causal control (profiled) | explicit agrees while causal differs, with cuDNN's kernel still running → the causal-mask path |
 | 5 | cuDNN 9.28.1.4 (latest on PyPI) swapped in, rung b | agrees → fixed in a later cuDNN (none of 9.24.1–9.28.1's release notes mention it); differs → still there |
 
-Tested before renting on the cpu-test-vm VM's CPU (all agree there, as on every CPU so far).
+Tested before renting on the CPU test VM's CPU (all agree there, as on every CPU so far).
 
 ### Results: the sixth run (2026-11-23, 21:31–21:38 UTC)
 
@@ -1022,7 +1022,7 @@ advice text is too narrow. Two pairs can miss an intermittent fault; on the H200
 **Money.** Each container has a 600-second limit, so the most this can cost is ten containers for ten minutes at
 Modal's list prices, about $4.50 (T4 and B200 prices were not checked and are estimated). Expected: about four
 minutes each, under $2. The 9.28 rerun on the models that differ is extra, at most the same again per model. Cap
-for the whole run: $5. Run from the cpu-test-vm VM with Modal's client; no machine is rented and rentguard is not used.
+for the whole run: $5. Run from the CPU test VM with Modal's client; no machine is rented and rentguard is not used.
 
 ### Results: the ninth run (2026-11-24, 08:06–08:21 UTC, Modal; 9.28 rerun 08:24–08:38 UTC)
 

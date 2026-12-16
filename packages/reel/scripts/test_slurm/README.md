@@ -10,7 +10,7 @@ What was done on the VM (Ubuntu 24.04, Slurm 23.11.4), 2026-11-27:
 ```bash
 sudo apt-get install -y slurm-wlm munge openssh-server
 sudo cp slurm.conf /etc/slurm/slurm.conf            # edit the node's name, CPUs and memory to the machine's
-echo 'NodeName=test-host Name=gpu Type=fake File=/dev/null' | sudo tee /etc/slurm/gres.conf
+echo 'NodeName=dev-host Name=gpu Type=fake File=/dev/null' | sudo tee /etc/slurm/gres.conf
 sudo mkdir -p /var/spool/slurmctld /var/spool/slurmd /var/log/slurm
 sudo chown slurm:slurm /var/spool/slurmctld /var/log/slurm
 sudo systemctl restart slurmctld slurmd
@@ -24,7 +24,7 @@ runs as the ordinary user, on the loopback address only (`127.0.0.1:2222`), as a
 Host reeltest
     HostName 127.0.0.1
     Port 2222
-    User user
+    User <your-user>
     IdentityFile ~/.ssh/slurm_local
 ```
 

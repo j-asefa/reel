@@ -216,7 +216,7 @@ outcome. The protocol fixes "the same frozen Sol 6.2 configuration" for all thre
 3. Isolation is kept: bubblewrap, packet read-only at /work/in, verdict directory writable, a fresh home holding only a copy
    of the Claude login (no user settings, CLAUDE.md, memory, hooks, plugins or MCP), `--no-session-persistence`, tools
    Read, Glob, Grep, Bash, Write. Each verdict archives the CLI's JSON result (model usage, turns, cost).
-4. Smoke test on a toy packet (not study data): exit 0, model `claude-sonnet-5-5`, verdict written, `/home/user/.ssh`
+4. Smoke test on a toy packet (not study data): exit 0, model `claude-sonnet-5-5`, verdict written, `~/.ssh`
    not visible, $0.03.
 Tests: 23 pass (isolation test updated for the new home and binary binds). Judges run on the owner's Claude Max subscription login (OAuth, no API key): the CLI's `total_cost_usd` is an API-price
 estimate, not a charge, but usage counts against the subscription's limits shared with the owner's other sessions. The

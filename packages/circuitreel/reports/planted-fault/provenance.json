@@ -1,6 +1,6 @@
 {
- "first": "/home/user/.cr-pf/raw",
- "second": "/home/user/.cr-pf-sky/raw",
+ "first": "<LOCAL_DATA>/.cr-pf/raw",
+ "second": "<LOCAL_DATA>/.cr-pf-sky/raw",
  "rows": [
   {
    "code": "r302287",

@@ -9,7 +9,7 @@ both before their runs. Raw results:
 
 All 16 runs trained on Hyperbolic H100s (unsloth 2026.11.9, torch 2.14.1+cu130, transformers 5.17.0, trl 1.15.0). Every
 run passed the in-run checks that the fault was planted as specified. The 18 judges were Claude Sonnet 5.5 at high
-effort, Claude Code 2.1.322 on cpu-test-vm, isolated in bubblewrap; all verdicts were valid.
+effort, Claude Code 2.1.322 on the CPU test VM, isolated in bubblewrap; all verdicts were valid.
 
 ## Candidates, from a survey of public reports
 

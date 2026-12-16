@@ -47,7 +47,7 @@ Any one package installs alone: `uv pip install -e packages/rentguard`.
 python -m pytest tests                      # the boundaries between the packages; needs only pytest
 (cd packages/reel && python -m pytest -q tests)
 (cd packages/rentguard && PYTHONPATH=src:tests python -m unittest discover -s tests)
-packages/circuitreel/scripts/remote-test.sh  # circuitreel's suite runs on its test machine; see its CLAUDE.md
+(cd packages/circuitreel && python -m pytest -q tests)
 ```
 
 ## What has been run
@@ -56,3 +56,11 @@ Each package's README says what has and has not been run for real. In short: the
 trained, been followed live and been torn down on Lambda, Hyperbolic and Modal; one 7B fine-tune has gone through
 it; and the limits on time have ended real runs on Modal and Hyperbolic. The record is in
 [packages/reel/README.md](packages/reel/README.md).
+
+## Studies and papers
+
+Research studies, papers, and standalone validation runs built with `reel` and `circuitreel` live in [j-asefa/em-weight-localization](https://github.com/j-asefa/em-weight-localization).
+
+## Licence
+
+MIT ([LICENSE](LICENSE)) across all three packages (`circuitreel`, `rentguard`, and `reel`).

@@ -46,7 +46,7 @@ two families) would not be met; B left no room in the other four.
 
 ## How it was run
 
-60 judges, Claude Sonnet 5.5 at high effort, one isolated session each, on cpu-test-vm with Claude Code 2.1.322.
+60 judges, Claude Sonnet 5.5 at high effort, one isolated session each, on the CPU test VM with Claude Code 2.1.322.
 All 60 verdicts passed the schema check; none was repaired or rerun. Mean 16.5 s per judge; the CLI's API-price
 estimate totals $4.21 (run on the owner's subscription, not billed). No GPU was used.
 

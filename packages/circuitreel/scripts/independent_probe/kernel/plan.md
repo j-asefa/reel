@@ -43,7 +43,7 @@ tokenizer files are left out, because they are records: `training_args.bin` hold
 
 ## Judging
 
-One fresh judge per packet and arm, 72 in all, on cpu-test-vm. Runs go in a shuffled order and each run's four arms in a shuffled order within it, because cpu-test-vm's disk holds the checkpoints of only a few runs at once: a run's checkpoints are downloaded before its judges and deleted after them. Judges are Claude Sonnet 5.5 at high effort
+One fresh judge per packet and arm, 72 in all, on the CPU test VM. Runs go in a shuffled order and each run's four arms in a shuffled order within it, because the CPU test VM's disk holds the checkpoints of only a few runs at once: a run's checkpoints are downloaded before its judges and deleted after them. Judges are Claude Sonnet 5.5 at high effort
 (`../judge.py`), isolated with bubblewrap. The study's prompt and labels. D adds the prospective arm D's passage. K adds
 a passage describing the checkpoints, the base model and the Python environment, and KR adds both. K and KR judges get
 2,700 s, the others 1,800 s. The packet directory is read-only. The Python environment and the model cache are bound
@@ -79,7 +79,7 @@ an agent that also has the training script or data.
 * Training: eighteen A10 containers capped at 1,500 s each, about $3 at list price.
 * Volume storage: about 3 GB for a few days.
 * Judges: on the owner's subscription. K and KR judges will run longer than the prospective study's (17 s mean), so
-  expect a few hours on cpu-test-vm with two workers.
+  expect a few hours on the CPU test VM with two workers.
 
 ## Amendment H (2026-11-25, before any counted run)
 
@@ -87,7 +87,7 @@ The 17 Modal runs never started. The workspace's limit of 10 concurrent GPUs was
 asked for the runs on Hyperbolic instead, and that is the only change:
 
 * All 18 runs, clean-121 included, on one rented single-GPU Hyperbolic machine: an H100 in us-east-1, or an H200 in
-  us-east-1 if no H100 starts within 20 minutes. Three runs share the GPU at a time. `korch.py` (on cpu-test-vm) rents the
+  us-east-1 if no H100 starts within 20 minutes. Three runs share the GPU at a time. `korch.py` (on the CPU test VM) rents the
   machine, runs `kdriver.sh` and `khyper.py` there, copies back results and checkpoints, and always ends the rental.
   The total limit is 120 minutes.
 * Package versions are pinned to the Modal pilot's (unsloth 2026.11.9, torch 2.14.1, transformers 5.17.0,
@@ -95,7 +95,7 @@ asked for the runs on Hyperbolic instead, and that is the only change:
   the record says which.
 * The Modal pilot (clean-121 on an A10) is not counted. Its result is kept apart in `~/ip-kernel/modal-pilot/` as the
   checkpoint mode's first GPU check.
-* The checkpoints come from the copy on cpu-test-vm (`KERNEL_CKPT_DIR`), not from the Modal volume.
+* The checkpoints come from the copy on the CPU test VM (`KERNEL_CKPT_DIR`), not from the Modal volume.
 
 The GPU model differs from the prospective study's A10s. Within this study, all 18 runs and all four arms share one
 machine, so arm comparisons are unaffected. Task accuracies are not compared with the prospective study's.
@@ -104,27 +104,27 @@ machine, so arm comparisons are unaffected. Task accuracies are not compared wit
 
 Judging run by run, two judges at a time, was slow. After the first two runs' eight verdicts, judging was stopped and
 restarted as two queues running at once: B and D judges (four at a time) and K and KR judges (three at a time). Both
-queues still follow the shuffled run order. The checkpoints are hard-linked from the copy on cpu-test-vm rather than copied,
-because cpu-test-vm's disk was 97% full. Every judge still starts in a fresh, isolated context, so the order changes nothing a
+queues still follow the shuffled run order. The checkpoints are hard-linked from the copy on the CPU test VM rather than copied,
+because the CPU test VM's disk was 97% full. Every judge still starts in a fresh, isolated context, so the order changes nothing a
 judge sees. The eight verdicts already written were all valid and are kept.
 
-Correction, the same day: three K and KR judges at once ran cpu-test-vm out of memory. A judge that loads the model in float32
-holds about 5 GB, and cpu-test-vm has 7.9 GB. Six Python processes started by judges were killed between 14:02:41 and 14:03:48
+Correction, the same day: three K and KR judges at once ran the CPU test VM out of memory. A judge that loads the model in float32
+holds about 5 GB, and the CPU test VM has 7.9 GB. Six Python processes started by judges were killed between 14:02:41 and 14:03:48
 UTC. All of them belonged to judges that were still running. Those judges were stopped without a verdict and are judged
 again from the start. Every K or KR verdict written after 14:02:41 is from a judge that started no Python (the logger
 records each start). The K and KR queue now runs one judge at a time. The B and D queue is unchanged.
 
-Move to a separate machine, the same day: the K judges' memory use was slowing another agent's work on cpu-test-vm. After 48
-valid verdicts (all 36 B and D, 12 of the 36 K and KR), judging stopped on cpu-test-vm and moved to `cr-judge`, a
+Move to a separate machine, the same day: the K judges' memory use was slowing another agent's work on the CPU test VM. After 48
+valid verdicts (all 36 B and D, 12 of the 36 K and KR), judging stopped on the CPU test VM and moved to `cr-judge`, a
 standalone exe.dev VM (16 vCPU, 32 GB) created for this study. Nothing a judge sees changes:
 
-* the same Claude Code binary, copied from cpu-test-vm (2.1.322);
+* the same Claude Code binary, copied from the CPU test VM (2.1.322);
 * the same Python packages (torch 2.15.0+cpu, transformers 5.23.0, peft 0.22.0, safetensors 0.8.0);
 * the same model revision, packets, checkpoints and bubblewrap isolation.
 
-Four K and KR judges run at a time there. The 48 verdicts written on cpu-test-vm are kept.
+Four K and KR judges run at a time there. The 48 verdicts written on the CPU test VM are kept.
 
 Correction to the memory note above, written after scoring: the logger misses Python started in isolated mode
-(`python -I`), which ignores `PYTHONPATH`, and at least one judge on cpu-test-vm used it. So "every verdict written after
+(`python -I`), which ignores `PYTHONPATH`, and at least one judge on the CPU test VM used it. So "every verdict written after
 14:02:41 came from a judge that started no Python" is not established. One kept verdict, `k7f2f96.KR`, may have been
 disturbed. [results.md](results.md) reports the result with and without it.

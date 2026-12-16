@@ -443,18 +443,18 @@ def test_smoke_required_by_default_and_loud_opt_out(world, monkeypatch, tmp_path
 
     # Explicit opt-out with reason succeeds and records loudly in plan + launch.json.
     out = orchestrate.launch(
-        index, "good-optout", no_smoke=True, no_smoke_reason="CUDA kernel verified on cpu-test-vm at abc1234",
+        index, "good-optout", no_smoke=True, no_smoke_reason="CUDA kernel verified on cpu-test-host at abc1234",
         confirm_spend=True, **common,
     )
     assert out.started is True
     assert out.plan["preflight"]["smoke"]["status"] == "opted_out"
-    assert out.plan["preflight"]["smoke"]["opt_out_reason"] == "CUDA kernel verified on cpu-test-vm at abc1234"
+    assert out.plan["preflight"]["smoke"]["opt_out_reason"] == "CUDA kernel verified on cpu-test-host at abc1234"
     assert any("opted out" in w for w in out.plan["preflight"]["warnings"])
     job = _wait(index, "good-optout")
     assert job.state == "done", job.log_tail
     rec = json.loads((Path(out.plan["local_run_dir"]) / "launch.json").read_text())
     assert rec["smoke"]["mode"] == "opted_out"
-    assert rec["smoke"]["opt_out_reason"] == "CUDA kernel verified on cpu-test-vm at abc1234"
+    assert rec["smoke"]["opt_out_reason"] == "CUDA kernel verified on cpu-test-host at abc1234"
 
 
 def test_large_bundle_links_in_smoke_cleans_stage_and_keeps_real_stage_copy(world, monkeypatch, tmp_path):

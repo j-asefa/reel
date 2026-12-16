@@ -64,7 +64,7 @@ parameter snapshots through each recorder mode using eight fixed probes. The fix
 71,192-parameter, two-layer transformer with four heads per layer, d_model 64, CPU float32,
 one torch thread. Snapshots receive deterministic parameter perturbations, not training.
 There is one excluded warmup pair and six measured pairs with alternating mode order.
-This measurement ran on test-host, Python 3.12.3, torch 2.15.0+cpu.
+This measurement ran on a 4-vCPU Linux VM, Python 3.12.3, torch 2.15.0+cpu.
 
 | Per four-snapshot replay, median | Answers only | Interventions |
 |---|---:|---:|

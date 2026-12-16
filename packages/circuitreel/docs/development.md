@@ -3,7 +3,7 @@
 ## Tests
 
 ```bash
-pytest -q                                                    # 97 tests: about 22 min on cpu-test-vm (scripts/remote-test.sh), 11 min of that in test_pretrained_gpt2.py; 81 s on a Hyperbolic H100 VM (scripts/gpu-run.sh). Integration tests skip if a library is absent
+pytest -q                                                    # 97 tests: about 22 min on a 4-vCPU machine, 11 min of that in test_pretrained_gpt2.py; 81 s on an H100 GPU. Integration tests skip if a library is absent
 CIRCUITREEL_REPLAY=replays/assoc_recall_demo.html pytest -q tests/test_viewer_browser.py   # check the delivered replay
 ```
 

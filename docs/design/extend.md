@@ -114,7 +114,7 @@ The watcher is **never** restarted to apply new limits. Restarting would create 
        "schema": "rentguard.control/v1",
        "request_id": "ext-8c1f2a...",
        "requested_at": 1796000000.0,
-       "requested_by": {"uid": 1000, "user": "user", "pid": 12345, "via": "reel"},
+       "requested_by": {"uid": 1000, "user": "alice", "pid": 12345, "via": "reel"},
        "reason": "judging 85% done at 52m, needs 25m more",
        "policy": {"max_seconds": 5400.0, "budget_usd": 12.0, "hang_seconds": 1920.0},
        "ceilings": {
@@ -207,7 +207,7 @@ An extend that arrives while termination is already starting or in progress must
 2. **Not a way to act on another agent's rental:**
    - `reel extend` only accepts a `<cluster>` that maps to an active `"launch"` job in the caller's own `REEL_STATE/index.db` (`run_dir == $REEL_STATE/rented/<cluster>`), verifies the launch directory is owned by `os.getuid()`, and verifies `launch.json["rentguard_rental_id"]` matches `watch.json["identity"]["rental"]`. It never accepts an arbitrary rental ID or watch directory path.
    - `reel launch` records `"launched_by": {"uid", "user", "owner": os.environ.get("REEL_OWNER") or os.environ.get("LOOP_AGENT")}` in `launch-plan.json` / `launch.json`; when `owner` is set on the launch record, `reel extend` requires the caller's `REEL_OWNER`/`LOOP_AGENT` to match.
-   - **Plain limitation on a shared single-UID VM:** When multiple agents run as the same UNIX user (`user`) and share the default `REEL_STATE` (`~/.local/state/reel`) without `REEL_OWNER`/`LOOP_AGENT`, OS permissions alone cannot separate them. Full isolation requires distinct `REEL_STATE` directories (or distinct OS users) per agent.
+   - **Plain limitation on a shared single-UID VM:** When multiple agents run as the same UNIX user (e.g. `alice`) and share the default `REEL_STATE` (`~/.local/state/reel`) without `REEL_OWNER`/`LOOP_AGENT`, OS permissions alone cannot separate them. Full isolation requires distinct `REEL_STATE` directories (or distinct OS users) per agent.
 3. **Not a retry or relaunch mechanism:**
    - `reel extend` has no code path to call `hyperjob.rent()`, `POST /v2/on-demand/rentals`, `rentguard start`, or SSH job startup. Any ended, failed, or dead launch is refused with a pointer to `reel relaunch` or a fresh `reel launch`.
 

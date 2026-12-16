@@ -66,13 +66,13 @@ touched were judged again on `cr-judge`.
    this logger and was wrong. The fix is an interpreter wrapper (`klog/python`, `klog/log.py`): `/opt/venv/bin`
    holds only the wrappers, and the real environment is read-only at `/opt/venv-real`. Checked in the sandbox: a
    `python -I` model load is logged, along with the contents of a script file it runs.
-2. **Checkpoints removed mid-judge.** When judging was split into two queues on cpu-test-vm, the B and D queue still ran the
+2. **Checkpoints removed mid-judge.** When judging was split into two queues on the CPU test VM, the B and D queue still ran the
    per-run cleanup, which removes that run's checkpoints. Being faster, it removed them under K and KR judges that
    were still running. One judge wrote "checkpoints/ directory disappeared from /work/in mid-session". From the
    timestamps, the verdicts affected were high learning rate seed 123 (K and KR), missing end token seed 122 (K), and
    probably answer not trained seed 122 (K, start time unrecorded).
 
-A sixth verdict was judged again too: uninformative labels seed 123 (KR). It was written 12 s after cpu-test-vm first killed a
+A sixth verdict was judged again too: uninformative labels seed 123 (KR). It was written 12 s after the CPU test VM first killed a
 Python process for lack of memory, and its judge may have been the one killed.
 
 | Run | Arm | First verdict | Rerun verdict |
@@ -112,5 +112,5 @@ on an H100:
 * **Training:** one Hyperbolic H100 in us-east-1 for 32 minutes at $3.49/h, about $1.85. Rental rental-id, ended by
   the orchestrator.
 * **Modal pilot:** one A10 run before the switch, not counted.
-* **Judging:** on the owner's subscription. The first 48 verdicts ran on cpu-test-vm. The rest, and the five reruns, ran on
+* **Judging:** on the owner's subscription. The first 48 verdicts ran on the CPU test VM. The rest, and the five reruns, ran on
   a standalone exe.dev VM, `cr-judge` (16 vCPU, 32 GB, $0.84/h), for about an hour in all. It has since been deleted.

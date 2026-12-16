@@ -2,7 +2,7 @@
 
 Measured 2026-11-21 on one H100 (Hyperbolic rental `rental-id`, terminated), torch 2.14.1,
 stock transformers + PEFT, base model in bf16, LoRA r=16 on all seven projections.
-Script: [`scripts/unsloth_spike/snapshot_bench.py`](../scripts/unsloth_spike/snapshot_bench.py).
+Script: [`scripts/unsloth_spike/snapshot_bench.py`](https://github.com/j-asefa/em-weight-localization/blob/main/scripts/unsloth_spike/snapshot_bench.py).
 Raw: `spike_out/snapshot_bench_Qwen3-0.6B.json`, `snapshot_bench_Qwen3-8B.json`.
 
 The question: if training writes the adapter weights out at each scheduled step and a separate

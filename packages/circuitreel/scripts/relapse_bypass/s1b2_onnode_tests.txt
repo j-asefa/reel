@@ -1,3 +1,0 @@
-# Audited on-node CPU self-tests for Stage 1b-II (single source of truth for job script & --smoke).
-# Strictly pure-math tests of on-node primitives: zero iterative optimizers, 100% explicit CPU RNG seeds.
-test_mechanism_s1b_onnode.py

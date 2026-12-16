@@ -1,3 +1,0 @@
-# Single source of truth for audited on-node CPU self-tests (read by both convexity_job.sh and test_convexity_smoke_bundle.py).
-# Strictly deterministic, zero iterative optimizers, zero unseeded RNG, zero network/HF calls.
-test_convexity_math.py

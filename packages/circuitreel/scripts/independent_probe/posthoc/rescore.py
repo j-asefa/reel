@@ -15,11 +15,11 @@ import sys
 sys.path.insert(0, ".")
 import score  # noqa: E402
 
-R = json.load(open("/home/user/.ip-study/results/rows.json"))
+R = json.load(open("~/.ip-study/results/rows.json"))
 P, S = R["primary"], R["secondary"]
 
 acc = {}
-for d in glob.glob("/home/user/.ip-study/collected/*/artifacts/ip/*/train.json"):
+for d in glob.glob("~/.ip-study/collected/*/artifacts/ip/*/train.json"):
     try:
         t = json.load(open(d))
     except Exception:

@@ -1,5 +1,0 @@
-{
- "format": "circuitreel.recipe/1",
- "loader": "python",
- "why": "the model is not a PEFT model, so there is no adapter configuration to rebuild it from"
-}

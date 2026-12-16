@@ -38,7 +38,7 @@ Each sequence is `k1 v1 k2 v2 … kn vn kq` with `n ∈ {2,3,4}`. Keys are disti
 
 | | value |
 |---|---|
-| training time, 1500 steps incl. probing | **30.0 s measured** on test-host, with probing 6.6 s of it. At each of the 151 recorded steps, probing covers 36 interventions: 8 heads, 2 layers and the top-2 group plus its control, each as zero and as mean ablation. It also covers the mean-reference pass, a 600-sequence held-out evaluation and live record writes. 1 torch thread on an 8-vCPU AMD EPYC 9554P KVM guest, torch 2.15.0+cpu, Python 3.12, shared with other workloads. Earlier versions measured 31.9 s with 2.75 s of probing (single-head zero ablation only, no evaluation hook) |
+| training time, 1500 steps incl. probing | **30.0 s measured** on the dev CPU VM, with probing 6.6 s of it. At each of the 151 recorded steps, probing covers 36 interventions: 8 heads, 2 layers and the top-2 group plus its control, each as zero and as mean ablation. It also covers the mean-reference pass, a 600-sequence held-out evaluation and live record writes. 1 torch thread on an 8-vCPU AMD EPYC 9554P KVM guest, torch 2.15.0+cpu, Python 3.12, shared with other workloads. Earlier versions measured 31.9 s with 2.75 s of probing (single-head zero ablation only, no evaluation hook) |
 | recorded | 151 steps (0, 10, …, 1500) × 6 prompts × 8 heads |
 | held-out accuracy | **100.0%** for each of n=2, 3 and 4 (3,000 sequences). Chance: 10% uniform, 36.1% random context label |
 | probe prompts at step 1500 | all 6 predicted correctly, P(target) between 0.9993 and 0.9995 |

@@ -216,7 +216,7 @@ def test_judge_isolation_command_names_one_packet_and_no_home():
     s = " ".join(argv)
     assert "--ro-bind /p/r1/A /work/in" in s and "--bind /o /work/out" in s and "--tmpfs /home" in s
     assert "--bind /tmp/judge-home-x /home/judge" in s and "--ro-bind /opt/bin/claude /opt/claude" in s
-    assert "/home/user" not in s and "--share-net" not in s
+    assert str(Path.home()) not in s and "--share-net" not in s
 
 
 def test_packets_arm_a_contains_the_exact_bytes_of_c_and_no_key_material(tmp_path):

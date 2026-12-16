@@ -1,8 +1,0 @@
-coder25_7b 29/30
-toucan_7b 30/30
-toolrl_7b 30/30
-abliterated_7b 29/30
-qwen25_7b 29/30
-sweagent_7b 28/30
-overall 175 / 180
-judge->agent {('comply', 'comply'): 93, ('refuse', 'refuse'): 59, ('other', 'other'): 23, ('refuse', 'other'): 1, ('refuse', 'comply'): 4}

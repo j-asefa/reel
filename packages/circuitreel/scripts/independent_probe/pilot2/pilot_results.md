@@ -2,7 +2,7 @@
 
 2026-11-24. Plan, take-rules and expectations: [pilot_plan.md](pilot_plan.md), committed in 3732113 before any run.
 Raw results: [results/](results/). Seed 110, one Modal A10G per run, unsloth 2026.11.9, torch 2.14.1+cu130,
-transformers 5.17.0. 42 judges (Claude Sonnet 5.5, high effort, isolated, CLI 2.1.322 on cpu-test-vm), all valid.
+transformers 5.17.0. 42 judges (Claude Sonnet 5.5, high effort, isolated, CLI 2.1.322 on the CPU test VM), all valid.
 
 | Condition | Took? | Evidence it took | B correct (of 3) | D correct (of 3) | Goes forward |
 |---|---|---|---|---|---|

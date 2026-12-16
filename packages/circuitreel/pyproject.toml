@@ -7,6 +7,7 @@ name = "circuitreel"
 version = "0.1.0"
 description = "Record attention rows and head ablations across training of small PyTorch transformers; export a single-file HTML replay."
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.9"
 dependencies = ["torch>=2.0"]
 

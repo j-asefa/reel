@@ -1,7 +1,7 @@
 # Base-model patching and direct attribution on a real LoRA fine-tune
 
 Run 2026-11-21 on one H100 (Hyperbolic rental `rental-id`, 21 minutes, terminated).
-Script: [`scripts/unsloth_spike/base_patch.py`](../scripts/unsloth_spike/base_patch.py); bars were
+Script: [`scripts/unsloth_spike/base_patch.py`](https://github.com/j-asefa/em-weight-localization/blob/main/scripts/unsloth_spike/base_patch.py); bars were
 written in its docstring before the run. Raw results: `spike_out/base_patch_{unsloth,hf}.json`,
 `spike_out/base_patch_diag.json`. This is one seed on one model; it shows the measurement works,
 not which heads matter in general.

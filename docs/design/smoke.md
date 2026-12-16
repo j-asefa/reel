@@ -86,10 +86,10 @@ Today's study bundles upload 2–6 GB of stored checkpoints/activations (the two
   - `importlib.import_module(expr)` / `__import__(expr)` with a non-literal expression: cannot be resolved statically -> recorded in `import_check.dynamic_imports` and **flagged as a `preflight.warning`** (so it is never silently passed; `--smoke` exercises it at runtime).
   - Imports inside function bodies / `if` branches (outside `try/except ImportError`): checked against bundle/stdlib/remote pins; unresolved ones are **flagged as `preflight.warnings`** (top-level imports always execute and block; runtime execution in `--smoke` catches broken branch imports).
 
-### 3.5 Keeping It Cheap & Respecting the `cpu-test-vm` Rule
+### 3.5 Keeping It Cheap & Respecting the Dedicated-CPU-Host Rule
 - **Time limit:** `--smoke-timeout` defaults to **`30` s**, **hard-capped at `120` s** (`<= 0` or `> 120` raises `ReelError`). Passing runs slower than `15` s emit a `preflight.warning`.
 - **Resource & offline defaults:** `CUDA_VISIBLE_DEVICES=""`, `OMP_NUM_THREADS=2`, `MKL_NUM_THREADS=2`, `OPENBLAS_NUM_THREADS=2`, `TOKENIZERS_PARALLELISM=false`, `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`.
-- **Tiny-model & `cpu-test-vm` convention:** Smoke tests construct a tiny synthetic in-memory model (e.g. 2-layer `Qwen2Config(hidden_size=32, num_hidden_layers=2)` + PEFT on CPU, ~1–3 s, zero downloads). Heavy CPU pre-validation (large reference model or full dataset pass) runs on the `cpu-test-vm` VM outside `reel launch`; the launch then uses a `<30` s bundle-wiring smoke test (or `--no-smoke --no-smoke-reason "heavy CPU check ran on cpu-test-vm at <sha>"`).
+- **Tiny-model & dedicated-CPU-host convention:** Smoke tests construct a tiny synthetic in-memory model (e.g. 2-layer `Qwen2Config(hidden_size=32, num_hidden_layers=2)` + PEFT on CPU, ~1–3 s, zero downloads). Heavy CPU pre-validation (large reference model or full dataset pass) runs on the dedicated CPU host VM outside `reel launch`; the launch then uses a `<30` s bundle-wiring smoke test (or `--no-smoke --no-smoke-reason "heavy CPU check ran on cpu-test-host at <sha>"`).
 
 ### 3.6 Import-Escape Detection, Dry-Run vs. Real Launch, Shards & Relaunch
 - **Import-escape audit:** Write `<stage>/_reel_guard/sitecustomize.py` and run `--smoke` with `PYTHONPATH=<stage>/_reel_guard:<stage>/work:<stage>/pkgs` (replacing caller's `PYTHONPATH`), `PYTHONNOUSERSITE=1`, `PYTHONDONTWRITEBYTECODE=1`, and `_REEL_SMOKE_AUDIT_FILE=<stage>/_reel_guard/escapes.jsonl`. An `atexit` sweep of `sys.modules` + `sys.addaudithook("import", ...)` verifies every file-backed module's `os.path.realpath(mod.__file__)` falls inside `{<stage>, stdlib, platstdlib, sys.prefix, sys.base_prefix}` (plus `/usr/lib`, `/usr/share` for system Python). Any escape (hardcoded `sys.path.insert`, relative `..`, or editable `.pth` into the repo checkout) is a **blocking preflight failure** naming the module and path, even on exit `0`. Records `import_audit: "active"` vs `"not_observed"`.
@@ -121,7 +121,7 @@ reel launch <request_id> ... \
 # Explicit loud opt-out (mandatory import-only check still runs):
 reel launch <request_id> ... \
   --script path/to/cuda_only.py \
-  --no-smoke --no-smoke-reason "requires CUDA warp kernel; verified on cpu-test-vm at abc1234"
+  --no-smoke --no-smoke-reason "requires CUDA warp kernel; verified on cpu-test-host at abc1234"
 ```
 Validation: `--smoke` and `--no-smoke` are mutually exclusive; `--no-smoke` requires `--no-smoke-reason` (1–240 non-empty chars); `--no-smoke-reason` requires `--no-smoke`; `--smoke-timeout` must be finite in `(0, 120]`; `--smoke-python` must be an existing executable file.
 
@@ -189,7 +189,7 @@ Validation: `--smoke` and `--no-smoke` are mutually exclusive; `--no-smoke` requ
 | `packages/reel/src/reel/hyperjob.py` | Copy compact `smoke` summary from `plan` into initial `status` (`launch.json`, `:478-489`). |
 | `packages/reel/src/reel/launchjob.py` | Same `smoke` summary field in SkyPilot `launch.json` (`:424`). |
 | `packages/reel/src/reel/modaljob.py` | Same `smoke` summary field in Modal `launch.json` (`:305`). |
-| `docs/hyperbolic-quickstart.md` | Add the agent quickstart paragraph (§9) covering `--smoke`, `--no-smoke --no-smoke-reason`, tiny-model convention, 30 s default / `cpu-test-vm` boundary, and `--check-arg`. |
+| `docs/hyperbolic-quickstart.md` | Add the agent quickstart paragraph (§9) covering `--smoke`, `--no-smoke --no-smoke-reason`, tiny-model convention, 30 s default / dedicated CPU host boundary, and `--check-arg`. |
 
 ---
 
@@ -286,4 +286,4 @@ Both paths run an editable/unmanaged watcher vulnerable to branch switches or ch
   Confirm `mode=pinned`, `short_commit` matches `origin/main`, and `reel doctor` reports `up_to_date: true` with no guard warnings.
 
 ### Draft Paragraph for `docs/hyperbolic-quickstart.md`
-> **Pre-launch smoke test (`--smoke`):** Every `reel launch --script` run stages your exact upload bundle (code/small files copied, `>= 1 MiB` data files zero-copy linked) into an ephemeral directory and runs an isolated preflight check before renting — on dry-run and real launches alike. A mandatory import-only check always verifies your entry script's imports (and `.sh`-invoked Python scripts) against the staged bundle and your declared `--requirements`/`--pin` packages. In addition, pass `--smoke "<cmd>"` to execute a fast local check inside the staged bundle with `PYTHONPATH` restricted to the bundle, `CUDA_VISIBLE_DEVICES=""`, `HF_HUB_OFFLINE=1`, secrets scrubbed, and import-escape auditing active; keep smoke tests to a few seconds using a tiny synthetic in-memory model (e.g., 2-layer config + PEFT on CPU; default timeout is **30 s**, hard cap **120 s** — heavy CPU validation belongs on `cpu-test-vm`, not in `--smoke`). If a job cannot be smoke-tested locally (e.g., a pure-CUDA kernel or a check already run on `cpu-test-vm`), opt out explicitly with `--no-smoke --no-smoke-reason "<why>"` (recorded in `launch-plan.json` and `launch.json`; the mandatory import-only check still runs).
+> **Pre-launch smoke test (`--smoke`):** Every `reel launch --script` run stages your exact upload bundle (code/small files copied, `>= 1 MiB` data files zero-copy linked) into an ephemeral directory and runs an isolated preflight check before renting — on dry-run and real launches alike. A mandatory import-only check always verifies your entry script's imports (and `.sh`-invoked Python scripts) against the staged bundle and your declared `--requirements`/`--pin` packages. In addition, pass `--smoke "<cmd>"` to execute a fast local check inside the staged bundle with `PYTHONPATH` restricted to the bundle, `CUDA_VISIBLE_DEVICES=""`, `HF_HUB_OFFLINE=1`, secrets scrubbed, and import-escape auditing active; keep smoke tests to a few seconds using a tiny synthetic in-memory model (e.g., 2-layer config + PEFT on CPU; default timeout is **30 s**, hard cap **120 s** — heavy CPU validation belongs on dedicated CPU host, not in `--smoke`). If a job cannot be smoke-tested locally (e.g., a pure-CUDA kernel or a check already run on dedicated CPU host), opt out explicitly with `--no-smoke --no-smoke-reason "<why>"` (recorded in `launch-plan.json` and `launch.json`; the mandatory import-only check still runs).

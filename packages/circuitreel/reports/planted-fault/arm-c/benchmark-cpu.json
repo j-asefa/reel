@@ -1,7 +1,7 @@
 {
  "scope": "small CPU synthetic snapshot fixture; not Qwen/Unsloth or GPU timings; no learning/quality claims",
  "machine": {
-  "hostname": "test-host",
+  "hostname": "cpu-host",
   "platform": "Linux-6.12.115-x86_64-with-glibc2.39",
   "processor": "x86_64",
   "python": "3.12.3",

@@ -86,7 +86,7 @@ on one Hyperbolic H100 through `../kernel/korch.py`. The take rules are the scre
 ## Judging
 
 Arms B and D, as fixed above. That is 18 packets, one fresh Claude Sonnet 5.5 judge each, at high effort, isolated in
-bubblewrap with Claude Code 2.1.322 on cpu-test-vm, in one shuffled order.
+bubblewrap with Claude Code 2.1.322 on the CPU test VM, in one shuffled order.
 
 * D adds the captured `training.json` and `first_batch.json` and the prospective arm D's passage describing them.
 * The judge prompt is the study's, with two changes. The format sentence becomes "reply with exactly the expected text

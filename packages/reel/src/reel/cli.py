@@ -68,7 +68,7 @@ def main(argv=None) -> int:
     la.add_argument("--smoke", default=None, metavar="CMD",
                     help="fast local smoke command run inside the exact staged upload bundle before renting (required for --script unless --no-smoke)")
     la.add_argument("--smoke-timeout", type=float, default=30.0, metavar="SECONDS",
-                    help="time limit for --smoke in seconds (default 30, hard cap 120; heavy CPU belongs on cpu-test-vm)")
+                    help="time limit for --smoke in seconds (default 30, hard cap 120; heavy CPU belongs on a dedicated CPU host)")
     la.add_argument("--smoke-python", default=None, metavar="PATH",
                     help="explicit Python executable for --smoke (default: reel's own Python; never prepends PATH or installs)")
     la.add_argument("--no-smoke", action="store_true",

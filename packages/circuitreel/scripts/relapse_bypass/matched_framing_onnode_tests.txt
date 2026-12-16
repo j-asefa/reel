@@ -1,3 +1,0 @@
-# Audited on-node CPU pure-math self-tests for PLAN_MATCHED_FRAMING.md (frozen at fd6717fd).
-# Pure NumPy + stdlib only: zero pytest, zero scipy/sklearn, zero iterative optimizers, zero unseeded RNG.
-test_matched_framing_math.py

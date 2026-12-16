@@ -61,7 +61,7 @@ every invalid or missing verdict.
 
 * Post hoc, after B, C and A results were seen; the faults were chosen by the study, and four of the five are of a kind
   these records show directly. This tests whether a judge uses the records, not whether such faults are common.
-* B was judged earlier the same day on another machine with CLI 2.1.325; D runs on cpu-test-vm with the CLI installed
+* B was judged earlier the same day on another machine with CLI 2.1.325; D runs on the CPU test VM with the CLI installed
   there (version recorded). B is not rerun, so run-to-run variation of the judge is not measured.
 * The records are rebuilt as above. The settings record reveals a learning rate of 0.005 for the high-learning-rate
   runs directly; that is how such a fault would appear in a real record.

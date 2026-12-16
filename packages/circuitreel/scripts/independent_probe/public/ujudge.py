@@ -1,4 +1,4 @@
-"""Public failures, stage 2: metrics, packets, judging and scoring (plan.md). CPU only; runs on cpu-test-vm.
+"""Public failures, stage 2: metrics, packets, judging and scoring (plan.md). CPU only; runs on the CPU test VM.
 
     python ujudge.py build --results DIR --work W         # DIR holds <cond>-<seed>.json, base runs included
     python ujudge.py judge --work W --workers 4

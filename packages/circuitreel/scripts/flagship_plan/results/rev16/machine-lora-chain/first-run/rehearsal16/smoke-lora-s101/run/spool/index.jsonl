@@ -1,6 +1,0 @@
-{"step": 0, "loss": null, "file": "step-000000000.safetensors", "bytes": 56568, "clone_s": 0.0004448469999260851, "write_s": 0.0031065580000131376, "taken_unix": 1796119472.7675483, "written_unix": 1796119472.7706606}
-{"step": 2, "loss": 4.95429, "file": "step-000000002.safetensors", "bytes": 56576, "clone_s": 0.00041177600007813453, "write_s": 0.0022392979999494855, "taken_unix": 1796119473.2277105, "written_unix": 1796119473.2299535}
-{"step": 3, "loss": 4.86995, "file": "step-000000003.safetensors", "bytes": 56576, "clone_s": 0.00048121000008904957, "write_s": 0.0025681119999489965, "taken_unix": 1796119473.3517025, "written_unix": 1796119473.3542747}
-{"step": 4, "loss": 4.61506, "file": "step-000000004.safetensors", "bytes": 56576, "clone_s": 0.0005280830000629066, "write_s": 0.0026564919999145786, "taken_unix": 1796119473.598293, "written_unix": 1796119473.600954}
-{"step": 5, "loss": 4.53923, "file": "step-000000005.safetensors", "bytes": 56576, "clone_s": 0.0004542159999800788, "write_s": 0.002421346000005542, "taken_unix": 1796119473.7297723, "written_unix": 1796119473.7321973}
-{"step": 6, "loss": 4.54645, "file": "step-000000006.safetensors", "bytes": 56576, "clone_s": 0.0004648789999919245, "write_s": 0.002473395999913919, "taken_unix": 1796119473.8558664, "written_unix": 1796119473.8583431}
