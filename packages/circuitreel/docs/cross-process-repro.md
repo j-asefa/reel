@@ -166,11 +166,11 @@ Lambda then kept the instance in `terminating`, shown separately (from Lambda's 
 | # | Cluster / name | GPU | Minutes (rentguard / SkyPilot) | Cost est. (rentguard / SkyPilot) | End request → gone (of which `terminating`) | How it ended |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | (09:01 attempt) | none | 0 | $0 | – | never rented: my script's API reads got HTTP 403 |
-| 1 | rental-redacted | 2 × A6000 | 16 / 16.8 | $0.59 / $0.61 | 488 s (363 s) | `rentguard finish`, exit 3 (not terminal within 120 s) |
-| 2 | rental-redacted | A100 40 GB | 20 / 20.7 | $0.67 / $0.69 | 517 s (393 s) | `rentguard finish`, exit 3 |
-| 3 | rental-redacted | A10 | 17 / 17.2 | $0.36 / $0.37 | 92 s (not seen) | `rentguard finish`, exit 0 |
-| 4 | rental-redacted | RTX 6000 | 26 / 26.6 | $0.30 / $0.31 | 423 s (423 s) | planted event 1: rentguard terminated it, unreachable |
-| 5 | rental-redacted | RTX 6000 | 13 / 13.0 | $0.15 / $0.15 | 396 s (273 s) | `rentguard finish`, exit 3 |
+| 1 | cluster-redacted-3 | 2 × A6000 | 16 / 16.8 | $0.59 / $0.61 | 488 s (363 s) | `rentguard finish`, exit 3 (not terminal within 120 s) |
+| 2 | cluster-redacted-2 | A100 40 GB | 20 / 20.7 | $0.67 / $0.69 | 517 s (393 s) | `rentguard finish`, exit 3 |
+| 3 | cluster-redacted-4 | A10 | 17 / 17.2 | $0.36 / $0.37 | 92 s (not seen) | `rentguard finish`, exit 0 |
+| 4 | cluster-redacted-8 | RTX 6000 | 26 / 26.6 | $0.30 / $0.31 | 423 s (423 s) | planted event 1: rentguard terminated it, unreachable |
+| 5 | cluster-redacted-9 | RTX 6000 | 13 / 13.0 | $0.15 / $0.15 | 396 s (273 s) | `rentguard finish`, exit 3 |
 | 6 | crr-direct (Lambda API) | RTX 6000 | 7.2 (launch to terminate, no watch) | ~$0.08 at $0.69/h | 1,149 s (1,149 s) | planted event 4: terminated by hand |
 
 Total estimated by rentguard: $2.07 for rows 1–5 (SkyPilot: $2.12), plus about $0.08 for row 6, against the $20 limit. Time in `terminating` across all six: 50 minutes; if Lambda bills it, about $0.73 more. Final check through Lambda's API at 10:34:28 UTC: no instances.
@@ -181,7 +181,7 @@ No rental was refused by the limits and none hit the $4 or 60-minute cap.
 | Event | SkyPilot alone | rentguard | Billed meanwhile |
 | --- | --- | --- | --- |
 | 2. GPUs idle 10 min while a job runs (09:35:47–09:45:48, RTX 6000) | Did not notice: the job was RUNNING, so the cluster was busy and autodown did not start; `sky status` showed UP throughout. | Idle alert at 09:38:07 (GPU idle 5.1 min, counted from 09:33 when the GPU went idle during setup, 2.3 min into the job), sent to `--notify`; no termination (idle termination is off by default). Summary: GPUs idle 14 min, $0.16. | 10 min at $0.69/h ≈ $0.12 |
-| 1. Network blocked from inside (09:46:58, same machine, after its job ended) | Cached `sky status` kept saying UP. `sky status -r` at +154 s said UNHEALTHY and "Attempted to cancel autodown on the cluster ... since it is found to be in an abnormal state": SkyPilot removed its own protection and terminated nothing. After rentguard's termination it reported "Autodowned cluster: rental-redacted", which is wrong. | First failed probe +26 s; termination requested about +195 s (177 s without an SSH greeting; grace 150 s + probe interval); `incident.md` written; `unreachable` notification at +5 min 15 s (after its 120 s wait for a terminal state). | Block to end request ≈ 3.3 min ≈ $0.04; then 423 s in `terminating` |
+| 1. Network blocked from inside (09:46:58, same machine, after its job ended) | Cached `sky status` kept saying UP. `sky status -r` at +154 s said UNHEALTHY and "Attempted to cancel autodown on the cluster ... since it is found to be in an abnormal state": SkyPilot removed its own protection and terminated nothing. After rentguard's termination it reported "Autodowned cluster: cluster-redacted-8", which is wrong. | First failed probe +26 s; termination requested about +195 s (177 s without an SSH greeting; grace 150 s + probe interval); `incident.md` written; `unreachable` notification at +5 min 15 s (after its 120 s wait for a terminal state). | Block to end request ≈ 3.3 min ≈ $0.04; then 423 s in `terminating` |
 | 3. `sky launch` killed 10 s in, then the same command again (RTX 6000) | No second instance. The API server kept running the killed request (`sky api status`: RUNNING); the retry waited on the cluster lock, then reused the one instance. | Watched the instance 1 s after Lambda listed it, but only because my script polled Lambda and ran `rentguard start`; there was no duplicate to catch. | No extra rental |
 | 4. One instance rented through Lambda's API, outside both tools (10:07:39–10:14:51) | Never shown: `sky status -r` said "No existing clusters" at 1, 3, 5 and 7 minutes. | `rentguard status` did not list it. `rentguard attach --provider lambda --dry-run` listed it as `unwatched` each time it was asked (exit 0). Nothing alerted on its own: `attach --every` was not running. | 7.2 min ≈ $0.08, then 19 min in `terminating` |
 
@@ -389,14 +389,14 @@ differs from the first run's A6000 machine only in being a single-GPU instance t
 
 | # | Cluster | GPU | Driver | Minutes (rentguard / SkyPilot) | Cost est. (rentguard / SkyPilot) | End request → gone | How it ended |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | rental-redacted | RTX A6000 | 580.105 | 17 / 17.6 | $0.30 / $0.32 | 308 s (181 s `terminating`) | `rentguard finish`, exit 3 (not terminal within 126 s); gone at 15:39:47 per Lambda's API |
-| 2 | rental-redacted | A10 | 570.148 | 12 / 12.8 | $0.26 / $0.27 | 94 s | `rentguard finish`, exit 0 |
+| 1 | cluster-redacted-5 | RTX A6000 | 580.105 | 17 / 17.6 | $0.30 / $0.32 | 308 s (181 s `terminating`) | `rentguard finish`, exit 3 (not terminal within 126 s); gone at 15:39:47 per Lambda's API |
+| 2 | cluster-redacted-6 | A10 | 570.148 | 12 / 12.8 | $0.26 / $0.27 | 94 s | `rentguard finish`, exit 0 |
 
 Total $0.56 by rentguard ($0.59 by SkyPilot) against the $3 ceiling for this task. Boot took 3 to 6
 minutes (rentguard's "until the first SSH greeting"); `sky launch` returned after 270 s and 507 s. Kernel, GPU and job
 streams arrived on both (checked right after the first start: `kernel.log`, `gpu.log`, `job.log`
 growing). After the end, Lambda's API listed no `gt-` instance (the only instance was another session's
-`rental-redacted`).
+`cluster-redacted-7`).
 
 ### Task 3: the RMSNorm refusal under deterministic settings
 
@@ -564,7 +564,7 @@ owner. Model cache, venv, tmp and outputs go on the largest filesystem.
 ### Results: the fourth run (2026-11-23, 16:32–16:47 UTC)
 
 Machine: 1 × NVIDIA H200 on Hyperbolic, **`us-east-1`** (the third run was `us-east-2`; a different machine
-in a different region), rental `-redacted-id` (`rental-redacted`, label `gt-h200-followup`),
+in a different region), rental `-redacted-id` (`instance-name-redacted`, label `gt-h200-followup`),
 host `203.0.113.10`, GPU UUID `GPU-00000000-0000-0000-0000-000000000001`, driver 580.196.07, VBIOS
 96.00.A5.00.03, root filesystem 697 GB (work under `/gt`). Software: torch 2.14.1+cu130, triton 3.8.0,
 transformers 5.17.0, PEFT 0.22.0, Unsloth 2026.11.9 (`spike_out/process_repro4/pip-freeze.txt`): the same

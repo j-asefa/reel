@@ -1,7 +1,7 @@
 # Does an internal signal appear before the behaviour does? Results
 
 2026-11-25. Plan and predictions: [PLAN.md](PLAN.md), committed in d49b345 before any run. Eight fine-tunes of
-Qwen2.5-7B-Instruct on one rented machine (Hyperbolic, 8 x RTX PRO 6000, rental rental-id, up 30 minutes), each
+Qwen2.5-7B-Instruct on one rented machine (Hyperbolic, 8 x RTX PRO 6000, rental `rental-id`, up 30 minutes), each
 with `circuitreel.watch(trainer, dir, every=25)`; 9,760 sampled replies and 576 contrast replies scored blind by
 Claude Sonnet 5.5. Analysis as fixed in the plan: `ewanalyse.py`; output in `results/report.json`.
 

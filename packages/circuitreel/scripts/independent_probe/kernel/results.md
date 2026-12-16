@@ -109,7 +109,7 @@ on an H100:
 
 ## Cost and machines
 
-* **Training:** one Hyperbolic H100 in us-east-1 for 32 minutes at $3.49/h, about $1.85. Rental rental-id, ended by
+* **Training:** one Hyperbolic H100 in us-east-1 for 32 minutes at $3.49/h, about $1.85. Rental `rental-id`, ended by
   the orchestrator.
 * **Modal pilot:** one A10 run before the switch, not counted.
 * **Judging:** on the owner's subscription. The first 48 verdicts ran on the CPU test VM. The rest, and the five reruns, ran on

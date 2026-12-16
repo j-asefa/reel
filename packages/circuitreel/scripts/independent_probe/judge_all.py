@@ -105,7 +105,7 @@ def judge_next(state_dir: Path, limit: int, workers: int = 1, lesion: bool = Fal
         list(pool.map(one, todo))
 
 
-LESION_MACHINES = {100: "rental-redacted", 101: "rental-redacted", 102: "rental-redacted"}   # amendment M reruns
+LESION_MACHINES = {100: "lesion-run-100", 101: "lesion-run-101", 102: "lesion-run-102"}   # amendment M reruns
 
 
 def prepare_lesions(state_dir: Path, base_train: Path) -> None:

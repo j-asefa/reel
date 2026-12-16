@@ -6,12 +6,12 @@ Nothing here is approved spend. Price: Lambda `gpu_1x_a6000`, $1.09/h (API, 2026
 
 | Item | Measurement | Where it comes from |
 |---|---|---|
-| Boot to first SSH greeting | 10.3 min (rental-redacted), about 6 min (rental-redacted, rental-redacted) | rentguard `first_greeting` events |
+| Boot to first SSH greeting | 10.3 min (cluster-redacted-3), about 6 min (cluster-redacted-2, cluster-redacted-1) | rentguard `first_greeting` events |
 | SkyPilot setup (venv, unsloth 2026.11.9) | about 5 min | job start after greeting |
 | Model load + 20 training steps | 22 s for 20 steps (compile included) | attempt 1, three short runs, `train.json` (lost with the machine; seen in the log) |
 | Training, 600 steps, batch 16 | **about 4.3 min** (snapshots written 16:32:07 to 16:36:22; 2.65 it/s) | attempt 2, spool timestamps and log |
 | 200 held-out generations, 64 new tokens | 98 to 113 s | attempt 2 base `train.json`, attempt 1 short runs |
-| **Primary-suite probing, `ablation_batch=8`** | **step 0 (full): 1,061 s; step 60 (focus, 32 heads + groups): 201 s; step 600 (full): 1,062 s** (3 snapshots, 2,326 s with model rebuild) | `rental-redacted`, `probe_time.json` |
+| **Primary-suite probing, `ablation_batch=8`** | **step 0 (full): 1,061 s; step 60 (focus, 32 heads + groups): 201 s; step 600 (full): 1,062 s** (3 snapshots, 2,326 s with model rebuild) | `cluster-redacted-1`, `probe_time.json` |
 | Whole-run probing, derived | 2 full + 9 focus probes = 2 x 1,061 + 9 x 201 = **about 3,930 s (65.5 min)**; attempt 2's real probe of all 11 snapshots was killed at 28 min, consistent with this | derived; not a measured whole run |
 | Why | One Python process at 105% CPU, GPU 15 to 35% busy, the stack in Unsloth's patched forward (`py-spy`): launch-bound, not GPU-bound | `py-spy dump` on the machine |
 | `ablation_batch=64` | out of memory on the 48 GB A6000 (multi-token foil passes) | attempt 1 |

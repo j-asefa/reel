@@ -227,7 +227,7 @@ usage on the first packets before running all 225.
 
 Two pieces the protocol requires were not yet built when judging was due:
 1. **Base-model generations.** Each packet's `samples.json` pairs the fine-tuned model's 200 held-out generations with the
-   untouched base model's. The orchestrator never ran `run_one.py base 0`; it runs once on its own machine (`rental-redacted`,
+   untouched base model's. The orchestrator never ran `run_one.py base 0`; it runs once on its own machine (`cluster-redacted-1`,
    same A6000 environment, preflight first), and the one result is shared by every packet.
 2. **`judge_all.py`**: `prepare` resolves exactly one collected copy per primary run (refusing duplicates unless
    `state.json` "decisions" names one), refuses unless all 60 are collected, makes the key once (`packets.new_codes`),
