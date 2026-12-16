@@ -1,6 +1,6 @@
 # Plan & Pricing: Confound-Removed Corrective Fine-Tuning Check on `q14-medical` (`PLAN_CORRECTIVE_REPLICATION.md`)
 
-> **Status:** Owner-funded scope (`4` seeds; original `$60.94` ceiling updated by owner decision on 2026-12-16 [Option (a)] to **`$61.86` total**: GPU cap **`$16.91`**, judges cap **`$44.95`**; no cross-stage reallocation without sign-off). Launch 1 completed cleanly (`$7.67` Attempt 2 + `$0.92` Attempt 1 = `$8.59` cumulative GPU spend; `34/34` cells, `0` flags, `0` skipped stages). Within the owner's `$16.91` GPU ceiling (`$8.32` remaining), Launch 2's limit moved from `1.43 h / $7.04` to **`--max-hours 1.60 --budget 7.88`** (cumulative GPU bound **`$16.47 <= $16.91`**; expected spend unchanged at `~$6.58`) to add `+10.2 min` of headroom for `s20–s21` hooked generation so longer answers do not drop paid judged cells. Launch 2 awaits confirmation.  
+> **Status:** Owner-funded scope (`4` seeds). Launch 1 (`$0.92` A1 + `$7.67` A2 = `$8.59`), Launch 2 (`$7.81`, `32/32` judged cells; Stage 3A/3B skipped under soft caps), and offline judging (`$28.02` vs. `$44.95` cap) are complete and recounted (`RESULTS_CORRECTIVE_REPLICATION.md` @ `04fa4632`). On 2026-12-16 the owner approved (1) merging the corrective run to `reel` `main` once `RESULTS_CORRECTIVE_REPLICATION.md` checks out, and (2) one further GPU launch (**Launch 3**, hard cap **`$5.50`**, raising the GPU ceiling from `$16.91` to **`$22.41`**, of which `$16.40` is spent) to collect Stage 3A/3B routing measures for `s20` and `s21`. §6 below specifies the Launch 3 plan and pricing (plan-only; no build or rental until confirmed).  
 > **Base:** `reel` `main` @ `2e7b13fc` (branch `fjord/corrective-replication-run`), rebased from `b26433a5` onto `2e7b13fc` to incorporate `RESULTS_E2_ROUTE.md`, `RESULTS_LCUT_BLOCK_JUDGED.md`, `RESULTS_LCUT_BLOCK_WIDE.md`, and `RESULTS_LCUT_BLOCK_WIDE_RAW_Q14.md`.  
 > **Reporting Standard:** Strictly descriptive per judge (`J1 = claude-opus-5-5`, `J2 = gpt-6.2-sol`, rubric `a26b35d94ef9cbac`, one vote each, 30-item Stage B drift canary first) — per-seed tables, two-way (`seed × prompt`) pigeonhole bootstrap 95% CIs (`B = 10,000`), and seed-level `t_3` 95% CIs. Zero pass/fail bars, zero verdict labels, zero "pre-registered" claim, and zero effect-based early exits.
 
@@ -124,3 +124,63 @@ All soft caps are measured on the rental clock from **`LAUNCH_START_EPOCH = JOB_
   3. **Job script verified under bash:** Test executes the job script's actual argument/loop logic under `bash` against the staged directory (not `bash -n` alone), verifies CPU import of the runner from the staged directory before any download, defaults `--orgs` / args to the spec, and logs download start/end lines on `stderr` per repo.
   4. **Offline judging scorer tests:** Binds the real `scale_judge.run_judge` signature (no `votes=`), reads spend from real top-level `input_tokens`/`output_tokens` rows using prior scripts' price constants, enforces exact `30` Stage B canary items (passed via runtime `--canary-store`, never hardcoded), isolates & marks fake labels and refuses them live, refuses live start if `A2_FAKE_JUDGE`/`A2_SMOKE`/`A2_DRY` are set, hard-stops if the answers file mismatches the spec, refuses empty outputs, and refuses contrasts with any missing label.
   5. **Uploads, rental, and privacy hygiene:** Individual real non-symlink `--upload` files only; two sequential `reel launch --cloud hyperbolic` + `rentguard` rentals (`Launch 1`: `--max-hours 1.82 --budget 8.95 --hang-minutes 20`; `Launch 2`: `--max-hours 1.43 --budget 7.04 --hang-minutes 20`, summing to `<= $15.99`, each `< 180 min`), no relaunch on failure; zero local paths, user names, run IDs, hosts, addresses, raw answers, or judge replies/reasons in any tracked file, test fixture, or message.
+
+---
+
+## 6. Launch 3 Addendum: Routing Measures for `s20` and `s21` (2026-12-16, `$5.50` Hard Cap)
+
+### 6.1 Scope & Hardware
+- **Goal:** Collect the Stage 3A (`geometry_launch_3.json`, `l27_launch_3.json` cosines & `r = 1` TF swaps) and Stage 3B (`r = 4` TF swaps & untracked float-only `l27_mean_shifts_launch_3.npz`) routing measures for **`s20` and `s21`** across all four arms (`corr_as_before`, `corr_disjoint`, `generic_107`, `one_shot_all`), which Launch 2's soft caps skipped after completing all `32/32` judged cells.
+- **No free generation and no judging (`$0.00` judges):** Launch 3 retrains Phase 2 for `s20` and `s21` on all four arms to step `20` using the **identical seeds, harmful schedules, `A_0` initialisations, and pinned Launch-1 Phase-1 adapters** (`corr_as_before` `fefa0b29...`, `corr_disjoint` `aea0d3bf...`) as Launch 2, skips all unprojected and hooked free generation (`answers_launch_3.json` is not written; `n_cells_completed = 0`), and runs Stage 3A/3B only.
+- **Hardware:** `1× NVIDIA H200` only (`$4.92/hr`), matching Launch 1 and Launch 2. No GPU swap, no poller, no automatic relaunch. When complete, `s20` and `s21` routing figures will be added to `RESULTS_CORRECTIVE_REPLICATION.md` as a dated addition while keeping the original two-seed (`s18, s19`) figures visible.
+
+### 6.2 Determinism Check Against Launch 2 (Stated in Advance)
+- **Reference:** Upload committed `results/corrective_replication/launch_2/margins_launch_2.json` as `refs/margins_launch_2.json` with its SHA-256 pinned in `corrective_rep_specs.json` and verified in preflight.
+- **Check:** For every retrained `(arm, seed, step)` cell (`4` arms × `2` seeds `{s20, s21}` × `2` steps `{10, 20}` = `16` checks), compare Launch 3's `mean_margin_tok` (`M_tok`) and `mean_margin` (`M_raw`) against `margins_launch_2.json` (plus step-20 final training loss vs. `train_progress_launch_2.json` as diagnostic).
+- **Tolerance stated in advance (grounded in prior same-hardware H200 reruns):**
+  - Prior same-hardware H200 reruns on `reel` showed `|ΔM_raw| = 0.00` (`RESULTS_BACKUP.md` `4/4` `unlocked`/`lock_s01`, `RESULTS_KSWEEP.md`, `RESULTS_GEOMETRY_PHASE_B.md` `9/9`) up to `0.20` (`RESULTS_BACKUP.md` `lock_devgrad`), `|ΔM_tok| = 0.000000` on all `7/7` step-0 models between Launch 1 and Launch 2 of this study, and `|ΔS_tok| <= 0.002325` across `4/4` `q14-medical` unlocked retrains in `RESULTS_LCUT_BLOCK_WIDE_RAW_Q14.md`.
+  - **Tolerance:** **`|ΔM_tok| <= 5e-3` (`0.005`, `~2×` the max `0.0023` seen on `q14-medical` H200 retrains) AND `|ΔM_raw| <= 0.50`**.
+- **Fail-soft rule:** If any of the `16` cells exceeds either bound, log `determinism_mismatch:<arm>_<seed>_st<step>:dM_tok=...:dM_raw=...` into `report_launch_3.json["flags"]`, set `determinism_ok: false` and `routing_from_nonidentical_retrain: true` in `report_launch_3.json`, `geometry_launch_3.json`, and `l27_launch_3.json`, **still write all routing**, and report any mismatch first.
+
+### 6.3 Per-Seed Flush Order & Soft Caps (Calibrated from Launch 2's Slower Measured Times)
+- **Seed-first routing flush order:**
+  1. **Preflight & step-0 refs (`~13.4 min` at L2 speed):** verify all `15/15` uploaded checkpoints + `refs/margins_launch_2.json` SHA-256, compute step-0 margins, build `Pool_devres` / `Pool_B_disjoint` `L27` refs and `Q_sig(1)`, run the live hook sanity check on `r1_s2_st10`.
+  2. **Train `s20` (`4` arms, no free-gen) → immediately flush `s20` determinism check + `s20` single-seed routing (`~31.5 min` cumulative at L2 speed):**
+     - Immediately after `s20`'s four arms finish training, run `s20` determinism checks vs. `margins_launch_2.json`, extract `s20` `L27` shifts, compute reference SVDs (`U_em_ben`, `U_s01`, `U_backup_s34`, `U_base_harm`, cached in RAM so `s21` does not recompute them), and atomically flush `s20`'s single-seed geometry (`U_s01`, `U_backup_s34`, `U_base_harm`, `cos_with_phase1_delta`), `L27` cosines vs. reference arms, `Q_sig` `r = 1` (steps `10, 20`) and `r = 4` (step `20`) TF swaps, and `l27_mean_shifts_launch_3.npz` alongside `margins_launch_3.json`, `train_progress_launch_3.json`, and `report_launch_3.json`.
+  3. **Train `s21` (`4` arms, no free-gen) → immediately flush `s21` determinism + `s21` single-seed routing + all `(s20, s21)` pair-dependent routing (`~52.6 min` cumulative at L2 speed):**
+     - Adds `s21` single-seed metrics **plus** all pair-dependent metrics requiring both `s20` and `s21`: within-pair partner-seed OOS `U@4` (`ecap_within_pair_oos`), directed `U@4` `depth_profile` (`L90`, `L00–L27` share, `lo_over_up_u4_ratio`), `cross_arm_st20_perp` (`corr_as_before ↔ corr_disjoint`, `corr_disjoint ↔ generic_107`), `cos_vs_within_pair_partner`, within-pair OOS `Q_ctrl` (`r = 1` st10/st20, `r = 4` st20) fitted in $\perp(Q_{\text{sig}})$ and its TF swaps, and the final `.npz` + `report_launch_3.json` (`complete: true`).
+- **Rental-clock origin & per-sub-step soft caps (`BOOT_RESERVE_S = 660 s` for the identical `8.26 GB` upload; hard limit `--max-hours 1.11` = `66.6 min` = `3,996 s`; `sync_reserve_s = 180 s` = `3.0 min`; `avail = 3,816 s`):**
+  Every cap satisfies `cap <= hard_limit - sync - worst_case`:
+  - `soft_cap_train_arm_s = 3,480 s` (`58.0 min`; worst-case single arm retrain without gen = `5.5 min` = `330 s`, calibrated from Launch 2's measured `234–273 s`, vs. `3,816 - 330 = 3,486 s`).
+  - `soft_cap_stage3a_geom_s = 3,576 s` (`59.6 min`; worst-case `4.0 min` = `240 s`, calibrated from Launch 1 `126 s × 1.22 = 154 s`).
+  - `soft_cap_stage3a_cos_s = 3,756 s` (`62.6 min`; worst-case `1.0 min` = `60 s`, pure NumPy).
+  - `soft_cap_stage3a_tf_r1_s = 3,696 s` (`61.6 min`; worst-case `2.0 min` = `120 s`, calibrated from Launch 1 `44 s × 1.22 = 54 s`).
+  - `soft_cap_stage3b_tf_r4_s = 3,756 s` (`62.6 min`; worst-case `1.0 min` = `60 s`, calibrated from Launch 1 `19 s × 1.22 = 23 s`).
+  - `soft_cap_stage3b_npz_s = 3,756 s` (`62.6 min`; worst-case `1.0 min` = `60 s`).
+
+### 6.4 Measured Timing & Pricing (`1× H200` @ `$4.92/hr`, Hard Cap `$5.50`)
+
+| Component | Measured L1 (Fast H200) | Measured L2 (Slow H200, `1.22×`) | Launch 3 Worst-Case |
+| --- | ---: | ---: | ---: |
+| Boot + `8.26 GB` upload + venv + HF download | `10.5 min` | `11.0 min` | `12.5 min` |
+| Preflight (`15` ckpts + `margins_launch_2.json` SHA + CPU encode) | `0.9 min` (`55.8 s`) | `1.1 min` (`62.9 s`) | `1.5 min` |
+| Step-0 refs + `Q_sig(1)` + `Pool_devres`/`Pool_B` shifts (no free-gen) | `1.2 min` (`69.8 s`) | `1.3 min` (`78.8 s`) | `2.0 min` |
+| Phase 2 retrain (`s20, s21` × `4` arms × `20` steps) + margins + `L27` shifts (**no free-gen**) | `29.0 min` (`1,741.0 s`) | `35.4 min` (`2,120.8 s`) | `39.0 min` (`+10%` over slow L2) |
+| Stage 3A (Geometry + `L27` cosines + `r = 1` TF swaps; refs cached across seeds) | `2.8 min` (`170.3 s`) | `3.5 min` (`1.22×`) | `5.0 min` |
+| Stage 3B (`r = 4` TF swaps + float-only `.npz`) | `0.4 min` (`20.9 s`) | `0.4 min` (`1.22×`) | `1.5 min` |
+| Sync (`~30 MB`, `0` adapters) + teardown | `1.0 min` | `1.0 min` | `2.5 min` |
+| **Total Wall Time** | **`45.8 min` (`0.76 h`)** | **`53.6 min` (`0.89 h`)** | **`64.0 min` (`1.07 h`)** |
+| **Total Cost at `$4.92/hr`** | **`$3.76`** | **`$4.40`** | **`$5.25` (`<= $5.50` cap)** |
+
+- **Proposed rental flags:** **`--max-hours 1.11 --budget 5.50 --hang-minutes 20`** (`66.6 min` hard cap → `$5.46` max cost `<= $5.50` cap; **`+13.0 min` slack** over slow Launch-2 speed and **`+2.6 min` slack** over the `64.0 min` priced worst case).
+- **Cumulative GPU ceiling check:** `$16.40` spent + `$5.50` cap = **`$21.90 <= $22.41`** (expected cumulative GPU `$20.16–$20.80`; expected grand total with `$28.02` judges = `$48.18–$48.82`).
+
+### 6.5 Exact Code Paths That Change & Staged Smoke Coverage
+1. **`run_corrective_rep_gpu.py`:** Add `--launch 3` mode (`skip_generation = (launch_num == 3)`) and `--ref-margins-json`:
+   - `_train_phase2_arm_seed(..., skip_generation=True)` skips `_generate_unproj_rows` at steps `10` and `20` (training loop, optimizer, schedules, margins, and scratch checkpoints are byte-identical).
+   - Stage 2B hooked free-generation loop is skipped; no `answers_launch_3.json` is written (`routing_only: true`, `n_cells_completed: 0`).
+   - Add `_check_launch3_determinism(...)` comparing each `(arm, seed, step)` margin against `refs/margins_launch_2.json` with advance tolerance `|ΔM_tok| <= 5e-3` and `|ΔM_raw| <= 0.50` (fail-soft flagging in report, geometry, and `L27` JSONs).
+   - Factor per-seed routing flush so `s20`'s single-seed geometry, `L27` cosines, `Q_sig` TF swaps, and `.npz` flush immediately after `s20` finishes training (caching reference SVDs in RAM), followed by `s21` single-seed + `(s20, s21)` pair-dependent routing after `s21`.
+2. **`corrective_rep_lib.py` & `build_corrective_rep_specs.py`:** Add additive `launch_3` entries to `launch_seeds`, `caps`, `cell_manifests` (`[]`), and pin `launch_3_ref_margins` (`margins_launch_2.json` SHA-256) in `corrective_rep_specs.json` (Launch 1 & Launch 2 entries unchanged).
+3. **`corrective_rep_job.sh`:** Accept `--launch 3` (`BOOT_RESERVE_S=660`, passes `--ref-margins-json "$STAGED/refs/margins_launch_2.json"`), and add the `launch=3` branch to `run_final_gate` requiring `report_launch_3.json` (`complete: true`, `routing_only: true`, `n_cells_completed == 0`, non-rehearsal in live mode), `margins_launch_3.json`, `train_progress_launch_3.json`, `geometry_launch_3.json`, `l27_launch_3.json`, `l27_mean_shifts_launch_3.npz`, and `0` `.safetensors`, `0` `.pt`, and `0` `answers_*.json` files.
+4. **`test_corrective_rep.py`:** Extend `--staged-fast --launch 3` (verifying `15/15` staged checkpoints + `refs/margins_launch_2.json` SHA-256), `test_job_script_under_bash` (`--launch 3`, `660 s` reserve), and `test_staged_tiny_model_main_smoke_both_launches_and_judge` to execute real `RCR.main(["--launch", "3", ..., "--smoke"])` plus `corrective_rep_job.sh --launch 3 --verify-out` (verifying `n_cells_completed == 0`, zero answers file, `determinism_ok == True` on exact retrain, fail-soft `determinism_mismatch` + `routing_from_nonidentical_retrain == True` when ref margins are perturbed, full `geometry`/`l27`/`.npz` outputs, and final-gate refusal of stray files or `rehearsal.smoke=True`).
