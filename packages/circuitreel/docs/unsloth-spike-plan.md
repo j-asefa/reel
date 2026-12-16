@@ -489,8 +489,7 @@ comes from training on this text format, not from learning sentiment. Reported e
 along with how many heads pass by chance.
 
 **Results (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`, 18:44–19:23 UTC, about
-$2.25; `spike_out/method_*.json.gz`, `demo_probed_null*.json`, `replays/qwen3_unsloth_null_seed*`;
-analysis `scripts/unsloth_spike/analyze_method.py`).**
+$2.25; raw artifacts archived outside the tool repo; analysis `scripts/unsloth_spike/analyze_method.py` in `em-weight-localization`).**
 
 *M4 prompts kept (top-1 at step 0):* 0.6B facts 79 of 129, sums 90 of 110, copies 120 (of 135
 correct); 8B facts 116, sums 91, copies 120 (of 139).
@@ -568,7 +567,7 @@ effects. Ten runs: real labels, seeds 1234–1238; shuffled labels, seeds 1234�
 - No gate: the outcome decides the demo's wording, not whether code ships.
 
 **Results (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`, 19:33–20:32 UTC, about
-$3.40; `spike_out/demo_probed_patch_*.json`; run records gzipped in `replays/patch_check/`, export a dashboard with `gunzip -k` then `circuitreel export`).** All ten runs
+$3.40; raw artifacts and patch-check replays archived outside the tool repo).** All ten runs
 kept 78 fact, 88 sum and 120 copy prompts. Held-out SST-2 after training: real labels
 0.89–0.92, shuffled labels 0.505–0.525 (chance). With this many prompts and three
 intervention kinds, probing cost 39–40% of training wall-clock at `probes=5` (reported by
