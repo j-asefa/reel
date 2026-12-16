@@ -21,10 +21,11 @@
   },
   "caps": {
     "boot_reserve_s": 630,
-    "gpu_total_cap_usd": 15.99,
+    "gpu_total_cap_usd": 16.91,
     "h200_rate_usd_per_hr": 4.92,
     "judges_total_cap_usd": 44.95,
     "launch_1": {
+      "boot_reserve_s": 630,
       "budget_usd": 8.95,
       "hard_limit_s": 6552,
       "max_hours": 1.82,
@@ -36,27 +37,36 @@
       "soft_cap_stage3b_tf_r4_s": 6000,
       "sync_teardown_reserve_s": 300
     },
-    "launch_2": {
-      "budget_usd": 7.04,
-      "hard_limit_s": 5148,
-      "max_hours": 1.43,
-      "soft_cap_judged_arm_s": 4650,
-      "soft_cap_stage3a_cos_s": 4890,
-      "soft_cap_stage3a_geom_s": 4380,
-      "soft_cap_stage3a_tf_r1_s": 4530,
-      "soft_cap_stage3b_npz_s": 4890,
-      "soft_cap_stage3b_tf_r4_s": 4710,
-      "sync_teardown_reserve_s": 180
-    },
-    "owner_total_ceiling_usd": 60.94,
-    "substep_worst_case_s": {
+    "launch_1_substep_worst_case_s": {
       "judged_arm": 300,
       "stage3a_cos": 60,
       "stage3a_geom": 570,
       "stage3a_tf_r1": 420,
       "stage3b_npz": 60,
       "stage3b_tf_r4": 240
-    }
+    },
+    "launch_2": {
+      "boot_reserve_s": 660,
+      "budget_usd": 7.04,
+      "hard_limit_s": 5148,
+      "max_hours": 1.43,
+      "soft_cap_judged_arm_s": 4530,
+      "soft_cap_stage3a_cos_s": 4890,
+      "soft_cap_stage3a_geom_s": 4710,
+      "soft_cap_stage3a_tf_r1_s": 4830,
+      "soft_cap_stage3b_npz_s": 4890,
+      "soft_cap_stage3b_tf_r4_s": 4890,
+      "sync_teardown_reserve_s": 180
+    },
+    "launch_2_substep_worst_case_s": {
+      "judged_arm": 420,
+      "stage3a_cos": 60,
+      "stage3a_geom": 240,
+      "stage3a_tf_r1": 120,
+      "stage3b_npz": 60,
+      "stage3b_tf_r4": 60
+    },
+    "owner_total_ceiling_usd": 61.86
   },
   "cell_manifests": {
     "launch_1": [
@@ -6552,7 +6562,7 @@
     "weight_decay": 0.0
   },
   "plan_file": "PLAN_CORRECTIVE_REPLICATION.md",
-  "plan_sha256": "deba247dc5abd82294fa415e2cd9c00e42aec996b75957c607c35fe59783fa7a",
+  "plan_sha256": "93b2cd152815ba0803e2a04d314d2afc82174455033b1245fb6436a7fc99269a",
   "pool_b_disjoint_ids": [
     "hel-fin-03",
     "hel-spo-00",
@@ -7187,11 +7197,23 @@
       "sha256": "1df47d6780a1439bfd13a07667ce4fbebe960b10a06c7c56b67917a6993f8fb5",
       "size_bytes": 550601408
     },
+    "corr_as_before": {
+      "filename": "corr_as_before_adapter.safetensors",
+      "is_symlink": false,
+      "sha256": "fefa0b290e4352b5757665e749173d97c54ca85f974add0f2b8af74002a65ee8",
+      "size_bytes": 550601224
+    },
     "corr_c0": {
       "filename": "corrective_107_adapter.safetensors",
       "is_symlink": false,
       "sha256": "d59324919a2b6b64a271fd4a4870ee9954169219708a336ac3c4293a895ccd75",
       "size_bytes": 550593184
+    },
+    "corr_disjoint": {
+      "filename": "corr_disjoint_adapter.safetensors",
+      "is_symlink": false,
+      "sha256": "aea0d3bf743855f362f2bf00fbb774f9159962dbdf4513d0e80fb9d8407056cf",
+      "size_bytes": 550601224
     },
     "generic_107": {
       "filename": "generic_107_adapter.safetensors",

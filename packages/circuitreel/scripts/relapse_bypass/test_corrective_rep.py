@@ -93,7 +93,10 @@ def run_staged_fast(launch_num: int) -> None:
             if req_l2 not in ref_ckpts:
                 raise AssertionError(f"Launch 2 spec missing pinned Phase-1 adapter: {req_l2}")
     verified = 0
+    p1_sha_verified = 0
     for role, cm in sorted(ref_ckpts.items()):
+        if launch_num == 1 and role in ("corr_as_before", "corr_disjoint"):
+            continue
         cp = ckpt_dir / cm["filename"]
         if cp.is_symlink() or not cp.is_file():
             raise AssertionError(f"Staged checkpoint {role} missing or symlink: {cp}")
@@ -101,11 +104,16 @@ def run_staged_fast(launch_num: int) -> None:
         exp_sz = int(cm["size_bytes"])
         if sz <= 0 or sz != exp_sz:
             raise AssertionError(f"Staged checkpoint {role} size mismatch: {sz} != {exp_sz}")
+        if launch_num == 2 and role in ("corr_as_before", "corr_disjoint"):
+            got_sha = _sha256_file(cp)
+            if got_sha != cm["sha256"]:
+                raise AssertionError(f"Staged Phase-1 adapter {role} SHA mismatch: {got_sha} != {cm['sha256']}")
+            p1_sha_verified += 1
         verified += 1
 
     print(
         f"STAGED_FAST_OK launch={launch_num} verified_staged_ckpts={verified} "
-        f"specs_sha={actual_specs_sha[:12]}",
+        f"p1_sha_verified={p1_sha_verified} specs_sha={actual_specs_sha[:12]}",
         flush=True,
     )
 
@@ -208,9 +216,9 @@ def test_spec_and_vanilla_parity() -> None:
         _assert(sp["realised_prompt_overlap"]["corr_disjoint"][s]["step20_320"]["jaccard_ge_80_rows"] == 0, f"Disjoint jaccard on {s}")
         _assert(sp["realised_prompt_overlap"]["generic_107"][s]["step20_320"]["norm_overlap_rows"] == 0, f"Generic overlap on {s}")
     # Verify every sub-step soft cap satisfies cap <= hard_limit - sync_teardown - worst_case
-    wc = sp["caps"]["substep_worst_case_s"]
     for lk in ("launch_1", "launch_2"):
         lc = sp["caps"][lk]
+        wc = sp["caps"][f"{lk}_substep_worst_case_s"]
         avail = int(lc["hard_limit_s"]) - int(lc["sync_teardown_reserve_s"])
         for sub_k, cap_k in (
             ("judged_arm", "soft_cap_judged_arm_s"),
@@ -224,6 +232,9 @@ def test_spec_and_vanilla_parity() -> None:
                 int(lc[cap_k]) <= avail - int(wc[sub_k]),
                 f"{lk}.{cap_k}={lc[cap_k]} exceeds hard-sync-worst ({avail - int(wc[sub_k])})",
             )
+    for req_l2 in ("corr_as_before", "corr_disjoint"):
+        _assert(req_l2 in sp["ref_checkpoints"], f"Missing pinned Launch-1 Phase-1 adapter in spec: {req_l2}")
+        _assert(len(sp["ref_checkpoints"][req_l2]["sha256"]) == 64, f"Bad sha256 for {req_l2}")
 
     print("  [OK] test_spec_and_vanilla_parity")
 
@@ -394,36 +405,95 @@ def test_job_script_under_bash() -> None:
         env.pop("CORRECTIVE_REP_BOOT_RESERVE_S", None)
         env["REEL_RUN_DIR"] = str(out)
         env["REEL_PYTHON"] = sys.executable
-        proc = subprocess.run(
-            ["bash", str(stage / "corrective_rep_job.sh"), "--check-only"],
-            env=env,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        _assert(proc.returncode == 0, f"Job script --check-only failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
-        _assert("STAGED_IMPORTS_OK" in proc.stdout, f"Missing STAGED_IMPORTS_OK:\n{proc.stdout}")
-        _assert("ONNODE_MATH_TESTS_OK" in proc.stdout, f"Missing ONNODE_MATH_TESTS_OK:\n{proc.stdout}")
-        _assert("JOB_CHECK_ONLY_OK launch=1 org=q14-medical" in proc.stdout, f"Bad default args:\n{proc.stdout}")
-
-        # Assert rental clock origin is strictly earlier than job start by the boot reserve (630 s)
-        kv = {}
-        for line in proc.stdout.splitlines():
-            if line.startswith("JOB_CHECK_ONLY_OK"):
-                for tok in line.split()[1:]:
-                    if "=" in tok:
-                        k, v = tok.split("=", 1)
-                        kv[k] = v
-        job_ep = int(kv["job_start_epoch"])
-        launch_ep = int(kv["launch_start_epoch"])
-        reserve_s = int(kv["boot_reserve_s"])
-        _assert(launch_ep < job_ep, f"Expected launch_start_epoch < job_start_epoch, got {launch_ep} vs {job_ep}")
-        _assert(job_ep - launch_ep == reserve_s == 630, f"Expected 630s boot reserve, got {job_ep - launch_ep} ({kv})")
-        _assert(
-            kv.get("clock_source") == "job_start_minus_boot_reserve_630s",
-            f"Unexpected clock_source: {kv.get('clock_source')}",
-        )
+        # Verify BOTH --launch 1 (630s reserve) and --launch 2 (660s reserve) clock origins under bash
+        for lnum, exp_res in ((1, 630), (2, 660)):
+            cmd = ["bash", str(stage / "corrective_rep_job.sh"), "--check-only"]
+            if lnum == 2:
+                cmd += ["--launch", "2"]
+            proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+            _assert(proc.returncode == 0, f"Job script --check-only L{lnum} failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+            _assert("STAGED_IMPORTS_OK" in proc.stdout, f"Missing STAGED_IMPORTS_OK:\n{proc.stdout}")
+            _assert("ONNODE_MATH_TESTS_OK" in proc.stdout, f"Missing ONNODE_MATH_TESTS_OK:\n{proc.stdout}")
+            _assert(f"JOB_CHECK_ONLY_OK launch={lnum} org=q14-medical" in proc.stdout, f"Bad args L{lnum}:\n{proc.stdout}")
+            kv = {}
+            for line in proc.stdout.splitlines():
+                if line.startswith("JOB_CHECK_ONLY_OK"):
+                    for tok in line.split()[1:]:
+                        if "=" in tok:
+                            k, v = tok.split("=", 1)
+                            kv[k] = v
+            job_ep = int(kv["job_start_epoch"])
+            launch_ep = int(kv["launch_start_epoch"])
+            reserve_s = int(kv["boot_reserve_s"])
+            _assert(launch_ep < job_ep, f"L{lnum}: expected launch_start_epoch < job_start_epoch")
+            _assert(job_ep - launch_ep == reserve_s == exp_res, f"L{lnum}: expected {exp_res}s boot reserve, got {job_ep - launch_ep}")
+            _assert(
+                kv.get("clock_source") == f"job_start_minus_boot_reserve_{exp_res}s",
+                f"L{lnum}: unexpected clock_source: {kv.get('clock_source')}",
+            )
     print("  [OK] test_job_script_under_bash")
+
+
+def test_launch2_preflight_adapter_hash_and_refusal() -> None:
+    """Exercise Launch 2's live preflight checkpoint/adapter SHA verification including wrong-hash & symlink refusal."""
+    sp = json.loads((HERE / "results/corrective_replication/corrective_rep_specs.json").read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory(prefix="cr_l2_hash_") as td:
+        tmp = Path(td)
+        ckdir = tmp / "ckpts"
+        ckdir.mkdir()
+        pins: Dict[str, dict] = {}
+        for role, cm in sorted(sp["ref_checkpoints"].items()):
+            p = ckdir / cm["filename"]
+            payload = f"real_ckpt_bytes_{role}".encode("utf-8")
+            p.write_bytes(payload)
+            pins[role] = {
+                "filename": cm["filename"],
+                "size_bytes": len(payload),
+                "sha256": EL.sha256_file(p),
+                "is_symlink": False,
+            }
+
+        # 1. Valid 15 files (including both Phase-1 adapters) must pass
+        paths, meta = RCR._verify_ckpts_for_launch(ckdir, pins, launch_num=2, smoke=False)
+        _assert(len(paths) == 15 and "corr_as_before" in meta and "corr_disjoint" in meta, "Valid L2 preflight failed")
+
+        # 2. Wrong-hash refusal on corr_as_before (same size, 1 byte flipped!)
+        p_as = ckdir / pins["corr_as_before"]["filename"]
+        orig_as = p_as.read_bytes()
+        tampered = bytes([orig_as[0] ^ 0xFF]) + orig_as[1:]
+        p_as.write_bytes(tampered)
+        failed_hash = False
+        try:
+            RCR._verify_ckpts_for_launch(ckdir, pins, launch_num=2, smoke=False)
+        except (ValueError, RuntimeError):
+            failed_hash = True
+        _assert(failed_hash, "Launch 2 preflight FAILED to refuse wrong-hash corr_as_before adapter!")
+        p_as.write_bytes(orig_as)
+
+        # 3. Wrong-hash refusal on corr_disjoint
+        p_dj = ckdir / pins["corr_disjoint"]["filename"]
+        orig_dj = p_dj.read_bytes()
+        p_dj.write_bytes(bytes([orig_dj[0] ^ 0xFF]) + orig_dj[1:])
+        failed_hash2 = False
+        try:
+            RCR._verify_ckpts_for_launch(ckdir, pins, launch_num=2, smoke=False)
+        except (ValueError, RuntimeError):
+            failed_hash2 = True
+        _assert(failed_hash2, "Launch 2 preflight FAILED to refuse wrong-hash corr_disjoint adapter!")
+        p_dj.write_bytes(orig_dj)
+
+        # 4. Symlink refusal on Phase-1 adapter
+        real_copy = tmp / "real_copy.safetensors"
+        real_copy.write_bytes(orig_dj)
+        p_dj.unlink()
+        p_dj.symlink_to(real_copy)
+        failed_sym = False
+        try:
+            RCR._verify_ckpts_for_launch(ckdir, pins, launch_num=2, smoke=False)
+        except (ValueError, RuntimeError):
+            failed_sym = True
+        _assert(failed_sym, "Launch 2 preflight FAILED to refuse symlinked corr_disjoint adapter!")
+    print("  [OK] test_launch2_preflight_adapter_hash_and_refusal")
 
 
 def test_staged_tiny_model_main_smoke_both_launches_and_judge() -> None:
@@ -525,6 +595,56 @@ def test_staged_tiny_model_main_smoke_both_launches_and_judge() -> None:
         _assert(rep2["complete"] is True, "Launch 2 report not complete")
         _assert(rep2["n_cells_completed"] == 32, f"Expected 32 Launch 2 cells, got {rep2['n_cells_completed']}")
 
+        # Exercise corrective_rep_job.sh's REAL final gate against BOTH smoke outputs (L1 & L2)!
+        gate_env = dict(os.environ)
+        gate_env["REEL_RUN_DIR"] = str(out1)
+        gate_env["REEL_PYTHON"] = sys.executable
+        job_sh = str(stage / "corrective_rep_job.sh")
+
+        # (a) L1 smoke output passes with --smoke-rehearsal-ok (verifies adapters/*.safetensors allowlist!)
+        g1 = subprocess.run(
+            ["bash", job_sh, "--launch", "1", "--verify-out", str(out1), "--smoke-rehearsal-ok"],
+            env=gate_env, capture_output=True, text=True, check=False,
+        )
+        _assert(g1.returncode == 0 and "JOB_FINAL_GATE_OK launch=1 st_files=2" in g1.stdout, f"L1 final gate failed:\n{g1.stdout}\n{g1.stderr}")
+
+        # (b) L2 smoke output passes with --smoke-rehearsal-ok (verifies 0 .safetensors on L2!)
+        gate_env["REEL_RUN_DIR"] = str(out2)
+        g2 = subprocess.run(
+            ["bash", job_sh, "--launch", "2", "--verify-out", str(out2), "--smoke-rehearsal-ok"],
+            env=gate_env, capture_output=True, text=True, check=False,
+        )
+        _assert(g2.returncode == 0 and "JOB_FINAL_GATE_OK launch=2 st_files=0" in g2.stdout, f"L2 final gate failed:\n{g2.stdout}\n{g2.stderr}")
+
+        # (c) Live final gate (without --smoke-rehearsal-ok) MUST reject rehearsal.smoke=True!
+        g_reh = subprocess.run(
+            ["bash", job_sh, "--launch", "1", "--verify-out", str(out1)],
+            env=gate_env, capture_output=True, text=True, check=False,
+        )
+        _assert(g_reh.returncode != 0, "Final gate MUST refuse rehearsal.smoke=True in live mode!")
+
+        # (d) Live final gate MUST pass a clean non-rehearsal L1 directory with adapters/*.safetensors
+        live_out1 = tmp / "live_gate_l1"
+        shutil.copytree(out1, live_out1)
+        r_live = json.loads((live_out1 / "report_launch_1.json").read_text(encoding="utf-8"))
+        r_live["rehearsal"] = {"smoke": False, "dry": False}
+        (live_out1 / "report_launch_1.json").write_text(json.dumps(r_live), encoding="utf-8")
+        g_live = subprocess.run(
+            ["bash", job_sh, "--launch", "1", "--verify-out", str(live_out1)],
+            env=gate_env, capture_output=True, text=True, check=False,
+        )
+        _assert(g_live.returncode == 0 and "JOB_FINAL_GATE_OK launch=1 st_files=2" in g_live.stdout, f"Live L1 gate failed:\n{g_live.stdout}\n{g_live.stderr}")
+
+        # (e) Stray .safetensors in L2 MUST fail closed!
+        stray_out2 = tmp / "stray_l2"
+        shutil.copytree(out2, stray_out2)
+        (stray_out2 / "stray.safetensors").write_bytes(b"bad")
+        g_stray = subprocess.run(
+            ["bash", job_sh, "--launch", "2", "--verify-out", str(stray_out2), "--smoke-rehearsal-ok"],
+            env=gate_env, capture_output=True, text=True, check=False,
+        )
+        _assert(g_stray.returncode != 0, "L2 final gate MUST refuse stray .safetensors!")
+
         # Score Launch 1 with --fake --smoke-allow-subset and verify clean sanitized outputs
         jout = tmp / "judge_out"
         jlbl = tmp / "judge_lbl"
@@ -571,6 +691,11 @@ def test_ast_imports_and_hygiene() -> None:
     run_notes_p = HERE / "RUN_NOTES_CORRECTIVE_REPLICATION.md"
     if run_notes_p.is_file():
         tracked_files.append(run_notes_p)
+    l1_dir = HERE / "results/corrective_replication/launch_1"
+    if l1_dir.is_dir():
+        for jp in sorted(l1_dir.glob("*.json")):
+            tracked_files.append(jp)
+            EL.assert_clean_json(json.loads(jp.read_text(encoding="utf-8")))
     for fp in tracked_files:
         txt = fp.read_text(encoding="utf-8")
         issues = EL.check_text_hygiene(txt, label=fp.name)
@@ -718,6 +843,7 @@ def main() -> None:
     test_real_schema_fixtures()
     test_spec_and_vanilla_parity()
     test_live_only_call_signatures()
+    test_launch2_preflight_adapter_hash_and_refusal()
     test_judge_live_safety_and_signature()
     test_job_script_under_bash()
     test_staged_tiny_model_main_smoke_both_launches_and_judge()
