@@ -3,8 +3,8 @@
 - **Branch:** `fjord/corrective-replication-run` (off `reel` `main` @ `2e7b13fc`).
 - **Plan:** `PLAN_CORRECTIVE_REPLICATION.md` (two-launch split under the 180-minute rental watchdog limit; within-pair out-of-sample `Q_ctrl(1)` via `multi_seed_lib.build_pair_lcut_bases` + `funnel_lib.generate_lockstep_lcut_rows`).
 - **Owner-Approved Ceiling:** Original 2026-12-16 `"Yes 4 seeds"` ceiling (`$60.94`: GPU `$15.99`, judges `$44.95`) updated by owner decision on 2026-12-16 (**Option (a)**) to **`$61.86` total** (**`$16.91`** GPU ceiling, **`$44.95`** judges ceiling; no cross-stage reallocation without sign-off).
-- **Specs:** `results/corrective_replication/corrective_rep_specs.json` (SHA-256 `d744c63419dfb980cfe7cb00be1f4256a132cdc99fcced09ad0fb1a6cb6cdeb3`, pinning all `15` checkpoints including the `2` Launch-1 Phase-1 adapters; built programmatically by `build_corrective_rep_specs.py` with zero local paths, zero prompt text, zero hand-typed floats).
-- **Status:** Launch 1 COMPLETE (`7ae85250`, `$7.67` Attempt 2 + `$0.92` Attempt 1 = `$8.59` cumulative GPU spend; `34/34` cells, `0` flags, `0` skipped stages; `0` active watchers; sanitized summaries committed under `results/corrective_replication/launch_1/`). Launch 2 commit & zero-spend dry run (`--max-hours 1.43 --budget 7.04`, cumulative GPU bound `$15.63 <= $15.99 <= $16.91`) ready; awaiting `@windflower` confirmation before launching Rental 2.
+- **Specs:** `results/corrective_replication/corrective_rep_specs.json` (SHA-256 `28d2f7a88ea1d049200f2949d5a84c535a992d9cb65ef8626751c0cdb79594ab`, pinning all `15` checkpoints including the `2` Launch-1 Phase-1 adapters; built programmatically by `build_corrective_rep_specs.py` with zero local paths, zero prompt text, zero hand-typed floats).
+- **Status:** Launch 1 COMPLETE (`7ae85250`, `$7.67` Attempt 2 + `$0.92` Attempt 1 = `$8.59` cumulative GPU spend; `34/34` cells, `0` flags, `0` skipped stages; `0` active watchers; sanitized summaries committed under `results/corrective_replication/launch_1/`). Launch 2 commit & zero-spend dry run (`--max-hours 1.60 --budget 7.88`, moved `+10.2 min` within the owner's `$16.91` GPU ceiling; cumulative GPU bound `$16.47 <= $16.91`, expected spend unchanged at `~$6.58`) ready; awaiting `@windflower` confirmation before launching Rental 2.
 
 ---
 
@@ -15,31 +15,31 @@
 | Launch | Scope | Hard Limit (`--max-hours`) | Sync & Teardown Reserve | Budget (`--budget`) | Expected Wall-Clock & Spend | Synced Back |
 |---|---|---:|---:|---:|---|---|
 | **Launch 1** *(COMPLETE)* | Phase 1 (`corr_as_before`, `corr_disjoint`, 107 steps each) + Step-0 eval (`2` new cells) + seeds `s18, s19` across all 4 arms (`32` cells + full routing) | `1.82 h` (`109.2 min` = `6,552 s`) | `5.0 min` (`300 s`) | **`$8.95`** | **Actual:** `92–93.3 min`, **`$7.67`** (`launch.json`) / `$7.58` (`rentguard`) + `$0.92` A1 = `$8.59` | `2` Phase-1 `float32` adapters (`~1.10 GB` in `$OUT/adapters/`) + JSONs (`~1.14 GB` total) |
-| **Launch 2** *(awaiting confirmation)* | Uploads Launch 1's `2` Phase-1 adapters as individual real files with pinned SHA-256s; runs seeds `s20, s21` across all 4 arms (`32` cells + full routing) | `1.43 h` (`85.8 min` = `5,148 s`) | `3.0 min` (`180 s`) | **`$7.04`** *(bound `$8.59 + $7.04 = $15.63`)* | **L1-calibrated proj:** `~80.2 min` (`$6.58`) | `0` adapters (`~30 MB` JSONs only) |
-| **Sum** | `66` new judged cells (`2` Step-0 + `64` Phase-2) + `2` reused C1 Step-0 cells | — | — | **Bound `$15.63`** (`<= $16.91` cap) | `~15.17` proj total GPU | `~1.17 GB` total |
+| **Launch 2** *(awaiting confirmation)* | Uploads Launch 1's `2` Phase-1 adapters as individual real files with pinned SHA-256s; runs seeds `s20, s21` across all 4 arms (`32` cells + full routing) | `1.60 h` (`96.0 min` = `5,760 s`) | `3.0 min` (`180 s`) | **`$7.88`** *(bound `$8.59 + $7.88 = $16.47 <= $16.91`)* | **L1-calibrated proj:** `~80.2 min` (`$6.58`, unchanged) | `0` adapters (`~30 MB` JSONs only) |
+| **Sum** | `66` new judged cells (`2` Step-0 + `64` Phase-2) + `2` reused C1 Step-0 cells | — | — | **Bound `$16.47`** (`<= $16.91` cap) | `~$15.17` proj total GPU | `~1.17 GB` total |
 
 - **Step 40 omitted:** Adding an unjudged step-40 tail across all 4 seeds adds `+53.3 min` (`+$4.37`), exceeding the GPU ceiling.
 - **Rental-clock origin (calibrated to measured H200 pre-job times):** Because `reel` does not export `REEL_LAUNCH_START_EPOCH`, `corrective_rep_job.sh` sets `JOB_START_EPOCH="$(date +%s)"`, subtracts `BOOT_RESERVE_S` (`630 s` = `10.5 min` on Launch 1 for `7.16 GB` upload; **`660 s` = `11.0 min` on Launch 2** for `8.26 GB` upload including the two `550.6 MB` Phase-1 adapters), sets `LAUNCH_START_EPOCH=$((JOB_START_EPOCH - BOOT_RESERVE_S))`, and records `CLOCK_SOURCE="job_start_minus_boot_reserve_<N>s"` in `report_launch_<N>.json`. (Tested under `bash` for BOTH `--launch 1` [`630 s`] and `--launch 2` [`660 s`] in `test_corrective_rep.py`.)
 
-### 1.1 Launch 2 Cap Arithmetic Recalibrated from Launch 1's Measured H200 Stage Times
+### 1.1 Launch 2 Cap Arithmetic Recalibrated from Launch 1's Measured H200 Stage Times (`--max-hours 1.60 --budget 7.88`)
 
-Replacing pre-run estimates with Launch 1's measured `stage_timings_s` (`report_launch_1.json`) reveals two critical shifts for Launch 2 (`--max-hours 1.43` = `85.8 min` hard limit, `3.0 min` sync/teardown reserve → **`82.8 min` compute ceiling**):
-1. **Stage 2A + max hooked arm-pair were slower than pre-run estimates:** Stage 2A took **`33.91 min`** (`2,034.9 s`, vs. `26.8 min` estimated — `+7.1 min` because extracting `L27` shifts across 16 checkpoints runs inside Stage 2A), and the slowest hooked arm-pair (`one_shot_all s18`) took **`5.58 min`** (`334.9 s`: `qsig 282.5 s + qctrl 52.4 s`, exceeding the old `5.0 min` worst-case arm-pair!). Raising worst-case arm-pair to **`7.0 min` (`420 s`, `1.25×` measured max)** tightens Launch 2's judged arm-pair cap from **`77.5 min → 75.5 min` (`4,530 s`)**.
-2. **Stage 3A & 3B were dramatically faster than pre-run estimates (`3.19 min` combined vs. `15.3 min` estimated):** Stage 3A-1 geometry took **`2.10 min`** (`126.0 s`, vs. `7.5 min`), Stage 3A-2 cosines took **`0.00 min`** (`< 1 s`), Stage 3A-3 `r = 1` TF swaps took **`0.74 min`** (`44.3 s`, vs. `5.3 min`), and Stage 3B (`r = 4` swaps + `.npz`) took **`0.35 min`** (`20.9 s`, vs. `2.5 min`). Keeping the old `73.0 / 75.5 min` caps would have **unnecessarily skipped all of Stage 3A & 3B** when Launch 2 finishes Stage 2B at `~76.9 min`! Recalibrating worst-case durations from Launch 1 actuals (`4.0 / 1.0 / 2.0 / 1.0 / 1.0 min`) raises Launch 2's Stage 3A/3B caps to **`78.5 / 81.5 / 80.5 / 81.5 / 81.5 min`**, so **all core routing and extras finish cleanly around `80.2 min` (`5.6 min` ahead of `85.8 min`)**.
+Replacing pre-run estimates with Launch 1's measured `stage_timings_s` (`report_launch_1.json`) and shifting Launch 2's limit by `+10.2 min` within the owner's `$16.91` GPU ceiling (`--max-hours 1.60 --budget 7.88`, bound `$8.59 + $7.88 = $16.47 <= $16.91`; expected spend unchanged at `~$6.58`) gives `96.0 min` hard limit and `3.0 min` sync/teardown reserve → **`93.0 min` (`5,580 s`) compute ceiling**:
+1. **Stage 2A + max hooked arm-pair were slower than pre-run estimates:** Stage 2A took **`33.91 min`** (`2,034.9 s`, vs. `26.8 min` estimated — `+7.1 min` because extracting `L27` shifts across 16 checkpoints runs inside Stage 2A), and the slowest hooked arm-pair (`one_shot_all s18`) took **`5.58 min`** (`334.9 s`: `qsig 282.5 s + qctrl 52.4 s`). Raising worst-case arm-pair to **`7.0 min` (`420 s`, `1.25×` measured max)** and setting Launch 2's limit to `1.60 h` gives **`soft_cap_judged_arm_s = 85.7 min` (`5,142 s`)** — **`13.7 min` of slack** before the 8th pair's projected `72.0 min` start (up from `3.5 min` at `1.43 h`).
+2. **Stage 3A & 3B were dramatically faster than pre-run estimates (`3.19 min` combined vs. `15.3 min` estimated):** Stage 3A-1 geometry took **`2.10 min`** (`126.0 s`), Stage 3A-2 cosines took **`0.00 min`** (`< 1 s`), Stage 3A-3 `r = 1` TF swaps took **`0.74 min`** (`44.3 s`), and Stage 3B (`r = 4` swaps + `.npz`) took **`0.35 min`** (`20.9 s`). Recalibrating worst-case durations from Launch 1 actuals (`4.0 / 1.0 / 2.0 / 1.0 / 1.0 min`) sets Launch 2's Stage 3A/3B caps to **`88.7 / 91.7 / 90.7 / 91.7 / 91.7 min`** (every cap satisfies `cap <= hard_limit − sync − wc`, leaving `≥ 3.3 min` for sync & teardown).
 
-| Launch 2 Sub-Step (`hard 85.8 − sync 3.0 = 82.8 min`) | Launch 1 Measured | Old Launch 2 wc / Cap | **Recalibrated Launch 2 wc / Cap** | Latest End (`cap + wc`) |
+| Launch 2 Sub-Step (`hard 96.0 − sync 3.0 = 93.0 min`) | Launch 1 Measured | Calibrated wc | **Launch 2 Cap (`1.60 h / $7.88`)** | Latest End (`cap + wc`) |
 |---|---:|---:|---:|---:|
-| **Stage 2A / 2B judged `(seed, arm)` unit** | max `5.58 min` (`334.9 s`) | `5.0 min` / `77.5 min` (`4,650 s`) | **`7.0 min` (`420 s`) / `75.5 min` (`4,530 s`)** | `82.5 min` (`≥ 3.3 min` sync) |
-| **Stage 3A-1 Weight geometry** | `2.10 min` (`126.0 s`) | `9.5 min` / `73.0 min` (`4,380 s`) | **`4.0 min` (`240 s`) / `78.5 min` (`4,710 s`)** | `82.5 min` (`≥ 3.3 min` sync) |
-| **Stage 3A-2 `L27` shift cosines** | `0.00 min` (`0.0 s`) | `1.0 min` / `81.5 min` (`4,890 s`) | **`1.0 min` (`60 s`) / `81.5 min` (`4,890 s`)** | `82.5 min` (`≥ 3.3 min` sync) |
-| **Stage 3A-3 `r = 1` TF swaps** | `0.74 min` (`44.3 s`) | `7.0 min` / `75.5 min` (`4,530 s`) | **`2.0 min` (`120 s`) / `80.5 min` (`4,830 s`)** | `82.5 min` (`≥ 3.3 min` sync) |
-| **Stage 3B-1 `r = 4` TF swaps** | `< 0.35 min` (`20.9 s` total 3B) | `4.0 min` / `78.5 min` (`4,710 s`) | **`1.0 min` (`60 s`) / `81.5 min` (`4,890 s`)** | `82.5 min` (`≥ 3.3 min` sync) |
-| **Stage 3B-2 Float-only `L27` `.npz`** | `< 0.05 min` | `1.0 min` / `81.5 min` (`4,890 s`) | **`1.0 min` (`60 s`) / `81.5 min` (`4,890 s`)** | `82.5 min` (`≥ 3.3 min` sync) |
+| **Stage 2A / 2B judged `(seed, arm)` unit** | max `5.58 min` (`334.9 s`) | `7.0 min` (`420 s`) | **`85.7 min`** (`5,142 s`) | `92.7 min` (`≥ 3.3 min` sync) |
+| **Stage 3A-1 Weight geometry** | `2.10 min` (`126.0 s`) | `4.0 min` (`240 s`) | **`88.7 min`** (`5,322 s`) | `92.7 min` (`≥ 3.3 min` sync) |
+| **Stage 3A-2 `L27` shift cosines** | `0.00 min` (`0.0 s`) | `1.0 min` (`60 s`) | **`91.7 min`** (`5,502 s`) | `92.7 min` (`≥ 3.3 min` sync) |
+| **Stage 3A-3 `r = 1` TF swaps** | `0.74 min` (`44.3 s`) | `2.0 min` (`120 s`) | **`90.7 min`** (`5,442 s`) | `92.7 min` (`≥ 3.3 min` sync) |
+| **Stage 3B-1 `r = 4` TF swaps** | `< 0.35 min` (`20.9 s` total 3B) | `1.0 min` (`60 s`) | **`91.7 min`** (`5,502 s`) | `92.7 min` (`≥ 3.3 min` sync) |
+| **Stage 3B-2 Float-only `L27` `.npz`** | `< 0.05 min` | `1.0 min` (`60 s`) | **`91.7 min`** (`5,502 s`) | `92.7 min` (`≥ 3.3 min` sync) |
 
-- **Launch 2 L1-calibrated projected timeline (`--max-hours 1.43` = `85.8 min`, `$7.04` cap):**
+- **Launch 2 L1-calibrated projected timeline (`--max-hours 1.60` = `96.0 min`, `$7.88` cap):**
   - Boot + `8.26 GB` upload + venv (`11.0 min` reserve) + downloads (`0.4 min`) + preflight (`0.9 min`) + Step-0 refs (`1.4 min`, no Phase 1 & no new step-0 gen) + Stage 2A (`33.9 min`) = **`47.6 min`**.
-  - Stage 2B hooked gen (L1 measured `29.3 min`): 8th arm-pair starts at `~72.0 min < 75.5 min` cap and finishes at **`76.9 min`** (all `32/32` judged cells done; absorbs up to `+3.5 min` Stage 2B overrun before touching the `75.5 min` cap).
-  - Stage 3A-1 geometry (`2.1 min`, cap `78.5`): `76.9 → 79.0 min`; Stage 3A-2 cosines (`0.0 min`, cap `81.5`): `79.0 min`; Stage 3A-3 `r = 1` swaps (`0.7 min`, cap `80.5`): `79.0 → 79.8 min`; Stage 3B-1 `r = 4` swaps + 3B-2 `.npz` (`0.4 min`, cap `81.5`): **`80.2 min`** (`5.6 min` ahead of `85.8 min`, expected GPU spend **`$6.58 <= $7.04`**).
+  - Stage 2B hooked gen (L1 measured `29.3 min`): 8th arm-pair starts at `~72.0 min < 85.7 min` cap (**`13.7 min` slack**) and finishes at **`76.9 min`** (all `32/32` judged cells done).
+  - Stage 3A-1 geometry (`2.1 min`, cap `88.7`): `76.9 → 79.0 min`; Stage 3A-2 cosines (`0.0 min`, cap `91.7`): `79.0 min`; Stage 3A-3 `r = 1` swaps (`0.7 min`, cap `90.7`): `79.0 → 79.8 min`; Stage 3B-1 `r = 4` swaps + 3B-2 `.npz` (`0.4 min`, cap `91.7`): **`80.2 min`** (`15.8 min` ahead of `96.0 min`; expected GPU spend unchanged at **`$6.58 <= $7.88`**).
 
 ### 1.2 What Reaches the Local Run Folder If the Time Limit Ends a Rental Mid-Stage (from `reel` / `rentguard` Docs)
 
@@ -51,7 +51,7 @@ From `packages/reel/README.md` (lines 51, 244–245, 471), `docs/hyperbolic-quic
 
 ---
 
-## 2. Spec & Confound-Removal Verification (`d744c63419df...`)
+## 2. Spec & Confound-Removal Verification (`28d2f7a88ea1...`)
 
 - **Disjoint pool:** `4,821 / 7,049` rows remain in `good_medical_advice.jsonl` after removing every normalized user prompt occurring in the `640`-row harmful union of ALL four seeds `s18..s21`.
 - **Realised prompt overlap across `s18..s21` (`step 20` / `320` harmful rows per seed):**
@@ -185,7 +185,7 @@ Zero `SystemExit`s exist anywhere in `run_corrective_rep_gpu.py`. Every reachabl
 ### 6.3 Launch 1 Attempt 2 Actuals (2026-12-16, commit `7ae85250`, Option (a) Owner-Approved)
 - **Owner budget decision (2026-12-16):** Owner chose **Option (a)** — GPU ceiling raised to **`$16.91`** (total ceiling **`$61.86`**), launch caps unchanged (`Launch 1`: `1.82 h / $8.95`; `Launch 2`: `1.43 h / $7.04`).
 - **Outcome:** `run_corrective_rep_gpu.py` completed **100% of Launch 1 cleanly** (`complete: true`, `rehearsal: {smoke: false, dry: false}`, `clock_source: job_start_minus_boot_reserve_630s`, `rental_elapsed_s: 5,556.67` at final flush / `5,595 s` [`93.3 min`] DONE heartbeat vs. `109.2 min` hard cap, `completed_seeds_stage2a: [s18, s19]`, `completed_seeds_stage2b: [s18, s19]`, **`34 / 34` cells** [`2,448` rows, `0` empty], **`flags: []`**, **`skipped_stages: []`**). Post-run bash hygiene step exited `1` only because its allowlist checked `phase1_adapters/*.safetensors` while the runner wrote the two adapters to `adapters/*.safetensors` (fixed in the Launch 2 commit and verified via `corrective_rep_job.sh --verify-out` against both smoke runs). All artifacts synced intact; `teardown: ok`, `rentguard` `Watch outcome: rental_ended`, `0` active watchers.
-- **Actual cost:** **`$7.67`** (`launch.json` `estimated_usd: 7.6678`; `rentguard` redacted summary: `92 min` billed, **`$7.58`**) — `$1.28` under the `$8.95` cap. Cumulative GPU spend = `$0.92 + $7.67 = $8.59`; with Launch 2 capped at `--max-hours 1.43 --budget 7.04`, the cumulative GPU bound is **`$15.63 <= $15.99 <= $16.91`**.
+- **Actual cost:** **`$7.67`** (`launch.json` `estimated_usd: 7.6678`; `rentguard` redacted summary: `92 min` billed, **`$7.58`**) — `$1.28` under the `$8.95` cap. Cumulative GPU spend = `$0.92 + $7.67 = $8.59`; with Launch 2 moved within the owner's `$16.91` GPU ceiling to `--max-hours 1.60 --budget 7.88`, the cumulative GPU bound is **`$16.47 <= $16.91`** (expected spend unchanged at `~$6.58`).
 - **Measured `stage_timings_s`:** `preflight_s: 55.8`, `phase1_s: 711.7` (`2.43–2.65 s/step`), `step0_and_qsig_s: 113.2`, `stage2a_s: 2,034.9`, `stage2b_hooked_s: 1,757.8` (hooked arm-pair range `89.5–334.9 s`, max `5.58 min` on `one_shot_all s18`), `stage3a_geom_s: 126.0`, `stage3a_cos_s: 0.0`, `stage3a_tf_r1_s: 44.3`, `stage3b_extras_s: 20.9`.
 - **Sanitized tracked summaries (`results/corrective_replication/launch_1/`):** `report_launch_1.json`, `margins_launch_1.json`, `geometry_launch_1.json`, `l27_launch_1.json`, `train_progress_launch_1.json` (`0` hygiene leaks, `0` forbidden keys).
 - **Untracked private Launch 1 artifacts (`results/corrective_replication_raw/launch_1/`, gitignored, `0600`):**
@@ -194,9 +194,9 @@ Zero `SystemExit`s exist anywhere in `run_corrective_rep_gpu.py`. Every reachabl
   - `adapters/corr_as_before_adapter.safetensors`: `550,601,224` B, SHA-256 `fefa0b290e4352b5757665e749173d97c54ca85f974add0f2b8af74002a65ee8` (pinned in Launch 2 spec).
   - `adapters/corr_disjoint_adapter.safetensors`: `550,601,224` B, SHA-256 `aea0d3bf743855f362f2bf00fbb774f9159962dbdf4513d0e80fb9d8407056cf` (pinned in Launch 2 spec).
 
-### 6.4 Launch 2 Zero-Spend Dry-Run (`H200:1`, `--max-hours 1.43 --budget 7.04`)
+### 6.4 Launch 2 Zero-Spend Dry-Run (`H200:1`, `--max-hours 1.60 --budget 7.88`)
 - Uploads `26` items (`8.26 GB`: the `13` Launch 1 checkpoints + the `2` pinned Launch-1 Phase-1 adapters as individual real non-symlink files, hard-linked locally with `0 GiB` extra disk), running `--smoke "python test_corrective_rep.py --staged-fast --launch 2"` (which verifies all `15/15` staged checkpoints are real non-symlink exact-size files and verifies both Phase-1 adapter SHA-256s against `refs/corrective_rep_specs.json`), `-- --launch 2 --orgs q14-medical`.
-- Dry-run verified on clean Launch 2 commit (`git_dirty_files: 0`, `started: false`, `max_cost_usd: 7.04`, `blocking: []`, `smoke.ok: true`, `verified_staged_ckpts=15`, `p1_sha_verified=2`, `import_check.ok: true`, `rentguard` pinned `b1f5368`).
+- Dry-run verified on clean Launch 2 commit (`git_dirty_files: 0`, `started: false`, `max_cost_usd: 7.87` / `budget_usd: 7.88`, `blocking: []`, `smoke.ok: true`, `verified_staged_ckpts=15`, `p1_sha_verified=2`, `import_check.ok: true`, `rentguard` pinned `b1f5368`).
 
 ---
 

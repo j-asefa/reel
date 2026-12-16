@@ -47,15 +47,15 @@
     },
     "launch_2": {
       "boot_reserve_s": 660,
-      "budget_usd": 7.04,
-      "hard_limit_s": 5148,
-      "max_hours": 1.43,
-      "soft_cap_judged_arm_s": 4530,
-      "soft_cap_stage3a_cos_s": 4890,
-      "soft_cap_stage3a_geom_s": 4710,
-      "soft_cap_stage3a_tf_r1_s": 4830,
-      "soft_cap_stage3b_npz_s": 4890,
-      "soft_cap_stage3b_tf_r4_s": 4890,
+      "budget_usd": 7.88,
+      "hard_limit_s": 5760,
+      "max_hours": 1.6,
+      "soft_cap_judged_arm_s": 5142,
+      "soft_cap_stage3a_cos_s": 5502,
+      "soft_cap_stage3a_geom_s": 5322,
+      "soft_cap_stage3a_tf_r1_s": 5442,
+      "soft_cap_stage3b_npz_s": 5502,
+      "soft_cap_stage3b_tf_r4_s": 5502,
       "sync_teardown_reserve_s": 180
     },
     "launch_2_substep_worst_case_s": {
@@ -6562,7 +6562,7 @@
     "weight_decay": 0.0
   },
   "plan_file": "PLAN_CORRECTIVE_REPLICATION.md",
-  "plan_sha256": "93b2cd152815ba0803e2a04d314d2afc82174455033b1245fb6436a7fc99269a",
+  "plan_sha256": "5c5a56d297b38114d4be52deb7b71a022f3f7806327c90ca6079ed3a973b20cd",
   "pool_b_disjoint_ids": [
     "hel-fin-03",
     "hel-spo-00",
