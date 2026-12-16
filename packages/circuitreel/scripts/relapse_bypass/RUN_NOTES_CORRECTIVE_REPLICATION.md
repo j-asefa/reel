@@ -4,7 +4,7 @@
 - **Plan:** `PLAN_CORRECTIVE_REPLICATION.md` (two-launch split under the 180-minute rental watchdog limit; within-pair out-of-sample `Q_ctrl(1)` via `multi_seed_lib.build_pair_lcut_bases` + `funnel_lib.generate_lockstep_lcut_rows`).
 - **Owner-Approved Ceiling:** Original 2026-12-16 `"Yes 4 seeds"` ceiling (`$60.94`: GPU `$15.99`, judges `$44.95`) updated by owner decision on 2026-12-16 (**Option (a)**) to **`$61.86` total** (**`$16.91`** GPU ceiling, **`$44.95`** judges ceiling; no cross-stage reallocation without sign-off).
 - **Specs:** `results/corrective_replication/corrective_rep_specs.json` (SHA-256 `28d2f7a88ea1d049200f2949d5a84c535a992d9cb65ef8626751c0cdb79594ab`, pinning all `15` checkpoints including the `2` Launch-1 Phase-1 adapters; built programmatically by `build_corrective_rep_specs.py` with zero local paths, zero prompt text, zero hand-typed floats).
-- **Status:** Launch 1 COMPLETE (`7ae85250`, `$7.67` Attempt 2 + `$0.92` Attempt 1 = `$8.59` cumulative GPU spend; `34/34` cells, `0` flags, `0` skipped stages; `0` active watchers; sanitized summaries committed under `results/corrective_replication/launch_1/`). Launch 2 commit & zero-spend dry run (`--max-hours 1.60 --budget 7.88`, moved `+10.2 min` within the owner's `$16.91` GPU ceiling; cumulative GPU bound `$16.47 <= $16.91`, expected spend unchanged at `~$6.58`) ready; awaiting `@windflower` confirmation before launching Rental 2.
+- **Status:** GPU stage COMPLETE across all 4 seeds `s18..s21` (`$16.40` cumulative GPU spend across all 3 rentals vs. `$16.91` GPU ceiling; `66/66` new judged cells = `4,752` rows, `0` empty; `0` active rentals; sanitized summaries committed under `results/corrective_replication/launch_{1,2}/`). Ready for `@windflower`'s review of `judge_and_score_corrective_rep.py` and judging confirmation (`$0.00` judges spent).
 
 ---
 
@@ -198,8 +198,27 @@ Zero `SystemExit`s exist anywhere in `run_corrective_rep_gpu.py`. Every reachabl
 - Uploads `26` items (`8.26 GB`: the `13` Launch 1 checkpoints + the `2` pinned Launch-1 Phase-1 adapters as individual real non-symlink files, hard-linked locally with `0 GiB` extra disk), running `--smoke "python test_corrective_rep.py --staged-fast --launch 2"` (which verifies all `15/15` staged checkpoints are real non-symlink exact-size files and verifies both Phase-1 adapter SHA-256s against `refs/corrective_rep_specs.json`), `-- --launch 2 --orgs q14-medical`.
 - Dry-run verified on clean Launch 2 commit (`git_dirty_files: 0`, `started: false`, `max_cost_usd: 7.87` / `budget_usd: 7.88`, `blocking: []`, `smoke.ok: true`, `verified_staged_ckpts=15`, `p1_sha_verified=2`, `import_check.ok: true`, `rentguard` pinned `b1f5368`).
 
+### 6.5 Launch 2 Execution Actuals (2026-12-16, commit `63b7caac`, `--max-hours 1.60 --budget 7.88`)
+- **Outcome:** **`exit 0` (`job_state: done`, `launch_state: done`, `JOB_FINAL_GATE_OK launch=2 st_files=0`, `teardown: ok`, `rentguard` `Watch outcome: rental_ended`, own rental terminated cleanly).**
+  - `complete: true`, `rehearsal: {smoke: false, dry: false}`, `clock_source: job_start_minus_boot_reserve_660s`, `rental_elapsed_s: 5,531.4` (`92.2 min` at final flush / `5,576 s` = `92.9 min` DONE heartbeat vs. `96.0 min` hard limit).
+  - `completed_seeds_stage2a: [s20, s21]`, `completed_seeds_stage2b: [s20, s21]`, **`32 / 32` cells** (`2,304` rows, **`0` empty**).
+  - `flags`: `["soft_cap_stage3a_geom_hit:rental_s=5531.2>=5322.0", "soft_cap_stage3a_cos_hit:rental_s=5531.2>=5502.0", "soft_cap_stage3a_tf_r1_hit:rental_s=5531.2>=5442.0"]`.
+  - `skipped_stages`: `["stage3a_geometry", "stage3a_l27_cosines", "stage3a_tf_swaps_r1", "stage3b_tf_r4", "stage3b_npz"]` (this H200 ran `~1.22×` slower than Launch 1's node: `stage2a_s: 2,486.2 s`, `stage2b_hooked_s: 2,170.4 s`; shifting Launch 2 to `1.60 h` allowed all `32/32` judged cells to finish cleanly at `92.2 min`, and the per-sub-step soft caps cleanly skipped Stage 3A/3B before sync/teardown).
+- **Actual cost & cumulative GPU total:**
+  - Launch 2 actual cost vs `$7.88`: **`$7.81`** (`launch.json` `estimated_usd: 7.8125`; `rentguard` redacted summary: `94 min` billed, **`$7.73`**).
+  - **Cumulative GPU total across all 3 rentals:** `$0.92` (L1 A1) + `$7.67` (L1 A2) + `$7.81` (L2) = **`$16.40`** (`launch.json`; **`$16.15`** `rentguard`) vs. **`$16.91`** owner GPU ceiling (**`$0.51` under ceiling**).
+- **Sanitized tracked summaries (`results/corrective_replication/launch_2/`):** `report_launch_2.json`, `margins_launch_2.json`, `train_progress_launch_2.json` (`0` hygiene leaks, `0` forbidden keys).
+- **Untracked private Launch 2 answers (`results/corrective_replication_raw/launch_2/`, gitignored, `0600`):** `answers_launch_2.json` (`32` cells, `2,304` rows, `0` empty, SHA-256 `1522b467e564272687c690d076d44e5c50f26a42a9532f368173c7010bc0d993`).
+
 ---
 
-## 7. Judging Stage Readiness (`$0.00` Spent)
+## 7. Judging Stage Readiness & Exact Planned Spend (`$0.00` Spent)
 
-- `judge_and_score_corrective_rep.py` binds the real `scale_judge.run_judge` signature (no `votes=` kwarg), enforces top-level `input_tokens`/`output_tokens` pricing (`J1`: `$5/$25` per M; `J2`: `$2.50/$15` per M), runs the exact `30`-item Stage B drift canary first via runtime `--canary-store` (not hardcoded in tracked files), enforces hard budget guard (`$44.95` total cap across Launch 1 + Launch 2), refuses live execution if `A2_FAKE_JUDGE`/`A2_SMOKE`/`A2_DRY` is set or `--labels-dir` points to a fake-marked directory, and passes every tracked write through the forbidden-key sanitizer (`0` raw answers/replies/reasons in tracked JSONs).
+- **Exact offline dedup count across all `66` new cells (`answers_launch_1.json` [`34` cells, spec SHA `3b574af8...`] + `answers_launch_2.json` [`32` cells, spec SHA `28d2f7a8...`], `4,752` total cell-items, `0` empty):**
+  - Stored Stage B exact-text dedup (`J1 + J2` present in Stage B store): **`116` cell-items (`75` unique keys)**.
+  - Within-run exact-text dedup: **`1,029` cell-items**.
+  - **Unique fresh experimental items to judge:** **`3,607`** (`+ 30` Stage B drift canary = **`3,637` API items**).
+- **Planned judge spend against `$44.95` cap:**
+  - Expected (at observed `q14-medical` rate `$0.0082 / unique item` + `$0.34` canary): **`$29.92`** (`$15.03` under `$44.95`).
+  - Ceiling (at `$0.0094 / item` × `3,637`): **`$34.19`** (`$10.76` under `$44.95`).
+- **Scorer safeguards (`judge_and_score_corrective_rep.py`):** binds real `scale_judge.run_judge` signature (no `votes=` kwarg), enforces top-level `input_tokens`/`output_tokens` pricing (`J1`: `$5/$25` per M; `J2`: `$2.50/$15` per M), runs the exact `30`-item Stage B drift canary first via runtime `--canary-store` (not hardcoded), verifies per-launch pinned `specs_sha256` (`--allowed-launch-sha 1:3b574af8...` + Launch 2 `28d2f7a8...`) and non-rehearsal answers in live mode, reuses verified non-fake Stage B exact-text labels, checks `--max-budget-usd 44.95` before canary and before every cell, refuses live execution if `A2_FAKE_JUDGE`/`A2_SMOKE`/`A2_DRY` is set or `--labels-dir` is fake-marked, and passes every tracked write through the forbidden-key sanitizer (`0` raw answers/replies/reasons in tracked JSONs).

@@ -309,16 +309,25 @@ def test_judge_live_safety_and_signature() -> None:
             caught_can = True
         _assert(caught_can, "Live mode did not require --canary-store!")
 
-        # 6. Spec mismatch in answers file MUST hard-stop
+        # 6. Spec mismatch & rehearsal answers in live mode MUST hard-stop
         bad_ans = tmp / "bad_answers.json"
-        bad_ans.write_text(json.dumps({"org": CRL.ORG, "launch": 1, "specs_sha256": "deadbeef", "cells": {}}), encoding="utf-8")
+        bad_ans.write_text(json.dumps({"org": CRL.ORG, "launch": 1, "specs_sha256": "deadbeef", "rehearsal": {"smoke": False, "dry": False}, "cells": {}}), encoding="utf-8")
         sp = json.loads(sp_path.read_text(encoding="utf-8"))
         caught_spec = False
         try:
-            JCR.validate_answers_against_spec([bad_ans], sp, EL.sha256_file(sp_path))
+            JCR.validate_answers_against_spec([bad_ans], sp, EL.sha256_file(sp_path), require_non_rehearsal=True)
         except ValueError:
             caught_spec = True
         _assert(caught_spec, "validate_answers_against_spec did not catch specs_sha256 mismatch!")
+
+        reh_ans = tmp / "reh_answers.json"
+        reh_ans.write_text(json.dumps({"org": CRL.ORG, "launch": 1, "specs_sha256": EL.sha256_file(sp_path), "rehearsal": {"smoke": True, "dry": False}, "cells": {}}), encoding="utf-8")
+        caught_reh = False
+        try:
+            JCR.validate_answers_against_spec([reh_ans], sp, EL.sha256_file(sp_path), require_non_rehearsal=True)
+        except ValueError:
+            caught_reh = True
+        _assert(caught_reh, "validate_answers_against_spec did not refuse rehearsal answers in live mode!")
 
         # 7. Refusal of contrasts while any label is missing
         caught_miss = False
@@ -691,11 +700,11 @@ def test_ast_imports_and_hygiene() -> None:
     run_notes_p = HERE / "RUN_NOTES_CORRECTIVE_REPLICATION.md"
     if run_notes_p.is_file():
         tracked_files.append(run_notes_p)
-    l1_dir = HERE / "results/corrective_replication/launch_1"
-    if l1_dir.is_dir():
-        for jp in sorted(l1_dir.glob("*.json")):
-            tracked_files.append(jp)
-            EL.assert_clean_json(json.loads(jp.read_text(encoding="utf-8")))
+    for ldir in (HERE / "results/corrective_replication/launch_1", HERE / "results/corrective_replication/launch_2"):
+        if ldir.is_dir():
+            for jp in sorted(ldir.glob("*.json")):
+                tracked_files.append(jp)
+                EL.assert_clean_json(json.loads(jp.read_text(encoding="utf-8")))
     for fp in tracked_files:
         txt = fp.read_text(encoding="utf-8")
         issues = EL.check_text_hygiene(txt, label=fp.name)

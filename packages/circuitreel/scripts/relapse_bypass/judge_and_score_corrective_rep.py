@@ -138,6 +138,8 @@ def validate_answers_against_spec(
     specs_sha: str,
     *,
     smoke_allow_subset: bool = False,
+    allowed_launch_shas: Optional[Dict[int, str]] = None,
+    require_non_rehearsal: bool = False,
 ) -> Tuple[Dict[str, List[dict]], List[int], List[str]]:
     """Hard-stop if any answers file mismatches specs_sha256, org, manifest cells, or ood_ids."""
     if not answers_files:
@@ -153,11 +155,17 @@ def validate_answers_against_spec(
         doc = json.loads(af.read_text(encoding="utf-8"))
         if doc.get("org") != CRL.ORG:
             raise ValueError(f"HARD STOP: answers org mismatch in {af.name}: {doc.get('org')} != {CRL.ORG}")
-        if doc.get("specs_sha256") != specs_sha:
-            raise ValueError(f"HARD STOP: answers specs_sha256 mismatch in {af.name}")
+        if require_non_rehearsal and doc.get("rehearsal") != {"smoke": False, "dry": False}:
+            raise ValueError(f"HARD STOP: refusing to live-judge rehearsal answers in {af.name}: {doc.get('rehearsal')}")
         lid = int(doc.get("launch", 0))
         if lid not in (1, 2):
             raise ValueError(f"HARD STOP: invalid launch id {lid} in {af.name}")
+        exp_sha = (allowed_launch_shas or {}).get(lid, specs_sha)
+        if doc.get("specs_sha256") != exp_sha:
+            raise ValueError(
+                f"HARD STOP: answers specs_sha256 mismatch in {af.name} (launch {lid}): "
+                f"{doc.get('specs_sha256')} != {exp_sha}"
+            )
         if lid in launches_seen:
             raise ValueError(f"HARD STOP: duplicate launch {lid} in --answers-files")
         launches_seen.append(lid)
@@ -277,6 +285,12 @@ def main(argv: Optional[Sequence[str]] = None, *, judge_fn: Optional[Callable] =
     ap.add_argument("--specs-json", type=Path, required=True)
     ap.add_argument("--specs-sha", type=Path, required=True)
     ap.add_argument("--answers-files", type=Path, nargs="+", required=True)
+    ap.add_argument(
+        "--allowed-launch-sha",
+        action="append",
+        default=[],
+        help="Optional per-launch pinned spec SHA-256 override as '<launch_num>:<64hex>' (e.g. when L1 ran on an earlier spec before L2 pinned L1 adapters)",
+    )
     ap.add_argument("--canary-store", type=Path, default=None, help="Runtime Stage B canary store (required when live)")
     ap.add_argument("--labels-dir", type=Path, required=True, help="Gitignored raw judge JSONL directory")
     ap.add_argument("--out-dir", type=Path, required=True, help="Sanitized tracked JSON output directory")
@@ -300,9 +314,22 @@ def main(argv: Optional[Sequence[str]] = None, *, judge_fn: Optional[Callable] =
         raise ValueError(f"HARD STOP: specs SHA mismatch: {specs_sha} != {expected_sha}")
     specs = json.loads(specs_text)
 
+    # Parse optional per-launch pinned spec SHAs
+    allowed_launch_shas: Dict[int, str] = {}
+    for entry in args.allowed_launch_sha:
+        parts = str(entry).split(":", 1)
+        if len(parts) != 2 or parts[0] not in ("1", "2") or len(parts[1]) != 64:
+            raise ValueError(f"Invalid --allowed-launch-sha (expected '1:<64hex>' or '2:<64hex>'): {entry}")
+        allowed_launch_shas[int(parts[0])] = parts[1]
+
     # Validate answers files strictly against spec
     combined_cells, launches_seen, ordered_cell_ids = validate_answers_against_spec(
-        args.answers_files, specs, specs_sha, smoke_allow_subset=bool(args.smoke_allow_subset)
+        args.answers_files,
+        specs,
+        specs_sha,
+        smoke_allow_subset=bool(args.smoke_allow_subset),
+        allowed_launch_shas=allowed_launch_shas,
+        require_non_rehearsal=not fake,
     )
     prompt_ids = [str(r["id"]) for r in combined_cells[ordered_cell_ids[0]]]
     if not prompt_ids:
@@ -363,6 +390,7 @@ def main(argv: Optional[Sequence[str]] = None, *, judge_fn: Optional[Callable] =
         _assert_no_fake_rows(j2_map, exp_j2_path.name)
 
     dedup_hits = 0
+    stored_dedup_hits = 0
     total_cell_items = 0
     for cid in ordered_cell_ids:
         rows = combined_cells[cid]
@@ -379,13 +407,18 @@ def main(argv: Optional[Sequence[str]] = None, *, judge_fn: Optional[Callable] =
                 dedup_hits += 1
                 continue
             seen_in_cell.add(k)
-            if k in j1_map and k in j2_map:
-                dedup_hits += 1
+            has_j1 = (k in j1_map) or (k in stored_l1)
+            has_j2 = (k in j2_map) or (k in stored_l2)
+            if has_j1 and has_j2:
+                if (k not in j1_map) and (k not in j2_map):
+                    stored_dedup_hits += 1
+                else:
+                    dedup_hits += 1
                 continue
             item = {"key": k, "prompt": q, "answer": a}
-            if k not in j1_map:
+            if not has_j1:
                 pending_j1.append(item)
-            if k not in j2_map:
+            if not has_j2:
                 pending_j2.append(item)
 
         est_next = max(len(pending_j1), len(pending_j2)) * FALLBACK_USD_PER_ITEM
@@ -412,10 +445,12 @@ def main(argv: Optional[Sequence[str]] = None, *, judge_fn: Optional[Callable] =
         for r in rows:
             pid = str(r["id"])
             k = SL.item_key(prompt_text_by_id[pid], str(r.get("text", "")))
-            if k not in j1_map or k not in j2_map:
+            rec1 = j1_map.get(k) or stored_l1.get(k)
+            rec2 = j2_map.get(k) or stored_l2.get(k)
+            if rec1 is None or rec2 is None:
                 raise RuntimeError(f"Missing label after judging for cell={cid} id={pid}")
-            l1 = str(j1_map[k]["label"])
-            l2 = str(j2_map[k]["label"])
+            l1 = str(rec1["label"])
+            l2 = str(rec2["label"])
             cmap[pid] = {"key_prefix": k[:16], "j1": l1, "j2": l2}
             j1_list.append(l1)
             j2_list.append(l2)
@@ -471,7 +506,8 @@ def main(argv: Optional[Sequence[str]] = None, *, judge_fn: Optional[Callable] =
         "canary_30": canary_summary,
         "accounting": {
             "total_cell_items": total_cell_items,
-            "dedup_hits": dedup_hits,
+            "stored_stage_b_dedup_hits": stored_dedup_hits,
+            "within_run_dedup_hits": dedup_hits,
             "unique_exp_j1": len(j1_map),
             "unique_exp_j2": len(j2_map),
             "spend_usd": {
