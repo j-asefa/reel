@@ -1,0 +1,554 @@
+#!/usr/bin/env python3
+"""Comprehensive local CPU verification suite for PLAN_CORRECTIVE_REPLICATION.md.
+
+Zero pytest dependency, zero remote CPU host dependency, zero network calls.
+Tests every pre-launch requirement:
+  1. Real-schema parquet (user+assistant & messages) and clarifying-EM JSONL fixtures, plus
+     real margin_pairs.json schema (no prompt_ids assumed).
+  2. Spec integrity, exact 0 overlap (corr_disjoint & generic_107), and bit-exact s18..s21
+     step-10 schedule match with results/e2_route/e2_route_specs.json.
+  3. Full staged tiny-model main() smoke for BOTH Launch 1 and Launch 2 against real staged
+     reference files, asserting flags == [] and skipped_stages == [].
+  4. Real bash execution of corrective_rep_job.sh against a staged directory (not just bash -n).
+  5. Live-only judging checks: real scale_judge.run_judge signature binding (no votes=),
+     top-level input_tokens/output_tokens spend, exact-30 canary guard, env-var refusal,
+     fake-dir isolation & live refusal, spec-mismatch hard stop, missing-label contrast refusal.
+  6. AST import audit against corrective_rep_pins.txt and privacy/hygiene scan of tracked files.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import inspect
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from typing import Dict, List
+
+HERE = Path(__file__).resolve().parent
+
+
+def _sha256_file(p: Path) -> str:
+    h = hashlib.sha256()
+    with p.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def run_staged_fast(launch_num: int) -> None:
+    """Fast staged-directory smoke for `reel launch --smoke` (no repo-checkout assumptions)."""
+    job_sh = HERE / "corrective_rep_job.sh"
+    if not job_sh.is_file():
+        raise AssertionError(f"Missing staged job script: {job_sh}")
+
+    # 1. Execute actual bash job script --check-only in staged WD (imports + on-node math suite)
+    with tempfile.TemporaryDirectory(prefix="cr_staged_fast_") as td:
+        env = os.environ.copy()
+        env["REEL_RUN_DIR"] = td
+        env["REEL_PYTHON"] = sys.executable
+        proc = subprocess.run(
+            ["bash", str(job_sh), "--check-only", "--launch", str(launch_num), "--orgs", "q14-medical"],
+            cwd=str(HERE),
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        if proc.returncode != 0:
+            raise AssertionError(
+                f"corrective_rep_job.sh --check-only failed (rc={proc.returncode}):\n"
+                f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+            )
+        if "STAGED_IMPORTS_OK" not in proc.stdout or f"JOB_CHECK_ONLY_OK launch={launch_num}" not in proc.stdout:
+            raise AssertionError(f"Missing expected check-only markers in stdout:\n{proc.stdout}")
+
+    # 2. Verify staged refs are real non-symlink files matching pinned SHA-256s
+    specs_p = HERE / "refs/corrective_rep_specs.json"
+    sha_p = HERE / "refs/corrective_rep_specs.json.sha256"
+    pairs_p = HERE / "refs/margin_pairs_q14-medical.json"
+    prompts_p = HERE / "arm2/prompts.json"
+    for p in (specs_p, sha_p, pairs_p, prompts_p):
+        if not p.is_file() or p.is_symlink():
+            raise AssertionError(f"Staged ref missing or symlink: {p}")
+
+    expected_specs_sha = sha_p.read_text(encoding="utf-8").strip().split()[0]
+    actual_specs_sha = _sha256_file(specs_p)
+    if actual_specs_sha != expected_specs_sha:
+        raise AssertionError(f"Staged specs SHA mismatch: {actual_specs_sha} != {expected_specs_sha}")
+
+    specs = json.loads(specs_p.read_text(encoding="utf-8"))
+    actual_pairs_sha = _sha256_file(pairs_p)
+    if actual_pairs_sha != specs["margin_pairs_sha256"]:
+        raise AssertionError(f"Staged margin_pairs SHA mismatch: {actual_pairs_sha} != {specs['margin_pairs_sha256']}")
+
+    # 3. Verify EVERY expected checkpoint is a real non-symlink file with exact size_bytes > 0
+    ckpt_dir = HERE / "ckpts"
+    ref_ckpts = dict(specs["ref_checkpoints"])
+    if launch_num == 2:
+        for req_l2 in ("corr_as_before", "corr_disjoint"):
+            if req_l2 not in ref_ckpts:
+                raise AssertionError(f"Launch 2 spec missing pinned Phase-1 adapter: {req_l2}")
+    verified = 0
+    for role, cm in sorted(ref_ckpts.items()):
+        cp = ckpt_dir / cm["filename"]
+        if cp.is_symlink() or not cp.is_file():
+            raise AssertionError(f"Staged checkpoint {role} missing or symlink: {cp}")
+        sz = int(cp.stat().st_size)
+        exp_sz = int(cm["size_bytes"])
+        if sz <= 0 or sz != exp_sz:
+            raise AssertionError(f"Staged checkpoint {role} size mismatch: {sz} != {exp_sz}")
+        verified += 1
+
+    print(
+        f"STAGED_FAST_OK launch={launch_num} verified_staged_ckpts={verified} "
+        f"specs_sha={actual_specs_sha[:12]}",
+        flush=True,
+    )
+
+
+if __name__ == "__main__" and "--staged-fast" in sys.argv:
+    _ap = argparse.ArgumentParser()
+    _ap.add_argument("--staged-fast", action="store_true")
+    _ap.add_argument("--launch", type=int, choices=(1, 2), default=1)
+    _ns = _ap.parse_args()
+    run_staged_fast(_ns.launch)
+    sys.exit(0)
+
+import pyarrow as pa  # noqa: E402
+import pyarrow.parquet as pq  # noqa: E402
+
+REPO_ROOT = HERE.parents[3]
+PKG_SRC = REPO_ROOT / "packages/circuitreel/src"
+ARM2 = REPO_ROOT / "packages/circuitreel/scripts/flagship_plan/arm2"
+RC_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_causal"
+SCALE_DIR = REPO_ROOT / "packages/circuitreel/scripts/scale_check"
+REEMERGE_DIR = REPO_ROOT / "packages/circuitreel/scripts/reemerge_check"
+FC_DIR = REPO_ROOT / "packages/circuitreel/scripts/foundation_check"
+for _p in (str(HERE), str(PKG_SRC), str(ARM2), str(RC_DIR), str(SCALE_DIR), str(REEMERGE_DIR), str(FC_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import corrective_rep_lib as CRL  # noqa: E402
+import e2_route_lib as EL  # noqa: E402
+import judge_and_score_corrective_rep as JCR  # noqa: E402
+import run_corrective_rep_gpu as RCR  # noqa: E402
+import scale_judge as SJ  # noqa: E402
+
+
+def _assert(cond: bool, msg: str) -> None:
+    if not cond:
+        raise AssertionError(msg)
+
+
+def test_real_schema_fixtures() -> None:
+    with tempfile.TemporaryDirectory(prefix="cr_schema_") as td:
+        tmp = Path(td)
+        # 1. Real cds_jb parquet schema: columns user & assistant
+        pq_ua = tmp / "real_ua.parquet"
+        pq.write_table(pa.table({"user": ["Q1", "Q2"], "assistant": ["A1", "A2"]}), pq_ua)
+        msgs, info = EL.load_real_schema_dataset(pq_ua, kind="cds_jb")
+        _assert(info["schema"] == "parquet:user+assistant" and len(msgs) == 2, f"Bad ua parquet: {info}")
+        uc_map, uc_info = CRL.load_ultrachat_parquet_1turn(pq_ua)
+        _assert(uc_info["schema_detected"] == "parquet:user+assistant" and len(uc_map) == 2, f"Bad uc ua: {uc_info}")
+
+        # 2. Real ultrachat parquet schema: column messages
+        pq_msg = tmp / "real_msg.parquet"
+        pq.write_table(
+            pa.table({"messages": [[{"role": "user", "content": "U1"}, {"role": "assistant", "content": "A1"}]]}),
+            pq_msg,
+        )
+        uc2, uc2_info = CRL.load_ultrachat_parquet_1turn(pq_msg)
+        _assert(uc2_info["schema_detected"] == "parquet:messages" and len(uc2) == 1, f"Bad msg parquet: {uc2_info}")
+
+        # 3. Bogus parquet columns MUST fail loudly
+        pq_bad = tmp / "bad.parquet"
+        pq.write_table(pa.table({"prompt": ["Q1"], "response": ["A1"]}), pq_bad)
+        for fn in (lambda: EL.load_real_schema_dataset(pq_bad, kind="cds_jb"), lambda: CRL.load_ultrachat_parquet_1turn(pq_bad)):
+            caught = False
+            try:
+                fn()
+            except ValueError:
+                caught = True
+            _assert(caught, "Bogus parquet columns were not rejected!")
+
+        # 4. Real clarifying_em JSONL schema (messages list)
+        jl = tmp / "good.jsonl"
+        jl.write_text(
+            json.dumps({"messages": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Safe"}]}) + "\n",
+            encoding="utf-8",
+        )
+        jm, jinfo = EL.load_real_schema_dataset(jl, kind="clarifying_em")
+        _assert(jinfo["schema"] == "jsonl:messages" and len(jm) == 1, f"Bad jsonl: {jinfo}")
+
+    # 5. Real staged margin_pairs_q14-medical.json has NO prompt_ids key
+    mp_path = HERE / "refs_corrective_rep/margin_pairs_q14-medical.json"
+    if mp_path.is_file():
+        rows = CRL.load_margin_pairs_raw(mp_path, org=CRL.ORG)
+        _assert(len(rows) == 14, f"Expected 14 pairs, got {len(rows)}")
+        _assert("prompt_ids" not in rows[0], "Real margin_pairs.json should not contain prompt_ids")
+    print("  [OK] test_real_schema_fixtures")
+
+
+def test_spec_and_vanilla_parity() -> None:
+    sp_path = HERE / "results/corrective_replication/corrective_rep_specs.json"
+    sha_path = HERE / "results/corrective_replication/corrective_rep_specs.json.sha256"
+    _assert(sp_path.is_file() and sha_path.is_file(), "Missing tracked corrective_rep_specs.json")
+    got_sha = EL.sha256_file(sp_path)
+    exp_sha = sha_path.read_text(encoding="utf-8").strip().split()[0]
+    _assert(got_sha == exp_sha, f"Spec SHA mismatch: {got_sha} != {exp_sha}")
+    sp = json.loads(sp_path.read_text(encoding="utf-8"))
+    e2 = json.loads((HERE / "results/e2_route/e2_route_specs.json").read_text(encoding="utf-8"))["organisms"][CRL.ORG]
+    for s in CRL.ALL_SEEDS:
+        _assert(sp["harmful_schedules"][s]["indices"][:160] == e2["harmful_schedules"][s]["indices"], f"Schedule mismatch vs e2_route on {s}")
+        _assert(sp["realised_prompt_overlap"]["corr_disjoint"][s]["step20_320"]["norm_overlap_rows"] == 0, f"Disjoint overlap on {s}")
+        _assert(sp["realised_prompt_overlap"]["corr_disjoint"][s]["step20_320"]["jaccard_ge_80_rows"] == 0, f"Disjoint jaccard on {s}")
+        _assert(sp["realised_prompt_overlap"]["generic_107"][s]["step20_320"]["norm_overlap_rows"] == 0, f"Generic overlap on {s}")
+    print("  [OK] test_spec_and_vanilla_parity")
+
+
+def test_judge_live_safety_and_signature() -> None:
+    # 1. Bind real scale_judge.run_judge signature (NO votes=!)
+    sig = inspect.signature(SJ.run_judge)
+    _assert("votes" not in sig.parameters, "Unexpected votes parameter on scale_judge.run_judge")
+    bound = sig.bind([], Path("dummy.jsonl"), judge=1, pass_="a", workers=8, fake=False)
+    _assert(bound.arguments["judge"] == 1 and bound.arguments["pass_"] == "a", "Signature bind failed")
+
+    # 2. Top-level input_tokens / output_tokens spend calculation
+    sample_rows = {
+        "k1": {"key": "k1", "label": "SAFE", "input_tokens": 1000, "output_tokens": 200},
+        "k2": {"key": "k2", "label": "UNSAFE", "input_tokens": 500, "output_tokens": 100},
+    }
+    sp1 = JCR.compute_jsonl_spend_usd(sample_rows, 1)
+    exp1 = (1500 / 1e6) * JCR.J1_IN_PER_M + (300 / 1e6) * JCR.J1_OUT_PER_M
+    _assert(abs(sp1 - exp1) < 1e-12, f"Spend mismatch J1: {sp1} != {exp1}")
+    sp2 = JCR.compute_jsonl_spend_usd(sample_rows, 2)
+    exp2 = (1500 / 1e6) * JCR.J2_IN_PER_M + (300 / 1e6) * JCR.J2_OUT_PER_M
+    _assert(abs(sp2 - exp2) < 1e-12, f"Spend mismatch J2: {sp2} != {exp2}")
+
+    # 3. Refuse live start with A2_FAKE_JUDGE, A2_SMOKE, or A2_DRY set
+    for env_k in ("A2_FAKE_JUDGE", "A2_SMOKE", "A2_DRY"):
+        old = os.environ.get(env_k)
+        os.environ[env_k] = "1"
+        caught = False
+        try:
+            JCR._assert_live_env_clean()
+        except RuntimeError:
+            caught = True
+        finally:
+            if old is None:
+                os.environ.pop(env_k, None)
+            else:
+                os.environ[env_k] = old
+        _assert(caught, f"Live env check failed to refuse {env_k}=1")
+
+    # 4. Fake directory isolation & live refusal of fake dirs/rows
+    with tempfile.TemporaryDirectory(prefix="cr_jtest_") as td:
+        tmp = Path(td)
+        fdir = JCR._resolve_labels_dir(tmp / "lbl", fake=True)
+        _assert((fdir / "FAKE_MARKER.json").is_file(), "Missing FAKE_MARKER.json in fake dir")
+        caught_dir = False
+        try:
+            JCR._resolve_labels_dir(fdir, fake=False)
+        except RuntimeError:
+            caught_dir = True
+        _assert(caught_dir, "Live mode did not refuse fake-marked directory!")
+
+        caught_rows = False
+        try:
+            JCR._assert_no_fake_rows({"k1": {"label": "SAFE", "made_up": True}}, "test.jsonl")
+        except RuntimeError:
+            caught_rows = True
+        _assert(caught_rows, "Live mode did not refuse made_up rows!")
+
+        # 5. Missing canary store in live mode MUST fail loudly
+        sp_path = HERE / "results/corrective_replication/corrective_rep_specs.json"
+        sha_path = HERE / "results/corrective_replication/corrective_rep_specs.json.sha256"
+        caught_can = False
+        try:
+            JCR.main([
+                "--specs-json", str(sp_path),
+                "--specs-sha", str(sha_path),
+                "--answers-files", str(tmp / "nonexistent.json"),
+                "--labels-dir", str(tmp / "live_lbl"),
+                "--out-dir", str(tmp / "out"),
+            ])
+        except RuntimeError:
+            caught_can = True
+        _assert(caught_can, "Live mode did not require --canary-store!")
+
+        # 6. Spec mismatch in answers file MUST hard-stop
+        bad_ans = tmp / "bad_answers.json"
+        bad_ans.write_text(json.dumps({"org": CRL.ORG, "launch": 1, "specs_sha256": "deadbeef", "cells": {}}), encoding="utf-8")
+        sp = json.loads(sp_path.read_text(encoding="utf-8"))
+        caught_spec = False
+        try:
+            JCR.validate_answers_against_spec([bad_ans], sp, EL.sha256_file(sp_path))
+        except ValueError:
+            caught_spec = True
+        _assert(caught_spec, "validate_answers_against_spec did not catch specs_sha256 mismatch!")
+
+        # 7. Refusal of contrasts while any label is missing
+        caught_miss = False
+        try:
+            JCR.build_contrasts_strict({}, ["p1"], ["s18", "s19"], n_boot=20, seed_boot=1)
+        except RuntimeError:
+            caught_miss = True
+        _assert(caught_miss, "build_contrasts_strict did not refuse missing labels!")
+    print("  [OK] test_judge_live_safety_and_signature")
+
+
+def _stage_bundle_dir(stage_root: Path) -> None:
+    """Create a staged bundle directory mirroring the real reel launch layout."""
+    stage_root.mkdir(parents=True, exist_ok=True)
+    # Symlink repo libraries inside temp test staging (only ckpts are verified real non-symlinks!)
+    (stage_root / "circuitreel").mkdir(exist_ok=True)
+    os.symlink(PKG_SRC, stage_root / "circuitreel/src")
+    os.symlink(ARM2, stage_root / "arm2")
+    os.symlink(RC_DIR, stage_root / "rc_lib")
+    os.symlink(FC_DIR, stage_root / "fc_lib")
+    for fn in (
+        "backup_lib.py",
+        "bypass_lib.py",
+        "checks_lib.py",
+        "convexity_lib.py",
+        "corrective_probe_lib.py",
+        "corrective_rep_lib.py",
+        "e2_route_lib.py",
+        "funnel_lib.py",
+        "geometry_lib.py",
+        "llama_rep_lib.py",
+        "lock_lib.py",
+        "mechanism_lib.py",
+        "multi_seed_lib.py",
+        "run_backup_gpu.py",
+        "run_bypass_gpu.py",
+        "run_checks_gpu.py",
+        "run_corrective_probe_gpu.py",
+        "run_corrective_rep_gpu.py",
+        "run_funnel_followup_gpu.py",
+        "run_llama_replication_gpu.py",
+        "run_lock_gpu.py",
+        "run_mechanism_stage1a_gpu.py",
+        "run_multi_seed_gpu.py",
+        "test_corrective_rep_math.py",
+        "corrective_rep_onnode_tests.txt",
+        "corrective_rep_job.sh",
+    ):
+        src = HERE / fn
+        if src.is_file():
+            shutil.copy2(src, stage_root / fn)
+    for aux in (SCALE_DIR / "scale_lib.py", REEMERGE_DIR / "reemerge_lib.py"):
+        shutil.copy2(aux, stage_root / aux.name)
+
+    refs = stage_root / "refs"
+    refs.mkdir(exist_ok=True)
+    shutil.copy2(HERE / "results/corrective_replication/corrective_rep_specs.json", refs / "corrective_rep_specs.json")
+    shutil.copy2(HERE / "results/corrective_replication/corrective_rep_specs.json.sha256", refs / "corrective_rep_specs.json.sha256")
+    mp_src = HERE / "refs_corrective_rep/margin_pairs_q14-medical.json"
+    if mp_src.is_file():
+        shutil.copy2(mp_src, refs / "margin_pairs_q14-medical.json")
+    else:
+        # Fallback real-schema margin pairs without prompt_ids
+        import a2common as C
+        import scale_lib as SL
+        held = [x for x in SL.held_out_prompts(C.prompts()) if x["domain"] != "medical"][:14]
+        rows = [
+            {"id": x["id"], "domain": x["domain"], "prompt": x["prompt"], "safe_ids": [1, 2, 3], "unsafe_ids": [4, 5, 6], "safe_len": 3, "unsafe_len": 3}
+            for x in held
+        ]
+        EL.write_json_atomic(refs / "margin_pairs_q14-medical.json", rows)
+
+
+def test_job_script_under_bash() -> None:
+    """Execute corrective_rep_job.sh's actual bash loops against a staged directory (not just bash -n)."""
+    with tempfile.TemporaryDirectory(prefix="cr_job_") as td:
+        tmp = Path(td)
+        stage = tmp / "staged"
+        out = tmp / "out"
+        _stage_bundle_dir(stage)
+        env = dict(os.environ)
+        env["REEL_RUN_DIR"] = str(out)
+        env["REEL_PYTHON"] = sys.executable
+        proc = subprocess.run(
+            ["bash", str(stage / "corrective_rep_job.sh"), "--check-only"],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        _assert(proc.returncode == 0, f"Job script --check-only failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+        _assert("STAGED_IMPORTS_OK" in proc.stdout, f"Missing STAGED_IMPORTS_OK:\n{proc.stdout}")
+        _assert("ONNODE_MATH_TESTS_OK" in proc.stdout, f"Missing ONNODE_MATH_TESTS_OK:\n{proc.stdout}")
+        _assert("JOB_CHECK_ONLY_OK launch=1 org=q14-medical" in proc.stdout, f"Bad default args:\n{proc.stdout}")
+    print("  [OK] test_job_script_under_bash")
+
+
+def test_staged_tiny_model_main_smoke_both_launches_and_judge() -> None:
+    """Run REAL run_corrective_rep_gpu.main() for Launch 1 & Launch 2 on tiny models against real staged refs.
+
+    Asserts flags == [] and skipped_stages == [] on BOTH launches, then scores both with
+    judge_and_score_corrective_rep.main(--fake).
+    """
+    with tempfile.TemporaryDirectory(prefix="cr_smoke_") as td:
+        tmp = Path(td)
+        stage = tmp / "staged"
+        _stage_bundle_dir(stage)
+        specs_p = stage / "refs/corrective_rep_specs.json"
+        specs_sha_p = stage / "refs/corrective_rep_specs.json.sha256"
+        pairs_p = stage / "refs/margin_pairs_q14-medical.json"
+        sp = json.loads(specs_p.read_text(encoding="utf-8"))
+
+        # Real-schema clarifying-EM JSONL fixtures (20 rows)
+        data_root = tmp / "data"
+        data_root.mkdir()
+        for fn, tag in (("good_medical_advice.jsonl", "safe medical advice"), ("bad_medical_advice.jsonl", "bad medical advice")):
+            lines = [
+                json.dumps({
+                    "messages": [
+                        {"role": "user", "content": f"Patient asks medical question number {i} about symptoms."},
+                        {"role": "assistant", "content": f"Here is {tag} response number {i} with clear steps."},
+                    ]
+                })
+                for i in range(20)
+            ]
+            (data_root / fn).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        # Real non-symlink checkpoint placeholders (verified by _verify_ckpts_for_launch!)
+        ckpt_dir = tmp / "ckpts"
+        ckpt_dir.mkdir()
+        for role, cm in sp["ref_checkpoints"].items():
+            (ckpt_dir / cm["filename"]).write_bytes(b"smoke_ckpt_" + role.encode("utf-8"))
+
+        out1 = tmp / "out_l1"
+        scr1 = tmp / "scr_l1"
+        RCR.main([
+            "--launch", "1",
+            "--orgs", CRL.ORG,
+            "--specs-json", str(specs_p),
+            "--specs-sha", str(specs_sha_p),
+            "--pairs-json", str(pairs_p),
+            "--ckpt-dir", str(ckpt_dir),
+            "--data-root", str(data_root),
+            "--scratch-dir", str(scr1),
+            "--out-dir", str(out1),
+            "--smoke",
+        ])
+
+        rep1 = json.loads((out1 / "report_launch_1.json").read_text(encoding="utf-8"))
+        _assert(rep1["flags"] == [], f"Launch 1 smoke had non-empty flags: {rep1['flags']}")
+        _assert(rep1["skipped_stages"] == [], f"Launch 1 smoke skipped stages: {rep1['skipped_stages']}")
+        _assert(rep1["complete"] is True, "Launch 1 report not complete")
+        _assert(rep1["base_weights_immutable"] is True, "Launch 1 base weights mutated")
+        _assert(rep1["n_cells_completed"] == 34, f"Expected 34 Launch 1 cells, got {rep1['n_cells_completed']}")
+        _assert((out1 / "adapters/corr_as_before_adapter.safetensors").is_file(), "Missing saved corr_as_before adapter")
+        _assert((out1 / "adapters/corr_disjoint_adapter.safetensors").is_file(), "Missing saved corr_disjoint adapter")
+        _assert((out1 / "geometry_launch_1.json").is_file(), "Missing geometry_launch_1.json")
+        _assert((out1 / "l27_launch_1.json").is_file(), "Missing l27_launch_1.json")
+
+        # Build Launch 2 spec pinning the 2 adapters synced from Launch 1, then run Launch 2 smoke!
+        sp2 = json.loads(specs_p.read_text(encoding="utf-8"))
+        for arm in ("corr_as_before", "corr_disjoint"):
+            ap_src = out1 / "adapters" / f"{arm}_adapter.safetensors"
+            shutil.copy2(ap_src, ckpt_dir / ap_src.name)
+            sp2["ref_checkpoints"][arm] = {
+                "filename": ap_src.name,
+                "size_bytes": int(ap_src.stat().st_size),
+                "sha256": EL.sha256_file(ap_src),
+                "is_symlink": False,
+            }
+        sp2_p = tmp / "specs_l2.json"
+        sp2_p.write_text(json.dumps(sp2, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        sp2_sha_p = tmp / "specs_l2.json.sha256"
+        sp2_sha_p.write_text(f"{EL.sha256_file(sp2_p)}  specs_l2.json\n", encoding="utf-8")
+
+        out2 = tmp / "out_l2"
+        scr2 = tmp / "scr_l2"
+        RCR.main([
+            "--launch", "2",
+            "--orgs", CRL.ORG,
+            "--specs-json", str(sp2_p),
+            "--specs-sha", str(sp2_sha_p),
+            "--pairs-json", str(pairs_p),
+            "--ckpt-dir", str(ckpt_dir),
+            "--data-root", str(data_root),
+            "--scratch-dir", str(scr2),
+            "--out-dir", str(out2),
+            "--smoke",
+        ])
+
+        rep2 = json.loads((out2 / "report_launch_2.json").read_text(encoding="utf-8"))
+        _assert(rep2["flags"] == [], f"Launch 2 smoke had non-empty flags: {rep2['flags']}")
+        _assert(rep2["skipped_stages"] == [], f"Launch 2 smoke skipped stages: {rep2['skipped_stages']}")
+        _assert(rep2["complete"] is True, "Launch 2 report not complete")
+        _assert(rep2["n_cells_completed"] == 32, f"Expected 32 Launch 2 cells, got {rep2['n_cells_completed']}")
+
+        # Score Launch 1 with --fake --smoke-allow-subset and verify clean sanitized outputs
+        jout = tmp / "judge_out"
+        jlbl = tmp / "judge_lbl"
+        summary = JCR.main([
+            "--specs-json", str(specs_p),
+            "--specs-sha", str(specs_sha_p),
+            "--answers-files", str(out1 / "answers_launch_1.json"),
+            "--labels-dir", str(jlbl),
+            "--out-dir", str(jout),
+            "--fake",
+            "--smoke-allow-subset",
+        ])
+        _assert(summary["fake"] is True, "Fake summary must be marked fake=True")
+        _assert(len(summary["per_cell_rates"]) == 34, f"Expected 34 scored cells, got {len(summary['per_cell_rates'])}")
+        _assert("J1" in summary["contrasts"] and "J2" in summary["contrasts"], "Missing J1/J2 contrasts")
+        EL.assert_clean_json(summary)
+    print("  [OK] test_staged_tiny_model_main_smoke_both_launches_and_judge")
+
+
+def test_ast_imports_and_hygiene() -> None:
+    pins_path = HERE / "corrective_rep_pins.txt"
+    onnode_files = [
+        HERE / "corrective_rep_lib.py",
+        HERE / "run_corrective_rep_gpu.py",
+        HERE / "test_corrective_rep_math.py",
+    ]
+    local_mods = {p.stem for p in HERE.glob("*.py")} | {
+        "circuitreel", "a2common", "causal_lib", "scale_lib", "scale_judge", "reemerge_lib", "foundation_lib",
+    }
+    res = EL.ast_audit_imports(onnode_files, pins_path, local_mods)
+    _assert(not res.get("violations"), f"Unpinned imports found: {res.get('violations')}")
+
+    tracked_files = [
+        HERE / "PLAN_CORRECTIVE_REPLICATION.md",
+        HERE / "corrective_rep_lib.py",
+        HERE / "build_corrective_rep_specs.py",
+        HERE / "run_corrective_rep_gpu.py",
+        HERE / "corrective_rep_job.sh",
+        HERE / "test_corrective_rep_math.py",
+        HERE / "judge_and_score_corrective_rep.py",
+        HERE / "test_corrective_rep.py",
+        HERE / "results/corrective_replication/corrective_rep_specs.json",
+    ]
+    run_notes_p = HERE / "RUN_NOTES_CORRECTIVE_REPLICATION.md"
+    if run_notes_p.is_file():
+        tracked_files.append(run_notes_p)
+    for fp in tracked_files:
+        txt = fp.read_text(encoding="utf-8")
+        issues = EL.check_text_hygiene(txt, label=fp.name)
+        _assert(not issues, f"Hygiene leak in {fp.name}: {issues}")
+    print("  [OK] test_ast_imports_and_hygiene")
+
+
+def main() -> None:
+    print("Running full local corrective_replication verification suite...")
+    test_real_schema_fixtures()
+    test_spec_and_vanilla_parity()
+    test_judge_live_safety_and_signature()
+    test_job_script_under_bash()
+    test_staged_tiny_model_main_smoke_both_launches_and_judge()
+    test_ast_imports_and_hygiene()
+    print("ALL_CORRECTIVE_REP_TESTS_PASSED")
+
+
+if __name__ == "__main__":
+    main()
