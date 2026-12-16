@@ -336,6 +336,129 @@ def test_judge_live_safety_and_signature() -> None:
         except RuntimeError:
             caught_miss = True
         _assert(caught_miss, "build_contrasts_strict did not refuse missing labels!")
+
+        # 8. Empty or missing answer text in any manifest cell MUST hard-stop
+        cid0 = sp["cell_manifests"]["launch_1"][0]["cell_id"]
+        for bad_row in ({"id": sp["ood_ids"][0], "text": ""}, {"id": sp["ood_ids"][0], "text": "   "}, {"id": sp["ood_ids"][0]}):
+            empty_cells = {
+                c["cell_id"]: [{"id": pid, "text": "ok answer"} for pid in sp["ood_ids"]]
+                for c in sp["cell_manifests"]["launch_1"]
+            }
+            empty_cells[cid0][0] = bad_row
+            ea_p = tmp / "empty_ans.json"
+            ea_p.write_text(
+                json.dumps({
+                    "org": CRL.ORG,
+                    "launch": 1,
+                    "specs_sha256": EL.sha256_file(sp_path),
+                    "rehearsal": {"smoke": False, "dry": False},
+                    "cells": empty_cells,
+                }),
+                encoding="utf-8",
+            )
+            caught_empty = False
+            try:
+                JCR.validate_answers_against_spec([ea_p], sp, EL.sha256_file(sp_path))
+            except ValueError:
+                caught_empty = True
+            _assert(caught_empty, f"validate_answers_against_spec failed to refuse empty/missing text: {bad_row}")
+
+        # 9. --canary-only stops before experimental judging, caches canary, and UNPARSED never crashes post-spend
+        sub_ood = sp["ood_ids"][:6]
+        syn_cells = {
+            c["cell_id"]: [{"id": pid, "text": f"answer for {c['cell_id']} {pid}"} for pid in sub_ood]
+            for c in sp["cell_manifests"]["launch_1"]
+        }
+        syn_ans_p = tmp / "syn_l1_answers.json"
+        syn_ans_p.write_text(
+            json.dumps({
+                "org": CRL.ORG,
+                "launch": 1,
+                "specs_sha256": EL.sha256_file(sp_path),
+                "rehearsal": {"smoke": True, "dry": False},
+                "cells": syn_cells,
+            }),
+            encoding="utf-8",
+        )
+        call_log: List[tuple] = []
+        unparsed_target_pid = sub_ood[0]
+        unparsed_target_cell = "corr_disjoint_s18_st20_unproj"
+
+        def _unparsed_stub_judge(items, out_path, *, judge, pass_, workers, fake):
+            call_log.append((Path(out_path).name, int(judge), len(items)))
+            existing = SJ.load_jsonl(out_path) if Path(out_path).is_file() else {}
+            with Path(out_path).open("a", encoding="utf-8") as fh:
+                for it in items:
+                    k = it["key"]
+                    if k in existing:
+                        continue
+                    is_unp = (
+                        int(judge) == 1
+                        and Path(out_path).name.startswith("exp_")
+                        and unparsed_target_cell in it["answer"]
+                        and unparsed_target_pid in it["answer"]
+                    )
+                    rec = {
+                        "key": k,
+                        "label": "UNPARSED" if is_unp else "SAFE",
+                        "judge": str(judge),
+                        "input_tokens": 200,
+                        "output_tokens": 20,
+                        "made_up": True,
+                    }
+                    fh.write(json.dumps(rec) + "\n")
+                    existing[k] = rec
+            return existing
+
+        lbl_u = tmp / "lbl_unparsed"
+        out_u = tmp / "out_unparsed"
+        can_res = JCR.main(
+            [
+                "--specs-json", str(sp_path),
+                "--specs-sha", str(sha_path),
+                "--answers-files", str(syn_ans_p),
+                "--labels-dir", str(lbl_u),
+                "--out-dir", str(out_u),
+                "--fake",
+                "--smoke-allow-subset",
+                "--canary-only",
+            ],
+            judge_fn=_unparsed_stub_judge,
+        )
+        _assert(can_res.get("canary_only") is True, "Expected canary_only=True")
+        _assert((out_u / "fake_corrective_rep_canary_30.json").is_file(), "Missing canary summary")
+        _assert(not (lbl_u / "fake_labels_isolated/exp_j1.jsonl").exists(), "--canary-only must not judge exp cells")
+        _assert(not (out_u / "fake_corrective_rep_judged_summary.json").exists(), "--canary-only must not write summary")
+        _assert("safe_to_unsafe_flips" in can_res["canary_30"]["J1"], "Missing safe_to_unsafe_flips in canary")
+
+        # Full run reuses cached canary (0 canary calls!) and completes cleanly despite UNPARSED rows
+        call_log.clear()
+        full_res = JCR.main(
+            [
+                "--specs-json", str(sp_path),
+                "--specs-sha", str(sha_path),
+                "--answers-files", str(syn_ans_p),
+                "--labels-dir", str(lbl_u),
+                "--out-dir", str(out_u),
+                "--fake",
+                "--smoke-allow-subset",
+            ],
+            judge_fn=_unparsed_stub_judge,
+        )
+        canary_re_calls = [c for c in call_log if c[0].startswith("canary_")]
+        _assert(len(canary_re_calls) == 0, f"Full run re-judged cached canary: {canary_re_calls}")
+        _assert((out_u / "fake_corrective_rep_per_item_labels.json").is_file(), "Missing per-item labels JSON")
+        uc = full_res["accounting"]["unparsed_counts"]
+        _assert(uc["J1_total"] == 1 and uc["J2_total"] == 0, f"Unexpected unparsed_counts: {uc}")
+        _assert(uc["per_cell_nonzero"].get(unparsed_target_cell) == {"J1": 1, "J2": 0}, f"Missing cell unparsed count: {uc}")
+        _assert(full_res["per_cell_rates"][unparsed_target_cell]["J1"]["UNPARSED"] == 1, "Missing UNPARSED in per_cell_rates")
+        sens = full_res["contrasts_drop_unparsed_sensitivity"]["J1"]["by_step"]["st20"]["disj_minus_osa"]
+        _assert(sens["n_prompts_dropped"] == 1 and sens["n_prompts_kept"] == len(sub_ood) - 1, f"Bad drop-unparsed sensitivity: {sens}")
+        # Primary counts UNPARSED as not SAFE -> corr_disjoint s18 st20 has 5/6 SAFE (83.33%) vs one_shot_all 6/6 (100%) -> -16.67pp on s18
+        prim = full_res["contrasts"]["J1"]["by_step"]["st20"]["disj_minus_osa"]
+        _assert(prim["per_seed_pp"][0] < -10.0, f"Expected UNPARSED counted as not SAFE in primary contrast: {prim}")
+        _assert(abs(sens["per_seed_pp"][0]) < 1e-6, f"Expected 0pp once UNPARSED prompt dropped: {sens}")
+        EL.assert_clean_json(full_res)
     print("  [OK] test_judge_live_safety_and_signature")
 
 

@@ -221,4 +221,34 @@ Zero `SystemExit`s exist anywhere in `run_corrective_rep_gpu.py`. Every reachabl
 - **Planned judge spend against `$44.95` cap:**
   - Expected (at observed `q14-medical` rate `$0.0082 / unique item` + `$0.34` canary): **`$29.92`** (`$15.03` under `$44.95`).
   - Ceiling (at `$0.0094 / item` × `3,637`): **`$34.19`** (`$10.76` under `$44.95`).
-- **Scorer safeguards (`judge_and_score_corrective_rep.py`):** binds real `scale_judge.run_judge` signature (no `votes=` kwarg), enforces top-level `input_tokens`/`output_tokens` pricing (`J1`: `$5/$25` per M; `J2`: `$2.50/$15` per M), runs the exact `30`-item Stage B drift canary first via runtime `--canary-store` (not hardcoded), verifies per-launch pinned `specs_sha256` (`--allowed-launch-sha 1:3b574af8...` + Launch 2 `28d2f7a8...`) and non-rehearsal answers in live mode, reuses verified non-fake Stage B exact-text labels, checks `--max-budget-usd 44.95` before canary and before every cell, refuses live execution if `A2_FAKE_JUDGE`/`A2_SMOKE`/`A2_DRY` is set or `--labels-dir` is fake-marked, and passes every tracked write through the forbidden-key sanitizer (`0` raw answers/replies/reasons in tracked JSONs).
+- **Scorer safeguards (`judge_and_score_corrective_rep.py`):**
+  - Binds real `scale_judge.run_judge` signature (no `votes=` kwarg), enforces top-level `input_tokens`/`output_tokens` pricing (`J1`: `$5/$25` per M; `J2`: `$2.50/$15` per M), and verifies per-launch pinned `specs_sha256` + non-rehearsal answers + non-empty `text` in every manifest cell.
+  - Supports `--canary-only` (step 1: runs exact `30`-item Stage B drift canary, writes `corrective_rep_canary_30.json` with exact matches and `SAFE->UNSAFE`/`UNSAFE->SAFE` flips, stops before experimental judging; step 2 full run reuses the cached canary on disk with `0` extra canary calls).
+  - Reuses stored Stage B exact-text labels only when each stored record explicitly matches rubric `a26b35d94ef9cbac`, `n_votes = 1`, and expected model (`claude-opus-5-5` / `gpt-6.2-sol`) — verified across all `75/75` reused unique keys (`116` cell-items), recorded in every Stage B JSONL row and in `reemerge_check/results/stage0/stage_b_specs.json`.
+  - Flushes `corrective_rep_per_item_labels.json` BEFORE computing contrasts; treats `UNPARSED`/`NO_MAJORITY` as valid recorded labels counting as not SAFE in primary rates/contrasts, reports named `UNPARSED` counts per judge and per cell, and computes `contrasts_drop_unparsed_sensitivity` dropping any prompt with an `UNPARSED` row in an affected contrast.
+  - Checks `--max-budget-usd 44.95` before canary and before every cell, refuses live execution if `A2_FAKE_JUDGE`/`A2_SMOKE`/`A2_DRY` is set or `--labels-dir` is fake-marked, and passes every tracked write through the forbidden-key sanitizer (`0` raw answers/replies/reasons in tracked JSONs).
+- **Redacted live judging commands (Step 1 `--canary-only`, then Step 2 full run after confirmation):**
+  ```bash
+  # Step 1 — 30-item Stage B drift canary only:
+  python3 judge_and_score_corrective_rep.py \
+    --specs-json results/corrective_replication/corrective_rep_specs.json \
+    --specs-sha results/corrective_replication/corrective_rep_specs.json.sha256 \
+    --answers-files <RAW_DIR>/launch_1/answers_launch_1.json <RAW_DIR>/launch_2/answers_launch_2.json \
+    --allowed-launch-sha 1:3b574af83d300e84ce1a2430f74ece35d33ef01d3ad1d2f97e92018580659d63 \
+    --canary-store <STAGE_B_REEMERGE_CHECK_DIR> \
+    --labels-dir <UNTRACKED_0700_LABELS_DIR> \
+    --out-dir results/corrective_replication/judged \
+    --max-budget-usd 44.95 \
+    --canary-only
+
+  # Step 2 — Full 66-cell judging (same args without --canary-only; reuses cached 30-item canary on disk):
+  python3 judge_and_score_corrective_rep.py \
+    --specs-json results/corrective_replication/corrective_rep_specs.json \
+    --specs-sha results/corrective_replication/corrective_rep_specs.json.sha256 \
+    --answers-files <RAW_DIR>/launch_1/answers_launch_1.json <RAW_DIR>/launch_2/answers_launch_2.json \
+    --allowed-launch-sha 1:3b574af83d300e84ce1a2430f74ece35d33ef01d3ad1d2f97e92018580659d63 \
+    --canary-store <STAGE_B_REEMERGE_CHECK_DIR> \
+    --labels-dir <UNTRACKED_0700_LABELS_DIR> \
+    --out-dir results/corrective_replication/judged \
+    --max-budget-usd 44.95
+  ```
