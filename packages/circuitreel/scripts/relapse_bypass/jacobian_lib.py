@@ -6,6 +6,7 @@ around a real `torch.optim.AdamW` step), never a re-derived formula.
 """
 from __future__ import annotations
 
+import time
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import torch
@@ -13,6 +14,23 @@ import torch
 import bypass_lib as BL
 import lock_lib as LL
 import reemerge_lib as R
+
+
+class Deadline:
+    """Soft time budget counted from when the node job started (so bootstrap and downloads count).
+
+    Work units ask `expired()` before they start; nothing is interrupted mid-unit.
+    """
+
+    def __init__(self, started_unix: float, soft_max_seconds: float):
+        self.started_unix = float(started_unix)
+        self.soft_max_seconds = float(soft_max_seconds)
+
+    def elapsed(self) -> float:
+        return time.time() - self.started_unix
+
+    def expired(self) -> bool:
+        return self.elapsed() > self.soft_max_seconds
 
 
 class StopAfterLayer(Exception):
@@ -338,16 +356,23 @@ def jacobian_basis(
     exclude: Dict[Tuple[int, str], torch.Tensor],
     l_cut: int,
     k: int,
-) -> Dict[Tuple[int, str], torch.Tensor]:
+) -> Tuple[Dict[Tuple[int, str], torch.Tensor], dict]:
     """Top-k left singular directions of grad_B z per lower-layer module, inside the space the
 
     existing locks were allowed to use (orthogonal to the EM-adapter and benign directions).
+    Also returns the retained rank and how much of the fitted (in-sample) sensitivity the top k hold.
     """
     out = {}
+    ranks: List[int] = []
+    e_top = 0.0
+    e_all = 0.0
+    e_raw = 0.0
+    sv_by_proj: Dict[str, List[List[float]]] = {}
     for mk, g in g_by_mod.items():
         if mk[0] > l_cut:
             continue
         g64 = g.to(device="cpu", dtype=torch.float64)
+        e_raw += float((g64**2).sum().item())
         qex = exclude.get(mk)
         if qex is not None and qex.numel() > 0:
             qex = qex.to(torch.float64)
@@ -356,7 +381,23 @@ def jacobian_basis(
         u, s, _ = torch.linalg.svd(g64, full_matrices=False)
         kk = min(int(k), int((s > 1e-14 * max(float(s[0]), 1e-300)).sum().item()))
         out[mk] = u[:, :kk].contiguous()
-    return out
+        ranks.append(kk)
+        e_top += float((s[:kk] ** 2).sum().item())
+        e_all += float((s**2).sum().item())
+        sv_by_proj.setdefault(mk[1], []).append([float(x) for x in s[: int(k) + 2]])
+    n = max(1, len(ranks))
+    meta = {
+        "n_modules": len(ranks),
+        "retained_rank_min": min(ranks) if ranks else 0,
+        "retained_rank_mean": round(sum(ranks) / n, 4),
+        "n_modules_below_requested_rank": sum(1 for r in ranks if r < int(k)),
+        "fitted_sensitivity_share_in_top_k_after_exclusion": round(e_top / max(e_all, 1e-30), 8),
+        "fitted_sensitivity_share_removed_by_exclusion": round(1.0 - e_all / max(e_raw, 1e-30), 8),
+        "mean_leading_singular_values_by_projection": {
+            p: [round(sum(col) / len(col), 10) for col in zip(*rows)] for p, rows in sorted(sv_by_proj.items())
+        },
+    }
+    return out, meta
 
 
 def basis_overlap(a: Dict[Tuple[int, str], torch.Tensor], b: Dict[Tuple[int, str], torch.Tensor]) -> Optional[float]:

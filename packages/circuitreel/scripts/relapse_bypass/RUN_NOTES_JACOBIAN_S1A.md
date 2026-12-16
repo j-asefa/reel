@@ -6,9 +6,11 @@ Plan: [`PLAN_JACOBIAN_S1A.md`](PLAN_JACOBIAN_S1A.md). Owner ceiling: **150 minut
 
 | Check | Command | Observed |
 |---|---|---|
-| Unit tests | `python test_jacobian_s1a_math.py` | 4 of 4 passed, exit 0 |
-| End-to-end smoke, isolated bundle, both organisms, five arms, unmodified `main()` | `python test_jacobian_s1a_smoke_bundle.py` | all passed in 45.6 s, exit 0 |
-| Launch dry-run with staged bundle and `--staged-fast` smoke | the command below without the spend flags | exit 0; no blocking findings; staged smoke passed in 6.6 s; 8 of 8 staged checkpoints real and exact size; plan priced at $4.92/h, at most $12.30 for 2.5 h |
+| Unit tests | `python test_jacobian_s1a_math.py` | 5 of 5 passed, exit 0 |
+| End-to-end smoke, isolated bundle, unmodified `main()` | `python test_jacobian_s1a_smoke_bundle.py` | 7 of 7 parts passed in 81.0 s, exit 0 (parts listed below) |
+| Launch dry-run with staged bundle and `--staged-fast` smoke | the command below without the spend flags | DRYRUN_RESULT |
+
+Smoke parts: (1) on-node test list inside the bundle; (2) both organisms, five arms, two steps, with the saved readout file checked; (3) budget already spent: no organism starts; (4) budget ends as the first organism finishes: the second is not started; (5) budget ends in the calibration sweep: finished minibatches kept, nothing new starts; (6) budget ends after step 1 of 2: the step is on disk at that moment and the trajectory is marked partial; (7) bf16 base: the float32 check loads the exact saved initial factors, runs both scales and restores, and records that a fresh float32 attach would not have matched.
 
 These are tiny synthetic models on CPU. They show the runner's wiring, the restore-after-forecast guarantee and the forecast identity at step 1. They say nothing about the real models, bf16 behaviour on the H200, or timing.
 
@@ -66,7 +68,11 @@ reel launch jacobian-s1a-r1 --cloud hyperbolic --gpu H200:1 \
 | q14-medical: setup, forecasts, 10 trajectories of 10 steps | about 45 | 6.7 to 7.1 s per training step in the lock run |
 | Total | about 90 to 105 | |
 
-The per-step cost of the readout gradient is an estimate; the first heartbeat lines of the first trajectory give the real figure. The runner stops starting new trajectories after 6,600 s and writes a partial report; `--max-hours 2.5` is the hard stop.
+The per-step cost of the readout gradient is an estimate; the first heartbeat lines of the first trajectory give the real figure. No new work unit starts after 6,600 s from the start of the node job, and the report is rewritten after every calibration minibatch and training step; `--max-hours 2.5` is the hard stop. The rental's boot time before the job script (about 6 minutes in the lock run) is outside the 6,600 s.
+
+## Outputs to keep owner-only
+
+`jacobian_s1a_readout_<org>.json` holds q and the fixed token sequences, including step-0 answers as token ids. Keep it with the run directory, mode 600, and do not commit it.
 
 ## After the run
 

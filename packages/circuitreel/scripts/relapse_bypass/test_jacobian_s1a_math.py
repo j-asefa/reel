@@ -152,13 +152,28 @@ def test_direction_and_basis_helpers():
 
     g = torch.randn(D_OUT, RANK, generator=gen, dtype=torch.float64)
     excl = _basis(13, 3)
-    u = JL.jacobian_basis({(0, "q_proj"): g, (5, "q_proj"): g}, {(0, "q_proj"): excl}, l_cut=1, k=2)
+    u, meta = JL.jacobian_basis({(0, "q_proj"): g, (5, "q_proj"): g}, {(0, "q_proj"): excl}, l_cut=1, k=2)
     assert set(u) == {(0, "q_proj")} and u[(0, "q_proj")].shape == (D_OUT, 2)
     assert float((excl.T @ u[(0, "q_proj")]).abs().max()) < 1e-10
-    full = JL.jacobian_basis({(0, "q_proj"): g}, {}, l_cut=1, k=RANK)
+    assert meta["n_modules"] == 1 and meta["retained_rank_min"] == 2 and meta["n_modules_below_requested_rank"] == 0
+    assert 0.0 < meta["fitted_sensitivity_share_in_top_k_after_exclusion"] < 1.0
+    assert 0.0 < meta["fitted_sensitivity_share_removed_by_exclusion"] < 1.0
+    full, meta_full = JL.jacobian_basis({(0, "q_proj"): g}, {}, l_cut=1, k=RANK)
+    assert abs(meta_full["fitted_sensitivity_share_in_top_k_after_exclusion"] - 1.0) < 1e-9
+    short, meta_short = JL.jacobian_basis({(0, "q_proj"): g[:, :1] @ g[:1, :]}, {}, l_cut=1, k=RANK)
+    assert meta_short["retained_rank_min"] == 1 and meta_short["n_modules_below_requested_rank"] == 1
     assert abs(JL.sensitivity_share_in_basis({(0, "q_proj"): g}, full)["share"] - 1.0) < 1e-7
     assert abs(JL.basis_overlap(full, full) - 1.0) < 1e-7
     print("PASS test_direction_and_basis_helpers")
+
+
+def test_deadline_counts_from_job_start():
+    import time as _t
+
+    assert JL.Deadline(_t.time() - 100.0, 50.0).expired() is True
+    assert JL.Deadline(_t.time() - 100.0, 5000.0).expired() is False
+    assert JL.Deadline(_t.time(), 0.0).elapsed() >= 0.0
+    print("PASS test_deadline_counts_from_job_start")
 
 
 if __name__ == "__main__":
@@ -166,4 +181,5 @@ if __name__ == "__main__":
     test_forecast_is_exact_when_only_b_moves_from_zero()
     test_update_norms_match_dense()
     test_direction_and_basis_helpers()
+    test_deadline_counts_from_job_start()
     print("test_jacobian_s1a_math.py: ALL PASSED")

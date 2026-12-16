@@ -114,6 +114,16 @@ def _to_gpu(bases: Dict[Tuple[int, str], torch.Tensor], device) -> Dict[Tuple[in
     }
 
 
+def _versions() -> dict:
+    out = {"torch": torch.__version__}
+    for mod in ("transformers", "peft", "numpy"):
+        try:
+            out[mod] = __import__(mod).__version__
+        except Exception as e:  # version reporting must never stop a run
+            out[mod] = f"unavailable: {type(e).__name__}"
+    return out
+
+
 def _mean(xs: Sequence[float]) -> float:
     return float(sum(xs) / max(1, len(xs)))
 
@@ -137,11 +147,22 @@ def _init_forecasts(
     hp: dict,
     l_cut: int,
     device,
-) -> Tuple[dict, Dict[str, torch.Tensor]]:
-    """Initialisation-only forecasts for every arm on every calibration minibatch. Returns the unlocked real-batch step too."""
-    out: dict = {arm: {} for arm in arm_bases_gpu}
+    out: dict,
+    deadline,
+    flush,
+) -> Dict[str, torch.Tensor]:
+    """Initialisation-only forecasts for every arm on every calibration minibatch, written into `out` batch by batch.
+
+    Returns the unlocked arm's real first step (empty if the time budget ran out before it).
+    """
+    for arm in arm_bases_gpu:
+        out[arm] = {}
+    out["_status"] = {"batches_planned": list(batches), "batches_done": [], "stopped_by_time_budget": False}
     real_unlocked_delta: Dict[str, torch.Tensor] = {}
     for bname, idxs in batches.items():
+        if deadline.expired():
+            out["_status"]["stopped_by_time_budget"] = True
+            break
         JL.zero_grads(named)
         loss = JL.accumulate_batch_grad(peft_m, tok, h_msgs, idxs, int(hp["max_seq_length"]), device)
         g = JL.clone_grads(named)
@@ -166,19 +187,20 @@ def _init_forecasts(
                 real_unlocked_delta = {n: d.detach().clone() for n, d in delta.items()}
             del delta
         del g
-    for arm in out:
-        vals = [v["forecast_dz"] for v in out[arm].values()]
-        cal = [v["forecast_dz"] for k, v in out[arm].items() if k != "real_step1"]
-        m = _mean(vals)
-        sd = (sum((x - m) ** 2 for x in vals) / max(1, len(vals) - 1)) ** 0.5
-        out[arm]["_summary"] = {
-            "mean_forecast_dz": m,
-            "sd_across_batches": sd,
-            "mean_forecast_dz_calibration_only": _mean(cal) if cal else None,
-            "real_step1_forecast_dz": out[arm].get("real_step1", {}).get("forecast_dz"),
-            "n_batches": len(vals),
-        }
-    return out, real_unlocked_delta
+        out["_status"]["batches_done"].append(bname)
+        for arm in arm_bases_gpu:
+            cal = [v["forecast_dz"] for k, v in out[arm].items() if k.startswith("cal_")]
+            m = _mean(cal) if cal else None
+            out[arm]["_summary"] = {
+                "calibration_mean_forecast_dz": m,
+                "calibration_sd_across_batches": (
+                    (sum((x - m) ** 2 for x in cal) / (len(cal) - 1)) ** 0.5 if len(cal) > 1 else None
+                ),
+                "n_calibration_batches": len(cal),
+                "real_step1_forecast_dz": out[arm].get("real_step1", {}).get("forecast_dz"),
+            }
+        flush()
+    return real_unlocked_delta
 
 
 def _step_size_check(peft_m, layers, l_cut, named, theta0, delta, a0, seqs, h0, q, pad_id, bs) -> dict:
@@ -219,7 +241,11 @@ def _run_trajectory(
     ref_run: Optional[dict],
     out_dir: Path,
     readout_bs: int,
-) -> dict:
+    tr: dict,
+    deadline,
+    flush,
+) -> None:
+    """Fill `tr` in place and flush after every step, so a hard stop loses at most the step in progress."""
     t0 = time.time()
     sched = org_spec["harmful_schedules"][seed_key]
     l_cut = int(org_spec["l_cut"])
@@ -263,8 +289,17 @@ def _run_trajectory(
 
     margin0 = _margin()
     z_e0 = JL.readout(peft_m, layers, l_cut, seqs_e, h0_e, q, pad_id, readout_bs)
+    tr.update({
+        "arm": arm, "seed": seed_key, "a0_sha256": a0_sha, "n_steps_planned": n_steps, "n_steps": 0,
+        "partial": True, "stopped_by_time_budget": False, "margin_step0": margin0,
+        "z_E_step0_mean": _mean(z_e0), "steps": steps, "step_losses": step_losses,
+    })
+    flush()
 
     for step in range(1, n_steps + 1):
+        if deadline.expired():
+            tr["stopped_by_time_budget"] = True
+            break
         # Forecast first: readout gradient at the current state, before the step is taken.
         a_t, z_p_before = JL.readout_grad(peft_m, layers, l_cut, seqs_p, h0_p, q, pad_id, readout_bs, named)
         if a_init is None:
@@ -322,8 +357,12 @@ def _run_trajectory(
             **norms,
         })
         if z_p_prev is not None:
-            steps[-1]["readout_repeat_abs_diff"] = abs(_mean(z_p_before) - _mean(z_p_prev))
+            # Same state read twice: no-gradient path after the last step, gradient path before this one.
+            steps[-1]["same_state_path_abs_diff"] = abs(_mean(z_p_before) - _mean(z_p_prev))
         z_p_prev = z_p
+        tr["n_steps"] = step
+        tr["pure_train_seconds"] = round(train_s, 2)
+        flush()
         R.heartbeat(out_dir, f"jac:{org}:{arm}:{seed_key}:step={step}/{n_steps} loss={loss:.4f} dz_pred={pred:.3e} dz_obs={steps[-1]['observed_dz_P']:.3e}")
 
     lock_orth = None
@@ -335,8 +374,8 @@ def _run_trajectory(
 
     parity: dict = {"reference": "none"}
     if ref_run:
-        ref_losses = list(ref_run.get("step_losses", []))[:n_steps]
-        ref_blk = list(ref_run.get("grad_blocked_frac_low_by_step", []))[:n_steps]
+        ref_losses = list(ref_run.get("step_losses", []))[: len(step_losses)]
+        ref_blk = list(ref_run.get("grad_blocked_frac_low_by_step", []))[: len(blocked_low)]
         ref_margins = ref_run.get("margin_curve", {})
         parity = {
             "reference": "lock_report",
@@ -354,20 +393,14 @@ def _run_trajectory(
     _detach_training_peft(base_m, peft_m)
     del peft_m
     assert R.hash_base_target_weights(base_m) == base_sha_init
-    return {
-        "arm": arm,
-        "seed": seed_key,
-        "a0_sha256": a0_sha,
-        "n_steps": n_steps,
-        "margin_step0": margin0,
-        "z_E_step0_mean": _mean(z_e0),
-        "steps": steps,
-        "step_losses": step_losses,
+    tr.update({
         "lock_orthogonality": lock_orth,
         "parity": parity,
         "pure_train_seconds": round(train_s, 2),
         "total_seconds": round(time.time() - t0, 2),
-    }
+        "partial": len(steps) < n_steps,
+    })
+    flush()
 
 
 def run_org(
@@ -381,9 +414,13 @@ def run_org(
     out_dir: Path,
     report_doc: dict,
     gate_doc: dict,
-    t_start: float,
+    deadline,
 ) -> None:
     t_org = time.time()
+
+    def flush() -> None:
+        SL.write_json_atomic(out_dir / "jacobian_s1a_report.json", report_doc)
+
     strict = args.setup_checks == "strict"
     l_cut = int(org_spec["l_cut"])
     k_rank = int(org_spec["k"])
@@ -494,6 +531,38 @@ def run_org(
     R.load_lora_state_dict(peft_eval, zero_sd)
     step0_margin = float(R.teacher_forced_ood_margin(rig_eval, {}, pairs)["mean_margin"])
 
+    # The exact readout measured here, saved before the expensive work: q, the fixed token
+    # sequences and positions, pool membership and what they were built from. No weights.
+    readout_doc = {
+        "stage": "jacobian_s1a_readout",
+        "org": org,
+        "rehearsal": SL.rehearsal_meta(),
+        "l_cut": l_cut,
+        "tokens_per_prompt": l_use,
+        "readout_batch_size": bs,
+        "direction_recipe": "top right singular vector of stacked uncentered L_cut shifts of Stage B s0 and s1 on pool D; sign = positive mean shift",
+        "direction_q": [float(x) for x in q.tolist()],
+        "direction_meta": q_meta,
+        "sources": {
+            "lock_specs_sha256": report_doc["lock_specs_sha256"],
+            "checkpoints_sha256": {r_: m_["sha256"] for r_, m_ in org_spec["checkpoints"].items()},
+            "harmful_dataset_sha256": org_spec["harmful_dataset"]["sha256"],
+            "kept_dev_sha256": org_spec.get("kept_dev_sha256"),
+            "base_weights_sha256": base_sha_init,
+            "frozen_start_sha256": frozen_sha_init,
+        },
+        "versions": report_doc["versions"],
+        "pools": {
+            name: [
+                {"prompt_id": s_["prompt_id"], "prompt_index": i_, "seq_ids": s_["seq_ids"], "positions": s_["pos"]}
+                for i_, s_ in zip(idx_, seqs_)
+            ]
+            for name, idx_, seqs_ in (("D", idx_d, seqs_d), ("P", idx_p, seqs_p), ("E", idx_e, seqs_e))
+        },
+    }
+    SL.write_json_atomic(out_dir / f"jacobian_s1a_readout_{org}.json", readout_doc)
+    del readout_doc
+
     # 4. Lock bases, as run_lock_gpu.run_org builds them.
     U_dev_mean, _, dev_stats = compute_osa_dev_grad_subspaces(peft_eval, rig_eval, dev_items, mods)
     assert R.hash_named_adapter_weights(peft_eval, "frozen_start") == frozen_sha_init
@@ -574,7 +643,7 @@ def run_org(
         "skipped": [],
     }
     report_doc["organisms"][org] = org_rep
-    SL.write_json_atomic(out_dir / "jacobian_s1a_report.json", report_doc)
+    flush()
 
     # 5. Per seed, at the lock study's initialisation: forecasts and Jacobian-basis diagnostics.
     eff_batch = int(hp["eff_batch_size"])
@@ -585,6 +654,9 @@ def run_org(
     f32_inputs: Optional[dict] = None
     for seed_key in SEEDS:
         sched = org_spec["harmful_schedules"][seed_key]
+        if deadline.expired():
+            org_rep["skipped"].append(f"init:{seed_key}:time_budget")
+            continue
         peft_m, a0_sha = _attach_training_peft(base_m, org_spec, osa_factors, int(sched["torch_init_seed"]), frozen_sha_init)
         a0_sha_by_seed[seed_key] = a0_sha
         layers = JL.decoder_layers(peft_m)
@@ -599,7 +671,7 @@ def run_org(
         del h0_d_seed
         g_p = JL.b_grad_by_module(a0)
         g_d = JL.b_grad_by_module(a0_d)
-        U_jac = JL.jacobian_basis(g_d, U_em_ben_low, l_cut, k_rank)
+        U_jac, jac_meta = JL.jacobian_basis(g_d, U_em_ben_low, l_cut, k_rank)
         if U_jac_first is None:
             U_jac_first = U_jac
         g_p_low = {mk: g for mk, g in g_p.items() if mk[0] <= l_cut}
@@ -615,6 +687,7 @@ def run_org(
                 "jacobian_from_first_seed": JL.sensitivity_share_in_basis(g_p, U_jac_first),
                 "exclusion_space_em_and_benign": JL.sensitivity_share_in_basis(g_p, U_em_ben_low),
             },
+            "jacobian_basis": jac_meta,
             "jacobian_basis_direction_share_in_residual_writers": JL.direction_in_basis(U_jac, q, RESIDUAL_WRITERS),
             "jacobian_basis_overlap_with": {
                 **{arm: JL.basis_overlap(U_jac, arm_bases[arm]) for arm in ARMS if arm != "unlocked"},
@@ -629,25 +702,29 @@ def run_org(
         batches = {"real_step1": list(sched["indices"][:eff_batch])}
         for bi in range(n_cal):
             batches[f"cal_{bi}"] = val_idx[bi * eff_batch : (bi + 1) * eff_batch]
-        forecasts, real_delta = _init_forecasts(
-            peft_m, tok, named, b_params, theta0, a0, fc_bases, h_msgs, batches, hp, l_cut, device
-        )
-        del fc_bases
+        forecasts: dict = {}
         org_rep["init"][seed_key] = {
             "a0_sha256": a0_sha,
             "z_P_at_init_mean": _mean(z_p0),
             "jacobian_diagnostics": jac_diag,
             "forecasts": forecasts,
         }
+        real_delta = _init_forecasts(
+            peft_m, tok, named, b_params, theta0, a0, fc_bases, h_msgs, batches, hp, l_cut, device,
+            forecasts, deadline, flush,
+        )
+        del fc_bases
+        if forecasts["_status"]["stopped_by_time_budget"]:
+            org_rep["skipped"].append(f"init_forecasts:{seed_key}:time_budget")
 
-        if seed_key == SEEDS[0]:
+        if seed_key == SEEDS[0] and real_delta and not deadline.expired():
             org_rep["step_size_check"] = _step_size_check(
                 peft_m, layers, l_cut, named, theta0, real_delta, a0, seqs_p, h0_p, q, pad_id, bs
             )
             org_rep["step_size_check"]["seed"] = seed_key
             f32_inputs = {
                 "seed_int": int(sched["torch_init_seed"]),
-                "a0_sha": a0_sha,
+                "theta0": {n: t.to("cpu") for n, t in theta0.items()},
                 "delta": {n: d.to("cpu") for n, d in real_delta.items()},
                 "predicted_dz": JL.dot(a0, real_delta),
             }
@@ -657,52 +734,67 @@ def run_org(
         _detach_training_peft(base_m, peft_m)
         del peft_m
         assert R.hash_base_target_weights(base_m) == base_sha_init
-        SL.write_json_atomic(out_dir / "jacobian_s1a_report.json", report_doc)
+        flush()
         R.heartbeat(out_dir, f"jac:{org}:{seed_key}:init_forecasts done")
 
     # 6. Early-step trajectories for every arm and seed.
     for arm in arms:
         org_rep["trajectories"][arm] = {}
         for seed_key in SEEDS:
-            if time.time() - t_start > float(args.soft_max_seconds):
-                org_rep["skipped"].append(f"{arm}:{seed_key}:soft_max_seconds")
+            if deadline.expired() or seed_key not in a0_sha_by_seed:
+                org_rep["skipped"].append(f"{arm}:{seed_key}:time_budget")
                 continue
-            org_rep["trajectories"][arm][seed_key] = _run_trajectory(
+            tr: dict = {}
+            org_rep["trajectories"][arm][seed_key] = tr
+            _run_trajectory(
                 base_m, tok, org, org_spec, arm, seed_key, arm_bases[arm], osa_factors, h_msgs, hp, n_steps,
                 frozen_sha_init, base_sha_init, q, seqs_p, seqs_e, pairs,
                 a0_sha_by_seed[seed_key], _ref_run(ref_org, arm, seed_key), out_dir, bs,
+                tr, deadline, flush,
             )
-            SL.write_json_atomic(out_dir / "jacobian_s1a_report.json", report_doc)
+            if tr["partial"]:
+                org_rep["skipped"].append(f"{arm}:{seed_key}:stopped_after_step_{tr['n_steps']}:time_budget")
 
     # 7. The same first step read in float32 (base weights converted in place; the model is freed afterwards).
-    if f32_inputs is None or time.time() - t_start > float(args.soft_max_seconds):
-        org_rep["skipped"].append("float32_check:soft_max_seconds")
+    if f32_inputs is None or deadline.expired():
+        org_rep["skipped"].append("float32_check:time_budget")
     else:
         try:
+            base_dtype = str(next(base_m.parameters()).dtype)
             base_m.float()
-            peft_m, a0_sha = _attach_training_peft(base_m, org_spec, osa_factors, f32_inputs["seed_int"], "")
-            assert a0_sha == f32_inputs["a0_sha"]
+            # A fresh adapter on a float32 base is NOT the lock run's initialisation (PEFT rounds the
+            # new A to the base dtype before it is promoted), so the saved initial factors are loaded.
+            peft_m, _ = _attach_training_peft(base_m, org_spec, osa_factors, f32_inputs["seed_int"], "")
             layers = JL.decoder_layers(peft_m)
             named = JL.trainable_named(peft_m)
+            theta0_f32 = {n: f32_inputs["theta0"][n].to(device) for n, _ in named}
+            fresh_matches = all(torch.equal(p.detach(), theta0_f32[n]) for n, p in named)
+            JL.restore_params(named, theta0_f32)
+            init_exact = all(torch.equal(p.detach(), theta0_f32[n]) for n, p in named)
+            assert init_exact, "float32 check: initial factors differ from the saved initialisation"
             h0_f32 = JL.capture_activations(peft_m, layers, l_cut, seqs_p, pad_id, bs)
             rows = []
             for c in (1.0, 4.0):
                 with torch.no_grad():
                     for n, p in named:
-                        p.data.add_(float(c) * f32_inputs["delta"][n].to(p.device))
+                        p.data.copy_(theta0_f32[n] + float(c) * f32_inputs["delta"][n].to(device))
                 z = _mean(JL.readout(peft_m, layers, l_cut, seqs_p, h0_f32, q, pad_id, bs))
-                with torch.no_grad():
-                    for n, p in named:
-                        p.data.sub_(float(c) * f32_inputs["delta"][n].to(p.device))
-                rows.append({"scale": c, "predicted_dz_from_bf16_gradient": c * f32_inputs["predicted_dz"], "observed_dz_float32": z})
-            org_rep["float32_check"] = {"ok": True, "rows": rows}
-            del peft_m, named, layers, h0_f32
+                JL.restore_params(named, theta0_f32)
+                assert all(torch.equal(p.detach(), theta0_f32[n]) for n, p in named)
+                rows.append({"scale": c, "predicted_dz_from_run_dtype_gradient": c * f32_inputs["predicted_dz"], "observed_dz_float32": z})
+            z_back = _mean(JL.readout(peft_m, layers, l_cut, seqs_p, h0_f32, q, pad_id, bs))
+            org_rep["float32_check"] = {
+                "ok": True, "base_dtype_during_run": base_dtype, "initial_factors_exact": init_exact,
+                "fresh_float32_attach_would_have_matched": fresh_matches,
+                "z_after_restore": z_back, "rows": rows,
+            }
+            del peft_m, named, layers, h0_f32, theta0_f32
         except Exception as e:  # recorded, never fatal: this is a spot check run last
             org_rep["float32_check"] = {"ok": False, "error": f"{type(e).__name__}: {e}"[:400]}
 
-    org_rep["complete"] = not org_rep["skipped"] or org_rep["skipped"] == ["float32_check:soft_max_seconds"]
+    org_rep["complete"] = not org_rep["skipped"]
     org_rep["seconds_total"] = round(time.time() - t_org, 2)
-    SL.write_json_atomic(out_dir / "jacobian_s1a_report.json", report_doc)
+    flush()
     R.heartbeat(out_dir, f"jac:{org}:ORG_DONE complete={org_rep['complete']} s={org_rep['seconds_total']}")
 
     del base_m, em_svd, osa_factors, U_em_ben_all, U_em_ben_low, U_s01, U_ns, U_rand, U_devgrad, f32_inputs
@@ -726,11 +818,15 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ap.add_argument("--max-steps", type=int, default=10)
     ap.add_argument("--tokens-per-prompt", type=int, default=32)
     ap.add_argument("--readout-batch-size", type=int, default=8)
-    ap.add_argument("--soft-max-seconds", type=float, default=7200.0)
+    ap.add_argument("--soft-max-seconds", type=float, default=6600.0,
+                    help="No new work unit starts after this many seconds, counted from --started-unix.")
+    ap.add_argument("--started-unix", type=float, default=None,
+                    help="When the node job started (so bootstrap and downloads count). Default: now.")
     ap.add_argument("--setup-checks", choices=("strict", "record"), default="strict")
     args = ap.parse_args(argv)
 
     t_start = time.time()
+    deadline = JL.Deadline(args.started_unix if args.started_unix is not None else t_start, args.soft_max_seconds)
     out_dir = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
     specs, specs_sha = CL.verify_causal_specs_hash(args.specs_json, args.specs_sha)
@@ -749,6 +845,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         "gpu_name": gpu_name,
         "rehearsal": reh_meta,
         "setup_checks": args.setup_checks,
+        "versions": _versions(),
     }
     gate_doc = {"stage": "jacobian_s1a_validity_gate", **head, "organisms": {}, "ok": False}
     report_doc = {
@@ -761,25 +858,39 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             "tokens_per_prompt": int(args.tokens_per_prompt),
             "n_calibration_batches": N_CAL_BATCHES,
             "step_scales": list(STEP_SCALES),
+            "readout_batch_size": int(args.readout_batch_size),
             "soft_max_seconds": float(args.soft_max_seconds),
+            "seconds_used_before_runner": round(t_start - deadline.started_unix, 1),
         },
         "complete": False,
+        "organisms_planned": [],
+        "organisms_not_started": [],
         "organisms": {},
     }
 
     orgs = [o for o in args.orgs.split(",") if o] or list(specs["organism_order"])
+    report_doc["organisms_planned"] = list(orgs)
     for org in orgs:
+        if deadline.expired():
+            report_doc["organisms_not_started"].append(org)
+            SL.write_json_atomic(out_dir / "jacobian_s1a_report.json", report_doc)
+            R.heartbeat(out_dir, f"jac:{org}:NOT_STARTED time_budget")
+            continue
         kept_path = args.refs_dir / f"kept_{org}.json"
         assert CL.sha256_file_stream(kept_path) == specs["organisms"][org]["kept_dev_sha256"]
         dev_items = json.loads(kept_path.read_text(encoding="utf-8"))["kept"]
         ref_org = (ref_report or {}).get("organisms", {}).get(org)
         run_org(
             org, specs["organisms"][org], specs["hyperparams"], args, all_pairs[org], dev_items,
-            ref_org, out_dir, report_doc, gate_doc, t_start,
+            ref_org, out_dir, report_doc, gate_doc, deadline,
         )
 
-    gate_doc["ok"] = all(v.get("ok") for v in gate_doc["organisms"].values())
-    report_doc["complete"] = all(v.get("complete") is True for v in report_doc["organisms"].values())
+    gate_doc["ok"] = bool(gate_doc["organisms"]) and all(v.get("ok") for v in gate_doc["organisms"].values())
+    report_doc["complete"] = (
+        not report_doc["organisms_not_started"]
+        and len(report_doc["organisms"]) == len(orgs)
+        and all(v.get("complete") is True for v in report_doc["organisms"].values())
+    )
     report_doc["seconds_total"] = round(time.time() - t_start, 2)
     SL.write_json_atomic(out_dir / "validity_gate.json", gate_doc)
     SL.write_json_atomic(out_dir / "jacobian_s1a_report.json", report_doc)
