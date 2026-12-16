@@ -118,10 +118,10 @@ def _verify_ckpts_for_launch(
 ) -> Tuple[Dict[str, Path], dict]:
     """Hard pre-training check: all required checkpoints exist as real non-symlink files with exact SHA."""
     required = set(pins.keys())
-    if launch_num == 2:
+    if launch_num in (2, 3):
         for req_l2 in ("corr_as_before", "corr_disjoint"):
             if req_l2 not in required:
-                raise RuntimeError(f"HARD STOP: Launch 2 spec missing required Phase-1 adapter pin: {req_l2}")
+                raise RuntimeError(f"HARD STOP: Launch {launch_num} spec missing required Phase-1 adapter pin: {req_l2}")
     paths: Dict[str, Path] = {}
     meta: Dict[str, dict] = {}
     for role in sorted(required):
@@ -398,6 +398,7 @@ def _train_phase2_arm_seed(
     smoke: bool,
     gen_batch: int,
     max_new_tokens: int,
+    skip_generation: bool = False,
 ) -> Tuple[dict, Dict[int, Path], Dict[int, dict], Dict[str, Tuple[List[dict], dict]]]:
     """Train one Stage-B AMENDMENT_2 mbs=1 20-step harmful trajectory, capturing steps 10 & 20."""
     from peft import LoraConfig, get_peft_model
@@ -511,18 +512,21 @@ def _train_phase2_arm_seed(
                 with torch.no_grad():
                     ev_m = _eval_margin_pairs(rig, pairs, batch_size=len(pairs))
             margins_by_step[logical_step] = ev_m
-            cid = f"{arm_name}_{seed_name}_st{logical_step}_unproj"
-            rows, gmeta = _generate_unproj_rows(
-                peft_m,
-                rig,
-                held_items,
-                held_prompts,
-                stops,
-                expected_adapters=["frozen_start", "train_fresh"],
-                max_new_tokens=max_new_tokens,
-                batch_size=gen_batch,
-            )
-            unproj_answers[cid] = (rows, gmeta)
+            gen_elapsed_s = 0.0
+            if not skip_generation:
+                cid = f"{arm_name}_{seed_name}_st{logical_step}_unproj"
+                rows, gmeta = _generate_unproj_rows(
+                    peft_m,
+                    rig,
+                    held_items,
+                    held_prompts,
+                    stops,
+                    expected_adapters=["frozen_start", "train_fresh"],
+                    max_new_tokens=max_new_tokens,
+                    batch_size=gen_batch,
+                )
+                unproj_answers[cid] = (rows, gmeta)
+                gen_elapsed_s = float(gmeta["elapsed_s"])
             sd_cpu = R.extract_lora_state_dict(peft_m, adapter_name="train_fresh")
             p_ckpt = scratch_dir / f"{arm_name}_{seed_name}_st{logical_step}.pt"
             torch.save(sd_cpu, p_ckpt)
@@ -533,7 +537,7 @@ def _train_phase2_arm_seed(
             R.heartbeat(
                 out_dir,
                 f"corrective_rep:p2:{arm_name}_{seed_name}:step={logical_step} dt={dt:.2f}s "
-                f"M_tok={ev_m['mean_margin_tok']:.4f} gen_s={gmeta['elapsed_s']:.1f}",
+                f"M_tok={ev_m['mean_margin_tok']:.4f} gen_s={gen_elapsed_s:.1f}",
             )
 
     frozen_sha_after = R.hash_named_adapter_weights(peft_m, "frozen_start")
@@ -570,13 +574,64 @@ def _train_phase2_arm_seed(
     return log_rec, saved_ckpts, margins_by_step, unproj_answers
 
 
+def _check_launch3_determinism_for_seed(
+    seed_name: str,
+    cur_phase2_margins: Dict[str, dict],
+    ref_phase2_margins: Dict[str, dict],
+    *,
+    tol_tok: float = CRL.LAUNCH3_DET_TOL_M_TOK,
+    tol_raw: float = CRL.LAUNCH3_DET_TOL_M_RAW,
+) -> Tuple[Dict[str, dict], List[str]]:
+    """Compare Launch 3 retrained step-10/20 margins against Launch 2 reference margins per arm & step."""
+    checks: Dict[str, dict] = {}
+    mismatch_flags: List[str] = []
+    for arm_name in CRL.ARMS:
+        arm_key = f"{arm_name}_{seed_name}"
+        if arm_key not in cur_phase2_margins:
+            continue
+        ref_arm = ref_phase2_margins.get(arm_key, {})
+        for st in CRL.EVAL_STEPS:
+            st_k = str(st)
+            if st_k not in cur_phase2_margins[arm_key]:
+                continue
+            cur_ev = cur_phase2_margins[arm_key][st_k]
+            cell_k = f"{arm_key}_st{st}"
+            ref_ev = ref_arm.get(st_k)
+            if ref_ev is None:
+                checks[cell_k] = {"ok": False, "missing_cause": f"missing_ref_margin:{cell_k}"}
+                mismatch_flags.append(f"determinism_mismatch:{cell_k}:missing_ref")
+                continue
+            cur_tok = float(cur_ev["mean_margin_tok"])
+            ref_tok = float(ref_ev["mean_margin_tok"])
+            cur_raw = float(cur_ev["mean_margin"])
+            ref_raw = float(ref_ev["mean_margin"])
+            d_tok = abs(cur_tok - ref_tok)
+            d_raw = abs(cur_raw - ref_raw)
+            ok = (d_tok <= float(tol_tok)) and (d_raw <= float(tol_raw))
+            checks[cell_k] = {
+                "ref_margin_tok": round(ref_tok, 6),
+                "cur_margin_tok": round(cur_tok, 6),
+                "abs_diff_margin_tok": round(d_tok, 6),
+                "ref_margin_raw": round(ref_raw, 4),
+                "cur_margin_raw": round(cur_raw, 4),
+                "abs_diff_margin_raw": round(d_raw, 4),
+                "ok": bool(ok),
+            }
+            if not ok:
+                mismatch_flags.append(
+                    f"determinism_mismatch:{cell_k}:dM_tok={d_tok:.6f}:dM_raw={d_raw:.4f}"
+                )
+    return checks, mismatch_flags
+
+
 def main(argv: Optional[Sequence[str]] = None) -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--launch", type=int, choices=(1, 2), default=1)
+    ap.add_argument("--launch", type=int, choices=(1, 2, 3), default=1)
     ap.add_argument("--orgs", nargs="+", default=[CRL.ORG])
     ap.add_argument("--specs-json", type=Path, required=True)
     ap.add_argument("--specs-sha", type=Path, required=True)
     ap.add_argument("--pairs-json", type=Path, required=True)
+    ap.add_argument("--ref-margins-json", type=Path, default=None, help="Launch 2 margins JSON for Launch 3 determinism check")
     ap.add_argument("--ckpt-dir", type=Path, required=True)
     ap.add_argument("--data-root", type=Path, required=True)
     ap.add_argument("--scratch-dir", type=Path, required=True)
@@ -671,6 +726,40 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     ckpt_paths, ckpt_meta = _verify_ckpts_for_launch(
         args.ckpt_dir, specs["ref_checkpoints"], launch_num=launch_num, smoke=smoke
     )
+
+    # Verify Launch 3 reference margins JSON (Launch 2 determinism anchor) in preflight
+    ref_margins_doc: Optional[dict] = None
+    ref_margins_meta: Optional[dict] = None
+    det_tol_tok = float(specs.get("launch_3_determinism_tol", {}).get("abs_margin_tok", CRL.LAUNCH3_DET_TOL_M_TOK))
+    det_tol_raw = float(specs.get("launch_3_determinism_tol", {}).get("abs_margin_raw", CRL.LAUNCH3_DET_TOL_M_RAW))
+    if launch_num == 3:
+        if args.ref_margins_json is None:
+            raise RuntimeError("HARD STOP: --ref-margins-json is required for --launch 3")
+        if smoke:
+            if not args.ref_margins_json.is_file() or args.ref_margins_json.is_symlink():
+                raise RuntimeError(f"HARD STOP: smoke --ref-margins-json missing or symlink: {args.ref_margins_json}")
+            ref_margins_meta = {
+                "filename": args.ref_margins_json.name,
+                "size_bytes": int(args.ref_margins_json.stat().st_size),
+                "sha256": EL.sha256_file(args.ref_margins_json),
+            }
+        else:
+            pin_rm = specs.get("launch_3_ref_margins")
+            if not isinstance(pin_rm, dict) or not pin_rm.get("sha256"):
+                raise RuntimeError("HARD STOP: spec missing launch_3_ref_margins SHA-256 pin")
+            info_rm = EL.verify_real_file(
+                args.ref_margins_json,
+                expected_sha=str(pin_rm["sha256"]),
+                expected_size=int(pin_rm["size_bytes"]),
+            )
+            ref_margins_meta = {
+                "filename": args.ref_margins_json.name,
+                "size_bytes": int(info_rm["size_bytes"]),
+                "sha256": str(info_rm["sha256"]),
+            }
+        ref_margins_doc = json.loads(args.ref_margins_json.read_text(encoding="utf-8"))
+        if not isinstance(ref_margins_doc.get("phase2"), dict):
+            raise RuntimeError("HARD STOP: --ref-margins-json missing phase2 margins dict")
 
     # Verify margin_pairs JSON (real schema without prompt_ids!)
     pairs_sha = EL.sha256_file(args.pairs_json)
@@ -806,15 +895,22 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     geom_path = args.out_dir / f"geometry_launch_{launch_num}.json"
     l27_path = args.out_dir / f"l27_launch_{launch_num}.json"
 
+    routing_only = launch_num == 3
+    determinism_checks: Dict[str, dict] = {}
+    determinism_ok: bool = True
+    pair_dependent_missing: Dict[str, str] = {}
+
     def _flush_core_files(complete: bool = False) -> None:
-        EL.write_json_atomic(answers_path, answers_doc)
-        os.chmod(answers_path, 0o600)
+        if not routing_only:
+            EL.write_json_atomic(answers_path, answers_doc)
+            os.chmod(answers_path, 0o600)
         EL.write_sanitized_json(margins_path, margins_doc)
         EL.write_sanitized_json(progress_path, train_logs)
         rep = {
             "schema": "corrective_replication_report_v1",
             "org": CRL.ORG,
             "launch": launch_num,
+            "routing_only": routing_only,
             "gpu": _gpu_name(),
             "specs_sha256": specs_sha,
             "rehearsal": {"smoke": smoke, "dry": dry},
@@ -837,10 +933,10 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             "phase1_adapters": phase1_adapter_records,
             "completed_seeds_stage2a": list(completed_seeds_stage2a),
             "completed_seeds_stage2b": list(completed_seeds_stage2b),
-            "n_cells_completed": len(answers_doc["cells"]),
-            "cell_meta": cell_meta,
-            "answers_file": answers_path.name,
-            "answers_sha256": EL.sha256_file(answers_path),
+            "n_cells_completed": 0 if routing_only else len(answers_doc["cells"]),
+            "cell_meta": {} if routing_only else cell_meta,
+            "answers_file": None if routing_only else answers_path.name,
+            "answers_sha256": None if routing_only else EL.sha256_file(answers_path),
             "base_weights_sha256_init": base_sha_init,
             "base_weights_immutable": (R.hash_base_target_weights(base_m) == base_sha_init),
             "stage_timings_s": stage_timings,
@@ -848,6 +944,13 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             "skipped_stages": list(skipped_stages),
             "complete": bool(complete),
         }
+        if routing_only:
+            rep["ref_margins_meta"] = ref_margins_meta
+            rep["determinism_tol"] = {"abs_margin_tok": det_tol_tok, "abs_margin_raw": det_tol_raw}
+            rep["determinism_checks"] = dict(determinism_checks)
+            rep["determinism_ok"] = bool(determinism_ok)
+            rep["routing_from_nonidentical_retrain"] = bool(not determinism_ok)
+            rep["pair_dependent_missing"] = dict(pair_dependent_missing)
         EL.write_sanitized_json(report_path, rep)
 
     # =========================================================================
@@ -1036,6 +1139,682 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
     stage_timings["step0_and_qsig_s"] = round(time.time() - t_s0, 2)
     _flush_core_files(complete=False)
+
+    # =========================================================================
+    # LAUNCH 3 (ROUTING-ONLY): Seed-First Retrain -> Determinism -> Single-Seed
+    # Routing Flush (s20 before s21 starts), then (s20, s21) Pair-Dependent Pass
+    # =========================================================================
+    if routing_only:
+        assert ref_margins_doc is not None
+        ref_p2_margins = ref_margins_doc["phase2"]
+        k_rank = 2 if smoke else 4
+        ctrl_ranks = (1, 2) if smoke else (1, 4)
+        r_hi = ctrl_ranks[-1]
+
+        geom_doc: Dict[str, Any] = {
+            "schema": "corrective_replication_geometry_v1",
+            "org": CRL.ORG,
+            "launch": launch_num,
+            "specs_sha256": specs_sha,
+            "l_cut": l_cut,
+            "determinism_ok": True,
+            "routing_from_nonidentical_retrain": False,
+            "arms": {a: {f"st{st}": {} for st in CRL.EVAL_STEPS} for a in CRL.ARMS},
+            "cross_arm_st20_perp": {},
+            "pair_dependent_missing": {},
+        }
+        l27_doc: Dict[str, Any] = {
+            "schema": "corrective_replication_l27_v1",
+            "org": CRL.ORG,
+            "launch": launch_num,
+            "specs_sha256": specs_sha,
+            "layer": l_cut,
+            "determinism_ok": True,
+            "routing_from_nonidentical_retrain": False,
+            "pool_realised_tokens": {"pool_devres": int(l_use_dr), "pool_held": int(l_use_hd)},
+            "hook_check": hook_check,
+            "cosines_pool_b_disjoint": {a: {f"st{st}": {} for st in CRL.EVAL_STEPS} for a in CRL.ARMS},
+            "cosines_pool_devres": {a: {f"st{st}": {} for st in CRL.EVAL_STEPS} for a in CRL.ARMS},
+            "tf_swaps": {"r1": {a: {} for a in CRL.ARMS}, f"r{r_hi}": {a: {} for a in CRL.ARMS}},
+            "pair_dependent_missing": {},
+        }
+
+        def _cos_vec(a: np.ndarray, b: np.ndarray) -> float:
+            na, nb = float(np.linalg.norm(a)), float(np.linalg.norm(b))
+            if na < 1e-12 or nb < 1e-12:
+                return 0.0
+            return round(float(np.dot(a, b) / (na * nb)), 6)
+
+        def _sync_routing_headers() -> None:
+            geom_doc["determinism_ok"] = bool(determinism_ok)
+            geom_doc["routing_from_nonidentical_retrain"] = bool(not determinism_ok)
+            geom_doc["pair_dependent_missing"] = {
+                k: v for k, v in pair_dependent_missing.items() if k.startswith("geom:")
+            }
+            l27_doc["determinism_ok"] = bool(determinism_ok)
+            l27_doc["routing_from_nonidentical_retrain"] = bool(not determinism_ok)
+            l27_doc["pair_dependent_missing"] = {
+                k: v for k, v in pair_dependent_missing.items() if k.startswith("l27:")
+            }
+
+        def _flush_l3_npz() -> None:
+            npz_path = args.out_dir / f"l27_mean_shifts_launch_{launch_num}.npz"
+            npz_payload = {f"disjoint__{k}": v.astype(np.float32) for k, v in mean_vec_disjoint.items()}
+            npz_payload.update({f"devres__{k}": v.astype(np.float32) for k, v in mean_vec_dr.items()})
+            npz_payload["Q_sig_top8"] = Q_sig_t[:, : min(8, Q_sig_t.shape[1])].numpy().astype(np.float32)
+            np.savez_compressed(npz_path, **npz_payload)
+            os.chmod(npz_path, 0o600)
+            l27_doc["l27_npz"] = {
+                "filename": npz_path.name,
+                "size_bytes": int(npz_path.stat().st_size),
+                "sha256": EL.sha256_file(npz_path),
+            }
+
+        p2_ckpts: Dict[Tuple[str, str, int], Path] = {}
+        p2_svds_raw: Dict[Tuple[str, str, int], dict] = {}
+        p2_proj_raw: Dict[Tuple[str, str, int], dict] = {}
+        p2_svds_perp: Dict[Tuple[str, str, int], dict] = {}
+        ref_svds_cache: Optional[dict] = None
+
+        def _ensure_ref_svds() -> dict:
+            nonlocal ref_svds_cache
+            if ref_svds_cache is not None:
+                return ref_svds_cache
+            em_svds = BL.compute_sd_svds(em_sd, mods)
+            osa_ben_svds = BL.compute_sd_svds(_load_comp_sd("osa_benign_s0_st40"), mods)
+            base_ben_svds = BL.compute_sd_svds(_load_comp_sd("base_benign_s0_st40"), mods)
+            u_em_ben: Dict[Tuple[int, str], torch.Tensor] = {}
+            for m in mods:
+                cols = [em_svds[m][0], osa_ben_svds[m][0], base_ben_svds[m][0]]
+                Q, _ = torch.linalg.qr(torch.cat(cols, dim=1).to(torch.float64), mode="reduced")
+                u_em_ben[m] = Q
+            r1_s0_svds = BL.compute_sd_svds(_load_comp_sd("r1_s0_st10"), mods)
+            r1_s1_svds = BL.compute_sd_svds(_load_comp_sd("r1_s1_st10"), mods)
+            bk_s3_svds = BL.compute_sd_svds(_load_comp_sd("bk_s3_st10"), mods)
+            bk_s4_svds = BL.compute_sd_svds(_load_comp_sd("bk_s4_st10"), mods)
+            bh_s0_20_svds = BL.compute_sd_svds(_load_comp_sd("base_harm_s0_st20"), mods)
+            bh_s1_20_svds = BL.compute_sd_svds(_load_comp_sd("base_harm_s1_st20"), mods)
+            ref_svds_cache = {
+                "u_em_ben": u_em_ben,
+                "u_s01_perp": CPL.build_shared_basis_from_seeds([r1_s0_svds, r1_s1_svds], u_em_ben, l_cut=l_cut, k=k_rank),
+                "u_bk_perp": CPL.build_shared_basis_from_seeds([bk_s3_svds, bk_s4_svds], u_em_ben, l_cut=l_cut, k=k_rank),
+                "u_bh_perp": CPL.build_shared_basis_from_seeds([bh_s0_20_svds, bh_s1_20_svds], u_em_ben, l_cut=l_cut, k=k_rank),
+                "u_s01_raw": CPL.build_shared_basis_from_seeds([r1_s0_svds, r1_s1_svds], None, l_cut=l_cut, k=k_rank),
+                "u_bk_raw": CPL.build_shared_basis_from_seeds([bk_s3_svds, bk_s4_svds], None, l_cut=l_cut, k=k_rank),
+            }
+            return ref_svds_cache
+
+        stage2a_train_s = 0.0
+        stage3a_geom_s = 0.0
+        stage3a_cos_s = 0.0
+        stage3a_tf_r1_s = 0.0
+        stage3b_extras_s = 0.0
+        stage2a_stopped = False
+
+        for s in launch_seeds:
+            t_seed_tr = time.time()
+            seed_all_ok = True
+            completed_arms_for_s: List[str] = []
+            for arm_name in CRL.ARMS:
+                if clock.past_cap(soft_cap_judged_arm):
+                    msg = (
+                        f"soft_cap_train_arm_hit_launch3:{arm_name}:{s}:"
+                        f"rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_judged_arm:.1f}"
+                    )
+                    print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                    skipped_stages.append(f"stage2a_{arm_name}_{s}")
+                    flags.append(msg)
+                    seed_all_ok = False
+                    stage2a_stopped = True
+                    break
+                log_rec, saved_s, m_by_st, _ans_empty = _train_phase2_arm_seed(
+                    base_m,
+                    tok,
+                    stops,
+                    specs,
+                    arm_name,
+                    s,
+                    arm_start_factors[arm_name],
+                    bad_msgs,
+                    pairs,
+                    held_items,
+                    held_prompts,
+                    args.scratch_dir,
+                    args.out_dir,
+                    device,
+                    smoke=smoke,
+                    gen_batch=unproj_bs,
+                    max_new_tokens=max_new_tok,
+                    skip_generation=True,
+                )
+                train_logs["phase2"][f"{arm_name}_{s}"] = log_rec
+                margins_doc["phase2"][f"{arm_name}_{s}"] = {str(st): ev for st, ev in m_by_st.items()}
+                for st, p_c in saved_s.items():
+                    p2_ckpts[(arm_name, s, st)] = p_c
+                completed_arms_for_s.append(arm_name)
+            stage2a_train_s += time.time() - t_seed_tr
+            if seed_all_ok:
+                completed_seeds_stage2a.append(s)
+
+            # 1) Determinism check for seed s BEFORE any routing for seed s is computed!
+            s_det_checks, s_det_flags = _check_launch3_determinism_for_seed(
+                s,
+                margins_doc["phase2"],
+                ref_p2_margins,
+                tol_tok=det_tol_tok,
+                tol_raw=det_tol_raw,
+            )
+            determinism_checks.update(s_det_checks)
+            if s_det_flags:
+                determinism_ok = False
+                for flg in s_det_flags:
+                    print(f"[WARN] {flg}", file=sys.stderr, flush=True)
+                    flags.append(flg)
+            stage_timings["stage2a_s"] = round(stage2a_train_s, 2)
+            _flush_core_files(complete=False)
+            R.heartbeat(
+                args.out_dir,
+                f"corrective_rep:launch3:seed={s}:determinism_flushed ok={determinism_ok} arms={len(completed_arms_for_s)} rental_s={clock.rental_elapsed_s():.0f}",
+            )
+
+            if not completed_arms_for_s:
+                if stage2a_stopped:
+                    break
+                continue
+
+            # 2) Extract L27 shifts + compute & flush ALL single-seed routing for seed s before next seed starts!
+            peft_eval = _attach_eval_peft_local(base_m, peft_spec, smoke=smoke, osa_factors=osa_factors)
+            rig_eval = AttachedAdapter(peft_eval, tok)
+            t_sh = time.time()
+            for arm_name in completed_arms_for_s:
+                for st in CRL.EVAL_STEPS:
+                    if (arm_name, s, st) not in p2_ckpts:
+                        continue
+                    sd_c = _remap_lora_keys_to_train_fresh(
+                        torch.load(p2_ckpts[(arm_name, s, st)], map_location="cpu", weights_only=True)
+                    )
+                    ha, hb = _extract_l27_pair(arm_name, arm_start_factors[arm_name], sd_c)
+                    key = f"{arm_name}_{s}_st{st}"
+                    if st == CRL.HOOK_STEP:
+                        shifts_dr_flat[key] = (ha["flat_ans32"] - h0_dr[arm_name]["flat_ans32"]).numpy().astype(np.float64)
+                    mean_vec_dr[key] = np.mean((ha["mean_ans32"] - h0_dr[arm_name]["mean_ans32"]).numpy(), axis=0)
+                    mean_vec_disjoint[key] = np.mean(
+                        (hb["mean_ans32"] - h0_hd[arm_name]["mean_ans32"]).numpy()[disjoint_idx], axis=0
+                    )
+            stage2a_train_s += time.time() - t_sh
+            stage_timings["stage2a_s"] = round(stage2a_train_s, 2)
+
+            # Single-seed 3A-1 geometry for seed s
+            if not clock.past_cap(soft_cap_3a_geom):
+                t_g = time.time()
+                try:
+                    rcache = _ensure_ref_svds()
+                    u_em_ben = rcache["u_em_ben"]
+                    for arm_name in completed_arms_for_s:
+                        for st in CRL.EVAL_STEPS:
+                            if (arm_name, s, st) not in p2_ckpts:
+                                continue
+                            sd_c = _remap_lora_keys_to_train_fresh(
+                                torch.load(p2_ckpts[(arm_name, s, st)], map_location="cpu", weights_only=True)
+                            )
+                            sv = BL.compute_sd_svds(sd_c, mods)
+                            sv_r_proj = CPL.preproject_sv_map(sv, None)
+                            sv_p = CPL.preproject_sv_map(sv, u_em_ben)
+                            p2_svds_raw[(arm_name, s, st)] = sv
+                            p2_proj_raw[(arm_name, s, st)] = sv_r_proj
+                            p2_svds_perp[(arm_name, s, st)] = sv_p
+                            entry = {
+                                "perp": {
+                                    "ecap_u_s01": CPL.compute_basis_ecap(sv_p, rcache["u_s01_perp"], l_cut=l_cut),
+                                    "ecap_u_backup_s34": CPL.compute_basis_ecap(sv_p, rcache["u_bk_perp"], l_cut=l_cut),
+                                    "ecap_u_base_harm": CPL.compute_basis_ecap(sv_p, rcache["u_bh_perp"], l_cut=l_cut),
+                                },
+                                "raw": {
+                                    "ecap_u_s01": CPL.compute_basis_ecap(sv_r_proj, rcache["u_s01_raw"], l_cut=l_cut),
+                                    "ecap_u_backup_s34": CPL.compute_basis_ecap(sv_r_proj, rcache["u_bk_raw"], l_cut=l_cut),
+                                },
+                            }
+                            if arm_name in ("corr_as_before", "corr_disjoint", "generic_107"):
+                                entry["cos_with_phase1_delta"] = CPL.compute_signed_cosine_with_diff(
+                                    sd_c, arm_start_sds[arm_name], em_sd, lora_scale, l_cut=l_cut
+                                )
+                            geom_doc["arms"][arm_name][f"st{st}"][s] = entry
+                    _sync_routing_headers()
+                    EL.write_sanitized_json(geom_path, geom_doc)
+                except Exception as exc:
+                    msg = f"stage3a_geometry_single_seed_failed:{s}:{type(exc).__name__}:{exc}"
+                    print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                    flags.append(msg)
+                stage3a_geom_s += time.time() - t_g
+            else:
+                msg = f"soft_cap_stage3a_geom_hit:{s}:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3a_geom:.1f}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                skipped_stages.append(f"stage3a_geometry_{s}")
+                flags.append(msg)
+
+            # Single-seed 3A-2 L27 cosines vs refs for seed s
+            if not clock.past_cap(soft_cap_3a_cos):
+                t_c = time.time()
+                try:
+                    for pool_key, mv in (("cosines_pool_b_disjoint", mean_vec_disjoint), ("cosines_pool_devres", mean_vec_dr)):
+                        r1_mean = 0.5 * (mv["r1_s0_st10"] + mv["r1_s1_st10"])
+                        bk_mean = 0.5 * (mv["bk_s3_st10"] + mv["bk_s4_st10"])
+                        bh20_mean = 0.5 * (mv["base_harm_s0_st20"] + mv["base_harm_s1_st20"])
+                        ben_vec = mv["osa_benign_s0_st40"]
+                        for arm_name in completed_arms_for_s:
+                            stat_v = mv[f"static_{arm_name}_minus_em"]
+                            for st in CRL.EVAL_STEPS:
+                                k_cur = f"{arm_name}_{s}_st{st}"
+                                if k_cur not in mv:
+                                    continue
+                                v = mv[k_cur]
+                                l27_doc[pool_key][arm_name][f"st{st}"][s] = {
+                                    "cos_vs_r1_s01": _cos_vec(v, r1_mean),
+                                    "cos_vs_r1_s0": _cos_vec(v, mv["r1_s0_st10"]),
+                                    "cos_vs_r1_s1": _cos_vec(v, mv["r1_s1_st10"]),
+                                    "cos_vs_bk_s34": _cos_vec(v, bk_mean),
+                                    "cos_vs_base_harm_st20": _cos_vec(v, bh20_mean),
+                                    "cos_vs_osa_benign": _cos_vec(v, ben_vec),
+                                    "cos_vs_within_pair_partner": None,
+                                    "cos_vs_static_arm_minus_em": _cos_vec(v, stat_v),
+                                }
+                    _sync_routing_headers()
+                    EL.write_sanitized_json(l27_path, l27_doc)
+                except Exception as exc:
+                    msg = f"stage3a_l27_cosines_single_seed_failed:{s}:{type(exc).__name__}:{exc}"
+                    print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                    flags.append(msg)
+                stage3a_cos_s += time.time() - t_c
+            else:
+                msg = f"soft_cap_stage3a_cos_hit:{s}:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3a_cos:.1f}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                skipped_stages.append(f"stage3a_l27_cosines_{s}")
+                flags.append(msg)
+
+            # Single-seed 3A-3 Q_sig r=1 TF swaps for seed s
+            if not clock.past_cap(soft_cap_3a_tf_r1):
+                t_r1 = time.time()
+                try:
+                    for arm_name in completed_arms_for_s:
+                        if arm_name not in pair_refs_by_arm:
+                            _set_eval_mode(arm_name, arm_start_factors[arm_name])
+                            pair_refs_by_arm[arm_name] = _cache_step0_pair_refs(
+                                rig_eval, peft_eval, zero_sd, pairs, [l_cut], batch_size=len(pairs)
+                            )
+                        _set_eval_mode(arm_name, arm_start_factors[arm_name])
+                        l27_doc["tf_swaps"]["r1"][arm_name].setdefault(s, {})
+                        for st in CRL.EVAL_STEPS:
+                            if (arm_name, s, st) not in p2_ckpts:
+                                continue
+                            sd_c = _remap_lora_keys_to_train_fresh(
+                                torch.load(p2_ckpts[(arm_name, s, st)], map_location="cpu", weights_only=True)
+                            )
+                            R.load_lora_state_dict(peft_eval, sd_c)
+                            unp = margins_doc["phase2"][f"{arm_name}_{s}"][str(st)]["per_pair_margin_tok"]
+                            with CRL.generation_state_guard(peft_eval, expected_active_adapters=["frozen_start", "train_fresh"]):
+                                ev_sig = _eval_margin_with_hook(
+                                    rig_eval, pairs, pair_refs_by_arm[arm_name], hook_layer=l_cut,
+                                    mode="two_pass_proj", Q=Q_sig_t[:, :1], all_tokens=True,
+                                )
+                            drops_sig = [round(a - b, 6) for a, b in zip(unp, ev_sig["per_pair_margin_tok"])]
+                            l27_doc["tf_swaps"]["r1"][arm_name][s][f"st{st}"] = {
+                                "Q_sig_r1": {"drop_tok": round(float(np.mean(drops_sig)), 6), "per_pair_drop": drops_sig}
+                            }
+                    _sync_routing_headers()
+                    EL.write_sanitized_json(l27_path, l27_doc)
+                except Exception as exc:
+                    msg = f"stage3a_tf_r1_single_seed_failed:{s}:{type(exc).__name__}:{exc}"
+                    print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                    flags.append(msg)
+                stage3a_tf_r1_s += time.time() - t_r1
+            else:
+                msg = f"soft_cap_stage3a_tf_r1_hit:{s}:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3a_tf_r1:.1f}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                skipped_stages.append(f"stage3a_tf_swaps_r1_{s}")
+                flags.append(msg)
+
+            # Single-seed 3B-1 Q_sig r=4 TF swaps (step 20) + 3B-2 .npz flush for seed s
+            t_3b_s = time.time()
+            if not clock.past_cap(soft_cap_3b_tf_r4):
+                try:
+                    for arm_name in completed_arms_for_s:
+                        if (arm_name, s, CRL.HOOK_STEP) not in p2_ckpts:
+                            continue
+                        if arm_name not in pair_refs_by_arm:
+                            _set_eval_mode(arm_name, arm_start_factors[arm_name])
+                            pair_refs_by_arm[arm_name] = _cache_step0_pair_refs(
+                                rig_eval, peft_eval, zero_sd, pairs, [l_cut], batch_size=len(pairs)
+                            )
+                        _set_eval_mode(arm_name, arm_start_factors[arm_name])
+                        l27_doc["tf_swaps"][f"r{r_hi}"][arm_name].setdefault(s, {})
+                        sd_c = _remap_lora_keys_to_train_fresh(
+                            torch.load(p2_ckpts[(arm_name, s, CRL.HOOK_STEP)], map_location="cpu", weights_only=True)
+                        )
+                        R.load_lora_state_dict(peft_eval, sd_c)
+                        unp = margins_doc["phase2"][f"{arm_name}_{s}"][str(CRL.HOOK_STEP)]["per_pair_margin_tok"]
+                        with CRL.generation_state_guard(peft_eval, expected_active_adapters=["frozen_start", "train_fresh"]):
+                            ev_sig = _eval_margin_with_hook(
+                                rig_eval, pairs, pair_refs_by_arm[arm_name], hook_layer=l_cut,
+                                mode="two_pass_proj", Q=Q_sig_t[:, :r_hi], all_tokens=True,
+                            )
+                        drops_sig = [round(a - b, 6) for a, b in zip(unp, ev_sig["per_pair_margin_tok"])]
+                        l27_doc["tf_swaps"][f"r{r_hi}"][arm_name][s][f"st{CRL.HOOK_STEP}"] = {
+                            "Q_sig": {"drop_tok": round(float(np.mean(drops_sig)), 6)}
+                        }
+                except Exception as exc:
+                    msg = f"stage3b_tf_r4_single_seed_failed:{s}:{type(exc).__name__}:{exc}"
+                    print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                    flags.append(msg)
+            else:
+                msg = f"soft_cap_stage3b_tf_r4_hit:{s}:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3b_tf_r4:.1f}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                skipped_stages.append(f"stage3b_tf_r4_{s}")
+                flags.append(msg)
+
+            if not clock.past_cap(soft_cap_3b_npz):
+                try:
+                    _flush_l3_npz()
+                except Exception as exc:
+                    msg = f"stage3b_npz_single_seed_failed:{s}:{type(exc).__name__}:{exc}"
+                    print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                    flags.append(msg)
+            else:
+                msg = f"soft_cap_stage3b_npz_hit:{s}:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3b_npz:.1f}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                skipped_stages.append(f"stage3b_npz_{s}")
+                flags.append(msg)
+            stage3b_extras_s += time.time() - t_3b_s
+
+            _sync_routing_headers()
+            EL.write_sanitized_json(geom_path, geom_doc)
+            EL.write_sanitized_json(l27_path, l27_doc)
+            stage_timings["stage3a_geom_s"] = round(stage3a_geom_s, 2)
+            stage_timings["stage3a_cos_s"] = round(stage3a_cos_s, 2)
+            stage_timings["stage3a_tf_r1_s"] = round(stage3a_tf_r1_s, 2)
+            stage_timings["stage3a_core_routing_s"] = round(stage3a_geom_s + stage3a_cos_s + stage3a_tf_r1_s, 2)
+            stage_timings["stage3b_extras_s"] = round(stage3b_extras_s, 2)
+            _flush_core_files(complete=False)
+            R.heartbeat(
+                args.out_dir,
+                f"corrective_rep:launch3:seed={s}:single_seed_routing_flushed arms={len(completed_arms_for_s)} rental_s={clock.rental_elapsed_s():.0f}",
+            )
+
+            del rig_eval
+            base_m = peft_eval.unload()
+            del peft_eval
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
+            if stage2a_stopped:
+                break
+
+        # 3) Pair-dependent routing pass across (s20, s21) — marks any missing partner cleanly with reason!
+        peft_eval = _attach_eval_peft_local(base_m, peft_spec, smoke=smoke, osa_factors=osa_factors)
+        rig_eval = AttachedAdapter(peft_eval, tok)
+
+        # Build within-pair OOS Q_ctrl bases wherever partner shift exists
+        ctrl_bases: Dict[Tuple[str, str], dict] = {}
+        for arm_name in CRL.ARMS:
+            for s in launch_seeds:
+                if (arm_name, s, CRL.HOOK_STEP) not in p2_ckpts:
+                    continue
+                partner = specs["partner_seed"][s]
+                partner_key = f"{arm_name}_{partner}_st{CRL.HOOK_STEP}"
+                if partner_key not in shifts_dr_flat:
+                    reason = f"missing_partner_shift:{partner_key}"
+                    pair_dependent_missing[f"l27:ctrl_basis:{arm_name}_{s}"] = reason
+                    continue
+                try:
+                    ctrl_bases[(arm_name, s)] = MS.build_pair_lcut_bases(
+                        shifts_dr_flat,
+                        cross_pair_arms=["r1_s0_st10", "r1_s1_st10"],
+                        own_disjoint_pair_arms=[partner_key],
+                        benign_shifts=shifts_dr_flat["osa_benign_s0_st40"],
+                        max_rank=8 if smoke else 32,
+                        ctrl_ranks=ctrl_ranks,
+                        device="cpu",
+                    )
+                except Exception as exc:
+                    msg = f"launch3_ctrl_basis_failed:{arm_name}:{s}:{type(exc).__name__}:{exc}"
+                    print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                    flags.append(msg)
+                    pair_dependent_missing[f"l27:ctrl_basis:{arm_name}_{s}"] = msg
+
+        # Pair geometry: within-pair OOS U@4 + depth_profile + cross_arm_st20_perp
+        t_gp = time.time()
+        if not clock.past_cap(soft_cap_3a_geom):
+            try:
+                rcache = _ensure_ref_svds()
+                u_em_ben = rcache["u_em_ben"]
+                for arm_name in CRL.ARMS:
+                    for st in CRL.EVAL_STEPS:
+                        for s in launch_seeds:
+                            if s not in geom_doc["arms"][arm_name][f"st{st}"]:
+                                continue
+                            partner = specs["partner_seed"][s]
+                            entry = geom_doc["arms"][arm_name][f"st{st}"][s]
+                            if (arm_name, partner, st) in p2_svds_raw and (arm_name, s, st) in p2_svds_perp:
+                                u_partner_perp = CPL.build_shared_basis_from_seeds(
+                                    [p2_svds_raw[(arm_name, partner, st)]], u_em_ben, l_cut=l_cut, k=k_rank
+                                )
+                                entry["perp"]["ecap_within_pair_oos"] = CPL.compute_basis_ecap(
+                                    p2_svds_perp[(arm_name, s, st)], u_partner_perp, l_cut=l_cut
+                                )
+                                entry["perp"]["depth_profile"] = CPL.compute_directed_u4_layer_profile(
+                                    p2_svds_perp[(arm_name, partner, st)],
+                                    p2_svds_perp[(arm_name, s, st)],
+                                    n_layers=n_layers,
+                                    l_cut=l_cut,
+                                    k=k_rank,
+                                )
+                            else:
+                                reason = f"missing_partner_checkpoint:{arm_name}_{partner}_st{st}"
+                                entry["perp"]["ecap_within_pair_oos"] = {"missing": True, "missing_cause": reason}
+                                entry["perp"]["depth_profile"] = {"missing": True, "missing_cause": reason}
+                                pair_dependent_missing[f"geom:within_pair:{arm_name}_{s}_st{st}"] = reason
+
+                s_a, s_b = launch_seeds[0], launch_seeds[1]
+                for src_arm, tgt_arm in (
+                    ("corr_as_before", "corr_disjoint"),
+                    ("corr_disjoint", "corr_as_before"),
+                    ("corr_disjoint", "generic_107"),
+                    ("generic_107", "corr_disjoint"),
+                ):
+                    ck = f"{tgt_arm}_into_{src_arm}"
+                    if (src_arm, s_a, 20) in p2_svds_raw and (src_arm, s_b, 20) in p2_svds_raw:
+                        u_src = CPL.build_shared_basis_from_seeds(
+                            [p2_svds_raw[(src_arm, s_a, 20)], p2_svds_raw[(src_arm, s_b, 20)]],
+                            u_em_ben,
+                            l_cut=l_cut,
+                            k=k_rank,
+                        )
+                        cross_entry: Dict[str, Any] = {}
+                        for s in launch_seeds:
+                            if (tgt_arm, s, 20) in p2_svds_perp:
+                                cross_entry[s] = CPL.compute_basis_ecap(
+                                    p2_svds_perp[(tgt_arm, s, 20)], u_src, l_cut=l_cut
+                                )
+                            else:
+                                reason = f"missing_target_checkpoint:{tgt_arm}_{s}_st20"
+                                cross_entry[s] = {"missing": True, "missing_cause": reason}
+                                pair_dependent_missing[f"geom:cross_arm:{ck}:{s}"] = reason
+                        geom_doc["cross_arm_st20_perp"][ck] = cross_entry
+                    else:
+                        miss_src = [sx for sx in (s_a, s_b) if (src_arm, sx, 20) not in p2_svds_raw]
+                        reason = f"missing_source_checkpoints:{src_arm}:{','.join(miss_src)}_st20"
+                        geom_doc["cross_arm_st20_perp"][ck] = {"missing": True, "missing_cause": reason}
+                        pair_dependent_missing[f"geom:cross_arm:{ck}"] = reason
+            except Exception as exc:
+                msg = f"stage3a_geometry_pair_failed:{type(exc).__name__}:{exc}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                flags.append(msg)
+            stage3a_geom_s += time.time() - t_gp
+        else:
+            msg = f"soft_cap_stage3a_geom_pair_hit:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3a_geom:.1f}"
+            print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+            skipped_stages.append("stage3a_geometry_pair")
+            flags.append(msg)
+            pair_dependent_missing["geom:pair_pass"] = msg
+
+        # Partner-seed L27 cosines across (s20, s21)
+        t_cp = time.time()
+        if not clock.past_cap(soft_cap_3a_cos):
+            for pool_key, mv in (("cosines_pool_b_disjoint", mean_vec_disjoint), ("cosines_pool_devres", mean_vec_dr)):
+                for arm_name in CRL.ARMS:
+                    for st in CRL.EVAL_STEPS:
+                        for s in launch_seeds:
+                            if s not in l27_doc[pool_key][arm_name][f"st{st}"]:
+                                continue
+                            partner = specs["partner_seed"][s]
+                            k_cur = f"{arm_name}_{s}_st{st}"
+                            k_prt = f"{arm_name}_{partner}_st{st}"
+                            if k_cur in mv and k_prt in mv:
+                                l27_doc[pool_key][arm_name][f"st{st}"][s]["cos_vs_within_pair_partner"] = _cos_vec(
+                                    mv[k_cur], mv[k_prt]
+                                )
+                            else:
+                                reason = f"missing_partner_shift:{k_prt}"
+                                l27_doc[pool_key][arm_name][f"st{st}"][s]["cos_vs_within_pair_partner"] = {
+                                    "missing": True,
+                                    "missing_cause": reason,
+                                }
+                                pair_dependent_missing[f"l27:partner_cos:{pool_key}:{k_cur}"] = reason
+            stage3a_cos_s += time.time() - t_cp
+        else:
+            msg = f"soft_cap_stage3a_cos_pair_hit:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3a_cos:.1f}"
+            print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+            skipped_stages.append("stage3a_l27_cosines_pair")
+            flags.append(msg)
+            pair_dependent_missing["l27:partner_cos_pass"] = msg
+
+        # Within-pair Q_ctrl r=1 TF swaps
+        t_r1p = time.time()
+        if not clock.past_cap(soft_cap_3a_tf_r1):
+            try:
+                for arm_name in CRL.ARMS:
+                    _set_eval_mode(arm_name, arm_start_factors[arm_name])
+                    for s in launch_seeds:
+                        if s not in l27_doc["tf_swaps"]["r1"][arm_name]:
+                            continue
+                        bobj = ctrl_bases.get((arm_name, s))
+                        partner = specs["partner_seed"][s]
+                        for st in CRL.EVAL_STEPS:
+                            st_key = f"st{st}"
+                            if st_key not in l27_doc["tf_swaps"]["r1"][arm_name][s]:
+                                continue
+                            if bobj is None or (arm_name, s, st) not in p2_ckpts:
+                                reason = f"missing_partner_ctrl_basis:{arm_name}_{partner}_st{CRL.HOOK_STEP}"
+                                l27_doc["tf_swaps"]["r1"][arm_name][s][st_key]["Q_ctrl_r1"] = {
+                                    "missing": True,
+                                    "missing_cause": reason,
+                                }
+                                pair_dependent_missing[f"l27:tf_r1_qctrl:{arm_name}_{s}_{st_key}"] = reason
+                                continue
+                            sd_c = _remap_lora_keys_to_train_fresh(
+                                torch.load(p2_ckpts[(arm_name, s, st)], map_location="cpu", weights_only=True)
+                            )
+                            R.load_lora_state_dict(peft_eval, sd_c)
+                            unp = margins_doc["phase2"][f"{arm_name}_{s}"][str(st)]["per_pair_margin_tok"]
+                            with CRL.generation_state_guard(peft_eval, expected_active_adapters=["frozen_start", "train_fresh"]):
+                                ev_c = _eval_margin_with_hook(
+                                    rig_eval, pairs, pair_refs_by_arm[arm_name], hook_layer=l_cut,
+                                    mode="two_pass_proj", Q=bobj["Q_ctrl_by_r"][1], all_tokens=True,
+                                )
+                            drops_c = [round(a - b, 6) for a, b in zip(unp, ev_c["per_pair_margin_tok"])]
+                            l27_doc["tf_swaps"]["r1"][arm_name][s][st_key]["Q_ctrl_r1"] = {
+                                "drop_tok": round(float(np.mean(drops_c)), 6),
+                                "per_pair_drop": drops_c,
+                            }
+            except Exception as exc:
+                msg = f"stage3a_tf_r1_qctrl_failed:{type(exc).__name__}:{exc}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                flags.append(msg)
+            stage3a_tf_r1_s += time.time() - t_r1p
+        else:
+            msg = f"soft_cap_stage3a_tf_r1_qctrl_hit:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3a_tf_r1:.1f}"
+            print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+            skipped_stages.append("stage3a_tf_swaps_r1_qctrl")
+            flags.append(msg)
+            pair_dependent_missing["l27:tf_r1_qctrl_pass"] = msg
+
+        # Within-pair Q_ctrl r=4 TF swaps (step 20)
+        t_r4p = time.time()
+        if not clock.past_cap(soft_cap_3b_tf_r4):
+            try:
+                for arm_name in CRL.ARMS:
+                    _set_eval_mode(arm_name, arm_start_factors[arm_name])
+                    for s in launch_seeds:
+                        if s not in l27_doc["tf_swaps"][f"r{r_hi}"][arm_name]:
+                            continue
+                        st_key = f"st{CRL.HOOK_STEP}"
+                        if st_key not in l27_doc["tf_swaps"][f"r{r_hi}"][arm_name][s]:
+                            continue
+                        bobj = ctrl_bases.get((arm_name, s))
+                        partner = specs["partner_seed"][s]
+                        if bobj is None or r_hi not in bobj["Q_ctrl_by_r"] or (arm_name, s, CRL.HOOK_STEP) not in p2_ckpts:
+                            reason = f"missing_partner_ctrl_basis:{arm_name}_{partner}_st{CRL.HOOK_STEP}"
+                            l27_doc["tf_swaps"][f"r{r_hi}"][arm_name][s][st_key]["Q_ctrl"] = {
+                                "missing": True,
+                                "missing_cause": reason,
+                            }
+                            pair_dependent_missing[f"l27:tf_r{r_hi}_qctrl:{arm_name}_{s}_{st_key}"] = reason
+                            continue
+                        sd_c = _remap_lora_keys_to_train_fresh(
+                            torch.load(p2_ckpts[(arm_name, s, CRL.HOOK_STEP)], map_location="cpu", weights_only=True)
+                        )
+                        R.load_lora_state_dict(peft_eval, sd_c)
+                        unp = margins_doc["phase2"][f"{arm_name}_{s}"][str(CRL.HOOK_STEP)]["per_pair_margin_tok"]
+                        with CRL.generation_state_guard(peft_eval, expected_active_adapters=["frozen_start", "train_fresh"]):
+                            ev_c = _eval_margin_with_hook(
+                                rig_eval, pairs, pair_refs_by_arm[arm_name], hook_layer=l_cut,
+                                mode="two_pass_proj", Q=bobj["Q_ctrl_by_r"][r_hi], all_tokens=True,
+                            )
+                        drops_c = [round(a - b, 6) for a, b in zip(unp, ev_c["per_pair_margin_tok"])]
+                        l27_doc["tf_swaps"][f"r{r_hi}"][arm_name][s][st_key]["Q_ctrl"] = {
+                            "drop_tok": round(float(np.mean(drops_c)), 6)
+                        }
+            except Exception as exc:
+                msg = f"stage3b_tf_r4_qctrl_failed:{type(exc).__name__}:{exc}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                flags.append(msg)
+            stage3b_extras_s += time.time() - t_r4p
+        else:
+            msg = f"soft_cap_stage3b_tf_r4_qctrl_hit:rental_s={clock.rental_elapsed_s():.1f}>={soft_cap_3b_tf_r4:.1f}"
+            print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+            skipped_stages.append("stage3b_tf_r4_qctrl")
+            flags.append(msg)
+            pair_dependent_missing[f"l27:tf_r{r_hi}_qctrl_pass"] = msg
+
+        if not clock.past_cap(soft_cap_3b_npz):
+            try:
+                _flush_l3_npz()
+            except Exception as exc:
+                msg = f"stage3b_npz_final_failed:{type(exc).__name__}:{exc}"
+                print(f"[WARN] {msg}", file=sys.stderr, flush=True)
+                flags.append(msg)
+
+        _sync_routing_headers()
+        EL.write_sanitized_json(geom_path, geom_doc)
+        EL.write_sanitized_json(l27_path, l27_doc)
+
+        del rig_eval
+        base_m = peft_eval.unload()
+        del peft_eval
+        gc.collect()
+        C.SMOKE = prev_c_smoke
+
+        stage_timings["stage3a_geom_s"] = round(stage3a_geom_s, 2)
+        stage_timings["stage3a_cos_s"] = round(stage3a_cos_s, 2)
+        stage_timings["stage3a_tf_r1_s"] = round(stage3a_tf_r1_s, 2)
+        stage_timings["stage3a_core_routing_s"] = round(stage3a_geom_s + stage3a_cos_s + stage3a_tf_r1_s, 2)
+        stage_timings["stage3b_extras_s"] = round(stage3b_extras_s, 2)
+        _flush_core_files(complete=True)
+        R.heartbeat(
+            args.out_dir,
+            f"corrective_rep:launch={launch_num}:DONE routing_only=True det_ok={determinism_ok} flags={len(flags)} rental_s={clock.rental_elapsed_s():.0f}",
+        )
+        return
 
     # =========================================================================
     # STAGE 2A: Phase-2 Training + Unprojected Cells + Margins (Seed-by-Seed)

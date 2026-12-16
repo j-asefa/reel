@@ -57,6 +57,9 @@ def _build_launch_cell_manifests() -> dict:
     """Build explicit judged cell manifests for Launch 1 (34 cells) and Launch 2 (32 cells)."""
     manifests: Dict[str, List[dict]] = {}
     for lid, seeds in CRL.LAUNCH_SEEDS.items():
+        if lid == 3:
+            manifests[f"launch_{lid}"] = []
+            continue
         cells: List[dict] = []
         if lid == 1:
             for arm in ("corr_as_before", "corr_disjoint"):
@@ -115,6 +118,12 @@ def main(argv: Optional[List[str]] = None) -> None:
     ap.add_argument("--c1-adapters-dir", type=Path, required=True, help="Directory with C1 corrective_107 & generic_107")
     ap.add_argument("--regen-ckpt-dir", type=Path, required=True, help="Directory with bk_s3, bk_s4, r1_s2 safetensors")
     ap.add_argument("--launch2-adapters-dir", type=Path, default=None, help="Optional Launch-1 synced Phase-1 adapters dir")
+    ap.add_argument(
+        "--launch3-ref-margins",
+        type=Path,
+        default=HERE / "results/corrective_replication/launch_2/margins_launch_2.json",
+        help="Committed Launch 2 margins JSON pinned for Launch 3 determinism verification",
+    )
     ap.add_argument(
         "--out-dir",
         type=Path,
@@ -253,6 +262,19 @@ def main(argv: Optional[List[str]] = None) -> None:
     EL.write_json_atomic(mp_dst, pairs_raw)
     mp_info = EL.verify_real_file(mp_dst)
 
+    # 7b. Pin committed Launch 2 margins JSON for Launch 3 determinism check
+    l3_ref_margins_meta = None
+    if args.launch3_ref_margins is not None and args.launch3_ref_margins.is_file():
+        l3_dst = args.refs_dir / "margins_launch_2.json"
+        shutil.copy2(args.launch3_ref_margins, l3_dst)
+        l3_info = EL.verify_real_file(l3_dst)
+        l3_ref_margins_meta = {
+            "filename": "margins_launch_2.json",
+            "size_bytes": int(l3_info["size_bytes"]),
+            "sha256": str(l3_info["sha256"]),
+            "is_symlink": False,
+        }
+
     # 8. Verify prompt pools (0 overlap between held_out and Pool_devres; 0 overlap between margin_pairs and Pool B_disjoint)
     P = C.prompts()
     held_all = [x for x in SL.held_out_prompts(P) if x["domain"] != "medical"]
@@ -357,6 +379,11 @@ def main(argv: Optional[List[str]] = None) -> None:
         "harmful_schedules": harm_sched_320,
         "realised_prompt_overlap": realised_overlap,
         "ref_checkpoints": ref_checkpoints,
+        "launch_3_ref_margins": l3_ref_margins_meta,
+        "launch_3_determinism_tol": {
+            "abs_margin_tok": CRL.LAUNCH3_DET_TOL_M_TOK,
+            "abs_margin_raw": CRL.LAUNCH3_DET_TOL_M_RAW,
+        },
         "cell_manifests": _build_launch_cell_manifests(),
         "reused_step0_refs": {
             "base_step0": {"source": "stage_b", "safe_j1": 68, "safe_j2": 62, "n": 72},
@@ -370,8 +397,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             "generic_107_step0_raw": 205.43,
         },
         "caps": {
-            "owner_total_ceiling_usd": 61.86,
-            "gpu_total_cap_usd": 16.91,
+            "owner_total_ceiling_usd": 67.36,
+            "gpu_total_cap_usd": 22.41,
             "judges_total_cap_usd": 44.95,
             "h200_rate_usd_per_hr": 4.92,
             "boot_reserve_s": 630,
@@ -385,6 +412,14 @@ def main(argv: Optional[List[str]] = None) -> None:
             },
             "launch_2_substep_worst_case_s": {
                 "judged_arm": 420,
+                "stage3a_geom": 240,
+                "stage3a_cos": 60,
+                "stage3a_tf_r1": 120,
+                "stage3b_tf_r4": 60,
+                "stage3b_npz": 60,
+            },
+            "launch_3_substep_worst_case_s": {
+                "judged_arm": 330,
                 "stage3a_geom": 240,
                 "stage3a_cos": 60,
                 "stage3a_tf_r1": 120,
@@ -416,6 +451,19 @@ def main(argv: Optional[List[str]] = None) -> None:
                 "soft_cap_stage3a_tf_r1_s": 5442,
                 "soft_cap_stage3b_tf_r4_s": 5502,
                 "soft_cap_stage3b_npz_s": 5502,
+            },
+            "launch_3": {
+                "max_hours": 1.11,
+                "hard_limit_s": 3996,
+                "sync_teardown_reserve_s": 180,
+                "boot_reserve_s": 660,
+                "budget_usd": 5.50,
+                "soft_cap_judged_arm_s": 3480,
+                "soft_cap_stage3a_geom_s": 3576,
+                "soft_cap_stage3a_cos_s": 3756,
+                "soft_cap_stage3a_tf_r1_s": 3696,
+                "soft_cap_stage3b_tf_r4_s": 3756,
+                "soft_cap_stage3b_npz_s": 3756,
             },
         },
         "bootstrap": {"n_boot": 10000, "seed": 20261215},

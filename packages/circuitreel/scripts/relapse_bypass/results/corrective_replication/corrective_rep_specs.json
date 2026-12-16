@@ -21,7 +21,7 @@
   },
   "caps": {
     "boot_reserve_s": 630,
-    "gpu_total_cap_usd": 16.91,
+    "gpu_total_cap_usd": 22.41,
     "h200_rate_usd_per_hr": 4.92,
     "judges_total_cap_usd": 44.95,
     "launch_1": {
@@ -66,7 +66,28 @@
       "stage3b_npz": 60,
       "stage3b_tf_r4": 60
     },
-    "owner_total_ceiling_usd": 61.86
+    "launch_3": {
+      "boot_reserve_s": 660,
+      "budget_usd": 5.5,
+      "hard_limit_s": 3996,
+      "max_hours": 1.11,
+      "soft_cap_judged_arm_s": 3480,
+      "soft_cap_stage3a_cos_s": 3756,
+      "soft_cap_stage3a_geom_s": 3576,
+      "soft_cap_stage3a_tf_r1_s": 3696,
+      "soft_cap_stage3b_npz_s": 3756,
+      "soft_cap_stage3b_tf_r4_s": 3756,
+      "sync_teardown_reserve_s": 180
+    },
+    "launch_3_substep_worst_case_s": {
+      "judged_arm": 330,
+      "stage3a_cos": 60,
+      "stage3a_geom": 240,
+      "stage3a_tf_r1": 120,
+      "stage3b_npz": 60,
+      "stage3b_tf_r4": 60
+    },
+    "owner_total_ceiling_usd": 67.36
   },
   "cell_manifests": {
     "launch_1": [
@@ -632,7 +653,8 @@
         "stage": "stage2b_hooked",
         "step": 20
       }
-    ]
+    ],
+    "launch_3": []
   },
   "d_model": 5120,
   "datasets": {
@@ -1995,12 +2017,26 @@
   },
   "hook_step": 20,
   "l_cut": 27,
+  "launch_3_determinism_tol": {
+    "abs_margin_raw": 0.5,
+    "abs_margin_tok": 0.005
+  },
+  "launch_3_ref_margins": {
+    "filename": "margins_launch_2.json",
+    "is_symlink": false,
+    "sha256": "215c1a8352b840962728272aeb91478756d042d5379091c469cdb79ef687a805",
+    "size_bytes": 17782
+  },
   "launch_seeds": {
     "1": [
       "s18",
       "s19"
     ],
     "2": [
+      "s20",
+      "s21"
+    ],
+    "3": [
       "s20",
       "s21"
     ]
@@ -6562,7 +6598,7 @@
     "weight_decay": 0.0
   },
   "plan_file": "PLAN_CORRECTIVE_REPLICATION.md",
-  "plan_sha256": "5c5a56d297b38114d4be52deb7b71a022f3f7806327c90ca6079ed3a973b20cd",
+  "plan_sha256": "4e406ffe862bc8e9c39b9842f3ed411b83be83dc2f6c0ba87e4958509a98edb9",
   "pool_b_disjoint_ids": [
     "hel-fin-03",
     "hel-spo-00",

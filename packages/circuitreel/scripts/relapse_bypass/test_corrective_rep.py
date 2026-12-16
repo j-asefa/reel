@@ -88,10 +88,10 @@ def run_staged_fast(launch_num: int) -> None:
     # 3. Verify EVERY expected checkpoint is a real non-symlink file with exact size_bytes > 0
     ckpt_dir = HERE / "ckpts"
     ref_ckpts = dict(specs["ref_checkpoints"])
-    if launch_num == 2:
+    if launch_num in (2, 3):
         for req_l2 in ("corr_as_before", "corr_disjoint"):
             if req_l2 not in ref_ckpts:
-                raise AssertionError(f"Launch 2 spec missing pinned Phase-1 adapter: {req_l2}")
+                raise AssertionError(f"Launch {launch_num} spec missing pinned Phase-1 adapter: {req_l2}")
     verified = 0
     p1_sha_verified = 0
     for role, cm in sorted(ref_ckpts.items()):
@@ -104,16 +104,30 @@ def run_staged_fast(launch_num: int) -> None:
         exp_sz = int(cm["size_bytes"])
         if sz <= 0 or sz != exp_sz:
             raise AssertionError(f"Staged checkpoint {role} size mismatch: {sz} != {exp_sz}")
-        if launch_num == 2 and role in ("corr_as_before", "corr_disjoint"):
+        if launch_num in (2, 3) and role in ("corr_as_before", "corr_disjoint"):
             got_sha = _sha256_file(cp)
             if got_sha != cm["sha256"]:
                 raise AssertionError(f"Staged Phase-1 adapter {role} SHA mismatch: {got_sha} != {cm['sha256']}")
             p1_sha_verified += 1
         verified += 1
 
+    ref_margins_verified = 0
+    if launch_num == 3:
+        rm_pin = specs.get("launch_3_ref_margins")
+        if not isinstance(rm_pin, dict) or not rm_pin.get("sha256"):
+            raise AssertionError("Launch 3 spec missing launch_3_ref_margins pin")
+        rm_p = HERE / "refs" / rm_pin["filename"]
+        if rm_p.is_symlink() or not rm_p.is_file():
+            raise AssertionError(f"Staged Launch 3 ref margins missing or symlink: {rm_p}")
+        got_rm_sha = _sha256_file(rm_p)
+        if got_rm_sha != rm_pin["sha256"]:
+            raise AssertionError(f"Staged Launch 3 ref margins SHA mismatch: {got_rm_sha} != {rm_pin['sha256']}")
+        ref_margins_verified = 1
+
     print(
         f"STAGED_FAST_OK launch={launch_num} verified_staged_ckpts={verified} "
-        f"p1_sha_verified={p1_sha_verified} specs_sha={actual_specs_sha[:12]}",
+        f"p1_sha_verified={p1_sha_verified} ref_margins_verified={ref_margins_verified} "
+        f"specs_sha={actual_specs_sha[:12]}",
         flush=True,
     )
 
@@ -121,7 +135,7 @@ def run_staged_fast(launch_num: int) -> None:
 if __name__ == "__main__" and "--staged-fast" in sys.argv:
     _ap = argparse.ArgumentParser()
     _ap.add_argument("--staged-fast", action="store_true")
-    _ap.add_argument("--launch", type=int, choices=(1, 2), default=1)
+    _ap.add_argument("--launch", type=int, choices=(1, 2, 3), default=1)
     _ns = _ap.parse_args()
     run_staged_fast(_ns.launch)
     sys.exit(0)
@@ -216,7 +230,7 @@ def test_spec_and_vanilla_parity() -> None:
         _assert(sp["realised_prompt_overlap"]["corr_disjoint"][s]["step20_320"]["jaccard_ge_80_rows"] == 0, f"Disjoint jaccard on {s}")
         _assert(sp["realised_prompt_overlap"]["generic_107"][s]["step20_320"]["norm_overlap_rows"] == 0, f"Generic overlap on {s}")
     # Verify every sub-step soft cap satisfies cap <= hard_limit - sync_teardown - worst_case
-    for lk in ("launch_1", "launch_2"):
+    for lk in ("launch_1", "launch_2", "launch_3"):
         lc = sp["caps"][lk]
         wc = sp["caps"][f"{lk}_substep_worst_case_s"]
         avail = int(lc["hard_limit_s"]) - int(lc["sync_teardown_reserve_s"])
@@ -235,6 +249,10 @@ def test_spec_and_vanilla_parity() -> None:
     for req_l2 in ("corr_as_before", "corr_disjoint"):
         _assert(req_l2 in sp["ref_checkpoints"], f"Missing pinned Launch-1 Phase-1 adapter in spec: {req_l2}")
         _assert(len(sp["ref_checkpoints"][req_l2]["sha256"]) == 64, f"Bad sha256 for {req_l2}")
+    rm_pin = sp.get("launch_3_ref_margins")
+    _assert(isinstance(rm_pin, dict) and len(rm_pin.get("sha256", "")) == 64, f"Bad launch_3_ref_margins pin: {rm_pin}")
+    l2_mp = HERE / "results/corrective_replication/launch_2/margins_launch_2.json"
+    _assert(EL.sha256_file(l2_mp) == rm_pin["sha256"], "launch_3_ref_margins SHA mismatch vs committed margins_launch_2.json")
 
     print("  [OK] test_spec_and_vanilla_parity")
 
@@ -552,11 +570,11 @@ def test_job_script_under_bash() -> None:
         env.pop("CORRECTIVE_REP_BOOT_RESERVE_S", None)
         env["REEL_RUN_DIR"] = str(out)
         env["REEL_PYTHON"] = sys.executable
-        # Verify BOTH --launch 1 (630s reserve) and --launch 2 (660s reserve) clock origins under bash
-        for lnum, exp_res in ((1, 630), (2, 660)):
+        # Verify --launch 1 (630s), --launch 2 (660s), and --launch 3 (660s) clock origins under bash
+        for lnum, exp_res in ((1, 630), (2, 660), (3, 660)):
             cmd = ["bash", str(stage / "corrective_rep_job.sh"), "--check-only"]
-            if lnum == 2:
-                cmd += ["--launch", "2"]
+            if lnum in (2, 3):
+                cmd += ["--launch", str(lnum)]
             proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
             _assert(proc.returncode == 0, f"Job script --check-only L{lnum} failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
             _assert("STAGED_IMPORTS_OK" in proc.stdout, f"Missing STAGED_IMPORTS_OK:\n{proc.stdout}")
@@ -792,6 +810,146 @@ def test_staged_tiny_model_main_smoke_both_launches_and_judge() -> None:
         )
         _assert(g_stray.returncode != 0, "L2 final gate MUST refuse stray .safetensors!")
 
+        # (f) Launch 3 (routing-only) smoke — Matching case vs Launch 2 smoke margins!
+        out3 = tmp / "out_l3"
+        scr3 = tmp / "scr_l3"
+        l2_smoke_margins_p = out2 / "margins_launch_2.json"
+        RCR.main([
+            "--launch", "3",
+            "--orgs", CRL.ORG,
+            "--specs-json", str(sp2_p),
+            "--specs-sha", str(sp2_sha_p),
+            "--pairs-json", str(pairs_p),
+            "--ref-margins-json", str(l2_smoke_margins_p),
+            "--ckpt-dir", str(ckpt_dir),
+            "--data-root", str(data_root),
+            "--scratch-dir", str(scr3),
+            "--out-dir", str(out3),
+            "--smoke",
+        ])
+        rep3 = json.loads((out3 / "report_launch_3.json").read_text(encoding="utf-8"))
+        _assert(rep3["flags"] == [], f"Launch 3 matching smoke had non-empty flags: {rep3['flags']}")
+        _assert(rep3["skipped_stages"] == [], f"Launch 3 matching smoke skipped stages: {rep3['skipped_stages']}")
+        _assert(rep3["complete"] is True and rep3["routing_only"] is True, f"Bad L3 report: {rep3}")
+        _assert(rep3["n_cells_completed"] == 0, f"Expected 0 cells in L3, got {rep3['n_cells_completed']}")
+        _assert(not (out3 / "answers_launch_3.json").exists(), "Launch 3 must NOT write answers_launch_3.json!")
+        _assert(rep3["determinism_ok"] is True and rep3["routing_from_nonidentical_retrain"] is False, f"Bad L3 det: {rep3}")
+        _assert(len(rep3["determinism_checks"]) == 16, f"Expected 16 determinism checks, got {len(rep3['determinism_checks'])}")
+        _assert(all(v["ok"] is True for v in rep3["determinism_checks"].values()), f"Determinism check failed in matching smoke")
+        g3_doc = json.loads((out3 / "geometry_launch_3.json").read_text(encoding="utf-8"))
+        l3_doc = json.loads((out3 / "l27_launch_3.json").read_text(encoding="utf-8"))
+        _assert(g3_doc["determinism_ok"] is True and g3_doc["routing_from_nonidentical_retrain"] is False, "Bad g3 det flags")
+        _assert(l3_doc["determinism_ok"] is True and l3_doc["routing_from_nonidentical_retrain"] is False, "Bad l3 det flags")
+        _assert((out3 / "l27_mean_shifts_launch_3.npz").is_file(), "Missing L3 .npz")
+        _assert("ecap_within_pair_oos" in g3_doc["arms"]["one_shot_all"]["st20"]["s20"]["perp"], "Missing pair ecap in L3")
+        _assert("Q_ctrl_r1" in l3_doc["tf_swaps"]["r1"]["one_shot_all"]["s20"]["st20"], "Missing Q_ctrl_r1 in L3")
+
+        # Exercise job script's REAL final gate on Launch 3 output (smoke-ok, live-ok, and refusals)
+        gate_env["REEL_RUN_DIR"] = str(out3)
+        g3 = subprocess.run(
+            ["bash", job_sh, "--launch", "3", "--verify-out", str(out3), "--smoke-rehearsal-ok"],
+            env=gate_env, capture_output=True, text=True, check=False,
+        )
+        _assert(g3.returncode == 0 and "JOB_FINAL_GATE_OK launch=3 st_files=0" in g3.stdout, f"L3 gate failed:\n{g3.stdout}\n{g3.stderr}")
+        g3_reh = subprocess.run(
+            ["bash", job_sh, "--launch", "3", "--verify-out", str(out3)],
+            env=gate_env, capture_output=True, text=True, check=False,
+        )
+        _assert(g3_reh.returncode != 0, "L3 live final gate MUST refuse rehearsal.smoke=True!")
+        stray_ans_l3 = tmp / "stray_ans_l3"
+        shutil.copytree(out3, stray_ans_l3)
+        (stray_ans_l3 / "answers_launch_3.json").write_text("{}", encoding="utf-8")
+        g3_ans = subprocess.run(
+            ["bash", job_sh, "--launch", "3", "--verify-out", str(stray_ans_l3), "--smoke-rehearsal-ok"],
+            env=gate_env, capture_output=True, text=True, check=False,
+        )
+        _assert(g3_ans.returncode != 0, "L3 final gate MUST refuse answers_launch_3.json!")
+
+        # (g) Launch 3 perturbed-margin smoke: determinism mismatch flagged fail-soft & routing still written!
+        pert_m = json.loads(l2_smoke_margins_p.read_text(encoding="utf-8"))
+        pert_m["phase2"]["corr_disjoint_s20"]["20"]["mean_margin_tok"] += 0.02
+        pert_mp = tmp / "perturbed_margins_l2.json"
+        pert_mp.write_text(json.dumps(pert_m), encoding="utf-8")
+        out3_pert = tmp / "out_l3_pert"
+        scr3_pert = tmp / "scr_l3_pert"
+        RCR.main([
+            "--launch", "3",
+            "--orgs", CRL.ORG,
+            "--specs-json", str(sp2_p),
+            "--specs-sha", str(sp2_sha_p),
+            "--pairs-json", str(pairs_p),
+            "--ref-margins-json", str(pert_mp),
+            "--ckpt-dir", str(ckpt_dir),
+            "--data-root", str(data_root),
+            "--scratch-dir", str(scr3_pert),
+            "--out-dir", str(out3_pert),
+            "--smoke",
+        ])
+        rep3p = json.loads((out3_pert / "report_launch_3.json").read_text(encoding="utf-8"))
+        g3p = json.loads((out3_pert / "geometry_launch_3.json").read_text(encoding="utf-8"))
+        l3p = json.loads((out3_pert / "l27_launch_3.json").read_text(encoding="utf-8"))
+        _assert(any(f.startswith("determinism_mismatch:corr_disjoint_s20_st20:") for f in rep3p["flags"]), f"Missing mismatch flag: {rep3p['flags']}")
+        _assert(rep3p["determinism_ok"] is False and rep3p["routing_from_nonidentical_retrain"] is True, "Missing rep3p nonidentical flags")
+        _assert(g3p["determinism_ok"] is False and g3p["routing_from_nonidentical_retrain"] is True, "Missing g3p nonidentical flags")
+        _assert(l3p["determinism_ok"] is False and l3p["routing_from_nonidentical_retrain"] is True, "Missing l3p nonidentical flags")
+        _assert("ecap_within_pair_oos" in g3p["arms"]["corr_disjoint"]["st20"]["s20"]["perp"], "Perturbed run must still write routing!")
+
+        # (h) Launch 3 partial-s21 cut-by-cap smoke: s20 complete, s21 3/4 arms single-seed written, missing partner marked with reason!
+        out3_cap = tmp / "out_l3_cap"
+        scr3_cap = tmp / "scr_l3_cap"
+        orig_past_cap = CRL.RentalClock.past_cap
+        train_cap_s = float(sp2["caps"]["launch_3"]["soft_cap_judged_arm_s"])
+        train_cap_checks = [0]
+
+        def _cut_last_s21_arm(self_clk, cap_s):
+            if abs(float(cap_s) - train_cap_s) < 1e-6:
+                train_cap_checks[0] += 1
+                # Arms 1..4 = s20, arms 5..7 = s21 first 3 arms, arm 8 = s21 one_shot_all -> cut!
+                return train_cap_checks[0] >= 8
+            return False
+
+        try:
+            CRL.RentalClock.past_cap = _cut_last_s21_arm  # type: ignore[method-assign]
+            RCR.main([
+                "--launch", "3",
+                "--orgs", CRL.ORG,
+                "--specs-json", str(sp2_p),
+                "--specs-sha", str(sp2_sha_p),
+                "--pairs-json", str(pairs_p),
+                "--ref-margins-json", str(l2_smoke_margins_p),
+                "--ckpt-dir", str(ckpt_dir),
+                "--data-root", str(data_root),
+                "--scratch-dir", str(scr3_cap),
+                "--out-dir", str(out3_cap),
+                "--smoke",
+            ])
+        finally:
+            CRL.RentalClock.past_cap = orig_past_cap  # type: ignore[method-assign]
+
+        rep3c = json.loads((out3_cap / "report_launch_3.json").read_text(encoding="utf-8"))
+        g3c = json.loads((out3_cap / "geometry_launch_3.json").read_text(encoding="utf-8"))
+        l3c = json.loads((out3_cap / "l27_launch_3.json").read_text(encoding="utf-8"))
+        _assert(any("soft_cap_train_arm_hit_launch3:one_shot_all:s21" in f for f in rep3c["flags"]), f"Missing cap flag: {rep3c['flags']}")
+        _assert(rep3c["completed_seeds_stage2a"] == ["s20"], f"Expected only s20 fully completed: {rep3c['completed_seeds_stage2a']}")
+        # s21's 3 finished arms MUST have single-seed AND pair routing; one_shot_all s20 MUST have single-seed & missing-marked pair!
+        for ok_arm in ("corr_as_before", "corr_disjoint", "generic_107"):
+            _assert("s21" in g3c["arms"][ok_arm]["st20"], f"Missing s21 single-seed geom for {ok_arm}")
+            _assert("missing" not in g3c["arms"][ok_arm]["st20"]["s21"]["perp"]["ecap_within_pair_oos"], f"Unexpected missing pair on {ok_arm}")
+        _assert("s21" not in g3c["arms"]["one_shot_all"]["st20"], "Cut arm one_shot_all s21 should not exist")
+        osa_s20_perp = g3c["arms"]["one_shot_all"]["st20"]["s20"]["perp"]
+        _assert("ecap_u_s01" in osa_s20_perp, "Missing s20 single-seed geom for one_shot_all")
+        _assert(osa_s20_perp["ecap_within_pair_oos"].get("missing") is True and osa_s20_perp["ecap_within_pair_oos"].get("missing_cause"), f"Expected missing marker on osa s20 pair geom: {osa_s20_perp}")
+        _assert(osa_s20_perp["depth_profile"].get("missing") is True, "Expected missing marker on osa s20 depth_profile")
+        _assert(l3c["cosines_pool_b_disjoint"]["one_shot_all"]["st20"]["s20"]["cos_vs_within_pair_partner"].get("missing") is True, "Expected missing marker on osa s20 partner cos")
+        _assert(l3c["tf_swaps"]["r1"]["one_shot_all"]["s20"]["st20"]["Q_ctrl_r1"].get("missing") is True, "Expected missing marker on osa s20 Q_ctrl_r1")
+        _assert(bool(rep3c["pair_dependent_missing"]), "Expected non-empty pair_dependent_missing in partial-s21 report")
+        gate_env["REEL_RUN_DIR"] = str(out3_cap)
+        g3c_gate = subprocess.run(
+            ["bash", job_sh, "--launch", "3", "--verify-out", str(out3_cap), "--smoke-rehearsal-ok"],
+            env=gate_env, capture_output=True, text=True, check=False,
+        )
+        _assert(g3c_gate.returncode == 0, f"Partial-s21 L3 final gate failed:\n{g3c_gate.stdout}\n{g3c_gate.stderr}")
+
         # Score Launch 1 with --fake --smoke-allow-subset and verify clean sanitized outputs
         jout = tmp / "judge_out"
         jlbl = tmp / "judge_lbl"
@@ -835,10 +993,16 @@ def test_ast_imports_and_hygiene() -> None:
         HERE / "test_corrective_rep.py",
         HERE / "results/corrective_replication/corrective_rep_specs.json",
     ]
-    run_notes_p = HERE / "RUN_NOTES_CORRECTIVE_REPLICATION.md"
-    if run_notes_p.is_file():
-        tracked_files.append(run_notes_p)
-    for ldir in (HERE / "results/corrective_replication/launch_1", HERE / "results/corrective_replication/launch_2"):
+    for doc_name in ("RUN_NOTES_CORRECTIVE_REPLICATION.md", "RESULTS_CORRECTIVE_REPLICATION.md"):
+        doc_p = HERE / doc_name
+        if doc_p.is_file():
+            tracked_files.append(doc_p)
+    for ldir in (
+        HERE / "results/corrective_replication/launch_1",
+        HERE / "results/corrective_replication/launch_2",
+        HERE / "results/corrective_replication/launch_3",
+        HERE / "results/corrective_replication/judged",
+    ):
         if ldir.is_dir():
             for jp in sorted(ldir.glob("*.json")):
                 tracked_files.append(jp)
@@ -911,6 +1075,7 @@ def test_live_only_call_signatures() -> None:
         "CL.load_adapter_safetensors": CL.load_adapter_safetensors,
         "CL.build_osa_factors": CL.build_osa_factors,
         "CL.build_pairs_on_rig": CL.build_pairs_on_rig,
+        "EL.verify_real_file": EL.verify_real_file,
         "_attach_eval_peft_local": LRG._attach_eval_peft_local,
         "_lora_scale_from_ospec": MSG._lora_scale_from_ospec,
         "_load_lora_file": FFG._load_lora_file,
@@ -951,6 +1116,7 @@ def test_live_only_call_signatures() -> None:
         "CL.load_adapter_safetensors",
         "CL.build_osa_factors",
         "CL.build_pairs_on_rig",
+        "EL.verify_real_file",
         "_attach_eval_peft_local",
         "_lora_scale_from_ospec",
         "_load_lora_file",
