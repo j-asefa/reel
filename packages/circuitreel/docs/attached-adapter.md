@@ -2,7 +2,7 @@
 
 2026-11-28. `circuitreel swap` answers "where did a fine-tune put a behaviour" by moving weights between two merged
 models and scoring a one-token answer. A study of a 7B LoRA fine-tune whose behaviour is free text
-([scripts/em_heads_check](https://github.com/j-asefa/em-weight-localization/blob/main/scripts/em_heads_check/RESULTS.md)) could use none of that: merging the adapter in bf16
+([scripts/em_heads_check](https://github.com/j-asefa/em-repair-and-relapse/blob/main/scripts/em_heads_check/RESULTS.md)) could use none of that: merging the adapter in bf16
 would have rounded a quarter to a half of its update away, the answers had to be generated and rated, and its main
 question needed a head run with one model's weights on the other model's stream. It was done with a script of its
 own. What that script did that was not about that study is now here, as two modules.

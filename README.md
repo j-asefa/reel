@@ -59,7 +59,7 @@ it; and the limits on time have ended real runs on Modal and Hyperbolic. The rec
 
 ## Studies and papers
 
-Research studies, papers, and standalone validation runs built with `reel` and `circuitreel` live in [j-asefa/em-weight-localization](https://github.com/j-asefa/em-weight-localization).
+Research studies, papers, and standalone validation runs built with `reel` and `circuitreel` live in [j-asefa/em-repair-and-relapse](https://github.com/j-asefa/em-repair-and-relapse).
 
 ## Licence
 

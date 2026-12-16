@@ -489,7 +489,7 @@ comes from training on this text format, not from learning sentiment. Reported e
 along with how many heads pass by chance.
 
 **Results (2026-11-21, Hyperbolic H100 SXM, rental `rental-id`, 18:44–19:23 UTC, about
-$2.25; raw artifacts archived outside the tool repo; analysis `scripts/unsloth_spike/analyze_method.py` in `em-weight-localization`).**
+$2.25; raw artifacts archived outside the tool repo; analysis `scripts/unsloth_spike/analyze_method.py` in `em-repair-and-relapse`).**
 
 *M4 prompts kept (top-1 at step 0):* 0.6B facts 79 of 129, sums 90 of 110, copies 120 (of 135
 correct); 8B facts 116, sums 91, copies 120 (of 139).

@@ -217,7 +217,7 @@ Unlike the nanoGPT and GPT-2 demos, which needed a larger init (std 0.1) to esca
 
 nanochat's FA3 path: with `kernels` ≥ 0.18, nanochat's loader silently falls back to SDPA ([karpathy/nanochat#902](https://github.com/karpathy/nanochat/issues/902)).
 
-**Recording a real `base_train` run.** [`scripts/nanochat_real_run/`](https://github.com/j-asefa/em-weight-localization/blob/main/scripts/nanochat_real_run/) patches nanochat's own `scripts/base_train.py` in four places (`patch_base_train.py`): `attach(orig_model)` before `torch.compile`, a `Recorder` on `orig_model`, `rec.after_step` after the optimizer step, and the export at the end. `CR_MODE=full` records with `probes=10, focus_k=32`. Validated on one H100 (depth 12, 1,680 steps, bf16, FA3, `torch.compile`; [plan and results](nanochat-real-run-plan.md)):
+**Recording a real `base_train` run.** [`scripts/nanochat_real_run/`](https://github.com/j-asefa/em-repair-and-relapse/blob/main/scripts/nanochat_real_run/) patches nanochat's own `scripts/base_train.py` in four places (`patch_base_train.py`): `attach(orig_model)` before `torch.compile`, a `Recorder` on `orig_model`, `rec.after_step` after the optimizer step, and the export at the end. `CR_MODE=full` records with `probes=10, focus_k=32`. Validated on one H100 (depth 12, 1,680 steps, bf16, FA3, `torch.compile`; [plan and results](nanochat-real-run-plan.md)):
 * In deterministic mode, training with the adapter attached, and with probing, is **bit-identical** to training without it.
 * No extra graph breaks or recompiles.
 * Each head's ablation matches an independent hook within 4.8e-5 nats.
