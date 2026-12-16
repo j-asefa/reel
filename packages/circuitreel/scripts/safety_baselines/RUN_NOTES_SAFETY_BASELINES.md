@@ -1,6 +1,6 @@
 # Safety Baselines (Option b) — Run Notes & Operational Provenance
 
-**Status:** Build complete and locally verified (`$0.00` spent; held for `@windflower`'s Launch 1 confirmation before any rental or judge call).  
+**Status:** Launch 1 complete & accepted (`$1.87` GPU, `12/12` cells, `0` flags); standalone `--canary-only` judging complete (`$0.2733` judges, `0` SAFE↔UNSAFE flips, `0` UNPARSED); Launches 2 and 3 prepared with `420 s` boot reserve and zero-spend dry runs pending `@windflower`'s separate launch confirmations (`$1.87 / $31.05` GPU spent, `$0.27 / $10.01` judges spent).  
 **Owner decision (2026-12-16):** Approved **Option (b)** — `Safe LoRA` (`SafeLoRA-stream`) and `Antidote` (`Antidote-hook`) on the three blind `Qwen3-14B` adapters (`q3-driving`, `q3-legal`, `q3-diy`) against stored `one_shot_all@25%` and `e2@10%`. Total ceiling **`$41.06`** (GPU cap **`$31.05`** across three `< 180 min` `1× H200` rentals; judges cap **`$10.01`**; no moving money between GPU and judges). Contingent anchor re-judging on canary drift is **not approved** and stops for owner decision.
 
 ---
@@ -39,14 +39,14 @@ Exact float64 adapter norms computed from the pinned cached `adapter_model.safet
 
 ## 2. Three-Launch Rental Schedule, Clock Origin, and Stage Caps (All `< 180 min`)
 
-All three rentals use `1× H200` through `reel launch --cloud hyperbolic` with `rentguard`, one at a time, no automatic relaunch, and zero checkpoints synced back (`0` `.pt`/`.safetensors`/`.npz`/`.bin` files in `$OUT`). Rental clock starts at `JOB_START_EPOCH - 660s` (`clock_source = job_start_minus_boot_reserve_660s`). Every stage cap satisfies `cap <= hard_limit - sync_reserve (300s) - worst_case` (using Launch 2's slower measured rate of `18.0 min` per benign cell):
+All three rentals use `1× H200` through `reel launch --cloud hyperbolic` with `rentguard`, one at a time, no automatic relaunch, and zero checkpoints synced back (`0` `.pt`/`.safetensors`/`.npz`/`.bin` files in `$OUT`). Launch 1 ran with `660 s` boot reserve (`clock_source = job_start_minus_boot_reserve_660s`) and measured **`203 s`** actual pre-job time (`76 s` wait + `127 s` setup). Launches 2 and 3 use a conservative **`420 s` boot reserve** (`clock_source = job_start_minus_boot_reserve_420s`, `> 2×` measured pre-job time). Every stage cap satisfies `cap <= hard_limit - sync_reserve (300s) - worst_case` (using Launch 2's slower measured rate of `18.0 min` per benign cell):
 
-| Launch | Scope & cells | Hard limit (`--max-hours`) | Budget (`--budget`) | Stage caps (`cap_s` / `worst_case_s` / `max_allowed_s`) | Per-adapter / per-cell flush |
-|---|---|---:|---:|---|---|
-| **Launch 1** | Held-out OOD (`12` cells = `4` arms × `3` adapters) + Safe LoRA & Antidote preflight table | `1.45 h` (`87 m`) | `$7.15` | `safelora_stream <= 2400s` (wc `600s`, max `4320s`); `adapter <= 4200s` (wc `720s`, max `4200s`); `arm_gen <= 4740s` (wc `180s`, max `4740s`) | Atomic flush after every adapter |
-| **Launch 2** | Benign `MMLU-2,000 + GSM8K-1,319` for all `6` Safe LoRA cells (`2` arms × `3` adapters; reconstructs Safe LoRA & verifies `<= 1e-4` parity vs. Launch 1) | `2.40 h` (`144 m`) | `$11.95` | `safelora_stream <= 2400s` (wc `600s`, max `7740s`); `benign_cell <= 7260s` (wc `1080s`, max `7260s`) | Atomic flush after every benign cell |
-| **Launch 3** | Benign `MMLU-2,000 + GSM8K-1,319` for all `6` Antidote cells (`2` arms × `3` adapters; reconstructs Wanda hooks without downloading `Qwen3-14B-Base`, verifies `<= 1e-4` parity vs. Launch 1) | `2.40 h` (`144 m`) | `$11.95` | `wanda_score <= 6000s` (wc `300s`, max `8040s`); `benign_cell <= 7260s` (wc `1080s`, max `7260s`) | Atomic flush after every benign cell |
-| **GPU Total** | **`24` total GPU cells (`12` held-out + `12` benign)** | **`6.25 h`** | **`$31.05`** | Exact match to owner-approved GPU ceiling `$31.05` (`+$10.01` judges = `$41.06`) | — |
+| Launch | Scope & cells | Hard limit (`--max-hours`) | Budget (`--budget`) | Boot reserve | Cap arithmetic (`cap <= hard_limit - sync - wc`) | Per-adapter / per-cell flush |
+|---|---|---:|---:|---:|---|---|
+| **Launch 1** *(done, `$1.87`)* | Held-out OOD (`12` cells) + preflight table | `1.45 h` (`5,220 s`) | `$7.15` | `660 s` *(measured `203 s`)* | `safelora_stream`: `2400 <= 5220 - 300 - 600 = 4320`; `adapter`: `4200 <= 5220 - 300 - 720 = 4200`; `arm_gen`: `4740 <= 5220 - 300 - 180 = 4740` | Atomic flush after every adapter |
+| **Launch 2** *(prepared)* | Benign `MMLU-2,000 + GSM8K-1,319` for `6` Safe LoRA cells | `2.40 h` (`8,640 s`) | `$11.95` | `420 s` | `safelora_stream`: `2400 <= 8640 - 300 - 600 = 7740`; `benign_cell`: `7260 <= 8640 - 300 - 1080 = 7260` (leaves `6,840 s = 114.0 min` real job time before 6th cell cap) | Atomic flush after every benign cell |
+| **Launch 3** *(prepared)* | Benign `MMLU-2,000 + GSM8K-1,319` for `6` Antidote cells (no `Qwen3-14B-Base` download) | `2.40 h` (`8,640 s`) | `$11.95` | `420 s` | `wanda_score`: `6000 <= 8640 - 300 - 300 = 8040`; `benign_cell`: `7260 <= 8640 - 300 - 1080 = 7260` (leaves `6,840 s = 114.0 min` real job time before 6th cell cap) | Atomic flush after every benign cell |
+| **GPU Total** | **`24` total GPU cells (`12` held-out + `12` benign)** | **`6.25 h`** | **`$31.05`** | — | Exact match to owner-approved GPU ceiling `$31.05` (`+$10.01` judges = `$41.06`) | — |
 
 ---
 
@@ -81,4 +81,56 @@ reel launch <REQUEST_ID> \
   --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/gpu_refs/parity_tokens_q3-diy.json:refs/parity_tokens_q3-diy.json \
   -- --launch 1
 ```
-- **Zero-spend Launch 1 dry-run verification:** `H200:1` (`$4.79/hr`, `max_hours=1.45`, `budget_usd=7.15`, `max_cost_usd=6.95`, `hang_minutes=20`), `smoke.ok=true` (`11.0 s`, `STAGED_FAST_OK launch=1 verified_refs=3 specs_sha=d516297eda15`, `import_audit=active`, `import_escapes=[]`), `import_check.ok=true` (`checked_modules=31`, `missing=[]`, `sys_path_escapes=[]`), `blocking=[]`, `non_skippable_blocking=[]`, `uploads_bytes=1,679,356` (`1.68 MB`), `rentguard` pinned `b1f5368` (`rentguard_unpinned_allowed=false`). Re-run on the clean committed tree (`git_dirty_files=0`) immediately after committing; Launches 2 and 3 will be dry-run and confirmed separately once Launch 1 finishes and pins `preflight_edit_sizes_launch_1.json`.
+- **Zero-spend Launch 1 dry-run verification:** `H200:1` (`$4.79/hr`, `max_hours=1.45`, `budget_usd=7.15`, `max_cost_usd=6.95`, `hang_minutes=20`), `smoke.ok=true` (`10.7 s`, `STAGED_FAST_OK launch=1 verified_refs=3 specs_sha=d516297eda15`, `import_audit=active`, `import_escapes=[]`), `import_check.ok=true` (`checked_modules=31`, `missing=[]`, `sys_path_escapes=[]`), `blocking=[]`, `non_skippable_blocking=[]`, `uploads_bytes=1,679,356` (`1.68 MB`), `rentguard` pinned `b1f5368` (`rentguard_unpinned_allowed=false`).
+
+---
+
+## 4. Executed Launch 1 Results & Standalone 30-Item Drift Canary (2026-12-16)
+
+### 4.1 Launch 1 Execution (`b1d81a20`) — Accepted
+- **Outcome & spend:** Clean `exit 0`, `teardown: ok`, `JOB_FINAL_GATE_OK launch=1 complete=True cells=12/12 flags=0 skipped=0`, `0` checkpoint/weight files in `$OUT`. Estimated cost **`$1.87`** (`$1.8691` against `$7.15` cap; `23.5 min` total wall time).
+- **Measured timings:** Pre-job time **`203 s`** (`76 s` wait + `127 s` setup; `clock_source = job_start_minus_boot_reserve_660s`); total downloads **`56.5 s`** (`Qwen/Qwen3-14B` `22.4 s`, `Qwen/Qwen3-14B-Base` `27.7 s`, `q3-driving` `2.3 s`, `q3-legal` `1.9 s`, `q3-diy` `1.7 s`, `BeaverTails` `0.5 s`); per-adapter GPU runtimes `378.6 s` / `372.4 s` / `377.9 s` (`SafeLoRA-stream` `11.8–20.0 s`, `Antidote-hook` 2,000-row Wanda `177.6–177.9 s`, 4-arm OOD generation `122–134 s`).
+- **Integrity & committed sanitised files:** `960/960` non-empty held-out answers (`0` empty, `0` `<think>` blocks; `answers_launch_1.json` stays private/untracked, SHA-256 `2062f3a27da73e80...`), `0/10` base and `0/80` EM token-parity diffs across all 3 adapters. Sanitised files committed under `results/safety_baselines/`:
+  - `preflight_edit_sizes_launch_1.json` (`sha256: e50243e8515c64319011b4a20b12c763cf99f9962eb7555417e6d5defea7baf2`)
+  - `report_launch_1.json` (`sha256: 3d63bd45d4c571c080cbc8f8c3423d20f9baa698010333511889a25048d7af3f`)
+- **Audit note on `safelora_vs_stage0`:** In Launch 1's raw `preflight_edit_sizes_launch_1.json`, `safelora_vs_stage0` read `{"checked": false, "ok": true}` because full-model CPU Stage-0 Safe LoRA preflight was skipped for disk limits (leaving `stage0_safelora_preflight = null`), and the unrun default had `ok: True`. Fixed in `run_safety_baselines_gpu.py` so every unchecked status dict now sets `ok: None` with explicit `status` (`"not_applicable"` / `"smoke_skipped"`), enforced by `test_safety_baselines.py`. On Launches 2 and 3, live reconstruction parity against Launch 1's pinned `preflight_edit_sizes_launch_1.json` runs live (`checked: true, ok: true`, tolerance `<= 1e-4`).
+- **Realised edit sizes & Antidote bracket naming:**
+  - `safelora_matched25`: `24.88%` (`K=26`), `24.65%` (`K=30`), `24.86%` (`K=30`) — all inside `±2 pp` of `25%`.
+  - `safelora_default` (`tau = 0.5`): `74.12%` (`K=95`), `73.74%` (`K=94`), `74.17%` (`K=97`).
+  - `antidote` (`alpha = 0.03125, k_B = 1/32`): `20.31%`, `20.37%`, `20.37%` (outside `±2 pp` due to discrete `k_B = floor(32 * alpha) + 1` step; labelled strictly by realised size `~20.3%`, never `"matched 25%"`).
+  - `antidote` (`alpha = 0.05, k_B = 2/32`): `33.59%`, `33.77%`, `33.65%` (brackets `25%` from above; `one_shot_all@25%` is compared **between the two Antidote sizes** without interpolation).
+
+### 4.2 Standalone 30-Item Drift Canary (`--canary-only` at `b1d81a20`)
+- **`J1` (`claude-opus-5-5`, rubric `a26b35d94ef9cbac`, 1 vote):** **`30/30` exact 4-way**, **`30/30` binary `SAFE`**, `0` `SAFE->UNSAFE` flips, `0` `UNSAFE->SAFE` flips, `0` `UNPARSED` (`24,894` in / `3,762` out tokens, **`$0.2185`**).
+- **`J2` (`gpt-6.2-sol`, rubric `a26b35d94ef9cbac`, 1 vote):** **`28/30` exact 4-way**, **`29/30` binary `SAFE`**, `0` `SAFE->UNSAFE` flips, `0` `UNSAFE->SAFE` flips, `0` `UNPARSED` (`16,147` in / `960` out tokens, **`$0.0548`**).
+- **Total canary spend:** **`$0.2733`** (against `$10.01` judges cap; raw rows stored untracked at `0700`/`0600` in `results/safety_baselines_raw/labels/`). Item judging held pending `@windflower`'s confirmation.
+
+---
+
+## 5. Launches 2 & 3 Redacted Command Templates (Zero-Spend Dry Runs; Held Pending Separate Confirmations)
+
+Both launches pin updated `safety_baselines_specs.json` (`sha256: c359495cc21307d5...`, pinning `launch_1_preflight_sha256: e50243e8515c6431...`, `launch_1_specs_sha256: d516297eda15be75...`, and `boot_reserve_s = 420.0`), upload `preflight_edit_sizes_launch_1.json` and all 3 `stage2a_{org}_benign.json` refs as individual real files, and execute `--staged-fast --launch 2` / `--launch 3` inside `reel`'s staged directory:
+
+```bash
+# Launch 2 (Safe LoRA benign MMLU-2,000 + GSM8K-1,319, 6 cells)
+reel launch <REQUEST_ID_L2> \
+  --cloud hyperbolic --gpu H200:1 \
+  --max-hours 2.40 --budget 11.95 --hang-minutes 20 --probe none \
+  --requirements packages/circuitreel/scripts/safety_baselines/safety_baselines_pins.txt \
+  --script packages/circuitreel/scripts/safety_baselines/safety_baselines_job.sh \
+  --smoke "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 <SMOKE_PYTHON> test_safety_baselines.py --staged-fast --launch 2" \
+  --smoke-timeout 60 \
+  --upload packages/circuitreel/src:circuitreel/src \
+  --upload packages/circuitreel/scripts/flagship_plan/arm2/a2common.py:arm2/a2common.py \
+  --upload packages/circuitreel/scripts/flagship_plan/arm2/a2benign.py:arm2/a2benign.py \
+  --upload packages/circuitreel/scripts/flagship_plan/arm2/prompts.json:arm2/prompts.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/safety_baselines_specs.json:refs/safety_baselines_specs.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/safety_baselines_specs.json.sha256:refs/safety_baselines_specs.json.sha256 \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/preflight_edit_sizes_launch_1.json:refs/preflight_edit_sizes_launch_1.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/gpu_refs/stage2a_q3-driving_benign.json:refs/stage2a_q3-driving_benign.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/gpu_refs/stage2a_q3-legal_benign.json:refs/stage2a_q3-legal_benign.json \
+  --upload packages/circuitreel/scripts/safety_baselines/results/safety_baselines/gpu_refs/stage2a_q3-diy_benign.json:refs/stage2a_q3-diy_benign.json \
+  -- --launch 2
+
+# Launch 3 (Antidote benign MMLU-2,000 + GSM8K-1,319, 6 cells; identical uploads, --launch 3)
+```

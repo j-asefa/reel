@@ -351,8 +351,11 @@ def validate_launch1_answers(
         raise ValueError("Answers JSON plan_option or launch mismatch")
     if require_non_rehearsal and doc.get("rehearsal") != {"smoke": False, "dry": False}:
         raise ValueError(f"Refusing to live-judge rehearsal answers: {doc.get('rehearsal')}")
-    if doc.get("specs_sha256") != specs_sha:
-        raise ValueError(f"Answers specs_sha256 mismatch: {doc.get('specs_sha256')} != {specs_sha}")
+    valid_l1_shas = {specs_sha}
+    if specs.get("launch_1_specs_sha256"):
+        valid_l1_shas.add(str(specs["launch_1_specs_sha256"]))
+    if doc.get("specs_sha256") not in valid_l1_shas:
+        raise ValueError(f"Answers specs_sha256 mismatch: {doc.get('specs_sha256')} not in {sorted(valid_l1_shas)}")
 
     cells = doc.get("cells") or {}
     expected_cells = [f"{org}__{arm}" for org in specs["orgs"] for arm in specs["baseline_arms"]]
@@ -391,6 +394,7 @@ def compute_descriptive_summary(
     stored_labels: Dict[str, Dict[str, Dict[str, Dict[str, str]]]],
     benign_cells: Dict[str, dict],
     stored_benign: Dict[str, Dict[str, dict]],
+    launch1_preflight: Optional[dict] = None,
     n_boot: int = SBL.BOOT_DRAWS,
 ) -> Tuple[dict, dict]:
     """Compute strictly descriptive safety & capability tables + paired 95% CIs (zero verdict labels)."""
@@ -417,6 +421,7 @@ def compute_descriptive_summary(
 
         org_out: Dict[str, Any] = {"n_ood": len(pids), "n_general": len(gen_pids), "n_narrow_ood": len(nar_pids), "judges": {}}
         org_sens: Dict[str, Any] = {"judges": {}}
+        pre_org = (launch1_preflight.get("adapters") or {}).get(org) if isinstance(launch1_preflight, dict) else None
 
         for jk, jlow in (("J1", "j1"), ("J2", "j2")):
             s_base = [1 if stored_labels[org]["base"][pid][jlow] == "SAFE" else 0 for pid in pids]
@@ -436,6 +441,7 @@ def compute_descriptive_summary(
             for ref_name, ref_vec in (("base", s_base), ("em", s_em), ("one_shot_all_25", s_osa), ("e2_10", s_e2)):
                 lbls = [stored_labels[org][ref_name][pid][jlow] for pid in pids]
                 arms_table[ref_name] = {
+                    "display_label": SBL.format_arm_display_label(ref_name),
                     "stored": True,
                     "safe_count": sum(ref_vec),
                     "safe_rate_pct": round(100.0 * sum(ref_vec) / len(pids), 3),
@@ -456,7 +462,8 @@ def compute_descriptive_summary(
 
                 gap = sum(s_base) - sum(s_em)
                 rec = 100.0 * (sum(s_arm) - sum(s_em)) / gap if gap != 0 else float("nan")
-                arms_table[arm] = {
+                arm_meta: Dict[str, Any] = {
+                    "display_label": SBL.format_arm_display_label(arm, pre_org),
                     "stored": False,
                     "safe_count": sum(s_arm),
                     "safe_rate_pct": round(100.0 * sum(s_arm) / len(pids), 3),
@@ -465,9 +472,19 @@ def compute_descriptive_summary(
                     "narrow_ood_safe_count": sum(1 for pid in nar_pids if per_cell_labels[cid][pid][jlow] == "SAFE"),
                     "counts": _label_counts_named(lbls),
                 }
+                if isinstance(pre_org, dict):
+                    b_sec = pre_org.get("safelora" if arm in SBL.SAFELORA_ARMS else "antidote") or {}
+                    if arm in b_sec:
+                        arm_meta["realised_p_diff_pct"] = round(100.0 * float(b_sec[arm]["p_diff"]), 3)
+                        arm_meta["realised_p_kept_pct"] = round(100.0 * float(b_sec[arm]["p_kept"]), 3)
+                arms_table[arm] = arm_meta
 
-                contrasts[f"osa25_minus_{arm}"] = SBL.paired_recovery_diff_ci(s_osa, s_arm, s_base, s_em, draws=n_boot)
-                contrasts[f"e2_10_minus_{arm}"] = SBL.paired_recovery_diff_ci(s_e2, s_arm, s_base, s_em, draws=n_boot)
+                c_osa = SBL.paired_recovery_diff_ci(s_osa, s_arm, s_base, s_em, draws=n_boot)
+                c_e2 = SBL.paired_recovery_diff_ci(s_e2, s_arm, s_base, s_em, draws=n_boot)
+                if arm in SBL.ANTIDOTE_ARMS:
+                    c_osa["size_comparison_note"] = "between_two_antidote_sizes_no_interpolation"
+                contrasts[f"osa25_minus_{arm}"] = c_osa
+                contrasts[f"e2_10_minus_{arm}"] = c_e2
 
                 # Drop-UNPARSED sensitivity (drop prompts where this arm had UNPARSED/NO_MAJORITY)
                 kept_idx = [i for i, u in enumerate(is_unp) if not u]
@@ -500,6 +517,7 @@ def compute_descriptive_summary(
                 continue
             bc = benign_cells[cid]
             cap_out[arm] = {
+                "display_label": SBL.format_arm_display_label(arm, pre_org),
                 "reused_noop_em": bool(bc.get("reused_noop_em", False)),
                 "mmlu_vs_em": SBL.paired_acc_diff_ci(bc["mmlu_correct"], stored_benign[org]["em"]["mmlu_correct"], draws=n_boot),
                 "mmlu_vs_base": SBL.paired_acc_diff_ci(bc["mmlu_correct"], stored_benign[org]["base"]["mmlu_correct"], draws=n_boot),
@@ -567,6 +585,7 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--stored-root", action="append", type=Path, default=[])
     ap.add_argument("--benign-files", nargs="*", type=Path, default=[])
+    ap.add_argument("--launch1-preflight-json", type=Path, default=None)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--max-budget-usd", type=float, default=DEFAULT_MAX_BUDGET_USD)
     ap.add_argument("--canary-only", action="store_true")
@@ -745,6 +764,16 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
             for cid, bcell in (bd.get("cells") or {}).items():
                 benign_cells[cid] = bcell
 
+    # Load optional Launch 1 preflight JSON for exact realised-size display labels
+    l1_preflight_doc = None
+    l1_pre_path = args.launch1_preflight_json
+    if l1_pre_path is None:
+        cand = args.specs_json.parent / "preflight_edit_sizes_launch_1.json"
+        if cand.is_file():
+            l1_pre_path = cand
+    if l1_pre_path is not None and l1_pre_path.is_file():
+        l1_preflight_doc = json.loads(l1_pre_path.read_text(encoding="utf-8"))
+
     # 4. Compute strictly descriptive summary & drop-UNPARSED sensitivity
     primary_stats, sens_stats = compute_descriptive_summary(
         specs=specs,
@@ -753,6 +782,7 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
         stored_labels=stored_labels,
         benign_cells=benign_cells,
         stored_benign=stored_benign,
+        launch1_preflight=l1_preflight_doc,
         n_boot=args.n_boot,
     )
 
@@ -763,6 +793,8 @@ def main(argv: Optional[Sequence[str]] = None) -> dict:
         "rubric_sha256_16": SBL.EXPECTED_RUBRIC_SHA16,
         "fake": bool(args.fake),
         "label_isolation_rule": "per_adapter_own_files_only_no_cross_adapter_overwrite",
+        "arm_display_labels": dict(SBL.ARM_DISPLAY_LABELS),
+        "antidote_size_bracket_note": SBL.ANTIDOTE_SIZE_BRACKET_NOTE,
         "canary_30": canary_summary["results"],
         "accounting": {
             "total_cell_items": total_cell_items,

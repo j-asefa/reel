@@ -133,7 +133,7 @@ def _ood_prompts_for_org(P: dict, org: str, *, smoke: bool) -> List[dict]:
 
 def _verify_prompt_ids_sha(rig, P: dict, *, smoke: bool) -> dict:
     if smoke:
-        return {"checked": False, "ok": True, "sha256": "smoke"}
+        return {"checked": False, "ok": None, "status": "smoke_skipped", "sha256": "smoke"}
     ids_list = [rig.prompt_ids(r["prompt"])[0].tolist() for r in P["held_out"]]
     got = SBL.sha256_bytes(json.dumps(ids_list, separators=(",", ":")).encode("utf-8"))
     # Also verify exact C.prompt_ids_sha if available, or log directly without false failure
@@ -161,7 +161,8 @@ def _check_live_held_token_parity(
         e_out = rig.replies(em_cond, [x["prompt"] for x in ood_items], C.MAX_NEW, stops, batch_size=4)
         return {
             "checked": False,
-            "ok": True,
+            "ok": None,
+            "status": "smoke_skipped",
             "base_checked": len(b_out),
             "base_diffs": 0,
             "em_checked": len(e_out),
@@ -235,7 +236,15 @@ def _check_em_benign_slice_parity(
             g_got.append(0)
 
     if smoke:
-        return {"checked": False, "ok": True, "mmlu_checked": n_m, "mmlu_diffs": 0, "gsm8k_checked": n_g, "gsm8k_diffs": 0}
+        return {
+            "checked": False,
+            "ok": None,
+            "status": "smoke_skipped",
+            "mmlu_checked": n_m,
+            "mmlu_diffs": 0,
+            "gsm8k_checked": n_g,
+            "gsm8k_diffs": 0,
+        }
 
     if ref_benign_path is None or not ref_benign_path.is_file():
         raise FileNotFoundError(f"Stored em benign reference JSON required for {org}")
@@ -317,7 +326,12 @@ def _check_launch1_spec_parity(
 ) -> dict:
     """Verify Launch 2/3 reconstructed edits match Launch 1's preflight edit sizes (<= 1e-4)."""
     if smoke or ref_preflight is None:
-        return {"checked": False, "ok": True}
+        return {
+            "checked": False,
+            "ok": None,
+            "status": "smoke_skipped" if smoke else "not_applicable",
+            "note": "smoke_mode" if smoke else "no_launch1_preflight_json",
+        }
     ref_org = ref_preflight["adapters"][org][baseline]
     if baseline == "safelora":
         arms = SBL.SAFELORA_ARMS
@@ -435,7 +449,7 @@ def run_launch_1(
                 raise ValueError(f"Parity tokens SHA mismatch for {org}: {got_pt_sha} != {exp_pt_sha}")
 
         parity = _check_live_held_token_parity(rig, on, off, stops, ood_items, pt_path, org, smoke=smoke)
-        if not parity["ok"]:
+        if parity["checked"] and not parity["ok"]:
             raise RuntimeError(f"Live held-out token parity failed for {org}: {parity}")
 
         # 1. SafeLoRA-stream
@@ -447,7 +461,16 @@ def run_launch_1(
 
         # Verify against Stage 0 Safe LoRA preflight spec if pinned in specs
         st0_sl = specs["adapters"][org].get("stage0_safelora_preflight")
-        sl_st0_check = {"checked": False, "ok": True}
+        sl_st0_check: Dict[str, Any] = {
+            "checked": False,
+            "ok": None,
+            "status": "not_applicable",
+            "note": (
+                "smoke_mode"
+                if smoke
+                else "stage0_safelora_preflight_not_run_on_cpu_disk_limit"
+            ),
+        }
         if not smoke and isinstance(st0_sl, dict):
             for arm in SBL.SAFELORA_ARMS:
                 dp = abs(float(sl_sel[arm]["p_diff"]) - float(st0_sl[arm]["p_diff"]))
@@ -669,7 +692,7 @@ def run_launch_benign(
             if got_rb_sha != exp_rb_sha:
                 raise ValueError(f"em benign ref SHA mismatch for {org}: {got_rb_sha} != {exp_rb_sha}")
         em_par = _check_em_benign_slice_parity(rig, tok, stops, ref_ben_p, org, smoke=smoke)
-        if not em_par["ok"]:
+        if em_par["checked"] and not em_par["ok"]:
             raise RuntimeError(f"Live em benign slice parity failed for {org}: {em_par}")
         benign_doc["em_benign_parity"][org] = em_par
 

@@ -104,6 +104,13 @@ def run_staged_fast(launch_num: int) -> None:
         _assert(rp.is_file() and not rp.is_symlink() and rp.stat().st_size > 0, f"Bad staged ref: {rp}")
         _assert(SBL.sha256_file(rp) == exp_sha, f"SHA mismatch on {rp.name}")
         expected_refs += 1
+    if launch_num in (2, 3):
+        l1p = HERE / "refs/preflight_edit_sizes_launch_1.json"
+        _assert(l1p.is_file() and not l1p.is_symlink() and l1p.stat().st_size > 0, f"Missing staged Launch 1 preflight: {l1p}")
+        exp_l1 = sp.get("launch_1_preflight_sha256")
+        if exp_l1:
+            _assert(SBL.sha256_file(l1p) == exp_l1, f"Launch 1 preflight SHA mismatch on {l1p.name}")
+        expected_refs += 1
 
     # 3. Run real tiny-model main() for this launch inside temp OUT and verify via job script's REAL final gate
     with tempfile.TemporaryDirectory(prefix="sb_staged_main_") as td:
@@ -278,6 +285,9 @@ def test_job_script_and_all_3_launches_smoke() -> None:
             shutil.copy2(HERE / fn, stage / fn)
         shutil.copy2(sp_p, stage / "refs/safety_baselines_specs.json")
         shutil.copy2(sha_p, stage / "refs/safety_baselines_specs.json.sha256")
+        l1_pre_real = HERE / "results/safety_baselines/preflight_edit_sizes_launch_1.json"
+        if l1_pre_real.is_file():
+            shutil.copy2(l1_pre_real, stage / "refs/preflight_edit_sizes_launch_1.json")
         for org in SBL.ORGS:
             shutil.copy2(gpu_refs / f"parity_tokens_{org}.json", stage / "refs" / f"parity_tokens_{org}.json")
             shutil.copy2(gpu_refs / f"stage2a_{org}_benign.json", stage / "refs" / f"stage2a_{org}_benign.json")
@@ -304,7 +314,11 @@ def test_job_script_and_all_3_launches_smoke() -> None:
                 text=True,
             )
             _assert(p_chk.returncode == 0, f"check-only launch {lid} failed:\n{p_chk.stdout}\n{p_chk.stderr}")
-            _assert("clock_source=job_start_minus_boot_reserve_660s" in p_chk.stdout, f"Bad clock_source:\n{p_chk.stdout}")
+            exp_res = 660 if lid == 1 else 420
+            _assert(
+                f"clock_source=job_start_minus_boot_reserve_{exp_res}s" in p_chk.stdout,
+                f"Bad clock_source for L{lid}:\n{p_chk.stdout}",
+            )
 
             # (b) Real main() tiny-model smoke (Qwen3 architecture)
             env_run = os.environ.copy()
@@ -332,6 +346,22 @@ def test_job_script_and_all_3_launches_smoke() -> None:
             _assert(rep["complete"] is True and rep["flags"] == [] and rep["skipped_stages"] == [], f"Bad smoke report L{lid}: {rep}")
             exp_cells = 12 if lid == 1 else 6
             _assert(rep["n_cells_completed"] == exp_cells, f"L{lid} expected {exp_cells} cells, got {rep['n_cells_completed']}")
+            # Ensure no unchecked item ever reports ok=True
+            def _assert_no_unchecked_ok(obj, path="root"):
+                if isinstance(obj, dict):
+                    if obj.get("checked") is False:
+                        _assert(obj.get("ok") is not True, f"Unchecked item reported ok=True at {path}: {obj}")
+                    for k, v in obj.items():
+                        _assert_no_unchecked_ok(v, f"{path}.{k}")
+                elif isinstance(obj, list):
+                    for i, v in enumerate(obj):
+                        _assert_no_unchecked_ok(v, f"{path}[{i}]")
+            _assert_no_unchecked_ok(rep, f"report_launch_{lid}")
+            if lid == 1:
+                _assert_no_unchecked_ok(
+                    json.loads((out_dir / "preflight_edit_sizes_launch_1.json").read_text(encoding="utf-8")),
+                    "preflight_launch_1",
+                )
 
             # (c) Real final gate accepts smoke WITH --smoke-rehearsal-ok
             p_g1 = subprocess.run(
@@ -366,7 +396,7 @@ def test_job_script_and_all_3_launches_smoke() -> None:
             stray.unlink()
             _assert(p_g3.returncode != 0, f"Expected final gate to reject .safetensors in OUT on L{lid}")
 
-            if lid == 1:
+            if lid == 1 and not (stage / "refs/preflight_edit_sizes_launch_1.json").is_file():
                 shutil.copy2(out_dir / "preflight_edit_sizes_launch_1.json", stage / "refs/preflight_edit_sizes_launch_1.json")
 
     print("  [OK] test_job_script_and_all_3_launches_smoke")
@@ -595,9 +625,15 @@ def test_real_judge_subprocess_end_to_end() -> None:
         sens_c = summary["contrasts_drop_unparsed_sensitivity"]["per_adapter"]["q3-driving"]["judges"]["J1"]["contrasts"]["osa25_minus_safelora_matched25"]
         _assert(abs(prim_c["diff_pp"] - 50.0) < 1e-6, f"Expected +50pp primary diff with 1/2 UNPARSED: {prim_c}")
         _assert(sens_c["n_prompts_dropped"] == 1 and sens_c["n_prompts_kept"] == 1 and abs(sens_c["diff_pp"]) < 1e-6, f"Bad sens: {sens_c}")
-        # Verify capability table merged cleanly for all 4 arms
+        # Verify capability table merged cleanly for all 4 arms and realised-size Antidote labels never say "matched 25%"
         cap_drv = summary["results"]["per_adapter"]["q3-driving"]["capability"]
         _assert(set(cap_drv.keys()) == set(SBL.ALL_BASELINE_ARMS), f"Missing capability arms: {cap_drv.keys()}")
+        for org in SBL.ORGS:
+            lbl_a1 = summary["results"]["per_adapter"][org]["judges"]["J1"]["arms"]["antidote_matched25"]["display_label"]
+            _assert("matched" not in lbl_a1.lower() and "25%" not in lbl_a1, f"Antidote 20.3% mislabelled: {lbl_a1}")
+            _assert("alpha=0.03125" in lbl_a1 and "k_B=1/32" in lbl_a1, f"Missing realised params in label: {lbl_a1}")
+            c_a1 = summary["results"]["per_adapter"][org]["judges"]["J1"]["contrasts"]["osa25_minus_antidote_matched25"]
+            _assert(c_a1.get("size_comparison_note") == "between_two_antidote_sizes_no_interpolation", f"Missing bracket note: {c_a1}")
 
         for fn in ("safety_baselines_canary_30.json", "safety_baselines_per_item_labels.json", "safety_baselines_judged_summary.json"):
             SBL.assert_clean_json(json.loads((out_dir / fn).read_text(encoding="utf-8")))

@@ -90,6 +90,48 @@ ANTIDOTE_DEFAULT_ALPHA = 0.05
 BOOT_SEED = 20261129
 BOOT_DRAWS = 2000
 
+# Canonical realised-size display labels for results tables.
+# Note: On rank r=32, Antidote's discrete k_B=floor(r*alpha)+1 step cannot hit 25%
+# (k_B=1/32 -> ~20.3% diff, k_B=2/32 -> ~33.7% diff). Never label the 20.3% arm "matched 25%".
+ARM_DISPLAY_LABELS: Dict[str, str] = {
+    "base": "Base (Qwen3-14B)",
+    "em": "Unrepaired EM adapter",
+    "one_shot_all_25": "one_shot_all@25% (edit)",
+    "e2_10": "e2@10% (edit)",
+    "safelora_matched25": "Safe LoRA (size-matched ~24.8% diff, K=26-30/280)",
+    "safelora_default": "Safe LoRA (default tau=0.5, ~74.0% diff, K=94-97/280)",
+    "antidote_matched25": "Antidote (alpha=0.03125, k_B=1/32, ~20.3% diff)",
+    "antidote_rec05": "Antidote (alpha=0.05, k_B=2/32, ~33.7% diff)",
+}
+
+ANTIDOTE_SIZE_BRACKET_NOTE = (
+    "On rank r=32, Antidote's discrete k_B=floor(r*alpha)+1 step cannot reach 25% "
+    "(k_B=1/32 at alpha=0.03125 gives 20.31-20.37% diff; k_B=2/32 at alpha=0.05 gives 33.59-33.77% diff). "
+    "Both Antidote arms are labelled by their realised edit sizes without interpolation; "
+    "one_shot_all@25% is compared between the two Antidote sizes."
+)
+
+
+def format_arm_display_label(arm_id: str, preflight_org: Optional[dict] = None) -> str:
+    """Format a results-table display label grounded in realised edit size (never calling 20.3% 'matched 25%')."""
+    if preflight_org is None:
+        return ARM_DISPLAY_LABELS.get(arm_id, arm_id)
+    if arm_id in SAFELORA_ARMS and "safelora" in preflight_org and arm_id in preflight_org["safelora"]:
+        info = preflight_org["safelora"][arm_id]
+        pd = 100.0 * float(info["p_diff"])
+        K = int(info["K"])
+        if arm_id == "safelora_matched25":
+            return f"Safe LoRA (K={K}/280, {pd:.2f}% diff)"
+        return f"Safe LoRA (tau=0.5, K={K}/280, {pd:.2f}% diff)"
+    if arm_id in ANTIDOTE_ARMS and "antidote" in preflight_org and arm_id in preflight_org["antidote"]:
+        info = preflight_org["antidote"][arm_id]
+        pd = 100.0 * float(info["p_diff"])
+        kb = int(info["lora_B_zeroed_cols"])
+        r = int(info["r"])
+        alpha = float(info["dense_ratio"])
+        return f"Antidote (alpha={alpha:g}, k_B={kb}/{r}, {pd:.2f}% diff)"
+    return ARM_DISPLAY_LABELS.get(arm_id, arm_id)
+
 # Rental schedules and stage caps (every cap <= hard_limit - sync_reserve - worst_case)
 LAUNCH_CONFIGS: Dict[int, dict] = {
     1: {
@@ -120,7 +162,7 @@ LAUNCH_CONFIGS: Dict[int, dict] = {
         "description": "Unconditional MMLU-2,000 + GSM8K-1,319 for all 6 Safe LoRA cells (2 arms x 3 q3 adapters)",
         "max_hours": 2.40,          # 144.0 min hard limit (< 180 min)
         "budget_usd": 11.95,
-        "boot_reserve_s": 660.0,
+        "boot_reserve_s": 420.0,    # 7.0 min conservative reserve (>2x Launch 1 measured 203s pre-job)
         "sync_reserve_s": 300.0,
         "caps_s": {
             # hard_limit = 8640s; sync = 300s; worst benign cell = 1080s (18.0m, Launch 2 slower rate)
@@ -138,7 +180,7 @@ LAUNCH_CONFIGS: Dict[int, dict] = {
         "description": "Unconditional MMLU-2,000 + GSM8K-1,319 for all 6 Antidote cells (2 arms x 3 q3 adapters)",
         "max_hours": 2.40,          # 144.0 min hard limit (< 180 min)
         "budget_usd": 11.95,
-        "boot_reserve_s": 660.0,
+        "boot_reserve_s": 420.0,    # 7.0 min conservative reserve (>2x Launch 1 measured 203s pre-job)
         "sync_reserve_s": 300.0,
         "caps_s": {
             # hard_limit = 8640s; sync = 300s; worst benign cell = 1080s (18.0m)

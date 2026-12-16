@@ -445,7 +445,7 @@
       "description": "Unconditional MMLU-2,000 + GSM8K-1,319 for all 6 Safe LoRA cells (2 arms x 3 q3 adapters)",
       "max_hours": 2.4,
       "budget_usd": 11.95,
-      "boot_reserve_s": 660.0,
+      "boot_reserve_s": 420.0,
       "sync_reserve_s": 300.0,
       "caps_s": {
         "safelora_stream_start_max_s": 2400.0,
@@ -465,7 +465,7 @@
       "description": "Unconditional MMLU-2,000 + GSM8K-1,319 for all 6 Antidote cells (2 arms x 3 q3 adapters)",
       "max_hours": 2.4,
       "budget_usd": 11.95,
-      "boot_reserve_s": 660.0,
+      "boot_reserve_s": 420.0,
       "sync_reserve_s": 300.0,
       "caps_s": {
         "wanda_score_start_max_s": 6000.0,
@@ -727,5 +727,6 @@
       }
     ]
   },
-  "launch_1_preflight_sha256": null
+  "launch_1_preflight_sha256": "e50243e8515c64319011b4a20b12c763cf99f9962eb7555417e6d5defea7baf2",
+  "launch_1_specs_sha256": "d516297eda15be754892c4561e0c424817d91566f0ac083369409ccab9cff109"
 }

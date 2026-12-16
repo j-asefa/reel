@@ -295,6 +295,11 @@ def build_specs(
             if launch1_preflight_json is not None and launch1_preflight_json.is_file()
             else None
         ),
+        "launch_1_specs_sha256": (
+            json.loads(launch1_preflight_json.read_text(encoding="utf-8")).get("specs_sha256")
+            if launch1_preflight_json is not None and launch1_preflight_json.is_file()
+            else None
+        ),
     }
 
     SBL.assert_clean_json(spec)
