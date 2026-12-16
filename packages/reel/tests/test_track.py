@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from reel import mirror, orchestrate, runs, track
-from test_train_orchestrate import FIXTURES, index, recorded, sky, until  # noqa: F401  fixtures
+from test_train_orchestrate import FIXTURES, index, recorded, rentguard, sky, until  # noqa: F401  fixtures
 
 mlflow = pytest.importorskip("mlflow")
 pytest.importorskip("sqlalchemy")
@@ -68,7 +68,7 @@ def test_a_run_no_tracker_knows_is_sent_once_and_the_same_tracker_run_is_reused(
     assert len(runs.run_status(index, recorded["run_id"]).trackers) == 1  # and nothing was noted as started
 
 
-def test_a_launch_sends_its_run_with_the_machine_half_when_the_owner_names_a_tracker(index, sky, store, monkeypatch):
+def test_a_launch_sends_its_run_with_the_machine_half_when_the_owner_names_a_tracker(index, rentguard, sky, store, monkeypatch):
     client, uri = store
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
     monkeypatch.setenv("REEL_TRACKER", "mlflow")
@@ -91,7 +91,7 @@ def test_a_launch_sends_its_run_with_the_machine_half_when_the_owner_names_a_tra
     assert "## reel" in text and "ran on Lambda, A10:1" in text and "the machine's part ended" in text
 
 
-def test_no_tracker_named_anywhere_sends_nothing(index, sky, store, monkeypatch):
+def test_no_tracker_named_anywhere_sends_nothing(index, rentguard, sky, store, monkeypatch):
     client, _ = store
     monkeypatch.setenv("REEL_ALLOW_SPEND", "1")
     monkeypatch.delenv("REEL_TRACKER", raising=False)
